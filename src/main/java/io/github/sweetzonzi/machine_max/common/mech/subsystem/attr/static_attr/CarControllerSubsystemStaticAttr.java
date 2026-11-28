@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr;
 
 import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
@@ -55,6 +56,12 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public final float driftFrontOuterBrakeGain;
     /** 漂移时后内轮额外制动增益（0~1），辅助车尾甩入弯心，默认0.1 */
     public final float driftRearInnerBrakeGain;
+    /**
+     * 汽车转向辅助倍率，无量纲。
+     * <p>0 表示关闭，1 表示车控附着刚体自身的理论向心力，允许大于 1 的有限值；
+     * 摩托车的静态属性使用 0，不参与此辅助。</p>
+     */
+    public final float steeringAssistMultiplier;
     public final List<String> controlInputKeys;
     public final HandBrakeSoundAttr sounds;//音效配置
 
@@ -96,6 +103,10 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
                             }
                     );
 
+    private static final Codec<Float> STEERING_ASSIST_MULTIPLIER = Codec.FLOAT.validate(value ->
+            Float.isFinite(value) && value >= 0f ? DataResult.success(value)
+                    : DataResult.error(() -> "steering_assist_multiplier must be finite and non-negative"));
+
     public static final MapCodec<CarControllerSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
             Codec.FLOAT.optionalFieldOf("min_steering_radius", 5.0f).forGetter(CarControllerSubsystemStaticAttr::getMinSteeringRadius),
@@ -106,6 +117,7 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             Codec.BOOL.optionalFieldOf("drift_assist", true).forGetter(CarControllerSubsystemStaticAttr::isDriftAssist),
             Codec.FLOAT.optionalFieldOf("drift_front_outer_brake_gain", 0.3f).forGetter(CarControllerSubsystemStaticAttr::getDriftFrontOuterBrakeGain),
             Codec.FLOAT.optionalFieldOf("drift_rear_inner_brake_gain", 0.1f).forGetter(CarControllerSubsystemStaticAttr::getDriftRearInnerBrakeGain),
+            STEERING_ASSIST_MULTIPLIER.optionalFieldOf("steering_assist_multiplier", 0.0f).forGetter(CarControllerSubsystemStaticAttr::getSteeringAssistMultiplier),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of(
                     "crew_driver_move", "crew_driver_regular",
                     "crew_commander_move", "crew_commander_regular"
@@ -125,6 +137,23 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         return map;
     }
 
+    /**
+     * 构造带有可调转向辅助倍率的车控静态属性。
+     * <p>本方法直接保存配置，不访问物理世界，也不复制传入的映射与列表；调用方不应在发布后修改这些配置。</p>
+     *
+     * @param basicAttr 子系统的通用静态属性
+     * @param minSteeringRadius 最小转向半径（m）
+     * @param lateralAccelerationMap 车速（km/h）到期望侧向加速度（m/s²）的映射
+     * @param maxDriftAngularVelocityMap 车速（km/h）到最大漂移角速度（°/s）的映射
+     * @param manualGearShift 是否默认采用手动换挡
+     * @param autoHandBrake 是否默认启用自动手刹
+     * @param driftAssist 是否默认启用漂移辅助
+     * @param driftFrontOuterBrakeGain 漂移时前外轮额外制动增益，无量纲，建议范围为 0 到 1
+     * @param driftRearInnerBrakeGain 漂移时后内轮额外制动增益，无量纲，建议范围为 0 到 1
+     * @param steeringAssistMultiplier 汽车转向辅助倍率，无量纲，须为非负有限数；0 关闭，1 对应宿主刚体自身的理论向心力
+     * @param controlInputKeys 支持接收的驾驶控制输入键列表
+     * @param sounds 子系统通用音效与手刹音效配置
+     */
     public CarControllerSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
             float minSteeringRadius,
@@ -135,6 +164,7 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             boolean driftAssist,
             float driftFrontOuterBrakeGain,
             float driftRearInnerBrakeGain,
+            float steeringAssistMultiplier,
             List<String> controlInputKeys,
             HandBrakeSoundAttr sounds) {
         super(basicAttr, sounds.basicSounds());
@@ -146,6 +176,7 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         this.driftAssist = driftAssist;
         this.driftFrontOuterBrakeGain = driftFrontOuterBrakeGain;
         this.driftRearInnerBrakeGain = driftRearInnerBrakeGain;
+        this.steeringAssistMultiplier = steeringAssistMultiplier;
         this.controlInputKeys = controlInputKeys;
         this.sounds = sounds;
     }

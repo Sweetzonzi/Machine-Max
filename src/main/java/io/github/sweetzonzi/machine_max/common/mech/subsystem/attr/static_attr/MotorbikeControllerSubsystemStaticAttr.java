@@ -28,6 +28,23 @@ public class MotorbikeControllerSubsystemStaticAttr extends CarControllerSubsyst
             HandBrakeSoundAttr.CODEC.optionalFieldOf("sounds", HandBrakeSoundAttr.DEFAULT).forGetter(MotorbikeControllerSubsystemStaticAttr::getSounds)
     ).apply(instance, MotorbikeControllerSubsystemStaticAttr::new));
 
+    /**
+     * 构造摩托车控制器静态属性。
+     * <p>继承车辆的基本转向及驾驶配置，但不启用汽车漂移辅助和转向辅助力；摩托车使用独立的平衡调节参数。</p>
+     * <p>本方法仅保存静态配置，不访问物理世界。</p>
+     *
+     * @param basicAttr 子系统的通用静态属性
+     * @param minSteeringRadius 最小转向半径（m）
+     * @param lateralAccelerationMap 车速（km/h）到期望侧向加速度（m/s²）的映射
+     * @param maxDriftAngularVelocityMap 车速（km/h）到最大漂移角速度（°/s）的映射
+     * @param manualGearShift 是否默认采用手动换挡
+     * @param autoHandBrake 是否默认启用自动手刹
+     * @param controlInputKeys 支持接收的驾驶控制输入键列表
+     * @param maxAngle 允许平衡调节的最大倾斜角（度）
+     * @param parkingAngle 停车时的目标倾斜角（度）
+     * @param correctionForceMultiplier 摩托车平衡调节力的无量纲倍率
+     * @param sounds 子系统通用音效与手刹音效配置
+     */
     public MotorbikeControllerSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
             float minSteeringRadius,
@@ -47,9 +64,10 @@ public class MotorbikeControllerSubsystemStaticAttr extends CarControllerSubsyst
                 maxDriftAngularVelocityMap,
                 manualGearShift,
                 autoHandBrake,
-                false,   // driftAssist — 摩托车不启用漂移辅助
-                0f,      // driftFrontOuterBrakeGain
-                0f,      // driftRearInnerBrakeGain
+                false,   // 摩托车不启用汽车漂移辅助
+                0f,      // 前外轮额外制动增益
+                0f,      // 后内轮额外制动增益
+                0f,      // 汽车转向辅助倍率
                 controlInputKeys,
                 sounds);
         this.maxAngle = maxAngle;

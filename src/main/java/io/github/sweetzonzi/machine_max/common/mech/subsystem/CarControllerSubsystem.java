@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bullet.joints.New6Dof;
 import com.jme3.bullet.joints.motors.MotorParam;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
@@ -10,9 +11,12 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.WheelControlSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CarControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr.HandBrakeSoundAttr;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.control.PIDController;
+import io.github.sweetzonzi.machine_max.util.control.SteeringAssist;
+import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.world.phys.Vec3;
 
@@ -34,6 +38,11 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
     private volatile Map<WheelDriverSubsystem, String> wheels = Map.of();
 
     private final PIDController driftingPD;
+    /** 物理线程独占的转向辅助姿态与力向量暂存。 */
+    @Getter(AccessLevel.NONE)
+    private final Vector3f steeringAssistForce = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Quaternion steeringAssistRotation = new Quaternion();
     /**
      * 漂移角，弧度制
      */
@@ -96,6 +105,10 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
         }
     }
 
+    /**
+     * 更新漂移控制量，并在正常转向时计算和施加辅助力。
+     * <p>物理线程：由基类在本步输入平滑完成后、控制信号分发前调用；没有驾驶输入时不执行控制。</p>
+     */
     @Override
     protected void onGroundControlAfterInput() {
         if (this.moveInput != null) {
@@ -107,6 +120,37 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
                 driftControl = 0.0f;
                 driftingPD.resetError();
             }
+            applySteeringAssist();
+        }
+    }
+
+    /**
+     * 在车控附着的刚体质心施加本物理步的转向辅助力。
+     * <p>只在服务端物理线程、正常转向、有驾驶输入且至少一个已绑定车轮具有上一物理步的轮面支撑时执行。
+     * 辅助倍率非正、无转向输入、车速为零、手刹制动、漂移接管、等待地形或刚体未入世时跳过。</p>
+     * <p>力的大小以宿主刚体实时质量与车体局部前向速度计算，方向沿宿主刚体的局部侧向轴；
+     * 每步至多施加一次中央力，不按轮数叠加，也不直接修改速度或姿态。</p>
+     * 力的计算由 {@link SteeringAssist#calculateForce(float, float, float, float, Quaternion, Vector3f)} 完成。
+     */
+    private void applySteeringAssist() {
+        float multiplier = attr.staticAttribute.steeringAssistMultiplier;
+        if (!(multiplier > 0f) || getLevel().isClientSide() || actualSteering == 0f
+                || driftWeight > 0f || handBrake || actualHandBrake > 0.1f || speed == 0f) return;
+
+        var chassis = getSubPart();
+        var body = chassis.body;
+        if (!(chassis.part.assembly instanceof VehicleCore vehicle) || vehicle.isRemoved || vehicle.isWaitingForTerrain()
+                || !body.isInWorld() || body.isKinematic()) return;
+
+        for (WheelDriverSubsystem wheel : wheels.keySet()) {
+            // 支撑必须来自本装配体内已绑定的车轮；任一合格轮面即可满足接地条件。
+            if (wheel.getSubPart().part.assembly != vehicle || !wheel.hasGroundSupport()) continue;
+            body.getPhysicsRotation(steeringAssistRotation);
+            if (SteeringAssist.calculateForce(multiplier, body.getMass(), speed,
+                    getSteeringRadius(actualSteering), steeringAssistRotation, steeringAssistForce)) {
+                body.applyCentralForce(steeringAssistForce);
+            }
+            return;
         }
     }
 
@@ -235,6 +279,14 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
                 + driftWeight * driftSteering(wheelDrive);
     }
 
+    /**
+     * 按转向中心、车轮关节枢轴位置及期望半径计算单轮的阿克曼转向角。
+     * <p>物理线程：正常转向时生成车轮伺服目标；与转向辅助共用 {@link #getSteeringRadius(float)}。</p>
+     *
+     * @param steeringInput 平滑后的无量纲转向输入，通常在 [-1, 1] 内，正值为左转、负值为右转
+     * @param wheelDrive 目标车轮的驱动连接点，须持有有效关节
+     * @return 该车轮的期望关节转角（rad）；转向输入为零时返回 0
+     */
     protected float ackermannSteering(float steeringInput, AdvancedConnector wheelDrive) {
         New6Dof joint = wheelDrive.joint;
         Vector3f pivot = new Vector3f();
@@ -246,15 +298,28 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
         if (steeringInput == 0) {
             return 0;
         } else {
-            //实际转向半径(米) Actual steering radius (m)
-            float steeringRadius = ControlPreference.shouldLimitSpeedTurning(this)
-                    ? attr.staticAttribute.getSteeringRadiusAtSpeed(speed) / steeringInput
-                    : attr.staticAttribute.getMinSteeringRadius() / steeringInput;
+            // 期望转向半径（m），符号由转向输入决定。
+            float steeringRadius = getSteeringRadius(steeringInput);
             double deltaRadius = pivot.x - computedSteeringCenter.x;
             deltaRadius *= Math.signum(steeringInput);
             double deltaForward = pivot.z - computedSteeringCenter.z;
             return (float) Math.atan(deltaForward / (steeringRadius + deltaRadius));
         }
+    }
+
+    /**
+     * 计算阿克曼转向与转向辅助共用的带符号期望半径。
+     * <p>物理线程：按驾驶员的高速转向限制设置选择速度相关的半径或型号的最小半径，
+     * 再除以本步转向输入；输入幅度越小，期望转弯越缓。</p>
+     *
+     * @param steeringInput 平滑后的无量纲非零转向输入，正值为左转、负值为右转
+     * @return 期望转向半径（m），正常配置下左转为正、右转为负；非实际测得的轨迹半径
+     */
+    private float getSteeringRadius(float steeringInput) {
+        float baseRadius = ControlPreference.shouldLimitSpeedTurning(this)
+                ? attr.staticAttribute.getSteeringRadiusAtSpeed(speed)
+                : attr.staticAttribute.getMinSteeringRadius();
+        return baseRadius / steeringInput;
     }
 
     /**

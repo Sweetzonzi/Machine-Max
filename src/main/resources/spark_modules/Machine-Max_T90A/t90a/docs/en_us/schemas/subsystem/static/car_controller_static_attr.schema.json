@@ -41,6 +41,12 @@
       "default": 5.0,
       "description": "Minimum steering radius, in meters. Used for steering limits at low speeds and when handbrake is applied."
     },
+    "steering_assist_multiplier": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "description": "Car steering assist. 0 disables it; 1.0 supplies the theoretical centripetal force for the controller's own rigid body, not the whole vehicle. Values above 1 are allowed. Active only with wheel support, no handbrake, and no drift takeover."
+    },
     "lateral_acceleration": {
       "oneOf": [
         {

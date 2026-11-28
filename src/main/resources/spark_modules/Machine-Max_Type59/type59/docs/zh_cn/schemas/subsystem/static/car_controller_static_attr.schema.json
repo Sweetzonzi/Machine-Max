@@ -41,6 +41,12 @@
       "default": 5.0,
       "description": "最小转向半径，单位米。用于低速时的转向限制。"
     },
+    "steering_assist_multiplier": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "description": "汽车转向辅助倍率。0 关闭；1.0 提供车控附着刚体自身的理论向心力（不是整车），允许大于 1。只在车轮有支撑且未拉手刹、未由漂移模式接管时生效。"
+    },
     "lateral_acceleration": {
       "oneOf": [
         {
