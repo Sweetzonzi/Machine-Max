@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-11-25",
+  "bundled_on": "2026-11-28",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
     "revision": "199601125a190a086db2c952493bb6514b1cc330",
@@ -316,8 +316,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/car_controller_static_attr.schema.json",
-        "bytes": 8706,
-        "sha256": "1c1856f96776fe59234824ecfec7171f0d7e8247336fdb663d915968d15529d5"
+        "bytes": 9040,
+        "sha256": "12ac10acdbf93bfb7fefb78d90210b33a656109da13a35ceadfbc2a7391bace8"
       },
       {
         "path": "references/schemas/subsystem/static/coupler_static_attr.schema.json",

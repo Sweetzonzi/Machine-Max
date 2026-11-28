@@ -363,6 +363,7 @@ revision / version / bytes / sha256，`SKILL.md` 的“版本”与“全部 N �
 - **Kotlin 声明，Java 逻辑**：注册表文件（MM\*.kt）、数据生成器、资源模块用 Kotlin；载具核心、物理、网络、渲染用 Java。
 - **ObjectRegister 模式**：单一 `MachineMax.REGISTER` 字段通过 Spark-Core 处理所有 NeoForge 注册。
 - **线程标注**：方法 Javadoc 标注调用线程 — `主线程`（20tps）vs `物理线程`（Bullet 物理步进）。
+- **中文代码注释**：新增或修改的方法使用中文 Javadoc 和行内注释。Javadoc 以完整的多行说明描述职责、必要的约束及副作用；每个参数用 `@param` 说明含义、单位及有效范围（适用时），非 void 方法用 `@return` 说明返回值、边界及失败语义。
 - **内容包一切**：部件、子系统、连接器、配方、蓝图全在 JSON 中定义，位于 `spark_modules/` 下。
 - **双数学库**：物理使用 JME（`com.jme3.math.*`），渲染使用 JOML（`org.joml.*`）。通过 `SparkMathKt.*` 转换。
 - **呈现位姿的两条取法**：客户端可毁对象的位姿由 `common/mech/PoseDelayBuffer.java` 按客户端 tick 播放（见 `common/mech/DestroyableObject.java#presentationPose`）。`#getPresentationPosition()` / `#getPresentationRotation()` 交出 Minecraft 侧原生类型（`net.minecraft.world.phys.Vec3` / `org.joml.Quaternionf`）的副本，供实体摆放、载具形心与相机使用，可跨 tick 持有；需要喂 jme 物理接口的写点（`setPhysicsLocation` / `setPhysicsRotation` / `lerp(lastTransform, transform, partial)`）读 `transform` 字段本身，那一路零拷贝零转换。服务端没有缓冲，两个 getter 退化为同步数据里的真值。
