@@ -44,6 +44,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 
+import static io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.calculateLateralSlipScale;
 import static io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.calculateSlipScale;
 
 /**
@@ -623,8 +624,8 @@ public class CollisionHandler {
         );
         //侧向摩擦：基于滑移角查曲线
         double muSide = hitBox.getMuSide()
-                * calculateSlipScale(
-                angleDeg / 90,
+                * calculateLateralSlipScale(
+                angleDeg,
                 lateralCurve.peakAngleDeg(),
                 lateralCurve.kineticAngleDeg(),
                 lateralCurve.baseScale(),

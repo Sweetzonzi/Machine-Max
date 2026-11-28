@@ -76,6 +76,21 @@ public class DynamicUtil {
     }
 
     /**
+     * 侧偏角摩擦缩放函数，侧偏角与曲线阈值均使用度。
+     */
+    public static float calculateLateralSlipScale(
+            float slipAngleDeg,
+            float peakAngleDeg,
+            float kineticAngleDeg,
+            float baseScale,
+            float peakScale,
+            float kineticScale
+    ) {
+        return calculateSlipScale(Math.abs(slipAngleDeg), peakAngleDeg, kineticAngleDeg,
+                baseScale, peakScale, kineticScale);
+    }
+
+    /**
      * 根据给定部件的运动状态计算其受到的流体动力
      *
      * @param density       流体密度，仅用于阻力二阶项和升力计算
