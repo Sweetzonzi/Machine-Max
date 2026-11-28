@@ -300,11 +300,11 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     // ===== 行车记录仪 =====
 
     /**
-     * 主线程：开始把本控制器的每一个物理步写成 CSV，落在 {@code <gamedir>/logs/machine_max/}。
+     * 主线程：在 {@code <gamedir>/logs/machine_max/} 创建整车 CSV 和可选的逐轮伴随表。
      *
      * <p>只在服务端开录：客户端调用直接返回 false，因此客户端既不建文件也不做逐 tick 采样。</p>
      *
-     * @return 是否新开了一份录制；已在录制或当前是客户端时为 false
+     * @return 整份录制创建成功时返回 true；已在录制、当前是客户端或无法创建文件时返回 false
      */
     public boolean startTelemetry() {
         if (telemetry != null || getLevel().isClientSide()) {
@@ -313,7 +313,8 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         IPartAssembly assembly = getOwner().getSubPart().getPart().assembly;
         String subject = (assembly == null ? "vehicle" : assembly.getAssemblyName()) + "-" + getName();
         try {
-            DriveTelemetry recorder = DriveTelemetry.open(subject, telemetryHeader());
+            DriveTelemetry recorder = DriveTelemetry.open(subject, telemetryHeader(), telemetryWheelHeader());
+            // 先开启所需的全部文件，再发布句柄，避免物理线程采到只准备好一半的录制。
             telemetryPreviousSpeed = Float.NaN;
             telemetry = recorder;
             MachineMax.LOGGER.info("行车记录仪开始: {}", recorder.path());
@@ -325,9 +326,9 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程：结束录制，写完剩余行并关闭文件。
+     * 主线程：解除录制句柄的发布，排空并关闭整车表和可选的逐轮表。
      *
-     * @return 本次录制的文件与行数摘要；未在录制时返回 null
+     * @return 本次录制的文件、入队行数及丢行或写入错误摘要；未在录制时返回 {@code null}
      */
     @Nullable
     public String stopTelemetry() {
@@ -337,7 +338,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         }
         telemetry = null;
         recorder.close();
-        String summary = recorder.path() + "（" + recorder.samples() + " 行）";
+        String summary = recorder.description();
         MachineMax.LOGGER.info("行车记录仪结束: {}", summary);
         return summary;
     }
@@ -355,7 +356,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 物理线程：把本步的控制量与反馈量合成一行。
+     * 物理线程：在求解前把本步的控制量与反馈量合成一行，并提交到整车表队列。
      *
      * <p>采样点在 {@code distributeControlSignals()} 之后，因此 {@code throttle}、挡位与履带指令
      * 都是本步实际下发的那一份；{@code rpm} 是引擎上一物理步算出的转速，滞后一步。
@@ -378,7 +379,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
                 actualThrottle, actualBrake, actualHandBrake, actualSteering,
                 averagePowerRpm(), firstGear(), firstClutched(), isActive() ? 1 : 0, totalMass()));
         appendMotionSample(row);
-        appendTelemetrySample(row);
+        appendTelemetrySample(row, recorder, dt);
         recorder.offer(row.toString());
     }
 
@@ -428,8 +429,10 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 采样行的列名。子类追加的列必须与 {@link #appendTelemetrySample} 追加的数值一一对应，
-     * 且录制期间列数保持不变（起录后再改组拓扑会让后续行错位）。
+     * 主线程：生成整车表列名。子类列必须与 {@link #appendTelemetrySample(StringBuilder, DriveTelemetry, float)}
+     * 追加的数值一一对应，且录制期间列数保持不变（起录后再改组拓扑可能让后续行错位）。
+     *
+     * @return 整车 CSV 的完整表头，不含换行
      */
     protected String telemetryHeader() {
         return "t_s,wall_ms,speed_mps,speed_kmh,accel_mps2,throttle,brake,handbrake,steering,"
@@ -445,6 +448,36 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
 
     /** 子类追加的数值，含前导逗号；默认无额外数值。 */
     protected void appendTelemetrySample(StringBuilder row) {
+    }
+
+    /**
+     * 主线程：在开启录制时声明是否需要单独的逐轮伴随表。
+     *
+     * @return 逐轮 CSV 的完整表头，不含换行；返回 {@code null} 时只创建整车表
+     */
+    protected @Nullable String telemetryWheelHeader() {
+        return null;
+    }
+
+    /**
+     * 物理线程：在求解前追加车型专有的整车数据，列顺序必须与表头一致。
+     * 默认委托给只需整车行的实现；需要跨求解阶段配对时，子类可用本次采样的句柄标记会话。
+     *
+     * @param row 正在构造的整车 CSV 行，追加列含前导逗号
+     * @param recorder 本行将写入的录制句柄，调用方在采样开始时读取
+     * @param dt 名义物理步长（s），须大于 0
+     */
+    protected void appendTelemetrySample(StringBuilder row, DriveTelemetry recorder, float dt) {
+        appendTelemetrySample(row);
+    }
+
+    /**
+     * 物理线程：读取主线程发布的录制句柄。不同采样相位的两次读取可能得到不同会话。
+     *
+     * @return 调用时已发布的录制句柄；未录制时返回 {@code null}
+     */
+    protected @Nullable DriveTelemetry currentTelemetry() {
+        return telemetry;
     }
 
     /** 引擎与电动机的平均转速（rpm）；都没有时为 0。物理线程调用。 */

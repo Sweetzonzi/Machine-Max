@@ -59,4 +59,25 @@ class QueuedCsvWriterTest {
     @Test void csvQuotingPreservesEmptyAndSpecialFields() {
         assertEquals(",\"a,b\",\"say \"\"yes\"\"\",\"line\nnext\",", QueuedCsvWriter.row("", "a,b", "say \"yes\"", "line\nnext", null));
     }
+
+    /**
+     * 单元测试线程：验证伴随表与主表共用会话名，但文件和行队列独立，且不会覆盖同名表。
+     *
+     * @throws Exception 测试文件创建、刷盘、读取或关闭失败
+     */
+    @Test void companionKeepsSessionNameAndItsOwnRows() throws Exception {
+        try (var primary = QueuedCsvWriter.open(directory, "drive", "step", 2);
+             var wheels = primary.openCompanion("wheels", "step,wheel")) {
+            assertEquals(primary.path().resolveSibling(primary.path().getFileName().toString().replace(".csv", "-wheels.csv")),
+                    wheels.path());
+            assertThrows(java.nio.file.FileAlreadyExistsException.class, () -> primary.openCompanion("wheels", "step,wheel"));
+            assertTrue(primary.offer("7"));
+            assertTrue(wheels.offer("7,left"));
+            assertTrue(wheels.offer("7,right"));
+            primary.flush();
+            wheels.flush();
+            assertEquals(java.util.List.of("step", "7"), Files.readAllLines(primary.path()));
+            assertEquals(java.util.List.of("step,wheel", "7,left", "7,right"), Files.readAllLines(wheels.path()));
+        }
+    }
 }

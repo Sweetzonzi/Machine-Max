@@ -34,7 +34,17 @@ public final class QueuedCsvWriter implements AutoCloseable {
         this.capacity = capacity;
     }
 
-    /** 创建独立文件；同名主语的多次打开不会覆盖录制。capacity 是待写行数上限。 */
+    /**
+     * 消费线程（游戏中为主线程）：创建带唯一标识的 CSV，写入表头，不覆盖既有录制。
+     *
+     * @param directory 输出目录，不存在时创建
+     * @param subject 文件名中的录制对象标识；空白或 {@code null} 时采用默认名称
+     * @param header 完整 CSV 表头，不含行尾换行
+     * @param capacity 待写数据行数上限，须大于 0
+     * @return 文件已打开、表头已写入的独立 CSV 通道
+     * @throws IllegalArgumentException 队列容量不大于 0
+     * @throws IOException 无法创建目录、文件或写入表头
+     */
     public static QueuedCsvWriter open(Path directory, String subject, String header, int capacity) throws IOException {
         if (capacity <= 0) throw new IllegalArgumentException("capacity must be positive");
         String name = subject == null ? "recording" : subject.strip();
@@ -43,6 +53,36 @@ public final class QueuedCsvWriter implements AutoCloseable {
         if (name.length() > 80) name = name.substring(0, 80);
         Files.createDirectories(directory);
         Path path = directory.resolve(name + "-" + UUID.randomUUID() + ".csv");
+        return openFile(path, header, capacity);
+    }
+
+    /**
+     * 消费线程（游戏中为主线程）：在同目录创建伴随表，沿用主表的唯一标识和队列容量。
+     * 伴随表有独立的队列和文件句柄，需由调用方独立刷盘和关闭。
+     *
+     * @param suffix 文件名附加后缀，须为一个或多个 ASCII 小写字母，如 {@code wheels}
+     * @param header 伴随表的完整 CSV 表头，不含行尾换行
+     * @return 文件已打开、表头已写入的独立 CSV 通道
+     * @throws IllegalArgumentException 后缀不是非空的 ASCII 小写字母串
+     * @throws IOException 目标已存在、无法创建文件或无法写入表头；不覆盖既有文件
+     */
+    public QueuedCsvWriter openCompanion(String suffix, String header) throws IOException {
+        if (!suffix.matches("[a-z]+")) throw new IllegalArgumentException("invalid CSV suffix");
+        String filename = path.getFileName().toString();
+        return openFile(path.resolveSibling(filename.substring(0, filename.length() - 4) + "-" + suffix + ".csv"),
+                header, capacity);
+    }
+
+    /**
+     * 消费线程：以 UTF-8 独占创建目标文件，刷出表头后将文件交给队列通道。
+     *
+     * @param path 目标 CSV 路径，父目录须已存在
+     * @param header 完整 CSV 表头，不含行尾换行
+     * @param capacity 待写数据行数上限，须大于 0
+     * @return 接管已打开文件的 CSV 通道
+     * @throws IOException 目标已存在、文件无法创建或表头无法写入；写入失败时尝试关闭文件
+     */
+    private static QueuedCsvWriter openFile(Path path, String header, int capacity) throws IOException {
         BufferedWriter writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         try {

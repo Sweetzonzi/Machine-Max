@@ -11,6 +11,7 @@ import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.signal.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WheelDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
 import io.github.sweetzonzi.machine_max.util.control.RotationalMotorControl;
 import lombok.Getter;
@@ -19,6 +20,7 @@ import net.minecraft.sounds.SoundSource;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerConsumer {
     @Getter
@@ -214,25 +216,83 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
      * 物理线程：轮毂自身及一跳胎面的最大激活半径（m），无轮面时为 0。
      * 胎面连接的 y/z 平移和 yr/zr 旋转须锁定；x/xr 可带自由度或弹簧阻尼。
      * 连接器 X 轴按轮轴布置，原驱动连接及车身不参与候选；轮速由 {@link #getRollingSpeed()} 提供。
+     *
+     * @return 所有候选有效轮面的最大激活半径（m），无有效驱动连接或轮面时返回 0
      */
     public float getRollingRadius() {
-        if (connector == null || connector.joint == null) return 0f;
-        var drivenConnector = connector.attachedConnector;
-        if (drivenConnector == null || drivenConnector.attachedConnector != connector) return 0f;
-        SubPart driven = drivenConnector.subPart;
-        if (driven.isRemoved) return 0f;
+        SubPart driven = drivenWheel();
+        if (driven == null) return 0f;
         float radius = driven.getMaxActiveWheelRadius();
         for (var link : driven.connectors.values()) {
-            New6Dof joint = link.joint;
-            var other = link.attachedConnector;
-            if (joint == null || joint == connector.joint || other == null
-                    || other.attachedConnector != link || other.subPart == connector.subPart) continue;
-            if (isLocked(joint, 1) && isLocked(joint, 2)
-                    && isLocked(joint, 4) && isLocked(joint, 5)) {
-                radius = Math.max(radius, other.subPart.getMaxActiveWheelRadius());
-            }
+            SubPart coupled = coupledWheel(link);
+            if (coupled != null) radius = Math.max(radius, coupled.getMaxActiveWheelRadius());
         }
         return radius;
+    }
+
+    /**
+     * 查询车轮是否具有上一完整物理步发布的轮面支撑状态。
+     * <p>服务端物理线程：与滚动半径查询采用相同的轮组边界，包含轮毂自身及直接连接的同轴胎面，
+     * 不沿连接图递归，也不将原驱动连接另一侧的车身作为支撑候选。</p>
+     *
+     * @return 任一候选轮面有有效支撑时返回 true；驱动连接无效或所有候选均无支撑时返回 false
+     */
+    boolean hasGroundSupport() {
+        SubPart driven = drivenWheel();
+        if (driven == null) return false;
+        if (driven.isWheelSupported()) return true;
+        for (var link : driven.connectors.values()) {
+            SubPart coupled = coupledWheel(link);
+            if (coupled != null && coupled.isWheelSupported()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 物理线程：枚举轮组中带有效胎面的子零件，供逐轮遥测读取刚体。
+     * 轮组范围与滚动半径和支撑查询一致，只含被驱动子零件与直接相连的同轴胎面；
+     * 跳过已移除或没有正激活半径的候选。同一子零件若经多条连接命中，由调用方去重。
+     *
+     * @param sink 接收候选胎面的回调，在调用线程同步执行；回调不得修改连接拓扑
+     */
+    void forEachWheelSurfaceBody(Consumer<SubPart> sink) {
+        SubPart driven = drivenWheel();
+        if (driven == null) return;
+        if (driven.getMaxActiveWheelRadius() > 0f) sink.accept(driven);
+        for (var link : driven.connectors.values()) {
+            SubPart coupled = coupledWheel(link);
+            if (coupled != null && !coupled.isRemoved && coupled.getMaxActiveWheelRadius() > 0f) sink.accept(coupled);
+        }
+    }
+
+    /**
+     * 取得驱动连接点另一侧的轮组刚体所属子零件。
+     * <p>物理线程：仅接受存在关节且连接关系双向一致的驱动连接。</p>
+     *
+     * @return 被驱动的子零件；连接缺失、关节缺失、连接关系不一致或对侧已移除时返回 null
+     */
+    private SubPart drivenWheel() {
+        if (connector == null || connector.joint == null) return null;
+        var drivenConnector = connector.attachedConnector;
+        if (drivenConnector == null || drivenConnector.attachedConnector != connector) return null;
+        return drivenConnector.subPart.isRemoved ? null : drivenConnector.subPart;
+    }
+
+    /**
+     * 判断被驱动轮组的一条直接连接是否属于同轴胎面候选。
+     * <p>物理线程：排除原驱动连接与车身，要求四个径向或摆动自由度（y、z、yr、zr）锁定；
+     * 允许沿轮轴方向的平移和绕轮轴的旋转。不递归检查更远的连接。</p>
+     *
+     * @param link 被驱动子零件上的待检查连接点
+     * @return 符合同轴关节约束的对侧子零件；连接无效或约束不满足时返回 null
+     */
+    private SubPart coupledWheel(AbstractConnector link) {
+        New6Dof joint = link.joint;
+        var other = link.attachedConnector;
+        if (joint == null || joint == connector.joint || other == null
+                || other.attachedConnector != link || other.subPart == connector.subPart) return null;
+        return isLocked(joint, 1) && isLocked(joint, 2) && isLocked(joint, 4) && isLocked(joint, 5)
+                ? other.subPart : null;
     }
 
     private static boolean isLocked(New6Dof joint, int axis) {

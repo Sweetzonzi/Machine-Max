@@ -43,6 +43,10 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
     private final Vector3f steeringAssistForce = new Vector3f();
     @Getter(AccessLevel.NONE)
     private final Quaternion steeringAssistRotation = new Quaternion();
+    @Getter(AccessLevel.NONE)
+    private CarDriveDiagnostics driveDiagnostics;
+    @Getter(AccessLevel.NONE)
+    private float appliedAssistSide;
     /**
      * 漂移角，弧度制
      */
@@ -131,6 +135,7 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
      * <p>力的大小以宿主刚体实时质量与车体局部前向速度计算，方向沿宿主刚体的局部侧向轴；
      * 每步至多施加一次中央力，不按轮数叠加，也不直接修改速度或姿态。</p>
      * 力的计算由 {@link SteeringAssist#calculateForce(float, float, float, float, Quaternion, Vector3f)} 完成。
+     * 录制期间只记实际施加的力，正值表示沿刚体局部右侧施力。
      */
     private void applySteeringAssist() {
         float multiplier = attr.staticAttribute.steeringAssistMultiplier;
@@ -149,6 +154,9 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
             if (SteeringAssist.calculateForce(multiplier, body.getMass(), speed,
                     getSteeringRadius(actualSteering), steeringAssistRotation, steeringAssistForce)) {
                 body.applyCentralForce(steeringAssistForce);
+                if (isTelemetryActive()) {
+                    appliedAssistSide = Math.copySign(steeringAssistForce.length(), -actualSteering);
+                }
             }
             return;
         }
@@ -254,13 +262,21 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
         this.computedSteeringCenter = new Vec3(avgX, 0, avgZ);
     }
 
+    /**
+     * 物理线程：按本轮绑定快照向各轮下发转向与制动指令，并为录制保留车控发出的请求角。
+     * 请求角取自分发点，尚未经过轮驱动端的伺服执行和机械限位。
+     */
     @Override
     protected void distributeDriveControl() {
-        for (Map.Entry<WheelDriverSubsystem, String> entry : wheels.entrySet()) {
+        var bindings = wheels;
+        // 请求记录与控制分发共用这份快照，避免中途换绑时错配请求和车轮。
+        if (driveDiagnostics != null) driveDiagnostics.beginRequests(bindings);
+        for (Map.Entry<WheelDriverSubsystem, String> entry : bindings.entrySet()) {
             String channel = entry.getValue();
             WheelDriverSubsystem wheel = entry.getKey();
             if (wheel.connector.joint != null) {
                 float steeringInput = steering(actualSteering, wheel.connector);
+                if (driveDiagnostics != null) driveDiagnostics.recordRequest(wheel, steeringInput);
                 // 漂移差动制动偏置：叠加到驾驶员刹车后走 ABS
                 float driftBrakeBias = calculateDriftBrakeBias(wheel, getWheelCarLocalPivot(wheel));
                 float effectiveBrake = calculateEffectiveBrake(wheel,
@@ -277,6 +293,70 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
         }
         return (1 - driftWeight) * ackermannSteering(steeringInput, wheelDrive)
                 + driftWeight * driftSteering(wheelDrive);
+    }
+
+    /**
+     * 主线程：提供汽车逐轮伴随表的完整列头，顺序与求解后的逐轮样本一致。
+     *
+     * @return 含步号、轮角、滑移代理与接触冲量的 CSV 表头，不含换行
+     */
+    @Override
+    protected String telemetryWheelHeader() {
+        return CarDriveDiagnostics.WHEEL_HEADER;
+    }
+
+    /**
+     * 主线程：提供整车表的汽车专用诊断列，顺序与求解前追加的数值一致。
+     *
+     * @return 以逗号开头的车身诊断列名，不含换行
+     */
+    @Override
+    protected String telemetryExtraColumns() {
+        return CarDriveDiagnostics.CAR_COLUMNS;
+    }
+
+    /**
+     * 物理线程：在父类处理输入和采样前，为本步初始化转向请求缓存与辅助力读数。
+     * 未开录时不创建诊断对象。
+     */
+    @Override
+    public void onPrePhysicsTick() {
+        appliedAssistSide = 0f;
+        DriveTelemetry recorder = currentTelemetry();
+        if (recorder != null && driveDiagnostics == null) driveDiagnostics = new CarDriveDiagnostics();
+        if (driveDiagnostics != null) driveDiagnostics.beginStep(recorder, wheels);
+        super.onPrePhysicsTick();
+    }
+
+    /**
+     * 物理线程：在控制分发后、求解前记录车身诊断量，供同一步的逐轮样本配对。
+     * 无有效转向时名义半径记为 {@code NaN}；加速度配置值即使在关闭高速转向限制时也照常记录。
+     *
+     * @param row 正在构造的整车 CSV 行，追加列含前导逗号
+     * @param recorder 本行整车数据将写入的录制句柄
+     * @param dt 名义物理步长（s），须大于 0
+     */
+    @Override
+    protected void appendTelemetrySample(StringBuilder row, DriveTelemetry recorder, float dt) {
+        // 主线程也可能在步首之后开录，此时只补建采样对象，不补记已发出的转向请求。
+        if (driveDiagnostics == null) driveDiagnostics = new CarDriveDiagnostics();
+        boolean driving = isActive() && moveInput != null;
+        float radius = driving && actualSteering != 0f ? getSteeringRadius(actualSteering) : Float.NaN;
+        float accelSetting = attr.staticAttribute.getLateralAccelerationAtSpeed(speed);
+        driveDiagnostics.preStep(this, recorder, dt, row, radius, accelSetting, appliedAssistSide);
+    }
+
+    /**
+     * 物理线程：让父类推进步号后，读取刚求解完成的轮角与接触冲量。
+     * 录制已停止时释放诊断缓存，不扫描碰撞流形。
+     */
+    @Override
+    public void onPostPhysicsTick() {
+        super.onPostPhysicsTick();
+        if (driveDiagnostics == null) return;
+        DriveTelemetry recorder = currentTelemetry();
+        if (recorder == null) driveDiagnostics = null;
+        else driveDiagnostics.postStep(this, recorder);
     }
 
     /**
@@ -417,7 +497,7 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
     /**
      * 获取轮子关节在车体局部坐标系下的枢轴位置。
      */
-    private Vector3f getWheelCarLocalPivot(WheelDriverSubsystem wheel) {
+    Vector3f getWheelCarLocalPivot(WheelDriverSubsystem wheel) {
         New6Dof joint = wheel.connector.joint;
         Vector3f pivotLocal = new Vector3f();
         if (wheel.connector.subPart.body == joint.getBodyA()) {
