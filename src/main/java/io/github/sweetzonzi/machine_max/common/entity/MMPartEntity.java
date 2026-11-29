@@ -157,7 +157,7 @@ public class MMPartEntity extends VehicleEntity implements IEntityWithComplexSpa
 
     @Override
     public boolean hurt(@NotNull DamageSource source, float amount) {
-        if (this.subPart == null) return false;
+        if (!ObjectManager.canInteractWithObject(this.subPart)) return false;
         // === 投射物伤害：由 IProjectileMixin 提供精确的命中几何数据 ===
         if (source.getDirectEntity() instanceof Projectile projectile) {
             IProjectileMixin mixinProjectile = (IProjectileMixin) projectile;
@@ -661,7 +661,7 @@ public class MMPartEntity extends VehicleEntity implements IEntityWithComplexSpa
 
     @Override
     public boolean isPickable() {
-        return true;
+        return ObjectManager.canInteractWithObject(subPart);
     }
 
     @NotNull

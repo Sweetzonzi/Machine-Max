@@ -93,7 +93,7 @@ public class MMPayloadRegistry {
         // 击穿装甲的条目因此带上打出这一击的那一发（客户端按 id 查弹种，再取 sounds.fmod.hit_armour）。
         // 地面命中不新增字段：ProjectilesHitPayload 的条目本来就带 objId，客户端按同一个 id 查弹种。
         // 22.0.0 新增 PartStalenessSyncPayload：按 SubPart ID 下发所属 Part 的连续陈旧度。
-        final PayloadRegistrar sync = event.registrar("sync:22.0.0");
+        final PayloadRegistrar sync = event.registrar("sync:23.0.0");
         final PayloadRegistrar research = event.registrar("research:2.0.0");
         // 4.0.0 与 sync 同因：蓝图取出 / 收纳的载具数据里也带 TrackLinkData。
         // RegularPartData 新增持久化陈旧度，misc 与 sync 协议组必须同步升级。
@@ -212,6 +212,11 @@ public class MMPayloadRegistry {
                 VehicleRemovePayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(VehicleRemovePayload::handle)
         );
+        sync.playToClient(
+                VehicleActivityPayload.TYPE,
+                VehicleActivityPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(VehicleActivityPayload::handle)
+        );
         sync.playToClient(//通知客户端创建部件与连接
                 ConnectorAttachPayload.TYPE,
                 ConnectorAttachPayload.STREAM_CODEC,
@@ -251,11 +256,6 @@ public class MMPayloadRegistry {
                 ClientRequestVehicleDataPayload.TYPE,
                 ClientRequestVehicleDataPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(ClientRequestVehicleDataPayload::handle)
-        );
-        sync.playToClient(//向客户端发送维度载具数据
-                LevelVehicleDataPayload.TYPE,
-                LevelVehicleDataPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(LevelVehicleDataPayload::handle)
         );
         sync.playToClient(//同步载具耐久状态
                 VehicleStatusSyncPayload.TYPE,

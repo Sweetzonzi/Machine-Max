@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.command
 import cn.solarmoon.spark_core.command.BaseCommand
 import com.jme3.math.Quaternion
 import com.jme3.math.Vector3f
+import com.mojang.brigadier.arguments.BoolArgumentType
 import com.mojang.brigadier.context.CommandContext
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode
@@ -15,6 +16,7 @@ import net.minecraft.commands.Commands
 import net.minecraft.commands.SharedSuggestionProvider
 import net.minecraft.commands.arguments.AngleArgument
 import net.minecraft.commands.arguments.ResourceLocationArgument
+import net.minecraft.commands.arguments.UuidArgument
 import net.minecraft.commands.arguments.coordinates.Vec3Argument
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
@@ -26,6 +28,19 @@ import java.util.Locale
 class VehicleCommand(): BaseCommand("vehicle", 4) {
     override fun putExecution(context: CommandBuildContext) {
         builder.then(Commands.literal("clear").executes { clear(it) })
+        builder.then(Commands.literal("activity")
+            .then(Commands.argument("uuid", UuidArgument.uuid())
+                .suggests { ctx, suggestions ->
+                    for (vehicle in ObjectManager.registeredVehicles(ctx.source.level)) {
+                        val uuid = vehicle.uuid.toString()
+                        if (!uuid.startsWith(suggestions.remainingLowerCase)) continue
+                        val activity = if (ObjectManager.isVehicleActive(vehicle)) "active" else "inactive"
+                        suggestions.suggest(uuid, Component.literal(
+                            "${vehicle.assemblyName} (${formatVec(vehicle.point(1))}) [$activity]"))
+                    }
+                    suggestions.buildFuture()
+                }
+                .then(Commands.argument("active", BoolArgumentType.bool()).executes { setActivity(it) })))
         builder.then(Commands.literal("list_templates").executes { listTemplates(it) })
         builder.then(Commands.literal("summon")
             .then(Commands.argument("template", ResourceLocationArgument.id())
@@ -42,6 +57,30 @@ class VehicleCommand(): BaseCommand("vehicle", 4) {
                         .executes { summon(it, explicitYaw = true, force = false) }
                         .then(Commands.literal("force")
                             .executes { summon(it, explicitYaw = true, force = true) })))))
+    }
+
+    /**
+     * 服务端主线程：请求摘挂命令来源所在维度的载具，并在操作完成后回报结果。
+     *
+     * @param context 含载具 UUID 和目标活跃状态的命令上下文
+     * @return 找到载具并发起请求时为 1，找不到载具时为 0；不等待物理操作完成
+     */
+    private fun setActivity(context: CommandContext<CommandSourceStack>): Int {
+        val source = context.source
+        val uuid = UuidArgument.getUuid(context, "uuid")
+        val active = BoolArgumentType.getBool(context, "active")
+        val vehicle = ObjectManager.getVehicle(source.level, uuid)
+        if (vehicle == null) {
+            source.sendFailure(Component.literal("No vehicle $uuid in this dimension."))
+            return 0
+        }
+        val completion = if (active) ObjectManager.activateVehicle(vehicle) else ObjectManager.deactivateVehicle(vehicle)
+        completion.whenComplete { success, error ->
+            if (error != null) source.sendFailure(Component.literal("Vehicle activity change failed: ${error.message ?: error.javaClass.simpleName}"))
+            else if (success) source.sendSuccess({ Component.literal("Vehicle $uuid active: $active") }, false)
+            else source.sendFailure(Component.literal("Vehicle activity change rejected for $uuid."))
+        }
+        return 1
     }
 
     private fun listTemplates(ctx: CommandContext<CommandSourceStack>): Int {

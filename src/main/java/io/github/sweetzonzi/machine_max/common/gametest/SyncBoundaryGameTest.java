@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.SyncedDataSnapshot;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
@@ -11,6 +12,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.RegularPartData;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
 import io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleActivityPayload;
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -47,6 +49,39 @@ public final class SyncBoundaryGameTest {
     private static RegularPart turret(GameTestHelper helper) {
         var type = PartDefinitions.regular(false).get(ResourceLocation.parse(TURRET));
         return PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
+    }
+
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
+    public static void fullRuntimeValuesOverwriteOldDefaultsWithoutConsumingDirty(GameTestHelper helper) {
+        VehicleCore vehicle = new VehicleCore(helper.getLevel(), turret(helper));
+        try {
+            var root = vehicle.partMap.values().iterator().next().rootSubPart;
+            var subPartData = root.getSyncedData();
+            subPartData.packDirty();
+            float initialDurability = root.getDurability();
+            var partBaseline = SyncedDataSnapshot.allValues(subPartData);
+            var nonDefaults = subPartData.getNonDefaultValues();
+            helper.assertTrue(nonDefaults == null || partBaseline.size() > nonDefaults.size(), "快照必须包含默认值");
+            root.setDurability(initialDurability * 0.5f);
+            var dirty = SyncedDataSnapshot.allValues(subPartData);
+            helper.assertTrue(subPartData.packDirty() != null, "快照不应消费脏标记");
+            subPartData.assignValues(dirty);
+            subPartData.assignValues(partBaseline);
+            helper.assertTrue(root.getDurability() == initialDurability && !root.isDestroyed(), "全值补发必须覆盖旧耐久并保留未摧毁状态");
+
+            var notice = new VehicleActivityPayload(helper.getLevel().dimension(), vehicle.uuid, true);
+            var bytes = Unpooled.buffer();
+            try {
+                VehicleActivityPayload.STREAM_CODEC.encode(bytes, notice);
+                helper.assertTrue(notice.equals(VehicleActivityPayload.STREAM_CODEC.decode(bytes)), "挂入通知应原样往返");
+                helper.assertTrue(!bytes.isReadable(), "挂入通知不附带载具结构");
+            } finally {
+                bytes.release();
+            }
+            helper.succeed();
+        } finally {
+            vehicle.onRemoveFromLevel(false);
+        }
     }
 
     /** 控制器成员序的持久身份序列：子零件名 / 子系统名。 */

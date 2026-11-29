@@ -22,6 +22,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -50,6 +51,35 @@ public final class VehicleSnapshotGameTest {
     private static final String WHEEL = "k17:k17_wheel";
 
     private VehicleSnapshotGameTest() {
+    }
+
+    @GameTest(template = "part_foundation", batch = BATCH)
+    public static void activityCommandSuggestsInactiveVehicleInItsDimension(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var dispatcher = server.getCommands().getDispatcher();
+        var source = server.createCommandSourceStack().withLevel(level);
+        var vehicle = new VehicleCore(level, wheel(helper, helper.absolutePos(new BlockPos(2, 2, 2))));
+        helper.assertTrue(ObjectManager.registerVehicle(vehicle), "Vehicle should register without activating");
+        try {
+            var uuid = vehicle.getUuid().toString();
+            var command = "mm vehicle activity ";
+            var suggestions = dispatcher.getCompletionSuggestions(dispatcher.parse(command, source)).join();
+            var suggestion = suggestions.getList().stream().filter(entry -> uuid.equals(entry.getText())).findFirst().orElse(null);
+            helper.assertTrue(suggestion != null && suggestion.getTooltip() != null
+                            && suggestion.getTooltip().getString().contains("[inactive]"),
+                    "Tab after 'activity ' should suggest the inactive vehicle and its status");
+            var prefix = dispatcher.getCompletionSuggestions(dispatcher.parse(command + uuid.substring(0, 8), source)).join();
+            helper.assertTrue(prefix.getList().stream().anyMatch(entry -> uuid.equals(entry.getText())),
+                    "A matching UUID prefix should still suggest the vehicle");
+            var otherLevel = server.getLevel(Level.NETHER);
+            var otherSuggestions = dispatcher.getCompletionSuggestions(dispatcher.parse(command, source.withLevel(otherLevel))).join();
+            helper.assertTrue(otherSuggestions.getList().stream().noneMatch(entry -> uuid.equals(entry.getText())),
+                    "A vehicle from another dimension must not be suggested");
+        } finally {
+            ObjectManager.removeVehicle(vehicle, false);
+        }
+        helper.succeed();
     }
 
     // The command affects the entire dimension, so this test runs in its own batch.

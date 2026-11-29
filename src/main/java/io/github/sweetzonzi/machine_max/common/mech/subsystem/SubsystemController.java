@@ -116,7 +116,8 @@ public class SubsystemController implements ISignalBus {
     }
 
     /**
-     * 客户端：把待应用的权威值按宿主聚合后写入各子系统的同步数据。
+     * 客户端主线程：把待应用的权威值按宿主聚合后写入各子系统的同步数据。
+     * 在业务 tick 收尾或载具切换活跃资格时应用，不要求载具处于活跃状态。
      *
      * <p>一个子系统在本边界只 <b>assignValues 一次</b>：合并表里同一字段只留最后的值，因此每轮
      * 收尾看到的是"本边界之后的当前值"，而不是一串中间态。写入即触发各子系统的变化回调，业务收尾
@@ -125,7 +126,7 @@ public class SubsystemController implements ISignalBus {
      * <p>成员缺失的条目整组跳过并记一次日志：序号对不上说明两端结构定义已经不一致，回退不到别的
      * 子系统。</p>
      */
-    private void applyPendingValues() {
+    public void applyPendingValues() {
         if (!level.isClientSide() || pendingValues.isEmpty()) return;
         Map<Integer, Map<Integer, List<SynchedEntityData.DataValue<?>>>> grouped = new LinkedHashMap<>();
         pendingValues.forEach((key, value) -> grouped
@@ -327,12 +328,11 @@ public class SubsystemController implements ISignalBus {
 
     /**
      * 给单个玩家补发本装配体全部子系统的同步值全量快照。<br>
-     * 用在载具刚在客户端建好之后：那些"载入后不再变化"的值走不到变化广播
-     * （见 {@link AbstractSubsystem#forEachSyncedValue(Consumer)}），只能由这里补一次。
+     * 用于向已登记装配体的接收者补发当前状态，包括载入后未发生变化的字段。
      * <p>
      * 全量样本与变化批次用同一种包（{@link SubsystemSyncPayload}）：它携带着每个字段的当前值，
      * 客户端按字段并入待应用值表，因此后到的值与先到的增量不会拼出中间态。
-     * <b>不改动任何同步状态</b>：既不清脏标记，也不强制标脏，因此其他在线玩家不会因此多收包。
+     * 全量采样不消费脏标记，也不为补发强制标脏。
      * <p>
      * <b>调用线程：</b>主线程（服务端）。
      *
@@ -340,6 +340,18 @@ public class SubsystemController implements ISignalBus {
      * @param player     接收方
      */
     public void pushAllTo(UUID assemblyId, ServerPlayer player) {
+        var snapshot = snapshotSyncedValues(assemblyId);
+        if (snapshot != null) PacketDistributor.sendToPlayer(player, snapshot);
+    }
+
+    /**
+     * 服务端主线程：刷新需要采样的运行值，再收集全部子系统的同步字段，不发送数据包。
+     *
+     * @param assemblyId 所属装配体的 UUID，用于接收方校验归属
+     * @return 含当前值的全量同步载荷；没有子系统时返回 {@code null}
+     */
+    @Nullable
+    public SubsystemSyncPayload snapshotSyncedValues(UUID assemblyId) {
         List<SubsystemSyncPayload.Entry> entries = new ArrayList<>();
         Set<AbstractSubsystem> snapshot = allSubsystems;
         for (AbstractSubsystem subsystem : snapshot) {
@@ -352,8 +364,7 @@ public class SubsystemController implements ISignalBus {
             SubPart host = subsystem.getSubPart();
             entries.add(new SubsystemSyncPayload.Entry(host.getId(), host.subsystemIndex(subsystem), values));
         }
-        if (entries.isEmpty()) return;
-        PacketDistributor.sendToPlayer(player, new SubsystemSyncPayload(assemblyId, entries));
+        return entries.isEmpty() ? null : new SubsystemSyncPayload(assemblyId, entries);
     }
 
     public void rebuildAllEnergyPaths() {

@@ -307,6 +307,25 @@ public abstract class DestroyableObject implements SyncedDataHolder, BFHurtTarge
     }
 
     /**
+     * 客户端主线程：清除受击闪烁和位姿插值历史，以最新收到的运行时位姿开始呈现。
+     */
+    public void snapPresentationPose() {
+        if (presentationPose == null) return;
+        hurtTime = 0;
+        presentationPose.reset();
+        advancePresentationPose();
+    }
+
+    /**
+     * 客户端主线程：清除受击闪烁，把插值两端固定在最近一次发布的呈现位姿。
+     */
+    public void freezePresentationPose() {
+        if (presentationPose == null) return;
+        hurtTime = 0;
+        if (presentationReady) oldTransform = transform.clone();
+    }
+
+    /**
      * 呈现位姿推进完成的回调，供子类把同一份位姿落到自己的镜像刚体上。
      * <p>
      * 见 {@link DestroyableRigidObject#onPresentationPoseAdvanced()}：客户端刚体只是呈现位的载体，
@@ -422,7 +441,7 @@ public abstract class DestroyableObject implements SyncedDataHolder, BFHurtTarge
         } else if (key.equals(DATA_ANG_VEL_ID)) {
             Vector3f angularVelocity = PhysicsHelperKt.toBVector3f(getSyncedData().get(DATA_ANG_VEL_ID));
             this.setAngularVelocity(angularVelocity);//应用到刚体(若有)
-        } else if (key.equals(DATA_DESTROYED_ID)) {
+        } else if (key.equals(DATA_DESTROYED_ID) && isDestroyed()) {
             this.setDestroyed();
         }
     }

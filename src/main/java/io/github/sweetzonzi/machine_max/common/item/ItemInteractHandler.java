@@ -105,6 +105,7 @@ public class ItemInteractHandler {
         if (stack.getItem() instanceof NameTagItem) {
             if (event.getTarget() instanceof MMPartEntity partEntity && partEntity.subPart != null) {
                 SubPart subPart = partEntity.subPart;
+                if (!ObjectManager.canInteractWithObject(subPart)) return;
                 Component component = stack.get(DataComponents.CUSTOM_NAME);
                 if (component != null && !player.level().isClientSide) {
                     subPart.part.assembly.setAssemblyName(component.getString());

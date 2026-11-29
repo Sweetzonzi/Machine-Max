@@ -396,17 +396,23 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         }
     }
 
-    /** 主线程：正常下座并清控制引用；宿主实体失效时仍清理绑定，不施加离座冲量。 */
+    /**
+     * 主线程：清理座位的乘客、占用和控制状态。
+     * 仅当乘客仍骑着本座位的代理实体时执行原版下车，避免解除其他载具的骑乘。
+     */
     public void removePassenger() {
         if (passenger != null) {
             if (((IEntityMixin) passenger).machine_Max$getControllingSubsystem() == this) {
                 ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(null);
-                passenger.stopRiding();
-                // 玩家运动受客户端控制，需要在客户端修改deltamovement
                 SubPart host = getSubPart();
-                if (host != null && !host.isRemoved() && host.getEntity() != null
-                        && passenger.level().isClientSide() == (passenger instanceof Player)) {
-                    CollisionManager.addImpulse(passenger, SparkMathKt.toVec3(host.getLinearVelocity().add(0,1,0).mult(0.05f)));
+                var mount = host == null ? null : host.getEntity();
+                if (mount != null && passenger.getVehicle() == mount) {
+                    passenger.stopRiding();
+                    // 玩家在客户端、其他生物在服务端施加离座冲量。
+                    if (!host.isRemoved() && passenger.getVehicle() != mount
+                            && passenger.level().isClientSide() == (passenger instanceof Player)) {
+                        CollisionManager.addImpulse(passenger, SparkMathKt.toVec3(host.getLinearVelocity().add(0,1,0).mult(0.05f)));
+                    }
                 }
             }
         }

@@ -21,11 +21,18 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.collision.CollisionP
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.ClientRequestVehicleDataPayload;
-import io.github.sweetzonzi.machine_max.network.payload.assembly.LevelVehicleDataPayload;
+import io.github.sweetzonzi.machine_max.network.payload.ConnectorSyncPayload;
+import io.github.sweetzonzi.machine_max.network.payload.SubPartSyncPayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.PartAssemblyProgressSyncPayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.PartStalenessSyncPayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.TrackLinkSyncPayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleActivityPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleCreatePayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleRemovePayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleStatusSyncPayload;
 import io.github.sweetzonzi.machine_max.util.ChunkHelper;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -46,12 +53,15 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
 
 @EventBusSubscriber(modid = MachineMax.MOD_ID)
 public class ObjectManager {
     private static final Map<Level, Map<UUID, VehicleCore>> levelVehicles = new ConcurrentHashMap<>();
     private static final Map<Level, Map<UUID, VehicleCore>> activeVehicles = new ConcurrentHashMap<>();
     private static final Map<VehicleCore, CompletableFuture<Boolean>> vehicleOperations = new ConcurrentHashMap<>();
+    private static final Map<VehicleCore, ClientActivityRequest> clientActivityRequests = new ConcurrentHashMap<>();
+    private record ClientActivityRequest(boolean active) {}
     private static final Set<Level> closedLevels = Collections.newSetFromMap(Collections.synchronizedMap(new WeakHashMap<>()));
     public static final Map<Level, Map<Integer, DestroyableObject>> levelDestroyableObjects = new ConcurrentHashMap<>();
     public static final Map<Level, ProjectileManager> levelProjectileManagers = new ConcurrentHashMap<>();
@@ -132,23 +142,39 @@ public class ObjectManager {
     /**
      * 丢弃客户端侧的全部载具实例，包括尚未挂入维度的暂存实例。
      *
-     * <p>客户端载具完全由服务端网络包驱动重建（创建载荷与维度载具数据载荷）：进入世界或维度时先整体清空，
-     * 再按收到的数据重建。远程载具渲染器直接遍历 {@link #clientAllVehicles} 且不按 Level 过滤，
-     * 残留实例会继续以旧世界的坐标被绘制，直到玩家进入远程渲染阈值以内、该渲染器停止绘制，
-     * 而新世界里又没有对应的 {@code MMPartEntity} 代理实体接替，于是在画面上消失。</p>
+     * <p>清除旧世界的索引和挂摘请求；新世界的载具由服务端逐车登记，收到激活通知后才挂入。</p>
      *
      * <p>调用线程：主线程（客户端）。</p>
      */
     public static void clearClientVehicleCache() {
-        clientAllVehicles.clear();
+        for (Level level : List.copyOf(levelVehicles.keySet())) {
+            if (level.isClientSide()) clearClientVehicleCache(level);
+        }
         clientVehiclesToAdd.clear();
     }
 
     /**
-     * 注册VehicleCore到载具管理器中
-     * 并将载具添加到相应维度
+     * 客户端主线程：清理指定世界的载具索引和表现，并作废待执行的摘挂请求。
      *
-     * @param vehicle 载具核心
+     * @param level 待清理的客户端世界
+     */
+    private static void clearClientVehicleCache(Level level) {
+        activeVehicles.remove(level);
+        var vehicles = levelVehicles.remove(level);
+        if (vehicles != null) for (VehicleCore vehicle : vehicles.values()) {
+            clientActivityRequests.remove(vehicle);
+            clientAllVehicles.remove(vehicle.uuid, vehicle);
+            vehicle.stopClientActivity();
+            vehicle.partMap.values().forEach(part -> part.subParts.values().forEach(ObjectManager::removeDestroyableObject));
+        }
+        clientVehiclesToAdd.values().removeIf(vehicle -> vehicle.level == level);
+    }
+
+    /**
+     * 主线程：登记载具并请求激活。服务端登记后保存快照，并向同维度玩家发送创建包。
+     *
+     * @param vehicle 待登记的载具实例
+     * @return 本次成功登记时为 {@code true}；不等待物理挂入完成
      */
     public static boolean addVehicle(VehicleCore vehicle) {
         if (vehicle.level instanceof ServerLevel level) {
@@ -157,15 +183,30 @@ public class ObjectManager {
             PacketDistributor.sendToPlayersInDimension(level, new VehicleCreatePayload(level.dimension(), new VehicleData(vehicle)));
             activateVehicle(vehicle).whenComplete((success, error) -> {
                 if (error != null) MachineMax.LOGGER.error("载具 {} 挂入失败，保留登记和存档", vehicle.uuid, error);
-                else if (success) for (ServerPlayer player : level.players()) pushVehicleRuntimeState(vehicle, player);
             });
             return true;
         }
-        if (vehicle.isRemoved || levelVehicles.computeIfAbsent(vehicle.level, k -> new ConcurrentHashMap<>())
-                .putIfAbsent(vehicle.uuid, vehicle) != null) return false;
-        clientVehiclesToAdd.remove(vehicle.uuid, vehicle);
-        clientAllVehicles.put(vehicle.uuid, vehicle);
-        vehicle.onAddToLevel();
+        if (!registerClientVehicle(vehicle)) return false;
+        setClientVehicleActive(vehicle, true);
+        return true;
+    }
+
+    /**
+     * 客户端主线程：按结构数据登记副本和子零件 ID，不挂入物理世界。
+     * 同一世界已登记该 UUID 时保留现有实例。
+     *
+     * @param level 接收载具的客户端世界
+     * @param data 载具结构和身份数据
+     */
+    public static void registerClientVehicle(Level level, VehicleData data) {
+        if (!level.isClientSide() || closedLevels.contains(level)
+                || levelVehicles.getOrDefault(level, Map.of()).containsKey(data.getUuid())) return;
+        registerClientVehicle(new VehicleCore(level, data, PartRestoreMode.FULL_STATE));
+    }
+
+    private static boolean registerClientVehicle(VehicleCore vehicle) {
+        if (vehicle.isRemoved || closedLevels.contains(vehicle.level) || isVehicleRegistered(vehicle)) return false;
+        publishRegistration(vehicle);
         return true;
     }
 
@@ -176,11 +217,20 @@ public class ObjectManager {
         return true;
     }
 
-    /** 服务端主线程：在资格检查通过后，同时发布总表、UUID 与子零件 ID 索引。 */
+    /**
+     * 主线程：把载具和子零件写入总表、UUID 与子零件 ID 索引，不改变活跃资格。
+     *
+     * @param vehicle 已通过登记检查的载具实例
+     */
     private static void publishRegistration(VehicleCore vehicle) {
         levelVehicles.computeIfAbsent(vehicle.level, k -> new ConcurrentHashMap<>()).put(vehicle.uuid, vehicle);
-        serverAllVehicles.put(vehicle.uuid, vehicle);
-        serverVehiclesToAdd.remove(vehicle.uuid, vehicle);
+        if (vehicle.level.isClientSide()) {
+            clientAllVehicles.put(vehicle.uuid, vehicle);
+            clientVehiclesToAdd.remove(vehicle.uuid, vehicle);
+        } else {
+            serverAllVehicles.put(vehicle.uuid, vehicle);
+            serverVehiclesToAdd.remove(vehicle.uuid, vehicle);
+        }
         vehicle.partMap.values().forEach(part -> part.subParts.values().forEach(ObjectManager::addDestroyableObject));
     }
 
@@ -189,7 +239,12 @@ public class ObjectManager {
         return levelVehicles.getOrDefault(vehicle.level, Map.of()).get(vehicle.uuid) == vehicle;
     }
 
-    /** 任意线程：服务端仅活跃表成员可运行；客户端沿用现有副本表。 */
+    /**
+     * 任意线程：查询载具实例所属世界的本端活跃表。
+     *
+     * @param vehicle 待查询的载具实例
+     * @return 表中保存的正是该实例时为 {@code true}
+     */
     public static boolean isVehicleActive(VehicleCore vehicle) {
         return runningVehicles(vehicle.level).get(vehicle.uuid) == vehicle;
     }
@@ -218,7 +273,80 @@ public class ObjectManager {
 
     /** 仅供管理器调度读取，不向外暴露可写的活跃表。 */
     private static Map<UUID, VehicleCore> runningVehicles(Level level) {
-        return (level.isClientSide() ? levelVehicles : activeVehicles).getOrDefault(level, Map.of());
+        return activeVehicles.getOrDefault(level, Map.of());
+    }
+
+    /**
+     * 客户端主线程：请求摘挂本地副本，不回传，也不改变登记状态。
+     * 未登记的 UUID 直接忽略。
+     *
+     * @param level 接收通知的客户端世界
+     * @param uuid 该世界中已登记载具的 UUID
+     * @param active {@code true} 表示请求挂入，{@code false} 表示请求摘除
+     */
+    public static void setClientVehicleActive(Level level, UUID uuid, boolean active) {
+        if (!level.isClientSide()) return;
+        VehicleCore vehicle = levelVehicles.getOrDefault(level, Map.of()).get(uuid);
+        if (vehicle != null) setClientVehicleActive(vehicle, active);
+    }
+
+    private static void setClientVehicleActive(VehicleCore vehicle, boolean active) {
+        var level = vehicle.level;
+        if (!isVehicleRegistered(vehicle) || closedLevels.contains(level)) return;
+        if (active && isVehicleActive(vehicle) && !clientActivityRequests.containsKey(vehicle)) return;
+        var request = new ClientActivityRequest(active);
+        clientActivityRequests.put(vehicle, request);
+        if (active) {
+            vehicle.prepareClientPhysicsAttachment();
+        } else {
+            removeActiveVehicle(vehicle);
+            var subsystems = vehicle.getSubsystemController();
+            // 停用后不再执行载具 tick，在收尾前应用仍留在缓冲中的服务端增量。
+            subsystems.applyPendingValues();
+            subsystems.onAssemblyDeactivating();
+            vehicle.stopClientActivity();
+        }
+
+        SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.ALL, () -> {
+            if (!isCurrentClientRequest(vehicle, request)) return null;
+            boolean attached = false;
+            try {
+                if (active) {
+                    vehicle.attachToWorld();
+                    attached = true;
+                } else vehicle.detachFromWorld();
+            } catch (RuntimeException error) {
+                if (active) {
+                    try {
+                        vehicle.detachFromWorld();
+                    } catch (RuntimeException rollback) {
+                        error.addSuppressed(rollback);
+                    }
+                }
+                MachineMax.LOGGER.error("客户端载具 {} 摘挂失败", vehicle.uuid, error);
+            }
+            boolean publish = attached;
+            Minecraft.getInstance().execute(() -> {
+                if (!isCurrentClientRequest(vehicle, request)) return;
+                if (publish) putActiveVehicle(vehicle);
+                clientActivityRequests.remove(vehicle, request);
+            });
+            return null;
+        });
+    }
+
+    private static boolean isCurrentClientRequest(VehicleCore vehicle, ClientActivityRequest request) {
+        return clientActivityRequests.get(vehicle) == request && !closedLevels.contains(vehicle.level)
+                && !vehicle.isRemoved && isVehicleRegistered(vehicle);
+    }
+
+    private static void putActiveVehicle(VehicleCore vehicle) {
+        activeVehicles.computeIfAbsent(vehicle.level, k -> new ConcurrentHashMap<>()).put(vehicle.uuid, vehicle);
+    }
+
+    private static void removeActiveVehicle(VehicleCore vehicle) {
+        var vehicles = activeVehicles.get(vehicle.level);
+        if (vehicles != null) vehicles.remove(vehicle.uuid, vehicle);
     }
 
     /** 服务端主线程：判断该实例是否允许发起新的生命周期操作。 */
@@ -280,7 +408,7 @@ public class ObjectManager {
         var grabs = GrabManager.getIfPresent(vehicle.level);
         if (grabs != null) grabs.releaseVehicle(vehicle);
         if (flush) vehicle.getSubsystemController().flushSync(vehicle.uuid);
-        activeVehicles.get(vehicle.level).remove(vehicle.uuid, vehicle);
+        removeActiveVehicle(vehicle);
     }
 
     /** 服务端主线程：旧结果或已卸载的 Level 不得重新入表；提交后才允许下一请求。 */
@@ -291,8 +419,17 @@ public class ObjectManager {
         boolean valid = !closedLevels.contains(level) && isVehicleRegistered(vehicle);
         try {
             if (valid && vehicle.isPhysicsAttached() && (!activate || error == null)) {
-                activeVehicles.computeIfAbsent(level, k -> new ConcurrentHashMap<>()).put(vehicle.uuid, vehicle);
+                putActiveVehicle(vehicle);
             } else if (valid) vehicle.releaseVehicleHeldChunks();
+            if (valid) {
+                if (isVehicleActive(vehicle)) {
+                    if (!level.players().isEmpty()) {
+                        sendClientActivation(vehicle, payload -> PacketDistributor.sendToPlayersInDimension(level, payload));
+                    }
+                } else if (!activate) {
+                    PacketDistributor.sendToPlayersInDimension(level, new VehicleActivityPayload(level.dimension(), vehicle.uuid, false));
+                }
+            }
         } catch (RuntimeException commitError) {
             if (error == null) error = commitError;
             else error.addSuppressed(commitError);
@@ -304,35 +441,48 @@ public class ObjectManager {
     }
 
     /**
-     * 给单个玩家补发一台载具的子系统同步值及轮面支撑字段。<br>
-     * 用于"该玩家的客户端刚建好这台载具"的时刻。
-     * <p>
-     * 必须先在同一连接发送该车的创建包或完整维度结构，再发送本补推。首次创建时先登记并发送结构，
-     * 等物理挂入完成后补推；登录和换维则先发完结构，再补推活跃载具。
-     * <p>
-     * <b>调用线程：</b>主线程（服务端）。
+     * 服务端主线程：给已登记该车的客户端发送完整运行状态，再通知副本挂入。
+     * 不向其他维度的玩家补发，也不补发非活跃载具。
      *
-     * @param vehicle 已存在于服务端内存的载具
-     * @param player  接收方
+     * @param vehicle 待补发的载具实例
+     * @param player 已收到该车登记数据的接收者
      */
     public static void pushVehicleRuntimeState(VehicleCore vehicle, ServerPlayer player) {
-        if (!isVehicleActive(vehicle)) return;
-        vehicle.getSubsystemController().pushAllTo(vehicle.getAssemblyId(), player);
-        for (var part : vehicle.partMap.values()) {
-            for (var subPart : part.subParts.values()) {
-                var support = subPart.wheelSupportSnapshot();
-                if (support != null) PacketDistributor.sendToPlayer(player, support);
-            }
-        }
+        if (!isVehicleActive(vehicle) || vehicle.level != player.level()) return;
+        sendClientActivation(vehicle, payload -> PacketDistributor.sendToPlayer(player, payload));
     }
 
     /**
-     * 给单个玩家补发该维度内全部载具的运行时同步字段。<br>
-     * 同样必须紧跟在维度载具创建包之后调用，顺序要求与单台版本一致。
-     * <p>
-     * 遍历的是服务端内存里的载具表，取值也是当前值；发出创建包的
-     * {@link #snapshotVehicles(Level)} 同样按内存现状序列化，所以两半描述同一棵部件树。
-     * 遍历范围内在服务端不存在的载具不会出现，无需额外跳过。
+     * 服务端主线程：用各类状态包发送完整运行状态，最后发送挂入通知。
+     *
+     * @param vehicle 已激活且已向接收者登记的载具
+     * @param send 按调用顺序向本次接收者发送载荷的操作
+     */
+    private static void sendClientActivation(VehicleCore vehicle, Consumer<CustomPacketPayload> send) {
+        List<CustomPacketPayload> packets = new ArrayList<>();
+        packets.add(new VehicleStatusSyncPayload(vehicle.uuid, SyncedDataSnapshot.allValues(vehicle.getSyncedData())));
+        for (var part : vehicle.partMap.values()) {
+            int id = part.rootSubPart.getId();
+            packets.add(new PartStalenessSyncPayload(id, part.getStaleness()));
+            packets.add(new PartAssemblyProgressSyncPayload(id, part.getAssemblingProgress(), part.getMaterialProgress(), part.isAssembling()));
+            for (var subPart : part.subParts.values()) {
+                packets.add(new SubPartSyncPayload(subPart.getId(), SyncedDataSnapshot.allValues(subPart.getSyncedData())));
+                for (var connector : subPart.connectors.values()) {
+                    packets.add(new ConnectorSyncPayload(subPart.getId(), subPart.connectorIndex(connector),
+                            SyncedDataSnapshot.allValues(connector.getSynchedData())));
+                }
+            }
+        }
+        var subsystems = vehicle.getSubsystemController().snapshotSyncedValues(vehicle.getAssemblyId());
+        if (subsystems != null) packets.add(subsystems);
+        packets.add(new TrackLinkSyncPayload(vehicle.uuid, vehicle.trackLinkData()));
+        packets.forEach(send);
+        send.accept(new VehicleActivityPayload(vehicle.level.dimension(), vehicle.uuid, true));
+    }
+
+    /**
+     * 给单个玩家补发该维度活跃载具的运行状态与挂入通知。
+     * 调用前先发送登记包，使客户端能按载具 UUID 和子零件 ID 找到对象。
      * <p>
      * <b>调用线程：</b>主线程（服务端）。
      *
@@ -347,20 +497,24 @@ public class ObjectManager {
     }
 
     /**
-     * 将因组装拓扑结构改变而分裂出的载具加入载具管理器中
+     * 主线程：登记分裂出的载具。服务端提交继承的物理挂入状态；客户端按源车的本地活跃状态或待执行请求处理。
      *
-     * @param vehicle 载具核心
+     * @param vehicle 分裂产生并持有转移部件的载具
+     * @param source 分裂前的源载具，供客户端查询本地摘挂状态
      */
-    public static void addSpiltVehicle(VehicleCore vehicle) {
+    public static void addSpiltVehicle(VehicleCore vehicle, VehicleCore source) {
         if (!vehicle.level.isClientSide()) {
             if (!registerVehicle(vehicle)) throw new IllegalStateException("Cannot register split vehicle " + vehicle.uuid);
             vehicle.setTransferredPhysicsAttached(true);
-            activeVehicles.computeIfAbsent(vehicle.level, k -> new ConcurrentHashMap<>()).put(vehicle.uuid, vehicle);
+            putActiveVehicle(vehicle);
         } else {
-            levelVehicles.computeIfAbsent(vehicle.level, k -> new ConcurrentHashMap<>()).put(vehicle.uuid, vehicle);
-            clientAllVehicles.put(vehicle.getUuid(), vehicle);
-            clientVehiclesToAdd.remove(vehicle.getUuid());
-            vehicle.setTransferredPhysicsAttached(true);
+            if (!registerClientVehicle(vehicle)) return;
+            var request = clientActivityRequests.get(source);
+            if (request != null) setClientVehicleActive(vehicle, request.active());
+            else if (isVehicleActive(source)) {
+                vehicle.setTransferredPhysicsAttached(true);
+                putActiveVehicle(vehicle);
+            }
         }
     }
 
@@ -390,6 +544,8 @@ public class ObjectManager {
                 vehicleOperations.remove(vehicle, operation);
             }
         } else {
+            clientActivityRequests.remove(vehicle);
+            removeActiveVehicle(vehicle);
             levelVehicles.get(vehicle.level).remove(vehicle.uuid, vehicle);
             clientAllVehicles.remove(vehicle.uuid, vehicle);
             vehicle.isRemoved = true;
@@ -431,14 +587,14 @@ public class ObjectManager {
 
         Map<UUID, VehicleCore> vehiclesInLevel = levelVehicles.get(vehicle.level);
         if (vehiclesInLevel != null) vehiclesInLevel.remove(vehicle.uuid);
+        removeActiveVehicle(vehicle);
 
         if (!vehicle.level.isClientSide()) {
-            var active = activeVehicles.get(vehicle.level);
-            if (active != null) active.remove(vehicle.uuid, vehicle);
             serverAllVehicles.remove(vehicle.getUuid());
             serverVehiclesToAdd.remove(vehicle.getUuid());
             saveVehicles((ServerLevel) vehicle.level);
         } else {
+            clientActivityRequests.remove(vehicle);
             clientAllVehicles.remove(vehicle.getUuid());
             clientVehiclesToAdd.remove(vehicle.getUuid());
         }
@@ -565,7 +721,7 @@ public class ObjectManager {
     public static void advanceClientPresentation(Level mcLevel) {
         levelDestroyableObjects.computeIfAbsent(mcLevel, k -> new ConcurrentHashMap<>())
                 .values()
-                .forEach(DestroyableObject::advancePresentationPose);
+                .forEach(object -> { if (canTickObject(object)) object.advancePresentationPose(); });
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -729,31 +885,29 @@ public class ObjectManager {
 
     @SubscribeEvent
     public static void transmitVehicleData(PlayerEvent.PlayerLoggedInEvent event) {
-        Level level = event.getEntity().level();
-        Set<VehicleData> dataToSend = snapshotVehicles(level);
-        int packetNum = dataToSend.size();//计算分包数量，每个载具单独一包
-        Iterator<VehicleData> iterator = dataToSend.iterator();
-        for (int i = 0; i < packetNum; i++) {
-            PacketDistributor.sendToPlayer((ServerPlayer) event.getEntity(), new LevelVehicleDataPayload(level.dimension(), iterator.next(), packetNum));
-        }
-        // 创建包发完再补运行时同步字段：与上面的载荷相邻发送，顺序由同一条连接保证（见 pushVehicleRuntimeState）
-        pushVehicleRuntimeState(level, (ServerPlayer) event.getEntity());
-        MachineMax.LOGGER.info("玩家{}登录进入维度{}，发送维度内现有载具数据包", event.getEntity().getName().getString(), level.dimension().location());
+        if (event.getEntity() instanceof ServerPlayer player) sendLevelVehicles(player);
     }
 
     /**
-     * 服务端物理世界初始化完成时，或客户端世界接收到载具数据包时
-     * 加载载具数据，实体化为载具核心
+     * 服务端主线程：登录或换维时先逐车发送登记包，再为活跃载具补发运行状态和挂入通知。
+     *
+     * @param player 已进入目标维度的接收者
+     */
+    public static void sendLevelVehicles(ServerPlayer player) {
+        Level level = player.level();
+        for (VehicleData vehicle : snapshotVehicles(level)) {
+            PacketDistributor.sendToPlayer(player, new VehicleCreatePayload(level.dimension(), vehicle));
+        }
+        pushVehicleRuntimeState(level, player);
+    }
+
+    /**
+     * 服务端物理世界初始化完成后加载存档载具。
      *
      * @param level 世界
      */
     public static void loadVehicles(Level level) {
-        if (closedLevels.contains(level)) return;
-        if (level.isClientSide()) {//客户端清空可能的已有载具数据，从服务器获取新维度的载具数据
-            levelVehicles.remove(level);
-            MachineMax.LOGGER.info("客户端进入维度{}，清理维度载具数据", level.dimension().location());
-            clearClientVehicleCache();
-        }
+        if (level.isClientSide() || closedLevels.contains(level)) return;
         Set<VehicleData> savedVehicles = level.getData(MMAttachments.getLEVEL_VEHICLES());
         if (!savedVehicles.isEmpty()) {
             MachineMax.LOGGER.info("正在从维度{}加载{}个载具...", level.dimension().location(), savedVehicles.size());
@@ -793,12 +947,7 @@ public class ObjectManager {
     /**
      * 客户端进入新世界或新维度时，丢弃上一世界残留的载具缓存。
      *
-     * <p>本事件在 {@code ClientLevel} 的构造器里触发，早于客户端发出维度载具数据请求，
-     * 也早于任何维度载具数据包被处理，是把清空时机提前到的最早位置。</p>
-     *
-     * <p>清空不能只挂在维度载具数据包的收齐分支（{@link #loadVehicles}）上：服务端在目标维度
-     * 没有任何载具时不会发出任何数据包（分包数量为 0），客户端因此根本不会执行那次清空，
-     * 上一世界的载具实例会一直留在 {@link #clientAllVehicles} 里，被远程载具渲染器按旧坐标绘制。</p>
+     * <p>在请求新维度的载具数据前清空。目标维度即使没有任何载具，也不依赖收包触发清理。</p>
      *
      * <p>调用线程：主线程（客户端）。</p>
      */
@@ -861,8 +1010,8 @@ public class ObjectManager {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void unloadVehicleData(LevelEvent.Unload event) {
         Level level = (Level) event.getLevel();
+        closedLevels.add(level);
         if (level instanceof ServerLevel) {
-            closedLevels.add(level);
             activeVehicles.remove(level);
             var registered = levelVehicles.remove(level);
             if (registered != null) registered.values().forEach(vehicle -> serverAllVehicles.remove(vehicle.uuid, vehicle));
@@ -878,9 +1027,8 @@ public class ObjectManager {
         levelCollisionSettlements.remove(level);
         levelImpulses.remove(level);
         if (level.isClientSide()) {
-            levelVehicles.remove(level);
+            clearClientVehicleCache(level);
             clientCrewClaims.remove(level);
-            clearClientVehicleCache();
             VisualEffectHelper.attachPoints.clear();
             VisualEffectHelper.boundingBox = null;
             VisualEffectHelper.partToPlace = null;

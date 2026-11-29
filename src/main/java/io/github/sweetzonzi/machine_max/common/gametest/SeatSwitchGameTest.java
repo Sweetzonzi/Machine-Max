@@ -1,6 +1,9 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
+import com.jme3.math.Transform;
+import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
@@ -13,9 +16,12 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
+import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -24,12 +30,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 座位枚举顺序、控制组复位与乘员实体名称读取检查。
  *
  * <p>座次只由结构决定：部件 UUID 升序 → 子零件声明序 → 子系统声明序，不读位姿、名字与
- * {@code SubPart#id}。这里不涉及骑乘：换座的骑乘迁移需要真实实体与物理世界，放在客户端实测验收。
+ * {@code SubPart#id}。跨座位的客户端骑乘迁移放在实测验收；停用的服务端下车流程使用实际代理实体。
  * 本文件覆盖座位枚举与“下一个座位”的候选集、代理实体可用性、控制组复位，以及乘员改名、缺失和
  * 离座时的名称读数。</p>
  */
@@ -38,6 +46,49 @@ import java.util.UUID;
 public final class SeatSwitchGameTest {
 
     private SeatSwitchGameTest() {
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmSeatSwitch", timeoutTicks = 150)
+    public static void vehicleDeactivationDismountsAndClearsSeat(GameTestHelper helper) {
+        var level = helper.getLevel();
+        Selection selected = seatPart();
+        RegularPart part = PartFactory.createRegular(selected.type(), selected.variant(), level);
+        var pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        part.setTransform(new Transform().setTranslation(new Vector3f(pos.getX() + 0.5f, pos.getY(), pos.getZ() + 0.5f)));
+        var vehicle = new VehicleCore(level, part);
+        var seat = vehicle.getAllSeats().getFirst();
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        var occupant = (IEntityMixin) player;
+        var operation = new AtomicReference<CompletableFuture<Boolean>>();
+        helper.assertTrue(ObjectManager.addVehicle(vehicle), "Vehicle should register");
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle)
+                        && seat.getSubPart().getEntity() != null, "Wait for the vehicle and its seat proxy"))
+                .thenExecute(() -> {
+                    var mount = seat.getSubPart().getEntity();
+                    seat.setPassenger(player);
+                    helper.assertTrue(player.getVehicle() == mount && mount.getPassengers().contains(player)
+                                    && occupant.machine_Max$getControllingSubsystem() == seat && seat.isOccupied(),
+                            "Player must actually be mounted and controlling this seat");
+                    operation.set(ObjectManager.deactivateVehicle(vehicle).toCompletableFuture());
+                    helper.assertTrue(player.getVehicle() == null && mount.getPassengers().isEmpty()
+                                    && occupant.machine_Max$getControllingSubsystem() == null
+                                    && seat.passenger == null && !seat.isOccupied(),
+                            "Deactivation must immediately clear riding, control and seat occupancy");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(operation.get().isDone(), "Wait for physical detachment"))
+                .thenExecute(() -> {
+                    helper.assertTrue(operation.get().getNow(false), "Occupied vehicle should not reject deactivation");
+                    operation.set(ObjectManager.activateVehicle(vehicle).toCompletableFuture());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(operation.get().isDone(), "Wait for reactivation"))
+                .thenExecute(() -> {
+                    helper.assertTrue(operation.get().getNow(false) && player.getVehicle() == null && !seat.isOccupied(),
+                            "Reactivating must not remount the former passenger");
+                    helper.assertTrue(ObjectManager.removeVehicle(vehicle, false), "Remove the test vehicle");
+                })
+                .thenSucceed();
     }
 
     @GameTest(template = "part_foundation", batch = "mmSeatSwitch", timeoutTicks = 100)

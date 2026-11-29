@@ -1189,12 +1189,13 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
      * <p>由主线程的宿主入世流程调用；要求结构已初始化并已设置装配体归属，具体物理任务由子零件入世流程安排。</p>
      */
     public void addToLevel() {
-        if (!level.isClientSide() && assembly instanceof VehicleCore vehicle && ObjectManager.isVehicleRegistered(vehicle)) {
+        if (assembly instanceof VehicleCore vehicle && ObjectManager.isVehicleRegistered(vehicle)) {
             subParts.values().forEach(ObjectManager::addDestroyableObject);
             // 与整车摘挂同相位。若请求已失效，下一次整车挂入按当时的结构补齐。
             SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.ALL, () -> {
-                if (assembly instanceof VehicleCore current && ObjectManager.canInteractWithVehicle(current)
-                        && current.findPart(uuid) == this) {
+                if (assembly instanceof VehicleCore current && current == vehicle && !current.isRemoved
+                        && (level.isClientSide() ? ObjectManager.isVehicleRegistered(current) && current.isPhysicsAttached()
+                        : ObjectManager.canInteractWithVehicle(current)) && current.findPart(uuid) == this) {
                     for (SubPart subPart : subParts.values()) if (!subPart.isRemoved()) subPart.attachToWorld();
                 }
                 return null;

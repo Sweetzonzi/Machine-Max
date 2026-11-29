@@ -1310,6 +1310,14 @@ public class TrackLink {
                 contactCentroidSum.x * inv, contactCentroidSum.y * inv, contactCentroidSum.z * inv);
     }
 
+    /**
+     * 客户端主线程：丢弃最后一次履带接触的音效采样，停止循环音效。
+     */
+    public void stopClientActivity() {
+        contactTick = -1;
+        stopAudio();
+    }
+
     private void stopAudio() {
         TrackAudio current = audio;
         if (current != null) current.stop();

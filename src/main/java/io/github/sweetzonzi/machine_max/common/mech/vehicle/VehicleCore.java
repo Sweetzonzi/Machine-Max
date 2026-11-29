@@ -15,6 +15,7 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.mojang.datafixers.util.Pair;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.physics_test.PhysicsTest;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
@@ -1173,7 +1174,10 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             return;
         }
         float mergedHp = this.getHp() + donorVehicle.getHp();
+        var movedParts = List.copyOf(donorVehicle.partMap.values());
         this.absorbVehicle(donorVehicle);
+        // 收到合并包时，被吸收载具可能已经登记，但物理挂入尚未完成。
+        movedParts.forEach(RegularPart::addToLevel);
         this.recalculateMaxHp(HpRecalcMode.CLAMP_ONLY);
         this.setHp(mergedHp);
         this.updateTotalMass();
@@ -1400,7 +1404,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 // 调用分裂构造函数：
                 // 该构造函数内部会从当前载具 (this) 中移除对应的 RegularPart 和子系统
                 VehicleCore newVehicle = new VehicleCore(level, newVehicleUuid, network, this);
-                ObjectManager.addSpiltVehicle(newVehicle);
+                ObjectManager.addSpiltVehicle(newVehicle, this);
                 createdVehicles.add(newVehicle);
                 spiltVehiclesToSend.put(referencePartUuid, newVehicleUuid);
             }
@@ -1445,7 +1449,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 if (vehicle.nodes().contains(part)) {
                     //为分离的部件指定新的VehicleCore
                     VehicleCore spiltVehicle = new VehicleCore(level, spiltVehicleUUID, vehicle, this);
-                    ObjectManager.addSpiltVehicle(spiltVehicle);
+                    ObjectManager.addSpiltVehicle(spiltVehicle, this);
                     createdVehicles.add(spiltVehicle);
                     break;//处理下一个被分离的部件
                 }
@@ -1577,16 +1581,23 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     /** 主线程更新区块状态。客户端卸载区块时，停止由载具 tick 维护的发动机、开火、炮塔与接触音效。 */
     public void setInLoadedChunk(boolean loadedChunk) {
         if (inLoadedChunk && !loadedChunk && level.isClientSide()) {
-            for (AbstractSubsystem subsystem : subSystemController.getAllSubsystems()) {
-                if (subsystem instanceof EngineSubsystem engine) engine.stopClientFmodSound();
-                if (subsystem instanceof LauncherSubsystem launcher) launcher.stopClientFmodFire();
-                if (subsystem instanceof TurretDriverSubsystem turret) turret.stopClientSound();
-            }
-            for (RegularPart part : partMap.values()) {
-                for (SubPart subPart : part.subParts.values()) subPart.collisionHandler.effectManager.stopAll();
-            }
+            stopClientSoundEffects();
         }
         inLoadedChunk = loadedChunk;
+    }
+
+    /**
+     * 客户端主线程：停止由载具 tick 更新的发动机、开火、炮塔和接触音效。
+     */
+    private void stopClientSoundEffects() {
+        for (AbstractSubsystem subsystem : subSystemController.getAllSubsystems()) {
+            if (subsystem instanceof EngineSubsystem engine) engine.stopClientFmodSound();
+            if (subsystem instanceof LauncherSubsystem launcher) launcher.stopClientFmodFire();
+            if (subsystem instanceof TurretDriverSubsystem turret) turret.stopClientSound();
+        }
+        for (RegularPart part : partMap.values()) {
+            for (SubPart subPart : part.subParts.values()) subPart.collisionHandler.effectManager.stopAll();
+        }
     }
 
     public void onAddToLevel() {
@@ -1620,11 +1631,32 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         updateVehicleTerrainHold();
     }
 
+    /**
+     * 客户端主线程：在物理挂入前重建信号目标，应用已收到的子系统同步值，并重置子零件位姿插值。
+     */
+    public void prepareClientPhysicsAttachment() {
+        rebuildSignalTargets();
+        subSystemController.applyPendingValues();
+        partMap.values().forEach(part -> part.subParts.values().forEach(SubPart::snapPresentationPose));
+    }
+
+    /**
+     * 客户端主线程：冻结末次呈现位姿，并停止载具音效、清理连接点提示。
+     */
+    public void stopClientActivity() {
+        stopClientSoundEffects();
+        for (TrackLink link : trackLinks) link.stopClientActivity();
+        for (RegularPart part : partMap.values()) for (SubPart subPart : part.subParts.values()) {
+            subPart.freezePresentationPose();
+            subPart.connectors.values().forEach(VisualEffectHelper.attachPoints::remove);
+        }
+    }
+
     /** 物理线程：整体挂入已登记结构，保留对象身份，不登记 ID、不另行投递任务。 */
     public void attachToWorld() {
         for (RegularPart part : partMap.values()) part.attachToWorld();
-        for (TrackLink link : trackLinks) link.attachToWorld();
-        if (!isVehicleTerrainReady()) {
+        if (!level.isClientSide()) for (TrackLink link : trackLinks) link.attachToWorld();
+        if (!level.isClientSide() && !isVehicleTerrainReady()) {
             waitingForTerrain = true;
             terrainWaitTicks = 0;
             freezePhysicsForTerrainWaitNow();
