@@ -419,13 +419,6 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
     }
 
     @Override
-    public Map<String, List<String>> getTargetNames() {
-        Map<String, List<String>> result = super.getTargetNames();
-        result.putAll(attr.getSteeringOutputTargets());
-        return result;
-    }
-
-    @Override
     protected List<String> getControlInputKeys() {
         return attr.staticAttribute.getControlInputKeys();
     }
@@ -443,6 +436,11 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
     @Override
     protected Map<String, List<String>> getThrottleOutputTargets() {
         return attr.getThrottleOutputTargets();
+    }
+
+    @Override
+    protected Map<String, List<String>> getSteeringOutputTargets() {
+        return attr.getSteeringOutputTargets();
     }
 
     @Override

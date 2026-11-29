@@ -12,7 +12,7 @@
 					]
 				},
 				"ThrottlePedal": {
-					"rotation": ["15 * math.clamp(100 * math.abs(local.get('throttle')), 0, 1)", 0, 0]
+					"rotation": ["15 * math.clamp(local.get('throttle'), 0, 1)", 0, 0]
 				},
 				"BrakePedal": {
 					"rotation": ["12 * math.clamp(local.get('brake'), 0, 1)", 0, 0]

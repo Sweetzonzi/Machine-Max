@@ -55,7 +55,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     public volatile float actualThrottle = 0f;
     public volatile float actualBrake = 0f;
     public volatile float actualHandBrake = 0f;
-    public float actualSteering = 0f;
+    public volatile float actualSteering = 0f;
 
     /** 主线程：停用后已按配置线路复位过一次输出，避免每 tick 重复投递空信号。 */
     private boolean outputsReset;
@@ -108,6 +108,10 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     protected abstract Map<String, List<String>> getSpeedOutputTargets();
 
     protected abstract Map<String, List<String>> getThrottleOutputTargets();
+
+    protected Map<String, List<String>> getSteeringOutputTargets() {
+        return Map.of();
+    }
 
     protected abstract Map<String, List<String>> getBrakeOutputTargets();
 
@@ -244,12 +248,20 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
 
     /** 主线程：把上一物理步算出的控制量按配置线路投递。 */
     private void sendControlOutputs() {
-        // 离座后物理步不再更新油门，反馈不能继续发送最后一次踩下的值。
-        float throttleFeedback = moveInput == null ? 0f : actualThrottle * 0.01f;
+        // 油门内部已归一化，负号仅表示倒车；离座后则不能继续发送最后一次驾驶值。
+        boolean driving = moveInput != null;
+        float throttleFeedback = driving ? Math.abs(actualThrottle) : 0f;
+        float steeringFeedback = driving ? actualSteering : 0f;
         for (Map.Entry<String, List<String>> entry : getThrottleOutputTargets().entrySet()) {
             String signalChannel = entry.getKey();
             for (String targetName : entry.getValue()) {
                 sendSignalToTarget(signalChannel, targetName, throttleFeedback);
+            }
+        }
+        for (Map.Entry<String, List<String>> entry : getSteeringOutputTargets().entrySet()) {
+            String signalChannel = entry.getKey();
+            for (String targetName : entry.getValue()) {
+                sendSignalToTarget(signalChannel, targetName, steeringFeedback);
             }
         }
         for (Map.Entry<String, List<String>> entry : getBrakeOutputTargets().entrySet()) {
@@ -988,6 +1000,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         mergeTargets(result, getControlOutputTargets());
         mergeTargets(result, getSpeedOutputTargets());
         mergeTargets(result, getThrottleOutputTargets());
+        mergeTargets(result, getSteeringOutputTargets());
         mergeTargets(result, getBrakeOutputTargets());
         mergeTargets(result, getHandbrakeOutputTargets());
         return result;
