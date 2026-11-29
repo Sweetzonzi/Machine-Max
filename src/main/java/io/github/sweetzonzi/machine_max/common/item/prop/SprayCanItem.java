@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.item.prop;
 
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+
 import cn.solarmoon.spark_core.animation.IAnimatable;
 import cn.solarmoon.spark_core.animation.ItemAnimatable;
 import cn.solarmoon.spark_core.animation.model.ModelIndex;
@@ -42,7 +44,7 @@ public class SprayCanItem extends Item implements ICustomModelItem {
         if (!level.isClientSide) {
             LivingEntityEyesightAttachment eyesight = player.getData(MMAttachments.getENTITY_EYESIGHT());
             SubPart part = eyesight.getSubPart();
-            if (part != null) {//改变瞄准的部件的涂装
+            if (ObjectManager.canInteractWithObject(part)) {//改变瞄准的部件的涂装
                 //TODO:粒子效果
                 Iterator<String> iterator = part.part.variant.getTextures().keySet().iterator();
                 String textureName = iterator.next();

@@ -162,6 +162,7 @@ public class ItemInteractHandler {
             reject(player, "载具 {} 不存在或已销毁", request.vehicleUuid());
             return;
         }
+        if (!ObjectManager.canInteractWithVehicle(vehicle)) return;
         FittingType fitting = MMDynamicRes.getFittingType(level, request.trackType());
         if (!(fitting instanceof TrackType type)) {
             reject(player, "履带型号 {} 不存在或不是履带类型", request.trackType());

@@ -52,6 +52,7 @@ public final class PartFoundationGameTest {
         part.setTransform(new Transform().setTranslation(new Vector3f(pos.getX(), pos.getY(), pos.getZ())));
         var physics = connector.getPhysicsLevel();
         var entered = new CompletableFuture<InteractionBodies>();
+        var roundTrip = new CompletableFuture<Boolean>();
         var removed = new CompletableFuture<Boolean>();
         part.addToLevel();
         // 在同一物理阶段排队采样，读取入世后的宿主和交互区初始位姿。
@@ -69,9 +70,40 @@ public final class PartFoundationGameTest {
                 .thenWaitUntil(() -> helper.assertTrue(entered.isDone(), "等待交互刚体入世"))
                 .thenExecute(() -> {
                     var bodies = entered.join();
+                    helper.assertTrue(bodies != null, "挂点与交互刚体应随子零件入世，并以子零件位姿初始化交互区");
+                    physics.submitImmediateTask(PPhase.ALL, () -> {
+                        try {
+                            var joints = part.subParts.values().stream()
+                                    .flatMap(sub -> sub.connectors.values().stream())
+                                    .filter(point -> point.joint != null && point.joint.getPhysicsSpace() != null)
+                                    .map(point -> point.joint).distinct().toList();
+                            part.detachFromWorld();
+                            part.detachFromWorld();
+                            boolean detached = part.subParts.values().stream().noneMatch(SubPart::isPhysicsAttached)
+                                    && joints.stream().allMatch(joint -> joint.getPhysicsSpace() == null)
+                                    && connector.body == bodies.attachPoint && !bodies.attachPoint.isInWorld()
+                                    && PhysicsBodyExtensionKt.getOwner(bodies.attachPoint) == connector
+                                    && boxes.body == bodies.interactBox && !bodies.interactBox.isInWorld()
+                                    && PhysicsBodyExtensionKt.getOwner(bodies.interactBox) == boxes
+                                    && ObjectManager.getDestroyableObject(part.getLevel(), connector.subPart.getId()) == connector.subPart;
+                            part.attachToWorld();
+                            part.attachToWorld();
+                            roundTrip.complete(detached && part.subParts.values().stream().allMatch(SubPart::isPhysicsAttached)
+                                    && joints.stream().allMatch(joint -> joint.getPhysicsSpace() == physics.getWorld())
+                                    && connector.body == bodies.attachPoint && bodies.attachPoint.isInWorld()
+                                    && boxes.body == bodies.interactBox && bodies.interactBox.isInWorld());
+                        } catch (Throwable error) {
+                            roundTrip.completeExceptionally(error);
+                        }
+                        return null;
+                    });
+                })
+                .thenWaitUntil(() -> helper.assertTrue(roundTrip.isDone(), "等待部件物理摘挂往返"))
+                .thenExecute(() -> {
+                    var bodies = entered.join();
+                    helper.assertTrue(roundTrip.getNow(false), "摘挂应保留刚体、挂点、交互区、关节和对象索引");
                     part.destroy();
                     assembly.removePart(part);
-                    helper.assertTrue(bodies != null, "挂点与交互刚体应随子零件入世，并以子零件位姿初始化交互区");
                     physics.submitImmediateTask(PPhase.ALL, () -> {
                         removed.complete(connector.body == null && !bodies.attachPoint.isInWorld()
                                 && PhysicsBodyExtensionKt.getOwner(bodies.attachPoint) == null

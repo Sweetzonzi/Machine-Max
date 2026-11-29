@@ -81,6 +81,12 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         clearInputSignals();
     }
 
+    /** 主线程：停用宿主时清空输入，不更改控制绑定方案或工作开关。 */
+    @Override
+    public void onAssemblyDeactivating() {
+        clearInputSignals();
+    }
+
     @Override
     public void onVehicleStructurePreChanged() {
         super.onVehicleStructurePreChanged();

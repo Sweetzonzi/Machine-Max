@@ -301,7 +301,7 @@ public class SubsystemController implements ISignalBus {
     /** 脱离生命周期；转移给其它装配体的实例保持订阅与 attach 状态，由接收方按新顺序注册。 */
     private void detachSubsystem(AbstractSubsystem subSystem, boolean transferToAnotherVehicle) {
         if (transferToAnotherVehicle) return;
-        subSystem.onDetach();
+        subSystem.detachIfAttached();
         unsubscribe(subSystem);
     }
 
@@ -450,8 +450,27 @@ public class SubsystemController implements ISignalBus {
 
     // ===== 销毁 =====
 
+    /** 主线程：收尾全部已挂接子系统，包含已摧毁或关闭工作的实例。 */
+    public void onAssemblyDeactivating() {
+        for (AbstractSubsystem subsystem : allSubsystems) {
+            if (subsystem.isAttached()) subsystem.onAssemblyDeactivating();
+        }
+    }
+
+    /** 主线程：解除全部已挂接子系统并释放控制器的结构引用。 */
     public void destroy() {
-        allSubsystems.forEach(AbstractSubsystem::onDetach);
+        destroy(true);
+    }
+
+    /**
+     * 主线程：销毁子系统；收纳库存已由载具快照接管，只清除这份副本。
+     * @param dropItems 是否允许库存按通常规则掉落
+     */
+    public void destroy(boolean dropItems) {
+        for (AbstractSubsystem subsystem : allSubsystems) {
+            if (!dropItems && subsystem instanceof ItemStorageSubsystem storage) storage.discardStoredItems();
+            subsystem.detachIfAttached();
+        }
         discardUninitialized();
     }
 

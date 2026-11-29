@@ -36,7 +36,7 @@ import java.util.Map;
  * （见设计文档 §4.4）。每 tick 轮询手持物，手上不再是指示器时释放；目标自己不可锁时同样释放，
  * 不缓存布尔值。</p>
  *
- * <p>候选集每 tick 重建一次，只在手持指示器时建立。它是派生值：从 {@link ObjectManager#levelVehicles}
+ * <p>候选集每 tick 重建一次，只在手持指示器时建立。它是派生值：从 {@link ObjectManager#registeredVehicles}
  * 现算，不接收增删通知，因此不会与真相不一致。碰撞箱之外的实体不进候选——原版区块索引已经做了
  * 空间查询，等实体现身时各消费者按自己的 AABB 现查。</p>
  *
@@ -137,7 +137,7 @@ public final class TargetDesignatorHandler {
         Vec3 eye = player.getEyePosition();
         double rangeSqr = SCAN_RANGE * SCAN_RANGE;
         VehicleCore riding = ridingVehicle(player);
-        for (VehicleCore vehicle : ObjectManager.levelVehicles.getOrDefault(mc.level, Map.of()).values()) {
+        for (VehicleCore vehicle : ObjectManager.registeredVehicles(mc.level)) {
             if (vehicle == riding || !vehicle.isLockable()) continue;
             Vec3 center = vehicle.point(1);
             if (center.distanceToSqr(eye) > rangeSqr) continue;

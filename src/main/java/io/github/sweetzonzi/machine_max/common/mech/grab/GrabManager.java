@@ -1,5 +1,8 @@
 package io.github.sweetzonzi.machine_max.common.mech.grab;
 
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+
 import cn.solarmoon.spark_core.event.PhysicsLevelTickEvent;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import com.jme3.bullet.collision.PhysicsRayTestResult;
@@ -128,7 +131,7 @@ public class GrabManager {
         // 目标解析：复用玩家身上的视线拾取结果，按 §3.7 的归属规则挑出零件自身刚体的那条命中，
         // 连接点判定体与交互框刚体（常态运动学模式）被跳过
         SubPart target = eyesight.getSubPart();
-        if (target == null) return;
+        if (!ObjectManager.canInteractWithObject(target)) return;
         PhysicsRayTestResult hit = eyesight.getTargetBodyCache().get(target.getBody());
         if (hit == null) return;
         // 动力学断言：被抓刚体在抓取期间必须是动力学模式（详细设计文档 P3、§8.2）
@@ -164,6 +167,16 @@ public class GrabManager {
     public void releaseGrab(ServerPlayer player, GrabConstraint.ReleaseReason reason) {
         GrabConstraint constraint = grabs.remove(player.getUUID());
         if (constraint != null) constraint.destroy();
+    }
+
+    /**
+     * 主线程：结束该车的全部抓取。约束移除与整车摘除使用同一 ALL 队列，先移除抓取。
+     * @param vehicle 即将停止运行的载具
+     */
+    public void releaseVehicle(VehicleCore vehicle) {
+        grabs.forEach((player, constraint) -> {
+            if (constraint.getTarget().getPart().getAssembly() == vehicle && grabs.remove(player, constraint)) constraint.destroy();
+        });
     }
 
     /**

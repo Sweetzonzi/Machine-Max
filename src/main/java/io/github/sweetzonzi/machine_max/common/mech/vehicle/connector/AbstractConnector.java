@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle.connector;
 
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPartType;
 import cn.solarmoon.spark_core.api.SparkLevel;
@@ -28,6 +30,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPort;
 
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.IPartAssembly;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.connector.ConnectorAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.connector.JointAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.connector.ConnectorAttachEvent;
@@ -55,6 +58,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 
 import java.util.HashMap;
@@ -393,6 +397,16 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
      *         此时双端引用、关节与调用方持有的拓扑都不应被改动
      */
     public boolean detach(boolean destroy) {
+        return detach(destroy, null);
+    }
+
+    /**
+     * 主线程：解除配对和端口；关节清理提交到现有队列或整车清理批次。
+     * @param destroy 是否跳过解扣预事件及内部连接保护
+     * @param cleanup 整车物理清理批次，普通解扣传 null
+     * @return 是否解除了配对
+     */
+    private boolean detach(boolean destroy, @Nullable List<Runnable> cleanup) {
         if (!(destroy || !internal) || !hasPart()) return false;
         AbstractConnector attachedConnector = this.attachedConnector;
         AbstractConnector advancedConnector = this instanceof SimpleConnector ? attachedConnector : this;
@@ -406,7 +420,7 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
         if (attachedConnector != null && attachedConnector.mechanicalEnergyPort != null) {
             attachedConnector.mechanicalEnergyPort.onConnectorDetach();
         }
-        detachJoint();
+        detachJoint(cleanup);
         //重置安装姿态变换
         this.actualTransform = this.offsetFromMassCenter.clone();
         this.attachedConnector.actualTransform = this.attachedConnector.offsetFromMassCenter.clone();
@@ -427,14 +441,20 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
     }
 
     protected void detachJoint() {
+        detachJoint(null);
+    }
+
+    /** 主线程：成对释放共享关节；物理操作由队列或传入的整车清理批次执行。 */
+    private void detachJoint(@Nullable List<Runnable> cleanup) {
         if (attachedConnector != null)
             attachedConnector.joint = null;
-        getPhysicsLevel().submitImmediateTask(PPhase.ALL, () -> {
+        Runnable remove = () -> {
             New6Dof joint = this.joint;
             if (joint != null && joint.getPhysicsSpace() != null) getPhysicsLevel().getWorld().removeJoint(joint);
             this.joint = null;
-            return null;
-        });
+        };
+        if (cleanup == null) getPhysicsLevel().submitImmediateTask(PPhase.ALL, () -> { remove.run(); return null; });
+        else cleanup.add(remove);
     }
 
     /**
@@ -602,23 +622,44 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
         return this.attachedConnector != null;
     }
 
-    /** 主线程入口。连接点在所属子部件入世之后建立关节或空闲挂点。 */
+    /** 主线程入口。提交物理任务，在连接两端刚体均已挂入后建立关节或空闲挂点。 */
     public void addToLevel() {
-        subPart.getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
-            if (subPart.isRemoved()) return null;
-            var connection = joint;
-            if (hasPart() && connection != null && connection.getPhysicsSpace() == null) {
-                var world = getPhysicsLevel().getWorld();
-                if (!connection.getBodyA().isInWorld())
-                    world.addCollisionObject(connection.getBodyA());
-                if (!connection.getBodyB().isInWorld())
-                    world.addCollisionObject(connection.getBodyB());
-                if (!getPhysicsLevel().getMcLevel().isClientSide()) // 仅服务端才实际将关节加入世界，避免不必要的求解
-                    world.addJoint(connection);
-            }
-            updateAttachPointBody();
+        var assembly = subPart.part.assembly;
+        var peer = attachedConnector;
+        boolean liveEdit = !subPart.level.isClientSide() && assembly instanceof VehicleCore vehicle
+                && ObjectManager.isVehicleRegistered(vehicle);
+        subPart.getPhysicsLevel().submitImmediateTask(liveEdit ? PPhase.ALL : PPhase.PRE, () -> {
+            if (liveEdit && (subPart.part.assembly != assembly || attachedConnector != peer
+                    || !ObjectManager.canInteractWithObject(subPart))) return null;
+            attachToWorld();
             return null;
         });
+    }
+
+    /**
+     * 物理线程。挂入已有连接约束或空闲挂点，不修改连接配对。
+     * 约束两端必须已经挂入；批量挂入时由后挂入的那一端补齐共享约束。
+     */
+    public void attachToWorld() {
+        if (subPart.isRemoved() || !subPart.body.isInWorld()) return;
+        var connection = joint;
+        if (hasPart() && connection != null && connection.getPhysicsSpace() == null
+                && connection.getBodyA().isInWorld() && connection.getBodyB().isInWorld()
+                && !getPhysicsLevel().getMcLevel().isClientSide()) {
+            getPhysicsLevel().getWorld().addJoint(connection);
+        }
+        updateAttachPointBody();
+    }
+
+    /**
+     * 物理线程。摘除连接约束及空闲挂点，保留原约束、连接配对和挂点的归属。
+     */
+    public void detachFromWorld() {
+        var connection = joint;
+        var world = getPhysicsLevel().getWorld();
+        if (connection != null && world.contains(connection)) world.removeJoint(connection);
+        var point = body;
+        if (point != null) world.detachBody(point);
     }
 
     public void destroy() {
@@ -629,6 +670,16 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
             removeAttachPointBody();
             return null;
         });
+    }
+
+    /**
+     * 主线程：终止连接关系，并在整车刚体摘除前清理本端关节和选取框。
+     * @param cleanup 整车物理清理批次，供物理线程执行
+     */
+    public void destroyInBatch(List<Runnable> cleanup) {
+        detach(true, cleanup);
+        if (subPart.level.isClientSide()) VisualEffectHelper.attachPoints.remove(this);
+        cleanup.add(this::removeAttachPointBody);
     }
 
     /**
@@ -745,6 +796,7 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
         } else {
             point.setPhysicsLocation(position);
             point.setPhysicsRotation(rotation);
+            if (!point.isInWorld()) getPhysicsLevel().getWorld().attachBody(point);
         }
     }
 
@@ -760,8 +812,8 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
         point.setCollideWithGroups(CollisionGroups.NONE);
         point.setPhysicsLocation(position);
         point.setPhysicsRotation(rotation);
-        getPhysicsLevel().getWorld().addCollisionObject(point);
         body = point;
+        getPhysicsLevel().getWorld().attachBody(point);
     }
 
     /** 物理线程。撤销选取框及其宿主引用。 */

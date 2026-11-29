@@ -88,6 +88,7 @@ public record ViewInputPayload(int subPartId, int seatIndex,
             if (!(ObjectManager.getDestroyableObject(context.player().level(), payload.subPartId) instanceof SubPart part)) {
                 return;
             }
+            if (!ObjectManager.canInteractWithObject(part)) return;
             // 来源座椅、当前乘客、实际控制对象与活动组必须同时匹配。
             if (!(part.subsystemAt(payload.seatIndex) instanceof SeatSubsystem seat)
                     || seat.passenger != context.player()

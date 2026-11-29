@@ -69,6 +69,7 @@ public record GuiActionPayload(
     public static void serverHandler(final GuiActionPayload payload, final IPayloadContext context) {
         context.enqueueWork(() -> {
             DestroyableObject object = ObjectManager.getDestroyableObject(context.player().level(), payload.subPartId());
+            if (!ObjectManager.canInteractWithObject(object)) return;
             if (!(object instanceof SubPart subPart)) {
                 MachineMax.LOGGER.warn("收到GuiActionPayload但维度 {} 中不存在 SubPart(id={})",
                         context.player().level().dimension().location(), payload.subPartId());

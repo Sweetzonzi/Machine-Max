@@ -79,7 +79,7 @@ public record SeatSwitchPayload(int subPartId, int seatIndex) implements CustomP
 
             // 1) 目标子零件
             DestroyableObject object = ObjectManager.getDestroyableObject(player.level(), payload.subPartId());
-            if (!(object instanceof SubPart targetSubPart)) {
+            if (!(object instanceof SubPart targetSubPart) || !ObjectManager.canInteractWithObject(targetSubPart)) {
                 MachineMax.LOGGER.debug("收到换座请求但维度 {} 中不存在 SubPart(id={})",
                         player.level().dimension().location(), payload.subPartId());
                 return;

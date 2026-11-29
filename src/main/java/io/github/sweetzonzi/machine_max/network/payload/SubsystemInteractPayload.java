@@ -62,12 +62,13 @@ public class SubsystemInteractPayload implements CustomPacketPayload {
         handle(payload, context);
     }
 
+    /**
+     * 服务端交互入口，由 handle 在主线程复核并仅转发已执行的请求。
+     * @param payload 玩家请求
+     * @param context 网络上下文
+     */
     public static void serverHandler(final SubsystemInteractPayload payload, final IPayloadContext context) {
         handle(payload, context);
-        //将玩家输入转发给其他玩家，以在其他玩家客户端模拟自己的操作
-        Player player = context.player();
-        PacketDistributor.sendToPlayersInDimension((ServerLevel) player.level(),
-                payload.setExecutingPlayerId(player.getId())); // 传输前将当前触发者UUID填入
     }
 
     public static void handle(SubsystemInteractPayload payload, IPayloadContext context) {
@@ -89,6 +90,7 @@ public class SubsystemInteractPayload implements CustomPacketPayload {
 
 
         DestroyableObject object = ObjectManager.getDestroyableObject(level, payload.getSubPartId());
+        if (!level.isClientSide() && !ObjectManager.canInteractWithObject(object)) return;
         if (object instanceof SubPart subPart) {
             InteractBox interactBox = subPart.interactBoxes.get(payload.getInteractBoxName());
             if (interactBox == null) {
@@ -98,8 +100,13 @@ public class SubsystemInteractPayload implements CustomPacketPayload {
             context.enqueueWork(() -> {
                 // 客户端的提示与服务端之间差一个单程：座位可能刚被占、结构可能刚变、门控可能刚关。
                 // 这里以服务端此刻的判定为准，静默丢弃这条过期请求。
+                if (!level.isClientSide() && !ObjectManager.canInteractWithObject(subPart)) return;
                 if (!interactBox.canInteract()) return;
                 interactBox.interact(executingPlayer);
+                if (level instanceof ServerLevel serverLevel) {
+                    PacketDistributor.sendToPlayersInDimension(serverLevel,
+                            payload.setExecutingPlayerId(context.player().getId()));
+                }
             });
         } else
             MachineMax.LOGGER.error("维度{}中不存在SubPart(id={})，无法互动。",

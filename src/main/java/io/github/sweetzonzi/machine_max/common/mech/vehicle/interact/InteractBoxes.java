@@ -39,9 +39,16 @@ public class InteractBoxes extends ConcurrentHashMap<String, InteractBox> implem
         }
     }
 
-    /** 物理线程。在所属子零件入世后创建交互刚体，并以当前物理位姿放置。 */
-    public void addToLevel() {
-        if (body != null || subPart.isRemoved() || !subPart.body.isInWorld()) return;
+    /**
+     * 物理线程。在子零件刚体挂入后挂入交互刚体；首次创建，后续复用同一实例。
+     */
+    public void attachToWorld() {
+        if (subPart.isRemoved() || !subPart.body.isInWorld()) return;
+        if (body != null) {
+            updatePose();
+            getPhysicsLevel().getWorld().attachBody(body);
+            return;
+        }
         var point = new PhysicsRigidBody(interactBoxShape, 0);
         PhysicsBodyExtensionKt.setOwner(point, this);
         point.setContactResponse(false);
@@ -51,8 +58,16 @@ public class InteractBoxes extends ConcurrentHashMap<String, InteractBox> implem
         point.shouldShowDebugBoxWhenNonColldeWith = true;
         point.setPhysicsLocation(subPart.body.getPhysicsLocation(null));
         point.setPhysicsRotation(subPart.body.getPhysicsRotation(null));
-        getPhysicsLevel().getWorld().addCollisionObject(point);
         body = point;
+        getPhysicsLevel().getWorld().attachBody(point);
+    }
+
+    /**
+     * 物理线程。仅摘除交互刚体，保留交互区、刚体实例及宿主索引。
+     */
+    public void detachFromWorld() {
+        var point = body;
+        if (point != null) getPhysicsLevel().getWorld().detachBody(point);
     }
 
     /**
@@ -112,13 +127,24 @@ public class InteractBoxes extends ConcurrentHashMap<String, InteractBox> implem
     public void destroy() {
         this.clear();
         getPhysicsLevel().submitImmediateTask(PPhase.ALL, () -> {
-            var point = body;
-            if (point == null) return null;
-            body = null;
-            PhysicsBodyExtensionKt.setOwner(point, null);
-            if (point.isInWorld()) getPhysicsLevel().getWorld().removeCollisionObject(point);
+            removeBodyNow();
             return null;
         });
+    }
+
+    /** 主线程：清空交互容器，把触发体永久解绑加入该车物理清理批次。 */
+    public void destroyInBatch(java.util.List<Runnable> cleanup) {
+        clear();
+        cleanup.add(this::removeBodyNow);
+    }
+
+    /** 物理线程：永久移除并解绑触发体，允许触发体已经不在世界中。 */
+    private void removeBodyNow() {
+        var point = body;
+        if (point == null) return;
+        getPhysicsLevel().getWorld().detachBody(point);
+        PhysicsBodyExtensionKt.setOwner(point, null);
+        body = null;
     }
 
     @NotNull

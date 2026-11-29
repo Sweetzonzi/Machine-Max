@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.item.prop;
 
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+
 import cn.solarmoon.spark_core.animation.IAnimatable;
 import cn.solarmoon.spark_core.animation.ItemAnimatable;
 import cn.solarmoon.spark_core.animation.model.ModelIndex;
@@ -92,7 +94,7 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
             LivingEntityEyesightAttachment eyesight = player.getData(MMAttachments.getENTITY_EYESIGHT());
             SubPart subPart = eyesight.getSubPart();
             Entity entity = eyesight.getEntity();
-            if (subPart != null) {
+            if (ObjectManager.canInteractWithObject(subPart)) {
                 if (!(subPart.part instanceof RegularPart part)) return;
                 if (!level.isClientSide()) { // 服务端负责实际数值的更新
                     stack.hurtAndBreak(1, livingEntity, EquipmentSlot.MAINHAND);

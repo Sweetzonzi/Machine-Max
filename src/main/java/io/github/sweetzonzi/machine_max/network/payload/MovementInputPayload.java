@@ -64,6 +64,7 @@ public record MovementInputPayload(
     public static void serverHandler(final MovementInputPayload payload, final IPayloadContext context) {
         Player player = context.player();
         DestroyableObject object = ObjectManager.getDestroyableObject(player.level(), payload.subPartId());
+        if (!ObjectManager.canInteractWithObject(object)) return;
         if (!(object instanceof SubPart subPart)) return;
         if (!(subPart.subsystemAt(payload.subsystemIndex()) instanceof AbstractControllableSubsystem subSystem)) {
             MachineMax.LOGGER.warn("收到移动输入但 SubPart(id={}) 上没有序号为 {} 的子系统",

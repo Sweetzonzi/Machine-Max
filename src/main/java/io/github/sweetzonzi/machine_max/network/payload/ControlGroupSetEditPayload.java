@@ -55,6 +55,7 @@ public record ControlGroupSetEditPayload(
     public static void serverHandler(final ControlGroupSetEditPayload payload, final IPayloadContext context) {
         context.enqueueWork(() -> {
             DestroyableObject object = ObjectManager.getDestroyableObject(context.player().level(), payload.subPartId());
+            if (!ObjectManager.canInteractWithObject(object)) return;
             if (object instanceof SubPart subPart) {
                 AbstractSubsystem subsystem = subPart.subsystemAt(payload.subsystemIndex());
                 if (subsystem instanceof AbstractControllableSubsystem controllable

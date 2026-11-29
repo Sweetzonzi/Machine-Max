@@ -48,7 +48,9 @@ public record ScriptablePayload(UUID vehicleCoreUUID, String from, String to, Co
     }
 
     private static void receiveNbt(ScriptablePayload payload, IPayloadContext context, Player player, Level level) {
-        for (AbstractSubsystem subsystem : ObjectManager.serverAllVehicles.get(payload.vehicleCoreUUID).getSubsystemController().getAllSubsystems()) {
+        var vehicle = ObjectManager.getVehicle(level, payload.vehicleCoreUUID);
+        if (vehicle == null || !ObjectManager.canInteractWithVehicle(vehicle)) return;
+        for (AbstractSubsystem subsystem : vehicle.getSubsystemController().getAllSubsystems()) {
             if (subsystem instanceof ScriptableSubsystem sc
                     && sc.script.equals(payload.to)
                     && sc.getVehicleCoreUUID().equals(payload.vehicleCoreUUID)
@@ -59,9 +61,16 @@ public record ScriptablePayload(UUID vehicleCoreUUID, String from, String to, Co
     }
 
 
+    /**
+     * 服务端主线程：只有能交互的载具才执行脚本动作并转发给客户端。
+     * @param payload 脚本动作
+     * @param context 网络上下文
+     */
     public static void serverHandler(final ScriptablePayload payload, final IPayloadContext context) {
         Player player = context.player();
         Level level = player.level();
+        var vehicle = ObjectManager.getVehicle(level, payload.vehicleCoreUUID);
+        if (vehicle == null || !ObjectManager.canInteractWithVehicle(vehicle)) return;
         receiveNbt(payload, context, player, level);
         Hook.run(payload.from, payload.to, payload.nbt, context, player, level);
         PacketDistributor.sendToPlayersInDimension((ServerLevel) player.level(), payload);

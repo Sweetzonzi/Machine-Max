@@ -102,7 +102,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     @Setter
     private ChunkPos oldChunkPos = new ChunkPos(0, 0);
     public int tickCount = 0;
-    public volatile boolean inLevel = false;
+    /** 物理线程发布的挂入结果；总表和活跃资格另由 ObjectManager 维护。 */
+    private volatile boolean physicsAttached;
     //属性
     private static final EntityDataAccessor<Float> DATA_HP_ID = SynchedEntityData.defineId(VehicleCore.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> DATA_DESTROYED_ID = SynchedEntityData.defineId(VehicleCore.class, EntityDataSerializers.BOOLEAN);
@@ -329,7 +330,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         clearSignalStorage();
         rebuildSignalTargets();
         subSystemController.onVehicleStructureChanged();
-        if (isInLevel()) {
+        if (isPhysicsAttached()) {
             // 双端都发：只挂服务端会让专用服务器上的客户端永远收不到，单机同 JVM 又看起来正常
             NeoForge.EVENT_BUS.post(new VehicleStructureChangeEvent(this, reason));
         }
@@ -712,8 +713,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 此时把两端刚体切成运动学就构成 Bullet 不支持的「两运动学体间关节」，在多线程求解构建下会崩掉物理线程。
      * <p><b>调用线程：</b>物理线程（任务提交，由物理线程执行）。
      */
-    private void freezePhysicsForTerrainWait() {
-        SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
+    private void freezePhysicsForTerrainWaitNow() {
             Vector3f zero = new Vector3f(0f, 0f, 0f);
             for (RegularPart part : partMap.values()) {
                 for (SubPart subPart : part.subParts.values()) {
@@ -726,8 +726,6 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                     body.setAngularFactor(zero);
                 }
             }
-            return null;
-        });
     }
 
     /**
@@ -790,7 +788,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         if (heldChunkPositions != null) {
             for (ChunkPos cp : heldChunkPositions) {
                 if (!newChunkPosSet.contains(cp)) {
-                    SparkLevel.getPhysicsLevel(level).getTerrainManager().releaseVehicleHeldChunkTerrain(cp);
+                    SparkLevel.getPhysicsLevel(level).getTerrainManager().releaseVehicleHeldChunkTerrain(uuid, cp);
                 }
             }
         }
@@ -798,7 +796,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         // 保活当前占用的区块（每 tick 调用即刷新 ticket 寿命）
         PhysicsChunkManager mgr = SparkLevel.getPhysicsLevel(level).getTerrainManager();
         for (ChunkPos chunkPos : newChunkPosSet) {
-            mgr.holdVehicleChunkTerrain(chunkPos, yMinSec, yMaxSec);
+            mgr.holdVehicleChunkTerrain(uuid, chunkPos, yMinSec, yMaxSec);
         }
         this.heldChunkPositions = newChunkPosSet;
     }
@@ -831,14 +829,14 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     /**
-     * 释放载具占用的全部区块保活（在载具从世界移除时调用）。
+     * 在主线程释放本载具占用的全部区块保活，不影响同区块的其他持有者。
      */
     public void releaseVehicleHeldChunks() {
         if (heldChunkPositions == null) return;
         if (SparkLevel.isSparkLevel(level)) {
             PhysicsChunkManager mgr = SparkLevel.getPhysicsLevel(level).getTerrainManager();
             for (ChunkPos cp : heldChunkPositions) {
-                mgr.releaseVehicleHeldChunkTerrain(cp);
+                mgr.releaseVehicleHeldChunkTerrain(uuid, cp);
             }
         }
         this.heldChunkPositions = null;
@@ -890,7 +888,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             partMap.remove(part.uuid, part);
             part.destroy();
             var spiltPartNets = partNetSpiltCheck();
-            if (inLevel) {//发包客户端移除部件
+            if (isPhysicsAttached()) {//发包客户端移除部件
                 if (!level.isClientSide()) {
                     if (spiltPartNets.size() <= 1) {
                         PacketDistributor.sendToPlayersInDimension(
@@ -964,7 +962,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         // 同件配对也有一条自环边，所以这一段必须放在同件分支之前。
         if (advancedConnector.getAttachedConnector() == simpleConnector
                 && simpleConnector.getAttachedConnector() == advancedConnector) {
-            if (ensureConnectionEdge(advancedConnector, simpleConnector) && isInLevel()) {
+            if (ensureConnectionEdge(advancedConnector, simpleConnector) && isPhysicsAttached()) {
                 onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
                 this.activate();
             }
@@ -1037,7 +1035,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         boolean attached = part.attachSamePartDynamic(advancedConnector, simpleConnector);
         if (!attached) return false;
         ensureConnectionEdge(advancedConnector, simpleConnector);
-        if (isInLevel()) {
+        if (isPhysicsAttached()) {
             advancedConnector.addToLevel();
             onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
             this.activate();
@@ -1079,7 +1077,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             if (!level.isClientSide()) comboList = comboAttachConnector(newPart);//检查同部件内是否仍有可连接的接口，如有则连接
             newPart.addToLevel();//将新部件加入到世界
         }
-        if (isInLevel()) {
+        if (isPhysicsAttached()) {
             advancedConnector.addToLevel();//将关节约束加入到世界
             // 新部件的 HP 增量在本方法前半段已按 GROW 记入，这里再算一次得到的是零增量
             onStructureChanged(newPart != null
@@ -1101,6 +1099,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     private boolean attachConnectorAcrossVehicles(AbstractConnector advancedConnector, SimpleConnector simpleConnector, VehicleCore donorVehicle) {
+        if (!level.isClientSide() && (!ObjectManager.canInteractWithVehicle(this)
+                || !ObjectManager.canInteractWithVehicle(donorVehicle))) return false;
         boolean attached = advancedConnector.attach(simpleConnector);
         if (!attached) return false;
 
@@ -1114,7 +1114,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         this.recalculateMaxHp(HpRecalcMode.CLAMP_ONLY);
         this.setHp(mergedHp);
 
-        if (isInLevel()) advancedConnector.addToLevel();
+        if (isPhysicsAttached()) advancedConnector.addToLevel();
         onStructureChanged(VehicleStructureChangeEvent.Reason.MERGE);
         this.activate();
 
@@ -1408,6 +1408,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             distributeSplitHp(sourceHp, createdVehicles);
             // 更新当前载具（即保留下来的最大部分）的总质量
             this.updateTotalMass();
+            if (level instanceof ServerLevel serverLevel) ObjectManager.saveVehicles(serverLevel);
             return spiltVehiclesToSend;
         }
     }
@@ -1524,7 +1525,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
     public void setPos(Vec3 pos) {
         Vector3f delta = PhysicsHelperKt.toBVector3f(pos.subtract(this.position));
-        if (!inLevel) moveRelatively(delta);
+        if (!isPhysicsAttached()) moveRelatively(delta);
         else SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
             moveRelatively(delta);
             return null;
@@ -1547,7 +1548,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * <p>载具由多个 RegularPart 组成，入点变换应作用于整车，不能逐个应用到每个部件，否则多部件会叠在同一姿态上。</p>
      */
     public void setTransform(Transform transform) {
-        if (!inLevel) applyTransform(transform);
+        if (!isPhysicsAttached()) applyTransform(transform);
         else SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
             applyTransform(transform);
             return null;
@@ -1604,25 +1605,95 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             if (!isVehicleTerrainReady()) {
                 // 地形未就绪：先钉住刚体（平动/转动系数归零）不坠地，等待 preTick 复查就绪后解除
                 waitingForTerrain = true;
-                freezePhysicsForTerrainWait();
+                SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
+                    freezePhysicsForTerrainWaitNow();
+                    return null;
+                });
             }
         }
-        this.inLevel = true;
+        this.physicsAttached = true;
     }
 
+    /** 主线程：结构登记完成后重建跨零件信号，并在挂入前请求承载地形。 */
+    public void preparePhysicsAttachment() {
+        rebuildSignalTargets();
+        updateVehicleTerrainHold();
+    }
+
+    /** 物理线程：整体挂入已登记结构，保留对象身份，不登记 ID、不另行投递任务。 */
+    public void attachToWorld() {
+        for (RegularPart part : partMap.values()) part.attachToWorld();
+        for (TrackLink link : trackLinks) link.attachToWorld();
+        if (!isVehicleTerrainReady()) {
+            waitingForTerrain = true;
+            terrainWaitTicks = 0;
+            freezePhysicsForTerrainWaitNow();
+        }
+        physicsAttached = true;
+    }
+
+    /** 物理线程：先摘除所有约束，再摘刚体和触发体；保留结构、伤害队列和 ID。 */
+    public void detachFromWorld() {
+        for (TrackLink link : trackLinks) link.detachFromWorld();
+        for (RegularPart part : partMap.values()) part.subParts.values().forEach(SubPart::detachConnectorConstraints);
+        for (RegularPart part : partMap.values()) part.detachFromWorld();
+        physicsAttached = false;
+    }
+
+    /**
+     * 任意线程：保留外部装配体契约中的原有查询名。
+     * @return 是否完成物理挂入，不表示总表或活跃资格
+     */
+    @Override
+    public boolean isInLevel() {
+        return isPhysicsAttached();
+    }
+
+    /** 主线程：分裂沿用已挂入的部件，合并清空捐赠车；只记录结果，不重新挂摘。 */
+    public void setTransferredPhysicsAttached(boolean attached) {
+        physicsAttached = attached;
+    }
+
+    /** 主线程：永久销毁，保留正常库存掉落规则。 */
     public void onRemoveFromLevel() {
+        onRemoveFromLevel(true);
+    }
+
+    /**
+     * 主线程：永久清除结构、物理资源和子系统，不能用于可逆停用。
+     * @param dropItems 是否按通常规则掉落未转移的库存
+     */
+    public void onRemoveFromLevel(boolean dropItems) {
+        isRemoved = true;
         releaseVehicleHeldChunks();
-        // 履带约束必须在部件刚体被移出世界 / 销毁之前摘掉
-        for (TrackLink link : new ArrayList<>(trackLinks)) link.dispose();
+        List<Runnable> cleanup = new ArrayList<>();
+        for (TrackLink link : trackLinks) link.dispose(cleanup);
         trackLinks.clear();
-        subSystemController.destroy();
+        subSystemController.destroy(dropItems);
+        // 先收集全车的约束清理，再收集刚体清理。主线程可以随即释放结构表。
+        for (RegularPart part : partMap.values()) {
+            for (SubPart subPart : part.subParts.values()) {
+                for (AbstractConnector connector : subPart.connectors.values()) connector.destroyInBatch(cleanup);
+            }
+        }
         for (RegularPart part : partMap.values()) {
             partNet.removeNode(part);
-            part.destroy();
+            part.destroyAfterConstraints(cleanup);
         }
         partMap.clear();
-        ObjectManager.clientVehiclesToAdd.remove(this.uuid);
-        ObjectManager.serverVehiclesToAdd.remove(this.uuid);
+        ObjectManager.clientVehiclesToAdd.remove(uuid, this);
+        ObjectManager.serverVehiclesToAdd.remove(uuid, this);
+        SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.ALL, () -> {
+            for (Runnable task : cleanup) {
+                try {
+                    task.run();
+                } catch (RuntimeException error) {
+                    MachineMax.LOGGER.error("载具 {} 的物理资源终止清理失败", uuid, error);
+                }
+            }
+            physicsAttached = false;
+            return null;
+        });
     }
 
     /**
@@ -1637,9 +1708,9 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         return result;
     }
 
-    /** 服务端：把履带全量状态同步给维度内客户端。 */
+    /** 服务端主线程：把活跃载具的履带全量状态同步给维度内客户端。 */
     public void syncTrackLinks() {
-        if (level.isClientSide()) return;
+        if (level.isClientSide() || !ObjectManager.isVehicleActive(this)) return;
         PacketDistributor.sendToPlayersInDimension((ServerLevel) level,
                 new TrackLinkSyncPayload(uuid, trackLinkData()));
     }

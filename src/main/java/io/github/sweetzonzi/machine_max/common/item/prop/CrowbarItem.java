@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.item.prop;
 
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+
 import cn.solarmoon.spark_core.animation.IAnimatable;
 import cn.solarmoon.spark_core.animation.ItemAnimatable;
 import cn.solarmoon.spark_core.animation.model.ModelIndex;
@@ -61,7 +63,7 @@ public class CrowbarItem extends Item implements ICustomModelItem {
             ItemStack crowbar = player.getItemInHand(usedHand);
             LivingEntityEyesightAttachment eyesight = player.getData(MMAttachments.getENTITY_EYESIGHT());
             SubPart subPart = eyesight.getSubPart();
-            if (subPart != null) {
+            if (ObjectManager.canInteractWithObject(subPart)) {
                 // This must precede track, connector, and part paths; each can mutate vehicle structure.
                 if (isBlockedByOccupiedVehicle(player, subPart)) {
                     player.displayClientMessage(Component.translatable(MMLanguageRegistry.MESSAGE_CROWBAR_OCCUPIED_VEHICLE.tag), true);

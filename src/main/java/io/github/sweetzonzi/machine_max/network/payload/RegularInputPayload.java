@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.network.payload;
 
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
@@ -61,14 +63,25 @@ public class RegularInputPayload implements CustomPacketPayload {
         handle(payload, context);
     }
 
+    /**
+     * 服务端主线程：执行输入；被拒的输入不转发给其他客户端。
+     * @param payload 控制输入
+     * @param context 网络上下文
+     */
     public static void serverHandler(final RegularInputPayload payload, final IPayloadContext context) {
-        handle(payload, context);
+        if (!handle(payload, context)) return;
         //将玩家输入转发给其他玩家，以在其他玩家客户端模拟自己的操作 TODO: 这可行吗？
         Player player = context.player();
         PacketDistributor.sendToPlayersInDimension((ServerLevel) player.level(), payload.setExecutingPlayerId(player.getId()));
     }
 
-    public static void handle(final RegularInputPayload payload, final IPayloadContext context) {
+    /**
+     * 双端主线程：找到触发者并执行控制输入。
+     * @param payload 控制输入
+     * @param context 网络上下文
+     * @return 是否接受输入；触发者不存在或其载具不能交互时返回 false
+     */
+    public static boolean handle(final RegularInputPayload payload, final IPayloadContext context) {
         //todo 重复的代码 后期建议在需要这种按角色分界的情形直接继承特定FL功能即可（或者其他更好的封装设计）
         Level level = context.player().level();
         String envStr = level.isClientSide() ? "客户端" : "服务端";
@@ -83,9 +96,13 @@ public class RegularInputPayload implements CustomPacketPayload {
         }
         if (executingPlayer == null) {
             MachineMax.LOGGER.warn("实体id 为 {} 的触发者在该{}未被发现, handle发送终止", payload.getExecutingPlayerId(), envStr);
-            return;
+            return false;
         }
 
+
+        var controlling = ((IEntityMixin) executingPlayer).machine_Max$getControllingSubsystem();
+        if (!level.isClientSide() && controlling != null && controlling.getSubPart() != null
+                && !ObjectManager.canInteractWithObject(controlling.getSubPart())) return false;
 
         switch (KeyInputMapping.fromValue(payload.getKey())) {
             /*
@@ -129,6 +146,7 @@ public class RegularInputPayload implements CustomPacketPayload {
                 handleWeaponInputForSeatSubsystem(executingPlayer, KeyInputMapping.fromValue(payload.getKey()), payload.getTick_count(), false);
                 break;
         }
+        return true;
     }
 
     private static void handleRegularInputForSeatSubsystem(Player player, KeyInputMapping key, int tickCount) {

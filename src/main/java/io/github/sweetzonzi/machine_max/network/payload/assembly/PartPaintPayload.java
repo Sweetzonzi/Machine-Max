@@ -41,6 +41,7 @@ public record PartPaintPayload(
     public static void handle(PartPaintPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             DestroyableObject object = ObjectManager.getDestroyableObject(context.player().level(), payload.subPartId());
+            if (!context.player().level().isClientSide() && !ObjectManager.canInteractWithObject(object)) return;
             if (object instanceof SubPart subPart) {
                 subPart.part.applyTexture(payload.textureName());
             } else MachineMax.LOGGER.error("维度{}中不存在SubPart(id={})，无法切换涂装。",

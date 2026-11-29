@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+
 import cn.solarmoon.spark_core.animation.anim.AnimInstance;
 import cn.solarmoon.spark_core.animation.anim.AnimLayer;
 import cn.solarmoon.spark_core.animation.anim.KeyAnimData;
@@ -232,12 +234,17 @@ public class JointDriverSubsystem extends BasicSubsystem {
         else joint.getRotationMotor(axis - 3).setServoEnabled(enabled);
     }
 
+    /** 主线程：脱离子系统；整车销毁不恢复即将被移除的关节电机。 */
     @Override
     public void onDetach() {
-        getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
-            releaseDrive();
-            return null;
-        });
+        // 整车销毁会移除关节，不必为即将销毁的关节恢复旧的电机参数。
+        if (getSubPart() == null || !(getSubPart().part.assembly instanceof VehicleCore vehicle)
+                || !vehicle.isRemoved) {
+            getPhysicsLevel().submitImmediateTask(PPhase.ALL, () -> {
+                releaseDrive();
+                return null;
+            });
+        }
         super.onDetach();
     }
 

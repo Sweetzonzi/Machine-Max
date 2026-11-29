@@ -30,8 +30,13 @@ public interface IPartAssembly {
     /** 所在世界 */
     Level getLevel();
 
-    /** 是否已加入物理世界 */
+    /** 装配体宿主的原有挂入查询；不表示载具已登记或拥有运行资格。 */
     boolean isInLevel();
+
+    /** 任意线程查询装配体物理挂入结果。外部宿主可沿用自己的挂入实现。 */
+    default boolean isPhysicsAttached() {
+        return isInLevel();
+    }
 
     /**
      * 判断宿主是否允许接纳该静态部件种类，不修改任何运行状态。
@@ -172,6 +177,6 @@ public interface IPartAssembly {
     // 物理
     // ========================================
 
-    /** 激活装配体中所有子零件的物理刚体 */
+    /** 请求唤醒装配体的刚体；不挂入物理空间，也不变更载具的活跃资格。 */
     void activatePhysics();
 }

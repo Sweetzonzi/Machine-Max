@@ -205,7 +205,7 @@ public final class VehiclePlacementService {
      * @param groundAnchor 目标世界接地锚点；XZ 对齐参考根局部 AABB 的底心投影，Y 指定接地高度
      * @param rootRotation 参考根子零件的目标世界朝向，须为单位四元数
      * @param force 为 {@code true} 时忽略落点校验
-     * @return 已登记的载具；未忽略校验且校验失败时为 {@code null}
+     * @return 已登记的载具；落点校验不通过或登记被拒绝时为 {@code null}
      * @throws IllegalArgumentException 如果在客户端世界调用
      */
     public @Nullable VehicleCore instantiateAndAdd(PartRestoreMode restoreMode, Vec3 groundAnchor,
@@ -214,7 +214,10 @@ public final class VehiclePlacementService {
         AABB bounds = boundsAtOrigin(rootRotation).move(groundAnchor);
         if (!force && !canPlace(bounds)) return null;
         VehicleCore vehicle = new VehicleCore(level, createInstanceData(groundAnchor, rootRotation, bounds), restoreMode);
-        ObjectManager.addVehicle(vehicle);
+        if (!ObjectManager.addVehicle(vehicle)) {
+            vehicle.onRemoveFromLevel(false);
+            return null;
+        }
         return vehicle;
     }
 

@@ -92,23 +92,60 @@ abstract public class DestroyableRigidObject extends DestroyableObject implement
         body.setPhysicsRotation(transform.getRotation());
     }
 
+    /**
+     * 主线程登记对象 ID，并向物理线程提交挂入任务；不在调用线程修改物理空间。
+     */
     @Override
     public void addToLevel() {
         getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
-            if (body.isInWorld()) return null;
-            getPhysicsLevel().getWorld().addCollisionObject(body);
+            if (!isRemoved) attachToWorld();
             return null;
         });
         super.addToLevel();
     }
 
+    /**
+     * 物理线程直接挂入已有刚体。保留 owner、对象身份及运行数据，不修改对象 ID 索引。
+     */
+    public void attachToWorld() {
+        if (isRemoved) throw new IllegalStateException("Cannot attach a removed object");
+        getPhysicsLevel().getWorld().attachBody(body);
+    }
+
+    /**
+     * 物理线程直接摘除刚体，不销毁对象或解除归属。调用方必须先摘除外部约束。
+     */
+    public void detachFromWorld() {
+        getPhysicsLevel().getWorld().detachBody(body);
+    }
+
+    /**
+     * 查询刚体是否已经挂入物理空间，不表示登记或运行资格。
+     * @return 刚体当前在所属物理空间时为 true
+     */
+    public boolean isPhysicsAttached() {
+        return body.isInWorld();
+    }
+
+    /**
+     * 主线程永久注销对象；物理线程解除归属并移除刚体，即使刚体已经摘除也解绑。
+     */
     @Override
     public void destroy() {
         super.destroy();
-        if (body.isInWorld()) {
+        PhysicsBodyExtensionKt.removePhysicsBody(getLevel(), this.body);
+    }
+
+    /**
+     * 主线程：立即注销对象；把刚体永久解绑交给装配体的物理清理批次。
+     * @param cleanup 已按约束优先顺序组织的物理任务列表
+     */
+    protected void destroyInBatch(java.util.List<Runnable> cleanup) {
+        super.destroy();
+        cleanup.add(() -> {
+            getPhysicsLevel().getWorld().detachBody(body);
             PhysicsBodyExtensionKt.setOwner(body, null);
-            PhysicsBodyExtensionKt.removePhysicsBody(getLevel(), this.body);
-        }
+        });
     }
 
     public boolean isActive() {

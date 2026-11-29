@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.grab;
 
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.util.PPhase;
 import com.jme3.bullet.RotationOrder;
@@ -124,6 +126,7 @@ public class GrabConstraint {
         PhysicsLevel physicsLevel = target.getPhysicsLevel();
         physicsLevel.submitImmediateTask(PPhase.PRE, () -> {
             PhysicsRigidBody body = target.getBody();
+            if (removed || !body.isInWorld() || !ObjectManager.canInteractWithObject(target)) return null;
             // 动力学断言：单端约束要求 B 端为动力学模式（详细设计文档 P3、§8.2）
             if (!body.isDynamic()) {
                 pendingRelease = ReleaseReason.TARGET_INVALID;
@@ -203,7 +206,7 @@ public class GrabConstraint {
         if (removed) return;
         removed = true;
         PhysicsLevel physicsLevel = target.getPhysicsLevel();
-        physicsLevel.submitImmediateTask(PPhase.PRE, () -> {
+        physicsLevel.submitImmediateTask(PPhase.ALL, () -> {
             // 在任务内读字段而不是捕获：建立任务可能排在本任务之前，尚未把约束写进字段
             New6Dof constraint = this.joint;
             if (constraint != null && constraint.getPhysicsSpace() != null) {
@@ -229,7 +232,7 @@ public class GrabConstraint {
         removed = true;
         PhysicsLevel physicsLevel = target.getPhysicsLevel();
         Vector3f grip = gripLocal;
-        physicsLevel.submitImmediateTask(PPhase.PRE, () -> {
+        physicsLevel.submitImmediateTask(PPhase.ALL, () -> {
             // 在任务内读字段而不是捕获：建立任务可能排在本任务之前，尚未把约束写进字段
             New6Dof constraint = this.joint;
             if (constraint != null && constraint.getPhysicsSpace() != null) {
@@ -237,7 +240,7 @@ public class GrabConstraint {
             }
             this.joint = null;
             PhysicsRigidBody body = target.getBody();
-            if (grip == null || !body.isDynamic()) return null;
+            if (grip == null || !body.isDynamic() || !ObjectManager.canInteractWithObject(target)) return null;
             IPartAssembly assembly = target.getPart().getAssembly();
             if (assembly != null) assembly.activatePhysics();
             Vector3f gripWorld = MMMath.relPointWorldPos(grip, body);

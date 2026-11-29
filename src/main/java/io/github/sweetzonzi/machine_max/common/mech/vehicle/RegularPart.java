@@ -562,13 +562,13 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     /**
      * 向本维度玩家广播组装、材料和组装形态。
      * <p>仅服务端且部件已归属入世装配体时发送。选择一个仍在对象表内的子零件作为地址，
-     * 客户端通过该子零件取得部件；不要求宿主进入载具注册表。没有有效子零件时不发送。</p>
+     * 客户端通过该子零件取得部件。载具宿主须活跃；其他装配体沿用各自的入世条件。</p>
      */
     private void syncAssemblyProgressToClient() {
-        if (!level.isClientSide() && assembly != null && assembly.isInLevel()) {
+        if (!level.isClientSide() && assembly != null && assembly.isPhysicsAttached()) {
             // 根子零件可能已销毁；任一仍注册的子零件都可以定位整个部件。
             for (SubPart child : subParts.values()) {
-                if (ObjectManager.getDestroyableObject(level, child.getId()) != child) continue;
+                if (!ObjectManager.canTickObject(child) || ObjectManager.getDestroyableObject(level, child.getId()) != child) continue;
                 PacketDistributor.sendToPlayersInDimension((ServerLevel) level, new PartAssemblyProgressSyncPayload(
                         child.getId(), assemblingProgress, materialProgress, assembling));
                 break;

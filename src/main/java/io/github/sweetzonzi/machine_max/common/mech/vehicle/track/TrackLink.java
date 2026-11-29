@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle.track;
 
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.util.PPhase;
 import com.jme3.bullet.joints.GearJoint;
@@ -102,7 +104,7 @@ public class TrackLink {
     private volatile List<TensionPair> tensionPairs = List.of();
 
     private final CopyOnWriteArrayList<GearJoint> joints = new CopyOnWriteArrayList<>();
-    private volatile boolean rebuildQueued;
+    private volatile Object pendingJointRebuild;
     private volatile boolean disposed;
     private int retryCooldown;
 
@@ -374,16 +376,41 @@ public class TrackLink {
         queueRebuildJoints();
     }
 
+    /** 主线程：排一次拓扑重建；停用期间以此标记记录尚未应用的拓扑变化。 */
     private void queueRebuildJoints() {
-        if (vehicle.level.isClientSide() || disposed || rebuildQueued) return;
+        if (vehicle.level.isClientSide() || disposed || pendingJointRebuild != null) return;
         SubPart sp = sprocket;
         if (sp == null) return;
-        rebuildQueued = true;
+        var request = new Object();
+        pendingJointRebuild = request;
         SparkLevel.getPhysicsLevel(vehicle.level).submitImmediateTask(PPhase.PRE, () -> {
-            rebuildQueued = false;
+            if (pendingJointRebuild != request || !ObjectManager.canInteractWithVehicle(vehicle)) return null;
+            pendingJointRebuild = null;
             rebuildJointsNow();
             return null;
         });
+    }
+
+    /** 物理线程：在轮面刚体挂入后恢复履带约束，首次挂入时按实际成员构建。 */
+    public void attachToWorld() {
+        if (disposed || !isBuilt() || isBroken()) return;
+        if (pendingJointRebuild != null || joints.isEmpty()) {
+            pendingJointRebuild = null;
+            rebuildJointsNow();
+            return;
+        }
+        var world = SparkLevel.getPhysicsLevel(vehicle.level).getWorld();
+        for (GearJoint joint : joints) {
+            if (joint.getPhysicsSpace() == null) world.addJoint(joint);
+        }
+    }
+
+    /** 物理线程：在摘除轮面刚体前移除约束，保留同一组约束对象与履带数据。 */
+    public void detachFromWorld() {
+        var world = SparkLevel.getPhysicsLevel(vehicle.level).getWorld();
+        for (GearJoint joint : joints) {
+            if (joint.getPhysicsSpace() == world) world.removeJoint(joint);
+        }
     }
 
     /**
@@ -1033,11 +1060,20 @@ public class TrackLink {
 
     /** 载具销毁 / 卸载前调用：必须在成员刚体被移出世界之前摘掉约束。不返还材料。 */
     public void dispose() {
+        dispose(null);
+    }
+
+    /**
+     * 主线程：终止履带；整车销毁将关节移除纳入同一物理批次。
+     * @param cleanup 整车物理清理批次，独立解散履带传 null
+     */
+    public void dispose(@org.jetbrains.annotations.Nullable List<Runnable> cleanup) {
         if (disposed) return;
         disposed = true;
         stopAudio();
         if (!vehicle.level.isClientSide()) {
-            SparkLevel.getPhysicsLevel(vehicle.level).submitImmediateTask(PPhase.PRE, () -> {
+            if (cleanup != null) cleanup.add(this::removeJointsNow);
+            else SparkLevel.getPhysicsLevel(vehicle.level).submitImmediateTask(PPhase.ALL, () -> {
                 removeJointsNow();
                 return null;
             });

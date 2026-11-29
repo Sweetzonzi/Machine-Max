@@ -299,6 +299,15 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
         return attached;
     }
 
+    /** 主线程：宿主装配体即将停止运行。只收尾运行交互，不解绑、不改变工作开关。 */
+    public void onAssemblyDeactivating() {
+    }
+
+    /** 主线程：只对已挂接的实例执行一次正常拆离，避免宿主和零件重复清理。 */
+    public final void detachIfAttached() {
+        if (isAttached()) onDetach();
+    }
+
     /**
      * 按发现表解析视点：遍历频道，取 {@link #resolveTargets(String)} 的终端并筛出同装配体的
      * {@link AbstractViewpointSubsystem}，按实例去重并保持首次出现顺序。<br>

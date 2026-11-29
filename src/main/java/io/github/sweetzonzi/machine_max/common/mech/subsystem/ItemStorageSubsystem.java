@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
@@ -34,7 +36,13 @@ public class ItemStorageSubsystem extends BasicSubsystem implements MenuProvider
     public ItemStorageSubsystem(ISubsystemHost owner, String name, ItemStorageSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
-        container = new SimpleContainer(attr.staticAttribute.rows * attr.staticAttribute.columns);
+        container = new SimpleContainer(attr.staticAttribute.rows * attr.staticAttribute.columns) {
+            /** 主线程：已经打开的库存也不能在装配体停用后继续读写。 */
+            @Override
+            public boolean stillValid(Player player) {
+                return getLevel().isClientSide() || ObjectManager.canInteractWithObject(getSubPart());
+            }
+        };
     }
 
     @Override
@@ -74,15 +82,22 @@ public class ItemStorageSubsystem extends BasicSubsystem implements MenuProvider
         return result;
     }
 
+    /** 主线程服务端：先取出物品再生成掉落，不在客户端生成实体，也不会重复掉落。 */
     public void popItems() {
+        if (getLevel().isClientSide()) return;
         for (int i = 0; i < container.getContainerSize(); i++) {
-            ItemStack stack = container.getItem(i);
+            ItemStack stack = container.removeItemNoUpdate(i);
             if (!stack.isEmpty()) {
                 Vec3 pos = SparkMathKt.toVec3(getOwner().getSubPart().getPosition());
                 ItemEntity item = new ItemEntity(getOwner().getLevel(), pos.x, pos.y, pos.z, stack);
                 getOwner().getLevel().addFreshEntity(item);
             }
         }
+    }
+
+    /** 主线程：终止清理时丢弃库存的本地副本，不生成掉落。 */
+    void discardStoredItems() {
+        container.clearContent();
     }
 
     @Override

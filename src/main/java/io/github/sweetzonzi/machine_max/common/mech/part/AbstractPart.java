@@ -743,9 +743,9 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     }
 
     private void syncStalenessToClient() {
-        if (!(level instanceof ServerLevel serverLevel) || assembly == null || !assembly.isInLevel()) return;
+        if (!(level instanceof ServerLevel serverLevel) || assembly == null || !assembly.isPhysicsAttached()) return;
         for (SubPart child : subParts.values()) {
-            if (ObjectManager.getDestroyableObject(level, child.getId()) != child) continue;
+            if (!ObjectManager.canTickObject(child) || ObjectManager.getDestroyableObject(level, child.getId()) != child) continue;
             PacketDistributor.sendToPlayersInDimension(serverLevel,
                     new PartStalenessSyncPayload(child.getId(), staleness));
             return;
@@ -1189,8 +1189,35 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
      * <p>由主线程的宿主入世流程调用；要求结构已初始化并已设置装配体归属，具体物理任务由子零件入世流程安排。</p>
      */
     public void addToLevel() {
-        for (SubPart subPart : subParts.values()) subPart.addToLevel();
+        if (!level.isClientSide() && assembly instanceof VehicleCore vehicle && ObjectManager.isVehicleRegistered(vehicle)) {
+            subParts.values().forEach(ObjectManager::addDestroyableObject);
+            // 与整车摘挂同相位。若请求已失效，下一次整车挂入按当时的结构补齐。
+            SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.ALL, () -> {
+                if (assembly instanceof VehicleCore current && ObjectManager.canInteractWithVehicle(current)
+                        && current.findPart(uuid) == this) {
+                    for (SubPart subPart : subParts.values()) if (!subPart.isRemoved()) subPart.attachToWorld();
+                }
+                return null;
+            });
+        } else {
+            for (SubPart subPart : subParts.values()) subPart.addToLevel();
+        }
         warnUnconstrainedSubParts(subParts.get(variant.getRootSubPartName()));
+    }
+
+    /**
+     * 物理线程。挂入本部件已有的所有子零件及物理附属对象，不修改登记索引或结构。
+     */
+    public void attachToWorld() {
+        subParts.values().forEach(SubPart::attachToWorld);
+    }
+
+    /**
+     * 物理线程。可逆摘除子零件和其物理附属资源，保留部件与结构关系。
+     * 宿主须先解除履带及外部约束。
+     */
+    public void detachFromWorld() {
+        subParts.values().forEach(SubPart::detachFromWorld);
     }
 
     /**
@@ -1201,6 +1228,17 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
      */
     public void destroy() {
         for (SubPart subPart : subParts.values()) subPart.destroy();
+        clearDestroyedSignals();
+    }
+
+    /** 主线程：整车已收集约束清理；注销子零件并将刚体清理加入同一批次。 */
+    public void destroyAfterConstraints(List<Runnable> cleanup) {
+        for (SubPart subPart : subParts.values()) subPart.destroyAfterConstraints(cleanup);
+        clearDestroyedSignals();
+    }
+
+    /** 主线程：清除终止部件的本地信号引用。 */
+    private void clearDestroyedSignals() {
         localSubscribers.clear();
         signalInputChannels.clear();
         signalStorage.clear();
@@ -1212,7 +1250,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
      * 该方法更新物理位姿及插值缓存，不负责改变线速度或角速度。</p>
      */
     public void setTransform(Transform transform) {
-        if (assembly == null || !assembly.isInLevel()) {
+        if (assembly == null || !assembly.isPhysicsAttached()) {
             setTransformRaw(transform);
         } else SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
             setTransformRaw(transform);

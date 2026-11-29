@@ -60,6 +60,7 @@ public record ControlBindingPayload(
     public static void serverHandler(final ControlBindingPayload payload, final IPayloadContext context) {
         context.enqueueWork(() -> {
             DestroyableObject object = ObjectManager.getDestroyableObject(context.player().level(), payload.subPartId());
+            if (!ObjectManager.canInteractWithObject(object)) return;
             if (object instanceof SubPart subPart) {
                 AbstractSubsystem subsystem = subPart.subsystemAt(payload.subsystemIndex());
                 // 来源校验：换座后到达的旧座位按键包必须被丢弃，否则会把刚清掉的信号重新写回旧座位

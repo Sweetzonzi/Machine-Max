@@ -102,7 +102,7 @@ public final class VehicleAssemblyServerHelper {
     private static boolean tryBlueprintIntent(Player player, Level level, ItemStack stack, RegularPart part) {
         if (!player.hasData(MMAttachments.getENTITY_EYESIGHT())) return false;
         SubPart targetSubPart = player.getData(MMAttachments.getENTITY_EYESIGHT()).getSubPart();
-        if (targetSubPart == null) return false;
+        if (!ObjectManager.canInteractWithObject(targetSubPart)) return false;
         if (!(targetSubPart.part instanceof RegularPart targetPart)) return false;
         // 目标必须是同类型且尚未组装的部件
         if (!targetPart.type.getRegistryKey().equals(part.type.getRegistryKey())) return false;
@@ -134,7 +134,7 @@ public final class VehicleAssemblyServerHelper {
                                        PartAssemblyRequestPayload request, float attachRotation) {
         if (partConnectorKey == null || partConnectorAttr == null) return;
         DestroyableObject object = ObjectManager.getDestroyableObject(level, request.targetSubPartId());
-        if (!(object instanceof SubPart targetSubPart)) return;
+        if (!(object instanceof SubPart targetSubPart) || !ObjectManager.canInteractWithObject(targetSubPart)) return;
         AbstractConnector targetConnector = targetSubPart.connectors.get(request.targetConnector());
         if (targetConnector == null || targetConnector.hasPart()) return;
         var attachPoint = targetConnector.body;
@@ -148,7 +148,8 @@ public final class VehicleAssemblyServerHelper {
         if (!(targetConnector instanceof SimpleConnector || partConnectorAttr.isSimpleConnector())) return;
         AbstractConnector partConnector = part.externalConnectors.get(partConnectorKey);
         if (partConnector == null) return;
-        if (!(targetConnector.subPart.part.assembly instanceof VehicleCore vehicleCore)) return;
+        if (!(targetConnector.subPart.part.assembly instanceof VehicleCore vehicleCore)
+                || !ObjectManager.canInteractWithVehicle(vehicleCore)) return;
         targetConnector.adjustTransform(partConnector, attachRotation);
         vehicleCore.attachConnector(targetConnector, partConnector, part);
         finishPlacement(player, stack, level);
@@ -167,7 +168,11 @@ public final class VehicleAssemblyServerHelper {
                 SparkMathKt.toBQuaternion(rotation)
         );
         part.setTransform(transform);
-        ObjectManager.addVehicle(new VehicleCore(level, part));
+        var vehicle = new VehicleCore(level, part);
+        if (!ObjectManager.addVehicle(vehicle)) {
+            vehicle.onRemoveFromLevel(false);
+            return;
+        }
         // 粒子反馈只给零件物品：蓝图（含 PDA 路径）成功放置不产生粒子，但音效对所有物品统一（见 finishPlacement）
         if (stack.getItem() instanceof PartItem) {
             Vector3f pos = transform.getTranslation();

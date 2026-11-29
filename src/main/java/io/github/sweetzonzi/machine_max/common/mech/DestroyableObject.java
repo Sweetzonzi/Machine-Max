@@ -218,7 +218,7 @@ public abstract class DestroyableObject implements SyncedDataHolder, BFHurtTarge
      * 只在有脏字段时发。
      */
     public void syncToClient() {
-        if (level.isClientSide()) return;
+        if (level.isClientSide() || !ObjectManager.canTickObject(this)) return;
         SynchedEntityData data = this.getSyncedData();
         List<SynchedEntityData.DataValue<?>> dirty = data.packDirty();
         List<SynchedEntityData.DataValue<?>> payload = dirty == null ? new ArrayList<>(2) : new ArrayList<>(dirty);

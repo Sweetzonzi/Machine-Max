@@ -1,12 +1,17 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
+import cn.solarmoon.spark_core.api.SparkLevel;
+import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
+import com.simsilica.mathd.Vec3d;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ItemStorageSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
@@ -14,10 +19,17 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.ArrayList;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 登录 / 换维度下发的载具数据取自服务端内存现状，不取 {@code LEVEL_VEHICLES} 里那份存档快照。
@@ -38,6 +50,33 @@ public final class VehicleSnapshotGameTest {
     private static final String WHEEL = "k17:k17_wheel";
 
     private VehicleSnapshotGameTest() {
+    }
+
+    // The command affects the entire dimension, so this test runs in its own batch.
+    @GameTest(template = "part_foundation", batch = "mmVehicleClear", timeoutTicks = 100)
+    public static void clearVehiclesDoesNotSpawnInventoryDrops(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var type = PartDefinitions.regular(false).get(ResourceLocation.parse("machine_max:container_16x16x8"));
+        var part = PartFactory.createRegular(type, "default", level);
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        part.setTransform(new Transform().setTranslation(
+                new Vector3f(pos.getX() + .5f, pos.getY(), pos.getZ() + .5f)));
+        var vehicle = new VehicleCore(level, part);
+        var storage = part.getAllSubsystems().stream().filter(ItemStorageSubsystem.class::isInstance)
+                .map(ItemStorageSubsystem.class::cast).findFirst().orElseThrow();
+        storage.container.setItem(0, new ItemStack(Items.STICK, 37));
+        helper.assertTrue(ObjectManager.addVehicle(vehicle), "Storage vehicle should register");
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(ObjectManager.canInteractWithVehicle(vehicle), "Wait for activation"))
+                .thenExecute(() -> {
+                    var server = level.getServer();
+                    server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withLevel(level), "mm vehicle clear");
+                    helper.assertTrue(!ObjectManager.isVehicleRegistered(vehicle), "Clear should unregister the vehicle");
+                    helper.assertTrue(storage.container.isEmpty(), "Clear should discard the inventory");
+                    helper.assertTrue(level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(4),
+                            drop -> drop.getItem().is(Items.STICK)).isEmpty(), "Clear should not drop the stored items");
+                })
+                .thenSucceed();
     }
 
     private static RegularPart wheel(GameTestHelper helper, BlockPos pos) {
@@ -68,21 +107,155 @@ public final class VehicleSnapshotGameTest {
         BlockPos welded = helper.absolutePos(new BlockPos(4, 2, 2));
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), wheel(helper, start));
         ObjectManager.addVehicle(vehicle);
-        try {
-            helper.assertTrue(partCount(ObjectManager.snapshotVehicles(helper.getLevel()), vehicle) == 1,
-                    "刚注册的载具应只有一个部件");
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle), "载具应已激活"))
+                .thenExecute(() -> {
+                    try {
+                        helper.assertTrue(partCount(ObjectManager.snapshotVehicles(helper.getLevel()), vehicle) == 1,
+                                "刚注册的载具应只有一个部件");
+                        // 焊接只改内存拓扑，不触发 saveVehicles。
+                        vehicle.addPart(wheel(helper, welded));
+                        helper.assertTrue(vehicle.partMap.size() == 2, "内存拓扑应有两个部件");
+                        helper.assertTrue(partCount(ObjectManager.snapshotVehicles(helper.getLevel()), vehicle) == 2,
+                                "载具数据必须按内存现状序列化，焊接的部件必须出现在其中");
+                        helper.assertTrue(partCount(helper.getLevel().getData(MMAttachments.getLEVEL_VEHICLES()), vehicle) == 1,
+                                "存档快照只在上一次 saveVehicles 时重写，焊接不会刷新它");
+                    } finally {
+                        ObjectManager.removeVehicle(vehicle);
+                    }
+                }).thenSucceed();
+    }
 
-            // 焊接：只改内存拓扑，不经过 addVehicle / removeVehicle，因此不触发 saveVehicles
-            vehicle.addPart(wheel(helper, welded));
-            helper.assertTrue(vehicle.partMap.size() == 2, "内存拓扑应有两个部件");
+    /** 主线程：验证完整登记、摘挂往返、冻结 tick 与注销，物理结算由 GameTest 推进。 */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 150)
+    public static void activeMembershipFollowsPhysicalAttachment(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var part = wheel(helper, helper.absolutePos(new BlockPos(2, 2, 2)));
+        var addedPart = wheel(helper, helper.absolutePos(new BlockPos(4, 2, 2)));
+        var addedBody = addedPart.subParts.values().iterator().next().body;
+        var subPart = part.subParts.values().iterator().next();
+        var body = subPart.body;
+        var vehicle = new VehicleCore(level, part);
+        var id = subPart.getId();
+        helper.assertTrue(ObjectManager.addVehicle(vehicle), "登记应立即成功");
+        helper.assertTrue(ObjectManager.isVehicleRegistered(vehicle) && !ObjectManager.isVehicleActive(vehicle), "等待物理挂入时只在总表");
+        helper.assertTrue(partCount(level.getData(MMAttachments.getLEVEL_VEHICLES()), vehicle) == 1, "等待挂入的车也应保存");
+        var busy = ObjectManager.deactivateVehicle(vehicle).toCompletableFuture();
+        helper.assertTrue(busy.isDone() && !busy.getNow(true), "忙时拒绝，不能排队");
+        var operation = new AtomicReference<CompletableFuture<Boolean>>();
+        int[] pausedTicks = new int[2];
+        float[] pausedDurability = new float[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle), "首次挂入应完成"))
+                .thenWaitUntil(() -> helper.assertTrue(snapshotHits(subPart), "等待快照命中载具"))
+                .thenExecute(() -> {
+                    helper.assertTrue(body.isInWorld(), "活跃载具应有物理刚体");
+                    vehicle.addPart(addedPart);
+                    addedPart.addToLevel();
+                    operation.set(ObjectManager.deactivateVehicle(vehicle).toCompletableFuture());
+                    helper.assertTrue(!ObjectManager.canInteractWithVehicle(vehicle), "停用请求应立即拒绝交互");
+                    helper.assertTrue(!ObjectManager.isVehicleActive(vehicle), "停用收尾应立即撤掉活跃资格");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(operation.get().isDone(), "摘除应完成"))
+                .thenExecute(() -> {
+                    helper.assertTrue(operation.get().getNow(false) && !body.isInWorld(), "物理摘除应成功");
+                    helper.assertTrue(!addedBody.isInWorld(), "在途的新零件任务不能把刚体留在世界中");
+                    helper.assertTrue(PhysicsBodyExtensionKt.getOwner(body) == subPart
+                            && subPart.getAllPhysicsBodies().containsValue(body), "可逆摘除保留刚体归属");
+                    helper.assertTrue(ObjectManager.getVehicle(level, vehicle.uuid) == vehicle, "摘除保留总表实例");
+                    helper.assertTrue(ObjectManager.getDestroyableObject(level, id) == subPart, "摘除保留 ID 索引");
+                    helper.assertTrue(partCount(ObjectManager.snapshotVehicles(level), vehicle) == 2, "停用载具仍应保存完整结构");
+                    pausedTicks[0] = subPart.tickCount;
+                    pausedTicks[1] = subPart.physicsTickCount;
+                    pausedDurability[0] = subPart.getDurability();
+                    helper.assertTrue(subPart.hurt(level.damageSources().generic(), 1f), "旧快照产生的命中仍可入队");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(!snapshotHits(subPart), "等待摘除后的快照移除该车"))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    helper.assertTrue(subPart.tickCount == pausedTicks[0] && subPart.physicsTickCount == pausedTicks[1], "停用期间不应推进任何零件 tick");
+                    helper.assertTrue(subPart.getDurability() == pausedDurability[0], "停用期间不结算命中");
+                    operation.set(ObjectManager.activateVehicle(vehicle).toCompletableFuture());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(operation.get().isDone(), "重挂应完成"))
+                .thenExecute(() -> {
+                    helper.assertTrue(operation.get().getNow(false) && ObjectManager.canInteractWithVehicle(vehicle), "重挂应恢复活跃和交互");
+                    helper.assertTrue(subPart.body == body && body.isInWorld() && subPart.getId() == id, "重挂沿用原刚体与 ID");
+                    helper.assertTrue(addedBody.isInWorld(), "重挂补齐已登记的新零件");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(snapshotHits(subPart), "重挂后快照应重新命中该车"))
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    helper.assertTrue(subPart.getDurability() == pausedDurability[0] - 1f, "重挂后待处理的命中只结算一次");
+                    helper.assertTrue(ObjectManager.removeVehicle(vehicle, false), "收纳应立即注销");
+                    helper.assertTrue(!ObjectManager.isVehicleRegistered(vehicle) && !ObjectManager.isVehicleActive(vehicle)
+                            && ObjectManager.getDestroyableObject(level, id) == null, "注销应立即从三处索引消失");
+                    helper.assertTrue(partCount(level.getData(MMAttachments.getLEVEL_VEHICLES()), vehicle) == -1, "等待物理清理的车不能保存");
+                    helper.assertTrue(!ObjectManager.removeVehicle(vehicle, false), "重复收纳不能再次成功");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(!body.isInWorld() && PhysicsBodyExtensionKt.getOwner(body) == null,
+                        "注销后物理刚体应被清理并解绑"))
+                .thenSucceed();
+    }
 
-            helper.assertTrue(partCount(ObjectManager.snapshotVehicles(helper.getLevel()), vehicle) == 2,
-                    "载具数据必须按内存现状序列化，焊接的部件必须出现在其中");
-            helper.assertTrue(partCount(helper.getLevel().getData(MMAttachments.getLEVEL_VEHICLES()), vehicle) == 1,
-                    "存档快照只在上一次 saveVehicles 时重写，焊接不会刷新它");
-        } finally {
-            ObjectManager.removeVehicle(vehicle);
-        }
-        helper.succeed();
+    /** 主线程：用同一条穿过零件的射线轮询物理快照，不假定下一 tick 就更新。 */
+    private static boolean snapshotHits(SubPart part) {
+        var world = SparkLevel.getPhysicsLevel(part.level).getWorld().getWorldSnapshot();
+        Vec3d center = part.body.getPhysicsLocationDp(null);
+        return world.rayTestDp(new Vec3d(center.x, center.y - 2, center.z),
+                        new Vec3d(center.x, center.y + 2, center.z), new ArrayList<>()).stream()
+                .anyMatch(hit -> PhysicsBodyExtensionKt.getOwner(hit.getCollisionObject()) == part);
+    }
+
+    /** 主线程：分别在完成挂入和摘除后注入异常，确认物理回滚先于表提交。 */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 150)
+    public static void failedTransitionsRollBack(GameTestHelper helper) {
+        var part = wheel(helper, helper.absolutePos(new BlockPos(2, 2, 2)));
+        var body = part.subParts.values().iterator().next().body;
+        var vehicle = new VehicleCore(helper.getLevel(), part) {
+            private boolean failAttach = true;
+            private boolean failDetach;
+
+            @Override
+            public void attachToWorld() {
+                super.attachToWorld();
+                if (failAttach) {
+                    failAttach = false;
+                    throw new IllegalStateException("GameTest: 挂入失败");
+                }
+                failDetach = true;
+            }
+
+            @Override
+            public void detachFromWorld() {
+                super.detachFromWorld();
+                if (failDetach) {
+                    failDetach = false;
+                    throw new IllegalStateException("GameTest: 摘除失败");
+                }
+            }
+        };
+        helper.assertTrue(ObjectManager.registerVehicle(vehicle), "仅登记应成功");
+        var first = ObjectManager.activateVehicle(vehicle).toCompletableFuture();
+        var operation = new AtomicReference<CompletableFuture<Boolean>>();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(first.isDone(), "等待挂入回滚"))
+                .thenExecute(() -> {
+                    helper.assertTrue(first.isCompletedExceptionally() && ObjectManager.isVehicleRegistered(vehicle)
+                            && !ObjectManager.isVehicleActive(vehicle) && !body.isInWorld(), "挂入失败仅回滚物理，保留登记");
+                    operation.set(ObjectManager.activateVehicle(vehicle).toCompletableFuture());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(operation.get().isDone(), "等待重试挂入"))
+                .thenExecute(() -> {
+                    helper.assertTrue(operation.get().getNow(false) && body.isInWorld(), "失败完成后可以重新发起挂入");
+                    operation.set(ObjectManager.deactivateVehicle(vehicle).toCompletableFuture());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(operation.get().isDone(), "等待摘除回滚"))
+                .thenExecute(() -> {
+                    helper.assertTrue(operation.get().isCompletedExceptionally() && ObjectManager.canInteractWithVehicle(vehicle)
+                            && body.isInWorld(), "摘除失败重新挂入，恢复运行和交互");
+                    helper.assertTrue(ObjectManager.removeVehicle(vehicle, false), "回滚后可正常注销");
+                })
+                .thenSucceed();
     }
 }

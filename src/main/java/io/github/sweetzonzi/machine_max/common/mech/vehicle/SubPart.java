@@ -200,12 +200,11 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         this.projectedArea = attr.projectedArea;
         this.collisionHandler = new CollisionHandler(this);
         //各类回调
-        PhysicsBodyExtensionKt.onCollidePre(this.body, event -> this.collisionHandler.onPreContact(
-                event.getO1(), event.getO2(),
-                event.getO1Point(), event.getO2Point(),
-                event.getO1Point().getId()));
+        PhysicsBodyExtensionKt.onCollidePre(this.body, event -> ObjectManager.canTickObject(this)
+                && this.collisionHandler.onPreContact(event.getO1(), event.getO2(),
+                        event.getO1Point(), event.getO2Point(), event.getO1Point().getId()));
         PhysicsBodyExtensionKt.onCollideProcessed(this.body, event -> {
-            this.collisionHandler.onContactProcessed(
+            if (ObjectManager.canTickObject(this)) this.collisionHandler.onContactProcessed(
                     event.getO1(), event.getO2(),
                     event.getO1Point(), event.getO2Point(),
                     event.getO1Point().getId());
@@ -367,20 +366,36 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
 
     /** 服务端在本步内合并支撑接触，任一个合格接触即可置位。 */
     private void collectWheelSupport(Object other, ManifoldPoint wheelPoint, ManifoldPoint otherPoint) {
-        if (level.isClientSide() || isRemoved || wheelSupportDisabled || wheelSupportThisStep) return;
+        if (level.isClientSide() || !ObjectManager.canTickObject(this) || wheelSupportDisabled || wheelSupportThisStep) return;
         wheelSupportThisStep = collisionHandler.isWheelSupport(other, wheelPoint, otherPoint, completedWheelSupport);
     }
 
+    /**
+     * 物理线程。挂入子零件刚体、交互区和当前连接点；不修改结构及 ID 索引。
+     */
     @Override
-    public void addToLevel() {
-        super.addToLevel();
-        if (interactBoxes != null) getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
-            interactBoxes.addToLevel();
-            return null;
-        });
+    public void attachToWorld() {
+        super.attachToWorld();
+        if (interactBoxes != null) interactBoxes.attachToWorld();
         for (AbstractConnector connector : connectors.values()) {
-            if (!connector.internal || connector.hasPart()) connector.addToLevel();
+            if (!connector.internal || connector.hasPart()) connector.attachToWorld();
         }
+    }
+
+    /**
+     * 物理线程。摘除连接点和交互区，再摘除刚体；不通知子系统拆离，不清空结构。
+     * 履带与装配体外部约束必须由宿主先摘除。
+     */
+    @Override
+    public void detachFromWorld() {
+        detachConnectorConstraints();
+        if (interactBoxes != null) interactBoxes.detachFromWorld();
+        super.detachFromWorld();
+    }
+
+    /** 物理线程：在整车任何刚体摘除前摘除本子零件的连接约束；保留连接关系。 */
+    public void detachConnectorConstraints() {
+        for (AbstractConnector connector : connectors.values()) connector.detachFromWorld();
     }
 
     @Override
@@ -398,24 +413,37 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     private void destroy(boolean notifySubsystems) {
+        destroy(notifySubsystems, null);
+    }
+
+    /**
+     * 主线程：整车路径已逐一处理连接器与履带，仅清理本子零件资源。
+     * @param cleanup 在所有约束清理之后执行的物理任务列表
+     */
+    public void destroyAfterConstraints(List<Runnable> cleanup) {
+        destroy(true, cleanup);
+    }
+
+    /** 主线程：完成零件终止清理，独立销毁走旧入口，整车销毁沿用同一批物理任务。 */
+    private void destroy(boolean notifySubsystems, @Nullable List<Runnable> cleanup) {
         collisionHandler.effectManager.stopAll();
         // 必须在刚体移出世界之前通知履带摘约束
         TrackLink track = this.trackLink;
-        if (track != null) track.onMemberDestroyed(this);
+        if (cleanup == null && track != null) track.onMemberDestroyed(this);
         // 先标记子零件已移除，防止尚在排队的连接点任务重新创建选取框。
-        super.destroy();
+        if (cleanup == null) super.destroy();
+        else super.destroyInBatch(cleanup);
         completedWheelSupport = false;
         wheelSupported = false;
-        for (AbstractConnector connector : connectors.values()) {
-            connector.destroy();
-        }
+        if (cleanup == null) for (AbstractConnector connector : connectors.values()) connector.destroy();
         // 先退出所属部件的 local 总线，再清空容器；正常销毁与构造失败回收共用这一入口。
         for (AbstractSubsystem subsystem : ownSubsystems()) part.unsubscribe(subsystem);
-        if (notifySubsystems) ownSubsystems().forEach(AbstractSubsystem::onDetach);
+        if (notifySubsystems) ownSubsystems().forEach(AbstractSubsystem::detachIfAttached);
         subsystems.clear();
         if (interactBoxes != null) {
             for (InteractBox interactBox : interactBoxes.values()) interactBox.destroy();
-            interactBoxes.destroy();
+            if (cleanup == null) interactBoxes.destroy();
+            else interactBoxes.destroyInBatch(cleanup);
         }
         if (this.entity != null) {
             this.entity.subPart = null;
@@ -572,7 +600,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         if (!level.isClientSide()) wheelSupportThisStep = false;
         super.prePhysicsTick();
         // 批量入世的外部装配体直接加入子刚体，由首个物理步补齐交互区。
-        if (interactBoxes != null && interactBoxes.body == null) interactBoxes.addToLevel();
+        if (interactBoxes != null && interactBoxes.body == null) interactBoxes.attachToWorld();
         collisionHandler.effectManager.resetLatestStates();
         // 更新所有HitBox的生效状态
         if (isActive() || (physicsTickCount % getPhysicsLevel().getTps() * 10 == 0)) {
@@ -995,6 +1023,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      */
     @Override
     public boolean hurt(DamageSource source, float amount) {
+        if (isRemoved) return false;
         if (level.isClientSide()) return true;
         // 通过 TB 上下文栈取回完整的命中上下文
         BFDamageContext ctx = BFDamageApi.getContextFor(this);

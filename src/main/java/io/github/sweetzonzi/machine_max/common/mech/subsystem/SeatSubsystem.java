@@ -118,6 +118,14 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         removePassenger();
     }
 
+    /** 主线程：停用宿主时解绑乘客并刷新占用与装填候选，供收尾同步采样。 */
+    @Override
+    public void onAssemblyDeactivating() {
+        super.onAssemblyDeactivating();
+        removePassenger();
+        publishLoaderCandidate();
+    }
+
     @Override
     public void onTick() {
         super.onTick();
@@ -388,14 +396,18 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         }
     }
 
+    /** 主线程：正常下座并清控制引用；宿主实体失效时仍清理绑定，不施加离座冲量。 */
     public void removePassenger() {
         if (passenger != null) {
             if (((IEntityMixin) passenger).machine_Max$getControllingSubsystem() == this) {
                 ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(null);
                 passenger.stopRiding();
                 // 玩家运动受客户端控制，需要在客户端修改deltamovement
-                if ((passenger.level().isClientSide() && passenger instanceof Player) || (!(passenger instanceof Player) && !passenger.level().isClientSide()))
-                    CollisionManager.addImpulse(passenger, SparkMathKt.toVec3(getSubPart().getLinearVelocity().add(0,1,0).mult(0.05f)));
+                SubPart host = getSubPart();
+                if (host != null && !host.isRemoved() && host.getEntity() != null
+                        && passenger.level().isClientSide() == (passenger instanceof Player)) {
+                    CollisionManager.addImpulse(passenger, SparkMathKt.toVec3(host.getLinearVelocity().add(0,1,0).mult(0.05f)));
+                }
             }
         }
         clearSeatState();
