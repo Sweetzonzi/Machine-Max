@@ -1,0 +1,8 @@
+{
+  "processors": [
+    {
+      "processor_type": "machine_max:spawn_vehicle",
+      "spawns": [{ "template": "machine_max:mini_ev", "offset": [0, 1, 0], "yaw": 45 }]
+    }
+  ]
+}

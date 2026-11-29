@@ -6,6 +6,7 @@ import io.github.sweetzonzi.machine_max.common.attachment.ControlPreferenceAttac
 import io.github.sweetzonzi.machine_max.common.attachment.CrewReloadAttachment
 import io.github.sweetzonzi.machine_max.common.attachment.LivingEntityEyesightAttachment
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData
+import io.github.sweetzonzi.machine_max.common.worldgen.PendingVehicleSpawn
 import net.minecraft.world.entity.LivingEntity
 import net.neoforged.neoforge.common.util.NeoForgeExtraCodecs
 
@@ -53,5 +54,13 @@ object MMAttachments {
         id = "level_vehicles"
         factory = { _ -> mutableSetOf<VehicleData>() }
         serializer = NeoForgeExtraCodecs.setOf(VehicleData.CODEC)
+    }
+
+    // 结构放置写入的区块待办，由服务端生成载具后消费。
+    @JvmStatic
+    val CHUNK_VEHICLE_SPAWNS = MachineMax.REGISTER.attachment {
+        id = "chunk_vehicle_spawns"
+        factory = { _ -> emptyList<PendingVehicleSpawn>() }
+        serializer = PendingVehicleSpawn.CODEC.listOf()
     }
 }

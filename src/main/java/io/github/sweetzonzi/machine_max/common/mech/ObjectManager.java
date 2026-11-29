@@ -58,6 +58,8 @@ import java.util.function.Consumer;
 @EventBusSubscriber(modid = MachineMax.MOD_ID)
 public class ObjectManager {
     private static final Map<Level, Map<UUID, VehicleCore>> levelVehicles = new ConcurrentHashMap<>();
+    // 服务端主线程：区块待办必须等维度载具读档完成，空存档也算就绪。
+    private static final Set<ServerLevel> loadedVehicleLevels = new HashSet<>();
     private static final Map<Level, Map<UUID, VehicleCore>> activeVehicles = new ConcurrentHashMap<>();
     private static final Map<VehicleCore, CompletableFuture<Boolean>> vehicleOperations = new ConcurrentHashMap<>();
     private static final Map<VehicleCore, ClientActivityRequest> clientActivityRequests = new ConcurrentHashMap<>();
@@ -927,10 +929,21 @@ public class ObjectManager {
             }
             MachineMax.LOGGER.info("已成功从维度{}加载{}个载具", level.dimension().location(), i);
         }
+        if (level instanceof ServerLevel serverLevel) loadedVehicleLevels.add(serverLevel);
+    }
+
+    /**
+     * 在服务端主线程查询该维度能否登记结构生成的载具。
+     * @param level 待放置车辆所在的服务端维度
+     * @return 载具存档已读完（包括空存档），且维度尚未关闭时为 {@code true}
+     */
+    public static boolean hasLoadedVehicles(ServerLevel level) {
+        return loadedVehicleLevels.contains(level) && !closedLevels.contains(level);
     }
 
     @SubscribeEvent
     public static void onServerStart(ServerAboutToStartEvent event) {
+        loadedVehicleLevels.clear();
         serverAllVehicles.clear();
         serverVehiclesToAdd.clear();
     }
@@ -1011,7 +1024,8 @@ public class ObjectManager {
     public static void unloadVehicleData(LevelEvent.Unload event) {
         Level level = (Level) event.getLevel();
         closedLevels.add(level);
-        if (level instanceof ServerLevel) {
+        if (level instanceof ServerLevel serverLevel) {
+            loadedVehicleLevels.remove(serverLevel);
             activeVehicles.remove(level);
             var registered = levelVehicles.remove(level);
             if (registered != null) registered.values().forEach(vehicle -> serverAllVehicles.remove(vehicle.uuid, vehicle));
