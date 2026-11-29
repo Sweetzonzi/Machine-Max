@@ -1960,22 +1960,18 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 获取渲染用位姿矩阵：把 poseStack 停在【刚体局部空间】。坐标系链如下：
-     * <ol>
-     *   <li>{@link #getWorldPositionMatrix} —— 刚体局部空间 → 世界空间（刚体原点位于质心）；</li>
-     *   <li>右乘质心变换的逆 —— 把 poseStack 从刚体原点回退到 start_bone 空间的质心处
-     *       （碰撞子形状、连接点 locator 都表达在 start_bone 空间）；</li>
-     *   <li>再右乘 {@link SubPartAttr#getModelToStartBone} —— 把渲染器输出的
-     *       【模型根空间】骨骼链换算到 start_bone 空间，使渲染与碰撞体、连接点对齐。</li>
-     * </ol>
+     * 渲染线程：把 Part 的模型根空间映射到 SubPart 的插值刚体位姿。
+     * 关节目标来自父 SubPart，子 SubPart 由连接器带动；绘制时抵消从模型根到
+     * {@code start_bone} 的插值动画链，只保留碰撞使用的起始骨绑定变换和子树内部动画。
      *
      * @param number 插值系数，0-1
      * @return 渲染用位姿矩阵，常用于渲染
      */
     public Matrix4f getRenderWorldPositionMatrix(@NotNull Number number) {
+        var model = part.getModelController().getModel();
         return getWorldPositionMatrix(number)
                 .mul(SparkMathKt.toMatrix4f(getLocalMassCenterTransform().invert().toTransformMatrix()))
-                .mul(getAttr().getModelToStartBone(part.variant));
+                .mul(attr.getRenderModelToStartBone(part.variant, model, number.floatValue()));
     }
 }
 

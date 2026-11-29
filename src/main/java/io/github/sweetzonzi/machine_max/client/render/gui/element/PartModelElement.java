@@ -192,9 +192,7 @@ public class PartModelElement extends Element {
             Matrix4f subPartMatrix = subPart.getRenderWorldPositionMatrix(1.0f);
             ModelPose pose = subPart.getModelController().getModel().getPose();
             for (OBone bone : subPart.getBones().values()) {
-                boneMatrix.identity();
-                bone.applyTransformWithParents(pose, boneMatrix, 1.0f);
-                boneMatrix.mul(subPartMatrix);
+                bone.applyTransformWithParents(pose, boneMatrix.set(subPartMatrix), 1.0f);
                 for (OCube cube : bone.getCubes()) {
                     Vec3 origin = cube.getOriginPos();
                     Vec3 size = cube.getSize();

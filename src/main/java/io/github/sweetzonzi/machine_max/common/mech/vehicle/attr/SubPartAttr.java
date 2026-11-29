@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle.attr;
 
 import cn.solarmoon.spark_core.animation.model.ModelIndex;
+import cn.solarmoon.spark_core.animation.model.ModelInstance;
 import cn.solarmoon.spark_core.animation.model.origin.OBone;
 import cn.solarmoon.spark_core.animation.model.origin.OCube;
 import cn.solarmoon.spark_core.animation.model.origin.OLocator;
@@ -26,6 +27,7 @@ import lombok.Getter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
@@ -479,9 +481,7 @@ public class SubPartAttr {
      *   <li><b>刚体局部空间</b>：start_bone 空间再减去质心，即物理刚体原点所在的坐标系。</li>
      * </ul>
      *
-     * <p>渲染位姿 {@code SubPart#getRenderWorldPositionMatrix} 已把 poseStack 停在质心
-     * （start_bone 空间），但骨骼链来自模型根空间，二者相差恰好是 start_bone 父链的静态变换；
-     * 再右乘本矩阵即可把模型根空间换算到 start_bone 空间，使渲染与碰撞体、连接点严格对齐。</p>
+     * <p>用于绑定坐标换算或关节目标采样；绘制时用 {@link #getRenderModelToStartBone} 抵消当前帧的动画链。</p>
      *
      * <p>与 {@link #bonesCache} 相同，本缓存假定一个属性实例只对应一个模型（同变体内复用）。</p>
      *
@@ -501,6 +501,19 @@ public class SubPartAttr {
             modelToStartBone = inv;
         }
         return modelToStartBone;
+    }
+
+    /** 将当前帧的模型根空间映射到起始骨的绑定空间，供实体与预览共用。 */
+    public Matrix4f getRenderModelToStartBone(VariantAttr variant, @Nullable ModelInstance model, float partialTick) {
+        var anchor = model == null ? null : model.getOrigin().getBone(startBone);
+        if (anchor != null) {
+            var inverseChain = anchor.applyTransformWithParents(model.getPose(), new Matrix4f(), partialTick).invertAffine();
+            if (inverseChain.isFinite()) {
+                return anchor.applyTransformToLocal(new Matrix4f(), anchor).mul(inverseChain);
+            }
+        }
+        // 模型未发布或父链缩放至不可逆时，返回有限的绑定换基。
+        return getModelToStartBone(variant);
     }
 
     /**
