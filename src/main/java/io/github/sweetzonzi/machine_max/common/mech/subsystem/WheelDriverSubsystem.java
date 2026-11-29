@@ -14,6 +14,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
 import io.github.sweetzonzi.machine_max.util.control.RotationalMotorControl;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.WheelContactMotion;
 import lombok.Getter;
 import net.minecraft.sounds.SoundSource;
 
@@ -246,6 +247,29 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
             if (coupled != null && coupled.isWheelSupported()) return true;
         }
         return false;
+    }
+
+    /**
+     * 服务端物理线程：从轮毂和直接相连的同轴胎面中选择代表支撑接触，读取当前运动。
+     *
+     * @return 接触最深且具有有效速度的轮面运动；轮组腾空或没有有效样本时返回 {@code null}
+     */
+    WheelContactMotion supportedWheelMotion() {
+        SubPart driven = drivenWheel();
+        if (driven == null) return null;
+        WheelContactMotion motion = driven.supportedWheelMotion();
+        float distance = motion == null ? Float.POSITIVE_INFINITY : driven.wheelSupportContactDistance();
+        for (var link : driven.connectors.values()) {
+            SubPart coupled = coupledWheel(link);
+            if (coupled == null) continue;
+            float candidateDistance = coupled.wheelSupportContactDistance();
+            if (candidateDistance >= distance) continue;
+            var candidate = coupled.supportedWheelMotion();
+            if (candidate == null) continue;
+            distance = candidateDistance;
+            motion = candidate;
+        }
+        return motion;
     }
 
     /**

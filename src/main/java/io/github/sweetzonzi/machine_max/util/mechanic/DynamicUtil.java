@@ -14,6 +14,10 @@ import java.util.List;
  */
 public class DynamicUtil {
 
+    private static final float WHEEL_SLIP_FULL_ANGLE_SPEED_MPS = 0.5f;
+    private static final float MIN_LONGITUDINAL_SLIP_SPEED_MPS = 0.1f;
+    private static final float MIN_ABS_SPEED_MPS = 2f;
+
     /**
      * 通用滑移率摩擦缩放函数 (C¹ 连续分段曲线)
      * * @param slipRatio     当前滑移率 (通常 0.0 ~ 1.0+)
@@ -73,6 +77,89 @@ public class DynamicUtil {
             float smooth = t * t * (3f - 2f * t);
             return peakScale + (kineticScale - peakScale) * smooth;
         }
+    }
+
+    /**
+     * 将轮心相对速度和轮面转动速度投影到同一个接触切平面。纯数学，任意线程可调用。
+     *
+     * @param centerVelocity 轮心相对路面接触点的世界速度（m/s）
+     * @param wheelAngularContribution 轮面接触点相对轮心的角速度贡献 ω × r（世界坐标，m/s）
+     * @param normal 接触平面的单位法线（世界坐标）
+     * @param wheelAxle 轮轴右向的单位向量（世界坐标）
+     * @return 接触面上的带符号分速；速度无效或轮轴与法线近似平行时返回 {@code null}
+     */
+    public static WheelContactMotion projectWheelContactMotion(Vector3f centerVelocity, Vector3f wheelAngularContribution,
+                                                              Vector3f normal, Vector3f wheelAxle) {
+        Vector3f forward = normal.cross(wheelAxle);
+        float forwardLengthSquared = forward.lengthSquared();
+        if (!(forwardLengthSquared > 1e-8f) || !Float.isFinite(forwardLengthSquared)) return null;
+        forward.multLocal(1f / (float) Math.sqrt(forwardLengthSquared));
+        float vForward = centerVelocity.dot(forward);
+        float vSide = centerVelocity.dot(forward.cross(normal));
+        // 正向纯滚动时接触点的 ω × r 指向后方；取反得到与轮心同号的滚动线速。
+        float vRolling = -wheelAngularContribution.dot(forward);
+        if (!Float.isFinite(vForward) || !Float.isFinite(vSide) || !Float.isFinite(vRolling)) return null;
+        return new WheelContactMotion(vForward, vSide, vRolling);
+    }
+
+    /**
+     * 同一接触点的运动学分速，供摩擦曲线、制动和遥测各自取值。
+     * 各派生量只读有限分速，为纯数学，任意线程可调用。
+     *
+     * @param centerForwardMps 轮心相对路面沿轮胎前向的速度（m/s）
+     * @param centerSideMps 轮心相对路面沿轮胎切向右轴的速度（m/s）
+     * @param rollingForwardMps 胎面转动对应的纵向滚动线速（m/s，前进正滚为正）
+     */
+    public record WheelContactMotion(float centerForwardMps, float centerSideMps, float rollingForwardMps) {
+        /**
+         * 按轮心速度求有符号侧偏角；近停时平滑收向零，直线倒车与前进同样为零。
+         *
+         * @return 曲线输入角（度），范围 [−90, 90]
+         */
+        public float slipAngleDegrees() {
+            float speedSquared = centerForwardMps * centerForwardMps + centerSideMps * centerSideMps;
+            if (!(speedSquared > 0f) || !Float.isFinite(speedSquared)) return 0f;
+            float angleDeg = (float) Math.toDegrees(Math.atan2(centerSideMps, Math.abs(centerForwardMps)));
+            if (speedSquared >= WHEEL_SLIP_FULL_ANGLE_SPEED_MPS * WHEEL_SLIP_FULL_ANGLE_SPEED_MPS) return angleDeg;
+            float t = (float) Math.sqrt(speedSquared) / WHEEL_SLIP_FULL_ANGLE_SPEED_MPS;
+            return angleDeg * (t * t * (3f - 2f * t));
+        }
+
+        /**
+         * 用同轴的速度差度量驱动和制动滑移；横向或法向速度不进入分式。
+         *
+         * @return 纵向曲线使用的滑移大小，范围 [0, 1]，反向拖滑最多取 1
+         */
+        public float longitudinalSlipRatio() {
+            float reference = Math.max(MIN_LONGITUDINAL_SLIP_SPEED_MPS,
+                    Math.max(Math.abs(centerForwardMps), Math.abs(rollingForwardMps)));
+            return Math.min(1f, Math.abs(rollingForwardMps - centerForwardMps) / reference);
+        }
+
+        /**
+         * 按实际行驶方向度量胎面滚动不足；胎面同向超速时没有抱死滑移。
+         *
+         * @return ABS 制动滑移，范围 [0, 1]；轮心纵速低于 2 m/s 时返回 {@code NaN} 并保留普通制动
+         */
+        public float brakingSlipRatio() {
+            float reference = Math.abs(centerForwardMps);
+            if (reference < MIN_ABS_SPEED_MPS) return Float.NaN;
+            float rollingAlongTravel = Math.signum(centerForwardMps) * rollingForwardMps;
+            return Math.clamp((reference - rollingAlongTravel) / reference, 0f, 1f);
+        }
+    }
+
+    /**
+     * 对超过目标的制动滑移按比例减压，最多减到原脚刹的 10%；纯数学，任意线程可调用。
+     *
+     * @param rawBrake 原脚刹指令，范围 [0, 1]
+     * @param slip 按当前行驶方向计算的制动滑移，范围 [0, 1]；无有效读数为 {@code NaN}
+     * @param target 轮组配置的目标制动滑移，范围 [0, 1]
+     * @return 减压后的脚刹指令，范围 [0, 1]
+     */
+    public static float brakeAfterAbs(float rawBrake, float slip, float target) {
+        if (rawBrake <= 0f || !(slip > target)) return rawBrake;
+        return rawBrake * Math.clamp(1f - (slip - target) / 0.15f, 0.1f, 1f);
     }
 
     /**

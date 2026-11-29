@@ -188,14 +188,10 @@ public final class PowertrainDriveGameTest {
         var motor = joint.getRotationMotor(0);
         var track = new TrackDriveSubsystem(host, "track",
                 new TrackDriveSubsystemAttr(TRACK, connector.getName(), Map.of(), Map.of()));
-        var bike = (MotorbikeControllerSubsystem) host.findOwnSubsystem("subsystem.machine_max.motorbike_controller");
-        var slipProbe = new SlipProbe(host, bike.attr);
         for (float direction : new float[]{1f, -1f}) {
             host.body.setAngularVelocity(Vector3f.ZERO);
             wheel.body.setAngularVelocity(joint.getAxis(0, null).mult(direction * 4f));
             near(helper, driver.getRollingSpeed(), direction * 4f, "轮速按真实关节轴读取而非车身 X 分量");
-            slipProbe.speed = 4f * driver.getRollingRadius();
-            near(helper, slipProbe.slip(driver), 0f, "ABS 与动力链使用同一个关节轴速");
             driver.getSignalChannel("car_control").put(driver, new WheelControlSignal(0f, 0f));
             driver.onMechPowerReceived("source", new MechPower(1000f, direction * 2f));
             driver.onPrePhysicsTick();
@@ -245,11 +241,6 @@ public final class PowertrainDriveGameTest {
             near(helper, -motor.get(MotorParam.TargetVelocity), direction * 3f, "履带转向超速追随限速目标");
             near(helper, track.getDriveTorque(), 0f, "转向超速只使用制动预算");
         }
-    }
-
-    private static final class SlipProbe extends MotorbikeControllerSubsystem {
-        SlipProbe(SubPart owner, MotorbikeControllerSubsystemAttr attr) { super(owner, "slip_probe", attr); }
-        float slip(WheelDriverSubsystem wheel) { return calculateSlipRatio(wheel); }
     }
 
     private static ResourceLocation id(String name) { return ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, name); }

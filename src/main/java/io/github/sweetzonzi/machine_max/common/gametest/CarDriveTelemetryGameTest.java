@@ -83,7 +83,11 @@ public final class CarDriveTelemetryGameTest {
             for (String row : wheelRows.subList(1, wheelRows.size())) {
                 String[] fields = row.split(",", -1);
                 if (fields.length == wheelColumns.size() && steps.contains(fields[wheelColumns.indexOf("step")])
-                        && Double.parseDouble(fields[wheelColumns.indexOf("normal_impulse_ns")]) > 0) return true;
+                        && Double.parseDouble(fields[wheelColumns.indexOf("normal_impulse_ns")]) > 0
+                        && Double.isFinite(Double.parseDouble(fields[wheelColumns.indexOf("curve_center_forward_mps")]))
+                        && Double.isFinite(Double.parseDouble(fields[wheelColumns.indexOf("curve_rolling_forward_mps")]))
+                        && Double.isFinite(Double.parseDouble(fields[wheelColumns.indexOf("brake_pre_abs")]))
+                        && Double.isFinite(Double.parseDouble(fields[wheelColumns.indexOf("brake_post_abs")]))) return true;
             }
             return false;
         } catch (IOException failure) {

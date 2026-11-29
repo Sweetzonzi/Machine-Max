@@ -12,6 +12,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartSyncPayload;
+import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -33,7 +34,7 @@ public final class WheelSupportGameTest {
     // GameTest 的游戏 tick 可以远快于异步物理步；预算还要覆盖入世后的地形等待。
     private static final int TIMEOUT_TICKS = 1200;
 
-    private record AirborneStep(boolean wasSleeping, boolean activeAndUnsupported) {}
+    private record AirborneStep(boolean wasSleeping, boolean activeAndUnsupported, boolean noBrakingSample) {}
 
     /** 轮子落到模板地板后令 Bullet 进入休眠，再在物理步开始时抬离地面。 */
     @GameTest(template = "part_foundation", batch = "mmWheelSupport", timeoutTicks = TIMEOUT_TICKS)
@@ -53,8 +54,27 @@ public final class WheelSupportGameTest {
 
         var sleepingSupport = new CompletableFuture<Boolean>();
         var airborne = new CompletableFuture<AirborneStep>();
+        var contacted = new CompletableFuture<Boolean>();
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(wheel.isWheelSupported(), "The floor must support the wheel"))
+                .thenExecute(() -> wheel.getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
+                    var body = wheel.body;
+                    var previousLinear = body.getLinearVelocity(null);
+                    var previousAngular = body.getAngularVelocity(null);
+                    try {
+                        var axle = MMMath.localVectorToWorldVector(Vector3f.UNIT_X, body);
+                        body.setLinearVelocity(Vector3f.UNIT_Y.cross(axle).normalize().multLocal(5f));
+                        body.setAngularVelocity(Vector3f.ZERO);
+                        var motion = wheel.supportedWheelMotion();
+                        contacted.complete(motion != null && motion.brakingSlipRatio() == 1f);
+                    } finally {
+                        body.setLinearVelocity(previousLinear);
+                        body.setAngularVelocity(previousAngular);
+                    }
+                    return null;
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(contacted.isDone(), "Wait for the braking contact read"))
+                .thenExecute(() -> helper.assertTrue(contacted.join(), "A supported non-rotating tire moving along the road must report full braking slip"))
                 .thenExecute(() -> observeSleepingSupport(wheel, sleepingSupport, false))
                 .thenWaitUntil(() -> helper.assertTrue(sleepingSupport.isDone(), "The wheel must enter Bullet sleep"))
                 .thenExecute(() -> helper.assertTrue(sleepingSupport.join(), "The sleeping wheel must retain support"))
@@ -86,7 +106,7 @@ public final class WheelSupportGameTest {
                         // 同一物理步的 POST 阶段读取结算态，不等下一次主线程同步。
                         physics.submitImmediateTask(PPhase.POST, () -> {
                             airborne.complete(new AirborneStep(wasSleeping,
-                                    wheel.body.isActive() && !wheel.isWheelSupported()));
+                                    wheel.body.isActive() && !wheel.isWheelSupported(), wheel.supportedWheelMotion() == null));
                             return null;
                         });
                         return null;
@@ -99,6 +119,7 @@ public final class WheelSupportGameTest {
                     helper.assertTrue(step.wasSleeping(), "Publishing zero velocities must not wake the wheel");
                     helper.assertTrue(step.activeAndUnsupported(),
                             "Active and unsupported must be published on the first step");
+                    helper.assertTrue(step.noBrakingSample(), "An airborne tire must not retain braking kinematics");
                 })
                 .thenSucceed();
     }

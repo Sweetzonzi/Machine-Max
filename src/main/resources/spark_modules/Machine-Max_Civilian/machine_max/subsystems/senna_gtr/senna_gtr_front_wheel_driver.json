@@ -4,12 +4,13 @@
   "basic_durability": 30, //(可选, 默认20.0)子系统基础耐久度, 降至0时会瘫痪
   "roll": {//(可选)轮胎滚动相关属性, 默认最大驱动力矩10000N*m, 最大刹车力矩3500N*m, 最大手刹车力矩0N*m, 最大转速30000RPM
     "max_drive_force": 0.0,
-    "max_brake_force": 1700.0,
+    "max_brake_force": 3000.0,
     "max_hand_brake_force": 0.0,
     "max_rpm": 30000.0
   },
   "steering": {
     "max_force": 5000,
     "max_speed": 360
-  }
+  },
+  "abs_enabled": true
 }

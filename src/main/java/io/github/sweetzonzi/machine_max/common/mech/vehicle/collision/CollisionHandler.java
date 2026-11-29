@@ -31,6 +31,7 @@ import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.mechanic.DamageUtil;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.WheelContactMotion;
 import io.github.sweetzonzi.machine_max.util.mechanic.KnockbackUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
 import io.github.sweetzonzi.machine_max.util.terrain.LocalHeightField;
@@ -44,8 +45,12 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import static io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.calculateLateralSlipScale;
 import static io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.calculateSlipScale;
+import static io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.projectWheelContactMotion;
 
 /**
  * 碰撞处理器
@@ -59,6 +64,31 @@ public class CollisionHandler {
 
     private final SubPart subPart;
     public final CollisionEffectManager effectManager;
+    private final Map<Long, WheelFrictionSample> wheelFrictionTelemetry = new HashMap<>();
+    private boolean captureWheelFrictionTelemetry;
+
+    /**
+     * 单个轮胎接触点实际送入滑移曲线与摩擦椭圆的读数。
+     *
+     * @param slipAngleDeg 侧偏曲线收到的轮心有符号侧偏角（度）
+     * @param slipRatio 纵滑曲线收到的非负滑移率
+     * @param slipSpeedMps 接触点切平面内滑移速度的大小（m/s）
+     * @param slipForwardMps 滑移速度沿轮胎前向基的投影（m/s）
+     * @param slipSideMps 滑移速度沿轮胎侧向基的投影（m/s）
+     * @param muLongitudinal 纵向曲线缩放后的摩擦项
+     * @param muLateral 侧向曲线缩放后的摩擦项
+     * @param muEffective 摩擦椭圆合成后的摩擦项
+     * @param bodyFriction 刚体当前摩擦系数
+     * @param blockFriction 接触地形提供的摩擦系数
+     * @param wetFactor 湿滑状态对本接触摩擦的缩放值
+     * @param centerForwardMps 轮心相对路面沿轮胎前向的分速（m/s）
+     * @param rollingForwardMps 胎面转动对应的带符号纵向滚动速度（m/s）
+     */
+    public record WheelFrictionSample(float slipAngleDeg, float slipRatio, float slipSpeedMps,
+                                      float slipForwardMps, float slipSideMps,
+                                      float muLongitudinal, float muLateral, float muEffective,
+                                      float bodyFriction, float blockFriction, float wetFactor,
+                                      float centerForwardMps, float rollingForwardMps) { }
 
     /**
      * 地面撞击判据：接触法线的竖直分量不低于该值（约 18°）时，撞击接近速度改取**刚体原点**的
@@ -145,6 +175,27 @@ public class CollisionHandler {
     public CollisionHandler(SubPart subPart) {
         this.subPart = subPart;
         this.effectManager = new CollisionEffectManager(subPart);
+    }
+
+    /**
+     * 物理线程：为当前物理步开启或关闭轮胎摩擦遥测，并清除上一物理步的接触样本。
+     * 未录制时关闭采集，避免碰撞热路径创建遥测对象。
+     *
+     * @param enabled 本步是否正在录制逐轮遥测
+     */
+    public void beginWheelFrictionTelemetryStep(boolean enabled) {
+        captureWheelFrictionTelemetry = enabled;
+        wheelFrictionTelemetry.clear();
+    }
+
+    /**
+     * 物理线程：读取指定接触点本步实际使用的轮胎摩擦输入与中间结果。
+     *
+     * @param manifoldPointId 接触点原生 ID，须与碰撞回调收到的 ID 相同
+     * @return 本步该接触点的轮胎摩擦样本；未采集到时返回 {@code null}
+     */
+    public WheelFrictionSample getWheelFrictionTelemetry(long manifoldPointId) {
+        return wheelFrictionTelemetry.get(manifoldPointId);
     }
 
     // ==================== 公共入口 ====================
@@ -601,18 +652,25 @@ public class CollisionHandler {
     }
 
     /**
-     * 轮胎滑移曲线摩擦计算。
-     * 根据纵向和侧向滑移率查滑移曲线获取等效摩擦系数（摩擦椭圆），
-     * 并将摩擦方向设为椭圆合成后的最终方向（切平面内归一化滑移方向）。
+     * 按纵滑率和轮心侧偏角查轮胎曲线；按接触点的切向滑动方向取摩擦椭圆半径并设置求解方向。
      * <p>调用线程：物理线程。</p>
+     *
+     * @param hitBox 本接触点命中的轮胎碰撞箱，供读取材质曲线
+     * @param slipAngleDeg 轮心相对路面的有符号侧偏角（度，范围 [−90, 90]）
+     * @param slipRatio 纵向曲线使用的非负滑移率
+     * @param slipVel 接触点在接触平面内的相对滑动速度（世界坐标，m/s）
+     * @param manifoldPointId 原生接触点 ID，用于写入求解器并关联遥测
+     * @param blockFriction 方块提供的摩擦系数
+     * @param wetFactor 湿滑对摩擦系数的缩放值
+     * @param motion 曲线使用的接触运动分速；无法定义轮轴时为 {@code null}
      */
-    private void applyWheelFriction(HitBox hitBox, float slipAngle, float slipRatio,
+    private void applyWheelFriction(HitBox hitBox, float slipAngleDeg, float slipRatio,
                                     Vector3f slipVel,
-                                    long manifoldPointId, float blockFriction, float wetFactor) {
+                                    long manifoldPointId, float blockFriction, float wetFactor,
+                                    WheelContactMotion motion) {
         var slipCurve = hitBox.attr.getEffectiveMaterial().physics().slipCurve();
         var longitudinalCurve = slipCurve.longitudinal();
         var lateralCurve = slipCurve.lateral();
-        float angleDeg = (float) Math.toDegrees(Math.abs(slipAngle));
         //纵向摩擦：基于滑移率查曲线
         double muFront = hitBox.getMuFront()
                 * calculateSlipScale(
@@ -625,7 +683,7 @@ public class CollisionHandler {
         //侧向摩擦：基于滑移角查曲线
         double muSide = hitBox.getMuSide()
                 * calculateLateralSlipScale(
-                angleDeg,
+                slipAngleDeg,
                 lateralCurve.peakAngleDeg(),
                 lateralCurve.kineticAngleDeg(),
                 lateralCurve.baseScale(),
@@ -637,7 +695,15 @@ public class CollisionHandler {
         var vx = slipVel.dot(tmpSide);
         double theta = Math.atan2(vx, vz);
         var muEff = (float) (muFront * muSide / Math.sqrt(muFront * muFront * Math.sin(theta) * Math.sin(theta) + muSide * muSide * Math.cos(theta) * Math.cos(theta)));
-        //摩擦方向 = 椭圆合成后的最终方向（切平面内归一化滑移方向）。
+        if (captureWheelFrictionTelemetry) {
+            wheelFrictionTelemetry.put(manifoldPointId, new WheelFrictionSample(
+                    slipAngleDeg, Math.abs(slipRatio), slipVel.length(),
+                    vz, vx, (float) muFront, (float) muSide, muEff,
+                    subPart.body.getFriction(), blockFriction, wetFactor,
+                    motion == null ? Float.NaN : motion.centerForwardMps(),
+                    motion == null ? Float.NaN : motion.rollingForwardMps()));
+        }
+        //求解方向取切平面内归一化的接触点滑动方向；椭圆只决定该方向的摩擦上限。
         //必须设置 LATERAL_FRICTION 标志，求解器（CacheDirection 模式）才会采用该方向
         float slipLen = slipVel.length();
         if (slipLen > 0.01f) {
@@ -660,9 +726,9 @@ public class CollisionHandler {
      * <p>调用线程：物理线程。</p>
      *
      * @param manifoldPointId      接触点ID
-     * @param normal               接触切平面法线
-     * @param contactVel           接触点相对速度（世界坐标）
-     * @param localContactPoint    接触点在部件本地坐标的位置（计算轮面旋转速度用）
+     * @param normal               接触平面的单位法线（世界坐标）
+     * @param contactVel           两刚体在接触点的相对速度（世界坐标，m/s）
+     * @param localContactPoint    轮面接触点相对部件质心的位置（部件本地坐标，m）
      * @param hitBox               当前碰撞箱
      * @param hitBoxIndex          接触点对应的子形状索引
      * @param blockFriction        方块摩擦系数
@@ -678,16 +744,26 @@ public class CollisionHandler {
         float normalContactVel = contactVel.dot(normal);
         Vector3f slipVel = contactVel.subtract(normal.mult(normalContactVel));
         //轮面旋转引起的表面速度（仅角速度贡献）
+        var wheelRotation = subPart.body.getPhysicsRotation(null);
         Vector3f wheelVel = MMMath.relPointExtraVelFromAngularVel(localContactPoint,
-                subPart.body.getPhysicsRotation(null), subPart.body.getAngularVelocity(null));
-        //切平面前向/侧向基
+                wheelRotation, subPart.body.getAngularVelocity(null));
+        //纵滑率和摩擦椭圆所用的切平面前向/侧向基
         normal.cross(subPart.getRightVector(), tmpFront);
         tmpFront.cross(normal, tmpSide);
-        float slipAngle = (float) Math.atan2(tmpSide.dot(slipVel), tmpFront.dot(slipVel));
-        //滑移率与滑移速度
-        float moveVelLen = subPart.body.getLinearVelocity(null).length();
-        float wheelVelLen = Math.abs(wheelVel.dot(tmpFront));
-        float slipRatio = Math.abs(moveVelLen - wheelVelLen) / (Math.max(moveVelLen, wheelVelLen) + 0.1f);
+        boolean trackContact = subPart.isTrackContact(hitBoxIndex);
+        boolean tireContact = !trackContact && subPart.isWheel(hitBoxIndex) && subPart.isWheelSurface(hitBoxIndex);
+        var motion = tireContact ? projectWheelContactMotion(contactVel.subtract(wheelVel), wheelVel, normal,
+                MMMath.localVectorToWorldVector(Vector3f.UNIT_X, wheelRotation)) : null;
+        float slipRatio;
+        if (tireContact) {
+            // 仅比较轮胎纵轴上的轮心速度与胎面滚动速度，横滑不影响纵向曲线。
+            slipRatio = motion == null ? 0f : motion.longitudinalSlipRatio();
+        } else {
+            // 履带和非轮面接触的湿滑与效果读数独立于轮胎曲线。
+            float moveVelLen = subPart.body.getLinearVelocity(null).length();
+            float wheelVelLen = Math.abs(wheelVel.dot(tmpFront));
+            slipRatio = Math.abs(moveVelLen - wheelVelLen) / (Math.max(moveVelLen, wheelVelLen) + 0.1f);
+        }
 
         //滚阻力臂：轮面半径；非轮面为 0，表示该接触不产生滚阻
         float rollingLever = subPart.getWheelRadius(hitBoxIndex);
@@ -699,16 +775,17 @@ public class CollisionHandler {
                     subPart.contactMaterial(hitBoxIndex, hitBox).physics();
             float effectiveSlip = blockSlip * (1f - contactPhysics.slipAdaptation());
             float wetFactor = (1f - effectiveSlip) * (1f - effectiveSlip * Math.abs(slipRatio) * 0.7f);
-            if (subPart.isTrackContact(hitBoxIndex)) {
+            if (trackContact) {
                 //履带：前向/侧向摩擦由 body 的各向异性摩擦承担，这里只写合成摩擦标量
                 ManifoldPoints.setCombinedFriction(manifoldPointId,
                         Math.max(0.001f, subPart.body.getFriction() * blockFriction * wetFactor));
                 ManifoldPoints.setFlags(manifoldPointId,
                         ManifoldPoints.getFlags(manifoldPointId) & ~ContactPointFlag.LATERAL_FRICTION);
-            } else if (subPart.isWheel(hitBoxIndex) && subPart.isWheelSurface(hitBoxIndex)) {
-                //轮胎：滑移曲线 + 摩擦椭圆 + 单一合成方向
-                applyWheelFriction(hitBox, slipAngle, slipRatio, slipVel,
-                        manifoldPointId, blockFriction, wetFactor);
+            } else if (tireContact) {
+                //侧偏曲线读实时轮轴与轮心的相对平动；椭圆及求解方向读接触点的切向滑动。
+                float slipAngleDeg = motion == null ? 0f : motion.slipAngleDegrees();
+                applyWheelFriction(hitBox, slipAngleDeg, slipRatio, slipVel,
+                        manifoldPointId, blockFriction, wetFactor, motion);
             } else {
                 //非轮胎：各向同性，不设方向，清除可能残留的摩擦方向标志
                 ManifoldPoints.setCombinedFriction(manifoldPointId,

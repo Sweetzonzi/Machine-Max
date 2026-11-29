@@ -16,6 +16,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedCo
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.control.PIDController;
 import io.github.sweetzonzi.machine_max.util.control.SteeringAssist;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.world.phys.Vec3;
@@ -355,7 +356,10 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
         super.onPostPhysicsTick();
         if (driveDiagnostics == null) return;
         DriveTelemetry recorder = currentTelemetry();
-        if (recorder == null) driveDiagnostics = null;
+        if (recorder == null) {
+            driveDiagnostics.stop();
+            driveDiagnostics = null;
+        }
         else driveDiagnostics.postStep(this, recorder);
     }
 
@@ -378,12 +382,8 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
         if (steeringInput == 0) {
             return 0;
         } else {
-            // 期望转向半径（m），符号由转向输入决定。
-            float steeringRadius = getSteeringRadius(steeringInput);
-            double deltaRadius = pivot.x - computedSteeringCenter.x;
-            deltaRadius *= Math.signum(steeringInput);
-            double deltaForward = pivot.z - computedSteeringCenter.z;
-            return (float) Math.atan(deltaForward / (steeringRadius + deltaRadius));
+            return AckermannSteering.wheelAngle(getSteeringRadius(steeringInput),
+                    pivot.x - computedSteeringCenter.x, pivot.z - computedSteeringCenter.z);
         }
     }
 
@@ -469,27 +469,21 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
     }
 
     /**
-     * 计算考虑ABS的有效刹车力
+     * 物理线程：有有效接地速度时才按本轮的制动滑移调整脚刹指令；手刹独立下发。
      *
-     * @param wheel    轮胎驱动子系统
-     * @param rawBrake 原始刹车力
-     * @return 经过ABS调整后的有效刹车力
+     * @param wheel 轮胎驱动子系统，提供轮面支撑与 ABS 配置
+     * @param rawBrake 进入 ABS 前的脚刹指令（含差动制动偏置，范围 [0, 1]）
+     * @return 发给该轮的脚刹指令，范围 [0, 1]
      */
     protected float calculateEffectiveBrake(WheelDriverSubsystem wheel, float rawBrake) {
-        float vehicleSpeed = Math.abs(this.speed);
-        if (!wheel.attr.staticAttribute.isAbsEnabled() || rawBrake <= 0 || vehicleSpeed < 2f) {
-            return rawBrake;
-        }
-        float slipRatio = calculateSlipRatio(wheel);
-        float targetSlipRatio = wheel.attr.staticAttribute.getAbsTargetSlipRatio();
-        float effectiveBrake = rawBrake;
-
-        if (slipRatio > targetSlipRatio) {
-            float reductionFactor = Math.clamp(1.0f - (slipRatio - targetSlipRatio) / 0.15f, 0.1f, 1.0f);
-            effectiveBrake = rawBrake * reductionFactor;
-        }
-
-        return Math.max(0f, Math.min(1f, effectiveBrake));
+        var wheelAttr = wheel.attr.staticAttribute;
+        boolean enabled = wheelAttr.isAbsEnabled();
+        boolean recording = driveDiagnostics != null && driveDiagnostics.isCapturingRequests();
+        var motion = ((enabled && rawBrake > 0f) || recording) ? wheel.supportedWheelMotion() : null;
+        float slip = motion == null ? Float.NaN : motion.brakingSlipRatio();
+        float effective = enabled ? DynamicUtil.brakeAfterAbs(rawBrake, slip, wheelAttr.getAbsTargetSlipRatio()) : rawBrake;
+        if (recording) driveDiagnostics.recordBrake(wheel, enabled, motion, slip, rawBrake, effective);
+        return effective;
     }
 
     /**
@@ -528,12 +522,4 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
         return 0f;
     }
 
-    protected float calculateSlipRatio(WheelDriverSubsystem wheel) {
-        float radius = wheel.getRollingRadius();
-        if (radius <= 0f) return 0f;
-        float angularVelocity = wheel.getRollingSpeed();
-        float wheelLinearSpeed = Math.abs(angularVelocity * radius);
-        float absSpeed = Math.abs(speed);
-        return Math.abs(absSpeed - wheelLinearSpeed) / (Math.min(absSpeed, wheelLinearSpeed) + 0.1f);
-    }
 }

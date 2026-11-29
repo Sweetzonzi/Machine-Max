@@ -147,14 +147,14 @@ public final class WheelRadiusGameTest {
         hub.body.setAngularVelocity(new Vector3f(-20, 0, 0));
         tire.body.setAngularVelocity(Vector3f.ZERO);
         bike.speed = 10f;
-        near(helper, bike.brake(driver, .8f), .8f, "ABS 采用轮毂转速乘外胎半径，忽略外胎独立转速");
+        near(helper, bike.brake(driver, .8f), .8f, "没有接地的轮组不触发 ABS");
         bike.sampleHeight();
         near(helper, (float) bike.getComputedSteeringCenter().y, -.5f, "平衡高度采用有效外胎半径");
         active(part, "tire", false);
         near(helper, driver.getRollingRadius(), .3f, "条件爆胎回到轮毂半径");
         bike.sampleHeight();
         near(helper, (float) bike.getComputedSteeringCenter().y, -.3f, "无拓扑变化时平衡高度响应条件爆胎");
-        helper.assertTrue(bike.brake(driver, .8f) < .8f, "轮毂尺寸下轮速不足须触发 ABS");
+        near(helper, bike.brake(driver, .8f), .8f, "无支撑时，即使轮毂半径变小也保留脚刹");
         active(part, "tire", true);
         mount.attachedConnector.attachedConnector = null;
         mount.attachedConnector = null;

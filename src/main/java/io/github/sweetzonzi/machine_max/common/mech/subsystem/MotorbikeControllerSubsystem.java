@@ -137,6 +137,13 @@ public class MotorbikeControllerSubsystem extends CarControllerSubsystem {
         this.computedSteeringCenter = new Vec3(computedSteeringCenter.x, avgGroundY, computedSteeringCenter.z);
     }
 
+    /**
+     * 物理线程：按当前车身倾角投影前后轮距，再计算单轮的阿克曼转向角。
+     *
+     * @param steeringInput 平滑后的无量纲转向输入，通常在 [-1, 1] 内，正值为左转、负值为右转
+     * @param wheelDrive 目标车轮的驱动连接点，须持有有效关节
+     * @return 期望关节转角（rad）；转向输入为零时返回 0
+     */
     @Override
     protected float ackermannSteering(float steeringInput, AdvancedConnector wheelDrive) {
         New6Dof joint = wheelDrive.joint;
@@ -146,14 +153,12 @@ public class MotorbikeControllerSubsystem extends CarControllerSubsystem {
         if (steeringInput == 0) {
             return 0;
         } else {
-            //实际转向半径(米) Actual steering radius (m)
             float steeringRadius = ControlPreference.shouldLimitSpeedTurning(this)
-                    ? attr.staticAttribute.getSteeringRadiusAtSpeed(speed) / steeringInput // 使用动态转向半径映射表，根据当前速度获取合适的转向半径
-                    : attr.staticAttribute.getMinSteeringRadius() / steeringInput; // 否则使用最小转向半径
-            double deltaRadius = pivot.x - computedSteeringCenter.x;
-            deltaRadius *= Math.signum(steeringInput);
-            double deltaForward = pivot.z - computedSteeringCenter.z;
-            return (float) Math.atan(deltaForward * Math.cos(Math.toRadians(roll)) / (steeringRadius + deltaRadius));
+                    ? attr.staticAttribute.getSteeringRadiusAtSpeed(speed) / steeringInput
+                    : attr.staticAttribute.getMinSteeringRadius() / steeringInput;
+            // 只投影纵向距离；横向位置仍按车身坐标取值。
+            double projectedForward = (pivot.z - computedSteeringCenter.z) * Math.cos(Math.toRadians(roll));
+            return AckermannSteering.wheelAngle(steeringRadius, pivot.x - computedSteeringCenter.x, projectedForward);
         }
     }
 }

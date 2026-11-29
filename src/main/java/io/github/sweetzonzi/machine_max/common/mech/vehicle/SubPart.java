@@ -14,6 +14,7 @@ import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bullet.collision.*;
 import com.jme3.bullet.collision.shapes.infos.ChildCollisionShape;
+import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
@@ -101,6 +102,13 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     /** 服务端物理步末发布的支撑结果，供主线程同步。 */
     @Getter(AccessLevel.NONE)
     private volatile boolean completedWheelSupport;
+    /** 物理线程独占：分别保存本步候选和上一完成步的代表支撑点，不持有原生接触点 ID。 */
+    private WheelSupportContact wheelContactThisStep;
+    private WheelSupportContact completedWheelContact;
+
+    /** 轮侧保存世界力臂，对侧保存局部接触点；距离越小，接触越深。 */
+    private record WheelSupportContact(PhysicsRigidBody roadBody, Vector3f wheelArmWorld,
+                                       Vector3f roadLocalPoint, Vector3f normal, float distance, int hitBox) {}
     /** 摧毁时由主线程置位，物理步和网络镜像据此拒绝新的支撑结果。 */
     @Getter(AccessLevel.NONE)
     private volatile boolean wheelSupportDisabled;
@@ -113,6 +121,38 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     /** 服务端读物理步末结果，客户端读同步镜像。 */
     public boolean isWheelSupported() {
         return level.isClientSide() ? wheelSupported : !isRemoved && !wheelSupportDisabled && completedWheelSupport;
+    }
+
+    /**
+     * 物理线程：以可用的代表支撑点比较胎面承载几何，供分件轮组选择一个胎面。
+     *
+     * @return 上一完成步的接触分离距离（m）；没有可用支撑点时返回正无穷
+     */
+    public float wheelSupportContactDistance() {
+        var contact = completedWheelContact;
+        return contact != null && isWheelSupported() && body.isInWorld() && contact.roadBody().isInWorld()
+                && !isTrackContact(contact.hitBox())
+                ? contact.distance() : Float.POSITIVE_INFINITY;
+    }
+
+    /**
+     * 服务端物理线程：使用上一完成步的支撑几何与当前刚体速度，读取轮心和胎面的纵向运动。
+     * 对移动或转动的路面，扣除其在接触点处的世界速度。
+     *
+     * @return 可供 ABS 使用的轮面运动；无支撑点或速度无效时返回 {@code null}
+     */
+    public @Nullable DynamicUtil.WheelContactMotion supportedWheelMotion() {
+        if (!Float.isFinite(wheelSupportContactDistance())) return null;
+        var contact = completedWheelContact;
+        var rotation = body.getPhysicsRotation(null);
+        Vector3f centerVelocity = body.getLinearVelocity(null);
+        if (!contact.roadBody().isStatic()) {
+            centerVelocity.subtractLocal(MMMath.relPointWorldVel(contact.roadLocalPoint(), contact.roadBody()));
+        }
+        // 轮胎自转会更换接地的胎面材料点，不能用当前轮转角旋转上一接触的力臂。
+        var wheelVelocity = body.getAngularVelocity(null).cross(contact.wheelArmWorld());
+        return DynamicUtil.projectWheelContactMotion(centerVelocity, wheelVelocity, contact.normal(),
+                MMMath.localVectorToWorldVector(Vector3f.UNIT_X, rotation));
     }
 
     //渲染与交互
@@ -360,14 +400,32 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     public static void onWheelSupportContact(PhysicsContactEvent.Process event) {
         var ownerA = PhysicsBodyExtensionKt.getOwner(event.getO1());
         var ownerB = PhysicsBodyExtensionKt.getOwner(event.getO2());
-        if (ownerA instanceof SubPart a) a.collectWheelSupport(ownerB, event.getO1Point(), event.getO2Point());
-        if (ownerB instanceof SubPart b) b.collectWheelSupport(ownerA, event.getO2Point(), event.getO1Point());
+        if (ownerA instanceof SubPart a) a.collectWheelSupport(ownerB, event.getO2(), event.getO1Point(), event.getO2Point());
+        if (ownerB instanceof SubPart b) b.collectWheelSupport(ownerA, event.getO1(), event.getO2Point(), event.getO1Point());
     }
 
-    /** 服务端在本步内合并支撑接触，任一个合格接触即可置位。 */
-    private void collectWheelSupport(Object other, ManifoldPoint wheelPoint, ManifoldPoint otherPoint) {
-        if (level.isClientSide() || !ObjectManager.canTickObject(this) || wheelSupportDisabled || wheelSupportThisStep) return;
-        wheelSupportThisStep = collisionHandler.isWheelSupport(other, wheelPoint, otherPoint, completedWheelSupport);
+    /**
+     * 服务端物理线程：合并本步支撑；为轮胎制动选取最深的合格轮面接触。
+     *
+     * @param other 接触对方的物理宿主
+     * @param otherBody 接触对方的碰撞体，用于查询移动地面的速度
+     * @param wheelPoint 本轮接触点
+     * @param otherPoint 对方接触点及指向轮面的法线
+     */
+    private void collectWheelSupport(Object other, PhysicsCollisionObject otherBody,
+                                     ManifoldPoint wheelPoint, ManifoldPoint otherPoint) {
+        if (level.isClientSide() || wheelSupportDisabled || attr.getWheelHalfWidths().isEmpty()
+                || !ObjectManager.canTickObject(this)) return;
+        float distance = wheelPoint.getDistance();
+        if (wheelContactThisStep != null && distance >= wheelContactThisStep.distance()) return;
+        if (!collisionHandler.isWheelSupport(other, wheelPoint, otherPoint, completedWheelSupport)) return;
+        wheelSupportThisStep = true;
+        int hitBox = wheelPoint.getTriangleIndex();
+        if (otherBody instanceof PhysicsRigidBody road && isWheel(hitBox) && !isTrackContact(hitBox)) {
+            Vector3f wheelArm = MMMath.localVectorToWorldVector(wheelPoint.getLocalPoint(new Vector3f()), body);
+            wheelContactThisStep = new WheelSupportContact(road, wheelArm, otherPoint.getLocalPoint(new Vector3f()),
+                    otherPoint.getNormalWorld(new Vector3f()), distance, hitBox);
+        }
     }
 
     /**
@@ -597,7 +655,10 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     @Override
     public void prePhysicsTick() {
         // 每个物理步独立累积，休眠零件也在可能提前返回的分支前清零。
-        if (!level.isClientSide()) wheelSupportThisStep = false;
+        if (!level.isClientSide()) {
+            wheelSupportThisStep = false;
+            wheelContactThisStep = null;
+        }
         super.prePhysicsTick();
         // 批量入世的外部装配体直接加入子刚体，由首个物理步补齐交互区。
         if (interactBoxes != null && interactBoxes.body == null) interactBoxes.attachToWorld();
@@ -772,8 +833,11 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         super.postPhysicsTick();
         collisionHandler.effectManager.publishLatestStates();
         if (!level.isClientSide() && (!attr.getWheelHalfWidths().isEmpty() || completedWheelSupport)) {
+            // 制动只读当步有效几何；休眠虽保留布尔支撑，却不沿用陈旧接触几何。
+            completedWheelContact = wheelContactThisStep;
             if (isRemoved || wheelSupportDisabled || !body.isInWorld() || attr.getWheelHalfWidths().isEmpty()) {
                 completedWheelSupport = false;
+                completedWheelContact = null;
             } else if (wheelSupportThisStep || body.isActive()) {
                 // 活跃刚体无接触即判离地。休眠无回调时保留上一个完成态。
                 completedWheelSupport = wheelSupportThisStep;
