@@ -133,10 +133,12 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
-// GameTest 只服务开发期的 runGameTestServer，它加载的是 classes 目录而不是 jar，
-// 因此发布产物（jar / sourcesJar）排除这批类，游戏内用不到它们。
+// 发布产物（jar / sourcesJar）只带游戏运行期需要的内容：
+//  - GameTest 只服务开发期的 runGameTestServer，它加载的是 classes 目录而不是 jar；
+//  - .bbmodel 是 Blockbench 工程源文件，游戏读的是它导出的 .geo.json，源工程留在仓库里供改模型时使用。
 tasks.withType(Jar).configureEach {
     exclude 'io/github/sweetzonzi/machine_max/common/gametest/**'
+    exclude '**/*.bbmodel'
 }
 
 idea {
