@@ -1,0 +1,38 @@
+{
+  "$schema": "../docs/zh_cn/schemas/projectile/projectile.schema.json",
+  "type": "ballistic",
+  "tags": ["machine_max:cartridge/5_56x45", "machine_max:caliber/5_56mm", "machine_max:ammo/tracer"],
+  "max_lifetime": 2.5,
+  "external": {
+    "mass": 0.004,
+    "gravity_factor": 1.0,
+    "drag_factor": 0.001,
+    "caliber": 5.56,
+    "base_velocity": 855,
+    "base_accuracy_mil": 3.0
+  },
+  "terminal": {
+    "base_penetration": 2,
+    "base_damage": 4,
+    "penetration_velocity_coefficient": 1.0,
+    "damage_velocity_coefficient": 0.5
+  },
+  "cookoff": {
+    "penetration": 0.0,
+    "damage": 0.1,
+    "impulse": 1.0
+  },
+  "visual": {
+    "tracer_color": [60, 255, 80],
+    "tracer_alpha": 255,
+    "tracer_light_intensity": 3.0,
+    "muzzle_flash": { "intensity": 9.9 }
+  },
+  "sounds": {
+    "fmod": {
+      "bank": "machine_max:mfx",
+      "hit_armour": "event:/Master_FX/Shells_Hit/Small/hit_armour",
+      "hit_ground": "event:/Master_FX/Shells_Hit/Small/hit_ground"
+    }
+  }
+}

@@ -14,7 +14,7 @@ import java.util.Set;
  * {@code auto_override_official_pack} 的开关：关掉后，磁盘上已有的内容包副本不再被 jar 内版本覆盖，
  * 玩家改过的包因此能保留下来。
  *
- * <p>开关只覆盖叶子包（民用包与车包）。{@code machine_max:builtin} 与四个 {@code *_basic_kit}
+ * <p>开关只覆盖叶子包（民用包、车包与 Mute Steel）。{@code machine_max:builtin} 与四个 {@code *_basic_kit}
  * 始终跟随 jar，不受开关影响：它们是依赖链的下层，其它包硬依赖它们的定义；留在旧版本只会让缺定义、
  * 型号对不上的报错更难查。
  *
@@ -31,6 +31,7 @@ public class MMCommonConfig {
             "machine_max:2s38",
             "machine_max:k17",
             "machine_max:mtlb",
+            "machine_max:mute_steel",
             "machine_max:sdkfz234",
             "machine_max:m1a2_sep",
             "machine_max:t90a",

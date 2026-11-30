@@ -1,0 +1,9 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:regen_ammo_rack",
+  "basic_durability": 10,
+  "pass_damage": false,
+  "capacity": 3,
+  "regen_per_minute": 6,
+  "regen_round_by_round": true
+}

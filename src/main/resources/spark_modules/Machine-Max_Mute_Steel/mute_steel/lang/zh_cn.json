@@ -1,0 +1,21 @@
+{
+  "machine_max.series.mute_7": "MUTE-7",
+  "mute_steel.mute_7_hull": "Mute 7 Hull",
+  "subsystem.mute_steel.ai_core": "AI 核心",
+  "connector.mute_steel.hull_right_armor_mount": "车体右侧装甲挂点",
+  "connector.mute_steel.hull_left_armor_mount": "车体左侧装甲挂点",
+  "mute_steel.mute_7_wheel": "Mute 7 Wheel",
+  "mute_steel.mute_7_side_armor": "Mute 7 Side Armor",
+  "connector.mute_steel.side_armor_host": "侧装甲车体连接点",
+  "mute_steel.mute_7_rws": "Mute 7 Rws",
+  "subsystem.mute_steel.rws_controller": "MG12 机枪",
+  "sub_part.mute_steel.rws_elevation": "武器站俯仰组件",
+  "connector.mute_steel.rws_rocket_pod_mount": "武器站火箭巢挂点",
+  "subsystem.mute_steel.rws_loader": "武器站装弹机",
+  "subsystem.mute_steel.rws_rack": "武器站弹架",
+  "subsystem.mute_steel.rws_launcher": "MG12 机枪",
+  "mute_steel.5_56x45_c18_t": "C18 曳光弹",
+  "mute_steel.cinder_rocket": "余烬火箭弹",
+  "mute_steel.mute_7_rocket_pod": "Mute 7 Rocket Pod",
+  "connector.mute_steel.rocket_pod_rws_mount": "火箭巢武器站连接点"
+}

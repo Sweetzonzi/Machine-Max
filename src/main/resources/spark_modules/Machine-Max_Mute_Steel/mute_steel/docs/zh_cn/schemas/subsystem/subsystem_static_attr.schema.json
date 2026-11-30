@@ -1,0 +1,371 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/subsystem_static_attr.json",
+  "title": "子系统静态属性",
+  "description": "子系统静态属性的顶层架构，根据 type 字段分派到具体子系统类型。type 接受 25 个已开放的内置 machine_max 类型，或命名空间不是 machine_max 的扩展类型；scriptable、battery 两个类型仍在开发中、字段契约未定稿，尚未登记，因此既不能在这里选择，也不会被运行时接受。",
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "anyOf": [
+        {
+          "enum": [
+          "machine_max:basic",
+          "machine_max:ai_gunner",
+          "machine_max:seat",
+          "machine_max:item_storage",
+          "machine_max:engine",
+          "machine_max:motor",
+          "machine_max:car_controller",
+          "machine_max:motorbike_controller",
+          "machine_max:track_controller",
+          "machine_max:track_drive",
+          "machine_max:gearbox",
+          "machine_max:transmission",
+          "machine_max:joint_driver",
+          "machine_max:coupler",
+          "machine_max:wheel_driver",
+          "machine_max:turret_driver",
+          "machine_max:light",
+          "machine_max:launcher",
+          "machine_max:ammo_loader",
+          "machine_max:ammo_rack",
+          "machine_max:weapon_controller",
+          "machine_max:camera",
+          "machine_max:sight",
+          "machine_max:regen_ammo_rack",
+          "machine_max:reactive_armor"
+          ],
+          "description": "内置子系统类型，取值必须是上列 25 个之一。"
+        },
+        {
+          "pattern": "^(?!machine_max:)[a-z0-9_.-]+:[a-z0-9/._-]+$",
+          "description": "扩展模组登记的类型：命名空间不能是 machine_max，因此拼错的内置类型不会被本分支接受。运行时仍要求该类型已登记，编辑器接受只表示字段由下游 schema 约束。"
+        }
+      ],
+      "description": "子系统类型，决定使用哪个具体的子系统架构。"
+    }
+  },
+  "additionalProperties": true,
+  "required": [
+    "type"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:ai_gunner"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/ai_gunner_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:basic"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/basic_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:seat"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/seat_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:item_storage"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/item_storage_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:engine"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/engine_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:motor"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/motor_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:car_controller"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/car_controller_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:motorbike_controller"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/motorbike_controller_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:track_controller"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/track_controller_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:track_drive"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/track_drive_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:gearbox"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/gearbox_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:transmission"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/transmission_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:joint_driver"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/joint_driver_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:coupler"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/coupler_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:wheel_driver"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/wheel_driver_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:turret_driver"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/turret_driver_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:light"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/light_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:launcher"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/launcher_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:ammo_loader"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/ammo_loader_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:ammo_rack"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/ammo_rack_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:weapon_controller"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/weapon_controller_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:camera"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/camera_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:sight"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/sight_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:regen_ammo_rack"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/regen_ammo_rack_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:reactive_armor"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/reactive_armor_static_attr.schema.json"
+      }
+    }
+  ],
+  "examples": [
+    {
+      "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+      "type": "machine_max:item_storage",
+      "basic_durability": 100.0,
+      "rows": 6,
+      "columns": 9
+    },
+    {
+      "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+      "type": "machine_max:engine",
+      "max_power": 75000.0,
+      "max_torque": 130.0,
+      "red_line_rpm": 6500.0
+    }
+  ]
+}

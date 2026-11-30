@@ -1,0 +1,47 @@
+{
+  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "vehicle_durability_rate": 0,
+  "vehicle_damage_rate": 0.15,
+  "vehicle_damage_rate_destroyed": 0,
+  "variants": {
+    "model": "mute_steel:mg_ugv.geo",
+    "textures": "mute_steel:textures/part/mg_ugv.png",
+    "tags": [
+      "machine_max:type/land",
+      "machine_max:series/mute_7",
+      "machine_max:category/weapon",
+      "mute_steel:mount/rocket_pod"
+    ],
+    "sub_parts": {
+      "sub_part.machine_max.main": {
+        "start_bone": "RocketLauncher",
+        "end_bones": [],
+        "durability": 18,
+        "mass": 15,
+        "mass_center": "rocket_pod_mass_center",
+        "projected_area": [
+          -1,
+          -1,
+          -1
+        ],
+        "hit_boxes": {
+          "RocketPodHitBox": {
+            "id": "rocket_pod",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 3
+          }
+        },
+        "connectors": {
+          "connector.mute_steel.rocket_pod_rws_mount": {
+            "locator": "rocket_pod_rws_mount",
+            "definition": "machine_max:fixed_left",
+            "overwrite": {
+              "integrity": 55
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "../docs/zh_cn/schemas/projectile/projectile.schema.json",
+  "type": "ballistic",
+  "tags": ["mute_steel:ammo/cinder_rocket"],
+  "max_lifetime": 4.0,
+  "external": {
+    "mass": 1.0,
+    "base_velocity": 1
+  },
+  "terminal": {
+    "base_penetration": 0,
+    "base_damage": 0
+  },
+  "visual": {
+    "tracer_color": [255, 150, 60],
+    "tracer_alpha": 255,
+    "tracer_length": 0.8,
+    "tracer_light_intensity": 6.0
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:launcher",
+  "single_round_loading": true,
+  "basic_durability": 16,
+  "pass_damage": false,
+  "control_inputs": ["weapon.rocket"],
+  "barrel": {
+    "recoil_multiplier": 0
+  },
+  "breech": {
+    "fire_rate": 120,
+    "required_tags": ["mute_steel:ammo/cinder_rocket"]
+  }
+}
