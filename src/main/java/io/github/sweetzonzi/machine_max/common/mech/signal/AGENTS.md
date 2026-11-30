@@ -115,6 +115,8 @@ ISignalBus（local = AbstractPart，global = SubsystemController）
 | `diff_lock_control` | 座位 → 变速箱 | 差速锁 |
 | `ammo_switch` | 座位 → 武器控制器 | 弹种切换指令（一次性按下：`RegularInputSignal` 的 `NEXT_AMMO_TYPE`／`PREV_AMMO_TYPE`，控制器消费一次后把槽位清空） |
 
+**驱动线不做仲裁**：`TurretDriverSubsystem#getTarget()` 按 `control_inputs` 顺序取槽里的第一个 `RotationSignal`，没有"越级量 → 档位 → 身份"这套排序，而 `RotationSignal#withPriority` 直接返回自身（执行器线不参与乘员排序）。因此**一台驱动同一时刻只该有一个发布者**：两台火控同时往同一条 `weapon_control` 投递时，生效的是哪一份取决于那台驱动输入槽的迭代序，两台火控的瞄准点不同就会指向不确定的那一个。开火线不受这条约束——`LauncherSubsystem#getWinningFireCommand` 对 `FireCommand` 做同一套三键排序，多台火控可以共享一条开火频道。要让某个武器组在切组后继续带动炮塔，就把瞄准喂给它那台驱动的现有发布者（在座位侧用 `view_targets` 投一条只瞄信号），而不是让第二台火控也去驱动同一台。
+
 玩家交互不写信号槽：`InteractBox` 只发不收；结构解析时它用 `resolveTargets(channel, true)` 把 `signal_targets` 分成两档——**到达总线的频道是事件线**，点击时经 `emitSignal(频道)` 沿实际接线投递（`local` 到所属 Part、`global` 到装配体总线、连接点名到对侧）；**到达子系统的终端是交互目标**，点击时按声明序直接调 `onInteract`（见下面「交互区只发不收」）。
 
 ## 约定
