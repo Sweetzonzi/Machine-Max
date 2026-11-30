@@ -74,6 +74,7 @@
 | [命令-载具召唤命令设计](已实现/命令-载具召唤命令设计.md) | `VehicleCommand#summon` 按模板 id 在接地锚点召唤载具：`ResourceLocationArgument.id()` + `suggestResource` 补全、`Vec3Argument.vec3(false)` 字面坐标、`AngleArgument.angle()` 朝向、`force` 字面量跳过落点校验；几何与入世走 `VehiclePlacementService`，落点判定拆成 `PlacementRejection` 枚举（边界／建造高度／区块／方块／占位）由 `findRejection` 返回、`canPlace` 退化为判空；九条消息键经 `MMLanguageRegistry` 生成。`compileJava`／`compileKotlin`／`test`／`runData` 通过，十五条人工验收待完成 |
 | [AI系统-basic_ai字段组织与能力第二版计划](已实现/AI系统-basic_ai字段组织与能力第二版计划.md) | 类型登记为 `machine_max:basic_ai`，`BasicAiSubsystem` / `BasicAiSubsystemAttr` / `BasicAiSubsystemStaticAttr` / `BasicAiGameTest` 同批改名落地；型号字段分块为 `observe` / `decide`（`engage_range`、`fire_allocation`），安装侧用 `outputs.aim`，投递与清理遍历该表，频道名只由内容给出；交战距离门外只跟瞄不开火、缺省等于扫描半径；两份型号 JSON、`mute_7_hull` 接线、四份 schema 与 `syncSchemas` 副本同批更新；`test`、`checkSchemas`、`checkContent` 通过 |
 | [武器系统-零件内置碰炸弹头设计备忘](已实现/武器系统-零件内置碰炸弹头设计备忘.md) | `machine_max:warhead` 已登记（`SubsystemKinds`），`WarheadSubsystem` 与两侧属性类、`fuze` / `charge` 两个模块属性类落地；三条触发途径（引信框碰撞、`control_inputs` 的手动起爆频道、交互区直连），`fuze.delay` 倒计时（同步 + 存档 + 主线程到期结算，不足一个 tick 的零头靠宿主速度外推起爆点），倒计时期间引信被毁立即诱爆、装药被毁转殉爆；builtin 带 `machine_max:impact_test_warhead`（`default` / `delayed` 两个变体）与 `machine_max:landmine` 两个样件；`checkContent` 拦"引用 warhead 型号但没有 `module=fuze` 命中箱"并登记弹头的接受频道表；`WarheadImpactGameTest` 固定起爆即消耗、消耗后永不恢复（含存档往返）、倒计时、损坏分流与手动频道的一次性消费。实机已确认落地与碾压都会起爆。样件数值是演示用默认值，不做标定 |
+| [MoLang-子系统本地状态查询实施计划](已实现/MoLang-子系统本地状态查询实施计划.md) | `AbstractSubsystem#readPresentationValue` 与两个读取包装器、`MechMolangContext` 的 `local.subsystem_value`／`local.has_subsystem_value`、车控三项与引擎转速读数、AE86 共用动画集迁移、`content-check` 第 19 条与 Wiki 5.10 均已落地；`test`、`checkContent` 与新增 GameTest 用例通过（两项 AE86 车控反馈是基线既有失败，`interactionunlocksandconsumes` 是基线同样复现的偶发失败），客户端与多人实机验收待完成，见该文 §8 |
 
 ## 进行中
 
@@ -132,6 +133,7 @@
 | [武器系统-爆炸系统破坏期性能与优化建议](计划中/武器系统-爆炸系统破坏期性能与优化建议.md) | 建议稿；破坏期成本模型与优化候选项均未实施 |
 | [履带系统-重力下垂渲染实现方案](计划中/履带系统-重力下垂渲染实现方案.md) | 待实现。用固定切点的四次曲线表现自由跨段松弛，保持主动轮啮合 |
 | [信号系统-控制组终端直投备忘](计划中/信号系统-控制组终端直投备忘.md) | 待细化方向：控制组加一个默认空的 `terminal_targets`，按频道直达 `(part UUID, 子系统名)` 的终端，用于精细武器选择；追加/覆盖语义、与发现的一致性、权限与 schema 暴露面未定；依赖 Part 级名字解析先落地 |
+| [载具系统-座位乘员同步与交互区解耦备忘](计划中/载具系统-座位乘员同步与交互区解耦备忘.md) | 待细化方向：座位同步乘员实体 id（空座 `-1`），`occupied` 按它派生；纯服务端实体（AI／NPC／命令／脚本）上车不依赖交互区包，晚加入客户端的乘员映射由全量补推恢复。含八项待定与 P0—P3 阶段 |
 
 ## 未纳入本目录
 
