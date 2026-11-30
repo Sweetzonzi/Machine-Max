@@ -1,0 +1,178 @@
+# Machine-Max AI 系统：basic_ai 字段组织与能力第二版计划
+
+> **状态**：计划中，未实施。本版只做类型改名与字段分块，行为不变；火控解算、提前量、驾驶与组网协同不在本版，设计见 [AI系统-无人炮手总体设计备忘](AI系统-无人炮手总体设计备忘.md) §6.3 / §7.2。
+> **定位**：承接首版 `ai_gunner`；首版记录见 [AI系统-敌对无人炮手首版实现计划](AI系统-敌对无人炮手首版实现计划.md)。
+>
+> 源码路径均相对 Machine-Max 仓库根目录。实现时先核对当前分支的签名与生命周期；不要为匹配本计划重构无关控制器、信号、弹道或载具代码。
+
+日期：2026-12-01。
+
+## 一、目标与完成定义
+
+把 `machine_max:ai_gunner` 改名为 `machine_max:basic_ai`，并把型号字段按 OODA 分块为 `observe` 与 `decide.fire_allocation`，安装侧接线使用 `outputs.aim`。行为与首版一致：双端扫描、最近可见目标保持、点射节奏、向火控投递瞄准点与扳机位。
+
+交付完成须同时满足：
+
+1. 类型 ID、类名、属性类、型号 JSON 的 `type`、内容引用、schema 与测试名称改为 `basic_ai`；旧 ID `machine_max:ai_gunner` 不再被接受，型号 ID 保持。
+2. 型号 JSON 使用 `observe` / `decide.fire_allocation`；安装 JSON 使用 `outputs.aim`；`control_outputs` 与平铺的 `scan_range` / `burst_ticks` / `burst_pause_ticks` 不再出现。
+3. 子系统按 `outputs.aim` 声明的频道投递与清理，不在代码里固定频道名。
+4. 行为不变：扫描范围、间隔、目标选择与保持、点射节奏、空信号释放与 `activatePhysics()` 唤醒与首版一致。
+5. `test`、`checkSchemas`、`checkContent`、`runGameTestServer` 通过；已知无关失败单独记录。
+
+## 二、硬边界
+
+| 项目 | 本版行为 |
+| --- | --- |
+| 类型 | 只把 `ai_gunner` 改名为 `basic_ai`，不新增类型 |
+| 字段 | 只把已有旋钮移入 `observe` / `decide.fire_allocation`；不新增 `orient` / `act` / `target_priority` / `coordination` / `navigation` |
+| 提前量 | 不实现；`act` 块不建；瞄准点仍是目标当前点 |
+| 火控解算 | 不实现；不新增 Target / Reading 输入 |
+| 驾驶与协同 | 不实现 |
+| 角色键 | 不引入；炮手／驾驶员只是实例名与显示名 |
+| 状态机与行为树 | 不实现；不为它们抽公共基类 |
+| 行为 | 不改选敌、节奏、容差门与发射器 |
+| 存档 | 不迁移；类型与型号不进存档，实例名不变 |
+| 兼容 | 旧内容里的 `machine_max:ai_gunner` 不再被接受；第一方内容同批更新，仓库内没有第三方内容包 |
+
+## 三、目标数据形状
+
+### 3.1 型号（静态）
+
+```jsonc
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:basic_ai",
+  "basic_durability": 20,
+  "pass_damage": false,
+  "observe": {
+    "scan_range": 32.0,
+    "scan_interval_ticks": 5
+  },
+  "decide": {
+    "fire_allocation": {
+      "burst_ticks": 13,
+      "burst_pause_ticks": 30
+    }
+  }
+}
+```
+
+`decide` 可整块缺省，缺省即持续射击；`burst_ticks` / `burst_pause_ticks` 的默认值与首版一致（都为 0）。
+
+### 3.2 安装（动态）
+
+```jsonc
+{
+  "type": "machine_max:basic_ai",
+  "definition": "machine_max:basic_ai_gunner",
+  "outputs": {
+    "aim": {
+      "crew_gunner_control": ["connector.machine_max.hull_turret_axis"]
+    }
+  }
+}
+```
+
+`outputs` 按信号族分；本版只接受 `aim`。将来驾驶接入时再加 `move` / `regular`，不新增类型。
+
+### 3.3 命名
+
+- 类型：`machine_max:basic_ai`。
+- 型号：`machine_max:basic_ai_gunner`、`mute_steel:standard_ai_gunner` 保持。型号是角色预设，不必跟着类型改名。
+- 实例名与显示名保持不变，不因类型改名而改；`subsystem.mute_steel.ai_core` 仍可用。类型名写机制，实例名由内容作者按角色或机制命名。
+- 类名：`BasicAiSubsystem`、`BasicAiSubsystemAttr`、`BasicAiSubsystemStaticAttr`、`BasicAiGameTest`。
+
+## 四、代码落点
+
+| 职责 | 落点 |
+| --- | --- |
+| 类型登记 | `common/mech/subsystem/attr/SubsystemKinds.java` |
+| 子系统 | `common/mech/subsystem/BasicAiSubsystem.java`（由 `AiGunnerSubsystem` 改名） |
+| 安装属性 | `common/mech/subsystem/attr/dynamic_attr/BasicAiSubsystemAttr.java` |
+| 静态属性 | `common/mech/subsystem/attr/static_attr/BasicAiSubsystemStaticAttr.java` |
+| 命令 | `common/command/AiCommand.kt` 的 import 与调用 |
+| 服务端测试 | `common/gametest/BasicAiGameTest.java`，batch 用独立名称 |
+| 内容 | 两份型号 JSON 与 `mute_7_hull.json` |
+| schema | `Machine-Max_Builtin/.../docs/{zh_cn,en_us}/schemas/subsystem/{dynamic,static}/` 与分派 schema |
+
+### 4.1 安装属性
+
+- 新增 `AiOutputs`，本版只有一个字段 `aim`（频道 → 目标名列表）。`getTargetNames()` 返回 `aim` 的表；将来加 `move` / `regular` 时在同一个 record 上扩展，再合并。
+- 删除 `CONTROL_CHANNEL` 常量；`onTick` 遍历 `aim` 的全部频道投递 `AimInputSignal`；`clearPublishedControls` 遍历同一组频道写 `EmptySignal`。
+- `hasPublishedControls` 保留为单能力标记；多个能力时再拆成每能力标记，本版不做。
+- `outputs` 只允许 `aim`：schema 用 `additionalProperties: false`；`checkContent` 的未知 family 检查列为可选加固，不作为完成条件。
+
+### 4.2 静态属性
+
+- `ObserveAttr(scanRange, scanIntervalTicks)`：沿用现有校验（有限正数、≤4096；1..1200）。
+- `FireAllocationAttr(burstTicks, burstPauseTicks)`：沿用 0..1200 校验。
+- `DecideAttr(FireAllocationAttr fireAllocation)`；`DecideAttr` 可缺省。
+- `BasicAiSubsystemStaticAttr` 组合 `BasicAttr` + `ObserveAttr` + `DecideAttr` + `BasicSoundAttr`。用嵌套 `MapCodec`，不建 codec 框架。
+- 在静态属性上保留便捷 getter（`getScanRange()`、`getScanIntervalTicks()`、`getBurstTicks()`、`getBurstPauseTicks()`），内部委托给嵌套 record；子系统的读取点因此不用全改。
+
+### 4.3 子系统
+
+- 只改名与字段路径；扫描、选敌、保持、点射、释放与 `activatePhysics()` 逻辑不变。
+- `getTargetNames()` 返回 `attr.getOutputs().aim()`；投递与清理都遍历这张表。
+- Javadoc 只写 `basic_ai` 与新的字段路径。
+
+## 五、内容与 schema
+
+- `basic_ai_gunner.json`、`standard_ai_gunner.json` 使用 `type: machine_max:basic_ai` 与 `observe` / `decide.fire_allocation` 字段。
+- `mute_7_hull.json`：`type`、`outputs.aim`。
+- schema：`ai_gunner_static_attr.schema.json` / `ai_gunner_dynamic_attr.schema.json` 改名为 `basic_ai_*`，更新 `subsystem_static_attr.schema.json` / `subsystem_dynamic_attr.schema.json` 的枚举与 `allOf`。只改 `Machine-Max_Builtin` 的源 schema，然后跑 `./gradlew syncSchemas`。
+- 语言键不变：类型没有显示名，实例名不变；`subsystem.machine_max.ai_gunner` 可以保留为示例实例名。
+- `checkSchemas` 校验副本与技能快照；`checkContent` 校验内容引用。
+
+## 六、测试
+
+- `AiGunnerGameTest` 改名为 `BasicAiGameTest`，batch 改独立名称（建议 `mmBasicAi`）。
+- 现有 7 条用例按新字段构造属性；`CONTROL_CHANNEL` 常量改成本地 `crew_gunner_control`，断言仍走火控的输入槽。
+- 不新增行为用例：本版行为不变。信号投递与清理由现有用例覆盖；`outputs.aim` 的表内容可在夹具里断言。
+- 基线失败：`captureforcepullsonlyinsiderange` 与 `ae86publishescabinfeedback` 是已知无关失败；复跑时先确认基线，不顺手改绿。
+
+## 七、迁移与兼容
+
+- 类型 ID 与型号 ID 都不进存档；子系统数据按实例名存（`SubPartData`），实例名不变，因此旧存档不需要迁移。
+- 旧内容里的 `machine_max:ai_gunner` 在解码期按未知类型失败，不会静默落成无功能子系统；这是本次改名的主要兼容代价，仓库内没有第三方内容包。
+- 若内容只改 `type` 而保留 `control_outputs`，运行时会忽略该字段、AI 没有输出；schema 的 `additionalProperties: false` 会在编辑器里拦住。第一方内容同批改净，不留这种半迁移状态。
+- schema 副本由 `syncSchemas` 生成；`checkSchemas` 保证仓库内副本与技能快照一致。
+
+## 八、分阶段实施
+
+### P0：改名与字段分块
+
+- 类型登记、类名、属性类、GameTest、命令、内容 JSON 全部改名为 `basic_ai`。
+- 静态属性拆 `observe` / `decide.fire_allocation`；安装属性改 `outputs.aim`。
+- schema 改名与枚举更新，跑 `syncSchemas`。
+- 行为不变，7 条 GameTest 通过。
+
+### P1：去掉硬编码频道
+
+- 删除 `CONTROL_CHANNEL`；投递与清理遍历 `outputs.aim` 的全部频道。
+- 夹具与断言改用频道常量；确认空信号只清本 AI 的槽。
+
+### P2：文档与全量回归
+
+- 更新备忘录 §6.3 / §7.2 的实施状态、`docs/plan/README.md` 索引与首版计划的状态行。
+- 跑 `test`、`checkSchemas`、`checkContent`、`runGameTestServer`；记录已知失败。
+
+## 九、验证命令
+
+```powershell
+.\gradlew --offline test
+.\gradlew --offline checkSchemas
+.\gradlew --offline checkContent
+.\gradlew --offline runGameTestServer
+```
+
+## 十、范围外与后续
+
+- 火控解算、`act.aim` 提前量档位、Target / Reading 输入、驾驶与导航、组网协同、状态机与行为树：均不在本版，设计见总体设计备忘 §6.3 / §7.2。
+- 本版只建立“类型改名 + 字段分块”的地基；后续能力按备忘录的能力表逐项加字段，不提前建空块。
+
+## 修订记录
+
+| 版本 | 日期 | 内容 |
+| --- | --- | --- |
+| v1 | 2026-12-01 | 初版：`ai_gunner` → `basic_ai` 改名、型号字段移入 `observe` / `decide.fire_allocation`、安装侧 `outputs.aim`，行为不变；火控解算与提前量只引用备忘录。 |
