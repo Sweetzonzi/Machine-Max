@@ -46,6 +46,7 @@
 | [内容包分层与命名](已实现/内容包分层与命名.md) | `spark_modules/` 下九个第一方包按 `builtin → kit → 车包` 三层划分并统一 `Machine-Max_` 目录名；`sdkfz` 拆成六个包、`official` 改名 `civilian`、5 件独立道具并入 builtin、每个包自带 schema 副本；`runServer` 加载的部件与子系统数量与拆分前一致 |
 | [观瞄系统-HUD专用MoLang上下文设计](已实现/观瞄系统-HUD专用MoLang上下文设计.md) | `client/render/gui/hud/molang/` 下 `HudMolangContext`、`WeaponHudMolangContext`、`HudRuntimeElement`、`HudBallisticTable`、`HudPageBinding` 与 `HudAnimationExpressions.kt` 均已落地，由 `CustomHud#tick` 调度 |
 | [武器系统-武器控制器HUD样式与布局设计](已实现/武器系统-武器控制器HUD样式与布局设计.md) | `HudWeaponSnapshot`、`WeaponHudElement` 已落地；控制器宿主、候选并集与 `selection_visibility` 显隐在 `CustomHud` |
+| [武器系统-瞄准开火合成控制信号](已实现/武器系统-瞄准开火合成控制信号.md) | 已实现：武器控制器的两张输入表合成一张 `control_inputs`，`ViewInputSignal` 改名 `AimInputSignal` 并携带扳机位，频道类目 `fire` → `control`、`secondary_fire` → `secondary_control`；扳机位取归属者在全部被接受频道上的或，武器站额外接受 `crew_any_control`（民用车的武器站终端），`crew_driver_aim` 改名 `crew_driver_control` 并移入主武器类目；11 条退出武器控制的 aim 频道与它们的越级量条目一并删除，越级量键 27 → 17；`checkContent` 与 schema 同批改，`syncSchemas` 重写 13 份副本；GameTest 按新模型重建（142 项中 140 项通过，两项 AE86 车控反馈为改造前既有失败） |
 | [部件系统-公共基础抽象实施计划](已实现/部件系统-公共基础抽象实施计划.md) | `common/mech/part/` 下 `AbstractPart`、`AbstractPartType`、`PartKind(s)`、`PartFactory`、`PartDefinitions`、`PartCreationContext` 与 `vehicle/RegularPart`、`RegularPartType`、`RegularPartData` 齐备；现状 API 见 `docs/部件公共基础接入.md`；§1.3 的 BodyPart 等条目属 ARMS-Core 后续任务 |
 | [履带系统-内容包模块与类型注册设计](已实现/履带系统-内容包模块与类型注册设计.md) | `FittingModule` / `FittingType` / `TrackType`、`MMDataComponents.FITTING_TYPE`、`TrackLinkData.track_type`、`MMDynamicRes.FITTING_TYPES` 双端表与协议版本均已落地；单节模型渲染与履带口径的接触/装甲在 `TrackRenderer`、`TrackAttr` |
 | [履带系统-数据模型设计](已实现/履带系统-数据模型设计.md) | `TrackAttr`、`FittingVisual` 的字段与 Codec 已落地，材料复用 `track_steel`，接触与装甲口径、单节模型渲染同前条 |
@@ -129,7 +130,6 @@
 | [武器系统-爆炸系统破坏期性能与优化建议](计划中/武器系统-爆炸系统破坏期性能与优化建议.md) | 建议稿；破坏期成本模型与优化候选项均未实施 |
 | [履带系统-重力下垂渲染实现方案](计划中/履带系统-重力下垂渲染实现方案.md) | 待实现。用固定切点的四次曲线表现自由跨段松弛，保持主动轮啮合 |
 | [信号系统-控制组终端直投备忘](计划中/信号系统-控制组终端直投备忘.md) | 待细化方向：控制组加一个默认空的 `terminal_targets`，按频道直达 `(part UUID, 子系统名)` 的终端，用于精细武器选择；追加/覆盖语义、与发现的一致性、权限与 schema 暴露面未定；依赖 Part 级名字解析先落地 |
-| [武器系统-瞄准开火合成控制信号](计划中/武器系统-瞄准开火合成控制信号.md) | 方案已定、未实施：武器控制器两张输入表合成 `control_inputs`，`ViewInputSignal` 改名 `AimInputSignal` 并携带扳机位，频道类目 `fire` → `control`；武器站额外接受 `crew_any_control`（民用车的武器站终端）、`crew_driver_aim` 改名为 `crew_driver_control`；P1 代码、P2 小切片（builtin + 2S38）、P3 全量改名、P4 清理 aim 频道、P5 检查器与文档；含 8 项内容验收与 8 条风险 |
 
 ## 未纳入本目录
 

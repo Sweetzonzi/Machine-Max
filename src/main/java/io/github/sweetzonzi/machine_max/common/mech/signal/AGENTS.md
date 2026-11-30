@@ -23,7 +23,7 @@ signal/
 ├── MoveInputSignal.java         # 移动输入信号（前进/后退/左/右/跳跃/潜行）
 ├── TrackControlSignal.java      # 履带控制信号
 ├── RegularInputSignal.java      # 常规交互信号
-├── ViewInputSignal.java         # 视角输入信号（偏航/俯仰）
+├── AimInputSignal.java          # 一次完整的武器控制决策（瞄准点＋扳机位）
 ├── RotationSignal.java          # 旋转/角度信号
 ├── MotorControlSignal.java      # 马达控制信号
 ├── WheelControlSignal.java      # 车轮控制信号
@@ -87,21 +87,23 @@ ISignalBus（local = AbstractPart，global = SubsystemController）
 | 段 | 取值 |
 |----|------|
 | `role` | `driver` / `commander` / `gunner` / `loader` / `any` |
-| `category` | `aim`（view_targets）/ `fire`（main_weapon_targets）/ `secondary_fire`（secondary_weapon_targets）/ `move` / `regular` |
+| `category` | `aim`（view_targets，只瞄设备）/ `control`（main_weapon_targets，主扳机）/ `secondary_control`（secondary_weapon_targets，副扳机）/ `move` / `regular` |
 | `device` | `main_gun` / `coax762` / `csamm` / `rws` / `citv` / `aa` / `port_mg` / `aft_mg` / `atgm` |
 
 | 频道 | 信号类型 | 说明 |
 |------|----------|------|
 | `crew_driver_move` / `crew_commander_move` | MoveInputSignal | 移动控制输入 |
 | `crew_driver_regular` / `crew_commander_regular` | RegularInputSignal | 常规按键输入（换挡、离合、引擎启动等） |
-| `crew_gunner_aim` / `crew_commander_aim` / `crew_any_aim` | ViewInputSignal | 视角/瞄准输入 |
-| `crew_gunner_fire` / `crew_commander_fire` / `crew_any_fire` | RegularInputSignal 或裸值 | 主武器开火指令，按 `isFireSignal` 语义判定 |
-| `crew_gunner_secondary_fire` 等 | 同上 | 副武器开火指令 |
-| `crew_gunner_aim_coax762` 等 | ViewInputSignal | 同一岗位的第二台设备，一台一条 |
+| `crew_gunner_control` / `crew_commander_control` / `crew_any_control` | AimInputSignal | 一次完整决策：指向哪里、是否开火、越级量多少 |
+| `crew_gunner_secondary_control` 等 | AimInputSignal | 同一岗位的副武器线，`firing` 取副扳机 |
+| `crew_gunner_control_coax762` 等 | AimInputSignal | 同一岗位的第二台设备，一台一条 |
+| `crew_commander_aim_citv` | AimInputSignal | 只瞄设备：`firing` 恒为 false，控制器因此永不发火 |
 
-三段与四段的区别是"目标定不定"：三段同名即命中（装配体内谁声明谁收），四段点名一台已知设备。加装件（`m153_crows`、PKT 机枪塔）只声明岗位频道，装到哪台车由宿主的座位预设决定；自带主武器留岗位频道，同一岗位的第二台及以后设备用设备频道。完整规则、字表与替换清单见 `docs/plan/已实现/信号系统-操作权与越级优先级设计.md`。
+三段与四段的区别是"目标定不定"：三段同名即命中（装配体内谁声明谁收），四段点名一台已知设备。加装件（`m153_crows`、PKT 机枪塔）只声明岗位频道，装到哪台车由宿主的座位预设决定；自带主武器留岗位频道，同一岗位的第二台及以后设备用设备频道。完整规则、字表与替换清单见 `docs/plan/已实现/信号系统-操作权与越级优先级设计.md`，复合信号本身的契约见 `docs/plan/已实现/武器系统-瞄准开火合成控制信号.md`。
 
-**读取按三键排序**（`WeaponControllerSubsystem#selectInputSlot`）：越级量降序 → 档位降序（列表靠前者高，档位 = 列表长度 − 下标）→ 发送者稳定身份升序（`ISignalSender#compareSenders`）。越级量由 `Signal#priority` 携带，座位在出口处按频道取 `ControlGroupSet#priorityOf(channel)` 复制一份；非 `Signal` 的裸值（按键绑定、GUI 动作）按 0。全部越级量为 0 时退化为"按列表顺序取第一个有效信号"。只有武器控制器的瞄准与开火接入这套排序，驾驶、引擎、变速箱等读取点仍按列表顺序取第一个。
+**扳机位在信号里，不另开频道**：一条 `AimInputSignal` 同时给出瞄准点与扳机位，所以"谁瞄准"与"谁开火"由同一个槽位决定。座位按表决定扳机位——`view_targets` 投递 `firing=false`（CITV 这类只瞄设备据此永不发火）、`main_weapon_targets` 取主扳机、`secondary_weapon_targets` 取副扳机；每 tick 投递一次，另在扳机状态变化时补发。
+
+**读取按三键排序**（`WeaponControllerSubsystem#selectInputSlot`）：越级量降序 → 档位降序（列表靠前者高，档位 = 列表长度 − 下标）→ 发送者稳定身份升序（`ISignalSender#compareSenders`）。越级量由 `Signal#priority` 携带，座位在出口处按频道取 `ControlGroupSet#priorityOf(channel)` 复制一份；非 `Signal` 的裸值（按键绑定、GUI 动作）按 0。全部越级量为 0 时退化为"按列表顺序取第一个有效信号"。扳机位取**归属者**在该控制器全部被接受频道上的或：一台武器站同一时刻只有一个操作者，他的主武器与副武器两条线都接到这台站时任一条要求开火都算他的请求；归属者本身只由三键排序决定，扫扳机不会把操作权让给下一位。只有武器控制器接入这套排序，驾驶、引擎、变速箱等读取点仍按列表顺序取第一个。
 
 执行器与内部线不做乘员寻址：
 
@@ -130,7 +132,7 @@ ISignalBus（local = AbstractPart，global = SubsystemController）
 - **只读终端查询**：`resolveTargets(outputChannel)` 从首跳表沿端口与总线解析全部终端，返回不可变的「到达频道 → 终端列表」；不写信号槽、不建频道、不触发 `onSignalUpdated`。镜头、车控、火控的执行器发现都用它，发现过程不发空信号。`includeBuses = true` 的一档（`resolveTargets(outputChannel, true)`）返回**投递点**：叶子 + 途经的总线实例本身，端口永远不出现；两者的差集恰好是总线实例。事件线与交互区的激活判据读这一档——一条频道只到达 `local` / `global` 时，事件在总线上就会产生动作，总线本身就是终点；值车道的执行器发现仍用缺省的叶子一档。同名频道的两个控制组可以各查各的：`resolveTargets(outputChannel, firstHopNames)` 只用列出的那几条首跳，名字按给定顺序保留、表里没有的直接跳过，空列表即「这条频道在本组不到达任何终端」；白名单与布尔轴是两个正交参数，可组合使用。首跳的键就是配置里的目标名（子系统名、`"local"`、`"global"`、连接点名；交互区名只可能出现在交互区自己的表里），所以带白名单的重载是对首跳表做过滤，不重新按名解析。
 - **执行器读输入槽**：火控把 `RotationSignal` / `LauncherSubsystem.FireCommand` 作为信号值，经实例重载写入炮塔/发射器的到达频道；执行器按自己的 `control_inputs` 顺序读取当前槽，`EmptySignal` 表示该来源已释放。结构变化清空输入槽后不需要逐个目标调用释放 setter。
 - **视点发现频道**：座位与武器控制器的 `camera_discovery_targets` 用频道名表达“这台视点归谁”，视点在自己的 `discovery_inputs` 里声明同名频道。`camera_sight` 是视点未声明时的默认接受频道，写进发现表等于全车所有视点，因此禁止。同 Part 写子系统名时频道不参与过滤（直连终端直接收下），跨 Part 的连接点名与 `global` 两条线路按接收侧声明筛选——频道写错时发现结果为空且没有日志，`checkContent` 因此要求广播频道至少被一台 camera / sight 声明。
-- **控制组按自己的声明投递**：控制组的类目出口（`setMoveInputSignal`、`setViewInputSignal`、主／副武器与常规输入）遍历 base 与活动子组合并后的「频道 → 目标名」，逐个 `sendSignalToTarget(channel, name, value)`；首跳表本身是 base 与全部子组的并集，所以缺省行为与「发给该频道全部首跳」一致，而两组把同一频道指向不同接收者时各发各的。清空有两档：`clearInputSignals`（离座、切组、失活、摧毁、装机变化、视点设备失效）按并集把可能发过的全部频道置空；`clearViewSignals` 只置空视点频道与记录中的视点身份，换视点、换主武器控制器时用它——那两种时刻扳机和油门多半还按着，一并清掉会让"按住"只在本端消失，而服务端的频道里那条开火指令还在，它会按那个值一路打到下一次按键边沿。
+- **控制组按自己的声明投递**：控制组的类目出口（`setMoveInputSignal`、`setAimInputSignal`、主／副武器扳机与常规输入）遍历 base 与活动子组合并后的「频道 → 目标名」，逐个 `sendSignalToTarget(channel, name, value)`；首跳表本身是 base 与全部子组的并集，所以缺省行为与「发给该频道全部首跳」一致，而两组把同一频道指向不同接收者时各发各的。清空有两档：`clearInputSignals`（离座、切组、失活、摧毁、装机变化、视点设备失效）按并集把可能发过的全部频道置空；`clearViewSignals` 只置空视点频道并丢掉缓存的瞄准，扳机与油门保持，换视点、换主武器控制器时用它——那两种时刻扳机和油门多半还按着，一并清掉会让"按住"只在本端消失，而服务端的频道里那条控制信号还在，它会按那个值一路打到下一次按键边沿。
 - **目标名解析作用域是 Part**：`setTargetFromNames` 在建首跳表时聚合发送者所属**整个 Part** 的子系统 / 交互区 / 连接点（一趟 `subParts` 现场遍历，不设常驻索引），三类名字共用一套命名空间、在 Part 内唯一（解码期 `VariantAttr#validateUniqueNames` 强制）。三类里交互区只当节点名（命名唯一性与 `SubsystemInteractPayload` 的寻址），不是信号目标——`getReceiversFromNames` 碰到它会记一条错误日志，因为交互区只发不收。跨子零件的具名目标因此可达；`getReceiversFromNames` 的形参签名保持不变（JS Hook 契约），改造只更换传入的表内容。名字通路只保证"两个对象同属一个 Part"，不保证线路连通；需要"线断了信号就断"时写连接点名走 `SignalPort`。`global`（`SubsystemController` 总线按每个订阅者声明的接受列表广播）与 `SignalPort`（`signal_targets` 加频道转译）是另外两条通路。首跳表在 `onAttach`、换组、结构变化与载具入世时整体重建，配置里删掉的频道不会留在表中。按名读取子零件的口是 `SubPart#findOwnSubsystem`（存档恢复、MoLang、能源端口按 `(子零件, 名字)` 定位），跨 Part 全域解析走 `AbstractPart#findSubsystem` / `#findConnector` / `#findInteractBox`。网络载荷对子系统与连接点不走名字：它们按 `(子零件 ID, 声明序序号)` 寻址（`SubPart#subsystemIndex` / `#subsystemAt` 等），理由与约束见 `docs/plan/已实现/信号系统-Part级名字解析与子系统封装.md` §3.6；交互区活表是并发容器且没有声明序（物理线程读、主线程销毁时清空），`SubsystemInteractPayload` 保持交互区名。
 - **同 Part 内一律具名直连**：既然名字在 Part 内全域可达，同一 Part 里的连线（含跨子零件，如炮塔里的火控与并列机枪）就写子系统名，不经连接点。内部连接点（`"internal": true`）由 `AbstractPart#autoAttachInternalConnectors` 按「高级 + 简单、不同子零件、几何对齐」自动配对，两端必然同 Part，`AbstractConnector#attach` 拒绝 internal 与非 internal 混合配对；在它上面配 `signal_targets` / `signal_translations` 只会多一条几何配对依赖，配不上时整条线静默断开；`checkContent` 把这种写法判为失败。连接点只用于跨 Part。
 - **端口的表在接收侧**：`SignalPort#onSignalUpdated` 用 `owner.attachedConnector.signalPort` 的 `signal_translations` 与 `signal_targets` 投递，即信号到达哪一侧端口，就用**对侧**（接收方零件）连接点的两张表。因此在端口表里读到的键是"跨过关节之后本零件要收的到达频道"，投递前还要过接收者的 `getAcceptedChannels()`（`acceptAllRoutingInput()` 为真时跳过）。`resolveTargets` 走同一套（`ISignalSender#resolveSignalLine` 同样先 `other.translateChannel` 再查 `other.getTargets()`），所以发现与投递不会给出两套答案。事件车道是同一套规则的第二个入口：`SignalPort#onSignalEvent` 做同样的转译、查表与接受过滤，区别只是不做值比较、不写输入槽，然后交给 `EventDispatch` 继续（总线先收再分发、另一条端口继续转发、叶子直接回调）。

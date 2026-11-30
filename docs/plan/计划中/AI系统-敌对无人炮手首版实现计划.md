@@ -40,11 +40,11 @@
 ## 三、现状与接入点
 
 - `common/mech/target/Target.java` 定义 `label()`、`point(Number)`、`isLockable()`；`VehicleCore` 与 `HitBox` 直接实现该接口，原版实体由 `mixin/EntityMixin.java` 注入 `EntityTarget` 接口。
-- `common/mech/subsystem/WeaponControllerSubsystem.java#selectAimInput` 接受 `ViewInputSignal`、`Vec3` 或 JME `Vector3f`；开火输入接受 `Boolean.TRUE`，松火可发 `Boolean.FALSE`。火控容差仍由其静态属性控制。
+- `common/mech/subsystem/WeaponControllerSubsystem.java#selectControlInput` 接受 `AimInputSignal`（狙击点与扳机位在一条信号里），也接受 `Vec3` 或 JME `Vector3f` 作为"只瞄不开火"的点。火控容差仍由其静态属性控制。
 - `WeaponControllerSubsystem#operatorOf` 只从 `SeatSubsystem` 解析 `LivingEntity`。AI 来源当前没有乘员归属，投射物 shooter/owner 为 `null`；首版不创建代理实体，必须验证投射物伤害链仍能命中玩家，并将击杀归属记为未支持。
 - `common/mech/subsystem/AbstractSubsystem.java#onTick` 在载具子系统主线程 tick 中运行；AI 覆写时调用 `super.onTick()`，双端均在未摧毁且处于工作状态时进行目标扫描与控制信号输出。服务端调试开关通过子系统同步值下发，增量只发变化。
 - 安装与静态属性由 `subsystem/attr/SubsystemKinds.java` 成对登记；安装属性引用 `definition`，静态属性保存型号数值。遵循 `WeaponControllerSubsystemAttr` / `WeaponControllerSubsystemStaticAttr` 的配对模式。
-- 信号发送复用 `ISignalSender`、`setTargetFromNames()` 和已有 `control_outputs` 接线。WeaponController 已有 `crew_gunner_aim` 与 `crew_gunner_fire` 默认输入频道；AI 首版按这两个频道发值，不加网络包。
+- 信号发送复用 `ISignalSender`、`setTargetFromNames()` 和已有 `control_outputs` 接线。WeaponController 的默认控制输入含 `crew_gunner_control`；AI 按这一条频道发复合信号，不加网络包。
 - GameTest 位于 `src/main/java/**/common/gametest/`，用单独 batch；纯逻辑测试位于 `src/test/java/`。Gradle 命令统一带 `--offline`。
 
 ## 四、建议代码与数据落点
@@ -67,19 +67,18 @@
 
 ```json
 "control_outputs": {
-  "crew_gunner_aim": ["main_weapon"],
-  "crew_gunner_fire": ["main_weapon"]
+  "crew_gunner_control": ["main_weapon"]
 }
 ```
 
-型号的 WeaponController 必须在 `aim_inputs` / `fire_inputs` 中接收对应频道；内容包作者可通过其现有静态属性配置完成接线。动态属性 `getTargetNames()` 返回 `control_outputs`，由现有信号首跳解析建立目标，不另造发现或网络机制。
+型号的 WeaponController 必须在 `control_inputs` 中接收对应频道；内容包作者可通过其现有静态属性配置完成接线。动态属性 `getTargetNames()` 返回 `control_outputs`，由现有信号首跳解析建立目标，不另造发现或网络机制。
 
 ## 五、分阶段实施
 
 ### P0：锁定信号与生命周期接线
 
 - 核对 `ISignalSender` 的实际发送方法、信号更新线程约定、子系统目标名解析时点及 `WeaponControllerSubsystem` 输入选择顺序。
-- 确认 AI `onTick()` 发送 `ViewInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD)` 到 `crew_gunner_aim`；发送 `Boolean.TRUE` 到 `crew_gunner_fire`。
+- 确认 AI `onTick()` 发送 `AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0)` 到 `crew_gunner_control`。
 - 无目标时发送 `EmptySignal.INSTANCE` 清除本 AI 的瞄准槽，并发送 `Boolean.FALSE` 清除本 AI 的开火请求。不得只停止写入而让信号槽残留旧值。
 - 确认对象被摧毁、停用、移除或卸载时也会撤销开火状态；使用现有生命周期钩子，不引入新的全局 tick 监听器。
 
@@ -118,7 +117,7 @@
 
 ### P4：火控输出与伤害链验收
 
-- 有有效目标时每 tick 发送当前 `EntityTarget.point(1)` 对应的 `ViewInputSignal` 与 `Boolean.TRUE`。不检查 AI 自己的瞄准角，不做提前量。
+- 有有效目标时每 tick 发送当前 `EntityTarget.point(1)` 对应的 `AimInputSignal`，扳机位为真。不检查 AI 自己的瞄准角，不做提前量。
 - 客户端复用 `LauncherSubsystem` 的本地发射相位推进和音画处理；真实投射物与真实伤害仅由服务端产生。
 - 目标无效或 AI 不工作时立即清除瞄准输入并写 `Boolean.FALSE`。确保清除只撤销 AI sender 的槽，不覆盖其他操作者/发送者的输入。
 - 不修改 `WeaponControllerSubsystem#operatorOf`、`FireCommand#shooter` 或伤害来源来伪造 LivingEntity。此版本接受 AI 投射物 owner 为 `null`。
@@ -129,7 +128,7 @@
 
 ### P5：文档、内容与全量回归
 
-- 增补一个最小内容包接线示例，明确 AI 的 `control_outputs`、WeaponController 的 `aim_inputs` / `fire_inputs`、扫描距离和扫描间隔如何配对。
+- 增补一个最小内容包接线示例，明确 AI 的 `control_outputs`、WeaponController 的 `control_inputs`、扫描距离和扫描间隔如何配对。
 - 更新两份 AI 设计文档、`Target` 目标粒度设计和 `docs/plan/README.md` 的状态/索引；未完成的实机项目继续标为待验收，不提前归档为已实现。
 - 执行纯逻辑测试、GameTest、schema 与内容检查；记录失败用例与环境条件，不修复无关的既有失败。
 
@@ -143,7 +142,7 @@
 | GameTest | 服务端范围扫描 | 范围内有效活物被选中，范围外活物不被选中 |
 | GameTest | 目标筛选 | 非玩家活物同样是合法目标；隐身活物、观察者与创造模式玩家被忽略 |
 | GameTest | 可见性与状态变化 | 方块遮挡时释放；目标死亡/移除/离开范围时停止开火 |
-| GameTest | 信号接线 | `ViewInputSignal` 与开火 true 到达 WeaponController；释放时 aim 清空且 fire false |
+| GameTest | 信号接线 | 带扳机位的 `AimInputSignal` 到达 WeaponController；释放时槽位写成空信号 |
 | 运行期 | 实际投射物命中玩家 | 玩家受伤；瞄准容差仍由 WeaponController 控制发射 |
 | 运行期 | 客户端 AI 开火表现 | `/mm debug weaponlog start` 开启追踪后，两端分别出现 `fire-shot`，客户端出现 `fx-fire`；实际播放枪口粒子与音效，停止开火后表现结束 |
 | 内容校验 | 类型、Codec、schema、示例定义 | `checkSchemas`、`checkContent` 通过 |

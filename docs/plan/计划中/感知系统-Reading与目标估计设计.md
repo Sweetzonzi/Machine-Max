@@ -20,7 +20,7 @@
 
 ```mermaid
 flowchart LR
-  A["ViewInputSignal.aimPoint<br/>客户端上行"] --> B["WeaponControllerSubsystem<br/>.targetPosition（volatile Vec3）"]
+  A["AimInputSignal.aimPoint<br/>客户端上行"] --> B["WeaponControllerSubsystem<br/>.targetPosition（volatile Vec3）"]
   B --> C["LauncherSubsystem<br/>.guidanceTarget"]
   C --> D["ProjectileManager<br/>.targetX/Y/Z（float[] SoA）"]
   D --> E["GuidanceContext / GuidanceLaw"]
