@@ -1,0 +1,21 @@
+{
+  "machine_max.series.mute_7": "MUTE-7",
+  "mute_steel.mute_7_hull": "Mute 7 Hull",
+  "subsystem.mute_steel.ai_core": "AI Core",
+  "connector.mute_steel.hull_right_armor_mount": "Hull Right Armor Mount",
+  "connector.mute_steel.hull_left_armor_mount": "Hull Left Armor Mount",
+  "mute_steel.mute_7_wheel": "Mute 7 Wheel",
+  "mute_steel.mute_7_side_armor": "Mute 7 Side Armor",
+  "connector.mute_steel.side_armor_host": "Side Armor Host",
+  "mute_steel.mute_7_rws": "Mute 7 Rws",
+  "subsystem.mute_steel.rws_controller": "MG12 Machine Gun",
+  "sub_part.mute_steel.rws_elevation": "Rws Elevation",
+  "connector.mute_steel.rws_rocket_pod_mount": "Rws Rocket Pod Mount",
+  "subsystem.mute_steel.rws_loader": "Rws Loader",
+  "subsystem.mute_steel.rws_rack": "Rws Rack",
+  "subsystem.mute_steel.rws_launcher": "MG12 Machine Gun",
+  "mute_steel.5_56x45_c18_t": "C18 Tracer",
+  "mute_steel.cinder_rocket": "Cinder Rocket",
+  "mute_steel.mute_7_rocket_pod": "Mute 7 Rocket Pod",
+  "connector.mute_steel.rocket_pod_rws_mount": "Rocket Pod Rws Mount"
+}

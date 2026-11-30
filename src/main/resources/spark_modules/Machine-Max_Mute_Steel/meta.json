@@ -1,0 +1,13 @@
+{
+  "id": "machine_max:mute_steel",
+  "version": "1.0",
+  "author": "Machine-Max Team",
+  "description": "Legacy autonomous war machines and their modular equipment.",
+  "dependencies": [
+    {
+      "id": "machine_max:builtin",
+      "type": "hard"
+    }
+  ],
+  "enable_auto_pack": true
+}

@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/seat_dynamic_attr.json",
+  "title": "座椅子系统动态属性",
+  "description": "座椅的动态属性，定义座椅位置、信号传输目标，以及按安装位覆盖型号定义的表现配置。",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "machine_max:seat",
+      "description": "子系统类型，必须为'machine_max:seat'。"
+    },
+    "definition": {
+      "type": "string",
+      "description": "子系统型号的资源地址，指向对应的子系统静态属性定义文件。"
+    },
+    "locator": {
+      "type": "string",
+      "default": "",
+      "description": "座椅点定位器名称，模型中的骨骼将作为座椅位置。若为空，则使用子系统定义的默认定位器。"
+    },
+    "control_group_preset": {
+      "type": "string",
+      "default": "machine_max:empty",
+      "description": "控制组预设的资源地址，定义此座椅可用的控制频道映射关系。例如 machine_max:default_driver。"
+    },
+    "passenger_num_outputs": {
+      "allOf": [
+        { "$ref": "../base/signal_targets.json" }
+      ],
+      "default": {},
+      "description": "乘客数量信号输出频道及目标。"
+    },
+    "camera_discovery_targets": {
+      "allOf": [
+        { "$ref": "../base/signal_targets.json" }
+      ],
+      "default": {},
+      "description": "摄像机发现握手配置。在这些频道上发送握手信号即可发现本载具上可用的摄像机。例如 {\"gunner_optics\": [\"gunner_primary_sight\"]}"
+    },
+    "loader_discovery_inputs": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "本座位被装填需求方发现的频道（安装级）。例如装填手座位写 [\"crew_loader_reload\"]，炮手座位写 [\"crew_gunner_reload\"]；装弹机的 loader_discovery_targets 在这些频道上查询，命中的座位把实际乘员交给人工段。与型号的 interact_inputs 取并集，频道只用于握手发现，不承载装填指令。"
+    },
+    "interact_inputs": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "本座位额外接受的交互输入频道（安装级）。型号的 interact_inputs 描述这类座位的默认交互输入，本字段用于同一个型号装在不同位置时接受各自的交互频道——车门交互区经连接点送进来的是 interact_left_door、left_interact 这类转译后的频道，与舱内交互区直接送的 interact 不同。与型号的 interact_inputs 取并集，因此只写额外的那几条；跨连接点转发时接收者必须声明到达频道，否则信号被端口丢掉。"
+    },
+    "dismount_locators": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "下车点定位器名称列表，列表顺序即下车尝试的优先级。每个名称都必须在模型 locators 中存在；留空表示该座位不声明下车点。"
+    },
+    "first_hud_layout": {
+      "allOf": [
+        { "$ref": "../../base/resource_location.schema.json" }
+      ],
+      "description": "第一人称 HUD 布局的安装级覆盖。省略表示沿用型号定义里的 views.first_hud_layout；写成 machine_max:empty 表示这个安装位在第一人称不显示 HUD。"
+    },
+    "third_hud_layout": {
+      "allOf": [
+        { "$ref": "../../base/resource_location.schema.json" }
+      ],
+      "description": "第三人称 HUD 布局的安装级覆盖。省略表示沿用型号定义里的 views.third_hud_layout；写成 machine_max:empty 表示这个安装位在第三人称不显示 HUD。"
+    },
+    "allow_use_items": {
+      "type": "boolean",
+      "description": "乘员能否使用物品的安装级覆盖。省略表示沿用型号定义里的 allow_use_items。"
+    }
+  },
+  "required": ["type", "definition"],
+  "examples": [
+    {
+      "type": "machine_max:seat",
+      "definition": "machine_max:default_3rd_seat",
+      "locator": "driver_seat",
+      "control_group_preset": "machine_max:default_driver",
+      "third_hud_layout": "machine_max:k17_vehicle_hud",
+      "allow_use_items": true
+    },
+    {
+      "type": "machine_max:seat",
+      "definition": "machine_max:default_3rd_seat",
+      "locator": "loader_seat",
+      "control_group_preset": "machine_max:empty",
+      "loader_discovery_inputs": ["crew_loader_reload"]
+    },
+    {
+      "type": "machine_max:seat",
+      "definition": "machine_max:default_seat",
+      "locator": "driver_seat",
+      "control_group_preset": "machine_max:default_driver",
+      "interact_inputs": ["interact_left_door"]
+    }
+  ]
+}

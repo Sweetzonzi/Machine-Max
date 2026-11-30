@@ -298,6 +298,7 @@
   "subsystem.machine_max.aa_rack": "高射机枪弹药架",
   "subsystem.machine_max.azimuth_driver": "方向机",
   "subsystem.machine_max.coax_launcher": "并列机枪",
+  "subsystem.machine_max.ai_gunner": "无人炮手",
   "subsystem.machine_max.coax_loader": "并列机枪自动装弹机",
   "subsystem.machine_max.coax_rack": "并列机枪弹药架",
   "subsystem.machine_max.commander_optics": "车长观瞄",

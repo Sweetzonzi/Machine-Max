@@ -1,0 +1,97 @@
+{
+  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "vehicle_durability_rate": 0.04,
+  "vehicle_damage_rate": 0.15,
+  "vehicle_damage_rate_destroyed": 0,
+  "max_stack_size": 4,
+  "variants": {
+    "left": {
+      "model": "mute_steel:mg_ugv.geo",
+      "textures": "mute_steel:textures/part/mg_ugv.png",
+      "tags": [
+        "machine_max:type/land",
+        "machine_max:series/mute_7",
+        "machine_max:category/mobility",
+        "machine_max:direction/left"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "start_bone": "LeftWheel",
+          "end_bones": [],
+          "durability": 26,
+          "mass": 28,
+          "mass_center": "left_wheel_mass_center",
+          "projected_area": [
+            -1,
+            -1,
+            -1
+          ],
+          "block_collision": "ground",
+          "collision_height": 0.5,
+          "climb_assist": true,
+          "hit_boxes": {
+            "LeftWheelHitBox": {
+              "id": "wheel",
+              "type": "wheel",
+              "material": "machine_max:off_road_tire",
+              "thickness": 8
+            }
+          },
+          "connectors": {
+            "connector.machine_max.chassis_connection": {
+              "locator": "left_wheel_chassis_connection",
+              "definition": "machine_max:fixed_left",
+              "overwrite": {
+                "integrity": 45
+              }
+            }
+          }
+        }
+      }
+    },
+    "right": {
+      "model": "mute_steel:mg_ugv.geo",
+      "textures": "mute_steel:textures/part/mg_ugv.png",
+      "tags": [
+        "machine_max:type/land",
+        "machine_max:series/mute_7",
+        "machine_max:category/mobility",
+        "machine_max:direction/right"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "start_bone": "RightWheel",
+          "end_bones": [],
+          "durability": 26,
+          "mass": 28,
+          "mass_center": "right_wheel_mass_center",
+          "projected_area": [
+            -1,
+            -1,
+            -1
+          ],
+          "block_collision": "ground",
+          "collision_height": 0.5,
+          "climb_assist": true,
+          "hit_boxes": {
+            "RightWheelHitBox": {
+              "id": "wheel",
+              "type": "wheel",
+              "material": "machine_max:off_road_tire",
+              "thickness": 8
+            }
+          },
+          "connectors": {
+            "connector.machine_max.chassis_connection": {
+              "locator": "right_wheel_chassis_connection",
+              "definition": "machine_max:fixed_right",
+              "overwrite": {
+                "integrity": 45
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

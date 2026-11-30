@@ -1056,6 +1056,8 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
      * 构造子零件、连接器、子系统和命中框，再布放并连接内部关节。
      * <p>依赖有效且非空的变体定义。先选根子零件作为相对布放锚点，初始化根耐久，再设置其他子零件耐久；
      * 这期间会调用具体种类的耐久策略，子类字段必须已经就绪。</p>
+     *
+     * @param subPartAttrMap 所选变体中的子零件属性表，至少包含一个子零件
      * @return 建成结构的根子零件
      */
     private SubPart createSubParts(Map<String, SubPartAttr> subPartAttrMap) {
@@ -1106,9 +1108,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
         SubPart rootSubPart = selectRootSubPart();
         rootSubPart.setDurability(rootSubPart.getMaxDurability());
 
-        // 将非 rootSubPart 按模型中的相对质心位置偏移到正确位置，再连接内部关节
-        OModel model = OModel.getORIGINS().get(new ModelIndex("part", variant.getModel()));
-        positionSubPartsForInternalAttach(model, rootSubPart);
+        positionSubPartsForInternalAttach(rootSubPart);
         autoAttachInternalConnectors();
 
         // 设置其余 SubPart 的初始耐久度
@@ -1132,42 +1132,24 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     }
 
     /**
-     * <p>以 rootSubPart 的全局模型空间质心为基准，将其余 SubPart 的刚体移动到正确的相对位置。</p>
-     * <p>布放完成后各 SubPart 在世界空间中的相对位置与模型中一致，内部连接点的世界空间位姿自然对齐。</p>
+     * 在主线程构造期以根刚体为锚布放其余刚体，写入位置、方向和插值初值。
+     * 此时刚体尚未入世；布放后才会配对内部关节。
      *
-     * @param model       部件模型
-     * @param rootSubPart 根子部件（保持在原位不动）
+     * @param rootSubPart 本部件的根子零件，其位姿保持不变
      */
-    private void positionSubPartsForInternalAttach(OModel model, SubPart rootSubPart) {
-        Vector3f rootGlobalMc = computeSubPartGlobalMassCenter(rootSubPart, model);
-
+    private void positionSubPartsForInternalAttach(SubPart rootSubPart) {
+        Transform rootPose = rootSubPart.body.getTransform(null);
         for (SubPart subPart : subParts.values()) {
             if (subPart == rootSubPart) continue;
-            Vector3f globalMc = computeSubPartGlobalMassCenter(subPart, model);
-            Vector3f offset = globalMc.subtract(rootGlobalMc);
-            // 移动刚体（构造期尚未加入物理世界，直接操作安全）
-            subPart.body.setPhysicsLocation(subPart.body.getPhysicsLocation(null).add(offset));
-            // 同步 Transform 缓存
-            Transform transform = subPart.body.getTransform(null);
+            Transform relative = subPart.attr.initialTransformRelativeTo(variant, rootSubPart.attr);
+            Transform transform = MyMath.combine(relative, rootPose, null);
+            transform.setScale(Vector3f.UNIT_XYZ);
+            // 刚体尚未入世，可以直接设置初始位姿。
+            subPart.body.setPhysicsTransform(transform);
             subPart.transform = transform.clone();
             subPart.oldTransform = transform.clone();
         }
     }
-
-    /**
-     * <p>计算 SubPart 质心在全局模型空间中的位置。</p>
-     * <p>优先使用 mass_center locator 的全局位姿；若 locator 不存在则回退到
-     * massCenterTransform（startBone 空间）+ startBone 全局变换。</p>
-     *
-     * @param subPart 子部件
-     * @param model   部件模型
-     * @return 质心在全局模型空间中的位置
-     */
-    private Vector3f computeSubPartGlobalMassCenter(SubPart subPart, OModel model) {
-        // 统一走 SubPartAttr 的实现，保证与预览动画体（SubPartAnimatable）的布放算法一致
-        return subPart.attr.computeGlobalMassCenter(model);
-    }
-
 
     /**
      * 按所选变体的子零件配置汇总部件设计质量。

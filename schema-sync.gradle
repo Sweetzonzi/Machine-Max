@@ -37,6 +37,7 @@ def syncTargets = [
         [pack: 'Machine-Max_2S38', namespace: '2s38'],
         [pack: 'Machine-Max_K17', namespace: 'k17'],
         [pack: 'Machine-Max_MTLB', namespace: 'mtlb'],
+        [pack: 'Machine-Max_Mute_Steel', namespace: 'mute_steel'],
         [pack: 'Machine-Max_Sdkfz234', namespace: 'sdkfz234'],
         [pack: 'Machine-Max_M1A2_SEP', namespace: 'm1a2_sep'],
         [pack: 'Machine-Max_T90A', namespace: 't90a'],

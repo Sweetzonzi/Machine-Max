@@ -298,6 +298,7 @@
   "subsystem.machine_max.aa_rack": "AA Machine Gun Ammo Rack",
   "subsystem.machine_max.azimuth_driver": "Azimuth Driver",
   "subsystem.machine_max.coax_launcher": "Coaxial Machine Gun",
+  "subsystem.machine_max.ai_gunner": "AI Gunner",
   "subsystem.machine_max.coax_loader": "Coaxial Machine Gun Autoloader",
   "subsystem.machine_max.coax_rack": "Coaxial Machine Gun Ammo Rack",
   "subsystem.machine_max.commander_optics": "Commander Optics",

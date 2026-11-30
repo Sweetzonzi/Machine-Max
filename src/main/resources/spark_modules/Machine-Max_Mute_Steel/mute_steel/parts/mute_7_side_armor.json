@@ -1,0 +1,92 @@
+{
+  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "vehicle_durability_rate": 0,
+  "vehicle_damage_rate": 0.15,
+  "vehicle_damage_rate_destroyed": 0,
+  "variants": {
+    "left": {
+      "model": "mute_steel:mg_ugv.geo",
+      "textures": "mute_steel:textures/part/mg_ugv.png",
+      "tags": [
+        "machine_max:type/land",
+        "machine_max:series/mute_7",
+        "machine_max:category/armor",
+        "machine_max:direction/left",
+        "mute_steel:mount/side_armor_left"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "start_bone": "LeftArmor",
+          "end_bones": [],
+          "durability": 32,
+          "mass": 30,
+          "mass_center": "left_armor_mass_center",
+          "projected_area": [
+            -1,
+            -1,
+            -1
+          ],
+          "hit_boxes": {
+            "LeftArmorHitBox": {
+              "id": "side_armor",
+              "type": "box",
+              "material": "machine_max:rha",
+              "thickness": 5
+            }
+          },
+          "connectors": {
+            "connector.mute_steel.side_armor_host": {
+              "locator": "left_armor_host",
+              "definition": "machine_max:fixed_left",
+              "overwrite": {
+                "integrity": 48
+              }
+            }
+          }
+        }
+      }
+    },
+    "right": {
+      "model": "mute_steel:mg_ugv.geo",
+      "textures": "mute_steel:textures/part/mg_ugv.png",
+      "tags": [
+        "machine_max:type/land",
+        "machine_max:series/mute_7",
+        "machine_max:category/armor",
+        "machine_max:direction/right",
+        "mute_steel:mount/side_armor_right"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "start_bone": "RightArmor",
+          "end_bones": [],
+          "durability": 32,
+          "mass": 30,
+          "mass_center": "right_armor_mass_center",
+          "projected_area": [
+            -1,
+            -1,
+            -1
+          ],
+          "hit_boxes": {
+            "RightArmorHitBox": {
+              "id": "side_armor",
+              "type": "box",
+              "material": "machine_max:rha",
+              "thickness": 5
+            }
+          },
+          "connectors": {
+            "connector.mute_steel.side_armor_host": {
+              "locator": "right_armor_host",
+              "definition": "machine_max:fixed_right",
+              "overwrite": {
+                "integrity": 48
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

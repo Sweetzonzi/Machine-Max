@@ -1,0 +1,189 @@
+{
+  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "vehicle_durability_rate": 0.35,
+  "vehicle_damage_rate": 0.4,
+  "vehicle_damage_rate_destroyed": 0.05,
+  "share_durability": false,
+  "variants": {
+    "model": "mute_steel:mg_ugv.geo",
+    "textures": "mute_steel:textures/part/mg_ugv.png",
+    "tags": [
+      "machine_max:type/land",
+      "machine_max:series/mute_7",
+      "machine_max:category/weapon"
+    ],
+    "sub_parts": {
+      "sub_part.machine_max.main": {
+        "start_bone": "Turret",
+        "end_bones": [
+          "ElevationDriver"
+        ],
+        "durability": 42,
+        "mass": 68,
+        "mass_center": "rws_mass_center",
+        "projected_area": [
+          -1,
+          -1,
+          -1
+        ],
+        "hit_boxes": {
+          "RwsBaseHitBox": {
+            "id": "rws_base",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 5,
+            "subsystem": "subsystem.machine_max.azimuth_driver"
+          },
+          "RwsSightHitBox": {
+            "id": "rws_sight",
+            "type": "box",
+            "material": "machine_max:internal_machinery",
+            "thickness": 2,
+            "subsystem": "subsystem.mute_steel.rws_controller"
+          }
+        },
+        "connectors": {
+          "connector.machine_max.turret_hull_axis": {
+            "locator": "turret_hull_axis",
+            "definition": "machine_max:turret_azimuth_axis",
+            "overwrite": {
+              "integrity": 220
+            },
+            "signal_targets": {
+              "crew_gunner_aim": [
+                "subsystem.mute_steel.rws_controller"
+              ],
+              "crew_gunner_fire": [
+                "subsystem.mute_steel.rws_controller"
+              ]
+            }
+          },
+          "connector.machine_max.turret_gun_axis": {
+            "locator": "rws_elevation_axis",
+            "definition": "machine_max:turret_elevation_axis",
+            "internal": true,
+            "overwrite": {
+              "integrity": 100
+            }
+          }
+        },
+        "subsystems": {
+          "subsystem.mute_steel.rws_controller": {
+            "type": "machine_max:weapon_controller",
+            "definition": "mute_steel:standard_weapon_controller",
+            "control_outputs": {
+              "weapon.mg": [
+                "subsystem.mute_steel.rws_launcher"
+              ],
+              "weapon_control": [
+                "local"
+              ]
+            }
+          },
+          "subsystem.machine_max.elevation_driver": {
+            "type": "machine_max:turret_driver",
+            "definition": "mute_steel:light_elevation_driver",
+            "connector": "connector.machine_max.turret_gun_axis"
+          },
+          "subsystem.machine_max.azimuth_driver": {
+            "type": "machine_max:turret_driver",
+            "definition": "mute_steel:light_azimuth_driver",
+            "connector": "connector.machine_max.turret_hull_axis"
+          }
+        }
+      },
+      "sub_part.mute_steel.rws_elevation": {
+        "start_bone": "ElevationDriver",
+        "end_bones": [
+          "RocketLauncher"
+        ],
+        "durability": 22,
+        "mass": 18,
+        "mass_center": "rws_elevation_mass_center",
+        "projected_area": [
+          -1,
+          -1,
+          -1
+        ],
+        "hit_boxes": {
+          "RwsAmmoHitBox": {
+            "id": "rws_ammo",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 5,
+            "subsystem": "subsystem.mute_steel.rws_rack"
+          },
+          "RwsGunHitBox": {
+            "id": "rws_gun",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 5,
+            "subsystem": "subsystem.mute_steel.rws_launcher"
+          }
+        },
+        "connectors": {
+          "connector.mute_steel.rws_rocket_pod_mount": {
+            "locator": "rws_rocket_pod_mount",
+            "definition": "machine_max:fixed_rigid",
+            "overwrite": {
+              "integrity": 55,
+              "direction": "xp",
+              "required_tags": [
+                "mute_steel:mount/rocket_pod"
+              ]
+            }
+          },
+          "connector.machine_max.gun_turret_lock": {
+            "locator": "rws_elevation_lock",
+            "definition": "machine_max:fixed_back",
+            "internal": true,
+            "overwrite": {
+              "integrity": 100
+            }
+          }
+        },
+        "subsystems": {
+          "subsystem.mute_steel.rws_loader": {
+            "type": "machine_max:ammo_loader",
+            "definition": "mute_steel:mg12_ammo_loader",
+            "ammo_discovery_inputs": [
+              "ammo_5_56x45"
+            ],
+            "ammo_discovery_targets": {
+              "ammo_5_56x45": [
+                "subsystem.mute_steel.rws_rack"
+              ]
+            }
+          },
+          "subsystem.mute_steel.rws_rack": {
+            "type": "machine_max:regen_ammo_rack",
+            "definition": "mute_steel:mg12_regen_ammo_rack",
+            "belt_definition": {
+              "label": "T",
+              "pattern": [
+                {
+                  "ammo": "mute_steel:5_56x45_c18_t",
+                  "count": 1
+                }
+              ],
+              "length": 100
+            },
+            "ammo_discovery_inputs": [
+              "ammo_5_56x45"
+            ]
+          },
+          "subsystem.mute_steel.rws_launcher": {
+            "type": "machine_max:launcher",
+            "definition": "mute_steel:mg12_launcher",
+            "locator": "rws_muzzle",
+            "ammo_discovery_targets": {
+              "ammo_5_56x45": [
+                "local"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

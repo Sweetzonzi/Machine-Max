@@ -1,0 +1,10 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:weapon_controller",
+  "basic_durability": 20,
+  "pass_damage": false,
+  "fire_mode": "SALVO",
+  "aim_inputs": ["crew_gunner_aim", "crew_commander_aim"],
+  "fire_inputs": ["crew_gunner_fire", "crew_commander_fire"],
+  "aim_tolerance_deg": 60.0
+}
