@@ -4,10 +4,7 @@ import cn.solarmoon.spark_core.animation.IAnimatable;
 import cn.solarmoon.spark_core.animation.anim.AnimController;
 import cn.solarmoon.spark_core.animation.model.ModelController;
 import cn.solarmoon.spark_core.animation.model.ModelIndex;
-import cn.solarmoon.spark_core.animation.model.origin.OModel;
-import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
-import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.SubPartAttr;
@@ -50,30 +47,29 @@ public class PartAnimatable implements IAnimatable<PartAnimatable> {
                 partData.getVariant());
     }
 
+    /**
+     * 在主线程切换预览变体，重建子零件并按模型定义布放到根刚体局部空间。
+     *
+     * @param variant 部件类型下的变体名称；变体不存在时保留当前预览
+     */
     public void setVariant(String variant) {
         VariantAttr variantAttr = partType.getVariant(variant);
         if (variantAttr != null && this.variantAttr != variantAttr) {
             this.variantAttr = variantAttr;
             subParts.clear();
             rootSubPart = null;
-            // 加载模型，用于还原各子部件在模型空间中的相对质心位置
-            OModel model = OModel.getOrEmpty(new ModelIndex("part", variantAttr.getModel()));
             // 与实体 RegularPart 共用同一根子部件判定（质量最大者），保证布放/预览锚点一致
             String rootName = variantAttr.getRootSubPartName();
             SubPartAttr rootAttr = rootName == null ? null : variantAttr.subParts.get(rootName);
-            Vector3f rootMassCenter = rootAttr == null ? new Vector3f() : rootAttr.computeGlobalMassCenter(model);
             for (Map.Entry<String, SubPartAttr> entry : variantAttr.subParts.entrySet()) {
                 String name = entry.getKey();
                 SubPartAttr attr = entry.getValue();
                 SubPartAnimatable subPart = new SubPartAnimatable(variantAttr, attr, level);
                 if (name.equals(rootName)) {
-                    // 根子部件保持单位变换（质心位于模型原点），由 setTransform/updateTransform 赋予绝对位姿
+                    // 根子部件保持单位变换，由 setTransform/updateTransform 赋予绝对位姿
                     rootSubPart = subPart;
-                } else {
-                    // 其余子部件按“相对根的质心偏移”摆放，
-                    // 与 RegularPart.positionSubPartsForInternalAttach 的布放算法保持一致
-                    subPart.setTransform(new Transform(
-                            attr.computeGlobalMassCenter(model).subtract(rootMassCenter), Quaternion.IDENTITY));
+                } else if (rootAttr != null) {
+                    subPart.setTransform(attr.initialTransformRelativeTo(variantAttr, rootAttr));
                 }
                 subParts.put(name, subPart);
             }

@@ -175,16 +175,18 @@ public class SubPartAttr {
     }
 
     /**
-     * 获取子部件在指定状态的碰撞体积
+     * 在碰撞体首次请求时从变体模型建立组合形状，并缓存质心变换等派生数据。
+     *
+     * @param attr 包含本子零件的变体，用于定位模型及骨骼
+     * @return 已按质心换基的组合碰撞体；后续请求复用缓存
      */
     public CompoundCollisionShape getCollisionShape(VariantAttr attr) {
         if (hitBoxShape == null){
             ResourceLocation modelLocation = attr.getModel();
             var shape = new CompoundCollisionShape(1);
             // 加载模型骨骼
-            Map<String, OBone> bones = filterBones(
-                    OModel.getORIGINS().get(new ModelIndex("part", modelLocation)).getBones(),
-                    startBone, getEffectiveEndBones());
+            OModel model = OModel.getORIGINS().get(new ModelIndex("part", modelLocation));
+            Map<String, OBone> bones = filterBones(model.getBones(), startBone, getEffectiveEndBones());
             if (bones.isEmpty()) throw new PackContentException(Component.translatableWithFallback(
                     "error.machine_max.subpart.empty_collision_shape", "Sub-part shape cannot be empty"));
             // 获取并储存定位器
@@ -307,6 +309,11 @@ public class SubPartAttr {
                         SparkMathKt.toBQuaternion(new Quaternionf().rotationZYX(rotation.x, rotation.y, rotation.z))
                 );
             } else { // 未指定质心则取所有子形状的平均位置
+                if (model.getLocator(massCenterName) != null) {
+                    MachineMax.LOGGER.warn(
+                            "mass_center({}) 位于 start_bone({}) 到 end_bones({}) 区间之外，已回退到碰撞形状的平均位置。",
+                            massCenterName, startBone, getEffectiveEndBones());
+                }
                 Vector3f center = new Vector3f();
                 for (ChildCollisionShape child : shape.listChildren()) {
                     center.addLocal(child.copyOffset(null));
@@ -504,53 +511,31 @@ public class SubPartAttr {
     }
 
     /**
-     * 计算本子部件质心在模型空间（模型根骨骼坐标系）中的位置。
+     * 合成刚体质心变换与起始骨骼的父链变换，不修改缓存的换基矩阵。
      *
-     * <p>优先使用 mass_center locator 的模型空间位姿；若该 locator 不存在，则回退到
-     * {@link #massCenterTransform}（start_bone 空间）与 start_bone 全局变换的合成。</p>
-     *
-     * <p>该方法同时被真实 {@link io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart} 的
-     * 初始布放与预览用 {@link io.github.sweetzonzi.machine_max.common.visual.SubPartAnimatable} 使用，
-     * 以保证预览与实体的相对位置一致。</p>
-     *
-     * @param model 部件模型
-     * @return 质心在模型空间中的位置（JME 向量）
+     * @param variant 已建立组合碰撞体的变体
+     * @return 刚体局部空间到模型根空间的变换矩阵
      */
-    public Vector3f computeGlobalMassCenter(OModel model) {
-        Map<String, OBone> bones = filterBones(model.getBones(), startBone, getEffectiveEndBones());
+    private Matrix4f bodyToModel(VariantAttr variant) {
+        return new Matrix4f(getModelToStartBone(variant)).invert()
+                .mul(SparkMathKt.toMatrix4f(massCenterTransform.toTransformMatrix()));
+    }
 
-        // 优先：通过 mass_center locator 获取模型空间位置
-        // 注意：只能在 start_bone~end_bones 区间内的骨骼里查找 locator，避免误用其他 subpart 的质心，
-        // 同时规避多个骨骼同名 locator 时全模型 map 按遍历顺序覆盖导致的不确定性。
-        LinkedHashMap<String, OLocator> locators = LinkedHashMap.newLinkedHashMap(0);
-        for (OBone bone : bones.values()) locators.putAll(bone.getLocators());
-        OLocator mcLocator = locators.get(massCenterName);
-        if (mcLocator != null) {
-            Matrix4f pose = new Matrix4f();
-            pose.identity()
-                    .setTranslation(mcLocator.getOffset().toVector3f())
-                    .rotateZYX(mcLocator.getRotation().toVector3f());
-            mcLocator.getBone().applyTransformToLocal(pose, null); // 追溯到模型根骨骼
-            return PhysicsHelperKt.toBVector3f(pose.getTranslation(new org.joml.Vector3f()));
-        } else if (model.getLocator(massCenterName) != null) {
-            // 全模型存在同名质心 locator 但不在本 subpart 骨骼区间内，提示内容包配置可能有误
-            MachineMax.LOGGER.warn(
-                    "mass_center({}) 位于 start_bone({}) 到 end_bones({}) 区间之外，已回退到 massCenterTransform。",
-                    massCenterName, startBone, getEffectiveEndBones());
-        }
-
-        // 回退：massCenterTransform（startBone 空间）合成 startBone 全局变换
-        Matrix4f sbGlobalMat = new Matrix4f().identity();
-        OBone start = bones.get(startBone);
-        if (start != null) start.applyTransformToLocal(sbGlobalMat, null);
-        org.joml.Vector3f jomlTrans = new org.joml.Vector3f();
-        org.joml.Quaternionf jomlRot = new org.joml.Quaternionf();
-        Transform sbGlobalTransform = new Transform(
-                PhysicsHelperKt.toBVector3f(sbGlobalMat.getTranslation(jomlTrans)),
-                SparkMathKt.toBQuaternion(sbGlobalMat.getNormalizedRotation(jomlRot))
+    /**
+     * 本子零件刚体局部空间 → 根刚体局部空间的初始位姿，供实体装配和预览共用。
+     * 质心取碰撞体构建时的结果，不重新读 locator；两个刚体共有的父链变换在换基时抵消。
+     * 主线程构造或重建预览时调用。
+     *
+     * @param variant 两个子零件共同所属的变体，碰撞体已构建
+     * @param root 用作局部空间基准的根子零件属性
+     * @return 本子零件相对根刚体的平移和旋转，不包含缩放
+     */
+    public Transform initialTransformRelativeTo(VariantAttr variant, SubPartAttr root) {
+        Matrix4f relative = root.bodyToModel(variant).invert().mul(bodyToModel(variant));
+        return new Transform(
+                PhysicsHelperKt.toBVector3f(relative.getTranslation(new org.joml.Vector3f())),
+                SparkMathKt.toBQuaternion(relative.getNormalizedRotation(new Quaternionf()).normalize())
         );
-        Transform globalMc = MyMath.combine(massCenterTransform, sbGlobalTransform, null);
-        return globalMc.getTranslation();
     }
 
     /**
