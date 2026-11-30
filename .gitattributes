@@ -6,3 +6,7 @@ src/generated/**/*.json text eol=lf
 
 # 内容包 schema 副本由 ./gradlew syncSchemas 从 builtin 生成，写盘统一 LF
 src/main/resources/spark_modules/**/docs/**/schemas/** text eol=lf
+
+# AutoJS 技能文档逐字节取自发布 jar，字节数与 sha256 记在 skills/autojs/SOURCE.md。
+# 行尾统一 LF：core.autocrlf 检出成 CRLF 时，那个哈希在克隆出来的树上就不再成立。
+skills/autojs/** text eol=lf

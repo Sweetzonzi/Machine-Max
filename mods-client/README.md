@@ -23,4 +23,7 @@
 **从 IDE 发起的 run 拿不到这里的东西**：IDE 的类路径来自 Gradle 的 main `runtimeClasspath`（四个 run 共用
 一份），只有 `gradlew runClient` 会走 `classpathProvider`。
 
-AutoJS 由 Gradle 从 Sighs Maven 解析，不放入该目录；依赖只附加到 `runClient`。
+AutoJS 由 Gradle 从 Sighs Maven 解析，不放入该目录；依赖只附加到 `runClient`。它的使用文档写在 jar
+里（`SKILL.md`），已原样收进 [`skills/autojs/`](../skills/autojs/SKILL.md)，动手之前先读——里面列了
+`AutoJS.*` 现成封装与 KubeJS 引擎的限制。运行时配置在 `run/config/autojs.json`（端点端口、`unrestricted`、
+超时与结果上限），该文件由模组首次启动写出，不随仓库分发。

@@ -232,8 +232,7 @@ $upstream = 'D:/Files/Project_MinecraftMods/Machine-Max/repo/mm-upstream-01'
 | `mods/` | 双端都要：Curios、SuperbWarfare | 私有配置 `devServerMods` → main 的 `runtimeClasspath` | `runClient`、`runServer`、`runGameTestServer`、`runData` |
 | `mods-client/` | runClient 专用：DistantHorizons、Iris、Sodium、AutoJS（MCP 客户端验收） | 私有配置 `devClientMods` → `runClient` 任务的 `classpathProvider` | 只有 `runClient` |
 
-- **AutoJS 由 Gradle 提供**：`autojs_version` 锁定版本，通过 `devClientMods` 从 Sighs Maven 解析；不需要手动下载或提交 jar，也只进入 `runClient`。
-
+- **AutoJS 由 Gradle 提供**：`autojs_version` 锁定版本，通过 `devClientMods` 从 Sighs Maven 解析；不需要手动下载或提交 jar，也只进入 `runClient`。它的随包文档随 jar 发布，已原样收进 [`skills/autojs/`](skills/autojs/SKILL.md)，动手之前先读，见「技能包」。
 - **jar 不入库**：三份目录都只提交各自的 `README.md`，`.gitignore` 忽略其中的 `*.jar`；clone 之后按 README 里的清单自行下载放置（版本以 README 为准）。目录为空或整个不存在时，对应的 run 只是少加载几个 mod。ARMS-Core 用的是同一套目录布局与同两条挂载规则。
 - **判据是 jar 在不在该 run 的 JVM 类路径上**。run 的类路径就是 main 的 `runtimeClasspath`：moddev 的 `RunGameTask.exec()` 执行 `classpath(getClasspathProvider())`，`classpathProvider` 由 `ModDevRunWorkflow#setupRunInGradle` 用 `sourceSet.runtimeClasspath` 填充。FML 的开发期 mod 发现读的也是这条类路径——`UserdevLocator` 用 `DevEnvUtils` 在系统类加载器上枚举 `META-INF/neoforge.mods.toml`，即 `java.class.path`。
 - **不能挂 `<run>AdditionalRuntimeClasspath`**：那条配置（`RunModel` 为每个 run 建的同名配置）只被 `WriteLegacyClasspath` 写进 `build/moddev/<run>LegacyClasspath.txt`，由 `BootstrapLauncher` 读取后建 MC-BOOTSTRAP 模块层，并用它取代 `java.class.path`。写在那里的 jar 不属于任何 run 的类路径，因此不会被当作 mod 扫描；同一个 jar 若同时出现在模块层与 mod 列表里，还会让同一个包被两层导出。
@@ -341,9 +340,11 @@ revision / version / bytes / sha256，`SKILL.md` 的“版本”与“全部 N �
 
 ## 技能包（`skills/`）
 
-`skills/` 下的四个技能同时服务两类使用者——内容包作者与项目开发本身：`blockbench-content-pack`（模型适配与导出校验）、`machine-max-aui-hud`（AUI HUD 与 MoLang）、`machine-max-powertrain-calibration`（动力链标定与性能回归）、`spark-profiler`（sparkprofile 解析与热点定位）。每个技能一个目录，入口是该目录的 `SKILL.md`，frontmatter 的 `name` 必须与目录名一致；脚本、引用文档都放在同一目录下。
+`skills/` 下的五个技能同时服务两类使用者——内容包作者与项目开发本身：`blockbench-content-pack`（模型适配与导出校验）、`machine-max-aui-hud`（AUI HUD 与 MoLang）、`machine-max-powertrain-calibration`（动力链标定与性能回归）、`spark-profiler`（sparkprofile 解析与热点定位）、`autojs`（在运行中的游戏里跑脚本做客户端验收）。每个技能一个目录，入口是该目录的 `SKILL.md`，frontmatter 的 `name` 必须与目录名一致；脚本、引用文档都放在同一目录下。
 
-- **唯一来源是 `skills/<name>/`**，随仓库入库。仓库内外都不放第二份副本——副本必然在下一次改进后漂移。
+- **唯一来源是 `skills/<name>/`**，随仓库入库。仓库内外都不放第二份副本——副本必然在下一次改进后漂移。本项目撰写的四个技能按这条维护；`autojs` 是唯一例外，见下一条。
+- **`autojs` 的内容是上游原文**：`skills/autojs/SKILL.md` 逐字节取自 AutoJS 发布 jar 的根目录（作者 MerrySnow，GPL-3.0），来源坐标、版本、字节数与 `sha256` 记在同目录的 [`SOURCE.md`](skills/autojs/SOURCE.md)。它跟着 jar 走，`gradle.properties` 的 `autojs_version` 一变就按 `SOURCE.md` 里的脚本重新导出并同步哈希；不要手工编辑它，否则下一轮核对分不清是上游改动还是本地补充。项目侧踩过的坑写在 `SOURCE.md` 末尾，不写进 `SKILL.md`。
+- **用 AutoJS 之前先读它**：第 3 节是 `AutoJS.*` 现成封装（`command` / `summon` / `move` / `background` / `state` / `ui` / `read`），第 5 节是引擎限制（KubeJS 的 Rhino 不暴露 `getClass()` 与部分方法、没有 `globalThis`、没有 `async`/`await`）。不读这两节就动手，等于把已经写好的东西重做一遍再撞同一批坑：本仓库踩过的具体有——`/mm` 才是命令根、玩家输入只能在客户端侧驱动（`AutoJS.move`，服务端推 `ServerPlayer` 位置基本不动）、`KeyMapping.set` 会被客户端物理覆盖而 `AutoJS.move` 会接管键盘。
 - **注册是本地目录联接，不入库**。DSH 扫描的项目技能根是 `<项目根>/.dsh/skills` 与 `<项目根>/.agents/skills`，本仓库用后者，一条联接把整个 `skills/` 挂上去：
 
   ```powershell
