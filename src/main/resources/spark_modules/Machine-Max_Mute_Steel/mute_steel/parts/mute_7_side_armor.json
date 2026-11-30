@@ -31,7 +31,7 @@
               "id": "side_armor",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 14
+              "thickness": 5
             }
           },
           "connectors": {
@@ -73,7 +73,7 @@
               "id": "side_armor",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 14
+              "thickness": 5
             }
           },
           "connectors": {

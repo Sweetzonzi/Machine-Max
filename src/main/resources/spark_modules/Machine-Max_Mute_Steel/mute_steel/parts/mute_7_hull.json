@@ -28,19 +28,19 @@
             "id": "bumper",
             "type": "box",
             "material": "machine_max:structural_steel",
-            "thickness": 3
+            "thickness": 5
           },
           "HullChassisHitBox": {
             "id": "hull",
             "type": "box",
             "material": "machine_max:structural_steel",
-            "thickness": 4
+            "thickness": 5
           },
           "FrontArmorHitBox": {
             "id": "front_armor",
             "type": "box",
             "material": "machine_max:rha",
-            "thickness": 9
+            "thickness": 5
           },
           "AiCoreHitBox": {
             "id": "ai_core",

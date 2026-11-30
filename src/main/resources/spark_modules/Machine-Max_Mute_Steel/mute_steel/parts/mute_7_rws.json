@@ -110,14 +110,14 @@
             "id": "rws_ammo",
             "type": "box",
             "material": "machine_max:structural_steel",
-            "thickness": 3,
+            "thickness": 5,
             "subsystem": "subsystem.mute_steel.rws_rack"
           },
           "RwsGunHitBox": {
             "id": "rws_gun",
             "type": "box",
             "material": "machine_max:structural_steel",
-            "thickness": 4,
+            "thickness": 5,
             "subsystem": "subsystem.mute_steel.rws_launcher"
           }
         },
