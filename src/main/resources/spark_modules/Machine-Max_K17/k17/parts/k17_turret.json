@@ -196,13 +196,7 @@
           "subsystem.k17.atgm_controller": {
             "type": "machine_max:weapon_controller",
             "definition": "machine_max:atgm_weapon_controller",
-            //导弹管挂在炮塔的两条专用俯仰轴上，发射前炮塔方位与两条导弹高低机都要跟到瞄准点。
-            //炮长切到导弹组后主炮火控收不到信号（它的频道只在机关炮组里投递），因此由本火控
-            //接管方向机与高低机：本组生效时全车的炮塔机构都跟本火控的瞄准点走。
             "control_outputs": {
-              "weapon_control": [
-                "global"
-              ],
               "weapon.atgm": [
                 "global"
               ]

@@ -18,6 +18,12 @@
     {
       "name": "controlGroup.k17.atgm_control",
       "control_mode": "inherit",
+      //导弹管挂在炮塔的两条专用俯仰轴上：炮塔方位与三条高低机由主炮火控照常驱动，
+      //因此这一组要再把瞄准以只瞄（扳机位为假）的形式投给它——否则切组后主炮火控收不到
+      //任何信号，会把四台炮塔驱动的输入槽置空，方向机与高低机锁在原地。
+      "view_targets": {
+        "crew_gunner_control": ["global"]
+      },
       "main_weapon_targets": {
         "crew_gunner_control_atgm": ["global"]
       }
