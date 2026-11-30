@@ -423,5 +423,9 @@
   "machine_max.armor.hull_right_01": "车体右侧装甲 01",
   "machine_max.armor.hull_right_02": "车体右侧装甲 02",
   "machine_max.armor.hull_right_03": "车体右侧装甲 03",
-  "machine_max.armor.hull_right_04": "车体右侧装甲 04"
+  "machine_max.armor.hull_right_04": "车体右侧装甲 04",
+  "machine_max.impact_test_warhead": "碰炸测试件",
+  "machine_max.landmine": "反坦克地雷",
+  "subsystem.machine_max.impact_test_warhead": "碰炸测试件战斗部",
+  "subsystem.machine_max.landmine": "地雷战斗部"
 }

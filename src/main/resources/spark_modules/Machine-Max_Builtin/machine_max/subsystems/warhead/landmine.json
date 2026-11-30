@@ -1,0 +1,23 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:warhead",
+  "basic_durability": 20.0, // (可选, 默认20.0)按两个模块的权重分摊；任一关键模块归零即整个弹头摧毁
+  "pass_damage": true, // (可选, 默认true)打到引信面或装药体的命中照常把金额传给零件
+  "fuze": {
+    "durability_weight": 0.3, // (可选, 默认0.3)引信占总耐久的份额，打坏它 = 哑弹
+    "min_impact_speed": 4.0, // (可选, 默认4.0)撞击门所需的接近速度(m/s)；碾过地雷的法向速度只有 1-2 m/s，因此真正起效的是压力门
+    "trigger_load": 1.5 // (可选, 默认0)压力门取 1.5 倍自身重量：车压过去会炸，人站上去不一定
+  },
+  "charge": {
+    "durability_weight": 0.7, // (可选, 默认0.7)装药占总耐久的份额，打坏它 = 失效
+    "warhead": { // 必填：引爆时执行的世界效果，按 type 分派
+      "type": "machine_max:blast",
+      "base_penetration": 60.0,
+      "base_damage": 120.0,
+      "base_impulse": 1400.0,
+      "near_radius": 1.5,
+      "max_radius": 6.0,
+      "particles": ["machine_max:blast_medium"]
+    }
+  }
+}

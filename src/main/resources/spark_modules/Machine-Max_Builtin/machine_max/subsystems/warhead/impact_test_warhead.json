@@ -1,0 +1,24 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:warhead",
+  "basic_durability": 20.0, // (可选, 默认20.0)按两个模块的权重分摊；任一关键模块归零即整个弹头摧毁
+  "pass_damage": true, // (可选, 默认true)打到引信面或装药体的命中照常把金额传给零件
+  "fuze": {
+    "durability_weight": 0.3, // (可选, 默认0.3)引信占总耐久的份额，打坏它 = 哑弹
+    "min_impact_speed": 4.0, // (可选, 默认4.0)撞击门所需的接近速度(m/s)；3 m 自由落体落地约 7.7 m/s
+    "trigger_load": 0 // (可选, 默认0)压力门，单位是自身重量的倍数；0 = 关闭
+  },
+  "charge": {
+    "durability_weight": 0.7, // (可选, 默认0.7)装药占总耐久的份额，打坏它 = 失效
+    "warhead": { // 必填：引爆时执行的世界效果，按 type 分派
+      "type": "machine_max:blast",
+      "base_penetration": 35.0,
+      "base_damage": 60.0,
+      "base_impulse": 900.0,
+      "near_radius": 1.2,
+      "max_radius": 5.0,
+      "destroy_blocks": false, // 样件不挖坑：它用来验收触发与自毁，不验收地形破坏
+      "particles": ["machine_max:blast_medium"]
+    }
+  }
+}

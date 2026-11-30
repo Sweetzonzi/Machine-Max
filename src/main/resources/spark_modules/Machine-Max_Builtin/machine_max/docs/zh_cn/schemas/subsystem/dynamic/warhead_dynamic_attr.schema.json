@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/warhead_dynamic_attr.json",
+  "title": "零件弹头动态属性",
+  "description": "零件弹头的安装属性，只需指定型号即可。弹头不需要接线、不需要控制组、也不需要运行期配置：触发门槛与效果都在型号里，是否起爆只由物理接触与命中箱的 condition 决定。",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "machine_max:warhead",
+      "description": "子系统类型，必须为'machine_max:warhead'。"
+    },
+    "definition": {
+      "type": "string",
+      "description": "子系统型号的资源地址，指向对应的子系统静态属性定义文件。"
+    }
+  },
+  "required": ["type", "definition"],
+  "examples": [
+    {
+      "type": "machine_max:warhead",
+      "definition": "machine_max:test_warhead"
+    }
+  ]
+}

@@ -1033,11 +1033,12 @@ public class ProjectileManager {
         PendingDetonation d;
         while ((d = pendingDetonations.poll()) != null) {
             // 归属三件套一次填满：来源投射物（sourceObject）、它的实体投影（directEntity）与射手
-            // （ownerEntity）。归属在服务端命中时就已经记在弹丸上，这里只做搬运，不重新判定
+            // （ownerEntity）。归属在服务端命中时就已经记在弹丸上，这里只做搬运，不重新判定。
+            // 投射物命中没有"起点落在自身几何内"的情形，豁免键因此恒为空集
             EffectContext context = new EffectContext(
                     level, d.hitPoint(), Vec3.ZERO,
                     d.source().getProxyEntity(), d.owner(), d.source(),
-                    null, null, null);
+                    null, null, null, Set.of());
             EffectExecutor.executeAll(d.warheads(), context);
         }
     }

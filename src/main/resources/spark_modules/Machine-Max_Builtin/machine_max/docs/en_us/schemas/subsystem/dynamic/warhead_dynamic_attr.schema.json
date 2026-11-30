@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/warhead_dynamic_attr.json",
+  "title": "Part Warhead Dynamic Attributes",
+  "description": "Install attributes of a part warhead: only a definition reference. A warhead needs no wiring, no control group and no runtime configuration - the trigger thresholds and the effect live in the definition, and whether it detonates depends only on physical contact and the hit box condition.",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "machine_max:warhead",
+      "description": "Subsystem type, must be 'machine_max:warhead'."
+    },
+    "definition": {
+      "type": "string",
+      "description": "Resource address of the subsystem definition, pointing at the corresponding static attribute file."
+    }
+  },
+  "required": ["type", "definition"],
+  "examples": [
+    {
+      "type": "machine_max:warhead",
+      "definition": "machine_max:test_warhead"
+    }
+  ]
+}

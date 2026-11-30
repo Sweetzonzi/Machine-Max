@@ -34,9 +34,10 @@
           "machine_max:camera",
           "machine_max:sight",
           "machine_max:regen_ammo_rack",
-          "machine_max:reactive_armor"
+          "machine_max:reactive_armor",
+          "machine_max:warhead"
           ],
-          "description": "内置子系统类型，取值必须是上列 25 个之一。"
+          "description": "内置子系统类型，取值必须是上列 26 个之一。"
         },
         {
           "pattern": "^(?!machine_max:)[a-z0-9_.-]+:[a-z0-9/._-]+$",
@@ -349,6 +350,18 @@
       },
       "then": {
         "$ref": "static/reactive_armor_static_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:warhead"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/warhead_static_attr.schema.json"
       }
     }
   ],

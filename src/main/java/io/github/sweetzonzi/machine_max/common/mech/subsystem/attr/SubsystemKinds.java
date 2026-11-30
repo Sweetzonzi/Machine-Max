@@ -30,6 +30,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TransmissionSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TurretDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WarheadSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WheelDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AmmoLoaderSubsystemStaticAttr;
@@ -58,6 +59,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.T
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TransmissionSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TurretDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WarheadSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WheelDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import net.minecraft.resources.ResourceLocation;
@@ -147,6 +149,7 @@ public final class SubsystemKinds {
         register("sight", SightSubsystemAttr.CODEC, SightSubsystemStaticAttr.CODEC);
         register("regen_ammo_rack", RegenAmmoRackSubsystemAttr.CODEC, RegenAmmoRackSubsystemStaticAttr.CODEC);
         register("reactive_armor", ReactiveArmorSubsystemAttr.CODEC, ReactiveArmorSubsystemStaticAttr.CODEC);
+        register("warhead", WarheadSubsystemAttr.CODEC, WarheadSubsystemStaticAttr.CODEC);
     }
 
     private SubsystemKinds() {

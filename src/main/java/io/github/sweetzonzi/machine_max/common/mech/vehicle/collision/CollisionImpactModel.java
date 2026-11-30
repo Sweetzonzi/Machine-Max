@@ -30,6 +30,19 @@ public final class CollisionImpactModel {
      */
     public static final float MIN_DELIVERED_DAMAGE = 1f;
 
+    /**
+     * 判撞击所需的侵入深度下限（米）。
+     *
+     * <p>实测三档：地形 section 棱边上的擦碰 {@code distance1 ≈ -0.0001}（0.1 mm）、
+     * 轮子承重时的稳态侵入 {@code -0.006 … -0.009}（6–9 mm，但速度门读数为 0）、
+     * 真正撞上 0.3 m 台阶时 {@code -0.018}（10 m/s）与 {@code -0.054}（15 m/s）。
+     * 2 mm 把擦碰挡在外面，同时离真实撞击还差一个数量级。</p>
+     *
+     * <p>这是"什么算一次撞击"的唯一定义点：地形撞击、零件对撞、实体对撞与零件弹头
+     * 的触发判据都读 {@link #reachesImpactDepth(float)}，各调用方不再自带门槛。</p>
+     */
+    public static final float MIN_IMPACT_PENETRATION = 0.002f;
+
     private CollisionImpactModel() {
     }
 
@@ -192,6 +205,24 @@ public final class CollisionImpactModel {
      */
     public static boolean reachesGate(float approachSpeed, float gate) {
         return nonNegative(approachSpeed) >= nonNegative(gate);
+    }
+
+    /**
+     * 这个 manifold 点算不算一次真撞击：侵入至少达到 {@link #MIN_IMPACT_PENETRATION}。
+     *
+     * <p>Bullet 会把"还差一点"的点也留在 manifold 里（{@code distance1} 为正，最大到接触破裂阈值）。
+     * 这类点在地形 section 交界处给出的是相邻盒顶面棱边的斜法线，横向车速被投成接近速度
+     * {@code u = v·sinθ}：台架上 10 m/s 滚过接缝读 2.07 m/s、15 m/s 读 3.62 m/s，
+     * 游戏里 19 m/s 在 0.1 mm 侵入上读 2.43 m/s，而轮心是平稳滚过去的。
+     * 撞击判定因此要求真侵入，且深到不是棱边擦碰。</p>
+     *
+     * <p>{@code NaN} 与正深度一律返回 {@code false}，调用方不必另设数值守卫。</p>
+     *
+     * @param distance1 Bullet 的 {@code ManifoldPoints#getDistance1}，负值表示侵入深度（米）
+     * @return 达到撞击深度时 {@code true}
+     */
+    public static boolean reachesImpactDepth(float distance1) {
+        return distance1 <= -MIN_IMPACT_PENETRATION;
     }
 
     /**

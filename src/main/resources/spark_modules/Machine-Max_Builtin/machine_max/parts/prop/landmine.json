@@ -1,0 +1,64 @@
+{
+  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "icon": "machine_max:textures/icon/landmine_icon.png",//(可选, 留空会使用紫黑贴图)部件图标路径
+  "vehicle_durability_rate": 0.01,//(可选, 默认0.8)载具耐久贡献系数
+  "vehicle_damage_rate": 0.02,//(可选, 默认1.0)常态载具伤害传导系数
+  "vehicle_damage_rate_destroyed": 0.00,//(可选, 默认0.1)部件被摧毁后的载具伤害传导系数
+  "max_stack_size": 16,
+  "variants": {//部件变体列表
+    "model": "machine_max:landmine.geo", //模型路径
+    "textures": "machine_max:textures/part/landmine.png",
+    "tags": ["machine_max:type/land", "machine_max:category/misc"], //(可选)部件标签列表
+    "sub_parts": {//零件(子部件)列表
+      "sub_part.machine_max.main": {//零件(子部件)名称
+        "durability": 20.0,//(可选, 默认20.0)部件基础生命值
+        "mass": 12.0,//零件质量(kg)——压力门按这个重量折算，1.5 倍即约 176 N
+        "block_collision": "true",//(可选, 默认true)地形碰撞模式；必须是 true，ground 会让车轮穿过去、压不到它
+        "hit_boxes": {//键:骨骼名称, 会寻找名称匹配的骨骼并据其中的方块创建碰撞体
+          // 引信面：顶面的薄片。车压过来时接触点落在它上面，压力门按 1.5 倍自重起爆。
+          "Fuze": {
+            "id": "fuze",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 3,
+            "subsystem": "subsystem.machine_max.landmine",
+            "module": "fuze",
+            "condition": "local.subsystem_destroyed('subsystem.machine_max.landmine') ? 0 : 1",
+            // 抓地力覆写：钢的 0.45 挡不住轮胎（轮胎各向异性摩擦 1.4~1.5），车压上来会把它推走。
+            // 摩擦是刚体级属性、按接触的碰撞箱写入，所以上下两个面都要写同一组值，否则接触面一换就跳回 0.45。
+            "overwrite": {
+              "physics": {
+                "friction": [2.0, 2.0, 2.0],
+                "spinning_friction": 0.8,
+                "restitution": 0.0
+              }
+            }
+          },
+          // 装药体：柱体的其余部分。打这里只掉装药的耐久，不起爆。
+          "Charge": {
+            "id": "charge",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 5,
+            "subsystem": "subsystem.machine_max.landmine",
+            "module": "charge",
+            // 与引信面同一组覆写：摩擦写在刚体上，底面接触地形时生效的必须是这个值。
+            "overwrite": {
+              "physics": {
+                "friction": [2.0, 2.0, 2.0],
+                "spinning_friction": 0.8,
+                "restitution": 0.0
+              }
+            }
+          }
+        },
+        "subsystems": {//(可选)子系统配置
+          "subsystem.machine_max.landmine": {
+            "type": "machine_max:warhead",//子系统类型
+            "definition": "machine_max:landmine"//子系统型号, 需要与子系统类型相匹配
+          }
+        }
+      }
+    }
+  }
+}

@@ -72,6 +72,10 @@
 //     不会预连；一个只靠它连到别处的子零件在构造后没有任何关节约束，入世即成为自由刚体
 //     掉落（同装配体的碰撞过滤让它直接穿过车体）。判定按质量最大的子零件当根；可开件用
 //     internal 铰链 + 非 internal 锁扣，可分离件自成 Part。
+// 18. 弹头子系统必须有引信框。WarheadSubsystem 只在 module 为 fuze 的命中箱上触发；命中箱
+//     不写 module 时它是空串，子系统照样装得上、耐久与 HUD 都正常，但永远不会被撞响，运行期
+//     没有任何日志。绑定是同零件内的具名引用，因此按子零件逐个核对 subsystem 与 module 两个
+//     字段是否同时写对。
 //
 // 扫描前先按运行期口径做一遍语法体检：`{"a":1,}` 这类对象尾逗号 JsonSlurper 读得进去，
 // 而运行期读内容包的 Gson（JsonParser.parseString，宽松模式）会抛 Expected name，
@@ -1509,6 +1513,42 @@ tasks.register('checkContent') {
                                 problems << relative + '：变体 ' + variantName + ' 的子零件 ' + name +
                                         ' 没有内部连接点——构造期不会有任何关节约束它，入世后会作为自由刚体掉落；' +
                                         '可开件用 internal 铰链 + 非 internal 锁扣，可分离件自成 Part'
+                            }
+                        }
+                    }
+                    // 18. 弹头子系统必须有引信框：WarheadSubsystem 只认 module 为 fuze 的命中箱，
+                    // 不写 module 时它是空串，子系统装得上、耐久与 HUD 都正常，但永远不会被撞响。
+                    subPartEntries.each { Object subPartName, Object subPartRaw ->
+                        if (!(subPartRaw instanceof Map)) {
+                            return
+                        }
+                        Object subSystemsRaw = ((Map) subPartRaw).get('subsystems')
+                        if (!(subSystemsRaw instanceof Map)) {
+                            return
+                        }
+                        Object hitBoxesRaw = ((Map) subPartRaw).get('hit_boxes')
+                        Map hitBoxes = hitBoxesRaw instanceof Map ? (Map) hitBoxesRaw : [:]
+                        ((Map) subSystemsRaw).each { Object subSystemName, Object installRaw ->
+                            if (!(installRaw instanceof Map)) {
+                                return
+                            }
+                            Object typeRaw = ((Map) installRaw).get('type')
+                            if (typeRaw == null || typeRaw.toString() != 'machine_max:warhead') {
+                                return
+                            }
+                            String warheadName = subSystemName.toString()
+                            boolean hasFuze = hitBoxes.values().any { Object boxRaw ->
+                                boxRaw instanceof Map
+                                        && ((Map) boxRaw).get('subsystem') != null
+                                        && ((Map) boxRaw).get('subsystem').toString() == warheadName
+                                        && ((Map) boxRaw).get('module') != null
+                                        && ((Map) boxRaw).get('module').toString() == 'fuze'
+                            }
+                            if (!hasFuze) {
+                                problems << relative + '：变体 ' + variantName + ' 的子零件 ' + subPartName +
+                                        ' 的弹头子系统 ' + warheadName +
+                                        ' 没有任何 module 为 fuze 的命中箱——它永远不会被触发；请在会被撞到的' +
+                                        '那一面加一个命中箱，同时写 subsystem 与 module: fuze'
                             }
                         }
                     }

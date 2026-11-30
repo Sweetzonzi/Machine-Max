@@ -1,0 +1,68 @@
+{
+  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "icon": "machine_max:textures/icon/impact_test_warhead_icon.png",//(可选, 留空会使用紫黑贴图)部件图标路径
+  "vehicle_durability_rate": 0.02,//(可选, 默认0.8)载具耐久贡献系数
+  "vehicle_damage_rate": 0.05,//(可选, 默认1.0)常态载具伤害传导系数
+  "vehicle_damage_rate_destroyed": 0.00,//(可选, 默认0.1)部件被摧毁后的载具伤害传导系数
+  "max_stack_size": 8,
+  "variants": {//部件变体列表
+    "model": "machine_max:impact_test_warhead.geo", //模型路径
+    "textures": "machine_max:textures/part/impact_test_warhead.png",
+    "tags": ["machine_max:type/land", "machine_max:category/misc"], //(可选)部件标签列表
+    "sub_parts": {//零件(子部件)列表
+      "sub_part.machine_max.main": {//零件(子部件)名称
+        "durability": 20.0,//(可选, 默认20.0)部件基础生命值
+        "mass": 40.0,//零件质量(kg)
+        "block_collision": "true",//(可选, 默认true)地形碰撞模式
+        "hit_boxes": {//键:骨骼名称, 会寻找名称匹配的骨骼并据其中的方块创建碰撞体
+          // 引信面：底面与顶面的薄片。module 必须写 fuze，只有这两块上面的接触能起爆；
+          // 两块都写是为了让"从 3 m 扔下来"与"在顶上压一个重物"两种验收都能落到引信面上。
+          // condition 在弹头被消耗之后把这两块关掉——已起爆的弹头不再有引信面。
+          "FuzeBottom": {
+            "id": "fuze",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 5,
+            "subsystem": "subsystem.machine_max.impact_test_warhead",
+            "module": "fuze",
+            "condition": "local.subsystem_destroyed('subsystem.machine_max.impact_test_warhead') ? 0 : 1"
+          },
+          "FuzeTop": {
+            "id": "fuze",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 5,
+            "subsystem": "subsystem.machine_max.impact_test_warhead",
+            "module": "fuze",
+            "condition": "local.subsystem_destroyed('subsystem.machine_max.impact_test_warhead') ? 0 : 1"
+          },
+          // 装药体：中段。打这里只掉装药的耐久，不起爆。
+          "Charge": {
+            "id": "charge",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 5,
+            "subsystem": "subsystem.machine_max.impact_test_warhead",
+            "module": "charge"
+          }
+        },
+        "subsystems": {//(可选)子系统配置
+          "subsystem.machine_max.impact_test_warhead": {
+            "type": "machine_max:warhead",//子系统类型
+            "definition": "machine_max:impact_test_warhead"//子系统型号, 需要与子系统类型相匹配
+          }
+        },
+        "connectors": {//子部件用于与其他零件连接的连接点列表
+          "connector.machine_max.top": {
+            "locator": "up",
+            "definition": "machine_max:fixed_up"
+          },
+          "connector.machine_max.bottom": {
+            "locator": "down",
+            "definition": "machine_max:fixed_down"
+          }
+        }
+      }
+    }
+  }
+}

@@ -423,5 +423,9 @@
   "machine_max.armor.hull_right_01": "Hull Right Armor 01",
   "machine_max.armor.hull_right_02": "Hull Right Armor 02",
   "machine_max.armor.hull_right_03": "Hull Right Armor 03",
-  "machine_max.armor.hull_right_04": "Hull Right Armor 04"
+  "machine_max.armor.hull_right_04": "Hull Right Armor 04",
+  "machine_max.impact_test_warhead": "Impact Test Warhead",
+  "machine_max.landmine": "Anti-tank Landmine",
+  "subsystem.machine_max.impact_test_warhead": "Impact Test Warhead Charge",
+  "subsystem.machine_max.landmine": "Landmine Charge"
 }
