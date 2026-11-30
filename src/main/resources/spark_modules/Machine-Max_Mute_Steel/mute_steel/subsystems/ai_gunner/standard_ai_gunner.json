@@ -4,5 +4,7 @@
   "basic_durability": 20,
   "pass_damage": false,
   "scan_range": 32.0,
-  "scan_interval_ticks": 5
+  "scan_interval_ticks": 5,
+  "burst_ticks": 13,
+  "burst_pause_ticks": 30
 }

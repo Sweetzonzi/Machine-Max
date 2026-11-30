@@ -4,6 +4,7 @@ import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AiGunnerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AiGunnerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -30,6 +31,9 @@ import java.util.Map;
  * <p>
  * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。候选是一切可见的
  * {@link LivingEntity}，不区分玩家、生物与阵营，用于 PvE 靶车。
+ * <p>
+ * 瞄准点每 tick 都投递，扳机位按型号的点射节奏取值（见 {@link #advanceBurst()}）：停火段炮塔也继续跟随瞄准点，
+ * 因此两轮之间的间歇不是"松手不管"，而是让机构在下一轮起手前收敛到目标上。
  */
 public final class AiGunnerSubsystem extends BasicSubsystem {
 
@@ -44,6 +48,8 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     private EntityTarget currentTarget;
     private int ticksUntilScan;
     private boolean hasPublishedControls;
+    /** 当前点射周期内已经走过的游戏 tick 数，每次重新取得目标时归零。 */
+    private int burstElapsedTicks;
 
     /**
      * 为宿主构造一个尚未选定目标的无人炮手。
@@ -106,9 +112,7 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
         Vec3 origin = scanOrigin();
         float range = aiAttr.getStaticAttribute().getScanRange();
         if (currentTarget != null && !isEligible(level, currentTarget, origin, range, includeCreative)) {
-            currentTarget = null;
-            // 已有目标失效时允许本 tick 重扫；一直找不到目标时才按扫描间隔节流。
-            ticksUntilScan = 0;
+            dropTarget();
         }
 
         if (currentTarget == null && ticksUntilScan <= 0) {
@@ -126,7 +130,7 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
         // 一条信号同时给出瞄准点与扳机位：火控读到的归属者就是本炮手自己，
         // 不存在"瞄着 A 点、扳机却来自另一个来源"的形态。
         sendSignalToAllTargets(CONTROL_CHANNEL,
-                new AimInputSignal(target.point(1), Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0));
+                new AimInputSignal(target.point(1), Vec2.ZERO, AimTargetState.Mode.WORLD, advanceBurst(), 0));
         hasPublishedControls = true;
         // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的炮塔不会响应伺服。
         getSubPart().getPart().assembly.activatePhysics();
@@ -258,6 +262,26 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
+     * 在本端主线程推进点射节奏，给出本 tick 的扳机位。
+     * <p>
+     * {@code burst_ticks} 为 0 表示持续射击：直接返回 {@code true}，不累计相位。否则按
+     * 「连打 {@code burst_ticks} → 停火 {@code burst_pause_ticks}」循环，停火段也每 tick 投递瞄准点，
+     * 炮塔在间歇里继续收敛，下一轮起手就压在目标上。停火段也让发射器的扳机走一次释放，
+     * 循环音效与炮口特效因此按现有停火路径收尾，不需要额外的发射器状态。
+     *
+     * @return 本 tick 是否请求开火
+     */
+    private boolean advanceBurst() {
+        AiGunnerSubsystemStaticAttr model = aiAttr.getStaticAttribute();
+        int burstTicks = model.getBurstTicks();
+        if (burstTicks <= 0) return true;
+        boolean firing = burstElapsedTicks < burstTicks;
+        int cycleTicks = burstTicks + model.getBurstPauseTicks();
+        burstElapsedTicks = burstElapsedTicks + 1 >= cycleTicks ? 0 : burstElapsedTicks + 1;
+        return firing;
+    }
+
+    /**
      * 在本端主线程取得宿主子零件用于扫描的位置。
      *
      * @return 子零件位置的世界坐标（格）
@@ -268,11 +292,22 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
+     * 在主线程放弃当前目标、归零点射相位并解除扫描节流。
+     * <p>
+     * 点射相位必须随目标一起归零：新目标从第一轮连打开始，而不是继承上一个目标打到一半的相位。
+     * 失效时把扫描计时清零，让本 tick 就能重扫；一直找不到目标时才由扫描间隔节流。
+     */
+    private void dropTarget() {
+        currentTarget = null;
+        burstElapsedTicks = 0;
+        ticksUntilScan = 0;
+    }
+
+    /**
      * 在主线程丢弃目标、重置扫描计时并撤销本炮手曾发出的输入。
      */
     private void resetTargeting() {
-        currentTarget = null;
-        ticksUntilScan = 0;
+        dropTarget();
         clearPublishedControls();
     }
 

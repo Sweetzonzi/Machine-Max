@@ -28,7 +28,7 @@
 | 探测 | 双端各自进行本地 Level 范围查询；按直线距离复核；要求 AI 子部件参考点到目标瞄准点之间没有方块遮挡；隐身目标不可见 |
 | 选敌 | 无当前目标时选最近且视线通畅者；当前目标仍合格就保持，不按每次扫描结果抖动切换 |
 | 瞄准 | 使用目标当前世界位置的身体瞄准点；不预测、不提前量 |
-| 开火 | 有效目标存在时保持开火请求；WeaponController 的瞄准容差与现有发射门继续生效 |
+| 开火 | 有效目标存在时按型号的点射节奏请求开火：`burst_ticks` 个 tick 连打、`burst_pause_ticks` 个 tick 停火，停火段同样每 tick 投递瞄准点；WeaponController 的瞄准容差与现有发射门继续生效 |
 | 丢失目标 | 释放当前目标、撤销开火请求，并清除 AI 提交的旧瞄准输入 |
 | 敌我 | 所有合格活物都是敌人；不查队伍、不查阵营，不做通用 IFF；不排除本车乘员，按 PvE 靶车使用 |
 | 实体化 | 不注册或生成 LivingEntity/代理实体；AI 不作为世界实体 tick 或加载区块 |
@@ -36,6 +36,8 @@
 | 网络与表现 | 双端各自投递本地控制信号；客户端按现有发射器预测播放粒子、动画和音效。AI 不需要逐发特效包或逐 tick 瞄准包；真实投射物继续走现有批量同步 |
 
 扫描距离由 AI 型号静态属性配置，必须是有限正数。扫描间隔用正整数 tick，默认 5 tick。视线检查首版固定开启，不暴露“隔墙感知”开关。瞄准点取目标当前包围盒中心，调用 `Target.point(1)` 表示本 tick 末位置。
+
+点射节奏同样由静态属性给出，两个字段都是 0 至 1200 的整数：`burst_ticks` 是每轮连打持续的游戏 tick 数，取 0 表示持续射击；`burst_pause_ticks` 是两轮之间的停火 tick 数，取 0 表示不停火。停火段不撤销瞄准点——炮塔在间歇里继续收敛，下一轮起手就压在目标上；发射器则按现有扳机释放路径收尾循环音效与炮口特效，不需要新的发射器状态。
 
 ## 三、现状与接入点
 
@@ -56,14 +58,14 @@
 | 实体目标接口与访问器 | `common/mech/target/EntityTarget.java`；Mixin 接入复用 `mixin/EntityMixin.java` |
 | AI 子系统 | `common/mech/subsystem/AiGunnerSubsystem.java` |
 | 安装属性（型号引用、输出目标映射） | `common/mech/subsystem/attr/dynamic_attr/AiGunnerSubsystemAttr.java` |
-| 静态属性（扫描距离、扫描间隔） | `common/mech/subsystem/attr/static_attr/AiGunnerSubsystemStaticAttr.java` |
+| 静态属性（扫描距离、扫描间隔、点射节奏） | `common/mech/subsystem/attr/static_attr/AiGunnerSubsystemStaticAttr.java` |
 | 纯选敌规则（仅当能减少真实重复/可测逻辑时再抽类） | `common/mech/target/` 或 `common/mech/subsystem/`，不预建通用策略框架 |
 | 逻辑单测 | `src/test/java/io/github/sweetzonzi/machine_max/common/mech/target/` 与 `.../subsystem/` |
 | 服务端接线 GameTest | `src/main/java/io/github/sweetzonzi/machine_max/common/gametest/AiGunnerGameTest.java`，batch 使用独立名称 |
 | 类型 schema | `Machine-Max_Builtin/.../docs/{zh_cn,en_us}/schemas/subsystem/{dynamic,static}/` |
 | 示例型号定义 | `Machine-Max_Builtin` 的子系统定义目录；仅添加可接线的最小型号，不新建敌方实体或完整载具模型 |
 
-子系统类型 ID 固定为 `machine_max:ai_gunner`。安装属性沿用 `BasicSubsystemDynamicAttr` 的通用 `definition`，并提供 `control_outputs` 频道到本 Part 子系统名的映射；静态属性沿用 Basic 耐久/音效属性，并增加 `scan_range` 与 `scan_interval_ticks`。示例接线：
+子系统类型 ID 固定为 `machine_max:ai_gunner`。安装属性沿用 `BasicSubsystemDynamicAttr` 的通用 `definition`，并提供 `control_outputs` 频道到本 Part 子系统名的映射；静态属性沿用 Basic 耐久/音效属性，并增加 `scan_range`、`scan_interval_ticks`、`burst_ticks` 与 `burst_pause_ticks`。示例接线：
 
 ```json
 "control_outputs": {
@@ -79,7 +81,7 @@
 
 - 核对 `ISignalSender` 的实际发送方法、信号更新线程约定、子系统目标名解析时点及 `WeaponControllerSubsystem` 输入选择顺序。
 - 确认 AI `onTick()` 发送 `AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0)` 到 `crew_gunner_control`。
-- 无目标时发送 `EmptySignal.INSTANCE` 清除本 AI 的瞄准槽，并发送 `Boolean.FALSE` 清除本 AI 的开火请求。不得只停止写入而让信号槽残留旧值。
+- 无目标时向同一条复合频道发送 `EmptySignal.INSTANCE` 清除本 AI 的槽位：瞄准点与扳机位在同一份信号里，一次写空即同时撤销两者。不得只停止写入而让信号槽残留旧值。
 - 确认对象被摧毁、停用、移除或卸载时也会撤销开火状态；使用现有生命周期钩子，不引入新的全局 tick 监听器。
 
 **完成判据**：信号合同与接线可由现有火控消费，不改火控优先级/操作员归属语义。
@@ -117,9 +119,9 @@
 
 ### P4：火控输出与伤害链验收
 
-- 有有效目标时每 tick 发送当前 `EntityTarget.point(1)` 对应的 `AimInputSignal`，扳机位为真。不检查 AI 自己的瞄准角，不做提前量。
+- 有有效目标时每 tick 发送当前 `EntityTarget.point(1)` 对应的 `AimInputSignal`；扳机位取型号的点射节奏（`burst_ticks` 为 0 时恒为真），停火段的信号同样带当前瞄准点，只是扳机位为假。不检查 AI 自己的瞄准角，不做提前量。
 - 客户端复用 `LauncherSubsystem` 的本地发射相位推进和音画处理；真实投射物与真实伤害仅由服务端产生。
-- 目标无效或 AI 不工作时立即清除瞄准输入并写 `Boolean.FALSE`。确保清除只撤销 AI sender 的槽，不覆盖其他操作者/发送者的输入。
+- 目标无效或 AI 不工作时立即清除瞄准输入：向同一条复合频道写 `EmptySignal.INSTANCE`，瞄准点与扳机位一起撤销。确保清除只撤销 AI sender 的槽，不覆盖其他操作者/发送者的输入。
 - 不修改 `WeaponControllerSubsystem#operatorOf`、`FireCommand#shooter` 或伤害来源来伪造 LivingEntity。此版本接受 AI 投射物 owner 为 `null`。
 - 测试中确认 WeaponController 收到瞄准与开火状态、WeaponController 容差门照常生效、AI 子系统关闭后不再发射。
 - 运行期至少验证一发 AI 投射物实际降低玩家生命值或触发当前伤害系统等价的可观察结果。若 owner 为 null 导致伤害不能成立，停止扩展并先报告归属链阻塞；不要自行添加代理实体。
@@ -143,6 +145,7 @@
 | GameTest | 目标筛选 | 非玩家活物同样是合法目标；隐身活物、观察者与创造模式玩家被忽略 |
 | GameTest | 可见性与状态变化 | 方块遮挡时释放；目标死亡/移除/离开范围时停止开火 |
 | GameTest | 信号接线 | 带扳机位的 `AimInputSignal` 到达 WeaponController；释放时槽位写成空信号 |
+| GameTest | 点射节奏 | 连打段每 tick 扳机位为真；停火段扳机位为假而瞄准点仍在更新；一轮走完从连打重新起手 |
 | 运行期 | 实际投射物命中玩家 | 玩家受伤；瞄准容差仍由 WeaponController 控制发射 |
 | 运行期 | 客户端 AI 开火表现 | `/mm debug weaponlog start` 开启追踪后，两端分别出现 `fire-shot`，客户端出现 `fx-fire`；实际播放枪口粒子与音效，停止开火后表现结束 |
 | 内容校验 | 类型、Codec、schema、示例定义 | `checkSchemas`、`checkContent` 通过 |
@@ -178,6 +181,8 @@ GameTest 使用 `src/main/java/.../common/gametest/`，batch 名不得与其它�
 - 2026-11-30：隔离运行目录内曾通过全部 136 项 GameTest；提交前复跑 135 项通过，门锁捕获用例 `captureforcepullsonlyinsiderange` 失败。两次运行的 `mmAiGunner` 5 项和 `mmM1A2MountWiring` 4 项均通过。Mute Steel 登记为第一方叶子包、同步 schema 并补齐 `machine_max.series.mute_7` 的中英文翻译后，678 项 JUnit、`checkSchemas` 与 `checkContent` 全部通过。
 - 客户端对战中已确认 MUTE-7 武器站开火时有枪口火光和枪声。
 - 2026-11-30：`test checkSchemas checkContent` 通过；`runGameTestServer` 全量 138 项中 `mmAiGunner` 批次 7 项通过，`captureforcepullsonlyinsiderange` 与 `ae86publishescabinfeedback` 失败（同批次的既有失败项，与目标类别和刚体唤醒改动无关）。
+- 2026-11-30：开火改为型号级点射节奏。`AiGunnerSubsystem#advanceBurst()` 按 `burst_ticks` / `burst_pause_ticks` 循环给出扳机位，停火段仍每 tick 投递瞄准点让炮塔继续收敛，重新取得目标时相位归零。MUTE-7 的 `mute_steel:standard_ai_gunner` 配 13 tick 连打 + 30 tick 停火（750 RPM 下约 8 发一轮、30% 占空比），`machine_max:basic_ai_gunner` 取默认值保持持续射击。`AiGunnerGameTest` 增加 `burstRhythmAlternatesFireAndPause`，节奏长度读自被测型号的静态属性，不固定调校数值。
+- **schema 待补**：`docs/*/schemas/subsystem/static/ai_gunner_static_attr.schema.json` 尚未加入 `burst_ticks` 与 `burst_pause_ticks`，其顶层是 `additionalProperties: false`，因此编辑器会把 `standard_ai_gunner.json` 里的这两个字段标成未知属性。加载与运行不受影响（`checkContent` 不按 schema 校验）。补齐方式仍是只改 `Machine-Max_Builtin` 的源 schema，再跑 `./gradlew syncSchemas`。
 - **仍待完成**：集成验收 AI 请求经过 WeaponController 和真实发射器后确实使玩家受伤；再做一次客户端实机对战，验收玩家攻击载具、目标遮挡/离开范围及 AI 停用。信号槽收到瞄准与开火请求不等同于投射物伤害验收。
 
 ## 修订记录
@@ -188,3 +193,4 @@ GameTest 使用 `src/main/java/.../common/gametest/`，batch 名不得与其它�
 | v2 | 2026-11-29 | 记录首版基础实现与当前验证结果；将真实伤害链和客户端实机验收保留为未完成项。 |
 | v3 | 2026-11-30 | AI 双端执行本地逻辑以驱动发射表现；服务端保持投射物与伤害权威。 |
 | v4 | 2026-11-30 | 目标类别为一切可见活物，加入隐身过滤与按距离排序的视线早退；有目标时每 tick 唤醒装配体刚体；定位为 PvE 靶车。 |
+| v5 | 2026-11-30 | 开火改为型号级点射节奏：`burst_ticks` 与 `burst_pause_ticks` 控制连打与停火，停火段继续投递瞄准点；补一条节奏 GameTest。 |

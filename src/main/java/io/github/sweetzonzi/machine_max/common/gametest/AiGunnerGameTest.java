@@ -13,6 +13,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AiGunnerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AiGunnerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AiGunnerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -23,6 +24,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
@@ -45,6 +47,10 @@ public final class AiGunnerGameTest {
     private static final String BATCH = "mmAiGunner";
     private static final String TEMPLATE = "part_foundation";
     private static final String CONTROLLER_NAME = "subsystem.machine_max.main_controller";
+    /** 通用用例的型号：未配置点射节奏，扳机位因此恒为真。 */
+    private static final String DEFAULT_MODEL = "machine_max:basic_ai_gunner";
+    /** 点射用例的型号：带 `burst_ticks` / `burst_pause_ticks` 的实战调校。 */
+    private static final String BURST_MODEL = "mute_steel:standard_ai_gunner";
 
     /**
      * 用例由框架调用静态入口，无需构造测试类。
@@ -249,24 +255,76 @@ public final class AiGunnerGameTest {
     }
 
     /**
+     * 在服务端主线程验证型号配置的点射节奏：连打段每 tick 请求开火，停火段只投瞄准点，一轮走完重新起手。
+     * <p>
+     * 节奏长度全部读自型号静态属性，用例不固定任何调校数值；内容作者改配置时这里跟随变化。
+     * 停火段仍要断言瞄准点在更新，否则"停火"就变成了"松手不管"，炮塔不会在间歇里继续收敛。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 400)
+    public static void burstRhythmAlternatesFireAndPause(GameTestHelper helper) {
+        Fixture fixture = createFixture(helper, BURST_MODEL);
+        AiGunnerSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
+        int burstTicks = model.getBurstTicks();
+        int pauseTicks = model.getBurstPauseTicks();
+        helper.assertTrue(burstTicks > 0,
+                "夹具型号 " + BURST_MODEL + " 应配置点射节奏（burst_ticks > 0），否则本用例没有可断言的连打段");
+        Vec3 origin = position(fixture.host());
+        for (int dx = 1; dx <= 5; dx++) {
+            helper.getLevel().setBlockAndUpdate(
+                    BlockPos.containing(origin.x + dx, origin.y, origin.z), Blocks.AIR.defaultBlockState());
+        }
+        Mob cow = addMob(helper, EntityType.COW, origin.add(5, 0, 0));
+        // 关掉 AI 让目标停在原地：本用例只验证节奏，视线与距离必须整段保持成立。
+        cow.setNoAi(true);
+        try {
+            for (int tick = 0; tick < burstTicks + pauseTicks; tick++) {
+                fixture.ai().onTick();
+                boolean expectedFiring = tick < burstTicks;
+                assertAim(helper, fixture.weapon(), fixture.ai(), cow, expectedFiring,
+                        "点射第 " + tick + " tick 的扳机位应为 " + expectedFiring);
+            }
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
+                    "一轮连打与停火走完后应从第一轮连打重新起手");
+            helper.succeed();
+        } finally {
+            cow.discard();
+            fixture.vehicle().onRemoveFromLevel();
+        }
+    }
+
+    /**
      * 在服务端主线程给现有炮塔接入无人炮手，复用其座椅和武器控制器。
      *
      * @param helper 提供场地位置及服务端世界的测试助手
      * @return 用于选敌和信号断言的装配体；调用者负责清理
      */
     private static Fixture createFixture(GameTestHelper helper) {
+        return createFixture(helper, DEFAULT_MODEL);
+    }
+
+    /**
+     * 在服务端主线程给现有炮塔接入指定型号的无人炮手。
+     *
+     * @param helper 提供场地位置及服务端世界的测试助手
+     * @param modelName 已登记的无人炮手静态型号 ID
+     * @return 用于选敌和信号断言的装配体；调用者负责清理
+     */
+    private static Fixture createFixture(GameTestHelper helper, String modelName) {
         var type = PartDefinitions.regular(false).get(ResourceLocation.parse("t90a:t90a_turret"));
         RegularPart part = PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
         SubPart turret = part.subParts.get("sub_part.machine_max.main");
         AiGunnerSubsystemAttr attr = new AiGunnerSubsystemAttr(
-                ResourceLocation.parse("machine_max:basic_ai_gunner"),
+                ResourceLocation.parse(modelName),
                 Map.of(AiGunnerSubsystem.CONTROL_CHANNEL, List.of(CONTROLLER_NAME)));
         AiGunnerSubsystem ai = new AiGunnerSubsystem(turret, "subsystem.machine_max.ai_gunner", attr);
         turret.installSubsystem("subsystem.machine_max.ai_gunner", ai);
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
         WeaponControllerSubsystem weapon = (WeaponControllerSubsystem) turret.findOwnSubsystem(CONTROLLER_NAME);
         SeatSubsystem seat = (SeatSubsystem) turret.findOwnSubsystem("subsystem.machine_max.gunner_seat");
-        return new Fixture(vehicle, turret, ai, weapon, seat);
+        return new Fixture(vehicle, turret, ai, weapon, seat, attr);
     }
 
     /**
@@ -292,8 +350,8 @@ public final class AiGunnerGameTest {
      * @param position 出生点的世界坐标（格）
      * @return 已加入测试世界的活物；创建或加入失败时触发断言
      */
-    private static LivingEntity addMob(GameTestHelper helper, EntityType<? extends LivingEntity> type, Vec3 position) {
-        LivingEntity mob = type.create(helper.getLevel());
+    private static Mob addMob(GameTestHelper helper, EntityType<? extends Mob> type, Vec3 position) {
+        Mob mob = type.create(helper.getLevel());
         helper.assertTrue(mob != null, "测试活物应能创建");
         mob.moveTo(position.x, position.y, position.z, 0, 0);
         helper.assertTrue(helper.getLevel().addFreshEntity(mob), "测试活物应成功加入测试世界");
@@ -336,7 +394,7 @@ public final class AiGunnerGameTest {
         AimInputSignal aim = (AimInputSignal) signal;
         helper.assertTrue(aim.aimPoint.distanceToSqr(target.point(1)) < 1.0e-6,
                 message + "（瞄准点应取实体包围盒中心）");
-        helper.assertTrue(aim.firing == expectedFiring, message + "（扳机位随目标存在与否取真/假）");
+        helper.assertTrue(aim.firing == expectedFiring, message + "（扳机位应等于期望值）");
     }
 
     /**
@@ -353,6 +411,6 @@ public final class AiGunnerGameTest {
     }
 
     private record Fixture(VehicleCore vehicle, SubPart host, AiGunnerSubsystem ai,
-                           WeaponControllerSubsystem weapon, SeatSubsystem seat) {
+                           WeaponControllerSubsystem weapon, SeatSubsystem seat, AiGunnerSubsystemAttr attr) {
     }
 }
