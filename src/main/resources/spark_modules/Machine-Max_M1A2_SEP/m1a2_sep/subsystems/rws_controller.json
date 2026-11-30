@@ -6,10 +6,13 @@
   "aim_tolerance_deg": 5,
   //武器站：车长的副武器线是 M1A2 的用法，主武器线留给装在民用车上的驾驶员——
   //民用车没有主炮，`crew_any_control` 就归这台站。主武器类目排在副武器之前：同一来源同时按两个键时按主键执行。
+  //`crew_driver_control` 排在最后：驾驶员一边开车一边能带住这台站，但别的操作者（副驾的
+  //`crew_any_control`、车长的 `crew_commander_*`）在同一越级量下都排在它前面。
   "control_inputs": [
     "crew_commander_control",
     "crew_any_control",
     "crew_commander_secondary_control",
-    "crew_any_secondary_control"
+    "crew_any_secondary_control",
+    "crew_driver_control"
   ]
 }
