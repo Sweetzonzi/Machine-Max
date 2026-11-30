@@ -3,7 +3,7 @@ package io.github.sweetzonzi.machine_max.common.command
 import cn.solarmoon.spark_core.command.BaseCommand
 import com.mojang.brigadier.arguments.BoolArgumentType
 import com.mojang.brigadier.context.CommandContext
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.AiGunnerSubsystem
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem
 import net.minecraft.commands.CommandBuildContext
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
@@ -39,7 +39,7 @@ class AiCommand : BaseCommand("ai", 4) {
      * @return 命令成功时返回 1
      */
     private fun showCreativePlayerHostility(ctx: CommandContext<CommandSourceStack>): Int {
-        val enabled = AiGunnerSubsystem.areCreativePlayersHostile()
+        val enabled = BasicAiSubsystem.areCreativePlayersHostile()
         ctx.source.sendSuccess(
             { Component.literal("AI hostility toward creative-mode players: ${if (enabled) "enabled" else "disabled"}.") },
             false
@@ -55,7 +55,7 @@ class AiCommand : BaseCommand("ai", 4) {
      */
     private fun setCreativePlayerHostility(ctx: CommandContext<CommandSourceStack>): Int {
         val enabled = BoolArgumentType.getBool(ctx, "enabled")
-        AiGunnerSubsystem.setCreativePlayersHostile(enabled)
+        BasicAiSubsystem.setCreativePlayersHostile(enabled)
         ctx.source.sendSuccess(
             { Component.literal("AI hostility toward creative-mode players ${if (enabled) "enabled" else "disabled"}.") },
             false

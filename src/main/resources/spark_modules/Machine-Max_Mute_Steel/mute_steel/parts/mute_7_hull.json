@@ -117,12 +117,14 @@
         },
         "subsystems": {
           "subsystem.mute_steel.ai_core": {
-            "type": "machine_max:ai_gunner",
+            "type": "machine_max:basic_ai",
             "definition": "mute_steel:standard_ai_gunner",
-            "control_outputs": {
-              "crew_gunner_control": [
-                "connector.machine_max.hull_turret_axis"
-              ]
+            "outputs": {
+              "aim": {
+                "crew_gunner_control": [
+                  "connector.machine_max.hull_turret_axis"
+                ]
+              }
             }
           },
           "subsystem.machine_max.right_front_wheel": {

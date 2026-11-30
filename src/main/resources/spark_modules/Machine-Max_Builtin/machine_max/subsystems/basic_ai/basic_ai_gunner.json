@@ -1,8 +1,10 @@
 {
   "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
-  "type": "machine_max:ai_gunner",
+  "type": "machine_max:basic_ai",
   "basic_durability": 20,
   "pass_damage": false,
-  "scan_range": 32.0,
-  "scan_interval_ticks": 5
+  "observe": {
+    "scan_range": 32.0,
+    "scan_interval_ticks": 5
+  }
 }

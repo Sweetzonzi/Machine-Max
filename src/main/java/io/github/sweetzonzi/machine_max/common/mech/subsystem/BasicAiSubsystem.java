@@ -3,8 +3,8 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AiGunnerSubsystemAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AiGunnerSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -27,23 +27,30 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 无人炮手子系统：在本端主线程按扫描距离选择最近的可见活物，并向火控持续输出瞄准点与开火请求。
+ * basic_ai 子系统：在本端主线程按扫描距离选择最近的可见活物，并向声明过的输出频道持续投递瞄准点与开火请求。
+ * <p>
+ * 它是 AI 类型里最简的一档：只有探测（{@code observe}）、交战条件（{@code decide.engage_range}）
+ * 与火力分配（{@code decide.fire_allocation}），不含提前量、火控解算、驾驶与协同。一台 AI 是什么角色由
+ * 内容侧的实例名与 {@code outputs} 接线表达，类型本身不带角色键；同一份型号接上瞄准族就是炮手，
+ * 将来接上驾驶族就是驾驶员。
  * <p>
  * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。候选是一切可见的
  * {@link LivingEntity}，不区分玩家、生物与阵营，用于 PvE 靶车。
  * <p>
+ * 发现、保持与开火是三层距离：目标按扫描半径发现并保持，进到交战距离以内才请求开火。交战门外的目标
+ * 照样每 tick 收到瞄准点（扳机位为假），炮塔因此一路跟瞄、等目标进到门内再打；走出交战门只会松开扳机，
+ * 不会丢目标——保持距离由扫描半径决定，拿交战距离去卡会让目标在重扫与丢弃之间抖。
+ * <p>
  * 瞄准点每 tick 都投递，扳机位按型号的点射节奏取值（见 {@link #advanceBurst()}）：停火段炮塔也继续跟随瞄准点，
  * 因此两轮之间的间歇不是"松手不管"，而是让机构在下一轮起手前收敛到目标上。
  */
-public final class AiGunnerSubsystem extends BasicSubsystem {
+public final class BasicAiSubsystem extends BasicSubsystem {
 
-    /** 本炮手向火控输出的唯一频道：一条复合信号同时表达瞄准点与扳机。 */
-    public static final String CONTROL_CHANNEL = "crew_gunner_control";
     private static final EntityDataAccessor<Boolean> DATA_CREATIVE_HOSTILE =
-            SynchedEntityData.defineId(AiGunnerSubsystem.class, EntityDataSerializers.BOOLEAN);
+            SynchedEntityData.defineId(BasicAiSubsystem.class, EntityDataSerializers.BOOLEAN);
     private static volatile boolean creativePlayersAreHostile;
 
-    private final AiGunnerSubsystemAttr aiAttr;
+    private final BasicAiSubsystemAttr aiAttr;
     @Nullable
     private EntityTarget currentTarget;
     private int ticksUntilScan;
@@ -52,13 +59,13 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     private int burstElapsedTicks;
 
     /**
-     * 为宿主构造一个尚未选定目标的无人炮手。
+     * 为宿主构造一个尚未选定目标的 basic_ai。
      *
      * @param owner 安装此子系统的宿主
      * @param name 子系统名称，也是信号寻址名
-     * @param attr 型号参数与火控输出接线
+     * @param attr 型号参数与输出接线
      */
-    public AiGunnerSubsystem(ISubsystemHost owner, String name, AiGunnerSubsystemAttr attr) {
+    public BasicAiSubsystem(ISubsystemHost owner, String name, BasicAiSubsystemAttr attr) {
         super(owner, name, attr);
         this.aiAttr = attr;
     }
@@ -73,7 +80,7 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在服务端主线程修改运行期调试开关。各炮手在业务 tick 中将其写入同步状态。
+     * 在服务端主线程修改运行期调试开关。各 AI 在业务 tick 中将其写入同步状态。
      *
      * @param hostile 是否允许选择创造模式玩家；不影响旁观者过滤
      */
@@ -93,7 +100,7 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在本端主线程维持或重选目标，并更新本地瞄准与开火输入。
+     * 在本端主线程维持或重选目标，并向全部已声明的瞄准频道更新输入。
      * 服务端负责发布调试开关，客户端读取同步到的值。
      */
     @Override
@@ -127,10 +134,17 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
         }
 
         EntityTarget target = currentTarget;
-        // 一条信号同时给出瞄准点与扳机位：火控读到的归属者就是本炮手自己，
+        Vec3 aimPoint = target.point(1);
+        // 交战门只看距离，不看目标类别；门外的目标照样跟瞄，只是不请求开火。
+        float engageRange = aiAttr.getStaticAttribute().getEngageRange();
+        boolean engaging = aimPoint.distanceToSqr(origin) <= (double) engageRange * engageRange;
+        // 一条信号同时给出瞄准点与扳机位：火控读到的归属者就是本 AI 自己，
         // 不存在"瞄着 A 点、扳机却来自另一个来源"的形态。
-        sendSignalToAllTargets(CONTROL_CHANNEL,
-                new AimInputSignal(target.point(1), Vec2.ZERO, AimTargetState.Mode.WORLD, advanceBurst(), 0));
+        AimInputSignal aim = new AimInputSignal(
+                aimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0);
+        for (String channel : aiAttr.getOutputs().aim().keySet()) {
+            sendSignalToAllTargets(channel, aim);
+        }
         hasPublishedControls = true;
         // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的炮塔不会响应伺服。
         getSubPart().getPart().assembly.activatePhysics();
@@ -146,7 +160,7 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程停用回调：清空目标并撤销本炮手的火控输入。
+     * 主线程停用回调：清空目标并撤销本 AI 的火控输入。
      */
     @Override
     public void onDisabled() {
@@ -155,7 +169,7 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程摧毁回调：清空目标并撤销本炮手的火控输入。
+     * 主线程摧毁回调：清空目标并撤销本 AI 的火控输入。
      */
     @Override
     public void onDestroyed() {
@@ -164,7 +178,7 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程拆离回调：在拆除信号接线前撤销本炮手的输入并释放目标引用。
+     * 主线程拆离回调：在拆除信号接线前撤销本 AI 的输入并释放目标引用。
      */
     @Override
     public void onDetach() {
@@ -173,13 +187,13 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 提供本炮手的信号接线声明，供主线程解析接收者。
+     * 提供本 AI 的信号接线声明，供主线程解析接收者。
      *
-     * @return 瞄准与开火频道到目标地址列表的映射；未接线时为空
+     * @return 瞄准频道到目标地址列表的映射；未接线时为空
      */
     @Override
     public Map<String, List<String>> getTargetNames() {
-        return aiAttr.getControlOutputTargets();
+        return aiAttr.getOutputs().aim();
     }
 
     /**
@@ -268,11 +282,14 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
      * 「连打 {@code burst_ticks} → 停火 {@code burst_pause_ticks}」循环，停火段也每 tick 投递瞄准点，
      * 炮塔在间歇里继续收敛，下一轮起手就压在目标上。停火段也让发射器的扳机走一次释放，
      * 循环音效与炮口特效因此按现有停火路径收尾，不需要额外的发射器状态。
+     * <p>
+     * 只在交战门内调用：门外的 tick 不推进相位，于是目标从门外进到门内时从第一轮连打起手，
+     * 出出进进也不会因为重置相位而每次都白拿一轮连打。
      *
      * @return 本 tick 是否请求开火
      */
     private boolean advanceBurst() {
-        AiGunnerSubsystemStaticAttr model = aiAttr.getStaticAttribute();
+        BasicAiSubsystemStaticAttr model = aiAttr.getStaticAttribute();
         int burstTicks = model.getBurstTicks();
         if (burstTicks <= 0) return true;
         boolean firing = burstElapsedTicks < burstTicks;
@@ -304,7 +321,7 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在主线程丢弃目标、重置扫描计时并撤销本炮手曾发出的输入。
+     * 在主线程丢弃目标、重置扫描计时并撤销本 AI 曾发出的输入。
      */
     private void resetTargeting() {
         dropTarget();
@@ -312,13 +329,15 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在主线程清空本炮手的控制槽位，只写本发送者的槽位。<br>
+     * 在主线程清空本 AI 的控制槽位，只写本发送者在各已声明瞄准频道上的槽位。<br>
      * 写 {@link EmptySignal} 而不是带 {@code firing=false} 的信号：没有目标时炮塔也不该继续跟随
      * 上一个目标点，槽位置空后火控这一路就回到"没有来源"。
      */
     private void clearPublishedControls() {
         if (!hasPublishedControls) return;
-        sendSignalToAllTargets(CONTROL_CHANNEL, EmptySignal.INSTANCE);
+        for (String channel : aiAttr.getOutputs().aim().keySet()) {
+            sendSignalToAllTargets(channel, EmptySignal.INSTANCE);
+        }
         hasPublishedControls = false;
     }
 }

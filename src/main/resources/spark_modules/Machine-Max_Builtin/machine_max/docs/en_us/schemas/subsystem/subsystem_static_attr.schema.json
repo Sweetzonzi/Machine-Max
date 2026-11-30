@@ -11,7 +11,7 @@
         {
           "enum": [
           "machine_max:basic",
-          "machine_max:ai_gunner",
+          "machine_max:basic_ai",
           "machine_max:seat",
           "machine_max:item_storage",
           "machine_max:engine",
@@ -55,12 +55,12 @@
       "if": {
         "properties": {
           "type": {
-            "const": "machine_max:ai_gunner"
+            "const": "machine_max:basic_ai"
           }
         }
       },
       "then": {
-        "$ref": "static/ai_gunner_static_attr.schema.json"
+        "$ref": "static/basic_ai_static_attr.schema.json"
       }
     },
     {

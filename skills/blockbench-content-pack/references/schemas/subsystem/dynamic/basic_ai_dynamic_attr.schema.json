@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/basic_ai_dynamic_attr.json",
+  "title": "基础AI子系统动态属性",
+  "description": "基础AI的运行时接线配置：指定型号，并按信号族声明这台AI输出什么。输出按信号族分组而不是按岗位分组，同一份型号接上哪一族就做哪件事。",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "machine_max:basic_ai",
+      "description": "子系统类型，必须为'machine_max:basic_ai'。"
+    },
+    "definition": {
+      "type": "string",
+      "description": "子系统型号的资源地址，指向对应的子系统静态属性定义文件。"
+    },
+    "outputs": {
+      "type": "object",
+      "properties": {
+        "aim": {
+          "allOf": [
+            { "$ref": "../base/signal_targets.json" }
+          ],
+          "default": {},
+          "description": "瞄准族：AI 输出频道及目标列表。一条 crew_gunner_control 同时承载瞄准点与扳机位：有目标时每 tick 写一条带扳机的复合信号，失去目标后把槽位写成空信号。"
+        }
+      },
+      "additionalProperties": false,
+      "default": {},
+      "description": "按信号族分组的输出接线。本版只接受 aim；驾驶族 move 与常规输入族 regular 在同一个块上扩展字段。"
+    }
+  },
+  "required": ["type", "definition"],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:basic_ai",
+      "definition": "machine_max:basic_ai_gunner",
+      "outputs": {
+        "aim": {
+          "crew_gunner_control": ["subsystem.machine_max.main_controller"]
+        }
+      }
+    }
+  ]
+}

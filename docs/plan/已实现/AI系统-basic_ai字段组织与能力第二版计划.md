@@ -1,7 +1,7 @@
 # Machine-Max AI 系统：basic_ai 字段组织与能力第二版计划
 
-> **状态**：计划中，未实施。本版只做类型改名与字段分块，行为不变；火控解算、提前量、驾驶与组网协同不在本版，设计见 [AI系统-无人炮手总体设计备忘](AI系统-无人炮手总体设计备忘.md) §6.3 / §7.2。
-> **定位**：承接首版 `ai_gunner`；首版记录见 [AI系统-敌对无人炮手首版实现计划](AI系统-敌对无人炮手首版实现计划.md)。
+> **状态**：已实现（2026-12-01）。类型 `machine_max:basic_ai`、型号字段 `observe` / `decide.engage_range` / `decide.fire_allocation`、安装侧 `outputs.aim` 均已进入代码；`engage_range` 缺省等于扫描半径，因此缺省行为与分块前一致。火控解算、提前量、驾驶与组网协同不在本版，设计见 [AI系统-无人炮手总体设计备忘](../计划中/AI系统-无人炮手总体设计备忘.md) §6.3 / §7.2 / §7.4。
+> **定位**：承接首版 `ai_gunner`；首版记录见 [AI系统-敌对无人炮手首版实现计划](../计划中/AI系统-敌对无人炮手首版实现计划.md)。
 >
 > 源码路径均相对 Machine-Max 仓库根目录。实现时先核对当前分支的签名与生命周期；不要为匹配本计划重构无关控制器、信号、弹道或载具代码。
 
@@ -9,14 +9,14 @@
 
 ## 一、目标与完成定义
 
-把 `machine_max:ai_gunner` 改名为 `machine_max:basic_ai`，并把型号字段按 OODA 分块为 `observe` 与 `decide.fire_allocation`，安装侧接线使用 `outputs.aim`。行为与首版一致：双端扫描、最近可见目标保持、点射节奏、向火控投递瞄准点与扳机位。
+把 `machine_max:ai_gunner` 改名为 `machine_max:basic_ai`，并把型号字段按 OODA 分块为 `observe` 与 `decide`（`engage_range` 与 `fire_allocation`），安装侧接线使用 `outputs.aim`。缺省行为与首版一致：双端扫描、最近可见目标保持、点射节奏、向火控投递瞄准点与扳机位；写出 `decide.engage_range` 后，交战距离外的目标只跟瞄、不请求开火。
 
 交付完成须同时满足：
 
 1. 类型 ID、类名、属性类、型号 JSON 的 `type`、内容引用、schema 与测试名称改为 `basic_ai`；旧 ID `machine_max:ai_gunner` 不再被接受，型号 ID 保持。
-2. 型号 JSON 使用 `observe` / `decide.fire_allocation`；安装 JSON 使用 `outputs.aim`；`control_outputs` 与平铺的 `scan_range` / `burst_ticks` / `burst_pause_ticks` 不再出现。
+2. 型号 JSON 使用 `observe` / `decide.engage_range` / `decide.fire_allocation`；安装 JSON 使用 `outputs.aim`；`control_outputs` 与平铺的 `scan_range` / `burst_ticks` / `burst_pause_ticks` 不再出现。
 3. 子系统按 `outputs.aim` 声明的频道投递与清理，不在代码里固定频道名。
-4. 行为不变：扫描范围、间隔、目标选择与保持、点射节奏、空信号释放与 `activatePhysics()` 唤醒与首版一致。
+4. 缺省行为不变：扫描范围、间隔、目标选择与保持、点射节奏、空信号释放与 `activatePhysics()` 唤醒与首版一致；`decide.engage_range` 缺省等于扫描半径，只有显式配小时才在门外只跟瞄不开火。
 5. `test`、`checkSchemas`、`checkContent`、`runGameTestServer` 通过；已知无关失败单独记录。
 
 ## 二、硬边界
@@ -24,13 +24,13 @@
 | 项目 | 本版行为 |
 | --- | --- |
 | 类型 | 只把 `ai_gunner` 改名为 `basic_ai`，不新增类型 |
-| 字段 | 只把已有旋钮移入 `observe` / `decide.fire_allocation`；不新增 `orient` / `act` / `target_priority` / `coordination` / `navigation` |
+| 字段 | 把已有旋钮移入 `observe` / `decide.fire_allocation`，另新增一项交战距离 `decide.engage_range`；不新增 `orient` / `act` / `target_priority` / `coordination` / `navigation` |
 | 提前量 | 不实现；`act` 块不建；瞄准点仍是目标当前点 |
 | 火控解算 | 不实现；不新增 Target / Reading 输入 |
 | 驾驶与协同 | 不实现 |
 | 角色键 | 不引入；炮手／驾驶员只是实例名与显示名 |
 | 状态机与行为树 | 不实现；不为它们抽公共基类 |
-| 行为 | 不改选敌、节奏、容差门与发射器 |
+| 行为 | 选敌、节奏、容差门与发射器不改；交战门只改扳机位 |
 | 存档 | 不迁移；类型与型号不进存档，实例名不变 |
 | 兼容 | 旧内容里的 `machine_max:ai_gunner` 不再被接受；第一方内容同批更新，仓库内没有第三方内容包 |
 
@@ -49,6 +49,7 @@
     "scan_interval_ticks": 5
   },
   "decide": {
+    "engage_range": 20.0,
     "fire_allocation": {
       "burst_ticks": 13,
       "burst_pause_ticks": 30
@@ -57,7 +58,7 @@
 }
 ```
 
-`decide` 可整块缺省，缺省即持续射击；`burst_ticks` / `burst_pause_ticks` 的默认值与首版一致（都为 0）。
+`decide` 可整块缺省，缺省即发现即开火（交战门等于扫描半径）且持续射击；`burst_ticks` / `burst_pause_ticks` 的默认值与首版一致（都为 0）。`engage_range` 缺省或写 0 表示跟随 `observe.scan_range`；写正数时解码期要求不大于扫描半径，大于时按内容错误拒绝——那段区间里不会出现目标。
 
 ### 3.2 安装（动态）
 
@@ -105,15 +106,17 @@
 ### 4.2 静态属性
 
 - `ObserveAttr(scanRange, scanIntervalTicks)`：沿用现有校验（有限正数、≤4096；1..1200）。
+- `DecideAttr(float engageRange, FireAllocationAttr fireAllocation)`：`engage_range` 接受 0（跟随扫描半径）与有限正数至 4096；`DecideAttr` 可缺省，缺省时交战门取 0、点射各项取 0。
 - `FireAllocationAttr(burstTicks, burstPauseTicks)`：沿用 0..1200 校验。
-- `DecideAttr(FireAllocationAttr fireAllocation)`；`DecideAttr` 可缺省。
+- 跨块校验挂在型号属性的 `MapCodec.validate` 上：`engage_range` 大于 0 时不得大于 `observe.scan_range`，失败按内容错误拒绝。
 - `BasicAiSubsystemStaticAttr` 组合 `BasicAttr` + `ObserveAttr` + `DecideAttr` + `BasicSoundAttr`。用嵌套 `MapCodec`，不建 codec 框架。
-- 在静态属性上保留便捷 getter（`getScanRange()`、`getScanIntervalTicks()`、`getBurstTicks()`、`getBurstPauseTicks()`），内部委托给嵌套 record；子系统的读取点因此不用全改。
+- 在静态属性上保留便捷 getter（`getScanRange()`、`getScanIntervalTicks()`、`getEngageRange()`、`getBurstTicks()`、`getBurstPauseTicks()`），内部委托给嵌套 record；`getEngageRange()` 负责把 0 解析成扫描半径，子系统因此只读到一个确定距离。
 
 ### 4.3 子系统
 
 - 只改名与字段路径；扫描、选敌、保持、点射、释放与 `activatePhysics()` 逻辑不变。
 - `getTargetNames()` 返回 `attr.getOutputs().aim()`；投递与清理都遍历这张表。
+- 交战门在读到的距离上判一次：门外把扳机位置假、瞄准点照发，并跳过点射相位推进；保持与选敌仍用扫描半径。
 - Javadoc 只写 `basic_ai` 与新的字段路径。
 
 ## 五、内容与 schema
@@ -126,10 +129,11 @@
 
 ## 六、测试
 
-- `AiGunnerGameTest` 改名为 `BasicAiGameTest`，batch 改独立名称（建议 `mmBasicAi`）。
-- 现有 7 条用例按新字段构造属性；`CONTROL_CHANNEL` 常量改成本地 `crew_gunner_control`，断言仍走火控的输入槽。
-- 不新增行为用例：本版行为不变。信号投递与清理由现有用例覆盖；`outputs.aim` 的表内容可在夹具里断言。
-- 基线失败：`captureforcepullsonlyinsiderange` 与 `ae86publishescabinfeedback` 是已知无关失败；复跑时先确认基线，不顺手改绿。
+- `AiGunnerGameTest` 改名为 `BasicAiGameTest`，batch 用独立名称 `mmBasicAi`。
+- 改名时已存在的 8 条用例按新字段构造属性；`CONTROL_CHANNEL` 常量改成本地 `crew_gunner_control`，断言仍走火控的输入槽。
+- 新增一条行为用例固定交战距离门：目标在扫描半径内、交战距离外时仍有瞄准点而扳机位为假，进到门内即请求开火。用例的两个距离都读自型号静态属性，并先断言该型号确实把 `engage_range` 配在 `scan_range` 以内，不固定任何调校数值。
+- 信号投递与清理由现有用例覆盖；`outputs.aim` 的表内容在夹具里断言。
+- 全量 `runGameTestServer` 覆盖本批次：`mmBasicAi` 与其余用例同批通过。
 
 ## 七、迁移与兼容
 
@@ -143,9 +147,9 @@
 ### P0：改名与字段分块
 
 - 类型登记、类名、属性类、GameTest、命令、内容 JSON 全部改名为 `basic_ai`。
-- 静态属性拆 `observe` / `decide.fire_allocation`；安装属性改 `outputs.aim`。
+- 静态属性拆 `observe` / `decide`（`engage_range`、`fire_allocation`）；安装属性改 `outputs.aim`。
 - schema 改名与枚举更新，跑 `syncSchemas`。
-- 行为不变，7 条 GameTest 通过。
+- 缺省行为不变，GameTest 通过。
 
 ### P1：去掉硬编码频道
 
@@ -155,7 +159,7 @@
 ### P2：文档与全量回归
 
 - 更新备忘录 §6.3 / §7.2 的实施状态、`docs/plan/README.md` 索引与首版计划的状态行。
-- 跑 `test`、`checkSchemas`、`checkContent`、`runGameTestServer`；记录已知失败。
+- 跑 `test`、`checkSchemas`、`checkContent`、`runGameTestServer`；记录结果与已知失败。
 
 ## 九、验证命令
 
@@ -168,7 +172,8 @@
 
 ## 十、范围外与后续
 
-- 火控解算、`act.aim` 提前量档位、Target / Reading 输入、驾驶与导航、组网协同、状态机与行为树：均不在本版，设计见总体设计备忘 §6.3 / §7.2。
+- 火控解算、`act.aim` 提前量档位、Target / Reading 输入、驾驶与导航、组网协同、状态机与行为树：均不在本版，设计见总体设计备忘 §6.3 / §7.2 / §7.4。
+- 交战距离门 `decide.engage_range` 在本版交付；按目标类别分档的交战距离、最小交战距离、从武器弹道档案自动取有效射程不在本版，理由见备忘录 §7.4。
 - 本版只建立“类型改名 + 字段分块”的地基；后续能力按备忘录的能力表逐项加字段，不提前建空块。
 
 ## 修订记录
@@ -176,3 +181,5 @@
 | 版本 | 日期 | 内容 |
 | --- | --- | --- |
 | v1 | 2026-12-01 | 初版：`ai_gunner` → `basic_ai` 改名、型号字段移入 `observe` / `decide.fire_allocation`、安装侧 `outputs.aim`，行为不变；火控解算与提前量只引用备忘录。 |
+| v2 | 2026-12-01 | 实现完成：类型登记改为 `machine_max:basic_ai`，`BasicAiSubsystem` / `BasicAiSubsystemAttr` / `BasicAiSubsystemStaticAttr` / `BasicAiGameTest` 随之改名；静态属性按 `observe` / `decide.fire_allocation` 分块（嵌套块用 `Codec`，外层仍是 `MapCodec`），安装属性改 `outputs.aim` 并删除 `CONTROL_CHANNEL`，投递与清理遍历该表；两份型号 JSON、`mute_7_hull` 接线、四份 schema 与 `syncSchemas` 副本同批更新；`test`、`checkSchemas`、`checkContent` 通过，`runGameTestServer` 143 项全绿（`mmBasicAi` 8 项）。 |
+| v3 | 2026-12-01 | 增补交战距离门：`decide.engage_range`（缺省等于扫描半径、解码期要求不大于扫描半径、门外只跟瞄且不推进点射相位）进入代码，`mute_steel:standard_ai_gunner` 配 20/32 作为样例；schema、备忘录 §6.3 / 新 §7.4 与 GameTest 同批更新，新增 `tracksTargetOutsideEngageRangeWithoutFiring`。 |

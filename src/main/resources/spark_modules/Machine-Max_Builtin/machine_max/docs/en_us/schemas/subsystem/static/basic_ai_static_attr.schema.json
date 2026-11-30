@@ -1,0 +1,125 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/static/basic_ai_static_attr.json",
+  "title": "Basic AI Subsystem Static Attributes",
+  "description": "Durability, observe block, and decide block for a basic AI. The observe block gives the search range and rescan interval; the decide block gives the engage range and fire allocation during an engagement. Every visible living entity in range can become a target; invisible targets are not detectable. Fields are grouped by OODA stage: the block a field sits in says which stage it belongs to, not which role the AI plays.",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema reference path, used for editor suggestions and validation",
+      "default": "../../docs/en_us/schemas/subsystem/subsystem_static_attr.schema.json"
+    },
+    "type": {
+      "type": "string",
+      "const": "machine_max:basic_ai",
+      "description": "Subsystem type, must be 'machine_max:basic_ai'."
+    },
+    "basic_durability": {
+      "type": "number",
+      "minimum": 0,
+      "default": 20.0,
+      "description": "Basic durability. The subsystem is disabled at 0 and recovers at 30% durability."
+    },
+    "pass_damage": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether damage is passed to the subsystem holder."
+    },
+    "limit_damage": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether transferred damage is capped by the subsystem's remaining durability."
+    },
+    "hidden": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether to hide this subsystem from HUD and similar displays."
+    },
+    "observe": {
+      "type": "object",
+      "properties": {
+        "scan_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4096,
+          "description": "Maximum detection distance to living targets, in blocks. It decides whether a target can be found and whether it is still held; the distance at which fire is requested is given by decide.engage_range instead."
+        },
+        "scan_interval_ticks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1200,
+          "default": 5,
+          "description": "Interval in game ticks for searching for a new target when none is held. The current target is still validated every tick."
+        }
+      },
+      "required": ["scan_range"],
+      "additionalProperties": false,
+      "description": "Observe block: how far to look and how often to rescan."
+    },
+    "decide": {
+      "type": "object",
+      "properties": {
+        "engage_range": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4096,
+          "default": 0,
+          "description": "Fire is requested only within this distance in blocks; 0 means the same as observe.scan_range (fire as soon as a target is found). Must not exceed scan_range. Targets outside the engage range are still held and still receive an aim point every tick; only the trigger bit is false."
+        },
+        "fire_allocation": {
+          "type": "object",
+          "properties": {
+            "burst_ticks": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1200,
+              "default": 0,
+              "description": "Game ticks each burst lasts while a target is held; 0 means sustained fire."
+            },
+            "burst_pause_ticks": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1200,
+              "default": 0,
+              "description": "Game ticks of cease-fire between two bursts; 0 means no pause. Has no effect when burst_ticks is 0. The aim point is still delivered every tick during the pause."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Fire allocation: splits an engagement into burst and pause segments."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Decide block: may be omitted entirely, which means fire as soon as a target is found and sustained fire."
+    },
+    "sounds": {
+      "type": "object",
+      "properties": {
+        "on_deactivate": { "$ref": "../../base/sound_event.schema.json" },
+        "on_destroyed": { "$ref": "../../base/sound_event.schema.json" },
+        "on_activate": { "$ref": "../../base/sound_event.schema.json" }
+      },
+      "additionalProperties": false,
+      "description": "Basic subsystem sound configuration."
+    }
+  },
+  "required": ["type", "observe"],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:basic_ai",
+      "basic_durability": 20,
+      "pass_damage": false,
+      "observe": {
+        "scan_range": 48,
+        "scan_interval_ticks": 5
+      },
+      "decide": {
+        "engage_range": 24,
+        "fire_allocation": {
+          "burst_ticks": 13,
+          "burst_pause_ticks": 30
+        }
+      }
+    }
+  ]
+}

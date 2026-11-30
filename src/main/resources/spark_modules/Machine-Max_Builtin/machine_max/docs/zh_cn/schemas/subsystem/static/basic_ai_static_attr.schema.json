@@ -1,0 +1,125 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/static/basic_ai_static_attr.json",
+  "title": "基础AI子系统静态属性",
+  "description": "基础AI的耐久、探测块与决策块。探测块给出搜索范围与重扫间隔；决策块给出开火距离与交战时的火力分配。搜索范围内可见的一切活物都可成为目标，隐身目标不可见。字段按OODA环节分块：字段落在哪个块只表达它属于哪个环节，不表达角色。",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema引用路径，用于编辑器智能提示和验证",
+      "default": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json"
+    },
+    "type": {
+      "type": "string",
+      "const": "machine_max:basic_ai",
+      "description": "子系统类型，必须为'machine_max:basic_ai'。"
+    },
+    "basic_durability": {
+      "type": "number",
+      "minimum": 0,
+      "default": 20.0,
+      "description": "子系统基础耐久度，降至0时会瘫痪，修复至30%耐久度时恢复功能。"
+    },
+    "pass_damage": {
+      "type": "boolean",
+      "default": true,
+      "description": "是否传递伤害至子系统持有者。"
+    },
+    "limit_damage": {
+      "type": "boolean",
+      "default": false,
+      "description": "是否将传递伤害限制为子系统剩余耐久度。"
+    },
+    "hidden": {
+      "type": "boolean",
+      "default": false,
+      "description": "是否在HUD等位置隐藏该子系统。"
+    },
+    "observe": {
+      "type": "object",
+      "properties": {
+        "scan_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4096,
+          "description": "活物目标的最大扫描距离，单位为方块。它决定能不能发现目标、以及还能不能跟住；请求开火的距离另由decide.engage_range给出。"
+        },
+        "scan_interval_ticks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1200,
+          "default": 5,
+          "description": "没有当前目标时搜索新目标的间隔，单位为游戏刻。当前目标仍会每刻检查有效性。"
+        }
+      },
+      "required": ["scan_range"],
+      "additionalProperties": false,
+      "description": "探测块：看多远、多久重扫一次。"
+    },
+    "decide": {
+      "type": "object",
+      "properties": {
+        "engage_range": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4096,
+          "default": 0,
+          "description": "进入该距离（方块）以内才请求开火，0表示与observe.scan_range相同（发现即可开火）。不得大于scan_range。交战门外的目标仍被保持并每刻收到瞄准点，只是扳机位为假。"
+        },
+        "fire_allocation": {
+          "type": "object",
+          "properties": {
+            "burst_ticks": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1200,
+              "default": 0,
+              "description": "有目标时每轮连打持续的游戏刻数，0表示持续射击。"
+            },
+            "burst_pause_ticks": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1200,
+              "default": 0,
+              "description": "两轮连打之间的停火游戏刻数，0表示不停火；burst_ticks为0时不生效。停火段仍每刻投递瞄准点。"
+            }
+          },
+          "additionalProperties": false,
+          "description": "火力分配：把一次交战切成连打段与停火段。"
+        }
+      },
+      "additionalProperties": false,
+      "description": "决策块：可整块省略，省略即发现即可开火并持续射击。"
+    },
+    "sounds": {
+      "type": "object",
+      "properties": {
+        "on_deactivate": { "$ref": "../../base/sound_event.schema.json" },
+        "on_destroyed": { "$ref": "../../base/sound_event.schema.json" },
+        "on_activate": { "$ref": "../../base/sound_event.schema.json" }
+      },
+      "additionalProperties": false,
+      "description": "子系统基本音效配置。"
+    }
+  },
+  "required": ["type", "observe"],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:basic_ai",
+      "basic_durability": 20,
+      "pass_damage": false,
+      "observe": {
+        "scan_range": 48,
+        "scan_interval_ticks": 5
+      },
+      "decide": {
+        "engage_range": 24,
+        "fire_allocation": {
+          "burst_ticks": 13,
+          "burst_pause_ticks": 30
+        }
+      }
+    }
+  ]
+}

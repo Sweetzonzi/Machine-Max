@@ -10,10 +10,10 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.AiGunnerSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AiGunnerSubsystemAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AiGunnerSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -38,24 +38,26 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 在真实服务端世界验证无人炮手的选敌、视线与火控信号接线。
+ * 在真实服务端世界验证 basic_ai 的选敌、视线与火控信号接线。
  */
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
-public final class AiGunnerGameTest {
+public final class BasicAiGameTest {
 
-    private static final String BATCH = "mmAiGunner";
+    private static final String BATCH = "mmBasicAi";
     private static final String TEMPLATE = "part_foundation";
     private static final String CONTROLLER_NAME = "subsystem.machine_max.main_controller";
-    /** 通用用例的型号：未配置点射节奏，扳机位因此恒为真。 */
+    /** 用例自己声明的瞄准频道：接线由夹具的 `outputs.aim` 给出，AI 不认频道名。 */
+    private static final String CONTROL_CHANNEL = "crew_gunner_control";
+    /** 通用用例的型号：未配置 `decide`，交战门等于扫描半径，扳机位恒为真。 */
     private static final String DEFAULT_MODEL = "machine_max:basic_ai_gunner";
-    /** 点射用例的型号：带 `burst_ticks` / `burst_pause_ticks` 的实战调校。 */
+    /** 点射与交战距离用例的型号：`decide` 带实战调校的交战距离、连打与停火。 */
     private static final String BURST_MODEL = "mute_steel:standard_ai_gunner";
 
     /**
      * 用例由框架调用静态入口，无需构造测试类。
      */
-    private AiGunnerGameTest() {
+    private BasicAiGameTest() {
     }
 
     /**
@@ -75,7 +77,7 @@ public final class AiGunnerGameTest {
                     "首轮扫描应选择最近的合格玩家");
             AimInputSignal seatAim = new AimInputSignal(origin.add(0, 0, 3), Vec2.ZERO,
                     AimTargetState.Mode.WORLD, true, 0);
-            fixture.seat().sendSignalToTarget(AiGunnerSubsystem.CONTROL_CHANNEL, fixture.weapon(), seatAim);
+            fixture.seat().sendSignalToTarget(CONTROL_CHANNEL, fixture.weapon(), seatAim);
 
             farther.moveTo(origin.x + 2, origin.y, origin.z, 0, 0);
             fixture.ai().onTick();
@@ -90,10 +92,10 @@ public final class AiGunnerGameTest {
 
             farther.discard();
             fixture.ai().onTick();
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.ai())
+            helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai())
                             == EmptySignal.INSTANCE,
                     "没有可用目标时撤销 AI 自己的控制输入");
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.seat()) == seatAim,
+            helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.seat()) == seatAim,
                     "清理 AI 的控制输入时不得覆盖座位发送者的槽位");
             helper.succeed();
         } finally {
@@ -115,7 +117,7 @@ public final class AiGunnerGameTest {
         Player outside = addPlayer(helper, GameType.SURVIVAL, origin.add(40, 0, 0));
         try {
             fixture.ai().onTick();
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.ai()) == null,
+            helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai()) == null,
                     "扫描距离以外的玩家不能成为目标，也不得触发开火");
             helper.succeed();
         } finally {
@@ -137,7 +139,7 @@ public final class AiGunnerGameTest {
         Player spectator = addPlayer(helper, GameType.SPECTATOR, origin.add(4, 0, 0));
         try {
             fixture.ai().onTick();
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.ai()) == null,
+            helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai()) == null,
                     "创造与旁观者玩家都不是首版敌对目标，也不得输出开火请求");
             helper.succeed();
         } finally {
@@ -158,7 +160,7 @@ public final class AiGunnerGameTest {
         Fixture fixture = createFixture(helper);
         Vec3 origin = position(fixture.host());
         Player creative = addPlayer(helper, GameType.CREATIVE, origin.add(3, 0, 0));
-        boolean previous = AiGunnerSubsystem.areCreativePlayersHostile();
+        boolean previous = BasicAiSubsystem.areCreativePlayersHostile();
         try {
             helper.getLevel().getServer().getCommands().performPrefixedCommand(
                     helper.getLevel().getServer().createCommandSourceStack().withLevel(helper.getLevel()),
@@ -167,14 +169,14 @@ public final class AiGunnerGameTest {
                     "mm ai hostile creative_players",
                     helper.getLevel().getServer().createCommandSourceStack().withLevel(helper.getLevel()));
             helper.assertTrue(queryResult > 0, "省略布尔参数时应能查询创造模式玩家敌对状态");
-            helper.assertTrue(AiGunnerSubsystem.areCreativePlayersHostile(),
+            helper.assertTrue(BasicAiSubsystem.areCreativePlayersHostile(),
                     "调试命令应开启创造模式玩家目标开关");
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), creative, true,
                     "调试开关启用后，创造模式玩家可以成为目标");
             helper.succeed();
         } finally {
-            AiGunnerSubsystem.setCreativePlayersHostile(previous);
+            BasicAiSubsystem.setCreativePlayersHostile(previous);
             creative.discard();
             fixture.vehicle().onRemoveFromLevel();
         }
@@ -195,7 +197,7 @@ public final class AiGunnerGameTest {
         helper.getLevel().setBlockAndUpdate(obstruction, Blocks.STONE.defaultBlockState());
         try {
             fixture.ai().onTick();
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.ai()) == null,
+            helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai()) == null,
                     "实体与扫描点之间有方块时不可发现");
             helper.succeed();
         } finally {
@@ -245,7 +247,7 @@ public final class AiGunnerGameTest {
         husk.setInvisible(true);
         try {
             fixture.ai().onTick();
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.ai()) == null,
+            helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai()) == null,
                     "隐身活物不可成为目标，也不得请求开火");
             helper.succeed();
         } finally {
@@ -265,11 +267,11 @@ public final class AiGunnerGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 400)
     public static void burstRhythmAlternatesFireAndPause(GameTestHelper helper) {
         Fixture fixture = createFixture(helper, BURST_MODEL);
-        AiGunnerSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
+        BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
         int burstTicks = model.getBurstTicks();
         int pauseTicks = model.getBurstPauseTicks();
         helper.assertTrue(burstTicks > 0,
-                "夹具型号 " + BURST_MODEL + " 应配置点射节奏（burst_ticks > 0），否则本用例没有可断言的连打段");
+                "夹具型号 " + BURST_MODEL + " 应配置点射节奏（decide.fire_allocation.burst_ticks > 0），否则本用例没有可断言的连打段");
         Vec3 origin = position(fixture.host());
         for (int dx = 1; dx <= 5; dx++) {
             helper.getLevel().setBlockAndUpdate(
@@ -296,7 +298,48 @@ public final class AiGunnerGameTest {
     }
 
     /**
-     * 在服务端主线程给现有炮塔接入无人炮手，复用其座椅和武器控制器。
+     * 在服务端主线程验证交战距离门：扫描半径内、交战距离外的目标只跟瞄不开火，进到门内才请求开火。
+     * <p>
+     * 两个距离都读自型号静态属性，用例不固定任何调校数值；内容作者改配置时这里跟随变化。
+     * 交战门外必须仍有瞄准点，否则"等待目标靠近"就变成了"没看见目标"。
+     * <p>
+     * 目标沿竖直方向摆放：这条轴上没有方块，视线天然通畅，用例因此不需要改动测试场地的地块——
+     * 横向挖通道会伸进相邻批次的场地，把别人的平台挖穿。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void tracksTargetOutsideEngageRangeWithoutFiring(GameTestHelper helper) {
+        Fixture fixture = createFixture(helper, BURST_MODEL);
+        BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
+        float engageRange = model.getEngageRange();
+        float scanRange = model.getScanRange();
+        helper.assertTrue(engageRange < scanRange,
+                "夹具型号 " + BURST_MODEL + " 应把 decide.engage_range 配在 observe.scan_range 以内，否则本用例没有可断言的交战门外区间");
+        Vec3 origin = position(fixture.host());
+        // 目标悬在两个距离之间：扫描得到，但还没进交战门。
+        double trackDistance = (engageRange + scanRange) / 2.0;
+        Mob cow = addMob(helper, EntityType.COW, origin.add(0, trackDistance, 0));
+        // 关掉 AI 并去掉重力，让目标停在空中：本用例只验证距离门，视线与距离必须整段保持成立。
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), cow, false,
+                    "交战门外的目标应继续跟瞄，但不得请求开火");
+            cow.moveTo(origin.x, origin.y + 4, origin.z, 0, 0);
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
+                    "目标进入交战门后应开始请求开火");
+            helper.succeed();
+        } finally {
+            cow.discard();
+            fixture.vehicle().onRemoveFromLevel();
+        }
+    }
+
+    /**
+     * 在服务端主线程给现有炮塔接入 basic_ai，复用其座椅和武器控制器。
      *
      * @param helper 提供场地位置及服务端世界的测试助手
      * @return 用于选敌和信号断言的装配体；调用者负责清理
@@ -306,21 +349,23 @@ public final class AiGunnerGameTest {
     }
 
     /**
-     * 在服务端主线程给现有炮塔接入指定型号的无人炮手。
+     * 在服务端主线程给指定型号的 basic_ai 接上炮塔的现有座椅和武器控制器。
      *
      * @param helper 提供场地位置及服务端世界的测试助手
-     * @param modelName 已登记的无人炮手静态型号 ID
+     * @param modelName 已登记的 basic_ai 静态型号 ID
      * @return 用于选敌和信号断言的装配体；调用者负责清理
      */
     private static Fixture createFixture(GameTestHelper helper, String modelName) {
         var type = PartDefinitions.regular(false).get(ResourceLocation.parse("t90a:t90a_turret"));
         RegularPart part = PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
         SubPart turret = part.subParts.get("sub_part.machine_max.main");
-        AiGunnerSubsystemAttr attr = new AiGunnerSubsystemAttr(
+        BasicAiSubsystemAttr attr = new BasicAiSubsystemAttr(
                 ResourceLocation.parse(modelName),
-                Map.of(AiGunnerSubsystem.CONTROL_CHANNEL, List.of(CONTROLLER_NAME)));
-        AiGunnerSubsystem ai = new AiGunnerSubsystem(turret, "subsystem.machine_max.ai_gunner", attr);
+                new BasicAiSubsystemAttr.AiOutputs(Map.of(CONTROL_CHANNEL, List.of(CONTROLLER_NAME))));
+        BasicAiSubsystem ai = new BasicAiSubsystem(turret, "subsystem.machine_max.ai_gunner", attr);
         turret.installSubsystem("subsystem.machine_max.ai_gunner", ai);
+        helper.assertTrue(Map.of(CONTROL_CHANNEL, List.of(CONTROLLER_NAME)).equals(ai.getTargetNames()),
+                "AI 的接线声明应原样来自安装侧的 outputs.aim");
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
         WeaponControllerSubsystem weapon = (WeaponControllerSubsystem) turret.findOwnSubsystem(CONTROLLER_NAME);
         SeatSubsystem seat = (SeatSubsystem) turret.findOwnSubsystem("subsystem.machine_max.gunner_seat");
@@ -374,18 +419,18 @@ public final class AiGunnerGameTest {
      *
      * @param helper 当前用例的断言助手
      * @param weapon 接收控制输入的武器控制器
-     * @param ai 发送控制信号的无人炮手
+     * @param ai 发送控制信号的 basic_ai
      * @param expected 应被选中的活物
      * @param expectedFiring 期望的扳机位
      * @param message 断言失败时附带的场景说明
      */
     private static void assertAim(GameTestHelper helper,
                                   WeaponControllerSubsystem weapon,
-                                  AiGunnerSubsystem ai,
+                                  BasicAiSubsystem ai,
                                   LivingEntity expected,
                                   boolean expectedFiring,
                                   String message) {
-        Object signal = delivered(weapon, AiGunnerSubsystem.CONTROL_CHANNEL, ai);
+        Object signal = delivered(weapon, CONTROL_CHANNEL, ai);
         helper.assertTrue(signal instanceof AimInputSignal, message + "（必须输出 AimInputSignal）");
         EntityTarget target = EntityTarget.of(expected);
         helper.assertTrue(target.entity() == expected, "EntityTarget 应直接返回原版实体");
@@ -410,7 +455,7 @@ public final class AiGunnerGameTest {
         return slot == null ? null : slot.get(sender);
     }
 
-    private record Fixture(VehicleCore vehicle, SubPart host, AiGunnerSubsystem ai,
-                           WeaponControllerSubsystem weapon, SeatSubsystem seat, AiGunnerSubsystemAttr attr) {
+    private record Fixture(VehicleCore vehicle, SubPart host, BasicAiSubsystem ai,
+                           WeaponControllerSubsystem weapon, SeatSubsystem seat, BasicAiSubsystemAttr attr) {
     }
 }
