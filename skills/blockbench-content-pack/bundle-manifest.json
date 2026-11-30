@@ -3,7 +3,7 @@
   "bundled_on": "2026-11-30",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "199601125a190a086db2c952493bb6514b1cc330",
+    "revision": "a220fb2ed2c44519b71132f2d748126070656876",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -301,8 +301,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/ai_gunner_static_attr.schema.json",
-        "bytes": 2467,
-        "sha256": "484b7d4a6ef3d5eacb987ad6880f22cbdbd64bc3dacb576c12fb39be7c36fd2f"
+        "bytes": 2476,
+        "sha256": "4247bfd6be1a0e3754623a6a78b16321101a81e0db74d6e11b436a6cec5b764f"
       },
       {
         "path": "references/schemas/subsystem/static/ammo_loader_static_attr.schema.json",

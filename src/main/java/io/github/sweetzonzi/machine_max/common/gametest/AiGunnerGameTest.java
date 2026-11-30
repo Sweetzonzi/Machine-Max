@@ -21,9 +21,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -194,6 +197,7 @@ public final class AiGunnerGameTest {
         Vec3 origin = position(fixture.host());
         Player player = addPlayer(helper, GameType.SURVIVAL, origin.add(8, 0, 0));
         BlockPos obstruction = BlockPos.containing(origin.x + 4, origin.y, origin.z);
+        BlockState previous = helper.getLevel().getBlockState(obstruction);
         helper.getLevel().setBlockAndUpdate(obstruction, Blocks.STONE.defaultBlockState());
         try {
             fixture.ai().onTick();
@@ -201,7 +205,61 @@ public final class AiGunnerGameTest {
                     "实体与扫描点之间有方块时不可发现");
             helper.succeed();
         } finally {
+            // 同一批次的其它用例共用这个世界坐标，遮挡方块必须还原，否则会挡住它们 +X 方向的视线。
+            helper.getLevel().setBlockAndUpdate(obstruction, previous);
             player.discard();
+            fixture.vehicle().onRemoveFromLevel();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证非玩家活物同样是合法目标，并持续请求开火。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void targetsVisibleLivingEntities(GameTestHelper helper) {
+        Fixture fixture = createFixture(helper);
+        Vec3 origin = position(fixture.host());
+        // 各用例共用世界原点附近的绝对坐标，先把扫描走廊清空，避免其它用例留下的方块改变视线结论。
+        for (int dx = 1; dx <= 5; dx++) {
+            helper.getLevel().setBlockAndUpdate(
+                    BlockPos.containing(origin.x + dx, origin.y, origin.z), Blocks.AIR.defaultBlockState());
+        }
+        LivingEntity husk = addMob(helper, EntityType.HUSK, origin.add(5, 0, 0));
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), husk,
+                    "可见的活物应成为目标");
+            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.FIRE_CHANNEL, fixture.ai()) == Boolean.TRUE,
+                    "存在活物目标时持续请求开火");
+            helper.succeed();
+        } finally {
+            husk.discard();
+            fixture.vehicle().onRemoveFromLevel();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证隐身活物不可见，不会被选为目标。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void ignoresInvisibleLivingEntities(GameTestHelper helper) {
+        Fixture fixture = createFixture(helper);
+        Vec3 origin = position(fixture.host());
+        LivingEntity husk = addMob(helper, EntityType.HUSK, origin.add(5, 0, 0));
+        husk.setInvisible(true);
+        try {
+            fixture.ai().onTick();
+            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.AIM_CHANNEL, fixture.ai()) == null,
+                    "隐身活物不可成为目标");
+            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.FIRE_CHANNEL, fixture.ai()) == null,
+                    "没有可见目标时不得请求开火");
+            helper.succeed();
+        } finally {
+            husk.discard();
             fixture.vehicle().onRemoveFromLevel();
         }
     }
@@ -245,6 +303,22 @@ public final class AiGunnerGameTest {
     }
 
     /**
+     * 在服务端主线程向测试世界加入指定类型的活物。
+     *
+     * @param helper 测试世界和实体工厂
+     * @param type 要生成的活物类型
+     * @param position 出生点的世界坐标（格）
+     * @return 已加入测试世界的活物；创建或加入失败时触发断言
+     */
+    private static LivingEntity addMob(GameTestHelper helper, EntityType<? extends LivingEntity> type, Vec3 position) {
+        LivingEntity mob = type.create(helper.getLevel());
+        helper.assertTrue(mob != null, "测试活物应能创建");
+        mob.moveTo(position.x, position.y, position.z, 0, 0);
+        helper.assertTrue(helper.getLevel().addFreshEntity(mob), "测试活物应成功加入测试世界");
+        return mob;
+    }
+
+    /**
      * 在服务端主线程将子零件位置转换为实体查询所用的向量。
      *
      * @param subPart 提供位置的宿主子零件
@@ -261,13 +335,13 @@ public final class AiGunnerGameTest {
      * @param helper 当前用例的断言助手
      * @param weapon 接收瞄准输入的武器控制器
      * @param ai 发送瞄准信号的无人炮手
-     * @param expected 应被选中的玩家
+     * @param expected 应被选中的活物
      * @param message 断言失败时附带的场景说明
      */
     private static void assertAim(GameTestHelper helper,
                                   WeaponControllerSubsystem weapon,
                                   AiGunnerSubsystem ai,
-                                  Player expected,
+                                  LivingEntity expected,
                                   String message) {
         Object signal = delivered(weapon, AiGunnerSubsystem.AIM_CHANNEL, ai);
         helper.assertTrue(signal instanceof ViewInputSignal, message + "（必须输出 ViewInputSignal）");

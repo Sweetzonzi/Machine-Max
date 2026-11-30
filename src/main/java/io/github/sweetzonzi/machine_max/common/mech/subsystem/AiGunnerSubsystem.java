@@ -8,6 +8,7 @@ import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -19,12 +20,16 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 无人炮手子系统。客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。
+ * 无人炮手子系统：在本端主线程按扫描距离选择最近的可见活物，并向火控持续输出瞄准点与开火请求。
+ * <p>
+ * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。候选是一切可见的
+ * {@link LivingEntity}，不区分玩家、生物与阵营，用于 PvE 靶车。
  */
 public final class AiGunnerSubsystem extends BasicSubsystem {
 
@@ -122,6 +127,8 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
                 new ViewInputSignal(target.point(1), Vec2.ZERO, AimTargetState.Mode.WORLD));
         sendSignalToAllTargets(FIRE_CHANNEL, Boolean.TRUE);
         hasPublishedControls = true;
+        // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的炮塔不会响应伺服。
+        getSubPart().getPart().assembly.activatePhysics();
     }
 
     /**
@@ -171,47 +178,82 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在本端主线程查询扫描范围内的玩家，按瞄准点距离排序，同距时按 UUID 决胜。
+     * 在本端主线程查询扫描范围内最近的可见活物。
+     * <p>
+     * 候选先过与射线无关的廉价过滤并按瞄准点距离排序，再逐个做方块视线检测，第一个通过的就是目标。
+     * 活物数量远大于玩家，对每个候选都打一条射线会在农场、刷怪塔附近放大成明显开销。
      *
      * @param level 本端世界，只能查询该世界当前已知的实体
      * @param origin 扫描原点，世界坐标（格）
      * @param range 大于零的扫描半径（格）
      * @param includeCreative 是否允许选择创造模式玩家
-     * @return 最近合格玩家的目标接口；无合格玩家时为 {@code null}
+     * @return 最近且视线通畅的活物目标接口；没有合格候选时为 {@code null}
      */
     @Nullable
     private EntityTarget findNearestTarget(Level level, Vec3 origin, double range, boolean includeCreative) {
         AABB searchBounds = new AABB(
                 origin.x - range, origin.y - range, origin.z - range,
                 origin.x + range, origin.y + range, origin.z + range);
-        return level.getEntitiesOfClass(Player.class, searchBounds,
-                        player -> isEligible(level, EntityTarget.of(player), origin, range, includeCreative))
-                .stream()
-                .min(Comparator.comparingDouble((Player player) -> EntityTarget.of(player).point(1).distanceToSqr(origin))
-                        .thenComparing(Player::getUUID))
-                .map(EntityTarget::of)
-                .orElse(null);
+        List<LivingEntity> candidates = new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class, searchBounds,
+                living -> isCandidate(level, living, origin, range, includeCreative)));
+        candidates.sort(Comparator
+                .comparingDouble((LivingEntity living) -> EntityTarget.of(living).point(1).distanceToSqr(origin))
+                .thenComparing(LivingEntity::getUUID));
+        for (LivingEntity candidate : candidates) {
+            EntityTarget target = EntityTarget.of(candidate);
+            if (hasLineOfSight(level, origin, target.point(1))) return target;
+        }
+        return null;
     }
 
     /**
-     * 在本端主线程检查玩家状态、距离与方块遮挡，选敌和保持目标共用此规则。
+     * 在本端主线程检查候选的存活、隐身、玩家专属过滤与距离，不做视线检测。
+     * <p>
+     * 同维度比较只对保持中的目标有意义：新候选来自本世界的实体查询，而跨维度传送的玩家是同一个实例，
+     * 靠这一条才能及时释放。
      *
      * @param level 本端世界
-     * @param target 候选目标或正在保持的目标
+     * @param living 候选活物
      * @param origin 扫描原点，世界坐标（格）
      * @param range 大于零的扫描半径（格）
      * @param includeCreative 是否允许选择创造模式玩家
-     * @return 目标是同世界内存活、合格且视线通畅的范围内玩家时为 {@code true}
+     * @return 候选仍在范围内且满足所有非视线条件时为 {@code true}
      */
-    private boolean isEligible(Level level, EntityTarget target, Vec3 origin, double range, boolean includeCreative) {
-        if (!(target.entity() instanceof Player player)) return false;
-        if (player.level() != level || !player.isAlive() || player.isRemoved()
-                || player.isSpectator() || (player.isCreative() && !includeCreative)) return false;
-        Vec3 aimPoint = target.point(1);
-        if (aimPoint.distanceToSqr(origin) > range * range) return false;
+    private boolean isCandidate(Level level, LivingEntity living, Vec3 origin, double range, boolean includeCreative) {
+        if (living.level() != level || !living.isAlive() || living.isRemoved() || living.isInvisible()) return false;
+        if (living instanceof Player player
+                && (player.isSpectator() || (player.isCreative() && !includeCreative))) return false;
+        return EntityTarget.of(living).point(1).distanceToSqr(origin) <= range * range;
+    }
+
+    /**
+     * 在本端主线程检查从扫描原点到瞄准点的方块遮挡。
+     *
+     * @param level 本端世界
+     * @param origin 扫描原点，世界坐标（格）
+     * @param aimPoint 目标瞄准点，世界坐标（格）
+     * @return 射线未命中任何方块时为 {@code true}
+     */
+    private static boolean hasLineOfSight(Level level, Vec3 origin, Vec3 aimPoint) {
         BlockHitResult hit = level.clip(new ClipContext(
                 origin, aimPoint, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
         return hit.getType() == HitResult.Type.MISS;
+    }
+
+    /**
+     * 在本端主线程复核正在保持的目标：廉价条件与视线都必须通过。
+     *
+     * @param level 本端世界
+     * @param target 正在保持的目标
+     * @param origin 扫描原点，世界坐标（格）
+     * @param range 大于零的扫描半径（格）
+     * @param includeCreative 是否允许选择创造模式玩家
+     * @return 目标仍可继续攻击时为 {@code true}
+     */
+    private boolean isEligible(Level level, EntityTarget target, Vec3 origin, double range, boolean includeCreative) {
+        if (!(target.entity() instanceof LivingEntity living)) return false;
+        return isCandidate(level, living, origin, range, includeCreative)
+                && hasLineOfSight(level, origin, target.point(1));
     }
 
     /**

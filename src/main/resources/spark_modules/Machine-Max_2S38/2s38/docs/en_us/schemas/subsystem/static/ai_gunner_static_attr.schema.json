@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/ai_gunner_static_attr.json",
   "title": "AI Gunner Subsystem Static Attributes",
-  "description": "Durability, scan range, and scan interval for an unmanned gunner. The first version only searches for visible players in Survival or Adventure mode.",
+  "description": "Durability, scan range, and scan interval for an unmanned gunner. Searches for every visible living entity in range; invisible targets are not detectable.",
   "properties": {
     "$schema": {
       "type": "string",
@@ -39,7 +39,7 @@
       "type": "number",
       "exclusiveMinimum": 0,
       "maximum": 4096,
-      "description": "Maximum detection distance to player targets, in blocks."
+      "description": "Maximum detection distance to living targets, in blocks."
     },
     "scan_interval_ticks": {
       "type": "integer",

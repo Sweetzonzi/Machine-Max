@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/ai_gunner_static_attr.json",
   "title": "无人炮手子系统静态属性",
-  "description": "无人炮手的耐久、扫描距离与扫描间隔。首版只搜索可见的生存或冒险模式玩家。",
+  "description": "无人炮手的耐久、扫描距离与扫描间隔。搜索范围内可见的一切活物，隐身目标不可见。",
   "properties": {
     "$schema": {
       "type": "string",
@@ -39,7 +39,7 @@
       "type": "number",
       "exclusiveMinimum": 0,
       "maximum": 4096,
-      "description": "玩家目标的最大扫描距离，单位为方块。"
+      "description": "活物目标的最大扫描距离，单位为方块。"
     },
     "scan_interval_ticks": {
       "type": "integer",
