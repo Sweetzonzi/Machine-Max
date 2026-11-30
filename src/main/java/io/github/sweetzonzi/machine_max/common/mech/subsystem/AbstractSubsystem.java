@@ -647,6 +647,56 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
         }
     }
 
+    // ======================== 表现读数（MoLang local.subsystem_value） ========================
+
+    /**
+     * 读取本子系统对外公开的合成表现数值，例如车控的平滑转向量与踏板开度。
+     * <p>
+     * 子类按字段名显式分派，未知字段交给父类；基类没有字段，因此默认实现一律返回
+     * {@link Double#NaN}，表示"本端没有可用读数"。只有确实持有该字段的子系统才覆写。
+     * <p>
+     * <b>有效性与零值分开：</b>返回有限值即表示本端当前有读数，数值本身可以是 {@code 0.0}
+     * （方向盘回中、油门松开都是合法的零）；返回非有限值表示缺样本或字段不支持。停用与离座
+     * 只在业务上把读数归零，不因此判成缺样本。
+     * <p>
+     * <b>实现约束：</b>只读。不发送信号、不写同步字段、不修改物理状态，也不在内部跨调用缓存
+     * 外部对象。查询入口每读一次就按名字重新定位宿主与实例。
+     * <p>
+     * <b>调用线程：</b>主线程或物理线程（两端都会求值）。实现只许读本端已有的并发安全快照
+     * 或同步值，不得触碰 native 物理体，也不得在主线程临时拼读一组可变的物理线程字段。
+     *
+     * @param field 文档列出的精确小写字段键，区分大小写
+     * @return 本端当前有读数时返回该数值；字段不认识、没有样本或读数非有限时返回 {@link Double#NaN}
+     */
+    protected double readPresentationValue(String field) {
+        return Double.NaN;
+    }
+
+    /**
+     * 读取表现数值的数值形式，缺样本折叠为 {@code 0.0}。
+     * <p>
+     * 折叠只在 MoLang 边界发生：{@link Double#NaN} 不进入表达式、共享键或网络数据，表达式里
+     * 看到的是可直接参与运算的零。要区分"读数就是零"与"没有读数"，用
+     * {@link #hasPresentationValue(String)} 或 MoLang 的 {@code local.has_subsystem_value}。
+     *
+     * @param field 字段键，语义见 {@link #readPresentationValue(String)}
+     * @return 有限的读数；没有可用读数时为 {@code 0.0}
+     */
+    public final double getPresentationValue(String field) {
+        double value = readPresentationValue(field);
+        return Double.isFinite(value) ? value : 0.0;
+    }
+
+    /**
+     * 本端此刻有没有 {@code field} 的可用读数，与数值是否为零无关。
+     *
+     * @param field 字段键，语义见 {@link #readPresentationValue(String)}
+     * @return 有有限的读数时返回 {@code true}；字段不支持、实例缺失或本端还没有样本时返回 {@code false}
+     */
+    public final boolean hasPresentationValue(String field) {
+        return Double.isFinite(readPresentationValue(field));
+    }
+
     /**
      * 载入耐久与摧毁状态。<br>
      * 耐久按 {@code durability_ratio} 的比例写入 {@link #setDurability}，因此超出当前上限的比例、

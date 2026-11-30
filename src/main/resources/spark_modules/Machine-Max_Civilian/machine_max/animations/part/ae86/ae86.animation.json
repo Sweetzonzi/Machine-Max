@@ -8,13 +8,13 @@
 					"scale": 0
 				},
 				"rot2": {
-					"rotation": [0, 0, "global.get('steering')*225"]
+					"rotation": [0, 0, "local.subsystem_value('subsystem.machine_max.car_controller','steering')*225"]
 				},
 				"throttle": {
-					"position": [0, 0, "-1.0*global.get('throttle')"]
+					"position": [0, 0, "-1.0*local.subsystem_value('subsystem.machine_max.car_controller','throttle')"]
 				},
 				"brake": {
-					"position": [0, 0, "-1.0*global.get('brake')"]
+					"position": [0, 0, "-1.0*local.subsystem_value('subsystem.machine_max.car_controller','brake')"]
 				},
 				"axisRightFront": {
 					"rotation": [0, 0, "math.atan2(local.connector_offset('connector.machine_max.hull_right_front_wheel', 1)*16,20)"]

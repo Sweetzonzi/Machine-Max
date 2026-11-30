@@ -76,6 +76,11 @@
 //     不写 module 时它是空串，子系统照样装得上、耐久与 HUD 都正常，但永远不会被撞响，运行期
 //     没有任何日志。绑定是同零件内的具名引用，因此按子零件逐个核对 subsystem 与 module 两个
 //     字段是否同时写对。
+// 19. 子系统读数调用（local.subsystem_value / local.has_subsystem_value）的实例名、类型、字段与引号。
+//     运行时按子系统类型逐名分派字段，实例名写错、类型没公开这个字段、字段名拼错时查询都恒为
+//     0：方向盘不回正、踏板不动，既不报错也不刷日志。实例名按引用它的变体核对，字段按变体里
+//     声明的子系统类型核对；共享动画允许某个变体缺这个实例，只要同一个文件先用 has_* 判过。
+//     实参必须是单引号：双引号实参会让整条表达式静默求值为 0。
 //
 // 扫描前先按运行期口径做一遍语法体检：`{"a":1,}` 这类对象尾逗号 JsonSlurper 读得进去，
 // 而运行期读内容包的 Gson（JsonParser.parseString，宽松模式）会抛 Expected name，
@@ -1391,6 +1396,36 @@ tasks.register('checkContent') {
         Map<String, String> nameDeclarations = [:]
         // 第 13 节用：每个变体的名字集合与它使用的动画名，同样在遍历 parts 时收集。
         List<Map> variantScopes = []
+        // 第 19 节用：local.subsystem_value / local.has_subsystem_value 的字段词表与调用点统计。
+        //
+        // 字段由各子系统覆写 AbstractSubsystem#readPresentationValue 逐名分派，这张表是内容侧的
+        // 第二份投影：新增公开字段时两处一起改，构建期才拦得住拼错的字段名。
+        // 正例：local.subsystem_value('subsystem.machine_max.car_controller', 'steering')
+        // 反例：local.subsystem_value('subsystem.machine_max.car_controller', 'throttle_input')
+        //       —— 运行期恒为 0（踏板不动），没有日志；实例名写成不存在的键同样恒为 0。
+        Map<String, Set<String>> presentationFields = [
+                'machine_max:car_controller': ['steering', 'throttle', 'brake'] as Set,
+                'machine_max:engine'        : ['angular_speed_rad_s'] as Set,
+        ]
+        // 两个字面量参数都写全的调用才核对；参数是变量、三元或拼接时留给运行时。
+        def presentationCallToken = ~/local\.(subsystem_value|has_subsystem_value)\s*\(\s*(['"])([^'"]*)\2\s*,\s*(['"])([^'"]*)\4\s*\)/
+        def forEachPresentationCall = { String text, Closure onCall ->
+            def matcher = presentationCallToken.matcher(text)
+            while (matcher.find()) {
+                // 双引号参数会让整条表达式静默求值为 0（Spark-Core 编译器只认单引号的字符串实参），
+                // 因此把引号形式一并交给核对方。
+                boolean doubleQuoted = matcher.group(2) == '"' || matcher.group(4) == '"'
+                onCall(matcher.group(1), matcher.group(3), matcher.group(5), doubleQuoted)
+            }
+        }
+        // 共享动画里允许某个变体没有这个实例：同一个文件先用 has_* 判过就不算悬空引用。
+        def hasPresentationGuard = { String text, String instance ->
+            text.contains("has_subsystem_value('" + instance + "'")
+                    || text.contains('has_subsystem_value("' + instance + '"')
+                    || text.contains("has_subsystem('" + instance + "'")
+                    || text.contains('has_subsystem("' + instance + '"')
+        }
+        int presentationRefCount = 0
         // 第 16 节反查用：每个「零件 id|变体」的发现频道、具名目标与视点，供按模板装配体核对。
         Map<String, Map> viewpointScopes = [:]
         // 第 11 节跨零件事件线用：每个「零件 id|变体」的连接点信号表与交互区写出去的跨零件频道。
@@ -1627,6 +1662,12 @@ tasks.register('checkContent') {
                     ownNames.addAll(subsystems.keySet())
                     ownNames.addAll(connectors.keySet())
                     ownNames.addAll(interactBoxes.keySet())
+                    // 第 19 节用：子系统实例名 → 类型 id，按本变体的安装声明取。
+                    Map<String, String> subsystemTypes = [:]
+                    subsystems.each { String name, Map block ->
+                        Object typeRaw = block.get('type')
+                        if (typeRaw != null) subsystemTypes[name] = typeRaw.toString()
+                    }
                     Object modelRaw = ((Map) variantRaw).get('model')
                     String modelRef = modelRaw instanceof CharSequence ? modelRaw.toString() : null
                     Object animationRaw = ((Map) variantRaw).get('animations')
@@ -1657,7 +1698,8 @@ tasks.register('checkContent') {
                         }
                     }
                     variantScopes << [label: declarationLabel, variant: variantName.toString(),
-                                      names: ownNames, animation: animationName]
+                                      names: ownNames, animation: animationName,
+                                      subsystems: subsystemTypes]
                     // 13. 名字引用：变体内以字符串出现的名字键必须落在本变体自己的子零件里。
                     // `AbstractPart#findConnector` / `#findSubsystem` 只查本部件，所以引用了本变体
                     // 没声明的名字时，MoLang 条件恒假、动画查询恒为 0，既不报错也不刷日志。
@@ -1669,6 +1711,41 @@ tasks.register('checkContent') {
                         }
                         problems << relative + '：变体 ' + variantName + ' 引用的名字 ' + ref +
                                 ' 不在本变体内（碰撞箱 / 交互区条件恒假、动画查询恒为 0，没有日志）'
+                    }
+                    // 19. 变体字面量里的子系统读数：实例名由上面那一步核对，这里核类型与字段。
+                    // 条件表达式里写错的字段名只会让那一条恒为 0，既不报错也不刷日志。
+                    Set<String> variantPresentationCalls = new LinkedHashSet<>()
+                    walkStrings(variantRaw) { Object text ->
+                        forEachPresentationCall(text.toString()) { String call, String instance, String field, boolean doubleQuoted ->
+                            variantPresentationCalls << call + '|' + instance + '|' + field + '|' + doubleQuoted
+                        }
+                    }
+                    variantPresentationCalls.each { String callKey ->
+                        String[] callParts = callKey.split('\\|', 4)
+                        String instance = callParts[1]
+                        String field = callParts[2]
+                        presentationRefCount++
+                        if (callParts[3] == 'true') {
+                            problems << relative + '：变体 ' + variantName + ' 的 local.' + callParts[0] +
+                                    "('" + instance + "', '" + field + "') 用了双引号实参" +
+                                    '——整条 MoLang 表达式会静默求值为 0（只有单引号实参能编译），没有日志'
+                        }
+                        String typeRaw = subsystemTypes.get(instance)
+                        if (typeRaw == null) {
+                            return // 实例不在本变体：上一步已按名字引用报过
+                        }
+                        Set<String> fields = presentationFields.get(typeRaw)
+                        if (fields == null) {
+                            problems << relative + '：变体 ' + variantName + ' 的 ' + instance + ' 是 ' + typeRaw +
+                                    '，这个类型没有公开的表现字段，local.' + callParts[0] + "('" + instance +
+                                    "', '" + field + "') 恒为 0（没有日志）"
+                            return
+                        }
+                        if (!fields.contains(field)) {
+                            problems << relative + '：变体 ' + variantName + ' 的 ' + instance + '（' + typeRaw +
+                                    '）没有字段 ' + field + '，可用的有 ' + fields.join('/') +
+                                    '——查询恒为 0，方向/踏板不动且没有日志'
+                        }
                     }
                     // local / global 是交互事件专用目标：点击时把频道名作为动画事件投给所属 Part（local）
                     // 或交给装配体广播给全载具部件（global），两者都不参与终端解析。
@@ -2235,11 +2312,10 @@ tasks.register('checkContent') {
         // 的目录名」匹配（machine_max:ae86 命中 animations/ 下目录名为 ae86 的所有动画文件）；一份动画
         // 可能被同一装配体的多个变体共用，每个变体只认自己有的连接点，所以按引用方的名字并集核对；
         // 没有变体引用的动画（HUD 动画）不查。
-        Map<String, Set<String>> animationScopes = [:]
+        Map<String, List<Map>> animationScopes = [:]
         variantScopes.each { Map scope ->
             if (scope.animation) {
-                animationScopes.computeIfAbsent(scope.animation as String) { new LinkedHashSet<String>() }
-                        .addAll(scope.names as Set<String>)
+                animationScopes.computeIfAbsent(scope.animation as String) { [] }.add(scope)
             }
         }
         int animationNameRefCount = 0
@@ -2252,28 +2328,80 @@ tasks.register('checkContent') {
                 if (!file.name.toLowerCase(Locale.ROOT).endsWith('.animation.json')) {
                     return
                 }
-                Set<String> scopeNames = new LinkedHashSet<>()
+                List<Map> scopes = []
                 pack.dir.toPath().relativize(file.toPath()).each { Object segment ->
-                    Set<String> names = animationScopes.get(segment.toString())
-                    if (names != null) {
-                        scopeNames.addAll(names)
+                    List<Map> found = animationScopes.get(segment.toString())
+                    if (found != null) {
+                        scopes.addAll(found)
                     }
                 }
-                if (scopeNames.isEmpty()) {
+                if (scopes.isEmpty()) {
                     return
                 }
+                Set<String> scopeNames = new LinkedHashSet<>()
+                scopes.each { scopeNames.addAll(it.names as Set<String>) }
+                String animationText = file.getText('UTF-8')
+                String animationLabel = pack.name + '/' + pack.dir.toPath().relativize(file.toPath())
+                        .toString().replace(File.separatorChar, '/' as char)
                 List<String> referenced = []
-                collectNameRefs(file.getText('UTF-8'), referenced)
+                collectNameRefs(animationText, referenced)
                 referenced.unique().each { String ref ->
                     animationNameRefCount++
                     if (scopeNames.contains(ref)) {
                         return
                     }
-                    problems << pack.name + '/' + pack.dir.toPath().relativize(file.toPath())
-                            .toString().replace(File.separatorChar, '/' as char) +
+                    problems << animationLabel +
                             '：动画引用的名字 ' + ref + ' 不在引用它的变体里' +
                             '（MoLang 查询恒为 0，动画不跟动且没有日志）'
                 }
+                // 19. 动画里的子系统读数：实例名、类型与字段三者都要对得上，否则那根骨骼恒为初始姿态。
+                // 共享动画允许某个变体没有这个实例（可选字段），由同文件的 has_* 判据兜底；
+                // 实例名在全部引用它的变体里都找不到、又没有判据时才是硬错误。
+                Set<String> animationPresentationCalls = new LinkedHashSet<>()
+                forEachPresentationCall(animationText) { String call, String instance, String field, boolean doubleQuoted ->
+                    animationPresentationCalls << call + '|' + instance + '|' + field + '|' + doubleQuoted
+                }
+                // 一条调用可能被多个共用这份动画的变体各自核一遍，同一条结论只报一次。
+                Set<String> animationPresentationProblems = new LinkedHashSet<>()
+                animationPresentationCalls.each { String callKey ->
+                    String[] callParts = callKey.split('\\|', 4)
+                    String instance = callParts[1]
+                    String field = callParts[2]
+                    presentationRefCount++
+                    if (callParts[3] == 'true') {
+                        animationPresentationProblems << animationLabel + '：local.' + callParts[0] +
+                                "('" + instance + "', '" + field + "') 用了双引号实参" +
+                                '——整条 MoLang 表达式会静默求值为 0（只有单引号实参能编译），没有日志'
+                    }
+                    List<Map> owning = scopes.findAll { Map scope ->
+                        ((Map) scope.subsystems).containsKey(instance)
+                    }
+                    if (owning.isEmpty()) {
+                        if (!hasPresentationGuard(animationText, instance)) {
+                            animationPresentationProblems << animationLabel + '：动画读的子系统 ' + instance +
+                                    ' 不在引用它的任何变体里，也没有 local.has_subsystem / ' +
+                                    'local.has_subsystem_value 判过——local.' + callParts[0] + "('" + instance +
+                                    "', '" + field + "') 恒为 0，那根骨骼不会动且没有日志"
+                        }
+                        return
+                    }
+                    owning.each { Map scope ->
+                        String typeRaw = ((Map) scope.subsystems).get(instance).toString()
+                        Set<String> fields = presentationFields.get(typeRaw)
+                        if (fields == null) {
+                            animationPresentationProblems << animationLabel + '：' + instance + ' 是 ' + typeRaw +
+                                    '，这个类型没有公开的表现字段——local.' + callParts[0] + "('" + instance +
+                                    "', '" + field + "') 恒为 0（没有日志）"
+                            return
+                        }
+                        if (!fields.contains(field)) {
+                            animationPresentationProblems << animationLabel + '：' + instance + '（' + typeRaw +
+                                    '）没有字段 ' + field + '，可用的有 ' + fields.join('/') +
+                                    '——查询恒为 0，骨骼不跟动且没有日志'
+                        }
+                    }
+                }
+                problems.addAll(animationPresentationProblems)
             }
         }
         // 模板把各零件的连接点配成一条线（advConnectorName / simplePointConnectorName），
@@ -2467,7 +2595,8 @@ tasks.register('checkContent') {
                 presetReferenceCount + ' 处座位控制组引用（' + controlGroupPresets.size() + ' 份预设），' +
                 priorityKeyCount + ' 条越级量键，' + nameKeyCount + ' 个名字键（' +
                 nameTranslationGaps.size() + ' 条缺译），' + animationNameRefCount +
-                ' 处动画名字引用、' + templateNameRefCount + ' 处模板名字引用，' + languageKeyCount + ' 条语言键（' +
+                ' 处动画名字引用、' + templateNameRefCount + ' 处模板名字引用，' + presentationRefCount +
+                ' 处子系统读数调用（实例名、类型与字段都在词表内），' + languageKeyCount + ' 条语言键（' +
                 untranslatedValueCount + ' 条中文缺译），' +
                 trackRecipeCount + ' 条履带临时配方（' + trackTypes.size() + ' 个型号全覆盖））。')
     }

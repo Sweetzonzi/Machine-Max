@@ -57,6 +57,28 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     public volatile float actualHandBrake = 0f;
     public volatile float actualSteering = 0f;
 
+    /**
+     * 表现样本：物理线程在本步控制计算之后冻结一份、主线程与物理线程都只读这一份。<br>
+     * 三个控制量必须同属一物理步——分别读 {@link #actualSteering} 等字段时，主线程（交互区门控
+     * 表达式每 tick 求值一次）可能读到相邻两步混起来的组合。{@code null} 表示本端还没有样本。
+     */
+    @Nullable
+    private volatile ControlSample presentationSample;
+
+    /**
+     * 一物理步内的车控表现读数。
+     * <p>
+     * 转向与油门沿用发给仪表的表现口径：没有驾驶输入时归零（方向盘回中、踏板抬起），不把
+     * 最后一次驾驶值留在读数里。制动是平滑后的行车制动力，离座后按车控已有行为逐步衰减；
+     * 控制器失效时三者一并归零。
+     *
+     * @param steering 表现转向量，范围 [-1, 1]，正值为右转
+     * @param throttle 踏板开度绝对值，范围 [0, 1]，不表示倒车方向
+     * @param brake    行车制动量，范围 [0, 1]，与手刹分开
+     */
+    protected record ControlSample(double steering, double throttle, double brake) {
+    }
+
     /** 主线程：停用后已按配置线路复位过一次输出，避免每 tick 重复投递空信号。 */
     private boolean outputsReset;
     /** 客户端主线程的手刹声基线，首次 tick 和区块恢复后的首次 tick 只记录状态。 */
@@ -294,7 +316,60 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
             onGroundControlAfterInput();
             distributeControlSignals();
         }
+        publishPresentationSample();
         sampleTelemetry();
+    }
+
+    /**
+     * 物理线程：在本步控制计算完成后冻结一份表现样本并整体发布。
+     * <p>
+     * 物理线程与主线程的读方因此看到同一组量：本步的转向、油门与制动要么一起是新的，要么一起
+     * 是上一次发布的。首次物理步之前、以及被销毁的控制器不再有后续步骤时，{@code null} 表示
+     * 本端没有样本；停用与离座只把读数归零，样本本身仍然有效。
+     */
+    private void publishPresentationSample() {
+        boolean active = isActive();
+        boolean driving = active && moveInput != null;
+        presentationSample = new ControlSample(
+                driving ? actualSteering : 0.0,
+                driving ? Math.abs(actualThrottle) : 0.0,
+                active ? actualBrake : 0.0);
+    }
+
+    /**
+     * 读取已发布样本的转向量。
+     *
+     * <p><b>调用线程：</b>主线程或物理线程。</p>
+     *
+     * @return 表现转向量 [-1, 1]；还没有样本时为 {@link Double#NaN}
+     */
+    protected final double presentationSteering() {
+        ControlSample sample = presentationSample;
+        return sample != null ? sample.steering() : Double.NaN;
+    }
+
+    /**
+     * 读取已发布样本的踏板开度绝对值。
+     *
+     * <p><b>调用线程：</b>主线程或物理线程。</p>
+     *
+     * @return 开度 [0, 1]；还没有样本时为 {@link Double#NaN}
+     */
+    protected final double presentationThrottle() {
+        ControlSample sample = presentationSample;
+        return sample != null ? sample.throttle() : Double.NaN;
+    }
+
+    /**
+     * 读取已发布样本的行车制动量。
+     *
+     * <p><b>调用线程：</b>主线程或物理线程。</p>
+     *
+     * @return 制动量 [0, 1]；还没有样本时为 {@link Double#NaN}
+     */
+    protected final double presentationBrake() {
+        ControlSample sample = presentationSample;
+        return sample != null ? sample.brake() : Double.NaN;
     }
 
     @Override

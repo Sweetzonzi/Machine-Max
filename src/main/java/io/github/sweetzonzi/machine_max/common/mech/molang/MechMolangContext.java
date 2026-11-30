@@ -156,6 +156,46 @@ public class MechMolangContext extends SparkMolangContext<IAnimatable<AbstractPa
         return sub != null && sub.isDestroyed() ? 1.0 : 0.0;
     }
 
+    /**
+     * {@code local.subsystem_value(name, field)} —— 按本件实例名与字段名读一个合成表现数值。
+     * <p>
+     * 实例查找复用 {@link AbstractPart#findSubsystem(String)}，因此可以命中本件任一 SubPart 上的
+     * 子系统，但不跨 Part：同名实例在别的零件上不会被查到。字段由子系统按名字显式公开，不做
+     * getter 反射、不按显示名或频道名猜测。
+     * <p>
+     * 缺实例、字段不支持、本端还没有样本或读数非有限时返回 {@code 0.0}，与"读数本来就是零"
+     * 无法区分；需要区分时用 {@link #localHasSubsystemValue(String, String)}。这里不写日志，
+     * 字面量错误由 {@code checkContent} 在构建期拦下。
+     *
+     * @param name  当前变体中的完整子系统实例键，例如 {@code subsystem.machine_max.car_controller}
+     * @param field 精确小写字段键，区分大小写
+     * @return 读数；没有可用读数时为 {@code 0.0}
+     */
+    @QueryBinding(value = "subsystem_value", namespace = "local")
+    public double localSubsystemValue(String name, String field) {
+        AbstractPart<?> p = part(); if (p == null) return 0.0;
+        AbstractSubsystem sub = p.findSubsystem(name);
+        return sub != null ? sub.getPresentationValue(field) : 0.0;
+    }
+
+    /**
+     * {@code local.has_subsystem_value(name, field)} —— 本件该实例此刻有没有这个字段的可用读数。
+     * <p>
+     * 判据是"本端当前有读数"，不是"类型声明了这个字段"，也不保证样本足够新：合法的 {@code 0.0}
+     * （方向盘回中、油门松开）同样算有读数。停用与离座不会一律判成缺值。取值为 {@code 1.0}／
+     * {@code 0.0}，可直接作三元条件。
+     *
+     * @param name  完整子系统实例键，语义见 {@link #localSubsystemValue(String, String)}
+     * @param field 精确小写字段键，区分大小写
+     * @return 有读数时 {@code 1.0}，否则 {@code 0.0}
+     */
+    @QueryBinding(value = "has_subsystem_value", namespace = "local")
+    public double localHasSubsystemValue(String name, String field) {
+        AbstractPart<?> p = part(); if (p == null) return 0.0;
+        AbstractSubsystem sub = p.findSubsystem(name);
+        return sub != null && sub.hasPresentationValue(field) ? 1.0 : 0.0;
+    }
+
     /** local.get(channel) — 读取 AbstractPart<?> 信号存储 */
     @QueryBinding(value = "get", namespace = "local")
     public double localGet(String channel) {

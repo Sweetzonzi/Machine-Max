@@ -473,6 +473,24 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         return getSynchedData().get(ROT_SPEED_ID);
     }
 
+    /**
+     * 公开引擎转速读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * <p>
+     * 数值就是本端已有同步值的原样（{@link #getRotSpeed()}）：服务端是物理步刚写入的转速，客户端
+     * 是最近一次同步落地的转速，允许停机后继续滑转。全车共享的 {@code engine_speed} 频道仍是独立
+     * 仪表与其他零件的输入，本读数不经过它，也不替代它。
+     * <p>
+     * <b>调用线程：</b>主线程或物理线程，只读同步值。
+     *
+     * @param field 精确小写字段键：{@code angular_speed_rad_s}
+     * @return 转速（rad/s）；不是该字段时交给父类按无读数处理
+     */
+    @Override
+    protected double readPresentationValue(String field) {
+        if ("angular_speed_rad_s".equals(field)) return getRotSpeed();
+        return super.readPresentationValue(field);
+    }
+
     public void setRotSpeed(float rotSpeed) {
         getSynchedData().set(ROT_SPEED_ID, rotSpeed);
     }
