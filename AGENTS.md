@@ -230,7 +230,9 @@ $upstream = 'D:/Files/Project_MinecraftMods/Machine-Max/repo/mm-upstream-01'
 | 目录 | 内容 | 落点 | 哪些 run 加载 |
 |------|------|------|---------------|
 | `mods/` | 双端都要：Curios、SuperbWarfare | 私有配置 `devServerMods` → main 的 `runtimeClasspath` | `runClient`、`runServer`、`runGameTestServer`、`runData` |
-| `mods-client/` | 仅客户端：DistantHorizons、Iris、Sodium | 私有配置 `devClientMods` → `runClient` 任务的 `classpathProvider` | 只有 `runClient` |
+| `mods-client/` | runClient 专用：DistantHorizons、Iris、Sodium、AutoJS（MCP 客户端验收） | 私有配置 `devClientMods` → `runClient` 任务的 `classpathProvider` | 只有 `runClient` |
+
+- **AutoJS 由 Gradle 提供**：`autojs_version` 锁定版本，通过 `devClientMods` 从 Sighs Maven 解析；不需要手动下载或提交 jar，也只进入 `runClient`。
 
 - **jar 不入库**：三份目录都只提交各自的 `README.md`，`.gitignore` 忽略其中的 `*.jar`；clone 之后按 README 里的清单自行下载放置（版本以 README 为准）。目录为空或整个不存在时，对应的 run 只是少加载几个 mod。ARMS-Core 用的是同一套目录布局与同两条挂载规则。
 - **判据是 jar 在不在该 run 的 JVM 类路径上**。run 的类路径就是 main 的 `runtimeClasspath`：moddev 的 `RunGameTask.exec()` 执行 `classpath(getClasspathProvider())`，`classpathProvider` 由 `ModDevRunWorkflow#setupRunInGradle` 用 `sourceSet.runtimeClasspath` 填充。FML 的开发期 mod 发现读的也是这条类路径——`UserdevLocator` 用 `DevEnvUtils` 在系统类加载器上枚举 `META-INF/neoforge.mods.toml`，即 `java.class.path`。

@@ -53,6 +53,7 @@ dependencies {
     // 开发期第三方 jar：jar 不入库，放置说明见各目录 README.md；落点与判据见 build.gradle 与 AGENTS.md。
     devServerMods files(fileTree(dir: 'mods', includes: ['*.jar']))
     devClientMods files(fileTree(dir: 'mods-client', includes: ['*.jar']))
+    devClientMods "com.sighs.autojs:AutoJS-neoforge-1.21.1:${autojs_version}"
     // Lombok 配置
     compileOnly 'org.projectlombok:lombok:1.18.34'
     annotationProcessor 'org.projectlombok:lombok:1.18.34'
@@ -157,6 +158,7 @@ repositories {
         url = "https://maven.sighs.cc/repository/maven-releases/"
         content {
             includeGroup "com.sighs"
+            includeGroup "com.sighs.autojs"
             includeGroupByRegex "io\\.github\\.(solarmoonqaq|sweetzonzi)"
         }
     }

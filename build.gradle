@@ -81,7 +81,7 @@ configurations {
     // 开发期第三方 jar 的两个来源（内容在 repositories.gradle 里填，jar 不入库，见各目录 README.md）：
     //
     //   devServerMods  mods/        双端（Curios、SuperbWarfare）→ main 的 runtimeClasspath，四个 run 全加载
-    //   devClientMods  mods-client/ 仅客户端（DistantHorizons、Iris、Sodium）→ 只挂 runClient
+    //   devClientMods  mods-client/ 与 AutoJS 客户端验收工具 → 只挂 runClient
     //
     // 判据、两个不能用的落点（runtimeOnly 与 <run>AdditionalRuntimeClasspath）、GeckoLib/Spark 为什么不放
     // 这两份目录，见 AGENTS.md「开发期 mod 目录」。
