@@ -58,3 +58,10 @@ Machine-Max.code-workspace
 # 本地技能注册：.agents/skills 是指向 skills/ 的目录联接，由 DSH 的 project-agents
 # 扫描根按需读取，不入库（克隆后如需注册，重建一次链接即可）
 /.agents/
+
+# 内容包 schema 副本：入库的只有 builtin（唯一手写源）与模板包（对外骨架）。
+# 其余第一方包的副本由 ./gradlew syncSchemas 生成，构建时随 processResources 自动跑，
+# 所以源码树里仍然有它们（包内 JSON 的 $schema 指向本包 docs/），但不进版本库。
+/src/main/resources/spark_modules/*/*/docs/*/schemas/**/*.json
+!/src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/*/schemas/**/*.json
+!/src/main/resources/spark_modules/Machine-Max_Pack_Template/namespace/docs/*/schemas/**/*.json

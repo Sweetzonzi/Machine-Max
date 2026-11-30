@@ -1,19 +1,24 @@
 // 内容包 schema 同步。
 //
-// machine_max.builtin 的 docs/<lang>/schemas 是唯一手改点；其余第一方内容包的副本由本脚本生成：
+// machine_max.builtin 的 docs/<lang>/schemas 是唯一手改点；其余内容包的副本由本脚本生成：
 //
 //   ./gradlew syncSchemas            生成 / 覆盖所有副本，并重写 bundle-manifest.json
 //   ./gradlew syncSchemas -PdryRun   只报告将要发生的变更，不写盘
 //   ./gradlew checkSchemas           只读校验（check 依赖它，CI 的 build 因此也会跑）
 //
 // 规则：
+//  - 副本写进 src/main/resources/spark_modules/<包>/<命名空间>/docs/<lang>/schemas：
+//    包内 JSON 的 $schema 用相对路径指向它，作者开着编辑器就有补全。
+//  - 入库的只有两份——builtin（手写源）与模板包（对外骨架，复制走就能用）。其余包的副本
+//    由 .gitignore 忽略，版本库里不存在；processResources 依赖本任务，所以打包前一定已经
+//    生成，干净 clone 直接 build 也不会打出缺 schema 的包。
+//  - 目标按目录自动发现：除 builtin 外，spark_modules/<包>/<命名空间> 都是一个目标。
+//    新增内容包、新增命名空间都不需要登记清单。
 //  - 只同步 *.json。schemas/ 下的 .md 是各内容包自己的示例文档（示例里的 $schema 相对路径
 //    随包内层级不同），按包保留，不参与同步。
 //  - 逐语言同步：en_us 只写 en_us，zh_cn 只写 zh_cn。两套 schema 的 title/description 是
 //    译文，部分 $schema 默认值还带语言路径，不能跨语言复制。
 //  - 写盘统一 LF；比较前把 CRLF 归一化，因此在任何 core.autocrlf 设置下判定一致。
-//  - 每个第一方包自带 docs/<lang>/schemas 副本，包内 JSON 的 $schema 用相对路径指向它，
-//    所以迁移文件时只要包内层级不变，$schema 就不必改写。
 //  - skills 快照取 builtin 的 zh_cn，只含 *.json；bundle-manifest.json 的 schemas 块记录
 //    文件清单与 sha256（按 LF 字节计算）。
 
@@ -27,34 +32,34 @@ def schemaSourceNamespace = 'machine_max'
 def schemaLanguages = ['en_us', 'zh_cn']
 def schemaRepoFallback = 'https://github.com/Sweetzonzi/Machine-Max'
 
-// pack / namespace 都相对于 src/main/resources/spark_modules
-def syncTargets = [
-        [pack: 'Machine-Max_Civilian', namespace: 'machine_max'],
-        [pack: 'Machine-Max_Soviet_Basic_Kit', namespace: 'machine_max'],
-        [pack: 'Machine-Max_German_Basic_Kit', namespace: 'machine_max'],
-        [pack: 'Machine-Max_US_Basic_Kit', namespace: 'machine_max'],
-        [pack: 'Machine-Max_China_Basic_Kit', namespace: 'machine_max'],
-        [pack: 'Machine-Max_2S38', namespace: '2s38'],
-        [pack: 'Machine-Max_K17', namespace: 'k17'],
-        [pack: 'Machine-Max_MTLB', namespace: 'mtlb'],
-        [pack: 'Machine-Max_Mute_Steel', namespace: 'mute_steel'],
-        [pack: 'Machine-Max_Sdkfz234', namespace: 'sdkfz234'],
-        [pack: 'Machine-Max_M1A2_SEP', namespace: 'm1a2_sep'],
-        [pack: 'Machine-Max_T90A', namespace: 't90a'],
-        [pack: 'Machine-Max_Type59', namespace: 'type59'],
+def sparkModulesDir = new File(projectDir, 'src/main/resources/spark_modules')
+
+// 入库的副本只有模板包一份：它是别人复制走的骨架，clone 下来就该是完整可用的。
+// builtin 自己就是源，不在这张表里。
+def trackedTargets = [
         [pack: 'Machine-Max_Pack_Template', namespace: 'namespace'],
 ]
 
-// 有意不参与同步的副本：checkSchemas 既不校验也不报警
-def excludedPacks = []
+// 要生成副本的目标：除 builtin 外，每个包的每个命名空间各一份，按目录发现。
+// 不维护清单，所以新增内容包或命名空间不会因为忘了登记而静默少掉副本。
+def discoverTargets = {
+    def found = []
+    if (!sparkModulesDir.isDirectory()) return found
+    sparkModulesDir.eachDir { File packDir ->
+        if (packDir.name == schemaSourcePack) return
+        packDir.eachDir { File namespaceDir ->
+            found << [pack: packDir.name, namespace: namespaceDir.name]
+        }
+    }
+    found.sort { a, b -> (a.pack + '/' + a.namespace) <=> (b.pack + '/' + b.namespace) }
+    found
+}
 
 def skillsRoot = new File(projectDir, 'skills/blockbench-content-pack/references/schemas')
 def manifestFile = new File(projectDir, 'skills/blockbench-content-pack/bundle-manifest.json')
 def manifestSourcePath = 'src/main/resources/spark_modules/' + schemaSourcePack + '/' +
         schemaSourceNamespace + '/docs/zh_cn/schemas'
 def manifestSelection = 'all JSON files, relative paths preserved, LF line endings'
-
-def sparkModulesDir = new File(projectDir, 'src/main/resources/spark_modules')
 
 def schemasDir = { String pack, String namespace, String lang ->
     new File(sparkModulesDir, pack + '/' + namespace + '/docs/' + lang + '/schemas')
@@ -272,7 +277,10 @@ tasks.register('syncSchemas') {
         logger.quiet('源：src/main/resources/spark_modules/' + schemaSourcePack + '/' +
                 schemaSourceNamespace + '/docs/<lang>/schemas')
 
-        syncTargets.each { target ->
+        def targets = discoverTargets()
+        int writtenTotal = 0
+        int removedTotal = 0
+        targets.each { target ->
             schemaLanguages.each { lang ->
                 File sourceRoot = schemasDir(schemaSourcePack, schemaSourceNamespace, lang)
                 File targetRoot = schemasDir(target.pack, target.namespace, lang)
@@ -282,11 +290,17 @@ tasks.register('syncSchemas') {
                     return
                 }
                 def result = mirrorJson(sourceRoot, targetRoot, dryRun)
-                logger.quiet('  ' + label + '：写入 ' + result.written.size() + '，删除 ' + result.removed.size())
-                printList('    + ', result.written)
-                printList('    - ', result.removed)
+                writtenTotal += result.written.size()
+                removedTotal += result.removed.size()
+                if (result.written || result.removed) {
+                    logger.quiet('  ' + label + '：写入 ' + result.written.size() + '，删除 ' + result.removed.size())
+                    printList('    + ', result.written)
+                    printList('    - ', result.removed)
+                }
             }
         }
+        logger.quiet('  ' + targets.size() + ' 个内容包合计：写入 ' + writtenTotal + ' 个文件，删除 ' +
+                removedTotal + ' 个')
 
         File snapshotSource = schemasDir(schemaSourcePack, schemaSourceNamespace, 'zh_cn')
         if (snapshotSource.isDirectory()) {
@@ -295,11 +309,6 @@ tasks.register('syncSchemas') {
                     result.written.size() + '，删除 ' + result.removed.size())
             printList('    + ', result.written)
             printList('    - ', result.removed)
-        }
-
-        excludedPacks.each { target ->
-            String label = target.pack + '/' + target.namespace + '/docs/<lang>/schemas'
-            logger.quiet('  跳过 ' + label + '：该副本不参与同步')
         }
 
         // 清单在快照写完之后生成：盘上内容就是清单记录的内容
@@ -311,35 +320,45 @@ tasks.register('syncSchemas') {
         Map existing = readManifest()
         def repository = existing?.schemas?.repository ?: schemaRepoFallback
         def revision = gitHead() ?: (existing?.schemas?.revision ?: 'unknown')
+        Map schemasBlock = buildManifestSchemas(revision, repository)
+        // revision 与 bundled_on 是"快照最后一次变化"的记录，不是本次构建的时间：
+        // 内容没变就不重写，否则每次构建都会把这个入库文件弄脏。
+        Map previous = (existing?.schemas instanceof Map) ? (Map) existing.schemas : null
+        boolean unchanged = previous != null
+                && previous.file_count == schemasBlock.file_count
+                && previous.files == schemasBlock.files
+                && (['repository', 'source_directory', 'locale', 'selection'] as List)
+                .every { previous[it] == schemasBlock[it] }
+        if (unchanged) {
+            logger.quiet('  bundle-manifest.json：无变化')
+            return
+        }
+
         Map manifest = existing instanceof Map ? new LinkedHashMap(existing) : new LinkedHashMap()
         manifest.format_version = manifest.format_version ?: 1
         manifest.bundled_on = LocalDate.now().toString()
-        manifest.schemas = buildManifestSchemas(revision, repository)
+        manifest.schemas = schemasBlock
 
         def out = new StringBuilder()
         jsonWrite(manifest, 0, out)
         out.append('\n')
         byte[] text = out.toString().getBytes('UTF-8')
-        // 比较前归一化：checkout 时行尾可能被改成 CRLF，只有内容变化才算需要重写
-        if (!manifestFile.isFile() || !Arrays.equals(toLf(manifestFile.bytes), toLf(text))) {
-            manifestFile.parentFile.mkdirs()
-            manifestFile.bytes = text
-            logger.quiet('  bundle-manifest.json：已重写（' + ((Map) manifest.schemas).file_count +
-                    ' 个文件，revision ' + revision + '）')
-        } else {
-            logger.quiet('  bundle-manifest.json：无变化')
-        }
+        manifestFile.parentFile.mkdirs()
+        manifestFile.bytes = text
+        logger.quiet('  bundle-manifest.json：已重写（' + ((Map) manifest.schemas).file_count +
+                ' 个文件，revision ' + revision + '）')
     }
 }
 
 tasks.register('checkSchemas') {
     group = 'content'
-    description = '校验 schema 副本、技能快照与 bundle-manifest.json 是否与 builtin 一致'
+    description = '校验入库的 schema 副本、技能快照与 bundle-manifest.json 是否与 builtin 一致'
     doLast {
         def problems = []
         def lines = new StringBuilder()
 
-        syncTargets.each { target ->
+        // 只校验入库的副本（模板包）。其余包的副本由 syncSchemas 生成，不在版本库里，无从漂移。
+        trackedTargets.each { target ->
             schemaLanguages.each { lang ->
                 File sourceRoot = schemasDir(schemaSourcePack, schemaSourceNamespace, lang)
                 File targetRoot = schemasDir(target.pack, target.namespace, lang)
@@ -409,30 +428,8 @@ tasks.register('checkSchemas') {
             }
         }
 
-        // 未托管的副本：新增内容包自带 docs/<lang>/schemas 却没登记，会重新变成静默漂移源
-        def managed = ([schemaSourcePack + '/' + schemaSourceNamespace] +
-                (syncTargets + excludedPacks).collect { it.pack + '/' + it.namespace }) as Set
-        if (sparkModulesDir.isDirectory()) {
-            sparkModulesDir.eachDir { File packDir ->
-                packDir.eachDir { File namespaceDir ->
-                    schemaLanguages.each { lang ->
-                        File candidate = new File(namespaceDir, 'docs/' + lang + '/schemas')
-                        if (candidate.isDirectory()) {
-                            String key = packDir.name + '/' + namespaceDir.name
-                            if (!managed.contains(key)) {
-                                logger.quiet('  提示  未登记副本 ' + key + '/docs/' + lang +
-                                        '/schemas：若它应跟随 builtin，请加进 schema-sync.gradle 的 syncTargets；' +
-                                        '若它独立维护，请加进 excludedPacks')
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        excludedPacks.each { target ->
-            logger.quiet('  跳过 ' + target.pack + '/' + target.namespace + '/docs/<lang>/schemas：不参与同步')
-        }
+        // 副本目标由 discoverTargets 按目录自动发现，没有需要登记的清单，
+        // 因此这里不检查「未登记副本」——多出来的副本也没有版本库入口。
 
         if (problems) {
             def details = lines.toString().readLines().join('\n')
@@ -446,4 +443,10 @@ tasks.register('checkSchemas') {
 
 if (tasks.findByName('check') != null) {
     tasks.named('check').configure { dependsOn tasks.named('checkSchemas') }
+}
+
+// 副本在源码树里、但不在版本库里，所以打包前必须先补出来：
+// 干净 clone 直接 build / runClient / runGameTestServer 都不会打出缺 schema 的包。
+if (tasks.findByName('processResources') != null) {
+    tasks.named('processResources').configure { dependsOn tasks.named('syncSchemas') }
 }

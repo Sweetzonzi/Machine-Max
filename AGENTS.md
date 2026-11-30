@@ -173,8 +173,8 @@ io.github.sweetzonzi.machine_max/
 ./gradlew runServer          # 启动专用服务器
 ./gradlew runGameTestServer  # 运行 NeoForge 游戏测试
 ./gradlew runData            # 重新生成 src/generated/resources/
-./gradlew syncSchemas        # 从 builtin 同步内容包 schema 副本（见「内容包 schema 同步」）
-./gradlew checkSchemas       # 校验内容包 schema 副本（check 依赖它）
+./gradlew syncSchemas        # 生成内容包 schema 副本与技能快照（构建会自动跑，见「内容包 schema 同步」）
+./gradlew checkSchemas       # 校验入库的副本与快照（check 依赖它）
 ./gradlew checkContent       # 校验装配体/蓝图对齐、资源引用与履带配方（check 依赖它，见「内容包引用检查」）
 ```
 
@@ -271,12 +271,12 @@ $upstream = 'D:/Files/Project_MinecraftMods/Machine-Max/repo/mm-upstream-01'
 
 内容包的 `docs/<lang>/schemas/` 带部件、子系统、配方的 JSON Schema，供作者在编辑器里补全与校验。**手写的只有 `Machine-Max_Builtin` 那一份**，其余由 `./gradlew syncSchemas` 生成：
 
-| 角色 | 路径 | 内容 |
-|------|------|------|
-| 源 | `src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/{en_us,zh_cn}/schemas/` | 手写 |
-| 副本 | 其余第一方包的同名路径（`Machine-Max_Pack_Template` 的 namespace 是 `namespace`） | 逐语言字节复制 |
-| 技能快照 | `skills/blockbench-content-pack/references/schemas/` | 取 builtin 的 `zh_cn`，只含 `.json` |
-| 清单 | `skills/blockbench-content-pack/bundle-manifest.json` 的 `schemas` 块 | 文件清单、字节数、`sha256` |
+| 角色 | 路径 | 入库 | 内容 |
+|------|------|------|------|
+| 源 | `src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/{en_us,zh_cn}/schemas/` | 是 | 手写 |
+| 副本 | 其余每个包的同名路径（`Machine-Max_Pack_Template` 的 namespace 是 `namespace`） | 只有模板包 | 逐语言字节复制 |
+| 技能快照 | `skills/blockbench-content-pack/references/schemas/` | 是 | 取 builtin 的 `zh_cn`，只含 `.json` |
+| 清单 | `skills/blockbench-content-pack/bundle-manifest.json` 的 `schemas` 块 | 是 | 文件清单、字节数、`sha256` |
 
 ```bash
 ./gradlew syncSchemas            # 写盘：副本 + 技能快照 + 清单
@@ -284,11 +284,13 @@ $upstream = 'D:/Files/Project_MinecraftMods/Machine-Max/repo/mm-upstream-01'
 ./gradlew checkSchemas           # 只读校验；check 依赖它，CI 的 build 因此也会跑
 ```
 
-- **改 schema 只改 builtin**，然后跑 `./gradlew syncSchemas`，把生成的副本与自己的改动放在同一个提交里。副本与 builtin 不一致时 `checkSchemas` 让 `check` 失败，漏同步会在本地构建阶段暴露。
+- **副本必须留在源码树里，但不是入库文件**。包内 JSON 的 `$schema` 是指向本包 `docs/` 的相对路径（`parts/x.json` 用 `../docs/…`，`subsystems/<组>/x.json` 用 `../../docs/…`），作者打开包里的文件就该有补全；第一方包同时是新作者的样例，从 jar 解出来的 pack zip 也带着副本。所以副本由 `syncSchemas` 写进 `src/`，`.gitignore` 只让 builtin 与模板包两份进版本库——其余包的副本是纯生成物，入库只会带来上千文件的 diff 与生成物冲突。
+- **构建自动补齐**：`processResources` 依赖 `syncSchemas`，干净 clone 直接 `build` / `runClient` / `runGameTestServer` 都能打出带副本的包，不会静默少文件。
+- **改 schema 只改 builtin**，然后跑 `./gradlew syncSchemas`。模板包那份副本会随 builtin 变化被重写，提交前看一眼 `git status` 有没有它。
+- **不需要登记清单**：目标由 `schema-sync.gradle` 的 `discoverTargets` 按目录发现——除 builtin 外，`spark_modules/<包>/<命名空间>/` 各一个目标。新增内容包或命名空间不用改脚本。
 - **写盘统一 LF**：`.gitattributes` 对 `src/main/resources/spark_modules/**/docs/**/schemas/**` 与技能快照声明 `text eol=lf`；比较前把 CRLF 归一化，所以判定结果与 `core.autocrlf` 无关。技能快照的 `sha256` 按 LF 字节计算。
 - **只同步 `*.json`**。`schemas/` 下的 `.md`（`How_to_Use_JSON_Schema.md`、`如何使用JSON模板.md`）是各内容包自己的示例文档，按包保留。
-- **每个第一方包自带一份副本**：包内 JSON 的 `$schema` 是指向本包 `docs/` 的相对路径（`parts/x.json` 用 `../docs/…`，`subsystems/<组>/x.json` 用 `../../docs/…`），所以只要包内层级不变，迁移文件时不必改写 `$schema`。同步范围写在 `schema-sync.gradle` 顶部的 `syncTargets`。
-- **新内容包自带 `docs/<lang>/schemas` 时**，把它登记进 `syncTargets`；漏登记的副本由 `checkSchemas` 打提示，不判失败。
+- **清单的 `revision` / `bundled_on` 记的是快照最后一次变化**，不是本次构建时间：副本没变就不重写，避免每次构建把入库文件弄脏。
 
 ### 随包 Blockbench 插件
 
@@ -335,7 +337,7 @@ revision / version / bytes / sha256，`SKILL.md` 的“版本”与“全部 N �
 - **索引按所有包合并**：内容 id 是 `<namespace>/<路径>`，与所在包无关，车包引用 kit 或 builtin 的贴图、模型是正常用法。按包隔离会把这些引用判成缺失。
 - **描述页面缺失不判失败**：蓝图 / 装配体的 `tooltip` 指向 `documents/tooltips/` 下的 AUI 页面，文件缺失只影响悬浮说明（回退为原版 tooltip），不影响放置；缺失会在客户端日志留下 `[AUI Tooltip]` 警告。
 - **控制组预设的 id 取文件名**：`ControlGroupModule.read` 只用文件名拼 `<namespace>:<名>`，子目录不参与；索引按同一条规则建。**不挂预设**是保留值 `machine_max:empty`（`AbstractSubsystemAttr.NO_CONTROL_GROUP_PRESET`），它从不落地成文件，引用它不算缺失。
-- **跳过 `docs/`**：schema 副本由 `checkSchemas` 管。
+- **跳过 `docs/`**：schema 副本由 `syncSchemas` 生成，见「内容包 schema 同步」。
 
 ## 技能包（`skills/`）
 

@@ -78,7 +78,7 @@
 // 结果是整份文件读不出来——模板读不出来就放不出车，配件读不出来则那个子系统整条消失。
 //
 // 口径：
-//  - 只扫各包的 <namespace>/ 目录，跳过 docs/（schema 副本由 checkSchemas 管）。
+//  - 只扫各包的 <namespace>/ 目录，跳过 docs/（schema 副本由 syncSchemas 生成，见 AGENTS.md）。
 //  - `.png` 按内容目录内的相对路径精确匹配；`.geo` 按文件名在 models/ 下递归找（各包
 //    的 models 子目录布局不一致，有 models/part、models/fitting，也有平铺的）。
 //  - `.html` 按 AUI 文档根解析（namespace:tooltips/x.html → <namespace>/documents/tooltips/x.html），
