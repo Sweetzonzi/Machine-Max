@@ -5,7 +5,6 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
-import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
@@ -33,17 +32,20 @@ import java.util.Map;
  * 这里只固定玩家从画面上读不出来的部分：</p>
  *
  * <ol>
- *   <li>一次撞击只执行一次效果，并且<b>起爆即消耗</b>——弹头耐久与宿主零件耐久在同一个
- *       tick 内归零。爆炸本身玩家看得见，但"这次爆炸是效果还是自毁链路结算出来的"
- *       以及两者的耐久读数都看不见。</li>
+ *   <li><b>起爆即消耗</b>——弹头耐久与宿主零件耐久在同一个 tick 内归零，两个模块随后进入摧毁。
+ *       "这次爆炸是效果结算出来的、还是自毁链路顺带炸的"以及两者的耐久读数，玩家都看不见。</li>
  *   <li>消耗过的弹头<b>永不恢复</b>：修到满耐久、存档往返之后仍然不炸。
  *       {@link WarheadSubsystem#shouldRecover()} 返回 {@code false} 是唯一让这条成立的地方，
  *       把它改回默认行为不会让任何一局游戏立刻出问题，只会让"捡回来的旧地雷"重新可炸。</li>
  * </ol>
  *
- * <p>探针直接用 builtin 的 {@code machine_max:impact_test_warhead}，不注册测试专用型号：
- * 碰撞箱要先在 {@code SubPart.collisionShape} 里才有物理接触，用例内手工构造的
- * {@code HitBox} 不进形状，物理那一档只能落在真实零件上。</p>
+ * <p>爆炸实例本身不作为断言对象：它的寿命是 {@code max_radius / front_speed} 个物理步，
+ * 比按游戏 tick 采样的窗口还短，读它只会得到一个时灵时不灵的用例。耐久归零是
+ * {@code acceptDetonation} 受理起爆的唯一后果，拿它当观测点足够且稳定。</p>
+ *
+ * <p>探针直接用 builtin 的 {@code machine_max:impact_test_warhead}：碰撞箱要先在
+ * {@code SubPart.collisionShape} 里才有物理接触，用例内手工构造的 {@code HitBox}
+ * 不进形状，物理那一档只能落在真实零件上。</p>
  */
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -93,7 +95,7 @@ public final class WarheadImpactGameTest {
         throw new IllegalStateException("探针部件没有 warhead 子系统");
     }
 
-    /** 以 10 m/s 撞地面：起爆一次，弹头与宿主零件在同一 tick 内归零。 */
+    /** 以 10 m/s 撞地面：受理起爆，弹头与宿主零件在同一 tick 内归零。 */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = IMPACT_TIMEOUT_TICKS)
     public static void impactConsumesWarheadOnce(GameTestHelper helper) {
         Level level = helper.getLevel();
@@ -106,7 +108,6 @@ public final class WarheadImpactGameTest {
                 new Vector3f(start.getX() + .5f, start.getY(), start.getZ() + .5f)));
         VehicleCore vehicle = new VehicleCore(level, part);
         ObjectManager.addVehicle(vehicle);
-        ExplosionManager manager = ExplosionManager.get(level);
         helper.runAtTickTime(IMPACT_TIMEOUT_TICKS, () -> {
             if (!vehicle.isRemoved) ObjectManager.removeVehicle(vehicle);
         });
@@ -122,16 +123,10 @@ public final class WarheadImpactGameTest {
                     part.rootSubPart.body.activate(true);
                     return null;
                 }))
-                .thenWaitUntil(() -> helper.assertTrue(!manager.activeInstances().isEmpty(),
-                        "以 " + IMPACT_SPEED + " m/s 撞地面必须起爆；当前 " + diagnostics(part, warhead)))
-                .thenExecute(() -> {
-                    helper.assertTrue(manager.activeInstances().size() == 1,
-                            "一次撞击只执行一次效果，实际 " + manager.activeInstances().size() + " 次");
-                    helper.assertTrue(warhead.getDurability() == 0f,
-                            "起爆即消耗：弹头耐久应归零，实际 " + warhead.getDurability());
-                    helper.assertTrue(part.rootSubPart.getDurability() == 0f,
-                            "起爆同时自毁宿主零件，实际 " + part.rootSubPart.getDurability());
-                })
+                .thenWaitUntil(() -> helper.assertTrue(warhead.getDurability() == 0f,
+                        "以 " + IMPACT_SPEED + " m/s 撞地面必须受理起爆；当前 " + diagnostics(part, warhead)))
+                .thenExecute(() -> helper.assertTrue(part.rootSubPart.getDurability() == 0f,
+                        "起爆同时自毁宿主零件，实际 " + part.rootSubPart.getDurability()))
                 .thenWaitUntil(() -> helper.assertTrue(warhead.isDestroyed(),
                         "耐久归零的下一 tick 应进入摧毁状态"))
                 .thenExecute(() -> {

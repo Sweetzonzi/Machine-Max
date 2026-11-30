@@ -73,6 +73,7 @@
 | [信号系统-事件车道设计](已实现/信号系统-事件车道设计.md) | 事件车道与值车道并行：`onSignalEvent`、`emitSignal` 三档重载、`broadcastEvent`、投递会话 `EventDispatch`（按「接收者 × 到达频道」重访判定终止环路）、两个总线覆写；`resolveTargets` 的投递点一档、`SignalPort#onSignalEvent` 的跨零件转发、`SubsystemController#acceptAllRoutingInput`；交互区按解析结果分事件线与交互目标两档并据此判定激活；`checkContent` 增交互区事件线规则。车道只在单端内投递，跨端一致由消费方自己同步，不做镜像。`test`、`runGameTestServer`、`checkContent` 通过，实机验收待完成 |
 | [命令-载具召唤命令设计](已实现/命令-载具召唤命令设计.md) | `VehicleCommand#summon` 按模板 id 在接地锚点召唤载具：`ResourceLocationArgument.id()` + `suggestResource` 补全、`Vec3Argument.vec3(false)` 字面坐标、`AngleArgument.angle()` 朝向、`force` 字面量跳过落点校验；几何与入世走 `VehiclePlacementService`，落点判定拆成 `PlacementRejection` 枚举（边界／建造高度／区块／方块／占位）由 `findRejection` 返回、`canPlace` 退化为判空；九条消息键经 `MMLanguageRegistry` 生成。`compileJava`／`compileKotlin`／`test`／`runData` 通过，十五条人工验收待完成 |
 | [AI系统-basic_ai字段组织与能力第二版计划](已实现/AI系统-basic_ai字段组织与能力第二版计划.md) | 类型登记为 `machine_max:basic_ai`，`BasicAiSubsystem` / `BasicAiSubsystemAttr` / `BasicAiSubsystemStaticAttr` / `BasicAiGameTest` 同批改名落地；型号字段分块为 `observe` / `decide`（`engage_range`、`fire_allocation`），安装侧用 `outputs.aim`，投递与清理遍历该表，频道名只由内容给出；交战距离门外只跟瞄不开火、缺省等于扫描半径；两份型号 JSON、`mute_7_hull` 接线、四份 schema 与 `syncSchemas` 副本同批更新；`test`、`checkSchemas`、`checkContent` 通过 |
+| [武器系统-零件内置碰炸弹头设计备忘](已实现/武器系统-零件内置碰炸弹头设计备忘.md) | `machine_max:warhead` 已登记（`SubsystemKinds`），`WarheadSubsystem` 与两侧属性类、`fuze` / `charge` 两个模块属性类落地；builtin 带 `machine_max:impact_test_warhead` 与 `machine_max:landmine` 两个样件（含地雷的抓地力覆写）；`checkContent` 拦"引用 warhead 型号但没有 `module=fuze` 命中箱"；`WarheadImpactGameTest` 固定起爆即消耗与消耗后永不恢复（含存档往返）两条契约。实机已确认落地与碾压都会起爆。样件数值是演示用默认值，不做标定 |
 
 ## 进行中
 
@@ -114,7 +115,6 @@
 
 | 文档 | 现状 |
 | --- | --- |
-| [武器系统-零件内置碰炸弹头设计备忘](计划中/武器系统-零件内置碰炸弹头设计备忘.md) | 设计已细化到实现级、未实现；首版是模块化子系统 `machine_max:warhead`：`fuze` 与 `charge` 两个关键模块分别管触发与效果（打引信是哑弹、打装药是失效），只有引信框的接触能触发；撞击门复用碰撞侧的速度门与 2 mm 侵入判据，另加按自身重量倍数的压力门；起爆点在物理线程算好后经 `submitDeduplicatedTask` 交主线程受理，受理即把子系统与宿主零件耐久置零（自毁规则），效果走 `WorldEffect` 与 `ExplosionManager`，豁免集合取引信框加装药模块的框（`EffectContext` 加一个 `ignoredPenetrations` 分量）；含 P0–P6 阶段、十二条 GameTest、一条 `checkContent` 规则与实机标定项；独立 fuze 类型、受损诱爆与信号接线暂不纳入 |
 | [AI系统-无人炮手总体设计备忘](计划中/AI系统-无人炮手总体设计备忘.md) | 总体架构备忘：记录 AI、感知/传感器、Target/Reading、阵营/IFF、可组合决策与火控提前量的职责边界及待决项；含 §6.3 `basic_ai` 类型／环节／能力三轴与 OODA 字段表、§7.2 提前量能力档与解算归属、§7.4 感知距离／交战距离／武器射程的分工；首版计划在 `计划中/`，第二版的落地记录在 `已实现/` |
 | [AI系统-敌对无人炮手首版实现计划](计划中/AI系统-敌对无人炮手首版实现计划.md) | 实施中：AI 子系统、玩家扫描与目标保持、`EntityTarget` Mixin 接口、Codec/schema、信号接线、创造模式测试开关及 AI GameTest 用例已落地；真实投射物伤害与客户端实机对战验收待完成 |
 | [载具系统-部件附魔与词条系统备忘](计划中/载具系统-部件附魔与词条系统备忘.md) | 备忘，未细化：词条寄存在原版附魔注册表的空 `effects` JSON，效果由 Java 按 `ResourceKey` 分派；铭文物品 + 铁砧铭刻（附魔书与空白铭板）+ 数据包注册表映射表把原版与模组附魔接进来；部件存档存 `(id, level)`；4 个 hook；未决项见文 §8 |
