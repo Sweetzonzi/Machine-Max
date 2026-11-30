@@ -21,6 +21,10 @@
 //  - 写盘统一 LF；比较前把 CRLF 归一化，因此在任何 core.autocrlf 设置下判定一致。
 //  - skills 快照取 builtin 的 zh_cn，只含 *.json；bundle-manifest.json 的 schemas 块记录
 //    文件清单与 sha256（按 LF 字节计算）。
+//  - 被任务动作闭包捕获的辅助闭包，参数一律用包装类型（Integer / Boolean），不用 int / boolean。
+//    Gradle 8.9 的配置缓存把 Closure.parameterTypes 当类引用存盘，读回时对基本类型调
+//    Class.forName('int') 抛 ClassNotFoundException，整次构建在任务执行前失败。
+//    --configuration-cache（IDE 的 Gradle 同步默认开）下只要捕获了带基本类型参数的闭包就必现。
 
 import groovy.io.FileType
 import groovy.json.JsonSlurper
@@ -120,7 +124,7 @@ def compareCopy = { File sourceRoot, File targetRoot ->
     [wanted: wanted, missing: missing, extra: extra, stale: stale]
 }
 
-def printList = { String prefix, List<String> files, int cap = 20 ->
+def printList = { String prefix, List<String> files, Integer cap = 20 ->
     files.take(cap).each { logger.quiet(prefix + it) }
     if (files.size() > cap) {
         logger.quiet(prefix + '… 还有 ' + (files.size() - cap) + ' 个')
@@ -128,7 +132,7 @@ def printList = { String prefix, List<String> files, int cap = 20 ->
 }
 
 // 把一个目录对齐成 sourceRoot 的 LF 副本；返回 [written, removed]
-def mirrorJson = { File sourceRoot, File targetRoot, boolean dryRun ->
+def mirrorJson = { File sourceRoot, File targetRoot, Boolean dryRun ->
     def wanted = collectJson(sourceRoot)
     def targetPresent = collectJson(targetRoot)
     def written = []
@@ -213,7 +217,7 @@ def jsonQuote = { String text ->
 }
 
 def jsonWrite
-jsonWrite = { Object value, int depth, StringBuilder out ->
+jsonWrite = { Object value, Integer depth, StringBuilder out ->
     String pad = '  ' * depth
     String padInner = '  ' * (depth + 1)
     if (value == null) {
@@ -266,8 +270,10 @@ def readManifest = {
 tasks.register('syncSchemas') {
     group = 'content'
     description = '从 builtin 内容包同步 schema 副本、技能快照与 bundle-manifest.json'
+    // -PdryRun 在配置期定下：任务动作只捕获这个 Boolean 值。执行期读 project 会被配置缓存拒绝
+    // （invocation of 'Task.project' at execution time is unsupported）。
+    boolean dryRun = project.hasProperty('dryRun')
     doLast {
-        boolean dryRun = project.hasProperty('dryRun')
         if (schemaLanguages.every { !schemasDir(schemaSourcePack, schemaSourceNamespace, it).isDirectory() }) {
             throw new GradleException('未找到 schema 源目录：src/main/resources/spark_modules/' +
                     schemaSourcePack + '/' + schemaSourceNamespace + '/docs/<lang>/schemas')
