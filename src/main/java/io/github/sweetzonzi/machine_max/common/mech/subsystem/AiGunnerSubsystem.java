@@ -1,0 +1,245 @@
+package io.github.sweetzonzi.machine_max.common.mech.subsystem;
+
+import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
+import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AiGunnerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 无人炮手子系统。客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。
+ */
+public final class AiGunnerSubsystem extends BasicSubsystem {
+
+    public static final String AIM_CHANNEL = "crew_gunner_aim";
+    public static final String FIRE_CHANNEL = "crew_gunner_fire";
+    private static final EntityDataAccessor<Boolean> DATA_CREATIVE_HOSTILE =
+            SynchedEntityData.defineId(AiGunnerSubsystem.class, EntityDataSerializers.BOOLEAN);
+    private static volatile boolean creativePlayersAreHostile;
+
+    private final AiGunnerSubsystemAttr aiAttr;
+    @Nullable
+    private EntityTarget currentTarget;
+    private int ticksUntilScan;
+    private boolean hasPublishedControls;
+
+    /**
+     * 为宿主构造一个尚未选定目标的无人炮手。
+     *
+     * @param owner 安装此子系统的宿主
+     * @param name 子系统名称，也是信号寻址名
+     * @param attr 型号参数与火控输出接线
+     */
+    public AiGunnerSubsystem(ISubsystemHost owner, String name, AiGunnerSubsystemAttr attr) {
+        super(owner, name, attr);
+        this.aiAttr = attr;
+    }
+
+    /**
+     * 读取服务端运行期的创造模式敌对开关，供主线程的调试命令查询。
+     *
+     * @return 为 {@code true} 时，创造模式玩家可作为候选目标
+     */
+    public static boolean areCreativePlayersHostile() {
+        return creativePlayersAreHostile;
+    }
+
+    /**
+     * 在服务端主线程修改运行期调试开关。各炮手在业务 tick 中将其写入同步状态。
+     *
+     * @param hostile 是否允许选择创造模式玩家；不影响旁观者过滤
+     */
+    public static void setCreativePlayersHostile(boolean hostile) {
+        creativePlayersAreHostile = hostile;
+    }
+
+    /**
+     * 在构造期声明两端共有的调试开关字段，默认排除创造模式玩家。
+     *
+     * @param builder 子系统的同步数据构建器
+     */
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(DATA_CREATIVE_HOSTILE, false);
+    }
+
+    /**
+     * 在本端主线程维持或重选目标，并更新本地瞄准与开火输入。
+     * 服务端负责发布调试开关，客户端读取同步到的值。
+     */
+    @Override
+    public void onTick() {
+        super.onTick();
+        Level level = getLevel();
+        if (!level.isClientSide()) {
+            getSynchedData().set(DATA_CREATIVE_HOSTILE, creativePlayersAreHostile);
+        }
+        if (!isActive() || isDestroyed() || getSubPart().isRemoved) {
+            resetTargeting();
+            return;
+        }
+
+        boolean includeCreative = getSynchedData().get(DATA_CREATIVE_HOSTILE);
+        Vec3 origin = scanOrigin();
+        float range = aiAttr.getStaticAttribute().getScanRange();
+        if (currentTarget != null && !isEligible(level, currentTarget, origin, range, includeCreative)) {
+            currentTarget = null;
+            // 已有目标失效时允许本 tick 重扫；一直找不到目标时才按扫描间隔节流。
+            ticksUntilScan = 0;
+        }
+
+        if (currentTarget == null && ticksUntilScan <= 0) {
+            currentTarget = findNearestTarget(level, origin, range, includeCreative);
+            ticksUntilScan = aiAttr.getStaticAttribute().getScanIntervalTicks();
+        }
+        if (ticksUntilScan > 0) ticksUntilScan--;
+
+        if (currentTarget == null) {
+            clearPublishedControls();
+            return;
+        }
+
+        EntityTarget target = currentTarget;
+        sendSignalToAllTargets(AIM_CHANNEL,
+                new ViewInputSignal(target.point(1), Vec2.ZERO, AimTargetState.Mode.WORLD));
+        sendSignalToAllTargets(FIRE_CHANNEL, Boolean.TRUE);
+        hasPublishedControls = true;
+    }
+
+    /**
+     * 主线程激活回调：从空目标开始查找，不沿用停用前的输入。
+     */
+    @Override
+    public void onActive() {
+        super.onActive();
+        resetTargeting();
+    }
+
+    /**
+     * 主线程停用回调：清空目标并撤销本炮手的火控输入。
+     */
+    @Override
+    public void onDisabled() {
+        super.onDisabled();
+        resetTargeting();
+    }
+
+    /**
+     * 主线程摧毁回调：清空目标并撤销本炮手的火控输入。
+     */
+    @Override
+    public void onDestroyed() {
+        super.onDestroyed();
+        resetTargeting();
+    }
+
+    /**
+     * 主线程拆离回调：在拆除信号接线前撤销本炮手的输入并释放目标引用。
+     */
+    @Override
+    public void onDetach() {
+        resetTargeting();
+        super.onDetach();
+    }
+
+    /**
+     * 提供本炮手的信号接线声明，供主线程解析接收者。
+     *
+     * @return 瞄准与开火频道到目标地址列表的映射；未接线时为空
+     */
+    @Override
+    public Map<String, List<String>> getTargetNames() {
+        return aiAttr.getControlOutputTargets();
+    }
+
+    /**
+     * 在本端主线程查询扫描范围内的玩家，按瞄准点距离排序，同距时按 UUID 决胜。
+     *
+     * @param level 本端世界，只能查询该世界当前已知的实体
+     * @param origin 扫描原点，世界坐标（格）
+     * @param range 大于零的扫描半径（格）
+     * @param includeCreative 是否允许选择创造模式玩家
+     * @return 最近合格玩家的目标接口；无合格玩家时为 {@code null}
+     */
+    @Nullable
+    private EntityTarget findNearestTarget(Level level, Vec3 origin, double range, boolean includeCreative) {
+        AABB searchBounds = new AABB(
+                origin.x - range, origin.y - range, origin.z - range,
+                origin.x + range, origin.y + range, origin.z + range);
+        return level.getEntitiesOfClass(Player.class, searchBounds,
+                        player -> isEligible(level, EntityTarget.of(player), origin, range, includeCreative))
+                .stream()
+                .min(Comparator.comparingDouble((Player player) -> EntityTarget.of(player).point(1).distanceToSqr(origin))
+                        .thenComparing(Player::getUUID))
+                .map(EntityTarget::of)
+                .orElse(null);
+    }
+
+    /**
+     * 在本端主线程检查玩家状态、距离与方块遮挡，选敌和保持目标共用此规则。
+     *
+     * @param level 本端世界
+     * @param target 候选目标或正在保持的目标
+     * @param origin 扫描原点，世界坐标（格）
+     * @param range 大于零的扫描半径（格）
+     * @param includeCreative 是否允许选择创造模式玩家
+     * @return 目标是同世界内存活、合格且视线通畅的范围内玩家时为 {@code true}
+     */
+    private boolean isEligible(Level level, EntityTarget target, Vec3 origin, double range, boolean includeCreative) {
+        if (!(target.entity() instanceof Player player)) return false;
+        if (player.level() != level || !player.isAlive() || player.isRemoved()
+                || player.isSpectator() || (player.isCreative() && !includeCreative)) return false;
+        Vec3 aimPoint = target.point(1);
+        if (aimPoint.distanceToSqr(origin) > range * range) return false;
+        BlockHitResult hit = level.clip(new ClipContext(
+                origin, aimPoint, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+        return hit.getType() == HitResult.Type.MISS;
+    }
+
+    /**
+     * 在本端主线程取得宿主子零件用于扫描的位置。
+     *
+     * @return 子零件位置的世界坐标（格）
+     */
+    private Vec3 scanOrigin() {
+        var position = getSubPart().getPosition();
+        return new Vec3(position.x, position.y, position.z);
+    }
+
+    /**
+     * 在主线程丢弃目标、重置扫描计时并撤销本炮手曾发出的输入。
+     */
+    private void resetTargeting() {
+        currentTarget = null;
+        ticksUntilScan = 0;
+        clearPublishedControls();
+    }
+
+    /**
+     * 在主线程清空本炮手的瞄准并释放扳机，只写本发送者的槽位。
+     */
+    private void clearPublishedControls() {
+        if (!hasPublishedControls) return;
+        sendSignalToAllTargets(AIM_CHANNEL, EmptySignal.INSTANCE);
+        sendSignalToAllTargets(FIRE_CHANNEL, Boolean.FALSE);
+        hasPublishedControls = false;
+    }
+}

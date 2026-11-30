@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/ai_gunner_dynamic_attr.json",
+  "title": "AI Gunner Subsystem Dynamic Attributes",
+  "description": "Runtime wiring for the unmanned gunner subsystem.",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "machine_max:ai_gunner",
+      "description": "Subsystem type, must be 'machine_max:ai_gunner'."
+    },
+    "definition": {
+      "type": "string",
+      "description": "Resource location of the subsystem model, pointing to its static attribute definition."
+    },
+    "control_outputs": {
+      "allOf": [
+        { "$ref": "../base/signal_targets.json" }
+      ],
+      "default": {},
+      "description": "AI output channels and target lists. Usually connect both crew_gunner_aim and crew_gunner_fire to a WeaponController subsystem name in the same Part."
+    }
+  },
+  "required": ["type", "definition"],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:ai_gunner",
+      "definition": "machine_max:basic_ai_gunner",
+      "control_outputs": {
+        "crew_gunner_aim": ["subsystem.machine_max.main_controller"],
+        "crew_gunner_fire": ["subsystem.machine_max.main_controller"]
+      }
+    }
+  ]
+}

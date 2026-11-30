@@ -4,10 +4,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * 可以被单独选中的目标：整辆载具、载具上的某个碰撞箱，以及后续的生物、诱饵与方向。
+ * 可以被单独选中的目标，如整辆载具、载具上的某个碰撞箱或原版实体。
  *
- * <p>由领域对象直接实现，没有包装类型：{@code VehicleCore} 与 {@code HitBox} 实现它，
- * 原版实体由 mixin 补上。消费方只调这三个方法，不判断实现类型。</p>
+ * <p>{@code VehicleCore} 与 {@code HitBox} 等领域对象直接实现它；原版实体通过 Mixin
+ * 实现 {@link EntityTarget}。消费方只调这三个方法，不判断实现类型。</p>
  *
  * <p>{@code Target} 表示「可被锁定的对象类别」，不表示「对本传感器可锁」；某部传感器锁不上
  * 某个目标是传感器的判定，不是目标的属性。</p>

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/subsystem_static_attr.json",
   "title": "子系统静态属性",
-  "description": "子系统静态属性的顶层架构，根据 type 字段分派到具体子系统类型。type 接受 24 个已开放的内置 machine_max 类型，或命名空间不是 machine_max 的扩展类型；scriptable、battery 两个类型仍在开发中、字段契约未定稿，尚未登记，因此既不能在这里选择，也不会被运行时接受。",
+  "description": "子系统静态属性的顶层架构，根据 type 字段分派到具体子系统类型。type 接受 25 个已开放的内置 machine_max 类型，或命名空间不是 machine_max 的扩展类型；scriptable、battery 两个类型仍在开发中、字段契约未定稿，尚未登记，因此既不能在这里选择，也不会被运行时接受。",
   "type": "object",
   "properties": {
     "type": {
@@ -11,6 +11,7 @@
         {
           "enum": [
           "machine_max:basic",
+          "machine_max:ai_gunner",
           "machine_max:seat",
           "machine_max:item_storage",
           "machine_max:engine",
@@ -35,7 +36,7 @@
           "machine_max:regen_ammo_rack",
           "machine_max:reactive_armor"
           ],
-          "description": "内置子系统类型，取值必须是上列 24 个之一。"
+          "description": "内置子系统类型，取值必须是上列 25 个之一。"
         },
         {
           "pattern": "^(?!machine_max:)[a-z0-9_.-]+:[a-z0-9/._-]+$",
@@ -50,6 +51,18 @@
     "type"
   ],
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:ai_gunner"
+          }
+        }
+      },
+      "then": {
+        "$ref": "static/ai_gunner_static_attr.schema.json"
+      }
+    },
     {
       "if": {
         "properties": {

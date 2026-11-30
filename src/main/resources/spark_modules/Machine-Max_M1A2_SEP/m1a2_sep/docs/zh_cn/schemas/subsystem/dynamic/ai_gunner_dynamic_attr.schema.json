@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/ai_gunner_dynamic_attr.json",
+  "title": "无人炮手子系统动态属性",
+  "description": "无人炮手的运行时接线配置。",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "machine_max:ai_gunner",
+      "description": "子系统类型，必须为'machine_max:ai_gunner'。"
+    },
+    "definition": {
+      "type": "string",
+      "description": "子系统型号的资源地址，指向对应的子系统静态属性定义文件。"
+    },
+    "control_outputs": {
+      "allOf": [
+        { "$ref": "../base/signal_targets.json" }
+      ],
+      "default": {},
+      "description": "AI 输出频道及目标列表。通常将 crew_gunner_aim 与 crew_gunner_fire 都接到同 Part 内的 WeaponController 子系统名。"
+    }
+  },
+  "required": ["type", "definition"],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:ai_gunner",
+      "definition": "machine_max:basic_ai_gunner",
+      "control_outputs": {
+        "crew_gunner_aim": ["subsystem.machine_max.main_controller"],
+        "crew_gunner_fire": ["subsystem.machine_max.main_controller"]
+      }
+    }
+  ]
+}

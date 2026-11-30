@@ -11,6 +11,7 @@ import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
 import com.jme3.math.Transform;
 import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
@@ -39,7 +40,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Mixin(Entity.class)
-abstract public class EntityMixin extends AttachmentHolder implements IEntityMixin {
+abstract public class EntityMixin extends AttachmentHolder implements IEntityMixin, EntityTarget {
     @Shadow
     public abstract Level level();
 
