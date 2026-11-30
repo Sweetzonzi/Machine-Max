@@ -4,6 +4,7 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.module.ChargeModuleAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.module.FuzeModuleAttr;
+import lombok.Getter;
 
 /**
  * 零件弹头型号的静态属性：基础字段 + 引信模块 + 装药模块。
@@ -15,6 +16,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.m
  * <p>{@code fuze} 可省略（取 {@link FuzeModuleAttr#DEFAULT}），{@code charge} 必填：
  * 没有装药的弹头没有任何可执行的效果，让它在解码期就失败比进游戏后"炸了但什么都不发生"好。</p>
  */
+@Getter
 public class WarheadSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<WarheadSubsystemStaticAttr> CODEC =
@@ -31,10 +33,14 @@ public class WarheadSubsystemStaticAttr extends BasicSubsystemStaticAttr {
                             .forGetter(WarheadSubsystemStaticAttr::getCharge)
             ).apply(instance, WarheadSubsystemStaticAttr::new));
 
-    /** 引信模块：触发门槛。 */
+    /**
+     * 引信模块：触发门槛。
+     */
     private final FuzeModuleAttr fuze;
 
-    /** 装药模块：引爆时执行的世界效果。 */
+    /**
+     * 装药模块：引爆时执行的世界效果。
+     */
     private final ChargeModuleAttr charge;
 
     public WarheadSubsystemStaticAttr(BasicAttr basicAttr, BasicSoundAttr soundAttr,
@@ -49,13 +55,4 @@ public class WarheadSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         return CODEC;
     }
 
-    /** 引信模块属性。 */
-    public FuzeModuleAttr getFuze() {
-        return fuze;
-    }
-
-    /** 装药模块属性。 */
-    public ChargeModuleAttr getCharge() {
-        return charge;
-    }
 }
