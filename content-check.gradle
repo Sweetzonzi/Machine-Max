@@ -1242,6 +1242,8 @@ tasks.register('checkContent') {
                 // control_inputs 为空时 acceptAllRoutingInput() 为真，等于接受任意频道
                 'machine_max:launcher'            : [static : [control_inputs: ['weapon_control']], install: [:],
                                                      acceptsAllWhenEmpty: true],
+                // 弹头的 control_inputs 缺省为空表示"不接受任何信号起爆"，不参与宽接收
+                'machine_max:warhead'             : [static : [control_inputs: []], install: [:]],
                 'machine_max:camera'              : [static : [discovery_inputs      : ['camera_sight'],
                                                                tracking_target_inputs: ['tracking_target']], install: [:]],
                 'machine_max:sight'               : [static : [discovery_inputs: ['camera_sight']], install: [:]],

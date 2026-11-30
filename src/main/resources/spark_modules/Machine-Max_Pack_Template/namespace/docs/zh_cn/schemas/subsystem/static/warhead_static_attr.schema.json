@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/warhead_static_attr.json",
   "title": "零件弹头静态属性",
-  "description": "零件内置碰炸弹头：绑定的引信面被有效撞击时，在起爆点执行一次世界效果，然后零件自毁。fuze 与 charge 是两个关键模块——打坏引信是哑弹（装药完好但不再触发），打坏装药是失效（引信完好但没东西可炸）。两个模块的命中面由零件命中箱的 module 字段声明，只有 module 为 fuze 的命中箱能触发。",
+  "description": "零件内置碰炸弹头：绑定的引信面被有效撞击、或收到声明过的手动起爆信号时，锁存一次起爆，在起爆点执行一次世界效果，然后零件自毁。fuze 与 charge 是两个关键模块——打坏引信是哑弹（装药完好但不再触发），打坏装药是失效（引信完好但没东西可炸）。两个模块的命中面由零件命中箱的 module 字段声明，只有 module 为 fuze 的命中箱能触发。触发只是锁存，真正起爆时间由 fuze.delay 决定；倒计时期间引信被毁则立即起爆，装药被毁则转为殉爆。",
   "properties": {
     "$schema": {
       "type": "string",
@@ -55,10 +55,16 @@
           "minimum": 0,
           "default": 0,
           "description": "压力门门槛，单位是宿主自身重量的倍数；0 表示关闭压力门。车轮碾过地雷时接触点法向速度往往只有 1–2 m/s，撞击门压不响，这一档补的就是该场景。挂载炸弹应保持 0，否则被人踩到就炸。"
+        },
+        "delay": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "触发之后的起爆倒计时，单位秒；0 表示触发即炸。倒计时按主线程游戏 tick 推进，分辨率 50 ms——写 0.03 与写 0 行为相同，差别只落在起爆点的速度外推上。倒计时期间引信被毁立即起爆，装药被毁转为殉爆；跨 tick 起爆按空爆结算，不再记录撞击目标。"
         }
       },
       "additionalProperties": false,
-      "description": "引信模块：触发门槛。整块可省略，缺省取撞击门 4 m/s、压力门关闭、权重 0.3。"
+      "description": "引信模块：触发门槛与触发后的倒计时。整块可省略，缺省取撞击门 4 m/s、压力门关闭、无延时、权重 0.3。"
     },
     "charge": {
       "type": "object",
@@ -85,6 +91,14 @@
       "required": ["warhead"],
       "additionalProperties": false,
       "description": "装药模块：引爆时执行的世界效果。必填——没有装药的弹头没有任何可执行的效果，让它在解码期就失败比进游戏后“炸了但什么都不发生”好。"
+    },
+    "control_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "手动起爆频道表。缺省为空表示不接受任何信号起爆，必须把频道名写出来才会响应——弹头起爆是单向消耗，误接一条行驶控制频道就会让车一踩油门自爆，所以这里不给宽接收的退路（与发射器空表即接受任意频道相反）。值车道收到第一条非空值即起爆并清空该来源的槽位（一次性指令）；事件车道每次到达都尝试起爆。两条车道都要求发送方能按连接点表或总线把信号送到本子系统。交互区直连本子系统名同样能起爆，且不看这张表。"
     },
     "sounds": {
       "type": "object",
@@ -185,6 +199,30 @@
         }
       },
       "description": "自杀车战斗部示例 - 引信更脆、门槛更高，装药占一半耐久"
+    },
+    {
+      "type": "machine_max:warhead",
+      "basic_durability": 16.0,
+      "hidden": true,
+      "fuze": {
+        "durability_weight": 0.3,
+        "min_impact_speed": 6.0,
+        "trigger_load": 0,
+        "delay": 0.15
+      },
+      "charge": {
+        "durability_weight": 0.7,
+        "warhead": {
+          "type": "machine_max:blast",
+          "base_penetration": 90.0,
+          "base_damage": 140.0,
+          "base_impulse": 1600.0,
+          "near_radius": 1.5,
+          "max_radius": 7.0
+        }
+      },
+      "control_inputs": ["detonate"],
+      "description": "延期起爆 + 手动起爆示例 - 撞击后 0.15 秒才炸（钻入装甲或土层的效果），同时接受 detonate 频道上的手动点火"
     }
   ]
 }

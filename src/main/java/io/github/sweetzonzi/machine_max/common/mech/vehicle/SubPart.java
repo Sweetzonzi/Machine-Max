@@ -1174,6 +1174,34 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
+     * 按"属于哪个子系统、绑在哪个模块上"查本子零件的一个命中箱。
+     *
+     * <p>子系统需要自己的几何时用这条：命中箱的 {@code subsystem} 与 {@code module} 是内容包里的
+     * 声明，子系统在运行期只知道自己叫什么，靠它反查才能拿到形心、材质与穿透 id。典型用法是
+     * 弹头取引信框的局部形心当起爆点、判断自己有没有绑上引信框。</p>
+     *
+     * <p>同一子系统可以有多块 {@code module} 相同的命中箱（弹头的上下两个引信面就是这种形状），
+     * 本方法只交<b>其中一块</b>，取哪一块由 {@link #hitBoxes} 的哈希序决定——对形心对称的多块
+     * 等价，需要逐块处理时调用方自己遍历 {@link #hitBoxes}。返回的是活表里的实例，不要在调用方
+     * 缓存它：结构变化会整份替换 {@code hitBoxes}。</p>
+     *
+     * <p><b>调用线程：</b>任意线程。只读并发表与命中箱的不可变属性。</p>
+     *
+     * @param subsystem 命中箱所属的子系统实例（按引用比较）
+     * @param module    命中箱 {@code module} 字段的取值；{@code null} 表示不按模块筛选
+     * @return 第一个匹配的命中箱；没有匹配时返回 {@code null}
+     */
+    @Nullable
+    public HitBox findHitBox(AbstractSubsystem subsystem, @Nullable String module) {
+        for (HitBox box : hitBoxes.values()) {
+            if (box.getSubsystem() != subsystem) continue;
+            if (module != null && !module.equals(box.getAttr().getModule())) continue;
+            return box;
+        }
+        return null;
+    }
+
+    /**
      * <p>根据冲击和各连接点的距离，把冲击分配到各个连接点</p>
      * <p>Distributes the impact to each connector based on the distance to each connector</p>
      * <p>本方法只计算分配表，不应用冲击：调用方先取得完整的分配表，再逐项应用，
@@ -1621,7 +1649,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     @org.jetbrains.annotations.Nullable
     public String getPenetrationZoneId(com.jme3.bullet.collision.PhysicsCollisionObject body, int triangleIndex) {
         HitBox hitBox = getHitBox(triangleIndex);
-        return hitBox != null ? hitBox.getAttr().getId() : null;
+        return hitBox.getAttr().getId();
     }
 
     /**

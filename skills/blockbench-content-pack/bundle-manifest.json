@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-01",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "e219a31fbed558fa99eaf43534b886f75dee9672",
+    "revision": "2f41b2e4e178a6d385c13abf91d306df9ff88b0e",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -426,8 +426,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/warhead_static_attr.schema.json",
-        "bytes": 7251,
-        "sha256": "fd178d98ede9f739921570f41bb2c7149b888e46d59706d00e5104e0e18535d4"
+        "bytes": 9444,
+        "sha256": "c6152478e43f65699379a8be44ca3af37887219d6a6052fa1e99a6bab3d8a15d"
       },
       {
         "path": "references/schemas/subsystem/static/weapon_controller_static_attr.schema.json",

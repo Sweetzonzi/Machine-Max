@@ -7,6 +7,10 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
+import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubModule;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WarheadSubsystem;
@@ -19,14 +23,16 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.List;
 import java.util.Map;
 
 /**
- * 弹头子系统里<b>人工看不出来</b>的两条契约。
+ * 弹头子系统里<b>人工看不出来</b>的几条契约。
  *
  * <p>实机已经确认过"落地会炸""碾压会炸"，那两档是手感问题，归实机标定，本用例不重复。
  * 这里只固定玩家从画面上读不出来的部分：</p>
@@ -37,14 +43,21 @@ import java.util.Map;
  *   <li>消耗过的弹头<b>永不恢复</b>：修到满耐久、存档往返之后仍然不炸。
  *       {@link WarheadSubsystem#shouldRecover()} 返回 {@code false} 是唯一让这条成立的地方，
  *       把它改回默认行为不会让任何一局游戏立刻出问题，只会让"捡回来的旧地雷"重新可炸。</li>
+ *   <li><b>倒计时真的在等</b>——{@code fuze.delay} 大于零时，锁存与起爆不在同一个 tick。
+ *       从画面上只能看出"炸了"，看不出它到底等没等。</li>
+ *   <li><b>倒计时期间打坏模块的两种结局</b>——引信没了要立即起爆（雷管被诱爆），装药没了要转成
+ *       殉爆且不自毁弹体。两者都"没有立刻安静下来"，差别只在弹体还在不在、引信还有没有。</li>
+ *   <li><b>手动起爆频道只认声明过的名字，且是一次性指令</b>——接错频道不该起爆，消费一次之后
+ *       槽位要清空，否则第二次点火永远等不到变化边沿。</li>
  * </ol>
  *
  * <p>爆炸实例本身不作为断言对象：它的寿命是 {@code max_radius / front_speed} 个物理步，
- * 比按游戏 tick 采样的窗口还短，读它只会得到一个时灵时不灵的用例。耐久归零是
- * {@code acceptDetonation} 受理起爆的唯一后果，拿它当观测点足够且稳定。</p>
+ * 比按游戏 tick 采样的窗口还短，读它只会得到一个时灵时不灵的用例。耐久归零是起爆受理的唯一
+ * 后果，拿它当观测点足够且稳定。</p>
  *
- * <p>探针直接用 builtin 的 {@code machine_max:impact_test_warhead}：碰撞箱要先在
- * {@code SubPart.collisionShape} 里才有物理接触，用例内手工构造的 {@code HitBox}
+ * <p>探针直接用 builtin 的 {@code machine_max:impact_test_warhead} 两个变体：{@code default}
+ * 触发即炸，{@code delayed} 带 0.25 秒延期与 {@code warhead_ignite} 手动起爆频道。
+ * 碰撞箱要先在 {@code SubPart.collisionShape} 里才有物理接触，用例内手工构造的 {@code HitBox}
  * 不进形状，物理那一档只能落在真实零件上。</p>
  */
 @GameTestHolder(MachineMax.MOD_ID)
@@ -55,10 +68,19 @@ public final class WarheadImpactGameTest {
     /** 弹头自毁后还要走倒计时与销毁链路，物理那一档给足 tick。 */
     private static final int IMPACT_TIMEOUT_TICKS = 400;
 
+    /** 延期用例只需要等倒计时走完，给两倍余量即可。 */
+    private static final int COUNTDOWN_TIMEOUT_TICKS = 200;
+
     private static final ResourceLocation IMPACT_PIECE = ResourceLocation.parse("machine_max:impact_test_warhead");
 
     /** 单个 {@code variants} 配置的解码键，见 {@code AbstractPartType#VARIANT_MAP_CODEC}。 */
     private static final String VARIANT = "default";
+
+    /** 带 0.25 秒延期与手动起爆频道的同形变体。 */
+    private static final String VARIANT_DELAYED = "delayed";
+
+    /** {@code delayed} 变体声明的手动起爆频道，见 {@code impact_test_warhead_delayed.json}。 */
+    private static final String IGNITE_CHANNEL = "warhead_ignite";
 
     /** 用例构造的撞击速度（m/s），远高于样件的 {@code min_impact_speed}。 */
     private static final float IMPACT_SPEED = 10f;
@@ -69,15 +91,16 @@ public final class WarheadImpactGameTest {
     /**
      * 建一个碰炸测试件。它只有一个子零件，子系统在构造期就装好，因此不必先入世。
      *
-     * @param level 用例所在的服务端 Level
+     * @param level   用例所在的服务端 Level
+     * @param variant 变体名；{@link #VARIANT} 触发即炸，{@link #VARIANT_DELAYED} 带延期与手动频道
      * @return 已建好子零件与 warhead 子系统的部件
      */
-    private static RegularPart createPiece(Level level) {
+    private static RegularPart createPiece(Level level, String variant) {
         RegularPartType type = PartDefinitions.regular(false).get(IMPACT_PIECE);
         if (type == null) {
             throw new IllegalStateException("内容包缺少 " + IMPACT_PIECE + "，本用例需要它作为物理探针");
         }
-        return PartFactory.createRegular(type, VARIANT, level);
+        return PartFactory.createRegular(type, variant, level);
     }
 
     /**
@@ -99,7 +122,7 @@ public final class WarheadImpactGameTest {
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = IMPACT_TIMEOUT_TICKS)
     public static void impactConsumesWarheadOnce(GameTestHelper helper) {
         Level level = helper.getLevel();
-        RegularPart part = createPiece(level);
+        RegularPart part = createPiece(level, VARIANT);
         WarheadSubsystem warhead = warhead(part);
         // 模板地板顶面就在 local y=5 附近；贴着它生成会让半个方块埋进地里，
         // 求解器的挤出速度会立刻越过撞击门，起爆点于是跑到用例开始观察之前
@@ -142,7 +165,7 @@ public final class WarheadImpactGameTest {
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
     public static void consumedWarheadNeverRecovers(GameTestHelper helper) {
         Level level = helper.getLevel();
-        RegularPart part = createPiece(level);
+        RegularPart part = createPiece(level, VARIANT);
         RegularPart reloadTarget = null;
         try {
             WarheadSubsystem warhead = warhead(part);
@@ -152,7 +175,7 @@ public final class WarheadImpactGameTest {
 
             // 存档往返：模块化子系统的摧毁状态只由模块推导，存档里没有整机标志可读
             CompoundTag saved = warhead.saveData(new CompoundTag());
-            reloadTarget = createPiece(level);
+            reloadTarget = createPiece(level, VARIANT);
             WarheadSubsystem reloaded = warhead(reloadTarget);
             reloaded.loadData(saved);
             helper.assertTrue(reloaded.getDurability() == 0f,
@@ -173,6 +196,175 @@ public final class WarheadImpactGameTest {
         } finally {
             part.discardUnattached();
             if (reloadTarget != null) reloadTarget.discardUnattached();
+        }
+    }
+
+    /**
+     * 延期引信：锁存与起爆不在同一个 tick，倒计时走完之后才自毁。
+     *
+     * <p>触发源取交互区直连而不是碰撞：碰撞那条途径已经由 {@link #impactConsumesWarheadOnce}
+     * 固定在 {@code delay = 0} 的样件上，而撞击本身会打伤引信框——把两件事叠在一起，
+     * "没炸"与"炸了"之间的窗口就会被落地伤害污染。倒计时与触发源正交，{@code arm} 是两者唯一的
+     * 汇合点，所以这里只验倒计时。</p>
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = COUNTDOWN_TIMEOUT_TICKS)
+    public static void interactIgnitesDelayedWarhead(GameTestHelper helper) {
+        Level level = helper.getLevel();
+        RegularPart part = createPiece(level, VARIANT_DELAYED);
+        WarheadSubsystem warhead = warhead(part);
+        // 高悬在模板地板之上：本用例不需要碰撞，落不到地面才不会多出一次撞击触发
+        BlockPos start = helper.absolutePos(new BlockPos(2, 20, 2));
+        part.setTransform(new Transform().setTranslation(
+                new Vector3f(start.getX() + .5f, start.getY(), start.getZ() + .5f)));
+        VehicleCore vehicle = new VehicleCore(level, part);
+        ObjectManager.addVehicle(vehicle);
+        helper.runAtTickTime(COUNTDOWN_TIMEOUT_TICKS, () -> {
+            if (!vehicle.isRemoved) ObjectManager.removeVehicle(vehicle);
+        });
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+
+        helper.startSequence()
+                .thenExecute(() -> {
+                    helper.assertTrue(warhead.onInteract(player) == SignalResult.CONSUME,
+                            "交互区直连应锁存一次起爆");
+                    helper.assertTrue(warhead.isLatched(), "锁存之后应进入倒计时");
+                    helper.assertTrue(warhead.getDurability() > 0f,
+                            "延期引信锁存当刻不应起爆，实际耐久 " + warhead.getDurability());
+                    helper.assertTrue(part.rootSubPart.getDurability() > 0f,
+                            "延期起爆之前宿主零件不应自毁，实际 " + part.rootSubPart.getDurability());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(warhead.getDurability() == 0f,
+                        "倒计时结束后必须起爆；当前 " + diagnostics(part, warhead)))
+                .thenExecute(() -> {
+                    helper.assertFalse(warhead.isLatched(), "起爆之后应清掉锁存");
+                    helper.assertTrue(part.rootSubPart.getDurability() == 0f,
+                            "普通起爆同时自毁宿主零件，实际 " + part.rootSubPart.getDurability());
+                    if (!vehicle.isRemoved) ObjectManager.removeVehicle(vehicle);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * 倒计时期间打坏引信：雷管被诱爆，不等截止时间就按普通效果起爆。
+     *
+     * <p>与 {@link #destroyedChargeCooksOff} 互为一对，两者的差别是"弹体还在不在"——
+     * 引信这条路走的是普通起爆，会把两个模块与宿主零件一起归零；装药那条只消耗装药。</p>
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
+    public static void destroyedFuzeFiresImmediately(GameTestHelper helper) {
+        Level level = helper.getLevel();
+        RegularPart part = createPiece(level, VARIANT_DELAYED);
+        try {
+            WarheadSubsystem warhead = warhead(part);
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            helper.assertTrue(warhead.onInteract(player) == SignalResult.CONSUME, "交互区直连应锁存一次起爆");
+            helper.assertTrue(warhead.getDurability() > 0f, "锁存当刻不应起爆");
+
+            warhead.routeDamage(WarheadSubsystem.FUZE_MODULE, 999f);
+            helper.assertTrue(module(warhead, WarheadSubsystem.FUZE_MODULE).isDestroyed(),
+                    "这一击应打掉引信模块");
+            helper.assertTrue(module(warhead, WarheadSubsystem.CHARGE_MODULE).getDurability() > 0f,
+                    "装药此时应还完好");
+
+            // 框架的摧毁边沿：onTick 检测到关键模块归零后调 onDestroyed
+            warhead.onTick();
+            helper.assertFalse(warhead.isLatched(), "引信被毁应立即起爆并清掉锁存");
+            helper.assertTrue(warhead.getDurability() == 0f,
+                    "立即起爆同样把两个模块一起归零，实际 " + warhead.getDurability());
+            helper.assertTrue(part.rootSubPart.getDurability() == 0f,
+                    "普通起爆自毁宿主零件，实际 " + part.rootSubPart.getDurability());
+            helper.succeed();
+        } finally {
+            part.discardUnattached();
+        }
+    }
+
+    /**
+     * 倒计时期间打坏装药：装药自己殉爆，只消耗装药、不自毁弹体。
+     *
+     * <p>断言用"引信模块与宿主零件都还活着"来区分两条路：殉爆不写
+     * {@code host.setDurability(0f)}，也不把两个模块一起归零。</p>
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
+    public static void destroyedChargeCooksOff(GameTestHelper helper) {
+        Level level = helper.getLevel();
+        RegularPart part = createPiece(level, VARIANT_DELAYED);
+        try {
+            WarheadSubsystem warhead = warhead(part);
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            helper.assertTrue(warhead.onInteract(player) == SignalResult.CONSUME, "交互区直连应锁存一次起爆");
+            helper.assertTrue(warhead.getDurability() > 0f, "锁存当刻不应起爆");
+
+            warhead.routeDamage(WarheadSubsystem.CHARGE_MODULE, 999f);
+            helper.assertTrue(module(warhead, WarheadSubsystem.CHARGE_MODULE).isDestroyed(),
+                    "这一击应打掉装药模块");
+            helper.assertTrue(module(warhead, WarheadSubsystem.FUZE_MODULE).getDurability() > 0f,
+                    "引信此时应还完好");
+
+            warhead.onTick();
+            helper.assertFalse(warhead.isLatched(), "装药被毁应转成殉爆并清掉锁存");
+            helper.assertTrue(module(warhead, WarheadSubsystem.FUZE_MODULE).getDurability() > 0f,
+                    "殉爆只消耗装药，引信不应被归零，实际 "
+                            + module(warhead, WarheadSubsystem.FUZE_MODULE).getDurability());
+            helper.assertTrue(part.rootSubPart.getDurability() > 0f,
+                    "殉爆不自毁宿主零件，实际 " + part.rootSubPart.getDurability());
+            helper.succeed();
+        } finally {
+            part.discardUnattached();
+        }
+    }
+
+    /**
+     * 手动起爆频道：只认声明过的名字，且消费一次之后把槽位清空。
+     *
+     * <p>槽位清空是这条频道的全部意义——它承载"点火"这一条一次性指令，不清的话发送方下一次写
+     * 同一个值不会产生变化边沿，第二次点火永远来不了。事件车道同理，重复到达由已锁存挡住。</p>
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
+    public static void signalIgnitesWarheadOnce(GameTestHelper helper) {
+        Level level = helper.getLevel();
+        RegularPart part = createPiece(level, VARIANT_DELAYED);
+        try {
+            WarheadSubsystem warhead = warhead(part);
+            StubSender sender = new StubSender();
+
+            // 未声明的频道一律不响应：弹头的 control_inputs 没有宽接收的退路
+            helper.assertTrue(warhead.onSignalUpdated("car_control", sender) == SignalResult.PASS,
+                    "未声明的频道不应被消费");
+            helper.assertFalse(warhead.isLatched(), "未声明的频道不应锁存起爆");
+
+            warhead.getSignalChannel(IGNITE_CHANNEL).put(sender, "ignite");
+            helper.assertTrue(warhead.onSignalUpdated(IGNITE_CHANNEL, sender) == SignalResult.CONSUME,
+                    "声明过的频道应消费这次点火");
+            helper.assertTrue(warhead.isLatched(), "点火之后应进入倒计时");
+            helper.assertTrue(warhead.getDurability() > 0f,
+                    "延期引信不应在点火当刻起爆，实际耐久 " + warhead.getDurability());
+            helper.assertTrue(warhead.getSignalValueFrom(IGNITE_CHANNEL, sender) instanceof EmptySignal,
+                    "一次性指令消费后应把槽位清成空信号");
+
+            warhead.onSignalEvent(IGNITE_CHANNEL, sender, null);
+            helper.assertTrue(warhead.isLatched(), "已锁存的弹头不应被重复点火改变状态");
+            helper.succeed();
+        } finally {
+            part.discardUnattached();
+        }
+    }
+
+    /**
+     * 最小信号发送者：只给值车道提供一个可用的槽位键，不参与任何路由。
+     *
+     * <p>{@link ISignalSender} 的抽象方法只有两张目标表，其余都是 default，因此一个空记录就够；
+     * 本用例验的是接收侧（频道筛选与槽位消费），不需要真的把信号发出去。</p>
+     */
+    private record StubSender() implements ISignalSender {
+        @Override
+        public Map<String, List<String>> getTargetNames() {
+            return Map.of();
+        }
+
+        @Override
+        public Map<String, Map<String, ISignalReceiver>> getTargets() {
+            return Map.of();
         }
     }
 

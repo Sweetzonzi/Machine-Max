@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/warhead_static_attr.json",
   "title": "Part Warhead Static Attributes",
-  "description": "A part-integrated impact warhead: when a bound fuze face takes an effective impact, one world effect is executed at the detonation point and the part then self-destructs. fuze and charge are two critical modules - a broken fuze is a dud (the charge is intact but nothing can trigger it), a broken charge is inert (the fuze is intact but there is nothing to detonate). The impact faces are declared per hit box by its module field; only hit boxes whose module is fuze can trigger.",
+  "description": "A part-integrated impact warhead: when a bound fuze face takes an effective impact, or a declared manual detonation channel delivers a signal, one detonation is latched and one world effect is executed at the detonation point, after which the part self-destructs. fuze and charge are two critical modules - a broken fuze is a dud (the charge is intact but nothing can trigger it), a broken charge is inert (the fuze is intact but there is nothing to detonate). The impact faces are declared per hit box by its module field; only hit boxes whose module is fuze can trigger. A trigger only latches; the actual detonation time is set by fuze.delay. While the countdown runs, a destroyed fuze detonates immediately and a destroyed charge cooks off.",
   "properties": {
     "$schema": {
       "type": "string",
@@ -55,10 +55,16 @@
           "minimum": 0,
           "default": 0,
           "description": "Pressure gate threshold, in multiples of the host's own weight; 0 disables the pressure gate. A wheel rolling over a mine usually has a normal contact speed of only 1-2 m/s, which never passes the impact gate - this gate covers that case. Mounted bombs should keep 0, otherwise being stepped on detonates them."
+        },
+        "delay": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Detonation countdown after the trigger, in seconds; 0 detonates immediately. The countdown advances on main-thread game ticks, so its resolution is 50 ms - 0.03 behaves exactly like 0 and only changes the velocity extrapolation of the detonation point. While the countdown runs, a destroyed fuze detonates immediately and a destroyed charge cooks off. A detonation that crosses a tick boundary resolves as an air burst and no longer records the impact target."
         }
       },
       "additionalProperties": false,
-      "description": "Fuze module: trigger thresholds. The whole block is optional and defaults to a 4 m/s impact gate, a disabled pressure gate and weight 0.3."
+      "description": "Fuze module: trigger thresholds and the countdown after the trigger. The whole block is optional and defaults to a 4 m/s impact gate, a disabled pressure gate, no delay and weight 0.3."
     },
     "charge": {
       "type": "object",
@@ -85,6 +91,14 @@
       "required": ["warhead"],
       "additionalProperties": false,
       "description": "Charge module: the world effect executed on detonation. Required - a warhead without a charge has nothing to execute, so failing at decode time beats 'it detonated but nothing happened' in game."
+    },
+    "control_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Manual detonation channel list. Empty means no signal can detonate this warhead, and channel names must be spelled out - detonation is a one-way consumption, so one stray driving-control channel would blow the vehicle up on the throttle, and this block deliberately offers no wide-accept fallback (the opposite of the launcher, where an empty list accepts every channel). The value lane detonates on the first non-empty value and clears that sender's slot, making it a one-shot command; the event lane tries to detonate on every arrival. Both lanes require the sender to actually reach this subsystem through connector tables or a bus. An interact zone wired straight to this subsystem's name also detonates it, and does not consult this list."
     },
     "sounds": {
       "type": "object",
@@ -185,6 +199,30 @@
         }
       },
       "description": "Suicide vehicle warhead example - a more fragile fuze, a higher gate, and a charge taking half the durability"
+    },
+    {
+      "type": "machine_max:warhead",
+      "basic_durability": 16.0,
+      "hidden": true,
+      "fuze": {
+        "durability_weight": 0.3,
+        "min_impact_speed": 6.0,
+        "trigger_load": 0,
+        "delay": 0.15
+      },
+      "charge": {
+        "durability_weight": 0.7,
+        "warhead": {
+          "type": "machine_max:blast",
+          "base_penetration": 90.0,
+          "base_damage": 140.0,
+          "base_impulse": 1600.0,
+          "near_radius": 1.5,
+          "max_radius": 7.0
+        }
+      },
+      "control_inputs": ["detonate"],
+      "description": "Delayed and manual detonation example - detonates 0.15 s after the impact (the effect of burrowing into armour or soil), and also accepts manual ignition on the detonate channel"
     }
   ]
 }

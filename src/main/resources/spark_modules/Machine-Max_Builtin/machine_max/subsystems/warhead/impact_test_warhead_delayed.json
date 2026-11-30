@@ -1,0 +1,35 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:warhead",
+  "basic_durability": 20.0, // (可选, 默认20.0)按两个模块的权重分摊；任一关键模块归零即整个弹头摧毁
+  "pass_damage": true, // (可选, 默认true)打到引信面或装药体的命中照常把金额传给零件
+  "fuze": {
+    "durability_weight": 0.3, // (可选, 默认0.3)引信占总耐久的份额，打坏它 = 哑弹
+    "min_impact_speed": 4.0, // (可选, 默认4.0)撞击门所需的接近速度(m/s)；3 m 自由落体落地约 7.7 m/s
+    "trigger_load": 0, // (可选, 默认0)压力门，单位是自身重量的倍数；0 = 关闭
+    "delay": 0.25 // (可选, 默认0)触发后的起爆倒计时(秒)；0 = 触发即炸。0.25 正好是 5 个整 tick
+  },
+  "charge": {
+    "durability_weight": 0.7, // (可选, 默认0.7)装药占总耐久的份额，打坏它 = 失效
+    "warhead": { // 必填：引爆时执行的世界效果，按 type 分派
+      "type": "machine_max:blast",
+      "base_penetration": 35.0,
+      "base_damage": 60.0,
+      "base_impulse": 900.0,
+      "near_radius": 1.2,
+      "max_radius": 5.0,
+      "destroy_blocks": false, // 样件不挖坑：它用来验收触发与自毁，不验收地形破坏
+      "particles": ["machine_max:blast_medium"],
+      // 被诱爆时的贡献。三项刻意取小到近乎无害：这一档验收的是"倒计时期间装药被毁会转成殉爆"，
+      // 殉爆本身的威力属于数值标定，炸大了会把探针零件与引信模块一起打没、让用例读不到状态。
+      // 殉爆伤害还要再乘命中箱的 COOKOFF_IMPACT_MULTIPLIER(10)，0.01 因此仍是千分之一量级。
+      "cookoff": {
+        "penetration": 0.0,
+        "damage": 0.01,
+        "impulse": 1.0
+      }
+    }
+  },
+  // 手动起爆频道。写出来的频道才响应；空表表示不接受任何信号起爆（与发射器相反）。
+  "control_inputs": ["warhead_ignite"]
+}
