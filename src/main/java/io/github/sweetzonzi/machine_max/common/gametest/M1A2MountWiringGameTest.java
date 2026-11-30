@@ -181,11 +181,11 @@ public final class M1A2MountWiringGameTest {
     /**
      * 车长座的三层分工：默认只驱动武器站，备用组连带主炮与并列机枪但不带越级量，超控组带 1 压过炮长。
      *
-     * <p>主炮控制器 {@code machine_max:main_weapon_controller} 的瞄准与开火列表只有
-     * {@code crew_gunner_*} 与 {@code crew_commander_*}：通用频道一旦回到列表里，
-     * 任何座位都能把炮塔带走。因此车长的默认组只发 {@code crew_any_aim} 与
-     * {@code crew_any_secondary_fire}——武器站与加装件认这两条；{@code crew_commander_aim}
-     * 与 {@code crew_commander_fire} 只出现在备用组与超控组。</p>
+     * <p>主炮控制器 {@code machine_max:main_weapon_controller} 的控制输入只有
+     * {@code crew_gunner_control} 与 {@code crew_commander_control}：通用频道一旦回到列表里，
+     * 任何座位都能把炮塔带走。因此车长的默认组只发 {@code crew_commander_aim_citv}（只瞄设备）
+     * 与 {@code crew_commander_secondary_control}／{@code crew_any_secondary_control}——武器站与加装件
+     * 认这两条；{@code crew_commander_control} 只出现在备用组与超控组，主炮因此不会跟着默认视角转。</p>
      */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
     public static void commanderTiersSplitCrowsBackupAndOverride(GameTestHelper helper) {
@@ -206,22 +206,21 @@ public final class M1A2MountWiringGameTest {
                     (WeaponControllerSubsystem) require(helper, byName, "subsystem.m1a2_sep.rws_controller");
 
             // 主炮只认本车的炮长与车长：列表里带通用频道时，任何座位都能凭它把炮塔带走。
-            helper.assertTrue(!mainGun.getAcceptedChannels().contains("crew_any_aim"),
-                    "主炮控制器不得接受 crew_any_aim：那等于把炮塔交给任何座位");
-            helper.assertTrue(!mainGun.getAcceptedChannels().contains("crew_any_fire"),
-                    "主炮控制器不得接受 crew_any_fire：那等于让任何座位都能开这一炮");
+            helper.assertTrue(!mainGun.getAcceptedChannels().contains("crew_any_control"),
+                    "主炮控制器不得接受 crew_any_control：那等于把炮塔交给任何座位");
 
             ControlGroupSet groups = ((AbstractControllableSubsystem) seat).getControlGroupSet();
             ControlGroup base = groups.baseGroup;
-            helper.assertTrue(!base.viewTargets.containsKey("crew_commander_aim"),
-                    "车长基础组不得发 crew_commander_aim：主炮控制器认这条频道，炮塔会跟着车长的默认视角转");
+            helper.assertTrue(!base.viewTargets.containsKey("crew_commander_control")
+                            && !base.mainWeaponTargets.containsKey("crew_commander_control"),
+                    "车长基础组不得发 crew_commander_control：主炮控制器认这条频道，炮塔会跟着车长的默认视角转");
             assertDrives(helper, "车长基础组", base, crows, true);
             assertDrives(helper, "车长基础组", base, mainGun, false);
-            // 加装件只认通用频道，默认组必须把它们广播出去。
-            helper.assertTrue(base.viewTargets.containsKey("crew_any_aim"),
-                    "车长基础组必须广播 crew_any_aim，加装的武器站靠它跟随");
-            helper.assertTrue(base.secondaryWeaponTargets.containsKey("crew_any_secondary_fire"),
-                    "车长基础组必须广播 crew_any_secondary_fire，加装的武器站靠它开火");
+            // 只瞄设备与加装件：基础组的视点表只剩 CITV，通用副武器线给加装的武器站。
+            helper.assertTrue(base.viewTargets.containsKey("crew_commander_aim_citv"),
+                    "车长基础组必须发 crew_commander_aim_citv，CITV 只认这条");
+            helper.assertTrue(base.secondaryWeaponTargets.containsKey("crew_any_secondary_control"),
+                    "车长基础组必须广播 crew_any_secondary_control，加装的武器站靠它跟随与开火");
 
             // 车长只要三个组：默认 + 备用火控 + 超控，后两个都要能带动全部武器。
             helper.assertTrue(groups.groups.size() == 2,
@@ -247,9 +246,8 @@ public final class M1A2MountWiringGameTest {
             for (WeaponControllerSubsystem weapon : allWeapons) {
                 assertDrives(helper, "超控组", override, weapon, true);
             }
-            for (String channel : List.of("crew_commander_aim", "crew_commander_aim_coax762",
-                    "crew_commander_aim_csamm", "crew_commander_fire",
-                    "crew_commander_secondary_fire_coax762", "crew_commander_secondary_fire_csamm")) {
+            for (String channel : List.of("crew_commander_control",
+                    "crew_commander_secondary_control_coax762", "crew_commander_secondary_control_csamm")) {
                 helper.assertTrue(override.priorities.getOrDefault(channel, 0) == 1,
                         "超控组必须给 " + channel + " 写越级量 1，否则压不过炮长");
             }

@@ -53,17 +53,11 @@
       "default": 3.0,
       "description": "Aim tolerance angle (degrees). A launcher is considered aimed if its direction is within this angle of the target. Set to >180 (e.g. 360) to disable tolerance checking."
     },
-    "aim_inputs": {
+    "control_inputs": {
       "type": "array",
       "items": { "type": "string" },
-      "default": ["crew_gunner_aim", "crew_commander_aim", "crew_any_aim"],
-      "description": "List of aim target coordinate input channels. Reads Vec3 world coordinates from any channel. Typically receives ViewInputSignal from CameraSubsystem or SeatSubsystem."
-    },
-    "fire_inputs": {
-      "type": "array",
-      "items": { "type": "string" },
-      "default": ["crew_gunner_fire", "crew_commander_fire", "crew_any_fire"],
-      "description": "List of fire command input channels. A channel counts as firing when it carries a fire signal: a main/secondary weapon fire instruction, a boolean true, or a non-zero number. Ammo-type switching instructions share these channels and are never treated as fire. Typically receives key-triggered fire signals."
+      "default": ["crew_gunner_control", "crew_commander_control", "crew_any_control"],
+      "description": "List of control input channels. Every AimInputSignal on any of them is one complete decision: where to point, whether to fire, and its override priority. List order is the default ownership: primary operator first, takeover seats after, crew_any_control last as the fallback; temporary override comes from the signal's own priority, never from reordering the list. The channel's tier follows list order (earlier is higher), and the trigger bit comes from the seat's control group table: view_targets sends signals without a trigger, main_weapon_targets sends the main trigger, secondary_weapon_targets sends the secondary trigger. Aim-only devices (CITV) list a single aim channel here; their signals never carry a trigger."
     },
     "sounds": {
       "type": "object",
@@ -115,9 +109,8 @@
       "basic_durability": 100,
       "fire_mode": "SALVO",
       "aim_tolerance_deg": 5.0,
-      "aim_inputs": ["view_target"],
-      "fire_inputs": ["fire_command"],
-      "description": "Salvo mode example - standard weapon controller configuration"
+      "control_inputs": ["crew_gunner_control", "crew_commander_control"],
+      "description": "Salvo mode example - the gunner owns the station while present; a commander in the seat does not pull the trigger on his own"
     },
     {
       "type": "machine_max:weapon_controller",
@@ -125,9 +118,8 @@
       "fire_mode": "RIPPLE",
       "ripple_interval": 0.25,
       "aim_tolerance_deg": 2.0,
-      "aim_inputs": ["view_target", "radar_target"],
-      "fire_inputs": ["fire_command", "auto_fire"],
-      "description": "Ripple mode example - multiple target sources and fire command sources"
+      "control_inputs": ["crew_gunner_secondary_control", "crew_any_secondary_control"],
+      "description": "Ripple mode example - secondary weapon controller, with the any channel as the fallback for add-on parts"
     }
   ]
 }

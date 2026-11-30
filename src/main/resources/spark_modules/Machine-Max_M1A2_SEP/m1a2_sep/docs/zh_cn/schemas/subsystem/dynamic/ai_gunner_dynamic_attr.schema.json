@@ -18,7 +18,7 @@
         { "$ref": "../base/signal_targets.json" }
       ],
       "default": {},
-      "description": "AI 输出频道及目标列表。通常将 crew_gunner_aim 与 crew_gunner_fire 都接到同 Part 内的 WeaponController 子系统名。"
+      "description": "AI 输出频道及目标列表。一条 crew_gunner_control 同时承载瞄准点与扳机位：有目标时每 tick 写一条带扳机的复合信号，失去目标后把槽位写成空信号。"
     }
   },
   "required": ["type", "definition"],
@@ -28,8 +28,7 @@
       "type": "machine_max:ai_gunner",
       "definition": "machine_max:basic_ai_gunner",
       "control_outputs": {
-        "crew_gunner_aim": ["subsystem.machine_max.main_controller"],
-        "crew_gunner_fire": ["subsystem.machine_max.main_controller"]
+        "crew_gunner_control": ["subsystem.machine_max.main_controller"]
       }
     }
   ]

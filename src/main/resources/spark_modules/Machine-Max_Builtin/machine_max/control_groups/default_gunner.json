@@ -3,15 +3,13 @@
         "name": "controlGroup.machine_max.base",
         "control_mode": "inherit",
         "move_targets": {},
-        "view_targets": {
-            "crew_gunner_aim": ["global"]
-        },
+        "view_targets": {},
         "regular_targets": {},
         "main_weapon_targets": {
-            "crew_gunner_fire": ["global"]
+            "crew_gunner_control": ["global"]
         },
         "secondary_weapon_targets": {
-            "crew_gunner_secondary_fire": ["global"]
+            "crew_gunner_secondary_control": ["global"]
         },
         "bindings": [
         ]

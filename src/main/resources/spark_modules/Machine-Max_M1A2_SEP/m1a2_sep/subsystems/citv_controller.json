@@ -4,8 +4,8 @@
   "basic_durability": 10,
   "fire_mode": "SALVO",
   "aim_tolerance_deg": 5,
-  "aim_inputs": [
+  //只瞄不开火：这条频道来自座的 view_targets，信号恒不带扳机位，控制器因此永不发火
+  "control_inputs": [
     "crew_commander_aim_citv"
-  ],
-  "fire_inputs": []
+  ]
 }

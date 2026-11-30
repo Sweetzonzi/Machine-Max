@@ -53,17 +53,11 @@
       "default": 3.0,
       "description": "瞄准容差角度（度）。发射器指向与目标方向偏差小于此值时允许开火。设为大于180（如360）则禁用容差检查。"
     },
-    "aim_inputs": {
+    "control_inputs": {
       "type": "array",
       "items": { "type": "string" },
-      "default": ["crew_gunner_aim", "crew_commander_aim", "crew_any_aim"],
-      "description": "瞄准目标坐标输入频道列表，从任一频道读取Vec3世界坐标。通常接收CameraSubsystem或SeatSubsystem的ViewInputSignal。列表顺序即默认归属：默认操作者在最前、接管方在后、crew_any_aim 兜底；临时抢占由信号自带的越级量决定，不靠改列表。"
-    },
-    "fire_inputs": {
-      "type": "array",
-      "items": { "type": "string" },
-      "default": ["crew_gunner_fire", "crew_commander_fire", "crew_any_fire"],
-      "description": "开火指令输入频道列表，任一频道里出现开火信号即视为开火指令。信号按语义判定：主/副武器开火指令、值为 true 的布尔、非 0 的数值算开火；弹种切换指令与开火指令共用这些频道，不会被当作开火。通常接收按键触发的开火信号。列表顺序即默认归属，口径同 aim_inputs。"
+      "default": ["crew_gunner_control", "crew_commander_control", "crew_any_control"],
+      "description": "控制输入频道列表，任一频道里的 AimInputSignal 都是一次完整决策：指向哪里、是否开火、越级量多少。列表顺序即默认归属：默认操作者在最前、接管方在后、crew_any_control 兜底；临时抢占由信号自带的越级量决定，不靠改列表。档位按列表顺序排（靠前者高），扳机位由发信号的座位控制组表决定：view_targets 发不带扳机的信号、main_weapon_targets 发主扳机、secondary_weapon_targets 发副扳机。只瞄不开火的设备（CITV）在这里写一条 aim 频道，它的信号恒不带扳机位。"
     },
     "sounds": {
       "type": "object",
@@ -115,9 +109,8 @@
       "basic_durability": 100,
       "fire_mode": "SALVO",
       "aim_tolerance_deg": 5.0,
-      "aim_inputs": ["view_target"],
-      "fire_inputs": ["fire_command"],
-      "description": "齐射模式示例 - 标准武器控制器配置"
+      "control_inputs": ["crew_gunner_control", "crew_commander_control"],
+      "description": "齐射模式示例 - 炮长在职时由炮长独占，在位的车长不单独扣扳机"
     },
     {
       "type": "machine_max:weapon_controller",
@@ -125,9 +118,8 @@
       "fire_mode": "RIPPLE",
       "ripple_interval": 0.25,
       "aim_tolerance_deg": 2.0,
-      "aim_inputs": ["view_target", "radar_target"],
-      "fire_inputs": ["fire_command", "auto_fire"],
-      "description": "轮射模式示例 - 支持多个目标源和开火指令源"
+      "control_inputs": ["crew_gunner_secondary_control", "crew_any_secondary_control"],
+      "description": "轮射模式示例 - 副武器控制器，any 兜底给加装件"
     }
   ]
 }

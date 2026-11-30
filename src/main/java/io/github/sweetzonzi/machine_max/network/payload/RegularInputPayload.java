@@ -134,9 +134,9 @@ public class RegularInputPayload implements CustomPacketPayload {
                 handleRegularInputForSeatSubsystem(executingPlayer, KeyInputMapping.fromValue(payload.getKey()), payload.getTick_count());
                 break;
             /*
-             *  武器控制 — 路由到控制组的 mainWeaponTargets / secondaryWeaponTargets。
-             *  弹种切换与开火共用这条路（内容包里是 crew_<岗位>_fire 与 crew_<岗位>_secondary_fire），
-             *  接收侧按指令类型区分，不按"频道非空"判定。
+             *  武器控制 — 扳机按下/松开交给座位的扳机状态，由它按控制组三张表补发复合信号；
+             *  弹种切换走控制器的专用线 ammo_switch。两者都不改写控制频道的槽位，
+             *  因此按住扳机时切弹种不会把这一路信号顶掉。
              */
             case MAIN_FIRE, NEXT_AMMO_TYPE, PREV_AMMO_TYPE,
                     SELECT_AMMO_TYPE_1, SELECT_AMMO_TYPE_2, SELECT_AMMO_TYPE_3, SELECT_AMMO_TYPE_4:

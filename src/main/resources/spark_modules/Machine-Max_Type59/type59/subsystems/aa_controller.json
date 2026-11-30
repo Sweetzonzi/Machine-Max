@@ -4,10 +4,7 @@
   "basic_durability": 20,
   "fire_mode": "SALVO",
   "aim_tolerance_deg": 5,
-  "aim_inputs": [
-    "crew_loader_aim_aa"
-  ],
-  "fire_inputs": [
-    "crew_loader_fire_aa"
+  "control_inputs": [
+    "crew_loader_control_aa"
   ]
 }

@@ -173,9 +173,6 @@
           },
           "regular_outputs": {
             "crew_driver_regular": ["car_controller"]
-          },
-          "aim_outputs": {
-            "crew_driver_aim": ["car_controller"]
           }
         },
         "passenger_seat": {

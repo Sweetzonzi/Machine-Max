@@ -36,20 +36,18 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
     /** 瞄准容差角度（度），发射器指向与目标方向偏差小于此值时允许开火。<br>
      * 设为大于 180 的值（如 360）等效于禁用容差检查。 */
     private final float aimToleranceDeg;
-    /** 瞄准目标坐标输入频道列表，从任一频道读取Vec3世界坐标 */
-    private final List<String> aimInputs;
-    /** 开火指令输入频道列表，任一频道里出现开火信号即视为开火指令。<br>
-     * 信号按语义判定：主/副武器开火指令、值为 true 的 Boolean、非 0 的数值算开火；
-     * 弹种切换指令与开火指令共用这些频道，不会被当作开火。 */
-    private final List<String> fireInputs;
+    /** 控制输入频道列表，任一频道里的 {@link io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal}
+     * 都是一次完整决策——指向哪里、是否开火、越级量多少。<br>
+     * 列表顺序是默认归属：默认操作者在最前、接管方在后、{@code crew_any_control} 兜底；
+     * 临时抢占靠信号自带的越级量。只瞄不开火的设备（CITV）在这里写一条 aim 频道，它的信号恒不带扳机位。 */
+    private final List<String> controlInputs;
 
     public static final MapCodec<WeaponControllerSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
             FIRE_MODE_CODEC.optionalFieldOf("fire_mode", FireMode.SALVO).forGetter(WeaponControllerSubsystemStaticAttr::getDefaultFireMode),
             Codec.FLOAT.optionalFieldOf("ripple_interval", 0.1f).forGetter(WeaponControllerSubsystemStaticAttr::getRippleInterval),
             Codec.FLOAT.optionalFieldOf("aim_tolerance_deg", 3.0f).forGetter(WeaponControllerSubsystemStaticAttr::getAimToleranceDeg),
-            Codec.STRING.listOf().optionalFieldOf("aim_inputs", List.of("crew_gunner_aim", "crew_commander_aim", "crew_any_aim")).forGetter(WeaponControllerSubsystemStaticAttr::getAimInputs),
-            Codec.STRING.listOf().optionalFieldOf("fire_inputs", List.of("crew_gunner_fire", "crew_commander_fire", "crew_any_fire")).forGetter(WeaponControllerSubsystemStaticAttr::getFireInputs),
+            Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("crew_gunner_control", "crew_commander_control", "crew_any_control")).forGetter(WeaponControllerSubsystemStaticAttr::getControlInputs),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr)
     ).apply(instance, WeaponControllerSubsystemStaticAttr::new));
 
@@ -58,15 +56,13 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
             FireMode defaultFireMode,
             float rippleInterval,
             float aimToleranceDeg,
-            List<String> aimInputs,
-            List<String> fireInputs,
+            List<String> controlInputs,
             BasicSoundAttr sounds) {
         super(basicAttr, sounds);
         this.defaultFireMode = defaultFireMode;
         this.rippleInterval = rippleInterval;
         this.aimToleranceDeg = aimToleranceDeg;
-        this.aimInputs = aimInputs;
-        this.fireInputs = fireInputs;
+        this.controlInputs = controlInputs;
     }
 
     @Override

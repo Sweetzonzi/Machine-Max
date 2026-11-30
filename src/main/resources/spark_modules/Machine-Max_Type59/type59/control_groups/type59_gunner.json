@@ -5,18 +5,14 @@
     "move_targets": {},
     "regular_targets": {},
     "bindings": [],
-    "view_targets": {
-      "crew_gunner_aim": [
-        "global"
-      ]
-    },
+    "view_targets": {},
     "main_weapon_targets": {
-      "crew_gunner_fire": [
+      "crew_gunner_control": [
         "global"
       ]
     },
     "secondary_weapon_targets": {
-      "crew_gunner_secondary_fire": [
+      "crew_gunner_secondary_control": [
         "global"
       ]
     }

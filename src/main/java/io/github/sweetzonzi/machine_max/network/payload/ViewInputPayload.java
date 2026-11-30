@@ -3,7 +3,7 @@ package io.github.sweetzonzi.machine_max.network.payload;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
@@ -115,7 +115,7 @@ public record ViewInputPayload(int subPartId, int seatIndex,
             } else if (payload.viewPartId != -1) {
                 return;
             }
-            seat.setViewInputSignal(new ViewInputSignal(payload.aimPoint, payload.relativeAim, mode),
+            seat.setAimInputSignal(new AimInputSignal(payload.aimPoint, payload.relativeAim, mode),
                     payload.viewPartId, viewName);
         });
     }

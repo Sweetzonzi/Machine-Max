@@ -12,7 +12,7 @@ import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.*;
 import io.github.sweetzonzi.machine_max.common.mech.control.view.ViewMath;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractViewpointSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -265,7 +265,7 @@ public final class CameraController {
         // 重复发送只覆盖状态，不会让每个物理子步再次累计鼠标增量。
         // 指示器锁定期间，这个点换成锁定目标的真值点：武器侧不区分点来自准星还是锁定。
         Vec3 aimPoint = TargetDesignatorHandler.resolveAimPoint(expectedPoint);
-        controllingSeat.setViewInputSignal(new ViewInputSignal(aimPoint, relativeAim, mode()), viewPart, viewName);
+        controllingSeat.setAimInputSignal(new AimInputSignal(aimPoint, relativeAim, mode()), viewPart, viewName);
         PacketDistributor.sendToServer(new ViewInputPayload(controllingSeat.getSubPart().getId(),
                 controllingSeat.getSubPart().subsystemIndex(controllingSeat),
                 viewPart, viewIndex, controllingSeat.getControlGroupSet().getActiveIndex(), aimPoint, relativeAim));

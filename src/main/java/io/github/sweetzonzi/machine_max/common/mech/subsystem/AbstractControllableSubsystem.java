@@ -11,7 +11,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RegularInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
@@ -43,6 +43,19 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     /** 主线程记录当前实体视点，-1 表示座椅虚拟视点；失效后释放全部控制组输出。 */
     private int viewSourcePart = -1;
     private String viewSourceName = "";
+
+    /**
+     * 最近一次瞄准：控制组三张表的出口都以它为模板，只换扳机位与越级量。<br>
+     * {@code null} = 本次上座还没有瞄准信号，此时扳机只记状态、不投递——第一帧瞄准到达时随那一次
+     * 投递一起带出。清空分两档：{@link #clearViewSignals()} 只丢它（换视点，扳机与油门按着），
+     * {@link #clearInputSignals()} 连扳机状态一起丢。
+     */
+    @Nullable
+    private AimInputSignal lastAimInput;
+    /** 主武器扳机此刻是否按住。频道值按它逐 tick 重写，扳机因此是当前归属者的一项属性而不是独立频道。 */
+    private boolean mainTriggerHeld;
+    /** 副武器扳机此刻是否按住。 */
+    private boolean secondaryTriggerHeld;
 
 
     protected AbstractControllableSubsystem(ISubsystemHost owner, String name, BasicSubsystemDynamicAttr attr) {
@@ -359,7 +372,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         List<WeaponControllerSubsystem> result = new ArrayList<>();
         for (WeaponControllerSubsystem controller : getActiveWeaponControllers()) {
             if (controller.isActive() && !controller.isDestroyed() && !controller.getSubPart().isRemoved
-                    && controller.attr.staticAttribute.getFireInputs().stream().anyMatch(channels::contains)) {
+                    && controller.attr.staticAttribute.getControlInputs().stream().anyMatch(channels::contains)) {
                 result.add(controller);
             }
         }
@@ -460,13 +473,16 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 清除当前控制组所有输出频道的信号，包括视点、移动与武器。<br>
+     * 清除当前控制组所有输出频道的信号，包括视点、移动与武器，并丢弃扳机状态。<br>
      * 操作者离座、子系统失活、摧毁、装机变化、控制组切换与"视点设备已失效"时调用，防止上一组的高优先级
-     * 信号残留。只是换视点或换主武器控制器时不要用这个：那会连玩家仍按着的油门与扳机一起清掉，
-     * 见 {@link #clearViewSignals()}。
+     * 信号残留。丢弃扳机状态与置空频道是同一件事的两半：留下"按住"而频道已空，下一次投递会把刚清掉的
+     * 开路重新写回去，而上一位乘客的按键本不该归新乘客。只是换视点或换主武器控制器时不要用这个，
+     * 那会连玩家仍按着的油门与扳机一起清掉，见 {@link #clearViewSignals()}。
      */
     public void clearInputSignals() {
         clearViewSignals();
+        mainTriggerHeld = false;
+        secondaryTriggerHeld = false;
         Map<String, List<String>> all = new HashMap<>();
         all.putAll(controlGroupSet.getAllMoveTargets());
         all.putAll(controlGroupSet.getAllRegularTargets());
@@ -476,15 +492,17 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 只清除视点输出（记录中的视点身份与视点频道），保留移动、常规与武器频道。<br>
+     * 只清除视点输出（记录中的视点身份与视点频道）与已缓存的瞄准，保留移动、常规与武器频道。<br>
      * 换视点、换主武器控制器时用这个：视点必须按新机构重新起算，但玩家手上的油门与扳机没有松开，
      * 一并清掉只会让"按住"这件事在本端消失——服务端仍按它自己的频道继续开火，本端要等到下一次按键
-     * 边沿才恢复，中间那几发就成了"投射物飞出去了，本端这一发没有声音与炮口特效"。
+     * 边沿才恢复，中间那几发就成了"投射物飞出去了，本端这一发没有声音与炮口特效"。扳机状态因此保留，
+     * 只丢瞄准模板：新视点的第一帧瞄准会把它随那次投递一起带出。
      * <p><b>调用线程：</b>客户端主线程（{@code CameraController} 换视点时）。
      */
     public void clearViewSignals() {
         viewSourcePart = -1;
         viewSourceName = "";
+        lastAimInput = null;
         clearTargets(controlGroupSet.getAllViewTargets());
     }
 
@@ -528,28 +546,53 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         }
     }
 
-    /** 主线程记录当前视点，并经控制组派发完整目标。 */
-    public boolean setViewInputSignal(ViewInputSignal input, int sourcePart, String sourceName) {
+    /**
+     * 主线程记录当前视点，并把这次决策经控制组的三张表投递出去。<br>
+     * 投递时机是每 tick 一次，另在扳机状态变化时补发——瞄准点每 tick 都要刷新，扳机只在边沿变化，
+     * 两者因此合在同一条信号里而不是各走一条频道。
+     *
+     * @param input      本次瞄准：世界点、相对角、模式与扳机位（相机侧填 {@code false}）
+     * @param sourcePart 视点所属子零件 ID，-1 表示座椅虚拟视点
+     * @param sourceName 视点名，用于"这台设备还成立吗"的校验
+     * @return 本座位此刻可工作并已投递为 true；失活或已摧毁时为 false，此时什么都不发
+     */
+    public boolean setAimInputSignal(AimInputSignal input, int sourcePart, String sourceName) {
         if (!isActive() || isDestroyed()) {
             return false;
         }
         viewSourcePart = sourcePart;
         viewSourceName = sourceName;
-        sendPerTarget(controlGroupSet.getMergedViewTargets(),
-                channel -> input.withPriority(controlGroupSet.priorityOf(channel)));
+        lastAimInput = input;
+        publishControlSignals();
         getSubPart().getPart().assembly.activatePhysics();
         return true;
     }
 
     /**
-     * 设置主武器控制信号，发送到当前控制组的 mainWeaponTargets 频道。<br>
-     * 复用 RegularInputSignal，支持 MAIN_FIRE 与弹种循环/直选等按键语义。<br>
-     * 弹种操作不改写这些频道：它是一条一次性指令，走已发现的主武器控制器的
-     * {@link WeaponControllerSubsystem#AMMO_SWITCH_CHANNEL 弹种切换线}，
-     * 见 {@link #sendAmmoSelection(KeyInputMapping)}。<br>
+     * 按三张表各发一轮复合信号。<br>
+     * 扳机位由表决定：只瞄表恒为 {@code false}（CITV 一类只瞄设备据此永不发火），主武器表取主扳机，
+     * 副武器表取副扳机。越级量逐频道取。同一条频道被多张表声明时按视点、主武器、副武器的顺序
+     * 后写覆盖前写——一条频道对一个发送者只有一格。
+     * <p>
+     * 还没有瞄准信号时什么都不发：扳机状态只记在本地，等第一帧瞄准随那次投递带出。
+     */
+    private void publishControlSignals() {
+        AimInputSignal aim = lastAimInput;
+        if (aim == null) return;
+        sendPerTarget(controlGroupSet.getMergedViewTargets(),
+                channel -> aim.withFiring(false).withPriority(controlGroupSet.priorityOf(channel)));
+        sendPerTarget(controlGroupSet.getMergedMainWeaponTargets(),
+                channel -> aim.withFiring(mainTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
+        sendPerTarget(controlGroupSet.getMergedSecondaryWeaponTargets(),
+                channel -> aim.withFiring(secondaryTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
+    }
+
+    /**
+     * 主武器扳机的按下与松开：只改本地扳机状态，随后按三张表补发一轮。<br>
+     * 弹种循环与直选走控制器的专用线（见 {@link #sendAmmoSelection(KeyInputMapping)}），不经过这里。
      * 可被 AI 实体直接调用而不需经过控制组绑定。
      *
-     * @param inputType 武器控制按键类型（如 MAIN_FIRE、NEXT_AMMO_TYPE）
+     * @param inputType 按键类型；只有 {@code MAIN_FIRE} 改变扳机位，其余类型不投递
      * @param tickCount 0=按下/按下中, 非0=松开
      */
     public void setMainWeaponInputSignal(KeyInputMapping inputType, int tickCount) {
@@ -559,24 +602,17 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
             sendAmmoSelection(inputType);
             return;
         }
-        Map<String, List<String>> targets = controlGroupSet.getMergedMainWeaponTargets();
-        if (!targets.isEmpty() && this.isActive()) {
-            // hold 类型按键松开时(tickCount!=0)发送 EmptySignal 清除频道，防止走火
-            sendPerTarget(targets, channel -> (inputType == KeyInputMapping.MAIN_FIRE && tickCount != 0)
-                    ? EmptySignal.INSTANCE
-                    : new RegularInputSignal(inputType, tickCount, controlGroupSet.priorityOf(channel)));
-            this.getOwner().getSubPart().part.assembly.activatePhysics();
-        } else {
-            for (String signalKey : targets.keySet()) {
-                this.sendSignalToAllTargets(signalKey, EmptySignal.INSTANCE);
-            }
-        }
+        if (inputType != KeyInputMapping.MAIN_FIRE) return;
+        if (!isActive() || isDestroyed()) return;
+        mainTriggerHeld = tickCount == 0;
+        publishControlSignals();
+        getSubPart().getPart().assembly.activatePhysics();
     }
 
     /**
      * 把一次弹种循环或直选发送给本座位当前的主武器控制器。<br>
-     * 走控制器的专用线而不借用开火频道：每个发送者在每条频道只有一个槽位，若把切弹指令写进开火频道，
-     * 就会覆盖仍按住的扳机状态。控制器收到后在 {@code updateRegularInputs} 里消费并清空该槽位，因此一次按键只操作一次。
+     * 走控制器的专用线而不借用控制频道：每个发送者在每条频道只有一个槽位，若把切弹指令写进控制频道，
+     * 就会覆盖仍按住的扳机状态。控制器收到后在 {@code consumeAmmoSwitch} 里消费并清空该槽位，因此一次按键只操作一次。
      */
     private void sendAmmoSelection(KeyInputMapping inputType) {
         if (!isActive() || isDestroyed()) return;
@@ -589,26 +625,18 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 设置副武器控制信号，发送到当前控制组的 secondaryWeaponTargets 频道。<br>
-     * 复用 RegularInputSignal，支持 SECONDARY_FIRE / NEXT_AMMO_TYPE 等按键语义。<br>
+     * 副武器扳机的按下与松开：只改本地扳机状态，随后按三张表补发一轮。<br>
      * 可被 AI 实体直接调用而不需经过控制组绑定。
      *
-     * @param inputType 武器控制按键类型（如 SECONDARY_FIRE、NEXT_AMMO_TYPE）
+     * @param inputType 按键类型；只有 {@code SECONDARY_FIRE} 改变扳机位，其余类型不投递
      * @param tickCount 0=按下/按下中, 非0=松开
      */
     public void setSecondaryWeaponInputSignal(KeyInputMapping inputType, int tickCount) {
-        Map<String, List<String>> targets = controlGroupSet.getMergedSecondaryWeaponTargets();
-        if (!targets.isEmpty() && this.isActive()) {
-            // hold 类型按键松开时(tickCount!=0)发送 EmptySignal 清除频道，防止走火
-            sendPerTarget(targets, channel -> (inputType == KeyInputMapping.SECONDARY_FIRE && tickCount != 0)
-                    ? EmptySignal.INSTANCE
-                    : new RegularInputSignal(inputType, tickCount, controlGroupSet.priorityOf(channel)));
-            this.getOwner().getSubPart().part.assembly.activatePhysics();
-        } else {
-            for (String signalKey : targets.keySet()) {
-                this.sendSignalToAllTargets(signalKey, EmptySignal.INSTANCE);
-            }
-        }
+        if (inputType != KeyInputMapping.SECONDARY_FIRE) return;
+        if (!isActive() || isDestroyed()) return;
+        secondaryTriggerHeld = tickCount == 0;
+        publishControlSignals();
+        getSubPart().getPart().assembly.activatePhysics();
     }
 
     /**

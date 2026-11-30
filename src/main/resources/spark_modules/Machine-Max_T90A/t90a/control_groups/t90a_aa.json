@@ -5,13 +5,9 @@
     "move_targets": {},
     "regular_targets": {},
     "bindings": [],
-    "view_targets": {
-      "crew_commander_aim_aa": [
-        "global"
-      ]
-    },
+    "view_targets": {},
     "main_weapon_targets": {
-      "crew_commander_fire_aa": [
+      "crew_commander_control_aa": [
         "global"
       ]
     },

@@ -16,7 +16,7 @@ import java.util.Map;
 /**
  * 武器控制器子系统动态属性。<br>
  * 定义控制信号输出频道、按视角的 HUD 布局等运行时配置。<br>
- * 输入频道（target_inputs, fire_inputs）在静态属性中定义。
+ * 输入频道（`control_inputs`）在静态属性中定义。
  */
 @Getter
 public class WeaponControllerSubsystemAttr extends BasicSubsystemDynamicAttr {

@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AiGunnerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -33,8 +33,8 @@ import java.util.Map;
  */
 public final class AiGunnerSubsystem extends BasicSubsystem {
 
-    public static final String AIM_CHANNEL = "crew_gunner_aim";
-    public static final String FIRE_CHANNEL = "crew_gunner_fire";
+    /** 本炮手向火控输出的唯一频道：一条复合信号同时表达瞄准点与扳机。 */
+    public static final String CONTROL_CHANNEL = "crew_gunner_control";
     private static final EntityDataAccessor<Boolean> DATA_CREATIVE_HOSTILE =
             SynchedEntityData.defineId(AiGunnerSubsystem.class, EntityDataSerializers.BOOLEAN);
     private static volatile boolean creativePlayersAreHostile;
@@ -123,9 +123,10 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
         }
 
         EntityTarget target = currentTarget;
-        sendSignalToAllTargets(AIM_CHANNEL,
-                new ViewInputSignal(target.point(1), Vec2.ZERO, AimTargetState.Mode.WORLD));
-        sendSignalToAllTargets(FIRE_CHANNEL, Boolean.TRUE);
+        // 一条信号同时给出瞄准点与扳机位：火控读到的归属者就是本炮手自己，
+        // 不存在"瞄着 A 点、扳机却来自另一个来源"的形态。
+        sendSignalToAllTargets(CONTROL_CHANNEL,
+                new AimInputSignal(target.point(1), Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0));
         hasPublishedControls = true;
         // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的炮塔不会响应伺服。
         getSubPart().getPart().assembly.activatePhysics();
@@ -276,12 +277,13 @@ public final class AiGunnerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在主线程清空本炮手的瞄准并释放扳机，只写本发送者的槽位。
+     * 在主线程清空本炮手的控制槽位，只写本发送者的槽位。<br>
+     * 写 {@link EmptySignal} 而不是带 {@code firing=false} 的信号：没有目标时炮塔也不该继续跟随
+     * 上一个目标点，槽位置空后火控这一路就回到"没有来源"。
      */
     private void clearPublishedControls() {
         if (!hasPublishedControls) return;
-        sendSignalToAllTargets(AIM_CHANNEL, EmptySignal.INSTANCE);
-        sendSignalToAllTargets(FIRE_CHANNEL, Boolean.FALSE);
+        sendSignalToAllTargets(CONTROL_CHANNEL, EmptySignal.INSTANCE);
         hasPublishedControls = false;
     }
 }

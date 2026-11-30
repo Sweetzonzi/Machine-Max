@@ -3,7 +3,7 @@
   "bundled_on": "2026-11-30",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "a220fb2ed2c44519b71132f2d748126070656876",
+    "revision": "bd0d99c09d9218e1c33ffc4afa584948edc1302b",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -126,8 +126,8 @@
       },
       {
         "path": "references/schemas/part/subpart/sub_part_attr.schema.json",
-        "bytes": 9533,
-        "sha256": "d746e0273f7fd3cbfe318277628d8672329fa76bb32e5667ef2d1ae45e69d62f"
+        "bytes": 9443,
+        "sha256": "88ad25a6a7107ccb96d735e36644c9f536178baf31ace06346c856475eebedf9"
       },
       {
         "path": "references/schemas/part/variant_attr.schema.json",
@@ -176,8 +176,8 @@
       },
       {
         "path": "references/schemas/subsystem/dynamic/ai_gunner_dynamic_attr.schema.json",
-        "bytes": 1258,
-        "sha256": "a27a5d4aa63ee478314fb97d2c46e939492edbad426b29547c4dca54db3468a5"
+        "bytes": 1249,
+        "sha256": "f27c1959f8a6f0819bb211bc6b81bb9422595d7c6347e289b013ace22029f227"
       },
       {
         "path": "references/schemas/subsystem/dynamic/ammo_loader_dynamic_attr.schema.json",
@@ -421,8 +421,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/weapon_controller_static_attr.schema.json",
-        "bytes": 5388,
-        "sha256": "4b6dbe911ccd1ecf086df45bbaa1149cd7410c9dae79baa0ec86741b4823922e"
+        "bytes": 5180,
+        "sha256": "965023a8ec3e3a7c8b345d53b32f36ae75532b48f1d5f8e06fded06017c8e617"
       },
       {
         "path": "references/schemas/subsystem/static/wheel_driver_static_attr.schema.json",

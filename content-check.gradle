@@ -1232,8 +1232,7 @@ tasks.register('checkContent') {
                                                      install: [:]],
                 'machine_max:motorbike_controller': [static : [control_inputs: ['crew_driver_move', 'crew_commander_move']],
                                                      install: [:]],
-                'machine_max:weapon_controller'   : [static : [aim_inputs : ['crew_gunner_aim', 'crew_commander_aim', 'crew_any_aim'],
-                                                                fire_inputs: ['crew_gunner_fire', 'crew_commander_fire', 'crew_any_fire']],
+                'machine_max:weapon_controller'   : [static : [control_inputs: ['crew_gunner_control', 'crew_commander_control', 'crew_any_control']],
                                                      install: [:],
                                                      always: ['ammo_switch']],
                 // control_inputs 为空时 acceptAllRoutingInput() 为真，等于接受任意频道

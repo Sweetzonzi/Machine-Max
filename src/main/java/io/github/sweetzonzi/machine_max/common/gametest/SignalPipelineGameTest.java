@@ -13,7 +13,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RegularInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.TrackControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.TrackDriveSubsystem;
@@ -55,12 +55,12 @@ public final class SignalPipelineGameTest {
             var turret = part.subParts.get("sub_part.machine_max.main");
             var seat = (SeatSubsystem) turret.findOwnSubsystem("subsystem.machine_max.gunner_seat");
             var weapon = (WeaponControllerSubsystem) turret.findOwnSubsystem("subsystem.machine_max.main_controller");
-            helper.assertTrue(seat.getTargets().containsKey("crew_gunner_aim"), "预设控制组的频道先进入首跳表");
+            helper.assertTrue(seat.getTargets().containsKey("crew_gunner_control"), "预设控制组的频道先进入首跳表");
 
             Map<String, List<String>> move = Map.of("probe_shared", List.of("subsystem.machine_max.azimuth_driver"));
             Map<String, List<String>> weapons = Map.of(
                     "probe_shared", List.of("subsystem.machine_max.main_controller"),
-                    "probe_fire", List.of("subsystem.machine_max.main_controller"));
+                    "probe_control", List.of("subsystem.machine_max.main_controller"));
             ControlGroup base = new ControlGroup("probe_base", ControlMode.INHERIT,
                     move, Map.of(), Map.of(), weapons, Map.of(), List.of());
             seat.setControlGroupSet(new ControlGroupSet(base, List.of(), List.of(), -1));
@@ -68,7 +68,7 @@ public final class SignalPipelineGameTest {
             helper.assertTrue(seat.getTargets().get("probe_shared").keySet().equals(new LinkedHashSet<>(List.of(
                             "subsystem.machine_max.azimuth_driver", "subsystem.machine_max.main_controller"))),
                     "同一频道跨类别取有序并集，先移动后武器");
-            helper.assertTrue(!seat.getTargets().containsKey("crew_gunner_aim"), "配置删去的频道退出首跳表");
+            helper.assertTrue(!seat.getTargets().containsKey("crew_gunner_control"), "配置删去的频道退出首跳表");
             helper.assertTrue(seat.getWeaponControllersByGroup().getOrDefault("base", List.of()).equals(List.of(weapon)),
                     "按组发现命中主火控，且同一实例只出现一次");
             helper.succeed();
@@ -108,19 +108,19 @@ public final class SignalPipelineGameTest {
                     Map.of(aim, List.of("subsystem.machine_max.main_controller")), Map.of(), Map.of(), Map.of(), List.of());
 
             seat.setControlGroupSet(new ControlGroupSet(aimBase, List.of(aimSub), List.of(), -1));
-            helper.assertTrue(seat.setViewInputSignal(
-                            new ViewInputSignal(new Vec3(1, 2, 3), Vec2.ZERO, AimTargetState.Mode.WORLD), -1, ""),
+            helper.assertTrue(seat.setAimInputSignal(
+                            new AimInputSignal(new Vec3(1, 2, 3), Vec2.ZERO, AimTargetState.Mode.WORLD), -1, ""),
                     "座椅必须处于可工作状态");
-            helper.assertTrue(delivered(azimuth, aim, seat) instanceof ViewInputSignal,
+            helper.assertTrue(delivered(azimuth, aim, seat) instanceof AimInputSignal,
                     "基础组声明的接收者拿到视角目标");
             helper.assertTrue(delivered(weapon, aim, seat) == null,
                     "同一频道在基础组没有指向主火控，不得投递");
 
             seat.setControlGroupSet(new ControlGroupSet(aimBase, List.of(aimSub), List.of(), 0));
-            helper.assertTrue(seat.setViewInputSignal(
-                            new ViewInputSignal(new Vec3(4, 5, 6), Vec2.ZERO, AimTargetState.Mode.WORLD), -1, ""),
+            helper.assertTrue(seat.setAimInputSignal(
+                            new AimInputSignal(new Vec3(4, 5, 6), Vec2.ZERO, AimTargetState.Mode.WORLD), -1, ""),
                     "切到子组后仍可发信");
-            helper.assertTrue(delivered(weapon, aim, seat) instanceof ViewInputSignal,
+            helper.assertTrue(delivered(weapon, aim, seat) instanceof AimInputSignal,
                     "子组声明的接收者拿到视角目标");
             helper.assertTrue(delivered(azimuth, aim, seat) == EmptySignal.INSTANCE,
                     "切组清空把基础组的接收者置空，切换后不再收到");
@@ -139,8 +139,8 @@ public final class SignalPipelineGameTest {
 
     /**
      * 切弹种不得顶掉仍按着的扳机：切换指令走控制器的专用线，一次按下只切一次。<br>
-     * 开火频道对每个发送者只有一格（{@link SignalChannel}），切换指令若借用那一格，按住扳机时按一次
-     * 切换键就会把自己那条开火指令变成别的东西，开火要等下一次按键边沿才恢复。
+     * 扳机位并进控制信号之后，主武器频道上留着的是"按住"的那一份复合信号；切换指令若借用同一格，
+     * 按住扳机时按一次切换键就会把它变成别的东西，开火要等下一次按键边沿才恢复。
      */
     @GameTest(template = "part_foundation", batch = "mmViewpoints", timeoutTicks = 100)
     public static void beltSwitchRidesItsOwnChannelAndLeavesTheTriggerHeld(GameTestHelper helper) {
@@ -156,21 +156,22 @@ public final class SignalPipelineGameTest {
             helper.assertTrue(seat.getActiveMainWeaponControllers().contains(weapon),
                     "主武器频道指向的控制器由座位发现出来，切换指令按它投递");
 
+            helper.assertTrue(seat.setAimInputSignal(
+                            new AimInputSignal(new Vec3(1, 2, 3), Vec2.ZERO, AimTargetState.Mode.WORLD), -1, ""),
+                    "座椅必须处于可工作状态");
             seat.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 0);
             Map<String, Object> held = new LinkedHashMap<>();
             for (String channel : fireChannels) {
                 Object command = delivered(weapon, channel, seat);
-                helper.assertTrue(command instanceof RegularInputSignal regular
-                                && regular.getInputType() == KeyInputMapping.MAIN_FIRE
-                                && regular.getInputTickCount() == 0,
-                        "按下扳机后这条主武器频道留着一条开火指令: " + channel);
+                helper.assertTrue(command instanceof AimInputSignal aim && aim.firing,
+                        "按下扳机后这条主武器频道留着一条带扳机位的复合信号: " + channel);
                 held.put(channel, command);
             }
 
             seat.setMainWeaponInputSignal(KeyInputMapping.NEXT_AMMO_TYPE, 0);
             for (String channel : fireChannels) {
                 helper.assertTrue(delivered(weapon, channel, seat) == held.get(channel),
-                        "切弹种不得改写仍按着的那条开火指令: " + channel);
+                        "切弹种不得改写仍按着的那条复合信号: " + channel);
             }
             helper.assertTrue(delivered(weapon, WeaponControllerSubsystem.AMMO_SWITCH_CHANNEL, seat)
                             instanceof RegularInputSignal switched
@@ -178,10 +179,13 @@ public final class SignalPipelineGameTest {
                     "切换指令走控制器的专用线");
 
             weapon.onTick();
-            helper.assertTrue(weapon.isFiring(), "切一次弹种之后扳机仍在按下中");
             helper.assertTrue(delivered(weapon, WeaponControllerSubsystem.AMMO_SWITCH_CHANNEL, seat)
                             == EmptySignal.INSTANCE,
                     "切换指令被消费掉，同一次按下不会再切一次");
+            for (String channel : fireChannels) {
+                helper.assertTrue(delivered(weapon, channel, seat) == held.get(channel),
+                            "控制器的 tick 不读扳机，也不得改写频道里的复合信号: " + channel);
+            }
             helper.succeed();
         } finally {
             vehicle.onRemoveFromLevel();

@@ -5,13 +5,10 @@
   "fire_mode": "RIPPLE",
   "ripple_interval": 1,
   "aim_tolerance_deg": 10,
-  "aim_inputs": [
-    "crew_gunner_aim",
-    "crew_commander_aim",
-    "crew_any_aim"
-  ],
-  "fire_inputs": [
-    "crew_gunner_fire_atgm"
+  //反坦克导弹的操作权归炮长：控制信号把瞄准与扳机合成一条，因此车长不能用自己的视角单独指示导弹。
+  //导弹专用频道来自炮长座在 atgm_control 组里的 main_weapon_targets，主武器键即发射键。
+  "control_inputs": [
+    "crew_gunner_control_atgm"
   ],
   "$schema": "../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json"
 }

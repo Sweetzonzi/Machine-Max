@@ -149,7 +149,7 @@ public class CustomHud implements LayeredDraw.Layer {
         var vehicles = new IdentityHashMap<VehicleCore, HudVehicleSnapshot>();
         VehicleCore observerVehicle = seat != null && seat.getSubPart().part.assembly instanceof VehicleCore vehicle
                 ? vehicle : null;
-        // 观察者的期望瞄准点：与上行给控制器的 ViewInputSignal 同源；未进入控制来源时为 null，对准读数全部为 0
+        // 观察者的期望瞄准点：与上行给控制器的 AimInputSignal 同源；未进入控制来源时为 null，对准读数全部为 0
         Vec3 aimPoint = seat != null ? CameraController.getExpectedAimPointWorld() : null;
         for (var entry : huds.entrySet()) {
             if (entry.getValue().isEmpty()) continue;

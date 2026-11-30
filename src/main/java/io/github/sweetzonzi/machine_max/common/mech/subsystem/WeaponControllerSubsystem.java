@@ -17,14 +17,13 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.RegularInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.Signal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.visual.HudLayout;
 import io.github.sweetzonzi.machine_max.common.visual.HudView;
 import io.github.sweetzonzi.machine_max.common.visual.IHudHost;
-import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -43,8 +42,10 @@ import java.util.function.Predicate;
 
 /**
  * 武器控制器子系统。<br>
- * 接收目标坐标和开火指令，控制炮塔驱动子系统指向目标，
- * 并控制发射器子系统在瞄准完毕后开火。<br>
+ * 从一张控制输入表读出一次完整决策——指向哪里、是否开火、由谁发出——据此驱动炮塔指向目标，
+ * 并在瞄准门通过后让发射器开火。<br>
+ * 操作权由三键排序给出唯一归属者：越级量降序 → 档位降序 → 发送者稳定身份升序。扳机位是该归属者
+ * 所有被接受频道上的扳机位的或，因此"甲瞄准、乙开火"不可表达——同一台武器站同一时刻只有一个操作者。<br>
  * 弹药管理：按交付规格（一份 {@link AmmoBelt} 的内容与长度）分组、选择与路由供给者的决策。<br>
  * 通过只读终端查询发现并绑定同载具内的 TurretDriver 和 Launcher 子系统，绑定以不可变快照发布给物理线程。
  */
@@ -53,7 +54,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
 
     /**
      * 座位 → 武器控制器的弹种切换线。<br>
-     * 切换是一条一次性指令，走这条专用频道而不借用开火频道的槽位：一条频道对每个发送者只有一格，
+     * 切换是一条一次性指令，走这条专用频道而不借用控制频道的槽位：一条频道对每个发送者只有一格，
      * 借走那一格会把同一发送者仍按着的扳机从"按下中"变成别的东西，开火要等下一次按键边沿才恢复。
      */
     public static final String AMMO_SWITCH_CHANNEL = "ammo_switch";
@@ -87,30 +88,28 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     private volatile Vec3 targetPosition = null;
     /**
      * 当前是否有开火指令。<br>
-     * 写点在 {@link #readInputSignals()} 与 {@link #updateRegularInputs()}（都在主线程的
-     * {@link #onTick()} 里），读点在 {@link #onPrePhysicsTick()} 的物理步进，因此声明 volatile：
-     * 主线程末尾定下的值要能被紧随其后的物理步进看到。
+     * 写点与读点都在 {@link #onPrePhysicsTick()}：本步选出的归属槽位同时给出扳机位，定值后立刻下发，
+     * 两者同线程，不需要跨线程可见性修饰。
      */
-    private volatile boolean firing = false;
+    private boolean firing = false;
 
     /**
-     * 当前开火的归属者：生效中的开火信号来源所载的乘客（通常是座位上的玩家），
+     * 当前开火的归属者：生效中的控制信号来源所载的乘客（通常是座位上的玩家），
      * {@code null} = 无归属（无人座位、AI 直发指令、调试自动开火）。
      * <p>
      * 口径与载具控制器 {@code AbstractGroundControllerSubsystem#controller} 一致：来源是
-     * {@link SeatSubsystem} 时取它的 {@code passenger}。区别在于本字段<b>有读点</b>——
+     * {@link SeatSubsystem} 时取它的 {@code passenger}。本字段<b>有读点</b>——
      * 开火时它随 {@link LauncherSubsystem.FireCommand} 下发给发射器，成为每发弹丸的 owner。
      * <p>
-     * 写点都在主线程（{@link #readInputSignals()} 与 {@link #updateRegularInputs()}，
-     * 两者都在 {@link #onTick()} 里），读点在物理线程（{@link #onPrePhysicsTick()} 的开火分支），
-     * 因此声明 volatile。客户端恒为 {@code null}：{@code SeatSubsystem.passenger} 只有服务端有值，
+     * 写点与读点都在物理线程（{@link #onPrePhysicsTick()}）：归属与扳机位同源，不存在"主线程定下、
+     * 物理步读取"的一拍间隔。客户端恒为 {@code null}：{@code SeatSubsystem.passenger} 只有服务端有值，
      * 而归属只在服务端参与伤害与记功。
      */
     @Nullable
-    private volatile LivingEntity operator;
+    private LivingEntity operator;
 
     /**
-     * 调试自动开火开关。开启后无视 fire_inputs 里的信号，持续保持 firing = true。<br>
+     * 调试自动开火开关。开启后无视控制输入里的扳机位，按下面的间隔与时长周期开火。<br>
      * 由 /mm debug autofire 命令控制，用于测试武器系统。
      */
     private volatile boolean debugAutoFire = false;
@@ -125,9 +124,15 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      */
     private volatile int debugFireDuration = 10;
     /**
-     * 调试自动开火：内部循环计数器。
+     * 调试自动开火：内部循环计数器，按主线程 tick 推进。
      */
     private int debugFireTickCounter = 0;
+    /**
+     * 调试自动开火在本 tick 的扳机位：主线程按计数器写入，物理步读取。<br>
+     * 计数器留在主线程，是因为开火间隔以 tick 为单位；若改到物理步推进，同一份 20 tick 的间隔
+     * 会按 tps/20 倍加速。
+     */
+    private volatile boolean debugFiring = false;
 
     /**
      * 轮射模式下的轮转位置：下一次从 {@code aimedLaunchers} 的这一个下标开始找能打的管。
@@ -164,7 +169,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * 值是交付规格（满额模板），不含余量：同一份规格的多个供给者共用一个键，余量在读取时现算。
      * <p>
      * 写入点都在主线程：建池时的默认选中与改选、{@code ammo_switch} 频道、
-     * {@code NEXT_AMMO_TYPE} / {@code PREV_AMMO_TYPE} 指令（{@link #updateRegularInputs()}）、
+     * {@code NEXT_AMMO_TYPE} / {@code PREV_AMMO_TYPE} 指令（{@link #consumeAmmoSwitch()}）、
      * {@link #cycleSelectedBelt(boolean)}；读取点也在主线程（路由与 HUD 刷新）。
      */
     @Nullable
@@ -278,12 +283,25 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
             applySyncedBelt(pendingSelectedBelt);
         }
 
-        readInputSignals();
+        // 弹种切换：一次性指令，消费一次即清槽位。控制输入本身不在这里读——扳机位与瞄准点
+        // 同源，只在物理步的读取点定值（见 onPrePhysicsTick）。
+        consumeAmmoSwitch();
 
-        // 读取标准化的武器控制指令（AI/脚本可直接发送 RegularInputSignal 至此）。
-        // 排在 readInputSignals 之后：它要覆盖通用扫描的结论（标准化指令压过通道扫描）。
-        // 读信号与用信号分离——这里定下 firing，本 tick 的物理步进再拿它下开火指令。
-        updateRegularInputs();
+        // 调试自动开火：周期性发射，由 debugTriggerInterval / debugFireDuration 控制。
+        // 计数器在本方法推进，物理步只读结果，开火间隔因此仍以 tick 为单位。
+        if (debugAutoFire) {
+            this.debugFiring = debugFireTickCounter < debugFireDuration;
+            debugFireTickCounter++;
+            if (debugFireTickCounter >= debugTriggerInterval) {
+                debugFireTickCounter = 0;
+            }
+            if (this.targetPosition == null) {
+                Vector3f subPartPos = getOwner().getSubPart().getPosition();
+                this.targetPosition = new Vec3(subPartPos.x, subPartPos.y + 20, subPartPos.z - 30);
+            }
+        } else {
+            this.debugFiring = false;
+        }
 
         // 弹药路由：与装弹机的装填计时、发射器的取弹同在主线程
         routeAmmoToLaunchers();
@@ -300,9 +318,13 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     public void onPrePhysicsTick() {
         super.onPrePhysicsTick();
 
-        ViewInputSignal input = selectAimInput();
+        // 瞄准点、扳机位与归属者同源：一个槽位给出全部三项，因此本步读、本步用。
+        ControlSlot control = selectControlInput();
+        AimInputSignal input = control == null ? null : control.aim();
         Vec3 target = input == null ? (debugAutoFire ? targetPosition : null) : input.aimPoint;
         targetPosition = target;
+        this.firing = debugAutoFire ? debugFiring : input != null && input.firing;
+        this.operator = firing && control != null ? operatorOf(control.sender()) : null;
         AimTelemetry recorder = aimTelemetry;
         if (recorder != null) {
             var physics = getPhysicsLevel();
@@ -317,7 +339,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         int aimPriority = input == null ? 0 : input.priority;
         var staticAttr = attr.staticAttribute;
         float tolDeg = staticAttr.getAimToleranceDeg();
-        driveAim(input == null ? new ViewInputSignal(target, Vec2.ZERO, AimTargetState.Mode.WORLD) : input, recorder);
+        driveAim(input == null ? new AimInputSignal(target, Vec2.ZERO, AimTargetState.Mode.WORLD) : input, recorder);
 
         // ② 筛选瞄准目标的发射器
         List<LauncherSubsystem> aimedLaunchers = new ArrayList<>();
@@ -881,38 +903,61 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     }
 
     /**
-     * 物理线程选出生效的瞄准来源，信号本身保存完整目标。<br>
-     * 候选是 aim_inputs 全部频道里的有效信号，按三键排序取第一项（{@link #selectInputSlot}）；
-     * 全部越级量为 0 时退化为"按 aim_inputs 顺序取第一个有效信号"。
+     * 物理线程选出生效的控制来源：归属槽位的发送者与它给出的完整决策。<br>
+     * 候选是 {@code control_inputs} 全部频道里的有效信号，按三键排序取第一项（{@link #selectInputSlot}）；
+     * 全部越级量为 0 时退化为"按列表顺序取第一个有效信号"。必须扫完——排在后面的频道可能带着更大的越级量。
+     * <p>
+     * 扳机位取<b>该归属者在全部被接受频道上的或</b>：一台武器站同一时刻只有一个操作者，操作者的主武器
+     * 与副武器两条线都接到这台站时（遥控武器站在民用车上的形态），任一条要求开火都算他的开火请求。
+     * 归属者仍然只由三键排序决定，扫扳机不会把操作权让给下一位——这正是"炮长在位时车长的扳机不生效"的由来。
      */
     @Nullable
-    private ViewInputSignal selectAimInput() {
-        Map.Entry<ISignalSender, Object> slot = selectInputSlot(attr.staticAttribute.getAimInputs(),
-                WeaponControllerSubsystem::isAimInput);
-        if (slot == null) {
-            return null;
+    private ControlSlot selectControlInput() {
+        List<String> channels = attr.staticAttribute.getControlInputs();
+        Map.Entry<ISignalSender, Object> best = selectInputSlot(channels, WeaponControllerSubsystem::isAimInput);
+        if (best == null) return null;
+        AimInputSignal aim = toAimInput(best.getValue());
+        if (aim == null) return null;
+        boolean firing = aim.firing;
+        if (!firing) {
+            for (String channel : channels) {
+                for (Map.Entry<ISignalSender, Object> entry : getSignalChannel(channel).entrySet()) {
+                    if (entry.getKey() != best.getKey()) continue;
+                    AimInputSignal other = toAimInput(entry.getValue());
+                    if (other != null && other.firing) {
+                        firing = true;
+                        break;
+                    }
+                }
+                if (firing) break;
+            }
         }
-        Object value = slot.getValue();
-        if (value instanceof ViewInputSignal view) {
-            return view;
-        }
-        if (value instanceof Vec3 point) {
-            return new ViewInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD);
-        }
+        return new ControlSlot(best.getKey(), aim.withFiring(firing));
+    }
+
+    /** 控制来源：给出决策的发送者，以及合并了扳机位之后的信号。 */
+    private record ControlSlot(ISignalSender sender, AimInputSignal aim) {
+    }
+
+    /** 控制读取点能消费的值：完整决策，或只瞄不开火的裸世界点。 */
+    private static boolean isAimInput(Object value) {
+        return value instanceof AimInputSignal || value instanceof Vec3 || value instanceof Vector3f;
+    }
+
+    /**
+     * 把频道值读成一次决策；裸世界点按"只瞄不开火"处理。
+     *
+     * @param value 频道里的信号值
+     * @return 该值对应的决策；不是控制输入时为 {@code null}
+     */
+    @Nullable
+    private static AimInputSignal toAimInput(@Nullable Object value) {
+        if (value instanceof AimInputSignal aim) return aim;
+        if (value instanceof Vec3 point) return new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD);
         if (value instanceof Vector3f point) {
-            return new ViewInputSignal(new Vec3(point.x, point.y, point.z), Vec2.ZERO, AimTargetState.Mode.WORLD);
+            return new AimInputSignal(new Vec3(point.x, point.y, point.z), Vec2.ZERO, AimTargetState.Mode.WORLD);
         }
         return null;
-    }
-
-    /** 瞄准读取点能消费的值：完整目标，或裸世界点。 */
-    private static boolean isAimInput(Object value) {
-        return value instanceof ViewInputSignal || value instanceof Vec3 || value instanceof Vector3f;
-    }
-
-    /** 标准化指令读取点只认 {@link RegularInputSignal}，裸值与开火布尔由扫描负责。 */
-    private static boolean isRegularCommand(Object value) {
-        return value instanceof RegularInputSignal;
     }
 
     /**
@@ -968,7 +1013,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      *
      * @param input 本步选中的完整目标，角度以弧度表示
      */
-    private void driveAim(ViewInputSignal input, @Nullable AimTelemetry recorder) {
+    private void driveAim(AimInputSignal input, @Nullable AimTelemetry recorder) {
         float dt = 1f / getPhysicsLevel().getTps();
         for (var entry : turrets.entrySet()) {
             TurretDriverSubsystem driver = entry.getKey();
@@ -1043,44 +1088,13 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     // ==================== 输入信号 ====================
 
     /**
-     * 主线程读取开火与调试开关；物理线程直接读取频道中的完整瞄准目标
-     */
-    private void readInputSignals() {
-        // 读取开火指令：频道里只有表达"开火"的信号才算开火，判据见 isFireSignal。
-        // 同一个槽位还可能是松开时写下的 EmptySignal、按键绑定写的裸值，按"频道里有东西"判会一直开火。
-        // 归属随开火指令一起取：谁能开火，谁就是这一发的 owner。
-        this.firing = false;
-        this.operator = null;
-        Map.Entry<ISignalSender, Object> fireSlot = selectInputSlot(attr.staticAttribute.getFireInputs(),
-                WeaponControllerSubsystem::isFireSignal);
-        if (fireSlot != null) {
-            this.firing = true;
-            this.operator = operatorOf(fireSlot.getKey());
-        }
-
-        // 调试自动开火：周期性发射，由 debugTriggerInterval / debugFireDuration 控制
-        if (debugAutoFire) {
-            this.firing = debugFireTickCounter < debugFireDuration;
-            debugFireTickCounter++;
-            if (debugFireTickCounter >= debugTriggerInterval) {
-                debugFireTickCounter = 0;
-            }
-            if (this.targetPosition == null) {
-                Vector3f subPartPos = getOwner().getSubPart().getPosition();
-                this.targetPosition = new Vec3(subPartPos.x, subPartPos.y + 20, subPartPos.z - 30);
-            }
-
-        }
-    }
-
-    /**
-     * 从开火信号的发送者解析归属者：只有座位能指认一个正在操控它的实体。
+     * 从控制信号的发送者解析归属者：只有座位能指认一个正在操控它的实体。
      * <p>
      * 与载具控制器同一条口径（发送者是 {@link SeatSubsystem} 时取它的 {@code passenger}），
      * "谁在开车"与"谁在开火"因此在读法上不会分家。其它发送者（脚本子系统、命令、AI 直发）
      * 没有可指认的操控实体，一律无归属。
      *
-     * @param sender 写入开火信号的发送者
+     * @param sender 写入控制信号的发送者
      * @return 归属者；不是座位或座位空置时为 {@code null}
      */
     @Nullable
@@ -1089,64 +1103,9 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     }
 
     /**
-     * 信号是否表达"开火"。<br>
-     * 开火频道按值的语义判定，不能只看"频道里有东西"：
-     * <ul>
-     *   <li>{@link RegularInputSignal}：主武器、副武器开火指令算开火；其余按键语义不算</li>
-     *   <li>Boolean：仅 {@code true} 算开火</li>
-     *   <li>数值（ControlBinding 的 HOLD/PRESS/TOGGLE 写入）：仅非 0 算开火，
-     *       因此开关型绑定拨到关（0）不会残留开火</li>
-     *   <li>其余（非开火语义的 String、{@link EmptySignal} 等）：不算开火</li>
-     * </ul>
-     *
-     * @param signal 频道里的信号值
-     * @return true 表示这条信号要求开火
-     */
-    private static boolean isFireSignal(Object signal) {
-        if (signal instanceof RegularInputSignal regular) {
-            KeyInputMapping type = regular.getInputType();
-            return type == KeyInputMapping.MAIN_FIRE || type == KeyInputMapping.SECONDARY_FIRE;
-        }
-        if (signal instanceof Boolean firing) return firing;
-        if (signal instanceof Number number) return number.doubleValue() != 0.0;
-        return false;
-    }
-
-    /**
-     * 读取标准化的 RegularInputSignal 武器控制指令：hold 语义的开火取自 fireInputs 频道，
-     * 弹种切换取自 {@link #AMMO_SWITCH_CHANNEL} 线（见 {@link #consumeAmmoSwitch()}）。<br>
-     * 在 {@link #readInputSignals()} 之后由 {@link #onTick()} 调用，与它同在主线程：
-     * 两者都写 {@link #firing}，同线程才谈得上确定的覆盖顺序（标准化指令压过通道扫描）。
-     * 指令由玩家按键（边沿触发，按下/松开各一包）或 AI 直发，速率远低于 tick，无需按物理步进频率轮询。
-     * <p>
-     * AI 实体可通过发送 RegularInputSignal 到此子系统直接控制武器，无需经过控制组绑定。
-     */
-    private void updateRegularInputs() {
-        consumeAmmoSwitch();
-
-        // 与开火扫描同一把尺子：标准化指令也只认三键排序后的那一条，
-        // 否则低档频道里的一条松开指令会盖掉越级频道里的按下。
-        Map.Entry<ISignalSender, Object> slot = selectInputSlot(attr.staticAttribute.getFireInputs(),
-                WeaponControllerSubsystem::isRegularCommand);
-        if (slot == null) return;
-        RegularInputSignal activeRegular = (RegularInputSignal) slot.getValue();
-        switch (activeRegular.getInputType()) {
-            case MAIN_FIRE:
-            case SECONDARY_FIRE:
-                // hold 语义：tickCount==0 表示按下中，非0表示松开
-                this.firing = activeRegular.getInputTickCount() == 0;
-                // 归属只在"按下中"成立：松开即释放开火权，也就没有主人可记
-                this.operator = this.firing ? operatorOf(slot.getKey()) : null;
-                break;
-            default:
-                break;
-        }
-    }
-
-    /**
      * 消费弹种切换或直选指令：{@link #AMMO_SWITCH_CHANNEL} 上的一条按下就是一次操作。<br>
      * 处理完把这个槽位清掉，下一次按下才是一份新指令——它是一条一次性事件，不是按住就重复的开关。
-     * 它不占用开火频道的槽位，因此按住扳机时切弹种不会把这一路开火指令顶掉。
+     * 它不占用控制频道的槽位，因此按住扳机时切弹种不会把这一路控制信号顶掉。
      */
     private void consumeAmmoSwitch() {
         Map.Entry<ISignalSender, Object> slot = selectInputSlot(AMMO_SWITCH_CHANNELS,
@@ -1288,9 +1247,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     @Override
     public List<String> getAcceptedChannels() {
         var staticAttr = attr.staticAttribute;
-        List<String> channels = new ArrayList<>(staticAttr.getAimInputs().size() + staticAttr.getFireInputs().size() + 1);
-        channels.addAll(staticAttr.getAimInputs());
-        channels.addAll(staticAttr.getFireInputs());
+        List<String> channels = new ArrayList<>(staticAttr.getControlInputs());
         channels.add(AMMO_SWITCH_CHANNEL);
         return channels;
     }

@@ -4,15 +4,10 @@
   "basic_durability": 20,
   "pass_damage": false, //(可选, 默认true)是否将子系统受到的伤害传递给零件
   "fire_mode": "SALVO", //(可选, 默认SALVO)射击模式: SALVO(齐射) / RIPPLE(轮射)
-  "aim_inputs": [ //瞄准输入：默认操作者在前，接管方在后，any 兜底
-    "crew_gunner_aim",
-    "crew_commander_aim",
-    "crew_any_aim"
-  ],
-  "fire_inputs": [ //副武器开火输入，先后同上
-    "crew_gunner_secondary_fire",
-    "crew_commander_secondary_fire",
-    "crew_any_secondary_fire"
+  "control_inputs": [ //副武器控制输入，先后同上，any 兜底给加装件
+    "crew_gunner_secondary_control",
+    "crew_commander_secondary_control",
+    "crew_any_secondary_control"
   ],
   "aim_tolerance_deg": 60.0 //(可选, 默认3.0)瞄准容差角度(°)。发射器指向与目标偏差小于此值时允许开火，设为大于180(如360)则禁用容差检查
 }

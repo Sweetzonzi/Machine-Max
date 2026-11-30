@@ -120,10 +120,7 @@
             "type": "machine_max:ai_gunner",
             "definition": "mute_steel:standard_ai_gunner",
             "control_outputs": {
-              "crew_gunner_aim": [
-                "connector.machine_max.hull_turret_axis"
-              ],
-              "crew_gunner_fire": [
+              "crew_gunner_control": [
                 "connector.machine_max.hull_turret_axis"
               ]
             }

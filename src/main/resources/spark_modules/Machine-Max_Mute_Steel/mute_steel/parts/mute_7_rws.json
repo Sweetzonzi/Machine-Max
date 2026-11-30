@@ -50,10 +50,7 @@
               "integrity": 220
             },
             "signal_targets": {
-              "crew_gunner_aim": [
-                "subsystem.mute_steel.rws_controller"
-              ],
-              "crew_gunner_fire": [
+              "crew_gunner_control": [
                 "subsystem.mute_steel.rws_controller"
               ]
             }

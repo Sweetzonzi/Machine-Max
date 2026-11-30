@@ -8,7 +8,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AiGunnerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
@@ -65,38 +65,30 @@ public final class AiGunnerGameTest {
         Player farther = addPlayer(helper, GameType.SURVIVAL, origin.add(9, 0, 0));
         try {
             fixture.ai().onTick();
-            assertAim(helper, fixture.weapon(), fixture.ai(), nearest,
+            assertAim(helper, fixture.weapon(), fixture.ai(), nearest, true,
                     "首轮扫描应选择最近的合格玩家");
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.FIRE_CHANNEL, fixture.ai()) == Boolean.TRUE,
-                    "存在目标时持续请求开火");
-            ViewInputSignal seatAim = new ViewInputSignal(origin.add(0, 0, 3), Vec2.ZERO, AimTargetState.Mode.WORLD);
-            fixture.seat().sendSignalToTarget(AiGunnerSubsystem.AIM_CHANNEL, fixture.weapon(), seatAim);
-            fixture.seat().sendSignalToTarget(AiGunnerSubsystem.FIRE_CHANNEL, fixture.weapon(), Boolean.TRUE);
+            AimInputSignal seatAim = new AimInputSignal(origin.add(0, 0, 3), Vec2.ZERO,
+                    AimTargetState.Mode.WORLD, true, 0);
+            fixture.seat().sendSignalToTarget(AiGunnerSubsystem.CONTROL_CHANNEL, fixture.weapon(), seatAim);
 
             farther.moveTo(origin.x + 2, origin.y, origin.z, 0, 0);
             fixture.ai().onTick();
-            assertAim(helper, fixture.weapon(), fixture.ai(), nearest,
+            assertAim(helper, fixture.weapon(), fixture.ai(), nearest, true,
                     "当前目标仍有效时，不因出现更近候选而切换");
 
             nearest.discard();
             helper.assertTrue(!EntityTarget.of(nearest).isLockable(), "移除的实体不可继续锁定");
             fixture.ai().onTick();
-            assertAim(helper, fixture.weapon(), fixture.ai(), farther,
+            assertAim(helper, fixture.weapon(), fixture.ai(), farther, true,
                     "当前目标失效后应立即选择新的最近目标");
 
             farther.discard();
             fixture.ai().onTick();
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.AIM_CHANNEL, fixture.ai())
+            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.ai())
                             == EmptySignal.INSTANCE,
-                    "没有可用目标时撤销 AI 自己的瞄准输入");
-            helper.assertTrue(Boolean.FALSE.equals(
-                            delivered(fixture.weapon(), AiGunnerSubsystem.FIRE_CHANNEL, fixture.ai())),
-                    "没有可用目标时撤销 AI 自己的开火请求");
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.AIM_CHANNEL, fixture.seat()) == seatAim,
-                    "清理 AI 瞄准时不得覆盖座位发送者的输入");
-            helper.assertTrue(Boolean.TRUE.equals(
-                            delivered(fixture.weapon(), AiGunnerSubsystem.FIRE_CHANNEL, fixture.seat())),
-                    "清理 AI 开火时不得覆盖座位发送者的输入");
+                    "没有可用目标时撤销 AI 自己的控制输入");
+            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.seat()) == seatAim,
+                    "清理 AI 的控制输入时不得覆盖座位发送者的槽位");
             helper.succeed();
         } finally {
             nearest.discard();
@@ -117,10 +109,8 @@ public final class AiGunnerGameTest {
         Player outside = addPlayer(helper, GameType.SURVIVAL, origin.add(40, 0, 0));
         try {
             fixture.ai().onTick();
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.AIM_CHANNEL, fixture.ai()) == null,
-                    "扫描距离以外的玩家不能成为目标");
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.FIRE_CHANNEL, fixture.ai()) == null,
-                    "扫描距离以外不得触发开火");
+            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.ai()) == null,
+                    "扫描距离以外的玩家不能成为目标，也不得触发开火");
             helper.succeed();
         } finally {
             outside.discard();
@@ -141,10 +131,8 @@ public final class AiGunnerGameTest {
         Player spectator = addPlayer(helper, GameType.SPECTATOR, origin.add(4, 0, 0));
         try {
             fixture.ai().onTick();
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.AIM_CHANNEL, fixture.ai()) == null,
-                    "创造与旁观者玩家都不是首版敌对目标");
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.FIRE_CHANNEL, fixture.ai()) == null,
-                    "没有合格目标时不得输出开火请求");
+            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.ai()) == null,
+                    "创造与旁观者玩家都不是首版敌对目标，也不得输出开火请求");
             helper.succeed();
         } finally {
             creative.discard();
@@ -176,7 +164,7 @@ public final class AiGunnerGameTest {
             helper.assertTrue(AiGunnerSubsystem.areCreativePlayersHostile(),
                     "调试命令应开启创造模式玩家目标开关");
             fixture.ai().onTick();
-            assertAim(helper, fixture.weapon(), fixture.ai(), creative,
+            assertAim(helper, fixture.weapon(), fixture.ai(), creative, true,
                     "调试开关启用后，创造模式玩家可以成为目标");
             helper.succeed();
         } finally {
@@ -201,7 +189,7 @@ public final class AiGunnerGameTest {
         helper.getLevel().setBlockAndUpdate(obstruction, Blocks.STONE.defaultBlockState());
         try {
             fixture.ai().onTick();
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.AIM_CHANNEL, fixture.ai()) == null,
+            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.ai()) == null,
                     "实体与扫描点之间有方块时不可发现");
             helper.succeed();
         } finally {
@@ -229,10 +217,8 @@ public final class AiGunnerGameTest {
         LivingEntity husk = addMob(helper, EntityType.HUSK, origin.add(5, 0, 0));
         try {
             fixture.ai().onTick();
-            assertAim(helper, fixture.weapon(), fixture.ai(), husk,
-                    "可见的活物应成为目标");
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.FIRE_CHANNEL, fixture.ai()) == Boolean.TRUE,
-                    "存在活物目标时持续请求开火");
+            assertAim(helper, fixture.weapon(), fixture.ai(), husk, true,
+                    "可见的活物应成为目标并持续请求开火");
             helper.succeed();
         } finally {
             husk.discard();
@@ -253,10 +239,8 @@ public final class AiGunnerGameTest {
         husk.setInvisible(true);
         try {
             fixture.ai().onTick();
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.AIM_CHANNEL, fixture.ai()) == null,
-                    "隐身活物不可成为目标");
-            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.FIRE_CHANNEL, fixture.ai()) == null,
-                    "没有可见目标时不得请求开火");
+            helper.assertTrue(delivered(fixture.weapon(), AiGunnerSubsystem.CONTROL_CHANNEL, fixture.ai()) == null,
+                    "隐身活物不可成为目标，也不得请求开火");
             helper.succeed();
         } finally {
             husk.discard();
@@ -276,9 +260,7 @@ public final class AiGunnerGameTest {
         SubPart turret = part.subParts.get("sub_part.machine_max.main");
         AiGunnerSubsystemAttr attr = new AiGunnerSubsystemAttr(
                 ResourceLocation.parse("machine_max:basic_ai_gunner"),
-                Map.of(
-                        AiGunnerSubsystem.AIM_CHANNEL, List.of(CONTROLLER_NAME),
-                        AiGunnerSubsystem.FIRE_CHANNEL, List.of(CONTROLLER_NAME)));
+                Map.of(AiGunnerSubsystem.CONTROL_CHANNEL, List.of(CONTROLLER_NAME)));
         AiGunnerSubsystem ai = new AiGunnerSubsystem(turret, "subsystem.machine_max.ai_gunner", attr);
         turret.installSubsystem("subsystem.machine_max.ai_gunner", ai);
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
@@ -330,27 +312,31 @@ public final class AiGunnerGameTest {
     }
 
     /**
-     * 在服务端主线程核对目标接口和火控接收到的瞄准点。
+     * 在服务端主线程核对目标接口与火控收到的那一条复合信号：瞄准点、扳机位与类型。
      *
      * @param helper 当前用例的断言助手
-     * @param weapon 接收瞄准输入的武器控制器
-     * @param ai 发送瞄准信号的无人炮手
+     * @param weapon 接收控制输入的武器控制器
+     * @param ai 发送控制信号的无人炮手
      * @param expected 应被选中的活物
+     * @param expectedFiring 期望的扳机位
      * @param message 断言失败时附带的场景说明
      */
     private static void assertAim(GameTestHelper helper,
                                   WeaponControllerSubsystem weapon,
                                   AiGunnerSubsystem ai,
                                   LivingEntity expected,
+                                  boolean expectedFiring,
                                   String message) {
-        Object signal = delivered(weapon, AiGunnerSubsystem.AIM_CHANNEL, ai);
-        helper.assertTrue(signal instanceof ViewInputSignal, message + "（必须输出 ViewInputSignal）");
+        Object signal = delivered(weapon, AiGunnerSubsystem.CONTROL_CHANNEL, ai);
+        helper.assertTrue(signal instanceof AimInputSignal, message + "（必须输出 AimInputSignal）");
         EntityTarget target = EntityTarget.of(expected);
         helper.assertTrue(target.entity() == expected, "EntityTarget 应直接返回原版实体");
         helper.assertTrue(target.point(1).distanceToSqr(expected.getBoundingBox().getCenter()) < 1.0e-6,
                 "tick 末瞄准点应为实体包围盒中心");
-        helper.assertTrue(((ViewInputSignal) signal).aimPoint.distanceToSqr(target.point(1)) < 1.0e-6,
+        AimInputSignal aim = (AimInputSignal) signal;
+        helper.assertTrue(aim.aimPoint.distanceToSqr(target.point(1)) < 1.0e-6,
                 message + "（瞄准点应取实体包围盒中心）");
+        helper.assertTrue(aim.firing == expectedFiring, message + "（扳机位随目标存在与否取真/假）");
     }
 
     /**

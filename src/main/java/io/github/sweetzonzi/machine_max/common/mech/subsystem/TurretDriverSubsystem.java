@@ -17,7 +17,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TurretDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TurretDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
@@ -337,7 +337,7 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
      * 物理线程用同一个世界点计算当前与下一步的几何角。差分只包含机构运动，
      * 适用于独立方向机、独立高低机和双轴一体，且无稳轴的相对角指令取零前馈。
      */
-    RotationSignal computeAimCommand(ViewInputSignal input, float dt) {
+    RotationSignal computeAimCommand(AimInputSignal input, float dt) {
         boolean stabilizePitch = hasPitch && input.mode.pitchStable;
         boolean stabilizeYaw = hasYaw && input.mode.yawStable;
         Vector3f angle = computeAimAngles(input.relativeAim);

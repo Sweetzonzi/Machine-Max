@@ -5,7 +5,7 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.*;
 import io.github.sweetzonzi.machine_max.common.mech.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CameraSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CameraSubsystemStaticAttr;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -215,7 +215,7 @@ public class CameraSubsystem extends AbstractViewpointSubsystem {
                 this.trackingTarget = vec;
                 this.isTracking = true;
                 return;
-            } else if (val instanceof ViewInputSignal vis) {
+            } else if (val instanceof AimInputSignal vis) {
                 this.trackingTarget = vis.aimPoint;
                 this.isTracking = true;
                 return;

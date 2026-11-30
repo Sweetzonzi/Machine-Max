@@ -17,7 +17,7 @@ import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractViewpointSubsystem;
@@ -379,29 +379,29 @@ public final class ViewpointDiscoveryGameTest {
             var host = fixture.turret().subParts.get("sub_part.machine_max.main");
             ViewSourceProbe probe = new ViewSourceProbe(host, "probe_view_source", seatAttr, Map.of());
             ControlGroup base = new ControlGroup("base", null, Map.of(),
-                    Map.of("crew_gunner_aim", List.of("global")), Map.of(), Map.of(), Map.of(), List.of());
+                    Map.of(), Map.of(), Map.of("crew_gunner_control", List.of("global")), Map.of(), List.of());
             probe.setControlGroupSet(new ControlGroupSet(base, List.of(), List.of(), -1));
             probe.setTargetFromNames();
             probe.onAttach();
             helper.assertTrue(probe.getActiveWeaponControllers().contains(main),
-                    "探针必须经 crew_gunner_aim 发现主炮火控");
+                    "探针必须经 crew_gunner_control 发现主炮火控");
             helper.assertTrue(probe.hasViewCandidate(optics),
                     "火控发现炮手镜后，来源校验必须放行");
 
             Vec3 point = new Vec3(30, 20, -40);
-            helper.assertTrue(probe.setViewInputSignal(
-                            new ViewInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD),
+            helper.assertTrue(probe.setAimInputSignal(
+                            new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD),
                             optics.getSubPart().getId(), optics.getName()),
                     "有效子系统必须接受视点输入");
-            helper.assertTrue(main.getSignalValueFrom("crew_gunner_aim", probe) instanceof ViewInputSignal,
+            helper.assertTrue(main.getSignalValueFrom("crew_gunner_control", probe) instanceof AimInputSignal,
                     "视点输入必须到达主炮火控");
             probe.onTick();
-            helper.assertTrue(main.getSignalValueFrom("crew_gunner_aim", probe) instanceof ViewInputSignal,
+            helper.assertTrue(main.getSignalValueFrom("crew_gunner_control", probe) instanceof AimInputSignal,
                     "来源是火控发现的视点时，tick 校验不得清掉输入");
 
             probe.getWeaponControllersByGroup().put("base", List.of());
             probe.onTick();
-            helper.assertTrue(main.getSignalValueFrom("crew_gunner_aim", probe) instanceof EmptySignal,
+            helper.assertTrue(main.getSignalValueFrom("crew_gunner_control", probe) instanceof EmptySignal,
                     "火控移出活动集合后，同一来源必须触发 clearInputSignals");
             helper.succeed();
         } finally {

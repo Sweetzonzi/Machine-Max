@@ -21,7 +21,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ViewInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SightSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
@@ -61,7 +61,7 @@ public final class ViewpointGameTest {
                             + "\"locator\":\"probe\"}")).getOrThrow();
             var seat = new SeatSubsystem(main, "probe_selection_seat", seatAttr);
             var base = new ControlGroup("base", null, Map.of(), Map.of(), Map.of(),
-                    Map.of(original.attr.staticAttribute.getFireInputs().getFirst(), List.of("global")), Map.of(), List.of());
+                    Map.of(original.attr.staticAttribute.getControlInputs().getFirst(), List.of("global")), Map.of(), List.of());
             var first = new ControlGroup("first", null, List.of());
             var second = new ControlGroup("second", null, List.of());
             var groups = new ControlGroupSet(base, List.of(first, second), List.of(), 0);
@@ -170,8 +170,8 @@ public final class ViewpointGameTest {
         Vec3 point = new Vec3(50, 30, -100);
         Vec2 relative = new Vec2(.1f, .2f);
         // 主炮只认岗位频道，这里用默认操作者的那条驱动第一段。
-        controller.getSignalChannel("crew_gunner_aim").put(controller,
-                new ViewInputSignal(point, relative, AimTargetState.Mode.RELATIVE));
+        controller.getSignalChannel("crew_gunner_control").put(controller,
+                new AimInputSignal(point, relative, AimTargetState.Mode.RELATIVE));
         CompletableFuture<Void> result = physics(controller, () -> {
             for (var driver : drivers) {
                 if (driver.connector.joint != null) {
@@ -206,8 +206,8 @@ public final class ViewpointGameTest {
             }
         }).thenComposeAsync(ignored -> {
             // 接管来源排在同一列表的第二档，压过第一档只能靠越级量。
-            controller.getSignalChannel("crew_commander_aim").put(drivers.getFirst(),
-                    new ViewInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD, 1));
+            controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
+                    new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD, 1));
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
                 for (var driver : drivers) {
@@ -215,15 +215,15 @@ public final class ViewpointGameTest {
                 }
             });
         }, server).thenComposeAsync(ignored -> {
-            controller.getSignalChannel("crew_commander_aim").put(drivers.getFirst(),
-                    new ViewInputSignal(point, relative, AimTargetState.Mode.PITCH_STABLE, 1));
+            controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
+                    new AimInputSignal(point, relative, AimTargetState.Mode.PITCH_STABLE, 1));
             return physics(controller, () -> verifyMixedAxes(helper, subsystems, drivers, point, relative, false));
         }, server).thenComposeAsync(ignored -> {
-            controller.getSignalChannel("crew_commander_aim").put(drivers.getFirst(),
-                    new ViewInputSignal(point, relative, AimTargetState.Mode.YAW_STABLE, 1));
+            controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
+                    new AimInputSignal(point, relative, AimTargetState.Mode.YAW_STABLE, 1));
             return physics(controller, () -> verifyMixedAxes(helper, subsystems, drivers, point, relative, true));
         }, server).thenComposeAsync(ignored -> {
-            controller.getSignalChannel("crew_commander_aim").put(drivers.getFirst(), EmptySignal.INSTANCE);
+            controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(), EmptySignal.INSTANCE);
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
                 for (var driver : drivers) {
@@ -232,7 +232,7 @@ public final class ViewpointGameTest {
                 }
             });
         }, server).thenComposeAsync(ignored -> {
-            controller.getSignalChannel("crew_gunner_aim").put(controller, EmptySignal.INSTANCE);
+            controller.getSignalChannel("crew_gunner_control").put(controller, EmptySignal.INSTANCE);
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
                 for (var driver : drivers) {

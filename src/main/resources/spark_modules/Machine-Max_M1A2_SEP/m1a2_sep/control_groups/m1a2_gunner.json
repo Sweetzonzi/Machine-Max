@@ -5,13 +5,9 @@
     "move_targets": {},
     "regular_targets": {},
     "bindings": [],
-    "view_targets": {
-      "crew_gunner_aim": [
-        "global"
-      ]
-    },
+    "view_targets": {},
     "main_weapon_targets": {
-      "crew_gunner_fire": [
+      "crew_gunner_control": [
         "global"
       ]
     },
@@ -21,13 +17,9 @@
     {
       "name": "controlGroup.m1a2_sep.gunner_coax",
       "control_mode": "inherit",
-      "view_targets": {
-        "crew_gunner_aim_coax762": [
-          "global"
-        ]
-      },
+      "view_targets": {},
       "secondary_weapon_targets": {
-        "crew_gunner_secondary_fire_coax762": [
+        "crew_gunner_secondary_control_coax762": [
           "global"
         ]
       }
@@ -35,13 +27,9 @@
     {
       "name": "controlGroup.m1a2_sep.gunner_antimateriel",
       "control_mode": "inherit",
-      "view_targets": {
-        "crew_gunner_aim_csamm": [
-          "global"
-        ]
-      },
+      "view_targets": {},
       "secondary_weapon_targets": {
-        "crew_gunner_secondary_fire_csamm": [
+        "crew_gunner_secondary_control_csamm": [
           "global"
         ]
       }

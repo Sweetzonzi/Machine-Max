@@ -5,11 +5,12 @@
         "move_targets": {
             "crew_driver_move": ["connector.machine_max.chassis_connection"]
         },
-        "view_targets": {
-            "crew_driver_aim": ["connector.machine_max.chassis_connection"]
-        },
+        "view_targets": {},
         "regular_targets": {
             "crew_driver_regular": ["connector.machine_max.chassis_connection"]
+        },
+        "main_weapon_targets": {
+            "crew_driver_control": ["connector.machine_max.chassis_connection"]
         },
         "bindings": []
     },
@@ -17,20 +18,16 @@
         {
             "name": "controlGroup.machine_max.weapon_control",
             "control_mode": "inherit",
-            "view_targets": {
-                "crew_any_aim": ["global"]
-            },
+            "view_targets": {},
             "main_weapon_targets": {
-                "crew_any_fire": ["global"],
-                "crew_any_secondary_fire": ["global"]
+                "crew_any_control": ["global"]
             },
             "secondary_weapon_targets": {
-                "crew_any_secondary_fire": ["global"]
+                "crew_any_secondary_control": ["global"]
             },
             "priorities": {
-                "crew_any_aim": 1,
-                "crew_any_fire": 1,
-                "crew_any_secondary_fire": 1
+                "crew_any_control": 1,
+                "crew_any_secondary_control": 1
             }
         }
     ]
