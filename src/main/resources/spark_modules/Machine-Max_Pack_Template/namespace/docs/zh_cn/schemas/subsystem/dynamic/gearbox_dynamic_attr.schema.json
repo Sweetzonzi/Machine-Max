@@ -29,7 +29,7 @@
         { "$ref": "../base/signal_targets.json" }
       ],
       "default": {},
-      "description": "离合踏板反馈的频道及目标。离合接合时输出数字 0，断开（包括自动换挡）时输出数字 1。默认不发送。"
+      "description": "离合器接合量输出的频道及目标。接合（动力连通）时输出数字 1，分离时输出数字 0；换挡窗口与自动换挡期间同样输出 0。与 local.subsystem_value 的 clutch 同源同向。默认不发送。"
     }
   },
   "required": ["type", "definition", "power_output"],

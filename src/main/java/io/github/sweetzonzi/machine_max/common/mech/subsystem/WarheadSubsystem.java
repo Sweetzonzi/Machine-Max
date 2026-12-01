@@ -153,6 +153,14 @@ public class WarheadSubsystem extends ModularSubsystem {
     /** 缺引信框的 WARN 只打一次：这条诊断服务的是不跑 {@code checkContent} 的第三方内容包。 */
     private boolean fuzeBindingWarned;
 
+    /**
+     * 倒计时剩余 tick 的表现快照，{@code -1} 表示没有倒计时。
+     * <p>由 {@link #onTick()} 在两端各写一次。剩余量要减游戏时间，而那个字段由主线程维护、物理线程
+     * 直接读会与写入撞上；因此它按业务 tick 采样，读数最多落后一拍。锁存与首份快照之间因此有一拍
+     * 仍是 -1，{@code fuse} 在此期间没有读数，{@code has_subsystem_value} 为假。</p>
+     */
+    private volatile int fuseRemainingTicks = -1;
+
     public WarheadSubsystem(ISubsystemHost owner, String name, WarheadSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
@@ -261,8 +269,13 @@ public class WarheadSubsystem extends ModularSubsystem {
     @Override
     public void onTick() {
         super.onTick();
-        if (getLevel().isClientSide()) return;
         long at = detonateAt();
+        // 表现读数在两端各采样：剩余量要减游戏时间，而那个字段由主线程维护，物理线程直接算会读到
+        // 不确定的值。锁存到起爆之间最多差一个业务 tick，显示与动画都按这一拍取值。
+        fuseRemainingTicks = at == NO_COUNTDOWN
+                ? -1
+                : (int) Math.clamp(at - getLevel().getGameTime(), 0L, (long) Integer.MAX_VALUE);
+        if (getLevel().isClientSide()) return;
         if (at == NO_COUNTDOWN) return;
         if (getLevel().getGameTime() < at) return;
         fireCharge(null, null, null);
@@ -743,5 +756,31 @@ public class WarheadSubsystem extends ModularSubsystem {
     /** 是否已经触发并锁存（倒计时中或已到期）。 */
     public boolean isLatched() {
         return detonateAt() != NO_COUNTDOWN;
+    }
+
+    /**
+     * 公开起爆状态读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * <p>
+     * 字段 {@code armed} 是锁存状态：{@code 1} 已触发（倒计时中或已到期）、{@code 0} 尚未触发。
+     * 锁存由碰撞、手动起爆或摧毁写入同步值，两端读同一个来源。
+     * <p>
+     * 字段 {@code fuse} 是距起爆还剩多少 tick（非负，按业务 tick 采样）。没有倒计时时它<b>没有读数</b>
+     * 而不是 0，{@code local.has_subsystem_value} 因此能区分"还没触发"与"只剩 0 tick"。
+     * 它与 {@code armed} 的采样相位差一个业务 tick：刚锁存的那一拍 {@code armed} 已经是 1，而
+     * {@code fuse} 可能还要等下一次采样才出现，这段时间里缺读数不表示没有倒计时。
+     * <p>
+     * <b>调用线程：</b>主线程或物理线程，只读同步值与 {@link #fuseRemainingTicks} 这一份快照。
+     *
+     * @param field 精确小写字段键：{@code armed}、{@code fuse}
+     * @return 锁存位或剩余 tick；不是这些字段、或没有倒计时时交给父类按无读数处理
+     */
+    @Override
+    protected double readPresentationValue(String field) {
+        if ("armed".equals(field)) return isLatched() ? 1.0 : 0.0;
+        if ("fuse".equals(field)) {
+            int remaining = fuseRemainingTicks;
+            return remaining < 0 ? Double.NaN : remaining;
+        }
+        return super.readPresentationValue(field);
     }
 }

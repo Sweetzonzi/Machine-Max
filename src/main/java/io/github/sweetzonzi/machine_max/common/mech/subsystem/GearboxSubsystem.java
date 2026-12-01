@@ -73,10 +73,11 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
             List<String> targets = entry.getValue();
             for (String targetName : targets) sendSignalToTarget(signalChannel, targetName, gear);
         }
-        // 反馈表示踏板压下，而 isClutched() 表示离合器已接合。
-        float clutchPedal = isClutched() ? 0f : 1f;
+        // 反馈与 local.subsystem_value 的 clutch 同口径：1 表示离合器接合（动力连通），0 表示分离。
+        // 分离包含换挡窗口与自动换挡——那时动力源与下游之间是断开的，踏板在不在无关。
+        float clutchEngagement = isClutched() ? 1f : 0f;
         for (var entry : attr.clutchOutputTargets.entrySet()) {
-            for (String targetName : entry.getValue()) sendSignalToTarget(entry.getKey(), targetName, clutchPedal);
+            for (String targetName : entry.getValue()) sendSignalToTarget(entry.getKey(), targetName, clutchEngagement);
         }
     }
 
@@ -287,7 +288,7 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
     }
 
     /**
-     * 公开档位读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * 公开档位与离合器读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
      * <p>
      * 字段 {@code gear} 是档位序号而不是 {@code ratios} 的下标：负数倒挡（-1 是最靠近空挡的那
      * 一个倒挡）、0 空挡、正数前进挡。序号与 {@link #gearNames} 同源，因此它和 {@code *_outputs}
@@ -298,14 +299,20 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
      * {@code -2}、次之是 {@code -1}；比率 0 的位置是空挡，它同时断开动力通路（见
      * {@link #isDrivelineEngaged()}），因此读数停在 0 时动力源空转、车轮不驱动。
      * <p>
+     * 字段 {@code clutch} 是离合器的接合量：{@code 1} 表示接合（动力连通），{@code 0} 表示分离。
+     * 分离不只在踩下踏板时成立——换挡窗口与自动换挡让 {@link #isClutched()} 为假时同样读到 0。
+     * 它与 {@code clutch_outputs} 发出去的值同源同向，因此读频道与直读读数的内容表意一致。
+     * 分离是合法的零读数：{@code has_subsystem_value} 仍为真，要区分「分离」与「读不到」看它。
+     * <p>
      * <b>调用线程：</b>主线程或物理线程，只读同步值。
      *
-     * @param field 精确小写字段键：{@code gear}
-     * @return 档位序号；不是该字段时交给父类按无读数处理
+     * @param field 精确小写字段键：{@code gear}、{@code clutch}
+     * @return 档位序号或离合器接合量；不是这些字段时交给父类按无读数处理
      */
     @Override
     protected double readPresentationValue(String field) {
         if ("gear".equals(field)) return gearPositions[getCurrentGear()];
+        if ("clutch".equals(field)) return isClutched() ? 1.0 : 0.0;
         return super.readPresentationValue(field);
     }
 

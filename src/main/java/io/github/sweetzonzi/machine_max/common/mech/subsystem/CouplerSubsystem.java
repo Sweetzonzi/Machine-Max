@@ -120,6 +120,24 @@ public class CouplerSubsystem extends BasicSubsystem {
         return getSynchedData().get(DATA_CONNECTED_ID);
     }
 
+    /**
+     * 公开锁扣读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * <p>
+     * 字段 {@code coupled} 是锁扣的耦合状态：{@code 1} 表示已锁上、{@code 0} 表示未锁上。
+     * 它与 {@link #isConnected()} 同源，来源是同步值，因此两端读到的是同一个状态；未锁上是合法的
+     * 零读数，{@code has_subsystem_value} 仍为真。
+     * <p>
+     * <b>调用线程：</b>主线程或物理线程，只读同步值。
+     *
+     * @param field 精确小写字段键：{@code coupled}
+     * @return 已耦合为 1、未耦合为 0；不是该字段时交给父类按无读数处理
+     */
+    @Override
+    protected double readPresentationValue(String field) {
+        if ("coupled".equals(field)) return isConnected() ? 1.0 : 0.0;
+        return super.readPresentationValue(field);
+    }
+
     private void setConnected(boolean value) {
         if (isConnected() == value) return;
         getSynchedData().set(DATA_CONNECTED_ID, value);

@@ -494,6 +494,51 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
     }
 
     /**
+     * 公开库存与再生读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * <p>
+     * 字段 {@code ammo} 是架上余量（发），取同步值：它就是权威值在客户端的那份镜像，而
+     * {@link #getAmmoCount()} 是叠加了本端预测的运行态，给显示用会让 HUD 与真实库存差一个单程。
+     * <p>
+     * 字段 {@code regen_progress} 是当前再生动作的完成比例 {@code [0,1]}：整批回充报这一批已经走过的
+     * 比例，逐发再生报这一发积累的比例，没有再生动作时为 {@code 0}。它与
+     * {@link #getRegenProgress()} 的区别正在空闲相位——那个读口在空闲时把"余量 / 容量"当储备水平报，
+     * 适合直接喂进度条；这里空闲就是 0，储备水平由 {@code ammo} 与型号容量表达，两者不重复。
+     * <p>
+     * 两个字段都只读同步值与本端型号参数，不读本端预测出来的运行态字段，物理线程因此也能读。
+     * <p>
+     * <b>调用线程：</b>主线程或物理线程，只读同步值。
+     *
+     * @param field 精确小写字段键：{@code ammo}、{@code regen_progress}
+     * @return 余量或再生进度；不是这些字段时交给父类按无读数处理
+     */
+    @Override
+    protected double readPresentationValue(String field) {
+        if ("ammo".equals(field)) return getSynchedData().get(AMMO_COUNT_ID);
+        if ("regen_progress".equals(field)) return regenerationProgress();
+        return super.readPresentationValue(field);
+    }
+
+    /**
+     * 当前再生动作的完成比例，空闲为 0。
+     * <p>
+     * 逐发与整批的判据与 {@link #getRegenPhase()} 同一套，但输入全部换成同步值：整批用的是同步的
+     * 已消耗量与按型号现算的总时长，逐发用的是同步的这一发进度与同步库存。
+     */
+    private float regenerationProgress() {
+        int capacity = getCapacity();
+        if (capacity <= 0) return 0f;
+        if (getSynchedData().get(BATCH_ACTIVE_ID)) {
+            return progressOf(getSynchedData().get(BATCH_ELAPSED_ID), batchTotalTicks());
+        }
+        boolean roundByRound = attr.staticAttribute.isRegenRoundByRound()
+                && attr.staticAttribute.getRegenPerMinute() > 0f;
+        if (roundByRound && getSynchedData().get(AMMO_COUNT_ID) < capacity) {
+            return Math.clamp(getSynchedData().get(REGEN_PROGRESS_ID), 0f, 1f);
+        }
+        return 0f;
+    }
+
+    /**
      * 是否处于逐发再生中：逐发模式、速率大于零，且库存没满。<br>
      * 不看进度是否已经涨过零：刚取走那一 tick 的零进度也是"再生中"。
      */

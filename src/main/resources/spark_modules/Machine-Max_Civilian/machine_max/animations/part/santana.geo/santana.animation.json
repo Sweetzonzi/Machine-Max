@@ -18,7 +18,7 @@
 					"rotation": ["12 * math.clamp(local.get('brake'), 0, 1)", 0, 0]
 				},
 				"ClutchPedal": {
-					"rotation": ["18 * math.clamp(local.get('clutch_pedal'), 0, 1)", 0, 0]
+					"rotation": ["18 * math.clamp(1 - local.get('clutch_engaged'), 0, 1)", 0, 0]
 				}
 			}
 		},

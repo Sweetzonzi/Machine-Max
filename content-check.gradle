@@ -1408,7 +1408,12 @@ tasks.register('checkContent') {
                 'machine_max:motorbike_controller': ['steering', 'throttle', 'brake'] as Set,
                 'machine_max:engine'              : ['rpm', 'load'] as Set,
                 'machine_max:motor'               : ['rpm', 'load'] as Set,
-                'machine_max:gearbox'             : ['gear'] as Set,
+                'machine_max:gearbox'             : ['gear', 'clutch'] as Set,
+                'machine_max:coupler'             : ['coupled'] as Set,
+                'machine_max:seat'                : ['occupied'] as Set,
+                'machine_max:launcher'            : ['ready'] as Set,
+                'machine_max:warhead'             : ['armed', 'fuse'] as Set,
+                'machine_max:regen_ammo_rack'     : ['ammo', 'regen_progress'] as Set,
         ]
         // 两个字面量参数都写全的调用才核对；参数是变量、三元或拼接时留给运行时。
         def presentationCallToken = ~/local\.(subsystem_value|has_subsystem_value)\s*\(\s*(['"])([^'"]*)\2\s*,\s*(['"])([^'"]*)\4\s*\)/

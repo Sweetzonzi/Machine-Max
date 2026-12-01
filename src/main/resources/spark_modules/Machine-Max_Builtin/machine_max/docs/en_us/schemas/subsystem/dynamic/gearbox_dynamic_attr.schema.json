@@ -29,7 +29,7 @@
         { "$ref": "../base/signal_targets.json" }
       ],
       "default": {},
-      "description": "Clutch pedal feedback channels and targets. Sends numeric 0 when the clutch is engaged, or 1 when it is disengaged (including automatic shifts). No output by default."
+      "description": "Clutch engagement output channels and targets. Sends numeric 1 when the clutch is engaged (driveline connected) and 0 when it is disengaged; shift windows and automatic shifts also send 0. Same source and direction as local.subsystem_value clutch. No output by default."
     }
   },
   "required": ["type", "definition", "power_output"],

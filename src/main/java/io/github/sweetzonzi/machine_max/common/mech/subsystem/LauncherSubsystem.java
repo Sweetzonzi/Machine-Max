@@ -1432,6 +1432,25 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     }
 
     /**
+     * 公开射击就绪读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * <p>
+     * 字段 {@code ready} 为 {@code 1} 表示此刻能打出下一发：已启用、未摧毁、不在整份换装中，并且
+     * 膛内或可回充弹链有弹。它就是火控轮射挑管读的那一位快照，因此 HUD 与轮射不会给出两个答案。
+     * 读到 {@code 0} 时要知道差在哪一项：{@link #isSwapping()} 与 {@link #hasRoundToFire()} 分开回答，
+     * 这两个判据不进 {@code subsystem_value}——它们要摸本管逐 tick 变动的弹药状态，只在业务线程读。
+     * <p>
+     * <b>调用线程：</b>主线程或物理线程，只读 {@link #fireReady} 这一份 volatile 快照。
+     *
+     * @param field 精确小写字段键：{@code ready}
+     * @return 能打为 1、不能打为 0；不是该字段时交给父类按无读数处理
+     */
+    @Override
+    protected double readPresentationValue(String field) {
+        if ("ready".equals(field)) return fireReady ? 1.0 : 0.0;
+        return super.readPresentationValue(field);
+    }
+
+    /**
      * 本管当前的装填作业；{@code null} 表示没有进行中的作业。<br>
      * 供给者（放行、交付、占用校验）与显示层都从这里读同一份作业，不另存一份分配记录。
      */

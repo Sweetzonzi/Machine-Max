@@ -536,7 +536,7 @@
             "definition": "machine_max:santana_gearbox",
             "power_output": "subsystem.machine_max.transmission",
             "clutch_outputs": {
-              "clutch_pedal": ["local"]
+              "clutch_engaged": ["local"]
             }
           },
           "subsystem.machine_max.transmission": {

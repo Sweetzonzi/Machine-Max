@@ -264,6 +264,24 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         if (!getLevel().isClientSide()) synchedData.set(DATA_OCCUPIED_ID, value);
     }
 
+    /**
+     * 公开占用读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * <p>
+     * 字段 {@code occupied} 表示座位上有没有人：{@code 1} 已占用、{@code 0} 空座。读的是两端的同一份
+     * 占用状态（服务端权威、客户端随同步值跟随），不是 {@link #passenger}——后者只有服务端有值，
+     * 客户端读它会把所有座位都当成空位。空座是合法的零读数，{@code has_subsystem_value} 仍为真。
+     * <p>
+     * <b>调用线程：</b>主线程或物理线程，只读本端占用位。
+     *
+     * @param field 精确小写字段键：{@code occupied}
+     * @return 占用为 1、空座为 0；不是该字段时交给父类按无读数处理
+     */
+    @Override
+    protected double readPresentationValue(String field) {
+        if ("occupied".equals(field)) return occupied ? 1.0 : 0.0;
+        return super.readPresentationValue(field);
+    }
+
     /** 主线程：从本端当前乘员实体读取名称，实体引用暂缺时返回空文本。 */
     public String getOccupantName() {
         return occupied && passenger != null ? passenger.getName().getString() : "";
