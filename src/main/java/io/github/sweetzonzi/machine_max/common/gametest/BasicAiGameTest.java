@@ -150,7 +150,7 @@ public final class BasicAiGameTest {
     }
 
     /**
-     * 在服务端主线程验证调试命令的查询、设置及选敌效果。结束时恢复开关。
+     * 在服务端主线程验证调试命令的查询、选敌及关系变化后的信号撤销。结束时恢复开关。
      *
      * @param helper 测试场地和断言助手
      * @throws com.mojang.brigadier.exceptions.CommandSyntaxException 查询命令无法解析或执行时抛出
@@ -174,6 +174,12 @@ public final class BasicAiGameTest {
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), creative, true,
                     "调试开关启用后，创造模式玩家可以成为目标");
+
+            BasicAiSubsystem.setCreativePlayersHostile(false);
+            fixture.ai().onTick();
+            helper.assertTrue(EntityTarget.of(creative).isLockable(), "回到中立后玩家本身仍可被锁定");
+            helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai()) == EmptySignal.INSTANCE,
+                    "已选目标变回中立时，应在当 tick 撤销 AI 的瞄准和开火请求");
             helper.succeed();
         } finally {
             BasicAiSubsystem.setCreativePlayersHostile(previous);
@@ -334,6 +340,34 @@ public final class BasicAiGameTest {
             helper.succeed();
         } finally {
             cow.discard();
+            fixture.vehicle().onRemoveFromLevel();
+        }
+    }
+
+    /** 在服务端主线程验证只跟瞄的远处目标不会挡住后来进入交战距离的敌对目标。 */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void prioritizesEngageableTargetOverDistantTrack(GameTestHelper helper) {
+        Fixture fixture = createFixture(helper, BURST_MODEL);
+        BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
+        Vec3 origin = position(fixture.host());
+        double trackDistance = (model.getEngageRange() + model.getScanRange()) / 2.0;
+        Mob far = addMob(helper, EntityType.COW, origin.add(0, trackDistance, 0));
+        Mob near = addMob(helper, EntityType.COW, origin.add(0, 4, 0));
+        try {
+            near.setInvisible(true);
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), far, false, "起初只有远处目标可跟瞄");
+
+            near.setInvisible(false);
+            for (int tick = 0; tick < model.getScanIntervalTicks(); tick++) {
+                fixture.ai().onTick();
+            }
+            assertAim(helper, fixture.weapon(), fixture.ai(), near, true,
+                    "下一轮扫描应让可交战目标取代仍可见但够不到的目标");
+            helper.succeed();
+        } finally {
+            near.discard();
+            far.discard();
             fixture.vehicle().onRemoveFromLevel();
         }
     }

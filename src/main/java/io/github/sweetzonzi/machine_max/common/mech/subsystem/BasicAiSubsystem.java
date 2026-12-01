@@ -6,6 +6,8 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
+import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetRelation;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -34,12 +36,11 @@ import java.util.Map;
  * 内容侧的实例名与 {@code outputs} 接线表达，类型本身不带角色键；同一份型号接上瞄准族就是炮手，
  * 将来接上驾驶族就是驾驶员。
  * <p>
- * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。候选是一切可见的
- * {@link LivingEntity}，不区分玩家、生物与阵营，用于 PvE 靶车。
+ * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。只有判为敌对的可见活物
+ * 才能被选中和保持。现有 PvE 规则视创造模式玩家为中立（调试开关可改为敌对），其余合格活物视为敌对。
  * <p>
- * 发现、保持与开火是三层距离：目标按扫描半径发现并保持，进到交战距离以内才请求开火。交战门外的目标
- * 照样每 tick 收到瞄准点（扳机位为假），炮塔因此一路跟瞄、等目标进到门内再打；走出交战门只会松开扳机，
- * 不会丢目标——保持距离由扫描半径决定，拿交战距离去卡会让目标在重扫与丢弃之间抖。
+ * 目标按扫描半径发现并保持，进到交战距离以内才请求开火。门外仍然跟瞄，并按扫描间隔寻找可交战目标；
+ * 有门内目标才切换，没有就继续跟瞄，不会因为跨过交战距离就丢目标。门内的有效目标不因出现更近的目标而切换。
  * <p>
  * 瞄准点每 tick 都投递，扳机位按型号的点射节奏取值（见 {@link #advanceBurst()}）：停火段炮塔也继续跟随瞄准点，
  * 因此两轮之间的间歇不是"松手不管"，而是让机构在下一轮起手前收敛到目标上。
@@ -115,16 +116,27 @@ public final class BasicAiSubsystem extends BasicSubsystem {
             return;
         }
 
-        boolean includeCreative = getSynchedData().get(DATA_CREATIVE_HOSTILE);
         Vec3 origin = scanOrigin();
-        float range = aiAttr.getStaticAttribute().getScanRange();
-        if (currentTarget != null && !isEligible(level, currentTarget, origin, range, includeCreative)) {
+        BasicAiSubsystemStaticAttr model = aiAttr.getStaticAttribute();
+        double range = model.getScanRange();
+        double engageRange = model.getEngageRange();
+        double engageRangeSq = engageRange * engageRange;
+        if (currentTarget != null && !isEligible(level, currentTarget, origin, range)) {
             dropTarget();
         }
 
-        if (currentTarget == null && ticksUntilScan <= 0) {
-            currentTarget = findNearestTarget(level, origin, range, includeCreative);
-            ticksUntilScan = aiAttr.getStaticAttribute().getScanIntervalTicks();
+        if (ticksUntilScan <= 0) {
+            if (currentTarget == null) {
+                currentTarget = findNearestTarget(level, origin, range);
+                ticksUntilScan = model.getScanIntervalTicks();
+            } else if (currentTarget.point(1).distanceToSqr(origin) > engageRangeSq) {
+                EntityTarget replacement = findNearestTarget(level, origin, engageRange);
+                if (replacement != null) {
+                    currentTarget = replacement;
+                    burstElapsedTicks = 0;
+                }
+                ticksUntilScan = model.getScanIntervalTicks();
+            }
         }
         if (ticksUntilScan > 0) ticksUntilScan--;
 
@@ -135,9 +147,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
 
         EntityTarget target = currentTarget;
         Vec3 aimPoint = target.point(1);
-        // 交战门只看距离，不看目标类别；门外的目标照样跟瞄，只是不请求开火。
-        float engageRange = aiAttr.getStaticAttribute().getEngageRange();
-        boolean engaging = aimPoint.distanceToSqr(origin) <= (double) engageRange * engageRange;
+        boolean engaging = aimPoint.distanceToSqr(origin) <= engageRangeSq;
         // 一条信号同时给出瞄准点与扳机位：火控读到的归属者就是本 AI 自己，
         // 不存在"瞄着 A 点、扳机却来自另一个来源"的形态。
         AimInputSignal aim = new AimInputSignal(
@@ -197,36 +207,35 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在本端主线程查询扫描范围内最近的可见活物。
+     * 在本端主线程查询扫描范围内最近的可见敌对活物。
      * <p>
-     * 候选先过与射线无关的廉价过滤并按瞄准点距离排序，再逐个做方块视线检测，第一个通过的就是目标。
+     * 候选先过与射线无关的廉价过滤并按瞄准点距离排序，再逐个检查方块遮挡和敌我关系。
      * 活物数量远大于玩家，对每个候选都打一条射线会在农场、刷怪塔附近放大成明显开销。
      *
      * @param level 本端世界，只能查询该世界当前已知的实体
      * @param origin 扫描原点，世界坐标（格）
      * @param range 大于零的扫描半径（格）
-     * @param includeCreative 是否允许选择创造模式玩家
-     * @return 最近且视线通畅的活物目标接口；没有合格候选时为 {@code null}
+     * @return 最近且视线通畅的敌对活物；没有合格候选时为 {@code null}
      */
     @Nullable
-    private EntityTarget findNearestTarget(Level level, Vec3 origin, double range, boolean includeCreative) {
+    private EntityTarget findNearestTarget(Level level, Vec3 origin, double range) {
         AABB searchBounds = new AABB(
                 origin.x - range, origin.y - range, origin.z - range,
                 origin.x + range, origin.y + range, origin.z + range);
         List<LivingEntity> candidates = new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class, searchBounds,
-                living -> isCandidate(level, living, origin, range, includeCreative)));
+                living -> isCandidate(level, living, origin, range)));
         candidates.sort(Comparator
                 .comparingDouble((LivingEntity living) -> EntityTarget.of(living).point(1).distanceToSqr(origin))
                 .thenComparing(LivingEntity::getUUID));
         for (LivingEntity candidate : candidates) {
             EntityTarget target = EntityTarget.of(candidate);
-            if (hasLineOfSight(level, origin, target.point(1))) return target;
+            if (isVisibleHostile(level, origin, target)) return target;
         }
         return null;
     }
 
     /**
-     * 在本端主线程检查候选的存活、隐身、玩家专属过滤与距离，不做视线检测。
+     * 在本端主线程检查候选的存活、隐身、旁观模式与距离，不判断视线或关系。
      * <p>
      * 同维度比较只对保持中的目标有意义：新候选来自本世界的实体查询，而跨维度传送的玩家是同一个实例，
      * 靠这一条才能及时释放。
@@ -235,14 +244,27 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * @param living 候选活物
      * @param origin 扫描原点，世界坐标（格）
      * @param range 大于零的扫描半径（格）
-     * @param includeCreative 是否允许选择创造模式玩家
-     * @return 候选仍在范围内且满足所有非视线条件时为 {@code true}
+     * @return 候选仍在范围内且满足基本探测条件时为 {@code true}
      */
-    private boolean isCandidate(Level level, LivingEntity living, Vec3 origin, double range, boolean includeCreative) {
+    private boolean isCandidate(Level level, LivingEntity living, Vec3 origin, double range) {
         if (living.level() != level || !living.isAlive() || living.isRemoved() || living.isInvisible()) return false;
-        if (living instanceof Player player
-                && (player.isSpectator() || (player.isCreative() && !includeCreative))) return false;
+        if (living instanceof Player player && player.isSpectator()) return false;
         return EntityTarget.of(living).point(1).distanceToSqr(origin) <= range * range;
+    }
+
+    /** 在本端主线程按本 AI 的规则判别已观测的目标，不写目标状态。 */
+    private TargetRelation relationTo(Target target) {
+        if (!(target instanceof EntityTarget entityTarget) || !(entityTarget.entity() instanceof LivingEntity living)) {
+            return TargetRelation.UNKNOWN;
+        }
+        if (living instanceof Player player && player.isCreative() && !getSynchedData().get(DATA_CREATIVE_HOSTILE)) {
+            return TargetRelation.NEUTRAL;
+        }
+        return TargetRelation.HOSTILE;
+    }
+
+    private boolean isVisibleHostile(Level level, Vec3 origin, Target target) {
+        return hasLineOfSight(level, origin, target.point(1)) && relationTo(target) == TargetRelation.HOSTILE;
     }
 
     /**
@@ -260,19 +282,17 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在本端主线程复核正在保持的目标：廉价条件与视线都必须通过。
+     * 在本端主线程复核正在保持的目标：探测条件、视线与敌对关系都必须成立。
      *
      * @param level 本端世界
      * @param target 正在保持的目标
      * @param origin 扫描原点，世界坐标（格）
      * @param range 大于零的扫描半径（格）
-     * @param includeCreative 是否允许选择创造模式玩家
      * @return 目标仍可继续攻击时为 {@code true}
      */
-    private boolean isEligible(Level level, EntityTarget target, Vec3 origin, double range, boolean includeCreative) {
+    private boolean isEligible(Level level, EntityTarget target, Vec3 origin, double range) {
         if (!(target.entity() instanceof LivingEntity living)) return false;
-        return isCandidate(level, living, origin, range, includeCreative)
-                && hasLineOfSight(level, origin, target.point(1));
+        return isCandidate(level, living, origin, range) && isVisibleHostile(level, origin, target);
     }
 
     /**
