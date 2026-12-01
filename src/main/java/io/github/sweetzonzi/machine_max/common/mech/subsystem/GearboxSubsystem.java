@@ -20,6 +20,13 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
     public final int minPositiveGear;
     public final int minNegativeGear;
     public final List<String> gearNames;//各级挡位的名称 Names of each gear position
+    /**
+     * 各档位的序号：负数倒挡（-1 是最靠近空挡的那一个）、0 空挡、正数前进挡。<br>
+     * 与 {@link #gearNames} 同源生成，因此 {@code *_outputs} 发出去的档位名与
+     * {@link #readPresentationValue(String)} 的 {@code gear} 读数永远指同一个位置，不是
+     * {@code ratios} 的下标。
+     */
+    private final int[] gearPositions;
     protected static final EntityDataAccessor<Integer> CURRENT_GEAR_ID = SynchedEntityData.defineId(GearboxSubsystem.class, EntityDataSerializers.INT);
     protected static final EntityDataAccessor<Boolean> CLUTCHED_ID = SynchedEntityData.defineId(GearboxSubsystem.class, EntityDataSerializers.BOOLEAN);
     /** 客户端声音基线由首份含挡位的同步快照建立，加载状态不作为换挡操作播放。 */
@@ -38,6 +45,7 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
         this.attr = attr;
         this.gearRatios = attr.staticAttribute.ratios.stream().mapToDouble(Float::floatValue).map(r -> r * attr.staticAttribute.finalRatio).toArray();
         gearNames = generateGears(this.gearRatios);
+        this.gearPositions = gearNames.stream().mapToInt(GearboxSubsystem::gearPosition).toArray();
         switchGear(0);
         int tempMinPositiveGear = this.gearRatios.length - 1;
         int tempMinNegativeGear = 0;
@@ -90,7 +98,7 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
     }
 
     private float calculateFeedbackSpeed() {
-        if (!isClutched() || remainingSwitchTime > 0.0f) return 0;
+        if (!isDrivelineEngaged()) return 0;
         var feedbacks = collectFeedbackSpeeds();
         if (feedbacks.isEmpty()) return 0;
         float avg = 0;
@@ -116,7 +124,22 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
 
     @Override
     public boolean isPowerPathConnected(String producerName) {
-        return isClutched() && remainingSwitchTime <= 0.0f;
+        return isDrivelineEngaged();
+    }
+
+    /**
+     * 动力通路此刻是否真的把输入轴与输出轴连在一起。
+     * <p>
+     * 三个条件缺一不可：离合器接合、不在换挡的无动力窗口里、当前挡位的传动比率不为 0。比率为 0 的
+     * 挡位就是空挡——位置选得到、读数读得出，但两端没有机械联系：动力源据此拿不到反馈、按自由升速
+     * 处理，车轮的转速也传不回输入轴。
+     * <p>
+     * <b>调用线程：</b>物理线程。
+     *
+     * @return 动力通路是否连通；空挡与踩下离合器、换挡窗口一样返回 {@code false}
+     */
+    private boolean isDrivelineEngaged() {
+        return isClutched() && remainingSwitchTime <= 0.0f && gearRatios[getCurrentGear()] != 0.0;
     }
 
     @Override
@@ -182,7 +205,7 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
     }
 
     private void distributePower() {
-        if (!isClutched() || remainingSwitchTime > 0.0f) {
+        if (!isDrivelineEngaged()) {
             pushMechPower(MechPower.EMPTY);
             return;
         }
@@ -261,6 +284,43 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
 
     public boolean isClutched() {
         return getSynchedData().get(CLUTCHED_ID);
+    }
+
+    /**
+     * 公开档位读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * <p>
+     * 字段 {@code gear} 是档位序号而不是 {@code ratios} 的下标：负数倒挡（-1 是最靠近空挡的那
+     * 一个倒挡）、0 空挡、正数前进挡。序号与 {@link #gearNames} 同源，因此它和 {@code *_outputs}
+     * 发出去的档位名指的是同一个位置；要看名字本身（例如 HUD 上的 {@code R1}）仍读频道。
+     * <p>
+     * 型号的 {@code ratios} 里没有 0 时就没有空挡位置，读数不会出现 0——这一类变速箱只能在前进挡
+     * 与倒挡之间切换。倒挡与空挡的数量都由 {@code ratios} 决定，多倒挡的车型最负的那一档是
+     * {@code -2}、次之是 {@code -1}；比率 0 的位置是空挡，它同时断开动力通路（见
+     * {@link #isDrivelineEngaged()}），因此读数停在 0 时动力源空转、车轮不驱动。
+     * <p>
+     * <b>调用线程：</b>主线程或物理线程，只读同步值。
+     *
+     * @param field 精确小写字段键：{@code gear}
+     * @return 档位序号；不是该字段时交给父类按无读数处理
+     */
+    @Override
+    protected double readPresentationValue(String field) {
+        if ("gear".equals(field)) return gearPositions[getCurrentGear()];
+        return super.readPresentationValue(field);
+    }
+
+    /**
+     * 把档位名换算成档位序号：{@code R1} → -1、{@code R2} → -2、{@code N} → 0、{@code 3} → 3。
+     * <p>
+     * 名字唯一由 {@link #generateGears(double[])} 生成，序号因此与频道标签不可能不一致。
+     *
+     * @param name {@link #gearNames} 里的一项
+     * @return 档位序号
+     */
+    private static int gearPosition(String name) {
+        if (name.equals("N")) return 0;
+        if (name.startsWith("R")) return -Integer.parseInt(name.substring(1));
+        return Integer.parseInt(name);
     }
 
     /**

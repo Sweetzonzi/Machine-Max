@@ -4,12 +4,15 @@ import cn.solarmoon.spark_core.util.PPhase;
 import com.jme3.math.Quaternion;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
+import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.molang.MechMolangContext;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.GearboxSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.MotorSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehiclePlacementService;
@@ -26,6 +29,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicReference;
 
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -276,6 +280,105 @@ public final class CarControlFeedbackGameTest {
         helper.startSequence()
                 .thenWaitUntil(() -> {
                     helper.assertTrue(done.isDone(), "等待发动机物理步完成");
+                    join(done, helper);
+                })
+                .thenExecute(chassis::discardUnattached)
+                .thenSucceed();
+    }
+
+    /**
+     * 档位读数：负数倒挡、0 空挡、正数前进挡，且序号与频道发出的档位名同源。
+     * <p>
+     * ae86 的六速手动箱是一倒五进、{@code ratios} 里没有 0，因此这里固定的是"前进挡按序递增、
+     * 倒挡取负"。空挡位置只出现在带 0 比率的型号上，第一方内容没有这样的样例。
+     */
+    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
+    public static void gearboxGearReadsSignedPosition(GameTestHelper helper) {
+        RegularPart chassis = createPart(helper, "ae86_chassis");
+        GearboxSubsystem gearbox = (GearboxSubsystem) chassis.rootSubPart
+                .findOwnSubsystem("subsystem.machine_max.gearbox");
+        helper.assertTrue(gearbox != null, "ae86 车架应装有变速箱");
+        if (gearbox == null) return;
+        helper.assertTrue(gearbox.getPresentationValue("gear") == 1.0,
+                "初始应在一挡；实际 " + gearbox.getPresentationValue("gear"));
+        gearbox.switchGear(gearbox.minPositiveGear + 1);
+        helper.assertTrue(gearbox.getPresentationValue("gear") == 2.0,
+                "升一挡应读出 2；实际 " + gearbox.getPresentationValue("gear"));
+        int reverseIndex = -1;
+        for (int i = 0; i < gearbox.gearRatios.length; i++) {
+            if (gearbox.gearRatios[i] < 0) reverseIndex = i;
+        }
+        helper.assertTrue(reverseIndex >= 0, "ae86 变速箱应有一个倒挡");
+        gearbox.switchGear(reverseIndex);
+        helper.assertTrue(gearbox.getPresentationValue("gear") == -1.0,
+                "倒挡应读出 -1；实际 " + gearbox.getPresentationValue("gear"));
+        chassis.discardUnattached();
+        helper.succeed();
+    }
+
+    /**
+     * 空挡（传动比率 0）的契约：位置选得到，动力通路断开。
+     * <p>
+     * 固定三点：空挡时不向下游推送功率、动力源拿不到反馈（引擎因此自由升速）、挂回前进挡后两者
+     * 立刻恢复，且输出轴转速是输入转速除以该挡比率。第一方内容没有带 0 比率的型号，这里把一个
+     * 前进挡的比率改成 0 造出空挡位置；档位名与序号在构造期按原比率生成，本用例不核对读数。
+     */
+    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
+    public static void gearboxNeutralBreaksTheDriveline(GameTestHelper helper) {
+        RegularPart chassis = createPart(helper, "ae86_chassis");
+        GearboxSubsystem gearbox = (GearboxSubsystem) chassis.rootSubPart
+                .findOwnSubsystem("subsystem.machine_max.gearbox");
+        helper.assertTrue(gearbox != null, "ae86 车架应装有变速箱");
+        if (gearbox == null) return;
+        helper.assertTrue(gearbox.isActive(), "新造的车架必须让变速箱处于有效状态");
+        AtomicReference<MechPower> pushed = new AtomicReference<>(MechPower.ZERO);
+        gearbox.getMechPowerTargets().put("probe", new IMechPowerConsumer() {
+            @Override
+            public String getName() {
+                return "probe";
+            }
+
+            @Override
+            public void onMechPowerReceived(String producerName, MechPower power) {
+                pushed.set(power);
+            }
+
+            @Override
+            public float getFeedbackSpeed() {
+                return 0f;
+            }
+
+            @Override
+            public void setFeedbackSpeed(float speed) {
+            }
+        });
+        int neutralIndex = gearbox.minPositiveGear;
+        int engagedIndex = gearbox.minPositiveGear + 1;
+        var done = new CompletableFuture<Void>();
+        submitControlSteps(chassis, () -> {
+            // 构造期为了落到一挡走过一次换挡，先把那段无动力窗口走完，后面只看挡位本身。
+            for (int i = 0; i < 200 && gearbox.isShifting(); i++) gearbox.onPrePhysicsTick();
+            helper.assertFalse(gearbox.isShifting(), "换挡窗口应已结束");
+            gearbox.gearRatios[neutralIndex] = 0;
+            gearbox.setCurrentGear(neutralIndex);
+            gearbox.setClutched(true);
+            gearbox.onMechPowerReceived("probe", new MechPower(1000f, 100f));
+            helper.assertFalse(gearbox.isPowerPathConnected("probe"), "空挡不得报告动力通路连通");
+            gearbox.onPrePhysicsTick();
+            helper.assertTrue(pushed.get().isEmpty(), "空挡必须推送空功率；实际 " + pushed.get());
+
+            gearbox.setCurrentGear(engagedIndex);
+            helper.assertTrue(gearbox.isPowerPathConnected("probe"), "挂回前进挡后动力通路应连通");
+            gearbox.onPrePhysicsTick();
+            MechPower engaged = pushed.get();
+            helper.assertFalse(engaged.isEmpty(), "挂上挡后必须推送实际功率");
+            float expectedSpeed = 100f / (float) gearbox.gearRatios[engagedIndex];
+            helper.assertTrue(Math.abs(engaged.speed() - expectedSpeed) < 1e-4,
+                    "输出轴转速应为输入转速除以比率；期望 " + expectedSpeed + "，实际 " + engaged.speed());
+        }, done);
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(done.isDone(), "等待变速箱物理步完成");
                     join(done, helper);
                 })
                 .thenExecute(chassis::discardUnattached)

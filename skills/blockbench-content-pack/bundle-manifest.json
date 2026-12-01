@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-01",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "2f41b2e4e178a6d385c13abf91d306df9ff88b0e",
+    "revision": "3c0720eeaae4c0f140a365cafca754e176626927",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -346,8 +346,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/gearbox_static_attr.schema.json",
-        "bytes": 6017,
-        "sha256": "4c528f9dc18268109b7fb3b04d6d2f2a47a723b680b74bdaaff550503232ce5e"
+        "bytes": 6132,
+        "sha256": "cd327ca36a120e467c619bd638ccbcdf58c40b93ab17c885ab48d533ea8c72fb"
       },
       {
         "path": "references/schemas/subsystem/static/item_storage_static_attr.schema.json",

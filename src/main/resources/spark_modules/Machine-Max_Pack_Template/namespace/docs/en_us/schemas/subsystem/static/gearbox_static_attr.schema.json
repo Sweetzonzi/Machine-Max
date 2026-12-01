@@ -44,7 +44,7 @@
       "type": "array",
       "items": { "type": "number" },
       "default": [-3.5, 3.5, 2.5, 1.7, 1.4, 1.1],
-      "description": "List of reduction ratios, arranged in ascending order. Negative numbers are reverse gears, positive numbers are forward gears."
+      "description": "List of reduction ratios, arranged in ascending order. Negative numbers are reverse gears, positive numbers are forward gears, 0 is neutral: the position is selectable and reads as 0, but it breaks the driveline (the power source revs free and the wheels are not driven)."
     },
     "switch_time": {
       "type": "number",

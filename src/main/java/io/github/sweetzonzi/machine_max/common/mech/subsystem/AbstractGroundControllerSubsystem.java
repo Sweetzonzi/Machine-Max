@@ -1000,11 +1000,16 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
             return actualDirection > 0 ? gearbox.minPositiveGear : gearbox.minNegativeGear;
         }
 
-        double outputShaftSpeed = engineSpeed / gearbox.gearRatios[currentGear];
+        double currentRatio = gearbox.gearRatios[currentGear];
+        if (currentRatio == 0) {
+            // 空挡：输入轴与输出轴没有机械联系，由发动机转速推不出输出轴转速，按方向回到最低挡。
+            return actualDirection > 0 ? gearbox.minPositiveGear : gearbox.minNegativeGear;
+        }
+
+        double outputShaftSpeed = engineSpeed / currentRatio;
 
         int bestGear = currentGear;
         double bestOutputTorque = -1;
-        double currentRatio = gearbox.gearRatios[currentGear];
 
         for (int i = 0; i < gearbox.gearRatios.length; i++) {
             double ratio = gearbox.gearRatios[i];
