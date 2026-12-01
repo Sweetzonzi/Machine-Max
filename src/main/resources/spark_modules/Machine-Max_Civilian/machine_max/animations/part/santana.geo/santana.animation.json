@@ -12,13 +12,13 @@
 					]
 				},
 				"ThrottlePedal": {
-					"rotation": ["15 * math.clamp(local.get('throttle'), 0, 1)", 0, 0]
+					"rotation": ["15 * math.clamp(local.subsystem_value('subsystem.machine_max.car_controller','throttle'), 0, 1)", 0, 0]
 				},
 				"BrakePedal": {
-					"rotation": ["12 * math.clamp(local.get('brake'), 0, 1)", 0, 0]
+					"rotation": ["12 * math.clamp(local.subsystem_value('subsystem.machine_max.car_controller','brake'), 0, 1)", 0, 0]
 				},
 				"ClutchPedal": {
-					"rotation": ["18 * math.clamp(1 - local.get('clutch_engaged'), 0, 1)", 0, 0]
+					"rotation": ["18 * math.clamp(1 - local.subsystem_value('subsystem.machine_max.gearbox','clutch'), 0, 1)", 0, 0]
 				}
 			}
 		},

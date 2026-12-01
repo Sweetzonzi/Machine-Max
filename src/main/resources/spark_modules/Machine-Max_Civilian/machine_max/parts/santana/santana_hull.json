@@ -535,6 +535,8 @@
             "type": "machine_max:gearbox",
             "definition": "machine_max:santana_gearbox",
             "power_output": "subsystem.machine_max.transmission",
+            // 踏板动画直读 local.subsystem_value('…gearbox','clutch')，这条频道与它同源同向，
+            // 留给跨零件与 HUD 按频道读的用法，也用来核对两条路径的数值一致
             "clutch_outputs": {
               "clutch_engaged": ["local"]
             }

@@ -70,13 +70,15 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
      * <p>
      * 转向与油门沿用发给仪表的表现口径：没有驾驶输入时归零（方向盘回中、踏板抬起），不把
      * 最后一次驾驶值留在读数里。制动是平滑后的行车制动力，离座后按车控已有行为逐步衰减；
-     * 控制器失效时三者一并归零。
+     * 控制器失效时三者一并归零。车速不随驾驶输入归零——它是车身此刻的实际纵向速度，
+     * 与发给仪表的 {@code vehicle_speed} 频道同源同号，离座后仍按物理步递减到停。
      *
      * @param steering 表现转向量，范围 [-1, 1]，正值为右转
      * @param throttle 踏板开度绝对值，范围 [0, 1]，不表示倒车方向
      * @param brake    行车制动量，范围 [0, 1]，与手刹分开
+     * @param speed    车身纵向速度，单位格/秒，正为前进、负为倒车
      */
-    protected record ControlSample(double steering, double throttle, double brake) {
+    protected record ControlSample(double steering, double throttle, double brake, double speed) {
     }
 
     /** 主线程：停用后已按配置线路复位过一次输出，避免每 tick 重复投递空信号。 */
@@ -323,7 +325,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     /**
      * 物理线程：在本步控制计算完成后冻结一份表现样本并整体发布。
      * <p>
-     * 物理线程与主线程的读方因此看到同一组量：本步的转向、油门与制动要么一起是新的，要么一起
+     * 物理线程与主线程的读方因此看到同一组量：本步的转向、油门、制动与车速要么一起是新的，要么一起
      * 是上一次发布的。首次物理步之前、以及被销毁的控制器不再有后续步骤时，{@code null} 表示
      * 本端没有样本；停用与离座只把读数归零，样本本身仍然有效。
      */
@@ -333,7 +335,8 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         presentationSample = new ControlSample(
                 driving ? actualSteering : 0.0,
                 driving ? Math.abs(actualThrottle) : 0.0,
-                active ? actualBrake : 0.0);
+                active ? actualBrake : 0.0,
+                speed);
     }
 
     /**
@@ -370,6 +373,21 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     protected final double presentationBrake() {
         ControlSample sample = presentationSample;
         return sample != null ? sample.brake() : Double.NaN;
+    }
+
+    /**
+     * 读取已发布样本的车身纵向速度。
+     *
+     * <p>与发给仪表的 {@code vehicle_speed} 频道同源：都是本步开头从刚体局部线速度取的
+     * {@code -vz}，因此读数的正负与大小和频道值一致。</p>
+     *
+     * <p><b>调用线程：</b>主线程或物理线程。</p>
+     *
+     * @return 纵向速度，单位格/秒，正为前进；还没有样本时为 {@link Double#NaN}
+     */
+    protected final double presentationSpeed() {
+        ControlSample sample = presentationSample;
+        return sample != null ? sample.speed() : Double.NaN;
     }
 
     @Override

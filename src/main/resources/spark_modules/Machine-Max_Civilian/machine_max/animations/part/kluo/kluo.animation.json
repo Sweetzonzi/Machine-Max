@@ -8,19 +8,19 @@
 					"rotation": [0, 0, "-(local.connector_rotation('connector.machine_max.hull_left_front_wheel', 1) + local.connector_rotation('connector.machine_max.hull_right_front_wheel', 1))*2"]
 				},
 				"Ym": {
-					"position": [0, 0, "-1.0*global.get('throttle')"]
+					"position": [0, 0, "-1.0*local.subsystem_value('subsystem.machine_max.car_controller','throttle')"]
 				},
 				"Sc": {
-					"position": [0, 0, "-1.0*global.get('brake')"]
+					"position": [0, 0, "-1.0*local.subsystem_value('subsystem.machine_max.car_controller','brake')"]
 				},
 				"PointerArmor": {
-					"rotation": [0, 0, "-225*(math.abs(global.get('engine_speed')??0)*30/math.pi)/9000"]
+					"rotation": [0, 0, "-225*local.subsystem_value('subsystem.machine_max.motor','rpm')/9000"]
 				},
 				"PointerFuel": {
 					"rotation": [0, 0, 180]
 				},
 				"PointerSpeed": {
-					"rotation": [0, 0, "-225*(math.abs(global.get('vehicle_speed')??0)/33)"]
+					"rotation": [0, 0, "-225*(math.abs(local.subsystem_value('subsystem.machine_max.car_controller','speed'))/33)"]
 				},
 				"FrontGlass": {
 					"scale": "!local.subsystem_destroyed('subsystem.machine_max.front_glass')"

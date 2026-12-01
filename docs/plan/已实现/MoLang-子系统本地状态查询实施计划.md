@@ -1,8 +1,8 @@
 # MoLang 子系统本地状态查询实施计划
 
-> **状态**：已实施（2026-12-01）。查询契约、首批读数、AE86 动画迁移、内容检查与 Wiki 均已落地；`./gradlew --offline check`（含 `test` 与 `checkContent`）通过，新增 GameTest 用例通过，`runGameTestServer` 仍因两项基线失败的 AE86 用例非零退出。实施与验证记录见 §8；仍缺多人实机与客户端画面验收。
+> **状态**：已实施（2026-12-01）。查询契约、首批读数、五套第一方零件动画的直读迁移、内容检查与 Wiki 均已落地；`./gradlew --offline check`（含 `test` 与 `checkContent`）通过，新增 GameTest 用例通过，`runGameTestServer` 仍因两项基线失败的 AE86 用例非零退出。实施与验证记录见 §8；仍缺多人实机与客户端画面验收。
 > **日期**：2026-12-01
-> **范围**：Part 内子系统的只读数值查询、AE86 座舱动画迁移、内容检查与双端验收。装配体共享与信号投递只定边界。
+> **范围**：Part 内子系统的只读数值查询、第一方座舱与仪表动画的直读迁移、内容检查与双端验收。装配体共享与信号投递只定边界。
 
 ## 1. 基线与目标
 
@@ -60,6 +60,7 @@ public final boolean hasPresentationValue(String name) {
 | `car_controller`、`motorbike_controller` | `steering` | 平滑后的有效驾驶转向量 `[-1, 1]`；无驾驶输入或控制器失效时回中。需要实际轮角的连杆应读关节 `local.connector_rotation`，不是这个字段。 |
 | `car_controller`、`motorbike_controller` | `throttle` | 踏板开度 `[0, 1]`；沿用车控反馈的绝对值，无驾驶输入或控制器失效时归零。不是倒车方向或发动机节气门开度。 |
 | `car_controller`、`motorbike_controller` | `brake` | 平滑后的行车制动量 `[0, 1]`；离座按车控已有行为衰减，失效时归零。与手刹分别处理。 |
+| `car_controller`、`motorbike_controller` | `speed` | 车身纵向速度，单位格/秒，正为前进、负为倒车。与 `vehicle_speed` 频道同源同号（本步开头的 `-局部 z` 线速度），一并冻结进车控样本。归零口径与前三项不同：驾驶输入归零与控制器停用都不改它，它读的是车身状态而不是控制请求量。 |
 | `engine`、`motor` | `rpm` | 复用两者已有的同步转速（`getRotSpeed`，rad/s），换算成每分钟转数并取绝对值，允许停机滑转。两种动力源同名同口径，作者不必为动力源类型记两套字段名。作为已有同步值的对照，不迁移仪表的 `engine_speed` 频道。 |
 | `engine`、`motor` | `load` | 本步实际施加到该动力源上的油门开度 `[0, 1]`：引擎复用已限幅的 `throttleInput`（与 FMOD 工况音的 `load` 参数同源），电动机取电门输入的绝对值。没有输入、断油、换挡窗口与失效时为 0，踩满为 1。物理线程每步发布一份快照，两端可读。 |
 | `gearbox` | `gear` | 档位序号：负数倒挡（`-1` 最靠近空挡）、`0` 空挡、正数前进挡。由 `gearNames` 派生，与 `*_outputs` 发出的档位名指同一个位置，不是 `ratios` 的下标；`ratios` 里没有 0 的型号没有空挡位置。比率 0 的位置同时断开动力通路（`isDrivelineEngaged`：离合器接合、无换挡窗口、当前比率非 0 三个条件同时成立），动力源按空转处理、下游收到空功率。 |
@@ -100,6 +101,7 @@ public final boolean hasPresentationValue(String name) {
 | P2：首批读数 | `CarControllerSubsystem`、`AbstractGroundControllerSubsystem`、`EngineSubsystem`、`MotorSubsystem`；需要时复用 `SubsystemController` 的同步边界 | 按 §3 固定数值语义，证明读取与输出线路无关。若实测有远端缺样本且无法重建，先补齐再交付 P3。 |
 | P3：迁移与说明 | 第一方 `ae86.animation.json`、`content-check.gradle`、Wiki「5.10 Molang 表达式」 | 只迁 AE86 共用动画集的方向盘与两块踏板；普通和全地形底盘均受检。保留正式车型的输出配置和默认频道；HUD 页面按 AUI 文档现读，第一方仪表不改写。 |
 | P4：状态位读数 | `GearboxSubsystem`、`CouplerSubsystem`、`SeatSubsystem`、`LauncherSubsystem`、`WarheadSubsystem`、`RegenAmmoRackSubsystem` | 只收「本端已有同步值或现有快照」的字段；需要新增同步、物理线程发布或改协议的一律不做（换装状态、伺服角、履带转速属这一类）。读数一律读同步值或只读 volatile 快照，物理线程可求值。 |
+| P5：第一方直读迁移 | 五套第一方零件动画（`jeep`、`kluo`、`senna_gtr`、`wine_fox`、`santana`）；`CarControllerSubsystem` 的 `speed` | 判定按**消费骨骼归哪一件零件**：骨骼与该值的发布子系统同在一件的调用点改直读，踏板、刹车灯、转速表针与车速表针都属这一类；转速与车速分别读 `rpm` 与 `speed`，不读 `engine_speed`／`vehicle_speed` 频道。骨骼与发布者分属两件的条件（`senna_*_door_latched`）与 HUD 示例页（宿主是座位或视点零件）不迁，继续读频道。 |
 
 保留 AE86 的骨骼、轴向和倍率：方向盘取 `steering * 225`，踏板取 `-1.0 * 对应读数`。证明直读不依赖频道时，测试配置将 `steering_outputs`、`throttle_outputs`、`brake_outputs` 显式置为 `{}`；省略字段会触发 Codec 的默认目标，不算无频道测试。兼容性用保留配置另测。以后若要收缩默认输出或第一方的个别接线，应先盘点直接读取这些键或接收其信号的地方，不能只检查刚迁移的一份动画。
 
@@ -134,7 +136,9 @@ public final boolean hasPresentationValue(String name) {
 | 绑定 | `MechMolangContext#localSubsystemValue`、`#localHasSubsystemValue` | `@QueryBinding` 两个字符串参数，返回 `0.0`／`1.0`；每次都按 `findSubsystem` 现查 |
 | HUD 绑定 | `HudMolangContext#local_subsystem_*`、`#local_subsystem_value`、`#local_has_subsystem_value` | 与动画侧同名同口径：宿主子系统反查零件后按名现查，不读 `HudPartSnapshot` |
 | HUD 快照收缩 | `HudPartSnapshot#capture` | 只留根耐久、连接点枢轴、两侧信号存储与装配体 HP／能源；五项子系统读数不进快照 |
-| 车控样本 | `AbstractGroundControllerSubsystem` 的 `ControlSample` 与 `presentationSample` | 物理步末冻结一份样本整体发布；`CarControllerSubsystem` 把 `steering`／`throttle`／`brake` 映射到它 |
+| 车控样本 | `AbstractGroundControllerSubsystem` 的 `ControlSample` 与 `presentationSample` | 物理步末冻结一份样本整体发布；`CarControllerSubsystem` 把 `steering`／`throttle`／`brake`／`speed` 映射到它 |
+| 车控车速读数 | `ControlSample.speed`、`#presentationSpeed`、`CarControllerSubsystem#readPresentationValue` | 车速随同一份样本冻结发布，读数取本步开头的 `-局部 z` 线速度，与 `vehicle_speed` 频道同源同号；主线程与物理线程读到同一份 |
+| 第一方直读迁移 | `Machine-Max_Civilian` 的 `jeep`／`kluo`／`senna_gtr`／`wine_fox`／`santana` 动画 | 踏板、刹车灯与表针读 `local.subsystem_value`：`throttle`／`brake`／`clutch` 直读车控与变速箱；转速表针读动力源的 `rpm`（已是 rev/min 的绝对值，表达式里不做单位换算）；车速表针读车控的 `speed`（带符号，表达式里取 `math.abs`）。两套频道照常下发，跨零件与 HUD 的消费者读法不变；桑塔纳的 `clutch_outputs` 保留 |
 | 动力读数 | `EngineSubsystem#readPresentationValue`、`MotorSubsystem#readPresentationValue` | 两者都公开 `rpm`（由已有同步转速换算成每分钟转数并取绝对值）与 `load`（本步施加的油门开度，物理线程发布快照） |
 | 档位读数 | `GearboxSubsystem#readPresentationValue` | `gear` 把同步档位换算成序号：负数倒挡、0 空挡、正数前进挡，与 `gearNames` 同源；动力通路另由 `isDrivelineEngaged()` 判定，比率 0 的挡位不折算输出转速，而是断开动力源与下游 |
 | AE86 迁移 | `Machine-Max_Civilian/machine_max/animations/part/ae86/ae86.animation.json` | 方向盘与两块踏板改读 `local.subsystem_value`；骨骼、轴向、倍率不变，输出配置与 `handbrake` 等其余接线保留 |
@@ -155,12 +159,14 @@ public final boolean hasPresentationValue(String name) {
 6. **HUD 的子系统读数在求值时刻现查。** 五项子系统读数（在位、耐久、上限、开关、损毁）若按客户端 tick 摊平进 `HudPartSnapshot`，新增字段就要在客户端复制一份词表，存在性与开关读数也停在最近一次采样上。这五项取「宿主子系统 → 零件 → 按名现查」时，HUD 与动画读同一份实现，新字段自动对 HUD 可见；同步值在客户端 tick 内不变，现查与快照读到同一个值，物理线程按步发布的表现读数现查更鲜。前提是求值都在客户端主线程或渲染线程上——`HudRuntimeElement` 的 `ThreadLocal` 上下文与 `pinFrame()` 让同一轮求值共用一份输入，`frame` 本身是 `volatile` 的不可变快照。冻结帧语义因此只覆盖留在快照里的字段。
 7. **状态位读数的覆盖边界。** 五个状态位（`clutch`／`coupled`／`occupied`／`ready`／`armed`）的正负两态都依赖真实运行态：锁扣要两块零件在物理世界里配对，座位要有人，发射器要有弹或作业，弹头要被打中触发。GameTest 因此只固定「映射成立、零是合法读数、换装状态确实不在词表里」这三件事，正相位留给实机验收；变速箱的 `clutch` 例外——它可以由测试直接改接合位，所以顺带把频道方向也核了（独立零件的首跳表要手工走一次 `setTargetFromNames`，平时由装配体在 `onAttach` 时建）。`warhead` 没有第一方零件样例，连零相位也只能靠类契约——它的读数实现只有两个分支，都读同步值与 `onTick` 采样出的 volatile 字段。
 8. **`clutch_outputs` 与读数同向。** 接合发 `1`、分离发 `0`，与 `local.subsystem_value` 的 `clutch` 同源。配置了这张表的内容包要按这个值域核对消费端的方向；第一方只有桑塔纳配置了它，频道 `clutch_engaged` 与踏板动画（取 `1 - 读数`）都在这一批里落地。
+9. **直读与频道的判据是消费骨骼的归属，不是绑定了几份零件。** 一套动画被多个零件绑定并不构成迁移障碍：动画元素驱动的那根骨骼在哪个零件的骨骼子树里，那个零件又持有发布这个值的子系统，直读就成立——不含该骨骼的零件本来也驱动不了它，读到 `0` 没有视觉后果。按这条判据，五套第一方动画的踏板、刹车灯与表针都在持有车控或动力源的那一件壳／底盘上：kluo 的 `Ym`（油门）、`Sc`（刹车）、`PointerArmor`、`PointerSpeed` 都在 `AllHull` 子树里，保险杠、车门、机盖是 `Root` 下的兄弟子树；senna 的 `Sc`／`Ym`／`ZhiZhen`／`*Scp` 只出现在 `senna_gtr_chassis.geo`，两个 hull 零件的模型里没有这些骨骼；jeep、wine_fox、santana 的踏板与表针同理。真正跨零件的只有 `senna_*_door_latched`（锁扣在车尾零件、条件写在车架上）与 HUD 示例页（宿主是座位、瞄准镜或视点零件），继续读频道。`throttle`／`brake`／`vehicle_speed`／`engine_speed` 的输出配置因此可以原样留着不动：它们仍会按原线路投递，只是第一方的骨骼动画不再需要它们。
+10. **`engine_speed` 频道与 `rpm` 读数差一次换算，`vehicle_speed` 频道与 `speed` 读数差一次取绝对值。** 频道发的是 `getRotSpeed()`（rad/s），按频道读的表达式要靠 `*30/math.pi` 折成 rev/min；`rpm` 读数本身就是 rev/min 且已取绝对值，因此直读表达式里没有这一步、也不需要 `math.abs`，表盘量程（9000 rev/min 满偏）不变。`speed` 与 `vehicle_speed` 一样带符号（倒车为负），表达式里的 `math.abs` 保留。
 
 ### 8.3 验证结果
 
 | 车道 | 命令 | 结果 |
 | --- | --- | --- |
-| 单元测试 | `./gradlew --offline test` | 通过，682 项。`PresentationValueTest` 2 项固定绑定层表达式契约；`HudMolangContextTest#subsystemReadingsAreQueriedLiveInsteadOfFromTheSnapshot` 固定 HUD 侧的五项与两个表现读数绑定不读快照（快照里留着的同名键不影响结果），根耐久仍取快照 |
-| 内容检查 | `./gradlew --offline checkContent` | 通过，报告 `3 处子系统读数调用`；把字段名改成 `throttle_input`、实例名改成不存在的键各跑一次，均按预期报错 |
-| 服务端 GameTest | `./gradlew --offline runGameTestServer` | 160 项（原 156 + 新增 4），新增用例 `gearboxclutchreadsengagement`、`seatoccupiedreadsboardingstate`、`couplerreadslatchstate`、`weaponreadingsfollowtheirownsnapshots` 通过。三次运行里失败项都在既有问题上：两份 AE86 车控反馈（间歇，失败处为 `active=false`）、`interactionunlocksandconsumes`、`removedentityproxyleavessnapshot`（固定 10 tick 等物理快照刷新，属计时型）。HUD 侧是客户端类，GameTest 覆盖不到 |
-| 客户端 / 多人 | `./gradlew --offline runClient` | **未执行**。转向、倒车给油、制动、离座、停用恢复、驾驶中晚加入与旁观读数、显式 `{}` 输出配置下的播放，HUD 页面上 `local.subsystem_value` 的读数与 `local.has_subsystem` 的存在性，以及状态位读数的实机相位（桑塔纳离合踏板动画、门/盖锁扣、座位占用、发射器 `ready`、弹头倒计时），均待人工验收 |
+| 单元测试 | `./gradlew --offline test` | 通过。`PresentationValueTest` 2 项固定绑定层表达式契约；`HudMolangContextTest#subsystemReadingsAreQueriedLiveInsteadOfFromTheSnapshot` 固定 HUD 侧的五项与两个表现读数绑定不读快照（快照里留着的同名键不影响结果），根耐久仍取快照。子系统级读数（含车控样本，见下一行）由 GameTest 覆盖 |
+| 内容检查 | `./gradlew --offline checkContent` | 通过，报告 `17 处子系统读数调用`；把字段名改成 `throttle_input`、实例名改成不存在的键各跑一次，均按预期报错 |
+| 服务端 GameTest | `./gradlew --offline runGameTestServer` | 160 项。新增的 `gearboxclutchreadsengagement`、`seatoccupiedreadsboardingstate`、`couplerreadslatchstate`、`weaponreadingsfollowtheirownsnapshots` 通过；`directreadingsfollowthecontrollersample` 的车速相位固定「读数等于本步 `-局部 z` 线速度、MoLang 同值、控制器停用后不归零」。本次运行失败项只剩两份 AE86 车控反馈（断言处 `active=false`，基线既有、间歇复现），`interactionunlocksandconsumes` 与 `removedentityproxyleavessnapshot` 本次通过。HUD 侧是客户端类，GameTest 覆盖不到 |
+| 客户端 / 多人 | `./gradlew --offline runClient` | **未执行**。转向、倒车给油、制动、离座、停用恢复、驾驶中晚加入与旁观读数、显式 `{}` 输出配置下的播放，HUD 页面上 `local.subsystem_value` 的读数与 `local.has_subsystem` 的存在性，状态位读数的实机相位（桑塔纳离合踏板动画、门/盖锁扣、座位占用、发射器 `ready`、弹头倒计时），以及五套第一方动画迁移后的实机表现（踏板行程、刹车灯、转速与车速表针指向、桑塔纳离合踏板方向），均待人工验收 |

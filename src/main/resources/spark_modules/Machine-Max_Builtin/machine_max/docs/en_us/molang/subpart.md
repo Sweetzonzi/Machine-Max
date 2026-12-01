@@ -170,6 +170,7 @@ A missing instance, an unknown field, or a value this side cannot read yet all e
 | `car_controller`, `motorbike_controller` | `steering` | Smoothed driving steering in `[-1, 1]`, positive is right; centres itself with no driving input or when the controller is disabled |
 | `car_controller`, `motorbike_controller` | `throttle` | Pedal opening `[0, 1]`; zero with no driving input or when the controller is disabled. Does not carry the reversing direction |
 | `car_controller`, `motorbike_controller` | `brake` | Smoothed service brake `[0, 1]`; decays per the existing controller behaviour after leaving the seat, zero when disabled. Separate from the handbrake |
+| `car_controller`, `motorbike_controller` | `speed` | Body forward speed in blocks per second, positive forward and negative in reverse; same source and sign as the `vehicle_speed` channel, keeps decaying to a stop after leaving the seat |
 | `engine`, `motor` | `rpm` | This side's speed converted to revolutions per minute, absolute (overrun and reverse are both positive); keeps coasting after the machine stops |
 | `engine`, `motor` | `load` | Throttle opening actually applied to this power source this step, `[0, 1]`; `0` while fuel is cut, in a shift window, or when disabled |
 | `gearbox` | `gear` | Gear position: negative for reverse (`-1` is the reverse nearest neutral), `0` for neutral, positive for forward gears. Not the index of `ratios`; a model whose `ratios` contain no `0` has no neutral position |
@@ -187,6 +188,9 @@ The launcher's swapping state is not in the vocabulary: it reads the belt conten
 ```molang
 // Tachometer needle: the reading already is rev/min
 local.subsystem_value('subsystem.machine_max.engine', 'rpm') / 8000 * 225
+
+// Speedometer needle: blocks per second to km/h, then onto the dial range
+math.abs(local.subsystem_value('subsystem.machine_max.car_controller', 'speed')) * 3.6 / 240 * 210
 
 // Fuze countdown: enlarge the marker in the last second
 local.has_subsystem_value('subsystem.machine_max.warhead', 'fuse')

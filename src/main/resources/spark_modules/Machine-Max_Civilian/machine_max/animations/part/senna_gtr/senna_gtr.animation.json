@@ -5,28 +5,28 @@
 			"loop": true,
 			"bones": {
 				"Sc": {
-					"position": [0, 0, "-global.get('brake')"]
+					"position": [0, 0, "-local.subsystem_value('subsystem.machine_max.car_controller','brake')"]
 				},
 				"Ym": {
-					"position": [0, 0, "-global.get('throttle')"]
+					"position": [0, 0, "-local.subsystem_value('subsystem.machine_max.car_controller','throttle')"]
 				},
 				"Fxpw": {
 					"rotation": [0, 0, "-(local.connector_rotation('connector.machine_max.hull_left_front_wheel', 1) + local.connector_rotation('connector.machine_max.hull_right_front_wheel', 1))*2"]
 				},
 				"ZhiZhen": {
-					"rotation": [0, 0, "-225*(math.abs(global.get('engine_speed')??0)*30/math.pi)/9000"]
+					"rotation": [0, 0, "-225*local.subsystem_value('subsystem.machine_max.engine','rpm')/9000"]
 				},
 				"LeftBackScp": {
-					"position": [0, 0, "global.get('brake')"]
+					"position": [0, 0, "local.subsystem_value('subsystem.machine_max.car_controller','brake')"]
 				},
 				"RightBackScp": {
-					"position": [0, 0, "global.get('brake')"]
+					"position": [0, 0, "local.subsystem_value('subsystem.machine_max.car_controller','brake')"]
 				},
 				"RightFrontScp": {
-					"position": [0, 0, "-1.0*global.get('brake')"]
+					"position": [0, 0, "-1.0*local.subsystem_value('subsystem.machine_max.car_controller','brake')"]
 				},
 				"LeftFrontScp": {
-					"position": [0, 0, "-1.0*global.get('brake')"]
+					"position": [0, 0, "-1.0*local.subsystem_value('subsystem.machine_max.car_controller','brake')"]
 				},
 				"LeftFrontTyres": {
 					"rotation": [0, "local.connector_rotation('connector.machine_max.hull_left_front_wheel', 1)", 0]

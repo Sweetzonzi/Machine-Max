@@ -469,16 +469,16 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
     }
 
     /**
-     * 公开车控的三项座舱读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * 公开车控的四项座舱读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
      * <p>
      * 字段与数值口径见 {@link AbstractGroundControllerSubsystem.ControlSample}：转向是表现转向量
-     * （无驾驶输入时回中）、油门是踏板开度绝对值、制动是平滑后的行车制动力。需要实际轮角时读
-     * 车轮连接点的关节角，那是执行后的机械量，不是这里的请求量。
+     * （无驾驶输入时回中）、油门是踏板开度绝对值、制动是平滑后的行车制动力、车速是车身纵向速度。
+     * 需要实际轮角时读车轮连接点的关节角，那是执行后的机械量，不是这里的请求量。
      * <p>
      * <b>调用线程：</b>主线程或物理线程，只读已发布样本。
      *
-     * @param field 精确小写字段键：{@code steering}／{@code throttle}／{@code brake}
-     * @return 读数；不是这三项之一时交给父类按无读数处理
+     * @param field 精确小写字段键：{@code steering}／{@code throttle}／{@code brake}／{@code speed}
+     * @return 读数；不是这四项之一时交给父类按无读数处理
      */
     @Override
     protected double readPresentationValue(String field) {
@@ -486,6 +486,7 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
             case "steering" -> presentationSteering();
             case "throttle" -> presentationThrottle();
             case "brake" -> presentationBrake();
+            case "speed" -> presentationSpeed();
             default -> super.readPresentationValue(field);
         };
     }

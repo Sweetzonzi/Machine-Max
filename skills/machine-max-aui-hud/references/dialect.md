@@ -178,7 +178,7 @@ weapon.bdc_hold_rad(distance) 接收距离（米），返回标准弹道抬角�
 | local.has_subsystem('subsystem.machine_max.engine') | 宿主 Part 内有没有这个子系统实例，1 或 0 |
 | local.subsystem_durability(...) / local.subsystem_max_durability(...) | 该实例的耐久 / 耐久上限 |
 | local.subsystem_active(...) / local.subsystem_destroyed(...) | 该实例是否启用 / 是否损毁，各为 1 或 0 |
-| local.subsystem_value(name, field) | 该实例公开的表现读数，如引擎 `rpm`、`load`、变速箱 `gear`、`clutch`、车控 `steering`、弹头 `fuse`、弹药架 `ammo` |
+| local.subsystem_value(name, field) | 该实例公开的表现读数，如引擎 `rpm`、`load`、变速箱 `gear`、`clutch`、车控 `steering`、`speed`、弹头 `fuse`、弹药架 `ammo` |
 | local.has_subsystem_value(name, field) | 本端此刻有没有这个字段的可用读数，1 或 0；没有倒计时的弹头 `fuse` 就是这一类 |
 | global.hp / global.max_hp | 所属装配体的生命值 / 最大生命值 |
 | global.energy / global.max_energy | 所属装配体的能源 / 能源容量 |

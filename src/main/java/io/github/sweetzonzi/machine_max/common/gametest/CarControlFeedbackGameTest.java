@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.util.PPhase;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
@@ -106,7 +107,8 @@ public final class CarControlFeedbackGameTest {
      * <p>
      * 用独立零件而不是整车，是为了不让载具装配、座位接线与物理求解参与判据——这里要固定的是
      * 「读数口径」：驾驶中输入方向与幅度、反向给油取绝对值、松开输入后归零仍算有读数、停用后
-     * 三项一并归零、未知字段与别的零件都读不到。
+     * 三项一并归零、未知字段与别的零件都读不到。车速取 {@code -局部 z} 线速度，与前两项的归零
+     * 口径不同：驾驶输入与控制器停用都不会把它归零。
      * <p>
      * 首个物理步之前的空样本单独断言：那时 {@code has} 必须是 0，不能把缺失折成合法的零。
      */
@@ -128,6 +130,7 @@ public final class CarControlFeedbackGameTest {
 
         // 首个物理步之前没有任何样本：读数缺失，不是合法的零。
         helper.assertTrue(!controller.hasPresentationValue("steering")
+                        && !controller.hasPresentationValue("speed")
                         && molang.localHasSubsystemValue(instance, "steering") == 0.0,
                 "首个物理步之前不应有可用读数");
 
@@ -150,6 +153,7 @@ public final class CarControlFeedbackGameTest {
                             && molang.localHasSubsystemValue(instance, "throttle") == 1.0
                             && molang.localHasSubsystemValue(instance, "brake") == 1.0,
                     "驾驶中三项读数都应可用");
+
             // 未公开的字段与不存在的实例都不算有读数，数值折叠为 0。
             helper.assertTrue(controller.hasPresentationValue("no_such_field") == false
                             && controller.getPresentationValue("no_such_field") == 0.0
@@ -180,11 +184,34 @@ public final class CarControlFeedbackGameTest {
                     "回中的方向盘是合法的零，不是缺样本");
         }, drivingDone);
 
+        // 车速相位单独一步：给一份非零线速度再推一次物理步。放在驾驶断言之后，是为了不让"车身正在
+        // 高速前进"改变车控对反向油门的解释（那时反向输入是制动，不是倒车给油）。
+        var speedDone = new CompletableFuture<Void>();
         var disabledDone = new CompletableFuture<Void>();
         helper.startSequence()
                 .thenWaitUntil(() -> {
                     helper.assertTrue(drivingDone.isDone(), "等待车控物理步完成");
                     join(drivingDone, helper);
+                })
+                .thenExecute(() -> {
+                    chassis.rootSubPart.setLinearVelocity(new Vector3f(0f, 0f, -12f));
+                    submitControlSteps(chassis, () -> {
+                        controller.onPrePhysicsTick();
+                        // 车速与频道同源：取本步开头的 -局部 z 线速度，正为前进、负为倒车。
+                        double expectedSpeed = -chassis.rootSubPart.getLinearVelocityLocal().z;
+                        helper.assertTrue(Math.abs(expectedSpeed) > 1.0,
+                                "夹具应给出非零的局部纵向速度；实际 " + expectedSpeed);
+                        double speed = controller.getPresentationValue("speed");
+                        helper.assertTrue(Math.abs(speed - expectedSpeed) < 1e-4,
+                                "车速直读应是 -局部 z 线速度；实际 " + speed + "，按刚体折算 " + expectedSpeed);
+                        helper.assertTrue(Math.abs(molang.localSubsystemValue(instance, "speed") - speed) < 1e-9
+                                        && molang.localHasSubsystemValue(instance, "speed") == 1.0,
+                                "MoLang 车速直读必须与子系统读数一致且可用");
+                    }, speedDone);
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(speedDone.isDone(), "等待车速相位的物理步完成");
+                    join(speedDone, helper);
                 })
                 .thenExecute(() -> {
                     controller.setActive(false);
@@ -196,6 +223,11 @@ public final class CarControlFeedbackGameTest {
                                 "停用后三项读数应归零");
                         helper.assertTrue(controller.hasPresentationValue("steering"),
                                 "停用后样本仍然有效");
+                        // 车速不随控制器停用归零：它是车身状态，不是控制器请求量。
+                        double speedAtDisable = -chassis.rootSubPart.getLinearVelocityLocal().z;
+                        helper.assertTrue(controller.hasPresentationValue("speed")
+                                        && Math.abs(controller.getPresentationValue("speed") - speedAtDisable) < 1e-4,
+                                "停用后车速读数仍应是车身速度；实际 " + controller.getPresentationValue("speed"));
                     }, disabledDone);
                 })
                 .thenWaitUntil(() -> {
