@@ -35,6 +35,14 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     public double throttleInput;//当前油门输入（0~1）
     /** 服务端物理线程发布已限幅的开度，主线程再同步给所有客户端。 */
     private volatile float soundThrottle;
+    /**
+     * 物理线程发布的表现负载：本步实际施加到这台引擎上的油门开度，两端只读。
+     * <p>
+     * 与 FMOD 工况音的 {@code load} 参数同源（{@link #SOUND_THROTTLE_ID} 就是它的同步副本），
+     * 因此内容侧读到的"负载"与声音听到的负载是同一个量；{@link #throttleInput} 是物理线程的
+     * 可变字段，不能直接从主线程读，这里发布一份快照。
+     */
+    private volatile double presentationLoad;
     private final @Nullable FmodSoundAttr fmodSound;
     private @Nullable UUID fmodVoice;
     private boolean fmodAttempted;
@@ -117,7 +125,7 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
             clearChannelWeights();
             return;
         }
-        double rpm = Math.abs(30 * getRotSpeed() / Math.PI);
+        double rpm = rpm();
         if (fmodSound != null && tickFmodSound(fmodSound, rpm)) return;
 
         // FMOD 不可用时才为已配置 FMOD 的引擎准备旧采样或合成工况音。
@@ -243,6 +251,7 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         if (fmodSound != null && !getLevel().isClientSide()) {
             soundThrottle = Double.isFinite(throttleInput) ? (float) throttleInput : 0f;
         }
+        presentationLoad = Math.clamp(Math.abs(throttleInput), 0, 1);
         double engineTorque = engineActive ? throttleInput * getTorqueAtSpeed(rotSpeed) : 0.0;
         double dampingTorque = engineActive ? getDampingTorque(rotSpeed) : calculateDampingTorque(rotSpeed);
         double netTorque = engineTorque - dampingTorque;
@@ -474,21 +483,44 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     }
 
     /**
-     * 公开引擎转速读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * 本端转速的仪表口径：每分钟转数，取绝对值。
      * <p>
-     * 数值就是本端已有同步值的原样（{@link #getRotSpeed()}）：服务端是物理步刚写入的转速，客户端
-     * 是最近一次同步落地的转速，允许停机后继续滑转。全车共享的 {@code engine_speed} 频道仍是独立
-     * 仪表与其他零件的输入，本读数不经过它，也不替代它。
-     * <p>
-     * <b>调用线程：</b>主线程或物理线程，只读同步值。
+     * 转速以 rad/s 存于同步值，而内容作者要的是转速表上的量，换算只在这里做一次。取绝对值是因为
+     * 被倒拖（车轮反过来带着曲轴转）时同步值为负，指针与音高仍按大小走；本端读到的就是本端已有的
+     * 同步值，服务端是物理步刚写入的，客户端是最近一次同步落地的，允许停机后继续滑转。
      *
-     * @param field 精确小写字段键：{@code angular_speed_rad_s}
-     * @return 转速（rad/s）；不是该字段时交给父类按无读数处理
+     * @return 转速绝对值（rev/min），恒不小于 0
+     */
+    private double rpm() {
+        return Math.abs(30 * getRotSpeed() / Math.PI);
+    }
+
+    /**
+     * 公开引擎转速与负载读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * <p>
+     * 字段 {@code rpm} 是本端已有同步转速（{@link #getRotSpeed()}）换算出的每分钟转数绝对值，
+     * 电动机公开同一个字段名与同一套口径，作者不必为两种动力源记两套字段名。
+     * <p>
+     * 字段 {@code load} 是本步施加到这台引擎上的油门开度（{@code [0, 1]}），与 FMOD 工况音的
+     * {@code load} 参数同源：断油与换挡窗口降到 0，失效时为 0，踏板踩满为 1。它表达"这台机器
+     * 此刻有多吃力"，与转速分开——低转速满油门（拖挡）与高转速满油门都是 1，抖振幅度再按
+     * 转速叠加由内容决定。
+     * <p>
+     * 全车共享的 {@code engine_speed} 频道仍是独立仪表与其他零件的输入，本读数不经过它，
+     * 也不替代它。
+     * <p>
+     * <b>调用线程：</b>主线程或物理线程，只读同步值或已发布快照。
+     *
+     * @param field 精确小写字段键：{@code rpm}／{@code load}
+     * @return 转速（rev/min，≥ 0）或负载（范围 {@code [0, 1]}）；不是这两个字段时交给父类按无读数处理
      */
     @Override
     protected double readPresentationValue(String field) {
-        if ("angular_speed_rad_s".equals(field)) return getRotSpeed();
-        return super.readPresentationValue(field);
+        return switch (field) {
+            case "rpm" -> rpm();
+            case "load" -> presentationLoad;
+            default -> super.readPresentationValue(field);
+        };
     }
 
     public void setRotSpeed(float rotSpeed) {
@@ -536,7 +568,7 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         if (channel == null) return 1f;
         WorkingState state = channelStates.get(channel.getChannelKey());
         if (state == null) return 1f;
-        double rpm = Math.max(Math.abs(30 * getRotSpeed() / Math.PI), 0.5 * attr.getStaticAttribute().getIdleRpm());
+        double rpm = Math.max(rpm(), 0.5 * attr.getStaticAttribute().getIdleRpm());
         return (float) Math.clamp(rpm / state.rpm(), 0.5, 2);
     }
 

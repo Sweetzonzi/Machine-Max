@@ -53,14 +53,15 @@ public final boolean hasPresentationValue(String name) {
 
 `NaN` 只在 Java 内部表示不可读，不进入 MoLang、共享键或网络数据。子类按字段名显式分派，未知字段交给父类。每次调用从当次上下文定位 Part 和实例，不跨重绑缓存对象，不为首期预建索引。访问器只读，不发送信号、不写同步字段、不修改物理状态。
 
-## 3. 首期字段与采样边界
+## 3. 字段与采样边界
 
 | 类型 | 字段 | 数值与有效条件 |
 | --- | --- | --- |
-| `car_controller` | `steering` | 平滑后的有效驾驶转向量 `[-1, 1]`；无驾驶输入或控制器失效时回中。需要实际轮角的连杆应读关节 `local.connector_rotation`，不是这个字段。 |
-| `car_controller` | `throttle` | 踏板开度 `[0, 1]`；沿用车控反馈的绝对值，无驾驶输入或控制器失效时归零。不是倒车方向或发动机节气门开度。 |
-| `car_controller` | `brake` | 平滑后的行车制动量 `[0, 1]`；离座按车控已有行为衰减，失效时归零。与手刹分别处理。 |
-| `engine` | `angular_speed_rad_s` | 复用 `EngineSubsystem#getRotSpeed` 的已有同步转速，单位 rad/s，允许停机滑转。作为已有同步值的对照，不迁移仪表的 `engine_speed` 频道。 |
+| `car_controller`、`motorbike_controller` | `steering` | 平滑后的有效驾驶转向量 `[-1, 1]`；无驾驶输入或控制器失效时回中。需要实际轮角的连杆应读关节 `local.connector_rotation`，不是这个字段。 |
+| `car_controller`、`motorbike_controller` | `throttle` | 踏板开度 `[0, 1]`；沿用车控反馈的绝对值，无驾驶输入或控制器失效时归零。不是倒车方向或发动机节气门开度。 |
+| `car_controller`、`motorbike_controller` | `brake` | 平滑后的行车制动量 `[0, 1]`；离座按车控已有行为衰减，失效时归零。与手刹分别处理。 |
+| `engine`、`motor` | `rpm` | 复用两者已有的同步转速（`getRotSpeed`，rad/s），换算成每分钟转数并取绝对值，允许停机滑转。两种动力源同名同口径，作者不必为动力源类型记两套字段名。作为已有同步值的对照，不迁移仪表的 `engine_speed` 频道。 |
+| `engine`、`motor` | `load` | 本步实际施加到该动力源上的油门开度 `[0, 1]`：引擎复用已限幅的 `throttleInput`（与 FMOD 工况音的 `load` 参数同源），电动机取电门输入的绝对值。没有输入、断油、换挡窗口与失效时为 0，踩满为 1。物理线程每步发布一份快照，两端可读。 |
 
 `AbstractGroundControllerSubsystem#sendControlOutputs` 在主线程发车控反馈：转向和油门受 `moveInput != null` 门控，油门取绝对值，刹车读 `actualBrake`；失效走输出复位。直读与反馈共用数值口径；反馈在原定相位按配置线路投递，停用复位使用 `EmptySignal`。采样频率可以不同，验收比较同一工况的来源、方向、幅度和归零行为，不要求逐渲染帧相等。手刹、挡位、其他控制器按实际消费者扩展，共用计算可放在地面车控基类，查询字段只挂到验收覆盖的类型。
 
@@ -89,7 +90,7 @@ public final boolean hasPresentationValue(String name) {
 | 阶段 | 文件或入口 | 交付判据 |
 | --- | --- | --- |
 | P1：查询契约 | `AbstractSubsystem`、`MechMolangContext`、查询回归测试 | 一个覆写入口、两个只读绑定；本件可跨 SubPart，不串同名 Part 实例，缺值与有效零可区分。 |
-| P2：首批读数 | `CarControllerSubsystem`、`AbstractGroundControllerSubsystem`、`EngineSubsystem`；需要时复用 `SubsystemController` 的同步边界 | 按 §3 固定数值语义，证明读取与输出线路无关。若实测有远端缺样本且无法重建，先补齐再交付 P3。 |
+| P2：首批读数 | `CarControllerSubsystem`、`AbstractGroundControllerSubsystem`、`EngineSubsystem`、`MotorSubsystem`；需要时复用 `SubsystemController` 的同步边界 | 按 §3 固定数值语义，证明读取与输出线路无关。若实测有远端缺样本且无法重建，先补齐再交付 P3。 |
 | P3：迁移与说明 | 第一方 `ae86.animation.json`、`content-check.gradle`、Wiki「5.10 Molang 表达式」 | 只迁 AE86 共用动画集的方向盘与两块踏板；普通和全地形底盘均受检。保留正式车型的输出配置和默认频道，不迁 HUD。 |
 
 保留 AE86 的骨骼、轴向和倍率：方向盘取 `steering * 225`，踏板取 `-1.0 * 对应读数`。证明直读不依赖频道时，测试配置将 `steering_outputs`、`throttle_outputs`、`brake_outputs` 显式置为 `{}`；省略字段会触发 Codec 的默认目标，不算无频道测试。兼容性用保留配置另测。以后若要收缩默认输出或第一方的个别接线，应先盘点直接读取这些键或接收其信号的地方，不能只检查刚迁移的一份动画。
@@ -124,7 +125,7 @@ public final boolean hasPresentationValue(String name) {
 | 查询契约 | `AbstractSubsystem#readPresentationValue`、`#getPresentationValue`、`#hasPresentationValue` | 一个 `protected` 覆写入口按字段名分派，两个 `final` 包装器负责有限值折叠与有效性判定 |
 | 绑定 | `MechMolangContext#localSubsystemValue`、`#localHasSubsystemValue` | `@QueryBinding` 两个字符串参数，返回 `0.0`／`1.0`；每次都按 `findSubsystem` 现查 |
 | 车控样本 | `AbstractGroundControllerSubsystem` 的 `ControlSample` 与 `presentationSample` | 物理步末冻结一份样本整体发布；`CarControllerSubsystem` 把 `steering`／`throttle`／`brake` 映射到它 |
-| 引擎读数 | `EngineSubsystem#readPresentationValue` | `angular_speed_rad_s` 直接转发现有同步转速 |
+| 动力读数 | `EngineSubsystem#readPresentationValue`、`MotorSubsystem#readPresentationValue` | 两者都公开 `rpm`（由已有同步转速换算成每分钟转数并取绝对值）与 `load`（本步施加的油门开度，物理线程发布快照） |
 | AE86 迁移 | `Machine-Max_Civilian/machine_max/animations/part/ae86/ae86.animation.json` | 方向盘与两块踏板改读 `local.subsystem_value`；骨骼、轴向、倍率不变，输出配置与 `handbrake` 等其余接线保留 |
 | 内容检查 | `content-check.gradle` 第 19 条 | 核实例名、类型、字段与引号；词表与外层校验说话方式见该节注释 |
 | 文档 | Wiki `5-内容包制作教程/5.10-Molang表达式.md` | 记录两个绑定的签名、字段表、`has` 与 `??` 的区别、单引号实参限制，并按新写法改写了方向盘案例 |
@@ -145,5 +146,5 @@ public final boolean hasPresentationValue(String name) {
 | --- | --- | --- |
 | 单元测试 | `./gradlew --offline test` | 通过；`PresentationValueTest` 2 项 |
 | 内容检查 | `./gradlew --offline checkContent` | 通过，报告 `3 处子系统读数调用`；把字段名改成 `throttle_input`、实例名改成不存在的键各跑一次，均按预期报错 |
-| 服务端 GameTest | `./gradlew --offline runGameTestServer` | 新增用例 `directreadingsfollowthecontrollersample` 通过；固定失败的只有两项 AE86 车控反馈（基线 146 项中同样这两项失败）。`interactionunlocksandconsumes` 是既有偶发失败：它在等两个刚体 2 tick 内入世，把本次改动整体 `git stash` 后单跑基线同样会失败 |
+| 服务端 GameTest | `./gradlew --offline runGameTestServer` | 新增用例 `directreadingsfollowthecontrollersample`、`motorrpmreadsitssyncedspeed`、`engineloadfollowstheappliedthrottle` 通过；固定失败的只有两项 AE86 车控反馈（基线 146 项中同样这两项失败）。`interactionunlocksandconsumes` 是既有偶发失败：它在等两个刚体 2 tick 内入世，把本次改动整体 `git stash` 后单跑基线同样会失败 |
 | 客户端 / 多人 | `./gradlew --offline runClient` | **未执行**。转向、倒车给油、制动、离座、停用恢复、驾驶中晚加入与旁观读数、显式 `{}` 输出配置下的播放，均待人工验收 |

@@ -10,6 +10,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.MotorSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehiclePlacementService;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
@@ -193,13 +194,91 @@ public final class CarControlFeedbackGameTest {
                     join(disabledDone, helper);
                 })
                 .thenExecute(() -> {
-                    // 引擎转速是已有同步值的原样读数：未驱动的独立零件停在构造时的怠速上。
-                    helper.assertTrue(engine.hasPresentationValue("angular_speed_rad_s")
-                                    && engine.getPresentationValue("angular_speed_rad_s") > 0.0,
-                            "引擎转速应有读数；实际 " + engine.getPresentationValue("angular_speed_rad_s"));
+                    // 引擎转速是已有同步值换算出的每分钟转数：未驱动的独立零件停在构造时的怠速上。
+                    double rpm = engine.getPresentationValue("rpm");
+                    helper.assertTrue(engine.hasPresentationValue("rpm") && rpm > 0.0,
+                            "引擎转速应有读数；实际 " + rpm);
+                    double expected = Math.abs(30 * engine.getRotSpeed() / Math.PI);
+                    helper.assertTrue(Math.abs(rpm - expected) < 1e-6,
+                            "读数应是同步转速换算成的每分钟转数；实际 " + rpm + "，按 getRotSpeed 折算 " + expected);
                     chassis.discardUnattached();
                     hull.discardUnattached();
                 })
+                .thenSucceed();
+    }
+
+    /**
+     * 电动机与引擎公开同一个 {@code rpm} 字段：数值由本端同步转速换算成每分钟转数并取绝对值。
+     * <p>
+     * 电动机在构造时不写转速初值，因此这里直接写同步值再读，固定的是「换算 + 取值口径」这一层，
+     * 不依赖动力链是否在转；同时顺带核对停机是合法的零读数，以及反转与倒拖给正数。
+     */
+    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
+    public static void motorRpmReadsItsSyncedSpeed(GameTestHelper helper) {
+        RegularPart hull = createPart(helper, "mini_ev_hull");
+        MotorSubsystem motor = (MotorSubsystem) hull.rootSubPart
+                .findOwnSubsystem("subsystem.machine_max.motor");
+        helper.assertTrue(motor != null, "mini_ev 车壳应装有电动机");
+        if (motor == null) return;
+        String instance = motor.getName();
+        var molang = new MechMolangContext(hull);
+
+        helper.assertTrue(motor.hasPresentationValue("rpm") && motor.getPresentationValue("rpm") == 0.0,
+                "停机时 rpm 是合法的零读数；实际 " + motor.getPresentationValue("rpm"));
+        motor.setRotSpeed((float) (3000 * Math.PI / 30));
+        // 同步值是 float，往返换算留一点余量；这里固定的是口径，不是浮点精度。
+        helper.assertTrue(Math.abs(motor.getPresentationValue("rpm") - 3000) < 1e-3,
+                "正转 3000 rev/min 应读出 3000；实际 " + motor.getPresentationValue("rpm"));
+        helper.assertTrue(Math.abs(molang.localSubsystemValue(instance, "rpm") - 3000) < 1e-3,
+                "MoLang 直读应与子系统读数一致");
+        motor.setRotSpeed((float) (-1200 * Math.PI / 30));
+        helper.assertTrue(Math.abs(motor.getPresentationValue("rpm") - 1200) < 1e-3,
+                "反转与倒拖按大小给出正数；实际 " + motor.getPresentationValue("rpm"));
+        helper.assertTrue(motor.getPresentationValue("load") == 0.0,
+                "没有电门时负载为 0；实际 " + motor.getPresentationValue("load"));
+        hull.discardUnattached();
+        helper.succeed();
+    }
+
+    /**
+     * 引擎负载读数的契约：{@code load} 是本步实际施加到这台引擎上的油门开度，不是踏板请求、也不是转速。
+     * <p>
+     * 固定三点：没有油门信号时是 0（怠速不产生负载）、踩满时是 1、失效的动力源即使信号仍在也不报负载。
+     * 口径与 FMOD 工况音的 {@code load} 参数相同，这里只核对它跟着施加量走。
+     */
+    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
+    public static void engineLoadFollowsAppliedThrottle(GameTestHelper helper) {
+        RegularPart chassis = createPart(helper, "ae86_chassis");
+        EngineSubsystem engine = (EngineSubsystem) chassis.rootSubPart
+                .findOwnSubsystem("subsystem.machine_max.engine");
+        helper.assertTrue(engine != null, "ae86 车架应装有发动机");
+        if (engine == null) return;
+        helper.assertTrue(engine.isActive(), "新造的车架必须让发动机处于有效状态");
+        var done = new CompletableFuture<Void>();
+        submitControlSteps(chassis, () -> {
+            engine.onPrePhysicsTick();
+            helper.assertTrue(engine.getPresentationValue("load") == 0.0,
+                    "没有油门信号时负载应为 0；实际 " + engine.getPresentationValue("load"));
+            engine.getSignalChannel("car_control").put(engine, 1f);
+            engine.onPrePhysicsTick();
+            helper.assertTrue(Math.abs(engine.getPresentationValue("load") - 1.0) < 1e-9,
+                    "满油门时负载应为 1；实际 " + engine.getPresentationValue("load"));
+            engine.getSignalChannel("car_control").put(engine, 0f);
+            engine.onPrePhysicsTick();
+            helper.assertTrue(engine.getPresentationValue("load") == 0.0,
+                    "松开油门后负载应为 0；实际 " + engine.getPresentationValue("load"));
+            engine.setActive(false);
+            engine.getSignalChannel("car_control").put(engine, 1f);
+            engine.onPrePhysicsTick();
+            helper.assertTrue(engine.getPresentationValue("load") == 0.0,
+                    "失效的动力源不报负载；实际 " + engine.getPresentationValue("load"));
+        }, done);
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(done.isDone(), "等待发动机物理步完成");
+                    join(done, helper);
+                })
+                .thenExecute(chassis::discardUnattached)
                 .thenSucceed();
     }
 

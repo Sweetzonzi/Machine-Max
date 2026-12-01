@@ -1404,8 +1404,10 @@ tasks.register('checkContent') {
         // 反例：local.subsystem_value('subsystem.machine_max.car_controller', 'throttle_input')
         //       —— 运行期恒为 0（踏板不动），没有日志；实例名写成不存在的键同样恒为 0。
         Map<String, Set<String>> presentationFields = [
-                'machine_max:car_controller': ['steering', 'throttle', 'brake'] as Set,
-                'machine_max:engine'        : ['angular_speed_rad_s'] as Set,
+                'machine_max:car_controller'      : ['steering', 'throttle', 'brake'] as Set,
+                'machine_max:motorbike_controller': ['steering', 'throttle', 'brake'] as Set,
+                'machine_max:engine'              : ['rpm', 'load'] as Set,
+                'machine_max:motor'               : ['rpm', 'load'] as Set,
         ]
         // 两个字面量参数都写全的调用才核对；参数是变量、三元或拼接时留给运行时。
         def presentationCallToken = ~/local\.(subsystem_value|has_subsystem_value)\s*\(\s*(['"])([^'"]*)\2\s*,\s*(['"])([^'"]*)\4\s*\)/

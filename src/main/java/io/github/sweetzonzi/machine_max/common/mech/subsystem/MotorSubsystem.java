@@ -27,6 +27,13 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
     public final MotorSubsystemAttr attr;
     protected static final EntityDataAccessor<Float> ROT_SPEED_ID = SynchedEntityData.defineId(MotorSubsystem.class, EntityDataSerializers.FLOAT);
     public double throttleInput;//当前电门输入（-1~1）
+    /**
+     * 物理线程发布的表现负载：本步实际施加到这台电动机上的电门开度绝对值，两端只读。
+     * <p>
+     * 与引擎的 {@code load} 同口径（引擎那边同时是 FMOD 工况音的 {@code load} 参数），
+     * {@link #throttleInput} 是物理线程的可变字段，不能直接从主线程读，这里发布一份快照。
+     */
+    private volatile double presentationLoad;
     private static final int RETRIGGER_TICKS = 30;
 
     /**
@@ -68,7 +75,7 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
             if (soundChannels.isEmpty()) {
                 initSoundChannels();
             }
-            double rpm = Math.abs(30 * getRotSpeed() / Math.PI);
+            double rpm = rpm();
             MotorSubsystemStaticAttr.RpmWorkingStates candidates = attr.getStaticAttribute().getAdjacentWorkingStates(rpm);
             if (candidates.center() != MotorSubsystemStaticAttr.EMPTY_WORKING_STATE) {
                 updateTwoChannelWeightsByRpm(rpm, candidates);
@@ -92,6 +99,7 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
         } else {
             updateThrottleInput();
         }
+        presentationLoad = Math.clamp(Math.abs(throttleInput), 0, 1);
         double rotSpeed = getRotSpeed();
         //TODO:电门输入与转速方向相反时，发电模式
         double engineTorque = throttleInput * getTorqueAtSpeed(rotSpeed);//输出扭矩
@@ -319,6 +327,40 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
         getSynchedData().set(ROT_SPEED_ID, rotSpeed);
     }
 
+    /**
+     * 本端转速的仪表口径：每分钟转数，取绝对值。
+     * <p>
+     * 换算只在这里做一次；取绝对值是因为反转与倒拖时同步值为负，指针与音高仍按大小走。
+     *
+     * @return 转速绝对值（rev/min），恒不小于 0
+     */
+    private double rpm() {
+        return Math.abs(30 * getRotSpeed() / Math.PI);
+    }
+
+    /**
+     * 公开电动机转速与负载读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * <p>
+     * 字段 {@code rpm} 与引擎同名同口径：本端已有同步转速换算出的每分钟转数绝对值，服务端是物理步
+     * 刚写入的值，客户端是最近一次同步落地的值。
+     * <p>
+     * 字段 {@code load} 是本步施加到这台电动机上的电门开度绝对值（范围 {@code [0, 1]}），与引擎的
+     * {@code load} 同口径：没有转速反馈时归零，踩满为 1。作者不必为两种动力源记两套字段名。
+     * <p>
+     * <b>调用线程：</b>主线程或物理线程，只读同步值或已发布快照。
+     *
+     * @param field 精确小写字段键：{@code rpm}／{@code load}
+     * @return 转速（rev/min，≥ 0）或负载（范围 {@code [0, 1]}）；不是这两个字段时交给父类按无读数处理
+     */
+    @Override
+    protected double readPresentationValue(String field) {
+        return switch (field) {
+            case "rpm" -> rpm();
+            case "load" -> presentationLoad;
+            default -> super.readPresentationValue(field);
+        };
+    }
+
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
@@ -351,7 +393,7 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
     public float getMasterVolume(UUID uuid) {
         if (getSubPart().isRemoved() || !isActive()) return 0f;
         float throttleFactor = 0.3f + 0.7f * (float) Math.clamp(Math.abs(throttleInput), 0, 1);
-        double rpm = Math.abs(30 * getRotSpeed() / Math.PI);
+        double rpm = rpm();
         float lowRpmFactor = rpm < MotorSubsystemStaticAttr.baseRPM
                 ? (float) Math.sin(Math.PI * (rpm / MotorSubsystemStaticAttr.baseRPM))
                 : 1f;
@@ -364,7 +406,7 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
         if (channel == null) return 1f;
         WorkingState state = channelStates.get(channel.getChannelKey());
         if (state == null) return 1f;
-        double rpm = Math.max(Math.abs(30 * getRotSpeed() / Math.PI), 0.5 * MotorSubsystemStaticAttr.baseRPM);
+        double rpm = Math.max(rpm(), 0.5 * MotorSubsystemStaticAttr.baseRPM);
         return (float) Math.clamp(rpm / state.rpm(), 0.5, 2);
     }
 
