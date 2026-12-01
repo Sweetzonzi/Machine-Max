@@ -1,12 +1,13 @@
 {
-  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",
+  "icon": "mute_steel:textures/icon/mute_7/mute_7_rws.png",
   "vehicle_durability_rate": 0.35,
   "vehicle_damage_rate": 0.4,
   "vehicle_damage_rate_destroyed": 0.05,
   "share_durability": false,
   "variants": {
-    "model": "mute_steel:mg_ugv.geo",
-    "textures": "mute_steel:textures/part/mg_ugv.png",
+    "model": "mute_steel:mute_7.geo",
+    "textures": "mute_steel:textures/part/mute_7/mute_7.png",
     "tags": [
       "machine_max:type/land",
       "machine_max:series/mute_7",
@@ -67,7 +68,7 @@
         "subsystems": {
           "subsystem.mute_steel.rws_controller": {
             "type": "machine_max:weapon_controller",
-            "definition": "mute_steel:standard_weapon_controller",
+            "definition": "mute_steel:rws_weapon_controller",
             "control_outputs": {
               "weapon.mg": [
                 "subsystem.mute_steel.rws_launcher"
@@ -79,12 +80,12 @@
           },
           "subsystem.machine_max.elevation_driver": {
             "type": "machine_max:turret_driver",
-            "definition": "mute_steel:light_elevation_driver",
+            "definition": "mute_steel:rws_elevation_driver",
             "connector": "connector.machine_max.turret_gun_axis"
           },
           "subsystem.machine_max.azimuth_driver": {
             "type": "machine_max:turret_driver",
-            "definition": "mute_steel:light_azimuth_driver",
+            "definition": "mute_steel:rws_azimuth_driver",
             "connector": "connector.machine_max.turret_hull_axis"
           }
         }

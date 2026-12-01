@@ -1,12 +1,13 @@
 {
-  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",
+  "icon": "mute_steel:textures/icon/mute_7/mute_7_side_armor.png",
   "vehicle_durability_rate": 0,
   "vehicle_damage_rate": 0.15,
   "vehicle_damage_rate_destroyed": 0,
   "variants": {
     "left": {
-      "model": "mute_steel:mg_ugv.geo",
-      "textures": "mute_steel:textures/part/mg_ugv.png",
+      "model": "mute_steel:mute_7.geo",
+      "textures": "mute_steel:textures/part/mute_7/mute_7.png",
       "tags": [
         "machine_max:type/land",
         "machine_max:series/mute_7",
@@ -47,8 +48,8 @@
       }
     },
     "right": {
-      "model": "mute_steel:mg_ugv.geo",
-      "textures": "mute_steel:textures/part/mg_ugv.png",
+      "model": "mute_steel:mute_7.geo",
+      "textures": "mute_steel:textures/part/mute_7/mute_7.png",
       "tags": [
         "machine_max:type/land",
         "machine_max:series/mute_7",

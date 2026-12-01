@@ -4,11 +4,11 @@
   "basic_durability": 20,
   "pass_damage": false,
   "observe": {
-    "scan_range": 32.0,
+    "scan_range": 48.0,
     "scan_interval_ticks": 5
   },
   "decide": {
-    "engage_range": 20.0,
+    "engage_range": 32.0,
     "fire_allocation": {
       "burst_ticks": 13,
       "burst_pause_ticks": 30
