@@ -354,7 +354,7 @@ math.floor(math.mod((math.abs(global.get('vehicle_speed')??0.0)) * 3.6, 10))
 #### 条件显示
 ```molang
 // 根据子系统状态显示警告
-local.has_subsystem('engine') && local.subsystem_destroyed('engine') ? 1.0 : 0.0
+local.has_subsystem('subsystem.machine_max.engine') && local.subsystem_destroyed('subsystem.machine_max.engine') ? 1.0 : 0.0
 ```
 
 ## 子系统HUD关联

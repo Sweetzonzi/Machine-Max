@@ -161,6 +161,11 @@ if (rootProject.file('schema-sync.gradle').exists()) {
     apply from: rootProject.file('schema-sync.gradle')
 }
 
+// 内容包共享文档同步：syncDocs / checkDocs，见 docs-sync.gradle
+if (rootProject.file('docs-sync.gradle').exists()) {
+    apply from: rootProject.file('docs-sync.gradle')
+}
+
 // 内容包引用检查：checkContent，见 content-check.gradle
 if (rootProject.file('content-check.gradle').exists()) {
     apply from: rootProject.file('content-check.gradle')

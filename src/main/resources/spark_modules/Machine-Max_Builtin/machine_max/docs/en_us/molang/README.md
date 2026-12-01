@@ -31,7 +31,7 @@ v.a == 3.0  // Equal to comparison
 variable > 0 ? 1.0 : 0.0
 
 // Practical application: warning light based on subsystem status
-local.has_subsystem('engine') && local.subsystem_destroyed('engine') ? 1.0 : 0.0
+local.has_subsystem('subsystem.machine_max.engine') && local.subsystem_destroyed('subsystem.machine_max.engine') ? 1.0 : 0.0
 
 // Nested usage
 v.fuel_level > 50 ? 0.0 : (v.fuel_level > 10 ? 0.5 : 1.0)
@@ -57,7 +57,7 @@ math.floor(value)
 
 // Vehicle and part methods
 global.get('steering')
-local.has_subsystem('engine')
+local.has_subsystem('subsystem.machine_max.engine')
 ```
 
 ## Common Patterns
@@ -68,7 +68,7 @@ local.has_subsystem('engine')
 global.get('signal_name')??default_value
 
 // Conditional access after checking
-local.has_subsystem('engine') ? local.subsystem_durability('engine') : 0.0
+local.has_subsystem('subsystem.machine_max.engine') ? local.subsystem_durability('subsystem.machine_max.engine') : 0.0
 ```
 
 ### Unit Conversion

@@ -175,6 +175,8 @@ io.github.sweetzonzi.machine_max/
 ./gradlew runData            # 重新生成 src/generated/resources/
 ./gradlew syncSchemas        # 生成内容包 schema 副本与技能快照（构建会自动跑，见「内容包 schema 同步」）
 ./gradlew checkSchemas       # 校验入库的副本与快照（check 依赖它）
+./gradlew syncDocs           # 生成内容包共享文档副本（构建会自动跑，见「内容包共享文档同步」）
+./gradlew checkDocs          # 校验共享文档副本（check 依赖它）
 ./gradlew checkContent       # 校验装配体/蓝图对齐、资源引用与履带配方（check 依赖它，见「内容包引用检查」）
 ```
 
@@ -306,6 +308,22 @@ revision / version / bytes / sha256，`SKILL.md` 的“版本”与“全部 N �
 - **与 schema 快照是两条独立链路**：插件资产跟随插件发布，`references/schemas/` 跟随
   `./gradlew syncSchemas`；不要用一次提交顺手覆盖另一边来掩盖漏跑。
 - 上游存在他人未提交改动时先与插件维护者确认，不要把无关改动卷进该提交。
+
+## 内容包共享文档同步
+
+`docs/<lang>/molang/**/*.md` 与 `docs/<lang>/hud.md` 手写的只有 `Machine-Max_Builtin` 那一份，其他内容包里的同名副本由 `./gradlew syncDocs` 生成：
+
+```bash
+./gradlew syncDocs            # 写盘：覆盖已存在的副本
+./gradlew syncDocs -PdryRun   # 只列出将变更的文件
+./gradlew checkDocs           # 只读校验；check 依赖它，CI 的 build 因此也会跑
+```
+
+- **只同步这两类**：`molang/` 是 MoLang 查询词表，`hud.md` 是 HUD 查询与布局说明，两者都只描述模组能力、与具体包无关。各包自己的教程页（`第一个最简零部件.md` 等）、`Blockbench-MCP.md`、`fmod.md` 按包维护，不参与同步。
+- **目标按目录发现，不用登记**：目标里已经有 `docs/<lang>/molang/` 就整体镜像（新增、覆盖、删除都跟随源），已经有 `docs/<lang>/hud.md` 就覆盖该文件；两者都没有的包不会凭空多出一套文档。
+- **副本入库**，所以 `checkDocs` 在版本库里就能发现漂移；`processResources` 依赖 `syncDocs`，干净 clone 直接 `build` / `runClient` / `runGameTestServer` 都会先补齐。
+- **改共享文档只改 builtin**，然后跑 `./gradlew syncDocs`，把生成的副本一起提交。手改副本会在下一次 `checkDocs`（或 CI 的 `build`）上失败。
+- 为什么要有这一步：查询词表写进文档就等同于契约，副本漂移等于对一部分作者教错写法——`local.has_subsystem('engine')` 这类只写类型名的示例静默返回 0，既不报错也不刷日志。
 
 ## 内容包引用检查
 

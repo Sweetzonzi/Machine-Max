@@ -79,7 +79,7 @@ Checks if the part has a subsystem with the specified name.
 **Syntax**: `local.has_subsystem(subsystem_name)`
 
 **Parameters**:
-- `subsystem_name` (string): Subsystem name
+- `subsystem_name` (string): subsystem instance key, written as the full name key `subsystem.<namespace>.<name>` (for example `subsystem.machine_max.engine`); the bare `engine` resolves to no instance
 
 **Return Value**: Returns 1.0 if the subsystem exists, otherwise 0.0
 
@@ -96,7 +96,7 @@ Gets the current durability of the specified subsystem.
 **Syntax**: `local.subsystem_durability(subsystem_name)`
 
 **Parameters**:
-- `subsystem_name` (string): Subsystem name
+- `subsystem_name` (string): subsystem instance key, written as the full name key `subsystem.<namespace>.<name>` (for example `subsystem.machine_max.engine`); the bare `engine` resolves to no instance
 
 **Return Value**: Subsystem durability, returns 0.0 if the subsystem doesn't exist
 
@@ -107,7 +107,7 @@ Gets the maximum durability of the specified subsystem.
 **Syntax**: `local.subsystem_max_durability(subsystem_name)`
 
 **Parameters**:
-- `subsystem_name` (string): Subsystem name
+- `subsystem_name` (string): subsystem instance key, written as the full name key `subsystem.<namespace>.<name>` (for example `subsystem.machine_max.engine`); the bare `engine` resolves to no instance
 
 **Return Value**: Subsystem maximum durability, returns 0.0 if the subsystem doesn't exist
 
@@ -118,7 +118,7 @@ Checks if the specified subsystem is active.
 **Syntax**: `local.subsystem_active(subsystem_name)`
 
 **Parameters**:
-- `subsystem_name` (string): Subsystem name
+- `subsystem_name` (string): subsystem instance key, written as the full name key `subsystem.<namespace>.<name>` (for example `subsystem.machine_max.engine`); the bare `engine` resolves to no instance
 
 **Return Value**: Returns 1.0 if the subsystem is active, otherwise 0.0
 
@@ -129,7 +129,7 @@ Checks if the specified subsystem is destroyed.
 **Syntax**: `local.subsystem_destroyed(subsystem_name)`
 
 **Parameters**:
-- `subsystem_name` (string): Subsystem name
+- `subsystem_name` (string): subsystem instance key, written as the full name key `subsystem.<namespace>.<name>` (for example `subsystem.machine_max.engine`); the bare `engine` resolves to no instance
 
 **Return Value**: Returns 1.0 if the subsystem is destroyed, otherwise 0.0
 
@@ -182,13 +182,13 @@ Control warning lights in HUD using subsystem status:
 
 ```molang
 // Engine subsystem status check
-local.has_subsystem('engine') && local.subsystem_active('engine') ? 1.0 : 0.0
+local.has_subsystem('subsystem.machine_max.engine') && local.subsystem_active('subsystem.machine_max.engine') ? 1.0 : 0.0
 
-// Low fuel warning for fuel subsystem
-local.has_subsystem('fuel_tank') && local.subsystem_durability('fuel_tank') < 10.0 ? 1.0 : 0.0
+// Low fuel warning for fuel subsystem (fuel_tank is an illustrative type name; write an instance key that exists in this variant)
+local.has_subsystem('subsystem.machine_max.fuel_tank') && local.subsystem_durability('subsystem.machine_max.fuel_tank') < 10.0 ? 1.0 : 0.0
 
 // Engine overheating warning
-local.has_subsystem('engine') && local.subsystem_destroyed('engine') ? 1.0 : 0.0
+local.has_subsystem('subsystem.machine_max.engine') && local.subsystem_destroyed('subsystem.machine_max.engine') ? 1.0 : 0.0
 ```
 
 ### 3. Conditional Animation Control
@@ -198,16 +198,16 @@ Control part animations based on subsystem status:
 {
   "engine_cover": {
     "rotation": [
-      "local.has_subsystem('engine') ? 45.0 : 0.0", 
+      "local.has_subsystem('subsystem.machine_max.engine') ? 45.0 : 0.0", 
       0, 
       0
     ]
   },
   "warning_light": {
     "scale": [
-      "local.subsystem_destroyed('engine') ? 1.5 : 1.0", 
-      "local.subsystem_destroyed('engine') ? 1.5 : 1.0", 
-      "local.subsystem_destroyed('engine') ? 1.5 : 1.0"
+      "local.subsystem_destroyed('subsystem.machine_max.engine') ? 1.5 : 1.0", 
+      "local.subsystem_destroyed('subsystem.machine_max.engine') ? 1.5 : 1.0", 
+      "local.subsystem_destroyed('subsystem.machine_max.engine') ? 1.5 : 1.0"
     ]
   }
 }

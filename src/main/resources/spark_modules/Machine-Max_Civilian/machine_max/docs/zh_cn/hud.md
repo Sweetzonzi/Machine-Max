@@ -130,6 +130,81 @@ HUD样式定义一个 HUD 的内部外观，不包含位置、旋转、缩放或
 
 AUI HUD 不向页面转发鼠标输入。透视模式支持页面的几何、文字与裁剪，不保证复杂 `backdrop-filter` 等屏幕采样效果。
 
+### 武器 HUD MoLang 查询
+
+武器查询读取该 HUD 元素绑定的武器控制器（WC）。`data-mm-repeat="weapon.tubes"` 建立逐管作用域，`tube.*` 只在该模板及其后代可用；`data-mm-repeat="weapon.ammo_options"` 建立可选供弹项作用域，`ammo_option.*` 只在该模板及其后代可用。下标从 0 开始。区域外可用 `weapon.tube_<查询>(i)` 或 `weapon.ammo_option_<查询>(i)` 查询对应条目；参数不能省略。查询只接受 `namespace.property`，不支持 `tube.belt.remaining` 这样的多段点路径，也不保留旧查询名别名。
+
+| 查询 | 类型与含义 |
+| --- | --- |
+| `weapon.name` | 字符串，武器控制器名称。 |
+| `weapon.selected`、`weapon.aimed` | 数值布尔：当前观察者是否选中该武器；全部有效管是否满足瞄准门限。 |
+| `weapon.state`、`weapon.state_text` | 字符串：`ready` / `reloading` / `empty` 的机器状态及本地化显示文字。 |
+| `weapon.loaded_rounds` | 数值，待发总数 = 膛内发数 + 所有管已装弹链余量。 |
+| `weapon.loaded_belt_rounds`、`weapon.chambered_count` | 数值，所有管已装弹链余量合计（不含膛内）及膛内发数。 |
+| `weapon.reserve_remaining`、`weapon.reserve_capacity`、`weapon.reserve_infinite`、`weapon.reserve_text` | 当前选中供弹项的备弹量、容量、是否无限容量及格式化文字；无选中项时汇总已绑定供弹源。无限容量时容量为 -1，显示文字为 `∞`。 |
+| `weapon.tube_count`、`weapon.ammo_option_count` | 数值，有效发射管数及可选供弹项数。 |
+| `weapon.round_label`、`weapon.chambered_round_mismatch` | 字符串显示弹药标签；数值布尔表示膛内弹是否与当前选中弹链不匹配。 |
+| `weapon.active_ammo_id` | 字符串，弹道表使用的弹种注册键。 |
+| `weapon.bdc_hold_rad(distance)` | 距离（米）对应的标准弹道抬角（弧度）；不是对当前目标的完整火控解。 |
+| `tube.index`、`tube.state`、`tube.round_label` | 当前管的零基下标、`ready` / `reloading` / `empty` 状态及显示弹药标签。 |
+| `tube.loading_phase`、`tube.loading_progress`、`tube.loading_time_remaining`、`tube.loading_time_text` | 发射管装入一份弹链的作业阶段、进度、剩余秒数及格式化时间。进度范围 0～1；无作业时进度为 0、数值时间为 -1、文字为空。阶段为 `human`、`machine` 或 `idle`。 |
+| `tube.supply_refill_phase`、`tube.supply_refill_progress`、`tube.supply_refill_time_remaining`、`tube.supply_refill_time_text` | 供弹源逐发再生或整批回充的阶段、进度、剩余秒数及格式化时间。进度范围 0～1；阶段为 `regenerating`、`refilling` 或 `idle`。它与发射管装填是独立流程。 |
+| `tube.has_supply_source` | 数值布尔，路由是否为该管分配了供弹源；没有来源与有来源但已耗尽是不同状态。 |
+| `tube.loaded_rounds`、`tube.chambered`、`tube.chambered_ammo_label` | 当前管待发总数、膛内是否有弹及膛内弹显示标签。 |
+| `tube.has_belt`、`tube.belt_remaining`、`tube.belt_capacity`、`tube.belt_label` | 当前实际装入该管的弹链是否存在、余量、整份长度及标签。容量不是剩余可装数量。 |
+| `tube.loading_source_label` | 当前装填作业实际来源的显示标签；无作业时为空。 |
+| `tube.source_reserve_remaining`、`tube.source_reserve_capacity`、`tube.source_reserve_infinite` | 当前管供弹源的备弹量、容量及无限容量标记；无限容量时容量为 -1。共享供弹源可能在多管重复显示同一库存。 |
+| `tube.swapping`、`tube.aimed` | 数值布尔，是否正在替换已装弹链（此时射击锁定）及炮管是否满足观察者的瞄准门限。 |
+| `ammo_option.index`、`ammo_option.label`、`ammo_option.selected` | 当前可选供弹项的零基下标、显示标签及是否选中。 |
+| `ammo_option.reserve_remaining`、`ammo_option.reserve_capacity`、`ammo_option.reserve_infinite` | 该供弹项对应供弹源的备弹量、容量及无限容量标记。容量是备弹上限，不含膛内弹和已装入各管的弹链；无限容量时容量为 -1。 |
+
+管作用域内的字段均可在区域外用同名后缀索引，例如 `tube.loading_progress` 对应 `weapon.tube_loading_progress(i)`、`tube.belt_remaining` 对应 `weapon.tube_belt_remaining(i)`。供弹项同理，例如 `ammo_option.reserve_capacity` 对应 `weapon.ammo_option_reserve_capacity(i)`。字符串查询无值时为空；无效索引的数值查询返回 0（剩余时间返回 -1），字符串查询返回空。进度条若以 CSS 百分数显示，应使用 `tube.loading_progress * 100` 或 `tube.supply_refill_progress * 100`，不要混用两条进度。
+
+### 载具模型与座位图
+
+布局可以引用 builtin 的独立布局 `machine_max:vehicle_seat_map`，也可以在已有布局数组中加入以下条目。座椅使用 `views.first_hud_layout` 或 `views.third_hud_layout`，瞄具、相机和武器控制器使用各自的视角布局字段。布局只绘制声明的条目。
+
+```json
+{
+  "style": "machine_max:vehicle_seat_map",
+  "perspective": false,
+  "anchor": "bottom_left",
+  "offset": [8, -22, 0],
+  "scale": [2, 2, 1]
+}
+```
+
+内置独立布局和样式同名，分别位于 `hud_layouts/` 和 `huds/`。宿主引用的布局决定该次投放的 `scale`，条目的 `style` 只选择页面。例如 Type 59 第三人称使用 `type59:type59_ground_orientation`，应在该布局中的座位图条目调整尺寸。
+
+内置页由 [页面](../../documents/vehicle_seat_map/index.html)、[样式](../../huds/vehicle_seat_map.json) 和 [示例布局](../../hud_layouts/vehicle_seat_map.json) 组成。自定义正交 AUI 页可用以下标签。用 CSS 给标签设定宽高，例如 `width: 150px; height: 80px`。
+
+```html
+<machinemax-vehicle-model yaw="35" pitch="25" roll="0" markers="true" damage="true"></machinemax-vehicle-model>
+```
+
+模型取 HUD 宿主所属的实时装配体。角度单位为度，依次绕车体坐标的 Y、X、Z 轴施加右手旋转。缺省为 `0, 90, 0`，俯视时车头朝上。`markers` 和 `damage` 默认为 `false`。开启后分别绘制编号座位和损伤层，损伤层同时受玩家设置控制。
+
+`orientation="fixed"`（缺省）使用固定角度；`orientation="heading"` 随实际相机方位改变 yaw，使用页面的固定 pitch/roll，yaw 属性作为方位偏置；`orientation="camera"` 使用实际相机相对于载具的完整姿态，联动俯仰和横滚，忽略固定角度属性。模型与座位标记共用逐帧插值投影，缩略图按包围盒适配尺寸。相机模式保持正交显示，镜头远近和 FOV 不改变缩略图大小。
+
+| MoLang 查询 | 返回值 |
+| --- | --- |
+| `vehicle.seat_count` | 宿主载具的座位数。 |
+| `vehicle.seat_right(i)`、`vehicle.seat_up(i)`、`vehicle.seat_forward(i)` | 座位相对载具包围盒中心向右、上、前的带符号距离，单位为方块。 |
+| `vehicle.seat_has_position(i)` | locator 可解析时为 1，否则为 0。 |
+| `vehicle.seat_name(i)` | 座位的本地化名称。 |
+| `vehicle.seat_entity_name(i)` | 从当前乘员实体读取的名称，含非玩家乘员；未占用或实体引用暂缺时为空文本。 |
+| `vehicle.seat_occupied(i)`、`vehicle.seat_available(i)` | 是否占用、当前是否可换入。 |
+| `vehicle.current_seat_number`、`vehicle.next_seat_number`、`vehicle.pending_seat_number` | 观察者当前、顺向候选和请求在途座号。观察者未坐在宿主载具上时为 0。 |
+| `vehicle.seat_switch_key` | 换座键的本地化显示名。 |
+| `vehicle.seat_chord_armed` | 换座键按住期间为 1：此时数字键按座号解释。内置页用它点亮编号直选提示。 |
+| `vehicle.seat_map_visible` | 观察者坐在同车且至少两座、无打开的界面、GUI 可见、非相机模式时为 1。内置页使用该门槛，自定义页可选择是否使用。 |
+
+座位序号 `i` 从 1 开始。无载具、无对应座位或无有效数据时，相关数值为 0，字符串为空。合法坐标原点用 `seat_has_position(i)` 区分。座位坐标与页面宽高、观察角无关。
+
+`data-mm-repeat="vehicle.seats"` 展开全部座位，支持 `seat.index/number/name/entity_name/occupied/available/current/next/pending/failed/state`。当前项下标从 0 开始，座号从 1 开始；稳定行身份由 SubPart ID 和座位键组成。名字直接从本端乘员实体读取。空位可显示 `---`，已占用但实体引用暂缺可显示 `…`。
+
+builtin 提供三种载具状态图：方位跟随 `machine_max:vehicle_status_heading`、视角跟随 `machine_max:vehicle_status_camera`、固定俯视 `machine_max:vehicle_status_topdown`，以及独立的席位列表 `machine_max:vehicle_seat_list`。每个资源键都有同名样式和独立布局。席位列表只显示座位、乘员与换座信息。完整页面与接线说明见 [载具 HUD：状态图与席位列表](../../documents/vehicle_hud/README.md)。
+
 ## HUD布局（hud_layouts/）
 
 布局文件的内容是一个数组，每个条目是一个元素：一份样式引用加一组完整投放值。元素内联在布局里，不单独注册；同一个样式可以在一个布局里出现多次。
@@ -279,7 +354,7 @@ math.floor(math.mod((math.abs(global.get('vehicle_speed')??0.0)) * 3.6, 10))
 #### 条件显示
 ```molang
 // 根据子系统状态显示警告
-local.has_subsystem('engine') && local.subsystem_destroyed('engine') ? 1.0 : 0.0
+local.has_subsystem('subsystem.machine_max.engine') && local.subsystem_destroyed('subsystem.machine_max.engine') ? 1.0 : 0.0
 ```
 
 ## 子系统HUD关联

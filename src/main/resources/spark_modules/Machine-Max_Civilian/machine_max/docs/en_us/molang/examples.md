@@ -202,7 +202,7 @@ This method decomposes three-digit speed into three separate numbers, making it 
 global.get('signal_name')??default_value
 
 // Check subsystem existence
-local.has_subsystem('engine') ? local.subsystem_durability('engine') : 0.0
+local.has_subsystem('subsystem.machine_max.engine') ? local.subsystem_durability('subsystem.machine_max.engine') : 0.0
 ```
 
 ### 2. Performance Optimization

@@ -1,0 +1,267 @@
+// 内容包共享文档同步。
+//
+// `Machine-Max_Builtin/machine_max/docs/<lang>/` 是唯一手改点；其他内容包里同名的共享文档副本
+// 由本脚本生成：
+//
+//   ./gradlew syncDocs            生成 / 覆盖已存在的副本
+//   ./gradlew syncDocs -PdryRun   只报告将要发生的变更，不写盘
+//   ./gradlew checkDocs           只读校验（check 依赖它，CI 的 build 因此也会跑）
+//
+// 规则：
+//  - 共享文档 = `docs/<lang>/molang/**/*.md` 与 `docs/<lang>/hud.md`。各包自己的教程页、
+//    Blockbench-MCP.md、fmod.md 按包维护，不参与同步。
+//  - 目标按目录发现，分两档：
+//      * 目标已经有 `docs/<lang>/molang/` → 该目录整体镜像源，新增、覆盖、删除都跟随源；
+//      * 目标已经有 `docs/<lang>/hud.md` → 只覆盖该文件，不新建。
+//    没有共享文档的包因此不会凭空多出一套文档，新增内容包也不用登记。
+//  - 逐语言同步：en_us 只写 en_us，zh_cn 只写 zh_cn。
+//  - 写盘统一 LF；比较前把 CRLF 归一化，判定与 core.autocrlf 无关。
+//  - 副本入库，所以 checkDocs 在版本库里就能发现漂移；processResources 依赖 syncDocs，
+//    干净 clone 直接 build / runClient / runGameTestServer 都会先补齐。
+//  - 被任务动作闭包捕获的辅助闭包，参数一律用包装类型（Integer / Boolean），不用 int / boolean：
+//    Gradle 8.9 的配置缓存对基本类型参数调 Class.forName('int') 时抛 ClassNotFoundException。
+
+import groovy.io.FileType
+
+def docSourcePack = 'Machine-Max_Builtin'
+def docSourceNamespace = 'machine_max'
+def docLanguages = ['en_us', 'zh_cn']
+// 共享子目录：整体镜像
+def docSharedDirs = ['molang']
+// 共享单文件：只在目标已有同名文件时覆盖
+def docSharedFiles = ['hud.md']
+
+def sparkModulesDir = new File(projectDir, 'src/main/resources/spark_modules')
+
+def docsLangDir = { String pack, String namespace, String lang ->
+    new File(sparkModulesDir, pack + '/' + namespace + '/docs/' + lang)
+}
+
+// 目录下所有 *.md 的相对路径（正斜杠、字典序）
+def collectMarkdown = { File root ->
+    def result = []
+    if (root.isDirectory()) {
+        root.eachFileRecurse(FileType.FILES) { File file ->
+            if (file.name.toLowerCase(Locale.ROOT).endsWith('.md')) {
+                def relative = root.toPath().relativize(file.toPath()).toString()
+                result << relative.replace(File.separatorChar, '/' as char)
+            }
+        }
+    }
+    result.sort()
+    result
+}
+
+// 归一到 LF：写盘与比较都用它
+def toLf = { byte[] bytes ->
+    def out = new ByteArrayOutputStream(bytes.length)
+    for (int i = 0; i < bytes.length; i++) {
+        byte b = bytes[i]
+        if (b == (byte) 0x0D && i + 1 < bytes.length && bytes[i + 1] == (byte) 0x0A) {
+            continue
+        }
+        out.write(b as int)
+    }
+    out.toByteArray()
+}
+
+def printList = { String prefix, List<String> files, Integer cap = 20 ->
+    files.take(cap).each { logger.quiet(prefix + it) }
+    if (files.size() > cap) {
+        logger.quiet(prefix + '… 还有 ' + (files.size() - cap) + ' 个')
+    }
+}
+
+// 一个共享单文件的处理结果：null 表示目标没有这个文件、不参与同步
+def syncSharedFile = { File source, File target, Boolean dryRun ->
+    if (!target.isFile()) return null
+    byte[] expected = toLf(source.bytes)
+    boolean needsWrite = !Arrays.equals(target.bytes, expected)
+    if (needsWrite && !dryRun) {
+        target.bytes = expected
+    }
+    needsWrite ? '覆盖' : 'ok'
+}
+
+// 一个共享子目录的处理结果
+def syncSharedDir = { File sourceRoot, File targetRoot, Boolean dryRun ->
+    def wanted = collectMarkdown(sourceRoot)
+    def present = collectMarkdown(targetRoot)
+    def written = []
+    def removed = []
+    wanted.each { String relative ->
+        File target = new File(targetRoot, relative)
+        byte[] expected = toLf(new File(sourceRoot, relative).bytes)
+        if (!target.isFile() || !Arrays.equals(target.bytes, expected)) {
+            written << relative
+            if (!dryRun) {
+                target.parentFile.mkdirs()
+                target.bytes = expected
+            }
+        }
+    }
+    present.findAll { !wanted.contains(it) }.each { String relative ->
+        removed << relative
+        if (!dryRun) {
+            new File(targetRoot, relative).delete()
+        }
+    }
+    [wanted: wanted, written: written, removed: removed]
+}
+
+// 目标清单：除 builtin 外，每个包里已经有共享文档的命名空间各一份，按目录发现
+def discoverDocTargets = {
+    def found = []
+    if (!sparkModulesDir.isDirectory()) return found
+    sparkModulesDir.eachDir { File packDir ->
+        if (packDir.name == docSourcePack) return
+        packDir.eachDir { File namespaceDir ->
+            def langs = docLanguages.findAll { String lang ->
+                def langDir = new File(namespaceDir, 'docs/' + lang)
+                docSharedFiles.any { new File(langDir, it).isFile() } ||
+                        docSharedDirs.any { new File(langDir, it).isDirectory() }
+            }
+            if (!langs.isEmpty()) {
+                found << [pack: packDir.name, namespace: namespaceDir.name, languages: langs]
+            }
+        }
+    }
+    found.sort { a, b -> (a.pack + '/' + a.namespace) <=> (b.pack + '/' + b.namespace) }
+    found
+}
+
+tasks.register('syncDocs') {
+    group = 'content'
+    description = '从 builtin 内容包同步共享文档副本（hud.md 与 molang/）'
+    // -PdryRun 在配置期定下：任务动作只捕获这个 Boolean 值。执行期读 project 会被配置缓存拒绝。
+    boolean dryRun = project.hasProperty('dryRun')
+    doLast {
+        if (docSharedDirs.every { !new File(docsLangDir(docSourcePack, docSourceNamespace, docLanguages[0]), it).isDirectory() }) {
+            throw new GradleException('未找到共享文档源目录：src/main/resources/spark_modules/' +
+                    docSourcePack + '/' + docSourceNamespace + '/docs/<lang>/' + docSharedDirs.join('|'))
+        }
+
+        logger.quiet(dryRun ? '【dryRun】共享文档同步预演' : '共享文档同步')
+        logger.quiet('源：src/main/resources/spark_modules/' + docSourcePack + '/' +
+                docSourceNamespace + '/docs/<lang>/')
+
+        def targets = discoverDocTargets()
+        if (targets.isEmpty()) {
+            logger.quiet('  没有需要同步的副本')
+            return
+        }
+
+        int writtenTotal = 0
+        int removedTotal = 0
+        targets.each { target ->
+            target.languages.each { lang ->
+                File sourceLang = docsLangDir(docSourcePack, docSourceNamespace, lang)
+                File targetLang = docsLangDir(target.pack, target.namespace, lang)
+                String label = target.pack + '/' + target.namespace + '/docs/' + lang
+                if (!sourceLang.isDirectory()) {
+                    logger.quiet('  跳过 ' + label + '：源目录不存在')
+                    return
+                }
+                docSharedFiles.each { String name ->
+                    String outcome = syncSharedFile(new File(sourceLang, name), new File(targetLang, name), dryRun)
+                    if (outcome == null) return
+                    if (outcome != 'ok') {
+                        writtenTotal++
+                        logger.quiet('  ' + label + '/' + name + '：' + outcome)
+                    }
+                }
+                docSharedDirs.each { String dir ->
+                    File sourceRoot = new File(sourceLang, dir)
+                    File targetRoot = new File(targetLang, dir)
+                    if (!sourceRoot.isDirectory() || !targetRoot.isDirectory()) return
+                    def result = syncSharedDir(sourceRoot, targetRoot, dryRun)
+                    writtenTotal += result.written.size()
+                    removedTotal += result.removed.size()
+                    if (result.written || result.removed) {
+                        logger.quiet('  ' + label + '/' + dir + '：写入 ' + result.written.size() +
+                                '，删除 ' + result.removed.size())
+                        printList('    + ', result.written)
+                        printList('    - ', result.removed)
+                    }
+                }
+            }
+        }
+        logger.quiet('  ' + targets.size() + ' 个副本合计：写入 ' + writtenTotal + ' 个文件，删除 ' +
+                removedTotal + ' 个')
+    }
+}
+
+tasks.register('checkDocs') {
+    group = 'content'
+    description = '校验内容包里的共享文档副本是否与 builtin 一致'
+    doLast {
+        def problems = []
+        def lines = new StringBuilder()
+        def targets = discoverDocTargets()
+        if (targets.isEmpty()) {
+            logger.quiet('  没有共享文档副本')
+            return
+        }
+        targets.each { target ->
+            target.languages.each { lang ->
+                File sourceLang = docsLangDir(docSourcePack, docSourceNamespace, lang)
+                File targetLang = docsLangDir(target.pack, target.namespace, lang)
+                String label = target.pack + '/' + target.namespace + '/docs/' + lang
+                if (!sourceLang.isDirectory()) {
+                    problems << label + '：源目录不存在'
+                    return
+                }
+                docSharedFiles.each { String name ->
+                    File source = new File(sourceLang, name)
+                    File target_ = new File(targetLang, name)
+                    if (!target_.isFile()) return
+                    if (!Arrays.equals(toLf(source.bytes), toLf(target_.bytes))) {
+                        problems << label + '/' + name + '：内容不一致'
+                        lines.append('    不一致 ').append(label).append('/').append(name).append('\n')
+                    } else {
+                        logger.quiet('  ok  ' + label + '/' + name)
+                    }
+                }
+                docSharedDirs.each { String dir ->
+                    File sourceRoot = new File(sourceLang, dir)
+                    File targetRoot = new File(targetLang, dir)
+                    if (!sourceRoot.isDirectory() || !targetRoot.isDirectory()) return
+                    def wanted = collectMarkdown(sourceRoot)
+                    def present = collectMarkdown(targetRoot)
+                    def missing = wanted.findAll { !present.contains(it) }
+                    def extra = present.findAll { !wanted.contains(it) }
+                    def stale = wanted.findAll { String relative ->
+                        def targetFile = new File(targetRoot, relative)
+                        targetFile.isFile() &&
+                                !Arrays.equals(toLf(new File(sourceRoot, relative).bytes), toLf(targetFile.bytes))
+                    }
+                    if (missing || extra || stale) {
+                        problems << label + '/' + dir + '：缺 ' + missing.size() + '，多 ' + extra.size() +
+                                '，内容不一致 ' + stale.size()
+                        missing.each { lines.append('    缺失  ').append(label).append('/').append(dir).append('/').append(it).append('\n') }
+                        extra.each { lines.append('    多余  ').append(label).append('/').append(dir).append('/').append(it).append('\n') }
+                        stale.each { lines.append('    不一致 ').append(label).append('/').append(dir).append('/').append(it).append('\n') }
+                    } else {
+                        logger.quiet('  ok  ' + label + '/' + dir + '（' + wanted.size() + ' 个文件）')
+                    }
+                }
+            }
+        }
+
+        if (problems) {
+            def details = lines.toString().readLines().join('\n')
+            throw new GradleException('共享文档副本与 builtin 不一致：\n  ' + problems.join('\n  ') +
+                    (details ? '\n' + details : '') +
+                    '\n运行 ./gradlew syncDocs 重新生成。')
+        }
+        logger.quiet('共享文档同步检查通过。')
+    }
+}
+
+if (tasks.findByName('check') != null) {
+    tasks.named('check').configure { dependsOn tasks.named('checkDocs') }
+}
+
+if (tasks.findByName('processResources') != null) {
+    tasks.named('processResources').configure { dependsOn tasks.named('syncDocs') }
+}
