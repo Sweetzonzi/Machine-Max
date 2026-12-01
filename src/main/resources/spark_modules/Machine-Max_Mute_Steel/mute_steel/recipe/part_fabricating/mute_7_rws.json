@@ -1,0 +1,41 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/recipe/part_fabricating_recipe.schema.json",
+  "type": "machine_max:part_fabricating", // 零件配方：产物由本文件名决定
+  // 本件不含动力件，机械件打头：伺服与供弹在里，观瞄窗在最外
+  "ingredients": [
+    {
+      "ingredient": {
+        "item": "machine_max:mechanic_component_1"
+      },
+      "count": 4 // 机械零件：方位与俯仰伺服、供弹机构
+    },
+    {
+      "ingredient": {
+        "item": "machine_max:weapon_component_1"
+      },
+      "count": 2 // 武器部件：机炮身管与炮闩
+    },
+    {
+      "ingredient": {
+        "item": "machine_max:electronic_component_1"
+      },
+      "count": 4 // 电子元件：火控、观瞄与线控，掉到四成以下才开始丢
+    },
+    {
+      "ingredient": {
+        "item": "machine_max:structural_component_1"
+      },
+      "count": 4 // 结构件：基座与护罩
+    },
+    {
+      "ingredient": {
+        "item": "minecraft:glass_pane"
+      },
+      "count": 2 // 玻璃板：观瞄窗，表尾最先碎
+    }
+  ],
+  "result": {
+    "count": 1
+  },
+  "time": 360
+}

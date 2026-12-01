@@ -1,0 +1,22 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/recipe/part_fabricating_recipe.schema.json",
+  "type": "machine_max:part_fabricating", // 零件配方：产物由本文件名决定
+  "ingredients": [
+    {
+      "ingredient": {
+        "item": "machine_max:structural_component_1"
+      },
+      "count": 4 // 结构件：附加装甲板
+    },
+    {
+      "ingredient": {
+        "item": "minecraft:iron_ingot"
+      },
+      "count": 2 // 铁锭：挂架与螺栓，比压制成型的结构件便宜
+    }
+  ],
+  "result": {
+    "count": 1
+  },
+  "time": 100
+}

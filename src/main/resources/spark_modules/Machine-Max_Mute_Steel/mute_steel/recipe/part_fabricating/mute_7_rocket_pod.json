@@ -1,0 +1,28 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/recipe/part_fabricating_recipe.schema.json",
+  "type": "machine_max:part_fabricating", // 零件配方：产物由本文件名决定
+  "ingredients": [
+    {
+      "ingredient": {
+        "item": "machine_max:weapon_component_1"
+      },
+      "count": 2 // 武器部件：发射管与点火机构
+    },
+    {
+      "ingredient": {
+        "item": "machine_max:energetic_component_1"
+      },
+      "count": 1 // 含能材料：装药
+    },
+    {
+      "ingredient": {
+        "item": "machine_max:structural_component_1"
+      },
+      "count": 2 // 结构件：管壁与挂架，外露于车顶
+    }
+  ],
+  "result": {
+    "count": 1
+  },
+  "time": 150
+}

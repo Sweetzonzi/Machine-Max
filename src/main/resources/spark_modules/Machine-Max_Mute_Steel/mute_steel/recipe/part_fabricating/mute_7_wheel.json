@@ -1,0 +1,29 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/recipe/part_fabricating_recipe.schema.json",
+  "type": "machine_max:part_fabricating", // 零件配方：产物由本文件名决定
+  // 四只一批，max_stack_size 为 4，因此一次造满一辆车；用量按批次书写，每只 1 / 2 / 4
+  "ingredients": [
+    {
+      "ingredient": {
+        "item": "machine_max:mechanic_component_1"
+      },
+      "count": 4 // 机械零件：轮毂、轴承与制动，每只 1 份
+    },
+    {
+      "ingredient": {
+        "item": "machine_max:structural_component_1"
+      },
+      "count": 8 // 结构件：轮辐与轮辋，每只 2 份
+    },
+    {
+      "ingredient": {
+        "item": "minecraft:dried_kelp"
+      },
+      "count": 16 // 干海带：胎面，每只 4 份，表尾最先磨掉
+    }
+  ],
+  "result": {
+    "count": 4
+  },
+  "time": 150
+}
