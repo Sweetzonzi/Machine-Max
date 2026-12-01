@@ -407,8 +407,8 @@ public final class BasicAiGameTest {
     public static void teamRulesSelectHostileAndKeepItOverNearerOtherRelations(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION, orient("""
-                [{"team":"mm_ai_test_blue","relation":"friendly"},
-                 {"team":"mm_ai_test_red","relation":"hostile"}]""")));
+                [{"type":"team","relation":"friendly","name":"mm_ai_test_blue"},
+                 {"type":"team","relation":"hostile","name":"mm_ai_test_red"}]""")));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         PlayerTeam blue = team(helper, BLUE_TEAM);
@@ -450,7 +450,7 @@ public final class BasicAiGameTest {
     public static void entityTypeTagRuleSelectsOnlyTaggedTypes(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"entity_type_tag\":\"minecraft:skeletons\",\"relation\":\"hostile\"}]")));
+                orient("[{\"type\":\"entity_type_tag\",\"relation\":\"hostile\",\"id\":\"minecraft:skeletons\"}]")));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Mob cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
@@ -479,8 +479,8 @@ public final class BasicAiGameTest {
     public static void anySelectorCoversEveryCandidateLeftAfterExceptions(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION, orient("""
-                [{"team":"mm_ai_test_blue","relation":"friendly"},
-                 {"any":true,"relation":"hostile"}]""")));
+                [{"type":"team","relation":"friendly","name":"mm_ai_test_blue"},
+                 {"type":"any","relation":"hostile"}]""")));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         PlayerTeam blue = team(helper, BLUE_TEAM);
@@ -512,7 +512,7 @@ public final class BasicAiGameTest {
     public static void hostilityEnemySkipsNearerPassiveMobs(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"hostility\":\"enemy\",\"relation\":\"hostile\"}]")));
+                orient("[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"enemy\"}]")));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Mob cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
@@ -541,7 +541,7 @@ public final class BasicAiGameTest {
     public static void hostilityPassiveSkipsNearerMonsters(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"hostility\":\"passive\",\"relation\":\"hostile\"}]")));
+                orient("[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"passive\"}]")));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Mob zombie = addMob(helper, EntityType.ZOMBIE, origin.add(2, 0, 0));
@@ -571,7 +571,7 @@ public final class BasicAiGameTest {
     public static void hostilityNeutralSkipsNearerPassiveAndMonsterMobs(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"hostility\":\"neutral\",\"relation\":\"hostile\"}]")));
+                orient("[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"neutral\"}]")));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Mob cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
@@ -603,11 +603,11 @@ public final class BasicAiGameTest {
     public static void sameModelTwoInstallsClassifyTheSameTargetIndependently(GameTestHelper helper) {
         registerProbeDefinitions();
         BasicAiSubsystemAttr typedFirst = withRules(PROBE_DEFINITION, orient("""
-                [{"entity_type":"minecraft:skeleton","relation":"neutral"},
-                 {"entity_type_tag":"minecraft:skeletons","relation":"hostile"}]"""));
+                [{"type":"entity_type","relation":"neutral","id":"minecraft:skeleton"},
+                 {"type":"entity_type_tag","relation":"hostile","id":"minecraft:skeletons"}]"""));
         BasicAiSubsystemAttr tagFirst = withRules(PROBE_DEFINITION, orient("""
-                [{"entity_type_tag":"minecraft:skeletons","relation":"hostile"},
-                 {"entity_type":"minecraft:skeleton","relation":"neutral"}]"""));
+                [{"type":"entity_type_tag","relation":"hostile","id":"minecraft:skeletons"},
+                 {"type":"entity_type","relation":"neutral","id":"minecraft:skeleton"}]"""));
         Fixture fixture = createFixture(helper, typedFirst, tagFirst);
         BasicAiSubsystem second = fixture.secondary();
         helper.assertTrue(second != null, "夹具应装上第二台 AI");
@@ -641,8 +641,8 @@ public final class BasicAiGameTest {
     public static void teamChangeWithoutReplacementClearsOutputOnTheNextAiTick(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(BURST_PROBE_DEFINITION, orient("""
-                [{"team":"mm_ai_test_red","relation":"hostile"},
-                 {"team":"mm_ai_test_blue","relation":"friendly"}]""")));
+                [{"type":"team","relation":"hostile","name":"mm_ai_test_red"},
+                 {"type":"team","relation":"friendly","name":"mm_ai_test_blue"}]""")));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         PlayerTeam blue = team(helper, BLUE_TEAM);
@@ -679,8 +679,8 @@ public final class BasicAiGameTest {
     public static void teamChangeWithReplacementRestartsBurstOnNextAiTick(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(BURST_PROBE_DEFINITION, orient("""
-                [{"team":"mm_ai_test_red","relation":"hostile"},
-                 {"team":"mm_ai_test_blue","relation":"friendly"}]""")));
+                [{"type":"team","relation":"hostile","name":"mm_ai_test_red"},
+                 {"type":"team","relation":"friendly","name":"mm_ai_test_blue"}]""")));
         BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
         helper.assertTrue(model.getBurstTicks() > 0,
                 "夹具型号 " + BURST_PROBE_DEFINITION + " 应配置点射节奏，否则本用例没有可断言的相位");
@@ -730,7 +730,7 @@ public final class BasicAiGameTest {
         registerProbeDefinitions();
         BasicAiSubsystemAttr legacy = withoutRules(PROBE_DEFINITION);
         BasicAiSubsystemAttr explicit = withRules(PROBE_DEFINITION,
-                orient("[{\"entity_type\":\"minecraft:player\",\"relation\":\"hostile\"}]"));
+                orient("[{\"type\":\"entity_type\",\"relation\":\"hostile\",\"id\":\"minecraft:player\"}]"));
         Fixture fixture = createFixture(helper, legacy, explicit);
         BasicAiSubsystem second = fixture.secondary();
         helper.assertTrue(second != null, "夹具应装上第二台 AI");
@@ -773,7 +773,7 @@ public final class BasicAiGameTest {
     public static void survivalPlayerStaysHostileWhenCreativeSwitchIsOff(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"entity_type\":\"minecraft:player\",\"relation\":\"hostile\"}]")));
+                orient("[{\"type\":\"entity_type\",\"relation\":\"hostile\",\"id\":\"minecraft:player\"}]")));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Player survivor = addPlayer(helper, GameType.SURVIVAL, origin.add(4, 0, 0));
@@ -802,7 +802,7 @@ public final class BasicAiGameTest {
     public static void unmatchedTargetStaysUnknownEvenWithCreativeSwitchOn(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"team\":\"mm_ai_test_red\",\"relation\":\"hostile\"}]")));
+                orient("[{\"type\":\"team\",\"relation\":\"hostile\",\"name\":\"mm_ai_test_red\"}]")));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Player creative = addPlayer(helper, GameType.CREATIVE, origin.add(3, 0, 0));
@@ -832,8 +832,8 @@ public final class BasicAiGameTest {
     public static void rulesDoNotBypassCandidateFilters(GameTestHelper helper) {
         registerProbeDefinitions();
         Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION, orient("""
-                [{"entity_type_tag":"minecraft:skeletons","relation":"hostile"},
-                 {"entity_type":"minecraft:player","relation":"hostile"}]""")));
+                [{"type":"entity_type_tag","relation":"hostile","id":"minecraft:skeletons"},
+                 {"type":"entity_type","relation":"hostile","id":"minecraft:player"}]""")));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Mob invisibleSkeleton = addMob(helper, EntityType.SKELETON, origin.add(3, 0, 0));

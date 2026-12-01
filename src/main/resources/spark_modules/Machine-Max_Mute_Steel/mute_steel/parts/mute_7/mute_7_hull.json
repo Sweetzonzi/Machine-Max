@@ -123,24 +123,29 @@
             "orient": {
               "target_relations": [
                 {
+                  "type": "entity_type",
                   "relation": "hostile",
-                  "entity_type": "minecraft:player"
+                  "id": "minecraft:player"
                 },
                 {
+                  "type": "entity_type",
                   "relation": "hostile",
-                  "entity_type": "minecraft:villager"
+                  "id": "minecraft:villager"
                 },
                 {
+                  "type": "entity_type",
                   "relation": "hostile",
-                  "entity_type": "minecraft:wandering_trader"
+                  "id": "minecraft:wandering_trader"
                 },
                 {
+                  "type": "entity_type",
                   "relation": "hostile",
-                  "entity_type": "minecraft:iron_golem"
+                  "id": "minecraft:iron_golem"
                 },
                 {
+                  "type": "hostility",
                   "relation": "hostile",
-                  "hostility": "enemy"
+                  "value": "enemy"
                 }
               ]
             },

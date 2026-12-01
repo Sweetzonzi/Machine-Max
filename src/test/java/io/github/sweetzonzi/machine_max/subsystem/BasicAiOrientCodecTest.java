@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.subsystem;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
@@ -28,7 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code basic_ai} 安装项 {@code orient.target_relations} 的编解码契约。
  *
  * <p>覆盖：旧安装项仍可读、空 {@code orient} 与空规则表往返不混淆、规则顺序与选择器往返保真、
- * 缺省/显式 null/错类型/未知字段/选择器数量/非法 ID 在完整安装项解码路径上被拒绝并带字段与行号。</p>
+ * 缺省/显式 null/错类型/未知字段/缺 {@code type} 或 {@code relation}/非法 ID 在完整安装项解码路径上被拒绝
+ * 并带字段与行号，以及规则按 {@code type} + {@code relation} + 参数平铺编码。</p>
  *
  * <p>型号使用 {@code machine_max_test:} 命名空间的探针，只在用例内注册、退出时移除，不依赖真实内容包；
  * 行为侧的「先写先命中」「同型号两台不同表」等由 {@code BasicAiGameTest} 覆盖。</p>
@@ -81,10 +83,10 @@ class BasicAiOrientCodecTest {
     void ruleTableRoundTripsWithOrderRelationsAndSelectors() {
         BasicAiSubsystemAttr attr = parseInstall(installJson("""
                 {"target_relations":[
-                  {"team":"blue","relation":"friendly"},
-                  {"team":"red","relation":"hostile"},
-                  {"entity_type":"minecraft:villager","relation":"neutral"},
-                  {"entity_type_tag":"minecraft:skeletons","relation":"hostile"}
+                  {"type":"team","relation":"friendly","name":"blue"},
+                  {"type":"team","relation":"hostile","name":"red"},
+                  {"type":"entity_type","relation":"neutral","id":"minecraft:villager"},
+                  {"type":"entity_type_tag","relation":"hostile","id":"minecraft:skeletons"}
                 ]}"""));
 
         List<TargetRelationRule> rules = attr.getOrient().targetRelations().orElseThrow();
@@ -106,6 +108,22 @@ class BasicAiOrientCodecTest {
     }
 
     @Test
+    void rulesEncodeAsFlatObjects() {
+        BasicAiSubsystemAttr attr = parseInstall(installJson("""
+                {"target_relations":[
+                  {"type":"team","relation":"friendly","name":"blue"},
+                  {"type":"any","relation":"hostile"}
+                ]}"""));
+
+        JsonObject rule = JsonParser.parseString(encodeInstall(attr)).getAsJsonObject()
+                .getAsJsonObject("orient").getAsJsonArray("target_relations").get(0).getAsJsonObject();
+
+        assertTrue(rule.has("type") && rule.has("relation") && rule.has("name"),
+                "type、relation 与参数应平铺在规则对象上：" + rule);
+        assertTrue(!rule.has("selector"), "规则不应再包一层 selector：" + rule);
+    }
+
+    @Test
     void emptyRuleTableSurvivesRoundTrip() {
         BasicAiSubsystemAttr attr = parseInstall(installJson("{\"target_relations\":[]}"));
 
@@ -121,9 +139,9 @@ class BasicAiOrientCodecTest {
     void anyAndHostilitySelectorsRoundTrip() {
         BasicAiSubsystemAttr attr = parseInstall(installJson("""
                 {"target_relations":[
-                  {"team":"blue","relation":"friendly"},
-                  {"hostility":"neutral","relation":"unknown"},
-                  {"any":true,"relation":"hostile"}
+                  {"type":"team","relation":"friendly","name":"blue"},
+                  {"type":"hostility","relation":"unknown","value":"neutral"},
+                  {"type":"any","relation":"hostile"}
                 ]}"""));
 
         List<TargetRelationRule> rules = attr.getOrient().targetRelations().orElseThrow();
@@ -143,9 +161,9 @@ class BasicAiOrientCodecTest {
     void hostilityAcceptsEveryDocumentedClassification() {
         BasicAiSubsystemAttr attr = parseInstall(installJson("""
                 {"target_relations":[
-                  {"hostility":"enemy","relation":"hostile"},
-                  {"hostility":"neutral","relation":"neutral"},
-                  {"hostility":"passive","relation":"friendly"}
+                  {"type":"hostility","relation":"hostile","value":"enemy"},
+                  {"type":"hostility","relation":"neutral","value":"neutral"},
+                  {"type":"hostility","relation":"friendly","value":"passive"}
                 ]}"""));
 
         List<TargetRelationRule> rules = attr.getOrient().targetRelations().orElseThrow();
@@ -168,29 +186,26 @@ class BasicAiOrientCodecTest {
             "{\"target_relations\":\"hostile\"}",
             "{\"unknown\":1}",
             "{\"target_relations\":[null]}",
-            "{\"target_relations\":[{\"team\":\"blue\"}]}",
             "{\"target_relations\":[{\"relation\":\"hostile\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"team\":\"red\",\"entity_type\":\"minecraft:villager\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"team\":\"red\",\"extra\":1}]}",
-            "{\"target_relations\":[{\"relation\":\"HOSTILE\",\"team\":\"red\"}]}",
-            "{\"target_relations\":[{\"relation\":1,\"team\":\"red\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"team\":null}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"team\":\"\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"team\":\"   \"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"entity_type\":\"villager\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"entity_type\":\"#minecraft:skeletons\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"entity_type\":\"minecraft:NotALowercaseId\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"entity_type_tag\":\"#minecraft:skeletons\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"entity_type_tag\":\"skeletons\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"any\":false}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"any\":\"true\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"any\":1}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"any\":null}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"any\":true,\"team\":\"red\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"hostility\":\"ENEMY\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"hostility\":\"monster\"}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"hostility\":null}]}",
-            "{\"target_relations\":[{\"relation\":\"hostile\",\"hostility\":\"enemy\",\"entity_type\":\"minecraft:zombie\"}]}"
+            "{\"target_relations\":[{\"type\":\"team\"}]}",
+            "{\"target_relations\":[{\"type\":\"nope\",\"relation\":\"hostile\"}]}",
+            "{\"target_relations\":[{\"type\":\"team\",\"relation\":\"hostile\"}]}",
+            "{\"target_relations\":[{\"type\":\"team\",\"relation\":\"hostile\",\"name\":null}]}",
+            "{\"target_relations\":[{\"type\":\"team\",\"relation\":\"hostile\",\"name\":\"\"}]}",
+            "{\"target_relations\":[{\"type\":\"team\",\"relation\":\"hostile\",\"name\":\"   \"}]}",
+            "{\"target_relations\":[{\"type\":\"entity_type\",\"relation\":\"hostile\"}]}",
+            "{\"target_relations\":[{\"type\":\"entity_type\",\"relation\":\"hostile\",\"id\":\"villager\"}]}",
+            "{\"target_relations\":[{\"type\":\"entity_type\",\"relation\":\"hostile\",\"id\":\"#minecraft:skeletons\"}]}",
+            "{\"target_relations\":[{\"type\":\"entity_type\",\"relation\":\"hostile\",\"id\":\"minecraft:NotALowercaseId\"}]}",
+            "{\"target_relations\":[{\"type\":\"entity_type_tag\",\"relation\":\"hostile\",\"id\":\"#minecraft:skeletons\"}]}",
+            "{\"target_relations\":[{\"type\":\"entity_type_tag\",\"relation\":\"hostile\",\"id\":\"skeletons\"}]}",
+            "{\"target_relations\":[{\"type\":\"hostility\",\"relation\":\"hostile\"}]}",
+            "{\"target_relations\":[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"ENEMY\"}]}",
+            "{\"target_relations\":[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"monster\"}]}",
+            "{\"target_relations\":[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":null}]}",
+            "{\"target_relations\":[{\"type\":\"team\",\"relation\":\"HOSTILE\",\"name\":\"red\"}]}",
+            "{\"target_relations\":[{\"type\":\"team\",\"relation\":1,\"name\":\"red\"}]}",
+            "{\"target_relations\":[{\"relation\":\"hostile\",\"selector\":{\"type\":\"team\",\"name\":\"red\"}}]}"
     })
     void malformedOrientIsRejected(String orientJson) {
         DataResult<AbstractSubsystemAttr> result = tryParseInstall(installJson(orientJson));
@@ -204,15 +219,15 @@ class BasicAiOrientCodecTest {
     void ruleErrorsCarryTheArrayIndexAndField() {
         DataResult<AbstractSubsystemAttr> result = tryParseInstall(installJson("""
                 {"target_relations":[
-                  {"relation":"hostile","team":"red"},
-                  {"relation":"hostile","entity_type":"villager"}
+                  {"type":"team","relation":"hostile","name":"red"},
+                  {"type":"entity_typ","relation":"hostile","id":"minecraft:zombie"}
                 ]}"""));
 
         String message = result.error().orElseThrow().message();
         assertTrue(message.contains("orient.target_relations[1]"),
                 "规则内错误应带数组下标，实际为：" + message);
         assertTrue(message.contains("entity_type"),
-                "规则内错误应指出失败字段，实际为：" + message);
+                "规则内错误应指出失败的类型名，实际为：" + message);
     }
 
     @Test
@@ -228,9 +243,9 @@ class BasicAiOrientCodecTest {
     void legalButAbsentIdsAndTeamNamesDecode() {
         BasicAiSubsystemAttr attr = parseInstall(installJson("""
                 {"target_relations":[
-                  {"team":"mm_absent_team","relation":"friendly"},
-                  {"entity_type":"machine_max_test:absent_mob","relation":"hostile"},
-                  {"entity_type_tag":"machine_max_test:absent_tag","relation":"hostile"}
+                  {"type":"team","relation":"friendly","name":"mm_absent_team"},
+                  {"type":"entity_type","relation":"hostile","id":"machine_max_test:absent_mob"},
+                  {"type":"entity_type_tag","relation":"hostile","id":"machine_max_test:absent_tag"}
                 ]}"""));
 
         List<TargetRelationRule> rules = attr.getOrient().targetRelations().orElseThrow();
@@ -244,8 +259,8 @@ class BasicAiOrientCodecTest {
     void explicitUnknownRuleStaysAheadOfLaterRules() {
         BasicAiSubsystemAttr attr = parseInstall(installJson("""
                 {"target_relations":[
-                  {"team":"blue","relation":"unknown"},
-                  {"team":"blue","relation":"hostile"}
+                  {"type":"team","relation":"unknown","name":"blue"},
+                  {"type":"team","relation":"hostile","name":"blue"}
                 ]}"""));
 
         List<TargetRelationRule> rules = attr.getOrient().targetRelations().orElseThrow();

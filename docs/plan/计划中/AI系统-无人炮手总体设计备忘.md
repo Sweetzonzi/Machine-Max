@@ -186,8 +186,8 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
   "definition": "machine_max:basic_ai_gunner",
   "orient": {
     "target_relations": [
-      { "team": "blue", "relation": "friendly" },
-      { "team": "red", "relation": "hostile" }
+      { "type": "team", "relation": "friendly", "name": "blue" },
+      { "type": "team", "relation": "hostile", "name": "red" }
     ]
   },
   "aim_outputs": {
@@ -196,7 +196,7 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
 }
 ```
 
-上两段的字段形状即当前实现：型号用 `observe` / `decide.engage_range` / `decide.fire_allocation`，安装用 `orient.target_relations` 与 `aim_outputs`。`decide` 整块可缺省，此时发现即可开火且持续射击；`engage_range` 自身缺省（或写 0）时等于 `observe.scan_range`。`orient` 整块可缺省，缺省即旧 PvE 判别；写了 `target_relations` 就按数组顺序逐条匹配、第一条命中即决定关系，未命中按未知处理，空数组表示不选择任何目标。一条规则的选择器除上面示例的 `team` 外，还可以是 `entity_type`、`entity_type_tag`、`any`（任意活物，只写 `true`）或 `hostility`（`enemy` / `neutral` / `passive`，按原版 `Enemy` 与 `NeutralMob` 代码标记分类）。要「打所有怪、不碰被动生物」，把 `{ "hostility": "passive", "relation": "unknown" }` 写在 `{ "any": true, "relation": "hostile" }` 前面即可。
+上两段的字段形状即当前实现：型号用 `observe` / `decide.engage_range` / `decide.fire_allocation`，安装用 `orient.target_relations` 与 `aim_outputs`。`decide` 整块可缺省，此时发现即可开火且持续射击；`engage_range` 自身缺省（或写 0）时等于 `observe.scan_range`。`orient` 整块可缺省，缺省即旧 PvE 判别；写了 `target_relations` 就按数组顺序逐条匹配、第一条命中即决定关系，未命中按未知处理，空数组表示不选择任何目标。每条规则是一个平铺对象：`type` 决定按哪一项匹配，`relation` 给出命中后的关系，该类型自己的参数写在同一层。`type` 取 `team`（`name`）、`entity_type`（`id`）、`entity_type_tag`（`id`）、`any`（无参数）或 `hostility`（`value` 取 `enemy` / `neutral` / `passive`，按原版 `Enemy` 与 `NeutralMob` 代码标记分类），与伤害修改器的条件对象同一种判别写法。要「打所有怪、不碰被动生物」，把 `{ "type": "hostility", "relation": "unknown", "value": "passive" }` 写在 `{ "type": "any", "relation": "hostile" }` 前面即可。
 
 ## 七、交战策略与火控
 
