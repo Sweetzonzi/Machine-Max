@@ -42,12 +42,16 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class CarControlFeedbackGameTest {
     private static final int TIMEOUT = 600;
 
-    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
+    // part_foundation 只有 5×3×5，而整车碰撞盒约 5.25×6.75×3.6：车头车尾会穿出侧墙，车顶会顶到
+    // 屏障顶盖（不带 skyAccess 时放在 maxY）。整车用例统一改在加宽的 vehicle_platform 上、且不围顶盖。
+    @GameTest(template = "vehicle_platform", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT,
+            skyAccess = true)
     public static void ae86PublishesCabinFeedback(GameTestHelper helper) {
         checkCabinFeedback(helper, "ae86");
     }
 
-    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
+    @GameTest(template = "vehicle_platform", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT,
+            skyAccess = true)
     public static void ae86atPublishesCabinFeedback(GameTestHelper helper) {
         checkCabinFeedback(helper, "ae86at");
     }
@@ -55,7 +59,10 @@ public final class CarControlFeedbackGameTest {
     private static void checkCabinFeedback(GameTestHelper helper, String name) {
         var template = MMDynamicRes.TEMPLATES.get(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, name));
         if (template == null) { helper.fail("Missing template: " + name); return; }
-        var anchor = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(4, 2, 4)));
+        // vehicle_platform 是 15×3×15 的石砖地台，结构块在地台下方一格：测试坐标的 y+1 才是地台顶面。
+        // 锚点取台面正中、再抬高半格——整车碰撞 AABB 比放置锚点低约 0.2（碰撞边距/悬挂静置量），
+        // 贴着台面生成会埋进石砖里，物理求解器挤出时的冲量足以把车架和悬挂直接打碎。
+        var anchor = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(7, 2, 7))).add(0, 0.5, 0);
         var vehicle = new VehiclePlacementService(helper.getLevel(), template)
                 .instantiateAndAdd(PartRestoreMode.FULL_STATE, anchor, new Quaternion(), true);
         if (vehicle == null) { helper.fail("Could not place " + name); return; }
@@ -79,9 +86,17 @@ public final class CarControlFeedbackGameTest {
                     player.setPos(anchor.x, anchor.y, anchor.z);
                     driver.setPassenger(player);
                     helper.assertTrue(player.getVehicle() == driver.getSubPart().getEntity(), "Driver must be seated");
+                    // 这条契约只核对驾驶输入到踏板/转向反馈这一层，不需要车真的开起来；断开动力源，
+                    // 车不会在等待断言的这段时间里开出地台，反馈仍照常按输入变化。
+                    vehicle.getSubsystemController().getAllSubsystems().stream()
+                            .filter(EngineSubsystem.class::isInstance)
+                            .forEach(engine -> engine.setActive(false));
                     driver.setMoveInputSignal(new byte[]{0, 0, 100, 0, -60, 0}, new byte[6]);
                 })
                 .thenWaitUntil(() -> {
+                    // 客户端每 tick 重发移动输入；结构变化（零件被击落）会清空控制器的输入槽，
+                    // 只发一次的话这一轮之后就再也收不到驾驶输入。这里按同一条管线重发。
+                    driver.setMoveInputSignal(new byte[]{0, 0, 100, 0, -60, 0}, new byte[6]);
                     double globalThrottle = molang.globalGet("throttle");
                     double localThrottle = molang.localGet("throttle");
                     helper.assertTrue(Math.abs(globalThrottle - 1.0) < 0.02 && Math.abs(localThrottle - 1.0) < 0.02,
@@ -89,7 +104,10 @@ public final class CarControlFeedbackGameTest {
                                     + ", controller=" + controller.actualThrottle
                                     + ", buses=" + vehicle.getSubsystemController().getSignalStorage().get("throttle")
                                     + "/" + part.getSignalStorage().get("throttle")
-                                    + ", loaded=" + vehicle.inLoadedChunk + ", active=" + controller.isActive());
+                                    + ", loaded=" + vehicle.inLoadedChunk + ", active=" + controller.isActive()
+                                    + ", partDestroyed=" + part.isDestroyed()
+                                    + ", progress=" + ((RegularPart) part).getAssemblingProgress()
+                                    + ", occupied=" + driver.occupied);
                     helper.assertTrue(Math.abs(molang.globalGet("steering") + 0.6) < 0.02
                                     && Math.abs(molang.localGet("steering") + 0.6) < 0.02,
                             "Signed steering must reach the local and global MoLang queries");

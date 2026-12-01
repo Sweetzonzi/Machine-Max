@@ -136,9 +136,11 @@ public final class WarheadImpactGameTest {
         });
 
         helper.startSequence()
-                // 部件入世由主线程任务排进来，等到刚体真的在物理世界里再给速度
-                .thenWaitUntil(() -> helper.assertTrue(part.rootSubPart.body.isInWorld(),
-                        "部件应已进入物理世界；当前 " + diagnostics(part, warhead)))
+                // 部件入世由主线程任务排进来，等到刚体真的在物理世界里、并且已解除地形等待的钉住
+                // （平动系数归零期间设进去的速度会被随后的解除清掉）再给速度
+                .thenWaitUntil(() -> helper.assertTrue(part.rootSubPart.body.isInWorld()
+                                && part.rootSubPart.body.getLinearFactor(new Vector3f()).lengthSquared() > 0f,
+                        "部件应已进入物理世界并解除地形等待；当前 " + diagnostics(part, warhead)))
                 // 高度不可靠（模板地板的位置由结构决定），直接用速度构造一次撞击：
                 // 相对速度是碰撞回调唯一读的量，10 m/s 稳过 4 m/s 的撞击门
                 .thenExecute(() -> part.rootSubPart.getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {

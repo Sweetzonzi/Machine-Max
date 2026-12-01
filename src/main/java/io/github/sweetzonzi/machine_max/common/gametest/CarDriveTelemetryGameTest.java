@@ -32,11 +32,14 @@ public final class CarDriveTelemetryGameTest {
      *
      * @param helper 用于定位场地、安排后续检查及报告断言的测试助手
      */
-    @GameTest(template = "part_foundation", batch = "mmCarDriveTelemetry", timeoutTicks = TIMEOUT)
+    // 整车比 5×5 的 part_foundation 还长，且不带 skyAccess 时屏障顶盖会压在车身上；
+    // 统一放到加宽的 vehicle_platform 上，台面中心、抬高半格避免生成时埋进石砖。
+    @GameTest(template = "vehicle_platform", batch = "mmCarDriveTelemetry", timeoutTicks = TIMEOUT,
+            skyAccess = true)
     public static void recordsSolvedWheelLoads(GameTestHelper helper) {
         var template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("machine_max:senna_gtr"));
         if (template == null) { helper.fail("Missing road car template"); return; }
-        Vec3 anchor = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(4, 2, 4)));
+        Vec3 anchor = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(7, 2, 7))).add(0, 0.5, 0);
         var vehicle = new VehiclePlacementService(helper.getLevel(), template)
                 .instantiateAndAdd(PartRestoreMode.FULL_STATE, anchor, new Quaternion(), true);
         if (vehicle == null) { helper.fail("Could not place the road car"); return; }

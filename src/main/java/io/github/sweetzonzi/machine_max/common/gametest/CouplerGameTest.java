@@ -371,13 +371,12 @@ public final class CouplerGameTest {
         var prepared = new java.util.concurrent.CompletableFuture<Void>();
         var sampled = new java.util.concurrent.CompletableFuture<Void>();
         helper.startSequence()
-                .thenIdle(2)
-                .thenExecute(() -> {
-                    helper.assertTrue(fixture.hull().getRootSubPart().body.isInWorld()
-                                    && fixture.door().getRootSubPart().body.isInWorld(),
-                            "两个部件的刚体都应已入世");
-                    prepareInPhysics(fixture, prepared, true);
-                })
+                // 入世任务排在物理线程上，与 GameTest 的 tick 不同步：固定空转 2 tick 在物理线程被
+                // 拖慢时可能一次都没轮到。等到两个刚体真的在物理世界里再摆门。
+                .thenWaitUntil(() -> helper.assertTrue(fixture.hull().getRootSubPart().body.isInWorld()
+                                && fixture.door().getRootSubPart().body.isInWorld(),
+                        "两个部件的刚体都应已入世"))
+                .thenExecute(() -> prepareInPhysics(fixture, prepared, true))
                 .thenWaitUntil(() -> helper.assertTrue(prepared.isDone(), "等待门摆回关闭位"))
                 .thenExecute(() -> sampleInPhysics(fixture, sampled))
                 .thenWaitUntil(() -> helper.assertTrue(sampled.isDone(), "等待物理采样"))
