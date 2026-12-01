@@ -70,7 +70,7 @@ public final boolean hasPresentationValue(String name) {
 
 1. `VehicleCore#prePhysicsTick` 先推进子系统，再推进 Part 动画。车控完成本步控制计算后提供表现样本；若主线程也要消费同一组量，物理线程冻结一次不可变样本并整体发布。查询不从主线程临时拼读 `moveInput` 和若干可变控制字段，也不触碰 native 刚体。明确初始、离座、停用和恢复后的样本有效性。
 2. `MovementInputPayload` 只把输入转发给当时在场的客户端，不能据此认定晚加入者已有平滑控制量。先验证驾驶者、旁观者、晚加入以及重新活跃的载具。若远端无法重建正在使用的读数，AE86 迁移前只为缺失的字段接入现有子系统同步：物理步发布、服务端主线程写同步值、纳入登录／激活全量及增量，客户端按已有边界应用。远端样本只服务表现，不参与驾驶控制；驾驶者保留本端响应，远端不以“本地没有输入”覆盖已收到的权威样本。尚无样本时走 §2 的缺省，不把空样本当作已确认回中。若涉及同步字段布局，核对协议版本与兼容策略。
-3. 查询本身不产生同步。`HudMolangContext` 读 `HudPartSnapshot`，不是 Part 动画上下文；本期保持 HUD 的既有读取契约，不自动添加新绑定。服务端条件即使使用同名绑定，也只读本端可用状态，不能依赖客户端表现样本。
+3. 查询本身不产生同步。HUD 与 Part 动画、粒子共用同一套查询：`HudMolangContext` 的 `local.subsystem_*`、`local.subsystem_value` 与 `local.has_subsystem_value` 在求值时刻由宿主子系统反查零件、按名现查实例；`HudPartSnapshot` 只收根耐久、连接点枢轴、两侧信号存储与装配体 HP／能源。服务端条件即使使用同名绑定，也只读本端可用状态，不能依赖客户端表现样本。
 
 ## 4. 跨 Part 共享与信号输出
 
@@ -92,7 +92,7 @@ public final boolean hasPresentationValue(String name) {
 | --- | --- | --- |
 | P1：查询契约 | `AbstractSubsystem`、`MechMolangContext`、查询回归测试 | 一个覆写入口、两个只读绑定；本件可跨 SubPart，不串同名 Part 实例，缺值与有效零可区分。 |
 | P2：首批读数 | `CarControllerSubsystem`、`AbstractGroundControllerSubsystem`、`EngineSubsystem`、`MotorSubsystem`；需要时复用 `SubsystemController` 的同步边界 | 按 §3 固定数值语义，证明读取与输出线路无关。若实测有远端缺样本且无法重建，先补齐再交付 P3。 |
-| P3：迁移与说明 | 第一方 `ae86.animation.json`、`content-check.gradle`、Wiki「5.10 Molang 表达式」 | 只迁 AE86 共用动画集的方向盘与两块踏板；普通和全地形底盘均受检。保留正式车型的输出配置和默认频道，不迁 HUD。 |
+| P3：迁移与说明 | 第一方 `ae86.animation.json`、`content-check.gradle`、Wiki「5.10 Molang 表达式」 | 只迁 AE86 共用动画集的方向盘与两块踏板；普通和全地形底盘均受检。保留正式车型的输出配置和默认频道；HUD 页面按 AUI 文档现读，第一方仪表不改写。 |
 
 保留 AE86 的骨骼、轴向和倍率：方向盘取 `steering * 225`，踏板取 `-1.0 * 对应读数`。证明直读不依赖频道时，测试配置将 `steering_outputs`、`throttle_outputs`、`brake_outputs` 显式置为 `{}`；省略字段会触发 Codec 的默认目标，不算无频道测试。兼容性用保留配置另测。以后若要收缩默认输出或第一方的个别接线，应先盘点直接读取这些键或接收其信号的地方，不能只检查刚迁移的一份动画。
 
@@ -125,6 +125,8 @@ public final boolean hasPresentationValue(String name) {
 | --- | --- | --- |
 | 查询契约 | `AbstractSubsystem#readPresentationValue`、`#getPresentationValue`、`#hasPresentationValue` | 一个 `protected` 覆写入口按字段名分派，两个 `final` 包装器负责有限值折叠与有效性判定 |
 | 绑定 | `MechMolangContext#localSubsystemValue`、`#localHasSubsystemValue` | `@QueryBinding` 两个字符串参数，返回 `0.0`／`1.0`；每次都按 `findSubsystem` 现查 |
+| HUD 绑定 | `HudMolangContext#local_subsystem_*`、`#local_subsystem_value`、`#local_has_subsystem_value` | 与动画侧同名同口径：宿主子系统反查零件后按名现查，不读 `HudPartSnapshot` |
+| HUD 快照收缩 | `HudPartSnapshot#capture` | 只留根耐久、连接点枢轴、两侧信号存储与装配体 HP／能源；五项子系统读数不进快照 |
 | 车控样本 | `AbstractGroundControllerSubsystem` 的 `ControlSample` 与 `presentationSample` | 物理步末冻结一份样本整体发布；`CarControllerSubsystem` 把 `steering`／`throttle`／`brake` 映射到它 |
 | 动力读数 | `EngineSubsystem#readPresentationValue`、`MotorSubsystem#readPresentationValue` | 两者都公开 `rpm`（由已有同步转速换算成每分钟转数并取绝对值）与 `load`（本步施加的油门开度，物理线程发布快照） |
 | 档位读数 | `GearboxSubsystem#readPresentationValue` | `gear` 把同步档位换算成序号：负数倒挡、0 空挡、正数前进挡，与 `gearNames` 同源；动力通路另由 `isDrivelineEngaged()` 判定，比率 0 的挡位不折算输出转速，而是断开动力源与下游 |
@@ -141,6 +143,7 @@ public final boolean hasPresentationValue(String name) {
 3. **双引号实参单独拦截。** 实测给这两个绑定的字符串实参写双引号时，整条表达式静默求值为 `0`（Spark-Core 编译器只认单引号实参）。这属于同一类「查询恒为 0、没有日志」，因此内容检查把它判成错误，Wiki 也写明。
 4. **「无频道」证明方式。** 计划里写的显式 `{}` 配置需要临时改内容包，属于人工验收项；自动化用例改为固定「直读与输出线路无关」本身：新用例的零件没有任何输出目标，读数依旧成立。
 5. **旁观端的读数来源（源码结论，未做实机）。** 样本在两端各自按本端物理步生成：车控的驾驶输入由 `MovementInputPayload.serverHandler` 在投递时广播给同维度的全部客户端，客户端收到后写入同一张控制输入表，再按本端物理步复算平滑量。晚加入者因此在一个单程内拿到同一份输入，而不是一份空样本。这条只经源码与既有链路推断，多人实机仍待验收（§8.3）。
+6. **HUD 的子系统读数在求值时刻现查。** `HudPartSnapshot` 按客户端 tick 为每个子系统摊平五个键，HUD 侧的绑定读那份快照：新增字段要在客户端复制一份词表，且存在性与开关读数晚一个 tick。这五项改为「宿主子系统 → 零件 → 按名现查」后，HUD 与动画读同一份实现，新字段自动对 HUD 可见；同步值在客户端 tick 内不变，现查与快照读到同一个值，物理线程按步发布的表现读数现查更鲜。前提是求值都在客户端主线程或渲染线程上——`HudRuntimeElement` 的 `ThreadLocal` 上下文与 `pinFrame()` 让同一轮求值共用一份输入，`frame` 本身仍是 `volatile` 的不可变快照。冻结帧语义因此只覆盖仍留在快照里的字段。
 
 ### 8.3 验证结果
 

@@ -8,6 +8,7 @@ import cn.solarmoon.spark_core.molang.runtime.value.ObjectProperty;
 import cn.solarmoon.spark_core.molang.runtime.value.Value;
 import com.mojang.datafixers.util.Pair;
 import io.github.sweetzonzi.machine_max.client.input.SeatSwitchClient;
+import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import net.minecraft.network.chat.Component;
 
@@ -319,6 +320,36 @@ public class HudMolangContext extends SparkMolangContext<HudRuntimeElement> {
         return frame.vehicle().mapVisible() ? 1 : 0;
     }
 
+    /**
+     * 宿主 HUD 所在的部件，求值时刻现取。
+     * <p>
+     * HUD 宿主恒为子系统（座位、视点、武器控制器），由它反查所在零件；宿主不是子系统或尚未挂上
+     * 零件时返回 {@code null}，调用方按「没有本件」处理。子系统归属的零件在实例存续期间不变，
+     * 因此每个绑定各取一次不会读到半新半旧的一对。
+     *
+     * @return 宿主零件；没有宿主时为 {@code null}
+     */
+    private AbstractPart<?> part() {
+        HudRuntimeElement entity = getEntity();
+        if (entity == null || !(entity.host() instanceof AbstractSubsystem subsystem)) return null;
+        return subsystem.getSubPart().part;
+    }
+
+    /**
+     * 在宿主零件内按名现查一个子系统实例。
+     * <p>
+     * 查找口径与动画、粒子的 {@code MechMolangContext} 相同：走 {@code AbstractPart#findSubsystem}，
+     * 可命中本件任一子零件上的实例，但不跨零件。名字在本件内唯一，取不到的两种原因（零件不存在、
+     * 名字写错）都折成 {@code null}，不写日志。
+     *
+     * @param name 完整子系统实例键，例如 {@code subsystem.machine_max.engine}
+     * @return 现查到的实例；不存在时为 {@code null}
+     */
+    private AbstractSubsystem subsystem(String name) {
+        AbstractPart<?> part = part();
+        return part == null ? null : part.findSubsystem(name);
+    }
+
     @QueryBinding(value = "durability", namespace = "local")
     public double local_durability() {
         return frame.part().number("local.durability");
@@ -341,27 +372,68 @@ public class HudMolangContext extends SparkMolangContext<HudRuntimeElement> {
 
     @QueryBinding(value = "has_subsystem", namespace = "local")
     public double local_has_subsystem(String name) {
-        return frame.part().number("local.has_subsystem:" + name);
+        return subsystem(name) != null ? 1.0 : 0.0;
     }
 
     @QueryBinding(value = "subsystem_durability", namespace = "local")
     public double local_subsystem_durability(String name) {
-        return frame.part().number("local.subsystem_durability:" + name);
+        AbstractSubsystem sub = subsystem(name);
+        return sub != null ? sub.getDurability() : 0.0;
     }
 
     @QueryBinding(value = "subsystem_max_durability", namespace = "local")
     public double local_subsystem_max_durability(String name) {
-        return frame.part().number("local.subsystem_max_durability:" + name);
+        AbstractSubsystem sub = subsystem(name);
+        return sub != null ? sub.getMaxDurability() : 0.0;
     }
 
     @QueryBinding(value = "subsystem_active", namespace = "local")
     public double local_subsystem_active(String name) {
-        return frame.part().number("local.subsystem_active:" + name);
+        AbstractSubsystem sub = subsystem(name);
+        return sub != null && sub.isActive() ? 1.0 : 0.0;
     }
 
     @QueryBinding(value = "subsystem_destroyed", namespace = "local")
     public double local_subsystem_destroyed(String name) {
-        return frame.part().number("local.subsystem_destroyed:" + name);
+        AbstractSubsystem sub = subsystem(name);
+        return sub != null && sub.isDestroyed() ? 1.0 : 0.0;
+    }
+
+    /**
+     * {@code local.subsystem_value(name, field)} —— 按本件实例名与字段名读一个表现数值。
+     * <p>
+     * 字段词表与语义由子系统自己的 {@link AbstractSubsystem#readPresentationValue(String)} 定义，
+     * 与动画、粒子、交互区使用的 {@code MechMolangContext#localSubsystemValue} 是同一份实现：
+     * 车控三项、引擎与电动机的转速负载、变速箱档位在两侧的同名查询里读数相同。HUD 不复制词表，
+     * 新增字段无需改客户端。
+     * <p>
+     * 缺实例、字段不支持或读数非有限时返回 {@code 0.0}；需要区分「零」与「没读数」时用
+     * {@link #local_has_subsystem_value(String, String)}。
+     *
+     * @param name  当前变体中的完整子系统实例键，例如 {@code subsystem.machine_max.engine}
+     * @param field 精确小写字段键，区分大小写
+     * @return 读数；没有可用读数时为 {@code 0.0}
+     */
+    @QueryBinding(value = "subsystem_value", namespace = "local")
+    public double local_subsystem_value(String name, String field) {
+        AbstractSubsystem sub = subsystem(name);
+        return sub != null ? sub.getPresentationValue(field) : 0.0;
+    }
+
+    /**
+     * {@code local.has_subsystem_value(name, field)} —— 本端此刻有没有这个字段的可用读数。
+     * <p>
+     * 判据是「本端当前有读数」，不是「类型声明了这个字段」：方向盘回中一类合法的零同样算有读数。
+     * 取值为 {@code 1.0}／{@code 0.0}，可直接作三元条件。
+     *
+     * @param name  完整子系统实例键，语义见 {@link #local_subsystem_value(String, String)}
+     * @param field 精确小写字段键，区分大小写
+     * @return 有读数时 {@code 1.0}，否则 {@code 0.0}
+     */
+    @QueryBinding(value = "has_subsystem_value", namespace = "local")
+    public double local_has_subsystem_value(String name, String field) {
+        AbstractSubsystem sub = subsystem(name);
+        return sub != null && sub.hasPresentationValue(field) ? 1.0 : 0.0;
     }
 
     @QueryBinding(value = "connector_offset", namespace = "local")

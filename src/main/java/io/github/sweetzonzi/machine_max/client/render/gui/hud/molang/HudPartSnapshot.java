@@ -1,7 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.render.gui.hud.molang;
 
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 
@@ -20,6 +19,17 @@ public record HudPartSnapshot(Map<String, Double> numbers, Map<String, String> s
     public double number(String key) { return numbers.getOrDefault(key, 0.0); }
     public String string(String key) { return strings.get(key); }
 
+    /**
+     * 在客户端 tick 采样一份发布值。
+     * <p>
+     * 只收跨 tick 才有意义、且按 tick 采样已经足够的值：宿主部件的根耐久、全部连接点的在位与枢轴、
+     * 两侧信号存储、装配体 HP 与能源。子系统读数（在位、耐久、开关、损毁、表现读数）**不进这里**，
+     * 由 {@link HudMolangContext} 在求值时刻按名字向宿主部件现查——存在性与读数因此不会晚一个 tick，
+     * 也不会因为沿用 {@code frame} 里那份旧快照而与同一帧的其它读数错位。
+     *
+     * @param part 采样对象；为 {@code null} 时返回 {@link #EMPTY}
+     * @return 不可变发布值，键为下划线字段名
+     */
     public static HudPartSnapshot capture(AbstractPart<?> part) {
         if (part == null) return EMPTY;
         Map<String, Double> n = new HashMap<>();
@@ -30,7 +40,7 @@ public record HudPartSnapshot(Map<String, Double> numbers, Map<String, String> s
             n.put("local.max_durability", (double) root.getMaxDurability());
             n.put("local.is_destroyed", root.isDestroyed() ? 1.0 : 0.0);
         }
-        // 名称在 Part 内唯一，逐子零件遍历即可覆盖全部连接点与子系统，无需另一张按名索引
+        // 名称在 Part 内唯一，逐子零件遍历即可覆盖全部连接点，无需另一张按名索引
         for (SubPart subPart : part.getSubParts().values()) {
             for (AbstractConnector connector : subPart.connectors.values()) {
                 String key = connector.getName();
@@ -39,14 +49,6 @@ public record HudPartSnapshot(Map<String, Double> numbers, Map<String, String> s
                     n.put("local.connector_offset:" + key + ":" + axis, (double) connector.getPivotOffset().get(axis));
                     n.put("local.connector_rotation:" + key + ":" + axis, (double) connector.getPivotRotation().get(axis));
                 }
-            }
-            for (AbstractSubsystem subsystem : subPart.ownSubsystems()) {
-                String key = subsystem.getName();
-                n.put("local.has_subsystem:" + key, 1.0);
-                n.put("local.subsystem_durability:" + key, (double) subsystem.getDurability());
-                n.put("local.subsystem_max_durability:" + key, (double) subsystem.getMaxDurability());
-                n.put("local.subsystem_active:" + key, subsystem.isActive() ? 1.0 : 0.0);
-                n.put("local.subsystem_destroyed:" + key, subsystem.isDestroyed() ? 1.0 : 0.0);
             }
         }
         signals("local.get:", part.getSignalStorage(), n, s);

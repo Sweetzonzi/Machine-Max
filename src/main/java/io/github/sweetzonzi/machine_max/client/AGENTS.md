@@ -99,6 +99,7 @@ client/
 - **输入管线**：RawInputHandler → KeyBinding → 网络载荷 → 服务端信号系统。客户端要释放输出时分两档：`CameraController` 换视点/换主武器控制器只用 `clearViewSignals()`（扳机与油门还按着），离座与换世界才用 `clearInputSignals()`；用错档会让"按住"只在本端消失，服务端继续开火，那几发就成了"投射物飞出去、本端没有声音与炮口特效"。
 - **VisualEffectHelper**（位于 `common/visual/VisualEffectHelper.java`）：存储客户端只渲染对象（附着点、包围盒、投射）。
 - **3D HUD**：使用 `Hud3DRenderer` 配合自定义姿态栈和顶点消费者。
+- **HUD 的取值分工**：跨 tick 采样已足够的值走 `HudPartSnapshot`——宿主根耐久、连接点枢轴、两侧信号存储、装配体 HP 与能源，由 `CustomHud#tick` 每客户端 tick 采一次再发布；子系统读数（在位、耐久、开关、损毁与 `local.subsystem_value`）由 `HudMolangContext` 在求值时刻按名现查宿主零件。新增子系统字段只需在子系统里覆写 `readPresentationValue`，客户端没有第二份词表要对齐。
 - **后处理的世界深度只在 `AFTER_LEVEL` 有效**：更晚读主目标深度，无光影会话下拿到的是被抹平的远平面、光影会话下却看似正常。硬约束、会静默出错的点与诊断配方见 `render/post/AGENTS.md`。
 
 ## 反模式

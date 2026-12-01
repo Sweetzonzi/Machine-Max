@@ -72,6 +72,28 @@ class HudMolangContextTest {
         assertNotSame(a, CompletableFuture.supplyAsync(first::getMolangContext).join());
     }
 
+    @Test void subsystemReadingsAreQueriedLiveInsteadOfFromTheSnapshot() {
+        var element = new HudRuntimeElement(null, element());
+        // 快照里留着子系统键也不再被读取：五项一律向宿主部件现查，没有宿主时一律给 0。
+        // 根耐久仍来自快照，用来固定「哪些字段走快照」这一分工。
+        element.publish(new HudPartSnapshot(Map.of(
+                "local.durability", 12.5,
+                "local.has_subsystem:subsystem.machine_max.engine", 1.0,
+                "local.subsystem_durability:subsystem.machine_max.engine", 40.0,
+                "local.subsystem_active:subsystem.machine_max.engine", 1.0,
+                "local.subsystem_destroyed:subsystem.machine_max.engine", 1.0), Map.of()),
+                HudWeaponSnapshot.EMPTY, true);
+        var context = element.getMolangContext();
+        assertEquals(12.5, number("local.durability", context));
+        assertEquals(0, number("local.has_subsystem('subsystem.machine_max.engine')", context));
+        assertEquals(0, number("local.subsystem_durability('subsystem.machine_max.engine')", context));
+        assertEquals(0, number("local.subsystem_max_durability('subsystem.machine_max.engine')", context));
+        assertEquals(0, number("local.subsystem_active('subsystem.machine_max.engine')", context));
+        assertEquals(0, number("local.subsystem_destroyed('subsystem.machine_max.engine')", context));
+        assertEquals(0, number("local.subsystem_value('subsystem.machine_max.engine', 'rpm')", context));
+        assertEquals(0, number("local.has_subsystem_value('subsystem.machine_max.engine', 'rpm')", context));
+    }
+
     @Test void ammoOptionCapacityDistinguishesFiniteAndInfiniteSupply() {
         var finite = snapshot(List.of()).ammoOptions().getFirst();
         var infiniteBelt = new AmmoBelt(null, "", List.of(

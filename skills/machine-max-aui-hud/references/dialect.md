@@ -175,12 +175,19 @@ weapon.bdc_hold_rad(distance) 接收距离（米），返回标准弹道抬角�
 | hud.current_zoom | 当前缩放倍率 |
 | hud.screen_width / hud.screen_height | 屏幕尺寸读数；不要直接当作页面 CSS 像素 |
 | local.durability / local.max_durability / local.is_destroyed | 宿主 Part 根部位的耐久、最大耐久、是否损毁 |
+| local.has_subsystem('subsystem.machine_max.engine') | 宿主 Part 内有没有这个子系统实例，1 或 0 |
+| local.subsystem_durability(...) / local.subsystem_max_durability(...) | 该实例的耐久 / 耐久上限 |
+| local.subsystem_active(...) / local.subsystem_destroyed(...) | 该实例是否启用 / 是否损毁，各为 1 或 0 |
+| local.subsystem_value(name, field) | 该实例公开的表现读数，如引擎 `rpm`、`load`、变速箱 `gear`、车控 `steering` |
+| local.has_subsystem_value(name, field) | 本端此刻有没有这个字段的可用读数，1 或 0 |
 | global.hp / global.max_hp | 所属装配体的生命值 / 最大生命值 |
 | global.energy / global.max_energy | 所属装配体的能源 / 能源容量 |
 | local.get('name') / global.get('name') | 读取 Part / 装配体已提供的数值变量 |
 | local.get_str('name') / global.get_str('name') | 读取对应的字符串变量 |
 
 name 必须是目标内容包和运行环境实际提供的变量名。这些接口不用于查询任意对象字段；一个未提供的变量得到 0 或空文字，不代表所需数据已经接通。
+
+子系统查询的实例名是完整名字键（`subsystem.<命名空间>.<名字>`，与装配 HUD、连接点提示里显示的名字是同一个键），实参一律用单引号。这些查询在求值时刻向宿主 Part 现查，不读每 tick 采样的一份快照，因此存在性、耐久、开关与表现读数都和同一帧的其它查询同源；查不到只可能是「本件没有这个实例」或「名字写错」，两者都静默给 0，用 `local.has_subsystem` 区分。子系统在别的 Part 上时查不到，普通 `local.*` 查询不能用来遍历整车。`local.subsystem_value` 的字段词表由子系统类型定义，本页不复制；写错字段或该能力没有读数时同样给 0，需要区分「合法的零」与「没有读数」时用 `local.has_subsystem_value`。
 
 查询与标记由运行环境提供。超出本页词表的能力应查该版本随附的作者文档；无法确认支持时明确标注，不把自创名称写进最终 HUD。
 
