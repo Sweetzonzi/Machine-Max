@@ -21,11 +21,13 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
- * basic_ai 的安装属性：指定静态型号，按信号族声明这台 AI 的输出接线，并可选地给出目标关系表。
+ * basic_ai 的安装属性：指定静态型号，用平铺的 {@code aim_outputs} 声明瞄准输出接线，并可选地给出目标关系表。
  * <p>
- * 输出按"发什么信号"分组而不是按岗位分组：同一份型号接上瞄准族就是炮手，接上驾驶族就是驾驶员，
- * 不需要换类型，也不需要给实例贴角色键。目标关系表只在安装侧声明，型号不参与，因此同一型号的两台
- * AI 可以把同一个目标判成不同关系。
+ * 输出按"发什么信号"命名而不是按岗位命名：同一份型号接上瞄准输出就是炮手，将来接上驾驶输出就是驾驶员，
+ * 不需要换类型，也不需要给实例贴角色键。每个信号族占一个与族同名的字段，值直接是「频道 → 目标地址列表」
+ * 的表：本版只有 {@code aim_outputs}，驾驶族与常规输入族落地时分别用 {@code move_outputs} 与
+ * {@code regular_outputs}，与其它子系统的 {@code control_outputs}、{@code rotation_outputs} 同一种构形。
+ * 目标关系表只在安装侧声明，型号不参与，因此同一型号的两台 AI 可以把同一个目标判成不同关系。
  */
 public final class BasicAiSubsystemAttr extends BasicSubsystemDynamicAttr {
 
@@ -41,7 +43,7 @@ public final class BasicAiSubsystemAttr extends BasicSubsystemDynamicAttr {
         public <T> DataResult<BasicAiSubsystemAttr> decode(DynamicOps<T> ops, MapLike<T> input) {
             return BASE_CODEC.decode(ops, input).flatMap(base ->
                     decodeOrient(ops, input).map(orient ->
-                            new BasicAiSubsystemAttr(base.definition(), base.outputs(), orient)));
+                            new BasicAiSubsystemAttr(base.definition(), base.aimOutputs(), orient)));
         }
 
         @Override
@@ -49,9 +51,9 @@ public final class BasicAiSubsystemAttr extends BasicSubsystemDynamicAttr {
             DataResult<T> definition = ResourceLocation.CODEC.encodeStart(ops, attr.getModelName());
             prefix.withErrorsFrom(definition);
             definition.result().ifPresent(value -> prefix.add("definition", value));
-            DataResult<T> outputs = AiOutputs.CODEC.encodeStart(ops, attr.getOutputs());
+            DataResult<T> outputs = SIGNAL_TARGETS_CODEC.encodeStart(ops, attr.aimOutputs);
             prefix.withErrorsFrom(outputs);
-            outputs.result().ifPresent(value -> prefix.add("outputs", value));
+            outputs.result().ifPresent(value -> prefix.add("aim_outputs", value));
             if (attr.orient.targetRelations().isEmpty()) return prefix;
             DataResult<T> encoded = AiOrient.CODEC.encodeStart(ops, attr.orient);
             prefix.withErrorsFrom(encoded);
@@ -61,41 +63,41 @@ public final class BasicAiSubsystemAttr extends BasicSubsystemDynamicAttr {
 
         @Override
         public <T> Stream<T> keys(DynamicOps<T> ops) {
-            return Stream.of(ops.createString("definition"), ops.createString("outputs"), ops.createString("orient"));
+            return Stream.of(ops.createString("definition"), ops.createString("aim_outputs"), ops.createString("orient"));
         }
     };
 
     /** 安装项里与 {@code orient} 无关的字段；保持原有的可选性与校验方式。 */
     private static final MapCodec<Base> BASE_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             ResourceLocation.CODEC.fieldOf("definition").forGetter(Base::definition),
-            AiOutputs.CODEC.optionalFieldOf("outputs", AiOutputs.EMPTY).forGetter(Base::outputs)
+            SIGNAL_TARGETS_CODEC.optionalFieldOf("aim_outputs", Map.of()).forGetter(Base::aimOutputs)
     ).apply(instance, Base::new));
 
     private final BasicAiSubsystemStaticAttr staticAttribute;
-    private final AiOutputs outputs;
+    private final Map<String, List<String>> aimOutputs;
     private final AiOrient orient;
 
     /**
      * 构造一份不声明目标关系表的安装属性，委托到带规则表的构造入口。
      *
      * @param modelName 已登记的 basic_ai 静态型号 ID
-     * @param outputs 按信号族分组的输出接线，可为空
+     * @param aimOutputs 瞄准输出接线：频道到目标地址列表；不接线时为空表
      */
-    public BasicAiSubsystemAttr(ResourceLocation modelName, AiOutputs outputs) {
-        this(modelName, outputs, AiOrient.EMPTY);
+    public BasicAiSubsystemAttr(ResourceLocation modelName, Map<String, List<String>> aimOutputs) {
+        this(modelName, aimOutputs, AiOrient.EMPTY);
     }
 
     /**
      * 在内容装载期解析型号并保存实例的输出接线与目标关系表。
      *
      * @param modelName 已登记的 basic_ai 静态型号 ID
-     * @param outputs 按信号族分组的输出接线，可为空
+     * @param aimOutputs 瞄准输出接线：频道到目标地址列表；不接线时为空表
      * @param orient 目标关系表；{@link AiOrient#EMPTY} 表示沿用旧判别行为
      */
-    public BasicAiSubsystemAttr(ResourceLocation modelName, AiOutputs outputs, AiOrient orient) {
+    public BasicAiSubsystemAttr(ResourceLocation modelName, Map<String, List<String>> aimOutputs, AiOrient orient) {
         super(modelName);
         this.staticAttribute = (BasicAiSubsystemStaticAttr) getStaticAttr();
-        this.outputs = outputs;
+        this.aimOutputs = aimOutputs;
         this.orient = orient;
     }
 
@@ -109,12 +111,12 @@ public final class BasicAiSubsystemAttr extends BasicSubsystemDynamicAttr {
     }
 
     /**
-     * 读取内容定义所声明的输出接线。
+     * 读取内容定义所声明的瞄准输出接线。
      *
-     * @return 按信号族分组的输出接线；未配置时各族的表为空
+     * @return 频道到目标地址列表的映射；未配置时为空表
      */
-    public AiOutputs getOutputs() {
-        return outputs;
+    public Map<String, List<String>> getAimOutputs() {
+        return aimOutputs;
     }
 
     /**
@@ -180,26 +182,6 @@ public final class BasicAiSubsystemAttr extends BasicSubsystemDynamicAttr {
             if (name.equals(key)) return Optional.ofNullable(entry.getSecond());
         }
         return Optional.empty();
-    }
-
-    /**
-     * 按信号族分组的输出接线，本版只有瞄准族 {@code aim}。
-     * <p>
-     * 每一族是一张独立的「频道 → 目标名列表」表，投递与清理都只遍历这台 AI 实际声明过的族。
-     * 驾驶族（{@code move}）与常规输入族（{@code regular}）在同一张表上扩展字段，不新增类型、
-     * 也不改变本族的含义。
-     *
-     * @param aim 瞄准族：频道到目标地址列表的映射，载荷为一条携带瞄准点与扳机位的复合信号
-     */
-    public record AiOutputs(Map<String, List<String>> aim) {
-
-        /** 没有声明任何输出族的安装，投递与清理都找不到频道。 */
-        public static final AiOutputs EMPTY = new AiOutputs(Map.of());
-
-        public static final Codec<AiOutputs> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-                AbstractSubsystemAttr.SIGNAL_TARGETS_CODEC.optionalFieldOf("aim", Map.of())
-                        .forGetter(AiOutputs::aim)
-        ).apply(instance, AiOutputs::new));
     }
 
     /**
@@ -294,6 +276,6 @@ public final class BasicAiSubsystemAttr extends BasicSubsystemDynamicAttr {
     }
 
     /** 安装项里 {@code orient} 之外的字段，只在解码/编码时成对搬运。 */
-    private record Base(ResourceLocation definition, AiOutputs outputs) {
+    private record Base(ResourceLocation definition, Map<String, List<String>> aimOutputs) {
     }
 }

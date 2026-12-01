@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/basic_ai_dynamic_attr.json",
   "title": "基础AI子系统动态属性",
-  "description": "基础AI的运行时接线配置：指定型号，按信号族声明这台AI输出什么，并可选地给出一张目标关系表。输出按信号族分组而不是按岗位分组，同一份型号接上哪一族就做哪件事；目标关系表只在安装项上声明，因此同一型号的两台AI可以给同一个目标判出不同关系。",
+  "description": "基础AI的运行时接线配置：指定型号，用平铺的 aim_outputs 声明这台AI往哪些频道投递瞄准信号，并可选地给出一张目标关系表。输出按信号族命名而不是按岗位命名，同一份型号接上哪一路输出就做哪件事；每个信号族占一个与族同名的字段，值直接是「频道 → 目标列表」的表，与其它子系统的 control_outputs / rotation_outputs 同一构形。本版只有 aim_outputs：驾驶族落地时用 move_outputs，常规输入族落地时用 regular_outputs，不新增嵌套层级。目标关系表只在安装项上声明，因此同一型号的两台AI可以给同一个目标判出不同关系。",
   "properties": {
     "type": {
       "type": "string",
@@ -72,20 +72,12 @@
       "default": {},
       "description": "目标关系表配置块。本版只接受 target_relations；写错字段名或把 orient 写成 null 会按内容错误拒绝，不会退化成“没有规则表”。"
     },
-    "outputs": {
-      "type": "object",
-      "properties": {
-        "aim": {
-          "allOf": [
-            { "$ref": "../base/signal_targets.json" }
-          ],
-          "default": {},
-          "description": "瞄准族：AI 输出频道及目标列表。一条 crew_gunner_control 同时承载瞄准点与扳机位：有目标时每 tick 写一条带扳机的复合信号，失去目标后把槽位写成空信号。"
-        }
-      },
-      "additionalProperties": false,
+    "aim_outputs": {
+      "allOf": [
+        { "$ref": "../base/signal_targets.json" }
+      ],
       "default": {},
-      "description": "按信号族分组的输出接线。本版只接受 aim；驾驶族 move 与常规输入族 regular 在同一个块上扩展字段。"
+      "description": "瞄准输出接线：键是 AI 投递的频道名，值是目标地址列表。一条 crew_gunner_control 同时承载瞄准点与扳机位：有目标时每 tick 写一条带扳机的复合信号，失去目标后把槽位写成空信号。"
     }
   },
   "required": ["type", "definition"],
@@ -94,10 +86,8 @@
     {
       "type": "machine_max:basic_ai",
       "definition": "machine_max:basic_ai_gunner",
-      "outputs": {
-        "aim": {
-          "crew_gunner_control": ["subsystem.machine_max.main_controller"]
-        }
+      "aim_outputs": {
+        "crew_gunner_control": ["subsystem.machine_max.main_controller"]
       }
     },
     {
@@ -110,10 +100,8 @@
           { "any": true, "relation": "hostile" }
         ]
       },
-      "outputs": {
-        "aim": {
-          "crew_gunner_control": ["subsystem.machine_max.main_controller"]
-        }
+      "aim_outputs": {
+        "crew_gunner_control": ["subsystem.machine_max.main_controller"]
       }
     }
   ]

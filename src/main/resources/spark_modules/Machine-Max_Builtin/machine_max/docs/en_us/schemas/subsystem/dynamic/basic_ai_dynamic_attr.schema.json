@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/basic_ai_dynamic_attr.json",
   "title": "Basic AI Subsystem Dynamic Attributes",
-  "description": "Runtime wiring for a basic AI: which model it uses, what it outputs grouped by signal family, and optionally an ordered target-relation table. Outputs are grouped by signal family rather than by post, so the same model becomes a gunner or a driver by which family it is wired to. The target-relation table lives on the install entry only, so two AIs sharing one model can classify the same target differently.",
+  "description": "Runtime wiring for a basic AI: which model it uses, the flat aim_outputs table of channels it feeds, and optionally an ordered target-relation table. Outputs are named by signal family rather than by post, so the same model becomes a gunner or a driver by which output it is wired to; each family owns one same-named field whose value is the channel-to-target table itself, sharing the shape of control_outputs / rotation_outputs on other subsystems. This version has only aim_outputs: the driving family will land as move_outputs and the regular-input family as regular_outputs, with no extra nesting level. The target-relation table lives on the install entry only, so two AIs sharing one model can classify the same target differently.",
   "properties": {
     "type": {
       "type": "string",
@@ -72,20 +72,12 @@
       "default": {},
       "description": "Target-relation configuration block. This version accepts only target_relations; a misspelled field name or orient: null is a content error rather than silently meaning 'no rules'."
     },
-    "outputs": {
-      "type": "object",
-      "properties": {
-        "aim": {
-          "allOf": [
-            { "$ref": "../base/signal_targets.json" }
-          ],
-          "default": {},
-          "description": "Aim family: AI output channels and target lists. One crew_gunner_control carries both the aim point and the trigger bit: with a target it writes a firing composite signal every tick, after losing the target the slot is written with an empty signal."
-        }
-      },
-      "additionalProperties": false,
+    "aim_outputs": {
+      "allOf": [
+        { "$ref": "../base/signal_targets.json" }
+      ],
       "default": {},
-      "description": "Output wiring grouped by signal family. Only aim is accepted in this version; the move and regular families extend this same block with further fields."
+      "description": "Aim output wiring: keys are the channels the AI feeds, values are target address lists. One crew_gunner_control carries both the aim point and the trigger bit: with a target it writes a firing composite signal every tick, after losing the target the slot is written with an empty signal."
     }
   },
   "required": ["type", "definition"],
@@ -94,10 +86,8 @@
     {
       "type": "machine_max:basic_ai",
       "definition": "machine_max:basic_ai_gunner",
-      "outputs": {
-        "aim": {
-          "crew_gunner_control": ["subsystem.machine_max.main_controller"]
-        }
+      "aim_outputs": {
+        "crew_gunner_control": ["subsystem.machine_max.main_controller"]
       }
     },
     {
@@ -110,10 +100,8 @@
           { "any": true, "relation": "hostile" }
         ]
       },
-      "outputs": {
-        "aim": {
-          "crew_gunner_control": ["subsystem.machine_max.main_controller"]
-        }
+      "aim_outputs": {
+        "crew_gunner_control": ["subsystem.machine_max.main_controller"]
       }
     }
   ]

@@ -137,7 +137,7 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
 字段分两处：
 
 - **型号（静态属性）**：按环节分块，块内是能力配置。只建已经有真实旋钮的块；原型阶段只有 `observe`、`decide.engage_range` 与 `decide.fire_allocation`，其余行为先硬编码。
-- **安装（动态属性）**：`outputs` 按信号族分（`aim` / `move` / `regular`），不按 OODA 分。接线是物理的，不是认知环节；同一份信号族表由该实例启用的能力消费。判别配置也放在安装侧：`orient.target_relations` 给这台 AI 一张有序的目标关系表，型号不参与，因此同一型号的两台 AI 可以给同一个目标判出不同关系。
+- **安装（动态属性）**：输出按信号族平铺成 `<族>_outputs` 字段——本版只有 `aim_outputs`，驾驶族落地时用 `move_outputs`，常规输入族落地时用 `regular_outputs`。每个字段的值直接是「频道 → 目标地址列表」的表，与其它子系统的 `control_outputs`、`rotation_outputs` 同一构形；分类维度是信号族而不是 OODA 环节。接线是物理的，不是认知环节；同一份信号族表由该实例启用的能力消费。判别配置也放在安装侧：`orient.target_relations` 给这台 AI 一张有序的目标关系表，型号不参与，因此同一型号的两台 AI 可以给同一个目标判出不同关系。
 
 现有能力与归属：
 
@@ -190,13 +190,13 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
       { "team": "red", "relation": "hostile" }
     ]
   },
-  "outputs": {
-    "aim": { "crew_gunner_control": ["connector.machine_max.hull_turret_axis"] }
+  "aim_outputs": {
+    "crew_gunner_control": ["connector.machine_max.hull_turret_axis"]
   }
 }
 ```
 
-上两段的字段形状即当前实现：型号用 `observe` / `decide.engage_range` / `decide.fire_allocation`，安装用 `orient.target_relations` 与 `outputs.aim`。`decide` 整块可缺省，此时发现即可开火且持续射击；`engage_range` 自身缺省（或写 0）时等于 `observe.scan_range`。`orient` 整块可缺省，缺省即旧 PvE 判别；写了 `target_relations` 就按数组顺序逐条匹配、第一条命中即决定关系，未命中按未知处理，空数组表示不选择任何目标。一条规则的选择器除上面示例的 `team` 外，还可以是 `entity_type`、`entity_type_tag`、`any`（任意活物，只写 `true`）或 `hostility`（`enemy` / `neutral` / `passive`，按原版 `Enemy` 与 `NeutralMob` 代码标记分类）。要「打所有怪、不碰被动生物」，把 `{ "hostility": "passive", "relation": "unknown" }` 写在 `{ "any": true, "relation": "hostile" }` 前面即可。
+上两段的字段形状即当前实现：型号用 `observe` / `decide.engage_range` / `decide.fire_allocation`，安装用 `orient.target_relations` 与 `aim_outputs`。`decide` 整块可缺省，此时发现即可开火且持续射击；`engage_range` 自身缺省（或写 0）时等于 `observe.scan_range`。`orient` 整块可缺省，缺省即旧 PvE 判别；写了 `target_relations` 就按数组顺序逐条匹配、第一条命中即决定关系，未命中按未知处理，空数组表示不选择任何目标。一条规则的选择器除上面示例的 `team` 外，还可以是 `entity_type`、`entity_type_tag`、`any`（任意活物，只写 `true`）或 `hostility`（`enemy` / `neutral` / `passive`，按原版 `Enemy` 与 `NeutralMob` 代码标记分类）。要「打所有怪、不碰被动生物」，把 `{ "hostility": "passive", "relation": "unknown" }` 写在 `{ "any": true, "relation": "hostile" }` 前面即可。
 
 ## 七、交战策略与火控
 
@@ -325,3 +325,4 @@ AI 作为载具上的子系统运行，可以通过抽象的可控制子系统/�
 | v3 | 2026-12-01 | 新增 §6.3：`basic_ai` 的类型／环节／能力三轴、OODA 字段分块与能力现状表；§7.2 改写为提前量的归属与能力档，明确“一个解算只有一个主人”与 `AimInputSignal` 的已解算语义；§7.3 补火力分配的契约缺口；§九、§十 补字段组织、火力分配与组网协同。本版只设计，不实现火控解算与提前量。 |
 | v4 | 2026-12-01 | 第二版落地：`basic_ai` 类型、`observe` / `decide.fire_allocation` 分块与 `outputs.aim` 接线进入代码，§6.3 的字段形状由目标设计改为对当前实现的陈述；提前量档位与火控交接仍属目标设计。 |
 | v5 | 2026-12-01 | 增补交战距离：§6.3 能力表加“交战条件（开火距离门）”一行，字段形状补 `decide.engage_range`；新增 §7.4 讲感知距离、交战距离与武器射程三者的分工、实现约束与缺省校验；§九、§十 补这一项。`decide.engage_range` 同期进入代码，缺省等于扫描半径，因此只配 `observe` 的型号行为不变。 |
+| v6 | 2026-12-01 | §6.3 的安装侧接线改为按信号族平铺的 `<族>_outputs`：本版只有 `aim_outputs`，驾驶族落地时用 `move_outputs`、常规输入族用 `regular_outputs`，与其它子系统的 `control_outputs` / `rotation_outputs` 同一种构形；字段形状与实现同步改。 |

@@ -144,12 +144,10 @@
                 }
               ]
             },
-            "outputs": {
-              "aim": {
-                "crew_gunner_control": [
-                  "connector.machine_max.hull_turret_axis"
-                ]
-              }
+            "aim_outputs": {
+              "crew_gunner_control": [
+                "connector.machine_max.hull_turret_axis"
+              ]
             }
           },
           "subsystem.machine_max.right_front_wheel": {

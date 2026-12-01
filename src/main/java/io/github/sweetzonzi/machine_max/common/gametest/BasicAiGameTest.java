@@ -57,7 +57,7 @@ public final class BasicAiGameTest {
     private static final String BATCH = "mmBasicAi";
     private static final String TEMPLATE = "part_foundation";
     private static final String CONTROLLER_NAME = "subsystem.machine_max.main_controller";
-    /** 用例自己声明的瞄准频道：接线由夹具的 `outputs.aim` 给出，AI 不认频道名。 */
+    /** 用例自己声明的瞄准频道：接线由夹具的 `aim_outputs` 给出，AI 不认频道名。 */
     private static final String CONTROL_CHANNEL = "crew_gunner_control";
     /** 通用用例的型号：未配置 `decide`，交战门等于扫描半径，扳机位恒为真。 */
     private static final String DEFAULT_MODEL = "machine_max:basic_ai_gunner";
@@ -901,7 +901,7 @@ public final class BasicAiGameTest {
         BasicAiSubsystem ai = installAi(turret, AI_NAME, attr);
         BasicAiSubsystem second = secondAttr == null ? null : installAi(turret, SECOND_AI_NAME, secondAttr);
         helper.assertTrue(Map.of(CONTROL_CHANNEL, List.of(CONTROLLER_NAME)).equals(ai.getTargetNames()),
-                "AI 的接线声明应原样来自安装侧的 outputs.aim");
+                "AI 的接线声明应原样来自安装侧的 aim_outputs");
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
         WeaponControllerSubsystem weapon = (WeaponControllerSubsystem) turret.findOwnSubsystem(CONTROLLER_NAME);
         SeatSubsystem seat = (SeatSubsystem) turret.findOwnSubsystem(GUNNER_SEAT);
@@ -929,7 +929,7 @@ public final class BasicAiGameTest {
      * @return 去掉了规则表的安装属性
      */
     private static BasicAiSubsystemAttr withoutRules(ResourceLocation definition) {
-        return new BasicAiSubsystemAttr(definition, outputs());
+        return new BasicAiSubsystemAttr(definition, aimOutputs());
     }
 
     /**
@@ -940,16 +940,16 @@ public final class BasicAiGameTest {
      * @return 安装属性
      */
     private static BasicAiSubsystemAttr withRules(ResourceLocation definition, BasicAiSubsystemAttr.AiOrient orient) {
-        return new BasicAiSubsystemAttr(definition, outputs(), orient);
+        return new BasicAiSubsystemAttr(definition, aimOutputs(), orient);
     }
 
     /**
      * 本用例统一的输出接线：一条瞄准频道接到炮塔的武器控制器。
      *
-     * @return 只含瞄准族的输出接线
+     * @return 频道到目标地址列表的映射
      */
-    private static BasicAiSubsystemAttr.AiOutputs outputs() {
-        return new BasicAiSubsystemAttr.AiOutputs(Map.of(CONTROL_CHANNEL, List.of(CONTROLLER_NAME)));
+    private static Map<String, List<String>> aimOutputs() {
+        return Map.of(CONTROL_CHANNEL, List.of(CONTROLLER_NAME));
     }
 
     /**

@@ -34,8 +34,8 @@ import java.util.Map;
  * <p>
  * 它是 AI 类型里最简的一档：只有探测（{@code observe}）、交战条件（{@code decide.engage_range}）
  * 与火力分配（{@code decide.fire_allocation}），不含提前量、火控解算、驾驶与协同。一台 AI 是什么角色由
- * 内容侧的实例名与 {@code outputs} 接线表达，类型本身不带角色键；同一份型号接上瞄准族就是炮手，
- * 将来接上驾驶族就是驾驶员。
+ * 内容侧的实例名与 {@code aim_outputs} 接线表达，类型本身不带角色键；同一份型号接上瞄准输出就是炮手，
+ * 将来接上驾驶输出（{@code move_outputs}）就是驾驶员。
  * <p>
  * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。只有判为敌对的可见活物
  * 才能被选中和保持。关系判别读安装项的目标关系表：没有表时一律按敌对（旧 PvE 判别），有表时按书写
@@ -155,7 +155,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         // 不存在"瞄着 A 点、扳机却来自另一个来源"的形态。
         AimInputSignal aim = new AimInputSignal(
                 aimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0);
-        for (String channel : aiAttr.getOutputs().aim().keySet()) {
+        for (String channel : aiAttr.getAimOutputs().keySet()) {
             sendSignalToAllTargets(channel, aim);
         }
         hasPublishedControls = true;
@@ -206,7 +206,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      */
     @Override
     public Map<String, List<String>> getTargetNames() {
-        return aiAttr.getOutputs().aim();
+        return aiAttr.getAimOutputs();
     }
 
     /**
@@ -397,7 +397,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      */
     private void clearPublishedControls() {
         if (!hasPublishedControls) return;
-        for (String channel : aiAttr.getOutputs().aim().keySet()) {
+        for (String channel : aiAttr.getAimOutputs().keySet()) {
             sendSignalToAllTargets(channel, EmptySignal.INSTANCE);
         }
         hasPublishedControls = false;

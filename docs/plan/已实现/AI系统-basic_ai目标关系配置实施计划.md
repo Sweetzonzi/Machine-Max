@@ -13,13 +13,13 @@
 | `HOSTILE` | 可进入既有选目标和火控流程，仍受可见性、保持和距离限制 |
 | `UNKNOWN` | 未识别，或规则明确要求按未知处理，不选为交战目标 |
 
-这次只替换 `BasicAiSubsystem#relationTo(Target)` 的判别策略。沿用 `EntityTarget`，扫描仍仅产生 `LivingEntity` 目标。不引入阵营注册表、观察者/身份上下文、`Reading`、IFF、伪装、装配体归属、自建投射物扫描，也不改手动锁定、实际伤害或误伤判定。本文确定的是首版 `orient` 格式，取代[总体备忘 §6.3](../计划中/AI系统-无人炮手总体设计备忘.md)表里的 `orient.targets` 等占位设想；现有 `observe` / `decide` / `outputs` 仍按[第二版字段计划](AI系统-basic_ai字段组织与能力第二版计划.md)处理。
+这次只替换 `BasicAiSubsystem#relationTo(Target)` 的判别策略。沿用 `EntityTarget`，扫描仍仅产生 `LivingEntity` 目标。不引入阵营注册表、观察者/身份上下文、`Reading`、IFF、伪装、装配体归属、自建投射物扫描，也不改手动锁定、实际伤害或误伤判定。本文确定的是首版 `orient` 格式，取代[总体备忘 §6.3](../计划中/AI系统-无人炮手总体设计备忘.md)表里的 `orient.targets` 等占位设想；现有 `observe` / `decide` / `aim_outputs` 仍按[第二版字段计划](AI系统-basic_ai字段组织与能力第二版计划.md)处理。
 
 ## 2. 内容格式
 
 ### 2.1 安装项
 
-在零件的 `subsystems` 安装项里写 `orient.target_relations`，`orient` 与 `definition`、`outputs` 同级。`definition` 仍引用静态型号，静态型号继续只提供既有的 `observe`、`decide` 等属性，不读取 `orient`。例如：
+在零件的 `subsystems` 安装项里写 `orient.target_relations`，`orient` 与 `definition`、`aim_outputs` 同级。`definition` 仍引用静态型号，静态型号继续只提供既有的 `observe`、`decide` 等属性，不读取 `orient`。例如：
 
 ```json
 {
@@ -33,10 +33,8 @@
       { "entity_type_tag": "mute_steel:base_defense_targets", "relation": "hostile" }
     ]
   },
-  "outputs": {
-    "aim": {
-      "crew_gunner_control": ["connector.machine_max.hull_turret_axis"]
-    }
+  "aim_outputs": {
+    "crew_gunner_control": ["connector.machine_max.hull_turret_axis"]
   }
 }
 ```
@@ -93,7 +91,7 @@
 | 文件 | 改动 |
 | --- | --- |
 | `common/mech/subsystem/attr/dynamic_attr/TargetRelationRule.java`（新增） | 不可变单条规则，持有关系与一个带类型的选择器。选择器实现放在同一文件内：队伍名存字符串，类型存 `ResourceLocation`，标签存 `TagKey<EntityType<?>>`，任意活物无字段，敌意分类存 `Hostility` 枚举。提供规则 Codec 和 `matches(LivingEntity)`；关系的 JSON 小写映射留在这个 Codec，不要求修改公共枚举 |
-| `common/mech/subsystem/attr/dynamic_attr/BasicAiSubsystemAttr.java` | 安装 Codec 增加 `orient`，仿照同文件 `AiOutputs` 用嵌套值类型 `AiOrient` 存 `Optional<List<TargetRelationRule>>`。构造时做不可变拷贝，保留顺序和缺省/空表的区分。保留已有无规则构造入口，委托到缺省配置 |
+| `common/mech/subsystem/attr/dynamic_attr/BasicAiSubsystemAttr.java` | 安装 Codec 增加 `orient`，用值类型 `AiOrient` 存 `Optional<List<TargetRelationRule>>`。构造时做不可变拷贝，保留顺序和缺省/空表的区分。保留已有无规则构造入口，委托到缺省配置 |
 | `common/mech/subsystem/BasicAiSubsystem.java` | `relationTo(Target)` 先按安装属性给出初筛关系（无表一律敌对、有表按顺序匹配），再对玩家目标过创造模式门禁。不做跨层选表，不缓存单个实体的分类结果 |
 
 `BasicAiSubsystemStaticAttr`、型号 Codec、静态 schema 和 `machine_max:basic_ai` 类型登记均不改；安装项继续经 `SubsystemCodecs.INSTALL_CODEC` 分派。
