@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/basic_ai_dynamic_attr.json",
   "title": "基础AI子系统动态属性",
-  "description": "基础AI的运行时接线配置：指定型号，并按信号族声明这台AI输出什么。输出按信号族分组而不是按岗位分组，同一份型号接上哪一族就做哪件事。",
+  "description": "基础AI的运行时接线配置：指定型号，按信号族声明这台AI输出什么，并可选地给出一张目标关系表。输出按信号族分组而不是按岗位分组，同一份型号接上哪一族就做哪件事；目标关系表只在安装项上声明，因此同一型号的两台AI可以给同一个目标判出不同关系。",
   "properties": {
     "type": {
       "type": "string",
@@ -11,7 +11,66 @@
     },
     "definition": {
       "type": "string",
-      "description": "子系统型号的资源地址，指向对应的子系统静态属性定义文件。"
+      "description": "子系统型号的资源地址，指向对应的子系统静态属性定义文件。型号不参与目标关系判别。"
+    },
+    "orient": {
+      "type": "object",
+      "properties": {
+        "target_relations": {
+          "type": "array",
+          "description": "有序的目标关系规则表，顺序即优先级：从第一条开始匹配，第一次命中就决定关系，包括显式写出的 unknown。没有隐含的“队伍比标签优先”，也不支持组合条件、否定或单独的默认规则；要表达「其余全部」就用 any 选择器，把它写在例外规则之后。未命中任何规则的目标按 unknown 处理，不选为交战目标。写空数组 [] 表示这台AI不选择任何目标；整块 orient 不写（或写 {}）表示沿用旧行为：通过原有候选过滤的普通生物按敌对。玩家目标另有一道游戏模式门禁：创造模式玩家即使被规则判为 hostile，也要运行期调试开关 /mm ai hostile creative_players 打开才算敌对，开关关闭时一律按中立处理；生存与冒险模式玩家不受这道门禁影响，旁观者更早被候选过滤挡掉。",
+          "items": {
+            "type": "object",
+            "properties": {
+              "relation": {
+                "type": "string",
+                "enum": ["friendly", "neutral", "hostile", "unknown"],
+                "description": "本规则给出的关系，只接受小写取值。friendly / neutral / unknown 不会被选为交战目标；hostile 的可进入既有选目标与火控流程，仍受可见性、保持与距离限制。玩家目标即使被判为 hostile，还要过 target_relations 里说明的游戏模式门禁。规则不授予伤害权限，实际伤害与误伤判定不因关系表改变。"
+              },
+              "team": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "按目标当前的原版计分板队伍内部名称匹配：区分大小写，不写显示名，目标没有队伍时不匹配。队伍可以在之后才创建，规则只要求在解码时语法合法。"
+              },
+              "entity_type": {
+                "allOf": [
+                  { "$ref": "../base/resource_location.schema.json" }
+                ],
+                "description": "按目标实体的注册类型 ID 匹配，写完整资源 ID，例如 minecraft:villager；不看显示名、Java 类的继承关系或实体自己的标签。类型可以尚未注册，此时只是不匹配。"
+              },
+              "entity_type_tag": {
+                "allOf": [
+                  { "$ref": "../base/resource_location.schema.json" }
+                ],
+                "description": "按目标实体类型所属的原版实体类型标签匹配，写完整资源 ID，例如 minecraft:skeletons，不加 # 前缀；这里匹配的是数据包里的实体类型标签，不是 /tag 给单个实体加的标签。标签可以当前没有成员，此时只是不匹配。"
+              },
+              "any": {
+                "const": true,
+                "description": "匹配任意活物，用来兜住「其余全部」。只接受 true：写 false 与不写这个字段等价，会被拒绝。例外规则要写在它前面，因为规则按数组顺序第一条命中即决定关系。"
+              },
+              "hostility": {
+                "type": "string",
+                "enum": ["enemy", "neutral", "passive"],
+                "description": "按原版代码的分类匹配，不读激怒状态：enemy 是实现 Enemy 标记的怪物体系（僵尸、骷髅、苦力怕、猪灵、凋灵、监守者，以及史莱姆、恶魂、幻翼、潜影贝、疣猪兽、末影龙），neutral 是只会被激怒才反击的狼、蜜蜂、铁傀儡、北极熊、僵尸猪灵与末影人，passive 是两者都不是的动物与村民。僵尸猪灵、末影人同时属于两类，按 enemy 归类。原版没有对应的实体类型标签，需要标签时用 entity_type_tag。"
+              }
+            },
+            "required": ["relation"],
+            "additionalProperties": false,
+            "oneOf": [
+              { "required": ["team"] },
+              { "required": ["entity_type"] },
+              { "required": ["entity_type_tag"] },
+              { "required": ["any"] },
+              { "required": ["hostility"] }
+            ],
+            "description": "一条规则：必须有 relation，并且 team、entity_type、entity_type_tag、any、hostility 五个选择器中恰好写一个。未知字段、零个或多个选择器都会被拒绝。"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "default": {},
+      "description": "目标关系表配置块。本版只接受 target_relations；写错字段名或把 orient 写成 null 会按内容错误拒绝，不会退化成“没有规则表”。"
     },
     "outputs": {
       "type": "object",
@@ -35,6 +94,22 @@
     {
       "type": "machine_max:basic_ai",
       "definition": "machine_max:basic_ai_gunner",
+      "outputs": {
+        "aim": {
+          "crew_gunner_control": ["subsystem.machine_max.main_controller"]
+        }
+      }
+    },
+    {
+      "type": "machine_max:basic_ai",
+      "definition": "mute_steel:standard_ai_gunner",
+      "orient": {
+        "target_relations": [
+          { "team": "blue", "relation": "friendly" },
+          { "hostility": "neutral", "relation": "unknown" },
+          { "any": true, "relation": "hostile" }
+        ]
+      },
       "outputs": {
         "aim": {
           "crew_gunner_control": ["subsystem.machine_max.main_controller"]

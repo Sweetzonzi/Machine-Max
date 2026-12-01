@@ -4,6 +4,7 @@ import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TargetRelationRule;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
@@ -37,7 +38,9 @@ import java.util.Map;
  * 将来接上驾驶族就是驾驶员。
  * <p>
  * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。只有判为敌对的可见活物
- * 才能被选中和保持。现有 PvE 规则视创造模式玩家为中立（调试开关可改为敌对），其余合格活物视为敌对。
+ * 才能被选中和保持。关系判别读安装项的目标关系表：没有表时一律按敌对（旧 PvE 判别），有表时按书写
+ * 顺序逐条匹配，未命中按未知处理。玩家目标在两种情形下都还要再过一道游戏模式门禁：创造模式玩家只有
+ * 运行期调试开关打开时才按敌对处理，开关关闭时一律收敛为中立；旁观者始终不进入候选。
  * <p>
  * 目标按扫描半径发现并保持，进到交战距离以内才请求开火。门外仍然跟瞄，并按扫描间隔寻找可交战目标；
  * 有门内目标才切换，没有就继续跟瞄，不会因为跨过交战距离就丢目标。门内的有效目标不因出现更近的目标而切换。
@@ -252,15 +255,54 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         return EntityTarget.of(living).point(1).distanceToSqr(origin) <= range * range;
     }
 
-    /** 在本端主线程按本 AI 的规则判别已观测的目标，不写目标状态。 */
+    /**
+     * 在本端主线程按本 AI 的规则判别已观测的目标，不写目标状态。
+     * <p>
+     * 有规则表时按书写顺序匹配、第一次命中即返回（显式的 {@code unknown} 也算命中），未命中任何规则时
+     * 按未知处理；没有规则表时一律按敌对（旧 PvE 判别）。两种情形都要再过一道玩家游戏模式门禁，见
+     * {@link #gateCreativePlayer(LivingEntity, TargetRelation)}。这里不缓存任何单实体分类结果，目标换队伍、
+     * 换游戏模式或标签变化都会在下一次调用中生效。
+     *
+     * @param target 待判别的目标
+     * @return 目标相对于本台 AI 的关系
+     */
     private TargetRelation relationTo(Target target) {
         if (!(target instanceof EntityTarget entityTarget) || !(entityTarget.entity() instanceof LivingEntity living)) {
             return TargetRelation.UNKNOWN;
         }
-        if (living instanceof Player player && player.isCreative() && !getSynchedData().get(DATA_CREATIVE_HOSTILE)) {
-            return TargetRelation.NEUTRAL;
+        return gateCreativePlayer(living, matchRelation(living));
+    }
+
+    /**
+     * 在本端主线程按规则表或旧 PvE 规则给出初筛关系，不含玩家游戏模式门禁。
+     *
+     * @param living 待判别的活物
+     * @return 规则表命中或旧行为给出的关系；有表但未命中时为未知
+     */
+    private TargetRelation matchRelation(LivingEntity living) {
+        var rules = aiAttr.getOrient().targetRelations();
+        if (rules.isEmpty()) return TargetRelation.HOSTILE;
+        for (TargetRelationRule rule : rules.get()) {
+            if (rule.matches(living)) return rule.relation();
         }
-        return TargetRelation.HOSTILE;
+        return TargetRelation.UNKNOWN;
+    }
+
+    /**
+     * 对玩家目标追加一道运行期游戏模式门禁：创造模式玩家只有在调试开关打开时才保持敌对。
+     * <p>
+     * 规则表与旧 PvE 判别给出的是初筛结果，这道门禁决定创造模式玩家最终算不算敌对：开关关闭时，
+     * 哪怕表里明确写着玩家敌对也收敛为中立，避免内容配置把创造模式测试者变成靶子；开关打开后
+     * 才按初筛结果生效。生存、冒险模式玩家不受这道门禁影响，旁观者更早就被候选过滤挡掉。
+     *
+     * @param living 待判别的活物
+     * @param relation 初筛关系
+     * @return 门禁后的关系；非敌对或非创造模式玩家时为原值
+     */
+    private TargetRelation gateCreativePlayer(LivingEntity living, TargetRelation relation) {
+        if (relation != TargetRelation.HOSTILE) return relation;
+        if (!(living instanceof Player player) || !player.isCreative()) return relation;
+        return getSynchedData().get(DATA_CREATIVE_HOSTILE) ? relation : TargetRelation.NEUTRAL;
     }
 
     private boolean isVisibleHostile(Level level, Vec3 origin, Target target) {
