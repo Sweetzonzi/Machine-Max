@@ -11,14 +11,16 @@
 						"-(local.connector_rotation('connector.machine_max.hull_left_front_wheel', 1) + local.connector_rotation('connector.machine_max.hull_right_front_wheel', 1))*2"
 					]
 				},
+				// 三块踏板绕各自顶部的铰链转动：踩下时踏板向车头方向摆，因此 X 轴取负角。
+				// 数值口径：油门与制动是 0 抬起到 1 踩到底，离合器取接合量的补（踩下即分离）。
 				"ThrottlePedal": {
-					"rotation": ["15 * math.clamp(local.subsystem_value('subsystem.machine_max.car_controller','throttle'), 0, 1)", 0, 0]
+					"rotation": ["-15 * math.clamp(local.subsystem_value('subsystem.machine_max.car_controller','throttle'), 0, 1)", 0, 0]
 				},
 				"BrakePedal": {
-					"rotation": ["12 * math.clamp(local.subsystem_value('subsystem.machine_max.car_controller','brake'), 0, 1)", 0, 0]
+					"rotation": ["-12 * math.clamp(local.subsystem_value('subsystem.machine_max.car_controller','brake'), 0, 1)", 0, 0]
 				},
 				"ClutchPedal": {
-					"rotation": ["18 * math.clamp(1 - local.subsystem_value('subsystem.machine_max.gearbox','clutch'), 0, 1)", 0, 0]
+					"rotation": ["-18 * math.clamp(1 - local.subsystem_value('subsystem.machine_max.gearbox','clutch'), 0, 1)", 0, 0]
 				}
 			}
 		},
