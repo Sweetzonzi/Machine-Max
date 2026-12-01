@@ -143,13 +143,13 @@ public final boolean hasPresentationValue(String name) {
 3. **双引号实参单独拦截。** 实测给这两个绑定的字符串实参写双引号时，整条表达式静默求值为 `0`（Spark-Core 编译器只认单引号实参）。这属于同一类「查询恒为 0、没有日志」，因此内容检查把它判成错误，Wiki 也写明。
 4. **「无频道」证明方式。** 计划里写的显式 `{}` 配置需要临时改内容包，属于人工验收项；自动化用例改为固定「直读与输出线路无关」本身：新用例的零件没有任何输出目标，读数依旧成立。
 5. **旁观端的读数来源（源码结论，未做实机）。** 样本在两端各自按本端物理步生成：车控的驾驶输入由 `MovementInputPayload.serverHandler` 在投递时广播给同维度的全部客户端，客户端收到后写入同一张控制输入表，再按本端物理步复算平滑量。晚加入者因此在一个单程内拿到同一份输入，而不是一份空样本。这条只经源码与既有链路推断，多人实机仍待验收（§8.3）。
-6. **HUD 的子系统读数在求值时刻现查。** `HudPartSnapshot` 按客户端 tick 为每个子系统摊平五个键，HUD 侧的绑定读那份快照：新增字段要在客户端复制一份词表，且存在性与开关读数晚一个 tick。这五项改为「宿主子系统 → 零件 → 按名现查」后，HUD 与动画读同一份实现，新字段自动对 HUD 可见；同步值在客户端 tick 内不变，现查与快照读到同一个值，物理线程按步发布的表现读数现查更鲜。前提是求值都在客户端主线程或渲染线程上——`HudRuntimeElement` 的 `ThreadLocal` 上下文与 `pinFrame()` 让同一轮求值共用一份输入，`frame` 本身仍是 `volatile` 的不可变快照。冻结帧语义因此只覆盖仍留在快照里的字段。
+6. **HUD 的子系统读数在求值时刻现查。** 五项子系统读数（在位、耐久、上限、开关、损毁）若按客户端 tick 摊平进 `HudPartSnapshot`，新增字段就要在客户端复制一份词表，存在性与开关读数也停在最近一次采样上。这五项取「宿主子系统 → 零件 → 按名现查」时，HUD 与动画读同一份实现，新字段自动对 HUD 可见；同步值在客户端 tick 内不变，现查与快照读到同一个值，物理线程按步发布的表现读数现查更鲜。前提是求值都在客户端主线程或渲染线程上——`HudRuntimeElement` 的 `ThreadLocal` 上下文与 `pinFrame()` 让同一轮求值共用一份输入，`frame` 本身是 `volatile` 的不可变快照。冻结帧语义因此只覆盖留在快照里的字段。
 
 ### 8.3 验证结果
 
 | 车道 | 命令 | 结果 |
 | --- | --- | --- |
-| 单元测试 | `./gradlew --offline test` | 通过；`PresentationValueTest` 2 项 |
+| 单元测试 | `./gradlew --offline test` | 通过，682 项。`PresentationValueTest` 2 项固定绑定层表达式契约；`HudMolangContextTest#subsystemReadingsAreQueriedLiveInsteadOfFromTheSnapshot` 固定 HUD 侧的五项与两个表现读数绑定不读快照（快照里留着的同名键不影响结果），根耐久仍取快照 |
 | 内容检查 | `./gradlew --offline checkContent` | 通过，报告 `3 处子系统读数调用`；把字段名改成 `throttle_input`、实例名改成不存在的键各跑一次，均按预期报错 |
-| 服务端 GameTest | `./gradlew --offline runGameTestServer` | 156 项，新增用例 `directreadingsfollowthecontrollersample`、`motorrpmreadsitssyncedspeed`、`engineloadfollowstheappliedthrottle`、`gearboxgearreadssignedposition`、`gearboxneutralbreaksthedriveline` 通过；固定失败的只有两项 AE86 车控反馈（基线中同样这两项失败）。`interactionunlocksandconsumes` 是既有偶发失败：它在等两个刚体 2 tick 内入世，把本次改动整体 `git stash` 后单跑基线同样会失败 |
-| 客户端 / 多人 | `./gradlew --offline runClient` | **未执行**。转向、倒车给油、制动、离座、停用恢复、驾驶中晚加入与旁观读数、显式 `{}` 输出配置下的播放，均待人工验收 |
+| 服务端 GameTest | `./gradlew --offline runGameTestServer` | 156 项，新增用例 `directreadingsfollowthecontrollersample`、`motorrpmreadsitssyncedspeed`、`engineloadfollowstheappliedthrottle`、`gearboxgearreadssignedposition`、`gearboxneutralbreaksthedriveline` 通过；固定失败的只有两项 AE86 车控反馈（基线中同样这两项失败）。`interactionunlocksandconsumes` 是既有偶发失败：它在等两个刚体 2 tick 内入世，把本次改动整体 `git stash` 后单跑基线同样会失败。HUD 侧是客户端类，GameTest 覆盖不到；该批改动只碰 `HudMolangContext`、`HudPartSnapshot` 与文档 |
+| 客户端 / 多人 | `./gradlew --offline runClient` | **未执行**。转向、倒车给油、制动、离座、停用恢复、驾驶中晚加入与旁观读数、显式 `{}` 输出配置下的播放，以及 HUD 页面上 `local.subsystem_value` 的读数与 `local.has_subsystem` 的存在性，均待人工验收 |

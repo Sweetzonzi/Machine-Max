@@ -24,8 +24,7 @@ public record HudPartSnapshot(Map<String, Double> numbers, Map<String, String> s
      * <p>
      * 只收跨 tick 才有意义、且按 tick 采样已经足够的值：宿主部件的根耐久、全部连接点的在位与枢轴、
      * 两侧信号存储、装配体 HP 与能源。子系统读数（在位、耐久、开关、损毁、表现读数）**不进这里**，
-     * 由 {@link HudMolangContext} 在求值时刻按名字向宿主部件现查——存在性与读数因此不会晚一个 tick，
-     * 也不会因为沿用 {@code frame} 里那份旧快照而与同一帧的其它读数错位。
+     * 由 {@link HudMolangContext} 在求值时刻按名字向宿主部件现查，同一帧的读数因此都取自同一时刻。
      *
      * @param part 采样对象；为 {@code null} 时返回 {@link #EMPTY}
      * @return 不可变发布值，键为下划线字段名
