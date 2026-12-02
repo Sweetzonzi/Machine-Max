@@ -1521,126 +1521,132 @@
       "description": "Complete sub-part example, includes mass center locator, hydrodynamics, connectors and comprehensive subsystem configuration (seats, storage, controller, engine, gearbox, etc.)"
     }
   ]
-}`, "en_us/schemas/part/variant_attr.schema.json": `{\r
-  "$schema": "http://json-schema.org/draft-07/schema#",\r
-  "$id": "https://machine_max.io/schemas/part/variant_attr.json",\r
-  "title": "Part Variant Attributes",\r
-  "description": "Defines one variant of a vehicle part: its model, textures, animation set, controller set, tags and sub-parts. A part definition either holds a single variant written inline or a map of named variants.",\r
-  "type": "object",\r
-  "properties": {\r
-    "tags": {\r
-      "type": "array",\r
-      "items": {\r
-        "$ref": "../base/resource_location.schema.json"\r
-      },\r
-      "default": [],\r
-      "description": "Part tags, used for connector matching (required_tags / acceptable_tags / forbidden_tags of the opposite connector) and functional classification."\r
-    },\r
-    "model": {\r
-      "allOf": [\r
-        { "$ref": "../base/resource_location.schema.json" }\r
-      ],\r
-      "description": "Model path. Leading folders are ignored: machine_max:ae86_chassis.geo matches ae86_chassis.geo.json anywhere under models/ in the content pack."\r
-    },\r
-    "textures": {\r
-      "oneOf": [\r
-        {\r
-          "allOf": [\r
-            { "$ref": "../base/resource_location.schema.json" }\r
-          ],\r
-          "description": "Single texture, registered under the name \\"default\\". For example \\"machine_max:textures/part/ae86/ae86_armor.png\\" becomes the part's \\"default\\" texture."\r
-        },\r
-        {\r
-          "type": "object",\r
-          "additionalProperties": {\r
-            "$ref": "../base/resource_location.schema.json"\r
-          },\r
-          "minProperties": 1,\r
-          "description": "Map of texture name to image path. The first entry is the texture the part starts with, by convention named \\"default\\"; another entry is selected by name, e.g. by a spray can."\r
-        }\r
-      ],\r
-      "default": {\r
-        "default": "minecraft:missingno"\r
-      },\r
-      "description": "Texture configuration. The part fails to load when the resulting texture map is empty."\r
-    },\r
-    "animations": {\r
-      "allOf": [\r
-        { "$ref": "../base/resource_location.schema.json" }\r
-      ],\r
-      "description": "Animation set. Defaults to the model id: machine_max:santana.geo uses every animation json under animations/part/santana.geo/. Write machine_max:empty to declare that this variant has no animation set. An explicitly declared set must exist."\r
-    },\r
-    "controllers": {\r
-      "allOf": [\r
-        { "$ref": "../base/resource_location.schema.json" }\r
-      ],\r
-      "description": "Controller set. Defaults to the model id: machine_max:santana.geo uses every animation controller under controllers/part/santana.geo/. An explicit value selects a whole set, not a file name, a single controller name or an event name. An explicitly declared set must exist."\r
-    },\r
-    "sub_parts": {\r
-      "oneOf": [\r
-        {\r
-          "allOf": [\r
-            { "$ref": "subpart/sub_part_attr.schema.json" }\r
-          ],\r
-          "description": "Single sub-part, registered under the default name \\"sub_part.machine_max.main\\"."\r
-        },\r
-        {\r
-          "type": "object",\r
-          "additionalProperties": {\r
-            "$ref": "subpart/sub_part_attr.schema.json"\r
-          },\r
-          "minProperties": 1,\r
-          "description": "Map of sub-part name to sub-part configuration."\r
-        }\r
-      ],\r
-      "description": "Sub-part definition. A sub-part is the smallest unit of part movement, so every movable part of the model is a sub-part."\r
-    }\r
-  },\r
-  "additionalProperties": false,\r
-  "required": ["model", "sub_parts"],\r
-  "examples": [\r
-    {\r
-      "model": "machine_max:ae86_chassis_all_terrain.geo",\r
-      "textures": "machine_max:textures/part/ae86_all_terrain.png",\r
-      "animations": "machine_max:ae86",\r
-      "tags": [],\r
-      "sub_parts": {\r
-        "ae86_chassis_all_terrain": {\r
-          "durability": 550.0,\r
-          "mass": 1200.0,\r
-          "hit_boxes": {\r
-            "mmCollision_Box_Chassis": {\r
-              "type": "box",\r
-              "material": "machine_max:structural_steel",\r
-              "thickness": 10\r
-            }\r
-          }\r
-        }\r
-      }\r
-    },\r
-    {\r
-      "model": "machine_max:tank_turret_normal.geo",\r
-      "textures": {\r
-        "default": "machine_max:textures/part/tank_turret_1.png",\r
-        "desert": "machine_max:textures/part/tank_turret_desert.png"\r
-      },\r
-      "animations": "machine_max:tank_turret_rotation",\r
-      "tags": ["machine_max:turret", "machine_max:rotatable"],\r
-      "sub_parts": {\r
-        "turret_base": {\r
-          "durability": 300.0,\r
-          "mass": 800.0,\r
-          "hit_boxes": {\r
-            "mmCollision_Turret": {\r
-              "type": "cylinder",\r
-              "material": "machine_max:rha",\r
-              "thickness": 50\r
-            }\r
-          }\r
-        }\r
-      }\r
-    }\r
-  ]\r
+}`, "en_us/schemas/part/variant_attr.schema.json": `{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/part/variant_attr.json",
+  "title": "Part Variant Attributes",
+  "description": "Defines one variant of a vehicle part: its model, textures, animation set, controller set, tags and sub-parts. A part definition either holds a single variant written inline or a map of named variants.",
+  "type": "object",
+  "properties": {
+    "tags": {
+      "type": "array",
+      "items": {
+        "$ref": "../base/resource_location.schema.json"
+      },
+      "default": [],
+      "description": "Part tags, used for connector matching (required_tags / acceptable_tags / forbidden_tags of the opposite connector) and functional classification."
+    },
+    "model": {
+      "allOf": [
+        { "$ref": "../base/resource_location.schema.json" }
+      ],
+      "description": "Model path. Leading folders are ignored: machine_max:ae86_chassis.geo matches ae86_chassis.geo.json anywhere under models/ in the content pack."
+    },
+    "scale": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1,
+      "description": "Uniform scale factor, dimensionless, default 1. Below 1 shrinks and above 1 grows: visible geometry, the size and position of collision and interaction shapes, mass-centre translation, bound locators, initial relative layout and animated translation are all converted by it, so collision, presentation and mechanical mounting points scale together without redoing UVs or animation files. Unaffected: UVs, texture pixels, angles, animation duration, dimensionless animation scale channels, and every explicitly authored mass, durability, armour thickness, force, projected_area, step height, joint travel and spring, track link pitch and thickness, mounting tolerance. Must be finite and strictly greater than zero; zero, negative and non-finite values are rejected instead of falling back to the default. Give an existing model a new variant name for a new size; do not change the scale of an already published variant in place."
+    },
+    "textures": {
+      "oneOf": [
+        {
+          "allOf": [
+            { "$ref": "../base/resource_location.schema.json" }
+          ],
+          "description": "Single texture, registered under the name \\"default\\". For example \\"machine_max:textures/part/ae86/ae86_armor.png\\" becomes the part's \\"default\\" texture."
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "../base/resource_location.schema.json"
+          },
+          "minProperties": 1,
+          "description": "Map of texture name to image path. The first entry is the texture the part starts with, by convention named \\"default\\"; another entry is selected by name, e.g. by a spray can."
+        }
+      ],
+      "default": {
+        "default": "minecraft:missingno"
+      },
+      "description": "Texture configuration. The part fails to load when the resulting texture map is empty."
+    },
+    "animations": {
+      "allOf": [
+        { "$ref": "../base/resource_location.schema.json" }
+      ],
+      "description": "Animation set. Defaults to the model id: machine_max:santana.geo uses every animation json under animations/part/santana.geo/. Write machine_max:empty to declare that this variant has no animation set. An explicitly declared set must exist."
+    },
+    "controllers": {
+      "allOf": [
+        { "$ref": "../base/resource_location.schema.json" }
+      ],
+      "description": "Controller set. Defaults to the model id: machine_max:santana.geo uses every animation controller under controllers/part/santana.geo/. An explicit value selects a whole set, not a file name, a single controller name or an event name. An explicitly declared set must exist."
+    },
+    "sub_parts": {
+      "oneOf": [
+        {
+          "allOf": [
+            { "$ref": "subpart/sub_part_attr.schema.json" }
+          ],
+          "description": "Single sub-part, registered under the default name \\"sub_part.machine_max.main\\"."
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "subpart/sub_part_attr.schema.json"
+          },
+          "minProperties": 1,
+          "description": "Map of sub-part name to sub-part configuration."
+        }
+      ],
+      "description": "Sub-part definition. A sub-part is the smallest unit of part movement, so every movable part of the model is a sub-part."
+    }
+  },
+  "additionalProperties": false,
+  "required": ["model", "sub_parts"],
+  "examples": [
+    {
+      "model": "machine_max:ae86_chassis_all_terrain.geo",
+      "textures": "machine_max:textures/part/ae86_all_terrain.png",
+      "animations": "machine_max:ae86",
+      "tags": [],
+      "sub_parts": {
+        "ae86_chassis_all_terrain": {
+          "durability": 550.0,
+          "mass": 1200.0,
+          "hit_boxes": {
+            "mmCollision_Box_Chassis": {
+              "type": "box",
+              "material": "machine_max:structural_steel",
+              "thickness": 10
+            }
+          }
+        }
+      }
+    },
+    {
+      "model": "machine_max:tank_turret_normal.geo",
+      "textures": {
+        "default": "machine_max:textures/part/tank_turret_1.png",
+        "desert": "machine_max:textures/part/tank_turret_desert.png"
+      },
+      "animations": "machine_max:tank_turret_rotation",
+      "tags": ["machine_max:turret", "machine_max:rotatable"],
+      "sub_parts": {
+        "turret_base": {
+          "durability": 300.0,
+          "mass": 800.0,
+          "hit_boxes": {
+            "mmCollision_Turret": {
+              "type": "cylinder",
+              "material": "machine_max:rha",
+              "thickness": 50
+            }
+          }
+        }
+      }
+    }
+  ]
 }`, "en_us/schemas/part_definition_schema.json": `{
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/part_definition_schema.json",
@@ -2463,31 +2469,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/basic_ai_dynamic_attr.json",
   "title": "Basic AI Subsystem Dynamic Attributes",
-  "description": "Runtime wiring for a basic AI: which model it uses, the flat aim_outputs table of channels it feeds, and optionally an ordered target-relation table. Outputs are named by signal family rather than by post, so the same model becomes a gunner or a driver by which output it is wired to; each family owns one same-named field whose value is the channel-to-target table itself, sharing the shape of control_outputs / rotation_outputs on other subsystems. This version has only aim_outputs: the driving family will land as move_outputs and the regular-input family as regular_outputs, with no extra nesting level. The target-relation table lives on the install entry only, so two AIs sharing one model can classify the same target differently.",
-  "definitions": {
-    "target_relation": {
-      "type": "string",
-      "enum": ["friendly", "neutral", "hostile", "unknown"],
-      "description": "Relation produced by this rule; lowercase only. friendly / neutral / unknown are never picked as combat targets; hostile may enter the existing target-selection and fire-control flow and is still subject to visibility, holding and range limits. Player targets classified as hostile still pass the game-mode gate described under target_relations. Rules never grant damage permission: actual damage and friendly-fire checks do not change with the table."
-    },
-    "team_name": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": "\\\\S",
-      "description": "For type=team, the target's current vanilla scoreboard team internal name: case-sensitive, not the display name; a target without a team does not match. Teams may be created later; decoding only requires a legal name."
-    },
-    "entity_id": {
-      "allOf": [
-        { "$ref": "../../base/resource_location.schema.json" }
-      ],
-      "description": "For type=entity_type or type=entity_type_tag, a full resource id such as minecraft:villager or minecraft:skeletons; it must carry a namespace and tags do not use a # prefix. The type or tag may be unregistered or have no members for now; it then simply does not match."
-    },
-    "hostility_class": {
-      "type": "string",
-      "enum": ["enemy", "neutral", "passive"],
-      "description": "For type=hostility, the vanilla code-side classification, not the current anger state: enemy is the monster family implementing the Enemy marker (zombie, skeleton, creeper, piglin, wither, warden, plus slime, ghast, phantom, shulker, hoglin and ender dragon), neutral is the NeutralMob set that only fights back when provoked (wolf, bee, iron golem, polar bear, zombified piglin, enderman), passive is everything else, such as animals and villagers. Zombified piglins and endermen belong to both, and are classified as enemy. Vanilla has no matching entity-type tag; use type=entity_type_tag when you need tags."
-    }
-  },
+  "description": "Runtime wiring for a basic AI: which model it uses and the flat aim_outputs table of channels it feeds. Outputs are named by signal family rather than by post, so the same model becomes a gunner or a driver by which output it is wired to; each family owns one same-named field whose value is the channel-to-target table itself, sharing the shape of control_outputs / rotation_outputs on other subsystems. This version has only aim_outputs: the driving family will land as move_outputs and the regular-input family as regular_outputs, with no extra nesting level. The target-relation table belongs to the model's static attributes; the install entry only chooses a model and its wiring.",
   "properties": {
     "type": {
       "type": "string",
@@ -2496,69 +2478,7 @@
     },
     "definition": {
       "type": "string",
-      "description": "Resource location of the subsystem model, pointing to its static attribute definition. The model does not take part in target-relation classification."
-    },
-    "orient": {
-      "type": "object",
-      "properties": {
-        "target_relations": {
-          "type": "array",
-          "description": "Ordered target-relation rules; order is priority. Matching starts at the first rule and the first hit decides, including an explicit unknown. There is no implicit 'team beats tag', and a rule cannot combine conditions, negate or carry several match criteria: type is one of team, entity_type, entity_type_tag, any, hostility, each with its own parameters. To express 'everyone else', use a type=any rule after the exception rules. A target matching no rule is treated as unknown and is never picked as a combat target. An empty array [] means this AI picks no target at all; omitting the whole orient block (or writing {}) keeps the legacy behaviour: ordinary living entities passing the existing candidate filters count as hostile. Player targets then pass a game-mode gate: a creative-mode player still counts as hostile only while the runtime debug switch /mm ai hostile creative_players is on, and is treated as neutral when it is off; survival and adventure players are not affected by that gate, and spectators are filtered out earlier.",
-          "items": {
-            "type": "object",
-            "description": "One rule: type picks what is matched, relation gives the relation on a hit, and that type's parameters live in the same object. any carries no parameters beyond type and relation; hostility adds value. Write exception rules before an any rule, because rules decide by the first hit in array order.",
-            "oneOf": [
-              {
-                "properties": {
-                  "type": { "const": "team" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "name": { "$ref": "#/definitions/team_name" }
-                },
-                "required": ["type", "relation", "name"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "entity_type" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "id": { "$ref": "#/definitions/entity_id" }
-                },
-                "required": ["type", "relation", "id"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "entity_type_tag" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "id": { "$ref": "#/definitions/entity_id" }
-                },
-                "required": ["type", "relation", "id"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "any" },
-                  "relation": { "$ref": "#/definitions/target_relation" }
-                },
-                "required": ["type", "relation"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "hostility" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "value": { "$ref": "#/definitions/hostility_class" }
-                },
-                "required": ["type", "relation", "value"],
-                "additionalProperties": false
-              }
-            ]
-          }
-        }
-      },
-      "additionalProperties": false,
-      "default": {},
-      "description": "Target-relation configuration block. This version accepts only target_relations; a misspelled field name or orient: null is a content error rather than silently meaning 'no rules'."
+      "description": "Resource location of the subsystem model, pointing to its static attribute definition. The target-relation table comes from that model's orient block."
     },
     "aim_outputs": {
       "allOf": [
@@ -2581,14 +2501,6 @@
     {
       "type": "machine_max:basic_ai",
       "definition": "mute_steel:standard_ai_gunner",
-      "orient": {
-        "target_relations": [
-          { "type": "team", "relation": "friendly", "name": "blue" },
-          { "type": "entity_type", "relation": "hostile", "id": "minecraft:player" },
-          { "type": "hostility", "relation": "unknown", "value": "neutral" },
-          { "type": "any", "relation": "hostile" }
-        ]
-      },
       "aim_outputs": {
         "crew_gunner_control": ["subsystem.machine_max.main_controller"]
       }
@@ -2952,35 +2864,40 @@
       "fire_animation": "recoil_2a42"
     }
   ]
-}`, "en_us/schemas/subsystem/dynamic/light_dynamic_attr.schema.json": `{\r
-  "$schema": "http://json-schema.org/draft-07/schema#",\r
-  "$id": "https://machine_max.io/schemas/subsystem/dynamic/light_dynamic_attr.json",\r
-  "title": "Lighting Subsystem Dynamic Attributes",\r
-  "description": "Lighting subsystem instance attributes, including the light definition and model locator.",\r
-  "properties": {\r
-    "type": {\r
-      "type": "string",\r
-      "const": "machine_max:light",\r
-      "description": "Subsystem type. Must be 'machine_max:light'."\r
-    },\r
-    "definition": {\r
-      "type": "string",\r
-      "description": "Resource location of the subsystem definition."\r
-    },\r
-    "locator": {\r
-      "type": "string",\r
-      "description": "Light locator name. Rendering uses this locator's position and rotation."\r
-    }\r
-  },\r
-  "required": ["type", "definition", "locator"],\r
-  "additionalProperties": false,\r
-  "examples": [\r
-    {\r
-      "type": "machine_max:light",\r
-      "definition": "machine_max:headlight_white",\r
-      "locator": "Headlight_L"\r
-    }\r
-  ]\r
+}`, "en_us/schemas/subsystem/dynamic/light_dynamic_attr.schema.json": `{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/light_dynamic_attr.json",
+  "title": "Lighting Subsystem Dynamic Attributes",
+  "description": "Lighting subsystem instance attributes, including the light definition and model locator.",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "machine_max:light",
+      "description": "Subsystem type. Must be 'machine_max:light'."
+    },
+    "definition": {
+      "type": "string",
+      "description": "Resource location of the subsystem definition."
+    },
+    "locator": {
+      "type": "string",
+      "description": "Light locator name. Rendering uses this locator's position and rotation."
+    },
+    "follow_animation": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the light follows bone animation. Default false: the light sits on the locator's bound pose and moves only with the rigid body, so skeletal animation (an articulated lamp, a searchlight on a rotating turret ring) does not carry it. True samples the drawn frame instead, so the volumetric light sticks to the lamp itself; when the lamp's rigid body is already driven by a joint, that skeletal motion is not applied twice."
+    }
+  },
+  "required": ["type", "definition", "locator"],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:light",
+      "definition": "machine_max:headlight_white",
+      "locator": "Headlight_L"
+    }
+  ]
 }`, "en_us/schemas/subsystem/dynamic/motorbike_controller_dynamic_attr.schema.json": `{\r
   "$schema": "http://json-schema.org/draft-07/schema#",\r
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/motorbike_controller_dynamic_attr.json",\r
@@ -3808,7 +3725,31 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/basic_ai_static_attr.json",
   "title": "Basic AI Subsystem Static Attributes",
-  "description": "Durability, observe block, and decide block for a basic AI. The observe block gives the search range and rescan interval; the decide block gives the engage range and fire allocation during an engagement. Every visible living entity in range can become a target; invisible targets are not detectable. Fields are grouped by OODA stage: the block a field sits in says which stage it belongs to, not which role the AI plays.",
+  "description": "Durability, observe block, decide block, and target-relation table for a basic AI. The observe block gives the search range and rescan interval; the decide block gives the engage range and fire allocation during an engagement; orient gives the rules that map a target to a relation. Every visible living entity in range can become a target; invisible targets are not detectable. Fields are grouped by OODA stage: the block a field sits in says which stage it belongs to, not which role the AI plays.",
+  "definitions": {
+    "target_relation": {
+      "type": "string",
+      "enum": ["friendly", "neutral", "hostile", "unknown"],
+      "description": "Relation produced by this rule; lowercase only. friendly / neutral / unknown are never picked as combat targets; hostile may enter the existing target-selection and fire-control flow and is still subject to visibility, holding and range limits. Player targets classified as hostile still pass the game-mode gate described under target_relations. Rules never grant damage permission: actual damage and friendly-fire checks do not change with the table."
+    },
+    "team_name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\\\S",
+      "description": "For type=team, the target's current vanilla scoreboard team internal name: case-sensitive, not the display name; a target without a team does not match. Teams may be created later; decoding only requires a legal name."
+    },
+    "entity_id": {
+      "allOf": [
+        { "$ref": "../../base/resource_location.schema.json" }
+      ],
+      "description": "For type=entity_type or type=entity_type_tag, a full resource id such as minecraft:villager or minecraft:skeletons; it must carry a namespace and tags do not use a # prefix. The type or tag may be unregistered or have no members for now; it then simply does not match."
+    },
+    "hostility_class": {
+      "type": "string",
+      "enum": ["enemy", "neutral", "passive"],
+      "description": "For type=hostility, the vanilla code-side classification, not the current anger state: enemy is the monster family implementing the Enemy marker (zombie, skeleton, creeper, piglin, wither, warden, plus slime, ghast, phantom, shulker, hoglin and ender dragon), neutral is the NeutralMob set that only fights back when provoked (wolf, bee, iron golem, polar bear, zombified piglin, enderman), passive is everything else, such as animals and villagers. Zombified piglins and endermen belong to both, and are classified as enemy. Vanilla has no matching entity-type tag; use type=entity_type_tag when you need tags."
+    }
+  },
   "properties": {
     "$schema": {
       "type": "string",
@@ -3897,6 +3838,68 @@
       "additionalProperties": false,
       "description": "Decide block: may be omitted entirely, which means fire as soon as a target is found and sustained fire."
     },
+    "orient": {
+      "type": "object",
+      "properties": {
+        "target_relations": {
+          "type": "array",
+          "description": "Ordered target-relation rules; order is priority. Matching starts at the first rule and the first hit decides, including an explicit unknown. There is no implicit 'team beats tag', and a rule cannot combine conditions, negate or carry several match criteria: type is one of team, entity_type, entity_type_tag, any, hostility, each with its own parameters. To express 'everyone else', use a type=any rule after the exception rules. A target matching no rule is treated as unknown and is never picked as a combat target. An empty array [] means this AI picks no target at all; omitting the whole orient block (or writing {}) keeps the legacy behaviour: ordinary living entities passing the existing candidate filters count as hostile. Player targets then pass a game-mode gate: a creative-mode player still counts as hostile only while the runtime debug switch /mm ai hostile creative_players is on, and is treated as neutral when it is off; survival and adventure players are not affected by that gate, and spectators are filtered out earlier.",
+          "items": {
+            "type": "object",
+            "description": "One rule: type picks what is matched, relation gives the relation on a hit, and that type's parameters live in the same object. any carries no parameters beyond type and relation; hostility adds value. Write exception rules before an any rule, because rules decide by the first hit in array order.",
+            "oneOf": [
+              {
+                "properties": {
+                  "type": { "const": "team" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "name": { "$ref": "#/definitions/team_name" }
+                },
+                "required": ["type", "relation", "name"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "entity_type" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "id": { "$ref": "#/definitions/entity_id" }
+                },
+                "required": ["type", "relation", "id"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "entity_type_tag" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "id": { "$ref": "#/definitions/entity_id" }
+                },
+                "required": ["type", "relation", "id"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "any" },
+                  "relation": { "$ref": "#/definitions/target_relation" }
+                },
+                "required": ["type", "relation"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "hostility" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "value": { "$ref": "#/definitions/hostility_class" }
+                },
+                "required": ["type", "relation", "value"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "default": {},
+      "description": "Target-relation configuration block. This version accepts only target_relations; a misspelled field name or orient: null is a content error rather than silently meaning 'no rules'. Every instance of the same model shares this table; per-instance overrides are stored separately at runtime."
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -3925,6 +3928,13 @@
           "burst_ticks": 13,
           "burst_pause_ticks": 30
         }
+      },
+      "orient": {
+        "target_relations": [
+          { "type": "entity_type", "relation": "hostile", "id": "minecraft:player" },
+          { "type": "hostility", "relation": "unknown", "value": "passive" },
+          { "type": "any", "relation": "hostile" }
+        ]
       }
     }
   ]
@@ -8127,7 +8137,7 @@
       "description": "\u540E\u5907\u7BB1\uFF1A\u5F15\u64CE\u7184\u706B\u624D\u80FD\u6253\u5F00\uFF0C\u8DE8\u96F6\u4EF6\u65F6\u628A\u76EE\u6807\u5199\u6210\u8FDE\u63A5\u70B9\u540D"
     }
   ]
-}`, "zh_cn/schemas/part/subpart/sub_part_attr.schema.json": '{\n  "$schema": "http://json-schema.org/draft-07/schema#",\n  "$id": "https://machine_max.io/schemas/part/subpart/sub_part_attr.schema.json",\n  "title": "\u5B50\u90E8\u4EF6\u5C5E\u6027",\n  "description": "\u5B9A\u4E49\u8F7D\u5177\u90E8\u4EF6\u4E2D\u7684\u4E00\u4E2A\u5B50\u90E8\u4EF6\uFF08\u6700\u5C0F\u8FD0\u52A8\u5355\u5143\uFF09\u7684\u5C5E\u6027\uFF0C\u5305\u542B\u7269\u7406\u7279\u6027\u3001\u78B0\u649E\u68C0\u6D4B\u3001\u8FDE\u63A5\u70B9\u548C\u5B50\u7CFB\u7EDF\u7B49",\n  "type": "object",\n  "properties": {\n    "start_bone": {\n      "type": "string",\n      "default": "",\n      "description": "\u5B50\u90E8\u4EF6\u7684\u8D77\u59CB\u9AA8\u9ABC\u540D\u79F0\uFF0C\u7528\u4E8E\u4ECE\u6A21\u578B\u4E2D\u9009\u62E9\u8981\u6E32\u67D3\u548C\u8BA1\u7B97\u78B0\u649E\u7684\u9AA8\u9ABC\u96C6\u5408\u3002\u82E5\u4E3A\u7A7A\uFF0C\u5219\u4F7F\u7528\u6574\u4E2A\u6A21\u578B\u7684\u6240\u6709\u9AA8\u9ABC"\n    },\n    "end_bones": {\n      "type": "array",\n      "items": {\n        "type": "string"\n      },\n      "default": [],\n      "description": "\u7ED3\u675F\u9AA8\u9ABC\u540D\u79F0\u5217\u8868\uFF0C\u5728\u8D77\u59CB\u9AA8\u9ABC\u548C\u7ED3\u675F\u9AA8\u9ABC\u4E4B\u95F4\u7684\u9AA8\u9ABC\u5C06\u88AB\u5305\u542B\u5728\u5B50\u90E8\u4EF6\u4E2D\u3002\u7528\u4E8E\u6392\u9664\u4E0D\u9700\u8981\u7684\u90E8\u5206"\n    },\n    "durability": {\n      "type": "number",\n      "minimum": 0,\n      "default": 20.0,\n      "description": "\u5B50\u90E8\u4EF6\u57FA\u7840\u751F\u547D\u503C\uFF0C\u964D\u81F30\u65F6\u8BE5\u5B50\u90E8\u4EF6\u7684\u6240\u6709\u5B50\u7CFB\u7EDF\u4F1A\u762B\u75EA\u3002\u6CE8\u610F\uFF1A\u591A\u4E2A\u5B50\u90E8\u4EF6\u53EF\u5171\u4EAB\u8010\u4E45\u5EA6\uFF08\u7531\u90E8\u4EF6\u5B9A\u4E49\u4E2D\u7684share_durability\u63A7\u5236\uFF09"\n    },\n    "mass": {\n      "type": "number",\n      "minimum": 0,\n      "default": 25.0,\n      "description": "\u5B50\u90E8\u4EF6\u8D28\u91CF(kg)\uFF0C\u5FC5\u987B\u5927\u4E8E0\uFF0C\u7528\u4E8E\u7269\u7406\u8BA1\u7B97"\n    },\n    "mass_center": {\n      "type": "string",\n      "default": "mass_center",\n      "description": "\u8D28\u5FC3\u5B9A\u4F4D\u5668\u540D\u79F0\uFF0C\u7528\u4E8E\u6307\u5B9A\u6A21\u578B\u4E2D\u7684\u540C\u540D\u5B9A\u4F4D\u5668\u4F5C\u4E3A\u8D28\u5FC3\u4F4D\u7F6E\u3002\u82E5\u672A\u6307\u5B9A\u6216\u672A\u627E\u5230\u5B9A\u4F4D\u5668\uFF0C\u5219\u4F1A\u4EE5\u78B0\u649E\u4F53\u79EF\u7684\u51E0\u4F55\u4E2D\u5FC3\u4F5C\u4E3A\u8D28\u5FC3\u3002"\n    },\n    "projected_area": {\n      "allOf": [\n        { "$ref": "../../base/vector_3d.schema.json" }\n      ],\n      "default": {"x": 0, "y": 0, "z": 0},\n      "description": "\u5B50\u90E8\u4EF6\u5728\u4E09\u4E2A\u8F74\u5411\u4E0A\u7684\u6295\u5F71\u9762\u79EF(m\xB2)\uFF0C\u7528\u4E8E\u8BA1\u7B97\u7A7A\u6C14\u963B\u529B"\n    },\n    "block_collision": {\n      "type": "string",\n      "enum": ["true", "false", "ground"],\n      "default": "true",\n      "description": "\u5730\u5F62\u78B0\u649E\u6A21\u5F0F\uFF1Atrue\uFF08\u9ED8\u8BA4\uFF0C\u4E0E\u6240\u6709\u65B9\u5757\u78B0\u649E\uFF09\uFF0Cground\uFF08\u4EC5\u4E0E\u90E8\u4EF6\u4E4B\u4E0B\u7684\u5730\u9762\u65B9\u5757\u78B0\u649E\uFF0C\u63A5\u89E6\u9762\u53D6\u4E00\u5757\u4FB5\u8680\u5E73\u6ED1\u540E\u7684\u5730\u5F62\u2014\u2014\u5B83\u628A\u53F0\u9636\u3001\u8DEF\u80A9\u7684\u68F1\u89D2\u538B\u4F4E\u538B\u5E73\uFF0C\u63A5\u89E6\u70B9\u3001\u6CD5\u7EBF\u4E0E\u4FB5\u5165\u6DF1\u5EA6\u90FD\u6309\u8FD9\u5F20\u9762\u7B97\uFF0C\u6DF1\u5EA6\u4EE5\u56FA\u5B9A\u7684\u62AC\u5347\u57AB\u4E3A\u4E0A\u9650\uFF1B\u8F6E\u9762\u6309\u8F6E\u5FC3\u4E0E\u8F6E\u534A\u5F84\u4E0E\u8FD9\u5F20\u9762\u6C42\u63A5\u89E6\uFF0C\u5176\u4F59\u78B0\u649E\u7BB1\u53EA\u628A\u63A5\u89E6\u70B9\u6620\u5C04\u4E0A\u53BB\uFF09\uFF0Cfalse\uFF08\u4E0D\u4E0E\u4EFB\u4F55\u65B9\u5757\u78B0\u649E\uFF09"\n    },\n    "collision_height": {\n      "type": "number",\n      "default": -1.0,\n      "description": "\u78B0\u649E\u68C0\u6D4B\u9AD8\u5EA6(m)\uFF0C\u906D\u9047\u7684\u969C\u788D\u5C0F\u4E8E\u6B64\u9AD8\u5EA6\u65F6\u4E0D\u4E0E\u969C\u788D\u53D1\u751F\u78B0\u649E\uFF08\u65B9\u5757\u78B0\u649E\u6A21\u5F0F\u9700\u8981\u4E3A ground\uFF09\u3002\u9ED8\u8BA4-1.0\u8868\u793A\u6240\u6709\u969C\u788D\u5747\u78B0\u649E"\n    },\n    "climb_assist": {\n      "type": "boolean",\n      "default": false,\n      "description": "\u6500\u722C\u8F85\u52A9\uFF1Ablock_collision \u4E3A ground \u65F6\uFF0C\u90E8\u4EF6\u63D2\u8FDB\u4E86\u65B9\u5757\u3001\u4F46\u4FB5\u8680\u5E73\u6ED1\u540E\u7684\u5730\u5F62\u9762\u5224\u5B9A\u6CA1\u78B0\u5230\u5B83\uFF0C\u662F\u5426\u628A\u90E8\u4EF6\u62AC\u4E0A\u53BB\u2014\u2014\u627F\u8F7D\u9762\u4FDD\u7559\u539F\u6CD5\u7EBF\u4E0E\u4FB5\u5165\u6DF1\u5EA6\uFF08\u4EE5\u62AC\u5347\u57AB\u5C01\u9876\uFF09\uFF0C\u7ACB\u67F1\u4FA7\u9762\u6539\u4E3A\u7AD6\u76F4\u5411\u4E0A\u5E76\u7ED9\u540C\u4E00\u4E2A\u56FA\u5B9A\u7684\u4FB5\u5165\u6DF1\u5EA6\uFF0C\u90E8\u4EF6\u6CBF\u7ACB\u9762\u5300\u901F\u5347\u8D77\u3001\u4E0D\u88AB\u7ACB\u9762\u6A2A\u5411\u9876\u56DE\uFF1B\u5173\u95ED\u65F6\u8FD9\u7C7B\u63A5\u89E6\u76F4\u63A5\u653E\u884C\uFF0C\u96F6\u4EF6\u5B8C\u5168\u8DDF\u7740\u4FB5\u8680\u5E73\u6ED1\u540E\u7684\u5730\u5F62\u8D70\uFF0C\u4E0B\u5761\u5728\u65B9\u5757\u8FB9\u6CBF\u4E4B\u524D\u5C31\u5F00\u59CB\u4E0B\u964D\u3001\u4E0D\u4F1A\u6574\u683C\u6389\u843D\u3002\u8981\u722C\u4E0A 1 \u683C\u53F0\u9636\u7684\u8F6E\u80CE\u3001\u5C65\u5E26\u5EFA\u8BAE\u5F00\u542F\uFF1B\u4EE5\u4F4E\u77EE\u8D77\u4F0F\u548C\u5761\u9053\u4E3A\u4E3B\u7684\u8F66\u53EF\u4EE5\u5173\u95ED\uFF0C\u884C\u9A76\u66F4\u8FDE\u7EED\uFF1B\u5E95\u76D8\u3001\u8F66\u58F3\u4E0B\u7F18\u7B49\u5BB9\u6613\u4E0E\u5730\u9762\u522E\u64E6\u7684\u7ED3\u6784\u5EFA\u8BAE\u5173\u95ED\u3002"\n    },\n    "collide_in_assembly": {\n      "type": "boolean",\n      "default": false,\n      "description": "\u662F\u5426\u5141\u8BB8\u8BE5\u5B50\u96F6\u4EF6\u4E0E\u540C\u4E00\u88C5\u914D\u4F53\u5185\u3001\u672A\u901A\u8FC7\u8FDE\u63A5\u70B9\u76F4\u63A5\u76F8\u8FDE\u7684\u5176\u4ED6\u5B50\u96F6\u4EF6\u53D1\u751F\u78B0\u649E\u3002\u53EA\u6709\u53CC\u65B9\u90FD\u4E3A true \u65F6\u624D\u751F\u6548\uFF1B\u76F4\u63A5\u76F8\u8FDE\u7684\u96F6\u4EF6\u5BF9\u59CB\u7EC8\u4E0D\u78B0\u649E\u3002\u9ED8\u8BA4 false"\n    },\n    "hit_boxes": {\n      "type": "object",\n      "additionalProperties": {\n        "$ref": "hit_box/hit_box_attr.schema.json"\n      },\n      "default": {},\n      "minProperties": 1,\n      "description": "\u78B0\u649E\u7BB1\u5B9A\u4E49\uFF0C\u952E\u4E3A\u9AA8\u9ABC\u540D\u79F0\uFF0C\u4F1A\u5BFB\u627E\u540D\u79F0\u5339\u914D\u7684\u9AA8\u9ABC\uFF0C\u5E76\u6839\u636E\u5176\u4E2D\u7684\u65B9\u5757\u521B\u5EFA\u4E0D\u540C\u5F62\u72B6\u7684\u78B0\u649E\u4F53\u3002\u6BCF\u4E2A\u5B50\u90E8\u4EF6\u81F3\u5C11\u9700\u8981\u4E00\u4E2A\u78B0\u649E\u7BB1"\n    },\n    "interact_boxes": {\n      "type": "object",\n      "additionalProperties": {\n        "$ref": "interact_box_attr.schema.json"\n      },\n      "default": {},\n      "description": "\u4EA4\u4E92\u7BB1\u5B9A\u4E49\uFF0C\u952E\u4E3A\u4EA4\u4E92\u7BB1\u540D\u79F0\uFF0C\u503C\u4E3A\u4EA4\u4E92\u7BB1\u5C5E\u6027\u3002\u7528\u4E8E\u5B9A\u4E49\u73A9\u5BB6\u53EF\u4EE5\u4EA4\u4E92\u7684\u533A\u57DF"\n    },\n    "connectors": {\n      "type": "object",\n      "additionalProperties": {\n        "$ref": "connector/connector_attr.schema.json"\n      },\n      "default": {},\n      "description": "\u8FDE\u63A5\u70B9\u5217\u8868\uFF0C\u5B50\u90E8\u4EF6\u7528\u4E8E\u4E0E\u5176\u4ED6\u90E8\u4EF6\u8FDE\u63A5\u7684\u63A5\u53E3\u5B9A\u4E49"\n    },\n    "subsystems": {\n      "type": "object",\n      "additionalProperties": {\n        "$ref": "../../subsystem/subsystem_dynamic_attr.schema.json"\n      },\n      "default": {},\n      "description": "\u5B50\u7CFB\u7EDF\u5B9A\u4E49\uFF0C\u952E\u4E3A\u5B50\u7CFB\u7EDF\u540D\u79F0\uFF0C\u503C\u4E3A\u5B50\u7CFB\u7EDF\u52A8\u6001\u5C5E\u6027\u3002\u5B9A\u4E49\u5B50\u90E8\u4EF6\u4E0E\u8FDE\u63A5\u70B9\u3001\u5176\u4ED6\u5B50\u7CFB\u7EDF\u7684\u4EA4\u4E92\u5173\u7CFB"\n    },\n    "hydro_priority": {\n      "type": "integer",\n      "default": 0,\n      "description": "\u7A7A\u6C14\u963B\u529B\u8BA1\u7B97\u4F18\u5148\u7EA7\uFF0C\u503C\u8D8A\u5927\u4F18\u5148\u7EA7\u8D8A\u9AD8\u3002\u4F18\u5148\u7EA7\u9AD8\u6216\u76F8\u7B49\u7684\u90E8\u4EF6\u4F1A\u906E\u6321\u4F18\u5148\u7EA7\u4F4E\u6216\u76F8\u7B49\u7684\u90E8\u4EF6\uFF0C\u5BFC\u81F4\u963B\u529B\u7CFB\u6570\u53D1\u751F\u53D8\u5316"\n    },\n    "hydrodynamics": {\n      "type": "object",\n      "additionalProperties": {\n        "$ref": "hydrodynamic_attr.schema.json"\n      },\n      "default": {\n        "": {}\n      },\n      "description": "\u6D41\u4F53\u52A8\u529B\u8BA1\u7B97\u5B9A\u4F4D\u70B9\u5217\u8868\uFF0C\u952E\u503C\u5BF9\u7684\u952E\u540D\u4F18\u5148\u4F5C\u4E3A\u9AA8\u9ABC\u540D\u79F0\u67E5\u627E\uFF0C\u82E5\u627E\u5230\u5BF9\u5E94\u9AA8\u9ABC\u5219\u4F7F\u7528\u8BE5\u9AA8\u9ABC\u5185\u7684\u6240\u6709\u5B9A\u4F4D\u5668\u4F5C\u4E3A\u6C14\u52A8\u8BA1\u7B97\u70B9\uFF1B\u82E5\u672A\u627E\u5230\u5BF9\u5E94\u9AA8\u9ABC\uFF0C\u5219\u4F5C\u4E3A\u5B9A\u4F4D\u5668\u540D\u79F0\u67E5\u627E\u3002\u7A7A\u5B57\u7B26\u4E32\u8868\u793A\u4EE5\u8D28\u5FC3\u4F4D\u7F6E\u8BA1\u7B97\u3002\u6BCF\u4E2A\u5B9A\u4F4D\u70B9\u7684\u5C5E\u6027\u5B9A\u4E49\u53C2\u8003hydrodynamic_attr.schema.json\u3002"\n    }\n  },\n  "required": ["hit_boxes"],\n  "examples": [\n    {\n      "hit_boxes": {\n        "mmCollision_Box_Chassis": {\n          "id": "chassis",\n          "type": "box"\n        }\n      },\n      "description": "\u6700\u7B80\u5B50\u90E8\u4EF6\u793A\u4F8B\uFF0C\u4EC5\u5305\u542B\u5FC5\u9700\u7684\u78B0\u649E\u7BB1\u5B9A\u4E49"\n    },\n    {\n      "start_bone": "chassis",\n      "end_bones": ["engine"],\n      "mass_center": "hull_mass_center",\n      "durability": 550.0,\n      "mass": 1200.0,\n      "projected_area": [1.5, 0.8, 3.2],\n      "block_collision": "ground",\n      "collision_height": 2.5,\n      "climb_assist": true,\n      "hit_boxes": {\n        "mmCollision_Box_Chassis": {\n          "id": "chassis",\n          "type": "box",\n          "thickness": 10\n        },\n        "mmCollision_Box_Engine": {\n          "type": "box",\n          "subsystem": "engine",\n          "thickness": 3\n        }\n      },\n      "interact_boxes": {\n        "driver_seat": {\n          "bone": "driver_seat",\n          "signal_targets": {\n            "seat_interact": ["driver_seat"]\n          }\n        }\n      },\n      "connectors": {\n        "wheel_front_left": {\n          "locator": "wheel_front_left",\n          "definition": "machine_max:light_left_wheel"\n        },\n        "wheel_front_right": {\n          "locator": "wheel_front_right",\n          "definition": "machine_max:light_right_wheel"\n        }\n      },\n      "subsystems": {\n        "driver_seat": {\n          "type": "machine_max:seat",\n          "definition": "machine_max:default_seat",\n          "locator": "driver_seat_point",\n          "move_outputs": {\n            "crew_driver_move": ["car_controller"]\n          },\n          "regular_outputs": {\n            "crew_driver_regular": ["car_controller"]\n          }\n        },\n        "passenger_seat": {\n          "type": "machine_max:seat",\n          "definition": "machine_max:default_passenger_seat",\n          "locator": "passenger_seat_point"\n        },\n        "car_controller": {\n          "type": "machine_max:car_controller",\n          "definition": "machine_max:default_car_controller",\n          "control_outputs": {\n            "car_control": ["engine", "gearbox"]\n          }\n        },\n        "engine": {\n          "type": "machine_max:engine",\n          "definition": "machine_max:default_engine",\n          "power_output": "gearbox"\n        },\n        "gearbox": {\n          "type": "machine_max:gearbox",\n          "definition": "machine_max:default_gearbox",\n          "power_output": "wheel_front_left"\n        },\n        "trunk_storage": {\n          "type": "machine_max:item_storage",\n          "definition": "machine_max:default_trunk"\n        },\n        "glove_box": {\n          "type": "machine_max:item_storage",\n          "definition": "machine_max:glove_box"\n        },\n        "left_front_wheel_driver": {\n          "type": "machine_max:wheel_driver",\n          "definition": "machine_max:default_wheel_driver",\n          "connector": "wheel_front_left"\n        },\n        "right_front_wheel_driver": {\n          "type": "machine_max:wheel_driver",\n          "definition": "machine_max:default_wheel_driver",\n          "connector": "wheel_front_right"\n        }\n      },\n      "hydro_priority": 0,\n      "hydrodynamics": {\n        "hull_aero": {\n          "front_drag": [0.05, 0.6],\n          "back_drag": [0.1, 0.8],\n          "y_lift": 0.2\n        }\n      },\n      "description": "\u5B8C\u6574\u5B50\u90E8\u4EF6\u793A\u4F8B\uFF0C\u5305\u542B\u8D28\u5FC3\u5B9A\u4F4D\u5668\u3001\u6D41\u4F53\u52A8\u529B\u3001\u8FDE\u63A5\u70B9\u53CA\u5B8C\u6574\u7684\u5B50\u7CFB\u7EDF\u914D\u7F6E\uFF08\u5EA7\u4F4D\u3001\u50A8\u7269\u3001\u63A7\u5236\u5668\u3001\u53D1\u52A8\u673A\u3001\u53D8\u901F\u7BB1\u7B49\uFF09"\n    }\n  ]\n}', "zh_cn/schemas/part/variant_attr.schema.json": '{\r\n  "$schema": "http://json-schema.org/draft-07/schema#",\r\n  "$id": "https://machine_max.io/schemas/part/variant_attr.json",\r\n  "title": "\u90E8\u4EF6\u53D8\u4F53\u5C5E\u6027",\r\n  "description": "\u5B9A\u4E49\u8F7D\u5177\u90E8\u4EF6\u7684\u4E00\u4E2A\u53D8\u4F53\uFF08Variant\uFF09\uFF0C\u5305\u542B\u8BE5\u53D8\u4F53\u7684\u6A21\u578B\u3001\u7EB9\u7406\u3001\u52A8\u753B\u96C6\u3001\u63A7\u5236\u5668\u96C6\u3001\u6807\u7B7E\u4E0E\u5B50\u90E8\u4EF6\u3002\u90E8\u4EF6\u5B9A\u4E49\u65E2\u53EF\u4EE5\u5185\u8054\u5355\u4E2A\u53D8\u4F53\uFF0C\u4E5F\u53EF\u4EE5\u5199\u6210\u53D8\u4F53\u540D\u5230\u53D8\u4F53\u7684\u6620\u5C04\u3002",\r\n  "type": "object",\r\n  "properties": {\r\n    "tags": {\r\n      "type": "array",\r\n      "items": {\r\n        "$ref": "../base/resource_location.schema.json"\r\n      },\r\n      "default": [],\r\n      "description": "\u90E8\u4EF6\u6807\u7B7E\uFF0C\u7528\u4E8E\u8FDE\u63A5\u70B9\u5339\u914D\uFF08\u5BF9\u4FA7\u8FDE\u63A5\u70B9\u7684 required_tags / acceptable_tags / forbidden_tags\uFF09\u548C\u529F\u80FD\u5206\u7C7B\u3002"\r\n    },\r\n    "model": {\r\n      "allOf": [\r\n        { "$ref": "../base/resource_location.schema.json" }\r\n      ],\r\n      "description": "\u6A21\u578B\u8DEF\u5F84\u3002\u5FFD\u7565\u524D\u5BFC\u6587\u4EF6\u5939\uFF1Amachine_max:ae86_chassis.geo \u4F1A\u5339\u914D\u5185\u5BB9\u5305 models/ \u76EE\u5F55\u4E0B\u4EFB\u610F\u5C42\u7EA7\u7684 ae86_chassis.geo.json\u3002"\r\n    },\r\n    "textures": {\r\n      "oneOf": [\r\n        {\r\n          "allOf": [\r\n            { "$ref": "../base/resource_location.schema.json" }\r\n          ],\r\n          "description": "\u5355\u4E00\u7EB9\u7406\uFF0C\u4EE5\u540D\u5B57 \\"default\\" \u6CE8\u518C\u3002\u4F8B\u5982 \\"machine_max:textures/part/ae86/ae86_armor.png\\" \u4F1A\u6210\u4E3A\u90E8\u4EF6\u7684 \\"default\\" \u7EB9\u7406\u3002"\r\n        },\r\n        {\r\n          "type": "object",\r\n          "additionalProperties": {\r\n            "$ref": "../base/resource_location.schema.json"\r\n          },\r\n          "minProperties": 1,\r\n          "description": "\u540D\u5B57\u5230\u56FE\u50CF\u8DEF\u5F84\u7684\u6620\u5C04\u3002\u7B2C\u4E00\u4E2A\u6761\u76EE\u662F\u90E8\u4EF6\u521D\u59CB\u4F7F\u7528\u7684\u7EB9\u7406\uFF0C\u6309\u60EF\u4F8B\u547D\u540D\u4E3A \\"default\\"\uFF1B\u5176\u4F59\u6761\u76EE\u53EF\u6309\u540D\u5B57\u5207\u6362\uFF0C\u4F8B\u5982\u7531\u55B7\u7F50\u6D82\u88C5\u3002"\r\n        }\r\n      ],\r\n      "default": {\r\n        "default": "minecraft:missingno"\r\n      },\r\n      "description": "\u7EB9\u7406\u914D\u7F6E\u3002\u6700\u7EC8\u7EB9\u7406\u6620\u5C04\u4E3A\u7A7A\u65F6\u90E8\u4EF6\u52A0\u8F7D\u5931\u8D25\u3002"\r\n    },\r\n    "animations": {\r\n      "allOf": [\r\n        { "$ref": "../base/resource_location.schema.json" }\r\n      ],\r\n      "description": "\u52A8\u753B\u96C6\u3002\u7F3A\u7701\u53D6 model \u540C\u540D\uFF1Amachine_max:santana.geo \u4F1A\u4F7F\u7528 animations/part/santana.geo/ \u4E0B\u7684\u5168\u90E8\u52A8\u753B json\u3002\u663E\u5F0F\u5199 machine_max:empty \u8868\u793A\u8FD9\u4E00\u53D8\u4F53\u6CA1\u6709\u52A8\u753B\u96C6\u3002\u663E\u5F0F\u6307\u5B9A\u7684\u96C6\u5408\u5FC5\u987B\u5B58\u5728\u3002"\r\n    },\r\n    "controllers": {\r\n      "allOf": [\r\n        { "$ref": "../base/resource_location.schema.json" }\r\n      ],\r\n      "description": "\u63A7\u5236\u5668\u96C6\u3002\u7F3A\u7701\u53D6 model \u540C\u540D\uFF1Amachine_max:santana.geo \u4F1A\u4F7F\u7528 controllers/part/santana.geo/ \u4E0B\u7684\u5168\u90E8\u52A8\u753B\u63A7\u5236\u5668\u3002\u663E\u5F0F\u503C\u9009\u4E2D\u4E00\u6574\u5957\u63A7\u5236\u5668\uFF0C\u4E0D\u662F\u6587\u4EF6\u540D\u3001\u5355\u4E2A\u63A7\u5236\u5668\u540D\u6216\u4E8B\u4EF6\u540D\u3002\u663E\u5F0F\u6307\u5B9A\u7684\u96C6\u5408\u5FC5\u987B\u5B58\u5728\u3002"\r\n    },\r\n    "sub_parts": {\r\n      "oneOf": [\r\n        {\r\n          "allOf": [\r\n            { "$ref": "subpart/sub_part_attr.schema.json" }\r\n          ],\r\n          "description": "\u5355\u4E00\u96F6\u4EF6\uFF0C\u4EE5\u9ED8\u8BA4\u540D\u5B57 \\"sub_part.machine_max.main\\" \u6CE8\u518C\u3002"\r\n        },\r\n        {\r\n          "type": "object",\r\n          "additionalProperties": {\r\n            "$ref": "subpart/sub_part_attr.schema.json"\r\n          },\r\n          "minProperties": 1,\r\n          "description": "\u96F6\u4EF6\u540D\u5230\u96F6\u4EF6\u914D\u7F6E\u7684\u6620\u5C04\u3002"\r\n        }\r\n      ],\r\n      "description": "\u5B50\u90E8\u4EF6\uFF08\u96F6\u4EF6\uFF09\u5B9A\u4E49\u3002\u96F6\u4EF6\u662F\u90E8\u4EF6\u8FD0\u52A8\u7684\u6700\u5C0F\u5355\u5143\uFF0C\u90E8\u4EF6\u7684\u6BCF\u4E2A\u53EF\u52A8\u90E8\u5206\u90FD\u5E94\u5F53\u662F\u4E00\u4E2A\u96F6\u4EF6\u3002"\r\n    }\r\n  },\r\n  "additionalProperties": false,\r\n  "required": ["model", "sub_parts"],\r\n  "examples": [\r\n    {\r\n      "model": "machine_max:ae86_chassis_all_terrain.geo",\r\n      "textures": "machine_max:textures/part/ae86_all_terrain.png",\r\n      "animations": "machine_max:ae86",\r\n      "tags": [],\r\n      "sub_parts": {\r\n        "ae86_chassis_all_terrain": {\r\n          "durability": 550.0,\r\n          "mass": 1200.0,\r\n          "hit_boxes": {\r\n            "mmCollision_Box_Chassis": {\r\n              "type": "box",\r\n              "material": "machine_max:structural_steel",\r\n              "thickness": 10\r\n            }\r\n          }\r\n        }\r\n      }\r\n    },\r\n    {\r\n      "model": "machine_max:tank_turret_normal.geo",\r\n      "textures": {\r\n        "default": "machine_max:textures/part/tank_turret_1.png",\r\n        "desert": "machine_max:textures/part/tank_turret_desert.png"\r\n      },\r\n      "animations": "machine_max:tank_turret_rotation",\r\n      "tags": ["machine_max:turret", "machine_max:rotatable"],\r\n      "sub_parts": {\r\n        "turret_base": {\r\n          "durability": 300.0,\r\n          "mass": 800.0,\r\n          "hit_boxes": {\r\n            "mmCollision_Turret": {\r\n              "type": "cylinder",\r\n              "material": "machine_max:rha",\r\n              "thickness": 50\r\n            }\r\n          }\r\n        }\r\n      }\r\n    }\r\n  ]\r\n}', "zh_cn/schemas/part_definition_schema.json": '{\n  "$schema": "http://json-schema.org/draft-07/schema#",\n  "$id": "https://machine_max.io/schemas/part_definition_schema.json",\n  "title": "\u90E8\u4EF6\u5B9A\u4E49",\n  "description": "MachineMax\u8F7D\u5177\u90E8\u4EF6\u7684\u5B8C\u6574\u5B9A\u4E49\u6587\u4EF6\uFF0C\u8FD9\u662F\u521B\u5EFA\u81EA\u5B9A\u4E49\u8F7D\u5177\u90E8\u4EF6\u7684\u9876\u5C42\u914D\u7F6E",\n  "type": "object",\n  "properties": {\n    "$schema": {\n      "type": "string",\n      "description": "JSON Schema\u5F15\u7528\u8DEF\u5F84\uFF0C\u7528\u4E8E\u7F16\u8F91\u5668\u667A\u80FD\u63D0\u793A\u548C\u9A8C\u8BC1",\n      "default": "../../docs/zh_cn/schemas/part_definition_schema.json"\n    },\n    "type": {\n      "type": "string",\n      "const": "regular",\n      "default": "regular",\n      "description": "\u90E8\u4EF6\u7C7B\u578B\uFF1B\u7701\u7565\u65F6\u4F7F\u7528\u666E\u901A\u673A\u68B0\u90E8\u4EF6 regular\u3002\u6269\u5C55\u7C7B\u578B\u4F7F\u7528\u6269\u5C55\u6A21\u7EC4\u63D0\u4F9B\u7684 Schema\u3002"\n    },\n    "icon": {\n      "$ref": "base/resource_location.schema.json",\n      "description": "\u90E8\u4EF6\u56FE\u6807\u8DEF\u5F84\uFF0C\u7528\u4E8EUI\u663E\u793A\u3002\u82E5\u7559\u7A7A\u4F1A\u4F7F\u7528\u7D2B\u9ED1\u7F3A\u7701\u56FE\u6807\u4F5C\u4E3A\u56FE\u6807",\n      "default": "minecraft:missingno"\n    },\n    "vehicle_durability_rate": {\n      "type": "number",\n      "minimum": 0,\n      "maximum": 1.0,\n      "default": 0.8,\n      "description": "\u8F7D\u5177\u8010\u4E45\u8D21\u732E\u7CFB\u6570\uFF0C\u90E8\u4EF6\u8010\u4E45\u5EA6\u6309\u6B64\u6BD4\u4F8B\u8D21\u732E\u7ED9\u8F7D\u5177\u603B\u8010\u4E45\u5EA6\u3002\u4F8B\u59820.8\u8868\u793A\u90E8\u4EF6\u768480%\u8010\u4E45\u5EA6\u8D21\u732E\u7ED9\u8F7D\u5177"\n    },\n    "vehicle_damage_rate": {\n      "type": "number",\n      "minimum": 0,\n      "default": 1.0,\n      "description": "\u5E38\u6001\u8F7D\u5177\u4F24\u5BB3\u4F20\u5BFC\u7CFB\u6570\uFF0C\u90E8\u4EF6\u53D7\u5230\u4F24\u5BB3\u65F6\u6309\u6B64\u6BD4\u4F8B\u4F20\u5BFC\u7ED9\u8F7D\u5177\u3002\u4F8B\u59821.0\u8868\u793A100%\u4F24\u5BB3\u4F20\u5BFC"\n    },\n    "vehicle_damage_rate_destroyed": {\n      "type": "number",\n      "minimum": 0,\n      "default": 0.1,\n      "description": "\u90E8\u4EF6\u88AB\u6467\u6BC1\u540E\u7684\u8F7D\u5177\u4F24\u5BB3\u4F20\u5BFC\u7CFB\u6570\uFF0C\u90E8\u4EF6\u88AB\u6467\u6BC1\u540E\u53D7\u5230\u4F24\u5BB3\u65F6\u6309\u6B64\u6BD4\u4F8B\u4F20\u5BFC\u7ED9\u8F7D\u5177\u3002\u901A\u5E38\u8BBE\u7F6E\u8F83\u4F4E\u4EE5\u9632\u6B62\u97AD\u5C38"\n    },\n    "functional_threshold": {\n      "type": "number",\n      "minimum": 0.0,\n      "maximum": 1.0,\n      "default": 0.3,\n      "description": "\u90E8\u4EF6\u529F\u80FD\u9608\u503C\u3002\u5F53\u7EC4\u88C5\u8FDB\u5EA6\u8FBE\u5230\u8BE5\u503C\u540E\uFF0C\u5B50\u7CFB\u7EDF\u53EF\u5DE5\u4F5C\uFF0C\u4E14\u7EBF\u6846\u7EC4\u88C5\u6E32\u67D3\u53EF\u81EA\u52A8\u5173\u95ED\u3002"\n    },\n    "share_durability": {\n      "type": "boolean",\n      "default": true,\n      "description": "\u90E8\u4EF6\u5185\u96F6\u4EF6\u662F\u5426\u5171\u4EAB\u8010\u4E45\u5EA6\u3002\u5982\u679C\u4E3Atrue\uFF0C\u6240\u6709\u5B50\u90E8\u4EF6\u5171\u4EAB\u540C\u4E00\u8010\u4E45\u5EA6\u6C60\uFF1B\u5982\u679C\u4E3Afalse\uFF0C\u6BCF\u4E2A\u5B50\u90E8\u4EF6\u6709\u72EC\u7ACB\u8010\u4E45\u5EA6"\n    },\n    "max_stack_size": {\n      "type": "integer",\n      "minimum": 1,\n      "maximum": 64,\n      "default": 1,\n      "description": "\u90E8\u4EF6\u7269\u54C1\u7684\u6700\u5927\u5806\u53E0\u6570\u91CF\u3002\u51B3\u5B9A\u6B64\u90E8\u4EF6\u5728\u7269\u54C1\u680F\u4E2D\u53EF\u4EE5\u5806\u53E0\u591A\u5C11\u4E2A\u3002\u9ED8\u8BA4\u503C\u4E3A1\uFF08\u4E0D\u53EF\u5806\u53E0\uFF09"\n    },\n    "variants": {\n      "oneOf": [\n        {\n          "$ref": "part/variant_attr.schema.json",\n          "description": "\u5355\u4E00\u53D8\u4F53\u5B9A\u4E49\uFF0C\u4F7F\u7528\u9ED8\u8BA4\u53D8\u4F53\u540D\uFF08\\"default\\"\uFF09"\n        },\n        {\n          "type": "object",\n          "additionalProperties": {\n            "$ref": "part/variant_attr.schema.json"\n          },\n          "minProperties": 1,\n          "description": "\u591A\u53D8\u4F53\u5B9A\u4E49\uFF0C\u952E\u4E3A\u53D8\u4F53\u540D\u79F0\uFF08\u5982\\"red\\"\u3001\\"blue\\"\u3001\\"camouflage\\"\u7B49\uFF09\uFF0C\u503C\u4E3A\u53D8\u4F53\u914D\u7F6E"\n        }\n      ],\n      "description": "\u90E8\u4EF6\u53D8\u4F53\u5217\u8868\uFF0C\u5E38\u7528\u4F5C\u533A\u5206\u5DE6\u53F3\u5BF9\u79F0\u7684\u90E8\u4EF6\u5982\u8F6E\u80CE\u6216\u624B\u81C2\uFF0C\u652F\u6301\u5355\u4E00\u53D8\u4F53\uFF08\u9ED8\u8BA4\uFF09\u6216\u591A\u4E2A\u53D8\u4F53\u914D\u7F6E\u3002\u6BCF\u4E2A\u53D8\u4F53\u53EF\u4EE5\u6709\u4E0D\u540C\u7684\u5916\u89C2\u548C\u7279\u6027"\n    }\n  },\n  "additionalProperties": false,\n  "required": ["variants"],\n  "examples": [\n    {\n      "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",\n      "icon": "machine_max:textures/icon/ae86_chassis_all_terrain_icon.png",\n      "vehicle_durability_rate": 1.0,\n      "vehicle_damage_rate": 1.0,\n      "vehicle_damage_rate_destroyed": 0.1,\n      "functional_threshold": 0.6,\n      "share_durability": true,\n      "variants": {\n        "model": "machine_max:ae86_chassis_all_terrain.geo",\n        "textures": "machine_max:textures/part/ae86_all_terrain.png",\n        "animations": "machine_max:ae86",\n        "tags": [],\n        "sub_parts": {\n          "ae86_chassis_all_terrain": {\n            "durability": 550.0,\n            "mass": 1200.0,\n            "hit_boxes": {\n              "mmCollision_Box_Chassis": {\n                "name": "chassis",\n                "type": "box",\n                "thickness": 10\n              }\n            }\n          }\n        }\n      }\n    },\n    {\n      "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",\n      "icon": "machine_max:textures/icon/car_chassis_icon.png",\n      "vehicle_durability_rate": 0.9,\n      "variants": {\n        "red": {\n          "model": "machine_max:car_chassis.geo",\n          "textures": "machine_max:textures/part/car_chassis_red.png",\n          "sub_parts": {\n            "chassis": {\n              "durability": 400.0,\n              "mass": 800.0,\n              "hit_boxes": {\n                "collision_box": {\n                  "type": "box",\n                  "thickness": 8\n                }\n              }\n            }\n          }\n        },\n        "blue": {\n          "model": "machine_max:car_chassis.geo",\n          "textures": "machine_max:textures/part/car_chassis_blue.png",\n          "sub_parts": {\n            "chassis": {\n              "durability": 400.0,\n              "mass": 800.0,\n              "hit_boxes": {\n                "collision_box": {\n                  "type": "box",\n                  "thickness": 8\n                }\n              }\n            }\n          }\n        }\n      }\n    }\n  ]\n}', "zh_cn/schemas/projectile/projectile.schema.json": `{
+}`, "zh_cn/schemas/part/subpart/sub_part_attr.schema.json": '{\n  "$schema": "http://json-schema.org/draft-07/schema#",\n  "$id": "https://machine_max.io/schemas/part/subpart/sub_part_attr.schema.json",\n  "title": "\u5B50\u90E8\u4EF6\u5C5E\u6027",\n  "description": "\u5B9A\u4E49\u8F7D\u5177\u90E8\u4EF6\u4E2D\u7684\u4E00\u4E2A\u5B50\u90E8\u4EF6\uFF08\u6700\u5C0F\u8FD0\u52A8\u5355\u5143\uFF09\u7684\u5C5E\u6027\uFF0C\u5305\u542B\u7269\u7406\u7279\u6027\u3001\u78B0\u649E\u68C0\u6D4B\u3001\u8FDE\u63A5\u70B9\u548C\u5B50\u7CFB\u7EDF\u7B49",\n  "type": "object",\n  "properties": {\n    "start_bone": {\n      "type": "string",\n      "default": "",\n      "description": "\u5B50\u90E8\u4EF6\u7684\u8D77\u59CB\u9AA8\u9ABC\u540D\u79F0\uFF0C\u7528\u4E8E\u4ECE\u6A21\u578B\u4E2D\u9009\u62E9\u8981\u6E32\u67D3\u548C\u8BA1\u7B97\u78B0\u649E\u7684\u9AA8\u9ABC\u96C6\u5408\u3002\u82E5\u4E3A\u7A7A\uFF0C\u5219\u4F7F\u7528\u6574\u4E2A\u6A21\u578B\u7684\u6240\u6709\u9AA8\u9ABC"\n    },\n    "end_bones": {\n      "type": "array",\n      "items": {\n        "type": "string"\n      },\n      "default": [],\n      "description": "\u7ED3\u675F\u9AA8\u9ABC\u540D\u79F0\u5217\u8868\uFF0C\u5728\u8D77\u59CB\u9AA8\u9ABC\u548C\u7ED3\u675F\u9AA8\u9ABC\u4E4B\u95F4\u7684\u9AA8\u9ABC\u5C06\u88AB\u5305\u542B\u5728\u5B50\u90E8\u4EF6\u4E2D\u3002\u7528\u4E8E\u6392\u9664\u4E0D\u9700\u8981\u7684\u90E8\u5206"\n    },\n    "durability": {\n      "type": "number",\n      "minimum": 0,\n      "default": 20.0,\n      "description": "\u5B50\u90E8\u4EF6\u57FA\u7840\u751F\u547D\u503C\uFF0C\u964D\u81F30\u65F6\u8BE5\u5B50\u90E8\u4EF6\u7684\u6240\u6709\u5B50\u7CFB\u7EDF\u4F1A\u762B\u75EA\u3002\u6CE8\u610F\uFF1A\u591A\u4E2A\u5B50\u90E8\u4EF6\u53EF\u5171\u4EAB\u8010\u4E45\u5EA6\uFF08\u7531\u90E8\u4EF6\u5B9A\u4E49\u4E2D\u7684share_durability\u63A7\u5236\uFF09"\n    },\n    "mass": {\n      "type": "number",\n      "minimum": 0,\n      "default": 25.0,\n      "description": "\u5B50\u90E8\u4EF6\u8D28\u91CF(kg)\uFF0C\u5FC5\u987B\u5927\u4E8E0\uFF0C\u7528\u4E8E\u7269\u7406\u8BA1\u7B97"\n    },\n    "mass_center": {\n      "type": "string",\n      "default": "mass_center",\n      "description": "\u8D28\u5FC3\u5B9A\u4F4D\u5668\u540D\u79F0\uFF0C\u7528\u4E8E\u6307\u5B9A\u6A21\u578B\u4E2D\u7684\u540C\u540D\u5B9A\u4F4D\u5668\u4F5C\u4E3A\u8D28\u5FC3\u4F4D\u7F6E\u3002\u82E5\u672A\u6307\u5B9A\u6216\u672A\u627E\u5230\u5B9A\u4F4D\u5668\uFF0C\u5219\u4F1A\u4EE5\u78B0\u649E\u4F53\u79EF\u7684\u51E0\u4F55\u4E2D\u5FC3\u4F5C\u4E3A\u8D28\u5FC3\u3002"\n    },\n    "projected_area": {\n      "allOf": [\n        { "$ref": "../../base/vector_3d.schema.json" }\n      ],\n      "default": {"x": 0, "y": 0, "z": 0},\n      "description": "\u5B50\u90E8\u4EF6\u5728\u4E09\u4E2A\u8F74\u5411\u4E0A\u7684\u6295\u5F71\u9762\u79EF(m\xB2)\uFF0C\u7528\u4E8E\u8BA1\u7B97\u7A7A\u6C14\u963B\u529B"\n    },\n    "block_collision": {\n      "type": "string",\n      "enum": ["true", "false", "ground"],\n      "default": "true",\n      "description": "\u5730\u5F62\u78B0\u649E\u6A21\u5F0F\uFF1Atrue\uFF08\u9ED8\u8BA4\uFF0C\u4E0E\u6240\u6709\u65B9\u5757\u78B0\u649E\uFF09\uFF0Cground\uFF08\u4EC5\u4E0E\u90E8\u4EF6\u4E4B\u4E0B\u7684\u5730\u9762\u65B9\u5757\u78B0\u649E\uFF0C\u63A5\u89E6\u9762\u53D6\u4E00\u5757\u4FB5\u8680\u5E73\u6ED1\u540E\u7684\u5730\u5F62\u2014\u2014\u5B83\u628A\u53F0\u9636\u3001\u8DEF\u80A9\u7684\u68F1\u89D2\u538B\u4F4E\u538B\u5E73\uFF0C\u63A5\u89E6\u70B9\u3001\u6CD5\u7EBF\u4E0E\u4FB5\u5165\u6DF1\u5EA6\u90FD\u6309\u8FD9\u5F20\u9762\u7B97\uFF0C\u6DF1\u5EA6\u4EE5\u56FA\u5B9A\u7684\u62AC\u5347\u57AB\u4E3A\u4E0A\u9650\uFF1B\u8F6E\u9762\u6309\u8F6E\u5FC3\u4E0E\u8F6E\u534A\u5F84\u4E0E\u8FD9\u5F20\u9762\u6C42\u63A5\u89E6\uFF0C\u5176\u4F59\u78B0\u649E\u7BB1\u53EA\u628A\u63A5\u89E6\u70B9\u6620\u5C04\u4E0A\u53BB\uFF09\uFF0Cfalse\uFF08\u4E0D\u4E0E\u4EFB\u4F55\u65B9\u5757\u78B0\u649E\uFF09"\n    },\n    "collision_height": {\n      "type": "number",\n      "default": -1.0,\n      "description": "\u78B0\u649E\u68C0\u6D4B\u9AD8\u5EA6(m)\uFF0C\u906D\u9047\u7684\u969C\u788D\u5C0F\u4E8E\u6B64\u9AD8\u5EA6\u65F6\u4E0D\u4E0E\u969C\u788D\u53D1\u751F\u78B0\u649E\uFF08\u65B9\u5757\u78B0\u649E\u6A21\u5F0F\u9700\u8981\u4E3A ground\uFF09\u3002\u9ED8\u8BA4-1.0\u8868\u793A\u6240\u6709\u969C\u788D\u5747\u78B0\u649E"\n    },\n    "climb_assist": {\n      "type": "boolean",\n      "default": false,\n      "description": "\u6500\u722C\u8F85\u52A9\uFF1Ablock_collision \u4E3A ground \u65F6\uFF0C\u90E8\u4EF6\u63D2\u8FDB\u4E86\u65B9\u5757\u3001\u4F46\u4FB5\u8680\u5E73\u6ED1\u540E\u7684\u5730\u5F62\u9762\u5224\u5B9A\u6CA1\u78B0\u5230\u5B83\uFF0C\u662F\u5426\u628A\u90E8\u4EF6\u62AC\u4E0A\u53BB\u2014\u2014\u627F\u8F7D\u9762\u4FDD\u7559\u539F\u6CD5\u7EBF\u4E0E\u4FB5\u5165\u6DF1\u5EA6\uFF08\u4EE5\u62AC\u5347\u57AB\u5C01\u9876\uFF09\uFF0C\u7ACB\u67F1\u4FA7\u9762\u6539\u4E3A\u7AD6\u76F4\u5411\u4E0A\u5E76\u7ED9\u540C\u4E00\u4E2A\u56FA\u5B9A\u7684\u4FB5\u5165\u6DF1\u5EA6\uFF0C\u90E8\u4EF6\u6CBF\u7ACB\u9762\u5300\u901F\u5347\u8D77\u3001\u4E0D\u88AB\u7ACB\u9762\u6A2A\u5411\u9876\u56DE\uFF1B\u5173\u95ED\u65F6\u8FD9\u7C7B\u63A5\u89E6\u76F4\u63A5\u653E\u884C\uFF0C\u96F6\u4EF6\u5B8C\u5168\u8DDF\u7740\u4FB5\u8680\u5E73\u6ED1\u540E\u7684\u5730\u5F62\u8D70\uFF0C\u4E0B\u5761\u5728\u65B9\u5757\u8FB9\u6CBF\u4E4B\u524D\u5C31\u5F00\u59CB\u4E0B\u964D\u3001\u4E0D\u4F1A\u6574\u683C\u6389\u843D\u3002\u8981\u722C\u4E0A 1 \u683C\u53F0\u9636\u7684\u8F6E\u80CE\u3001\u5C65\u5E26\u5EFA\u8BAE\u5F00\u542F\uFF1B\u4EE5\u4F4E\u77EE\u8D77\u4F0F\u548C\u5761\u9053\u4E3A\u4E3B\u7684\u8F66\u53EF\u4EE5\u5173\u95ED\uFF0C\u884C\u9A76\u66F4\u8FDE\u7EED\uFF1B\u5E95\u76D8\u3001\u8F66\u58F3\u4E0B\u7F18\u7B49\u5BB9\u6613\u4E0E\u5730\u9762\u522E\u64E6\u7684\u7ED3\u6784\u5EFA\u8BAE\u5173\u95ED\u3002"\n    },\n    "collide_in_assembly": {\n      "type": "boolean",\n      "default": false,\n      "description": "\u662F\u5426\u5141\u8BB8\u8BE5\u5B50\u96F6\u4EF6\u4E0E\u540C\u4E00\u88C5\u914D\u4F53\u5185\u3001\u672A\u901A\u8FC7\u8FDE\u63A5\u70B9\u76F4\u63A5\u76F8\u8FDE\u7684\u5176\u4ED6\u5B50\u96F6\u4EF6\u53D1\u751F\u78B0\u649E\u3002\u53EA\u6709\u53CC\u65B9\u90FD\u4E3A true \u65F6\u624D\u751F\u6548\uFF1B\u76F4\u63A5\u76F8\u8FDE\u7684\u96F6\u4EF6\u5BF9\u59CB\u7EC8\u4E0D\u78B0\u649E\u3002\u9ED8\u8BA4 false"\n    },\n    "hit_boxes": {\n      "type": "object",\n      "additionalProperties": {\n        "$ref": "hit_box/hit_box_attr.schema.json"\n      },\n      "default": {},\n      "minProperties": 1,\n      "description": "\u78B0\u649E\u7BB1\u5B9A\u4E49\uFF0C\u952E\u4E3A\u9AA8\u9ABC\u540D\u79F0\uFF0C\u4F1A\u5BFB\u627E\u540D\u79F0\u5339\u914D\u7684\u9AA8\u9ABC\uFF0C\u5E76\u6839\u636E\u5176\u4E2D\u7684\u65B9\u5757\u521B\u5EFA\u4E0D\u540C\u5F62\u72B6\u7684\u78B0\u649E\u4F53\u3002\u6BCF\u4E2A\u5B50\u90E8\u4EF6\u81F3\u5C11\u9700\u8981\u4E00\u4E2A\u78B0\u649E\u7BB1"\n    },\n    "interact_boxes": {\n      "type": "object",\n      "additionalProperties": {\n        "$ref": "interact_box_attr.schema.json"\n      },\n      "default": {},\n      "description": "\u4EA4\u4E92\u7BB1\u5B9A\u4E49\uFF0C\u952E\u4E3A\u4EA4\u4E92\u7BB1\u540D\u79F0\uFF0C\u503C\u4E3A\u4EA4\u4E92\u7BB1\u5C5E\u6027\u3002\u7528\u4E8E\u5B9A\u4E49\u73A9\u5BB6\u53EF\u4EE5\u4EA4\u4E92\u7684\u533A\u57DF"\n    },\n    "connectors": {\n      "type": "object",\n      "additionalProperties": {\n        "$ref": "connector/connector_attr.schema.json"\n      },\n      "default": {},\n      "description": "\u8FDE\u63A5\u70B9\u5217\u8868\uFF0C\u5B50\u90E8\u4EF6\u7528\u4E8E\u4E0E\u5176\u4ED6\u90E8\u4EF6\u8FDE\u63A5\u7684\u63A5\u53E3\u5B9A\u4E49"\n    },\n    "subsystems": {\n      "type": "object",\n      "additionalProperties": {\n        "$ref": "../../subsystem/subsystem_dynamic_attr.schema.json"\n      },\n      "default": {},\n      "description": "\u5B50\u7CFB\u7EDF\u5B9A\u4E49\uFF0C\u952E\u4E3A\u5B50\u7CFB\u7EDF\u540D\u79F0\uFF0C\u503C\u4E3A\u5B50\u7CFB\u7EDF\u52A8\u6001\u5C5E\u6027\u3002\u5B9A\u4E49\u5B50\u90E8\u4EF6\u4E0E\u8FDE\u63A5\u70B9\u3001\u5176\u4ED6\u5B50\u7CFB\u7EDF\u7684\u4EA4\u4E92\u5173\u7CFB"\n    },\n    "hydro_priority": {\n      "type": "integer",\n      "default": 0,\n      "description": "\u7A7A\u6C14\u963B\u529B\u8BA1\u7B97\u4F18\u5148\u7EA7\uFF0C\u503C\u8D8A\u5927\u4F18\u5148\u7EA7\u8D8A\u9AD8\u3002\u4F18\u5148\u7EA7\u9AD8\u6216\u76F8\u7B49\u7684\u90E8\u4EF6\u4F1A\u906E\u6321\u4F18\u5148\u7EA7\u4F4E\u6216\u76F8\u7B49\u7684\u90E8\u4EF6\uFF0C\u5BFC\u81F4\u963B\u529B\u7CFB\u6570\u53D1\u751F\u53D8\u5316"\n    },\n    "hydrodynamics": {\n      "type": "object",\n      "additionalProperties": {\n        "$ref": "hydrodynamic_attr.schema.json"\n      },\n      "default": {\n        "": {}\n      },\n      "description": "\u6D41\u4F53\u52A8\u529B\u8BA1\u7B97\u5B9A\u4F4D\u70B9\u5217\u8868\uFF0C\u952E\u503C\u5BF9\u7684\u952E\u540D\u4F18\u5148\u4F5C\u4E3A\u9AA8\u9ABC\u540D\u79F0\u67E5\u627E\uFF0C\u82E5\u627E\u5230\u5BF9\u5E94\u9AA8\u9ABC\u5219\u4F7F\u7528\u8BE5\u9AA8\u9ABC\u5185\u7684\u6240\u6709\u5B9A\u4F4D\u5668\u4F5C\u4E3A\u6C14\u52A8\u8BA1\u7B97\u70B9\uFF1B\u82E5\u672A\u627E\u5230\u5BF9\u5E94\u9AA8\u9ABC\uFF0C\u5219\u4F5C\u4E3A\u5B9A\u4F4D\u5668\u540D\u79F0\u67E5\u627E\u3002\u7A7A\u5B57\u7B26\u4E32\u8868\u793A\u4EE5\u8D28\u5FC3\u4F4D\u7F6E\u8BA1\u7B97\u3002\u6BCF\u4E2A\u5B9A\u4F4D\u70B9\u7684\u5C5E\u6027\u5B9A\u4E49\u53C2\u8003hydrodynamic_attr.schema.json\u3002"\n    }\n  },\n  "required": ["hit_boxes"],\n  "examples": [\n    {\n      "hit_boxes": {\n        "mmCollision_Box_Chassis": {\n          "id": "chassis",\n          "type": "box"\n        }\n      },\n      "description": "\u6700\u7B80\u5B50\u90E8\u4EF6\u793A\u4F8B\uFF0C\u4EC5\u5305\u542B\u5FC5\u9700\u7684\u78B0\u649E\u7BB1\u5B9A\u4E49"\n    },\n    {\n      "start_bone": "chassis",\n      "end_bones": ["engine"],\n      "mass_center": "hull_mass_center",\n      "durability": 550.0,\n      "mass": 1200.0,\n      "projected_area": [1.5, 0.8, 3.2],\n      "block_collision": "ground",\n      "collision_height": 2.5,\n      "climb_assist": true,\n      "hit_boxes": {\n        "mmCollision_Box_Chassis": {\n          "id": "chassis",\n          "type": "box",\n          "thickness": 10\n        },\n        "mmCollision_Box_Engine": {\n          "type": "box",\n          "subsystem": "engine",\n          "thickness": 3\n        }\n      },\n      "interact_boxes": {\n        "driver_seat": {\n          "bone": "driver_seat",\n          "signal_targets": {\n            "seat_interact": ["driver_seat"]\n          }\n        }\n      },\n      "connectors": {\n        "wheel_front_left": {\n          "locator": "wheel_front_left",\n          "definition": "machine_max:light_left_wheel"\n        },\n        "wheel_front_right": {\n          "locator": "wheel_front_right",\n          "definition": "machine_max:light_right_wheel"\n        }\n      },\n      "subsystems": {\n        "driver_seat": {\n          "type": "machine_max:seat",\n          "definition": "machine_max:default_seat",\n          "locator": "driver_seat_point",\n          "move_outputs": {\n            "crew_driver_move": ["car_controller"]\n          },\n          "regular_outputs": {\n            "crew_driver_regular": ["car_controller"]\n          }\n        },\n        "passenger_seat": {\n          "type": "machine_max:seat",\n          "definition": "machine_max:default_passenger_seat",\n          "locator": "passenger_seat_point"\n        },\n        "car_controller": {\n          "type": "machine_max:car_controller",\n          "definition": "machine_max:default_car_controller",\n          "control_outputs": {\n            "car_control": ["engine", "gearbox"]\n          }\n        },\n        "engine": {\n          "type": "machine_max:engine",\n          "definition": "machine_max:default_engine",\n          "power_output": "gearbox"\n        },\n        "gearbox": {\n          "type": "machine_max:gearbox",\n          "definition": "machine_max:default_gearbox",\n          "power_output": "wheel_front_left"\n        },\n        "trunk_storage": {\n          "type": "machine_max:item_storage",\n          "definition": "machine_max:default_trunk"\n        },\n        "glove_box": {\n          "type": "machine_max:item_storage",\n          "definition": "machine_max:glove_box"\n        },\n        "left_front_wheel_driver": {\n          "type": "machine_max:wheel_driver",\n          "definition": "machine_max:default_wheel_driver",\n          "connector": "wheel_front_left"\n        },\n        "right_front_wheel_driver": {\n          "type": "machine_max:wheel_driver",\n          "definition": "machine_max:default_wheel_driver",\n          "connector": "wheel_front_right"\n        }\n      },\n      "hydro_priority": 0,\n      "hydrodynamics": {\n        "hull_aero": {\n          "front_drag": [0.05, 0.6],\n          "back_drag": [0.1, 0.8],\n          "y_lift": 0.2\n        }\n      },\n      "description": "\u5B8C\u6574\u5B50\u90E8\u4EF6\u793A\u4F8B\uFF0C\u5305\u542B\u8D28\u5FC3\u5B9A\u4F4D\u5668\u3001\u6D41\u4F53\u52A8\u529B\u3001\u8FDE\u63A5\u70B9\u53CA\u5B8C\u6574\u7684\u5B50\u7CFB\u7EDF\u914D\u7F6E\uFF08\u5EA7\u4F4D\u3001\u50A8\u7269\u3001\u63A7\u5236\u5668\u3001\u53D1\u52A8\u673A\u3001\u53D8\u901F\u7BB1\u7B49\uFF09"\n    }\n  ]\n}', "zh_cn/schemas/part/variant_attr.schema.json": '{\n  "$schema": "http://json-schema.org/draft-07/schema#",\n  "$id": "https://machine_max.io/schemas/part/variant_attr.json",\n  "title": "\u90E8\u4EF6\u53D8\u4F53\u5C5E\u6027",\n  "description": "\u5B9A\u4E49\u8F7D\u5177\u90E8\u4EF6\u7684\u4E00\u4E2A\u53D8\u4F53\uFF08Variant\uFF09\uFF0C\u5305\u542B\u8BE5\u53D8\u4F53\u7684\u6A21\u578B\u3001\u7EB9\u7406\u3001\u52A8\u753B\u96C6\u3001\u63A7\u5236\u5668\u96C6\u3001\u6807\u7B7E\u4E0E\u5B50\u90E8\u4EF6\u3002\u90E8\u4EF6\u5B9A\u4E49\u65E2\u53EF\u4EE5\u5185\u8054\u5355\u4E2A\u53D8\u4F53\uFF0C\u4E5F\u53EF\u4EE5\u5199\u6210\u53D8\u4F53\u540D\u5230\u53D8\u4F53\u7684\u6620\u5C04\u3002",\n  "type": "object",\n  "properties": {\n    "tags": {\n      "type": "array",\n      "items": {\n        "$ref": "../base/resource_location.schema.json"\n      },\n      "default": [],\n      "description": "\u90E8\u4EF6\u6807\u7B7E\uFF0C\u7528\u4E8E\u8FDE\u63A5\u70B9\u5339\u914D\uFF08\u5BF9\u4FA7\u8FDE\u63A5\u70B9\u7684 required_tags / acceptable_tags / forbidden_tags\uFF09\u548C\u529F\u80FD\u5206\u7C7B\u3002"\n    },\n    "model": {\n      "allOf": [\n        { "$ref": "../base/resource_location.schema.json" }\n      ],\n      "description": "\u6A21\u578B\u8DEF\u5F84\u3002\u5FFD\u7565\u524D\u5BFC\u6587\u4EF6\u5939\uFF1Amachine_max:ae86_chassis.geo \u4F1A\u5339\u914D\u5185\u5BB9\u5305 models/ \u76EE\u5F55\u4E0B\u4EFB\u610F\u5C42\u7EA7\u7684 ae86_chassis.geo.json\u3002"\n    },\n    "scale": {\n      "type": "number",\n      "exclusiveMinimum": 0,\n      "default": 1,\n      "description": "\u7B49\u6BD4\u7F29\u653E\u500D\u7387\uFF0C\u65E0\u91CF\u7EB2\uFF0C\u7F3A\u7701 1\u3002\u5C0F\u4E8E 1 \u7F29\u5C0F\u3001\u5927\u4E8E 1 \u653E\u5927\uFF1A\u53EF\u89C1\u7F51\u683C\u3001\u78B0\u649E\u4E0E\u4EA4\u4E92\u5F62\u72B6\u7684\u5C3A\u5BF8\u4E0E\u4F4D\u7F6E\u3001\u8D28\u5FC3\u5E73\u79FB\u3001\u7ED1\u5B9A\u5B9A\u4F4D\u5668\u3001\u521D\u59CB\u76F8\u5BF9\u5E03\u5C40\u4E0E\u52A8\u753B\u5E73\u79FB\u90FD\u6309\u5B83\u6362\u7B97\uFF0C\u78B0\u649E\u3001\u5448\u73B0\u548C\u673A\u68B0\u6302\u70B9\u56E0\u6B64\u4E00\u540C\u7F29\u653E\uFF0C\u4E0D\u5FC5\u91CD\u505A UV \u6216\u52A8\u753B\u6587\u4EF6\u3002\u4E0D\u968F\u500D\u7387\u6539\u53D8\u7684\u6709 UV\u3001\u8D34\u56FE\u50CF\u7D20\u3001\u89D2\u5EA6\u3001\u52A8\u753B\u65F6\u957F\u3001\u52A8\u753B\u7684\u65E0\u91CF\u7EB2 scale \u901A\u9053\uFF0C\u4EE5\u53CA\u914D\u7F6E\u91CC\u663E\u5F0F\u5199\u7684\u8D28\u91CF\u3001\u8010\u4E45\u3001\u88C5\u7532\u539A\u5EA6\u3001\u529B\u3001projected_area\u3001\u8D8A\u969C\u9AD8\u5EA6\u3001\u5173\u8282\u884C\u7A0B\u4E0E\u5F39\u7C27\u3001\u5C65\u5E26\u8282\u8DDD\u4E0E\u539A\u5EA6\u3001\u5B89\u88C5\u5BB9\u5DEE\u3002\u5FC5\u987B\u6709\u9650\u4E14\u4E25\u683C\u5927\u4E8E\u96F6\uFF0C\u96F6\u3001\u8D1F\u503C\u4E0E\u975E\u6570\u4F1A\u88AB\u62D2\u7EDD\u800C\u4E0D\u662F\u5F53\u4F5C\u7F3A\u7701\u3002\u540C\u4E00\u6A21\u578B\u7684\u65E7\u5C3A\u5BF8\u7528\u53D8\u4F53\u540D\u533A\u5206\uFF0C\u4E0D\u539F\u5730\u6539\u5DF2\u53D1\u5E03\u53D8\u4F53\u7684\u500D\u7387\u3002"\n    },\n    "textures": {\n      "oneOf": [\n        {\n          "allOf": [\n            { "$ref": "../base/resource_location.schema.json" }\n          ],\n          "description": "\u5355\u4E00\u7EB9\u7406\uFF0C\u4EE5\u540D\u5B57 \\"default\\" \u6CE8\u518C\u3002\u4F8B\u5982 \\"machine_max:textures/part/ae86/ae86_armor.png\\" \u4F1A\u6210\u4E3A\u90E8\u4EF6\u7684 \\"default\\" \u7EB9\u7406\u3002"\n        },\n        {\n          "type": "object",\n          "additionalProperties": {\n            "$ref": "../base/resource_location.schema.json"\n          },\n          "minProperties": 1,\n          "description": "\u540D\u5B57\u5230\u56FE\u50CF\u8DEF\u5F84\u7684\u6620\u5C04\u3002\u7B2C\u4E00\u4E2A\u6761\u76EE\u662F\u90E8\u4EF6\u521D\u59CB\u4F7F\u7528\u7684\u7EB9\u7406\uFF0C\u6309\u60EF\u4F8B\u547D\u540D\u4E3A \\"default\\"\uFF1B\u5176\u4F59\u6761\u76EE\u53EF\u6309\u540D\u5B57\u5207\u6362\uFF0C\u4F8B\u5982\u7531\u55B7\u7F50\u6D82\u88C5\u3002"\n        }\n      ],\n      "default": {\n        "default": "minecraft:missingno"\n      },\n      "description": "\u7EB9\u7406\u914D\u7F6E\u3002\u6700\u7EC8\u7EB9\u7406\u6620\u5C04\u4E3A\u7A7A\u65F6\u90E8\u4EF6\u52A0\u8F7D\u5931\u8D25\u3002"\n    },\n    "animations": {\n      "allOf": [\n        { "$ref": "../base/resource_location.schema.json" }\n      ],\n      "description": "\u52A8\u753B\u96C6\u3002\u7F3A\u7701\u53D6 model \u540C\u540D\uFF1Amachine_max:santana.geo \u4F1A\u4F7F\u7528 animations/part/santana.geo/ \u4E0B\u7684\u5168\u90E8\u52A8\u753B json\u3002\u663E\u5F0F\u5199 machine_max:empty \u8868\u793A\u8FD9\u4E00\u53D8\u4F53\u6CA1\u6709\u52A8\u753B\u96C6\u3002\u663E\u5F0F\u6307\u5B9A\u7684\u96C6\u5408\u5FC5\u987B\u5B58\u5728\u3002"\n    },\n    "controllers": {\n      "allOf": [\n        { "$ref": "../base/resource_location.schema.json" }\n      ],\n      "description": "\u63A7\u5236\u5668\u96C6\u3002\u7F3A\u7701\u53D6 model \u540C\u540D\uFF1Amachine_max:santana.geo \u4F1A\u4F7F\u7528 controllers/part/santana.geo/ \u4E0B\u7684\u5168\u90E8\u52A8\u753B\u63A7\u5236\u5668\u3002\u663E\u5F0F\u503C\u9009\u4E2D\u4E00\u6574\u5957\u63A7\u5236\u5668\uFF0C\u4E0D\u662F\u6587\u4EF6\u540D\u3001\u5355\u4E2A\u63A7\u5236\u5668\u540D\u6216\u4E8B\u4EF6\u540D\u3002\u663E\u5F0F\u6307\u5B9A\u7684\u96C6\u5408\u5FC5\u987B\u5B58\u5728\u3002"\n    },\n    "sub_parts": {\n      "oneOf": [\n        {\n          "allOf": [\n            { "$ref": "subpart/sub_part_attr.schema.json" }\n          ],\n          "description": "\u5355\u4E00\u96F6\u4EF6\uFF0C\u4EE5\u9ED8\u8BA4\u540D\u5B57 \\"sub_part.machine_max.main\\" \u6CE8\u518C\u3002"\n        },\n        {\n          "type": "object",\n          "additionalProperties": {\n            "$ref": "subpart/sub_part_attr.schema.json"\n          },\n          "minProperties": 1,\n          "description": "\u96F6\u4EF6\u540D\u5230\u96F6\u4EF6\u914D\u7F6E\u7684\u6620\u5C04\u3002"\n        }\n      ],\n      "description": "\u5B50\u90E8\u4EF6\uFF08\u96F6\u4EF6\uFF09\u5B9A\u4E49\u3002\u96F6\u4EF6\u662F\u90E8\u4EF6\u8FD0\u52A8\u7684\u6700\u5C0F\u5355\u5143\uFF0C\u90E8\u4EF6\u7684\u6BCF\u4E2A\u53EF\u52A8\u90E8\u5206\u90FD\u5E94\u5F53\u662F\u4E00\u4E2A\u96F6\u4EF6\u3002"\n    }\n  },\n  "additionalProperties": false,\n  "required": ["model", "sub_parts"],\n  "examples": [\n    {\n      "model": "machine_max:ae86_chassis_all_terrain.geo",\n      "textures": "machine_max:textures/part/ae86_all_terrain.png",\n      "animations": "machine_max:ae86",\n      "tags": [],\n      "sub_parts": {\n        "ae86_chassis_all_terrain": {\n          "durability": 550.0,\n          "mass": 1200.0,\n          "hit_boxes": {\n            "mmCollision_Box_Chassis": {\n              "type": "box",\n              "material": "machine_max:structural_steel",\n              "thickness": 10\n            }\n          }\n        }\n      }\n    },\n    {\n      "model": "machine_max:tank_turret_normal.geo",\n      "textures": {\n        "default": "machine_max:textures/part/tank_turret_1.png",\n        "desert": "machine_max:textures/part/tank_turret_desert.png"\n      },\n      "animations": "machine_max:tank_turret_rotation",\n      "tags": ["machine_max:turret", "machine_max:rotatable"],\n      "sub_parts": {\n        "turret_base": {\n          "durability": 300.0,\n          "mass": 800.0,\n          "hit_boxes": {\n            "mmCollision_Turret": {\n              "type": "cylinder",\n              "material": "machine_max:rha",\n              "thickness": 50\n            }\n          }\n        }\n      }\n    }\n  ]\n}', "zh_cn/schemas/part_definition_schema.json": '{\n  "$schema": "http://json-schema.org/draft-07/schema#",\n  "$id": "https://machine_max.io/schemas/part_definition_schema.json",\n  "title": "\u90E8\u4EF6\u5B9A\u4E49",\n  "description": "MachineMax\u8F7D\u5177\u90E8\u4EF6\u7684\u5B8C\u6574\u5B9A\u4E49\u6587\u4EF6\uFF0C\u8FD9\u662F\u521B\u5EFA\u81EA\u5B9A\u4E49\u8F7D\u5177\u90E8\u4EF6\u7684\u9876\u5C42\u914D\u7F6E",\n  "type": "object",\n  "properties": {\n    "$schema": {\n      "type": "string",\n      "description": "JSON Schema\u5F15\u7528\u8DEF\u5F84\uFF0C\u7528\u4E8E\u7F16\u8F91\u5668\u667A\u80FD\u63D0\u793A\u548C\u9A8C\u8BC1",\n      "default": "../../docs/zh_cn/schemas/part_definition_schema.json"\n    },\n    "type": {\n      "type": "string",\n      "const": "regular",\n      "default": "regular",\n      "description": "\u90E8\u4EF6\u7C7B\u578B\uFF1B\u7701\u7565\u65F6\u4F7F\u7528\u666E\u901A\u673A\u68B0\u90E8\u4EF6 regular\u3002\u6269\u5C55\u7C7B\u578B\u4F7F\u7528\u6269\u5C55\u6A21\u7EC4\u63D0\u4F9B\u7684 Schema\u3002"\n    },\n    "icon": {\n      "$ref": "base/resource_location.schema.json",\n      "description": "\u90E8\u4EF6\u56FE\u6807\u8DEF\u5F84\uFF0C\u7528\u4E8EUI\u663E\u793A\u3002\u82E5\u7559\u7A7A\u4F1A\u4F7F\u7528\u7D2B\u9ED1\u7F3A\u7701\u56FE\u6807\u4F5C\u4E3A\u56FE\u6807",\n      "default": "minecraft:missingno"\n    },\n    "vehicle_durability_rate": {\n      "type": "number",\n      "minimum": 0,\n      "maximum": 1.0,\n      "default": 0.8,\n      "description": "\u8F7D\u5177\u8010\u4E45\u8D21\u732E\u7CFB\u6570\uFF0C\u90E8\u4EF6\u8010\u4E45\u5EA6\u6309\u6B64\u6BD4\u4F8B\u8D21\u732E\u7ED9\u8F7D\u5177\u603B\u8010\u4E45\u5EA6\u3002\u4F8B\u59820.8\u8868\u793A\u90E8\u4EF6\u768480%\u8010\u4E45\u5EA6\u8D21\u732E\u7ED9\u8F7D\u5177"\n    },\n    "vehicle_damage_rate": {\n      "type": "number",\n      "minimum": 0,\n      "default": 1.0,\n      "description": "\u5E38\u6001\u8F7D\u5177\u4F24\u5BB3\u4F20\u5BFC\u7CFB\u6570\uFF0C\u90E8\u4EF6\u53D7\u5230\u4F24\u5BB3\u65F6\u6309\u6B64\u6BD4\u4F8B\u4F20\u5BFC\u7ED9\u8F7D\u5177\u3002\u4F8B\u59821.0\u8868\u793A100%\u4F24\u5BB3\u4F20\u5BFC"\n    },\n    "vehicle_damage_rate_destroyed": {\n      "type": "number",\n      "minimum": 0,\n      "default": 0.1,\n      "description": "\u90E8\u4EF6\u88AB\u6467\u6BC1\u540E\u7684\u8F7D\u5177\u4F24\u5BB3\u4F20\u5BFC\u7CFB\u6570\uFF0C\u90E8\u4EF6\u88AB\u6467\u6BC1\u540E\u53D7\u5230\u4F24\u5BB3\u65F6\u6309\u6B64\u6BD4\u4F8B\u4F20\u5BFC\u7ED9\u8F7D\u5177\u3002\u901A\u5E38\u8BBE\u7F6E\u8F83\u4F4E\u4EE5\u9632\u6B62\u97AD\u5C38"\n    },\n    "functional_threshold": {\n      "type": "number",\n      "minimum": 0.0,\n      "maximum": 1.0,\n      "default": 0.3,\n      "description": "\u90E8\u4EF6\u529F\u80FD\u9608\u503C\u3002\u5F53\u7EC4\u88C5\u8FDB\u5EA6\u8FBE\u5230\u8BE5\u503C\u540E\uFF0C\u5B50\u7CFB\u7EDF\u53EF\u5DE5\u4F5C\uFF0C\u4E14\u7EBF\u6846\u7EC4\u88C5\u6E32\u67D3\u53EF\u81EA\u52A8\u5173\u95ED\u3002"\n    },\n    "share_durability": {\n      "type": "boolean",\n      "default": true,\n      "description": "\u90E8\u4EF6\u5185\u96F6\u4EF6\u662F\u5426\u5171\u4EAB\u8010\u4E45\u5EA6\u3002\u5982\u679C\u4E3Atrue\uFF0C\u6240\u6709\u5B50\u90E8\u4EF6\u5171\u4EAB\u540C\u4E00\u8010\u4E45\u5EA6\u6C60\uFF1B\u5982\u679C\u4E3Afalse\uFF0C\u6BCF\u4E2A\u5B50\u90E8\u4EF6\u6709\u72EC\u7ACB\u8010\u4E45\u5EA6"\n    },\n    "max_stack_size": {\n      "type": "integer",\n      "minimum": 1,\n      "maximum": 64,\n      "default": 1,\n      "description": "\u90E8\u4EF6\u7269\u54C1\u7684\u6700\u5927\u5806\u53E0\u6570\u91CF\u3002\u51B3\u5B9A\u6B64\u90E8\u4EF6\u5728\u7269\u54C1\u680F\u4E2D\u53EF\u4EE5\u5806\u53E0\u591A\u5C11\u4E2A\u3002\u9ED8\u8BA4\u503C\u4E3A1\uFF08\u4E0D\u53EF\u5806\u53E0\uFF09"\n    },\n    "variants": {\n      "oneOf": [\n        {\n          "$ref": "part/variant_attr.schema.json",\n          "description": "\u5355\u4E00\u53D8\u4F53\u5B9A\u4E49\uFF0C\u4F7F\u7528\u9ED8\u8BA4\u53D8\u4F53\u540D\uFF08\\"default\\"\uFF09"\n        },\n        {\n          "type": "object",\n          "additionalProperties": {\n            "$ref": "part/variant_attr.schema.json"\n          },\n          "minProperties": 1,\n          "description": "\u591A\u53D8\u4F53\u5B9A\u4E49\uFF0C\u952E\u4E3A\u53D8\u4F53\u540D\u79F0\uFF08\u5982\\"red\\"\u3001\\"blue\\"\u3001\\"camouflage\\"\u7B49\uFF09\uFF0C\u503C\u4E3A\u53D8\u4F53\u914D\u7F6E"\n        }\n      ],\n      "description": "\u90E8\u4EF6\u53D8\u4F53\u5217\u8868\uFF0C\u5E38\u7528\u4F5C\u533A\u5206\u5DE6\u53F3\u5BF9\u79F0\u7684\u90E8\u4EF6\u5982\u8F6E\u80CE\u6216\u624B\u81C2\uFF0C\u652F\u6301\u5355\u4E00\u53D8\u4F53\uFF08\u9ED8\u8BA4\uFF09\u6216\u591A\u4E2A\u53D8\u4F53\u914D\u7F6E\u3002\u6BCF\u4E2A\u53D8\u4F53\u53EF\u4EE5\u6709\u4E0D\u540C\u7684\u5916\u89C2\u548C\u7279\u6027"\n    }\n  },\n  "additionalProperties": false,\n  "required": ["variants"],\n  "examples": [\n    {\n      "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",\n      "icon": "machine_max:textures/icon/ae86_chassis_all_terrain_icon.png",\n      "vehicle_durability_rate": 1.0,\n      "vehicle_damage_rate": 1.0,\n      "vehicle_damage_rate_destroyed": 0.1,\n      "functional_threshold": 0.6,\n      "share_durability": true,\n      "variants": {\n        "model": "machine_max:ae86_chassis_all_terrain.geo",\n        "textures": "machine_max:textures/part/ae86_all_terrain.png",\n        "animations": "machine_max:ae86",\n        "tags": [],\n        "sub_parts": {\n          "ae86_chassis_all_terrain": {\n            "durability": 550.0,\n            "mass": 1200.0,\n            "hit_boxes": {\n              "mmCollision_Box_Chassis": {\n                "name": "chassis",\n                "type": "box",\n                "thickness": 10\n              }\n            }\n          }\n        }\n      }\n    },\n    {\n      "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",\n      "icon": "machine_max:textures/icon/car_chassis_icon.png",\n      "vehicle_durability_rate": 0.9,\n      "variants": {\n        "red": {\n          "model": "machine_max:car_chassis.geo",\n          "textures": "machine_max:textures/part/car_chassis_red.png",\n          "sub_parts": {\n            "chassis": {\n              "durability": 400.0,\n              "mass": 800.0,\n              "hit_boxes": {\n                "collision_box": {\n                  "type": "box",\n                  "thickness": 8\n                }\n              }\n            }\n          }\n        },\n        "blue": {\n          "model": "machine_max:car_chassis.geo",\n          "textures": "machine_max:textures/part/car_chassis_blue.png",\n          "sub_parts": {\n            "chassis": {\n              "durability": 400.0,\n              "mass": 800.0,\n              "hit_boxes": {\n                "collision_box": {\n                  "type": "box",\n                  "thickness": 8\n                }\n              }\n            }\n          }\n        }\n      }\n    }\n  ]\n}', "zh_cn/schemas/projectile/projectile.schema.json": `{
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/projectile/projectile.json",
   "title": "\u6295\u5C04\u7269\u5B9A\u4E49",
@@ -8552,31 +8562,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/basic_ai_dynamic_attr.json",
   "title": "\u57FA\u7840AI\u5B50\u7CFB\u7EDF\u52A8\u6001\u5C5E\u6027",
-  "description": "\u57FA\u7840AI\u7684\u8FD0\u884C\u65F6\u63A5\u7EBF\u914D\u7F6E\uFF1A\u6307\u5B9A\u578B\u53F7\uFF0C\u7528\u5E73\u94FA\u7684 aim_outputs \u58F0\u660E\u8FD9\u53F0AI\u5F80\u54EA\u4E9B\u9891\u9053\u6295\u9012\u7784\u51C6\u4FE1\u53F7\uFF0C\u5E76\u53EF\u9009\u5730\u7ED9\u51FA\u4E00\u5F20\u76EE\u6807\u5173\u7CFB\u8868\u3002\u8F93\u51FA\u6309\u4FE1\u53F7\u65CF\u547D\u540D\u800C\u4E0D\u662F\u6309\u5C97\u4F4D\u547D\u540D\uFF0C\u540C\u4E00\u4EFD\u578B\u53F7\u63A5\u4E0A\u54EA\u4E00\u8DEF\u8F93\u51FA\u5C31\u505A\u54EA\u4EF6\u4E8B\uFF1B\u6BCF\u4E2A\u4FE1\u53F7\u65CF\u5360\u4E00\u4E2A\u4E0E\u65CF\u540C\u540D\u7684\u5B57\u6BB5\uFF0C\u503C\u76F4\u63A5\u662F\u300C\u9891\u9053 \u2192 \u76EE\u6807\u5217\u8868\u300D\u7684\u8868\uFF0C\u4E0E\u5176\u5B83\u5B50\u7CFB\u7EDF\u7684 control_outputs / rotation_outputs \u540C\u4E00\u6784\u5F62\u3002\u672C\u7248\u53EA\u6709 aim_outputs\uFF1A\u9A7E\u9A76\u65CF\u843D\u5730\u65F6\u7528 move_outputs\uFF0C\u5E38\u89C4\u8F93\u5165\u65CF\u843D\u5730\u65F6\u7528 regular_outputs\uFF0C\u4E0D\u65B0\u589E\u5D4C\u5957\u5C42\u7EA7\u3002\u76EE\u6807\u5173\u7CFB\u8868\u53EA\u5728\u5B89\u88C5\u9879\u4E0A\u58F0\u660E\uFF0C\u56E0\u6B64\u540C\u4E00\u578B\u53F7\u7684\u4E24\u53F0AI\u53EF\u4EE5\u7ED9\u540C\u4E00\u4E2A\u76EE\u6807\u5224\u51FA\u4E0D\u540C\u5173\u7CFB\u3002",
-  "definitions": {
-    "target_relation": {
-      "type": "string",
-      "enum": ["friendly", "neutral", "hostile", "unknown"],
-      "description": "\u672C\u89C4\u5219\u7ED9\u51FA\u7684\u5173\u7CFB\uFF0C\u53EA\u63A5\u53D7\u5C0F\u5199\u53D6\u503C\u3002friendly / neutral / unknown \u4E0D\u4F1A\u88AB\u9009\u4E3A\u4EA4\u6218\u76EE\u6807\uFF1Bhostile \u7684\u53EF\u8FDB\u5165\u65E2\u6709\u9009\u76EE\u6807\u4E0E\u706B\u63A7\u6D41\u7A0B\uFF0C\u4ECD\u53D7\u53EF\u89C1\u6027\u3001\u4FDD\u6301\u4E0E\u8DDD\u79BB\u9650\u5236\u3002\u73A9\u5BB6\u76EE\u6807\u5373\u4F7F\u88AB\u5224\u4E3A hostile\uFF0C\u8FD8\u8981\u8FC7 target_relations \u91CC\u8BF4\u660E\u7684\u6E38\u620F\u6A21\u5F0F\u95E8\u7981\u3002\u89C4\u5219\u4E0D\u6388\u4E88\u4F24\u5BB3\u6743\u9650\uFF0C\u5B9E\u9645\u4F24\u5BB3\u4E0E\u8BEF\u4F24\u5224\u5B9A\u4E0D\u56E0\u5173\u7CFB\u8868\u6539\u53D8\u3002"
-    },
-    "team_name": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": "\\\\S",
-      "description": "type=team \u65F6\u7684\u961F\u4F0D\u5185\u90E8\u540D\u79F0\uFF1A\u533A\u5206\u5927\u5C0F\u5199\uFF0C\u4E0D\u5199\u663E\u793A\u540D\uFF0C\u76EE\u6807\u6CA1\u6709\u961F\u4F0D\u65F6\u4E0D\u5339\u914D\u3002\u961F\u4F0D\u53EF\u4EE5\u5728\u4E4B\u540E\u624D\u521B\u5EFA\uFF0C\u89C4\u5219\u53EA\u8981\u6C42\u5728\u89E3\u7801\u65F6\u8BED\u6CD5\u5408\u6CD5\u3002"
-    },
-    "entity_id": {
-      "allOf": [
-        { "$ref": "../../base/resource_location.schema.json" }
-      ],
-      "description": "type=entity_type \u6216 type=entity_type_tag \u65F6\u7684\u5B8C\u6574\u8D44\u6E90 ID\uFF0C\u4F8B\u5982 minecraft:villager \u4E0E minecraft:skeletons\uFF1B\u5FC5\u987B\u81EA\u5E26\u547D\u540D\u7A7A\u95F4\uFF0C\u6807\u7B7E\u4E0D\u52A0 # \u524D\u7F00\u3002\u7C7B\u578B\u4E0E\u6807\u7B7E\u53EF\u4EE5\u5C1A\u672A\u6CE8\u518C\u6216\u5F53\u524D\u6CA1\u6709\u6210\u5458\uFF0C\u6B64\u65F6\u53EA\u662F\u4E0D\u5339\u914D\u3002"
-    },
-    "hostility_class": {
-      "type": "string",
-      "enum": ["enemy", "neutral", "passive"],
-      "description": "type=hostility \u65F6\u7684\u5206\u7C7B\uFF0C\u6309\u539F\u7248\u4EE3\u7801\u5224\u5B9A\u3001\u4E0D\u8BFB\u6FC0\u6012\u72B6\u6001\uFF1Aenemy \u662F\u5B9E\u73B0 Enemy \u6807\u8BB0\u7684\u602A\u7269\u4F53\u7CFB\uFF08\u50F5\u5C38\u3001\u9AB7\u9AC5\u3001\u82E6\u529B\u6015\u3001\u732A\u7075\u3001\u51CB\u7075\u3001\u76D1\u5B88\u8005\uFF0C\u4EE5\u53CA\u53F2\u83B1\u59C6\u3001\u6076\u9B42\u3001\u5E7B\u7FFC\u3001\u6F5C\u5F71\u8D1D\u3001\u75A3\u732A\u517D\u3001\u672B\u5F71\u9F99\uFF09\uFF0Cneutral \u662F\u53EA\u4F1A\u88AB\u6FC0\u6012\u624D\u53CD\u51FB\u7684\u72FC\u3001\u871C\u8702\u3001\u94C1\u5080\u5121\u3001\u5317\u6781\u718A\u3001\u50F5\u5C38\u732A\u7075\u4E0E\u672B\u5F71\u4EBA\uFF0Cpassive \u662F\u4E24\u8005\u90FD\u4E0D\u662F\u7684\u52A8\u7269\u4E0E\u6751\u6C11\u3002\u50F5\u5C38\u732A\u7075\u3001\u672B\u5F71\u4EBA\u540C\u65F6\u5C5E\u4E8E\u4E24\u7C7B\uFF0C\u6309 enemy \u5F52\u7C7B\u3002\u539F\u7248\u6CA1\u6709\u5BF9\u5E94\u7684\u5B9E\u4F53\u7C7B\u578B\u6807\u7B7E\uFF0C\u9700\u8981\u6807\u7B7E\u65F6\u7528 type=entity_type_tag\u3002"
-    }
-  },
+  "description": "\u57FA\u7840AI\u7684\u8FD0\u884C\u65F6\u63A5\u7EBF\u914D\u7F6E\uFF1A\u6307\u5B9A\u578B\u53F7\uFF0C\u7528\u5E73\u94FA\u7684 aim_outputs \u58F0\u660E\u8FD9\u53F0 AI \u5F80\u54EA\u4E9B\u9891\u9053\u6295\u9012\u7784\u51C6\u4FE1\u53F7\u3002\u8F93\u51FA\u6309\u4FE1\u53F7\u65CF\u547D\u540D\u800C\u4E0D\u662F\u6309\u5C97\u4F4D\u547D\u540D\uFF0C\u540C\u4E00\u4EFD\u578B\u53F7\u63A5\u4E0A\u54EA\u4E00\u8DEF\u8F93\u51FA\u5C31\u505A\u54EA\u4EF6\u4E8B\uFF1B\u6BCF\u4E2A\u4FE1\u53F7\u65CF\u5360\u4E00\u4E2A\u4E0E\u65CF\u540C\u540D\u7684\u5B57\u6BB5\uFF0C\u503C\u76F4\u63A5\u662F\u300C\u9891\u9053 \u2192 \u76EE\u6807\u5217\u8868\u300D\u7684\u8868\uFF0C\u4E0E\u5176\u5B83\u5B50\u7CFB\u7EDF\u7684 control_outputs / rotation_outputs \u540C\u4E00\u6784\u5F62\u3002\u672C\u7248\u53EA\u6709 aim_outputs\uFF1A\u9A7E\u9A76\u65CF\u843D\u5730\u65F6\u7528 move_outputs\uFF0C\u5E38\u89C4\u8F93\u5165\u65CF\u843D\u5730\u65F6\u7528 regular_outputs\uFF0C\u4E0D\u65B0\u589E\u5D4C\u5957\u5C42\u7EA7\u3002\u76EE\u6807\u5173\u7CFB\u8868\u5C5E\u4E8E\u578B\u53F7\u7684\u9759\u6001\u5C5E\u6027\uFF0C\u5B89\u88C5\u9879\u53EA\u9009\u62E9\u578B\u53F7\u4E0E\u63A5\u7EBF\u3002",
   "properties": {
     "type": {
       "type": "string",
@@ -8585,69 +8571,7 @@
     },
     "definition": {
       "type": "string",
-      "description": "\u5B50\u7CFB\u7EDF\u578B\u53F7\u7684\u8D44\u6E90\u5730\u5740\uFF0C\u6307\u5411\u5BF9\u5E94\u7684\u5B50\u7CFB\u7EDF\u9759\u6001\u5C5E\u6027\u5B9A\u4E49\u6587\u4EF6\u3002\u578B\u53F7\u4E0D\u53C2\u4E0E\u76EE\u6807\u5173\u7CFB\u5224\u522B\u3002"
-    },
-    "orient": {
-      "type": "object",
-      "properties": {
-        "target_relations": {
-          "type": "array",
-          "description": "\u6709\u5E8F\u7684\u76EE\u6807\u5173\u7CFB\u89C4\u5219\u8868\uFF0C\u987A\u5E8F\u5373\u4F18\u5148\u7EA7\uFF1A\u4ECE\u7B2C\u4E00\u6761\u5F00\u59CB\u5339\u914D\uFF0C\u7B2C\u4E00\u6B21\u547D\u4E2D\u5C31\u51B3\u5B9A\u5173\u7CFB\uFF0C\u5305\u62EC\u663E\u5F0F\u5199\u51FA\u7684 unknown\u3002\u6CA1\u6709\u9690\u542B\u7684\u201C\u961F\u4F0D\u6BD4\u6807\u7B7E\u4F18\u5148\u201D\uFF0C\u4E5F\u4E0D\u80FD\u5728\u4E00\u6761\u89C4\u5219\u91CC\u7EC4\u5408\u6761\u4EF6\u3001\u5426\u5B9A\u6216\u591A\u4E2A\u5339\u914D\u4F9D\u636E\uFF1Atype \u53EA\u6709 team\u3001entity_type\u3001entity_type_tag\u3001any\u3001hostility \u4E94\u4E2A\u53D6\u503C\uFF0C\u5404\u5E26\u81EA\u5DF1\u7684\u53C2\u6570\uFF1B\u8981\u8868\u8FBE\u300C\u5176\u4F59\u5168\u90E8\u300D\u5C31\u7528 type=any \u7684\u89C4\u5219\uFF0C\u628A\u5B83\u5199\u5728\u4F8B\u5916\u89C4\u5219\u4E4B\u540E\u3002\u672A\u547D\u4E2D\u4EFB\u4F55\u89C4\u5219\u7684\u76EE\u6807\u6309 unknown \u5904\u7406\uFF0C\u4E0D\u9009\u4E3A\u4EA4\u6218\u76EE\u6807\u3002\u5199\u7A7A\u6570\u7EC4 [] \u8868\u793A\u8FD9\u53F0AI\u4E0D\u9009\u62E9\u4EFB\u4F55\u76EE\u6807\uFF1B\u6574\u5757 orient \u4E0D\u5199\uFF08\u6216\u5199 {}\uFF09\u8868\u793A\u6CBF\u7528\u65E7\u884C\u4E3A\uFF1A\u901A\u8FC7\u539F\u6709\u5019\u9009\u8FC7\u6EE4\u7684\u666E\u901A\u751F\u7269\u6309\u654C\u5BF9\u3002\u73A9\u5BB6\u76EE\u6807\u53E6\u6709\u4E00\u9053\u6E38\u620F\u6A21\u5F0F\u95E8\u7981\uFF1A\u521B\u9020\u6A21\u5F0F\u73A9\u5BB6\u5373\u4F7F\u88AB\u89C4\u5219\u5224\u4E3A hostile\uFF0C\u4E5F\u8981\u8FD0\u884C\u671F\u8C03\u8BD5\u5F00\u5173 /mm ai hostile creative_players \u6253\u5F00\u624D\u7B97\u654C\u5BF9\uFF0C\u5F00\u5173\u5173\u95ED\u65F6\u4E00\u5F8B\u6309\u4E2D\u7ACB\u5904\u7406\uFF1B\u751F\u5B58\u4E0E\u5192\u9669\u6A21\u5F0F\u73A9\u5BB6\u4E0D\u53D7\u8FD9\u9053\u95E8\u7981\u5F71\u54CD\uFF0C\u65C1\u89C2\u8005\u66F4\u65E9\u88AB\u5019\u9009\u8FC7\u6EE4\u6321\u6389\u3002",
-          "items": {
-            "type": "object",
-            "description": "\u4E00\u6761\u89C4\u5219\uFF1Atype \u5224\u522B\u6309\u54EA\u4E00\u9879\u5339\u914D\uFF0Crelation \u7ED9\u51FA\u547D\u4E2D\u540E\u7684\u5173\u7CFB\uFF0C\u8BE5\u7C7B\u578B\u81EA\u5DF1\u7684\u53C2\u6570\u5199\u5728\u540C\u4E00\u5C42\u3002any \u9664 type \u4E0E relation \u5916\u4E0D\u5E26\u53C2\u6570\uFF1Bhostility \u53E6\u5916\u5199 value\u3002\u4F8B\u5916\u89C4\u5219\u8981\u5199\u5728 any \u4E4B\u524D\uFF0C\u56E0\u4E3A\u89C4\u5219\u6309\u6570\u7EC4\u987A\u5E8F\u7B2C\u4E00\u6761\u547D\u4E2D\u5373\u51B3\u5B9A\u5173\u7CFB\u3002",
-            "oneOf": [
-              {
-                "properties": {
-                  "type": { "const": "team" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "name": { "$ref": "#/definitions/team_name" }
-                },
-                "required": ["type", "relation", "name"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "entity_type" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "id": { "$ref": "#/definitions/entity_id" }
-                },
-                "required": ["type", "relation", "id"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "entity_type_tag" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "id": { "$ref": "#/definitions/entity_id" }
-                },
-                "required": ["type", "relation", "id"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "any" },
-                  "relation": { "$ref": "#/definitions/target_relation" }
-                },
-                "required": ["type", "relation"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "hostility" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "value": { "$ref": "#/definitions/hostility_class" }
-                },
-                "required": ["type", "relation", "value"],
-                "additionalProperties": false
-              }
-            ]
-          }
-        }
-      },
-      "additionalProperties": false,
-      "default": {},
-      "description": "\u76EE\u6807\u5173\u7CFB\u8868\u914D\u7F6E\u5757\u3002\u672C\u7248\u53EA\u63A5\u53D7 target_relations\uFF1B\u5199\u9519\u5B57\u6BB5\u540D\u6216\u628A orient \u5199\u6210 null \u4F1A\u6309\u5185\u5BB9\u9519\u8BEF\u62D2\u7EDD\uFF0C\u4E0D\u4F1A\u9000\u5316\u6210\u201C\u6CA1\u6709\u89C4\u5219\u8868\u201D\u3002"
+      "description": "\u5B50\u7CFB\u7EDF\u578B\u53F7\u7684\u8D44\u6E90\u5730\u5740\uFF0C\u6307\u5411\u5BF9\u5E94\u7684\u5B50\u7CFB\u7EDF\u9759\u6001\u5C5E\u6027\u5B9A\u4E49\u6587\u4EF6\u3002\u76EE\u6807\u5173\u7CFB\u8868\u7531\u8BE5\u578B\u53F7\u7684 orient \u5757\u7ED9\u51FA\u3002"
     },
     "aim_outputs": {
       "allOf": [
@@ -8670,14 +8594,6 @@
     {
       "type": "machine_max:basic_ai",
       "definition": "mute_steel:standard_ai_gunner",
-      "orient": {
-        "target_relations": [
-          { "type": "team", "relation": "friendly", "name": "blue" },
-          { "type": "entity_type", "relation": "hostile", "id": "minecraft:player" },
-          { "type": "hostility", "relation": "unknown", "value": "neutral" },
-          { "type": "any", "relation": "hostile" }
-        ]
-      },
       "aim_outputs": {
         "crew_gunner_control": ["subsystem.machine_max.main_controller"]
       }
@@ -8976,35 +8892,40 @@
       "fire_animation": "recoil_2a42"
     }
   ]
-}`, "zh_cn/schemas/subsystem/dynamic/light_dynamic_attr.schema.json": `{\r
-  "$schema": "http://json-schema.org/draft-07/schema#",\r
-  "$id": "https://machine_max.io/schemas/subsystem/dynamic/light_dynamic_attr.json",\r
-  "title": "\u7167\u660E\u5B50\u7CFB\u7EDF\u52A8\u6001\u5C5E\u6027",\r
-  "description": "\u7167\u660E\u5B50\u7CFB\u7EDF\u5B9E\u4F8B\u5C5E\u6027\uFF0C\u6307\u5B9A\u5149\u6E90\u578B\u53F7\u4E0E\u6A21\u578B\u5B9A\u4F4D\u5668\u3002",\r
-  "properties": {\r
-    "type": {\r
-      "type": "string",\r
-      "const": "machine_max:light",\r
-      "description": "\u5B50\u7CFB\u7EDF\u7C7B\u578B\uFF0C\u5FC5\u987B\u4E3A'machine_max:light'\u3002"\r
-    },\r
-    "definition": {\r
-      "type": "string",\r
-      "description": "\u5B50\u7CFB\u7EDF\u578B\u53F7\u7684\u8D44\u6E90\u5730\u5740\uFF0C\u6307\u5411\u5BF9\u5E94\u7684\u7167\u660E\u5B50\u7CFB\u7EDF\u9759\u6001\u5C5E\u6027\u5B9A\u4E49\u6587\u4EF6\u3002"\r
-    },\r
-    "locator": {\r
-      "type": "string",\r
-      "description": "\u5149\u6E90\u5B9A\u4F4D\u5668\u540D\u79F0\u3002\u6E32\u67D3\u65F6\u4F7F\u7528\u8BE5\u5B9A\u4F4D\u5668\u7684\u4F4D\u7F6E\u548C\u671D\u5411\u3002"\r
-    }\r
-  },\r
-  "required": ["type", "definition", "locator"],\r
-  "additionalProperties": false,\r
-  "examples": [\r
-    {\r
-      "type": "machine_max:light",\r
-      "definition": "machine_max:headlight_white",\r
-      "locator": "Headlight_L"\r
-    }\r
-  ]\r
+}`, "zh_cn/schemas/subsystem/dynamic/light_dynamic_attr.schema.json": `{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/light_dynamic_attr.json",
+  "title": "\u7167\u660E\u5B50\u7CFB\u7EDF\u52A8\u6001\u5C5E\u6027",
+  "description": "\u7167\u660E\u5B50\u7CFB\u7EDF\u5B9E\u4F8B\u5C5E\u6027\uFF0C\u6307\u5B9A\u5149\u6E90\u578B\u53F7\u4E0E\u6A21\u578B\u5B9A\u4F4D\u5668\u3002",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "machine_max:light",
+      "description": "\u5B50\u7CFB\u7EDF\u7C7B\u578B\uFF0C\u5FC5\u987B\u4E3A'machine_max:light'\u3002"
+    },
+    "definition": {
+      "type": "string",
+      "description": "\u5B50\u7CFB\u7EDF\u578B\u53F7\u7684\u8D44\u6E90\u5730\u5740\uFF0C\u6307\u5411\u5BF9\u5E94\u7684\u7167\u660E\u5B50\u7CFB\u7EDF\u9759\u6001\u5C5E\u6027\u5B9A\u4E49\u6587\u4EF6\u3002"
+    },
+    "locator": {
+      "type": "string",
+      "description": "\u5149\u6E90\u5B9A\u4F4D\u5668\u540D\u79F0\u3002\u6E32\u67D3\u65F6\u4F7F\u7528\u8BE5\u5B9A\u4F4D\u5668\u7684\u4F4D\u7F6E\u548C\u671D\u5411\u3002"
+    },
+    "follow_animation": {
+      "type": "boolean",
+      "default": false,
+      "description": "\u5149\u6E90\u662F\u5426\u8DDF\u968F\u9AA8\u9ABC\u52A8\u753B\u3002\u7F3A\u7701 false\uFF1A\u5149\u6E90\u6302\u5728\u5B9A\u4F4D\u5668\u7684\u7ED1\u5B9A\u59FF\u6001\u4E0A\uFF0C\u53EA\u968F\u521A\u4F53\u8FD0\u52A8\uFF0C\u9AA8\u9ABC\u52A8\u753B\uFF08\u4F8B\u5982\u53EF\u52A8\u706F\u5177\u3001\u70AE\u5854\u5EA7\u5708\u4E0A\u7684\u63A2\u7167\u706F\uFF09\u4E0D\u4F1A\u5E26\u52A8\u5B83\u3002true \u65F6\u6309\u753B\u51FA\u6765\u7684\u90A3\u4E00\u5E27\u9AA8\u9ABC\u91C7\u6837\uFF0C\u4F53\u79EF\u5149\u56E0\u6B64\u8D34\u4F4F\u706F\u5177\u672C\u4F53\uFF1B\u706F\u5177\u6240\u5728\u521A\u4F53\u7531\u5173\u8282\u5E26\u52A8\u65F6\uFF0C\u753B\u9762\u91CC\u90A3\u4E00\u6B21\u9AA8\u9ABC\u8FD0\u52A8\u4E0D\u4F1A\u88AB\u53E0\u52A0\u4E24\u6B21\u3002"
+    }
+  },
+  "required": ["type", "definition", "locator"],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:light",
+      "definition": "machine_max:headlight_white",
+      "locator": "Headlight_L"
+    }
+  ]
 }`, "zh_cn/schemas/subsystem/dynamic/motorbike_controller_dynamic_attr.schema.json": `{\r
   "$schema": "http://json-schema.org/draft-07/schema#",\r
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/motorbike_controller_dynamic_attr.json",\r
@@ -9832,7 +9753,31 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/basic_ai_static_attr.json",
   "title": "\u57FA\u7840AI\u5B50\u7CFB\u7EDF\u9759\u6001\u5C5E\u6027",
-  "description": "\u57FA\u7840AI\u7684\u8010\u4E45\u3001\u63A2\u6D4B\u5757\u4E0E\u51B3\u7B56\u5757\u3002\u63A2\u6D4B\u5757\u7ED9\u51FA\u641C\u7D22\u8303\u56F4\u4E0E\u91CD\u626B\u95F4\u9694\uFF1B\u51B3\u7B56\u5757\u7ED9\u51FA\u5F00\u706B\u8DDD\u79BB\u4E0E\u4EA4\u6218\u65F6\u7684\u706B\u529B\u5206\u914D\u3002\u641C\u7D22\u8303\u56F4\u5185\u53EF\u89C1\u7684\u4E00\u5207\u6D3B\u7269\u90FD\u53EF\u6210\u4E3A\u76EE\u6807\uFF0C\u9690\u8EAB\u76EE\u6807\u4E0D\u53EF\u89C1\u3002\u5B57\u6BB5\u6309OODA\u73AF\u8282\u5206\u5757\uFF1A\u5B57\u6BB5\u843D\u5728\u54EA\u4E2A\u5757\u53EA\u8868\u8FBE\u5B83\u5C5E\u4E8E\u54EA\u4E2A\u73AF\u8282\uFF0C\u4E0D\u8868\u8FBE\u89D2\u8272\u3002",
+  "description": "\u57FA\u7840AI\u7684\u8010\u4E45\u3001\u63A2\u6D4B\u5757\u3001\u51B3\u7B56\u5757\u4E0E\u76EE\u6807\u5173\u7CFB\u8868\u3002\u63A2\u6D4B\u5757\u7ED9\u51FA\u641C\u7D22\u8303\u56F4\u4E0E\u91CD\u626B\u95F4\u9694\uFF1B\u51B3\u7B56\u5757\u7ED9\u51FA\u5F00\u706B\u8DDD\u79BB\u4E0E\u4EA4\u6218\u65F6\u7684\u706B\u529B\u5206\u914D\uFF1Borient \u7ED9\u51FA\u76EE\u6807\u76F8\u5BF9\u4E8E\u672C\u53F0AI\u7684\u5173\u7CFB\u89C4\u5219\u3002\u641C\u7D22\u8303\u56F4\u5185\u53EF\u89C1\u7684\u4E00\u5207\u6D3B\u7269\u90FD\u53EF\u6210\u4E3A\u76EE\u6807\uFF0C\u9690\u8EAB\u76EE\u6807\u4E0D\u53EF\u89C1\u3002\u5B57\u6BB5\u6309OODA\u73AF\u8282\u5206\u5757\uFF1A\u5B57\u6BB5\u843D\u5728\u54EA\u4E2A\u5757\u53EA\u8868\u8FBE\u5B83\u5C5E\u4E8E\u54EA\u4E2A\u73AF\u8282\uFF0C\u4E0D\u8868\u8FBE\u89D2\u8272\u3002",
+  "definitions": {
+    "target_relation": {
+      "type": "string",
+      "enum": ["friendly", "neutral", "hostile", "unknown"],
+      "description": "\u672C\u89C4\u5219\u7ED9\u51FA\u7684\u5173\u7CFB\uFF0C\u53EA\u63A5\u53D7\u5C0F\u5199\u53D6\u503C\u3002friendly / neutral / unknown \u4E0D\u4F1A\u88AB\u9009\u4E3A\u4EA4\u6218\u76EE\u6807\uFF1Bhostile \u7684\u53EF\u8FDB\u5165\u65E2\u6709\u9009\u76EE\u6807\u4E0E\u706B\u63A7\u6D41\u7A0B\uFF0C\u4ECD\u53D7\u53EF\u89C1\u6027\u3001\u4FDD\u6301\u4E0E\u8DDD\u79BB\u9650\u5236\u3002\u73A9\u5BB6\u76EE\u6807\u5373\u4F7F\u88AB\u5224\u4E3A hostile\uFF0C\u8FD8\u8981\u8FC7 target_relations \u91CC\u8BF4\u660E\u7684\u6E38\u620F\u6A21\u5F0F\u95E8\u7981\u3002\u89C4\u5219\u4E0D\u6388\u4E88\u4F24\u5BB3\u6743\u9650\uFF0C\u5B9E\u9645\u4F24\u5BB3\u4E0E\u8BEF\u4F24\u5224\u5B9A\u4E0D\u56E0\u5173\u7CFB\u8868\u6539\u53D8\u3002"
+    },
+    "team_name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\\\S",
+      "description": "type=team \u65F6\u7684\u961F\u4F0D\u5185\u90E8\u540D\u79F0\uFF1A\u533A\u5206\u5927\u5C0F\u5199\uFF0C\u4E0D\u5199\u663E\u793A\u540D\uFF0C\u76EE\u6807\u6CA1\u6709\u961F\u4F0D\u65F6\u4E0D\u5339\u914D\u3002\u961F\u4F0D\u53EF\u4EE5\u5728\u4E4B\u540E\u624D\u521B\u5EFA\uFF0C\u89C4\u5219\u53EA\u8981\u6C42\u5728\u89E3\u7801\u65F6\u8BED\u6CD5\u5408\u6CD5\u3002"
+    },
+    "entity_id": {
+      "allOf": [
+        { "$ref": "../../base/resource_location.schema.json" }
+      ],
+      "description": "type=entity_type \u6216 type=entity_type_tag \u65F6\u7684\u5B8C\u6574\u8D44\u6E90 ID\uFF0C\u4F8B\u5982 minecraft:villager \u4E0E minecraft:skeletons\uFF1B\u5FC5\u987B\u81EA\u5E26\u547D\u540D\u7A7A\u95F4\uFF0C\u6807\u7B7E\u4E0D\u52A0 # \u524D\u7F00\u3002\u7C7B\u578B\u4E0E\u6807\u7B7E\u53EF\u4EE5\u5C1A\u672A\u6CE8\u518C\u6216\u5F53\u524D\u6CA1\u6709\u6210\u5458\uFF0C\u6B64\u65F6\u53EA\u662F\u4E0D\u5339\u914D\u3002"
+    },
+    "hostility_class": {
+      "type": "string",
+      "enum": ["enemy", "neutral", "passive"],
+      "description": "type=hostility \u65F6\u7684\u5206\u7C7B\uFF0C\u6309\u539F\u7248\u4EE3\u7801\u5224\u5B9A\u3001\u4E0D\u8BFB\u6FC0\u6012\u72B6\u6001\uFF1Aenemy \u662F\u5B9E\u73B0 Enemy \u6807\u8BB0\u7684\u602A\u7269\u4F53\u7CFB\uFF08\u50F5\u5C38\u3001\u9AB7\u9AC5\u3001\u82E6\u529B\u6015\u3001\u732A\u7075\u3001\u51CB\u7075\u3001\u76D1\u5B88\u8005\uFF0C\u4EE5\u53CA\u53F2\u83B1\u59C6\u3001\u6076\u9B42\u3001\u5E7B\u7FFC\u3001\u6F5C\u5F71\u8D1D\u3001\u75A3\u732A\u517D\u3001\u672B\u5F71\u9F99\uFF09\uFF0Cneutral \u662F\u53EA\u4F1A\u88AB\u6FC0\u6012\u624D\u53CD\u51FB\u7684\u72FC\u3001\u871C\u8702\u3001\u94C1\u5080\u5121\u3001\u5317\u6781\u718A\u3001\u50F5\u5C38\u732A\u7075\u4E0E\u672B\u5F71\u4EBA\uFF0Cpassive \u662F\u4E24\u8005\u90FD\u4E0D\u662F\u7684\u52A8\u7269\u4E0E\u6751\u6C11\u3002\u50F5\u5C38\u732A\u7075\u3001\u672B\u5F71\u4EBA\u540C\u65F6\u5C5E\u4E8E\u4E24\u7C7B\uFF0C\u6309 enemy \u5F52\u7C7B\u3002\u539F\u7248\u6CA1\u6709\u5BF9\u5E94\u7684\u5B9E\u4F53\u7C7B\u578B\u6807\u7B7E\uFF0C\u9700\u8981\u6807\u7B7E\u65F6\u7528 type=entity_type_tag\u3002"
+    }
+  },
   "properties": {
     "$schema": {
       "type": "string",
@@ -9921,6 +9866,68 @@
       "additionalProperties": false,
       "description": "\u51B3\u7B56\u5757\uFF1A\u53EF\u6574\u5757\u7701\u7565\uFF0C\u7701\u7565\u5373\u53D1\u73B0\u5373\u53EF\u5F00\u706B\u5E76\u6301\u7EED\u5C04\u51FB\u3002"
     },
+    "orient": {
+      "type": "object",
+      "properties": {
+        "target_relations": {
+          "type": "array",
+          "description": "\u6709\u5E8F\u7684\u76EE\u6807\u5173\u7CFB\u89C4\u5219\u8868\uFF0C\u987A\u5E8F\u5373\u4F18\u5148\u7EA7\uFF1A\u4ECE\u7B2C\u4E00\u6761\u5F00\u59CB\u5339\u914D\uFF0C\u7B2C\u4E00\u6B21\u547D\u4E2D\u5C31\u51B3\u5B9A\u5173\u7CFB\uFF0C\u5305\u62EC\u663E\u5F0F\u5199\u51FA\u7684 unknown\u3002\u6CA1\u6709\u9690\u542B\u7684\u201C\u961F\u4F0D\u6BD4\u6807\u7B7E\u4F18\u5148\u201D\uFF0C\u4E5F\u4E0D\u80FD\u5728\u4E00\u6761\u89C4\u5219\u91CC\u7EC4\u5408\u6761\u4EF6\u3001\u5426\u5B9A\u6216\u591A\u4E2A\u5339\u914D\u4F9D\u636E\uFF1Atype \u53EA\u6709 team\u3001entity_type\u3001entity_type_tag\u3001any\u3001hostility \u4E94\u4E2A\u53D6\u503C\uFF0C\u5404\u5E26\u81EA\u5DF1\u7684\u53C2\u6570\uFF1B\u8981\u8868\u8FBE\u300C\u5176\u4F59\u5168\u90E8\u300D\u5C31\u7528 type=any \u7684\u89C4\u5219\uFF0C\u628A\u5B83\u5199\u5728\u4F8B\u5916\u89C4\u5219\u4E4B\u540E\u3002\u672A\u547D\u4E2D\u4EFB\u4F55\u89C4\u5219\u7684\u76EE\u6807\u6309 unknown \u5904\u7406\uFF0C\u4E0D\u9009\u4E3A\u4EA4\u6218\u76EE\u6807\u3002\u5199\u7A7A\u6570\u7EC4 [] \u8868\u793A\u8FD9\u53F0AI\u4E0D\u9009\u62E9\u4EFB\u4F55\u76EE\u6807\uFF1B\u6574\u5757 orient \u4E0D\u5199\uFF08\u6216\u5199 {}\uFF09\u8868\u793A\u6CBF\u7528\u65E7\u884C\u4E3A\uFF1A\u901A\u8FC7\u539F\u6709\u5019\u9009\u8FC7\u6EE4\u7684\u666E\u901A\u751F\u7269\u6309\u654C\u5BF9\u3002\u73A9\u5BB6\u76EE\u6807\u53E6\u6709\u4E00\u9053\u6E38\u620F\u6A21\u5F0F\u95E8\u7981\uFF1A\u521B\u9020\u6A21\u5F0F\u73A9\u5BB6\u5373\u4F7F\u88AB\u89C4\u5219\u5224\u4E3A hostile\uFF0C\u4E5F\u8981\u8FD0\u884C\u671F\u8C03\u8BD5\u5F00\u5173 /mm ai hostile creative_players \u6253\u5F00\u624D\u7B97\u654C\u5BF9\uFF0C\u5F00\u5173\u5173\u95ED\u65F6\u4E00\u5F8B\u6309\u4E2D\u7ACB\u5904\u7406\uFF1B\u751F\u5B58\u4E0E\u5192\u9669\u6A21\u5F0F\u73A9\u5BB6\u4E0D\u53D7\u8FD9\u9053\u95E8\u7981\u5F71\u54CD\uFF0C\u65C1\u89C2\u8005\u66F4\u65E9\u88AB\u5019\u9009\u8FC7\u6EE4\u6321\u6389\u3002",
+          "items": {
+            "type": "object",
+            "description": "\u4E00\u6761\u89C4\u5219\uFF1Atype \u5224\u522B\u6309\u54EA\u4E00\u9879\u5339\u914D\uFF0Crelation \u7ED9\u51FA\u547D\u4E2D\u540E\u7684\u5173\u7CFB\uFF0C\u8BE5\u7C7B\u578B\u81EA\u5DF1\u7684\u53C2\u6570\u5199\u5728\u540C\u4E00\u5C42\u3002any \u9664 type \u4E0E relation \u5916\u4E0D\u5E26\u53C2\u6570\uFF1Bhostility \u53E6\u5916\u5199 value\u3002\u4F8B\u5916\u89C4\u5219\u8981\u5199\u5728 any \u4E4B\u524D\uFF0C\u56E0\u4E3A\u89C4\u5219\u6309\u6570\u7EC4\u987A\u5E8F\u7B2C\u4E00\u6761\u547D\u4E2D\u5373\u51B3\u5B9A\u5173\u7CFB\u3002",
+            "oneOf": [
+              {
+                "properties": {
+                  "type": { "const": "team" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "name": { "$ref": "#/definitions/team_name" }
+                },
+                "required": ["type", "relation", "name"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "entity_type" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "id": { "$ref": "#/definitions/entity_id" }
+                },
+                "required": ["type", "relation", "id"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "entity_type_tag" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "id": { "$ref": "#/definitions/entity_id" }
+                },
+                "required": ["type", "relation", "id"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "any" },
+                  "relation": { "$ref": "#/definitions/target_relation" }
+                },
+                "required": ["type", "relation"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "hostility" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "value": { "$ref": "#/definitions/hostility_class" }
+                },
+                "required": ["type", "relation", "value"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "default": {},
+      "description": "\u76EE\u6807\u5173\u7CFB\u8868\u914D\u7F6E\u5757\u3002\u672C\u7248\u53EA\u63A5\u53D7 target_relations\uFF1B\u5199\u9519\u5B57\u6BB5\u540D\u6216\u628A orient \u5199\u6210 null \u4F1A\u6309\u5185\u5BB9\u9519\u8BEF\u62D2\u7EDD\uFF0C\u4E0D\u4F1A\u9000\u5316\u6210\u201C\u6CA1\u6709\u89C4\u5219\u8868\u201D\u3002\u540C\u4E00\u578B\u53F7\u7684\u6240\u6709\u5B9E\u4F8B\u5171\u4EAB\u8FD9\u5F20\u8868\uFF1B\u5B9E\u4F8B\u8986\u76D6\u5728\u8FD0\u884C\u671F\u53E6\u884C\u4FDD\u5B58\u3002"
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -9949,6 +9956,13 @@
           "burst_ticks": 13,
           "burst_pause_ticks": 30
         }
+      },
+      "orient": {
+        "target_relations": [
+          { "type": "entity_type", "relation": "hostile", "id": "minecraft:player" },
+          { "type": "hostility", "relation": "unknown", "value": "passive" },
+          { "type": "any", "relation": "hostile" }
+        ]
       }
     }
   ]
@@ -13525,59 +13539,90 @@
         "commander_sight",
         "targeting_pod_sight"
       ];
-      var RULE_UI_VOCABULARY = {
-        values: {
-          // 判别值（type）
-          team: "\u961F\u4F0D",
-          entity_type: "\u5B9E\u4F53\u7C7B\u578B",
-          entity_type_tag: "\u5B9E\u4F53\u7C7B\u578B\u6807\u7B7E",
-          hostility: "\u654C\u5BF9\u5206\u7C7B",
-          any: "\u4EFB\u4F55\u76EE\u6807",
-          // 目标关系（relation）
-          friendly: "\u53CB\u65B9",
-          neutral: "\u4E2D\u7ACB",
-          hostile: "\u654C\u5BF9",
-          unknown: "\u672A\u77E5",
-          // 敌对分类取值（hostility.value）
-          enemy: "\u654C\u5BF9\u751F\u7269",
-          passive: "\u88AB\u52A8\u751F\u7269"
-        },
-        params: {
-          name: "\u961F\u4F0D\u540D",
-          id: "\u8D44\u6E90 ID",
-          value: "\u5206\u7C7B",
-          relation: "\u76EE\u6807\u5173\u7CFB"
-        },
-        branches: {
-          team: {
-            name: { label: "\u961F\u4F0D\u540D", hint: "blue\uFF08\u533A\u5206\u5927\u5C0F\u5199\uFF0C\u4E0D\u662F\u663E\u793A\u540D\uFF09" }
-          },
-          entity_type: {
-            id: { label: "\u5B9E\u4F53 ID", hint: "minecraft:villager" }
-          },
-          entity_type_tag: {
-            id: { label: "\u6807\u7B7E ID", hint: "minecraft:skeletons\uFF08\u4E0D\u52A0 # \u524D\u7F00\uFF09" }
-          },
-          hostility: {
-            value: { label: "\u539F\u7248\u5206\u7C7B", hint: "" }
-          }
-        }
-      };
-      var RULE_RELATION_COLORS = {
-        hostile: "#ff8a8a",
-        friendly: "#6ac97a",
-        neutral: "#e2b93b",
-        unknown: "#a0a0a0"
-      };
       if (typeof module !== "undefined" && module.exports) {
         module.exports = {
           CONFIG_VERSION,
           BUILTIN_PACK_ID,
           SIGNAL_CHANNEL_HINTS,
           AMMO_SERVICE_CHANNEL_HINTS,
-          CAMERA_DISCOVERY_CHANNEL_HINTS,
-          RULE_UI_VOCABULARY,
-          RULE_RELATION_COLORS
+          CAMERA_DISCOVERY_CHANNEL_HINTS
+        };
+      }
+    }
+  });
+
+  // src/core/project_scale.js
+  var require_project_scale = __commonJS({
+    "src/core/project_scale.js"(exports, module) {
+      "use strict";
+      init_define_BUILTIN_CONNECTORS();
+      init_define_BUILTIN_CONTROL_GROUPS();
+      init_define_BUILTIN_LANG();
+      init_define_BUILTIN_MATERIALS();
+      init_define_BUILTIN_PACK_META();
+      init_define_BUILTIN_SUBSYSTEMS();
+      init_define_SCHEMAS();
+      var DEFAULT_SCALE = 1;
+      var SCALE_EPSILON = 1e-6;
+      var REASON_HINTS = {
+        not_finite_number: "\u5FC5\u987B\u662F\u6709\u9650\u6570\u5B57\uFF08\u4E0D\u652F\u6301 NaN\u3001Infinity \u4E0E\u7A7A\u767D\u8F93\u5165\uFF09",
+        not_positive: "\u5FC5\u987B\u4E25\u683C\u5927\u4E8E 0\uFF080 \u4E0E\u8D1F\u503C\u90FD\u4F1A\u88AB\u6A21\u7EC4\u62D2\u7EDD\uFF09",
+        float_overflow: "\u6570\u503C\u8D85\u51FA float32 \u7684\u8868\u793A\u8303\u56F4\uFF08\u4E0D\u80FD\u5927\u4E8E 3.4e38\uFF09",
+        float_underflow: "\u6570\u503C\u8FC7\u5C0F\uFF0C\u8F6C\u6210 float32 \u540E\u662F 0\uFF08\u53EF\u8868\u793A\u7684\u6700\u5C0F\u6B63\u6570\u7EA6 1.4e-45\uFF09"
+      };
+      function scaleInvalidReason(value) {
+        if (typeof value !== "number" || !isFinite(value)) return "not_finite_number";
+        if (value <= 0) return "not_positive";
+        var asFloat = Math.fround(value);
+        if (!isFinite(asFloat)) return "float_overflow";
+        if (asFloat <= 0) return "float_underflow";
+        return null;
+      }
+      function isValidScale(value) {
+        return scaleInvalidReason(value) === null;
+      }
+      function describeScaleProblem(value) {
+        var reason = scaleInvalidReason(value);
+        if (!reason) return "";
+        return "\u5DE5\u7A0B\u7F29\u653E " + String(value) + " " + REASON_HINTS[reason];
+      }
+      function parseScaleInput(value) {
+        if (typeof value === "number") return value;
+        if (typeof value !== "string") return null;
+        var text = value.trim();
+        if (text === "") return null;
+        var parsed = Number(text);
+        return isFinite(parsed) ? parsed : null;
+      }
+      function isSameScale(a, b) {
+        if (!isValidScale(a) || !isValidScale(b)) return false;
+        return Math.abs(a - b) <= SCALE_EPSILON;
+      }
+      function resolveScale(config) {
+        var raw = config ? config.scale : void 0;
+        if (raw === void 0) return DEFAULT_SCALE;
+        var reason = scaleInvalidReason(raw);
+        if (!reason) return raw;
+        var error = new Error("\u5DE5\u7A0B\u7F29\u653E\uFF08config.scale\uFF09\u65E0\u6548\uFF1A" + describeScaleProblem(raw));
+        error.code = "invalid_project_scale";
+        error.reason = reason;
+        throw error;
+      }
+      function displayScaleOf(config) {
+        var raw = config ? config.scale : void 0;
+        return isValidScale(raw) ? raw : DEFAULT_SCALE;
+      }
+      if (typeof module !== "undefined" && module.exports) {
+        module.exports = {
+          DEFAULT_SCALE,
+          SCALE_EPSILON,
+          scaleInvalidReason,
+          isValidScale,
+          describeScaleProblem,
+          parseScaleInput,
+          isSameScale,
+          resolveScale,
+          displayScaleOf
         };
       }
     }
@@ -14152,7 +14197,8 @@
       });
       var LightCodec = Codec.record({
         definition: Codec.STRING.field(),
-        locator: Codec.STRING.default("")
+        locator: Codec.STRING.default(""),
+        follow_animation: Codec.BOOL.default(false)
       });
       var MotorbikeControllerCodec = Codec.record({
         definition: Codec.STRING.field(),
@@ -14257,7 +14303,6 @@
       });
       var BasicAiCodec = Codec.record({
         definition: Codec.STRING.field(),
-        orient: Codec.map(Codec.STRING, Codec.ANY).default({}),
         aim_outputs: Codec.map(Codec.STRING, Codec.STRING.list()).default({})
       });
       var SUBSYSTEM_CODECS = {
@@ -14505,6 +14550,7 @@
       init_define_BUILTIN_SUBSYSTEMS();
       init_define_SCHEMAS();
       var { CONFIG_VERSION } = require_constants();
+      var { DEFAULT_SCALE } = require_project_scale();
       var { PartCodec, PartLoadCodec } = require_part_codec();
       var { VariantCodec } = require_variant_codec();
       var { SubPartCodec } = require_sub_part_codec();
@@ -14561,6 +14607,7 @@
           $schema_version: CONFIG_VERSION,
           modelFile: "",
           parts: {},
+          scale: DEFAULT_SCALE,
           contentPackPath: "",
           dependencyPaths: [],
           _uiState: {
@@ -16718,9 +16765,9 @@
         "generator_version": 1,
         "source_locale": "en_us",
         "source_root": "src/builtin/builtin/machine_max/docs/en_us/schemas",
-        "source_revision": "64451dcd",
+        "source_revision": "4fecc6f7",
         "source_files": 88,
-        "source_sha256": "9671a38a4ccc1b892012c071c50e74fc3dafad83f1780d46d421466b4afd7f84",
+        "source_sha256": "a24b243f17133616d682502d2eaa56cbbd48b5abfe8aaddd19747649a5262fb1",
         "generated_from": "machine_max builtin JSON Schema"
       };
       var SPECS = {
@@ -16783,6 +16830,11 @@
               "type": "string",
               "references": "resource",
               "required": true
+            },
+            "scale": {
+              "type": "number",
+              "integer": false,
+              "exclusiveMinimum": 0
             },
             "textures": {
               "oneOf": [
@@ -17551,157 +17603,6 @@
                 "required": true,
                 "references": "resource"
               },
-              "orient": {
-                "type": "object",
-                "properties": {
-                  "target_relations": {
-                    "type": "array",
-                    "items": {
-                      "oneOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "type": {
-                              "type": "string",
-                              "enum": [
-                                "team"
-                              ],
-                              "required": true
-                            },
-                            "relation": {
-                              "type": "string",
-                              "enum": [
-                                "friendly",
-                                "neutral",
-                                "hostile",
-                                "unknown"
-                              ],
-                              "required": true
-                            },
-                            "name": {
-                              "type": "string",
-                              "required": true
-                            }
-                          },
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "type": {
-                              "type": "string",
-                              "enum": [
-                                "entity_type"
-                              ],
-                              "required": true
-                            },
-                            "relation": {
-                              "type": "string",
-                              "enum": [
-                                "friendly",
-                                "neutral",
-                                "hostile",
-                                "unknown"
-                              ],
-                              "required": true
-                            },
-                            "id": {
-                              "type": "string",
-                              "references": "resource",
-                              "required": true
-                            }
-                          },
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "type": {
-                              "type": "string",
-                              "enum": [
-                                "entity_type_tag"
-                              ],
-                              "required": true
-                            },
-                            "relation": {
-                              "type": "string",
-                              "enum": [
-                                "friendly",
-                                "neutral",
-                                "hostile",
-                                "unknown"
-                              ],
-                              "required": true
-                            },
-                            "id": {
-                              "type": "string",
-                              "references": "resource",
-                              "required": true
-                            }
-                          },
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "type": {
-                              "type": "string",
-                              "enum": [
-                                "any"
-                              ],
-                              "required": true
-                            },
-                            "relation": {
-                              "type": "string",
-                              "enum": [
-                                "friendly",
-                                "neutral",
-                                "hostile",
-                                "unknown"
-                              ],
-                              "required": true
-                            }
-                          },
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "type": {
-                              "type": "string",
-                              "enum": [
-                                "hostility"
-                              ],
-                              "required": true
-                            },
-                            "relation": {
-                              "type": "string",
-                              "enum": [
-                                "friendly",
-                                "neutral",
-                                "hostile",
-                                "unknown"
-                              ],
-                              "required": true
-                            },
-                            "value": {
-                              "type": "string",
-                              "enum": [
-                                "enemy",
-                                "neutral",
-                                "passive"
-                              ],
-                              "required": true
-                            }
-                          },
-                          "additionalProperties": false
-                        }
-                      ]
-                    }
-                  }
-                },
-                "additionalProperties": false
-              },
               "aim_outputs": {
                 "type": "object",
                 "additionalProperties": {
@@ -18381,6 +18282,9 @@
                 "type": "string",
                 "required": true,
                 "references": "locator"
+              },
+              "follow_animation": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -18444,7 +18348,8 @@
                 "type": "object",
                 "additionalProperties": {
                   "type": "number",
-                  "integer": false
+                  "integer": false,
+                  "exclusiveMinimum": 0
                 }
               }
             },
@@ -18498,7 +18403,8 @@
                 "type": "object",
                 "additionalProperties": {
                   "type": "number",
-                  "integer": false
+                  "integer": false,
+                  "exclusiveMinimum": 0
                 }
               }
             },
@@ -18822,6 +18728,7 @@
         "$schema_version": { type: "number" },
         namespace: { type: "string" },
         modelFile: { type: "string" },
+        scale: { type: "number" },
         contentPackPath: { type: "string" },
         dependencyPaths: { type: "array" },
         packMeta: { type: "object" },
@@ -19636,6 +19543,12 @@
         if (typeof spec.maximum === "number" && value > spec.maximum) {
           errors.push(makeError(path, "out_of_range", "<= " + spec.maximum, value));
         }
+        if (typeof spec.exclusiveMinimum === "number" && value <= spec.exclusiveMinimum) {
+          errors.push(makeError(path, "out_of_range", "> " + spec.exclusiveMinimum, value));
+        }
+        if (typeof spec.exclusiveMaximum === "number" && value >= spec.exclusiveMaximum) {
+          errors.push(makeError(path, "out_of_range", "< " + spec.exclusiveMaximum, value));
+        }
         return errors;
       }
       function checkType(spec, value, path) {
@@ -20168,8 +20081,10 @@
         interact_boxes: true,
         power_outputs: true,
         dismount_locators: true,
-        // basic_ai 的目标关系表：{ target_relations: [{relation, any, …}] } 的值也是
-        // 数组，但数组里是规则对象而不是目标名，按形状识别会误判成信号表。
+        // 旧版 basic_ai 安装级的目标关系表（上游 2026-12-03 已搬到型号静态属性，
+        // 工程里可能还留着）：{ target_relations: [{…}] } 的值也是数组，但数组里是
+        // 规则对象而不是目标名，按形状识别会被误判成信号表。留这一条是为了让存量
+        // 工程不把规则对象报成悬空目标。
         orient: true,
         // 信号表本身不是「频道 → 目标数组」，但同名字段先排除，避免将来形状变化误判
         signal_translations: true
@@ -21739,6 +21654,7 @@
               config: {
                 $schema_version: config.$schema_version,
                 parts: config.parts,
+                scale: config.scale,
                 _uiState: config._uiState,
                 contentPackPath: config.contentPackPath,
                 dependencyPaths: config.dependencyPaths,
@@ -22067,7 +21983,9 @@
           category: "utility",
           dynamicFields: [
             { field: "definition", label: "\u578B\u53F7\u5B9A\u4E49", editor: "definition_selector", required: true, defaultValue: "" },
-            { field: "locator", label: "\u5149\u6E90\u5B9A\u4F4D\u5668", editor: "locator_selector", required: true, defaultValue: "" }
+            { field: "locator", label: "\u5149\u6E90\u5B9A\u4F4D\u5668", editor: "locator_selector", required: true, defaultValue: "" },
+            // 可选：缺省 false 时只随刚体运动；true 时按画出来的那一帧骨骼采样
+            { field: "follow_animation", label: "\u8DDF\u968F\u9AA8\u9ABC\u52A8\u753B", editor: "boolean_toggle", required: false, defaultValue: false }
           ]
         },
         {
@@ -22211,18 +22129,16 @@
           id: "machine_max:basic_ai",
           displayName: "\u57FA\u7840 AI",
           category: "experimental",
-          // 无人炮手在 2026-12 抽成 basic_ai：安装级除型号外是平铺的瞄准输出表
-          // （aim_outputs，与 control_outputs / rotation_outputs 同构）和有序目标关系表
-          // （orient.target_relations，先命中先决；每条规则由 type 判别 + relation + 该类
-          // 型参数，如 {type:'team', relation:'friendly', name:'blue'}）。输出表与其它
-          // 子系统共用信号频道编辑器；目标关系表用规则表编辑器（rule_list）写入——
-          // 判别值 / 公共列 / 每支参数与枚举都由 field_specs 的 oneOf 派生，作者不填 JSON。
+          // 无人炮手在 2026-12 抽成 basic_ai：安装级除型号外只有平铺的瞄准输出表
+          // （aim_outputs，与 control_outputs / rotation_outputs 同构）。
+          // 目标关系表（orient.target_relations）在上游 2026-12-03 的改动里搬到型号的
+          // 静态属性，安装项只选型号与接线——工程里没有这个字段，面板也不编辑它；
+          // 存量工程里的旧值由 collectIssues 报 basic_ai_orient_legacy（warning，不导出）。
           // 上游记录驾驶族 / 常规输入族将来加为 move_outputs / regular_outputs，不新增
           // 嵌套层级；搜索/交战距离在型号静态属性里。
           dynamicFields: [
             { field: "definition", label: "\u578B\u53F7\u5B9A\u4E49", editor: "definition_selector", required: true, defaultValue: "" },
-            { field: "aim_outputs", label: "\u7784\u51C6\u8F93\u51FA", editor: "signal_targets", required: false, defaultValue: {} },
-            { field: "orient", label: "\u76EE\u6807\u5173\u7CFB\u8868", editor: "rule_list", required: false, defaultValue: {} }
+            { field: "aim_outputs", label: "\u7784\u51C6\u8F93\u51FA", editor: "signal_targets", required: false, defaultValue: {} }
           ]
         }
       ];
@@ -22342,7 +22258,6 @@
         enum_selector: "\u679A\u4E3E\u4E0B\u62C9\u83DC\u5355",
         text_input: "\u6587\u672C\u8F93\u5165\u6846",
         json_textarea: "JSON \u7F16\u8F91\u6846",
-        rule_list: "\u6709\u5E8F\u89C4\u5219\u8868\u7F16\u8F91\u5668",
         channel_list: "\u670D\u52A1\u9891\u9053\u5217\u8868\u7F16\u8F91\u5668",
         channel_number_map: "\u9891\u9053\u6570\u503C\u6620\u5C04\u7F16\u8F91\u5668",
         belt_definition_editor: "\u4EA4\u4ED8\u89C4\u683C\u7F16\u8F91\u5668"
@@ -22833,12 +22748,18 @@
         // 碰撞箱填了 module 但没关联子系统
         INTERACT_BOX_CONDITION_LEGACY_ENUM: "interact_box_condition_legacy_enum",
         // 交互区 condition 仍是旧逻辑枚举（上游已改为 MoLang 表达式）
+        BASIC_AI_ORIENT_LEGACY: "basic_ai_orient_legacy",
+        // basic_ai 安装级还留着目标关系表（上游已搬到型号静态属性，不再导出）
         VIEWPOINT_DISCOVERY_NOT_VIEWPOINT: "viewpoint_discovery_not_viewpoint",
         // 视点发现目标指向的不是 camera / sight（按名解析不报错，但发现结果只留视点）
         VIEWPOINT_DISCOVERY_DEFAULT_CHANNEL: "viewpoint_discovery_default_channel",
         // 视点发现频道写成 camera_sight（视点未声明时的默认值，等于全车所有视点）
-        VIEWPOINT_DISCOVERY_CHANNEL_UNDECLARED: "viewpoint_discovery_channel_undeclared"
+        VIEWPOINT_DISCOVERY_CHANNEL_UNDECLARED: "viewpoint_discovery_channel_undeclared",
         // 广播线路的频道没有一台 camera / sight 声明（永远命中不了）
+        PROJECT_SCALE_INVALID: "project_scale_invalid",
+        // config.scale 不是有限正数（模组侧按 float 解码会拒绝）
+        VARIANT_SCALE_IGNORED: "variant_scale_ignored"
+        // 变体自带 scale 与工程倍率不同（导出统一使用 config.scale）
       };
       var SCOPE_ITEM_BUCKET = {
         subsystem: "subsystems",
@@ -22930,6 +22851,7 @@
       var ssTypes = require_subsystem_types();
       var cp = require_content_pack_manager();
       var { CODES, isMissingValue } = require_validation_types();
+      var projectScale = require_project_scale();
       var docRefs = require_refs();
       var ports = require_ports();
       var log2 = createLogger2("Validation");
@@ -23207,6 +23129,16 @@
           _mkPath("interact_box", partId, vName, spKey, ibKey, ibKey, "condition")
         ));
       }
+      function _collectBasicAiLegacyOrientIssue(partId, vName, spKey, ssName, ss, problems) {
+        if (!_isObject(ss) || ss.type !== "machine_max:basic_ai") return;
+        if (!Object.prototype.hasOwnProperty.call(ss, "orient")) return;
+        problems.push(_makeProblem(
+          "warning",
+          CODES.BASIC_AI_ORIENT_LEGACY,
+          '\u5B50\u7CFB\u7EDF "' + ssName + '" \u5728\u96F6\u4EF6 "' + partId + '"/' + vName + ' \u5B50\u96F6\u4EF6 "' + spKey + '"\uFF1A\u76EE\u6807\u5173\u7CFB\u8868\uFF08orient\uFF09\u5DF2\u7531\u4E0A\u6E38\u642C\u5230\u578B\u53F7\u7684\u9759\u6001\u5C5E\u6027\uFF0C\u5B89\u88C5\u9879\u4E0A\u8FD9\u4EFD\u4E0D\u4F1A\u518D\u5BFC\u51FA\u3001\u4E5F\u4E0D\u4F1A\u751F\u6548\u3002\u628A target_relations \u6284\u8FDB\u8BE5\u578B\u53F7\u5B9A\u4E49\u7684 orient \u5757\uFF08\u5185\u5BB9\u5305\u7684\u5B50\u7CFB\u7EDF JSON\uFF09\u5373\u53EF\uFF1B\u65E7\u503C\u7559\u5728\u5DE5\u7A0B\u91CC\u4E0D\u5F71\u54CD\u52A0\u8F7D',
+          _mkPath("subsystem", partId, vName, spKey, ssName, null, "orient")
+        ));
+      }
       function _collectViewpointDiscoveryIssues(partId, vName, subParts, subsystemDefs, problems) {
         var declaredChannels = {};
         var hasViewpointDefs = false;
@@ -23297,10 +23229,31 @@
           _mkPath("subsystem", partId, vName, spKey, ssName, null, "")
         ));
       }
+      function _collectVariantScaleIssue(config, partId, vName, variant, problems) {
+        if (!Object.prototype.hasOwnProperty.call(variant, "scale")) return;
+        var declared = variant.scale;
+        if (!projectScale.isValidScale(declared)) return;
+        var effective = projectScale.displayScaleOf(config);
+        if (projectScale.isSameScale(declared, effective)) return;
+        problems.push(_makeProblem(
+          "warning",
+          CODES.VARIANT_SCALE_IGNORED,
+          '\u96F6\u4EF6 "' + partId + '" \u53D8\u4F53 "' + vName + '" \u81EA\u5E26 scale=' + declared + "\uFF0C\u4E0E\u5DE5\u7A0B\u7F29\u653E " + effective + "\uFF08config.scale\uFF09\u4E0D\u540C\uFF1B\u5BFC\u51FA\u7EDF\u4E00\u4F7F\u7528\u5DE5\u7A0B\u500D\u7387\uFF0C\u53D8\u4F53\u4E0A\u7684\u503C\u88AB\u5FFD\u7565\u3002\u9700\u8981\u4E0D\u540C\u500D\u7387\u8BF7\u62C6\u6210\u72EC\u7ACB\u5DE5\u7A0B",
+          _mkPath("variant", partId, vName, null, null, null, "scale")
+        ));
+      }
       function collectIssues(config) {
         var problems = [];
         var parts = config && config.parts || {};
         var partIds = Object.keys(parts);
+        if (config && config.scale !== void 0 && projectScale.scaleInvalidReason(config.scale)) {
+          problems.push(_makeProblem(
+            "error",
+            CODES.PROJECT_SCALE_INVALID,
+            projectScale.describeScaleProblem(config.scale) + "\uFF1B\u5BFC\u51FA\u88AB\u62E6\u622A\uFF0C\u8BF7\u6539\u6210\u6709\u9650\u7684\u6B63\u6570\uFF08\u7F3A\u7701 1.0\uFF09",
+            _mkPath("config", "", "", null, null, null, "scale")
+          ));
+        }
         if (partIds.length === 0) {
           problems.push(_makeProblem(
             "error",
@@ -23357,6 +23310,7 @@
                 _mkPath("variant", partId, vName, null, null, null, "model")
               ));
             }
+            _collectVariantScaleIssue(config, partId, vName, variant, problems);
             var subParts = _isObject(variant.sub_parts) ? variant.sub_parts : {};
             var spKeys = Object.keys(subParts);
             if (spKeys.length === 0) {
@@ -23471,6 +23425,7 @@
                   }
                 }
                 _collectConnectorKindIssue(partId, vName, spKey, ssName, ss, sp, connectorDefs, problems);
+                _collectBasicAiLegacyOrientIssue(partId, vName, spKey, ssName, ss, problems);
               }
               _collectCouplerIssues(partId, vName, spKey, sp, problems);
               var conns = _isObject(sp.connectors) ? sp.connectors : {};
@@ -23981,9 +23936,29 @@
       init_define_SCHEMAS();
       var { createLogger: createLogger2 } = require_logger();
       var { PartCodec } = require_part_codec();
+      var projectScale = require_project_scale();
       var log2 = createLogger2("GenPart");
-      function generatePartJSON(partConfig) {
-        return PartCodec.encode(partConfig);
+      function applyVariantScale(encoded, scale) {
+        if (!encoded || typeof encoded !== "object" || Array.isArray(encoded)) return encoded;
+        var variants = encoded.variants;
+        if (!variants || typeof variants !== "object" || Array.isArray(variants)) return encoded;
+        if (typeof variants.model === "string") {
+          variants.scale = scale;
+          return encoded;
+        }
+        Object.keys(variants).forEach(function(name) {
+          var variant = variants[name];
+          if (variant && typeof variant === "object" && !Array.isArray(variant)) {
+            variant.scale = scale;
+          }
+        });
+        return encoded;
+      }
+      function generatePartJSON(partConfig, scale) {
+        return applyVariantScale(
+          PartCodec.encode(partConfig),
+          scale === void 0 ? projectScale.DEFAULT_SCALE : scale
+        );
       }
       function _resolveUUIDKeys(obj) {
         var resolved = {};
@@ -24018,18 +23993,19 @@
         return partConfig;
       }
       function generateAllParts(projectConfig) {
+        var scale = projectScale.resolveScale(projectConfig);
         const parts = projectConfig.parts || {};
         const result = {};
         for (const [partId, partConfig] of Object.entries(parts)) {
           var cloned = JSON.parse(JSON.stringify(partConfig));
           _resolveAllUUIDKeys(cloned);
-          result[partId] = generatePartJSON(cloned);
+          result[partId] = generatePartJSON(cloned, scale);
         }
-        log2.info("generateAllParts: \u5DF2\u751F\u6210 " + Object.keys(result).length + " \u4E2A\u96F6\u4EF6");
+        log2.info("generateAllParts: \u5DF2\u751F\u6210 " + Object.keys(result).length + " \u4E2A\u96F6\u4EF6\uFF08scale=" + scale + "\uFF09");
         return result;
       }
       if (typeof module !== "undefined" && module.exports) {
-        module.exports = { generatePartJSON, generateAllParts };
+        module.exports = { generatePartJSON, generateAllParts, applyVariantScale };
       }
     }
   });
@@ -24214,6 +24190,7 @@
       var { createLogger: createLogger2 } = require_logger();
       var fileWriter = require_file_writer();
       var contentPack = require_content_pack();
+      var projectScale = require_project_scale();
       var { assertSafePartIds } = require_safe_part_ids();
       var log2 = createLogger2("ExportPipeline");
       function setSchemaRef(raw, schemaPath) {
@@ -24341,6 +24318,7 @@
         }
       }
       function executeExport(config, packMeta, exportDir, packFolderName) {
+        projectScale.resolveScale(config);
         assertSafePartIds(config);
         if (!fs.existsSync(exportDir)) {
           fs.mkdirSync(exportDir, { recursive: true });
@@ -25073,23 +25051,9 @@
         }
         return s;
       }
-      function oneOfBranchByType(spec, node) {
-        if (!node || typeof node !== "object" || Array.isArray(node)) return null;
-        if (typeof node.type !== "string") return null;
-        for (var i = 0; i < spec.oneOf.length; i++) {
-          var branch = spec.oneOf[i];
-          var prop = branch && branch.properties && branch.properties.type;
-          if (prop && Array.isArray(prop.enum) && prop.enum.length === 1 && prop.enum[0] === node.type) {
-            return branch;
-          }
-        }
-        return null;
-      }
       function stateForSpec(spec, node) {
         if (!spec) return state("value", node);
         if (Array.isArray(spec.oneOf)) {
-          var branch = oneOfBranchByType(spec, node);
-          if (branch) return state("object", node, { spec: branch });
           if (node && typeof node === "object" && !Array.isArray(node)) {
             for (var i = 0; i < spec.oneOf.length; i++) {
               if (spec.oneOf[i].type === "object") return state("object", node, { spec: spec.oneOf[i] });
@@ -25831,6 +25795,7 @@
       var keys = require_keys();
       var ports = require_ports();
       var naming = require_naming();
+      var projectScale = require_project_scale();
       var { runConfigEdit } = require_undo();
       var { createLogger: createLogger2 } = require_logger();
       var log2 = createLogger2("Ops");
@@ -26166,6 +26131,18 @@
               "^[a-z0-9_-]+$",
               value,
               "\u547D\u540D\u7A7A\u95F4\u662F\u5C0F\u5199 ASCII \u5B57\u6BCD/\u6570\u5B57/`_`/`-`\uFF0C\u4E0D\u80FD\u542B\u70B9\u3001\u7A7A\u683C\u6216\u4E2D\u6587"
+            )];
+          }
+          return [];
+        }
+        if (segments.length === 1 && segments[0] === "scale") {
+          if (projectScale.scaleInvalidReason(value)) {
+            return [makeError(
+              segments,
+              "out_of_range",
+              "\u6709\u9650\u4E14\u4E25\u683C\u5927\u4E8E 0 \u7684\u7B49\u6BD4\u500D\u7387",
+              value,
+              projectScale.describeScaleProblem(value)
             )];
           }
           return [];
@@ -27852,6 +27829,71 @@
     }
   });
 
+  // src/ops/project.js
+  var require_project = __commonJS({
+    "src/ops/project.js"(exports, module) {
+      "use strict";
+      init_define_BUILTIN_CONNECTORS();
+      init_define_BUILTIN_CONTROL_GROUPS();
+      init_define_BUILTIN_LANG();
+      init_define_BUILTIN_MATERIALS();
+      init_define_BUILTIN_PACK_META();
+      init_define_BUILTIN_SUBSYSTEMS();
+      init_define_SCHEMAS();
+      var projectScale = require_project_scale();
+      var { runConfigEdit } = require_undo();
+      var shared = require_shared();
+      function setProjectScale(config, options) {
+        options = options || {};
+        config = shared.configOrNull(config);
+        if (!config) return shared.fail("\u914D\u7F6E\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5148\u6253\u5F00\u9879\u76EE");
+        var raw = options.scale !== void 0 ? options.scale : options.value;
+        var next = projectScale.parseScaleInput(raw);
+        var path = ["scale"];
+        if (next === null) {
+          return shared.fail("\u5DE5\u7A0B\u7F29\u653E\u5FC5\u987B\u662F\u6570\u5B57", [shared.makeError(
+            path,
+            "invalid_format",
+            "\u6709\u9650\u7684\u6B63\u6570",
+            raw,
+            "\u8F93\u5165\u4E00\u4E2A\u6570\u5B57\uFF0C\u4F8B\u5982 1.5 \u8868\u793A\u653E\u5927\u5230 1.5 \u500D"
+          )]);
+        }
+        if (!projectScale.isValidScale(next)) {
+          return shared.fail(projectScale.describeScaleProblem(next), [shared.makeError(
+            path,
+            "out_of_range",
+            "\u6709\u9650\u4E14\u4E25\u683C\u5927\u4E8E 0 \u7684 float32 \u6570\u503C",
+            next,
+            projectScale.describeScaleProblem(next)
+          )]);
+        }
+        var current = config.scale;
+        var currentValid = projectScale.isValidScale(current);
+        if (currentValid && projectScale.isSameScale(current, next)) {
+          return shared.ok({ path, changed: false, before: current, after: current, data: { scale: current } });
+        }
+        runConfigEdit(options.label || "\u4FEE\u6539\u5DE5\u7A0B\u7F29\u653E", function() {
+          shared.setProp(config, "scale", next);
+        }, {
+          coalesce: false,
+          source: options.source || "ui",
+          persist: options.persist !== false
+        });
+        return shared.ok({
+          path,
+          changed: true,
+          before: currentValid ? current : projectScale.DEFAULT_SCALE,
+          after: config.scale,
+          data: { scale: config.scale }
+        });
+      }
+      module.exports = {
+        setProjectScale
+      };
+    }
+  });
+
   // src/ops/session.js
   var require_session = __commonJS({
     "src/ops/session.js"(exports, module) {
@@ -27921,6 +27963,7 @@
       var element = require_element();
       var field = require_field();
       var pack = require_pack();
+      var project = require_project();
       var session = require_session();
       module.exports = {
         // part.js
@@ -27959,6 +28002,8 @@
         setContentPackPath: pack.setContentPackPath,
         updatePackMeta: pack.updatePackMeta,
         updateDependencyPaths: pack.updateDependencyPaths,
+        // project.js
+        setProjectScale: project.setProjectScale,
         // session.js
         setActive: session.setActive
       };
@@ -28927,9 +28972,33 @@
       var { getConfig, saveConfig } = require_persistence();
       var { showToast: showToast2 } = require_notify();
       var { canExport, executeExport } = require_export();
+      var projectScale = require_project_scale();
       var ops = require_ops();
       var path = __require("path");
       var log2 = createLogger2("ExportDialog");
+      var SCALE_FIELD = {
+        type: "number",
+        label: "\u5DE5\u7A0B\u7F29\u653E",
+        min: 1e-3,
+        max: 1e3,
+        step: 0.01,
+        description: "\u5BFC\u51FA\u500D\u7387\uFF08\u65E0\u91CF\u7EB2\uFF09\uFF1A\u5C0F\u4E8E 1 \u7F29\u5C0F\u3001\u5927\u4E8E 1 \u653E\u5927\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\uFF0C\u7F3A\u7701 1.0\u3002\u5BFC\u51FA\u65F6\u7EDF\u4E00\u5199\u5230\u5168\u90E8 Part \u7684\u5168\u90E8\u53D8\u4F53\u7684 scale \u5B57\u6BB5\uFF1B\u5DE5\u7A0B\u91CC\u53EA\u6709\u8FD9\u4E00\u4E2A\u6709\u6548\u503C\u3002"
+      };
+      function _applyScaleFromDialog(config, raw) {
+        var value = projectScale.parseScaleInput(raw);
+        if (value === null || !projectScale.isValidScale(value)) {
+          showToast2("\u5DE5\u7A0B\u7F29\u653E\u65E0\u6548\uFF1A" + projectScale.describeScaleProblem(
+            value === null ? raw : value
+          ), "error", 6e3);
+          return null;
+        }
+        var result = ops.setProjectScale(config, { scale: value });
+        if (!result.ok) {
+          showToast2(result.error || "\u5DE5\u7A0B\u7F29\u653E\u5199\u5165\u5931\u8D25", "error", 6e3);
+          return null;
+        }
+        return result.after;
+      }
       function _getDefaultExportDir(pm) {
         var path2 = __require("path");
         var cached = pm && pm.exportDir;
@@ -29021,6 +29090,7 @@
                 value: pm.flat_export !== false,
                 description: "\u82E5\u542F\u7528\uFF0C\u96F6\u4EF6/\u5B50\u7CFB\u7EDF/\u8FDE\u63A5\u70B9\u5C06\u6241\u5E73\u5B58\u653E\uFF1B\u5173\u95ED\u5219\u6309\u6A21\u578B\u540D\u5206\u5165\u5B50\u6587\u4EF6\u5939"
               },
+              scale: Object.assign({ value: projectScale.displayScaleOf(config) }, SCALE_FIELD),
               manageDeps: {
                 type: "checkbox",
                 label: "\u4FDD\u5B58\u540E\u7BA1\u7406\u4F9D\u8D56\u5305",
@@ -29029,6 +29099,8 @@
               }
             },
             onConfirm: function(formData) {
+              var scaleAfter = _applyScaleFromDialog(config, formData.scale);
+              if (scaleAfter === null) return false;
               var metaPatch = {
                 id: formData.packId || defaultPackId,
                 version: formData.packVersion || "1.0",
@@ -29070,7 +29142,8 @@
                 packId: packMeta.id,
                 version: packMeta.version,
                 name: packMeta.name,
-                exportDir: packMeta.exportDir
+                exportDir: packMeta.exportDir,
+                scale: scaleAfter
               });
             }
           }).show();
@@ -29174,7 +29247,8 @@
         var statLines = [
           "\u6A21\u578B: " + (Project ? Project.name : "\u672A\u547D\u540D"),
           "\u5185\u5BB9\u5305\u8DEF\u5F84: " + (config.contentPackPath || "\u672A\u8BBE\u7F6E"),
-          "\u96F6\u4EF6: " + partCount
+          "\u96F6\u4EF6: " + partCount,
+          "\u5DE5\u7A0B\u7F29\u653E: " + projectScale.displayScaleOf(config)
         ];
         try {
           new Dialog({
@@ -29218,6 +29292,7 @@
                 value: pm.description || "",
                 height: 90
               },
+              scale: Object.assign({ value: projectScale.displayScaleOf(config) }, SCALE_FIELD),
               flatExport: {
                 type: "checkbox",
                 label: "\u6241\u5E73\u5316\u5BFC\u51FA",
@@ -29255,6 +29330,8 @@
                 showToast2("\u8BF7\u5148\u9009\u62E9\u5BFC\u51FA\u76EE\u5F55", "warning");
                 return;
               }
+              var scaleAfter = _applyScaleFromDialog(config, formData.scale);
+              if (scaleAfter === null) return false;
               var finalGate = canExport(config);
               if (!finalGate.ok) {
                 var first = finalGate.errors[0];
@@ -29282,11 +29359,11 @@
                 var stats = executeExport(config, overriddenMeta, exportDir, packFolderName);
                 saveConfig();
                 showToast2(
-                  "\u5BFC\u51FA\u6210\u529F\uFF01\n\u547D\u540D\u7A7A\u95F4: " + stats.namespace + "\uFF08" + stats.namespaceDir + "\uFF09\n\u96F6\u4EF6: " + stats.parts + ", \u8FDE\u63A5\u70B9: " + stats.connectors + ", \u5B50\u7CFB\u7EDF: " + stats.subsystems + ", \u6750\u6599: " + stats.materials + ", \u8BED\u8A00: " + stats.langs,
+                  "\u5BFC\u51FA\u6210\u529F\uFF01\n\u547D\u540D\u7A7A\u95F4: " + stats.namespace + "\uFF08" + stats.namespaceDir + "\uFF09\n\u96F6\u4EF6: " + stats.parts + ", \u8FDE\u63A5\u70B9: " + stats.connectors + ", \u5B50\u7CFB\u7EDF: " + stats.subsystems + ", \u6750\u6599: " + stats.materials + ", \u8BED\u8A00: " + stats.langs + "\n\u5DE5\u7A0B\u7F29\u653E: " + scaleAfter + "\uFF08\u5DF2\u5199\u5165\u6BCF\u4E2A\u53D8\u4F53\u7684 scale\uFF09",
                   "positive",
                   6e3
                 );
-                log2.info("MachineMax \u83DC\u5355: \u5BFC\u51FA\u5B8C\u6210", stats);
+                log2.info("MachineMax \u83DC\u5355: \u5BFC\u51FA\u5B8C\u6210", Object.assign({ scale: scaleAfter }, stats));
               } catch (e) {
                 log2.error("\u5BFC\u51FA\u5931\u8D25", e);
                 showToast2("\u5BFC\u51FA\u5931\u8D25: " + (e.message || e), "error", 5e3);
@@ -34698,6 +34775,66 @@
     }
   });
 
+  // src/import/scale_dialog.js
+  var require_scale_dialog = __commonJS({
+    "src/import/scale_dialog.js"(exports, module) {
+      "use strict";
+      init_define_BUILTIN_CONNECTORS();
+      init_define_BUILTIN_CONTROL_GROUPS();
+      init_define_BUILTIN_LANG();
+      init_define_BUILTIN_MATERIALS();
+      init_define_BUILTIN_PACK_META();
+      init_define_BUILTIN_SUBSYSTEMS();
+      init_define_SCHEMAS();
+      var { createLogger: createLogger2 } = require_logger();
+      var log2 = createLogger2("ScaleDialog");
+      function showScaleDialog(options, onResolve) {
+        options = options || {};
+        var imported = options.importedScale;
+        var current = options.currentScale;
+        var count = options.entryCount || 0;
+        var lines = [
+          "\u672C\u6279\u5BFC\u5165\u7684\u53D8\u4F53\u500D\u7387\u7EDF\u4E00\u4E3A <b>" + imported + "</b>\uFF0C\u5F53\u524D\u5DE5\u7A0B\u7F29\u653E\u662F <b>" + current + "</b>" + (count ? "\uFF08\u5171 " + count + " \u4E2A\u96F6\u4EF6\uFF09" : "") + "\u3002",
+          "\u5DE5\u7A0B\u7EA7\u7F29\u653E\u53EA\u6709\u4E00\u4E2A\u503C\uFF0C\u5BFC\u51FA\u65F6\u7EDF\u4E00\u5199\u5230\u5168\u90E8 Part \u7684\u5168\u90E8\u53D8\u4F53\u4E0A\uFF0C\u8BF7\u9009\u62E9\u91C7\u7528\u54EA\u4E00\u4E2A\uFF1A"
+        ];
+        log2.info("showScaleDialog: \u663E\u793A\u500D\u7387\u51B3\u8BAE\u5BF9\u8BDD\u6846", {
+          importedScale: imported,
+          currentScale: current,
+          entryCount: count
+        });
+        new Dialog({
+          id: "mm_import_scale_conflict",
+          title: "\u5BFC\u5165\u500D\u7387\u4E0E\u5DE5\u7A0B\u7F29\u653E\u4E0D\u4E00\u81F4",
+          width: 520,
+          lines,
+          form: {
+            action: {
+              type: "select",
+              label: "\u64CD\u4F5C",
+              options: {
+                adopt: "\u91C7\u7528\u5BFC\u5165\u503C\uFF08\u628A\u5DE5\u7A0B\u7F29\u653E\u6539\u4E3A " + imported + "\uFF09",
+                keep: "\u4FDD\u7559\u5F53\u524D\u5DE5\u7A0B\u503C\uFF08\u6309 " + current + " \u5BFC\u51FA\uFF0C\u5FFD\u7565\u5BFC\u5165\u7684\u500D\u7387\uFF09"
+              },
+              value: "keep"
+            }
+          },
+          onConfirm: function(formData) {
+            var action = formData.action === "adopt" ? "adopt" : "keep";
+            log2.info("showScaleDialog: \u7528\u6237\u9009\u62E9", { action });
+            onResolve(action);
+          },
+          onCancel: function() {
+            log2.info("showScaleDialog: \u7528\u6237\u53D6\u6D88\uFF08\u653E\u5F03\u6574\u6279\uFF09");
+            onResolve("cancel");
+          }
+        }).show();
+      }
+      if (typeof module !== "undefined" && module.exports) {
+        module.exports = { showScaleDialog };
+      }
+    }
+  });
+
   // src/lib/json_text.js
   var require_json_text = __commonJS({
     "src/lib/json_text.js"(exports, module) {
@@ -34787,9 +34924,16 @@
       init_define_SCHEMAS();
       var jsonText = require_json_text();
       var keys = require_keys();
+      var projectScale = require_project_scale();
       var PartCodec = require_part_codec().PartCodec;
       var normalizePartConfig = require_config().normalizePartConfig;
       var JSON_SUFFIX_RE = /\.json$/i;
+      function isObject(v) {
+        return v !== null && typeof v === "object" && !Array.isArray(v);
+      }
+      function hasOwn(obj, key) {
+        return Object.prototype.hasOwnProperty.call(obj, key);
+      }
       function basenameOf(filePath) {
         if (!filePath) return "";
         var s = String(filePath);
@@ -34948,9 +35092,160 @@
         }
         return { entries: resolved, cancelled: false };
       }
+      function collectVariantScales(partConfig) {
+        var variants = partConfig && partConfig.variants;
+        var declared = [];
+        var invalid = [];
+        var distinct = [];
+        if (!isObject(variants)) return { declared, invalid, distinct };
+        Object.keys(variants).forEach(function(name) {
+          var variant = variants[name];
+          if (!isObject(variant) || !hasOwn(variant, "scale")) return;
+          var raw = variant.scale;
+          if (projectScale.isValidScale(raw)) {
+            declared.push({ variant: name, scale: raw });
+            if (distinct.indexOf(raw) < 0) distinct.push(raw);
+          } else {
+            invalid.push({
+              variant: name,
+              value: raw,
+              reason: projectScale.scaleInvalidReason(raw)
+            });
+          }
+        });
+        return { declared, invalid, distinct };
+      }
+      function assessImportScales(entries, currentScale) {
+        var list = Array.isArray(entries) ? entries : [];
+        var current = projectScale.isValidScale(currentScale) ? currentScale : projectScale.DEFAULT_SCALE;
+        var problems = [];
+        var perEntry = [];
+        for (var i = 0; i < list.length; i++) {
+          var entry = list[i] || {};
+          var partId = String(entry.partId || "");
+          var fileName = String(entry.fileName || partId);
+          var info = collectVariantScales(entry.partConfig);
+          for (var bi = 0; bi < info.invalid.length; bi++) {
+            var bad = info.invalid[bi];
+            problems.push({
+              fileName,
+              partId,
+              variantName: bad.variant,
+              value: bad.value,
+              scale: null,
+              reason: bad.reason,
+              path: fileName + " \u2192 variants." + bad.variant + ".scale"
+            });
+          }
+          perEntry.push({
+            fileName,
+            partId,
+            declared: info.declared,
+            distinct: info.distinct,
+            // 没有声明 → 1.0；同一件内出现多个声明值 → null（分叉，下面单独报）
+            effective: info.distinct.length === 1 ? info.distinct[0] : info.distinct.length === 0 ? projectScale.DEFAULT_SCALE : null
+          });
+        }
+        if (problems.length > 0) {
+          return {
+            ok: false,
+            reason: "variant_scale_invalid",
+            problems,
+            importedScale: null,
+            currentScale: current,
+            needsPrompt: false
+          };
+        }
+        var conflict = false;
+        var values = [];
+        for (var j = 0; j < perEntry.length; j++) {
+          var item = perEntry[j];
+          if (item.distinct.length > 1) {
+            conflict = true;
+            for (var di = 0; di < item.declared.length; di++) {
+              problems.push({
+                fileName: item.fileName,
+                partId: item.partId,
+                variantName: item.declared[di].variant,
+                value: item.declared[di].scale,
+                scale: item.declared[di].scale,
+                reason: "variant_scale_conflict",
+                path: item.fileName + " \u2192 variants." + item.declared[di].variant + ".scale"
+              });
+            }
+            continue;
+          }
+          if (item.effective !== null) values.push(item.effective);
+        }
+        var distinctAcross = values.filter(function(value, index) {
+          return values.indexOf(value) === index;
+        });
+        if (distinctAcross.length > 1) {
+          conflict = true;
+          for (var k = 0; k < perEntry.length; k++) {
+            var cur = perEntry[k];
+            if (cur.effective === null) continue;
+            problems.push({
+              fileName: cur.fileName,
+              partId: cur.partId,
+              variantName: "",
+              value: cur.effective,
+              scale: cur.effective,
+              reason: "variant_scale_conflict",
+              path: cur.fileName + " \u2192 \u53D8\u4F53\u6709\u6548\u500D\u7387"
+            });
+          }
+        }
+        if (conflict) {
+          return {
+            ok: false,
+            reason: "variant_scale_conflict",
+            problems,
+            importedScale: null,
+            currentScale: current,
+            needsPrompt: false
+          };
+        }
+        var importedScale = distinctAcross.length === 1 ? distinctAcross[0] : null;
+        return {
+          ok: true,
+          reason: null,
+          problems: [],
+          importedScale,
+          currentScale: current,
+          needsPrompt: importedScale !== null && !projectScale.isSameScale(importedScale, current)
+        };
+      }
+      function describeScaleProblems(assessment) {
+        if (!assessment || assessment.ok || !assessment.problems.length) return "";
+        var head = assessment.reason === "variant_scale_invalid" ? "\u5BFC\u5165\u88AB\u62D2\u7EDD\uFF1A\u53D8\u4F53\u500D\u7387\u5FC5\u987B\u662F\u6709\u9650\u7684\u6B63\u6570\uFF08\u96F6\u3001\u8D1F\u503C\u3001\u975E\u6570\u3001\u65E0\u7A77\u4E0E\u4E0B\u6EA2\u5230\u96F6\u90FD\u4F1A\u88AB\u6A21\u7EC4\u62D2\u7EDD\uFF09" : "\u5BFC\u5165\u88AB\u62D2\u7EDD\uFF1A\u540C\u4E00\u6279\u5185\u5BB9\u7684\u53D8\u4F53\u500D\u7387\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u5148\u7EDF\u4E00\u76EE\u6807\u500D\u7387";
+        var shown = assessment.problems.slice(0, 6).map(function(p) {
+          var value = p.value !== void 0 ? p.value : p.scale;
+          return p.path + " = " + String(value);
+        });
+        var suffix = assessment.problems.length > shown.length ? "\uFF1B\u7B49 " + assessment.problems.length + " \u5904" : "";
+        return head + "\uFF1A" + shown.join("\uFF1B") + suffix;
+      }
+      function stripVariantScales(partConfig) {
+        var variants = partConfig && partConfig.variants;
+        var removed = 0;
+        if (!isObject(variants)) return removed;
+        Object.keys(variants).forEach(function(name) {
+          var variant = variants[name];
+          if (isObject(variant) && hasOwn(variant, "scale")) {
+            delete variant.scale;
+            removed++;
+          }
+        });
+        return removed;
+      }
       module.exports = {
         planImports,
-        resolvePlan
+        resolvePlan,
+        collectVariantScales,
+        assessImportScales,
+        describeScaleProblems,
+        stripVariantScales
       };
     }
   });
@@ -34971,6 +35266,7 @@
       var { getConfig, flushSave } = require_persistence();
       var { resolveBoneReferences } = require_bone_resolver();
       var { showConflictDialog } = require_conflict_dialog();
+      var { showScaleDialog } = require_scale_dialog();
       var undo = require_undo();
       var importService = require_import();
       var importPlan = require_import_plan();
@@ -35001,6 +35297,8 @@
         var failures = info.failures || [];
         var ignored = info.ignored || 0;
         var unresolved = info.unresolved || 0;
+        var scaleAdopted = info.scaleAdopted;
+        var scaleNote = typeof scaleAdopted === "number" && isFinite(scaleAdopted) ? "\uFF1B\u5DE5\u7A0B\u7F29\u653E\u5DF2\u6539\u4E3A " + scaleAdopted : "";
         if (written === 0 && skipped > 0) {
           var skipNotes = [];
           if (failures.length) skipNotes.push("\u5931\u8D25 " + failures.length + "\uFF1A" + listFileNames(failures));
@@ -35016,7 +35314,7 @@
         if (ignored) notes.push("\u5FFD\u7565 " + ignored + " \u4E2A\u975E JSON");
         if (skipped) notes.push("\u8DF3\u8FC7 " + skipped);
         if (unresolved) notes.push(unresolved + " \u4E2A\u9AA8\u9ABC\u672A\u5728\u5927\u7EB2\u6811\u4E2D\u627E\u5230");
-        return "\u5DF2\u5BFC\u5165 " + written + " \u4E2A\u96F6\u4EF6" + (notes.length ? "\uFF08" + notes.join("\uFF1B") + "\uFF09" : "");
+        return "\u5DF2\u5BFC\u5165 " + written + " \u4E2A\u96F6\u4EF6" + (notes.length ? "\uFF08" + notes.join("\uFF1B") + "\uFF09" : "") + scaleNote;
       }
       function normalizeInputs(files) {
         var list = Array.isArray(files) ? files : [];
@@ -35057,6 +35355,33 @@
         }
         return { inputs, ignored, failures };
       }
+      function dispatchPlan(norm, config, scaleDecision) {
+        var plan = importPlan.planImports(norm.inputs, config.parts || {});
+        if (!plan.entries.length) {
+          _importing = false;
+          var allFailures = norm.failures.concat(plan.failures);
+          log2.warn("importParts: \u6240\u6709\u6587\u4EF6\u90FD\u89E3\u6790\u5931\u8D25", { failures: allFailures });
+          showToast2(summaryText({ failures: allFailures, ignored: norm.ignored }), "error", 5e3);
+          return;
+        }
+        if (plan.existingIds.length) {
+          var conflictIds = plan.existingIds;
+          log2.info("importParts: \u7B49\u5F85\u51B2\u7A81\u51B3\u8BAE", {
+            conflictIds,
+            entryCount: plan.entries.length
+          });
+          showConflictDialog({
+            typeLabel: "\u96F6\u4EF6",
+            conflictIds,
+            isBatch: plan.entries.length > 1 || conflictIds.length > 1,
+            entryCount: plan.entries.length
+          }, function(action) {
+            applyPlan(norm.inputs, norm.failures, action, config, norm.ignored, scaleDecision);
+          });
+          return;
+        }
+        applyPlan(norm.inputs, norm.failures, "overwrite", config, norm.ignored, scaleDecision);
+      }
       function importParts(files) {
         if (_importing) {
           showToast2("\u5DF2\u6709\u5BFC\u5165\u6D41\u7A0B\u5728\u8FDB\u884C\u4E2D\uFF0C\u8BF7\u5148\u5B8C\u6210\u6216\u53D6\u6D88", "warning");
@@ -35087,29 +35412,45 @@
             showToast2(summaryText({ failures: allFailures, ignored: norm.ignored }), "error", 5e3);
             return;
           }
-          if (plan.existingIds.length) {
-            var conflictIds = plan.existingIds;
-            log2.info("importParts: \u7B49\u5F85\u51B2\u7A81\u51B3\u8BAE", {
-              conflictIds,
-              entryCount: plan.entries.length
+          var assessment = importPlan.assessImportScales(plan.entries, config.scale);
+          if (!assessment.ok) {
+            _importing = false;
+            log2.warn("importParts: \u53D8\u4F53\u500D\u7387\u4E0D\u6EE1\u8DB3\u7EDF\u4E00\u524D\u63D0\uFF0C\u6574\u6279\u62D2\u7EDD", {
+              reason: assessment.reason,
+              problems: assessment.problems
             });
-            showConflictDialog({
-              typeLabel: "\u96F6\u4EF6",
-              conflictIds,
-              isBatch: plan.entries.length > 1 || conflictIds.length > 1,
-              entryCount: plan.entries.length
+            showToast2(importPlan.describeScaleProblems(assessment), "error", 7e3);
+            return;
+          }
+          if (assessment.needsPrompt) {
+            var entryCount = plan.entries.length;
+            log2.info("importParts: \u7B49\u5F85\u500D\u7387\u51B3\u8BAE", {
+              importedScale: assessment.importedScale,
+              currentScale: assessment.currentScale,
+              entryCount
+            });
+            showScaleDialog({
+              importedScale: assessment.importedScale,
+              currentScale: assessment.currentScale,
+              entryCount
             }, function(action) {
-              applyPlan(norm.inputs, norm.failures, action, config, norm.ignored);
+              if (action === "cancel") {
+                _importing = false;
+                log2.info("importParts: \u7528\u6237\u53D6\u6D88\u500D\u7387\u51B3\u8BAE\uFF08\u653E\u5F03\u6574\u6279\uFF09");
+                showToast2("\u5DF2\u53D6\u6D88\u5BFC\u5165");
+                return;
+              }
+              dispatchPlan(norm, config, action === "adopt" ? "adopt" : "keep");
             });
             return;
           }
-          applyPlan(norm.inputs, norm.failures, "overwrite", config, norm.ignored);
+          dispatchPlan(norm, config, "keep");
         } catch (err) {
           _importing = false;
           throw err;
         }
       }
-      function applyPlan(inputs, normFailures, action, entryConfig, ignored) {
+      function applyPlan(inputs, normFailures, action, entryConfig, ignored, scaleDecision) {
         try {
           if (action === "cancel") {
             log2.info("applyPlan: \u7528\u6237\u53D6\u6D88\u5BFC\u5165");
@@ -35126,6 +35467,15 @@
             return;
           }
           var plan = importPlan.planImports(inputs, config.parts || {});
+          var assessment = importPlan.assessImportScales(plan.entries, config.scale);
+          if (!assessment.ok) {
+            log2.warn("applyPlan: \u53D8\u4F53\u500D\u7387\u4E0D\u6EE1\u8DB3\u7EDF\u4E00\u524D\u63D0\uFF0C\u6574\u6279\u62D2\u7EDD", {
+              reason: assessment.reason,
+              problems: assessment.problems
+            });
+            showToast2(importPlan.describeScaleProblems(assessment), "error", 7e3);
+            return;
+          }
           var failures = (normFailures || []).concat(plan.failures);
           var resolved = importPlan.resolvePlan(plan, action);
           var writable = [];
@@ -35147,11 +35497,18 @@
             return;
           }
           var unresolvedTotal = 0;
+          var adoptedScale = null;
+          var strippedScales = 0;
           try {
             undo.runConfigEdit("\u5BFC\u5165 " + writable.length + " \u4E2A\u96F6\u4EF6", function() {
               if (!config.parts) config.parts = {};
+              if (scaleDecision === "adopt" && assessment.importedScale !== null) {
+                config.scale = assessment.importedScale;
+                adoptedScale = assessment.importedScale;
+              }
               for (var k = 0; k < writable.length; k++) {
                 var item = writable[k];
+                strippedScales += importPlan.stripVariantScales(item.partConfig);
                 config.parts[item.finalId] = item.partConfig;
                 resolveBoneReferences(config, item.finalId);
                 unresolvedTotal += (item.partConfig._unresolved_bones || []).length;
@@ -35161,6 +35518,9 @@
             log2.error("applyPlan: \u6279\u91CF\u5BFC\u5165\u5931\u8D25", err);
             showToast2("\u5BFC\u5165\u5931\u8D25\uFF1A" + (err && err.message ? err.message : "\u672A\u77E5\u9519\u8BEF") + "\uFF08\u82E5\u672A\u81EA\u52A8\u56DE\u6EDA\uFF0C\u8BF7 Ctrl+Z \u6216\u91CD\u65B0\u6253\u5F00\u9879\u76EE\uFF09", "error", 5e3);
             return;
+          }
+          if (strippedScales > 0) {
+            log2.info("applyPlan: \u5DF2\u628A " + strippedScales + " \u4E2A\u53D8\u4F53\u81EA\u5E26\u7684 scale \u6536\u655B\u5230 config.scale" + (adoptedScale === null ? "" : "\uFF08\u91C7\u7528\u5BFC\u5165\u503C\uFF09"), { scale: config.scale });
           }
           var activeId = config._uiState && config._uiState.activePartId;
           if (!activeId || !config.parts[activeId]) {
@@ -35181,7 +35541,8 @@
             skipped: resolved.entries.length - writable.length,
             failures,
             ignored,
-            unresolved: unresolvedTotal
+            unresolved: unresolvedTotal,
+            scaleAdopted: adoptedScale
           }), failures.length || unresolvedTotal ? "warning" : "positive", 5e3);
         } finally {
           _importing = false;
@@ -38603,405 +38964,6 @@
     }
   });
 
-  // src/doc/rule_spec.js
-  var require_rule_spec = __commonJS({
-    "src/doc/rule_spec.js"(exports, module) {
-      "use strict";
-      init_define_BUILTIN_CONNECTORS();
-      init_define_BUILTIN_CONTROL_GROUPS();
-      init_define_BUILTIN_LANG();
-      init_define_BUILTIN_MATERIALS();
-      init_define_BUILTIN_PACK_META();
-      init_define_BUILTIN_SUBSYSTEMS();
-      init_define_SCHEMAS();
-      var constants = require_constants();
-      var DEFAULT_VOCABULARY = constants.RULE_UI_VOCABULARY;
-      function isObject(v) {
-        return v !== null && typeof v === "object" && !Array.isArray(v);
-      }
-      function hasOwn(obj, key) {
-        return Object.prototype.hasOwnProperty.call(obj, key);
-      }
-      function findRulesProperty(fieldSpec) {
-        if (!isObject(fieldSpec)) return null;
-        if (isRuleArrayNode(fieldSpec)) {
-          return { key: null, node: fieldSpec, ambiguous: false };
-        }
-        var props = fieldSpec.properties;
-        if (!isObject(props)) return null;
-        var found = null;
-        var count = 0;
-        var keys = Object.keys(props);
-        for (var i = 0; i < keys.length; i++) {
-          if (!isRuleArrayNode(props[keys[i]])) continue;
-          count++;
-          if (!found) found = { key: keys[i], node: props[keys[i]] };
-        }
-        if (!found) return null;
-        found.ambiguous = count > 1;
-        return found;
-      }
-      function isRuleArrayNode(node) {
-        if (!isObject(node) || node.type !== "array") return false;
-        var items = node.items;
-        return isObject(items) && Array.isArray(items.oneOf) && items.oneOf.length > 0;
-      }
-      function enumOf(prop) {
-        if (!isObject(prop) || !Array.isArray(prop.enum) || prop.enum.length === 0) return null;
-        return prop.enum;
-      }
-      function shapeKey(prop) {
-        var e = enumOf(prop);
-        if (e) return "enum:" + e.join("|");
-        if (!isObject(prop)) return "unknown";
-        if (prop.references === "resource") return "resource";
-        if (typeof prop.type === "string") return prop.type;
-        return "unknown";
-      }
-      function describeControl(prop, field, vocabulary, branchValue) {
-        var vocab = vocabulary || DEFAULT_VOCABULARY;
-        var branchesVocab = vocab.branches || {};
-        var paramVocab = vocab.params || {};
-        var override = branchValue && branchesVocab[branchValue] && branchesVocab[branchValue][field] || {};
-        var e = enumOf(prop);
-        var control = {
-          field,
-          label: override.label || paramVocab[field] || field,
-          hint: override.hint || "",
-          control: "text",
-          options: [],
-          required: !!(isObject(prop) && prop.required)
-        };
-        if (e) {
-          control.control = "select";
-          control.options = e.map(function(value) {
-            return { value, label: valueLabel(value, vocab) };
-          });
-        } else if (isObject(prop) && prop.references === "resource") {
-          control.control = "resource";
-        } else if (isObject(prop) && prop.type === "number") {
-          control.control = "number";
-        } else if (isObject(prop) && prop.type === "integer") {
-          control.control = "number";
-          control.integer = true;
-        } else if (isObject(prop) && prop.type === "boolean") {
-          control.control = "boolean";
-        }
-        return control;
-      }
-      function valueLabel(value, vocabulary) {
-        var values = (vocabulary || DEFAULT_VOCABULARY).values || {};
-        return hasOwn(values, value) ? values[value] : value;
-      }
-      function buildDescriptor(arrayNode, vocabulary) {
-        if (!isRuleArrayNode(arrayNode)) {
-          return { ok: false, reason: "not_rule_array" };
-        }
-        vocabulary = vocabulary || DEFAULT_VOCABULARY;
-        var branchesIn = arrayNode.items.oneOf;
-        var discriminator = null;
-        var i, j;
-        for (i = 0; i < branchesIn.length; i++) {
-          var props = branchesIn[i] && branchesIn[i].properties;
-          if (!isObject(props)) continue;
-          var keys = Object.keys(props);
-          for (j = 0; j < keys.length; j++) {
-            var e = enumOf(props[keys[j]]);
-            if (!e || e.length !== 1) continue;
-            if (!discriminator) discriminator = keys[j];
-            break;
-          }
-          if (discriminator) break;
-        }
-        if (!discriminator) return { ok: false, reason: "no_discriminator" };
-        var branchValues = [];
-        for (i = 0; i < branchesIn.length; i++) {
-          var p = branchesIn[i] && branchesIn[i].properties;
-          var de = isObject(p) ? enumOf(p[discriminator]) : null;
-          if (!de || de.length !== 1) return { ok: false, reason: "branch_without_discriminator" };
-          branchValues.push(de[0]);
-        }
-        var firstProps = branchesIn[0].properties;
-        var common = [];
-        var firstKeys = Object.keys(firstProps);
-        for (i = 0; i < firstKeys.length; i++) {
-          var f = firstKeys[i];
-          if (f === discriminator) continue;
-          var shape = shapeKey(firstProps[f]);
-          var everywhere = true;
-          for (j = 1; j < branchesIn.length; j++) {
-            var other = branchesIn[j].properties;
-            if (!hasOwn(other, f) || shapeKey(other[f]) !== shape) {
-              everywhere = false;
-              break;
-            }
-          }
-          if (!everywhere) continue;
-          common.push(describeControl(firstProps[f], f, vocabulary, null));
-        }
-        var branches = [];
-        for (i = 0; i < branchesIn.length; i++) {
-          var bProps = branchesIn[i].properties;
-          var params = [];
-          var bKeys = Object.keys(bProps);
-          for (j = 0; j < bKeys.length; j++) {
-            var bf = bKeys[j];
-            if (bf === discriminator) continue;
-            var isCommon = false;
-            for (var c = 0; c < common.length; c++) {
-              if (common[c].field === bf) {
-                isCommon = true;
-                break;
-              }
-            }
-            if (isCommon) continue;
-            params.push(describeControl(bProps[bf], bf, vocabulary, branchValues[i]));
-          }
-          var vocab = vocabulary;
-          branches.push({
-            value: branchValues[i],
-            label: valueLabel(branchValues[i], vocab),
-            params
-          });
-        }
-        var branchMap = {};
-        for (i = 0; i < branches.length; i++) branchMap[branches[i].value] = branches[i];
-        return {
-          ok: true,
-          discriminator,
-          common,
-          branches,
-          branchMap
-        };
-      }
-      function fromFieldSpec(fieldSpec, vocabulary) {
-        var found = findRulesProperty(fieldSpec);
-        if (!found) return { ok: false, reason: "not_rule_array" };
-        var desc = buildDescriptor(found.node, vocabulary);
-        if (desc.ok) {
-          desc.rulesKey = found.key;
-          desc.ambiguous = !!found.ambiguous;
-        }
-        return desc;
-      }
-      function branchOf(desc, value) {
-        if (!desc || !desc.ok || !desc.branchMap) return null;
-        return hasOwn(desc.branchMap, value) ? desc.branchMap[value] : null;
-      }
-      if (typeof module !== "undefined" && module.exports) {
-        module.exports = {
-          DEFAULT_VOCABULARY,
-          findRulesProperty,
-          isRuleArrayNode,
-          buildDescriptor,
-          fromFieldSpec,
-          branchOf,
-          valueLabel
-        };
-      }
-    }
-  });
-
-  // src/lib/rule_edit.js
-  var require_rule_edit = __commonJS({
-    "src/lib/rule_edit.js"(exports, module) {
-      "use strict";
-      init_define_BUILTIN_CONNECTORS();
-      init_define_BUILTIN_CONTROL_GROUPS();
-      init_define_BUILTIN_LANG();
-      init_define_BUILTIN_MATERIALS();
-      init_define_BUILTIN_PACK_META();
-      init_define_BUILTIN_SUBSYSTEMS();
-      init_define_SCHEMAS();
-      var ruleSpec = require_rule_spec();
-      function clone(v) {
-        return JSON.parse(JSON.stringify(v));
-      }
-      function isObject(v) {
-        return v !== null && typeof v === "object" && !Array.isArray(v);
-      }
-      function readRules(value) {
-        return Array.isArray(value) ? value : [];
-      }
-      function emptyValue(control) {
-        if (!control) return "";
-        if (control.control === "select") {
-          return control.options && control.options.length > 0 ? control.options[0].value : "";
-        }
-        if (control.control === "number") return 0;
-        if (control.control === "boolean") return false;
-        return "";
-      }
-      function defaultRule(desc) {
-        if (!desc || !desc.ok) return {};
-        var branch = ruleSpec.branchOf(desc, "team") || desc.branches[0];
-        return rebuildForBranch(desc, null, branch.value);
-      }
-      function rebuildForBranch(desc, rule, nextValue) {
-        if (!desc || !desc.ok) return {};
-        var next = {};
-        next[desc.discriminator] = nextValue;
-        var branch = ruleSpec.branchOf(desc, nextValue);
-        if (!branch) return next;
-        var i;
-        for (i = 0; i < desc.common.length; i++) {
-          var c = desc.common[i];
-          next[c.field] = emptyValue(c);
-          var kept = rule ? rule[c.field] : void 0;
-          if (isValueAllowed(c, kept)) next[c.field] = kept;
-        }
-        for (i = 0; i < branch.params.length; i++) {
-          var p = branch.params[i];
-          next[p.field] = emptyValue(p);
-          var keptParam = rule ? rule[p.field] : void 0;
-          if (isValueAllowed(p, keptParam)) next[p.field] = keptParam;
-        }
-        return next;
-      }
-      function isValueAllowed(control, value) {
-        if (value === void 0) return false;
-        if (control.control === "select") {
-          if (!control.options) return false;
-          for (var i = 0; i < control.options.length; i++) {
-            if (control.options[i].value === value) return true;
-          }
-          return false;
-        }
-        if (control.control === "number") return typeof value === "number" && isFinite(value);
-        if (control.control === "boolean") return typeof value === "boolean";
-        return typeof value === "string";
-      }
-      function addRule(rules, desc) {
-        var list = clone(readRules(rules));
-        list.push(defaultRule(desc));
-        return list;
-      }
-      function removeRule(rules, index) {
-        var list = clone(readRules(rules));
-        if (index < 0 || index >= list.length) return list;
-        list.splice(index, 1);
-        return list;
-      }
-      function moveRule(rules, index, delta) {
-        var list = clone(readRules(rules));
-        var target = index + delta;
-        if (index < 0 || index >= list.length) return list;
-        if (target < 0 || target >= list.length) return list;
-        var tmp = list[target];
-        list[target] = list[index];
-        list[index] = tmp;
-        return list;
-      }
-      function setField(rules, index, field, value) {
-        var list = clone(readRules(rules));
-        if (index < 0 || index >= list.length) return list;
-        if (!isObject(list[index])) return list;
-        list[index][field] = value;
-        return list;
-      }
-      function isContainerConfigured(value, key) {
-        if (key === null || key === void 0) return Array.isArray(value);
-        return isObject(value) && Array.isArray(value[key]);
-      }
-      function readContainerRules(value, key) {
-        if (key === null || key === void 0) return readRules(value);
-        return readRules(isObject(value) ? value[key] : void 0);
-      }
-      function writeContainerRules(value, key, rules) {
-        var list = clone(readRules(rules));
-        if (key === null || key === void 0) return list;
-        var base = isObject(value) ? clone(value) : {};
-        base[key] = list;
-        return base;
-      }
-      function isKnownRule(desc, rule) {
-        if (!desc || !desc.ok || !isObject(rule)) return false;
-        return !!ruleSpec.branchOf(desc, rule[desc.discriminator]);
-      }
-      function branchForRule(desc, rule) {
-        if (!desc || !desc.ok || !isObject(rule)) return null;
-        return ruleSpec.branchOf(desc, rule[desc.discriminator]);
-      }
-      function relationLevel(value) {
-        if (value === "hostile") return "hostile";
-        if (value === "friendly") return "friendly";
-        if (value === "neutral") return "neutral";
-        return "unknown";
-      }
-      function displayValue(control, value) {
-        if (value === void 0 || value === null || value === "") return "";
-        if (!control) return String(value);
-        if (control.control === "select") {
-          var options = control.options || [];
-          for (var i = 0; i < options.length; i++) {
-            if (options[i].value === value) return options[i].label;
-          }
-          return String(value);
-        }
-        if (control.control === "boolean") return value ? "\u662F" : "\u5426";
-        return String(value);
-      }
-      function summarize(desc, rule) {
-        if (!desc || !desc.ok) {
-          return { known: false, text: "\u89C4\u5219\u8868\u65E0\u6CD5\u8BC6\u522B", branchLabel: "" };
-        }
-        if (!isObject(rule)) {
-          return { known: false, text: "\u65E0\u6CD5\u8BC6\u522B\uFF08\u4E0D\u662F\u5BF9\u8C61\uFF09", branchLabel: "" };
-        }
-        var branch = ruleSpec.branchOf(desc, rule[desc.discriminator]);
-        if (!branch) {
-          var raw = rule[desc.discriminator];
-          var shown = raw === void 0 || raw === "" ? "\u7F3A\u5C11\u7C7B\u578B" : String(raw);
-          return { known: false, text: "\u65E0\u6CD5\u8BC6\u522B\uFF08" + shown + "\uFF09", branchLabel: "" };
-        }
-        var parts = [branch.label];
-        var summary;
-        var i;
-        var filled = [];
-        for (i = 0; i < branch.params.length; i++) {
-          var text = displayValue(branch.params[i], rule[branch.params[i].field]);
-          if (text) filled.push({ label: branch.params[i].label, text });
-        }
-        if (filled.length === 1) {
-          summary = branch.label + "\u300C" + filled[0].text + "\u300D";
-        } else {
-          summary = parts.concat(filled.map(function(p) {
-            return p.label + "\u300C" + p.text + "\u300D";
-          })).join(" ");
-        }
-        var commons = [];
-        for (i = 0; i < desc.common.length; i++) {
-          var c = desc.common[i];
-          var ct = displayValue(c, rule[c.field]);
-          if (ct) commons.push(ct);
-        }
-        if (commons.length > 0) summary += " \u2192 " + commons.join(" ");
-        return { known: true, text: summary, branchLabel: branch.label };
-      }
-      if (typeof module !== "undefined" && module.exports) {
-        module.exports = {
-          readRules,
-          emptyValue,
-          defaultRule,
-          rebuildForBranch,
-          isValueAllowed,
-          addRule,
-          removeRule,
-          moveRule,
-          setField,
-          isContainerConfigured,
-          readContainerRules,
-          writeContainerRules,
-          isKnownRule,
-          branchForRule,
-          relationLevel,
-          displayValue,
-          summarize
-        };
-      }
-    }
-  });
-
   // src/ui/SubsystemPanel.vue.js
   var require_SubsystemPanel_vue = __commonJS({
     "src/ui/SubsystemPanel.vue.js"(exports, module) {
@@ -39018,9 +38980,6 @@
         AMMO_SERVICE_CHANNEL_HINTS,
         CAMERA_DISCOVERY_CHANNEL_HINTS
       } = require_constants();
-      var fieldSpecs = require_field_specs();
-      var ruleSpec = require_rule_spec();
-      var ruleEdit = require_rule_edit();
       var { createLogger: createLogger2 } = require_logger();
       var { showToast: showToast2 } = require_notify();
       var fieldIssues = require_field_issues();
@@ -39291,17 +39250,14 @@
                 :channel-hints="channelHintsFor(field.field)"
                 @change="onSignalTargetsChange(field.field, $event)" />
 
-            <!-- \u6709\u5E8F\u89C4\u5219\u8868\u7F16\u8F91\u5668\uFF08rule_list\uFF09\uFF1A\u5224\u522B\u503C / \u516C\u5171\u5217 / \u6BCF\u652F\u53C2\u6570\u7531
-                 field_specs \u7684 oneOf \u6D3E\u751F\uFF0C\u4F5C\u8005\u4E0D\u586B JSON\uFF08basic_ai \u7684\u76EE\u6807\u5173\u7CFB\u8868\uFF09 -->
-            <mm-rule-list-editor v-else-if="field.editor === 'rule_list'"
-                :rules="getRuleList(field.field)"
-                :spec="ruleSpecFor(field.field)"
-                :configured="ruleListConfigured(field.field)"
-                :issue-base="ruleListIssueBase(field.field)"
-                :issue-list="issueList"
-                @change="onRuleListChange(field.field, $event)"
-                @enable="enableRuleList(field.field)"
-                @reset="resetRuleList(field.field)" />
+            <!-- \u5E03\u5C14\u5F00\u5173\uFF08boolean_toggle\uFF09\uFF1A\u53EF\u9009\u5E03\u5C14\u5B57\u6BB5\uFF0C\u7F3A\u7701 false -->
+            <label v-else-if="field.editor === 'boolean_toggle'"
+                style="display:flex;align-items:center;gap:4px;font-size:11px;color:#ccc;cursor:pointer">
+                <input type="checkbox"
+                    :checked="config[field.field] === true"
+                    @change="onFieldChange(field.field, $event.target.checked)" />
+                {{ config[field.field] === true ? '\u542F\u7528' : '\u5173\u95ED\uFF08\u7F3A\u7701\uFF09' }}
+            </label>
 
             <!-- \u6587\u672C\u8F93\u5165 -->
             <input v-else-if="field.editor === 'text_input'" type="text" class="mm-input"
@@ -39807,60 +39763,6 @@
             recharge[key] = Math.max(0, value) || 0;
             this.setBeltDefinition(field, { recharge });
           },
-          // ─── 有序规则表编辑器（rule_list） ──────────────────────────────
-          /**
-           * 字段 spec 里的规则表描述（判别列 / 公共列 / 每支参数）。
-           *
-           * 结构来自 field_specs 的 oneOf，不在注册表里手写：上游改判别值或参数时
-           * 只需重新生成 field_specs，面板自动跟上。按「类型 + 字段」缓存，避免一次
-           * 渲染里被模板取四次就重复推导四遍。
-           *
-           * @param {string} field
-           * @returns {Object} doc/rule_spec.js 的描述，识别失败返回 {ok:false}
-           */
-          ruleSpecFor: function(field) {
-            var cacheKey = this.typeId + "|" + field;
-            if (!this._ruleSpecCache) this._ruleSpecCache = {};
-            if (this._ruleSpecCache[cacheKey]) return this._ruleSpecCache[cacheKey];
-            var fieldSpec = fieldSpecs.getFieldSpec("subsystem", field, this.typeId);
-            var desc = ruleSpec.fromFieldSpec(fieldSpec);
-            this._ruleSpecCache[cacheKey] = desc;
-            return desc;
-          },
-          /** 规则数组所在的字段/键：通常是字段内的 target_relations，字段本身是数组时 key 为 null */
-          _ruleRulesKey: function(field) {
-            var desc = this.ruleSpecFor(field);
-            return desc && desc.ok ? desc.rulesKey : null;
-          },
-          /** 读规则数组（容错：形状不对当空表） */
-          getRuleList: function(field) {
-            return ruleEdit.readContainerRules(this.config[field], this._ruleRulesKey(field));
-          },
-          /** 字段里是否真的存在规则数组（区分「未配置」与「空表」，两者语义相反） */
-          ruleListConfigured: function(field) {
-            return ruleEdit.isContainerConfigured(this.config[field], this._ruleRulesKey(field));
-          },
-          /** 行级校验的路径前缀（field 或 field.rulesKey） */
-          ruleListIssueBase: function(field) {
-            var key = this._ruleRulesKey(field);
-            return key === null ? field : field + "." + key;
-          },
-          /**
-           * 写回规则表：保留容器里已有的其它键，不静默丢作者的数据；
-           * 未知键的清理交给校验提示，不在这里悄悄删。
-           */
-          onRuleListChange: function(field, rules) {
-            this.onFieldChange(field, ruleEdit.writeContainerRules(this.config[field], this._ruleRulesKey(field), rules));
-          },
-          /** 「启用规则表」：写入一条默认规则，避免落成空表把旧行为变成「不选目标」 */
-          enableRuleList: function(field) {
-            var rules = [ruleEdit.defaultRule(this.ruleSpecFor(field))];
-            this.onFieldChange(field, ruleEdit.writeContainerRules(this.config[field], this._ruleRulesKey(field), rules));
-          },
-          /** 「恢复为未配置」：写成 {}（与省略该字段同义的旧行为） */
-          resetRuleList: function(field) {
-            this.onFieldChange(field, {});
-          },
           // ─── JSON 编辑框（json_textarea） ────────────────────────────────
           formatJsonValue: function(field) {
             var val = this.config[field];
@@ -40092,196 +39994,6 @@
     }
   });
 
-  // src/ui/components/RuleListEditor.vue.js
-  var require_RuleListEditor_vue = __commonJS({
-    "src/ui/components/RuleListEditor.vue.js"(exports, module) {
-      init_define_BUILTIN_CONNECTORS();
-      init_define_BUILTIN_CONTROL_GROUPS();
-      init_define_BUILTIN_LANG();
-      init_define_BUILTIN_MATERIALS();
-      init_define_BUILTIN_PACK_META();
-      init_define_BUILTIN_SUBSYSTEMS();
-      init_define_SCHEMAS();
-      var ruleEdit = require_rule_edit();
-      var validationTypes = require_validation_types();
-      var { RULE_RELATION_COLORS } = require_constants();
-      var fieldIssues = require_field_issues();
-      Vue.component("mm-rule-list-editor", {
-        mixins: [fieldIssues.mixin],
-        template: [
-          '<div class="mm-rule-list-editor">',
-          // 规则表结构本身无法识别：给唯一的出口，不退回 JSON 手填
-          '<div v-if="!specOk" class="mm-rule-problem">',
-          "\u89C4\u5219\u8868\u7ED3\u6784\u65E0\u6CD5\u8BC6\u522B\uFF08\u5185\u5BB9\u5305 schema \u53EF\u80FD\u5DF2\u66F4\u65B0\uFF09\uFF0C\u5F53\u524D\u6570\u636E\u4E0D\u80FD\u53EF\u89C6\u5316\u7F16\u8F91\u3002",
-          '<div style="margin-top:4px">',
-          '<button class="mm-btn mm-btn-sm" @click="onReset">\u6E05\u9664\u6B64\u5B57\u6BB5</button>',
-          "</div>",
-          "</div>",
-          "<template v-else>",
-          // 未配置：与「空表」语义相反，必须分开显示
-          '<div v-if="!configured" class="mm-rule-unset">',
-          "<div>\u672A\u914D\u7F6E \u2014 \u6CBF\u7528\u65E7\u884C\u4E3A\uFF1A\u666E\u901A\u654C\u5BF9\u751F\u7269\u81EA\u52A8\u6210\u4E3A\u76EE\u6807\u3002</div>",
-          '<button class="mm-btn mm-btn-sm" style="margin-top:4px" @click="onEnable">\u542F\u7528\u76EE\u6807\u5173\u7CFB\u8868</button>',
-          "</div>",
-          "<template v-else>",
-          '<div class="mm-rule-hint">\u81EA\u4E0A\u800C\u4E0B\u9010\u6761\u5339\u914D\uFF0C\u5148\u547D\u4E2D\u5148\u51B3\u5B9A</div>',
-          '<div v-for="(row, ri) in rows" :key="ri" class="mm-rule-row" :class="rowClass(ri)">',
-          '<span class="mm-rule-index">{{ ri + 1 }}</span>',
-          '<template v-if="row.known">',
-          '<select class="mm-select mm-rule-type" :value="row.value" @change="onBranchChange(ri, $event.target.value)">',
-          '<option v-for="b in spec.branches" :key="b.value" :value="b.value">{{ b.label }}</option>',
-          "</select>",
-          '<select v-for="c in spec.common" :key="c.field" class="mm-select mm-rule-common"',
-          ' :style="commonStyle(c, row.raw[c.field])"',
-          ' :value="row.raw[c.field]" @change="onFieldChange(ri, c.field, $event.target.value)">',
-          '<option v-for="o in c.options" :key="o.value" :value="o.value"',
-          ' :style="commonStyle(c, o.value)">{{ o.label }}</option>',
-          "</select>",
-          '<span v-for="p in row.params" :key="p.field" class="mm-rule-param-wrap">',
-          `<select v-if="p.control === 'select'" class="mm-select mm-rule-param"`,
-          ' :value="row.raw[p.field]" @change="onFieldChange(ri, p.field, $event.target.value)">',
-          '<option v-for="o in p.options" :key="o.value" :value="o.value">{{ o.label }}</option>',
-          "</select>",
-          `<input v-else-if="p.control === 'number'" type="number"`,
-          ' class="mm-input mm-rule-param" :value="row.raw[p.field]"',
-          ' @change="onNumberChange(ri, p, $event.target.value)" />',
-          '<input v-else type="text" class="mm-input mm-rule-param"',
-          ' :value="row.raw[p.field]" :placeholder="p.hint || p.label"',
-          ' @change="onFieldChange(ri, p.field, $event.target.value)" />',
-          "</span>",
-          "</template>",
-          "<template v-else>",
-          '<span class="mm-rule-broken" title="\u8BE5\u884C\u4E0D\u4F1A\u88AB\u4E0A\u6E38\u5339\u914D\uFF0C\u5EFA\u8BAE\u5220\u9664">{{ row.brokenText }}</span>',
-          '<code class="mm-rule-raw" :title="row.text">{{ row.text }}</code>',
-          "</template>",
-          '<span class="mm-rule-actions">',
-          '<button class="mm-btn mm-btn-sm" :disabled="ri === 0" title="\u4E0A\u79FB\uFF08\u4F18\u5148\u7EA7\u63D0\u9AD8\uFF09" @click="onMove(ri, -1)">\u2191</button>',
-          '<button class="mm-btn mm-btn-sm" :disabled="ri === rows.length - 1" title="\u4E0B\u79FB\uFF08\u4F18\u5148\u7EA7\u964D\u4F4E\uFF09" @click="onMove(ri, 1)">\u2193</button>',
-          '<button class="mm-btn mm-btn-sm mm-btn-danger-light" title="\u5220\u9664\u8BE5\u89C4\u5219" @click="onRemove(ri)">\xD7</button>',
-          "</span>",
-          "</div>",
-          '<div v-if="rows.length === 0" class="mm-rule-warn">',
-          "\u89C4\u5219\u8868\u4E3A\u7A7A\uFF1A\u8BE5 AI \u4E0D\u4F1A\u9501\u5B9A\u4EFB\u4F55\u76EE\u6807\uFF08\u4E0E\u300C\u672A\u914D\u7F6E\u300D\u7684\u65E7\u884C\u4E3A\u76F8\u53CD\uFF09",
-          "</div>",
-          '<div class="mm-rule-toolbar">',
-          '<button class="mm-btn" style="font-size:11px" @click="onAdd">+ \u6DFB\u52A0\u89C4\u5219</button>',
-          '<button v-if="rows.length === 0" class="mm-btn" style="font-size:11px" @click="onReset">\u6062\u590D\u4E3A\u672A\u914D\u7F6E</button>',
-          "</div>",
-          "</template>",
-          "</template>",
-          "</div>"
-        ].join(""),
-        props: {
-          /** 当前规则数组（面板从 config 里取，可能不是数组） */
-          rules: { type: Array, default: function() {
-            return [];
-          } },
-          /** doc/rule_spec.js 派生的描述 */
-          spec: { type: Object, default: function() {
-            return { ok: false, reason: "not_rule_array" };
-          } },
-          /** 字段里是否真的存在规则数组（区分「未配置」与「空表」） */
-          configured: { type: Boolean, default: false },
-          /** 行级校验的路径前缀：field + '.' + rulesKey */
-          issueBase: { type: String, default: "" }
-        },
-        computed: {
-          specOk: function() {
-            return !!(this.spec && this.spec.ok);
-          },
-          /** 渲染行：可识别的带上分支参数与摘要，坏的保留原文 */
-          rows: function() {
-            var desc = this.spec;
-            var list = Array.isArray(this.rules) ? this.rules : [];
-            var out = [];
-            for (var i = 0; i < list.length; i++) {
-              var rule = list[i];
-              var known = ruleEdit.isKnownRule(desc, rule);
-              var branch = known ? ruleEdit.branchForRule(desc, rule) : null;
-              out.push({
-                known,
-                raw: rule,
-                value: known ? rule[desc.discriminator] : "",
-                params: branch ? branch.params : [],
-                brokenText: known ? "" : ruleEdit.summarize(desc, rule).text,
-                text: this.rawText(rule)
-              });
-            }
-            return out;
-          }
-        },
-        methods: {
-          /** 提交新数组（rule_edit 的纯函数已经深拷贝，这里再兜一层防止 props 泄漏） */
-          _emit: function(rules) {
-            this.$emit("change", JSON.parse(JSON.stringify(rules)));
-          },
-          onBranchChange: function(index, value) {
-            this._emit(ruleEdit.rebuildForBranch(this.spec, this.rules[index], value));
-          },
-          onFieldChange: function(index, field, value) {
-            this._emit(ruleEdit.setField(this.rules, index, field, value));
-          },
-          onNumberChange: function(index, control, raw) {
-            var num = control.integer ? parseInt(raw, 10) : parseFloat(raw);
-            if (!isFinite(num)) num = 0;
-            this._emit(ruleEdit.setField(this.rules, index, control.field, num));
-          },
-          onAdd: function() {
-            this._emit(ruleEdit.addRule(this.rules, this.spec));
-          },
-          onRemove: function(index) {
-            this._emit(ruleEdit.removeRule(this.rules, index));
-          },
-          onMove: function(index, delta) {
-            this._emit(ruleEdit.moveRule(this.rules, index, delta));
-          },
-          onEnable: function() {
-            this.$emit("enable");
-          },
-          onReset: function() {
-            this.$emit("reset");
-          },
-          /** 行级红框：问题路径形如 orient.target_relations.2.relation */
-          rowClass: function(index) {
-            if (!this.issueBase) return "";
-            var issues = this.fieldIssues(this.issueBase + "." + index);
-            var level = validationTypes.resolveIssueLevel(issues);
-            return level === "none" ? "" : "mm-rule-row-" + level;
-          },
-          /**
-           * 关系列着色：选中值与其各个 <option> 同色（hostile 红 / friendly 绿 /
-           * neutral 琥珀 / unknown 灰）。下拉展开后每个选项各用自己的颜色，
-           * 而不是继承选中值的颜色。非关系列返回 null，不染色。
-           */
-          commonStyle: function(control, value) {
-            if (!control || control.field !== this._relationField()) return null;
-            return { color: RULE_RELATION_COLORS[ruleEdit.relationLevel(value)] };
-          },
-          /** 描述里取「目标关系」公共列（没有就取第一列） */
-          _relationField: function() {
-            var common = this.spec && this.spec.common || [];
-            for (var i = 0; i < common.length; i++) {
-              if (common[i].field === "relation") return "relation";
-            }
-            return common.length > 0 ? common[0].field : "";
-          },
-          rawText: function(rule) {
-            try {
-              var text = JSON.stringify(rule);
-              if (typeof text !== "string") text = String(rule);
-              return text.length > 80 ? text.substring(0, 80) + "\u2026" : text;
-            } catch (_e) {
-              return String(rule);
-            }
-          }
-        }
-      });
-      if (typeof module !== "undefined" && module.exports) {
-        module.exports = {};
-      }
-    }
-  });
-
   // src/ui/components/LocatorPicker.vue.js
   var require_LocatorPicker_vue = __commonJS({
     "src/ui/components/LocatorPicker.vue.js"(exports, module) {
@@ -40479,7 +40191,6 @@
       require_SubsystemPanel_vue();
       require_KeyValueEditor_vue();
       require_SignalTargetEditor_vue();
-      require_RuleListEditor_vue();
       require_LocatorPicker_vue();
       require_KeyNameEditor_vue();
       var MM_MAIN_PANEL_OPTIONS = {
@@ -43795,7 +43506,7 @@
         }
         if (!_mmCssInserted) {
           try {
-            const mmCss = ".mm-panel {\n    padding: 12px;\n    height: 100%;\n    font-size: 13px;\n    color: var(--text-color, #ddd);\n    display: flex;\n    flex-direction: column;\n    overflow: hidden;\n}\n\n.mm-panel-empty {\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    color: #888;\n}\n\n.mm-panel-header {\n    margin-bottom: 12px;\n    padding-bottom: 8px;\n    border-bottom: 1px solid var(--border-color, #333);\n}\n\n.mm-nav-row {\n    display: flex;\n    align-items: center;\n    gap: 6px;\n    margin-bottom: 6px;\n}\n\n.mm-label {\n    font-size: 12px;\n    color: #aaa;\n    min-width: 32px;\n    flex-shrink: 0;\n}\n\n.mm-select {\n    flex: 1;\n    background: var(--input-bg, #2a2a2a);\n    border: 1px solid var(--border-color, #444);\n    color: var(--text-color, #ddd);\n    padding: 4px 8px;\n    border-radius: 3px;\n    font-size: 12px;\n    cursor: pointer;\n}\n\n.mm-input {\n    width: 100%;\n    background: var(--input-bg, #2a2a2a);\n    border: 1px solid var(--border-color, #444);\n    color: var(--text-color, #ddd);\n    padding: 4px 8px;\n    border-radius: 3px;\n    font-size: 12px;\n    box-sizing: border-box;\n}\n\n.mm-input:focus {\n    border-color: #4A90D9;\n    outline: none;\n}\n\n.mm-btn {\n    background: var(--btn-bg, #3a3a3a);\n    border: 1px solid var(--border-color, #555);\n    color: var(--text-color, #ddd);\n    border-radius: 3px;\n    cursor: pointer;\n    font-size: 12px;\n    white-space: nowrap;\n}\n\n.mm-btn:hover {\n    background: var(--btn-hover-bg, #4a4a4a);\n}\n\n.mm-btn-sm {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n    padding: 0;\n    font-size: 14px;\n    line-height: 1;\n    width: 30px;\n    height: 30px;\n    min-width: 30px;\n    min-height: 30px;\n    box-sizing: border-box;\n}\n\n.mm-btn-danger {\n    background: var(--btn-danger-bg, #5a2a2a);\n    border-color: var(--btn-danger-border, #8a3a3a);\n    color: #ff6b6b;\n}\n\n.mm-btn-danger:hover:not(:disabled) {\n    background: var(--btn-danger-hover-bg, #7a3a3a);\n    color: #ff9999;\n}\n\n.mm-btn-danger:disabled {\n    opacity: 0.35;\n    cursor: not-allowed;\n}\n\n.mm-section {\n    margin-bottom: 16px;\n}\n\n.mm-section-title {\n    font-size: 13px;\n    font-weight: 600;\n    margin: 0 0 8px 0;\n    padding-bottom: 4px;\n    border-bottom: 1px solid var(--border-color, #333);\n    color: var(--heading-color, #eee);\n}\n\n.mm-field {\n    margin-bottom: 8px;\n    display: flex;\n    flex-direction: column;\n    gap: 2px;\n}\n\n.mm-field label {\n    font-size: 11px;\n    color: #999;\n    margin-bottom: 1px;\n}\n\n.mm-field-row {\n    flex-direction: row;\n    align-items: center;\n    gap: 8px;\n}\n\n.mm-field-row label {\n    margin-bottom: 0;\n}\n\n.mm-tags {\n    display: flex;\n    flex-wrap: wrap;\n    gap: 4px;\n    align-items: center;\n}\n\n.mm-tag {\n    background: var(--tag-bg, #3a6a9a);\n    color: white;\n    padding: 2px 8px;\n    border-radius: 3px;\n    font-size: 11px;\n    display: flex;\n    align-items: center;\n    gap: 4px;\n}\n\n.mm-tag-remove {\n    cursor: pointer;\n    font-weight: bold;\n    font-size: 14px;\n    line-height: 1;\n}\n\n.mm-tag-remove:hover {\n    color: #ff6b6b;\n}\n\n.mm-variant-list {\n    list-style: none;\n    padding: 0;\n    margin: 0;\n}\n\n.mm-variant-list li {\n    padding: 4px 8px;\n    cursor: pointer;\n    font-size: 12px;\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    border-radius: 3px;\n}\n\n.mm-variant-list li:hover {\n    background: var(--hover-bg, #333);\n}\n\n.mm-variant-list li.active {\n    background: var(--active-bg, #2a4a6a);\n    color: white;\n}\n\n.mm-variant-remove {\n    cursor: pointer;\n    color: #ff6b6b;\n    font-weight: bold;\n}\n\n.mm-element-info {\n    font-size: 11px;\n    color: #888;\n    margin: 2px 0;\n}\n\n.mm-marker-badge {\n    display: inline-block;\n    padding: 1px 6px;\n    border-radius: 3px;\n    font-size: 10px;\n    color: white;\n    margin-left: 6px;\n    vertical-align: middle;\n}\n\n.mm-panel-hint {\n    color: #666;\n    font-size: 12px;\n    text-align: center;\n    padding: 20px;\n}\n\n.mm-panel-body {\n    flex: 1;\n    overflow-y: auto;\n}\n\n/* \u56FA\u5B9A\u5728\u9762\u677F\u9876\u90E8\u7684\u6807\u9898\u680F\uFF0C\u6EDA\u52A8\u65F6\u59CB\u7EC8\u53EF\u89C1 */\n.mm-sticky-title {\n    position: sticky;\n    top: 0;\n    z-index: 1;\n    background: var(--panel-bg, #1e1e1e);\n    padding: 8px 0 4px 0;\n    margin-bottom: 8px;\n    border-bottom: 1px solid var(--border-color, #333);\n}\n\n/* \u5B50\u96F6\u4EF6\u9762\u677F\u4E2D\u7684\u78B0\u649E\u7BB1/\u8FDE\u63A5\u70B9\u6761\u76EE\u884C */\n.mm-sub-item-row {\n    display: flex;\n    flex-direction: column;\n    padding: 4px 8px;\n    border-radius: 3px;\n    margin-bottom: 2px;\n}\n.mm-sub-item-row.mm-clickable {\n    cursor: pointer;\n}\n.mm-sub-item-row.mm-clickable:hover {\n    background: var(--hover-bg, #333);\n}\n\n/* \u5B50\u96F6\u4EF6\u6761\u76EE\u540D\u79F0\u884C */\n.mm-sub-item-name {\n    display: flex;\n    align-items: center;\n    gap: 6px;\n    font-size: 12px;\n}\n\n/* \u5B50\u96F6\u4EF6\u6761\u76EE\u5143\u4FE1\u606F\u884C */\n.mm-sub-item-meta {\n    font-size: 10px;\n    color: #888;\n    margin-left: 4px;\n}\n\n/* \u2500\u2500 \u6821\u9A8C\u95EE\u9898\u884C\u7EA7\u7EA2\u6846 / \u7425\u73C0\u6846\uFF08error \u7EA2 / warning \u7425\u73C0\uFF09 \u2500\u2500 */\n.mm-sub-item-row.mm-item-error {\n    outline: 1px solid #ff6b6b;\n    background: rgba(255, 107, 107, 0.08);\n}\n.mm-sub-item-row.mm-item-warning {\n    outline: 1px solid #e2b93b;\n    background: rgba(226, 185, 59, 0.08);\n}\n\n/* \u95EE\u9898\u8BA1\u6570\u5FBD\u6807\uFF08error / warning \u5171\u7528\uFF0C\u989C\u8272\u968F\u7EA7\u522B\uFF09 */\n.mm-issue-badge {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n    min-width: 16px;\n    height: 16px;\n    padding: 0 4px;\n    margin-left: 6px;\n    border-radius: 8px;\n    font-size: 10px;\n    line-height: 16px;\n    font-weight: bold;\n    color: #fff;\n}\n.mm-issue-badge.error {\n    background: #ff6b6b;\n}\n.mm-issue-badge.warning {\n    background: #e2b93b;\n}\n\n/* \u2500\u2500 \u7EC8\u7AEF\u5B57\u6BB5\u7EA7\u7EA2\u6846 / \u7425\u73C0\u6846\uFF08error \u7EA2 / warning \u7425\u73C0\uFF09 \u2500\u2500 */\n.mm-field.mm-field-error > label,\n.mm-section.mm-field-error > .mm-section-title {\n    color: #ff6b6b;\n}\n.mm-field.mm-field-warning > label,\n.mm-section.mm-field-warning > .mm-section-title {\n    color: #e2b93b;\n}\n.mm-field.mm-field-error .mm-input,\n.mm-field.mm-field-error .mm-select,\n.mm-field.mm-field-error .mm-textarea,\n.mm-field.mm-field-error locator-picker {\n    border-color: #ff6b6b;\n}\n.mm-field.mm-field-warning .mm-input,\n.mm-field.mm-field-warning .mm-select,\n.mm-field.mm-field-warning .mm-textarea,\n.mm-field.mm-field-warning locator-picker {\n    border-color: #e2b93b;\n}\n/* \u5B57\u6BB5\u7EA7\u53EA\u6807\u7EA2/\u7425\u73C0\uFF0C\u4E0D\u663E\u793A\u539F\u56E0\u6587\u6848 */\n\n/* \u53EF\u70B9\u51FB\u7684\u5F52\u5C5E\u6807\u7B7E */\n.mm-clickable-tag:hover {\n    filter: brightness(1.3);\n}\n\n/* \u5B50\u7CFB\u7EDF\u9762\u677F\u4E2D\u7684\u4FE1\u53F7\u9891\u9053\u5361\u7247 */\n.mm-signal-card {\n    margin-bottom: 4px;\n    padding: 4px;\n    background: #252525;\n    border-radius: 3px;\n}\n\n/* \u5B50\u7CFB\u7EDF\u9762\u677F\u4E2D\u7684\u4FE1\u53F7\u9891\u9053\u5934\u90E8 */\n.mm-signal-header {\n    display: flex;\n    gap: 4px;\n    align-items: center;\n    margin-bottom: 2px;\n}\n\n/* \u5B50\u7CFB\u7EDF\u9762\u677F\u4E2D\u7684\u5220\u9664\u6309\u94AE */\n.mm-btn-sm.mm-btn-danger-light {\n    color: #ff6b6b;\n}\n\n.mm-btn-sm.mm-btn-danger-light:hover {\n    color: #ff9999;\n}\n\n/* ===== \u6709\u5E8F\u89C4\u5219\u8868\u7F16\u8F91\u5668\uFF08rule_list\uFF0Cbasic_ai \u7684\u76EE\u6807\u5173\u7CFB\u8868\uFF09 ===== */\n.mm-rule-list-editor {\n    display: flex;\n    flex-direction: column;\n    gap: 3px;\n}\n\n.mm-rule-hint {\n    font-size: 10px;\n    color: #888;\n}\n\n.mm-rule-row {\n    display: flex;\n    flex-wrap: wrap;\n    gap: 4px;\n    align-items: center;\n    padding: 3px 4px;\n    background: #252525;\n    border-radius: 3px;\n    border-left: 2px solid transparent;\n}\n\n.mm-rule-row-error {\n    border-left-color: #ff6b6b;\n}\n\n.mm-rule-row-warning {\n    border-left-color: #e2b93b;\n}\n\n.mm-rule-index {\n    font-size: 10px;\n    color: #888;\n    width: 14px;\n    text-align: right;\n}\n\n.mm-rule-type {\n    /* .mm-select \u9ED8\u8BA4 flex:1\uFF0C\u8FD9\u91CC\u6309\u6807\u7B7E\u957F\u5EA6\u56FA\u5B9A\u5BBD\u5EA6\uFF08\u6700\u957F\u300C\u5B9E\u4F53\u7C7B\u578B\u6807\u7B7E\u300D6 \u5B57\uFF09 */\n    flex: 0 0 104px;\n    width: 104px;\n    font-size: 11px;\n}\n\n.mm-rule-common {\n    flex: 0 0 64px;\n    width: 64px;\n    font-size: 11px;\n}\n\n.mm-rule-param-wrap {\n    display: inline-flex;\n    flex: 1 1 90px;\n    min-width: 90px;\n}\n\n.mm-rule-param {\n    width: 100%;\n    font-size: 11px;\n}\n\n/* \u5173\u7CFB\u5217\u7684\u989C\u8272\u7531 constants.js \u7684 RULE_RELATION_COLORS \u5185\u8054\u7ED9\u9009\u4E2D\u503C\u4E0E\u5404\u9009\u9879\n   \uFF08\u4E0B\u62C9\u5C55\u5F00\u540E\u6BCF\u9879\u5404\u81EA\u7740\u8272\uFF0CCSS \u7C7B\u53EA\u80FD\u8868\u8FBE\u4E00\u4E2A\u6574\u4F53\u72B6\u6001\uFF09 */\n\n.mm-rule-actions {\n    display: flex;\n    gap: 2px;\n    margin-left: auto;\n}\n\n.mm-rule-broken {\n    font-size: 10px;\n    color: #ff6b6b;\n}\n\n.mm-rule-raw {\n    font-size: 10px;\n    color: #777;\n    max-width: 180px;\n    overflow: hidden;\n    text-overflow: ellipsis;\n    white-space: nowrap;\n}\n\n.mm-rule-problem,\n.mm-rule-unset {\n    padding: 4px;\n    font-size: 10px;\n    color: #999;\n    border: 1px dashed #444;\n    border-radius: 3px;\n}\n\n.mm-rule-warn {\n    padding: 2px 0;\n    font-size: 10px;\n    color: #e2b93b;\n}\n\n.mm-rule-toolbar {\n    display: flex;\n    gap: 4px;\n    margin-top: 4px;\n}\n\n/* ===== \u4FE1\u53F7\u6D41\u56FE\u9762\u677F ===== */\n.mm-signal-flow {\n    padding: 8px 12px;\n    height: 100%;\n    display: flex;\n    flex-direction: column;\n    overflow: hidden;\n    font-size: 13px;\n    color: var(--text-color, #ddd);\n}\n\n.mm-signal-flow-empty {\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    color: #888;\n    font-size: 12px;\n}\n\n.mm-signal-flow-header {\n    display: flex;\n    align-items: center;\n    gap: 12px;\n    padding-bottom: 8px;\n    margin-bottom: 8px;\n    border-bottom: 1px solid var(--border-color, #333);\n    flex-shrink: 0;\n}\n\n.mm-signal-flow-title {\n    display: flex;\n    align-items: center;\n    gap: 6px;\n    font-size: 14px;\n    font-weight: 600;\n    color: var(--heading-color, #eee);\n}\n\n.mm-flow-icon {\n    font-size: 16px;\n    color: #4A90D9;\n}\n\n.mm-signal-flow-meta {\n    display: flex;\n    align-items: center;\n    gap: 4px;\n    font-size: 11px;\n    color: #888;\n}\n\n.mm-flow-meta-item {\n    background: #2a2a2a;\n    padding: 1px 6px;\n    border-radius: 3px;\n    color: #aaa;\n}\n\n.mm-flow-meta-sep {\n    color: #555;\n}\n\n.mm-signal-flow-body {\n    flex: 1;\n    display: flex;\n    overflow: auto;\n}\n\n.mm-signal-flow-placeholder {\n    display: flex;\n    flex-direction: column;\n    align-items: center;\n    justify-content: center;\n    width: 100%;\n    gap: 12px;\n}\n\n.mm-flow-placeholder-icon {\n    font-size: 36px;\n    color: #4a4a4a;\n    opacity: 0.5;\n}\n\n.mm-flow-placeholder-text {\n    font-size: 13px;\n    color: #666;\n}\n\n.mm-flow-placeholder-hint {\n    font-size: 11px;\n    color: #555;\n    text-align: center;\n}\n\n.mm-flow-stats {\n    display: flex;\n    gap: 24px;\n    margin: 8px 0;\n}\n\n.mm-flow-stat {\n    display: flex;\n    flex-direction: column;\n    align-items: center;\n    gap: 2px;\n}\n\n.mm-flow-stat-value {\n    font-size: 18px;\n    font-weight: 600;\n    color: #4A90D9;\n}\n\n.mm-flow-stat-label {\n    font-size: 10px;\n    color: #888;\n    text-transform: uppercase;\n}\n\n/* \u4FE1\u53F7\u6D41\u56FE\u753B\u5E03 */\n.mm-flow-canvas {\n    flex: 1;\n    overflow: hidden;\n    background: #1a1a1a;\n    border-radius: 4px;\n    border: 1px solid var(--border-color, #333);\n    min-height: 200px;\n}\n\n.mm-flow-canvas svg {\n    display: block;\n    width: 100%;\n    height: 100%;\n}\n\n/* \u8FDE\u7EBF\u60AC\u505C\u9AD8\u4EAE */\n.mm-flow-edge-hovered {\n    stroke-opacity: 1 !important;\n}\n\n/* \u8282\u70B9\u60AC\u505C\u9AD8\u4EAE */\n.mm-flow-node-hovered {\n    stroke: #fff !important;\n    stroke-width: 1.5 !important;\n    filter: brightness(1.2);\n}\n\n/* \u4FE1\u53F7\u6D41\u56FE\u64CD\u4F5C\u6309\u94AE */\n.mm-signal-flow-actions {\n    margin-left: auto;\n    display: flex;\n    gap: 4px;\n    align-items: center;\n}\n\n/* \u56FE\u4F8B */\n.mm-signal-flow-legend {\n    display: flex;\n    gap: 12px;\n    padding-top: 6px;\n    margin-top: 4px;\n    border-top: 1px solid var(--border-color, #333);\n    flex-shrink: 0;\n    flex-wrap: wrap;\n}\n\n.mm-flow-legend-item {\n    display: flex;\n    align-items: center;\n    gap: 4px;\n    font-size: 10px;\n    color: #999;\n    cursor: default;\n}\n\n.mm-flow-legend-item:hover {\n    color: #ccc;\n}\n\n.mm-flow-legend-dot {\n    width: 8px;\n    height: 8px;\n    border-radius: 2px;\n    flex-shrink: 0;\n}\n\n.mm-flow-legend-line {\n    width: 14px;\n    height: 3px;\n    border-radius: 1px;\n    flex-shrink: 0;\n}\n\n/* ==================== \u952E\u503C\u5BF9\u7F16\u8F91\u5668 ==================== */\n\n.mm-kv-editor {\n    display: flex;\n    flex-direction: column;\n    gap: 4px;\n}\n\n.mm-kv-row {\n    display: flex;\n    gap: 4px;\n    align-items: center;\n}\n\n.mm-kv-key {\n    flex: 1 1 30%;\n    min-width: 60px;\n}\n\n.mm-kv-value {\n    flex: 2 1 70%;\n    min-width: 100px;\n}\n\n.mm-kv-add {\n    border-top: 1px solid #373a40;\n    padding-top: 4px;\n}\n\n.mm-btn-danger {\n    color: #D94A4A;\n    border: 1px solid #D94A4A;\n    background: transparent;\n}\n.mm-btn-danger:hover {\n    background: #D94A4A;\n    color: #fff;\n}\n\n/* ==================== \u901A\u7528\u5B9A\u4E49\u67E5\u770B\u5668\uFF08\u53EA\u8BFB\u5217\u8868\uFF09 ==================== */\n\n/* \u6765\u6E90\u7EDF\u8BA1\u6761 */\n.mm-def-stats {\n    display: flex;\n    gap: 14px;\n    align-items: center;\n    font-size: 11px;\n    color: #aaa;\n    margin-bottom: 6px;\n}\n\n.mm-def-stat {\n    display: inline-flex;\n    align-items: center;\n    gap: 4px;\n}\n\n/* \u7EDF\u8BA1\u6761\u5F69\u8272\u5706\u70B9 */\n.mm-dot {\n    display: inline-block;\n    width: 8px;\n    height: 8px;\n    border-radius: 50%;\n}\n\n.mm-dot-builtin {\n    background: #888;\n}\n\n.mm-dot-dependency {\n    background: #2196F3;\n}\n\n.mm-dot-current {\n    background: #4CAF50;\n}\n\n/* \u5B9A\u4E49\u5217\u8868\u6EDA\u52A8\u5BB9\u5668 */\n.mm-def-list {\n    max-height: 320px;\n    overflow-y: auto;\n    border: 1px solid var(--border-color, #333);\n    border-radius: 3px;\n}\n\n/* \u5B9A\u4E49\u8868\u683C */\n.mm-def-table {\n    width: 100%;\n    border-collapse: collapse;\n    font-size: 12px;\n}\n\n.mm-def-th {\n    padding: 6px 8px;\n    text-align: left;\n    font-size: 11px;\n    color: #aaa;\n    font-weight: normal;\n    border-bottom: 2px solid #555;\n    position: sticky;\n    top: 0;\n    background: var(--panel-bg, #1e1e1e);\n    z-index: 1;\n}\n\n.mm-def-table td {\n    padding: 6px 8px;\n    border-bottom: 1px solid #333;\n}\n\n.mm-def-id {\n    font-family: monospace;\n    font-size: 13px;\n}\n\n.mm-def-sublabel {\n    margin-left: 8px;\n    font-size: 11px;\n    color: #888;\n}\n\n/* \u53EA\u8BFB\u6807\u8BB0 */\n.mm-def-readonly {\n    display: inline-block;\n    margin-left: 8px;\n    padding: 0 5px;\n    border-radius: 3px;\n    font-size: 10px;\n    color: #999;\n    border: 1px solid #555;\n}\n\n/* \u7A7A\u5217\u8868\u63D0\u793A */\n.mm-def-empty {\n    color: #888;\n    font-style: italic;\n    text-align: center;\n    padding: 20px;\n}\n\n/* \u5E95\u90E8\u63D0\u793A\u6587\u6848 */\n.mm-def-hint {\n    font-size: 11px;\n    color: #888;\n    margin: 8px 0 0 0;\n}\n\n/* \u6765\u6E90\u5FBD\u6807\uFF08\u4E09\u8272\uFF09 */\n.mm-badge {\n    display: inline-block;\n    padding: 1px 6px;\n    border-radius: 3px;\n    font-size: 11px;\n    white-space: nowrap;\n}\n\n.mm-badge-builtin {\n    color: #888;\n    border: 1px solid #888;\n}\n\n.mm-badge-dependency {\n    color: #2196F3;\n    border: 1px solid #2196F3;\n}\n\n.mm-badge-current {\n    color: #4CAF50;\n    border: 1px solid #4CAF50;\n}\n\n.mm-badge-unknown {\n    color: #888;\n    border: 1px solid #888;\n}\n\n/* ==================== LocatorPicker\uFF08\u5B9A\u4F4D\u5668\u9009\u62E9\uFF09 ==================== */\n\n/* \u672A\u627E\u5230\u7684 locator \u8F93\u5165\u6846\uFF1A\u7EA2\u8272\u8FB9\u6846\u6807\u8BB0\uFF08\u4E0D\u62E6\u622A\u8F93\u5165\uFF09 */\n.mm-locator-invalid {\n    border-color: #e74c3c !important;\n    color: #e74c3c;\n}\n\n/* \u672A\u627E\u5230\u63D0\u793A\u6587\u6848 */\n.mm-locator-warn {\n    display: block;\n    margin-top: 2px;\n    font-size: 10px;\n    color: #f39c12;\n}";
+            const mmCss = ".mm-panel {\n    padding: 12px;\n    height: 100%;\n    font-size: 13px;\n    color: var(--text-color, #ddd);\n    display: flex;\n    flex-direction: column;\n    overflow: hidden;\n}\n\n.mm-panel-empty {\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    color: #888;\n}\n\n.mm-panel-header {\n    margin-bottom: 12px;\n    padding-bottom: 8px;\n    border-bottom: 1px solid var(--border-color, #333);\n}\n\n.mm-nav-row {\n    display: flex;\n    align-items: center;\n    gap: 6px;\n    margin-bottom: 6px;\n}\n\n.mm-label {\n    font-size: 12px;\n    color: #aaa;\n    min-width: 32px;\n    flex-shrink: 0;\n}\n\n.mm-select {\n    flex: 1;\n    background: var(--input-bg, #2a2a2a);\n    border: 1px solid var(--border-color, #444);\n    color: var(--text-color, #ddd);\n    padding: 4px 8px;\n    border-radius: 3px;\n    font-size: 12px;\n    cursor: pointer;\n}\n\n.mm-input {\n    width: 100%;\n    background: var(--input-bg, #2a2a2a);\n    border: 1px solid var(--border-color, #444);\n    color: var(--text-color, #ddd);\n    padding: 4px 8px;\n    border-radius: 3px;\n    font-size: 12px;\n    box-sizing: border-box;\n}\n\n.mm-input:focus {\n    border-color: #4A90D9;\n    outline: none;\n}\n\n.mm-btn {\n    background: var(--btn-bg, #3a3a3a);\n    border: 1px solid var(--border-color, #555);\n    color: var(--text-color, #ddd);\n    border-radius: 3px;\n    cursor: pointer;\n    font-size: 12px;\n    white-space: nowrap;\n}\n\n.mm-btn:hover {\n    background: var(--btn-hover-bg, #4a4a4a);\n}\n\n.mm-btn-sm {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n    padding: 0;\n    font-size: 14px;\n    line-height: 1;\n    width: 30px;\n    height: 30px;\n    min-width: 30px;\n    min-height: 30px;\n    box-sizing: border-box;\n}\n\n.mm-btn-danger {\n    background: var(--btn-danger-bg, #5a2a2a);\n    border-color: var(--btn-danger-border, #8a3a3a);\n    color: #ff6b6b;\n}\n\n.mm-btn-danger:hover:not(:disabled) {\n    background: var(--btn-danger-hover-bg, #7a3a3a);\n    color: #ff9999;\n}\n\n.mm-btn-danger:disabled {\n    opacity: 0.35;\n    cursor: not-allowed;\n}\n\n.mm-section {\n    margin-bottom: 16px;\n}\n\n.mm-section-title {\n    font-size: 13px;\n    font-weight: 600;\n    margin: 0 0 8px 0;\n    padding-bottom: 4px;\n    border-bottom: 1px solid var(--border-color, #333);\n    color: var(--heading-color, #eee);\n}\n\n.mm-field {\n    margin-bottom: 8px;\n    display: flex;\n    flex-direction: column;\n    gap: 2px;\n}\n\n.mm-field label {\n    font-size: 11px;\n    color: #999;\n    margin-bottom: 1px;\n}\n\n.mm-field-row {\n    flex-direction: row;\n    align-items: center;\n    gap: 8px;\n}\n\n.mm-field-row label {\n    margin-bottom: 0;\n}\n\n.mm-tags {\n    display: flex;\n    flex-wrap: wrap;\n    gap: 4px;\n    align-items: center;\n}\n\n.mm-tag {\n    background: var(--tag-bg, #3a6a9a);\n    color: white;\n    padding: 2px 8px;\n    border-radius: 3px;\n    font-size: 11px;\n    display: flex;\n    align-items: center;\n    gap: 4px;\n}\n\n.mm-tag-remove {\n    cursor: pointer;\n    font-weight: bold;\n    font-size: 14px;\n    line-height: 1;\n}\n\n.mm-tag-remove:hover {\n    color: #ff6b6b;\n}\n\n.mm-variant-list {\n    list-style: none;\n    padding: 0;\n    margin: 0;\n}\n\n.mm-variant-list li {\n    padding: 4px 8px;\n    cursor: pointer;\n    font-size: 12px;\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    border-radius: 3px;\n}\n\n.mm-variant-list li:hover {\n    background: var(--hover-bg, #333);\n}\n\n.mm-variant-list li.active {\n    background: var(--active-bg, #2a4a6a);\n    color: white;\n}\n\n.mm-variant-remove {\n    cursor: pointer;\n    color: #ff6b6b;\n    font-weight: bold;\n}\n\n.mm-element-info {\n    font-size: 11px;\n    color: #888;\n    margin: 2px 0;\n}\n\n.mm-marker-badge {\n    display: inline-block;\n    padding: 1px 6px;\n    border-radius: 3px;\n    font-size: 10px;\n    color: white;\n    margin-left: 6px;\n    vertical-align: middle;\n}\n\n.mm-panel-hint {\n    color: #666;\n    font-size: 12px;\n    text-align: center;\n    padding: 20px;\n}\n\n.mm-panel-body {\n    flex: 1;\n    overflow-y: auto;\n}\n\n/* \u56FA\u5B9A\u5728\u9762\u677F\u9876\u90E8\u7684\u6807\u9898\u680F\uFF0C\u6EDA\u52A8\u65F6\u59CB\u7EC8\u53EF\u89C1 */\n.mm-sticky-title {\n    position: sticky;\n    top: 0;\n    z-index: 1;\n    background: var(--panel-bg, #1e1e1e);\n    padding: 8px 0 4px 0;\n    margin-bottom: 8px;\n    border-bottom: 1px solid var(--border-color, #333);\n}\n\n/* \u5B50\u96F6\u4EF6\u9762\u677F\u4E2D\u7684\u78B0\u649E\u7BB1/\u8FDE\u63A5\u70B9\u6761\u76EE\u884C */\n.mm-sub-item-row {\n    display: flex;\n    flex-direction: column;\n    padding: 4px 8px;\n    border-radius: 3px;\n    margin-bottom: 2px;\n}\n.mm-sub-item-row.mm-clickable {\n    cursor: pointer;\n}\n.mm-sub-item-row.mm-clickable:hover {\n    background: var(--hover-bg, #333);\n}\n\n/* \u5B50\u96F6\u4EF6\u6761\u76EE\u540D\u79F0\u884C */\n.mm-sub-item-name {\n    display: flex;\n    align-items: center;\n    gap: 6px;\n    font-size: 12px;\n}\n\n/* \u5B50\u96F6\u4EF6\u6761\u76EE\u5143\u4FE1\u606F\u884C */\n.mm-sub-item-meta {\n    font-size: 10px;\n    color: #888;\n    margin-left: 4px;\n}\n\n/* \u2500\u2500 \u6821\u9A8C\u95EE\u9898\u884C\u7EA7\u7EA2\u6846 / \u7425\u73C0\u6846\uFF08error \u7EA2 / warning \u7425\u73C0\uFF09 \u2500\u2500 */\n.mm-sub-item-row.mm-item-error {\n    outline: 1px solid #ff6b6b;\n    background: rgba(255, 107, 107, 0.08);\n}\n.mm-sub-item-row.mm-item-warning {\n    outline: 1px solid #e2b93b;\n    background: rgba(226, 185, 59, 0.08);\n}\n\n/* \u95EE\u9898\u8BA1\u6570\u5FBD\u6807\uFF08error / warning \u5171\u7528\uFF0C\u989C\u8272\u968F\u7EA7\u522B\uFF09 */\n.mm-issue-badge {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n    min-width: 16px;\n    height: 16px;\n    padding: 0 4px;\n    margin-left: 6px;\n    border-radius: 8px;\n    font-size: 10px;\n    line-height: 16px;\n    font-weight: bold;\n    color: #fff;\n}\n.mm-issue-badge.error {\n    background: #ff6b6b;\n}\n.mm-issue-badge.warning {\n    background: #e2b93b;\n}\n\n/* \u2500\u2500 \u7EC8\u7AEF\u5B57\u6BB5\u7EA7\u7EA2\u6846 / \u7425\u73C0\u6846\uFF08error \u7EA2 / warning \u7425\u73C0\uFF09 \u2500\u2500 */\n.mm-field.mm-field-error > label,\n.mm-section.mm-field-error > .mm-section-title {\n    color: #ff6b6b;\n}\n.mm-field.mm-field-warning > label,\n.mm-section.mm-field-warning > .mm-section-title {\n    color: #e2b93b;\n}\n.mm-field.mm-field-error .mm-input,\n.mm-field.mm-field-error .mm-select,\n.mm-field.mm-field-error .mm-textarea,\n.mm-field.mm-field-error locator-picker {\n    border-color: #ff6b6b;\n}\n.mm-field.mm-field-warning .mm-input,\n.mm-field.mm-field-warning .mm-select,\n.mm-field.mm-field-warning .mm-textarea,\n.mm-field.mm-field-warning locator-picker {\n    border-color: #e2b93b;\n}\n/* \u5B57\u6BB5\u7EA7\u53EA\u6807\u7EA2/\u7425\u73C0\uFF0C\u4E0D\u663E\u793A\u539F\u56E0\u6587\u6848 */\n\n/* \u53EF\u70B9\u51FB\u7684\u5F52\u5C5E\u6807\u7B7E */\n.mm-clickable-tag:hover {\n    filter: brightness(1.3);\n}\n\n/* \u5B50\u7CFB\u7EDF\u9762\u677F\u4E2D\u7684\u4FE1\u53F7\u9891\u9053\u5361\u7247 */\n.mm-signal-card {\n    margin-bottom: 4px;\n    padding: 4px;\n    background: #252525;\n    border-radius: 3px;\n}\n\n/* \u5B50\u7CFB\u7EDF\u9762\u677F\u4E2D\u7684\u4FE1\u53F7\u9891\u9053\u5934\u90E8 */\n.mm-signal-header {\n    display: flex;\n    gap: 4px;\n    align-items: center;\n    margin-bottom: 2px;\n}\n\n/* \u5B50\u7CFB\u7EDF\u9762\u677F\u4E2D\u7684\u5220\u9664\u6309\u94AE */\n.mm-btn-sm.mm-btn-danger-light {\n    color: #ff6b6b;\n}\n\n.mm-btn-sm.mm-btn-danger-light:hover {\n    color: #ff9999;\n}\n\n/* ===== \u4FE1\u53F7\u6D41\u56FE\u9762\u677F ===== */\n.mm-signal-flow {\n    padding: 8px 12px;\n    height: 100%;\n    display: flex;\n    flex-direction: column;\n    overflow: hidden;\n    font-size: 13px;\n    color: var(--text-color, #ddd);\n}\n\n.mm-signal-flow-empty {\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    color: #888;\n    font-size: 12px;\n}\n\n.mm-signal-flow-header {\n    display: flex;\n    align-items: center;\n    gap: 12px;\n    padding-bottom: 8px;\n    margin-bottom: 8px;\n    border-bottom: 1px solid var(--border-color, #333);\n    flex-shrink: 0;\n}\n\n.mm-signal-flow-title {\n    display: flex;\n    align-items: center;\n    gap: 6px;\n    font-size: 14px;\n    font-weight: 600;\n    color: var(--heading-color, #eee);\n}\n\n.mm-flow-icon {\n    font-size: 16px;\n    color: #4A90D9;\n}\n\n.mm-signal-flow-meta {\n    display: flex;\n    align-items: center;\n    gap: 4px;\n    font-size: 11px;\n    color: #888;\n}\n\n.mm-flow-meta-item {\n    background: #2a2a2a;\n    padding: 1px 6px;\n    border-radius: 3px;\n    color: #aaa;\n}\n\n.mm-flow-meta-sep {\n    color: #555;\n}\n\n.mm-signal-flow-body {\n    flex: 1;\n    display: flex;\n    overflow: auto;\n}\n\n.mm-signal-flow-placeholder {\n    display: flex;\n    flex-direction: column;\n    align-items: center;\n    justify-content: center;\n    width: 100%;\n    gap: 12px;\n}\n\n.mm-flow-placeholder-icon {\n    font-size: 36px;\n    color: #4a4a4a;\n    opacity: 0.5;\n}\n\n.mm-flow-placeholder-text {\n    font-size: 13px;\n    color: #666;\n}\n\n.mm-flow-placeholder-hint {\n    font-size: 11px;\n    color: #555;\n    text-align: center;\n}\n\n.mm-flow-stats {\n    display: flex;\n    gap: 24px;\n    margin: 8px 0;\n}\n\n.mm-flow-stat {\n    display: flex;\n    flex-direction: column;\n    align-items: center;\n    gap: 2px;\n}\n\n.mm-flow-stat-value {\n    font-size: 18px;\n    font-weight: 600;\n    color: #4A90D9;\n}\n\n.mm-flow-stat-label {\n    font-size: 10px;\n    color: #888;\n    text-transform: uppercase;\n}\n\n/* \u4FE1\u53F7\u6D41\u56FE\u753B\u5E03 */\n.mm-flow-canvas {\n    flex: 1;\n    overflow: hidden;\n    background: #1a1a1a;\n    border-radius: 4px;\n    border: 1px solid var(--border-color, #333);\n    min-height: 200px;\n}\n\n.mm-flow-canvas svg {\n    display: block;\n    width: 100%;\n    height: 100%;\n}\n\n/* \u8FDE\u7EBF\u60AC\u505C\u9AD8\u4EAE */\n.mm-flow-edge-hovered {\n    stroke-opacity: 1 !important;\n}\n\n/* \u8282\u70B9\u60AC\u505C\u9AD8\u4EAE */\n.mm-flow-node-hovered {\n    stroke: #fff !important;\n    stroke-width: 1.5 !important;\n    filter: brightness(1.2);\n}\n\n/* \u4FE1\u53F7\u6D41\u56FE\u64CD\u4F5C\u6309\u94AE */\n.mm-signal-flow-actions {\n    margin-left: auto;\n    display: flex;\n    gap: 4px;\n    align-items: center;\n}\n\n/* \u56FE\u4F8B */\n.mm-signal-flow-legend {\n    display: flex;\n    gap: 12px;\n    padding-top: 6px;\n    margin-top: 4px;\n    border-top: 1px solid var(--border-color, #333);\n    flex-shrink: 0;\n    flex-wrap: wrap;\n}\n\n.mm-flow-legend-item {\n    display: flex;\n    align-items: center;\n    gap: 4px;\n    font-size: 10px;\n    color: #999;\n    cursor: default;\n}\n\n.mm-flow-legend-item:hover {\n    color: #ccc;\n}\n\n.mm-flow-legend-dot {\n    width: 8px;\n    height: 8px;\n    border-radius: 2px;\n    flex-shrink: 0;\n}\n\n.mm-flow-legend-line {\n    width: 14px;\n    height: 3px;\n    border-radius: 1px;\n    flex-shrink: 0;\n}\n\n/* ==================== \u952E\u503C\u5BF9\u7F16\u8F91\u5668 ==================== */\n\n.mm-kv-editor {\n    display: flex;\n    flex-direction: column;\n    gap: 4px;\n}\n\n.mm-kv-row {\n    display: flex;\n    gap: 4px;\n    align-items: center;\n}\n\n.mm-kv-key {\n    flex: 1 1 30%;\n    min-width: 60px;\n}\n\n.mm-kv-value {\n    flex: 2 1 70%;\n    min-width: 100px;\n}\n\n.mm-kv-add {\n    border-top: 1px solid #373a40;\n    padding-top: 4px;\n}\n\n.mm-btn-danger {\n    color: #D94A4A;\n    border: 1px solid #D94A4A;\n    background: transparent;\n}\n.mm-btn-danger:hover {\n    background: #D94A4A;\n    color: #fff;\n}\n\n/* ==================== \u901A\u7528\u5B9A\u4E49\u67E5\u770B\u5668\uFF08\u53EA\u8BFB\u5217\u8868\uFF09 ==================== */\n\n/* \u6765\u6E90\u7EDF\u8BA1\u6761 */\n.mm-def-stats {\n    display: flex;\n    gap: 14px;\n    align-items: center;\n    font-size: 11px;\n    color: #aaa;\n    margin-bottom: 6px;\n}\n\n.mm-def-stat {\n    display: inline-flex;\n    align-items: center;\n    gap: 4px;\n}\n\n/* \u7EDF\u8BA1\u6761\u5F69\u8272\u5706\u70B9 */\n.mm-dot {\n    display: inline-block;\n    width: 8px;\n    height: 8px;\n    border-radius: 50%;\n}\n\n.mm-dot-builtin {\n    background: #888;\n}\n\n.mm-dot-dependency {\n    background: #2196F3;\n}\n\n.mm-dot-current {\n    background: #4CAF50;\n}\n\n/* \u5B9A\u4E49\u5217\u8868\u6EDA\u52A8\u5BB9\u5668 */\n.mm-def-list {\n    max-height: 320px;\n    overflow-y: auto;\n    border: 1px solid var(--border-color, #333);\n    border-radius: 3px;\n}\n\n/* \u5B9A\u4E49\u8868\u683C */\n.mm-def-table {\n    width: 100%;\n    border-collapse: collapse;\n    font-size: 12px;\n}\n\n.mm-def-th {\n    padding: 6px 8px;\n    text-align: left;\n    font-size: 11px;\n    color: #aaa;\n    font-weight: normal;\n    border-bottom: 2px solid #555;\n    position: sticky;\n    top: 0;\n    background: var(--panel-bg, #1e1e1e);\n    z-index: 1;\n}\n\n.mm-def-table td {\n    padding: 6px 8px;\n    border-bottom: 1px solid #333;\n}\n\n.mm-def-id {\n    font-family: monospace;\n    font-size: 13px;\n}\n\n.mm-def-sublabel {\n    margin-left: 8px;\n    font-size: 11px;\n    color: #888;\n}\n\n/* \u53EA\u8BFB\u6807\u8BB0 */\n.mm-def-readonly {\n    display: inline-block;\n    margin-left: 8px;\n    padding: 0 5px;\n    border-radius: 3px;\n    font-size: 10px;\n    color: #999;\n    border: 1px solid #555;\n}\n\n/* \u7A7A\u5217\u8868\u63D0\u793A */\n.mm-def-empty {\n    color: #888;\n    font-style: italic;\n    text-align: center;\n    padding: 20px;\n}\n\n/* \u5E95\u90E8\u63D0\u793A\u6587\u6848 */\n.mm-def-hint {\n    font-size: 11px;\n    color: #888;\n    margin: 8px 0 0 0;\n}\n\n/* \u6765\u6E90\u5FBD\u6807\uFF08\u4E09\u8272\uFF09 */\n.mm-badge {\n    display: inline-block;\n    padding: 1px 6px;\n    border-radius: 3px;\n    font-size: 11px;\n    white-space: nowrap;\n}\n\n.mm-badge-builtin {\n    color: #888;\n    border: 1px solid #888;\n}\n\n.mm-badge-dependency {\n    color: #2196F3;\n    border: 1px solid #2196F3;\n}\n\n.mm-badge-current {\n    color: #4CAF50;\n    border: 1px solid #4CAF50;\n}\n\n.mm-badge-unknown {\n    color: #888;\n    border: 1px solid #888;\n}\n\n/* ==================== LocatorPicker\uFF08\u5B9A\u4F4D\u5668\u9009\u62E9\uFF09 ==================== */\n\n/* \u672A\u627E\u5230\u7684 locator \u8F93\u5165\u6846\uFF1A\u7EA2\u8272\u8FB9\u6846\u6807\u8BB0\uFF08\u4E0D\u62E6\u622A\u8F93\u5165\uFF09 */\n.mm-locator-invalid {\n    border-color: #e74c3c !important;\n    color: #e74c3c;\n}\n\n/* \u672A\u627E\u5230\u63D0\u793A\u6587\u6848 */\n.mm-locator-warn {\n    display: block;\n    margin-top: 2px;\n    font-size: 10px;\n    color: #f39c12;\n}";
             if (mmCss) {
               const style = document.createElement("style");
               style.setAttribute("data-mm-plugin", "true");
