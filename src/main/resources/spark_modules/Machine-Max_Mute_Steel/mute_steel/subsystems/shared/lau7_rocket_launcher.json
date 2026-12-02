@@ -10,6 +10,6 @@
   },
   "breech": {
     "fire_rate": 120,
-    "required_tags": ["mute_steel:ammo/cinder_rocket"]
+    "required_tags": ["machine_max:caliber/70mm", "machine_max:ammo/rocket"]
   }
 }

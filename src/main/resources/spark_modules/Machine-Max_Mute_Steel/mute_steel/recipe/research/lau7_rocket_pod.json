@@ -1,0 +1,24 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/recipe/blueprint_research_recipe.schema.json",
+  "type": "machine_max:blueprint_research",
+  "groups": ["mute_steel:mute_7"],
+  "research_cost": 300,
+  "prerequisites": ["mute_steel:research/mute_7_rws"],
+  // 逆向工程：材料就是撬下来的一具 MUTE-7 火箭巢。完成研发时该样品被消耗。
+  "research_ingredients": [
+    {
+      "ingredient": {
+        "type": "neoforge:components",
+        "items": ["machine_max:part"],
+        "components": {
+          "machine_max:part_type": "mute_steel:lau7_rocket_pod"
+        },
+        "strict": false
+      },
+      "count": 1
+    }
+  ],
+  "icon": "mute_steel:textures/icon/mute_7/lau7_rocket_pod.png",
+  "description": "research.mute_steel.lau7_rocket_pod_blueprint.desc",
+  "unlock_recipe": "mute_steel:part_fabricating/lau7_rocket_pod"
+}

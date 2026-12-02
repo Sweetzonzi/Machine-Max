@@ -1,0 +1,24 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/recipe/blueprint_research_recipe.schema.json",
+  "type": "machine_max:blueprint_research",
+  "groups": ["mute_steel:mute_7"],
+  "research_cost": 600,
+  // 逆向工程：材料就是撬下来的一件 MUTE-7 车体。完成研发时该样品被消耗，
+  // 因此玩家必须先在野外从一台 MUTE-7 上拆下这一件，才有能力照着造。
+  "research_ingredients": [
+    {
+      "ingredient": {
+        "type": "neoforge:components",
+        "items": ["machine_max:part"],
+        "components": {
+          "machine_max:part_type": "mute_steel:mute_7_hull"
+        },
+        "strict": false
+      },
+      "count": 1
+    }
+  ],
+  "icon": "mute_steel:textures/icon/mute_7/mute_7_hull.png",
+  "description": "research.mute_steel.mute_7_hull_blueprint.desc",
+  "unlock_recipe": "mute_steel:part_fabricating/mute_7_hull"
+}

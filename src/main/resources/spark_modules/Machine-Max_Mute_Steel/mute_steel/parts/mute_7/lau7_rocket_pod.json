@@ -1,6 +1,6 @@
 {
   "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",
-  "icon": "mute_steel:textures/icon/mute_7/mute_7_rocket_pod.png",
+  "icon": "mute_steel:textures/icon/mute_7/lau7_rocket_pod.png",
   "vehicle_durability_rate": 0,
   "vehicle_damage_rate": 0.15,
   "vehicle_damage_rate_destroyed": 0,

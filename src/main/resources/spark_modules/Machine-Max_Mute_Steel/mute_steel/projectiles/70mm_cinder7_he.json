@@ -1,7 +1,7 @@
 {
   "$schema": "../docs/zh_cn/schemas/projectile/projectile.schema.json",
   "type": "ballistic",
-  "tags": ["mute_steel:ammo/cinder_rocket"],
+  "tags": ["machine_max:caliber/70mm", "machine_max:ammo/rocket", "machine_max:ammo/he"],
   "max_lifetime": 4.0,
   "external": {
     "mass": 1.0,

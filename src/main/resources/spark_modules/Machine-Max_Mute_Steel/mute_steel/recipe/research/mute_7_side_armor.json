@@ -1,0 +1,24 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/recipe/blueprint_research_recipe.schema.json",
+  "type": "machine_max:blueprint_research",
+  "groups": ["mute_steel:mute_7"],
+  "research_cost": 200,
+  "prerequisites": ["mute_steel:research/mute_7_hull"],
+  // 逆向工程：材料就是撬下来的一件 MUTE-7 侧装甲。完成研发时该样品被消耗。
+  "research_ingredients": [
+    {
+      "ingredient": {
+        "type": "neoforge:components",
+        "items": ["machine_max:part"],
+        "components": {
+          "machine_max:part_type": "mute_steel:mute_7_side_armor"
+        },
+        "strict": false
+      },
+      "count": 1
+    }
+  ],
+  "icon": "mute_steel:textures/icon/mute_7/mute_7_side_armor.png",
+  "description": "research.mute_steel.mute_7_side_armor_blueprint.desc",
+  "unlock_recipe": "mute_steel:part_fabricating/mute_7_side_armor"
+}
