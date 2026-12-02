@@ -1,0 +1,18 @@
+{
+  "processors": [
+    {
+      "processor_type": "machine_max:spawn_vehicle",
+      "spawns": [
+        {
+          "template": "mute_steel:enemy_mute_7b",
+          "offset": [0, 1, 0],
+          "yaw": 0,
+          "wear": {
+            "durability": [0.6, 0.95],
+            "staleness": [0.7, 1.0]
+          }
+        }
+      ]
+    }
+  ]
+}

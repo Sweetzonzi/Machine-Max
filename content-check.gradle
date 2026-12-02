@@ -4,9 +4,10 @@
 //
 // 下列问题都只能靠读 JSON 发现，编译期不会报：
 //
-//  1. 装配体 / 载具蓝图与模板对齐。创造栏的两个页签按模板 id 生成物品，物品里存的是
-//     模板 id，读取时再拿它去 assemblies/、blueprints/ 查同名条目。文件名与模板不同名、
-//     template 字段多带了后缀、或者整条缺失，物品都在但放不出车。
+//  1. 装配体 / 载具蓝图与模板对齐。创造栏的两个页签各按 assemblies/、blueprints/ 的条目出物品，
+//     物品里存的是条目 id，放置时再拿它去查同名条目取 template。template 字段多带了后缀、指向
+//     不存在的模板、或与条目 id 不同名，物品都在但放不出车。没有装配体与蓝图的模板不产生物品，
+//     结构车位与 /mm vehicle summon 直接按模板 id 放车。
 //  2. JSON 里引用的资源可达。图标少写一层目录、图标改名后引用没跟上、模型改名漏同步，
 //     在游戏里只表现为紫黑格子或空模型，不报错。
 //  3. 材质的表现粒子可达。材质 particles 段里的 id（hit_pen / hit_un_pen …）写错一个字母，
@@ -557,16 +558,11 @@ tasks.register('checkContent') {
             }
         }
 
-        // 1. 模板 ↔ 装配体 ↔ 载具蓝图
-        templates.keySet().sort().each { String id ->
-            [assemblies: '装配体', blueprints: '载具蓝图'].each { String kind, String label ->
-                def entry = (kind == 'assemblies' ? assemblies : blueprints)[id]
-                if (entry == null) {
-                    problems << '模板 ' + id + ' 缺' + label + '（' + kind + '/' +
-                            id.substring(id.indexOf(':') + 1) + '.json）'
-                }
-            }
-        }
+        // 1. 装配体 / 载具蓝图 → 模板
+        //
+        // 创造栏两个页签各按 assemblies/、blueprints/ 的条目出物品，物品里存的 id 随后用来查同名
+        // 条目，因此没有装配体与蓝图的模板不产生物品，结构车位与 /mm vehicle summon 只读
+        // templates/ 本身就能放车。这里只核对反方向：每条装配体与蓝图都指向存在的、同名的模板。
         [assemblies: '装配体', blueprints: '载具蓝图'].each { String kind, String label ->
             Map bucket = (kind == 'assemblies' ? assemblies : blueprints)
             bucket.each { String id, Map entry ->
@@ -581,7 +577,8 @@ tasks.register('checkContent') {
                 Object declared = data instanceof Map ? data.get('template') : null
                 String template = declared == null ? null : declared.toString()
                 if (template == null) {
-                    problems << entry.pack + '/' + kind + '/' + ((File) entry.file).name + '：缺 template 字段'
+                    problems << entry.pack + '/' + kind + '/' + ((File) entry.file).name +
+                            '：缺 template 字段（' + label + '没有指向任何模板）'
                 } else if (!templates.containsKey(template)) {
                     problems << entry.pack + '/' + kind + '/' + ((File) entry.file).name +
                             '：template ' + template + ' 找不到对应模板'
@@ -589,7 +586,8 @@ tasks.register('checkContent') {
                             .append(((File) entry.file).name).append(' → ').append(template).append('\n')
                 } else if (template != id) {
                     problems << entry.pack + '/' + kind + '/' + ((File) entry.file).name +
-                            '：id ' + id + ' 与 template ' + template + ' 不同名，创造栏按模板 id 取的正是同名条目'
+                            '：id ' + id + ' 与 template ' + template + ' 不同名，同一份模板会裂成两个 id' +
+                            '（创造栏与物品按前者，结构车位与 summon 按后者）'
                 }
             }
         }

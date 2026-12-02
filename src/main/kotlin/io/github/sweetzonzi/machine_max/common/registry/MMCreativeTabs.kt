@@ -67,11 +67,11 @@ object MMCreativeTabs {
             CreativeModeTab.builder()
                 .title(MMLanguageRegistry.ITEM_GROUP_ASSEMBLY.translated())
                 .icon {
-                    if (MMDynamicRes.TEMPLATES.isEmpty()) ItemStack(MMItems.EMPTY_BLUEPRINT)
+                    val assemblies = assemblyIds()
+                    if (assemblies.isEmpty()) ItemStack(MMItems.EMPTY_BLUEPRINT)
                     else {
-                        val randomIndex = (0 until MMDynamicRes.TEMPLATES.size).random()
                         val item = ItemStack(MMItems.ASSEMBLY_ITEM)
-                        item.set(MMDataComponents.ASSEMBLY_PATH, MMDynamicRes.TEMPLATES.keys.toList()[randomIndex])
+                        item.set(MMDataComponents.ASSEMBLY_PATH, assemblies.random())
                         item
                     }
                 }
@@ -86,11 +86,11 @@ object MMCreativeTabs {
             CreativeModeTab.builder()
                 .title(MMLanguageRegistry.ITEM_GROUP_VEHICLE_BLUEPRINT.translated())
                 .icon {
-                    if (MMDynamicRes.TEMPLATES.isEmpty()) ItemStack(MMItems.EMPTY_BLUEPRINT)
+                    val blueprints = blueprintIds()
+                    if (blueprints.isEmpty()) ItemStack(MMItems.EMPTY_BLUEPRINT)
                     else {
-                        val randomIndex = (0 until MMDynamicRes.TEMPLATES.size).random()
                         val item = ItemStack(MMItems.VEHICLE_BLUEPRINT)
-                        item.set(MMDataComponents.VEHICLE_BLUEPRINT_PATH, MMDynamicRes.TEMPLATES.keys.toList()[randomIndex])
+                        item.set(MMDataComponents.VEHICLE_BLUEPRINT_PATH, blueprints.random())
                         item
                     }
                 }
@@ -164,6 +164,17 @@ object MMCreativeTabs {
 
     private fun fabricatingParts() = MMDynamicRes.PART_TYPES.filterKeys { MMDynamicRes.PART_RECIPES.containsKey(it) }
 
+    /**
+     * 装配体页的物品来源，按 id 排序保证目录顺序稳定。
+     *
+     * 物品按装配体条目生成，不按模板生成：没有装配体的模板因此不进创造栏，这正是"只供结构车位"
+     * 的模板所需的形态——它们照常参与结构车位生成与 `/mm vehicle summon`，只是没有物品。
+     */
+    private fun assemblyIds() = MMDynamicRes.ASSEMBLIES.keys.sortedBy { it.toString() }
+
+    /** 蓝图页的物品来源，口径同 [assemblyIds]。 */
+    private fun blueprintIds() = MMDynamicRes.BLUEPRINTS.keys.sortedBy { it.toString() }
+
     @SubscribeEvent
     fun putPartsIntoCreativeTab(event: BuildCreativeModeTabContentsEvent) {
         when (event.tab) {
@@ -202,7 +213,7 @@ object MMCreativeTabs {
             MACHINE_MAX_ASSEMBLY_TAB.get() -> {
                 MachineMax.LOGGER.info("Putting assemblies into creative tab...")
                 val externalAssemblies = ArrayList<ItemStack>(1)//将所有外部包预装配体加入创造物品栏
-                MMDynamicRes.TEMPLATES.forEach { (loc, _) ->
+                assemblyIds().forEach { loc ->
                     val itemStack = ItemStack(MMItems.ASSEMBLY_ITEM)
                     itemStack.set(MMDataComponents.ASSEMBLY_PATH, loc)
                     externalAssemblies.add(itemStack)
@@ -212,7 +223,7 @@ object MMCreativeTabs {
             MACHINE_MAX_VEHICLE_BLUEPRINT_TAB.get() -> {
                 MachineMax.LOGGER.info("Putting blueprints into creative tab...")
                 val externalBlueprints = ArrayList<ItemStack>(1)//将所有外部包载具蓝图加入创造物品栏
-                MMDynamicRes.TEMPLATES.forEach { (loc, _) ->
+                blueprintIds().forEach { loc ->
                     val itemStack = ItemStack(MMItems.VEHICLE_BLUEPRINT)
                     itemStack.set(MMDataComponents.VEHICLE_BLUEPRINT_PATH, loc)
                     externalBlueprints.add(itemStack)

@@ -335,7 +335,7 @@ revision / version / bytes / sha256，`SKILL.md` 的“版本”与“全部 N �
 
 | 检查 | 判据 |
 |------|------|
-| 模板 ↔ 装配体 ↔ 载具蓝图 | 每份 `templates/*.json` 都要有同名装配体与蓝图；每份装配体 / 蓝图的 `template` 指向存在的模板，且与自身文件名同名 |
+| 模板 ↔ 装配体 ↔ 载具蓝图 | 每份装配体 / 蓝图的 `template` 指向存在的模板，且与自身文件名同名。**反方向不要求**：没有装配体与蓝图的模板不进创造栏，只供结构车位与 `/mm vehicle summon` |
 | JSON 里的资源引用 | `machine_max:…png` 按内容目录内的相对路径精确匹配，`machine_max:…geo` 按文件名在 `models/` 下递归找 |
 | 碰撞箱的命中火花引用 | 材质的 `particles` 段按键声明表现粒子（`hit_pen` / `hit_un_pen` …），每个值按 `<namespace>:<文件名>` 在 `particles/**/*.particle.json` 里找；客户端解析不到定义时静默跳过，因此只能在这里拦 |
 | 粒子定义之间的事件引用 | 粒子 JSON 的 `events` 里用 `particle_effect` 生成另一个效果时，`effect` 同样按 `<namespace>:<文件名>` 在 `particles/**/*.particle.json` 里找；拼错只会让子效果不出现，日志里没有痕迹 |
@@ -350,7 +350,7 @@ revision / version / bytes / sha256，`SKILL.md` 的“版本”与“全部 N �
 | 转向轮布局 | 装了 `car_controller` 的变体里，转向轮（连接点 `yr` 有行程）不能全挤在同一根轴上。`CarControllerSubsystem` 拿非转向轮的平均位置当转向中心（全是转向轮时用全部轮的平均位置），纵向距离为 0 时阿克曼转角也恒为 0——车能开能刹，打方向没有反应。全是转向轮但分布在不同轴上（八轮全转的装甲车）是允许的，用模型定位器量纵向跨度区分。运行时这一档还有一层兜底：全是转向轮、且每根轴到它们均值的纵向偏移都不足 0.5 格时改用宿主子零件的质心当转向中心（刚体局部原点，也就是这个零件在模型里的几何中心）并打一条 WARN，代价是转弯半径翻倍，质心恰好也在这根轴上时照样打不动；第一方内容仍按错误拦，第三方包不跑 `checkContent`，只能靠这条日志发现漏装后轮驱动 |
 | 视点发现表 | 座位与武器控制器的 `camera_discovery_targets` 按两个方向都查。**写出去的**：`subsystem.` 必须在本变体内解析到一台 camera / sight（解到别的类型时发现结果为空、名字写错只记一条建表期错误日志），`connector.` 必须存在于本变体，`local` / `global` 与连接点名的频道必须在某台视点的 `discovery_inputs` 里（接收侧按接受频道筛选，写错永远命中不了），`camera_sight` 是默认接受频道、写它等于「全车所有视点」因此判失败。**收到没收到**：每台视点都要在模板拼出的装配体里有一个声明者——本零件内的具名目标，或它 `discovery_inputs` 里某条频道在装配体某处被广播；两条都落空时这面镜子永远不进候选，切换键跳过它、镜内 HUD 不出现、没有日志。反查按装配体而不是按零件（座位在车体、镜在炮塔是常见形态），所以只在模板外的加装件里声明同样判失败 |
 
-- **为什么要求同名**：创造栏两个页签按 `MMDynamicRes.TEMPLATES` 生成物品，物品里存的是**模板 id**，`AssemblyItem` / `VehicleBlueprintItem` 再拿这个 id 去 `assemblies/`、`blueprints/` 查条目。文件名与模板不同名、`template` 多带了 `.json` 后缀、或整条缺失，物品都在但取不到 `template`，放置失败。
+- **为什么要求同名**：创造栏两个页签按 `assemblies/`、`blueprints/` 的条目生成物品，物品里存的是**该条目 id**，`AssemblyItem` / `VehicleBlueprintItem` 放置时再拿这个 id 去查同名条目取 `template`。`template` 多带了 `.json` 后缀、指向不存在的模板、或与条目 id 不同名，物品都在但取不到 `template`，放置失败。**模板不需要有装配体**：两份清单里没有它的模板照常加载，结构车位与 `/mm vehicle summon` 按模板 id 直接放车，只是不出现在创造栏——野生载具与敌对变体就用这条，它们只需要模型与初始状态，不需要物品、名字键与说明页。
 - **索引按所有包合并**：内容 id 是 `<namespace>/<路径>`，与所在包无关，车包引用 kit 或 builtin 的贴图、模型是正常用法。按包隔离会把这些引用判成缺失。
 - **描述页面缺失不判失败**：蓝图 / 装配体的 `tooltip` 指向 `documents/tooltips/` 下的 AUI 页面，文件缺失只影响悬浮说明（回退为原版 tooltip），不影响放置；缺失会在客户端日志留下 `[AUI Tooltip]` 警告。
 - **控制组预设的 id 取文件名**：`ControlGroupModule.read` 只用文件名拼 `<namespace>:<名>`，子目录不参与；索引按同一条规则建。**不挂预设**是保留值 `machine_max:empty`（`AbstractSubsystemAttr.NO_CONTROL_GROUP_PRESET`），它从不落地成文件，引用它不算缺失。
