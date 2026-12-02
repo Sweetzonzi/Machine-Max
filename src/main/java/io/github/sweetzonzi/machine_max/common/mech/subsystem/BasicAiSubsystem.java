@@ -1,17 +1,25 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TargetRelationRule;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetRelation;
+import io.github.sweetzonzi.machine_max.common.menu.BasicAiRelationsMenu;
+import lombok.Getter;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
@@ -28,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * basic_ai 子系统：在本端主线程按扫描距离选择最近的可见活物，并向声明过的输出频道持续投递瞄准点与开火请求。
@@ -38,7 +47,7 @@ import java.util.Map;
  * 将来接上驾驶输出（{@code move_outputs}）就是驾驶员。
  * <p>
  * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。只有判为敌对的可见活物
- * 才能被选中和保持。关系判别读安装项的目标关系表：没有表时一律按敌对（旧 PvE 判别），有表时按书写
+ * 才能被选中和保持。关系判别优先读实例覆盖，再读安装项的目标关系表：没有表时一律按敌对（旧 PvE 判别），有表时按书写
  * 顺序逐条匹配，未命中按未知处理。玩家目标在两种情形下都还要再过一道游戏模式门禁：创造模式玩家只有
  * 运行期调试开关打开时才按敌对处理，开关关闭时一律收敛为中立；旁观者始终不进入候选。
  * <p>
@@ -52,9 +61,17 @@ public final class BasicAiSubsystem extends BasicSubsystem {
 
     private static final EntityDataAccessor<Boolean> DATA_CREATIVE_HOSTILE =
             SynchedEntityData.defineId(BasicAiSubsystem.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<CompoundTag> DATA_RELATIONS =
+            SynchedEntityData.defineId(BasicAiSubsystem.class, EntityDataSerializers.COMPOUND_TAG);
+    private static final String TAG_RELATIONS_OVERRIDE = "target_relations_override";
     private static volatile boolean creativePlayersAreHostile;
 
     private final BasicAiSubsystemAttr aiAttr;
+    /**
+     *  主线程读取实例覆盖，用于打开编辑会话。
+     */
+    @Getter
+    private BasicAiSubsystemAttr.AiOrient relationsOverride = BasicAiSubsystemAttr.AiOrient.EMPTY;
     @Nullable
     private EntityTarget currentTarget;
     private int ticksUntilScan;
@@ -93,7 +110,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在构造期声明两端共有的调试开关字段，默认排除创造模式玩家。
+     * 在构造期声明两端共有的调试开关与实例规则状态。
      *
      * @param builder 子系统的同步数据构建器
      */
@@ -101,6 +118,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(DATA_CREATIVE_HOSTILE, false);
+        builder.define(DATA_RELATIONS, new CompoundTag());
     }
 
     /**
@@ -280,12 +298,111 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * @return 规则表命中或旧行为给出的关系；有表但未命中时为未知
      */
     private TargetRelation matchRelation(LivingEntity living) {
-        var rules = aiAttr.getOrient().targetRelations();
+        var rules = getEffectiveTargetRelations();
         if (rules.isEmpty()) return TargetRelation.HOSTILE;
         for (TargetRelationRule rule : rules.get()) {
             if (rule.matches(living)) return rule.relation();
         }
         return TargetRelation.UNKNOWN;
+    }
+
+    /**
+     * 主线程读取安装默认规则。
+     *
+     * @return 内容包的不可变配置；未声明表时为空
+     */
+    public Optional<List<TargetRelationRule>> getDefaultTargetRelations() {
+        return aiAttr.getOrient().targetRelations();
+    }
+
+    /** 主线程提示维护口可用；AI 开关不限制配置。 */
+    @Override
+    public boolean isInteractable() {
+        return !isDestroyed() && !getSubPart().isRemoved();
+    }
+
+    /** 服务端主线程处理维护口交互。 */
+    @Override
+    public SignalResult onInteract(LivingEntity entity) {
+        return entity instanceof ServerPlayer player && BasicAiRelationsMenu.open(player, this)
+                ? SignalResult.CONSUME : SignalResult.PASS;
+    }
+
+    /**
+     * 主线程读取当前参与匹配的规则表。
+     *
+     * @return 有覆盖时返回覆盖，否则返回安装默认；缺省保留旧 PvE 行为
+     */
+    public Optional<List<TargetRelationRule>> getEffectiveTargetRelations() {
+        return relationsOverride.targetRelations().or(this::getDefaultTargetRelations);
+    }
+
+    /**
+     * 服务端主线程原子替换实例覆盖并发布同步；等值提交不打断已有目标。
+     *
+     * @param override 已通过内容规则 Codec 校验的不可变配置；无表表示恢复安装默认
+     */
+    public void applyRelationsOverride(BasicAiSubsystemAttr.AiOrient override) {
+        if (getLevel().isClientSide() || relationsOverride.equals(override)) return;
+        CompoundTag encoded = encodeRelations(override);
+        relationsOverride = override;
+        getSynchedData().set(DATA_RELATIONS, encoded);
+        resetTargeting();
+    }
+
+    /**
+     * 主线程装入存档覆盖并填入同步字段，不在接线建立前发出控制信号。
+     *
+     * @param data 子系统运行数据；坏覆盖整体丢弃
+     */
+    @Override
+    public void loadData(CompoundTag data) {
+        super.loadData(data);
+        relationsOverride = data.contains(TAG_RELATIONS_OVERRIDE)
+                ? decodeRelations(data.get(TAG_RELATIONS_OVERRIDE)).orElse(BasicAiSubsystemAttr.AiOrient.EMPTY)
+                : BasicAiSubsystemAttr.AiOrient.EMPTY;
+        getSynchedData().set(DATA_RELATIONS, encodeRelations(relationsOverride));
+    }
+
+    /**
+     * 主线程写出实例覆盖，不把安装默认复制到存档。
+     *
+     * @param data 要写入的运行数据，允许复用
+     * @return 写入后的同一复合标签
+     */
+    @Override
+    public CompoundTag saveData(CompoundTag data) {
+        super.saveData(data);
+        if (relationsOverride.targetRelations().isPresent()) data.put(TAG_RELATIONS_OVERRIDE, encodeRelations(relationsOverride));
+        else data.remove(TAG_RELATIONS_OVERRIDE);
+        return data;
+    }
+
+    /**
+     * 客户端主线程一次性解码同步快照。坏快照不覆盖本地有效状态。
+     *
+     * @param key 变动的字段
+     */
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (key.equals(DATA_RELATIONS) && getLevel().isClientSide()) {
+            decodeRelations(getSynchedData().get(DATA_RELATIONS)).filter(value -> !value.equals(relationsOverride)).ifPresent(value -> {
+                relationsOverride = value;
+                resetTargeting();
+            });
+        }
+    }
+
+    private static CompoundTag encodeRelations(BasicAiSubsystemAttr.AiOrient override) {
+        return (CompoundTag) BasicAiSubsystemAttr.AiOrient.CODEC.encodeStart(NbtOps.INSTANCE, override).getOrThrow();
+    }
+
+    private Optional<BasicAiSubsystemAttr.AiOrient> decodeRelations(Tag tag) {
+        var decoded = BasicAiSubsystemAttr.AiOrient.CODEC.parse(NbtOps.INSTANCE, tag);
+        decoded.error().ifPresent(error -> MachineMax.LOGGER.warn("子零件 {} 的 AI {} 目标关系覆盖无法读取：{}",
+                getSubPart().getId(), getName(), error.message()));
+        return decoded.result().filter(BasicAiSubsystemAttr.AiOrient::fitsEditLimits);
     }
 
     /**

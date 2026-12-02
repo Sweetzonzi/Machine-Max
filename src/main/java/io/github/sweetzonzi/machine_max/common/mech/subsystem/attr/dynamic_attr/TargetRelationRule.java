@@ -20,8 +20,8 @@ import java.util.Map;
 /**
  * 一条目标关系规则：把「哪个目标」映射成「哪个关系」。
  * <p>
- * 规则是 {@code basic_ai} 安装项 {@code orient.target_relations} 的一个元素，只在内容解码期构造，
- * 运行时只读。每条规则是一个平铺对象：{@code type} 判别按哪一项匹配，{@code relation} 给出命中的关系，
+ * 规则是 {@code basic_ai} 安装项或实例覆盖的 {@code orient.target_relations} 元素，构造后不可变。
+ * 每条规则是一个平铺对象：{@code type} 判别按哪一项匹配，{@code relation} 给出命中的关系，
  * 该类型自己的参数也写在同一层（与伤害修改器的条件对象同一种写法）：
  * {@code {"type":"entity_type","relation":"hostile","id":"minecraft:villager"}}。
  * 选择器命中即按 {@link #relation()} 返回关系；同一份表内先写的规则优先，未命中任何规则的目标按未知处理。

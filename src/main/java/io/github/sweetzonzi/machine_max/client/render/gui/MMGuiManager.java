@@ -11,6 +11,7 @@ import io.github.sweetzonzi.machine_max.client.render.gui.hud.TargetDesignatorHu
 import io.github.sweetzonzi.machine_max.client.render.gui.hud3d.AssemblyHud3D;
 import io.github.sweetzonzi.machine_max.client.render.gui.seat.SeatMapLayout;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.FabricatingScreen;
+import io.github.sweetzonzi.machine_max.client.render.gui.screen.BasicAiRelationsScreen;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.ItemStorageSubsystemScreen;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.VehicleNamingScreen;
 import io.github.sweetzonzi.machine_max.client.render.renderable.ITickableRenderable;
@@ -83,6 +84,7 @@ public class MMGuiManager {
         event.register(FABRICATING_MENU.get(), FabricatingScreen::new);
         event.register(VEHICLE_NAMING_MENU.get(), VehicleNamingScreen::new);
         event.register(ITEM_STORAGE_SUBSYSTEM_MENU.get(), ItemStorageSubsystemScreen::new);
+        event.register(BASIC_AI_RELATIONS_MENU.get(), BasicAiRelationsScreen::new);
     }
 
     /** 炮镜模式下需要隐藏的 HUD 图层（被这些遮挡瞄具视野） */

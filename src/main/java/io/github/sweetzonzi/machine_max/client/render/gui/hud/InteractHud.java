@@ -26,7 +26,7 @@ public class InteractHud implements LayeredDraw.Layer {
     Minecraft minecraft = Minecraft.getInstance();
     @Override
     public void render(@NotNull GuiGraphics guiGraphics, @NotNull DeltaTracker deltaTracker) {
-        if (minecraft.options.hideGui) return;
+        if (minecraft.options.hideGui || minecraft.screen != null) return;
         LocalPlayer localPlayer = minecraft.player;
         if (localPlayer == null) return;
 
@@ -41,8 +41,7 @@ public class InteractHud implements LayeredDraw.Layer {
         }
 
         VehicleAssemblyHelper assembly = VehicleAssemblyHelper.getInstance();
-        if (minecraft.screen == null && SeatSubsystem.canUseItems(localPlayer)
-                && hasVehiclePlacementItem(localPlayer)) {
+        if (SeatSubsystem.canUseItems(localPlayer) && hasVehiclePlacementItem(localPlayer)) {
             addBoundHint(hints, minecraft.options.keyUse, MMLanguageRegistry.HUD_KEY_VEHICLE_PLACE);
             addBoundHint(hints, KeyBinding.assemblyAddAttachAngleKey,
                     MMLanguageRegistry.HUD_KEY_VEHICLE_ROTATE_FORWARD);

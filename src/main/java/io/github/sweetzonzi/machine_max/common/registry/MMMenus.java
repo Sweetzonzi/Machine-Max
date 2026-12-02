@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.registry;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.menu.BasicAiRelationsMenu;
 import io.github.sweetzonzi.machine_max.common.menu.FabricatingMenu;
 import io.github.sweetzonzi.machine_max.common.menu.VehicleNamingMenu;
 import io.github.sweetzonzi.machine_max.common.menu.ItemStorageSubsystemMenu;
@@ -29,6 +30,9 @@ public class MMMenus {
             "item_storage_subsystem_menu",
             () -> IMenuTypeExtension.create(ItemStorageSubsystemMenu::new)
     );
+
+    public static final Supplier<MenuType<BasicAiRelationsMenu>> BASIC_AI_RELATIONS_MENU = MENU_TYPES.register(
+            "basic_ai_relations", () -> IMenuTypeExtension.create(BasicAiRelationsMenu::new));
 
     public static void register(IEventBus bus){
         MENU_TYPES.register(bus);

@@ -116,6 +116,15 @@
             }
           }
         },
+        "interact_boxes": {
+          "interact.mute_steel.ai_maintenance": {
+            "interact_mode": "accurate",
+            "bone": "AiMaintenanceHitBox",
+            "signal_targets": {
+              "maintenance": ["subsystem.mute_steel.ai_core"]
+            }
+          }
+        },
         "subsystems": {
           "subsystem.mute_steel.ai_core": {
             "type": "machine_max:basic_ai",

@@ -38,6 +38,7 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.VehicleControlScreen;
+import io.github.sweetzonzi.machine_max.client.render.gui.screen.BasicAiRelationsScreen;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
@@ -549,7 +550,8 @@ public class RawInputHandler {
               控制组按键绑定 — 从当前座椅子系统的 ControlGroupSet 动态加载
              */
             if (((IEntityMixin) client.player).machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem sub
-                    && !(client.screen instanceof VehicleControlScreen)) { // 载具信息面板开启时屏蔽输入
+                    && !(client.screen instanceof VehicleControlScreen)
+                    && !(client.screen instanceof BasicAiRelationsScreen)) {
                 int subPartId = sub.getSubPart().getId();
                 int subSystemIndex = sub.getSubPart().subsystemIndex(sub);
                 List<ControlBinding> bindings = sub.getControlGroupSet().getMergedBindings();

@@ -68,10 +68,15 @@ public class SubsystemInteractPayload implements CustomPacketPayload {
      * @param context 网络上下文
      */
     public static void serverHandler(final SubsystemInteractPayload payload, final IPayloadContext context) {
+        if (payload.getExecutingPlayerId() != null) return;
         handle(payload, context);
     }
 
     public static void handle(SubsystemInteractPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> handleOnMainThread(payload, context));
+    }
+
+    private static void handleOnMainThread(SubsystemInteractPayload payload, IPayloadContext context) {
         Level level = context.player().level();
         String envStr = level.isClientSide() ? "客户端" : "服务端";
         final Player executingPlayer;
@@ -97,17 +102,13 @@ public class SubsystemInteractPayload implements CustomPacketPayload {
                 MachineMax.LOGGER.error("SubPart(id={})中未找到交互框{}，无法互动。", payload.getSubPartId(), payload.getInteractBoxName());
                 return;
             }
-            context.enqueueWork(() -> {
-                // 客户端的提示与服务端之间差一个单程：座位可能刚被占、结构可能刚变、门控可能刚关。
-                // 这里以服务端此刻的判定为准，静默丢弃这条过期请求。
-                if (!level.isClientSide() && !ObjectManager.canInteractWithObject(subPart)) return;
-                if (!interactBox.canInteract()) return;
-                interactBox.interact(executingPlayer);
-                if (level instanceof ServerLevel serverLevel) {
-                    PacketDistributor.sendToPlayersInDimension(serverLevel,
-                            payload.setExecutingPlayerId(context.player().getId()));
-                }
-            });
+            // 以处理当刻的交互区状态为准，不套用客户端先前的提示。
+            if (!interactBox.canInteract()) return;
+            interactBox.interact(executingPlayer);
+            if (level instanceof ServerLevel serverLevel) {
+                PacketDistributor.sendToPlayersInDimension(serverLevel,
+                        payload.setExecutingPlayerId(context.player().getId()));
+            }
         } else
             MachineMax.LOGGER.error("维度{}中不存在SubPart(id={})，无法互动。",
                     level.dimension().location(), payload.getSubPartId());

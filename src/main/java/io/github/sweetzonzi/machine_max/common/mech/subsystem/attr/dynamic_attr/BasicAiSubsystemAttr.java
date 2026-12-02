@@ -12,8 +12,13 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -197,12 +202,30 @@ public final class BasicAiSubsystemAttr extends BasicSubsystemDynamicAttr {
 
         /** 没有声明任何规则，安装项里也没有 {@code orient} 块。 */
         public static final AiOrient EMPTY = new AiOrient(Optional.empty());
+        public static final int MAX_EDIT_ROWS = 64;
+        private static final int MAX_EDIT_VALUE_BYTES = 256;
 
         /**
          * 冻结规则表：保留书写顺序，不允许之后修改；空表与缺省保持区分。
          */
         public AiOrient {
             targetRelations = targetRelations.map(List::copyOf);
+        }
+
+        /** 仅限制玩家覆盖，不限制内容包的安装默认。 */
+        public boolean fitsEditLimits() {
+            var rules = targetRelations.orElse(List.of());
+            if (rules.size() > MAX_EDIT_ROWS) return false;
+            for (var rule : rules) {
+                String value = switch (rule.selector()) {
+                    case TargetRelationRule.TeamSelector team -> team.name();
+                    case TargetRelationRule.EntityTypeSelector entity -> entity.entityType().toString();
+                    case TargetRelationRule.EntityTypeTagSelector tag -> tag.tag().location().toString();
+                    default -> "";
+                };
+                if (value.getBytes(StandardCharsets.UTF_8).length > MAX_EDIT_VALUE_BYTES) return false;
+            }
+            return true;
         }
 
         /**
@@ -242,6 +265,9 @@ public final class BasicAiSubsystemAttr extends BasicSubsystemDynamicAttr {
                 return encoded.flatMap(value -> builder.add("target_relations", value).build(prefix));
             }
         };
+
+        public static final StreamCodec<ByteBuf, AiOrient> STREAM_CODEC =
+                ByteBufCodecs.fromCodec(CODEC, () -> NbtAccounter.create(128 * 1024));
 
         /** 规则表的编码入口；解码走 {@link #decodeRules}，以便错误带下标。 */
         private static final Codec<List<TargetRelationRule>> RULES_CODEC = TargetRelationRule.CODEC.listOf();

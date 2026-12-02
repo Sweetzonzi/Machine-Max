@@ -16,6 +16,7 @@
 
 | 文档 | 判定依据 |
 | --- | --- |
+| [AI系统-basic_ai游戏内目标关系编辑实施计划](已实现/AI系统-basic_ai游戏内目标关系编辑实施计划.md) | MUTE-7 精确维护口打开 AUI 规则表，支持可搜索候选与整行拖拽。覆盖按实例保存并同步，菜单复用规则 Codec；专用服与双客户端验收待补。 |
 | [载具系统-结构生成载具实施计划](已实现/载具系统-结构生成载具实施计划.md) | 自然生成把车位写入区块待办，加载后强制放置，登记即消费；`/place structure` 在结构放好后直接登记，不写待办。验收见 §5 |
 | [界面-载具模型与座位HUD的AUI接入设计](已实现/界面-载具模型与座位HUD的AUI接入设计.md) | `VehicleModelElement` 绘制三轴投影模型和座位标记，`HudVehicleSnapshot` 提供 `vehicle.*` 查询，随附内容包通过第三人称座椅布局显式挂载内置座位图。游戏内画面与性能待验收。 |
 | [界面-车内换座与座位布局HUD调研](已实现/界面-车内换座与座位布局HUD调研.md) | 交付范围 P0–P2 已落地：`VehicleCore#getAllSeats()` / `#nextSeat()`（结构顺序）、`SeatSubsystem#isAvailable()`、`SeatSwitchHelper`、`SeatSwitchPayload` / `SeatSwitchResultPayload`、`SeatSubsystem` 占用同步、四套 builtin 座位图页面，以及按住换座键按 `1`–`9` 的编号直选；座位图由 AUI 页面 + `VehicleModelElement` 承载。P3 打磨项与 P4 可选扩展不在交付范围，见文档 §六 末。 |

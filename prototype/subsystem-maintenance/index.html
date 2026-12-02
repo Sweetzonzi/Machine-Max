@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>目标关系</title>
+    <link rel="stylesheet" href="style.css">
+    <script defer src="app.js"></script>
+</head>
+<body>
+    <!-- 图标：Lucide (ISC)，许可见 lucide-license.txt。 -->
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+        <symbol id="arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+        <symbol id="arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+        <symbol id="chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+        <symbol id="arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+        <symbol id="rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 9 9 9.75 9.75 0 0 1-6.74-2.74L3 15"/><path d="M3 21v-6h6"/></symbol>
+        <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></symbol>
+        <symbol id="trash-2" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol>
+        <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    </svg>
+
+    <!-- 截图仅供浏览器预览，不属于游戏内叠层。 -->
+    <img id="preview-scene" class="preview-scene" src="../weapon-hud-retro/assets/minecraft-reference.png" alt="" aria-hidden="true">
+
+    <main class="hud" aria-labelledby="page-title">
+        <header class="hud-header">
+            <h1 id="page-title">目标关系</h1>
+            <span id="source" class="source">内容包默认</span>
+        </header>
+
+        <div class="work-grid">
+            <section class="rule-list" aria-label="规则表">
+                <div class="section-bar">
+                    <div class="row-head" aria-hidden="true"><span>顺序</span><span>匹配条件</span><span>关系</span></div>
+                    <button id="add" type="button" class="button icon-button" title="添加规则" aria-label="添加规则"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button>
+                </div>
+                <ol id="rows" class="rows" aria-label="按优先级排列的目标关系"></ol>
+                <div id="empty" class="empty" hidden>无规则 · 不选取目标</div>
+                <div class="table-foot"><span>首条命中</span><span>未命中：未知</span></div>
+            </section>
+            <section class="inspector" id="inspector" aria-labelledby="inspector-title">
+                <header class="section-bar inspector-bar">
+                    <h2 id="inspector-title">规则 01</h2>
+                    <div class="row-actions" id="row-actions">
+                        <button id="up" type="button" class="button icon-button" title="上移" aria-label="上移"><svg class="icon" aria-hidden="true"><use href="#arrow-up"/></svg></button>
+                        <button id="down" type="button" class="button icon-button" title="下移" aria-label="下移"><svg class="icon" aria-hidden="true"><use href="#arrow-down"/></svg></button>
+                        <button id="remove" type="button" class="button icon-button" title="删除规则" aria-label="删除规则"><svg class="icon" aria-hidden="true"><use href="#trash-2"/></svg></button>
+                    </div>
+                    <button id="back" type="button" class="button icon-button" title="返回规则" aria-label="返回规则" hidden><svg class="icon" aria-hidden="true"><use href="#arrow-left"/></svg></button>
+                </header>
+                <div id="editor" class="editor">
+                    <div class="field">
+                        <label for="type">匹配类型</label><select id="type"></select>
+                    </div>
+                    <div id="parameter" class="field">
+                        <label for="choose">匹配对象</label>
+                        <button id="choose" type="button" class="button choose"><span id="value"></span><svg class="icon" aria-hidden="true"><use href="#chevron-right"/></svg></button>
+                    </div>
+                    <div class="field">
+                        <label for="relation">命中关系</label>
+                        <div class="relation-field"><span class="swatch" id="relation-swatch" aria-hidden="true"></span><select id="relation"></select></div>
+                    </div>
+                </div>
+                <div class="candidate-panel" id="picker" hidden>
+                    <label class="search" for="query"><svg class="icon" aria-hidden="true"><use href="#search"/></svg><input id="query" type="search" autocomplete="off" placeholder="搜索名称" aria-label="搜索候选"></label>
+                    <div id="candidates" class="candidates" aria-label="匹配对象候选"></div>
+                    <div id="candidate-count" class="candidate-count" aria-live="polite"></div>
+                </div>
+            </section>
+        </div>
+
+        <footer class="hud-footer">
+            <div class="footer-actions">
+                <div class="secondary-actions">
+                    <button id="restore" type="button" class="button" title="恢复内容包默认"><svg class="icon" aria-hidden="true"><use href="#rotate-ccw"/></svg>恢复默认</button>
+                    <button id="clear" type="button" class="button">清空规则</button>
+                </div>
+                <div class="commit-actions">
+                    <button id="cancel" type="button" class="button">取消修改</button>
+                    <button id="apply" type="button" class="button primary"><svg class="icon" aria-hidden="true"><use href="#check"/></svg>应用</button>
+                </div>
+            </div>
+            <div id="status" class="status" role="status"></div>
+        </footer>
+    </main>
+</body>
+</html>

@@ -2,6 +2,7 @@
   "machine_max.series.mute_7": "MUTE-7",
   "mute_steel.mute_7_hull": "Mute 7 Hull",
   "subsystem.mute_steel.ai_core": "AI Core",
+  "interact.mute_steel.ai_maintenance": "AI Maintenance Port",
   "connector.mute_steel.hull_right_armor_mount": "Hull Right Armor Mount",
   "connector.mute_steel.hull_left_armor_mount": "Hull Left Armor Mount",
   "mute_steel.mute_7_wheel": "Mute 7 Wheel",

@@ -6,6 +6,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPort;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
@@ -48,6 +49,25 @@ public final class InteractBoxGameTest {
     private static final String GUNNER = "subsystem.machine_max.gunner_seat";
 
     private InteractBoxGameTest() {
+    }
+
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
+    public static void mute7MaintenancePortWorksWithAiSwitchedOff(GameTestHelper helper) {
+        var hull = createPart(helper, "mute_steel:mute_7_hull");
+        var vehicle = new VehicleCore(helper.getLevel(), hull);
+        try {
+            vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
+            var port = findBox(helper, hull, "interact.mute_steel.ai_maintenance");
+            helper.assertTrue(port.interactMode == InteractBox.InteractMode.ACCURATE, "维护口必须用精确交互");
+            var targets = port.getInteractTargets();
+            helper.assertTrue(targets.size() == 1 && targets.getFirst() instanceof BasicAiSubsystem
+                    && targets.getFirst().getName().equals("subsystem.mute_steel.ai_core"), "维护口仅接车体上的 AI");
+            targets.getFirst().setActive(false);
+            helper.assertTrue(port.canInteract(), "关闭 AI 不应关闭维护口");
+            helper.succeed();
+        } finally {
+            vehicle.onRemoveFromLevel();
+        }
     }
 
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)

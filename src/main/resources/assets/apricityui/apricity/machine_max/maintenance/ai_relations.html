@@ -1,0 +1,61 @@
+<meta name="aui-viewport" content="mode=gui">
+<link rel="stylesheet" href="ai_relations.css">
+<body>
+  <div class="maintenance">
+    <header class="heading">
+      <span id="title"></span>
+    </header>
+    <div class="workbench">
+      <div class="rules">
+        <div class="columns">
+          <span class="order" id="order"></span>
+          <span class="condition" id="condition"></span>
+          <span class="relation" id="relation"></span>
+        </div>
+        <div id="rows" class="rows"></div>
+        <div id="empty" class="notice"></div>
+      </div>
+      <div id="inspector" class="inspector">
+        <div class="inspect-heading">
+          <span id="inspector_title" class="inspect-title"></span>
+          <button id="back" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7 M19 12H5"/></svg></button>
+          <div id="row_actions" class="row-actions">
+            <button id="up" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7 M12 19V5"/></svg></button>
+            <button id="down" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14 M19 12l-7 7-7-7"/></svg></button>
+            <button id="remove" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2 M10 11v6 M14 11v6"/></svg></button>
+          </div>
+        </div>
+        <div id="editor">
+          <div id="type_label" class="field-label"></div>
+          <select id="type"></select>
+          <div id="relation_label" class="field-label"></div>
+          <select id="relation_select"></select>
+          <div id="parameter">
+            <div id="object_label" class="field-label"></div>
+            <button id="choose" class="choose"><span id="value" class="chosen"></span><span class="chevron">&#x203A;</span></button>
+          </div>
+        </div>
+        <div id="picker">
+          <input id="search" type="text" autocomplete="off">
+          <div id="choices" class="choices"></div>
+          <div id="candidate_count" class="notice"></div>
+        </div>
+      </div>
+    </div>
+    <footer class="footer">
+      <div id="status" class="status"></div>
+      <div class="footer-bar">
+        <div class="rule-tools">
+          <span id="first_match" class="match-summary"></span>
+          <button id="add" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14 M12 5v14"/></svg></button>
+        </div>
+        <div class="footer-actions">
+          <button id="restore"></button>
+          <button id="clear"></button>
+          <button id="cancel"></button>
+          <button id="apply" class="apply"></button>
+        </div>
+      </div>
+    </footer>
+  </div>
+</body>

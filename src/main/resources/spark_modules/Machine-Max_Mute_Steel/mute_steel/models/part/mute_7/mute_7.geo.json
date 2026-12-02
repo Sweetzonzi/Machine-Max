@@ -1740,6 +1740,18 @@
 					]
 				},
 				{
+					"name": "AiMaintenanceHitBox",
+					"parent": "HullHitBoxes",
+					"pivot": [0.00144, 15.31251, 0.8493],
+					"cubes": [
+						{
+							"origin": [-5.49856, 12.81251, -4.6507],
+							"size": [11, 5, 11],
+							"uv": {}
+						}
+					]
+				},
+				{
 					"name": "Turret",
 					"parent": "AllHull",
 					"pivot": [0.0091, 15.31251, 1.8256],

@@ -630,6 +630,49 @@ public final class BasicAiGameTest {
         }
     }
 
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void instanceOverrideClearsAimAndSurvivesSaveLoad(GameTestHelper helper) {
+        registerProbeDefinitions();
+        var hostile = orient("""
+                [{"type":"entity_type","relation":"hostile","id":"minecraft:skeleton"}]
+                """);
+        var attr = withRules(PROBE_DEFINITION, hostile);
+        var fixture = createFixture(helper, attr, attr);
+        var ai = fixture.ai();
+        var other = fixture.secondary();
+        var origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        var target = addMob(helper, EntityType.SKELETON, origin.add(6, 0, 0));
+        target.setNoAi(true);
+        try {
+            ai.onTick();
+            assertAim(helper, fixture.weapon(), ai, target, true, "继承规则应照常选敌");
+
+            var empty = orient("[]");
+            ai.applyRelationsOverride(empty);
+            helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, ai) == EmptySignal.INSTANCE,
+                    "提交当下即撤销旧瞄准与开火，不等下次扫描");
+            var saved = ai.saveData(new net.minecraft.nbt.CompoundTag());
+            ai.applyRelationsOverride(BasicAiSubsystemAttr.AiOrient.EMPTY);
+            ai.loadData(saved);
+            helper.assertTrue(ai.getRelationsOverride().equals(empty), "显式空表重载后仍是覆盖");
+            ai.onTick();
+            assertNoAim(helper, fixture.weapon(), ai, "空表重载后不应选敌");
+            other.onTick();
+            assertAim(helper, fixture.weapon(), other, target, true, "另一台同型号 AI 不受覆盖影响");
+
+            ai.applyRelationsOverride(BasicAiSubsystemAttr.AiOrient.EMPTY);
+            helper.assertTrue(!ai.saveData(saved).contains("target_relations_override"), "恢复默认不存覆盖");
+            ai.onTick();
+            assertAim(helper, fixture.weapon(), ai, target, true, "恢复默认后重新选中敌对目标");
+            helper.succeed();
+        } finally {
+            target.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
     /**
      * 在服务端主线程验证：目标换队后下一次 AI tick 立即弃用它；没有替补时撤销本台 AI 的输出。
      * <p>
