@@ -76,6 +76,12 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
     public final SignalPort signalPort;//连接点资源/信号传输端口
     public final MechPowerPort mechanicalEnergyPort;//连接点机械能传输端口
     protected static final EntityDataAccessor<Float> DATA_INTEGRITY_ID = SynchedEntityData.defineId(AbstractConnector.class, EntityDataSerializers.FLOAT);
+    /**
+     * 持久化的结构完整度比例键，取值 {@code [0, 1]}。
+     * <p>公开给结构生成的磨损写入方复用：写连接点状态时必须与 {@link #saveData} 用同一个键，
+     * 否则载入时按缺失处理、直接回到满完整度。
+     */
+    public static final String TAG_INTEGRITY_RATIO = "integrity_ratio";
     protected final SynchedEntityData synchedData;
     @Setter
     public volatile AbstractConnector attachedConnector;//与本连接点对接的连接点
@@ -722,14 +728,14 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
 
     public void loadData(CompoundTag data) {
         //加载连接点完整度（按比例持久化；旧数据缺失该键时视为满完整度）
-        float ratio = data.contains("integrity_ratio") ? data.getFloat("integrity_ratio") : 1f;
+        float ratio = data.contains(TAG_INTEGRITY_RATIO) ? data.getFloat(TAG_INTEGRITY_RATIO) : 1f;
         setIntegrityInternal(Math.clamp(ratio, 0f, 1f) * getBasicIntegrity());
     }
 
     public CompoundTag saveData(CompoundTag data) {
         //保存连接点完整度比例，避免内容包调整完整度上限后存档数值失真
         float basicIntegrity = getBasicIntegrity();
-        data.putFloat("integrity_ratio", basicIntegrity > 0f
+        data.putFloat(TAG_INTEGRITY_RATIO, basicIntegrity > 0f
                 ? Math.clamp(getIntegrity() / basicIntegrity, 0f, 1f)
                 : 1f);
         return data;

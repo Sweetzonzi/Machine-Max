@@ -54,8 +54,10 @@ public class MMServerConfig {
                 .define("ignore_assembly_tag_requirements", false);
 
         PART_FULL_WEATHERING_TICKS = builder
-                .comment("每个部件从全新状态达到最大老化程度所需的服务端 tick 数。默认值：2000（100 秒）。")
-                .defineInRange("part_full_weathering_ticks", 2000, 1, 1_000_000);
+                .comment("每个部件从全新状态达到最大老化程度所需的服务端 tick 数。默认值：168000（7 游戏日）。",
+                        "单位是加载时长而不是世界时间：无人加载的区块不老化，7 游戏日指该车被加载累计 2 小时 20 分。",
+                        "16 个可见档位各占 10500 tick，即 8 分 45 秒。")
+                .defineInRange("part_full_weathering_ticks", 168000, 1, 1_000_000);
 
         SUBPART_DESTROY_TICKS_PER_DURABILITY = builder
                 .comment("Destroy timer ticks per 1 max durability point for destroyed sub-parts.")

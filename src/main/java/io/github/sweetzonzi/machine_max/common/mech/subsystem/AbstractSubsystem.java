@@ -90,6 +90,12 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     protected static final String TAG_DESTROYED = "destroyed";
     /** 持久化的主动开关状态；与受宿主、摧毁状态影响的 {@link #isActive()} 区分。 */
     protected static final String TAG_ACTIVE = "active";
+    /**
+     * 持久化的耐久比例键，取值 {@code [0, 1]}。
+     * <p>公开给结构生成的磨损写入方复用：写子系统状态时必须与 {@link #saveData} 用同一个键，
+     * 否则载入时按缺失处理、直接回到满耐久。
+     */
+    public static final String TAG_DURABILITY_RATIO = "durability_ratio";
 
     /** 当前子系统为其宿主贡献的额外质量（kg），由子类通过 setExtraMass 管理 */
     private float extraMass = 0f;
@@ -715,7 +721,7 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
         // 旧存档没有主动开关字段时沿用构造默认值：启用。
         synchedData.set(DATA_ACTIVE_ID, data.contains(TAG_ACTIVE) ? data.getBoolean(TAG_ACTIVE) : true);
         //加载子系统耐久度（按比例持久化；旧数据缺失该键时视为满耐久）
-        float ratio = data.contains("durability_ratio") ? data.getFloat("durability_ratio") : 1f;
+        float ratio = data.contains(TAG_DURABILITY_RATIO) ? data.getFloat(TAG_DURABILITY_RATIO) : 1f;
         if (!Float.isFinite(ratio)) {
             MachineMax.LOGGER.warn("子系统 '{}' 的存档耐久比例不是有限数（{}），按满耐久载入", getName(), ratio);
             ratio = 1f;
@@ -742,7 +748,7 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     public CompoundTag saveData(CompoundTag data) {
         //保存子系统耐久度比例，避免内容包调整耐久上限后存档数值失真
         float maxDurability = getMaxDurability();
-        data.putFloat("durability_ratio", maxDurability > 0f
+        data.putFloat(TAG_DURABILITY_RATIO, maxDurability > 0f
                 ? Math.clamp(getDurability() / maxDurability, 0f, 1f)
                 : 1f);
         data.putBoolean(TAG_ACTIVE, isActivationRequested());

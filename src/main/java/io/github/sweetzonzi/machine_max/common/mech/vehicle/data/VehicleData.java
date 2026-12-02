@@ -17,16 +17,25 @@ import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.util.SparkMathKt;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.SubPartAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLinkData;
+import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe;
+import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.util.data.PosRotVelVel;
 import lombok.Getter;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -453,6 +462,143 @@ public class VehicleData {
                 .toList();
         return new VehicleData(rebased.name, rebased.uuid, rebased.pos, rebased.min, rebased.max,
                 1f, rebased.parts, rebased.connections, plannedTracks, rebased.meta);
+    }
+
+    /**
+     * 按结构车位声明的磨损区间抽样，返回写入抽样结果的新实例（主线程）。
+     *
+     * <p>纯数据变换：源实例与 {@code parts} 里的任何 DTO、NBT 标签都不被修改，抽样结果全部落在
+     * 新对象上。调用方因此可以把模板实例（{@code MMDynamicRes.TEMPLATES} 里那一份，同时被
+     * 创造栏预览、蓝图库与之后的每一次生成共享）当作只读输入。</p>
+     *
+     * <p>抽样分两层：耐久与侵蚀各在车辆级抽一次，之后逐零件在车辆级取值附近抖动并夹回作者
+     * 给的区间。零件迭代序取 {@link #parts} 的键序，也就是模板的 {@code part_order}，因此同一份
+     * 输入配同一个 {@code random} 逐字段可重放。区间、抖动幅度与两条轴的独立抽样见
+     * {@link WearSpec}。</p>
+     *
+     * <p>写入的字段：子零件耐久比例、共享耐久比例、陈旧度、组装进度、材料供给进度、子系统的
+     * {@code durability_ratio}、连接点的 {@code integrity_ratio}，以及整车 {@code hp_ratio}。
+     * {@code destroyed} / {@code destroy_time} / {@code assembling} / {@code texture_name} /
+     * {@code track_links} 保持模板值——摧毁状态与零部件自己的耐久无关，骨架形态是模板内容。</p>
+     *
+     * <p>省掉某一轴时该轴整体保持模板值，且不消耗随机数：只声明 {@code staleness} 的车位不会
+     * 因为多写一条区间而改变耐久。</p>
+     *
+     * @param level  用于查零件手动组装清单（决定材料档位）的维度，配方索引须已就绪
+     * @param spec   该车位的磨损区间，至少一条轴非空
+     * @param random 抽样源，由调用方按世界种子、车位坐标与模板 id 派生以保证失败重试可重放
+     * @return 写入抽样结果的新实例，零件安装序与源一致
+     */
+    public VehicleData withWear(Level level, WearSpec spec, RandomSource random) {
+        Optional<WearSpec.Range> durabilityRange = spec.durability();
+        Optional<WearSpec.Range> stalenessRange = spec.staleness();
+        // 车辆级抽样顺序是契约：先耐久、后侵蚀，各一次；未声明的轴不消耗随机数。
+        float vehicleDurability = 0f;
+        if (durabilityRange.isPresent()) vehicleDurability = durabilityRange.get().sample(random);
+        float vehicleStaleness = 0f;
+        if (stalenessRange.isPresent()) vehicleStaleness = stalenessRange.get().sample(random);
+
+        Map<String, RegularPartData> wornParts = LinkedHashMap.newLinkedHashMap(parts.size());
+        for (Map.Entry<String, RegularPartData> entry : parts.entrySet()) {
+            RegularPartData part = entry.getValue();
+            // 逐件抖动顺序同样是契约：先耐久、后侵蚀。
+            float partDurability = durabilityRange.isPresent()
+                    ? durabilityRange.get().jitter(vehicleDurability, random)
+                    : part.sharedDurabilityRatio;
+            float partStaleness = stalenessRange.isPresent()
+                    ? stalenessRange.get().jitter(vehicleStaleness, random)
+                    : part.staleness;
+            wornParts.put(entry.getKey(), wearPart(level, part, partDurability, partStaleness,
+                    durabilityRange.isPresent()));
+        }
+        return new VehicleData(name, uuid, pos, min, max,
+                durabilityRange.isPresent() ? vehicleDurability : hpRatio,
+                wornParts, connections, trackLinks, meta);
+    }
+
+    /**
+     * 把一件零件的抽样结果写进新的 {@link RegularPartData}。
+     *
+     * @param level          用于查手动组装清单的维度
+     * @param part           源零件数据，只读
+     * @param durability     件级耐久比例，落在该车位声明的耐久区间内
+     * @param staleness      件级陈旧度，落在该车位声明的侵蚀区间内
+     * @param wearDurability {@code false} 表示耐久轴未声明，耐久相关字段整体保持模板值
+     * @return 写入结果的新零件数据；子零件映射与其中的标签都已重建
+     */
+    private static RegularPartData wearPart(Level level, RegularPartData part, float durability,
+                                            float staleness, boolean wearDurability) {
+        float assemblingProgress = part.assemblingProgress;
+        int materialProgress = part.materialAssemblingProgress;
+        Map<String, SubPartData> subParts = part.subParts;
+        if (wearDurability) {
+            int totalMaterials = manualMaterialCount(level, part.registryKey);
+            if (totalMaterials > 0) {
+                // 材料档位是耐久的下取整，组装进度由档位给出：与运行期敲到同一耐久比例的账一致
+                materialProgress = RegularPart.getMaterialTierByDurabilityRatio(durability, totalMaterials);
+                assemblingProgress = (float) materialProgress / totalMaterials;
+            } else {
+                // 没有手动组装清单时进度直接跟随耐久比例，与运行期换算一致；材料进度无意义，保留模板值
+                assemblingProgress = durability;
+            }
+            subParts = wearSubParts(part.subParts, durability);
+        }
+        return new RegularPartData(part.registryKey, part.name, part.uuid, part.variant,
+                assemblingProgress, wearDurability ? durability : part.sharedDurabilityRatio,
+                materialProgress, part.assembling, part.destroyed, part.destroyTime,
+                part.textureName, subParts, staleness);
+    }
+
+    /**
+     * 查零件型号的手动组装清单材料条数。
+     *
+     * @param level       用于区分客户端 / 服务端配方索引的维度
+     * @param registryKey 零件型号注册名
+     * @return 材料条数；该型号没有配方或索引未就绪时为 {@code 0}
+     */
+    private static int manualMaterialCount(Level level, ResourceLocation registryKey) {
+        RecipeHolder<PartFabricatingRecipe> holder = MMDynamicRes.getPartRecipe(level, registryKey);
+        return holder == null ? 0 : holder.value().getManualAssembleIngredientList().size();
+    }
+
+    /**
+     * 重建子零件映射：耐久比例改成件级抽样值，连接点与子系统的标签各复制一份后覆写比例。
+     *
+     * <p>标签必须复制。{@link SubPartData} 里的映射表虽然可以另建，标签对象本身仍与模板共享
+     * 引用，就地 {@code putFloat} 会改到 {@code MMDynamicRes.TEMPLATES} 里那一份，污染预览、
+     * 蓝图库与之后的每一次生成。</p>
+     *
+     * @param source     源子零件映射，只读
+     * @param durability 件级耐久比例
+     * @return 新映射，键序与源一致
+     */
+    private static Map<String, SubPartData> wearSubParts(Map<String, SubPartData> source, float durability) {
+        Map<String, SubPartData> worn = LinkedHashMap.newLinkedHashMap(source.size());
+        for (Map.Entry<String, SubPartData> entry : source.entrySet()) {
+            SubPartData sub = entry.getValue();
+            worn.put(entry.getKey(), new SubPartData(sub.id, durability, sub.posRotVelVel,
+                    withRatio(sub.connectorData, AbstractConnector.TAG_INTEGRITY_RATIO, durability),
+                    withRatio(sub.subsystemData, AbstractSubsystem.TAG_DURABILITY_RATIO, durability)));
+        }
+        return worn;
+    }
+
+    /**
+     * 复制一份标签映射并把比例写进每个标签。
+     *
+     * @param source 源映射，只读
+     * @param key    比例在标签里的键名
+     * @param ratio  写入的比例
+     * @return 新映射，键序与源一致
+     */
+    private static Map<String, CompoundTag> withRatio(Map<String, CompoundTag> source, String key, float ratio) {
+        Map<String, CompoundTag> rewritten = LinkedHashMap.newLinkedHashMap(source.size());
+        for (Map.Entry<String, CompoundTag> entry : source.entrySet()) {
+            CompoundTag copy = entry.getValue().copy();
+            copy.putFloat(key, ratio);
+            rewritten.put(entry.getKey(), copy);
+        }
+        return rewritten;
     }
 
     /**

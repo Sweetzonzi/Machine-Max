@@ -505,8 +505,15 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     /**
      * 将耐久比例换算为可保留的材料档位。
      * <p>零耐久归零；正耐久取向下取整后再加一项并限制到材料总数，避免恰在材料边界时过早扣去下一档。</p>
+     * <p>这是耐久到材料档位的唯一换算：运行期由 {@link #recomputeAssemblyFromDurability()} 调用，
+     * 结构生成期由 {@link io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData#withWear}
+     * 调用。两处共用同一份公式，"生成出来的残骸"与"被玩家打到同一耐久比例的车"才逐字段一致。</p>
+     *
+     * @param ratio          耐久比例，有效区间 {@code [0, 1]}，超出部分按端点夹取
+     * @param totalMaterials 该零件手动组装清单的材料条数；非正数表示没有配方
+     * @return 可保留的材料项数，落在 {@code [0, totalMaterials]}；无配方时为 {@code 0}
      */
-    private static int getMaterialTierByDurabilityRatio(float ratio, int totalMaterials) {
+    public static int getMaterialTierByDurabilityRatio(float ratio, int totalMaterials) {
         if (totalMaterials <= 0) return 0;
         if (ratio <= 0f) return 0;
         return Math.min(totalMaterials, (int) Math.floor(Math.clamp(ratio, 0f, 1f) * totalMaterials) + 1);

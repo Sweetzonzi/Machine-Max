@@ -2009,8 +2009,8 @@ public enum MMLanguageRegistry {
             en_us, "Part Full Weathering Time (Ticks)"
     )),
     CONFIGURATION_PART_FULL_WEATHERING_TICKS_TOOLTIP("machine_max.configuration.part_full_weathering_ticks.tooltip", ImmutableMap.of(
-            zh_cn, "部件从全新状态达到最大老化程度所需的服务端Tick数。默认值：2000（100秒）。范围：1 ~ 1000000",
-            en_us, "Server ticks required for a part to reach full weathering from new. Default: 2000 (100 seconds). Range: 1 ~ 1000000"
+            zh_cn, "部件从全新状态达到最大老化程度所需的服务端Tick数。默认值：168000（7游戏日，即加载累计2小时20分）。范围：1 ~ 1000000",
+            en_us, "Server ticks required for a part to reach full weathering from new. Default: 168000 (7 in-game days, i.e. 2h 20m of loaded time). Range: 1 ~ 1000000"
     )),
     CONFIGURATION_SUBPART_DESTROY_TICKS_PER_DURABILITY("machine_max.configuration.subpart_destroy_ticks_per_durability", ImmutableMap.of(
             zh_cn, "零件销毁每耐久Tick",

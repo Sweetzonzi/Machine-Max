@@ -5,6 +5,7 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.WearSpec;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -26,6 +27,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /** 结构放置时仅记录车位，不在区块生成线程创建载具。 */
@@ -40,11 +42,20 @@ public final class VehicleSpawnProcessor extends StructureProcessor {
         return DataResult.success(new BlockPos(values.get(0).intValue(), values.get(1).intValue(), values.get(2).intValue()));
     }, offset -> List.of((double) offset.getX(), (double) offset.getY(), (double) offset.getZ()));
 
-    private record Spawn(ResourceLocation template, BlockPos offset, double yaw) {
+    /**
+     * 单个车位项。
+     *
+     * @param template 载具模板 id
+     * @param offset   车位相对模板原点的方块偏移
+     * @param yaw      相对模板朝向的水平旋转，单位度
+     * @param wear     磨损抽样区间；空表示按模板原样生成
+     */
+    private record Spawn(ResourceLocation template, BlockPos offset, double yaw, Optional<WearSpec> wear) {
         private static final Codec<Spawn> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 ResourceLocation.CODEC.fieldOf("template").forGetter(Spawn::template),
                 OFFSET_CODEC.fieldOf("offset").forGetter(Spawn::offset),
-                FINITE_YAW.fieldOf("yaw").forGetter(Spawn::yaw)
+                FINITE_YAW.fieldOf("yaw").forGetter(Spawn::yaw),
+                WearSpec.CODEC.optionalFieldOf("wear").forGetter(Spawn::wear)
         ).apply(instance, Spawn::new));
     }
 
@@ -127,7 +138,7 @@ public final class VehicleSpawnProcessor extends StructureProcessor {
             if (center != null && !new ChunkPos(position).equals(center)) continue;
             if (settings.getBoundingBox() != null && !settings.getBoundingBox().isInside(position)) continue;
             double yaw = (spawn.yaw() % 360 + rotationYaw + 360) % 360;
-            pending.putIfAbsent(position, new PendingVehicleSpawn(spawn.template(), position, yaw));
+            pending.putIfAbsent(position, new PendingVehicleSpawn(spawn.template(), position, yaw, spawn.wear()));
         }
     }
 }

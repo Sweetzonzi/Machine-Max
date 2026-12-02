@@ -9,6 +9,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehiclePlacementServ
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -63,8 +64,13 @@ public final class StructureVehiclePlacement {
 
     /**
      * 按世界车位和朝向强制放置载具，并沿用载具自身的地形等待机制。
+     *
+     * <p>车位声明了 {@code wear} 时先抽样出本车位的载具数据副本，再交给放置服务；没有声明时
+     * 直接用模板实例。抽样只发生在这里——放置服务同时服务玩家蓝图、装配体物品与
+     * {@code /mm vehicle summon}，把策略放进去等于给所有路径加磨损。</p>
+     *
      * @param level 可登记载具的服务端维度
-     * @param spawn 模板、世界方块坐标和世界 yaw
+     * @param spawn 模板、世界方块坐标、世界 yaw 与可选磨损区间
      * @return 已登记或模板不存在时为 {@code true}；可重试的放置失败为 {@code false}
      */
     static boolean place(ServerLevel level, PendingVehicleSpawn spawn) {
@@ -75,7 +81,10 @@ public final class StructureVehiclePlacement {
             return true;
         }
         try {
-            var placement = new VehiclePlacementService(level, template);
+            var data = spawn.wear()
+                    .map(spec -> template.withWear(level, spec, wearRandom(level, spawn)))
+                    .orElse(template);
+            var placement = new VehiclePlacementService(level, data);
             var rotation = new Quaternion().fromAngleNormalAxis((float) Math.toRadians(-spawn.yaw()), Vector3f.UNIT_Y);
             if (placement.instantiateAndAdd(PartRestoreMode.FULL_STATE,
                     Vec3.atBottomCenterOf(spawn.position()), rotation, true) != null) return true;
@@ -86,5 +95,23 @@ public final class StructureVehiclePlacement {
                     level.dimension().location(), spawn.position(), spawn.template(), e);
         }
         return false;
+    }
+
+    /**
+     * 按车位派生抽样源：世界种子、车位坐标与模板 id 三者异或。
+     *
+     * <p>只用这三个值，不引入进程级随机数，也不读配置。放置失败时请求留在待办里等下次加载
+     * 再试，同一个车位必须每次都抽到同一辆车，否则重试次数会改变遗迹的样子。三个来源各有
+     * 分工：世界种子区分存档，坐标区分同一世界的不同遗迹，模板 id 让同一坐标的两种车互不
+     * 干扰；{@code String#hashCode} 只依赖字符内容，跨 JVM 稳定。</p>
+     *
+     * @param level 车位所在的服务端维度
+     * @param spawn 车位
+     * @return 该车位专用的确定性随机源
+     */
+    private static RandomSource wearRandom(ServerLevel level, PendingVehicleSpawn spawn) {
+        return RandomSource.create(level.getSeed()
+                ^ spawn.position().asLong()
+                ^ spawn.template().toString().hashCode());
     }
 }
