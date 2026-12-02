@@ -136,8 +136,8 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
 
 字段分两处：
 
-- **型号（静态属性）**：按环节分块，块内是能力配置。只建已经有真实旋钮的块；原型阶段只有 `observe`、`decide.engage_range` 与 `decide.fire_allocation`，其余行为先硬编码。
-- **安装（动态属性）**：输出按信号族平铺成 `<族>_outputs` 字段——本版只有 `aim_outputs`，驾驶族落地时用 `move_outputs`，常规输入族落地时用 `regular_outputs`。每个字段的值直接是「频道 → 目标地址列表」的表，与其它子系统的 `control_outputs`、`rotation_outputs` 同一构形；分类维度是信号族而不是 OODA 环节。接线是物理的，不是认知环节；同一份信号族表由该实例启用的能力消费。判别配置也放在安装侧：`orient.target_relations` 给这台 AI 一张有序的目标关系表，型号不参与，因此同一型号的两台 AI 可以给同一个目标判出不同关系。
+- **型号（静态属性）**：按环节分块，块内是能力配置。只建已经有真实旋钮的块；当前有 `observe`、`decide.engage_range`、`decide.fire_allocation` 与 `orient.target_relations`，其余行为先硬编码。目标关系表给型号一张有序的判别表，同一型号的所有实例共享它。
+- **安装（动态属性）**：输出按信号族平铺成 `<族>_outputs` 字段——本版只有 `aim_outputs`，驾驶族落地时用 `move_outputs`，常规输入族落地时用 `regular_outputs`。每个字段的值直接是「频道 → 目标地址列表」的表，与其它子系统的 `control_outputs`、`rotation_outputs` 同一构形；分类维度是信号族而不是 OODA 环节。接线是物理的，不是认知环节；同一份信号族表由该实例启用的能力消费。安装项只选型号与接线；判别规则由型号声明。
 
 现有能力与归属：
 
@@ -145,7 +145,7 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
 | --- | --- | --- | --- |
 | 观察 | 感知源选择、观测门限 | 内置实体扫描、球形距离、方块视线；同维度与隐身过滤硬编码 | `observe.scan_range`、`observe.scan_interval_ticks` |
 | 观察 | 传感器、视场、夜视、Reading | 未实现 | 将来 `observe.sensor` 等 |
-| 判别 | 目标类别、IFF、可攻击性过滤 | 全部 `LivingEntity`；隐身／旁观过滤；安装侧 `orient.target_relations` 按队伍、实体类型、类型标签、任意活物或原版敌意分类（`Enemy` / `NeutralMob` / 其余）有序判别，没有规则表时一律按敌对；创造模式玩家在两种情形下都另受运行期调试开关约束（开关关闭时收敛为中立） | 安装侧 `orient.target_relations`（格式见 [目标关系配置实施计划](../已实现/AI系统-basic_ai目标关系配置实施计划.md)）；将来 `orient.identification` |
+| 判别 | 目标类别、IFF、可攻击性过滤 | 全部 `LivingEntity`；隐身／旁观过滤；型号的 `orient.target_relations` 按队伍、实体类型、类型标签、任意活物或原版敌意分类（`Enemy` / `NeutralMob` / 其余）有序判别，没有规则表时一律按敌对；创造模式玩家在两种情形下都另受运行期调试开关约束（开关关闭时收敛为中立）；实例可以在运行期覆盖型号表并单独存档 | 型号 `orient.target_relations`（格式见 [目标关系配置实施计划](../已实现/AI系统-basic_ai目标关系配置实施计划.md)）；将来 `orient.identification` |
 | 决策 | 目标优先级 | 最近可见、保持到失效、失效重选，硬编码 | 将来 `decide.target_priority` |
 | 决策 | 交战条件（开火距离门） | 扫描半径内保持跟瞄，进到交战距离内才请求开火；门外扳机位为假、瞄准点照发 | `decide.engage_range`；三把距离的分工见 §7.4 |
 | 决策 | 火力分配（弹药、模式、发数） | 只有点射模式 | `decide.fire_allocation.burst_ticks`、`decide.fire_allocation.burst_pause_ticks`；弹药与发数见 §7.3 |
@@ -155,9 +155,9 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
 | 行动 | 开火执行 | 由点射节奏给出扳机位 | 将来 `act.fire` |
 | 行动 | 行驶执行 | 未实现 | 将来 `act.move` |
 
-只暴露有消费方的旋钮：`observe` 的两个字段、`decide.engage_range`、`decide.fire_allocation` 的两个字段，以及安装侧的 `orient.target_relations` 是内容作者当前真正会调的；其余行为保持硬编码，等出现第二个真实取值再升级成字段。能力块之间要有依赖校验（例如启用火力分配却没有瞄准能力、启用协同却没有数据面），用 `checkContent` 或解码期校验拦成内容错误，避免“配了但永远不执行”的死配置。交战距离同样受这条约束：解码期要求它不大于扫描半径，否则那一段区间里永远不会有目标。
+只暴露有消费方的旋钮：`observe` 的两个字段、`decide.engage_range`、`decide.fire_allocation` 的两个字段，以及型号侧的 `orient.target_relations` 是内容作者当前真正会调的；其余行为保持硬编码，等出现第二个真实取值再升级成字段。能力块之间要有依赖校验（例如启用火力分配却没有瞄准能力、启用协同却没有数据面），用 `checkContent` 或解码期校验拦成内容错误，避免“配了但永远不执行”的死配置。交战距离同样受这条约束：解码期要求它不大于扫描半径，否则那一段区间里永远不会有目标。
 
-字段形状（目标设计）：
+字段形状（当前实现）：
 
 ```jsonc
 // 型号（静态）
@@ -175,6 +175,12 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
       "burst_ticks": 13,
       "burst_pause_ticks": 30
     }
+  },
+  "orient": {
+    "target_relations": [
+      { "type": "team", "relation": "friendly", "name": "blue" },
+      { "type": "team", "relation": "hostile", "name": "red" }
+    ]
   }
 }
 ```
@@ -184,19 +190,13 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
 {
   "type": "machine_max:basic_ai",
   "definition": "machine_max:basic_ai_gunner",
-  "orient": {
-    "target_relations": [
-      { "type": "team", "relation": "friendly", "name": "blue" },
-      { "type": "team", "relation": "hostile", "name": "red" }
-    ]
-  },
   "aim_outputs": {
     "crew_gunner_control": ["connector.machine_max.hull_turret_axis"]
   }
 }
 ```
 
-上两段的字段形状即当前实现：型号用 `observe` / `decide.engage_range` / `decide.fire_allocation`，安装用 `orient.target_relations` 与 `aim_outputs`。`decide` 整块可缺省，此时发现即可开火且持续射击；`engage_range` 自身缺省（或写 0）时等于 `observe.scan_range`。`orient` 整块可缺省，缺省即旧 PvE 判别；写了 `target_relations` 就按数组顺序逐条匹配、第一条命中即决定关系，未命中按未知处理，空数组表示不选择任何目标。每条规则是一个平铺对象：`type` 决定按哪一项匹配，`relation` 给出命中后的关系，该类型自己的参数写在同一层。`type` 取 `team`（`name`）、`entity_type`（`id`）、`entity_type_tag`（`id`）、`any`（无参数）或 `hostility`（`value` 取 `enemy` / `neutral` / `passive`，按原版 `Enemy` 与 `NeutralMob` 代码标记分类），与伤害修改器的条件对象同一种判别写法。要「打所有怪、不碰被动生物」，把 `{ "type": "hostility", "relation": "unknown", "value": "passive" }` 写在 `{ "type": "any", "relation": "hostile" }` 前面即可。
+上两段的字段形状即当前实现：型号用 `observe` / `decide.engage_range` / `decide.fire_allocation` / `orient.target_relations`，安装只用 `aim_outputs` 接线。`decide` 整块可缺省，此时发现即可开火且持续射击；`engage_range` 自身缺省（或写 0）时等于 `observe.scan_range`。`orient` 整块可缺省，缺省即旧 PvE 判别；写了 `target_relations` 就按数组顺序逐条匹配、第一条命中即决定关系，未命中按未知处理，空数组表示不选择任何目标。每条规则是一个平铺对象：`type` 决定按哪一项匹配，`relation` 给出命中后的关系，该类型自己的参数写在同一层。`type` 取 `team`（`name`）、`entity_type`（`id`）、`entity_type_tag`（`id`）、`any`（无参数）或 `hostility`（`value` 取 `enemy` / `neutral` / `passive`，按原版 `Enemy` 与 `NeutralMob` 代码标记分类），与伤害修改器的条件对象同一种判别写法。要「打所有怪、不碰被动生物」，把 `{ "type": "hostility", "relation": "unknown", "value": "passive" }` 写在 `{ "type": "any", "relation": "hostile" }` 前面即可。
 
 ## 七、交战策略与火控
 
@@ -326,3 +326,4 @@ AI 作为载具上的子系统运行，可以通过抽象的可控制子系统/�
 | v4 | 2026-12-01 | 第二版落地：`basic_ai` 类型、`observe` / `decide.fire_allocation` 分块与 `outputs.aim` 接线进入代码，§6.3 的字段形状由目标设计改为对当前实现的陈述；提前量档位与火控交接仍属目标设计。 |
 | v5 | 2026-12-01 | 增补交战距离：§6.3 能力表加“交战条件（开火距离门）”一行，字段形状补 `decide.engage_range`；新增 §7.4 讲感知距离、交战距离与武器射程三者的分工、实现约束与缺省校验；§九、§十 补这一项。`decide.engage_range` 同期进入代码，缺省等于扫描半径，因此只配 `observe` 的型号行为不变。 |
 | v6 | 2026-12-01 | §6.3 的安装侧接线改为按信号族平铺的 `<族>_outputs`：本版只有 `aim_outputs`，驾驶族落地时用 `move_outputs`、常规输入族用 `regular_outputs`，与其它子系统的 `control_outputs` / `rotation_outputs` 同一种构形；字段形状与实现同步改。 |
+| v7 | 2026-12-03 | `orient.target_relations` 从安装侧迁到型号静态属性：同一型号共享一张判别表，安装项只保留型号与 `aim_outputs`；运行期实例覆盖与存档不变。§6.3 的字段归属、能力表与字段形状同步改，静态 schema 承载规则定义与示例。 |

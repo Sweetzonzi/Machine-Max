@@ -13,10 +13,12 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem.Settings;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.FireAllocationAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -41,8 +43,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 在真实服务端世界验证 basic_ai 的选敌、视线、目标关系表与火控信号接线。
@@ -61,8 +65,6 @@ public final class BasicAiGameTest {
     private static final String CONTROL_CHANNEL = "crew_gunner_control";
     /** 通用用例的型号：未配置 `decide`，交战门等于扫描半径，扳机位恒为真。 */
     private static final String DEFAULT_MODEL = "machine_max:basic_ai_gunner";
-    /** 点射与交战距离用例的型号：`decide` 带实战调校的交战距离、连打与停火。 */
-    private static final String BURST_MODEL = "mute_steel:standard_ai_gunner";
     /** 被测 AI 的子系统名；第二台用另一名字，信号槽因此按发送者分开。 */
     private static final String AI_NAME = "subsystem.machine_max.ai_gunner";
     private static final String SECOND_AI_NAME = "subsystem.machine_max.ai_gunner_secondary";
@@ -72,9 +74,11 @@ public final class BasicAiGameTest {
     /** 目标关系用例的探针型号：每 tick 都可以重扫，用来验证规则表的经久行为。 */
     private static final ResourceLocation PROBE_DEFINITION =
             ResourceLocation.parse("machine_max_test:basic_ai_probe");
-    /** 带点射节奏的探针型号：连打 5 tick、停火 5 tick，同样把重扫间隔拉长。 */
+    /** 带点射节奏的探针型号：扫描 48、交战 32，连打 5 tick、停火 5 tick。 */
     private static final ResourceLocation BURST_PROBE_DEFINITION =
             ResourceLocation.parse("machine_max_test:basic_ai_burst_probe");
+    /** 各用例按需注册的探针型号，退出时连同 {@link #PROBE_DEFINITION} 一起移除。 */
+    private static final List<ResourceLocation> EXTRA_PROBE_DEFINITIONS = new ArrayList<>();
     /** 目标关系用例专用的计分板队伍名，避免与真实内容或其它用例互相影响。 */
     private static final String BLUE_TEAM = "mm_ai_test_blue";
     private static final String RED_TEAM = "mm_ai_test_red";
@@ -297,12 +301,13 @@ public final class BasicAiGameTest {
      */
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 400)
     public static void burstRhythmAlternatesFireAndPause(GameTestHelper helper) {
-        Fixture fixture = createFixture(helper, BURST_MODEL);
+        registerProbeDefinitions();
+        Fixture fixture = createFixture(helper, BURST_PROBE_DEFINITION);
         BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
         int burstTicks = model.getBurstTicks();
         int pauseTicks = model.getBurstPauseTicks();
         helper.assertTrue(burstTicks > 0,
-                "夹具型号 " + BURST_MODEL + " 应配置点射节奏（decide.fire_allocation.burst_ticks > 0），否则本用例没有可断言的连打段");
+                "夹具型号 " + BURST_PROBE_DEFINITION + " 应配置点射节奏（decide.fire_allocation.burst_ticks > 0），否则本用例没有可断言的连打段");
         Vec3 origin = position(fixture.host());
         for (int dx = 1; dx <= 5; dx++) {
             helper.getLevel().setBlockAndUpdate(
@@ -325,6 +330,7 @@ public final class BasicAiGameTest {
         } finally {
             cow.discard();
             fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
         }
     }
 
@@ -341,12 +347,13 @@ public final class BasicAiGameTest {
      */
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void tracksTargetOutsideEngageRangeWithoutFiring(GameTestHelper helper) {
-        Fixture fixture = createFixture(helper, BURST_MODEL);
+        registerProbeDefinitions();
+        Fixture fixture = createFixture(helper, BURST_PROBE_DEFINITION);
         BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
         float engageRange = model.getEngageRange();
         float scanRange = model.getScanRange();
         helper.assertTrue(engageRange < scanRange,
-                "夹具型号 " + BURST_MODEL + " 应把 decide.engage_range 配在 observe.scan_range 以内，否则本用例没有可断言的交战门外区间");
+                "夹具型号 " + BURST_PROBE_DEFINITION + " 应把 decide.engage_range 配在 observe.scan_range 以内，否则本用例没有可断言的交战门外区间");
         Vec3 origin = position(fixture.host());
         // 目标悬在两个距离之间：扫描得到，但还没进交战门。
         double trackDistance = (engageRange + scanRange) / 2.0;
@@ -366,13 +373,15 @@ public final class BasicAiGameTest {
         } finally {
             cow.discard();
             fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
         }
     }
 
     /** 在服务端主线程验证只跟瞄的远处目标不会挡住后来进入交战距离的敌对目标。 */
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void prioritizesEngageableTargetOverDistantTrack(GameTestHelper helper) {
-        Fixture fixture = createFixture(helper, BURST_MODEL);
+        registerProbeDefinitions();
+        Fixture fixture = createFixture(helper, BURST_PROBE_DEFINITION);
         BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
         Vec3 origin = position(fixture.host());
         double trackDistance = (model.getEngageRange() + model.getScanRange()) / 2.0;
@@ -394,6 +403,7 @@ public final class BasicAiGameTest {
             near.discard();
             far.discard();
             fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
         }
     }
 
@@ -406,9 +416,9 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void teamRulesSelectHostileAndKeepItOverNearerOtherRelations(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION, orient("""
+        Fixture fixture = createFixture(helper, probeWithRules("team_rules", """
                 [{"type":"team","relation":"friendly","name":"mm_ai_test_blue"},
-                 {"type":"team","relation":"hostile","name":"mm_ai_test_red"}]""")));
+                 {"type":"team","relation":"hostile","name":"mm_ai_test_red"}]"""));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         PlayerTeam blue = team(helper, BLUE_TEAM);
@@ -449,8 +459,8 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void entityTypeTagRuleSelectsOnlyTaggedTypes(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"type\":\"entity_type_tag\",\"relation\":\"hostile\",\"id\":\"minecraft:skeletons\"}]")));
+        Fixture fixture = createFixture(helper, probeWithRules("entity_type_tag",
+                "[{\"type\":\"entity_type_tag\",\"relation\":\"hostile\",\"id\":\"minecraft:skeletons\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Mob cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
@@ -478,9 +488,9 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void anySelectorCoversEveryCandidateLeftAfterExceptions(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION, orient("""
+        Fixture fixture = createFixture(helper, probeWithRules("any_selector", """
                 [{"type":"team","relation":"friendly","name":"mm_ai_test_blue"},
-                 {"type":"any","relation":"hostile"}]""")));
+                 {"type":"any","relation":"hostile"}]"""));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         PlayerTeam blue = team(helper, BLUE_TEAM);
@@ -511,8 +521,8 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void hostilityEnemySkipsNearerPassiveMobs(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"enemy\"}]")));
+        Fixture fixture = createFixture(helper, probeWithRules("hostility_enemy",
+                "[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"enemy\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Mob cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
@@ -540,8 +550,8 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void hostilityPassiveSkipsNearerMonsters(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"passive\"}]")));
+        Fixture fixture = createFixture(helper, probeWithRules("hostility_passive",
+                "[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"passive\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Mob zombie = addMob(helper, EntityType.ZOMBIE, origin.add(2, 0, 0));
@@ -570,8 +580,8 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void hostilityNeutralSkipsNearerPassiveAndMonsterMobs(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"neutral\"}]")));
+        Fixture fixture = createFixture(helper, probeWithRules("hostility_neutral",
+                "[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"neutral\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Mob cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
@@ -595,19 +605,19 @@ public final class BasicAiGameTest {
     }
 
     /**
-     * 在服务端主线程验证：同一型号的两台安装各带一张表时互不影响，规则顺序决定同一个目标的判别结果。
+     * 在服务端主线程验证：两个型号各带一张表时互不影响，规则顺序决定同一个目标的判别结果。
      *
      * @param helper 测试场地和断言助手
      */
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
-    public static void sameModelTwoInstallsClassifyTheSameTargetIndependently(GameTestHelper helper) {
+    public static void differentModelsClassifyTheSameTargetByTheirOwnTables(GameTestHelper helper) {
         registerProbeDefinitions();
-        BasicAiSubsystemAttr typedFirst = withRules(PROBE_DEFINITION, orient("""
+        ResourceLocation typedFirst = probeWithRules("typed_first", """
                 [{"type":"entity_type","relation":"neutral","id":"minecraft:skeleton"},
-                 {"type":"entity_type_tag","relation":"hostile","id":"minecraft:skeletons"}]"""));
-        BasicAiSubsystemAttr tagFirst = withRules(PROBE_DEFINITION, orient("""
+                 {"type":"entity_type_tag","relation":"hostile","id":"minecraft:skeletons"}]""");
+        ResourceLocation tagFirst = probeWithRules("tag_first", """
                 [{"type":"entity_type_tag","relation":"hostile","id":"minecraft:skeletons"},
-                 {"type":"entity_type","relation":"neutral","id":"minecraft:skeleton"}]"""));
+                 {"type":"entity_type","relation":"neutral","id":"minecraft:skeleton"}]""");
         Fixture fixture = createFixture(helper, typedFirst, tagFirst);
         BasicAiSubsystem second = fixture.secondary();
         helper.assertTrue(second != null, "夹具应装上第二台 AI");
@@ -619,9 +629,9 @@ public final class BasicAiGameTest {
             fixture.ai().onTick();
             second.onTick();
             assertNoAim(helper, fixture.weapon(), fixture.ai(),
-                    "同一目标在「精确类型=中立」在前的表里是中立，不得被选中");
+                    "同一目标在「精确类型=中立」在前的型号里是中立，不得被选中");
             assertAim(helper, fixture.weapon(), second, skeleton, true,
-                    "同一型号换一张「标签=敌对」在前的表时，同一目标应判为敌对");
+                    "同一目标在「标签=敌对」在前的型号里应判为敌对");
             helper.succeed();
         } finally {
             skeleton.discard();
@@ -633,10 +643,9 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void instanceOverrideClearsAimAndSurvivesSaveLoad(GameTestHelper helper) {
         registerProbeDefinitions();
-        var hostile = orient("""
+        var attr = probeWithRules("instance_override", """
                 [{"type":"entity_type","relation":"hostile","id":"minecraft:skeleton"}]
                 """);
-        var attr = withRules(PROBE_DEFINITION, hostile);
         var fixture = createFixture(helper, attr, attr);
         var ai = fixture.ai();
         var other = fixture.secondary();
@@ -649,22 +658,70 @@ public final class BasicAiGameTest {
             assertAim(helper, fixture.weapon(), ai, target, true, "继承规则应照常选敌");
 
             var empty = orient("[]");
-            ai.applyRelationsOverride(empty);
+            ai.applySettings(new Settings(empty, Optional.empty(), Optional.empty()));
             helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, ai) == EmptySignal.INSTANCE,
                     "提交当下即撤销旧瞄准与开火，不等下次扫描");
             var saved = ai.saveData(new net.minecraft.nbt.CompoundTag());
-            ai.applyRelationsOverride(BasicAiSubsystemAttr.AiOrient.EMPTY);
+            ai.applySettings(Settings.INHERIT);
             ai.loadData(saved);
-            helper.assertTrue(ai.getRelationsOverride().equals(empty), "显式空表重载后仍是覆盖");
+            helper.assertTrue(ai.getSettings().rules().equals(empty), "显式空表重载后仍是覆盖");
             ai.onTick();
             assertNoAim(helper, fixture.weapon(), ai, "空表重载后不应选敌");
             other.onTick();
-            assertAim(helper, fixture.weapon(), other, target, true, "另一台同型号 AI 不受覆盖影响");
+            assertAim(helper, fixture.weapon(), other, target, true, "另一台使用同一型号的 AI 不受覆盖影响");
 
-            ai.applyRelationsOverride(BasicAiSubsystemAttr.AiOrient.EMPTY);
+            ai.applySettings(Settings.INHERIT);
             helper.assertTrue(!ai.saveData(saved).contains("target_relations_override"), "恢复默认不存覆盖");
             ai.onTick();
             assertAim(helper, fixture.weapon(), ai, target, true, "恢复默认后重新选中敌对目标");
+            helper.succeed();
+        } finally {
+            target.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /** 在服务端主线程验证实例策略影响距离门和扳机周期，且不改变另一台同型号 AI。 */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void instanceEngagementControlsFireAndSurvivesSaveLoad(GameTestHelper helper) {
+        registerProbeDefinitions();
+        var fixture = createFixture(helper, PROBE_DEFINITION, PROBE_DEFINITION);
+        var ai = fixture.ai();
+        var other = fixture.secondary();
+        var origin = position(fixture.host());
+        var target = addMob(helper, EntityType.COW, origin.add(0, 12, 0));
+        target.setNoAi(true);
+        target.setNoGravity(true);
+        try {
+            var custom = new Settings(BasicAiSubsystemStaticAttr.AiOrient.EMPTY,
+                    Optional.of(8f), Optional.of(new FireAllocationAttr(1, 2)));
+            ai.applySettings(custom);
+            var saved = ai.saveData(new net.minecraft.nbt.CompoundTag());
+            ai.applySettings(Settings.INHERIT);
+            ai.loadData(saved);
+            helper.assertTrue(ai.getSettings().equals(custom), "交战策略应按实例保存和恢复");
+
+            ai.onTick();
+            other.onTick();
+            assertAim(helper, fixture.weapon(), ai, target, false, "探测范围内、交战距离外只跟瞄");
+            assertAim(helper, fixture.weapon(), other, target, true, "同型号的另一台 AI 使用默认交战策略");
+            target.moveTo(origin.x, origin.y + 4, origin.z, 0, 0);
+            ai.onTick();
+            assertAim(helper, fixture.weapon(), ai, target, true, "进入交战距离后开始第一轮射击");
+            ai.applySettings(custom);
+            ai.onTick();
+            assertAim(helper, fixture.weapon(), ai, target, false, "等值提交不重置停火相位");
+            ai.onTick();
+            assertAim(helper, fixture.weapon(), ai, target, false, "停火段仍然跟瞄");
+            ai.onTick();
+            assertAim(helper, fixture.weapon(), ai, target, true, "停火结束后进入下一轮");
+            other.onTick();
+            ai.setActive(false);
+            helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, ai) == EmptySignal.INSTANCE,
+                    "停用只释放本 AI 的控制槽");
+            assertAim(helper, fixture.weapon(), other, target, true, "另一台 AI 保留输出");
+            helper.assertTrue(ai.getSettings().equals(custom) && ai.isInteractable(), "停用不改策略，也不锁定维护口");
             helper.succeed();
         } finally {
             target.discard();
@@ -683,9 +740,9 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void teamChangeWithoutReplacementClearsOutputOnTheNextAiTick(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(BURST_PROBE_DEFINITION, orient("""
+        Fixture fixture = createFixture(helper, burstProbeWithRules("team_change_no_replacement", """
                 [{"type":"team","relation":"hostile","name":"mm_ai_test_red"},
-                 {"type":"team","relation":"friendly","name":"mm_ai_test_blue"}]""")));
+                 {"type":"team","relation":"friendly","name":"mm_ai_test_blue"}]"""));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         PlayerTeam blue = team(helper, BLUE_TEAM);
@@ -721,9 +778,9 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 200)
     public static void teamChangeWithReplacementRestartsBurstOnNextAiTick(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(BURST_PROBE_DEFINITION, orient("""
+        Fixture fixture = createFixture(helper, burstProbeWithRules("team_change_replacement", """
                 [{"type":"team","relation":"hostile","name":"mm_ai_test_red"},
-                 {"type":"team","relation":"friendly","name":"mm_ai_test_blue"}]""")));
+                 {"type":"team","relation":"friendly","name":"mm_ai_test_blue"}]"""));
         BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
         helper.assertTrue(model.getBurstTicks() > 0,
                 "夹具型号 " + BURST_PROBE_DEFINITION + " 应配置点射节奏，否则本用例没有可断言的相位");
@@ -771,9 +828,9 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void creativeSwitchGatesTableMatchesForCreativePlayers(GameTestHelper helper) {
         registerProbeDefinitions();
-        BasicAiSubsystemAttr legacy = withoutRules(PROBE_DEFINITION);
-        BasicAiSubsystemAttr explicit = withRules(PROBE_DEFINITION,
-                orient("[{\"type\":\"entity_type\",\"relation\":\"hostile\",\"id\":\"minecraft:player\"}]"));
+        ResourceLocation legacy = PROBE_DEFINITION;
+        ResourceLocation explicit = probeWithRules("creative_gate",
+                "[{\"type\":\"entity_type\",\"relation\":\"hostile\",\"id\":\"minecraft:player\"}]");
         Fixture fixture = createFixture(helper, legacy, explicit);
         BasicAiSubsystem second = fixture.secondary();
         helper.assertTrue(second != null, "夹具应装上第二台 AI");
@@ -815,8 +872,8 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void survivalPlayerStaysHostileWhenCreativeSwitchIsOff(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"type\":\"entity_type\",\"relation\":\"hostile\",\"id\":\"minecraft:player\"}]")));
+        Fixture fixture = createFixture(helper, probeWithRules("survival_player",
+                "[{\"type\":\"entity_type\",\"relation\":\"hostile\",\"id\":\"minecraft:player\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Player survivor = addPlayer(helper, GameType.SURVIVAL, origin.add(4, 0, 0));
@@ -844,8 +901,8 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void unmatchedTargetStaysUnknownEvenWithCreativeSwitchOn(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION,
-                orient("[{\"type\":\"team\",\"relation\":\"hostile\",\"name\":\"mm_ai_test_red\"}]")));
+        Fixture fixture = createFixture(helper, probeWithRules("unmatched_red_team",
+                "[{\"type\":\"team\",\"relation\":\"hostile\",\"name\":\"mm_ai_test_red\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Player creative = addPlayer(helper, GameType.CREATIVE, origin.add(3, 0, 0));
@@ -874,9 +931,9 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void rulesDoNotBypassCandidateFilters(GameTestHelper helper) {
         registerProbeDefinitions();
-        Fixture fixture = createFixture(helper, withRules(PROBE_DEFINITION, orient("""
+        Fixture fixture = createFixture(helper, probeWithRules("rules_candidate_filters", """
                 [{"type":"entity_type_tag","relation":"hostile","id":"minecraft:skeletons"},
-                 {"type":"entity_type","relation":"hostile","id":"minecraft:player"}]""")));
+                 {"type":"entity_type","relation":"hostile","id":"minecraft:player"}]"""));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         Mob invisibleSkeleton = addMob(helper, EntityType.SKELETON, origin.add(3, 0, 0));
@@ -903,46 +960,37 @@ public final class BasicAiGameTest {
      * @return 用于选敌和信号断言的装配体；调用者负责清理
      */
     private static Fixture createFixture(GameTestHelper helper) {
-        return createFixture(helper, DEFAULT_MODEL);
+        return createFixture(helper, ResourceLocation.parse(DEFAULT_MODEL));
     }
 
     /**
      * 在服务端主线程给指定型号的 basic_ai 接上炮塔的现有座椅和武器控制器。
      *
      * @param helper 提供场地位置及服务端世界的测试助手
-     * @param modelName 已登记的 basic_ai 静态型号 ID
+     * @param definition 已登记的 basic_ai 静态型号 ID
      * @return 用于选敌和信号断言的装配体；调用者负责清理
      */
-    private static Fixture createFixture(GameTestHelper helper, String modelName) {
-        return createFixture(helper, withoutRules(ResourceLocation.parse(modelName)), null);
+    private static Fixture createFixture(GameTestHelper helper, ResourceLocation definition) {
+        return createFixture(helper, definition, null);
     }
 
     /**
-     * 在服务端主线程给指定安装属性的 basic_ai 接上炮塔的现有座椅和武器控制器。
+     * 在服务端主线程装一台或两台 AI：两台共用同一瞄准频道，靠子系统名区分发送者槽位；型号可以不同。
      *
      * @param helper 提供场地位置及服务端世界的测试助手
-     * @param attr 第一台 AI 的安装属性，含目标关系表
+     * @param definition 第一台 AI 的型号 ID
+     * @param secondDefinition 第二台 AI 的型号 ID；{@code null} 表示只装一台
      * @return 用于选敌和信号断言的装配体；调用者负责清理
      */
-    private static Fixture createFixture(GameTestHelper helper, BasicAiSubsystemAttr attr) {
-        return createFixture(helper, attr, null);
-    }
-
-    /**
-     * 在服务端主线程装一台或两台 AI：两台共用同一型号、同一瞄准频道，靠子系统名区分发送者槽位。
-     *
-     * @param helper 提供场地位置及服务端世界的测试助手
-     * @param attr 第一台 AI 的安装属性
-     * @param secondAttr 第二台 AI 的安装属性；{@code null} 表示只装一台
-     * @return 用于选敌和信号断言的装配体；调用者负责清理
-     */
-    private static Fixture createFixture(GameTestHelper helper, BasicAiSubsystemAttr attr,
-                                         @Nullable BasicAiSubsystemAttr secondAttr) {
+    private static Fixture createFixture(GameTestHelper helper, ResourceLocation definition,
+                                         @Nullable ResourceLocation secondDefinition) {
+        BasicAiSubsystemAttr attr = installAttr(definition);
         var type = PartDefinitions.regular(false).get(ResourceLocation.parse(TURRET_PART));
         RegularPart part = PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
         SubPart turret = part.subParts.get(TURRET_SUB_PART);
         BasicAiSubsystem ai = installAi(turret, AI_NAME, attr);
-        BasicAiSubsystem second = secondAttr == null ? null : installAi(turret, SECOND_AI_NAME, secondAttr);
+        BasicAiSubsystem second = secondDefinition == null ? null
+                : installAi(turret, SECOND_AI_NAME, installAttr(secondDefinition));
         helper.assertTrue(Map.of(CONTROL_CHANNEL, List.of(CONTROLLER_NAME)).equals(ai.getTargetNames()),
                 "AI 的接线声明应原样来自安装侧的 aim_outputs");
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
@@ -966,24 +1014,13 @@ public final class BasicAiGameTest {
     }
 
     /**
-     * 构造一份不声明目标关系表的安装属性：接上本用例的瞄准频道。
+     * 构造一份安装属性：型号已登记，接上本用例的瞄准频道。
      *
      * @param definition 已登记的 basic_ai 静态型号 ID
-     * @return 去掉了规则表的安装属性
-     */
-    private static BasicAiSubsystemAttr withoutRules(ResourceLocation definition) {
-        return new BasicAiSubsystemAttr(definition, aimOutputs());
-    }
-
-    /**
-     * 构造一份带目标关系表的安装属性。
-     *
-     * @param definition 已登记的 basic_ai 静态型号 ID
-     * @param orient 目标关系表配置
      * @return 安装属性
      */
-    private static BasicAiSubsystemAttr withRules(ResourceLocation definition, BasicAiSubsystemAttr.AiOrient orient) {
-        return new BasicAiSubsystemAttr(definition, aimOutputs(), orient);
+    private static BasicAiSubsystemAttr installAttr(ResourceLocation definition) {
+        return new BasicAiSubsystemAttr(definition, aimOutputs());
     }
 
     /**
@@ -996,48 +1033,86 @@ public final class BasicAiGameTest {
     }
 
     /**
-     * 用真实安装编解码路径解析一张 {@code target_relations} 规则表。
+     * 用真实型号编解码路径解析一张 {@code target_relations} 规则表。
      *
      * @param rulesJson 规则数组的 JSON 文本
      * @return 解析后的目标关系表配置
      */
-    private static BasicAiSubsystemAttr.AiOrient orient(String rulesJson) {
-        return BasicAiSubsystemAttr.AiOrient.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(
+    private static BasicAiSubsystemStaticAttr.AiOrient orient(String rulesJson) {
+        return BasicAiSubsystemStaticAttr.AiOrient.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(
                 "{\"target_relations\":" + rulesJson + "}")).getOrThrow();
     }
 
     /**
-     * 注册目标关系用例的探针型号：通用探针每 tick 都可以重扫；换队探针把重扫间隔拉长到 200 tick，
-     * 并带「连打 5 tick、停火 5 tick」的点射节奏。
+     * 注册一个带目标关系表的探针型号：每 tick 都可以重扫，退出时随 {@link #clearProbeDefinitions()} 移除。
+     *
+     * @param key 型号名后缀，同一用例内必须唯一
+     * @param rulesJson 规则数组的 JSON 文本
+     * @return 已登记的探针型号 ID
+     */
+    private static ResourceLocation probeWithRules(String key, String rulesJson) {
+        return registerProbe("machine_max_test:basic_ai_probe_" + key,
+                "{\"type\":\"machine_max:basic_ai\","
+                        + "\"observe\":{\"scan_range\":32,\"scan_interval_ticks\":1},"
+                        + "\"orient\":{\"target_relations\":" + rulesJson + "}}");
+    }
+
+    /**
+     * 注册一个带目标关系表与点射节奏的探针型号：扫描 48、交战 32，重扫间隔拉长到 200 tick。
+     *
+     * @param key 型号名后缀，同一用例内必须唯一
+     * @param rulesJson 规则数组的 JSON 文本
+     * @return 已登记的探针型号 ID
+     */
+    private static ResourceLocation burstProbeWithRules(String key, String rulesJson) {
+        return registerProbe("machine_max_test:basic_ai_burst_probe_" + key,
+                "{\"type\":\"machine_max:basic_ai\","
+                        + "\"observe\":{\"scan_range\":48,\"scan_interval_ticks\":200},"
+                        + "\"decide\":{\"engage_range\":32,"
+                        + "\"fire_allocation\":{\"burst_ticks\":5,\"burst_pause_ticks\":5}},"
+                        + "\"orient\":{\"target_relations\":" + rulesJson + "}}");
+    }
+
+    /**
+     * 注册目标关系用例的基础探针型号：通用探针每 tick 都可以重扫；点射探针把重扫间隔拉长到 200 tick，
+     * 并带「连打 5 tick、停火 5 tick」的点射节奏与扫描 48 / 交战 32 的距离门。
      * <p>
      * 换队用例必须用长间隔：弃用目标的判据在 tick 开头复核当前目标，与扫描计时无关；间隔拉长后
      * 「当 tick 就失效」不可能是碰巧等到下一轮扫描。
      */
     private static void registerProbeDefinitions() {
-        registerProbe(PROBE_DEFINITION, "{\"type\":\"machine_max:basic_ai\","
+        registerProbe(PROBE_DEFINITION.toString(), "{\"type\":\"machine_max:basic_ai\","
                 + "\"observe\":{\"scan_range\":32,\"scan_interval_ticks\":1}}");
-        registerProbe(BURST_PROBE_DEFINITION, "{\"type\":\"machine_max:basic_ai\","
-                + "\"observe\":{\"scan_range\":32,\"scan_interval_ticks\":200},"
+        registerProbe(BURST_PROBE_DEFINITION.toString(), "{\"type\":\"machine_max:basic_ai\","
+                + "\"observe\":{\"scan_range\":48,\"scan_interval_ticks\":200},"
                 + "\"decide\":{\"engage_range\":32,"
                 + "\"fire_allocation\":{\"burst_ticks\":5,\"burst_pause_ticks\":5}}}");
     }
 
     /**
-     * 注册一份探针型号定义。
+     * 注册一份探针型号定义，并记入本用例的待清理列表。
      *
-     * @param definition 探针型号 ID
+     * @param definition 探针型号 ID 的字符串形式
      * @param json 型号 JSON，类型必须是 {@code machine_max:basic_ai}
+     * @return 已登记的探针型号 ID
      */
-    private static void registerProbe(ResourceLocation definition, String json) {
+    private static ResourceLocation registerProbe(String definition, String json) {
+        ResourceLocation id = ResourceLocation.parse(definition);
         AbstractSubsystemStaticAttr staticAttr = AbstractSubsystemStaticAttr.CODEC.parse(
                 JsonOps.INSTANCE, JsonParser.parseString(json)).getOrThrow();
-        MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.put(definition, staticAttr);
+        MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.put(id, staticAttr);
+        EXTRA_PROBE_DEFINITIONS.add(id);
+        return id;
     }
 
     /**
      * 移除目标关系用例注册的探针型号，避免影响其它批次。
      */
     private static void clearProbeDefinitions() {
+        for (ResourceLocation definition : EXTRA_PROBE_DEFINITIONS) {
+            MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.remove(definition);
+        }
+        EXTRA_PROBE_DEFINITIONS.clear();
         MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.remove(PROBE_DEFINITION);
         MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.remove(BURST_PROBE_DEFINITION);
     }

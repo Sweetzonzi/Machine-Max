@@ -1,21 +1,28 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TargetRelationRule;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.AiOrient;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.DecideAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.FireAllocationAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetRelationRule;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetRelation;
 import io.github.sweetzonzi.machine_max.common.menu.BasicAiRelationsMenu;
+import io.netty.buffer.ByteBuf;
 import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
-import net.minecraft.nbt.Tag;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -47,23 +54,25 @@ import java.util.Optional;
  * 将来接上驾驶输出（{@code move_outputs}）就是驾驶员。
  * <p>
  * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。只有判为敌对的可见活物
- * 才能被选中和保持。关系判别优先读实例覆盖，再读安装项的目标关系表：没有表时一律按敌对（旧 PvE 判别），有表时按书写
+ * 才能被选中和保持。关系判别优先读实例覆盖，再读型号定义的目标关系表：没有表时一律按敌对（旧 PvE 判别），有表时按书写
  * 顺序逐条匹配，未命中按未知处理。玩家目标在两种情形下都还要再过一道游戏模式门禁：创造模式玩家只有
  * 运行期调试开关打开时才按敌对处理，开关关闭时一律收敛为中立；旁观者始终不进入候选。
  * <p>
  * 目标按扫描半径发现并保持，进到交战距离以内才请求开火。门外仍然跟瞄，并按扫描间隔寻找可交战目标；
  * 有门内目标才切换，没有就继续跟瞄，不会因为跨过交战距离就丢目标。门内的有效目标不因出现更近的目标而切换。
  * <p>
- * 瞄准点每 tick 都投递，扳机位按型号的点射节奏取值（见 {@link #advanceBurst()}）：停火段炮塔也继续跟随瞄准点，
+ * 瞄准点每 tick 都投递，扳机位按生效的射击节奏取值（见 {@link #advanceBurst()}）：停火段炮塔也继续跟随瞄准点，
  * 因此两轮之间的间歇不是"松手不管"，而是让机构在下一轮起手前收敛到目标上。
  */
 public final class BasicAiSubsystem extends BasicSubsystem {
 
     private static final EntityDataAccessor<Boolean> DATA_CREATIVE_HOSTILE =
             SynchedEntityData.defineId(BasicAiSubsystem.class, EntityDataSerializers.BOOLEAN);
-    private static final EntityDataAccessor<CompoundTag> DATA_RELATIONS =
+    private static final EntityDataAccessor<CompoundTag> DATA_SETTINGS =
             SynchedEntityData.defineId(BasicAiSubsystem.class, EntityDataSerializers.COMPOUND_TAG);
     private static final String TAG_RELATIONS_OVERRIDE = "target_relations_override";
+    private static final String TAG_ENGAGE_RANGE_OVERRIDE = "engage_range_override";
+    private static final String TAG_FIRE_ALLOCATION_OVERRIDE = "fire_allocation_override";
     private static volatile boolean creativePlayersAreHostile;
 
     private final BasicAiSubsystemAttr aiAttr;
@@ -71,13 +80,41 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      *  主线程读取实例覆盖，用于打开编辑会话。
      */
     @Getter
-    private BasicAiSubsystemAttr.AiOrient relationsOverride = BasicAiSubsystemAttr.AiOrient.EMPTY;
+    private Settings settings = Settings.INHERIT;
     @Nullable
     private EntityTarget currentTarget;
     private int ticksUntilScan;
     private boolean hasPublishedControls;
     /** 当前点射周期内已经走过的游戏 tick 数，每次重新取得目标时归零。 */
     private int burstElapsedTicks;
+
+    /** 菜单提交、存档和同步共用的覆盖值。缺项各自取内容包默认。 */
+    public record Settings(AiOrient rules, Optional<Float> engageRange, Optional<FireAllocationAttr> fireAllocation) {
+        public static final Settings INHERIT = new Settings(AiOrient.EMPTY, Optional.empty(), Optional.empty());
+        public static final Codec<Settings> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                AiOrient.CODEC.optionalFieldOf(TAG_RELATIONS_OVERRIDE, AiOrient.EMPTY).forGetter(Settings::rules),
+                DecideAttr.ENGAGE_RANGE_CODEC.optionalFieldOf(TAG_ENGAGE_RANGE_OVERRIDE).forGetter(Settings::engageRange),
+                FireAllocationAttr.CODEC.optionalFieldOf(TAG_FIRE_ALLOCATION_OVERRIDE).forGetter(Settings::fireAllocation)
+        ).apply(instance, Settings::new));
+        public static final StreamCodec<ByteBuf, Settings> STREAM_CODEC = StreamCodec.composite(
+                AiOrient.STREAM_CODEC, Settings::rules,
+                ByteBufCodecs.optional(ByteBufCodecs.FLOAT), Settings::engageRange,
+                ByteBufCodecs.optional(StreamCodec.composite(
+                        ByteBufCodecs.VAR_INT, FireAllocationAttr::burstTicks,
+                        ByteBufCodecs.VAR_INT, FireAllocationAttr::burstPauseTicks, FireAllocationAttr::new)),
+                Settings::fireAllocation, Settings::new);
+
+        public static boolean validDistance(float value, float scanRange) {
+            return Float.isFinite(value) && value > 0f && value <= scanRange;
+        }
+
+        public boolean fitsEngagement(float scanRange) {
+            return engageRange.map(value -> validDistance(value, scanRange)).orElse(true)
+                    && fireAllocation.map(fire -> fire.equals(FireAllocationAttr.DEFAULT)
+                    || fire.isCyclic() && fire.burstTicks() <= FireAllocationAttr.MAX_TICKS
+                    && fire.burstPauseTicks() <= FireAllocationAttr.MAX_TICKS).orElse(true);
+        }
+    }
 
     /**
      * 为宿主构造一个尚未选定目标的 basic_ai。
@@ -118,7 +155,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(DATA_CREATIVE_HOSTILE, false);
-        builder.define(DATA_RELATIONS, new CompoundTag());
+        builder.define(DATA_SETTINGS, new CompoundTag());
     }
 
     /**
@@ -140,7 +177,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         Vec3 origin = scanOrigin();
         BasicAiSubsystemStaticAttr model = aiAttr.getStaticAttribute();
         double range = model.getScanRange();
-        double engageRange = model.getEngageRange();
+        double engageRange = settings.engageRange().orElseGet(model::getEngageRange);
         double engageRangeSq = engageRange * engageRange;
         if (currentTarget != null && !isEligible(level, currentTarget, origin, range)) {
             dropTarget();
@@ -307,12 +344,12 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程读取安装默认规则。
+     * 主线程读取型号定义里的默认规则。
      *
-     * @return 内容包的不可变配置；未声明表时为空
+     * @return 型号的不可变配置；未声明表时为空
      */
     public Optional<List<TargetRelationRule>> getDefaultTargetRelations() {
-        return aiAttr.getOrient().targetRelations();
+        return aiAttr.getStaticAttribute().getOrient().targetRelations();
     }
 
     /** 主线程提示维护口可用；AI 开关不限制配置。 */
@@ -331,41 +368,67 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     /**
      * 主线程读取当前参与匹配的规则表。
      *
-     * @return 有覆盖时返回覆盖，否则返回安装默认；缺省保留旧 PvE 行为
+     * @return 有覆盖时返回覆盖，否则返回型号默认；缺省保留旧 PvE 行为
      */
     public Optional<List<TargetRelationRule>> getEffectiveTargetRelations() {
-        return relationsOverride.targetRelations().or(this::getDefaultTargetRelations);
+        return settings.rules().targetRelations().or(this::getDefaultTargetRelations);
     }
+
+    public float getScanRange() { return aiAttr.getStaticAttribute().getScanRange(); }
+
+    public float getDefaultEngageRange() { return aiAttr.getStaticAttribute().getEngageRange(); }
+
+    public FireAllocationAttr getDefaultFireAllocation() { return aiAttr.getStaticAttribute().getFireAllocation(); }
 
     /**
      * 服务端主线程原子替换实例覆盖并发布同步；等值提交不打断已有目标。
      *
-     * @param override 已通过内容规则 Codec 校验的不可变配置；无表表示恢复安装默认
+     * @param override 已通过菜单校验的完整实例覆盖
      */
-    public void applyRelationsOverride(BasicAiSubsystemAttr.AiOrient override) {
-        if (getLevel().isClientSide() || relationsOverride.equals(override)) return;
-        CompoundTag encoded = encodeRelations(override);
-        relationsOverride = override;
-        getSynchedData().set(DATA_RELATIONS, encoded);
-        resetTargeting();
+    public void applySettings(Settings override) {
+        if (getLevel().isClientSide() || settings.equals(override)) return;
+        var encoded = encodeSettings(override);
+        replaceSettings(override);
+        getSynchedData().set(DATA_SETTINGS, encoded);
+    }
+
+    private void replaceSettings(Settings override) {
+        var relations = getEffectiveTargetRelations();
+        float distance = settings.engageRange().orElseGet(this::getDefaultEngageRange);
+        var fire = effectiveFireAllocation();
+        settings = override;
+        if (!relations.equals(getEffectiveTargetRelations())
+                || distance != settings.engageRange().orElseGet(this::getDefaultEngageRange)
+                || !fire.equals(effectiveFireAllocation())) resetTargeting();
+    }
+
+    private FireAllocationAttr effectiveFireAllocation() {
+        var fire = settings.fireAllocation().orElseGet(this::getDefaultFireAllocation);
+        return fire.isCyclic() ? fire : FireAllocationAttr.DEFAULT;
     }
 
     /**
      * 主线程装入存档覆盖并填入同步字段，不在接线建立前发出控制信号。
      *
-     * @param data 子系统运行数据；坏覆盖整体丢弃
+     * @param data 子系统运行数据；无法解码的覆盖采用内容包默认
      */
     @Override
     public void loadData(CompoundTag data) {
         super.loadData(data);
-        relationsOverride = data.contains(TAG_RELATIONS_OVERRIDE)
-                ? decodeRelations(data.get(TAG_RELATIONS_OVERRIDE)).orElse(BasicAiSubsystemAttr.AiOrient.EMPTY)
-                : BasicAiSubsystemAttr.AiOrient.EMPTY;
-        getSynchedData().set(DATA_RELATIONS, encodeRelations(relationsOverride));
+        settings = decodeSettings(data).orElse(Settings.INHERIT);
+        if (settings.engageRange().filter(range -> !Settings.validDistance(range, getScanRange())).isPresent()) {
+            MachineMax.LOGGER.warn("子零件 {} 的 AI {} 交战距离覆盖超出探测上限 {}，本项采用内容包默认",
+                    getSubPart().getId(), getName(), getScanRange());
+            settings = new Settings(settings.rules(), Optional.empty(), settings.fireAllocation());
+        }
+        if (!settings.fitsEngagement(getScanRange())) {
+            settings = new Settings(settings.rules(), settings.engageRange(), Optional.empty());
+        }
+        getSynchedData().set(DATA_SETTINGS, encodeSettings(settings));
     }
 
     /**
-     * 主线程写出实例覆盖，不把安装默认复制到存档。
+     * 主线程写出实例覆盖，不把型号默认复制到存档。
      *
      * @param data 要写入的运行数据，允许复用
      * @return 写入后的同一复合标签
@@ -373,9 +436,10 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     @Override
     public CompoundTag saveData(CompoundTag data) {
         super.saveData(data);
-        if (relationsOverride.targetRelations().isPresent()) data.put(TAG_RELATIONS_OVERRIDE, encodeRelations(relationsOverride));
-        else data.remove(TAG_RELATIONS_OVERRIDE);
-        return data;
+        data.remove(TAG_RELATIONS_OVERRIDE);
+        data.remove(TAG_ENGAGE_RANGE_OVERRIDE);
+        data.remove(TAG_FIRE_ALLOCATION_OVERRIDE);
+        return data.merge(encodeSettings(settings));
     }
 
     /**
@@ -386,23 +450,21 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
-        if (key.equals(DATA_RELATIONS) && getLevel().isClientSide()) {
-            decodeRelations(getSynchedData().get(DATA_RELATIONS)).filter(value -> !value.equals(relationsOverride)).ifPresent(value -> {
-                relationsOverride = value;
-                resetTargeting();
-            });
+        if (key.equals(DATA_SETTINGS) && getLevel().isClientSide()) {
+            decodeSettings(getSynchedData().get(DATA_SETTINGS)).filter(value -> value.fitsEngagement(getScanRange()))
+                    .ifPresent(this::replaceSettings);
         }
     }
 
-    private static CompoundTag encodeRelations(BasicAiSubsystemAttr.AiOrient override) {
-        return (CompoundTag) BasicAiSubsystemAttr.AiOrient.CODEC.encodeStart(NbtOps.INSTANCE, override).getOrThrow();
+    private static CompoundTag encodeSettings(Settings override) {
+        return (CompoundTag) Settings.CODEC.encodeStart(NbtOps.INSTANCE, override).getOrThrow();
     }
 
-    private Optional<BasicAiSubsystemAttr.AiOrient> decodeRelations(Tag tag) {
-        var decoded = BasicAiSubsystemAttr.AiOrient.CODEC.parse(NbtOps.INSTANCE, tag);
-        decoded.error().ifPresent(error -> MachineMax.LOGGER.warn("子零件 {} 的 AI {} 目标关系覆盖无法读取：{}",
+    private Optional<Settings> decodeSettings(CompoundTag tag) {
+        var decoded = Settings.CODEC.parse(NbtOps.INSTANCE, tag);
+        decoded.error().ifPresent(error -> MachineMax.LOGGER.warn("子零件 {} 的 AI {} 配置覆盖无法读取：{}",
                 getSubPart().getId(), getName(), error.message()));
-        return decoded.result().filter(BasicAiSubsystemAttr.AiOrient::fitsEditLimits);
+        return decoded.result().filter(value -> value.rules().fitsEditLimits());
     }
 
     /**
@@ -468,11 +530,11 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * @return 本 tick 是否请求开火
      */
     private boolean advanceBurst() {
-        BasicAiSubsystemStaticAttr model = aiAttr.getStaticAttribute();
-        int burstTicks = model.getBurstTicks();
-        if (burstTicks <= 0) return true;
+        var fire = effectiveFireAllocation();
+        int burstTicks = fire.burstTicks();
+        if (burstTicks == 0) return true;
         boolean firing = burstElapsedTicks < burstTicks;
-        int cycleTicks = burstTicks + model.getBurstPauseTicks();
+        int cycleTicks = burstTicks + fire.burstPauseTicks();
         burstElapsedTicks = burstElapsedTicks + 1 >= cycleTicks ? 0 : burstElapsedTicks + 1;
         return firing;
     }

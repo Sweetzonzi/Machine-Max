@@ -93,6 +93,25 @@ public class MMRenderTypes {
     );
 
     /**
+     * 维护预览的不透明模型层。离屏同时写入颜色和深度，使车壳按前后关系遮挡；标注由界面单独绘制。
+     */
+    public static final RenderType MAINTENANCE_SOLID = RenderType.create(
+            "machine_max_maintenance_solid",
+            DefaultVertexFormat.POSITION_COLOR,
+            VertexFormat.Mode.QUADS,
+            1536,
+            false,
+            false,
+            RenderType.CompositeState.builder()
+                    .setShaderState(POSITION_COLOR_SHADER)
+                    .setTransparencyState(NO_TRANSPARENCY)
+                    .setWriteMaskState(COLOR_DEPTH_WRITE)
+                    .setCullState(NO_CULL)
+                    .setDepthTestState(LEQUAL_DEPTH_TEST)
+                    .createCompositeState(false)
+    );
+
+    /**
      * 加法混合的纯色几何体（有深度测试）
      * 适用于：
      * - 世界中的能量体

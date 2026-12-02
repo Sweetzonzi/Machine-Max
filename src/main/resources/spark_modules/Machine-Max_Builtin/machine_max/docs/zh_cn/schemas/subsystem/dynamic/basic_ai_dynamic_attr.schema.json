@@ -2,31 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/basic_ai_dynamic_attr.json",
   "title": "基础AI子系统动态属性",
-  "description": "基础AI的运行时接线配置：指定型号，用平铺的 aim_outputs 声明这台AI往哪些频道投递瞄准信号，并可选地给出一张目标关系表。输出按信号族命名而不是按岗位命名，同一份型号接上哪一路输出就做哪件事；每个信号族占一个与族同名的字段，值直接是「频道 → 目标列表」的表，与其它子系统的 control_outputs / rotation_outputs 同一构形。本版只有 aim_outputs：驾驶族落地时用 move_outputs，常规输入族落地时用 regular_outputs，不新增嵌套层级。目标关系表只在安装项上声明，因此同一型号的两台AI可以给同一个目标判出不同关系。",
-  "definitions": {
-    "target_relation": {
-      "type": "string",
-      "enum": ["friendly", "neutral", "hostile", "unknown"],
-      "description": "本规则给出的关系，只接受小写取值。friendly / neutral / unknown 不会被选为交战目标；hostile 的可进入既有选目标与火控流程，仍受可见性、保持与距离限制。玩家目标即使被判为 hostile，还要过 target_relations 里说明的游戏模式门禁。规则不授予伤害权限，实际伤害与误伤判定不因关系表改变。"
-    },
-    "team_name": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": "\\S",
-      "description": "type=team 时的队伍内部名称：区分大小写，不写显示名，目标没有队伍时不匹配。队伍可以在之后才创建，规则只要求在解码时语法合法。"
-    },
-    "entity_id": {
-      "allOf": [
-        { "$ref": "../../base/resource_location.schema.json" }
-      ],
-      "description": "type=entity_type 或 type=entity_type_tag 时的完整资源 ID，例如 minecraft:villager 与 minecraft:skeletons；必须自带命名空间，标签不加 # 前缀。类型与标签可以尚未注册或当前没有成员，此时只是不匹配。"
-    },
-    "hostility_class": {
-      "type": "string",
-      "enum": ["enemy", "neutral", "passive"],
-      "description": "type=hostility 时的分类，按原版代码判定、不读激怒状态：enemy 是实现 Enemy 标记的怪物体系（僵尸、骷髅、苦力怕、猪灵、凋灵、监守者，以及史莱姆、恶魂、幻翼、潜影贝、疣猪兽、末影龙），neutral 是只会被激怒才反击的狼、蜜蜂、铁傀儡、北极熊、僵尸猪灵与末影人，passive 是两者都不是的动物与村民。僵尸猪灵、末影人同时属于两类，按 enemy 归类。原版没有对应的实体类型标签，需要标签时用 type=entity_type_tag。"
-    }
-  },
+  "description": "基础AI的运行时接线配置：指定型号，用平铺的 aim_outputs 声明这台 AI 往哪些频道投递瞄准信号。输出按信号族命名而不是按岗位命名，同一份型号接上哪一路输出就做哪件事；每个信号族占一个与族同名的字段，值直接是「频道 → 目标列表」的表，与其它子系统的 control_outputs / rotation_outputs 同一构形。本版只有 aim_outputs：驾驶族落地时用 move_outputs，常规输入族落地时用 regular_outputs，不新增嵌套层级。目标关系表属于型号的静态属性，安装项只选择型号与接线。",
   "properties": {
     "type": {
       "type": "string",
@@ -35,69 +11,7 @@
     },
     "definition": {
       "type": "string",
-      "description": "子系统型号的资源地址，指向对应的子系统静态属性定义文件。型号不参与目标关系判别。"
-    },
-    "orient": {
-      "type": "object",
-      "properties": {
-        "target_relations": {
-          "type": "array",
-          "description": "有序的目标关系规则表，顺序即优先级：从第一条开始匹配，第一次命中就决定关系，包括显式写出的 unknown。没有隐含的“队伍比标签优先”，也不能在一条规则里组合条件、否定或多个匹配依据：type 只有 team、entity_type、entity_type_tag、any、hostility 五个取值，各带自己的参数；要表达「其余全部」就用 type=any 的规则，把它写在例外规则之后。未命中任何规则的目标按 unknown 处理，不选为交战目标。写空数组 [] 表示这台AI不选择任何目标；整块 orient 不写（或写 {}）表示沿用旧行为：通过原有候选过滤的普通生物按敌对。玩家目标另有一道游戏模式门禁：创造模式玩家即使被规则判为 hostile，也要运行期调试开关 /mm ai hostile creative_players 打开才算敌对，开关关闭时一律按中立处理；生存与冒险模式玩家不受这道门禁影响，旁观者更早被候选过滤挡掉。",
-          "items": {
-            "type": "object",
-            "description": "一条规则：type 判别按哪一项匹配，relation 给出命中后的关系，该类型自己的参数写在同一层。any 除 type 与 relation 外不带参数；hostility 另外写 value。例外规则要写在 any 之前，因为规则按数组顺序第一条命中即决定关系。",
-            "oneOf": [
-              {
-                "properties": {
-                  "type": { "const": "team" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "name": { "$ref": "#/definitions/team_name" }
-                },
-                "required": ["type", "relation", "name"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "entity_type" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "id": { "$ref": "#/definitions/entity_id" }
-                },
-                "required": ["type", "relation", "id"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "entity_type_tag" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "id": { "$ref": "#/definitions/entity_id" }
-                },
-                "required": ["type", "relation", "id"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "any" },
-                  "relation": { "$ref": "#/definitions/target_relation" }
-                },
-                "required": ["type", "relation"],
-                "additionalProperties": false
-              },
-              {
-                "properties": {
-                  "type": { "const": "hostility" },
-                  "relation": { "$ref": "#/definitions/target_relation" },
-                  "value": { "$ref": "#/definitions/hostility_class" }
-                },
-                "required": ["type", "relation", "value"],
-                "additionalProperties": false
-              }
-            ]
-          }
-        }
-      },
-      "additionalProperties": false,
-      "default": {},
-      "description": "目标关系表配置块。本版只接受 target_relations；写错字段名或把 orient 写成 null 会按内容错误拒绝，不会退化成“没有规则表”。"
+      "description": "子系统型号的资源地址，指向对应的子系统静态属性定义文件。目标关系表由该型号的 orient 块给出。"
     },
     "aim_outputs": {
       "allOf": [
@@ -120,14 +34,6 @@
     {
       "type": "machine_max:basic_ai",
       "definition": "mute_steel:standard_ai_gunner",
-      "orient": {
-        "target_relations": [
-          { "type": "team", "relation": "friendly", "name": "blue" },
-          { "type": "entity_type", "relation": "hostile", "id": "minecraft:player" },
-          { "type": "hostility", "relation": "unknown", "value": "neutral" },
-          { "type": "any", "relation": "hostile" }
-        ]
-      },
       "aim_outputs": {
         "crew_gunner_control": ["subsystem.machine_max.main_controller"]
       }

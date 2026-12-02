@@ -129,35 +129,6 @@
           "subsystem.mute_steel.ai_core": {
             "type": "machine_max:basic_ai",
             "definition": "mute_steel:standard_ai_gunner",
-            "orient": {
-              "target_relations": [
-                {
-                  "type": "entity_type",
-                  "relation": "hostile",
-                  "id": "minecraft:player"
-                },
-                {
-                  "type": "entity_type",
-                  "relation": "hostile",
-                  "id": "minecraft:villager"
-                },
-                {
-                  "type": "entity_type",
-                  "relation": "hostile",
-                  "id": "minecraft:wandering_trader"
-                },
-                {
-                  "type": "entity_type",
-                  "relation": "hostile",
-                  "id": "minecraft:iron_golem"
-                },
-                {
-                  "type": "hostility",
-                  "relation": "hostile",
-                  "value": "enemy"
-                }
-              ]
-            },
             "aim_outputs": {
               "crew_gunner_control": [
                 "connector.machine_max.hull_turret_axis"

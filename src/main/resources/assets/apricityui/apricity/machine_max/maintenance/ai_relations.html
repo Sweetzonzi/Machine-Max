@@ -6,7 +6,14 @@
       <span id="title"></span>
     </header>
     <div class="workbench">
+      <aside class="device-panel">
+        <div id="device" class="section-title device-title"></div>
+        <button id="locate" style="display:none"></button>
+        <machinemax-vehicle-model id="locator" class="locator" style="display:none"></machinemax-vehicle-model>
+      </aside>
+      <div class="configuration">
       <div class="rules">
+        <div id="rules_heading" class="section-title"></div>
         <div class="columns">
           <span class="order" id="order"></span>
           <span class="condition" id="condition"></span>
@@ -14,6 +21,13 @@
         </div>
         <div id="rows" class="rows"></div>
         <div id="empty" class="notice"></div>
+        <div class="rule-tools">
+          <span id="first_match" class="match-summary"></span>
+          <div class="rule-buttons">
+            <button id="clear"></button>
+            <button id="add" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14 M12 5v14"/></svg></button>
+          </div>
+        </div>
       </div>
       <div id="inspector" class="inspector">
         <div class="inspect-heading">
@@ -41,17 +55,40 @@
           <div id="candidate_count" class="notice"></div>
         </div>
       </div>
+      <div class="strategy">
+        <div id="strategy" class="section-title"></div>
+        <div id="strategy_fields" style="display:none">
+          <div id="distance_label" class="field-label"></div>
+          <div id="scan_range" class="readout"></div>
+          <select id="distance_mode" aria-labelledby="distance_label"></select>
+          <div id="distance_default" class="readout"></div>
+          <input id="distance_input" type="text" autocomplete="off" aria-labelledby="distance_label">
+          <div id="fire_label" class="field-label"></div>
+          <select id="fire_mode" aria-labelledby="fire_label"></select>
+          <div id="fire_default" class="readout"></div>
+          <div id="burst_fields">
+            <div id="burst_label" class="field-label"></div>
+            <input id="burst_input" type="text" autocomplete="off" aria-labelledby="burst_label">
+            <div id="pause_label" class="field-label"></div>
+            <input id="pause_input" type="text" autocomplete="off" aria-labelledby="pause_label">
+          </div>
+          <div id="strategy_error" class="notice"></div>
+        </div>
+      </div>
+      </div>
     </div>
     <footer class="footer">
       <div id="status" class="status"></div>
-      <div class="footer-bar">
-        <div class="rule-tools">
-          <span id="first_match" class="match-summary"></span>
-          <button id="add" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14 M12 5v14"/></svg></button>
+      <div class="activation-panel">
+        <div id="activation_notice" class="status" role="status" style="display:none"></div>
+        <div class="activation-actions" role="group" aria-labelledby="device">
+          <button id="activate" aria-pressed="false"></button>
+          <button id="deactivate" aria-pressed="false"></button>
         </div>
-        <div class="footer-actions">
-          <button id="restore"></button>
-          <button id="clear"></button>
+      </div>
+      <div class="footer-actions">
+        <button id="restore"></button>
+        <div class="confirm-actions">
           <button id="cancel"></button>
           <button id="apply" class="apply"></button>
         </div>

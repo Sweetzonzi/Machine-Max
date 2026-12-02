@@ -1,9 +1,9 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-02",
+  "bundled_on": "2026-12-03",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "9ff7d59c2b061b7ec37883fd8b7f9acfe05351ce",
+    "revision": "61a3324805b9ae78c736911b631e8754bdb62dff",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -186,8 +186,8 @@
       },
       {
         "path": "references/schemas/subsystem/dynamic/basic_ai_dynamic_attr.schema.json",
-        "bytes": 8118,
-        "sha256": "cc2cadd15bf1a3eb7657b8cce8f6dc833735a06e647bedd45761bd721b4c43e5"
+        "bytes": 2115,
+        "sha256": "8689315277cf8611fa3879dda008d069a709eb10e1cdf9b015535a02b411aa70"
       },
       {
         "path": "references/schemas/subsystem/dynamic/basic_dynamic_attr.schema.json",
@@ -316,8 +316,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/basic_ai_static_attr.schema.json",
-        "bytes": 4680,
-        "sha256": "1b19a48b5a5cb1793ec59002f0be30b52c3873cb87952df333a74b986b387dac"
+        "bytes": 10708,
+        "sha256": "ccb554fe4f231a977f322777801e9969a7072d06584e936b87d4b0de4b1ef15a"
       },
       {
         "path": "references/schemas/subsystem/static/basic_static_attr.schema.json",

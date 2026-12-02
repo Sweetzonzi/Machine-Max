@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.common.menu;
 
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr.AiOrient;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem.Settings;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.registry.MMMenus;
@@ -24,20 +24,20 @@ public final class BasicAiRelationsMenu extends AbstractContainerMenu {
     private final UUID session;
     private final int partId;
     private final int subsystemIndex;
-    private final AiOrient initialOverride;
+    private final Settings initialOverride;
     @Nullable private final BasicAiSubsystem ai;
     @Nullable private Result pendingResult;
 
-    public enum Result { APPLIED, INVALID_RULES, CLOSED }
+    public enum Result { APPLIED, ACTIVATION_CHANGED, INVALID_RULES, INVALID_ENGAGEMENT, CLOSED }
 
     /** 客户端从服务端打开数据建立无槽位镜像。 */
     public BasicAiRelationsMenu(int id, Inventory inventory, RegistryFriendlyByteBuf data) {
         this(id, inventory.player, data.readUUID(), data.readVarInt(), data.readVarInt(),
-                AiOrient.STREAM_CODEC.decode(data), null);
+                Settings.STREAM_CODEC.decode(data), null);
     }
 
     private BasicAiRelationsMenu(int id, Player opener, UUID session, int partId, int subsystemIndex,
-                                 AiOrient initialOverride, @Nullable BasicAiSubsystem ai) {
+                                 Settings initialOverride, @Nullable BasicAiSubsystem ai) {
         super(MMMenus.BASIC_AI_RELATIONS_MENU.get(), id);
         this.opener = opener;
         this.session = session;
@@ -58,14 +58,14 @@ public final class BasicAiRelationsMenu extends AbstractContainerMenu {
         if (index < 0) return false;
         int partId = ai.getSubPart().getId();
         UUID session = UUID.randomUUID();
-        AiOrient snapshot = ai.getRelationsOverride();
+        Settings snapshot = ai.getSettings();
         return player.openMenu(new SimpleMenuProvider(
                 (id, inventory, opener) -> new BasicAiRelationsMenu(id, opener, session, partId, index, snapshot, ai),
                 MMLanguageRegistry.GUI_AI_RELATIONS_TITLE.translated()), data -> {
             data.writeUUID(session);
             data.writeVarInt(partId);
             data.writeVarInt(index);
-            AiOrient.STREAM_CODEC.encode(data, snapshot);
+            Settings.STREAM_CODEC.encode(data, snapshot);
         }).isPresent();
     }
 
@@ -88,7 +88,7 @@ public final class BasicAiRelationsMenu extends AbstractContainerMenu {
 
     public UUID session() { return session; }
 
-    public AiOrient initialOverride() { return initialOverride; }
+    public Settings initialOverride() { return initialOverride; }
 
     /** 客户端主线程定位已跟踪的安装项；未到达时由界面等待。 */
     @Nullable
@@ -97,12 +97,20 @@ public final class BasicAiRelationsMenu extends AbstractContainerMenu {
                 && part.subsystemAt(subsystemIndex) instanceof BasicAiSubsystem target ? target : null;
     }
 
-    /** 服务端主线程复核已打开的容器，再整表提交。 */
-    public Result submit(ServerPlayer player, AiOrient rules) {
+    /** 服务端主线程复核会话和完整草稿，通过后一次提交。 */
+    public Result submit(ServerPlayer player, Settings settings) {
         if (ai == null || player.containerMenu != this || !stillValid(player)) return Result.CLOSED;
-        if (!rules.fitsEditLimits()) return Result.INVALID_RULES;
-        ai.applyRelationsOverride(rules);
+        if (!settings.rules().fitsEditLimits()) return Result.INVALID_RULES;
+        if (!settings.fitsEngagement(ai.getScanRange())) return Result.INVALID_ENGAGEMENT;
+        ai.applySettings(settings);
         return Result.APPLIED;
+    }
+
+    /** 服务端主线程只改变启用请求，不读取或提交配置草稿。 */
+    public Result setActivation(ServerPlayer player, boolean enabled) {
+        if (ai == null || player.containerMenu != this || !stillValid(player)) return Result.CLOSED;
+        ai.setActive(enabled);
+        return Result.ACTIVATION_CHANGED;
     }
 
     /** 客户端回执只写入仍匹配的会话，由界面在 tick 消费。 */

@@ -2,7 +2,31 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/basic_ai_static_attr.json",
   "title": "基础AI子系统静态属性",
-  "description": "基础AI的耐久、探测块与决策块。探测块给出搜索范围与重扫间隔；决策块给出开火距离与交战时的火力分配。搜索范围内可见的一切活物都可成为目标，隐身目标不可见。字段按OODA环节分块：字段落在哪个块只表达它属于哪个环节，不表达角色。",
+  "description": "基础AI的耐久、探测块、决策块与目标关系表。探测块给出搜索范围与重扫间隔；决策块给出开火距离与交战时的火力分配；orient 给出目标相对于本台AI的关系规则。搜索范围内可见的一切活物都可成为目标，隐身目标不可见。字段按OODA环节分块：字段落在哪个块只表达它属于哪个环节，不表达角色。",
+  "definitions": {
+    "target_relation": {
+      "type": "string",
+      "enum": ["friendly", "neutral", "hostile", "unknown"],
+      "description": "本规则给出的关系，只接受小写取值。friendly / neutral / unknown 不会被选为交战目标；hostile 的可进入既有选目标与火控流程，仍受可见性、保持与距离限制。玩家目标即使被判为 hostile，还要过 target_relations 里说明的游戏模式门禁。规则不授予伤害权限，实际伤害与误伤判定不因关系表改变。"
+    },
+    "team_name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "type=team 时的队伍内部名称：区分大小写，不写显示名，目标没有队伍时不匹配。队伍可以在之后才创建，规则只要求在解码时语法合法。"
+    },
+    "entity_id": {
+      "allOf": [
+        { "$ref": "../../base/resource_location.schema.json" }
+      ],
+      "description": "type=entity_type 或 type=entity_type_tag 时的完整资源 ID，例如 minecraft:villager 与 minecraft:skeletons；必须自带命名空间，标签不加 # 前缀。类型与标签可以尚未注册或当前没有成员，此时只是不匹配。"
+    },
+    "hostility_class": {
+      "type": "string",
+      "enum": ["enemy", "neutral", "passive"],
+      "description": "type=hostility 时的分类，按原版代码判定、不读激怒状态：enemy 是实现 Enemy 标记的怪物体系（僵尸、骷髅、苦力怕、猪灵、凋灵、监守者，以及史莱姆、恶魂、幻翼、潜影贝、疣猪兽、末影龙），neutral 是只会被激怒才反击的狼、蜜蜂、铁傀儡、北极熊、僵尸猪灵与末影人，passive 是两者都不是的动物与村民。僵尸猪灵、末影人同时属于两类，按 enemy 归类。原版没有对应的实体类型标签，需要标签时用 type=entity_type_tag。"
+    }
+  },
   "properties": {
     "$schema": {
       "type": "string",
@@ -91,6 +115,68 @@
       "additionalProperties": false,
       "description": "决策块：可整块省略，省略即发现即可开火并持续射击。"
     },
+    "orient": {
+      "type": "object",
+      "properties": {
+        "target_relations": {
+          "type": "array",
+          "description": "有序的目标关系规则表，顺序即优先级：从第一条开始匹配，第一次命中就决定关系，包括显式写出的 unknown。没有隐含的“队伍比标签优先”，也不能在一条规则里组合条件、否定或多个匹配依据：type 只有 team、entity_type、entity_type_tag、any、hostility 五个取值，各带自己的参数；要表达「其余全部」就用 type=any 的规则，把它写在例外规则之后。未命中任何规则的目标按 unknown 处理，不选为交战目标。写空数组 [] 表示这台AI不选择任何目标；整块 orient 不写（或写 {}）表示沿用旧行为：通过原有候选过滤的普通生物按敌对。玩家目标另有一道游戏模式门禁：创造模式玩家即使被规则判为 hostile，也要运行期调试开关 /mm ai hostile creative_players 打开才算敌对，开关关闭时一律按中立处理；生存与冒险模式玩家不受这道门禁影响，旁观者更早被候选过滤挡掉。",
+          "items": {
+            "type": "object",
+            "description": "一条规则：type 判别按哪一项匹配，relation 给出命中后的关系，该类型自己的参数写在同一层。any 除 type 与 relation 外不带参数；hostility 另外写 value。例外规则要写在 any 之前，因为规则按数组顺序第一条命中即决定关系。",
+            "oneOf": [
+              {
+                "properties": {
+                  "type": { "const": "team" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "name": { "$ref": "#/definitions/team_name" }
+                },
+                "required": ["type", "relation", "name"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "entity_type" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "id": { "$ref": "#/definitions/entity_id" }
+                },
+                "required": ["type", "relation", "id"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "entity_type_tag" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "id": { "$ref": "#/definitions/entity_id" }
+                },
+                "required": ["type", "relation", "id"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "any" },
+                  "relation": { "$ref": "#/definitions/target_relation" }
+                },
+                "required": ["type", "relation"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "hostility" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "value": { "$ref": "#/definitions/hostility_class" }
+                },
+                "required": ["type", "relation", "value"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "default": {},
+      "description": "目标关系表配置块。本版只接受 target_relations；写错字段名或把 orient 写成 null 会按内容错误拒绝，不会退化成“没有规则表”。同一型号的所有实例共享这张表；实例覆盖在运行期另行保存。"
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -119,6 +205,13 @@
           "burst_ticks": 13,
           "burst_pause_ticks": 30
         }
+      },
+      "orient": {
+        "target_relations": [
+          { "type": "entity_type", "relation": "hostile", "id": "minecraft:player" },
+          { "type": "hostility", "relation": "unknown", "value": "passive" },
+          { "type": "any", "relation": "hostile" }
+        ]
       }
     }
   ]

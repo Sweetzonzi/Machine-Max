@@ -1,4 +1,4 @@
-package io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr;
+package io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -20,7 +20,7 @@ import java.util.Map;
 /**
  * 一条目标关系规则：把「哪个目标」映射成「哪个关系」。
  * <p>
- * 规则是 {@code basic_ai} 安装项或实例覆盖的 {@code orient.target_relations} 元素，构造后不可变。
+ * 规则是 {@code basic_ai} 型号定义或实例覆盖的 {@code orient.target_relations} 元素，构造后不可变。
  * 每条规则是一个平铺对象：{@code type} 判别按哪一项匹配，{@code relation} 给出命中的关系，
  * 该类型自己的参数也写在同一层（与伤害修改器的条件对象同一种写法）：
  * {@code {"type":"entity_type","relation":"hostile","id":"minecraft:villager"}}。
@@ -54,7 +54,7 @@ public record TargetRelationRule(TargetRelation relation, Selector selector) {
      * {@code type} 由 {@link Selector#TYPE_CODEC} 判别，分派到该类型的 codec 后与 {@code relation} 拼成
      * 同一张 map 的字段：缺 {@code type}、未知 {@code type}、缺 {@code relation}、该类型缺参数都由对应
      * Codec 报出并指出失败字段；未知字段按 Codec 的默认口径忽略，拼错的字段名由 schema 的
-     * {@code additionalProperties: false} 在编辑器里拦。外层 {@link BasicAiSubsystemAttr.AiOrient}
+     * {@code additionalProperties: false} 在编辑器里拦。外层 {@link BasicAiSubsystemStaticAttr.AiOrient}
      * 的数组解码器会补上 {@code orient.target_relations[索引]} 前缀，错误因此能定位到具体一行。
      */
     public static final Codec<TargetRelationRule> CODEC = Selector.TYPE_CODEC.dispatch(

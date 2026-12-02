@@ -2,7 +2,31 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/basic_ai_static_attr.json",
   "title": "Basic AI Subsystem Static Attributes",
-  "description": "Durability, observe block, and decide block for a basic AI. The observe block gives the search range and rescan interval; the decide block gives the engage range and fire allocation during an engagement. Every visible living entity in range can become a target; invisible targets are not detectable. Fields are grouped by OODA stage: the block a field sits in says which stage it belongs to, not which role the AI plays.",
+  "description": "Durability, observe block, decide block, and target-relation table for a basic AI. The observe block gives the search range and rescan interval; the decide block gives the engage range and fire allocation during an engagement; orient gives the rules that map a target to a relation. Every visible living entity in range can become a target; invisible targets are not detectable. Fields are grouped by OODA stage: the block a field sits in says which stage it belongs to, not which role the AI plays.",
+  "definitions": {
+    "target_relation": {
+      "type": "string",
+      "enum": ["friendly", "neutral", "hostile", "unknown"],
+      "description": "Relation produced by this rule; lowercase only. friendly / neutral / unknown are never picked as combat targets; hostile may enter the existing target-selection and fire-control flow and is still subject to visibility, holding and range limits. Player targets classified as hostile still pass the game-mode gate described under target_relations. Rules never grant damage permission: actual damage and friendly-fire checks do not change with the table."
+    },
+    "team_name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "For type=team, the target's current vanilla scoreboard team internal name: case-sensitive, not the display name; a target without a team does not match. Teams may be created later; decoding only requires a legal name."
+    },
+    "entity_id": {
+      "allOf": [
+        { "$ref": "../../base/resource_location.schema.json" }
+      ],
+      "description": "For type=entity_type or type=entity_type_tag, a full resource id such as minecraft:villager or minecraft:skeletons; it must carry a namespace and tags do not use a # prefix. The type or tag may be unregistered or have no members for now; it then simply does not match."
+    },
+    "hostility_class": {
+      "type": "string",
+      "enum": ["enemy", "neutral", "passive"],
+      "description": "For type=hostility, the vanilla code-side classification, not the current anger state: enemy is the monster family implementing the Enemy marker (zombie, skeleton, creeper, piglin, wither, warden, plus slime, ghast, phantom, shulker, hoglin and ender dragon), neutral is the NeutralMob set that only fights back when provoked (wolf, bee, iron golem, polar bear, zombified piglin, enderman), passive is everything else, such as animals and villagers. Zombified piglins and endermen belong to both, and are classified as enemy. Vanilla has no matching entity-type tag; use type=entity_type_tag when you need tags."
+    }
+  },
   "properties": {
     "$schema": {
       "type": "string",
@@ -91,6 +115,68 @@
       "additionalProperties": false,
       "description": "Decide block: may be omitted entirely, which means fire as soon as a target is found and sustained fire."
     },
+    "orient": {
+      "type": "object",
+      "properties": {
+        "target_relations": {
+          "type": "array",
+          "description": "Ordered target-relation rules; order is priority. Matching starts at the first rule and the first hit decides, including an explicit unknown. There is no implicit 'team beats tag', and a rule cannot combine conditions, negate or carry several match criteria: type is one of team, entity_type, entity_type_tag, any, hostility, each with its own parameters. To express 'everyone else', use a type=any rule after the exception rules. A target matching no rule is treated as unknown and is never picked as a combat target. An empty array [] means this AI picks no target at all; omitting the whole orient block (or writing {}) keeps the legacy behaviour: ordinary living entities passing the existing candidate filters count as hostile. Player targets then pass a game-mode gate: a creative-mode player still counts as hostile only while the runtime debug switch /mm ai hostile creative_players is on, and is treated as neutral when it is off; survival and adventure players are not affected by that gate, and spectators are filtered out earlier.",
+          "items": {
+            "type": "object",
+            "description": "One rule: type picks what is matched, relation gives the relation on a hit, and that type's parameters live in the same object. any carries no parameters beyond type and relation; hostility adds value. Write exception rules before an any rule, because rules decide by the first hit in array order.",
+            "oneOf": [
+              {
+                "properties": {
+                  "type": { "const": "team" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "name": { "$ref": "#/definitions/team_name" }
+                },
+                "required": ["type", "relation", "name"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "entity_type" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "id": { "$ref": "#/definitions/entity_id" }
+                },
+                "required": ["type", "relation", "id"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "entity_type_tag" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "id": { "$ref": "#/definitions/entity_id" }
+                },
+                "required": ["type", "relation", "id"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "any" },
+                  "relation": { "$ref": "#/definitions/target_relation" }
+                },
+                "required": ["type", "relation"],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "type": { "const": "hostility" },
+                  "relation": { "$ref": "#/definitions/target_relation" },
+                  "value": { "$ref": "#/definitions/hostility_class" }
+                },
+                "required": ["type", "relation", "value"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "default": {},
+      "description": "Target-relation configuration block. This version accepts only target_relations; a misspelled field name or orient: null is a content error rather than silently meaning 'no rules'. Every instance of the same model shares this table; per-instance overrides are stored separately at runtime."
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -119,6 +205,13 @@
           "burst_ticks": 13,
           "burst_pause_ticks": 30
         }
+      },
+      "orient": {
+        "target_relations": [
+          { "type": "entity_type", "relation": "hostile", "id": "minecraft:player" },
+          { "type": "hostility", "relation": "unknown", "value": "passive" },
+          { "type": "any", "relation": "hostile" }
+        ]
       }
     }
   ]

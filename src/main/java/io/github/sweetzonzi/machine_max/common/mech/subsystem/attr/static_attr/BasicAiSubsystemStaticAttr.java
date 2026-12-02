@@ -1,18 +1,33 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr;
 
+import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.MapLike;
+import com.mojang.serialization.RecordBuilder;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.netty.buffer.ByteBuf;
 import lombok.Getter;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * basic_ai 的静态型号属性，按 OODA 环节分块：{@code observe} 决定看多远、多久重扫一次，
- * {@code decide} 里的 {@code engage_range} 决定进到多近才开火，{@code fire_allocation} 决定交战时的点射节奏。
+ * {@code decide} 里的 {@code engage_range} 决定进到多近才开火，{@code fire_allocation} 决定交战时的点射节奏，
+ * 可选的目标关系表 {@code orient} 决定目标相对于本台 AI 的关系。
  * <p>
  * 分块只表达"这个旋钮属于哪个环节"，不承担行为：一台 AI 做炮手还是做驾驶员由内容侧的实例名与
  * 接线表达，类型本身不带角色键。整块 {@code decide} 可缺省：缺省即发现即开火（交战门等于扫描半径）、
- * 持续射击（各点射项取 0）。
+ * 持续射击（各点射项取 0）。{@code orient} 可整块缺省，缺省时任何通过候选过滤的活物都按敌对处理。
  * <p>
  * 三处距离各司其职：扫描半径管"能不能发现、还能不能跟住"，交战门管"现在该不该扣扳机"，
  * 武器射程与弹道归武器侧，AI 不重复配置。
@@ -22,30 +37,64 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     private final ObserveAttr observe;
     private final DecideAttr decide;
-
-    public static final MapCodec<BasicAiSubsystemStaticAttr> CODEC =
-            RecordCodecBuilder.<BasicAiSubsystemStaticAttr>mapCodec(instance -> instance.group(
-                    BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
-                    ObserveAttr.CODEC.fieldOf("observe").forGetter(BasicAiSubsystemStaticAttr::getObserve),
-                    DecideAttr.CODEC.optionalFieldOf("decide", DecideAttr.DEFAULT)
-                            .forGetter(BasicAiSubsystemStaticAttr::getDecide),
-                    BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT)
-                            .forGetter(BasicSubsystemStaticAttr::getSoundAttr)
-            ).apply(instance, BasicAiSubsystemStaticAttr::new))
-                    .validate(BasicAiSubsystemStaticAttr::validateEngagement);
+    private final AiOrient orient;
 
     /**
-     * 保存型号的基础属性、探测块、决策块和生命周期音效。内容值由编解码器校验。
+     * 型号的编解码器：基础属性、探测块、决策块与音效沿用普通字段校验，只对 {@code orient} 块做严格检查。
+     * <p>
+     * {@code orient} 缺省与 {@code {}} 都表示没有规则表；显式 {@code null}、错类型或拼错的字段在这里报错，
+     * 不会退化成"没有规则表"。规则表内部的错误由 {@link AiOrient} 补上具体行号。
+     */
+    public static final MapCodec<BasicAiSubsystemStaticAttr> CODEC = new MapCodec<>() {
+
+        @Override
+        public <T> DataResult<BasicAiSubsystemStaticAttr> decode(DynamicOps<T> ops, MapLike<T> input) {
+            return BASE_CODEC.decode(ops, input).flatMap(base ->
+                    decodeOrient(ops, input).flatMap(orient ->
+                            validateEngagement(new BasicAiSubsystemStaticAttr(
+                                    base.basicAttr(), base.observe(), base.decide(), orient, base.sounds()))));
+        }
+
+        @Override
+        public <T> RecordBuilder<T> encode(BasicAiSubsystemStaticAttr attr, DynamicOps<T> ops, RecordBuilder<T> prefix) {
+            RecordBuilder<T> builder = BASE_CODEC.encode(
+                    new Base(attr.getBasicAttr(), attr.observe, attr.decide, attr.getSoundAttr()), ops, prefix);
+            if (attr.orient.targetRelations().isEmpty()) return builder;
+            DataResult<T> encoded = AiOrient.CODEC.encodeStart(ops, attr.orient);
+            builder.withErrorsFrom(encoded);
+            encoded.result().ifPresent(value -> builder.add("orient", value));
+            return builder;
+        }
+
+        @Override
+        public <T> Stream<T> keys(DynamicOps<T> ops) {
+            return Stream.concat(BASE_CODEC.keys(ops), Stream.of(ops.createString("orient")));
+        }
+    };
+
+    /** 型号里与 {@code orient} 无关的字段；只在解码/编码时成对搬运。 */
+    private static final MapCodec<Base> BASE_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+            BasicAttr.CODEC.forGetter(Base::basicAttr),
+            ObserveAttr.CODEC.fieldOf("observe").forGetter(Base::observe),
+            DecideAttr.CODEC.optionalFieldOf("decide", DecideAttr.DEFAULT).forGetter(Base::decide),
+            BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(Base::sounds)
+    ).apply(instance, Base::new));
+
+    /**
+     * 保存型号的基础属性、探测块、决策块、目标关系表与生命周期音效。内容值由编解码器校验。
      *
      * @param basicAttr 耐久与伤害传递等基础属性
      * @param observe 探测块，给出扫描半径与重扫间隔
      * @param decide 决策块，缺省时按持续射击处理
+     * @param orient 目标关系表；{@link AiOrient#EMPTY} 表示没有规则表
      * @param sounds 激活、停用和损毁等生命周期音效
      */
-    public BasicAiSubsystemStaticAttr(BasicAttr basicAttr, ObserveAttr observe, DecideAttr decide, BasicSoundAttr sounds) {
+    public BasicAiSubsystemStaticAttr(BasicAttr basicAttr, ObserveAttr observe, DecideAttr decide,
+                                      AiOrient orient, BasicSoundAttr sounds) {
         super(basicAttr, sounds);
         this.observe = observe;
         this.decide = decide;
+        this.orient = orient;
     }
 
     /**
@@ -76,6 +125,11 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public float getEngageRange() {
         float engageRange = decide.engageRange();
         return engageRange > 0.0f ? engageRange : observe.scanRange();
+    }
+
+    /** 型号提供的扳机时序。 */
+    public FireAllocationAttr getFireAllocation() {
+        return decide.fireAllocation();
     }
 
     /**
@@ -140,7 +194,7 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
         public static final DecideAttr DEFAULT = new DecideAttr(0.0f, FireAllocationAttr.DEFAULT);
 
-        private static final Codec<Float> ENGAGE_RANGE_CODEC = Codec.FLOAT.validate(value ->
+        public static final Codec<Float> ENGAGE_RANGE_CODEC = Codec.FLOAT.validate(value ->
                 Float.isFinite(value) && value >= 0.0f && value <= 4096.0f
                         ? DataResult.success(value)
                         : DataResult.error(() -> "engage_range must be finite, non-negative, and at most 4096"));
@@ -161,6 +215,12 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public record FireAllocationAttr(int burstTicks, int burstPauseTicks) {
 
         public static final FireAllocationAttr DEFAULT = new FireAllocationAttr(0, 0);
+        public static final int MAX_TICKS = 1200;
+
+        /** 两段都有正时长时才会间歇停火。 */
+        public boolean isCyclic() {
+            return burstTicks > 0 && burstPauseTicks > 0;
+        }
 
         private static final Codec<Integer> BURST_TICKS_CODEC = tickCountCodec("burst_ticks");
         private static final Codec<Integer> BURST_PAUSE_CODEC = tickCountCodec("burst_pause_ticks");
@@ -169,21 +229,171 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
                 BURST_TICKS_CODEC.optionalFieldOf("burst_ticks", 0).forGetter(FireAllocationAttr::burstTicks),
                 BURST_PAUSE_CODEC.optionalFieldOf("burst_pause_ticks", 0).forGetter(FireAllocationAttr::burstPauseTicks)
         ).apply(instance, FireAllocationAttr::new));
+
+        /**
+         * 构造一个描述点射节奏的 tick 计数编解码器。
+         * <p>
+         * 0 是该字段的关闭值：{@code burst_ticks} 为 0 表示持续射击，{@code burst_pause_ticks} 为 0
+         * 表示两轮之间没有停火。上限取一分钟，避免内容写成事实上永不结束的连打或永不恢复的停火。
+         * <p>
+         * 本方法放在本 record 内：外层类的静态初始化会读取 {@link DecideAttr#CODEC}，而
+         * {@link DecideAttr#DEFAULT} 又会初始化本类。这些静态字段因此不反向触发外层类，
+         * 两条初始化路径不会互相触发，编解码器字段也不会停在 {@code null} 的半初始化状态。
+         *
+         * @param field 字段名，只用于解码失败时的错误信息
+         * @return 接受 0 至 1200 的整数编解码器
+         */
+        private static Codec<Integer> tickCountCodec(String field) {
+            return Codec.INT.validate(value -> value >= 0 && value <= MAX_TICKS
+                    ? DataResult.success(value)
+                    : DataResult.error(() -> field + " must be between 0 and 1200"));
+        }
     }
 
     /**
-     * 构造一个描述点射节奏的 tick 计数编解码器。
+     * 读取型号里的 {@code orient} 块。
      * <p>
-     * 0 是该字段的关闭值：{@code burst_ticks} 为 0 表示持续射击，{@code burst_pause_ticks} 为 0
-     * 表示两轮之间没有停火。上限取一分钟，避免内容写成事实上永不结束的连打或永不恢复的停火。
+     * 先看原始键是否存在，因此"没写"与"写了 null"是两种结果：没写得到空配置，写了 null 交给
+     * {@link AiOrient} 的编解码器报错。
      *
-     * @param field 字段名，只用于解码失败时的错误信息
-     * @return 接受 0 至 1200 的整数编解码器
+     * @param ops 内容加载路径使用的数据操作器
+     * @param input 型号对象
+     * @return 目标关系表配置
      */
-    private static Codec<Integer> tickCountCodec(String field) {
-        return Codec.INT.validate(value -> value >= 0 && value <= 1200
-                ? DataResult.success(value)
-                : DataResult.error(() -> field + " must be between 0 and 1200"));
+    private static <T> DataResult<AiOrient> decodeOrient(DynamicOps<T> ops, MapLike<T> input) {
+        Optional<T> raw = rawField(ops, input, "orient");
+        return raw.isEmpty() ? DataResult.success(AiOrient.EMPTY) : AiOrient.CODEC.parse(ops, raw.get());
+    }
+
+    /**
+     * 遍历原始键取字段值，区分「没写」与「写了 {@code null}」。
+     * <p>
+     * {@code JsonOps} 的 {@code MapLike#get} 把显式 {@code null} 折成"没写"，而型号的严格检查正需要
+     * 这两者不同，因此这里读原始条目而不是按名取值。
+     *
+     * @param ops 内容加载路径使用的数据操作器
+     * @param input 待读取的对象
+     * @param name 字段名
+     * @return 字段存在时为字段原始值（含显式 {@code null}）；没写时为 {@link Optional#empty()}
+     */
+    private static <T> Optional<T> rawField(DynamicOps<T> ops, MapLike<T> input, String name) {
+        for (Pair<T, T> entry : input.entries().toList()) {
+            String key = ops.getStringValue(entry.getFirst()).result().orElse(null);
+            if (name.equals(key)) return Optional.ofNullable(entry.getSecond());
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 型号里的 {@code orient} 块：本版只有一张可选的目标关系规则表。
+     * <p>
+     * {@link Optional#empty()} 表示没声明规则，沿用旧判别行为；{@code Optional.of(List.of())} 表示明确写了
+     * 空表，此时任何目标都按未知处理。两者在解码与编码上都不互相折叠，只有"没写"与"写了 {@code {}}"
+     * 归一化成同一种空配置。
+     *
+     * @param targetRelations 有序的目标关系规则表；{@code Optional.empty()} 表示没有规则表
+     */
+    public record AiOrient(Optional<List<TargetRelationRule>> targetRelations) {
+
+        /** 没有声明任何规则，型号里也没有 {@code orient} 块。 */
+        public static final AiOrient EMPTY = new AiOrient(Optional.empty());
+        public static final int MAX_EDIT_ROWS = 64;
+        private static final int MAX_EDIT_VALUE_BYTES = 256;
+
+        /**
+         * 冻结规则表：保留书写顺序，不允许之后修改；空表与缺省保持区分。
+         */
+        public AiOrient {
+            targetRelations = targetRelations.map(List::copyOf);
+        }
+
+        /** 仅限制玩家覆盖，不限制内容包的型号默认。 */
+        public boolean fitsEditLimits() {
+            var rules = targetRelations.orElse(List.of());
+            if (rules.size() > MAX_EDIT_ROWS) return false;
+            for (var rule : rules) {
+                String value = switch (rule.selector()) {
+                    case TargetRelationRule.TeamSelector team -> team.name();
+                    case TargetRelationRule.EntityTypeSelector entity -> entity.entityType().toString();
+                    case TargetRelationRule.EntityTypeTagSelector tag -> tag.tag().location().toString();
+                    default -> "";
+                };
+                if (value.getBytes(StandardCharsets.UTF_8).length > MAX_EDIT_VALUE_BYTES) return false;
+            }
+            return true;
+        }
+
+        /**
+         * {@code orient} 块的严格编解码器：只接受 {@code target_relations}，显式 {@code null} 与
+         * 未知字段都报错；数组内逐条解码，错误带元素下标。
+         */
+        public static final Codec<AiOrient> CODEC = new Codec<>() {
+
+            @Override
+            public <T> DataResult<Pair<AiOrient, T>> decode(DynamicOps<T> ops, T input) {
+                MapLike<T> map = ops.getMap(input).result().orElse(null);
+                if (map == null) return DataResult.error(() -> "orient 必须是 JSON 对象");
+                for (Pair<T, T> entry : map.entries().toList()) {
+                    DataResult<String> key = ops.getStringValue(entry.getFirst());
+                    if (key.result().isEmpty()) return DataResult.error(() -> "orient 的字段名必须是字符串");
+                    String field = key.result().orElseThrow();
+                    if (!"target_relations".equals(field)) {
+                        return DataResult.error(() -> "orient 包含未知字段 \"" + field
+                                + "\"；只接受 target_relations");
+                    }
+                }
+                Optional<T> rawRules = rawField(ops, map, "target_relations");
+                if (rawRules.isEmpty()) return DataResult.success(Pair.of(AiOrient.EMPTY, ops.empty()));
+                T rulesInput = rawRules.get();
+                if (rulesInput.equals(ops.empty())) {
+                    return DataResult.error(() -> "orient.target_relations 不能为 null");
+                }
+                return decodeRules(ops, rulesInput)
+                        .map(rules -> Pair.of(new AiOrient(Optional.of(rules)), ops.empty()));
+            }
+
+            @Override
+            public <T> DataResult<T> encode(AiOrient orient, DynamicOps<T> ops, T prefix) {
+                var builder = ops.mapBuilder();
+                if (orient.targetRelations().isEmpty()) return builder.build(prefix);
+                DataResult<T> encoded = RULES_CODEC.encodeStart(ops, orient.targetRelations().get());
+                return encoded.flatMap(value -> builder.add("target_relations", value).build(prefix));
+            }
+        };
+
+        public static final StreamCodec<ByteBuf, AiOrient> STREAM_CODEC =
+                ByteBufCodecs.fromCodec(CODEC, () -> NbtAccounter.create(128 * 1024));
+
+        /** 规则表的编码入口；解码走 {@link #decodeRules}，以便错误带下标。 */
+        private static final Codec<List<TargetRelationRule>> RULES_CODEC = TargetRelationRule.CODEC.listOf();
+
+        /**
+         * 整表解码，不跳过任何一条坏规则。
+         *
+         * @param ops 内容加载路径使用的数据操作器
+         * @param input {@code target_relations} 的原始值
+         * @return 保持书写顺序的不可变规则表；任一条失败时返回带下标的错误
+         */
+        private static <T> DataResult<List<TargetRelationRule>> decodeRules(DynamicOps<T> ops, T input) {
+            var listReader = ops.getList(input).result().orElse(null);
+            if (listReader == null) {
+                return DataResult.error(() -> "orient.target_relations 必须是数组");
+            }
+            List<T> elements = new ArrayList<>();
+            listReader.accept(elements::add);
+            List<TargetRelationRule> rules = new ArrayList<>(elements.size());
+            for (int index = 0; index < elements.size(); index++) {
+                DataResult<TargetRelationRule> parsed = TargetRelationRule.CODEC.parse(ops, elements.get(index));
+                var rule = parsed.result();
+                if (rule.isEmpty()) {
+                    int failingIndex = index;
+                    String reason = parsed.error().map(DataResult.Error::message).orElse("规则无法解码");
+                    return DataResult.error(() -> "orient.target_relations[" + failingIndex + "]: " + reason);
+                }
+                rules.add(rule.get());
+            }
+            return DataResult.success(List.copyOf(rules));
+        }
     }
 
     /**
@@ -205,5 +415,9 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
                     + "）不得超过 observe.scan_range（" + scanRange + "）：扫描半径以外的目标不会成为目标");
         }
         return DataResult.success(attr);
+    }
+
+    /** 型号里 {@code orient} 之外的字段，只在解码/编码时成对搬运。 */
+    private record Base(BasicAttr basicAttr, ObserveAttr observe, DecideAttr decide, BasicSoundAttr sounds) {
     }
 }

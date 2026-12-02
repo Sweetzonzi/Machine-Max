@@ -2,14 +2,17 @@ package io.github.sweetzonzi.machine_max.subsystem;
 
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr.AiOrient;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TargetRelationRule;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem.Settings;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.AiOrient;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetRelationRule;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.FireAllocationAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetRelation;
 import io.github.sweetzonzi.machine_max.network.payload.AiRelationsEditPayload;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounterException;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.codec.ByteBufCodecs;
 import org.junit.jupiter.api.Test;
 
@@ -29,11 +32,14 @@ class BasicAiRelationsNetworkTest {
     void cancellationInheritanceAndAnEmptyTableRoundTripSeparately() {
         UUID session = UUID.randomUUID();
         var cancel = AiRelationsEditPayload.close(3, session);
-        var inherit = new AiRelationsEditPayload(3, session, Optional.of(AiOrient.EMPTY));
-        var empty = new AiRelationsEditPayload(3, session, Optional.of(new AiOrient(Optional.of(List.of()))));
-        assertNotEquals(cancel.rules(), inherit.rules());
-        assertNotEquals(inherit.rules(), empty.rules());
-        for (var message : List.of(cancel, inherit, empty)) {
+        var inherit = new AiRelationsEditPayload(3, session, Optional.of(Settings.INHERIT), Optional.empty());
+        var custom = new Settings(new AiOrient(Optional.of(List.of())), Optional.of(30f), Optional.of(new FireAllocationAttr(5, 10)));
+        var empty = new AiRelationsEditPayload(3, session, Optional.of(custom), Optional.empty());
+        var disable = new AiRelationsEditPayload(3, session, Optional.empty(), Optional.of(false));
+        assertNotEquals(cancel, inherit);
+        assertNotEquals(inherit, empty);
+        assertNotEquals(disable, cancel);
+        for (var message : List.of(cancel, inherit, empty, disable)) {
             var buf = Unpooled.buffer();
             try {
                 AiRelationsEditPayload.STREAM_CODEC.encode(buf, message);
@@ -43,6 +49,35 @@ class BasicAiRelationsNetworkTest {
                 buf.release();
             }
         }
+    }
+
+    @Test
+    void readsLegacyOverridesAndKeepsIndependentInheritance() {
+        var emptyRules = new AiOrient(Optional.of(List.of()));
+        var legacy = new CompoundTag();
+        legacy.put("target_relations_override", AiOrient.CODEC.encodeStart(NbtOps.INSTANCE, emptyRules).getOrThrow());
+        assertEquals(new Settings(emptyRules, Optional.empty(), Optional.empty()), Settings.CODEC.parse(NbtOps.INSTANCE, legacy).getOrThrow());
+
+        var distanceOnly = new Settings(AiOrient.EMPTY, Optional.of(24f), Optional.empty());
+        var encoded = Settings.CODEC.encodeStart(NbtOps.INSTANCE, distanceOnly).getOrThrow();
+        assertEquals(distanceOnly, Settings.CODEC.parse(NbtOps.INSTANCE, encoded).getOrThrow());
+        var continuous = new Settings(AiOrient.EMPTY, Optional.empty(), Optional.of(FireAllocationAttr.DEFAULT));
+        assertEquals(continuous, Settings.CODEC.parse(NbtOps.INSTANCE,
+                Settings.CODEC.encodeStart(NbtOps.INSTANCE, continuous).getOrThrow()).getOrThrow());
+    }
+
+    @Test
+    void rejectsRangesOutsideSensorAndInvalidFireCycles() {
+        var maximum = new Settings(AiOrient.EMPTY, Optional.of(32f), Optional.empty());
+        assertTrue(maximum.fitsEngagement(32f));
+        assertFalse(maximum.fitsEngagement(31f));
+        for (float range : new float[]{0, -1, Float.NaN, Float.POSITIVE_INFINITY}) {
+            assertFalse(new Settings(AiOrient.EMPTY, Optional.of(range), Optional.empty()).fitsEngagement(32f));
+        }
+        assertTrue(new Settings(AiOrient.EMPTY, Optional.empty(), Optional.of(FireAllocationAttr.DEFAULT)).fitsEngagement(32f));
+        assertTrue(new Settings(AiOrient.EMPTY, Optional.empty(), Optional.of(new FireAllocationAttr(1, FireAllocationAttr.MAX_TICKS))).fitsEngagement(32f));
+        assertFalse(new Settings(AiOrient.EMPTY, Optional.empty(), Optional.of(new FireAllocationAttr(1, 0))).fitsEngagement(32f));
+        assertFalse(new Settings(AiOrient.EMPTY, Optional.empty(), Optional.of(new FireAllocationAttr(1, FireAllocationAttr.MAX_TICKS + 1))).fitsEngagement(32f));
     }
 
     @Test

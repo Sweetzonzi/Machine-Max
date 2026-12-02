@@ -13,5 +13,34 @@
       "burst_ticks": 13,
       "burst_pause_ticks": 30
     }
+  },
+  "orient": {
+    "target_relations": [
+      {
+        "type": "entity_type",
+        "relation": "hostile",
+        "id": "minecraft:player"
+      },
+      {
+        "type": "entity_type",
+        "relation": "hostile",
+        "id": "minecraft:villager"
+      },
+      {
+        "type": "entity_type",
+        "relation": "hostile",
+        "id": "minecraft:wandering_trader"
+      },
+      {
+        "type": "entity_type",
+        "relation": "hostile",
+        "id": "minecraft:iron_golem"
+      },
+      {
+        "type": "hostility",
+        "relation": "hostile",
+        "value": "enemy"
+      }
+    ]
   }
 }
