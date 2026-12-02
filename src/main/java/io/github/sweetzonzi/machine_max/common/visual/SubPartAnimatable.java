@@ -94,14 +94,14 @@ public class SubPartAnimatable implements IAnimatable<SubPartAnimatable> {
 
     /**
      * 预览的位置由 {@link #getWorldPositionMatrix} 提供。与实体相同，抵消当前帧到
-     * {@code start_bone} 的动画链，保留起始骨绑定变换和后代骨的局部动画。
+     * {@code start_bone} 的动画链，保留起始骨绑定变换和后代骨的局部动画，并按变体倍率
+     * 换算实际尺寸。
      *
      * @param number 插值系数，0-1
      * @return 渲染用位姿矩阵，常用于渲染
      */
     public Matrix4f getRenderWorldPositionMatrix(@NotNull Number number) {
         return getWorldPositionMatrix(number)
-                .mul(SparkMathKt.toMatrix4f(attr.getMassCenterTransform().invert().toTransformMatrix()))
-                .mul(attr.getRenderModelToStartBone(variantAttr, modelController.getModel(), number.floatValue()));
+                .mul(attr.getRenderModelToBodyLocal(variantAttr, modelController.getModel(), number.floatValue()));
     }
 }

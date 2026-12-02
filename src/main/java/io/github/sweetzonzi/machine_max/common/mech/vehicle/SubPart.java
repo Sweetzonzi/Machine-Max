@@ -85,6 +85,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -1854,6 +1855,40 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
+     * 渲染线程：定位器<b>画出来的那一帧</b>的世界位姿，即 {@code W · Mr(t) · L(render)}。
+     *
+     * <p>与 {@link #getLerpedLocatorWorldTransform} 的区别只在换基里的动画父链：那个读绑定姿态、
+     * 只叠加刚体插值，这个按同一个 {@code partialTick} 采样当前骨骼动画，因此随骨骼摆动的
+     * sub-part 内的定位器会贴住画出来的几何。它只适用于「纯观察」的消费者（体积光、特效锚点）；
+     * 需要给物理或准星提供同一份落点时，不能只换其中一侧，否则同一个动作会叠加两次。</p>
+     *
+     * <p>模型还没发布时退回绑定姿态（{@link #getLerpedLocatorWorldTransform}），画面因此稳定、
+     * 不会跳到原点。名字不存在时返回 {@code null}：那是内容包的配置错误，由装载期诊断负责，
+     * 这里不摆到原点把它掩盖掉。</p>
+     *
+     * @param locatorName 定位器名称
+     * @param partialTick 与实体绘制相同的插值系数，0–1
+     * @return 世界位姿；定位器不存在或名字为空时返回 {@code null}
+     */
+    @Nullable
+    public Transform getAnimatedLocatorWorldTransform(String locatorName, float partialTick) {
+        if (locatorName == null || locatorName.isEmpty() || !attr.getLocatorTransforms().containsKey(locatorName)) {
+            return null;
+        }
+        var model = part.getModelController().getModel();
+        if (model == null || model.getOrigin().getLocators().get(locatorName) == null) {
+            return getLerpedLocatorWorldTransform(locatorName, partialTick);
+        }
+        Matrix4f world = getRenderWorldPositionMatrix(partialTick)
+                .mul(model.getPose().getSpaceBoneLocatorMatrix(locatorName, partialTick));
+        org.joml.Vector3f translation = world.getTranslation(new org.joml.Vector3f());
+        return new Transform(
+                PhysicsHelperKt.toBVector3f(translation),
+                SparkMathKt.toBQuaternion(world.getNormalizedRotation(new Quaternionf()))
+        );
+    }
+
+    /**
      * 判断本零件是否声明了指定名称的 locator。
      * <p>{@link #getLocatorWorldTransform(String)} 与 {@link #getLocatorLocalTransform(String)}
      * 在名字不存在时会静默返回单位变换或质心位置，调用方无法察觉；需要显式区分「名字拼错」
@@ -1991,15 +2026,15 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      * 渲染线程：把 Part 的模型根空间映射到 SubPart 的插值刚体位姿。
      * 关节目标来自父 SubPart，子 SubPart 由连接器带动；绘制时抵消从模型根到
      * {@code start_bone} 的插值动画链，只保留碰撞使用的起始骨绑定变换和子树内部动画。
+     * <p>换基本身（含变体倍率与质心）由 {@link SubPartAttr#getRenderModelToBodyLocal} 给出，
+     * 与装配预览、3D HUD 共用同一份，避免同贴图的两条路径尺寸不一致。</p>
      *
      * @param number 插值系数，0-1
      * @return 渲染用位姿矩阵，常用于渲染
      */
     public Matrix4f getRenderWorldPositionMatrix(@NotNull Number number) {
-        var model = part.getModelController().getModel();
-        return getWorldPositionMatrix(number)
-                .mul(SparkMathKt.toMatrix4f(getLocalMassCenterTransform().invert().toTransformMatrix()))
-                .mul(attr.getRenderModelToStartBone(part.variant, model, number.floatValue()));
+        return getWorldPositionMatrix(number).mul(attr.getRenderModelToBodyLocal(
+                part.variant, part.getModelController().getModel(), number.floatValue()));
     }
 }
 

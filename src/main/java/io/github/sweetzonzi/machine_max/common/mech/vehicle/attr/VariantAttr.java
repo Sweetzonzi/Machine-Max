@@ -26,6 +26,12 @@ public class VariantAttr {
     public final List<ResourceLocation> tags; //部件标签
     @Getter
     public final ResourceLocation model; // 模型路径
+    /**
+     * 等比缩放倍率：本变体的实际游戏尺寸相对模型空间长度的倍数。
+     * <p>只作用于绑定姿态的长度量（可见网格、碰撞与交互形状、质心平移、绑定定位器、初始布放），
+     * 不改变角度、UV、贴图像素、动画时长与配置里显式写的米制/牛顿量。缺省 {@code 1.0}。</p>
+     */
+    public final float scale;
     public final Map<String, ResourceLocation> textures; // 纹理名 -> 纹理
     /**
      * 显式声明的动画集；空表示与 {@link #model} 同名。
@@ -94,17 +100,20 @@ public class VariantAttr {
     public static final Codec<VariantAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             ResourceLocation.CODEC.listOf().optionalFieldOf("tags", List.of()).forGetter(VariantAttr::getTags),
             ResourceLocation.CODEC.fieldOf("model").forGetter(VariantAttr::getModel),
+            Codec.FLOAT.optionalFieldOf("scale", 1f).forGetter(VariantAttr::getScale),
             TEXTURES_CODEC.optionalFieldOf("textures", Map.of("default", EMPTY_TEXTURE)).forGetter(VariantAttr::getTextures),
             ResourceLocation.CODEC.optionalFieldOf("animations").forGetter(VariantAttr::getAnimations),
             ResourceLocation.CODEC.optionalFieldOf("controllers").forGetter(VariantAttr::getControllers),
             SUB_PART_MAP_CODEC.fieldOf("sub_parts").forGetter(VariantAttr::getSubParts)
     ).apply(instance, VariantAttr::new));
 
-    public VariantAttr(List<ResourceLocation> tags, ResourceLocation model, Map<String, ResourceLocation> textures,
+    public VariantAttr(List<ResourceLocation> tags, ResourceLocation model, float scale,
+                       Map<String, ResourceLocation> textures,
                        Optional<ResourceLocation> animations, Optional<ResourceLocation> controllers,
                        Map<String, SubPartAttr> subParts) {
         this.tags = tags;
         this.model = model;
+        this.scale = validateScale(scale, model);
         this.textures = textures;
         this.animations = animations;
         this.controllers = controllers;
@@ -123,6 +132,11 @@ public class VariantAttr {
         }
         // RegularPart 级按名寻址（Molang local.*）要求名称在单变体内无歧义
         validateUniqueNames();
+        // 倍率先于几何构建写入每个子部件：首次预构建碰撞形状就要按实际尺寸出形状，
+        // 事后给共享 CompoundCollisionShape 调 setScale 会污染其它变体并绕过轮径缓存。
+        for (SubPartAttr subPartAttr : subParts.values()) {
+            subPartAttr.setScale(this.scale);
+        }
         // 为每个子部件计算"自动排除骨骼"（其所有后代子部件的 start_bone），
         // 使嵌套子部件的骨骼不会被多个子部件重复宣称。需在构建碰撞体积之前完成，
         // 因为 getCollisionShape 内部会将配置 end_bones 与自动排除骨骼合并后再过滤。
@@ -131,6 +145,26 @@ public class VariantAttr {
         for (SubPartAttr subPartAttr : subParts.values()) {
             subPartAttr.getCollisionShape(this);
         }
+    }
+
+    /**
+     * 校验变体倍率并返回实际使用的值。
+     *
+     * <p>倍率只接受有限且严格大于零的值。零、负值、非数、无穷与下溢到零的极小值是配置错误，
+     * 不按缺省 {@code 1.0} 静默放过——那样作者写错的尺寸会变成"看起来正常的通用尺寸"，
+     * 碰撞、挂点和绘制一起错，且没有任何日志。</p>
+     *
+     * @param scale 解码得到的倍率，无量纲
+     * @param model 本变体的模型，仅用于诊断信息
+     * @return 校验通过的倍率
+     * @throws PackContentException 倍率不是有限正数时抛出
+     */
+    private static float validateScale(float scale, ResourceLocation model) {
+        if (!(scale > 0f) || Float.isInfinite(scale)) {
+            throw new PackContentException(
+                    MMLanguageRegistry.ERROR_PART_INVALID_SCALE.component(scale, model.toString()));
+        }
+        return scale;
     }
 
     /**

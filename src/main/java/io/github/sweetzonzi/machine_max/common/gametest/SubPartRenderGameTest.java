@@ -53,13 +53,17 @@ public final class SubPartRenderGameTest {
                             publish(sampledPose.getBonePose(child.getName()), childMotion);
                         }
 
-                        var inverseMassCenter = SparkMathKt.toMatrix4f(subPart.getLocalMassCenterTransform().invert().toTransformMatrix());
+                        // 起始骨绑定空间 → 世界：刚体位姿 · 质心逆变换 · 变体倍率。与
+                        // getRenderWorldPositionMatrix 用同一份换基，只差当前帧的动画父链。
+                        var inverseMassCenter = new Matrix4f(
+                                SparkMathKt.toMatrix4f(subPart.getLocalMassCenterTransform().invert().toTransformMatrix()))
+                                .mul(subPart.getAttr().getScaleMatrix());
                         for (float partialTick : new float[]{0f, 0.5f, 1f}) {
                             assertAnchoredGeometry(helper, "rigid body", anchor, child, pose, partialTick,
-                                    subPart.getWorldPositionMatrix(partialTick).mul(inverseMassCenter),
+                                    subPart.getWorldPositionMatrix(partialTick).mul(new Matrix4f(inverseMassCenter)),
                                     subPart.getRenderWorldPositionMatrix(partialTick));
                             assertAnchoredGeometry(helper, "preview", anchor, child, previewPose, partialTick,
-                                    preview.getWorldPositionMatrix(partialTick).mul(inverseMassCenter),
+                                    preview.getWorldPositionMatrix(partialTick).mul(new Matrix4f(inverseMassCenter)),
                                     preview.getRenderWorldPositionMatrix(partialTick));
                         }
                         helper.assertTrue(pose.getPhysicsLocalTransform(anchor.getName()) == anchorMotion,

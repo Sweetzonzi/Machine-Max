@@ -407,9 +407,9 @@ public class AssemblyHud3D implements IHud3DElement {
         ctx.poseStack.pushPose();
         ModelController modelController = subPart.part.getModelController();
         ModelInstance modelInstance = modelController.getModel();
-        // HUD 自己摆放质心，模型根到起始骨的换基与实体绘制一致。
-        ctx.poseStack.mulPose(SparkMathKt.toMatrix4f(subPart.getLocalMassCenterTransform().invert().toTransformMatrix())
-                .mul(subPart.attr.getRenderModelToStartBone(subPart.part.variant, modelInstance, ctx.partialTicks)));
+        // HUD 自己摆放质心，模型根到起始骨的换基与实体绘制共用同一份（含变体倍率）。
+        ctx.poseStack.mulPose(subPart.attr.getRenderModelToBodyLocal(
+                subPart.part.variant, modelInstance, ctx.partialTicks));
         // 渲染所有块
         var bonesToRender = subPart.attr.getBones(subPart.part.variant);
         for (OBone bone : bonesToRender.values()) {

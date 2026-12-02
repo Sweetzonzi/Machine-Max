@@ -63,6 +63,12 @@ public class SubPartAttr {
     @Getter(value = AccessLevel.PRIVATE)
     private Map<String, OBone> bonesCache = null;
     /**
+     * 运行时缓存：所属变体的等比缩放倍率，由 {@link VariantAttr} 在构建任何几何之前写入。
+     * <p>模型空间长度乘上它就是实际游戏长度。本类所有派生缓存（碰撞形状、交互形状、质心、
+     * 定位器）都直接存实际尺寸，因此倍率只在从模型取数的那一刻参与运算。</p>
+     */
+    private float scale = 1f;
+    /**
      * 运行时缓存：自动排除骨骼列表。
      * 由 VariantAttr 装配时根据模型骨骼层级计算，内容为本子部件所有"后代子部件"的 start_bone。
      * 用于在骨骼过滤时自动剔除，避免嵌套子部件的骨骼被子部件重复宣称。
@@ -78,6 +84,11 @@ public class SubPartAttr {
     public final ConcurrentMap<Long, Boolean> isWheelSurface = new ConcurrentHashMap<>();
     public final ConcurrentMap<String, Transform> locatorTransforms = new ConcurrentHashMap<>();
     public final ConcurrentMap<String, Set<String>> hydrodynamicLocators = new ConcurrentHashMap<>();
+    /**
+     * 运行时缓存：从刚体局部空间到<b>实际尺寸的</b> start_bone 空间的质心变换 {@code Cs}。
+     * <p>由 {@link #getCollisionShape(VariantAttr)} 在构建碰撞体时一次性算出，已含变体倍率；
+     * 逆变换即刚体局部空间的换基，供 {@link #getModelToBodyLocal(VariantAttr)} 使用。</p>
+     */
     public final Transform massCenterTransform = new Transform();
 
     /**
@@ -209,7 +220,7 @@ public class SubPartAttr {
                     switch (hitBoxEntry.getValue().shapeType) {
                         case "box":
                             for (OCube cube : bone.getCubes()) {
-                                org.joml.Vector3f size = cube.getSize().scale(0.5f).toVector3f();
+                                org.joml.Vector3f size = cube.getSize().scale(0.5f * scale).toVector3f();
                                 BoxCollisionShape boxShape = new BoxCollisionShape(
                                         Math.max(Math.abs(size.x), 0.01f),
                                         Math.max(Math.abs(size.y), 0.01f),
@@ -218,27 +229,27 @@ public class SubPartAttr {
                                 hitBoxNames.put(boxShape.nativeId(), hitBoxName);
                                 shape.addChildShape(
                                         boxShape,
-                                        PhysicsHelperKt.toBVector3f(cube.getTransformedCenter(pose)),
+                                        PhysicsHelperKt.toBVector3f(scaledCubeCenter(cube, pose)),
                                         SparkMathKt.toBQuaternion(cube.getTransformedRotation(pose)).toRotationMatrix());
                             }
                             break;
                         case "sphere":
                             for (OCube cube : bone.getCubes()) {
-                                MultiSphere ballShape = new MultiSphere((float) (cube.getSize().y / 2));
+                                MultiSphere ballShape = new MultiSphere((float) (cube.getSize().y * scale / 2));
                                 hitBoxNames.put(ballShape.nativeId(), hitBoxName);
                                 shape.addChildShape(
                                         ballShape,
-                                        PhysicsHelperKt.toBVector3f(cube.getTransformedCenter(pose)));
+                                        PhysicsHelperKt.toBVector3f(scaledCubeCenter(cube, pose)));
                             }
                             break;
                         case "cylinder":
                             for (OCube cube : bone.getCubes()) {
-                                Vector3f size = PhysicsHelperKt.toBVector3f(cube.getSize().scale(0.5f));
+                                Vector3f size = PhysicsHelperKt.toBVector3f(cube.getSize().scale(0.5f * scale));
                                 CylinderCollisionShape cylinderShape = new CylinderCollisionShape(size, 0);
                                 hitBoxNames.put(cylinderShape.nativeId(), hitBoxName);
                                 shape.addChildShape(
                                         cylinderShape,
-                                        PhysicsHelperKt.toBVector3f(cube.getTransformedCenter(pose)),
+                                        PhysicsHelperKt.toBVector3f(scaledCubeCenter(cube, pose)),
                                         SparkMathKt.toBQuaternion(cube.getTransformedRotation(pose)).toRotationMatrix());
                             }
                             break;
@@ -248,7 +259,7 @@ public class SubPartAttr {
                         case "capsule":
                             for (OCube cube : bone.getCubes()) {
                                 //TODO: 检查尺寸方向是否正确
-                                Vector3f size = PhysicsHelperKt.toBVector3f(cube.getSize().scale(0.5f));
+                                Vector3f size = PhysicsHelperKt.toBVector3f(cube.getSize().scale(0.5f * scale));
                                 CapsuleCollisionShape cylinderShape = new CapsuleCollisionShape(
                                         Math.max(Math.abs(size.x), 0.01f),
                                         Math.max(Math.abs(size.y), 0.01f),
@@ -257,14 +268,14 @@ public class SubPartAttr {
                                 hitBoxNames.put(cylinderShape.nativeId(), hitBoxName);
                                 shape.addChildShape(
                                         cylinderShape,
-                                        PhysicsHelperKt.toBVector3f(cube.getTransformedCenter(pose)),
+                                        PhysicsHelperKt.toBVector3f(scaledCubeCenter(cube, pose)),
                                         SparkMathKt.toBQuaternion(cube.getTransformedRotation(pose)).toRotationMatrix());
                             }
                             break;
                         case "wheel":
                             for (OCube cube : bone.getCubes()) {
-                                float radius = (float) (Math.max(Math.abs(cube.getSize().y), 0.01f) / 2);
-                                float halfWidth = (float) (Math.max(Math.abs(cube.getSize().x), 0.01f) / 2);
+                                float radius = (float) (Math.max(Math.abs(cube.getSize().y) * scale, 0.01f) / 2);
+                                float halfWidth = (float) (Math.max(Math.abs(cube.getSize().x) * scale, 0.01f) / 2);
                                 // 地形接触用的球体
                                 SphereCollisionShape ballShape = new SphereCollisionShape(radius);
                                 hitBoxNames.put(ballShape.nativeId(), hitBoxName);
@@ -273,7 +284,7 @@ public class SubPartAttr {
                                 isWheelSurface.put(ballShape.nativeId(), true);
                                 shape.addChildShape(
                                         ballShape,
-                                        PhysicsHelperKt.toBVector3f(cube.getTransformedCenter(pose)));
+                                        PhysicsHelperKt.toBVector3f(scaledCubeCenter(cube, pose)));
                                 // 一般判定用的圆柱体
                                 float cylinderRadius = (float) Math.sqrt(radius * radius - halfWidth * halfWidth);
                                 Vector3f cylinderSize = new Vector3f(halfWidth + 0.01f, cylinderRadius, cylinderRadius);
@@ -282,7 +293,7 @@ public class SubPartAttr {
                                 isWheelSurface.put(cylinderShape.nativeId(), false);
                                 shape.addChildShape(
                                         cylinderShape,
-                                        PhysicsHelperKt.toBVector3f(cube.getTransformedCenter(pose)),
+                                        PhysicsHelperKt.toBVector3f(scaledCubeCenter(cube, pose)),
                                         SparkMathKt.toBQuaternion(cube.getTransformedRotation(pose)).toRotationMatrix());
                             }
                             break;
@@ -307,7 +318,7 @@ public class SubPartAttr {
             if (locator != null) {
                 org.joml.Vector3f rotation = locator.getRotation().toVector3f();
                 massCenter = new Transform(
-                        PhysicsHelperKt.toBVector3f(locator.getOffset()),
+                        PhysicsHelperKt.toBVector3f(locator.getOffset().scale(scale)),
                         SparkMathKt.toBQuaternion(new Quaternionf().rotationZYX(rotation.x, rotation.y, rotation.z))
                 );
             } else { // 未指定质心则取所有子形状的平均位置
@@ -331,6 +342,7 @@ public class SubPartAttr {
                 locatorTransforms.put(locatorName, transform);
             }
             shape.correctAxes(massCenter);
+            requireFiniteGeometry(shape, massCenter, modelLocation);
             // 缓存质心位置
             this.massCenterTransform.fromTransformMatrix(massCenter.toTransformMatrix());
 
@@ -378,15 +390,17 @@ public class SubPartAttr {
      *       本方法只遍历 {@link OBone#getCubes()}，不对碰撞形状子代理计数；</li>
      *   <li>该值用于起爆定位，不要求求解重叠实体的精确并集形心。</li>
      * </ul>
+     * <p>体积权重按未缩放的模型体积算，得到中心后才乘变体倍率：等比缩放不改变权重比例，
+     * 而先乘倍率会让极小倍率把绝对体积压到退化阈值以下、错误地退回算术平均。</p>
      *
      * @param bone        碰撞箱所在骨骼
      * @param pose        骨骼 → start_bone 空间的静态变换
      * @param modelLocation 所属模型（仅用于内容错误信息）
      * @param hitBoxName  碰撞箱名（仅用于内容错误信息）
-     * @return start_bone 空间中的代表中心
+     * @return start_bone 空间中的代表中心，已换算成本变体的实际尺寸
      * @throws PackContentException 该骨骼没有任何模型 cube，无法给出代表中心
      */
-    private static Vector3f cubeCenterInStartBone(OBone bone, Matrix4f pose, ResourceLocation modelLocation, String hitBoxName) {
+    private Vector3f cubeCenterInStartBone(OBone bone, Matrix4f pose, ResourceLocation modelLocation, String hitBoxName) {
         List<OCube> cubes = bone.getCubes();
         if (cubes.isEmpty()) {
             throw new PackContentException(Component.translatableWithFallback(
@@ -409,9 +423,20 @@ public class SubPartAttr {
             for (OCube cube : cubes) {
                 sum.addLocal(PhysicsHelperKt.toBVector3f(cube.getTransformedCenter(pose)));
             }
-            return sum.multLocal(1f / cubes.size());
+            return sum.multLocal(scale / cubes.size());
         }
-        return weighted.multLocal((float) (1.0 / totalWeight));
+        return weighted.multLocal((float) (scale / totalWeight));
+    }
+
+    /**
+     * cube 中心在 start_bone 空间中的位置，已换算成本变体的实际尺寸。
+     *
+     * @param cube 模型 cube
+     * @param pose 骨骼 → start_bone 空间的静态变换
+     * @return 实际尺寸的中心点（新实例）
+     */
+    private org.joml.Vector3f scaledCubeCenter(OCube cube, Matrix4f pose) {
+        return cube.getTransformedCenter(pose).mul(scale);
     }
 
     /**
@@ -437,7 +462,7 @@ public class SubPartAttr {
                     Matrix4f pose = new Matrix4f();
                     bone.applyTransformToLocal(pose, bones.get(startBone));
                     for (OCube cube : bone.getCubes()) {
-                        org.joml.Vector3f size = cube.getSize().scale(0.5f).toVector3f();
+                        org.joml.Vector3f size = cube.getSize().scale(0.5f * scale).toVector3f();
                         BoxCollisionShape boxShape = new BoxCollisionShape(
                                 Math.max(Math.abs(size.x), 0.01f),
                                 Math.max(Math.abs(size.y), 0.01f),
@@ -446,7 +471,7 @@ public class SubPartAttr {
                         interactBoxNames.put(boxShape.nativeId(), interactBoxName);
                         shape.addChildShape(
                                 boxShape,
-                                PhysicsHelperKt.toBVector3f(cube.getTransformedCenter(pose)),
+                                PhysicsHelperKt.toBVector3f(scaledCubeCenter(cube, pose)),
                                 SparkMathKt.toBQuaternion(cube.getTransformedRotation(pose)).toRotationMatrix());
                     }
                 } else {
@@ -482,13 +507,15 @@ public class SubPartAttr {
      *   <li><b>模型根空间</b>：模型文件（Blockbench）的原始坐标。渲染器
      *       {@code OBone.render} / {@code OBone.applyTransformWithParents} 是从模型根开始
      *       逐级累乘骨骼变换的，因此输入给渲染的骨骼矩阵都表达在模型根空间。</li>
-     *   <li><b>start_bone 空间</b>：剥掉 start_bone 祖先链、只保留本子部件自身骨骼链后的坐标。
-     *       碰撞子形状（{@link #getCollisionShape}）、{@link #massCenterTransform}、
-     *       连接点 locator（{@link #locatorTransforms}）都表达在这个空间。</li>
-     *   <li><b>刚体局部空间</b>：start_bone 空间再减去质心，即物理刚体原点所在的坐标系。</li>
+     *   <li><b>start_bone 空间</b>：剥掉 start_bone 祖先链、只保留本子部件自身骨骼链后的坐标，
+     *       长度仍是源模型长度。乘上 {@link #getScaleMatrix()} 就得到本变体的实际尺寸。</li>
+     *   <li><b>刚体局部空间</b>：start_bone 空间先乘变体倍率、再减去质心，
+     *       即物理刚体原点所在的坐标系；碰撞子形状、{@link #massCenterTransform} 与
+     *       定位器缓存 {@link #locatorTransforms} 存的就是这个实际尺寸。</li>
      * </ul>
      *
-     * <p>用于绑定坐标换算或关节目标采样；绘制时用 {@link #getRenderModelToStartBone} 抵消当前帧的动画链。</p>
+     * <p>本方法只做模型自己的父链换基，因此不含倍率。需要落地到物理或绘制时用
+     * {@link #getModelToBodyLocal}（绑定）或 {@link #getRenderModelToBodyLocal}（当前帧）。</p>
      *
      * <p>与 {@link #bonesCache} 相同，本缓存假定一个属性实例只对应一个模型（同变体内复用）。</p>
      *
@@ -524,14 +551,53 @@ public class SubPartAttr {
     }
 
     /**
-     * 合成刚体质心变换与起始骨骼的父链变换，不修改缓存的换基矩阵。
+     * 本变体的等比缩放矩阵 {@code S}：把未缩放的模型长度换算成实际游戏长度。
+     * <p>它是 §3 坐标契约里唯一的一处缩放。作为右乘因子作用在「模型根 → start_bone」之后、
+     * 质心逆变换之前，因此每段模型长度只缩一次，物理 {@code Transform} 里也不会出现缩放。</p>
      *
-     * @param variant 已建立组合碰撞体的变体
-     * @return 刚体局部空间到模型根空间的变换矩阵
+     * @return 新的 4×4 等比缩放矩阵（对角线 {@code (scale, scale, scale, 1)}）
      */
-    private Matrix4f bodyToModel(VariantAttr variant) {
-        return new Matrix4f(getModelToStartBone(variant)).invert()
-                .mul(SparkMathKt.toMatrix4f(massCenterTransform.toTransformMatrix()));
+    public Matrix4f getScaleMatrix() {
+        return new Matrix4f().scaling(scale);
+    }
+
+    /**
+     * 刚体局部空间中的质心逆变换 {@code inverse(Cs)}，即从实际尺寸的 start_bone 空间
+     * 换到刚体局部空间的换基。
+     *
+     * @return 新的 4×4 矩阵
+     */
+    public Matrix4f getInverseMassCenterMatrix() {
+        return new Matrix4f(SparkMathKt.toMatrix4f(massCenterTransform.toTransformMatrix())).invert();
+    }
+
+    /**
+     * 模型根空间 → 刚体局部空间的<b>绑定</b>换基 {@code M0 = inverse(Cs) · S · F0}。
+     * <p>用于静态挂点与关节目标：不含任何动画，只把模型的绑定姿态换算到实际尺寸的刚体局部空间。
+     * 静态定位器缓存 {@link #locatorTransforms} 与本方法乘同一个 locator 矩阵的结果一致。</p>
+     *
+     * @param variant 本子零件所属变体，碰撞体已构建
+     * @return 新的 4×4 矩阵
+     */
+    public Matrix4f getModelToBodyLocal(VariantAttr variant) {
+        return getInverseMassCenterMatrix().mul(getScaleMatrix()).mul(getModelToStartBone(variant));
+    }
+
+    /**
+     * 模型根空间 → 刚体局部空间的<b>画面</b>换基 {@code Mr(t) = inverse(Cs) · S · Fr(t)}。
+     * <p>与 {@link #getModelToBodyLocal} 同一套换基，只把绑定父链换成当前帧的动画父链，
+     * 保留起始骨绑定变换和后代骨的局部动画。绘制方再左乘刚体世界位姿 {@code W} 即得
+     * {@code W · Mr(t)}；实体、装配预览与 3D HUD 必须共用这一份，不然同贴图的两条路径
+     * 会给出不同的尺寸或枢轴。</p>
+     *
+     * @param variant     本子零件所属变体
+     * @param model       当前模型实例；{@code null} 时退回绑定换基
+     * @param partialTick 插值系数，0–1
+     * @return 新的 4×4 矩阵
+     */
+    public Matrix4f getRenderModelToBodyLocal(VariantAttr variant, @Nullable ModelInstance model, float partialTick) {
+        return getInverseMassCenterMatrix().mul(getScaleMatrix())
+                .mul(getRenderModelToStartBone(variant, model, partialTick));
     }
 
     /**
@@ -539,16 +605,59 @@ public class SubPartAttr {
      * 质心取碰撞体构建时的结果，不重新读 locator；两个刚体共有的父链变换在换基时抵消。
      * 主线程构造或重建预览时调用。
      *
+     * <p>按 §3 的 {@code child → root = M0(root) · inverse(M0(child))} 求相对布放：两端的
+     * {@code S} 与 {@code inverse(Cs)} 都参与，平移因此按实际尺寸给出，而旋转只是两个绑定
+     * 父链的差、与倍率无关。不能只给未缩放的相对平移乘倍率——那在旋转父骨与非零质心下不等价。</p>
+     *
      * @param variant 两个子零件共同所属的变体，碰撞体已构建
      * @param root 用作局部空间基准的根子零件属性
      * @return 本子零件相对根刚体的平移和旋转，不包含缩放
      */
     public Transform initialTransformRelativeTo(VariantAttr variant, SubPartAttr root) {
-        Matrix4f relative = root.bodyToModel(variant).invert().mul(bodyToModel(variant));
+        Matrix4f relative = root.getModelToBodyLocal(variant).mul(getModelToBodyLocal(variant).invert());
         return new Transform(
                 PhysicsHelperKt.toBVector3f(relative.getTranslation(new org.joml.Vector3f())),
                 SparkMathKt.toBQuaternion(relative.getNormalizedRotation(new Quaternionf()).normalize())
         );
+    }
+
+    /**
+     * 设置变体倍率（由 {@link VariantAttr} 在构建任何几何之前调用）。
+     *
+     * <p>倍率合法性在 {@link VariantAttr} 解码时已校验；这里不加第二层判断，重复的
+     * 「非法就退回 1.0」只会把作者的配置错误变成一个看起来正常的通用尺寸。</p>
+     *
+     * @param scale 有限且严格大于零的等比倍率
+     */
+    void setScale(float scale) {
+        this.scale = scale;
+    }
+
+    /**
+     * 核对缩放后的几何仍是有限值。
+     *
+     * <p>极端倍率（例如 {@code 1e30}）乘上真实模型长度会溢出成无穷，最终把非有限参数交给 Bullet，
+     * 表现为物理线程里的断言或整块消失。此处按子部件报内容包诊断，把问题留在装载期。</p>
+     *
+     * @param shape         已按实际尺寸构建的组合碰撞体
+     * @param massCenter    已按实际尺寸构建的质心变换
+     * @param modelLocation 所属模型，仅用于诊断信息
+     * @throws PackContentException 任一子形状偏移或质心不是有限值时抛出
+     */
+    private void requireFiniteGeometry(CompoundCollisionShape shape, Transform massCenter, ResourceLocation modelLocation) {
+        Vector3f translation = massCenter.getTranslation();
+        Quaternion rotation = massCenter.getRotation();
+        boolean finite = Float.isFinite(translation.x) && Float.isFinite(translation.y) && Float.isFinite(translation.z)
+                && Float.isFinite(rotation.getX()) && Float.isFinite(rotation.getY())
+                && Float.isFinite(rotation.getZ()) && Float.isFinite(rotation.getW());
+        for (ChildCollisionShape child : shape.listChildren()) {
+            Vector3f offset = child.copyOffset(null);
+            finite &= Float.isFinite(offset.x) && Float.isFinite(offset.y) && Float.isFinite(offset.z);
+        }
+        if (!finite) {
+            throw new PackContentException(MMLanguageRegistry.ERROR_PART_SCALED_GEOMETRY_INVALID.component(
+                    modelLocation.toString(), startBone.isEmpty() ? "<whole model>" : startBone, scale));
+        }
     }
 
     /**
@@ -709,8 +818,9 @@ public class SubPartAttr {
 
             locator.getBone().applyTransformToLocal(pose, startBone);
 
+            // 定位器偏移是模型长度，随变体倍率换算；旋转不受等比缩放影响。
             Transform transform = new Transform(
-                    PhysicsHelperKt.toBVector3f(pose.getTranslation(translation)),
+                    PhysicsHelperKt.toBVector3f(pose.getTranslation(translation).mul(scale)),
                     SparkMathKt.toBQuaternion(pose.getNormalizedRotation(quaternion))
             );
             locatorTransforms.put(locatorName, transform);

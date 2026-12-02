@@ -20,7 +20,6 @@ import cn.solarmoon.spark_core.animation.model.origin.OLocator;
 import cn.solarmoon.spark_core.animation.model.origin.OModel;
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.molang.SparkMolangContext;
-import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.util.PPhase;
 import cn.solarmoon.spark_core.util.SparkMathKt;
@@ -1084,23 +1083,36 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
                         subsystemEntry.getValue().createSubsystem(subPart, subsystemEntry.getKey()));
             }
             //创建命中判定区属性并匹配对应子系统(内部实现)
-            Vector3f wheelParam = null;
+            String wheelHitBoxName = null;
             for (Map.Entry<String, HitBoxAttr> entry : subPart.attr.hitBoxes.entrySet()) {
                 String boneName = entry.getKey();
                 HitBoxAttr hitBoxAttr = entry.getValue();
                 // 局部形心由 SubPartAttr 在碰撞形状构建阶段按 cube 体积加权缓存；此时 SubPart 构造已完成该构建
                 subPart.hitBoxes.put(boneName, new HitBox(subPart, hitBoxAttr, boneName, subPartAttr.getHitBoxLocalCenter(boneName)));
                 if (hitBoxAttr.shapeType.equals("wheel") && bones.containsKey(boneName)) {
-                    wheelParam = PhysicsHelperKt.toBVector3f(bones.get(boneName).getCubes().getFirst().getSize().toVector3f());
+                    wheelHitBoxName = boneName;
                 }
             }
-            if (wheelParam != null) { // 若此刚体包含轮胎类型的碰撞体积，则根据其数据修正转动惯量，确保行驶平稳
+            if (wheelHitBoxName != null) { // 若此刚体包含轮胎类型的碰撞体积，则根据其数据修正转动惯量，确保行驶平稳
                 float mass = subPart.body.getMass();
-                float radius = wheelParam.y / 2;
-                float width = wheelParam.x;
-                float Ix = 0.5f * mass * radius * radius;
-                float Iyz = (1.0f / 12.0f) * mass * (3 * radius * radius + width * width);
-                subPart.body.setInverseInertiaLocal(new Vector3f(1.0f / Ix, 1.0f / Iyz, 1.0f / Iyz));
+                // 轮径与全宽取轮形碰撞体构建时缓存的实际尺寸：它已含变体倍率，且是地形接触与
+                // TrackEnvelope2D 使用的那一份。改读原模型首个 cube 会让缩放后的轮子按未缩放
+                // 半径滚动，也会把非轮形的邻居立方体算进来。
+                long wheelShapeId = 0L;
+                float radius = 0f;
+                for (Map.Entry<Long, Float> entry : subPartAttr.getWheelRadius().entrySet()) {
+                    if (!wheelHitBoxName.equals(subPartAttr.getHitBoxName(entry.getKey()))) continue;
+                    if (entry.getValue() > radius) {
+                        radius = entry.getValue();
+                        wheelShapeId = entry.getKey();
+                    }
+                }
+                if (radius > 0f) {
+                    float width = 2f * subPartAttr.getWheelHalfWidths().getOrDefault(wheelShapeId, 0f);
+                    float Ix = 0.5f * mass * radius * radius;
+                    float Iyz = (1.0f / 12.0f) * mass * (3 * radius * radius + width * width);
+                    subPart.body.setInverseInertiaLocal(new Vector3f(1.0f / Ix, 1.0f / Iyz, 1.0f / Iyz));
+                }
             }
         }
 

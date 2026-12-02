@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-02",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "4de8bfc756fb585937231d2047ec81868213544d",
+    "revision": "9ff7d59c2b061b7ec37883fd8b7f9acfe05351ce",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -131,8 +131,8 @@
       },
       {
         "path": "references/schemas/part/variant_attr.schema.json",
-        "bytes": 4612,
-        "sha256": "b1f85809fc9c43cadd3e7f73fc054e5062a700067ee6b8cff62a1b43b4640f33"
+        "bytes": 5475,
+        "sha256": "9413aef82c8fe9a4a4db72298d1394da8c3e11229a9192b1197c08491ec0aad5"
       },
       {
         "path": "references/schemas/part_definition_schema.json",
@@ -236,8 +236,8 @@
       },
       {
         "path": "references/schemas/subsystem/dynamic/light_dynamic_attr.schema.json",
-        "bytes": 993,
-        "sha256": "194b57d6207926fd68cebc20debcb2a2017b9fe4d4972684c55c8f8550100e1b"
+        "bytes": 1470,
+        "sha256": "f1cc2469f5f1b48a8d1058f75e940738468ab59448212eef0c57dbb654c82d27"
       },
       {
         "path": "references/schemas/subsystem/dynamic/motor_dynamic_attr.schema.json",

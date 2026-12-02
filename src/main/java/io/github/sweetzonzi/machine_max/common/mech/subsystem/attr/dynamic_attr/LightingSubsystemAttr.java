@@ -15,16 +15,24 @@ import net.minecraft.resources.ResourceLocation;
 public class LightingSubsystemAttr extends BasicSubsystemDynamicAttr {
     public final LightingSubsystemStaticAttr staticAttribute;
     public final String lightLocator;
+    /**
+     * 是否让光源跟随骨骼动画。缺省 {@code false}：光源挂在定位器的绑定姿态上，只随刚体运动。
+     * <p>开启后按画出来的那一帧骨骼采样（与实体绘制同一个 {@code partialTick}），动画灯因此贴住
+     * 灯具本体；灯具所在的刚体由关节带动时不会再叠一次同样的骨骼运动。</p>
+     */
+    public final boolean followAnimation;
 
     public static final MapCodec<LightingSubsystemAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             ResourceLocation.CODEC.fieldOf("definition").forGetter(AbstractSubsystemAttr::getModelName),
-            Codec.STRING.optionalFieldOf("locator", "").forGetter(LightingSubsystemAttr::getLightLocator)
+            Codec.STRING.optionalFieldOf("locator", "").forGetter(LightingSubsystemAttr::getLightLocator),
+            Codec.BOOL.optionalFieldOf("follow_animation", false).forGetter(LightingSubsystemAttr::isFollowAnimation)
     ).apply(instance, LightingSubsystemAttr::new));
 
-    public LightingSubsystemAttr(ResourceLocation modelName, String lightLocator) {
+    public LightingSubsystemAttr(ResourceLocation modelName, String lightLocator, boolean followAnimation) {
         super(modelName);
         this.staticAttribute = (LightingSubsystemStaticAttr) getStaticAttr();
         this.lightLocator = lightLocator == null ? "" : lightLocator;
+        this.followAnimation = followAnimation;
     }
 
     /**

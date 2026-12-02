@@ -16,6 +16,11 @@
     "locator": {
       "type": "string",
       "description": "Light locator name. Rendering uses this locator's position and rotation."
+    },
+    "follow_animation": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the light follows bone animation. Default false: the light sits on the locator's bound pose and moves only with the rigid body, so skeletal animation (an articulated lamp, a searchlight on a rotating turret ring) does not carry it. True samples the drawn frame instead, so the volumetric light sticks to the lamp itself; when the lamp's rigid body is already driven by a joint, that skeletal motion is not applied twice."
     }
   },
   "required": ["type", "definition", "locator"],

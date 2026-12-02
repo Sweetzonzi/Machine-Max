@@ -82,7 +82,7 @@ public class LightSourceRenderer {
             SubPart subPart = subsystem.getSubPart();
             String locatorName = subsystem.attr.getLightLocator();
             if (!subPart.attr.getLocatorTransforms().containsKey(locatorName)) continue;
-            Transform transform = subPart.getLerpedLocatorWorldTransform(locatorName, partialTick);
+            Transform transform = resolveLightTransform(subsystem, subPart, locatorName, partialTick);
             LightingSubsystemStaticAttr attr = subsystem.attr.getStaticAttribute();
             if (attr.getRange() <= 0f || attr.getIntensity() <= 0f) continue;
             Vector3f toCamera = transform.getTranslation().subtract(new Vector3f((float) camPos.x, (float) camPos.y, (float) camPos.z));
@@ -95,6 +95,28 @@ public class LightSourceRenderer {
                 renderBeamLight(buffer, poseStack, camPos, transform, attr);
             }
         }
+    }
+
+    /**
+     * 取本盏灯这一帧的摆放。
+     *
+     * <p>{@code follow_animation} 为假时读绑定定位器：光源只随刚体运动，骨骼动画不影响它。
+     * 为真时读画出来的那一帧骨骼，动画灯因此贴住灯具本体。模型尚未发布时
+     * {@link SubPart#getAnimatedLocatorWorldTransform} 已退回绑定姿态，这里不再兜底。</p>
+     *
+     * @param subsystem   灯光子系统
+     * @param subPart     宿主子零件
+     * @param locatorName 已校验存在的定位器名
+     * @param partialTick 与实体绘制相同的插值系数
+     * @return 光源的世界位姿，永不为 null
+     */
+    private static Transform resolveLightTransform(LightingSubsystem subsystem, SubPart subPart,
+                                                   String locatorName, float partialTick) {
+        if (subsystem.attr.isFollowAnimation()) {
+            Transform animated = subPart.getAnimatedLocatorWorldTransform(locatorName, partialTick);
+            if (animated != null) return animated;
+        }
+        return subPart.getLerpedLocatorWorldTransform(locatorName, partialTick);
     }
 
     /**

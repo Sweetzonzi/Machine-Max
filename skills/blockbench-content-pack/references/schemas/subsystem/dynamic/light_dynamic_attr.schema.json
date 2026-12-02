@@ -16,6 +16,11 @@
     "locator": {
       "type": "string",
       "description": "光源定位器名称。渲染时使用该定位器的位置和朝向。"
+    },
+    "follow_animation": {
+      "type": "boolean",
+      "default": false,
+      "description": "光源是否跟随骨骼动画。缺省 false：光源挂在定位器的绑定姿态上，只随刚体运动，骨骼动画（例如可动灯具、炮塔座圈上的探照灯）不会带动它。true 时按画出来的那一帧骨骼采样，体积光因此贴住灯具本体；灯具所在刚体由关节带动时，画面里那一次骨骼运动不会被叠加两次。"
     }
   },
   "required": ["type", "definition", "locator"],

@@ -82,6 +82,7 @@
 
 | 文档 | 当前进度 |
 | --- | --- |
+| [部件系统-变体缩放与动画定位器实施计划](进行中/部件系统-变体缩放与动画定位器实施计划.md) | P1（`VariantAttr.scale` 与全部几何、轮惯量、schema）、P2（共享绘制换基 `getRenderModelToBodyLocal`、3D HUD 旁路、关节目标改用 `getModelToBodyLocal`）、P4（灯光 `follow_animation` 与画面 locator 采样）、P3 插件工程级 `config.scale` 与导出写入/导入冲突提示均已落地；`build`（含 `test`、`checkSchemas`、`checkDocs`、`checkContent`）与 `runGameTestServer`（179/179，含 `VariantScaleGameTest` 4 项）通过，插件仓库 `npm test` 656/656 通过。ARMS 接入、客户端画面与内外射线边界验收未做 |
 | [载具系统生命周期与同步设计](进行中/载具系统-生命周期与同步设计.md) | 服务端摘挂已通过本地单人验收。客户端摘挂和全值补发已实现，实机验收待做（§8）；不启用自动停用或按玩家距离跟踪。 |
 | [载具系统-放置旋转与结构生成复用计划](进行中/载具系统-放置旋转与结构生成复用计划.md) | 玩家载具预览旋转、服务端放置请求与验证、静态/动态碰撞拒绝、无玩家实例化入口已落地；P0 标定、结构生成调用方、GameTest 与实机验收待完成 |
 

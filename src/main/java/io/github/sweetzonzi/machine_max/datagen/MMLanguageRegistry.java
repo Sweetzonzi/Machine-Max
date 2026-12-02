@@ -400,6 +400,14 @@ public enum MMLanguageRegistry {
             zh_cn, "零件贴图列表不能为空",
             en_us, "Part textures must not be empty"
     )),
+    ERROR_PART_INVALID_SCALE("error.machine_max.part.invalid_scale", ImmutableMap.of(
+            zh_cn, "模型 %2$s 的变体缩放倍率 %1$s 非法，必须是有限且严格大于零的数",
+            en_us, "Variant scale %1$s of model %2$s is invalid; expected a finite number strictly greater than zero"
+    )),
+    ERROR_PART_SCALED_GEOMETRY_INVALID("error.machine_max.part.scaled_geometry_invalid", ImmutableMap.of(
+            zh_cn, "模型 %1$s 的骨骼区间 %2$s 在缩放倍率 %3$s 下得到的几何不是有限值",
+            en_us, "Geometry of bone range %2$s in model %1$s is not finite at variant scale %3$s"
+    )),
     ERROR_PART_EMPTY_VARIANTS("error.machine_max.part.empty_variants", ImmutableMap.of(
             zh_cn, "部件至少需要声明一个变体",
             en_us, "A part must declare at least one variant"

@@ -150,8 +150,9 @@ public class JointDriverSubsystem extends BasicSubsystem {
         OLocator locator = model.getOrigin().getLocators().get(connector.attr.locatorName);
         if (locator == null) return null;
 
-        Matrix4f bodyFromModel = SparkMathKt.toMatrix4f(subPart.getLocalMassCenterTransform().clone().invert())
-                .mul(subPart.getAttr().getModelToStartBone(subPart.part.variant));
+        // 关节目标用绑定参考 M0：物理动画姿态换到实际尺寸的刚体局部空间，不抵消驱动该关节
+        // 所需的增量。与画面换基只差「当前帧动画父链」这一项，两者不能再各算一次质心与尺度。
+        Matrix4f bodyFromModel = subPart.getAttr().getModelToBodyLocal(subPart.part.variant);
         Matrix4f bodyFromLocator = bodyFromModel.mul(getPhysicsSpaceLocatorMatrix(pose, locator));
         org.joml.Vector3f modelTranslation = bodyFromLocator.getTranslation(new org.joml.Vector3f());
         Vector3f translation = new Vector3f(modelTranslation.x, modelTranslation.y, modelTranslation.z);

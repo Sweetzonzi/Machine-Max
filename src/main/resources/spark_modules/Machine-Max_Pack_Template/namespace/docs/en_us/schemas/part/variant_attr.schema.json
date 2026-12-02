@@ -19,6 +19,12 @@
       ],
       "description": "Model path. Leading folders are ignored: machine_max:ae86_chassis.geo matches ae86_chassis.geo.json anywhere under models/ in the content pack."
     },
+    "scale": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1,
+      "description": "Uniform scale factor, dimensionless, default 1. Below 1 shrinks and above 1 grows: visible geometry, the size and position of collision and interaction shapes, mass-centre translation, bound locators, initial relative layout and animated translation are all converted by it, so collision, presentation and mechanical mounting points scale together without redoing UVs or animation files. Unaffected: UVs, texture pixels, angles, animation duration, dimensionless animation scale channels, and every explicitly authored mass, durability, armour thickness, force, projected_area, step height, joint travel and spring, track link pitch and thickness, mounting tolerance. Must be finite and strictly greater than zero; zero, negative and non-finite values are rejected instead of falling back to the default. Give an existing model a new variant name for a new size; do not change the scale of an already published variant in place."
+    },
     "textures": {
       "oneOf": [
         {
