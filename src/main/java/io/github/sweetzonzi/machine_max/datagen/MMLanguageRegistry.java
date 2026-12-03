@@ -660,10 +660,6 @@ public enum MMLanguageRegistry {
             zh_cn, "零件耐久: %1$s",
             en_us, "SubPart: %1$s"
     )),
-    TOOLTIP_JADE_VEHICLE_DURABILITY("tooltip.machine_max.jade.vehicle_durability", ImmutableMap.of(
-            zh_cn, "载具耐久: %1$s",
-            en_us, "Vehicle: %1$s"
-    )),
     MESSAGE_BLUEPRINT_SAVED("message.machine_max.blueprint_saved", ImmutableMap.of(
             zh_cn, "蓝图已保存至蓝图库",
             en_us, "Blueprint has been saved to the blueprint library"

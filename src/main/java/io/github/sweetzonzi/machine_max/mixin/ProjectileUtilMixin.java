@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ray.ProjectileHitCoverage;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
@@ -25,17 +26,17 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 /**
- * 把原版实体射线查询中“部件候选”的求交替换为部件有效碰撞形状的精确求交。
+ * 把原版投射物与 GameRenderer 准星实体射线中的载具候选，替换为载具有效 HitBox 的精确求交。
  *
  * <p>只包装两条执行候选循环的 {@code getEntityHitResult} 重载；委托重载
  * （默认膨胀量 0.3）通过转调自动获得同样的判定，不重复注入。候选枚举、原版谓词、
  * 距离比较与乘客规则仍由原版循环负责：</p>
  *
  * <ul>
- *   <li>{@code AABB.clip(Vec3, Vec3)}：普通实体走 {@code original.call}；部件走共享查询，
- *       返回本部件最近有效形状的真实命中点；</li>
- *   <li>{@code AABB.contains(Vec3)}：普通实体走 {@code original.call}；部件返回 false，
- *       禁用“位于整个部件 AABB 内就距离 0”的快捷路径；</li>
+ *   <li>{@code AABB.clip(Vec3, Vec3)}：普通实体走 {@code original.call}；载具代理走共享查询，
+ *       返回本载具最近有效 HitBox 的真实命中点；没有部件命中时不回退到载具 AABB；</li>
+ *   <li>{@code AABB.contains(Vec3)}：普通实体走 {@code original.call}；载具代理返回 false，
+ *       禁用“视点位于整个载具 AABB 内就距离 0”的快捷路径；</li>
  *   <li>float 重载在原版返回 {@code new EntityHitResult(entity)} 时改成为优胜部件返回
  *       {@code new EntityHitResult(entity, precisePoint)}。</li>
  * </ul>
@@ -94,6 +95,11 @@ public abstract class ProjectileUtilMixin {
             @Share("candidate") LocalRef<Entity> candidateRef,
             @Share("query") LocalRef<RayQueryContext> queryRef) {
         Entity candidate = candidateRef.get();
+        if (candidate instanceof MMVehicleEntity actor) {
+            RayQueryContext query = queryRef.get();
+            SubPartRayHit hit = actor.findSubPartHit(query);
+            return hit == null ? Optional.empty() : Optional.of(hit.point());
+        }
         if (candidate instanceof MMPartEntity part && part.subPart != null) {
             RayQueryContext query = queryRef.get();
             SubPartRayHit hit = query == null ? null : query.nearestSubPartHit(part.subPart);
@@ -113,7 +119,7 @@ public abstract class ProjectileUtilMixin {
     private static boolean machine_max$disablePartContainShortcut(
             AABB box, Vec3 point, Operation<Boolean> original,
             @Share("candidate") LocalRef<Entity> candidateRef) {
-        if (candidateRef.get() instanceof MMPartEntity) return false;
+        if (candidateRef.get() instanceof MMPartEntity || candidateRef.get() instanceof MMVehicleEntity) return false;
         return original.call(box, point);
     }
 
@@ -127,7 +133,8 @@ public abstract class ProjectileUtilMixin {
         if (query == null) return;
         ProjectileHitCoverage.markCovered(query.source());
         EntityHitResult result = cir.getReturnValue();
-        if (result != null && result.getEntity() instanceof MMPartEntity) query.rememberResult(result);
+        if (result != null && (result.getEntity() instanceof MMPartEntity
+                || result.getEntity() instanceof MMVehicleEntity)) query.rememberResult(result);
     }
 
     /* ==================== float 重载 ==================== */
@@ -163,6 +170,11 @@ public abstract class ProjectileUtilMixin {
             @Share("candidate") LocalRef<Entity> candidateRef,
             @Share("query") LocalRef<RayQueryContext> queryRef) {
         Entity candidate = candidateRef.get();
+        if (candidate instanceof MMVehicleEntity actor) {
+            RayQueryContext query = queryRef.get();
+            SubPartRayHit hit = actor.findSubPartHit(query);
+            return hit == null ? Optional.empty() : Optional.of(hit.point());
+        }
         if (candidate instanceof MMPartEntity part && part.subPart != null) {
             RayQueryContext query = queryRef.get();
             SubPartRayHit hit = query == null ? null : query.nearestSubPartHit(part.subPart);
@@ -180,18 +192,24 @@ public abstract class ProjectileUtilMixin {
             @Share("query") LocalRef<RayQueryContext> queryRef) {
         RayQueryContext query = queryRef.get();
         EntityHitResult result = cir.getReturnValue();
-        if (result != null && query != null && result.getEntity() instanceof MMPartEntity part && part.subPart != null) {
-            SubPartRayHit hit = query.nearestSubPartHit(part.subPart);
+        if (result != null && query != null && result.getEntity() instanceof Entity entity) {
+            SubPartRayHit hit = null;
+            if (entity instanceof MMVehicleEntity actor) {
+                hit = actor.findSubPartHit(query);
+            } else if (entity instanceof MMPartEntity part && part.subPart != null) {
+                hit = query.nearestSubPartHit(part.subPart);
+            }
             if (hit != null) {
                 // 原版该重载的返回位置是实体位置，这里换成优胜部件的真实表面命中点
-                EntityHitResult precise = new EntityHitResult(part, hit.point());
+                EntityHitResult precise = new EntityHitResult(entity, hit.point());
                 cir.setReturnValue(precise);
                 result = precise;
             }
         }
         if (query != null) {
             ProjectileHitCoverage.markCovered(query.source());
-            if (result != null && result.getEntity() instanceof MMPartEntity) query.rememberResult(result);
+            if (result != null && (result.getEntity() instanceof MMPartEntity
+                    || result.getEntity() instanceof MMVehicleEntity)) query.rememberResult(result);
         }
     }
 }

@@ -114,7 +114,6 @@ public class MMLanguageProviderEN_US extends LanguageProvider {
         this.add("tooltip.machine_max.wrench.no_need_to_repair", "%1$s is no need to repair");
         this.add("tooltip.machine_max.spray_can.interact", "Interact to paint:");
         this.add("tooltip.machine_max.jade.subpart_durability", "SubPart: %1$s");
-        this.add("tooltip.machine_max.jade.vehicle_durability", "Vehicle: %1$s");
         this.add("message.machine_max.blueprint_saved", "Blueprint has been saved to the blueprint library");
         this.add("message.machine_max.blueprint_extract.success", "Blueprint extracted, consumed %1$s research points");
         this.add("message.machine_max.blueprint_extract.failed", "Failed to extract blueprint: %1$s");

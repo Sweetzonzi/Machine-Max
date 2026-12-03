@@ -6,8 +6,11 @@ import cn.solarmoon.spark_core.physics.level.WorldSnapshot;
 import com.jme3.bullet.collision.PhysicsRayTestResult;
 import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
@@ -141,12 +144,46 @@ public final class RayQueryContext {
     public SubPartRayHit nearestSubPartHitMatching(@Nullable Predicate<Entity> entityFilter) {
         for (RayHit hit : hits()) {
             if (!(hit instanceof SubPartRayHit subPartHit)) continue;
-            MMPartEntity entity = subPartHit.subPart().getEntity();
+            Entity entity = candidateEntity(subPartHit.subPart());
             if (entity == null || entity.isRemoved() || entity.level() != level) continue;
             if (entityFilter != null && !entityFilter.test(entity)) continue;
             return subPartHit;
         }
         return null;
+    }
+
+    /**
+     * 取指定载具在本次查询中的最近有效部件命中，并将原版候选谓词作用于该载具代理。
+     *
+     * @param vehicle 待查询的载具核心
+     * @param entityFilter 原版候选实体谓词；为 null 时不过滤
+     * @return 该载具最近的有效命中；没有时返回 null
+     */
+    @Nullable
+    public SubPartRayHit nearestSubPartHitForVehicle(VehicleCore vehicle,
+                                                      @Nullable Predicate<Entity> entityFilter) {
+        MMVehicleEntity actor = vehicle == null ? null : vehicle.getActorEntity();
+        if (actor == null || actor.isRemoved() || actor.level() != level
+                || !ObjectManager.canInteractWithVehicle(vehicle)
+                || (entityFilter != null && !entityFilter.test(actor))) return null;
+        for (RayHit hit : hits()) {
+            if (!(hit instanceof SubPartRayHit subPartHit)) continue;
+            SubPart subPart = subPartHit.subPart();
+            if (subPart.part.assembly != vehicle || !ObjectManager.canInteractWithObject(subPart)) continue;
+            return subPartHit;
+        }
+        return null;
+    }
+
+    /** 将物理命中映射到唯一的原版候选实体；车辆优先使用车辆级代理。 */
+    @Nullable
+    private static Entity candidateEntity(SubPart subPart) {
+        if (subPart.part.assembly instanceof VehicleCore vehicle) {
+            MMVehicleEntity actor = vehicle.getActorEntity();
+            if (actor != null && !actor.isRemoved()) return actor;
+        }
+        MMPartEntity partEntity = subPart.getEntity();
+        return partEntity == null || partEntity.isRemoved() ? null : partEntity;
     }
 
     /**

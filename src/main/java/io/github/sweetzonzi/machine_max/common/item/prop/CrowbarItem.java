@@ -21,6 +21,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.fitting.FittingType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
@@ -95,17 +96,22 @@ public class CrowbarItem extends Item implements ICustomModelItem {
                     if (player.isCrouching() && targetConnector != null && targetConnector.hasPart() && !targetConnector.isInternal()) {
                         part.assembly.disconnect(targetConnector);
                     } else if (subPart.entity != null) {
+                        MMVehicleEntity vehicleActor = part.assembly instanceof VehicleCore vehicle
+                                ? vehicle.getActorEntity() : null;
+                        Entity damageTarget = vehicleActor == null ? subPart.entity : vehicleActor;
                         float damage = (float) player.getAttributeValue(Attributes.ATTACK_DAMAGE);
                         float scale = player.getAttackStrengthScale(0.5f);
                         DamageSource damageSource = level.damageSources().playerAttack(player);
-                        float finalDamage = EnchantmentHelper.modifyDamage((ServerLevel) level, player.getWeaponItem(), subPart.entity, damageSource, damage);
+                        float finalDamage = EnchantmentHelper.modifyDamage((ServerLevel) level, player.getWeaponItem(), damageTarget, damageSource, damage);
                         for (AbstractConnector connector : part.externalConnectors.values()) {
                             if (connector.hasPart()) {
                                 connector.applyImpact(finalDamage * scale * 2);
                             }
                         }
                         SparkLevel.getPhysicsLevel(level).submitDeduplicatedTask("disassembly_" + player.getStringUUID(), PPhase.PRE, () -> {
-                            if (subPart.entity != null) {
+                            if (vehicleActor != null) {
+                                vehicleActor.hurtWithoutRayTest(subPart, damageSource, finalDamage * scale * 2);
+                            } else if (subPart.entity != null) {
                                 subPart.entity.hurt(damageSource, finalDamage * scale * 2);
                             }
                             return null;

@@ -7,6 +7,7 @@ import com.jme3.bullet.collision.PhysicsRayTestResult;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.entity.MMProjectileEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
@@ -29,7 +30,8 @@ import java.util.List;
  *
  * <p>每条命中都带世界坐标命中点与世界空间法线；目标身份由具体结果类型给出。
  * SubPart 的可拾取判定走 {@link SubPart#findPickableHitBox(int)}，交互判定区映射走
- * {@link InteractBoxes#findInteractBox(int)}；两者都严格校验子形状索引，不退回首个元素。</p>
+ * {@link InteractBoxes#findInteractBox(int)}；两者都严格校验子形状索引，不退回首个元素。
+ * 部件、载具与投射物代理刚体不作为独立实体遮挡命中。</p>
  *
  * <p>{@code rawHits} 不包含完整射线起终点，只有沿本次射线的命中比例，因此
  * {@code from/to} 必须与这份列表来自同一次 rayTest。</p>
@@ -90,7 +92,8 @@ public final class RayHitResolver {
                     InteractBox interactBox = interactBoxes.findInteractBox(result.triangleIndex());
                     if (interactBox == null) continue;
                     hits.add(new InteractBoxRayHit(fraction, interactBox, point, normal));
-                } else if (owner instanceof MMPartEntity || owner instanceof MMProjectileEntity) {
+                } else if (owner instanceof MMPartEntity || owner instanceof MMVehicleEntity
+                        || owner instanceof MMProjectileEntity) {
                     continue;
                 } else if (owner instanceof Entity entity) {
                     hits.add(new EntityRayHit(fraction, entity, point, normal));

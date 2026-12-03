@@ -157,6 +157,8 @@ public class MMPartEntity extends VehicleEntity implements IEntityWithComplexSpa
 
     @Override
     public boolean hurt(@NotNull DamageSource source, float amount) {
+        // VehicleCore 的伤害只由唯一载具实体承接；不能把一次范围伤害按零件代理数重复转发。
+        if (subPart != null && subPart.part.assembly instanceof VehicleCore) return false;
         if (!ObjectManager.canInteractWithObject(this.subPart)) return false;
         // === 投射物伤害：由 IProjectileMixin 提供精确的命中几何数据 ===
         if (source.getDirectEntity() instanceof Projectile projectile) {
@@ -284,6 +286,11 @@ public class MMPartEntity extends VehicleEntity implements IEntityWithComplexSpa
      */
     public boolean hurtWithoutRayTest(@NotNull DamageSource source, float amount) {
         if (this.subPart == null) return false;
+        if (subPart.part.assembly instanceof VehicleCore vehicle) {
+            MMVehicleEntity actor = vehicle.getActorEntity();
+            return actor != null && !actor.isRemoved()
+                    && actor.hurtWithoutRayTest(subPart, source, amount);
+        }
         BFDamageContext ctx = BFDamageApi.getContextFor(this);
         if (ctx == null) {
             ctx = this.subPart.createContextFromVanilla(source, amount);
@@ -659,9 +666,18 @@ public class MMPartEntity extends VehicleEntity implements IEntityWithComplexSpa
         return false;
     }
 
+    /**
+     * 零件代理不参与原版实体选取；载具命中统一由载具级代理返回，避免一次攻击命中多个零件实体。
+     */
     @Override
     public boolean isPickable() {
-        return ObjectManager.canInteractWithObject(subPart);
+        return false;
+    }
+
+    /** 投射物只将载具级代理作为实体候选，零件命中由共享物理射线解析。 */
+    @Override
+    public boolean canBeHitByProjectile() {
+        return false;
     }
 
     @NotNull

@@ -114,7 +114,6 @@ public class MMLanguageProviderZH_CN extends LanguageProvider {
         this.add("tooltip.machine_max.wrench.no_need_to_repair", "%1$s无需修复或固定");
         this.add("tooltip.machine_max.spray_can.interact", "互动以喷涂：");
         this.add("tooltip.machine_max.jade.subpart_durability", "零件耐久: %1$s");
-        this.add("tooltip.machine_max.jade.vehicle_durability", "载具耐久: %1$s");
         this.add("message.machine_max.blueprint_saved", "蓝图已保存至蓝图库");
         this.add("message.machine_max.blueprint_extract.success", "已取出蓝图，消耗研发点 %1$s");
         this.add("message.machine_max.blueprint_extract.failed", "取出蓝图失败：%1$s");
