@@ -3,6 +3,8 @@ package io.github.sweetzonzi.machine_max.common.gametest;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
@@ -23,6 +25,7 @@ import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.registry.MMEntities;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -46,6 +49,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -265,6 +269,47 @@ public final class BasicAiGameTest {
             helper.succeed();
         } finally {
             husk.discard();
+            fixture.vehicle().onRemoveFromLevel();
+        }
+    }
+
+    /**
+     * 验证 basic_ai 可以锁定另一辆载具的实体代理，但不会把自身代理当成目标。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void targetsOtherVehicleButNotItsOwnProxy(GameTestHelper helper) {
+        Fixture fixture = createFixture(helper);
+        Vec3 origin = position(fixture.host());
+        for (int dx = 1; dx <= 5; dx++) {
+            helper.getLevel().setBlockAndUpdate(
+                    BlockPos.containing(origin.x + dx, origin.y, origin.z), Blocks.AIR.defaultBlockState());
+        }
+        MMVehicleEntity ownActor = new MMVehicleEntity(helper.getLevel(), fixture.vehicle());
+        ownActor.moveTo(origin.x, origin.y, origin.z, 0, 0);
+        MMVehicleEntity unboundActor = new MMVehicleEntity(MMEntities.MM_VEHICLE_ENTITY.get(), helper.getLevel());
+        unboundActor.moveTo(origin.x + 4, origin.y, origin.z, 0, 0);
+        var targetType = PartDefinitions.regular(false).get(ResourceLocation.parse(TURRET_PART));
+        RegularPart targetPart = PartFactory.createRegular(
+                targetType, targetType.variants.keySet().iterator().next(), helper.getLevel());
+        VehicleCore targetVehicle = new VehicleCore(helper.getLevel(), targetPart);
+        try {
+            targetVehicle.setPos(origin.add(10, 0, 0));
+            helper.assertTrue(ObjectManager.registerVehicle(targetVehicle), "第二辆载具应成功登记");
+            targetVehicle.maintainActorEntity();
+            MMVehicleEntity otherActor = Objects.requireNonNull(
+                    targetVehicle.getActorEntity(), "第二辆载具应创建实体代理");
+            helper.assertTrue(helper.getLevel().addFreshEntity(ownActor), "自身载具代理应进入测试世界");
+            helper.assertTrue(helper.getLevel().addFreshEntity(unboundActor), "未绑定代理应进入测试世界");
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), otherActor, true,
+                    "应跳过自身代理和未绑定代理，并锁定另一辆有效载具");
+            helper.succeed();
+        } finally {
+            ownActor.discard();
+            unboundActor.discard();
+            ObjectManager.removeVehicle(targetVehicle, false);
             fixture.vehicle().onRemoveFromLevel();
         }
     }

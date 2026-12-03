@@ -20,7 +20,9 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.visual.HudLayout;
 import io.github.sweetzonzi.machine_max.common.visual.HudView;
 import io.github.sweetzonzi.machine_max.common.visual.IHudHost;
@@ -42,10 +44,10 @@ import java.util.function.Predicate;
 
 /**
  * 武器控制器子系统。<br>
- * 从一张控制输入表读出一次完整决策——指向哪里、是否开火、由谁发出——据此驱动炮塔指向目标，
+ * 从控制输入表读出瞄准与扳机决策，并按信号优先级扫描攻击来源，据此驱动炮塔指向目标，
  * 并在瞄准门通过后让发射器开火。<br>
- * 操作权由三键排序给出唯一归属者：越级量降序 → 档位降序 → 发送者稳定身份升序。扳机位是该归属者
- * 所有被接受频道上的扳机位的或，因此"甲瞄准、乙开火"不可表达——同一台武器站同一时刻只有一个操作者。<br>
+ * 瞄准与扳机由三键排序后的首个有效信号决定：越级量降序 → 档位降序 → 发送者稳定身份升序；攻击来源
+ * 则按同一顺序查找首个有乘员的座位，没有时回退到载具代理。扳机位仍合并该瞄准发送者所有被接受频道的请求。<br>
  * 弹药管理：按交付规格（一份 {@link AmmoBelt} 的内容与长度）分组、选择与路由供给者的决策。<br>
  * 通过只读终端查询发现并绑定同载具内的 TurretDriver 和 Launcher 子系统，绑定以不可变快照发布给物理线程。
  */
@@ -94,19 +96,14 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     private boolean firing = false;
 
     /**
-     * 当前开火的归属者：生效中的控制信号来源所载的乘客（通常是座位上的玩家），
-     * {@code null} = 无归属（无人座位、AI 直发指令、调试自动开火）。
-     * <p>
-     * 口径与载具控制器 {@code AbstractGroundControllerSubsystem#controller} 一致：来源是
-     * {@link SeatSubsystem} 时取它的 {@code passenger}。本字段<b>有读点</b>——
+     * 当前开火的攻击来源：按控制信号优先级选择的首个有乘员座位实体；没有可用乘员时取载具代理。
+     * 客户端恒为 {@code null}，无载具代理时也为 {@code null}。本字段<b>有读点</b>——
      * 开火时它随 {@link LauncherSubsystem.FireCommand} 下发给发射器，成为每发弹丸的 owner。
      * <p>
-     * 写点与读点都在物理线程（{@link #onPrePhysicsTick()}）：归属与扳机位同源，不存在"主线程定下、
-     * 物理步读取"的一拍间隔。客户端恒为 {@code null}：{@code SeatSubsystem.passenger} 只有服务端有值，
-     * 而归属只在服务端参与伤害与记功。
+     * 写点与读点都在物理线程（{@link #onPrePhysicsTick()}），结果冻结到本步发射命令中。
      */
     @Nullable
-    private LivingEntity operator;
+    private LivingEntity shotOwner;
 
     /**
      * 调试自动开火开关。开启后无视控制输入里的扳机位，按下面的间隔与时长周期开火。<br>
@@ -318,13 +315,15 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     public void onPrePhysicsTick() {
         super.onPrePhysicsTick();
 
-        // 瞄准点、扳机位与归属者同源：一个槽位给出全部三项，因此本步读、本步用。
-        ControlSlot control = selectControlInput();
+        // 本步先冻结按三键排序的控制信号；瞄准只取胜出槽位，攻击来源按序寻找首个有乘员座位。
+        List<RankedInputSlot> controlSignals = rankedInputSlots(
+                attr.staticAttribute.getControlInputs(), WeaponControllerSubsystem::isAimInput);
+        ControlSlot control = selectControlInput(controlSignals);
         AimInputSignal input = control == null ? null : control.aim();
         Vec3 target = input == null ? (debugAutoFire ? targetPosition : null) : input.aimPoint;
         targetPosition = target;
         this.firing = debugAutoFire ? debugFiring : input != null && input.firing;
-        this.operator = firing && control != null ? operatorOf(control.sender()) : null;
+        this.shotOwner = firing ? selectShotOwner(controlSignals) : null;
         AimTelemetry recorder = aimTelemetry;
         if (recorder != null) {
             var physics = getPhysicsLevel();
@@ -860,7 +859,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         for (Map.Entry<LauncherSubsystem, String> entry : launchers.entrySet()) {
             sendSignalToTarget(entry.getValue(), entry.getKey(),
                     new LauncherSubsystem.FireCommand(target, firingLaunchers.contains(entry.getKey()),
-                            operator, aimPriority));
+                            shotOwner, aimPriority));
         }
     }
 
@@ -904,7 +903,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
 
     /**
      * 物理线程选出生效的控制来源：归属槽位的发送者与它给出的完整决策。<br>
-     * 候选是 {@code control_inputs} 全部频道里的有效信号，按三键排序取第一项（{@link #selectInputSlot}）；
+     * 候选是 {@code control_inputs} 全部频道里的有效信号，按三键排序取第一项（{@link #rankedInputSlots}）；
      * 全部越级量为 0 时退化为"按列表顺序取第一个有效信号"。必须扫完——排在后面的频道可能带着更大的越级量。
      * <p>
      * 扳机位取<b>该归属者在全部被接受频道上的或</b>：一台武器站同一时刻只有一个操作者，操作者的主武器
@@ -912,10 +911,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * 归属者仍然只由三键排序决定，扫扳机不会把操作权让给下一位——这正是"炮长在位时车长的扳机不生效"的由来。
      */
     @Nullable
-    private ControlSlot selectControlInput() {
+    private ControlSlot selectControlInput(List<RankedInputSlot> rankedInputs) {
+        if (rankedInputs.isEmpty()) return null;
+        Map.Entry<ISignalSender, Object> best = rankedInputs.getFirst().entry();
         List<String> channels = attr.staticAttribute.getControlInputs();
-        Map.Entry<ISignalSender, Object> best = selectInputSlot(channels, WeaponControllerSubsystem::isAimInput);
-        if (best == null) return null;
         AimInputSignal aim = toAimInput(best.getValue());
         if (aim == null) return null;
         boolean firing = aim.firing;
@@ -937,6 +936,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
 
     /** 控制来源：给出决策的发送者，以及合并了扳机位之后的信号。 */
     private record ControlSlot(ISignalSender sender, AimInputSignal aim) {
+    }
+
+    /** 依既有三键顺序保存的一格有效控制信号。 */
+    private record RankedInputSlot(Map.Entry<ISignalSender, Object> entry, int priority, int tier) {
     }
 
     /** 控制读取点能消费的值：完整决策，或只瞄不开火的裸世界点。 */
@@ -972,38 +975,36 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      */
     @Nullable
     private Map.Entry<ISignalSender, Object> selectInputSlot(List<String> channels, Predicate<Object> usable) {
-        Map.Entry<ISignalSender, Object> best = null;
-        int bestPriority = 0;
-        int bestTier = 0;
+        List<RankedInputSlot> ranked = rankedInputSlots(channels, usable);
+        return ranked.isEmpty() ? null : ranked.getFirst().entry();
+    }
+
+    /** 按越级量降序、频道档位降序、发送者稳定身份升序排列全部有效信号。 */
+    private List<RankedInputSlot> rankedInputSlots(List<String> channels, Predicate<Object> usable) {
+        List<RankedInputSlot> ranked = new ArrayList<>();
         for (int i = 0; i < channels.size(); i++) {
             int tier = channels.size() - i;
             for (Map.Entry<ISignalSender, Object> entry : getSignalChannel(channels.get(i)).entrySet()) {
                 if (!isSenderUsable(entry.getKey()) || !usable.test(entry.getValue())) {
                     continue;
                 }
-                int priority = Signal.priorityOf(entry.getValue());
-                if (best == null || outranks(priority, tier, entry.getKey(), bestPriority, bestTier, best.getKey())) {
-                    best = entry;
-                    bestPriority = priority;
-                    bestTier = tier;
-                }
+                ranked.add(new RankedInputSlot(entry, Signal.priorityOf(entry.getValue()), tier));
             }
         }
-        return best;
+        ranked.sort((left, right) -> {
+            int byPriority = Integer.compare(right.priority(), left.priority());
+            if (byPriority != 0) return byPriority;
+            int byTier = Integer.compare(right.tier(), left.tier());
+            if (byTier != 0) return byTier;
+            return ISignalSender.compareSenders(left.entry().getKey(), right.entry().getKey());
+        });
+        return ranked;
     }
 
     /** 发送者还在：子系统已摧毁、已失活或所在 SubPart 已被移除的槽位不算候选。 */
     private static boolean isSenderUsable(ISignalSender sender) {
         return !(sender instanceof AbstractSubsystem source
                 && (!source.isActive() || source.isDestroyed() || source.getSubPart().isRemoved));
-    }
-
-    /** 三键次序：越级量降序 → 档位降序 → 稳定身份升序。 */
-    private static boolean outranks(int priority, int tier, ISignalSender sender,
-                                    int otherPriority, int otherTier, ISignalSender other) {
-        if (priority != otherPriority) return priority > otherPriority;
-        if (tier != otherTier) return tier > otherTier;
-        return ISignalSender.compareSenders(sender, other) < 0;
     }
 
     /**
@@ -1088,18 +1089,25 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     // ==================== 输入信号 ====================
 
     /**
-     * 从控制信号的发送者解析归属者：只有座位能指认一个正在操控它的实体。
-     * <p>
-     * 与载具控制器同一条口径（发送者是 {@link SeatSubsystem} 时取它的 {@code passenger}），
-     * "谁在开车"与"谁在开火"因此在读法上不会分家。其它发送者（脚本子系统、命令、AI 直发）
-     * 没有可指认的操控实体，一律无归属。
+     * 从按优先级排序的控制信号发送者中取首个有活乘员的座位；没有时回退到载具代理。
+     * 客户端不读取服务端乘员引用，也不为表现层构造攻击来源。
      *
-     * @param sender 写入控制信号的发送者
-     * @return 归属者；不是座位或座位空置时为 {@code null}
+     * @param rankedInputs 本物理步冻结的有效控制信号序列
+     * @return 本步发射命令使用的攻击来源；客户端或代理缺失时为 {@code null}
      */
     @Nullable
-    private static LivingEntity operatorOf(ISignalSender sender) {
-        return sender instanceof SeatSubsystem seat ? seat.passenger : null;
+    private LivingEntity selectShotOwner(List<RankedInputSlot> rankedInputs) {
+        if (getLevel().isClientSide()) return null;
+        for (RankedInputSlot rankedInput : rankedInputs) {
+            if (!(rankedInput.entry().getKey() instanceof SeatSubsystem seat)) continue;
+            LivingEntity passenger = seat.passenger;
+            if (passenger != null && passenger.isAlive() && !passenger.isRemoved()) return passenger;
+        }
+        if (getOwner().getSubPart().part.assembly instanceof VehicleCore vehicle) {
+            MMVehicleEntity actor = vehicle.getActorEntity();
+            if (actor != null && !actor.isRemoved()) return actor;
+        }
+        return null;
     }
 
     /**

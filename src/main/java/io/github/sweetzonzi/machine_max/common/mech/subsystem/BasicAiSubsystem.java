@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
@@ -17,6 +18,7 @@ import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetRelation;
 import io.github.sweetzonzi.machine_max.common.menu.BasicAiRelationsMenu;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.netty.buffer.ByteBuf;
 import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
@@ -77,7 +79,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
 
     private final BasicAiSubsystemAttr aiAttr;
     /**
-     *  主线程读取实例覆盖，用于打开编辑会话。
+     * 主线程读取实例覆盖，用于打开编辑会话。
      */
     @Getter
     private Settings settings = Settings.INHERIT;
@@ -85,10 +87,14 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     private EntityTarget currentTarget;
     private int ticksUntilScan;
     private boolean hasPublishedControls;
-    /** 当前点射周期内已经走过的游戏 tick 数，每次重新取得目标时归零。 */
+    /**
+     * 当前点射周期内已经走过的游戏 tick 数，每次重新取得目标时归零。
+     */
     private int burstElapsedTicks;
 
-    /** 菜单提交、存档和同步共用的覆盖值。缺项各自取内容包默认。 */
+    /**
+     * 菜单提交、存档和同步共用的覆盖值。缺项各自取内容包默认。
+     */
     public record Settings(AiOrient rules, Optional<Float> engageRange, Optional<FireAllocationAttr> fireAllocation) {
         public static final Settings INHERIT = new Settings(AiOrient.EMPTY, Optional.empty(), Optional.empty());
         public static final Codec<Settings> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -120,8 +126,8 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * 为宿主构造一个尚未选定目标的 basic_ai。
      *
      * @param owner 安装此子系统的宿主
-     * @param name 子系统名称，也是信号寻址名
-     * @param attr 型号参数与输出接线
+     * @param name  子系统名称，也是信号寻址名
+     * @param attr  型号参数与输出接线
      */
     public BasicAiSubsystem(ISubsystemHost owner, String name, BasicAiSubsystemAttr attr) {
         super(owner, name, attr);
@@ -270,9 +276,9 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * 候选先过与射线无关的廉价过滤并按瞄准点距离排序，再逐个检查方块遮挡和敌我关系。
      * 活物数量远大于玩家，对每个候选都打一条射线会在农场、刷怪塔附近放大成明显开销。
      *
-     * @param level 本端世界，只能查询该世界当前已知的实体
+     * @param level  本端世界，只能查询该世界当前已知的实体
      * @param origin 扫描原点，世界坐标（格）
-     * @param range 大于零的扫描半径（格）
+     * @param range  大于零的扫描半径（格）
      * @return 最近且视线通畅的敌对活物；没有合格候选时为 {@code null}
      */
     @Nullable
@@ -298,15 +304,21 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * 同维度比较只对保持中的目标有意义：新候选来自本世界的实体查询，而跨维度传送的玩家是同一个实例，
      * 靠这一条才能及时释放。
      *
-     * @param level 本端世界
+     * @param level  本端世界
      * @param living 候选活物
      * @param origin 扫描原点，世界坐标（格）
-     * @param range 大于零的扫描半径（格）
+     * @param range  大于零的扫描半径（格）
      * @return 候选仍在范围内且满足基本探测条件时为 {@code true}
      */
     private boolean isCandidate(Level level, LivingEntity living, Vec3 origin, double range) {
         if (living.level() != level || !living.isAlive() || living.isRemoved() || living.isInvisible()) return false;
         if (living instanceof Player player && player.isSpectator()) return false;
+        if (living instanceof MMVehicleEntity actor) {
+            VehicleCore targetVehicle = actor.getVehicleCore();
+            if (targetVehicle == null || getOwner().getSubsystemController().getAssembly() == targetVehicle) {
+                return false;
+            }
+        }
         return EntityTarget.of(living).point(1).distanceToSqr(origin) <= range * range;
     }
 
@@ -352,13 +364,17 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         return aiAttr.getStaticAttribute().getOrient().targetRelations();
     }
 
-    /** 主线程提示维护口可用；AI 开关不限制配置。 */
+    /**
+     * 主线程提示维护口可用；AI 开关不限制配置。
+     */
     @Override
     public boolean isInteractable() {
         return !isDestroyed() && !getSubPart().isRemoved();
     }
 
-    /** 服务端主线程处理维护口交互。 */
+    /**
+     * 服务端主线程处理维护口交互。
+     */
     @Override
     public SignalResult onInteract(LivingEntity entity) {
         return entity instanceof ServerPlayer player && BasicAiRelationsMenu.open(player, this)
@@ -374,11 +390,17 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         return settings.rules().targetRelations().or(this::getDefaultTargetRelations);
     }
 
-    public float getScanRange() { return aiAttr.getStaticAttribute().getScanRange(); }
+    public float getScanRange() {
+        return aiAttr.getStaticAttribute().getScanRange();
+    }
 
-    public float getDefaultEngageRange() { return aiAttr.getStaticAttribute().getEngageRange(); }
+    public float getDefaultEngageRange() {
+        return aiAttr.getStaticAttribute().getEngageRange();
+    }
 
-    public FireAllocationAttr getDefaultFireAllocation() { return aiAttr.getStaticAttribute().getFireAllocation(); }
+    public FireAllocationAttr getDefaultFireAllocation() {
+        return aiAttr.getStaticAttribute().getFireAllocation();
+    }
 
     /**
      * 服务端主线程原子替换实例覆盖并发布同步；等值提交不打断已有目标。
@@ -474,7 +496,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * 哪怕表里明确写着玩家敌对也收敛为中立，避免内容配置把创造模式测试者变成靶子；开关打开后
      * 才按初筛结果生效。生存、冒险模式玩家不受这道门禁影响，旁观者更早就被候选过滤挡掉。
      *
-     * @param living 待判别的活物
+     * @param living   待判别的活物
      * @param relation 初筛关系
      * @return 门禁后的关系；非敌对或非创造模式玩家时为原值
      */
@@ -491,8 +513,8 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     /**
      * 在本端主线程检查从扫描原点到瞄准点的方块遮挡。
      *
-     * @param level 本端世界
-     * @param origin 扫描原点，世界坐标（格）
+     * @param level    本端世界
+     * @param origin   扫描原点，世界坐标（格）
      * @param aimPoint 目标瞄准点，世界坐标（格）
      * @return 射线未命中任何方块时为 {@code true}
      */
@@ -505,10 +527,10 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     /**
      * 在本端主线程复核正在保持的目标：探测条件、视线与敌对关系都必须成立。
      *
-     * @param level 本端世界
+     * @param level  本端世界
      * @param target 正在保持的目标
      * @param origin 扫描原点，世界坐标（格）
-     * @param range 大于零的扫描半径（格）
+     * @param range  大于零的扫描半径（格）
      * @return 目标仍可继续攻击时为 {@code true}
      */
     private boolean isEligible(Level level, EntityTarget target, Vec3 origin, double range) {

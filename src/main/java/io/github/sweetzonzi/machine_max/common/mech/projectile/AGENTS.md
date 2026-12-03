@@ -102,9 +102,9 @@ int[] typeIndex;               // 投射物类型索引
 
 ## 伤害归属
 
-归属只由一条链承担：座位乘客经武器控制器的 `operator`、`FireCommand#shooter` 落到 `BallisticProjectile.owner`，再落进 `BFDamageContext.source` 的 causing entity。
+归属只由一条链承担：武器控制器按控制信号优先级取首个有乘员座位的乘员；没有时回退到载具 `MMVehicleEntity`。该攻击来源经 `FireCommand#shooter` 落到 `BallisticProjectile.owner`，再落进 `BFDamageContext.source` 的 causing entity。
 
-- **`owner` 是构造参数**（`BallisticProjectileType#create(level, pos, vel, owner)`），服务端发射时写入，客户端经 spawn 包重建的弹丸恒为 `null`；归属不进任何网络包。
+- **`owner` 是构造参数**（`BallisticProjectileType#create(level, pos, vel, owner)`），服务端发射时写入；它可以是玩家/乘员，也可以是载具 LivingEntity 代理。客户端经 spawn 包重建的弹丸恒为 `null`，归属不进任何网络包。
 - **伤害源两层**：`source(type, direct = getProxyEntity(), causing = owner)`。`direct` 是代理实体 `MMProjectileEntity`（区块卸载被回收时为 `null`），`causing` 是射手——与原版箭矢同口径。
 - **代理实体同步 owner**：`createProjectileEntity` 调原版 `Projectile#setOwner`，外部模组经 `getOwner()` 也读得到射手。
 - **起爆归属**：`flushPendingDetonations()` 把 `PendingDetonation` 里的 owner 与投射物搬进 `EffectContext`（`ownerEntity` / `directEntity` / `sourceObject`），`ExplosionWorldEffect` 再传给 `detonate(..., attacker)`。
