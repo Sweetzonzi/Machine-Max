@@ -18,7 +18,7 @@ import net.minecraft.resources.ResourceLocation
  * 部件定义的内容包装载入口，按逻辑端暂存候选并在整批校验后发布。
  *
  * 只处理服务端权威来源的数据。单文件解码通过后写入候选表，候选收集期间运行时查询表保持为空；
- * 全部文件读取完成后统一校验，发布有效子集并重建制造索引。解码期拒绝的内容和晚校验失败的
+ * 全部文件读取完成后统一校验并发布有效子集；制造索引在应用阶段重建。解码期拒绝的内容和晚校验失败的
  * 定义都不会被实例工厂查询到，诊断按定义所属文件上报。
  */
 class PartModule : SparkPackModule {
@@ -69,17 +69,17 @@ class PartModule : SparkPackModule {
     }
 
     /**
-     * 在候选收集完成后校验整批定义，发布有效子集并重建派生索引。
+     * 在候选收集完成后校验整批定义并发布有效子集，使后续模块可以查询完整定义表。
      *
      * 校验发生在全部包的文件读取结束之后，因此引用了其他定义的检查能看到完整候选集。
      * 无效定义及其引用者均被剔除，再按各自所属文件逐项上报诊断；即使框架只记录错误而不回滚，
      * 失败候选也没有进入运行时定义表。发布完成后释放候选与本轮位置表，避免装载器持有本轮对象。
+     * 依赖配方管理器的制造索引重建留在应用阶段执行。
      */
     override fun onFinish(isClientSide: Boolean, fromServer: Boolean) {
         if (!fromServer) return
         val errors = PartDefinitions.validateAndPublish(isClientSide, candidates(isClientSide))
         candidates(isClientSide).clear()
-        MMDynamicRes.onPartsPublished(isClientSide)
         errors.forEach { (partId, message) ->
             SparkPackIssues.report(
                 id, locations(isClientSide)[partId] ?: "*", PackSeverity.ERROR, message, null,
@@ -92,6 +92,12 @@ class PartModule : SparkPackModule {
         } else {
             MachineMax.LOGGER.info("已加载${MMDynamicRes.SERVER_PART_TYPES.size}个部件")
         }
+    }
+
+    /** 配方索引访问 RecipeManager，必须留在主线程应用阶段。 */
+    override fun onApply(isClientSide: Boolean, fromServer: Boolean) {
+        if (!fromServer) return
+        MMDynamicRes.onPartsPublished(isClientSide)
     }
 
     /**

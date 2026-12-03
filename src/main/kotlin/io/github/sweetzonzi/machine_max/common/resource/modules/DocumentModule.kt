@@ -17,7 +17,7 @@ import net.minecraft.server.packs.PackType
  * <p>内容包布局为 {@code spark_modules/<pack>/<namespace>/documents/<path>}；
  * 模块像 {@code TextureModule} 一样，在客户端把文件直接写进 Spark 的虚拟资源包，
  * 路径为 {@code apricityui:apricity/<namespace>/<path>}。AUI 的普通资源管理器
- * 与自动重载会负责发现 HTML、CSS、JS、图片、字体和音频；`onFinish` 再调用
+ * 与自动重载会负责发现 HTML、CSS、JS、图片、字体和音频；`onApply` 再调用
  * 一次 `HTML.scan()` 作为保险。</p>
  *
  * <p>文档是客户端资源，模块使用 {@link ReadMode#LOCAL_ONLY}，不参与服务端到客户端
@@ -70,7 +70,7 @@ class DocumentModule : SparkPackModule {
      * <p>{@code HTML} 属于 AUI 的 common 包，不是 Minecraft 客户端类；这里只在
      * 客户端分支调用。启动阶段 AUI 还会再扫描一次，重复调用不会破坏模板表。</p>
      */
-    override fun onFinish(isClientSide: Boolean, fromServer: Boolean) {
+    override fun onApply(isClientSide: Boolean, fromServer: Boolean) {
         if (!isClientSide || loaded <= 0) return
         try {
             HTML.scan()
