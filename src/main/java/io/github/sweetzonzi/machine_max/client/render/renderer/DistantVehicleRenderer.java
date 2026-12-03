@@ -4,6 +4,7 @@ import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.visual_effect.VisualEffectRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -19,7 +20,7 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4f;
 
-/** 在 AFTER_LEVEL 阶段绘制交接距离之外的客户端载具，并为缺失实体代理的零件提供兜底。 */
+/** 在 AFTER_LEVEL 阶段绘制载具代理渲染范围之外的零件。 */
 public class DistantVehicleRenderer extends VisualEffectRenderer {
 
     @Override
@@ -52,6 +53,8 @@ public class DistantVehicleRenderer extends VisualEffectRenderer {
 
         for (VehicleCore vehicle : ObjectManager.clientAllVehicles.values()) {
             if (vehicle.level != level) continue;
+            MMVehicleEntity actor = vehicle.getActorEntity();
+            boolean hasActorProxy = actor != null && !actor.isRemoved() && actor.level() == level;
 
             for (RegularPart part : vehicle.partMap.values()) {
                 for (SubPart subPart : part.subParts.values()) {
@@ -62,9 +65,7 @@ public class DistantVehicleRenderer extends VisualEffectRenderer {
                         double dy = renderPosition.y - camPos.y;
                         double dz = renderPosition.z - camPos.z;
 
-                        var entity = subPart.entity;
-                        boolean hasEntityProxy = entity != null && !entity.isRemoved() && entity.level() == level;
-                        if (hasEntityProxy && VehicleRenderDistance.isEntityRenderOwner(dx, dy, dz)) {
+                        if (hasActorProxy && VehicleRenderDistance.isEntityRenderOwner(dx, dy, dz)) {
                             continue;
                         }
                         renderSubPart(subPart, worldMatrix, camPos, modelViewMatrix, poseStack, bufferSource, partialTick);

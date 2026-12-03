@@ -16,7 +16,7 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
  * 乘车录制的客户端开关：{@code /mmride record [start|stop]}。
  *
  * <p>录的是本机进程里才拿得到的那几份位姿（同步数据原文、渲染用的 {@code transform}、
- * {@code MMPartEntity} 与乘客实体的原始坐标），服务端命令无法判断哪个客户端正在看这辆载具，
+ * {@code MMVehicleEntity} 与乘客实体的原始坐标），服务端命令无法判断哪个客户端正在看这辆载具，
  * 因此拆成客户端命令：两端各自在自己的终端里开关，不新增网络载荷，协议版本也不用动。</p>
  *
  * <p>客户端命令由 NeoForge 的 {@link RegisterClientCommandsEvent} 注册，只在客户端存在，

@@ -1,13 +1,14 @@
 package io.github.sweetzonzi.machine_max.common.item;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.item.prop.FittingItem;
 import io.github.sweetzonzi.machine_max.common.item.prop.TrackItem;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.fitting.FittingType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.fitting.TrackType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
@@ -103,8 +104,10 @@ public class ItemInteractHandler {
         if (!SeatSubsystem.canUseItems(player)) return;
         ItemStack stack = player.getMainHandItem();
         if (stack.getItem() instanceof NameTagItem) {
-            if (event.getTarget() instanceof MMPartEntity partEntity && partEntity.subPart != null) {
-                SubPart subPart = partEntity.subPart;
+            if (event.getTarget() instanceof MMVehicleEntity vehicleEntity
+                    && vehicleEntity.getVehicleCore() != null) {
+                SubPart subPart = player.getData(MMAttachments.getENTITY_EYESIGHT()).getSubPart();
+                if (subPart == null || subPart.part.assembly != vehicleEntity.getVehicleCore()) return;
                 if (!ObjectManager.canInteractWithObject(subPart)) return;
                 Component component = stack.get(DataComponents.CUSTOM_NAME);
                 if (component != null && !player.level().isClientSide) {
@@ -121,7 +124,7 @@ public class ItemInteractHandler {
      *
      * <p>草稿（主动轮、已选履带轮、型号）由 {@code client/track/TrackLayingClient} 持有，开始、追加、
      * 撤销与逐步提示都在客户端本地；闭合是一次 {@link TrackCloseRequestPayload} 请求。本方法两端
-     * 执行，只负责让右键不落到 {@link MMPartEntity} 的原版交互上——不取消的话，手里拿着履带节右键
+     * 执行，只负责让右键不落到 {@link MMVehicleEntity} 的原版交互上——不取消的话，手里拿着履带节右键
      * 轮子会同时触发该零件的交互区。</p>
      */
     @SubscribeEvent
@@ -130,7 +133,7 @@ public class ItemInteractHandler {
         // 座位门禁已取消该事件时不再改写取消结果，免得把拒绝覆盖成一次成功挥手
         if (!SeatSubsystem.canUseItems(player)) return;
         if (!(player.getMainHandItem().getItem() instanceof TrackItem)) return;
-        if (!(event.getTarget() instanceof MMPartEntity)) return;
+        if (!(event.getTarget() instanceof MMVehicleEntity)) return;
         event.setCancellationResult(InteractionResult.sidedSuccess(player.level().isClientSide));
         event.setCanceled(true);
     }

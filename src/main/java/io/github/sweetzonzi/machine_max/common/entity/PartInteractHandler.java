@@ -57,14 +57,6 @@ public class PartInteractHandler {
                         event.setCanceled(true);
                     }
                 } else event.setCanceled(true);//命中部件则伤害被部件阻挡
-            } else if (subPart.getEntity() != null) {
-                boolean hit = subPart.getEntity().hurt(source, event.getAmount());
-                if (!hit && seat.attr.staticAttribute.blockDamage) {
-                    subPart.getEntity().hurtWithoutRayTest(source, event.getAmount());
-                    event.setCanceled(true);
-                } else if (hit) {
-                    event.setCanceled(true);
-                }
             }
         }
     }

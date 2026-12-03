@@ -9,7 +9,6 @@ import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.common.attachment.LivingEntityEyesightAttachment;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.item.ICustomModelItem;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
@@ -75,8 +74,6 @@ public class SprayCanItem extends Item implements ICustomModelItem {
             SubPart part = eyesight.getSubPart();
             if (part != null) {//提示信息
                 player.displayClientMessage(MMLanguageRegistry.TOOLTIP_SPRAY_CAN_INTERACT.translated().append(part.name), true);
-            } else if (eyesight.getEntity() instanceof MMPartEntity partEntity && partEntity.subPart != null) {
-                player.displayClientMessage(MMLanguageRegistry.TOOLTIP_SPRAY_CAN_INTERACT.translated().append(partEntity.subPart.name), true);
             } else player.displayClientMessage(Component.empty(), true);
         }
     }

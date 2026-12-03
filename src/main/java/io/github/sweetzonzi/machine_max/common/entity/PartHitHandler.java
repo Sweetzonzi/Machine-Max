@@ -45,33 +45,12 @@ public class PartHitHandler {
         Entity targetEntity = entityHitResult.getEntity();
         RayQueryContext context = RayQueryContext.consume(entityHitResult);
         SubPartRayHit hit;
-        if (targetEntity instanceof MMVehicleEntity target) {
-            VehicleCore vehicle = target.getVehicleCore();
-            hit = vehicle == null ? null : context != null
-                    ? context.nearestSubPartHitForVehicle(vehicle, context.filter())
-                    : recheckFromMotion(projectile, vehicle);
-            if (hit == null) {
-                event.setCanceled(true);
-                return;
-            }
-        } else if (targetEntity instanceof MMPartEntity target) {
-            if (target.subPart == null) {
-                event.setCanceled(true);
-                return;
-            }
-            hit = context != null
-                    ? context.nearestSubPartHitMatching(context.filter())
-                    : recheckFromMotion(projectile);
-            if (hit == null || hit.subPart() != target.subPart) {
-                // 复核未命中或最近有效部件不是事件目标：拒绝本次部件命中，不重定向伤害
-                event.setCanceled(true);
-                return;
-            }
-        } else {
-            return;
-        }
-
-        if (targetEntity instanceof MMVehicleEntity target && hit.subPart().part.assembly != target.getVehicleCore()) {
+        if (!(targetEntity instanceof MMVehicleEntity target)) return;
+        VehicleCore vehicle = target.getVehicleCore();
+        hit = vehicle == null ? null : context != null
+                ? context.nearestSubPartHitForVehicle(vehicle, context.filter())
+                : recheckFromMotion(projectile, vehicle);
+        if (hit == null || hit.subPart().part.assembly != vehicle) {
             // 复核未命中或最近有效部件不是事件目标：拒绝本次部件命中，不重定向伤害
             event.setCanceled(true);
             return;
@@ -119,21 +98,6 @@ public class PartHitHandler {
     }
 
     /**
-     * 没有统一查询上下文时的兜底复核：沿用投射物当前运动段，只做部件形状过滤与方块遮挡。
-     */
-    @Nullable
-    private static SubPartRayHit recheckFromMotion(Projectile projectile) {
-        Vec3 motion = projectile.getDeltaMovement();
-        if (motion.lengthSqr() < 1e-8) return null;
-        Vec3 direction = motion.normalize();
-        double size = projectile.getBoundingBox().getSize();
-        Vec3 start = projectile.position().subtract(motion.scale(1.5)).subtract(direction.scale(size));
-        Vec3 end = projectile.position().add(motion.scale(1.5)).add(direction.scale(size));
-        RayQueryContext context = RayQueryContext.begin(projectile.level(), projectile, start, end, null);
-        return context.nearestSubPartHitMatching(PartHitHandler::isCandidatePart);
-    }
-
-    /**
      * 无统一查询上下文时，只复核命中事件所指车辆的 SubPart，避免拿另一辆车的全局最近命中。
      *
      * @param projectile 正在命中的投射物
@@ -153,23 +117,19 @@ public class PartHitHandler {
     }
 
     /**
-     * 补充查询的部件候选条件：仍绑定部件的部件实体，且该实体允许被投射物命中。
+     * 补充查询的载具候选条件：代理仍绑定载具，且允许被投射物命中。
      */
     private static boolean isCandidatePart(Entity entity) {
-        if (entity instanceof MMVehicleEntity actor) {
-            return actor.getVehicleCore() != null && actor.canBeHitByProjectile();
-        }
-        return entity instanceof MMPartEntity part && part.subPart != null && entity.canBeHitByProjectile();
+        return entity instanceof MMVehicleEntity actor
+                && actor.getVehicleCore() != null && actor.canBeHitByProjectile();
     }
 
-    /** 将精确命中映射为车辆代理；非 VehicleCore 宿主暂保留旧 SubPart 代理。 */
+    /** 将精确命中映射为对应载具代理。 */
     @Nullable
     private static Entity projectileTarget(io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart subPart) {
-        if (subPart.part.assembly instanceof VehicleCore vehicle) {
-            MMVehicleEntity actor = vehicle.getActorEntity();
-            return actor == null || actor.isRemoved() ? null : actor;
-        }
-        return subPart.getEntity();
+        if (!(subPart.part.assembly instanceof VehicleCore vehicle)) return null;
+        MMVehicleEntity actor = vehicle.getActorEntity();
+        return actor == null || actor.isRemoved() ? null : actor;
     }
 
     /**

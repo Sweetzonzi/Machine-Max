@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ray.ProjectileHitCoverage;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
 import io.github.sweetzonzi.machine_max.common.mech.ray.SubPartRayHit;
@@ -100,12 +99,6 @@ public abstract class ProjectileUtilMixin {
             SubPartRayHit hit = actor.findSubPartHit(query);
             return hit == null ? Optional.empty() : Optional.of(hit.point());
         }
-        if (candidate instanceof MMPartEntity part && part.subPart != null) {
-            RayQueryContext query = queryRef.get();
-            SubPartRayHit hit = query == null ? null : query.nearestSubPartHit(part.subPart);
-            // 部件不使用 AABB 宽容量；没有精确数据时不退回整块 AABB 精选
-            return hit == null ? Optional.empty() : Optional.of(hit.point());
-        }
         return original.call(box, from, to);
     }
 
@@ -116,10 +109,10 @@ public abstract class ProjectileUtilMixin {
                     target = "Lnet/minecraft/world/phys/AABB;contains(Lnet/minecraft/world/phys/Vec3;)Z"
             )
     )
-    private static boolean machine_max$disablePartContainShortcut(
+    private static boolean machine_max$disableVehicleContainShortcut(
             AABB box, Vec3 point, Operation<Boolean> original,
             @Share("candidate") LocalRef<Entity> candidateRef) {
-        if (candidateRef.get() instanceof MMPartEntity || candidateRef.get() instanceof MMVehicleEntity) return false;
+        if (candidateRef.get() instanceof MMVehicleEntity) return false;
         return original.call(box, point);
     }
 
@@ -133,8 +126,7 @@ public abstract class ProjectileUtilMixin {
         if (query == null) return;
         ProjectileHitCoverage.markCovered(query.source());
         EntityHitResult result = cir.getReturnValue();
-        if (result != null && (result.getEntity() instanceof MMPartEntity
-                || result.getEntity() instanceof MMVehicleEntity)) query.rememberResult(result);
+        if (result != null && result.getEntity() instanceof MMVehicleEntity) query.rememberResult(result);
     }
 
     /* ==================== float 重载 ==================== */
@@ -175,12 +167,6 @@ public abstract class ProjectileUtilMixin {
             SubPartRayHit hit = actor.findSubPartHit(query);
             return hit == null ? Optional.empty() : Optional.of(hit.point());
         }
-        if (candidate instanceof MMPartEntity part && part.subPart != null) {
-            RayQueryContext query = queryRef.get();
-            SubPartRayHit hit = query == null ? null : query.nearestSubPartHit(part.subPart);
-            // 该重载传入的膨胀量只适用于普通实体的原版 AABB；部件以真实表面为准
-            return hit == null ? Optional.empty() : Optional.of(hit.point());
-        }
         return original.call(box, from, to);
     }
 
@@ -196,8 +182,6 @@ public abstract class ProjectileUtilMixin {
             SubPartRayHit hit = null;
             if (entity instanceof MMVehicleEntity actor) {
                 hit = actor.findSubPartHit(query);
-            } else if (entity instanceof MMPartEntity part && part.subPart != null) {
-                hit = query.nearestSubPartHit(part.subPart);
             }
             if (hit != null) {
                 // 原版该重载的返回位置是实体位置，这里换成优胜部件的真实表面命中点
@@ -208,8 +192,7 @@ public abstract class ProjectileUtilMixin {
         }
         if (query != null) {
             ProjectileHitCoverage.markCovered(query.source());
-            if (result != null && (result.getEntity() instanceof MMPartEntity
-                    || result.getEntity() instanceof MMVehicleEntity)) query.rememberResult(result);
+            if (result != null && result.getEntity() instanceof MMVehicleEntity) query.rememberResult(result);
         }
     }
 }

@@ -17,7 +17,6 @@ import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 public class MMRenderHandler {
     @SubscribeEvent//注册每个实体渲染器
     public static void onEntityRendererRegistry(EntityRenderersEvent.RegisterRenderers event){
-        event.registerEntityRenderer(MMEntities.PART_ENTITY.get(), PartEntityRenderer::new);
         event.registerEntityRenderer(MMEntities.MM_VEHICLE_ENTITY.get(), MMVehicleEntityRenderer::new);
         event.registerEntityRenderer(MMEntities.PROJECTILE_ENTITY.get(), ProjectileEntityRenderer::new);
         event.registerBlockEntityRenderer(MMBlockEntities.getFABRICATOR_BLOCK_ENTITY().get(), FabricatorBlockEntityRenderer::new);

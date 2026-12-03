@@ -95,10 +95,11 @@ public class CrowbarItem extends Item implements ICustomModelItem {
                     AbstractConnector targetConnector = eyesight.getAttachedConnector();
                     if (player.isCrouching() && targetConnector != null && targetConnector.hasPart() && !targetConnector.isInternal()) {
                         part.assembly.disconnect(targetConnector);
-                    } else if (subPart.entity != null) {
+                    } else {
                         MMVehicleEntity vehicleActor = part.assembly instanceof VehicleCore vehicle
                                 ? vehicle.getActorEntity() : null;
-                        Entity damageTarget = vehicleActor == null ? subPart.entity : vehicleActor;
+                        if (vehicleActor == null) return InteractionResultHolder.pass(player.getItemInHand(usedHand));
+                        Entity damageTarget = vehicleActor;
                         float damage = (float) player.getAttributeValue(Attributes.ATTACK_DAMAGE);
                         float scale = player.getAttackStrengthScale(0.5f);
                         DamageSource damageSource = level.damageSources().playerAttack(player);
@@ -109,11 +110,7 @@ public class CrowbarItem extends Item implements ICustomModelItem {
                             }
                         }
                         SparkLevel.getPhysicsLevel(level).submitDeduplicatedTask("disassembly_" + player.getStringUUID(), PPhase.PRE, () -> {
-                            if (vehicleActor != null) {
-                                vehicleActor.hurtWithoutRayTest(subPart, damageSource, finalDamage * scale * 2);
-                            } else if (subPart.entity != null) {
-                                subPart.entity.hurt(damageSource, finalDamage * scale * 2);
-                            }
+                            vehicleActor.hurtWithoutRayTest(subPart, damageSource, finalDamage * scale * 2);
                             return null;
                         });
                     }

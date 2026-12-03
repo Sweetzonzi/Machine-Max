@@ -15,10 +15,9 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
  *
  * <h3>为什么挂在 {@link ClientTickEvent.Pre} 而不是 {@code LevelTickEvent.Pre}</h3>
  * {@code Minecraft#tick} 里的相位顺序是「{@code ClientTickEvent.Pre} → {@code level.tickEntities()}
- * → {@code LevelTickEvent.Pre} → {@code level.tick()}」。实体自己的一对 {@code xo/x} 在
- * {@code tickEntities} 里由 {@code MMPartEntity#baseTick} 从呈现位姿写入，而相机、乘客座位与实体
- * 调试框读的都是实体位置。挂在 {@code LevelTickEvent.Pre} 会把推进挪到实体 tick 之后，
- * 实体因此吃到上一 tick 的呈现位姿，实体框与模型相差一个 tick。
+ * → {@code LevelTickEvent.Pre} → {@code level.tick()}」。在实体 tick 与本帧渲染前推进 SubPart 的
+ * 呈现样对，使模型、连接点、座位和交互几何读取同一 tick 的插值位姿；若挪到
+ * {@code LevelTickEvent.Pre}，这些消费者会落后一 tick。
  *
  * <h3>为什么暂停时要跳过</h3>
  * 暂停时游戏时间不前进（{@code partialTick} 冻结），但 {@code Minecraft#tick} 仍在跑。

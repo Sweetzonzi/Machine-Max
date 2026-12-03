@@ -1,7 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.registry;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.entity.MMProjectileEntity;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import net.minecraft.core.registries.Registries;
@@ -19,24 +18,8 @@ public class MMEntities {
     private static final DeferredRegister<EntityType<?>> ENTITY_TYPES =
             DeferredRegister.create(Registries.ENTITY_TYPE, MachineMax.MOD_ID);
 
-    /** MMPartEntity 的客户端跟踪半径，单位为区块。 */
-    public static final int PART_ENTITY_TRACKING_RANGE_CHUNKS = 16;
-
-    /**
-     * 部件实体
-     */
-    public static final DeferredHolder<EntityType<?>, EntityType<MMPartEntity>> PART_ENTITY = ENTITY_TYPES.register(
-            "part",
-            () -> EntityType.Builder.<MMPartEntity>of(MMPartEntity::new, MobCategory.MISC)
-                    .noSummon()
-                    .noSave()
-                    .clientTrackingRange(PART_ENTITY_TRACKING_RANGE_CHUNKS)
-                    .updateInterval(Integer.MAX_VALUE)
-                    .fireImmune() //TODO: 检查为什么放出来瞬间有可能被判定处于岩浆中
-                    .eyeHeight(0.0F)
-                    .setShouldReceiveVelocityUpdates(false)
-                    .build("part")
-    );
+    /** 载具代理的客户端跟踪半径，单位为区块。 */
+    public static final int VEHICLE_ENTITY_TRACKING_RANGE_CHUNKS = 16;
 
     /** 每个已登记 VehicleCore 对应的唯一原版 LivingEntity 身份。 */
     public static final DeferredHolder<EntityType<?>, EntityType<MMVehicleEntity>> MM_VEHICLE_ENTITY = ENTITY_TYPES.register(
@@ -44,7 +27,7 @@ public class MMEntities {
             () -> EntityType.Builder.<MMVehicleEntity>of(MMVehicleEntity::new, MobCategory.MISC)
                     .noSummon()
                     .noSave()
-                    .clientTrackingRange(PART_ENTITY_TRACKING_RANGE_CHUNKS)
+                    .clientTrackingRange(VEHICLE_ENTITY_TRACKING_RANGE_CHUNKS)
                     .updateInterval(Integer.MAX_VALUE)
                     .fireImmune()
                     .eyeHeight(1.62F)

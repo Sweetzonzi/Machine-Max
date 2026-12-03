@@ -69,7 +69,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p><b>挂载方式</b>：本类作为 {@link VisualEffectRenderer} 只承担每 tick 的相位积分，
  * {@link #getRenderStage()} 不返回阶段，因此不参与 {@code RenderLevelStageEvent} 调度。
- * 实际绘制入口是 {@link #renderTrack}，由 {@link PartEntityRenderer}（以及
+ * 实际绘制入口是 {@link #renderTrack}，由 {@link MMVehicleEntityRenderer}（以及
  * {@link DistantVehicleRenderer}）在主动轮所属实体的 {@code render} 中调用，使履带与零件
  * 模型共用实体渲染管线：</p>
  * <ul>
@@ -429,9 +429,9 @@ public class TrackRenderer extends VisualEffectRenderer {
     /**
      * 绘制 {@code subPart} 所属的整条履带；{@code subPart} 不是该履带的主动轮时直接返回。
      *
-     * <p>由实体渲染管线调用（{@link PartEntityRenderer} / {@link DistantVehicleRenderer}），
+     * <p>由实体渲染管线调用（{@link MMVehicleEntityRenderer} / {@link DistantVehicleRenderer}），
      * 因此 {@code poseStack} 的当前变换必须把世界原点映射到相机相对原点：
-     * {@code PartEntityRenderer} 用 {@code translate(-entityPos)} 达到，远处渲染器用
+     * {@code MMVehicleEntityRenderer} 用 {@code translate(-entityPos)} 达到，远处渲染器用
      * {@code modelViewMatrix + translate(-camPos)} 达到。</p>
      *
      * @param subPart     实体对应的 SubPart；只有主动轮才会触发绘制，避免同一条履带被每个成员轮各画一遍
@@ -559,8 +559,9 @@ public class TrackRenderer extends VisualEffectRenderer {
         double maxZ = ownBox.maxZ;
         // 逐轮取盒时直接带外扩量比较，避开每帧为每个成员轮各建一个 inflate 后的 AABB
         for (SubPart member : link.members()) {
-            if (member == null || member.entity == null) continue;
-            AABB box = member.entity.getBoundingBoxForCulling();
+            if (member == null) continue;
+            AABB box = member.getPhysicsBoundingBox();
+            if (box == null) continue;
             minX = Math.min(minX, box.minX - margin);
             minY = Math.min(minY, box.minY - margin);
             minZ = Math.min(minZ, box.minZ - margin);
@@ -612,7 +613,7 @@ public class TrackRenderer extends VisualEffectRenderer {
                     if (!hasCubes(slot.bones())) {
                         renderLinkOutline(poseStack, bufferSource, halfLength, halfThickness, halfWidth);
                     } else {
-                        PartEntityRenderer.renderBonesAsLines(slot.bones(), visual.pose(), 1f,
+                        SubPartRenderer.renderBonesAsLines(slot.bones(), visual.pose(), 1f,
                                 poseStack, bufferSource, packedLight, WIRE_COLOR);
                     }
                 } else {

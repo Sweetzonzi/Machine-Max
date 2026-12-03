@@ -7,7 +7,6 @@ import com.jme3.bullet.collision.PhysicsRayTestResult;
 import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -175,15 +174,12 @@ public final class RayQueryContext {
         return null;
     }
 
-    /** 将物理命中映射到唯一的原版候选实体；车辆优先使用车辆级代理。 */
+    /** 将物理命中映射到对应载具的原版候选实体。 */
     @Nullable
     private static Entity candidateEntity(SubPart subPart) {
-        if (subPart.part.assembly instanceof VehicleCore vehicle) {
-            MMVehicleEntity actor = vehicle.getActorEntity();
-            if (actor != null && !actor.isRemoved()) return actor;
-        }
-        MMPartEntity partEntity = subPart.getEntity();
-        return partEntity == null || partEntity.isRemoved() ? null : partEntity;
+        if (!(subPart.part.assembly instanceof VehicleCore vehicle)) return null;
+        MMVehicleEntity actor = vehicle.getActorEntity();
+        return actor == null || actor.isRemoved() ? null : actor;
     }
 
     /**

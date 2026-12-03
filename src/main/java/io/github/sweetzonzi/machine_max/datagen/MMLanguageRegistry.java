@@ -1602,7 +1602,7 @@ public enum MMLanguageRegistry {
             zh_cn, "服务器配置",
             en_us, "Server Configuration"
     )),
-    CONFIG_JADE_PLUGIN_MM_PART_ENTITY_STATUS("config.jade.plugin_machine_max.mm_part_entity_status", ImmutableMap.of(
+    CONFIG_JADE_PLUGIN_MM_VEHICLE_ENTITY_STATUS("config.jade.plugin_machine_max.mm_part_entity_status", ImmutableMap.of(
             zh_cn, "Machine Max 部件耐久显示",
             en_us, "Machine Max Part Durability"
     )),

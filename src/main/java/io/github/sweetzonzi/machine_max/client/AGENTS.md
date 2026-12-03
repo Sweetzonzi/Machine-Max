@@ -8,7 +8,7 @@
 client/
 ├── render/
 │   ├── renderer/                 # 实体/方块实体渲染器
-│   │   ├── PartEntityRenderer.java   # 主载具渲染器（GeoEntityRenderer）
+│   │   ├── MMVehicleEntityRenderer.java # 载具代理实体与近景 SubPart 渲染器
 │   │   ├── PartAssemblyRenderer.java # 装配阶段渲染
 │   │   ├── TrackRenderer.java        # 履带节绘制 + 带速相位
 │   │   ├── TrackLayingPreview.java   # 履带铺设预览：读 TrackLayingClient 的快照画候选包络
@@ -79,7 +79,7 @@ client/
 
 | 任务 | 文件 | 说明 |
 |------|------|------|
-| 修复载具渲染 | `render/renderer/PartEntityRenderer.java` | GeoEntityRenderer，线框/纹理切换 |
+| 修复载具渲染 | `render/renderer/MMVehicleEntityRenderer.java`、`SubPartRenderer.java` | 载具代理统一提交渲染，逐 SubPart 绘制 |
 | 修复 3D 装配 HUD | `render/gui/hud3d/AssemblyHud3D.java` | 822 行，摄像头控制、部件放置 |
 | 修复 GUI 屏幕 | `render/gui/screen/*.java` | FabricatingScreen, BlueprintResearchScreen 等 |
 | 修复 HUD 叠加层 | `render/gui/hud/*.java` | AssemblyHud, CustomHud, InteractHud |
@@ -95,7 +95,7 @@ client/
 ## 约定
 
 - **渲染数学仅用 JOML**：`org.joml.*`。服务端物理数据是 JME — 渲染前通过 `SparkMathKt.*` 转换。
-- **PartEntityRenderer 模式**：线框（装配）、全纹理（完成）、淡入（新部件）、命中闪白、销毁淡出。
+- **SubPart 渲染模式**：线框（装配）、全纹理（完成）、淡入（新部件）、命中闪白、销毁淡出。
 - **输入管线**：RawInputHandler → KeyBinding → 网络载荷 → 服务端信号系统。客户端要释放输出时分两档：`CameraController` 换视点/换主武器控制器只用 `clearViewSignals()`（扳机与油门还按着），离座与换世界才用 `clearInputSignals()`；用错档会让"按住"只在本端消失，服务端继续开火，那几发就成了"投射物飞出去、本端没有声音与炮口特效"。
 - **VisualEffectHelper**（位于 `common/visual/VisualEffectHelper.java`）：存储客户端只渲染对象（附着点、包围盒、投射）。
 - **3D HUD**：使用 `Hud3DRenderer` 配合自定义姿态栈和顶点消费者。

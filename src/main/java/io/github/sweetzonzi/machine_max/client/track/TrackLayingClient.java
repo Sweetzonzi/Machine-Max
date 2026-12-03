@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.client.track;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.attachment.LivingEntityEyesightAttachment;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.item.prop.FittingItem;
 import io.github.sweetzonzi.machine_max.common.item.prop.TrackItem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
@@ -160,14 +160,15 @@ public final class TrackLayingClient {
         if (!SeatSubsystem.canUseItems(player)) return;
         ItemStack stack = player.getMainHandItem();
         if (!(stack.getItem() instanceof TrackItem)) return;
-        if (!(event.getTarget() instanceof MMPartEntity)) return;
+        if (!(event.getTarget() instanceof MMVehicleEntity actor) || actor.getVehicleCore() == null) return;
         LivingEntityEyesightAttachment eyesight = player.getData(MMAttachments.getENTITY_EYESIGHT());
         SubPart aimed = eyesight.getWheelSubPart();
         if (aimed == null) {
             message(player, MMLanguageRegistry.MESSAGE_TRACK_NO_WHEEL);
             return;
         }
-        if (!(aimed.part.assembly instanceof VehicleCore vehicle)) return;
+        if (!(aimed.part.assembly instanceof VehicleCore vehicle)
+                || vehicle != actor.getVehicleCore()) return;
         if (player.isShiftKeyDown()) {
             undo(player, vehicle, aimed);
         } else {

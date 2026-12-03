@@ -205,16 +205,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         AABB result = null;
         for (RegularPart part : partMap.values()) {
             for (SubPart subPart : part.subParts.values()) {
-                com.jme3.bounding.BoundingBox bounds = PhysicsBodyExtensionKt.stateOf(subPart.body).getCachedBoundingBox();
-                if (bounds == null) continue;
-                Vector3f center = bounds.getCenter(null);
-                double x = center.x;
-                double y = center.y;
-                double z = center.z;
-                double ex = bounds.getXExtent();
-                double ey = bounds.getYExtent();
-                double ez = bounds.getZExtent();
-                AABB subPartBounds = new AABB(x - ex, y - ey, z - ez, x + ex, y + ey, z + ez);
+                AABB subPartBounds = subPart.getPhysicsBoundingBox();
+                if (subPartBounds == null) continue;
                 result = result == null ? subPartBounds : new AABB(
                         Math.min(result.minX, subPartBounds.minX),
                         Math.min(result.minY, subPartBounds.minY),
@@ -337,10 +329,6 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 载具拓扑仅接受普通部件定义，其他种类在实例分配或拓扑变更前拒绝。
      */
     @Override public boolean acceptsPartType(AbstractPartType type) { return type instanceof RegularPartType; }
-    /**
-     * 载具使用 MM 子零件代理实体承担实体交互与跟踪。
-     */
-    @Override public boolean usesMMPartEntities() { return true; }
     /**
      * 按实例 UUID 查询载具当前持有的普通部件；未命中返回 null。
      */

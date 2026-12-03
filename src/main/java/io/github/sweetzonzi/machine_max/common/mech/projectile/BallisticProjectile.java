@@ -837,8 +837,8 @@ public class BallisticProjectile extends DestroyableObject
     /**
      * 处理零件或 BFHurtTarget（非 Entity）命中。同步执行 BFDamageApi 管线。
      * <p>
-     * 调用方负责在调用前过滤掉 {@code MMPartEntity} 和 {@code MMProjectileEntity}
-     * （它们仅是渲染代理，不应触发命中）。
+     * 调用方负责在调用前过滤掉 {@code MMVehicleEntity} 和 {@code MMProjectileEntity}
+     * （它们是实体身份代理，不应重复触发物理命中）。
      *
      * @param level               维度
      * @param target              命中目标（SubPart 或其他 BFHurtTarget）

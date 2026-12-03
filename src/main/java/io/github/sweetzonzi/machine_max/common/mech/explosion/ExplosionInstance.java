@@ -14,7 +14,7 @@ import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions;
 import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
@@ -320,7 +320,7 @@ public final class ExplosionInstance {
             float py = oy + (ey - oy) * frac;
             float pz = oz + (ez - oz) * frac;
             if (owner instanceof Entity entity) {
-                if (!entity.isAlive() || entity instanceof MMPartEntity) continue;
+                if (!entity.isAlive() || entity instanceof MMVehicleEntity) continue;
                 hits.add(Hit.entity(frac, entity, -dirX, -dirY, -dirZ, px, py, pz));
                 continue;
             }
@@ -566,7 +566,7 @@ public final class ExplosionInstance {
      * 会让同一零件的上限随爆点方位跳变。</p>
      */
     private static float partReferenceArea(SubPart subPart) {
-        AABB bb = subPart.entity == null ? null : subPart.entity.getBoundingBox();
+        AABB bb = subPart.getPhysicsBoundingBox();
         if (bb == null) return BLOCK_REFERENCE_AREA;
         double dx = bb.getXsize(), dy = bb.getYsize(), dz = bb.getZsize();
         if (!Double.isFinite(dx) || !Double.isFinite(dy) || !Double.isFinite(dz)) return BLOCK_REFERENCE_AREA;

@@ -3,9 +3,9 @@ package io.github.sweetzonzi.machine_max.common.entity;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 
-public interface IMMPartEntityAttribute {
-    //注册属性
-    static AttributeSupplier.Builder createVehicleEntityAttributes() {
+/** 载具 LivingEntity 代理使用的原版属性表。 */
+public interface MMVehicleEntityAttribute {
+    static AttributeSupplier.Builder createAttributes() {
         return AttributeSupplier.builder()
                 .add(Attributes.MAX_HEALTH, 1)
                 .add(Attributes.KNOCKBACK_RESISTANCE)
@@ -13,11 +13,11 @@ public interface IMMPartEntityAttribute {
                 .add(Attributes.ARMOR)
                 .add(Attributes.ARMOR_TOUGHNESS)
                 .add(Attributes.MAX_ABSORPTION)
-                .add(Attributes.STEP_HEIGHT,0D)
+                .add(Attributes.STEP_HEIGHT, 0D)
                 .add(Attributes.SCALE, 1D)
-                .add(Attributes.GRAVITY,0D)//屏蔽原版重力，交由物理引擎控制
+                .add(Attributes.GRAVITY, 0D)
                 .add(Attributes.SAFE_FALL_DISTANCE)
-                .add(Attributes.FALL_DAMAGE_MULTIPLIER,0D)//屏蔽原版掉落伤害
+                .add(Attributes.FALL_DAMAGE_MULTIPLIER, 0D)
                 .add(Attributes.JUMP_STRENGTH, 0D)
                 .add(Attributes.OXYGEN_BONUS)
                 .add(Attributes.BURNING_TIME, 0D)

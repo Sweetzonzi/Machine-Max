@@ -52,7 +52,7 @@ public class GrabConstraint {
 
     /** 一次抓取归属的玩家。 */
     private final ServerPlayer player;
-    /** 被抓零件的零件实体，即约束的 B 端。 */
+    /** 被抓 SubPart 对应的物理刚体，即约束的 B 端。 */
     private final SubPart target;
     /** 建立抓取时所在的装配体，用于感知装配体分裂。 */
     private final IPartAssembly assemblyAtCreation;

@@ -43,7 +43,7 @@ io.github.sweetzonzi.machine_max/
 │   ├── item/                        # PartItem, AssemblyItem, WeldingTorch, Crowbar, Blueprint ...
 │   │   └── prop/                    # 物品属性类
 │   ├── block/                       # Fabricator, ResearchTable, TotalStation, RoadBase
-│   ├── entity/                      # MMPartEntity, MMProjectileEntity, PartHitHandler ...
+│   ├── entity/                      # MMVehicleEntity, MMProjectileEntity, PartHitHandler ...
 │   ├── menu/                        # FabricatingMenu, ItemStorageSubsystemMenu, VehicleNamingMenu ...
 │   ├── recipe/                      # ResearchRecipe, FabricatingRecipe
 │   ├── attachment/                  # VehicleAssemblyAttachment, BlueprintAttachment, ControlPreference ...
@@ -54,7 +54,7 @@ io.github.sweetzonzi.machine_max/
 │                                    # RenderableBoundingBox, SubPartAnimatable, VisualEffectHelper
 ├── client/                          # # 客户端渲染、输入、GUI — 见 client/AGENTS.md
 │   ├── render/
-│   │   ├── renderer/                # PartEntityRenderer（主渲染器）, block 渲染器, 投射物渲染器
+│   │   ├── renderer/                # MMVehicleEntityRenderer（载具与近景 SubPart）, block/投射物渲染器
 │   │   ├── gui/                     # Screen、HUD、3D HUD、动画、面板、控件
 │   │   │   ├── screen/              # VehicleControlScreen, FabricatingScreen 等 6 个屏幕
 │   │   │   ├── hud/                 # AssemblyHud, CustomHud, InteractHud
@@ -156,7 +156,7 @@ io.github.sweetzonzi.machine_max/
 | 新增物品/方块/实体 | `common/registry/`（Kotlin）                     | MMItems.kt, MMBlocks.kt, MMEntities.kt    |
 | 新增内容包数据    | `src/main/resources/spark_modules/`            | `Machine-Max_*` 十一个第一方包，见「内容包分层」 |
 | 新增配方       | `common/recipe/` + `spark_modules/.../recipe/` | 两部分配合                                     |
-| 修复渲染       | `client/render/renderer/`                      | PartEntityRenderer 是主载具渲染器                |
+| 修复渲染       | `client/render/renderer/`                      | MMVehicleEntityRenderer 遍历渲染近景 SubPart     |
 | 修复碰撞       | `common/mech/vehicle/collision/`               | CollisionHandler + CollisionEffectManager |
 | 修复输入/控制    | `client/input/` + `common/mech/control/`       | 键盘 → 网络包 → 信号系统                           |
 | 修复能源系统     | `common/mech/energy/`                          | EnergyGrid 直流总线                           |
@@ -391,7 +391,7 @@ revision / version / bytes / sha256，`SKILL.md` 的“版本”与“全部 N �
 - **双数学库**：物理使用 JME（`com.jme3.math.*`），渲染使用 JOML（`org.joml.*`）。通过 `SparkMathKt.*` 转换。
 - **呈现位姿的两条取法**：客户端可毁对象的位姿由 `common/mech/PoseDelayBuffer.java` 按客户端 tick 播放（见 `common/mech/DestroyableObject.java#presentationPose`）。`#getPresentationPosition()` / `#getPresentationRotation()` 交出 Minecraft 侧原生类型（`net.minecraft.world.phys.Vec3` / `org.joml.Quaternionf`）的副本，供实体摆放、载具形心与相机使用，可跨 tick 持有；需要喂 jme 物理接口的写点（`setPhysicsLocation` / `setPhysicsRotation` / `lerp(lastTransform, transform, partial)`）读 `transform` 字段本身，那一路零拷贝零转换。服务端没有缓冲，两个 getter 退化为同步数据里的真值。
 - **控制绑定管线**：RawInputHandler → KeyBinding → 网络载荷 → 服务端信号系统。
-- **动画体在公共部件**：`AbstractPart<T> implements IAnimatable<AbstractPart<?>>`（共享 `ModelPose`、`local.*` Molang、涂装）；`SubPart` 只负责刚体与骨骼子树渲染，`MMPartEntity` 仅作渲染入口/原版交互点。
+- **动画体在公共部件**：`AbstractPart<T> implements IAnimatable<AbstractPart<?>>`（共享 `ModelPose`、`local.*` Molang、涂装）；`SubPart` 负责刚体与骨骼子树，唯一 `MMVehicleEntity` 遍历渲染 SubPart 并承接原版实体交互，精确命中仍由物理射线解析。
 - **信号寻址**：路由用 `ISignalReceiver.getSignalAddress()`，保留地址 `"local"` = Part、`"global"` = 装配体；`getName()` 仅身份/日志。
 
 ## 文档编辑规范

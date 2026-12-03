@@ -47,14 +47,6 @@ public interface IPartAssembly {
     boolean acceptsPartType(AbstractPartType type);
 
     /**
-     * 声明宿主是否使用 MM 子零件代理实体，默认关闭。
-     *
-     * <p>这是整个装配体的实体所有权策略，普通装备装到外部宿主上时也服从该策略；
-     * 不能仅按部件是否为普通种类推断。关闭后子零件入世流程不创建 MM 代理。</p>
-     */
-    default boolean usesMMPartEntities() { return false; }
-
-    /**
      * 按运行时 UUID 查找本装配体已持有的部件。
      *
      * <p>供装配体自身的成员管理、保存与身份核对使用；不能在查询中创建部件。

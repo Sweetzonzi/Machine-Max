@@ -514,15 +514,9 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     public void clientPredictLeave(LivingEntity passenger) {
         if (!getLevel().isClientSide()) return;
         clearInputSignals();
-        SubPart host = getSubPart();
         MMVehicleEntity actor = getVehicleActor();
-        Entity mount = actor != null ? actor : host == null ? null : host.getEntity();
-        if (mount == null || passenger.getVehicle() != mount) return;
+        if (actor == null || passenger.getVehicle() != actor) return;
         passenger.stopRiding();
-        if (!(mount instanceof MMVehicleEntity) && host != null && !host.isRemoved()
-                && passenger.getVehicle() != mount && passenger instanceof Player) {
-            CollisionManager.addImpulse(passenger, SparkMathKt.toVec3(host.getLinearVelocity().add(0, 1, 0).mult(0.05f)));
-        }
     }
 
     /** 把活动子组写成给定索引；越界也照写，语义与服务端一致（{@code getActiveGroup()} 返回 null 退化为 base） */
@@ -568,7 +562,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
 
     /**
      * 主线程：清理座位的乘客、占用和控制状态。
-     * 仅当乘客仍骑着本载具代理或迁移期的旧零件代理时执行原版下车，避免解除其他骑乘。
+     * 仅当乘客仍骑着本载具代理时执行原版下车，避免解除其他骑乘。
      */
     public void removePassenger() {
         LivingEntity currentPassenger = passenger;
@@ -576,18 +570,14 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
             clearSeatState();
             return;
         }
-        SubPart host = getSubPart();
         MMVehicleEntity actor = getVehicleActor();
-        Entity legacyMount = host == null ? null : host.getEntity();
         Entity currentMount = currentPassenger.getVehicle();
-        boolean ridingSeatMount = (actor != null && currentMount == actor)
-                || (legacyMount != null && currentMount == legacyMount);
+        boolean ridingSeatMount = actor != null && currentMount == actor;
         if (ridingSeatMount) {
             currentPassenger.stopRiding();
         }
         if (this.passenger == currentPassenger
-                && (actor == null || currentPassenger.getVehicle() != actor)
-                && (legacyMount == null || currentPassenger.getVehicle() != legacyMount)) {
+                && (actor == null || currentPassenger.getVehicle() != actor)) {
             clearSeatState();
         }
     }

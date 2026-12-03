@@ -4,7 +4,7 @@ import io.github.sweetzonzi.machine_max.common.registry.MMEntities;
 
 /** 实体渲染与远距事件渲染共用的归属边界。 */
 final class VehicleRenderDistance {
-    private static final double ENTITY_RENDER_DISTANCE_BLOCKS = MMEntities.PART_ENTITY_TRACKING_RANGE_CHUNKS * 16.0;
+    private static final double ENTITY_RENDER_DISTANCE_BLOCKS = MMEntities.VEHICLE_ENTITY_TRACKING_RANGE_CHUNKS * 16.0;
 
     private VehicleRenderDistance() {
     }

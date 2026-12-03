@@ -257,12 +257,10 @@ public final class PartFoundationGameTest {
             helper.assertTrue(body.animController != null && ((ProbeMolangContext) body.getMolangContext()).reserve() == 73, "Extension uses common animation and dedicated queries");
             var host = new ProbeAssembly(helper.getLevel());
             host.addPart(body);
-            body.rootSubPart.refreshPartEntity();
-            helper.assertTrue(body.rootSubPart.entity == null && host.findPart(body.uuid) == body, "Host assembly owns its proxy policy and lookup");
+            helper.assertTrue(host.findPart(body.uuid) == body, "Host assembly retains its member lookup");
             equipment = (RegularPart) PartFactory.create(regular, regular.variants.keySet().iterator().next(), helper.getLevel(), new PartCreationContext(false));
             host.addPart(equipment);
-            equipment.rootSubPart.refreshPartEntity();
-            helper.assertTrue(equipment.rootSubPart.entity == null && host.parts.size() == 2, "Host proxy policy covers Regular equipment as well as body parts");
+            helper.assertTrue(host.parts.size() == 2, "Host assembly retains body and equipment members");
             var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
             var eyesight = player.getData(io.github.sweetzonzi.machine_max.common.registry.MMAttachments.getENTITY_EYESIGHT());
             eyesight.getSortedTargetBodyCache().add(equipment.rootSubPart.body);

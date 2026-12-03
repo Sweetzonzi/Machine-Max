@@ -19,11 +19,11 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.compat.create.CreateCollisionResolver;
 import io.github.sweetzonzi.machine_max.compat.create.CreateCompat;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.SubPartAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
@@ -1213,7 +1213,6 @@ public class CollisionHandler {
                 || livingEntity.isRemoved()
                 || livingEntity.isDeadOrDying()
                 || livingEntity.hasImpulse
-                || (livingEntity.getVehicle() instanceof MMPartEntity)
                 || (livingEntity.getVehicle() instanceof MMVehicleEntity)) return;
 
         var hitBox = subPart.getHitBox(hitBoxIndex);
@@ -1281,8 +1280,10 @@ public class CollisionHandler {
                     float damage = (float) (contactEnergy * miu / (250 * entityMass));
                     if (damage > 1) {
                         if (!level.isClientSide()) {
+                            VehicleCore vehicle = subPart.part.assembly instanceof VehicleCore core ? core : null;
                             livingEntity.hurt(level.damageSources()
-                                    .source(DamageTypes.FLY_INTO_WALL, subPart.getEntity()), damage);
+                                    .source(DamageTypes.FLY_INTO_WALL,
+                                            vehicle == null ? null : vehicle.getActorEntity()), damage);
                         }
                         level.playSound(null, worldContactPoint.x, worldContactPoint.y, worldContactPoint.z,
                                 net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_KNOCKBACK,

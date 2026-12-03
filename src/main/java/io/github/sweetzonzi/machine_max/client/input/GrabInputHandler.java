@@ -67,7 +67,7 @@ public class GrabInputHandler {
     /**
      * 形态门禁通过时吞掉右键的原版交互触发；牵引中吞掉原版攻击并发出丢出动作。
      * <p>
-     * 零件实体没有原版交互功能，本方法只处理抓取用的左右键，其余按键一律放行。
+     * 抓取目标通过物理射线识别，不依赖原版实体交互；本方法只处理抓取用的左右键，其余按键一律放行。
      */
     @SubscribeEvent
     public static void onInteractionKeyMappingTriggered(InputEvent.InteractionKeyMappingTriggered event) {

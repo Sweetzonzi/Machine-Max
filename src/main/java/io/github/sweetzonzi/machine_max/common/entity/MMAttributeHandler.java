@@ -13,6 +13,6 @@ public final class MMAttributeHandler {
 
     /** 注册载具实体所需的原版属性。 */
     public static void attr(EntityAttributeCreationEvent event) {
-        event.put(MMEntities.MM_VEHICLE_ENTITY.get(), IMMPartEntityAttribute.createVehicleEntityAttributes().build());
+        event.put(MMEntities.MM_VEHICLE_ENTITY.get(), MMVehicleEntityAttribute.createAttributes().build());
     }
 }

@@ -1,6 +1,6 @@
 # common/mech/vehicle/ — 载具聚合根
 
-**范围**: 载具核心拓扑、零件实体、连接器、碰撞、数据序列化、事件系统。
+**范围**: 载具核心拓扑、SubPart 刚体、连接器、碰撞、数据序列化、事件系统。
 
 **文件数**: 48 个（含子目录）| **总行数**: ~9900 行
 
@@ -10,7 +10,7 @@
 vehicle/
 ├── VehicleCore.java            # 聚合根（1233行），实现 IPartAssembly
 ├── RegularPart.java                   # 部件聚合 + 动画体（IAnimatable<Part>），持有 ModelController/AnimController/Molang 与 SubPart 清单
-├── SubPart.java                # 零件实体（刚体 + 骨骼切分 + 渲染视图），实现 ISubsystemHost
+├── SubPart.java                # SubPart 刚体（物理刚体 + 骨骼切分 + 渲染视图），实现 ISubsystemHost
 ├── RegularPartType.java               # 部件类型数据（JSON Codec + StreamCodec）
 ├── IPartAssembly.java          # 装配体顶层接口（解耦 Part↔VehicleCore）
 ├── SubPartHitDamage.java       # 单次命中的结算记录，随批次通告交给装配体
@@ -127,7 +127,7 @@ VehicleCore (IPartAssembly)
 - **严禁混用 JME 和 JOML**：物理用 JME，渲染用 JOML。通过 `SparkMathKt.*` 转换。
 - **严禁忽略 `DestroyableRigidObject.updateLock`**：同步期间置 `true` 防反馈循环。
 - **严禁在遍历 SubPart 列表时修改**：使用快照迭代器或 `CopyOnWriteArraySet`。
-- **严禁让 `MMPartEntity` 重新实现 `IEntityAnimatable`**：会产生第二个动画发布者，破坏共享 `ModelPose` 的插值（渲染冻结/抖动）。
+- **不要把 `SubPart` 恢复成世界实体**：载具原版身份由每个 `VehicleCore` 唯一的 `MMVehicleEntity` 承担；模型与精确命中仍按 SubPart 处理。
 
 ## 已知问题
 

@@ -131,13 +131,13 @@
 
 ---
 
-### MMPartEntity（部件实体）
+### MMVehicleEntity（载具实体代理）
 
-- **职责**：载具在 Minecraft 世界中的实体表示
-- **描述**：`MMPartEntity` 是 `Part` 在 Minecraft 实体层的代理，负责驱动的注册、交互处理、实体属性管理。通过 `IMMPartEntityAttribute` 接口和 `MMAttributeHandler` 管理实体属性。
+- **职责**：`VehicleCore` 在 Minecraft 世界中的唯一 LivingEntity 身份
+- **描述**：承载原版 AI 目标、攻击者与骑乘身份，并把伤害分派到 SubPart/HitBox。SubPart 仍是模型和精确命中的粒度，但不再各自创建 Minecraft 实体。
 - **关键类**：
-  - `io.github.sweetzonzi.machine_max.common.entity.MMPartEntity` — 部件实体
-  - `io.github.sweetzonzi.machine_max.common.entity.IMMPartEntityAttribute` — 部件实体属性接口
+  - `io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity` — 载具 LivingEntity 代理
+  - `io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntityAttribute` — 代理实体属性表
   - `io.github.sweetzonzi.machine_max.common.entity.MMAttributeHandler` — 属性处理器
 
 ---

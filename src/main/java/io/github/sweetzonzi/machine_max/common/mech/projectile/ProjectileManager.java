@@ -38,7 +38,7 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFHitResolveResult;
 import io.github.sweetzonzi.ballistics_framework.api.BFHurtTarget;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -1876,7 +1876,7 @@ public class ProjectileManager {
             // null owner：无属主命中，作为停止条目参与排序
             allHits.add(new HitEntry(hitFrac, triangleIndex, null,
                     null, null, hitPointMc, hitNormalMc, null));
-        } else if (owner instanceof MMPartEntity || owner instanceof MMProjectileEntity) {
+        } else if (owner instanceof MMVehicleEntity || owner instanceof MMProjectileEntity) {
             // 渲染代理，跳过
         } else {
             // 非地形命中（实体/零件/投射物触发体）：收集阶段做穿透去重

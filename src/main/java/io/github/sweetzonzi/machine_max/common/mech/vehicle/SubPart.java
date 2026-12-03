@@ -29,7 +29,6 @@ import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IModularSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HydrodynamicAttr;
@@ -156,9 +155,26 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                 MMMath.localVectorToWorldVector(Vector3f.UNIT_X, rotation));
     }
 
-    //渲染与交互
+    /**
+     * 读取物理快照中的刚体包围盒，供载具级实体渲染与剔除使用。
+     *
+     * @return 当前快照的世界空间包围盒；物理快照尚未生成时返回 null
+     */
     @Nullable
-    public MMPartEntity entity;//用于渲染模型以及和原版内容进行交互的的实体对象
+    public AABB getPhysicsBoundingBox() {
+        BoundingBox bounds = PhysicsBodyExtensionKt.stateOf(body).getCachedBoundingBox();
+        if (bounds == null) return null;
+        Vector3f center = bounds.getCenter(null);
+        double x = center.x;
+        double y = center.y;
+        double z = center.z;
+        double ex = bounds.getXExtent();
+        double ey = bounds.getYExtent();
+        double ez = bounds.getZExtent();
+        return new AABB(x - ex, y - ey, z - ez, x + ex, y + ey, z + ez);
+    }
+
+    //渲染与交互
     /** 所属履带（可空）。装配接线写入；销毁 / 摩擦 / 伤害三条路径共用这一个查询入口。 */
     @Nullable
     public volatile TrackLink trackLink;
@@ -504,17 +520,6 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             if (cleanup == null) interactBoxes.destroy();
             else interactBoxes.destroyInBatch(cleanup);
         }
-        if (this.entity != null) {
-            this.entity.subPart = null;
-            this.entity.remove(Entity.RemovalReason.DISCARDED);
-            this.entity = null;
-        }
-    }
-
-    public void refreshPartEntity() {
-        if (part.assembly == null || !part.assembly.usesMMPartEntities()) return;
-        this.entity = new MMPartEntity(getLevel(), this);
-        getLevel().addFreshEntity(this.entity);
     }
 
     @SubscribeEvent
@@ -522,13 +527,6 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         var ownerA = PhysicsBodyExtensionKt.getOwner(event.getPcoA());
         var ownerB = PhysicsBodyExtensionKt.getOwner(event.getPcoB());
         if (ownerA == null || ownerB == null) return;
-        if (ownerA instanceof SubPart && ownerB instanceof MMPartEntity) {
-            event.setShouldCollide(false);
-            return;
-        } else if (ownerB instanceof SubPart && ownerA instanceof MMPartEntity) {
-            event.setShouldCollide(false);
-            return;
-        }
         if (ownerA.getPhysicsLevel().getMcLevel().isClientSide()) {
             if (ownerA instanceof SubPart subPart && !subPart.isActive()) {
                 event.setShouldCollide(false);
@@ -592,11 +590,6 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         if (interactBoxes != null) {
             for (InteractBox interactBox : interactBoxes.values()) interactBox.updateCondition();
         }
-        if (entity != null && (part.assembly == null || !part.assembly.usesMMPartEntities())) {
-            entity.subPart = null;
-            entity.discard();
-            entity = null;
-        }
         // 入世次序兜底：关节与地形就绪后再统一写一次重力，避免部件在构造期被重力拉走。
         // 按部件去重，因此同一部件下多个子零件在第 10 tick 只产生一次重力写入。
         if (tickCount == 10) {
@@ -630,17 +623,6 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         }
         super.postTick();
         for (AbstractConnector connector : this.connectors.values()) connector.mcTick();
-        if (!isRemoved()) {
-            if (this.entity == null || this.entity.isRemoved()) {
-                if (!getLevel().isClientSide()) refreshPartEntity();
-            }
-            if (this.entity != null && !this.entity.isRemoved()) {
-                BoundingBox box = PhysicsBodyExtensionKt.stateOf(body).getCachedBoundingBox();
-                Vector3f center = PhysicsBodyExtensionKt.stateOf(body).getTransform().getTranslation();
-                entity.boundingBox.set(box);
-                entity.bodyCenter.set(center);
-            }
-        }
         collisionHandler.effectManager.tick();
     }
 
@@ -1899,14 +1881,6 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      */
     public boolean hasLocator(String locatorName) {
         return locatorName != null && !locatorName.isEmpty() && attr.getLocatorTransforms().containsKey(locatorName);
-    }
-
-    @Override
-    public void setPosition(Vector3f position) {
-        if (entity != null && !entity.isRemoved() && !updateLock) {
-            entity.setPos(position.x, position.y, position.z);
-        }
-        super.setPosition(position);
     }
 
     /**
