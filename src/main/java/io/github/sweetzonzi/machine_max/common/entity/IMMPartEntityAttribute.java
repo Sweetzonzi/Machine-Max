@@ -5,9 +5,9 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 
 public interface IMMPartEntityAttribute {
     //注册属性
-    static AttributeSupplier.Builder createPartEntityAttributes() {
+    static AttributeSupplier.Builder createVehicleEntityAttributes() {
         return AttributeSupplier.builder()
-                .add(Attributes.MAX_HEALTH, 100)
+                .add(Attributes.MAX_HEALTH, 1)
                 .add(Attributes.KNOCKBACK_RESISTANCE)
                 .add(Attributes.MOVEMENT_SPEED, 0D)
                 .add(Attributes.ARMOR)

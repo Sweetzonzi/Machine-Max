@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.registry;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.entity.MMProjectileEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
@@ -35,6 +36,21 @@ public class MMEntities {
                     .eyeHeight(0.0F)
                     .setShouldReceiveVelocityUpdates(false)
                     .build("part")
+    );
+
+    /** 每个已登记 VehicleCore 对应的唯一原版 LivingEntity 身份。 */
+    public static final DeferredHolder<EntityType<?>, EntityType<MMVehicleEntity>> MM_VEHICLE_ENTITY = ENTITY_TYPES.register(
+            "mm_vehicle",
+            () -> EntityType.Builder.<MMVehicleEntity>of(MMVehicleEntity::new, MobCategory.MISC)
+                    .noSummon()
+                    .noSave()
+                    .clientTrackingRange(PART_ENTITY_TRACKING_RANGE_CHUNKS)
+                    .updateInterval(Integer.MAX_VALUE)
+                    .fireImmune()
+                    .eyeHeight(1.62F)
+                    .sized(0.6F, 1.8F)
+                    .setShouldReceiveVelocityUpdates(false)
+                    .build("mm_vehicle")
     );
 
     /**

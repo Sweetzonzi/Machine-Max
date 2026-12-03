@@ -32,6 +32,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.fitting.TrackType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLinkData;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.InteractBox;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
@@ -57,6 +58,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
@@ -115,6 +117,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private Vec3 velocity = Vec3.ZERO;//速度
     private Vec3 oldPosition = Vec3.ZERO;//上一帧位置
     private Vec3 oldVelocity = Vec3.ZERO;//上一帧速度
+    @Nullable
+    private volatile MMVehicleEntity actorEntity;
     public float totalMass = 0;//总质量
     public int statusSyncCountDown = 5;//状态同步倒计时
     public boolean inLoadedChunk = false;//是否睡眠
@@ -146,6 +150,82 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
     //渲染
     public float cameraDistance = 4f;//相机距离
+
+    /** 获取当前绑定的载具实体代理。 */
+    @Nullable
+    public MMVehicleEntity getActorEntity() {
+        return actorEntity;
+    }
+
+    /** 客户端将服务端跟踪到的实体代理绑定到载具核心。 */
+    public boolean bindActorEntity(MMVehicleEntity actor) {
+        if (actor == null || isRemoved || !uuid.equals(actor.getVehicleUuid())) return false;
+        MMVehicleEntity current = actorEntity;
+        if (current != null && current != actor && !current.isRemoved()) return false;
+        actorEntity = actor;
+        return true;
+    }
+
+    /** 仅清除当前代理的绑定，避免迟到的旧代理移除新代理引用。 */
+    public void clearActorEntity(MMVehicleEntity actor) {
+        if (actorEntity == actor) actorEntity = null;
+    }
+
+    /** 服务端主线程维护代理生命周期；插入失败时由下一次 Level tick 重试。 */
+    public void maintainActorEntity() {
+        if (level.isClientSide()) return;
+        if (isRemoved || !ObjectManager.isVehicleRegistered(this)) {
+            removeActorEntity();
+            return;
+        }
+        MMVehicleEntity current = actorEntity;
+        if (current != null && !current.isRemoved()) {
+            current.syncFromVehicle();
+            return;
+        }
+
+        MMVehicleEntity replacement = new MMVehicleEntity(level, this);
+        if (level.addFreshEntity(replacement)) {
+            actorEntity = replacement;
+        } else {
+            replacement.discard();
+        }
+    }
+
+    /** 移除当前代理并清空核心引用；重复调用不会产生副作用。 */
+    public void removeActorEntity() {
+        MMVehicleEntity current = actorEntity;
+        actorEntity = null;
+        if (current != null && !current.isRemoved()) current.discard();
+    }
+
+    /** 合并当前物理快照中的全部子零件包围盒；地图标记位置仍取载具核心形心。 */
+    @Nullable
+    public AABB getActorBounds() {
+        AABB result = null;
+        for (RegularPart part : partMap.values()) {
+            for (SubPart subPart : part.subParts.values()) {
+                com.jme3.bounding.BoundingBox bounds = PhysicsBodyExtensionKt.stateOf(subPart.body).getCachedBoundingBox();
+                if (bounds == null) continue;
+                Vector3f center = bounds.getCenter(null);
+                double x = center.x;
+                double y = center.y;
+                double z = center.z;
+                double ex = bounds.getXExtent();
+                double ey = bounds.getYExtent();
+                double ez = bounds.getZExtent();
+                AABB subPartBounds = new AABB(x - ex, y - ey, z - ez, x + ex, y + ey, z + ez);
+                result = result == null ? subPartBounds : new AABB(
+                        Math.min(result.minX, subPartBounds.minX),
+                        Math.min(result.minY, subPartBounds.minY),
+                        Math.min(result.minZ, subPartBounds.minZ),
+                        Math.max(result.maxX, subPartBounds.maxX),
+                        Math.max(result.maxY, subPartBounds.maxY),
+                        Math.max(result.maxZ, subPartBounds.maxZ));
+            }
+        }
+        return result;
+    }
 
     public VehicleCore(Level level, RegularPart rootPart) {
         this.level = level;
@@ -1697,6 +1777,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      */
     public void onRemoveFromLevel(boolean dropItems) {
         isRemoved = true;
+        removeActorEntity();
         releaseVehicleHeldChunks();
         List<Runnable> cleanup = new ArrayList<>();
         for (TrackLink link : trackLinks) link.dispose(cleanup);

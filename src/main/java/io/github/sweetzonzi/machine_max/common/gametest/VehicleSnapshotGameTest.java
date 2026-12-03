@@ -13,6 +13,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.ItemStorageSubsyst
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import net.minecraft.core.BlockPos;
@@ -51,6 +52,73 @@ public final class VehicleSnapshotGameTest {
     private static final String WHEEL = "k17:k17_wheel";
 
     private VehicleSnapshotGameTest() {
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmVehicleActor", timeoutTicks = 150)
+    public static void actorIsRestoredAfterUnexpectedRemoval(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var vehicle = new VehicleCore(level, wheel(helper, helper.absolutePos(new BlockPos(2, 2, 2))));
+        helper.assertTrue(ObjectManager.addVehicle(vehicle), "Vehicle should register and request activation");
+        var original = new AtomicReference<MMVehicleEntity>();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle)
+                        && vehicle.getActorEntity() != null, "Wait for the registered actor"))
+                .thenExecute(() -> {
+                    MMVehicleEntity actor = vehicle.getActorEntity();
+                    helper.assertTrue(actor != null && !actor.isRemoved()
+                                    && actor.getVehicleCore() == vehicle
+                                    && vehicle.uuid.equals(actor.getVehicleUuid()),
+                            "Actor must bind to exactly its VehicleCore");
+                    helper.assertTrue(Math.abs(actor.getMaxHealth() - vehicle.getMaxHp()) < 0.001F,
+                            "Actor max health must equal VehicleCore max HP");
+                    helper.assertTrue(Math.abs(actor.getHealth() - vehicle.getHp()) < 0.001F,
+                            "Actor health must equal VehicleCore HP");
+                    original.set(actor);
+                    vehicle.setHp(vehicle.getHp() * 0.5F);
+                })
+                .thenWaitUntil(() -> {
+                    MMVehicleEntity actor = vehicle.getActorEntity();
+                    helper.assertTrue(actor != null
+                                    && Math.abs(actor.getHealth() - vehicle.getHp()) < 0.001F,
+                            "Actor health must follow VehicleCore HP changes");
+                })
+                .thenExecute(() -> {
+                    MMVehicleEntity actor = vehicle.getActorEntity();
+                    actor.discard();
+                    helper.assertTrue(vehicle.getActorEntity() == null, "Unexpected removal clears the stale core reference");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(vehicle.getActorEntity() != null
+                        && vehicle.getActorEntity() != original.get(), "VehicleCore tick should restore the removed actor"))
+                .thenExecute(() -> {
+                    MMVehicleEntity replacement = vehicle.getActorEntity();
+                    long actorCount = 0;
+                    for (var entity : level.getAllEntities()) {
+                        if (entity instanceof MMVehicleEntity actor
+                                && vehicle.uuid.equals(actor.getVehicleUuid()) && !actor.isRemoved()) actorCount++;
+                    }
+                    helper.assertTrue(replacement.getVehicleCore() == vehicle && actorCount == 1,
+                            "Restoration must leave exactly one actor bound to the registered vehicle: "
+                                    + "bound=" + (replacement.getVehicleCore() == vehicle)
+                                    + ", count=" + actorCount
+                                    + ", replacementRemoved=" + replacement.isRemoved());
+                    helper.assertTrue(ObjectManager.removeVehicle(vehicle, false), "Formal removal should unregister the vehicle");
+                    helper.assertTrue(replacement.isRemoved() && vehicle.getActorEntity() == null,
+                            "Formal removal must immediately remove the actor");
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    boolean actorRespawned = false;
+                    for (var entity : level.getAllEntities()) {
+                        if (entity instanceof MMVehicleEntity actor
+                                && vehicle.uuid.equals(actor.getVehicleUuid()) && !actor.isRemoved()) {
+                            actorRespawned = true;
+                            break;
+                        }
+                    }
+                    helper.assertTrue(vehicle.getActorEntity() == null && !actorRespawned,
+                            "An unregistered vehicle must not respawn its actor");
+                })
+                .thenSucceed();
     }
 
     @GameTest(template = "part_foundation", batch = BATCH)

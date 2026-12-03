@@ -4,6 +4,7 @@ import cn.solarmoon.spark_core.entry_builder.ObjectRegister;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
 import io.github.sweetzonzi.machine_max.common.MMCommonConfig;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
+import io.github.sweetzonzi.machine_max.common.entity.MMAttributeHandler;
 import io.github.sweetzonzi.machine_max.common.registry.*;
 import io.github.sweetzonzi.machine_max.common.worldgen.VehicleSpawnProcessor;
 import net.neoforged.bus.api.IEventBus;
@@ -44,6 +45,7 @@ public class MachineMax {
         MMDataRegistries.register();//注册所有自定义注册器
         MMBlocks.register();//注册所有方块
         MMEntities.register(bus);//注册所有实体
+        bus.addListener(MMAttributeHandler::attr);
         MMBlockEntities.register();//注册所有方块实体
         MMDataComponents.register(bus);//注册所有物品数据组件
         MMAttributes.register(bus);//注册所有自定义实体属性

@@ -164,6 +164,7 @@ public class ObjectManager {
         activeVehicles.remove(level);
         var vehicles = levelVehicles.remove(level);
         if (vehicles != null) for (VehicleCore vehicle : vehicles.values()) {
+            vehicle.removeActorEntity();
             clientActivityRequests.remove(vehicle);
             clientAllVehicles.remove(vehicle.uuid, vehicle);
             vehicle.stopClientActivity();
@@ -566,6 +567,7 @@ public class ObjectManager {
     /** 服务端主线程：移除总表与查询索引，再交付永久清理。 */
     private static void commitUnregistration(VehicleCore vehicle, boolean dropItems) {
         vehicle.isRemoved = true;
+        vehicle.removeActorEntity();
         levelVehicles.get(vehicle.level).remove(vehicle.uuid, vehicle);
         serverAllVehicles.remove(vehicle.uuid, vehicle);
         vehicle.partMap.values().forEach(part -> part.subParts.values().forEach(ObjectManager::removeDestroyableObject));
@@ -602,6 +604,7 @@ public class ObjectManager {
         }
 
         vehicle.isRemoved = true;
+        vehicle.removeActorEntity();
         vehicle.setTransferredPhysicsAttached(false);
         vehicle.releaseVehicleHeldChunks();
         vehicle.subSystemController.discardUninitialized();
@@ -738,6 +741,9 @@ public class ObjectManager {
             updateVehicleChunk(vehicleCore); // 先更新区块加载状态，确保 preTick 中 inLoadedChunk 已是最新值
             vehicleCore.preTick();
         });
+        if (!mcLevel.isClientSide()) {
+            registeredVehicles(mcLevel).forEach(VehicleCore::maintainActorEntity);
+        }
         // 非投射物的 DestroyableObject preTick（投射物已由 pm.preTick 处理）
         levelDestroyableObjects.computeIfAbsent(mcLevel, k -> new ConcurrentHashMap<>()).values().forEach(obj -> {
             if (pm != null && pm.containsProjectile(obj.getId())) return;
@@ -1028,7 +1034,10 @@ public class ObjectManager {
             loadedVehicleLevels.remove(serverLevel);
             activeVehicles.remove(level);
             var registered = levelVehicles.remove(level);
-            if (registered != null) registered.values().forEach(vehicle -> serverAllVehicles.remove(vehicle.uuid, vehicle));
+            if (registered != null) registered.values().forEach(vehicle -> {
+                vehicle.removeActorEntity();
+                serverAllVehicles.remove(vehicle.uuid, vehicle);
+            });
             serverVehiclesToAdd.values().removeIf(vehicle -> vehicle.level == level);
             List<CompletableFuture<Boolean>> pending = new ArrayList<>();
             vehicleOperations.forEach((vehicle, result) -> {
