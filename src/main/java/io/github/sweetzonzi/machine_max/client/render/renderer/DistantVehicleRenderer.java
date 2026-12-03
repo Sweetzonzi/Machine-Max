@@ -1,12 +1,9 @@
 package io.github.sweetzonzi.machine_max.client.render.renderer;
 
-import cn.solarmoon.spark_core.animation.model.origin.OBone;
-import cn.solarmoon.spark_core.animation.renderer.ModelRenderHelperKt;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.visual_effect.VisualEffectRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.client.MMClientConfig;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -15,17 +12,12 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Brightness;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4f;
-
-import java.awt.*;
 
 /** 在 AFTER_LEVEL 阶段绘制交接距离之外的客户端载具，并为缺失实体代理的零件提供兜底。 */
 public class DistantVehicleRenderer extends VisualEffectRenderer {
@@ -106,37 +98,9 @@ public class DistantVehicleRenderer extends VisualEffectRenderer {
         // 应用 SubPart 的世界位姿（含平移和旋转）
         poseStack.mulPose(worldMatrix);
 
-        // 销毁黑化/淡出：与近距离渲染（PartEntityRenderer#renderNormal）一致，按销毁倒计时计算 alpha，
-        // 配置开启时颜色渐变为黑(64,64,64)，否则保持白色仅淡出
-        int color = Color.WHITE.getRGB();
-        if (subPart.isDestroyed()) {
-            int alpha = subPart.getDestroyTime() < 20 ? 255 * subPart.getDestroyTime() / 20 : 255;
-            if (MMClientConfig.getRenderDestroyBlackening()) {
-                color = new Color(64, 64, 64, alpha).getRGB();
-            } else {
-                color = new Color(255, 255, 255, alpha).getRGB();
-            }
-        }
-        int overlay = OverlayTexture.NO_OVERLAY;
-
-        var bones = subPart.getBones();
-        ResourceLocation texture = modelController.getTextureLocation();
-        for (OBone bone : bones.values()) {
-            boolean glow = bone.getShouldGlow();
-            ModelRenderHelperKt.render(
-                    bone,
-                    modelInstance.getPose(),
-                    poseStack,
-                    bufferSource.getBuffer(glow ? RenderType.eyes(texture) : RenderType.entityCutout(texture)),
-                    glow ? Brightness.FULL_BRIGHT.pack() : light,
-                    overlay,
-                    color,
-                    partialTick,
-                    false
-            );
-        }
-        PartWearRenderer.render(subPart.part, bones, modelInstance.getPose(), partialTick,
-                poseStack, bufferSource, light, overlay, color, false);
+        int color = PartModelRenderer.color(subPart, false, partialTick);
+        PartModelRenderer.renderTextured(subPart, modelInstance.getPose(), false, light, OverlayTexture.NO_OVERLAY,
+                color, poseStack, bufferSource, partialTick);
         poseStack.popPose();
     }
 }

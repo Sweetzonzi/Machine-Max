@@ -25,7 +25,6 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Brightness;
 import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4f;
@@ -105,7 +104,7 @@ public class PartEntityRenderer extends EntityRenderer<MMPartEntity> {
         if (MMClientConfig.getRenderHitWhitening() && entity.subPart.hurtTime > 0) {
             overlay = OverlayTexture.pack(Math.min(entity.subPart.hurtTime, 15), 10);
         }
-        if (entity.subPart.tickCount >= 15) {
+        if (entity.subPart.tickCount >= 15 || entity.subPart.isDestroyed()) {
             renderNormal(entity, modelInstance, useWireframe, assemblingProgress,
                     blockLight, skyLight, overlay, poseStack, bufferSource, partialTick);
         } else {
@@ -126,64 +125,16 @@ public class PartEntityRenderer extends EntityRenderer<MMPartEntity> {
                               boolean useWireframe, float assemblingProgress,
                               int blockLight, int skyLight, int overlay,
                               PoseStack poseStack, MultiBufferSource bufferSource, float partialTick) {
-        int color = Color.WHITE.getRGB();
-
-        if (entity.subPart.isDestroyed()) {
-            int alpha = entity.subPart.getDestroyTime() < 20 ? 255 * entity.subPart.getDestroyTime() / 20 : 255;
-            if (MMClientConfig.getRenderDestroyBlackening()) {
-                color = new Color(64, 64, 64, alpha).getRGB();
-            } else {
-                color = new Color(255, 255, 255, alpha).getRGB();
-            }
-        }
-
-        // 内构查看模式保留半透明；普通模型统一使用 cutout。
         boolean inspecting = VehicleInspectorRenderer.inspecting && isPlayerRidingSubPart(entity.subPart);
-        if (inspecting) {
-            color = new Color(255, 255, 255, 64).getRGB();
-        }
-
+        int color = PartModelRenderer.color(entity.subPart, inspecting, partialTick);
         int light = LightTexture.pack(blockLight, skyLight);
-        var bones = entity.subPart.getBones();
 
         if (!useWireframe) {
-            renderTextured(bones, modelInstance, inspecting, light, overlay, color,
+            PartModelRenderer.renderTextured(entity.subPart, modelInstance.getPose(), inspecting, light, overlay,
+                    color, poseStack, bufferSource, partialTick);
+        } else if ((color >>> 24) != 0) {
+            renderWireframe(entity.subPart.getBones(), modelInstance, assemblingProgress, light, overlay, color,
                     poseStack, bufferSource, partialTick, getTextureLocation(entity));
-            PartWearRenderer.render(entity.subPart.part, bones, modelInstance.getPose(), partialTick,
-                    poseStack, bufferSource, light, overlay, color, inspecting);
-        } else {
-            renderWireframe(bones, modelInstance, assemblingProgress, false, light, overlay, color,
-                    poseStack, bufferSource, partialTick, getTextureLocation(entity));
-        }
-    }
-
-    /**
-     * 整体纹理渲染：遍历骨骼用 ModelRenderHelperKt 渲染。
-     */
-    private void renderTextured(Map<String, OBone> bones, ModelInstance modelInstance,
-                                boolean inspecting, int light, int overlay, int color,
-                                PoseStack poseStack, MultiBufferSource bufferSource,
-                                float partialTick, ResourceLocation texture) {
-        for (OBone bone : bones.values()) {
-            // 发光骨骼由模型命名约定在解析期判定（见 Spark-Core OBone#shouldGlow）
-            boolean glow = bone.getShouldGlow();
-            ModelRenderHelperKt.render(
-                    bone,
-                    modelInstance.getPose(),
-                    poseStack,
-                    inspecting
-                            ? bufferSource.getBuffer(RenderType.entityTranslucent(texture))
-                            : glow
-                            ? bufferSource.getBuffer(RenderType.eyes(texture))
-                            : bufferSource.getBuffer(RenderType.entityCutout(texture)),
-                    glow && !inspecting
-                            ? Brightness.FULL_BRIGHT.pack()
-                            : light,
-                    overlay,
-                    color,
-                    partialTick,
-                    false
-            );
         }
     }
 
@@ -191,7 +142,7 @@ public class PartEntityRenderer extends EntityRenderer<MMPartEntity> {
      * 线框模式渲染：按组装进度逐立方体渲染，已完成用纹理、未完成用线框。
      */
     private void renderWireframe(Map<String, OBone> bones, ModelInstance modelInstance,
-                                 float assemblingProgress, boolean inspecting,
+                                 float assemblingProgress,
                                  int light, int overlay, int color,
                                  PoseStack poseStack, MultiBufferSource bufferSource,
                                  float partialTick, ResourceLocation texture) {
@@ -213,7 +164,7 @@ public class PartEntityRenderer extends EntityRenderer<MMPartEntity> {
                             light, overlay, color, false);
                 } else {
                     cube.renderVertexes(poseStack,
-                            bufferSource.getBuffer(inspecting
+                            bufferSource.getBuffer(PartModelRenderer.translucent(color)
                                     ? RenderType.entityTranslucent(texture)
                                     : getCutoutOrTranslucentType(texture)),
                             light, overlay, color, false);
