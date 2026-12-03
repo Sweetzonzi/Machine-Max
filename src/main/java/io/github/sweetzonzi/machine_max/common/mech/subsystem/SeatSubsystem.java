@@ -7,12 +7,14 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.CollisionManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.attachment.CrewReloadAttachment;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.visual.HudLayout;
 import io.github.sweetzonzi.machine_max.common.visual.HudView;
 import io.github.sweetzonzi.machine_max.common.visual.IHudHost;
@@ -140,16 +142,23 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         if (getLevel().isClientSide()) {
             tickClientPassengerBinding();
             resetSignalOutputs();
-        } else if (passenger != null && this.getOwner().getSubPart() instanceof SubPart part) {
+        } else if (passenger != null) {
             if (passenger.isRemoved() || passenger.isDeadOrDying()) {
                 removePassenger();
-            } else if (part.entity != null && passenger.getVehicle() != part.entity) {
-                if (!passenger.level().isClientSide)
-                    passenger.startRiding(part.entity, true);
-                passenger.resetFallDistance();//防止摔死
-            } else if (part.entity == null) {
+            } else if (getVehicleCore() == null || !ObjectManager.isVehicleRegistered(getVehicleCore())) {
                 removePassenger();
             } else {
+                VehicleCore vehicle = getVehicleCore();
+                MMVehicleEntity actor = vehicle == null ? null : vehicle.getActorEntity();
+                if (actor != null && passenger.getVehicle() != actor) {
+                    // 代理重建或旧零件代理尚未摘除时，保留原座位并将乘员回挂到载具代理。
+                    SeatSwitchHelper.beginSwitch(passenger);
+                    try {
+                        actor.mountPassenger(passenger, this);
+                    } finally {
+                        SeatSwitchHelper.endSwitch(passenger);
+                    }
+                }
                 passenger.resetFallDistance();//防止摔死
             }
         } else resetSignalOutputs();
@@ -179,7 +188,8 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         if (getLevel().isClientSide()) return SignalResult.PASS;
         if (!isOccupied() && isActive()) {
             setPassenger(entity);
-            return SignalResult.CONSUME;
+            return entity.getVehicle() == getVehicleActor() && passenger == entity
+                    ? SignalResult.CONSUME : SignalResult.FAIL;
         }
         return isOccupied() ? SignalResult.FAIL : result;
     }
@@ -393,38 +403,77 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
      * <p>只读乘员 id 派生的占用值；{@link #passenger} 只有服务端有值，客户端不从它判断占用。</p>
      */
     public boolean isAvailable() {
-        return isActive() && !isDestroyed()
-                && !getSubPart().isDestroyed()
-                && getSubPart().getEntity() != null
-                && !isOccupied();
+        SubPart host = getSubPart();
+        VehicleCore vehicle = getVehicleCore();
+        MMVehicleEntity actor = vehicle == null ? null : vehicle.getActorEntity();
+        return host != null && actor != null && !actor.isRemoved()
+                && isActive() && !isDestroyed() && !host.isDestroyed() && !isOccupied();
     }
 
     public void setPassenger(LivingEntity passenger) {
         if (getLevel().isClientSide()) return;
-        if (owner.getSubPart() != null && owner.getSubPart().entity != null) {
-            updateBoardingOffset(passenger);
-            if (((IEntityMixin) passenger).machine_Max$getControllingSubsystem() instanceof SeatSubsystem seat) {
-                if (seat == this) return;
-                else seat.removePassenger();
-                if (seat.getSubPart().getEntity() == owner.getSubPart().getEntity() && getOwner().getLevel().isClientSide)
-                    passenger.startRiding(owner.getSubPart().entity, true);
+        SubPart host = getSubPart();
+        MMVehicleEntity actor = getVehicleActor();
+        if (host == null || actor == null || (this.passenger != null && this.passenger != passenger)) return;
+
+        if (passenger.getVehicle() == actor) {
+            if (((IEntityMixin) passenger).machine_Max$getControllingSubsystem() instanceof SeatSubsystem currentSeat
+                    && currentSeat != this && currentSeat.getVehicleCore() == getVehicleCore()) {
+                SeatSwitchHelper.switchSeat(passenger, currentSeat, this);
+            } else if (((IEntityMixin) passenger).machine_Max$getControllingSubsystem() != this) {
+                attachFromVehicle(passenger);
             }
-            if (!getOwner().getLevel().isClientSide) {
-                passenger.startRiding(owner.getSubPart().entity, true);
-            }
-            clearInputSignals();
-            this.passenger = passenger;
-            setPassengerId(passenger.getId());
-            ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(this);
-            // 上报乘客体重作为额外质量
-            setExtraMass((float) MassUtil.getEntityMass(passenger));
-            getOwner().getSubPart().getPart().assembly.activatePhysics();
-            if (getOwner().getSubPart().getPart().assembly instanceof VehicleCore vc) {
-                vc.recalculateCameraDistance();
-            }
-            // 落座后把活动控制组复位到该座位预设的默认值，避免继承上一个乘客留下的子组
-            resetControlGroupToPreset();
+            return;
         }
+
+        Vector3f previousBoardingOffset = boardingLocalOffset == null ? null : boardingLocalOffset.clone();
+        updateBoardingOffset(passenger);
+        boolean switchingMount = passenger.getVehicle() != null;
+        if (switchingMount) SeatSwitchHelper.beginSwitch(passenger);
+        boolean mounted;
+        try {
+            mounted = actor.mountPassenger(passenger, this);
+        } finally {
+            if (switchingMount) SeatSwitchHelper.endSwitch(passenger);
+        }
+        if (!mounted) boardingLocalOffset = previousBoardingOffset;
+    }
+
+    /** 获取本座位所属的载具核心；非载具宿主返回 {@code null}。 */
+    @Nullable
+    public VehicleCore getVehicleCore() {
+        SubPart host = getSubPart();
+        return host != null && host.getPart().assembly instanceof VehicleCore vehicle ? vehicle : null;
+    }
+
+    @Nullable
+    private MMVehicleEntity getVehicleActor() {
+        VehicleCore vehicle = getVehicleCore();
+        return vehicle == null ? null : vehicle.getActorEntity();
+    }
+
+    /** 载具代理接纳乘客时提交座位状态，不再递归调用原版挂载。 */
+    public boolean attachFromVehicle(LivingEntity passenger) {
+        if (getLevel().isClientSide()) return true;
+        if (this.passenger != null && this.passenger != passenger) return false;
+        if (passenger.getVehicle() != getVehicleActor()) return false;
+        if (this.passenger == passenger) {
+            ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(this);
+            setExtraMass((float) MassUtil.getEntityMass(passenger));
+            return true;
+        }
+        if (isOccupied()) return false;
+
+        clearInputSignals();
+        this.passenger = passenger;
+        setPassengerId(passenger.getId());
+        ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(this);
+        setExtraMass((float) MassUtil.getEntityMass(passenger));
+        getOwner().getSubPart().getPart().assembly.activatePhysics();
+        VehicleCore vehicle = getVehicleCore();
+        if (vehicle != null) vehicle.recalculateCameraDistance();
+        resetControlGroupToPreset();
+        return true;
     }
 
     /**
@@ -440,7 +489,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
 
     /**
      * 车内换座的新座位侧：与 {@link #setPassenger} 写同样的字段，但不重复移除旧座位、
-     * 也不调用 {@code startRiding}——同子零件路径不需要挂载，跨子零件路径由调用方先挂载成功。
+     * 也不调用 {@code startRiding}——同车的座位始终共用载具代理，骑乘关系无需改变。
      */
     public void attachForSwitch(LivingEntity passenger) {
         if (getLevel().isClientSide()) return;
@@ -466,10 +515,12 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         if (!getLevel().isClientSide()) return;
         clearInputSignals();
         SubPart host = getSubPart();
-        var mount = host == null ? null : host.getEntity();
+        MMVehicleEntity actor = getVehicleActor();
+        Entity mount = actor != null ? actor : host == null ? null : host.getEntity();
         if (mount == null || passenger.getVehicle() != mount) return;
         passenger.stopRiding();
-        if (!host.isRemoved() && passenger.getVehicle() != mount && passenger instanceof Player) {
+        if (!(mount instanceof MMVehicleEntity) && host != null && !host.isRemoved()
+                && passenger.getVehicle() != mount && passenger instanceof Player) {
             CollisionManager.addImpulse(passenger, SparkMathKt.toVec3(host.getLinearVelocity().add(0, 1, 0).mult(0.05f)));
         }
     }
@@ -517,29 +568,60 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
 
     /**
      * 主线程：清理座位的乘客、占用和控制状态。
-     * 仅当乘客仍骑着本座位的代理实体时执行原版下车，避免解除其他载具的骑乘。
+     * 仅当乘客仍骑着本载具代理或迁移期的旧零件代理时执行原版下车，避免解除其他骑乘。
      */
     public void removePassenger() {
-        if (passenger != null) {
+        LivingEntity currentPassenger = passenger;
+        if (currentPassenger == null) {
+            clearSeatState();
+            return;
+        }
+        SubPart host = getSubPart();
+        MMVehicleEntity actor = getVehicleActor();
+        Entity legacyMount = host == null ? null : host.getEntity();
+        Entity currentMount = currentPassenger.getVehicle();
+        boolean ridingSeatMount = (actor != null && currentMount == actor)
+                || (legacyMount != null && currentMount == legacyMount);
+        if (ridingSeatMount) {
+            currentPassenger.stopRiding();
+        }
+        if (this.passenger == currentPassenger
+                && (actor == null || currentPassenger.getVehicle() != actor)
+                && (legacyMount == null || currentPassenger.getVehicle() != legacyMount)) {
+            clearSeatState();
+        }
+    }
+
+    /** 原版代理确认乘员已离座后清理座位，并在普通离座时保留旧有的离座冲量语义。 */
+    public void onVehiclePassengerRemoved(LivingEntity passenger) {
+        boolean matches = this.passenger == passenger || getPassengerId() == passenger.getId();
+        if (!matches) return;
+        if (getLevel().isClientSide()) {
+            releaseClientPassengerBinding(passenger);
+            clearInputSignals();
+        } else {
+            if (this.passenger != passenger) return;
             if (((IEntityMixin) passenger).machine_Max$getControllingSubsystem() == this) {
                 ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(null);
-                SubPart host = getSubPart();
-                var mount = host == null ? null : host.getEntity();
-                if (mount != null && passenger.getVehicle() == mount) {
-                    passenger.stopRiding();
-                    // 玩家在客户端、其他生物在服务端施加离座冲量。
-                    if (!host.isRemoved() && passenger.getVehicle() != mount
-                            && passenger.level().isClientSide() == (passenger instanceof Player)) {
-                        CollisionManager.addImpulse(passenger, SparkMathKt.toVec3(host.getLinearVelocity().add(0,1,0).mult(0.05f)));
-                    }
-                }
             }
+            clearSeatState();
         }
-        clearSeatState();
+
+        SubPart host = getSubPart();
+        if (!SeatSwitchHelper.isSwitching(passenger) && host != null && !host.isRemoved()
+                && passenger.level().isClientSide() == (passenger instanceof Player)) {
+            CollisionManager.addImpulse(passenger,
+                    SparkMathKt.toVec3(host.getLinearVelocity().add(0, 1, 0).mult(0.05f)));
+        }
     }
 
     /** 座位侧的状态清理：乘客、占用、额外质量、乘客计数信号与输入信号 */
     private void clearSeatState() {
+        LivingEntity currentPassenger = passenger;
+        if (currentPassenger instanceof IEntityMixin mixin
+                && mixin.machine_Max$getControllingSubsystem() == this) {
+            mixin.machine_Max$setControllingSubsystem(null);
+        }
         setPassengerId(-1);
         passenger = null;
         // 乘客离去，清除额外质量

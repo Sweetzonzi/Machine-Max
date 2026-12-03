@@ -1,7 +1,7 @@
 package io.github.sweetzonzi.machine_max.client.target;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.item.prop.TargetDesignatorItem;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
@@ -161,7 +161,6 @@ public final class TargetDesignatorHandler {
     /** 玩家所骑乘载具的装配体，没有时返回 {@code null}；自己的载具不作为标注目标。 */
     @Nullable
     private static VehicleCore ridingVehicle(Player player) {
-        return player.getVehicle() instanceof MMPartEntity part && part.subPart != null
-                && part.subPart.part.assembly instanceof VehicleCore vehicle ? vehicle : null;
+        return player.getVehicle() instanceof MMVehicleEntity actor ? actor.getVehicleCore() : null;
     }
 }

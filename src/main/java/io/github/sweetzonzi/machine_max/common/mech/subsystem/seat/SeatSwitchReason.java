@@ -18,7 +18,7 @@ public enum SeatSwitchReason {
     UNAVAILABLE,
     /** 目标座位与当前座位不在同一个装配体内 */
     DIFFERENT_ASSEMBLY,
-    /** 目标座位所在子零件没有可骑乘的实体 */
+    /** 目标座位所属的载具代理尚未就绪 */
     NO_ENTITY,
     /** 跨实体换座时原版挂载被拒 */
     MOUNT_FAILED,

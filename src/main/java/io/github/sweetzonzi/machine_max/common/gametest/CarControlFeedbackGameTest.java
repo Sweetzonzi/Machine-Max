@@ -80,12 +80,12 @@ public final class CarControlFeedbackGameTest {
 
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle)
-                        && driver.getSubPart().getEntity() != null, "Wait for active vehicle and driver seat"))
+                        && vehicle.getActorEntity() != null, "Wait for active vehicle and driver seat"))
                 .thenExecute(() -> {
                     var player = helper.makeMockPlayer(GameType.SURVIVAL);
                     player.setPos(anchor.x, anchor.y, anchor.z);
                     driver.setPassenger(player);
-                    helper.assertTrue(player.getVehicle() == driver.getSubPart().getEntity(), "Driver must be seated");
+                    helper.assertTrue(player.getVehicle() == vehicle.getActorEntity(), "Driver must ride the vehicle actor");
                     // 这条契约只核对驾驶输入到踏板/转向反馈这一层，不需要车真的开起来；断开动力源，
                     // 车不会在等待断言的这段时间里开出地台，反馈仍照常按输入变化。
                     vehicle.getSubsystemController().getAllSubsystems().stream()

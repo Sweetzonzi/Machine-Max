@@ -14,6 +14,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 import lombok.Getter;
@@ -735,8 +736,11 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         if (((IEntityMixin) player).machine_Max$getControllingSubsystem() != subsystem) return false;
         if (subsystem instanceof SeatSubsystem seat) {
             if (seat.passenger != player) return false;
-            if (seat.getSubPart() == null || seat.getSubPart().getEntity() == null) return false;
-            if (player.getVehicle() != seat.getSubPart().getEntity()) return false;
+            if (!seat.isActive() || seat.isDestroyed() || seat.getSubPart() == null
+                    || seat.getSubPart().isDestroyed()) return false;
+            VehicleCore vehicle = seat.getVehicleCore();
+            if (vehicle == null || vehicle.getActorEntity() == null) return false;
+            if (player.getVehicle() != vehicle.getActorEntity()) return false;
         }
         return true;
     }

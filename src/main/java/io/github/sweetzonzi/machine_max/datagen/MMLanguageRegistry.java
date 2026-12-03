@@ -561,8 +561,8 @@ public enum MMLanguageRegistry {
             en_us, "That seat belongs to another vehicle"
     )),
     MESSAGE_SEAT_NO_ENTITY("message.machine_max.seat.no_entity", ImmutableMap.of(
-            zh_cn, "该座位所在的零件尚未就绪",
-            en_us, "That seat's part is not ready yet"
+            zh_cn, "该座位所属的载具代理尚未就绪",
+            en_us, "That vehicle's actor is not ready yet"
     )),
     MESSAGE_SEAT_NO_SUCH_NUMBER("message.machine_max.seat.no_such_number", ImmutableMap.of(
             zh_cn, "没有 %1$s 号座位（本车共 %2$s 个座位）",

@@ -16,6 +16,7 @@ import io.github.sweetzonzi.machine_max.client.render.gui.screen.ItemStorageSubs
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.VehicleNamingScreen;
 import io.github.sweetzonzi.machine_max.client.render.renderable.ITickableRenderable;
 import io.github.sweetzonzi.machine_max.client.render.renderer.Hud3DRenderer;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.item.prop.PdaHelper;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.seat.SeatSwitchFeedback;
@@ -190,6 +191,12 @@ public class MMGuiManager {
     @SubscribeEvent
     private static void renderHudEvent(RenderGuiLayerEvent.Pre event) {
         LocalPlayer player = Minecraft.getInstance().player;
+
+        // 载具代理自身的血量由 Machine-Max HUD 展示，不显示原版坐骑血条。
+        if (player != null && player.getVehicle() instanceof MMVehicleEntity
+                && event.getName() == VanillaGuiLayers.VEHICLE_HEALTH) {
+            event.setCanceled(true);
+        }
 
         // 炮镜模式：仅隐藏遮挡瞄具视野的图层（使用黑名单，不影响其他模组添加的 HUD）
         if (CameraController.isCameraMode()) {

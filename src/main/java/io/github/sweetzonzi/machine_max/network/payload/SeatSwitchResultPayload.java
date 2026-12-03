@@ -6,6 +6,7 @@ import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSwitchHelper;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.seat.SeatSwitchFeedback;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.seat.SeatSwitchReason;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -27,9 +28,9 @@ import org.jetbrains.annotations.Nullable;
  * <p>只传结果反馈、目标座位和活动控制组。乘员身份与座位映射由座位同步字段派生，
  * 不调 {@code interactBox.interact}、{@code setPassenger}、{@code removePassenger}——
  * 那些路径会重采样上车点、{@code stopRiding}、给本地玩家加一次冲量。这些字段也没有原版包承载：
- * {@code ClientboundSetPassengersPacket} 只带骑乘关系，而同一子零件换座时 {@code getVehicle()} 根本不变。</p>
+ * {@code ClientboundSetPassengersPacket} 只带骑乘关系，而同一载具内换座时 {@code getVehicle()} 根本不变。</p>
  *
- * <p>成功时广播给维度内所有玩家，用于反馈、活动控制组和本地跨子零件骑乘对齐。失败只回发起者。</p>
+ * <p>成功时广播给维度内所有玩家，用于反馈、活动控制组和必要时的本地代理骑乘对齐。失败只回发起者。</p>
  *
  * @param passengerEntityId 换座的乘客实体 id
  * @param subPartId         目标座位所在子零件的全局 ID
@@ -108,11 +109,17 @@ public record SeatSwitchResultPayload(int passengerEntityId, int subPartId, int 
             if (!(entity instanceof LivingEntity passenger)) return;
 
             SubPart targetSubPart = target.getSubPart();
-            if (targetSubPart == null || targetSubPart.getEntity() == null) return;
+            var mount = target.getVehicleCore() == null ? null : target.getVehicleCore().getActorEntity();
+            if (targetSubPart == null || mount == null || mount.isRemoved()) return;
 
-            if (passenger.getVehicle() != targetSubPart.getEntity()) {
-                // 跨子零件：主动对齐，不等原版 riders 包；客户端 stopRiding 不触发下车搜索，也没有冲量
-                passenger.startRiding(targetSubPart.getEntity(), true);
+            if (passenger.getVehicle() != mount) {
+                // 正常换座不改变载具代理；这里只修复落后于服务端的本地骑乘关系。
+                SeatSwitchHelper.beginSwitch(passenger);
+                try {
+                    passenger.startRiding(mount, true);
+                } finally {
+                    SeatSwitchHelper.endSwitch(passenger);
+                }
             }
             local.displayClientMessage(SeatSwitchClient.successMessage(target), true);
             // 其他玩家的骑乘关系交给原版 riders 包：提前 startRiding 反而可能与它打架

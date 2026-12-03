@@ -98,7 +98,8 @@ public record SeatSwitchPayload(int subPartId, int seatIndex) implements CustomP
             }
             // 4) 发起者确实坐在这个座位上并骑着它的实体
             if (from.passenger != player || from.getSubPart() == null
-                    || player.getVehicle() != from.getSubPart().getEntity()) {
+                    || from.getVehicleCore() == null || from.getVehicleCore().getActorEntity() == null
+                    || player.getVehicle() != from.getVehicleCore().getActorEntity()) {
                 reply(serverPlayer, payload, to, SeatSwitchReason.NOT_SEATED);
                 return;
             }
@@ -122,8 +123,9 @@ public record SeatSwitchPayload(int subPartId, int seatIndex) implements CustomP
                 reply(serverPlayer, payload, to, SeatSwitchReason.OCCUPIED);
                 return;
             }
-            // 9) 目标有可骑乘实体
-            if (to.getSubPart().getEntity() == null) {
+            // 9) 目标载具代理已就绪
+            if (to.getVehicleCore() == null || to.getVehicleCore().getActorEntity() == null
+                    || to.getVehicleCore().getActorEntity().isRemoved()) {
                 reply(serverPlayer, payload, to, SeatSwitchReason.NO_ENTITY);
                 return;
             }

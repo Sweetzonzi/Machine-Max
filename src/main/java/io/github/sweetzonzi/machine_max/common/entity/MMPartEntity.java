@@ -343,6 +343,13 @@ public class MMPartEntity extends VehicleEntity implements IEntityWithComplexSpa
         super.addPassenger(passenger);
     }
 
+    /** 载具的乘员入口已统一到 MMVehicleEntity，不再允许新乘客挂到单个 SubPart 代理。 */
+    @Override
+    public boolean canAddPassenger(Entity passenger) {
+        if (subPart != null && subPart.part.assembly instanceof VehicleCore) return false;
+        return super.canAddPassenger(passenger);
+    }
+
     /** 第 ① 层（locator）的水平采样环：零偏移 + 半径 0.5 的 8 个方向 */
     private static final List<Vec3> RING_NARROW = buildRingOffsets(0.5);
     /** 第 ② 层（上车点缓存）的水平采样环：零偏移 + 半径 {0.5, 1.0} 的 8 个方向 */

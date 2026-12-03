@@ -9,6 +9,7 @@ import com.jme3.bullet.collision.PhysicsCollisionObject;
 import com.jme3.bullet.collision.PhysicsSweepTestResult;
 import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
 import com.jme3.math.Transform;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
@@ -116,6 +117,7 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
         // 跳过非必要的检测对象
         if (entity instanceof BlockAttachedEntity
                 || entity instanceof MMPartEntity
+                || entity instanceof MMVehicleEntity
                 || (aabb.maxX - aabb.minX) * (aabb.maxY - aabb.minY) * (aabb.maxZ - aabb.minZ) < 0.001
                 || (entity instanceof Player player && !player.isAffectedByFluids()) // 飞行模式无碰撞
                 || ((IEntityMixin) entity).machine_Max$getControllingSubsystem() != null) {
@@ -258,6 +260,7 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
         // 跳过非必要的检测对象
         if (entity instanceof BlockAttachedEntity
                 || entity instanceof MMPartEntity
+                || entity instanceof MMVehicleEntity
                 || (entity instanceof Player player && !player.isAffectedByFluids()) // 飞行模式无碰撞
                 || ((IEntityMixin) entity).machine_Max$getControllingSubsystem() != null) {
             return;

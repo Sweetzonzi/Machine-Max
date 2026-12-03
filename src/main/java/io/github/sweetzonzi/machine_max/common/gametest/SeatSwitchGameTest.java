@@ -65,9 +65,9 @@ public final class SeatSwitchGameTest {
         helper.assertTrue(ObjectManager.addVehicle(vehicle), "Vehicle should register");
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle)
-                        && seat.getSubPart().getEntity() != null, "Wait for the vehicle and its seat proxy"))
+                        && vehicle.getActorEntity() != null, "Wait for the vehicle actor"))
                 .thenExecute(() -> {
-                    var mount = seat.getSubPart().getEntity();
+                    var mount = vehicle.getActorEntity();
                     seat.setPassenger(player);
                     helper.assertTrue(player.getVehicle() == mount && mount.getPassengers().contains(player)
                                     && occupant.machine_Max$getControllingSubsystem() == seat && seat.isOccupied()

@@ -20,6 +20,7 @@ import io.github.sweetzonzi.machine_max.compat.create.CreateCollisionResolver;
 import io.github.sweetzonzi.machine_max.compat.create.CreateCompat;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -1212,7 +1213,8 @@ public class CollisionHandler {
                 || livingEntity.isRemoved()
                 || livingEntity.isDeadOrDying()
                 || livingEntity.hasImpulse
-                || (livingEntity.getVehicle() instanceof MMPartEntity)) return;
+                || (livingEntity.getVehicle() instanceof MMPartEntity)
+                || (livingEntity.getVehicle() instanceof MMVehicleEntity)) return;
 
         var hitBox = subPart.getHitBox(hitBoxIndex);
         var vel = subPart.getLinearVelocity();

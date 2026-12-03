@@ -3,12 +3,19 @@ package io.github.sweetzonzi.machine_max.common.entity;
 import cn.solarmoon.spark_core.EntityPatch;
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
+import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.util.SparkMathKt;
+import com.jme3.bullet.collision.PhysicsCollisionListener;
+import com.jme3.bullet.objects.PhysicsGhostObject;
+import com.jme3.bullet.collision.shapes.BoxCollisionShape;
+import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSwitchHelper;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
 import io.github.sweetzonzi.machine_max.common.mech.ray.SubPartRayHit;
@@ -18,14 +25,20 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.registry.MMEntities;
+import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.mixin_interface.IProjectileMixin;
+import io.github.sweetzonzi.machine_max.util.MMMath;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
@@ -33,6 +46,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.entity.vehicle.DismountHelper;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
@@ -51,10 +65,32 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
     private record ResolvedSourceHit(SubPartRayHit hit, Vec3 direction) {
     }
 
+    /** 一条下车搜索通道。 */
+    private record SearchPass(String name, String locator, Vec3 center, List<Vec3> ring,
+                              boolean useFloorY, boolean tolerant, boolean allowNoFloor,
+                              boolean snapToBlockCenterXZ) {
+    }
+
+    private static final List<Vec3> RING_NARROW = buildRingOffsets(0.5);
+    private static final List<Vec3> RING_MEDIUM = buildRingOffsets(0.5, 1.0);
+    private static final List<Vec3> RING_WIDE = buildRingOffsets(0.5, 1.0, 1.5, 2.0);
+    private static final float PENETRATION_EPSILON = 0.02f;
+    private static final double CANDIDATE_DEDUP_DISTANCE = 0.25;
+    private static final int MAX_LIFT = 2;
+    private static final int RING_DIRECTIONS = 8;
+
     @Nullable
     private UUID vehicleUuid;
     @Nullable
     private VehicleCore vehicleCore;
+    @Nullable
+    private SeatSubsystem pendingMountSeat;
+    @Nullable
+    private LivingEntity pendingMountPassenger;
+    @Nullable
+    private PhysicsGhostObject testGhost;
+    @Nullable
+    private String lastDismountRejectReason;
 
     public MMVehicleEntity(EntityType<? extends LivingEntity> type, Level level) {
         super(type, level);
@@ -139,12 +175,271 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         return vehicleUuid;
     }
 
+    /** 座位指定挂载入口：让原版挂载回调在骑乘关系建立时提交该座位。 */
+    public boolean mountPassenger(LivingEntity passenger, SeatSubsystem seat) {
+        VehicleCore core = vehicleCore;
+        if (core == null || seat == null || !core.getAllSeats().contains(seat)
+                || (seat.passenger != passenger && !seat.isAvailable())) return false;
+        if (passenger.getVehicle() == this) return seat.passenger == passenger;
+
+        pendingMountPassenger = passenger;
+        pendingMountSeat = seat;
+        try {
+            boolean mounted = passenger.startRiding(this, true);
+            return mounted && passenger.getVehicle() == this && seat.passenger == passenger;
+        } finally {
+            pendingMountPassenger = null;
+            pendingMountSeat = null;
+        }
+    }
+
+    /** 代理只接受能映射到空闲 Machine-Max 座位的 LivingEntity 乘客。 */
+    @Override
+    public boolean canAddPassenger(@NotNull Entity passenger) {
+        if (!(passenger instanceof LivingEntity living) || isRemoved()) return false;
+        if (level().isClientSide()) return true;
+        if (vehicleCore == null) return false;
+        if (pendingMountPassenger == living && pendingMountSeat != null) {
+            return vehicleCore.getAllSeats().contains(pendingMountSeat)
+                    && (pendingMountSeat.passenger == living || pendingMountSeat.isAvailable());
+        }
+        return vehicleCore.getAllSeats().stream().anyMatch(SeatSubsystem::isAvailable);
+    }
+
+    /** 原版实体直接尝试骑乘时占用结构顺序中的首个空座。 */
+    @Override
+    protected void addPassenger(@NotNull Entity passenger) {
+        if (!(passenger instanceof LivingEntity living)) return;
+        if (level().isClientSide()) {
+            super.addPassenger(passenger);
+            return;
+        }
+        if (vehicleCore == null) return;
+        SeatSubsystem seat = pendingMountPassenger == living ? pendingMountSeat
+                : vehicleCore.getAllSeats().stream().filter(SeatSubsystem::isAvailable).findFirst().orElse(null);
+        if (seat == null || (seat.passenger != living && !seat.isAvailable())) return;
+
+        super.addPassenger(passenger);
+        if (!seat.attachFromVehicle(living)) living.stopRiding();
+    }
+
+    /** 原版下车或换乘完成后，按乘员身份清理对应座位。 */
+    @Override
+    protected void removePassenger(@NotNull Entity passenger) {
+        super.removePassenger(passenger);
+        if (!(passenger instanceof LivingEntity living) || vehicleCore == null) return;
+        SeatSubsystem seat = findOccupiedSeat(living);
+        // 服务端 LivingEntity 会在此回调之后查询下车点；保留座位身份直到查询完成。
+        // 客户端没有该下车回调，已移除实体也不会再查询，因此这两种情况立即清理。
+        if (seat != null && (level().isClientSide() || living.isRemoved())) {
+            seat.onVehiclePassengerRemoved(living);
+        }
+    }
+
+    @Override
+    protected Vec3 getPassengerAttachmentPoint(@NotNull Entity entity, @NotNull EntityDimensions dimensions,
+                                               float partialTick) {
+        if (entity instanceof LivingEntity living) {
+            SeatSubsystem seat = null;
+            if (living instanceof IEntityMixin mixin
+                    && mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem controlledSeat
+                    && controlledSeat.getVehicleCore() == vehicleCore) {
+                seat = controlledSeat;
+            }
+            if (seat == null) seat = findOccupiedSeat(living);
+            if (seat == null || seat.getSubPart() == null) return Vec3.ZERO;
+            Vec3 seatWorldPosition = SparkMathKt.toVec3(seat.getSeatPointWorldTransform().getTranslation());
+            return seatWorldPosition.subtract(position());
+        }
+        return Vec3.ZERO;
+    }
+
+    @Override
+    public void onPassengerTurned(@NotNull Entity entityToUpdate) {
+        if (entityToUpdate instanceof LivingEntity living && living instanceof IEntityMixin mixin
+                && mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem) {
+            float bodyRotation = Mth.wrapDegrees(living.getYRot() - getYRot() + 180.0f);
+            living.setYBodyRot(bodyRotation);
+            living.yHeadRotO = bodyRotation;
+            living.setYHeadRot(bodyRotation);
+        }
+    }
+
+    /** 按当前座位的 locator、上车点缓存和盲撒通道寻找可站立的下车位置。 */
+    @Override
+    public @NotNull Vec3 getDismountLocationForPassenger(@NotNull LivingEntity passenger) {
+        SeatSubsystem seat = findOccupiedSeat(passenger);
+        if (SeatSwitchHelper.isSwitching(passenger)) {
+            finishPassengerDismount(passenger, seat);
+            return passenger.position();
+        }
+        if (vehicleCore == null) return super.getDismountLocationForPassenger(passenger);
+
+        List<Pose> poses = passenger.getDismountPoses();
+        List<Vec3> tried = new ArrayList<>();
+        for (SearchPass pass : buildDismountPasses(passenger, seat)) {
+            for (int lift = 0; lift <= MAX_LIFT; lift++) {
+                String rejectReason = null;
+                for (Vec3 ringOffset : pass.ring()) {
+                    Vec3 candidate = resolveDismountPoint(pass, ringOffset, lift);
+                    if (candidate == null) {
+                        rejectReason = "no_floor";
+                        continue;
+                    }
+                    if (isDuplicateCandidate(tried, candidate)) continue;
+                    tried.add(candidate);
+                    for (Pose pose : poses) {
+                        if (isDismountLocationValid(candidate, passenger, pose, pass.tolerant())) {
+                            finishPassengerDismount(passenger, seat);
+                            return candidate;
+                        }
+                    }
+                    rejectReason = lastDismountRejectReason;
+                }
+                if (rejectReason != null) {
+                    MachineMax.LOGGER.debug("dismount pass={} locator={} lift={} reason={}",
+                            pass.name(), pass.locator() == null ? "" : pass.locator(), lift, rejectReason);
+                }
+            }
+        }
+        Vec3 fallback = super.getDismountLocationForPassenger(passenger);
+        finishPassengerDismount(passenger, seat);
+        return fallback;
+    }
+
+    /** 按结构顺序生成各座位的下车搜索通道。 */
+    private List<SearchPass> buildDismountPasses(LivingEntity passenger, @Nullable SeatSubsystem seat) {
+        List<SearchPass> passes = new ArrayList<>();
+        SubPart host = seat == null ? null : seat.getSubPart();
+        if (host != null) {
+            for (String locatorName : seat.getAttr().getDismountLocators()) {
+                if (!host.hasLocator(locatorName)) {
+                    MachineMax.LOGGER.warn("零件 {} 的座位 {} 声明了下车 locator {}，但模型中不存在该 locator，已跳过",
+                            host.name, seat.getName(), locatorName);
+                    continue;
+                }
+                Vec3 center = SparkMathKt.toVec3(host.getLocatorWorldPos(locatorName));
+                passes.add(new SearchPass("P1", locatorName, center, RING_NARROW, false, true, false, false));
+                passes.add(new SearchPass("P2", locatorName, center, RING_NARROW, true, true, false, false));
+            }
+            Vector3f boardingOffset = seat.getBoardingLocalOffset();
+            if (boardingOffset != null && host.body != null) {
+                Vec3 center = SparkMathKt.toVec3(MMMath.relPointWorldPos(boardingOffset, host.body));
+                passes.add(new SearchPass("P3", null, center, RING_MEDIUM, false, true, false, false));
+            }
+        }
+        passes.add(new SearchPass("P4", null, passenger.getPosition(1), RING_WIDE, true, false, true, true));
+        return passes;
+    }
+
+    /** 将水平偏移与抬升量解析为下车候选点。 */
+    private Vec3 resolveDismountPoint(SearchPass pass, Vec3 ringOffset, int lift) {
+        double x = pass.center().x + ringOffset.x;
+        double z = pass.center().z + ringOffset.z;
+        if (!pass.useFloorY()) return new Vec3(x, pass.center().y + lift, z);
+        BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos(x, pass.center().y, z);
+        double floorHeight = level().getBlockFloorHeight(mutablePos);
+        if (!DismountHelper.isBlockFloorValid(floorHeight)) {
+            return pass.allowNoFloor() ? new Vec3(x, pass.center().y + lift, z) : null;
+        }
+        if (pass.snapToBlockCenterXZ()) return Vec3.upFromBottomCenterOf(mutablePos, floorHeight).add(0, lift, 0);
+        return new Vec3(x, mutablePos.getY() + floorHeight + lift, z);
+    }
+
+    /** 检查候选位置是否可通行且不与任何载具刚体深度重叠。 */
+    private boolean isDismountLocationValid(Vec3 position, LivingEntity passenger, Pose pose, boolean tolerant) {
+        AABB aabb = passenger.getLocalBoundsForPose(pose);
+        if (!DismountHelper.canDismountTo(level(), passenger, aabb.move(position))) {
+            lastDismountRejectReason = "terrain_blocked";
+            return false;
+        }
+        PhysicsGhostObject ghost = getOrCreateTestGhost(passenger, pose);
+        Vec3 center = position.add(0, aabb.getYsize() * 0.5, 0);
+        ghost.setPhysicsLocation(PhysicsHelperKt.toBVector3f(center));
+        boolean blocked = tolerant ? hasDeeperThan(ghost, PENETRATION_EPSILON)
+                : snapshotContactTest(ghost, null) != 0;
+        if (blocked) lastDismountRejectReason = "body_contact";
+        return !blocked;
+    }
+
+    /** 获取常驻于物理快照中的乘客碰撞幽灵体。 */
+    private PhysicsGhostObject getOrCreateTestGhost(LivingEntity passenger, Pose pose) {
+        if (testGhost == null) {
+            testGhost = new PhysicsGhostObject(new BoxCollisionShape(1, 1, 1));
+            testGhost.setCollisionGroup(CollisionGroups.PAWN);
+            testGhost.setCollideWithGroups(CollisionGroups.PHYSICS_BODY);
+            getPhysicsLevel().getWorld().getWorldSnapshot().addCollisionObject(testGhost);
+        }
+        AABB aabb = passenger.getLocalBoundsForPose(pose);
+        testGhost.setCollisionShape(new BoxCollisionShape((float) (aabb.getXsize() * 0.5),
+                (float) (aabb.getYsize() * 0.5), (float) (aabb.getZsize() * 0.5)));
+        return testGhost;
+    }
+
+    private int snapshotContactTest(PhysicsGhostObject ghost, @Nullable PhysicsCollisionListener listener) {
+        return getPhysicsLevel().getWorld().getWorldSnapshot().contactTest(ghost, listener);
+    }
+
+    private boolean hasDeeperThan(PhysicsGhostObject ghost, float threshold) {
+        boolean[] deep = {false};
+        snapshotContactTest(ghost, event -> {
+            if (event.getDistance1() < -threshold) deep[0] = true;
+        });
+        return deep[0];
+    }
+
+    private boolean isDuplicateCandidate(List<Vec3> tried, Vec3 candidate) {
+        double thresholdSqr = CANDIDATE_DEDUP_DISTANCE * CANDIDATE_DEDUP_DISTANCE;
+        return tried.stream().anyMatch(previous -> previous.distanceToSqr(candidate) < thresholdSqr);
+    }
+
+    /** 下车位置已确定后再清除座位，避免提前丢失 locator 锚点。 */
+    private void finishPassengerDismount(LivingEntity passenger, @Nullable SeatSubsystem seat) {
+        if (passenger.getVehicle() != this && seat != null) seat.onVehiclePassengerRemoved(passenger);
+    }
+
+    /** 下车回调中按乘员身份查找座位，不依赖可能已清除的控制器绑定。 */
+    @Nullable
+    private SeatSubsystem findOccupiedSeat(LivingEntity passenger) {
+        VehicleCore core = vehicleCore;
+        if (core == null) return null;
+        if (passenger instanceof IEntityMixin mixin
+                && mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem controlledSeat
+                && controlledSeat.getVehicleCore() == core
+                && (controlledSeat.passenger == passenger || controlledSeat.getPassengerId() == passenger.getId())) {
+            return controlledSeat;
+        }
+        for (SeatSubsystem seat : core.getAllSeats()) {
+            if (seat.passenger == passenger) return seat;
+        }
+        for (SeatSubsystem seat : core.getAllSeats()) {
+            if (seat.getPassengerId() == passenger.getId()) return seat;
+        }
+        return null;
+    }
+
+    private static List<Vec3> buildRingOffsets(double... radii) {
+        List<Vec3> offsets = new ArrayList<>();
+        offsets.add(Vec3.ZERO);
+        for (double radius : radii) {
+            for (int i = 0; i < RING_DIRECTIONS; i++) {
+                double angle = 2 * Math.PI * i / RING_DIRECTIONS;
+                offsets.add(new Vec3(radius * Math.cos(angle), 0, radius * Math.sin(angle)));
+            }
+        }
+        return List.copyOf(offsets);
+    }
+
     @Override
     public void remove(RemovalReason reason) {
         VehicleCore core = vehicleCore;
         vehicleCore = null;
         if (core != null) core.clearActorEntity(this);
         super.remove(reason);
+        if (testGhost != null) {
+            getPhysicsLevel().getWorld().getWorldSnapshot().removeCollisionObject(testGhost);
+            testGhost = null;
+        }
     }
 
     /** 将载具代理收到的原版伤害解析为部件命中并交给现有结算。 */
@@ -437,7 +732,7 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
     }
 
     @Override
-    protected AABB makeBoundingBox() {
+    public AABB makeBoundingBox() {
         VehicleCore core = vehicleCore;
         AABB bounds = core == null ? null : core.getActorBounds();
         return bounds == null ? super.makeBoundingBox() : bounds;

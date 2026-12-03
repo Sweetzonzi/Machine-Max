@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.mixin;
 
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
+import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -20,6 +21,9 @@ abstract public class PlayerMixin extends LivingEntity {
 
     @Inject(method = "wantsToStopRiding", at = @At("HEAD"), cancellable = true)
     protected void wantsToStopRiding(CallbackInfoReturnable<Boolean> cir) {
-        if (this.getVehicle() instanceof MMPartEntity) cir.setReturnValue(false);
+        if (this instanceof IEntityMixin mixin
+                && mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem) {
+            cir.setReturnValue(false);
+        }
     }
 }

@@ -3,7 +3,6 @@ package io.github.sweetzonzi.machine_max.network.payload;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
@@ -151,11 +150,9 @@ public class RegularInputPayload implements CustomPacketPayload {
     }
 
     private static void handleRegularInputForSeatSubsystem(Player player, KeyInputMapping key, int tickCount) {
-        if (player.getVehicle() instanceof MMPartEntity) {
-            AbstractControllableSubsystem subsystem = ((IEntityMixin) player).machine_Max$getControllingSubsystem();
-            if (subsystem != null) {
-                subsystem.setRegularInputSignal(key, tickCount);
-            }
+        AbstractControllableSubsystem subsystem = ((IEntityMixin) player).machine_Max$getControllingSubsystem();
+        if (AbstractControllableSubsystem.isControlledBy(subsystem, player)) {
+            subsystem.setRegularInputSignal(key, tickCount);
         }
     }
 
@@ -172,15 +169,13 @@ public class RegularInputPayload implements CustomPacketPayload {
     }
 
     private static void handleToggleLight(Player player, boolean on) {
-        if (player.getVehicle() instanceof MMPartEntity) {
-            AbstractControllableSubsystem subsystem = ((IEntityMixin) player).machine_Max$getControllingSubsystem();
-            if (subsystem != null) {
-                ISubsystemHost host = subsystem.getOwner();
-                SubsystemController controller = host.getSubsystemController();
-                for (AbstractSubsystem sub : controller.getAllSubsystems()) {
-                    if (sub instanceof LightingSubsystem light) {
-                        light.setActive(on);
-                    }
+        AbstractControllableSubsystem subsystem = ((IEntityMixin) player).machine_Max$getControllingSubsystem();
+        if (AbstractControllableSubsystem.isControlledBy(subsystem, player)) {
+            ISubsystemHost host = subsystem.getOwner();
+            SubsystemController controller = host.getSubsystemController();
+            for (AbstractSubsystem sub : controller.getAllSubsystems()) {
+                if (sub instanceof LightingSubsystem light) {
+                    light.setActive(on);
                 }
             }
         }

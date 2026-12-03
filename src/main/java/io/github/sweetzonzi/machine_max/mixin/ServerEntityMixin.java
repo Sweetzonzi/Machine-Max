@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.mixin;
 
 import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
@@ -30,7 +31,7 @@ public abstract class ServerEntityMixin {
     ))
     private void filterPackets(Consumer<Packet<?>> consumer, Object packet) {
         //关闭服务器对客户端部件实体位置验证
-        if (this.entity instanceof MMPartEntity &&
+        if ((this.entity instanceof MMPartEntity || this.entity instanceof MMVehicleEntity) &&
                 (packet instanceof ClientboundMoveEntityPacket
                         || packet instanceof ClientboundTeleportEntityPacket
                 )) {

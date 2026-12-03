@@ -8,7 +8,9 @@ import cn.solarmoon.spark_core.physics.body.PhysicsBodyState;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.entity.MMPartEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
+import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.DriveTelemetry;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import net.minecraft.client.Minecraft;
@@ -35,11 +37,8 @@ import java.util.Locale;
  *   <li>{@code sub} —— 座位零件自己的位姿：{@code transform}/{@code oldTransform}（渲染用，由
  *       {@code DestroyableObject#clientSyncPose()} 每 tick 从同步数据刷新）与 {@code getPosition()}/
  *       {@code getRotation()}（同步数据原文，两者在客户端可能差一个 tick）。</li>
- *   <li>{@code entity} —— {@link MMPartEntity} 的实体位姿与 {@code xo/yo/zo}（原版 tick 内插值的起点）。
- *       它在 {@code baseTick} 里由 {@code subPart.getPosition()} 赋值。</li>
- *   <li>{@code box} —— {@code entity.getBoundingBox()}，即 F3+B 画出来的那个框；它用的刚体包围盒与质心
- *       是 {@code SubPart#postTick()} 在上一 tick 写进实体的缓存。</li>
- *   <li>{@code box_recalc} —— 同一 tick 现算的 {@code entity.makeBoundingBox()}；与 {@code box} 的差就是缓存滞后。</li>
+ *   <li>{@code entity} —— {@link MMVehicleEntity} 的实体位姿与 {@code xo/yo/zo}（原版 tick 内插值的起点）。</li>
+ *   <li>{@code box}/{@code box_recalc} —— 载具代理的合并 AABB 及其同 tick 现算值。</li>
  *   <li>{@code body} —— <b>刚体调试框</b>的采样源：{@code stateOf(body).lastTransform} 与 {@code stateOf(body).transform}，
  *       与 {@code ShapeRenderer} 画框时用的完全是同一对缓存（{@code lastTransform.lerp(transform, partialTicks)}）。
  *       这一对只在 {@code PhysicsLevel.requestStep()} 里刷新，是独立于网络 tick 的另一条时间轴，见
@@ -50,7 +49,7 @@ import java.util.Locale;
  * </ul>
  *
  * <p><b>采样相位。</b>挂在 {@link ClientTickEvent.Post}：已经晚于 {@code LevelTickEvent.Pre} 的
- * {@code clientSyncPose}、实体 tick（{@code MMPartEntity.baseTick} 与乘客的 {@code rideTick}）、
+ * {@code clientSyncPose}、实体 tick（{@code MMVehicleEntity.tick} 与乘客的 {@code rideTick}）、
  * {@code LevelTickEvent.Post} 的 {@code SubPart.postTick}，所以每行拿到的是该 tick 收尾时的最终值。</p>
  *
  * <p><b>仅在客户端。</b>不新增网络载荷，协议版本不动。文件落在 {@code <gamedir>/logs/machine_max/}，
@@ -143,10 +142,12 @@ public final class RideTelemetry {
         if (player == null || minecraft.level == null || minecraft.isPaused()) {
             return;
         }
-        if (!(player.getVehicle() instanceof MMPartEntity part) || part.subPart == null) {
+        if (!(player.getVehicle() instanceof MMVehicleEntity actor)
+                || !(((IEntityMixin) player).machine_Max$getControllingSubsystem() instanceof SeatSubsystem seat)
+                || seat.getVehicleCore() != actor.getVehicleCore() || seat.getSubPart() == null) {
             return;
         }
-        SubPart sub = part.subPart;
+        SubPart sub = seat.getSubPart();
         tick++;
 
         PhysicsLevel physicsLevel = sub.getPhysicsLevel();
@@ -166,7 +167,7 @@ public final class RideTelemetry {
         Quaternion oldRotation = oldTransform.getRotation();
         Vector3f raw = sub.getPosition();
 
-        emit(wall, nanos, gameTime, partial, "sub", part.subPartName,
+        emit(wall, nanos, gameTime, partial, "sub", sub.name,
                 translation.x, translation.y, translation.z,
                 rotation.getX(), rotation.getY(), rotation.getZ(), rotation.getW(),
                 oldTranslation.x, oldTranslation.y, oldTranslation.z,
@@ -175,12 +176,12 @@ public final class RideTelemetry {
                 raw.x, raw.y, raw.z,
                 Double.NaN, Double.NaN, Double.NaN);
 
-        emitEntity(wall, nanos, gameTime, partial, "entity", part, part.subPartName);
+        emitEntity(wall, nanos, gameTime, partial, "entity", actor, sub.name);
 
-        emitBox(wall, nanos, gameTime, partial, "box", part, part.subPartName, part.getBoundingBox());
-        emitBox(wall, nanos, gameTime, partial, "box_recalc", part, part.subPartName, part.makeBoundingBox());
+        emitBox(wall, nanos, gameTime, partial, "box", actor, sub.name, actor.getBoundingBox());
+        emitBox(wall, nanos, gameTime, partial, "box_recalc", actor, sub.name, actor.makeBoundingBox());
 
-        emitBody(wall, nanos, gameTime, partial, sub, part.subPartName);
+        emitBody(wall, nanos, gameTime, partial, sub, sub.name);
 
         emitEntity(wall, nanos, gameTime, partial, "rider", player, "player");
         emitBox(wall, nanos, gameTime, partial, "rider_box", player, "player", player.getBoundingBox());
