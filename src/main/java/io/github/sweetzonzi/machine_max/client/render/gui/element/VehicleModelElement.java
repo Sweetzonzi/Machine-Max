@@ -15,8 +15,6 @@ import com.sighs.apricityui.render.FontDrawer;
 import com.sighs.apricityui.render.Graph;
 import com.sighs.apricityui.render.Mask;
 import com.sighs.apricityui.render.Rect;
-import com.sighs.apricityui.spi.AuiServices;
-import com.sighs.apricityui.spi.FboHandle;
 import com.sighs.apricityui.style.Text;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
@@ -55,21 +53,16 @@ public final class VehicleModelElement extends Element {
     private static final int HITBOX_ALPHA = 0xE6;
     private static final int MAINTENANCE_PART = 0xFFB0C1C9;
     private static final int MAINTENANCE_MODEL = 0xFF84909B;
-    private static final float ORBIT_YAW = -32f;
-    private static final float ORBIT_PITCH = 45f;
     private static final float[] CLIP_RADII = {0f, 0f, 0f, 0f};
     private static final Color NUMBER_COLOR = new Color(0xFF0B1016);
     private static final Set<String> REPORTED_FAILURES = ConcurrentHashMap.newKeySet();
     private float headingYaw;
     @Nullable private AbstractSubsystem maintenanceTarget;
-    @Nullable private FboHandle maintenanceSurface;
+    private final MaintenancePreview maintenance = new MaintenancePreview();
     private boolean orbitBound;
     private boolean orbitDragging;
     private double orbitX;
     private double orbitY;
-    private float orbitYaw = ORBIT_YAW;
-    private float orbitPitch = ORBIT_PITCH;
-    private float zoom = 1f;
 
     public VehicleModelElement(Document document) {
         super(document, TAG_NAME);
@@ -92,10 +85,7 @@ public final class VehicleModelElement extends Element {
      * 关闭页面、替换预览元素或重建缓冲时调用；没有缓冲时无操作。
      */
     public void releaseMaintenanceSurface() {
-        if (maintenanceSurface != null) {
-            AuiServices.render().destroyBackgroundTarget(maintenanceSurface);
-            maintenanceSurface = null;
-        }
+        maintenance.close();
     }
 
     /**
@@ -110,18 +100,12 @@ public final class VehicleModelElement extends Element {
             orbitDragging = true;
             orbitX = mouse.clientX;
             orbitY = mouse.clientY;
-            if (mouse.clickCount == 2) {
-                orbitYaw = ORBIT_YAW;
-                orbitPitch = ORBIT_PITCH;
-                zoom = 1f;
-            }
+            if (mouse.clickCount == 2) maintenance.resetView();
             mouse.preventDefault();
         });
         addEventListener("mousemove", event -> {
             if (!orbitDragging || !(event instanceof MouseEvent mouse)) return;
-            // 每次移动只消费相对上一事件的位移，限制俯仰以免越过极点翻转。
-            orbitYaw = (orbitYaw + (float) (mouse.clientX - orbitX) * 0.85f) % 360f;
-            orbitPitch = Math.clamp(orbitPitch + (float) (mouse.clientY - orbitY) * 0.85f, -85f, 85f);
+            maintenance.orbit(mouse.clientX - orbitX, mouse.clientY - orbitY);
             orbitX = mouse.clientX;
             orbitY = mouse.clientY;
         });
@@ -130,7 +114,7 @@ public final class VehicleModelElement extends Element {
         });
         addEventListener("wheel", event -> {
             if (maintenanceTarget == null || !(event instanceof MouseEvent mouse) || mouse.deltaY == 0d) return;
-            zoom = Math.clamp(zoom * (float) Math.exp(Math.clamp(-mouse.deltaY / 300d, -0.5d, 0.5d)), 0.5f, 3f);
+            maintenance.zoom(-mouse.deltaY / 36d);
             mouse.preventDefault();
         });
     }
@@ -150,13 +134,13 @@ public final class VehicleModelElement extends Element {
         var context = AuiHudAnimatable.vehicleModelContext(getOwnerDocument());
         if (target == null && context == null) return;
         try {
-            if (target != null && target.getSubPart().part.assembly instanceof VehicleCore vehicle) {
-                drawVehicle(pose, vehicle, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false), null, target);
+            if (target != null) {
+                drawMaintenance(pose, target);
             } else if (context != null && context.runtime().host() instanceof AbstractSubsystem source
                     && source.getSubPart().part.assembly instanceof VehicleCore vehicle) {
                 HudVehicleSnapshot snapshot = context.runtime().frame().vehicle();
                 if (vehicle.getAssemblyId().equals(snapshot.assemblyId())) {
-                    drawVehicle(pose, vehicle, context.partialTick(), snapshot, null);
+                    drawVehicle(pose, vehicle, context.partialTick(), snapshot);
                 }
             }
         } catch (RuntimeException failure) {
@@ -174,11 +158,10 @@ public final class VehicleModelElement extends Element {
      * @param pose 当前 AUI 绘制位姿栈
      * @param vehicle 当前装配的载具
      * @param partialTick 当前帧在相邻客户端 tick 间的插值比例
-     * @param snapshot 可选的 HUD 快照，用于绘制座位标记
-     * @param target 维护页选中的子系统；为 {@code null} 时绘制 HUD 版本
+     * @param snapshot HUD 快照，用于绘制座位标记
      */
     private void drawVehicle(PoseStack pose, VehicleCore vehicle, float partialTick,
-                             @Nullable HudVehicleSnapshot snapshot, @Nullable AbstractSubsystem target) {
+                             HudVehicleSnapshot snapshot) {
         var layout = SeatMapLayout.snapshot(vehicle);
         if (layout.reference() == null || layout.bounds() == null) return;
 
@@ -195,9 +178,7 @@ public final class VehicleModelElement extends Element {
         Matrix4f worldToReference = new Matrix4f(referenceToWorld).invert();
         Matrix4f rotation;
         String orientation = getAttribute("orientation");
-        if (target != null) {
-            rotation = new Matrix4f().rotateX((float) Math.toRadians(orbitPitch)).rotateY((float) Math.toRadians(orbitYaw));
-        } else if (orientation == null || orientation.isBlank() || orientation.equalsIgnoreCase("fixed")) {
+        if (orientation == null || orientation.isBlank() || orientation.equalsIgnoreCase("fixed")) {
             rotation = fixedRotation(angle("yaw", 0f));
         } else if (orientation.equalsIgnoreCase("heading")) {
             headingYaw = SeatMapLayout.relativeHeadingYaw(referenceToWorld,
@@ -207,27 +188,17 @@ public final class VehicleModelElement extends Element {
             rotation = SeatMapLayout.cameraRelativeRotation(referenceToWorld,
                     Minecraft.getInstance().gameRenderer.getMainCamera().rotation());
         } else throw new IllegalArgumentException("未知载具模型 orientation: " + orientation);
-        float scale = target == null ? 1f : zoom;
-        float fitWidth = width * scale;
-        float fitHeight = height * scale;
-        Matrix4f projection = layout.bounds().projection(worldToReference, x + (width - fitWidth) / 2f,
-                y + (height - fitHeight) / 2f, fitWidth, fitHeight, rotation);
+        Matrix4f projection = layout.bounds().projection(worldToReference, x, y, width, height, rotation);
         if (!projection.isFinite()) return;
 
-        // 提交此前的 AUI 批次，避免界面图元随预览一起写入离屏缓冲。
         Base.commitDraws();
         Mask.pushMask(pose, x, y, width, height, CLIP_RADII);
         try {
-            if (target != null) {
-                drawMaintenanceModel(pose, layout, projection, target, partialTick, x, y, width, height);
-                MaintenanceModelAnnotations.draw(pose, projection, target, partialTick, x, y, width, height);
-            } else {
-                boolean damage = Boolean.parseBoolean(getAttribute("damage")) && MMClientConfig.isSeatMapDamageLayerEnabled();
-                drawGeometry(pose, layout, projection, partialTick, damage, false, null);
-                if (damage) drawGeometry(pose, layout, projection, partialTick, true, true, null);
-                if (snapshot != null && Boolean.parseBoolean(getAttribute("markers"))) {
-                    drawMarkers(pose, layout, snapshot, projection, partialTick);
-                }
+            boolean damage = Boolean.parseBoolean(getAttribute("damage")) && MMClientConfig.isSeatMapDamageLayerEnabled();
+            drawGeometry(pose, layout, projection, partialTick, damage, false, null);
+            if (damage) drawGeometry(pose, layout, projection, partialTick, true, true, null);
+            if (Boolean.parseBoolean(getAttribute("markers"))) {
+                drawMarkers(pose, layout, snapshot, projection, partialTick);
             }
         } finally {
             Mask.popMask(pose, x, y, width, height, CLIP_RADII);
@@ -235,54 +206,24 @@ public final class VehicleModelElement extends Element {
     }
 
     /**
-     * 在客户端渲染线程将维护模型绘入带深度的透明缓冲，再贴回 AUI。
-     * 缓冲随预览尺寸复用，深度仅用于车体遮挡；标注由调用方在贴图后单独绘制。
-     *
-     * @param pose 当前 AUI 绘制位姿栈，用于将预览贴回文档
-     * @param layout 提供装配体几何和参考边界的快照
-     * @param projection 从世界空间到 AUI 文档空间的投影矩阵
-     * @param target 维护页选中的子系统，其所属零件使用较亮的底色
-     * @param partialTick 当前帧在相邻客户端 tick 间的插值比例
-     * @param x 预览左边界，单位为 AUI 布局像素
-     * @param y 预览上边界，单位为 AUI 布局像素
-     * @param width 正的预览宽度，单位为 AUI 布局像素
-     * @param height 正的预览高度，单位为 AUI 布局像素
+     * 将共享预览裁剪在 AUI 元素的内容区内。
+     * @param pose 当前 AUI 绘制位姿栈
+     * @param target 维护页选中的子系统
      */
-    private void drawMaintenanceModel(PoseStack pose, SeatMapLayout.Snapshot layout, Matrix4f projection,
-                                      AbstractSubsystem target, float partialTick, float x, float y, float width, float height) {
-        var render = AuiServices.render();
-        // 按 GUI 缩放分配纹理，保留放大时的硬边，并限制最长边的像素数。
-        float pixelsPerUnit = Math.min(getOwnerDocument().getViewport().renderScale(), 1536f / Math.max(width, height));
-        int pixelWidth = Math.max(1, (int) Math.ceil(width * pixelsPerUnit));
-        int pixelHeight = Math.max(1, (int) Math.ceil(height * pixelsPerUnit));
-        // 用缩放后的包围盒半对角线给所有旋转角度预留深度范围。
-        var bounds = layout.bounds();
-        float depthScale = new Vector3f(projection.m02(), projection.m12(), projection.m22()).length();
-        float depth = Math.max(128f, 1.5f * depthScale * new Vector3f(bounds.halfX(), bounds.halfY(), bounds.halfZ()).length());
-        var savedProjection = new Matrix4f(render.getProjectionMatrix());
-        try (var ignored = render.pushBackgroundTarget(null)) {
-            if (maintenanceSurface == null || maintenanceSurface.width != pixelWidth || maintenanceSurface.height != pixelHeight) {
-                releaseMaintenanceSurface();
-                maintenanceSurface = render.createOffscreenTarget(pixelWidth, pixelHeight, true);
-            }
-            render.setDepthMask(true);
-            render.clear(maintenanceSurface, 0f, 0f, 0f, 0f);
-            // 清屏会解绑绘制目标，提交模型前需要重新绑定离屏缓冲。
-            render.bindWrite(maintenanceSurface, true);
-            // AUI 在贴图上边采样 v=0，正交投影也把文档的上边写到这一行。
-            render.setProjectionMatrix(new Matrix4f().setOrtho(0f, width, 0f, height, 0.1f, 2f * depth));
-            render.setModelViewMatrix(new Matrix4f().translation(0f, 0f, -depth));
-            render.setShaderColor(1f, 1f, 1f, 1f);
-            drawGeometry(new PoseStack(), layout, new Matrix4f().translation(-x, -y, 0f).mul(projection),
-                    partialTick, false, false, target);
+    private void drawMaintenance(PoseStack pose, AbstractSubsystem target) {
+        Rect rect = Rect.of(this);
+        Position position = rect.getContentPosition();
+        var size = rect.box.innerSize();
+        float x = (float) position.x, y = (float) position.y;
+        float width = (float) size.width(), height = (float) size.height();
+        if (!(width > 0f && height > 0f && Float.isFinite(width) && Float.isFinite(height))) return;
+        Base.commitDraws();
+        Mask.pushMask(pose, x, y, width, height, CLIP_RADII);
+        try {
+            maintenance.draw(pose, target, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false),
+                    x, y, width, height, getOwnerDocument().getViewport().renderScale());
         } finally {
-            render.setProjectionMatrix(savedProjection);
-        }
-        // 贴回界面时不读写主目标深度，车体的遮挡已在离屏阶段解决。
-        try (var ignored = render.pushFilterRenderState()) {
-            render.disableDepthTest();
-            render.setDepthMask(false);
-            render.drawOffscreenTexture(new Matrix4f(pose.last().pose()).translate(x, y, 0f), maintenanceSurface, width, height);
+            Mask.popMask(pose, x, y, width, height, CLIP_RADII);
         }
     }
 
@@ -315,8 +256,8 @@ public final class VehicleModelElement extends Element {
      * @param internal 是否只绘制 HUD 的子系统内构层
      * @param target 维护页选中的子系统；为 {@code null} 时使用 HUD 绘制方式
      */
-    private static void drawGeometry(PoseStack pose, SeatMapLayout.Snapshot layout, Matrix4f projection,
-                                     float partialTick, boolean damage, boolean internal, @Nullable AbstractSubsystem target) {
+    static void drawGeometry(PoseStack pose, SeatMapLayout.Snapshot layout, Matrix4f projection,
+                             float partialTick, boolean damage, boolean internal, @Nullable AbstractSubsystem target) {
         var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         var renderType = target == null ? MMRenderTypes.solidXray() : MMRenderTypes.MAINTENANCE_SOLID;
         pose.pushPose();

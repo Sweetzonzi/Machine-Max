@@ -23,7 +23,6 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
@@ -36,7 +35,7 @@ public class ItemStorageSubsystem extends BasicSubsystem implements MenuProvider
     public ItemStorageSubsystem(ISubsystemHost owner, String name, ItemStorageSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
-        container = new SimpleContainer(attr.staticAttribute.rows * attr.staticAttribute.columns) {
+        container = new SimpleContainer(ItemStorageSubsystemMenu.checkedCapacity(attr.staticAttribute.rows, attr.staticAttribute.columns)) {
             /** 主线程：已经打开的库存也不能在装配体停用后继续读写。 */
             @Override
             public boolean stillValid(Player player) {
@@ -68,16 +67,22 @@ public class ItemStorageSubsystem extends BasicSubsystem implements MenuProvider
         return isActive();
     }
 
+    /**
+     * 通过现有交互打开此实例，只下发布局和只读定位信息。
+     * @param entity 触发交互的实体
+     * @return 菜单成功打开时消费交互，否则保留基类结果
+     */
     @Override
     public SignalResult onInteract(LivingEntity entity) {
         SignalResult result = super.onInteract(entity);
         if (entity instanceof ServerPlayer player && isActive()) {
-            player.openMenu(this, (buf) -> {
-                buf.writeInt(container.getContainerSize());
-                buf.writeInt(attr.staticAttribute.rows);
-                buf.writeInt(attr.staticAttribute.columns);
-            });
-            return SignalResult.CONSUME;
+            int index = getSubPart().subsystemIndex(this);
+            if (index >= 0 && player.openMenu(this, buf -> {
+                buf.writeVarInt(attr.staticAttribute.rows);
+                buf.writeVarInt(attr.staticAttribute.columns);
+                buf.writeVarInt(getSubPart().getId());
+                buf.writeVarInt(index);
+            }).isPresent()) return SignalResult.CONSUME;
         }
         return result;
     }
@@ -121,10 +126,16 @@ public class ItemStorageSubsystem extends BasicSubsystem implements MenuProvider
         return Component.translatable(name);
     }
 
-    @Nullable
+    /**
+     * 服务端为当前实例建立原版菜单。
+     * @param containerId 菜单编号
+     * @param playerInventory 打开者的背包
+     * @param player 打开菜单的玩家
+     * @return 绑定真实库存的菜单
+     */
     @Override
     public AbstractContainerMenu createMenu(int containerId, @NotNull Inventory playerInventory, @NotNull Player player) {
-        return new ItemStorageSubsystemMenu(containerId, playerInventory, this.container, attr.staticAttribute.rows, attr.staticAttribute.columns);
+        return new ItemStorageSubsystemMenu(containerId, playerInventory, this);
     }
 
     @Override

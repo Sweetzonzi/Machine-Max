@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>储物面板 · 原型</title>
+    <link rel="stylesheet" href="storage.css">
+    <script defer src="storage.js"></script>
+</head>
+<body>
+    <div class="scene" aria-hidden="true"></div>
+    <main class="maintenance" aria-labelledby="title">
+        <header class="masthead">
+            <div class="identity"><h1 id="title">储物</h1><span id="name">后备箱</span></div>
+            <div class="specimens" role="group" aria-label="原型示例">
+                <button type="button" data-sample="trunk" aria-label="后备箱，54 格" aria-pressed="true">54 格</button>
+                <button type="button" data-sample="container" aria-label="集装箱，108 格" aria-pressed="false">108 格</button>
+            </div>
+        </header>
+        <div class="workspace">
+            <div class="inventory" id="inventory">
+                <section aria-labelledby="cargo-title">
+                    <header class="band"><h2 id="cargo-title">储物格</h2><output class="meter" id="capacity" aria-live="polite"></output></header>
+                    <div class="cargo-view" id="cargo-view" role="region" aria-label="储物槽位">
+                        <div class="slots" id="cargo" aria-label="储物槽位"></div>
+                    </div>
+                </section>
+                <section class="player" aria-labelledby="player-title">
+                    <header class="band"><h2 id="player-title">玩家背包</h2></header>
+                    <div class="slots" id="backpack" aria-label="主背包"></div>
+                    <div class="slots hotbar" id="hotbar" aria-label="快捷栏"></div>
+                </section>
+            </div>
+            <aside class="locator" aria-labelledby="locator-title">
+                <header class="band"><h2 id="locator-title">设备定位</h2></header>
+                <figure class="diagram">
+                    <img id="part-image" class="part-image" alt="" draggable="false">
+                    <svg class="leader" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                        <path id="host-leader" d="M4 82 H45 L58 61" vector-effect="non-scaling-stroke"/>
+                        <circle id="host-marker" cx="58" cy="61" r="0.8"/>
+                    </svg>
+                    <figcaption>
+                        <div class="callout subsystem"><span id="subsystem-label"></span><strong id="subsystem-hp"></strong></div>
+                        <div class="callout part"><span id="part-label"></span><strong id="part-hp"></strong></div>
+                    </figcaption>
+                </figure>
+            </aside>
+        </div>
+    </main>
+    <div class="tooltip" id="tooltip" aria-hidden="true" hidden></div>
+    <div class="carried" id="carried" aria-hidden="true" hidden></div>
+    <span id="announcement" class="sr-only" role="status"></span>
+</body>
+</html>

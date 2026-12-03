@@ -2313,6 +2313,9 @@ public enum MMLanguageRegistry {
     GUI_AI_RELATIONS_UNMATCHED("gui.machine_max.ai_relations.unmatched", ImmutableMap.of(zh_cn, "未命中：未知", en_us, "Unmatched: Unknown")),
     GUI_AI_RELATIONS_UP("gui.machine_max.ai_relations.up", ImmutableMap.of(zh_cn, "上移规则", en_us, "Move up")),
     GUI_AI_RELATIONS_WAITING("gui.machine_max.ai_relations.waiting", ImmutableMap.of(zh_cn, "正在保存", en_us, "Saving")),
+    GUI_STORAGE_PREVIEW_UNAVAILABLE("gui.machine_max.storage.preview_unavailable", ImmutableMap.of(zh_cn, "暂无预览", en_us, "Preview unavailable")),
+    GUI_STORAGE_SLOTS("gui.machine_max.storage.slots", ImmutableMap.of(zh_cn, "储物格", en_us, "Cargo slots")),
+    GUI_STORAGE_TITLE("gui.machine_max.storage.title", ImmutableMap.of(zh_cn, "储物", en_us, "Storage")),
     ;
 
     public enum Locale {

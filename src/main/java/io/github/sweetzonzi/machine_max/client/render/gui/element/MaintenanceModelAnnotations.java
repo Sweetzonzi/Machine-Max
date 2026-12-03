@@ -23,7 +23,7 @@ import java.util.Locale;
 
 /**
  * 在维护预览的车体上叠加零件、子系统的名称、耐久和引线。
- * 子系统引线指向受损箱，交互区只负责打开菜单，不参与定位。
+ * 子系统引线指向受损箱；没有受损箱时仍展示名称和耐久，不拿交互区代替。
  * 绘制和耐久格式化均在客户端渲染线程执行。
  */
 final class MaintenanceModelAnnotations {
@@ -37,14 +37,14 @@ final class MaintenanceModelAnnotations {
     /**
      * 在客户端渲染线程绘制当前子系统及其宿主的标注。预览空间不足时跳过；没有可用锚点时仅绘制文字和水平线。
      *
-     * @param pose 当前 AUI 绘制位姿栈
-     * @param projection 从世界空间到 AUI 文档空间的投影矩阵，与车体预览共用
+     * @param pose 当前界面的绘制位姿栈
+     * @param projection 从世界空间到界面空间的投影矩阵，与车体预览共用
      * @param target 维护页当前选中的子系统
      * @param partialTick 当前帧在相邻客户端 tick 间的插值比例
-     * @param x 预览左边界，单位为 AUI 布局像素
-     * @param y 预览上边界，单位为 AUI 布局像素
-     * @param width 预览宽度，单位为 AUI 布局像素
-     * @param height 预览高度，单位为 AUI 布局像素
+     * @param x 预览左边界，单位为逻辑像素
+     * @param y 预览上边界，单位为逻辑像素
+     * @param width 预览宽度，单位为逻辑像素
+     * @param height 预览高度，单位为逻辑像素
      */
     static void draw(PoseStack pose, Matrix4f projection, AbstractSubsystem target,
                      float partialTick, float x, float y, float width, float height) {
