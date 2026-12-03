@@ -94,7 +94,8 @@ public class MMPayloadRegistry {
         // 地面命中不新增字段：ProjectilesHitPayload 的条目本来就带 objId，客户端按同一个 id 查弹种。
         // 22.0.0 新增 PartStalenessSyncPayload：按 SubPart ID 下发所属 Part 的连续陈旧度。
         // 24.0.0：basic_ai 增加实例规则覆盖的同步字段。
-        final PayloadRegistrar sync = event.registrar("sync:24.0.0");
+        // 25.0.0：座位以乘员实体 id 同步身份，占用由该 id 派生。
+        final PayloadRegistrar sync = event.registrar("sync:25.0.0");
         final PayloadRegistrar research = event.registrar("research:2.0.0");
         // 4.0.0 与 sync 同因：蓝图取出 / 收纳的载具数据里也带 TrackLinkData。
         // RegularPartData 新增持久化陈旧度，misc 与 sync 协议组必须同步升级。

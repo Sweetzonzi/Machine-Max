@@ -80,6 +80,8 @@
 | [武器系统-零件内置碰炸弹头设计备忘](已实现/武器系统-零件内置碰炸弹头设计备忘.md) | `machine_max:warhead` 已登记（`SubsystemKinds`），`WarheadSubsystem` 与两侧属性类、`fuze` / `charge` 两个模块属性类落地；三条触发途径（引信框碰撞、`control_inputs` 的手动起爆频道、交互区直连），`fuze.delay` 倒计时（同步 + 存档 + 主线程到期结算，不足一个 tick 的零头靠宿主速度外推起爆点），倒计时期间引信被毁立即诱爆、装药被毁转殉爆；builtin 带 `machine_max:impact_test_warhead`（`default` / `delayed` 两个变体）与 `machine_max:landmine` 两个样件；`checkContent` 拦"引用 warhead 型号但没有 `module=fuze` 命中箱"并登记弹头的接受频道表；`WarheadImpactGameTest` 固定起爆即消耗、消耗后永不恢复（含存档往返）、倒计时、损坏分流与手动频道的一次性消费。实机已确认落地与碾压都会起爆。样件数值是演示用默认值，不做标定 |
 | [MoLang-子系统本地状态查询实施计划](已实现/MoLang-子系统本地状态查询实施计划.md) | `AbstractSubsystem#readPresentationValue` 与两个读取包装器、`MechMolangContext` 与 `HudMolangContext` 的 `local.subsystem_value`／`local.has_subsystem_value`、车控 `steering`／`throttle`／`brake`／`speed`、引擎／电动机的 `rpm`／`load`、变速箱 `gear`／`clutch`、锁扣 `coupled`、座位 `occupied`、发射器 `ready`、弹头 `armed`／`fuse` 与再生弹药架 `ammo`／`regen_progress`、HUD 的子系统读数在求值时刻现查（`HudPartSnapshot` 只留根耐久、连接点、信号存储与装配体数值）、AE86 与另外四套第一方零件动画的直读迁移（踏板、刹车灯与表针按消费骨骼归属逐处判定，跨零件条件与 HUD 页面保留频道）、`clutch_outputs` 与读数同向、`content-check` 第 19 条与 Wiki 5.10 均已落地；`test`、`checkContent` 与 GameTest 用例通过（两项 AE86 车控反馈是基线既有失败，`interactionunlocksandconsumes` 是基线同样复现的偶发失败），客户端与多人实机验收待完成，见该文 §8 |
 
+| [载具系统-座位乘员同步与交互区解耦备忘](已实现/载具系统-座位乘员同步与交互区解耦备忘.md) | `DATA_PASSENGER_ID` 是乘员身份与占用的唯一来源；客户端按座位内待解析 id 重建映射，不使用全局绑定表；交互/离座回声不写权威状态。`test`、GameTest（185/185）通过，双客户端实机验收待完成 |
+
 ## 进行中
 
 | 文档 | 当前进度 |
@@ -138,7 +140,6 @@
 | [武器系统-爆炸系统破坏期性能与优化建议](计划中/武器系统-爆炸系统破坏期性能与优化建议.md) | 建议稿；破坏期成本模型与优化候选项均未实施 |
 | [履带系统-重力下垂渲染实现方案](计划中/履带系统-重力下垂渲染实现方案.md) | 待实现。用固定切点的四次曲线表现自由跨段松弛，保持主动轮啮合 |
 | [信号系统-控制组终端直投备忘](计划中/信号系统-控制组终端直投备忘.md) | 待细化方向：控制组加一个默认空的 `terminal_targets`，按频道直达 `(part UUID, 子系统名)` 的终端，用于精细武器选择；追加/覆盖语义、与发现的一致性、权限与 schema 暴露面未定；依赖 Part 级名字解析先落地 |
-| [载具系统-座位乘员同步与交互区解耦备忘](计划中/载具系统-座位乘员同步与交互区解耦备忘.md) | 待细化方向：座位同步乘员实体 id（空座 `-1`），`occupied` 按它派生；纯服务端实体（AI／NPC／命令／脚本）上车不依赖交互区包，晚加入客户端的乘员映射由全量补推恢复。含八项待定与 P0—P3 阶段 |
 
 ## 未纳入本目录
 

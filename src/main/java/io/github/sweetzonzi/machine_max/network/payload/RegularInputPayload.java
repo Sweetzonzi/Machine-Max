@@ -118,7 +118,8 @@ public class RegularInputPayload implements CustomPacketPayload {
                 if ((executingPlayer.getVehicle() != null || ((IEntityMixin) executingPlayer).machine_Max$getControllingSubsystem() != null) && payload.getTick_count() >= 10) {
                     //处于骑乘状态，且长按互动键1秒，则尝试脱离载具
                     if (((IEntityMixin) executingPlayer).machine_Max$getControllingSubsystem() instanceof SeatSubsystem seatSubSystem) {
-                        seatSubSystem.removePassenger();
+                        if (level.isClientSide()) seatSubSystem.clientPredictLeave(executingPlayer);
+                        else seatSubSystem.removePassenger();
                     } else executingPlayer.stopRiding();//一般载具实体的处理方式
                 }
                 break;

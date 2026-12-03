@@ -69,12 +69,13 @@ public final class SeatSwitchGameTest {
                     var mount = seat.getSubPart().getEntity();
                     seat.setPassenger(player);
                     helper.assertTrue(player.getVehicle() == mount && mount.getPassengers().contains(player)
-                                    && occupant.machine_Max$getControllingSubsystem() == seat && seat.isOccupied(),
+                                    && occupant.machine_Max$getControllingSubsystem() == seat && seat.isOccupied()
+                                    && seat.getPassengerId() == player.getId(),
                             "Player must actually be mounted and controlling this seat");
                     operation.set(ObjectManager.deactivateVehicle(vehicle).toCompletableFuture());
                     helper.assertTrue(player.getVehicle() == null && mount.getPassengers().isEmpty()
                                     && occupant.machine_Max$getControllingSubsystem() == null
-                                    && seat.passenger == null && !seat.isOccupied(),
+                                    && seat.passenger == null && !seat.isOccupied() && seat.getPassengerId() == -1,
                             "Deactivation must immediately clear riding, control and seat occupancy");
                 })
                 .thenWaitUntil(() -> helper.assertTrue(operation.get().isDone(), "Wait for physical detachment"))
@@ -84,7 +85,8 @@ public final class SeatSwitchGameTest {
                 })
                 .thenWaitUntil(() -> helper.assertTrue(operation.get().isDone(), "Wait for reactivation"))
                 .thenExecute(() -> {
-                    helper.assertTrue(operation.get().getNow(false) && player.getVehicle() == null && !seat.isOccupied(),
+                    helper.assertTrue(operation.get().getNow(false) && player.getVehicle() == null
+                                    && !seat.isOccupied() && seat.getPassengerId() == -1,
                             "Reactivating must not remount the former passenger");
                     helper.assertTrue(ObjectManager.removeVehicle(vehicle, false), "Remove the test vehicle");
                 })
@@ -99,27 +101,31 @@ public final class SeatSwitchGameTest {
         try {
             vehicle = new VehicleCore(helper.getLevel(), part);
             SeatSubsystem seat = vehicle.getAllSeats().getFirst();
+            helper.assertTrue(seat.getPassengerId() == -1 && !seat.isOccupied(), "an empty seat uses the -1 sentinel");
             var passenger = net.minecraft.world.entity.EntityType.PIG.create(helper.getLevel());
             helper.assertTrue(passenger != null, "the passenger entity is available");
             passenger.setCustomName(net.minecraft.network.chat.Component.literal("First name"));
             seat.attachForSwitch(passenger);
-            helper.assertTrue(seat.getOccupantName().equals("First name"), "the name comes from the current entity");
+            helper.assertTrue(seat.getPassengerId() == passenger.getId() && seat.getOccupantName().equals("First name"),
+                    "the seat stores the passenger entity id and reads the name from its server reference");
             passenger.setCustomName(net.minecraft.network.chat.Component.literal("Updated name"));
             helper.assertTrue(seat.getOccupantName().equals("Updated name"), "renaming is visible without a seat update");
             SeatSubsystem peer = new SeatSubsystem(seat.getOwner(), seat.getName(), seat.getAttr());
             var initial = new java.util.ArrayList<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>>();
             seat.forEachSyncedValue(initial::add);
             peer.getSynchedData().assignValues(initial);
-            helper.assertTrue(peer.passenger == null && peer.isOccupied() && peer.getOccupantName().isEmpty(),
-                    "an occupied seat without a local passenger reference has an unknown name");
+            helper.assertTrue(peer.passenger == null && peer.isOccupied()
+                            && peer.getPassengerId() == passenger.getId() && peer.getOccupantName().isEmpty(),
+                    "a synchronized passenger id marks the seat occupied without a local entity reference");
             seat.getSynchedData().packDirty();
             seat.detachForSwitch(passenger);
-            helper.assertTrue(seat.getOccupantName().isEmpty(), "leaving clears the local entity name");
+            helper.assertTrue(seat.getPassengerId() == -1 && seat.getOccupantName().isEmpty(),
+                    "leaving clears the synchronized passenger id and local entity name");
             var changes = seat.getSynchedData().packDirty();
             helper.assertTrue(changes != null, "leaving publishes a dirty seat update");
             peer.getSynchedData().assignValues(changes);
-            helper.assertTrue(!peer.isOccupied() && peer.getOccupantName().isEmpty(),
-                    "the normal delta update clears occupation");
+            helper.assertTrue(peer.getPassengerId() == -1 && !peer.isOccupied() && peer.getOccupantName().isEmpty(),
+                    "the normal delta update restores the empty-seat sentinel");
             helper.succeed();
         } finally {
             if (vehicle != null) vehicle.onRemoveFromLevel();

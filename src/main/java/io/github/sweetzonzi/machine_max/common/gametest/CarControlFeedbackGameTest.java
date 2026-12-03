@@ -107,7 +107,7 @@ public final class CarControlFeedbackGameTest {
                                     + ", loaded=" + vehicle.inLoadedChunk + ", active=" + controller.isActive()
                                     + ", partDestroyed=" + part.isDestroyed()
                                     + ", progress=" + ((RegularPart) part).getAssemblingProgress()
-                                    + ", occupied=" + driver.occupied);
+                                    + ", occupied=" + driver.isOccupied());
                     helper.assertTrue(Math.abs(molang.globalGet("steering") + 0.6) < 0.02
                                     && Math.abs(molang.localGet("steering") + 0.6) < 0.02,
                             "Signed steering must reach the local and global MoLang queries");
@@ -475,8 +475,8 @@ public final class CarControlFeedbackGameTest {
     /**
      * 座位读数：{@code occupied} 为 1/0，空座是合法的零读数而不是缺样本。
      * <p>
-     * 这里固定的是映射与「零 / 缺样本」的区别。占用位的写入与跨端同步走既有座位路径（登入、换座、
-     * 下车由座位用例覆盖），不在本用例里重复：独立零件没有代理实体，装不了乘员。
+     * 这里固定的是空座的「零 / 缺样本」区别。占用位的写入与跨端同步走座位登入、换座和下车路径，
+     * 由座位 GameTest 覆盖；独立零件没有代理实体，不在本用例里伪造乘员身份。
      */
     @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
     public static void seatOccupiedReadsBoardingState(GameTestHelper helper) {
@@ -486,12 +486,6 @@ public final class CarControlFeedbackGameTest {
         if (seat == null) return;
         helper.assertTrue(seat.hasPresentationValue("occupied") && seat.getPresentationValue("occupied") == 0.0,
                 "空座应读到 0，且仍是有效读数");
-        seat.occupied = true;
-        helper.assertTrue(seat.getPresentationValue("occupied") == 1.0,
-                "占用时应读出 1；实际 " + seat.getPresentationValue("occupied"));
-        seat.occupied = false;
-        helper.assertTrue(seat.getPresentationValue("occupied") == 0.0,
-                "下车后应回到 0；实际 " + seat.getPresentationValue("occupied"));
         seatPart.discardUnattached();
         helper.succeed();
     }

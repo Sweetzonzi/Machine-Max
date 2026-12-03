@@ -52,10 +52,9 @@ public final class SeatLoaderCandidateGameTest {
 
             helper.assertTrue(seat.loaderCandidate() == null, "空座位没有装填候选");
 
-            // 只有 occupied 标记不算候选：那会凭空造出一个倍率 1.0 的装填手
-            seat.occupied = true;
-            helper.assertTrue(seat.loaderCandidate() == null, "occupied 不能代替候选身份");
-            seat.occupied = false;
+            // 空座状态与装填候选身份是两条独立判据；没有乘员实体就没有候选。
+            helper.assertTrue(!seat.isOccupied() && seat.loaderCandidate() == null,
+                    "没有乘员时既不是占用座位，也不能产生装填候选");
 
             operator = new ArmorStand(EntityType.ARMOR_STAND, helper.getLevel());
             helper.getLevel().addFreshEntity(operator);

@@ -1981,7 +1981,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      */
     public boolean hasOccupiedSeats() {
         for (AbstractSubsystem subsystem : subSystemController.getAllSubsystems()) {
-            if (subsystem instanceof SeatSubsystem seat && seat.occupied) return true;
+            if (subsystem instanceof SeatSubsystem seat && seat.isOccupied()) return true;
         }
         return false;
     }
@@ -1990,7 +1990,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 获取载具上所有未被占用的座位，顺序同 {@link #getAllSeats()}。
      */
     public List<SeatSubsystem> getEmptySeats() {
-        return getAllSeats().stream().filter(seat -> !seat.occupied).toList();
+        return getAllSeats().stream().filter(seat -> !seat.isOccupied()).toList();
     }
 
     /**
@@ -1999,7 +1999,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     @Nullable
     public SeatSubsystem getFirstEmptySeat() {
         for (SeatSubsystem seat : getAllSeats()) {
-            if (!seat.occupied) return seat;
+            if (!seat.isOccupied()) return seat;
         }
         return null;
     }

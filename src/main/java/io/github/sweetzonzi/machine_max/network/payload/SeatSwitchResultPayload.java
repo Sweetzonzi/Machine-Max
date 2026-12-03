@@ -9,7 +9,6 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.seat.SeatSwitchFeedback;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.seat.SeatSwitchReason;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -25,14 +24,12 @@ import org.jetbrains.annotations.Nullable;
 /**
  * 换座结果（服务端→客户端），纯状态包。
  *
- * <p>只写 {@code passenger}/{@code occupied}/{@code controllingSubsystem} 与活动控制组，
+ * <p>只传结果反馈、目标座位和活动控制组。乘员身份与座位映射由座位同步字段派生，
  * 不调 {@code interactBox.interact}、{@code setPassenger}、{@code removePassenger}——
  * 那些路径会重采样上车点、{@code stopRiding}、给本地玩家加一次冲量。这些字段也没有原版包承载：
  * {@code ClientboundSetPassengersPacket} 只带骑乘关系，而同一子零件换座时 {@code getVehicle()} 根本不变。</p>
  *
- * <p>成功时广播给维度内所有玩家：{@code controllingSubsystem} 每个客户端各一份，
- * {@code MMPartEntity.getPassengerAttachmentPoint} 在每个客户端都读它，漏掉哪一份，
- * 那边的乘客就被摆到实体原点。失败只回发起者。</p>
+ * <p>成功时广播给维度内所有玩家，用于反馈、活动控制组和本地跨子零件骑乘对齐。失败只回发起者。</p>
  *
  * @param passengerEntityId 换座的乘客实体 id
  * @param subPartId         目标座位所在子零件的全局 ID
@@ -79,7 +76,7 @@ public record SeatSwitchResultPayload(int passengerEntityId, int subPartId, int 
     /**
      * 客户端主线程：把结果落到本地状态。
      *
-     * <p>顺序按依赖走：先定位乘客与目标座位，再清旧座位的本地字段、写新座位，
+     * <p>先定位目标座位并应用活动控制组；本地跨子零件骑乘对齐再解析乘客实体，
      * 最后（仅本地玩家、仅跨子零件时）主动对齐骑乘关系——服务端 {@code startRiding} 触发的
      * 原版 riders 包要下一 tick 才发，广播包会先到；客户端自己对齐后，原版包到达时重建列表是幂等的。</p>
      */
@@ -104,26 +101,20 @@ public record SeatSwitchResultPayload(int passengerEntityId, int subPartId, int 
                 // 目标座位还没在本地建好：它之后构造时走预设路径，活动组自然等于服务端刚写入的值
                 return;
             }
+            target.applyControlGroupIndex(payload.controlGroup());
+
+            if (!localPassenger) return;
             Entity entity = level.getEntity(payload.passengerEntityId());
             if (!(entity instanceof LivingEntity passenger)) return;
 
             SubPart targetSubPart = target.getSubPart();
             if (targetSubPart == null || targetSubPart.getEntity() == null) return;
 
-            // 旧座位：客户端字段只用于显示，权威值仍在服务端（occupied 由同步值纠正）
-            if (((IEntityMixin) passenger).machine_Max$getControllingSubsystem() instanceof SeatSubsystem previous
-                    && previous != target) {
-                previous.clientClearSeat();
+            if (passenger.getVehicle() != targetSubPart.getEntity()) {
+                // 跨子零件：主动对齐，不等原版 riders 包；客户端 stopRiding 不触发下车搜索，也没有冲量
+                passenger.startRiding(targetSubPart.getEntity(), true);
             }
-            target.clientAttachSeat(passenger, payload.controlGroup());
-
-            if (localPassenger) {
-                if (passenger.getVehicle() != targetSubPart.getEntity()) {
-                    // 跨子零件：主动对齐，不等原版 riders 包；客户端 stopRiding 不触发下车搜索，也没有冲量
-                    passenger.startRiding(targetSubPart.getEntity(), true);
-                }
-                local.displayClientMessage(SeatSwitchClient.successMessage(target), true);
-            }
+            local.displayClientMessage(SeatSwitchClient.successMessage(target), true);
             // 其他玩家的骑乘关系交给原版 riders 包：提前 startRiding 反而可能与它打架
         });
     }

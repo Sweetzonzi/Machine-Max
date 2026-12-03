@@ -20,10 +20,12 @@ import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
+import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.NotNull;
@@ -41,21 +43,24 @@ import java.util.UUID;
 public class SeatSubsystem extends AbstractControllableSubsystem implements IHudHost {
     public final SeatSubsystemAttr attr;
     public boolean disableVanillaActions;
+    /** 服务端维护的乘员实例；客户端始终通过 passenger id 解析，不把它当作同步事实。 */
     public LivingEntity passenger;
-    /**
-     * 座位是否已被占用。服务端是权威端，客户端靠同步值跟随；座位图与换座目标筛选都读它，
-     * 不读 {@link #passenger}（后者只有服务端有值）。
-     */
-    public boolean occupied;
+    /** 客户端解析出的当前乘员，仅供本座位在关系变化时解绑。 */
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private LivingEntity clientBoundPassenger;
+    /** 客户端暂未追踪到该实体时的重试 id；-1 表示无需重试。 */
+    @Getter(AccessLevel.NONE)
+    private int unresolvedClientPassengerId = -1;
 
-    /** 占用状态的同步值：变化极少，每 tick 的脏数据推送即可覆盖 */
-    private static final EntityDataAccessor<Boolean> DATA_OCCUPIED_ID =
-            SynchedEntityData.defineId(SeatSubsystem.class, EntityDataSerializers.BOOLEAN);
+    /** 乘员实体 id；空座为 -1，复用原占用字段的访问器位置以保持后续字段编号不变。 */
+    private static final EntityDataAccessor<Integer> DATA_PASSENGER_ID =
+            SynchedEntityData.defineId(SeatSubsystem.class, EntityDataSerializers.INT);
 
     /**
      * 装填候选的人物 UUID（同步）。空值表示本座位此刻没有候选。<br>
      * 客户端不能读 {@link #passenger}（它只有服务端有值），因此候选身份必须随同步值下发；
-     * 只有 {@link #occupied} 也无法推出"有一个倍率 1.0 的装填手"。
+     * 只有乘员 id 也无法推出"有一个倍率 1.0 的装填手"。
      */
     private static final EntityDataAccessor<Optional<UUID>> DATA_LOADER_ID =
             SynchedEntityData.defineId(SeatSubsystem.class, EntityDataSerializers.OPTIONAL_UUID);
@@ -115,6 +120,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     @Override
     public void onDetach() {
         super.onDetach();
+        clearClientPassengerBinding();
         removePassenger();
     }
 
@@ -129,7 +135,10 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     @Override
     public void onTick() {
         super.onTick();
-        if (passenger != null && this.getOwner().getSubPart() instanceof SubPart part) {
+        if (getLevel().isClientSide()) {
+            tickClientPassengerBinding();
+            resetSignalOutputs();
+        } else if (passenger != null && this.getOwner().getSubPart() instanceof SubPart part) {
             if (passenger.isRemoved() || passenger.isDeadOrDying()) {
                 removePassenger();
             } else if (part.entity != null && passenger.getVehicle() != part.entity) {
@@ -144,14 +153,14 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         } else resetSignalOutputs();
         // 乘员计数是状态型输出：结构变化清空信号槽后由本 tick 补回，不依赖上下车边沿。
         for (String channel : attr.passengerNumSignalTargets.keySet()) {
-            sendSignalToAllTargets(channel, occupied ? 1f : 0f);
+            sendSignalToAllTargets(channel, isOccupied() ? 1f : 0f);
         }
         // 装填候选是人员条件的权威采样：上下座与个人能力变化都不触发结构变化，只能逐轮采样
         publishLoaderCandidate();
     }
 
     /**
-     * 空座且完好时才算「可交互」。{@code occupied} 与 {@link #isActive()} 都是两端同步值：
+     * 空座且完好时才算「可交互」。乘员 id 派生的占用值与 {@link #isActive()} 都是两端同步值：
      * 客户端据此决定要不要亮门与座椅的提示，服务端据此挡下拿着过期状态的点击请求。
      * <p>
      * 一扇门通往多个座位的交互区在试到被占的座位时会继续试下一个，本方法只负责预报——
@@ -159,23 +168,24 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
      */
     @Override
     public boolean isInteractable() {
-        return !occupied && isActive();
+        return !isOccupied() && isActive();
     }
 
     @Override
     public SignalResult onInteract(LivingEntity entity) {
         SignalResult result = super.onInteract(entity);
-        if (!occupied && isActive()) {
+        if (getLevel().isClientSide()) return SignalResult.PASS;
+        if (!isOccupied() && isActive()) {
             setPassenger(entity);
             return SignalResult.CONSUME;
         }
-        return occupied ? SignalResult.FAIL : result;
+        return isOccupied() ? SignalResult.FAIL : result;
     }
 
     @Override
     protected void defineSynchedData(SynchedEntityData.@NotNull Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(DATA_OCCUPIED_ID, false);
+        builder.define(DATA_PASSENGER_ID, -1);
         builder.define(DATA_LOADER_ID, Optional.empty());
         builder.define(DATA_LOADER_USABLE_ID, false);
         builder.define(DATA_LOADER_MULTIPLIER_ID, (float) CrewReloadAttachment.DEFAULT_MULTIPLIER);
@@ -255,21 +265,105 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     @Override
     public void onSyncedDataUpdated(@NotNull EntityDataAccessor<?> accessor) {
         super.onSyncedDataUpdated(accessor);
-        if (accessor == DATA_OCCUPIED_ID) this.occupied = synchedData.get(DATA_OCCUPIED_ID);
+        if (accessor == DATA_PASSENGER_ID && getLevel().isClientSide()) {
+            refreshClientPassengerBinding();
+        }
     }
 
-    /** 占用状态的唯一写入口：服务端同时更新同步值，客户端只跟随本地字段 */
-    private void setOccupied(boolean value) {
-        this.occupied = value;
-        if (!getLevel().isClientSide()) synchedData.set(DATA_OCCUPIED_ID, value);
+    /** 客户端：检查已绑定实体是否离开 Level，并重试尚未解析的乘员 id。 */
+    private void tickClientPassengerBinding() {
+        int passengerId = getPassengerId();
+        if (clientBoundPassenger != null
+                && (clientBoundPassenger.getId() != passengerId
+                || getLevel().getEntity(clientBoundPassenger.getId()) != clientBoundPassenger)) {
+            int departedId = clientBoundPassenger.getId();
+            releaseClientPassengerBinding(clientBoundPassenger);
+            if (passengerId == departedId) unresolvedClientPassengerId = passengerId;
+        }
+
+        if (unresolvedClientPassengerId != passengerId) {
+            unresolvedClientPassengerId = -1;
+        } else if (passengerId >= 0) {
+            tryBindClientPassenger(passengerId);
+        }
+    }
+
+    /** 客户端：同步 id 变化时先放下旧映射，再立即解析新 id。 */
+    private void refreshClientPassengerBinding() {
+        int passengerId = getPassengerId();
+        if (clientBoundPassenger != null && clientBoundPassenger.getId() != passengerId) {
+            releaseClientPassengerBinding(clientBoundPassenger);
+        }
+        unresolvedClientPassengerId = -1;
+        if (passengerId >= 0) tryBindClientPassenger(passengerId);
+    }
+
+    private void tryBindClientPassenger(int passengerId) {
+        Entity entity = getLevel().getEntity(passengerId);
+        if (!(entity instanceof LivingEntity livingEntity)) {
+            unresolvedClientPassengerId = passengerId;
+            return;
+        }
+
+        if (!(livingEntity instanceof IEntityMixin mixin)) {
+            unresolvedClientPassengerId = passengerId;
+            return;
+        }
+        if (mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem previous && previous != this) {
+            previous.releaseClientPassengerBinding(livingEntity);
+        }
+        mixin.machine_Max$setControllingSubsystem(this);
+        clientBoundPassenger = livingEntity;
+        unresolvedClientPassengerId = -1;
+        setExtraMass((float) MassUtil.getEntityMass(livingEntity));
+    }
+
+    /** 只释放本座位实际绑定的实体，避免旧座位清除已经转交给新座位的关系。 */
+    private void releaseClientPassengerBinding(@NotNull LivingEntity boundPassenger) {
+        if (boundPassenger instanceof IEntityMixin mixin
+                && mixin.machine_Max$getControllingSubsystem() == this) {
+            mixin.machine_Max$setControllingSubsystem(null);
+        }
+        if (clientBoundPassenger == boundPassenger) {
+            clientBoundPassenger = null;
+            setExtraMass(0f);
+        }
+    }
+
+    private void clearClientPassengerBinding() {
+        if (clientBoundPassenger != null) releaseClientPassengerBinding(clientBoundPassenger);
+        unresolvedClientPassengerId = -1;
+    }
+
+    /**
+     * 取座位同步的乘员实体 id。
+     *
+     * @return 所属 Level 内的乘员实体 id；空座为 {@code -1}
+     */
+    public int getPassengerId() {
+        return synchedData.get(DATA_PASSENGER_ID);
+    }
+
+    /**
+     * 占用由乘员 id 派生，客户端实体是否已经追踪到不影响这个判定。
+     *
+     * @return 乘员 id 非负时为 {@code true}
+     */
+    public boolean isOccupied() {
+        return getPassengerId() >= 0;
+    }
+
+    /** 服务端唯一写入口：同步乘员 id；客户端不接受本地写入。 */
+    private void setPassengerId(int passengerId) {
+        if (!getLevel().isClientSide()) synchedData.set(DATA_PASSENGER_ID, Math.max(-1, passengerId));
     }
 
     /**
      * 公开占用读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
      * <p>
-     * 字段 {@code occupied} 表示座位上有没有人：{@code 1} 已占用、{@code 0} 空座。读的是两端的同一份
-     * 占用状态（服务端权威、客户端随同步值跟随），不是 {@link #passenger}——后者只有服务端有值，
-     * 客户端读它会把所有座位都当成空位。空座是合法的零读数，{@code has_subsystem_value} 仍为真。
+     * 乘员 id 派生的占用状态表示座位上有没有人：{@code 1} 已占用、{@code 0} 空座。读的是两端的同一份
+     * 同步值，不是 {@link #passenger}——后者只有服务端有值。空座是合法的零读数，
+     * {@code has_subsystem_value} 仍为真。
      * <p>
      * <b>调用线程：</b>主线程或物理线程，只读本端占用位。
      *
@@ -278,28 +372,33 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
      */
     @Override
     protected double readPresentationValue(String field) {
-        if ("occupied".equals(field)) return occupied ? 1.0 : 0.0;
+        if ("occupied".equals(field)) return isOccupied() ? 1.0 : 0.0;
         return super.readPresentationValue(field);
     }
 
-    /** 主线程：从本端当前乘员实体读取名称，实体引用暂缺时返回空文本。 */
+    /** 主线程：服务端优先读乘员引用，客户端按本端 Level 的乘员 id 解析；未追踪时返回空文本。 */
     public String getOccupantName() {
-        return occupied && passenger != null ? passenger.getName().getString() : "";
+        if (!isOccupied()) return "";
+        if (!getLevel().isClientSide() && passenger != null) {
+            return passenger.getName().getString();
+        }
+        Entity entity = getLevel().getEntity(getPassengerId());
+        return entity instanceof LivingEntity living ? living.getName().getString() : "";
     }
 
     /**
      * 本座位此刻能否被换入：座位与宿主都还在、宿主已有代理实体、且未被占用。
-     * <p>只读 {@link #occupied}（服务端维护并同步，两端语义一致）；{@link #passenger} 只有服务端有值，
-     * 客户端读它会把所有座位当成空位。</p>
+     * <p>只读乘员 id 派生的占用值；{@link #passenger} 只有服务端有值，客户端不从它判断占用。</p>
      */
     public boolean isAvailable() {
         return isActive() && !isDestroyed()
                 && !getSubPart().isDestroyed()
                 && getSubPart().getEntity() != null
-                && !occupied;
+                && !isOccupied();
     }
 
     public void setPassenger(LivingEntity passenger) {
+        if (getLevel().isClientSide()) return;
         if (owner.getSubPart() != null && owner.getSubPart().entity != null) {
             updateBoardingOffset(passenger);
             if (((IEntityMixin) passenger).machine_Max$getControllingSubsystem() instanceof SeatSubsystem seat) {
@@ -311,9 +410,9 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
             if (!getOwner().getLevel().isClientSide) {
                 passenger.startRiding(owner.getSubPart().entity, true);
             }
-            setOccupied(true);
             clearInputSignals();
             this.passenger = passenger;
+            setPassengerId(passenger.getId());
             ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(this);
             // 上报乘客体重作为额外质量
             setExtraMass((float) MassUtil.getEntityMass(passenger));
@@ -342,9 +441,10 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
      * 也不调用 {@code startRiding}——同子零件路径不需要挂载，跨子零件路径由调用方先挂载成功。
      */
     public void attachForSwitch(LivingEntity passenger) {
-        setOccupied(true);
+        if (getLevel().isClientSide()) return;
         clearInputSignals();
         this.passenger = passenger;
+        setPassengerId(passenger.getId());
         ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(this);
         setExtraMass((float) MassUtil.getEntityMass(passenger));
         getOwner().getSubPart().getPart().assembly.activatePhysics();
@@ -354,23 +454,22 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         resetControlGroupToPreset();
     }
 
-    /** 客户端的旧座位清理：只改本地显示字段，骑乘关系由原版包负责 */
-    public void clientClearSeat() {
-        this.passenger = null;
-        setOccupied(false);
-        setExtraMass(0f);
-    }
-
     /**
-     * 客户端的新座位接管。{@code controlGroup} 直接照抄结果包里的值，
-     * 不重查预设——两端各自查表得到的相等依赖两个注册表都加载成功且内容包一致。
+     * 客户端离座预测：只处理本地骑乘、冲量和输入，不改同步乘员 id 或座位绑定映射。
+     * 服务端下发的 {@code -1} 才会清理派生控制关系。
+     *
+     * @param passenger 本端执行离座预测的乘员
      */
-    public void clientAttachSeat(LivingEntity passenger, int controlGroup) {
-        setOccupied(true);
-        this.passenger = passenger;
-        ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(this);
-        setExtraMass((float) MassUtil.getEntityMass(passenger));
-        applyControlGroupIndex(controlGroup);
+    public void clientPredictLeave(LivingEntity passenger) {
+        if (!getLevel().isClientSide()) return;
+        clearInputSignals();
+        SubPart host = getSubPart();
+        var mount = host == null ? null : host.getEntity();
+        if (mount == null || passenger.getVehicle() != mount) return;
+        passenger.stopRiding();
+        if (!host.isRemoved() && passenger.getVehicle() != mount && passenger instanceof Player) {
+            CollisionManager.addImpulse(passenger, SparkMathKt.toVec3(host.getLinearVelocity().add(0, 1, 0).mult(0.05f)));
+        }
     }
 
     /** 把活动子组写成给定索引；越界也照写，语义与服务端一致（{@code getActiveGroup()} 返回 null 退化为 base） */
@@ -439,8 +538,8 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
 
     /** 座位侧的状态清理：乘客、占用、额外质量、乘客计数信号与输入信号 */
     private void clearSeatState() {
+        setPassengerId(-1);
         passenger = null;
-        setOccupied(false);
         // 乘客离去，清除额外质量
         setExtraMass(0f);
         resetSignalOutputs();
