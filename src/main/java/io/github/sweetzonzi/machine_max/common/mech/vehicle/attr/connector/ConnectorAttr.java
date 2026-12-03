@@ -47,7 +47,7 @@ public class ConnectorAttr {
         this.signalTranslations = signalTranslations;
         this.signalTargets = signalTargets;
         this.internal = internal;
-        this.attr = getEffectiveAttr();
+        this.attr = resolveEffectiveAttr();
     }
 
     /**
@@ -162,12 +162,12 @@ public class ConnectorAttr {
         return getEffectiveAttr().type().equalsIgnoreCase("simple");
     }
 
-    /**
-     * 获取有效的连接点属性，合并基础属性和覆写属性
-     *
-     * @return 合并后的连接点属性
-     */
+    /** Returns the effective connector definition bound during construction. */
     public ConnectorStaticAttr getEffectiveAttr() {
+        return attr;
+    }
+
+    private ConnectorStaticAttr resolveEffectiveAttr() {
         ConnectorStaticAttr baseAttr = getStaticAttr();
         if (overwrite == null) {
             return baseAttr;

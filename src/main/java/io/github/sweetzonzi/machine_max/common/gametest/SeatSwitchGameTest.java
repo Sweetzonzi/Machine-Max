@@ -4,6 +4,7 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
@@ -153,6 +154,23 @@ public final class SeatSwitchGameTest {
                 .orElseThrow(() -> new IllegalStateException("内容包里没有恰好带一个座椅子系统的普通部件"));
     }
 
+    private static Selection seatPartWithPreset() {
+        return PartDefinitions.regular(false).values().stream()
+                .flatMap(type -> type.variants.entrySet().stream()
+                        .filter(entry -> {
+                            List<SeatSubsystemAttr> seats = entry.getValue().subParts.values().stream()
+                                    .flatMap(sub -> sub.getSubsystems().values().stream())
+                                    .filter(SeatSubsystemAttr.class::isInstance)
+                                    .map(SeatSubsystemAttr.class::cast)
+                                    .toList();
+                            return seats.size() == 1 && !seats.getFirst().controlGroupPreset
+                                    .equals(AbstractSubsystemAttr.NO_CONTROL_GROUP_PRESET);
+                        })
+                        .map(entry -> new Selection(type, entry.getKey())))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("内容包里没有恰好带一个预设座椅子系统的普通部件"));
+    }
+
     /** 期望的座次：部件 UUID 升序 → 子零件声明序 → 子系统声明序。 */
     private static List<SeatSubsystem> expectedSeatOrder(VehicleCore vehicle) {
         List<UUID> partIds = new ArrayList<>(vehicle.partMap.keySet());
@@ -198,7 +216,7 @@ public final class SeatSwitchGameTest {
 
     @GameTest(template = "part_foundation", batch = "mmSeatSwitch", timeoutTicks = 100)
     public static void controlGroupResetIsIdempotent(GameTestHelper helper) {
-        Selection selected = seatPart();
+        Selection selected = seatPartWithPreset();
         Level level = helper.getLevel();
         RegularPart part = PartFactory.createRegular(selected.type(), selected.variant(), level);
         VehicleCore vehicle = null;
@@ -221,6 +239,22 @@ public final class SeatSwitchGameTest {
             }
             helper.assertTrue(first == expected,
                     "复位值取该座位预设的默认活动组，没有预设时为 -1");
+
+            if (!presetId.equals(AbstractSubsystemAttr.NO_CONTROL_GROUP_PRESET)) {
+                ControlGroupSet originalPreset = MMDynamicRes.CONTROL_GROUP_PRESETS.get(presetId);
+                if (originalPreset != null) {
+                    ControlGroupSet replacement = new ControlGroupSet(
+                            new ControlGroup("replacement", null, List.of()), List.of(), List.of(), -1);
+                    MMDynamicRes.CONTROL_GROUP_PRESETS.put(presetId, replacement);
+                    try {
+                        seat.restoreControlGroupPreset();
+                        helper.assertTrue(seat.getControlGroupSet().baseGroup == originalPreset.baseGroup,
+                                "注册表替换后，现存座位仍从构造时绑定的预设恢复");
+                    } finally {
+                        MMDynamicRes.CONTROL_GROUP_PRESETS.put(presetId, originalPreset);
+                    }
+                }
+            }
             helper.succeed();
         } finally {
             if (vehicle != null) vehicle.onRemoveFromLevel();

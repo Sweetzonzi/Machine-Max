@@ -14,7 +14,6 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
-import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 import lombok.Getter;
@@ -38,6 +37,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 abstract public class AbstractControllableSubsystem extends BasicSubsystem {
+    /** 内容包预设的构造期绑定；注册表重载不得改变现存子系统的恢复目标。 */
+    @Nullable
+    protected final ControlGroupSet boundControlGroupPreset;
     @Getter
     protected ControlGroupSet controlGroupSet = ControlGroupSet.EMPTY;
     /** 主线程记录当前实体视点，-1 表示座椅虚拟视点；失效后释放全部控制组输出。 */
@@ -59,7 +61,13 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
 
 
     protected AbstractControllableSubsystem(ISubsystemHost owner, String name, BasicSubsystemDynamicAttr attr) {
+        this(owner, name, attr, null);
+    }
+
+    protected AbstractControllableSubsystem(ISubsystemHost owner, String name, BasicSubsystemDynamicAttr attr,
+                                            @Nullable ControlGroupSet boundControlGroupPreset) {
         super(owner, name, attr);
+        this.boundControlGroupPreset = boundControlGroupPreset;
     }
 
     /** 主线程检查正在输出的实体视点是否有效，防止失效设备保留高频道信号。 */
@@ -389,7 +397,6 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     @Override
     public void onAttach() {
         super.onAttach();
-        // 暂不允许自定义控制组，每次从注册表读取预设
         restoreControlGroupPreset();
         resolveCameras();
         resolveWeaponControllers();
@@ -675,7 +682,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     public void restoreControlGroupPreset() {
         ResourceLocation rl = this.attr.getControlGroupPresetRl();
         if (!rl.equals(AbstractSubsystemAttr.NO_CONTROL_GROUP_PRESET)) {
-            ControlGroupSet preset = MMDynamicRes.CONTROL_GROUP_PRESETS.get(rl);
+            ControlGroupSet preset = boundControlGroupPreset;
             if (preset != null) {
                 setControlGroupSet(new ControlGroupSet(preset.baseGroup, preset.groups, preset.getGuiActions(), preset.getActiveIndex()));
             }
@@ -704,7 +711,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         int target = -1;
         ResourceLocation rl = this.attr.getControlGroupPresetRl();
         if (!rl.equals(AbstractSubsystemAttr.NO_CONTROL_GROUP_PRESET)) {
-            ControlGroupSet preset = MMDynamicRes.CONTROL_GROUP_PRESETS.get(rl);
+            ControlGroupSet preset = boundControlGroupPreset;
             if (preset != null) target = preset.getActiveIndex();
             else MachineMax.LOGGER.debug("控制组预设 {} 未找到，活动组复位为 -1", rl);
         }

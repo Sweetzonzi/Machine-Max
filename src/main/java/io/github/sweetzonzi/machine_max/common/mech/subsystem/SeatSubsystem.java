@@ -86,22 +86,24 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     private final List<String> acceptedChannels;
 
     public SeatSubsystem(ISubsystemHost owner, String name, SeatSubsystemAttr attr) {
-        super(owner, name, attr);
+        super(owner, name, attr, resolveControlGroupPreset(attr));
         this.attr = attr;
         this.acceptedChannels = mergeAcceptedChannels(
                 attr.staticAttribute.getAcceptedChannels(), attr.getInteractInputs(), attr.getLoaderDiscoveryInputs());
         // 从动态属性加载摄像机发现目标
         this.cameraDiscoveryTargets = attr.getCameraDiscoveryTargets();
-        //从动态属性加载控制组预设
-        if (!attr.controlGroupPreset.equals(AbstractSubsystemAttr.NO_CONTROL_GROUP_PRESET)) {
-            ControlGroupSet preset = MMDynamicRes.CONTROL_GROUP_PRESETS.get(attr.controlGroupPreset);
-            if (preset != null) {
-                setControlGroupSet(preset);
-            } else {
-                MachineMax.LOGGER.warn("控制组预设 {} 未找到，使用空控制组", attr.controlGroupPreset);
-            }
-        }
+        if (boundControlGroupPreset != null) setControlGroupSet(boundControlGroupPreset);
         this.disableVanillaActions = !this.attr.isAllowUseItems();
+    }
+
+    @Nullable
+    private static ControlGroupSet resolveControlGroupPreset(SeatSubsystemAttr attr) {
+        if (attr.controlGroupPreset.equals(AbstractSubsystemAttr.NO_CONTROL_GROUP_PRESET)) return null;
+        ControlGroupSet preset = MMDynamicRes.CONTROL_GROUP_PRESETS.get(attr.controlGroupPreset);
+        if (preset == null) {
+            MachineMax.LOGGER.warn("控制组预设 {} 未找到，使用空控制组", attr.controlGroupPreset);
+        }
+        return preset;
     }
 
     /**

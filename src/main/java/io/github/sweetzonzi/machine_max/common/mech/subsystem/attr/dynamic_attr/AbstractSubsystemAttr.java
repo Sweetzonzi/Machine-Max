@@ -13,6 +13,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.connector.ConnectorAttr;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
+import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
 
@@ -21,6 +22,9 @@ import java.util.Map;
 
 @Getter
 abstract public class AbstractSubsystemAttr {
+    @Getter(AccessLevel.NONE)
+    private volatile AbstractSubsystemStaticAttr cachedStaticAttr;
+
     public final ResourceLocation modelName;//注册的子系统型号
 
     protected AbstractSubsystemAttr(ResourceLocation modelName) {
@@ -83,6 +87,9 @@ abstract public class AbstractSubsystemAttr {
      * @throws PackContentException 型号不存在，或型号的类型与安装属性不同
      */
     protected AbstractSubsystemStaticAttr getStaticAttr() {
+        AbstractSubsystemStaticAttr cached = cachedStaticAttr;
+        if (cached != null) return cached;
+
         var definition = getModelName();
         var staticAttr = MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.get(definition);
         if (staticAttr == null)
@@ -95,6 +102,7 @@ abstract public class AbstractSubsystemAttr {
         if (!expected.equals(actual)) throw new PackContentException(
                 MMLanguageRegistry.ERROR_SUBSYSTEM_DEFINITION_TYPE_MISMATCH.component(
                         definition.toString(), expected.toString(), actual.toString()));
+        cachedStaticAttr = staticAttr;
         return staticAttr;
     }
 
