@@ -156,7 +156,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 读取物理快照中的刚体包围盒，供载具级实体渲染与剔除使用。
+     * 读取物理快照中的世界空间刚体包围盒，供载具包络等物理查询使用。
      *
      * @return 当前快照的世界空间包围盒；物理快照尚未生成时返回 null
      */
@@ -175,6 +175,69 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     //渲染与交互
+    /** 客户端 tick 缓存的世界剔除盒，覆盖整个帧内插值区间。 */
+    @Nullable
+    @Getter(AccessLevel.NONE)
+    private AABB renderBoundingBox;
+
+    /** 读取剔除盒，不重算或分配；缓存尚未就绪时返回 null。 */
+    @Nullable
+    public AABB getRenderBoundingBox() {
+        return renderBoundingBox;
+    }
+
+    /** 呈现区间换样时废弃旧盒，等待本 tick 的物理快照采集完毕后重新发布。 */
+    @Override
+    protected void onPresentationPoseAdvanced() {
+        renderBoundingBox = null;
+        super.onPresentationPoseAdvanced();
+    }
+
+    /** 从客户端的物理快照计算整个呈现区间的保守包络，保留半格装饰余量。 */
+    @Nullable
+    private AABB buildRenderBoundingBox() {
+        if (!body.isInWorld()) return null;
+        var state = PhysicsBodyExtensionKt.stateOf(body);
+        BoundingBox bounds = state.getCachedBoundingBox();
+        if (bounds == null) return null;
+
+        Transform sampled = state.getTransform();
+        Transform start = oldTransform;
+        Transform end = transform;
+        Vector3f origin = sampled.getTranslation();
+        Vector3f from = start.getTranslation();
+        Vector3f to = end.getTranslation();
+        Vector3f center = bounds.getCenter(null);
+        double ex = bounds.getXExtent();
+        double ey = bounds.getYExtent();
+        double ez = bounds.getZExtent();
+
+        // 快照通常对应呈现右端。若物理掉步，连同快照到右端的转动一起计入余量。
+        double chord = Math.min(1.0, rotationChord(sampled.getRotation(), end.getRotation())
+                + rotationChord(end.getRotation(), start.getRotation()));
+        double rx = Math.abs((double) center.x - origin.x) + ex;
+        double ry = Math.abs((double) center.y - origin.y) + ey;
+        double rz = Math.abs((double) center.z - origin.z) + ez;
+        double margin = 0.5 + 2.0 * Math.sqrt(rx * rx + ry * ry + rz * rz) * chord;
+
+        // 平移是线性插值。逐轴取两个端点相对快照的偏移，比按全程距离等量外扩更紧。
+        double minX = center.x - ex - margin + Math.min(0.0, (double) Math.min(from.x, to.x) - origin.x);
+        double minY = center.y - ey - margin + Math.min(0.0, (double) Math.min(from.y, to.y) - origin.y);
+        double minZ = center.z - ez - margin + Math.min(0.0, (double) Math.min(from.z, to.z) - origin.z);
+        double maxX = center.x + ex + margin + Math.max(0.0, (double) Math.max(from.x, to.x) - origin.x);
+        double maxY = center.y + ey + margin + Math.max(0.0, (double) Math.max(from.y, to.y) - origin.y);
+        double maxZ = center.z + ez + margin + Math.max(0.0, (double) Math.max(from.z, to.z) - origin.z);
+        if (!Double.isFinite(minX) || !Double.isFinite(minY) || !Double.isFinite(minZ)
+                || !Double.isFinite(maxX) || !Double.isFinite(maxY) || !Double.isFinite(maxZ)) return null;
+        return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    /** 最短旋转的半角正弦；乘以包络半径的两倍即该旋转造成的最大弦长。 */
+    private static double rotationChord(Quaternion a, Quaternion b) {
+        double dot = MyQuaternion.dot(a, b);
+        return Math.sqrt(Math.max(0.0, 1.0 - dot * dot));
+    }
+
     /** 所属履带（可空）。装配接线写入；销毁 / 摩擦 / 伤害三条路径共用这一个查询入口。 */
     @Nullable
     public volatile TrackLink trackLink;
@@ -615,11 +678,16 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         if (interactBoxes != null) interactBoxes.updatePose();
     }
 
+    /** 结算主线程状态；客户端在 Spark 采集物理快照后更新渲染剔除盒。 */
     @Override
     public void postTick() {
         // 父类在本次主线程 tick 发送脏字段，先将已完成的物理步结果写入同步表。
-        if (!level.isClientSide() && !isRemoved) {
-            getSyncedData().set(WHEEL_SUPPORTED_ID, isWheelSupported());
+        if (!isRemoved) {
+            if (level.isClientSide()) {
+                if (part.assembly instanceof VehicleCore) renderBoundingBox = buildRenderBoundingBox();
+            } else {
+                getSyncedData().set(WHEEL_SUPPORTED_ID, isWheelSupported());
+            }
         }
         super.postTick();
         for (AbstractConnector connector : this.connectors.values()) connector.mcTick();

@@ -7,10 +7,11 @@ import io.github.sweetzonzi.machine_max.client.MMClientConfig;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Brightness;
 
-/** 近景实体与远景代理共用的零件着色和纹理绘制。 */
+/** 世界主画面与阴影共用的零件模型绘制。 */
 final class PartModelRenderer {
     private static final int FADE_TICKS = 20;
 
@@ -54,5 +55,16 @@ final class PartModelRenderer {
         }
         PartWearRenderer.render(subPart.part, bones, pose, partialTick, poseStack, bufferSource,
                 light, overlay, color, translucent);
+    }
+
+    /** 使用原模型的纹理镂空提交阴影几何，不提交发光、磨损或受击叠层。 */
+    static void renderShadow(SubPart subPart, ModelPose pose, int light, PoseStack poseStack,
+                             MultiBufferSource bufferSource, float partialTick) {
+        var texture = subPart.part.getModelController().getTextureLocation();
+        var consumer = bufferSource.getBuffer(RenderType.entityCutout(texture));
+        for (var bone : subPart.getBones().values()) {
+            ModelRenderHelperKt.render(bone, pose, poseStack, consumer,
+                    light, OverlayTexture.NO_OVERLAY, -1, partialTick, false);
+        }
     }
 }

@@ -11,7 +11,7 @@
 
 | 项目                                                                       | 版本            | 用途                   |
 | ------------------------------------------------------------------------ | ------------- | -------------------- |
-| [Spark-Core](https://github.com/SolarMoonQAQ/Spark-Core)                 | 1.0.1044      | Bullet 物理引擎封装、实体注册框架 |
+| [Spark-Core](https://github.com/SolarMoonQAQ/Spark-Core)                 | 1.0.1046      | Bullet 物理引擎封装、实体注册框架、世界阴影事件 |
 | [BallisticsFramework](https://github.com/Sweetzonzi/BallisticsFramework) | 1.0.0.alpha.15 | 终端/外部弹道计算 API        |
 | [ApricityUI (AUI)](https://github.com/Sweetzonzi/AUI)                    | 1.3.0         | 载具控制面板 Web UI 框架，经 `jarJar` 内嵌进发布 jar |
 
@@ -54,7 +54,7 @@ io.github.sweetzonzi.machine_max/
 │                                    # RenderableBoundingBox, SubPartAnimatable, VisualEffectHelper
 ├── client/                          # # 客户端渲染、输入、GUI — 见 client/AGENTS.md
 │   ├── render/
-│   │   ├── renderer/                # MMVehicleEntityRenderer（载具与近景 SubPart）, block/投射物渲染器
+│   │   ├── renderer/                # VehicleWorldRenderer（载具主画面和阴影）, block/投射物渲染器
 │   │   ├── gui/                     # Screen、HUD、3D HUD、动画、面板、控件
 │   │   │   ├── screen/              # VehicleControlScreen, FabricatingScreen 等 6 个屏幕
 │   │   │   ├── hud/                 # AssemblyHud, CustomHud, InteractHud
@@ -156,7 +156,7 @@ io.github.sweetzonzi.machine_max/
 | 新增物品/方块/实体 | `common/registry/`（Kotlin）                     | MMItems.kt, MMBlocks.kt, MMEntities.kt    |
 | 新增内容包数据    | `src/main/resources/spark_modules/`            | `Machine-Max_*` 十一个第一方包，见「内容包分层」 |
 | 新增配方       | `common/recipe/` + `spark_modules/.../recipe/` | 两部分配合                                     |
-| 修复渲染       | `client/render/renderer/`                      | MMVehicleEntityRenderer 遍历渲染近景 SubPart     |
+| 修复渲染       | `client/render/renderer/`                      | VehicleWorldRenderer 遍历已登记载具的 SubPart |
 | 修复碰撞       | `common/mech/vehicle/collision/`               | CollisionHandler + CollisionEffectManager |
 | 修复输入/控制    | `client/input/` + `common/mech/control/`       | 键盘 → 网络包 → 信号系统                           |
 | 修复能源系统     | `common/mech/energy/`                          | EnergyGrid 直流总线                           |

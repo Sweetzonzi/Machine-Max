@@ -8,7 +8,7 @@
 client/
 ├── render/
 │   ├── renderer/                 # 实体/方块实体渲染器
-│   │   ├── MMVehicleEntityRenderer.java # 载具代理实体与近景 SubPart 渲染器
+│   │   ├── VehicleWorldRenderer.java # 独立于实体代理的载具主画面与阴影
 │   │   ├── PartAssemblyRenderer.java # 装配阶段渲染
 │   │   ├── TrackRenderer.java        # 履带节绘制 + 带速相位
 │   │   ├── TrackLayingPreview.java   # 履带铺设预览：读 TrackLayingClient 的快照画候选包络
@@ -79,7 +79,7 @@ client/
 
 | 任务 | 文件 | 说明 |
 |------|------|------|
-| 修复载具渲染 | `render/renderer/MMVehicleEntityRenderer.java`、`SubPartRenderer.java` | 载具代理统一提交渲染，逐 SubPart 绘制 |
+| 修复载具渲染 | `render/renderer/VehicleWorldRenderer.java`、`SubPartRenderer.java` | 按客户端载具表逐 SubPart 提交，不等待代理绑定 |
 | 修复 3D 装配 HUD | `render/gui/hud3d/AssemblyHud3D.java` | 822 行，摄像头控制、部件放置 |
 | 修复 GUI 屏幕 | `render/gui/screen/*.java` | FabricatingScreen, BlueprintResearchScreen 等 |
 | 修复 HUD 叠加层 | `render/gui/hud/*.java` | AssemblyHud, CustomHud, InteractHud |
@@ -96,6 +96,7 @@ client/
 
 - **渲染数学仅用 JOML**：`org.joml.*`。服务端物理数据是 JME — 渲染前通过 `SparkMathKt.*` 转换。
 - **SubPart 渲染模式**：线框（装配）、全纹理（完成）、淡入（新部件）、命中闪白、销毁淡出。
+- **载具渲染阶段**：主画面在 `AFTER_ENTITIES` 绘制；投影订阅 Spark-Core 的 `RenderWorldShadowEvent`，用阴影视锥和阴影缓冲，不刷批次。两者共用从物理快照按 tick 更新的剔除盒，各自按阶段视锥逐 SubPart 剔除；主动轮还并入整条履带的缓存包络。`MMVehicleEntity` 的原版渲染器不提交模型，近远景细节依据相机距离选择，不读代理的跟踪状态。
 - **输入管线**：RawInputHandler → KeyBinding → 网络载荷 → 服务端信号系统。客户端要释放输出时分两档：`CameraController` 换视点/换主武器控制器只用 `clearViewSignals()`（扳机与油门还按着），离座与换世界才用 `clearInputSignals()`；用错档会让"按住"只在本端消失，服务端继续开火，那几发就成了"投射物飞出去、本端没有声音与炮口特效"。
 - **VisualEffectHelper**（位于 `common/visual/VisualEffectHelper.java`）：存储客户端只渲染对象（附着点、包围盒、投射）。
 - **3D HUD**：使用 `Hud3DRenderer` 配合自定义姿态栈和顶点消费者。

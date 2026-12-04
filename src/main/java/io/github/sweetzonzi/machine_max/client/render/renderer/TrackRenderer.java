@@ -69,14 +69,11 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p><b>挂载方式</b>：本类作为 {@link VisualEffectRenderer} 只承担每 tick 的相位积分，
  * {@link #getRenderStage()} 不返回阶段，因此不参与 {@code RenderLevelStageEvent} 调度。
- * 实际绘制入口是 {@link #renderTrack}，由 {@link MMVehicleEntityRenderer}（以及
- * {@link DistantVehicleRenderer}）在主动轮所属实体的 {@code render} 中调用，使履带与零件
- * 模型共用实体渲染管线：</p>
+ * 实际绘制入口是 {@link #renderTrack}，由 {@link VehicleWorldRenderer} 经 {@link SubPartRenderer}
+ * 在主动轮处调用，使履带与零件模型共用世界视图及阴影视图：</p>
  * <ul>
  *   <li>渲染类型使用带 lightmap / overlay / normal 的实体类型，节的颜色随世界光照；</li>
- *   <li>Iris 的阴影 pass 由 {@code ShadowRenderer} 直接调用 {@code EntityRenderDispatcher}
- *       与各实体的渲染器，不触发 {@code RenderLevelStageEvent}；只有实体管线里的几何会被
- *       写进阴影贴图。</li>
+ *   <li>阴影阶段复用同一帧的履带布局，仅提交实心链节。</li>
  * </ul>
  *
  * <p>线程：客户端 tick 和各渲染阶段在客户端主线程串行运行。需求集合与相位由这两个阶段共用，
@@ -429,21 +426,19 @@ public class TrackRenderer extends VisualEffectRenderer {
     /**
      * 绘制 {@code subPart} 所属的整条履带；{@code subPart} 不是该履带的主动轮时直接返回。
      *
-     * <p>由实体渲染管线调用（{@link MMVehicleEntityRenderer} / {@link DistantVehicleRenderer}），
-     * 因此 {@code poseStack} 的当前变换必须把世界原点映射到相机相对原点：
-     * {@code MMVehicleEntityRenderer} 用 {@code translate(-entityPos)} 达到，远处渲染器用
-     * {@code modelViewMatrix + translate(-camPos)} 达到。</p>
+     * <p>由世界主画面与阴影阶段调用，姿态栈已按本阶段的相机位置平移。</p>
      *
-     * @param subPart     实体对应的 SubPart；只有主动轮才会触发绘制，避免同一条履带被每个成员轮各画一遍
+     * @param subPart     当前子零件；只有主动轮才会触发绘制，避免履带被每个成员轮各画一遍
      * @param poseStack   已把世界原点映射到相机相对原点的姿态栈
      * @param packedLight 主动轮处的打包光照坐标，整条履带共用
      * @param partialTick 帧间插值系数
      * @param mode        绘制路径：近处 {@code MODEL}，远处 {@code PROCEDURAL}
+     * @param shadow      是否仅提交实心链节的投影
      */
     public static void renderTrack(@NotNull SubPart subPart, @NotNull PoseStack poseStack,
                                    @NotNull MultiBufferSource bufferSource,
                                    float partialTick, int packedLight,
-                                   @NotNull TrackRenderMode mode) {
+                                   @NotNull TrackRenderMode mode, boolean shadow) {
         TrackLink link = subPart.trackLink;
         if (link == null || link.isDisposed() || !link.isSprocket(subPart)) return;
 
@@ -454,7 +449,7 @@ public class TrackRenderer extends VisualEffectRenderer {
         if (state.frameLayout == null) return;
 
         LinkVisual visual = mode == TrackRenderMode.MODEL ? visualFor(link, subPart) : null;
-        renderBelt(poseStack, bufferSource, state.frameEnvelope, state.frameLayout, link, visual, packedLight);
+        renderBelt(poseStack, bufferSource, state.frameEnvelope, state.frameLayout, link, visual, packedLight, shadow);
     }
 
     /** 按当前位姿与输送相位生成整帧布局，变形不可用时采用基础包络。 */
@@ -529,52 +524,48 @@ public class TrackRenderer extends VisualEffectRenderer {
     }
 
     /**
-     * 计算实体剔除使用的世界 AABB。
+     * 在客户端 tick 末计算整条履带的剔除盒，同时覆盖所属主动轮。
      *
-     * <p>非履带主动轮直接返回实体自身的完整刚体盒。履带主动轮额外并入整条履带的范围：
-     * 履带节贴着轮面走，因此取全部成员轮刚体 AABB 的并集，再按“履带厚度 + 一个节距 + 最大垂度”外扩。
+     * <p>履带节贴着轮面走，因此取全部成员轮在当 tick 的剔除盒并集，
+     * 再按“履带厚度 + 一个节距 + 最大垂度”外扩。
      * 这个外扩量覆盖两处外伸——两轮之间不贴轮的直边段（切线段会离开两侧的轮盒），
      * 以及平直节端部探出弧面的部分。轮距远大于型号节距的布局仍可能让履带在屏幕边缘晚一帧出现。</p>
      *
      * <p>剔除盒只用于视锥判定，不参与绘制；判据取保守侧：偏大只是让刚出屏的载具多画一帧，
-     * 偏小会让整条履带在包络超出剔除盒时整圈消失。成员轮尚未生成实体、取不到 AABB 时跳过该轮。</p>
+     * 偏小会让整条履带在包络超出剔除盒时整圈消失。缺少任一成员轮的有效剔除盒时不做剔除。</p>
      *
-     * <p>轮位姿每帧变化，这里不保留跨帧缓存，也不解析型号模型。</p>
-     *
-     * @param subPart 实体对应的子零件，可为 null
-     * @param ownBox  实体自身的完整刚体 AABB
-     * @return 剔除用 AABB；非主动轮或取不到任何成员轮时原样返回 {@code ownBox}
+     * @param link 履带实例
+     * @param members 成员表快照，含主动轮
+     * @return 剔除用 AABB；包络不完整时返回 null
      */
-    public static AABB cullingAabb(@Nullable SubPart subPart, AABB ownBox) {
-        if (subPart == null || ownBox == null) return ownBox;
-        TrackLink link = subPart.trackLink;
-        if (link == null || link.isDisposed() || !link.isSprocket(subPart)) return ownBox;
-
+    @Nullable
+    static AABB buildCullingBounds(TrackLink link, List<SubPart> members) {
+        if (members.isEmpty()) return null;
         double margin = link.attr().thicknessMeters() + link.attr().lengthPerLink() + BeltPath2D.MAX_SAG_HEIGHT;
-        double minX = ownBox.minX;
-        double minY = ownBox.minY;
-        double minZ = ownBox.minZ;
-        double maxX = ownBox.maxX;
-        double maxY = ownBox.maxY;
-        double maxZ = ownBox.maxZ;
-        // 逐轮取盒时直接带外扩量比较，避开每帧为每个成员轮各建一个 inflate 后的 AABB
-        for (SubPart member : link.members()) {
-            if (member == null) continue;
-            AABB box = member.getPhysicsBoundingBox();
-            if (box == null) continue;
-            minX = Math.min(minX, box.minX - margin);
-            minY = Math.min(minY, box.minY - margin);
-            minZ = Math.min(minZ, box.minZ - margin);
-            maxX = Math.max(maxX, box.maxX + margin);
-            maxY = Math.max(maxY, box.maxY + margin);
-            maxZ = Math.max(maxZ, box.maxZ + margin);
+        double minX = Double.POSITIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        double maxZ = Double.NEGATIVE_INFINITY;
+        for (SubPart member : members) {
+            AABB box = member.getRenderBoundingBox();
+            if (box == null) return null;
+            minX = Math.min(minX, box.minX);
+            minY = Math.min(minY, box.minY);
+            minZ = Math.min(minZ, box.minZ);
+            maxX = Math.max(maxX, box.maxX);
+            maxY = Math.max(maxY, box.maxY);
+            maxZ = Math.max(maxZ, box.maxZ);
         }
-        return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+        return new AABB(minX - margin, minY - margin, minZ - margin,
+                maxX + margin, maxY + margin, maxZ + margin);
     }
 
+    /** 按本帧布局提交链节；阴影阶段省略装配和断口的线框。 */
     private static void renderBelt(PoseStack poseStack, MultiBufferSource bufferSource,
                                    TrackEnvelope2D.Result envelope, TrackBeltLayout layout,
-                                   TrackLink link, @Nullable LinkVisual visual, int packedLight) {
+                                   TrackLink link, @Nullable LinkVisual visual, int packedLight, boolean shadow) {
         double length = envelope.path().length();
         if (!(length > 1e-6)) return;
         float wheelAxis = (float) -Math.signum(envelope.path().signedArea());
@@ -591,7 +582,7 @@ public class TrackRenderer extends VisualEffectRenderer {
         int tornLinks = sectors.isBuilt() ? TrackSectors.tornLinks(links, sectors.size()) : 0;
         for (int i = 0; i < layout.count(); i++) {
             LinkState state = linkState(sectors, links, tornLinks, i);
-            if (state == LinkState.HIDDEN) continue;
+            if (state == LinkState.HIDDEN || (shadow && state != LinkState.SOLID)) continue;
             boolean wire = state == LinkState.WIRE;
             BeltPath2D.Sample sample = layout.sample(i);
             float halfLength = (float) (layout.spacing(sample) * LINK_LENGTH_RATIO * 0.5);
