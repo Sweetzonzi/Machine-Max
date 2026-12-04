@@ -13,7 +13,7 @@
     "base_accuracy_mil": 8.0,
     "thrust": [
       {
-        "force": 900.0,
+        "force": 300.0,
         "start": 0.05,
         "duration": 1.2
       }
@@ -21,8 +21,8 @@
   },
   "terminal": {
     "damage_type": "machine_max:blast",
-    "base_penetration": 18,
-    "base_damage": 45,
+    "base_penetration": 12,
+    "base_damage": 36,
     "penetration_velocity_coefficient": 0.8,
     "damage_velocity_coefficient": 0.5,
     "block_damage_factor": 1.2,
