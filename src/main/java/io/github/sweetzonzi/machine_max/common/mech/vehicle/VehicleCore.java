@@ -34,6 +34,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLinkData;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.InteractBox;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractGroundControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
@@ -59,6 +60,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
@@ -155,6 +157,19 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     @Nullable
     public MMVehicleEntity getActorEntity() {
         return actorEntity;
+    }
+
+    /** 按子系统注册顺序取第一台仍归属本车、且有有效操作者的车控。 */
+    @Nullable
+    public LivingEntity getDrivingController() {
+        for (AbstractSubsystem subsystem : subSystemController.getAllSubsystems()) {
+            if (subsystem instanceof AbstractGroundControllerSubsystem ground
+                    && ground.getSubPart().part.assembly == this) {
+                LivingEntity controller = ground.getController();
+                if (controller != null) return controller;
+            }
+        }
+        return null;
     }
 
     /** 客户端将服务端跟踪到的实体代理绑定到载具核心。 */

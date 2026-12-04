@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.attachment;
 
 import com.mojang.serialization.Codec;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractGroundControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsystem;
@@ -10,6 +11,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.StringRepresentable;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 public enum ControlPreference implements StringRepresentable {
     FOLLOW_VEHICLE,
@@ -23,10 +25,17 @@ public enum ControlPreference implements StringRepresentable {
                     buf -> ControlPreference.valueOf(buf.readUtf()) // 解码：读取名称并转换
             );
 
+    /** 无人驾驶的载具代理只表示操控来源，不使用个人驾驶偏好。 */
+    @Nullable
+    private static ControlPreferenceAttachment driverPreferences(AbstractGroundControllerSubsystem groundController) {
+        var controller = groundController.getController();
+        return controller == null || controller instanceof MMVehicleEntity
+                ? null : controller.getData(MMAttachments.getCONTROL_PREFERENCE());
+    }
+
     public static boolean shouldAutoHandBrake(AbstractGroundControllerSubsystem groundController) {
-        if (groundController.getController() == null)
-            return groundController.isAutoHandBrakeEnabled();
-        var data = groundController.getController().getData(MMAttachments.getCONTROL_PREFERENCE());
+        var data = driverPreferences(groundController);
+        if (data == null) return groundController.isAutoHandBrakeEnabled();
         return switch (data.groundHandBrakePreference) {
             case ALWAYS_ENABLED -> true;
             case ALWAYS_DISABLED -> false;
@@ -35,9 +44,8 @@ public enum ControlPreference implements StringRepresentable {
     }
 
     public static boolean shouldDriftAssist(CarControllerSubsystem groundController) {
-        if (groundController.getController() == null)
-            return groundController.getAttr().getStaticAttribute().isDriftAssist();
-        var data = groundController.getController().getData(MMAttachments.getCONTROL_PREFERENCE());
+        var data = driverPreferences(groundController);
+        if (data == null) return groundController.getAttr().getStaticAttribute().isDriftAssist();
         return switch (data.groundDriftPreference) {
             case ALWAYS_ENABLED -> true;
             case ALWAYS_DISABLED -> false;
@@ -54,9 +62,8 @@ public enum ControlPreference implements StringRepresentable {
     }
 
     public static boolean shouldAutoSwitchGear(AbstractGroundControllerSubsystem groundController) {
-        if (groundController.getController() == null)
-            return !groundController.isManualGearShift();
-        var data = groundController.getController().getData(MMAttachments.getCONTROL_PREFERENCE());
+        var data = driverPreferences(groundController);
+        if (data == null) return !groundController.isManualGearShift();
         return switch (data.groundGearPreference) {
             case ALWAYS_ENABLED -> true;
             case ALWAYS_DISABLED -> false;
@@ -65,9 +72,8 @@ public enum ControlPreference implements StringRepresentable {
     }
 
     public static boolean shouldLimitSpeedTurning(CarControllerSubsystem groundController) {
-        if (groundController.getController() == null) return true;
-        var data = groundController.getController().getData(MMAttachments.getCONTROL_PREFERENCE());
-        return data.groundSpeedTurningLimitPreference;
+        var data = driverPreferences(groundController);
+        return data == null || data.groundSpeedTurningLimitPreference;
     }
 
     /**
@@ -78,10 +84,8 @@ public enum ControlPreference implements StringRepresentable {
      * @return true=分离模式, false=意图模式
      */
     public static boolean shouldRawThrottleBrake(AbstractGroundControllerSubsystem ctrl) {
-        if (ctrl.getController() == null)
-            return ctrl.isSeparateThrottleBrake();
-        var data = ctrl.getController().getData(MMAttachments.getCONTROL_PREFERENCE());
-        return data.groundSeparateThrottleBrake;
+        var data = driverPreferences(ctrl);
+        return data == null ? ctrl.isSeparateThrottleBrake() : data.groundSeparateThrottleBrake;
     }
 
     @Override

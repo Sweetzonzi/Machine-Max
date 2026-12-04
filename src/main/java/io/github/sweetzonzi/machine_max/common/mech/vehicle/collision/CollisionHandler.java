@@ -38,7 +38,9 @@ import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
 import io.github.sweetzonzi.machine_max.util.terrain.LocalHeightField;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -1179,7 +1181,7 @@ public class CollisionHandler {
                 / (subPart.getEquivalentMass() + otherSubPart.getEquivalentMass());
         //基于能量对对方部件造成伤害，伤害仅作用于对方
         float partDamage = 0.0005f * deltaVel * deltaVel * subPart.body.getMass();
-        DamageSource source = level.damageSources().source(MMDamageTypes.PART_COLLISION);
+        DamageSource source = createImpactSource(level, MMDamageTypes.PART_COLLISION);
         if (otherHitBox.modifyDamage(source, partDamage) > CollisionImpactModel.MIN_DELIVERED_DAMAGE) {
             BFDamageContext ctx = BFDamageContext.builder()
                     .source(source)
@@ -1193,6 +1195,17 @@ public class CollisionHandler {
             ctx.extensions().set(MMDamageExtensions.HIT_BOX, otherHitBox);
             BFDamageApi.hurt(otherSubPart, ctx);
         }
+    }
+
+    /** 直接来源取本零件的载具代理；责任实体取车控读数，读不到才回退到代理。 */
+    private DamageSource createImpactSource(Level level, ResourceKey<DamageType> type) {
+        if (level.isClientSide() || !(subPart.part.assembly instanceof VehicleCore vehicle)) {
+            return level.damageSources().source(type);
+        }
+        MMVehicleEntity actor = vehicle.getActorEntity();
+        if (actor != null && actor.isRemoved()) actor = null;
+        LivingEntity controller = vehicle.getDrivingController();
+        return level.damageSources().source(type, actor, controller != null ? controller : actor);
     }
 
     // ==================== 实体碰撞处理 ====================
@@ -1275,16 +1288,14 @@ public class CollisionHandler {
         //实体击退与伤害
         other.setLinearVelocity(other.getLinearVelocity(null)
                 .add(impulseVec.mult((float) (1f / entityMass))));
+        float damage = (float) (contactEnergy * miu / (250 * entityMass));
+        // 在接触时确定归属，交给主线程后不再按新的乘员或载具归属重算。
+        DamageSource impactSource = !level.isClientSide() && damage > 1
+                ? createImpactSource(level, DamageTypes.FLY_INTO_WALL) : null;
         SparkLevel.submitDeduplicatedTask(level,
                 livingEntity.getUUID() + "_entity_knockback", PPhase.PRE, () -> {
-                    float damage = (float) (contactEnergy * miu / (250 * entityMass));
                     if (damage > 1) {
-                        if (!level.isClientSide()) {
-                            VehicleCore vehicle = subPart.part.assembly instanceof VehicleCore core ? core : null;
-                            livingEntity.hurt(level.damageSources()
-                                    .source(DamageTypes.FLY_INTO_WALL,
-                                            vehicle == null ? null : vehicle.getActorEntity()), damage);
-                        }
+                        if (impactSource != null) livingEntity.hurt(impactSource, damage);
                         level.playSound(null, worldContactPoint.x, worldContactPoint.y, worldContactPoint.z,
                                 net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_KNOCKBACK,
                                 net.minecraft.sounds.SoundSource.AMBIENT, 1f, 1f);

@@ -15,6 +15,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr.HandBrakeSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.IPartAssembly;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import jme3utilities.math.MyQuaternion;
 import lombok.Getter;
@@ -46,7 +47,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Getter
 public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
 
-    public LivingEntity controller;
+    /** 当前采纳的移动信号所对应的实体：座位乘员、无人驾驶的载具代理，或没有可用实体时的空值。 */
+    @Nullable
+    public volatile LivingEntity controller;
     public byte[] moveInput;
     public byte[] moveInputConflict;
     public float speed = 0.0f;
@@ -398,6 +401,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
 
     @Override
     public void onDetach() {
+        controller = null;
         super.onDetach();
         stopTelemetry();
     }
@@ -623,6 +627,12 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     }
 
     @Override
+    public void onVehicleStructurePreChanged() {
+        super.onVehicleStructurePreChanged();
+        controller = null;
+    }
+
+    @Override
     public void onVehicleStructureChanged() {
         super.onVehicleStructureChanged();
         handShake();
@@ -725,35 +735,48 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
 
     // ===== 输入 =====
 
+    /** 读取最近一次采纳的操作者；车控失活或实体失效后不再返回它。 */
+    @Nullable
+    public LivingEntity getController() {
+        LivingEntity current = controller;
+        return current != null && current.isAlive() && isActive() && !getSubPart().isRemoved ? current : null;
+    }
+
+    /** 按现有顺序采纳移动信号并刷新操作者；输入归零不代表交出控制权。 */
     protected void updateMoveInputs() {
         byte[] moveInput = null;
         byte[] moveInputConflict = null;
-        boolean hasMoveInput = false;
+        ISignalSender moveSender = null;
         for (String inputKey : getControlInputKeys()) {
             SignalChannel signalChannel = getSignalChannel(inputKey);
             for (Map.Entry<ISignalSender, Object> entry : signalChannel.entrySet()) {
-                ISignalSender sender = entry.getKey();
                 Object signal = entry.getValue();
                 if (signal instanceof MoveInputSignal moveInputSignal) {
                     moveInput = moveInputSignal.getMoveInput();
                     moveInputConflict = moveInputSignal.getMoveInputConflict();
-                    hasMoveInput = true;
-                    if (sender instanceof SeatSubsystem seat) {
-                        this.controller = seat.passenger;
-                    }
+                    moveSender = entry.getKey();
                     break;
                 }
             }
-            if (hasMoveInput) break;
+            if (moveSender != null) break;
         }
-        if (hasMoveInput) {
-            this.moveInput = moveInput;
-            this.moveInputConflict = moveInputConflict;
-        } else {
-            this.moveInput = null;
-            this.moveInputConflict = null;
-            this.controller = null;
+        this.moveInput = moveInput;
+        this.moveInputConflict = moveInputConflict;
+
+        LivingEntity operator = null;
+        if (moveSender != null && isActive()) {
+            IPartAssembly assembly = getSubPart().part.assembly;
+            if (moveSender instanceof SeatSubsystem seat) {
+                SubPart seatHost = seat.getSubPart();
+                if (seatHost != null && !seatHost.isRemoved && seatHost.part.assembly == assembly && seat.isActive()) {
+                    operator = seat.passenger;
+                }
+            } else if (assembly instanceof VehicleCore vehicle) {
+                operator = vehicle.getActorEntity();
+            }
         }
+        if (operator != null && !operator.isAlive()) operator = null;
+        if (controller != operator) controller = operator;
     }
 
     /**
