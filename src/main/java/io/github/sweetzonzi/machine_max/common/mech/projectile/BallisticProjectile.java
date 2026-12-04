@@ -345,16 +345,17 @@ public class BallisticProjectile extends DestroyableObject
     }
 
     /**
-     * 覆写：先停掉尾迹发射器、摘除运动学触发体，再从 {@link ProjectileManager} 的 SoA 中标记摘除，
+     * 覆写：先停掉尾迹发射器的发射、摘除运动学触发体，再从 {@link ProjectileManager} 的 SoA 中标记摘除，
      * 最后走基类销毁。
      * <p>
      * 命中销毁、寿命到期、超时清理三条路径最终都会经过这里，
      * 因此 SoA 不会残留死条目，物理世界也不会残留可被射线命中的幽灵触发体。
      * <p>
      * 尾迹在这里停的理由是<b>发射器每 tick 向本弹轮询位姿</b>：弹丸出列后位姿不再刷新，留着发射器
-     * 只会让烟停在最后一点上继续冒，同时让它一直持有本弹引用。停发射器只结束"继续喷"，
-     * 与"冒多久"无关——后者由内容包的粒子定义给出（发射窗口写在 {@code spawn_rate}，
-     * 实例回收写在 {@code active_time}），引擎按它自己的时间表回收。
+     * 只会让烟停在最后一点上继续冒，同时让它一直持有本弹引用。用的是软停
+     * （{@link ParticleEffects#stopEmitting}）：只结束"继续喷"，已经铺在空中的烟留在原地按各自寿命散开，
+     * 实例本身也在粒子排空后由引擎回收，{@code active_time} 只作兜底。硬销毁
+     * （{@link ParticleEffects#destroyEmitter}）会让整条烟带在命中瞬间一起消失，不用于这里。
      */
     @Override
     public void destroy() {
@@ -362,7 +363,7 @@ public class BallisticProjectile extends DestroyableObject
         if (emitters != null) {
             trailEmitters = null;
             for (UUID instance : emitters) {
-                ParticleEffects.stop(level, instance);
+                ParticleEffects.stopEmitting(level, instance);
             }
         }
         ProjectileHitBox box = hitBox;
@@ -383,7 +384,7 @@ public class BallisticProjectile extends DestroyableObject
         tickCount++;
         if (hurtTime > 0) hurtTime--;
         if (level.isClientSide()) {
-            // 尾迹只在这里起一次：此后发射器的存亡由内容包的 active_time 与 destroy() 决定
+            // 尾迹只在这里起一次：此后发射器的回收由 destroy() 的软停（粒子排空即回收）与内容包的 active_time 兜底
             if (trailEmitters == null) startTrail();
         } else {
             settleAccumulatedDamage();   // 伤害队列唯一的消费点：先结算伤害，再判定摧毁

@@ -9,7 +9,10 @@
 //     不存在的模板、或与条目 id 不同名，物品都在但放不出车。没有装配体与蓝图的模板不产生物品，
 //     结构车位与 /mm vehicle summon 直接按模板 id 放车。
 //  2. JSON 里引用的资源可达。图标少写一层目录、图标改名后引用没跟上、模型改名漏同步，
-//     在游戏里只表现为紫黑格子或空模型，不报错。
+//     在游戏里只表现为紫黑格子或空模型，不报错。判据按运行期的资源 id 走：引用写成
+//     <命名空间>:<路径>，就必须能在同一命名空间的内容目录下找到——文件存在但落在别的
+//     命名空间里同样算缺失。命名空间取自所有内容包的命名空间（含 builtin 与各国 kit 共用的
+//     machine_max），外部 mod 的命名空间（geckolib:… 之类）离线无法核对，原样跳过。
 //  3. 材质的表现粒子可达。材质 particles 段里的 id（hit_pen / hit_un_pen …）写错一个字母，
 //     游戏里只是打中装甲不出火花，既不报错也不刷日志（客户端解析不到定义时静默跳过）。
 //  4. 粒子定义之间的子效果引用可达。粒子 JSON 的 events 里用 particle_effect 生成另一个
@@ -85,6 +88,10 @@
 // 20. 弹种侧的表现粒子可达。弹种的 visual 有两条粒子列表：fire_particles 在开火瞬间跟随枪口、
 //     trail_particles 在飞行段跟随弹体。两者都按 <命名空间>:<文件名> 在 particles/**/*.particle.json
 //     里找，拼错时客户端解析不到定义、静默跳过——那一处只是没有粒子，日志里没有任何痕迹。
+// 21. 粒子颜色字面量的位数。#RGB / #RRGGBB / #AARRGGBB（Alpha 在前）是引擎认的全部三种；
+//     位数不对时运行期不报错，解析器取前 6 位当 RGB、把 alpha 留在 1，于是粒子既不淡出、颜色
+//     还落进另一个色域——`#0046424050` 会变成 R 0 / G 70 / B 66 的不透明深青，画面上就是一团
+//     来路不明的蓝绿烟。位数与色域无关，因此这里只判位数，不判颜色本身合不合适。
 //
 // 扫描前先按运行期口径做一遍语法体检：`{"a":1,}` 这类对象尾逗号 JsonSlurper 读得进去，
 // 而运行期读内容包的 Gson（JsonParser.parseString，宽松模式）会抛 Expected name，
@@ -424,6 +431,7 @@ tasks.register('checkContent') {
 
         // 资源索引：内容 id 是 <namespace>/<路径>，与所在包无关，所以所有包合成一份。
         // 跨包引用（车包用 kit 的件、车包用 builtin 的贴图）必须能落到文件。
+        // 键带命名空间：运行期按 <命名空间>/<路径> 取，落在别的命名空间里同样取不到。
         Set<String> resourceFiles = new HashSet<>()
         Set<String> geoModels = new HashSet<>()
         Set<String> particleIds = new HashSet<>()
@@ -446,7 +454,7 @@ tasks.register('checkContent') {
                 }
                 String relative = pack.dir.toPath().relativize(file.toPath()).toString()
                         .replace(File.separatorChar, '/' as char)
-                resourceFiles << relative
+                resourceFiles << pack.namespace + '/' + relative
                 if (relative.endsWith('.json')) {
                     String raw = file.getText('UTF-8')
                     int commaAt = findObjectTrailingComma(raw)
@@ -458,7 +466,7 @@ tasks.register('checkContent') {
                 }
                 if (relative.startsWith('models/') && relative.endsWith('.geo.json')) {
                     // 模型引用写成 `machine_max:k17.geo`，文件名是 `k17.geo.json`：存去掉 .json 的名字
-                    geoModels << file.name.substring(0, file.name.length() - '.json'.length())
+                    geoModels << pack.namespace + '/' + file.name.substring(0, file.name.length() - '.json'.length())
                 }
                 if (relative.startsWith('particles/') && relative.endsWith('.particle.json')) {
                     // 粒子 id 是 <namespace>/<文件名去掉 .particle.json>
@@ -619,13 +627,21 @@ tasks.register('checkContent') {
         int referenceCount = 0
         int particleReferenceCount = 0
         int childParticleCount = 0
+        int particleColorCount = 0
         int projectileParticleCount = 0
         int presetReferenceCount = 0
         int soundReferenceCount = 0
-        // 贴图 / 模型只校验内置与模板命名空间，外部命名空间留给对应 mod 自己管
-        def referencePattern = ~/^(machine_max|namespace):([A-Za-z0-9_.\/-]+\.(png|geo))$/
+        // 贴图 / 模型按「第一方包自己的命名空间」校验：内容包里出现的 <命名空间>:<路径>.png|.geo
+        // 只要命名空间属于某个内容包，就必须在内容目录里落地（跨命名空间引用同样按命名空间核对，
+        // 因为运行期取的是 <命名空间>/<路径>）。外部 mod 自己的命名空间（geckolib:… 之类）离线
+        // 无法核对，原样跳过。
+        Set<String> contentNamespaces = new LinkedHashSet<>()
+        packs.each { contentNamespaces << it.namespace }
+        def referencePattern = ~/^([a-z0-9_.-]+):([A-Za-z0-9_.\/-]+\.(png|geo))$/
         // 说明页面按 AUI 文档根解析：namespace:tooltips/x.html → <包>/<namespace>/documents/tooltips/x.html
         def tooltipPattern = ~/^([a-z0-9_.-]+):([A-Za-z0-9_.\/-]+\.html)$/
+        // 粒子颜色字面量：三种位数都对得上基岩版口径，其余长度运行期按前 6 位当 RGB 且 alpha 恒为 1
+        def particleColorPattern = ~/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/
         packs.each { pack ->
             pack.dir.eachFileRecurse(FileType.FILES) { File file ->
                 if (!file.name.toLowerCase(Locale.ROOT).endsWith('.json')) {
@@ -665,7 +681,25 @@ tasks.register('checkContent') {
                         }
                     }
                 }
-                // 4b. 弹种侧的表现粒子（visual.fire_particles / visual.trail_particles）
+                // 4b. 粒子颜色字面量（tinting 的 gradient 与 solid）。合法的三种位数是 #RGB、
+                // #RRGGBB、#AARRGGBB（Alpha 在前）。位数写错时运行期不报错：解析器取前 6 位当
+                // RGB、把 alpha 留在 1，于是粒子既不淡出、颜色还落进另一个色域——
+                // #0046424050 会变成不透明的深青（R 0, G 70, B 66）。
+                if (file.name.endsWith('.particle.json')) {
+                    walkStrings(data) { String value ->
+                        if (!value.startsWith('#')) {
+                            return
+                        }
+                        particleColorCount++
+                        if (!particleColorPattern.matcher(value).matches()) {
+                            problems << label + '：颜色字面量 ' + value +
+                                    ' 的位数不是 #RGB / #RRGGBB / #AARRGGBB'
+                            details.append('    颜色位数  ').append(label).append(' → ')
+                                    .append(value).append('\n')
+                        }
+                    }
+                }
+                // 4c. 弹种侧的表现粒子（visual.fire_particles / visual.trail_particles）
                 walkProjectileParticles(data) { String field, String value ->
                     projectileParticleCount++
                     if (!particleIds.contains(value)) {
@@ -724,13 +758,16 @@ tasks.register('checkContent') {
                     if (!matcher.matches()) {
                         return
                     }
-                    referenceCount++
                     String namespace = matcher.group(1)
+                    if (!contentNamespaces.contains(namespace)) {
+                        return
+                    }
+                    referenceCount++
                     String relative = matcher.group(2)
                     String extension = matcher.group(3)
                     boolean reachable = extension == 'png'
-                            ? resourceFiles.contains(relative)
-                            : geoModels.contains(relative.substring(relative.lastIndexOf('/') + 1))
+                            ? resourceFiles.contains(namespace + '/' + relative)
+                            : geoModels.contains(namespace + '/' + relative.substring(relative.lastIndexOf('/') + 1))
                     if (!reachable) {
                         problems << label + '：引用 ' + namespace + ':' + relative + ' 找不到文件'
                         details.append('    缺失  ').append(label).append(' → ')
@@ -2631,6 +2668,7 @@ tasks.register('checkContent') {
                 referenceCount + ' 处资源引用，' +
                 documentReferenceCount + ' 处样式表引用，' +
                 particleReferenceCount + ' 处材质粒子引用，' + childParticleCount + ' 处子效果引用，' +
+                particleColorCount + ' 个粒子颜色字面量，' +
                 projectileParticleCount + ' 处弹种粒子引用，' +
                 soundReferenceCount + ' 处音效事件引用（' + soundEvents.size() + ' 个已注册事件），' +
                 presetReferenceCount + ' 处座位控制组引用（' + controlGroupPresets.size() + ' 份预设），' +
