@@ -4,6 +4,6 @@
   "basic_durability": 20,
   "pass_damage": false,
   "fire_mode": "SALVO",
-  "control_inputs": ["crew_gunner_control", "crew_commander_control"],
+  "control_inputs": ["crew_gunner_secondary_control", "crew_commander_secondary_control", "crew_any_control"],
   "aim_tolerance_deg": 60.0
 }

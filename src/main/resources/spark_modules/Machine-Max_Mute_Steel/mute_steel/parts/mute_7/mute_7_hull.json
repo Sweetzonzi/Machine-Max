@@ -131,7 +131,10 @@
             "definition": "mute_steel:standard_ai_gunner",
             "aim_outputs": {
               "crew_gunner_control": [
-                "connector.machine_max.hull_turret_axis"
+                "global"
+              ],
+              "crew_gunner_secondary_control": [
+                "global"
               ]
             }
           },

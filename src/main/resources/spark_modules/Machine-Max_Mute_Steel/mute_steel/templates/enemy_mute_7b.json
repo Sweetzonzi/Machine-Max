@@ -684,6 +684,11 @@
               "integrity_ratio": 1.0
             }
           },
+          "subsystem_data": {
+            "subsystem.mute_steel.rocket_rack": {
+              "ammo_count": 3
+            }
+          },
           "id": 169
         }
       },

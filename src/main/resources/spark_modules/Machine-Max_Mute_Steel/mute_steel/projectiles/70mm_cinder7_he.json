@@ -2,19 +2,71 @@
   "$schema": "../docs/zh_cn/schemas/projectile/projectile.schema.json",
   "type": "ballistic",
   "tags": ["machine_max:caliber/70mm", "machine_max:ammo/rocket", "machine_max:ammo/he"],
-  "max_lifetime": 4.0,
+  "max_lifetime": 8.0,
+  "hit_detection": "sweep",
   "external": {
-    "mass": 1.0,
-    "base_velocity": 1
+    "mass": 3.5,
+    "gravity_factor": 1.0,
+    "drag_factor": 0.0015,
+    "caliber": 70.0,
+    "base_velocity": 45,
+    "base_accuracy_mil": 8.0,
+    "thrust": [
+      {
+        "force": 900.0,
+        "start": 0.05,
+        "duration": 1.2
+      }
+    ]
   },
   "terminal": {
-    "base_penetration": 0,
-    "base_damage": 0
+    "damage_type": "machine_max:blast",
+    "base_penetration": 18,
+    "base_damage": 45,
+    "penetration_velocity_coefficient": 0.8,
+    "damage_velocity_coefficient": 0.5,
+    "block_damage_factor": 1.2,
+    "stable_distance": 0,
+    "unstable_pen_factor": 0.3
   },
+  "cookoff": {
+    "penetration": 3.0,
+    "damage": 6.0,
+    "impulse": 60.0
+  },
+  "warheads": [
+    {
+      "type": "machine_max:blast",
+      "cookoff": {
+        "penetration": 20.0,
+        "damage": 35.0,
+        "impulse": 300.0
+      },
+      "base_penetration": 20.0,
+      "base_damage": 35.0,
+      "base_impulse": 300.0,
+      "near_radius": 1.5,
+      "max_radius": 4.5,
+      "front_speed": 12.0,
+      "destroy_blocks": true,
+      "drop_items": false,
+      "causes_fire": false,
+      "particles": ["machine_max:blast_small"],
+      "particle_scale": 1.2
+    }
+  ],
   "visual": {
     "tracer_color": [255, 150, 60],
     "tracer_alpha": 255,
     "tracer_length": 0.8,
-    "tracer_light_intensity": 6.0
+    "tracer_light_intensity": 6.0,
+    "muzzle_flash": { "intensity": 90.0, "glow": 5.0 }
+  },
+  "sounds": {
+    "fmod": {
+      "bank": "machine_max:mfx",
+      "hit_armour": "event:/Master_FX/Shells_Hit/Small/hit_armour",
+      "hit_ground": "event:/Master_FX/Shells_Hit/Small/hit_ground"
+    }
   }
 }

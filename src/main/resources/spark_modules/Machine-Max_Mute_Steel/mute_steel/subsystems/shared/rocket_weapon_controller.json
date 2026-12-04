@@ -1,0 +1,10 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:weapon_controller",
+  "basic_durability": 15,
+  "pass_damage": false,
+  "fire_mode": "RIPPLE",
+  "ripple_interval": 0.2,
+  "control_inputs": ["crew_gunner_control", "crew_commander_control", "crew_any_control"],
+  "aim_tolerance_deg": 8.0
+}

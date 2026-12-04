@@ -1,0 +1,22 @@
+// 弹体跟着管内那一发走：三根发射管各藏一发，装填到位时露出弹体，打出去（或该管被打坏、被换装锁定）
+// 就缩没。判据是发射器本管的 ready —— "已启用、未摧毁、不在整份换装中，且膛内或可回充弹链有弹"
+// 的那一份主线程快照，两端都算，因此客户端看到的弹体与轮射挑管读的是同一位。
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"parallel0": {
+			"loop": true,
+			"bones": {
+				"RKT1": {
+					"scale": "local.subsystem_value('subsystem.mute_steel.rocket_launcher_1', 'ready')"
+				},
+				"RKT2": {
+					"scale": "local.subsystem_value('subsystem.mute_steel.rocket_launcher_2', 'ready')"
+				},
+				"RKT3": {
+					"scale": "local.subsystem_value('subsystem.mute_steel.rocket_launcher_3', 'ready')"
+				}
+			}
+		}
+	}
+}

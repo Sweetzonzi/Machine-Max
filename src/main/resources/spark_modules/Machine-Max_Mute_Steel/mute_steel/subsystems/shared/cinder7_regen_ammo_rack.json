@@ -5,5 +5,5 @@
   "pass_damage": false,
   "capacity": 3,
   "regen_per_minute": 6,
-  "regen_round_by_round": true
+  "regen_round_by_round": false
 }

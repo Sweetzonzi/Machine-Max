@@ -49,11 +49,6 @@
             "definition": "machine_max:turret_azimuth_axis",
             "overwrite": {
               "integrity": 220
-            },
-            "signal_targets": {
-              "crew_gunner_control": [
-                "subsystem.mute_steel.rws_controller"
-              ]
             }
           },
           "connector.machine_max.turret_gun_axis": {
@@ -72,9 +67,6 @@
             "control_outputs": {
               "weapon.mg": [
                 "subsystem.mute_steel.rws_launcher"
-              ],
-              "weapon_control": [
-                "local"
               ]
             }
           },
@@ -87,6 +79,19 @@
             "type": "machine_max:turret_driver",
             "definition": "mute_steel:rws_azimuth_driver",
             "connector": "connector.machine_max.turret_hull_axis"
+          },
+          "subsystem.mute_steel.rocket_controller": {
+            "type": "machine_max:weapon_controller",
+            "definition": "mute_steel:rocket_weapon_controller",
+            "control_outputs": {
+              "weapon.rocket": [
+                "connector.mute_steel.rws_rocket_pod_mount"
+              ],
+              "weapon_control": [
+                "subsystem.machine_max.azimuth_driver",
+                "subsystem.machine_max.elevation_driver"
+              ]
+            }
           }
         }
       },

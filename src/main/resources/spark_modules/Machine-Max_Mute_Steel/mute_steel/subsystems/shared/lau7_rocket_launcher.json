@@ -11,5 +11,13 @@
   "breech": {
     "fire_rate": 120,
     "required_tags": ["machine_max:caliber/70mm", "machine_max:ammo/rocket"]
+  },
+  "sounds": {
+    "fire": {
+      "0.0": {
+        "sound_id": "machine_max:projectile.fire.middle",
+        "range": 128.0
+      }
+    }
   }
 }

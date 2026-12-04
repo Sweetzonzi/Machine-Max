@@ -2146,7 +2146,10 @@
 					],
 					"locators": {
 						"rocket_pod_rws_mount": [3.7668, 22.55, 2.3488],
-						"rocket_pod_mass_center": [8.1418, 23.54, 2.6288]
+						"rocket_pod_mass_center": [8.1418, 23.54, 2.6288],
+						"rocket_tube_1_muzzle": [7.2153, 23.93751, -2.3512],
+						"rocket_tube_2_muzzle": [8.7153, 23.93751, -2.3512],
+						"rocket_tube_3_muzzle": [10.2153, 23.93751, -2.3512]
 					}
 				},
 				{
@@ -2207,22 +2210,37 @@
 					]
 				},
 				{
-					"name": "RocketPodHitBox",
+					"name": "RocketPodTube1HitBox",
 					"parent": "RocketLauncher",
-					"pivot": [3.75371, 22.62501, -0.5762],
+					"pivot": [6.7153, 23.43751, -4.3512],
 					"cubes": [
 						{
-							"origin": [-8.7847, 22.41251, -32.6012],
-							"size": [9.7, 3.025, 6],
-							"pivot": [-13.7847, 8.01251, -7.1012],
-							"rotation": [0, -90, 0],
+							"origin": [6.7153, 23.43751, -2.3512],
+							"size": [1, 1, 10],
 							"uv": {}
-						},
+						}
+					]
+				},
+				{
+					"name": "RocketPodTube2HitBox",
+					"parent": "RocketLauncher",
+					"pivot": [8.2153, 23.43751, -4.3512],
+					"cubes": [
 						{
-							"origin": [18.96651, 20.01251, -0.1012],
-							"size": [4.7, 5.025, 2],
-							"pivot": [13.76651, 8.01251, 9.8988],
-							"rotation": [0, 90, 0],
+							"origin": [8.2153, 23.43751, -2.3512],
+							"size": [1, 1, 10],
+							"uv": {}
+						}
+					]
+				},
+				{
+					"name": "RocketPodTube3HitBox",
+					"parent": "RocketLauncher",
+					"pivot": [9.7153, 23.43751, -4.3512],
+					"cubes": [
+						{
+							"origin": [9.7153, 23.43751, -2.3512],
+							"size": [1, 1, 10],
 							"uv": {}
 						}
 					]

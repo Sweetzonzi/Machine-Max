@@ -7,6 +7,7 @@
   "variants": {
     "model": "mute_steel:mute_7.geo",
     "textures": "mute_steel:textures/part/mute_7/mute_7.png",
+    "animations": "mute_steel:lau7_rocket_pod",
     "tags": [
       "machine_max:type/land",
       "machine_max:series/mute_7",
@@ -26,11 +27,26 @@
           -1
         ],
         "hit_boxes": {
-          "RocketPodHitBox": {
-            "id": "rocket_pod",
+          "RocketPodTube1HitBox": {
+            "id": "rocket_pod_tube_1",
             "type": "box",
             "material": "machine_max:structural_steel",
-            "thickness": 5
+            "thickness": 3,
+            "subsystem": "subsystem.mute_steel.rocket_launcher_1"
+          },
+          "RocketPodTube2HitBox": {
+            "id": "rocket_pod_tube_2",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 3,
+            "subsystem": "subsystem.mute_steel.rocket_launcher_2"
+          },
+          "RocketPodTube3HitBox": {
+            "id": "rocket_pod_tube_3",
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "thickness": 3,
+            "subsystem": "subsystem.mute_steel.rocket_launcher_3"
           }
         },
         "connectors": {
@@ -39,7 +55,75 @@
             "definition": "machine_max:fixed_left",
             "overwrite": {
               "integrity": 55
+            },
+            "signal_targets": {
+              "weapon.rocket": [
+                "subsystem.mute_steel.rocket_launcher_1",
+                "subsystem.mute_steel.rocket_launcher_2",
+                "subsystem.mute_steel.rocket_launcher_3"
+              ]
             }
+          }
+        },
+        "subsystems": {
+          "subsystem.mute_steel.rocket_launcher_1": {
+            "type": "machine_max:launcher",
+            "definition": "mute_steel:lau7_rocket_launcher",
+            "locator": "rocket_tube_1_muzzle",
+            "ammo_discovery_targets": {
+              "ammo_rocket": [
+                "local"
+              ]
+            }
+          },
+          "subsystem.mute_steel.rocket_launcher_2": {
+            "type": "machine_max:launcher",
+            "definition": "mute_steel:lau7_rocket_launcher",
+            "locator": "rocket_tube_2_muzzle",
+            "ammo_discovery_targets": {
+              "ammo_rocket": [
+                "local"
+              ]
+            }
+          },
+          "subsystem.mute_steel.rocket_launcher_3": {
+            "type": "machine_max:launcher",
+            "definition": "mute_steel:lau7_rocket_launcher",
+            "locator": "rocket_tube_3_muzzle",
+            "ammo_discovery_targets": {
+              "ammo_rocket": [
+                "local"
+              ]
+            }
+          },
+          "subsystem.mute_steel.rocket_loader": {
+            "type": "machine_max:ammo_loader",
+            "definition": "mute_steel:cinder7_ammo_loader",
+            "ammo_discovery_inputs": [
+              "ammo_rocket"
+            ],
+            "ammo_discovery_targets": {
+              "ammo_rocket": [
+                "subsystem.mute_steel.rocket_rack"
+              ]
+            }
+          },
+          "subsystem.mute_steel.rocket_rack": {
+            "type": "machine_max:regen_ammo_rack",
+            "definition": "mute_steel:cinder7_regen_ammo_rack",
+            "belt_definition": {
+              "label": "HE",
+              "pattern": [
+                {
+                  "ammo": "mute_steel:70mm_cinder7_he",
+                  "count": 1
+                }
+              ],
+              "length": 1
+            },
+            "ammo_discovery_inputs": [
+              "ammo_rocket"
+            ]
           }
         }
       }
