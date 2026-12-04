@@ -497,18 +497,27 @@ public final class ExplosionInstance {
      * <p>参考迎流面积取 {@link #BLOCK_REFERENCE_AREA}：一个满方块面的标定口径。近场钳制生效后，
      * 参考半径以内的方块恒收到 {@code base_damage} 点伤害（不再随 1/d² 放大），
      * 而 {@code DamageUtil.getMaxBlockDurability} 的一般方块阈值量级为
-     * {@code 100 × (0.01 + 硬度)}（石头 ≈ 151、泥土 ≈ 102）。因此
-     * {@code explosion_block_damage_factor} 必须让 {@code base_damage × k} 超过目标材质阈值，
-     * 否则装药再近也炸不动地形。缺省 8.0 对应"base_damage 20 一级的装药可在近场破碎石头"，
-     * 此时弹坑半径 ≈ near_radius。
+     * {@code 100 × (0.01 + 硬度)}（石头 ≈ 151、泥土 ≈ 102）。因此破坏判定值
+     * {@code base_damage × explosion_block_damage_factor × explosion_terrain_damage_multiplier
+     * × block_damage_factor} 必须超过目标材质阈值，否则装药再近也炸不动地形。缺省全局倍率 8.0
+     * 对应"base_damage 20 一级的装药可在近场破碎石头"，此时弹坑半径 ≈ near_radius。
+     *
+     * <p>四个因子分三层：{@code explosion_block_damage_factor} 是伤害值到方块耐久的换算常数，
+     * {@code explosion_terrain_damage_multiplier} 是服务端全局的地形破坏档位，
+     * {@code block_damage_factor} 是<b>本发爆炸</b>的倍率，由内容包的 {@code block_damage_factor} 给出。
+     * 近场平台之外伤害按 {@code (near_radius / d)²} 衰减，所以弹坑半径随前三个因子的乘积按
+     * {@code 1/√} 缩小——想单独把某型弹药的坑收小而不动它贴脸打部件的伤害，就只调第三项。
      */
     private void settleBlock(BlockPos pos, BlastAccum acc) {
         if (acc.deltaE <= 0f) return;
         if (!params.destroyBlocks()) return;
         if (!MMServerConfig.explosionBlockDamage()) return;
 
-        float damage = BlastField.damage(acc.deltaE, params, BLOCK_REFERENCE_AREA)
-                * MMServerConfig.explosionBlockDamageFactor() * MMServerConfig.explosionTerrainDamageMultiplier();
+        // 三层倍率：本发（内容包） × 全局换算常数 × 全局地形档位。三者互不覆盖，各自可独立调
+        float blockFactor = params.blockDamageFactor()
+                * MMServerConfig.explosionBlockDamageFactor()
+                * MMServerConfig.explosionTerrainDamageMultiplier();
+        float damage = BlastField.damage(acc.deltaE, params, BLOCK_REFERENCE_AREA) * blockFactor;
         if (damage <= 0f) return;
 
         BlockState state = level.getBlockState(pos);

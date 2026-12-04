@@ -72,6 +72,7 @@ class ExplosionCommand : BaseCommand("explosion", 4) {
             maxRadius,
             20f,
             true,
+            ExplosionParams.DEFAULT_BLOCK_DAMAGE_FACTOR,
             false,
             false,
             COMMAND_DETONATION_PARTICLES,

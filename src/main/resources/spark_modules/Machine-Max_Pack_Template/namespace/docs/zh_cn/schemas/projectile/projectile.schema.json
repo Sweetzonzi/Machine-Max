@@ -114,9 +114,8 @@
         "block_damage_factor": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1,
           "default": 1.0,
-          "description": "方块破坏因子（0~1）。穿透方块时，动能乘以此因子与方块耐久比较，决定是否实际破坏方块；0 = 只穿透不破坏。"
+          "description": "方块破坏因子。穿透方块时，动能乘以此因子与方块耐久比较，决定是否实际破坏方块；0 = 只穿透不破坏，大于 1 = 更容易炸开沿途方块。"
         },
         "stable_distance": {
           "type": "number",
@@ -159,6 +158,12 @@
               "base_impulse": { "type": "number", "description": "正常引爆时参考半径处单位迎流面积的冲量，必填。" },
               "near_radius": { "type": "number", "minimum": 0.1, "default": 3.0, "description": "正常引爆的参考距离（m），三个 base_* 的公共参考点，同时是近场平台半径。" },
               "max_radius": { "type": "number", "minimum": 0.1, "description": "正常引爆的硬截断半径（m），射线推进终点，必填。" },
+              "block_damage_factor": {
+                "type": "number",
+                "minimum": 0,
+                "default": 1.0,
+                "description": "本发爆炸的地形破坏倍率（默认 1.0，越大弹坑越大）。它只乘在方块阈值判定上，与服务端配置 explosion_block_damage_factor / explosion_terrain_damage_multiplier 串联，不改变对实体与部件的伤害、冲量、穿深与波前。名字与 terminal 下的同名项无关：那一项是弹体直击方块时的破坏系数。"
+              },
               "cookoff": {
                 "$ref": "#/$defs/cookoff",
                 "description": "该战斗部被诱爆时的一份贡献。整块可省略，缺省零贡献；与同一对象上正常引爆的 base_* / near_radius / max_radius 分别求值，不互相继承。"
@@ -166,7 +171,7 @@
             },
             "required": ["type", "base_penetration", "base_damage", "base_impulse", "max_radius"],
             "additionalProperties": true,
-            "description": "参数化爆炸战斗部。除上述字段外还接受 front_speed、destroy_blocks、drop_items、causes_fire、particles、particle_scale、damage_type、light 等正常引爆表现字段。"
+            "description": "参数化爆炸战斗部。除上述字段外还接受 front_speed、destroy_blocks、block_damage_factor、drop_items、causes_fire、particles、particle_scale、damage_type、light 等正常引爆表现字段。"
           },
           {
             "type": "object",

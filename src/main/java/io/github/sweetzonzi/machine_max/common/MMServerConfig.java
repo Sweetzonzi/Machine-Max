@@ -105,7 +105,7 @@ public class MMServerConfig {
         EXPLOSION_BLOCK_DAMAGE_FACTOR = builder
                 .comment("Converts explosion damage points into block durability units when judging terrain destruction.",
                         "Blast damage is clamped inside near_radius, so a 1 m^2 block face always receives base_damage points at point blank; block thresholds are DamageUtil.getMaxBlockDurability (general blocks: 100 * (0.01 + hardness), i.e. stone ~151, dirt ~102).",
-                        "Therefore base_damage * factor must exceed the material threshold for craters to form; with this factor the crater radius is approximately near_radius.",
+                        "Therefore base_damage * factor must exceed the material threshold for craters to form. With this factor and the content pack's block_damage_factor at its default 1.0, the crater radius is approximately near_radius; a per-detonation block_damage_factor scales it by 1/sqrt(factor).",
                         "Default 8.0 lets a base_damage ~20 charge shatter stone at point blank.")
                 .defineInRange("explosion_block_damage_factor", 8.0, 0.0, 1000.0);
 

@@ -237,7 +237,9 @@ public final class CookoffComposition {
      * <p>首期殉爆的波前速度与表现取固定值：{@code front_speed = 20.0 m/s}、
      * 粒子仅 {@code machine_max:blast_medium}、火光取 {@link ExplosionLightParams#DEFAULT}。
      * {@code destroy_blocks}、{@code drop_items} 与 {@code causes_fire} 沿用普通参数类型的缺省策略，
-     * 不从参与合成的各战斗部做布尔合并或继承其正常引爆设置。</p>
+     * 不从参与合成的各战斗部做布尔合并或继承其正常引爆设置；{@code block_damage_factor} 同样取缺省
+     * {@link ExplosionParams#DEFAULT_BLOCK_DAMAGE_FACTOR}——一次殉爆可能是多种弹药合成的，各发的地形破坏倍率
+     * 之间没有可比较的权重去加权，所以这个字段不参与合成，殉爆弹坑只由全局档位决定。</p>
      *
      * <p>伤害类型固定为 {@link io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes#COOKOFF}：
      * 命中箱据此在 {@code impact_modifiers} 之上再乘
@@ -259,6 +261,7 @@ public final class CookoffComposition {
                 (float) maxRadius(),
                 20.0f,
                 true,
+                ExplosionParams.DEFAULT_BLOCK_DAMAGE_FACTOR,
                 false,
                 false,
                 List.of(BLAST_MEDIUM_PARTICLE),

@@ -34,6 +34,12 @@ import java.util.List;
  * @param maxRadius       硬截断半径，射线推进终点（m，必填）
  * @param frontSpeed      波前推进速度（m/s，默认 20.0）
  * @param destroyBlocks   是否破坏地形（默认 true）
+ * @param blockDamageFactor 本发爆炸的地形破坏倍率（默认 1.0，下界 0）。它只乘在方块阈值判定上，
+ *                        与 {@code explosion_block_damage_factor}、{@code explosion_terrain_damage_multiplier}
+ *                        串联，因此可以单独把某型弹药的弹坑收小，而完全不改对实体与部件的伤害、冲量、
+ *                        穿深、波前与火光。
+ *                        <b>它不参与网络编解码</b>：方块只在服务端结算（{@code ExplosionInstance#settleBlock}），
+ *                        客户端解码时一律取缺省 1.0，与 {@code damage_type} 同一口径。
  * @param dropItems       摧毁方块是否掉落（默认 false）
  * @param causesFire      是否点燃；首期强制 false（尚无实现）
  * @param particles       起爆瞬间在起爆点播放的基岩版粒子特效 id 列表（默认空列表）。
@@ -64,6 +70,7 @@ public record ExplosionParams(
         float maxRadius,
         float frontSpeed,
         boolean destroyBlocks,
+        float blockDamageFactor,
         boolean dropItems,
         boolean causesFire,
         List<ResourceLocation> particles,
@@ -82,6 +89,14 @@ public record ExplosionParams(
     public static final ResourceKey<DamageType> DEFAULT_DAMAGE_TYPE = MMDamageTypes.BLAST;
 
     /**
+     * 缺省地形破坏倍率：JSON 未写 {@code block_damage_factor}、以及起爆包解码时都取它。
+     * <p>
+     * 取 1.0 表示"由全局配置 {@code explosion_block_damage_factor} 与
+     * {@code explosion_terrain_damage_multiplier} 单独决定弹坑"，内容包不介入。
+     */
+    public static final float DEFAULT_BLOCK_DAMAGE_FACTOR = 1.0f;
+
+    /**
      * JSON MapCodec，供内容包加载。
      * <p>
      * 字段直接平铺在当前对象上，因此本类型可直接作为其它 Codec 的一层
@@ -95,6 +110,8 @@ public record ExplosionParams(
             Codec.FLOAT.fieldOf("max_radius").forGetter(ExplosionParams::maxRadius),
             Codec.FLOAT.optionalFieldOf("front_speed", 20.0f).forGetter(ExplosionParams::frontSpeed),
             Codec.BOOL.optionalFieldOf("destroy_blocks", true).forGetter(ExplosionParams::destroyBlocks),
+            Codec.FLOAT.optionalFieldOf("block_damage_factor", DEFAULT_BLOCK_DAMAGE_FACTOR)
+                    .forGetter(ExplosionParams::blockDamageFactor),
             Codec.BOOL.optionalFieldOf("drop_items", false).forGetter(ExplosionParams::dropItems),
             Codec.BOOL.optionalFieldOf("causes_fire", false).forGetter(ExplosionParams::causesFire),
             Codec.list(ResourceLocation.CODEC).optionalFieldOf("particles", List.of())
@@ -112,8 +129,9 @@ public record ExplosionParams(
     /**
      * 网络 StreamCodec：起爆包携带"起爆点 + 种子 + 参数集"中的参数集部分。
      * <p>
-     * {@code damage_type} 不参与编解码：客户端只凭参数集重建射线方向集、波前与粒子表现，
-     * 不施加伤害，因此解码端一律取 {@link #DEFAULT_DAMAGE_TYPE}。
+     * {@code damage_type} 与 {@code block_damage_factor} 不参与编解码：这两项都只服务端结算
+     * （伤害归属、方块破坏），客户端只凭参数集重建射线方向集、波前与粒子表现，
+     * 因此解码端分别取 {@link #DEFAULT_DAMAGE_TYPE} 与 {@link #DEFAULT_BLOCK_DAMAGE_FACTOR}。
      * <p>
      * {@code light} 参与编解码：火光是客户端表现，必须用服务端解析后的内容包值，
      * 客户端不重新读内容包。新增字段即改变线格式，因此起爆包所属的 registrar 版本随之提升。
@@ -124,7 +142,7 @@ public record ExplosionParams(
             return new ExplosionParams(
                     buf.readFloat(), buf.readFloat(), buf.readFloat(),
                     buf.readFloat(), buf.readFloat(), buf.readFloat(),
-                    buf.readBoolean(), buf.readBoolean(), buf.readBoolean(),
+                    buf.readBoolean(), DEFAULT_BLOCK_DAMAGE_FACTOR, buf.readBoolean(), buf.readBoolean(),
                     PARTICLES_STREAM_CODEC.decode(buf),
                     buf.readFloat(),
                     DEFAULT_DAMAGE_TYPE,
@@ -161,6 +179,8 @@ public record ExplosionParams(
      *   <li>{@code maxRadius} 不小于 {@code nearRadius}；</li>
      *   <li>{@code particles} 复制为不可变列表，使实例整体保持不可变；</li>
      *   <li>{@code particleScale} 取下界，避免零或负系数把粒子云压成一点或反向；</li>
+     *   <li>{@code blockDamageFactor} 取下界 0（0 = 能量折减照旧、但绝不破方块），避免负值把
+     *       破坏判定变成永远不成立；</li>
      *   <li>{@code damageType} 为 null 时取 {@link #DEFAULT_DAMAGE_TYPE}，避免构造出的
      *       参数集缺少伤害归属；</li>
      *   <li>{@code light} 为 null 时取 {@link ExplosionLightParams#DEFAULT}，使网络解码与
@@ -174,6 +194,7 @@ public record ExplosionParams(
         maxRadius = Math.max(maxRadius, nearRadius);
         particles = List.copyOf(particles);
         particleScale = Math.max(particleScale, 1e-3f);
+        blockDamageFactor = Math.max(blockDamageFactor, 0f);
         damageType = damageType == null ? DEFAULT_DAMAGE_TYPE : damageType;
         light = light == null ? ExplosionLightParams.DEFAULT : light;
     }

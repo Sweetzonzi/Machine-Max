@@ -55,6 +55,7 @@
       "max_radius": 7.0,
       "front_speed": 18.0,
       "destroy_blocks": true,
+      "block_damage_factor": 0.12,
       "drop_items": false,
       "causes_fire": false,
       "particles": ["machine_max:blast_medium"]

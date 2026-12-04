@@ -114,9 +114,8 @@
         "block_damage_factor": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1,
           "default": 1.0,
-          "description": "Block damage factor (0~1). When penetrating a block, kinetic energy times this factor is compared against block durability to decide whether the block is actually destroyed; 0 = never destroys blocks."
+          "description": "Block damage factor. When penetrating a block, kinetic energy times this factor is compared against block durability to decide whether the block is actually destroyed; 0 = never destroys blocks, greater than 1 = plows through blocks more easily."
         },
         "stable_distance": {
           "type": "number",
@@ -159,6 +158,12 @@
               "base_impulse": { "type": "number", "description": "Normal-detonation impulse per unit frontal area at the reference radius. Required." },
               "near_radius": { "type": "number", "minimum": 0.1, "default": 3.0, "description": "Normal-detonation reference distance (m): the common reference point of the three base_* values and the near-field plateau radius." },
               "max_radius": { "type": "number", "minimum": 0.1, "description": "Normal-detonation hard cutoff radius (m), the ray travel endpoint. Required." },
+              "block_damage_factor": {
+                "type": "number",
+                "minimum": 0,
+                "default": 1.0,
+                "description": "Terrain destruction factor of this detonation (default 1.0, larger means a bigger crater). It multiplies only into the block threshold check, chained with the server settings explosion_block_damage_factor / explosion_terrain_damage_multiplier; it does not change damage to entities or sub-parts, impulse, penetration or front speed. Unrelated to the same-named entry under terminal, which is the projectile's own block-breaking factor on a direct impact."
+              },
               "cookoff": {
                 "$ref": "#/$defs/cookoff",
                 "description": "This warhead's contribution when sympathetically detonated. The whole block may be omitted, defaulting to zero; it is evaluated separately from the normal-detonation base_* / near_radius / max_radius on the same object and inherits nothing from them."
@@ -166,7 +171,7 @@
             },
             "required": ["type", "base_penetration", "base_damage", "base_impulse", "max_radius"],
             "additionalProperties": true,
-            "description": "Parameterized blast warhead. Besides the fields above it accepts normal-detonation presentation fields such as front_speed, destroy_blocks, drop_items, causes_fire, particles, particle_scale, damage_type and light."
+            "description": "Parameterized blast warhead. Besides the fields above it accepts normal-detonation presentation fields such as front_speed, destroy_blocks, block_damage_factor, drop_items, causes_fire, particles, particle_scale, damage_type and light."
           },
           {
             "type": "object",
