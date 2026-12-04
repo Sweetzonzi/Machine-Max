@@ -141,7 +141,8 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         super.onTick();
         if (getLevel().isClientSide()) {
             tickClientPassengerBinding();
-            resetSignalOutputs();
+            // 客户端没有服务端的 passenger 引用；有乘员时要保留座位输出供物理步读取。
+            if (!isOccupied()) resetSignalOutputs();
         } else if (passenger != null) {
             if (passenger.isRemoved() || passenger.isDeadOrDying()) {
                 removePassenger();
@@ -339,6 +340,9 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         if (clientBoundPassenger == boundPassenger) {
             clientBoundPassenger = null;
             setExtraMass(0f);
+            // 换人时同步值可能直接从一个乘员 id 变为另一个，不一定经过空座。
+            clearInputSignals();
+            resetSignalOutputs();
         }
     }
 
