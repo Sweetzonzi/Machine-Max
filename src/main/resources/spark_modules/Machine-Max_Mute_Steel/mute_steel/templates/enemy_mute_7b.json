@@ -338,7 +338,6 @@
           "id": 149
         }
       },
-      "staleness": 1.0,
       "material_assembling_progress": 2147483647,
       "variant": "default",
       "registry_key": "mute_steel:mute_7_hull",
@@ -379,7 +378,6 @@
           "id": 151
         }
       },
-      "staleness": 1.0,
       "material_assembling_progress": 2147483647,
       "variant": "left",
       "registry_key": "mute_steel:mute_7_wheel",
@@ -420,7 +418,6 @@
           "id": 153
         }
       },
-      "staleness": 1.0,
       "material_assembling_progress": 2147483647,
       "variant": "right",
       "registry_key": "mute_steel:mute_7_wheel",
@@ -461,7 +458,6 @@
           "id": 155
         }
       },
-      "staleness": 1.0,
       "material_assembling_progress": 2147483647,
       "variant": "right",
       "registry_key": "mute_steel:mute_7_wheel",
@@ -502,7 +498,6 @@
           "id": 157
         }
       },
-      "staleness": 0.98751813,
       "material_assembling_progress": 2147483647,
       "variant": "left",
       "registry_key": "mute_steel:mute_7_wheel",
@@ -646,7 +641,6 @@
           "id": 164
         }
       },
-      "staleness": 0.8885135,
       "material_assembling_progress": 2147483647,
       "variant": "default",
       "registry_key": "mute_steel:mute_7_rws",
@@ -692,7 +686,6 @@
           "id": 169
         }
       },
-      "staleness": 0.06700005,
       "material_assembling_progress": 2147483647,
       "variant": "default",
       "registry_key": "mute_steel:lau7_rocket_pod",
