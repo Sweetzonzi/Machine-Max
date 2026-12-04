@@ -1444,6 +1444,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * @return 发送给客户端的同步 Map (子网络中某个部件的 UUID -> 新载具 UUID)
      */
     private Map<UUID, UUID> serverHandleSpilt(Set<MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>>> spiltPartNets, float sourceHp) {
+        Map<UUID, UUID> spiltVehiclesToSend = new LinkedHashMap<>();
+        List<VehicleCore> createdVehicles = new ArrayList<>();
         synchronized (partNet) { // 对图对象加锁，防止计算期间结构被修改
             if (spiltPartNets.size() <= 1) return Map.of();
 
@@ -1455,9 +1457,6 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             sortedNets.sort(Comparator
                     .comparingDouble(this::calculateNetworkMass).reversed()
                     .thenComparingInt(net -> earliestNodeIndex(net, nodeIndex)));
-
-            Map<UUID, UUID> spiltVehiclesToSend = new LinkedHashMap<>();
-            List<VehicleCore> createdVehicles = new ArrayList<>();
 
             // 2. 索引为 0 的网络（质量最大者）保留当前载具身份，不进行处理。
             // 3. 从索引 1 开始，将较小的部分剥离并创建新载具。
@@ -1481,8 +1480,16 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             // 更新当前载具（即保留下来的最大部分）的总质量
             this.updateTotalMass();
             if (level instanceof ServerLevel serverLevel) ObjectManager.saveVehicles(serverLevel);
-            return spiltVehiclesToSend;
         }
+
+        // 先完成耐久分配，再创建 LivingEntity 代理，避免新代理以临时满血或零血状态入世。
+        for (VehicleCore vehicle : createdVehicles) {
+            vehicle.maintainActorEntity();
+            for (SeatSubsystem seat : vehicle.getAllSeats()) {
+                seat.rebindPassengerToActor();
+            }
+        }
+        return spiltVehiclesToSend;
     }
 
     /**

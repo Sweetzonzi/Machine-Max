@@ -149,17 +149,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
             } else if (getVehicleCore() == null || !ObjectManager.isVehicleRegistered(getVehicleCore())) {
                 removePassenger();
             } else {
-                VehicleCore vehicle = getVehicleCore();
-                MMVehicleEntity actor = vehicle == null ? null : vehicle.getActorEntity();
-                if (actor != null && passenger.getVehicle() != actor) {
-                    // 代理重建或旧零件代理尚未摘除时，保留原座位并将乘员回挂到载具代理。
-                    SeatSwitchHelper.beginSwitch(passenger);
-                    try {
-                        actor.mountPassenger(passenger, this);
-                    } finally {
-                        SeatSwitchHelper.endSwitch(passenger);
-                    }
-                }
+                rebindPassengerToActor();
                 passenger.resetFallDistance();//防止摔死
             }
         } else resetSignalOutputs();
@@ -169,6 +159,31 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         }
         // 装填候选是人员条件的权威采样：上下座与个人能力变化都不触发结构变化，只能逐轮采样
         publishLoaderCandidate();
+    }
+
+    /**
+     * 在服务端主线程把当前乘员挂回本载具的实体代理。
+     *
+     * <p>载具分裂或代理恢复时，座位状态可能先于原版骑乘关系转移。切换期间抑制旧代理的下车处理；
+     * 若代理尚未创建或挂载暂时失败，则不清空座位，后续 tick 会再次尝试。</p>
+     */
+    public void rebindPassengerToActor() {
+        if (getLevel().isClientSide()) return;
+        LivingEntity currentPassenger = passenger;
+        if (currentPassenger == null || currentPassenger.isRemoved() || currentPassenger.isDeadOrDying()) return;
+
+        VehicleCore vehicle = getVehicleCore();
+        if (vehicle == null || !ObjectManager.isVehicleRegistered(vehicle)) return;
+        MMVehicleEntity actor = vehicle.getActorEntity();
+        if (actor == null || actor.isRemoved() || currentPassenger.getVehicle() == actor) return;
+
+        // 代理重建或旧载具代理尚未摘除时，保留座位并将乘员挂到当前载具代理。
+        SeatSwitchHelper.beginSwitch(currentPassenger);
+        try {
+            actor.mountPassenger(currentPassenger, this);
+        } finally {
+            SeatSwitchHelper.endSwitch(currentPassenger);
+        }
     }
 
     /**
