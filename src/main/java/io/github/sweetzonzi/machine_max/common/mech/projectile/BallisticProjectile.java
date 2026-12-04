@@ -4,7 +4,9 @@ import cn.solarmoon.spark_core.animation.IAnimatable;
 import cn.solarmoon.spark_core.animation.anim.AnimController;
 import cn.solarmoon.spark_core.animation.model.ModelController;
 import cn.solarmoon.spark_core.animation.model.ModelIndex;
+import cn.solarmoon.spark_core.api.ParticleEffects;
 import cn.solarmoon.spark_core.api.SparkLevel;
+import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.util.PPhase;
@@ -49,9 +51,11 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * 弹道投射物（JSON {@code "type": "ballistic"}）。
@@ -73,6 +77,10 @@ import java.util.Map;
  *       耐久归零即损毁；未配置该块的弹种不可被击毁。</li>
  * </ul>
  * <p>
+ * 作为 {@link IParticleAnchor}，本类还是飞行段尾迹粒子的位姿提供者：客户端为
+ * {@code visual.trail_particles} 的每个条目起一个发射器并绑定到本弹，引擎每 tick 轮询本类的
+ * {@link #getLocatorTransform} 取实时位姿；弹丸消失时由 {@link #destroy()} 停掉这些发射器。
+ * <p>
  * 碰撞检测在 {@link ProjectileManager#updateProjectiles} 中通过 JME rayTest 完成。
  * <p>
  * 速度-伤害模型采用幂函数（德马尔式）：
@@ -82,7 +90,7 @@ import java.util.Map;
  * 系数为 0 时退化为常数值（与速度无关）。
  */
 public class BallisticProjectile extends DestroyableObject
-        implements BFDamageHandler, IAnimatable<BallisticProjectile> {
+        implements BFDamageHandler, IAnimatable<BallisticProjectile>, IParticleAnchor {
 
     // ==================== 命中结果 ====================
 
@@ -188,6 +196,23 @@ public class BallisticProjectile extends DestroyableObject
      */
     @Nullable
     private volatile ProjectileHitBox hitBox;
+
+    /**
+     * 尾迹发射器实例：本弹飞行期间绑定在自己身上的粒子发射器。
+     * <p>
+     * {@code null} = 本次飞行还没起过（{@link #preTick()} 见它为空才尝试一次）；空列表 =
+     * 该弹种没配尾迹。只在客户端写入，服务端恒为 {@code null}——粒子是纯客户端表现，
+     * 不进任何网络包。
+     */
+    @Nullable
+    private List<UUID> trailEmitters;
+
+    /**
+     * 尾迹发射器轮询本锚点时用的定位器名。
+     * <p>
+     * 本弹只有一个跟随点（弹体原点），名字不影响取到的位姿，只用于引擎侧的日志与同弹多特效的区分。
+     */
+    private static final String TRAIL_LOCATOR = "trail";
 
     /**
      * 创建一个弹道投射物。
@@ -320,14 +345,26 @@ public class BallisticProjectile extends DestroyableObject
     }
 
     /**
-     * 覆写：先摘除运动学触发体，再从 {@link ProjectileManager} 的 SoA 中标记摘除，
+     * 覆写：先停掉尾迹发射器、摘除运动学触发体，再从 {@link ProjectileManager} 的 SoA 中标记摘除，
      * 最后走基类销毁。
      * <p>
      * 命中销毁、寿命到期、超时清理三条路径最终都会经过这里，
      * 因此 SoA 不会残留死条目，物理世界也不会残留可被射线命中的幽灵触发体。
+     * <p>
+     * 尾迹在这里停的理由是<b>发射器每 tick 向本弹轮询位姿</b>：弹丸出列后位姿不再刷新，留着发射器
+     * 只会让烟停在最后一点上继续冒，同时让它一直持有本弹引用。停发射器只结束"继续喷"，
+     * 与"冒多久"无关——后者由内容包的粒子定义给出（发射窗口写在 {@code spawn_rate}，
+     * 实例回收写在 {@code active_time}），引擎按它自己的时间表回收。
      */
     @Override
     public void destroy() {
+        List<UUID> emitters = trailEmitters;
+        if (emitters != null) {
+            trailEmitters = null;
+            for (UUID instance : emitters) {
+                ParticleEffects.stop(level, instance);
+            }
+        }
         ProjectileHitBox box = hitBox;
         if (box != null) {
             box.remove();
@@ -345,12 +382,82 @@ public class BallisticProjectile extends DestroyableObject
         if (isRemoved) return;
         tickCount++;
         if (hurtTime > 0) hurtTime--;
-        if (!level.isClientSide()) {
+        if (level.isClientSide()) {
+            // 尾迹只在这里起一次：此后发射器的存亡由内容包的 active_time 与 destroy() 决定
+            if (trailEmitters == null) startTrail();
+        } else {
             settleAccumulatedDamage();   // 伤害队列唯一的消费点：先结算伤害，再判定摧毁
             if (checkDestroyed()) {
                 setDestroyed();
             }
         }
+    }
+
+    // ==================== 尾迹粒子（IParticleAnchor） ====================
+
+    /**
+     * 起本弹的尾迹：{@code visual.trail_particles} 的每个条目一个发射器，绑定在本弹身上。
+     * <p>
+     * 只有客户端调用（{@link #preTick()} 的客户端分支），且每次飞行只走一次。发射器建好后由引擎
+     * 每 tick 轮询 {@link #getLocatorTransform} 取位姿，因此这里不参与逐 tick 的位置更新；
+     * {@code active_time} 到点后引擎自己回收，本类也不必再管。
+     * <p>
+     * 解析不到定义的条目返回 {@code null}，此处跳过并继续建其余条目——一个拼错的 id 不该让同一
+     * 弹种上的其它尾迹一起消失（内容侧的可达性由 {@code checkContent} 拦）。
+     *
+     * <p><b>调用线程：</b>主线程（客户端 tick）。<b>仅在客户端调用。</b>
+     */
+    private void startTrail() {
+        List<ResourceLocation> ids = projectileType.getVisual().trailParticles();
+        if (ids.isEmpty()) {
+            trailEmitters = List.of();
+            return;
+        }
+        List<UUID> started = new ArrayList<>(ids.size());
+        for (ResourceLocation id : ids) {
+            UUID instance = ParticleEffects.burstPersistent(level, id, this, TRAIL_LOCATOR);
+            if (instance != null) {
+                started.add(instance);
+            }
+        }
+        trailEmitters = started;
+    }
+
+    /**
+     * 交出本弹当前的位姿，供绑定的尾迹发射器每 tick 跟随。
+     * <p>
+     * 直接返回 {@code transform} 字段：它由 {@link ProjectileManager#postTickAndSync()} 每 tick
+     * <b>整体替换</b>（不是就地改写），缩放恒为 1，旋转是速度姿态（局部 {@code -Z} 为弹头指向），
+     * 正是内容里的 {@code direction} 表达式所需的坐标系。引擎拿到后立即转成矩阵、不持有引用，
+     * 因此这里不做复制。
+     *
+     * <p><b>调用线程：</b>主线程（粒子系统 tick）。<b>仅在客户端调用。</b>
+     *
+     * @param instanceId  发射器实例 UUID（同一发弹可同时挂多个尾迹）
+     * @param locatorName 定位器名（本弹只有一个跟随点，不参与取值）
+     * @return 本弹位姿，恒非 {@code null}
+     */
+    @Override
+    public Transform getLocatorTransform(@NotNull UUID instanceId, @NotNull String locatorName) {
+        return transform;
+    }
+
+    /**
+     * 交出本弹当前速度（格/秒），供尾迹发射器按需继承运动。
+     * <p>
+     * 只在粒子定义打开 {@code emitter_local_space.velocity} 时参与计算：那时每颗粒子带上母体的速度，
+     * 烟跟着弹体一起飞；缺省三项全 {@code false}，烟留在它出生的位置。
+     *
+     * <p><b>调用线程：</b>主线程（粒子系统 tick）。<b>仅在客户端调用。</b>
+     *
+     * @param instanceId  发射器实例 UUID
+     * @param locatorName 定位器名（不参与取值）
+     * @return 世界空间速度矢量（格/秒）
+     */
+    @Override
+    public Vec3 getAnchorVelocity(@NotNull UUID instanceId, @NotNull String locatorName) {
+        Vector3f velocity = getLinearVelocity();
+        return new Vec3(velocity.x, velocity.y, velocity.z);
     }
 
     /**

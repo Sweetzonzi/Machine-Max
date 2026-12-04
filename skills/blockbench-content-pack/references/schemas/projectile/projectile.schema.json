@@ -209,7 +209,7 @@
     "visual": {
       "type": "object",
       "additionalProperties": true,
-      "description": "视觉属性 — 曳光（tracer_color / tracer_alpha / tracer_width / tracer_length / tracer_light_*）、枪口火光（muzzle_flash）、开火粒子（fire_particles）、弹体模型与贴图（model / texture）。整块可省略，缺省使用内置默认值。字段细节见 ProjectileType.VisualProperties 的 Codec。"
+      "description": "视觉属性 — 曳光（tracer_color / tracer_alpha / tracer_width / tracer_length / tracer_light_*）、枪口火光（muzzle_flash）、开火粒子（fire_particles，跟随枪口一次）、尾迹粒子（trail_particles，飞行段跟随弹体）、弹体模型与贴图（model / texture）。整块可省略，缺省使用内置默认值。字段细节见 ProjectileType.VisualProperties 的 Codec。"
     },
     "sounds": {
       "type": "object",

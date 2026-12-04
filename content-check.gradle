@@ -82,6 +82,9 @@
 //     0：方向盘不回正、踏板不动，既不报错也不刷日志。实例名按引用它的变体核对，字段按变体里
 //     声明的子系统类型核对；共享动画允许某个变体缺这个实例，只要同一个文件先用 has_* 判过。
 //     实参必须是单引号：双引号实参会让整条表达式静默求值为 0。
+// 20. 弹种侧的表现粒子可达。弹种的 visual 有两条粒子列表：fire_particles 在开火瞬间跟随枪口、
+//     trail_particles 在飞行段跟随弹体。两者都按 <命名空间>:<文件名> 在 particles/**/*.particle.json
+//     里找，拼错时客户端解析不到定义、静默跳过——那一处只是没有粒子，日志里没有任何痕迹。
 //
 // 扫描前先按运行期口径做一遍语法体检：`{"a":1,}` 这类对象尾逗号 JsonSlurper 读得进去，
 // 而运行期读内容包的 Gson（JsonParser.parseString，宽松模式）会抛 Expected name，
@@ -315,6 +318,26 @@ walkChildParticles = { Object node, Closure onChildParticle ->
         }
     } else if (node instanceof List) {
         node.each { walkChildParticles(it, onChildParticle) }
+    }
+}
+
+// 收集弹种侧的表现粒子：弹种的 visual 有两条粒子列表——fire_particles 跟枪口一次，
+// trail_particles 跟弹体整个飞行段。两者都按粒子 id 解析，键名固定，不需要先认外层是什么。
+def walkProjectileParticles
+walkProjectileParticles = { Object node, Closure onProjectileParticle ->
+    if (node instanceof Map) {
+        node.each { Object key, Object value ->
+            if ((key == 'fire_particles' || key == 'trail_particles') && value instanceof List) {
+                value.each { Object particle ->
+                    if (particle != null) {
+                        onProjectileParticle(key.toString(), particle.toString())
+                    }
+                }
+            }
+            walkProjectileParticles(value, onProjectileParticle)
+        }
+    } else if (node instanceof List) {
+        node.each { walkProjectileParticles(it, onProjectileParticle) }
     }
 }
 
@@ -596,6 +619,7 @@ tasks.register('checkContent') {
         int referenceCount = 0
         int particleReferenceCount = 0
         int childParticleCount = 0
+        int projectileParticleCount = 0
         int presetReferenceCount = 0
         int soundReferenceCount = 0
         // 贴图 / 模型只校验内置与模板命名空间，外部命名空间留给对应 mod 自己管
@@ -639,6 +663,16 @@ tasks.register('checkContent') {
                             details.append('    缺粒子  ').append(label).append(' → ')
                                     .append('particle_effect.effect = ').append(value).append('\n')
                         }
+                    }
+                }
+                // 4b. 弹种侧的表现粒子（visual.fire_particles / visual.trail_particles）
+                walkProjectileParticles(data) { String field, String value ->
+                    projectileParticleCount++
+                    if (!particleIds.contains(value)) {
+                        problems << label + '：visual.' + field + ' ' + value +
+                                ' 找不到粒子定义（particles/<名>.particle.json）'
+                        details.append('    缺粒子  ').append(label).append(' → ')
+                                .append('visual.').append(field).append(' = ').append(value).append('\n')
                     }
                 }
                 // 5. 座位控制组预设（座位安装块的 control_group_preset）
@@ -2597,6 +2631,7 @@ tasks.register('checkContent') {
                 referenceCount + ' 处资源引用，' +
                 documentReferenceCount + ' 处样式表引用，' +
                 particleReferenceCount + ' 处材质粒子引用，' + childParticleCount + ' 处子效果引用，' +
+                projectileParticleCount + ' 处弹种粒子引用，' +
                 soundReferenceCount + ' 处音效事件引用（' + soundEvents.size() + ' 个已注册事件），' +
                 presetReferenceCount + ' 处座位控制组引用（' + controlGroupPresets.size() + ' 份预设），' +
                 priorityKeyCount + ' 条越级量键，' + nameKeyCount + ' 个名字键（' +

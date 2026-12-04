@@ -80,7 +80,8 @@
 | [武器系统-零件内置碰炸弹头设计备忘](已实现/武器系统-零件内置碰炸弹头设计备忘.md) | `machine_max:warhead` 已登记（`SubsystemKinds`），`WarheadSubsystem` 与两侧属性类、`fuze` / `charge` 两个模块属性类落地；三条触发途径（引信框碰撞、`control_inputs` 的手动起爆频道、交互区直连），`fuze.delay` 倒计时（同步 + 存档 + 主线程到期结算，不足一个 tick 的零头靠宿主速度外推起爆点），倒计时期间引信被毁立即诱爆、装药被毁转殉爆；builtin 带 `machine_max:impact_test_warhead`（`default` / `delayed` 两个变体）与 `machine_max:landmine` 两个样件；`checkContent` 拦"引用 warhead 型号但没有 `module=fuze` 命中箱"并登记弹头的接受频道表；`WarheadImpactGameTest` 固定起爆即消耗、消耗后永不恢复（含存档往返）、倒计时、损坏分流与手动频道的一次性消费。实机已确认落地与碾压都会起爆。样件数值是演示用默认值，不做标定 |
 | [MoLang-子系统本地状态查询实施计划](已实现/MoLang-子系统本地状态查询实施计划.md) | `AbstractSubsystem#readPresentationValue` 与两个读取包装器、`MechMolangContext` 与 `HudMolangContext` 的 `local.subsystem_value`／`local.has_subsystem_value`、车控 `steering`／`throttle`／`brake`／`speed`、引擎／电动机的 `rpm`／`load`、变速箱 `gear`／`clutch`、锁扣 `coupled`、座位 `occupied`、发射器 `ready`、弹头 `armed`／`fuse` 与再生弹药架 `ammo`／`regen_progress`、HUD 的子系统读数在求值时刻现查（`HudPartSnapshot` 只留根耐久、连接点、信号存储与装配体数值）、AE86 与另外四套第一方零件动画的直读迁移（踏板、刹车灯与表针按消费骨骼归属逐处判定，跨零件条件与 HUD 页面保留频道）、`clutch_outputs` 与读数同向、`content-check` 第 19 条与 Wiki 5.10 均已落地；`test`、`checkContent` 与 GameTest 用例通过（两项 AE86 车控反馈是基线既有失败，`interactionunlocksandconsumes` 是基线同样复现的偶发失败），客户端与多人实机验收待完成，见该文 §8 |
 
-| [载具系统-座位乘员同步与交互区解耦备忘](已实现/载具系统-座位乘员同步与交互区解耦备忘.md) | `DATA_PASSENGER_ID` 是乘员身份与占用的唯一来源；客户端按座位内待解析 id 重建映射，不使用全局绑定表；交互/离座回声不写权威状态。`test`、GameTest（185/185）通过，双客户端实机验收待完成 |
+| [载具系统-座位乘员同步与交互区解耦备忘](已实现/载具系统-座位乘员同步与交互区解耦备忘.md) | `DATA_PASSENGER_ID` 是乘员身份与占用的唯一来源；客户端按座位内待解析 id 重建映射，不使用全局绑定表；交互/离座回声不写权威状态。`test`、GameTest（185/
+| [武器系统-投射物烟迹与发射烟设计](已实现/武器系统-投射物烟迹与发射烟设计.md) | 尾迹＝一弹一发射器＋`IParticleAnchor` 跟随：`BallisticProjectile` 的客户端 `preTick` 起一次、`destroy()` 停，锚点位姿直接返回每 tick 被整体替换的 `transform`；弹种侧新增 `visual.trail_particles`，发射窗口写进 `spawn_rate` 表达式、`active_time` 只做实例回收（晚于最后一批粒子死亡）。四份粒子定义在 builtin，`70mm_cinder7_he` 与 `152mm_9m133_atgm` 各接两条开火粒子加一条尾迹；`checkContent` 新增弹种粒子可达性校验（负向验证通过）。游戏内画面验收见 §5.2 |185）通过，双客户端实机验收待完成 |
 
 ## 进行中
 

@@ -410,7 +410,7 @@ public abstract class ProjectileType {
      * 画出的线段，{@link #model} / {@link #texture} 一组的载体是 {@code ProjectileEntityRenderer}
      * 遍历骨骼画出的立体弹体。两者可以同时存在，也可以各自单独存在。
      * <p>
-     * 未来可扩展字段：命中粒子（impact_particle）、弹道烟迹（ribbon_trail）等。
+     * 未来可扩展字段：命中粒子（impact_particle）等。
      */
     public record VisualProperties(
         /** 曳光颜色（RGB），不设置则无曳光效果 */
@@ -497,6 +497,19 @@ public abstract class ProjectileType {
         /** 开火粒子效果ID列表，在客户端依次播放枪口火焰/炮口焰等效果 */
         List<ResourceLocation> fireParticles,
         /**
+         * 尾迹粒子效果ID列表 — 飞行段跟随弹体移动的粒子（JSON 的 {@code trail_particles}）。
+         * <p>
+         * 与 {@link #fireParticles} 语义对称：{@code fire_particles} 跟枪口，本字段跟弹体。
+         * 客户端在弹丸飞行期间为每个条目起一个发射器并绑定到弹丸自己（见
+         * {@link BallisticProjectile#getLocatorTransform}），弹丸消失时一并停止。
+         * <p>
+         * <b>时长与形态全部由内容决定</b>：发射器活多久写在粒子定义的
+         * {@code emitter_lifetime_once.active_time} 里，密度、形状、颜色同样在粒子 JSON 中；
+         * 本字段只说"这颗弹飞出去时跟着冒哪些粒子"。缺省空列表表示该弹种不起尾迹——
+         * 逐个弹种显式开启，未配置的弹种没有任何运行期开销。
+         */
+        List<ResourceLocation> trailParticles,
+        /**
          * 弹体模型名 — {@code models/projectile/} 下的文件名去掉 {@code .json}，如
          * {@code machine_max:9m133.geo}。
          * <p>
@@ -573,6 +586,7 @@ public abstract class ProjectileType {
             1.0,
             MuzzleFlash.DEFAULT,
             List.of(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "fire_medium")),
+            List.of(),
             Optional.empty(),
             Optional.empty()
         );
@@ -602,6 +616,8 @@ public abstract class ProjectileType {
                 .forGetter(VisualProperties::muzzleFlash),
             Codec.list(ResourceLocation.CODEC).optionalFieldOf("fire_particles", DEFAULT.fireParticles)
                 .forGetter(VisualProperties::fireParticles),
+            Codec.list(ResourceLocation.CODEC).optionalFieldOf("trail_particles", DEFAULT.trailParticles)
+                .forGetter(VisualProperties::trailParticles),
             ResourceLocation.CODEC.optionalFieldOf("model")
                 .forGetter(VisualProperties::model),
             ResourceLocation.CODEC.optionalFieldOf("texture")

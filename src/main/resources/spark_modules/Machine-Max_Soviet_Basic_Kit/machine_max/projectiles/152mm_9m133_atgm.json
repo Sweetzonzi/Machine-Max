@@ -67,7 +67,9 @@
     "model": "machine_max:9m133.geo",
     "texture": "machine_max:textures/projectile/9m133.png",
     "tracer_light_intensity": 15.9,
-    "muzzle_flash": { "intensity": 616 }
+    "muzzle_flash": { "intensity": 616 },
+    "fire_particles": ["machine_max:rocket_launch_flash", "machine_max:rocket_launch_smoke"],
+    "trail_particles": ["machine_max:missile_smoke_trail"]
   },
   "sounds": {
     "fmod": {
