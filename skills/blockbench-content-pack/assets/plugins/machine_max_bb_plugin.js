@@ -1,5 +1,5 @@
 // ============================================================
-// MachineMax Blockbench Plugin v0.10.0
+// MachineMax Blockbench Plugin v0.11.0
 // 打包文件 — 由 scripts/build.js 自动生成
 // 源文件在 src/ 目录，修改后运行 npm run build 重新生成
 // ============================================================
@@ -31517,11 +31517,21 @@
         var value = texture && typeof texture[method] === "function" ? Number(texture[method]()) : Number(fallback);
         return isFinite(value) && value > 0 ? value : 16;
       }
-      function collectUnsupportedSelectedFaces(sourceIds) {
+      function isElementVisible(element) {
+        if (!element || element.visibility === false) return false;
+        for (var mesh = element.mesh; mesh; mesh = mesh.parent) {
+          if (mesh.visible === false) return false;
+        }
+        return true;
+      }
+      function captureVisibleCubes() {
+        return new Set((typeof Cube !== "undefined" && Array.isArray(Cube.all) ? Cube.all : []).filter(isElementVisible));
+      }
+      function collectUnsupportedSelectedFaces(sourceIds, visibleOnly) {
         var unsupported = [];
         var elements = typeof Outliner !== "undefined" && Array.isArray(Outliner.elements) ? Outliner.elements : [];
         elements.forEach(function(element) {
-          if (!element || element.type === "cube" || !element.faces || typeof element.faces !== "object") return;
+          if (!element || element.type === "cube" || !element.faces || typeof element.faces !== "object" || visibleOnly && !isElementVisible(element)) return;
           Object.keys(element.faces).forEach(function(key) {
             var face = element.faces[key];
             var texture = textureOf(face);
@@ -31532,7 +31542,7 @@
         });
         return unsupported;
       }
-      function buildSurfaceMap(sourceTextures, excludedMaterials) {
+      function buildSurfaceMap(sourceTextures, excludedMaterials, visibleCubes) {
         var sources = Array.isArray(sourceTextures) ? sourceTextures.filter(Boolean) : [];
         if (!sources.length) throw new Error("\u8BF7\u81F3\u5C11\u9009\u62E9\u4E00\u5F20\u6E90\u6D82\u88C5");
         var width = Number(sources[0].width || sources[0].canvas && sources[0].canvas.width);
@@ -31562,7 +31572,7 @@
         sources.forEach(function(texture) {
           sourceIds[texture.uuid] = true;
         });
-        var unsupported = collectUnsupportedSelectedFaces(sourceIds);
+        var unsupported = collectUnsupportedSelectedFaces(sourceIds, !!visibleCubes);
         if (unsupported.length) {
           throw new Error("\u6240\u9009\u8D34\u56FE\u4E5F\u7528\u4E8E\u975E Cube \u51E0\u4F55\uFF0C\u9996\u7248\u65E0\u6CD5\u53EF\u9760\u91C7\u6837\uFF1A" + unsupported.slice(0, 5).join("\u3001"));
         }
@@ -31575,20 +31585,21 @@
         var eligibleFaceCount = 0;
         var mappedSourceIds = {};
         cubeList.forEach(function(cube, cubeIndex) {
+          var inScope = !visibleCubes || visibleCubes.has(cube);
           Object.keys(cube.faces || {}).forEach(function(key) {
             var face = cube.faces[key];
             if (!face || face.enabled === false) return;
             var faceTexture = textureOf(face);
             var faceTextureId = textureUuid(faceTexture);
             if (typeof face.UVToLocal !== "function" || !Array.isArray(face.uv) || face.uv.length < 4) {
-              if (sourceIds[faceTextureId]) {
+              if (inScope && sourceIds[faceTextureId]) {
                 throw new Error("Cube \u9762\u7F3A\u5C11 UV \u5230\u6A21\u578B\u5750\u6807\u7684\u6620\u5C04\u63A5\u53E3: " + (cube.name || "?") + " / " + key);
               }
               return;
             }
             var isExcluded = !!excluded[String(face.material_name || "").trim()];
             var selected = !!sourceIds[faceTextureId];
-            if (selected && !isExcluded) {
+            if (selected && !isExcluded && inScope) {
               mappedSourceIds[faceTextureId] = true;
               eligibleFaceCount++;
             }
@@ -31600,11 +31611,13 @@
               key,
               selected,
               excluded: isExcluded,
-              eligible: selected && !isExcluded
+              inScope,
+              eligible: selected && !isExcluded && inScope
             });
           });
         });
         if (!eligibleFaceCount) {
+          if (visibleCubes) throw new Error("\u6CA1\u6709\u53EF\u89C1\u4E14\u53C2\u4E0E\u505A\u65E7\u7684 Cube \u9762\uFF0C\u8BF7\u68C0\u67E5\u6A21\u578B\u6811\u663E\u9690\u3001\u8D34\u56FE\u548C\u6750\u8D28\u6392\u9664\u3002");
           throw new Error("\u6CA1\u6709\u627E\u5230\u7ED1\u5B9A\u5230\u6240\u9009\u6E90\u6D82\u88C5\u7684 Cube \u9762\u3002\u81F3\u5C11\u9009\u62E9\u4E00\u5F20\u5F53\u524D\u7528\u4E8E\u6A21\u578B\u9762\u7684\u8D34\u56FE\uFF1B\u5176\u4F59\u66FF\u6362\u6D82\u88C5\u53EF\u4EE5\u5C1A\u672A\u7ED1\u5B9A\u3002");
         }
         var count = width * height;
@@ -31714,6 +31727,9 @@
         var mappedTexels = 0;
         var duplicateTexels = 0;
         var overlapTexels = 0;
+        var visibilityOverlapTexels = 0;
+        var densityStride = Math.max(1, Math.ceil(count / 65536));
+        var referenceDensity = visibleCubes ? new Float64Array(Math.ceil(count / densityStride)) : null;
         var nextNode = 0;
         var plansByTexture = /* @__PURE__ */ Object.create(null);
         plans.forEach(function(plan) {
@@ -31728,11 +31744,15 @@
             plan.ySamples.forEach(function(ySample) {
               plan.xSamples.forEach(function(xSample) {
                 var pixel = ySample.pixel * width + xSample.pixel;
-                if (seenFaceMask[pixel] === 1) {
+                var seen = seenFaceMask[pixel];
+                if ((seen & 3) === 1) {
                   overlapTexels++;
-                  seenFaceMask[pixel] = 2;
-                } else if (!seenFaceMask[pixel]) {
-                  seenFaceMask[pixel] = 1;
+                }
+                var side = plan.record.eligible ? 4 : !plan.record.inScope ? 8 : 0;
+                if (side && (seen & 12) !== 12 && ((seen | side) & 12) === 12) visibilityOverlapTexels++;
+                seenFaceMask[pixel] = Math.min(2, (seen & 3) + 1) | seen & 12 | side;
+                if (referenceDensity && !plan.record.excluded && pixel % densityStride === 0) {
+                  referenceDensity[pixel / densityStride] = plan.pixelDensity;
                 }
               });
             });
@@ -31740,6 +31760,17 @@
         });
         plans.forEach(function(plan) {
           var record = plan.record;
+          if (visibleCubes && record.selected && !record.excluded) {
+            [0, plan.width - 1].forEach(function(x) {
+              [0, plan.height - 1].forEach(function(y) {
+                for (var axis = 0; axis < 3; axis++) {
+                  var coordinate = plan.origin[axis] + plan.stepU[axis] * x + plan.stepV[axis] * y;
+                  min[axis] = Math.min(min[axis], coordinate);
+                  max[axis] = Math.max(max[axis], coordinate);
+                }
+              });
+            });
+          }
           var grid = null;
           var nodeStart = -1;
           if (record.eligible) {
@@ -31770,10 +31801,9 @@
           };
           var patchIndex = patches.length;
           patches.push(patch);
-          plan.ySamples.forEach(function(ySample, localY) {
+          if (record.eligible) plan.ySamples.forEach(function(ySample, localY) {
             plan.xSamples.forEach(function(xSample, localX) {
               var index = ySample.pixel * width + xSample.pixel;
-              if (!record.eligible) return;
               var point = [
                 patch.origin[0] + patch.stepU[0] * localX + patch.stepV[0] * localY,
                 patch.origin[1] + patch.stepU[1] * localX + patch.stepV[1] * localY,
@@ -31816,7 +31846,7 @@
                 (1 - ySample.coordinate) * plan.faceHeight
               );
               pixelDensity[index] = patch.pixelDensity;
-              for (var axis = 0; axis < 3; axis++) {
+              for (var axis = 0; !visibleCubes && axis < 3; axis++) {
                 min[axis] = Math.min(min[axis], point[axis]);
                 max[axis] = Math.max(max[axis], point[axis]);
               }
@@ -31851,8 +31881,11 @@
         if (!mappedTexels) throw new Error("\u6240\u9009\u9762\u6CA1\u6709\u843D\u5728\u6E90\u6D82\u88C5\u753B\u5E03\u8303\u56F4\u5185\u7684 UV \u50CF\u7D20");
         if (!isFinite(min[0])) throw new Error("\u65E0\u6CD5\u8BA1\u7B97\u6A21\u578B\u8868\u9762\u8303\u56F4");
         var densitySamples = [];
-        var densityStride = Math.max(1, Math.ceil(count / 65536));
         for (var densityIndex = 0; densityIndex < count; densityIndex += densityStride) {
+          if (referenceDensity) {
+            if (referenceDensity[densityIndex / densityStride] > 0) densitySamples.push(referenceDensity[densityIndex / densityStride]);
+            continue;
+          }
           var winnerNode = outputWinnerNode[densityIndex];
           if (winnerNode >= 0) {
             var winnerPatch = patches[nodePatch[winnerNode]];
@@ -31879,6 +31912,7 @@
           mappedTexels,
           duplicateTexels,
           overlapTexels,
+          visibilityOverlapTexels,
           faceCount: eligibleFaceCount,
           referenceTextureIds: Object.keys(mappedSourceIds),
           occlusionChecked: false,
@@ -31887,6 +31921,7 @@
       }
       module.exports = {
         inspectProjectTextures,
+        captureVisibleCubes,
         buildSurfaceMap,
         _internals: {
           textureOf,
@@ -32829,14 +32864,14 @@
       function ridgeBandWidthFor(surface, settings2) {
         return settings2.paintLossSourceDensity > 0 ? 3 * referenceTexelModelSize(surface) : 0;
       }
-      function makeTraversable(surface, referencePixels) {
+      function makeTraversable(surface, referencePixels, scopeMask) {
         var hasNodes = !!(surface.nodeCount && surface.nodePixelIndex && surface.patches);
         var count = hasNodes ? surface.nodeCount : surface.mask.length;
         var traversable = new Uint8Array(count);
         for (var node = 0; node < count; node++) {
           var pixelIndex = hasNodes ? surface.nodePixelIndex[node] : node;
           var pixelOffset = pixelIndex * 4;
-          traversable[node] = surface.mask[pixelIndex] && referencePixels[pixelOffset + 3] !== 0 ? 1 : 0;
+          traversable[node] = surface.mask[pixelIndex] && referencePixels[pixelOffset + 3] !== 0 && (!scopeMask || scopeMask[pixelIndex]) ? 1 : 0;
         }
         return traversable;
       }
@@ -32907,7 +32942,7 @@
         return arrivals;
       }
       function prepareDamageFields(surface, graph, fields, settings2, referencePixels) {
-        var traversable = makeTraversable(surface, referencePixels);
+        var traversable = makeTraversable(surface, referencePixels, settings2.scopeMask);
         var paintLossSeeds = makePaintLossSeeds(fields, settings2.paintLossSourceDensity, traversable);
         var paintLossArrival = graph ? surfaceGraphService.computeArrivalTimes(
           surface,
@@ -32936,7 +32971,7 @@
         return { paintLossArrival, corrosionArrival };
       }
       async function prepareDamageFieldsAsync(surface, graph, fields, settings2, referencePixels, shouldCancel, onProgress) {
-        var traversable = makeTraversable(surface, referencePixels);
+        var traversable = makeTraversable(surface, referencePixels, settings2.scopeMask);
         var paintLossSeeds = makePaintLossSeeds(fields, settings2.paintLossSourceDensity, traversable);
         var paintLossArrival = graph ? await surfaceGraphService.computeArrivalTimesAsync(
           surface,
@@ -32974,9 +33009,8 @@
       }
       function validateSources(sources, surface) {
         var list = sources || [];
-        var pixelCount = Number(surface.width) * Number(surface.height);
         list.forEach(function(source) {
-          if (!source || source.width * source.height !== pixelCount) {
+          if (!source || source.width !== Number(surface.width) || source.height !== Number(surface.height)) {
             throw new Error("\u6E90\u6D82\u88C5\u5C3A\u5BF8\u4E0E\u8868\u9762\u91C7\u6837\u5C3A\u5BF8\u4E0D\u4E00\u81F4");
           }
           if (!source.data || source.data.length !== source.width * source.height * 4) {
@@ -33013,7 +33047,7 @@
           if (hasNodes && surface.outputWinnerNode[pixelIndex] !== i) continue;
           var pixelOffset = pixelIndex * 4;
           var alpha = sourcePixels[pixelOffset + 3];
-          if (!hasNodes && !surface.mask[i] || alpha === 0) continue;
+          if (!hasNodes && !surface.mask[i] || alpha === 0 || settings2.scopeMask && !settings2.scopeMask[pixelIndex]) continue;
           var originalR = sourcePixels[pixelOffset];
           var originalG = sourcePixels[pixelOffset + 1];
           var originalB = sourcePixels[pixelOffset + 2];
@@ -33107,7 +33141,7 @@
         }
         return { stage, data: output, coveredPixels };
       }
-      function generateAgingStages(sources, surface, options) {
+      function prepareGeneration(sources, surface, options) {
         options = options || {};
         if (!surface || !surface.mask || !surface.positions && !surface.nodePixelIndex || !surface.bounds) {
           throw new Error("\u7F3A\u5C11\u6709\u6548\u7684\u6A21\u578B\u8868\u9762\u91C7\u6837\u6570\u636E");
@@ -33118,17 +33152,29 @@
           paintLossSourceDensity: normalizedStrength(options.paintLossSourceDensity),
           corrosionSourceDensity: normalizedStrength(options.corrosionSourceDensity),
           diffusionSpeed: normalizedSpeed(options.diffusionSpeed),
-          rustMaturationSpeed: normalizedSpeed(options.rustMaturationSpeed)
+          rustMaturationSpeed: normalizedSpeed(options.rustMaturationSpeed),
+          scopeMask: options.scopeMask || null
         };
         if (!settings2.weatheringStrength && !settings2.paintLossSourceDensity && !settings2.corrosionSourceDensity) {
           throw new Error("\u81F3\u5C11\u5C06\u4E00\u9879\u505A\u65E7\u5F3A\u5EA6\u8BBE\u4E3A\u5927\u4E8E 0");
         }
         var sourceList = validateSources(sources, surface);
+        if (!sourceList.length) throw new Error("\u8BF7\u81F3\u5C11\u9009\u62E9\u4E00\u5F20\u6E90\u6D82\u88C5");
+        if (settings2.scopeMask && settings2.scopeMask.length !== surface.mask.length) throw new Error("\u6E90\u8D34\u56FE\u9009\u533A\u5C3A\u5BF8\u4E0D\u7B26");
+        if (!surface.mask.some(function(mapped, index) {
+          return mapped && (!settings2.scopeMask || settings2.scopeMask[index]) && sourceList.some(function(source) {
+            return source.data[index * 4 + 3] > 0;
+          });
+        })) throw new Error("\u672C\u8F6E\u8303\u56F4\u6CA1\u6709\u53EF\u505A\u65E7\u7684\u50CF\u7D20\uFF0C\u8BF7\u68C0\u67E5\u6A21\u578B\u663E\u9690\u548C\u8D34\u56FE\u900F\u660E\u8303\u56F4\u3002");
         var hasNodes = !!(surface.nodeCount && surface.nodePixelIndex && surface.patches);
         if (surface.nodeCount > (surface.surfaceNodeLimit || 1048576)) {
           throw new Error("\u6A21\u578B\u8868\u9762\u50CF\u7D20\u5B9E\u4F8B\u8D85\u8FC7\u751F\u6210\u4E0A\u9650\uFF1B\u8BF7\u51CF\u5C11\u91CD\u53E0 UV \u9762\u6216\u964D\u4F4E\u8D34\u56FE\u5206\u8FA8\u7387\u3002");
         }
         var graph = hasNodes && (settings2.paintLossSourceDensity > 0 || settings2.corrosionSourceDensity > 0) ? surfaceGraphService.buildSurfaceGraph(surface, ridgeBandWidthFor(surface, settings2)) : null;
+        return { settings: settings2, sourceList, graph };
+      }
+      function generateAgingStages(sources, surface, options) {
+        var { settings: settings2, sourceList, graph } = prepareGeneration(sources, surface, options);
         var fields = buildFields(surface, settings2.seed, graph);
         var damage = settings2.paintLossSourceDensity > 0 || settings2.corrosionSourceDensity > 0 ? prepareDamageFields(surface, graph, fields, settings2, sourceList[0].data) : null;
         return sourceList.map(function(source) {
@@ -33149,27 +33195,9 @@
       }
       async function generateAgingStagesAsync(sources, surface, options, onProgress) {
         options = options || {};
-        if (!surface || !surface.mask || !surface.positions && !surface.nodePixelIndex || !surface.bounds) {
-          throw new Error("\u7F3A\u5C11\u6709\u6548\u7684\u6A21\u578B\u8868\u9762\u91C7\u6837\u6570\u636E");
-        }
-        var settings2 = {
-          seed: String(options.seed == null ? "0" : options.seed),
-          weatheringStrength: normalizedStrength(options.weatheringStrength),
-          paintLossSourceDensity: normalizedStrength(options.paintLossSourceDensity),
-          corrosionSourceDensity: normalizedStrength(options.corrosionSourceDensity),
-          diffusionSpeed: normalizedSpeed(options.diffusionSpeed),
-          rustMaturationSpeed: normalizedSpeed(options.rustMaturationSpeed)
-        };
-        if (!settings2.weatheringStrength && !settings2.paintLossSourceDensity && !settings2.corrosionSourceDensity) {
-          throw new Error("\u81F3\u5C11\u5C06\u4E00\u9879\u505A\u65E7\u5F3A\u5EA6\u8BBE\u4E3A\u5927\u4E8E 0");
-        }
-        var sourceList = validateSources(sources, surface);
-        var hasNodes = !!(surface.nodeCount && surface.nodePixelIndex && surface.patches);
-        if (surface.nodeCount > (surface.surfaceNodeLimit || 1048576)) {
-          throw new Error("\u6A21\u578B\u8868\u9762\u50CF\u7D20\u5B9E\u4F8B\u8D85\u8FC7\u751F\u6210\u4E0A\u9650\uFF1B\u8BF7\u51CF\u5C11\u91CD\u53E0 UV \u9762\u6216\u964D\u4F4E\u8D34\u56FE\u5206\u8FA8\u7387\u3002");
-        }
         var shouldCancel = typeof options.shouldCancel === "function" ? options.shouldCancel : null;
-        var graph = hasNodes && (settings2.paintLossSourceDensity > 0 || settings2.corrosionSourceDensity > 0) ? surfaceGraphService.buildSurfaceGraph(surface, ridgeBandWidthFor(surface, settings2)) : null;
+        if (shouldCancel && shouldCancel()) throw new Error("\u505A\u65E7\u8D34\u56FE\u751F\u6210\u5DF2\u53D6\u6D88");
+        var { settings: settings2, sourceList, graph } = prepareGeneration(sources, surface, options);
         if (shouldCancel && shouldCancel()) throw new Error("\u505A\u65E7\u8D34\u56FE\u751F\u6210\u5DF2\u53D6\u6D88");
         var fields = await buildFieldsAsync(surface, settings2.seed, graph, shouldCancel, function(value, message) {
           if (typeof onProgress === "function") onProgress(0.02 + value * 0.18, message);
@@ -33348,7 +33376,7 @@
         }
         return texture.ctx.getImageData(0, 0, texture.canvas.width, texture.canvas.height);
       }
-      function analyzeTargets(sources) {
+      function analyzeTargets(sources, writeMode) {
         var manifest = cloneManifest(getManifest());
         var textures = Project && Project !== 0 && Array.isArray(Project.textures) ? Project.textures : [];
         var reservedNames = {};
@@ -33364,7 +33392,8 @@
           var outputs = sourceRecord && isObject(sourceRecord.outputs) ? sourceRecord.outputs : {};
           for (var stage = 1; stage <= STAGE_COUNT; stage++) {
             var name = stageName(source.name, stage);
-            var lowerName = name.toLowerCase();
+            var folder = String(source.folder || "").replace(/\\/g, "/").toLowerCase();
+            var lowerName = folder + "/" + name.toLowerCase();
             if (reservedNames[lowerName]) {
               conflicts.push("\u591A\u5F20\u6E90\u6D82\u88C5\u4F1A\u751F\u6210\u540C\u540D\u8D34\u56FE: " + name);
               continue;
@@ -33373,24 +33402,27 @@
             var previous = outputs[String(stage)];
             var existing = previous && previous.uuid ? textureByUuid(previous.uuid) : null;
             var sameName = textures.find(function(texture) {
-              return texture && String(texture.name || "").toLowerCase() === lowerName;
+              return texture && texture !== existing && String(texture.folder || "").replace(/\\/g, "/").toLowerCase() === folder && String(texture.name || "").replace(/\.png$/i, "").toLowerCase() === name.toLowerCase();
             }) || null;
             if (sameName && sameName !== existing) {
               conflicts.push("\u8D34\u56FE\u5217\u8868\u4E2D\u5DF2\u6709\u540C\u540D\u7EB9\u7406\uFF0C\u672A\u786E\u8BA4\u5176\u4E3A\u751F\u6210\u7ED3\u679C: " + name);
               continue;
             }
-            if (previous && previous.uuid && !existing && sameName) {
-              conflicts.push("\u505A\u65E7\u8BB0\u5F55\u6307\u5411\u7684\u7EB9\u7406\u5DF2\u4E0D\u5B58\u5728\uFF0C\u4F46\u540C\u540D\u7EB9\u7406\u88AB\u5176\u4ED6\u8D44\u6E90\u5360\u7528: " + name);
-              continue;
-            }
             var isModified = false;
+            var currentHash = null;
+            var pixelModified = false;
             if (existing) {
               try {
                 var current = imageDataOf(existing);
-                var currentHash = hashPixels(current.data, current.width, current.height);
-                isModified = current.width !== Number(previous.width) || current.height !== Number(previous.height) || existing.name !== name || !previous.baselineHash || currentHash !== previous.baselineHash;
+                if (writeMode === "overlay" && (current.width !== Number(source.width) || current.height !== Number(source.height))) {
+                  conflicts.push("\u9636\u6BB5\u8D34\u56FE\u5C3A\u5BF8\u4E0D\u4E00\u81F4\uFF0C\u4E0D\u80FD\u53E0\u52A0: " + name);
+                }
+                currentHash = hashPixels(current.data, current.width, current.height);
+                pixelModified = previous.retainsManualEdits === true || current.width !== Number(previous.width) || current.height !== Number(previous.height) || !previous.baselineHash || currentHash !== previous.baselineHash;
+                isModified = pixelModified || existing.name !== name;
               } catch (e) {
                 isModified = true;
+                if (writeMode === "overlay") conflicts.push("\u65E0\u6CD5\u8BFB\u53D6\u5DF2\u6709\u9636\u6BB5\u8D34\u56FE: " + name);
               }
             }
             if (isModified) modified.push({ source, stage, texture: existing, name });
@@ -33400,13 +33432,66 @@
               name,
               previous: previous || null,
               existing,
-              modified: isModified
+              modified: isModified,
+              pixelModified,
+              currentHash,
+              existingName: existing && existing.name,
+              existingFolder: existing && existing.folder
             });
           }
         });
         return { plans, modified, conflicts };
       }
-      function imageDataForCanvas(texture, stage, width, height) {
+      function assertCurrentAnalysis(expected, actual) {
+        if (!expected) return;
+        if (expected.plans.length !== actual.plans.length || actual.plans.some(function(plan, index) {
+          var prior = expected.plans[index];
+          return plan.source.uuid !== prior.source.uuid || plan.stage !== prior.stage || plan.name !== prior.name || plan.source.folder !== prior.source.folder || plan.existing !== prior.existing || plan.currentHash !== prior.currentHash || plan.modified !== prior.modified || plan.existingName !== prior.existingName || plan.existingFolder !== prior.existingFolder;
+        })) throw new Error("\u9636\u6BB5\u8D34\u56FE\u5728\u9884\u89C8\u671F\u95F4\u6709\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210\u9884\u89C8\u3002");
+      }
+      function resolveResultPlans(results, analysis) {
+        var lookup = new Map(analysis.plans.map(function(plan) {
+          return [plan.source.uuid + ":" + plan.stage, plan];
+        }));
+        var resultPlans = [];
+        results.forEach(function(result) {
+          if (!Array.isArray(result.stages) || result.stages.length !== STAGE_COUNT) throw new Error("\u505A\u65E7\u7ED3\u679C\u9636\u6BB5\u4E0D\u5B8C\u6574");
+          result.stages.forEach(function(stage) {
+            var key = result.sourceUuid + ":" + stage.stage;
+            var plan = lookup.get(key);
+            if (!plan || !stage.data || stage.data.length !== result.width * result.height * 4) {
+              throw new Error("\u65E0\u6548\u7684\u9636\u6BB5\u8D34\u56FE: " + stage.stage);
+            }
+            lookup.delete(key);
+            resultPlans.push({ plan, stage });
+          });
+        });
+        if (lookup.size) throw new Error("\u505A\u65E7\u7ED3\u679C\u672A\u6DB5\u76D6\u5168\u90E8\u9636\u6BB5");
+        return resultPlans;
+      }
+      function composeOverlayInPlace(results, analysis) {
+        if (analysis.conflicts.length) throw new Error(analysis.conflicts.join("\n"));
+        var resultPlans = resolveResultPlans(results, analysis);
+        resultPlans.forEach(function(entry) {
+          var plan = entry.plan;
+          if (!plan.existing) return;
+          var old = imageDataOf(plan.existing);
+          if (old.width !== Number(plan.source.width) || old.height !== Number(plan.source.height) || hashPixels(old.data, old.width, old.height) !== plan.currentHash) {
+            throw new Error("\u5DF2\u6709\u9636\u6BB5\u8D34\u56FE\u53D1\u751F\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210\u9884\u89C8: " + plan.name);
+          }
+          var data = entry.stage.data;
+          var covered = 0;
+          for (var i = 0; i < data.length; i += 4) {
+            if (data[i + 3] === 0) {
+              for (var channel = 0; channel < 4; channel++) data[i + channel] = old.data[i + channel];
+            }
+            if (data[i + 3]) covered++;
+          }
+          entry.stage.coveredPixels = covered;
+        });
+        return results;
+      }
+      function imageDataForCanvas(texture, stage, width, height, previousLayerId) {
         texture.canvas.width = width;
         texture.canvas.height = height;
         texture.ctx = texture.canvas.getContext("2d", { willReadFrequently: true });
@@ -33414,8 +33499,32 @@
         texture.height = height;
         var image = texture.ctx.createImageData(width, height);
         image.data.set(stage.data);
-        texture.ctx.putImageData(image, 0, 0);
+        var resultLayer = null;
+        if (texture.layers_enabled && Array.isArray(texture.layers) && typeof TextureLayer !== "undefined") {
+          var visible = texture.layers.filter(function(layer) {
+            return layer.visible !== false;
+          });
+          if (visible.length === 1 && visible[0].uuid === previousLayerId) {
+            resultLayer = visible[0];
+          } else {
+            texture.layers.forEach(function(layer) {
+              layer.visible = false;
+            });
+            resultLayer = new TextureLayer({ name: "\u505A\u65E7\u5408\u6210\u7ED3\u679C" }, texture);
+            texture.layers.push(resultLayer);
+          }
+          resultLayer.offset[0] = resultLayer.offset[1] = 0;
+          resultLayer.scale[0] = resultLayer.scale[1] = 1;
+          resultLayer.opacity = 100;
+          resultLayer.blend_mode = "default";
+          resultLayer.setSize(width, height);
+          resultLayer.ctx.putImageData(image, 0, 0);
+          texture.selected_layer = resultLayer;
+        } else {
+          texture.ctx.putImageData(image, 0, 0);
+        }
         texture.updateChangesAfterEdit();
+        return resultLayer && resultLayer.uuid;
       }
       function commitGeneratedTextures(results, options) {
         options = options || {};
@@ -33428,11 +33537,15 @@
             height: result.height
           };
         });
-        var analysis = analyzeTargets(sources);
+        var writeMode = options.writeMode;
+        var analysis = analyzeTargets(sources, writeMode);
         if (analysis.conflicts.length) throw new Error(analysis.conflicts.join("\n"));
+        assertCurrentAnalysis(options.expectedAnalysis, analysis);
         if (analysis.modified.length && options.allowOverwriteModified !== true) {
           throw new Error("\u90E8\u5206\u9636\u6BB5\u8D34\u56FE\u5DF2\u88AB\u624B\u7ED8\u4FEE\u6539\uFF0C\u987B\u663E\u5F0F\u786E\u8BA4\u540E\u624D\u80FD\u8986\u76D6");
         }
+        resolveResultPlans(results, analysis);
+        if (writeMode === "overlay" && !options.precomposed) composeOverlayInPlace(results, analysis);
         var layered = typeof Format !== "undefined" && Format && (Format.single_texture || Format.single_texture_default);
         var planByKey = {};
         analysis.plans.forEach(function(plan) {
@@ -33473,7 +33586,13 @@
                 texture.name = plan.name;
                 texture.folder = result.sourceFolder || "";
               }
-              imageDataForCanvas(texture, stage, result.width, result.height);
+              var paintLayerId = imageDataForCanvas(
+                texture,
+                stage,
+                result.width,
+                result.height,
+                plan.previous && plan.previous.paintLayerId
+              );
               if (!plan.existing) texture.add(false);
               affected.push(texture);
               outputs[String(stage.stage)] = {
@@ -33483,6 +33602,8 @@
                 height: result.height,
                 baselineHash: hashPixels(stage.data, result.width, result.height)
               };
+              if (paintLayerId) outputs[String(stage.stage)].paintLayerId = paintLayerId;
+              if (writeMode === "overlay" && plan.pixelModified) outputs[String(stage.stage)].retainsManualEdits = true;
             });
             manifest.sources[result.sourceUuid] = {
               sourceName: result.sourceName,
@@ -33493,6 +33614,7 @@
               outputs
             };
           });
+          if (options.recipe) manifest.lastRecipe = JSON.parse(JSON.stringify(options.recipe));
           Project[PROPERTY_NAME] = manifest;
           if (undoStarted && typeof Undo.finishEdit === "function") {
             var afterAspects = { textures: affected, bitmap: true };
@@ -33523,25 +33645,26 @@
       }
       function collectGeneratedSources() {
         var manifest = getManifest();
-        return Object.keys(manifest.sources).map(function(sourceUuid) {
+        var textures = new Map((Project.textures || []).filter(Boolean).map(function(texture) {
+          return [texture.uuid, texture];
+        }));
+        var sources = [];
+        Object.keys(manifest.sources).forEach(function(sourceUuid) {
           var record = manifest.sources[sourceUuid];
-          var sourceTexture = textureByUuid(sourceUuid);
-          return {
+          var outputs = record.outputs || {};
+          var stages = Array.from({ length: STAGE_COUNT }, function(_, index) {
+            var output = outputs[String(index + 1)];
+            var texture = output && textures.get(output.uuid);
+            return texture ? { texture, output } : null;
+          });
+          if (!stages.some(Boolean)) return;
+          sources.push({
             sourceUuid,
-            sourceName: sourceTexture ? sourceTexture.name : record.sourceName,
-            sourceFolder: sourceTexture ? sourceTexture.folder : record.sourceFolder,
-            outputs: record.outputs || {}
-          };
+            sourceName: record.sourceName,
+            stages
+          });
         });
-      }
-      function inspectOutput(source, stage) {
-        var manifest = getManifest();
-        var record = manifest.sources[source.sourceUuid];
-        var output = record && record.outputs ? record.outputs[String(stage)] : null;
-        if (!output || !output.uuid) return null;
-        var texture = textureByUuid(output.uuid);
-        if (!texture) return null;
-        return { source, stage, texture, output };
+        return sources;
       }
       module.exports = {
         PROPERTY_NAME,
@@ -33553,9 +33676,10 @@
         hashPixels,
         stageName,
         analyzeTargets,
+        assertCurrentAnalysis,
+        composeOverlayInPlace,
         commitGeneratedTextures,
         collectGeneratedSources,
-        inspectOutput,
         _internals: {
           emptyManifest,
           cloneManifest,
@@ -33583,7 +33707,7 @@
       var path = __require("path");
       var projectService = require_aging_texture_project();
       var RESOURCE_SEGMENT_RE = /^[a-z0-9_.-]+$/;
-      var WINDOWS_DEVICE_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+      var WINDOWS_DEVICE_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
       function safeSegments(value, label) {
         var text = String(value || "").replace(/\\/g, "/");
         if (!text) return [];
@@ -33616,25 +33740,29 @@
         var targetMap = {};
         var alphaWarnings = [];
         (sources || []).forEach(function(source) {
-          var folders = safeSegments(source.sourceFolder, "\u7EB9\u7406\u6587\u4EF6\u5939");
+          var missing = source.stages.findIndex(function(record2) {
+            return !record2;
+          });
+          if (missing !== -1) throw new Error("\u9636\u6BB5 " + (missing + 1) + " \u7684\u751F\u6210\u7EB9\u7406\u7F3A\u5931: " + source.sourceName);
           for (var stage = 1; stage <= projectService.STAGE_COUNT; stage++) {
-            var record = projectService.inspectOutput(source, stage);
-            if (!record) throw new Error("\u9636\u6BB5 " + stage + " \u7684\u751F\u6210\u7EB9\u7406\u7F3A\u5931: " + source.sourceName);
-            var fileStem = String(record.output.name || record.texture.name || "").replace(/\.[^.]+$/, "");
-            if (!fileStem || !RESOURCE_SEGMENT_RE.test(fileStem) || WINDOWS_DEVICE_RE.test(fileStem)) {
-              throw new Error("\u9636\u6BB5\u8D34\u56FE\u540D\u79F0\u4E0D\u7B26\u5408\u8D44\u6E90\u8DEF\u5F84\u89C4\u5219: " + fileStem);
+            var record = source.stages[stage - 1];
+            var texture = record.texture;
+            var folders = safeSegments(texture.folder, "\u7EB9\u7406\u6587\u4EF6\u5939");
+            var fileStem = String(texture.name || "").replace(/\.png$/i, "");
+            if (!fileStem || fileStem === "." || fileStem === ".." || !RESOURCE_SEGMENT_RE.test(fileStem) || WINDOWS_DEVICE_RE.test(fileStem)) {
+              throw new Error("\u9636\u6BB5\u8D34\u56FE\u540D\u79F0\u4E0D\u7B26\u5408\u8D44\u6E90\u8DEF\u5F84\u89C4\u5219: " + texture.name);
             }
-            var width = record.texture.canvas.width;
-            var height = record.texture.canvas.height;
+            var width = texture.canvas.width;
+            var height = texture.canvas.height;
             if (width !== Number(record.output.width) || height !== Number(record.output.height)) {
-              throw new Error("\u9636\u6BB5\u8D34\u56FE\u5C3A\u5BF8\u5DF2\u53D8\u5316\uFF0C\u4E0D\u80FD\u6309\u751F\u6210\u8BB0\u5F55\u5BFC\u51FA: " + record.texture.name);
+              throw new Error("\u9636\u6BB5\u8D34\u56FE\u5C3A\u5BF8\u5DF2\u53D8\u5316\uFF0C\u4E0D\u80FD\u6309\u751F\u6210\u8BB0\u5F55\u5BFC\u51FA: " + texture.name);
             }
-            var image = record.texture.ctx.getImageData(0, 0, width, height);
+            var image = texture.ctx.getImageData(0, 0, width, height);
             var nonBinary = 0;
             for (var i = 3; i < image.data.length; i += 4) {
               if (image.data[i] !== 0 && image.data[i] !== 255) nonBinary++;
             }
-            if (nonBinary) alphaWarnings.push({ texture: record.texture.name, pixels: nonBinary });
+            if (nonBinary) alphaWarnings.push({ texture: texture.name, pixels: nonBinary });
             var target = path.resolve(root, folders.join(path.sep), fileStem + ".png");
             assertContained(root, target);
             var targetKey = path.sep === "\\" ? target.toLowerCase() : target;
@@ -33644,10 +33772,12 @@
               sourceUuid: source.sourceUuid,
               sourceName: source.sourceName,
               stage,
-              texture: record.texture,
+              texture,
+              name: texture.name,
+              folder: texture.folder,
               target,
               exists: fs.existsSync(target),
-              content: pngBuffer(record.texture)
+              content: pngBuffer(texture)
             });
           }
         });
@@ -33668,8 +33798,37 @@
           }).length
         };
       }
-      function writePlan(plan) {
+      function assertLinkPlanCurrent(plan, project) {
+        if (typeof Project === "undefined" || Project !== project) {
+          throw new Error("\u5F53\u524D\u5DE5\u7A0B\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u505A\u65E7\u8D34\u56FE\u5BFC\u51FA\u3002");
+        }
+        var textures = new Set(project.textures);
+        plan.files.forEach(function(file) {
+          var texture = file.texture;
+          if (!textures.has(texture) || texture.name !== file.name || texture.folder !== file.folder || !file.content.equals(pngBuffer(texture))) {
+            throw new Error("\u9636\u6BB5\u8D34\u56FE\u5728\u5BFC\u51FA\u786E\u8BA4\u524D\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u5BFC\u51FA\uFF1A" + file.name);
+          }
+        });
+      }
+      function linkWrittenTextures(plan, project) {
+        var changedPath = false;
+        plan.files.forEach(function(file) {
+          var texture = file.texture;
+          if (texture.path !== file.target || texture.file_format !== "png") changedPath = true;
+          texture.path = file.target;
+          texture.file_format = "png";
+          texture.mode = "link";
+          texture.internal = true;
+          texture.source = "data:image/png;base64," + file.content.toString("base64");
+          texture.source_overwritten = true;
+          texture.saved = true;
+        });
+        if (changedPath) project.saved = false;
+      }
+      function writePlan(plan, options) {
         if (!plan || !Array.isArray(plan.files) || !plan.root) throw new Error("\u5BFC\u51FA\u8BA1\u5212\u65E0\u6548");
+        var linkProject = options && options.linkProject;
+        if (linkProject) assertLinkPlanCurrent(plan, linkProject);
         var token = Date.now().toString(36) + "-" + Math.floor(Math.random() * 16777216).toString(36);
         var staged = [];
         var committed = [];
@@ -33708,6 +33867,7 @@
         staged.forEach(function(entry2) {
           if (entry2.backup && fs.existsSync(entry2.backup)) fs.unlinkSync(entry2.backup);
         });
+        if (linkProject) linkWrittenTextures(plan, linkProject);
         return staged.map(function(entry2) {
           return entry2.file.target;
         });
@@ -33794,6 +33954,26 @@
           UVEditor.updateOverlayCanvas();
         }
       }
+      function withOnlyPreviewTexture(texture, render) {
+        var material = typeof Canvas !== "undefined" && Canvas && Canvas.layered_material;
+        var uniforms = material && material.uniforms;
+        if (!uniforms || !uniforms.t0 || !uniforms.t1 || !uniforms.t2 || !texture.getOwnMaterial) return render();
+        var map = texture.getOwnMaterial().map;
+        if (!map) return render();
+        var slots = [uniforms.t0, uniforms.t1, uniforms.t2];
+        var old = slots.map(function(slot) {
+          return slot.value;
+        });
+        try {
+          slots[0].value = map;
+          slots[1].value = slots[2].value = null;
+          return render();
+        } finally {
+          slots.forEach(function(slot, index) {
+            slot.value = old[index];
+          });
+        }
+      }
       function withOverlayLayers(overlays, render) {
         var list = Array.isArray(overlays) ? overlays.filter(Boolean) : [];
         if (!list.length) throw new Error("\u6CA1\u6709\u53EF\u7528\u4E8E\u6A21\u578B\u9884\u89C8\u7684\u6E90\u6D82\u88C5");
@@ -33805,17 +33985,18 @@
             var texture = overlay.texture;
             var width = Number(overlay.width);
             var height = Number(overlay.height);
-            if (!Number.isInteger(width) || !Number.isInteger(height) || width !== texture.canvas.width || height !== texture.canvas.height || !overlay.data || overlay.data.length !== width * height * 4) {
+            if (!Number.isInteger(width) || !Number.isInteger(height) || width !== texture.canvas.width || height !== texture.canvas.height || !overlay.data && !overlay.baseData || overlay.data && overlay.data.length !== width * height * 4 || overlay.baseData && overlay.baseData.length !== width * height * 4) {
               throw new Error("\u505A\u65E7\u9636\u6BB5\u5C3A\u5BF8\u4E0E\u6E90\u6D82\u88C5\u4E0D\u4E00\u81F4");
             }
             var snapshot = snapshotTexture(texture);
             snapshots.push(snapshot);
-            if (!snapshot.layersEnabled) {
-              var baseLayer = createLayer(texture, "\u9884\u89C8\u5E95\u56FE", snapshot.pixels.data, width, height);
+            if (overlay.baseData || !snapshot.layersEnabled) {
+              if (overlay.baseData) texture.layers = [];
+              var baseLayer = createLayer(texture, "\u9884\u89C8\u5E95\u56FE", overlay.baseData || snapshot.pixels.data, width, height);
               texture.layers.push(baseLayer);
               texture.layers_enabled = true;
             }
-            texture.layers.push(createLayer(texture, "\u505A\u65E7\u6A21\u578B\u9884\u89C8", overlay.data, width, height));
+            if (overlay.data) texture.layers.push(createLayer(texture, "\u505A\u65E7\u6A21\u578B\u9884\u89C8", overlay.data, width, height));
             texture.updateLayerChanges();
             if (typeof texture.getOwnMaterial === "function") {
               var material = texture.getOwnMaterial();
@@ -33839,7 +34020,8 @@
         }
       }
       module.exports = {
-        withOverlayLayers
+        withOverlayLayers,
+        withOnlyPreviewTexture
       };
     }
   });
@@ -34003,6 +34185,7 @@
       var path = __require("path");
       var log2 = createLogger2("AgingTextureDialog");
       var MAX_OUTPUT_BYTES = 192 * 1024 * 1024;
+      var dialogDraftsByProject = /* @__PURE__ */ new WeakMap();
       function generatedTextureIds() {
         var ids = {};
         var manifest = projectService.getManifest();
@@ -34029,10 +34212,20 @@
           return texture.uuid !== primaryTexture.uuid && !generated[texture.uuid];
         }) : [];
         var selectedIsMapped = !!(primaryTexture && selectedTexture && primaryTexture.uuid === selectedTexture.uuid);
+        var outputTextures = projectTextures.filter(function(texture) {
+          return !generated[texture.uuid];
+        });
+        var defaultTexture = outputTextures.find(function(texture) {
+          return selectedTexture && texture.uuid === selectedTexture.uuid;
+        }) || outputTextures.find(function(texture) {
+          return (faceCounts[texture.uuid] || 0) > 0;
+        }) || outputTextures[0];
         return {
           primaryTexture,
           candidates,
           selectedIsMapped,
+          outputTextures,
+          defaultTexture,
           error: primaryTexture ? "" : "\u5F53\u524D\u6A21\u578B\u6CA1\u6709\u7ED1\u5B9A\u5230 Cube \u9762\u7684\u8D34\u56FE\uFF0C\u65E0\u6CD5\u786E\u5B9A\u8868\u9762\u91C7\u6837\u6765\u6E90\u3002"
         };
       }
@@ -34059,30 +34252,94 @@
           }[character];
         });
       }
-      function buildSettingsForm(options) {
+      function readRecipe(manifest, targetId) {
+        var record = manifest.sources && manifest.sources[targetId];
+        var saved = manifest.lastRecipe;
+        if (saved && typeof saved === "object") return saved;
+        var legacy = record && record.settings;
+        if (!legacy) return {};
+        var values = { seed: legacy.seed };
+        ["weatheringStrength", "paintLossSourceDensity", "corrosionSourceDensity", "diffusionSpeed", "rustMaturationSpeed"].forEach(function(key) {
+          if (Number.isFinite(legacy[key])) values[key] = Math.round(legacy[key] * 100);
+        });
+        return values;
+      }
+      function buildSettingsForm(options, draft) {
         options = options || sourceTextureOptions();
+        draft = draft || {};
         var primary = options.primaryTexture;
         var primaryCount = primary ? options.inspection.faceCounts[primary.uuid] || 0 : 0;
         var primaryDimensions = primary ? (primary.canvas && primary.canvas.width || primary.width || 0) + "\xD7" + (primary.canvas && primary.canvas.height || primary.height || 0) : "";
+        var choices = options.outputTextures || [primary].concat(options.candidates).filter(Boolean);
+        var rememberedTarget = choices.find(function(texture) {
+          return texture.uuid === draft.outputTexture;
+        });
+        var target = rememberedTarget || options.defaultTexture || primary;
+        var rememberedSource = rememberedTarget && choices.find(function(texture) {
+          return texture.uuid === draft.sourceTexture;
+        });
+        var source = rememberedSource || target;
+        var batchTextureIds = new Set(draft.batchTextureIds || []);
+        var labels = /* @__PURE__ */ new Map();
+        var targetOptions = {}, sourceOptions = {};
+        choices.forEach(function(texture) {
+          var name = (texture.folder ? texture.folder + "/" : "") + (texture.name || "\u672A\u547D\u540D\u8D34\u56FE");
+          labels.set(name, (labels.get(name) || 0) + 1);
+        });
+        choices.forEach(function(texture, index) {
+          var name = (texture.folder ? texture.folder + "/" : "") + (texture.name || "\u672A\u547D\u540D\u8D34\u56FE");
+          var tag = labels.get(name) > 1 ? " \xB7 #" + (index + 1) : "";
+          var record = options.manifest && options.manifest.sources[texture.uuid];
+          targetOptions[texture.uuid] = projectService._internals.baseName(texture.name) + (texture.folder ? " \xB7 " + texture.folder : "") + tag + (record ? " \xB7 \u5DF2\u751F\u6210" : "");
+          var bitmap = texture.canvas || texture;
+          sourceOptions[texture.uuid] = name + tag + (bitmap.width ? " \xB7 " + bitmap.width + "\xD7" + bitmap.height : "");
+        });
+        var savedRecipe = options.manifest && target ? readRecipe(options.manifest, target.uuid) : {};
+        var recipe = Object.assign({}, savedRecipe, draft.recipe);
         var form = {
           primarySource: {
             type: "info",
             text: primary ? "<b>\u8868\u9762\u91C7\u6837\u6765\u6E90\uFF08\u4ECE Cube \u9762\u7ED1\u5B9A\u81EA\u52A8\u8BC6\u522B\uFF09</b><br>" + escapeHtml(primary.name || "\u672A\u547D\u540D\u8D34\u56FE") + " \xB7 " + primaryDimensions + " \xB7 Cube \u9762 " + primaryCount + (options.selectedIsMapped ? " \xB7 \u5F53\u524D\u5DF2\u9009" : "") : "<b>\u5F53\u524D\u6A21\u578B\u6CA1\u6709\u7ED1\u5B9A\u5230 Cube \u9762\u7684\u8D34\u56FE\uFF0C\u65E0\u6CD5\u786E\u5B9A\u8868\u9762\u91C7\u6837\u6765\u6E90\u3002</b>"
           },
+          outputTexture: { type: "select", label: "\u8F93\u51FA\u524D\u7F00", options: targetOptions, value: target && target.uuid },
+          sourceTexture: {
+            type: "select",
+            label: "\u6E90\u8D34\u56FE",
+            options: sourceOptions,
+            value: source && source.uuid,
+            description: "\u9ED8\u8BA4\u4E0E\u5B8C\u6574\u6D82\u88C5\u76F8\u540C\uFF1B\u9009\u53E6\u4E00\u5F20\u8D34\u56FE\u65F6\u53EA\u53D6\u5176\u900F\u660E\u8303\u56F4\u3002"
+          },
+          scope: { type: "select", label: "\u751F\u6210\u8303\u56F4", options: { all: "\u6574\u4E2A\u6A21\u578B", visible: "\u4EC5\u5F53\u524D\u53EF\u89C1" }, value: "all" },
+          writeMode: { type: "select", label: "\u5199\u5165\u65B9\u5F0F", options: { auto: "\u81EA\u52A8\uFF08\u5206\u533A\u53E0\u52A0\uFF0C\u6574\u8F66\u66FF\u6362\uFF09", overlay: "\u53E0\u52A0", replace: "\u66FF\u6362\u6574\u5957" }, value: "auto" },
           seed: { type: "text", label: "\u968F\u673A\u79CD\u5B50", value: String(Date.now()), description: "\u76F8\u540C seed \u4E0E\u51E0\u4F55\u4F1A\u590D\u7528\u540C\u4E00\u635F\u4F24\u5206\u5E03" },
+          weatheringEnabled: { type: "checkbox", label: "\u542F\u7528\u98CE\u5316", value: true },
           weatheringStrength: { type: "range", label: "\u6D82\u5C42\u98CE\u5316", value: 24, min: 0, max: 100, step: 1, force_step: true, editable_range_label: true, description: "\u892A\u8272\u4E0E\u5931\u9971\u548C\u5F3A\u5EA6" },
-          paintLossSourceDensity: { type: "range", label: "\u6389\u6F06\u91CF", value: 28, min: 0, max: 100, step: 1, force_step: true, editable_range_label: true, description: "\u63A7\u5236\u72EC\u7ACB\u6389\u6F06\u6E90\u70B9\u6570\u91CF\uFF1B\u5355\u70B9\u989C\u8272\u4E0E\u6269\u6563\u534A\u5F84\u56FA\u5B9A" },
-          corrosionSourceDensity: { type: "range", label: "\u9508\u8680\u91CF", value: 24, min: 0, max: 100, step: 1, force_step: true, editable_range_label: true, description: "\u63A7\u5236\u72EC\u7ACB\u9508\u8680\u6E90\u70B9\u6570\u91CF\uFF1B\u5355\u70B9\u989C\u8272\u4E0E\u6269\u6563\u534A\u5F84\u56FA\u5B9A" },
+          paintLossEnabled: { type: "checkbox", label: "\u542F\u7528\u6389\u6F06", value: true },
+          paintLossSourceDensity: { type: "range", label: "\u6389\u6F06\u91CF", value: 28, min: 0, max: 100, step: 1, force_step: true, editable_range_label: true, description: "\u63A7\u5236\u72EC\u7ACB\u6389\u6F06\u6E90\u70B9\u6570\u91CF" },
+          corrosionEnabled: { type: "checkbox", label: "\u542F\u7528\u9508\u8680", value: true },
+          corrosionSourceDensity: { type: "range", label: "\u9508\u8680\u91CF", value: 24, min: 0, max: 100, step: 1, force_step: true, editable_range_label: true, description: "\u63A7\u5236\u72EC\u7ACB\u9508\u8680\u6E90\u70B9\u6570\u91CF" },
           diffusionSpeed: { type: "range", label: "\u6269\u6563\u901F\u5EA6", value: 100, min: 25, max: 200, step: 1, force_step: true, editable_range_label: true, description: "\u63A7\u5236\u6389\u6F06\u4E0E\u9508\u8680\u6CBF\u6A21\u578B\u8868\u9762\u7684\u6269\u6563\u901F\u7387\uFF1B\u4F1A\u6539\u53D8\u5404\u9636\u6BB5\u53CA\u6700\u7EC8\u8986\u76D6\u8303\u56F4" },
           rustMaturationSpeed: { type: "range", label: "\u9508\u8680\u6210\u719F\u901F\u5EA6", value: 100, min: 25, max: 200, step: 1, force_step: true, editable_range_label: true, description: "\u63A7\u5236\u9508\u70B9\u5230\u8FBE\u540E\u4ECE\u6D45\u9508\u53D8\u4E3A\u6DF1\u9508\u7684\u901F\u5EA6\uFF0C\u4E0D\u6539\u53D8\u8986\u76D6\u8303\u56F4" }
         };
-        options.candidates.forEach(function(texture, index) {
+        var candidates = choices;
+        form.batch = {
+          type: "checkbox",
+          label: "\u540C\u65F6\u751F\u6210\u66FF\u6362\u6D82\u88C5",
+          value: !!rememberedSource && draft.batch === true,
+          condition: function(values) {
+            return candidates.length > 1 && values.outputTexture === values.sourceTexture;
+          }
+        };
+        candidates.forEach(function(texture, index) {
           var count = options.inspection.faceCounts[texture.uuid] || 0;
           var dimensions = (texture.canvas && texture.canvas.width || texture.width || 0) + "\xD7" + (texture.canvas && texture.canvas.height || texture.height || 0);
           form["source_" + index] = {
             type: "checkbox",
             label: "\u8FFD\u52A0\u66FF\u6362\u6D82\u88C5\uFF1A" + (texture.name || "\u672A\u547D\u540D\u8D34\u56FE") + " \xB7 " + dimensions + " \xB7 Cube \u9762 " + count,
-            value: false
+            value: batchTextureIds.has(texture.uuid),
+            condition: function(values) {
+              return values.batch && form.batch.condition(values) && values.outputTexture !== texture.uuid;
+            }
           };
         });
         var materialNames = Object.keys(options.inspection.materialNames || {}).sort();
@@ -34090,13 +34347,21 @@
           form["exclude_material_" + index] = {
             type: "checkbox",
             label: "\u6392\u9664\u6750\u8D28\uFF1A" + name,
-            value: false
+            value: Array.isArray(recipe.excludedMaterials) && recipe.excludedMaterials.includes(name)
           };
+        });
+        Object.keys(recipe).forEach(function(key) {
+          if (form[key] && recipe[key] != null) form[key].value = recipe[key];
+        });
+        ["scope", "writeMode"].forEach(function(key) {
+          if (Object.hasOwn(form[key].options, draft[key])) form[key].value = draft[key];
         });
         return {
           form,
           primaryTexture: options.primaryTexture,
-          candidates: options.candidates,
+          candidates,
+          outputTextures: choices,
+          faceCounts: options.inspection.faceCounts,
           materialNames
         };
       }
@@ -34114,7 +34379,7 @@
             folder: texture.folder || "",
             width: canvas.width,
             height: canvas.height,
-            data: image.data.slice()
+            data: image.data
           };
         });
       }
@@ -34138,15 +34403,66 @@
         materialNames.forEach(function(name, index) {
           if (formData["exclude_material_" + index]) excludedMaterials.push(name);
         });
-        var settings2 = {
+        var recipe = {
           seed: String(formData.seed == null ? "0" : formData.seed).trim() || "0",
-          weatheringStrength: Math.max(0, Math.min(100, Number(formData.weatheringStrength) || 0)) / 100,
-          paintLossSourceDensity: Math.max(0, Math.min(100, Number(formData.paintLossSourceDensity) || 0)) / 100,
-          corrosionSourceDensity: Math.max(0, Math.min(100, Number(formData.corrosionSourceDensity) || 0)) / 100,
-          diffusionSpeed: diffusionSpeed / 100,
-          rustMaturationSpeed: rustMaturationSpeed / 100
+          weatheringEnabled: formData.weatheringEnabled !== false,
+          paintLossEnabled: formData.paintLossEnabled !== false,
+          corrosionEnabled: formData.corrosionEnabled !== false,
+          weatheringStrength: Math.max(0, Math.min(100, Number(formData.weatheringStrength) || 0)),
+          paintLossSourceDensity: Math.max(0, Math.min(100, Number(formData.paintLossSourceDensity) || 0)),
+          corrosionSourceDensity: Math.max(0, Math.min(100, Number(formData.corrosionSourceDensity) || 0)),
+          diffusionSpeed,
+          rustMaturationSpeed,
+          excludedMaterials
         };
-        return { sources, excludedMaterials, settings: settings2 };
+        var settings2 = {
+          seed: recipe.seed,
+          weatheringStrength: recipe.weatheringEnabled ? recipe.weatheringStrength / 100 : 0,
+          paintLossSourceDensity: recipe.paintLossEnabled ? recipe.paintLossSourceDensity / 100 : 0,
+          corrosionSourceDensity: recipe.corrosionEnabled ? recipe.corrosionSourceDensity / 100 : 0,
+          diffusionSpeed: recipe.diffusionSpeed / 100,
+          rustMaturationSpeed: recipe.rustMaturationSpeed / 100
+        };
+        return { sources, excludedMaterials, settings: settings2, recipe };
+      }
+      function resolveGenerationInput(formData, spec) {
+        var target = spec.outputTextures.find(function(texture) {
+          return texture.uuid === formData.outputTexture;
+        });
+        var source = spec.outputTextures.find(function(texture) {
+          return texture.uuid === formData.sourceTexture;
+        });
+        if (!target || !source) throw new Error("\u8BF7\u9009\u62E9\u53EF\u7528\u7684\u8F93\u51FA\u524D\u7F00\u548C\u6E90\u8D34\u56FE");
+        var visibleOnly = formData.scope === "visible";
+        var maskSource = source !== target ? source : null;
+        var partial = visibleOnly || !!maskSource;
+        var writeMode = formData.writeMode === "overlay" || formData.writeMode !== "replace" && partial ? "overlay" : "replace";
+        var input = collectFormValues(formData, target, [], spec.materialNames);
+        if (!maskSource && formData.batch) {
+          spec.candidates.forEach(function(texture, index) {
+            if (texture !== target && formData["source_" + index]) input.sources.push(texture);
+          });
+        }
+        input.reference = spec.faceCounts[target.uuid] ? target : spec.primaryTexture;
+        input.maskSource = maskSource;
+        input.visibleOnly = visibleOnly;
+        input.partial = partial;
+        input.writeMode = writeMode;
+        return input;
+      }
+      function checkAtlasCompatibility(reference, texture) {
+        if (!reference || !reference.canvas || !texture.canvas || texture.canvas.width !== reference.canvas.width || texture.canvas.height !== reference.canvas.height || sampler._internals.uvResolution(texture, "x") !== sampler._internals.uvResolution(reference, "x") || sampler._internals.uvResolution(texture, "y") !== sampler._internals.uvResolution(reference, "y")) {
+          throw new Error("\u8D34\u56FE\u753B\u5E03\u6216 UV \u5C3A\u5BF8\u4E0D\u4E00\u81F4: " + texture.name);
+        }
+        if (texture.frameCount && texture.frameCount > 1) throw new Error("\u4E0D\u652F\u6301\u52A8\u753B\u8D34\u56FE: " + texture.name);
+      }
+      function readScopeMask(source) {
+        if (!source) return null;
+        if (!source.ctx) throw new Error("\u6E90\u8D34\u56FE\u753B\u5E03\u5C1A\u672A\u52A0\u8F7D: " + source.name);
+        var pixels = source.ctx.getImageData(0, 0, source.canvas.width, source.canvas.height).data;
+        var mask = new Uint8Array(pixels.length / 4);
+        for (var i = 0; i < mask.length; i++) mask[i] = pixels[i * 4 + 3] > 0 ? 1 : 0;
+        return mask;
       }
       function progressDialog() {
         var status = document.createElement("div");
@@ -34176,7 +34492,7 @@
           }
         };
       }
-      async function renderVehiclePreviews(results, surface, project, shouldStop, onProgress) {
+      async function renderVehiclePreviews(results, surface, project, shouldStop, onProgress, baseSource) {
         var referenceIds = {};
         (surface.referenceTextureIds || []).forEach(function(uuid) {
           referenceIds[uuid] = true;
@@ -34191,9 +34507,19 @@
           if (!texture) throw new Error("\u6A21\u578B\u9884\u89C8\u627E\u4E0D\u5230\u6E90\u6D82\u88C5: " + (result.sourceName || result.sourceUuid));
           return { result, texture };
         });
+        if (baseSource && !referenceIds[baseSource.uuid]) {
+          var reference = projectTextures.find(function(texture) {
+            return texture && referenceIds[texture.uuid];
+          });
+          if (!reference) throw new Error("\u5F53\u524D\u6A21\u578B\u6CA1\u6709\u53EF\u7528\u4E8E\u66FF\u6362\u6D82\u88C5\u9884\u89C8\u7684\u5E95\u56FE");
+          overlays = [{ result: results[0], texture: reference, baseData: baseSource.data }];
+        }
         if (!overlays.length) throw new Error("\u5F53\u524D\u6A21\u578B\u6CA1\u6709\u7ED1\u5B9A\u6240\u9009\u7684\u6E90\u6D82\u88C5");
         function capture() {
-          return iconGenerator.renderProjectScreenshot({ outputSize: 512 });
+          function screenshot() {
+            return iconGenerator.renderProjectScreenshot({ outputSize: 512 });
+          }
+          return overlays.length === 1 ? texturePreview.withOnlyPreviewTexture(overlays[0].texture, screenshot) : screenshot();
         }
         var frames = [];
         var total = generator.STAGE_COUNT + 1;
@@ -34202,16 +34528,20 @@
             setTimeout(resolve, 0);
           });
           if (shouldStop()) return null;
-          if (stageNumber === 0) {
+          if (stageNumber === 0 && !overlays.some(function(entry) {
+            return entry.baseData;
+          })) {
             frames.push(capture());
           } else {
             var stageOverlays = overlays.map(function(entry) {
-              return {
+              var overlay = {
                 texture: entry.texture,
-                data: entry.result.stages[stageNumber - 1].data,
+                data: stageNumber ? entry.result.stages[stageNumber - 1].data : null,
                 width: entry.result.width,
                 height: entry.result.height
               };
+              if (entry.baseData) overlay.baseData = entry.baseData;
+              return overlay;
             });
             frames.push(texturePreview.withOverlayLayers(stageOverlays, capture));
           }
@@ -34219,27 +34549,61 @@
         }
         return frames;
       }
-      function buildPreviewElement(results, surface, modifiedCount, modelPreviews, modelPreviewError) {
+      function renderFlatPreviews(base, result) {
+        var overlay = document.createElement("canvas");
+        var composite = document.createElement("canvas");
+        var frame = document.createElement("canvas");
+        var scale = Math.min(1, 512 / Math.max(base.width, base.height));
+        frame.width = Math.max(1, Math.round(base.width * scale));
+        frame.height = Math.max(1, Math.round(base.height * scale));
+        overlay.width = composite.width = base.width;
+        overlay.height = composite.height = base.height;
+        var overlayCtx = overlay.getContext("2d");
+        var ctx = composite.getContext("2d");
+        var frameCtx = frame.getContext("2d");
+        frameCtx.imageSmoothingEnabled = false;
+        var baseImage = ctx.createImageData(base.width, base.height);
+        var overlayImage = overlayCtx.createImageData(base.width, base.height);
+        baseImage.data.set(base.data);
+        return [null].concat(result.stages).map(function(stage) {
+          ctx.putImageData(baseImage, 0, 0);
+          if (stage) {
+            overlayImage.data.set(stage.data);
+            overlayCtx.putImageData(overlayImage, 0, 0);
+            ctx.drawImage(overlay, 0, 0);
+          }
+          frameCtx.clearRect(0, 0, frame.width, frame.height);
+          frameCtx.drawImage(composite, 0, 0, frame.width, frame.height);
+          return frame.toDataURL("image/png");
+        });
+      }
+      function buildPreviewElement(results, surface, analysis, modelPreviews, modelPreviewError, input) {
         var root = document.createElement("div");
-        root.style.maxHeight = "68vh";
+        root.style.maxHeight = "48vh";
         root.style.overflow = "auto";
         root.style.padding = "4px";
         var summary = document.createElement("div");
         summary.style.marginBottom = "10px";
         summary.style.fontWeight = "600";
-        summary.textContent = surface.faceCount + " \u4E2A Cube \u9762 \xB7 " + surface.mappedTexels + " \u4E2A UV \u50CF\u7D20 \xB7 Blockbench \u6807\u79F0 " + surface.textureResolutionScale.toFixed(0) + "x \xB7 \u9762\u7EA7\u5B9E\u6D4B\u4E2D\u4F4D " + surface.medianPixelDensity.toFixed(2) + " px/\u6A21\u578B\u5355\u4F4D \xB7 " + results.length + " \u5F20\u6D82\u88C5 \xB7 \u6BCF\u5F20 16 \u9636\u6BB5";
+        var hasExisting = analysis.plans.some(function(plan) {
+          return plan.existing;
+        });
+        summary.textContent = (input.visibleOnly ? "\u4EC5\u5F53\u524D\u53EF\u89C1 \xB7 " : "\u6574\u4E2A\u6A21\u578B \xB7 ") + (hasExisting ? input.writeMode === "overlay" ? "\u53E0\u52A0" : "\u66FF\u6362\u6574\u5957" : "\u65B0\u5EFA") + " \xB7 " + surface.faceCount + " \u4E2A Cube \u9762 \xB7 " + surface.mappedTexels + " \u4E2A\u91C7\u6837 UV \u50CF\u7D20 \xB7 Blockbench \u6807\u79F0 " + surface.textureResolutionScale.toFixed(0) + "x \xB7 \u9762\u7EA7\u5B9E\u6D4B\u4E2D\u4F4D " + surface.medianPixelDensity.toFixed(2) + " px/\u6A21\u578B\u5355\u4F4D \xB7 " + results.length + " \u5F20\u6D82\u88C5 \xB7 \u6BCF\u5F20 16 \u9636\u6BB5";
         root.appendChild(summary);
-        if (modifiedCount) {
+        if (analysis.modified.length || hasExisting && input.partial && input.writeMode === "replace") {
           var warning = document.createElement("div");
           warning.style.color = "var(--color-error, #ef7777)";
           warning.style.marginBottom = "10px";
-          warning.textContent = "\u68C0\u6D4B\u5230 " + modifiedCount + " \u5F20\u5DF2\u7F16\u8F91\u7684\u751F\u6210\u8D34\u56FE\uFF1B\u786E\u8BA4\u540E\u4F1A\u4EE5\u672C\u6B21\u751F\u6210\u7ED3\u679C\u8986\u76D6\u8FD9\u4E9B\u624B\u7ED8\u4FEE\u6539\u3002";
+          var messages = [];
+          if (analysis.modified.length) messages.push("\u68C0\u6D4B\u5230 " + analysis.modified.length + " \u5F20\u5DF2\u4FEE\u6539\u7684\u9636\u6BB5\u8D34\u56FE\u3002" + (input.writeMode === "overlay" ? "\u672C\u8F6E\u751F\u6548\u50CF\u7D20\u53EF\u80FD\u8986\u76D6\u624B\u7ED8\u5185\u5BB9\u3002" : "\u6574\u5957\u66FF\u6362\u4F1A\u8986\u76D6\u65E7\u8D34\u56FE\u548C\u624B\u7ED8\u5185\u5BB9\u3002"));
+          if (hasExisting && input.partial && input.writeMode === "replace") messages.push("\u672C\u8F6E\u66FF\u6362\u6574\u5957\uFF0C\u672A\u53C2\u4E0E\u7684\u533A\u57DF\u4E5F\u4F1A\u6E05\u9664\u65E7\u6548\u679C\u3002");
+          warning.textContent = messages.join(" ");
           root.appendChild(warning);
         }
         var previewHeading = document.createElement("div");
         previewHeading.style.marginBottom = "6px";
         previewHeading.style.fontWeight = "600";
-        previewHeading.textContent = "\u6A21\u578B\u6E32\u67D3\u9884\u89C8 \xB7 \u5F53\u524D\u6A21\u578B\u5DF2\u7ED1\u5B9A\u7684\u6E90\u6D82\u88C5";
+        previewHeading.textContent = (modelPreviewError ? "\u5E73\u9762\u5408\u6210\u9884\u89C8 \xB7 " : "\u6A21\u578B\u6E32\u67D3\u9884\u89C8 \xB7 ") + results[0].sourceName;
         root.appendChild(previewHeading);
         if (modelPreviewError) {
           var modelWarning = document.createElement("div");
@@ -34247,20 +34611,13 @@
           modelWarning.style.marginBottom = "10px";
           modelWarning.textContent = "\u65E0\u6CD5\u751F\u6210\u8F7D\u5177\u622A\u56FE\uFF1A" + modelPreviewError;
           root.appendChild(modelWarning);
-        } else {
-          root.appendChild(buildStageViewer(modelPreviews));
         }
+        root.appendChild(buildStageViewer(modelPreviews));
         var previewNote = document.createElement("div");
         previewNote.style.marginBottom = "10px";
         previewNote.style.color = "var(--color-subtle, #aaa)";
-        var referenceIds = {};
-        (surface.referenceTextureIds || []).forEach(function(uuid) {
-          referenceIds[uuid] = true;
-        });
-        var boundSourceCount = results.filter(function(result) {
-          return !!referenceIds[result.sourceUuid];
-        }).length;
-        previewNote.textContent = boundSourceCount < results.length ? "\u622A\u56FE\u663E\u793A\u5F53\u524D\u6A21\u578B\u4E2D\u5DF2\u7ED1\u5B9A\u7684 " + boundSourceCount + " \u5F20\u6240\u9009\u6E90\u6D82\u88C5\uFF1B\u672A\u7ED1\u5B9A\u7684\u66FF\u6362\u6D82\u88C5\u4ECD\u4F1A\u751F\u6210\u8D34\u56FE\u3002" : "\u622A\u56FE\u4F7F\u7528\u7B49\u8DDD\u89C6\u89D2\uFF1B\u505A\u65E7\u6548\u679C\u901A\u8FC7 Blockbench \u539F\u751F\u8D34\u56FE\u56FE\u5C42\u4E34\u65F6\u53E0\u52A0\uFF0C\u6A21\u578B UV \u4E0E\u6E90\u8D34\u56FE\u7ED1\u5B9A\u4FDD\u6301\u4E0D\u53D8\u3002";
+        previewNote.textContent = input.visibleOnly ? "\u6A21\u578B\u9884\u89C8\u6CBF\u7528\u672C\u8F6E\u663E\u9690\u3002" : "";
+        if (results.length > 1) previewNote.textContent += "\u672C\u8F6E\u6240\u9009\u6D82\u88C5\u5C06\u5206\u522B\u5199\u5165\u5404\u81EA\u7684\u9636\u6BB5\u56FE\u3002";
         root.appendChild(previewNote);
         var alphaMismatchSources = results.filter(function(result) {
           return result.alphaMismatchPixels > 0;
@@ -34283,7 +34640,7 @@
           var overlapWarning = document.createElement("div");
           overlapWarning.style.color = "var(--color-warning, #e0b14d)";
           overlapWarning.style.marginBottom = "10px";
-          overlapWarning.textContent = "\u68C0\u6D4B\u5230 " + surface.overlapTexels + " \u4E2A\u8D34\u56FE\u50CF\u7D20\u4F4D\u7F6E\u5728\u540C\u4E00\u6D82\u88C5\u5185\u88AB\u591A\u4E2A Cube \u9762\u5171\u7528\u3002\u53C2\u4E0E\u751F\u6210\u7684\u9762\u6309\u91C7\u6837\u987A\u5E8F\u540E\u5199\u8986\u76D6\u5148\u5199\uFF1B\u5171\u7528\u9762\u7684\u6700\u7EC8\u8D34\u56FE\u50CF\u7D20\u76F8\u540C\uFF0C\u6750\u8D28\u6392\u9664\u4E5F\u65E0\u6CD5\u5C06\u5171\u4EAB\u50CF\u7D20\u62C6\u5F00\u3002";
+          overlapWarning.textContent = "\u68C0\u6D4B\u5230 " + surface.overlapTexels + " \u4E2A\u8D34\u56FE\u50CF\u7D20\u88AB\u591A\u4E2A Cube \u9762\u5171\u7528\u3002" + (surface.visibilityOverlapTexels ? "\u5176\u4E2D " + surface.visibilityOverlapTexels + " \u4E2A\u7531\u672C\u8F6E\u53EF\u89C1\u9762\u4E0E\u9690\u85CF\u9762\u5171\u7528\uFF1B\u91CD\u65B0\u663E\u793A\u9690\u85CF\u9762\u540E\u4E5F\u4F1A\u770B\u5230\u8FD9\u4E9B\u50CF\u7D20\u7684\u7ED3\u679C\u3002" : "");
           root.appendChild(overlapWarning);
         }
         results.forEach(function(result) {
@@ -34302,54 +34659,43 @@
         });
         return root;
       }
-      function showPreviewDialog(results, settings2, surface, analysis, modelPreviews, modelPreviewError, project) {
-        var root = buildPreviewElement(results, surface, analysis.modified.length, modelPreviews, modelPreviewError);
-        var existingCount = analysis.plans.filter(function(plan) {
-          return !!plan.existing;
-        }).length;
-        var actionLabel = analysis.modified.length ? "\u8986\u76D6\u624B\u7ED8\u4FEE\u6539\u5E76\u66F4\u65B0" : existingCount ? "\u66F4\u65B0\u751F\u6210\u8D34\u56FE" : "\u6DFB\u52A0\u5230\u8D34\u56FE\u5217\u8868";
-        var dialog = new Dialog({
-          id: "mm_aging_texture_preview",
-          title: "\u505A\u65E7\u8D34\u56FE\u9884\u89C8",
-          width: 880,
-          lines: [root],
-          buttons: [actionLabel, "\u53D6\u6D88"],
-          onButton: function(button) {
-            if (button !== 0) return;
-            if (Project !== project) {
-              showToast2("\u5F53\u524D\u9879\u76EE\u5DF2\u5207\u6362\uFF0C\u672A\u5199\u5165\u505A\u65E7\u8D34\u56FE\u3002", "warning");
-              return;
-            }
-            try {
-              var result = projectService.commitGeneratedTextures(results, {
-                allowOverwriteModified: analysis.modified.length > 0,
-                settings: settings2
-              });
-              showToast2("\u505A\u65E7\u8D34\u56FE\u5DF2\u52A0\u5165\u7EB9\u7406\u5217\u8868\uFF1A\u65B0\u589E " + result.created + "\uFF0C\u66F4\u65B0 " + result.updated + " \u5F20\u3002", "positive", 6e3);
-            } catch (e) {
-              log2.error("\u63D0\u4EA4\u505A\u65E7\u8D34\u56FE\u5931\u8D25", e);
-              showToast2("\u52A0\u5165\u7EB9\u7406\u5217\u8868\u5931\u8D25: " + (e && e.message ? e.message : String(e)), "error", 7e3);
-              return false;
-            }
-          }
-        });
-        dialog.show();
+      function assertScopeUnchanged(visibleCubes) {
+        if (!visibleCubes) return;
+        var current = sampler.captureVisibleCubes();
+        if (current.size !== visibleCubes.size || Array.from(current).some(function(cube) {
+          return !visibleCubes.has(cube);
+        })) {
+          throw new Error("\u6A21\u578B\u663E\u9690\u5728\u751F\u6210\u671F\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9884\u89C8\u3002");
+        }
       }
-      function beginGeneration(formData, formSpec) {
+      function formFingerprint(values) {
+        return JSON.stringify(values || {});
+      }
+      function beginGeneration(formData, formSpec, workflow) {
         var project = Project;
-        var input = collectFormValues(formData, formSpec.primaryTexture, formSpec.candidates, formSpec.materialNames);
+        var input = resolveGenerationInput(formData, formSpec);
         if (!input.settings.weatheringStrength && !input.settings.paintLossSourceDensity && !input.settings.corrosionSourceDensity) {
           throw new Error("\u81F3\u5C11\u5C06\u4E00\u9879\u505A\u65E7\u5F3A\u5EA6\u8BBE\u4E3A\u5927\u4E8E 0");
         }
-        var sources = readSourcePixels(input.sources);
-        var first = sources[0];
-        var estimatedBytes = first.width * first.height * 4 * generator.STAGE_COUNT * sources.length;
+        var atlasTextures = input.sources.concat(input.maskSource ? [input.maskSource] : []);
+        atlasTextures.forEach(function(texture) {
+          checkAtlasCompatibility(input.reference, texture);
+        });
+        var first = input.sources[0].canvas;
+        var stageBytes = first.width * first.height * 4;
+        var estimatedBytes = stageBytes * ((generator.STAGE_COUNT + 1) * input.sources.length + (input.maskSource ? 1.25 : 0) + 5);
         if (estimatedBytes > MAX_OUTPUT_BYTES) {
           throw new Error("\u672C\u6B21\u9636\u6BB5\u8D34\u56FE\u9884\u8BA1\u5360\u7528 " + Math.ceil(estimatedBytes / 1048576) + " MiB\uFF0C\u8D85\u8FC7\u9996\u7248 " + Math.round(MAX_OUTPUT_BYTES / 1048576) + " MiB \u5185\u5B58\u4E0A\u9650\u3002\u8BF7\u964D\u4F4E\u6E90\u56FE\u5C3A\u5BF8\u6216\u51CF\u5C11\u6D82\u88C5\u6570\u91CF\u3002");
         }
-        var surface = sampler.buildSurfaceMap(input.sources, input.excludedMaterials);
-        var analysis = projectService.analyzeTargets(input.sources);
+        var sources = readSourcePixels(input.sources);
+        var geometrySources = [input.reference].concat(input.sources.filter(function(texture) {
+          return texture !== input.reference && formSpec.faceCounts[texture.uuid];
+        }));
+        input.visibleCubes = input.visibleOnly ? sampler.captureVisibleCubes() : null;
+        var surface = sampler.buildSurfaceMap(geometrySources, input.excludedMaterials, input.visibleCubes);
+        var analysis = projectService.analyzeTargets(sources, input.writeMode);
         if (analysis.conflicts.length) throw new Error(analysis.conflicts.join("\n"));
+        var scopeMask = readScopeMask(input.maskSource);
         var progress = progressDialog();
         var stopped = false;
         function shouldStop() {
@@ -34359,35 +34705,48 @@
         function hideProgress() {
           if (progress.dialog.object.isConnected) progress.dialog.hide();
         }
-        var generationSettings = Object.assign({}, input.settings, { shouldCancel: shouldStop });
+        var generationSettings = Object.assign({}, input.settings, { shouldCancel: shouldStop, scopeMask });
         generator.generateAgingStagesAsync(sources, surface, generationSettings, function(value, name, stage) {
           progress.setProgress(value * 0.8, name, stage);
         }).then(async function(results) {
           if (shouldStop()) {
             hideProgress();
+            if (workflow && workflow.onCancel) workflow.onCancel();
             return;
           }
           var modelPreviews = [];
           var modelPreviewError = "";
+          assertScopeUnchanged(input.visibleCubes);
+          if (input.writeMode === "overlay") projectService.composeOverlayInPlace(results, analysis);
           try {
             progress.setProgress(0.8, "\u6B63\u5728\u6E32\u67D3\u8F7D\u5177\u9884\u89C8\u2026");
             modelPreviews = await renderVehiclePreviews(results, surface, project, shouldStop, function(done, total) {
+              assertScopeUnchanged(input.visibleCubes);
               progress.setProgress(0.8 + done / total * 0.2, "\u6B63\u5728\u6E32\u67D3\u8F7D\u5177\u9884\u89C8 \xB7 " + done + "/" + total + " \u5E27");
-            });
+            }, sources[0]);
           } catch (e) {
+            assertScopeUnchanged(input.visibleCubes);
             modelPreviewError = e && e.message ? e.message : String(e);
             log2.warn("\u8F7D\u5177\u505A\u65E7\u9884\u89C8\u622A\u56FE\u5931\u8D25", e);
+            modelPreviews = renderFlatPreviews(sources[0], results[0]);
           }
           var canShowPreview = !shouldStop() && modelPreviews !== null;
           hideProgress();
-          if (!canShowPreview) return;
-          showPreviewDialog(results, input.settings, surface, analysis, modelPreviews, modelPreviewError, project);
+          if (!canShowPreview) {
+            if (workflow && workflow.onCancel) workflow.onCancel();
+            return;
+          }
+          workflow.onPreview(results, input, surface, analysis, modelPreviews, modelPreviewError, project, formData);
         }).catch(function(e) {
           if (progress.isCancelled() || Project !== project) stopped = true;
           hideProgress();
-          if (stopped) return;
+          if (stopped) {
+            if (workflow && workflow.onCancel) workflow.onCancel();
+            return;
+          }
           log2.error("\u751F\u6210\u505A\u65E7\u8D34\u56FE\u5931\u8D25", e);
           showToast2("\u751F\u6210\u5931\u8D25: " + (e && e.message ? e.message : String(e)), "error", 7e3);
+          if (workflow && workflow.onError) workflow.onError(e);
         });
       }
       function showAgingTextureDialog() {
@@ -34404,22 +34763,198 @@
           showToast2(options.error, "warning");
           return;
         }
-        var formSpec = buildSettingsForm(options);
+        if (!options.outputTextures.length) {
+          showToast2("\u5F53\u524D\u9879\u76EE\u6CA1\u6709\u53EF\u7528\u7684\u76EE\u6807\u6D82\u88C5", "warning");
+          return;
+        }
+        options.manifest = projectService.getManifest();
+        var formSpec = buildSettingsForm(options, dialogDraftsByProject.get(Project));
         try {
-          new Dialog({
+          let currentValues = function(values) {
+            return settingsDialog && settingsDialog.getFormResult() ? settingsDialog.getFormResult() : values || {};
+          }, rememberForm = function(values) {
+            if (Project !== project) return;
+            var batchTextureIds = formSpec.candidates.filter(function(texture, index) {
+              return values["source_" + index];
+            }).map(function(texture) {
+              return texture.uuid;
+            });
+            dialogDraftsByProject.set(project, {
+              recipe: collectFormValues(values, formSpec.primaryTexture, [], formSpec.materialNames).recipe,
+              scope: values.scope,
+              writeMode: values.writeMode,
+              outputTexture: values.outputTexture,
+              sourceTexture: values.sourceTexture,
+              batch: values.batch === true,
+              batchTextureIds
+            });
+          }, updateDialogButtons = function() {
+            if (!settingsDialog || !settingsDialog.object) return;
+            var buttons = settingsDialog.object.querySelectorAll(".button_bar button");
+            if (buttons.length < 3) return;
+            buttons[0].disabled = state.generating;
+            buttons[1].disabled = !state.preview || state.previewStale || state.generating || Project !== project;
+            if (state.preview) {
+              var analysis = state.preview.analysis;
+              var input = state.preview.input;
+              var existingCount = analysis.plans.filter(function(plan) {
+                return !!plan.existing;
+              }).length;
+              buttons[1].textContent = analysis.modified.length ? input.writeMode === "overlay" ? "\u786E\u8BA4\u53E0\u52A0" : "\u786E\u8BA4\u8986\u76D6\u5E76\u66FF\u6362" : existingCount ? input.writeMode === "overlay" ? "\u53E0\u52A0\u5230\u9636\u6BB5\u56FE" : "\u66FF\u6362\u6574\u5957\u9636\u6BB5\u56FE" : "\u6DFB\u52A0\u5230\u8D34\u56FE\u5217\u8868";
+            }
+          }, handleFormChange = function(values) {
+            if (values.outputTexture !== lastOutput && values.sourceTexture === lastSource && lastSource === lastOutput) {
+              lastSource = values.outputTexture;
+              settingsDialog.setFormValues({ sourceTexture: lastSource }, false);
+              if (settingsDialog.form && typeof settingsDialog.form.update === "function") {
+                settingsDialog.form.update(Object.assign({}, values, { sourceTexture: lastSource }));
+              }
+            } else {
+              lastSource = values.sourceTexture;
+            }
+            lastOutput = values.outputTexture;
+            var latestValues = currentValues(values);
+            if (state.preview) {
+              state.previewStale = formFingerprint(latestValues) !== state.preview.fingerprint;
+              if (!state.generating) previewStatus.textContent = state.previewStale ? "\u53C2\u6570\u5DF2\u66F4\u6539\uFF1B\u5F53\u524D\u9884\u89C8\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u6E32\u67D3\u540E\u518D\u5199\u5165\u3002" : "\u9884\u89C8\u4E0E\u5F53\u524D\u53C2\u6570\u4E00\u81F4\u3002";
+            }
+            rememberForm(latestValues);
+            updateDialogButtons();
+          }, commitPreview = function() {
+            if (!state.preview || state.generating) {
+              showToast2("\u8BF7\u5148\u6E32\u67D3\u5F53\u524D\u914D\u7F6E\u7684\u9884\u89C8\u3002", "warning");
+              return false;
+            }
+            var latestValues = currentValues();
+            if (Project !== project) {
+              showToast2("\u5F53\u524D\u9879\u76EE\u5DF2\u5207\u6362\uFF0C\u672A\u5199\u5165\u505A\u65E7\u8D34\u56FE\u3002", "warning");
+              return false;
+            }
+            if (formFingerprint(latestValues) !== state.preview.fingerprint) {
+              state.previewStale = true;
+              previewStatus.textContent = "\u53C2\u6570\u5DF2\u66F4\u6539\uFF1B\u5F53\u524D\u9884\u89C8\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u6E32\u67D3\u540E\u518D\u5199\u5165\u3002";
+              updateDialogButtons();
+              showToast2("\u53C2\u6570\u5DF2\u66F4\u6539\uFF0C\u8BF7\u91CD\u65B0\u6E32\u67D3\u9884\u89C8\u3002", "warning");
+              return false;
+            }
+            rememberForm(latestValues);
+            var preview = state.preview;
+            try {
+              assertScopeUnchanged(preview.input.visibleCubes);
+              preview.results.forEach(function(output, index) {
+                var target = preview.input.sources[index];
+                if (!project.textures.includes(target) || target.name !== output.sourceName || (target.folder || "") !== output.sourceFolder || target.canvas.width !== output.width || target.canvas.height !== output.height) {
+                  throw new Error("\u76EE\u6807\u6D82\u88C5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9884\u89C8\u3002");
+                }
+              });
+              var result = projectService.commitGeneratedTextures(preview.results, {
+                allowOverwriteModified: preview.analysis.modified.length > 0,
+                settings: preview.input.settings,
+                recipe: preview.input.recipe,
+                writeMode: preview.input.writeMode,
+                expectedAnalysis: preview.analysis,
+                precomposed: true
+              });
+              showToast2("\u505A\u65E7\u8D34\u56FE\u5DF2\u52A0\u5165\u7EB9\u7406\u5217\u8868\uFF1A\u65B0\u589E " + result.created + "\uFF0C\u66F4\u65B0 " + result.updated + " \u5F20\u3002", "positive", 6e3);
+              return true;
+            } catch (e) {
+              log2.error("\u63D0\u4EA4\u505A\u65E7\u8D34\u56FE\u5931\u8D25", e);
+              showToast2("\u52A0\u5165\u7EB9\u7406\u5217\u8868\u5931\u8D25: " + (e && e.message ? e.message : String(e)), "error", 7e3);
+              return false;
+            }
+          };
+          var project = Project;
+          var lastOutput = formSpec.form.outputTexture.value;
+          var lastSource = formSpec.form.sourceTexture.value;
+          var previewPanel = document.createElement("section");
+          previewPanel.style.borderTop = "1px solid var(--color-border, #555)";
+          previewPanel.style.marginTop = "10px";
+          previewPanel.style.paddingTop = "10px";
+          var previewStatus = document.createElement("div");
+          previewStatus.style.marginBottom = "8px";
+          previewStatus.style.color = "var(--color-subtle, #aaa)";
+          previewStatus.setAttribute("aria-live", "polite");
+          previewStatus.textContent = "\u5F53\u524D\u914D\u7F6E\u5C1A\u65E0\u9884\u89C8\u3002";
+          var previewContent = document.createElement("div");
+          previewPanel.append(previewStatus, previewContent);
+          var state = {
+            preview: null,
+            previewStale: true,
+            generating: false
+          };
+          var settingsDialog = new Dialog({
             id: "mm_aging_texture_settings",
             title: "\u751F\u6210\u505A\u65E7\u8D34\u56FE",
-            width: 720,
+            width: 880,
             form: formSpec.form,
-            onConfirm: function(formData) {
-              try {
-                beginGeneration(formData, formSpec);
-              } catch (e) {
-                showToast2(e && e.message ? e.message : String(e), "error", 7e3);
+            form_first: true,
+            lines: [previewPanel],
+            buttons: ["\u6E32\u67D3\u9884\u89C8", "\u786E\u8BA4\u5199\u5165", "\u5173\u95ED"],
+            confirmIndex: 1,
+            cancelIndex: 2,
+            onFormChange: handleFormChange,
+            onButton: function(button) {
+              var values = currentValues();
+              if (button === 0) {
+                if (Project !== project) {
+                  showToast2("\u5F53\u524D\u9879\u76EE\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u505A\u65E7\u8BBE\u7F6E\u3002", "warning");
+                  return false;
+                }
+                if (state.generating) return false;
+                rememberForm(values);
+                state.generating = true;
+                state.previewStale = true;
+                previewStatus.textContent = "\u6B63\u5728\u751F\u6210\u5F53\u524D\u914D\u7F6E\u7684\u9884\u89C8\u2026";
+                updateDialogButtons();
+                try {
+                  beginGeneration(values, formSpec, {
+                    onPreview: function(results, input, surface, analysis, modelPreviews, modelPreviewError, previewProject, formData) {
+                      state.generating = false;
+                      state.preview = {
+                        results,
+                        input,
+                        analysis,
+                        project: previewProject,
+                        fingerprint: formFingerprint(formData)
+                      };
+                      state.previewStale = Project !== project || formFingerprint(currentValues()) !== state.preview.fingerprint;
+                      previewContent.replaceChildren(buildPreviewElement(
+                        results,
+                        surface,
+                        analysis,
+                        modelPreviews,
+                        modelPreviewError,
+                        input
+                      ));
+                      previewPanel.scrollIntoView({ block: "start", behavior: "smooth" });
+                      previewStatus.textContent = state.previewStale ? "\u9884\u89C8\u5DF2\u751F\u6210\uFF0C\u4F46\u914D\u7F6E\u671F\u95F4\u6709\u53D8\u5316\uFF1B\u91CD\u65B0\u6E32\u67D3\u540E\u624D\u80FD\u5199\u5165\u3002" : "\u9884\u89C8\u4E0E\u5F53\u524D\u53C2\u6570\u4E00\u81F4\u3002";
+                      updateDialogButtons();
+                    },
+                    onError: function() {
+                      state.generating = false;
+                      previewStatus.textContent = "\u6E32\u67D3\u5931\u8D25\uFF1B\u8C03\u6574\u53C2\u6570\u540E\u53EF\u91CD\u65B0\u6E32\u67D3\u3002";
+                      updateDialogButtons();
+                    },
+                    onCancel: function() {
+                      state.generating = false;
+                      previewStatus.textContent = "\u9884\u89C8\u5DF2\u53D6\u6D88\uFF1B\u53EF\u6309\u5F53\u524D\u53C2\u6570\u91CD\u65B0\u6E32\u67D3\u3002";
+                      updateDialogButtons();
+                    }
+                  });
+                } catch (e) {
+                  state.generating = false;
+                  previewStatus.textContent = "\u65E0\u6CD5\u5F00\u59CB\u6E32\u67D3\uFF1B\u8BF7\u68C0\u67E5\u5F53\u524D\u8BBE\u7F6E\u3002";
+                  updateDialogButtons();
+                  showToast2(e && e.message ? e.message : String(e), "error", 7e3);
+                }
                 return false;
               }
+              if (button === 1) return commitPreview();
+              if (button === 2) rememberForm(values);
             }
-          }).show();
+          });
+          settingsDialog.show();
+          updateDialogButtons();
         } catch (e) {
           log2.error("\u6253\u5F00\u505A\u65E7\u8D34\u56FE\u5BF9\u8BDD\u6846\u5931\u8D25", e);
           showToast2("\u65E0\u6CD5\u6253\u5F00\u505A\u65E7\u8D34\u56FE\u5BF9\u8BDD\u6846: " + (e && e.message ? e.message : String(e)), "error");
@@ -34430,6 +34965,7 @@
           showToast2("\u8BF7\u5148\u6253\u5F00 Blockbench \u6A21\u578B\u9879\u76EE", "warning");
           return;
         }
+        var exportProject = Project;
         var sources;
         try {
           sources = projectService.collectGeneratedSources();
@@ -34465,24 +35001,32 @@
         summary.style.minWidth = "340px";
         summary.style.padding = "6px 2px";
         summary.textContent = "\u5BFC\u51FA " + plan.files.length + " \u5F20\u5F53\u524D\u753B\u5E03 PNG \u5230 " + plan.root + (plan.overwriteCount ? "\uFF1B\u5C06\u8986\u76D6 " + plan.overwriteCount + " \u4E2A\u5DF2\u6709\u6587\u4EF6\u3002" : "\u3002");
-        var dialog = new Dialog({
+        new Dialog({
           id: "mm_aging_texture_export_confirm",
           title: "\u5BFC\u51FA\u505A\u65E7\u9636\u6BB5\u8D34\u56FE",
           lines: [summary],
+          form: {
+            linkTextures: { type: "checkbox", label: "\u540C\u65F6\u5173\u8054\u5230\u5DE5\u7A0B\u8D34\u56FE", value: false }
+          },
           buttons: [plan.overwriteCount ? "\u786E\u8BA4\u8986\u76D6\u5E76\u5BFC\u51FA" : "\u5BFC\u51FA PNG", "\u53D6\u6D88"],
-          onButton: function(button) {
-            if (button !== 0) return;
+          onConfirm: function(values) {
+            var linkTextures = values.linkTextures === true;
+            var written;
             try {
-              var written = textureExport.writePlan(plan);
-              dialog.hide();
-              showToast2("\u5DF2\u5BFC\u51FA " + written.length + " \u5F20\u505A\u65E7\u9636\u6BB5 PNG\u3002", "positive", 5e3);
+              written = textureExport.writePlan(plan, linkTextures ? { linkProject: exportProject } : void 0);
             } catch (e) {
               log2.error("\u5199\u5165\u505A\u65E7\u9636\u6BB5 PNG \u5931\u8D25", e);
               showToast2("\u5BFC\u51FA\u5931\u8D25: " + (e && e.message ? e.message : String(e)), "error", 7e3);
+              return false;
             }
+            var message = "\u5DF2\u5BFC\u51FA " + written.length + " \u5F20\u505A\u65E7\u9636\u6BB5 PNG";
+            if (linkTextures) {
+              message += "\u5E76\u5173\u8054\u5230\u5DE5\u7A0B\u8D34\u56FE";
+              if (!exportProject.saved) message += "\u3002\u4FDD\u5B58\u5DE5\u7A0B\u4EE5\u4FDD\u7559\u5173\u8054";
+            }
+            showToast2(message + "\u3002", "positive", 5e3);
           }
-        });
-        dialog.show();
+        }).show();
       }
       module.exports = {
         showAgingTextureDialog,
@@ -34492,7 +35036,10 @@
           collectFormValues,
           resolveSourceTextures,
           collectSelectedSources,
-          renderVehiclePreviews
+          renderVehiclePreviews,
+          resolveGenerationInput,
+          readScopeMask,
+          assertScopeUnchanged
         }
       };
     }
@@ -45045,7 +45592,7 @@
   var { registerUndoBridge, unregisterUndoBridge } = require_undo();
   var { showToast } = require_notify();
   var docPorts = require_ports();
-  var PLUGIN_VERSION = "0.10.0";
+  var PLUGIN_VERSION = "0.11.0";
   var log = createLogger("Plugin");
   Plugin.register("machine_max_bb_plugin", {
     title: "MachineMax \u96F6\u4EF6\u5B9A\u4E49",
