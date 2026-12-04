@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.input;
 
+import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Quaternion;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimAxisLimit;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimMath;
@@ -13,7 +14,7 @@ import org.joml.Quaternionf;
 
 /**
  * 第三人称虚拟视点的客户端会话状态，由客户端主线程持有和推进。
- * 跟随模式保存相对乘坐参考的相机观察角，自由模式保存未偏置的世界焦点；参考位姿由调用方提供。
+ * 跟随模式保存相对乘坐参考的相机观察角，自由模式保存未偏置的世界焦点及近竖直时沿用的偏航；参考位姿由调用方提供。
  * 角度使用弧度，Vec2 的 x 为俯仰、y 为偏航。
  */
 public final class ThirdPersonViewpoint {
@@ -21,6 +22,10 @@ public final class ThirdPersonViewpoint {
     private boolean following;
     /** 跟随模式的相对观察角，安装参考转动时保持该值。 */
     private Vec2 look = Vec2.ZERO;
+    /** 自由模式的世界偏航，接近竖直时不由焦点反推，只随鼠标横转推进。 */
+    private double freeYaw;
+    /** 自由模式逻辑俯仰沿用共享镜头的行程；显示限位单独处理。 */
+    private static final double FREE_INPUT_PITCH_LIMIT = Math.PI / 2 - 1e-6;
     private float pitchBias;
     private double followDistance = AimMath.AIM_DISTANCE_METERS;
     /** 唯一持久的有限相机焦点；武器偏置目标只在调用方输出时解析。 */
@@ -46,6 +51,10 @@ public final class ThirdPersonViewpoint {
         following = follow;
         this.pitchBias = pitchBias;
         focusPoint = inherited;
+        if (!follow) {
+            freeYaw = SeatCameraMath.initialFreeYaw(SparkMathKt.toQuaternionf(reference).normalize(),
+                    inherited == null ? Vec3.ZERO : inherited.subtract(origin));
+        }
         double inheritedDistance = inherited == null || !inheritFollowDistance
                 ? AimMath.AIM_DISTANCE_METERS : inherited.distanceTo(origin);
         followDistance = inheritedDistance < 1e-9 ? AimMath.AIM_DISTANCE_METERS : inheritedDistance;
@@ -74,9 +83,24 @@ public final class ThirdPersonViewpoint {
             focusPoint = result.focusPoint();
             return result;
         }
-        focusPoint = ViewMath.advanceFree(focusPoint, origin, input);
+        advanceFree(origin, input);
         AimPose pose = new AimPose(origin, ViewMath.lookAt(reference, origin, focusPoint));
         return new ViewMath.Snapshot(pose, focusPoint);
+    }
+
+    /** 零输入时固定世界焦点；有输入时沿稳定的偏航转动，不从极点另一侧的射线起步。 */
+    private void advanceFree(Vec3 origin, Vec2 input) {
+        Vec3 ray = focusPoint.subtract(origin);
+        if (SeatCameraMath.hasFreeYaw(ray)) {
+            freeYaw = SeatCameraMath.worldYaw(ray);
+        }
+        if (input.x == 0 && input.y == 0) {
+            return;
+        }
+        freeYaw = Math.IEEEremainder(freeYaw + input.y, 2 * Math.PI);
+        float pitch = (float) Math.clamp(SeatCameraMath.worldPitch(ray) + input.x,
+                -FREE_INPUT_PITCH_LIMIT, FREE_INPUT_PITCH_LIMIT);
+        focusPoint = ViewMath.follow(Quaternion.IDENTITY, new Vec2(pitch, (float) freeYaw), origin).focusPoint();
     }
 
     /** 主线程／渲染线程只读采样，不改变保存的相对角或未偏置焦点。 */
@@ -84,6 +108,22 @@ public final class ThirdPersonViewpoint {
         return following
                 ? ViewMath.follow(reference, look, origin, followDistance)
                 : new ViewMath.Snapshot(new AimPose(origin, ViewMath.lookAt(reference, origin, focusPoint)), focusPoint);
+    }
+
+    /**
+     * 仅采样显示姿态；武器焦点和角度继续由 {@link #sample} 提供。
+     *
+     * @param reference 座椅的世界旋转
+     * @param anchor 逻辑瞄准锚点，用于跟随模式生成显示焦点
+     * @param viewOrigin 相机观察原点，可与瞄准锚点不同以保留第三人称视差
+     */
+    Quaternionf displayRotation(Quaternion reference, Vec3 anchor, Vec3 viewOrigin) {
+        Quaternionf seat = SparkMathKt.toQuaternionf(reference).normalize();
+        if (following) {
+            return SeatCameraMath.following(seat, look, anchor, viewOrigin, followDistance);
+        }
+        return focusPoint == null ? seat : SeatCameraMath.free(seat,
+                focusPoint.subtract(anchor), focusPoint.subtract(viewOrigin), freeYaw);
     }
 
     /** 主线程在退出临时观察时保存最后显示朝向，首个显示帧建立相对正常视野的残差。 */

@@ -358,10 +358,7 @@ public final class CameraController {
         fixedController = null;
         wasFreeLook = false;
         updateSeat(Vec2.ZERO);
-        AimPose currentMount = seatMount(1);
-        displayFollowRotation.reset(
-                SparkMathKt.toQuaternionf(desiredThirdPersonRotation(
-                        currentMount, logicalView.focusPoint(), 1)), System.nanoTime());
+        displayFollowRotation.reset(desiredThirdPersonRotation(), System.nanoTime());
     }
 
     /**
@@ -374,22 +371,22 @@ public final class CameraController {
         AimPose mount = seatMount(1);
         // 逻辑焦点始终使用当前挂点姿态，显示相机的追赶单独在渲染链处理。
         Quaternion reference = mount.rotation();
+        Vec3 anchor = seatAimAnchor(mount, reference, 1);
         // 自由观察保留独立状态，不能让临时查看方向变成新的武器指向。
         if (RawInputHandler.freeCam && !wasFreeLook) {
             // 以逻辑瞄准锚点保存当前显示光轴，让自由观察轨道始终绕载具锚点计算。
-            Vec3 anchor = seatAimAnchor(mount, reference, 1);
-            Vec3 direction = renderPose != null ? renderPose.forward()
-                    : SEAT_VIEW.sample(reference, anchor).pose().forward();
-            Vec3 observed = anchor.add(direction.scale(AimMath.AIM_DISTANCE_METERS));
+            Quaternionf displayed = renderPose != null ? SparkMathKt.toQuaternionf(renderPose.rotation())
+                    : SEAT_VIEW.displayRotation(reference, anchor, seatPivot(anchor, reference));
+            Vector3f forward = displayed.transformUnit(new Vector3f(0, 0, -1));
+            Vec3 observed = anchor.add(new Vec3(forward.x, forward.y, forward.z).scale(AimMath.AIM_DISTANCE_METERS));
             FREE_LOOK.enter(false, reference, anchor, observed, 0);
+            // 切入以世界地平线为基准的自由观察时，从当前显示姿态过渡，避免滚转突变。
+            FREE_LOOK.beginReturn(displayed);
             SEAT_VIEW.cancelReturn();
         } else if (!RawInputHandler.freeCam && wasFreeLook) {
             Quaternionf displayed = renderPose != null
                     ? SparkMathKt.toQuaternionf(renderPose.rotation())
-                    : (seatFirstPerson
-                    ? SparkMathKt.toQuaternionf(SEAT_VIEW.sample(reference,
-                            seatAimAnchor(mount, reference, 1)).pose().rotation())
-                    : displayFollowRotation.sample(1));
+                    : FREE_LOOK.displayRotation(reference, anchor, anchor);
             SEAT_VIEW.beginReturn(displayed);
         }
         wasFreeLook = RawInputHandler.freeCam;
@@ -400,7 +397,6 @@ public final class CameraController {
                 Math.toRadians(controllingSeat.attr.staticAttribute.views.maxPitch()));
         float yaw = controllingSeat.attr.staticAttribute.views.yawLimit();
         AimAxisLimit yawLimit = yaw >= 360 ? AimAxisLimit.CONTINUOUS : new AimAxisLimit(false, Math.toRadians(-yaw / 2), Math.toRadians(yaw / 2));
-        Vec3 anchor = seatAimAnchor(mount, reference, 1);
         logicalView = view.update(reference, anchor, input, yawLimit, pitch);
         if (!wasFreeLook) {
             expectedPoint = AimPointResolver.resolveFixedDistance(
@@ -430,16 +426,15 @@ public final class CameraController {
         if (seatFirstPerson || wasFreeLook || SEAT_VIEW.isReturning() || logicalView == null) {
             return;
         }
-        AimPose mount = seatMount(1);
-        displayFollowRotation.advance(
-                SparkMathKt.toQuaternionf(desiredThirdPersonRotation(
-                        mount, logicalView.focusPoint(), 1)), System.nanoTime());
+        displayFollowRotation.advance(desiredThirdPersonRotation(), System.nanoTime());
     }
 
-    /** 按当前相机轨道锚点直接求看向逻辑焦点的期望姿态。 */
-    private static Quaternion desiredThirdPersonRotation(AimPose mount, Vec3 focusPoint, float partialTick) {
-        Vec3 pivot = seatPivot(mount, mount.rotation(), partialTick);
-        return ViewMath.lookAt(mount.rotation(), pivot, focusPoint);
+    /** 第三人称阻尼只追赶已经限位的显示目标。 */
+    private static Quaternionf desiredThirdPersonRotation() {
+        AimPose mount = seatMount(1);
+        Quaternion reference = mount.rotation();
+        Vec3 anchor = seatAimAnchor(mount, reference, 1);
+        return SEAT_VIEW.displayRotation(reference, anchor, seatPivot(anchor, reference));
     }
 
     private static AimPose seatMount(float partialTick) {
@@ -477,8 +472,7 @@ public final class CameraController {
     }
 
     /** 相机轨道锚点：逻辑瞄准锚点加上按座椅参考旋转的第三人称偏移。 */
-    private static Vec3 seatPivot(AimPose mount, Quaternion reference, float partialTick) {
-        Vec3 anchor = seatAimAnchor(mount, reference, partialTick);
+    private static Vec3 seatPivot(Vec3 anchor, Quaternion reference) {
         if (CLIENT.options.getCameraType().isFirstPerson()) {
             return anchor;
         }
@@ -669,6 +663,11 @@ public final class CameraController {
             return;
         }
         CameraShakeController.tick((int) CLIENT.level.getGameTime(), (float) event.getPartialTick());
+        boolean firstPerson = CLIENT.options.getCameraType().isFirstPerson();
+        Vec3 shake = CameraShakeController.getRotationOffset();
+        float scale = activeCamera != null ? CameraShakeController.CAMERA_MODE_ROTATION_SCALE
+                : firstPerson ? CameraShakeController.FIRST_PERSON_ROTATION_SCALE
+                : CameraShakeController.THIRD_PERSON_ROTATION_SCALE;
         // Camera.setup 中旋转事件早于位置事件，必须在这里生成本帧位姿。
         // 挂点的位置与四元数旋转由 samplePose／seatMount 按 partial 插值；
         // 可转摄像头按本帧挂点与世界目标求方向，并使用刻内时间限制可达转角。
@@ -682,30 +681,37 @@ public final class CameraController {
                 ThirdPersonViewpoint view = wasFreeLook ? FREE_LOOK : SEAT_VIEW;
                 Quaternion reference = mount.rotation();
                 Vec3 aimAnchor = seatAimAnchor(mount, reference, partial);
-                ViewMath.Snapshot focus = view.sample(reference, aimAnchor);
-                if (CLIENT.options.getCameraType().isFirstPerson()) {
-                    Quaternionf desired = SparkMathKt.toQuaternionf(focus.pose().rotation());
-                    Quaternionf displayed = wasFreeLook ? desired
-                            : view.sampleDisplayRotation(desired, System.nanoTime());
-                    renderedSeatAimPoint = wasFreeLook ? expectedPoint
-                            : AimPointResolver.resolveFixedDistance(
-                                    focus.pose(), focus.focusPoint(), aimAnchor, seatPitchBias());
-                    renderPose = new AimPose(aimAnchor, SparkMathKt.toBQuaternion(displayed));
+                Vec3 trackAnchor = seatPivot(aimAnchor, reference);
+                Quaternionf displayed;
+                if (!firstPerson && !wasFreeLook && !view.isReturning()) {
+                    displayed = displayFollowRotation.sample(partial);
                 } else {
-                    Vec3 trackAnchor = seatPivot(mount, reference, partial);
-                    Quaternionf desiredDisplay = wasFreeLook
-                            ? SparkMathKt.toQuaternionf(focus.pose().rotation())
-                            : SparkMathKt.toQuaternionf(desiredThirdPersonRotation(
-                                    mount, focus.focusPoint(), partial));
-                    Quaternionf displayed = sampleThirdPersonDisplayRotation(
-                            view, desiredDisplay, partial);
-                    Vector3f forward = displayed.transform(new Vector3f(0, 0, -1));
-                    Vec3 cameraPosition = seatOrigin(trackAnchor, new Vec3(forward.x, forward.y, forward.z));
-                    renderedSeatAimPoint = wasFreeLook ? expectedPoint
-                            : AimPointResolver.resolveFixedDistance(
-                                    focus.pose(), focus.focusPoint(), aimAnchor, seatPitchBias());
-                    renderPose = new AimPose(cameraPosition, SparkMathKt.toBQuaternion(displayed));
+                    Quaternionf desired = view.displayRotation(reference, aimAnchor, wasFreeLook ? aimAnchor : trackAnchor);
+                    long now = System.nanoTime();
+                    displayed = view.sampleDisplayRotation(desired, now);
+                    if (!firstPerson && !wasFreeLook && !view.isReturning()) {
+                        displayFollowRotation.reset(desiredThirdPersonRotation(), now);
+                    }
                 }
+                Vec3 cameraPosition = aimAnchor;
+                if (!firstPerson) {
+                    Vector3f forward = displayed.transform(new Vector3f(0, 0, -1));
+                    cameraPosition = seatOrigin(trackAnchor, new Vec3(forward.x, forward.y, forward.z));
+                }
+                if (wasFreeLook) {
+                    renderedSeatAimPoint = expectedPoint;
+                } else {
+                    ViewMath.Snapshot focus = view.sample(reference, aimAnchor);
+                    renderedSeatAimPoint = AimPointResolver.resolveFixedDistance(
+                            focus.pose(), focus.focusPoint(), aimAnchor, seatPitchBias());
+                }
+                renderPose = new AimPose(cameraPosition, SparkMathKt.toBQuaternion(displayed));
+                // 抖动只影响最终画面；轨道与瞄准不追赶抖动，也不在欧拉角换支时改变抖动轴。
+                var angles = SeatCameraMath.eventAngles(SeatCameraMath.withShake(displayed, shake.scale(scale)));
+                event.setPitch(angles.pitch());
+                event.setYaw(angles.yaw());
+                event.setRoll(angles.roll());
+                return;
             }
             // 在渲染边界转换为原版角度符号，欧拉角仅用于事件输出。
             Quaternionf rotation = SparkMathKt.toQuaternionf(renderPose.rotation());
@@ -717,33 +723,10 @@ public final class CameraController {
             renderPose = null;
             renderedSeatAimPoint = null;
         }
-        // 显示抖动最后合成，不能参与世界目标累计或网络输入。
-        Vec3 shake = CameraShakeController.getRotationOffset();
-        float scale = activeCamera != null ? CameraShakeController.CAMERA_MODE_ROTATION_SCALE
-                : CLIENT.options.getCameraType().isFirstPerson() ? CameraShakeController.FIRST_PERSON_ROTATION_SCALE
-                : CameraShakeController.THIRD_PERSON_ROTATION_SCALE;
+        // 原版与设备视点沿用原有抖动方式。
         event.setPitch(event.getPitch() + (float) shake.x * scale);
         event.setYaw(event.getYaw() + (float) shake.y * scale);
         event.setRoll(event.getRoll() + (float) shake.z * scale);
-    }
-
-    /** 渲染阶段采样相机朝向追赶，并在自由观察回正结束时同步阻尼状态。 */
-    private static Quaternionf sampleThirdPersonDisplayRotation(
-            ThirdPersonViewpoint view, Quaternionf desired, float partialTick) {
-        if (wasFreeLook) {
-            return desired;
-        }
-        if (!view.isReturning()) {
-            return displayFollowRotation.sample(partialTick);
-        }
-        long nowNanos = System.nanoTime();
-        Quaternionf displayed = view.sampleDisplayRotation(desired, nowNanos);
-        if (!view.isReturning()) {
-            AimPose mount = seatMount(1);
-            displayFollowRotation.reset(SparkMathKt.toQuaternionf(
-                    desiredThirdPersonRotation(mount, logicalView.focusPoint(), 1)), nowNanos);
-        }
-        return displayed;
     }
 
     /** 渲染阶段按经过秒数平滑显示变焦，输入只读取当前倍率。 */
