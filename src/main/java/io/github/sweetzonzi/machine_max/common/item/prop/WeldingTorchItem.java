@@ -23,7 +23,10 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractCo
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
-import io.github.sweetzonzi.machine_max.util.data.RpAddReason;
+import io.github.sweetzonzi.machine_max.common.score_reward.RepairReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -113,11 +116,13 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
                                     part.getStaleness(), repairedDurability, partMaxDurability));
                         }
                         // 1. 零件装配：进度先走，耐久按增量跟着补，后面的维修才有更高的上限可修
-                        boolean assembled = false;
+                        boolean repaired = false;
                         BlueprintAttachment blueprint = player.getData(MMAttachments.getBLUEPRINT());
                         if (blueprint.canAdvanceAssembly(player, part)) {
-                            assembled = part.assemble(player.getInventory(), assembleStep * ASSEMBLY_PER_TICK);
-                            progressed = assembled;
+                            double durabilityBefore = assemblyDurability(part);
+                            progressed = part.assemble(player.getInventory(), assembleStep * ASSEMBLY_PER_TICK);
+                            // 材料推进也可能返回成功；只有实际抬升耐久才算一次维修。
+                            repaired = progressed && assemblyDurability(part) > durabilityBefore;
                         } else {
                             player.displayClientMessage(Component.translatable(
                                     MMLanguageRegistry.MESSAGE_ASSEMBLY_LOCKED.tag,
@@ -129,6 +134,7 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
                                     repairStep * SUBPART_REPAIR_PER_TICK,
                                     repairStep * SUBSYSTEM_REPAIR_PER_TICK,
                                     repairStep * CONNECTOR_REPAIR_PER_TICK);
+                            repaired = progressed;
                         }
                         // 3. 履带：建造或维修。履带要焊时本拍不再给车体 HP——「缺料」的提示
                         //    若被车体维修顶掉，玩家永远看不到原因
@@ -161,17 +167,12 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
                             }
                         }
                         // 4. 车体 HP 是最后一个口袋
-                        if (!progressed && !trackPending) {
-                            progressed = subPart.getPart().getAssembly() instanceof VehicleCore vc
-                                    && vc.repair(repairStep * VEHICLE_REPAIR_PER_TICK);
-                        }
-                        // 研发点按本拍实际做的那件事记：装配与维修互斥，同一拍不重复记两份
-                        if (remainingUseDuration % 10 == 0) {
-                            if (assembled) {
-                                BlueprintAttachment.giveRp(player, (int) assembleStep, RpAddReason.ASSEMBLY);
-                            } else if (progressed) {
-                                BlueprintAttachment.giveRp(player, (int) repairStep, RpAddReason.REPAIR);
-                            }
+                        boolean vehicleRepaired = !progressed && !trackPending
+                                && subPart.getPart().getAssembly() instanceof VehicleCore vc
+                                && vc.repair(repairStep * VEHICLE_REPAIR_PER_TICK);
+                        if ((repaired || (progressed && trackPending) || vehicleRepaired)
+                                && player instanceof ServerPlayer serverPlayer) {
+                            RewardManager.report(serverPlayer, new RepairReward(RewardScoring.repair(), subPart.getId()));
                         }
                     } else { // 潜行时拆解部件为原材料
                         if (part.getAssemblingProgress() > 0) {
@@ -256,6 +257,12 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
         if (level.isClientSide() && livingEntity instanceof Player player) {
             playWeldingEndSound(level, player);
         }
+    }
+
+    /** 同一共享耐久池只读取一次；独立耐久逐子件求和。 */
+    private static double assemblyDurability(RegularPart part) {
+        return part.getType().shareDurability ? part.getSharedDurability()
+                : part.subParts.values().stream().mapToDouble(SubPart::getRawDurability).sum();
     }
 
     private boolean shouldPlayEffect(SubPart subPart) {

@@ -1,6 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.attachment;
 
-import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
@@ -15,10 +14,10 @@ import io.github.sweetzonzi.machine_max.common.registry.MMDataComponents;
 import io.github.sweetzonzi.machine_max.common.registry.MMItems;
 import io.github.sweetzonzi.machine_max.common.registry.MMTags;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.network.payload.research.*;
-import io.github.sweetzonzi.machine_max.util.data.RpAddReason;
 import lombok.Getter;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -36,7 +35,6 @@ import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerXpEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
@@ -56,57 +54,25 @@ import java.util.*;
 public class BlueprintAttachment {
     @Getter
     public int freeResearchPoint;
-    private final List<Pair<RpAddReason, Integer>> rpChangeRecords = new ArrayList<>();
+    @Getter
+    private int rewardScoreRemainder;
     @Getter
     public final Set<ResourceLocation> completedResearches;
     private final Map<ResourceLocation, RecipeHolder<PartFabricatingRecipe>> availableRecipes = new HashMap<>();
     @Getter
     private boolean dirty = true;
     private int inventoryHash = Integer.MIN_VALUE;
-    private static final int HIT_RP_COOLDOWN = 5;
-    private int hitRpCooldown = 0;
 
     public static final Codec<Set<ResourceLocation>> COMPLETED_RESEARCHES_CODEC = ResourceLocation.CODEC.listOf().xmap(HashSet::new, ArrayList::new);
 
     public static final Codec<BlueprintAttachment> CODEC = RecordCodecBuilder.create(instance ->
             instance.group(
                     Codec.INT.optionalFieldOf("research_point", 0).forGetter(BlueprintAttachment::getFreeResearchPoint),
-                    COMPLETED_RESEARCHES_CODEC.optionalFieldOf("completed_researches", Set.of()).forGetter(BlueprintAttachment::getCompletedResearches)
+                    COMPLETED_RESEARCHES_CODEC.optionalFieldOf("completed_researches", Set.of()).forGetter(BlueprintAttachment::getCompletedResearches),
+                    Codec.intRange(0, RewardScoring.SCORE_PER_RP - 1)
+                            .optionalFieldOf("reward_score_remainder", 0).forGetter(BlueprintAttachment::getRewardScoreRemainder)
             ).apply(instance, BlueprintAttachment::new)
     );
-
-    public static final StreamCodec<FriendlyByteBuf, Pair<RpAddReason, Integer>> RP_CHANGE_STREAM_CODEC = new StreamCodec<>() {
-        @Override
-        public @NotNull Pair<RpAddReason, Integer> decode(@NotNull FriendlyByteBuf buffer) {
-            return new Pair<>(RpAddReason.STREAM_CODEC.decode(buffer), buffer.readInt());
-        }
-
-        @Override
-        public void encode(@NotNull FriendlyByteBuf buffer, Pair<RpAddReason, Integer> pair) {
-            RpAddReason.STREAM_CODEC.encode(buffer, pair.getFirst());
-            buffer.writeInt(pair.getSecond());
-        }
-    };
-
-    public static final StreamCodec<FriendlyByteBuf, List<Pair<RpAddReason, Integer>>> RP_CHANGE_LIST_STREAM_CODEC = new StreamCodec<>() {
-        @Override
-        public @NotNull List<Pair<RpAddReason, Integer>> decode(FriendlyByteBuf buffer) {
-            int size = buffer.readInt();
-            List<Pair<RpAddReason, Integer>> pairs = new ArrayList<>(size);
-            for (int i = 0; i < size; i++) {
-                pairs.add(RP_CHANGE_STREAM_CODEC.decode(buffer));
-            }
-            return pairs;
-        }
-
-        @Override
-        public void encode(FriendlyByteBuf buffer, List<Pair<RpAddReason, Integer>> pairs) {
-            buffer.writeInt(pairs.size());
-            for (Pair<RpAddReason, Integer> pair : pairs) {
-                RP_CHANGE_STREAM_CODEC.encode(buffer, pair);
-            }
-        }
-    };
 
     public static final StreamCodec<FriendlyByteBuf, Set<ResourceLocation>> COMPLETED_RESEARCHES_STREAM_CODEC = new StreamCodec<>() {
         @Override
@@ -135,8 +101,13 @@ public class BlueprintAttachment {
     );
 
     public BlueprintAttachment(int freeResearchPoint, Set<ResourceLocation> completedResearches) {
-        this.freeResearchPoint = freeResearchPoint;
+        this(freeResearchPoint, completedResearches, 0);
+    }
+
+    private BlueprintAttachment(int freeResearchPoint, Set<ResourceLocation> completedResearches, int rewardScoreRemainder) {
+        this.freeResearchPoint = Math.max(0, freeResearchPoint);
         this.completedResearches = new HashSet<>(completedResearches);
+        this.rewardScoreRemainder = rewardScoreRemainder;
     }
 
     public BlueprintAttachment(int freeResearchPoint) {
@@ -211,7 +182,6 @@ public class BlueprintAttachment {
         if (player instanceof ServerPlayer serverPlayer) {
             PacketDistributor.sendToPlayer(serverPlayer,
                     new ResearchCompletePayload(researchRecipe, getUnlockedProduct(player, researchRecipe)));
-            rpChangeRecords.clear();
         }
         return true;
     }
@@ -324,24 +294,38 @@ public class BlueprintAttachment {
         return false;
     }
 
-    public void givRp(Player player, int rp, RpAddReason reason) {
-        if (rp > 0) {
-            this.rpChangeRecords.add(Pair.of(reason, rp));
-            setRp(player, this.freeResearchPoint + rp);
-        }
+    /**
+     * 将一次已接受的奖励折算为研发点，未满一个兑换单位的分数只写入服务端存档。
+     *
+     * @param player 本附件所属的在线服务端玩家；应由奖励管理器在主线程传入
+     * @param score 这一次奖励的分数，不能用合批总分代替
+     */
+    public void creditScore(ServerPlayer player, int score) {
+        int oldBalance = freeResearchPoint;
+        creditScore(score);
+        if (oldBalance != freeResearchPoint) RewardManager.balanceChanged(player);
     }
 
-    public static void giveRp(Player player, int rp, RpAddReason reason) {
-        var research = player.getData(MMAttachments.getBLUEPRINT());
-        research.givRp(player, rp, reason);
+    void creditScore(int score) {
+        if (score <= 0) return;
+        // 分数接近 int 上限时，加余数和加余额都不能回绕。
+        long total = (long) rewardScoreRemainder + score;
+        rewardScoreRemainder = (int) (total % RewardScoring.SCORE_PER_RP);
+        freeResearchPoint = (int) Math.min(Integer.MAX_VALUE, freeResearchPoint + total / RewardScoring.SCORE_PER_RP);
     }
 
+    /**
+     * 覆盖绝对余额，不动折算零头；服务端只标记同步，客户端只更新本地镜像。
+     *
+     * @param player 本附件所属玩家
+     * @param freeResearchPoint 新余额，负数按零处理
+     */
     public void setRp(Player player, int freeResearchPoint) {
-        this.freeResearchPoint = Math.max(0, freeResearchPoint);
-        this.markDirty(player);
+        int clamped = Math.max(0, freeResearchPoint);
+        if (this.freeResearchPoint == clamped) return;
+        this.freeResearchPoint = clamped;
         if (player instanceof ServerPlayer serverPlayer) {
-            PacketDistributor.sendToPlayer(serverPlayer, new FreeRpSyncPayload(freeResearchPoint, new ArrayList<>(this.rpChangeRecords)));
-            this.rpChangeRecords.clear();
+            RewardManager.balanceChanged(serverPlayer);
         }
     }
 
@@ -509,37 +493,11 @@ public class BlueprintAttachment {
     public static void onEntityTick(EntityTickEvent.Post event) {
         if (event.getEntity() instanceof Player player) {
             var research = player.getData(MMAttachments.getBLUEPRINT());
-            if (research.hitRpCooldown > 0) research.hitRpCooldown--;
             if (player.tickCount % 100 == 0) { // 定时更新可用配方列表
                 if (research.hashInventory(player) != research.inventoryHash) {
                     research.rebuildAvailableRecipes(player);
                 }
             }
-        }
-    }
-
-    @SubscribeEvent
-    public static void onXpChange(PlayerXpEvent.XpChange event) {
-        // 此事件仅在服务端被触发
-        BlueprintAttachment.giveRp(event.getEntity(), event.getAmount() * 10, RpAddReason.EXP);
-    }
-
-    @SubscribeEvent
-    public static void onSubPartHit(SubPartDamageEvent.Pre event) {
-        if (event.getCtx().source().getEntity() instanceof ServerPlayer player) {
-            var research = player.getData(MMAttachments.getBLUEPRINT());
-            if (research.hitRpCooldown <= 0) {
-                research.givRp(player, 1, RpAddReason.HIT);
-                research.hitRpCooldown = BlueprintAttachment.HIT_RP_COOLDOWN;
-            }
-        }
-    }
-
-    @SubscribeEvent
-    public static void onSubPartDamage(SubPartDamageEvent.Post event) {
-        if (event.getCtx().source().getEntity() instanceof ServerPlayer player) {
-            var research = player.getData(MMAttachments.getBLUEPRINT());
-            research.givRp(player, (int) event.getDamageAmount(), RpAddReason.PART_DAMAGE);
         }
     }
 

@@ -25,6 +25,11 @@ import io.github.sweetzonzi.machine_max.common.mech.DestroyableRigidObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.EnergyGrid;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
+import io.github.sweetzonzi.machine_max.common.score_reward.HitReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
+import net.minecraft.server.level.ServerPlayer;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IModularSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
@@ -1428,14 +1433,22 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             if (!event.isCanceled() && hitBox != null) {
                 collectHitEffect(ctx, hitBox, event.isTrackAbsorbed(), effects);
             }
-            if (event.isCanceled() || event.isTrackAbsorbed()) continue; // 入口取消 / 履带吸收不产生零件耐久记账
+            if (event.isCanceled()) continue;
+            if (event.isTrackAbsorbed()) {
+                // 履带有独立记账管线；这里确认挡住了命中，不把请求量当成履带实扣。
+                reportSettledHit(event, 0f);
+                continue;
+            }
             // 命中钩子：与金额无关，未击穿、被伤害修正抹平与碰撞冲击同样到达这里；
             // 排在 onHurt 之前，对它做的修改对随后的 onHurt 可见（见 AbstractSubsystem#onHit）
             if (hitBox != null && hitBox.getSubsystem() != null) {
                 hitBox.getSubsystem().onHit(event);
             }
             float entryDamage = event.getDamageAmount();
-            if (entryDamage <= 0f) continue; // 非正伤害不入账
+            if (entryDamage <= 0f) {
+                if (!event.isCanceled()) reportSettledHit(event, 0f);
+                continue;
+            }
             // 事件随记录带到主线程，直接交给命中判定所属的子系统，不经事件总线
             if (hitBox != null && hitBox.getSubsystem() != null) {
                 hitBox.getSubsystem().onHurt(event);
@@ -1446,9 +1459,10 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
 
             // 子系统可以下调本次金额：事件最终金额是零件耐久与载具伤害的唯一输入
             float effective = Math.max(0f, event.getDamageAmount());
-            if (effective <= 0f) continue;
             // 本次命中开始前的剩余耐久：用于把本次伤害拆成"零件承受"与"溢出摧毁"两段
             float leftBefore = Math.max(0f, remaining - drained);
+            reportSettledHit(event, Math.min(effective, leftBefore));
+            if (effective <= 0f) continue;
             float vehicleDamage = part.assemblyDamage(effective, leftBefore, isDestroyed());
             drained += effective;
             if (vehicleDamage > 0f) {
@@ -1473,6 +1487,27 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             SubPartHitEffectPayload.broadcast(serverLevel, getPresentationPosition(), getId(), effects);
         }
         // 同步包由基类 postTick 在结算之后统一发送，本方法内不发送
+    }
+
+    /**
+     * 在主线程提交已结算的命中。普通弹丸与破片用同一条路径，只按归因和实际命中结果判定。
+     *
+     * @param event 已入队的命中事件，穿甲结果来自其伤害上下文
+     * @param appliedDamage 本次命中实际扣去的子零件耐久
+     */
+    private void reportSettledHit(SubPartDamageEvent.Pre event, float appliedDamage) {
+        var ctx = event.getCtx();
+        if (!(ctx.source().getEntity() instanceof ServerPlayer player) || isCollisionImpact(ctx)) return;
+        var result = ctx.penetrationResult();
+        var outcome = event.isTrackAbsorbed() ? HitReward.Outcome.TRACK_ABSORBED
+                : result == null ? HitReward.Outcome.HIT : switch (result) {
+                    case PENETRATED -> HitReward.Outcome.PENETRATED;
+                    case BLOCKED -> HitReward.Outcome.BLOCKED;
+                    case RICOCHET -> HitReward.Outcome.RICOCHET;
+                };
+        int target = player.level() == level ? getId() : PlayerReward.NO_TARGET;
+        int score = outcome == HitReward.Outcome.RICOCHET ? 0 : RewardScoring.hit(appliedDamage);
+        RewardManager.report(player, new HitReward(score, outcome, target));
     }
 
     /**

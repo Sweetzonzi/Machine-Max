@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" color="#6ee7a8">
+  <!-- 维修：开口扳手，扳口朝上、柄朝下，整体后倾 30°。根节点的 color 属性是默认色，内联使用时可用 CSS color 覆盖。 -->
+  <g transform="rotate(-30 24 24)">
+    <path d="M13 19V9a3 3 0 0 1 3-3h16a3 3 0 0 1 3 3v10zM18 3h12v13H18z" fill="currentColor" fill-rule="evenodd"/>
+    <rect x="21" y="17" width="6" height="23" rx="3" fill="currentColor"/>
+  </g>
+</svg>

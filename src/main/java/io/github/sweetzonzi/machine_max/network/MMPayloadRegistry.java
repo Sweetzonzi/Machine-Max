@@ -97,7 +97,7 @@ public class MMPayloadRegistry {
         // 25.0.0：储物菜单的打开数据改为行列与子系统定位。
         // 25.0.0：座位以乘员实体 id 同步身份，占用由该 id 派生。
         final PayloadRegistrar sync = event.registrar("sync:25.0.0");
-        final PayloadRegistrar research = event.registrar("research:2.0.0");
+        final PayloadRegistrar research = event.registrar("research:3.0.0");
         // 4.0.0 与 sync 同因：蓝图取出 / 收纳的载具数据里也带 TrackLinkData。
         // RegularPartData 新增持久化陈旧度，misc 与 sync 协议组必须同步升级。
         final PayloadRegistrar misc = event.registrar("misc:5.0.0");
@@ -322,10 +322,10 @@ public class MMPayloadRegistry {
                 new MainThreadPayloadHandler<>(SubPartHitEffectPayload::handle)
         );
 
-        research.playToClient(//玩家蓝图的自由研发点同步
-                FreeRpSyncPayload.TYPE,
-                FreeRpSyncPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(FreeRpSyncHandler::handler)
+        research.playToClient(//本 tick 按受奖玩家合批的战果与可选绝对研发点余额
+                PlayerRewardBatchPayload.TYPE,
+                PlayerRewardBatchPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(PlayerRewardBatchHandler::handle)
         );
         research.playToServer(//玩家请求完成一个研发项目
                 ResearchCompleteRequestPayload.TYPE,

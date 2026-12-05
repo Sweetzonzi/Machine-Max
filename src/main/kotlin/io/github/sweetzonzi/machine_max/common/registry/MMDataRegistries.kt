@@ -4,6 +4,7 @@ import com.mojang.serialization.MapCodec
 import io.github.sweetzonzi.machine_max.MachineMax
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.WorldEffect
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.guidance.GuidanceLaw
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardType
 
 object MMDataRegistries {
     /** 战斗部 / 世界效果 Codec 注册表，按 JSON 中的 "type" 字段分派。 */
@@ -14,6 +15,10 @@ object MMDataRegistries {
     /** 制导律 Codec 注册表，按 JSON 中的 "type" 字段分派。 */
     @JvmStatic
     val GUIDANCE_LAW_CODEC = MachineMax.REGISTER.registry<MapCodec<out GuidanceLaw>>("guidance_law_codec") {
+        it.sync(true).create()
+    }
+    @JvmStatic
+    val REWARD_TYPE = MachineMax.REGISTER.registry<RewardType<*>>("reward_type") {
         it.sync(true).create()
     }
     @JvmStatic

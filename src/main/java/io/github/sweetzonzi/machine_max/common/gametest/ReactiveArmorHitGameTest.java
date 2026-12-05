@@ -5,6 +5,7 @@ import com.jme3.bullet.collision.shapes.infos.ChildCollisionShape;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
+import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
@@ -173,6 +174,7 @@ public final class ReactiveArmorHitGameTest {
         int hurts;
         float amountAtHit = Float.NaN;
         float amountAtHurt = Float.NaN;
+        PenetrationResult penetrationAtHit;
 
         CountingSubsystem(ISubsystemHost owner, String name, BasicSubsystemDynamicAttr attr) {
             super(owner, name, attr);
@@ -182,6 +184,7 @@ public final class ReactiveArmorHitGameTest {
         public void onHit(SubPartDamageEvent.Pre event) {
             hits++;
             amountAtHit = event.getDamageAmount();
+            penetrationAtHit = event.getCtx().penetrationResult();
         }
 
         @Override
@@ -207,6 +210,8 @@ public final class ReactiveArmorHitGameTest {
                 helper.assertTrue(probe.hits == 1, "金额为 0 的命中必须走 onHit，实际 " + probe.hits + " 次");
                 helper.assertTrue(probe.hurts == 0, "金额为 0 的命中不进 onHurt，实际 " + probe.hurts + " 次");
                 helper.assertTrue(probe.amountAtHit == 0f, "onHit 读到的金额应为 0，实际 " + probe.amountAtHit);
+                helper.assertTrue(probe.penetrationAtHit == PenetrationResult.BLOCKED,
+                        "零伤害也应保留 BF 已发布的未击穿结果");
                 helper.succeed();
             } finally {
                 MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.remove(COUNTING_DEFINITION);
@@ -232,6 +237,8 @@ public final class ReactiveArmorHitGameTest {
                                 + " onHurt=" + probe.amountAtHurt);
                 helper.assertTrue(probe.amountAtHit == dealt,
                         "钩子读到的金额应等于协议层交付的金额 " + dealt + "，实际 " + probe.amountAtHit);
+                helper.assertTrue(probe.penetrationAtHit == PenetrationResult.PENETRATED,
+                        "子系统下调伤害不应改变 BF 已发布的击穿结果");
                 helper.succeed();
             } finally {
                 MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.remove(COUNTING_DEFINITION);

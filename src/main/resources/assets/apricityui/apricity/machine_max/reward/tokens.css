@@ -1,0 +1,9 @@
+:root {
+  --reward-body-font: "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --reward-number-font: "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+  --reward-ink: #eef3f3;
+  --reward-muted: #b5c2c3;
+  --reward-accent: #fff;
+  --reward-part: #7dd3fc;
+  --reward-kill: #ff5147;
+}

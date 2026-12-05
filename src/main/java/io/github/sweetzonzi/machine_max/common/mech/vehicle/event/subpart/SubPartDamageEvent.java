@@ -4,6 +4,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import lombok.Getter;
 import net.neoforged.bus.api.ICancellableEvent;
+
 @Getter
 public abstract class SubPartDamageEvent extends SubPartEvent {
     protected BFDamageContext ctx;
@@ -21,11 +22,22 @@ public abstract class SubPartDamageEvent extends SubPartEvent {
          * <p>只用于命中记录的跨线程传递，不表示事件取消；结构冲击与物理冲量仍按各自通道处理。</p>
          */
         private boolean trackAbsorbed;
-
+        /**
+         * 创建零件伤害入口事件。当前伤害层的穿甲结果由伤害上下文提供。
+         *
+         * @param subPart 命中的子零件
+         * @param ctx 命中当前伤害层的上下文
+         * @param amount 伤害计算得到的数值，尚未应用入口监听器的修正
+         */
         public Pre(SubPart subPart, BFDamageContext ctx, float amount) {
             super(subPart, ctx, amount);
         }
 
+        /**
+         * 在入口监听期间替换上下文。后续结算以此上下文为准，包括其中的穿甲结果。
+         *
+         * @param ctx 替换后的伤害上下文，不可为 null
+         */
         public void setDamageCtx(BFDamageContext ctx) {
             this.ctx = ctx;
         }

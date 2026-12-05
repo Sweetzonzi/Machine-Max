@@ -5,7 +5,6 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.input.CameraController;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.CustomHud;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.InteractHud;
-import io.github.sweetzonzi.machine_max.client.render.gui.hud.ResearchPointHud;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.SightHud;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.TargetDesignatorHud;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud3d.AssemblyHud3D;
@@ -59,7 +58,6 @@ public class MMGuiManager {
     public static void registerHud(RegisterGuiLayersEvent event){
         event.registerAboveAll(id("custom_hud"), new CustomHud());
         event.registerAboveAll(id("interact_hud"), new InteractHud());
-        event.registerAboveAll(id("research_point_hud"), new ResearchPointHud());
         event.registerAboveAll(id("sight_hud"), new SightHud());
         event.registerAboveAll(id("target_designator_hud"), new TargetDesignatorHud());
 //        event.registerAboveAll(id("assembly_hud"), new AssemblyHud());
