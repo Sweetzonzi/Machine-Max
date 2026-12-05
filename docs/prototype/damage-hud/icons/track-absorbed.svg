@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" color="#d8c36a">
+  <!-- 履带吸收：履带轮廓 + 负重轮。根节点的 color 属性是默认色，内联使用时可用 CSS color 覆盖。 -->
+  <rect x="5" y="15" width="38" height="18" rx="9" fill="none" stroke="currentColor" stroke-width="4"/>
+  <circle cx="14.500" cy="24" r="3" fill="currentColor"/>
+  <circle cx="24" cy="24" r="3" fill="currentColor"/>
+  <circle cx="33.500" cy="24" r="3" fill="currentColor"/>
+</svg>

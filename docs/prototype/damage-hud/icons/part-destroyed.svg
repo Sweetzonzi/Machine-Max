@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" color="#ff5a4d">
+  <!-- 零部件摧毁：裂开的装甲板。根节点的 color 属性是默认色，内联使用时可用 CSS color 覆盖。 -->
+  <path d="M6 9h17l-4 10 6 6-5 14H6z" fill="currentColor"/>
+  <path d="M29 9h13v30H25l5-14-6-6 4-10z" fill="currentColor" opacity=".72"/>
+</svg>

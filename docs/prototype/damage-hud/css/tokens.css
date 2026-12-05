@@ -1,0 +1,26 @@
+/* ============================================================
+   设计令牌：颜色与字体。横幅（banner.css）与预览页（page.css）共用。
+   结果色与 icons/*.svg 根节点上的 color 属性是同一组值，两边要一起改。
+   ============================================================ */
+:root{
+  --ink:#e8eded;
+  --dim:#9aa8aa;
+  --faint:#657577;
+
+  /* 层级色：明细行首的小色块 */
+  --l1:#ffd166;   /* 载具层 */
+  --l2:#7dd3fc;   /* 零部件层 */
+  --l3:#c4a7ff;   /* 子系统层 */
+
+  /* 结果色 */
+  --c-nopen:#b4bec0;  /* 跳弹、未击穿 */
+  --c-track:#d8c36a;  /* 履带吸收 */
+  --c-pen:#ffffff;    /* 击穿 */
+  --c-part:#ff5a4d;   /* 零部件摧毁 */
+  --c-sub:#ffd166;    /* 子系统瘫痪 */
+  --c-gone:#ff9f43;   /* 击落 */
+  --c-veh:#ff3b30;    /* 载具摧毁 */
+
+  --sans:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans SC","Source Han Sans SC",sans-serif;
+  --num:"Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow","Microsoft YaHei UI",sans-serif;
+}

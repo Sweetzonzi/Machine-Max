@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" color="#e8eded">
+  <!-- 获得经验：五角星。根节点的 color 属性是默认色，内联使用时可用 CSS color 覆盖。 -->
+  <path d="M24 8L28.700 18.500L40.200 19.800L31.600 27.500L34 38.800L24 33L14 38.800L16.400 27.500L7.800 19.800L19.300 18.500z" fill="currentColor"/>
+</svg>

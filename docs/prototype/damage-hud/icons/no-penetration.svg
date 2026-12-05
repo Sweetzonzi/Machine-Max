@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" color="#b4bec0">
+  <!-- 未击穿：盾 + 弹开的箭头。根节点的 color 属性是默认色，内联使用时可用 CSS color 覆盖。 -->
+  <path d="M24 6l14 5v12c0 9-6 15.500-14 18.500C16 38 10 32 10 23V11z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M17 29l7-7 8-11" fill="none" stroke="currentColor" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M27 9l8-1-2 8z" fill="currentColor"/>
+</svg>

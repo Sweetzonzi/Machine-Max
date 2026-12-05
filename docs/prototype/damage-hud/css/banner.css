@@ -1,0 +1,80 @@
+/* ============================================================
+   命中反馈横幅（组件样式）
+   结构：.banner > .bn-head（图标行 + 累计得分）+ .bn-lines（三列对齐的明细行）
+   依赖 tokens.css 里的颜色与字体变量。
+   ============================================================ */
+.banner{
+  --ts:36px; --is:42px; --ls:17px; --acc:#fff;
+  position:relative;display:inline-block;
+  color:#fff;font-family:var(--sans);white-space:nowrap;
+  text-shadow:0 1px 0 rgba(0,0,0,.78),0 0 6px rgba(0,0,0,.45);
+}
+
+/* ---------- 上段：图标行 + 累计得分（整行靠右，图标向左生长） ---------- */
+.bn-head{display:flex;align-items:flex-start;justify-content:flex-end;gap:calc(var(--is) * .5)}
+.bn-icons{
+  display:flex;flex:none;justify-content:flex-end;
+  gap:calc(var(--is) * .22);padding-top:calc(var(--is) * .04);
+}
+.bn-icons.wrap{ /* 超过六个：固定成六列宽，折到第二行 */
+  flex-wrap:wrap;width:calc(var(--is) * 7.12);row-gap:calc(var(--is) * .34);
+}
+.bn-ic{
+  position:relative;width:var(--is);height:var(--is);flex:none;display:grid;place-items:center;
+  background:rgba(8,12,13,.62);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.13);
+}
+.bn-ic img{width:56%;height:56%;display:block;transform:translate(-9%,-11%)}
+.bn-ic b{
+  position:absolute;right:.14em;bottom:.06em;
+  font-family:var(--num);font-weight:700;font-size:calc(var(--is) * .34);line-height:1;
+  color:#fff;letter-spacing:.01em;
+}
+.bn-score{
+  flex:none;display:flex;align-items:center;
+  font-family:var(--num);font-weight:700;font-size:var(--ts);line-height:1;color:var(--acc);
+  text-shadow:0 2px 0 rgba(0,0,0,.78),0 0 6px rgba(0,0,0,.45);
+}
+.bn-score::before{
+  content:"";width:2px;height:calc(var(--is) * .86);margin-right:calc(var(--is) * .3);
+  background:rgba(255,255,255,.34);
+}
+.bn-score.zero{color:#8b9799}
+
+/* ---------- 下段：三列对齐的明细 ---------- */
+.bn-lines{
+  position:relative;margin-top:calc(var(--ls) * .7);padding-top:calc(var(--ls) * .62);
+}
+.bn-lines::before{ /* 上段与明细之间的细线 */
+  content:"";position:absolute;left:0;right:0;top:0;height:1px;
+  background:linear-gradient(90deg,var(--acc),rgba(255,255,255,.1));
+}
+.bn-line{
+  display:grid;grid-template-columns:calc(var(--ls) * 4.6) calc(var(--ls) * 13.4) auto;
+  font-size:var(--ls);font-weight:700;line-height:1.5;
+}
+.bn-line .t{font-size:.78em;font-weight:500;letter-spacing:.08em;color:#aab6b8}
+.bn-line .t i{
+  display:inline-block;width:.54em;height:.54em;margin-right:.55em;
+  background:var(--lc);transform:translateY(-.06em);
+}
+.bn-line .d{color:#f1f4f5}
+.bn-line .s{font-family:var(--num);font-weight:700;color:#fff}
+.bn-line .n{font-family:var(--num);font-weight:700;letter-spacing:.02em}
+.bn-line .v{color:var(--vc,inherit)}
+.bn-line.sum .d,.bn-line.sum .s{color:#c3cdcf}
+.bn-line.l1{--lc:var(--l1)}.bn-line.l2{--lc:var(--l2)}.bn-line.l3{--lc:var(--l3)}
+
+/* ---------- 档位：得分、图标、明细字号 ---------- */
+.t0{--ts:26px;--is:32px;--ls:14px}
+.t1{--ts:30px;--is:36px;--ls:15px}
+.t2{--ts:36px;--is:42px;--ls:17px}
+.t3{--ts:42px;--is:48px;--ls:19px}
+.t4{--ts:46px;--is:50px;--ls:20px}
+
+/* ---------- 强调色：跟随本次横幅里最重的一档结果 ---------- */
+.f-nopen{--acc:var(--c-nopen)}.f-track{--acc:var(--c-track)}.f-pen{--acc:var(--c-pen)}
+.f-sub{--acc:var(--c-sub)}.f-part{--acc:var(--c-part)}.f-gone{--acc:var(--c-gone)}.f-veh{--acc:var(--c-veh)}
+
+/* ---------- 明细里的谓词色 ---------- */
+.v-sub{--vc:var(--c-sub)}.v-part{--vc:var(--c-part)}.v-gone{--vc:var(--c-gone)}.v-veh{--vc:var(--c-veh)}

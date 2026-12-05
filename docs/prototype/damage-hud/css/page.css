@@ -1,0 +1,72 @@
+/* ============================================================
+   预览页骨架：页面排版、假想场景底、各段落的展示容器。
+   只服务于这份静态预览，横幅组件本身在 banner.css。
+   ============================================================ */
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:radial-gradient(1100px 520px at 30% -10%,#111b1f 0%,transparent 62%),#07090b;
+  color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+.page{max-width:1280px;padding:44px 40px 110px}
+h1,h2,h3,p,ul,figure{margin:0;padding:0}
+ul{list-style:none}
+b,em,i{font-style:normal;font-weight:inherit}
+
+/* ---------- 假想场景底 ---------- */
+.scene-bg{
+  background:
+    radial-gradient(120% 90% at 50% 100%,rgba(0,0,0,.62),transparent 60%),
+    linear-gradient(#1c2a33 0%,#2a3b42 47%,#33392d 48%,#161a13 100%);
+}
+.scan::after{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.14;
+  background-image:repeating-linear-gradient(0deg,#000 0,#000 1px,transparent 1px,transparent 4px);
+}
+
+/* ---------- 页头与段落 ---------- */
+.page-head{padding-bottom:26px}
+.page-head h1{font-size:26px;font-weight:900;letter-spacing:.05em}
+.page-head h1 small{margin-left:12px;font-size:12px;font-weight:700;color:#a4ff80;letter-spacing:.2em}
+.page-head p{margin-top:10px;width:800px;color:var(--dim);font-size:14px;line-height:1.8}
+.page-head p b{color:var(--ink);font-weight:700}
+
+section{margin-top:58px}
+.sec-head{margin-bottom:22px}
+.sec-head .no{display:block;font-size:12px;font-weight:900;letter-spacing:.3em;color:#a4ff80}
+.sec-head h2{margin-top:2px;font-size:21px;font-weight:900;letter-spacing:.05em}
+.sec-head p{margin-top:4px;width:720px;color:var(--faint);font-size:13px}
+
+/* ---------- 01 画面位置 ---------- */
+.viewport{position:relative;width:1060px;aspect-ratio:16/9;overflow:hidden}
+.vp-xhair{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;opacity:.75}
+.vp-mark{position:absolute;left:50%;top:50%;width:112px;height:112px;margin:-56px 0 0 -56px}
+.vp-banner{position:absolute;right:calc(50% + 46px);top:calc(50% + 34px)}
+.vp-banner .banner{transform-origin:right top;transform:scale(.8)}
+.vp-anno{position:absolute;font-size:11px;letter-spacing:.14em;color:rgba(232,237,237,.46)}
+
+/* ---------- 02 八档结果 ---------- */
+.gallery{display:flex;flex-wrap:wrap;align-items:flex-start;gap:40px 34px}
+.shot{width:var(--w);transform:translateY(var(--dy,0))}
+.shot-scene{position:relative;min-height:var(--h,200px);display:flex;align-items:center;padding:34px 26px 40px 34px;overflow:hidden}
+.shot figcaption{margin-top:10px;padding-left:4px;font-size:12.5px;color:var(--dim);line-height:1.65}
+.shot figcaption b{color:var(--ink);font-weight:700}
+.shot figcaption em{color:var(--faint)}
+
+/* ---------- 03 数字怎么涨 ---------- */
+.seq-step{display:flex;align-items:flex-start;gap:20px;margin-bottom:26px}
+.seq-tick{width:86px;flex:none;padding-top:16px;text-align:right}
+.seq-tick b{display:block;font-size:15px;font-weight:900}
+.seq-tick span{font-size:11px;color:var(--faint);letter-spacing:.06em}
+.seq-scene{position:relative;width:var(--w);height:var(--h);overflow:hidden}
+.seq-scene .banner{position:absolute;left:34px;top:34px;transform-origin:left top}
+
+/* ---------- 05 说明 ---------- */
+.notes{width:860px}
+.notes li{position:relative;padding:5px 0 5px 26px;color:var(--dim);font-size:14px;line-height:1.8}
+.notes li::before{content:"";position:absolute;left:2px;top:1.05em;width:12px;height:2px;background:#a4ff80}
+.notes li b{color:var(--ink);font-weight:700}
+.notes li.l1::before{background:var(--l1)}.notes li.l2::before{background:var(--l2)}.notes li.l3::before{background:var(--l3)}
+.score-key{margin-top:16px;font-size:13px;color:var(--faint);line-height:2}
+.score-key b{color:var(--dim);font-weight:700}

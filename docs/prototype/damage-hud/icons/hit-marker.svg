@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-56 -56 112 112" width="112" height="112" color="#ff5a4d">
+  <!-- 准星上的命中标记：四道斜向短线 + 虚线环。根节点的 color 属性是默认色，内联使用时可用 CSS color 覆盖。 -->
+  <g fill="none" stroke="currentColor">
+    <path d="M-32 -32L-17 -17M32 -32L17 -17M-32 32L-17 17M32 32L17 17" stroke-width="3.2" stroke-linecap="square"/>
+    <circle r="41" stroke-width="2.2" stroke-dasharray="7 6"/>
+  </g>
+</svg>

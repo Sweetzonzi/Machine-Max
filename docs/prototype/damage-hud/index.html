@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Machine-Max · 命中反馈横幅打样（静态预览）</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/banner.css">
+<link rel="stylesheet" href="css/page.css">
+</head>
+<body>
+
+<div class="page">
+
+  <header class="page-head">
+    <h1>命中反馈横幅<small>STATIC PREVIEW · V0.4</small></h1>
+    <p>
+      只做<b>命中那一瞬间</b>的反馈：打没打穿、打掉了什么、拿了多少分。不提供目标的血量与损伤状态。
+      上段是<b>战果图标行</b>——每档结果一个图标，右下角是这一档的次数；整行靠右，新出现的档位往左排。
+      最右是<b>横幅出现以来累计拿到的分数</b>。
+      下段是<b>三列对齐的明细</b>：高频命中按层合并成一行，摧毁、瘫痪、击落按发生顺序逐条列出。
+    </p>
+  </header>
+
+  <!-- ======================= 01 画面位置 ======================= -->
+  <section>
+    <div class="sec-head">
+      <span class="no">01</span>
+      <h2>画面位置</h2>
+      <p>横幅落在准星左下方，贴着视线又不挡目标；准星上只留一个很小的命中标记。</p>
+    </div>
+    <div class="viewport scene-bg scan">
+      <img class="vp-xhair" src="icons/crosshair.svg" alt="">
+      <img class="vp-mark" src="icons/hit-marker.svg" alt="">
+      <span class="vp-anno" style="right:calc(50% + 74px);top:calc(50% - 12px)">准星 · 命中标记</span>
+
+      <div class="vp-banner">
+        <div class="banner t4 f-veh">
+          <div class="bn-head">
+            <div class="bn-icons">
+              <span class="bn-ic"><img src="icons/vehicle-destroyed.svg" alt=""><b>×1</b></span>
+              <span class="bn-ic"><img src="icons/subsystem-paralyzed.svg" alt=""><b>×2</b></span>
+              <span class="bn-ic"><img src="icons/part-detached.svg" alt=""><b>×1</b></span>
+              <span class="bn-ic"><img src="icons/part-destroyed.svg" alt=""><b>×1</b></span>
+              <span class="bn-ic"><img src="icons/penetration.svg" alt=""><b>×36</b></span>
+              <span class="bn-ic"><img src="icons/no-penetration.svg" alt=""><b>×5</b></span>
+            </div>
+            <div class="bn-score">2000</div>
+          </div>
+          <div class="bn-lines">
+            <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 炮塔 <b class="n">×41</b></span><span class="s">+720</span></p>
+            <p class="bn-line l2 v-part"><span class="t"><i></i>部件</span><span class="d"><span class="v">摧毁</span> 炮塔附加装甲·左</span><span class="s">+150</span></p>
+            <p class="bn-line l1 v-gone"><span class="t"><i></i>载具</span><span class="d"><span class="v">击落</span> 遥控武器站安装座</span><span class="s">+180</span></p>
+            <p class="bn-line l3 v-sub"><span class="t"><i></i>子系统</span><span class="d"><span class="v">瘫痪</span> 方向机</span><span class="s">+225</span></p>
+            <p class="bn-line l3 v-sub"><span class="t"><i></i>子系统</span><span class="d"><span class="v">瘫痪</span> M256 炮闩</span><span class="s">+225</span></p>
+            <p class="bn-line l1 v-veh"><span class="t"><i></i>载具</span><span class="d"><span class="v">摧毁</span> 整车</span><span class="s">+500</span></p>
+          </div>
+        </div>
+      </div>
+      <span class="vp-anno" style="left:calc(50% + 74px);top:calc(50% + 118px)">横幅 · 准星左下方</span>
+    </div>
+  </section>
+
+  <!-- ======================= 02 八档结果 ======================= -->
+  <section>
+    <div class="sec-head">
+      <span class="no">02</span>
+      <h2>八档结果各自弹起</h2>
+      <p>每一档第一次出现时横幅的样子：图标带 ×1，得分从这一档的分数起算。分值是占位。</p>
+    </div>
+    <div class="gallery">
+
+      <figure class="shot" style="--w:340px;--h:146px;--dy:0">
+        <div class="shot-scene scene-bg scan">
+          <div class="banner t0 f-nopen">
+            <div class="bn-head">
+              <div class="bn-icons">
+                <span class="bn-ic"><img src="icons/ricochet.svg" alt=""><b>×1</b></span>
+              </div>
+              <div class="bn-score zero">0</div>
+            </div>
+            <div class="bn-lines">
+              <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 车体首上 <b class="n">×1</b></span><span class="s">+0</span></p>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>跳弹</b>　0 分　<em>最小一档，只说没打穿</em></figcaption>
+      </figure>
+
+      <figure class="shot" style="--w:340px;--h:146px;--dy:26px">
+        <div class="shot-scene scene-bg scan">
+          <div class="banner t0 f-nopen">
+            <div class="bn-head">
+              <div class="bn-icons">
+                <span class="bn-ic"><img src="icons/no-penetration.svg" alt=""><b>×1</b></span>
+              </div>
+              <div class="bn-score zero">0</div>
+            </div>
+            <div class="bn-lines">
+              <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 车体左侧 <b class="n">×1</b></span><span class="s">+0</span></p>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>未击穿</b>　0 分　<em>与跳弹同档，图标不同</em></figcaption>
+      </figure>
+
+      <figure class="shot" style="--w:360px;--h:156px;--dy:-6px">
+        <div class="shot-scene scene-bg scan">
+          <div class="banner t1 f-track">
+            <div class="bn-head">
+              <div class="bn-icons">
+                <span class="bn-ic"><img src="icons/track-absorbed.svg" alt=""><b>×1</b></span>
+              </div>
+              <div class="bn-score">5</div>
+            </div>
+            <div class="bn-lines">
+              <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 左履带 <b class="n">×1</b></span><span class="s">+5</span></p>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>履带吸收</b>　+5　<em>有伤害但没伤到件</em></figcaption>
+      </figure>
+
+      <figure class="shot" style="--w:400px;--h:170px;--dy:34px">
+        <div class="shot-scene scene-bg scan">
+          <div class="banner t2 f-pen">
+            <div class="bn-head">
+              <div class="bn-icons">
+                <span class="bn-ic"><img src="icons/penetration.svg" alt=""><b>×1</b></span>
+              </div>
+              <div class="bn-score">20</div>
+            </div>
+            <div class="bn-lines">
+              <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 炮塔 <b class="n">×1</b></span><span class="s">+20</span></p>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>击穿</b>　+20　<em>最常出现的一档，保持轻</em></figcaption>
+      </figure>
+
+      <figure class="shot" style="--w:470px;--h:206px;--dy:0">
+        <div class="shot-scene scene-bg scan">
+          <div class="banner t3 f-part">
+            <div class="bn-head">
+              <div class="bn-icons">
+                <span class="bn-ic"><img src="icons/part-destroyed.svg" alt=""><b>×1</b></span>
+                <span class="bn-ic"><img src="icons/penetration.svg" alt=""><b>×1</b></span>
+              </div>
+              <div class="bn-score">170</div>
+            </div>
+            <div class="bn-lines">
+              <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 炮塔 <b class="n">×1</b></span><span class="s">+20</span></p>
+              <p class="bn-line l2 v-part"><span class="t"><i></i>部件</span><span class="d"><span class="v">摧毁</span> 炮塔附加装甲·左</span><span class="s">+150</span></p>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>零部件摧毁</b>　+150　<em>红色；明细多出一条事件</em></figcaption>
+      </figure>
+
+      <figure class="shot" style="--w:470px;--h:206px;--dy:44px">
+        <div class="shot-scene scene-bg scan">
+          <div class="banner t3 f-sub">
+            <div class="bn-head">
+              <div class="bn-icons">
+                <span class="bn-ic"><img src="icons/subsystem-paralyzed.svg" alt=""><b>×1</b></span>
+                <span class="bn-ic"><img src="icons/penetration.svg" alt=""><b>×1</b></span>
+              </div>
+              <div class="bn-score">245</div>
+            </div>
+            <div class="bn-lines">
+              <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 炮塔 <b class="n">×1</b></span><span class="s">+20</span></p>
+              <p class="bn-line l3 v-sub"><span class="t"><i></i>子系统</span><span class="d"><span class="v">瘫痪</span> 方向机</span><span class="s">+225</span></p>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>子系统瘫痪</b>　+225　<em>黄色；子系统会恢复，所以叫瘫痪</em></figcaption>
+      </figure>
+
+      <figure class="shot" style="--w:470px;--h:206px;--dy:10px">
+        <div class="shot-scene scene-bg scan">
+          <div class="banner t3 f-gone">
+            <div class="bn-head">
+              <div class="bn-icons">
+                <span class="bn-ic"><img src="icons/part-detached.svg" alt=""><b>×1</b></span>
+                <span class="bn-ic"><img src="icons/penetration.svg" alt=""><b>×1</b></span>
+              </div>
+              <div class="bn-score">200</div>
+            </div>
+            <div class="bn-lines">
+              <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 炮塔 <b class="n">×1</b></span><span class="s">+20</span></p>
+              <p class="bn-line l1 v-gone"><span class="t"><i></i>载具</span><span class="d"><span class="v">击落</span> 遥控武器站安装座</span><span class="s">+180</span></p>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>部件击落</b>　+180　<em>橙色；结构断开，归到载具层</em></figcaption>
+      </figure>
+
+      <figure class="shot" style="--w:560px;--h:276px;--dy:0">
+        <div class="shot-scene scene-bg scan">
+          <div class="banner t4 f-veh">
+            <div class="bn-head">
+              <div class="bn-icons">
+                <span class="bn-ic"><img src="icons/vehicle-destroyed.svg" alt=""><b>×1</b></span>
+                <span class="bn-ic"><img src="icons/subsystem-paralyzed.svg" alt=""><b>×1</b></span>
+                <span class="bn-ic"><img src="icons/part-destroyed.svg" alt=""><b>×1</b></span>
+                <span class="bn-ic"><img src="icons/penetration.svg" alt=""><b>×3</b></span>
+              </div>
+              <div class="bn-score">935</div>
+            </div>
+            <div class="bn-lines">
+              <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 炮塔 <b class="n">×3</b></span><span class="s">+60</span></p>
+              <p class="bn-line l2 v-part"><span class="t"><i></i>部件</span><span class="d"><span class="v">摧毁</span> 炮塔附加装甲·左</span><span class="s">+150</span></p>
+              <p class="bn-line l3 v-sub"><span class="t"><i></i>子系统</span><span class="d"><span class="v">瘫痪</span> 方向机</span><span class="s">+225</span></p>
+              <p class="bn-line l1 v-veh"><span class="t"><i></i>载具</span><span class="d"><span class="v">摧毁</span> 整车</span><span class="s">+500</span></p>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>载具摧毁</b>　+500　<em>深红；三层事件一次列全，最大一档</em></figcaption>
+      </figure>
+
+      <figure class="shot" style="--w:620px;--h:394px;--dy:30px">
+        <div class="shot-scene scene-bg scan">
+          <div class="banner t4 f-veh">
+            <div class="bn-head">
+              <div class="bn-icons wrap">
+                <span class="bn-ic"><img src="icons/vehicle-destroyed.svg" alt=""><b>×1</b></span>
+                <span class="bn-ic"><img src="icons/subsystem-paralyzed.svg" alt=""><b>×2</b></span>
+                <span class="bn-ic"><img src="icons/part-detached.svg" alt=""><b>×1</b></span>
+                <span class="bn-ic"><img src="icons/part-destroyed.svg" alt=""><b>×1</b></span>
+                <span class="bn-ic"><img src="icons/penetration.svg" alt=""><b>×36</b></span>
+                <span class="bn-ic"><img src="icons/track-absorbed.svg" alt=""><b>×1</b></span>
+                <span class="bn-ic"><img src="icons/no-penetration.svg" alt=""><b>×5</b></span>
+                <span class="bn-ic"><img src="icons/ricochet.svg" alt=""><b>×2</b></span>
+              </div>
+              <div class="bn-score">2005</div>
+            </div>
+            <div class="bn-lines">
+              <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 炮塔 <b class="n">×44</b></span><span class="s">+725</span></p>
+              <p class="bn-line l2 v-part"><span class="t"><i></i>部件</span><span class="d"><span class="v">摧毁</span> 炮塔附加装甲·左</span><span class="s">+150</span></p>
+              <p class="bn-line l1 v-gone"><span class="t"><i></i>载具</span><span class="d"><span class="v">击落</span> 遥控武器站安装座</span><span class="s">+180</span></p>
+              <p class="bn-line l3 v-sub"><span class="t"><i></i>子系统</span><span class="d"><span class="v">瘫痪</span> 方向机</span><span class="s">+225</span></p>
+              <p class="bn-line l3 v-sub"><span class="t"><i></i>子系统</span><span class="d"><span class="v">瘫痪</span> M256 炮闩</span><span class="s">+225</span></p>
+              <p class="bn-line l1 v-veh"><span class="t"><i></i>载具</span><span class="d"><span class="v">摧毁</span> 整车</span><span class="s">+500</span></p>
+            </div>
+          </div>
+        </div>
+        <figcaption><b>八档齐全</b>　<em>图标行一行放六个，第七、八个折到第二行</em></figcaption>
+      </figure>
+
+    </div>
+  </section>
+
+  <!-- ======================= 03 数字怎么涨 ======================= -->
+  <section>
+    <div class="sec-head">
+      <span class="no">03</span>
+      <h2>数字怎么涨</h2>
+      <p>同一辆目标连续挨打：横幅不换，新出现的档位往左加进图标行，次数往上跳，得分只涨不减，明细逐条往下追加。</p>
+    </div>
+
+    <div class="seq-step">
+      <div class="seq-tick"><b>第 6 发</b><span>累计 80</span></div>
+      <div class="seq-scene scene-bg scan" style="--w:520px;--h:156px">
+        <div class="banner t2 f-pen">
+          <div class="bn-head">
+            <div class="bn-icons">
+              <span class="bn-ic"><img src="icons/penetration.svg" alt=""><b>×4</b></span>
+              <span class="bn-ic"><img src="icons/no-penetration.svg" alt=""><b>×2</b></span>
+            </div>
+            <div class="bn-score">80</div>
+          </div>
+          <div class="bn-lines">
+            <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 炮塔 <b class="n">×6</b></span><span class="s">+80</span></p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="seq-step">
+      <div class="seq-tick"><b>第 28 发</b><span>累计 595</span></div>
+      <div class="seq-scene scene-bg scan" style="--w:620px;--h:196px">
+        <div class="banner t3 f-part">
+          <div class="bn-head">
+            <div class="bn-icons">
+              <span class="bn-ic"><img src="icons/part-destroyed.svg" alt=""><b>×1</b></span>
+              <span class="bn-ic"><img src="icons/penetration.svg" alt=""><b>×22</b></span>
+              <span class="bn-ic"><img src="icons/track-absorbed.svg" alt=""><b>×1</b></span>
+              <span class="bn-ic"><img src="icons/no-penetration.svg" alt=""><b>×5</b></span>
+            </div>
+            <div class="bn-score">595</div>
+          </div>
+          <div class="bn-lines">
+            <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 炮盾与炮架 <b class="n">×28</b></span><span class="s">+445</span></p>
+            <p class="bn-line l2 v-part"><span class="t"><i></i>部件</span><span class="d"><span class="v">摧毁</span> 炮塔附加装甲·左</span><span class="s">+150</span></p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="seq-step">
+      <div class="seq-tick"><b>第 41 发</b><span>累计 2000</span></div>
+      <div class="seq-scene scene-bg scan" style="--w:720px;--h:322px">
+        <div class="banner t4 f-veh">
+          <div class="bn-head">
+            <div class="bn-icons">
+              <span class="bn-ic"><img src="icons/vehicle-destroyed.svg" alt=""><b>×1</b></span>
+              <span class="bn-ic"><img src="icons/subsystem-paralyzed.svg" alt=""><b>×2</b></span>
+              <span class="bn-ic"><img src="icons/part-detached.svg" alt=""><b>×1</b></span>
+              <span class="bn-ic"><img src="icons/part-destroyed.svg" alt=""><b>×1</b></span>
+              <span class="bn-ic"><img src="icons/penetration.svg" alt=""><b>×36</b></span>
+              <span class="bn-ic"><img src="icons/no-penetration.svg" alt=""><b>×5</b></span>
+            </div>
+            <div class="bn-score">2000</div>
+          </div>
+          <div class="bn-lines">
+            <p class="bn-line sum l2"><span class="t"><i></i>部件</span><span class="d">命中 炮塔 <b class="n">×41</b></span><span class="s">+720</span></p>
+            <p class="bn-line l2 v-part"><span class="t"><i></i>部件</span><span class="d"><span class="v">摧毁</span> 炮塔附加装甲·左</span><span class="s">+150</span></p>
+            <p class="bn-line l1 v-gone"><span class="t"><i></i>载具</span><span class="d"><span class="v">击落</span> 遥控武器站安装座</span><span class="s">+180</span></p>
+            <p class="bn-line l3 v-sub"><span class="t"><i></i>子系统</span><span class="d"><span class="v">瘫痪</span> 方向机</span><span class="s">+225</span></p>
+            <p class="bn-line l3 v-sub"><span class="t"><i></i>子系统</span><span class="d"><span class="v">瘫痪</span> M256 炮闩</span><span class="s">+225</span></p>
+            <p class="bn-line l1 v-veh"><span class="t"><i></i>载具</span><span class="d"><span class="v">摧毁</span> 整车</span><span class="s">+500</span></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 04 补充图标 ======================= -->
+  <section>
+    <div class="sec-head">
+      <span class="no">04</span>
+      <h2>补充图标</h2>
+      <p>履带断开、维修、获得经验、击杀实体，四个不属于八档结果的图标。按横幅图标行的底色与尺寸预览：格子 42 px，图形占 56%。</p>
+    </div>
+    <div class="gallery">
+      <figure class="shot" style="--w:400px;--h:150px">
+        <div class="shot-scene scene-bg scan">
+          <div class="bn-icons" style="--is:42px">
+            <span class="bn-ic"><img src="icons/track-broken.svg" alt=""><b>×1</b></span>
+            <span class="bn-ic"><img src="icons/repair.svg" alt=""><b>×1</b></span>
+            <span class="bn-ic"><img src="icons/exp.svg" alt=""><b>×1</b></span>
+            <span class="bn-ic"><img src="icons/kill.svg" alt=""><b>×1</b></span>
+          </div>
+        </div>
+        <figcaption><b>履带断开 · 维修 · 获得经验 · 击杀实体</b>　<em>断带橙、扳手绿、五角星亮墨、骷髅深红；格子右下的小字是这一档的次数</em></figcaption>
+      </figure>
+    </div>
+    <ul class="notes" style="margin-top:20px">
+      <li><b>履带断开与履带吸收同一副骨架</b>：同一条带子、三个负重轮，上履带断成两段、断口中间一个叉；橙色取自击落，两者都是结构断开。</li>
+      <li><b>颜色跟图形绑定</b>：维修 <b style="color:#6ee7a8">#6ee7a8</b>、获得经验 <b style="color:#e8eded">#e8eded</b>、击杀实体 <b style="color:#ff3b30">#ff3b30</b>。这三个不是损伤档，色值只写在 SVG 根节点上，不占八档的结果色。</li>
+      <li><b>图标里不画字母</b>：图标按格子边长的 56% 渲染，最小一档只有 18 px，字母在那个尺寸会糊成一团；含义交给图形，文字留给明细行。</li>
+    </ul>
+  </section>
+
+  <!-- ======================= 05 说明 ======================= -->
+  <section>
+    <div class="sec-head">
+      <span class="no">05</span>
+      <h2>说明</h2>
+    </div>
+    <ul class="notes">
+      <li><b>图标行不写文字</b>。八档结果各占一个图标，右下角是这一档在本次横幅里的次数；整行靠右贴着总分，新出现的档位排在最左边，队列向左生长。一行放六个，超出折到第二行。</li>
+      <li><b>最右的大数字是横幅出现以来累计拿到的分数</b>，只涨不减。横幅消失后图标、次数、明细、分数全部清零，不留任何目标状态。</li>
+      <li><b>明细三列对齐</b>：类型、条目、分数各自靠左，列宽固定。行首的小色块标出这一行属于哪一层：<b style="color:var(--l1)">载具</b>、<b style="color:var(--l2)">部件</b>、<b style="color:var(--l3)">子系统</b>。</li>
+      <li><b>谓词在前，对象在后</b>：「摧毁 炮塔附加装甲·左」「瘫痪 方向机」「击落 遥控武器站安装座」。高频命中不逐条列，按层合成一行「命中 最近命中的部件 ×N +合计」；摧毁、瘫痪、击落按发生顺序逐条追加。</li>
+      <li><b>一档一个颜色</b>：跳弹与未击穿灰、履带吸收暗黄、击穿白、零部件摧毁红、子系统瘫痪黄、击落橙、载具摧毁深红。总分与细线的强调色跟随本次横幅里最重的一档。</li>
+      <li><b>位置在准星左下方</b>，贴着视线又不挡目标；准星上只留一个小命中标记。所有元素横平竖直。</li>
+    </ul>
+    <p class="score-key">
+      占位分值：<b>跳弹 0</b> · <b>未击穿 0</b> · <b>履带吸收 +5</b> · <b>击穿 +20</b> · <b>零部件摧毁 +150</b> · <b>子系统瘫痪 +225</b> · <b>击落 +180</b> · <b>载具摧毁 +500</b>。
+    </p>
+  </section>
+
+</div>
+</body>
+</html>

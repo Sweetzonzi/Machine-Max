@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" color="#ffffff">
+  <!-- 击穿：弹孔 + 放射裂纹。根节点的 color 属性是默认色，内联使用时可用 CSS color 覆盖。 -->
+  <circle cx="24" cy="24" r="7" fill="currentColor"/>
+  <g stroke="currentColor" stroke-width="4" stroke-linecap="round">
+    <path d="M24 4v8M24 36v8M4 24h8M36 24h8M10 10l5.500 5.500M32.500 32.500L38 38M38 10l-5.500 5.500M15.500 32.500L10 38"/>
+  </g>
+</svg>

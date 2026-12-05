@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-22 -22 44 44" width="44" height="44">
+  <!-- 预览场景里的准星，仅作画面参照。 -->
+  <g stroke="#e8eded" stroke-width="1.4" fill="none">
+    <path d="M-18 0H-7M7 0H18M0 -18V-7M0 7V18"/>
+  </g>
+  <circle r="1" fill="#e8eded"/>
+</svg>
