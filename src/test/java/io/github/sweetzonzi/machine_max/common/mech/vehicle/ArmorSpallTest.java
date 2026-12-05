@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link ArmorSpall} 的数量曲线、初速比例与取整契约。
+ * {@link ArmorSpall} 的数量曲线、单束上限、初速比例与取整契约。
  *
  * <p>示例配置取"每 10 mm 满额 4 片、起产 0.85、满额 2.0"——这是文档里的钢材标定算例，
  * 不是任何内容包的实际取值；断言的是曲线本身，改内容包不会让这些用例变红。</p>
@@ -78,6 +78,17 @@ class ArmorSpallTest {
         assertEquals(300f, ArmorSpall.fragmentSpeed(300f, 80f), 1e-3f);
         assertEquals(300f, ArmorSpall.fragmentSpeed(300f, 120f), 1e-3f);
         assertEquals(0f, ArmorSpall.fragmentSpeed(300f, 0f), 1e-4f);
+    }
+
+    @Test
+    void burstCountIsCappedAtThirty() {
+        // 曲线本身没有上限（100 mm 板满额 40 片），取整后按单束上限截平
+        assertEquals(30, ArmorSpall.capBurst(40));
+        assertEquals(30, ArmorSpall.capBurst(80));
+        assertEquals(30, ArmorSpall.capBurst(30));
+        assertEquals(12, ArmorSpall.capBurst(12), "低于上限的片数原样返回");
+        assertEquals(0, ArmorSpall.capBurst(0));
+        assertEquals(0, ArmorSpall.capBurst(-3));
     }
 
     @Test

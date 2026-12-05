@@ -209,6 +209,9 @@ public record MaterialAttr(
      * {@code machine_max:empty}）同样表示不产片。判定用的片数计量单位是 10 mm 物理厚度，
      * 不是可调参考厚度：{@code full_fragments_per_10_mm} 与命中箱厚度相乘即满额片数。</p>
      *
+     * <p>碰撞箱的装甲覆写可以逐字段改写这一段（{@code HitBoxAttr.ArmorOverwriteAttr}），
+     * 因此同一材质的厚箱可以换用另一种破片，而薄箱沿用材质默认值。</p>
+     *
      * @param projectile                破片所用的 {@code BallisticProjectileType} ID；缺省表示不产片
      * @param fullFragmentsPer10Mm      每 10 mm 物理厚度在满额时的期望片数，非负，允许小数
      * @param startRatio                起产比值（{@code r} 不超过它时零片），无量纲，非负

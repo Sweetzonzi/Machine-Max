@@ -31,7 +31,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * 再把生成交给物理线程的 {@code PPhase.PRE} 任务。判定本身不发射任何实体，也不重算穿甲。</p>
  *
  * <p>数量只用一条连续曲线：{@code N_full = full_fragments_per_10_mm × t / 10}、
- * {@code r = k × P_eff / A_eff}、{@code 比例 = clamp((r - start_ratio) / (full_ratio - start_ratio), 0, 1)}。
+ * {@code r = k × P_eff / A_eff}、{@code 比例 = clamp((r - start_ratio) / (full_ratio - start_ratio), 0, 1)}，
+ * 取整后按 {@link #MAX_FRAGMENTS_PER_BURST} 截平。用哪种破片由材质给，厚箱可以通过命中箱的装甲覆写
+ * 换成另一种（数据在内容里，代码不按厚度判档）。
  * 产片不要求实际击穿，也不按来源或代数豁免：破片自己命中下一层板时按那一次命中的 {@code r} 继续判定。</p>
  *
  * <p>本类不改动 BallisticsFramework：可用数据全部来自 {@link BFDamageContext} 与
@@ -44,6 +46,15 @@ public final class ArmorSpall {
 
     /** 破片达到满速所需的入射有效穿深（mm RHA），首版全局一个值。 */
     private static final float FULL_SPEED_PENETRATION = 80f;
+
+    /**
+     * 单束片数上限。
+     *
+     * <p>数量曲线对物理厚度是线性的，冷战中期的厚铸钢炮塔与重甲首下过穿时会给出几十片一束。
+     * 上限把这一端截平，让一束的物理与渲染开销有固定天花板。二战前后的钢板落在 75 mm 以内，
+     * 按 4 片/10 mm 仍远低于上限，薄板的片数不受影响。</p>
+     */
+    private static final int MAX_FRAGMENTS_PER_BURST = 30;
 
     /** 散布锥半角上限（rad）：留出余量，保证方向留在装甲背侧半空间。 */
     private static final float MAX_CONE_HALF_ANGLE = (float) (Math.PI / 2 - 1e-3);
@@ -84,8 +95,8 @@ public final class ArmorSpall {
         float thicknessMm = host.armorThicknessMm(hitBox);
         if (!Float.isFinite(thicknessMm) || !(thicknessMm > 0f)) return;
         float relative = multiplier * effectivePenetration / effectiveArmor;
-        int count = rollFragments(expectedFragments(
-                spall.fullFragmentsPer10Mm(), thicknessMm, relative, spall.startRatio(), spall.fullRatio()));
+        int count = capBurst(rollFragments(expectedFragments(
+                spall.fullFragmentsPer10Mm(), thicknessMm, relative, spall.startRatio(), spall.fullRatio())));
         if (count <= 0) return;
 
         Vector3f direction = launchDirection(ctx.hitVelocity(), ctx.hitNormal());
@@ -120,7 +131,7 @@ public final class ArmorSpall {
      * @param relative         相对穿深 {@code r = k × P_eff / A_eff}（无量纲）
      * @param startRatio       起产比值
      * @param fullRatio        满额比值，必须大于 {@code startRatio}
-     * @return 期望片数（含小数）；输入不可用时为 0
+     * @return 期望片数（含小数，未按单束上限截平）；输入不可用时为 0
      */
     static float expectedFragments(float fragmentsPer10Mm, float thicknessMm, float relative,
                                    float startRatio, float fullRatio) {
@@ -163,6 +174,20 @@ public final class ArmorSpall {
         float fraction = expected - whole;
         if (fraction > 0f && ThreadLocalRandom.current().nextFloat() < fraction) whole++;
         return whole;
+    }
+
+    /**
+     * 把取整后的片数收到单束上限以内。
+     *
+     * <p>上限只削掉曲线在厚板一端的取值，不改变曲线形状：不超过
+     * {@link #MAX_FRAGMENTS_PER_BURST} 的片数原样返回，超过的按上限给。</p>
+     *
+     * @param count 取整后的片数
+     * @return 落在 {@code [0, MAX_FRAGMENTS_PER_BURST]} 内的片数；非正输入为 0
+     */
+    static int capBurst(int count) {
+        if (count <= 0) return 0;
+        return Math.min(count, MAX_FRAGMENTS_PER_BURST);
     }
 
     /**

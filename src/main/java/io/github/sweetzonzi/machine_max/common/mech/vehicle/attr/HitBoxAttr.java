@@ -180,7 +180,8 @@ public class HitBoxAttr {
             Optional<Float> unpen_power,
             Optional<DamageModifier> impactModifiers,
             Optional<DamageModifier> piercingModifiers,
-            Optional<DamageModifier> damageModifiers
+            Optional<DamageModifier> damageModifiers,
+            Optional<SpallOverwriteAttr> spall
     ) {
         public static final Codec<ArmorOverwriteAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.FLOAT.optionalFieldOf("rha").forGetter(ArmorOverwriteAttr::rha),
@@ -194,8 +195,31 @@ public class HitBoxAttr {
                 Codec.FLOAT.optionalFieldOf("unpen_power").forGetter(ArmorOverwriteAttr::unpen_power),
                 DamageModifier.CODEC.optionalFieldOf("impact_modifiers").forGetter(ArmorOverwriteAttr::impactModifiers),
                 DamageModifier.CODEC.optionalFieldOf("penetration_modifiers").forGetter(ArmorOverwriteAttr::piercingModifiers),
-                DamageModifier.CODEC.optionalFieldOf("damage_modifiers").forGetter(ArmorOverwriteAttr::damageModifiers)
+                DamageModifier.CODEC.optionalFieldOf("damage_modifiers").forGetter(ArmorOverwriteAttr::damageModifiers),
+                SpallOverwriteAttr.CODEC.optionalFieldOf("spall").forGetter(ArmorOverwriteAttr::spall)
         ).apply(instance, ArmorOverwriteAttr::new));
+    }
+
+    /**
+     * 产片配置覆写，字段级 Optional。
+     *
+     * <p>逐字段合并到材质的 {@code armor.spall} 上，因此只改破片弹种时可以只写
+     * {@code projectile}，片数与比值沿用材质；想让某个箱子彻底不产片则写哨兵
+     * {@code machine_max:empty}。写错弹种 id（解析不到）时该箱没有破片，内容检查会报告。</p>
+     */
+    public record SpallOverwriteAttr(
+            Optional<ResourceLocation> projectile,
+            Optional<Float> fullFragmentsPer10Mm,
+            Optional<Float> startRatio,
+            Optional<Float> fullRatio
+    ) {
+        public static final Codec<SpallOverwriteAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                ResourceLocation.CODEC.optionalFieldOf("projectile").forGetter(SpallOverwriteAttr::projectile),
+                Codec.FLOAT.optionalFieldOf("full_fragments_per_10_mm")
+                        .forGetter(SpallOverwriteAttr::fullFragmentsPer10Mm),
+                Codec.FLOAT.optionalFieldOf("start_ratio").forGetter(SpallOverwriteAttr::startRatio),
+                Codec.FLOAT.optionalFieldOf("full_ratio").forGetter(SpallOverwriteAttr::fullRatio)
+        ).apply(instance, SpallOverwriteAttr::new));
     }
 
     public record SlipCurveOverwriteAttr(
@@ -345,8 +369,31 @@ public class HitBoxAttr {
                 ow.impactModifiers().orElse(base.impactModifiers()),
                 ow.piercingModifiers().orElse(base.piercingModifiers()),
                 ow.damageModifiers().orElse(base.damageModifiers()),
-                // 产片配置只从材质读取，碰撞箱的装甲覆写不提供该字段
-                base.spall()
+                mergeSpall(base.spall(), ow.spall().orElse(null))
+        );
+    }
+
+    /**
+     * 把产片覆写逐字段合并到材质的产片配置上。
+     *
+     * <p>没写覆写时原样返回材质配置；写了则每个字段各自回落到材质值，因此内容包只改弹种、
+     * 只改片数或只改比值都成立，不必把整段抄一遍。覆写里的哨兵 {@code machine_max:empty}
+     * 表示该箱不产片（与材质层的语义相同）。</p>
+     *
+     * @param base 材质上的产片配置
+     * @param ow   碰撞箱的产片覆写，可为 {@code null}
+     * @return 合并后的产片配置
+     */
+    private static MaterialAttr.SpallAttr mergeSpall(
+            MaterialAttr.SpallAttr base,
+            @Nullable SpallOverwriteAttr ow
+    ) {
+        if (ow == null) return base;
+        return new MaterialAttr.SpallAttr(
+                ow.projectile().isPresent() ? ow.projectile() : base.projectile(),
+                ow.fullFragmentsPer10Mm().orElse(base.fullFragmentsPer10Mm()),
+                ow.startRatio().orElse(base.startRatio()),
+                ow.fullRatio().orElse(base.fullRatio())
         );
     }
 
