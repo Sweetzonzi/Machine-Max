@@ -1,0 +1,97 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",
+  "icon": "machine_max:textures/icon/target_rack.png",
+  "vehicle_durability_rate": 0.5,
+  "vehicle_damage_rate": 0.5,
+  "max_stack_size": 8,
+  "variants": {
+    "rack_45": {
+      "model": "machine_max:target.geo",
+      "textures": "machine_max:textures/part/target.png",
+      "tags": [
+        "machine_max:category/misc"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.rack": {
+          "start_bone": "TargetRack45",
+          "end_bones": [],
+          "durability": 20000,
+          "mass": 60000,
+          "projected_area": [
+            -1,
+            -1,
+            -1
+          ],
+          "hit_boxes": {
+            "TargetRack45HitBox": {
+              "id": "rack",
+              "type": "box",
+              "material": "machine_max:structural_steel",
+              "thickness": 6,
+              "overwrite": {
+                "physics": {
+                  "block_damage_factor": 0
+                }
+              }
+            }
+          },
+          "connectors": {
+            "connector.machine_max.plate_socket": {
+              "locator": "45_rack_target_plate",
+              "definition": "machine_max:fixed_front",
+              "overwrite": {
+                "integrity": 2000,
+                "impact_absorption": 0.02
+              }
+            }
+          }
+        }
+      },
+      "scale": 1
+    },
+    "rack_90": {
+      "model": "machine_max:target.geo",
+      "textures": "machine_max:textures/part/target.png",
+      "tags": [
+        "machine_max:category/misc"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.rack": {
+          "start_bone": "TargetRack90",
+          "end_bones": [],
+          "durability": 20000,
+          "mass": 60000,
+          "projected_area": [
+            -1,
+            -1,
+            -1
+          ],
+          "hit_boxes": {
+            "TargetRack90HitBox": {
+              "id": "rack",
+              "type": "box",
+              "material": "machine_max:structural_steel",
+              "thickness": 6,
+              "overwrite": {
+                "physics": {
+                  "block_damage_factor": 0
+                }
+              }
+            }
+          },
+          "connectors": {
+            "connector.machine_max.plate_socket": {
+              "locator": "90_rack_target_plate",
+              "definition": "machine_max:fixed_front",
+              "overwrite": {
+                "integrity": 2000,
+                "impact_absorption": 0.02
+              }
+            }
+          }
+        }
+      },
+      "scale": 1
+    }
+  }
+}

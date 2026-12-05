@@ -1,0 +1,164 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",
+  "icon": "machine_max:textures/icon/target_plate.png",
+  "vehicle_durability_rate": 1,
+  "max_stack_size": 8,
+  "variants": {
+    "plate_20": {
+      "model": "machine_max:target.geo",
+      "textures": "machine_max:textures/part/target.png",
+      "tags": [
+        "machine_max:category/misc"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.plate": {
+          "start_bone": "TargetPlate100",
+          "end_bones": [],
+          "durability": 20000,
+          "mass": 940,
+          "projected_area": [
+            -1,
+            -1,
+            -1
+          ],
+          "hit_boxes": {
+            "TargetPlate100HitBox": {
+              "id": "plate",
+              "type": "box",
+              "material": "machine_max:rha",
+              "thickness": 20
+            }
+          },
+          "connectors": {
+            "connector.machine_max.rack_socket": {
+              "locator": "100_plate_rack_target",
+              "definition": "machine_max:fixed_back",
+              "overwrite": {
+                "integrity": 2000,
+                "impact_absorption": 0.02
+              }
+            }
+          }
+        }
+      },
+      "scale": 1
+    },
+    "plate_30": {
+      "model": "machine_max:target.geo",
+      "textures": "machine_max:textures/part/target.png",
+      "tags": [
+        "machine_max:category/misc"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.plate": {
+          "start_bone": "TargetPlate100",
+          "end_bones": [],
+          "durability": 30000,
+          "mass": 1410,
+          "projected_area": [
+            -1,
+            -1,
+            -1
+          ],
+          "hit_boxes": {
+            "TargetPlate100HitBox": {
+              "id": "plate",
+              "type": "box",
+              "material": "machine_max:rha",
+              "thickness": 30
+            }
+          },
+          "connectors": {
+            "connector.machine_max.rack_socket": {
+              "locator": "100_plate_rack_target",
+              "definition": "machine_max:fixed_back",
+              "overwrite": {
+                "integrity": 2000,
+                "impact_absorption": 0.02
+              }
+            }
+          }
+        }
+      },
+      "scale": 1
+    },
+    "plate_50": {
+      "model": "machine_max:target.geo",
+      "textures": "machine_max:textures/part/target.png",
+      "tags": [
+        "machine_max:category/misc"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.plate": {
+          "start_bone": "TargetPlate100",
+          "end_bones": [],
+          "durability": 50000,
+          "mass": 2350,
+          "projected_area": [
+            -1,
+            -1,
+            -1
+          ],
+          "hit_boxes": {
+            "TargetPlate100HitBox": {
+              "id": "plate",
+              "type": "box",
+              "material": "machine_max:rha",
+              "thickness": 50
+            }
+          },
+          "connectors": {
+            "connector.machine_max.rack_socket": {
+              "locator": "100_plate_rack_target",
+              "definition": "machine_max:fixed_back",
+              "overwrite": {
+                "integrity": 2000,
+                "impact_absorption": 0.02
+              }
+            }
+          }
+        }
+      },
+      "scale": 1
+    },
+    "plate_100": {
+      "model": "machine_max:target.geo",
+      "textures": "machine_max:textures/part/target.png",
+      "tags": [
+        "machine_max:category/misc"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.plate": {
+          "start_bone": "TargetPlate100",
+          "end_bones": [],
+          "durability": 100000,
+          "mass": 4700,
+          "projected_area": [
+            -1,
+            -1,
+            -1
+          ],
+          "hit_boxes": {
+            "TargetPlate100HitBox": {
+              "id": "plate",
+              "type": "box",
+              "material": "machine_max:rha",
+              "thickness": 100
+            }
+          },
+          "connectors": {
+            "connector.machine_max.rack_socket": {
+              "locator": "100_plate_rack_target",
+              "definition": "machine_max:fixed_back",
+              "overwrite": {
+                "integrity": 2000,
+                "impact_absorption": 0.02
+              }
+            }
+          }
+        }
+      },
+      "scale": 1
+    }
+  }
+}
