@@ -91,7 +91,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 100,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -100,7 +103,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 100,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },

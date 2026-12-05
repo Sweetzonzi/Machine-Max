@@ -72,6 +72,9 @@
               "thickness": 105,
               "overwrite": {
                 "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  },
                   "impact_modifiers": [
                     {
                       "operation": "multiply",

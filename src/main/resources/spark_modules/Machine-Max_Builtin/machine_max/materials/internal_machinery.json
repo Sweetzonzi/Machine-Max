@@ -57,7 +57,13 @@
     "decay_rha": 0.5,
     "decay_power": 1.5,
     "decay_dmg_resist": 0.0,
-    "decay_dmg_mult": 1.0
+    "decay_dmg_mult": 1.0,
+    "spall": {
+      // 内构又薄又软，相对穿深几乎总是打满，片数只由厚度决定；用自己那份低穿碎屑，
+      // 让碎片再打内构时 r 只有 1 左右，破片链不会级联放大
+      "projectile": "machine_max:machine_spall",
+      "full_fragments_per_10_mm": 3
+    }
   },
   "sounds": {
     "hit_un_pen": {

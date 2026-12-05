@@ -1,0 +1,25 @@
+{
+  "type": "ballistic",
+  "max_lifetime": 0.45,
+  "external": {
+    "mass": 0.0015,
+    "gravity_factor": 1.0,
+    "drag_factor": 0.006,
+    "caliber": 3.0,
+    "base_velocity": 200,
+    "base_accuracy_mil": 400
+  },
+  "terminal": {
+    "base_penetration": 3.0,
+    "base_damage": 3.5,
+    "penetration_velocity_coefficient": 1.0,
+    "damage_velocity_coefficient": 2.0
+  },
+  "visual": {
+    "tracer_color": [196, 186, 168],
+    "tracer_alpha": 180,
+    "tracer_width": 1.1,
+    "tracer_length": 0.018,
+    "tracer_light_enabled": false
+  }
+}

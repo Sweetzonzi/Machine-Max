@@ -13,6 +13,7 @@
     "block_damage_factor": 1.3
   },
   "armor": {
+    // 爆反瓦由装药反应抛出，没有装甲钢碎块：本材质不配 spall，被打穿也不产片
     "angle_effect": true,
     "unpen_power": 2,
     "impact_modifiers": [

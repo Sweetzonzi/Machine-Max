@@ -520,7 +520,14 @@
               "id": "gun_trunnion",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 150
+              "thickness": 150,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             }
           },
           "connectors": {

@@ -43,7 +43,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -52,7 +55,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -61,7 +67,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -88,7 +97,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -97,7 +109,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -106,7 +121,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -115,7 +133,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -124,7 +145,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -133,7 +157,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -154,7 +181,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -169,7 +199,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -178,7 +211,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -205,7 +241,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -226,7 +265,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -247,7 +289,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -286,7 +331,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -295,7 +343,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -328,7 +379,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -337,7 +391,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -364,7 +421,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -373,7 +433,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 155,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.5, "condition": { "type": "always" } }
               ] } }
             },
@@ -406,7 +469,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -415,7 +481,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -424,7 +493,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -433,7 +505,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -442,7 +517,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -451,7 +529,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -460,7 +541,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -475,7 +559,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -484,7 +571,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -493,7 +583,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -598,7 +691,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -607,7 +703,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             },
@@ -616,7 +715,10 @@
               "type": "box",
               "material": "machine_max:rha",
               "thickness": 200,
-              "overwrite": { "armor": { "impact_modifiers": [
+              "overwrite": { "armor": {
+                "spall": {
+                  "projectile": "machine_max:steel_spall_heavy"
+                }, "impact_modifiers": [
                 { "operation": "multiply", "value": 0.3, "condition": { "type": "always" } }
               ] } }
             }
@@ -853,73 +955,157 @@
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 120
+              "thickness": 120,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_100": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_101": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_102": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_103": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_104": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_105": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_106": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_107": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_108": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_109": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             },
             "MM_Shell_110": {
               "id": "part",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 115
+              "thickness": 115,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             }
           },
           "connectors": {

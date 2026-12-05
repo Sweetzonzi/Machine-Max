@@ -143,7 +143,14 @@
               "id": "plate",
               "type": "box",
               "material": "machine_max:rha",
-              "thickness": 100
+              "thickness": 100,
+              "overwrite": {
+                "armor": {
+                  "spall": {
+                    "projectile": "machine_max:steel_spall_heavy"
+                  }
+                }
+              }
             }
           },
           "connectors": {

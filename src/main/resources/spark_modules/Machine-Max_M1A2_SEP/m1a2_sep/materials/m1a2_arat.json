@@ -74,7 +74,11 @@
     "decay_rha": 0.2,
     "decay_power": 1.5,
     "decay_dmg_resist": 0,
-    "decay_dmg_mult": 1
+    "decay_dmg_mult": 1,
+    "spall": {
+      "projectile": "machine_max:steel_spall",
+      "full_fragments_per_10_mm": 1.0
+    }
   },
   "sounds": {
     "hit_un_pen": {

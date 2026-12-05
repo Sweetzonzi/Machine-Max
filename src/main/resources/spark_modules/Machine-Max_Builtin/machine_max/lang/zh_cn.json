@@ -5,6 +5,8 @@
   "machine_max.ammo.tracer": "TRACER",
   "machine_max.ammo.atgm": "ATGM",
   "machine_max.steel_spall": "装甲破片",
+  "machine_max.steel_spall_heavy": "重型装甲破片",
+  "machine_max.machine_spall": "机械碎屑",
   "machine_max.fitting.default": "履带节",
   "subsystem.machine_max.driver_seat": "驾驶座",
   "subsystem.machine_max.coax_controller": "并列机枪",
