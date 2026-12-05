@@ -344,7 +344,9 @@ public class HitBoxAttr {
                 ow.unpen_power().orElse(base.unpen_power()),
                 ow.impactModifiers().orElse(base.impactModifiers()),
                 ow.piercingModifiers().orElse(base.piercingModifiers()),
-                ow.damageModifiers().orElse(base.damageModifiers())
+                ow.damageModifiers().orElse(base.damageModifiers()),
+                // 产片配置只从材质读取，碰撞箱的装甲覆写不提供该字段
+                base.spall()
         );
     }
 

@@ -4,6 +4,7 @@
   "machine_max.ammo.he": "HE",
   "machine_max.ammo.tracer": "TRACER",
   "machine_max.ammo.atgm": "ATGM",
+  "machine_max.steel_spall": "Armor Spall",
   "machine_max.fitting.default": "Track Link",
   "subsystem.machine_max.driver_seat": "Driver Seat",
   "subsystem.machine_max.coax_controller": "Coaxial Machine Gun",
@@ -426,6 +427,18 @@
   "machine_max.armor.hull_right_04": "Hull Right Armor 04",
   "machine_max.impact_test_warhead": "Impact Test Warhead",
   "machine_max.landmine": "Anti-tank Landmine",
+  "machine_max.target_rack": "Target Rack",
+  "machine_max.target_plate": "Standard Target Plate",
+  "sub_part.machine_max.rack": "Target Rack",
+  "sub_part.machine_max.plate": "Target Plate",
+  "connector.machine_max.plate_socket": "Target Plate Mount",
+  "connector.machine_max.rack_socket": "Target Rack Mount",
   "subsystem.machine_max.impact_test_warhead": "Impact Test Warhead Charge",
-  "subsystem.machine_max.landmine": "Landmine Charge"
+  "subsystem.machine_max.landmine": "Landmine Charge",
+  "rack_45": "45° Target Rack",
+  "rack_90": "90° Target Rack",
+  "plate_20": "20 mm Target Plate",
+  "plate_30": "30 mm Target Plate",
+  "plate_50": "50 mm Target Plate",
+  "plate_100": "100 mm Target Plate"
 }

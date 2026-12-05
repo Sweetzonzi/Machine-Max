@@ -96,6 +96,35 @@
             { "$ref": "../part/subpart/hit_box/modifier/damage_modifier.schema.json" }
           ],
           "description": "条件驱动的伤害修正器（类型/实体特定调节）。"
+        },
+        "spall": {
+          "type": "object",
+          "description": "板后崩落（产片）配置。省略整段、省略 projectile、或写哨兵 machine_max:empty 都表示该材质不产片。产片由防御侧判定：数量按相对穿深 r = k × P_eff / A_eff 在 start_ratio 与 full_ratio 之间线性给出，k 缺省 1.0（爆炸可用 warheads.spall_penetration_multiplier 抬高）。",
+          "properties": {
+            "projectile": {
+              "allOf": [
+                { "$ref": "resource_location.schema.json" }
+              ],
+              "description": "破片所用的弹种 id（对应 projectiles/<名>.json）。"
+            },
+            "full_fragments_per_10_mm": {
+              "type": "number",
+              "minimum": 0,
+              "description": "每 10 mm 物理厚度在满额时的期望片数；允许小数，0 表示零片。"
+            },
+            "start_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.85,
+              "description": "起产比值：r 不超过它时零片。"
+            },
+            "full_ratio": {
+              "type": "number",
+              "default": 2.0,
+              "description": "满额比值：r 达到它时给满额片数；必须大于 start_ratio。"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

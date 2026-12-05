@@ -2637,6 +2637,84 @@ tasks.register('checkContent') {
             problems << '履带型号 ' + id + ' 没有配方（' + trackTypes[id].join('、') + '）：在生存里拿不到它的履带节'
         }
 
+        // 材质产片（armor.spall）：破片弹种必须指向内容包里真实存在的 projectiles/<名>.json，
+        // 片数与两条比值必须构成可用的区间。这一组只在运行期由 SubPart 读取，弹种名拼错时
+        // 没有任何日志，表现只是"这块板永远不产片"。
+        Set<String> projectileIds = new HashSet<>()
+        packs.each { pack ->
+            File dir = new File(pack.dir, 'projectiles')
+            if (!dir.isDirectory()) {
+                return
+            }
+            dir.eachFileRecurse(FileType.FILES) { File file ->
+                if (file.name.toLowerCase(Locale.ROOT).endsWith('.json')) {
+                    projectileIds << pack.namespace + '/' + file.name.substring(0, file.name.length() - 5)
+                }
+            }
+        }
+        int spallMaterialCount = 0
+        packs.each { pack ->
+            File dir = new File(pack.dir, 'materials')
+            if (!dir.isDirectory()) {
+                return
+            }
+            dir.eachFileRecurse(FileType.FILES) { File file ->
+                if (!file.name.toLowerCase(Locale.ROOT).endsWith('.json')) {
+                    return
+                }
+                String label = pack.name + '/materials/' + file.name
+                Object data
+                try {
+                    data = readJsonc(file)
+                } catch (Exception e) {
+                    problems << label + '：JSON 读不出来（' + e.message + '）'
+                    return
+                }
+                if (!(data instanceof Map)) {
+                    return
+                }
+                Object rawArmor = ((Map) data).get('armor')
+                if (!(rawArmor instanceof Map)) {
+                    return
+                }
+                Object rawSpall = ((Map) rawArmor).get('spall')
+                if (!(rawSpall instanceof Map)) {
+                    return
+                }
+                Map spall = (Map) rawSpall
+                Object rawProjectile = spall.get('projectile')
+                if (rawProjectile == null) {
+                    return
+                }
+                String projectileId = rawProjectile.toString()
+                if (projectileId == 'machine_max:empty') {
+                    return
+                }
+                spallMaterialCount++
+                int colon = projectileId.indexOf(':')
+                String lookup = colon >= 0
+                        ? projectileId.substring(0, colon) + '/' + projectileId.substring(colon + 1)
+                        : 'minecraft/' + projectileId
+                if (!projectileIds.contains(lookup)) {
+                    problems << label + '：spall.projectile ' + projectileId + ' 不是内容包里的弹种' +
+                            '（要找 projectiles/<名>.json）'
+                }
+                Object rawFragments = spall.get('full_fragments_per_10_mm')
+                if (!(rawFragments instanceof Number) || ((Number) rawFragments).doubleValue() < 0d) {
+                    problems << label + '：写了 spall.projectile 但没有合法的 full_fragments_per_10_mm' +
+                            '（每 10 mm 物理厚度的满额片数，非负数，0 表示零片）'
+                }
+                double startRatio = spall.get('start_ratio') instanceof Number
+                        ? ((Number) spall.get('start_ratio')).doubleValue() : 0.85d
+                double fullRatio = spall.get('full_ratio') instanceof Number
+                        ? ((Number) spall.get('full_ratio')).doubleValue() : 2.0d
+                if (startRatio < 0d || !(fullRatio > startRatio)) {
+                    problems << label + '：spall 的 start_ratio(' + startRatio + ') 与 full_ratio(' +
+                            fullRatio + ') 不构成区间（要求 start_ratio ≥ 0 且 full_ratio > start_ratio）'
+                }
+            }
+        }
+
         packs.each { pack ->
             int ownTemplates = templates.values().count { it.pack == pack.name }
             int ownAssemblies = assemblies.values().count { it.pack == pack.name }
@@ -2677,7 +2755,8 @@ tasks.register('checkContent') {
                 ' 处动画名字引用、' + templateNameRefCount + ' 处模板名字引用，' + presentationRefCount +
                 ' 处子系统读数调用（实例名、类型与字段都在词表内），' + languageKeyCount + ' 条语言键（' +
                 untranslatedValueCount + ' 条中文缺译），' +
-                trackRecipeCount + ' 条履带临时配方（' + trackTypes.size() + ' 个型号全覆盖））。')
+                trackRecipeCount + ' 条履带临时配方（' + trackTypes.size() + ' 个型号全覆盖），' +
+                spallMaterialCount + ' 份产片材质配置（破片弹种可达、片数与比值合法））。')
     }
 }
 

@@ -164,6 +164,12 @@
                 "default": 1.0,
                 "description": "Terrain destruction factor of this detonation (default 1.0, larger means a bigger crater). It multiplies only into the block threshold check, chained with the server settings explosion_block_damage_factor / explosion_terrain_damage_multiplier; it does not change damage to entities or sub-parts, impulse, penetration or front speed. Unrelated to the same-named entry under terminal, which is the projectile's own block-breaking factor on a direct impact."
               },
+              "spall_penetration_multiplier": {
+                "type": "number",
+                "minimum": 0,
+                "default": 1.0,
+                "description": "Rear-face spall multiplier k of this detonation (default 1.0; 0 means this detonation produces no fragments). It scales only the relative penetration r = k * P_eff / A_eff used to decide armor spall: 2 means the same penetration is judged at twice its value, so a thick plate can spall while the real penetration stays unchanged and the blast does not punch through. Real penetration, projectile continuation, propagation, durability damage and impulse are unaffected; whether a material spalls at all is decided by its own armor.spall, this field only scales the judgement."
+              },
               "cookoff": {
                 "$ref": "#/$defs/cookoff",
                 "description": "This warhead's contribution when sympathetically detonated. The whole block may be omitted, defaulting to zero; it is evaluated separately from the normal-detonation base_* / near_radius / max_radius on the same object and inherits nothing from them."
@@ -171,7 +177,7 @@
             },
             "required": ["type", "base_penetration", "base_damage", "base_impulse", "max_radius"],
             "additionalProperties": true,
-            "description": "Parameterized blast warhead. Besides the fields above it accepts normal-detonation presentation fields such as front_speed, destroy_blocks, block_damage_factor, drop_items, causes_fire, particles, particle_scale, damage_type and light."
+            "description": "Parameterized blast warhead. Besides the fields above it accepts normal-detonation presentation fields such as front_speed, destroy_blocks, block_damage_factor, spall_penetration_multiplier, drop_items, causes_fire, particles, particle_scale, damage_type and light."
           },
           {
             "type": "object",

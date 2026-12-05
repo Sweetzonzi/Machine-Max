@@ -73,6 +73,7 @@ class ExplosionCommand : BaseCommand("explosion", 4) {
             20f,
             true,
             ExplosionParams.DEFAULT_BLOCK_DAMAGE_FACTOR,
+            ExplosionParams.DEFAULT_SPALL_PENETRATION_MULTIPLIER,
             false,
             false,
             COMMAND_DETONATION_PARTICLES,

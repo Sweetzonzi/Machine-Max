@@ -262,6 +262,7 @@ public final class CookoffComposition {
                 20.0f,
                 true,
                 ExplosionParams.DEFAULT_BLOCK_DAMAGE_FACTOR,
+                ExplosionParams.DEFAULT_SPALL_PENETRATION_MULTIPLIER,
                 false,
                 false,
                 List.of(BLAST_MEDIUM_PARTICLE),

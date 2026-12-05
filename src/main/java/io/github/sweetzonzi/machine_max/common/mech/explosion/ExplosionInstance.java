@@ -488,6 +488,9 @@ public final class ExplosionInstance {
                 .build();
         ctx.extensions().set(MMDamageExtensions.HIT_BOX, acc.hitBox);
         ctx.extensions().set(BFDamageExtensions.IMPULSE, impulse); // 必须显式写入，即使为 0
+        // 板后崩落倍率：只影响产片判定用的相对穿深，实际穿深与传播都不变
+        ctx.extensions().set(MMDamageExtensions.SPALL_PENETRATION_MULTIPLIER,
+                params.spallPenetrationMultiplier());
         BFDamageApi.hurt(acc.subPart, ctx);
     }
 

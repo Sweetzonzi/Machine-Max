@@ -36,6 +36,7 @@
       "base_penetration": 45,
       "base_damage": 80,
       "base_impulse": 1800,
+      "spall_penetration_multiplier": 2,
       "near_radius": 2.5,
       "max_radius": 10,
       "front_speed": 20,

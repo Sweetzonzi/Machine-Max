@@ -40,6 +40,11 @@ import java.util.List;
  *                        穿深、波前与火光。
  *                        <b>它不参与网络编解码</b>：方块只在服务端结算（{@code ExplosionInstance#settleBlock}），
  *                        客户端解码时一律取缺省 1.0，与 {@code damage_type} 同一口径。
+ * @param spallPenetrationMultiplier 本发爆炸的板后崩落倍率 {@code k}（默认 1.0，下界 0）。它只缩放
+ *                        装甲板后产片判定用的相对穿深 {@code r = k × P_eff / A_eff}，可让同等穿深的
+ *                        爆炸在厚板上也崩落；正常穿甲、母弹续飞、传播、耐久伤害与冲量都不受影响，
+ *                        取 0 表示这次爆炸不产片。
+ *                        <b>它不参与网络编解码</b>：产片只在服务端结算，客户端解码时一律取缺省 1.0。
  * @param dropItems       摧毁方块是否掉落（默认 false）
  * @param causesFire      是否点燃；首期强制 false（尚无实现）
  * @param particles       起爆瞬间在起爆点播放的基岩版粒子特效 id 列表（默认空列表）。
@@ -71,6 +76,7 @@ public record ExplosionParams(
         float frontSpeed,
         boolean destroyBlocks,
         float blockDamageFactor,
+        float spallPenetrationMultiplier,
         boolean dropItems,
         boolean causesFire,
         List<ResourceLocation> particles,
@@ -97,6 +103,15 @@ public record ExplosionParams(
     public static final float DEFAULT_BLOCK_DAMAGE_FACTOR = 1.0f;
 
     /**
+     * 缺省板后崩落倍率 {@code k}：JSON 未写 {@code spall_penetration_multiplier}、以及起爆包
+     * 解码时都取它。
+     * <p>
+     * 取 1.0 表示"这次爆炸的产片判定与同样穿深的普通命中完全同一条曲线"。它是唯一一个能被内容包
+     * 抬高到 1 以上的崩落参数：{@code 2} 表示产片按两倍穿深判定，实际穿深不变、爆炸也不会因此穿板。
+     */
+    public static final float DEFAULT_SPALL_PENETRATION_MULTIPLIER = 1.0f;
+
+    /**
      * JSON MapCodec，供内容包加载。
      * <p>
      * 字段直接平铺在当前对象上，因此本类型可直接作为其它 Codec 的一层
@@ -112,6 +127,8 @@ public record ExplosionParams(
             Codec.BOOL.optionalFieldOf("destroy_blocks", true).forGetter(ExplosionParams::destroyBlocks),
             Codec.FLOAT.optionalFieldOf("block_damage_factor", DEFAULT_BLOCK_DAMAGE_FACTOR)
                     .forGetter(ExplosionParams::blockDamageFactor),
+            Codec.FLOAT.optionalFieldOf("spall_penetration_multiplier", DEFAULT_SPALL_PENETRATION_MULTIPLIER)
+                    .forGetter(ExplosionParams::spallPenetrationMultiplier),
             Codec.BOOL.optionalFieldOf("drop_items", false).forGetter(ExplosionParams::dropItems),
             Codec.BOOL.optionalFieldOf("causes_fire", false).forGetter(ExplosionParams::causesFire),
             Codec.list(ResourceLocation.CODEC).optionalFieldOf("particles", List.of())
@@ -142,7 +159,8 @@ public record ExplosionParams(
             return new ExplosionParams(
                     buf.readFloat(), buf.readFloat(), buf.readFloat(),
                     buf.readFloat(), buf.readFloat(), buf.readFloat(),
-                    buf.readBoolean(), DEFAULT_BLOCK_DAMAGE_FACTOR, buf.readBoolean(), buf.readBoolean(),
+                    buf.readBoolean(), DEFAULT_BLOCK_DAMAGE_FACTOR,
+                    DEFAULT_SPALL_PENETRATION_MULTIPLIER, buf.readBoolean(), buf.readBoolean(),
                     PARTICLES_STREAM_CODEC.decode(buf),
                     buf.readFloat(),
                     DEFAULT_DAMAGE_TYPE,
@@ -181,6 +199,8 @@ public record ExplosionParams(
      *   <li>{@code particleScale} 取下界，避免零或负系数把粒子云压成一点或反向；</li>
      *   <li>{@code blockDamageFactor} 取下界 0（0 = 能量折减照旧、但绝不破方块），避免负值把
      *       破坏判定变成永远不成立；</li>
+     *   <li>{@code spallPenetrationMultiplier} 取下界 0（0 = 这次爆炸不产片），非有限值退回缺省 1.0，
+     *       避免负值把产片判定变成永远不成立；</li>
      *   <li>{@code damageType} 为 null 时取 {@link #DEFAULT_DAMAGE_TYPE}，避免构造出的
      *       参数集缺少伤害归属；</li>
      *   <li>{@code light} 为 null 时取 {@link ExplosionLightParams#DEFAULT}，使网络解码与
@@ -195,6 +215,9 @@ public record ExplosionParams(
         particles = List.copyOf(particles);
         particleScale = Math.max(particleScale, 1e-3f);
         blockDamageFactor = Math.max(blockDamageFactor, 0f);
+        spallPenetrationMultiplier = Float.isFinite(spallPenetrationMultiplier)
+                ? Math.max(spallPenetrationMultiplier, 0f)
+                : DEFAULT_SPALL_PENETRATION_MULTIPLIER;
         damageType = damageType == null ? DEFAULT_DAMAGE_TYPE : damageType;
         light = light == null ? ExplosionLightParams.DEFAULT : light;
     }

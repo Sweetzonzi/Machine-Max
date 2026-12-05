@@ -4,6 +4,7 @@
   "machine_max.ammo.he": "HE",
   "machine_max.ammo.tracer": "TRACER",
   "machine_max.ammo.atgm": "ATGM",
+  "machine_max.steel_spall": "装甲破片",
   "machine_max.fitting.default": "履带节",
   "subsystem.machine_max.driver_seat": "驾驶座",
   "subsystem.machine_max.coax_controller": "并列机枪",
@@ -426,6 +427,18 @@
   "machine_max.armor.hull_right_04": "车体右侧装甲 04",
   "machine_max.impact_test_warhead": "碰炸测试件",
   "machine_max.landmine": "反坦克地雷",
+  "machine_max.target_rack": "靶架",
+  "machine_max.target_plate": "标准靶板",
+  "sub_part.machine_max.rack": "靶架",
+  "sub_part.machine_max.plate": "靶板",
+  "connector.machine_max.plate_socket": "靶板安装座",
+  "connector.machine_max.rack_socket": "靶架安装座",
   "subsystem.machine_max.impact_test_warhead": "碰炸测试件战斗部",
-  "subsystem.machine_max.landmine": "地雷战斗部"
+  "subsystem.machine_max.landmine": "地雷战斗部",
+  "rack_45": "45° 靶架",
+  "rack_90": "90° 靶架",
+  "plate_20": "20 mm 靶板",
+  "plate_30": "30 mm 靶板",
+  "plate_50": "50 mm 靶板",
+  "plate_100": "100 mm 靶板"
 }

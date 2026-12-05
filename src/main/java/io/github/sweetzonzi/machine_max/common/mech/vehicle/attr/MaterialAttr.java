@@ -131,7 +131,7 @@ public record MaterialAttr(
     // ==================== 装甲属性 ====================
 
     /**
-     * 材料装甲属性：抗穿、线性减伤、百分比减伤、耐久衰减参数及条件化修改器。
+     * 材料装甲属性：抗穿、线性减伤、百分比减伤、耐久衰减参数、条件化修改器与板后产片配置。
      * <p>
      * 伤害管线：{@code damageModifiers}.apply() → (dmg - effectiveResist) * effectiveMult
      * </p>
@@ -160,7 +160,9 @@ public record MaterialAttr(
             /** 条件驱动的穿深修正器 */
             DamageModifier piercingModifiers,
             /** 条件驱动的伤害修正器（类型/实体特定调节） */
-            DamageModifier damageModifiers
+            DamageModifier damageModifiers,
+            /** 板后崩落（产片）配置；{@link SpallAttr#NONE} 表示该材质不产片 */
+            SpallAttr spall
     ) {
 
         public static final ArmorAttr DEFAULT = new ArmorAttr(
@@ -175,7 +177,8 @@ public record MaterialAttr(
                 0.0f,       // unpen_power
                 DamageModifier.DEFAULT_DAMAGE_MODIFIERS,
                 DamageModifier.DEFAULT_PEN_DEPTH_MODIFIERS,
-                DamageModifier.DEFAULT_DAMAGE_MODIFIERS
+                DamageModifier.DEFAULT_DAMAGE_MODIFIERS,
+                SpallAttr.NONE
         );
 
         public static final Codec<ArmorAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -190,8 +193,79 @@ public record MaterialAttr(
                 Codec.FLOAT.optionalFieldOf("unpen_power", DEFAULT.unpen_power()).forGetter(ArmorAttr::unpen_power),
                 DamageModifier.CODEC.optionalFieldOf("impact_modifiers", DEFAULT.impactModifiers()).forGetter(ArmorAttr::impactModifiers),
                 DamageModifier.CODEC.optionalFieldOf("penetration_modifiers", DEFAULT.piercingModifiers()).forGetter(ArmorAttr::piercingModifiers),
-                DamageModifier.CODEC.optionalFieldOf("damage_modifiers", DEFAULT.damageModifiers()).forGetter(ArmorAttr::damageModifiers)
+                DamageModifier.CODEC.optionalFieldOf("damage_modifiers", DEFAULT.damageModifiers()).forGetter(ArmorAttr::damageModifiers),
+                SpallAttr.CODEC.optionalFieldOf("spall", SpallAttr.NONE).forGetter(ArmorAttr::spall)
         ).apply(instance, ArmorAttr::new));
+    }
+
+    /**
+     * 板后崩落（产片）配置 — 材质 {@code armor.spall} 段。
+     *
+     * <p>它只说"这块板被打穿或挡下时，从背面甩出什么样、多少片"，不改穿甲判定、不改母弹续飞、
+     * 不改直接伤害与爆炸传播。判定与生成见 {@code ArmorSpall}：数量按相对穿深
+     * {@code r = k × P_eff / A_eff} 在这两个比值之间线性给，初速按 {@code P_eff} 封顶。</p>
+     *
+     * <p>整段可缺省；写了 {@code spall} 但省略 {@code projectile}（或写哨兵
+     * {@code machine_max:empty}）同样表示不产片。判定用的片数计量单位是 10 mm 物理厚度，
+     * 不是可调参考厚度：{@code full_fragments_per_10_mm} 与命中箱厚度相乘即满额片数。</p>
+     *
+     * @param projectile                破片所用的 {@code BallisticProjectileType} ID；缺省表示不产片
+     * @param fullFragmentsPer10Mm      每 10 mm 物理厚度在满额时的期望片数，非负，允许小数
+     * @param startRatio                起产比值（{@code r} 不超过它时零片），无量纲，非负
+     * @param fullRatio                 满额比值（{@code r} 不低于它时给满额），必须大于 {@code startRatio}
+     */
+    public record SpallAttr(
+            Optional<ResourceLocation> projectile,
+            float fullFragmentsPer10Mm,
+            float startRatio,
+            float fullRatio
+    ) {
+        /** 缺省哨兵 ID：写成它等于没写 {@code projectile}，不查注册表、不创建实例。 */
+        public static final ResourceLocation EMPTY_PROJECTILE =
+                ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "empty");
+
+        /** 缺省起产比值。 */
+        public static final float DEFAULT_START_RATIO = 0.85f;
+
+        /** 缺省满额比值。 */
+        public static final float DEFAULT_FULL_RATIO = 2.0f;
+
+        /** 不产片：未写 {@code spall} 段时的取值。 */
+        public static final SpallAttr NONE =
+                new SpallAttr(Optional.empty(), 0f, DEFAULT_START_RATIO, DEFAULT_FULL_RATIO);
+
+        public static final Codec<SpallAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                ResourceLocation.CODEC.optionalFieldOf("projectile").forGetter(SpallAttr::projectile),
+                Codec.FLOAT.optionalFieldOf("full_fragments_per_10_mm", 0f)
+                        .forGetter(SpallAttr::fullFragmentsPer10Mm),
+                Codec.FLOAT.optionalFieldOf("start_ratio", DEFAULT_START_RATIO).forGetter(SpallAttr::startRatio),
+                Codec.FLOAT.optionalFieldOf("full_ratio", DEFAULT_FULL_RATIO).forGetter(SpallAttr::fullRatio)
+        ).apply(instance, SpallAttr::new));
+
+        /**
+         * 有效的破片弹种 ID：省略与哨兵都折算成 {@code null}。
+         *
+         * @return 需要产片时指向的弹种键；不产片时为 {@code null}
+         */
+        @Nullable
+        public ResourceLocation projectileId() {
+            return projectile.filter(id -> !EMPTY_PROJECTILE.equals(id)).orElse(null);
+        }
+
+        /**
+         * 这份配置能否用于产片。
+         *
+         * <p>内容错误（ID 有效但缺片数、比值有限性不成立、两个比值不构成区间）在
+         * {@code checkContent} 里报告；运行期遇到同样情况只跳过该材质的产片，不影响直接命中。</p>
+         *
+         * @return true 表示可以按本配置结算产片
+         */
+        public boolean usable() {
+            if (projectileId() == null) return false;
+            if (!Float.isFinite(fullFragmentsPer10Mm) || fullFragmentsPer10Mm < 0f) return false;
+            if (!Float.isFinite(startRatio) || !Float.isFinite(fullRatio)) return false;
+            return startRatio >= 0f && fullRatio > startRatio;
+        }
     }
 
     // ==================== 音效属性 ====================

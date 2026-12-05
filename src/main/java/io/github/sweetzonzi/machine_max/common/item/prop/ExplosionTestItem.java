@@ -48,6 +48,7 @@ public class ExplosionTestItem extends Item {
         final float FRONT_SPEED = 20f;           // 波前推进速度（m/s）
         final boolean DESTROY_BLOCKS = true;     // 是否破坏地形
         final float BLOCK_DAMAGE_FACTOR = 1.0f;   // 本发爆炸的地形破坏倍率（1.0 = 只由全局配置决定）
+        final float SPALL_PENETRATION_MULTIPLIER = 1.0f; // 本发爆炸的板后崩落倍率（1.0 = 与同等穿深的普通命中同一条曲线）
         final boolean DROP_ITEMS = false;        // 摧毁方块是否掉落
         final boolean CAUSES_FIRE = false;       // 是否点燃（首期强制 false）
         // 起爆粒子：与 12 m 的硬截断半径相称的中等特效
@@ -86,7 +87,8 @@ public class ExplosionTestItem extends Item {
         ExplosionParams params = new ExplosionParams(
                 BASE_PENETRATION, BASE_DAMAGE, BASE_IMPULSE,
                 NEAR_RADIUS, MAX_RADIUS, FRONT_SPEED,
-                DESTROY_BLOCKS, BLOCK_DAMAGE_FACTOR, DROP_ITEMS, CAUSES_FIRE, PARTICLES, PARTICLE_SCALE,
+                DESTROY_BLOCKS, BLOCK_DAMAGE_FACTOR, SPALL_PENETRATION_MULTIPLIER,
+                DROP_ITEMS, CAUSES_FIRE, PARTICLES, PARTICLE_SCALE,
                 MMDamageTypes.BLAST,   // 伤害类型：本项目爆炸归属
                 ExplosionLightParams.DEFAULT);   // 火光：测试物品取缺省值
         long seed = level.random.nextLong();

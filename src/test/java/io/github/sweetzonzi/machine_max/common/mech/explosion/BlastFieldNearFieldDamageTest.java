@@ -24,7 +24,9 @@ class BlastFieldNearFieldDamageTest {
     private static ExplosionParams params() {
         return new ExplosionParams(
                 10f, BASE, 800f, R, 20f, 20f,
-                true, ExplosionParams.DEFAULT_BLOCK_DAMAGE_FACTOR, false, false, List.of(), 1f, null, null);
+                true, ExplosionParams.DEFAULT_BLOCK_DAMAGE_FACTOR,
+                ExplosionParams.DEFAULT_SPALL_PENETRATION_MULTIPLIER,
+                false, false, List.of(), 1f, null, null);
     }
 
     /**

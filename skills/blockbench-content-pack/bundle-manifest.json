@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-05",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "180d7ca6a571f7166f2ea3422d76d7373d1d4cc5",
+    "revision": "b9295abd8890edeee823b71e117065fa88350cc1",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -21,8 +21,8 @@
       },
       {
         "path": "references/schemas/base/material_attr.schema.json",
-        "bytes": 9948,
-        "sha256": "ad7390c19dc0893cd5ab434b544ff64b2f5f2dc3311d7560d7f92859f774c062"
+        "bytes": 11335,
+        "sha256": "a47a16aa93f943637537d0fbf95fae89fc1badab033bc7d8d7f723a4867621bc"
       },
       {
         "path": "references/schemas/base/material_fmod_sound.schema.json",
@@ -141,8 +141,8 @@
       },
       {
         "path": "references/schemas/projectile/projectile.schema.json",
-        "bytes": 17742,
-        "sha256": "3b7af93c4ce98a8243f002e5e63e12eb8af487033a266e9aa39f8d6859feb64c"
+        "bytes": 18408,
+        "sha256": "843a6875d50bd9d7b84b70963af16615bbbb99c9f45dc89ed8053ff65542fbdf"
       },
       {
         "path": "references/schemas/recipe/blueprint_research_recipe.schema.json",

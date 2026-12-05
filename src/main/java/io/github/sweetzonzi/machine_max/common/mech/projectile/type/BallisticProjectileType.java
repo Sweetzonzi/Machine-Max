@@ -445,7 +445,7 @@ public class BallisticProjectileType extends ProjectileType {
 
         List<BallisticProjectile> projectiles = new ArrayList<>(getBulletNum());
         for (int i = 0; i < getBulletNum(); i++) {
-            Vector3f spreadDir = applyEllipticSpread(direction, hRad, vRad);
+            Vector3f spreadDir = spreadDirection(direction, hRad, vRad);
             Vector3f vel = spreadDir.mult(finalSpeed).addLocal(platformVelocity);
             projectiles.add(create(level, muzzlePosition, vel, shooter));
         }
@@ -459,6 +459,9 @@ public class BallisticProjectileType extends ProjectileType {
      * 弧度）均匀采样一个方向向量。椭圆锥的半角由基础精度（密位）与发射器
      * 精度乘子共同决定。
      * <p>
+     * 除发射器外，装甲板后产片也用它取样本束内各片的方向：破片没有发射器，
+     * 半角直接取本弹种的 {@link #getBaseAccuracyMil()} 折算值。
+     * <p>
      * <b>调用线程：</b>任意线程（使用 ThreadLocalRandom）。
      *
      * @param direction 基准发射方向（单位向量）
@@ -466,7 +469,7 @@ public class BallisticProjectileType extends ProjectileType {
      * @param vRad      垂直散步半角（弧度）
      * @return 散布后的方向向量（单位向量）
      */
-    private static Vector3f applyEllipticSpread(Vector3f direction, float hRad, float vRad) {
+    public static Vector3f spreadDirection(Vector3f direction, float hRad, float vRad) {
         if (hRad <= 0f && vRad <= 0f) return direction;
 
         var random = ThreadLocalRandom.current();

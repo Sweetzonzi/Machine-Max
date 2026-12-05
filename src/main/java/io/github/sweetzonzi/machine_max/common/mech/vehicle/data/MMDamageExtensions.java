@@ -40,4 +40,16 @@ public final class MMDamageExtensions {
                     ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "collision_impact"),
                     Boolean.class, () -> false);
 
+    /**
+     * 本次命中的板后崩落倍率 {@code k}（无量纲），缺省 1.0。
+     *
+     * <p>只有爆炸会写它：{@code warheads.spall_penetration_multiplier} 经聚合投递的上下文传到
+     * 防御侧，参与产片资格与数量的相对穿深 {@code r = k × P_eff / A_eff}。它不影响正常穿甲、
+     * 母弹续飞、传播、耐久伤害与冲量——非爆炸来源不写该键，读到缺省 1.0。</p>
+     */
+    public static final BFDamageExtensionKey<Float> SPALL_PENETRATION_MULTIPLIER =
+            BFDamageExtensions.register(
+                    ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "spall_penetration_multiplier"),
+                    Float.class, () -> 1f);
+
 }

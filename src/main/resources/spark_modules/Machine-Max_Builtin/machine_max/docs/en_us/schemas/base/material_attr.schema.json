@@ -93,6 +93,35 @@
             { "$ref": "../part/subpart/hit_box/modifier/damage_modifier.schema.json" }
           ],
           "description": "Condition-driven damage modifiers (type/entity-specific adjustments)."
+        },
+        "spall": {
+          "type": "object",
+          "description": "Rear-face spall (fragment) config. Omitting this block, omitting projectile, or writing the sentinel machine_max:empty all mean the material produces no fragments. Spall is decided by the defending side: the count is linear in r = k * P_eff / A_eff between start_ratio and full_ratio, with k defaulting to 1.0 (explosions may raise it through warheads.spall_penetration_multiplier).",
+          "properties": {
+            "projectile": {
+              "allOf": [
+                { "$ref": "resource_location.schema.json" }
+              ],
+              "description": "Projectile type ID used for the fragments (projectiles/<name>.json)."
+            },
+            "full_fragments_per_10_mm": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Expected fragments per 10 mm of physical thickness at full yield; decimals allowed, 0 means no fragments."
+            },
+            "start_ratio": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.85,
+              "description": "Spall threshold ratio: no fragments when r does not exceed it."
+            },
+            "full_ratio": {
+              "type": "number",
+              "default": 2.0,
+              "description": "Full-yield ratio: full fragment count when r reaches it; must be greater than start_ratio."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

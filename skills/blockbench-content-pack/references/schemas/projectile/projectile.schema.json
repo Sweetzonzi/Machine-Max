@@ -164,6 +164,12 @@
                 "default": 1.0,
                 "description": "本发爆炸的地形破坏倍率（默认 1.0，越大弹坑越大）。它只乘在方块阈值判定上，与服务端配置 explosion_block_damage_factor / explosion_terrain_damage_multiplier 串联，不改变对实体与部件的伤害、冲量、穿深与波前。名字与 terminal 下的同名项无关：那一项是弹体直击方块时的破坏系数。"
               },
+              "spall_penetration_multiplier": {
+                "type": "number",
+                "minimum": 0,
+                "default": 1.0,
+                "description": "本发爆炸的板后崩落倍率 k（默认 1.0，0 表示这次爆炸不产片）。它只缩放装甲产片判定用的相对穿深 r = k × P_eff / A_eff：取 2 表示同等穿深按两倍判定，可以在厚板上崩落而实际穿深不变、爆炸也不会因此穿板。正常穿甲、母弹续飞、传播、耐久伤害与冲量都不受影响；不产片由装甲材质自己的 armor.spall 决定，这里只改判定强度。"
+              },
               "cookoff": {
                 "$ref": "#/$defs/cookoff",
                 "description": "该战斗部被诱爆时的一份贡献。整块可省略，缺省零贡献；与同一对象上正常引爆的 base_* / near_radius / max_radius 分别求值，不互相继承。"
@@ -171,7 +177,7 @@
             },
             "required": ["type", "base_penetration", "base_damage", "base_impulse", "max_radius"],
             "additionalProperties": true,
-            "description": "参数化爆炸战斗部。除上述字段外还接受 front_speed、destroy_blocks、block_damage_factor、drop_items、causes_fire、particles、particle_scale、damage_type、light 等正常引爆表现字段。"
+            "description": "参数化爆炸战斗部。除上述字段外还接受 front_speed、destroy_blocks、block_damage_factor、spall_penetration_multiplier、drop_items、causes_fire、particles、particle_scale、damage_type、light 等正常引爆表现字段。"
           },
           {
             "type": "object",

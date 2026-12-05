@@ -973,6 +973,22 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
+     * 产片用的装甲层物理厚度（mm），与 {@link #getRHA} / {@link #armorMaterial} 同一派生规则。
+     *
+     * <p>履带存活时取履带型号的 {@code thickness_mm}，否则取命中箱的 {@code thickness}。
+     * 这个值只用于把「每 10 mm 满额片数」换算成这块板的满额片数，不参与穿甲判定：等效装甲厚度
+     * {@code A_eff} 与它不是同一个量，不能用 {@code mm RHA} 回推物理厚度。</p>
+     *
+     * @param hitBox 命中的碰撞箱；与 {@link #getRHA(HitBox)} 相同，为 {@code null} 时只可能走履带装甲层
+     * @return 厚度（mm）；没有可用的装甲层时为 0
+     */
+    public float armorThicknessMm(@Nullable HitBox hitBox) {
+        TrackLink track = this.trackLink;
+        if (hasLiveTrack(track)) return track.attr().thicknessMm();
+        return hitBox == null ? 0f : hitBox.attr.thickness;
+    }
+
+    /**
      * 装甲伤害修正：条件化修改器 → 线性减伤 → 百分比乘算。
      *
      * <p>与 {@link HitBox#modifyDamage} 同构；材料取自 {@link #armorMaterial}，
@@ -1160,6 +1176,8 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         // 一次构造入口事件；零伤害、入口取消与履带吸收的命中同样入队，三条通道分别判定
         accumulateHit(event, trackAbsorbed);
         if (event.isCanceled()) return false;
+        // 板后产片：入口事件之后、履带扣耐久之前判定，A_eff 读到的仍是本次命中时的扇区系数
+        ArmorSpall.judge(this, ctx);
         if (trackAbsorbed) {
             // 伤害落到「命中那一刻该成员压着的那一块材料扇区」，与装甲两步用同一条派生规则
             track.damage(track.sectorOf(this), amount);
