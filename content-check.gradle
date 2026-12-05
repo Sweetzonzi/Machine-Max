@@ -2653,6 +2653,7 @@ tasks.register('checkContent') {
             }
         }
         int spallMaterialCount = 0
+        Map<String, Double> spallRateByMaterialId = [:]
         packs.each { pack ->
             File dir = new File(pack.dir, 'materials')
             if (!dir.isDirectory()) {
@@ -2691,6 +2692,11 @@ tasks.register('checkContent') {
                     return
                 }
                 spallMaterialCount++
+                if (spall.get('full_fragments_per_10_mm') instanceof Number) {
+                    spallRateByMaterialId[pack.namespace + ':' +
+                            file.name.substring(0, file.name.length() - 5)] =
+                            ((Number) spall.get('full_fragments_per_10_mm')).doubleValue()
+                }
                 int colon = projectileId.indexOf(':')
                 String lookup = colon >= 0
                         ? projectileId.substring(0, colon) + '/' + projectileId.substring(colon + 1)
@@ -2712,6 +2718,66 @@ tasks.register('checkContent') {
                     problems << label + '：spall 的 start_ratio(' + startRatio + ') 与 full_ratio(' +
                             fullRatio + ') 不构成区间（要求 start_ratio ≥ 0 且 full_ratio > start_ratio）'
                 }
+            }
+        }
+
+        // 命中箱的装甲覆写也能换破片弹种（overwrite.armor.spall.projectile）：拼错时同样没有任何日志，
+        // 表现只是"这个箱子不产片"。逐份部件定义递归找这一段，按同一个弹种索引核对。
+        int spallOverwriteCount = 0
+        def walkSpallOverwrite
+        walkSpallOverwrite = { Object node, String label ->
+            if (node instanceof Map) {
+                Object ow = ((Map) node).get('overwrite')
+                Object armor = ow instanceof Map ? ((Map) ow).get('armor') : null
+                Object spall = armor instanceof Map ? ((Map) armor).get('spall') : null
+                Object rawProjectile = spall instanceof Map ? ((Map) spall).get('projectile') : null
+                if (rawProjectile != null && rawProjectile.toString() != 'machine_max:empty') {
+                    String projectileId = rawProjectile.toString()
+                    spallOverwriteCount++
+                    // 只换弹种而不给片数时，片数回落材质；材质本身没有产片段就恒为 0 片
+                    Object rawMaterialId = ((Map) node).get('material')
+                    if (((Map) spall).get('full_fragments_per_10_mm') == null) {
+                        Double baseRate = rawMaterialId == null ? null
+                                : spallRateByMaterialId.get(rawMaterialId.toString())
+                        if (baseRate == null || baseRate <= 0d) {
+                            problems << label + '：overwrite.armor.spall 只换了弹种，但材质 ' +
+                                    rawMaterialId + ' 自己没有 full_fragments_per_10_mm，' +
+                                    '这个箱子实际恒为 0 片（要么在覆写里补片数，要么给材质加产片段）'
+                        }
+                    }
+                    int colon = projectileId.indexOf(':')
+                    String lookup = colon >= 0
+                            ? projectileId.substring(0, colon) + '/' + projectileId.substring(colon + 1)
+                            : 'minecraft/' + projectileId
+                    if (!projectileIds.contains(lookup)) {
+                        problems << label + '：overwrite.armor.spall.projectile ' + projectileId +
+                                ' 不是内容包里的弹种（要找 projectiles/<名>.json）'
+                    }
+                }
+                ((Map) node).values().each { Object child -> walkSpallOverwrite(child, label) }
+            } else if (node instanceof List) {
+                ((List) node).each { Object child -> walkSpallOverwrite(child, label) }
+            }
+        }
+        packs.each { pack ->
+            File partsDir = new File(pack.dir, 'parts')
+            if (!partsDir.isDirectory()) {
+                return
+            }
+            partsDir.eachFileRecurse(FileType.FILES) { File file ->
+                if (!file.name.toLowerCase(Locale.ROOT).endsWith('.json')) {
+                    return
+                }
+                Object data
+                try {
+                    data = readJsonc(file)
+                } catch (Exception ignored) {
+                    // 解析失败由上面的部件循环报告，这里不重复
+                    return
+                }
+                String label = pack.name + '/' + pack.dir.toPath().relativize(file.toPath()).toString()
+                        .replace(File.separatorChar, '/' as char)
+                walkSpallOverwrite(data, label)
             }
         }
 
@@ -2756,7 +2822,8 @@ tasks.register('checkContent') {
                 ' 处子系统读数调用（实例名、类型与字段都在词表内），' + languageKeyCount + ' 条语言键（' +
                 untranslatedValueCount + ' 条中文缺译），' +
                 trackRecipeCount + ' 条履带临时配方（' + trackTypes.size() + ' 个型号全覆盖），' +
-                spallMaterialCount + ' 份产片材质配置（破片弹种可达、片数与比值合法））。')
+                spallMaterialCount + ' 份产片材质配置、' + spallOverwriteCount +
+                ' 处命中箱产片覆写（破片弹种可达、片数与比值合法））。')
     }
 }
 

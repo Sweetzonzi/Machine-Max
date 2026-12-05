@@ -96,7 +96,7 @@
         },
         "spall": {
           "type": "object",
-          "description": "Rear-face spall (fragment) config. Omitting this block, omitting projectile, or writing the sentinel machine_max:empty all mean the material produces no fragments. Spall is decided by the defending side: the count is linear in r = k * P_eff / A_eff between start_ratio and full_ratio, with k defaulting to 1.0 (explosions may raise it through warheads.spall_penetration_multiplier).",
+          "description": "Rear-face spall (fragment) config. Omitting this block, omitting projectile, or writing the sentinel machine_max:empty all mean the material produces no fragments. Spall is decided by the defending side: the count is linear in r = k * P_eff / A_eff between start_ratio and full_ratio, with k defaulting to 1.0 (explosions may raise it through warheads.spall_penetration_multiplier), and one burst is capped at 30 fragments after rounding (engine constant, not configured here). Materials whose plates are thrown off by their own charge, such as reactive armour, do not set this block: they produce no steel fragments.",
           "properties": {
             "projectile": {
               "allOf": [

@@ -219,6 +219,33 @@
                 { "$ref": "modifier/damage_modifier.schema.json" }
               ],
               "description": "Damage modifiers, adjusting the received damage according to its kind."
+            },
+            "spall": {
+              "type": "object",
+              "description": "Rear-face spall (fragment) overwrite, merged field by field onto the material's armor.spall: writing only projectile swaps the fragment type and keeps the material's count and ratios; writing the machine_max:empty sentinel makes this box produce no fragments. When the material has no spall block of its own, the overwrite must also give full_fragments_per_10_mm, otherwise the count falls back to 0 and this box never produces fragments (checkContent reports it). Use it so a thick box of the same material emits heavier fragments while thin boxes keep the material default.",
+              "properties": {
+                "projectile": {
+                  "allOf": [
+                    { "$ref": "../../../base/resource_location.schema.json" }
+                  ],
+                  "description": "Projectile type id used for the fragments (projectiles/<name>.json)."
+                },
+                "full_fragments_per_10_mm": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Expected fragments per 10 mm of physical thickness at full rate; decimals allowed, 0 means none."
+                },
+                "start_ratio": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Start ratio: no fragments while the relative penetration r stays at or below it."
+                },
+                "full_ratio": {
+                  "type": "number",
+                  "description": "Full ratio: full count once r reaches it; must be greater than the start ratio."
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false

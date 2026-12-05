@@ -1,9 +1,9 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-05",
+  "bundled_on": "2026-12-06",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "b9295abd8890edeee823b71e117065fa88350cc1",
+    "revision": "ba3554fc36a16e2b269da0f96e8c20b8c1e57fb4",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -21,8 +21,8 @@
       },
       {
         "path": "references/schemas/base/material_attr.schema.json",
-        "bytes": 11335,
-        "sha256": "a47a16aa93f943637537d0fbf95fae89fc1badab033bc7d8d7f723a4867621bc"
+        "bytes": 11492,
+        "sha256": "3dae064659334eabf519a741d4b95e533698e23881de7539375dc80599879c91"
       },
       {
         "path": "references/schemas/base/material_fmod_sound.schema.json",
@@ -86,8 +86,8 @@
       },
       {
         "path": "references/schemas/part/subpart/hit_box/hit_box_attr.schema.json",
-        "bytes": 12649,
-        "sha256": "7b88b0189cec9dd9e89d3261504a0080cbf27c0e1b5ed85c19a371e7df912a71"
+        "bytes": 14235,
+        "sha256": "e5eee7357f0f94d7eb0a5ad608be1e22dd3ee78d05184a4fefa5f7f0d60187f9"
       },
       {
         "path": "references/schemas/part/subpart/hit_box/modifier/condition/condition.schema.json",

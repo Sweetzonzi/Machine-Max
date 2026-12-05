@@ -219,6 +219,33 @@
                 { "$ref": "modifier/damage_modifier.schema.json" }
               ],
               "description": "伤害修正，按伤害类型调整最终伤害。"
+            },
+            "spall": {
+              "type": "object",
+              "description": "板后崩落（产片）覆写，逐字段合并到材质的 armor.spall 上：只写 projectile 就是换一种破片、片数与比值沿用材质；写哨兵 machine_max:empty 表示这个箱子不产片。材质本身没有产片段时，覆写必须同时写 full_fragments_per_10_mm，否则片数回落成 0、这个箱子恒不产片（checkContent 会报告）。用来让同一材质的厚箱改用更重的破片，薄箱沿用材质默认值。",
+              "properties": {
+                "projectile": {
+                  "allOf": [
+                    { "$ref": "../../../base/resource_location.schema.json" }
+                  ],
+                  "description": "破片所用的弹种 id（对应 projectiles/<名>.json）。"
+                },
+                "full_fragments_per_10_mm": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "每 10 mm 物理厚度在满额时的期望片数；允许小数，0 表示零片。"
+                },
+                "start_ratio": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "起产比值：相对穿深 r 不超过它时零片。"
+                },
+                "full_ratio": {
+                  "type": "number",
+                  "description": "满额比值：r 达到它时给满额片数，必须大于起产比值。"
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false

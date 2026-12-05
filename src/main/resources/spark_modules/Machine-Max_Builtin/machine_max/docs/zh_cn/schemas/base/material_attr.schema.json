@@ -99,7 +99,7 @@
         },
         "spall": {
           "type": "object",
-          "description": "板后崩落（产片）配置。省略整段、省略 projectile、或写哨兵 machine_max:empty 都表示该材质不产片。产片由防御侧判定：数量按相对穿深 r = k × P_eff / A_eff 在 start_ratio 与 full_ratio 之间线性给出，k 缺省 1.0（爆炸可用 warheads.spall_penetration_multiplier 抬高）。",
+          "description": "板后崩落（产片）配置。省略整段、省略 projectile、或写哨兵 machine_max:empty 都表示该材质不产片。产片由防御侧判定：数量按相对穿深 r = k × P_eff / A_eff 在 start_ratio 与 full_ratio 之间线性给出，k 缺省 1.0（爆炸可用 warheads.spall_penetration_multiplier 抬高）；取整后一束最多 30 片（引擎常数，不在此配置）。爆反一类由装药抛出瓦板的材质不配本段：它们不产生装甲钢碎块。",
           "properties": {
             "projectile": {
               "allOf": [
