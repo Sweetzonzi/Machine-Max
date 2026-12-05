@@ -1,5 +1,5 @@
 {
-  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",
   "icon": "machine_max:textures/icon/golden_closestool_icon.png",
   "vehicle_durability_rate": 0.90,
   "vehicle_damage_rate": 1.00,

@@ -1,5 +1,5 @@
 {
-  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",
   "icon": "machine_max:textures/icon/container_16x32x32_icon.png",
   "vehicle_durability_rate": 0.02,
   "vehicle_damage_rate": 0.05,

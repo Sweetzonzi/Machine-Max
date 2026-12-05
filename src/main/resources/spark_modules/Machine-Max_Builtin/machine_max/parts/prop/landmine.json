@@ -1,5 +1,5 @@
 {
-  "$schema": "../docs/zh_cn/schemas/part_definition_schema.json",
+  "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",
   "icon": "machine_max:textures/icon/landmine_icon.png",//(可选, 留空会使用紫黑贴图)部件图标路径
   "vehicle_durability_rate": 0.01,//(可选, 默认0.8)载具耐久贡献系数
   "vehicle_damage_rate": 0.02,//(可选, 默认1.0)常态载具伤害传导系数
