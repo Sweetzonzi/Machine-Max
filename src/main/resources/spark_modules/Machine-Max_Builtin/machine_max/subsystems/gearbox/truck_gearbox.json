@@ -2,10 +2,8 @@
   "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
   "type": "machine_max:gearbox", //子系统类型：变速箱
   "sounds": {
-    "fmod": {
-      "bank": "machine_max:basic_vehicle_sounds",
-      "shift": "event:/Default_Vehicles/Transmission/Gears/gears_rattle"
-    }
+    "gear_up": { "sound_id": "machine_max:subsystem.gearbox.up.heavy", "range": 16 }, //升挡音：重型变速箱采样
+    "gear_down": { "sound_id": "machine_max:subsystem.gearbox.down.heavy", "range": 16 } //降挡音：重型变速箱采样
   },
   "basic_durability": 500, //基础耐久度，仿大运卡车重型变速箱，极高耐久
   "final_ratio": 3.7, //最终减速比，卡车因减速比级数多且范围广，最终比偏小以匹配低速高扭特性

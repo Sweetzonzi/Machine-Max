@@ -2,10 +2,8 @@
   "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
   "type": "machine_max:gearbox",
   "sounds": {
-    "fmod": {
-      "bank": "machine_max:basic_vehicle_sounds",
-      "shift": "event:/Default_Vehicles/Transmission/Gears/gears_rattle"
-    }
+    "gear_up": { "sound_id": "machine_max:subsystem.gearbox.up.medium", "range": 16 }, //升挡音：中型变速箱采样
+    "gear_down": { "sound_id": "machine_max:subsystem.gearbox.down.medium", "range": 16 } //降挡音：中型变速箱采样
   },
   "basic_durability": 40,
   "final_ratio": 10.0,

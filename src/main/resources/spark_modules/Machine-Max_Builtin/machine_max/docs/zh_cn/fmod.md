@@ -179,7 +179,28 @@ surface 使用接触方块状态：雪与覆雪方块为 0.4，冰为 1，泥与
 
 ### 换挡与手刹运行时接线
 
-第一方变速箱配置 `sounds.fmod.bank` 与 `sounds.fmod.shift`，持续监测同步后的挡位变化。客户端每 tick 最多播放一次 `event:/Default_Vehicles/Transmission/Gears/gears_rattle`，升挡和降挡共用该事件。首次收到含挡位的同步快照只建立声音基线；首次 tick 和区块恢复后的首次 tick 也只记录状态。自动换挡和手动换挡共用实际挡位变化入口，按键请求但挡位未改变时没有换挡声。实现见 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/GearboxSubsystem.java#tickClientSounds` 与同类的 `onSyncedDataUpdated`。
+配置了 `sounds.fmod.bank` 与 `sounds.fmod.shift` 的变速箱持续监测同步后的挡位变化，第一方内容里只有军用载具包的专用型号属于这一类（`2s38:2s38_gearbox`、`k17:k17_gearbox`、`m1a2_sep:m1a2_gearbox`、`t90a:t90a_gearbox`、`type59:type59_gearbox`、`mtlb:mtlb_gearbox`、`sdkfz234:sdkfz234_gearbox`）。客户端每 tick 最多播放一次 `event:/Default_Vehicles/Transmission/Gears/gears_rattle`，升挡和降挡共用该事件。首次收到含挡位的同步快照只建立声音基线；首次 tick 和区块恢复后的首次 tick 也只记录状态。自动换挡和手动换挡共用实际挡位变化入口，按键请求但挡位未改变时没有换挡声。实现见 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/GearboxSubsystem.java#tickClientSounds` 与同类的 `onSyncedDataUpdated`。
+
+不配 `sounds.fmod` 的变速箱由 `sounds.gear_up`／`sounds.gear_down` 指向 OGG 事件，升挡取 `gear_up`、降挡取 `gear_down`，音量 0.5、音高 1.2 由代码固定，单次播放，不参与车内外混音。Builtin 的六个通用型号与 Civilian 包的十款民用变速箱按尺寸分三档，供车包复用与作者参考：
+
+| 型号 | 档位 | `gear_up`／`gear_down` |
+| --- | --- | --- |
+| `machine_max:motorcycle_gearbox` | 轻 | `machine_max:subsystem.gearbox.{up,down}.light` |
+| `machine_max:simple_gearbox` | 轻 | 同上 |
+| `machine_max:light_gearbox` | 轻 | 同上 |
+| `machine_max:sport_gearbox` | 中 | `machine_max:subsystem.gearbox.{up,down}.medium` |
+| `machine_max:medium_gearbox` | 中 | 同上 |
+| `machine_max:truck_gearbox` | 重 | `machine_max:subsystem.gearbox.{up,down}.heavy` |
+
+Civilian 包按同一套档位取采样：
+
+| 型号 | 档位 | `gear_up`／`gear_down` |
+| --- | --- | --- |
+| `machine_max:ae86_gearbox`、`machine_max:ae86at_gearbox`、`machine_max:kluo_gearbox`、`machine_max:r700_gearbox`、`machine_max:santana_gearbox`、`machine_max:van_gearbox`、`machine_max:wine_fox_gearbox` | 轻 | `machine_max:subsystem.gearbox.{up,down}.light` |
+| `machine_max:jeep_gearbox`、`machine_max:senna_gtr_gearbox` | 中 | `machine_max:subsystem.gearbox.{up,down}.medium` |
+| `machine_max:dayun_gearbox` | 重 | `machine_max:subsystem.gearbox.{up,down}.heavy` |
+
+三档采样各含三段随机变体，事件注册在 `sounds/sounds.json`。FMOD bank 的换挡事件只有 `gears_rattle` 与 `gears_grind` 两个，没有按尺寸划分的事件与参数，因此尺寸分级只能由 OGG 这一路表达。
 
 汽车、摩托车和履带车控配置 `sounds.fmod.bank` 与 `sounds.fmod.handbrake`。各客户端通过既有操作同步独立计算车控，不添加音效同步字段。有效手刹制动量 actualHandBrake 在 0.1 阈值两侧变化时，各播放一次 `event:/Default_Vehicles/Cabin_Movements/lever_pull`；长按或保持驻车状态不重复播放。首次取样和区块恢复后的首次取样只建立基线。实现见 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/AbstractGroundControllerSubsystem.java#tickHandBrakeSound`。
 
@@ -508,7 +529,7 @@ bank ID 为 `machine_max:abrams`。
 
 履带滚动与滑移已接入：第一方履带型号在 `fmod` 里按型谱选滚动层事件——M1A2、T-90A 与 59 式取 `tracks_heavy`，2S38 取 `tracks_medium`，MT-LB 取 `tracks_light`，Builtin 的 `default` 示例履带取 `tracks_muted`（挂胶／橡胶履带）；六份型号都配了 `track_screech` 作为滑移层。规则见本文“履带运行时接线”。
 
-第一方变速箱和地面车控已配置 FMOD 换挡与手刹单次事件，触发规则见本文“换挡与手刹运行时接线”。
+第一方地面车控已配置 FMOD 手刹单次事件；第一方军用载具包的专用变速箱型号配置 FMOD 换挡事件，Builtin 的六个通用型号与 Civilian 包的十款民用变速箱走 OGG 尺寸分档，两者触发规则见本文“换挡与手刹运行时接线”。
 
 炮塔双机已接入：第一方主炮的方位／俯仰驱动型号配置了液压那一对事件，T-90A 与 59 式的高射机枪配置了手摇那一对，规则见本文“炮塔双机运行时接线”。Builtin 的基础驱动型号按机构分两对——`basic_azimuth_driver`／`basic_elevation_driver` 是动力型，取液压那一对事件，转速 90／30 °/s；`basic_manual_azimuth_driver`／`basic_manual_elevation_driver` 是手摇型，取手摇那一对事件，转速 20／8 °/s。2S38 与 K17 的高低机引用动力型，Sd.Kfz.234 与 MT-LB 的手摇炮塔引用手摇型。美系车包的 RWS、CITV 与航向机枪塔驱动没有配置 `sounds.fmod`，走 `sounds.turn` 的 OGG 兜底。
 

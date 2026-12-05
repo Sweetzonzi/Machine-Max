@@ -6,9 +6,7 @@
   "ratios": [-4.2, 4.2, 3.3, 2.2, 1.5, 0.95],
   "switch_time": 0.1,
   "sounds": {
-    "fmod": {
-      "bank": "machine_max:basic_vehicle_sounds",
-      "shift": "event:/Default_Vehicles/Transmission/Gears/gears_rattle"
-    }
+    "gear_up": { "sound_id": "machine_max:subsystem.gearbox.up.light", "range": 16 }, //升挡音：轻型变速箱采样
+    "gear_down": { "sound_id": "machine_max:subsystem.gearbox.down.light", "range": 16 } //降挡音：轻型变速箱采样
   }
 }
