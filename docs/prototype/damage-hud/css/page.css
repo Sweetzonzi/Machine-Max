@@ -1,6 +1,6 @@
 /* ============================================================
    预览页骨架：页面排版、假想场景底、各段落的展示容器。
-   只服务于这份静态预览，横幅组件本身在 banner.css。
+   静态页（index.html）与动态页（live.html）共用；横幅组件本身在 banner.css。
    ============================================================ */
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
@@ -10,6 +10,7 @@ body{
   -webkit-font-smoothing:antialiased;
 }
 .page{max-width:1280px;padding:44px 40px 110px}
+a{color:#a4ff80}
 h1,h2,h3,p,ul,figure{margin:0;padding:0}
 ul{list-style:none}
 b,em,i{font-style:normal;font-weight:inherit}

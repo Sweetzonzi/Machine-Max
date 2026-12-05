@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Machine-Max · 命中反馈横幅打样（动态预览）</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/banner.css">
+<link rel="stylesheet" href="css/page.css">
+<link rel="stylesheet" href="css/live.css">
+</head>
+<body>
+
+<div class="page">
+
+  <header class="page-head">
+    <h1>命中反馈横幅<small>LIVE PREVIEW · V0.5</small></h1>
+    <p>
+      与静态打样同一套横幅组件，加上出现、增长、消失的动效。点右侧的按钮触发命中，看横幅在<b>一次交火</b>里的完整表现：
+      图标行向左生长，次数与累计得分往上涨，明细逐条追加；事件行到点各自退场，停火后整条横幅消失、分数清零。
+      静态版见 <a href="index.html">index.html</a>。
+    </p>
+  </header>
+
+  <div class="live">
+
+    <div class="stage" id="stage">
+      <div class="stage-inner scene-bg scan" id="stage-inner">
+        <img class="vp-xhair" src="icons/crosshair.svg" alt="">
+        <img class="vp-mark" id="vp-mark" src="icons/hit-marker.svg" alt="">
+        <div class="vp-banner" id="vp-banner">
+          <div class="banner t0 f-nopen" id="banner">
+            <div class="bn-head">
+              <div class="bn-icons" id="bn-icons"></div>
+              <div class="bn-score stack zero" id="bn-score"><span class="v">0</span><span class="g" aria-hidden="true">0</span></div>
+            </div>
+            <div class="bn-lines" id="bn-lines"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="panel">
+      <div class="pn-block">
+        <h3>单发结果</h3>
+        <div class="fires" id="fires"></div>
+      </div>
+      <div class="pn-block">
+        <h3>场景</h3>
+        <div class="scenes">
+          <button class="sc" id="btn-burst"><b>一轮交火</b><span class="n"></span></button>
+          <button class="sc" id="btn-full"><b>八档齐全</b><span class="n"></span></button>
+          <button class="sc" id="btn-random" aria-pressed="false"><b>随机连射</b><span>每秒约 7 发</span></button>
+          <button class="sc" id="btn-clear"><b>清空</b><span>立即收起横幅</span></button>
+        </div>
+      </div>
+      <div class="pn-block">
+        <h3>选项</h3>
+        <label class="opt"><span>停留时长</span>
+          <select id="opt-life">
+            <option value="1500">1.5 s</option>
+            <option value="3200" selected>3.2 s</option>
+            <option value="6000">6 s</option>
+          </select>
+        </label>
+        <label class="opt"><span>条目停留</span>
+          <select id="opt-row">
+            <option value="3200">3.2 s</option>
+            <option value="5000" selected>5 s</option>
+            <option value="8000">8 s</option>
+          </select>
+        </label>
+        <label class="opt"><span>慢放</span><input type="checkbox" id="opt-slow"><em>所有时长 ×0.35</em></label>
+        <label class="opt"><span>动效</span><input type="checkbox" id="opt-motion" checked><em>关掉后只看最终状态</em></label>
+      </div>
+      <div class="pn-block">
+        <h3>状态</h3>
+        <div class="life"><i id="life-bar"></i></div>
+        <p class="life-text" id="life-text">横幅未出现 · 等待命中</p>
+        <p class="readout" id="readout"></p>
+      </div>
+      <p class="keys">键盘　<b>1</b>–<b>8</b> 单发　<b>空格</b> 一轮交火　<b>F</b> 八档齐全　<b>R</b> 清空</p>
+    </aside>
+
+  </div>
+
+  <section>
+    <div class="sec-head">
+      <span class="no">MOTION</span>
+      <h2>动效说明</h2>
+      <p>时长是打样值，节奏偏短：命中反馈要跟手，不能盖住下一发。全部时长乘以慢放倍率。</p>
+    </div>
+    <ul class="notes">
+      <li><b>命中标记 320 ms</b>：每次命中，准星上的红色标记从 1.3 倍收到 1 倍并淡出。事件档的那一发也闪。</li>
+      <li><b>横幅进入 160 ms</b>：第一次命中时从准星一侧滑入 12 px 并淡入；之后每次命中横幅不重新进入，只长内容。</li>
+      <li><b>新档位图标 240 ms</b>：从 1.45 倍收到 1 倍，底板同时闪一下；插在最左边，其余图标用 200 ms 平滑挪位，队列向左生长。</li>
+      <li><b>次数 160 ms</b>：图标右下角的次数从 1.4 倍收到 1 倍，底板闪一下。</li>
+      <li><b>累计得分 240 ms</b>：数字从旧值滚到新值，同时从 1.1 倍收到 1 倍并提亮一次。占位文本撑住最终宽度，位数变化时整行不抖。</li>
+      <li><b>新增明细行 220 ms</b>：从左侧 14 px 滑入并淡入，行底闪一下；合并的命中行不重进，只更新部件名、次数与合计。</li>
+      <li><b>事件行退场 240 ms</b>：摧毁、瘫痪、击落各自从出现起算 5 s，到点淡出，下面的行平滑上移。命中行不单独计时，随横幅一起消失。</li>
+      <li><b>得分档与强调色 160 ms</b>：出现更重的一档时，累计得分的字号与强调色一起过渡；图标与明细的尺寸不变。</li>
+      <li><b>横幅消失 240 ms</b>：停火 3.2 s 后横幅淡出，图标、次数、明细、分数全部清零，不留任何目标状态。</li>
+    </ul>
+  </section>
+
+</div>
+
+<script src="js/hud-model.js"></script>
+<script src="js/scenes.js"></script>
+<script src="js/live.js"></script>
+</body>
+</html>

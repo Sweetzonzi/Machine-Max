@@ -65,12 +65,12 @@
 .bn-line.sum .d,.bn-line.sum .s{color:#c3cdcf}
 .bn-line.l1{--lc:var(--l1)}.bn-line.l2{--lc:var(--l2)}.bn-line.l3{--lc:var(--l3)}
 
-/* ---------- 档位：得分、图标、明细字号 ---------- */
-.t0{--ts:26px;--is:32px;--ls:14px}
-.t1{--ts:30px;--is:36px;--ls:15px}
-.t2{--ts:36px;--is:42px;--ls:17px}
-.t3{--ts:42px;--is:48px;--ls:19px}
-.t4{--ts:46px;--is:50px;--ls:20px}
+/* ---------- 档位：只改累计得分的字号；图标与明细的尺寸固定在 .banner 的 --is / --ls ---------- */
+.t0{--ts:26px}
+.t1{--ts:30px}
+.t2{--ts:36px}
+.t3{--ts:42px}
+.t4{--ts:46px}
 
 /* ---------- 强调色：跟随本次横幅里最重的一档结果 ---------- */
 .f-nopen{--acc:var(--c-nopen)}.f-track{--acc:var(--c-track)}.f-pen{--acc:var(--c-pen)}
