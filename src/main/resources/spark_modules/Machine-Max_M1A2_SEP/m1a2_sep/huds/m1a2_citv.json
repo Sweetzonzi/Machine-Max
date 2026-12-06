@@ -3,6 +3,6 @@
   "page": "m1a2_sep/m1a2_citv/sight.html",
   "defaults": {
     "--reticle": "#b4ff81",
-    "--display": "#b4ff81"
+    "--display-rgb": "180, 255, 129"
   }
 }

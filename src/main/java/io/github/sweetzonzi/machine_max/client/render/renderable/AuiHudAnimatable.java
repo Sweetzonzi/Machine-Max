@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.element.Body;
 import com.sighs.apricityui.init.Document;
+import com.sighs.apricityui.parser.Color;
 import com.sighs.apricityui.parser.HTML;
 import com.sighs.apricityui.render.Base;
 import com.sighs.apricityui.render.GeometryQueryScope;
@@ -61,6 +62,8 @@ public final class AuiHudAnimatable implements HudElementInstance {
     public static final String BODY_CLASS = "mm-hud";
     /** AUI HUD 页面的主题色变量名，玩家配置覆盖的就是它。 */
     private static final String ACCENT_VARIABLE = "--mm-accent";
+    /** 供页面的 rgb()/rgba() 使用的主题色通道；透明度由页面自行指定。 */
+    private static final String ACCENT_RGB_VARIABLE = "--mm-accent-rgb";
 
     private static final ThreadLocal<VehicleModelContext> VEHICLE_MODEL_CONTEXT = new ThreadLocal<>();
 
@@ -147,6 +150,7 @@ public final class AuiHudAnimatable implements HudElementInstance {
         if (body != styledBody) {
             style.defaults().forEach(body::setInlineStyleProperty);
             styledBody = body;
+            applyAccentRgb(body, style.defaults().get(ACCENT_VARIABLE));
         }
         applyAccentOverride(body);
         if (!body.getClassList().contains(BODY_CLASS)) body.getClassList().add(BODY_CLASS);
@@ -168,21 +172,39 @@ public final class AuiHudAnimatable implements HudElementInstance {
      */
     private void applyAccentOverride(Body body) {
         String override = MMClientConfig.getHudAccentColor();
+        String authorDefault = style.defaults().get(ACCENT_VARIABLE);
         if (!override.isEmpty()) {
             if (!override.equals(body.getInlineStylePropertyValue(ACCENT_VARIABLE))
                     || !"important".equals(body.getInlineStylePropertyPriority(ACCENT_VARIABLE))) {
                 body.setInlineStyleProperty(ACCENT_VARIABLE, override, "important");
+                applyAccentRgb(body, override);
             }
             return;
         }
-        String authorDefault = style.defaults().get(ACCENT_VARIABLE);
         String current = body.getInlineStylePropertyValue(ACCENT_VARIABLE);
         if (authorDefault == null) {
-            if (!current.isEmpty()) body.removeInlineStyleProperty(ACCENT_VARIABLE);
+            if (!current.isEmpty()) {
+                body.removeInlineStyleProperty(ACCENT_VARIABLE);
+                applyAccentRgb(body, null);
+            }
         } else if (!authorDefault.equals(current)
                 || !body.getInlineStylePropertyPriority(ACCENT_VARIABLE).isEmpty()) {
             body.setInlineStyleProperty(ACCENT_VARIABLE, authorDefault);
+            applyAccentRgb(body, authorDefault);
         }
+    }
+
+    /** 更新 RGB 通道；缺少可解析的覆盖色时还原作者给出的通道，或交回 CSS。 */
+    private void applyAccentRgb(Body body, @Nullable String accent) {
+        int argb = accent == null ? 0 : Color.parse(accent);
+        if (argb != 0) {
+            body.setInlineStyleProperty(ACCENT_RGB_VARIABLE,
+                    (argb >>> 16 & 255) + ", " + (argb >>> 8 & 255) + ", " + (argb & 255));
+            return;
+        }
+        String authorRgb = style.defaults().get(ACCENT_RGB_VARIABLE);
+        if (authorRgb == null) body.removeInlineStyleProperty(ACCENT_RGB_VARIABLE);
+        else body.setInlineStyleProperty(ACCENT_RGB_VARIABLE, authorRgb);
     }
 
     private static void ensureInlineStyle(Body body, String property, String value) {

@@ -119,9 +119,9 @@ public class MMClientConfig {
         builder.push("hud");
 
         HUD_ACCENT_COLOR = builder
-                .comment("Overrides the --mm-accent CSS variable used by AUI HUD pages.\n"
-                        + "Accepts any CSS color AUI can parse: #rgb, #rrggbb, rgb(...), rgba(...), hsl(...) or a named color.\n"
-                        + "Blank or unparsable values keep the color from the content pack style or page stylesheet.\n"
+                .comment("Overrides the --mm-accent and --mm-accent-rgb CSS variables used by AUI HUD pages.\n"
+                        + "Accepts opaque CSS colors, such as #rrggbb, rgb(...), hsl(...) or a named color.\n"
+                        + "Blank, translucent or invalid values keep the content pack color.\n"
                         + "Default: \"\" (content pack color)")
                 .define("accent_color", "");
 
@@ -499,7 +499,7 @@ public class MMClientConfig {
      * 获取玩家配置的 HUD 主题色覆盖值。
      *
      * <p>返回值会覆盖 AUI HUD 页面的 {@code --mm-accent} CSS 变量。空串表示不覆盖，页面使用
-     * 内容包样式 {@code defaults} 或页面样式表给出的颜色；无法解析为颜色的字符串同样按空串处理，
+     * 内容包样式 {@code defaults} 或页面样式表给出的颜色；无法解析或含半透明度的颜色同样按空串处理，
      * 这样填错配置不会让 HUD 变成黑色。配置未加载时（例如离线单元测试）也返回空串。</p>
      *
      * @return 可供 CSS 使用的颜色字符串，或空串表示使用内容包默认色
@@ -514,14 +514,13 @@ public class MMClientConfig {
         return parseHudAccentColor(raw);
     }
 
-    /** 校验配置值：只接受 AUI 能解析且不完全透明的 CSS 颜色，其余一律回落为空串。 */
+    /** 校验配置值：玩家只覆盖 RGB，透明度由 HUD 页面自行控制。 */
     static String parseHudAccentColor(String raw) {
         if (raw == null) return "";
         String value = raw.trim();
         if (value.isEmpty() || "unset".equalsIgnoreCase(value)) return "";
         try {
-            // AUI 的解析器对无法识别或全透明的输入返回 0；transparent 不作为主题色。
-            return Color.parse(value) == 0 ? "" : value;
+            return Color.parse(value) >>> 24 == 255 ? value : "";
         } catch (RuntimeException invalid) {
             return "";
         }

@@ -1,10 +1,10 @@
 @font-face{font-family:MMField;src:url('../m1a2_gps/mm-field.ttf') format('truetype');font-display:block}
 html{font-size:0;line-height:0}
-*{box-sizing:border-box}html,body{margin:0;padding:0;background:transparent}body{display:inline-block;color:var(--display,#b4ff81);font-family:MMField,monospace;font-size:20px;line-height:1;white-space:nowrap;text-shadow:1px 1px 0 #152015}b,i{font-style:normal;font-weight:400}
+*{box-sizing:border-box}html,body{margin:0;padding:0;background:transparent}body{display:inline-block;color:rgb(var(--display-rgb,180,255,129));font-family:MMField,monospace;font-size:20px;line-height:1;white-space:nowrap;text-shadow:1px 1px 0 #152015}b,i{font-style:normal;font-weight:400}
 .citv{position:relative;width:640px;height:440px}
 .top-line{position:absolute;top:8px;left:22px;width:596px;display:flex;justify-content:space-between;font-size:18px}
 .range-panel{position:absolute;left:240px;top:350px;width:160px;height:62px;text-align:center}
-.range-value{font-size:28px;line-height:32px;letter-spacing:4px}.range-unavailable{font-size:11px;line-height:20px;opacity:.8}
+.range-value{font-size:28px;line-height:32px;letter-spacing:4px}.range-unavailable{font-size:11px;line-height:20px;color:rgba(var(--display-rgb,180,255,129),.8);text-shadow:1px 1px 0 #152015cc}
 .reticle{position:absolute;left:160px;top:172px;width:320px;height:96px}
 .line{position:absolute;background-color:var(--reticle,#b4ff81);box-shadow:1px 1px 0 #152015}
 .left-outer{left:0;top:47px;width:40px;height:2px}

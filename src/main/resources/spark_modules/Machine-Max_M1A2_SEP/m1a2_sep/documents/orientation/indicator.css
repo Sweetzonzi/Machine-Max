@@ -1,8 +1,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: transparent; }
 body { display: inline-block; }
-.orientation { width: 156px; height: 184px; padding: 0 8px; color: var(--ink, #ded2b6); font-family: monospace; text-align: center; text-shadow: 1px 1px 2px #12140e; }
-.heading { height: 16px; font-size: 11px; line-height: 16px; letter-spacing: 1px; opacity: 0.85; }
+.orientation { width: 156px; height: 184px; padding: 0 8px; color: rgb(var(--ink-rgb, 222, 210, 182)); font-family: monospace; text-align: center; text-shadow: 1px 1px 2px #12140e; }
+.heading { height: 16px; font-size: 11px; line-height: 16px; letter-spacing: 1px; color: rgba(var(--ink-rgb, 222, 210, 182), .85); text-shadow: 1px 1px 2px #12140ed9; }
 .diagram { position: relative; width: 140px; height: 140px; }
 .diagram img { position: absolute; left: 0; top: 0; width: 140px; height: 140px; }
 .hull { transform-origin: 50% 50%; }
@@ -10,9 +10,9 @@ body { display: inline-block; }
 .is-linked .angle { display: flex; }
 .cannon { display: none; }
 .is-linked .cannon { display: block; }
-.no-link { display: block; height: 16px; font-size: 11px; line-height: 16px; opacity: 0.7; }
+.no-link { display: block; height: 16px; font-size: 11px; line-height: 16px; color: rgba(var(--ink-rgb, 222, 210, 182), .7); text-shadow: 1px 1px 2px #12140eb3; }
 .is-linked .no-link { display: none; }
-.reference { height: 12px; font-size: 9px; line-height: 12px; letter-spacing: 1px; opacity: 0.65; }
+.reference { height: 12px; font-size: 9px; line-height: 12px; letter-spacing: 1px; color: rgba(var(--ink-rgb, 222, 210, 182), .65); text-shadow: 1px 1px 2px #12140ea6; }
 
 /* Literal transforms make AUI invalidate its matrix when the true angle changes. */
 .hull.is-yaw000 { transform: rotate(0deg); }

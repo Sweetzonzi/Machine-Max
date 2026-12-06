@@ -120,7 +120,7 @@ A HUD style defines the internal appearance of one HUD and contains no position,
 ```
 
 - **page** (Required): AUI page key in the form `<pack namespace>/<relative path>`; the pack file `documents/weapon_hud_element/weapon_ammo.html` maps to `machine_max/weapon_hud_element/weapon_ammo.html`
-- **defaults** (Optional): CSS variables written onto the page `body`, readable through `var(...)` in the page stylesheet. `--mm-accent` can be overridden globally by the client config `hud.accent_color`: when it holds a valid CSS color, every AUI HUD page uses that color first; when it is blank or unparsable, the color from this field or from the page stylesheet applies.
+- **defaults** (Optional): CSS variables written onto the page `body`, readable through `var(...)`. The client setting `hud.accent_color` overrides `--mm-accent` only when it contains an opaque color. MM also exposes the RGB channels of a valid override or `defaults.--mm-accent` as `--mm-accent-rgb`. To paint a translucent element without group `opacity`, use a color such as `rgba(var(--mm-accent-rgb, 125, 211, 252), .5)` and choose the alpha in the page.
 
 `<link rel="stylesheet">` tags and `@import` rules inside the page resolve the AUI way: relative paths are based on the page file's directory, while a leading `/` means an absolute logical path. To share one stylesheet across namespaces, use the absolute form, e.g. `<link rel="stylesheet" href="/machine_max/weapon_hud_components/hud.css">`, instead of copying the file into every pack. When a reference cannot be resolved the page still opens but loses all styling; `checkContent` rejects such references.
 

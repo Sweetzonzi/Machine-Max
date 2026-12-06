@@ -5,9 +5,11 @@
 }
 
 :root {
-  --mm-accent: #a4ff80;
+  --mm-accent-rgb: 164, 255, 128;
+  --mm-accent: rgb(var(--mm-accent-rgb));
 }
 
+/* 独立图元用颜色 alpha 避免离屏合成；主题色只提供 RGB，透明度由各图元指定。 */
 * { box-sizing: border-box; }
 
 html,
@@ -42,7 +44,7 @@ i {
   padding: 2px 0;
   font-size: 16px;
   letter-spacing: 0.18em;
-  opacity: 0.65;
+  color: rgba(var(--mm-accent-rgb), 0.65);
 }
 
 /* ------------------------------------------------------------
@@ -66,7 +68,7 @@ i {
 
 .mm-speed-label,
 .mm-speed-unit {
-  opacity: 0.55;
+  color: rgba(var(--mm-accent-rgb), 0.55);
 }
 
 .mm-speed-digits {
@@ -105,8 +107,8 @@ i {
   bottom: 8px;
   width: 4320px;
   height: 6px;
-  background-image: repeating-linear-gradient(90deg, var(--mm-accent, #a4ff80) 0px, var(--mm-accent, #a4ff80) 1px, transparent 1px, transparent 18px);
-  opacity: 0.45;
+  --tick-color: rgba(var(--mm-accent-rgb), 0.45);
+  background-image: repeating-linear-gradient(90deg, var(--tick-color) 0px, var(--tick-color) 1px, transparent 1px, transparent 18px);
 }
 
 .mm-compass-major {
@@ -114,29 +116,27 @@ i {
   bottom: 8px;
   width: 1px;
   height: 11px;
-  background-color: var(--mm-accent, #a4ff80);
-  opacity: 0.9;
+  background-color: rgba(var(--mm-accent-rgb), 0.9);
 }
 
 .mm-compass-major.is-center {
   height: 14px;
-  opacity: 0.85;
+  background-color: rgba(var(--mm-accent-rgb), 0.85);
 }
 
 .mm-compass-label {
   position: absolute;
   top: 17px;
   transform: translateX(-50%);
-  color: var(--mm-accent, #a4ff80);
+  color: rgba(var(--mm-accent-rgb), 0.9);
   font-family: MMField, monospace;
   font-size: 15px;
   line-height: 18px;
-  opacity: 0.9;
 }
 
 .mm-compass-label.is-cardinal {
   font-size: 18px;
-  opacity: 1;
+  color: var(--mm-accent, #a4ff80);
 }
 
 .mm-compass-caret {
@@ -155,8 +155,7 @@ i {
   top: 7px;
   width: 1px;
   height: 34px;
-  background-color: var(--mm-accent, #a4ff80);
-  opacity: 0.22;
+  background-color: rgba(var(--mm-accent-rgb), 0.22);
 }
 
 .mm-compass-baseline {
@@ -165,8 +164,7 @@ i {
   bottom: 8px;
   width: 548px;
   height: 1px;
-  background-color: var(--mm-accent, #a4ff80);
-  opacity: 0.18;
+  background-color: rgba(var(--mm-accent-rgb), 0.18);
 }
 
 /* 文本变化会触发 AUI 的布局失效；用来带动父级 left 的重新布局。 */
@@ -175,7 +173,7 @@ i {
   width: 0;
   height: 0;
   overflow: hidden;
-  opacity: 0;
+  visibility: hidden;
   font-size: 0;
 }
 
@@ -191,7 +189,7 @@ i {
 .mm-bearing-label {
   font-size: 13px;
   letter-spacing: 0.16em;
-  opacity: 0.5;
+  color: rgba(var(--mm-accent-rgb), 0.5);
 }
 
 .mm-bearing b {
@@ -201,7 +199,7 @@ i {
 
 .mm-bearing-card {
   font-size: 16px;
-  opacity: 0.85;
+  color: rgba(var(--mm-accent-rgb), 0.85);
 }
 
 /* ------------------------------------------------------------
@@ -223,8 +221,7 @@ i {
 }
 
 .mm-ret-line {
-  background-color: var(--mm-accent, #a4ff80);
-  opacity: 0.85;
+  background-color: rgba(var(--mm-accent-rgb), 0.85);
 }
 
 .mm-ret-h-left {
@@ -256,8 +253,7 @@ i {
 }
 
 .mm-ret-tick {
-  background-color: var(--mm-accent, #a4ff80);
-  opacity: 0.58;
+  background-color: rgba(var(--mm-accent-rgb), 0.58);
 }
 
 .mm-ret-tick-h { width: 2px; }
@@ -268,9 +264,9 @@ i {
   top: 202px;
   width: 14px;
   height: 14px;
-  border: 1px solid var(--mm-accent, #a4ff80);
+  border: 1px solid;
+  border-color: rgba(var(--mm-accent-rgb), 0.7);
   border-radius: 50%;
-  opacity: 0.7;
 }
 
 .mm-ret-dot {
@@ -296,7 +292,7 @@ i {
 .mm-mag-label {
   font-size: 13px;
   letter-spacing: 0.12em;
-  opacity: 0.55;
+  color: rgba(var(--mm-accent-rgb), 0.55);
 }
 
 .mm-mag-value {
@@ -327,14 +323,12 @@ i {
   letter-spacing: 0.1em;
 }
 
-.mm-dur-label { opacity: 0.6; }
+.mm-dur-label { color: rgba(var(--mm-accent-rgb), 0.6); }
 
 .mm-dur-value {
   white-space: nowrap;
   text-align: right;
 }
-
-.mm-durability.is-unknown .mm-dur-bar { opacity: 0.3; }
 
 /* 12 段 × 22px + 11 个间隙 × 3px = 297px；填充条用同一周期切出分段。 */
 .mm-dur-bar {
@@ -356,8 +350,7 @@ i {
 .mm-dur-seg {
   flex: 1 1 0;
   height: 8px;
-  background-color: var(--mm-accent, #a4ff80);
-  opacity: 0.18;
+  background-color: rgba(var(--mm-accent-rgb), 0.18);
 }
 
 .mm-dur-fill {
@@ -366,8 +359,8 @@ i {
   top: 0;
   width: var(--dur, 0%);
   height: 8px;
-  background-image: repeating-linear-gradient(90deg, var(--mm-accent, #a4ff80) 0px, var(--mm-accent, #a4ff80) 22px, transparent 22px, transparent 25px);
-  opacity: 0.9;
+  --fill-color: rgba(var(--mm-accent-rgb), 0.9);
+  background-image: repeating-linear-gradient(90deg, var(--fill-color) 0px, var(--fill-color) 22px, transparent 22px, transparent 25px);
 }
 
 /* 同罗盘：用子节点文本变化把填充条的宽度变化推进布局。 */
@@ -376,6 +369,6 @@ i {
   width: 0;
   height: 0;
   overflow: hidden;
-  opacity: 0;
+  visibility: hidden;
   font-size: 0;
 }

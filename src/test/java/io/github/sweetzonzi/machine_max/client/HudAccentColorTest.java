@@ -23,6 +23,7 @@ class HudAccentColorTest {
         assertEquals("#fc6", MMClientConfig.parseHudAccentColor(" #fc6 "));
         assertEquals("RED", MMClientConfig.parseHudAccentColor("RED"));
         assertEquals("rgb(164, 255, 128)", MMClientConfig.parseHudAccentColor("rgb(164, 255, 128)"));
-        assertEquals("rgba(164, 255, 128, 0.8)", MMClientConfig.parseHudAccentColor("rgba(164, 255, 128, 0.8)"));
+        assertEquals("", MMClientConfig.parseHudAccentColor("rgba(164, 255, 128, 0.8)"));
+        assertEquals("", MMClientConfig.parseHudAccentColor("#a4ff8080"));
     }
 }

@@ -16,7 +16,11 @@
     .regen-track i { display: block; height: 100%; width: var(--regen-fill); background: var(--mm-accent, #a4ff80); }
     .belt-readout { display: flex; gap: 6px; justify-content: space-between; }
     .belt-readout.is-absent { display: none; }
-    .is-empty { opacity: 0.45; }
+    .weapon.is-empty, .tube.is-empty { color: rgba(var(--mm-accent-rgb, 164, 255, 128), .45); }
+    .weapon.is-empty .track, .weapon.is-empty .regen-track,
+    .tube.is-empty .track, .tube.is-empty .regen-track { background: #ffffff16; }
+    .weapon.is-empty .track i, .weapon.is-empty .regen-track i,
+    .tube.is-empty .track i, .tube.is-empty .regen-track i { background: rgba(var(--mm-accent-rgb, 164, 255, 128), .45); }
   </style>
 </head>
 <body>

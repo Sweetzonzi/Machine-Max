@@ -424,9 +424,8 @@ body.center {
 }
 
 .ring-track.is-empty {
-    border-top-color: var(--hud-bad, #ff4f5f);
-    border-right-color: var(--hud-bad, #ff4f5f);
-    opacity: 0.55;
+    border-top-color: var(--hud-bad-dim, #ff4f5f8c);
+    border-right-color: var(--hud-bad-dim, #ff4f5f8c);
 }
 
 .ring-hand {
@@ -507,8 +506,7 @@ body.center {
 .ret-h,
 .ret-v {
     position: absolute;
-    background: currentColor;
-    opacity: 0.7;
+    background: var(--reticle-line, #effdffb3);
 }
 
 .ret-h {
@@ -552,8 +550,7 @@ body.center {
 
 .ret-tick {
     position: absolute;
-    background: currentColor;
-    opacity: 0.45;
+    background: var(--reticle-tick, #effdff73);
 }
 
 .ret-tick.h {
