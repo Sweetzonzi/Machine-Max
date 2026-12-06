@@ -31,6 +31,7 @@ import io.github.sweetzonzi.machine_max.common.score_reward.PartDestroyReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
+import io.github.sweetzonzi.machine_max.common.score_reward.TrackHitReward;
 import net.minecraft.server.level.ServerPlayer;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IModularSubsystem;
@@ -1438,8 +1439,11 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             }
             if (event.isCanceled()) continue;
             if (event.isTrackAbsorbed()) {
-                // 履带有独立记账管线；这里确认挡住了命中，不把请求量当成履带实扣。
-                reportSettledHit(event, 0f);
+                // 正伤害由履带结算并上报；零伤害没有入履带队列，在这里保留一次履带命中反馈。
+                if (event.getDamageAmount() <= 0f) {
+                    var player = RewardManager.damagePlayer(ctx);
+                    if (player != null) RewardManager.report(player, new TrackHitReward(0));
+                }
                 continue;
             }
             float entryDamage;
@@ -1505,8 +1509,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         var player = RewardManager.damagePlayer(ctx);
         if (player == null) return;
         var result = ctx.penetrationResult();
-        var outcome = event.isTrackAbsorbed() ? HitReward.Outcome.TRACK_ABSORBED
-                : result == null ? HitReward.Outcome.HIT : switch (result) {
+        var outcome = result == null ? HitReward.Outcome.HIT : switch (result) {
                     case PENETRATED -> HitReward.Outcome.PENETRATED;
                     case BLOCKED -> HitReward.Outcome.BLOCKED;
                     case RICOCHET -> HitReward.Outcome.RICOCHET;

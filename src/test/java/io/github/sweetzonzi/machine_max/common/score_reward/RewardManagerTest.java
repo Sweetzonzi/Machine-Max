@@ -9,6 +9,27 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 class RewardManagerTest {
     @Test
+    void mergesRoutineDamageBySeparateTypeAndKeepsLatestSubsystemAddress() {
+        var pending = new RewardManager.Pending();
+        pending.add(new HitReward(10, HitReward.Outcome.HIT, 1));
+        pending.add(new SubsystemHitReward(20, 1, 0));
+        var last = new SubsystemHitReward(30, 2, 1);
+        pending.add(last);
+        pending.add(new TrackHitReward(15));
+        pending.add(new TrackHitReward(0));
+        pending.add(new SubsystemDisableReward(100, 2, 1));
+
+        var entries = pending.freeze(OptionalInt.empty()).entries();
+        assertEquals(4, entries.size());
+        assertSame(last, entries.get(1).reward());
+        assertEquals(2, entries.get(1).count());
+        assertEquals(50L, entries.get(1).totalScore());
+        assertEquals(2, entries.get(2).count());
+        assertEquals(15L, entries.get(2).totalScore());
+        assertEquals(100L, entries.get(3).totalScore());
+    }
+
+    @Test
     void sameOutcomeMergesScoreAndCountIncludingZeroScore() {
         var pending = new RewardManager.Pending();
         var first = new HitReward(10, HitReward.Outcome.PENETRATED, 1);

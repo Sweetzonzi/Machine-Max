@@ -124,6 +124,8 @@ public final class RewardManager {
         void add(PlayerReward reward) {
             Object key = switch (reward) {
                 case HitReward hit -> hit.outcome;
+                case SubsystemHitReward ignored -> SubsystemHitReward.class;
+                case TrackHitReward ignored -> TrackHitReward.class;
                 case RepairReward ignored -> RepairReward.class;
                 case ExperienceReward ignored -> ExperienceReward.class;
                 default -> null;

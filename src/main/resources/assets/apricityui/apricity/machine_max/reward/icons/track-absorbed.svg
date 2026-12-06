@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" color="#d8c36a">
-  <!-- 履带吸收：履带轮廓 + 负重轮。根节点的 color 属性是默认色，内联使用时可用 CSS color 覆盖。 -->
-  <rect x="5" y="15" width="38" height="18" rx="9" fill="none" stroke="currentColor" stroke-width="4"/>
+  <!-- 履带命中：与断带图标共用贝塞尔圆角轮廓，兼容不支持 rect 圆角的 AUI 版本。 -->
+  <path d="M14 15 L34 15 C46 15 46 33 34 33 L14 33 C2 33 2 15 14 15 Z" fill="none" stroke="currentColor" stroke-width="4"/>
   <circle cx="14.500" cy="24" r="3" fill="currentColor"/>
   <circle cx="24" cy="24" r="3" fill="currentColor"/>
   <circle cx="33.500" cy="24" r="3" fill="currentColor"/>

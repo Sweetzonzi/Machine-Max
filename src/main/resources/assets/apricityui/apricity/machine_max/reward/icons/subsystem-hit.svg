@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" color="#eef3f3">
+  <!-- 子系统命中：完整齿轮的中心为普通命中的菱形，区别于黄色裂齿轮的瘫痪战果。 -->
+  <g fill="currentColor">
+    <rect x="20" y="3" width="8" height="10"/><rect x="20" y="35" width="8" height="10"/>
+    <rect x="3" y="20" width="10" height="8"/><rect x="35" y="20" width="10" height="8"/>
+    <rect x="20" y="3" width="8" height="10" transform="rotate(45 24 24)"/>
+    <rect x="20" y="3" width="8" height="10" transform="rotate(135 24 24)"/>
+    <rect x="20" y="3" width="8" height="10" transform="rotate(225 24 24)"/>
+    <rect x="20" y="3" width="8" height="10" transform="rotate(315 24 24)"/>
+    <path d="M24 20L28 24L24 28L20 24Z"/>
+  </g>
+  <circle cx="24" cy="24" r="10" fill="none" stroke="currentColor" stroke-width="7"/>
+</svg>

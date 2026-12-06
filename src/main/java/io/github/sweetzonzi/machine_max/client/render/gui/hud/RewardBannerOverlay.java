@@ -58,8 +58,13 @@ public final class RewardBannerOverlay {
             case RICOCHET -> "ricochet";
             case BLOCKED -> "blocked";
             case PENETRATED -> "penetrated";
-            case TRACK_ABSORBED -> "track_absorbed";
-        }, partName(hit.subPartId), MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_HIT.translated(), ""));
+            case TRACK_ABSORBED -> "track_hit";
+        }, hit.outcome == HitReward.Outcome.TRACK_ABSORBED ? trackName() : partName(hit.subPartId),
+                MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_HIT.translated(), ""));
+        registerPresentation(SubsystemHitReward.class, reward -> new Presentation("subsystem_hit",
+                subsystemName(reward.subPartId, reward.subsystemIndex), MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_HIT.translated(), ""));
+        registerPresentation(TrackHitReward.class, reward -> new Presentation("track_hit", trackName(),
+                MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_HIT.translated(), ""));
         registerPresentation(RepairReward.class, reward -> new Presentation("repair", partName(reward.subPartId),
                 MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_REPAIR.translated(), ""));
         registerPresentation(ExperienceReward.class, reward -> new Presentation("experience", "",
@@ -72,7 +77,7 @@ public final class RewardBannerOverlay {
                 MMLanguageRegistry.GUI_REWARD_DESTROY.translated(), ""));
         registerPresentation(VehicleDestroyReward.class, reward -> new Presentation("vehicle_destroy", vehicleName(reward.subPartId),
                 MMLanguageRegistry.GUI_REWARD_DESTROY.translated(), ""));
-        registerPresentation(TrackBreakReward.class, reward -> new Presentation("track_break", partName(reward.subPartId),
+        registerPresentation(TrackBreakReward.class, reward -> new Presentation("track_break", trackName(),
                 MMLanguageRegistry.GUI_PANEL_TRACK_BROKEN.translated(), ""));
         registerPresentation(EntityKillReward.class, reward -> {
             var entity = level == null || reward.entityId < 0 ? null : level.getEntity(reward.entityId);
@@ -112,7 +117,7 @@ public final class RewardBannerOverlay {
 
     record Badge(String style, String icon) {}
 
-    /** 图标按结果累计，明细的部件命中跨穿甲档位合成一行；两者都不改变服务端结算。 */
+    /** 图标按结果累计，部件、子系统及履带命中各占一行；两者都不改变服务端结算。 */
     static final class BannerEntries {
         private static final int MAX_ROWS = 6;
         final Map<Badge, Long> badges = new LinkedHashMap<>();
@@ -124,7 +129,9 @@ public final class RewardBannerOverlay {
             badges.merge(badge(presentation), (long) count, RewardBannerOverlay::sum);
             score = sum(score, totalScore);
             Object key = switch (reward) {
-                case HitReward ignored -> HitReward.class;
+                case HitReward hit -> hit.outcome == HitReward.Outcome.TRACK_ABSORBED ? TrackHitReward.class : HitReward.class;
+                case SubsystemHitReward ignored -> SubsystemHitReward.class;
+                case TrackHitReward ignored -> TrackHitReward.class;
                 case RepairReward ignored -> RepairReward.class;
                 case ExperienceReward ignored -> ExperienceReward.class;
                 default -> sequence++;
@@ -245,9 +252,9 @@ public final class RewardBannerOverlay {
             String style = row.presentation.style;
             node.setAttribute("data-reward", style);
             String scopeType = switch (style) {
-                case "hit", "ricochet", "blocked", "penetrated", "track_absorbed", "repair", "connector_detach", "part_destroy" -> "part";
-                case "subsystem_disable" -> "subsystem";
-                case "track_break" -> "track";
+                case "hit", "ricochet", "blocked", "penetrated", "repair", "connector_detach", "part_destroy" -> "part";
+                case "subsystem_hit", "subsystem_disable" -> "subsystem";
+                case "track_hit", "track_break" -> "track";
                 case "vehicle_destroy" -> "vehicle";
                 default -> "other";
             };
@@ -304,7 +311,8 @@ public final class RewardBannerOverlay {
         String file = switch (style) {
             case "ricochet", "repair", "kill" -> style;
             case "blocked" -> "no-penetration";
-            case "track_absorbed" -> "track-absorbed";
+            case "track_hit" -> "track-absorbed";
+            case "subsystem_hit" -> "subsystem-hit";
             case "connector_detach" -> "connector-detach";
             case "subsystem_disable" -> "subsystem-paralyzed";
             case "part_destroy" -> "part-destroyed";
@@ -326,7 +334,7 @@ public final class RewardBannerOverlay {
             case "track_break", "connector_detach" -> 6;
             case "penetrated" -> 4;
             case "repair", "experience" -> 3;
-            case "track_absorbed" -> 2;
+            case "subsystem_hit", "track_hit" -> 2;
             case "blocked", "ricochet" -> 1;
             default -> 0;
         };
@@ -337,6 +345,11 @@ public final class RewardBannerOverlay {
         var part = subPart.getPart();
         return partDisplayName(subPart == part.rootSubPart ? "" : subPart.name, part.getName(),
                 part.getType().getRegistryKey().toLanguageKey(), Language.getInstance()::has).getString();
+    }
+
+    /** 履带由多个成员共同组成，命中与断带的显示目标都不是某一只轮子。 */
+    private static String trackName() {
+        return MMLanguageRegistry.GUI_PANEL_TRACKS.translated().getString();
     }
 
     /**
@@ -356,7 +369,7 @@ public final class RewardBannerOverlay {
     }
 
     /**
-     * 按声明序解析子系统的本地化名字，缺译时只显示通用瘫痪文案或宿主名。
+     * 按声明序解析子系统的本地化名字，缺译时只显示通用战果文案或宿主名。
      *
      * @param subPartId 宿主子零件运行时 ID
      * @param subsystemIndex 子系统声明序号

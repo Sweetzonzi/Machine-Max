@@ -39,6 +39,8 @@ public record RewardType<T extends PlayerReward>(Class<T> rewardClass, StreamCod
         register.register(id("part_destroy"), new RewardType<>(PartDestroyReward.class, PartDestroyReward.STREAM_CODEC));
         register.register(id("vehicle_destroy"), new RewardType<>(VehicleDestroyReward.class, VehicleDestroyReward.STREAM_CODEC));
         register.register(id("track_break"), new RewardType<>(TrackBreakReward.class, TrackBreakReward.STREAM_CODEC));
+        register.register(id("subsystem_hit"), new RewardType<>(SubsystemHitReward.class, SubsystemHitReward.STREAM_CODEC));
+        register.register(id("track_hit"), new RewardType<>(TrackHitReward.class, TrackHitReward.STREAM_CODEC));
     }
 
     /**

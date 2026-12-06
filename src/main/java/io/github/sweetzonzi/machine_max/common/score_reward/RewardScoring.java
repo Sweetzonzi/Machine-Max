@@ -13,6 +13,12 @@ public final class RewardScoring {
         return Math.clamp((long) xp * 10, 0, Integer.MAX_VALUE);
     }
 
+    /**
+     * 部件、子系统和履带的连续命中贡献暂用统一倍率，各自按实际耐久损失计分。
+     *
+     * @param damage 当次实际扣除的非负耐久量，不含溢出伤害
+     * @return 本次命中分数，微小损失或未造成损失时允许为零
+     */
     public static int hit(float damage) {
         return Math.round(damage * 10);
     }

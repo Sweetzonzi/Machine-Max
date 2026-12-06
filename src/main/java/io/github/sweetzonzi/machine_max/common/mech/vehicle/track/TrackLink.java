@@ -21,6 +21,7 @@ import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
 import io.github.sweetzonzi.machine_max.common.score_reward.TrackBreakReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.TrackHitReward;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.util.geometry.BeltPath2D;
 import io.github.sweetzonzi.machine_max.util.geometry.Vec2;
@@ -821,16 +822,20 @@ public class TrackLink {
             if (sectors.isTorn(hit.sector())) continue;
             float sectorMax = sectorMax(snapshot);
             if (!(sectorMax > 0f)) continue;
-            float remaining = TrackSectors.clampRatio(sectors.fill(hit.sector()) - hit.amount() / sectorMax);
+            float before = sectors.fill(hit.sector());
+            float remaining = TrackSectors.clampRatio(before - hit.amount() / sectorMax);
             TrackSectors updated = sectors.withFill(hit.sector(), remaining);
             boolean torn = remaining <= 0f;
             if (torn) updated = updated.withTorn(hit.sector(), true);
             view = snapshot.withSectors(updated);
-            // 同批后续命中仍会扩大断口，但只有从完整带到断带的那笔计分。
-            if (torn && !sectors.isBroken() && hit.player() != null) {
+            // 履带命中按实际材料损失取分；只有从完整带到断带的那笔另奖断带。
+            if (hit.player() != null) {
                 var player = hit.player();
-                int target = player.level() == vehicle.level ? hit.memberId() : PlayerReward.NO_TARGET;
-                RewardManager.report(player, new TrackBreakReward(RewardScoring.trackBreak(), target));
+                RewardManager.report(player, new TrackHitReward(RewardScoring.hit((before - remaining) * sectorMax)));
+                if (torn && !sectors.isBroken()) {
+                    int target = player.level() == vehicle.level ? hit.memberId() : PlayerReward.NO_TARGET;
+                    RewardManager.report(player, new TrackBreakReward(RewardScoring.trackBreak(), target));
+                }
             }
             NeoForge.EVENT_BUS.post(new TrackDamageEvent.Post(this, hit.sector(), hit.amount()));
             opened |= torn;

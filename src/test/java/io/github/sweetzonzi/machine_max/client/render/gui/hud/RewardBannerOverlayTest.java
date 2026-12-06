@@ -2,6 +2,9 @@ package io.github.sweetzonzi.machine_max.client.render.gui.hud;
 
 import io.github.sweetzonzi.machine_max.common.score_reward.EntityKillReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.HitReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.SubsystemHitReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.TrackHitReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.TrackBreakReward;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -27,6 +30,26 @@ class RewardBannerOverlayTest {
         assertEquals("", RewardBannerOverlay.partDisplayName("", "unknown.key", "missing.type", translations::containsKey).getString());
         var subPart = RewardBannerOverlay.partDisplayName("sub_part.k17.left_atgm", "machine_max.k17_hull", "k17.k17_hull", translations::containsKey);
         assertEquals("sub_part.k17.left_atgm", assertInstanceOf(TranslatableContents.class, subPart.getContents()).getKey());
+    }
+
+    @Test
+    void subsystemAndTrackHitsHaveSeparateRowsAndBadges() {
+        var banner = new RewardBannerOverlay.BannerEntries();
+        banner.add(new HitReward(10, HitReward.Outcome.PENETRATED, 1), presentation("penetrated"), 1, 10);
+        banner.add(new SubsystemHitReward(20, 1, 0), presentation("subsystem_hit"), 2, 40);
+        banner.add(new TrackHitReward(30), presentation("track_hit"), 1, 30);
+        banner.add(new SubsystemHitReward(10, 1, 1), presentation("subsystem_hit"), 1, 10);
+        banner.add(new TrackBreakReward(100, 2), presentation("track_break"), 1, 100);
+        assertEquals(4, banner.visibleRows().size());
+        assertEquals(190L, banner.score);
+        var rows = banner.visibleRows();
+        var subsystem = rows.stream().filter(row -> row.presentation().style().equals("subsystem_hit")).findFirst().orElseThrow();
+        assertEquals(3L, subsystem.count());
+        assertEquals(50L, subsystem.score());
+        assertEquals(4, banner.badgesByImpact().size());
+        for (var badge : banner.badgesByImpact()) {
+            assertNotNull(getClass().getResource("/assets/apricityui/apricity" + badge.icon()));
+        }
     }
 
     @Test
