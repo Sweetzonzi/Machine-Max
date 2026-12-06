@@ -19,6 +19,7 @@ import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.decoration.BlockAttachedEntity;
 import net.minecraft.world.entity.player.Player;
@@ -106,12 +107,22 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
             index = 0
     )
     private Vec3 modifyMovePosBeforeEdgeBackoff(Vec3 originalPos, MoverType moverType) {
-        // 获取原版碰撞结果
+        Entity entity = (Entity) (Object) this;
+        // 地面接触只用于本次移动，任何提前返回都不应沿用上次的判定。
+        machine_Max$groundedByPhysicsBody = false;
+        machine_Max$physicsGroundNormal = null;
+        // 远端生物插值服务端位置；掉落物、经验球等非生物仍会在两次同步之间以 SELF 自行移动。
+        // 本地控制实体与服务端不受这个限制，服务端仍校验玩家上报的位移。
+        if (entity.level().isClientSide && !entity.isControlledByLocalInstance()
+                && (entity instanceof LivingEntity || moverType != MoverType.SELF)) {
+            machine_Max$inheritedMovement = Vec3.ZERO;
+            return originalPos;
+        }
+        // 此时原版还未处理方块碰撞；静止阈值不能滤除重力产生的向下位移。
         if (originalPos.lengthSqr() < 1e-6f) {
             machine_Max$inheritedMovement = Vec3.ZERO;
             return originalPos; // 无运动时直接返回
         }
-        Entity entity = (Entity) (Object) this;
         AABB aabb = entity.getBoundingBox();
         // 跳过非必要的检测对象
         if (entity instanceof BlockAttachedEntity
@@ -250,8 +261,12 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
     ) {
         Entity entity = (Entity) (Object) this;
 
-        // === 原版已经判定为地面时，完全交由原逻辑处理 ===
-        if (onGround) {
+        // 接地判定属于本次移动，无论是否覆盖原版结果都在此消费。
+        boolean groundedByPhysicsBody = machine_Max$groundedByPhysicsBody && machine_Max$physicsGroundNormal != null;
+        machine_Max$groundedByPhysicsBody = false;
+        machine_Max$physicsGroundNormal = null;
+        // 不再按控制权过滤：本次扫掠已决定是否解算，远端非生物也需要使用其接地结果。
+        if (onGround || !groundedByPhysicsBody) {
             return;
         }
 
@@ -260,11 +275,6 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
                 || entity instanceof MMVehicleEntity
                 || (entity instanceof Player player && !player.isAffectedByFluids()) // 飞行模式无碰撞
                 || ((IEntityMixin) entity).machine_Max$getControllingSubsystem() != null) {
-            return;
-        }
-
-        // === 本 tick 未记录物理刚体地面接触，直接回退原版 ===
-        if (!this.machine_Max$groundedByPhysicsBody || this.machine_Max$physicsGroundNormal == null) {
             return;
         }
 
@@ -282,10 +292,6 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
 
         // 接触物理地面时，视为安全着地，重置跌落距离
         this.resetFallDistance();
-
-        // === 本 tick 状态用完即清 ===
-        this.machine_Max$groundedByPhysicsBody = false;
-        this.machine_Max$physicsGroundNormal = null;
 
         // 阻止原版逻辑再次覆盖 onGround
         ci.cancel();
