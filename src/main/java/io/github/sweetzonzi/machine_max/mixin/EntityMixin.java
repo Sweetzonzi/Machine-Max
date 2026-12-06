@@ -154,10 +154,11 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
         }
         machine_Max$sweepTestStart.setTranslation(PhysicsHelperKt.toBVector3f(center));
         machine_Max$sweepTestEnd.setTranslation(PhysicsHelperKt.toBVector3f(center.add(delta)));
+        // 地形由原版处理；快照只查部件组，避免当前实体的 PAWN 代理令粗筛恒有候选。
         SparkLevel.getPhysicsLevel(entity.level()).getWorld().getWorldSnapshot().sweepTest(
                 machine_Max$collideTestShape,
                 machine_Max$sweepTestStart,
-                machine_Max$sweepTestEnd, results, 0.05f);
+                machine_Max$sweepTestEnd, CollisionGroups.PHYSICS_BODY, results, 0.05f);
         if (results.isEmpty()) {
             machine_Max$inheritedMovement = Vec3.ZERO;
             return originalPos;// 无碰撞结果时直接返回
@@ -170,9 +171,6 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
 
         for (PhysicsSweepTestResult result : results) {
             PhysicsCollisionObject pco = result.getCollisionObject();
-            int group = pco.getCollisionGroup();
-            if (group != CollisionGroups.PHYSICS_BODY) continue;
-
             if (!(PhysicsBodyExtensionKt.getOwner(pco) instanceof SubPart subPart)) continue;
             if (subPart.part instanceof io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart regular && regular.getAssemblingProgress() <= 0.25f) continue; // 未组装时不检测碰撞
             HitBox hitBox = subPart.getHitBox(result.triangleIndex());

@@ -2,7 +2,6 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.util.SparkMathKt;
-import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.ammo.AmmoBelt;
 import io.github.sweetzonzi.machine_max.common.mech.energy.EnergyGrid;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.CookoffComposition;
@@ -600,7 +599,7 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         if (composition.isEmpty()) return;
 
         // 起爆位置：最近一次有效受击指认的 HitBox 局部形心；无来源回退宿主质心
-        Vector3f origin = getLastDamageOrigin();
+        Vec3 origin = getLastDamageOrigin();
         // 爆点落在自身命中箱内部，该命中箱必须豁免，否则近距离满值穿深会吃掉整发爆炸
         Set<PenetrationKey> ignoredKeys = getCookoffIgnoredKeys();
         // 归属：打坏本架的那一击的 causing entity，殉爆继续算在同一个射手头上

@@ -1,7 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.mech.explosion;
 
-import com.jme3.math.Vector3f;
-
 import java.util.Random;
 
 /**
@@ -36,14 +34,13 @@ public final class BlastRayGenerator {
     }
 
     /**
-     * Fibonacci 球 + 种子抖动，一次性固定方向。
+     * 主线程：用 Fibonacci 球和种子抖动生成射线组，方向固定且各分量在 [-1, 1] 内。
      *
-     * @param origin   起爆点
      * @param seed     起爆种子（双端一致，决定抖动）
      * @param rayCount 射线数
      * @return 射线组，每个射线带自己的 DDA 游标与去重集
      */
-    public static BlastRay[] generate(Vector3f origin, long seed, int rayCount) {
+    public static BlastRay[] generate(long seed, int rayCount) {
         BlastRay[] rays = new BlastRay[rayCount];
         Random rnd = new Random(seed);
         // 黄金角：Fibonacci 球的方位角增量
@@ -66,7 +63,7 @@ public final class BlastRayGenerator {
             float x = (float) Math.cos(theta) * r;
             float z = (float) Math.sin(theta) * r;
 
-            rays[i] = new BlastRay(origin, new Vector3f(x, y, z));
+            rays[i] = new BlastRay(x, y, z);
         }
         return rays;
     }

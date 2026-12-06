@@ -1,6 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.item.prop;
 
-import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionLightParams;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionManager;
@@ -94,7 +93,7 @@ public class ExplosionTestItem extends Item {
         long seed = level.random.nextLong();
 
         ExplosionManager.get(level).detonate(
-                new Vector3f((float) target.x, (float) target.y, (float) target.z),
+                target,
                 params, seed);
 
         player.getCooldowns().addCooldown(this, 20);

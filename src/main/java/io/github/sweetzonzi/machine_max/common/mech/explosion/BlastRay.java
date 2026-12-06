@@ -1,6 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.mech.explosion;
 
-import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.util.mechanic.VoxelCursor;
 
 import java.util.HashSet;
@@ -12,7 +11,8 @@ import java.util.Set;
  * <p>射线维护的是<b>剩余能量比例</b> {@code E_r}（初始 1.0，本征量），只被穿透折减；
  * 强度比 {@code I} 是派生量，由 {@link BlastField} 现算。射线方向在构造后终生不变。</p>
  *
- * <p><b>纯主线程</b>，无并发访问。</p>
+ * <p>爆心和波前距离由 {@link ExplosionInstance} 持有，各射线只保存固定方向和各自的传播状态。
+ * <b>纯主线程</b>，无并发访问。</p>
  */
 public final class BlastRay {
 
@@ -20,12 +20,8 @@ public final class BlastRay {
     private float energy = 1.0f;
 
     // ===== 推进线索 =====
-    /** 当前波前位置（世界坐标） */
-    private float px, py, pz;
     /** 单位方向（构造后不变） */
     private final float dx, dy, dz;
-    /** d_r，已飞行距离 */
-    private float distance;
 
     /** DDA 游标：跨 tick 复用，保存"起始体素是否已判定"等遍历状态 */
     private final VoxelCursor cursor = new VoxelCursor();
@@ -43,17 +39,16 @@ public final class BlastRay {
     private final Set<Object> struck = new HashSet<>();
 
     /**
-     * @param origin 起爆点
-     * @param dir    单位方向（构造后被复制，此后不变）
+     * 主线程：构造一条方向固定的射线。
+     *
+     * @param dx 单位方向的 X 分量，范围为 [-1, 1]
+     * @param dy 单位方向的 Y 分量，范围为 [-1, 1]
+     * @param dz 单位方向的 Z 分量，范围为 [-1, 1]
      */
-    BlastRay(Vector3f origin, Vector3f dir) {
-        this.px = origin.x;
-        this.py = origin.y;
-        this.pz = origin.z;
-        this.dx = dir.x;
-        this.dy = dir.y;
-        this.dz = dir.z;
-        this.distance = 0f;
+    BlastRay(float dx, float dy, float dz) {
+        this.dx = dx;
+        this.dy = dy;
+        this.dz = dz;
     }
 
     // ===== 只读访问 =====
@@ -62,28 +57,12 @@ public final class BlastRay {
         return energy;
     }
 
-    public float distance() {
-        return distance;
-    }
-
     public boolean isAlive() {
         return alive;
     }
 
     public boolean isInteracting() {
         return interacting;
-    }
-
-    public float x() {
-        return px;
-    }
-
-    public float y() {
-        return py;
-    }
-
-    public float z() {
-        return pz;
     }
 
     public float dirX() {
@@ -103,14 +82,6 @@ public final class BlastRay {
     }
 
     // ===== 状态变更（仅由 ExplosionInstance 在推进/结算中调用）=====
-
-    /** 推进波前位置并累加已飞行距离。 */
-    void moveTo(float x, float y, float z, float step) {
-        this.px = x;
-        this.py = y;
-        this.pz = z;
-        this.distance += step;
-    }
 
     /** 终止本射线（被拦下或越界）。 */
     public void kill() {

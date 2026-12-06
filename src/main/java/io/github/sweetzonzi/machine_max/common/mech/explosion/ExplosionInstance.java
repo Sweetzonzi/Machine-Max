@@ -2,12 +2,14 @@ package io.github.sweetzonzi.machine_max.common.mech.explosion;
 
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
+import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.physics.level.WorldSnapshot;
 import com.jme3.bullet.collision.PhysicsCollisionObject;
 import com.jme3.bullet.collision.PhysicsRayTestResult;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Vector3f;
+import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions;
@@ -23,6 +25,7 @@ import io.github.sweetzonzi.machine_max.util.mechanic.DamageUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.KnockbackUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.VoxelHit;
 import io.github.sweetzonzi.machine_max.util.mechanic.VoxelRayWalker;
+import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -70,13 +73,16 @@ public final class ExplosionInstance {
      */
     private static final float BLOCK_REFERENCE_AREA = 1.0f;
 
+    /** 快照射线只对部件和普通实体代理结算，不处理投射物触发体。 */
+    private static final int BLAST_TARGET_GROUPS = CollisionGroups.PHYSICS_BODY | CollisionGroups.PAWN;
+
     // ==================== 标识与年龄 ====================
 
     /** 实例标识 */
     public final UUID id;
 
-    /** 起爆点（副本，不随外部改动） */
-    private final Vector3f origin;
+    /** 不可变的双精度世界坐标。 */
+    private final Vec3 origin;
 
     private final ExplosionParams params;
 
@@ -87,6 +93,7 @@ public final class ExplosionInstance {
     public int tickCount;
 
     /** 全部射线均终止时为 true */
+    @Getter
     private boolean finished;
 
     // ==================== 射线组与推导常量 ====================
@@ -120,8 +127,8 @@ public final class ExplosionInstance {
     private final WorldSnapshot worldSnapshot;
     private final Level level;
 
-    private final Vector3f scratchMin = new Vector3f();
-    private final Vector3f scratchMax = new Vector3f();
+    private final Vec3d rayStart = new Vec3d();
+    private final Vec3d rayEnd = new Vec3d();
     private final Vector3f dirTmp = new Vector3f();
 
     private final List<VoxelHit> blockHits = new ArrayList<>();
@@ -130,22 +137,22 @@ public final class ExplosionInstance {
 
     /**
      * @param level       所在世界
-     * @param origin      起爆点
+     * @param origin      起爆点（双精度世界坐标，单位为方块）
      * @param params      参数集
      * @param source      伤害源
      * @param seed        起爆种子
      * @param ignoredKeys 起爆即视为已穿透的穿透键；{@code null} 或空集表示不豁免任何目标
      */
-    ExplosionInstance(Level level, Vector3f origin, ExplosionParams params, DamageSource source, long seed,
+    ExplosionInstance(Level level, Vec3 origin, ExplosionParams params, DamageSource source, long seed,
                       @Nullable Set<PenetrationKey> ignoredKeys) {
         this.level = level;
-        this.origin = origin.clone();
+        this.origin = origin;
         this.params = params;
         this.source = source;
         this.id = UUID.randomUUID();
         this.rayCount = BlastRayGenerator.adaptiveRayCount(params.nearRadius());
         this.lambda = 1.0f / rayCount;
-        this.rays = BlastRayGenerator.generate(this.origin, seed, rayCount);
+        this.rays = BlastRayGenerator.generate(seed, rayCount);
         this.ignoredKeys = ignoredKeys == null || ignoredKeys.isEmpty() ? Set.of() : Set.copyOf(ignoredKeys);
         if (!this.ignoredKeys.isEmpty()) {
             // 射线集合在此构造完成，一次性预置：此后 consume 里的 markStruck 对这些键恒返回 false
@@ -162,7 +169,7 @@ public final class ExplosionInstance {
         try {
             return SparkLevel.getPhysicsLevel(level).getWorld().getWorldSnapshot();
         } catch (RuntimeException e) {
-            // 物理世界尚未初始化（例如极早期调用）：退化为无快照通道，仅地形与实体生效
+            // 物理世界尚未初始化时只检测地形；载具部件和一般实体代理都依赖快照。
             MachineMax.LOGGER.warn("爆炸实例无法取得物理快照，本发爆炸将跳过刚体通道: {}", e.toString());
             return null;
         }
@@ -170,20 +177,25 @@ public final class ExplosionInstance {
 
     // ==================== 派生读取 ====================
 
-    /** 已推进距离 = tickCount × advancePerStep。 */
+    /**
+     * 主线程：读取推进完毕的波前半径，供诊断。
+     *
+     * @return 波前半径（方块），不超过截断半径
+     */
     public float frontRadius() {
-        return tickCount * params.advancePerStep();
-    }
-
-    public boolean isFinished() {
-        return finished;
+        return (float) Math.min(params.maxRadius(), tickCount * (double) params.advancePerStep());
     }
 
     public ExplosionParams params() {
         return params;
     }
 
-    public Vector3f origin() {
+    /**
+     * 主线程：读取爆心。
+     *
+     * @return 不可变的双精度世界坐标（方块）
+     */
+    public Vec3 origin() {
         return origin;
     }
 
@@ -201,96 +213,94 @@ public final class ExplosionInstance {
     // ==================== 推进期 ====================
 
     /**
-     * 推进一次（一次快照就绪事件 = 一步），并登记命中。
-     * 步长固定为 {@code frontSpeed / 20}。
+     * 主线程：在一次快照就绪事件中推进所有射线，并登记命中。
+     * 所有存活射线共用波前距离，只有最后一步需要裁剪到截断半径。
      */
     void advance() {
         if (finished) return;
+        double step = params.advancePerStep();
+        double startDistance = tickCount * step;
         tickCount++;
-        float step = params.advancePerStep();
+        double endDistance = Math.min(tickCount * step, params.maxRadius());
+        boolean lastStep = endDistance >= params.maxRadius();
+        boolean hasSnapshotCandidates = hasSnapshotCandidates(endDistance);
 
+        boolean anyAlive = false;
         for (BlastRay ray : rays) {
-            if (ray.isAlive()) {
-                stepRay(ray, step);
-            }
+            if (!ray.isAlive()) continue;
+            if (ray.isInteracting()) stepRay(ray, startDistance, endDistance, hasSnapshotCandidates);
+            if (lastStep) ray.kill();
+            anyAlive |= ray.isAlive();
         }
-
-        boolean allDead = true;
-        for (BlastRay ray : rays) {
-            if (ray.isAlive()) {
-                allDead = false;
-                break;
-            }
-        }
-        if (allDead) finished = true;
+        finished = !anyAlive;
     }
 
     /**
-     * 单条射线推进一步：登记本 tick 推进段内的全部命中，顺次消费并决定终止/折减。
+     * 主线程：用本步结束半径构造立方体，对整个爆炸作一次快照判空。
      *
-     * <p>推进距离先裁剪到剩余可用距离 {@code max_radius - d_r}：末段不足一个完整步长时按剩余距离
-     * 结算，先完成地形、刚体与实体的命中检测，到达硬截断半径后才结束射线。剩余距离非正时直接结束；
-     * 末段无命中、或射线已停止交互时也正常结束，避免空段重复推进。</p>
+     * @param endDistance 本步结束时的波前半径（方块）
+     * @return 有快照且无法排除部件或实体代理时返回 true；索引不完整时保留逐射线查询
      */
-    private void stepRay(BlastRay ray, float step) {
-        float remaining = params.maxRadius() - ray.distance();
-        if (remaining <= 0f) {
-            ray.kill();
-            return;
-        }
-        // 裁剪本步有效步长：终点、体素遍历、刚体／实体检测与穿透消耗都使用同一个有效步长
-        float effectiveStep = Math.min(step, remaining);
-        float ox = ray.x(), oy = ray.y(), oz = ray.z();
-        float ex = ox + ray.dirX() * effectiveStep;
-        float ey = oy + ray.dirY() * effectiveStep;
-        float ez = oz + ray.dirZ() * effectiveStep;
+    private boolean hasSnapshotCandidates(double endDistance) {
+        if (worldSnapshot == null) return false;
 
-        ray.moveTo(ex, ey, ez, effectiveStep);
-        if (!ray.isInteracting()) {
-            // 纯推进，无 DDA、无 rayTest；到达硬截断半径时正常结束
-            if (ray.distance() >= params.maxRadius()) {
-                ray.kill();
-            }
-            return;
-        }
+        // 射线的方向分量均在 [-1, 1] 内，且端点与这里使用同一个爆心和推进距离。
+        return !worldSnapshot.canSkip(
+                new AABB(origin.x - endDistance, origin.y - endDistance, origin.z - endDistance,
+                        origin.x + endDistance, origin.y + endDistance, origin.z + endDistance),
+                BLAST_TARGET_GROUPS);
+    }
+
+    /**
+     * 主线程：按爆心与波前距离重建线段，合并地形和快照命中后顺次结算传播。
+     *
+     * @param ray 待推进且仍参与交互的射线
+     * @param startDistance 段起点到爆心的距离（方块）
+     * @param endDistance 段终点到爆心的距离（方块），不超过截断半径
+     * @param hasSnapshotCandidates 本步的快照候选未能排除，仍需查询刚体与实体代理
+     */
+    private void stepRay(BlastRay ray, double startDistance, double endDistance, boolean hasSnapshotCandidates) {
+        rayStart.set(origin.x + ray.dirX() * startDistance,
+                origin.y + ray.dirY() * startDistance, origin.z + ray.dirZ() * startDistance);
+        rayEnd.set(origin.x + ray.dirX() * endDistance,
+                origin.y + ray.dirY() * endDistance, origin.z + ray.dirZ() * endDistance);
 
         hits.clear();
         // ① 地形：3D DDA 逐体素
-        walkVoxels(ray, ox, oy, oz, effectiveStep);
-        // ② 快照刚体：裁剪到本 tick 推进段，每 tick 每射线一次
-        rayTestRigid(ray, ox, oy, oz, ex, ey, ez);
+        walkVoxels(ray, rayStart, rayEnd);
+        // ② 快照刚体：整批判空只跳过物理射线，地形和推进逻辑不受影响。
+        if (hasSnapshotCandidates) rayTestRigid(ray, rayStart, rayEnd);
         if (!hits.isEmpty()) {
             // 两条查询通道合并成同一条按 hitFraction 升序的序列。
             hits.sort(Comparator.comparingDouble(h -> h.fraction));
 
-            float baseDistance = ray.distance() - effectiveStep;
+            double segmentLength = endDistance - startDistance;
             for (Hit hit : hits) {
                 if (!ray.isAlive()) break;
-                consume(ray, hit, baseDistance, effectiveStep);
+                consume(ray, hit, startDistance, segmentLength);
             }
 
             if (ray.isAlive() && ray.energy() < MMServerConfig.explosionInteractionCutoff()) {
                 ray.stopInteracting();
             }
         }
-
-        // 本步已到硬截断半径：结算完成后正常结束，不再有后续推进段
-        if (ray.isAlive() && ray.distance() >= params.maxRadius()) {
-            ray.kill();
-        }
     }
 
-    /** 共享体素遍历器，读取本 tick 推进段内的方块命中。 */
-    private void walkVoxels(BlastRay ray, float ox, float oy, float oz, float step) {
+    /**
+     * 主线程：登记与快照查询共用的线段上的方块命中。
+     *
+     * @param ray 当前射线，提供遍历游标和方向
+     * @param from 线段起点（双精度世界坐标，单位为方块）
+     * @param to 线段终点（双精度世界坐标，单位为方块）
+     */
+    private void walkVoxels(BlastRay ray, Vec3d from, Vec3d to) {
         blockHits.clear();
-        dirTmp.set(ray.dirX(), ray.dirY(), ray.dirZ());
-        scratchMin.set(ox, oy, oz);
-        VoxelRayWalker.walk(level, scratchMin, dirTmp, step, ray.cursor(), blockHits);
+        VoxelRayWalker.walk(level, from, to, ray.cursor(), blockHits);
         for (VoxelHit vh : blockHits) {
-            float frac = vh.hitFraction();
-            float px = ox + ray.dirX() * step * frac;
-            float py = oy + ray.dirY() * step * frac;
-            float pz = oz + ray.dirZ() * step * frac;
+            double frac = vh.hitFraction();
+            double px = from.x + (to.x - from.x) * frac;
+            double py = from.y + (to.y - from.y) * frac;
+            double pz = from.z + (to.z - from.z) * frac;
             // 方块法线取朝爆心方向（-射线方向）；方块不吃冲量，此处仅用于统一累积
             hits.add(Hit.block(frac, vh.pos(), vh.state(),
                     -ray.dirX(), -ray.dirY(), -ray.dirZ(), px, py, pz));
@@ -298,27 +308,29 @@ public final class ExplosionInstance {
     }
 
     /**
-     * 对 [起点, 终点] 段做一次快照 rayTest，按 owner 登记载具部件与普通实体。
+     * 主线程：用双精度端点查询快照，按 owner 登记载具部件与普通实体。
      * 命中箱按 {@link SubPart#findPickableHitBox(int)} 严格映射：条件失效的框与轮胎辅助球体不登记，
      * 射线继续传播——与投射物、玩家拾取同一条判定；{@code SubPart#getHitBox} 的越界回退不参与本路径。
+     *
+     * @param ray 当前推进的射线，用于读取传播方向
+     * @param from 线段起点（双精度世界坐标，单位为方块）
+     * @param to 线段终点（双精度世界坐标，单位为方块）
      */
-    private void rayTestRigid(BlastRay ray, float ox, float oy, float oz, float ex, float ey, float ez) {
+    private void rayTestRigid(BlastRay ray, Vec3d from, Vec3d to) {
         if (worldSnapshot == null) return;
 
-        scratchMin.set(ox, oy, oz);
-        scratchMax.set(ex, ey, ez);
-        rayResults.clear();
-        worldSnapshot.rayTest(scratchMin, scratchMax, rayResults);
+        worldSnapshot.rayTestDp(from, to, rayResults);
 
         float dirX = ray.dirX(), dirY = ray.dirY(), dirZ = ray.dirZ();
         for (PhysicsRayTestResult r : rayResults) {
             PhysicsCollisionObject pco = r.getCollisionObject();
+            if ((pco.getCollisionGroup() & BLAST_TARGET_GROUPS) == 0) continue;
             if (!(pco instanceof PhysicsRigidBody body)) continue;
             Object owner = PhysicsBodyExtensionKt.getOwner(body);
-            float frac = r.getHitFraction();
-            float px = ox + (ex - ox) * frac;
-            float py = oy + (ey - oy) * frac;
-            float pz = oz + (ez - oz) * frac;
+            double frac = r.getHitFraction();
+            double px = from.x + (to.x - from.x) * frac;
+            double py = from.y + (to.y - from.y) * frac;
+            double pz = from.z + (to.z - from.z) * frac;
             if (owner instanceof Entity entity) {
                 if (!entity.isAlive() || entity instanceof MMVehicleEntity) continue;
                 hits.add(Hit.entity(frac, entity, -dirX, -dirY, -dirZ, px, py, pz));
@@ -344,11 +356,16 @@ public final class ExplosionInstance {
     }
 
     /**
-     * 顺次消费一个命中：判定是否拦下本射线，击穿则折减能量，并把原始数据登记进累积表。
+     * 主线程：判断命中是否拦下本射线，击穿则折减能量，并把原始数据登记进累积表。
      * <b>只登记，不施加</b>。
+     *
+     * @param ray 命中目标的活跃射线
+     * @param hit 当前命中
+     * @param startDistance 段起点到爆心的距离（方块）
+     * @param segmentLength 本步沿传播方向的有效推进距离（方块）
      */
-    private void consume(BlastRay ray, Hit hit, float baseDistance, float step) {
-        float d = baseDistance + hit.fraction * step;
+    private void consume(BlastRay ray, Hit hit, double startDistance, double segmentLength) {
+        float d = (float) (startDistance + hit.fraction * segmentLength);
         float e = ray.energy();
         float intensity = BlastField.rayIntensity(e, d, params);
         float aPen = params.basePenetration() * intensity;
@@ -638,9 +655,9 @@ public final class ExplosionInstance {
         /** 能量加权法线累加 */
         float wNx, wNy, wNz;
         /** 能量加权命中点累加 */
-        float wPx, wPy, wPz;
+        double wPx, wPy, wPz;
         /** 权重分母 */
-        float weightSum;
+        double weightSum;
         /** 本键上最大的 A_pen —— 聚合 hurt 的代表穿深 */
         float maxAPen;
         /** 零件侧：本键对应的命中框 */
@@ -658,7 +675,7 @@ public final class ExplosionInstance {
         static final int KIND_ENTITY = 2;
 
         int kind;
-        float fraction;
+        double fraction;
 
         // 方块
         BlockPos pos;
@@ -674,10 +691,10 @@ public final class ExplosionInstance {
 
         // 命中点与朝爆心法线
         float nx, ny, nz;
-        float px, py, pz;
+        double px, py, pz;
 
-        static Hit block(float fraction, BlockPos pos, BlockState state,
-                         float nx, float ny, float nz, float px, float py, float pz) {
+        static Hit block(double fraction, BlockPos pos, BlockState state,
+                         float nx, float ny, float nz, double px, double py, double pz) {
             Hit h = new Hit();
             h.kind = KIND_BLOCK;
             h.fraction = fraction;
@@ -692,8 +709,8 @@ public final class ExplosionInstance {
             return h;
         }
 
-        static Hit rigid(float fraction, SubPart subPart, HitBox hitBox, PenetrationKey key,
-                         float nx, float ny, float nz, float px, float py, float pz) {
+        static Hit rigid(double fraction, SubPart subPart, HitBox hitBox, PenetrationKey key,
+                         float nx, float ny, float nz, double px, double py, double pz) {
             Hit h = new Hit();
             h.kind = KIND_RIGID;
             h.fraction = fraction;
@@ -709,8 +726,8 @@ public final class ExplosionInstance {
             return h;
         }
 
-        static Hit entity(float fraction, Entity entity,
-                          float nx, float ny, float nz, float px, float py, float pz) {
+        static Hit entity(double fraction, Entity entity,
+                          float nx, float ny, float nz, double px, double py, double pz) {
             Hit h = new Hit();
             h.kind = KIND_ENTITY;
             h.fraction = fraction;

@@ -1,6 +1,6 @@
 package io.github.sweetzonzi.machine_max.util.mechanic;
 
-import com.jme3.math.Vector3f;
+import com.simsilica.mathd.Vec3d;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -25,36 +25,25 @@ import java.util.List;
  */
 public final class VoxelRayWalker {
 
-    private static final float EPS = 1e-7f;
-
     private VoxelRayWalker() {
     }
 
     /**
-     * 沿射线推进 {@code distance} 米，按 {@code hitFraction} 升序收集途经的实体方块命中。
+     * 主线程：沿双精度线段遍历体素，按 {@code hitFraction} 升序收集途经的实体方块命中。
      *
      * <p>起点所在体素只在**首次**遍历时判定一次（由游标的 {@code started} 标志控制），
-     * 因此当起点埋在实心方块内部时该方块会参与判定；之后同一体素不会因跨 tick 推进被重复报告。</p>
+     * 因此起点埋在实心方块内部时也会参与判定。跨段命中的去重由调用方负责。</p>
      *
      * @param level    世界（主线程）
-     * @param from     段起点（世界坐标）
-     * @param dir      单位方向（构造后不变）
-     * @param distance 段长度（米）
+     * @param from     段起点（世界坐标，单位为方块）
+     * @param to       段终点（世界坐标，单位为方块）
      * @param cursor   调用方持有的游标，原地推进
      * @param out      结果列表，命中按参数升序追加（不清空）
      */
-    public static void walk(Level level, Vector3f from, Vector3f dir, float distance,
-                            VoxelCursor cursor, List<VoxelHit> out) {
-        if (distance <= 0f) return;
-
-        float dx = dir.x, dy = dir.y, dz = dir.z;
-        float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (len < EPS) return;
-        dx /= len;
-        dy /= len;
-        dz /= len;
-
-        final float ox = from.x, oy = from.y, oz = from.z;
+    public static void walk(Level level, Vec3d from, Vec3d to, VoxelCursor cursor, List<VoxelHit> out) {
+        final double ox = from.x, oy = from.y, oz = from.z;
+        final double dx = to.x - ox, dy = to.y - oy, dz = to.z - oz;
+        if (dx == 0.0 && dy == 0.0 && dz == 0.0) return;
         int ix = (int) Math.floor(ox);
         int iy = (int) Math.floor(oy);
         int iz = (int) Math.floor(oz);
@@ -65,32 +54,19 @@ public final class VoxelRayWalker {
             cursor.voxelY = iy;
             cursor.voxelZ = iz;
             // 起点体素参与判定（起点在实心方块内部时若跳过会导致爆炸从介质里"凭空穿出"）
-            addIfSolid(level, ix, iy, iz, 0f, out);
+            addIfSolid(level, ix, iy, iz, 0.0, out);
         }
 
-        // 步进方向与跨越参数（tMax 相对本段起点，单位米）
-        int stepX = 0, stepY = 0, stepZ = 0;
-        float tDeltaX = Float.POSITIVE_INFINITY, tDeltaY = Float.POSITIVE_INFINITY, tDeltaZ = Float.POSITIVE_INFINITY;
-        float tMaxX = Float.POSITIVE_INFINITY, tMaxY = Float.POSITIVE_INFINITY, tMaxZ = Float.POSITIVE_INFINITY;
-
-        if (dx > EPS || dx < -EPS) {
-            stepX = dx > 0 ? 1 : -1;
-            tDeltaX = Math.abs(1f / dx);
-            tMaxX = ((stepX > 0 ? (ix + 1) : ix) - ox) / dx;
-        }
-        if (dy > EPS || dy < -EPS) {
-            stepY = dy > 0 ? 1 : -1;
-            tDeltaY = Math.abs(1f / dy);
-            tMaxY = ((stepY > 0 ? (iy + 1) : iy) - oy) / dy;
-        }
-        if (dz > EPS || dz < -EPS) {
-            stepZ = dz > 0 ? 1 : -1;
-            tDeltaZ = Math.abs(1f / dz);
-            tMaxZ = ((stepZ > 0 ? (iz + 1) : iz) - oz) / dz;
-        }
+        // 用两端的差值直接计算过界参数，t=0 是段起点，t=1 是段终点，无需归一化方向。
+        int stepX = dx > 0.0 ? 1 : dx < 0.0 ? -1 : 0;
+        int stepY = dy > 0.0 ? 1 : dy < 0.0 ? -1 : 0;
+        int stepZ = dz > 0.0 ? 1 : dz < 0.0 ? -1 : 0;
+        double tMaxX = crossingFraction(ox, dx, ix, stepX);
+        double tMaxY = crossingFraction(oy, dy, iy, stepY);
+        double tMaxZ = crossingFraction(oz, dz, iz, stepZ);
 
         while (true) {
-            float t;
+            double t;
             int axis;
             if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
                 axis = 0;
@@ -102,33 +78,47 @@ public final class VoxelRayWalker {
                 axis = 2;
                 t = tMaxZ;
             }
-            // t 为 +Inf（三轴均无跨越）或超出本段长度时结束
-            if (!(t <= distance)) break;
+            // t 为 +Inf（三轴均无跨越）或超过段终点时结束。
+            if (!(t <= 1.0)) break;
 
             switch (axis) {
                 case 0 -> {
                     ix += stepX;
-                    tMaxX += tDeltaX;
+                    tMaxX = crossingFraction(ox, dx, ix, stepX);
                 }
                 case 1 -> {
                     iy += stepY;
-                    tMaxY += tDeltaY;
+                    tMaxY = crossingFraction(oy, dy, iy, stepY);
                 }
                 default -> {
                     iz += stepZ;
-                    tMaxZ += tDeltaZ;
+                    tMaxZ = crossingFraction(oz, dz, iz, stepZ);
                 }
             }
             cursor.voxelX = ix;
             cursor.voxelY = iy;
             cursor.voxelZ = iz;
             cursor.lastNormalAxis = axis;
-            addIfSolid(level, ix, iy, iz, t / distance, out);
+            addIfSolid(level, ix, iy, iz, t, out);
         }
     }
 
+    /**
+     * 主线程：由体素边界直接计算下一次跨越，避免逐格累加把恰在段终点的边界推到 1 之外。
+     *
+     * @param origin 该轴在段起点的世界坐标（方块）
+     * @param delta 本段沿该轴的位移（方块）
+     * @param voxel 当前体素在该轴的坐标（方块）
+     * @param step 沿该轴的步进符号（-1、0、1）
+     * @return 跨越在线段上的相对位置；该轴无跨越时为正无穷
+     */
+    private static double crossingFraction(double origin, double delta, int voxel, int step) {
+        if (step == 0) return Double.POSITIVE_INFINITY;
+        return ((step > 0 ? voxel + 1.0 : voxel) - origin) / delta;
+    }
+
     /** 判定单个体素是否为"会挡住射线的实体方块"，是则追加一条命中。 */
-    private static void addIfSolid(Level level, int x, int y, int z, float fraction, List<VoxelHit> out) {
+    private static void addIfSolid(Level level, int x, int y, int z, double fraction, List<VoxelHit> out) {
         if (y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight()) return;
         // 只读已加载区块；未加载的区块视作空气，避免遍历触发区块加载
         LevelChunk chunk;

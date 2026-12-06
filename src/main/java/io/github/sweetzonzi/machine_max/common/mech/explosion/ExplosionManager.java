@@ -1,7 +1,10 @@
 package io.github.sweetzonzi.machine_max.common.mech.explosion;
 
+import cn.solarmoon.spark_core.event.PhysicsLevelInitEvent;
 import cn.solarmoon.spark_core.event.PhysicsSnapshotReadyEvent;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
+import cn.solarmoon.spark_core.physics.body.CollisionGroups;
+import cn.solarmoon.spark_core.physics.query.QueryIndexMode;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
@@ -10,6 +13,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -85,17 +89,17 @@ public final class ExplosionManager {
      *
      * <p>仅服务端生效：客户端通过起爆包建立表现条目。</p>
      *
-     * @param origin 起爆点
+     * @param origin 起爆点（双精度世界坐标，单位为方块）
      * @param params 参数集；伤害类型取自 {@link ExplosionParams#damageType()}，
      *               调用方不传 {@code DamageSource}
      * @param seed   起爆种子，双端必须一致
      */
-    public void detonate(Vector3f origin, ExplosionParams params, long seed) {
+    public void detonate(Vec3 origin, ExplosionParams params, long seed) {
         detonate(origin, params, seed, null, null);
     }
 
     /**
-     * 带穿透键豁免的起爆重载。
+     * 主线程：带穿透键豁免的起爆重载。
      *
      * <p>用于起爆点<b>落在自身几何内部</b>的场合（典型是弹药库存子系统的殉爆：爆点取的是被击毁
      * 子系统命中箱的局部形心）。射线自该点出发后第一次命中的就是包含爆点的那个命中箱，命中距离仍在
@@ -109,18 +113,18 @@ public final class ExplosionManager {
      * <p>豁免集合只作用于服务端实例，不进入 {@link ExplosionDetonatePayload}：客户端只据
      * "起爆点 + 种子 + 参数集"建立表现条目，不重建实例，因此协议无需变更。</p>
      *
-     * @param origin      起爆点
+     * @param origin      起爆点（双精度世界坐标，单位为方块）
      * @param params      参数集
      * @param seed        起爆种子，双端必须一致
-     * @param ignoredKeys 起爆即视为已穿透的穿透键；{@code null} 或空集等同于 {@link #detonate(Vector3f, ExplosionParams, long)}
+     * @param ignoredKeys 起爆即视为已穿透的穿透键；{@code null} 或空集等同于 {@link #detonate(Vec3, ExplosionParams, long)}
      */
-    public void detonate(Vector3f origin, ExplosionParams params, long seed,
+    public void detonate(Vec3 origin, ExplosionParams params, long seed,
                          @Nullable Set<PenetrationKey> ignoredKeys) {
         detonate(origin, params, seed, ignoredKeys, null);
     }
 
     /**
-     * 带归属的起爆入口：{@code attacker} 成为本次爆炸伤害的 causing entity。
+     * 主线程：带归属的起爆入口，{@code attacker} 成为本次爆炸伤害的 causing entity。
      *
      * <p>归属只影响服务端的 {@link DamageSource}——实体受伤的记功、仇恨、死亡消息与
      * {@code SubPartDamageEvent} 里的上下文都经它携带；{@link ExplosionDetonatePayload}
@@ -130,13 +134,13 @@ public final class ExplosionManager {
      * 弹药殉爆传<b>导致殉爆的那一击</b>的 causing entity（见
      * {@code AbstractSubsystem#getLastDamageAttacker()}），指令与测试起爆传 {@code null}。</p>
      *
-     * @param origin      起爆点
+     * @param origin      起爆点（双精度世界坐标，单位为方块）
      * @param params      参数集
      * @param seed        起爆种子，双端必须一致
      * @param ignoredKeys 起爆即视为已穿透的穿透键
      * @param attacker    本次爆炸的归属者（causing entity）；{@code null} 表示无归属
      */
-    public void detonate(Vector3f origin, ExplosionParams params, long seed,
+    public void detonate(Vec3 origin, ExplosionParams params, long seed,
                          @Nullable Set<PenetrationKey> ignoredKeys, @Nullable Entity attacker) {
         if (level.isClientSide()) return;
         // 殉爆环路保护：限制每维度同时活跃的实例数
@@ -148,8 +152,10 @@ public final class ExplosionManager {
         // direct entity 保持为 null：爆炸没有"直接载体"，归属全部落在 causing entity 上，
         // 与原版 TNT 以外的爆炸口径一致（DamageSource#getEntity 读的正是 causing entity）
         DamageSource source = level.damageSources().source(params.damageType(), null, attacker);
+        // 只为客户端表现包降为 float，服务端结算保留原始世界坐标。
+        Vector3f visualOrigin = new Vector3f((float) origin.x, (float) origin.y, (float) origin.z);
         PacketDistributor.sendToPlayersInDimension((ServerLevel) level,
-                new ExplosionDetonatePayload(level.dimension(), origin, seed, params));
+                new ExplosionDetonatePayload(level.dimension(), visualOrigin, seed, params));
         active.add(new ExplosionInstance(level, origin, params, source, seed, ignoredKeys));
     }
 
@@ -181,6 +187,18 @@ public final class ExplosionManager {
      */
     public List<BlastFrontVisual> visuals() {
         return Collections.unmodifiableList(visuals);
+    }
+
+    /**
+     * 服务端快照初始化时启用普通实体代理索引，使爆炸能同时对两类候选判空。
+     *
+     * @param event 物理世界初始化事件；客户端没有爆炸结算，不维护该组索引
+     */
+    @SubscribeEvent
+    public static void configureSnapshotIndex(PhysicsLevelInitEvent event) {
+        if (event.getLevel().getMcLevel() instanceof ServerLevel) {
+            event.getLevel().getWorld().getWorldSnapshot().setQueryIndexMode(CollisionGroups.PAWN, QueryIndexMode.ARRAY);
+        }
     }
 
     /**
@@ -218,7 +236,7 @@ public final class ExplosionManager {
         if (!active.isEmpty()) {
             List<ExplosionInstance> snapshot = new ArrayList<>(active);
             for (ExplosionInstance instance : snapshot) {
-                instance.advance();  // 推进期：DDA + 粗筛 + rayTest + 实体 AABB → 登记
+                instance.advance();  // 推进期：地形 DDA，及经批量判空的快照射线
                 instance.settle();   // 结算期与施加：逐去重键一次 hurt
                 instance.execute();  // 执行期：统一摧毁本 tick 标记的方块
                 if (instance.isFinished()) {

@@ -353,7 +353,7 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
             lastDismountRejectReason = "terrain_blocked";
             return false;
         }
-        PhysicsGhostObject ghost = getOrCreateTestGhost(passenger, pose);
+        PhysicsGhostObject ghost = getOrCreateTestGhost(aabb);
         Vec3 center = position.add(0, aabb.getYsize() * 0.5, 0);
         ghost.setPhysicsLocation(PhysicsHelperKt.toBVector3f(center));
         boolean blocked = tolerant ? hasDeeperThan(ghost, PENETRATION_EPSILON)
@@ -362,15 +362,18 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         return !blocked;
     }
 
-    /** 获取常驻于物理快照中的乘客碰撞幽灵体。 */
-    private PhysicsGhostObject getOrCreateTestGhost(LivingEntity passenger, Pose pose) {
+    /**
+     * 按乘客包围盒配置接触查询探针。探针不入世，避免被其他快照查询命中。
+     *
+     * @param aabb 乘客当前姿势的局部包围盒，单位为方块
+     * @return 可复用的探针，调用方在查询前设置其位置
+     */
+    private PhysicsGhostObject getOrCreateTestGhost(AABB aabb) {
         if (testGhost == null) {
             testGhost = new PhysicsGhostObject(new BoxCollisionShape(1, 1, 1));
             testGhost.setCollisionGroup(CollisionGroups.PAWN);
             testGhost.setCollideWithGroups(CollisionGroups.PHYSICS_BODY);
-            getPhysicsLevel().getWorld().getWorldSnapshot().addCollisionObject(testGhost);
         }
-        AABB aabb = passenger.getLocalBoundsForPose(pose);
         testGhost.setCollisionShape(new BoxCollisionShape((float) (aabb.getXsize() * 0.5),
                 (float) (aabb.getYsize() * 0.5), (float) (aabb.getZsize() * 0.5)));
         return testGhost;
@@ -430,16 +433,18 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         return List.copyOf(offsets);
     }
 
+    /**
+     * 移除载具实体并解除与装配体的绑定，释放缓存的下车探针引用。
+     *
+     * @param reason 原版实体移除原因
+     */
     @Override
     public void remove(RemovalReason reason) {
         VehicleCore core = vehicleCore;
         vehicleCore = null;
         if (core != null) core.clearActorEntity(this);
         super.remove(reason);
-        if (testGhost != null) {
-            getPhysicsLevel().getWorld().getWorldSnapshot().removeCollisionObject(testGhost);
-            testGhost = null;
-        }
+        testGhost = null;
     }
 
     /** 将载具代理收到的原版伤害解析为部件命中并交给现有结算。 */

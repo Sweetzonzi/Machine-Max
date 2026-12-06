@@ -1,13 +1,11 @@
 package io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect;
 
-import com.jme3.math.Vector3f;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.CookoffContribution;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionManager;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionParams;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.Vec3;
 
 /**
  * 爆炸战斗部 — 参数化爆炸效果的薄适配（注册名 {@code machine_max:blast}）。
@@ -69,15 +67,16 @@ public record ExplosionWorldEffect(ExplosionParams params, CookoffContribution c
      * 由 {@code CookoffComposition} 生成一份新的普通爆炸参数。
      * <p>
      * <b>调用线程：</b>主线程（{@code detonate} 内含发包与非线程安全的活跃表）。
+     *
+     * @param context 效果上下文，起爆点按原始世界坐标传给服务端
      */
     @Override
     public void apply(EffectContext context) {
         Level level = context.level();
         if (level.isClientSide()) return;
 
-        Vec3 origin = context.origin();
         ExplosionManager.get(level).detonate(
-                new Vector3f((float) origin.x, (float) origin.y, (float) origin.z),
+                context.origin(),
                 params,
                 level.random.nextLong(),
                 context.ignoredPenetrations(),

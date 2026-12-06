@@ -1060,7 +1060,7 @@ public class ProjectileManager {
 
             Vec3 origin = c.origin();
             ExplosionManager.get(level).detonate(
-                    new Vector3f((float) origin.x, (float) origin.y, (float) origin.z),
+                    origin,
                     composition.toExplosionParams(),
                     level.random.nextLong(),
                     null,

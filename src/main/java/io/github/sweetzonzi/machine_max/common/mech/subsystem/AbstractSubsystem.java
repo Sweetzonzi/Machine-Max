@@ -2,11 +2,12 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
+import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bullet.objects.PhysicsRigidBody;
-import com.jme3.math.Transform;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -562,19 +563,20 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
      * <p>
      * <b>调用线程：</b>主线程（子系统 tick 的摧毁边沿）。
      *
-     * @return 世界坐标（新实例）；宿主不可用时为零向量
+     * @return 双精度世界坐标（方块）；宿主不可用时为零向量
      */
-    public Vector3f getLastDamageOrigin() {
+    public Vec3 getLastDamageOrigin() {
         SubPart host = getSubPart();
-        if (host == null) return new Vector3f();
-        Transform hostPose = host.transform;
+        if (host == null) return Vec3.ZERO;
+        var pose = PhysicsBodyExtensionKt.stateOf(host.body);
+        Vec3 center = pose.getAbsoluteLocation();
         HitBox hitBox = getLastHitBox();
-        if (hitBox == null) return hostPose.getTranslation().clone();
+        if (hitBox == null) return center;
         Vector3f localCenter = hitBox.getLocalCenter();
-        Vector3f origin = hostPose.getRotation() == null
-                ? localCenter.clone()
-                : MyQuaternion.rotate(hostPose.getRotation(), localCenter, new Vector3f());
-        return origin.addLocal(hostPose.getTranslation());
+        Quaternion rotation = pose.getTransform().getRotation();
+        Vector3f offset = rotation == null ? localCenter : MyQuaternion.rotate(rotation, localCenter, new Vector3f());
+        // 从同一份刚体快照取旋转和双精度质心，在 double 域加上局部偏移。
+        return center.add(offset.x, offset.y, offset.z);
     }
 
     /**

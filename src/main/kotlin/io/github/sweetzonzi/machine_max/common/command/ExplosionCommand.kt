@@ -1,7 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.command
 
 import cn.solarmoon.spark_core.command.BaseCommand
-import com.jme3.math.Vector3f
 import com.mojang.brigadier.arguments.FloatArgumentType
 import com.mojang.brigadier.context.CommandContext
 import io.github.sweetzonzi.machine_max.MachineMax
@@ -15,6 +14,7 @@ import net.minecraft.commands.Commands
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.level.Level
+import net.minecraft.world.phys.Vec3
 
 /** 本指令的爆炸统一播放的中等起爆特效与散布缩放；具体弹种的起爆粒子由内容包 JSON 的 `particles` / `particle_scale` 决定。 */
 private val COMMAND_DETONATION_PARTICLES =
@@ -81,7 +81,7 @@ class ExplosionCommand : BaseCommand("explosion", 4) {
             MMDamageTypes.BLAST,
             ExplosionLightParams.DEFAULT
         )
-        val origin = Vector3f(player.x.toFloat(), player.y.toFloat() + 1f, player.z.toFloat())
+        val origin = Vec3(player.x, player.y + 1.0, player.z)
         val seed = level.random.nextLong()
         ExplosionManager.get(level).detonate(origin, params, seed)
 

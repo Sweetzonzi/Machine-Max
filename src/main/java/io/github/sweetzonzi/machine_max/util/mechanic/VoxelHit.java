@@ -10,5 +10,5 @@ import net.minecraft.world.level.block.state.BlockState;
  * @param hitFraction 命中点在本次遍历段上的参数（0=段起点，1=段终点）
  * @param state       命中时的方块状态
  */
-public record VoxelHit(BlockPos pos, float hitFraction, BlockState state) {
+public record VoxelHit(BlockPos pos, double hitFraction, BlockState state) {
 }
