@@ -1581,6 +1581,10 @@ public enum MMLanguageRegistry {
             zh_cn, "未知",
             en_us, "Unknown"
     )),
+    GUI_REWARD_DESTROY("gui.machine_max.reward.destroy", ImmutableMap.of(zh_cn, "摧毁", en_us, "Destroyed")),
+    GUI_REWARD_DISABLE("gui.machine_max.reward.disable", ImmutableMap.of(zh_cn, "瘫痪", en_us, "Disabled")),
+    GUI_REWARD_SCOPE_SUBSYSTEM("gui.machine_max.reward.scope.subsystem", ImmutableMap.of(zh_cn, "子系统", en_us, "Subsystem")),
+    GUI_REWARD_SCOPE_VEHICLE("gui.machine_max.reward.scope.vehicle", ImmutableMap.of(zh_cn, "载具", en_us, "Vehicle")),
     // 配置项
     CONFIGURATION_TITLE("machine_max.configuration.title", ImmutableMap.of(
             zh_cn, "Machine Max 配置",

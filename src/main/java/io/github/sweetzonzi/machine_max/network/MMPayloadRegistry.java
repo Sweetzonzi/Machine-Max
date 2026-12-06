@@ -97,7 +97,8 @@ public class MMPayloadRegistry {
         // 25.0.0：储物菜单的打开数据改为行列与子系统定位。
         // 25.0.0：座位以乘员实体 id 同步身份，占用由该 id 派生。
         final PayloadRegistrar sync = event.registrar("sync:25.0.0");
-        final PayloadRegistrar research = event.registrar("research:3.0.0");
+        // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
+        final PayloadRegistrar research = event.registrar("research:4.0.0");
         // 4.0.0 与 sync 同因：蓝图取出 / 收纳的载具数据里也带 TrackLinkData。
         // RegularPartData 新增持久化陈旧度，misc 与 sync 协议组必须同步升级。
         final PayloadRegistrar misc = event.registrar("misc:5.0.0");

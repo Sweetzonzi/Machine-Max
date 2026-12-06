@@ -24,11 +24,21 @@ public record RewardType<T extends PlayerReward>(Class<T> rewardClass, StreamCod
         Objects.requireNonNull(codec);
     }
 
+    /**
+     * 注册内置战果及其下行编码。
+     *
+     * @param register 战果类型同步注册表的注册入口
+     */
     public static void registerBuiltins(RegisterEvent.RegisterHelper<RewardType<?>> register) {
         register.register(id("hit"), new RewardType<>(HitReward.class, HitReward.STREAM_CODEC));
         register.register(id("repair"), new RewardType<>(RepairReward.class, RepairReward.STREAM_CODEC));
         register.register(id("experience"), new RewardType<>(ExperienceReward.class, ExperienceReward.STREAM_CODEC));
         register.register(id("entity_kill"), new RewardType<>(EntityKillReward.class, EntityKillReward.STREAM_CODEC));
+        register.register(id("connector_detach"), new RewardType<>(ConnectorDetachReward.class, ConnectorDetachReward.STREAM_CODEC));
+        register.register(id("subsystem_disable"), new RewardType<>(SubsystemDisableReward.class, SubsystemDisableReward.STREAM_CODEC));
+        register.register(id("part_destroy"), new RewardType<>(PartDestroyReward.class, PartDestroyReward.STREAM_CODEC));
+        register.register(id("vehicle_destroy"), new RewardType<>(VehicleDestroyReward.class, VehicleDestroyReward.STREAM_CODEC));
+        register.register(id("track_break"), new RewardType<>(TrackBreakReward.class, TrackBreakReward.STREAM_CODEC));
     }
 
     /**
@@ -102,6 +112,44 @@ public record RewardType<T extends PlayerReward>(Class<T> rewardClass, StreamCod
         }, buf -> factory.create(buf.readVarInt(), readTarget(buf)));
     }
 
+    /**
+     * 编码数字结构地址；目标缺省时不写序号。
+     *
+     * @param factory 从分数、子零件 ID 和声明序号构造奖励
+     * @param target 提取子零件 ID
+     * @param index 提取声明序号
+     * @param <T> 奖励的具体类型
+     * @return 两种参数均缺省或均存在的结构目标编解码器
+     */
+    static <T extends PlayerReward> StreamCodec<RegistryFriendlyByteBuf, T> indexedTargetCodec(
+            IndexedRewardFactory<T> factory, ToIntFunction<T> target, ToIntFunction<T> index) {
+        return StreamCodec.of((buf, reward) -> {
+            buf.writeVarInt(reward.score());
+            int id = target.applyAsInt(reward);
+            writeTarget(buf, id);
+            if (id >= 0) buf.writeVarInt(index.applyAsInt(reward));
+        }, buf -> {
+            int score = buf.readVarInt();
+            int id = readTarget(buf);
+            if (id < 0) return factory.create(score, PlayerReward.NO_TARGET, PlayerReward.NO_TARGET);
+            int position = buf.readVarInt();
+            if (position < 0) throw new DecoderException("Invalid reward declaration index: " + position);
+            return factory.create(score, id, position);
+        });
+    }
+
+    /**
+     * 校验数字结构地址，拒绝只给其中一项或使用其他负数。
+     *
+     * @param target 子零件 ID
+     * @param index 声明序号
+     */
+    static void checkIndexedTarget(int target, int index) {
+        if (!(target >= 0 && index >= 0) && !(target == PlayerReward.NO_TARGET && index == PlayerReward.NO_TARGET)) {
+            throw new IllegalArgumentException("Reward requires a complete structure address or no target");
+        }
+    }
+
     private static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, path);
     }
@@ -109,5 +157,10 @@ public record RewardType<T extends PlayerReward>(Class<T> rewardClass, StreamCod
     @FunctionalInterface
     interface TargetRewardFactory<T> {
         T create(int score, int target);
+    }
+
+    @FunctionalInterface
+    interface IndexedRewardFactory<T> {
+        T create(int score, int target, int index);
     }
 }

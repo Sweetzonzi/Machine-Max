@@ -20,6 +20,10 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
+import io.github.sweetzonzi.machine_max.common.score_reward.SubsystemDisableReward;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload;
 import jme3utilities.math.MyQuaternion;
@@ -395,6 +399,30 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
         if (getDurability() < before) {
             recordLastDamage(event);
         }
+    }
+
+    /**
+     * 主线程结算一笔未被入口取消或履带吸收的命中，并上报它实际造成的失效。
+     * 主动开关不参与判定；保持原有的命中钩子、耐久钩子顺序与后继 tick 的失效回调时机。
+     *
+     * @param event 当次命中，钩子可修改传播金额或取消向宿主传播
+     * @return 命中钩子之后、耐久钩子之前的伤害金额，供宿主发布原有的 Post 事件
+     */
+    public final float settleHit(SubPartDamageEvent.Pre event) {
+        var player = RewardManager.damagePlayer(event.getCtx());
+        boolean operational = player != null && !isDestroyed() && !shouldDestroy() && !getSubPart().isDestroyed();
+        onHit(event);
+        float entryDamage = event.getDamageAmount();
+        if (!(entryDamage <= 0f)) onHurt(event);
+        // pass_damage=false 会取消向宿主传播，但子系统可能已经被这笔命中打坏。
+        // 逐笔读同一判据，避免用 tick 末「最近受击」误认随后才受击的非关键模块。
+        if (operational && shouldDestroy()) {
+            SubPart host = getSubPart();
+            int index = player.level() == host.level ? host.subsystemIndex(this) : PlayerReward.NO_TARGET;
+            int target = index >= 0 ? host.getId() : PlayerReward.NO_TARGET;
+            RewardManager.report(player, new SubsystemDisableReward(RewardScoring.subsystemDisable(), target, index));
+        }
+        return entryDamage;
     }
 
     /**

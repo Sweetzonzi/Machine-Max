@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" color="#ff9f43">
+  <!-- 履带断开：与履带吸收同一条带子与三个负重轮，上履带断成两段，断口中间打一个叉。根节点的 color 属性是默认色，内联使用时可用 CSS color 覆盖。 -->
+  <path d="M16 15 L14 15 C2 15 2 33 14 33 L34 33 C46 33 46 15 34 15 L32 15" fill="none" stroke="currentColor" stroke-width="4"/>
+  <circle cx="14.500" cy="24" r="3" fill="currentColor"/>
+  <circle cx="24" cy="24" r="3" fill="currentColor"/>
+  <circle cx="33.500" cy="24" r="3" fill="currentColor"/>
+  <path d="M21 12 L27 18 M27 12 L21 18" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>
+</svg>

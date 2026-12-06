@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" color="#ff3b30">
+  <!-- 载具摧毁：坦克剪影 + 交叉。交叉用深色 #1b0f0f 画在车体上，底板需为深色。根节点的 color 属性是默认色，内联使用时可用 CSS color 覆盖。 -->
+  <g fill="currentColor">
+    <path d="M5 30h38l-3-7H12z"/><path d="M16 23l3-7h11l4 7z"/>
+    <rect x="3" y="20.500" width="16" height="3.500"/><rect x="6" y="32" width="36" height="7" rx="3.500"/>
+  </g>
+  <path d="M11 7l26 32M37 7L11 39" stroke="#1b0f0f" stroke-width="4" stroke-linecap="round"/>
+</svg>

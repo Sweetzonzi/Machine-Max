@@ -6,6 +6,7 @@ import com.sighs.apricityui.init.Element;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.score_reward.*;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.network.payload.research.PlayerRewardBatchPayload;
@@ -63,6 +64,16 @@ public final class RewardBannerOverlay {
                 MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_REPAIR.translated(), ""));
         registerPresentation(ExperienceReward.class, reward -> new Presentation("experience", "",
                 MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_EXP.translated(), ""));
+        registerPresentation(ConnectorDetachReward.class, reward -> new Presentation("connector_detach",
+                connectorName(reward.subPartId, reward.connectorIndex), MMLanguageRegistry.GUI_PANEL_TRACK_BROKEN.translated(), ""));
+        registerPresentation(SubsystemDisableReward.class, reward -> new Presentation("subsystem_disable",
+                subsystemName(reward.subPartId, reward.subsystemIndex), MMLanguageRegistry.GUI_REWARD_DISABLE.translated(), ""));
+        registerPresentation(PartDestroyReward.class, reward -> new Presentation("part_destroy", partName(reward.subPartId),
+                MMLanguageRegistry.GUI_REWARD_DESTROY.translated(), ""));
+        registerPresentation(VehicleDestroyReward.class, reward -> new Presentation("vehicle_destroy", vehicleName(reward.subPartId),
+                MMLanguageRegistry.GUI_REWARD_DESTROY.translated(), ""));
+        registerPresentation(TrackBreakReward.class, reward -> new Presentation("track_break", partName(reward.subPartId),
+                MMLanguageRegistry.GUI_PANEL_TRACK_BROKEN.translated(), ""));
         registerPresentation(EntityKillReward.class, reward -> {
             var entity = level == null || reward.entityId < 0 ? null : level.getEntity(reward.entityId);
             Component label = entity == null ? Component.translatable("stat.minecraft.mob_kills")
@@ -233,13 +244,21 @@ public final class RewardBannerOverlay {
             Row row = shown.get(i);
             String style = row.presentation.style;
             node.setAttribute("data-reward", style);
-            boolean part = switch (style) {
-                case "hit", "ricochet", "blocked", "penetrated", "track_absorbed", "repair" -> true;
-                default -> false;
+            String scopeType = switch (style) {
+                case "hit", "ricochet", "blocked", "penetrated", "track_absorbed", "repair", "connector_detach", "part_destroy" -> "part";
+                case "subsystem_disable" -> "subsystem";
+                case "track_break" -> "track";
+                case "vehicle_destroy" -> "vehicle";
+                default -> "other";
             };
-            node.setAttribute("data-scope", part ? "part" : "other");
-            Component scope = part ? MMLanguageRegistry.GUI_PDA_TAG_PART.translated()
-                    : Component.translatable(style.equals("kill") ? "stat.mobsButton" : "stat.generalButton");
+            node.setAttribute("data-scope", scopeType);
+            Component scope = switch (scopeType) {
+                case "part" -> MMLanguageRegistry.GUI_PDA_TAG_PART.translated();
+                case "subsystem" -> MMLanguageRegistry.GUI_REWARD_SCOPE_SUBSYSTEM.translated();
+                case "track" -> MMLanguageRegistry.GUI_PANEL_TRACKS.translated();
+                case "vehicle" -> MMLanguageRegistry.GUI_REWARD_SCOPE_VEHICLE.translated();
+                default -> Component.translatable(style.equals("kill") ? "stat.mobsButton" : "stat.generalButton");
+            };
             node.querySelector(".reward-scope-label").setTextContent(scope.getString());
             node.querySelector(".reward-label").setTextContent(row.presentation.label.getString().strip());
             Element target = node.querySelector(".reward-target");
@@ -286,6 +305,11 @@ public final class RewardBannerOverlay {
             case "ricochet", "repair", "kill" -> style;
             case "blocked" -> "no-penetration";
             case "track_absorbed" -> "track-absorbed";
+            case "connector_detach" -> "connector-detach";
+            case "subsystem_disable" -> "subsystem-paralyzed";
+            case "part_destroy" -> "part-destroyed";
+            case "track_break" -> "track-broken";
+            case "vehicle_destroy" -> "vehicle-destroyed";
             case "experience" -> "exp";
             case "penetrated" -> "penetration";
             default -> "hit";
@@ -296,7 +320,10 @@ public final class RewardBannerOverlay {
 
     private static int impact(String style) {
         return switch (style) {
-            case "kill" -> 5;
+            case "vehicle_destroy" -> 9;
+            case "part_destroy", "kill" -> 8;
+            case "subsystem_disable" -> 7;
+            case "track_break", "connector_detach" -> 6;
             case "penetrated" -> 4;
             case "repair", "experience" -> 3;
             case "track_absorbed" -> 2;
@@ -310,6 +337,53 @@ public final class RewardBannerOverlay {
         var part = subPart.getPart();
         return partDisplayName(subPart == part.rootSubPart ? "" : subPart.name, part.getName(),
                 part.getType().getRegistryKey().toLanguageKey(), Language.getInstance()::has).getString();
+    }
+
+    /**
+     * 按声明序查连接点名称；没有译名或客户端副本时回退到零件名，绝不显示内部键。
+     *
+     * @param subPartId 连接点所属子零件的运行时 ID
+     * @param connectorIndex 连接点的声明序号
+     * @return 本地化的目标名，连零件也无法解析时为空
+     */
+    private static String connectorName(int subPartId, int connectorIndex) {
+        if (subPartId < 0 || level == null || !(ObjectManager.getDestroyableObject(level, subPartId) instanceof SubPart subPart)) {
+            return "";
+        }
+        var connector = subPart.connectorAt(connectorIndex);
+        return connector != null && Language.getInstance().has(connector.getName())
+                ? Component.translatable(connector.getName()).getString() : partName(subPartId);
+    }
+
+    /**
+     * 按声明序解析子系统的本地化名字，缺译时只显示通用瘫痪文案或宿主名。
+     *
+     * @param subPartId 宿主子零件运行时 ID
+     * @param subsystemIndex 子系统声明序号
+     * @return 已翻译的名称；无法解析宿主时为空
+     */
+    private static String subsystemName(int subPartId, int subsystemIndex) {
+        if (subPartId < 0 || level == null || !(ObjectManager.getDestroyableObject(level, subPartId) instanceof SubPart host)) {
+            return "";
+        }
+        var subsystem = host.subsystemAt(subsystemIndex);
+        return subsystem != null && Language.getInstance().has(subsystem.getName())
+                ? Component.translatable(subsystem.getName()).getString() : partName(subPartId);
+    }
+
+    /**
+     * 查找载具当前显示名；快照已移除时不暴露编号，保留通用「载具／摧毁」。
+     *
+     * @param subPartId 代表该载具的子零件运行时 ID
+     * @return 载具显示名，无法解析时为空
+     */
+    private static String vehicleName(int subPartId) {
+        if (subPartId < 0 || level == null || !(ObjectManager.getDestroyableObject(level, subPartId) instanceof SubPart host)
+                || !(host.part.assembly instanceof VehicleCore vehicle)) return "";
+        String name = vehicle.getAssemblyName();
+        if (name == null || name.isBlank() || name.equals("Vehicle")) return "";
+        if (Language.getInstance().has(name)) return Component.translatable(name).getString();
+        return TRANSLATION_KEY.matcher(name).matches() ? "" : name;
     }
 
     /** 旧模板的实例名可能仍用旧命名空间；翻译缺失时回退到定义的键，而不是把键写进横幅。 */

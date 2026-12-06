@@ -1,6 +1,8 @@
 package io.github.sweetzonzi.machine_max.common.score_reward;
 
+import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.network.payload.research.PlayerRewardBatchPayload;
 import net.minecraft.server.MinecraftServer;
@@ -11,6 +13,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -27,6 +30,18 @@ public final class RewardManager {
     private Map<UUID, Pending> pending = new LinkedHashMap<>();
 
     private RewardManager() {}
+
+    /**
+     * 从一次命中提取战斗归属，不读玩家世界或在线状态；可在入队线程调用。
+     *
+     * @param ctx 当次命中的上下文
+     * @return 伤害源的责任玩家；碰撞或没有可归因的玩家时为 {@code null}
+     */
+    @Nullable
+    public static ServerPlayer damagePlayer(BFDamageContext ctx) {
+        return ctx.source().getEntity() instanceof ServerPlayer player
+                && !Boolean.TRUE.equals(ctx.extensions().get(MMDamageExtensions.COLLISION_IMPACT)) ? player : null;
+    }
 
     /**
      * 在服务端主线程上报一笔已确认的战果，先入账，再合并本 tick 的个人播报。

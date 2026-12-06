@@ -40,6 +40,10 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.TurretDriverSubsystem;
+import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
+import io.github.sweetzonzi.machine_max.common.score_reward.VehicleDestroyReward;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.ConnectorAttachPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.ConnectorDetachPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartRemovePayload;
@@ -1966,6 +1970,31 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     @Override
     public void onPartDamage(AbstractPart<?> part, float damage) {
         this.applyVehicleDamage(damage);
+    }
+
+    /**
+     * 按原有批次总量扣车体 HP，同时保留第一笔跨零的命中作为唯一责任来源。
+     * 分裂、结构上限重算、无上下文伤害与其他写 HP 的路径不使用本入口。
+     *
+     * @param part 通告此批命中的部件
+     * @param hits 本批按结算顺序排列的命中，每笔含折算后的车体伤害
+     */
+    @Override
+    public void onPartDamage(AbstractPart<?> part, List<SubPartHitDamage> hits) {
+        if (level.isClientSide() || isRemoved || isDestroyed()) return;
+        float oldHp = getHp();
+        float total = 0f;
+        SubPartHitDamage fatalHit = null;
+        for (SubPartHitDamage hit : hits) {
+            total += hit.vehicleDamage();
+            if (fatalHit == null && oldHp > 0f && total >= oldHp) fatalHit = hit;
+        }
+        if (total > 0f) onPartDamage(part, total);
+        if (fatalHit == null || getHp() > 0f) return;
+        var player = RewardManager.damagePlayer(fatalHit.ctx());
+        if (player == null) return;
+        int target = player.level() == level ? fatalHit.part().rootSubPart.getId() : PlayerReward.NO_TARGET;
+        RewardManager.report(player, new VehicleDestroyReward(RewardScoring.vehicleDestroy(), target));
     }
 
     @Override

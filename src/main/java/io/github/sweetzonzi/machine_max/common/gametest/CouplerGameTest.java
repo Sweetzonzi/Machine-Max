@@ -1,6 +1,10 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.util.PPhase;
+import cn.solarmoon.spark_core.util.SparkMathKt;
+import com.mojang.authlib.GameProfile;
+import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
+import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
@@ -13,14 +17,26 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractCo
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.SimpleConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.connector.ConnectorDetachEvent;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.InteractBox;
+import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
+import io.github.sweetzonzi.machine_max.util.MMMath;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -84,6 +100,75 @@ public final class CouplerGameTest {
             helper.succeed();
         } finally {
             vehicle.onRemoveFromLevel();
+        }
+    }
+
+    /**
+     * 枪击解扣但未分裂时应发放研发点；取消解扣或走手拆入口时则不计分。
+     *
+     * @param helper 真服务端夹具与断言入口
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
+    public static void impactDetachCreditsPlayerWithoutSplitting(GameTestHelper helper) {
+        Fixture fixture = Fixture.create(helper);
+        var vehicle = fixture.vehicle();
+        var lock = fixture.activeLock();
+        var passive = fixture.passiveLock();
+        var host = lock.getSubPart();
+        var level = helper.getLevel();
+        var players = level.getServer().getPlayerList();
+        var cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), "detach-test"), false);
+        var player = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
+        var connection = new Connection(PacketFlow.SERVERBOUND);
+        var channel = new EmbeddedChannel(connection);
+        NetworkRegistry.configureMockConnection(connection);
+        // 关掉耐久伤害与普通命中得分，让余额变化只来自结构冲击。
+        Consumer<SubPartDamageEvent.Pre> cancelDamage = event -> {
+            if (event.getSubPart() == host) event.setCanceled(true);
+        };
+        NeoForge.EVENT_BUS.addListener(cancelDamage);
+        try {
+            players.placeNewPlayer(connection, player, cookie);
+            var blueprint = player.getData(MMAttachments.getBLUEPRINT());
+            int initial = blueprint.getFreeResearchPoint();
+            helper.assertTrue(vehicle.attachConnector(lock, passive, null), "锁扣边应能建立");
+            // 给锁扣留 1 点完整性，从锁扣处施加冲击，避免把另一条完好的门轴边也打断。
+            lock.changeIntegrity(1f - lock.getIntegrity());
+            var point = MMMath.relPointWorldPos(lock.offsetFromMassCenter.getTranslation(), host.body);
+            var ctx = BFDamageContext.builder().source(level.damageSources().playerAttack(player))
+                    .baseDamage(8f).hitVelocity(new Vec3(0, 0, 1)).hitNormal(new Vec3(0, 0, -1))
+                    .hitPoint(SparkMathKt.toVec3(point)).build();
+            Consumer<ConnectorDetachEvent.Pre> veto = event -> {
+                if (event.getAdvancedConnector() == lock) event.setCanceled(true);
+            };
+            NeoForge.EVENT_BUS.addListener(veto);
+            try {
+                BFDamageApi.hurt(host, ctx);
+                host.postTick();
+            } finally {
+                NeoForge.EVENT_BUS.unregister(veto);
+            }
+            helper.assertTrue(lock.hasPart() && lock.getIntegrity() == 0f, "否决只阻止解扣，不阻止完整性受损");
+            helper.assertTrue(blueprint.getFreeResearchPoint() == initial, "被否决的解扣不应计分");
+
+            BFDamageApi.hurt(host, ctx);
+            host.postTick();
+            helper.assertTrue(!lock.hasPart() && !passive.hasPart(), "同样的冲击在无否决时应解除锁扣配对");
+            helper.assertTrue(fixture.hullHinge().getAttachedConnector() == fixture.doorHinge()
+                            && fixture.door().assembly == vehicle,
+                    "门轴仍连接，两件应留在同一载具");
+            int afterImpact = initial + RewardScoring.connectorDetach() / RewardScoring.SCORE_PER_RP;
+            helper.assertTrue(blueprint.getFreeResearchPoint() == afterImpact, "只断开锁扣也应发放研发点");
+
+            helper.assertTrue(vehicle.attachConnector(lock, passive, null), "锁扣边应能重新建立");
+            vehicle.detachConnector(lock);
+            helper.assertTrue(!lock.hasPart() && blueprint.getFreeResearchPoint() == afterImpact, "手拆不应计分");
+            helper.succeed();
+        } finally {
+            NeoForge.EVENT_BUS.unregister(cancelDamage);
+            vehicle.onRemoveFromLevel();
+            if (players.getPlayer(player.getUUID()) == player) players.remove(player);
+            channel.finishAndReleaseAll();
         }
     }
 

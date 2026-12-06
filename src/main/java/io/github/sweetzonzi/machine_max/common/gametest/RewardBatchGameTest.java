@@ -1,13 +1,35 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import com.mojang.authlib.GameProfile;
+import com.jme3.math.Vector3f;
+import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
+import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ModularSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractModuleAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPartHitDamage;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HitBoxAttr;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
+import io.github.sweetzonzi.machine_max.common.score_reward.ConnectorDetachReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.EntityKillReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.HitReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.PartDestroyReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardBatchEntry;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
+import io.github.sweetzonzi.machine_max.common.score_reward.SubsystemDisableReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.TrackBreakReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.VehicleDestroyReward;
+import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.network.payload.research.PlayerRewardBatchPayload;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -17,10 +39,12 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -31,6 +55,7 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
 import java.util.UUID;
 
@@ -62,6 +87,214 @@ public final class RewardBatchGameTest {
         var balanceOnly = new PlayerRewardBatchPayload(OptionalInt.of(0), List.of());
         helper.assertTrue(balanceOnly.equals(roundTrip(helper, balanceOnly)), "仅余额的包也应可往返");
         helper.succeed();
+    }
+
+    /**
+     * 验证连接点数字地址可以与其他战果混批，缺省地址不消耗后续条目的字节。
+     *
+     * @param helper 提供真实注册表和断言
+     */
+    @GameTest(template = "part_foundation", batch = "mmRewardBatch")
+    public static void connectorDetachAddressRoundTrips(GameTestHelper helper) {
+        int score = RewardScoring.connectorDetach();
+        var known = new ConnectorDetachReward(score, 418, 3);
+        var unknown = new ConnectorDetachReward(score, PlayerReward.NO_TARGET, PlayerReward.NO_TARGET);
+        var kill = new EntityKillReward(10, 16);
+        var batch = new PlayerRewardBatchPayload(OptionalInt.empty(), List.of(
+                new RewardBatchEntry(known, 1, score), new RewardBatchEntry(unknown, 1, score),
+                new RewardBatchEntry(kill, 1, kill.score())));
+        var entries = roundTrip(helper, batch).entries();
+        helper.assertTrue(entries.get(0).reward() instanceof ConnectorDetachReward detach
+                        && detach.subPartId == known.subPartId && detach.connectorIndex == known.connectorIndex
+                        && detach.score() == score && entries.get(0).totalScore() == score,
+                "连接断开条目应保留所属子零件 ID、声明序号和得分");
+        helper.assertTrue(entries.get(1).reward() instanceof ConnectorDetachReward detach
+                        && detach.subPartId == PlayerReward.NO_TARGET && detach.connectorIndex == PlayerReward.NO_TARGET,
+                "查不到目标时应保留通用断开战果");
+        helper.assertTrue(entries.get(2).reward() instanceof EntityKillReward decoded && decoded.entityId == kill.entityId,
+                "缺省目标不得影响后续条目");
+        helper.succeed();
+    }
+
+    /**
+     * 子系统保留声明序号，部件、整车、断带各自保留数字目标，能同包解码。
+     *
+     * @param helper 真服务端注册表与断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmRewardBatch")
+    public static void remainingBattleRewardsRoundTrip(GameTestHelper helper) {
+        var entries = List.of(
+                new RewardBatchEntry(new SubsystemDisableReward(100, 300, 4), 1, 100),
+                new RewardBatchEntry(new PartDestroyReward(150, 301), 1, 150),
+                new RewardBatchEntry(new VehicleDestroyReward(500, 302), 1, 500),
+                new RewardBatchEntry(new TrackBreakReward(100, 303), 1, 100));
+        var decoded = roundTrip(helper, new PlayerRewardBatchPayload(OptionalInt.empty(), entries)).entries();
+        helper.assertTrue(decoded.get(0).reward() instanceof SubsystemDisableReward subsystem
+                && subsystem.subPartId == 300 && subsystem.subsystemIndex == 4, "瘫痪保留宿主和声明序");
+        helper.assertTrue(decoded.get(1).reward() instanceof PartDestroyReward part && part.subPartId == 301, "部件保留根地址");
+        helper.assertTrue(decoded.get(2).reward() instanceof VehicleDestroyReward vehicle && vehicle.subPartId == 302, "整车保留代表地址");
+        helper.assertTrue(decoded.get(3).reward() instanceof TrackBreakReward track && track.subPartId == 303, "断带保留受击成员地址");
+        helper.succeed();
+    }
+
+    /**
+     * 关键模块与非关键模块在同一批内分别被两人击中，瘫痪归前者；修复后仍可重新瘫痪。
+     *
+     * @param helper 真服务端夹具与断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmRewardBatch")
+    public static void subsystemDisableCreditsCriticalHit(GameTestHelper helper) {
+        var type = PartDefinitions.regular(false).get(ResourceLocation.parse("machine_max:santana_hull"));
+        var part = PartFactory.createRegular(type, type.getVariants().keySet().iterator().next(), helper.getLevel());
+        var host = part.rootSubPart;
+        var definition = ResourceLocation.parse("machine_max:gametest_critical_reward");
+        MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.put(definition, new BasicSubsystemStaticAttr(
+                new BasicSubsystemStaticAttr.BasicAttr(20f, false, false, true), BasicSubsystemStaticAttr.BasicSoundAttr.DEFAULT));
+        try (var first = new RewardTestPlayer(helper); var second = new RewardTestPlayer(helper)) {
+            var subsystem = new ModularSubsystem(host, "reward_probe", new BasicSubsystemDynamicAttr(definition)) {
+                @Override
+                protected Map<String, ? extends AbstractModuleAttr> defineModules() {
+                    return Map.of("critical", new AbstractModuleAttr(1f, true) {},
+                            "auxiliary", new AbstractModuleAttr(1f, false) {});
+                }
+            };
+            subsystem.setActive(false);
+            int oldFirst = first.rp(), oldSecond = second.rp(), gain = RewardScoring.subsystemDisable() / RewardScoring.SCORE_PER_RP;
+            for (int pass = 1; pass <= 2; pass++) {
+                strikeModule(subsystem, "critical", first);
+                strikeModule(subsystem, "auxiliary", second);
+                subsystem.onTick();
+                helper.assertTrue(subsystem.isDestroyed() && first.rp() == oldFirst + gain * pass && second.rp() == oldSecond,
+                        "只有打坏关键模块者得分，不依赖主动开关或最后受击记录");
+                subsystem.routeRepair("critical", 10f);
+                subsystem.routeRepair("auxiliary", 10f);
+                subsystem.onTick();
+                helper.assertFalse(subsystem.isDestroyed(), "修复后瘫痪状态应恢复");
+            }
+            helper.succeed();
+        } finally {
+            MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.remove(definition);
+            part.discardUnattached();
+        }
+    }
+
+    /**
+     * 朝测试子系统的指定模块施加恰好耗尽该模块的伤害。
+     *
+     * @param subsystem 待测子系统
+     * @param name 模块名
+     * @param attacker 责任玩家
+     */
+    private static void strikeModule(ModularSubsystem subsystem, String name, RewardTestPlayer attacker) {
+        var host = subsystem.getSubPart();
+        var box = new HitBox(host, new HitBoxAttr("reward_probe", "box", "", name,
+                MaterialAttr.DEFAULT_ID, 0f, "true", false, null), "reward_probe", new Vector3f());
+        var ctx = attacker.hit();
+        ctx.extensions().set(MMDamageExtensions.HIT_BOX, box);
+        subsystem.settleHit(new SubPartDamageEvent.Pre(host, ctx, 10f));
+    }
+
+    /**
+     * 第一块子零件被毁不奖整件，最后一块归实际打过线的人；同批后续伤害不得领摧毁奖。
+     *
+     * @param helper 真服务端夹具与断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmRewardBatch")
+    public static void partDestroyCreditsLastSubPartHit(GameTestHelper helper) {
+        var type = PartDefinitions.regular(false).get(ResourceLocation.parse("type59:type59_hull"));
+        var variant = type.getVariants().entrySet().stream().filter(e -> e.getValue().subParts.size() > 1)
+                .map(Map.Entry::getKey).sorted().findFirst().orElseThrow();
+        var part = PartFactory.createRegular(type, variant, helper.getLevel());
+        try (var first = new RewardTestPlayer(helper); var second = new RewardTestPlayer(helper)) {
+            var root = part.rootSubPart;
+            var child = part.subParts.values().stream().filter(sub -> sub != root).findFirst().orElseThrow();
+            part.subParts.values().stream().filter(sub -> sub != root && sub != child).forEach(sub -> sub.setDestroyed());
+            var a = helper.getLevel().damageSources().playerAttack(first.player);
+            var b = helper.getLevel().damageSources().playerAttack(second.player);
+            int oldFirst = first.rp(), oldSecond = second.rp();
+            child.setDurability(1f);
+            child.hurt(a, 1f);
+            child.postTick();
+            helper.assertTrue(child.isDestroyed() && !part.isDestroyed() && first.rp() == oldFirst + 1,
+                    "第一块子零件归零只赚普通命中分");
+
+            root.setDurability(2f);
+            root.hurt(a, 1f);
+            root.hurt(b, 1f);
+            root.hurt(a, 1f);
+            root.postTick();
+            int partRp = RewardScoring.partDestroy() / RewardScoring.SCORE_PER_RP;
+            helper.assertTrue(part.isDestroyed() && first.rp() == oldFirst + 2 && second.rp() == oldSecond + 1 + partRp,
+                    "同批最后一块子零件归零归中间那击，后续命中不得拿到摧毁奖励");
+            helper.succeed();
+        } finally {
+            part.discardUnattached();
+        }
+    }
+
+    /**
+     * 同一伤害批次内，断带和整车摧毁分别归第一个真正跨阈值的玩家。
+     *
+     * @param helper 真服务端夹具与断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmRewardBatch")
+    public static void trackAndVehicleCreditThresholdHits(GameTestHelper helper) {
+        var data = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("type59:type59"));
+        var vehicle = new VehicleCore(helper.getLevel(), data, PartRestoreMode.FULL_STATE);
+        try (var first = new RewardTestPlayer(helper); var second = new RewardTestPlayer(helper)) {
+            var track = vehicle.getTrackLinks().getFirst();
+            helper.assertTrue(track.isBuilt() && !track.isBroken(), "夹具必须有完整履带");
+            int oldFirst = first.rp(), oldSecond = second.rp();
+            track.damage(0, 1e6f, track.members().get(0).getId(), first.player);
+            track.damage(1, 1e6f, track.members().get(1).getId(), second.player);
+            track.serverTick();
+            int trackRp = RewardScoring.trackBreak() / RewardScoring.SCORE_PER_RP;
+            helper.assertTrue(track.isBroken() && first.rp() == oldFirst + trackRp && second.rp() == oldSecond,
+                    "同批的第二个断口不产生另一次断带战果");
+
+            var part = track.members().getFirst().part;
+            vehicle.setHp(10f);
+            vehicle.onPartDamage(part, List.of(new SubPartHitDamage(6, 6, first.hit(), part),
+                    new SubPartHitDamage(5, 5, second.hit(), part), new SubPartHitDamage(2, 2, first.hit(), part)));
+            int vehicleRp = RewardScoring.vehicleDestroy() / RewardScoring.SCORE_PER_RP;
+            helper.assertTrue(vehicle.getHp() == 0f && first.rp() == oldFirst + trackRp && second.rp() == oldSecond + vehicleRp,
+                    "车体 HP 归零归第二笔，不归批次首尾的攻击者");
+            helper.succeed();
+        } finally {
+            vehicle.onRemoveFromLevel();
+        }
+    }
+
+    /** 绑定真实服务器玩家表，便于观察奖励入账；不启动外部客户端。 */
+    private static final class RewardTestPlayer implements AutoCloseable {
+        final ServerPlayer player;
+        final EmbeddedChannel channel;
+
+        RewardTestPlayer(GameTestHelper helper) {
+            var level = helper.getLevel();
+            UUID id = UUID.randomUUID();
+            var cookie = CommonListenerCookie.createInitial(new GameProfile(id, "reward-" + id.toString().substring(0, 8)), false);
+            player = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
+            var connection = new Connection(PacketFlow.SERVERBOUND);
+            channel = new EmbeddedChannel(connection);
+            NetworkRegistry.configureMockConnection(connection);
+            level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        }
+
+        int rp() {
+            return player.getData(MMAttachments.getBLUEPRINT()).getFreeResearchPoint();
+        }
+
+        BFDamageContext hit() {
+            return BFDamageContext.builder().source(player.level().damageSources().playerAttack(player))
+                    .baseDamage(10f).hitPoint(Vec3.ZERO).build();
+        }
+
+        @Override
+        public void close() {
+            player.serverLevel().getServer().getPlayerList().remove(player);
+            channel.finishAndReleaseAll();
+        }
     }
 
     /** 已取消及正常的死亡事件均为责任玩家各结算一次。 */

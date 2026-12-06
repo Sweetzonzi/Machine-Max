@@ -17,11 +17,16 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.fitting.FittingType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.fitting.TrackType;
 import io.github.sweetzonzi.machine_max.common.registry.MMDataComponents;
 import io.github.sweetzonzi.machine_max.common.registry.MMItems;
+import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
+import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
+import io.github.sweetzonzi.machine_max.common.score_reward.TrackBreakReward;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.util.geometry.BeltPath2D;
 import io.github.sweetzonzi.machine_max.util.geometry.Vec2;
 import jme3utilities.math.MyQuaternion;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
@@ -775,13 +780,25 @@ public class TrackLink {
      * @param amount 现有管线算出的最终伤害（装甲修正之后）
      */
     public void damage(int sector, float amount) {
+        damage(sector, amount, PlayerReward.NO_TARGET, null);
+    }
+
+    /**
+     * 命中线程：将带有责任玩家和结构地址的履带伤害入队，不保留整份伤害上下文。
+     *
+     * @param sector 入队时命中的扇区索引
+     * @param amount 装甲修正后的最终伤害
+     * @param memberId 入队时命中的成员子零件 ID，缺失时为 {@link PlayerReward#NO_TARGET}
+     * @param player 可确认的责任玩家，无归因时为 {@code null}
+     */
+    public void damage(int sector, float amount, int memberId, @Nullable ServerPlayer player) {
         if (disposed || !(amount > 0f)) return;
         SectorView snapshot = view;
         TrackSectors sectors = snapshot.sectors();
         if (!sectors.isBuilt() || sectors.isBroken()) return;
         int index = Math.clamp(sector, 0, sectors.size() - 1);
         if (NeoForge.EVENT_BUS.post(new TrackDamageEvent.Pre(this, index, amount)).isCanceled()) return;
-        pendingHits.add(new TrackHit(index, amount));
+        pendingHits.add(new TrackHit(index, amount, memberId, player));
     }
 
     /**
@@ -809,6 +826,12 @@ public class TrackLink {
             boolean torn = remaining <= 0f;
             if (torn) updated = updated.withTorn(hit.sector(), true);
             view = snapshot.withSectors(updated);
+            // 同批后续命中仍会扩大断口，但只有从完整带到断带的那笔计分。
+            if (torn && !sectors.isBroken() && hit.player() != null) {
+                var player = hit.player();
+                int target = player.level() == vehicle.level ? hit.memberId() : PlayerReward.NO_TARGET;
+                RewardManager.report(player, new TrackBreakReward(RewardScoring.trackBreak(), target));
+            }
             NeoForge.EVENT_BUS.post(new TrackDamageEvent.Post(this, hit.sector(), hit.amount()));
             opened |= torn;
         }
@@ -1455,8 +1478,15 @@ public class TrackLink {
     private record TensionPair(SubPart a, SubPart b, float rest) {
     }
 
-    /** 一笔待结算的命中：入队时的扇区索引与最终伤害。 */
-    private record TrackHit(int sector, float amount) {
+    /**
+     * 一笔待结算的履带命中。
+     *
+     * @param sector 入队时的扇区索引
+     * @param amount 已结算的最终伤害
+     * @param memberId 入队时命中的成员子零件 ID
+     * @param player 可确认的责任玩家，允许为空
+     */
+    private record TrackHit(int sector, float amount, int memberId, @Nullable ServerPlayer player) {
     }
 
     /**

@@ -25,7 +25,9 @@ import io.github.sweetzonzi.machine_max.common.mech.DestroyableRigidObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.EnergyGrid;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
+import io.github.sweetzonzi.machine_max.common.score_reward.ConnectorDetachReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.HitReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.PartDestroyReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
@@ -1185,7 +1187,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         ArmorSpall.judge(this, ctx);
         if (trackAbsorbed) {
             // 伤害落到「命中那一刻该成员压着的那一块材料扇区」，与装甲两步用同一条派生规则
-            track.damage(track.sectorOf(this), amount);
+            track.damage(track.sectorOf(this), amount, getId(), RewardManager.damagePlayer(ctx));
             return true;
         }
         // 命中音效与火花的表现在主线程结算阶段随命中记录一并发出，本方法不直接播表现
@@ -1415,6 +1417,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         if (level.isClientSide() || accumulatedHits.isEmpty()) return;
         float remaining = Math.max(0f, getDurability()); // 本批开始前读取一次，批内沿用该值
         float drained = 0f;                              // 本批此前已结算的量（取自子系统事件的最终金额）
+        BFDamageContext fatalHit = null;
         List<SubPartHitDamage> hits = new ArrayList<>();
         // 表现条目按命中点收集，上限是单包能装的条数：霰弹与殉爆会在同一批里落下很多个命中点，
         // 超出部分直接不再收集，以免写出客户端拒收的包（见 SubPartHitEffectPayload.MAX_ENTRIES）
@@ -1439,19 +1442,15 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                 reportSettledHit(event, 0f);
                 continue;
             }
-            // 命中钩子：与金额无关，未击穿、被伤害修正抹平与碰撞冲击同样到达这里；
-            // 排在 onHurt 之前，对它做的修改对随后的 onHurt 可见（见 AbstractSubsystem#onHit）
+            float entryDamage;
             if (hitBox != null && hitBox.getSubsystem() != null) {
-                hitBox.getSubsystem().onHit(event);
+                entryDamage = hitBox.getSubsystem().settleHit(event);
+            } else {
+                entryDamage = event.getDamageAmount();
             }
-            float entryDamage = event.getDamageAmount();
             if (entryDamage <= 0f) {
                 if (!event.isCanceled()) reportSettledHit(event, 0f);
                 continue;
-            }
-            // 事件随记录带到主线程，直接交给命中判定所属的子系统，不经事件总线
-            if (hitBox != null && hitBox.getSubsystem() != null) {
-                hitBox.getSubsystem().onHurt(event);
             }
             if (event.isCanceled()) continue; // 被子系统取消的命中不产生记录，也不扣耐久
             // 广播事件：金额与上下文沿用入队原值，供第三方记账
@@ -1465,6 +1464,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             if (effective <= 0f) continue;
             float vehicleDamage = part.assemblyDamage(effective, leftBefore, isDestroyed());
             drained += effective;
+            if (leftBefore > 0f && drained >= remaining) fatalHit = ctx;
             if (vehicleDamage > 0f) {
                 hits.add(new SubPartHitDamage(effective, vehicleDamage, ctx, part));
             }
@@ -1486,6 +1486,11 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         if (!effects.isEmpty() && level instanceof ServerLevel serverLevel) {
             SubPartHitEffectPayload.broadcast(serverLevel, getPresentationPosition(), getId(), effects);
         }
+        // 在基类的判毁阶段之前提交同一个状态边沿，这样无需跨方法保存致命伤及其归属。
+        if (fatalHit != null && checkDestroyed()) {
+            setDestroyed();
+            if (part.isDestroyed()) reportPartDestroyed(fatalHit);
+        }
         // 同步包由基类 postTick 在结算之后统一发送，本方法内不发送
     }
 
@@ -1497,7 +1502,8 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      */
     private void reportSettledHit(SubPartDamageEvent.Pre event, float appliedDamage) {
         var ctx = event.getCtx();
-        if (!(ctx.source().getEntity() instanceof ServerPlayer player) || isCollisionImpact(ctx)) return;
+        var player = RewardManager.damagePlayer(ctx);
+        if (player == null) return;
         var result = ctx.penetrationResult();
         var outcome = event.isTrackAbsorbed() ? HitReward.Outcome.TRACK_ABSORBED
                 : result == null ? HitReward.Outcome.HIT : switch (result) {
@@ -1508,6 +1514,18 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         int target = player.level() == level ? getId() : PlayerReward.NO_TARGET;
         int score = outcome == HitReward.Outcome.RICOCHET ? 0 : RewardScoring.hit(appliedDamage);
         RewardManager.report(player, new HitReward(score, outcome, target));
+    }
+
+    /**
+     * 上报最后一个子零件因受击实际摧毁后确认的部件战果。
+     *
+     * @param ctx 使当前子零件耐久首次归零的命中
+     */
+    private void reportPartDestroyed(BFDamageContext ctx) {
+        var player = RewardManager.damagePlayer(ctx);
+        if (player == null) return;
+        int target = player.level() == level ? part.rootSubPart.getId() : PlayerReward.NO_TARGET;
+        RewardManager.report(player, new PartDestroyReward(RewardScoring.partDestroy(), target));
     }
 
     /**
@@ -1564,7 +1582,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 应用一次命中的结构冲击：先算完整分配表，再逐连接点即时应用，最后发出已应用事件。
+     * 应用一次命中的结构冲击：先算完整分配表，再逐连接点施加冲击，记录实际解扣的战果，最后发出已应用事件。
      *
      * <p>分配与伤害结算解耦——输入是记录里定稿的<b>穿甲前原始伤害</b>
      * （{@link BFDamageContext#baseDamage()}）与命中箱冲击修正，而不是调用方收到的最终伤害，
@@ -1586,11 +1604,33 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         // 先算完整分配表：同一笔冲击不能在分配过程中因断开连接而重新归一化
         Map<AbstractConnector, Float> distribution = distributeDamageImpactToConnectors(
                 impact, PhysicsHelperKt.toBVector3f(ctx.hitPoint()));
+        ServerPlayer recipient = RewardManager.damagePlayer(ctx);
         // 逐项即时应用：减免、倍率、完整性更新与断开判定都在连接点内完成
         for (Map.Entry<AbstractConnector, Float> entry : distribution.entrySet()) {
-            entry.getKey().applyImpact(entry.getValue());
+            AbstractConnector connector = entry.getKey();
+            boolean wasConnected = connector.hasPart();
+            connector.applyImpact(entry.getValue());
+            // 完整性降到零也可能被解扣事件否决，只看当前配对是否已经解除。
+            if (recipient != null && wasConnected && !connector.hasPart()) {
+                reportConnectorDetach(recipient, connector);
+            }
         }
         NeoForge.EVENT_BUS.post(new ConnectorImpactEvent.Post(this, ctx, hitBox, impact, distribution));
+    }
+
+    /**
+     * 上报命中造成的解扣；冲击可能分到邻件，地址取实际承受冲击的连接点。
+     *
+     * @param recipient 本次命中的责任玩家
+     * @param connector 本次冲击解除配对的连接点
+     */
+    private void reportConnectorDetach(ServerPlayer recipient, AbstractConnector connector) {
+        SubPart owner = connector.getSubPart();
+        int index = recipient.level() == owner.level ? owner.connectorIndex(connector) : PlayerReward.NO_TARGET;
+        int target = index >= 0 ? owner.getId() : PlayerReward.NO_TARGET;
+        RewardManager.report(recipient, target >= 0
+                ? new ConnectorDetachReward(RewardScoring.connectorDetach(), target, index)
+                : new ConnectorDetachReward(RewardScoring.connectorDetach(), PlayerReward.NO_TARGET, PlayerReward.NO_TARGET));
     }
 
     /**
