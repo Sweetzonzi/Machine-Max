@@ -3,6 +3,8 @@ package io.github.sweetzonzi.machine_max.client.render.gui.hud;
 import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
+import com.sighs.apricityui.loader.Loader;
+import com.sighs.apricityui.resource.async.image.ImageAsyncHandler;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -36,21 +38,20 @@ import java.util.regex.Pattern;
 public final class RewardBannerOverlay {
     private static final String PAGE = "machine_max/reward/banner.html";
     private static final Pattern TRANSLATION_KEY = Pattern.compile("[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+");
-    private static final long HOLD_MS = 3000;
-    private static final long FADE_MS = 350;
-
+    private static final Map<String, String> ICON_FILES = Map.ofEntries(
+            Map.entry("hit", "hit"), Map.entry("ricochet", "ricochet"), Map.entry("blocked", "no-penetration"),
+            Map.entry("penetrated", "penetration"), Map.entry("track_hit", "track-absorbed"),
+            Map.entry("subsystem_hit", "subsystem-hit"), Map.entry("connector_detach", "connector-detach"),
+            Map.entry("subsystem_disable", "subsystem-paralyzed"), Map.entry("part_destroy", "part-destroyed"),
+            Map.entry("track_break", "track-broken"), Map.entry("vehicle_destroy", "vehicle-destroyed"),
+            Map.entry("repair", "repair"), Map.entry("experience", "exp"), Map.entry("kill", "kill"));
     private static ClientLevel level;
     private static Document document;
-    private static Element boundRoot;
+    private static RewardBannerView view;
     private static final BannerEntries entries = new BannerEntries();
+    private static final RewardBannerMotion motion = new RewardBannerMotion();
     private static final Map<Class<?>, Function<PlayerReward, Presentation>> presentations = new LinkedHashMap<>();
-    private static List<Badge> renderedBadges = List.of();
-    private static List<Long> renderedCounts = List.of();
-    private static long fadeAt;
     private static boolean dirty;
-    private static boolean pulse;
-    private static boolean pulseVariant;
-    private static boolean wasHidden = true;
 
     static {
         registerPresentation(HitReward.class, hit -> new Presentation(switch (hit.outcome) {
@@ -113,19 +114,20 @@ public final class RewardBannerOverlay {
      */
     public record Presentation(String style, String target, Component label, String icon) {}
 
-    record Row(Presentation presentation, long count, long score) {}
+    /** 普通行的寿命跟随横幅；独立事件行具有自己的退场时间。 */
+    record Row(Object key, Presentation presentation, long count, long score, long updatedAt, long expiresAt) {}
 
     record Badge(String style, String icon) {}
 
     /** 图标按结果累计，部件、子系统及履带命中各占一行；两者都不改变服务端结算。 */
     static final class BannerEntries {
         private static final int MAX_ROWS = 6;
-        final Map<Badge, Long> badges = new LinkedHashMap<>();
+        final LinkedHashMap<Badge, Long> badges = new LinkedHashMap<>();
         final LinkedHashMap<Object, Row> rows = new LinkedHashMap<>();
         long score;
         private long sequence;
 
-        void add(PlayerReward reward, Presentation presentation, int count, long totalScore) {
+        void add(PlayerReward reward, Presentation presentation, int count, long totalScore, long now) {
             badges.merge(badge(presentation), (long) count, RewardBannerOverlay::sum);
             score = sum(score, totalScore);
             Object key = switch (reward) {
@@ -136,24 +138,38 @@ public final class RewardBannerOverlay {
                 case ExperienceReward ignored -> ExperienceReward.class;
                 default -> sequence++;
             };
-            Row previous = rows.remove(key);
+            Row previous = rows.get(key);
             // 查不到最新目标时不拿旧目标冒充；顶部各结果的计数独立于明细是否挤出。
-            rows.put(key, new Row(presentation, sum(previous == null ? 0 : previous.count, count),
-                    sum(previous == null ? 0 : previous.score, totalScore)));
-            if (rows.size() > MAX_ROWS) {
-                var oldestRoutine = rows.keySet().stream().filter(k -> !(k instanceof Long)).findFirst();
-                rows.remove(oldestRoutine.orElse(rows.firstEntry().getKey()));
-            }
+            rows.put(key, new Row(key, presentation, sum(previous == null ? 0 : previous.count, count),
+                    sum(previous == null ? 0 : previous.score, totalScore), now,
+                    key instanceof Long ? now + RewardBannerMotion.ROW_LIFE_MS : Long.MAX_VALUE));
+            // 仅限制独立事件的数量，普通行即使暂被挤出也不丢失自己的累计数据。
+            var events = rows.keySet().stream().filter(Long.class::isInstance).toList();
+            if (events.size() > MAX_ROWS) rows.remove(events.getFirst());
         }
 
-        List<Badge> badgesByImpact() {
-            return badges.keySet().stream().sorted(Comparator.comparingInt((Badge badge) -> impact(badge.style)).reversed()).toList();
+        /** 新种类从左侧入队，已有种类的相对顺序不变。 */
+        List<Badge> badgeOrder() {
+            return List.copyOf(badges.reversed().keySet());
+        }
+
+        Badge strongestBadge() {
+            return badges.keySet().stream().max(Comparator.comparingInt(badge -> impact(badge.style))).orElseThrow();
+        }
+
+        boolean expireRows(long now) {
+            return rows.values().removeIf(row -> row.key instanceof Long && now >= row.expiresAt + RewardBannerMotion.FADE_MS);
         }
 
         List<Row> visibleRows() {
-            var shown = new ArrayList<Row>(rows.size());
-            rows.forEach((key, row) -> { if (!(key instanceof Long)) shown.add(row); });
-            rows.forEach((key, row) -> { if (key instanceof Long) shown.add(row); });
+            var events = rows.values().stream().filter(row -> row.key instanceof Long).toList();
+            // 事件优先；其余位置留给最近更新的普通行，但保持它们首次出现的相对顺序。
+            var routine = rows.values().stream().filter(row -> !(row.key instanceof Long)).toList();
+            var selected = routine.stream().sorted(Comparator.comparingLong(Row::updatedAt).reversed())
+                    .limit(MAX_ROWS - events.size()).toList();
+            var shown = new ArrayList<Row>(MAX_ROWS);
+            routine.stream().filter(selected::contains).forEach(shown::add);
+            shown.addAll(events);
             return shown;
         }
 
@@ -174,7 +190,8 @@ public final class RewardBannerOverlay {
         if (level == null) return;
         long now = Util.getMillis();
         if (payload.entries().isEmpty()) return;
-        if (now >= fadeAt + FADE_MS) clearBanner();
+        if (!motion.active(now)) clearBanner();
+        entries.expireRows(now);
 
         for (RewardBatchEntry entry : payload.entries()) {
             var reward = entry.reward();
@@ -182,10 +199,9 @@ public final class RewardBannerOverlay {
             var presentation = resolver == null
                     ? new Presentation("generic", "", MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_UNKNOWN.translated(), "")
                     : resolver.apply(reward);
-            entries.add(reward, presentation, entry.count(), entry.totalScore());
-            pulse |= entry.totalScore() > 0;
+            entries.add(reward, presentation, entry.count(), entry.totalScore(), now);
         }
-        fadeAt = now + HOLD_MS;
+        motion.receive(now, entries.score);
         dirty = true;
     }
 
@@ -193,7 +209,8 @@ public final class RewardBannerOverlay {
     public static void onGui(RenderGuiEvent.Pre event) {
         syncLevel();
         long now = Util.getMillis();
-        if (fadeAt != 0 && now >= fadeAt + FADE_MS) clearBanner();
+        if (!motion.active(now) && !entries.badges.isEmpty()) clearBanner();
+        dirty |= entries.expireRows(now);
         refreshDocument(now);
     }
 
@@ -204,129 +221,43 @@ public final class RewardBannerOverlay {
     }
 
     private static void refreshDocument(long now) {
-        boolean hidden = level == null || fadeAt == 0 || Minecraft.getInstance().options.hideGui;
+        boolean hidden = level == null || !motion.active(now) || Minecraft.getInstance().options.hideGui;
         if (document == null || document.isDisposed()) {
-            if (hidden) return;
+            if (level == null) return;
             document = ApricityUI.createDocument(PAGE);
-            boundRoot = null;
+            view = null;
             if (document == null) return;
         }
         Element root = document.getElementById("reward-banner");
         if (root == null) return;
-        if (root != boundRoot) {
-            boundRoot = root;
-            renderedBadges = List.of();
-            renderedCounts = List.of();
+        if (view == null || !view.isBoundTo(root)) {
+            view = new RewardBannerView(document, root);
+            // 内置徽标提前异步解码，避免第一次出现某类战果时只有弹跳底板而图标还未就绪。
+            ImageAsyncHandler.INSTANCE.prefetch(ICON_FILES.values().stream()
+                    .map(file -> Loader.resolve(document.getPath(), iconPath(file))).toList());
             dirty = true;
-            wasHidden = true;
         }
-        if (wasHidden != hidden) {
-            toggle(root, "reward-hidden", hidden);
-            wasHidden = hidden;
+        toggle(root, "reward-hidden", hidden);
+        if (hidden) {
+            if (entries.badges.isEmpty()) view.clear();
+            return;
         }
-        if (hidden) return;
-        // 不动 display 就能反向过渡；淡出期间收到新包，只撤掉淡出类。
-        toggle(root, "reward-fading", now >= fadeAt);
-        if (!dirty) return;
-        var total = document.getElementById("reward-total");
-        var badges = entries.badgesByImpact();
-        root.setAttribute("data-reward", badges.getFirst().style);
-        String scoreText = Long.toString(entries.score);
-        total.setTextContent(scoreText);
-        toggle(total, "reward-zero", entries.score == 0);
-        toggle(total, "reward-long-score", scoreText.length() > 7);
-        if (pulse) {
-            pulseVariant = !pulseVariant;
-            toggle(total, "pulse-a", pulseVariant);
-            toggle(total, "pulse-b", !pulseVariant);
-            pulse = false;
-        }
-        renderBadges(badges);
-        List<Row> shown = entries.visibleRows();
-        for (int i = 0; i < BannerEntries.MAX_ROWS; i++) {
-            Element node = document.getElementById("reward-row-" + i);
-            boolean show = i < shown.size();
-            toggle(node, "reward-hidden", !show);
-            if (!show) continue;
-            Row row = shown.get(i);
-            String style = row.presentation.style;
-            node.setAttribute("data-reward", style);
-            String scopeType = switch (style) {
-                case "hit", "ricochet", "blocked", "penetrated", "repair", "connector_detach", "part_destroy" -> "part";
-                case "subsystem_hit", "subsystem_disable" -> "subsystem";
-                case "track_hit", "track_break" -> "track";
-                case "vehicle_destroy" -> "vehicle";
-                default -> "other";
-            };
-            node.setAttribute("data-scope", scopeType);
-            Component scope = switch (scopeType) {
-                case "part" -> MMLanguageRegistry.GUI_PDA_TAG_PART.translated();
-                case "subsystem" -> MMLanguageRegistry.GUI_REWARD_SCOPE_SUBSYSTEM.translated();
-                case "track" -> MMLanguageRegistry.GUI_PANEL_TRACKS.translated();
-                case "vehicle" -> MMLanguageRegistry.GUI_REWARD_SCOPE_VEHICLE.translated();
-                default -> Component.translatable(style.equals("kill") ? "stat.mobsButton" : "stat.generalButton");
-            };
-            node.querySelector(".reward-scope-label").setTextContent(scope.getString());
-            node.querySelector(".reward-label").setTextContent(row.presentation.label.getString().strip());
-            Element target = node.querySelector(".reward-target");
-            target.setTextContent(row.presentation.target);
-            toggle(target, "reward-hidden", row.presentation.target.isEmpty());
-            Element count = node.querySelector(".reward-detail-count");
-            count.setTextContent(row.count > 1 ? "\u00d7" + row.count : "");
-            toggle(count, "reward-hidden", row.count < 2);
-            node.querySelector(".reward-line-score").setTextContent("+" + row.score);
-        }
+        if (dirty) view.refresh(entries, now);
+        view.animate(motion, now);
         dirty = false;
-    }
-
-    /**
-     * 将已合并的次数写入徽标右下角。次数与图标都不变时保留当前节点。
-     *
-     * @param badges 按战果优先级排列的徽标
-     */
-    private static void renderBadges(List<Badge> badges) {
-        var counts = badges.stream().map(entries.badges::get).toList();
-        if (renderedBadges.equals(badges) && renderedCounts.equals(counts)) return;
-
-        // 让 AUI 在解析徽标时就收到文字；动态挂接的计数节点更新不会保留到渲染树。
-        StringBuilder html = new StringBuilder();
-        for (long count : counts) {
-            html.append("<div class=\"reward-badge\"><img class=\"reward-badge-icon\" alt=\"\">")
-                    .append("<span class=\"reward-badge-count");
-            if (count >= 1000) html.append(" reward-long-count");
-            html.append("\">\u00d7").append(count).append("</span></div>");
-        }
-        Element container = document.getElementById("reward-badges");
-        container.setInnerHTML(html.toString());
-        var images = container.querySelectorAll(".reward-badge-icon");
-        for (int i = 0; i < badges.size(); i++) {
-            images.get(i).setAttribute("src", badges.get(i).icon);
-        }
-        renderedBadges = badges;
-        renderedCounts = counts;
     }
 
     private static Badge badge(Presentation presentation) {
         String style = presentation.style;
-        String file = switch (style) {
-            case "ricochet", "repair", "kill" -> style;
-            case "blocked" -> "no-penetration";
-            case "track_hit" -> "track-absorbed";
-            case "subsystem_hit" -> "subsystem-hit";
-            case "connector_detach" -> "connector-detach";
-            case "subsystem_disable" -> "subsystem-paralyzed";
-            case "part_destroy" -> "part-destroyed";
-            case "track_break" -> "track-broken";
-            case "vehicle_destroy" -> "vehicle-destroyed";
-            case "experience" -> "exp";
-            case "penetrated" -> "penetration";
-            default -> "hit";
-        };
-        String icon = presentation.icon.isEmpty() ? "/machine_max/reward/icons/" + file + ".svg" : presentation.icon;
+        String icon = presentation.icon.isEmpty() ? iconPath(ICON_FILES.getOrDefault(style, "hit")) : presentation.icon;
         return new Badge(style, icon);
     }
 
-    private static int impact(String style) {
+    private static String iconPath(String file) {
+        return "/machine_max/reward/icons/" + file + ".svg";
+    }
+
+    static int impact(String style) {
         return switch (style) {
             case "vehicle_destroy" -> 9;
             case "part_destroy", "kill" -> 8;
@@ -409,7 +340,7 @@ public final class RewardBannerOverlay {
         return hasTranslation.test(definitionKey) ? Component.translatable(definitionKey) : Component.empty();
     }
 
-    private static void toggle(Element element, String name, boolean enabled) {
+    static void toggle(Element element, String name, boolean enabled) {
         var classes = element.getClassList();
         if (classes.contains(name) == enabled) return;
         if (enabled) classes.add(name);
@@ -429,17 +360,15 @@ public final class RewardBannerOverlay {
 
     private static void clearBanner() {
         entries.clear();
-        fadeAt = 0;
-        pulse = false;
+        motion.clear();
+        if (view != null && document != null && !document.isDisposed()) view.clear();
         dirty = true;
     }
 
     private static void reset() {
         if (document != null && !document.isDisposed()) document.remove();
         document = null;
-        boundRoot = null;
-        renderedBadges = List.of();
-        renderedCounts = List.of();
+        view = null;
         clearBanner();
     }
 }
