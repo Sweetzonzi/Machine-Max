@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import io.github.sweetzonzi.machine_max.client.event.RenderLevelLastEvent;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -23,21 +24,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
 
-    @Shadow @Final
-    Minecraft minecraft;
-
     @Shadow
     @Final
-    private Camera mainCamera;
-
-    @Shadow
-    public abstract void resetProjectionMatrix(Matrix4f matrix);
-
-    @Shadow
-    public abstract Matrix4f getProjectionMatrix(double fov);
-
-    @Shadow
-    protected abstract double getFov(Camera activeRenderInfo, float partialTicks, boolean useFOVSetting);
+    private Minecraft minecraft;
 
     /**
      * 注入点说明：
@@ -53,22 +42,23 @@ public abstract class GameRendererMixin {
             )
     )
     private void machine_max$onRenderLevelLast(
-            DeltaTracker deltaTracker, CallbackInfo ci
+            DeltaTracker deltaTracker, CallbackInfo ci, @Local Camera camera,
+            @Local(ordinal = 0) Matrix4f worldProjection
     ) {
         LevelRenderer levelRenderer = this.minecraft.levelRenderer;
 
-        Quaternionf quaternionf = mainCamera.rotation().conjugate(new Quaternionf());
+        Quaternionf quaternionf = camera.rotation().conjugate(new Quaternionf());
         Matrix4f modelViewMatrix = (new Matrix4f()).rotation(quaternionf);
 
-        // 发布事件
+        // 复用实际世界投影，避免再次触发 FOV 事件推进变焦。
         NeoForge.EVENT_BUS.post(new RenderLevelLastEvent(
                 levelRenderer,
                 null, // 与 RenderLevelStageEvent 保持一致，内部会创建 PoseStack
                 modelViewMatrix,
-                getProjectionMatrix(Math.max(getFov(mainCamera, deltaTracker.getGameTimeDeltaPartialTick(true), true), (double) this.minecraft.options.fov().get())),
+                new Matrix4f(worldProjection),
                 levelRenderer.getTicks(),
                 deltaTracker,
-                mainCamera,
+                camera,
                 levelRenderer.getFrustum()
         ));
     }

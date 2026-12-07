@@ -156,7 +156,7 @@ public class BlastDistortionEffect {
      * <p>必须排在过载黑视与失色之前：折射要读未被染色的画面。</p>
      *
      * @param modelViewMatrix  纯旋转的视图矩阵（事件携带）
-     * @param projectionMatrix 相机投影矩阵（已取世界 FOV 与设置值中的较大者）
+     * @param projectionMatrix 本帧世界画面的实际投影矩阵
      * @param cameraPos        相机世界坐标
      * @param visuals          当前表现条目（无活跃爆炸时为空表）
      * @param partialTick      帧间插值量，用于在上一 tick 与当前 tick 的半径之间插值

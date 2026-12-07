@@ -16,6 +16,11 @@ final class SeatCameraMath {
 
     private SeatCameraMath() {}
 
+    /** 保持相机位姿不变，按倍率放大世界画面的透视投影。 */
+    static double observationFov(double fov, double zoom) {
+        return zoom == 1 ? fov : Math.toDegrees(2 * Math.atan(Math.tan(Math.toRadians(fov) / 2) / zoom));
+    }
+
     /**
      * 从限位后的座椅相对观察角生成显示姿态；轨道锚点偏移时，保留视差但不重新反解偏航和滚转。
      *

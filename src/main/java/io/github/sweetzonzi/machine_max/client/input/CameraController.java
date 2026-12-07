@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.input;
 
+import cn.solarmoon.spark_core.registry.common.SparkVisualEffects;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Quaternion;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -8,6 +9,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.RotationDamper;
 import io.github.sweetzonzi.machine_max.client.event.ComputeCameraPosEvent;
+import io.github.sweetzonzi.machine_max.client.render.gui.hud.molang.HudCameraEvents;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.*;
@@ -25,6 +27,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.*;
@@ -75,12 +78,14 @@ public final class CameraController {
 
     /** 速度对第三人称距离的平滑修正，每逻辑 tick 更新一次。 */
     private static float speedDistanceFactor;
+    private static final float SEAT_OBSERVATION_ZOOM = 2f;
+    private static final double NEAR_SEAT_DISTANCE = .5;
+    private static boolean nearSeatView;
+    private static float nearSeatBlend;
+    private static long lastNearSeatNanos;
     private static float targetZoom = 1;
     @Getter
     private static float currentZoom = 1;
-    /** 当前画面的垂直视场角，供实体镜头与座椅观察共用屏幕投影。 */
-    @Getter
-    private static float currentFov = AbstractViewpointSubsystemStaticAttr.REFERENCE_FOV;
     /** 显示变焦按真实经过时间平滑，单位为纳秒；零表示尚未采样。 */
     private static long lastZoomNanos;
     /** 当前逻辑观察方向，供交互与内容查询使用，不包含显示抖动。 */
@@ -91,7 +96,18 @@ public final class CameraController {
     }
 
     public static boolean isOnBoard() {
-        return controllingSeat != null;
+        return localSeat() != null;
+    }
+
+    @Nullable
+    private static SeatSubsystem localSeat() {
+        return CLIENT.player instanceof IEntityMixin player
+                && player.machine_Max$getControllingSubsystem() instanceof SeatSubsystem seat ? seat : null;
+    }
+
+    /** 当前世界画面的垂直视场角，供目标环和 HUD 共用。 */
+    public static float getCurrentFov() {
+        return (float) HudCameraEvents.worldFov();
     }
 
     /** 主线程／HUD 读取当前期望目标；尚未进入有效控制来源时为 null。 */
@@ -148,7 +164,7 @@ public final class CameraController {
             clearWorld();
             return;
         }
-        SeatSubsystem seat = ((IEntityMixin) CLIENT.player).machine_Max$getControllingSubsystem() instanceof SeatSubsystem s ? s : null;
+        SeatSubsystem seat = localSeat();
         // 同一装配体内换座继承武器目标；离座或换载具建立独立的观察状态。
         // 必须先保存继承值再清理旧来源，清理会释放全部控制组输出。
         if (seat != controllingSeat) {
@@ -160,6 +176,7 @@ public final class CameraController {
             if (seat == null) {
                 return;
             }
+            CameraShakeController.onEnterVehicle();
             enterSeat(inherited);
         }
         if (seat == null) {
@@ -198,8 +215,8 @@ public final class CameraController {
         if (controllingSeat == null) {
             return;
         }
-        // 上游已处理原版灵敏度与反转设置，这里只转换单位并按设备倍率缩放。
-        Vec2 delta = AimMath.mouse(right, down, activeCamera == null ? 1 : currentZoom);
+        // 上游已处理原版灵敏度与反转设置；按当前显示倍率补偿鼠标角增量。
+        Vec2 delta = AimMath.mouse(right, down, activeCamera != null || canZoomSeat() ? currentZoom : 1);
         if (activeCamera instanceof SightSubsystem) {
             // 光学参考解释稳定轴输入；主 WC 的物理采样提供无稳轴实际角和正解几何。
             updateFixed();
@@ -339,7 +356,7 @@ public final class CameraController {
         seatFollowing = seatFirstPerson || ControlPreference.shouldFollowPose(controllingSeat);
         AimPose mount = seatMount(1);
         Quaternion reference = mount.rotation();
-        Vec3 anchor = seatFirstPerson ? mount.position() : seatAimAnchor(mount, reference, 1);
+        Vec3 anchor = seatFirstPerson ? mount.position() : seatAimAnchor(mount, 1);
         Vec3 inheritedFocus = inheritedAimPoint;
         if (inheritedAimPoint != null && !seatFirstPerson) {
             inheritedFocus = AimPointResolver.resolveFocusFromAim(
@@ -371,7 +388,7 @@ public final class CameraController {
         AimPose mount = seatMount(1);
         // 逻辑焦点始终使用当前挂点姿态，显示相机的追赶单独在渲染链处理。
         Quaternion reference = mount.rotation();
-        Vec3 anchor = seatAimAnchor(mount, reference, 1);
+        Vec3 anchor = seatAimAnchor(mount, 1);
         // 自由观察保留独立状态，不能让临时查看方向变成新的武器指向。
         if (RawInputHandler.freeCam && !wasFreeLook) {
             // 以逻辑瞄准锚点保存当前显示光轴，让自由观察轨道始终绕载具锚点计算。
@@ -433,7 +450,7 @@ public final class CameraController {
     private static Quaternionf desiredThirdPersonRotation() {
         AimPose mount = seatMount(1);
         Quaternion reference = mount.rotation();
-        Vec3 anchor = seatAimAnchor(mount, reference, 1);
+        Vec3 anchor = seatAimAnchor(mount, 1);
         return SEAT_VIEW.displayRotation(reference, anchor, seatPivot(anchor, reference));
     }
 
@@ -447,28 +464,22 @@ public final class CameraController {
                 controllingSeat.attr.staticAttribute.views.thirdPersonPitchBias());
     }
 
-    private static Vec3 seatAimAnchor(AimPose mount, Quaternion reference, float partialTick) {
+    private static Vec3 seatAimAnchor(AimPose mount, float partialTick) {
         var settings = controllingSeat.attr.staticAttribute.views;
-        boolean first = CLIENT.options.getCameraType().isFirstPerson();
-        Quaternionf rotation = SparkMathKt.toQuaternionf(reference);
-        Vec3 anchor = mount.position();
-        if (first) {
-            Vec3 extraOffset = settings.firstPersonOffset();
-            Vector3f localOffset = new Vector3f(
-                    (float) extraOffset.x,
-                    1.1f + (float) extraOffset.y,
-                    (float) extraOffset.z);
-            rotation.transform(localOffset);
-            return anchor.add(localOffset.x, localOffset.y, localOffset.z);
+        if (CLIENT.options.getCameraType().isFirstPerson()) {
+            return seatEyePosition(mount, settings.firstPersonOffset());
         }
-        if (!first && settings.focusOnCenter()
+        if (settings.focusOnCenter()
                 && controllingSeat.getSubPart().getPart().assembly instanceof VehicleCore vehicle) {
-            anchor = vehicle.getOldPosition().scale(1 - partialTick).add(vehicle.getPosition().scale(partialTick));
-        } else {
-            Vector3f eye = rotation.transform(new Vector3f(0, 1.1f, 0));
-            anchor = anchor.add(eye.x, eye.y, eye.z);
+            return vehicle.getOldPosition().scale(1 - partialTick).add(vehicle.getPosition().scale(partialTick));
         }
-        return anchor;
+        return seatEyePosition(mount, Vec3.ZERO);
+    }
+
+    private static Vec3 seatEyePosition(AimPose mount, Vec3 offset) {
+        Vector3f eye = new Vector3f((float) offset.x, 1.1f + (float) offset.y, (float) offset.z);
+        SparkMathKt.toQuaternionf(mount.rotation()).transform(eye);
+        return mount.position().add(eye.x, eye.y, eye.z);
     }
 
     /** 相机轨道锚点：逻辑瞄准锚点加上按座椅参考旋转的第三人称偏移。 */
@@ -483,29 +494,44 @@ public final class CameraController {
     }
 
     /** 沿指定观察方向后退并处理碰撞；渲染传入平滑方向，使轨道和朝向一起回正。 */
-    private static Vec3 seatOrigin(Vec3 pivot, Vec3 forward) {
+    private static Vec3 seatOrigin(AimPose mount, Vec3 pivot, Vec3 forward) {
         var settings = controllingSeat.attr.staticAttribute.views;
-        if (CLIENT.options.getCameraType().isFirstPerson()) {
-            return pivot;
-        }
         // 第三人称沿指定视线后退，前置视角反转距离，观察目标本身保持独立。
         double distance = (settings.distanceScale() + .4 * speedDistanceFactor)
                 * (controllingSeat.getSubPart().getPart().assembly instanceof VehicleCore vehicle ? vehicle.cameraDistance : 4);
         if (CLIENT.options.getCameraType() == CameraType.THIRD_PERSON_FRONT) {
             distance = -distance;
         }
-        Vec3 destination = ViewMath.orbitPosition(pivot, forward, distance);
+        Vec3 normal = clipCameraPath(pivot, ViewMath.orbitPosition(pivot, forward, distance));
+        if (nearSeatBlend == 0) {
+            return normal;
+        }
+        // 近位独立于 focus_on_center；从眼位检查抬升，再检查从常规镜头移过去的路径。
+        Vec3 eye = seatEyePosition(mount, Vec3.ZERO);
+        Vec3 nearPivot = seatPivot(eye, mount.rotation());
+        Vec3 near = clipCameraPath(eye, ViewMath.orbitPosition(nearPivot, forward, NEAR_SEAT_DISTANCE));
+        return clipCameraPath(normal, normal.lerp(near, nearSeatBlend));
+    }
+
+    private static Vec3 clipCameraPath(Vec3 start, Vec3 destination) {
+        Vec3 displacement = destination.subtract(start);
+        double distance = displacement.length();
+        if (distance <= 1e-6) {
+            return destination;
+        }
         // 用相机小包围盒的八个角探测遮挡，距离缩短只影响显示位置。
         double fraction = 1;
         for (int i = 0; i < 8; i++) {
             Vec3 corner = new Vec3((i & 1) == 0 ? -.1 : .1, (i & 2) == 0 ? -.1 : .1, (i & 4) == 0 ? -.1 : .1);
-            BlockHitResult hit = CLIENT.level.clip(new ClipContext(pivot.add(corner), destination.add(corner),
+            Vec3 from = start.add(corner);
+            BlockHitResult hit = CLIENT.level.clip(new ClipContext(from, destination.add(corner),
                     ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, CLIENT.player));
-            if (hit.getType() != HitResult.Type.MISS && Math.abs(distance) > 1e-6) {
-                fraction = Math.min(fraction, hit.getLocation().distanceTo(pivot.add(corner)) / Math.abs(distance));
+            if (hit.getType() != HitResult.Type.MISS) {
+                // 留一点余量，避免下一段裁剪从方块表面起步时被截在原地。
+                fraction = Math.min(fraction, Math.max(0, hit.getLocation().distanceTo(from) - .001) / distance);
             }
         }
-        return pivot.add(destination.subtract(pivot).scale(fraction));
+        return start.add(displacement.scale(fraction));
     }
 
     /** 主线程执行设备第一人称和座椅允许视角的限制。 */
@@ -576,8 +602,8 @@ public final class CameraController {
             updateFixed();
         }
         // 倍率与平滑计时属于设备显示状态，切换时使用新设备的基础倍率。
-        targetZoom = currentZoom = activeCamera.attr.staticAttribute.baseZoom;
-        lastZoomNanos = 0;
+        resetNearSeatView();
+        resetZoom(activeCamera.attr.staticAttribute.baseZoom);
         send();
     }
 
@@ -598,7 +624,7 @@ public final class CameraController {
         if (controllingSeat != null) {
             controllingSeat.setActiveCamera(null);
         }
-        targetZoom = currentZoom = 1;
+        resetZoom(1);
         enterSeat(inheritedAimPoint);
     }
 
@@ -623,7 +649,8 @@ public final class CameraController {
         SEAT_VIEW.cancelReturn();
         FREE_LOOK.cancelReturn();
         expectedPoint = null;
-        targetZoom = currentZoom = 1;
+        resetZoom(1);
+        resetNearSeatView();
         speedDistanceFactor = 0;
         wasFreeLook = false;
         CameraShakeController.onLeaveVehicle();
@@ -632,9 +659,10 @@ public final class CameraController {
     /** 渲染阶段应用本帧已采样的显示位置，显示位置抖动不写回逻辑目标。 */
     @SubscribeEvent
     public static void updateCameraPos(ComputeCameraPosEvent event) {
+        Vec3 shake = isOnBoard() ? Vec3.ZERO : CameraShakeController.getPositionOffset()
+                .scale(CameraShakeController.getPositionShakeFactor());
         if (controllingSeat == null || renderPose == null) {
-            event.setCameraPos(event.getCameraPos().add(CameraShakeController.getPositionOffset()
-                    .scale(CameraShakeController.getPositionShakeFactor())));
+            event.setCameraPos(event.getCameraPos().add(shake));
             return;
         }
         // Camera.setup 先触发旋转事件，再设置位置并触发本事件；两处共用旋转事件采样的位姿。
@@ -642,8 +670,7 @@ public final class CameraController {
         // 实体炮镜保持挂点位置；座椅位置抖动仅叠加到本次显示结果。
         Vec3 position = renderPose.position();
         if (activeCamera == null) {
-            position = position.add(CameraShakeController.getPositionOffset()
-                    .scale(CameraShakeController.getPositionShakeFactor()));
+            position = position.add(shake);
         }
         event.setCameraPos(position);
     }
@@ -657,14 +684,14 @@ public final class CameraController {
     }
 
     /** 渲染阶段按刻内比例采样本帧位姿并应用旋转；步行时使用原版基础旋转。 */
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOW)
     public static void updateCameraRot(ViewportEvent.ComputeCameraAngles event) {
         if (CLIENT.level == null) {
             return;
         }
         CameraShakeController.tick((int) CLIENT.level.getGameTime(), (float) event.getPartialTick());
         boolean firstPerson = CLIENT.options.getCameraType().isFirstPerson();
-        Vec3 shake = CameraShakeController.getRotationOffset();
+        Vec3 shake = isOnBoard() ? Vec3.ZERO : CameraShakeController.getRotationOffset();
         float scale = activeCamera != null ? CameraShakeController.CAMERA_MODE_ROTATION_SCALE
                 : firstPerson ? CameraShakeController.FIRST_PERSON_ROTATION_SCALE
                 : CameraShakeController.THIRD_PERSON_ROTATION_SCALE;
@@ -680,7 +707,7 @@ public final class CameraController {
                 AimPose mount = seatMount(partial);
                 ThirdPersonViewpoint view = wasFreeLook ? FREE_LOOK : SEAT_VIEW;
                 Quaternion reference = mount.rotation();
-                Vec3 aimAnchor = seatAimAnchor(mount, reference, partial);
+                Vec3 aimAnchor = seatAimAnchor(mount, partial);
                 Vec3 trackAnchor = seatPivot(aimAnchor, reference);
                 Quaternionf displayed;
                 if (!firstPerson && !wasFreeLook && !view.isReturning()) {
@@ -694,9 +721,10 @@ public final class CameraController {
                     }
                 }
                 Vec3 cameraPosition = aimAnchor;
+                updateNearSeatBlend();
                 if (!firstPerson) {
                     Vector3f forward = displayed.transform(new Vector3f(0, 0, -1));
-                    cameraPosition = seatOrigin(trackAnchor, new Vec3(forward.x, forward.y, forward.z));
+                    cameraPosition = seatOrigin(mount, trackAnchor, new Vec3(forward.x, forward.y, forward.z));
                 }
                 if (wasFreeLook) {
                     renderedSeatAimPoint = expectedPoint;
@@ -729,30 +757,101 @@ public final class CameraController {
         event.setRoll(event.getRoll() + (float) shake.z * scale);
     }
 
+    /** 在 Spark-Core 的默认优先级震屏监听器前清掉通用震动，只影响载具乘员。 */
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void suppressMountedCameraShake(ViewportEvent.ComputeCameraAngles event) {
+        if (isOnBoard()) {
+            SparkVisualEffects.getCAMERA_SHAKE().clear();
+        }
+    }
+
     /** 渲染阶段按经过秒数平滑显示变焦，输入只读取当前倍率。 */
     @SubscribeEvent
     public static void updateCameraScale(ViewportEvent.ComputeFov event) {
         if (activeCamera == null) {
-            // 手持物还会单独计算一次固定 FOV，HUD 只使用世界画面的视场角。
-            if (event.usedConfiguredFov()) {
-                currentFov = (float) event.getFOV();
+            if (!canZoomSeat()) {
+                resetZoom(1);
+                return;
+            }
+            // 普通变焦只影响世界画面，保留玩家设置及原版动态 FOV 作为基准。
+            if (event.usedConfiguredFov() && (targetZoom != 1 || currentZoom != 1)) {
+                advanceZoom();
+                if (Math.abs(targetZoom - currentZoom) < .001f) {
+                    currentZoom = targetZoom;
+                }
+                event.setFOV(SeatCameraMath.observationFov(event.getFOV(), currentZoom));
             }
             return;
         }
+        advanceZoom();
+        event.setFOV(AbstractViewpointSubsystemStaticAttr.REFERENCE_FOV / currentZoom);
+    }
+
+    private static void advanceZoom() {
         // 使用实际经过秒数做指数平滑，避免不同渲染帧率改变变焦过渡速度。
         long now = System.nanoTime();
         if (lastZoomNanos != 0) {
-            double seconds = Math.min((now - lastZoomNanos) / 1e9, .5);
-            currentZoom += (targetZoom - currentZoom) * (float) (1 - Math.exp(-10 * seconds));
+            currentZoom += (targetZoom - currentZoom) * cameraTransitionWeight(now - lastZoomNanos);
         }
         lastZoomNanos = now;
-        currentFov = AbstractViewpointSubsystemStaticAttr.REFERENCE_FOV / currentZoom;
-        event.setFOV(currentFov);
     }
 
-    /** 主线程在设备的基础倍率与最大倍率之间切换。 */
+    private static void updateNearSeatBlend() {
+        if (CLIENT.options.getCameraType() != CameraType.THIRD_PERSON_BACK || !canUseSeatObservation()) {
+            resetNearSeatView();
+            return;
+        }
+        float target = nearSeatView ? 1 : 0;
+        if (nearSeatBlend == target) {
+            return;
+        }
+        long now = System.nanoTime();
+        nearSeatBlend += (target - nearSeatBlend) * cameraTransitionWeight(now - lastNearSeatNanos);
+        if (Math.abs(nearSeatBlend - target) < .001f) {
+            nearSeatBlend = target;
+        }
+        lastNearSeatNanos = now;
+    }
+
+    private static float cameraTransitionWeight(long elapsedNanos) {
+        return (float) (1 - Math.exp(-10 * Math.min(elapsedNanos / 1e9, .5)));
+    }
+
+    private static void resetNearSeatView() {
+        nearSeatView = false;
+        nearSeatBlend = 0;
+        lastNearSeatNanos = 0;
+    }
+
+    private static void resetZoom(float zoom) {
+        targetZoom = currentZoom = zoom;
+        lastZoomNanos = 0;
+    }
+
+    private static boolean canZoomSeat() {
+        return CLIENT.options.getCameraType().isFirstPerson() && canUseSeatObservation();
+    }
+
+    private static boolean canUseSeatObservation() {
+        return controllingSeat != null && controllingSeat == localSeat() && controllingSeat.disableVanillaActions;
+    }
+
+    /** 普通座位第一人称切换倍率、后置第三人称切换近位；实体设备仍切换自己的倍率。 */
     public static void toggleZoom() {
         if (activeCamera == null) {
+            if (!canUseSeatObservation() || CLIENT.screen != null || !CLIENT.mouseHandler.isMouseGrabbed()) {
+                return;
+            }
+            var type = CLIENT.options.getCameraType();
+            if (type == CameraType.THIRD_PERSON_BACK) {
+                nearSeatView = !nearSeatView;
+                lastNearSeatNanos = System.nanoTime();
+            } else if (type.isFirstPerson()) {
+                targetZoom = targetZoom == 1 ? SEAT_OBSERVATION_ZOOM : 1;
+                if (currentZoom == 1) {
+                    lastZoomNanos = System.nanoTime();
+                }
+            }
             return;
         }
         var attr = activeCamera.attr.staticAttribute;

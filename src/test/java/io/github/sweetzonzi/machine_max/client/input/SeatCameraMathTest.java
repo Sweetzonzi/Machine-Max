@@ -5,6 +5,7 @@ import com.jme3.math.Quaternion;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimAxisLimit;
 import io.github.sweetzonzi.machine_max.common.mech.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.util.RotationDamper;
+import io.github.sweetzonzi.machine_max.util.ScreenProjectionUtil;
 import net.minecraft.client.Camera;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
@@ -17,6 +18,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 回归覆盖座椅显示限位、轨道连续性和 NeoForge 相机事件的角度往返。 */
 class SeatCameraMathTest {
+    @Test
+    void observationZoomDoublesTheScreenOffsetOfTheSameWorldPoint() {
+        var camera = new TestCamera();
+        camera.apply(new SeatCameraMath.Angles(0, 0, 0));
+        Vec3 point = new Vec3(5, 3, 100);
+        for (float baseFov : new float[]{30, 70, 110}) {
+            assertEquals(baseFov, SeatCameraMath.observationFov(baseFov, 1), 0);
+            float zoomedFov = (float) SeatCameraMath.observationFov(baseFov, 2);
+            float[] ordinary = ScreenProjectionUtil.worldToScreenOffset(point, camera, baseFov, 1920, 1080);
+            float[] enlarged = ScreenProjectionUtil.worldToScreenOffset(point, camera, zoomedFov, 1920, 1080);
+            assertEquals(2 * ordinary[0], enlarged[0], 1e-4);
+            assertEquals(2 * ordinary[1], enlarged[1], 1e-4);
+        }
+    }
+
     /** 逻辑俯仰仍能到达 -105°，但相机和轨道都不会翻到另一侧。 */
     @Test
     void biasedSeatDoesNotFlipTheDisplayOrOrbitBeyondVertical() {

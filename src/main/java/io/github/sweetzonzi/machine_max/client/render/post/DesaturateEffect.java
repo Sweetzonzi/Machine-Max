@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.client.render.post;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
+import io.github.sweetzonzi.machine_max.client.input.CameraController;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.PostChain;
@@ -56,7 +57,7 @@ public class DesaturateEffect {
      * @param partialTick 帧间插值时间
      */
     public void render(float partialTick) {
-        if (!MMClientConfig.isSuppressionEnabled()) return;
+        if (CameraController.isOnBoard() || !MMClientConfig.isSuppressionEnabled()) return;
         if (!loaded && chain == null) {
             load();
             return;

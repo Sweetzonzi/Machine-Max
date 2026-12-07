@@ -73,12 +73,6 @@ public class CameraShakeController {
     public static final float FIRST_PERSON_ROTATION_SCALE = 0.4f;
     /** 第三人称的旋转抖动缩放因子 */
     public static final float THIRD_PERSON_ROTATION_SCALE = 1.0f;
-    /** 载具内投射物抖屏缩放因子 */
-    private static final float VEHICLE_SHAKE_FACTOR   = 0.4f;
-    /** 炮镜模式下附加的抖屏缩放因子 */
-    private static final float SIGHT_SHAKE_FACTOR     = 0.3f;
-    /** 载具内压制效果缩放因子 */
-    private static final float SUPPRESSION_VEHICLE_FACTOR = 0.3f;
 
     // ===== 视角模式因子 =====
 
@@ -130,6 +124,9 @@ public class CameraShakeController {
      * @param idx    投射物在 SoA 中的索引（由调用方已查好，避免重复 O(n) 扫描）
      */
     public static void onProjectileHit(ProjectilesHitPayload.HitEntry entry, Player player, ProjectileManager pm, int idx) {
+        // 暂停乘员的命中震屏和失色，不积累到下车后补播。
+        if (CameraController.isOnBoard()) return;
+
         // ① 从 SoA typeCache 获取投射物质量
         BallisticProjectileType type = pm.getProjectileTypeByIndex(idx);
         float mass = type.getMass();
@@ -149,15 +146,7 @@ public class CameraShakeController {
         // ④ 视角模式因子
         float perspectiveFactor = getPerspectiveShakeFactor();
 
-        // ⑤ 载具因子
-        float vehicleFactor = CameraController.isOnBoard() ? VEHICLE_SHAKE_FACTOR : 1.0f;
-
-        // ⑥ 炮镜因子（onProjectileHit 时 activeCamera 可能尚未激活，双重保险）
-        float sightFactor = CameraController.isCameraMode() ? SIGHT_SHAKE_FACTOR : 1.0f;
-
-        // ⑦ 最终旋转冲量
-        float intensity = momentum * distanceFactor * perspectiveFactor
-                * vehicleFactor * sightFactor * ROTATION_SCALE;
+        float intensity = momentum * distanceFactor * perspectiveFactor * ROTATION_SCALE;
 
         // ⑧ 命中方向（法线）
         Vec3 hitDir = new Vec3(entry.normalX(), entry.normalY(), entry.normalZ());
@@ -198,14 +187,10 @@ public class CameraShakeController {
 
     // ===== 压制效果（System C） =====
 
-    /**
-     * 在投射物命中时同步触发失色压制效果。
-     * 载具内压制效果应弱化（乘员受装甲保护）。
-     */
+    /** 在步行玩家附近发生投射物命中时同步触发失色。 */
     private static void triggerSuppression(float distanceFactor, float momentum) {
-        float vehicleFactor = CameraController.isOnBoard() ? SUPPRESSION_VEHICLE_FACTOR : 1.0f;
         float suppression = distanceFactor * Math.min(momentum / MAX_REFERENCE_MOMENTUM, 1.0f)
-                * SUPPRESSION_SCALE * vehicleFactor;
+                * SUPPRESSION_SCALE;
         // 累加到当前失色程度，上限 0.8
         float newLevel = Math.min(VisualEffectHelper.desaturationLevel + suppression, 0.8f);
         VisualEffectHelper.desaturationLevel = newLevel;
@@ -223,7 +208,14 @@ public class CameraShakeController {
         }
     }
 
-    // ===== 离开载具清理 =====
+    // ===== 上下车清理 =====
+
+    /** 上车时丢弃步行遗留的震屏和失色。 */
+    static void onEnterVehicle() {
+        rotationDamper.reset();
+        positionDamper.reset();
+        VisualEffectHelper.desaturationLevel = 0f;
+    }
 
     /** 离开载具时调用，清空载具惯性追赶状态，防止下次上车瞬跳 */
     public static void onLeaveVehicle() {
