@@ -104,13 +104,15 @@ public class MMPayloadRegistry {
         // 25.0.0：储物菜单的打开数据改为行列与子系统定位。
         // 25.0.0：座位以乘员实体 id 同步身份，占用由该 id 派生。
         // 26.0.0：命中表现条目携带归一化的命中光强度。
-        final PayloadRegistrar sync = event.registrar("sync:26.0.0");
+        // 27.0.0：载具数据增加分裂残件标记（VehicleData.splitFragment）。
+        final PayloadRegistrar sync = event.registrar("sync:27.0.0");
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
         // 5.0.0：增加独立的子系统及履带命中奖励类型。
         final PayloadRegistrar research = event.registrar("research:5.0.0");
         // 4.0.0 与 sync 同因：蓝图取出 / 收纳的载具数据里也带 TrackLinkData。
         // RegularPartData 新增持久化陈旧度，misc 与 sync 协议组必须同步升级。
-        final PayloadRegistrar misc = event.registrar("misc:5.0.0");
+        // 6.0.0 与 sync 同因：VehicleData 新增分裂残件标记。
+        final PayloadRegistrar misc = event.registrar("misc:6.0.0");
         final PayloadRegistrar pda = event.registrar("pda:1.0.0");
         // 菜单快照和上行编辑由 JSON 字节数组换成 AiOrient 的 StreamCodec。
         final PayloadRegistrar ai = event.registrar("ai_relations:4.0.0");

@@ -131,6 +131,14 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     public boolean loadFromSavedData = false;//是否已加载
     public boolean loaded = false;//是否已加载完毕
     public boolean isRemoved = false;//是否已被移除
+    /**
+     * 分裂残件：本载具由一次载具分裂产生，或由残件再次分裂产生。
+     * <p>残件不是整车，耐久被打到零时只结算命中与部件战果，不记整车摧毁战果——否则
+     * 一台车被打散成九个连通分量后，逐个打掉每个分量都会各发一份整车摧毁。只有分裂时
+     * 保留原载具身份的连通分量仍是整车；残件身份随 {@code VehicleData} 持久化，收纳或
+     * 抄录蓝图得到的副本重新放置时按整车处理。</p>
+     */
+    private boolean splitFragment;
     /** 物理刚体是否已被冻结（测试用例专用） */
     private boolean physicsFrozen = false;
     /** 当前已保活的区块集合（服务端），用于对比并释放不再占用的区块（null = 尚未保活） */
@@ -267,6 +275,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         this.subSystemController = new SubsystemController(this);
         this.synchedData = this.createSynchedData();
         this.uuid = savedData.uuid;
+        this.splitFragment = savedData.isSplitFragment();
         // 血量以比例持久化：待部件重建并重算上限后再换算为绝对值
         final float savedHpRatio = Math.clamp(savedData.hpRatio, 0f, 1f);
         this.position = savedData.pos;
@@ -372,6 +381,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         this.subSystemController = new SubsystemController(this);
         this.synchedData = this.createSynchedData();
         this.uuid = uuid;
+        // 分裂产生的新载具一律是残件；保留原身份的连通分量不经过本构造器，仍是整车。
+        this.splitFragment = true;
         this.name = oldVehicle.name;
         this.position = oldVehicle.position;
         this.synchedData.set(DATA_HP_ID, 0f);
@@ -1991,6 +2002,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         }
         if (total > 0f) onPartDamage(part, total);
         if (fatalHit == null || getHp() > 0f) return;
+        // 分裂残件不是整车：直接返回，只保留命中与部件战果。
+        if (splitFragment) return;
         var player = RewardManager.damagePlayer(fatalHit.ctx());
         if (player == null) return;
         int target = player.level() == level ? fatalHit.part().rootSubPart.getId() : PlayerReward.NO_TARGET;

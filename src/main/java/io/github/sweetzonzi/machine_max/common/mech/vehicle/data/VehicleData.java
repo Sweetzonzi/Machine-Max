@@ -74,6 +74,13 @@ public class VehicleData {
     @Deprecated
     public final Vec3 max;
     public final float hpRatio;//血量比例（0~1，1 表示满血）
+    /**
+     * 分裂残件标记：本载具由一次分裂产生，或由残件再次分裂产生。
+     * <p>该标记只影响战果结算——残件被伤害打到零耐久时不算整车摧毁。它随世界存档与
+     * 网络同步保留；收纳、抄录蓝图等会重新放置的副本在 {@link #rebased()} 中清除，
+     * 因此从物品放出来的载具一律按整车身份结算。</p>
+     */
+    public final boolean splitFragment;
     public final Map<String, RegularPartData> parts;
     public final List<ConnectionData> connections;
     /** 履带持久状态；空列表表示没有履带。 */
@@ -95,7 +102,8 @@ public class VehicleData {
             ConnectionData.CODEC.listOf().fieldOf("connections").forGetter(VehicleData::getConnections),
             TrackLinkData.CODEC.listOf().optionalFieldOf("track_links", List.of())
                     .forGetter(VehicleData::getTrackLinks),
-            BlueprintMeta.CODEC.optionalFieldOf("meta", BlueprintMeta.EMPTY).forGetter(VehicleData::getMeta)
+            BlueprintMeta.CODEC.optionalFieldOf("meta", BlueprintMeta.EMPTY).forGetter(VehicleData::getMeta),
+            Codec.BOOL.optionalFieldOf("split_fragment", false).forGetter(VehicleData::isSplitFragment)
     ).apply(instance, VehicleData::new));
 
     /**
@@ -146,12 +154,13 @@ public class VehicleData {
             double maxZ = buffer.readFloat();
             Vec3 max = new Vec3(maxX, maxY, maxZ);
             float hpRatio = buffer.readFloat();
+            boolean splitFragment = buffer.readBoolean();
             Map<String, RegularPartData> parts = RegularPartData.MAP_STREAM_CODEC.decode(buffer);
             List<ConnectionData> connections = buffer.readList(ConnectionData.STREAM_CODEC);
             List<TrackLinkData> trackLinks = buffer.readList(TrackLinkData.STREAM_CODEC);
             // meta 不参与网络编码，跨网络时一律为空；需要时由载荷以独立字段携带
             return new VehicleData(name, uuid, pos, min, max, hpRatio, parts, connections,
-                    trackLinks, BlueprintMeta.EMPTY);
+                    trackLinks, BlueprintMeta.EMPTY, splitFragment);
         }
 
         @Override
@@ -168,6 +177,7 @@ public class VehicleData {
             buffer.writeFloat((float) value.max.y);
             buffer.writeFloat((float) value.max.z);
             buffer.writeFloat(value.hpRatio);
+            buffer.writeBoolean(value.splitFragment);
             RegularPartData.MAP_STREAM_CODEC.encode(buffer, value.parts);
             buffer.writeCollection(value.connections, ConnectionData.STREAM_CODEC);
             buffer.writeCollection(value.trackLinks, TrackLinkData.STREAM_CODEC);
@@ -191,12 +201,25 @@ public class VehicleData {
                        Vec3 pos, Vec3 min, Vec3 max,
                        float hpRatio, Map<String, RegularPartData> parts, List<ConnectionData> connections,
                        List<TrackLinkData> trackLinks, BlueprintMeta meta) {
+        this(name, uuid, pos, min, max, hpRatio, parts, connections, trackLinks, meta, false);
+    }
+
+    /**
+     * 完整构造入口。
+     *
+     * @param splitFragment 分裂残件标记；见 {@link #splitFragment}
+     */
+    public VehicleData(String name, UUID uuid,
+                       Vec3 pos, Vec3 min, Vec3 max,
+                       float hpRatio, Map<String, RegularPartData> parts, List<ConnectionData> connections,
+                       List<TrackLinkData> trackLinks, BlueprintMeta meta, boolean splitFragment) {
         this.name = name;
         this.uuid = uuid;
         this.pos = pos;
         this.min = min;
         this.max = max;
         this.hpRatio = hpRatio;
+        this.splitFragment = splitFragment;
         this.parts = parts;
         this.connections = connections;
         this.trackLinks = trackLinks == null ? List.of() : List.copyOf(trackLinks);
@@ -216,9 +239,9 @@ public class VehicleData {
                         Vec3 pos, Vec3 min, Vec3 max,
                         float hpRatio, Map<String, RegularPartData> parts, List<UUID> declaredOrder,
                         List<ConnectionData> connections,
-                        List<TrackLinkData> trackLinks, BlueprintMeta meta) {
+                        List<TrackLinkData> trackLinks, BlueprintMeta meta, boolean splitFragment) {
         this(name, uuid, pos, min, max, hpRatio, orderParts(parts, declaredOrder), connections,
-                trackLinks, meta);
+                trackLinks, meta, splitFragment);
     }
 
     /**
@@ -280,6 +303,7 @@ public class VehicleData {
         this.trackLinks = vehicle.trackLinkData();
         // 由载具实例构造的数据不带元信息，只有抄录 / 取出时才写入
         this.meta = BlueprintMeta.EMPTY;
+        this.splitFragment = vehicle.isSplitFragment();
     }
 
     /**
@@ -440,8 +464,9 @@ public class VehicleData {
                     part.staleness
             ));
         }
+        // 收纳 / 抄录出来的副本重新放置时一律是整车，不继承分裂残件身份
         return new VehicleData(name, uuid, Vec3.ZERO, min, max, hpRatio, rebasedParts, connections,
-                trackLinks, meta);
+                trackLinks, meta, false);
     }
 
     /**
@@ -461,7 +486,7 @@ public class VehicleData {
                 .map(TrackLinkData::asPlan)
                 .toList();
         return new VehicleData(rebased.name, rebased.uuid, rebased.pos, rebased.min, rebased.max,
-                1f, rebased.parts, rebased.connections, plannedTracks, rebased.meta);
+                1f, rebased.parts, rebased.connections, plannedTracks, rebased.meta, false);
     }
 
     /**
@@ -716,12 +741,13 @@ public class VehicleData {
     }
 
     public VehicleData withNewName(String name) {
-        return new VehicleData(name, uuid, pos, min, max, hpRatio, parts, connections, trackLinks, meta);
+        return new VehicleData(name, uuid, pos, min, max, hpRatio, parts, connections, trackLinks, meta,
+                splitFragment);
     }
 
     public VehicleData withNewUUID(UUID uuid) {
         return new VehicleData(name, uuid, pos, min, max, hpRatio, parts, connections,
-                trackLinks, meta);
+                trackLinks, meta, splitFragment);
     }
 
     /**
@@ -733,6 +759,7 @@ public class VehicleData {
      * @return 附带该元信息的新实例
      */
     public VehicleData withMeta(BlueprintMeta meta) {
-        return new VehicleData(name, uuid, pos, min, max, hpRatio, parts, connections, trackLinks, meta);
+        return new VehicleData(name, uuid, pos, min, max, hpRatio, parts, connections, trackLinks, meta,
+                splitFragment);
     }
 }

@@ -15,6 +15,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPartHitDamage;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HitBoxAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
@@ -58,6 +59,7 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.OptionalInt;
 import java.util.UUID;
 
@@ -291,6 +293,32 @@ public final class RewardBatchGameTest {
             helper.succeed();
         } finally {
             vehicle.onRemoveFromLevel();
+        }
+    }
+
+    /**
+     * 分裂残件被打到零耐久时不再发一份整车摧毁；同一入口对整车仍然计分（上一条用例）。
+     *
+     * @param helper 真服务端夹具与断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmRewardBatch")
+    public static void splitFragmentDestroyDoesNotCreditVehicleKill(GameTestHelper helper) {
+        var template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("type59:type59"));
+        var fragmentData = new VehicleData(template.name, UUID.randomUUID(), template.pos, template.min,
+                template.max, template.hpRatio, template.parts, template.connections, template.trackLinks,
+                template.meta, true);
+        var fragment = new VehicleCore(helper.getLevel(), fragmentData, PartRestoreMode.FULL_STATE);
+        try (var player = new RewardTestPlayer(helper)) {
+            helper.assertTrue(fragment.isSplitFragment(), "夹具应为分裂残件");
+            var part = fragment.getPartMap().values().iterator().next();
+            int before = player.rp();
+            fragment.setHp(10f);
+            fragment.onPartDamage(part, List.of(new SubPartHitDamage(20f, 20f, player.hit(), part)));
+            helper.assertTrue(fragment.getHp() == 0f && player.rp() == before,
+                    "残件被摧毁只结算命中与部件，不应再发整车摧毁");
+            helper.succeed();
+        } finally {
+            fragment.onRemoveFromLevel();
         }
     }
 
