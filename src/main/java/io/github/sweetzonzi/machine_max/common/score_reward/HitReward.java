@@ -3,6 +3,8 @@ package io.github.sweetzonzi.machine_max.common.score_reward;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.sounds.SoundEvent;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 
@@ -45,5 +47,16 @@ public final class HitReward extends PlayerReward {
         super(score);
         this.outcome = Objects.requireNonNull(outcome);
         this.subPartId = subPartId;
+    }
+
+    /**
+     * 命中类战果播 {@link RewardSounds#HIT}。
+     *
+     * @return 命中类战果的提示音事件
+     */
+    @Override
+    @Nullable
+    public SoundEvent getSoundEvent() {
+        return RewardSounds.HIT;
     }
 }

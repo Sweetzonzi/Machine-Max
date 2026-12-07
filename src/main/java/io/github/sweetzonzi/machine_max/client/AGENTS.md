@@ -69,7 +69,10 @@ client/
 ├── track/
 │   └── TrackLayingClient.java     # 履带铺设草稿（客户端持有）+ 闭合请求 + 预览快照
 ├── network/
+│   ├── ClientRewardFeedback.java  # 战果批次的客户端反应入口：横幅与提示音并列分发
 │   └── ClientResearchHandler.java # 客户端研究系统处理器
+├── sound/
+│   └── RewardAudio.java           # 战果提示音；事件由战果自报，这里只管同批去重与混音
 ├── MachineMaxClient.java          # 客户端入口
 ├── ClientSetup.java               # 视觉特效初始化
 └── MMClientConfig.java            # 客户端设置

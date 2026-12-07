@@ -144,6 +144,21 @@
       "machine_max:part/collision/terrain/tire_wood"
     ]
   },
+  "reward.hit": {
+    "sounds": [
+      "machine_max:reward/hit"
+    ]
+  },
+  "reward.kill": {
+    "sounds": [
+      "machine_max:reward/kill"
+    ]
+  },
+  "reward.disable": {
+    "sounds": [
+      "machine_max:reward/disable"
+    ]
+  },
   "custom_sound": {
     "sounds": [
       {

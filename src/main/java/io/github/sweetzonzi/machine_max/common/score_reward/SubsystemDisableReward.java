@@ -2,6 +2,8 @@ package io.github.sweetzonzi.machine_max.common.score_reward;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.sounds.SoundEvent;
+import org.jetbrains.annotations.NotNull;
 
 /** 一次命中使子系统达到瘫痪条件。 */
 public final class SubsystemDisableReward extends PlayerReward {
@@ -23,5 +25,15 @@ public final class SubsystemDisableReward extends PlayerReward {
         RewardType.checkIndexedTarget(subPartId, subsystemIndex);
         this.subPartId = subPartId;
         this.subsystemIndex = subsystemIndex;
+    }
+
+    /**
+     * 瘫痪与损毁类战果播 {@link RewardSounds#DISABLE}。
+     *
+     * @return 瘫痪与损毁类战果的提示音事件
+     */
+    @Override
+    public @NotNull SoundEvent getSoundEvent() {
+        return RewardSounds.DISABLE;
     }
 }
