@@ -38,6 +38,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.damagesource.DamageSource;
@@ -60,6 +61,12 @@ import java.util.UUID;
 
 /**
  * {@link VehicleCore} 在 Minecraft 实体系统中的 LivingEntity 身份代理；载具耐久与物理状态仍由核心持有。
+ * <p>
+ * 位置权威只有一处：载具核心的物理模拟。代理每 tick 把核心位置、当前血量与上限、以及由核心速度换算到
+ * 原版单位的速度发布到同步状态上，除此之外不接受任何位移来源——{@link #move} 对所有移动类型都不积分，
+ * {@link #lerpTo} 在已绑定时不登记原版插值目标。这两条一起保证代理不会被原版移动、追踪包或插值摆离核心。
+ * 代理速度只是供原版读取的镜像（格/游戏 tick），第三方写入不会写回核心；要推动真实载具，应调用载具的
+ * 物理力或冲量入口。
  */
 public final class MMVehicleEntity extends LivingEntity implements IEntityWithComplexSpawn, EntityPatch {
     private record ResolvedSourceHit(SubPartRayHit hit, Vec3 direction) {
@@ -124,12 +131,54 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         syncVehicleState();
     }
 
+    /**
+     * 阻止载具代理把所有原版位移积分进坐标。
+     * <p>
+     * 位置权威是 {@link VehicleCore} 的物理模拟：代理的坐标只由 {@link #syncVehicleState()} 经 {@code setPos}
+     * 写入，不从这里反向影响核心。{@code noPhysics} 只跳过碰撞、{@code setNoGravity} 只关闭重力，两者都不禁止
+     * 位移积分，因此这一层必须显式拦下。速度镜像仍照常发布，原版读取速度的路径（追踪、声音、渲染插值）不受影响。
+     *
+     * @param type 原版移动类型；本方法不区分，全部忽略
+     * @param movement 本次请求的位移量，单位格；本方法不读取也不保留
+     */
+    @Override
+    public void move(@NotNull MoverType type, @NotNull Vec3 movement) {
+        // 有意为空：任何 MoverType 都不改变代理坐标，也不向核心转发位移。
+    }
+
+    /**
+     * 阻止绑定后的原版位置插值。
+     * <p>
+     * 1.21.1 的 {@code LivingEntity#lerpTo} 只保存目标与步数，随后由原版 tick 里的
+     * {@code lerpPositionAndRotationStep} 直接 {@code setPos}，绕过 {@link #move}。因此已绑定的代理既不登记
+     * 新的插值目标，也清掉绑定前可能积压的步数；未绑定时保留原版行为，生成位置仍按原版铺开。
+     *
+     * @param x 目标 X 坐标
+     * @param y 目标 Y 坐标
+     * @param z 目标 Z 坐标
+     * @param yRot 目标偏航角（度）
+     * @param xRot 目标俯仰角（度）
+     * @param steps 原版插值步数；绑定后不再使用
+     */
+    @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
+        if (vehicleCore != null) {
+            lerpSteps = 0;
+            lerpHeadSteps = 0;
+            return;
+        }
+        super.lerpTo(x, y, z, yRot, xRot, steps);
+    }
+
     /** 将代理位置、生命值和生命上限直接同步为载具核心的当前状态。 */
     private void syncVehicleState() {
         VehicleCore core = vehicleCore;
         if (core == null || core.isRemoved) return;
         setPos(core.getPosition());
-        setDeltaMovement(Vec3.ZERO);
+        // 发布原版单位（格/游戏 tick）的速度镜像；非有限的核心速度镜像为零，避免把 NaN 灌进原版。
+        Vec3 velocity = core.getVelocity();
+        setDeltaMovement(Double.isFinite(velocity.x) && Double.isFinite(velocity.y) && Double.isFinite(velocity.z)
+                ? velocity.scale(1.0 / 20.0) : Vec3.ZERO);
         setNoGravity(true);
         noPhysics = true;
         float maxHealth = core.getMaxHp();
@@ -147,6 +196,9 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         if (!vehicleCore.bindActorEntity(this)) return false;
         this.vehicleUuid = vehicleCore.uuid;
         this.vehicleCore = vehicleCore;
+        // 绑定前由原版追踪包积压的插值必须在这里丢掉，否则第一次 tick 会把代理摆到旧目标上。
+        lerpSteps = 0;
+        lerpHeadSteps = 0;
         syncVehicleState();
         return true;
     }

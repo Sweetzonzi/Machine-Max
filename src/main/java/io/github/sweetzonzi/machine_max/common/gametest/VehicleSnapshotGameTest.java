@@ -20,15 +20,18 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
@@ -173,6 +176,70 @@ public final class VehicleSnapshotGameTest {
                     helper.assertTrue(storage.container.isEmpty(), "Clear should discard the inventory");
                     helper.assertTrue(level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(4),
                             drop -> drop.getItem().is(Items.STICK)).isEmpty(), "Clear should not drop the stored items");
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * 主线程：验证载具代理只发布核心状态，不把原版位移与插值写进自己的坐标。
+     * <p>
+     * 位置权威是 {@link VehicleCore} 的物理模拟。夹具把核心的位置与速度固定成非零值：代理每 tick 都应该
+     * 发布同一份位置和「核心速度 ÷ 20」的原版单位速度镜像。向代理写入 {@code deltaMovement}、分别调用
+     * 两种 {@code MoverType} 的 {@code move} 以及一次 {@code lerpTo}，都不得改变代理坐标、不得写回核心，
+     * 下一次核心同步还要把速度镜像覆盖回核心值。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = "part_foundation", batch = "mmVehicleActor", timeoutTicks = 150)
+    public static void actorPublishesCoreStateAndIgnoresMovement(GameTestHelper helper) {
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        Vec3 publishedPosition = new Vec3(pos.getX() + .5, pos.getY(), pos.getZ() + .5);
+        Vec3 coreVelocity = new Vec3(3.0, 0.5, -2.0);
+        VehicleCore vehicle = new VehicleCore(helper.getLevel(), wheel(helper, pos)) {
+            @Override
+            public Vec3 getPosition() {
+                return publishedPosition;
+            }
+
+            @Override
+            public Vec3 getVelocity() {
+                return coreVelocity;
+            }
+        };
+        helper.assertTrue(ObjectManager.addVehicle(vehicle), "载具应登记并请求激活");
+        AtomicReference<MMVehicleEntity> actorHolder = new AtomicReference<>();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle)
+                        && vehicle.getActorEntity() != null, "等待登记后的代理"))
+                .thenExecute(() -> {
+                    MMVehicleEntity actor = Objects.requireNonNull(vehicle.getActorEntity());
+                    actorHolder.set(actor);
+                    Vec3 expectedVelocity = coreVelocity.scale(1.0 / 20.0);
+                    helper.assertTrue(expectedVelocity.length() > 0.1, "夹具的核心速度必须非零");
+                    helper.assertTrue(actor.position().distanceTo(publishedPosition) < 1.0e-6,
+                            "代理位置应等于核心发布位置；实际 " + actor.position() + "，期望 " + publishedPosition);
+                    helper.assertTrue(actor.getDeltaMovement().distanceTo(expectedVelocity) < 1.0e-6,
+                            "代理速度应等于核心速度除以 20；实际 " + actor.getDeltaMovement()
+                                    + "，期望 " + expectedVelocity);
+                    Vec3 before = actor.position();
+                    actor.setDeltaMovement(new Vec3(0.7, -0.3, 1.1));
+                    actor.move(MoverType.SELF, new Vec3(2.0, 1.0, -1.0));
+                    actor.move(MoverType.PISTON, new Vec3(-3.0, 0.5, 4.0));
+                    actor.lerpTo(before.x + 10, before.y + 10, before.z + 10, 90f, 45f, 5);
+                    helper.assertTrue(actor.position().distanceTo(before) < 1.0e-6,
+                            "move 与 lerpTo 都不得改变代理坐标");
+                    helper.assertTrue(vehicle.getVelocity() == coreVelocity,
+                            "代理的 move 不得把位移写回核心速度");
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    MMVehicleEntity actor = actorHolder.get();
+                    Vec3 expectedVelocity = coreVelocity.scale(1.0 / 20.0);
+                    helper.assertTrue(actor.position().distanceTo(publishedPosition) < 1.0e-6,
+                            "核心同步应把代理摆回核心位置，任何原版插值都不得把它摆走");
+                    helper.assertTrue(actor.getDeltaMovement().distanceTo(expectedVelocity) < 1.0e-6,
+                            "核心同步应覆盖第三方写入的速度镜像");
+                    helper.assertTrue(ObjectManager.removeVehicle(vehicle, false), "用例结束应注销载具");
                 })
                 .thenSucceed();
     }
