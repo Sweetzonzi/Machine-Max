@@ -68,7 +68,7 @@ public final class ExplosionLightState {
     }
 
     /**
-     * 起爆包登记入口：绑定给 {@code ExplosionManager#setLightSink} 的客户端实现。
+     * 由 {@code ExplosionDetonateHandler} 在客户端收到起爆包时调用。
      *
      * <p>主线程调用。{@code light.enabled()} 为 false 时不留下任何条目。</p>
      *

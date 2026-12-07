@@ -8,16 +8,12 @@ import io.github.sweetzonzi.machine_max.client.render.MMRenderTypes;
 import io.github.sweetzonzi.machine_max.client.render.gui.element.PartModelElement;
 import io.github.sweetzonzi.machine_max.client.render.gui.element.VehicleModelElement;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.PdaScreen;
-import io.github.sweetzonzi.machine_max.client.render.post.ExplosionLightState;
 import io.github.sweetzonzi.machine_max.client.render.post.MuzzleFlashLightState;
-import io.github.sweetzonzi.machine_max.client.render.post.ImpactLightSource;
 import io.github.sweetzonzi.machine_max.client.render.renderer.TrackRenderer;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
 import io.github.sweetzonzi.machine_max.common.item.prop.PdaItem;
 import io.github.sweetzonzi.machine_max.common.item.prop.TargetDesignatorItem;
-import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionManager;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.MuzzleFlashLight;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPartHitEffects;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
@@ -40,11 +36,8 @@ public class MachineMaxClient {
         PdaItem.setScreenOpener(PdaScreen::open);
         // 目标指示器的右键锁定钩子
         TargetDesignatorItem.setUseHandler(TargetDesignatorHandler::onUse);
-        // 共通起爆流程的客户端火光登记钩子
-        ExplosionManager.setLightSink(ExplosionLightState::onDetonate);
         // 共通开火流程的客户端枪口火光登记钩子
         MuzzleFlashLight.setSink(MuzzleFlashLightState::onMuzzleFlash);
-        SubPartHitEffects.setLightSink(ImpactLightSource::onImpact);
         // 配置菜单
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         bus.addListener(MMClientConfig::onChangeConfig);

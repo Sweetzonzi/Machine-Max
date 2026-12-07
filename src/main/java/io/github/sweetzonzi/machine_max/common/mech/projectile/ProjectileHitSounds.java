@@ -14,7 +14,7 @@ import java.util.Optional;
 /**
  * 弹种侧的一次性 FMOD 命中音：按"打中了什么"选事件，在命中点起一个定点 3D 实例。
  *
- * <p>两个调用点各占一层：击穿装甲取 {@code sounds.fmod.hit_armour}（{@code SubPartHitEffects}），
+ * <p>两个调用点各占一层：击穿装甲取 {@code sounds.fmod.hit_armour}（{@code SubPartHitEffectHandler}），
  * 命中地形取 {@code sounds.fmod.hit_ground}（{@code ProjectilesHitPayload}）。这一层与"被击中方"
  * 那一层（装甲按材质的 {@code sounds}、地形按方块的 {@code SoundType}）是<b>叠加</b>关系：
  * 同一个命中点同时响两个发声体的声音。弹种这一层静默（没配事件、bank 未加载、客户端查不到这一发）

@@ -18,7 +18,7 @@
 | `ScreenSpaceLightSource.java` | 来源接口：稳定的来源 ID、显式优先级、`collect(frame, out)` |
 | `ProjectileTracerLightSource.java` | 曳光来源：门禁、按弹种口径折算的照射半径与遮挡容差、剩余寿命淡出；三条曳光特有剔除留在本类 |
 | `ExplosionLightSource.java` | 火光来源：按游戏时钟求年龄包络、火光类别倍率、`SOURCE_DEPTH` 遮挡策略（容差 1.0 m）；几何剔除交给光源表 |
-| `ExplosionLightState.java` | 客户端火光状态：按维度登记，每条按自己的 `duration_ticks` 独立结束，退出世界/换维度时清理；`onDetonate` 是绑定给 `ExplosionManager#setLightSink` 的入口 |
+| `ExplosionLightState.java` | 客户端火光状态：按维度登记，每条按自己的 `duration_ticks` 独立结束，退出世界/换维度时清理；`onDetonate` 由 `ExplosionDetonateHandler` 在客户端调用 |
 | `MuzzleFlashLightSource.java` | 枪口火光来源：`(1-u)²` 年龄包络、枪口火光类别倍率、`SOURCE_DEPTH` 遮挡策略（容差 0.75 m）；无来源特有剔除，几何剔除交给光源表 |
 | `MuzzleFlashLightState.java` | 客户端枪口火光状态：按维度登记，每条按本机推导的 `duration_ticks` 独立结束，单维度上限 128 条（超出丢最旧），退出世界/换维度时清理；`onMuzzleFlash` 是绑定给 `MuzzleFlashLight#setSink` 的入口 |
 | `ImpactLightSource.java` | 命中光来源与客户端状态：命中表现包驱动的短时点光，只照表面；换世界清理，每帧最多提交 4 盏 |

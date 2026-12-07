@@ -1,22 +1,15 @@
 package io.github.sweetzonzi.machine_max.network.payload;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
-import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPartHitEffects;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
-import io.github.sweetzonzi.machine_max.util.NonFiniteDiagnostics;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -178,33 +171,5 @@ public record SubPartHitEffectPayload(
         PacketDistributor.sendToPlayersNear(level, null,
                 center.x, center.y, center.z, RADIUS,
                 new SubPartHitEffectPayload(subPartId, entries));
-    }
-
-    /**
-     * 客户端处理：按子部件与碰撞箱身份回查内容包配置，播放音效与命中火花。
-     *
-     * <p>子部件解不到（不在同步范围内、或已重建）或碰撞箱名对不上（内容包两端不一致）时
-     * 跳过该条，不报错——这两者都只是"本机没有这份内容"。</p>
-     *
-     * <p><b>调用线程：</b>主线程（NeoForge 网络处理器）。</p>
-     */
-    public static void handle(final SubPartHitEffectPayload payload, final IPayloadContext context) {
-        Level level = context.player().level();
-        DestroyableObject obj = ObjectManager.getDestroyableObject(level, payload.subPartId());
-        if (!(obj instanceof SubPart subPart)) return;
-
-        for (Entry e : payload.entries()) {
-            if (!e.isFinite()) {
-                NonFiniteDiagnostics.reportOnce("subpart-hit-effect/" + payload.subPartId(),
-                        () -> NonFiniteDiagnostics.world(level) + " rejectedHitEffect=" + e);
-                continue;
-            }
-            HitBox hitBox = subPart.hitBoxes.get(e.hitBoxKey());
-            if (hitBox == null) continue;
-            SubPartHitEffects.play(level, subPart, hitBox,
-                    new Vec3(e.offsetX(), e.offsetY(), e.offsetZ()),
-                    new Vec3(e.dirX(), e.dirY(), e.dirZ()),
-                    e.penetrated(), e.trackAbsorbed(), e.projectileId(), e.flashStrength());
-        }
     }
 }

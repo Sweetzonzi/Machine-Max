@@ -20,12 +20,16 @@ network/
 │   ├── MovementInputPayload.java   # 玩家移动输入
 │   ├── RegularInputPayload.java    # 常规动作输入
 │   ├── ScriptablePayload.java      # 脚本子系统数据
-│   ├── SubPartHitEffectPayload.java # 命中音效、粒子和点光的客户端表现（子部件 id 寻址）
+│   ├── SubPartHitEffectPayload.java # 命中表现数据、编解码与服务端广播
 │   ├── SubPartSyncPayload.java     # 增量同步（SynchedEntityData + byte 255）
 │   ├── SubsystemInteractPayload.java # 子系统交互
 │   ├── SubsystemSyncPayload.java   # 子系统状态同步
 │   └── ViewInputPayload.java       # 视角输入
-└── handler/research/               # 6 个研究系统载荷处理器
+└── handler/
+    ├── ExplosionDetonateHandler.java # 在客户端登记波前、火光、粒子和音效
+    ├── SubPartHitEffectHandler.java # 校验命中条目并在客户端回放
+    ├── pda/PdaPayloadHandler.java  # PDA 上行请求，业务留在 PdaDepositService
+    └── research/                   # 研究系统载荷处理器
 ```
 
 ## 快速定位
@@ -38,7 +42,7 @@ network/
 | 修复研究同步 | `payload/research/*` + `handler/research/*` | 双向同步，版本 2.0.0 |
 | 修复组装同步 | `payload/assembly/*.java` | 创建登记、摘挂通知、结构同步 |
 | 修复投射物同步 | `payload/ProjectileSpawnPayload.java` | 服务端→客户端生成 + 命中特效 |
-| 修复命中表现 | `payload/SubPartHitEffectPayload.java` | 传子部件 id、碰撞箱名、命中点偏移、喷射轴、击穿/履带吸收标志、可选投射物 id 与归一化光强；音效、粒子、光色和倍率由客户端查内容包 |
+| 修复命中表现 | `payload/SubPartHitEffectPayload.java` + `handler/SubPartHitEffectHandler.java` | 包携带命中数据与归一化光强；处理器只在客户端查内容包并播放音效、粒子和点光 |
 | 修复履带闭合 / 铺设预览 | `payload/assembly/TrackCloseRequestPayload.java` | 闭合请求上行（载具 UUID + 型号 id + 按铺设顺序的成员表）；草稿与预览在 `client/track/TrackLayingClient.java` |
 
 ## 约定
@@ -46,7 +50,8 @@ network/
 - **5 个协议组**：`input:4.0.0`（控制）、`sync:23.0.0`（世界状态）、`research:2.0.0`（进度）、`misc:5.0.0`（GUI/制造/蓝图）、`pda:1.0.0`（终端）。`SubsystemSyncPayload` 的头部只有装配体身份，条目按 `(子零件 ID, 声明序序号, 变化值)` 组织，不携带代次、序号、采样步或全量标记——同步值是值表，客户端按字段合并（详见 `common/mech/subsystem/AGENTS.md` 的「发送单元是控制器的一轮批次」）。`common/mech/subsystem/EngineSubsystem.java#SOUND_THROTTLE_ID` 经子系统同步向客户端提供 FMOD 工况音的油门开度。`common/mech/subsystem/LauncherSubsystem.java` 的作业拆成两支可选样本：`JOB_SPEC_ID`（`common/mech/subsystem/ReloadJobSpec.java`：轮次、运输者、提供者、冻结规格、预留份额）与 `JOB_PROGRESS_ID`（`common/mech/subsystem/ReloadJobProgress.java`：轮次、进度基线、本阶段时长、阶段），空值即没有作业，两支样本的轮次必须一致；分配只在受理、收尾与全量补推时写，换段与换人重定时只写动态样本。它们经自定义序列化器 `optional_reload_job_spec`／`optional_reload_job_progress` 编解码：稳定装填期间服务端不写进度，两端各自累计，客户端在 `onPostTick` 统一应用，换段时用新的时长与基线重设进度而不是回退；`JOB_RESULTS_ID` 是一串有界的有序结束结果（`common/mech/subsystem/ReloadJobResults.java`：每份带原轮次与是否已交付，序列化器 `reload_job_results`），只在收尾时追加：同一轮可以结束不止一条作业（零时长作业连续受理、交付），一对标量只留得下最后一次；客户端按轮次水位逐条应用，据此结束轮次匹配的本地作业。弹药端的预留表与机械槽表不跨端下发：两端的 `R` 与槽位归属各由本端预留表／占用表求和或读取，条目的去留由接收者按作业身份收尾（见 `common/mech/subsystem/AGENTS.md` 的「本地作业只经收尾消失」）。`common/mech/vehicle/track/TrackLinkData.java#STREAM_CODEC` 依次编码 clockwise 铺设绕向、`track_type` 型号 id 与 `link_count` 节数，载具同步与蓝图取出载荷均传输这三个字段。
 - **载具登记与挂入分开**：`VehicleCreatePayload` 逐车登记结构和 ID，`VehicleActivityPayload` 控制接收方的副本是否挂入。挂入前先补发已有运行时载荷；重挂不重发整车结构。
 - **结构序号寻址**：子系统与连接点的载荷不传名字，地址是 `(varint 子零件 ID, varint 声明序序号)`。序号是对象在所属 `SubPart` 容器里的声明序位置（`SubPart#subsystemIndex`／`#connectorIndex`），接收方用 `SubPart#subsystemAt`／`#connectorAt` 反查。容器只整体清空、不部分删减，位置对存活对象稳定；序号不额外传输，两端解同一份内容定义所以构造序相同。越界即整包丢弃并记日志，不回退按名字再查（依据见 `docs/plan/已实现/信号系统-Part级名字解析与子系统封装.md` §3.6）。交互区不序号化：`InteractBoxes` 由物理线程读（`LivingEntityEyesightAttachment` 的射线与碰撞回调）、主线程在销毁时清空，是并发容器且没有声明序；`SubsystemInteractPayload` 保持 `(子零件 ID, 交互区名)`。名字仍是存档键、翻译键与日志身份；弹药端的 `AmmoRef` 同样按结构序号编码（宿主 SubPart ID + 声明序序号），与子系统载荷同一口径；作业身份 `ReloadJobKey` 由两个 `AmmoRef` 与发射器的结构地址拼成，不含任何计数器。
-- **全部处理器在主线程**：使用 `MainThreadPayloadHandler`。无物理线程处理器。
+- **业务处理在主线程**：由 `MainThreadPayloadHandler` 切换线程（`PayloadRegistrar` 的默认线程也是 `MAIN`）。解码和外层收包入口可以在网络线程；已由注册层调度的业务方法不必再 `enqueueWork`。无物理线程处理器。
+- **下行表现包与处理器分开**：载荷只定义数据、编解码和发送。双端注册绑定共通处理器，其签名和静态初始化不依赖客户端专属类型。爆炸与命中表现通过侧别判断后直接执行；需要独立客户端类时（如研究界面），只在客户端接收时转发，不在双端注册处绑定客户端类的方法引用。
 - **双向载荷**：使用 `DirectionalPayloadHandler` 分离客户端/服务端方法。
 - **普通部件制造状态**：`network/payload/assembly/PartAssemblyProgressSyncPayload.java#STREAM_CODEC` 通过一个 SubPart ID 定位所属部件；ID、组装比例、材料项数、组装形态共 13 字节，接收时通过 `common/mech/ObjectManager.java#getDestroyableObject` 查对象。这里的源码路径均以 `src/main/java/io/github/sweetzonzi/machine_max/` 为基准。
 - **普通部件存档布局**：`common/mech/vehicle/data/RegularPartData.java#STREAM_CODEC` 在组装形态之后依次写 `destroyed` 布尔与 `destroy_time` 整数，末尾写子零件状态映射和连续 `staleness`；字段扩展与 `sync`/`misc` 两个协议组的版本号必须同一次提交。

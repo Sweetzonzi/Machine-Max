@@ -14,7 +14,7 @@ vehicle/
 ├── RegularPartType.java               # 部件类型数据（JSON Codec + StreamCodec）
 ├── IPartAssembly.java          # 装配体顶层接口（解耦 Part↔VehicleCore）
 ├── SubPartHitDamage.java       # 单次命中的结算记录，随批次通告交给装配体
-├── SubPartHitEffects.java      # 命中音效、粒子与点光的客户端表现（按碰撞箱身份回放）
+├── ImpactFlash.java            # 服务端估算单次命中光强
 ├── DamageModifier.java         # 数据驱动的伤害修改器
 ├── CollisionManager.java       # 实体碰撞冲量管理器
 │
@@ -79,7 +79,7 @@ vehicle/
 | 新增连接器类型 | `connector/AbstractConnector.java` | 继承、实现关节类型和信号端口 |
 | 修改碰撞逻辑 | `collision/CollisionHandler.java` | 地形高度场、实体碰撞、Create 兼容 |
 | 修改碰撞特效 | `collision/CollisionEffectManager.java` | 火花/声音/轮子快照 |
-| 修改命中表现 | `SubPart.java` + `ImpactFlash.java` + `SubPartHitEffects.java` | 服务端按单次接触耗能或原始伤害估算亮度；客户端按碰撞箱身份取材质 `visual.particles`、`visual.impact_light` 与 `sounds`，击穿时再叠加弹种声 `sounds.fmod.hit_armour` |
+| 修改命中表现 | `SubPart.java` + `ImpactFlash.java` + `network/handler/SubPartHitEffectHandler.java` | 服务端按单次接触耗能或原始伤害估算亮度；客户端按碰撞箱身份取材质 `visual.particles`、`visual.impact_light` 与 `sounds`，击穿时再叠加弹种声 `sounds.fmod.hit_armour` |
 | 新增属性字段 | `attr/SubPartAttr.java` | 加字段 + JSON Codec |
 | 新增事件 | `event/` | 继承对应事件基类，注册到 NeoForge 总线 |
 | 修改交互框 | `interact/InteractBox.java` | 玩家右键交互：结构变化与载具入世时用 `resolveTargets(channel, true)` 把 `signal_targets` 分成两档——到达总线的频道是事件线（点击经 `emitSignal` 沿实际接线投递），到达子系统的终端是交互目标（点击按声明序调 `onInteract`）；激活 = MoLang 门控 ∧（有事件线 ∨ 任一终端 `isInteractable()`） |

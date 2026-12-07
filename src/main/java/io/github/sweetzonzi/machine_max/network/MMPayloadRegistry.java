@@ -1,7 +1,9 @@
 package io.github.sweetzonzi.machine_max.network;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.network.handler.pda.*;
+import io.github.sweetzonzi.machine_max.network.handler.ExplosionDetonateHandler;
+import io.github.sweetzonzi.machine_max.network.handler.SubPartHitEffectHandler;
+import io.github.sweetzonzi.machine_max.network.handler.pda.PdaPayloadHandler;
 import io.github.sweetzonzi.machine_max.network.handler.research.*;
 import io.github.sweetzonzi.machine_max.network.payload.*;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.*;
@@ -32,6 +34,11 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 public class MMPayloadRegistry {
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
+        // 解码在网络线程；PayloadRegistrar 默认把业务 handler 调度到接收端主线程。
+        // 已在主线程时 enqueueWork 会立即执行，不会再排队；现有包装和 enqueueWork 暂保留。
+        // 以后可按包用 executesOn(HandlerThread.NETWORK) 做轻量、非阻塞且不依赖游戏状态的预处理；
+        // 读取或修改游戏状态仍交回主线程，并注意创建、同步、命中等依赖的生效顺序。
+
         // 3.0.0 / 9.0.0 / 2.0.0 对应子系统、连接点与交互区的线上寻址改为声明序序号：
         // 载荷里的「子零件 ID + writeUtf(名字)」换成「varint 子零件 ID + varint 序号」，接收方按同一份内容定义
         // 重建的同一个子零件用 SubPart#subsystemAt / #connectorAt / #interactBoxAt 反查。序号越界即整包丢弃，
@@ -317,12 +324,12 @@ public class MMPayloadRegistry {
         sync.playToClient(//起爆事件（起爆点 + 种子 + 参数集），客户端据此复现表现
                 ExplosionDetonatePayload.TYPE,
                 ExplosionDetonatePayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(ExplosionDetonatePayload::handle)
+                new MainThreadPayloadHandler<>(ExplosionDetonateHandler::handle)
         );
-        sync.playToClient(//零件命中表现（子部件 id + 碰撞箱名 + 局部命中点 + 喷射轴），音效与火花由客户端解析
+        sync.playToClient(//零件命中表现：客户端查材质并播放音效、粒子和点光
                 SubPartHitEffectPayload.TYPE,
                 SubPartHitEffectPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(SubPartHitEffectPayload::handle)
+                new MainThreadPayloadHandler<>(SubPartHitEffectHandler::handle)
         );
 
         research.playToClient(//本 tick 按受奖玩家合批的战果与可选绝对研发点余额
@@ -343,12 +350,12 @@ public class MMPayloadRegistry {
         research.playToClient(//通知客户端蓝图研发完成
                 ResearchCompletePayload.TYPE,
                 ResearchCompletePayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(ResearchCompleteHandler::handler)
+                new MainThreadPayloadHandler<>(ResearchClientboundHandler::handleComplete)
         );
         research.playToClient(//通知客户端打开研究台界面
                 ResearchScreenOpenPayload.TYPE,
                 ResearchScreenOpenPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(ResearchScreenOpenHandler::handler)
+                new MainThreadPayloadHandler<>(ResearchClientboundHandler::handleScreenOpen)
         );
         research.playToClient(//同步玩家研发数据
                 ResearchAttachmentSyncPayload.TYPE,
@@ -414,22 +421,22 @@ public class MMPayloadRegistry {
         pda.playToServer(//把背包中的蓝图存入 PDA
                 PdaDepositPayload.TYPE,
                 PdaDepositPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(PdaDepositHandler::handler)
+                new MainThreadPayloadHandler<>(PdaPayloadHandler::handleDeposit)
         );
         pda.playToServer(//绑定或解绑设计模式快捷栏格位
                 PdaBindShortcutPayload.TYPE,
                 PdaBindShortcutPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(PdaBindShortcutHandler::handler)
+                new MainThreadPayloadHandler<>(PdaPayloadHandler::handleBindShortcut)
         );
         pda.playToServer(//写入当前格位序号
                 PdaSelectShortcutPayload.TYPE,
                 PdaSelectShortcutPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(PdaSelectShortcutHandler::handler)
+                new MainThreadPayloadHandler<>(PdaPayloadHandler::handleSelectShortcut)
         );
         pda.playToServer(//写入设计模式开关
                 PdaSetDesignModePayload.TYPE,
                 PdaSetDesignModePayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(PdaSetDesignModeHandler::handler)
+                new MainThreadPayloadHandler<>(PdaPayloadHandler::handleSetDesignMode)
         );
     }
 }
