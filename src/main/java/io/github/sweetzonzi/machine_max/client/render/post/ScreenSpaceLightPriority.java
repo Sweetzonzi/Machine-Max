@@ -4,7 +4,7 @@ package io.github.sweetzonzi.machine_max.client.render.post;
  * 光源来源的优先级常量：数值越小越优先。
  *
  * <p>容量表按 {@code (优先级升序, 投影半径降序)} 保留候选，因此车灯优先于火光、火光优先于枪口火光、
- * 枪口火光优先于曳光（0 / 10 / 15 / 20）。优先级不是保留名额：车灯占满容量时其余来源会被全部排除
+ * 枪口火光优先于命中光，命中光优先于曳光（0 / 10 / 15 / 17 / 20）。优先级不是保留名额：车灯占满容量时其余来源会被全部排除
  * （设计文档 §5.2）。</p>
  *
  * <p>优先级由来源实例显式声明（{@link ScreenSpaceLightSource#priority()}），不由枚举声明顺序决定；
@@ -23,6 +23,8 @@ public final class ScreenSpaceLightPriority {
      * 但重要性低于一次起爆。</p>
      */
     public static final int MUZZLE_FLASH = 15;
+    /** 短时的命中表面照明。 */
+    public static final int IMPACT_LIGHT = 17;
     /** 投射物曳光 */
     public static final int PROJECTILE_TRACER = 20;
 

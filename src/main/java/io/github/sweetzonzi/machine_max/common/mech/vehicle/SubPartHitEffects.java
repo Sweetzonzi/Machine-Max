@@ -8,6 +8,7 @@ import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
+import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
@@ -15,10 +16,10 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * 零件命中的一次性表现：受击音效 + 命中火花，只在客户端执行。
+ * 零件命中的一次性表现：受击音效、命中粒子与命中光，只在客户端执行。
  *
  * <p>音效与火花共用同一个判据（{@code SubPart#isArmorPenetrated}）与同一个命中点，
- * 因此不可能出现"音效说击穿、火花说没击穿"这类错配。火花取自<b>材质</b>的 {@code particles}
+ * 因此不可能出现"音效说击穿、火花说没击穿"这类错配。火花取自<b>材质</b>的 {@code visual.particles}
  * （{@code hit_pen} / {@code hit_un_pen}），碰撞箱可以在 {@code overwrite} 里覆写；音效是
  * 两个发声体的叠加——被击中方按材质取，弹头方在击穿时取<b>弹种</b>的
  * {@code sounds.fmod.hit_armour}（规则见 {@link ProjectileType.FmodSounds}）。
@@ -35,8 +36,25 @@ public final class SubPartHitEffects {
     private static final float HIT_BOX_VOLUME = 0.5f;
     /** 履带吸收音效的播放音量，与原先服务端 {@code playSound} 的取值一致。 */
     private static final float TRACK_VOLUME = 1.0f;
+    /** 点光沿来袭侧抬离命中面，给表面法线响应留出一点距离。 */
+    private static final double LIGHT_SURFACE_OFFSET_M = 0.12;
+
+    @FunctionalInterface
+    public interface LightSink {
+        void emit(Level level, Vec3 position, Vec3i color, float intensity);
+    }
+
+    private static LightSink lightSink = (level, position, color, intensity) -> {};
 
     private SubPartHitEffects() {
+    }
+
+    /**
+     * 客户端初始化时绑定世界点光的登记入口，专用服务端保持空实现。
+     * @param sink 收到命中时调用的客户端回调
+     */
+    public static void setLightSink(LightSink sink) {
+        lightSink = sink;
     }
 
     /**
@@ -57,11 +75,12 @@ public final class SubPartHitEffects {
      * @param penetrated    是否击穿
      * @param trackAbsorbed 是否被履带装甲层吸收
      * @param projectileId  打出这一击的投射物 id；{@code 0} 表示没有弹种侧音效可试
+     * @param flashStrength 无量纲的单次命中光强度 [0, 1]，未乘材料倍率
      */
     public static void play(Level level, SubPart subPart, HitBox hitBox,
                             Vec3 offset, Vec3 sprayDir,
                             boolean penetrated, boolean trackAbsorbed,
-                            int projectileId) {
+                            int projectileId, float flashStrength) {
         if (!level.isClientSide()) return;
 
         Vec3 pos = subPart.getPresentationPosition().add(offset);
@@ -77,10 +96,19 @@ public final class SubPartHitEffects {
         level.playLocalSound(pos.x, pos.y, pos.z, sound, SoundSource.NEUTRAL,
                 trackAbsorbed ? TRACK_VOLUME : HIT_BOX_VOLUME, 1.0f, false);
 
-        MaterialAttr.MaterialParticleAttr particles = material.particles();
-        ResourceLocation particle = penetrated ? particles.hitPen() : particles.hitUnPen();
+        MaterialAttr.MaterialVisualAttr visual = material.visual();
+        ResourceLocation particle = penetrated ? visual.hitPen() : visual.hitUnPen();
         if (particle != null) {
             ParticleEffects.burst(level, particle, pos, SparkMathKt.toQuaternionf(ViewMath.axisAlong(sprayDir)));
+        }
+        if (flashStrength > 0f && visual.impactLight().isPresent()) {
+            var light = visual.impactLight().get();
+            float intensity = flashStrength * light.resolvedIntensityMultiplier();
+            if (intensity > 0f) {
+                // 击穿的喷射轴指向板内，未击穿的喷射轴是朝外的面法线。
+                Vec3 lightPos = pos.add(sprayDir.normalize().scale(penetrated ? -LIGHT_SURFACE_OFFSET_M : LIGHT_SURFACE_OFFSET_M));
+                lightSink.emit(level, lightPos, light.resolvedColor(), intensity);
+            }
         }
     }
 

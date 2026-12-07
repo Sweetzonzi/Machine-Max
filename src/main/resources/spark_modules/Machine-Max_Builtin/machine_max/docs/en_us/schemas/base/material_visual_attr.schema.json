@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/base/material_visual_attr.json",
+  "title": "Material visuals",
+  "type": "object",
+  "properties": {
+    "particles": {
+      "type": "object",
+      "description": "Particle IDs keyed by use. An omitted use spawns no particle; unrecognized keys have no effect.",
+      "properties": {
+        "hit_pen": {
+          "allOf": [
+            {
+              "$ref": "resource_location.schema.json"
+            }
+          ],
+          "description": "Hit particle on penetration.",
+          "examples": [
+            "machine_max:armor_spall"
+          ]
+        },
+        "hit_un_pen": {
+          "allOf": [
+            {
+              "$ref": "resource_location.schema.json"
+            }
+          ],
+          "description": "Hit particle when not penetrated, including ricochets.",
+          "examples": [
+            "machine_max:armor_deflect"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "$ref": "resource_location.schema.json"
+      }
+    },
+    "impact_light": {
+      "type": "object",
+      "description": "Screen-space point light on direct hits, independent of particles and penetration. Omit the object to disable the light.",
+      "properties": {
+        "color": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "default": [
+            255,
+            255,
+            255
+          ],
+          "description": "Point light RGB color, with integer channels from 0 to 255."
+        },
+        "intensity_multiplier": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1,
+          "description": "Material multiplier on the strength of this hit. Zero disables the light without affecting particles or sounds."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

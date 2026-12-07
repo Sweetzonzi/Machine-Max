@@ -42,14 +42,14 @@ public class PostProcessingManager {
     /**
      * 通用屏幕空间光照；来源列表在构造期固定，优先级与容量规则见各来源自己的声明。
      *
-     * <p>列表顺序只决定容量同键时的先到先留：三个来源的优先级两两不同（15 / 10 / 20），
-     * 谁的顺序在前都不改变选择结果。</p>
+     * <p>来源的优先级各不相同；列表顺序不改变选择结果。</p>
      */
     private final ScreenSpaceLightEffect screenSpaceLight =
             new ScreenSpaceLightEffect(List.of(
                     new ProjectileTracerLightSource(),
                     new ExplosionLightSource(),
-                    new MuzzleFlashLightSource()));
+                    new MuzzleFlashLightSource(),
+                    ImpactLightSource.INSTANCE));
 
     private PostProcessingManager() {}
 
@@ -114,6 +114,7 @@ public class PostProcessingManager {
         Minecraft mc = Minecraft.getInstance();
         // 开发诊断：与KeyBinding中的F6定义、注册及下方辅助方法一起启用。
         // onLightCaptureTick(mc);
+        ImpactLightSource.INSTANCE.advance(mc.level);
         if (mc.level == null) {
             INSTANCE.disposeAll();
         } else {

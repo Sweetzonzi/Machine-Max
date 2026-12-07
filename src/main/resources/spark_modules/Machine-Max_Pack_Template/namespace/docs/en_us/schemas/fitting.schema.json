@@ -50,7 +50,7 @@
     },
     "overwrite": {
       "type": "object",
-      "description": "Material overwrite layered on top of material, merged with the same rules as hit boxes. Tracks read physics, armor and sounds; track hit sounds come from the merged material.",
+      "description": "Material override applied on top of material, using the same merge rules as hit boxes.",
       "properties": {
         "physics": {
           "type": "object",
@@ -169,6 +169,10 @@
             }
           ],
           "description": "Overrides hit sounds and reserved FMOD bank of the track material per field."
+        },
+        "visual": {
+          "allOf": [{ "$ref": "base/material_visual_attr.schema.json" }],
+          "description": "Overrides particle uses and impact light fields individually. Omitted values inherit from the material."
         }
       },
       "additionalProperties": false

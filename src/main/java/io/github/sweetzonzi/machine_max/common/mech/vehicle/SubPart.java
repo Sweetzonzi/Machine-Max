@@ -1560,7 +1560,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                 (float) offset.x, (float) offset.y, (float) offset.z,
                 (float) sprayDir.x, (float) sprayDir.y, (float) sprayDir.z,
                 penetrated, trackAbsorbed,
-                penetrated ? firedProjectileId(ctx) : 0));
+                penetrated ? firedProjectileId(ctx) : 0, ImpactFlash.strength(ctx)));
     }
 
     /**

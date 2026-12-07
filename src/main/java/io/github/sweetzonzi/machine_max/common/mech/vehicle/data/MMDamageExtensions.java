@@ -29,6 +29,12 @@ public final class MMDamageExtensions {
                     ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "hit_physical_thickness"),
                     Float.class, () -> 0f);
 
+    /** 单次接触损失的动能（J）；显式 0 表示无损失，缺省才允许按伤害量估算。 */
+    public static final BFDamageExtensionKey<Double> IMPACT_ENERGY_LOSS =
+            BFDamageExtensions.register(
+                    ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "impact_energy_loss"),
+                    Double.class, () -> 0.0);
+
     /**
      * 标记这是一次普通碰撞（撞地/撞块）伤害，而非弹道命中。
      *

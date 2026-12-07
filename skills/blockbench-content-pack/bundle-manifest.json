@@ -1,13 +1,13 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-07",
+  "bundled_on": "2026-12-08",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
     "revision": "ba3554fc36a16e2b269da0f96e8c20b8c1e57fb4",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
-    "file_count": 88,
+    "file_count": 89,
     "files": [
       {
         "path": "references/schemas/base/axis.schema.json",
@@ -21,8 +21,8 @@
       },
       {
         "path": "references/schemas/base/material_attr.schema.json",
-        "bytes": 11492,
-        "sha256": "3dae064659334eabf519a741d4b95e533698e23881de7539375dc80599879c91"
+        "bytes": 10499,
+        "sha256": "5d38afbf8a85e14827db5b4b342eb2c59c815960567eafc7016b09ecce5447c3"
       },
       {
         "path": "references/schemas/base/material_fmod_sound.schema.json",
@@ -33,6 +33,11 @@
         "path": "references/schemas/base/material_sound_override.schema.json",
         "bytes": 647,
         "sha256": "5bb851b8eec3f96340cda5bb7159eba13fdda3135cb881fc9ae88e2997d6d8f4"
+      },
+      {
+        "path": "references/schemas/base/material_visual_attr.schema.json",
+        "bytes": 1997,
+        "sha256": "6dcf63e20daecdba00434e63e0f7f2f037bd239f2980143c8edf0b3b9a5f3fbc"
       },
       {
         "path": "references/schemas/base/operation.schema.json",
@@ -56,8 +61,8 @@
       },
       {
         "path": "references/schemas/fitting.schema.json",
-        "bytes": 12559,
-        "sha256": "b5639f65291b3607103dd2bd7fedb8c60f580203ea109648362528cf9b6b0754"
+        "bytes": 12686,
+        "sha256": "3a6123ff4855429d9478fcf235fe6820a8d308ea991911de2a006b546cac91ca"
       },
       {
         "path": "references/schemas/hud/hud_element.schema.json",
@@ -86,8 +91,8 @@
       },
       {
         "path": "references/schemas/part/subpart/hit_box/hit_box_attr.schema.json",
-        "bytes": 14235,
-        "sha256": "e5eee7357f0f94d7eb0a5ad608be1e22dd3ee78d05184a4fefa5f7f0d60187f9"
+        "bytes": 14446,
+        "sha256": "fed0ba19f88d5c96c5c3d4060e3667ed8ff3312c3ef8dc03e20f921b1df2aa5b"
       },
       {
         "path": "references/schemas/part/subpart/hit_box/modifier/condition/condition.schema.json",

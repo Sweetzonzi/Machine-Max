@@ -700,7 +700,7 @@ class TrackDataCodecTest {
                 MaterialAttr.PhysicsAttr.DEFAULT,
                 MaterialAttr.ArmorAttr.DEFAULT,
                 MaterialAttr.MaterialSoundAttr.DEFAULT,
-                MaterialAttr.MaterialParticleAttr.EMPTY
+                MaterialAttr.MaterialVisualAttr.EMPTY
         ));
     }
 }

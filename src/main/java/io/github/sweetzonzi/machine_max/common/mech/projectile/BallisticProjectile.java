@@ -759,6 +759,8 @@ public class BallisticProjectile extends DestroyableObject
 
     // ==================== BFDamageHandler 回调实现 ====================
 
+    private static final float RICOCHET_SPEED_RETENTION = 0.8f;
+
     @Override
     public void onPenetrated(BFHurtTarget target, BFDamageContext ctx) {
         decrementStableDistance(target, ctx);   // 穿透成功则递减稳定距离
@@ -774,7 +776,7 @@ public class BallisticProjectile extends DestroyableObject
     public void onRicochet(BFHurtTarget target, BFDamageContext ctx) {
         Vec3 normalMc = ctx.hitNormal();
         Vector3f normal = new Vector3f((float) normalMc.x, (float) normalMc.y, (float) normalMc.z);
-        setPendingHitResult(AfterHitResult.ricochet(0.8f, getVelocity(), normal));
+        setPendingHitResult(AfterHitResult.ricochet(RICOCHET_SPEED_RETENTION, getVelocity(), normal));
     }
 
     @Override
@@ -846,12 +848,15 @@ public class BallisticProjectile extends DestroyableObject
         float rha = target.getRHA(ctx);
         ctx.extensions().set(BFDamageExtensions.IMPULSE,
                 computePenetrationImpulse(effectivePen, rha, (float) ctx.hitVelocity().length()));
+        recordImpactEnergy(ctx, speedAfterPenetration((float) ctx.hitVelocity().length(),
+                energyPenetration(ctx, effectivePen), rha, getPenetrationVelocityCoefficient()));
     }
 
     @Override
     public void beforeBlocked(BFHurtTarget target, BFDamageContext ctx) {
         ctx.extensions().set(BFDamageExtensions.IMPULSE,
                 getMass() * (float) ctx.hitVelocity().length());
+        recordImpactEnergy(ctx, 0.0);
     }
 
     @Override
@@ -859,6 +864,7 @@ public class BallisticProjectile extends DestroyableObject
         // 跳弹冲量：弹体以 0.8 倍速率反射，转移约 20% 动量
         ctx.extensions().set(BFDamageExtensions.IMPULSE,
                 getMass() * (float) ctx.hitVelocity().length() * 0.2f);
+        recordImpactEnergy(ctx, ctx.hitVelocity().length() * RICOCHET_SPEED_RETENTION);
     }
 
     @Override
@@ -867,6 +873,17 @@ public class BallisticProjectile extends DestroyableObject
         float rha = target.getRHA(ctx);
         ctx.extensions().set(BFDamageExtensions.IMPULSE,
                 computePenetrationImpulse(effectivePen, rha, (float) ctx.hitVelocity().length()));
+    }
+
+    /**
+     * 在伤害入队前记录本次弹道接触的动能损失，后续命中不会覆盖此份上下文。
+     *
+     * @param ctx 本次命中的上下文，含入射速度（m/s）
+     * @param exitSpeed 弹体离开本接触层的估算速率（m/s，挡停为 0）
+     */
+    private void recordImpactEnergy(BFDamageContext ctx, double exitSpeed) {
+        double loss = 0.5 * getMass() * Math.max(0.0, ctx.hitVelocity().lengthSqr() - exitSpeed * exitSpeed);
+        ctx.extensions().set(MMDamageExtensions.IMPACT_ENERGY_LOSS, loss);
     }
 
     @Override
@@ -1250,19 +1267,26 @@ public class BallisticProjectile extends DestroyableObject
         float rha = target.getRHA(ctx);
         float speed = getSpeed();
 
-        // 能量法使用修正后的原始穿深：原始穿深 × (目标修正后 / 上下文穿深) 的比例
-        // 这样既保留了 ERA 等真实减效的影响，又排除了稳定性打折（unstablePenFactor）的人为折扣
-        float originalPen = ctx.extensions().get(MMDamageExtensions.ORIGINAL_PENETRATION);
-        if (originalPen <= 0) originalPen = ctx.penetration();
-        float modRatio = ctx.penetration() > 0 ? modifiedPen / ctx.penetration() : 1f;
-        float energyPen = originalPen * modRatio;
-
-        float newSpeed = speedAfterPenetration(speed, energyPen, rha, getPenetrationVelocityCoefficient());
+        float newSpeed = speedAfterPenetration(speed, energyPenetration(ctx, modifiedPen), rha, getPenetrationVelocityCoefficient());
         if (newSpeed <= 0) {
             setPendingHitResult(AfterHitResult.DESTROYED);
         } else {
             setPendingHitResult(AfterHitResult.passThrough(newSpeed / Math.max(speed, 0.001f), getVelocity()));
         }
+    }
+
+    /**
+     * 恢复能量法使用的原始穿深，同时保留目标的穿深修正比例。
+     *
+     * @param ctx 命中上下文，保存原始穿深和稳定性折减后的穿深（mm RHA）
+     * @param modifiedPen 目标修正后的穿深（mm RHA）
+     * @return 用于估算接触耗能的穿深（mm RHA）
+     */
+    private static float energyPenetration(BFDamageContext ctx, float modifiedPen) {
+        float originalPen = ctx.extensions().get(MMDamageExtensions.ORIGINAL_PENETRATION);
+        if (originalPen <= 0) originalPen = ctx.penetration();
+        float modRatio = ctx.penetration() > 0 ? modifiedPen / ctx.penetration() : 1f;
+        return originalPen * modRatio;
     }
 
     /** 能量法计算穿透冲量：m × (v - v_new)，v_new 由 {@link #speedAfterPenetration} 得出 */

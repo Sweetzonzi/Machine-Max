@@ -13,7 +13,7 @@
 //     <命名空间>:<路径>，就必须能在同一命名空间的内容目录下找到——文件存在但落在别的
 //     命名空间里同样算缺失。命名空间取自所有内容包的命名空间（含 builtin 与各国 kit 共用的
 //     machine_max），外部 mod 的命名空间（geckolib:… 之类）离线无法核对，原样跳过。
-//  3. 材质的表现粒子可达。材质 particles 段里的 id（hit_pen / hit_un_pen …）写错一个字母，
+//  3. 材质的表现粒子可达。材质 visual.particles 段里的 id（hit_pen / hit_un_pen …）写错一个字母，
 //     游戏里只是打中装甲不出火花，既不报错也不刷日志（客户端解析不到定义时静默跳过）。
 //  4. 粒子定义之间的子效果引用可达。粒子 JSON 的 events 里用 particle_effect 生成另一个
 //     效果时，效果 id 拼错只会让子效果不出现（如只剩火花、没有闪光与烟尘），同样没有日志。
@@ -293,20 +293,19 @@ collectNameRefs = { Object node, Collection<String> out ->
     }
 }
 
-// 收集材质的表现粒子：材质的 particles 段是「表现用途 → 粒子 id」的表（hit_pen、hit_un_pen 等）
+// 收集材质及材质覆写的 visual.particles 用途表，不把其他模块的 particles 当成材质配置。
 def walkMaterialParticles
 walkMaterialParticles = { Object node, Closure onMaterialParticle ->
     if (node instanceof Map) {
-        node.each { Object key, Object value ->
-            if (key == 'particles' && value instanceof Map) {
-                value.each { Object use, Object particle ->
-                    if (particle != null) {
-                        onMaterialParticle(use.toString(), particle.toString())
-                    }
+        def particles = node.visual instanceof Map ? node.visual.particles : null
+        if (particles instanceof Map) {
+            particles.each { Object use, Object particle ->
+                if (particle != null) {
+                    onMaterialParticle(use.toString(), particle.toString())
                 }
             }
-            walkMaterialParticles(value, onMaterialParticle)
         }
+        node.values().each { walkMaterialParticles(it, onMaterialParticle) }
     } else if (node instanceof List) {
         node.each { walkMaterialParticles(it, onMaterialParticle) }
     }
@@ -663,7 +662,7 @@ tasks.register('checkContent') {
                 walkMaterialParticles(data) { String use, String value ->
                     particleReferenceCount++
                     if (!particleIds.contains(value)) {
-                        problems << label + '：particles.' + use + ' ' + value +
+                        problems << label + '：visual.particles.' + use + ' ' + value +
                                 ' 找不到粒子定义（particles/<名>.particle.json）'
                         details.append('    缺粒子  ').append(label).append(' → ')
                                 .append('particles.').append(use).append(' = ').append(value).append('\n')

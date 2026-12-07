@@ -50,7 +50,7 @@
     },
     "overwrite": {
       "type": "object",
-      "description": "在 material 之上叠加的材质覆写，与碰撞箱使用同一套合并规则。履带读取 physics、armor 与 sounds，命中音取覆写后的材料。",
+      "description": "在 material 之上叠加的材质覆写，与碰撞箱使用同一套合并规则。",
       "properties": {
         "physics": {
           "type": "object",
@@ -169,6 +169,10 @@
             }
           ],
           "description": "按字段覆写履带材料的命中音与预留 FMOD bank。"
+        },
+        "visual": {
+          "allOf": [{ "$ref": "base/material_visual_attr.schema.json" }],
+          "description": "按粒子用途和命中光字段覆写；未写的值继承材料。"
         },
         "stiffness": {
           "type": "number",

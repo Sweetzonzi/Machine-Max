@@ -25,10 +25,10 @@ import java.util.List;
 /**
  * 零件命中表现包（服务端 → 客户端）：一次结算批次内该子部件受到的命中表现，每笔命中一条。
  *
- * <p>载荷只带<b>身份与几何</b>——子部件 id、碰撞箱骨骼名、命中点相对子部件的偏移、
+ * <p>载荷携带身份、几何与单次命中光强度：子部件 id、碰撞箱骨骼名、命中点相对子部件的偏移、
  * 喷射轴、击穿/履带吸收两个标志，以及击穿时打出这一击的投射物 id。<b>音效事件与粒子效果 id 都不上线</b>：
  * 两者都由客户端按身份回查内容包里的同一份配置得到（音效走材质的 {@code sounds}、击穿时先试弹种的
- * {@code sounds.fmod.hit_armour}，火花走材质的 {@code particles}，后者都可被碰撞箱的
+ * {@code sounds.fmod.hit_armour}，火花走材质的 {@code visual.particles}，后者都可被碰撞箱的
  * {@code overwrite} 覆写），因此两端不可能出现"音效说击穿、火花说没击穿"这类错配，
  * 改效果也不需要动协议。投射物只以 id 上线（与 {@code ProjectilesHitPayload} 同一套身份），
  * 弹种、bank 与事件路径仍由客户端自己查。</p>
@@ -63,6 +63,7 @@ public record SubPartHitEffectPayload(
      * @param trackAbsorbed  是否被履带装甲层吸收（决定音效取履带型号而不是碰撞箱）
      * @param projectileId   打出这一击的投射物 id；只在这一击会用到弹种音效时下发（击穿且该弹种配了
      *                       {@code sounds.fmod.hit_armour}），其余为 {@code 0}，客户端按材质取音
+     * @param flashStrength 本次命中的归一化光强 [0, 1]，0 表示不亮
      */
     public record Entry(
             String hitBoxKey,
@@ -70,12 +71,14 @@ public record SubPartHitEffectPayload(
             float dirX, float dirY, float dirZ,
             boolean penetrated,
             boolean trackAbsorbed,
-            int projectileId
+            int projectileId,
+            float flashStrength
     ) {
         /** 偏移与轴向要能安全写进粒子发射器的位姿。 */
         public boolean isFinite() {
             return Float.isFinite(offsetX) && Float.isFinite(offsetY) && Float.isFinite(offsetZ)
-                    && Float.isFinite(dirX) && Float.isFinite(dirY) && Float.isFinite(dirZ);
+                    && Float.isFinite(dirX) && Float.isFinite(dirY) && Float.isFinite(dirZ)
+                    && Float.isFinite(flashStrength) && flashStrength >= 0f && flashStrength <= 1f;
         }
     }
 
@@ -124,7 +127,8 @@ public record SubPartHitEffectPayload(
                         entries.add(new Entry(hitBoxKey, ox, oy, oz, dx, dy, dz,
                                 (flags & FLAG_PENETRATED) != 0,
                                 (flags & FLAG_TRACK_ABSORBED) != 0,
-                                (flags & FLAG_PROJECTILE_ID) != 0 ? buf.readVarInt() : 0));
+                                (flags & FLAG_PROJECTILE_ID) != 0 ? buf.readVarInt() : 0,
+                                buf.readFloat()));
                     }
                     return new SubPartHitEffectPayload(subPartId, entries);
                 }
@@ -146,6 +150,7 @@ public record SubPartHitEffectPayload(
                                 | (e.projectileId() > 0 ? FLAG_PROJECTILE_ID : 0);
                         buf.writeByte(flags);
                         if (e.projectileId() > 0) buf.writeVarInt(e.projectileId());
+                        buf.writeFloat(e.flashStrength());
                     }
                 }
             };
@@ -199,7 +204,7 @@ public record SubPartHitEffectPayload(
             SubPartHitEffects.play(level, subPart, hitBox,
                     new Vec3(e.offsetX(), e.offsetY(), e.offsetZ()),
                     new Vec3(e.dirX(), e.dirY(), e.dirZ()),
-                    e.penetrated(), e.trackAbsorbed(), e.projectileId());
+                    e.penetrated(), e.trackAbsorbed(), e.projectileId(), e.flashStrength());
         }
     }
 }

@@ -1,19 +1,22 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle.attr;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.DamageModifier;
+import net.minecraft.core.Vec3i;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * 材料属性，按功能分为物理、装甲、音效、粒子四组。
+ * 材料属性，按功能分为物理、装甲、音效、视觉四组。
  * <p>
  * 伤害管线：条件化 damageModifiers → 线性减伤(dmg_resist) → 百分比乘算(dmg_mult)
  * </p>
@@ -22,7 +25,7 @@ public record MaterialAttr(
         PhysicsAttr physics,
         ArmorAttr armor,
         MaterialSoundAttr sounds,
-        MaterialParticleAttr particles
+        MaterialVisualAttr visual
 ) {
     public static final ResourceLocation DEFAULT_ID = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "default");
 
@@ -30,14 +33,14 @@ public record MaterialAttr(
             PhysicsAttr.DEFAULT,
             ArmorAttr.DEFAULT,
             MaterialSoundAttr.DEFAULT,
-            MaterialParticleAttr.EMPTY
+            MaterialVisualAttr.EMPTY
     );
 
     public static final Codec<MaterialAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             PhysicsAttr.CODEC.optionalFieldOf("physics", PhysicsAttr.DEFAULT).forGetter(MaterialAttr::physics),
             ArmorAttr.CODEC.optionalFieldOf("armor", ArmorAttr.DEFAULT).forGetter(MaterialAttr::armor),
             MaterialSoundAttr.CODEC.optionalFieldOf("sounds", MaterialSoundAttr.DEFAULT).forGetter(MaterialAttr::sounds),
-            MaterialParticleAttr.CODEC.optionalFieldOf("particles", MaterialParticleAttr.EMPTY).forGetter(MaterialAttr::particles)
+            MaterialVisualAttr.CODEC.optionalFieldOf("visual", MaterialVisualAttr.EMPTY).forGetter(MaterialAttr::visual)
     ).apply(instance, MaterialAttr::new));
 
     // ==================== 物理属性 ====================
@@ -325,7 +328,7 @@ public record MaterialAttr(
     // ==================== 粒子属性 ====================
 
     /**
-     * 材质对应的表现粒子，按键取值。
+     * 材质的命中粒子和命中光。粒子按用途选取；缺少命中光配置表示不发光。
      *
      * <p>键说的是<b>表现用途</b>，不是材质本身：同一块装甲板被击穿与被打飞是两簇不同的火花，
      * 履带痕、烧胎印这类以后也各占一个键。新增用途只需在材质里多写一个键，读取方按
@@ -338,32 +341,76 @@ public record MaterialAttr(
      * </ul>
      * 缺少某个键表示该材质在这种表现下不出粒子；写了引擎不认识的键不会有任何作用。</p>
      */
-    public record MaterialParticleAttr(Map<String, ResourceLocation> effects) {
+    public record MaterialVisualAttr(Map<String, ResourceLocation> particles, Optional<ImpactLightAttr> impactLight) {
         /** 击穿时的命中火花。 */
         public static final String HIT_PEN = "hit_pen";
         /** 未击穿（含跳弹）时的命中火花。 */
         public static final String HIT_UN_PEN = "hit_un_pen";
 
-        public static final MaterialParticleAttr EMPTY = new MaterialParticleAttr(Map.of());
+        public static final MaterialVisualAttr EMPTY = new MaterialVisualAttr(Map.of(), Optional.empty());
 
-        public static final Codec<MaterialParticleAttr> CODEC =
+        public static final Codec<MaterialVisualAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.unboundedMap(Codec.STRING, ResourceLocation.CODEC)
-                        .xmap(MaterialParticleAttr::new, MaterialParticleAttr::effects);
+                        .optionalFieldOf("particles", Map.of()).forGetter(MaterialVisualAttr::particles),
+                ImpactLightAttr.CODEC.optionalFieldOf("impact_light").forGetter(MaterialVisualAttr::impactLight)
+        ).apply(instance, MaterialVisualAttr::new));
 
-        public MaterialParticleAttr {
-            effects = Map.copyOf(effects);
+        public MaterialVisualAttr {
+            particles = Map.copyOf(particles);
         }
 
         /** 击穿时的命中火花效果 id；{@code null} 表示不出火花。 */
         @Nullable
         public ResourceLocation hitPen() {
-            return effects.get(HIT_PEN);
+            return particles.get(HIT_PEN);
         }
 
         /** 未击穿（含跳弹）时的命中火花效果 id；{@code null} 表示不出火花。 */
         @Nullable
         public ResourceLocation hitUnPen() {
-            return effects.get(HIT_UN_PEN);
+            return particles.get(HIT_UN_PEN);
+        }
+
+        /**
+         * 合并命中箱覆写：粒子按用途合并，命中光按字段合并。
+         *
+         * @param override 命中箱的视觉配置
+         * @return 未覆写的粒子与光照字段继承本材质的有效配置
+         */
+        MaterialVisualAttr withOverride(MaterialVisualAttr override) {
+            Map<String, ResourceLocation> merged = new HashMap<>(particles);
+            merged.putAll(override.particles);
+            Optional<ImpactLightAttr> light = override.impactLight
+                    .map(value -> impactLight.map(value::inherit).orElse(value)).or(() -> impactLight);
+            return new MaterialVisualAttr(merged, light);
+        }
+    }
+
+    /** 命中光的颜色与亮度倍率；保留字段的缺省状态供命中箱逐项继承。 */
+    public record ImpactLightAttr(Optional<Vec3i> color, Optional<Float> intensityMultiplier) {
+        private static final Vec3i WHITE = new Vec3i(255, 255, 255);
+        private static final Codec<Vec3i> RGB = Vec3i.CODEC.validate(value ->
+                inChannelRange(value.getX()) && inChannelRange(value.getY()) && inChannelRange(value.getZ())
+                        ? DataResult.success(value) : DataResult.error(() -> "Impact light RGB must be in [0, 255]"));
+        private static final Codec<Float> MULTIPLIER = Codec.FLOAT.validate(value ->
+                Float.isFinite(value) && value >= 0f ? DataResult.success(value)
+                        : DataResult.error(() -> "Impact light intensity multiplier must be finite and nonnegative"));
+
+        public static final Codec<ImpactLightAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                RGB.optionalFieldOf("color").forGetter(ImpactLightAttr::color),
+                MULTIPLIER.optionalFieldOf("intensity_multiplier").forGetter(ImpactLightAttr::intensityMultiplier)
+        ).apply(instance, ImpactLightAttr::new));
+
+        private static boolean inChannelRange(int channel) {
+            return channel >= 0 && channel <= 255;
+        }
+
+        public Vec3i resolvedColor() { return color.orElse(WHITE); }
+
+        public float resolvedIntensityMultiplier() { return intensityMultiplier.orElse(1f); }
+
+        private ImpactLightAttr inherit(ImpactLightAttr base) {
+            return new ImpactLightAttr(color.or(base::color), intensityMultiplier.or(base::intensityMultiplier));
         }
     }
 }

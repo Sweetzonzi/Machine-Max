@@ -20,7 +20,7 @@ network/
 │   ├── MovementInputPayload.java   # 玩家移动输入
 │   ├── RegularInputPayload.java    # 常规动作输入
 │   ├── ScriptablePayload.java      # 脚本子系统数据
-│   ├── SubPartHitEffectPayload.java # 命中音效与命中火花的客户端表现（子部件 id 寻址）
+│   ├── SubPartHitEffectPayload.java # 命中音效、粒子和点光的客户端表现（子部件 id 寻址）
 │   ├── SubPartSyncPayload.java     # 增量同步（SynchedEntityData + byte 255）
 │   ├── SubsystemInteractPayload.java # 子系统交互
 │   ├── SubsystemSyncPayload.java   # 子系统状态同步
@@ -38,7 +38,7 @@ network/
 | 修复研究同步 | `payload/research/*` + `handler/research/*` | 双向同步，版本 2.0.0 |
 | 修复组装同步 | `payload/assembly/*.java` | 创建登记、摘挂通知、结构同步 |
 | 修复投射物同步 | `payload/ProjectileSpawnPayload.java` | 服务端→客户端生成 + 命中特效 |
-| 修复命中音效 / 火花 | `payload/SubPartHitEffectPayload.java` | 只传子部件 id、碰撞箱名、局部命中点、喷射轴与击穿时的投射物 id；音效与火花 id 由客户端查内容包 |
+| 修复命中表现 | `payload/SubPartHitEffectPayload.java` | 传子部件 id、碰撞箱名、命中点偏移、喷射轴、击穿/履带吸收标志、可选投射物 id 与归一化光强；音效、粒子、光色和倍率由客户端查内容包 |
 | 修复履带闭合 / 铺设预览 | `payload/assembly/TrackCloseRequestPayload.java` | 闭合请求上行（载具 UUID + 型号 id + 按铺设顺序的成员表）；草稿与预览在 `client/track/TrackLayingClient.java` |
 
 ## 约定

@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/base/material_visual_attr.json",
+  "title": "材料视觉效果",
+  "type": "object",
+  "properties": {
+    "particles": {
+      "type": "object",
+      "description": "按表现用途指定粒子 ID。未配置某个用途时不生成该粒子；引擎未识别的键不产生效果。",
+      "properties": {
+        "hit_pen": {
+          "allOf": [
+            {
+              "$ref": "resource_location.schema.json"
+            }
+          ],
+          "description": "击穿时的命中粒子。",
+          "examples": [
+            "machine_max:armor_spall"
+          ]
+        },
+        "hit_un_pen": {
+          "allOf": [
+            {
+              "$ref": "resource_location.schema.json"
+            }
+          ],
+          "description": "未击穿（含跳弹）时的命中粒子。",
+          "examples": [
+            "machine_max:armor_deflect"
+          ]
+        }
+      },
+      "additionalProperties": {
+        "$ref": "resource_location.schema.json"
+      }
+    },
+    "impact_light": {
+      "type": "object",
+      "description": "直接命中的屏幕空间点光，独立于粒子与击穿结果。省略整个对象不发光。",
+      "properties": {
+        "color": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "default": [
+            255,
+            255,
+            255
+          ],
+          "description": "点光的 RGB 颜色，每通道为 0–255 的整数。"
+        },
+        "intensity_multiplier": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1,
+          "description": "本次命中亮度的材料倍率；0 关闭点光，不影响粒子与音效。"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

@@ -12,7 +12,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -132,13 +131,13 @@ public class HitBoxAttr {
             Optional<PhysicsOverwriteAttr> physics,
             Optional<ArmorOverwriteAttr> armor,
             Optional<MaterialAttr.SoundOverwriteAttr> sounds,
-            Optional<MaterialAttr.MaterialParticleAttr> particles
+            Optional<MaterialAttr.MaterialVisualAttr> visual
     ) {
         public static final Codec<OverwriteAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 PhysicsOverwriteAttr.CODEC.optionalFieldOf("physics").forGetter(OverwriteAttr::physics),
                 ArmorOverwriteAttr.CODEC.optionalFieldOf("armor").forGetter(OverwriteAttr::armor),
                 MaterialAttr.SoundOverwriteAttr.CODEC.optionalFieldOf("sounds").forGetter(OverwriteAttr::sounds),
-                MaterialAttr.MaterialParticleAttr.CODEC.optionalFieldOf("particles").forGetter(OverwriteAttr::particles)
+                MaterialAttr.MaterialVisualAttr.CODEC.optionalFieldOf("visual").forGetter(OverwriteAttr::visual)
         ).apply(instance, OverwriteAttr::new));
     }
 
@@ -312,24 +311,8 @@ public class HitBoxAttr {
                 mergePhysics(baseMaterial.physics(), overwrite.physics().orElse(null)),
                 mergeArmor(baseMaterial.armor(), overwrite.armor().orElse(null)),
                 overwrite.sounds().map(sounds -> sounds.applyTo(baseMaterial.sounds())).orElse(baseMaterial.sounds()),
-                mergeParticles(baseMaterial.particles(), overwrite.particles().orElse(null))
+                overwrite.visual().map(baseMaterial.visual()::withOverride).orElse(baseMaterial.visual())
         );
-    }
-
-    /**
-     * 粒子按键叠加：覆写里写了哪个键就换哪个键，没写的继续继承材质。
-     *
-     * <p>音效和粒子分别按各自字段与表现用途合并，未写入的项目继承材料。</p>
-     */
-    private static MaterialAttr.MaterialParticleAttr mergeParticles(
-            MaterialAttr.MaterialParticleAttr base,
-            @Nullable MaterialAttr.MaterialParticleAttr overwrite
-    ) {
-        if (overwrite == null || overwrite.effects().isEmpty()) return base;
-        if (base.effects().isEmpty()) return overwrite;
-        Map<String, ResourceLocation> merged = new HashMap<>(base.effects());
-        merged.putAll(overwrite.effects());
-        return new MaterialAttr.MaterialParticleAttr(merged);
     }
 
     private static MaterialAttr.PhysicsAttr mergePhysics(
@@ -462,7 +445,4 @@ public class HitBoxAttr {
 
     public MaterialAttr.MaterialSoundAttr sounds() { return effectiveMaterial.sounds(); }
 
-    // -- MaterialParticleAttr 委托 --
-
-    public MaterialAttr.MaterialParticleAttr particles() { return effectiveMaterial.particles(); }
 }
