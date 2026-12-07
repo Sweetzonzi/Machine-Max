@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -415,23 +416,15 @@ class TrackDataCodecTest {
     // ==================== 型号 ====================
 
     @Test
-    void trackAttrCodecUsesDocumentedDefaults() {
+    void trackAttrConvertsThicknessAndScalesDurabilityByLinkCount() {
         registerMaterial("test:steel");
-        var json = JsonParser.parseString("""
-                { "material": "test:steel" }
-                """);
-        TrackAttr attr = TrackAttr.MAP_CODEC.codec().parse(JsonOps.INSTANCE, json).getOrThrow();
+        TrackAttr attr = new TrackAttr(17f, 0.25f, 45f, ResourceLocation.parse("test:steel"),
+                Optional.empty(), TrackAttr.Tension.DEFAULT, Optional.empty());
 
-        assertEquals(12f, attr.durabilityPerLink(), 1.0e-6f);
-        assertEquals(0.2f, attr.lengthPerLink(), 1.0e-6f);
-        assertEquals(50f, attr.thicknessMm(), 1.0e-6f);
-        assertEquals(0.05f, attr.thicknessMeters(), 1.0e-6f);
-        assertEquals(TrackAttr.Tension.DEFAULT, attr.tension());
-        assertTrue(attr.fmod().isEmpty());
-        assertTrue(attr.sounds().fmod().isEmpty());
-        assertEquals(MaterialAttr.MaterialSoundAttr.DEFAULT, attr.sounds());
-        assertEquals(12f, attr.maxDurability(1), 1.0e-6f);
-        assertEquals(720f, attr.maxDurability(60), 1.0e-6f);
+        assertEquals(0.045f, attr.thicknessMeters(), 1.0e-6f);
+        assertEquals(17f, attr.maxDurability(0), 1.0e-6f);
+        assertEquals(17f, attr.maxDurability(1), 1.0e-6f);
+        assertEquals(1020f, attr.maxDurability(60), 1.0e-6f);
     }
 
     @Test

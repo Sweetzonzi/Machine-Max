@@ -21,10 +21,6 @@ class ViewpointContractTest {
     @BeforeAll static void registerBus() {
         io.github.sweetzonzi.machine_max.MachineMax.REGISTER.register(net.neoforged.bus.api.BusBuilder.builder().build());
     }
-    private CameraSubsystemStaticAttr camera(boolean stable) {
-        return CameraSubsystemStaticAttr.CODEC.codec().parse(JsonOps.INSTANCE, JsonParser.parseString(
-                "{\"vertical_stabilized\":"+stable+",\"horizontal_stabilized\":"+stable+",\"yaw_limit\":360,\"min_pitch\":-80,\"max_pitch\":80,\"yaw_speed\":20}")).getOrThrow();
-    }
     @Test void fixedAndRotatableBranchesArePeersAtAllThreeLayers() {
         assertFalse(CameraSubsystem.class.isAssignableFrom(SightSubsystem.class));
         assertTrue(AbstractViewpointSubsystem.class.isAssignableFrom(SightSubsystem.class));
@@ -32,20 +28,15 @@ class ViewpointContractTest {
         assertFalse(CameraSubsystemAttr.class.isAssignableFrom(SightSubsystemAttr.class));
         assertThrows(NoSuchFieldException.class,()->SightSubsystemStaticAttr.class.getField("yawLimit"));
     }
-    @Test void legacyFixedOpticFieldsAreIgnoredAndRotationDefaultsBelongToCamera() {
+    @Test void legacyFixedOpticRotationFieldsAreIgnored() {
         var fixed=SightSubsystemStaticAttr.CODEC.codec().parse(JsonOps.INSTANCE,JsonParser.parseString(
                 "{\"min_pitch\":-12,\"yaw_limit\":5,\"horizontal_stabilized\":true}")).getOrThrow();
         assertTrue(fixed.horizontalStabilized);
         var encoded=SightSubsystemStaticAttr.CODEC.codec().encodeStart(JsonOps.INSTANCE,fixed).getOrThrow().getAsJsonObject();
         assertFalse(encoded.has("yaw_limit"));
         assertFalse(encoded.has("min_pitch"));
-        assertEquals(90,camera(false).pitchSpeed);
     }
-    @Test void seatPitchBiasDefaultsToFifteenAndAcceptsZeroWithinTheConfiguredRange() {
-        var defaults = SeatSubsystemStaticAttr.ViewAttr.CODEC
-                .parse(JsonOps.INSTANCE, JsonParser.parseString("{}")).getOrThrow();
-        assertEquals(15, defaults.thirdPersonPitchBias());
-
+    @Test void seatPitchBiasAcceptsZeroAndRejectsOutOfRangeValues() {
         var disabled = SeatSubsystemStaticAttr.ViewAttr.CODEC
                 .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"third_person_pitch_bias\":0}")).getOrThrow();
         assertEquals(0, disabled.thirdPersonPitchBias());

@@ -74,7 +74,8 @@ class SpallOverwriteTest {
     @Test
     void partialNumberOverrideLeavesOtherFieldsAlone() {
         MaterialAttr base = material("""
-                {"projectile":"machine_max:steel_spall","full_fragments_per_10_mm":4}
+                {"projectile":"machine_max:steel_spall","full_fragments_per_10_mm":4,
+                 "start_ratio":0.6,"full_ratio":2.5}
                 """);
         MaterialAttr merged = HitBoxAttr.mergeWithOverwrite(base, overwrite("""
                 {"armor":{"spall":{"full_fragments_per_10_mm":2}}}
@@ -82,7 +83,8 @@ class SpallOverwriteTest {
         MaterialAttr.SpallAttr spall = merged.armor().spall();
         assertEquals(LIGHT, spall.projectileId(), "弹种仍是材质的");
         assertEquals(2f, spall.fullFragmentsPer10Mm(), 1e-6f, "只有片数被改写");
-        assertEquals(0.85f, spall.startRatio(), 1e-6f, "比值仍是缺省");
+        assertEquals(base.armor().spall().startRatio(), spall.startRatio(), 1e-6f, "起产比值沿用材质");
+        assertEquals(base.armor().spall().fullRatio(), spall.fullRatio(), 1e-6f, "满额比值沿用材质");
     }
 
     @Test
