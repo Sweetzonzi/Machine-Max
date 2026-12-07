@@ -28,7 +28,7 @@ public final class BasicAiRelationsMenu extends AbstractContainerMenu {
     @Nullable private final BasicAiSubsystem ai;
     @Nullable private Result pendingResult;
 
-    public enum Result { APPLIED, ACTIVATION_CHANGED, INVALID_RULES, INVALID_ENGAGEMENT, CLOSED }
+    public enum Result { APPLIED, ACTIVATION_CHANGED, INVALID_RULES, INVALID_ENGAGEMENT, CLOSED, INVALID_TARGETING }
 
     /** 客户端从服务端打开数据建立无槽位镜像。 */
     public BasicAiRelationsMenu(int id, Inventory inventory, RegistryFriendlyByteBuf data) {
@@ -102,6 +102,7 @@ public final class BasicAiRelationsMenu extends AbstractContainerMenu {
         if (ai == null || player.containerMenu != this || !stillValid(player)) return Result.CLOSED;
         if (!settings.rules().fitsEditLimits()) return Result.INVALID_RULES;
         if (!settings.fitsEngagement(ai.getScanRange())) return Result.INVALID_ENGAGEMENT;
+        if (!settings.fitsTargeting()) return Result.INVALID_TARGETING;
         ai.applySettings(settings);
         return Result.APPLIED;
     }

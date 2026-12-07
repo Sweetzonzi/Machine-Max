@@ -76,7 +76,7 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     private static final MapCodec<Base> BASE_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(Base::basicAttr),
             ObserveAttr.CODEC.fieldOf("observe").forGetter(Base::observe),
-            DecideAttr.CODEC.optionalFieldOf("decide", DecideAttr.DEFAULT).forGetter(Base::decide),
+            DecideAttr.CODEC.codec().optionalFieldOf("decide", DecideAttr.DEFAULT).forGetter(Base::decide),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(Base::sounds)
     ).apply(instance, Base::new));
 
@@ -130,6 +130,24 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     /** 型号提供的扳机时序。 */
     public FireAllocationAttr getFireAllocation() {
         return decide.fireAllocation();
+    }
+
+    /**
+     * 读取持有有效目标时额外周期复评的间隔，转发到决策块。
+     *
+     * @return {@link DecideAttr#NO_RETARGET} 表示不做周期复评；否则为 1 至 1200 的游戏 tick 数
+     */
+    public int getRetargetIntervalTicks() {
+        return decide.retargetIntervalTicks();
+    }
+
+    /**
+     * 读取型号定义的目标评分表，转发到决策块。
+     *
+     * @return 不可变评分表；空表表示只按瞄准点距离择近
+     */
+    public TargetScoreTable getTargetScores() {
+        return decide.targetScores();
     }
 
     /**
@@ -188,22 +206,135 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      *
      * @param engageRange 请求开火的最大距离（格）；0 表示与扫描半径相同，否则有限、大于 0、至多 4096，
      *                    且不得大于扫描半径
+     * @param retargetIntervalTicks 持有有效目标时额外进行周期复评的间隔（游戏 tick）；
+     *                             {@code -1} 表示不做周期复评，{@code 1..1200} 表示定时复评
+     * @param targetScores 目标评分表；空表表示只按瞄准点距离择近
      * @param fireAllocation 火力分配项，缺省时各项取 0
      */
-    public record DecideAttr(float engageRange, FireAllocationAttr fireAllocation) {
+    public record DecideAttr(float engageRange, int retargetIntervalTicks, TargetScoreTable targetScores,
+                             FireAllocationAttr fireAllocation) {
 
         public static final DecideAttr DEFAULT = new DecideAttr(0.0f, FireAllocationAttr.DEFAULT);
+        /** 关闭周期复评的哨兵值。 */
+        public static final int NO_RETARGET = -1;
+        public static final int MAX_RETARGET_INTERVAL_TICKS = 1200;
+
+        /**
+         * 不带评分表与周期复评的便捷构造：评分表为空、重选间隔为 {@code -1}。
+         * <p>
+         * 选靶在空表下走就近快路径，与只写 {@code observe} 与 {@code engage_range} 的型号行为一致。
+         *
+         * @param engageRange 请求开火的最大距离（格）
+         * @param fireAllocation 火力分配项
+         */
+        public DecideAttr(float engageRange, FireAllocationAttr fireAllocation) {
+            this(engageRange, NO_RETARGET, TargetScoreTable.EMPTY, fireAllocation);
+        }
 
         public static final Codec<Float> ENGAGE_RANGE_CODEC = Codec.FLOAT.validate(value ->
                 Float.isFinite(value) && value >= 0.0f && value <= 4096.0f
                         ? DataResult.success(value)
                         : DataResult.error(() -> "engage_range must be finite, non-negative, and at most 4096"));
 
-        public static final Codec<DecideAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-                ENGAGE_RANGE_CODEC.optionalFieldOf("engage_range", 0.0f).forGetter(DecideAttr::engageRange),
-                FireAllocationAttr.CODEC.optionalFieldOf("fire_allocation", FireAllocationAttr.DEFAULT)
-                        .forGetter(DecideAttr::fireAllocation)
-        ).apply(instance, DecideAttr::new));
+        /**
+         * 决策块的严格解码入口。
+         * <p>
+         * {@code engage_range} 与 {@code fire_allocation} 沿用原字段校验；{@code retarget_interval_ticks} 与
+         * {@code target_scores} 逐项严格解码——显式 {@code null}、未知枚举、非整数、越界值与未知字段都报出带
+         * {@code decide.} 路径的内容错误，不跳过、不静默回落。
+         */
+        public static final MapCodec<DecideAttr> CODEC = new MapCodec<>() {
+
+            @Override
+            public <T> DataResult<DecideAttr> decode(DynamicOps<T> ops, MapLike<T> input) {
+                return decodeEngage(ops, input).flatMap(engage -> decodeRetarget(ops, input).flatMap(interval ->
+                        decodeScores(ops, input).flatMap(scores -> decodeFire(ops, input).map(fire ->
+                                new DecideAttr(engage, interval, scores, fire)))));
+            }
+
+            @Override
+            public <T> RecordBuilder<T> encode(DecideAttr attr, DynamicOps<T> ops, RecordBuilder<T> prefix) {
+                RecordBuilder<T> builder = prefix;
+                if (attr.engageRange != 0.0f) {
+                    builder = builder.add("engage_range", ops.createFloat(attr.engageRange));
+                }
+                if (attr.retargetIntervalTicks != NO_RETARGET) {
+                    builder = builder.add("retarget_interval_ticks", ops.createInt(attr.retargetIntervalTicks));
+                }
+                if (!attr.targetScores.isEmpty()) {
+                    DataResult<T> scores = TargetScoreTable.encode(ops, attr.targetScores, ops.empty());
+                    builder.withErrorsFrom(scores);
+                    var encoded = scores.result();
+                    if (encoded.isPresent()) builder = builder.add("target_scores", encoded.get());
+                }
+                if (!attr.fireAllocation.equals(FireAllocationAttr.DEFAULT)) {
+                    DataResult<T> fire = FireAllocationAttr.CODEC.encodeStart(ops, attr.fireAllocation);
+                    builder.withErrorsFrom(fire);
+                    var encoded = fire.result();
+                    if (encoded.isPresent()) builder = builder.add("fire_allocation", encoded.get());
+                }
+                return builder;
+            }
+
+            @Override
+            public <T> Stream<T> keys(DynamicOps<T> ops) {
+                return Stream.of(ops.createString("engage_range"), ops.createString("retarget_interval_ticks"),
+                        ops.createString("target_scores"), ops.createString("fire_allocation"));
+            }
+        };
+
+        private static <T> DataResult<Float> decodeEngage(DynamicOps<T> ops, MapLike<T> input) {
+            Optional<T> raw = rawField(ops, input, "engage_range");
+            if (raw.isEmpty()) return DataResult.success(0.0f);
+            return ENGAGE_RANGE_CODEC.parse(ops, raw.get())
+                    .mapError(message -> "decide.engage_range：" + message);
+        }
+
+        /**
+         * 解码重选间隔：只有一个哨兵值 {@code -1} 与 {@code 1..1200}，{@code 0} 与更小的数都不是合法配置。
+         * <p>
+         * 单独手写而不是靠通用数值 Codec：JSON 里的 {@code 2.5} 在通用数值路径上会被截成 2，
+         * 而这里要求非整数必须被拒绝。
+         */
+        private static <T> DataResult<Integer> decodeRetarget(DynamicOps<T> ops, MapLike<T> input) {
+            Optional<T> raw = rawField(ops, input, "retarget_interval_ticks");
+            if (raw.isEmpty()) return DataResult.success(NO_RETARGET);
+            T value = raw.get();
+            if (value.equals(ops.empty())) {
+                return DataResult.error(() -> "decide.retarget_interval_ticks 不能为 null");
+            }
+            var number = ops.getNumberValue(value).result();
+            if (number.isEmpty()) {
+                return DataResult.error(() -> "decide.retarget_interval_ticks 必须是整数");
+            }
+            double asDouble = number.get().doubleValue();
+            if (!Double.isFinite(asDouble) || asDouble != Math.rint(asDouble)) {
+                return DataResult.error(() -> "decide.retarget_interval_ticks 必须是整数");
+            }
+            int ticks = (int) asDouble;
+            if (ticks != NO_RETARGET && (ticks < 1 || ticks > MAX_RETARGET_INTERVAL_TICKS)) {
+                return DataResult.error(() -> "decide.retarget_interval_ticks 只能是 " + NO_RETARGET
+                        + "（不做周期复评）或 1 至 " + MAX_RETARGET_INTERVAL_TICKS + " 之间的整数");
+            }
+            return DataResult.success(ticks);
+        }
+
+        private static <T> DataResult<TargetScoreTable> decodeScores(DynamicOps<T> ops, MapLike<T> input) {
+            Optional<T> raw = rawField(ops, input, "target_scores");
+            if (raw.isEmpty()) return DataResult.success(TargetScoreTable.EMPTY);
+            T value = raw.get();
+            if (value.equals(ops.empty())) {
+                return DataResult.error(() -> "decide.target_scores 不能为 null");
+            }
+            return TargetScoreTable.decode(ops, value, "decide.target_scores");
+        }
+
+        private static <T> DataResult<FireAllocationAttr> decodeFire(DynamicOps<T> ops, MapLike<T> input) {
+            Optional<T> raw = rawField(ops, input, "fire_allocation");
+            if (raw.isEmpty()) return DataResult.success(FireAllocationAttr.DEFAULT);
+            return FireAllocationAttr.CODEC.parse(ops, raw.get())
+                    .mapError(message -> "decide.fire_allocation：" + message);
+        }
     }
 
     /**

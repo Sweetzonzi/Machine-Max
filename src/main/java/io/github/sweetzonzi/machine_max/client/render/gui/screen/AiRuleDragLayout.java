@@ -4,8 +4,8 @@ import java.util.List;
 
 /** Untransformed row slots, including the spacing needed to move differently sized rows. */
 record AiRuleDragLayout(List<Slot> slots, int source) {
-    record Slot(double top, double bottom) {
-        double center() { return (top + bottom) / 2; }
+    record Slot(double top, double bottom, double headerTop, double headerBottom, boolean expanded) {
+        double anchor() { return (headerTop + headerBottom) / 2; }
     }
 
     record OffsetMotion(double from, double to, long start) {
@@ -20,10 +20,15 @@ record AiRuleDragLayout(List<Slot> slots, int source) {
     }
 
     int destination(double offset) {
-        double center = slots.get(source).center() + offset;
+        Slot dragged = slots.get(source);
+        double anchor = dragged.anchor() + offset;
         int index = source;
-        while (index > 0 && center < slots.get(index - 1).center()) index--;
-        while (index + 1 < slots.size() && center > slots.get(index + 1).center()) index++;
+        while (index > 0 && anchor < slots.get(index - 1).anchor()) index--;
+        if (index < source || source + 1 >= slots.size()) return index;
+
+        // Put the next header just below the dragged header for hit testing; the preview still shifts whole cards.
+        double gap = dragged.expanded() ? slots.get(source + 1).headerTop() - dragged.headerBottom() : 0;
+        while (index + 1 < slots.size() && offset >= slots.get(index + 1).anchor() - gap - dragged.anchor()) index++;
         return index;
     }
 

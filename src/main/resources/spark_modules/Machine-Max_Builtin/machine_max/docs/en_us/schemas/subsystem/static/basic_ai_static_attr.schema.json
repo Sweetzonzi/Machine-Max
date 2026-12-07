@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/basic_ai_static_attr.json",
   "title": "Basic AI Subsystem Static Attributes",
-  "description": "Durability, observe block, decide block, and target-relation table for a basic AI. The observe block gives the search range and rescan interval; the decide block gives the engage range and fire allocation during an engagement; orient gives the rules that map a target to a relation. Every visible living entity in range can become a target; invisible targets are not detectable. Fields are grouped by OODA stage: the block a field sits in says which stage it belongs to, not which role the AI plays.",
+  "description": "Durability, observe block, decide block, and target-relation table for a basic AI. The observe block gives the search range and rescan interval; the decide block gives the engage range, the retarget interval, the target score table, and the fire allocation during an engagement; orient gives the rules that map a target to a relation. Every visible living entity in range can become a target; invisible targets are not detectable. Fields are grouped by OODA stage: the block a field sits in says which stage it belongs to, not which role the AI plays.",
   "definitions": {
     "target_relation": {
       "type": "string",
@@ -25,6 +25,168 @@
       "type": "string",
       "enum": ["enemy", "neutral", "passive"],
       "description": "For type=hostility, the vanilla code-side classification, not the current anger state: enemy is the monster family implementing the Enemy marker (zombie, skeleton, creeper, piglin, wither, warden, plus slime, ghast, phantom, shulker, hoglin and ender dragon), neutral is the NeutralMob set that only fights back when provoked (wolf, bee, iron golem, polar bear, zombified piglin, enderman), passive is everything else, such as animals and villagers. Zombified piglins and endermen belong to both, and are classified as enemy. Vanilla has no matching entity-type tag; use type=entity_type_tag when you need tags."
+    },
+    "score_condition": {
+      "description": "Condition node of a score rule. Leaves reuse the target-relation selectors (team / entity_type / entity_type_tag / hostility / any); composite nodes provide and / or / not: and and or take a conditions array and short-circuit left to right, not takes a single condition. A condition only decides which candidates a rule applies to; when it does not match, the rule is skipped and the candidate stays in the candidate set. The whole table is limited to 256 condition nodes, nesting depth 6, and 2 to 8 children per and or or.",
+      "oneOf": [
+        {
+          "properties": {
+            "type": { "const": "team" },
+            "name": { "$ref": "#/definitions/team_name" }
+          },
+          "required": ["type", "name"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "entity_type" },
+            "id": { "$ref": "#/definitions/entity_id" }
+          },
+          "required": ["type", "id"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "entity_type_tag" },
+            "id": { "$ref": "#/definitions/entity_id" }
+          },
+          "required": ["type", "id"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "hostility" },
+            "value": { "$ref": "#/definitions/hostility_class" }
+          },
+          "required": ["type", "value"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "any" }
+          },
+          "required": ["type"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "and" },
+            "conditions": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 8,
+              "items": { "$ref": "#/definitions/score_condition" }
+            }
+          },
+          "required": ["type", "conditions"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "or" },
+            "conditions": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 8,
+              "items": { "$ref": "#/definitions/score_condition" }
+            }
+          },
+          "required": ["type", "conditions"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "not" },
+            "condition": { "$ref": "#/definitions/score_condition" }
+          },
+          "required": ["type", "condition"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "target_score_rule": {
+      "type": "object",
+      "description": "One target score rule: type selects the value source, an optional condition decides which candidates it applies to, and operation decides whether the produced delta is added or multiplied. Each rule produces one signed delta: add contributes delta points, multiply contributes 1 + delta. The delta is not range-limited by operation, only required to be finite; a continuous rule (direction, closing_speed, distance) can be either an add term or a multiplier, so no separate multiplier type is needed.",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["constant", "distance", "direction", "closing_speed", "max_health"],
+          "description": "Value source: constant is a fixed score; distance scales with range; direction scores relative motion direction; closing_speed scores the closing rate; max_health scores the durability ceiling."
+        },
+        "operation": {
+          "enum": ["add", "multiply"],
+          "default": "add",
+          "description": "How this rule applies: add puts delta into the sum, multiply puts 1 + delta into the product. Defaults to add."
+        },
+        "condition": {
+          "$ref": "#/definitions/score_condition",
+          "description": "Optional condition; omitted means unconditional. When it does not match, the whole rule is skipped and the candidate remains in the candidate set."
+        },
+        "value": {
+          "type": "number",
+          "description": "The fixed score for constant, the full score of distance at full_at, and the payout of max_health at its threshold. The sign adds or subtracts points; multiply terms treat it as the delta in 1 + delta."
+        },
+        "start_at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4096,
+          "description": "Distance in blocks where distance scores 0. Must differ from full_at; either endpoint order is allowed, so start_at larger than full_at means closer is worth more."
+        },
+        "full_at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4096,
+          "description": "Distance in blocks where distance scores full value, and must differ from start_at; for closing_speed, full_at is the closing rate in blocks per second that reaches full value and must be strictly greater than 0."
+        },
+        "approaching": {
+          "type": "number",
+          "description": "Delta when moving straight towards the AI. Used by direction and closing_speed; an omitted side is 0, but at least one side must be written."
+        },
+        "lateral": {
+          "type": "number",
+          "description": "Delta at direction 0 (perpendicular motion), used by direction only. Relative rest, coincident positions and invalid observations score 0 instead of this value."
+        },
+        "receding": {
+          "type": "number",
+          "description": "Delta when moving straight away from the AI. Used by direction and closing_speed; an omitted side is 0, but at least one side must be written."
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Trigger threshold of max_health: value applies only when the target's durability ceiling reaches this number. Living entities use max health, vehicles use the whole-vehicle durability ceiling; this is not current health."
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": { "type": { "const": "constant" } },
+          "required": ["value"]
+        },
+        {
+          "properties": { "type": { "const": "distance" } },
+          "required": ["start_at", "full_at", "value"]
+        },
+        {
+          "properties": { "type": { "const": "direction" } },
+          "anyOf": [
+            { "required": ["approaching"] },
+            { "required": ["lateral"] },
+            { "required": ["receding"] }
+          ]
+        },
+        {
+          "properties": { "type": { "const": "closing_speed" } },
+          "required": ["full_at"],
+          "anyOf": [
+            { "required": ["approaching"] },
+            { "required": ["receding"] }
+          ]
+        },
+        {
+          "properties": { "type": { "const": "max_health" } },
+          "required": ["min", "value"]
+        }
+      ]
     }
   },
   "properties": {
@@ -89,6 +251,21 @@
           "maximum": 4096,
           "default": 0,
           "description": "Fire is requested only within this distance in blocks; 0 means the same as observe.scan_range (fire as soon as a target is found). Must not exceed scan_range. Targets outside the engage range are still held and still receive an aim point every tick; only the trigger bit is false."
+        },
+        "retarget_interval_ticks": {
+          "type": "integer",
+          "default": -1,
+          "description": "Interval in game ticks for the extra periodic re-evaluation while a valid target is held. -1 (the default) means no periodic re-evaluation: a valid target inside the engage range stays locked, and out-of-range replacement plus reacquisition after invalidation still run on the scan interval. 1 to 1200 re-evaluates the whole scan range every N ticks, including the current target: visible in-range candidates come first, then out-of-range candidates, and the same target may be kept. Both the out-of-range replacement and reacquisition after invalidation never wait for the periodic timer, whether it is omitted or -1. 0 and any other value is a content error.",
+          "anyOf": [
+            { "const": -1 },
+            { "minimum": 1, "maximum": 1200 }
+          ]
+        },
+        "target_scores": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Target score table. The relation table decides whether a target may be picked, the retarget policy decides when candidates are compared, and the score table decides who wins within the same candidate tier. Resolution is sum(hit add deltas) x product(1 + hit multiply deltas): there is no implicit base score, a multiplier-only table scores 0, x0 also scores 0, and rule order does not change the result. An empty table (or omitting the field) means closest aim point first. The periodic re-evaluation with a positive interval splits in-range and out-of-range candidates into two tiers before comparing scores; first acquisition and reacquisition after invalidation do not split tiers. Scoring only orders candidates: it never removes a candidate and never changes the line-of-sight or relation gates.",
+          "items": { "$ref": "#/definitions/target_score_rule" }
         },
         "fire_allocation": {
           "type": "object",
@@ -201,6 +378,10 @@
       },
       "decide": {
         "engage_range": 24,
+        "retarget_interval_ticks": 20,
+        "target_scores": [
+          { "type": "distance", "start_at": 32, "full_at": 8, "value": 12 }
+        ],
         "fire_allocation": {
           "burst_ticks": 13,
           "burst_pause_ticks": 30
@@ -211,6 +392,36 @@
           { "type": "entity_type", "relation": "hostile", "id": "minecraft:player" },
           { "type": "hostility", "relation": "unknown", "value": "passive" },
           { "type": "any", "relation": "hostile" }
+        ]
+      }
+    },
+    {
+      "type": "machine_max:basic_ai",
+      "observe": {
+        "scan_range": 48,
+        "scan_interval_ticks": 5
+      },
+      "decide": {
+        "engage_range": 24,
+        "target_scores": [
+          { "type": "distance", "start_at": 32, "full_at": 8, "value": 12 },
+          { "type": "direction", "approaching": 6, "lateral": 0, "receding": -4 },
+          {
+            "type": "constant",
+            "value": 8,
+            "condition": {
+              "type": "and",
+              "conditions": [
+                { "type": "entity_type_tag", "id": "my_pack:priority_targets" },
+                { "type": "not", "condition": { "type": "team", "name": "decoys" } }
+              ]
+            }
+          },
+          { "type": "max_health", "min": 40, "value": 5 },
+          {
+            "type": "closing_speed", "full_at": 8, "approaching": 0.5,
+            "receding": -0.5, "operation": "multiply"
+          }
         ]
       }
     }

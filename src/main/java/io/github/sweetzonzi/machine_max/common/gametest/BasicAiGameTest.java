@@ -21,6 +21,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.FireAllocationAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetScoreTable;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -999,6 +1000,624 @@ public final class BasicAiGameTest {
     }
 
     /**
+     * 在服务端主线程验证评分表压过「最近优先」：更远的高分敌对目标胜出，失去它之后零分候选仍可选。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void fartherHighScoreBeatsNearerLowScore(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("farther_score", 1, """
+                {"target_scores":[{"type":"constant","value":100,
+                 "condition":{"type":"entity_type","id":"minecraft:husk"}}]}""", null);
+        Fixture fixture = createFixture(helper, definition);
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+        Mob husk = addMob(helper, EntityType.HUSK, origin.add(0, 8, 0));
+        for (Mob mob : List.of(cow, husk)) {
+            mob.setNoAi(true);
+            mob.setNoGravity(true);
+        }
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), husk, true,
+                    "评分表应让更远的高分目标压过更近的零分候选");
+            husk.discard();
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
+                    "失去高分目标后，总分为 0 的候选仍然可选");
+            helper.succeed();
+        } finally {
+            cow.discard();
+            husk.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证视线检查发生在排序之后：被挡住的高分候选不会阻止排在它后面的可见低分候选。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void blockedHighScoreDoesNotBlockVisibleLowerScore(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("blocked_score", 1, """
+                {"target_scores":[{"type":"constant","value":100,
+                 "condition":{"type":"entity_type","id":"minecraft:husk"}}]}""", null);
+        Fixture fixture = createFixture(helper, definition);
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob cow = addMob(helper, EntityType.COW, origin.add(0, 4, 0));
+        Mob husk = addMob(helper, EntityType.HUSK, origin.add(8, 0, 0));
+        for (Mob mob : List.of(cow, husk)) {
+            mob.setNoAi(true);
+            mob.setNoGravity(true);
+        }
+        BlockPos obstruction = BlockPos.containing(origin.x + 4, origin.y, origin.z);
+        BlockState previous = helper.getLevel().getBlockState(obstruction);
+        helper.getLevel().setBlockAndUpdate(obstruction, Blocks.STONE.defaultBlockState());
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
+                    "被挡的高分候选不得阻塞排序后面的可见低分候选");
+            helper.succeed();
+        } finally {
+            helper.getLevel().setBlockAndUpdate(obstruction, previous);
+            cow.discard();
+            husk.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证评分只作用于已通过关系门禁的候选：友方队伍里的最高分对象不能入选。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void filteredTargetsCannotBeSelectedByScore(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("friendly_score", 1, """
+                {"target_scores":[{"type":"constant","value":1000,
+                 "condition":{"type":"team","name":"mm_ai_test_blue"}}]}""", """
+                [{"type":"team","relation":"friendly","name":"mm_ai_test_blue"},
+                 {"type":"any","relation":"hostile"}]""");
+        Fixture fixture = createFixture(helper, definition);
+        PlayerTeam blue = team(helper, BLUE_TEAM);
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob friendly = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
+        Mob hostile = addMob(helper, EntityType.COW, origin.add(6, 0, 0));
+        joinTeam(helper, friendly, blue);
+        for (Mob mob : List.of(friendly, hostile)) {
+            mob.setNoAi(true);
+            mob.setNoGravity(true);
+        }
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), hostile, true,
+                    "友方候选即使拿到最高分也不能入选；评分只比较已通过关系门禁的候选");
+            hostile.discard();
+            fixture.ai().onTick();
+            assertNoAim(helper, fixture.weapon(), fixture.ai(),
+                    "只剩友方候选时不得改选它，即使它的分数最高");
+            helper.succeed();
+        } finally {
+            removeTeam(helper, blue);
+            friendly.discard();
+            hostile.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证负分不是淘汰条件：全负分时同分仍按距离择近，候选照样可选。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void negativeScoresRemainSelectable(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("negative_score", 1,
+                "{\"target_scores\":[{\"type\":\"constant\",\"value\":-100}]}", null);
+        Fixture fixture = createFixture(helper, definition);
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob near = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+        Mob far = addMob(helper, EntityType.COW, origin.add(9, 0, 0));
+        for (Mob mob : List.of(near, far)) {
+            mob.setNoAi(true);
+            mob.setNoGravity(true);
+        }
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), near, true,
+                    "全负分不构成淘汰条件；同分时仍按距离择近");
+            helper.succeed();
+        } finally {
+            near.discard();
+            far.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证显式空评分表维持最近优先：所有候选同分 0，排序退化成距离择近。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void emptyScoreTableKeepsNearestTarget(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("empty_score", 1, "{\"target_scores\":[]}", null);
+        Fixture fixture = createFixture(helper, definition);
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob near = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+        Mob far = addMob(helper, EntityType.COW, origin.add(9, 0, 0));
+        for (Mob mob : List.of(near, far)) {
+            mob.setNoAi(true);
+            mob.setNoGravity(true);
+        }
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), near, true,
+                    "显式空评分表与缺省评分表一样按距离择近");
+            near.discard();
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), far, true,
+                    "空评分表下失去最近目标后应改选次近候选");
+            helper.succeed();
+        } finally {
+            near.discard();
+            far.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证省略重选间隔时的默认策略：有效门内锁定不被高分候选打断，点射节奏照常推进。
+     * <p>
+     * 获得目标后不在每 tick 重新比较候选，因此门内高分目标是等到锁定失效或周期复评才会被看见；
+     * 这段等待里扳机位仍按型号的点射节奏取值，停火段的瞄准点继续跟随当前目标。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 200)
+    public static void defaultPolicyKeepsLockAndBurstRhythm(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("default_lock", 1, """
+                {"target_scores":[{"type":"constant","value":100,
+                  "condition":{"type":"entity_type","id":"minecraft:husk"}}],
+                 "fire_allocation":{"burst_ticks":5,"burst_pause_ticks":5}}""", null);
+        Fixture fixture = createFixture(helper, definition);
+        BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
+        int burstTicks = model.getBurstTicks();
+        int cycleTicks = burstTicks + model.getBurstPauseTicks();
+        helper.assertTrue(burstTicks > 0, "夹具型号应配置点射节奏，否则本用例没有可断言的连打段");
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        Mob husk = null;
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
+                    "只看到零分候选时应锁定它并进入连打段");
+            husk = addMob(helper, EntityType.HUSK, origin.add(0, 5, 0));
+            husk.setNoAi(true);
+            husk.setNoGravity(true);
+            for (int tick = 1; tick < cycleTicks; tick++) {
+                fixture.ai().onTick();
+                assertAim(helper, fixture.weapon(), fixture.ai(), cow, tick < burstTicks,
+                        "门内出现高分候选也不得打断有效锁定；点射第 " + tick + " tick 的扳机位应按型号节奏取值");
+            }
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
+                    "一轮点射走完后应从第一轮连打重新起手，且仍锁定原来的目标");
+            helper.succeed();
+        } finally {
+            cow.discard();
+            if (husk != null) husk.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证省略与显式 {@code -1} 的重选间隔在门外替换上完全一致。
+     * <p>
+     * 两台 AI 接同一台炮塔、同一份评分表，只有间隔的写法不同：首次捕获都可以先跟瞄门外高分目标，
+     * 门内一出现候选就按扫描间隔换靶（不比较总分），目标失效当 tick 在完整扫描范围重获，
+     * 没有替代者时撤销信号。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void noRetargetConfigsAgreeOnOutsideReplacement(GameTestHelper helper) {
+        String scores = """
+                "target_scores":[{"type":"constant","value":100,
+                 "condition":{"type":"entity_type","id":"minecraft:husk"}}]""";
+        ResourceLocation explicit = scoreProbe("no_retarget_explicit", 1,
+                "{\"engage_range\":8,\"retarget_interval_ticks\":-1," + scores + "}", null);
+        ResourceLocation omitted = scoreProbe("no_retarget_omitted", 1,
+                "{\"engage_range\":8," + scores + "}", null);
+        Fixture fixture = createFixture(helper, explicit, omitted);
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob husk = addMob(helper, EntityType.HUSK, origin.add(0, 20, 0));
+        Mob cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+        for (Mob mob : List.of(husk, cow)) {
+            mob.setNoAi(true);
+            mob.setNoGravity(true);
+        }
+        try {
+            tickBoth(fixture);
+            assertBothAim(helper, fixture, husk, false,
+                    "首次捕获可以在门外跟瞄高分目标，但不得请求开火");
+            tickBoth(fixture);
+            assertBothAim(helper, fixture, cow, true,
+                    "门外替换不比较总分：门内低分候选取代门外高分目标");
+            tickBoth(fixture);
+            assertBothAim(helper, fixture, cow, true,
+                    "门内有效锁定在下一 tick 仍保持");
+            cow.discard();
+            tickBoth(fixture);
+            assertBothAim(helper, fixture, husk, false,
+                    "目标失效当 tick 应在完整扫描范围重获，不必等待任何计时");
+            husk.discard();
+            tickBoth(fixture);
+            assertBothNoAim(helper, fixture, "没有替代者时应撤销本 AI 的信号");
+            helper.succeed();
+        } finally {
+            husk.discard();
+            cow.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证省略与显式 {@code -1} 的重选间隔在目标被挡时同样当 tick 重获。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void noRetargetConfigsReacquireBlockedTargetSameTick(GameTestHelper helper) {
+        String scores = """
+                "target_scores":[{"type":"constant","value":100,
+                 "condition":{"type":"entity_type","id":"minecraft:husk"}}]""";
+        ResourceLocation explicit = scoreProbe("blocked_reacquire_explicit", 1,
+                "{\"engage_range\":8,\"retarget_interval_ticks\":-1," + scores + "}", null);
+        ResourceLocation omitted = scoreProbe("blocked_reacquire_omitted", 1,
+                "{\"engage_range\":8," + scores + "}", null);
+        Fixture fixture = createFixture(helper, explicit, omitted);
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob husk = addMob(helper, EntityType.HUSK, origin.add(6, 0, 0));
+        Mob cow = addMob(helper, EntityType.COW, origin.add(0, 4, 0));
+        for (Mob mob : List.of(husk, cow)) {
+            mob.setNoAi(true);
+            mob.setNoGravity(true);
+        }
+        BlockPos obstruction = BlockPos.containing(origin.x + 3, origin.y, origin.z);
+        BlockState previous = helper.getLevel().getBlockState(obstruction);
+        try {
+            tickBoth(fixture);
+            assertBothAim(helper, fixture, husk, true, "门内高分目标应先获锁并请求开火");
+            helper.getLevel().setBlockAndUpdate(obstruction, Blocks.STONE.defaultBlockState());
+            tickBoth(fixture);
+            assertBothAim(helper, fixture, cow, true,
+                    "当前目标被挡时应在同一 tick 改选可见候选");
+            cow.discard();
+            tickBoth(fixture);
+            assertBothNoAim(helper, fixture, "剩余候选全被挡住时应撤销信号");
+            helper.getLevel().setBlockAndUpdate(obstruction, previous);
+            tickBoth(fixture);
+            assertBothAim(helper, fixture, husk, true,
+                    "遮挡解除后应在同一 tick 重获目标，不必等待周期复评");
+            helper.succeed();
+        } finally {
+            helper.getLevel().setBlockAndUpdate(obstruction, previous);
+            husk.discard();
+            cow.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证周期复评只在到期的那一 tick 抢锁。
+     * <p>
+     * 重选间隔 {@code N} 小于扫描间隔，因此 {@code t+N-1} 之前既不周期复评、也跑不到门外搜索：
+     * 高分候选在到期前不会被看见。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void periodicRetargetStealsOnlyWhenDue(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("periodic_steal", 5, """
+                {"engage_range":8,"retarget_interval_ticks":3,
+                 "target_scores":[{"type":"constant","value":100,
+                  "condition":{"type":"entity_type","id":"minecraft:husk"}}]}""", null);
+        Fixture fixture = createFixture(helper, definition);
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        Mob husk = null;
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
+                    "获锁时只有零分候选，应锁定它");
+            husk = addMob(helper, EntityType.HUSK, origin.add(0, 5, 0));
+            husk.setNoAi(true);
+            husk.setNoGravity(true);
+            for (int tick = 1; tick < 3; tick++) {
+                fixture.ai().onTick();
+                assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
+                        "周期复评到期前（第 " + tick + " tick）高分门内候选不得抢锁");
+            }
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), husk, true,
+                    "周期复评到期那一 tick 应把门内高分候选换上来");
+            helper.succeed();
+        } finally {
+            cow.discard();
+            if (husk != null) husk.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void instanceTargetingPreservesLockAndOverridesModel(GameTestHelper helper) {
+        var definition = scoreProbe("instance_targeting", 5, """
+                {"engage_range":8,"retarget_interval_ticks":2,
+                 "fire_allocation":{"burst_ticks":1,"burst_pause_ticks":4},
+                 "target_scores":[{"type":"constant","value":100,
+                  "condition":{"type":"entity_type","id":"minecraft:husk"}}]}""", null);
+        var fixture = createFixture(helper, definition, definition);
+        var ai = fixture.ai();
+        var other = fixture.secondary();
+        var origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        var cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        Mob husk = null;
+        try {
+            ai.onTick();
+            other.onTick();
+            assertAim(helper, fixture.weapon(), ai, cow, true, "获锁时从连射段起步");
+            var custom = new Settings(BasicAiSubsystemStaticAttr.AiOrient.EMPTY, Optional.empty(), Optional.empty(),
+                    Optional.of(TargetScoreTable.EMPTY), Optional.of(-1));
+            ai.applySettings(custom);
+            assertAim(helper, fixture.weapon(), ai, cow, true, "提交评分和间隔不撤销已经发布的信号");
+            husk = addMob(helper, EntityType.HUSK, origin.add(0, 5, 0));
+            husk.setNoAi(true);
+            husk.setNoGravity(true);
+            for (int i = 0; i < 2; i++) {
+                ai.onTick();
+                other.onTick();
+                assertAim(helper, fixture.weapon(), ai, cow, false, "关闭周期复评后不换靶，也不重置点射");
+            }
+            assertAim(helper, fixture.weapon(), other, husk, true, "同型号另一台仍按默认周期和评分换靶");
+
+            var saved = ai.saveData(new net.minecraft.nbt.CompoundTag());
+            ai.applySettings(Settings.INHERIT);
+            ai.loadData(saved);
+            helper.assertTrue(ai.getSettings().equals(custom), "显式空评分表和关闭复评均按实例保存");
+            ai.applySettings(new Settings(custom.rules(), Optional.of(2f), custom.fireAllocation(),
+                    custom.targetScores(), custom.retargetIntervalTicks()));
+            ai.onTick();
+            assertAim(helper, fixture.weapon(), ai, cow, false, "空评分表在下一次扫描选更近的目标而非型号高分目标；门外不开火");
+            ai.applySettings(Settings.INHERIT);
+            var restored = ai.saveData(saved);
+            helper.assertTrue(!restored.contains("target_scores_override") && !restored.contains("retarget_interval_ticks_override"),
+                    "恢复型号继承后复用存档不应残留覆盖");
+            helper.assertTrue(ai.retargetIntervalTicks() == 2 && !ai.targetScores().isEmpty(), "恢复型号评分和周期");
+            helper.succeed();
+        } finally {
+            cow.discard();
+            if (husk != null) husk.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证周期复评先分门内门外两档：门内可见候选即使分数更低也优先于门外高分候选。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void periodicRetargetTiersInRangeBeforeOutsideScore(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("periodic_tier", 5, """
+                {"engage_range":8,"retarget_interval_ticks":3,
+                 "target_scores":[{"type":"distance","start_at":8,"full_at":40,"value":100}]}""", null);
+        Fixture fixture = createFixture(helper, definition);
+        Vec3 origin = position(fixture.host());
+        Mob tracked = addMob(helper, EntityType.HUSK, origin.add(0, 20, 0));
+        tracked.setNoAi(true);
+        tracked.setNoGravity(true);
+        Mob rival = null;
+        Mob near = null;
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), tracked, false,
+                    "唯一可见候选在门外时应先获锁并保持在门外跟瞄");
+            rival = addMob(helper, EntityType.HUSK, origin.add(0, 30, 0));
+            near = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            for (Mob mob : List.of(rival, near)) {
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+            }
+            fixture.ai().onTick();
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), tracked, false,
+                    "周期复评到期前不得换靶");
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), near, true,
+                    "周期复评先分门内门外两档：门内低分候选压过门外高分候选");
+            near.discard();
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), rival, false,
+                    "门内候选消失后，剩余门外候选之间按分数择高");
+            helper.succeed();
+        } finally {
+            tracked.discard();
+            if (rival != null) rival.discard();
+            if (near != null) near.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证被挡的门内候选不会阻止周期复评选到可见的门外高分候选。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void periodicRetargetSkipsBlockedInRangeCandidate(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("periodic_blocked", 5, """
+                {"engage_range":8,"retarget_interval_ticks":3,
+                 "target_scores":[{"type":"distance","start_at":8,"full_at":40,"value":100}]}""", null);
+        Fixture fixture = createFixture(helper, definition);
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob tracked = addMob(helper, EntityType.HUSK, origin.add(0, 20, 0));
+        Mob blocked = addMob(helper, EntityType.COW, origin.add(6, 0, 0));
+        for (Mob mob : List.of(tracked, blocked)) {
+            mob.setNoAi(true);
+            mob.setNoGravity(true);
+        }
+        Mob rival = null;
+        BlockPos obstruction = BlockPos.containing(origin.x + 3, origin.y, origin.z);
+        BlockState previous = helper.getLevel().getBlockState(obstruction);
+        helper.getLevel().setBlockAndUpdate(obstruction, Blocks.STONE.defaultBlockState());
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), tracked, false,
+                    "被挡的门内候选不可见，首次捕获只能锁定可见的门外目标");
+            rival = addMob(helper, EntityType.HUSK, origin.add(0, 30, 0));
+            rival.setNoAi(true);
+            rival.setNoGravity(true);
+            fixture.ai().onTick();
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), tracked, false,
+                    "周期复评到期前不得换靶");
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), rival, false,
+                    "被挡的门内候选不能阻塞可见的门外高分候选");
+            helper.succeed();
+        } finally {
+            helper.getLevel().setBlockAndUpdate(obstruction, previous);
+            tracked.discard();
+            if (rival != null) rival.discard();
+            blocked.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证周期复评保留同一目标时不重置点射相位：复评到期两轮（{@code t+N} 与 {@code t+2N}）
+     * 都落在停火段内，扳机位必须继续按原相位取值。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 200)
+    public static void periodicRetargetKeepsBurstPhase(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("periodic_burst", 5, """
+                {"engage_range":8,"retarget_interval_ticks":3,
+                 "fire_allocation":{"burst_ticks":5,"burst_pause_ticks":5}}""", null);
+        Fixture fixture = createFixture(helper, definition);
+        BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
+        int burstTicks = model.getBurstTicks();
+        int cycleTicks = burstTicks + model.getBurstPauseTicks();
+        helper.assertTrue(cycleTicks > 6,
+                "夹具的点射周期应长于两轮周期复评（t+N 与 t+2N），否则相位被重置也看不出来");
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        try {
+            fixture.ai().onTick();
+            for (int tick = 1; tick < cycleTicks; tick++) {
+                fixture.ai().onTick();
+                assertAim(helper, fixture.weapon(), fixture.ai(), cow, tick < burstTicks,
+                        "周期复评保留同一目标时点射相位不得重置；第 " + tick + " tick 的扳机位应按原相位取值");
+            }
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
+                    "一轮点射走完后应从连打段重新起手");
+            helper.succeed();
+        } finally {
+            cow.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
+     * 在服务端主线程验证长重选间隔不拖住门外替换与失效重获：两者都按扫描间隔与当 tick 复核生效，
+     * 与周期复评是否到期无关。
+     *
+     * @param helper 测试场地和断言助手
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void longPeriodicIntervalDoesNotDelayReplacementOrReacquire(GameTestHelper helper) {
+        ResourceLocation definition = scoreProbe("long_periodic", 1,
+                "{\"engage_range\":8,\"retarget_interval_ticks\":1200}", null);
+        Fixture fixture = createFixture(helper, definition);
+        Vec3 origin = position(fixture.host());
+        clearCorridor(helper, origin);
+        Mob tracked = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+        Mob replacement = null;
+        Mob alternative = null;
+        tracked.setNoAi(true);
+        tracked.setNoGravity(true);
+        try {
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), tracked, true, "门内目标应先获锁并请求开火");
+            tracked.moveTo(origin.x, origin.y + 12, origin.z, 0, 0);
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), tracked, false,
+                    "退到门外且没有门内候选时继续跟瞄但停火，不必等周期复评");
+            replacement = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            replacement.setNoAi(true);
+            replacement.setNoGravity(true);
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), replacement, true,
+                    "门内候选出现后按扫描间隔换靶，不必等周期复评到期");
+            replacement.discard();
+            alternative = addMob(helper, EntityType.HUSK, origin.add(0, 4, 0));
+            alternative.setNoAi(true);
+            alternative.setNoGravity(true);
+            fixture.ai().onTick();
+            assertAim(helper, fixture.weapon(), fixture.ai(), alternative, true,
+                    "目标失效当 tick 应在完整扫描范围重获，不必等周期复评到期");
+            alternative.discard();
+            tracked.discard();
+            fixture.ai().onTick();
+            assertNoAim(helper, fixture.weapon(), fixture.ai(), "没有替代者时应撤销信号");
+            helper.succeed();
+        } finally {
+            tracked.discard();
+            if (replacement != null) replacement.discard();
+            if (alternative != null) alternative.discard();
+            fixture.vehicle().onRemoveFromLevel();
+            clearProbeDefinitions();
+        }
+    }
+
+    /**
      * 在服务端主线程给现有炮塔接入 basic_ai，复用其座椅和武器控制器。
      *
      * @param helper 提供场地位置及服务端世界的测试助手
@@ -1116,6 +1735,29 @@ public final class BasicAiGameTest {
                         + "\"decide\":{\"engage_range\":32,"
                         + "\"fire_allocation\":{\"burst_ticks\":5,\"burst_pause_ticks\":5}},"
                         + "\"orient\":{\"target_relations\":" + rulesJson + "}}");
+    }
+
+    /**
+     * 注册一个参与目标评分的探针型号：扫描半径固定 32，重扫间隔由调用方给出。
+     * <p>
+     * 交战门、评分表、重选间隔与火力分配都由 {@code decideJson} 原样给出，用例因此可以只声明本用例关心的
+     * 那几项；关系表可选，省略时沿用「一律敌对」的旧判别。
+     *
+     * @param key 型号名后缀，同一用例内必须唯一
+     * @param scanIntervalTicks 扫描间隔（tick），必须大于 0
+     * @param decideJson {@code decide} 块的 JSON 文本，必须带花括号
+     * @param orientRulesJson {@code orient.target_relations} 的规则数组文本；{@code null} 表示不写关系表
+     * @return 已登记的探针型号 ID
+     */
+    private static ResourceLocation scoreProbe(String key, int scanIntervalTicks,
+                                               String decideJson, @Nullable String orientRulesJson) {
+        StringBuilder json = new StringBuilder("{\"type\":\"machine_max:basic_ai\","
+                + "\"observe\":{\"scan_range\":32,\"scan_interval_ticks\":" + scanIntervalTicks + "},"
+                + "\"decide\":" + decideJson);
+        if (orientRulesJson != null) {
+            json.append(",\"orient\":{\"target_relations\":").append(orientRulesJson).append('}');
+        }
+        return registerProbe("machine_max_test:basic_ai_score_probe_" + key, json.append('}').toString());
     }
 
     /**
@@ -1301,6 +1943,45 @@ public final class BasicAiGameTest {
         Object signal = delivered(weapon, CONTROL_CHANNEL, ai);
         helper.assertTrue(signal == null || signal == EmptySignal.INSTANCE,
                 message + "（不得输出瞄准信号，实际为 " + signal + "）");
+    }
+
+    /**
+     * 在服务端主线程推进同一台炮塔上的两台 AI：夹具不会自动 tick，对照用例必须让两台都跑同一 tick。
+     *
+     * @param fixture 装了两台 AI 的夹具
+     */
+    private static void tickBoth(Fixture fixture) {
+        fixture.ai().onTick();
+        Objects.requireNonNull(fixture.secondary(), "本用例需要第二台 AI").onTick();
+    }
+
+    /**
+     * 在服务端主线程核对同一台炮塔上的两台 AI 都投递了期望的瞄准：第一台写显式 {@code -1}，第二台省略间隔。
+     *
+     * @param helper 当前用例的断言助手
+     * @param fixture 装了两台 AI 的夹具
+     * @param expected 应被选中的活物
+     * @param expectedFiring 期望的扳机位
+     * @param message 断言失败时附带的场景说明
+     */
+    private static void assertBothAim(GameTestHelper helper, Fixture fixture, LivingEntity expected,
+                                      boolean expectedFiring, String message) {
+        assertAim(helper, fixture.weapon(), fixture.ai(), expected, expectedFiring, message + "（显式 -1）");
+        BasicAiSubsystem secondary = Objects.requireNonNull(fixture.secondary(), "本用例需要第二台 AI");
+        assertAim(helper, fixture.weapon(), secondary, expected, expectedFiring, message + "（省略间隔）");
+    }
+
+    /**
+     * 在服务端主线程核对两台 AI 都没有投递瞄准。
+     *
+     * @param helper 当前用例的断言助手
+     * @param fixture 装了两台 AI 的夹具
+     * @param message 断言失败时附带的场景说明
+     */
+    private static void assertBothNoAim(GameTestHelper helper, Fixture fixture, String message) {
+        assertNoAim(helper, fixture.weapon(), fixture.ai(), message + "（显式 -1）");
+        BasicAiSubsystem secondary = Objects.requireNonNull(fixture.secondary(), "本用例需要第二台 AI");
+        assertNoAim(helper, fixture.weapon(), secondary, message + "（省略间隔）");
     }
 
     /**

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/basic_ai_static_attr.json",
   "title": "基础AI子系统静态属性",
-  "description": "基础AI的耐久、探测块、决策块与目标关系表。探测块给出搜索范围与重扫间隔；决策块给出开火距离与交战时的火力分配；orient 给出目标相对于本台AI的关系规则。搜索范围内可见的一切活物都可成为目标，隐身目标不可见。字段按OODA环节分块：字段落在哪个块只表达它属于哪个环节，不表达角色。",
+  "description": "基础AI的耐久、探测块、决策块与目标关系表。探测块给出搜索范围与重扫间隔；决策块给出开火距离、重选间隔、目标评分表与交战时的火力分配；orient 给出目标相对于本台AI的关系规则。搜索范围内可见的一切活物都可成为目标，隐身目标不可见。字段按OODA环节分块：字段落在哪个块只表达它属于哪个环节，不表达角色。",
   "definitions": {
     "target_relation": {
       "type": "string",
@@ -25,6 +25,168 @@
       "type": "string",
       "enum": ["enemy", "neutral", "passive"],
       "description": "type=hostility 时的分类，按原版代码判定、不读激怒状态：enemy 是实现 Enemy 标记的怪物体系（僵尸、骷髅、苦力怕、猪灵、凋灵、监守者，以及史莱姆、恶魂、幻翼、潜影贝、疣猪兽、末影龙），neutral 是只会被激怒才反击的狼、蜜蜂、铁傀儡、北极熊、僵尸猪灵与末影人，passive 是两者都不是的动物与村民。僵尸猪灵、末影人同时属于两类，按 enemy 归类。原版没有对应的实体类型标签，需要标签时用 type=entity_type_tag。"
+    },
+    "score_condition": {
+      "description": "评分规则的条件节点。叶子复用目标关系表的选择器（team / entity_type / entity_type_tag / hostility / any），组合节点提供 and / or / not：and 与 or 用 conditions 数组、从左到右短路，not 用单个 condition。条件只决定一条规则对哪些候选生效，不命中时该规则整条跳过，候选不会被淘汰。整表最多 256 个条件节点、最大嵌套 6 层，单个 and 或 or 有 2 至 8 个子条件。",
+      "oneOf": [
+        {
+          "properties": {
+            "type": { "const": "team" },
+            "name": { "$ref": "#/definitions/team_name" }
+          },
+          "required": ["type", "name"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "entity_type" },
+            "id": { "$ref": "#/definitions/entity_id" }
+          },
+          "required": ["type", "id"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "entity_type_tag" },
+            "id": { "$ref": "#/definitions/entity_id" }
+          },
+          "required": ["type", "id"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "hostility" },
+            "value": { "$ref": "#/definitions/hostility_class" }
+          },
+          "required": ["type", "value"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "any" }
+          },
+          "required": ["type"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "and" },
+            "conditions": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 8,
+              "items": { "$ref": "#/definitions/score_condition" }
+            }
+          },
+          "required": ["type", "conditions"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "or" },
+            "conditions": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 8,
+              "items": { "$ref": "#/definitions/score_condition" }
+            }
+          },
+          "required": ["type", "conditions"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "type": { "const": "not" },
+            "condition": { "$ref": "#/definitions/score_condition" }
+          },
+          "required": ["type", "condition"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "target_score_rule": {
+      "type": "object",
+      "description": "一条目标评分规则：type 选出数值来源，可选 condition 决定对哪些候选生效，operation 决定产出的 delta 是加法还是乘法。一条规则产出一个有符号的 delta：加法加 delta 分，乘法乘 1 + delta。评分端值不受操作方式限制，只要求是有限数；同一条连续型规则（direction、closing_speed、distance）既可以是加法项也可以是乘法项，不需要单独的倍率类型。",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["constant", "distance", "direction", "closing_speed", "max_health"],
+          "description": "数值来源：constant 固定分；distance 按距离线性给分；direction 按相对运动方向给分；closing_speed 按接近速度给分；max_health 按耐久上限给分。"
+        },
+        "operation": {
+          "enum": ["add", "multiply"],
+          "default": "add",
+          "description": "本条规则的作用方式：add 把 delta 加进总和，multiply 把 1 + delta 乘进总积。默认 add。"
+        },
+        "condition": {
+          "$ref": "#/definitions/score_condition",
+          "description": "可选条件；不写表示无条件生效。条件不命中时整条规则跳过，不影响候选是否还在候选集里。"
+        },
+        "value": {
+          "type": "number",
+          "description": "constant 的固定分，以及 distance 在 full_at 处的满分值，也可以是 max_health 在阈值处的产出。正负号即加分或扣分，乘法项把它当作 1 + delta 里的 delta。"
+        },
+        "start_at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4096,
+          "description": "distance 得 0 分的距离（格）。与 full_at 不得相等，允许任意端点顺序：start_at 大于 full_at 就是越近分越高。"
+        },
+        "full_at": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4096,
+          "description": "distance 得满分的距离（格），与 start_at 不得相等；closing_speed 的 full_at 是达到满分的接近速度幅值（格/秒），必须严格大于 0。"
+        },
+        "approaching": {
+          "type": "number",
+          "description": "正对靠近时的 delta。direction 与 closing_speed 使用；缺项按 0 处理，但至少写一项。"
+        },
+        "lateral": {
+          "type": "number",
+          "description": "垂直运动（direction 为 0）时的 delta，只由 direction 使用。相对静止、位置重合或观测无效时给 0，不取这一项。"
+        },
+        "receding": {
+          "type": "number",
+          "description": "正对远离时的 delta。direction 与 closing_speed 使用；缺项按 0 处理，但至少写一项。"
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0,
+          "description": "max_health 的触发阈值：目标耐久上限达到该值时才给 value。活物取最大生命，载具取整车耐久上限，读的不是当前血量。"
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": { "type": { "const": "constant" } },
+          "required": ["value"]
+        },
+        {
+          "properties": { "type": { "const": "distance" } },
+          "required": ["start_at", "full_at", "value"]
+        },
+        {
+          "properties": { "type": { "const": "direction" } },
+          "anyOf": [
+            { "required": ["approaching"] },
+            { "required": ["lateral"] },
+            { "required": ["receding"] }
+          ]
+        },
+        {
+          "properties": { "type": { "const": "closing_speed" } },
+          "required": ["full_at"],
+          "anyOf": [
+            { "required": ["approaching"] },
+            { "required": ["receding"] }
+          ]
+        },
+        {
+          "properties": { "type": { "const": "max_health" } },
+          "required": ["min", "value"]
+        }
+      ]
     }
   },
   "properties": {
@@ -89,6 +251,21 @@
           "maximum": 4096,
           "default": 0,
           "description": "进入该距离（方块）以内才请求开火，0表示与observe.scan_range相同（发现即可开火）。不得大于scan_range。交战门外的目标仍被保持并每刻收到瞄准点，只是扳机位为假。"
+        },
+        "retarget_interval_ticks": {
+          "type": "integer",
+          "default": -1,
+          "description": "持有有效目标时额外进行周期复评的间隔（游戏刻）。-1（默认）表示不做周期复评：当前目标有效且在交战距离内时保持锁定，门外替换与失效重获仍按扫描间隔照常执行。1 至 1200 表示每隔指定刻复评完整扫描范围，当前目标也参与：门内可见候选优先，门内没有可见候选时在门外择优，到期可以保留同一目标。无论写 -1 还是省略，门外替换与失效重获都不等待周期复评；0 与其他值都是内容错误。",
+          "anyOf": [
+            { "const": -1 },
+            { "minimum": 1, "maximum": 1200 }
+          ]
+        },
+        "target_scores": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "目标评分表。关系表决定能不能选，重选策略决定何时比较候选，评分表决定同一候选档内先选谁。结算为 sum(命中加法 delta) × product(1 + 命中乘法 delta)：没有隐含基础分，只有倍率时总分为 0，×0 也得零分，规则顺序不影响结果。空表（或省略）表示只按瞄准点距离择近。正间隔的周期复评先分门内与门外两档再比较总分；首次捕获与失效重获不分档。评分只决定候选之间的先后，不淘汰候选、不改变视线与关系门禁。",
+          "items": { "$ref": "#/definitions/target_score_rule" }
         },
         "fire_allocation": {
           "type": "object",
@@ -201,6 +378,10 @@
       },
       "decide": {
         "engage_range": 24,
+        "retarget_interval_ticks": 20,
+        "target_scores": [
+          { "type": "distance", "start_at": 32, "full_at": 8, "value": 12 }
+        ],
         "fire_allocation": {
           "burst_ticks": 13,
           "burst_pause_ticks": 30
@@ -211,6 +392,36 @@
           { "type": "entity_type", "relation": "hostile", "id": "minecraft:player" },
           { "type": "hostility", "relation": "unknown", "value": "passive" },
           { "type": "any", "relation": "hostile" }
+        ]
+      }
+    },
+    {
+      "type": "machine_max:basic_ai",
+      "observe": {
+        "scan_range": 48,
+        "scan_interval_ticks": 5
+      },
+      "decide": {
+        "engage_range": 24,
+        "target_scores": [
+          { "type": "distance", "start_at": 32, "full_at": 8, "value": 12 },
+          { "type": "direction", "approaching": 6, "lateral": 0, "receding": -4 },
+          {
+            "type": "constant",
+            "value": 8,
+            "condition": {
+              "type": "and",
+              "conditions": [
+                { "type": "entity_type_tag", "id": "my_pack:priority_targets" },
+                { "type": "not", "condition": { "type": "team", "name": "decoys" } }
+              ]
+            }
+          },
+          { "type": "max_health", "min": 40, "value": 5 },
+          {
+            "type": "closing_speed", "full_at": 8, "approaching": 0.5,
+            "receding": -0.5, "operation": "multiply"
+          }
         ]
       }
     }

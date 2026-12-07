@@ -1,6 +1,5 @@
 package io.github.sweetzonzi.machine_max.client.render.gui.screen;
 
-import com.sighs.apricityui.event.MouseEvent;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
 import com.sighs.apricityui.screen.ApricityScreen;
@@ -10,6 +9,7 @@ import io.github.sweetzonzi.machine_max.client.render.gui.seat.SeatMapLayout;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem.Settings;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.AiOrient;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.DecideAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.FireAllocationAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetRelationRule;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetRelationRule.*;
@@ -40,8 +40,7 @@ import java.util.Optional;
  * AI 子系统的现场维护页。AUI 持有可编辑的草稿和预览，原版容器持有服务端维护会话。
  */
 public final class BasicAiRelationsScreen extends ApricityScreen implements MenuAccess<BasicAiRelationsMenu> {
-    private static final double DRAG_THRESHOLD = 4;
-    private static final Tooltip.Options TOOL_HINT = new Tooltip.Options("mm-ai-tool-hint",
+    static final Tooltip.Options TOOL_HINT = new Tooltip.Options("mm-ai-tool-hint",
             "background:rgba(0,0,0,0.84);color:#ffffff;box-shadow:none;"
                     + "border:0;border-left:2px solid #ec3e40;padding:2px 5px;"
                     + "font-family:unset;font-size:9px;font-weight:400;line-height:12px;"
@@ -49,13 +48,14 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
             6, 8, 220);
 
     private final BasicAiRelationsMenu menu;
+    private final BasicAiScoreEditor scores = new BasicAiScoreEditor(this::scoresEdited, this::choicesFor, this::choice);
     private Document document;
     private Element ruleList;
     @Nullable private VehicleModelElement locatorModel;
     private Optional<List<TargetRelationRule>> defaults;
     private final List<Row> rows = new ArrayList<>();
-    private final List<Element> ruleButtons = new ArrayList<>();
-    private RuleDrag ruleDrag;
+    private final AiRuleList relationRows = new AiRuleList(this::renderDraft, this::move);
+    private String inspectorMarkup;
     private List<Choice> choices = List.of();
     private int selected = -1;
     private boolean inherit;
@@ -66,42 +66,30 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
     private float scanRange;
     private float defaultDistance;
     private FireAllocationAttr defaultFire = FireAllocationAttr.DEFAULT;
-    private DistanceMode distanceMode = DistanceMode.DEFAULT;
-    private FireMode fireMode = FireMode.DEFAULT;
+    @Nullable private FireMode fireOverride;
+    private int defaultRetarget = DecideAttr.NO_RETARGET;
     private String distance = "";
     private String burst = "";
     private String pause = "";
+    private String retargetTicks = "";
     private String query = "";
     private String error = "";
 
-    private enum DistanceMode { DEFAULT, CUSTOM }
-    private enum FireMode { DEFAULT, CONTINUOUS, CYCLIC }
+    private enum FireMode {
+        CONTINUOUS, CYCLIC;
+
+        static FireMode of(FireAllocationAttr fire) { return fire.isCyclic() ? CYCLIC : CONTINUOUS; }
+    }
 
     private record Row(Selector.Type type, TargetRelation relation, Selector selector) {
         Row(TargetRelationRule rule) { this(rule.selector().type(), rule.relation(), rule.selector()); }
     }
-    private record Choice(Selector selector, String label, String tagId) {}
-
-    private static final class RuleDrag {
-        final int source;
-        final double startY;
-        final double startInList;
-        double x;
-        double y;
-        int destination;
-        AiRuleDragLayout layout;
-        AiRuleDragLayout.OffsetMotion[] shifts;
-        long lastFrame;
-        boolean released;
-        double offset;
-
-        RuleDrag(int source, MouseEvent mouse, double listTop, double scroll) {
-            this.source = source;
-            destination = source;
-            startY = mouse.clientY;
-            startInList = startY - listTop + scroll;
-            x = mouse.clientX;
-            y = mouse.clientY;
+    record Choice(Selector selector, String label, String tagId) {
+        boolean matches(String filter) {
+            return label.toLowerCase(Locale.ROOT).contains(filter)
+                    || tagId.toLowerCase(Locale.ROOT).contains(filter)
+                    || io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetScoreRule
+                    .selectorValue(selector).toLowerCase(Locale.ROOT).contains(filter);
         }
     }
 
@@ -141,6 +129,10 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
                     error = result == BasicAiRelationsMenu.Result.INVALID_RULES ? "invalid" : "invalid_engagement";
                     renderDraft();
                 }
+                case INVALID_TARGETING -> {
+                    error = "invalid_targeting";
+                    renderDraft();
+                }
             }
         }
         var target = menu.clientTarget();
@@ -149,9 +141,11 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
             scanRange = target.getScanRange();
             defaultDistance = target.getDefaultEngageRange();
             defaultFire = target.getDefaultFireAllocation();
+            defaultRetarget = target.getDefaultRetargetIntervalTicks();
             var snapshot = menu.initialOverride().rules().targetRelations();
             load(snapshot.or(() -> defaults), snapshot.isEmpty());
             loadEngagement(menu.initialOverride());
+            scores.load(target.getDefaultTargetScores(), menu.initialOverride().targetScores());
             renderDraft();
         }
         renderDevice(target);
@@ -160,10 +154,8 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
         if (key == GLFW.GLFW_KEY_ESCAPE) {
-            if (isDraggingRule() && !ruleDrag.released) {
-                renderDraft();
-                return true;
-            }
+            if (scores.closePicker()) return true;
+            if (relationRows.cancelDrag() || scores.cancelDrag()) return true;
             if (picking) {
                 picking = false;
                 renderDraft();
@@ -175,7 +167,8 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
 
     @Override
     public void resize(Minecraft minecraft, int width, int height) {
-        if (ruleDrag != null) renderDraft();
+        relationRows.resetDrag();
+        scores.resetDrag();
         super.resize(minecraft, width, height);
         if (ruleList != null) renderDevice(menu.clientTarget());
     }
@@ -190,7 +183,9 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
      */
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        updateRuleDrag();
+        long window = minecraft.getWindow().getWindow();
+        relationRows.update(window);
+        scores.updateDrag(window);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
@@ -214,7 +209,6 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
      */
     @Override
     public void removed() {
-        ruleDrag = null;
         if (locatorModel != null) locatorModel.releaseMaintenanceSurface();
         Tooltip.hide(document);
         // 被别的页面替换时，不能让旧页面关闭服务端可能已经打开的新容器。
@@ -235,71 +229,54 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
         var list = element("rows");
         if (ruleList == list) return;
         ruleList = list;
+        var template = element("inspector_template");
+        inspectorMarkup = template.getInnerHTML();
+        template.remove();
+        element("relation_actions_col").setTextContent(text("actions"));
+        scores.bind(document);
         if (locatorModel != null) locatorModel.releaseMaintenanceSurface();
         locatorModel = element("locator") instanceof VehicleModelElement model ? model : null;
-        for (String key : List.of("title", "order", "condition", "relation", "apply", "cancel", "restore", "clear", "first_match",
+        for (String key : List.of("title", "order", "condition", "relation", "apply", "cancel", "restore_all", "clear", "first_match",
                 "rules_heading", "strategy", "distance_label", "fire_label", "burst_label", "pause_label", "device", "locate",
-                "activate", "deactivate")) {
+                "activate", "deactivate", "retarget_label", "retarget_off", "continuous", "cyclic")) {
             element(key).setTextContent(text(key));
         }
         action("add", () -> {
-            int index = Math.min(Math.max(0, selected), rows.size());
-            rows.add(index, new Row(Selector.Type.ENTITY_TYPE, TargetRelation.NEUTRAL, null));
-            selected = index;
+            rows.add(new Row(Selector.Type.ENTITY_TYPE, TargetRelation.NEUTRAL, null));
+            selected = rows.size() - 1;
             edited();
+            relationRows.reveal(selected);
         });
-        action("up", () -> move(-1));
-        action("down", () -> move(1));
-        action("remove", () -> { rows.remove(selected); selected = Math.min(selected, rows.size() - 1); edited(); });
-        action("choose", this::openPicker);
-        action("back", () -> { picking = false; renderDraft(); });
         action("cancel", this::onClose);
-        // 清空创建显式空规则表；恢复默认才清除规则和策略的实例覆盖。
+        // 清空创建显式空规则表；恢复默认移除对应实例覆盖。
         action("clear", () -> { load(Optional.of(List.of()), false); edited(); });
-        action("restore", () -> { load(defaults, true); loadEngagement(Settings.INHERIT); error = ""; renderDraft(); });
+        resetButton("rules_reset", "rules_heading", () -> { load(defaults, true); error = ""; renderDraft(); });
+        action("restore_all", () -> { load(defaults, true); loadEngagement(Settings.INHERIT); scores.restore(); error = ""; renderDraft(); });
         action("apply", this::submit);
         action("activate", () -> requestActivation(true));
         action("deactivate", () -> requestActivation(false));
         action("locate", () -> { locatorExpanded = !locatorExpanded; renderDevice(menu.clientTarget()); });
-        var typeSelect = element("type");
-        fillSelect(typeSelect, Selector.Type.values(), BasicAiRelationsScreen::type);
-        typeSelect.addEventListener("change", event -> {
-            if (waiting || isDraggingRule() || selected < 0) return;
-            var row = rows.get(selected);
-            var value = Selector.Type.valueOf(typeSelect.getValue());
-            if (value != row.type) {
-                rows.set(selected, new Row(value, row.relation, value == Selector.Type.ANY ? new AnySelector() : null));
-                edited();
-            }
-        });
-        var relationSelect = element("relation_select");
-        fillSelect(relationSelect, TargetRelation.values(), BasicAiRelationsScreen::relation);
-        relationSelect.addEventListener("change", event -> {
-            if (waiting || isDraggingRule() || selected < 0) return;
-            var row = rows.get(selected);
-            var value = TargetRelation.valueOf(relationSelect.getValue());
-            if (value != row.relation) { rows.set(selected, new Row(row.type, value, row.selector)); edited(); }
-        });
-        var search = element("search");
-        search.setValue(query);
-        search.addEventListener("input", event -> { query = search.getValue(); renderChoices(); });
-        var distanceSelect = element("distance_mode");
-        fillSelect(distanceSelect, DistanceMode.values(), value -> text(value == DistanceMode.DEFAULT ? "default" : "custom"));
-        distanceSelect.addEventListener("change", event -> {
-            if (waiting) return;
-            distanceMode = DistanceMode.valueOf(distanceSelect.getValue());
-            engagementEdited();
-        });
-        var fireSelect = element("fire_mode");
-        fillSelect(fireSelect, FireMode.values(), value -> text(value.name().toLowerCase(Locale.ROOT)));
-        fireSelect.addEventListener("change", event -> {
-            if (waiting) return;
-            fireMode = FireMode.valueOf(fireSelect.getValue());
-            engagementEdited();
-        });
+        resetButton("distance_reset", "distance_label", () -> { distance = ""; engagementEdited(); });
+        resetButton("retarget_reset", "retarget_label", () -> { retargetTicks = ""; engagementEdited(); });
+        resetButton("fire_reset", "fire_label", () -> { loadFire(Optional.empty()); engagementEdited(); });
+        action("continuous", () -> { fireOverride = FireMode.CONTINUOUS; engagementEdited(); });
+        action("cyclic", () -> { fireOverride = FireMode.CYCLIC; engagementEdited(); });
+        action("retarget_off", () -> { retargetTicks = Integer.toString(DecideAttr.NO_RETARGET); engagementEdited(); });
         element("distance_input").addEventListener("input", event -> { distance = element("distance_input").getValue(); engagementEdited(); });
-        element("burst_input").addEventListener("input", event -> { burst = element("burst_input").getValue(); engagementEdited(); });
-        element("pause_input").addEventListener("input", event -> { pause = element("pause_input").getValue(); engagementEdited(); });
+        element("burst_input").addEventListener("input", event -> {
+            burst = element("burst_input").getValue();
+            fireOverride = FireMode.CYCLIC;
+            engagementEdited();
+        });
+        element("pause_input").addEventListener("input", event -> {
+            pause = element("pause_input").getValue();
+            fireOverride = FireMode.CYCLIC;
+            engagementEdited();
+        });
+        element("retarget_input").addEventListener("input", event -> {
+            retargetTicks = element("retarget_input").getValue();
+            engagementEdited();
+        });
         renderDraft();
         renderDevice(menu.clientTarget());
     }
@@ -307,21 +284,26 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
     private void load(Optional<List<TargetRelationRule>> table, boolean inherited) {
         rows.clear();
         table.ifPresent(list -> list.forEach(rule -> rows.add(new Row(rule))));
-        selected = rows.isEmpty() ? -1 : 0;
+        selected = -1;
         inherit = inherited;
         picking = false;
     }
 
-    private void move(int direction) {
-        move(selected, selected + direction);
-        renderDraft();
+    private void move(int from, int to) {
+        if (from < 0 || to < 0 || from >= rows.size() || to >= rows.size() || from == to) return;
+        rows.add(to, rows.remove(from));
+        selected = AiRuleList.selectionAfterMove(selected, from, to);
+        inherit = false;
+        error = "";
     }
 
-    private void move(int from, int to) {
-        if (from < 0 || to < 0 || to >= rows.size() || from == to) return;
-        rows.add(to, rows.remove(from));
-        selected = to;
-        markEdited();
+    private void removeRule(int index) {
+        rows.remove(index);
+        if (selected == index) { selected = -1; picking = false; }
+        else if (selected > index) selected--;
+        inherit = false;
+        error = "";
+        renderDraft();
     }
 
     private void edited() {
@@ -336,13 +318,28 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
     }
 
     private void loadEngagement(Settings snapshot) {
-        distanceMode = snapshot.engageRange().isPresent() ? DistanceMode.CUSTOM : DistanceMode.DEFAULT;
-        distance = Float.toString(snapshot.engageRange().orElse(defaultDistance));
-        var fire = snapshot.fireAllocation().orElse(defaultFire);
-        fireMode = snapshot.fireAllocation().isEmpty() ? FireMode.DEFAULT
-                : fire.isCyclic() ? FireMode.CYCLIC : FireMode.CONTINUOUS;
+        distance = snapshot.engageRange().map(value -> Float.toString(value)).orElse("");
+        retargetTicks = snapshot.retargetIntervalTicks().map(Object::toString).orElse("");
+        loadFire(snapshot.fireAllocation());
+    }
+
+    private void loadFire(Optional<FireAllocationAttr> override) {
+        var fire = override.filter(FireAllocationAttr::isCyclic).orElse(defaultFire);
+        fireOverride = override.map(FireMode::of).orElse(null);
         burst = Integer.toString(fire.isCyclic() ? fire.burstTicks() : 20);
         pause = Integer.toString(fire.isCyclic() ? fire.burstPauseTicks() : 20);
+    }
+
+    private void resetButton(String id, String label, Runnable reset) {
+        var button = element(id);
+        button.setTextContent(text("restore"));
+        button.setAttribute("aria-label", text(label) + " · " + text("restore"));
+        onAction(button, reset);
+    }
+
+    private void scoresEdited() {
+        error = "";
+        renderFooter();
     }
 
     private void engagementEdited() {
@@ -358,15 +355,18 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
 
     private static int readTicks(String value) {
         try { return Integer.parseInt(value.strip()); }
-        catch (NumberFormatException ignored) { return -1; }
+        catch (NumberFormatException ignored) { return 0; }
     }
 
     private String engagementError() {
-        if (distanceMode == DistanceMode.CUSTOM && !Settings.validDistance(readDistance(), scanRange)) {
+        if (!distance.isBlank() && !Settings.validDistance(readDistance(), scanRange)) {
             return text("distance_error", scanRange);
         }
-        if (fireMode == FireMode.CYCLIC && (!validTicks(readTicks(burst)) || !validTicks(readTicks(pause)))) {
+        if (fireOverride == FireMode.CYCLIC && (!validTicks(readTicks(burst)) || !validTicks(readTicks(pause)))) {
             return text("time_error", FireAllocationAttr.MAX_TICKS);
+        }
+        if (!retargetTicks.isBlank() && !Settings.validRetarget(readTicks(retargetTicks))) {
+            return text("time_error", DecideAttr.MAX_RETARGET_INTERVAL_TICKS);
         }
         return "";
     }
@@ -381,21 +381,25 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
         boolean ready = defaults != null;
         show("strategy_fields", ready);
         if (!ready) return;
-        value("distance_mode", distanceMode.name());
-        value("fire_mode", fireMode.name());
+        var fire = fireOverride == null ? FireMode.of(defaultFire) : fireOverride;
+        int retarget = retargetTicks.isBlank() ? defaultRetarget : readTicks(retargetTicks);
+        attribute("distance_input", "placeholder", Float.toString(defaultDistance));
+        attribute("retarget_input", "placeholder", Integer.toString(defaultRetarget));
         value("distance_input", distance);
         value("burst_input", burst);
         value("pause_input", pause);
-        show("distance_input", distanceMode == DistanceMode.CUSTOM);
-        show("burst_fields", fireMode == FireMode.CYCLIC);
-        show("distance_default", distanceMode == DistanceMode.DEFAULT);
-        show("fire_default", fireMode == FireMode.DEFAULT);
+        value("retarget_input", retargetTicks);
+        show("burst_fields", fire == FireMode.CYCLIC);
+        attribute("continuous", "aria-pressed", Boolean.toString(fire == FireMode.CONTINUOUS));
+        attribute("cyclic", "aria-pressed", Boolean.toString(fire == FireMode.CYCLIC));
+        attribute("retarget_off", "aria-pressed", Boolean.toString(retarget == DecideAttr.NO_RETARGET));
         write("scan_range", text("scan_range", scanRange));
-        write("distance_default", text("distance_value", defaultDistance));
-        write("fire_default", defaultFire.isCyclic()
-                ? text("fire_value", defaultFire.burstTicks(), defaultFire.burstPauseTicks()) : text("continuous"));
         write("strategy_error", engagementError());
-        for (String id : List.of("distance_mode", "fire_mode", "distance_input", "burst_input", "pause_input")) disabled(id, waiting);
+        disabled("distance_reset", waiting || distance.isBlank());
+        disabled("retarget_reset", waiting || retargetTicks.isBlank());
+        disabled("fire_reset", waiting || fireOverride == null);
+        for (String id : List.of("continuous", "cyclic", "distance_input", "burst_input", "pause_input",
+                "retarget_off", "retarget_input")) disabled(id, waiting);
     }
 
     /**
@@ -445,7 +449,7 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
      */
     private void submit() {
         if (waiting || switching || defaults == null || rows.stream().anyMatch(row -> row.selector == null)
-                || !engagementError().isEmpty()) return;
+                || !engagementError().isEmpty() || !scores.valid()) return;
         Settings snapshot = draft();
         if (!snapshot.rules().fitsEditLimits()) { error = "invalid"; renderDraft(); return; }
         waiting = true;
@@ -457,25 +461,27 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
     private Settings draft() {
         var rules = inherit ? AiOrient.EMPTY : new AiOrient(Optional.of(rows.stream()
                 .map(row -> new TargetRelationRule(row.relation, row.selector)).toList()));
-        return new Settings(rules, distanceMode == DistanceMode.CUSTOM ? Optional.of(readDistance()) : Optional.empty(),
-                switch (fireMode) {
-                    case DEFAULT -> Optional.empty();
-                    case CONTINUOUS -> Optional.of(FireAllocationAttr.DEFAULT);
-                    case CYCLIC -> Optional.of(new FireAllocationAttr(readTicks(burst), readTicks(pause)));
-                });
+        var fire = switch (fireOverride) {
+            case null -> Optional.<FireAllocationAttr>empty();
+            case CONTINUOUS -> Optional.of(FireAllocationAttr.DEFAULT);
+            case CYCLIC -> Optional.of(new FireAllocationAttr(readTicks(burst), readTicks(pause)));
+        };
+        return new Settings(rules, distance.isBlank() ? Optional.empty() : Optional.of(readDistance()),
+                fire, scores.override(), retargetTicks.isBlank() ? Optional.empty() : Optional.of(readTicks(retargetTicks)));
     }
 
     private void renderDraft() {
-        var list = ruleList;
-        ruleDrag = null;
-        ruleButtons.clear();
-        double scroll = list.getScrollTop();
-        list.setInnerHTML("");
+        scores.setWaiting(waiting);
+        relationRows.begin(document, ruleList);
         for (int i = 0; i < rows.size(); i++) {
             int index = i;
             var row = rows.get(i);
-            var button = node(list, "button", i == selected ? "rule-row selected" : "rule-row", "");
-            ruleButtons.add(button);
+            var entry = relationRows.add(index, rows.size(), selected == index, waiting, "relation-summary", () -> {
+                selected = selected == index ? -1 : index;
+                picking = false;
+                renderDraft();
+            }, this::removeRule);
+            var button = entry.summary();
             node(button, "span", "order", number(i));
             if (row.selector == null) {
                 node(button, "span", "condition", text("choose_object"));
@@ -491,28 +497,8 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
                 }
             }
             node(button, "span", "relation rule-relation " + relationId(row.relation), relation(row.relation));
-            button.addEventListener("mousedown", event -> {
-                if (event instanceof MouseEvent mouse && mouse.button == GLFW.GLFW_MOUSE_BUTTON_LEFT
-                        && !waiting && !isDraggingRule() && ruleButtons.size() > 1) {
-                    ruleDrag = new RuleDrag(index, mouse, ruleList.getBoundingClientRect().top, ruleList.getScrollTop());
-                }
-            });
-            // AUI also sends moves and releases directly to the pressed row outside its hitbox.
-            button.addEventListener("mousemove", event -> {
-                if (event instanceof MouseEvent mouse) dragRule(index, mouse);
-            });
-            button.addEventListener("mouseup", event -> {
-                if (event instanceof MouseEvent mouse && mouse.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) releaseRule(index, mouse);
-            });
-            button.addEventListener("click", event -> {
-                if (waiting || isDraggingRule() || index >= ruleButtons.size() || ruleButtons.get(index) != button) return;
-                selected = index;
-                picking = false;
-                renderDraft();
-            });
+            if (selected == index) renderInspector(entry.card(), row);
         }
-        list.setScrollTop(scroll);
-        renderInspector();
         renderStrategy();
         renderFooter();
     }
@@ -520,7 +506,7 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
     private void renderFooter() {
         boolean ready = defaults != null;
         boolean missing = rows.stream().anyMatch(row -> row.selector == null);
-        boolean validEngagement = ready && engagementError().isEmpty();
+        boolean validEngagement = ready && engagementError().isEmpty() && scores.valid();
         boolean changed = ready && (missing || !validEngagement || !draft().equals(menu.initialOverride()));
         boolean noTable = ready && inherit && defaults.isEmpty();
         element("empty").setTextContent(text(!ready ? "loading" : noTable ? "legacy" : "empty"));
@@ -530,156 +516,28 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
                 : missing ? text("missing") : changed ? text("pending") : "");
         disabled("add", !ready || waiting || rows.size() >= AiOrient.MAX_EDIT_ROWS);
         disabled("clear", !ready || waiting || (!inherit && rows.isEmpty()));
-        disabled("restore", !ready || waiting || inherit && distanceMode == DistanceMode.DEFAULT && fireMode == FireMode.DEFAULT);
+        disabled("rules_reset", !ready || waiting || inherit);
+        disabled("restore_all", !ready || waiting || inherit && distance.isBlank() && fireOverride == null
+                && retargetTicks.isBlank() && scores.inherited());
         disabled("apply", !changed || waiting || switching || missing || !validEngagement || (!inherit && rows.size() > AiOrient.MAX_EDIT_ROWS));
     }
 
     private boolean isDraggingRule() {
-        return ruleDrag != null && ruleDrag.layout != null;
+        return relationRows.isDragging() || scores.isDragging();
     }
 
-    private void dragRule(int index, MouseEvent mouse) {
-        var drag = ruleDrag;
-        if (drag == null || drag.source != index || drag.released) return;
-        drag.x = mouse.clientX;
-        drag.y = mouse.clientY;
-        if (drag.layout == null) {
-            if (Math.abs(drag.y - drag.startY) < DRAG_THRESHOLD) return;
-            // Cache untransformed slots in scroll-content coordinates; moving rows must not move the hit thresholds.
-            double origin = ruleList.getBoundingClientRect().top - ruleList.getScrollTop();
-            drag.layout = new AiRuleDragLayout(ruleButtons.stream().map(button -> {
-                var rect = button.getBoundingClientRect();
-                return new AiRuleDragLayout.Slot(rect.top - origin, rect.bottom - origin);
-            }).toList(), index);
-            drag.shifts = new AiRuleDragLayout.OffsetMotion[ruleButtons.size()];
-            Tooltip.hide(document);
-            setRuleClass(index, "dragging");
-        }
-        previewRule(drag, ruleList.getBoundingClientRect(), System.nanoTime());
-        mouse.preventDefault();
-    }
-
-    private void releaseRule(int index, MouseEvent mouse) {
-        var drag = ruleDrag;
-        if (drag == null || drag.source != index || drag.released) return;
-        if (drag.layout == null) {
-            ruleDrag = null;
-            return;
-        }
-        drag.x = mouse.clientX;
-        drag.y = mouse.clientY;
-        var viewport = ruleList.getBoundingClientRect();
-        long now = System.nanoTime();
-        previewRule(drag, viewport, now);
-        int destination = inRuleList(drag, viewport) ? drag.destination : index;
-        shiftRules(drag, destination, false, now);
-        drag.shifts[index] = new AiRuleDragLayout.OffsetMotion(drag.offset, drag.layout.offsetFor(index, destination), now);
-        drag.released = true;
-        move(index, destination);
-        mouse.preventDefault();
-    }
-
-    private void updateRuleDrag() {
-        var drag = ruleDrag;
-        if (drag == null) return;
-        long now = System.nanoTime();
-        if (drag.released) {
-            if (drag.shifts[drag.source].finished(now)) renderDraft();
-            else animateRuleShifts(drag, now);
-            return;
-        }
-        long window = minecraft.getWindow().getWindow();
-        if (GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) == GLFW.GLFW_FALSE
-                || GLFW.glfwGetMouseButton(window, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_RELEASE) {
-            if (drag.layout == null) ruleDrag = null;
-            else renderDraft();
-            return;
-        }
-        if (drag.layout == null) return;
-        var viewport = ruleList.getBoundingClientRect();
-        if (drag.lastFrame != 0 && inRuleList(drag, viewport)) {
-            double edge = Math.min(16, viewport.height / 3);
-            double distance = Math.max(viewport.top + edge - drag.y, 0) - Math.max(drag.y - (viewport.bottom - edge), 0);
-            if (edge > 0 && distance != 0) {
-                double elapsed = Math.min(0.05, (now - drag.lastFrame) / 1e9);
-                double maxScroll = Math.max(0, ruleList.scrollHeight - ruleList.getClientHeight());
-                double next = ruleList.getTargetScrollTop() - 240 * elapsed * distance / edge;
-                ruleList.setScrollTop(Math.clamp(next, 0, maxScroll));
-            }
-        }
-        drag.lastFrame = now;
-        previewRule(drag, viewport, now);
-        animateRuleShifts(drag, now);
-    }
-
-    private static boolean inRuleList(RuleDrag drag, Element.DOMRect viewport) {
-        return drag.x >= viewport.left && drag.x < viewport.right && drag.y >= viewport.top && drag.y < viewport.bottom;
-    }
-
-    private void previewRule(RuleDrag drag, Element.DOMRect viewport, long now) {
-        double offset = drag.y - viewport.top + ruleList.getScrollTop() - drag.startInList;
-        if (offset != drag.offset) {
-            translateRule(drag.source, offset);
-            drag.offset = offset;
-        }
-        int destination = drag.layout.destination(drag.offset);
-        if (destination != drag.destination) shiftRules(drag, destination, true, now);
-    }
-
-    private void shiftRules(RuleDrag drag, int destination, boolean showLine, long now) {
-        int previous = drag.destination;
-        if (previous != drag.source) setRuleClass(previous, "");
-        if (showLine && destination != drag.source) {
-            setRuleClass(destination, destination < drag.source ? "drop-before" : "drop-after");
-        }
-        drag.destination = destination;
-        if (previous == destination) return;
-
-        int first = Math.min(drag.source, Math.min(previous, destination));
-        int last = Math.max(drag.source, Math.max(previous, destination));
-        for (int i = first; i <= last; i++) {
-            if (i == drag.source) continue;
-            double oldTarget = drag.layout.offsetFor(i, previous);
-            double newTarget = drag.layout.offsetFor(i, destination);
-            if (oldTarget == newTarget) continue;
-            var motion = drag.shifts[i];
-            drag.shifts[i] = new AiRuleDragLayout.OffsetMotion(motion == null ? oldTarget : motion.at(now), newTarget, now);
-        }
-    }
-
-    private void animateRuleShifts(RuleDrag drag, long now) {
-        // AUI can read a new inline transform before establishing the CSS transition's start value.
-        for (int i = 0; i < drag.shifts.length; i++) {
-            var motion = drag.shifts[i];
-            if (motion == null) continue;
-            translateRule(i, motion.at(now));
-            if (motion.finished(now)) drag.shifts[i] = null;
-        }
-    }
-
-    private void setRuleClass(int index, String extra) {
-        String classes = index == selected ? "rule-row selected" : "rule-row";
-        ruleButtons.get(index).setAttribute("class", extra.isEmpty() ? classes : classes + " " + extra);
-    }
-
-    private void translateRule(int index, double offset) {
-        double pixels = Math.round(offset * 100) / 100.0;
-        ruleButtons.get(index).setInlineStyleProperty("transform", "translateY(" + pixels + "px)");
-    }
-
-    private void renderInspector() {
-        show("inspector", selected >= 0 && selected < rows.size());
-        if (selected < 0 || selected >= rows.size()) return;
-        var row = rows.get(selected);
+    private void renderInspector(Element parent, Row row) {
+        node(parent, "div", "inspector", "").setInnerHTML(inspectorMarkup);
+        bindInspector();
         element("inspector_title").setTextContent(picking ? text("choose", type(row.type)) : text("row", number(selected)));
-        show("row_actions", !picking);
         show("back", picking);
         show("editor", !picking);
         show("picker", picking);
-        if (picking) { renderChoices(); return; }
-        disabled("up", waiting || selected == 0);
-        disabled("down", waiting || selected == rows.size() - 1);
-        disabled("remove", waiting);
+        if (picking) {
+            element("search").setPlaceholder(text(row.type == Selector.Type.ENTITY_TYPE_TAG ? "tag_search" : "search"));
+            renderChoices();
+            return;
+        }
         disabled("choose", waiting);
         element("type_label").setTextContent(text("type"));
         element("relation_label").setTextContent(text("relation"));
@@ -692,6 +550,33 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
         describe(element("value"), row.selector);
     }
 
+    private void bindInspector() {
+        action("choose", this::openPicker);
+        action("back", () -> { picking = false; renderDraft(); });
+        var typeSelect = element("type");
+        fillSelect(typeSelect, Selector.Type.values(), BasicAiRelationsScreen::type);
+        typeSelect.addEventListener("change", event -> {
+            if (waiting || isDraggingRule() || selected < 0) return;
+            var row = rows.get(selected);
+            var value = Selector.Type.valueOf(typeSelect.getValue());
+            if (value != row.type) {
+                rows.set(selected, new Row(value, row.relation, value == Selector.Type.ANY ? new AnySelector() : null));
+                edited();
+            }
+        });
+        var relationSelect = element("relation_select");
+        fillSelect(relationSelect, TargetRelation.values(), BasicAiRelationsScreen::relation);
+        relationSelect.addEventListener("change", event -> {
+            if (waiting || isDraggingRule() || selected < 0) return;
+            var row = rows.get(selected);
+            var value = TargetRelation.valueOf(relationSelect.getValue());
+            if (value != row.relation) { rows.set(selected, new Row(row.type, value, row.selector)); edited(); }
+        });
+        var search = element("search");
+        search.setValue(query);
+        search.addEventListener("input", event -> { query = search.getValue(); renderChoices(); });
+    }
+
     private <T extends Enum<T>> void fillSelect(Element field, T[] values, java.util.function.Function<T, String> label) {
         field.setInnerHTML("");
         for (T value : values) node(field, "option", "", label.apply(value)).setAttribute("value", value.name());
@@ -699,7 +584,14 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
 
     private void openPicker() {
         var row = rows.get(selected);
-        choices = switch (row.type) {
+        choices = choicesFor(row.type);
+        query = "";
+        picking = true;
+        renderDraft();
+    }
+
+    private List<Choice> choicesFor(Selector.Type type) {
+        List<Choice> options = switch (type) {
             case ENTITY_TYPE -> BuiltInRegistries.ENTITY_TYPE.entrySet().stream().map(entry -> new Choice(
                     new EntityTypeSelector(entry.getKey().location()), entry.getValue().getDescription().getString(), "")).toList();
             case ENTITY_TYPE_TAG -> minecraft.level.registryAccess().registryOrThrow(Registries.ENTITY_TYPE).getTagNames()
@@ -709,12 +601,7 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
             case HOSTILITY -> java.util.Arrays.stream(Hostility.values()).map(value -> choice(new HostilitySelector(value))).toList();
             case ANY -> List.of();
         };
-        choices = choices.stream().sorted(Comparator.comparing(Choice::label).thenComparing(Choice::tagId)).toList();
-        query = "";
-        element("search").setValue(query);
-        element("search").setPlaceholder(text(row.type == Selector.Type.ENTITY_TYPE_TAG ? "tag_search" : "search"));
-        picking = true;
-        renderDraft();
+        return options.stream().sorted(Comparator.comparing(Choice::label).thenComparing(Choice::tagId)).toList();
     }
 
     private void renderChoices() {
@@ -724,7 +611,7 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
         String term = query.strip().toLowerCase(Locale.ROOT);
         int count = 0;
         for (var choice : choices) {
-            if (!choice.label.toLowerCase(Locale.ROOT).contains(term) && !choice.tagId.contains(term)) continue;
+            if (!choice.matches(term)) continue;
             var button = node(list, "button", "candidate", "");
             label(button, choice);
             button.addEventListener("click", event -> {
@@ -805,14 +692,18 @@ public final class BasicAiRelationsScreen extends ApricityScreen implements Menu
         var node = document.createElement(tag);
         if (!classes.isEmpty()) node.setAttribute("class", classes);
         if (!content.isEmpty()) node.setTextContent(content);
-        parent.append(node);
-        return node;
+        // Keep the registered element that AUI actually attaches to the document.
+        return parent.appendChild(node);
     }
-    private static String text(String key, Object... args) {
-        return MMLanguageRegistry.valueOf("GUI_AI_RELATIONS_" + key.replace('.', '_').toUpperCase(Locale.ROOT)).component(args).getString();
+    static String text(String key, Object... args) {
+        var entry = MMLanguageRegistry.valueOf("GUI_AI_RELATIONS_" + key.replace('.', '_').toUpperCase(Locale.ROOT));
+        if (!entry.content.containsKey(MMLanguageRegistry.Locale.en_us)) {
+            return Component.translatableWithFallback(entry.tag, entry.content.get(MMLanguageRegistry.Locale.zh_cn), args).getString();
+        }
+        return entry.component(args).getString();
     }
-    private static String number(int index) { return String.format(Locale.ROOT, "%02d", index + 1); }
-    private static String type(Selector.Type type) { return text("type." + type.name().toLowerCase(Locale.ROOT)); }
+    static String number(int index) { return String.format(Locale.ROOT, "%02d", index + 1); }
+    static String type(Selector.Type type) { return text("type." + type.name().toLowerCase(Locale.ROOT)); }
     private static String relationId(TargetRelation relation) { return relation.name().toLowerCase(Locale.ROOT); }
     private static String relation(TargetRelation relation) { return text("relation." + relationId(relation)); }
 }

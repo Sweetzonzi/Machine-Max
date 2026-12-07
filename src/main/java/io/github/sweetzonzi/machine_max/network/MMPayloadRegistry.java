@@ -113,7 +113,7 @@ public class MMPayloadRegistry {
         final PayloadRegistrar misc = event.registrar("misc:5.0.0");
         final PayloadRegistrar pda = event.registrar("pda:1.0.0");
         // 菜单快照和上行编辑由 JSON 字节数组换成 AiOrient 的 StreamCodec。
-        final PayloadRegistrar ai = event.registrar("ai_relations:3.0.0");
+        final PayloadRegistrar ai = event.registrar("ai_relations:4.0.0");
         ai.playToServer(AiRelationsEditPayload.TYPE, AiRelationsEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(AiRelationsEditPayload::handle));
         ai.playToClient(AiRelationsEditPayload.Ack.TYPE, AiRelationsEditPayload.Ack.STREAM_CODEC,

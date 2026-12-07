@@ -191,7 +191,7 @@ public record TargetRelationRule(TargetRelation relation, Selector selector) {
          * @return 该类型的编解码器
          */
         @SuppressWarnings("unchecked")
-        private static MapCodec<Selector> codecFor(Type type) {
+        static MapCodec<Selector> codecFor(Type type) {
             MapCodec<? extends Selector> codec = switch (type) {
                 case TEAM -> TEAM_CODEC;
                 case ENTITY_TYPE -> ENTITY_TYPE_CODEC;
@@ -317,6 +317,15 @@ public record TargetRelationRule(TargetRelation relation, Selector selector) {
 
         Hostility(String key) {
             this.key = key;
+        }
+
+        /**
+         * {@code value} 字段的 JSON 取值。
+         *
+         * @return {@code enemy} / {@code neutral} / {@code passive}
+         */
+        public String key() {
+            return key;
         }
 
         /** {@code value} 字段的编解码器：只接受三个小写取值。 */

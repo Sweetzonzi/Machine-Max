@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
@@ -14,15 +15,21 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.B
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.DecideAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.FireAllocationAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetRelationRule;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetScoreRule;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetScoreTable;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetRelation;
 import io.github.sweetzonzi.machine_max.common.menu.BasicAiRelationsMenu;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -48,20 +55,24 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * basic_ai 子系统：在本端主线程按扫描距离选择最近的可见活物，并向声明过的输出频道持续投递瞄准点与开火请求。
+ * basic_ai 子系统：在本端主线程按扫描距离发现活物，按型号定义的目标评分表在候选里择优，并向声明过的输出频道
+ * 持续投递瞄准点与开火请求。
  * <p>
- * 它是 AI 类型里最简的一档：只有探测（{@code observe}）、交战条件（{@code decide.engage_range}）
- * 与火力分配（{@code decide.fire_allocation}），不含提前量、火控解算、驾驶与协同。一台 AI 是什么角色由
- * 内容侧的实例名与 {@code aim_outputs} 接线表达，类型本身不带角色键；同一份型号接上瞄准输出就是炮手，
- * 将来接上驾驶输出（{@code move_outputs}）就是驾驶员。
+ * 它是 AI 类型里最简的一档：只有探测（{@code observe}）、交战条件与重选策略（{@code decide}）、
+ * 目标评分表（{@code decide.target_scores}）与火力分配（{@code decide.fire_allocation}），不含提前量、
+ * 火控解算、驾驶与协同。一台 AI 是什么角色由内容侧的实例名与 {@code aim_outputs} 接线表达，类型本身不带
+ * 角色键；同一份型号接上瞄准输出就是炮手，将来接上驾驶输出（{@code move_outputs}）就是驾驶员。
  * <p>
  * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。只有判为敌对的可见活物
  * 才能被选中和保持。关系判别优先读实例覆盖，再读型号定义的目标关系表：没有表时一律按敌对（旧 PvE 判别），有表时按书写
  * 顺序逐条匹配，未命中按未知处理。玩家目标在两种情形下都还要再过一道游戏模式门禁：创造模式玩家只有
  * 运行期调试开关打开时才按敌对处理，开关关闭时一律收敛为中立；旁观者始终不进入候选。
  * <p>
- * 目标按扫描半径发现并保持，进到交战距离以内才请求开火。门外仍然跟瞄，并按扫描间隔寻找可交战目标；
- * 有门内目标才切换，没有就继续跟瞄，不会因为跨过交战距离就丢目标。门内的有效目标不因出现更近的目标而切换。
+ * 关系表决定能不能选，重选策略决定何时比较候选，评分表决定同一候选档内先选谁。目标按扫描半径发现并保持，
+ * 进到交战距离以内才请求开火。门外仍然跟瞄，并按扫描间隔寻找可交战目标；找到门内可见候选就换，
+ * 不拿它与门外当前目标比总分，找不到就继续跟瞄、不请求开火。重选间隔为正时另有周期复评：到期重新比较门内
+ * 与门外候选（门内优先），保留同一目标时点射相位不重置。单纯出了交战距离不算失效；死亡、移除、超出扫描
+ * 半径、视线被挡或关系改变算失效，当 tick 清锁定并在完整扫描范围立即重获。
  * <p>
  * 瞄准点每 tick 都投递，扳机位按生效的射击节奏取值（见 {@link #advanceBurst()}）：停火段炮塔也继续跟随瞄准点，
  * 因此两轮之间的间歇不是"松手不管"，而是让机构在下一轮起手前收敛到目标上。
@@ -75,6 +86,8 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     private static final String TAG_RELATIONS_OVERRIDE = "target_relations_override";
     private static final String TAG_ENGAGE_RANGE_OVERRIDE = "engage_range_override";
     private static final String TAG_FIRE_ALLOCATION_OVERRIDE = "fire_allocation_override";
+    private static final String TAG_TARGET_SCORES_OVERRIDE = "target_scores_override";
+    private static final String TAG_RETARGET_INTERVAL_OVERRIDE = "retarget_interval_ticks_override";
     private static volatile boolean creativePlayersAreHostile;
 
     private final BasicAiSubsystemAttr aiAttr;
@@ -86,29 +99,113 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     @Nullable
     private EntityTarget currentTarget;
     private int ticksUntilScan;
+    /**
+     * 距离下一次周期复评的游戏 tick 数；仅在重选间隔为正时有意义，获得或保留目标时重新计时。
+     */
+    private int retargetCountdown;
     private boolean hasPublishedControls;
     /**
      * 当前点射周期内已经走过的游戏 tick 数，每次重新取得目标时归零。
      */
     private int burstElapsedTicks;
 
+    /** 一个已算过分的候选：瞄准点、距离与总分各只取一次，排序不反复读取实体。 */
+    private record ScoredCandidate(EntityTarget target, Vec3 aimPoint, double distanceSq, double score) {
+    }
+
     /**
      * 菜单提交、存档和同步共用的覆盖值。缺项各自取内容包默认。
      */
-    public record Settings(AiOrient rules, Optional<Float> engageRange, Optional<FireAllocationAttr> fireAllocation) {
+    public record Settings(AiOrient rules, Optional<Float> engageRange, Optional<FireAllocationAttr> fireAllocation,
+                           Optional<TargetScoreTable> targetScores, Optional<Integer> retargetIntervalTicks) {
+        public Settings(AiOrient rules, Optional<Float> engageRange, Optional<FireAllocationAttr> fireAllocation) {
+            this(rules, engageRange, fireAllocation, Optional.empty(), Optional.empty());
+        }
+
         public static final Settings INHERIT = new Settings(AiOrient.EMPTY, Optional.empty(), Optional.empty());
+        private static final Codec<Integer> RETARGET_CODEC = Codec.INT.validate(ticks -> validRetarget(ticks)
+                ? com.mojang.serialization.DataResult.success(ticks)
+                : com.mojang.serialization.DataResult.error(() -> TAG_RETARGET_INTERVAL_OVERRIDE + " must be -1 or 1..1200"));
         public static final Codec<Settings> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 AiOrient.CODEC.optionalFieldOf(TAG_RELATIONS_OVERRIDE, AiOrient.EMPTY).forGetter(Settings::rules),
                 DecideAttr.ENGAGE_RANGE_CODEC.optionalFieldOf(TAG_ENGAGE_RANGE_OVERRIDE).forGetter(Settings::engageRange),
-                FireAllocationAttr.CODEC.optionalFieldOf(TAG_FIRE_ALLOCATION_OVERRIDE).forGetter(Settings::fireAllocation)
+                FireAllocationAttr.CODEC.optionalFieldOf(TAG_FIRE_ALLOCATION_OVERRIDE).forGetter(Settings::fireAllocation),
+                TargetScoreTable.CODEC.optionalFieldOf(TAG_TARGET_SCORES_OVERRIDE).forGetter(Settings::targetScores),
+                RETARGET_CODEC.optionalFieldOf(TAG_RETARGET_INTERVAL_OVERRIDE).forGetter(Settings::retargetIntervalTicks)
         ).apply(instance, Settings::new));
+
+        private static final StreamCodec<ByteBuf, TargetScoreTable> SCORE_NBT = ByteBufCodecs.fromCodec(
+                TargetScoreTable.CODEC, () -> NbtAccounter.create(512 * 1024));
+        private static final StreamCodec<ByteBuf, byte[]> SCORE_FRAME =
+                ByteBufCodecs.byteArray(TargetScoreTable.MAX_TRANSPORT_BYTES);
+        private static final StreamCodec<ByteBuf, TargetScoreTable> SCORE_STREAM = SCORE_FRAME.map(bytes -> {
+            ByteBuf buffer = Unpooled.wrappedBuffer(bytes);
+            try {
+                var table = SCORE_NBT.decode(buffer);
+                if (buffer.isReadable()) throw new DecoderException("Trailing target score data");
+                return table;
+            } finally {
+                buffer.release();
+            }
+        }, Settings::scoreBytes);
         public static final StreamCodec<ByteBuf, Settings> STREAM_CODEC = StreamCodec.composite(
                 AiOrient.STREAM_CODEC, Settings::rules,
                 ByteBufCodecs.optional(ByteBufCodecs.FLOAT), Settings::engageRange,
                 ByteBufCodecs.optional(StreamCodec.composite(
                         ByteBufCodecs.VAR_INT, FireAllocationAttr::burstTicks,
                         ByteBufCodecs.VAR_INT, FireAllocationAttr::burstPauseTicks, FireAllocationAttr::new)),
-                Settings::fireAllocation, Settings::new);
+                Settings::fireAllocation,
+                ByteBufCodecs.optional(SCORE_STREAM), Settings::targetScores,
+                ByteBufCodecs.optional(ByteBufCodecs.VAR_INT), Settings::retargetIntervalTicks,
+                Settings::new);
+
+        private static byte[] scoreBytes(TargetScoreTable table) {
+            var buffer = Unpooled.buffer();
+            try {
+                SCORE_NBT.encode(buffer, table);
+                var bytes = new byte[buffer.readableBytes()];
+                buffer.readBytes(bytes);
+                return bytes;
+            } finally {
+                buffer.release();
+            }
+        }
+
+        public static boolean validRetarget(int ticks) {
+            return ticks == DecideAttr.NO_RETARGET || ticks > 0 && ticks <= DecideAttr.MAX_RETARGET_INTERVAL_TICKS;
+        }
+
+        public static boolean validScoreOverride(TargetScoreTable table) {
+            return table.fitsEditLimits() && scoreBytes(table).length <= TargetScoreTable.MAX_TRANSPORT_BYTES;
+        }
+
+        public boolean fitsTargeting() {
+            return retargetIntervalTicks.map(Settings::validRetarget).orElse(true)
+                    && targetScores.map(Settings::validScoreOverride).orElse(true);
+        }
+
+        /** 严格读取同步快照，或仅剔除存档里损坏的新覆盖。 */
+        public static Optional<Settings> decodeTag(CompoundTag tag, @Nullable java.util.function.Consumer<String> dropped) {
+            var score = tag.get(TAG_TARGET_SCORES_OVERRIDE);
+            var retarget = tag.get(TAG_RETARGET_INTERVAL_OVERRIDE);
+            boolean badScore = score != null && !TargetScoreTable.CODEC.parse(NbtOps.INSTANCE, score).result()
+                    .map(Settings::validScoreOverride).orElse(false);
+            boolean badRetarget = retarget != null && (!tag.contains(TAG_RETARGET_INTERVAL_OVERRIDE, Tag.TAG_INT)
+                    || !validRetarget(tag.getInt(TAG_RETARGET_INTERVAL_OVERRIDE)));
+            if (badScore || badRetarget) {
+                if (dropped == null) return Optional.empty();
+                tag = tag.copy();
+                if (badScore) {
+                    tag.remove(TAG_TARGET_SCORES_OVERRIDE);
+                    dropped.accept(TAG_TARGET_SCORES_OVERRIDE);
+                }
+                if (badRetarget) {
+                    tag.remove(TAG_RETARGET_INTERVAL_OVERRIDE);
+                    dropped.accept(TAG_RETARGET_INTERVAL_OVERRIDE);
+                }
+            }
+            return CODEC.parse(NbtOps.INSTANCE, tag).result().filter(value -> value.rules().fitsEditLimits());
+        }
 
         public static boolean validDistance(float value, float scanRange) {
             return Float.isFinite(value) && value > 0f && value <= scanRange;
@@ -167,6 +264,10 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     /**
      * 在本端主线程维持或重选目标，并向全部已声明的瞄准频道更新输入。
      * 服务端负责发布调试开关，客户端读取同步到的值。
+     * <p>
+     * 每个 tick 先复核当前目标；失效当 tick 清锁定、点射相位与计时，并在完整扫描范围内立即重获，没有替代者
+     * 时撤销本 AI 的信号。有效目标在交战门内直接保持，门外按扫描间隔寻找门内替代者；重选间隔为正时另有
+     * 一轮周期复评，它同时覆盖门内候选与门外候选。三条搜索路径共用同一套候选过滤、评分与按序视线检查。
      */
     @Override
     public void onTick() {
@@ -185,24 +286,40 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         double range = model.getScanRange();
         double engageRange = settings.engageRange().orElseGet(model::getEngageRange);
         double engageRangeSq = engageRange * engageRange;
+        int retargetInterval = retargetIntervalTicks();
+        int scanInterval = model.getScanIntervalTicks();
+
         if (currentTarget != null && !isEligible(level, currentTarget, origin, range)) {
             dropTarget();
         }
 
-        if (ticksUntilScan <= 0) {
-            if (currentTarget == null) {
-                currentTarget = findNearestTarget(level, origin, range);
-                ticksUntilScan = model.getScanIntervalTicks();
-            } else if (currentTarget.point(1).distanceToSqr(origin) > engageRangeSq) {
-                EntityTarget replacement = findNearestTarget(level, origin, engageRange);
-                if (replacement != null) {
-                    currentTarget = replacement;
-                    burstElapsedTicks = 0;
+        boolean periodicDue = retargetInterval > 0 && currentTarget != null && retargetCountdown <= 0;
+        if (currentTarget == null) {
+            if (ticksUntilScan <= 0) {
+                EntityTarget found = findTarget(level, origin, range, null, false, engageRangeSq);
+                if (found != null) {
+                    currentTarget = found;
+                    retargetCountdown = retargetInterval;
                 }
-                ticksUntilScan = model.getScanIntervalTicks();
+                ticksUntilScan = scanInterval;
             }
+        } else if (periodicDue) {
+            // 周期复评同时覆盖门内与门外候选，因此到期时不必再单独跑一次门外搜索。
+            adopt(findTarget(level, origin, range, currentTarget, true, engageRangeSq));
+            retargetCountdown = retargetInterval;
+            ticksUntilScan = scanInterval;
+        } else if (currentTarget.point(1).distanceToSqr(origin) > engageRangeSq && ticksUntilScan <= 0) {
+            // 门外替换不比较总分：只要门内存在可见候选就换，即使它比门外当前目标分数更低。
+            EntityTarget replacement = findTarget(level, origin, engageRange, null, false, engageRangeSq);
+            if (replacement != null) {
+                adopt(replacement);
+                retargetCountdown = retargetInterval;
+            }
+            ticksUntilScan = scanInterval;
         }
+
         if (ticksUntilScan > 0) ticksUntilScan--;
+        if (currentTarget != null && retargetCountdown > 0) retargetCountdown--;
 
         if (currentTarget == null) {
             clearPublishedControls();
@@ -271,31 +388,153 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在本端主线程查询扫描范围内最近的可见敌对活物。
+     * 在本端主线程按扫描范围挑选下一个目标。
      * <p>
-     * 候选先过与射线无关的廉价过滤并按瞄准点距离排序，再逐个检查方块遮挡和敌我关系。
-     * 活物数量远大于玩家，对每个候选都打一条射线会在农场、刷怪塔附近放大成明显开销。
+     * 候选先过 AABB、精确距离、活物过滤、敌对关系与创造模式门禁，再取分并排序，最后按序打方块视线，
+     * 首个可见者胜出。排序键是「档位 → 总分降序 → 瞄准点距离平方升序 → 实体 UUID 升序」：只有
+     * {@code tierByEngageRange} 为真（周期复评）时才分门内门外两档，其余路径只有一个档位。先排序后发射线，
+     * 而不是为整批候选先打完射线：被挡的门内候选因此不会阻止选到可见的门外目标，射线条数也只到首个可见者为止。
+     * <p>
+     * 评分表为空时总分恒为 0，排序退化成"最近优先"，这条快路径不读取任何评分用的速度或耐久数据。
      *
-     * @param level  本端世界，只能查询该世界当前已知的实体
+     * @param level 本端世界，只能查询该世界当前已知的实体
      * @param origin 扫描原点，世界坐标（格）
-     * @param range  大于零的扫描半径（格）
-     * @return 最近且视线通畅的敌对活物；没有合格候选时为 {@code null}
+     * @param range 大于零的扫描半径（格）
+     * @param keep 本 tick 已通过复核、需要一并参与的下一个目标；没有时为 {@code null}
+     * @param tierByEngageRange 是否先按交战门分档；只有正间隔的周期复评使用
+     * @param engageRangeSq 交战门的平方（格²），仅用于分档
+     * @return 排在最前且视线通畅的敌对活物；没有合格候选时为 {@code null}
      */
     @Nullable
-    private EntityTarget findNearestTarget(Level level, Vec3 origin, double range) {
+    private EntityTarget findTarget(Level level, Vec3 origin, double range, @Nullable EntityTarget keep,
+                                    boolean tierByEngageRange, double engageRangeSq) {
+        TargetScoreTable scores = targetScores();
+        boolean needsMotion = scores.needsMotion();
+        boolean needsMaxHealth = scores.needsMaxHealth();
+        Vec3 hostVelocity = needsMotion ? hostVelocity() : null;
         AABB searchBounds = new AABB(
                 origin.x - range, origin.y - range, origin.z - range,
                 origin.x + range, origin.y + range, origin.z + range);
         List<LivingEntity> candidates = new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class, searchBounds,
                 living -> isCandidate(level, living, origin, range)));
-        candidates.sort(Comparator
-                .comparingDouble((LivingEntity living) -> EntityTarget.of(living).point(1).distanceToSqr(origin))
-                .thenComparing(LivingEntity::getUUID));
+        if (keep != null && keep.entity() instanceof LivingEntity kept && !candidates.contains(kept)) {
+            candidates.add(kept);
+        }
+
+        List<ScoredCandidate> scored = new ArrayList<>(candidates.size());
         for (LivingEntity candidate : candidates) {
             EntityTarget target = EntityTarget.of(candidate);
-            if (isVisibleHostile(level, origin, target)) return target;
+            Vec3 aimPoint = target.point(1);
+            double distanceSq = aimPoint.distanceToSqr(origin);
+            if (distanceSq > range * range) continue;
+            if (relationTo(target) != TargetRelation.HOSTILE) continue;
+            // 观测按表的样本需求取：空表、常量表与距离表一次都不读速度或耐久。
+            double score = 0.0;
+            if (!scores.isEmpty()) {
+                Vec3 candidateVelocity = needsMotion ? targetVelocity(candidate) : null;
+                double maxHealth = needsMaxHealth ? maxHealthOf(candidate) : Double.NaN;
+                score = scores.score(candidate, TargetScoreRule.Sample.of(
+                        origin, aimPoint, hostVelocity, candidateVelocity, maxHealth));
+            }
+            scored.add(new ScoredCandidate(target, aimPoint, distanceSq, score));
+        }
+        scored.sort(Comparator
+                .comparingInt((ScoredCandidate candidate) ->
+                        tierByEngageRange && candidate.distanceSq() > engageRangeSq ? 1 : 0)
+                .thenComparing(Comparator.comparingDouble(ScoredCandidate::score).reversed())
+                .thenComparingDouble(ScoredCandidate::distanceSq)
+                .thenComparing(candidate -> candidate.target().entity().getUUID()));
+        for (ScoredCandidate candidate : scored) {
+            if (hasLineOfSight(level, origin, candidate.aimPoint())) return candidate.target();
         }
         return null;
+    }
+
+    /**
+     * 在本端主线程读取宿主装配体的速度快照，单位格/秒，不乘 20。
+     * <p>
+     * 载具读核心在主线程汇总的形心速度；其它装配体读宿主子零件的物理快照。两种情况都不直接读原生刚体，
+     * 也不给实体朝向当后备——没有样本时评分表里依赖运动的项按无贡献处理。
+     *
+     * @return 宿主速度；没有可用样本或数值非有限时为 {@code null}
+     */
+    @Nullable
+    private Vec3 hostVelocity() {
+        if (getOwner().getSubsystemController().getAssembly() instanceof VehicleCore core) {
+            return TargetScoreRule.Sample.finite(core.getVelocity());
+        }
+        return TargetScoreRule.Sample.finite(SparkMathKt.toVec3(getSubPart().getLinearVelocity()));
+    }
+
+    /**
+     * 在本端主线程读取候选的速度快照，单位格/秒。
+     * <p>
+     * 载具目标读代理绑定的载具核心速度，不读代理的 {@code deltaMovement}，也不乘 20；未绑定核心的代理
+     * 没有可用样本。普通活物读原版已知移动量再乘 20（原版单位是格/游戏 tick）。远程玩家样本是近似值，
+     * 只作为评分输入，不影响伤害归属。
+     *
+     * @param candidate 候选活物
+     * @return 候选速度；载具未绑定核心或数值非有限时为 {@code null}
+     */
+    @Nullable
+    private static Vec3 targetVelocity(LivingEntity candidate) {
+        if (candidate instanceof MMVehicleEntity actor) {
+            VehicleCore core = actor.getVehicleCore();
+            return core == null ? null : TargetScoreRule.Sample.finite(core.getVelocity());
+        }
+        return TargetScoreRule.Sample.finite(candidate.getKnownMovement().scale(20.0));
+    }
+
+    /**
+     * 在本端主线程读取候选的耐久上限。
+     * <p>
+     * 普通活物取最大生命，载具取整车耐久上限；这样代理原版属性范围不会影响评分读数。没有样本时返回
+     * {@link Double#NaN}，不能当作读数 {@code 0} 去命中 {@code min: 0}。
+     *
+     * @param candidate 候选活物
+     * @return 耐久上限；载具未绑定核心时为 {@link Double#NaN}
+     */
+    private static double maxHealthOf(LivingEntity candidate) {
+        if (candidate instanceof MMVehicleEntity actor) {
+            VehicleCore core = actor.getVehicleCore();
+            return core == null ? Double.NaN : core.getMaxHp();
+        }
+        return candidate.getMaxHealth();
+    }
+
+    /**
+     * 在本端主线程采纳一次搜索结论，只在实体身份改变时重置点射相位。
+     * <p>
+     * 目标接口由 Mixin 直接接入原版实体，同一个实体取到的永远是同一个 {@link EntityTarget} 实例，因此
+     * 「同一实体再次入选」只比较实体身份，不重置点射相位。
+     *
+     * @param found 搜索结论；{@code null} 表示保留当前目标
+     */
+    private void adopt(@Nullable EntityTarget found) {
+        if (found == null) return;
+        if (currentTarget != null && currentTarget.entity() == found.entity()) return;
+        currentTarget = found;
+        burstElapsedTicks = 0;
+    }
+
+    /**
+     * 主线程读取参与评分的规则表。
+     * <p>
+     * 型号是唯一的来源：实例覆盖不含评分表，因此这里直接读静态型号；选敌与计时都经这一个入口。
+     *
+     * @return 不可变评分表；空表表示只按距离择近
+     */
+    public TargetScoreTable targetScores() {
+        return settings.targetScores().orElseGet(this::getDefaultTargetScores);
+    }
+
+    /**
+     * 主线程读取周期复评间隔。
+     *
+     * @return {@link DecideAttr#NO_RETARGET} 表示不做周期复评；否则为 1 至 1200 的游戏 tick 数
+     */
+    public int retargetIntervalTicks() {
+        return settings.retargetIntervalTicks().orElseGet(this::getDefaultRetargetIntervalTicks);
     }
 
     /**
@@ -402,6 +641,14 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         return aiAttr.getStaticAttribute().getFireAllocation();
     }
 
+    public TargetScoreTable getDefaultTargetScores() {
+        return aiAttr.getStaticAttribute().getTargetScores();
+    }
+
+    public int getDefaultRetargetIntervalTicks() {
+        return aiAttr.getStaticAttribute().getRetargetIntervalTicks();
+    }
+
     /**
      * 服务端主线程原子替换实例覆盖并发布同步；等值提交不打断已有目标。
      *
@@ -418,10 +665,15 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         var relations = getEffectiveTargetRelations();
         float distance = settings.engageRange().orElseGet(this::getDefaultEngageRange);
         var fire = effectiveFireAllocation();
+        int interval = retargetIntervalTicks();
         settings = override;
         if (!relations.equals(getEffectiveTargetRelations())
                 || distance != settings.engageRange().orElseGet(this::getDefaultEngageRange)
-                || !fire.equals(effectiveFireAllocation())) resetTargeting();
+                || !fire.equals(effectiveFireAllocation())) {
+            resetTargeting();
+        } else if (interval != retargetIntervalTicks()) {
+            retargetCountdown = Math.max(0, retargetIntervalTicks());
+        }
     }
 
     private FireAllocationAttr effectiveFireAllocation() {
@@ -437,14 +689,19 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     @Override
     public void loadData(CompoundTag data) {
         super.loadData(data);
-        settings = decodeSettings(data).orElse(Settings.INHERIT);
+        var loaded = Settings.decodeTag(data, key -> MachineMax.LOGGER.warn(
+                "子零件 {} 的 AI {} 配置覆盖 {} 无法读取，本项采用内容包默认", getSubPart().getId(), getName(), key));
+        if (loaded.isEmpty()) logInvalidSettings();
+        settings = loaded.orElse(Settings.INHERIT);
         if (settings.engageRange().filter(range -> !Settings.validDistance(range, getScanRange())).isPresent()) {
             MachineMax.LOGGER.warn("子零件 {} 的 AI {} 交战距离覆盖超出探测上限 {}，本项采用内容包默认",
                     getSubPart().getId(), getName(), getScanRange());
-            settings = new Settings(settings.rules(), Optional.empty(), settings.fireAllocation());
+            settings = new Settings(settings.rules(), Optional.empty(), settings.fireAllocation(),
+                    settings.targetScores(), settings.retargetIntervalTicks());
         }
         if (!settings.fitsEngagement(getScanRange())) {
-            settings = new Settings(settings.rules(), settings.engageRange(), Optional.empty());
+            settings = new Settings(settings.rules(), settings.engageRange(), Optional.empty(),
+                    settings.targetScores(), settings.retargetIntervalTicks());
         }
         getSynchedData().set(DATA_SETTINGS, encodeSettings(settings));
     }
@@ -461,6 +718,8 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         data.remove(TAG_RELATIONS_OVERRIDE);
         data.remove(TAG_ENGAGE_RANGE_OVERRIDE);
         data.remove(TAG_FIRE_ALLOCATION_OVERRIDE);
+        data.remove(TAG_TARGET_SCORES_OVERRIDE);
+        data.remove(TAG_RETARGET_INTERVAL_OVERRIDE);
         return data.merge(encodeSettings(settings));
     }
 
@@ -473,8 +732,9 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
         if (key.equals(DATA_SETTINGS) && getLevel().isClientSide()) {
-            decodeSettings(getSynchedData().get(DATA_SETTINGS)).filter(value -> value.fitsEngagement(getScanRange()))
-                    .ifPresent(this::replaceSettings);
+            var decoded = Settings.decodeTag(getSynchedData().get(DATA_SETTINGS), null)
+                    .filter(value -> value.fitsEngagement(getScanRange()));
+            decoded.ifPresentOrElse(this::replaceSettings, this::logInvalidSettings);
         }
     }
 
@@ -482,11 +742,8 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         return (CompoundTag) Settings.CODEC.encodeStart(NbtOps.INSTANCE, override).getOrThrow();
     }
 
-    private Optional<Settings> decodeSettings(CompoundTag tag) {
-        var decoded = Settings.CODEC.parse(NbtOps.INSTANCE, tag);
-        decoded.error().ifPresent(error -> MachineMax.LOGGER.warn("子零件 {} 的 AI {} 配置覆盖无法读取：{}",
-                getSubPart().getId(), getName(), error.message()));
-        return decoded.result().filter(value -> value.rules().fitsEditLimits());
+    private void logInvalidSettings() {
+        MachineMax.LOGGER.warn("子零件 {} 的 AI {} 配置覆盖无法读取", getSubPart().getId(), getName());
     }
 
     /**
@@ -572,7 +829,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在主线程放弃当前目标、归零点射相位并解除扫描节流。
+     * 在主线程放弃当前目标、归零点射相位、复位周期复评计时并解除扫描节流。
      * <p>
      * 点射相位必须随目标一起归零：新目标从第一轮连打开始，而不是继承上一个目标打到一半的相位。
      * 失效时把扫描计时清零，让本 tick 就能重扫；一直找不到目标时才由扫描间隔节流。
@@ -581,6 +838,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         currentTarget = null;
         burstElapsedTicks = 0;
         ticksUntilScan = 0;
+        retargetCountdown = 0;
     }
 
     /**

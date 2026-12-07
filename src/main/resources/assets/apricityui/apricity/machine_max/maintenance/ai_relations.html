@@ -11,15 +11,22 @@
         <button id="locate" style="display:none"></button>
         <machinemax-vehicle-model id="locator" class="locator" style="display:none"></machinemax-vehicle-model>
       </aside>
-      <div class="configuration">
+      <div id="configuration" class="configuration">
+      <section aria-labelledby="rules_heading">
       <div class="rules">
-        <div id="rules_heading" class="section-title"></div>
-        <div class="columns">
-          <span class="order" id="order"></span>
-          <span class="condition" id="condition"></span>
-          <span class="relation" id="relation"></span>
+        <div class="section-title list-heading">
+          <span id="rules_heading"></span>
+          <button id="rules_reset" class="strategy-reset"></button>
         </div>
-        <div id="rows" class="rows"></div>
+        <div class="columns rule-columns">
+          <div class="rule-summary relation-summary">
+            <span class="order" id="order"></span>
+            <span class="condition" id="condition"></span>
+            <span class="relation" id="relation"></span>
+          </div>
+          <span id="relation_actions_col" class="rule-actions actions-heading"></span>
+        </div>
+        <div id="rows"></div>
         <div id="empty" class="notice"></div>
         <div class="rule-tools">
           <span id="first_match" class="match-summary"></span>
@@ -29,15 +36,10 @@
           </div>
         </div>
       </div>
-      <div id="inspector" class="inspector">
+      <div id="inspector_template" style="display:none">
         <div class="inspect-heading">
           <span id="inspector_title" class="inspect-title"></span>
           <button id="back" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7 M19 12H5"/></svg></button>
-          <div id="row_actions" class="row-actions">
-            <button id="up" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7 M12 19V5"/></svg></button>
-            <button id="down" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14 M19 12l-7 7-7-7"/></svg></button>
-            <button id="remove" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2 M10 11v6 M14 11v6"/></svg></button>
-          </div>
         </div>
         <div id="editor">
           <div id="type_label" class="field-label"></div>
@@ -55,26 +57,71 @@
           <div id="candidate_count" class="notice"></div>
         </div>
       </div>
-      <div class="strategy">
+      </section>
+      <section class="strategy" aria-labelledby="strategy">
         <div id="strategy" class="section-title"></div>
         <div id="strategy_fields" style="display:none">
           <div id="distance_label" class="field-label"></div>
-          <div id="scan_range" class="readout"></div>
-          <select id="distance_mode" aria-labelledby="distance_label"></select>
-          <div id="distance_default" class="readout"></div>
-          <input id="distance_input" type="text" autocomplete="off" aria-labelledby="distance_label">
-          <div id="fire_label" class="field-label"></div>
-          <select id="fire_mode" aria-labelledby="fire_label"></select>
-          <div id="fire_default" class="readout"></div>
-          <div id="burst_fields">
-            <div id="burst_label" class="field-label"></div>
-            <input id="burst_input" type="text" autocomplete="off" aria-labelledby="burst_label">
-            <div id="pause_label" class="field-label"></div>
-            <input id="pause_input" type="text" autocomplete="off" aria-labelledby="pause_label">
+          <div class="strategy-line">
+            <input id="distance_input" type="text" autocomplete="off" aria-labelledby="distance_label">
+            <button id="distance_reset" class="strategy-reset"></button>
           </div>
-          <div id="strategy_error" class="notice"></div>
+          <div id="scan_range" class="strategy-limit"></div>
+          <div id="retarget_label" class="field-label"></div>
+          <div class="strategy-line">
+            <input id="retarget_input" type="text" autocomplete="off" aria-labelledby="retarget_label">
+            <button id="retarget_off" class="strategy-choice" aria-pressed="false"></button>
+            <button id="retarget_reset" class="strategy-reset"></button>
+          </div>
+          <div id="fire_label" class="field-label"></div>
+          <div class="strategy-line" role="group" aria-labelledby="fire_label">
+            <div class="strategy-modes">
+              <button id="continuous" class="strategy-choice" aria-pressed="false"></button>
+              <button id="cyclic" class="strategy-choice" aria-pressed="false"></button>
+            </div>
+            <button id="fire_reset" class="strategy-reset"></button>
+          </div>
+          <div id="burst_fields" class="burst-fields" style="display:none">
+            <div class="burst-field">
+              <div id="burst_label" class="field-label"></div>
+              <input id="burst_input" type="text" autocomplete="off" aria-labelledby="burst_label">
+            </div>
+            <div class="burst-field">
+              <div id="pause_label" class="field-label"></div>
+              <input id="pause_input" type="text" autocomplete="off" aria-labelledby="pause_label">
+            </div>
+          </div>
+          <div id="strategy_error" class="notice" role="status"></div>
+          <div id="score_section" style="display:none">
+            <div id="score_heading" class="field-label"></div>
+            <div class="strategy-line" role="group" aria-labelledby="score_heading">
+              <div class="strategy-modes">
+                <button id="score_nearest" class="strategy-choice" aria-pressed="false"></button>
+                <button id="score_custom" class="strategy-choice" aria-pressed="false"></button>
+              </div>
+              <button id="score_reset" class="strategy-reset"></button>
+            </div>
+            <div id="score_custom_panel" style="display:none">
+              <div class="columns rule-columns score-columns">
+                <div class="rule-summary score-rule">
+                  <span id="score_order_col" class="order"></span>
+                  <span id="score_type_col" class="score-kind"></span>
+                  <span id="score_condition_col" class="condition"></span>
+                  <span id="score_effect_col" class="score-effect"></span>
+                </div>
+                <span id="score_actions_col" class="rule-actions actions-heading"></span>
+              </div>
+              <div id="score_rules"></div>
+              <div class="rule-tools">
+                <div class="rule-buttons">
+                  <button id="score_clear" class="rule-clear"></button>
+                  <button id="score_add" class="tool"><svg class="icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14 M12 5v14"/></svg></button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
       </div>
     </div>
     <footer class="footer">
@@ -87,11 +134,9 @@
         </div>
       </div>
       <div class="footer-actions">
-        <button id="restore"></button>
-        <div class="confirm-actions">
-          <button id="cancel"></button>
-          <button id="apply" class="apply"></button>
-        </div>
+        <button id="restore_all"></button>
+        <button id="cancel"></button>
+        <button id="apply" class="apply"></button>
       </div>
     </footer>
   </div>
