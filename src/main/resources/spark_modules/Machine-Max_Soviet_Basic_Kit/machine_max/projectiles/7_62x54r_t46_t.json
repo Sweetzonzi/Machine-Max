@@ -22,7 +22,7 @@
     "impulse": 1.0
   },
   "visual": {
-    "tracer_color": [60, 255, 80],
+    "tracer_color": [255, 60, 60],
     "tracer_alpha": 255,
     "tracer_light_intensity": 3.0,
     "muzzle_flash": { "intensity": 9.9 }

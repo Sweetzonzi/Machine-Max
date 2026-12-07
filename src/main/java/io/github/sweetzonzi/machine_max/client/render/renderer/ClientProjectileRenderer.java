@@ -23,9 +23,7 @@ import org.joml.Vector3f;
  * <p>
  * 在 {@link RenderLevelStageEvent.Stage#AFTER_TRANSLUCENT_BLOCKS} 阶段绘制射弹运动方向线段。
  * 起点位置与拖尾方向都取自 {@link DestroyableObject#getWorldPositionMatrix}（平移 lerp + 旋转
- * slerp）：投射物的姿态由 {@code ProjectileManager} 写成速度方向，因此方向与位置同源、同
- * {@code partialTick}，制导弹大幅改向时不会逐 tick 跳变。拖尾长度另取 SoA 当前速率乘
- * {@code tracer_length}，速率不做插值。
+ * slerp）。曳光线沿插值后的朝向向后延伸，以已呈现的飞行距离限制长度，直至达到 {@code tracer_length} 米。
  * 颜色和透明度取自 JSON 配置的 {@code tracer_color / tracer_alpha}。
  */
 public class ClientProjectileRenderer extends VisualEffectRenderer {
@@ -62,12 +60,12 @@ public class ClientProjectileRenderer extends VisualEffectRenderer {
         Vector3f tmpDir = new Vector3f();
 
         for (int i = 0; i < pm.count; i++) {
-            // 不检查 alive：已死的条目由 ProjectileManager.deadRetained 在数组里多留一次清理扫描，
-            // 这一帧要把它画出来，否则"出膛即命中销毁"的投射物完全没有曳光
+            // 保留 tick 的死条目也参与插值，最后一个右端样本是命中点。
             ProjectileType type = pm.getProjectileTypeByIndex(i);
             Vec3i tracerColor = type.getTracerColor();
             int tracerAlpha = type.getTracerAlpha();
-            if (tracerAlpha <= 0) continue;
+            float length = (float) type.getTracerLength();
+            if (tracerAlpha <= 0 || length <= 0f) continue;
 
             // 通过 ProjectileManager 便捷方法获取投射物对象并使用插值位姿
             DestroyableObject obj = pm.getProjectile(pm.objId[i]);
@@ -75,6 +73,14 @@ public class ClientProjectileRenderer extends VisualEffectRenderer {
 
             Matrix4f worldMatrix = obj.getWorldPositionMatrix(partialTick);
             worldMatrix.getTranslation(tmpPos);
+
+            // 活跃样对在右端计时；终止样对没有做外推，飞行计时停在左端。
+            float priorSeconds = pm.deadRetained[i] ? pm.burnTime[i]
+                    : Math.max(0f, pm.burnTime[i] - ProjectileManager.CLIENT_TICK_SECONDS);
+            var left = obj.oldTransform.getTranslation();
+            length = visibleLength(length, priorSeconds,
+                    pm.velX[i], pm.velY[i], pm.velZ[i], tmpPos.x - left.x, tmpPos.y - left.y, tmpPos.z - left.z);
+            if (length <= 0f) continue;
 
             // 颜色/透明度：加法混合下 alpha 控制发光强度
             float r = tracerColor.getX() / 255f;
@@ -87,21 +93,13 @@ public class ClientProjectileRenderer extends VisualEffectRenderer {
                 a *= pm.lifetime[i] / 20f;
             }
 
-            // 按投射物类型配置获取线宽和拖尾长度
             var buffer = bufferSource.getBuffer(MMRenderTypes.tracerLine(type.getTracerWidth()));
 
-            // 拖尾方向：取帧间插值后的姿态（局部前向 -Z），与起点位置同源、同 partialTick
-            worldMatrix.transformDirection(tmpDir.set(0f, 0f, -1f));
-
-            // 拖尾长度：速率仍取 SoA 当前值，不做插值。助推段速率逐 tick 变化会让线长轻微
-            // 跳动，这是"方向平滑优先"下明确接受的取舍
-            float speed = (float) Math.sqrt(
-                    pm.velX[i] * pm.velX[i] + pm.velY[i] * pm.velY[i] + pm.velZ[i] * pm.velZ[i]);
-            float length = speed * (float) type.getTracerLength();
-
-            float endX = tmpPos.x + tmpDir.x * length;
-            float endY = tmpPos.y + tmpDir.y * length;
-            float endZ = tmpPos.z + tmpDir.z * length;
+            // 局部前向是 -Z，故沿 +Z 取拖尾端点；位移只乘本帧的旋转，不叠加平移。
+            worldMatrix.transformDirection(tmpDir.set(0f, 0f, length));
+            float endX = tmpPos.x + tmpDir.x;
+            float endY = tmpPos.y + tmpDir.y;
+            float endZ = tmpPos.z + tmpDir.z;
 
             buffer.addVertex(poseStack.last().pose(), tmpPos.x, tmpPos.y, tmpPos.z)
                     .setColor(r, g, b, a);
@@ -110,5 +108,28 @@ public class ClientProjectileRenderer extends VisualEffectRenderer {
         }
 
         poseStack.popPose();
+    }
+
+    /**
+     * 用当前样对已播过的位移加上更早的估算距离，限制本帧的曳光长度。
+     * 首对样本的左端就是出膛点，没有更早的距离；即使用尚未积分过的命中样本作为右端也成立。
+     *
+     * <p><b>调用线程：</b>客户端渲染线程；纯计算。</p>
+     * @param maxLength 配置的最大线长（米，非负）
+     * @param priorSeconds 左端样本之前的飞行时长（秒，非负）
+     * @param vx 当前速度 X（米/秒）
+     * @param vy 当前速度 Y（米/秒）
+     * @param vz 当前速度 Z（米/秒）
+     * @param dx 本帧相对左端样本的位移 X（米）
+     * @param dy 本帧相对左端样本的位移 Y（米）
+     * @param dz 本帧相对左端样本的位移 Z（米）
+     * @return 非负线长（米），至多为配置值
+     */
+    static float visibleLength(float maxLength, float priorSeconds, float vx, float vy, float vz,
+                               float dx, float dy, float dz) {
+        float priorDistance = priorSeconds > 0f
+                ? priorSeconds * (float) Math.sqrt(vx * vx + vy * vy + vz * vz) : 0f;
+        if (priorDistance >= maxLength) return maxLength;
+        return Math.min(maxLength, priorDistance + (float) Math.sqrt(dx * dx + dy * dy + dz * dz));
     }
 }

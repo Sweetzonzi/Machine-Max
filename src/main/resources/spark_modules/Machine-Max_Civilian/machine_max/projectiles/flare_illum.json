@@ -24,7 +24,6 @@
     "tracer_color": [255, 190, 90],
     "tracer_alpha": 200,
     "tracer_width": 3.0,
-    "tracer_length": 0.06,
     "tracer_light_enabled": true,
     "tracer_light_radius": 40.0,
     "tracer_light_intensity": 1524,

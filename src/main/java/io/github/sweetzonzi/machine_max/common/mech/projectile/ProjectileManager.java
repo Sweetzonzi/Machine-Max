@@ -101,6 +101,9 @@ public class ProjectileManager {
      */
     private final DensityFunction densityFunction;
 
+    /** 客户端每游戏 tick 的外推时长（秒），与位姿插值区间对应。 */
+    public static final float CLIENT_TICK_SECONDS = 0.05f;
+
     // ========== SoA 数组：投射物运动状态 ==========
     public float[] posX, posY, posZ;    // 世界坐标 (JME)
     public float[] velX, velY, velZ;    // 速度 (m/s)
@@ -110,11 +113,10 @@ public class ProjectileManager {
     public boolean[] alive;             // 活跃标志
     public boolean[] skipExtrapolate;    // 命中帧暂停客户端外推（跳弹/穿透后保持位置在命中点）
     /**
-     * 死条目渲染保留标记（仅客户端写入、仅 {@link #clientExtrapolate()} 的清理扫描读写）。
+     * 死条目渲染保留标记（仅客户端主线程使用，由 {@link #clientExtrapolate()} 的清理扫描置位）。
      * <p>
-     * 客户端把已死的条目在数组里多留一次清理扫描，让 {@link ClientProjectileRenderer}
-     * 有机会画出这一发的命中闪光——渲染器遍历 SoA 时不检查 {@link #alive}，
-     * 正是为了渲染"创建即命中销毁"的投射物。
+     * 首次扫描保留死条目，该 tick 的 Post 把命中点发布为插值右端，下一次扫描才摘除。
+     * {@link ClientProjectileRenderer} 因此能用一整个呈现 tick 重放最后一段飞行。
      * <p>
      * 保留时长不能由 {@link #lifetime} 推导：{@link #tickAndPreTick()} 与
      * {@link #clientExtrapolate()} 都先跳过非活跃条目，死条目的寿命因此恒定不变。
@@ -769,21 +771,24 @@ public class ProjectileManager {
     }
 
     /**
-     * 单趟遍历：postTick + SoA 回写 SynchedEntityData。
+     * 单趟遍历：推进存活投射物的生命周期，发布 SoA 位置和速度姿态供帧间插值。
+     * <p>客户端死条目只在保留 tick 发布位姿，不调用对象的生命周期回调。
      * <p>
      * 将原本两趟独立的遍历（forEachPostTick + syncAllToSyncedData）合并为一趟，
-     * 减少对 SoA 数组和 HashMap 的重复访问。
+     * 减少对 SoA 数组和 HashMap 的重复访问。<b>调用线程：</b>两端主线程的 Level Tick Post。
      */
     private void postTickAndSync() {
         Map<Integer, DestroyableObject> objMap = ObjectManager.levelDestroyableObjects.get(level);
         if (objMap == null) return;
 
+        boolean client = level.isClientSide();
         for (int i = 0; i < count; i++) {
-            if (!alive[i]) continue;
+            boolean flying = alive[i];
+            if (!flying && !(client && deadRetained[i])) continue;
             DestroyableObject obj = objMap.get(objId[i]);
             if (obj == null) continue;
 
-            obj.postTick();
+            if (flying) obj.postTick();
 
             obj.setPosition(new Vector3f(posX[i], posY[i], posZ[i]));
             obj.oldTransform = obj.getTransform();
@@ -1347,7 +1352,7 @@ public class ProjectileManager {
      * <p>
      * 开头的清理扫描是客户端摘除死条目的唯一入口（服务端在
      * {@link #updateProjectiles} 顶部无条件清扫）：死条目先由
-     * {@link #deadRetained} 保留一次扫描供渲染器画命中闪光，下一次扫描连对象一起释放。
+     * {@link #deadRetained} 保留一次扫描供 Post 发布最后一段位姿，下一次扫描连对象一起释放。
      * <p>
      * <b>调用线程：</b>主线程（由 {@link #preTick()} 调用）。
      */
@@ -1357,7 +1362,7 @@ public class ProjectileManager {
         for (int i = count - 1; i >= 0; i--) {
             if (alive[i]) continue;
 
-            // 死条目保留一次扫描：本 tick 渲染器仍会画出它（静止在命中点的曳光）
+            // 给 Post 发布的终止样对留出一个呈现 tick。
             if (!deadRetained[i]) {
                 deadRetained[i] = true;
                 continue;
@@ -1378,7 +1383,7 @@ public class ProjectileManager {
 
         // 5 子步 = 服务端 100Hz / 主线程 20tps，每子步 0.01s
         final int SUBSTEPS = 5;
-        final float dt = 0.05f / SUBSTEPS;
+        final float dt = CLIENT_TICK_SECONDS / SUBSTEPS;
 
         for (int sub = 0; sub < SUBSTEPS; sub++) {
             for (int i = 0; i < count; i++) {

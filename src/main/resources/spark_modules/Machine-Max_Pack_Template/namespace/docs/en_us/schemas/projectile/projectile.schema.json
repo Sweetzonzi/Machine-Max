@@ -219,6 +219,14 @@
     },
     "visual": {
       "type": "object",
+      "properties": {
+        "tracer_length": {
+          "type": "number",
+          "minimum": 0,
+          "default": 2,
+          "description": "Maximum tracer line length in meters, drawn behind the projectile. The line starts at zero and grows with the displayed travel distance up to this limit. Set to 0 to hide the line without changing tracer lighting or particles."
+        }
+      },
       "additionalProperties": true,
       "description": "Visual properties — tracer (tracer_color / tracer_alpha / tracer_width / tracer_length / tracer_light_*), muzzle flash (muzzle_flash), fire particles (fire_particles, once at the muzzle), trail particles (trail_particles, following the projectile in flight), projectile model and texture (model / texture). The whole block may be omitted and falls back to built-in defaults. See ProjectileType.VisualProperties Codec for field details."
     },

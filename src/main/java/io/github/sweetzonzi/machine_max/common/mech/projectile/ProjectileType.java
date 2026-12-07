@@ -424,7 +424,7 @@ public abstract class ProjectileType {
          */
         double tracerWidth,
         /**
-         * 拖尾长度乘子（无量纲）。实际拖尾长度 = 当前速度 × 此值（米）。默认 0.05。
+         * 向弹丸后方延伸的最大曳光线长度（米），默认 2。出膛时由零开始增长；设为 0 只隐藏线段。
          */
         double tracerLength,
         /**
@@ -577,7 +577,7 @@ public abstract class ProjectileType {
         /** 完整默认视觉属性 */
         public static final VisualProperties DEFAULT = new VisualProperties(
             new Vec3i(255, 255, 255), 200,
-            2.0, 0.02,
+            2.0, 2.0,
             3.0,
             DERIVE_LIGHT_RADIUS,
             Optional.empty(),
@@ -598,7 +598,7 @@ public abstract class ProjectileType {
                 .forGetter(VisualProperties::tracerAlpha),
             Codec.DOUBLE.optionalFieldOf("tracer_width", DEFAULT.tracerWidth)
                 .forGetter(VisualProperties::tracerWidth),
-            Codec.DOUBLE.optionalFieldOf("tracer_length", DEFAULT.tracerLength)
+            Codec.doubleRange(0.0, Float.MAX_VALUE).optionalFieldOf("tracer_length", DEFAULT.tracerLength)
                 .forGetter(VisualProperties::tracerLength),
             Codec.DOUBLE.optionalFieldOf("tracer_light_intensity", DEFAULT.tracerLightIntensity)
                 .forGetter(VisualProperties::tracerLightIntensity),

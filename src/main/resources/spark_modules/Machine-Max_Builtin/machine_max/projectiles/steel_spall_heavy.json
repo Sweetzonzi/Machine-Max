@@ -19,7 +19,6 @@
     "tracer_color": [255, 150, 40],
     "tracer_alpha": 225,
     "tracer_width": 2.4,
-    "tracer_length": 0.03,
     "tracer_light_enabled": false
   }
 }

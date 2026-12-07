@@ -22,9 +22,8 @@
     "impulse": 1.0
   },
   "visual": {
-    "tracer_color": [255, 220, 90],
-    "tracer_alpha": 220,
-    "tracer_light_intensity": 3.0,
+    "tracer_alpha": 0,
+    "tracer_light_enabled": false,
     "muzzle_flash": { "intensity": 9.9 }
   },
   "sounds": {

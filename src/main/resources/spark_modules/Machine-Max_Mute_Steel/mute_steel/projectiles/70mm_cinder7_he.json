@@ -60,7 +60,6 @@
   "visual": {
     "tracer_color": [255, 150, 60],
     "tracer_alpha": 255,
-    "tracer_length": 0.8,
     "tracer_light_intensity": 6.0,
     "muzzle_flash": { "intensity": 90.0, "glow": 5.0 },
     "fire_particles": ["machine_max:rocket_launch_flash", "machine_max:rocket_launch_smoke"],

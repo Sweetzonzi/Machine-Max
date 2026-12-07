@@ -219,6 +219,14 @@
     },
     "visual": {
       "type": "object",
+      "properties": {
+        "tracer_length": {
+          "type": "number",
+          "minimum": 0,
+          "default": 2,
+          "description": "从弹丸位置向后绘制的最大曳光线长度（米）。线段从零长随呈现的飞行距离增长，最多达到配置值。设为 0 时隐藏线段，不影响曳光光照和粒子。"
+        }
+      },
       "additionalProperties": true,
       "description": "视觉属性 — 曳光（tracer_color / tracer_alpha / tracer_width / tracer_length / tracer_light_*）、枪口火光（muzzle_flash）、开火粒子（fire_particles，跟随枪口一次）、尾迹粒子（trail_particles，飞行段跟随弹体）、弹体模型与贴图（model / texture）。整块可省略，缺省使用内置默认值。字段细节见 ProjectileType.VisualProperties 的 Codec。"
     },
