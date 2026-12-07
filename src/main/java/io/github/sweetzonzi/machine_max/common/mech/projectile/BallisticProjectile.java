@@ -7,6 +7,7 @@ import cn.solarmoon.spark_core.animation.model.ModelIndex;
 import cn.solarmoon.spark_core.api.ParticleEffects;
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
+import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.util.PPhase;
@@ -776,7 +777,8 @@ public class BallisticProjectile extends DestroyableObject
     public void onRicochet(BFHurtTarget target, BFDamageContext ctx) {
         Vec3 normalMc = ctx.hitNormal();
         Vector3f normal = new Vector3f((float) normalMc.x, (float) normalMc.y, (float) normalMc.z);
-        setPendingHitResult(AfterHitResult.ricochet(RICOCHET_SPEED_RETENTION, getVelocity(), normal));
+        setPendingHitResult(AfterHitResult.ricochet(RICOCHET_SPEED_RETENTION,
+                PhysicsHelperKt.toBVector3f(ctx.hitVelocity()), normal));
     }
 
     @Override
@@ -825,15 +827,17 @@ public class BallisticProjectile extends DestroyableObject
     public void onNormalEntityHit(Entity entity, BFDamageContext ctx,
                              float baseDamage, boolean success) {
         float effectiveRha = computeEntityEffectiveRha(entity);
-        float pen = calculateCurrentPenetration();
+        float speed = (float) ctx.hitVelocity().length();
+        float pen = penetrationAtSpeed(speed);
         if (pen <= effectiveRha * 0.15f) {
             setPendingHitResult(AfterHitResult.DESTROYED);
         } else {
-            float newSpeed = speedAfterPenetration(getSpeed(), pen, effectiveRha, getPenetrationVelocityCoefficient());
+            float newSpeed = speedAfterPenetration(speed, pen, effectiveRha, getPenetrationVelocityCoefficient());
             if (newSpeed <= 0) {
                 setPendingHitResult(AfterHitResult.DESTROYED);
             } else {
-                setPendingHitResult(AfterHitResult.passThrough(newSpeed / Math.max(getSpeed(), 0.001f), getVelocity()));
+                setPendingHitResult(AfterHitResult.passThrough(newSpeed / Math.max(speed, 0.001f),
+                        PhysicsHelperKt.toBVector3f(ctx.hitVelocity())));
             }
         }
     }
@@ -894,7 +898,7 @@ public class BallisticProjectile extends DestroyableObject
     @Override
     public void beforeNormalEntityHit(Entity entity, BFDamageContext ctx, float baseDamage) {
         float impactSpeed = (float) ctx.hitVelocity().length();
-        float pen = calculateCurrentPenetration();
+        float pen = penetrationAtSpeed(impactSpeed);
         float effectiveRha = computeEntityEffectiveRha(entity);
         if (pen > effectiveRha) {
             ctx.extensions().set(BFDamageExtensions.IMPULSE,
@@ -917,19 +921,16 @@ public class BallisticProjectile extends DestroyableObject
      * @param level               维度
      * @param blockPos            命中方块坐标
      * @param blockState          方块状态（调用方预先获取）
-     * @param currentPenetration  当前速度下的穿深（mm RHA）
-     * @param currentSpeed        当前速度（m/s）
-     * @param hitPoint            命中点世界坐标（MC Vec3）
-     * @param hitNormal           命中面法线（指向投射物）
+     * @param hitVelocity         本次命中前的 SoA 速度（m/s）
      * @return AfterHitResult — passThrough(速率保留率) / DESTROYED
      */
     public AfterHitResult onTerrainHit(
-        Level level, BlockPos blockPos, BlockState blockState,
-        float currentPenetration, float currentSpeed,
-        Vec3 hitPoint, Vec3 hitNormal
+        Level level, BlockPos blockPos, BlockState blockState, Vector3f hitVelocity
     ) {
         // 获取方块等效护甲（mm RHA）
         float blockArmor = ArmorUtil.getBlockArmor(level, blockState, blockPos);
+        float currentSpeed = hitVelocity.length();
+        float currentPenetration = penetrationAtSpeed(currentSpeed);
 
         if (currentPenetration > blockArmor) {
             // 穿透：计算穿透后速度
@@ -941,7 +942,7 @@ public class BallisticProjectile extends DestroyableObject
             // 方块破坏判定（服务端）
             if (!level.isClientSide() && MMServerConfig.projectileDestroyBlocks()
                     && getProjectileType().getBlockDamageFactor() > 0) {
-                float damage = calculateCurrentDamage();
+                float damage = damageAtSpeed(currentSpeed);
                 float blockDurability = DamageUtil.getMaxBlockDurability(
                         EmptyBlockGetter.INSTANCE, blockState, BlockPos.ZERO);
                 if (blockDurability > 0 && getProjectileType().getBlockDamageFactor() * damage > blockDurability) {
@@ -952,7 +953,7 @@ public class BallisticProjectile extends DestroyableObject
             // 有战斗部 → 视作无穿透，命中即停止（起爆由 ProjectileManager 入队）
             if (hasWarheads()) return AfterHitResult.DESTROYED;
 
-            return AfterHitResult.passThrough(velocityRetention, getVelocity());
+            return AfterHitResult.passThrough(velocityRetention, hitVelocity);
         }
 
         // 无法穿透 → 销毁
@@ -965,31 +966,25 @@ public class BallisticProjectile extends DestroyableObject
      * 调用方负责在调用前过滤掉 {@code MMVehicleEntity} 和 {@code MMProjectileEntity}
      * （它们是实体身份代理，不应重复触发物理命中）。
      *
-     * @param level               维度
      * @param target              命中目标（SubPart 或其他 BFHurtTarget）
-     * @param currentPenetration  当前穿深（mm RHA）
-     * @param currentDamage       当前伤害
+     * @param hitVel              本次命中前的 SoA 速度（m/s）
      * @param hitPoint            命中点世界坐标
      * @param hitNormal           命中面法线
      * @param hitBox              命中的碰撞箱（SubPart 命中时有值，否则 null）
      * @return AfterHitResult — passThrough / DESTROYED / ricochet
      */
     public AfterHitResult onPartHit(
-        Level level, BFHurtTarget target,
-        float currentPenetration, float currentDamage,
-        Vec3 hitPoint, Vec3 hitNormal,
+        BFHurtTarget target, Vec3 hitVel, Vec3 hitPoint, Vec3 hitNormal,
         @Nullable io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox hitBox
     ) {
         BFDamageExtensions exts = getProjectileType().getBaseExtensions();
-        Vector3f vel = getVelocity();
-        Vec3 hitVel = new Vec3(vel.x, vel.y, vel.z);
 
         if (hitBox != null) {
             exts.set(MMDamageExtensions.HIT_BOX, hitBox);
             exts.set(MMDamageExtensions.HIT_PHYSICAL_THICKNESS, hitBox.getAttr().getThickness());
         }
 
-        BFDamageContext ctx = buildHurtContext(getLevel(), currentDamage,
+        BFDamageContext ctx = buildHurtContext(getLevel(), damageAtSpeed((float) hitVel.length()),
                 hitVel, hitPoint, hitNormal, exts);
         dealDamage(target, ctx);
         // 有战斗部 → 视作无穿透，动能判定完成后停止（起爆由 ProjectileManager 入队）
@@ -1011,21 +1006,16 @@ public class BallisticProjectile extends DestroyableObject
      *
      * @param level               维度
      * @param entity              命中实体
-     * @param currentPenetration  当前穿深（mm RHA）
-     * @param currentDamage       当前伤害
+     * @param hitVel              本次命中前的 SoA 速度（m/s），异步结算也使用此值
      * @param hitPoint            命中点世界坐标
      * @param hitNormal           命中面法线
      * @return AfterHitResult — 同步路径返回即时结果；异步路径返回 null，结果由回调链写入 pendingHitResult
      */
     @Nullable
     public AfterHitResult onEntityHit(
-        Level level, Entity entity,
-        float currentPenetration, float currentDamage,
-        Vec3 hitPoint, Vec3 hitNormal
+        Level level, Entity entity, Vec3 hitVel, Vec3 hitPoint, Vec3 hitNormal
     ) {
-        // 一次 JME→MC 转换，delta 通过缩放得到
-        Vector3f velJme = getVelocity();
-        Vec3 hitVel = new Vec3(velJme.x, velJme.y, velJme.z);
+        float currentDamage = damageAtSpeed((float) hitVel.length());
 
         // 协议实体先决议实际命中目标
         if (BFDamageApi.isProtocolAware(entity)) {
@@ -1049,7 +1039,6 @@ public class BallisticProjectile extends DestroyableObject
 
         // 异步管线：捕获当前弹道参数，提交主线程构造上下文并执行伤害
         setHitPending(true);
-        float capturedDmg = calculateCurrentDamage();
         SparkLevel.submitImmediateTask(level, PPhase.POST,
                 () -> {
                     if (entity instanceof LivingEntity livingEntity)
@@ -1057,7 +1046,7 @@ public class BallisticProjectile extends DestroyableObject
 
                     BFDamageExtensions exts = getProjectileType().getBaseExtensions();
                     exts.set(MMDamageExtensions.HIT_PHYSICAL_THICKNESS, entity.getBbWidth() * 1000f);
-                    BFDamageContext ctx = buildHurtContext(level, capturedDmg,
+                    BFDamageContext ctx = buildHurtContext(level, currentDamage,
                             hitVel, hitPoint, hitNormal, exts);
                     dealDamage(entity, ctx);
 
@@ -1150,10 +1139,14 @@ public class BallisticProjectile extends DestroyableObject
      * @return 有效穿深（mm RHA）
      */
     public float calculateCurrentPenetration() {
+        return penetrationAtSpeed(getSpeed());
+    }
+
+    private float penetrationAtSpeed(float speed) {
         float coeff = getPenetrationVelocityCoefficient();
         if (Math.abs(coeff) < 1e-6f) return getBasePenetration();
         float baseV = Math.max(getBaseVelocity(), 1e-6f);
-        return getBasePenetration() * (float) Math.pow(getSpeed() / baseV, coeff);
+        return getBasePenetration() * (float) Math.pow(speed / baseV, coeff);
     }
 
     /**
@@ -1166,10 +1159,14 @@ public class BallisticProjectile extends DestroyableObject
      * @return 有效伤害值
      */
     public float calculateCurrentDamage() {
+        return damageAtSpeed(getSpeed());
+    }
+
+    private float damageAtSpeed(float speed) {
         float coeff = getDamageVelocityCoefficient();
         if (Math.abs(coeff) < 1e-6f) return getBaseDamage();
         float baseV = Math.max(getBaseVelocity(), 1e-6f);
-        return getBaseDamage() * (float) Math.pow(getSpeed() / baseV, coeff);
+        return getBaseDamage() * (float) Math.pow(speed / baseV, coeff);
     }
 
     // ========== 伤害发起 ==========
@@ -1208,7 +1205,7 @@ public class BallisticProjectile extends DestroyableObject
     /**
      * 构造带 handler 的 {@link BFDamageContext}，内含稳定性判定与原始穿深保留。
      * <p>
-     * 穿深通过 {@link #calculateCurrentPenetration()} 实时计算，
+     * 穿深按本次命中的速度快照计算，
      * 失稳时 ×unstablePenFactor 写入上下文，原始值存入扩展供能量法使用。
      * <p>
      * 伤害源按原版箭矢的两层口径构造：{@code directEntity} 是本弹的实体投影（可能尚未创建），
@@ -1228,7 +1225,7 @@ public class BallisticProjectile extends DestroyableObject
                                              Vec3 hitVel, Vec3 hitPoint, Vec3 hitNormal,
                                              BFDamageExtensions exts) {
         // 稳定性判定：失稳时上下文穿深打折，但保留原始穿深供能量法使用
-        float originalPen = calculateCurrentPenetration();
+        float originalPen = penetrationAtSpeed((float) hitVel.length());
         float effectivePen = isCurrentlyUnstable()
                 ? originalPen * getUnstablePenFactor()
                 : originalPen;
@@ -1265,13 +1262,14 @@ public class BallisticProjectile extends DestroyableObject
     private void resolvePenetrationSpeed(BFHurtTarget target, BFDamageContext ctx) {
         float modifiedPen = target.modifyPenetration(ctx);  // 目标侧修正（爆反/间隙衰减等）
         float rha = target.getRHA(ctx);
-        float speed = getSpeed();
+        float speed = (float) ctx.hitVelocity().length();
 
         float newSpeed = speedAfterPenetration(speed, energyPenetration(ctx, modifiedPen), rha, getPenetrationVelocityCoefficient());
         if (newSpeed <= 0) {
             setPendingHitResult(AfterHitResult.DESTROYED);
         } else {
-            setPendingHitResult(AfterHitResult.passThrough(newSpeed / Math.max(speed, 0.001f), getVelocity()));
+            setPendingHitResult(AfterHitResult.passThrough(newSpeed / Math.max(speed, 0.001f),
+                    PhysicsHelperKt.toBVector3f(ctx.hitVelocity())));
         }
     }
 

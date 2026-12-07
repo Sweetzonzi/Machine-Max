@@ -4,6 +4,7 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
@@ -31,10 +32,11 @@ public final class ProjectileTerrainHitGameTest {
         for (String id : List.of("50mm_pzgr39_apcbc", "30mm_3ubr6_ap")) {
             var type = type(helper, id);
             float speed = type.getBaseVelocity();
+            var velocity = new Vector3f(0, 0, speed);
             var projectile = new BallisticProjectile(helper.getLevel(), type,
-                    new Vector3f(), new Vector3f(0, 0, speed), null);
+                    new Vector3f(), velocity, null);
             var result = projectile.onTerrainHit(helper.getLevel(), pos, Blocks.BEDROCK.defaultBlockState(),
-                    type.getBasePenetration(), speed, Vec3.atCenterOf(pos), new Vec3(0, 1, 0));
+                    velocity);
             helper.assertTrue(result.destroyed(), "Bedrock must stop " + id + "; result=" + result);
         }
         helper.succeed();
@@ -44,16 +46,18 @@ public final class ProjectileTerrainHitGameTest {
     public static void breakableTerrainKeepsFinitePenetrationSpeed(GameTestHelper helper) {
         var type = type(helper, "50mm_pzgr39_apcbc");
         BlockPos pos = helper.absolutePos(new BlockPos(1, 1, 1));
-        var velocity = new Vector3f(0, 0, 835);
+        float speed = type.getBaseVelocity();
+        float penetration = type.getBasePenetration();
+        float coefficient = type.getPenetrationVelocityCoefficient();
+        var velocity = new Vector3f(0, 0, speed);
         var projectile = new BallisticProjectile(helper.getLevel(), type, new Vector3f(), velocity, null);
         for (var block : List.of(Blocks.GLASS, Blocks.DIRT, Blocks.STONE, Blocks.OBSIDIAN)) {
             var state = block.defaultBlockState();
             float armor = ArmorUtil.getBlockArmor(helper.getLevel(), state, pos);
-            var result = projectile.onTerrainHit(helper.getLevel(), pos, state,
-                    55f, 835f, Vec3.atCenterOf(pos), new Vec3(0, 1, 0));
-            if (55f > armor) {
+            var result = projectile.onTerrainHit(helper.getLevel(), pos, state, velocity);
+            if (penetration > armor) {
                 helper.assertTrue(!result.destroyed(), "Penetrable terrain must allow continued flight: " + block);
-                float expected = (float) (835 * Math.sqrt(1 - Math.pow(armor / 55.0, 2 / 1.2f)));
+                float expected = (float) (speed * Math.sqrt(1 - Math.pow(armor / penetration, 2.0 / coefficient)));
                 helper.assertTrue(NonFiniteDiagnostics.finite(result.newVelocity())
                                 && Math.abs(result.newVelocity().length() - expected) < 0.01f,
                         "Penetration must retain the finite energy-law speed");
@@ -61,6 +65,62 @@ public final class ProjectileTerrainHitGameTest {
                 helper.assertTrue(result.destroyed(), "Insufficient penetration must stop the projectile");
             }
         }
+        helper.succeed();
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 40)
+    public static void consecutiveDirtHitsSpendTheSameVelocityBudget(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var type = type(helper, "7_62x51_m61_ap");
+        var dirt = Blocks.DIRT.defaultBlockState();
+        var firstPos = helper.absolutePos(new BlockPos(1, 1, 1));
+        float speed = type.getBaseVelocity();
+        float dirtArmor = ArmorUtil.getBlockArmor(level, dirt, firstPos);
+        double threshold = speed * Math.pow(dirtArmor / type.getBasePenetration(),
+                1.0 / type.getPenetrationVelocityCoefficient());
+        double speedSquared = (double) speed * speed;
+        double loss = threshold * threshold;
+        int passCount = (int) Math.ceil(speedSquared / loss) - 1;
+        helper.assertTrue(passCount >= 2 && passCount <= 16, "Fixture must exercise several consecutive dirt hits");
+
+        // Leave the published velocity untouched, as it would be between hits in one physics step.
+        var projectile = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(speed, 0, 0), null);
+        var incoming = new Vector3f(0, 0, speed);
+        for (int i = 0; i < passCount; i++) {
+            var result = projectile.onTerrainHit(level, firstPos.offset(0, 0, i), dirt, incoming);
+            helper.assertTrue(!result.destroyed(), "Projectile must pass dirt block " + (i + 1));
+            speedSquared -= loss;
+            var outgoing = result.newVelocity();
+            helper.assertTrue(Math.abs(outgoing.z - Math.sqrt(speedSquared)) < 0.01
+                            && outgoing.x == 0f && outgoing.y == 0f,
+                    "Block " + (i + 1) + " must subtract energy from the incoming velocity; actual " + outgoing);
+            incoming = outgoing;
+        }
+        var stopped = projectile.onTerrainHit(level, firstPos.offset(0, 0, passCount), dirt, incoming);
+        helper.assertTrue(stopped.destroyed(), "The next dirt block must stop the projectile when energy runs out");
+        helper.succeed();
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 40)
+    public static void hurtContextAndRicochetUseImpactVelocity(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var type = type(helper, "7_62x51_m61_ap");
+        float speed = type.getBaseVelocity();
+        var projectile = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(speed, 0, 0), null);
+        var target = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(), null);
+        var extensions = new io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions();
+        Vec3 impact = new Vec3(0, 0, speed * 0.5);
+        var context = projectile.buildHurtContext(level, 10f, impact, Vec3.ZERO, new Vec3(0, 0, -1), extensions);
+        double expectedPen = type.getBasePenetration() * Math.pow(0.5, type.getPenetrationVelocityCoefficient());
+        helper.assertTrue(Math.abs(extensions.get(MMDamageExtensions.ORIGINAL_PENETRATION) - expectedPen) < 0.01,
+                "Damage context must derive penetration from impact velocity");
+
+        projectile.onRicochet(target, context);
+        var result = projectile.consumePendingHitResult();
+        helper.assertTrue(result != null && !result.destroyed(), "Ricochet must continue flight");
+        var reflected = result.newVelocity();
+        helper.assertTrue(reflected.x == 0f && reflected.y == 0f && reflected.z < 0f && -reflected.z < impact.z,
+                "Ricochet must reverse and slow the impact velocity; actual " + reflected);
         helper.succeed();
     }
 

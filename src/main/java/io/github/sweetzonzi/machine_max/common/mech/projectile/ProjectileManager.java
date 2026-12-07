@@ -1688,11 +1688,10 @@ public class ProjectileManager {
                     if (snap == null || terrain.isRemoved(blockPos)) continue;
 
                     BlockState state = snap.getState();
-                    float currentPen = proj.calculateCurrentPenetration();
-                    float currentSpeed = (float) Math.sqrt(velX[i] * velX[i] + velY[i] * velY[i] + velZ[i] * velZ[i]);
-
+                    // Read again for each hit so the next block sees the previous block's speed loss.
+                    Vector3f hitVelocity = new Vector3f(velX[i], velY[i], velZ[i]);
                     BallisticProjectile.AfterHitResult hitResult = proj.onTerrainHit(level, blockPos, state,
-                            currentPen, currentSpeed, entry.hitPoint(), entry.hitNormal());
+                            hitVelocity);
 
                     if (hitResult != null && !hitResult.destroyed()) {
                         // 穿透：更新速度，记录穿透密钥，广播
@@ -1733,8 +1732,7 @@ public class ProjectileManager {
                         continue;
                     }
 
-                    float currentPen = projectile.calculateCurrentPenetration();
-                    float currentDmg = projectile.calculateCurrentDamage();
+                    Vec3 hitVelocity = new Vec3(velX[i], velY[i], velZ[i]);
                     int triangleIndex = entry.triangleIndex();
                     Vec3 hp = entry.hitPoint();
                     Vec3 hn = entry.hitNormal();
@@ -1745,7 +1743,7 @@ public class ProjectileManager {
                     // 而那个 null 的语义是"假阳性，继续飞行"，与"不是协议目标、应走原版实体管线"是两回事
                     BFHitResolveResult resolved = BFDamageApi.isProtocolAware(owner)
                             ? BFDamageApi.resolveHitTarget(owner, hp,
-                                    new Vec3(velX[i], velY[i], velZ[i]).scale(1.0 / 20.0))
+                                    hitVelocity.scale(1.0 / 20.0))
                             : null;
 
                     if (resolved != null) {
@@ -1754,18 +1752,16 @@ public class ProjectileManager {
                             HitBox hitBox = subPart.getHitBox(triangleIndex);
                             if (hitBox != null && hitBox.isActive()) {
                                 shouldRemove = applyAfterHitResult(i, projectile,
-                                        projectile.onPartHit(level, subPart,
-                                                currentPen, currentDmg, hp, hn, hitBox),
+                                        projectile.onPartHit(subPart, hitVelocity, hp, hn, hitBox),
                                         hp, hn, pk);
                             }
                         } else if (target instanceof Entity entity) {
                             if (entity.isRemoved() || (entity instanceof LivingEntity living && living.isDeadOrDying()))
                                 continue;
-                            shouldRemove = handleEntityHit(i, projectile, entity, hp, hn, dt, pk);
+                            shouldRemove = handleEntityHit(i, projectile, entity, hitVelocity, hp, hn, pk);
                         } else {
                             shouldRemove = applyAfterHitResult(i, projectile,
-                                    projectile.onPartHit(level, target,
-                                            currentPen, currentDmg, hp, hn, null),
+                                    projectile.onPartHit(target, hitVelocity, hp, hn, null),
                                     hp, hn, pk);
                         }
                     } else if (owner instanceof Entity entity) {
@@ -1774,7 +1770,7 @@ public class ProjectileManager {
                         // 这一路承担着"非协议实体回退原版伤害"的职责，不能被解析分支吞掉
                         if (entity.isRemoved() || (entity instanceof LivingEntity living && living.isDeadOrDying()))
                             continue;
-                        shouldRemove = handleEntityHit(i, projectile, entity, hp, hn, dt, pk);
+                        shouldRemove = handleEntityHit(i, projectile, entity, hitVelocity, hp, hn, pk);
                     }
                     // 无属主或无法分派：跳过
                 }
@@ -1985,12 +1981,10 @@ public class ProjectileManager {
      * @return true 表示投射物已停止或被标记为暂停（hitPending）
      */
     private boolean handleEntityHit(int i, BallisticProjectile projectile, Entity entity,
-                                    Vec3 hitPoint, Vec3 hitNormal, float dt,
+                                    Vec3 hitVelocity, Vec3 hitPoint, Vec3 hitNormal,
                                     PenetrationKey penKey) {
         BallisticProjectile.AfterHitResult result = projectile.onEntityHit(level, entity,
-                projectile.calculateCurrentPenetration(),
-                projectile.calculateCurrentDamage(),
-                hitPoint, hitNormal);
+                hitVelocity, hitPoint, hitNormal);
 
         if (result == null) {
             // 异步路径：保存穿透密钥，投射物已由 onEntityHit 标记 hitPending
