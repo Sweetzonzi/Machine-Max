@@ -66,7 +66,16 @@
             "locator": "turret_gun_axis",
             "definition": "machine_max:turret_elevation_axis",
             "internal": true,
-            "overwrite": {}
+            // K17 高低机只给到 -8° 俯角；joint_attrs 是整表覆盖，仰角与阻尼要一并写出
+            "overwrite": {
+              "joint_attrs": {
+                "xr": {
+                  "lower_limit": -8.0,
+                  "upper_limit": 60.0,
+                  "damping": 1.523087
+                }
+              }
+            }
           },
           "connector.k17.turret_left_atgm_axis": {
             "locator": "turret_left_atgm_axis",
@@ -258,7 +267,9 @@
             "type": "box",
             "material": "machine_max:structural_steel",
             "thickness": 15,
-            "subsystem": "subsystem.machine_max.main_launcher"
+            "subsystem": "subsystem.machine_max.main_launcher",
+            // 2A42 只有一个命中箱，整体按炮管模块结算；炮闩在炮塔内，没有独立命中箱
+            "module": "barrel"
           }
         },
         "connectors": {
