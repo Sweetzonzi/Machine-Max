@@ -132,6 +132,23 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
     }
 
     /**
+     * 阻止耐久为 0 的载具代理进入原版死亡倒计时。
+     * <p>
+     * 载具耐久归零时 {@link VehicleCore} 仍然登记在 {@link ObjectManager} 中，代理也按核心状态继续存在；
+     * 但 {@link #syncVehicleState()} 每 tick 把核心的 0 血量写进实体生命值，使
+     * {@link LivingEntity#isDeadOrDying()} 恒为 true。原版 {@link LivingEntity#tickDeath()} 会在
+     * {@code deathTime} 到 20 时广播实体事件 60（客户端生成 20 个 {@code ParticleTypes.POOF}）并
+     * {@code remove(KILLED)} 移除代理；{@link VehicleCore#maintainActorEntity()} 下一 tick 又会补建一个
+     * 同样 0 血的代理，于是形成每 20 tick 一次的烟雾循环，并顺带在每次移除时把乘员弹出。
+     * 代理的生命周期由载具核心维护：代理已绑定且核心未移除时不推进原版死亡倒计时；代理尚未绑定或
+     * 核心已被移除时，直接以 {@code KILLED} 移除代理，交由原版移除流程清理。
+     */
+    @Override
+    protected void tickDeath() {
+        if (vehicleCore == null || vehicleCore.isRemoved()) this.remove(RemovalReason.KILLED);
+    }
+
+    /**
      * 阻止载具代理把所有原版位移积分进坐标。
      * <p>
      * 位置权威是 {@link VehicleCore} 的物理模拟：代理的坐标只由 {@link #syncVehicleState()} 经 {@code setPos}
