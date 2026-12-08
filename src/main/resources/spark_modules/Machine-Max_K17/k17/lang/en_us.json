@@ -20,6 +20,7 @@
   "subsystem.k17.atgm_loader": "ATGM Autoloader",
   "controlGroup.k17.autocannon_control": "Autocannon",
   "controlGroup.k17.atgm_control": "ATGM",
+  "controlGroup.k17.commander_atgm_override": "Commander ATGM Override",
   "k17.k17": "K-17",
   "machine_max.series.k17": "K-17",
   "k17.research.k17_hull": "K-17 Hull",

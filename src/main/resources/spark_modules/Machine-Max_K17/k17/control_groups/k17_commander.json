@@ -1,0 +1,69 @@
+{
+  "base_group": {
+    "name": "controlGroup.machine_max.base",
+    "control_mode": "ground",
+    "move_targets": {
+      "crew_commander_move": ["global"]
+    },
+    "regular_targets": {
+      "crew_commander_regular": ["global"]
+    },
+    "view_targets": {}
+  },
+  "groups": [
+    {
+      //备用火控：炮长在座时按档位让位，炮长缺位时车长的主武器键打机炮、副武器键打机枪。
+      "name": "controlGroup.machine_max.backup_fire_control",
+      "control_mode": "inherit",
+      "view_targets": {},
+      "main_weapon_targets": {
+        "crew_commander_control": ["global"],
+        "crew_any_control": ["global"]
+      },
+      "secondary_weapon_targets": {
+        "crew_commander_secondary_control": ["global"],
+        "crew_any_secondary_control": ["global"]
+      }
+    },
+    {
+      //车长超控：与备用火控发同一批频道，各带越级量 1，炮长在场时也由车长接管机炮与机枪。
+      "name": "controlGroup.machine_max.commander_override",
+      "control_mode": "inherit",
+      "view_targets": {},
+      "main_weapon_targets": {
+        "crew_commander_control": ["global"],
+        "crew_any_control": ["global"]
+      },
+      "secondary_weapon_targets": {
+        "crew_commander_secondary_control": ["global"],
+        "crew_any_secondary_control": ["global"]
+      },
+      "priorities": {
+        "crew_commander_control": 1,
+        "crew_any_control": 1,
+        "crew_commander_secondary_control": 1,
+        "crew_any_secondary_control": 1
+      }
+    },
+    {
+      //导弹超控：主武器键只发导弹频道，车长的瞄准与扳机都走这一条；两条频道各带越级量 1，
+      //因此炮长也在导弹组时仍由车长接管导弹。
+      //导弹管挂在炮塔的两条专用俯仰轴上，炮塔方位与三条高低机由主炮火控照常驱动，
+      //所以这一组把瞄准以只瞄（扳机位为假）的形式补投给主炮火控——否则切组后主炮火控收不到
+      //任何信号，会把四台炮塔驱动的输入槽置空，方向机与高低机锁在原地。
+      "name": "controlGroup.k17.commander_atgm_override",
+      "control_mode": "inherit",
+      "view_targets": {
+        "crew_commander_control": ["global"]
+      },
+      "main_weapon_targets": {
+        "crew_commander_control_atgm": ["global"]
+      },
+      "priorities": {
+        "crew_commander_control": 1,
+        "crew_commander_control_atgm": 1
+      }
+    }
+  ],
+  "active_index": -1
+}

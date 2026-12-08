@@ -20,6 +20,7 @@
   "subsystem.k17.atgm_loader": "反坦克导弹自动装弹机",
   "controlGroup.k17.autocannon_control": "机炮",
   "controlGroup.k17.atgm_control": "反坦克导弹",
+  "controlGroup.k17.commander_atgm_override": "车长导弹超控",
   "k17.k17": "K-17",
   "machine_max.series.k17": "K-17",
   "k17.research.k17_hull": "K-17 车体",
