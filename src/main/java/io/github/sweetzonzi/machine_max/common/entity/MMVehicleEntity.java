@@ -502,6 +502,7 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
     /** 将载具代理收到的原版伤害解析为部件命中并交给现有结算。 */
     @Override
     public boolean hurt(@NotNull DamageSource source, float amount) {
+        if (isInvulnerableTo(source)) return false;
         VehicleCore vehicle = vehicleCore;
         if (vehicle == null || !ObjectManager.canInteractWithVehicle(vehicle)) return false;
 
@@ -795,6 +796,39 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         return bounds == null ? super.makeBoundingBox() : bounds;
     }
 
+    /**
+     * 返回载具核心位置的 Y 坐标，作为代理的“眼位”。
+     * <p>
+     * 代理没有真实头部；原版 AI 的观察目标与视线检测读取目标的 {@code getEyeY()}，生物近战的
+     * 伤害射线又沿其头部朝向，因此也间接受这里影响。实体类型上的固定眼高落在车顶之上，生物贴近
+     * 车体挥击时射线会从车体上方掠过，无法命中任何 {@code HitBox}。这里改用载具核心位置的高度，
+     * 使观察目标与伤害射线落回车体内部。
+     * <p>
+     * 原版把 {@code getEyeHeight()} 与 {@code getEyePosition(float)} 声明为 final，代理只能覆写
+     * 本方法；AI 观察与视线检测读取的正是这里。该值同时参与原版的眼位流体判定：眼位降低后，
+     * 半潜水载具的代理眼位可能进入水中，溺水 tick 会经 {@link #hurt} 作用于零件。
+     * <p>
+     * 调用线程：主线程（与实体 tick 同线程）。核心位置由 {@link #syncVehicleState()} 每 tick
+     * 刷新，这里只读缓存值，不遍历子零件。
+     *
+     * @return 核心位置的 Y 坐标；核心尚未绑定时退回原版眼位
+     */
+    @Override
+    public double getEyeY() {
+        return vehicleCenterY();
+    }
+
+    /**
+     * 计算代理眼位的 Y 坐标；未绑定核心时保持原版眼高。
+     *
+     * @return 已绑定时为核心位置 Y，否则为 {@code getY() + 原版眼高}
+     */
+    private double vehicleCenterY() {
+        VehicleCore core = vehicleCore;
+        if (core == null) return getY() + super.getEyeHeight();
+        return core.getPosition().y;
+    }
+
     @Override
     public boolean shouldCreateDefaultPhysicsBody() {
         return false;
@@ -806,21 +840,21 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
     }
 
     @Override
-    public Iterable<ItemStack> getArmorSlots() {
+    public @NotNull Iterable<ItemStack> getArmorSlots() {
         return List.of();
     }
 
     @Override
-    public ItemStack getItemBySlot(EquipmentSlot slot) {
+    public @NotNull ItemStack getItemBySlot(@NotNull EquipmentSlot slot) {
         return ItemStack.EMPTY;
     }
 
     @Override
-    public void setItemSlot(EquipmentSlot slot, ItemStack stack) {
+    public void setItemSlot(@NotNull EquipmentSlot slot, @NotNull ItemStack stack) {
     }
 
     @Override
-    public HumanoidArm getMainArm() {
+    public @NotNull HumanoidArm getMainArm() {
         return HumanoidArm.RIGHT;
     }
 
