@@ -38,7 +38,7 @@ import org.joml.Vector3f;
  * （设计文档 §4.3、§7）。</p>
  *
  * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §7；
- * 落地前的完整设计：{@code docs/plan/计划中/武器系统-投射物曳光光照设计.md}。</p>
+ * 落地前的完整设计：{@code docs/plan/进行中/武器系统-投射物曳光光照设计.md}。</p>
  */
 public class ProjectileTracerLightSource implements ScreenSpaceLightSource {
 

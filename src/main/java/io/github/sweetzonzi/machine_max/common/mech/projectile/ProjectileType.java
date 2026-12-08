@@ -436,7 +436,7 @@ public abstract class ProjectileType {
          * <p>
          * 强度与透明度各自承担不同的量：透明度是曳光线自己的可见度，而大口径弹种可以用较低的
          * 透明度（曳光线更暗）配更高的辐照度（闪光更强）。见
-         * {@code docs/plan/计划中/武器系统-投射物曳光光照设计.md} §11.1。
+         * {@code docs/plan/进行中/武器系统-投射物曳光光照设计.md} §11.1。
          */
         double tracerLightIntensity,
         /**

@@ -1,6 +1,6 @@
 # Machine-Max AI 系统：basic_ai 字段组织与能力第二版计划
 
-> **状态**：已实现（2026-12-01）。类型 `machine_max:basic_ai`、型号字段 `observe` / `decide.engage_range` / `decide.fire_allocation`、安装侧 `aim_outputs` 均已进入代码；`engage_range` 缺省等于扫描半径，因此缺省行为与分块前一致。火控解算、提前量、驾驶与组网协同不在本版，设计见 [AI系统-无人炮手总体设计备忘](../计划中/AI系统-无人炮手总体设计备忘.md) §6.3 / §7.2 / §7.4。
+> **状态**：已实现（2026-12-01）。类型 `machine_max:basic_ai`、型号字段 `observe` / `decide.engage_range` / `decide.fire_allocation`、安装侧 `aim_outputs` 均已进入代码；`engage_range` 缺省等于扫描半径，因此缺省行为与分块前一致。火控解算、提前量、驾驶与组网协同不在本版，设计见 [AI系统-无人炮手总体设计备忘](../进行中/AI系统-无人炮手总体设计备忘.md) §6.3 / §7.2 / §7.4。
 > **定位**：承接首版 `ai_gunner`；首版记录见 [AI系统-敌对无人炮手首版实现计划](../计划中/AI系统-敌对无人炮手首版实现计划.md)。
 >
 > 源码路径均相对 Machine-Max 仓库根目录。实现时先核对当前分支的签名与生命周期；不要为匹配本计划重构无关控制器、信号、弹道或载具代码。

@@ -13,7 +13,7 @@
 | `HOSTILE` | 可进入既有选目标和火控流程，仍受可见性、保持和距离限制 |
 | `UNKNOWN` | 未识别，或规则明确要求按未知处理，不选为交战目标 |
 
-这次只替换 `BasicAiSubsystem#relationTo(Target)` 的判别策略。沿用 `EntityTarget`，扫描仍仅产生 `LivingEntity` 目标。不引入阵营注册表、观察者/身份上下文、`Reading`、IFF、伪装、装配体归属、自建投射物扫描，也不改手动锁定、实际伤害或误伤判定。本文确定的是首版 `orient` 格式，取代[总体备忘 §6.3](../计划中/AI系统-无人炮手总体设计备忘.md)表里的 `orient.targets` 等占位设想；现有 `observe` / `decide` / `aim_outputs` 仍按[第二版字段计划](AI系统-basic_ai字段组织与能力第二版计划.md)处理。
+这次只替换 `BasicAiSubsystem#relationTo(Target)` 的判别策略。沿用 `EntityTarget`，扫描仍仅产生 `LivingEntity` 目标。不引入阵营注册表、观察者/身份上下文、`Reading`、IFF、伪装、装配体归属、自建投射物扫描，也不改手动锁定、实际伤害或误伤判定。本文确定的是首版 `orient` 格式，取代[总体备忘 §6.3](../进行中/AI系统-无人炮手总体设计备忘.md)表里的 `orient.targets` 等占位设想；现有 `observe` / `decide` / `aim_outputs` 仍按[第二版字段计划](AI系统-basic_ai字段组织与能力第二版计划.md)处理。
 
 ## 2. 内容格式
 

@@ -18,7 +18,7 @@ L2 单管模式可以把准备进度合入实际对应的弹链行；启用合�
 
 `index.html` 的 `patterns` 容器保存作者定义的组件结构。`app.js#clonePattern` 复制组件；`app.js#Binder` 演示同一 Document 内按身份维护重复项、安装本次求值下标、更新文本/类名/CSS 变量。JavaScript 不拼接武器 HTML 字符串。
 
-目标契约来自 `../../docs/plan/进行中/界面-HUD样式挂载与布局设计.md` §8.5、§8.6 和 `../../docs/plan/计划中/武器系统-武器控制器HUD样式与布局设计.md` §二、§三、§4.1：
+目标契约来自 `../../docs/plan/进行中/界面-HUD样式挂载与布局设计.md` §8.5、§8.6 和 `../../docs/plan/已实现/武器系统-武器控制器HUD样式与布局设计.md` §二、§三、§4.1：
 
 - `data-mm-repeat="weapon.tubes"` / `"weapon.belts"` 提供集合。
 - `data-mm-index="tube"` / `"belt"` 提供条目作用域中的当前快照下标。
