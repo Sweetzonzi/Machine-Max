@@ -50,6 +50,10 @@ Machine-Max.code-workspace
 /spark-reports/
 /spark.json
 
+# Python 字节码缓存：skills/*/scripts 下的脚本在本地跑过一次就会生成，不是源码
+__pycache__/
+*.pyc
+
 # Blockbench 工程文件：作者本地的模型源，插件把它导出成 models/part/*.geo.json
 # 以及部件/变体配置；目录里带时间戳的 .bak- 是 Blockbench 的备份，同样不入库
 *.bbmodel
