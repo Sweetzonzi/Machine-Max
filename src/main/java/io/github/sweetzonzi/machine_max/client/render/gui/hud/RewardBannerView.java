@@ -306,14 +306,26 @@ final class RewardBannerView {
             countNode = visual.querySelector(".reward-detail-count");
         }
 
+        /**
+         * 在客户端渲染帧采样本行的退场曲线。
+         *
+         * @param now 当前单调毫秒时间
+         * @return 退场进度，停留时为 0，完全消失时为 1
+         */
         private double exitProgress(long now) {
-            return row.expiresAt() == Long.MAX_VALUE ? 0 : progress(now, row.expiresAt(), FADE_MS);
+            return progress(now, row.fadeAt(), FADE_MS);
         }
 
         double visibleHeight(long now, int rowHeight) {
             return rowHeight * (1 - exitProgress(now));
         }
 
+        /**
+         * 在客户端渲染帧更新本行的动效与裁剪尺寸。
+         *
+         * @param now 当前单调毫秒时间
+         * @param rowHeight 未裁剪的行高，单位为 CSS 逻辑像素
+         */
         void animate(long now, int rowHeight) {
             slot.animate(now);
             double enter = easeOut(now, born, ROW_MS);
@@ -322,11 +334,9 @@ final class RewardBannerView {
             style(visual, "opacity", number(enter * (1 - exit)));
             style(visual, "background-color", "rgba(180, 218, 209, " + number(.16 * (1 - easeOut(now, bumpedAt, ROW_MS))) + ")");
             if (countNode != null) style(countNode, "transform", scale(1 + .25 * (1 - easeOut(now, bumpedAt, COUNT_MS))));
-            // 裁剪尺寸与其它行的位移来自同一条曲线，不需要同步测量几何。
-            if (exit > 0) {
-                style(slot.node, "overflow", "hidden");
-                style(slot.node, "height", px(visibleHeight(now, rowHeight)));
-            }
+            // 汇总行在淡出中被刷新时恢复完整高度，并和其它行的位移使用同一条曲线。
+            style(slot.node, "overflow", exit > 0 ? "hidden" : "visible");
+            style(slot.node, "height", px(visibleHeight(now, rowHeight)));
         }
     }
 

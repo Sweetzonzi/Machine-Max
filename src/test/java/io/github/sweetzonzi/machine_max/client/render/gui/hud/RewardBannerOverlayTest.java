@@ -80,51 +80,99 @@ class RewardBannerOverlayTest {
     }
 
     @Test
-    void independentlyExpiresEventsWithoutSubtractingScoreOrRoutineCount() {
+    void keyEventsTakePriorityWithoutDeletingAStillLiveRoutineRow() {
         var banner = new RewardBannerOverlay.BannerEntries();
-        banner.add(new TrackHitReward(30), presentation("track_hit"), 2, 60, 100);
         for (int i = 0; i < 6; i++) banner.add(new EntityKillReward(100, i), presentation("kill"), 1, 100, 200 + i * 100);
+        banner.add(new TrackHitReward(30), presentation("track_hit"), 2, 60, 2510);
         assertEquals(6, banner.visibleRows().size());
+        assertTrue(banner.visibleRows().stream().allMatch(row -> row.presentation().style().equals("kill")));
+        assertEquals(5950, banner.lastRowGoneAt());
         assertFalse(banner.expireRows(5439));
         assertTrue(banner.expireRows(5440));
         assertEquals(2, banner.visibleRows().getFirst().count());
+        assertTrue(banner.expireRows(5940));
+        assertEquals(1, banner.visibleRows().size());
+        assertEquals("track_hit", banner.visibleRows().getFirst().presentation().style());
+        assertTrue(banner.expireRows(5950));
+        assertTrue(banner.visibleRows().isEmpty());
         assertEquals(660, banner.score);
         assertEquals(6L, banner.badges.get(banner.strongestBadge()));
-        banner.expireRows(6000);
+    }
+
+    @Test
+    void refreshesOnlyTheMatchingRoutineRowAndStartsFreshAfterItDisappears() {
+        var banner = new RewardBannerOverlay.BannerEntries();
+        var track = new TrackHitReward(30);
+        banner.add(track, presentation("track_hit"), 2, 60, 100);
+        banner.add(new HitReward(10, HitReward.Outcome.PENETRATED, 1), presentation("penetrated"), 1, 10, 200);
+        assertFalse(banner.expireRows(3400));
+        banner.add(track, presentation("track_hit"), 1, 30, 3400);
+        assertEquals(3, banner.visibleRows().getFirst().count());
+        assertEquals(6600, banner.visibleRows().getFirst().fadeAt());
+        assertFalse(banner.expireRows(3639));
+        assertTrue(banner.expireRows(3640));
         assertEquals(1, banner.visibleRows().size());
+        assertEquals(6840, banner.lastRowGoneAt());
+        assertTrue(banner.expireRows(6840));
+        banner.add(track, presentation("track_hit"), 1, 30, 6840);
+        assertEquals(1, banner.visibleRows().getFirst().count());
+        assertEquals(30, banner.visibleRows().getFirst().score());
+        assertEquals(130, banner.score);
+        assertEquals(4L, banner.badges.get(banner.badgeOrder().getLast()));
+    }
+
+    @Test
+    void bannerStaysOpaqueUntilTheLastRowCompletesItsFade() {
+        var banner = new RewardBannerOverlay.BannerEntries();
+        var motion = new RewardBannerMotion();
+        banner.add(new EntityKillReward(100, 1), presentation("kill"), 1, 100, 100);
+        motion.receive(100, banner.score, banner.lastRowGoneAt());
+        banner.add(new TrackHitReward(30), presentation("track_hit"), 1, 30, 500);
+        motion.receive(500, banner.score, banner.lastRowGoneAt());
+
+        assertTrue(banner.expireRows(3940));
+        assertEquals("kill", banner.visibleRows().getFirst().presentation().style());
+        assertFalse(banner.expireRows(5339));
+        assertEquals(1, motion.visibility(5339));
+        assertTrue(banner.expireRows(5340));
+        assertTrue(banner.visibleRows().isEmpty());
+        assertEquals(1, motion.visibility(5340));
+        assertEquals(.5, motion.visibility(5460), .0001);
+        assertTrue(motion.active(5579));
+        assertFalse(motion.active(5580));
     }
 
     @Test
     void timelineRollsFromCurrentValueAndRevivesDuringFade() {
         var motion = new RewardBannerMotion();
-        motion.receive(100, 100);
+        motion.receive(100, 100, 3540);
         assertEquals(0, motion.displayedScore(100));
         assertEquals(0, motion.visibility(100));
         assertEquals(1, motion.visibility(260));
         long mid = motion.displayedScore(220);
         assertTrue(mid > 0 && mid < 100);
-        motion.receive(220, 200);
+        motion.receive(220, 200, 3660);
         assertEquals(mid, motion.displayedScore(220));
         assertEquals(200, motion.displayedScore(460));
-        motion.receive(3000, 200);
+        motion.receive(3000, 200, 6440);
         assertEquals(0, motion.scorePulse(3000));
-        assertEquals(.5, motion.visibility(6320), .0001);
-        motion.receive(6320, 300);
-        assertEquals(.5, motion.visibility(6320), .0001);
-        assertEquals(200, motion.displayedScore(6320));
-        assertEquals(1, motion.visibility(6480));
-        assertTrue(motion.active(9759));
-        assertFalse(motion.active(9760));
+        assertEquals(.5, motion.visibility(6560), .0001);
+        motion.receive(6560, 300, 10000);
+        assertEquals(.5, motion.visibility(6560), .0001);
+        assertEquals(200, motion.displayedScore(6560));
+        assertEquals(1, motion.visibility(6720));
+        assertTrue(motion.active(10239));
+        assertFalse(motion.active(10240));
         motion.clear();
-        assertEquals(0, motion.displayedScore(10000));
+        assertEquals(0, motion.displayedScore(10240));
     }
 
     @Test
     void scoreRollRemainsMonotonicNearSaturation() {
         var motion = new RewardBannerMotion();
-        motion.receive(100, Long.MAX_VALUE - 100);
+        motion.receive(100, Long.MAX_VALUE - 100, 3540);
         long previous = motion.displayedScore(299);
-        motion.receive(299, Long.MAX_VALUE);
+        motion.receive(299, Long.MAX_VALUE, 3739);
         for (long time = 299; time <= 560; time++) {
             long score = motion.displayedScore(time);
             assertTrue(score >= previous);

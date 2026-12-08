@@ -2,24 +2,30 @@ package io.github.sweetzonzi.machine_max.client.render.gui.hud;
 
 /** 横幅的独立时间轴；使用单调毫秒时钟，不依赖游戏 tick、帧率或页面脚本。 */
 final class RewardBannerMotion {
-    static final long HOLD_MS = 3200;
+    static final long ROUTINE_ROW_HOLD_MS = 3200;
+    static final long EVENT_ROW_HOLD_MS = 5000;
     static final long FADE_MS = 240;
     static final long ENTER_MS = 160;
     static final long SCORE_MS = 240;
-    static final long ROW_LIFE_MS = 5000;
 
     private long fadeAt;
     private long enteredAt;
     private double entryFrom;
     private long scoreFrom, scoreTo, scoreAt;
 
-    /** 收到新战果时从当前画面续接；停火淡出途中也不重置累计值。 */
-    void receive(long now, long score) {
+    /**
+     * 客户端主线程收包时更新总分和横幅退场时间；淡出中收到战果，从当前透明度恢复。
+     *
+     * @param now 收包时的单调毫秒时间
+     * @param score 横幅累计分数
+     * @param lastRowGoneAt 最后一行完成退场的单调毫秒时间，也是横幅开始淡出的时间
+     */
+    void receive(long now, long score, long lastRowGoneAt) {
         if (fadeAt == 0 || now >= fadeAt) {
             entryFrom = visibility(now);
             enteredAt = now;
         }
-        fadeAt = now + HOLD_MS;
+        fadeAt = lastRowGoneAt;
         if (scoreTo != score) {
             scoreFrom = displayedScore(now);
             scoreTo = score;

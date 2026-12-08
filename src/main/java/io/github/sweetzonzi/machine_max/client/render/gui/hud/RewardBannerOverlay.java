@@ -114,8 +114,17 @@ public final class RewardBannerOverlay {
      */
     public record Presentation(String style, String target, Component label, String icon) {}
 
-    /** 普通行的寿命跟随横幅；独立事件行具有自己的退场时间。 */
-    record Row(Object key, Presentation presentation, long count, long score, long updatedAt, long expiresAt) {}
+    /** 明细行独立计时；汇总行的淡出起点取该行最后一次更新的时间加停留时长。 */
+    record Row(Object key, Presentation presentation, long count, long score, long updatedAt, long fadeAt) {
+        /**
+         * 在客户端主线程计算该行退场的结束时间。
+         *
+         * @return 行完全消失时的单调毫秒时间
+         */
+        long goneAt() {
+            return fadeAt + RewardBannerMotion.FADE_MS;
+        }
+    }
 
     record Badge(String style, String icon) {}
 
@@ -127,6 +136,15 @@ public final class RewardBannerOverlay {
         long score;
         private long sequence;
 
+        /**
+         * 在客户端主线程记录一项战果，只启动或刷新对应明细行的计时。
+         *
+         * @param reward 战果类型及明细合并信息
+         * @param presentation 已解析的显示文案和样式
+         * @param count 此项累计次数
+         * @param totalScore 此项累计分数
+         * @param now 收包时的单调毫秒时间
+         */
         void add(PlayerReward reward, Presentation presentation, int count, long totalScore, long now) {
             badges.merge(badge(presentation), (long) count, RewardBannerOverlay::sum);
             score = sum(score, totalScore);
@@ -139,11 +157,11 @@ public final class RewardBannerOverlay {
                 default -> sequence++;
             };
             Row previous = rows.get(key);
+            long hold = key instanceof Long ? RewardBannerMotion.EVENT_ROW_HOLD_MS : RewardBannerMotion.ROUTINE_ROW_HOLD_MS;
             // 查不到最新目标时不拿旧目标冒充；顶部各结果的计数独立于明细是否挤出。
             rows.put(key, new Row(key, presentation, sum(previous == null ? 0 : previous.count, count),
-                    sum(previous == null ? 0 : previous.score, totalScore), now,
-                    key instanceof Long ? now + RewardBannerMotion.ROW_LIFE_MS : Long.MAX_VALUE));
-            // 仅限制独立事件的数量，普通行即使暂被挤出也不丢失自己的累计数据。
+                    sum(previous == null ? 0 : previous.score, totalScore), now, now + hold));
+            // 仅限制独立事件的数量，暂未显示的普通行也按自己的时间退场。
             var events = rows.keySet().stream().filter(Long.class::isInstance).toList();
             if (events.size() > MAX_ROWS) rows.remove(events.getFirst());
         }
@@ -157,8 +175,23 @@ public final class RewardBannerOverlay {
             return badges.keySet().stream().max(Comparator.comparingInt(badge -> impact(badge.style))).orElseThrow();
         }
 
+        /**
+         * 在客户端主线程移除所有已经淡出完毕的明细行，保留顶部计数和总分。
+         *
+         * @param now 当前单调毫秒时间
+         * @return 是否有明细行被移除
+         */
         boolean expireRows(long now) {
-            return rows.values().removeIf(row -> row.key instanceof Long && now >= row.expiresAt + RewardBannerMotion.FADE_MS);
+            return rows.values().removeIf(row -> now >= row.goneAt());
+        }
+
+        /**
+         * 在客户端主线程计算横幅开始淡出的时间。
+         *
+         * @return 最后一行完成退场的单调毫秒时间；没有明细行时为 0
+         */
+        long lastRowGoneAt() {
+            return rows.values().stream().mapToLong(Row::goneAt).max().orElse(0);
         }
 
         List<Row> visibleRows() {
@@ -181,7 +214,7 @@ public final class RewardBannerOverlay {
     }
 
     /**
-     * 接收一批播报；余额包不续窗，显示上限也不影响横幅累计分数。
+     * 在客户端主线程接收一批播报；余额包不影响计时，显示上限不影响横幅累计分数。
      *
      * @param payload 已由网络处理器送到客户端主线程的服务端批次
      */
@@ -201,7 +234,7 @@ public final class RewardBannerOverlay {
                     : resolver.apply(reward);
             entries.add(reward, presentation, entry.count(), entry.totalScore(), now);
         }
-        motion.receive(now, entries.score);
+        motion.receive(now, entries.score, entries.lastRowGoneAt());
         dirty = true;
     }
 
