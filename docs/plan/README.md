@@ -146,6 +146,7 @@
 | [感知系统-Reading与目标估计设计](计划中/感知系统-Reading与目标估计设计.md) | 初步设计；代码中尚无 `Reading` 相关类型，目标目前仍以裸坐标点传递 |
 | [武器系统-爆炸系统破坏期性能与优化建议](计划中/武器系统-爆炸系统破坏期性能与优化建议.md) | 建议稿；破坏期成本模型与优化候选项均未实施 |
 | [履带系统-重力下垂渲染实现方案](计划中/履带系统-重力下垂渲染实现方案.md) | 待实现。用固定切点的四次曲线表现自由跨段松弛，保持主动轮啮合 |
+| [兼容-TACZ子弹命中部件计划](计划中/兼容-TACZ子弹命中部件计划.md) | 已实施，实机已确认打装甲掉耐久；T02–T06、T09、T10 待手测：两个混入分别改写 `EntityUtil#getHitResult` 的结论与在 `EntityKineticBullet#onHitEntity` 落弹前写入 `IProjectileMixin` 四字段——只命中包围盒不算命中（子弹继续飞、不消耗穿透），命中部件时伤害仍走既有 `#hurtProjectile`；另在 TaCZ 的两个候选收集点放过残骸（`isAlive` 改判为 `canBeHitByProjectile` 或原值），并把载具的命中一律按受击而非击杀结算，`MMVehicleEntity` 的存活语义不动；枪击击杀事件与 `ServerMessageGunKill` 改由 `TaczGunKill#postVehicleKill` 在 `VehicleCore#onPartDamage` 的跨零结算处代发一次（命中瞬间伤害还在队列里，判不出致命那一发；判定类 `TaczCompat` 不含 TaCZ 类型，缺席时只有它会被加载）；独立 mixin config 以 `required: false` + `defaultRequire: 0` 注册，`neoforge.mods.toml` 把 TaCZ 声明为 optional + AFTER。ARMS-Core 的非载具装配体不在本期范围 |
 | [信号系统-控制组终端直投备忘](计划中/信号系统-控制组终端直投备忘.md) | 待细化方向：控制组加一个默认空的 `terminal_targets`，按频道直达 `(part UUID, 子系统名)` 的终端，用于精细武器选择；追加/覆盖语义、与发现的一致性、权限与 schema 暴露面未定；依赖 Part 级名字解析先落地 |
 
 ## 未纳入本目录

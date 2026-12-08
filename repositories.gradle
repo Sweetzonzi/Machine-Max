@@ -20,7 +20,10 @@ dependencies {
         // Spark-Core 的发布 POM 不传递兼容模组；在默认二进制模式保留其开发运行依赖。
         localRuntime "software.bernie.geckolib:geckolib-neoforge-${minecraft_version}:4.7.7"
         localRuntime "mod.azure.azurelib:azurelib-neo-${minecraft_version}:${azurelib_version}"
-        localRuntime 'dev.kosmx.player-anim:player-animation-lib-forge:2.0.0-alpha1+1.21'
+        // 版本下限由 TaCZ 决定：TaCZ 1.2.0 的 playeranimator 兼容层按 PA 2.0.1 编译，
+        // 引用 Ease.CATMULLROM；2.0.0-alpha1 没有这个枚举值，运行期在资源重载里抛
+        // NoSuchFieldError，把整个 ReloadableResourceManager 打挂（客户端停在加载界面）。
+        localRuntime 'dev.kosmx.player-anim:player-animation-lib-forge:2.0.1+1.21.1'
     }
     // jei
     compileOnly "mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"
@@ -48,6 +51,10 @@ dependencies {
     implementation("com.tterrag.registrate:Registrate:${registrate_version}")
     // KubeJS（编译 + 运行时依赖）
     implementation "maven.modrinth:kubejs:${kubejs_version}"
+    // TaCZ（Timeless and Classics Zero）：开发期联调依赖，四个 run 都会把它当成普通 mod 载入，
+    // runClient 因此可以直接拿枪打载具。坐标是 CurseMaven 的项目 id + 文件号（见 gradle.properties）。
+    // 玩家端不安装 TaCZ 时本模组仍须能启动，所以引用它的代码必须按 ModList 判存在后再加载。
+    implementation("curse.maven:timeless-and-classics-zero-1028108:${tacz_version}")
     // 其他mod
     //
     // 开发期第三方 jar：jar 不入库，放置说明见各目录 README.md；落点与判据见 build.gradle 与 AGENTS.md。

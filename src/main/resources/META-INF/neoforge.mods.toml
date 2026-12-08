@@ -36,6 +36,8 @@ description='''${mod_description}'''
 config="${mod_id}.mixins.json"
 [[mixins]]
 config="${mod_id}.native.mixins.json"
+[[mixins]]
+config="${mod_id}.tacz.mixins.json"
 [[accessTransformers]]
 file="META-INF/accesstransformer.cfg"
 [[dependencies.${mod_id}]]
@@ -94,3 +96,13 @@ file="META-INF/accesstransformer.cfg"
     versionRange="[19,20)"
     ordering="AFTER"
     side="CLIENT"
+
+# TaCZ 兼容层：可选依赖 + AFTER 表示「装了 TaCZ 时本模组后加载，没装时忽略」。
+# 版本范围取通配：命中路由的注入点按方法名与描述符定位，TaCZ 签名漂移只会让兼容静默关闭，
+# 不用版本范围去卡——卡版本等于把「能跑但少一条兼容」放大成「整个模组不加载」。
+[[dependencies.${mod_id}]]
+    modId="tacz"
+    type="optional"
+    versionRange="*"
+    ordering="AFTER"
+    side="BOTH"

@@ -44,6 +44,8 @@ import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
 import io.github.sweetzonzi.machine_max.common.score_reward.VehicleDestroyReward;
+import io.github.sweetzonzi.machine_max.compat.tacz.TaczCompat;
+import io.github.sweetzonzi.machine_max.compat.tacz.TaczGunKill;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.ConnectorAttachPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.ConnectorDetachPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartRemovePayload;
@@ -2004,6 +2006,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         if (fatalHit == null || getHp() > 0f) return;
         // 分裂残件不是整车：直接返回，只保留命中与部件战果。
         if (splitFragment) return;
+        // 枪击击杀事件：伤害是入队结算的，命中瞬间判不出致命那一发，只有这里知道是谁打穿的
+        if (TaczCompat.isLoaded()) TaczGunKill.postVehicleKill(this, fatalHit);
         var player = RewardManager.damagePlayer(fatalHit.ctx());
         if (player == null) return;
         int target = player.level() == level ? fatalHit.part().rootSubPart.getId() : PlayerReward.NO_TARGET;
