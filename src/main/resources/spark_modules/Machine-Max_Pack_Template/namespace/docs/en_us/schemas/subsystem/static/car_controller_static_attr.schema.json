@@ -106,7 +106,7 @@
     "manual_gear_shift": {
       "type": "boolean",
       "default": false,
-      "description": "Whether to enable manual gear shifting. If false, automatic shifting is used."
+      "description": "Whether to enable manual gear shifting. If false, automatic shifting is used. Ignored when nobody drives: without a driver to shift, the controller always shifts by itself."
     },
     "auto_hand_brake": {
       "type": "boolean",

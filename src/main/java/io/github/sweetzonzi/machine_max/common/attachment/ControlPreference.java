@@ -2,7 +2,6 @@ package io.github.sweetzonzi.machine_max.common.attachment;
 
 import com.mojang.serialization.Codec;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
-import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractGroundControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsystem;
@@ -10,6 +9,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -25,12 +25,11 @@ public enum ControlPreference implements StringRepresentable {
                     buf -> ControlPreference.valueOf(buf.readUtf()) // 解码：读取名称并转换
             );
 
-    /** 无人驾驶的载具代理只表示操控来源，不使用个人驾驶偏好。 */
+    /** 只有玩家有个人驾驶偏好；AI 代理与被骑乘的其它生物都没有，一律按无人驾驶处理。 */
     @Nullable
     private static ControlPreferenceAttachment driverPreferences(AbstractGroundControllerSubsystem groundController) {
-        var controller = groundController.getController();
-        return controller == null || controller instanceof MMVehicleEntity
-                ? null : controller.getData(MMAttachments.getCONTROL_PREFERENCE());
+        return groundController.getController() instanceof Player player
+                ? player.getData(MMAttachments.getCONTROL_PREFERENCE()) : null;
     }
 
     public static boolean shouldAutoHandBrake(AbstractGroundControllerSubsystem groundController) {
@@ -61,9 +60,31 @@ public enum ControlPreference implements StringRepresentable {
         };
     }
 
+    /**
+     * 判断该车控此刻有没有人类驾驶者：席位上的操作者是玩家为真，其余一律为假。
+     * <p>
+     * 这是驾驶输入契约的总开关：字节形状、方向推断、反向裁剪与换挡权都由它派生一次，
+     * 车型不参与决定。判的是实体类型而不是“有没有偏好数据”——坐到驾驶位的生物不一定是玩家，
+     * 它没有偏好可读，也没有按键去拨挡，与 AI 代理一样要按“能被驾驶”的形态工作。
+     *
+     * @param groundController 车控子系统
+     * @return 操作者是玩家时返回 true
+     */
+    public static boolean hasHumanDriver(AbstractGroundControllerSubsystem groundController) {
+        return groundController.getController() instanceof Player;
+    }
+
+    /**
+     * 自动换挡权：无人驾驶一律自动，有人驾驶按玩家偏好、其次按车型的 {@code manual_gear_shift}。
+     * <p>
+     * 手动挡型号对 AI 视作自动挡——无人驾驶时没有驾驶者去拨挡，不接管就只有最低前进挡可用。
+     *
+     * @param groundController 车控子系统
+     * @return true 表示这一拍允许车控自己换挡
+     */
     public static boolean shouldAutoSwitchGear(AbstractGroundControllerSubsystem groundController) {
         var data = driverPreferences(groundController);
-        if (data == null) return !groundController.isManualGearShift();
+        if (data == null) return true;
         return switch (data.groundGearPreference) {
             case ALWAYS_ENABLED -> true;
             case ALWAYS_DISABLED -> false;
@@ -77,15 +98,18 @@ public enum ControlPreference implements StringRepresentable {
     }
 
     /**
-     * 判断是否启用分离模式（W=油门, S=刹车，油门刹车解耦）。
+     * 判断纵向两格是否按分离踏板解释（{@code [2]} 油门、{@code 冲突[2]} 制动）。
      * 服务端入口，从玩家 Attachment 读取。
+     * <p>
+     * 有人驾驶读玩家的分离模式偏好；无人驾驶没有偏好可读，固定按分离踏板工作——
+     * 那是控制器唯一能表达“这一拍踩多少油门、踩多少刹车”的字节形状，不需要驾驶者去配置。
      *
      * @param ctrl 车辆控制器子系统
-     * @return true=分离模式, false=意图模式
+     * @return true=分离踏板, false=意图模式（有符号纵向输入）
      */
     public static boolean shouldRawThrottleBrake(AbstractGroundControllerSubsystem ctrl) {
         var data = driverPreferences(ctrl);
-        return data == null ? ctrl.isSeparateThrottleBrake() : data.groundSeparateThrottleBrake;
+        return data == null || data.groundSeparateThrottleBrake;
     }
 
     @Override

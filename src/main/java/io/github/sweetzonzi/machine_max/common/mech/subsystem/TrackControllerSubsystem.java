@@ -358,11 +358,6 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
     }
 
     @Override
-    public boolean isSeparateThrottleBrake() {
-        return attr.staticAttribute.isSeparateThrottleBrake();
-    }
-
-    @Override
     protected float getSteeringSmoothing() {
         return attr.staticAttribute.steeringSmoothing;
     }

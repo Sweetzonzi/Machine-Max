@@ -31,7 +31,6 @@ public class TrackControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr
     public final float brakeSmoothing;
     public final boolean autoHandBrake;
     public final boolean manualGearShift;
-    public final boolean separateThrottleBrake;
     public final float pivotYawRate;
     public final float pivotSpeedThreshold;
     /** 履带车的生命周期音效与手刹操作音。 */
@@ -99,8 +98,6 @@ public class TrackControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr
                     .forGetter(TrackControllerSubsystemStaticAttr::isAutoHandBrake),
             Codec.BOOL.optionalFieldOf("manual_gear_shift", false)
                     .forGetter(TrackControllerSubsystemStaticAttr::isManualGearShift),
-            Codec.BOOL.optionalFieldOf("separate_throttle_brake", false)
-                    .forGetter(TrackControllerSubsystemStaticAttr::isSeparateThrottleBrake),
             Codec.FLOAT.optionalFieldOf("pivot_yaw_rate", 45.0f)
                     .forGetter(TrackControllerSubsystemStaticAttr::getPivotYawRate),
             Codec.FLOAT.optionalFieldOf("pivot_speed_threshold", 0.5f)
@@ -120,7 +117,6 @@ public class TrackControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr
             float brakeSmoothing,
             boolean autoHandBrake,
             boolean manualGearShift,
-            boolean separateThrottleBrake,
             float pivotYawRate,
             float pivotSpeedThreshold) {
         super(basicAttr, sounds.basicSounds());
@@ -135,7 +131,6 @@ public class TrackControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr
         this.brakeSmoothing = brakeSmoothing;
         this.autoHandBrake = autoHandBrake;
         this.manualGearShift = manualGearShift;
-        this.separateThrottleBrake = separateThrottleBrake;
         this.pivotYawRate = pivotYawRate;
         this.pivotSpeedThreshold = pivotSpeedThreshold;
     }

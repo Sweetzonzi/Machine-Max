@@ -21,6 +21,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,9 +30,22 @@ import java.util.Map;
 
 @Getter
 public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
+
+    /**
+     * AI 驾驶输入频道：跟踪器把踏板写成 6 字节 {@code MoveInputSignal} 投到这里。
+     * <p>
+     * 它排在内容包声明的输入频道之后，因此席位有人时玩家先命中、AI 自然让位；席位空着时
+     * 才轮到它。内容包不需要在自己的 {@code control_inputs} 里写这一条。
+     */
+    public static final String AUTOPILOT_MOVE = "autopilot_move";
+
     public final CarControllerSubsystemAttr attr;
     Vector3f[] vs = new Vector3f[6];
     public float avgSlipRatio = 0.0f;
+
+    /** 输入频道快照：内容包声明的那几条，末位追加 {@link #AUTOPILOT_MOVE}。物理线程只读。 */
+    @Getter(AccessLevel.NONE)
+    private final List<String> controlInputKeys;
 
     /** 发现阶段的临时绑定表；主线程写，完成后整体发布。 */
     private final Map<WheelDriverSubsystem, String> pendingWheels = new LinkedHashMap<>();
@@ -86,6 +100,11 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
         super(owner, name, attr);
         this.attr = attr;
         this.driftingPD = new PIDController(1.5, 0.01, 0.1, 1.0 / getPhysicsLevel().getTps(), -1, 1);
+        // 输入频道在一次构造期内不变：内容包那几条按声明序在前，AI 驾驶线追加在末位。
+        // 逐物理步重建列表会让 100 Hz 的输入读取每步都分配一次。
+        List<String> keys = new ArrayList<>(attr.staticAttribute.getControlInputKeys());
+        keys.add(AUTOPILOT_MOVE);
+        this.controlInputKeys = List.copyOf(keys);
     }
 
     @Override
@@ -420,7 +439,7 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
 
     @Override
     protected List<String> getControlInputKeys() {
-        return attr.staticAttribute.getControlInputKeys();
+        return controlInputKeys;
     }
 
     @Override

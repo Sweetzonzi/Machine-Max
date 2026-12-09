@@ -112,12 +112,7 @@
     "manual_gear_shift": {
       "type": "boolean",
       "default": false,
-      "description": "关闭自动换挡。"
-    },
-    "separate_throttle_brake": {
-      "type": "boolean",
-      "default": false,
-      "description": "无玩家偏好时使用分离的油门/刹车输入。"
+      "description": "关闭自动换挡。无人驾驶时不生效：没有驾驶者拨挡，车控一律自动换挡。"
     },
     "pivot_yaw_rate": {
       "type": "number",

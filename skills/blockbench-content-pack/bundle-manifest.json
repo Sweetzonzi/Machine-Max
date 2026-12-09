@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-10",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "e74cf5f8441b8386d37a918fb6a52381bd00e824",
+    "revision": "5b926fbaa6cf86099168d9eab4caecce5374563c",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -336,8 +336,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/car_controller_static_attr.schema.json",
-        "bytes": 9040,
-        "sha256": "12ac10acdbf93bfb7fefb78d90210b33a656109da13a35ceadfbc2a7391bace8"
+        "bytes": 9118,
+        "sha256": "aad346a511f098aeb388b22d8b3abbee4bd4816783944a068bc0287fa8cd36c3"
       },
       {
         "path": "references/schemas/subsystem/static/coupler_static_attr.schema.json",
@@ -381,8 +381,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/motorbike_controller_static_attr.schema.json",
-        "bytes": 6062,
-        "sha256": "0a8ff01bb903d1b4096c4ce343b0f42a89518e4a9905db2f5e52dd38752cc691"
+        "bytes": 6140,
+        "sha256": "ec81e3802a1ab6a834decd55087b4b4b3d17578cb351c86b95db84257750e0d0"
       },
       {
         "path": "references/schemas/subsystem/static/reactive_armor_static_attr.schema.json",
@@ -406,8 +406,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/track_controller_static_attr.schema.json",
-        "bytes": 4211,
-        "sha256": "c44636036e8c2c2ba51e85c38cf09f837a7c93a1f190e427cb2a21ca93e24ddc"
+        "bytes": 4121,
+        "sha256": "6081e797f0dcfe77c9fdf9a71e9a4b0b7e61d3382ae055ab3c6ccd18462bef56"
       },
       {
         "path": "references/schemas/subsystem/static/track_drive_static_attr.schema.json",

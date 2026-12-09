@@ -22,6 +22,5 @@
   "steering_smoothing": 0.1,
   "brake_smoothing": 0.2,
   "auto_hand_brake": true,
-  "manual_gear_shift": false,
-  "separate_throttle_brake": false
+  "manual_gear_shift": false
 }

@@ -152,13 +152,6 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     public abstract boolean isManualGearShift();
 
     /**
-     * 无玩家偏好时是否使用分离油门/刹车。默认沿用意图模式。
-     */
-    public boolean isSeparateThrottleBrake() {
-        return false;
-    }
-
-    /**
      * 转向输入平滑系数。默认沿用轮式控制器的 0.1。
      */
     protected float getSteeringSmoothing() {
@@ -876,28 +869,36 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         if (this.moveInput != null && moveInputConflict != null) {
             byte[] moveInput = this.moveInput;
             byte[] moveInputConflict = this.moveInputConflict;
+            // 驾驶者身份本拍只算一次：字节形状、方向推断、反向裁剪与换挡权都由它派生。
+            boolean autonomous = !ControlPreference.hasHumanDriver(this);
 
             if (ControlPreference.shouldRawThrottleBrake(this)) {
                 float targetThrottle = moveInput[2] / 100f;
-                float targetBrake = moveInputConflict[2] / 100f;
+                // 制动格是踏板幅度，符号与行进方向无关；写负值也按踩下去处理。
+                float targetBrake = Math.abs(moveInputConflict[2] / 100f);
+                byte direction = inferDirectionForAutoShift(targetThrottle, autonomous);
+                // 反向裁剪只对无人驾驶：油门在那里是方向请求，推断没批准方向就不给动力。
+                // 有人驾驶的油门是踏板幅度、方向由挡位持有，手动倒挡 + 正油门必须留得住。
+                if (autonomous && targetThrottle * direction < 0) {
+                    targetThrottle = 0f;
+                }
 
                 actualThrottle = actualThrottle * 0.2f + targetThrottle * 0.8f;
                 float brakeSmoothing = Math.clamp(getBrakeSmoothing(), 0f, 1f);
                 actualBrake = actualBrake * (1f - brakeSmoothing) + targetBrake * brakeSmoothing;
 
-                if (targetThrottle < 0.01f && targetBrake < 0.01f) {
+                if (Math.abs(targetThrottle) < 0.01f && targetBrake < 0.01f) {
                     if (Math.abs(speed) < 1f && ControlPreference.shouldAutoHandBrake(this)) {
                         handBrake = true;
                     }
-                } else if (targetThrottle > 0.05f) {
+                } else if (Math.abs(targetThrottle) > 0.05f) {
                     if (ControlPreference.shouldAutoHandBrake(this) && handBrake) {
                         handBrake = false;
                     }
                 }
 
                 float avgEngineSpeed = calculateAvgSpeedAndControl();
-                byte direction = inferDirectionForAutoShift(targetThrottle);
-                autoShiftAll(avgEngineSpeed, direction);
+                autoShiftAll(avgEngineSpeed, direction, targetThrottle);
                 distributeDriveControl();
             } else {
                 float throttleInput = resolveDriveIntent(moveInput[2] / 100f);
@@ -918,6 +919,8 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
                     direction = targetThrottle > 0.01f
                             ? (byte) (forward ? 1 : -1)
                             : (byte) (speed >= 0 ? 1 : -1);
+                    // 意图模式下纵向输入是方向意图而不是踏板幅度：推断出的行进方向与它相反时，
+                    // 给动力会把车推向玩家没要的那一侧。分离踏板那一路不做这一步，见上面的裁剪。
                     if (targetThrottle * direction < 0) {
                         targetThrottle = 0;
                     }
@@ -927,15 +930,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
                 float brakeSmoothing = Math.clamp(getBrakeSmoothing(), 0f, 1f);
                 actualBrake = actualBrake * (1f - brakeSmoothing) + targetBrake * brakeSmoothing;
                 float avgEngineSpeed = calculateAvgSpeedAndControl();
-
-                for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-                    if (overrideCountDown.getOrDefault(gearbox, 0f) <= 0) {
-                        gearbox.switchGear(autoGearShift(gearbox, avgEngineSpeed, direction));
-                        if (Math.abs(speed) <= 1f && Math.abs(targetThrottle) > 0.01f) {
-                            gearbox.setClutched(true);
-                        }
-                    }
-                }
+                autoShiftAll(avgEngineSpeed, direction, targetThrottle);
 
                 distributeDriveControl();
 
@@ -965,16 +960,33 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         }
     }
 
-    private void autoShiftAll(float avgEngineSpeed, byte direction) {
+    /**
+     * 按同一方向与同一转速基准给全部变速箱选挡，并在低速踩下油门时补接离合。
+     * <p>
+     * 离合短路解决的是起步：{@link GearboxSubsystem#switchGear} 把离合置回分离并开始换挡窗口，
+     * 窗口结束后停在原地只踩油门不会让车动起来。停车与爬行（车速 1 格/秒以内）有油门就当作要起步。
+     * 被手动换挡压住的变速箱（{@code overrideCountDown} 未到期）整条跳过，玩家选定的挡位与离合保持原样。
+     *
+     * @param avgEngineSpeed 引擎与电机的平均转速（rpm），供选挡推算输出轴转速
+     * @param direction      自动换挡方向，见 {@link ShiftDirection}
+     * @param targetThrottle 本拍油门，范围 [-1, 1]；取绝对值判断有没有踩下去
+     */
+    private void autoShiftAll(float avgEngineSpeed, byte direction, float targetThrottle) {
+        boolean wantsLaunch = Math.abs(speed) <= 1f && Math.abs(targetThrottle) > 0.01f;
         for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-            if (overrideCountDown.getOrDefault(gearbox, 0f) <= 0) {
-                gearbox.switchGear(autoGearShift(gearbox, avgEngineSpeed, direction));
+            if (overrideCountDown.getOrDefault(gearbox, 0f) > 0) continue;
+            gearbox.switchGear(autoGearShift(gearbox, avgEngineSpeed, direction));
+            if (wantsLaunch) {
+                gearbox.setClutched(true);
             }
         }
     }
 
     /**
      * 计算引擎/电动机平均转速，并向每个引擎/电动机单独发送油门控制信号。
+     * <p>
+     * 两种动力源都按油门幅值下发：负号只表示“往哪边开”，行进方向由变速箱的比率持有，
+     * 动力源本身没有方向概念，收到负值只会被当成反向驱动或倒拖。
      */
     protected float calculateAvgSpeedAndControl() {
         float avgEngineSpeed = 0f;
@@ -988,7 +1000,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
             }
         }
         for (Map.Entry<MotorSubsystem, String> entry : motors.entrySet()) {
-            sendSignalToTarget(entry.getValue(), entry.getKey(), actualThrottle);
+            sendSignalToTarget(entry.getValue(), entry.getKey(), Math.abs(actualThrottle));
             if (entry.getKey().isActive()) {
                 avgEngineSpeed += entry.getKey().getRotSpeed();
                 activeMotorCount++;
@@ -1003,19 +1015,24 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 分离模式下推断自动换挡的方向参数。
+     * 推断本拍自动换挡的方向，两张表见 {@link ShiftDirection}。
+     *
+     * @param targetThrottle 本拍油门，范围 [-1, 1]；无人驾驶停下时它的符号就是方向请求
+     * @param autonomous     本拍是否无人驾驶
+     * @return {@link ShiftDirection#FORWARD}、{@link ShiftDirection#REVERSE} 或 {@link ShiftDirection#HOLD}
      */
-    private byte inferDirectionForAutoShift(float targetThrottle) {
-        if (targetThrottle > 0.05f) {
-            for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-                if (gearbox.getCurrentGear() < 0) {
-                    return -1;
-                }
-            }
-            return 1;
+    private byte inferDirectionForAutoShift(float targetThrottle, boolean autonomous) {
+        return ShiftDirection.infer(speed, targetThrottle, autonomous, isReverseGearEngaged());
+    }
+
+    /** 任一变速箱的当前挡位是否挂在倒挡一侧（比率为负）。多箱的车由同一份方向驱动，正常同侧。 */
+    private boolean isReverseGearEngaged() {
+        for (GearboxSubsystem gearbox : gearboxes.keySet()) {
+            // 比率表由内容包给出，空表的型号没有挡位可挂，也就不存在倒挡一侧。
+            if (gearbox.gearRatios.length == 0) continue;
+            if (gearbox.gearRatios[gearbox.getCurrentGear()] < 0) return true;
         }
-        if (Math.abs(speed) < 0.5f) return 0;
-        return (byte) (speed >= 0 ? 1 : -1);
+        return false;
     }
 
     /**

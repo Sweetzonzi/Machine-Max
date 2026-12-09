@@ -100,7 +100,7 @@
     "manual_gear_shift": {
       "type": "boolean",
       "default": false,
-      "description": "是否启用手动换挡。若为false，则自动换挡。"
+      "description": "是否启用手动换挡。若为false，则自动换挡。无人驾驶时不生效：没有驾驶者拨挡，车控一律自动换挡。"
     },
     "auto_hand_brake": {
       "type": "boolean",

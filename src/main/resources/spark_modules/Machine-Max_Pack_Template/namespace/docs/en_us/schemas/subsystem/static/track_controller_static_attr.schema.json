@@ -112,12 +112,7 @@
     "manual_gear_shift": {
       "type": "boolean",
       "default": false,
-      "description": "Disable automatic gear selection."
-    },
-    "separate_throttle_brake": {
-      "type": "boolean",
-      "default": false,
-      "description": "Use separate throttle and brake inputs when no player preference is present."
+      "description": "Disable automatic gear selection. Ignored when nobody drives: without a driver to shift, the controller always shifts by itself."
     },
     "pivot_yaw_rate": {
       "type": "number",
