@@ -30,8 +30,10 @@ import org.joml.Vector3f;
  * 参与，显式声明开关后光强完全由内容字段决定）；全局倍率由 {@link ScreenSpaceLightBuffer}
  * 统一乘且只乘一次，合计每项各乘一次。</p>
  *
- * <p>{@code 1/d²} 的奇点截断：曳光沿弹道掠过车体与地面，距离可以小到几十厘米，因此沿用
- * {@link ScreenSpaceLight#DEFAULT_NEAR_RADIUS_M} 的 0.5 m。</p>
+ * <p><b>近场半径</b>（{@code 1/d²} 在它以内按平台取平）取内容包的 {@code visual.tracer_light_near_radius}，
+ * 缺省 {@link ScreenSpaceLight#DEFAULT_NEAR_RADIUS_M}：它应当与弹体半长同量级，而弹体的长度不从
+ * 口径折算（口径只决定迎流面积与风阻截面积，同口径的短弹与长杆弹可以差十倍）。同一个值还当
+ * S2 的绝对容差——投射物模型自己写深度缓冲，容差小于弹体在视线方向上的半长就会把光源自己剔掉。</p>
  *
  * <p>三条剔除留在本类，不进入光源表的公共剔除：光心在相机背后、光心距离超过渲染距离、
  * 屏幕投影半径小于下限。这样容量表里的候选与拆出通用通路之前的曳光链逐一对应
@@ -61,20 +63,6 @@ public class ProjectileTracerLightSource implements ScreenSpaceLightSource {
     private static final float LIGHT_RADIUS_PER_MM_M = 0.02f;
     /** 照亮半径上限（m）：避免超大口径变成探照灯 */
     private static final float LIGHT_RADIUS_MAX_M = 8.0f;
-
-    /**
-     * 遮挡容差的绝对下限（m）：口径折算的常数项。
-     *
-     * <p>容差的物理下界是“弹体自身几何在视线方向上的半长”——投射物模型自己写深度缓冲
-     * （{@code RenderType.entityTranslucent} 缺省写深度），因此在光源中心处采到的深度可能是
-     * 模型前表面、比光心更近。容差小于这个量就会把光源自己剔掉、光凭空消失。弹体细长比约 5、
-     * 半长约为口径的 2.5 倍，再加上模型原点偏移与深度量化的余量，取“每毫米口径 2 mm + 0.20 m”。</p>
-     */
-    private static final float OCCLUSION_TOL_BASE_M = 0.20f;
-    /** 每毫米口径增加的遮挡容差（m）：2 mm/mm */
-    private static final float OCCLUSION_TOL_PER_MM_M = 0.002f;
-    /** 遮挡容差上限（m）：容差越大越容易从近处遮挡物漏光 */
-    private static final float OCCLUSION_TOL_MAX_M = 1.0f;
 
     /** 超时淡出起点（tick）：与 {@code ClientProjectileRenderer} 的曳光淡出包络一致 */
     private static final int FADE_TICKS = 20;
@@ -166,8 +154,13 @@ public class ProjectileTracerLightSource implements ScreenSpaceLightSource {
 
             Vec3i color = visual.tracerLightColor().orElse(type.getTracerColor());
             colorScratch.set(color.getX() / 255f, color.getY() / 255f, color.getZ() / 255f);
+            // 近场半径同时是 S2 的绝对容差：弹体模型自己写深度，容差小于半长就会把光源自己剔掉
+            double nearRadiusOrFallback = visual.tracerLightNearRadius()
+                    .orElse((double) ScreenSpaceLight.DEFAULT_NEAR_RADIUS_M);
+            float nearRadius = (float) nearRadiusOrFallback;
             light.setPoint(viewPos, radius, colorScratch, intensity,
-                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, occlusionTolerance(caliberMm), 0f);
+                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, nearRadius, 0f);
+            light.setNearRadius(nearRadius);
             // 光晕半径用内容强度（不含透明度因子与超时淡出）派生：曳光线淡出时尺寸不该跟着缩
             light.setGlow((float) type.getTracerLightIntensity(), (float) visual.tracerGlow());
             light.setGlare((float) visual.tracerGlare());
@@ -189,19 +182,5 @@ public class ProjectileTracerLightSource implements ScreenSpaceLightSource {
     private static float lightRadius(float caliberMm) {
         if (caliberMm <= 0f) return 0f;
         return Math.min(LIGHT_RADIUS_BASE_M + LIGHT_RADIUS_PER_MM_M * caliberMm, LIGHT_RADIUS_MAX_M);
-    }
-
-    /**
-     * 遮挡容差的绝对分量：{@code 0.20 m + 2 mm × 口径(mm)}，上限 1 m。
-     *
-     * <p>着色器里的判据是“光源屏幕位置处的场景深度 < 光源前向深度 − 容差 → 本帧跳过该光源”，
-     * 容差太小时投射物模型会把自己剔掉（模型写深度缓冲），太大时近处遮挡物漏光，
-     * 因此按弹体的细长比与口径线性折算。见 {@link #OCCLUSION_TOL_BASE_M}。</p>
-     *
-     * @param caliberMm 弹种口径（mm）
-     * @return 容差的绝对分量（m）
-     */
-    private static float occlusionTolerance(float caliberMm) {
-        return Math.min(OCCLUSION_TOL_BASE_M + OCCLUSION_TOL_PER_MM_M * caliberMm, OCCLUSION_TOL_MAX_M);
     }
 }

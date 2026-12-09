@@ -241,9 +241,10 @@ class ScreenSpaceLightProbe {
         int average = program(functions + """
                 uniform float ProbeReceiverZ;
                 uniform vec3 ProbeLight;
+                uniform float ProbeNearRadius;
                 void main() {
                     vec3 p = viewPos(vec2(0.0, 0.5), ProbeReceiverZ);
-                    float visibility = averagedLightVisibility(p, ProbeLight);
+                    float visibility = averagedLightVisibility(p, ProbeLight, length(p - ProbeLight), ProbeNearRadius);
                     fragColor = vec4(visibility, 0.0, 0.0, 1.0);
                 }
                 """);
@@ -260,6 +261,10 @@ class ScreenSpaceLightProbe {
                 Arrays.fill(depth, b / 10 - a);
                 float blocked = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false)[0];
                 assertEquals(0, blocked, 1e-6, "连续前景覆盖应能完全抑制表面光");
+                float tinyRadius = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false, 10_000, .001f)[0];
+                assertEquals(blocked, tinyRadius, 0, "r 远小于 0.12·d 时采样区间不变，结果与 r = 0 逐位相同");
+                float insideRadius = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false, 10_000, 1000f)[0];
+                assertEquals(1, insideRadius, 0, "r ≥ d 时整段落在光源自身球内，直接放光、不读深度");
                 float offscreen = renderTraceDepth(average, 128, 2, 20, 20, 512, 1, a, b, depth, false)[0];
                 assertTrue(offscreen > .5 && offscreen < 1, "越界样本按放光计，不能钳在边缘或缩小分母");
                 float near = renderTraceDepth(average, 128, 2, 20, .01f, 128, 1, a, b, depth, false)[0];
@@ -541,6 +546,16 @@ class ScreenSpaceLightProbe {
     private static float[] renderTraceDepth(int program, int w, int h, float receiverZ, float lightZ,
                                             float lightX, float lightY, float a, float b, float[] depth,
                                             boolean sceneReceiver, float shadowRange) {
+        return renderTraceDepth(program, w, h, receiverZ, lightZ, lightX, lightY, a, b, depth,
+                sceneReceiver, shadowRange, 0f);
+    }
+
+    /**
+     * @param nearRadius 逐盏近场半径（m）：传 0 即关闭近场豁免，0 以外按 §2.2 收窄采样区间
+     */
+    private static float[] renderTraceDepth(int program, int w, int h, float receiverZ, float lightZ,
+                                            float lightX, float lightY, float a, float b, float[] depth,
+                                            boolean sceneReceiver, float shadowRange, float nearRadius) {
         glActiveTexture(GL_TEXTURE0);
         int depthTexture = texture(w, h, GL_RED, depth);
         hierarchy.build(depthTexture, w, h, a, b);
@@ -557,6 +572,7 @@ class ScreenSpaceLightProbe {
         glUniform1f(glGetUniformLocation(program, "ProbeReceiverZ"), receiverZ);
         glUniform1f(glGetUniformLocation(program, "ProbeSceneReceiver"), sceneReceiver ? 1 : 0);
         glUniform1f(glGetUniformLocation(program, "ShadowRange"), shadowRange);
+        glUniform1f(glGetUniformLocation(program, "ProbeNearRadius"), nearRadius);
         glUniform3f(glGetUniformLocation(program, "ProbeLight"), (lightX - w * .5f) * lightZ / 128,
                 (lightY - h * .5f) * lightZ / 128, -lightZ);
         glUniform1i(glGetUniformLocation(program, "MCDepthSampler"), 0);

@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-09",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "434c6017f8f200b9749d91e4189d7ee16d0b850d",
+    "revision": "6180c0cf50e016226b0ff9eb998e7a03ece70125",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -146,8 +146,8 @@
       },
       {
         "path": "references/schemas/projectile/projectile.schema.json",
-        "bytes": 18989,
-        "sha256": "d93e4692b60d5c3254b6232f2c2ece3a4c5cdf8648066945c9810c2a29bb70d5"
+        "bytes": 19640,
+        "sha256": "c8ebb45b5a4228072973a729e6164a7ac270d2ffa65873737f7ddc44773c76f4"
       },
       {
         "path": "references/schemas/recipe/blueprint_research_recipe.schema.json",

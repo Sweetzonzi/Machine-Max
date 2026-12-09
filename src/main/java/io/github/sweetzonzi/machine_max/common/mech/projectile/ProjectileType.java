@@ -451,6 +451,18 @@ public abstract class ProjectileType {
          */
         double tracerLightRadius,
         /**
+         * 曳光光源的近场半径（m，可选，默认 0.5）：光源自身的球半径，{@code 1/d²} 在它以内按平台取平。
+         * <p>
+         * 它同时是 S3 在光心一端的采样排除长度与 S2 的绝对容差，应当与弹体半长同量级——投射物
+         * 模型自己写深度缓冲、光心在模型内部，两处都需要把弹体自身那段排除掉。弹体的长度不从口径
+         * 折算（口径只决定迎流面积与风阻截面积，同口径的短弹与长杆弹可以差十倍），因此由内容给出。
+         * <p>
+         * 缺省 0.5 m 维持现行亮度观感；取值须在 {@code [0, }{@value #MAX_LIGHT_RADIUS_M}{@code ]} 内。
+         * 下调它会让贴脸更亮（表面亮度 {@code I/r²} 上升）而中远距离不变，要让观感不变就得按
+         * {@code E_s·r²} 一起重标 {@link #tracerLightIntensity}。
+         */
+        Optional<Double> tracerLightNearRadius,
+        /**
          * 曳光光源颜色（可选）。缺省（{@link Optional#empty()}）回退到 {@link #tracerColor}：
          * 光是曳光自己发的，同色是常规情形；需要"曳光线与照明颜色不同"时（暖色弹道曳光配白色照明）
          * 才显式配置。
@@ -574,12 +586,24 @@ public abstract class ProjectileType {
             return DataResult.success(value);
         });
 
+        /**
+         * {@link #tracerLightNearRadius} 的校验：{@code [0, 64]} 内的有限值。
+         */
+        private static final Codec<Double> NEAR_RADIUS_CODEC = Codec.DOUBLE.validate(value -> {
+            if (!Double.isFinite(value) || value < 0.0 || value > MAX_LIGHT_RADIUS_M) {
+                return DataResult.error(() -> "tracer_light_near_radius 必须是 [0, " + MAX_LIGHT_RADIUS_M
+                        + "] m 内的有限值，实际为 " + value);
+            }
+            return DataResult.success(value);
+        });
+
         /** 完整默认视觉属性 */
         public static final VisualProperties DEFAULT = new VisualProperties(
             new Vec3i(255, 255, 255), 200,
             2.0, 2.0,
             3.0,
             DERIVE_LIGHT_RADIUS,
+            Optional.empty(),
             Optional.empty(),
             Optional.empty(),
             1.0,
@@ -604,6 +628,8 @@ public abstract class ProjectileType {
                 .forGetter(VisualProperties::tracerLightIntensity),
             LIGHT_RADIUS_CODEC.optionalFieldOf("tracer_light_radius", DEFAULT.tracerLightRadius)
                 .forGetter(VisualProperties::tracerLightRadius),
+            NEAR_RADIUS_CODEC.optionalFieldOf("tracer_light_near_radius")
+                .forGetter(VisualProperties::tracerLightNearRadius),
             Vec3i.CODEC.optionalFieldOf("tracer_light_color")
                 .forGetter(VisualProperties::tracerLightColor),
             Codec.BOOL.optionalFieldOf("tracer_light_enabled")

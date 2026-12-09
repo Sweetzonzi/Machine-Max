@@ -225,6 +225,13 @@
           "minimum": 0,
           "default": 2,
           "description": "Maximum tracer line length in meters, drawn behind the projectile. The line starts at zero and grows with the displayed travel distance up to this limit. Set to 0 to hide the line without changing tracer lighting or particles."
+        },
+        "tracer_light_near_radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "default": 0.5,
+          "description": "Radius in meters of the tracer light source itself: surfaces closer than this are lit at the plateau value, and it is also the length excluded at the light end of screen-space occlusion and the tolerance of the glare occlusion test. Keep it on the order of the projectile's half-length - projectile length is not derived from caliber, which only sets frontal area and drag cross-section. Default 0.5; lowering it brightens the near field (surface brightness intensity / radius^2 rises), so rescale tracer_light_intensity as brightness ~ surface brightness * radius^2 to keep the look."
         }
       },
       "additionalProperties": true,

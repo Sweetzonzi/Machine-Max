@@ -225,6 +225,13 @@
           "minimum": 0,
           "default": 2,
           "description": "从弹丸位置向后绘制的最大曳光线长度（米）。线段从零长随呈现的飞行距离增长，最多达到配置值。设为 0 时隐藏线段，不影响曳光光照和粒子。"
+        },
+        "tracer_light_near_radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "default": 0.5,
+          "description": "曳光光源自身的球半径（米）：距离小于它的表面按平台值取光，同时是屏幕空间遮挡在光心一端的排除长度与星芒遮挡判定的容差。应当与弹体半长同量级——弹体长度不从口径折算，口径只决定迎流面积与风阻截面积。缺省 0.5；下调会让贴脸更亮（表面亮度 强度/半径² 上升），要让观感不变需同时按 强度 ≈ 面亮度 × 半径² 重标 tracer_light_intensity。"
         }
       },
       "additionalProperties": true,

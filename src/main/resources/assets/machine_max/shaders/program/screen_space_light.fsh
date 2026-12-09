@@ -148,6 +148,8 @@ const int   OCCL_MAX_STEPS  = 256;   // 单条射线的层级/原始深度查询
 const int   OCCL_PIXEL_STEPS = 256;  // 全部光源共用的每像素预算，按光源表顺序分配，限制重叠光源的总成本
 const float OCCL_START_M   = 0.05;  // 从受光点沿光线排除的长度（m）
 const float OCCL_END_M     = 0.15;  // 光心一端排除的长度（m），与星芒的 LightTol 独立
+const float S3_RECEIVER_T  = 0.06;  // 受光点一端的采样起点（屏幕参数 t）
+const float S3_LIGHT_T     = 0.88;  // 光心一端的采样终点（屏幕参数 t）：光心侧最后 12% 段长不采样
 const float OCCL_BIAS_M    = 0.03;  // 场景厚度层前的空隙（m），同深度不会命中
 const float OCCL_BIAS_REL_Z = 0.001; // 空隙随前向深度的增长量（m/m）
 const float OCCL_THICKNESS_REL_Z = 0.005; // 有限层厚度按场景前向深度的比例给出
@@ -474,16 +476,30 @@ int traceLightRay(vec3 P, vec3 C, float distancePC, vec3 receiverNormal, bool ha
 
 // 柔和遮挡：每个采样响应至多贡献1/32。越界样本按无遮挡计，分母固定，避免视口边缘跳变。
 // 0.25m是单边响应的过渡宽度；它不表示物体背面的有限厚度。
-float averagedLightVisibility(vec3 P, vec3 C) {
-    if (-C.z <= NEAR_Z) return 1.0;
+//
+// 采样区间在受光点一侧的 6% 之外，还要在光心一侧排除近场半径 r 覆盖的那一段：受光点到光心
+// 的距离小于 r 时整段都在光源自身的球里，按无遮挡返回；否则把终点收在 |X(t) − C| = r 处。
+// 屏幕参数 t 是 1/z 的线性混，米制距离换成 t 必须按两端的前向深度倒数求权重——写成 1 − r/d
+// 在斜视时会把排除长度低估到 1/2.5 以下，近场豁免等于没生效。
+// 推导见 docs/plan/进行中/渲染-屏幕空间遮挡逐光源近场豁免设计.md §2.2、§2.3。
+float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius) {
+    float zc = -C.z;
+    if (zc <= NEAR_Z) return 1.0;
+    float wA = 1.0 / max(-P.z, NEAR_Z);
+    float wB = 1.0 / zc;
+    float restA = wA * max(distancePC - nearRadius, 0.0);   // 半径以外的剩余线段在受光点一端的权重
+    float restB = wB * max(nearRadius, 0.0);                // 半径以内那段在光心一端的权重
+    float rest  = restA + restB;
+    float t1    = rest > 0.0 ? min(S3_LIGHT_T, restA / rest) : S3_LIGHT_T;
+    if (t1 <= S3_RECEIVER_T) return 1.0;                    // 整段都在球内：读 0 次深度
     vec2 a = OutSize * 0.5 + FocalPx * P.xy / (-P.z);
-    vec2 b = OutSize * 0.5 + FocalPx * C.xy / (-C.z);
+    vec2 b = OutSize * 0.5 + FocalPx * C.xy / zc;
     float rawA = DepthB / (-P.z) - DepthA;
-    float rawB = DepthB / (-C.z) - DepthA;
+    float rawB = DepthB / zc - DepthA;
     float depthSign = DepthB < 0.0 ? -1.0 : 1.0;
     float occ = 0.0;
     for (int i = 0; i < 32; i++) {
-        float t = mix(0.06, 0.88, (float(i) + 0.5) / 32.0);
+        float t = mix(S3_RECEIVER_T, t1, (float(i) + 0.5) / 32.0);
         vec2 uv = mix(a, b, t) / OutSize;
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) continue;
         float ray = mix(rawA, rawB, t);
@@ -681,7 +697,7 @@ void main() {
                     visible = result == RAY_HIT ? 1.0 - shadowWeight : 1.0;
                     if (CaptureOcclusionOff < 0.5) {
                         if (CaptureLegacy > 0.0) visible = mix(1.0, legacyLightVisibility(P, C), shadowWeight);
-                        else if (CaptureTraversal < 0.0) visible = mix(1.0, averagedLightVisibility(P, C), shadowWeight);
+                        else if (CaptureTraversal < 0.0) visible = mix(1.0, averagedLightVisibility(P, C, d, nearRadius), shadowWeight);
                     }
                     captureShadow = max(captureShadow, 1.0 - visible);
                 }
