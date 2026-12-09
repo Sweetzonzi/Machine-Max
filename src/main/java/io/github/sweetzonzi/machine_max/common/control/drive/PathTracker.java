@@ -1,0 +1,252 @@
+package io.github.sweetzonzi.machine_max.common.control.drive;
+
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * 横向跟踪器：把一拍位姿与参考折算成驾驶输入。
+ *
+ * <p>入口只有一个值元组：位置、航向、车速、时间步。位置取车辆<b>后轴</b>中心——自行车模型以后轴为参考点，
+ * 而载具实体的位姿在质心，换算由适配层 {@code AutoDriver} 完成。直接喂质心会让横向误差带上与轴距同量级的
+ * 常值偏置，表现为弯道切内角。</p>
+ *
+ * <p>一拍的计算顺序：投影求横向与航向误差 → 曲线限速 → 制动包络 → 前馈、反馈、阻尼三项曲率合成 →
+ * 折算成归一化转向并限幅 → 车速环给出纵向需求，按符号拆成油门与制动两轴。符号全部右正，
+ * 见 {@link #update} 的注释。</p>
+ *
+ * <p>线程：主线程（20 tps）。状态是上一拍的航向、转向偏置与车速积分，非线程安全。</p>
+ */
+public final class PathTracker {
+
+    /** 制动包络的第一个采样距离（m），其后按倍增展开。 */
+    private static final double HORIZON_BASE = 2.0;
+
+    /** 制动包络的采样点数上限，防御异常输入导致的死循环。 */
+    private static final int HORIZON_STEPS = 16;
+
+    /** 判定转向贴限的阈值。 */
+    private static final double SATURATION_THRESHOLD = 0.999;
+
+    private final ReferencePath reference;
+    private final SpeedEnvelope envelope;
+    private final TrackingTuning tuning;
+    private final BrakingEstimator brakingEstimator;
+
+    private double trim;
+    private double speedIntegral;
+    private double previousHeading;
+    private boolean hasPreviousHeading;
+    /** 阻尼项用的横摆角速度误差（rad/s），一阶滤波后使用，见 {@link TrackingDefaults#YAW_RATE_FILTER}。 */
+    private double yawRateErrorFiltered;
+
+    /**
+     * 构造跟踪器。
+     *
+     * @param reference 带速度剖面的参考
+     * @param envelope 车控包络
+     * @param tuning 跟踪参数
+     */
+    public PathTracker(ReferencePath reference, SpeedEnvelope envelope, TrackingTuning tuning) {
+        this.reference = reference;
+        this.envelope = envelope;
+        this.tuning = tuning;
+        this.brakingEstimator = new BrakingEstimator(envelope);
+    }
+
+    /**
+     * 推进一拍。
+     *
+     * <p>符号约定与参考一致，全部右正：横向误差 {@code e = d · r}（{@code d} 为车到垂足的位移，
+     * 右向量 {@code r = (−sin θ_ref, cos θ_ref)}），航向误差 {@code θ_e = wrap(θ_veh − θ_ref)}，
+     * 曲率与转向正值为右。三组量同号之后，反馈项只需要“往反方向修”。</p>
+     *
+     * <p>后轴自行车模型下误差动态与曲率只差一个车速因子：{@code ė = v·θ_e}、
+     * {@code ë = v²·(κ_veh − κ_ref)}。因此控制律在曲率域叠加：
+     * {@code κ_fb = −(ω_n²/v²)·e − (2ζω_n/v)·θ_e}，其中 {@code ω_n = 1/response_time}。
+     * 这一项闭环后得到 {@code ë + 2ζω_n·ė + ω_n²·e = 0}，超调只由阻尼比决定。</p>
+     *
+     * <p>阻尼项用实测横摆角速度而不是几何航向差 {@code θ_e/Δt}：打滑、侧风、单侧悬空推动车头时，
+     * 横摆角速度比横向误差早一拍出现，这一项是抗扰主力。</p>
+     *
+     * <p>这一项在运动学自行车上等价于给横向加速度加了一项惯性：直线参考下 {@code ψ̇ = ë/v}，
+     * 于是 {@code ë = −ω²e − 2ζω·ė − c·ë}，闭环实际阻尼是 {@code ζ/√(1+c)} 而不是 {@code ζ}。
+     * 标称阻尼比因此按 {@link TrackingDefaults#DAMPING} 取 1.0 与权重 0.8 合成约 0.745。
+     * 它的输入（横摆角速度误差）经过一阶滤波：参考曲率在段边界跳变、{@code ψ̇} 是逐拍差分，
+     * 不滤波会把两种尖峰放大成一次转向冲击。</p>
+     *
+     * @param position 后轴中心的世界坐标（格），{@code y} 分量不参与计算
+     * @param heading 车体航向（rad），从 +X 轴转向 +Z 轴为正
+     * @param speed 车速（m/s），负值按 0 处理
+     * @param dt 距上一拍的时间（s），须为有限正数
+     * @return 本拍驾驶指令与全部中间量
+     * @throws IllegalArgumentException 时间步非正，或位姿、车速含非有限数
+     */
+    public TrackingSnapshot update(Vec3 position, double heading, double speed, double dt) {
+        if (!Double.isFinite(dt) || dt <= 0.0) {
+            throw new IllegalArgumentException("时间步必须是有限正数（s），实际为 " + dt);
+        }
+        if (!Double.isFinite(position.x) || !Double.isFinite(position.z) || !Double.isFinite(heading)) {
+            throw new IllegalArgumentException("位姿必须是有限数：position = " + position + ", heading = " + heading);
+        }
+        if (!Double.isFinite(speed)) {
+            throw new IllegalArgumentException("车速必须是有限数（m/s），实际为 " + speed);
+        }
+        double currentSpeed = Math.max(speed, 0.0);
+        double yawRate = hasPreviousHeading
+                ? ReferencePath.wrapAngle(heading - previousHeading) / dt
+                : 0.0;
+        previousHeading = heading;
+        hasPreviousHeading = true;
+
+        ReferencePath.Projection projection = reference.project(position.x, position.z);
+        ReferencePath.ReferencePoint foot = projection.point();
+        double lateralError = projection.lateralError();
+        double headingError = ReferencePath.wrapAngle(heading - foot.heading());
+        double controlSpeed = Math.max(currentSpeed, TrackingDefaults.MIN_CONTROL_SPEED);
+        ReferencePath.ReferencePoint preview =
+                reference.sampleAt(foot.s() + controlSpeed * tuning.previewTime());
+
+        double planDeceleration = brakingEstimator.planDeceleration(tuning.brakingMargin());
+        double speedLimit = speedCommand(foot.s(), preview, controlSpeed, planDeceleration);
+
+        double omega = 1.0 / tuning.responseTime();
+        double feedbackGain = omega * omega / (controlSpeed * controlSpeed);
+        double headingGain = 2.0 * tuning.damping() * omega / controlSpeed;
+        double curvatureFeedback = -feedbackGain * lateralError - headingGain * headingError;
+
+        double curvatureFeedForward = preview.curvature();
+        double yawRateError = yawRate - controlSpeed * foot.curvature();
+        yawRateErrorFiltered += (yawRateError - yawRateErrorFiltered)
+                * Math.min(1.0, dt / (TrackingDefaults.YAW_RATE_FILTER + dt));
+        double curvatureDamping = -tuning.counterSteer() * yawRateErrorFiltered / controlSpeed;
+
+        trim -= tuning.steerTrimRate() * lateralError * dt;
+        trim = Math.max(-TrackingDefaults.TRIM_LIMIT, Math.min(TrackingDefaults.TRIM_LIMIT, trim));
+
+        double steer = clampToUnit(
+                (curvatureFeedForward + curvatureFeedback + curvatureDamping)
+                        * envelope.radiusAtSpeed(controlSpeed) + trim);
+
+        double speedError = speedLimit - currentSpeed;
+        double rawLongitudinal = tuning.speedKp() * speedError + tuning.speedKi() * speedIntegral;
+        integrateSpeed(speedError, rawLongitudinal, dt);
+        double longitudinal = clampToUnit(rawLongitudinal);
+        DriveCommand command = new DriveCommand(
+                steer, Math.max(longitudinal, 0.0), Math.max(-longitudinal, 0.0));
+
+        brakingEstimator.observe(currentSpeed, dt, command.brake(),
+                currentSpeed * currentSpeed * Math.abs(foot.curvature()));
+
+        return new TrackingSnapshot(
+                command,
+                foot.s(),
+                lateralError,
+                headingError,
+                foot.curvature(),
+                curvatureFeedForward,
+                curvatureFeedback,
+                curvatureDamping,
+                steer,
+                trim,
+                speedLimit,
+                currentSpeed,
+                planDeceleration,
+                Math.abs(steer) >= SATURATION_THRESHOLD);
+    }
+
+    /**
+     * 清空本拍之前的状态：转向偏置、车速积分、上一拍航向与制动窗口。
+     *
+     * <p>换参考、传送、重进恢复态时调用。上一拍航向必须清掉，否则换参考那一拍的横摆角速度
+     * 会拿旧航向当当前角速度，阻尼项会给出一次满舵偏置。</p>
+     */
+    public void reset() {
+        trim = 0.0;
+        speedIntegral = 0.0;
+        previousHeading = 0.0;
+        hasPreviousHeading = false;
+        yawRateErrorFiltered = 0.0;
+        brakingEstimator.reset();
+    }
+
+    /**
+     * 跟踪参数。
+     *
+     * @return 构造时传入的参数
+     */
+    public TrackingTuning tuning() {
+        return tuning;
+    }
+
+    /**
+     * 车控包络。
+     *
+     * @return 构造时传入的包络
+     */
+    public SpeedEnvelope envelope() {
+        return envelope;
+    }
+
+    /**
+     * 参考轨迹。
+     *
+     * @return 构造时传入的参考
+     */
+    public ReferencePath reference() {
+        return reference;
+    }
+
+    /**
+     * 本拍车速指令：剖面预览值、曲率物理上限与制动包络三者取小。
+     *
+     * <p>剖面值已含过弯余量，曲率物理上限是兜底——参考方只给名义车速（直线追击）时限速依然成立。
+     * 制动包络把“前方 L 米处的限速”折算成“此刻允许的车速”{@code sqrt(v_L² + 2·a_plan·L)}，
+     * 因此在线估计的减速度一旦变差，制动点会自动提前。</p>
+     */
+    private double speedCommand(double footS, ReferencePath.ReferencePoint preview,
+                                double controlSpeed, double planDeceleration) {
+        double limit = Math.min(preview.speedLimit(), envelope.vMax(Math.abs(preview.curvature())));
+        double horizon = brakingLimitedSpeed(footS, controlSpeed, planDeceleration);
+        return Math.min(limit, horizon);
+    }
+
+    /**
+     * 沿参考向前扫描，按规划减速度反解此刻允许的车速。
+     *
+     * <p>对前方的采样距离 {@code L} 与那里的限速 {@code v_L}，此刻的车速最多是
+     * {@code sqrt(v_L² + 2·a_plan·L)}：再多就以超过规划减速度的方式冲进那段。
+     * 采样距离从 {@link #HORIZON_BASE} 起倍增，覆盖到当前车速的停车距离为止。</p>
+     */
+    private double brakingLimitedSpeed(double fromS, double controlSpeed, double planDeceleration) {
+        double horizonEnd = controlSpeed * controlSpeed / (2.0 * Math.max(planDeceleration, 1.0e-3));
+        double limit = Double.MAX_VALUE;
+        double distance = 0.0;
+        for (int i = 0; i < HORIZON_STEPS && distance <= horizonEnd + HORIZON_BASE; i++) {
+            double limitHere = reference.sampleAt(fromS + distance).speedLimit();
+            limit = Math.min(limit, Math.sqrt(limitHere * limitHere + 2.0 * planDeceleration * distance));
+            distance = distance < HORIZON_BASE ? HORIZON_BASE : distance * 2.0;
+        }
+        return limit;
+    }
+
+    /**
+     * 车速误差的积分，带条件积分抗饱和。
+     *
+     * <p>只在误差落在积分带内、且纵轴没有顶到量程时累加：减速到再加速的过渡里，
+     * 饱和期的积分会把油门顶住，表现为该加速时还在滑行。判断用的是限幅前的纵轴值，
+     * 因为积分饱和的定义就是“控制器要的比执行器给得更多”。</p>
+     */
+    private void integrateSpeed(double speedError, double rawLongitudinal, double dt) {
+        boolean saturated = (rawLongitudinal > 1.0 && speedError > 0.0)
+                || (rawLongitudinal < -1.0 && speedError < 0.0);
+        if (saturated || Math.abs(speedError) >= TrackingDefaults.SPEED_INTEGRAL_BAND) {
+            return;
+        }
+        speedIntegral += speedError * dt;
+        speedIntegral = Math.max(-TrackingDefaults.SPEED_INTEGRAL_LIMIT,
+                Math.min(TrackingDefaults.SPEED_INTEGRAL_LIMIT, speedIntegral));
+    }
+
+    private static double clampToUnit(double value) {
+        return Math.max(-1.0, Math.min(1.0, value));
+    }
+}

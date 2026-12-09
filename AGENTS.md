@@ -40,6 +40,11 @@ io.github.sweetzonzi.machine_max/
 │   │   ├── control/                 # 控制绑定系统：ControlBinding, ControlGroup, GuiAction ...
 │   │   ├── energy/                  # 能源系统：EnergyGrid, MechPower, IEnergyStorage ...
 │   │   └── molang/                  # MoLang 表达式上下文：MechMolangContext
+│   ├── control/                     # 控制算法（不依赖绑定表，可脱离游戏单测）
+│   │   ├── PDController, PIDController, SteeringAssist, WrenchAllocator, RotationalMotorControl
+│   │   ├── aim/                     # 关节指向几何与解算：JointAimGeometry, AimMath ...
+│   │   ├── view/                    # 视角解算：ViewMath
+│   │   └── drive/                   # 横向跟踪与自动驾驶：PathTracker, ReferencePath, SpeedEnvelope ...
 │   ├── item/                        # PartItem, AssemblyItem, WeldingTorch, Crowbar, Blueprint ...
 │   │   └── prop/                    # 物品属性类
 │   ├── block/                       # Fabricator, ResearchTable, TotalStation, RoadBase
@@ -85,7 +90,7 @@ io.github.sweetzonzi.machine_max/
 ├── mixin/                           # 12 个 Mixin（6 服务端 + 6 客户端）
 ├── mixin_native/                    # 针对本项目自身类的 AOP Mixin（machine_max.native.mixins.json 注册）
 ├── mixin_interface/                  # 3 个 Mixin 接口（IClientLevelMixin, IEntityMixin, IProjectileMixin）
-├── util/                            # PD/PID 控制器、地形（LocalHeightField）、MMMath
+├── util/                            # 通用工具：MMMath、Easing、SpringDamper、地形（terrain/）等
 ├── external/                        # 外部资源与嵌入式引擎
 │   ├── js/                          # JS 桥接（早期 Rhino 实现，当前整体注释停用）
 │   │   └── hook/                    # AxisHook, EventToJS, KeyHooks
@@ -159,6 +164,7 @@ io.github.sweetzonzi.machine_max/
 | 修复渲染       | `client/render/renderer/`                      | VehicleWorldRenderer 遍历已登记载具的 SubPart |
 | 修复碰撞       | `common/mech/vehicle/collision/`               | CollisionHandler + CollisionEffectManager |
 | 修复输入/控制    | `client/input/` + `common/mech/control/`       | 键盘 → 网络包 → 信号系统                           |
+| 修改自动驾驶跟踪   | `common/control/drive/`                        | PathTracker、ReferencePath、SpeedEnvelope；台架在 `src/test/.../control/drive/` |
 | 修复能源系统     | `common/mech/energy/`                          | EnergyGrid 直流总线                           |
 | 修改信号系统     | `common/mech/signal/`                          | SignalChannel, ISignalReceiver/Sender     |
 | 修改投射物      | `common/mech/projectile/`                      | ProjectileManager（SoA）、BFDamageApi        |
