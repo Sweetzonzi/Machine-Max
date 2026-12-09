@@ -97,7 +97,7 @@ F6按键默认以源码注释停用：没有构造诊断`KeyMapping`，没有注
 
 启用后可在控制设置重绑定，默认F6。按一次仅请求一次截取，最多等待5秒有光源的帧；可以先请求再开火。截取会同步绘制多组完整参考并保存大图，适合开发诊断。保存目录为`run/screenshots/mm-light-*/`，使用后将这些开发代码块恢复为注释。
 
-截取格式1记录`capture_format_version`、效果ID、深度编码、完整标量控制值，以及颜色、深度和三份源码的SHA-256。回放核对已有校验值，尺寸、数组长度、深度字节数或校验值不一致时拒绝执行。顶点源码也随帧保存。
+截取格式2记录`capture_format_version`、效果ID、深度编码、完整标量控制值，以及颜色、深度和三份源码的SHA-256。回放核对已有校验值，尺寸、数组长度、深度字节数或校验值不一致时拒绝执行。顶点源码也随帧保存。格式2的光照数组是5个打包数组（`LightView`/`LightColor`/`LightScreen`/`LightAux`/`LightOccl`，长度128/128/128/128/64），格式1及更早是7个逐量数组（`LightView`/`LightColor`/`LightTol`/`LightOcclusion`/`LightNearRadius`/`LightGlow`/`LightGlare`）；回放按`capture_format_version`取对应契约，旧截取仍可重放。
 
 格式0是没有`capture_format_version`的截图目录：支持既有颜色、深度和字段；缺少`ShadowRange`表示截取时没有距离裁剪，候选源码的范围设置为1000000m以保持这一语义，报告标记`legacy_unbounded_range=true`。没有顶点文件时使用协议中的全屏三角形。保存源码不使用层级时无需`depth_reduce.fsh`。缺少哈希不能验证文件是否被编辑，报告会标明可用的校验情况。
 

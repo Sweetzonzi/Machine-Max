@@ -7,6 +7,8 @@ import org.junit.jupiter.api.io.TempDir;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.nio.file.*;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -49,6 +51,21 @@ class ScreenSpaceLightDiagnosticsTest {
         assertThrows(FileAlreadyExistsException.class, () -> ScreenSpaceLightDiagnostics.main(new String[]{
                 "--compare-left", left.toString(), "--compare-right", left.toString(), "--output", output.toString()}));
         assertEquals("preserve", Files.readString(marker));
+    }
+
+    @Test void arrayLayoutMatchesTheShaderProgram() throws Exception {
+        JsonObject program = JsonParser.parseString(Files.readString(
+                Path.of("src/main/resources/assets/machine_max/shaders/program/screen_space_light.json"))).getAsJsonObject();
+        Map<String, Integer> declared = new LinkedHashMap<>();
+        for (var element : program.getAsJsonArray("uniforms")) {
+            JsonObject uniform = element.getAsJsonObject();
+            int count = uniform.get("count").getAsInt();
+            if (count > 16) declared.put(uniform.get("name").getAsString(), count);
+        }
+        String[] names = ScreenSpaceLightDiagnostics.arrayNames(2);
+        int[] lengths = ScreenSpaceLightDiagnostics.arrayLengths(2);
+        assertEquals(names.length, declared.size(), "程序 JSON 声明的光照数组必须与格式 2 的回放契约一一对应");
+        for (int i = 0; i < names.length; i++) assertEquals(lengths[i], declared.get(names[i]), names[i]);
     }
 
     @Test void rejectsTruncatedDepthBeforeCreatingGraphicsContext() throws Exception {

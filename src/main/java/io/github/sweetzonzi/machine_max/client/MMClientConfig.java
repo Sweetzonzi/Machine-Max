@@ -68,6 +68,8 @@ public class MMClientConfig {
     private static final ModConfigSpec.DoubleValue SCREEN_SPACE_LIGHT_NORMAL_WEIGHT;
     /** 受光点到光源的遮挡计算范围（米）；0关闭S3，最后25%平滑淡出阴影。 */
     private static final ModConfigSpec.DoubleValue SCREEN_SPACE_LIGHT_SHADOW_RANGE;
+    /** 屏幕空间光照的分档计时（诊断）：开启后按窗口轮换容量上限与 S3 范围并把耗时报进日志 */
+    private static final ModConfigSpec.BooleanValue SCREEN_SPACE_LIGHT_TIMING;
     private static final ModConfigSpec.BooleanValue RENDER_HIT_WHITENING;
     private static final ModConfigSpec.BooleanValue RENDER_DESTROY_BLACKENING;
     private static final ModConfigSpec.BooleanValue RENDER_FORCE_TRANSLUCENT_PARTS;
@@ -215,6 +217,14 @@ public class MMClientConfig {
                         + "0 disables surface shadows without disabling lighting, glow or glare.\n"
                         + "Range: 0.0 ~ 64.0. Default: 8.0; use 16.0 for a larger shadowed region.")
                 .defineInRange("screen_space_light_shadow_range", 8.0, 0.0, 64.0);
+
+        SCREEN_SPACE_LIGHT_TIMING = builder
+                .comment("Diagnostic timing sweep for the screen-space lighting pass. While enabled it cycles the\n"
+                        + "light capacity limit (32/16/8/4) and the shadow query range (configured/off) once per second,\n"
+                        + "and logs one [LightTiming] line per step with GPU pass time, CPU collection time and frame time.\n"
+                        + "The pass is measurable this way because the per-light cost is proportional to the light count.\n"
+                        + "Default: false")
+                .define("screen_space_light_timing", false);
 
         RENDER_HIT_WHITENING = builder
                 .comment("Show a white flash on parts when they are hit.\nDefault: true")
@@ -713,6 +723,19 @@ public class MMClientConfig {
     /** @return S3受光点到光源的最大距离（米），0关闭S3，范围[0,64]。 */
     public static float getScreenSpaceLightShadowRange() {
         return SCREEN_SPACE_LIGHT_SHADOW_RANGE.get().floatValue();
+    }
+
+    /**
+     * 屏幕空间光照的分档计时开关（诊断）。
+     *
+     * <p>开启后光照 pass 会把本帧的时间窗口切成若干个档，每档轮换"光源容量上限"与"S3 范围是否关闭"，
+     * 每档结束打一条 {@code [LightTiming]} 日志：档位、容量、S3 范围、平均光源数、GPU pass 时间、
+     * CPU 采集时间与整帧时间。它不改变任何光照参数，只影响这一帧最多收录几盏灯。</p>
+     *
+     * @return 是否处于分档计时状态，缺省 false
+     */
+    public static boolean isScreenSpaceLightTiming() {
+        return SCREEN_SPACE_LIGHT_TIMING.get();
     }
 }
 

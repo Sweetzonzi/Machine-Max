@@ -29,11 +29,11 @@ import java.util.Map;
  * 不会按球光或按 S2 悄悄渲染；表面项的 S3 由着色器统一执行，不经过这个模式。两者接入 GPU 编码后
  * 本条判断才放开（设计文档 §4.1、§10 的 P5）。</p>
  *
- * <p><b>提交到 GPU 的数值口径在这里统一一次</b>：颜色在写入槽位时由 sRGB 编码转成线性辐射度
- * （内容包里的 {@code [0,255]} 颜色按显示值理解；直接当线性系数用会让暖色偏冷），强度在写入时
- * 乘上全局倍率，光晕的阈值半径在写入时按 {@code Rg = GLOW_SCALE_M · sqrt(I_base) · k} 算好
- * （着色器不做 {@code sqrt}）。片元的算子有两条：表面项逐光源
- * {@code color · I · o · v · w(d) / max(d², d_min²)} 求和后经合成曲线映射回显示值
+ * <p><b>提交到 GPU 的数值口径与派生量在这里统一一次</b>。颜色在写入槽位时由 sRGB 编码转成线性
+ * 辐射度（内容包里的 {@code [0,255]} 颜色按显示值理解；直接当线性系数用会让暖色偏冷），强度在
+ * 写入时乘上全局倍率，光晕阈值半径按 {@code Rg = GLOW_SCALE_M · sqrt(I_base) · k} 算好，包围半径
+ * {@code max(R, Rg)} 直接平方后上传。片元的算子有两条：表面项逐光源
+ * {@code color · I · o · v · w(d) / max(d², r²)} 求和后经合成曲线映射回显示值
  * （{@code o} 是由全局 {@code NormalWeight} 控制的朝向响应；{@code v} 是 S3 可见性，命中为 0，
  * 完整未命中和未知为 1）；空气散射光晕
  * {@code Scatter · k · color · I · ∫1/r² dt · w(b/Rg)} 求和后加在曲线之后
@@ -43,11 +43,12 @@ import java.util.Map;
  * {@code I} 与 {@code R} 不成标定比例时），按照明半径剔除会把光晕一起丢掉。当前标定下
  * {@code Rg/R ≤ 0.52}，这条恒取 {@code R}，它防的是内容。</p>
  *
- * <p><b>星芒（单轴镜头拉丝）只上传逐来源倍率</b>：臂长与臂根亮度都在片元里按"相机处的表观照度"
- * {@code I/d²} 现场求值（设计文档 §3.7），光源表不做任何派生。它不进影响球——星芒是固定角度的
- * 成像项而不是米制范围，{@code max(R, Rg)} 里没有它的位置；片元按像素距离自己剔除。代价是
- * 整球落在视锥外的光源会先被本类剔除，连带没有星芒——只有极远处（影响球张角小于臂长）才会发生，
- * 那时表观照度已可忽略。</p>
+ * <p><b>凡与像素无关的量都不留给片元算</b>：光心的屏幕投影、星芒的臂长与臂根亮度只依赖光心、
+ * 强度、近场半径与本帧的焦距/视口，却要在每个像素上重算一遍；放在这里算，每盏灯省掉一次除法、
+ * 一次开方与十几次 ALU（见 {@link #writeGlare}）。它不进影响球——星芒是固定角度的成像项而不是
+ * 米制范围，{@code max(R, Rg)} 里没有它的位置；片元按像素距离自己剔除。代价是整球落在视锥外的
+ * 光源会先被本类剔除，连带没有星芒——只有极远处（影响球张角小于臂长）才会发生，那时表观照度
+ * 已可忽略。</p>
  *
  * <p>渲染线程独占：本类不持有锁，也不接受物理线程写入提交记录。</p>
  */
@@ -74,21 +75,47 @@ public final class ScreenSpaceLightBuffer {
     /** 锥光方向被视为单位向量时允许的偏差（对 lengthSquared 的比较） */
     private static final float UNIT_DIRECTION_TOLERANCE = 1e-3f;
 
+    // ===== 星芒（单轴镜头拉丝）的标定常数：臂长与臂根亮度在这里派生，片元只画剖面 =====
+    // 放在 CPU 侧是因为它们只依赖光心、强度、近场半径与本帧的焦距/视口，与像素无关；
+    // 逐像素重算等于每盏灯多一次除法、一次开方和十几次 ALU。
+
+    /** 饱和曲线的半值照度：相机处表观照度等于它时，臂长与臂根亮度各取一半 */
+    private static final float GLARE_HALF = 0.6f;
+    /** 最短臂长（度）：很远的闪光只剩一个点 */
+    private static final float GLARE_MIN_DEG = 2.0f;
+    /** 最长臂长（度）：单轴拉丝到这个长度已能压过光晕核心，再长就横贯画面 */
+    private static final float GLARE_MAX_DEG = 12.0f;
+    /** 臂根亮度（曲线之后的线性值）：与光晕同量级，只把亮度抬到中灰而不追白 */
+    private static final float GLARE_GAIN = 0.3f;
+    /** 臂长占屏高的比例上限：兜住小视场（炮镜倍率）把星芒放大到铺满画面 */
+    private static final float GLARE_MAX_FRACTION = 0.45f;
+    /** 臂长短于半像素时看不见，按"没有星芒"上传，片元因此不必再判一次 */
+    private static final float GLARE_MIN_ARM_PX = 0.5f;
+    /** 度 → 弧度 */
+    private static final float DEG_TO_RAD = 0.01745329252f;
+    /** 近场半径的下限（m）：与片元的 NEAR_RADIUS_FLOOR 同值，星芒的表观照度按它截断 */
+    private static final float NEAR_RADIUS_FLOOR = 0.001f;
+
+    /**
+     * 五个数组 uniform 的名字，顺序与 {@link #gpuArrays()} 一致。
+     *
+     * <p>名字必须在程序 JSON 的 {@code uniforms} 与着色器声明里逐字相同：任何一处写错，
+     * {@code Program#getUniform} 都会取到 {@code null}，那份数组不会被上传、片元读到的是全零。
+     * 长度与这个名字表由单测拿程序 JSON 核对（{@code ScreenSpaceLightBufferTest}）。</p>
+     */
+    static final String[] ARRAY_UNIFORMS = {"LightView", "LightColor", "LightScreen", "LightAux", "LightOccl"};
+
     private final int capacity;
-    /** 每槽 4 个：视空间光心 xyz、影响半径（m） */
+    /** 每槽 4 个：视空间光心 xyz、照明半径（m） */
     private final float[] positionRadius;
     /** 每槽 4 个：线性颜色 rgb、强度（1 m 处辐照度，已乘全局倍率） */
     private final float[] colorIntensity;
-    /** 每槽 1 个：S2 的绝对容差（m） */
-    private final float[] sourceDepthTolerance;
-    /** 每槽 1 个：遮挡策略编码，{@code 0} = 不做遮挡判定，{@code 1} = 在光心投影处采一次深度（S2） */
+    /** 每槽 4 个：光心投影 {@code (px)}、星芒臂长（px）、臂根亮度；臂长为 0 表示该光源没有星芒 */
+    private final float[] screen;
+    /** 每槽 4 个：包围半径平方 {@code max(R, Rg)²}、近场半径（m）、光晕阈值半径（m）、光晕倍率 {@code k} */
+    private final float[] aux;
+    /** 每槽 2 个：S2 的绝对容差（m）、遮挡策略编码（{@code 0} 不判定 / {@code 1} 在光心投影处采一次深度） */
     private final float[] occlusion;
-    /** 每槽 1 个：近场半径（m），光源自身的球半径；{@code 1/d²} 在它以内按平台取平 */
-    private final float[] nearRadius;
-    /** 每槽 2 个：光晕的阈值半径（m）、逐来源倍率 {@code k}；半径按基础强度派生，倍率由内容给出 */
-    private final float[] glow;
-    /** 每槽 1 个：星芒（单轴镜头拉丝）的逐来源倍率 {@code g}，{@code 0} 表示该光源没有拉丝 */
-    private final float[] glare;
     /** 槽内条目的投影半径（px），只用于排序与“超限时置换最弱一个” */
     private final float[] sortRadiusPx;
     /** 槽内条目的来源优先级，用于容量选择及 GPU 遮挡预算的分配顺序 */
@@ -97,11 +124,19 @@ public final class ScreenSpaceLightBuffer {
     private final int[] slotArrival;
     /** 槽内条目的来源身份，只用于“被置换数”的归属 */
     private final ResourceLocation[] slotSourceId;
+    /** {@link #ARRAY_UNIFORMS} 同序的逐槽数组，上传时按同一个循环走 */
+    private final float[][] gpuArrays;
 
     private int count;
     private int nextArrival;
+    /** 本帧的容量上限：诊断分档会把它压到容量以下，缺省等于容量 */
+    private int frameCapacity;
+    /** 本帧是否被诊断分档压过容量：压容量时的"触顶"是预期行为，不写日志 */
+    private boolean capacityLimited;
     private float focalPx = 1f;
     private float globalIntensity = 1f;
+    private int viewportWidth = 1;
+    private int viewportHeight = 1;
     private float screenDiagonal = 1f;
     private float renderDistance = 0f;
     /** 投影矩阵的 m00 / m11 绝对值，只用于构造视锥侧平面；0 表示投影退化 */
@@ -126,15 +161,14 @@ public final class ScreenSpaceLightBuffer {
         this.capacity = capacity;
         this.positionRadius = new float[capacity * 4];
         this.colorIntensity = new float[capacity * 4];
-        this.sourceDepthTolerance = new float[capacity];
-        this.occlusion = new float[capacity];
-        this.nearRadius = new float[capacity];
-        this.glow = new float[capacity * 2];
-        this.glare = new float[capacity];
+        this.screen = new float[capacity * 4];
+        this.aux = new float[capacity * 4];
+        this.occlusion = new float[capacity * 2];
         this.sortRadiusPx = new float[capacity];
         this.slotPriority = new int[capacity];
         this.slotArrival = new int[capacity];
         this.slotSourceId = new ResourceLocation[capacity];
+        this.gpuArrays = new float[][]{positionRadius, colorIntensity, screen, aux, occlusion};
     }
 
     /**
@@ -146,12 +180,17 @@ public final class ScreenSpaceLightBuffer {
     public void beginFrame(LightFrameContext frame, float globalIntensity) {
         count = 0;
         nextArrival = 0;
+        frameCapacity = capacity;
+        capacityLimited = false;
         capped = false;
         this.globalIntensity = Float.isFinite(globalIntensity) ? globalIntensity : 1f;
-        float focal = frame.focalPx();
-        this.focalPx = focal > 0f ? focal : 1f;
+        // 焦距原样保留：星芒的屏幕投影必须与片元的公式逐字一致（投影退化时它会是 0，
+        // 那时所有光心都落在画面中心，星芒臂长也为 0）。排序另在 sortRadiusPx 里兜 0。
+        this.focalPx = frame.focalPx();
         double width = frame.viewportWidth();
         double height = frame.viewportHeight();
+        this.viewportWidth = (int) width;
+        this.viewportHeight = (int) height;
         this.screenDiagonal = (float) Math.sqrt(width * width + height * height);
         this.renderDistance = frame.renderDistance();
         this.projectionM00 = Math.abs(frame.projectionMatrix().m00());
@@ -205,8 +244,8 @@ public final class ScreenSpaceLightBuffer {
             ResourceLocation id = slotSourceId[slot];
             if (id != null) statsFor(id).selected++;
         }
-        logDiagnostics();
-        cappedLastFrame = capped;
+        if (!capacityLimited) logDiagnostics();
+        cappedLastFrame = !capacityLimited && capped;
     }
 
     private boolean precedesSlot(int a, int b) {
@@ -218,11 +257,9 @@ public final class ScreenSpaceLightBuffer {
     private void swapSlots(int a, int b) {
         swap(positionRadius, a, b, 4);
         swap(colorIntensity, a, b, 4);
-        swap(sourceDepthTolerance, a, b, 1);
-        swap(occlusion, a, b, 1);
-        swap(nearRadius, a, b, 1);
-        swap(glow, a, b, 2);
-        swap(glare, a, b, 1);
+        swap(screen, a, b, 4);
+        swap(aux, a, b, 4);
+        swap(occlusion, a, b, 2);
         swap(sortRadiusPx, a, b, 1);
         int priority = slotPriority[a]; slotPriority[a] = slotPriority[b]; slotPriority[b] = priority;
         int arrival = slotArrival[a]; slotArrival[a] = slotArrival[b]; slotArrival[b] = arrival;
@@ -248,6 +285,19 @@ public final class ScreenSpaceLightBuffer {
     }
 
     /**
+     * 把本帧的容量压到 {@code limit} 以内（诊断用，见 {@code ScreenSpaceLightTiming}）。
+     *
+     * <p>压容量走的仍是同一套选择规则，只是"满了"提前到来，因此逐档测出的时间差就是<b>每多收录
+     * 一盏灯</b>的代价。压容量期间的"触顶"是预期结果，不写触顶日志。</p>
+     *
+     * @param limit 本帧最多收录几盏；{@code >= capacity} 表示不限制
+     */
+    public void setFrameCapacity(int limit) {
+        this.frameCapacity = Math.max(0, Math.min(limit, capacity));
+        this.capacityLimited = frameCapacity < capacity;
+    }
+
+    /**
      * @return 本帧有效候选是否超过容量；发生直接拒绝与发生槽位置换都算，不是只统计实际置换
      */
     public boolean isCapped() {
@@ -264,29 +314,27 @@ public final class ScreenSpaceLightBuffer {
         return colorIntensity;
     }
 
-    /** @return 扁平数组 {@code [capacity]}：每槽 S2 的绝对容差（m） */
-    public float[] sourceDepthTolerance() {
-        return sourceDepthTolerance;
+    /** @return 扁平数组 {@code [capacity * 4]}：每槽 {@code (光心投影 x, y, 臂长 px, 臂根亮度)} */
+    public float[] screen() {
+        return screen;
     }
 
-    /** @return 扁平数组 {@code [capacity]}：每槽遮挡策略编码，0 = 不做遮挡判定，1 = S2 */
+    /** @return 扁平数组 {@code [capacity * 4]}：每槽 {@code (包围半径², 近场半径, 光晕阈值半径, 光晕倍率)} */
+    public float[] aux() {
+        return aux;
+    }
+
+    /** @return 扁平数组 {@code [capacity * 2]}：每槽 {@code (S2 绝对容差, 遮挡策略编码)} */
     public float[] occlusion() {
         return occlusion;
     }
 
-    /** @return 扁平数组 {@code [capacity]}：每槽近场半径（m），光源自身的球半径 */
-    public float[] nearRadius() {
-        return nearRadius;
-    }
-
-    /** @return 扁平数组 {@code [capacity * 2]}：每槽 {@code (Rg, k)}——光晕阈值半径（m）与逐来源倍率 */
-    public float[] glow() {
-        return glow;
-    }
-
-    /** @return 扁平数组 {@code [capacity]}：每槽星芒（单轴镜头拉丝）的逐来源倍率 */
-    public float[] glare() {
-        return glare;
+    /**
+     * @return 逐槽数组，顺序与 {@link #ARRAY_UNIFORMS} 一致，可直接作为 GLSL 数组 uniform 上传；
+     *         返回的是本类持有的实例，调用方不得替换内容
+     */
+    public float[][] gpuArrays() {
+        return gpuArrays;
     }
 
     /**
@@ -360,7 +408,7 @@ public final class ScreenSpaceLightBuffer {
 
         stats.candidates++;
         float sortPx = sortRadiusPx(position, influenceRadius);
-        if (count < capacity) {
+        if (count < frameCapacity) {
             write(count, light, sortPx);
             count++;
             return SubmitResult.ACCEPTED;
@@ -379,6 +427,18 @@ public final class ScreenSpaceLightBuffer {
         return SubmitResult.ACCEPTED;
     }
 
+    /**
+     * 把一个槽位写满：颜色解码与全部派生量都在这里一次算完，片元只做与像素有关的算术。
+     *
+     * <p>派生分两类。一类是<b>米制的</b>：光晕阈值半径按基础强度算（见 {@link #glowRadius}），
+     * 包围半径取 {@code max(R, Rg)} 并就地平方——片元每像素只做一次比较。另一类是<b>屏幕空间的</b>：
+     * 光心投影、星芒臂长与臂根亮度只依赖光心、强度、近场半径与本帧的焦距/视口，却要被每个像素重算
+     * 一遍，等于每盏灯每次多付一次除法与一次开方（见 {@link #writeGlare}）。</p>
+     *
+     * @param slot   目标槽位，调用方保证 {@code 0 <= slot < capacity}
+     * @param light  已通过校验的载体
+     * @param sortPx 该条目的投影半径（px），只用于排序与容量置换
+     */
     private void write(int slot, ScreenSpaceLight light, float sortPx) {
         Vector3f position = light.positionView();
         Vector3f color = light.color();
@@ -390,18 +450,60 @@ public final class ScreenSpaceLightBuffer {
         colorIntensity[base] = srgbToLinear(color.x);
         colorIntensity[base + 1] = srgbToLinear(color.y);
         colorIntensity[base + 2] = srgbToLinear(color.z);
-        colorIntensity[base + 3] = light.intensity() * globalIntensity;
-        sourceDepthTolerance[slot] = light.sourceDepthTolerance();
-        occlusion[slot] = encodeOcclusion(light.occlusionMode());
-        nearRadius[slot] = light.nearRadius();
-        int glowBase = slot * 2;
-        glow[glowBase] = glowRadius(light.baseIntensity(), light.glowMultiplier());
-        glow[glowBase + 1] = light.glowMultiplier();
-        glare[slot] = light.glareMultiplier();
+        float intensity = light.intensity() * globalIntensity;
+        colorIntensity[base + 3] = intensity;
+
+        // 包围剔除与光晕：Rc = max(R, Rg)。k = 0 时 Rg 也为 0，"k 为 0 就没有光晕球"因此自然成立。
+        float glowRadius = glowRadius(light.baseIntensity(), light.glowMultiplier());
+        float surround = Math.max(light.radius(), glowRadius);
+        aux[base] = surround * surround;
+        aux[base + 1] = light.nearRadius();
+        aux[base + 2] = glowRadius;
+        aux[base + 3] = light.glowMultiplier();
+
+        writeGlare(slot, position, light, intensity);
+        int occlBase = slot * 2;
+        occlusion[occlBase] = light.sourceDepthTolerance();
+        occlusion[occlBase + 1] = encodeOcclusion(light.occlusionMode());
         sortRadiusPx[slot] = sortPx;
         slotPriority[slot] = light.priority();
         slotArrival[slot] = nextArrival++;
         slotSourceId[slot] = light.sourceId();
+    }
+
+    /**
+     * 星芒（单轴镜头拉丝）的屏幕空间量：光心投影、臂长与臂根亮度（设计文档 §3.7）。
+     *
+     * <p>推导链是 {@code L = I / max(|C|², r²)} 的相机处表观照度 → 饱和曲线
+     * {@code s = L / (L + GLARE_HALF)} → 半角 {@code GLARE_MIN_DEG + (GLARE_MAX_DEG − GLARE_MIN_DEG)·s}
+     * → 臂长 {@code θ·FocalPx·√g}（封顶在屏高的 {@code GLARE_MAX_FRACTION}）与臂根亮度
+     * {@code GLARE_GAIN·s·g}。强度用<b>已乘全局倍率</b>的那一份，与上传的强度是同一个数。</p>
+     *
+     * <p>臂长短于半像素、倍率为 0、光心在相机背后时都按"没有星芒"上传（亮度 0），片元因此只需要
+     * 判 {@code 亮度 > 0} 一次，不必再复算这些条件。光心投影在相机背后时按近裁面取保守位置，
+     * 那份投影只在这盏灯有星芒时才会被读到。</p>
+     */
+    private void writeGlare(int slot, Vector3f position, ScreenSpaceLight light, float intensity) {
+        int base = slot * 4;
+        float depth = -position.z;
+        float safeDepth = Math.max(depth, NEAR_PLANE_M);
+        screen[base] = viewportWidth * 0.5f + focalPx * position.x / safeDepth;
+        screen[base + 1] = viewportHeight * 0.5f + focalPx * position.y / safeDepth;
+
+        float armPx = 0f;
+        float amplitude = 0f;
+        float multiplier = light.glareMultiplier();
+        if (multiplier > 0f && depth > NEAR_PLANE_M) {
+            float floor = Math.max(light.nearRadius(), NEAR_RADIUS_FLOOR);
+            float apparent = intensity / Math.max(position.lengthSquared(), floor * floor);
+            float saturation = apparent / (apparent + GLARE_HALF);
+            float halfAngle = (GLARE_MIN_DEG + (GLARE_MAX_DEG - GLARE_MIN_DEG) * saturation) * DEG_TO_RAD;
+            armPx = Math.min(halfAngle * (float) Math.sqrt(multiplier) * focalPx,
+                    viewportHeight * GLARE_MAX_FRACTION);
+            if (armPx > GLARE_MIN_ARM_PX) amplitude = GLARE_GAIN * saturation * multiplier;
+        }
+        screen[base + 2] = armPx;
+        screen[base + 3] = amplitude;
     }
 
     /**
@@ -410,7 +512,9 @@ public final class ScreenSpaceLightBuffer {
      */
     private float sortRadiusPx(Vector3f position, float radius) {
         float frontDepth = -position.z;
-        if (frontDepth - radius > NEAR_PLANE_M) return focalPx * radius / frontDepth;
+        if (frontDepth - radius > NEAR_PLANE_M) {
+            return (focalPx > 0f ? focalPx : 1f) * radius / frontDepth;
+        }
         return screenDiagonal;
     }
 

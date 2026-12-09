@@ -682,15 +682,18 @@ class ScreenSpaceLightProbe {
         glUniform1f(glGetUniformLocation(program, "LightCount"), lights);
         glUniform1f(glGetUniformLocation(program, "NormalWeight"), .5f);
         glUniform1f(glGetUniformLocation(program, "ShadowRange"), 8);
-        float[] view = new float[128], radiance = new float[128], nearRadius = new float[32];
+        // 屏幕量与包围/光晕常量在光源表里算好；基准按"光心在画面中心、臂长 2% 屏高"填一组可观测量。
+        float[] view = new float[128], radiance = new float[128], screen = new float[128], aux = new float[128];
         for (int i = 0; i < 16; i++) {
             view[i * 4] = -5 + i * .25f; view[i * 4 + 1] = .2f * (i % 3); view[i * 4 + 2] = -5; view[i * 4 + 3] = 32;
             radiance[i * 4] = 1; radiance[i * 4 + 1] = 1; radiance[i * 4 + 2] = 1; radiance[i * 4 + 3] = 90;
-            nearRadius[i] = .5f;
+            screen[i * 4] = w * .5f; screen[i * 4 + 1] = h * .5f; screen[i * 4 + 2] = h * .02f; screen[i * 4 + 3] = .1f;
+            aux[i * 4] = 32 * 32; aux[i * 4 + 1] = .5f;
         }
         glUniform1fv(glGetUniformLocation(program, "LightView"), view);
         glUniform1fv(glGetUniformLocation(program, "LightColor"), radiance);
-        glUniform1fv(glGetUniformLocation(program, "LightNearRadius"), nearRadius);
+        glUniform1fv(glGetUniformLocation(program, "LightScreen"), screen);
+        glUniform1fv(glGetUniformLocation(program, "LightAux"), aux);
         glUniform1i(glGetUniformLocation(program, "MCDepthSampler"), 0);
         glUniform1i(glGetUniformLocation(program, "DiffuseSampler"), 1);
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, depthTexture);

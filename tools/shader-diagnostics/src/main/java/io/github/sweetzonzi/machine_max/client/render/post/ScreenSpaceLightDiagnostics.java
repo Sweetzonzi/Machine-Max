@@ -26,8 +26,17 @@ import static org.lwjgl.opengl.GL33C.*;
 public final class ScreenSpaceLightDiagnostics {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path PROGRAMS = Path.of("src/main/resources/assets/machine_max/shaders/program");
-    private static final String[] ARRAY_NAMES = {"LightView", "LightColor", "LightTol", "LightOcclusion", "LightNearRadius", "LightGlow", "LightGlare"};
-    private static final int[] ARRAY_LENGTHS = {128, 128, 32, 32, 32, 64, 32};
+    /**
+     * 光照数组契约随截取格式版本变化：格式 2 起是 5 个打包数组（屏幕量与包围/光晕常量都在 CPU 侧
+     * 派生好了），格式 1 及更早是 7 个逐量数组。回放按版本取对应的名字与长度，旧截取因此仍可重放。
+     */
+    private static final String[] ARRAY_NAMES_V1 = {"LightView", "LightColor", "LightTol", "LightOcclusion", "LightNearRadius", "LightGlow", "LightGlare"};
+    private static final int[] ARRAY_LENGTHS_V1 = {128, 128, 32, 32, 32, 64, 32};
+    private static final String[] ARRAY_NAMES_V2 = {"LightView", "LightColor", "LightScreen", "LightAux", "LightOccl"};
+    private static final int[] ARRAY_LENGTHS_V2 = {128, 128, 128, 128, 64};
+
+    static String[] arrayNames(int version) { return version >= 2 ? ARRAY_NAMES_V2 : ARRAY_NAMES_V1; }
+    static int[] arrayLengths(int version) { return version >= 2 ? ARRAY_LENGTHS_V2 : ARRAY_LENGTHS_V1; }
 
     public static void main(String[] args) throws Exception {
         Map<String, String> options = options(args);
@@ -227,8 +236,8 @@ public final class ScreenSpaceLightDiagnostics {
             path = path.toAbsolutePath().normalize();
             JsonObject m = JsonParser.parseString(Files.readString(path.resolve("frame.json"))).getAsJsonObject();
             int version = m.has("capture_format_version") ? m.get("capture_format_version").getAsInt() : 0;
-            if (version < 0 || version > 1) throw new IllegalArgumentException("Unsupported capture_format_version: " + version);
-            if (version == 1 && (!m.get("effect").getAsString().equals("machine_max:screen_space_light")
+            if (version < 0 || version > 2) throw new IllegalArgumentException("Unsupported capture_format_version: " + version);
+            if (version >= 1 && (!m.get("effect").getAsString().equals("machine_max:screen_space_light")
                     || !m.get("depth_encoding").getAsString().equals("float32-be-bottom-up")))
                 throw new IllegalArgumentException("Unsupported capture effect/depth encoding");
             if (m.has("gl_state_restored") && !m.get("gl_state_restored").getAsBoolean()) throw new IllegalArgumentException("Capture reported failed GL state restoration");
@@ -242,9 +251,11 @@ public final class ScreenSpaceLightDiagnostics {
             for (String key : new String[]{"focal_px", "depth_a", "depth_b", "normal_weight", "OcclusionTolRel"})
                 if (!Float.isFinite(m.get(key).getAsFloat())) throw new IllegalArgumentException("Non-finite " + key);
             if (m.get("focal_px").getAsFloat() <= 0 || m.get("depth_b").getAsFloat() == 0) throw new IllegalArgumentException("Invalid projection calibration");
-            for (int i = 0; i < ARRAY_NAMES.length; i++) {
-                JsonArray values = m.getAsJsonArray(ARRAY_NAMES[i]);
-                if (values.size() != ARRAY_LENGTHS[i]) throw new IllegalArgumentException("Wrong array length: " + ARRAY_NAMES[i]);
+            String[] arrayNames = arrayNames(version);
+            int[] arrayLengths = arrayLengths(version);
+            for (int i = 0; i < arrayNames.length; i++) {
+                JsonArray values = m.getAsJsonArray(arrayNames[i]);
+                if (values.size() != arrayLengths[i]) throw new IllegalArgumentException("Wrong array length: " + arrayNames[i]);
                 for (var value : values) if (!Float.isFinite(value.getAsFloat())) throw new IllegalArgumentException("Non-finite light attribute");
             }
             boolean verified = false;
@@ -254,7 +265,7 @@ public final class ScreenSpaceLightDiagnostics {
                 if (!sha256(Files.readAllBytes(path.resolve(hash[1]))).equals(m.get(hash[0]).getAsString())) throw new IllegalArgumentException("Capture hash mismatch: " + hash[1]);
                 verified = true;
             }
-            if (version == 1) for (var hash : hashes) if (!m.has(hash[0])) throw new IllegalArgumentException("Missing capture hash: " + hash[0]);
+            if (version >= 1) for (var hash : hashes) if (!m.has(hash[0])) throw new IllegalArgumentException("Missing capture hash: " + hash[0]);
             float range = m.has("ShadowRange") ? m.get("ShadowRange").getAsFloat() : 1_000_000f;
             if (!Float.isFinite(range) || range < 0) throw new IllegalArgumentException("Invalid ShadowRange");
             return new Frame(path, m, version, w, h, lights, range, color, ByteBuffer.wrap(Files.readAllBytes(depthFile)).order(ByteOrder.BIG_ENDIAN), verified);
@@ -314,7 +325,7 @@ public final class ScreenSpaceLightDiagnostics {
             set(p, "FocalPx", frame.scalar("focal_px")); set(p, "DepthA", frame.scalar("depth_a")); set(p, "DepthB", frame.scalar("depth_b"));
             set(p, "NormalWeight", frame.scalar("normal_weight")); set(p, "LightCount", frame.lights); set(p, "OcclusionTolRel", frame.scalar("OcclusionTolRel"));
             glUniform2f(glGetUniformLocation(p, "OutSize"), frame.width, frame.height);
-            for (String name : ARRAY_NAMES) {
+            for (String name : arrayNames(frame.version)) {
                 JsonArray array = frame.metadata.getAsJsonArray(name); float[] values = new float[array.size()];
                 for (int i = 0; i < values.length; i++) values[i] = array.get(i).getAsFloat();
                 glUniform1fv(glGetUniformLocation(p, name), values);
@@ -368,6 +379,19 @@ public final class ScreenSpaceLightDiagnostics {
                 if (!mainPattern.find() || !source.contains("int traceLightRay(")) throw new IllegalArgumentException("Pixel inspection requires traceLightRay");
                 int main = mainPattern.start();
                 String weight = source.contains("float surfaceShadowWeight(") ? "surfaceShadowWeight(d)" : "1.0";
+                // 软平均的签名随版本变：近场豁免之后多了受光点到光心的距离与近场半径两个实参。
+                String average = !source.contains("float averagedLightVisibility(") ? ""
+                        : source.contains("float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius)") ? """
+                                if (CaptureTraversal < 0.0) {
+                                    float visibility = mix(1.0, averagedLightVisibility(P, C, d, max(LightAux[i * 4 + 1], 0.001)), weight);
+                                    fragColor = vec4(-1.0, 32.0, 0.0, visibility); return;
+                                }
+                                """ : """
+                                if (CaptureTraversal < 0.0) {
+                                    float visibility = mix(1.0, averagedLightVisibility(P, C), weight);
+                                    fragColor = vec4(-1.0, 32.0, 0.0, visibility); return;
+                                }
+                                """;
                 traceProgram = program(vertex, source.substring(0, main) + """
                         uniform vec2 DiagnosticPixel;
                         uniform float DiagnosticLight;
@@ -392,12 +416,7 @@ public final class ScreenSpaceLightDiagnostics {
                             }
                             fragColor = vec4(float(state), float(steps), float(reason), state == RAY_HIT ? 1.0-weight : 1.0);
                         }
-                        """.replace("WEIGHT", weight).replace("AVERAGE", source.contains("float averagedLightVisibility(") ? """
-                                if (CaptureTraversal < 0.0) {
-                                    float visibility = mix(1.0, averagedLightVisibility(P, C), weight);
-                                    fragColor = vec4(-1.0, 32.0, 0.0, visibility); return;
-                                }
-                                """ : ""));
+                        """.replace("WEIGHT", weight).replace("AVERAGE", average));
             }
             int pixelTexture = texture(GL_RGBA32F, GL_RGBA, GL_FLOAT, null, 1, 1), pixelFbo = glGenFramebuffers();
             try {

@@ -1,10 +1,17 @@
 package io.github.sweetzonzi.machine_max.client.render.post;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -56,6 +63,58 @@ class ScreenSpaceLightBufferTest {
         assertEquals(4, buffer.colorIntensity()[11]);
     }
 
+    @Test
+    void programJsonDeclaresExactlyTheUploadedArrays() throws Exception {
+        JsonObject program = JsonParser.parseString(Files.readString(Path.of(
+                "src/main/resources/assets/machine_max/shaders/program/screen_space_light.json"))).getAsJsonObject();
+        Map<String, Integer> declared = new HashMap<>();
+        for (var element : program.getAsJsonArray("uniforms")) {
+            JsonObject uniform = element.getAsJsonObject();
+            declared.put(uniform.get("name").getAsString(), uniform.get("count").getAsInt());
+        }
+        // 容量从 JSON 自身反推（每槽 4 个分量）：这里核对的是名字与每槽分量的对应关系，
+        // "JSON 容量与 Java CAPACITY 是否一致"由加载期的 verifyArrayCounts 直接拒绝整条链。
+        int capacity = declared.get("LightView") / 4;
+        float[][] arrays = new ScreenSpaceLightBuffer(capacity).gpuArrays();
+        assertEquals(ScreenSpaceLightBuffer.ARRAY_UNIFORMS.length, arrays.length, "名字表与上传数组必须一一对应");
+        for (int i = 0; i < arrays.length; i++) {
+            String name = ScreenSpaceLightBuffer.ARRAY_UNIFORMS[i];
+            assertEquals(arrays[i].length, declared.get(name), "程序 JSON 的数组长度必须等于上传数组的长度: " + name);
+        }
+    }
+
+    @Test
+    void starBurstArmAndBrightnessAreDerivedOnTheCpu() {
+        ScreenSpaceLightBuffer front = buffer(1);
+        submitAt(front, new Vector3f(0f, 0f, -20f));
+        front.endFrame();
+        assertEquals(1, front.count());
+        assertEquals(1920 * .5f, front.screen()[0], 1e-3, "光心投影 x 与片元公式同源");
+        assertEquals(1080 * .5f, front.screen()[1], 1e-3, "光心投影 y 同样自下而上");
+        assertTrue(front.screen()[2] > 0.5f, "臂长按表观照度与倍率派生");
+        assertTrue(front.screen()[3] > 0f, "臂根亮度按倍率派生");
+
+        ScreenSpaceLightBuffer behind = buffer(1);
+        submitAt(behind, new Vector3f(0f, 0f, 0.02f));
+        behind.endFrame();
+        assertEquals(0f, behind.screen()[3], "光心在相机前向近裁面之前时没有星芒");
+    }
+
+    /** 提交一盏在指定视空间位置、倍率为 1 的球光：光晕与星芒都按标定值。 */
+    private static void submitAt(ScreenSpaceLightBuffer buffer, Vector3f position) {
+        buffer.beginSource(new ScreenSpaceLightSource() {
+            public ResourceLocation id() { return ResourceLocation.parse("machine_max:test_glare"); }
+            public int priority() { return 10; }
+            public void collect(LightFrameContext frame, ScreenSpaceLightBuffer out) { }
+        });
+        ScreenSpaceLight light = new ScreenSpaceLight();
+        light.setPoint(position, 1f, new Vector3f(1f, .9f, .8f), 90f,
+                ScreenSpaceLight.OcclusionMode.NONE, .25f, .7f);
+        light.setGlow(90f, 1f);
+        light.setGlare(1f);
+        assertEquals(ScreenSpaceLightBuffer.SubmitResult.ACCEPTED, buffer.submit(light));
+    }
+
     private static ScreenSpaceLightBuffer buffer(int capacity) {
         LightFrameContext frame = new LightFrameContext();
         frame.update(null, Vec3.ZERO, new Matrix4f(), new Matrix4f(), 1920, 1080, 900, 128, 0);
@@ -82,11 +141,11 @@ class ScreenSpaceLightBufferTest {
     }
 
     private static void assertSlotEquals(ScreenSpaceLightBuffer reference, ScreenSpaceLightBuffer actual, int slot) {
-        float[][] expected = {reference.positionRadius(), reference.colorIntensity(), reference.sourceDepthTolerance(),
-                reference.occlusion(), reference.nearRadius(), reference.glow(), reference.glare()};
-        float[][] received = {actual.positionRadius(), actual.colorIntensity(), actual.sourceDepthTolerance(),
-                actual.occlusion(), actual.nearRadius(), actual.glow(), actual.glare()};
-        int[] widths = {4, 4, 1, 1, 1, 2, 1};
+        float[][] expected = {reference.positionRadius(), reference.colorIntensity(), reference.screen(),
+                reference.aux(), reference.occlusion()};
+        float[][] received = {actual.positionRadius(), actual.colorIntensity(), actual.screen(),
+                actual.aux(), actual.occlusion()};
+        int[] widths = {4, 4, 4, 4, 2};
         for (int field = 0; field < widths.length; field++) for (int k = 0; k < widths[field]; k++) {
             assertEquals(expected[field][k], received[field][slot * widths[field] + k], "上传字段必须与排序后的光源保持配对");
         }

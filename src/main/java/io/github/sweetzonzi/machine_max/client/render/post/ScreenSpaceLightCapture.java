@@ -114,7 +114,7 @@ final class ScreenSpaceLightCapture {
             commonUniforms(program, w, h, frame.focalPx(), depthA, depthB, normalWeight, occlusionTolerance, lights);
 
             metadata = metadata(frame, lights, depthA, depthB, normalWeight, occlusionTolerance);
-            metadata.addProperty("capture_format_version", 1);
+            metadata.addProperty("capture_format_version", 2);
             metadata.addProperty("effect", "machine_max:screen_space_light");
             metadata.addProperty("depth_encoding", "float32-be-bottom-up");
             metadata.addProperty("fragment_sha256", sha256(fragment));
@@ -260,10 +260,9 @@ final class ScreenSpaceLightCapture {
         out.addProperty("gl_renderer", glGetString(GL_RENDERER));
         out.add("view_matrix", gson.toJsonTree(frame.modelViewMatrix().get(new float[16])));
         out.add("projection_matrix", gson.toJsonTree(frame.projectionMatrix().get(new float[16])));
-        out.add("LightView", gson.toJsonTree(lights.positionRadius())); out.add("LightColor", gson.toJsonTree(lights.colorIntensity()));
-        out.add("LightTol", gson.toJsonTree(lights.sourceDepthTolerance())); out.add("LightOcclusion", gson.toJsonTree(lights.occlusion()));
-        out.add("LightNearRadius", gson.toJsonTree(lights.nearRadius())); out.add("LightGlow", gson.toJsonTree(lights.glow()));
-        out.add("LightGlare", gson.toJsonTree(lights.glare()));
+        // 与上传顺序同源：再加数组时只改 ScreenSpaceLightBuffer.ARRAY_UNIFORMS，截取格式自动跟上。
+        float[][] arrays = lights.gpuArrays();
+        for (int i = 0; i < arrays.length; i++) out.add(ScreenSpaceLightBuffer.ARRAY_UNIFORMS[i], gson.toJsonTree(arrays[i]));
         out.addProperty("OcclusionTolRel", tolerance);
         return out;
     }
@@ -273,13 +272,10 @@ final class ScreenSpaceLightCapture {
         set(p, "FocalPx", focal); set(p, "DepthA", a); set(p, "DepthB", b);
         set(p, "NormalWeight", normal); set(p, "LightCount", lights.count()); set(p, "OcclusionTolRel", tolerance);
         glUniform1i(glGetUniformLocation(p, "DiffuseSampler"), 0); glUniform1i(glGetUniformLocation(p, "MCDepthSampler"), 1);
-        glUniform1fv(glGetUniformLocation(p, "LightView"), lights.positionRadius());
-        glUniform1fv(glGetUniformLocation(p, "LightColor"), lights.colorIntensity());
-        glUniform1fv(glGetUniformLocation(p, "LightTol"), lights.sourceDepthTolerance());
-        glUniform1fv(glGetUniformLocation(p, "LightOcclusion"), lights.occlusion());
-        glUniform1fv(glGetUniformLocation(p, "LightNearRadius"), lights.nearRadius());
-        glUniform1fv(glGetUniformLocation(p, "LightGlow"), lights.glow());
-        glUniform1fv(glGetUniformLocation(p, "LightGlare"), lights.glare());
+        float[][] arrays = lights.gpuArrays();
+        for (int i = 0; i < arrays.length; i++) {
+            glUniform1fv(glGetUniformLocation(p, ScreenSpaceLightBuffer.ARRAY_UNIFORMS[i]), arrays[i]);
+        }
     }
 
     private static String sha256File(Path file) throws IOException {

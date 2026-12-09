@@ -45,7 +45,7 @@ public class ScreenSpaceLightEffect {
 
     // ===== 数值策略常量（改这些不需要重编着色器）=====
 
-    /** 槽位数：与链 JSON 的 {@code LightView[64]} / {@code LightColor[64]} / {@code LightTol[16]} / {@code LightOcclusion[16]} / {@code LightNearRadius[16]} / {@code LightGlow[32]} / {@code LightGlare[16]} 对齐 */
+    /** 槽位数：与程序 JSON 的 {@code LightView[4×32]} / {@code LightColor[4×32]} / {@code LightScreen[4×32]} / {@code LightAux[4×32]} / {@code LightOccl[2×32]} 对齐 */
     private static final int CAPACITY = 32;
 
     /**
@@ -76,6 +76,8 @@ public class ScreenSpaceLightEffect {
     private final LightFrameContext frame = new LightFrameContext();
     /** 光源表：扁平数组、容量选择与诊断计数 */
     private final ScreenSpaceLightBuffer buffer = new ScreenSpaceLightBuffer(CAPACITY);
+    /** 分档计时（诊断）：按窗口轮换容量上限与 S3 范围，把耗时打进日志 */
+    private final ScreenSpaceLightTiming timing = new ScreenSpaceLightTiming(CAPACITY);
     private final ScreenSpaceLightCapture capture = new ScreenSpaceLightCapture();
     @Nullable private ScreenSpaceDepthPyramid hierarchy;
     private boolean hierarchyFailed;
@@ -98,20 +100,9 @@ public class ScreenSpaceLightEffect {
      * 数组 uniform 无法经 {@code PostChain#setUniform(String, float)} 写入，
      * 必须拿到 pass 的 uniform 引用后全量 {@code set(float[])}，故在此长期持有。
      */
+    /** 与 {@link ScreenSpaceLightBuffer#ARRAY_UNIFORMS} 同序的数组 uniform 引用；未取齐时为 null */
     @Nullable
-    private Uniform lightViewUniform;
-    @Nullable
-    private Uniform lightColorUniform;
-    @Nullable
-    private Uniform lightTolUniform;
-    @Nullable
-    private Uniform lightOcclusionUniform;
-    @Nullable
-    private Uniform lightNearRadiusUniform;
-    @Nullable
-    private Uniform lightGlowUniform;
-    @Nullable
-    private Uniform lightGlareUniform;
+    private Uniform[] lightArrays;
 
     /** 上一帧是否因总开关关闭而跳过：用于在进入关闭状态的那一帧清一次诊断 */
     private boolean disabledLastFrame;
@@ -141,6 +132,7 @@ public class ScreenSpaceLightEffect {
             if (!disabledLastFrame) {
                 disabledLastFrame = true;
                 buffer.resetDiagnostics();
+                timing.release();
             }
             return;
         }
@@ -155,6 +147,9 @@ public class ScreenSpaceLightEffect {
         frame.update(level, cameraPos, modelViewMatrix, projectionMatrix,
                 width, height, focalPx, renderDistance, partialTick);
         buffer.beginFrame(frame, MMClientConfig.getScreenSpaceLightIntensity());
+        // 容量上限只影响这一帧能收录几盏灯；未开启分档计时时它就是容量本身
+        buffer.setFrameCapacity(timing.lightCapacity());
+        long collectStart = System.nanoTime();
         for (ScreenSpaceLightSource source : sources) {
             buffer.beginSource(source);
             source.collect(frame, buffer);
@@ -164,15 +159,11 @@ public class ScreenSpaceLightEffect {
         // 没有候选光源：pass 不提交、深度也不拷。逐帧计数在 beginFrame 归零，触顶日志的限频
         // 状态刻意不在这里重置——短暂不触顶不构成绕过频率限制的理由。
         int count = buffer.count();
+        timing.endFrame(count, System.nanoTime() - collectStart);
         if (count == 0) return;
 
         if (!ensureLoaded()) return;
-        if (lightViewUniform == null || lightColorUniform == null
-                || lightTolUniform == null || lightOcclusionUniform == null
-                || lightNearRadiusUniform == null || lightGlowUniform == null
-                || lightGlareUniform == null) {
-            return;
-        }
+        if (!arraysBound()) return;
 
         if (width != cachedWidth || height != cachedHeight) {
             cachedWidth = width;
@@ -192,21 +183,19 @@ public class ScreenSpaceLightEffect {
         chain.setUniform("LightCount", count);
         chain.setUniform("OcclusionTolRel", SOURCE_DEPTH_RELATIVE_TOLERANCE);
         chain.setUniform("NormalWeight", MMClientConfig.getScreenSpaceLightNormalWeight());
-        chain.setUniform("ShadowRange", shadowRange);
-        lightViewUniform.set(buffer.positionRadius());
-        lightColorUniform.set(buffer.colorIntensity());
-        lightTolUniform.set(buffer.sourceDepthTolerance());
-        lightOcclusionUniform.set(buffer.occlusion());
-        lightNearRadiusUniform.set(buffer.nearRadius());
-        lightGlowUniform.set(buffer.glow());
-        lightGlareUniform.set(buffer.glare());
+        float effectiveShadowRange = timing.shadowRange(shadowRange);
+        chain.setUniform("ShadowRange", effectiveShadowRange);
+        float[][] arrays = buffer.gpuArrays();
+        for (int i = 0; i < arrays.length; i++) lightArrays[i].set(arrays[i]);
 
         if (capture.isRequested() && prepareCaptureHierarchy(width, height, depth[0], depth[1])) {
             capture.capture(mc.getMainRenderTarget(), worldDepth, hierarchy, frame, buffer, depth[0], depth[1],
-                    MMClientConfig.getScreenSpaceLightNormalWeight(), SOURCE_DEPTH_RELATIVE_TOLERANCE, shadowRange);
+                    MMClientConfig.getScreenSpaceLightNormalWeight(), SOURCE_DEPTH_RELATIVE_TOLERANCE, effectiveShadowRange);
         }
 
+        timing.beginPass();
         chain.process(partialTick);
+        timing.endPass();
         mc.getMainRenderTarget().bindWrite(true);
     }
 
@@ -307,30 +296,18 @@ public class ScreenSpaceLightEffect {
      * @param newChain 刚创建的链
      */
     private void bindArrayUniforms(PostChain newChain) {
-        lightViewUniform = null;
-        lightColorUniform = null;
-        lightTolUniform = null;
-        lightOcclusionUniform = null;
-        lightNearRadiusUniform = null;
-        lightGlowUniform = null;
-        lightGlareUniform = null;
+        lightArrays = null;
         for (PostPass pass : ((PostChainAccessor) newChain).machineMax$getPasses()) {
             if (!PASS_NAME.equals(pass.getName())) continue;
-            lightViewUniform = pass.getEffect().getUniform("LightView");
-            lightColorUniform = pass.getEffect().getUniform("LightColor");
-            lightTolUniform = pass.getEffect().getUniform("LightTol");
-            lightOcclusionUniform = pass.getEffect().getUniform("LightOcclusion");
-            lightNearRadiusUniform = pass.getEffect().getUniform("LightNearRadius");
-            lightGlowUniform = pass.getEffect().getUniform("LightGlow");
-            lightGlareUniform = pass.getEffect().getUniform("LightGlare");
+            Uniform[] bound = new Uniform[ScreenSpaceLightBuffer.ARRAY_UNIFORMS.length];
+            for (int i = 0; i < bound.length; i++) {
+                bound[i] = pass.getEffect().getUniform(ScreenSpaceLightBuffer.ARRAY_UNIFORMS[i]);
+            }
+            lightArrays = bound;
         }
-        if (lightViewUniform == null || lightColorUniform == null
-                || lightTolUniform == null || lightOcclusionUniform == null
-                || lightNearRadiusUniform == null || lightGlowUniform == null
-                || lightGlareUniform == null) {
-            MachineMax.LOGGER.error(
-                    "屏幕空间光照：pass {} 未声明数组 uniform LightView/LightColor/LightTol/LightOcclusion/LightNearRadius/LightGlow/LightGlare，光照不会生效",
-                    PASS_NAME);
+        if (!arraysBound()) {
+            MachineMax.LOGGER.error("屏幕空间光照：pass {} 未声明数组 uniform {}，光照不会生效",
+                    PASS_NAME, String.join("/", ScreenSpaceLightBuffer.ARRAY_UNIFORMS));
         }
     }
 
@@ -342,45 +319,27 @@ public class ScreenSpaceLightEffect {
      * 而不是让每一帧的上传静默失效。</p>
      */
     private void verifyArrayCounts() {
-        if (lightViewUniform == null || lightColorUniform == null
-                || lightTolUniform == null || lightOcclusionUniform == null
-                || lightNearRadiusUniform == null || lightGlowUniform == null
-                || lightGlareUniform == null) {
-            return;
+        if (!arraysBound()) return;
+        float[][] arrays = buffer.gpuArrays();
+        StringBuilder mismatched = new StringBuilder();
+        for (int i = 0; i < arrays.length; i++) {
+            int declared = lightArrays[i].getCount();
+            if (declared == arrays[i].length) continue;
+            if (!mismatched.isEmpty()) mismatched.append('、');
+            mismatched.append(ScreenSpaceLightBuffer.ARRAY_UNIFORMS[i])
+                    .append(' ').append(declared).append('/').append(arrays[i].length);
         }
-        int viewCount = lightViewUniform.getCount();
-        int colorCount = lightColorUniform.getCount();
-        int tolCount = lightTolUniform.getCount();
-        int occlusionCount = lightOcclusionUniform.getCount();
-        int nearRadiusCount = lightNearRadiusUniform.getCount();
-        int glowCount = lightGlowUniform.getCount();
-        int glareCount = lightGlareUniform.getCount();
-        if (viewCount == buffer.positionRadius().length
-                && colorCount == buffer.colorIntensity().length
-                && tolCount == buffer.sourceDepthTolerance().length
-                && occlusionCount == buffer.occlusion().length
-                && nearRadiusCount == buffer.nearRadius().length
-                && glowCount == buffer.glow().length
-                && glareCount == buffer.glare().length) {
-            return;
-        }
-        MachineMax.LOGGER.error(
-                "屏幕空间光照：数组 uniform 的 count 与 Java 数组长度不一致"
-                        + "（LightView {}/{}、LightColor {}/{}、LightTol {}/{}、LightOcclusion {}/{}、LightNearRadius {}/{}、LightGlow {}/{}、LightGlare {}/{}），光照不会生效",
-                viewCount, buffer.positionRadius().length,
-                colorCount, buffer.colorIntensity().length,
-                tolCount, buffer.sourceDepthTolerance().length,
-                occlusionCount, buffer.occlusion().length,
-                nearRadiusCount, buffer.nearRadius().length,
-                glowCount, buffer.glow().length,
-                glareCount, buffer.glare().length);
-        lightViewUniform = null;
-        lightColorUniform = null;
-        lightTolUniform = null;
-        lightOcclusionUniform = null;
-        lightNearRadiusUniform = null;
-        lightGlowUniform = null;
-        lightGlareUniform = null;
+        if (mismatched.isEmpty()) return;
+        MachineMax.LOGGER.error("屏幕空间光照：数组 uniform 的 count 与 Java 数组长度不一致"
+                + "（{}，格式为 声明/上传），光照不会生效", mismatched);
+        lightArrays = null;
+    }
+
+    /** @return 五个数组 uniform 的引用是否都已取到 */
+    private boolean arraysBound() {
+        if (lightArrays == null) return false;
+        for (Uniform uniform : lightArrays) if (uniform == null) return false;
+        return true;
     }
 
     /**
@@ -429,6 +388,7 @@ public class ScreenSpaceLightEffect {
      */
     public void dispose() {
         capture.cancel();
+        timing.release();
         if (hierarchy != null) {
             hierarchy.close();
             hierarchy = null;
@@ -438,13 +398,7 @@ public class ScreenSpaceLightEffect {
             chain.close();
             chain = null;
         }
-        lightViewUniform = null;
-        lightColorUniform = null;
-        lightTolUniform = null;
-        lightOcclusionUniform = null;
-        lightNearRadiusUniform = null;
-        lightGlowUniform = null;
-        lightGlareUniform = null;
+        lightArrays = null;
         worldDepth = null;
         worldDepthFormatChecked = false;
         sizeMismatchLogged = false;

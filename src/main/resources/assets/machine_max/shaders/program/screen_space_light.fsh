@@ -28,15 +28,16 @@
 //      t_hit 是深度快照给出的第一个表面距离，光晕因此获得逐像素遮挡：墙前的空气没有光晕，
 //      光心在墙后则区间为空。t_hit 必须用 zfwd·L 而不是 zfwd——视空间射线是 t·(q,−1)，
 //      只有 z 分量等于前向深度，真实长度要乘 |(q,−1)| = L。
-//      **光晕不接受光源级遮挡判定**（LightOcclusion）：那是在光心投影处采一次深度，太粗；
+//      **光晕不接受光源级遮挡判定**（LightOccl 第二位）：那是在光心投影处采一次深度，太粗；
 //      t_hit 已经逐像素给出"这段空气可不可见"，套上光源级门禁会把半露出来的光晕整片抹掉。
 //      光晕加在合成曲线**之后**：它不乘表面颜色、不受曲线压缩。天空的线性值接近 0、q ≈ β，
 //      并进 e 会被曲线吃掉。
 //      半径 Rg 与倍率 k 由 Java 侧按 Rg = GlowScale·sqrt(I_base)·k 算好上传，着色器不做 sqrt；
 //      I_base 是内容强度（不含时间包络），因此尺寸在闪烁期间稳定，变的是亮度。
-//   5. 星芒：glare_i = GLARE_GAIN · s · g_i · c_i · armX，屏幕空间的**单轴**拉丝（anamorphic）。
-//      s = L/(L + GLARE_HALF) 是"相机处表观照度" L = I/max(|C|², d_min²) 的饱和曲线；臂长随 s 从
-//      GLARE_MIN_DEG 长到 GLARE_MAX_DEG，臂根亮度同时按 s 缩放。
+//   5. 星芒：glare_i = a_i · c_i · armX，屏幕空间的**单轴**拉丝（anamorphic）。
+//      a_i 是臂根亮度。它与臂长 thPx 一样由光源表按"相机处表观照度" L = I/max(|C|², r²) 派生后上传：
+//      s = L/(L + 半值照度) 是饱和曲线，臂长随 s 从最短长到最长，臂根亮度同时按 s 缩放。
+//      片元只保留剖面本身：那套派生每盏灯都要一次除法与一次开方，放在逐像素循环里等于白烧。
 //      **只有一轴**：真实镜头里成对出现的 90° 十字来自副镜支架，光圈叶片给的是 6/8 条，圆孔只给艾里斑；
 //      一轴拉丝才是柱面镜/传感器溢出那种"横向亮条"，也才不会被读成画面中央的准星。
 //      横向剖面是**两级**高斯：亮芯（根部按屏高取宽，1080p 上 2.4 px）加一层 2.6 倍宽、权重 0.25 的裙边，
@@ -64,7 +65,7 @@
 // 两侧不要互相照抄。
 //
 // 本文件是通用光照链的当前编码：光源表里的条目按球光（POINT）打包，表面项按 S3 做逐像素
-// 屏幕空间遮挡；LightOcclusion 逐盏选择 NONE 或 SOURCE_DEPTH（S2），只门禁星芒。锥光（SPOT）
+// 屏幕空间遮挡；逐盏的遮挡策略编 NONE 或 SOURCE_DEPTH（S2），只门禁星芒。锥光（SPOT）
 // 与逐盏 S3 模式（SCREEN_RAY）在光源表提交处被报告为不支持，不会走到这里——锥光的字段与分支在 P5 增加。
 //
 // S3 见 averagedLightVisibility()；traceLightRay()及深度层级仅供诊断硬命中算法。
@@ -87,13 +88,11 @@ uniform float DepthA;               // d_tex = DepthB / z - DepthA
 uniform float DepthB;
 uniform float LightCount;           // 有效光源数；必须是 float（int uniform 无法经 set(float) 写入）
 uniform float OcclusionTolRel;      // S2 遮挡容差的相对分量（只用于星芒的光源级判定）
-uniform float LightView[128];       // 每槽 4 个：视空间光心 xyz、世界半径 R(m)
+uniform float LightView[128];       // 每槽 4 个：视空间光心 xyz、照明半径 R(m)
 uniform float LightColor[128];      // 每槽 4 个：线性颜色 rgb、强度（1 m 处辐照度）
-uniform float LightTol[32];         // 每槽 1 个：遮挡容差的绝对分量(m)，由来源折算
-uniform float LightOcclusion[32];   // 每槽 1 个：星芒的光源级遮挡策略，0 = 不做判定，1 = 在光心投影处采一次深度（S2）
-uniform float LightNearRadius[32];  // 每槽 1 个：近场半径 r(m)，光源自身的球半径；1/d² 在它以内按平台取平
-uniform float LightGlow[64];        // 每槽 2 个：光晕阈值半径 Rg(m)、倍率 k；k = 0 关闭该光源的光晕
-uniform float LightGlare[32];       // 每槽 1 个：星芒（单轴拉丝）的倍率 g；g = 0 关闭该光源的星芒
+uniform float LightScreen[128];     // 每槽 4 个：光心投影 (px)、星芒臂长 thPx(px)、臂根亮度；亮度为 0 表示该光源没有星芒
+uniform float LightAux[128];        // 每槽 4 个：包围半径平方 max(R, Rg)²、近场半径 r(m)、光晕阈值半径 Rg(m)、光晕倍率 k
+uniform float LightOccl[64];        // 每槽 2 个：S2 绝对容差(m)、星芒的光源级遮挡策略（1 = 在光心投影处采一次深度）
 uniform float NormalWeight;         // S4 朝向响应权重：0 = 不乘法线项，1 = 完整 Lambert 项；0.5 即 wrap（0.5 + 0.5·cos）
 uniform float ShadowRange;          // S3受光点到光源的最大距离（m）；0关闭，范围末端25%平滑淡出
 // 仅独立单帧对照程序定义 MM_LIGHT_CAPTURE；常规程序以常量0裁剪诊断分支。
@@ -132,22 +131,17 @@ const float E_MAX      = 1024.0;    // 单光源辐照度上限：兜住异常�
 const float NEAR_RADIUS_FLOOR = 0.001; // 近场半径的下限（m）：r 配 0 且表面点正好落在光心时不留 0/0
 const float SCATTER    = 2.1e-4;    // 光晕整体强度：信号弹 30 m 处中心接近饱和的标定起点（§4.3）
 const float GLOW_MAX   = 4.0;       // 光晕与星芒的逐通道上限：兜异常内容与贴脸光源
-const float GLARE_HALF = 0.6;       // 星芒饱和曲线的半值照度：表观照度等于它时臂长与亮度各取一半
-const float GLARE_MIN_DEG = 2.0;    // 星芒最短臂长（度）：很远的闪光只剩一个点
-const float GLARE_MAX_DEG = 12.0;   // 星芒最长臂长（度）：单轴拉丝到这个长度已能压过光晕核心，再长就横贯画面
-const float GLARE_GAIN = 0.3;       // 臂根亮度（曲线之后的线性值）：与光晕同量级，只把亮度抬到中灰而不追白
+// 星芒的横向剖面：臂长与臂根亮度由光源表上传，这里只剩剖面形状。
 const float GLARE_SIGMA_REL = 0.0022;   // 亮芯的横向标准差 = 屏高 × 它（屏高 1080 时 2.4 px）：按屏高取，改分辨率不改观感
 const float GLARE_TAPER = 0.55;     // 收窄系数：臂尖处横向标准差 = (1 − TAPER)·根部，臂因此根粗尖细
 const float GLARE_SKIRT_REL = 2.6;  // 裙边标准差 / 亮芯标准差：亮芯之外的宽而弱的一层，压住"一根等宽线"的读感
 const float GLARE_SKIRT_GAIN = 0.25; // 裙边峰值权重：与亮芯权重之和为 1，根部峰值因此仍等于臂根亮度
-const float GLARE_MAX_FRACTION = 0.45; // 臂长占屏高的比例上限：兜住小视场（炮镜倍率）把星芒放大到铺满画面
-const float DEG_TO_RAD = 0.01745329252; // 度 → 弧度
 
 // S3 屏幕空间遮挡（docs/plan/已实现/渲染-屏幕空间遮挡S3设计.md §4）
 const int   OCCL_MAX_STEPS  = 256;   // 单条射线的层级/原始深度查询预算；耗尽后按未知放光，0 = 关闭 S3（A/B）
 const int   OCCL_PIXEL_STEPS = 256;  // 全部光源共用的每像素预算，按光源表顺序分配，限制重叠光源的总成本
 const float OCCL_START_M   = 0.05;  // 从受光点沿光线排除的长度（m）
-const float OCCL_END_M     = 0.15;  // 光心一端排除的长度（m），与星芒的 LightTol 独立
+const float OCCL_END_M     = 0.15;  // 光心一端排除的长度（m），与星芒的 S2 容差独立
 const float S3_RECEIVER_T  = 0.06;  // 受光点一端的采样起点（屏幕参数 t）
 const float S3_LIGHT_T     = 0.88;  // 光心一端的采样终点（屏幕参数 t）：光心侧最后 12% 段长不采样
 const float OCCL_BIAS_M    = 0.03;  // 场景厚度层前的空隙（m），同深度不会命中
@@ -588,51 +582,37 @@ void main() {
         if (CaptureOnlyLight > 0.0 && i != int(CaptureOnlyLight) - 1) continue;
         vec3  C  = vec3(LightView[i * 4], LightView[i * 4 + 1], LightView[i * 4 + 2]);
         float R  = LightView[i * 4 + 3];
-        float Rg = LightGlow[i * 2];
-        float gk = LightGlow[i * 2 + 1];
-        float gg = LightGlare[i];
         if (R <= 0.0) continue;
 
-        // 必要性：视线到光心的垂距超过影响半径，球内任何点都不在此视线上。
-        // 用垂距而不是"屏幕圆"，屏幕角落处同样正确。光晕球可能比照明球大，取两者较大者。
+        // 必要性：视线到光心的垂距超过包围半径，球内任何点都不在此视线上。
+        // 用垂距而不是"屏幕圆"，屏幕角落处同样正确。包围半径是 max(R, Rg)，平方后由光源表算好：
+        // 光晕球可能比照明球大，垂距剔除处不能把光晕一起丢掉。
         float tc     = dot(C, dir);
         float perp2  = max(dot(C, C) - tc * tc, 0.0);
-        float Rc     = max(R, gk > 0.0 ? Rg : 0.0);
-        bool  haloIn = perp2 <= Rc * Rc;
+        bool  haloIn = perp2 <= LightAux[i * 4];
 
-        // 光心的屏幕投影：遮挡判定与星芒都要用。zcSafe 只防 0 除；有效范围由 zc 判断。
-        float zc      = -C.z;
-        float zcSafe  = max(zc, NEAR_Z);
-        vec2  lightPx = vec2(OutSize.x * 0.5 + FocalPx * C.x / zcSafe,
-                             OutSize.y * 0.5 + FocalPx * C.y / zcSafe);   // y 同样自下而上
-
-        // 星芒没有米制范围，可见性只能在像素空间判定：光心投影必须落在画面内，且本像素落在以它为中心、
-        // 边长 2·thPx 的方框内。**中心出画就整条跳过**——镜头成像要求光源在取景框里，出画之后只剩
-        // 散射（光晕）而没有拉丝；下面的光源级遮挡判定因此总在画面内采样，不需要越界兜底。
-        // 光心在相机背后时没有可用的投影，同样整条跳过。
-        vec2  dp       = vec2(0.0);
-        float thPx     = 0.0;
-        float glareAmp = 0.0;
-        bool  glareIn  = false;
-        if (gg > 0.0 && zc > NEAR_Z) {
-            float nearRadius = max(LightNearRadius[i], NEAR_RADIUS_FLOOR);
-            // 这里直接读强度：若先缓存，会被后面剔除掉的灯也白读一次 LightColor
-            float lApp  = LightColor[i * 4 + 3] / max(dot(C, C), nearRadius * nearRadius);    // 镜头处的表观照度
-            float sat   = lApp / (lApp + GLARE_HALF);
-            float thRad = (GLARE_MIN_DEG + (GLARE_MAX_DEG - GLARE_MIN_DEG) * sat) * DEG_TO_RAD;
-            thPx     = min(thRad * sqrt(gg) * FocalPx, OutSize.y * GLARE_MAX_FRACTION);
-            dp       = px - lightPx;
-            glareIn  = thPx > 0.5
-                    && lightPx.x >= 0.0 && lightPx.x < OutSize.x
-                    && lightPx.y >= 0.0 && lightPx.y < OutSize.y
-                    && abs(dp.x) <= thPx && abs(dp.y) <= thPx;
-            glareAmp = GLARE_GAIN * sat * gg;
-        }
+        // 光心投影、臂长与臂根亮度都由光源表算好（见 ScreenSpaceLightBuffer 的星芒派生），这里只剩
+        // 一次相减与四次比较。星芒没有米制范围，可见性只能在像素空间判定：光心投影必须落在画面内，
+        // 且本像素落在以它为中心、边长 2·thPx 的方框内。**中心出画就整条跳过**——镜头成像要求光源
+        // 在取景框里，出画之后只剩散射（光晕）而没有拉丝；下面的光源级遮挡判定因此总在画面内采样，
+        // 不需要越界兜底。光心在相机背后（臂长为 0）同样整条跳过，这个门禁也在光源表里。
+        vec2  lightPx  = vec2(LightScreen[i * 4], LightScreen[i * 4 + 1]);
+        float thPx     = LightScreen[i * 4 + 2];
+        float glareAmp = LightScreen[i * 4 + 3];
+        vec2  dp       = px - lightPx;
+        bool  glareIn  = glareAmp > 0.0
+                && lightPx.x >= 0.0 && lightPx.x < OutSize.x
+                && lightPx.y >= 0.0 && lightPx.y < OutSize.y
+                && abs(dp.x) <= thPx && abs(dp.y) <= thPx;
         if (!haloIn && !glareIn) continue;
 
-        // 颜色与强度只为留下的光源读：剔除掉的灯不碰 LightColor，省下一次索引数组访问
-        vec3  radiance  = vec3(LightColor[i * 4], LightColor[i * 4 + 1], LightColor[i * 4 + 2]);
-        float intensity = LightColor[i * 4 + 3];
+        // 颜色、强度与其余逐灯常量只为留下的光源读：剔除掉的灯不碰这些数组
+        vec3  radiance   = vec3(LightColor[i * 4], LightColor[i * 4 + 1], LightColor[i * 4 + 2]);
+        float intensity  = LightColor[i * 4 + 3];
+        float nearRadius = max(LightAux[i * 4 + 1], NEAR_RADIUS_FLOOR);
+        float Rg         = LightAux[i * 4 + 2];
+        float gk         = LightAux[i * 4 + 3];
+        float occlusion  = LightOccl[i * 2 + 1];
 
         // 星芒的光源级可见性（S2）：在光源自身的屏幕位置采一次深度，显著更近即判定光源在几何体之后。
         // 容差按来源折算（绝对分量）+ 前向深度（相对分量）取较大者：容差太小则光源
@@ -640,10 +620,10 @@ void main() {
         // **它只门禁星芒**：表面项由S3的32点平均逐像素决定，光晕由t_hit逐像素截断。
         // glareIn 已经保证光心投影在画面内，这里的采样恒落在 [0,1]²，不需要越界兜底。
         bool sourceVisible = true;
-        if (glareIn && LightOcclusion[i] > 0.5) {
-            float tol   = max(LightTol[i], zc * OcclusionTolRel);
+        if (glareIn && occlusion > 0.5) {
+            float tol   = max(LightOccl[i * 2], (-C.z) * OcclusionTolRel);
             float zHere = DepthB / (texture(MCDepthSampler, lightPx / OutSize).r + DepthA);
-            sourceVisible = zHere >= zc - tol;
+            sourceVisible = zHere >= -C.z - tol;
         }
 
         // 表面项：只在本像素有表面、且表面点落在照明半径内时贡献
@@ -658,7 +638,6 @@ void main() {
                 win *= win;
 
                 // 1/d² 在 d → 0 时发散：用逐来源的近场半径截断，光源贴到表面上也不会出现无穷大
-                float nearRadius = max(LightNearRadius[i], NEAR_RADIUS_FLOOR);
                 float dEff2 = max(d * d, nearRadius * nearRadius);
 
                 // 朝向响应（S4）：nw=1时按完整Lambert折减，背光面归零；nw<1时使用wrap响应。
@@ -712,7 +691,7 @@ void main() {
         // 光晕项：沿视线对 1/r² 定积分。有无表面都要算——夜空里的光晕主要画在天空上。
         // 两条前置判断：b ≥ Rg 时弦长为虚数；t1 ≤ t0 时可见空气段为空。
         if (gk > 0.0 && Rg > 0.0) {
-            float b = max(sqrt(perp2), max(LightNearRadius[i], NEAR_RADIUS_FLOOR));   // 视线正穿光心时靠近场半径有界
+            float b = max(sqrt(perp2), nearRadius);   // 视线正穿光心时靠近场半径有界
             if (b < Rg) {
                 float h  = sqrt(Rg * Rg - b * b);
                 float t0 = max(0.0, tc - h);
