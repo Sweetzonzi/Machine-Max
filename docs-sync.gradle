@@ -65,10 +65,13 @@ def toLf = { byte[] bytes ->
     out.toByteArray()
 }
 
-def printList = { String prefix, List<String> files, Integer cap = 20 ->
-    files.take(cap).each { logger.quiet(prefix + it) }
+// logger 由调用方传入：任务动作里的 logger 解析到任务自身，而脚本级闭包里的隐式 logger 会回落到
+// 脚本对象——配置缓存下执行期的这条回落被禁止（Cannot reference a Gradle script object from a
+// Groovy closure），只要同步真的写了文件就会整次构建失败。
+def printList = { Logger sink, String prefix, List<String> files, Integer cap = 20 ->
+    files.take(cap).each { sink.quiet(prefix + it) }
     if (files.size() > cap) {
-        logger.quiet(prefix + '… 还有 ' + (files.size() - cap) + ' 个')
+        sink.quiet(prefix + '… 还有 ' + (files.size() - cap) + ' 个')
     }
 }
 
@@ -180,8 +183,8 @@ tasks.register('syncDocs') {
                     if (result.written || result.removed) {
                         logger.quiet('  ' + label + '/' + dir + '：写入 ' + result.written.size() +
                                 '，删除 ' + result.removed.size())
-                        printList('    + ', result.written)
-                        printList('    - ', result.removed)
+                        printList(logger, '    + ', result.written)
+                        printList(logger, '    - ', result.removed)
                     }
                 }
             }

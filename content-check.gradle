@@ -2792,9 +2792,10 @@ tasks.register('checkContent') {
         if (pendingTooltips) {
             logger.quiet('  提示 ' + pendingTooltips.size() + ' 处 tooltip 引用的 html 还没有文件' +
                     '（缺了只是蓝图没有说明文字，不影响放置）：')
-            details.toString().readLines()
-                    .findAll { it.startsWith('    缺页面') }
-                    .each { logger.quiet(it) }
+            // 用 for 而不是嵌套闭包：闭包里的隐式 logger 会回落到脚本对象，配置缓存下执行期被禁止
+            for (String line : details.toString().readLines().findAll { it.startsWith('    缺页面') }) {
+                logger.quiet(line)
+            }
         }
 
         if (problems) {
