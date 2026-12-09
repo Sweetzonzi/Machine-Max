@@ -682,7 +682,7 @@ class ScreenSpaceLightProbe {
         glUniform1f(glGetUniformLocation(program, "LightCount"), lights);
         glUniform1f(glGetUniformLocation(program, "NormalWeight"), .5f);
         glUniform1f(glGetUniformLocation(program, "ShadowRange"), 8);
-        float[] view = new float[64], radiance = new float[64], nearRadius = new float[16];
+        float[] view = new float[128], radiance = new float[128], nearRadius = new float[32];
         for (int i = 0; i < 16; i++) {
             view[i * 4] = -5 + i * .25f; view[i * 4 + 1] = .2f * (i % 3); view[i * 4 + 2] = -5; view[i * 4 + 3] = 32;
             radiance[i * 4] = 1; radiance[i * 4 + 1] = 1; radiance[i * 4 + 2] = 1; radiance[i * 4 + 3] = 90;

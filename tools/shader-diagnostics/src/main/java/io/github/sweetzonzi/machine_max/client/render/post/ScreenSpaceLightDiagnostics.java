@@ -27,7 +27,7 @@ public final class ScreenSpaceLightDiagnostics {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path PROGRAMS = Path.of("src/main/resources/assets/machine_max/shaders/program");
     private static final String[] ARRAY_NAMES = {"LightView", "LightColor", "LightTol", "LightOcclusion", "LightNearRadius", "LightGlow", "LightGlare"};
-    private static final int[] ARRAY_LENGTHS = {64, 64, 16, 16, 16, 32, 16};
+    private static final int[] ARRAY_LENGTHS = {128, 128, 32, 32, 32, 64, 32};
 
     public static void main(String[] args) throws Exception {
         Map<String, String> options = options(args);
@@ -233,7 +233,7 @@ public final class ScreenSpaceLightDiagnostics {
                 throw new IllegalArgumentException("Unsupported capture effect/depth encoding");
             if (m.has("gl_state_restored") && !m.get("gl_state_restored").getAsBoolean()) throw new IllegalArgumentException("Capture reported failed GL state restoration");
             int w = m.get("width").getAsInt(), h = m.get("height").getAsInt(), lights = m.get("light_count").getAsInt();
-            if (w <= 0 || h <= 0 || lights < 0 || lights > 16) throw new IllegalArgumentException("Invalid dimensions/light_count");
+            if (w <= 0 || h <= 0 || lights < 0 || lights > 32) throw new IllegalArgumentException("Invalid dimensions/light_count");
             int bytes = Math.multiplyExact(Math.multiplyExact(w, h), 4);
             Path depthFile = path.resolve("depth.f32be");
             if (Files.size(depthFile) != bytes) throw new IllegalArgumentException("depth.f32be size does not match width * height * 4");

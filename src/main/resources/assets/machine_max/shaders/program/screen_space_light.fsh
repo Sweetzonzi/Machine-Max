@@ -75,7 +75,7 @@
 // 只留前者会漏（视线穿过球但表面点远在球外），只留后者则失去提前退出的收益。
 // Rc = max(R, Rg)：光晕球可能比照明球大，垂距剔除处不能把光晕一起丢掉。
 //
-// 光源循环上限为 LightCount（≤16）；每盏参与表面遮挡的光源至多读取32次深度。
+// 光源循环上限为 LightCount（≤32）；每盏参与表面遮挡的光源至多读取32次深度。
 
 uniform sampler2D DiffuseSampler;   // 上一 pass 的画面
 uniform sampler2D MCDepthSampler;   // 链内世界深度快照（AFTER_LEVEL 从主目标拷入）
@@ -87,13 +87,13 @@ uniform float DepthA;               // d_tex = DepthB / z - DepthA
 uniform float DepthB;
 uniform float LightCount;           // 有效光源数；必须是 float（int uniform 无法经 set(float) 写入）
 uniform float OcclusionTolRel;      // S2 遮挡容差的相对分量（只用于星芒的光源级判定）
-uniform float LightView[64];        // 每槽 4 个：视空间光心 xyz、世界半径 R(m)
-uniform float LightColor[64];       // 每槽 4 个：线性颜色 rgb、强度（1 m 处辐照度）
-uniform float LightTol[16];         // 每槽 1 个：遮挡容差的绝对分量(m)，由来源折算
-uniform float LightOcclusion[16];   // 每槽 1 个：星芒的光源级遮挡策略，0 = 不做判定，1 = 在光心投影处采一次深度（S2）
-uniform float LightNearRadius[16];  // 每槽 1 个：近场半径 r(m)，光源自身的球半径；1/d² 在它以内按平台取平
-uniform float LightGlow[32];        // 每槽 2 个：光晕阈值半径 Rg(m)、倍率 k；k = 0 关闭该光源的光晕
-uniform float LightGlare[16];       // 每槽 1 个：星芒（单轴拉丝）的倍率 g；g = 0 关闭该光源的星芒
+uniform float LightView[128];       // 每槽 4 个：视空间光心 xyz、世界半径 R(m)
+uniform float LightColor[128];      // 每槽 4 个：线性颜色 rgb、强度（1 m 处辐照度）
+uniform float LightTol[32];         // 每槽 1 个：遮挡容差的绝对分量(m)，由来源折算
+uniform float LightOcclusion[32];   // 每槽 1 个：星芒的光源级遮挡策略，0 = 不做判定，1 = 在光心投影处采一次深度（S2）
+uniform float LightNearRadius[32];  // 每槽 1 个：近场半径 r(m)，光源自身的球半径；1/d² 在它以内按平台取平
+uniform float LightGlow[64];        // 每槽 2 个：光晕阈值半径 Rg(m)、倍率 k；k = 0 关闭该光源的光晕
+uniform float LightGlare[32];       // 每槽 1 个：星芒（单轴拉丝）的倍率 g；g = 0 关闭该光源的星芒
 uniform float NormalWeight;         // S4 朝向响应权重：0 = 不乘法线项，1 = 完整 Lambert 项；0.5 即 wrap（0.5 + 0.5·cos）
 uniform float ShadowRange;          // S3受光点到光源的最大距离（m）；0关闭，范围末端25%平滑淡出
 // 仅独立单帧对照程序定义 MM_LIGHT_CAPTURE；常规程序以常量0裁剪诊断分支。
@@ -593,9 +593,6 @@ void main() {
         float gg = LightGlare[i];
         if (R <= 0.0) continue;
 
-        vec3  radiance  = vec3(LightColor[i * 4], LightColor[i * 4 + 1], LightColor[i * 4 + 2]);
-        float intensity = LightColor[i * 4 + 3];
-
         // 必要性：视线到光心的垂距超过影响半径，球内任何点都不在此视线上。
         // 用垂距而不是"屏幕圆"，屏幕角落处同样正确。光晕球可能比照明球大，取两者较大者。
         float tc     = dot(C, dir);
@@ -619,7 +616,8 @@ void main() {
         bool  glareIn  = false;
         if (gg > 0.0 && zc > NEAR_Z) {
             float nearRadius = max(LightNearRadius[i], NEAR_RADIUS_FLOOR);
-            float lApp  = intensity / max(dot(C, C), nearRadius * nearRadius);    // 镜头处的表观照度
+            // 这里直接读强度：若先缓存，会被后面剔除掉的灯也白读一次 LightColor
+            float lApp  = LightColor[i * 4 + 3] / max(dot(C, C), nearRadius * nearRadius);    // 镜头处的表观照度
             float sat   = lApp / (lApp + GLARE_HALF);
             float thRad = (GLARE_MIN_DEG + (GLARE_MAX_DEG - GLARE_MIN_DEG) * sat) * DEG_TO_RAD;
             thPx     = min(thRad * sqrt(gg) * FocalPx, OutSize.y * GLARE_MAX_FRACTION);
@@ -631,6 +629,10 @@ void main() {
             glareAmp = GLARE_GAIN * sat * gg;
         }
         if (!haloIn && !glareIn) continue;
+
+        // 颜色与强度只为留下的光源读：剔除掉的灯不碰 LightColor，省下一次索引数组访问
+        vec3  radiance  = vec3(LightColor[i * 4], LightColor[i * 4 + 1], LightColor[i * 4 + 2]);
+        float intensity = LightColor[i * 4 + 3];
 
         // 星芒的光源级可见性（S2）：在光源自身的屏幕位置采一次深度，显著更近即判定光源在几何体之后。
         // 容差按来源折算（绝对分量）+ 前向深度（相对分量）取较大者：容差太小则光源

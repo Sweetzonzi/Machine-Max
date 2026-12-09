@@ -46,7 +46,7 @@ public class ScreenSpaceLightEffect {
     // ===== 数值策略常量（改这些不需要重编着色器）=====
 
     /** 槽位数：与链 JSON 的 {@code LightView[64]} / {@code LightColor[64]} / {@code LightTol[16]} / {@code LightOcclusion[16]} / {@code LightNearRadius[16]} / {@code LightGlow[32]} / {@code LightGlare[16]} 对齐 */
-    private static final int CAPACITY = 16;
+    private static final int CAPACITY = 32;
 
     /**
      * S2 容差的相对分量：最终容差取“来源给出的绝对分量”与该值的较大者。

@@ -89,7 +89,7 @@ class ScreenSpaceLightDiagnosticsTest {
         metadata.addProperty("focal_px", 1); metadata.addProperty("depth_a", -1); metadata.addProperty("depth_b", -.05);
         metadata.addProperty("normal_weight", .5); metadata.addProperty("OcclusionTolRel", .002);
         String[] names = {"LightView", "LightColor", "LightTol", "LightOcclusion", "LightNearRadius", "LightGlow", "LightGlare"};
-        int[] lengths = {64, 64, 16, 16, 16, 32, 16};
+        int[] lengths = {128, 128, 32, 32, 32, 64, 32};
         for (int i = 0; i < names.length; i++) { JsonArray array = new JsonArray(); for (int j = 0; j < lengths[i]; j++) array.add(0); metadata.add(names[i], array); }
         Files.writeString(capture.resolve("frame.json"), metadata.toString()); return capture;
     }
