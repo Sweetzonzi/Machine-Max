@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.client.render.post;
 import io.github.sweetzonzi.machine_max.client.event.RenderLevelLastEvent;
 import io.github.sweetzonzi.machine_max.client.input.CameraShakeController;
 import io.github.sweetzonzi.machine_max.client.input.KeyBinding;
+import io.github.sweetzonzi.machine_max.client.render.renderer.LightSourceRenderer;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionManager;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
@@ -24,8 +25,9 @@ import java.util.List;
  * <p>集中管理所有 PostChain 后处理效果的生命周期：
  * 进入世界时懒加载，窗口 resize 时自动适配，退出世界时释放 GPU 资源。</p>
  *
- * <p>同帧内的实际次序：{@code AFTER_LEVEL} 取两份世界深度快照（折射链、屏幕空间光照链）并提交
- * <b>屏幕空间光照</b> → {@code RenderLevelLastEvent} 提交 <b>折射 → 过载黑视 → 失色</b>。
+ * <p>同帧内的实际次序：{@code AFTER_LEVEL} 取折射链的世界深度快照 → 绘制锥形光柱 →
+ * <b>屏幕空间光照</b>（内部先取自己的世界深度快照，再提交 pass）→ {@code RenderLevelLastEvent}
+ * 提交 <b>折射 → 过载黑视 → 失色</b>。
  * 前三个都需要世界深度，因此都从各自的快照采样、都不读 {@code minecraft:main:depth}；
  * 次序见 {@link #onRenderLevelStage} 的说明。</p>
  */
@@ -46,6 +48,7 @@ public class PostProcessingManager {
      */
     private final ScreenSpaceLightEffect screenSpaceLight =
             new ScreenSpaceLightEffect(List.of(
+                    new VehicleLightSource(),
                     new ProjectileTracerLightSource(),
                     new ExplosionLightSource(),
                     new MuzzleFlashLightSource(),
@@ -81,6 +84,8 @@ public class PostProcessingManager {
      * 遮挡判据不可能成立。所以快照点固定在这里，两种会话都能拿到完好的世界深度。</p>
      *
      * <p><b>本方法内的次序是硬约束：两份快照都必须在屏幕空间光照的 pass 之前取走。</b>
+     * 锥形光柱只写颜色、不写深度，因此放在两张快照与光照 pass 之间不会污染深度；它的颜色会先一步
+     * 进入主目标，再由光照链把表面光合成上去。
      * 任一以 {@code minecraft:main} 为输出目标的 pass 在绘制前会清空该目标（链尾的 {@code blit → main} 即在
      * 此列），把主目标深度写成常量。屏幕空间光照的 pass 正好是这样一个 pass，而它自己的快照取在同一方法内的
      * pass 之前，所以折射链的 {@code captureWorldDepth} 必须排在光照 {@code render()} 之前——两份快照拿到的
@@ -93,7 +98,9 @@ public class PostProcessingManager {
         if (mc.level == null) return;
         // 1) 折射链的世界深度快照
         INSTANCE.blastDistortion.captureWorldDepth(ExplosionManager.get(mc.level).visuals());
-        // 2) 屏幕空间光照：内部先取自己的深度快照，再提交光照 pass
+        // 2) 锥形光柱：只写颜色，必须在光照 pass 之前进入主目标；此时深度仍完整
+        LightSourceRenderer.renderVolumeLights(event);
+        // 3) 屏幕空间光照：内部先取自己的深度快照，再提交光照 pass
         INSTANCE.screenSpaceLight.render(
                 event.getModelViewMatrix(),
                 event.getProjectionMatrix(),

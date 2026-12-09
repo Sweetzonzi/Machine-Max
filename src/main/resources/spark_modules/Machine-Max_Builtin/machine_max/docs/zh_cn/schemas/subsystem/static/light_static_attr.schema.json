@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/light_static_attr.json",
   "title": "照明子系统静态属性",
-  "description": "照明子系统型号属性，用于定义客户端体积光效果。",
+  "description": "照明子系统型号属性。intensity 统一表示 1 米处辐照度，表面光、空气散射光晕与锥形光柱都由它派生；范围与外锥角按 light_type 解释。",
   "properties": {
     "$schema": {
       "type": "string",
@@ -45,7 +45,7 @@
       "type": "number",
       "minimum": 0,
       "default": 16,
-      "description": "体积光渲染范围。"
+      "description": "point 为到光心的径向照射距离，beam 为轴向长度，单位米。0 表示该灯不产生表面光；beam 的锥形几何仍按该长度绘制。"
     },
     "color": {
       "type": "array",
@@ -58,16 +58,27 @@
     "intensity": {
       "type": "number",
       "minimum": 0,
-      "maximum": 1,
-      "default": 1,
-      "description": "体积光强度。"
+      "maximum": 4096,
+      "description": "光源在 1 米处的辐照度，必填，取值 0-4096；0 表示不发光。表面光、空气散射光晕的阈值半径和锥形光柱的亮度都由它派生，不再单独提供体积 alpha。"
     },
     "beam_angle": {
       "type": "number",
       "minimum": 0,
       "maximum": 179,
       "default": 24,
-      "description": "定向光束完整锥角，单位为度。"
+      "description": "beam 的完整外锥角，单位为度；内锥角固定为外角的 0.8 倍。point 忽略该字段。"
+    },
+    "glow": {
+      "type": "number",
+      "minimum": 0,
+      "default": 1.0,
+      "description": "空气散射光晕的逐灯倍率，同时缩放光晕阈值半径与亮度；0 关闭光晕，不影响表面光。"
+    },
+    "glare": {
+      "type": "number",
+      "minimum": 0,
+      "default": 1.0,
+      "description": "镜头星芒（单轴拉丝）的逐灯倍率，同时缩放亮度与臂长；0 关闭星芒，不影响表面光与光晕。"
     },
     "sounds": {
       "type": "object",
@@ -107,7 +118,7 @@
       "description": "子系统音效配置。"
     }
   },
-  "required": ["type"],
+  "required": ["type", "intensity"],
   "additionalProperties": false,
   "examples": [
     {
@@ -117,8 +128,10 @@
       "light_type": "beam",
       "range": 16,
       "color": [255, 245, 210],
-      "intensity": 0.75,
-      "beam_angle": 24
+      "intensity": 60,
+      "beam_angle": 24,
+      "glow": 1.0,
+      "glare": 1.0
     }
   ]
 }

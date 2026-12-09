@@ -1,14 +1,14 @@
 # client/render/post/ — 屏幕空间后处理
 
-**范围**: `PostChain` 后处理效果及其共享的世界深度通路（爆炸波前折射、通用屏幕空间光照、过载黑视、失色、CRT 显像管）。屏幕空间光照按"来源 → 光源表 → 效果"三层拆开，内置来源是投射物曳光、爆炸火光、枪口火光与命中光。
+**范围**: `PostChain` 后处理效果及其共享的世界深度通路（爆炸波前折射、通用屏幕空间光照、过载黑视、失色、CRT 显像管）。屏幕空间光照按"来源 → 光源表 → 效果"三层拆开，内置来源是载具车灯、投射物曳光、爆炸火光、枪口火光与命中光。
 
-**文件数**: 22 个 | 本包的坑集中在"深度什么时候还有效"与"GL 状态谁负责还原"两件事上，两者出错都不报错、只表现为画面不对。
+**文件数**: 23 个 | 本包的坑集中在"深度什么时候还有效"与"GL 状态谁负责还原"两件事上，两者出错都不报错、只表现为画面不对。
 
 ## 结构
 
 | 文件 | 作用 |
 |------|------|
-| `PostProcessingManager.java` | 唯一的事件订阅点与次序所有者：`AFTER_LEVEL` 内先取两份世界深度快照、再提交 **屏幕空间光照**；`RenderLevelLastEvent` 内 **折射 → 过载 → 失色**；GUI 阶段 CRT。各效果的懒加载与释放也在这里统一转发，光照的来源列表也在这里构造 |
+| `PostProcessingManager.java` | 唯一的事件订阅点与次序所有者：`AFTER_LEVEL` 内取折射链的世界深度快照 → 绘制锥形光柱 → 提交 **屏幕空间光照**（内部再取自己的深度快照）；`RenderLevelLastEvent` 内 **折射 → 过载 → 失色**；GUI 阶段 CRT。各效果的懒加载与释放也在这里统一转发，光照的来源列表也在这里构造 |
 | `BlastDistortionEffect.java` | 爆炸波前折射；持有链、数组 uniform 引用与世界深度快照（`captureWorldDepth`） |
 | `ScreenSpaceLightEffect.java` | 通用光照效果：总开关与总倍率、按来源列表采集、持有链、数组 uniform 引用与世界深度快照（`captureWorldDepth`，在 `render` 内、pass 之前），并在加载期核验数组长度与 JSON `count` 一致（`verifyArrayCounts`） |
 | `ScreenSpaceLightCapture.java` | 开发用同帧截取（F6入口默认注释停用）：独立 RGBA8 目标重放当前/512预算/64与128全路径点采样/完整DDA/厚度1m/旧7点判据，输出PNG、原因图和原始输入；结束核对GL状态，不写主目标 |
@@ -21,6 +21,7 @@
 | `ExplosionLightState.java` | 客户端火光状态：按维度登记，每条按自己的 `duration_ticks` 独立结束，退出世界/换维度时清理；`onDetonate` 由 `ExplosionDetonateHandler` 在客户端调用 |
 | `MuzzleFlashLightSource.java` | 枪口火光来源：`(1-u)²` 年龄包络、枪口火光类别倍率、`SOURCE_DEPTH` 遮挡策略（容差 0.75 m）；无来源特有剔除，几何剔除交给光源表 |
 | `MuzzleFlashLightState.java` | 客户端枪口火光状态：按维度登记，每条按本机推导的 `duration_ticks` 独立结束，单维度上限 128 条（超出丢最旧），退出世界/换维度时清理；`onMuzzleFlash` 是绑定给 `MuzzleFlashLight#setSink` 的入口 |
+| `VehicleLightSource.java` | 载具车灯来源：`point` 按 `range` 提交；`beam` 在 P5 前提交半径 1 m 的灯头球（供光晕与星芒），表面锥光留到 P5。门禁与位姿采样走 `client/render/VehicleLightSampling`，锥形几何仍由 `LightSourceRenderer` 承担 |
 | `ImpactLightSource.java` | 命中光来源与客户端状态：命中表现包驱动的短时点光，只照表面；换世界清理，每帧最多提交 4 盏 |
 | `ScreenSpaceLightBuffer.java` | 光源表：数值校验、影响体剔除（距离/近裁面/视锥）、`(优先级升序, 投影半径降序)` 容量选择、扁平数组与逐来源诊断计数；不含 GL 调用 |
 | `ScreenSpaceLight.java` / `ScreenSpaceLightPriority.java` / `LightFrameContext.java` | 光源提交载体（`setPoint` / `setSpot` 一次写齐）、优先级常量、每帧只读的帧上下文 |
@@ -126,7 +127,7 @@
 
 ## 参考文件
 
-- `docs/plan/进行中/渲染-屏幕空间光照通用化设计.md` — 通用光照通路的设计：提交契约、容量与优先级、诊断、爆炸火光与枪口火光、车灯的分期（P1、P2 与枪口火光已落地，P3–P5 未实现）
+- `docs/plan/进行中/渲染-屏幕空间光照通用化设计.md` — 通用光照通路的设计：提交契约、容量与优先级、诊断、爆炸火光与枪口火光、车灯的分期（P1、P2、枪口火光与 P4 已落地，P3/P5 未实现）
 - `docs/plan/已实现/渲染-屏幕空间遮挡S3设计.md` — §2定义32点柔和平均与范围权重，§3定义有限厚度硬命中诊断参考，§8记录明确基线的实验和回放，§9列出实机验收。
 - `docs/plan/进行中/武器系统-投射物曳光光照设计.md` — 曳光光照的完整设计（S1/S2 落地形态与实测待办见 §十五）、折射的深度快照、链次序不变量与 F1 的落地/实测记录（§5.1、§5.2、§6.7、§七）
 - `docs/plan/已实现/武器系统-爆炸波前视觉设计.md` — 屏幕空间折射的完整设计（几何、剖面、色散、深度的获取与比对）

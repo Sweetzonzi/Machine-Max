@@ -4078,6 +4078,9 @@
 					"name": "LeftRearLight",
 					"parent": "RearLight",
 					"pivot": [15.9793, 16.65323, 29.40299],
+					"locators": {
+						"left_tail_light": [15.9793, 12.13983, 30.8]
+					},
 					"cubes": [
 						{
 							"origin": [14.3881, 10.67103, 28.24339],
@@ -4099,6 +4102,9 @@
 					"name": "RightRearLight",
 					"parent": "RearLight",
 					"pivot": [-16.0895, 16.65323, 29.40299],
+					"locators": {
+						"right_tail_light": [-16.0895, 12.13983, 30.8]
+					},
 					"cubes": [
 						{
 							"origin": [-17.6807, 10.67103, 28.24339],

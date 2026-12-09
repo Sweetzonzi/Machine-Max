@@ -60,6 +60,10 @@ public class MMClientConfig {
     private static final ModConfigSpec.BooleanValue MUZZLE_FLASH_LIGHT_ENABLED;
     /** 枪口火光类别强度倍率 */
     private static final ModConfigSpec.DoubleValue MUZZLE_FLASH_LIGHT_INTENSITY;
+    /** 载具车灯类别开关 */
+    private static final ModConfigSpec.BooleanValue VEHICLE_LIGHT_ENABLED;
+    /** 载具车灯类别强度倍率 */
+    private static final ModConfigSpec.DoubleValue VEHICLE_LIGHT_INTENSITY;
     /** 屏幕空间光照的朝向响应权重（S4）：0 不乘法线项，1 为完整 Lambert 项 */
     private static final ModConfigSpec.DoubleValue SCREEN_SPACE_LIGHT_NORMAL_WEIGHT;
     /** 受光点到光源的遮挡计算范围（米）；0关闭S3，最后25%平滑淡出阴影。 */
@@ -184,6 +188,14 @@ public class MMClientConfig {
         MUZZLE_FLASH_LIGHT_INTENSITY = builder
                 .comment("Muzzle flash light intensity multiplier.\nRange: 0.0 ~ 2.0. Default: 1.0")
                 .defineInRange("muzzle_flash_light_intensity", 1.0, 0.0, 2.0);
+
+        VEHICLE_LIGHT_ENABLED = builder
+                .comment("Enable vehicle lights in the screen-space lighting pass (surface pool, air-scatter halo and lens glare).\nDoes not disable the beam cone geometry drawn by the volume-light renderer.\nDefault: true")
+                .define("vehicle_light_enabled", true);
+
+        VEHICLE_LIGHT_INTENSITY = builder
+                .comment("Vehicle light intensity multiplier.\nRange: 0.0 ~ 2.0. Default: 1.0")
+                .defineInRange("vehicle_light_intensity", 1.0, 0.0, 2.0);
 
         SCREEN_SPACE_LIGHT_NORMAL_WEIGHT = builder
                 .comment("Surface orientation response (Lambert cos) weight for every screen-space light.\n"
@@ -662,6 +674,26 @@ public class MMClientConfig {
      */
     public static float getMuzzleFlashLightIntensity() {
         return MUZZLE_FLASH_LIGHT_INTENSITY.get().floatValue();
+    }
+
+    /**
+     * 获取载具车灯类别开关状态。
+     *
+     * <p>只控制屏幕空间光照链里的车灯（表面光、空气散射光晕与镜头星芒），不控制锥形光柱几何。</p>
+     *
+     * @return true 表示启用载具车灯的屏幕空间光照
+     */
+    public static boolean isVehicleLightEnabled() {
+        return VEHICLE_LIGHT_ENABLED.get();
+    }
+
+    /**
+     * 获取载具车灯类别强度倍率。
+     *
+     * @return [0, 2] 范围内的倍率，1.0 为原始强度
+     */
+    public static float getVehicleLightIntensity() {
+        return VEHICLE_LIGHT_INTENSITY.get().floatValue();
     }
 
     /**

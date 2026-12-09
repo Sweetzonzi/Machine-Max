@@ -58,7 +58,7 @@ subsystem/
 │
 ├── 功能与存储
 │   ├── ItemStorageSubsystem.java       # 物品存储容器
-│   ├── LightingSubsystem.java          # 客户端体积光
+│   ├── LightingSubsystem.java          # 客户端车灯（表面光 + 锥形光柱）
 │   └── ScriptableSubsystem.java        # JavaScript 驱动逻辑
 │
 └── 注意：SignalConvertSubsystem 没有登记为类型（只有 SignalConvertSubsystemStaticAttr.java

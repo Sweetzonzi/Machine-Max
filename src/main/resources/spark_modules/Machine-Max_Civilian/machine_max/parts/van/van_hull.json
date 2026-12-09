@@ -51,20 +51,24 @@
         },
         "subsystems": {
           "subsystem.machine_max.left_main_lamp": {
-            "type": "machine_max:basic", //无功能子系统, 仅用于表示是否被摧毁
-            "definition": "machine_max:default_glass"
+            "type": "machine_max:light", //照明子系统, 前照灯
+            "definition": "machine_max:beam_light",
+            "locator": "left_main_light"
           },
           "subsystem.machine_max.right_main_lamp": {
-            "type": "machine_max:basic", //无功能子系统, 仅用于表示是否被摧毁
-            "definition": "machine_max:default_glass"
+            "type": "machine_max:light", //照明子系统, 前照灯
+            "definition": "machine_max:beam_light",
+            "locator": "right_main_light"
           },
           "subsystem.machine_max.left_tail_lamp": {
-            "type": "machine_max:basic", //无功能子系统, 仅用于表示是否被摧毁
-            "definition": "machine_max:default_glass"
+            "type": "machine_max:light", //照明子系统, 尾部示宽灯
+            "definition": "machine_max:red_marker_light",
+            "locator": "left_tail_light"
           },
           "subsystem.machine_max.right_tail_lamp": {
-            "type": "machine_max:basic", //无功能子系统, 仅用于表示是否被摧毁
-            "definition": "machine_max:default_glass"
+            "type": "machine_max:light", //照明子系统, 尾部示宽灯
+            "definition": "machine_max:red_marker_light",
+            "locator": "right_tail_light"
           },
           "subsystem.machine_max.left_front_door_driver": {
             "type": "machine_max:joint_driver",

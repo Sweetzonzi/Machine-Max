@@ -301,11 +301,13 @@
           },
           "subsystem.machine_max.left_tail_light": {
             "type": "machine_max:light",
-            "definition": "machine_max:dummy_light"
+            "definition": "machine_max:red_marker_light",
+            "locator": "left_tail_light"
           },
           "subsystem.machine_max.right_tail_light": {
             "type": "machine_max:light",
-            "definition": "machine_max:dummy_light"
+            "definition": "machine_max:red_marker_light",
+            "locator": "right_tail_light"
           },
           "subsystem.machine_max.left_fog_lamp": {
             "type": "machine_max:basic", //无功能子系统, 仅用于表示是否被摧毁

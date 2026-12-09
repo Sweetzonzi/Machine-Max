@@ -7,6 +7,7 @@
 ```
 client/
 ├── render/
+│   ├── VehicleLightSampling.java # 载具灯门禁、定位器与视空间采样
 │   ├── renderer/                 # 实体/方块实体渲染器
 │   │   ├── VehicleWorldRenderer.java # 独立于实体代理的载具主画面与阴影
 │   │   ├── PartAssemblyRenderer.java # 装配阶段渲染
@@ -15,7 +16,7 @@ client/
 │   │   ├── Hud3DRenderer.java        # 3D HUD 渲染
 │   │   ├── ClientProjectileRenderer.java
 │   │   ├── ProjectileEntityRenderer.java
-│   │   ├── LightSourceRenderer.java  # 光源渲染
+│   │   ├── LightSourceRenderer.java  # 锥形光柱渲染
 │   │   ├── CustomModelItemRenderer.java
 │   │   ├── BlockEntityItemRenderer.java
 │   │   ├── MMRenderHandler.java

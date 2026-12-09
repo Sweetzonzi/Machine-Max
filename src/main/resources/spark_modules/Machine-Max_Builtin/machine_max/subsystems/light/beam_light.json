@@ -1,11 +1,13 @@
 {
   "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
-  "type": "machine_max:light", //照明子系统, 仅在客户端渲染视觉体积光, 不改变方块实际亮度
+  "type": "machine_max:light", //照明子系统, 客户端车灯（表面光 + 锥形光柱）, 不改变方块实际亮度
   "basic_durability": 2, //(可选, 默认20.0)子系统基础耐久度
   "hidden": true, //(可选, 默认false)是否在HUD等界面隐藏该子系统
   "light_type": "beam", //(可选, 默认beam)定向光束, 使用动态属性light_locator对应定位器的-Z方向作为前向
-  "range": 16, //(可选, 默认16)光束长度
+  "range": 16, //(可选, 默认16)beam为轴向长度, point为径向照射距离, 单位米
   "color": [255, 245, 210], //(可选, 默认[255,255,255])RGB颜色, 取值0-255
-  "intensity": 0.5, //(可选, 默认1.0)光效强度, 取值0-1
-  "beam_angle": 24 //(可选, 默认24)完整光锥张角, 单位为度
+  "intensity": 60, //(必填)1米处辐照度, 取值0-4096; 0表示不发光
+  "beam_angle": 24, //(可选, 默认24)完整外锥角, 单位为度; 内锥角固定为外角的0.8倍
+  "glow": 1.0, //(可选, 默认1.0)空气散射光晕倍率, 0关闭
+  "glare": 1.0 //(可选, 默认1.0)镜头星芒倍率, 0关闭
 }

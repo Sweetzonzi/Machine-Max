@@ -1,0 +1,12 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:light", //照明子系统, 客户端车灯（表面光 + 空气散射光晕 + 星芒）, 不改变方块实际亮度
+  "basic_durability": 2, //(可选, 默认20.0)子系统基础耐久度
+  "hidden": true, //(可选, 默认false)是否在HUD等界面隐藏该子系统
+  "light_type": "point", //(可选, 默认beam)点光源, 向所有方向发射表面光与空气散射光晕
+  "range": 4, //(可选, 默认16)point为径向照射距离, 单位米
+  "color": [255, 24, 16], //(可选, 默认[255,255,255])RGB颜色, 取值0-255; 尾部示宽灯的红色
+  "intensity": 4, //(必填)1米处辐照度, 取值0-4096; 示宽灯只需照亮灯后一小段地面
+  "glow": 1.2, //(可选, 默认1.0)空气散射光晕倍率, 0关闭
+  "glare": 0.0 //(可选, 默认1.0)镜头星芒倍率; 示宽灯不拉丝
+}

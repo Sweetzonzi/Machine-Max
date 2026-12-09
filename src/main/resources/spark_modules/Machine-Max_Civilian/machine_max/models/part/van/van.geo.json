@@ -3464,6 +3464,7 @@
 					"name": "ysmGlow_collision_front_left_main_light",
 					"parent": "Hull",
 					"pivot": [13.91295, 21.34526, -38.33592],
+					"locators": {"left_main_light": [13.9, 22.0, -43.2]},
 					"cubes": [
 						{
 							"origin": [10.5, 17.29973, -43.91243],
@@ -3536,6 +3537,7 @@
 					"name": "ysmGlow_collision_front_right_main_light",
 					"parent": "Hull",
 					"pivot": [-14.25, 22.12916, -38.27649],
+					"locators": {"right_main_light": [-13.9, 22.0, -43.2]},
 					"cubes": [
 						{
 							"origin": [-20.25, 17.29973, -43.91243],
@@ -4182,6 +4184,7 @@
 					"name": "ysmGlow_collision_back_left_light",
 					"parent": "Hull",
 					"pivot": [22.75, 23.77567, -20.17609],
+					"locators": {"left_tail_light": [19.84, 19.4, 52.8]},
 					"cubes": [
 						{
 							"origin": [18.73449, -48.97433, -17.43415],
@@ -4252,6 +4255,7 @@
 					"name": "ysmGlow_collision_back_right_light",
 					"parent": "Hull",
 					"pivot": [16.25, 28.77567, -12.17609],
+					"locators": {"right_tail_light": [-19.84, 19.4, 52.8]},
 					"cubes": [
 						{
 							"origin": [-21.57165, -48.97433, -17.43415],

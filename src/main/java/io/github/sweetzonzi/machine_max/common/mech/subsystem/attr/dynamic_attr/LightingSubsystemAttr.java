@@ -36,7 +36,7 @@ public class LightingSubsystemAttr extends BasicSubsystemDynamicAttr {
     }
 
     /**
-     * 只有会实际发光的型号才要求定位器：范围为 0 或强度为 0 的定义（如 dummy_light）本身不渲染，
+     * 只有会实际发光的型号才要求定位器：照射范围或强度为 0 的定义（如 dummy_light）本身不渲染，
      * 缺定位器不会造成观感错误。会发光的型号没有回退，名字解析不到时灯光整盏不出现。
      */
     @Override
