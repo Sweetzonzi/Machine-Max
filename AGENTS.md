@@ -230,6 +230,13 @@ $upstream = 'D:/Files/Project_MinecraftMods/Machine-Max/repo/mm-upstream-01'
 - **先判断再动手**：`Get-CimInstance Win32_Process -Filter "ProcessId=<pid>" | Select-Object CommandLine` 看命令行——带 `clientRunProgramArgs` 是开发期客户端，带 `runGameTestServer` 是游戏测试服务端。不要为了跑构建去杀用户正在玩的客户端：它拿着旧类，杀掉等于丢测试现场。
 - **处理**：等那个进程退出再跑 `check` / `build`。只想跑单测或内容检查时加 `-x :Spark-Core:jar -x :BallisticsFramework:jar`——两个兄弟项目的源码没改时，磁盘上那份 jar 仍然可用，跳过的只是重新打包。
 - `checkContent` / `checkSchemas` 不碰这两个 jar，任何时候都能跑。
+- **同一台机器只有一个 AutoJS 端点**：`runClient` 里的 AutoJS 默认绑 `127.0.0.1:25585`，进程级固定端口，先启动的那个占用；后启动的客户端只在日志里留一条 `Could not bind the MCP endpoint … Address already in use`，界面照常、脚本全无。此时任何 `eval_js` / `command` 都打到**占用端口的那个客户端**，可能是另一个工作树的会话，也可能是用户正在玩的主树存档——多工作树并跑时必须给每个 run 单独指定端口：
+
+  ```powershell
+  $env:AUTOJS_PORT = '25586'; .\gradlew --offline runClient   # 也可 -Dautojs.port=25586；0 让系统分配，实际端口由 status 报出
+  ```
+
+  发脚本前先确认端口属于自己这一棵：`Get-NetTCPConnection -LocalPort 25586 -State Listen | Select-Object OwningProcess` 取 PID，再 `Get-CimInstance Win32_Process -Filter "ProcessId=<pid>"` 看命令行里的工作树路径。客户端进程的命令行里**看不到** `net.minecraft.client.main.Main`（主类写在 `build/moddev/clientRunProgramArgs.txt`），按主类名筛进程会漏掉正在跑的客户端。
 
 ### 开发期 mod 目录（两个）
 
