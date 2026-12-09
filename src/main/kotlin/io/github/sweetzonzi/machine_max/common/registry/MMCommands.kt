@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.registry
 
 import io.github.sweetzonzi.machine_max.common.command.AiCommand
+import io.github.sweetzonzi.machine_max.common.command.AutodriveCommand
 import io.github.sweetzonzi.machine_max.common.command.DebugCommand
 import io.github.sweetzonzi.machine_max.common.command.ExplosionCommand
 import io.github.sweetzonzi.machine_max.common.command.PartCommand
@@ -22,6 +23,7 @@ object MMCommands {
             Commands.literal("mm")
                 .then(VehicleCommand().create(event.buildContext))
                 .then(AiCommand().create(event.buildContext))
+                .then(AutodriveCommand().create(event.buildContext))
                 .then(ResearchCommand().create(event.buildContext))
                 .then(DebugCommand().create(event.buildContext))
                 .then(PartCommand().create(event.buildContext))

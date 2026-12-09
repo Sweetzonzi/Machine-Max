@@ -76,6 +76,36 @@ public final class AutoDriver {
     }
 
     /**
+     * 读取最近一拍的输出。
+     *
+     * <p>调用方要画叠层或打印读数时读它，不要自己再存一份：同一拍的数据只该有一个所有者。</p>
+     *
+     * @return 最近一拍的输出；{@link #advance} 还没跑过时为 {@code null}
+     */
+    public TrackingSnapshot snapshot() {
+        return last;
+    }
+
+    /**
+     * 由车身前向向量求本包约定的航向。
+     *
+     * <p>参考与跟踪器都按「{@code 0} 指向 +X，向 +Z 方向转动为正」计角，因此航向是
+     * {@code atan2(前向 z, 前向 x)}。车身局部前向是 {@code -z}（局部线速度取负号才是前进），
+     * 所以前向向量必须先转到世界系再喂进来——直接把局部 {@code -z} 的常数角度当成航向，
+     * 车一转就全错。</p>
+     *
+     * <p>纯函数。</p>
+     *
+     * @param forwardX 车身前向在世界系里的 x 分量
+     * @param forwardZ 车身前向在世界系里的 z 分量
+     * @return 航向（rad），落在 {@code (-π, π]}；两个分量都是零（位姿尚未就绪）时为 0
+     */
+    public static double headingOf(double forwardX, double forwardZ) {
+        if (forwardX == 0.0 && forwardZ == 0.0) return 0.0;
+        return Math.atan2(forwardZ, forwardX);
+    }
+
+    /**
      * 清空跟踪器历史，保留参考：重进恢复态、传送、玩家让位后再接管时调用。
      */
     public void reset() {
@@ -99,6 +129,12 @@ public final class AutoDriver {
      * {@code moveInputConflict[2]} 是制动，三者都以 {@value #FULL_SCALE} 为满量程。制动单列一格而不是
      * 写进纵向分量的负半轴，因为车控对“负油门”与“踩刹车”的处理不同——前者是倒车请求，后者才是减速。</p>
      *
+     * <p>转向的符号在这里翻一次，两侧的口径不同：{@link DriveCommand#steer()} 与整个
+     * {@code common.control.drive} 包一样按「正值为右打」，而车控的转向输入按「正值为左打」
+     * （左转键加正步、漂移环拿 {@code 实际转向 × 最大横摆角速度} 当横摆角速度的目标值，正号都指向左）。
+     * 翻在这一层而不是跟踪器里，是因为跟踪律的曲率、航向误差与横向误差全部右正，翻进那三项会让
+     * 整个包内部先自相矛盾。</p>
+     *
      * <p>纯函数，与实例状态无关：同一份指令在任何时刻装出来的字节相同。</p>
      *
      * @param command 本拍驾驶指令，非空
@@ -108,7 +144,7 @@ public final class AutoDriver {
         byte[] input = new byte[AXIS_COUNT];
         byte[] conflict = new byte[AXIS_COUNT];
         input[LONGITUDINAL] = percent(command.throttle());
-        input[STEER] = percent(command.steer());
+        input[STEER] = percent(-command.steer());
         conflict[LONGITUDINAL] = percent(command.brake());
         return new MoveInputSignal(input, conflict);
     }

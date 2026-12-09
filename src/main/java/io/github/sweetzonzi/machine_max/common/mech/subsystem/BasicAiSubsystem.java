@@ -3,7 +3,15 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import cn.solarmoon.spark_core.util.SparkMathKt;
+import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
+import io.github.sweetzonzi.machine_max.common.control.drive.AutoDriver;
+import io.github.sweetzonzi.machine_max.common.control.drive.DriveCommand;
+import io.github.sweetzonzi.machine_max.common.control.drive.ReferencePath;
+import io.github.sweetzonzi.machine_max.common.control.drive.SpeedEnvelope;
+import io.github.sweetzonzi.machine_max.common.control.drive.TrackingSnapshot;
+import io.github.sweetzonzi.machine_max.common.control.drive.TrackingTuning;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
@@ -13,6 +21,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.AiOrient;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.DecideAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.DriveAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.FireAllocationAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetRelationRule;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetScoreRule;
@@ -22,6 +31,7 @@ import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetRelation;
 import io.github.sweetzonzi.machine_max.common.menu.BasicAiRelationsMenu;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
@@ -53,15 +63,23 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * basic_ai 子系统：在本端主线程按扫描距离发现活物，按型号定义的目标评分表在候选里择优，并向声明过的输出频道
- * 持续投递瞄准点与开火请求。
+ * 持续投递瞄准点与开火请求；型号声明了 {@code drive} 块时，另在 {@code autopilot_move} 上向本装配体的车控
+ * 投递驾驶输入。
  * <p>
- * 它是 AI 类型里最简的一档：只有探测（{@code observe}）、交战条件与重选策略（{@code decide}）、
- * 目标评分表（{@code decide.target_scores}）与火力分配（{@code decide.fire_allocation}），不含提前量、
- * 火控解算、驾驶与协同。一台 AI 是什么角色由内容侧的实例名与 {@code aim_outputs} 接线表达，类型本身不带
- * 角色键；同一份型号接上瞄准输出就是炮手，将来接上驾驶输出（{@code move_outputs}）就是驾驶员。
+ * 它是最简的一档：只有探测（{@code observe}）、交战条件与重选策略（{@code decide}）、
+ * 目标评分表（{@code decide.target_scores}）、火力分配（{@code decide.fire_allocation}），以及一块可缺省的
+ * 驾驶余量（{@code drive}），不含提前量、火控解算与规划。一台 AI 是什么角色由内容侧的实例名与
+ * {@code aim_outputs} 接线表达，类型本身不带角色键：接上瞄准输出就是炮手，再写上 {@code drive} 块
+ * 就能连驾驶员一起做。
+ * <p>
+ * 驾驶与瞄准是两条独立的循环：驾驶吃的是一条装上的参考（{@link #beginAutopilot}），不读当前目标，
+ * 因此没有目标时车照开、没有参考时炮照打。参考由命令侧装入、由 pass 给自己收边——起点取车控的控制点、
+ * 切线取车头方向、入口车速取当前车速，包络与余量从车控静态属性与 {@code drive} 块现取。席位有人时
+ * 驾驶整段让位（车控按输入频道顺序先读座位那条），参考留着，人离开后从当时的位姿重新接管。
  * <p>
  * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。只有判为敌对的可见活物
  * 才能被选中和保持。关系判别优先读实例覆盖，再读型号定义的目标关系表：没有表时一律按敌对（旧 PvE 判别），有表时按书写
@@ -108,6 +126,52 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * 当前点射周期内已经走过的游戏 tick 数，每次重新取得目标时归零。
      */
     private int burstElapsedTicks;
+
+    /** 驾驶环的控制周期（s）：与主线程 20 tps 一致。 */
+    private static final double DRIVE_DT = 0.05;
+
+    /** 参考跑完后制动到停的车速阈值（格/秒）：低于它就把输入交还车控，由自动手刹保持。 */
+    private static final double PARK_SPEED = 0.5;
+
+    /** 参考的采样间距（m）：短于车身长度，投影找垂足才够准。 */
+    private static final double ROUTE_SPACING = 1.0;
+
+    /**
+     * 静止起步时的最小入口车速（格/秒）。
+     *
+     * <p>速度剖面在 {@code s = 0} 处的限速就是入口车速，而跟踪器的制动包络从当前弧长（距离 0）开始取样，
+     * 于是“此处允许的车速 ≤ 入口车速”直接成为本拍指令。入口车速为 0 时这条式子把指令钉在 0 上：
+     * 车的实际车速也是 0，速度环误差为零，车永远不动。因此静止起步要给一个最小入口车速，
+     * 让剖面的第一拍就有一个正的限速，车先爬出去再按前向加速段加速。</p>
+     */
+    private static final double PULL_AWAY_SPEED = 1.0;
+
+    /**
+     * 跑完参考后的收尾指令：松油门、踩满脚刹。<br>
+     * 直接撤输入会让车控在“没有来源”的分支里立刻拉起自动手刹，而手刹没有车速门限——参考跑完时
+     * 车通常还有名义车速，那一下就是高速抱死。踩脚刹到停再由车控接管才是它自己的停车路径。
+     */
+    private static final DriveCommand PARKING_COMMAND = new DriveCommand(0.0, 0.0, 1.0);
+
+    /** 已装上的参考；{@code null} 表示本 AI 不接管行驶。 */
+    @Nullable
+    private ReferencePath autopilotRoute;
+    /** 与当前参考绑定的跟踪参数：两条余量在装参考时定下，换参考就重取。 */
+    @Nullable
+    private TrackingTuning autopilotTuning;
+    /** 接管中的适配实例；换参考、跑完或让位时置空，跟踪器历史随之丢弃。 */
+    @Nullable
+    private AutoDriver autopilotDriver;
+    /** 参考已跑完，正在制动到停。 */
+    private boolean parking;
+    /** 驾驶环解析出的车控；结构变化、停用或摧毁时置空。 */
+    @Nullable
+    private CarControllerSubsystem driveController;
+    /** 与 {@link #driveController} 同生共死的转向包络；内容包给的极限不可用时为 {@code null}。 */
+    @Nullable
+    private SpeedEnvelope driveEnvelope;
+    /** 本 AI 是否在 {@link CarControllerSubsystem#AUTOPILOT_MOVE} 上留着自己写的槽位。 */
+    private boolean hasPublishedDrive;
 
     /** 一个已算过分的候选：瞄准点、距离与总分各只取一次，排序不反复读取实体。 */
     private record ScoredCandidate(EntityTarget target, Vec3 aimPoint, double distanceSq, double score) {
@@ -262,6 +326,19 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
+     * 主线程每 tick 的两件事：先维持或重选目标并投递瞄准，再推进自动驾驶。
+     * <p>
+     * 两件事各自独立失效：没有目标只撤瞄准，不接管行驶时驾驶环整段跳过，所以一台只会瞄准的 AI
+     * 与一台只会开车的 AI 走的是同一条 tick 路径，不必为角色分叉。
+     */
+    @Override
+    public void onTick() {
+        super.onTick();
+        updateTargeting();
+        updateDrive();
+    }
+
+    /**
      * 在本端主线程维持或重选目标，并向全部已声明的瞄准频道更新输入。
      * 服务端负责发布调试开关，客户端读取同步到的值。
      * <p>
@@ -269,9 +346,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * 时撤销本 AI 的信号。有效目标在交战门内直接保持，门外按扫描间隔寻找门内替代者；重选间隔为正时另有
      * 一轮周期复评，它同时覆盖门内候选与门外候选。三条搜索路径共用同一套候选过滤、评分与按序视线检查。
      */
-    @Override
-    public void onTick() {
-        super.onTick();
+    private void updateTargeting() {
         Level level = getLevel();
         if (!level.isClientSide()) {
             getSynchedData().set(DATA_CREATIVE_HOSTILE, creativePlayersAreHostile);
@@ -351,21 +426,23 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程停用回调：清空目标并撤销本 AI 的火控输入。
+     * 主线程停用回调：清空目标并撤销本 AI 的火控输入与驾驶输入。
      */
     @Override
     public void onDisabled() {
         super.onDisabled();
         resetTargeting();
+        stopAutopilot();
     }
 
     /**
-     * 主线程摧毁回调：清空目标并撤销本 AI 的火控输入。
+     * 主线程摧毁回调：清空目标并撤销本 AI 的火控输入与驾驶输入。
      */
     @Override
     public void onDestroyed() {
         super.onDestroyed();
         resetTargeting();
+        stopAutopilot();
     }
 
     /**
@@ -374,7 +451,22 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     @Override
     public void onDetach() {
         resetTargeting();
+        stopAutopilot();
         super.onDetach();
+    }
+
+    /**
+     * 主线程结构变化回调：撤回驾驶输入并丢弃车控与包络的缓存。
+     *
+     * <p>结构一变，缓存的车控引用就可能指向已摘掉的零件。参考留着——它是一份装上的指令，
+     * 不随零件存亡消失；下一次 tick 重新解析到车控后从当时的位姿继续。</p>
+     */
+    @Override
+    public void onVehicleStructureChanged() {
+        super.onVehicleStructureChanged();
+        releaseDrive();
+        driveController = null;
+        driveEnvelope = null;
     }
 
     /**
@@ -860,5 +952,283 @@ public final class BasicAiSubsystem extends BasicSubsystem {
             sendSignalToAllTargets(channel, EmptySignal.INSTANCE);
         }
         hasPublishedControls = false;
+    }
+
+    // ===== 自动驾驶 =====
+
+    /**
+     * 主线程：本型号是否被允许接管行驶。
+     *
+     * <p>准入就是型号静态属性里的 {@code drive} 块：没有这一块的 AI 只瞄准，连参考都装不上。
+     * 它与余量写在同一个块里，是因为一辆车要不要自动驾驶、以及开得多保守，是同一个内容决策。</p>
+     *
+     * @return 静态属性声明了 {@code drive} 块时为 {@code true}
+     */
+    public boolean canDrive() {
+        return aiAttr.getStaticAttribute().getDrive().isPresent();
+    }
+
+    /**
+     * 主线程：以本车此刻的控制点为起点、车头方向为切线装一条参考，并从下一个 tick 起接管行驶。
+     *
+     * <p>参考由调用方画几何、由本方法定位与收边：起点必须是车控的控制点（与阿克曼转角、跟踪器的入口
+     * 同一个点，取车身原点会让弯道切内角），切线必须是车头的世界方向，入口车速必须取当前车速——
+     * 拿静止起步的剖面去接一辆正在跑的车，第一拍就会因为“限速为零”而满刹车。包络与余量同样在这里
+     * 从车控静态属性与 {@code drive} 块取出，调用方不必知道跟踪律吃哪些参数。</p>
+     *
+     * <p>装参考会先撤掉上一条的输入与跟踪器历史：转向偏置、车速积分与上一拍航向不能跨参考延续，
+     * 否则新参考的第一拍会带着旧参考学到的偏置打一把舵。</p>
+     *
+     * @param geometry 在已定位的构造器上追加路段，参数非空且至少追加一段
+     * @param nominalSpeed 参考的名义车速（m/s），须为有限正数
+     * @return 装上参考时为 {@code true}；型号没有 {@code drive} 块、找不到车控、位姿不可用，
+     *         或按该车速入场不可行时为 {@code false}，此时不接管行驶
+     */
+    public boolean beginAutopilot(Consumer<ReferencePath.Builder> geometry, double nominalSpeed) {
+        if (getLevel().isClientSide() || !isActive() || isDestroyed() || getSubPart().isRemoved) {
+            return false;
+        }
+        DriveAttr config = aiAttr.getStaticAttribute().getDrive().orElse(null);
+        if (config == null) return false;
+        CarControllerSubsystem controller = driveController();
+        if (controller == null || driveEnvelope == null) return false;
+
+        Vector3f start = controlPoint(controller);
+        Vector3f front = controller.getSubPart().getFrontVector();
+        double heading = AutoDriver.headingOf(front.x, front.z);
+        if (!isUsablePose(start, heading)) return false;
+
+        TrackingTuning tuning = TrackingTuning.defaults(config.corneringMargin(), config.brakingMargin());
+        double entrySpeed = Math.max(controller.speed, PULL_AWAY_SPEED);
+        ReferencePath route;
+        try {
+            ReferencePath.Builder builder = ReferencePath.builder(ROUTE_SPACING)
+                    .startAt(start.x, start.z, heading);
+            geometry.accept(builder);
+            route = builder.build(nominalSpeed, entrySpeed, driveEnvelope, tuning);
+        } catch (IllegalArgumentException rejected) {
+            // 命令侧的几何与车速是外部输入：弯太急、段为空、车速非正都在这里退化成一条可读的失败原因。
+            MachineMax.LOGGER.warn("子零件 {} 的 AI {} 装不出这条参考，本车不接管行驶：{}",
+                    getSubPart().getId(), getName(), rejected.getMessage());
+            return false;
+        }
+        stopAutopilot();
+        autopilotRoute = route;
+        autopilotTuning = tuning;
+        return true;
+    }
+
+    /**
+     * 主线程：撤掉本 AI 的驾驶输入并放弃当前参考。
+     *
+     * <p>参考与跟踪器历史一起丢弃：再一次 {@link #beginAutopilot} 会从当时的位姿重新起算，
+     * 不会接续上一条参考的偏置与积分。</p>
+     */
+    public void stopAutopilot() {
+        releaseDrive();
+        autopilotRoute = null;
+        autopilotTuning = null;
+    }
+
+    /**
+     * 主线程：不再跑这条参考，但先踩住脚刹停稳，停稳后才把输入交还车控。
+     *
+     * <p>正在跑的时候直接 {@link #stopAutopilot()} 是急活：来源当场消失，车控只能按车速自己收尾，
+     * 高速下往往只剩滑行。收尾与调试停止都要的是“刹车到停”，也就是参考跑完后的同一段处置
+     * （{@code parking}）；因此这里只立一个标志，由 {@link #updateDrive()} 继续投递制动指令。</p>
+     *
+     * @return 已经开始收尾返回 {@code true}；本来就没接管行驶、或已经处于收尾时返回 {@code false}
+     */
+    public boolean beginParking() {
+        if (autopilotRoute == null || parking) return false;
+        parking = true;
+        return true;
+    }
+
+    /**
+     * 主线程：读取本 AI 的自动驾驶读数，供调试命令与后续叠层使用。
+     *
+     * @return 最近一拍的跟踪输出；没有接管行驶、或刚装上参考还没跑第一拍时为 {@code null}
+     */
+    @Nullable
+    public TrackingSnapshot autopilotSnapshot() {
+        return autopilotDriver == null ? null : autopilotDriver.snapshot();
+    }
+
+    /**
+     * 主线程：读取当前装上的参考。
+     *
+     * @return 参考；不接管行驶时为 {@code null}
+     */
+    @Nullable
+    public ReferencePath autopilotRoute() {
+        return autopilotRoute;
+    }
+
+    /**
+     * 主线程：推进一拍自动驾驶。
+     *
+     * <p>顺序是「失效先撤 → 让位 → 还没起步就起 → 跑完就收尾 → 否则跑一拍」。失效、人类接管与位姿不可用
+     * 共用同一个出口 {@link #releaseDrive()}：撤回本 AI 在 {@code autopilot_move} 上的槽位并丢掉跟踪器。
+     * 其中让位不靠撤槽位成立——{@code autopilot_move} 排在内容包声明的乘员频道之后，席位有人时车控读到的
+     * 是玩家那一份；撤槽位是为了不留一条陈旧指令：席位一空，座位把移动频道写成 {@link EmptySignal}，
+     * 车控随即往下一条频道找，槽里若还留着坐进来之前的那一脚油门，就会按它走一拍。参考只在跑完、
+     * 调用方要求收尾、停用、摧毁、拆离与被替换时消失——人类让位只是暂停，人离开后从当时的位姿重新接管
+     * （跟踪器历史已丢，因此不会带着人类驾驶期间的偏置跳一下）。</p>
+     */
+    private void updateDrive() {
+        if (autopilotRoute == null) return;
+        if (getLevel().isClientSide() || !isActive() || isDestroyed() || getSubPart().isRemoved) {
+            stopAutopilot();
+            return;
+        }
+        CarControllerSubsystem controller = driveController();
+        if (controller == null || driveEnvelope == null) {
+            releaseDrive();
+            return;
+        }
+        if (ControlPreference.hasHumanDriver(controller)) {
+            releaseDrive();
+            return;
+        }
+        if (parking) {
+            parkDrive(controller);
+            return;
+        }
+        if (autopilotDriver == null) {
+            autopilotDriver = new AutoDriver(autopilotRoute, driveEnvelope, autopilotTuning);
+        }
+        Vector3f point = controlPoint(controller);
+        Vector3f front = controller.getSubPart().getFrontVector();
+        double heading = AutoDriver.headingOf(front.x, front.z);
+        float speed = Math.max(controller.speed, 0.0f);
+        if (!isUsablePose(point, heading) || !Float.isFinite(speed)) {
+            // 位姿是物理量：同步数据里出现非有限数时不喂给跟踪器，它会当场抛出并打断整个服务端 tick。
+            releaseDrive();
+            return;
+        }
+        TrackingSnapshot snapshot = autopilotDriver.advance(
+                new Vec3(point.x, point.y, point.z), heading, speed, DRIVE_DT);
+        publishDrive(controller, snapshot.command());
+        if (autopilotDriver.finished()) parking = true;
+        // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的车不会响应踏板。
+        getSubPart().part.assembly.activatePhysics();
+    }
+
+    /**
+     * 主线程：参考跑完后的收尾——踩住脚刹到停，再把输入交还车控。
+     *
+     * @param controller 本装配体的车控
+     */
+    private void parkDrive(CarControllerSubsystem controller) {
+        if (Math.abs(controller.speed) <= PARK_SPEED) {
+            stopAutopilot();
+            return;
+        }
+        publishDrive(controller, PARKING_COMMAND);
+    }
+
+    /**
+     * 主线程：把一条驾驶指令投到车控的自动驾驶频道。
+     *
+     * <p>按实例投递而不是按名：车控可能挂在另一个子零件上，而这条连线不写进任何内容包
+     * （{@link CarControllerSubsystem#AUTOPILOT_MOVE} 由车控自己在输入频道末位追加）。</p>
+     *
+     * @param controller 本装配体的车控
+     * @param command 本拍驾驶指令
+     */
+    private void publishDrive(CarControllerSubsystem controller, DriveCommand command) {
+        sendSignalToTarget(CarControllerSubsystem.AUTOPILOT_MOVE, controller, AutoDriver.signalOf(command));
+        hasPublishedDrive = true;
+    }
+
+    /**
+     * 主线程：撤掉本 AI 在自动驾驶频道上的槽位并丢弃跟踪器历史。
+     *
+     * <p>写 {@link EmptySignal} 而不是零字节的驾驶输入：零字节是“踩着零油门、零刹车”，车控会照它
+     * 平滑踏板；空信号表达的是“这一路没有来源”，车控因此走自己的离座分支。跟踪器历史同样一起丢，
+     * 让下一次接管从当时的位姿重新收敛。</p>
+     */
+    private void releaseDrive() {
+        if (hasPublishedDrive && driveController != null) {
+            sendSignalToTarget(CarControllerSubsystem.AUTOPILOT_MOVE, driveController, EmptySignal.INSTANCE);
+        }
+        hasPublishedDrive = false;
+        autopilotDriver = null;
+        parking = false;
+    }
+
+    /**
+     * 主线程：解析并缓存本装配体的车控与它的转向包络。
+     *
+     * <p>缓存随结构变化与车控失效一起作废。包络的构造要按半径逐档反解限速，不能每 tick 重算；
+     * 它又只由型号的静态属性决定，所以与车控引用同生共死。内容包给出不可用的极限（半径非正、
+     * 侧向加速度曲线非正）时包络为 {@code null}，本车不接管行驶并记一条 WARN——那是内容错误，
+     * 不该在每一次 tick 上重试。</p>
+     *
+     * @return 本装配体第一个有效车控；一个都没有时为 {@code null}
+     */
+    @Nullable
+    private CarControllerSubsystem driveController() {
+        CarControllerSubsystem cached = driveController;
+        if (cached != null && !cached.isDestroyed() && !cached.getSubPart().isRemoved) return cached;
+        driveController = null;
+        driveEnvelope = null;
+        for (AbstractSubsystem candidate : getOwner().getSubsystemController().getAllSubsystems()) {
+            if (!(candidate instanceof CarControllerSubsystem car)
+                    || car.isDestroyed() || car.getSubPart().isRemoved) {
+                continue;
+            }
+            driveController = car;
+            driveEnvelope = envelopeOf(car);
+            return car;
+        }
+        return null;
+    }
+
+    /**
+     * 主线程：由车控型号的转向极限构造跟踪用的包络。
+     *
+     * @param controller 车控
+     * @return 包络；内容包给出的满舵半径或侧向加速度不可用时为 {@code null}
+     */
+    @Nullable
+    private static SpeedEnvelope envelopeOf(CarControllerSubsystem controller) {
+        var attr = controller.attr.staticAttribute;
+        try {
+            return new SpeedEnvelope(attr.getMinSteeringRadius(),
+                    mps -> attr.getLateralAccelerationAtSpeed((float) mps));
+        } catch (IllegalArgumentException invalid) {
+            MachineMax.LOGGER.warn("车控 {} 的转向包络不可用，本车不接管行驶：{}",
+                    controller.getName(), invalid.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 主线程：车控的控制点在世界系里的位置。
+     *
+     * <p>转向中心是车控宿主子零件的局部坐标，经同步位姿的旋转与平移搬到世界系。读同步数据而不是
+     * 物理体本身：主线程与物理线程并行，同步值是一次完整的 tick 快照，读到的是上一拍而不是拆开的一半。</p>
+     *
+     * @param controller 车控
+     * @return 控制点的世界坐标（格）
+     */
+    private static Vector3f controlPoint(CarControllerSubsystem controller) {
+        Vec3 center = controller.getComputedSteeringCenter();
+        Vector3f local = new Vector3f((float) center.x, (float) center.y, (float) center.z);
+        Vector3f world = MMMath.localVectorToWorldVector(local, controller.getSubPart().getRotation());
+        return world.addLocal(controller.getSubPart().getPosition());
+    }
+
+    /**
+     * 主线程：判断一拍位姿能否喂给跟踪器。
+     *
+     * @param point 控制点的世界坐标（格）
+     * @param heading 航向（rad）
+     * @return 三个量都是有限数时为 {@code true}
+     */
+    private static boolean isUsablePose(Vector3f point, double heading) {
+        return Float.isFinite(point.x) && Float.isFinite(point.z) && Double.isFinite(heading);
     }
 }

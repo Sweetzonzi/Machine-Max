@@ -52,7 +52,12 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     public volatile LivingEntity controller;
     public byte[] moveInput;
     public byte[] moveInputConflict;
-    public float speed = 0.0f;
+    /**
+     * 车身纵向速度（格/秒，正为前进），物理线程在每个物理步开头写入。<br>
+     * 读方不止物理线程：无人驾驶的驾驶环在主线程每 tick 把它喂给跟踪器，它是那个环唯一的车速来源。
+     * 因此这一格是 {@code volatile}——主线程读到相邻两步混起来的组合没有意义，读到上一步的完整值才有。
+     */
+    public volatile float speed = 0.0f;
 
     public boolean handBrake = false;
     public volatile float actualThrottle = 0f;
@@ -91,6 +96,19 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     private boolean lastHandBrakeSound;
 
     protected final ConcurrentMap<ISignalReceiver, Float> overrideCountDown = new ConcurrentHashMap<>();
+
+    /** 自动手刹拉起条件里的油门上限：抬到这个量以下才算“脚离开踏板”。 */
+    private static final float HAND_BRAKE_ENGAGE_THROTTLE = 0.01f;
+    /** 自动手刹松开条件里的油门下限：踩到这个量以上才算“要起步”。 */
+    private static final float HAND_BRAKE_RELEASE_THROTTLE = 0.05f;
+    /** 自动手刹拉起条件里的制动上限：踩着刹车不算停车请求，由脚刹自己保持。 */
+    private static final float HAND_BRAKE_ENGAGE_BRAKE = 0.01f;
+    /** 自动手刹拉起条件里的车速上限（格/秒）：车还在爬的时候不拉起。 */
+    private static final float HAND_BRAKE_ENGAGE_SPEED = 1f;
+    /** 自动拉起后压住再次切换的时长（秒），与 {@link #overrideCountDown} 每 tick 减 0.05 同尺。 */
+    private static final float HAND_BRAKE_ENGAGE_COOLDOWN = 0.5f;
+    /** 自动松开后压住再次切换的时长（秒）：油门来回点动时手刹不跟着抖。 */
+    private static final float HAND_BRAKE_RELEASE_COOLDOWN = 2f;
 
     /** 服务端行车记录仪；null = 未录制。主线程开闭，物理线程只提交采样。 */
     @Nullable
@@ -887,18 +905,9 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
                 float brakeSmoothing = Math.clamp(getBrakeSmoothing(), 0f, 1f);
                 actualBrake = actualBrake * (1f - brakeSmoothing) + targetBrake * brakeSmoothing;
 
-                if (Math.abs(targetThrottle) < 0.01f && targetBrake < 0.01f) {
-                    if (Math.abs(speed) < 1f && ControlPreference.shouldAutoHandBrake(this)) {
-                        handBrake = true;
-                    }
-                } else if (Math.abs(targetThrottle) > 0.05f) {
-                    if (ControlPreference.shouldAutoHandBrake(this) && handBrake) {
-                        handBrake = false;
-                    }
-                }
-
                 float avgEngineSpeed = calculateAvgSpeedAndControl();
                 autoShiftAll(avgEngineSpeed, direction, targetThrottle);
+                applyAutoHandBrake(targetThrottle, targetBrake);
                 distributeDriveControl();
             } else {
                 float throttleInput = resolveDriveIntent(moveInput[2] / 100f);
@@ -931,32 +940,61 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
                 actualBrake = actualBrake * (1f - brakeSmoothing) + targetBrake * brakeSmoothing;
                 float avgEngineSpeed = calculateAvgSpeedAndControl();
                 autoShiftAll(avgEngineSpeed, direction, targetThrottle);
-
+                applyAutoHandBrake(targetThrottle, targetBrake);
                 distributeDriveControl();
-
-                if (Math.abs(targetThrottle) > 0.05f && ControlPreference.shouldAutoHandBrake(this) && handBrake
-                        && overrideCountDown.getOrDefault(this, 0f) <= 0) {
-                    handBrake = false;
-                    overrideCountDown.put(this, 2f);
-                }
-                if (Math.abs(targetThrottle) < 0.01f && Math.abs(targetBrake) < 0.01f && Math.abs(speed) < 1f
-                        && ControlPreference.shouldAutoHandBrake(this) && !handBrake
-                        && overrideCountDown.getOrDefault(this, 0f) <= 0) {
-                    handBrake = true;
-                    overrideCountDown.put(this, 0.5f);
-                }
             }
         } else {
+            // 动力源两路都要撤。只有发动机那一路时，纯电车型（没有发动机、只有电机）的最后一份油门
+            // 会一直留在电机槽里：输入来源已经消失，车却按那一份功率继续爬，读数看起来像“指令没重设”。
             for (Map.Entry<EngineSubsystem, String> entry : engines.entrySet()) {
                 sendSignalToTarget(entry.getValue(), entry.getKey(), EmptySignal.INSTANCE);
             }
+            for (Map.Entry<MotorSubsystem, String> entry : motors.entrySet()) {
+                sendSignalToTarget(entry.getValue(), entry.getKey(), EmptySignal.INSTANCE);
+            }
             actualBrake = actualBrake * 0.8f;
-            if (ControlPreference.shouldAutoHandBrake(this) && !handBrake) {
+            // 制动按踏板处理：抬脚就回位。转向不这样——方向盘没有回位弹簧，松手之后轮子停在原处，
+            // 所以 actualSteering 在这一支里保持不动，每步重发的目标角就是最后一次指令；
+            // 轮胎驱动的伺服在收不到信号时也是闩存 `ServoTarget`，两边是同一个语义。
+            // 来源消失不等于停稳：交还输入的那一刻车可能还在跑。车速没到停车线时不许拉手刹，
+            // 否则后轮当场抱死、车身被拖着横滑；滑动中轮速为零，手刹也就松不掉了。
+            if (ControlPreference.shouldAutoHandBrake(this) && !handBrake
+                    && Math.abs(speed) < HAND_BRAKE_ENGAGE_SPEED) {
                 handBrake = true;
                 actualHandBrake = 1f;
-                overrideCountDown.put(this, 0.5f);
+                overrideCountDown.put(this, HAND_BRAKE_ENGAGE_COOLDOWN);
             }
             distributeDriveControl();
+        }
+    }
+
+    /**
+     * 物理线程：按本拍的踏板量与车速推进自动手刹。
+     *
+     * <p>两种字节形状共用这一份判定。拉起与松开只取决于“踏板抬到零且车停住”“油门踩下去”两件事，
+     * 与纵向输入是分离踏板还是方向意图无关；写成两份时两路的压制窗口与阈值会各自演化，同一台车
+     * 换个驾驶者就对同一个手刹状态给出不同结果。</p>
+     *
+     * <p>手动拨过手刹后的压制窗口内不动状态：那段时间是驾驶者自己的决定。来源消失的那一路不走这里，
+     * 见 {@link #distributeControlSignals()}——那里没有踏板可读，只剩车速一个判据。</p>
+     *
+     * @param throttle 本拍油门，范围 [-1, 1]，负值表示倒车
+     * @param brake 本拍行车制动量，范围 [0, 1]
+     */
+    private void applyAutoHandBrake(float throttle, float brake) {
+        if (!ControlPreference.shouldAutoHandBrake(this)) return;
+        if (overrideCountDown.getOrDefault(this, 0f) > 0f) return;
+        if (Math.abs(throttle) > HAND_BRAKE_RELEASE_THROTTLE) {
+            if (handBrake) {
+                handBrake = false;
+                overrideCountDown.put(this, HAND_BRAKE_RELEASE_COOLDOWN);
+            }
+        } else if (Math.abs(throttle) < HAND_BRAKE_ENGAGE_THROTTLE
+                && Math.abs(brake) < HAND_BRAKE_ENGAGE_BRAKE
+                && Math.abs(speed) < HAND_BRAKE_ENGAGE_SPEED
+                && !handBrake) {
+            handBrake = true;
+            overrideCountDown.put(this, HAND_BRAKE_ENGAGE_COOLDOWN);
         }
     }
 
