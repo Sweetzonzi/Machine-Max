@@ -99,7 +99,7 @@ public class ExplosionLightSource implements ScreenSpaceLightSource {
             BlastProjectionUtil.toViewSpace(frame.modelViewMatrix(), frame.cameraPos(), entry.origin(), viewPos);
             colorScratch.set(lightParams.red(), lightParams.green(), lightParams.blue());
             light.setPoint(viewPos, lightParams.radius(), colorScratch, intensity,
-                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, OCCLUSION_TOLERANCE_M, 0f);
+                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, OCCLUSION_TOLERANCE_M);
             // 近场半径逐盏取内容值：大爆炸的火球核心更大，近场才不会糊成一片白
             light.setNearRadius(lightParams.nearRadius());
             // 光晕半径用内容强度（不含包络）派生：闪光在收尾时变暗，尺寸不该跟着缩小

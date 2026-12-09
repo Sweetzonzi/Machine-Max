@@ -362,14 +362,13 @@ public final class ScreenSpaceLightBuffer {
         float radius = light.radius();
         float intensity = light.intensity();
         float tolerance = light.sourceDepthTolerance();
-        float normalWeight = light.normalWeight();
         float nearRadius = light.nearRadius();
         float baseIntensity = light.baseIntensity();
         float glowMultiplier = light.glowMultiplier();
         float glareMultiplier = light.glareMultiplier();
         if (!finite(position) || !finite(color)
                 || !Float.isFinite(radius) || !Float.isFinite(intensity)
-                || !Float.isFinite(tolerance) || !Float.isFinite(normalWeight)
+                || !Float.isFinite(tolerance)
                 || !Float.isFinite(nearRadius)
                 || !Float.isFinite(baseIntensity) || !Float.isFinite(glowMultiplier)
                 || !Float.isFinite(glareMultiplier)) {
@@ -377,7 +376,6 @@ public final class ScreenSpaceLightBuffer {
             return SubmitResult.INVALID;
         }
         if (radius < 0f || intensity < 0f || tolerance < 0f
-                || normalWeight < 0f || normalWeight > 1f
                 || nearRadius < 0f || baseIntensity < 0f || glowMultiplier < 0f
                 || glareMultiplier < 0f
                 || !normalized(color)) {

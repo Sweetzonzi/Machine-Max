@@ -97,7 +97,7 @@ public final class ImpactLightSource implements ScreenSpaceLightSource {
             Vec3i rgb = entry.color();
             color.set(rgb.getX() / 255f, rgb.getY() / 255f, rgb.getZ() / 255f);
             light.setPoint(viewPos, RADIUS_M, color, entry.intensity() * fade * fade,
-                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, OCCLUSION_TOLERANCE_M, 0f);
+                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, OCCLUSION_TOLERANCE_M);
             light.setNearRadius(0.5f);
             light.setGlare(0f);
             if (out.submit(light) == ScreenSpaceLightBuffer.SubmitResult.ACCEPTED) submitted++;

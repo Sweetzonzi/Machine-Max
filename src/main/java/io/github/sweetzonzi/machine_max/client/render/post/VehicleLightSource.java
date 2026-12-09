@@ -90,7 +90,7 @@ public final class VehicleLightSource implements ScreenSpaceLightSource {
 
             float radius = beam ? BEAM_LAMP_RADIUS_M : attr.getRange();
             light.setPoint(viewPos, radius, color, attr.getIntensity() * category,
-                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, SOURCE_DEPTH_TOLERANCE_M, 0f);
+                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, SOURCE_DEPTH_TOLERANCE_M);
             // 近场半径按内容走：灯头自身占据的那一段按 I/r² 取平，灯罩周围的引擎盖、侧板因此不会被
             // 自己的灯按 I/d² 打成亮面。它同时是该盏灯在 S3 光心一端的排除长度。
             light.setNearRadius(attr.getNearRadius());

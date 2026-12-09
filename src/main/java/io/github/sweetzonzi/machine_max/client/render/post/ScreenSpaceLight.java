@@ -107,7 +107,6 @@ public final class ScreenSpaceLight {
 
     private OcclusionMode occlusionMode = OcclusionMode.NONE;
     private float sourceDepthTolerance;
-    private float normalWeight;
 
     /**
      * 一次写齐一条球光。
@@ -118,11 +117,9 @@ public final class ScreenSpaceLight {
      * @param intensity             非负辐照度（1 m 处），不含全局倍率
      * @param occlusionMode         遮挡策略；当前阶段支持 {@code NONE} 与 {@code SOURCE_DEPTH}
      * @param sourceDepthTolerance  S2 的绝对容差（m），允许 0
-     * @param normalWeight          法线响应权重 {@code [0,1]}；逐盏值在 P5 接入锥光时随 {@code LightNormalWeight[16]} 上传，
-     *                              当前球光路径的朝向权重取全局 {@code NormalWeight}
      */
     public void setPoint(Vector3f positionView, float radius, Vector3f color, float intensity,
-                         OcclusionMode occlusionMode, float sourceDepthTolerance, float normalWeight) {
+                         OcclusionMode occlusionMode, float sourceDepthTolerance) {
         this.positionView.set(positionView);
         this.radius = radius;
         this.color.set(color);
@@ -137,7 +134,6 @@ public final class ScreenSpaceLight {
         this.cosOuter = -1f;
         this.occlusionMode = occlusionMode;
         this.sourceDepthTolerance = sourceDepthTolerance;
-        this.normalWeight = normalWeight;
         this.configured = true;
     }
 
@@ -153,12 +149,10 @@ public final class ScreenSpaceLight {
      * @param cosOuter              外半角的余弦
      * @param occlusionMode         遮挡策略
      * @param sourceDepthTolerance  S2 的绝对容差（m），允许 0
-     * @param normalWeight          法线响应权重 {@code [0,1]}；逐盏值在 P5 接入锥光时随 {@code LightNormalWeight[16]} 上传，
-     *                              当前球光路径的朝向权重取全局 {@code NormalWeight}
      */
     public void setSpot(Vector3f positionView, float radius, Vector3f color, float intensity,
                         Vector3f directionView, float cosInner, float cosOuter,
-                        OcclusionMode occlusionMode, float sourceDepthTolerance, float normalWeight) {
+                        OcclusionMode occlusionMode, float sourceDepthTolerance) {
         this.positionView.set(positionView);
         this.radius = radius;
         this.color.set(color);
@@ -173,7 +167,6 @@ public final class ScreenSpaceLight {
         this.cosOuter = cosOuter;
         this.occlusionMode = occlusionMode;
         this.sourceDepthTolerance = sourceDepthTolerance;
-        this.normalWeight = normalWeight;
         this.configured = true;
     }
 
@@ -324,10 +317,5 @@ public final class ScreenSpaceLight {
     /** @return S2 的绝对容差（m） */
     public float sourceDepthTolerance() {
         return sourceDepthTolerance;
-    }
-
-    /** @return 法线响应权重（逐盏值；当前片元读到的是全局 {@code NormalWeight}，逐盏值留待 P5 随锥光一起上传） */
-    public float normalWeight() {
-        return normalWeight;
     }
 }

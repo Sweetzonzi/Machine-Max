@@ -109,7 +109,7 @@ class ScreenSpaceLightBufferTest {
         });
         ScreenSpaceLight light = new ScreenSpaceLight();
         light.setPoint(position, 1f, new Vector3f(1f, .9f, .8f), 90f,
-                ScreenSpaceLight.OcclusionMode.NONE, .25f, .7f);
+                ScreenSpaceLight.OcclusionMode.NONE, .25f);
         light.setGlow(90f, 1f);
         light.setGlare(1f);
         assertEquals(ScreenSpaceLightBuffer.SubmitResult.ACCEPTED, buffer.submit(light));
@@ -133,7 +133,7 @@ class ScreenSpaceLightBufferTest {
         light.setPoint(new Vector3f(0, 0, -20), radius,
                 new Vector3f(identity * .1f, .2f, .3f), identity,
                 identity % 2 == 0 ? ScreenSpaceLight.OcclusionMode.NONE : ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH,
-                identity * .05f, .5f);
+                identity * .05f);
         light.setNearRadius(.1f + identity * .1f);
         light.setGlow(identity * 10, identity * .2f);
         light.setGlare(identity * .3f);
