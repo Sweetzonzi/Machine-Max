@@ -354,6 +354,27 @@
       "default": {},
       "description": "目标关系表配置块。本版只接受 target_relations；写错字段名或把 orient 写成 null 会按内容错误拒绝，不会退化成“没有规则表”。同一型号的所有实例共享这张表；实例覆盖在运行期另行保存。"
     },
+    "drive": {
+      "type": "object",
+      "properties": {
+        "cornering_margin": {
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 0.95,
+          "default": 0.7,
+          "description": "过弯余量：过弯只用到这一比例的可用侧向加速度，越小越保守。"
+        },
+        "braking_margin": {
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 0.95,
+          "default": 0.7,
+          "description": "制动余量：规划制动只按这一比例的名义减速度推进，越小越早刹。"
+        }
+      },
+      "additionalProperties": false,
+      "description": "驾驶块：写出这一块表示这台AI可以接管行驶，整块省略表示不驾驶；写空对象 {} 表示按默认余量驾驶。装上参考路径之后，过弯限速与制动点按这两个余量收保守。"
+    },
     "sounds": {
       "type": "object",
       "properties": {

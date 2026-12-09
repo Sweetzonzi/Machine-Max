@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-10",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "5b926fbaa6cf86099168d9eab4caecce5374563c",
+    "revision": "568ca952a85253a5c581c72823295d4161e0b65f",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -321,8 +321,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/basic_ai_static_attr.schema.json",
-        "bytes": 20165,
-        "sha256": "69f72d58e5f9d3b6ace67f104c7f481142e6d072e7c49ecdc3c5b2331835ab74"
+        "bytes": 21048,
+        "sha256": "95603219bd00b2d792d2e1761df9154413137254b4cfdeb1ce70640a8ea00173"
       },
       {
         "path": "references/schemas/subsystem/static/basic_static_attr.schema.json",

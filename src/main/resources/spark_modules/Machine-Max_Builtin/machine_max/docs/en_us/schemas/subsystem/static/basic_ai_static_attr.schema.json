@@ -354,6 +354,27 @@
       "default": {},
       "description": "Target-relation configuration block. This version accepts only target_relations; a misspelled field name or orient: null is a content error rather than silently meaning 'no rules'. Every instance of the same model shares this table; per-instance overrides are stored separately at runtime."
     },
+    "drive": {
+      "type": "object",
+      "properties": {
+        "cornering_margin": {
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 0.95,
+          "default": 0.7,
+          "description": "Cornering margin: cornering uses only this fraction of the available lateral acceleration. Lower is more conservative."
+        },
+        "braking_margin": {
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 0.95,
+          "default": 0.7,
+          "description": "Braking margin: planned braking assumes only this fraction of the nominal deceleration. Lower brakes earlier."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Driving block: writing this block means the AI may take over driving; omitting the whole block means it never drives. An empty object {} drives with the default margins. Once a reference path is installed, cornering speed limits and braking points are made more conservative by these two margins."
+    },
     "sounds": {
       "type": "object",
       "properties": {

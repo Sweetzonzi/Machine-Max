@@ -30,7 +30,8 @@ import java.util.stream.Stream;
  * 持续射击（各点射项取 0）。{@code orient} 可整块缺省，缺省时任何通过候选过滤的活物都按敌对处理。
  * <p>
  * 三处距离各司其职：扫描半径管"能不能发现、还能不能跟住"，交战门管"现在该不该扣扳机"，
- * 武器射程与弹道归武器侧，AI 不重复配置。
+ * 武器射程与弹道归武器侧，AI 不重复配置。驾驶块 {@code drive} 是第四块，可整块缺省，
+ * 缺省表示这个型号不接管行驶。
  */
 @Getter
 public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
@@ -38,6 +39,8 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     private final ObserveAttr observe;
     private final DecideAttr decide;
     private final AiOrient orient;
+    /** 驾驶块；为空表示这个型号不接管行驶。见 {@link DriveAttr}。 */
+    private final Optional<DriveAttr> drive;
 
     /**
      * 型号的编解码器：基础属性、探测块、决策块与音效沿用普通字段校验，只对 {@code orient} 块做严格检查。
@@ -52,13 +55,13 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             return BASE_CODEC.decode(ops, input).flatMap(base ->
                     decodeOrient(ops, input).flatMap(orient ->
                             validateEngagement(new BasicAiSubsystemStaticAttr(
-                                    base.basicAttr(), base.observe(), base.decide(), orient, base.sounds()))));
+                                    base.basicAttr(), base.observe(), base.decide(), orient, base.drive(), base.sounds()))));
         }
 
         @Override
         public <T> RecordBuilder<T> encode(BasicAiSubsystemStaticAttr attr, DynamicOps<T> ops, RecordBuilder<T> prefix) {
             RecordBuilder<T> builder = BASE_CODEC.encode(
-                    new Base(attr.getBasicAttr(), attr.observe, attr.decide, attr.getSoundAttr()), ops, prefix);
+                    new Base(attr.getBasicAttr(), attr.observe, attr.decide, attr.drive, attr.getSoundAttr()), ops, prefix);
             if (attr.orient.targetRelations().isEmpty()) return builder;
             DataResult<T> encoded = AiOrient.CODEC.encodeStart(ops, attr.orient);
             builder.withErrorsFrom(encoded);
@@ -77,6 +80,7 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             BasicAttr.CODEC.forGetter(Base::basicAttr),
             ObserveAttr.CODEC.fieldOf("observe").forGetter(Base::observe),
             DecideAttr.CODEC.codec().optionalFieldOf("decide", DecideAttr.DEFAULT).forGetter(Base::decide),
+            DriveAttr.CODEC.optionalFieldOf("drive").forGetter(Base::drive),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(Base::sounds)
     ).apply(instance, Base::new));
 
@@ -87,14 +91,16 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      * @param observe 探测块，给出扫描半径与重扫间隔
      * @param decide 决策块，缺省时按持续射击处理
      * @param orient 目标关系表；{@link AiOrient#EMPTY} 表示没有规则表
+     * @param drive 驾驶块；为空表示这个型号不接管行驶
      * @param sounds 激活、停用和损毁等生命周期音效
      */
     public BasicAiSubsystemStaticAttr(BasicAttr basicAttr, ObserveAttr observe, DecideAttr decide,
-                                      AiOrient orient, BasicSoundAttr sounds) {
+                                      AiOrient orient, Optional<DriveAttr> drive, BasicSoundAttr sounds) {
         super(basicAttr, sounds);
         this.observe = observe;
         this.decide = decide;
         this.orient = orient;
+        this.drive = drive;
     }
 
     /**
@@ -199,6 +205,38 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
                 SCAN_RANGE_CODEC.fieldOf("scan_range").forGetter(ObserveAttr::scanRange),
                 SCAN_INTERVAL_CODEC.optionalFieldOf("scan_interval_ticks", 5).forGetter(ObserveAttr::scanIntervalTicks)
         ).apply(instance, ObserveAttr::new));
+    }
+
+    /**
+     * 驾驶块：这台 AI 能不能开车，以及它开车时用多大的余量。
+     *
+     * <p>整块是驾驶的准入：没有这一块时 AI 不接管行驶，即使外部给它装了参考路径；写了空块
+     * {@code "drive": {}} 就按默认余量驾驶。两个余量都是“名义值的百分之几”，越小越保守：
+     * 过弯只用到这一比例的可用侧向加速度，规划制动只按这一比例的名义减速度推进。</p>
+     *
+     * @param corneringMargin 过弯余量，范围 0.3 至 0.95
+     * @param brakingMargin 制动余量，范围 0.3 至 0.95
+     */
+    public record DriveAttr(double corneringMargin, double brakingMargin) {
+
+        /** 允许的最小余量：再小会让限速低到车开不动。 */
+        public static final double MIN_MARGIN = 0.3;
+
+        /** 允许的最大余量：1 等于把标定极限当保证值用，留不出任何余量。 */
+        public static final double MAX_MARGIN = 0.95;
+
+        /** 不写字段时的余量。 */
+        public static final double DEFAULT_MARGIN = 0.7;
+
+        private static final Codec<Double> MARGIN_CODEC = Codec.DOUBLE.validate(margin ->
+                margin >= MIN_MARGIN && margin <= MAX_MARGIN
+                        ? DataResult.success(margin)
+                        : DataResult.error(() -> "驾驶余量必须在 " + MIN_MARGIN + " 至 " + MAX_MARGIN + " 之间，实际为 " + margin));
+
+        public static final Codec<DriveAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                MARGIN_CODEC.optionalFieldOf("cornering_margin", DEFAULT_MARGIN).forGetter(DriveAttr::corneringMargin),
+                MARGIN_CODEC.optionalFieldOf("braking_margin", DEFAULT_MARGIN).forGetter(DriveAttr::brakingMargin)
+        ).apply(instance, DriveAttr::new));
     }
 
     /**
@@ -549,6 +587,7 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     }
 
     /** 型号里 {@code orient} 之外的字段，只在解码/编码时成对搬运。 */
-    private record Base(BasicAttr basicAttr, ObserveAttr observe, DecideAttr decide, BasicSoundAttr sounds) {
+    private record Base(BasicAttr basicAttr, ObserveAttr observe, DecideAttr decide, Optional<DriveAttr> drive,
+                        BasicSoundAttr sounds) {
     }
 }
