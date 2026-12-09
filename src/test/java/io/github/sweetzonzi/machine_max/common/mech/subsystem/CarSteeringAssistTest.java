@@ -12,7 +12,7 @@ import net.neoforged.bus.api.BusBuilder;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import static io.github.sweetzonzi.machine_max.util.control.SteeringAssist.calculateForce;
+import static io.github.sweetzonzi.machine_max.common.control.SteeringAssist.calculateForce;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CarSteeringAssistTest {

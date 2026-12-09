@@ -5,7 +5,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;

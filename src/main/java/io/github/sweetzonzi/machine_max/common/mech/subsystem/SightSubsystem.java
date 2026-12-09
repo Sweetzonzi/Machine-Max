@@ -1,7 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SightSubsystemAttr;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimGeometrySnapshot;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimGeometrySnapshot;
 import lombok.Getter;
 import org.jetbrains.annotations.Nullable;
 

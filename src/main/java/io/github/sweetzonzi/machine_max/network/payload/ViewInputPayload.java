@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.network.payload;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;

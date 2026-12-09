@@ -1,8 +1,11 @@
 package io.github.sweetzonzi.machine_max.control;
 
+import io.github.sweetzonzi.machine_max.common.control.aim.AimAxisLimit;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimGeometrySnapshot;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimMath;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import net.minecraft.world.phys.Vec2;
 
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.*;
 import org.junit.jupiter.api.Test;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;

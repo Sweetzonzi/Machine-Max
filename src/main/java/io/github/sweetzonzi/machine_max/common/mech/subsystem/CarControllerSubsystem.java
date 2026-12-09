@@ -14,8 +14,8 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.C
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
 import io.github.sweetzonzi.machine_max.util.MMMath;
-import io.github.sweetzonzi.machine_max.util.control.PIDController;
-import io.github.sweetzonzi.machine_max.util.control.SteeringAssist;
+import io.github.sweetzonzi.machine_max.common.control.PIDController;
+import io.github.sweetzonzi.machine_max.common.control.SteeringAssist;
 import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import lombok.AccessLevel;
 import lombok.Getter;

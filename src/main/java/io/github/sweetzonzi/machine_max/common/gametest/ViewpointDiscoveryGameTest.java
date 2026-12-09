@@ -12,8 +12,8 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimGeometrySnapshot;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimGeometrySnapshot;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
@@ -35,7 +35,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractCo
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.VehicleStructureChangeEvent;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
-import java.util.ArrayList;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;

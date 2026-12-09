@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Transform;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimPose;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractViewpointSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.visual.*;
 import java.util.List;

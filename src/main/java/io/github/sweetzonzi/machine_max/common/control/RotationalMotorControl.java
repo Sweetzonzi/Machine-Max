@@ -1,4 +1,4 @@
-package io.github.sweetzonzi.machine_max.util.control;
+package io.github.sweetzonzi.machine_max.common.control;
 
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;

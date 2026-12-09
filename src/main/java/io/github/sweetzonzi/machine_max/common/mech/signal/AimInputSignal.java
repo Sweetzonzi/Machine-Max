@@ -1,6 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.signal;
 
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimTargetState;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 

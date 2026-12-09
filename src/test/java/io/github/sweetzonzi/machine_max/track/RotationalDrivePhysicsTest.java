@@ -11,7 +11,7 @@ import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.probe.NativeLibraryLoader;
-import io.github.sweetzonzi.machine_max.util.control.RotationalMotorControl;
+import io.github.sweetzonzi.machine_max.common.control.RotationalMotorControl;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 

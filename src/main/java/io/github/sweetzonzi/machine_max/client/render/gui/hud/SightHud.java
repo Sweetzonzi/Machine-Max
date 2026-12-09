@@ -5,7 +5,7 @@ import com.jme3.math.Transform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.input.CameraController;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimMath;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimMath;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractViewpointSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CameraSubsystem;

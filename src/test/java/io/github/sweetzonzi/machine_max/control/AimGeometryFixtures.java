@@ -1,11 +1,13 @@
 package io.github.sweetzonzi.machine_max.control;
 
+import io.github.sweetzonzi.machine_max.common.control.aim.AimAxisLimit;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimGeometrySnapshot;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import net.minecraft.world.phys.Vec2;
 
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.*;
 
 final class AimGeometryFixtures {
     static AimGeometrySnapshot rig(AimPose root, boolean separatePivots) {

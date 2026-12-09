@@ -5,7 +5,7 @@ import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.client.render.post.ImpactLightSource;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
-import io.github.sweetzonzi.machine_max.common.mech.control.view.ViewMath;
+import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileHitSounds;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;

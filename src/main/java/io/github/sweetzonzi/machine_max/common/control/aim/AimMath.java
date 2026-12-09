@@ -1,4 +1,4 @@
-package io.github.sweetzonzi.machine_max.common.mech.control.aim;
+package io.github.sweetzonzi.machine_max.common.control.aim;
 
 import net.minecraft.world.phys.Vec2;
 

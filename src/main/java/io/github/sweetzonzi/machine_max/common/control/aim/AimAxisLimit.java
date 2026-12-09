@@ -1,4 +1,4 @@
-package io.github.sweetzonzi.machine_max.common.mech.control.aim;
+package io.github.sweetzonzi.machine_max.common.control.aim;
 
 /**
  * 单轴角度边界，单位为弧度。

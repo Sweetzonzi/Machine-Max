@@ -2,8 +2,8 @@ package io.github.sweetzonzi.machine_max.client.input;
 
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Quaternion;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.AimAxisLimit;
-import io.github.sweetzonzi.machine_max.common.mech.control.view.ViewMath;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimAxisLimit;
+import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.util.RotationDamper;
 import io.github.sweetzonzi.machine_max.util.ScreenProjectionUtil;
 import net.minecraft.client.Camera;

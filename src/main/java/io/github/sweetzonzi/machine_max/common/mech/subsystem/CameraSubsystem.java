@@ -2,8 +2,8 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.*;
-import io.github.sweetzonzi.machine_max.common.mech.control.view.ViewMath;
+import io.github.sweetzonzi.machine_max.common.control.aim.*;
+import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CameraSubsystemAttr;

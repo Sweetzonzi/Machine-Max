@@ -1,4 +1,4 @@
-package io.github.sweetzonzi.machine_max.util.control;
+package io.github.sweetzonzi.machine_max.common.control;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
 import lombok.Getter;

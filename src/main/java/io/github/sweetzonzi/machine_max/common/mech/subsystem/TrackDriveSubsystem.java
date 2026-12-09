@@ -16,7 +16,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackMath;
-import io.github.sweetzonzi.machine_max.util.control.RotationalMotorControl;
+import io.github.sweetzonzi.machine_max.common.control.RotationalMotorControl;
 import lombok.Getter;
 
 import java.util.HashMap;

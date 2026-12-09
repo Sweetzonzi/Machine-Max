@@ -1,4 +1,4 @@
-package io.github.sweetzonzi.machine_max.common.mech.control.aim;
+package io.github.sweetzonzi.machine_max.common.control.aim;
 
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Quaternion;

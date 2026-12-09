@@ -3,7 +3,6 @@ package io.github.sweetzonzi.machine_max.control;
 import com.google.gson.JsonParser;
 import com.jme3.math.Quaternion;
 import com.mojang.serialization.JsonOps;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.*;

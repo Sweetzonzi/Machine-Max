@@ -1,14 +1,15 @@
 package io.github.sweetzonzi.machine_max.control;
 
+import io.github.sweetzonzi.machine_max.common.control.aim.AimAxisLimit;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimMath;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import net.minecraft.world.phys.Vec2;
 
 import io.github.sweetzonzi.machine_max.client.input.ThirdPersonViewpoint;
 import io.github.sweetzonzi.machine_max.client.input.AimPointResolver;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.*;
-import io.github.sweetzonzi.machine_max.common.mech.control.view.ViewMath;
+import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import org.junit.jupiter.api.Test;
 import com.jme3.math.Quaternion;
-import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import net.minecraft.world.phys.Vec3;
 import jme3utilities.math.MyQuaternion;
@@ -23,7 +24,7 @@ class ViewMathTest {
         var view=new ThirdPersonViewpoint();
         var initial=ViewMath.follow(Quaternion.IDENTITY,deg(0, 20),Vec3.ZERO).focusPoint();
         view.enter(true,Quaternion.IDENTITY,Vec3.ZERO,initial,0);
-        var first=view.update(Quaternion.IDENTITY,Vec3.ZERO,Vec2.ZERO,AimAxisLimit.CONTINUOUS,AimAxisLimit.CONTINUOUS);
+        var first=view.update(Quaternion.IDENTITY,Vec3.ZERO,Vec2.ZERO, AimAxisLimit.CONTINUOUS,AimAxisLimit.CONTINUOUS);
         var seat=ViewMath.lookRotation(deg(0, 10));
         var moved=view.update(seat,Vec3.ZERO,Vec2.ZERO,AimAxisLimit.CONTINUOUS,AimAxisLimit.CONTINUOUS);
         var input=view.update(seat,Vec3.ZERO,deg(0, 5),AimAxisLimit.CONTINUOUS,AimAxisLimit.CONTINUOUS);

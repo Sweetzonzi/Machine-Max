@@ -1,4 +1,4 @@
-package io.github.sweetzonzi.machine_max.util.control;
+package io.github.sweetzonzi.machine_max.common.control;
 
 import java.util.Arrays;
 import java.util.Objects;

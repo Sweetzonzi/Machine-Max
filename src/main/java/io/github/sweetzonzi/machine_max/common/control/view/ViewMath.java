@@ -1,12 +1,13 @@
-package io.github.sweetzonzi.machine_max.common.mech.control.view;
+package io.github.sweetzonzi.machine_max.common.control.view;
 
+import io.github.sweetzonzi.machine_max.common.control.aim.AimMath;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import net.minecraft.world.phys.Vec2;
 
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import io.github.sweetzonzi.machine_max.common.mech.control.aim.*;
 import net.minecraft.world.phys.Vec3;
 import jme3utilities.math.MyQuaternion;
 

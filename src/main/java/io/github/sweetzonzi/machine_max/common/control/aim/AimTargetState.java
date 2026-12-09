@@ -1,6 +1,6 @@
-package io.github.sweetzonzi.machine_max.common.mech.control.aim;
+package io.github.sweetzonzi.machine_max.common.control.aim;
 
-import io.github.sweetzonzi.machine_max.common.mech.control.view.ViewMath;
+import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import lombok.Getter;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
