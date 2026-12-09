@@ -272,19 +272,19 @@
           "type": "number",
           "minimum": 0,
           "default": 0.0,
-          "description": "参考距离（1 m）处的殉爆穿深（mm），对应合成式里的 p。零伤害贡献不参与合成穿深的加权平均。"
+          "description": "参考距离（1 m）处的殉爆穿深（mm），对应合成式里的 p。零伤害贡献不参与合成穿深的加权平均。只参与场内穿深，不参与截断半径。"
         },
         "damage": {
           "type": "number",
           "minimum": 0,
           "default": 0.0,
-          "description": "参考距离（1 m）处单位迎流面积的殉爆伤害标定量，对应合成式里的 d。库存里各份 d 线性累加成 base_damage。"
+          "description": "参考距离（1 m）处单位迎流面积的殉爆伤害标定量，对应合成式里的 d。库存里各份 d 线性累加成 base_damage。它是唯一参与截断半径的通道：半径取 √(D/1.5) m，D 为库存总伤害，地板 1 m、上限 128 m。"
         },
         "impulse": {
           "type": "number",
           "minimum": 0,
           "default": 0.0,
-          "description": "参考距离（1 m）处单位迎流面积的殉爆冲量标定量（N·s/m²），对应合成式里的 j。库存里各份 j 先平方累加、最后开一次平方根得到 base_impulse。"
+          "description": "参考距离（1 m）处单位迎流面积的殉爆冲量标定量（N·s/m²），对应合成式里的 j。库存里各份 j 先平方累加、最后开一次平方根得到 base_impulse。只参与场内冲量，不参与截断半径。"
         }
       },
       "additionalProperties": false,

@@ -105,7 +105,9 @@ public class MMPayloadRegistry {
         // 25.0.0：座位以乘员实体 id 同步身份，占用由该 id 派生。
         // 26.0.0：命中表现条目携带归一化的命中光强度。
         // 27.0.0：载具数据增加分裂残件标记（VehicleData.splitFragment）。
-        final PayloadRegistrar sync = event.registrar("sync:27.0.0");
+        // 28.0.0：爆炸火光参数增加近场半径（ExplosionLightParams.near_radius，起爆包 +4 字节）：
+        //         `1/d²` 的奇点截断随殉爆规模放大，近场过曝范围因此与火球同尺度。
+        final PayloadRegistrar sync = event.registrar("sync:28.0.0");
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
         // 5.0.0：增加独立的子系统及履带命中奖励类型。
         final PayloadRegistrar research = event.registrar("research:5.0.0");

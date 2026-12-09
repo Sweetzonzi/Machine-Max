@@ -272,19 +272,19 @@
           "type": "number",
           "minimum": 0,
           "default": 0.0,
-          "description": "Cook-off penetration at the 1 m reference distance (mm), the p term of the synthesis. A zero-damage contribution does not participate in the damage-weighted penetration average."
+          "description": "Cook-off penetration at the 1 m reference distance (mm), the p term of the synthesis. A zero-damage contribution does not participate in the damage-weighted penetration average. It only feeds the in-field penetration and does not take part in the cutoff radius."
         },
         "damage": {
           "type": "number",
           "minimum": 0,
           "default": 0.0,
-          "description": "Cook-off damage calibration per unit frontal area at the 1 m reference distance, the d term of the synthesis. Contributions sum linearly into base_damage."
+          "description": "Cook-off damage calibration per unit frontal area at the 1 m reference distance, the d term of the synthesis. Contributions sum linearly into base_damage. It is the only channel that drives the cutoff radius: the radius is sqrt(D/1.5) metres, where D is the total stocked damage, floored at 1 m and capped at 128 m."
         },
         "impulse": {
           "type": "number",
           "minimum": 0,
           "default": 0.0,
-          "description": "Cook-off impulse calibration per unit frontal area at the 1 m reference distance (N*s/m^2), the j term of the synthesis. Contributions are squared and summed first, then a single square root gives base_impulse."
+          "description": "Cook-off impulse calibration per unit frontal area at the 1 m reference distance (N*s/m^2), the j term of the synthesis. Contributions are squared and summed first, then a single square root gives base_impulse. It only feeds the in-field impulse and does not take part in the cutoff radius."
         }
       },
       "additionalProperties": false,

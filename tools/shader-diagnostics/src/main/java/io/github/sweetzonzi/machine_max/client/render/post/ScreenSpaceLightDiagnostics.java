@@ -26,7 +26,7 @@ import static org.lwjgl.opengl.GL33C.*;
 public final class ScreenSpaceLightDiagnostics {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path PROGRAMS = Path.of("src/main/resources/assets/machine_max/shaders/program");
-    private static final String[] ARRAY_NAMES = {"LightView", "LightColor", "LightTol", "LightOcclusion", "LightMinDist", "LightGlow", "LightGlare"};
+    private static final String[] ARRAY_NAMES = {"LightView", "LightColor", "LightTol", "LightOcclusion", "LightNearRadius", "LightGlow", "LightGlare"};
     private static final int[] ARRAY_LENGTHS = {64, 64, 16, 16, 16, 32, 16};
 
     public static void main(String[] args) throws Exception {

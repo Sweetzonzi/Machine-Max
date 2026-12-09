@@ -666,15 +666,15 @@ class ScreenSpaceLightProbe {
         glUniform1f(glGetUniformLocation(program, "LightCount"), lights);
         glUniform1f(glGetUniformLocation(program, "NormalWeight"), .5f);
         glUniform1f(glGetUniformLocation(program, "ShadowRange"), 8);
-        float[] view = new float[64], radiance = new float[64], minDistance = new float[16];
+        float[] view = new float[64], radiance = new float[64], nearRadius = new float[16];
         for (int i = 0; i < 16; i++) {
             view[i * 4] = -5 + i * .25f; view[i * 4 + 1] = .2f * (i % 3); view[i * 4 + 2] = -5; view[i * 4 + 3] = 32;
             radiance[i * 4] = 1; radiance[i * 4 + 1] = 1; radiance[i * 4 + 2] = 1; radiance[i * 4 + 3] = 90;
-            minDistance[i] = .5f;
+            nearRadius[i] = .5f;
         }
         glUniform1fv(glGetUniformLocation(program, "LightView"), view);
         glUniform1fv(glGetUniformLocation(program, "LightColor"), radiance);
-        glUniform1fv(glGetUniformLocation(program, "LightMinDist"), minDistance);
+        glUniform1fv(glGetUniformLocation(program, "LightNearRadius"), nearRadius);
         glUniform1i(glGetUniformLocation(program, "MCDepthSampler"), 0);
         glUniform1i(glGetUniformLocation(program, "DiffuseSampler"), 1);
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, depthTexture);

@@ -31,7 +31,7 @@ import java.util.List;
  * 不是叠加倍率；半径只决定“照到多远”与窗宽，不参与亮度。提交前乘好的因子是时间包络与类别倍率
  * （{@code MMClientConfig} 的枪口火光强度），全局倍率由光源表统一乘一次，每项各乘一次。</p>
  *
- * <p>{@code 1/d²} 的奇点截断沿用 {@link ScreenSpaceLight#DEFAULT_MIN_DISTANCE_M}：光心就在炮口，
+ * <p>{@code 1/d²} 的奇点截断沿用 {@link ScreenSpaceLight#DEFAULT_NEAR_RADIUS_M}：光心就在炮口，
  * 相机贴到炮管旁边是常态。</p>
  *
  * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §2.4、§8.6；

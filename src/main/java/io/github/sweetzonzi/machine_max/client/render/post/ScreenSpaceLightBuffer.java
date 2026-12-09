@@ -83,8 +83,8 @@ public final class ScreenSpaceLightBuffer {
     private final float[] sourceDepthTolerance;
     /** 每槽 1 个：遮挡策略编码，{@code 0} = 不做遮挡判定，{@code 1} = 在光心投影处采一次深度（S2） */
     private final float[] occlusion;
-    /** 每槽 1 个：{@code 1/d²} 的奇点截断距离（m），逐来源取值 */
-    private final float[] minDistance;
+    /** 每槽 1 个：近场半径（m），光源自身的球半径；{@code 1/d²} 在它以内按平台取平 */
+    private final float[] nearRadius;
     /** 每槽 2 个：光晕的阈值半径（m）、逐来源倍率 {@code k}；半径按基础强度派生，倍率由内容给出 */
     private final float[] glow;
     /** 每槽 1 个：星芒（单轴镜头拉丝）的逐来源倍率 {@code g}，{@code 0} 表示该光源没有拉丝 */
@@ -128,7 +128,7 @@ public final class ScreenSpaceLightBuffer {
         this.colorIntensity = new float[capacity * 4];
         this.sourceDepthTolerance = new float[capacity];
         this.occlusion = new float[capacity];
-        this.minDistance = new float[capacity];
+        this.nearRadius = new float[capacity];
         this.glow = new float[capacity * 2];
         this.glare = new float[capacity];
         this.sortRadiusPx = new float[capacity];
@@ -220,7 +220,7 @@ public final class ScreenSpaceLightBuffer {
         swap(colorIntensity, a, b, 4);
         swap(sourceDepthTolerance, a, b, 1);
         swap(occlusion, a, b, 1);
-        swap(minDistance, a, b, 1);
+        swap(nearRadius, a, b, 1);
         swap(glow, a, b, 2);
         swap(glare, a, b, 1);
         swap(sortRadiusPx, a, b, 1);
@@ -274,9 +274,9 @@ public final class ScreenSpaceLightBuffer {
         return occlusion;
     }
 
-    /** @return 扁平数组 {@code [capacity]}：每槽 {@code 1/d²} 的奇点截断距离（m） */
-    public float[] minDistance() {
-        return minDistance;
+    /** @return 扁平数组 {@code [capacity]}：每槽近场半径（m），光源自身的球半径 */
+    public float[] nearRadius() {
+        return nearRadius;
     }
 
     /** @return 扁平数组 {@code [capacity * 2]}：每槽 {@code (Rg, k)}——光晕阈值半径（m）与逐来源倍率 */
@@ -315,14 +315,14 @@ public final class ScreenSpaceLightBuffer {
         float intensity = light.intensity();
         float tolerance = light.sourceDepthTolerance();
         float normalWeight = light.normalWeight();
-        float minDistance = light.minDistance();
+        float nearRadius = light.nearRadius();
         float baseIntensity = light.baseIntensity();
         float glowMultiplier = light.glowMultiplier();
         float glareMultiplier = light.glareMultiplier();
         if (!finite(position) || !finite(color)
                 || !Float.isFinite(radius) || !Float.isFinite(intensity)
                 || !Float.isFinite(tolerance) || !Float.isFinite(normalWeight)
-                || !Float.isFinite(minDistance)
+                || !Float.isFinite(nearRadius)
                 || !Float.isFinite(baseIntensity) || !Float.isFinite(glowMultiplier)
                 || !Float.isFinite(glareMultiplier)) {
             stats.invalid++;
@@ -330,7 +330,7 @@ public final class ScreenSpaceLightBuffer {
         }
         if (radius < 0f || intensity < 0f || tolerance < 0f
                 || normalWeight < 0f || normalWeight > 1f
-                || minDistance < 0f || baseIntensity < 0f || glowMultiplier < 0f
+                || nearRadius < 0f || baseIntensity < 0f || glowMultiplier < 0f
                 || glareMultiplier < 0f
                 || !normalized(color)) {
             stats.invalid++;
@@ -393,7 +393,7 @@ public final class ScreenSpaceLightBuffer {
         colorIntensity[base + 3] = light.intensity() * globalIntensity;
         sourceDepthTolerance[slot] = light.sourceDepthTolerance();
         occlusion[slot] = encodeOcclusion(light.occlusionMode());
-        minDistance[slot] = light.minDistance();
+        nearRadius[slot] = light.nearRadius();
         int glowBase = slot * 2;
         glow[glowBase] = glowRadius(light.baseIntensity(), light.glowMultiplier());
         glow[glowBase + 1] = light.glowMultiplier();

@@ -31,7 +31,7 @@ import org.joml.Vector3f;
  * 统一乘且只乘一次，合计每项各乘一次。</p>
  *
  * <p>{@code 1/d²} 的奇点截断：曳光沿弹道掠过车体与地面，距离可以小到几十厘米，因此沿用
- * {@link ScreenSpaceLight#DEFAULT_MIN_DISTANCE_M} 的 0.5 m，不再另设取值。</p>
+ * {@link ScreenSpaceLight#DEFAULT_NEAR_RADIUS_M} 的 0.5 m。</p>
  *
  * <p>三条剔除留在本类，不进入光源表的公共剔除：光心在相机背后、光心距离超过渲染距离、
  * 屏幕投影半径小于下限。这样容量表里的候选与拆出通用通路之前的曳光链逐一对应

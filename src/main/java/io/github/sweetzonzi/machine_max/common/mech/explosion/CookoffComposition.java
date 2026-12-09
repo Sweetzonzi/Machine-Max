@@ -35,19 +35,25 @@ import java.util.List;
  * {@code base_penetration = P}、{@code near_radius = 1 m}。绝对强度由这三个值承担，
  * 归一化总能量仍为 1，普通爆炸的场模型不因殉爆改变。</p>
  *
- * <p>硬截断半径按 §3.5 的公式从三个通道的相对规模取最大值：</p>
+ * <p>硬截断半径取伤害等值线，只有伤害通道参与：</p>
  *
  * <pre>{@code
- * max_radius = r₀ · max(1, √(P/Pcut), √(D/Dcut), J/Jcut)
- * r₀ = 1 m
+ * R = clamp(√(D / D_REF), r₀, R_MAX)
+ * D_REF = 1.5 伤害点     r₀ = 1 m     R_MAX = 128 m
  * }</pre>
  *
- * <p>三个截断阈值 {@link #P_CUT}、{@link #D_CUT}、{@link #J_CUT} 的取值见各自常量注释；
- * 它们只由第一方 7.62×54R 的单份贡献与"1500 发弹链 → 10 m"标定锚反推，与具体弹种的库存量无关。</p>
+ * <p>含义是"伤害场降到 {@code D_REF} 点/m² 迎流面积"的那个距离，按 {@code √D} 增长。冲量 {@code J}
+ * 与穿深 {@code P} 不参与半径：冲量按 {@code 1/d} 衰减，是唯一能在远场压过伤害的通道，若也线性参与，
+ * 一发大口径弹就会把半径推到公里级；两者仍照常作为 {@code base_impulse} 与 {@code base_penetration}
+ * 进入场内结算。{@link #R_MAX} 是内容失误的安全阀，{@link #toExplosionParams()} 在触顶时输出一条 WARN。</p>
+ *
+ * <p>粒子缩放与屏幕空间火光都从同一个半径派生（见 {@link #particleScale()} 与
+ * {@link #toExplosionParams()}），三处共用一套归一化。</p>
  *
  * <p><b>不变量：</b>同配方库存量 {@code N} 不改变合成穿深 {@code P}，伤害按 {@code N} 线性增长，
- * 冲量按 {@code √N} 增长；零伤害贡献不参与穿深加权，但可以单独提供冲量。
- * {@code D = 0} 且 {@code J = 0} 时 {@link #isEmpty()} 为真，调用方不得据此构造爆炸。</p>
+ * 冲量按 {@code √N} 增长；零伤害贡献不参与穿深加权，但可以单独提供冲量。只有冲量、没有伤害的合成
+ * （{@code D = 0}、{@code J > 0}）半径落 {@code r₀} 地板——冲量不参与半径，它仍照常推进波前后的
+ * 冲量结算。{@code D = 0} 且 {@code J = 0} 时 {@link #isEmpty()} 为真，调用方不得据此构造爆炸。</p>
  *
  * <p>本类是可变的累加器，只在一次主线程起爆提交内使用，不跨线程共享。</p>
  */
@@ -57,57 +63,74 @@ public final class CookoffComposition {
 
     /**
      * 公共参考半径 {@code r₀ = 1 m}：所有 {@link CookoffContribution} 字段的标定距离，
-     * 同时是合成后普通爆炸的 {@code near_radius}。
+     * 同时是合成后普通爆炸的 {@code near_radius} 与截断半径的地板。
      * <p>
      * 参考距离固定为 1 m，库存量只通过 D、S、W 与 {@link #maxRadius()} 表现，
-     * 不改变近场平台半径。
+     * 不改变近场平台半径；伤害等值线不足 1 m 时截断半径取它，单发弹药因此不会被按量放大成大范围爆炸。
      */
     public static final double REFERENCE_RADIUS = 1.0;
 
     /**
-     * 合成穿深的硬截断阈值（mm），与 {@code P} 同量纲。
-     * <p>
-     * 该通道只做越界保护：{@code P} 是伤害加权平均穿深、与库存量无关，取不低于第一方各单份
-     * 贡献 {@code p} 的最大值即可使 {@code √(P/Pcut) ≤ 1}。当前第一方最大单份贡献是重型战斗部
-     * 的 {@code p = 60}，因此取 100 留出后续弹种的余量；取得过小会让单发也被穿深项顶到标定半径。
-     */
-    public static final double P_CUT = 100.0;
-
-    /**
-     * 合成伤害的硬截断阈值，与 {@code D} 同量纲。
+     * 伤害等值线的参考密度（伤害点/m² 迎流面积）：截断半径取 {@code √(D / D_REF)}。
      * <p>
      * 由标定锚反推：7.62×54R 的单发发射药贡献 {@code d = 0.1}，1500 发时
-     * {@code max_radius = √(D/Dcut) = √(1500·d / Dcut) = 10 m}，故 {@code Dcut = 15·d = 1.5}。
+     * {@code √(1500·d / D_REF) = 10 m}，故 {@code D_REF = 15·d = 1.5}。它同时是小口径与大弹链的
+     * 共用锚点：{@code N} 发 7.62×54R 的半径恒为 {@code √(N/15)}，与小口径的库存量无关地单调。
      */
-    public static final double D_CUT = 15.0 * 0.1;
+    public static final double D_REF = 15.0 * 0.1;
 
     /**
-     * 合成冲量的硬截断阈值，与 {@code J} 同量纲。
+     * 截断半径的安全阀（m）。
      * <p>
-     * 由同一标定锚反推：7.62×54R 的单发发射药贡献 {@code j = 1.0}，1500 发时
-     * {@code J = √1500·j}、{@code J/Jcut = √1500·j / Jcut = 10 m}，故
-     * {@code Jcut = √1500·j / 10 ≈ 3.873·j}。
+     * 波前速度 1 m/tick，触顶时实例在 128 tick（6.4 s）后结束，仍是"一次爆炸占据画面"的量级。
+     * 内容失误（把正常命中用的 {@code base_damage} 写进 {@code cookoff}）会得到公里级半径与分钟级实例，
+     * 这个上界把它挡在此处，并让 {@link #toExplosionParams()} 留下一条 WARN。
+     * <p>
+     * 它只作用于殉爆合成，不进入 {@link ExplosionParams}：普通爆炸的 {@code max_radius} 是内容包
+     * 手写的值，不应被全局上限改写。
      */
-    public static final double J_CUT = Math.sqrt(1500.0) * 1.0 / 10.0;
+    public static final double R_MAX = 128.0;
 
     /**
-     * 粒子表现的穿深参考值，与 {@code P} 同量纲。
+     * 粒子缩放的参考半径（m）：截断半径等于它时 {@code particle_scale = 1}。
      * <p>
-     * 三个表现参考值 {@code Pv、Dv、Jv} 只决定粒子缩放，不参与逻辑半径。取
-     * {@code Pv = 100、Dv = 150、Jv = 40} 使 1500 发 7.62×54R 弹链的三个通道相对规模都约为 1，
-     * 即弹链殉爆的 {@code particle_scale ≈ 1}；口径更大或数量更多的库存按相对规模放大。
+     * 取 10 m 即 1500 发 7.62×54R 的标定锚，使弹链殉爆保持首轮标定的粒子尺寸；口径更大或数量更多的
+     * 库存按半径成比例放大。
      */
-    public static final double P_VISUAL_REF = 100.0;
+    public static final double PARTICLE_SCALE_REFERENCE_RADIUS = 10.0;
 
-    /** 粒子表现的伤害参考值，与 {@code D} 同量纲；取值理由见 {@link #P_VISUAL_REF}。 */
-    public static final double D_VISUAL_REF = 150.0;
+    /** 粒子缩放下限：极小的殉爆不至于缩成一个看不见的点。 */
+    public static final float PARTICLE_SCALE_MIN = 0.25f;
 
-    /** 粒子表现的冲量参考值，与 {@code J} 同量纲；取值理由见 {@link #P_VISUAL_REF}。 */
-    public static final double J_VISUAL_REF = 40.0;
+    /** 粒子缩放上限：单发内容不会把烟团撑满视野。 */
+    public static final float PARTICLE_SCALE_MAX = 6.0f;
 
     /** 殉爆起爆统一使用的粒子资源：{@code machine_max:blast_medium}，一次起爆只播放一次。 */
     public static final ResourceLocation BLAST_MEDIUM_PARTICLE =
             ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "blast_medium");
+
+    // ==================== 火光推导常量 ====================
+
+    /** 火光照射半径与截断半径之比：{@code R_light = 2R}。 */
+    private static final double LIGHT_RADIUS_FACTOR = 2.0;
+
+    /** 火光寿命与截断半径之比（tick/m）：{@code T = 2R}，即火球长到 {@code R} 的瞬间还剩一半亮度。 */
+    private static final double LIGHT_TICKS_PER_METRE = 2.0;
+
+    /** 火球核心半径与截断半径之比：{@code r = max(0.75 m, R/4)}。 */
+    private static final double LIGHT_NEAR_FACTOR = 0.25;
+
+    /**
+     * 火球表面辐照度 {@code E_s}：球形源在自身核心处的辐照度，也是不同规模殉爆近场亮度的共同值。
+     * <p>
+     * 辐照度按 {@code I = E_s·r²} 反推，使 {@code r} 以内恒为 {@code E_s}：大殉爆的近场不变亮，
+     * 只是照亮范围变大。若让辐照度按 {@code R²} 增长而近场半径不动，32 m 的殉爆在 1 m 处会达到
+     * {@code 1280/0.5625 ≈ 2276}，车体轮廓整片过曝。
+     * <p>
+     * 20 是首轮观感锚点（深色表面 {@code lit ≈ 0.63}、草地 {@code ≈ 0.85}），合成曲线在
+     * {@code e = 5–50} 之间很陡，实机标定时只调这一个数。
+     */
+    private static final float LIGHT_SURFACE_IRRADIANCE = 20f;
 
     // ==================== 累计量 ====================
 
@@ -206,36 +229,39 @@ public final class CookoffComposition {
     }
 
     /**
-     * 硬截断半径（m）：{@code r₀ · max(1, √(P/Pcut), √(D/Dcut), J/Jcut)}。
+     * 截断半径（m）：{@code clamp(√(D / D_REF), r₀, R_MAX)}。
      * <p>
-     * 三项相对规模都不到 1 时落 1 m 地板：单发弹药不会被按量放大成大范围爆炸，
-     * 也不出现"单发半径 × √N"的外推。
+     * 只有伤害通道参与，地板与上限见 {@link #REFERENCE_RADIUS} 与 {@link #R_MAX}。
+     *
+     * @return 截断半径（m），落在 {@code [1, 128]}
      */
     public double maxRadius() {
-        double penetrationRatio = Math.sqrt(penetration() / P_CUT);
-        double damageRatio = Math.sqrt(damage / D_CUT);
-        double impulseRatio = impulse() / J_CUT;
-        double ratio = Math.max(1.0, Math.max(penetrationRatio, Math.max(damageRatio, impulseRatio)));
-        return REFERENCE_RADIUS * ratio;
+        return Math.min(Math.max(rawRadius(), REFERENCE_RADIUS), R_MAX);
+    }
+
+    /** 未收敛的伤害等值线半径（m）：{@code √(D / D_REF)}；{@code D = 0} 时为 0。 */
+    private double rawRadius() {
+        return Math.sqrt(damage / D_REF);
     }
 
     /**
-     * 粒子缩放：三个通道相对规模最大值的立方根，{@code ∛max(P/Pv, D/Dv, J²/Jv²)}。
+     * 粒子缩放：{@code clamp(R / 10 m, 0.25, 6)}。
      * <p>
-     * 使用三个通道的最大相对值，使只有伤害或只有冲量的殉爆也能获得粒子缩放。
-     * 该缩放只进入粒子表现，逻辑 {@code near_radius} 恒为 {@link #REFERENCE_RADIUS}。
+     * 与截断半径同源，粒子大小因此与爆炸范围永远成比例。该缩放只进入粒子表现，
+     * 逻辑 {@code near_radius} 恒为 {@link #REFERENCE_RADIUS}。
+     *
+     * @return 粒子缩放系数，落在 {@code [0.25, 6]}
      */
     public float particleScale() {
-        double ratio = Math.max(penetration() / P_VISUAL_REF,
-                Math.max(damage / D_VISUAL_REF, impulseSquared / (J_VISUAL_REF * J_VISUAL_REF)));
-        return (float) Math.cbrt(Math.max(0.0, ratio));
+        double scale = maxRadius() / PARTICLE_SCALE_REFERENCE_RADIUS;
+        return (float) Math.min(Math.max(scale, PARTICLE_SCALE_MIN), PARTICLE_SCALE_MAX);
     }
 
     /**
      * 构造一次普通爆炸的参数。
      *
-     * <p>首期殉爆的波前速度与表现取固定值：{@code front_speed = 20.0 m/s}、
-     * 粒子仅 {@code machine_max:blast_medium}、火光取 {@link ExplosionLightParams#DEFAULT}。
+     * <p>波前速度与表现取固定值：{@code front_speed = 20.0 m/s}、粒子仅
+     * {@code machine_max:blast_medium}、火光由 {@link #cookoffLight(double)} 从截断半径派生。
      * {@code destroy_blocks}、{@code drop_items} 与 {@code causes_fire} 沿用普通参数类型的缺省策略，
      * 不从参与合成的各战斗部做布尔合并或继承其正常引爆设置；{@code block_damage_factor} 同样取缺省
      * {@link ExplosionParams#DEFAULT_BLOCK_DAMAGE_FACTOR}——一次殉爆可能是多种弹药合成的，各发的地形破坏倍率
@@ -247,18 +273,26 @@ public final class CookoffComposition {
      * （10），使真实弹仓的殉爆必然掀开挂载件。该倍率与连接点完整性解耦——把座圈
      * 抬到多高都不改变"殉爆掀炮塔"这一条，只改变常规炮弹要几发才能震掉。</p>
      *
+     * <p>截断半径触顶（{@code √(D/D_REF) > }{@link #R_MAX}）时输出一条 WARN：半径按上限收敛，
+     * 实例不会再变成分钟级，但内容侧的 {@code cookoff.damage} 值得复核。</p>
+     *
      * <p>调用方必须先确认 {@link #isEmpty()} 为 {@code false}；本方法在空合成时也会返回一份
      * {@code base_damage = base_impulse = 0} 的参数，但那样没有可结算的效果。</p>
      *
      * @return 可交给 {@link ExplosionManager#detonate} 的普通爆炸参数
      */
     public ExplosionParams toExplosionParams() {
+        double radius = maxRadius();
+        if (rawRadius() > R_MAX) {
+            MachineMax.LOGGER.warn("殉爆截断半径触顶：伤害合成 D={} 给出 {} m，按上限 {} m 收敛；"
+                    + "请复核 cookoff.damage 贡献", damage, rawRadius(), R_MAX);
+        }
         return new ExplosionParams(
                 (float) penetration(),
                 (float) damage,
                 (float) impulse(),
                 (float) REFERENCE_RADIUS,
-                (float) maxRadius(),
+                (float) radius,
                 20.0f,
                 true,
                 ExplosionParams.DEFAULT_BLOCK_DAMAGE_FACTOR,
@@ -268,6 +302,47 @@ public final class CookoffComposition {
                 List.of(BLAST_MEDIUM_PARTICLE),
                 particleScale(),
                 MMDamageTypes.COOKOFF,
-                ExplosionLightParams.DEFAULT);
+                cookoffLight(radius));
+    }
+
+    /**
+     * 由截断半径派生本次殉爆的火光：照射半径、寿命、近场半径与辐照度。
+     *
+     * <p>四个量都由同一个 {@code R} 给出，观感因此在各口径之间连续：</p>
+     * <ul>
+     *   <li>照射半径 {@code R_light = 2R}：火球边缘处的窗 {@code w(d) = (1 − (d/R_light)⁴)²} 为
+     *       {@code 0.879}，光斑不会比火球自己先暗掉；</li>
+     *   <li>寿命 {@code T = 2R} tick：波前 1 m/tick，火球长到 {@code R} 用 {@code R} tick，
+     *       此时还剩一半亮度（包络 {@code 1 − u²(3−2u)} 在 {@code u = 0.5} 处为 0.5）；</li>
+     *   <li>近场半径 {@code r = max(0.75 m, R/4)}：光源自身的球半径，也就是火球核心的半径；</li>
+     *   <li>辐照度 {@code I = E_s·r²}：球面源在半径处恒为 {@link #LIGHT_SURFACE_IRRADIANCE}，
+     *       大殉爆的照亮范围变大而近场不变亮。</li>
+     * </ul>
+     *
+     * <p>三个上限（64 m / 4096 / 200 tick）是 {@link ExplosionLightParams} 的既有内容边界，
+     * 这里先收敛再构造，避免走紧凑构造器的静默收敛。</p>
+     *
+     * @param radius 截断半径（m），{@code [1, 128]}
+     * @return 本次殉爆的火光参数
+     */
+    private static ExplosionLightParams cookoffLight(double radius) {
+        double nearRadius = Math.max(ExplosionLightParams.DEFAULT_NEAR_RADIUS_M, radius * LIGHT_NEAR_FACTOR);
+        float lightRadius =
+                (float) Math.min(radius * LIGHT_RADIUS_FACTOR, ExplosionLightParams.MAX_RADIUS_M);
+        float intensity =
+                (float) Math.min(LIGHT_SURFACE_IRRADIANCE * nearRadius * nearRadius,
+                        ExplosionLightParams.MAX_INTENSITY);
+        int ticks = (int) Math.min(
+                Math.max(Math.round(radius * LIGHT_TICKS_PER_METRE), ExplosionLightParams.DEFAULT.durationTicks()),
+                ExplosionLightParams.MAX_DURATION_TICKS);
+        return new ExplosionLightParams(
+                true,
+                ExplosionLightParams.DEFAULT.colorRgb(),
+                lightRadius,
+                (float) nearRadius,
+                intensity,
+                ExplosionLightParams.DEFAULT.glow(),
+                ExplosionLightParams.DEFAULT.glare(),
+                ticks);
     }
 }

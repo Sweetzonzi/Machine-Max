@@ -17,7 +17,9 @@ import java.util.List;
  *
  * <p><b>强度口径</b>：{@code light.intensity} 是光源在 1 m 处的辐照度（设计文档 §4.1），不是叠加倍率；
  * 提交的最终强度 = 内容强度 × 时间包络 × 类别倍率（本类乘） × 全局倍率（光源表统一乘一次），
- * 每项各乘一次。半径负责剔除范围与窗宽，不参与亮度。</p>
+ * 每项各乘一次。半径负责剔除范围与窗宽，不参与亮度；{@code light.near_radius} 逐盏上传为
+ * 近场半径，{@code 1/d²} 在它以内按平台取平，与强度一起决定近场过曝的范围（两者由殉爆合成侧按
+ * {@code I = E_s·r²} 配对给出，见 {@code CookoffComposition}）。</p>
  *
  * <p><b>遮挡策略取 {@code SOURCE_DEPTH}</b>：光心在爆点，容差取得较大（{@link #OCCLUSION_TOLERANCE_M}），
  * 因为起爆点常常贴着地面、贴着墙角，而火球与烟尘本身就在光心附近。墙或车体明显挡在光心前面时，
@@ -29,14 +31,6 @@ import java.util.List;
  * 算子与强度语义：{@code docs/plan/进行中/渲染-屏幕空间光照物理化设计.md} §3、§4.1。</p>
  */
 public class ExplosionLightSource implements ScreenSpaceLightSource {
-
-    /**
-     * {@code 1/d²} 的奇点截断距离（m）。
-     *
-     * <p>爆炸火光的光心通常离地面与车体几米以上，取比枪口与曳光更大的值，让爆心的过曝范围
-     * 不至于缩成一个点；真正的“爆心很亮”来自内容强度，不是来自把 {@code d_min} 调小。</p>
-     */
-    private static final float MIN_DISTANCE_M = 0.75f;
 
     /**
      * 光源级遮挡判定的绝对容差（m）。
@@ -106,7 +100,8 @@ public class ExplosionLightSource implements ScreenSpaceLightSource {
             colorScratch.set(lightParams.red(), lightParams.green(), lightParams.blue());
             light.setPoint(viewPos, lightParams.radius(), colorScratch, intensity,
                     ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, OCCLUSION_TOLERANCE_M, 0f);
-            light.setMinDistance(MIN_DISTANCE_M);
+            // 近场半径逐盏取内容值：大爆炸的火球核心更大，近场才不会糊成一片白
+            light.setNearRadius(lightParams.nearRadius());
             // 光晕半径用内容强度（不含包络）派生：闪光在收尾时变暗，尺寸不该跟着缩小
             light.setGlow(lightParams.intensity(), lightParams.glow());
             light.setGlare(lightParams.glare());

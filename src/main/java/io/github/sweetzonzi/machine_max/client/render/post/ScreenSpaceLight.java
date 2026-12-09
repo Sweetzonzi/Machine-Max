@@ -55,13 +55,13 @@ public final class ScreenSpaceLight {
     }
 
     /**
-     * {@code 1/d²} 奇点截断距离的缺省值（m）。
+     * 近场半径的缺省值（m）：光源自身的球半径，{@code 1/d²} 在它以内按平台取平。
      *
      * <p>0.5 m 适合“光心会贴到表面上”的来源：枪口焰就在炮口、曳光沿弹道掠过车体与地面，
      * 距离小到几十厘米是常态。爆炸火光的光心通常离表面更远、且没有强方向性，取更大的值
      * （见 {@code ExplosionLightSource}）可以让爆心的过曝范围不至于太小。</p>
      */
-    public static final float DEFAULT_MIN_DISTANCE_M = 0.5f;
+    public static final float DEFAULT_NEAR_RADIUS_M = 0.5f;
 
     /**
      * 光晕阈值半径的标定系数（m）：{@code Rg = GLOW_SCALE_M · sqrt(I_base) · k}（设计文档 §3.6）。
@@ -95,7 +95,7 @@ public final class ScreenSpaceLight {
     private float radius;
     private final Vector3f color = new Vector3f();
     private float intensity;
-    private float minDistance = DEFAULT_MIN_DISTANCE_M;
+    private float nearRadius = DEFAULT_NEAR_RADIUS_M;
     private float baseIntensity;
     private float glowMultiplier = 1f;
     private float glareMultiplier = 1f;
@@ -127,7 +127,7 @@ public final class ScreenSpaceLight {
         this.radius = radius;
         this.color.set(color);
         this.intensity = intensity;
-        this.minDistance = DEFAULT_MIN_DISTANCE_M;
+        this.nearRadius = DEFAULT_NEAR_RADIUS_M;
         this.baseIntensity = 0f;                    // 缺省不发散空气散射：来源要显式 setGlow
         this.glowMultiplier = 1f;
         this.glareMultiplier = 1f;                  // 载体复位值：来源不调 setGlare 时按 1 画
@@ -163,7 +163,7 @@ public final class ScreenSpaceLight {
         this.radius = radius;
         this.color.set(color);
         this.intensity = intensity;
-        this.minDistance = DEFAULT_MIN_DISTANCE_M;
+        this.nearRadius = DEFAULT_NEAR_RADIUS_M;
         this.baseIntensity = 0f;                    // 缺省不发散空气散射：来源要显式 setGlow
         this.glowMultiplier = 1f;
         this.glareMultiplier = 1f;                  // 载体复位值：来源不调 setGlare 时按 1 画
@@ -225,21 +225,22 @@ public final class ScreenSpaceLight {
     }
 
     /**
-     * 设置 {@code 1/d²} 的奇点截断距离（m）。
+     * 设置近场半径（m）：光源自身的球半径。
      *
-     * <p>可选：由 {@link #setPoint}/{@link #setSpot} 复位为 {@link #DEFAULT_MIN_DISTANCE_M}，
-     * 来源需要别的值时才在写齐之后再调一次。允许 0（退化为无截断的 {@code 1/d²}），
-     * 非有限值或负值会被光源表按非法提交拒绝。</p>
+     * <p>球内按平台值取光——距离小于它的像素拿到的是 {@code I / r²}，而不是随距离继续升高的
+     * {@code I / d²}。可选：由 {@link #setPoint}/{@link #setSpot} 复位为
+     * {@link #DEFAULT_NEAR_RADIUS_M}，来源需要别的值时才在写齐之后再调一次。允许 0
+     * （退化为无平台的 {@code 1/d²}），非有限值或负值会被光源表按非法提交拒绝。</p>
      *
-     * @param minDistance 截断距离（m），{@code >= 0}
+     * @param nearRadius 光源自身的半径（m），{@code >= 0}
      */
-    public void setMinDistance(float minDistance) {
-        this.minDistance = minDistance;
+    public void setNearRadius(float nearRadius) {
+        this.nearRadius = nearRadius;
     }
 
-    /** @return {@code 1/d²} 的奇点截断距离（m） */
-    public float minDistance() {
-        return minDistance;
+    /** @return 近场半径（m）：光源自身的球半径，{@code 1/d²} 在它以内按平台取平 */
+    public float nearRadius() {
+        return nearRadius;
     }
 
     /**

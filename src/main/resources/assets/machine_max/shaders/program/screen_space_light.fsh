@@ -91,7 +91,7 @@ uniform float LightView[64];        // 每槽 4 个：视空间光心 xyz、世�
 uniform float LightColor[64];       // 每槽 4 个：线性颜色 rgb、强度（1 m 处辐照度）
 uniform float LightTol[16];         // 每槽 1 个：遮挡容差的绝对分量(m)，由来源折算
 uniform float LightOcclusion[16];   // 每槽 1 个：星芒的光源级遮挡策略，0 = 不做判定，1 = 在光心投影处采一次深度（S2）
-uniform float LightMinDist[16];     // 每槽 1 个：1/d² 的奇点截断 d_min(m)，逐来源取值
+uniform float LightNearRadius[16];  // 每槽 1 个：近场半径 r(m)，光源自身的球半径；1/d² 在它以内按平台取平
 uniform float LightGlow[32];        // 每槽 2 个：光晕阈值半径 Rg(m)、倍率 k；k = 0 关闭该光源的光晕
 uniform float LightGlare[16];       // 每槽 1 个：星芒（单轴拉丝）的倍率 g；g = 0 关闭该光源的星芒
 uniform float NormalWeight;         // S4 朝向响应权重：0 = 不乘法线项，1 = 完整 Lambert 项；0.5 即 wrap（0.5 + 0.5·cos）
@@ -129,7 +129,7 @@ out vec4 fragColor;
 const float NEAR_Z     = 0.05;      // 原版近平面（m）：用于剔除相机内部与背后的像素
 const float DARK_BOOST = 0.03;      // β：暗部补偿常数，越大越容易把黑色材质抬灰
 const float E_MAX      = 1024.0;    // 单光源辐照度上限：兜住异常内容，避免 inf/NaN 进入求和
-const float D_MIN_FLOOR = 0.001;    // d_min 的下限（m）：d_min 配 0 且表面点正好落在光心时不留 0/0
+const float NEAR_RADIUS_FLOOR = 0.001; // 近场半径的下限（m）：r 配 0 且表面点正好落在光心时不留 0/0
 const float SCATTER    = 2.1e-4;    // 光晕整体强度：信号弹 30 m 处中心接近饱和的标定起点（§4.3）
 const float GLOW_MAX   = 4.0;       // 光晕与星芒的逐通道上限：兜异常内容与贴脸光源
 const float GLARE_HALF = 0.6;       // 星芒饱和曲线的半值照度：表观照度等于它时臂长与亮度各取一半
@@ -602,8 +602,8 @@ void main() {
         float glareAmp = 0.0;
         bool  glareIn  = false;
         if (gg > 0.0 && zc > NEAR_Z) {
-            float dmin  = max(LightMinDist[i], D_MIN_FLOOR);
-            float lApp  = intensity / max(dot(C, C), dmin * dmin);         // 镜头处的表观照度
+            float nearRadius = max(LightNearRadius[i], NEAR_RADIUS_FLOOR);
+            float lApp  = intensity / max(dot(C, C), nearRadius * nearRadius);    // 镜头处的表观照度
             float sat   = lApp / (lApp + GLARE_HALF);
             float thRad = (GLARE_MIN_DEG + (GLARE_MAX_DEG - GLARE_MIN_DEG) * sat) * DEG_TO_RAD;
             thPx     = min(thRad * sqrt(gg) * FocalPx, OutSize.y * GLARE_MAX_FRACTION);
@@ -639,9 +639,9 @@ void main() {
                 float win = 1.0 - x2 * x2;
                 win *= win;
 
-                // 1/d² 在 d → 0 时发散：用逐来源的 d_min 截断，光源贴到表面上也不会出现无穷大
-                float dmin  = max(LightMinDist[i], D_MIN_FLOOR);
-                float dEff2 = max(d * d, dmin * dmin);
+                // 1/d² 在 d → 0 时发散：用逐来源的近场半径截断，光源贴到表面上也不会出现无穷大
+                float nearRadius = max(LightNearRadius[i], NEAR_RADIUS_FLOOR);
+                float dEff2 = max(d * d, nearRadius * nearRadius);
 
                 // 朝向响应（S4）：nw=1时按完整Lambert折减，背光面归零；nw<1时使用wrap响应。
                 // 权重 nw 把结果在"不乘法线项"与"完整 Lambert"之间插值：(1 − nw) + nw·cos，再钳到 0。
@@ -694,7 +694,7 @@ void main() {
         // 光晕项：沿视线对 1/r² 定积分。有无表面都要算——夜空里的光晕主要画在天空上。
         // 两条前置判断：b ≥ Rg 时弦长为虚数；t1 ≤ t0 时可见空气段为空。
         if (gk > 0.0 && Rg > 0.0) {
-            float b = max(sqrt(perp2), max(LightMinDist[i], D_MIN_FLOOR));   // 视线正穿光心时靠 d_min 有界
+            float b = max(sqrt(perp2), max(LightNearRadius[i], NEAR_RADIUS_FLOOR));   // 视线正穿光心时靠近场半径有界
             if (b < Rg) {
                 float h  = sqrt(Rg * Rg - b * b);
                 float t0 = max(0.0, tc - h);

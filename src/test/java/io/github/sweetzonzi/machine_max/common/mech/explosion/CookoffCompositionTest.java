@@ -12,10 +12,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>合成式：{@code D = Σn·d}、{@code S = Σn·j²}、{@code W = Σn·d·p}，
  * {@code J = √S}、{@code P = W/D}（{@code D = 0} 时 {@code P = 0}）；
- * 硬截断半径 {@code r₀·max(1, √(P/Pcut), √(D/Dcut), J/Jcut)}，{@code r₀ = 1 m}。</p>
+ * 截断半径 {@code clamp(√(D/D_REF), 1 m, 128 m)}，{@code D_REF = 1.5}，只有伤害通道参与。</p>
  *
  * <p>7.62×54R 的标定锚取单发发射药贡献 {@code (p=0, d=0.1, j=1.0)}：
  * 1500 发 → 10 m、2000 发 → 约 11.5 m、100 发 → 约 2.6 m、500 发 → 约 5.8 m。</p>
+ *
+ * <p>两个表现尺度都由同一个半径派生：粒子 {@code clamp(R/10, 0.25, 6)}；
+ * 火光 {@code R_light = 2R}、{@code T = 2R} tick、{@code d_min = max(0.75 m, R/4)}、
+ * {@code I = 20·d_min²}。</p>
  */
 class CookoffCompositionTest {
 
@@ -114,7 +118,8 @@ class CookoffCompositionTest {
         CookoffComposition composition = new CookoffComposition();
         assertTrue(composition.isEmpty());
         assertEquals(1.0, composition.maxRadius(), 0.0);
-        assertEquals(0.0f, composition.particleScale(), 0.0f);
+        // 粒子缩放的下限对空合成同样成立；调用方必须先确认 isEmpty 再构造爆炸
+        assertEquals(CookoffComposition.PARTICLE_SCALE_MIN, composition.particleScale(), 0.0f);
     }
 
     @Test
@@ -146,8 +151,8 @@ class CookoffCompositionTest {
     }
 
     @Test
-    void radiusUsesTheDamageAndImpulseRatiosExactly() {
-        // 两通道在同一标定锚上对齐：√(N·d/Dcut) = J/Jcut = √(N/15)，1500 发时都是 10
+    void radiusFollowsTheDamageContour() {
+        // 半径只由伤害给出：√(N·d/D_REF) = √(N/15)，1500 发时是 10
         assertEquals(Math.sqrt(1500.0 / 15.0),
                 compositionOf(propellant762(), 1500).maxRadius(), 1e-9);
         assertEquals(Math.sqrt(100.0 / 15.0),
@@ -156,6 +161,35 @@ class CookoffCompositionTest {
                 compositionOf(propellant762(), 500).maxRadius(), 1e-9);
         assertEquals(Math.sqrt(2000.0 / 15.0),
                 compositionOf(propellant762(), 2000).maxRadius(), 1e-9);
+    }
+
+    @Test
+    void impulseAndPenetrationDoNotChangeTheRadius() {
+        // 同样的伤害，冲量差三个数量级、穿深从 0 到 500，半径逐位相同
+        double damageOnly = compositionOf(new CookoffContribution(0.0, 15.0, 0.0), 1).maxRadius();
+        assertEquals(damageOnly, compositionOf(new CookoffContribution(0.0, 15.0, 1.0), 1).maxRadius(), 0.0);
+        assertEquals(damageOnly, compositionOf(new CookoffContribution(0.0, 15.0, 1000.0), 1).maxRadius(), 0.0);
+        assertEquals(damageOnly, compositionOf(new CookoffContribution(500.0, 15.0, 0.0), 1).maxRadius(), 0.0);
+    }
+
+    @Test
+    void impulseOnlyCompositionFallsToTheFloor() {
+        // 只推不伤：D = 0，半径落 1 m 地板，冲量仍照常进入 base_impulse
+        CookoffComposition composition = compositionOf(new CookoffContribution(0.0, 0.0, 900.0), 1);
+        assertEquals(1.0, composition.maxRadius(), 0.0);
+        assertEquals(900.0, composition.impulse(), 0.0);
+    }
+
+    @Test
+    void radiusCapsAtOneHundredTwentyEightMetres() {
+        // D = 30000 的伤害等值线是 141.4 m，按上限收敛
+        CookoffComposition composition = compositionOf(new CookoffContribution(0.0, 30000.0, 0.0), 1);
+        assertEquals(CookoffComposition.R_MAX, composition.maxRadius(), 0.0);
+        assertEquals(128.0, composition.maxRadius(), 0.0);
+        assertEquals(CookoffComposition.R_MAX,
+                composition.toExplosionParams().maxRadius(), 0.0f);
+        // 上限之内不收敛：D = 24576 恰好给出 128
+        assertEquals(128.0, compositionOf(new CookoffContribution(0.0, 24576.0, 0.0), 1).maxRadius(), 1e-9);
     }
 
     @Test
@@ -178,36 +212,73 @@ class CookoffCompositionTest {
     // ==================== particleScale ====================
 
     @Test
-    void particleScaleIsCubeRootOfLargestChannelRatio() {
-        // 伤害通道：D/Dv = 150/150 = 1
-        assertEquals(1.0f, compositionOf(new CookoffContribution(0.0, 150.0, 0.0), 1).particleScale(), 1e-6f);
-        // 冲量通道：J²/Jv² = 40²/40² = 1
-        assertEquals(1.0f, compositionOf(new CookoffContribution(0.0, 0.0, 40.0), 1).particleScale(), 1e-6f);
-        // 穿深通道：P/Pv = 100/100 = 1
-        assertEquals(1.0f, compositionOf(new CookoffContribution(100.0, 1.0, 0.0), 1).particleScale(), 1e-6f);
-    }
-
-    @Test
-    void particleScaleGrowsWithTheDominantChannel() {
-        // 伤害主导：D/Dv = 1500/150 = 10
-        assertEquals((float) Math.cbrt(10.0),
-                compositionOf(new CookoffContribution(0.0, 1500.0, 0.0), 1).particleScale(), 1e-6f);
-        // 冲量主导：J²/Jv² = 80²/40² = 4
-        assertEquals((float) Math.cbrt(4.0),
-                compositionOf(new CookoffContribution(0.0, 0.0, 80.0), 1).particleScale(), 1e-6f);
-    }
-
-    @Test
-    void particleScaleTakesTheMaximumAcrossChannels() {
-        CookoffComposition composition = new CookoffComposition();
-        composition.add(new CookoffContribution(100.0, 1.0, 0.0)); // P/Pv = 1
-        composition.add(new CookoffContribution(0.0, 0.0, 80.0));  // J²/Jv² = 4
-        assertEquals((float) Math.cbrt(4.0), composition.particleScale(), 1e-6f);
-    }
-
-    @Test
-    void calibrated762BeltHasUnitParticleScale() {
+    void particleScaleFollowsTheRadius() {
+        // 10 m 锚点 → 1.0；半径 25 m → 2.5；地板半径 → 0.25 下限
         assertEquals(1.0f, compositionOf(propellant762(), 1500).particleScale(), 1e-6f);
+        assertEquals(2.5f, compositionOf(new CookoffContribution(0.0, 937.5, 0.0), 1).particleScale(), 1e-6f);
+        assertEquals(CookoffComposition.PARTICLE_SCALE_MIN,
+                compositionOf(propellant762(), 1).particleScale(), 0.0f);
+    }
+
+    @Test
+    void particleScaleIsClampedAtBothEnds() {
+        // R = 1 m 时 R/10 = 0.1，落 0.25 下限
+        assertEquals(CookoffComposition.PARTICLE_SCALE_MIN,
+                compositionOf(propellant762(), 15).particleScale(), 0.0f);
+        // R = 60 m 起触上限
+        assertEquals(CookoffComposition.PARTICLE_SCALE_MAX,
+                compositionOf(new CookoffContribution(0.0, 5400.0, 0.0), 1).particleScale(), 0.0f);
+        assertEquals(CookoffComposition.PARTICLE_SCALE_MAX,
+                compositionOf(new CookoffContribution(0.0, 30000.0, 0.0), 1).particleScale(), 0.0f);
+    }
+
+    @Test
+    void particleScaleIgnoresImpulseAndPenetration() {
+        CookoffComposition composition = new CookoffComposition();
+        composition.add(new CookoffContribution(500.0, 15.0, 0.0));
+        composition.add(new CookoffContribution(0.0, 0.0, 900.0));
+        assertEquals((float) (composition.maxRadius() / 10.0), composition.particleScale(), 1e-6f);
+    }
+
+    // ==================== 火光 ====================
+
+    @Test
+    void lightScalesWithTheRadius() {
+        // R = 10 m：照射半径 2R、寿命 2R tick、近场半径 R/4、辐照度 20·r²
+        ExplosionLightParams light = compositionOf(propellant762(), 1500).toExplosionParams().light();
+        assertEquals(20f, light.radius(), 1e-6f);
+        assertEquals(20, light.durationTicks());
+        assertEquals(2.5f, light.nearRadius(), 1e-6f);
+        assertEquals(125f, light.intensity(), 1e-4f);
+
+        // R = 32 m：近场半径与照射半径同比放大，近场亮度仍是 20
+        ExplosionLightParams large =
+                compositionOf(new CookoffContribution(0.0, 1536.0, 0.0), 1).toExplosionParams().light();
+        assertEquals(64f, large.radius(), 1e-6f);
+        assertEquals(64, large.durationTicks());
+        assertEquals(8f, large.nearRadius(), 1e-6f);
+        assertEquals(1280f, large.intensity(), 1e-3f);
+    }
+
+    @Test
+    void lightNearRadiusFloorsAtTheDefault() {
+        // R = 1 m：2R 半径、2R tick 撞 6 tick 地板、近场半径撞 0.75 m 地板
+        ExplosionLightParams light = compositionOf(propellant762(), 1).toExplosionParams().light();
+        assertEquals(2f, light.radius(), 1e-6f);
+        assertEquals(6, light.durationTicks());
+        assertEquals(ExplosionLightParams.DEFAULT_NEAR_RADIUS_M, light.nearRadius(), 0.0f);
+        assertEquals(20f * 0.75f * 0.75f, light.intensity(), 1e-4f);
+    }
+
+    @Test
+    void lightRespectsTheContentCaps() {
+        // R = 128 m：三个上限同时咬合
+        ExplosionLightParams light = compositionOf(
+                new CookoffContribution(0.0, 30000.0, 0.0), 1).toExplosionParams().light();
+        assertEquals(ExplosionLightParams.MAX_RADIUS_M, light.radius(), 0.0f);
+        assertEquals(ExplosionLightParams.MAX_DURATION_TICKS, light.durationTicks());
+        assertEquals(32f, light.nearRadius(), 0.0f);
+        assertEquals(ExplosionLightParams.MAX_INTENSITY, light.intensity(), 0.0f);
     }
 
     // ==================== 普通爆炸参数出口 ====================
@@ -227,6 +298,9 @@ class CookoffCompositionTest {
         assertEquals(1, params.particles().size());
         assertEquals(CookoffComposition.BLAST_MEDIUM_PARTICLE, params.particles().get(0));
         assertEquals(composition.particleScale(), params.particleScale(), 0.0f);
+        // 火光与半径同源：照射半径 2R、寿命 2R tick
+        assertEquals((float) (2.0 * composition.maxRadius()), params.light().radius(), 1e-5f);
+        assertEquals((int) Math.round(2.0 * composition.maxRadius()), params.light().durationTicks());
         // 殉爆有独立伤害类型：命中箱据此在 impact_modifiers 之后再乘常量
         // HitBox.COOKOFF_IMPACT_MULTIPLIER，使内部起爆不按"外向内"的装甲折减结算
         assertEquals(MMDamageTypes.COOKOFF, params.damageType());

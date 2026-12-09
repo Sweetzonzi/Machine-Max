@@ -75,7 +75,7 @@ class ScreenSpaceLightBufferTest {
                 new Vector3f(identity * .1f, .2f, .3f), identity,
                 identity % 2 == 0 ? ScreenSpaceLight.OcclusionMode.NONE : ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH,
                 identity * .05f, .5f);
-        light.setMinDistance(.1f + identity * .1f);
+        light.setNearRadius(.1f + identity * .1f);
         light.setGlow(identity * 10, identity * .2f);
         light.setGlare(identity * .3f);
         assertEquals(ScreenSpaceLightBuffer.SubmitResult.ACCEPTED, buffer.submit(light));
@@ -83,9 +83,9 @@ class ScreenSpaceLightBufferTest {
 
     private static void assertSlotEquals(ScreenSpaceLightBuffer reference, ScreenSpaceLightBuffer actual, int slot) {
         float[][] expected = {reference.positionRadius(), reference.colorIntensity(), reference.sourceDepthTolerance(),
-                reference.occlusion(), reference.minDistance(), reference.glow(), reference.glare()};
+                reference.occlusion(), reference.nearRadius(), reference.glow(), reference.glare()};
         float[][] received = {actual.positionRadius(), actual.colorIntensity(), actual.sourceDepthTolerance(),
-                actual.occlusion(), actual.minDistance(), actual.glow(), actual.glare()};
+                actual.occlusion(), actual.nearRadius(), actual.glow(), actual.glare()};
         int[] widths = {4, 4, 1, 1, 1, 2, 1};
         for (int field = 0; field < widths.length; field++) for (int k = 0; k < widths[field]; k++) {
             assertEquals(expected[field][k], received[field][slot * widths[field] + k], "上传字段必须与排序后的光源保持配对");

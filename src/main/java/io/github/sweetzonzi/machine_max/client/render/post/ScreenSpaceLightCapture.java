@@ -262,7 +262,7 @@ final class ScreenSpaceLightCapture {
         out.add("projection_matrix", gson.toJsonTree(frame.projectionMatrix().get(new float[16])));
         out.add("LightView", gson.toJsonTree(lights.positionRadius())); out.add("LightColor", gson.toJsonTree(lights.colorIntensity()));
         out.add("LightTol", gson.toJsonTree(lights.sourceDepthTolerance())); out.add("LightOcclusion", gson.toJsonTree(lights.occlusion()));
-        out.add("LightMinDist", gson.toJsonTree(lights.minDistance())); out.add("LightGlow", gson.toJsonTree(lights.glow()));
+        out.add("LightNearRadius", gson.toJsonTree(lights.nearRadius())); out.add("LightGlow", gson.toJsonTree(lights.glow()));
         out.add("LightGlare", gson.toJsonTree(lights.glare()));
         out.addProperty("OcclusionTolRel", tolerance);
         return out;
@@ -277,7 +277,7 @@ final class ScreenSpaceLightCapture {
         glUniform1fv(glGetUniformLocation(p, "LightColor"), lights.colorIntensity());
         glUniform1fv(glGetUniformLocation(p, "LightTol"), lights.sourceDepthTolerance());
         glUniform1fv(glGetUniformLocation(p, "LightOcclusion"), lights.occlusion());
-        glUniform1fv(glGetUniformLocation(p, "LightMinDist"), lights.minDistance());
+        glUniform1fv(glGetUniformLocation(p, "LightNearRadius"), lights.nearRadius());
         glUniform1fv(glGetUniformLocation(p, "LightGlow"), lights.glow());
         glUniform1fv(glGetUniformLocation(p, "LightGlare"), lights.glare());
     }

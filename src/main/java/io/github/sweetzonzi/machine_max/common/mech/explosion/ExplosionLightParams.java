@@ -18,7 +18,7 @@ import java.util.List;
  * <p><b>它不含时间包络</b>：年龄到亮度的换算（起爆立即到峰值、结束时平滑归零）由客户端火光状态按
  * 同一个游戏时钟求值，见 {@code client/render/post/ExplosionLightState}。这里只放静态配置。</p>
  *
- * <p>三条取值边界同时写在 codec 与紧凑构造器里：codec 让内容包里的非法值在加载期带字段路径报错
+ * <p>取值边界同时写在 codec 与紧凑构造器里：codec 让内容包里的非法值在加载期带字段路径报错
  * （字段路径形如 {@code light.radius}），紧凑构造器做第二轮防呆——网络解码拿到的是对端字节，
  * 反序列化路径上抛异常只会把整包丢掉，因此那里收敛到合法区间而不抛。</p>
  *
@@ -27,7 +27,15 @@ import java.util.List;
  * @param enabled       是否产生火光；false 表示该爆炸完全不发光，其余字段仍照常同步
  * @param colorRgb      颜色，打包的 {@code 0xRRGGBB}；每个通道都在 {@code [0,255]}
  * @param radius        固定照射半径（m），{@code 0 < R <= 64}；不随波前扩张
- * @param intensity     光源在 1 m 处的辐照度（{@code [0,4096]}）；0 表示不产生光照
+ * @param nearRadius    近场半径（m），{@code 0 < r <= 64}：光源自身的球半径，{@code 1/d²} 在它以内按平台取平。
+ *                      距离小于它的像素拿到的是 {@code I / r²}，因此它决定近场过曝的范围：
+ *                      {@code r} 越大，光斑越暗、越大。殉爆的取值由截断半径推导
+ *                      （{@code r = max(0.75 m, R/4)}，见 {@link CookoffComposition#toExplosionParams}），
+ *                      只随起爆包下发、JSON 不暴露；手写 {@code light} 的普通爆炸固定取
+ *                      {@value #DEFAULT_NEAR_RADIUS_M} m
+ * @param intensity     光源在 1 m 处的辐照度（{@code [0,4096]}）；0 表示不产生光照。
+ *                      球面源在表面亮度恒为 {@code E_s} 时取 {@code E_s·r²}，
+ *                      两者配合才让不同规模的爆炸近场亮度一致
  * @param glow          空气散射光晕的倍率（非负，无上界）：同时缩放光晕的阈值半径与亮度，
  *                      {@code 0} 表示只有表面光照、没有光晕
  * @param glare         镜头拉丝的倍率（非负，无上界）：同时缩放臂根的亮度与臂长，
@@ -39,6 +47,7 @@ public record ExplosionLightParams(
         boolean enabled,
         int colorRgb,
         float radius,
+        float nearRadius,
         float intensity,
         float glow,
         float glare,
@@ -57,22 +66,40 @@ public record ExplosionLightParams(
     public static final int MIN_DURATION_TICKS = 1;
     /** 寿命上界（tick）：200 tick = 10 秒 */
     public static final int MAX_DURATION_TICKS = 200;
+    /**
+     * 缺省近场半径（m）：光源自身的球半径，{@code 1/d²} 在它以内按平台取平。
+     *
+     * <p>取 0.75 m 使爆心的过曝范围不至于缩成一个点；真正的"爆心很亮"来自
+     * {@code intensity}，不是来自把 {@code r} 调小。JSON 不读 {@code near_radius}
+     * （见 {@link #MAP_CODEC}），因此手写 {@code light} 的普通爆炸总是取这个值。</p>
+     */
+    public static final float DEFAULT_NEAR_RADIUS_M = 0.75f;
 
     /**
-     * 缺省火光：半径 8 m、辐照度 166、光晕倍率 1、拉丝倍率 1、寿命 6 tick 的橙黄色闪光。
+     * 缺省火光：半径 8 m、近场半径 0.75 m、辐照度 166、光晕倍率 1、拉丝倍率 1、寿命 6 tick 的橙黄色闪光。
      *
      * <p>166 来自“半径 8 m、参考距离 4 m 处把 0.10 的灰板抬到 0.45”这个锚点（物理化设计 §4.2），
      * 是首轮标定起点，不是实测结论；内容包未写 {@code light}、或只写部分字段时逐字段回落到这里。</p>
      */
     public static final ExplosionLightParams DEFAULT =
-            new ExplosionLightParams(true, 0xFFB464, 8f, 166f, 1f, 1f, 6);
+            new ExplosionLightParams(true, 0xFFB464, 8f, DEFAULT_NEAR_RADIUS_M, 166f, 1f, 1f, 6);
 
     /** 颜色字段：恰好三个 {@code [0,255]} 整数，分别对应红、绿、蓝。 */
     private static final Codec<Integer> PACKED_COLOR_CODEC =
             Codec.intRange(0, 255).listOf(3, 3)
                     .xmap(ExplosionLightParams::packColor, ExplosionLightParams::unpackColor);
 
-    /** JSON MapCodec，供内容包加载；字段名与 {@link #CODEC} 暴露的 JSON 一致。 */
+    /**
+     * JSON MapCodec，供内容包加载；字段名与 {@link #CODEC} 暴露的 JSON 一致。
+     *
+     * <p><b>JSON 不暴露 {@code near_radius}</b>：它是殉爆从截断半径推导出的值
+     * （{@code r = max(0.75 m, R/4)}，见 {@link CookoffComposition#toExplosionParams}），
+     * 只随起爆包走 {@link #STREAM_CODEC}。它不是内容作者的观感旋钮——手写 {@code light}
+     * 的普通爆炸不需要调"光源自身的半径"，因此内容包里写这个键不会被读取，
+     * 解码后仍是 {@link #DEFAULT_NEAR_RADIUS_M} m。
+     * 与本类型已有的不对称字段 {@code damage_type}（只走 JSON、不上网络）方向相反、理由相同：
+     * 一端独有的量不占另一端的契约。</p>
+     */
     public static final MapCodec<ExplosionLightParams> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             Codec.BOOL.optionalFieldOf("enabled", DEFAULT.enabled())
                     .forGetter(ExplosionLightParams::enabled),
@@ -89,7 +116,9 @@ public record ExplosionLightParams(
             Codec.INT.validate(ExplosionLightParams::validateDuration)
                     .optionalFieldOf("duration_ticks", DEFAULT.durationTicks())
                     .forGetter(ExplosionLightParams::durationTicks)
-    ).apply(instance, ExplosionLightParams::new));
+    ).apply(instance, (enabled, colorRgb, radius, intensity, glow, glare, durationTicks) ->
+            new ExplosionLightParams(enabled, colorRgb, radius, DEFAULT_NEAR_RADIUS_M,
+                    intensity, glow, glare, durationTicks)));
 
     /** JSON Codec（由 {@link #MAP_CODEC} 派生）。 */
     public static final Codec<ExplosionLightParams> CODEC = MAP_CODEC.codec();
@@ -110,6 +139,7 @@ public record ExplosionLightParams(
                             buf.readFloat(),
                             buf.readFloat(),
                             buf.readFloat(),
+                            buf.readFloat(),
                             buf.readVarInt());
                 }
 
@@ -118,6 +148,7 @@ public record ExplosionLightParams(
                     buf.writeBoolean(p.enabled());
                     buf.writeInt(p.colorRgb());
                     buf.writeFloat(p.radius());
+                    buf.writeFloat(p.nearRadius());
                     buf.writeFloat(p.intensity());
                     buf.writeFloat(p.glow());
                     buf.writeFloat(p.glare());
@@ -126,7 +157,7 @@ public record ExplosionLightParams(
             };
 
     /**
-     * 紧凑构造器：把三个数值字段收敛到合法区间，并归一化打包颜色。
+     * 紧凑构造器：把数值字段收敛到合法区间，并归一化打包颜色。
      *
      * <p>NaN 与 Infinity 不在这里“修好”：半径非有限时 {@code Math.min/max} 会原样保留 NaN，
      * 交给运行时提交器按非法数据统计与限频报告，而不是悄悄换成一个看似正常的半径。</p>
@@ -134,6 +165,7 @@ public record ExplosionLightParams(
     public ExplosionLightParams {
         colorRgb = packColor(unpackColor(colorRgb));
         radius = Math.min(Math.max(radius, 0f), MAX_RADIUS_M);
+        nearRadius = Math.min(Math.max(nearRadius, 0f), MAX_RADIUS_M);
         intensity = Math.min(Math.max(intensity, 0f), MAX_INTENSITY);
         glow = Math.max(glow, 0f);
         glare = Math.max(glare, 0f);

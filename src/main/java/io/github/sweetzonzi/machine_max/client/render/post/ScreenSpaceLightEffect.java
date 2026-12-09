@@ -45,7 +45,7 @@ public class ScreenSpaceLightEffect {
 
     // ===== 数值策略常量（改这些不需要重编着色器）=====
 
-    /** 槽位数：与链 JSON 的 {@code LightView[64]} / {@code LightColor[64]} / {@code LightTol[16]} / {@code LightOcclusion[16]} / {@code LightMinDist[16]} / {@code LightGlow[32]} / {@code LightGlare[16]} 对齐 */
+    /** 槽位数：与链 JSON 的 {@code LightView[64]} / {@code LightColor[64]} / {@code LightTol[16]} / {@code LightOcclusion[16]} / {@code LightNearRadius[16]} / {@code LightGlow[32]} / {@code LightGlare[16]} 对齐 */
     private static final int CAPACITY = 16;
 
     /**
@@ -107,7 +107,7 @@ public class ScreenSpaceLightEffect {
     @Nullable
     private Uniform lightOcclusionUniform;
     @Nullable
-    private Uniform lightMinDistUniform;
+    private Uniform lightNearRadiusUniform;
     @Nullable
     private Uniform lightGlowUniform;
     @Nullable
@@ -169,7 +169,7 @@ public class ScreenSpaceLightEffect {
         if (!ensureLoaded()) return;
         if (lightViewUniform == null || lightColorUniform == null
                 || lightTolUniform == null || lightOcclusionUniform == null
-                || lightMinDistUniform == null || lightGlowUniform == null
+                || lightNearRadiusUniform == null || lightGlowUniform == null
                 || lightGlareUniform == null) {
             return;
         }
@@ -197,7 +197,7 @@ public class ScreenSpaceLightEffect {
         lightColorUniform.set(buffer.colorIntensity());
         lightTolUniform.set(buffer.sourceDepthTolerance());
         lightOcclusionUniform.set(buffer.occlusion());
-        lightMinDistUniform.set(buffer.minDistance());
+        lightNearRadiusUniform.set(buffer.nearRadius());
         lightGlowUniform.set(buffer.glow());
         lightGlareUniform.set(buffer.glare());
 
@@ -311,7 +311,7 @@ public class ScreenSpaceLightEffect {
         lightColorUniform = null;
         lightTolUniform = null;
         lightOcclusionUniform = null;
-        lightMinDistUniform = null;
+        lightNearRadiusUniform = null;
         lightGlowUniform = null;
         lightGlareUniform = null;
         for (PostPass pass : ((PostChainAccessor) newChain).machineMax$getPasses()) {
@@ -320,16 +320,16 @@ public class ScreenSpaceLightEffect {
             lightColorUniform = pass.getEffect().getUniform("LightColor");
             lightTolUniform = pass.getEffect().getUniform("LightTol");
             lightOcclusionUniform = pass.getEffect().getUniform("LightOcclusion");
-            lightMinDistUniform = pass.getEffect().getUniform("LightMinDist");
+            lightNearRadiusUniform = pass.getEffect().getUniform("LightNearRadius");
             lightGlowUniform = pass.getEffect().getUniform("LightGlow");
             lightGlareUniform = pass.getEffect().getUniform("LightGlare");
         }
         if (lightViewUniform == null || lightColorUniform == null
                 || lightTolUniform == null || lightOcclusionUniform == null
-                || lightMinDistUniform == null || lightGlowUniform == null
+                || lightNearRadiusUniform == null || lightGlowUniform == null
                 || lightGlareUniform == null) {
             MachineMax.LOGGER.error(
-                    "屏幕空间光照：pass {} 未声明数组 uniform LightView/LightColor/LightTol/LightOcclusion/LightMinDist/LightGlow/LightGlare，光照不会生效",
+                    "屏幕空间光照：pass {} 未声明数组 uniform LightView/LightColor/LightTol/LightOcclusion/LightNearRadius/LightGlow/LightGlare，光照不会生效",
                     PASS_NAME);
         }
     }
@@ -344,7 +344,7 @@ public class ScreenSpaceLightEffect {
     private void verifyArrayCounts() {
         if (lightViewUniform == null || lightColorUniform == null
                 || lightTolUniform == null || lightOcclusionUniform == null
-                || lightMinDistUniform == null || lightGlowUniform == null
+                || lightNearRadiusUniform == null || lightGlowUniform == null
                 || lightGlareUniform == null) {
             return;
         }
@@ -352,33 +352,33 @@ public class ScreenSpaceLightEffect {
         int colorCount = lightColorUniform.getCount();
         int tolCount = lightTolUniform.getCount();
         int occlusionCount = lightOcclusionUniform.getCount();
-        int minDistCount = lightMinDistUniform.getCount();
+        int nearRadiusCount = lightNearRadiusUniform.getCount();
         int glowCount = lightGlowUniform.getCount();
         int glareCount = lightGlareUniform.getCount();
         if (viewCount == buffer.positionRadius().length
                 && colorCount == buffer.colorIntensity().length
                 && tolCount == buffer.sourceDepthTolerance().length
                 && occlusionCount == buffer.occlusion().length
-                && minDistCount == buffer.minDistance().length
+                && nearRadiusCount == buffer.nearRadius().length
                 && glowCount == buffer.glow().length
                 && glareCount == buffer.glare().length) {
             return;
         }
         MachineMax.LOGGER.error(
                 "屏幕空间光照：数组 uniform 的 count 与 Java 数组长度不一致"
-                        + "（LightView {}/{}、LightColor {}/{}、LightTol {}/{}、LightOcclusion {}/{}、LightMinDist {}/{}、LightGlow {}/{}、LightGlare {}/{}），光照不会生效",
+                        + "（LightView {}/{}、LightColor {}/{}、LightTol {}/{}、LightOcclusion {}/{}、LightNearRadius {}/{}、LightGlow {}/{}、LightGlare {}/{}），光照不会生效",
                 viewCount, buffer.positionRadius().length,
                 colorCount, buffer.colorIntensity().length,
                 tolCount, buffer.sourceDepthTolerance().length,
                 occlusionCount, buffer.occlusion().length,
-                minDistCount, buffer.minDistance().length,
+                nearRadiusCount, buffer.nearRadius().length,
                 glowCount, buffer.glow().length,
                 glareCount, buffer.glare().length);
         lightViewUniform = null;
         lightColorUniform = null;
         lightTolUniform = null;
         lightOcclusionUniform = null;
-        lightMinDistUniform = null;
+        lightNearRadiusUniform = null;
         lightGlowUniform = null;
         lightGlareUniform = null;
     }
@@ -442,7 +442,7 @@ public class ScreenSpaceLightEffect {
         lightColorUniform = null;
         lightTolUniform = null;
         lightOcclusionUniform = null;
-        lightMinDistUniform = null;
+        lightNearRadiusUniform = null;
         lightGlowUniform = null;
         lightGlareUniform = null;
         worldDepth = null;
