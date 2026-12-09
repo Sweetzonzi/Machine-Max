@@ -2587,6 +2587,9 @@
 					"name": "ysmGlowLeftFrontHeadLight",
 					"parent": "FrontHeadlights",
 					"pivot": [13, 15, -32],
+					"locators": {
+						"left_main_light": [13, 15, -32.9]
+					},
 					"cubes": [
 						{
 							"origin": [10, 12, -33],
@@ -2607,6 +2610,9 @@
 					"name": "ysmGlowRightFrontHeadLight",
 					"parent": "FrontHeadlights",
 					"pivot": [-13, 15, -32],
+					"locators": {
+						"right_main_light": [-13, 15, -32.9]
+					},
 					"cubes": [
 						{
 							"origin": [-16, 12, -33],
@@ -2665,6 +2671,9 @@
 					"name": "ysmGlowLeftFogLight",
 					"parent": "FrontHeadlights",
 					"pivot": [6.5, 8.75, -34],
+					"locators": {
+						"left_fog_light": [6.5, 8.75, -34.9]
+					},
 					"cubes": [
 						{
 							"origin": [5, 7.25, -35],
@@ -2684,6 +2693,9 @@
 					"name": "ysmGlowRightFogLight",
 					"parent": "FrontHeadlights",
 					"pivot": [-6.5, 8.75, -34],
+					"locators": {
+						"right_fog_light": [-6.5, 8.75, -34.9]
+					},
 					"cubes": [
 						{
 							"origin": [-8, 7.25, -35],

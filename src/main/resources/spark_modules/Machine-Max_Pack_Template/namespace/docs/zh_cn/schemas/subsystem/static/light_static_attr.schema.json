@@ -68,6 +68,13 @@
       "default": 24,
       "description": "beam 的完整外锥角，单位为度；内锥角固定为外角的 0.8 倍。point 忽略该字段。"
     },
+    "near_radius": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 64,
+      "default": 0.5,
+      "description": "近场半径，单位米，取值 0-64。距离小于它的像素按 I / near_radius² 取平，不再随距离继续变亮；它同时是屏幕空间遮挡在灯心一端的排除长度。应取灯罩的外接半径（车灯通常 0.1-0.2）：给大了会把灯罩周围的引擎盖、侧板一起划进免遮挡区，它们于是被自己的灯照亮；给小了灯壳自己会挡住这盏灯。"
+    },
     "glow": {
       "type": "number",
       "minimum": 0,
@@ -130,6 +137,7 @@
       "color": [255, 245, 210],
       "intensity": 60,
       "beam_angle": 24,
+      "near_radius": 0.2,
       "glow": 1.0,
       "glare": 1.0
     }

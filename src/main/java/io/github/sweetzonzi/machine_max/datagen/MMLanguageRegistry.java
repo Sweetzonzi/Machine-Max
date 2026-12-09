@@ -1865,8 +1865,8 @@ public enum MMLanguageRegistry {
             en_us, "Surface Orientation Weight"
     )),
     CONFIGURATION_SCREEN_SPACE_LIGHT_NORMAL_WEIGHT_TOOLTIP("machine_max.configuration.screen_space_light_normal_weight.tooltip", ImmutableMap.of(
-            zh_cn, "屏幕空间光照对表面朝向（朗伯余弦）的响应权重，系数为 (1-w)+w·cos 并截到 0。0 表示没有法线项，同一距离的地板与墙壁受光相同；1 表示只用朗伯项，背向光源的表面完全变暗；0.5 是常见的包裹光照。默认值：0.5。范围：0.0 ~ 1.0",
-            en_us, "Surface orientation (Lambert cos) weight for every screen-space light; the coefficient is (1 - w) + w*cos clamped to 0. 0 drops the normal term, so a floor and a wall at the same distance receive the same light; 1 keeps full Lambert, so surfaces facing away stay dark; 0.5 is standard wrap lighting. Default: 0.5. Range: 0.0 ~ 1.0"
+            zh_cn, "屏幕空间光照对表面朝向（朗伯余弦）的响应权重，系数为 (1-w)+w·cos 并截到 0。0 表示没有法线项，同一距离的地板与墙壁受光相同；1 表示只用朗伯项，背向光源的表面完全变暗；0.5 是常见的包裹光照。默认值：0.7。范围：0.0 ~ 1.0",
+            en_us, "Surface orientation (Lambert cos) weight for every screen-space light; the coefficient is (1 - w) + w*cos clamped to 0. 0 drops the normal term, so a floor and a wall at the same distance receive the same light; 1 keeps full Lambert, so surfaces facing away stay dark; 0.5 is standard wrap lighting. Default: 0.7. Range: 0.0 ~ 1.0"
     )),
     CONFIGURATION_DAMAGE_LAYER("machine_max.configuration.damage_layer", ImmutableMap.of(
             zh_cn, "座位图耐久着色",

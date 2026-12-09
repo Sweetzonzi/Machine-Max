@@ -276,12 +276,14 @@
             "locator": "right_tail_light"
           },
           "subsystem.machine_max.left_fog_lamp": {
-            "type": "machine_max:basic", //无功能子系统, 仅用于表示是否被摧毁
-            "definition": "machine_max:default_glass"
+            "type": "machine_max:light",
+            "definition": "machine_max:white_point_light",
+            "locator": "left_fog_light"
           },
           "subsystem.machine_max.right_fog_lamp": {
-            "type": "machine_max:basic", //无功能子系统, 仅用于表示是否被摧毁
-            "definition": "machine_max:default_glass"
+            "type": "machine_max:light",
+            "definition": "machine_max:white_point_light",
+            "locator": "right_fog_light"
           },
           "subsystem.machine_max.left_front_door_driver": {
             "type": "machine_max:joint_driver", //车体动画集里的开合片段给出目标角，驱动器按铰链关节执行

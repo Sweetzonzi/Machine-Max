@@ -3852,6 +3852,9 @@
 					"name": "ysmGlowLeftFogLight",
 					"parent": "FrontFogLight",
 					"pivot": [14.1433, 9.84288, -31.25793],
+					"locators": {
+						"left_fog_light": [14.1433, 9.84288, -32.16]
+					},
 					"cubes": [
 						{
 							"origin": [12.1849, 8.98608, -32.23713],
@@ -3871,6 +3874,9 @@
 					"name": "ysmGlowRightFogLight",
 					"parent": "FrontFogLight",
 					"pivot": [-14.2535, 9.84288, -31.25793],
+					"locators": {
+						"right_fog_light": [-14.2535, 9.84288, -32.16]
+					},
 					"cubes": [
 						{
 							"origin": [-16.2119, 8.98608, -32.23713],

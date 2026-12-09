@@ -23,6 +23,9 @@ import java.util.List;
  *   <li>{@code beam_angle}：{@code beam} 的完整外锥角（度，{@code [0, 179]}）；内锥角固定为外角的 0.8 倍。</li>
  *   <li>{@code glow} / {@code glare}：空气散射光晕与镜头星芒的逐灯倍率，{@code >= 0}，缺省 1；
  *       {@code 0} 关闭对应的加法项，不影响表面光。</li>
+ *   <li>{@code near_radius}：近场半径（米，{@code [0, 64]}），缺省 0.5。距离小于它的像素拿到的是
+ *       {@code I / r²} 而不是继续升高的 {@code I / d²}，也就是"灯的自身尺寸"这一段按平台取平。它同时是
+ *       屏幕空间遮挡在光心一端的排除长度，因此贴灯的灯罩、车体不会被自己的光算成受光面。</li>
  * </ul>
  *
  * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §9。</p>
@@ -36,6 +39,17 @@ public class LightingSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public final float beamAngle;
     public final float glow;
     public final float glare;
+    public final float nearRadius;
+
+    /**
+     * {@code near_radius} 的缺省值（米）：光源自身的球半径。
+     *
+     * <p>0.5 m 是"光心会贴到表面上"的通用值（投射物曳光、枪口火光都取它）。车灯应显式写灯罩的外接半径
+     * （通常 0.1–0.2 m）：给大了，灯罩周围半米内的引擎盖与侧板会一并被划进 S3 的免遮挡区，于是被
+     * 自己的灯按 {@code I / d²} 打成亮面；给小了，透镜与灯壳自己写在深度里的那层会挡在受光点到光心的
+     * 线段上，整盏灯被判死。</p>
+     */
+    public static final float DEFAULT_NEAR_RADIUS = 0.5f;
 
     public static final Codec<Color> COLOR_CODEC = Codec.INT.listOf().xmap(
             values -> {
@@ -56,6 +70,7 @@ public class LightingSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             Codec.FLOAT.optionalFieldOf("beam_angle", 24f).forGetter(LightingSubsystemStaticAttr::getBeamAngle),
             Codec.FLOAT.optionalFieldOf("glow", 1f).forGetter(LightingSubsystemStaticAttr::getGlow),
             Codec.FLOAT.optionalFieldOf("glare", 1f).forGetter(LightingSubsystemStaticAttr::getGlare),
+            Codec.FLOAT.optionalFieldOf("near_radius", DEFAULT_NEAR_RADIUS).forGetter(LightingSubsystemStaticAttr::getNearRadius),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr)
     ).apply(instance, LightingSubsystemStaticAttr::new));
 
@@ -68,6 +83,7 @@ public class LightingSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             float beamAngle,
             float glow,
             float glare,
+            float nearRadius,
             BasicSoundAttr sounds
     ) {
         super(basicAttr, sounds);
@@ -78,6 +94,7 @@ public class LightingSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         this.beamAngle = Math.clamp(beamAngle, 0f, 179f);
         this.glow = Math.max(0f, glow);
         this.glare = Math.max(0f, glare);
+        this.nearRadius = Math.clamp(nearRadius, 0f, 64f);
     }
 
     @Override

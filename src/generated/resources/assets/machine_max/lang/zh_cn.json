@@ -532,7 +532,7 @@
   "machine_max.configuration.screen_space_light_intensity": "屏幕空间光照强度",
   "machine_max.configuration.screen_space_light_intensity.tooltip": "屏幕空间光照的全局强度倍率，在每一类光照自己的倍率之上再乘一次。默认值：1.0。范围：0.0 ~ 2.0",
   "machine_max.configuration.screen_space_light_normal_weight": "表面朝向权重",
-  "machine_max.configuration.screen_space_light_normal_weight.tooltip": "屏幕空间光照对表面朝向（朗伯余弦）的响应权重，系数为 (1-w)+w·cos 并截到 0。0 表示没有法线项，同一距离的地板与墙壁受光相同；1 表示只用朗伯项，背向光源的表面完全变暗；0.5 是常见的包裹光照。默认值：0.5。范围：0.0 ~ 1.0",
+  "machine_max.configuration.screen_space_light_normal_weight.tooltip": "屏幕空间光照对表面朝向（朗伯余弦）的响应权重，系数为 (1-w)+w·cos 并截到 0。0 表示没有法线项，同一距离的地板与墙壁受光相同；1 表示只用朗伯项，背向光源的表面完全变暗；0.5 是常见的包裹光照。默认值：0.7。范围：0.0 ~ 1.0",
   "machine_max.configuration.screen_space_light_shadow_range": "屏幕空间光照遮挡范围（米）",
   "machine_max.configuration.screen_space_light_shadow_range.tooltip": "仅对距离光源小于此值的表面计算遮挡，范围内检查到光源的完整路径。最后25%的距离平滑减弱阴影，范围外跳过遮挡查询。0关闭此遮挡，光照仍正常计算。默认8米，可设16米以覆盖更大范围。范围：0～64米。",
   "machine_max.configuration.section.machine.max.client.toml": "客户端配置",

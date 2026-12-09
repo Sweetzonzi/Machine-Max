@@ -205,8 +205,8 @@ public class MMClientConfig {
                         + "1 = full Lambert term: only surfaces facing the light receive it.\n"
                         + "0.5 is standard wrap lighting; 0.7 keeps more of the shading contrast and still lifts\n"
                         + "grazing surfaces such as grass quads, which full Lambert leaves black under a high light.\n"
-                        + "Range: 0.0 ~ 1.0. Default: 0.5")
-                .defineInRange("screen_space_light_normal_weight", 0.5, 0.0, 1.0);
+                        + "Range: 0.0 ~ 1.0. Default: 0.7")
+                .defineInRange("screen_space_light_normal_weight", 0.7, 0.0, 1.0);
 
         SCREEN_SPACE_LIGHT_SHADOW_RANGE = builder
                 .comment("Maximum surface-to-light distance in meters for screen-space shadow queries.\n"
@@ -701,10 +701,10 @@ public class MMClientConfig {
      *
      * <p>0 表示完全不乘法线项（地面与竖直墙面等量受光），1 表示完整 Lambert 项。中间的权重按
      * {@code (1 − w) + w·cos} 插值后钳到0：掠射面响应为 {@code 1 − w}。
-     * 权重为1时背光面归零，低于1时允许部分背光响应。缺省0.5为wrap lighting，掠射面响应为一半。
+     * 权重为1时背光面归零，低于1时允许部分背光响应。缺省0.7；常见 wrap lighting 权重0.5时掠射面响应为一半。
      * 调这一项不要动各弹种的辐照度。</p>
      *
-     * @return [0, 1] 范围内的权重，缺省 0.5
+     * @return [0, 1] 范围内的权重，缺省 0.7
      */
     public static float getScreenSpaceLightNormalWeight() {
         return SCREEN_SPACE_LIGHT_NORMAL_WEIGHT.get().floatValue();
