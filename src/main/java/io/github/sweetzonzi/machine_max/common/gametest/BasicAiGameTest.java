@@ -32,6 +32,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -58,6 +61,10 @@ import java.util.Optional;
  * <p>
  * 目标关系用例用 {@code machine_max_test:} 命名空间的探针型号：通用探针每 tick 可重扫，换队探针把
  * 重扫间隔拉到 200 tick 并带点射节奏；计分板队伍使用用例专名，退出时连同模拟实体一起还原。
+ * <p>
+ * 两条夹具纪律：所有造实体都发生在 {@code try} 之内，收尾统一用 {@link #discard(Entity)}——本批次的
+ * 用例共用同一块世界坐标，任何一次提前抛异常留下的活物都会成为后续用例的候选目标；要让活物隐身必须走
+ * {@link #makeInvisible(LivingEntity)}，{@code Entity#setInvisible} 会被原版下一个 tick 按药水效果重写。
  */
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -87,6 +94,8 @@ public final class BasicAiGameTest {
     /** 目标关系用例专用的计分板队伍名，避免与真实内容或其它用例互相影响。 */
     private static final String BLUE_TEAM = "mm_ai_test_blue";
     private static final String RED_TEAM = "mm_ai_test_red";
+    /** 隐身用例给药水效果的时长（tick）：用例只活几 tick，取一分钟免得中途过期。 */
+    private static final int INVISIBILITY_TICKS = 20 * 60;
 
     /**
      * 用例由框架调用静态入口，无需构造测试类。
@@ -103,9 +112,11 @@ public final class BasicAiGameTest {
     public static void selectsNearestPlayerHoldsTargetAndReleasesLostTarget(GameTestHelper helper) {
         Fixture fixture = createFixture(helper);
         Vec3 origin = position(fixture.host());
-        Player nearest = addPlayer(helper, GameType.SURVIVAL, origin.add(4, 0, 0));
-        Player farther = addPlayer(helper, GameType.SURVIVAL, origin.add(9, 0, 0));
+        Player nearest = null;
+        Player farther = null;
         try {
+            nearest = addPlayer(helper, GameType.SURVIVAL, origin.add(4, 0, 0));
+            farther = addPlayer(helper, GameType.SURVIVAL, origin.add(9, 0, 0));
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), nearest, true,
                     "首轮扫描应选择最近的合格玩家");
@@ -118,13 +129,13 @@ public final class BasicAiGameTest {
             assertAim(helper, fixture.weapon(), fixture.ai(), nearest, true,
                     "当前目标仍有效时，不因出现更近候选而切换");
 
-            nearest.discard();
+            discard(nearest);
             helper.assertTrue(!EntityTarget.of(nearest).isLockable(), "移除的实体不可继续锁定");
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), farther, true,
                     "当前目标失效后应立即选择新的最近目标");
 
-            farther.discard();
+            discard(farther);
             fixture.ai().onTick();
             helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai())
                             == EmptySignal.INSTANCE,
@@ -133,8 +144,8 @@ public final class BasicAiGameTest {
                     "清理 AI 的控制输入时不得覆盖座位发送者的槽位");
             helper.succeed();
         } finally {
-            nearest.discard();
-            farther.discard();
+            discard(nearest);
+            discard(farther);
             fixture.vehicle().onRemoveFromLevel();
         }
     }
@@ -148,14 +159,15 @@ public final class BasicAiGameTest {
     public static void ignoresPlayersBeyondScanRange(GameTestHelper helper) {
         Fixture fixture = createFixture(helper);
         Vec3 origin = position(fixture.host());
-        Player outside = addPlayer(helper, GameType.SURVIVAL, origin.add(40, 0, 0));
+        Player outside = null;
         try {
+            outside = addPlayer(helper, GameType.SURVIVAL, origin.add(40, 0, 0));
             fixture.ai().onTick();
             helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai()) == null,
                     "扫描距离以外的玩家不能成为目标，也不得触发开火");
             helper.succeed();
         } finally {
-            outside.discard();
+            discard(outside);
             fixture.vehicle().onRemoveFromLevel();
         }
     }
@@ -169,16 +181,18 @@ public final class BasicAiGameTest {
     public static void ignoresCreativeAndSpectatorPlayers(GameTestHelper helper) {
         Fixture fixture = createFixture(helper);
         Vec3 origin = position(fixture.host());
-        Player creative = addPlayer(helper, GameType.CREATIVE, origin.add(3, 0, 0));
-        Player spectator = addPlayer(helper, GameType.SPECTATOR, origin.add(4, 0, 0));
+        Player creative = null;
+        Player spectator = null;
         try {
+            creative = addPlayer(helper, GameType.CREATIVE, origin.add(3, 0, 0));
+            spectator = addPlayer(helper, GameType.SPECTATOR, origin.add(4, 0, 0));
             fixture.ai().onTick();
             helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai()) == null,
                     "创造与旁观者玩家都不是首版敌对目标，也不得输出开火请求");
             helper.succeed();
         } finally {
-            creative.discard();
-            spectator.discard();
+            discard(creative);
+            discard(spectator);
             fixture.vehicle().onRemoveFromLevel();
         }
     }
@@ -193,9 +207,10 @@ public final class BasicAiGameTest {
     public static void creativePlayersCanBeEnabledAsTargetsForTesting(GameTestHelper helper) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         Fixture fixture = createFixture(helper);
         Vec3 origin = position(fixture.host());
-        Player creative = addPlayer(helper, GameType.CREATIVE, origin.add(3, 0, 0));
+        Player creative = null;
         boolean previous = BasicAiSubsystem.areCreativePlayersHostile();
         try {
+            creative = addPlayer(helper, GameType.CREATIVE, origin.add(3, 0, 0));
             helper.getLevel().getServer().getCommands().performPrefixedCommand(
                     helper.getLevel().getServer().createCommandSourceStack().withLevel(helper.getLevel()),
                     "mm ai hostile creative_players true");
@@ -217,7 +232,7 @@ public final class BasicAiGameTest {
             helper.succeed();
         } finally {
             BasicAiSubsystem.setCreativePlayersHostile(previous);
-            creative.discard();
+            discard(creative);
             fixture.vehicle().onRemoveFromLevel();
         }
     }
@@ -231,11 +246,12 @@ public final class BasicAiGameTest {
     public static void blockOcclusionPreventsTargetAcquisition(GameTestHelper helper) {
         Fixture fixture = createFixture(helper);
         Vec3 origin = position(fixture.host());
-        Player player = addPlayer(helper, GameType.SURVIVAL, origin.add(8, 0, 0));
+        Player player = null;
         BlockPos obstruction = BlockPos.containing(origin.x + 4, origin.y, origin.z);
         BlockState previous = helper.getLevel().getBlockState(obstruction);
         helper.getLevel().setBlockAndUpdate(obstruction, Blocks.STONE.defaultBlockState());
         try {
+            player = addPlayer(helper, GameType.SURVIVAL, origin.add(8, 0, 0));
             fixture.ai().onTick();
             helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai()) == null,
                     "实体与扫描点之间有方块时不可发现");
@@ -243,7 +259,7 @@ public final class BasicAiGameTest {
         } finally {
             // 同一批次的其它用例共用这个世界坐标，遮挡方块必须还原，否则会挡住它们 +X 方向的视线。
             helper.getLevel().setBlockAndUpdate(obstruction, previous);
-            player.discard();
+            discard(player);
             fixture.vehicle().onRemoveFromLevel();
         }
     }
@@ -262,14 +278,15 @@ public final class BasicAiGameTest {
             helper.getLevel().setBlockAndUpdate(
                     BlockPos.containing(origin.x + dx, origin.y, origin.z), Blocks.AIR.defaultBlockState());
         }
-        LivingEntity husk = addMob(helper, EntityType.HUSK, origin.add(5, 0, 0));
+        LivingEntity husk = null;
         try {
+            husk = addMob(helper, EntityType.HUSK, origin.add(5, 0, 0));
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), husk, true,
                     "可见的活物应成为目标并持续请求开火");
             helper.succeed();
         } finally {
-            husk.discard();
+            discard(husk);
             fixture.vehicle().onRemoveFromLevel();
         }
     }
@@ -308,8 +325,8 @@ public final class BasicAiGameTest {
                     "应跳过自身代理和未绑定代理，并锁定另一辆有效载具");
             helper.succeed();
         } finally {
-            ownActor.discard();
-            unboundActor.discard();
+            discard(ownActor);
+            discard(unboundActor);
             ObjectManager.removeVehicle(targetVehicle, false);
             fixture.vehicle().onRemoveFromLevel();
         }
@@ -324,15 +341,16 @@ public final class BasicAiGameTest {
     public static void ignoresInvisibleLivingEntities(GameTestHelper helper) {
         Fixture fixture = createFixture(helper);
         Vec3 origin = position(fixture.host());
-        LivingEntity husk = addMob(helper, EntityType.HUSK, origin.add(5, 0, 0));
-        husk.setInvisible(true);
+        LivingEntity husk = null;
         try {
+            husk = addMob(helper, EntityType.HUSK, origin.add(5, 0, 0));
+            makeInvisible(husk);
             fixture.ai().onTick();
             helper.assertTrue(delivered(fixture.weapon(), CONTROL_CHANNEL, fixture.ai()) == null,
                     "隐身活物不可成为目标，也不得请求开火");
             helper.succeed();
         } finally {
-            husk.discard();
+            discard(husk);
             fixture.vehicle().onRemoveFromLevel();
         }
     }
@@ -359,10 +377,11 @@ public final class BasicAiGameTest {
             helper.getLevel().setBlockAndUpdate(
                     BlockPos.containing(origin.x + dx, origin.y, origin.z), Blocks.AIR.defaultBlockState());
         }
-        Mob cow = addMob(helper, EntityType.COW, origin.add(5, 0, 0));
-        // 关掉 AI 让目标停在原地：本用例只验证节奏，视线与距离必须整段保持成立。
-        cow.setNoAi(true);
+        Mob cow = null;
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(5, 0, 0));
+            // 关掉 AI 让目标停在原地：本用例只验证节奏，视线与距离必须整段保持成立。
+            cow.setNoAi(true);
             for (int tick = 0; tick < burstTicks + pauseTicks; tick++) {
                 fixture.ai().onTick();
                 boolean expectedFiring = tick < burstTicks;
@@ -374,7 +393,7 @@ public final class BasicAiGameTest {
                     "一轮连打与停火走完后应从第一轮连打重新起手");
             helper.succeed();
         } finally {
-            cow.discard();
+            discard(cow);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -403,11 +422,12 @@ public final class BasicAiGameTest {
         Vec3 origin = position(fixture.host());
         // 目标悬在两个距离之间：扫描得到，但还没进交战门。
         double trackDistance = (engageRange + scanRange) / 2.0;
-        Mob cow = addMob(helper, EntityType.COW, origin.add(0, trackDistance, 0));
-        // 关掉 AI 并去掉重力，让目标停在空中：本用例只验证距离门，视线与距离必须整段保持成立。
-        cow.setNoAi(true);
-        cow.setNoGravity(true);
+        Mob cow = null;
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(0, trackDistance, 0));
+            // 关掉 AI 并去掉重力，让目标停在空中：本用例只验证距离门，视线与距离必须整段保持成立。
+            cow.setNoAi(true);
+            cow.setNoGravity(true);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), cow, false,
                     "交战门外的目标应继续跟瞄，但不得请求开火");
@@ -417,7 +437,7 @@ public final class BasicAiGameTest {
                     "目标进入交战门后应开始请求开火");
             helper.succeed();
         } finally {
-            cow.discard();
+            discard(cow);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -431,14 +451,16 @@ public final class BasicAiGameTest {
         BasicAiSubsystemStaticAttr model = fixture.attr().getStaticAttribute();
         Vec3 origin = position(fixture.host());
         double trackDistance = (model.getEngageRange() + model.getScanRange()) / 2.0;
-        Mob far = addMob(helper, EntityType.COW, origin.add(0, trackDistance, 0));
-        Mob near = addMob(helper, EntityType.COW, origin.add(0, 4, 0));
+        Mob far = null;
+        Mob near = null;
         try {
-            near.setInvisible(true);
+            far = addMob(helper, EntityType.COW, origin.add(0, trackDistance, 0));
+            near = addMob(helper, EntityType.COW, origin.add(0, 4, 0));
+            makeInvisible(near);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), far, false, "起初只有远处目标可跟瞄");
 
-            near.setInvisible(false);
+            makeVisible(near);
             for (int tick = 0; tick < model.getScanIntervalTicks(); tick++) {
                 fixture.ai().onTick();
             }
@@ -446,8 +468,8 @@ public final class BasicAiGameTest {
                     "下一轮扫描应让可交战目标取代仍可见但够不到的目标");
             helper.succeed();
         } finally {
-            near.discard();
-            far.discard();
+            discard(near);
+            discard(far);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -469,13 +491,16 @@ public final class BasicAiGameTest {
         clearCorridor(helper, origin);
         PlayerTeam blue = team(helper, BLUE_TEAM);
         PlayerTeam red = team(helper, RED_TEAM);
-        Mob unclassified = addMob(helper, EntityType.COW, origin.add(1, 0, 0));
-        Mob friendly = addMob(helper, EntityType.COW, origin.add(3, 0, 0));
-        Mob hostile = addMob(helper, EntityType.COW, origin.add(8, 0, 0));
-        unclassified.setNoAi(true);
-        friendly.setNoAi(true);
-        hostile.setNoAi(true);
+        Mob unclassified = null;
+        Mob friendly = null;
+        Mob hostile = null;
         try {
+            unclassified = addMob(helper, EntityType.COW, origin.add(1, 0, 0));
+            friendly = addMob(helper, EntityType.COW, origin.add(3, 0, 0));
+            hostile = addMob(helper, EntityType.COW, origin.add(8, 0, 0));
+            unclassified.setNoAi(true);
+            friendly.setNoAi(true);
+            hostile.setNoAi(true);
             joinTeam(helper, friendly, blue);
             joinTeam(helper, hostile, red);
             fixture.ai().onTick();
@@ -487,9 +512,9 @@ public final class BasicAiGameTest {
                     "保持中的敌对目标不因更近的非敌对目标而切换");
             helper.succeed();
         } finally {
-            unclassified.discard();
-            friendly.discard();
-            hostile.discard();
+            discard(unclassified);
+            discard(friendly);
+            discard(hostile);
             removeTeam(helper, blue);
             removeTeam(helper, red);
             fixture.vehicle().onRemoveFromLevel();
@@ -509,18 +534,20 @@ public final class BasicAiGameTest {
                 "[{\"type\":\"entity_type_tag\",\"relation\":\"hostile\",\"id\":\"minecraft:skeletons\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
-        Mob skeleton = addMob(helper, EntityType.SKELETON, origin.add(6, 0, 0));
-        cow.setNoAi(true);
-        skeleton.setNoAi(true);
+        Mob cow = null;
+        Mob skeleton = null;
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
+            skeleton = addMob(helper, EntityType.SKELETON, origin.add(6, 0, 0));
+            cow.setNoAi(true);
+            skeleton.setNoAi(true);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), skeleton, true,
                     "命中原版实体类型标签的骨架是唯一敌对目标；更近的牛未命中规则，按未知处理");
             helper.succeed();
         } finally {
-            cow.discard();
-            skeleton.discard();
+            discard(cow);
+            discard(skeleton);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -540,19 +567,21 @@ public final class BasicAiGameTest {
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         PlayerTeam blue = team(helper, BLUE_TEAM);
-        Mob friendly = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
-        Mob hostile = addMob(helper, EntityType.COW, origin.add(6, 0, 0));
-        friendly.setNoAi(true);
-        hostile.setNoAi(true);
+        Mob friendly = null;
+        Mob hostile = null;
         try {
+            friendly = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
+            hostile = addMob(helper, EntityType.COW, origin.add(6, 0, 0));
+            friendly.setNoAi(true);
+            hostile.setNoAi(true);
             joinTeam(helper, friendly, blue);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), hostile, true,
                     "更近的友方先被例外规则判成友好，剩下的活物由 any 兜成敌对");
             helper.succeed();
         } finally {
-            friendly.discard();
-            hostile.discard();
+            discard(friendly);
+            discard(hostile);
             removeTeam(helper, blue);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
@@ -571,18 +600,20 @@ public final class BasicAiGameTest {
                 "[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"enemy\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
-        Mob zombie = addMob(helper, EntityType.ZOMBIE, origin.add(6, 0, 0));
-        cow.setNoAi(true);
-        zombie.setNoAi(true);
+        Mob cow = null;
+        Mob zombie = null;
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
+            zombie = addMob(helper, EntityType.ZOMBIE, origin.add(6, 0, 0));
+            cow.setNoAi(true);
+            zombie.setNoAi(true);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), zombie, true,
                     "牛不是 Enemy 家族的成员，更近也不成为目标；僵尸属于怪物体系才是敌对目标");
             helper.succeed();
         } finally {
-            cow.discard();
-            zombie.discard();
+            discard(cow);
+            discard(zombie);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -600,18 +631,20 @@ public final class BasicAiGameTest {
                 "[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"passive\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob zombie = addMob(helper, EntityType.ZOMBIE, origin.add(2, 0, 0));
-        Mob cow = addMob(helper, EntityType.COW, origin.add(6, 0, 0));
-        zombie.setNoAi(true);
-        cow.setNoAi(true);
+        Mob zombie = null;
+        Mob cow = null;
         try {
+            zombie = addMob(helper, EntityType.ZOMBIE, origin.add(2, 0, 0));
+            cow = addMob(helper, EntityType.COW, origin.add(6, 0, 0));
+            zombie.setNoAi(true);
+            cow.setNoAi(true);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
                     "僵尸属于怪物体系，不在被动一档；更远的牛才是这一档里唯一的敌对目标");
             helper.succeed();
         } finally {
-            zombie.discard();
-            cow.discard();
+            discard(zombie);
+            discard(cow);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -630,21 +663,24 @@ public final class BasicAiGameTest {
                 "[{\"type\":\"hostility\",\"relation\":\"hostile\",\"value\":\"neutral\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
-        Mob zombie = addMob(helper, EntityType.ZOMBIE, origin.add(4, 0, 0));
-        Mob wolf = addMob(helper, EntityType.WOLF, origin.add(6, 0, 0));
-        cow.setNoAi(true);
-        zombie.setNoAi(true);
-        wolf.setNoAi(true);
+        Mob cow = null;
+        Mob zombie = null;
+        Mob wolf = null;
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
+            zombie = addMob(helper, EntityType.ZOMBIE, origin.add(4, 0, 0));
+            wolf = addMob(helper, EntityType.WOLF, origin.add(6, 0, 0));
+            cow.setNoAi(true);
+            zombie.setNoAi(true);
+            wolf.setNoAi(true);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), wolf, true,
                     "牛是被动活物、僵尸是怪物体系，只有更远的狼属于 NeutralMob，才是这一档的目标");
             helper.succeed();
         } finally {
-            cow.discard();
-            zombie.discard();
-            wolf.discard();
+            discard(cow);
+            discard(zombie);
+            discard(wolf);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -669,9 +705,10 @@ public final class BasicAiGameTest {
         helper.assertTrue(second != null, "夹具应装上第二台 AI");
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob skeleton = addMob(helper, EntityType.SKELETON, origin.add(6, 0, 0));
-        skeleton.setNoAi(true);
+        Mob skeleton = null;
         try {
+            skeleton = addMob(helper, EntityType.SKELETON, origin.add(6, 0, 0));
+            skeleton.setNoAi(true);
             fixture.ai().onTick();
             second.onTick();
             assertNoAim(helper, fixture.weapon(), fixture.ai(),
@@ -680,7 +717,7 @@ public final class BasicAiGameTest {
                     "同一目标在「标签=敌对」在前的型号里应判为敌对");
             helper.succeed();
         } finally {
-            skeleton.discard();
+            discard(skeleton);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -697,9 +734,10 @@ public final class BasicAiGameTest {
         var other = fixture.secondary();
         var origin = position(fixture.host());
         clearCorridor(helper, origin);
-        var target = addMob(helper, EntityType.SKELETON, origin.add(6, 0, 0));
-        target.setNoAi(true);
+        Mob target = null;
         try {
+            target = addMob(helper, EntityType.SKELETON, origin.add(6, 0, 0));
+            target.setNoAi(true);
             ai.onTick();
             assertAim(helper, fixture.weapon(), ai, target, true, "继承规则应照常选敌");
 
@@ -722,7 +760,7 @@ public final class BasicAiGameTest {
             assertAim(helper, fixture.weapon(), ai, target, true, "恢复默认后重新选中敌对目标");
             helper.succeed();
         } finally {
-            target.discard();
+            discard(target);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -736,10 +774,11 @@ public final class BasicAiGameTest {
         var ai = fixture.ai();
         var other = fixture.secondary();
         var origin = position(fixture.host());
-        var target = addMob(helper, EntityType.COW, origin.add(0, 12, 0));
-        target.setNoAi(true);
-        target.setNoGravity(true);
+        Mob target = null;
         try {
+            target = addMob(helper, EntityType.COW, origin.add(0, 12, 0));
+            target.setNoAi(true);
+            target.setNoGravity(true);
             var custom = new Settings(BasicAiSubsystemStaticAttr.AiOrient.EMPTY,
                     Optional.of(8f), Optional.of(new FireAllocationAttr(1, 2)));
             ai.applySettings(custom);
@@ -770,7 +809,7 @@ public final class BasicAiGameTest {
             helper.assertTrue(ai.getSettings().equals(custom) && ai.isInteractable(), "停用不改策略，也不锁定维护口");
             helper.succeed();
         } finally {
-            target.discard();
+            discard(target);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -793,9 +832,10 @@ public final class BasicAiGameTest {
         clearCorridor(helper, origin);
         PlayerTeam blue = team(helper, BLUE_TEAM);
         PlayerTeam red = team(helper, RED_TEAM);
-        Mob target = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
-        target.setNoAi(true);
+        Mob target = null;
         try {
+            target = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            target.setNoAi(true);
             joinTeam(helper, target, red);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), target, true, "红队目标应被选中");
@@ -806,7 +846,7 @@ public final class BasicAiGameTest {
                     "换队后目标不再敌对且没有替补，应在当 tick 撤销本台 AI 的输出");
             helper.succeed();
         } finally {
-            target.discard();
+            discard(target);
             removeTeam(helper, blue);
             removeTeam(helper, red);
             fixture.vehicle().onRemoveFromLevel();
@@ -834,11 +874,13 @@ public final class BasicAiGameTest {
         clearCorridor(helper, origin);
         PlayerTeam blue = team(helper, BLUE_TEAM);
         PlayerTeam red = team(helper, RED_TEAM);
-        Mob first = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
-        Mob replacement = addMob(helper, EntityType.COW, origin.add(7, 0, 0));
-        first.setNoAi(true);
-        replacement.setNoAi(true);
+        Mob first = null;
+        Mob replacement = null;
         try {
+            first = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            replacement = addMob(helper, EntityType.COW, origin.add(7, 0, 0));
+            first.setNoAi(true);
+            replacement.setNoAi(true);
             joinTeam(helper, first, red);
             joinTeam(helper, replacement, red);
             for (int tick = 0; tick < model.getBurstTicks(); tick++) {
@@ -856,8 +898,8 @@ public final class BasicAiGameTest {
                     "原目标换队后替补应在当 tick 接手，并从新的一轮连打起手");
             helper.succeed();
         } finally {
-            first.discard();
-            replacement.discard();
+            discard(first);
+            discard(replacement);
             removeTeam(helper, blue);
             removeTeam(helper, red);
             fixture.vehicle().onRemoveFromLevel();
@@ -882,9 +924,10 @@ public final class BasicAiGameTest {
         helper.assertTrue(second != null, "夹具应装上第二台 AI");
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Player creative = addPlayer(helper, GameType.CREATIVE, origin.add(4, 0, 0));
+        Player creative = null;
         boolean previous = BasicAiSubsystem.areCreativePlayersHostile();
         try {
+            creative = addPlayer(helper, GameType.CREATIVE, origin.add(4, 0, 0));
             BasicAiSubsystem.setCreativePlayersHostile(false);
             fixture.ai().onTick();
             second.onTick();
@@ -903,7 +946,7 @@ public final class BasicAiGameTest {
             helper.succeed();
         } finally {
             BasicAiSubsystem.setCreativePlayersHostile(previous);
-            creative.discard();
+            discard(creative);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -922,9 +965,10 @@ public final class BasicAiGameTest {
                 "[{\"type\":\"entity_type\",\"relation\":\"hostile\",\"id\":\"minecraft:player\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Player survivor = addPlayer(helper, GameType.SURVIVAL, origin.add(4, 0, 0));
+        Player survivor = null;
         boolean previous = BasicAiSubsystem.areCreativePlayersHostile();
         try {
+            survivor = addPlayer(helper, GameType.SURVIVAL, origin.add(4, 0, 0));
             BasicAiSubsystem.setCreativePlayersHostile(false);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), survivor, true,
@@ -932,7 +976,7 @@ public final class BasicAiGameTest {
             helper.succeed();
         } finally {
             BasicAiSubsystem.setCreativePlayersHostile(previous);
-            survivor.discard();
+            discard(survivor);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -951,10 +995,12 @@ public final class BasicAiGameTest {
                 "[{\"type\":\"team\",\"relation\":\"hostile\",\"name\":\"mm_ai_test_red\"}]"));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Player creative = addPlayer(helper, GameType.CREATIVE, origin.add(3, 0, 0));
-        Player spectator = addPlayer(helper, GameType.SPECTATOR, origin.add(5, 0, 0));
+        Player creative = null;
+        Player spectator = null;
         boolean previous = BasicAiSubsystem.areCreativePlayersHostile();
         try {
+            creative = addPlayer(helper, GameType.CREATIVE, origin.add(3, 0, 0));
+            spectator = addPlayer(helper, GameType.SPECTATOR, origin.add(5, 0, 0));
             BasicAiSubsystem.setCreativePlayersHostile(true);
             fixture.ai().onTick();
             assertNoAim(helper, fixture.weapon(), fixture.ai(),
@@ -962,8 +1008,8 @@ public final class BasicAiGameTest {
             helper.succeed();
         } finally {
             BasicAiSubsystem.setCreativePlayersHostile(previous);
-            creative.discard();
-            spectator.discard();
+            discard(creative);
+            discard(spectator);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -982,18 +1028,20 @@ public final class BasicAiGameTest {
                  {"type":"entity_type","relation":"hostile","id":"minecraft:player"}]"""));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob invisibleSkeleton = addMob(helper, EntityType.SKELETON, origin.add(3, 0, 0));
-        invisibleSkeleton.setNoAi(true);
-        invisibleSkeleton.setInvisible(true);
-        Player spectator = addPlayer(helper, GameType.SPECTATOR, origin.add(5, 0, 0));
+        Mob invisibleSkeleton = null;
+        Player spectator = null;
         try {
+            invisibleSkeleton = addMob(helper, EntityType.SKELETON, origin.add(3, 0, 0));
+            invisibleSkeleton.setNoAi(true);
+            makeInvisible(invisibleSkeleton);
+            spectator = addPlayer(helper, GameType.SPECTATOR, origin.add(5, 0, 0));
             fixture.ai().onTick();
             assertNoAim(helper, fixture.weapon(), fixture.ai(),
                     "规则命中也不能绕过隐身的活物与旁观者玩家这两个原有候选门槛");
             helper.succeed();
         } finally {
-            invisibleSkeleton.discard();
-            spectator.discard();
+            discard(invisibleSkeleton);
+            discard(spectator);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1012,24 +1060,26 @@ public final class BasicAiGameTest {
         Fixture fixture = createFixture(helper, definition);
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
-        Mob husk = addMob(helper, EntityType.HUSK, origin.add(0, 8, 0));
-        for (Mob mob : List.of(cow, husk)) {
-            mob.setNoAi(true);
-            mob.setNoGravity(true);
-        }
+        Mob cow = null;
+        Mob husk = null;
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            husk = addMob(helper, EntityType.HUSK, origin.add(0, 8, 0));
+            for (Mob mob : List.of(cow, husk)) {
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+            }
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), husk, true,
                     "评分表应让更远的高分目标压过更近的零分候选");
-            husk.discard();
+            discard(husk);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
                     "失去高分目标后，总分为 0 的候选仍然可选");
             helper.succeed();
         } finally {
-            cow.discard();
-            husk.discard();
+            discard(cow);
+            discard(husk);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1048,24 +1098,26 @@ public final class BasicAiGameTest {
         Fixture fixture = createFixture(helper, definition);
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob cow = addMob(helper, EntityType.COW, origin.add(0, 4, 0));
-        Mob husk = addMob(helper, EntityType.HUSK, origin.add(8, 0, 0));
-        for (Mob mob : List.of(cow, husk)) {
-            mob.setNoAi(true);
-            mob.setNoGravity(true);
-        }
+        Mob cow = null;
+        Mob husk = null;
         BlockPos obstruction = BlockPos.containing(origin.x + 4, origin.y, origin.z);
         BlockState previous = helper.getLevel().getBlockState(obstruction);
         helper.getLevel().setBlockAndUpdate(obstruction, Blocks.STONE.defaultBlockState());
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(0, 4, 0));
+            husk = addMob(helper, EntityType.HUSK, origin.add(8, 0, 0));
+            for (Mob mob : List.of(cow, husk)) {
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+            }
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
                     "被挡的高分候选不得阻塞排序后面的可见低分候选");
             helper.succeed();
         } finally {
             helper.getLevel().setBlockAndUpdate(obstruction, previous);
-            cow.discard();
-            husk.discard();
+            discard(cow);
+            discard(husk);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1087,26 +1139,28 @@ public final class BasicAiGameTest {
         PlayerTeam blue = team(helper, BLUE_TEAM);
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob friendly = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
-        Mob hostile = addMob(helper, EntityType.COW, origin.add(6, 0, 0));
-        joinTeam(helper, friendly, blue);
-        for (Mob mob : List.of(friendly, hostile)) {
-            mob.setNoAi(true);
-            mob.setNoGravity(true);
-        }
+        Mob friendly = null;
+        Mob hostile = null;
         try {
+            friendly = addMob(helper, EntityType.COW, origin.add(2, 0, 0));
+            hostile = addMob(helper, EntityType.COW, origin.add(6, 0, 0));
+            joinTeam(helper, friendly, blue);
+            for (Mob mob : List.of(friendly, hostile)) {
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+            }
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), hostile, true,
                     "友方候选即使拿到最高分也不能入选；评分只比较已通过关系门禁的候选");
-            hostile.discard();
+            discard(hostile);
             fixture.ai().onTick();
             assertNoAim(helper, fixture.weapon(), fixture.ai(),
                     "只剩友方候选时不得改选它，即使它的分数最高");
             helper.succeed();
         } finally {
             removeTeam(helper, blue);
-            friendly.discard();
-            hostile.discard();
+            discard(friendly);
+            discard(hostile);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1124,20 +1178,22 @@ public final class BasicAiGameTest {
         Fixture fixture = createFixture(helper, definition);
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob near = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
-        Mob far = addMob(helper, EntityType.COW, origin.add(9, 0, 0));
-        for (Mob mob : List.of(near, far)) {
-            mob.setNoAi(true);
-            mob.setNoGravity(true);
-        }
+        Mob near = null;
+        Mob far = null;
         try {
+            near = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            far = addMob(helper, EntityType.COW, origin.add(9, 0, 0));
+            for (Mob mob : List.of(near, far)) {
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+            }
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), near, true,
                     "全负分不构成淘汰条件；同分时仍按距离择近");
             helper.succeed();
         } finally {
-            near.discard();
-            far.discard();
+            discard(near);
+            discard(far);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1154,24 +1210,26 @@ public final class BasicAiGameTest {
         Fixture fixture = createFixture(helper, definition);
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob near = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
-        Mob far = addMob(helper, EntityType.COW, origin.add(9, 0, 0));
-        for (Mob mob : List.of(near, far)) {
-            mob.setNoAi(true);
-            mob.setNoGravity(true);
-        }
+        Mob near = null;
+        Mob far = null;
         try {
+            near = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            far = addMob(helper, EntityType.COW, origin.add(9, 0, 0));
+            for (Mob mob : List.of(near, far)) {
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+            }
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), near, true,
                     "显式空评分表与缺省评分表一样按距离择近");
-            near.discard();
+            discard(near);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), far, true,
                     "空评分表下失去最近目标后应改选次近候选");
             helper.succeed();
         } finally {
-            near.discard();
-            far.discard();
+            discard(near);
+            discard(far);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1198,11 +1256,12 @@ public final class BasicAiGameTest {
         helper.assertTrue(burstTicks > 0, "夹具型号应配置点射节奏，否则本用例没有可断言的连打段");
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
-        cow.setNoAi(true);
-        cow.setNoGravity(true);
+        Mob cow = null;
         Mob husk = null;
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            cow.setNoAi(true);
+            cow.setNoGravity(true);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
                     "只看到零分候选时应锁定它并进入连打段");
@@ -1219,8 +1278,8 @@ public final class BasicAiGameTest {
                     "一轮点射走完后应从第一轮连打重新起手，且仍锁定原来的目标");
             helper.succeed();
         } finally {
-            cow.discard();
-            if (husk != null) husk.discard();
+            discard(cow);
+            discard(husk);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1247,13 +1306,15 @@ public final class BasicAiGameTest {
         Fixture fixture = createFixture(helper, explicit, omitted);
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob husk = addMob(helper, EntityType.HUSK, origin.add(0, 20, 0));
-        Mob cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
-        for (Mob mob : List.of(husk, cow)) {
-            mob.setNoAi(true);
-            mob.setNoGravity(true);
-        }
+        Mob husk = null;
+        Mob cow = null;
         try {
+            husk = addMob(helper, EntityType.HUSK, origin.add(0, 20, 0));
+            cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            for (Mob mob : List.of(husk, cow)) {
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+            }
             tickBoth(fixture);
             assertBothAim(helper, fixture, husk, false,
                     "首次捕获可以在门外跟瞄高分目标，但不得请求开火");
@@ -1263,17 +1324,17 @@ public final class BasicAiGameTest {
             tickBoth(fixture);
             assertBothAim(helper, fixture, cow, true,
                     "门内有效锁定在下一 tick 仍保持");
-            cow.discard();
+            discard(cow);
             tickBoth(fixture);
             assertBothAim(helper, fixture, husk, false,
                     "目标失效当 tick 应在完整扫描范围重获，不必等待任何计时");
-            husk.discard();
+            discard(husk);
             tickBoth(fixture);
             assertBothNoAim(helper, fixture, "没有替代者时应撤销本 AI 的信号");
             helper.succeed();
         } finally {
-            husk.discard();
-            cow.discard();
+            discard(husk);
+            discard(cow);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1296,22 +1357,24 @@ public final class BasicAiGameTest {
         Fixture fixture = createFixture(helper, explicit, omitted);
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob husk = addMob(helper, EntityType.HUSK, origin.add(6, 0, 0));
-        Mob cow = addMob(helper, EntityType.COW, origin.add(0, 4, 0));
-        for (Mob mob : List.of(husk, cow)) {
-            mob.setNoAi(true);
-            mob.setNoGravity(true);
-        }
+        Mob husk = null;
+        Mob cow = null;
         BlockPos obstruction = BlockPos.containing(origin.x + 3, origin.y, origin.z);
         BlockState previous = helper.getLevel().getBlockState(obstruction);
         try {
+            husk = addMob(helper, EntityType.HUSK, origin.add(6, 0, 0));
+            cow = addMob(helper, EntityType.COW, origin.add(0, 4, 0));
+            for (Mob mob : List.of(husk, cow)) {
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+            }
             tickBoth(fixture);
             assertBothAim(helper, fixture, husk, true, "门内高分目标应先获锁并请求开火");
             helper.getLevel().setBlockAndUpdate(obstruction, Blocks.STONE.defaultBlockState());
             tickBoth(fixture);
             assertBothAim(helper, fixture, cow, true,
                     "当前目标被挡时应在同一 tick 改选可见候选");
-            cow.discard();
+            discard(cow);
             tickBoth(fixture);
             assertBothNoAim(helper, fixture, "剩余候选全被挡住时应撤销信号");
             helper.getLevel().setBlockAndUpdate(obstruction, previous);
@@ -1321,8 +1384,8 @@ public final class BasicAiGameTest {
             helper.succeed();
         } finally {
             helper.getLevel().setBlockAndUpdate(obstruction, previous);
-            husk.discard();
-            cow.discard();
+            discard(husk);
+            discard(cow);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1345,11 +1408,12 @@ public final class BasicAiGameTest {
         Fixture fixture = createFixture(helper, definition);
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
-        cow.setNoAi(true);
-        cow.setNoGravity(true);
+        Mob cow = null;
         Mob husk = null;
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            cow.setNoAi(true);
+            cow.setNoGravity(true);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), cow, true,
                     "获锁时只有零分候选，应锁定它");
@@ -1366,8 +1430,8 @@ public final class BasicAiGameTest {
                     "周期复评到期那一 tick 应把门内高分候选换上来");
             helper.succeed();
         } finally {
-            cow.discard();
-            if (husk != null) husk.discard();
+            discard(cow);
+            discard(husk);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1385,11 +1449,12 @@ public final class BasicAiGameTest {
         var other = fixture.secondary();
         var origin = position(fixture.host());
         clearCorridor(helper, origin);
-        var cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
-        cow.setNoAi(true);
-        cow.setNoGravity(true);
+        Mob cow = null;
         Mob husk = null;
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            cow.setNoAi(true);
+            cow.setNoGravity(true);
             ai.onTick();
             other.onTick();
             assertAim(helper, fixture.weapon(), ai, cow, true, "获锁时从连射段起步");
@@ -1422,8 +1487,8 @@ public final class BasicAiGameTest {
             helper.assertTrue(ai.retargetIntervalTicks() == 2 && !ai.targetScores().isEmpty(), "恢复型号评分和周期");
             helper.succeed();
         } finally {
-            cow.discard();
-            if (husk != null) husk.discard();
+            discard(cow);
+            discard(husk);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1441,12 +1506,13 @@ public final class BasicAiGameTest {
                  "target_scores":[{"type":"distance","start_at":8,"full_at":40,"value":100}]}""", null);
         Fixture fixture = createFixture(helper, definition);
         Vec3 origin = position(fixture.host());
-        Mob tracked = addMob(helper, EntityType.HUSK, origin.add(0, 20, 0));
-        tracked.setNoAi(true);
-        tracked.setNoGravity(true);
+        Mob tracked = null;
         Mob rival = null;
         Mob near = null;
         try {
+            tracked = addMob(helper, EntityType.HUSK, origin.add(0, 20, 0));
+            tracked.setNoAi(true);
+            tracked.setNoGravity(true);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), tracked, false,
                     "唯一可见候选在门外时应先获锁并保持在门外跟瞄");
@@ -1463,15 +1529,15 @@ public final class BasicAiGameTest {
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), near, true,
                     "周期复评先分门内门外两档：门内低分候选压过门外高分候选");
-            near.discard();
+            discard(near);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), rival, false,
                     "门内候选消失后，剩余门外候选之间按分数择高");
             helper.succeed();
         } finally {
-            tracked.discard();
-            if (rival != null) rival.discard();
-            if (near != null) near.discard();
+            discard(tracked);
+            discard(rival);
+            discard(near);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1490,17 +1556,19 @@ public final class BasicAiGameTest {
         Fixture fixture = createFixture(helper, definition);
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob tracked = addMob(helper, EntityType.HUSK, origin.add(0, 20, 0));
-        Mob blocked = addMob(helper, EntityType.COW, origin.add(6, 0, 0));
-        for (Mob mob : List.of(tracked, blocked)) {
-            mob.setNoAi(true);
-            mob.setNoGravity(true);
-        }
+        Mob tracked = null;
+        Mob blocked = null;
         Mob rival = null;
         BlockPos obstruction = BlockPos.containing(origin.x + 3, origin.y, origin.z);
         BlockState previous = helper.getLevel().getBlockState(obstruction);
         helper.getLevel().setBlockAndUpdate(obstruction, Blocks.STONE.defaultBlockState());
         try {
+            tracked = addMob(helper, EntityType.HUSK, origin.add(0, 20, 0));
+            blocked = addMob(helper, EntityType.COW, origin.add(6, 0, 0));
+            for (Mob mob : List.of(tracked, blocked)) {
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+            }
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), tracked, false,
                     "被挡的门内候选不可见，首次捕获只能锁定可见的门外目标");
@@ -1517,9 +1585,9 @@ public final class BasicAiGameTest {
             helper.succeed();
         } finally {
             helper.getLevel().setBlockAndUpdate(obstruction, previous);
-            tracked.discard();
-            if (rival != null) rival.discard();
-            blocked.discard();
+            discard(tracked);
+            discard(rival);
+            discard(blocked);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1544,10 +1612,11 @@ public final class BasicAiGameTest {
                 "夹具的点射周期应长于两轮周期复评（t+N 与 t+2N），否则相位被重置也看不出来");
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
-        cow.setNoAi(true);
-        cow.setNoGravity(true);
+        Mob cow = null;
         try {
+            cow = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            cow.setNoAi(true);
+            cow.setNoGravity(true);
             fixture.ai().onTick();
             for (int tick = 1; tick < cycleTicks; tick++) {
                 fixture.ai().onTick();
@@ -1559,7 +1628,7 @@ public final class BasicAiGameTest {
                     "一轮点射走完后应从连打段重新起手");
             helper.succeed();
         } finally {
-            cow.discard();
+            discard(cow);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1578,12 +1647,13 @@ public final class BasicAiGameTest {
         Fixture fixture = createFixture(helper, definition);
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
-        Mob tracked = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+        Mob tracked = null;
         Mob replacement = null;
         Mob alternative = null;
-        tracked.setNoAi(true);
-        tracked.setNoGravity(true);
         try {
+            tracked = addMob(helper, EntityType.COW, origin.add(4, 0, 0));
+            tracked.setNoAi(true);
+            tracked.setNoGravity(true);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), tracked, true, "门内目标应先获锁并请求开火");
             tracked.moveTo(origin.x, origin.y + 12, origin.z, 0, 0);
@@ -1596,22 +1666,22 @@ public final class BasicAiGameTest {
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), replacement, true,
                     "门内候选出现后按扫描间隔换靶，不必等周期复评到期");
-            replacement.discard();
+            discard(replacement);
             alternative = addMob(helper, EntityType.HUSK, origin.add(0, 4, 0));
             alternative.setNoAi(true);
             alternative.setNoGravity(true);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), alternative, true,
                     "目标失效当 tick 应在完整扫描范围重获，不必等周期复评到期");
-            alternative.discard();
-            tracked.discard();
+            discard(alternative);
+            discard(tracked);
             fixture.ai().onTick();
             assertNoAim(helper, fixture.weapon(), fixture.ai(), "没有替代者时应撤销信号");
             helper.succeed();
         } finally {
-            tracked.discard();
-            if (replacement != null) replacement.discard();
-            if (alternative != null) alternative.discard();
+            discard(tracked);
+            discard(replacement);
+            discard(alternative);
             fixture.vehicle().onRemoveFromLevel();
             clearProbeDefinitions();
         }
@@ -1887,6 +1957,44 @@ public final class BasicAiGameTest {
         mob.moveTo(position.x, position.y, position.z, 0, 0);
         helper.assertTrue(helper.getLevel().addFreshEntity(mob), "测试活物应成功加入测试世界");
         return mob;
+    }
+
+    /**
+     * 在主线程丢弃一个可能根本没造出来的实体。
+     * <p>
+     * 用例把造实体放在 {@code try} 里：第二步抛异常时第一步造出来的实体已经在世界里，而 {@code finally}
+     * 拿到的字段可能仍是 {@code null}。收尾因此统一走这里，不直接调 {@link Entity#discard()}——直接调会
+     * 在收尾阶段再抛一次空指针，把真正的失败原因盖掉，漏下的实体还会留在这个批次共用的世界里污染后续用例。
+     *
+     * @param entity 待丢弃的实体；{@code null} 表示这一条没造出来
+     */
+    private static void discard(@Nullable Entity entity) {
+        if (entity != null) entity.discard();
+    }
+
+    /**
+     * 在主线程让活物真正隐身：登记隐身效果，并立即置一次隐身共享位。
+     * <p>
+     * 原版把「是否隐身」当成药水效果的派生值：{@code LivingEntity#updateInvisibilityStatus} 在每次 tick
+     * 的 {@code tickEffects} 里按 {@code hasEffect(INVISIBILITY)} 重写共享位，没有效果时直接清零。单靠
+     * {@link Entity#setInvisible(boolean)} 只撑到该实体下一次 tick；反过来，效果本身要到下一 tick 才反映到
+     * 共享位上，而用例在造出来的当 tick 就要断言。因此两步都写：效果负责之后每一 tick，手动置位负责当下。
+     *
+     * @param entity 要隐身的活物
+     */
+    private static void makeInvisible(LivingEntity entity) {
+        entity.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, INVISIBILITY_TICKS, 0, false, false));
+        entity.setInvisible(true);
+    }
+
+    /**
+     * 在主线程撤销 {@link #makeInvisible(LivingEntity)} 留下的两份状态，让目标当 tick 就恢复可见。
+     *
+     * @param entity 要恢复可见的活物
+     */
+    private static void makeVisible(LivingEntity entity) {
+        entity.removeEffect(MobEffects.INVISIBILITY);
+        entity.setInvisible(false);
     }
 
     /**

@@ -104,6 +104,16 @@ tasks.named('runClient').configure { runClient ->
     runClient.classpathProvider.from(clientOnlyMods)
 }
 
+// GameTest 环境不载入 TaCZ：它的 SyncBaseTimestamp.onPlayerJoinWorld 把 EntityJoinLevelEvent 的实体
+// 直接强转 ServerPlayer，而 GameTestHelper.makeMockPlayer 生成的是普通 Player，模拟玩家一入世就抛
+// ClassCastException，凡是造模拟玩家的用例当场失败（还会因为异常发生在 try 之外漏掉清理）。
+// TaCZ 是 runClient 的联调依赖，GameTest 不验证它的集成，所以只从这一个 run 的类路径里摘掉。
+tasks.named('runGameTestServer').configure { gameTestServer ->
+    gameTestServer.classpathProvider.setFrom(gameTestServer.classpathProvider.filter { file ->
+        !file.path.toLowerCase(Locale.ROOT).contains('timeless-and-classics-zero')
+    })
+}
+
 tasks.withType(ProcessResources).configureEach {
     var replaceProperties = [
             minecraft_version      : minecraft_version,
