@@ -5,8 +5,8 @@
     3.277587890625
   ],
   "hp_ratio": 1.0,
-  "parts": {
-    "1fb18869-588d-46ae-b86d-9f7d95d3b6d0": {
+  "parts": [
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -48,13 +48,56 @@
           }
         }
       },
-      "custom_recipe": "machine_max:senna_gtr_hull",
       "registry_key": "machine_max:senna_gtr_hull",
       "name": "machine_max.senna_gtr_hull",
       "uuid": "1fb18869-588d-46ae-b86d-9f7d95d3b6d0",
       "variant": "back"
     },
-    "c636aadd-d05d-47a8-9aae-ec9fdcff2bbb": {
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.lock": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.axis": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 43,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              -4934.76,
+              -59.41385,
+              1314.6952
+            ],
+            "rotation": [
+              9.9537996E-5,
+              0.9998631,
+              -0.004594247,
+              0.015895914
+            ],
+            "linear_vel": [
+              9.1256364E-4,
+              4.8345327E-4,
+              0.0013444828
+            ],
+            "angular_vel": [
+              7.541837E-4,
+              2.3059166E-4,
+              5.52217E-4
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:senna_gtr_door",
+      "name": "machine_max.senna_gtr_door",
+      "uuid": "256c172a-5771-4e47-aa7f-8e28511265fc",
+      "variant": "right"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -63,130 +106,39 @@
               "integrity_ratio": 1.0
             }
           },
-          "id": 29,
+          "id": 25,
           "durability_ratio": 1.0,
           "pos_rot_vel_vel": {
             "position": [
-              -4934.8525,
-              -59.548992,
-              1312.3434
+              -4933.121,
+              -59.579132,
+              1315.8298
             ],
             "rotation": [
-              -2.7482934E-5,
-              0.99986905,
-              0.0032446296,
-              0.01585227
+              0.0011103937,
+              0.9973874,
+              -0.07047263,
+              0.015832795
             ],
             "linear_vel": [
-              -7.685209E-4,
-              -3.1776726E-5,
-              6.0506596E-4
+              7.5489894E-5,
+              1.7277896E-5,
+              -7.244984E-4
             ],
             "angular_vel": [
-              0.0013353347,
-              1.654342E-9,
-              0.0012264866
+              0.0034389328,
+              3.3100522E-11,
+              5.8082194E-4
             ]
           }
         }
       },
-      "custom_recipe": "machine_max:senna_gtr_wheel",
       "registry_key": "machine_max:senna_gtr_wheel",
       "name": "machine_max.senna_gtr_wheel",
-      "uuid": "c636aadd-d05d-47a8-9aae-ec9fdcff2bbb",
-      "variant": "right_back"
+      "uuid": "3eda5915-6466-4da4-bbbd-712009ab2562",
+      "variant": "left_front"
     },
-    "9ea25bbf-2f15-483a-97ca-579230c6731a": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.right": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.left": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 33,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              -4933.8853,
-              -59.836437,
-              1311.8715
-            ],
-            "rotation": [
-              6.9745845E-5,
-              0.9998632,
-              -0.004587937,
-              0.015890995
-            ],
-            "linear_vel": [
-              0.009154935,
-              0.0018234923,
-              4.1400554E-4
-            ],
-            "angular_vel": [
-              4.7630462E-4,
-              2.7203385E-4,
-              1.388177E-4
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:senna_gtr_bumper",
-      "registry_key": "machine_max:senna_gtr_bumper",
-      "name": "machine_max.senna_gtr_bumper",
-      "uuid": "9ea25bbf-2f15-483a-97ca-579230c6731a",
-      "variant": "back"
-    },
-    "e606fa51-31ab-461e-a1d0-697bb9b7324c": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.right": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.left": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 35,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              -4934.039,
-              -59.83062,
-              1316.7028
-            ],
-            "rotation": [
-              6.8061396E-5,
-              0.9998632,
-              -0.0045880345,
-              0.0158909
-            ],
-            "linear_vel": [
-              0.0104573285,
-              -4.684925E-4,
-              4.575554E-4
-            ],
-            "angular_vel": [
-              4.7482696E-4,
-              2.7055986E-4,
-              2.1588102E-4
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:senna_gtr_bumper",
-      "registry_key": "machine_max:senna_gtr_bumper",
-      "name": "machine_max.senna_gtr_bumper",
-      "uuid": "e606fa51-31ab-461e-a1d0-697bb9b7324c",
-      "variant": "front"
-    },
-    "65a922f4-1167-4425-93c7-7975535078b8": {
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -285,13 +237,12 @@
           }
         }
       },
-      "custom_recipe": "machine_max:senna_gtr_chassis",
       "registry_key": "machine_max:senna_gtr_chassis",
       "name": "machine_max.senna_gtr_chassis",
       "uuid": "65a922f4-1167-4425-93c7-7975535078b8",
       "variant": "default"
     },
-    "9763b9df-b7e0-46de-8ac1-cfcaaab9fa72": {
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -327,13 +278,97 @@
           }
         }
       },
-      "custom_recipe": "machine_max:senna_gtr_wheel",
       "registry_key": "machine_max:senna_gtr_wheel",
       "name": "machine_max.senna_gtr_wheel",
       "uuid": "9763b9df-b7e0-46de-8ac1-cfcaaab9fa72",
       "variant": "right_front"
     },
-    "e1980cba-92f4-4435-aa4d-316132888b6c": {
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.right": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.left": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 33,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              -4933.8853,
+              -59.836437,
+              1311.8715
+            ],
+            "rotation": [
+              6.9745845E-5,
+              0.9998632,
+              -0.004587937,
+              0.015890995
+            ],
+            "linear_vel": [
+              0.009154935,
+              0.0018234923,
+              4.1400554E-4
+            ],
+            "angular_vel": [
+              4.7630462E-4,
+              2.7203385E-4,
+              1.388177E-4
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:senna_gtr_bumper",
+      "name": "machine_max.senna_gtr_bumper",
+      "uuid": "9ea25bbf-2f15-483a-97ca-579230c6731a",
+      "variant": "back"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 29,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              -4934.8525,
+              -59.548992,
+              1312.3434
+            ],
+            "rotation": [
+              -2.7482934E-5,
+              0.99986905,
+              0.0032446296,
+              0.01585227
+            ],
+            "linear_vel": [
+              -7.685209E-4,
+              -3.1776726E-5,
+              6.0506596E-4
+            ],
+            "angular_vel": [
+              0.0013353347,
+              1.654342E-9,
+              0.0012264866
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:senna_gtr_wheel",
+      "name": "machine_max.senna_gtr_wheel",
+      "uuid": "c636aadd-d05d-47a8-9aae-ec9fdcff2bbb",
+      "variant": "right_back"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -369,103 +404,12 @@
           }
         }
       },
-      "custom_recipe": "machine_max:senna_gtr_wheel",
       "registry_key": "machine_max:senna_gtr_wheel",
       "name": "machine_max.senna_gtr_wheel",
       "uuid": "e1980cba-92f4-4435-aa4d-316132888b6c",
       "variant": "left_back"
     },
-    "efa167c5-7e37-411b-baf7-9a91fa4bc797": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.lock": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.axis": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 41,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              -4933.19,
-              -59.414276,
-              1314.6979
-            ],
-            "rotation": [
-              -9.40446E-6,
-              0.99986136,
-              -0.0045759454,
-              0.016010009
-            ],
-            "linear_vel": [
-              0.008208323,
-              5.505979E-4,
-              3.05362E-4
-            ],
-            "angular_vel": [
-              4.4351968E-5,
-              0.0022096513,
-              -8.722744E-4
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:senna_gtr_door",
-      "registry_key": "machine_max:senna_gtr_door",
-      "name": "machine_max.senna_gtr_door",
-      "uuid": "efa167c5-7e37-411b-baf7-9a91fa4bc797",
-      "variant": "left"
-    },
-    "256c172a-5771-4e47-aa7f-8e28511265fc": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.lock": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.axis": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 43,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              -4934.76,
-              -59.41385,
-              1314.6952
-            ],
-            "rotation": [
-              9.9537996E-5,
-              0.9998631,
-              -0.004594247,
-              0.015895914
-            ],
-            "linear_vel": [
-              9.1256364E-4,
-              4.8345327E-4,
-              0.0013444828
-            ],
-            "angular_vel": [
-              7.541837E-4,
-              2.3059166E-4,
-              5.52217E-4
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:senna_gtr_door",
-      "registry_key": "machine_max:senna_gtr_door",
-      "name": "machine_max.senna_gtr_door",
-      "uuid": "256c172a-5771-4e47-aa7f-8e28511265fc",
-      "variant": "right"
-    },
-    "e49259a3-e76d-40de-ac62-e2ed3916af0f": {
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -507,55 +451,100 @@
           }
         }
       },
-      "custom_recipe": "machine_max:senna_gtr_hull",
       "registry_key": "machine_max:senna_gtr_hull",
       "name": "machine_max.senna_gtr_hull",
       "uuid": "e49259a3-e76d-40de-ac62-e2ed3916af0f",
       "variant": "front"
     },
-    "3eda5915-6466-4da4-bbbd-712009ab2562": {
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
           "connector_data": {
-            "connector.machine_max.chassis_connection": {
+            "connector.machine_max.right": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.left": {
               "integrity_ratio": 1.0
             }
           },
-          "id": 25,
+          "id": 35,
           "durability_ratio": 1.0,
           "pos_rot_vel_vel": {
             "position": [
-              -4933.121,
-              -59.579132,
-              1315.8298
+              -4934.039,
+              -59.83062,
+              1316.7028
             ],
             "rotation": [
-              0.0011103937,
-              0.9973874,
-              -0.07047263,
-              0.015832795
+              6.8061396E-5,
+              0.9998632,
+              -0.0045880345,
+              0.0158909
             ],
             "linear_vel": [
-              7.5489894E-5,
-              1.7277896E-5,
-              -7.244984E-4
+              0.0104573285,
+              -4.684925E-4,
+              4.575554E-4
             ],
             "angular_vel": [
-              0.0034389328,
-              3.3100522E-11,
-              5.8082194E-4
+              4.7482696E-4,
+              2.7055986E-4,
+              2.1588102E-4
             ]
           }
         }
       },
-      "custom_recipe": "machine_max:senna_gtr_wheel",
-      "registry_key": "machine_max:senna_gtr_wheel",
-      "name": "machine_max.senna_gtr_wheel",
-      "uuid": "3eda5915-6466-4da4-bbbd-712009ab2562",
-      "variant": "left_front"
+      "registry_key": "machine_max:senna_gtr_bumper",
+      "name": "machine_max.senna_gtr_bumper",
+      "uuid": "e606fa51-31ab-461e-a1d0-697bb9b7324c",
+      "variant": "front"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.lock": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.axis": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 41,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              -4933.19,
+              -59.414276,
+              1314.6979
+            ],
+            "rotation": [
+              -9.40446E-6,
+              0.99986136,
+              -0.0045759454,
+              0.016010009
+            ],
+            "linear_vel": [
+              0.008208323,
+              5.505979E-4,
+              3.05362E-4
+            ],
+            "angular_vel": [
+              4.4351968E-5,
+              0.0022096513,
+              -8.722744E-4
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:senna_gtr_door",
+      "name": "machine_max.senna_gtr_door",
+      "uuid": "efa167c5-7e37-411b-baf7-9a91fa4bc797",
+      "variant": "left"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "3eda5915-6466-4da4-bbbd-712009ab2562",

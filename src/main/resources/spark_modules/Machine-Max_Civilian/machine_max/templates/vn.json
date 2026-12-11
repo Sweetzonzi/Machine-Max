@@ -5,8 +5,49 @@
     1.842789967854813
   ],
   "hp_ratio": 1.0,
-  "parts": {
-    "b36c0361-82ca-4793-894b-9886c5b0ef8f": {
+  "parts": [
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 17,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              85.47772,
+              -59.602028,
+              -52.884853
+            ],
+            "rotation": [
+              0.1077527,
+              0.0027143066,
+              -9.4915414E-4,
+              0.9941736
+            ],
+            "linear_vel": [
+              -2.0177986E-5,
+              1.103431E-5,
+              1.07150685E-4
+            ],
+            "angular_vel": [
+              -1.1558771E-7,
+              -5.9826955E-10,
+              1.469231E-12
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:vn_wheel",
+      "name": "machine_max.vn_wheel",
+      "uuid": "3a333bd0-d7af-4ffc-92fe-6292e9909c5d",
+      "variant": "default"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -42,13 +83,12 @@
           }
         }
       },
-      "custom_recipe": "machine_max:vn_wheel",
       "registry_key": "machine_max:vn_wheel",
       "name": "machine_max.vn_wheel",
       "uuid": "b36c0361-82ca-4793-894b-9886c5b0ef8f",
       "variant": "default"
     },
-    "e3ec5a28-5fe1-4675-a536-4ff72fd98b64": {
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -107,55 +147,12 @@
           }
         }
       },
-      "custom_recipe": "machine_max:vn_chassis",
       "registry_key": "machine_max:vn_chassis",
       "name": "machine_max.vn_chassis",
       "uuid": "e3ec5a28-5fe1-4675-a536-4ff72fd98b64",
       "variant": "default"
-    },
-    "3a333bd0-d7af-4ffc-92fe-6292e9909c5d": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 17,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              85.47772,
-              -59.602028,
-              -52.884853
-            ],
-            "rotation": [
-              0.1077527,
-              0.0027143066,
-              -9.4915414E-4,
-              0.9941736
-            ],
-            "linear_vel": [
-              -2.0177986E-5,
-              1.103431E-5,
-              1.07150685E-4
-            ],
-            "angular_vel": [
-              -1.1558771E-7,
-              -5.9826955E-10,
-              1.469231E-12
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:vn_wheel",
-      "registry_key": "machine_max:vn_wheel",
-      "name": "machine_max.vn_wheel",
-      "uuid": "3a333bd0-d7af-4ffc-92fe-6292e9909c5d",
-      "variant": "default"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "3a333bd0-d7af-4ffc-92fe-6292e9909c5d",

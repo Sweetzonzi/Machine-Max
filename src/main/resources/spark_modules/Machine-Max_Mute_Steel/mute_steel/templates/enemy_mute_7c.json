@@ -3,8 +3,8 @@
     "author": "Dev",
     "created_at": "2026-12-11T06:58:31.314310300+08:00"
   },
-  "parts": {
-    "f08968b8-8f94-4533-a6ec-e16ab0fb4022": {
+  "parts": [
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -145,7 +145,7 @@
       "name": "mute_steel.mute_7_hull",
       "uuid": "f08968b8-8f94-4533-a6ec-e16ab0fb4022"
     },
-    "e094738d-373e-47a5-af28-112de85d7bee": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -293,7 +293,7 @@
       "name": "mute_steel.mute_7_rws",
       "uuid": "e094738d-373e-47a5-af28-112de85d7bee"
     },
-    "2beb4d08-9fbb-4774-a13c-c35d57ee3aab": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -333,7 +333,7 @@
       "name": "mute_steel.mute_7_wheel",
       "uuid": "2beb4d08-9fbb-4774-a13c-c35d57ee3aab"
     },
-    "8da42043-df4f-40e4-9007-12ccd05174f3": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -373,7 +373,7 @@
       "name": "mute_steel.mute_7_wheel",
       "uuid": "8da42043-df4f-40e4-9007-12ccd05174f3"
     },
-    "d884f675-f524-431a-ad26-670f5bade716": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -413,7 +413,7 @@
       "name": "mute_steel.mute_7_wheel",
       "uuid": "d884f675-f524-431a-ad26-670f5bade716"
     },
-    "5b0baa01-a1d0-47cd-b6d2-31946b38e35d": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -453,7 +453,7 @@
       "name": "mute_steel.mute_7_wheel",
       "uuid": "5b0baa01-a1d0-47cd-b6d2-31946b38e35d"
     },
-    "d7189c4b-c5c1-4a9e-8780-9b346d432371": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -493,7 +493,7 @@
       "name": "mute_steel.mute_7_side_armor",
       "uuid": "d7189c4b-c5c1-4a9e-8780-9b346d432371"
     },
-    "b536b087-e006-4ba1-b127-21a38ff2506a": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -533,7 +533,7 @@
       "name": "mute_steel.mute_7_side_armor",
       "uuid": "b536b087-e006-4ba1-b127-21a38ff2506a"
     },
-    "ded5b44d-8cfb-40d3-a8f4-ac3c91948ad5": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -635,19 +635,8 @@
       "name": "mute_steel.lau7_rocket_pod",
       "uuid": "ded5b44d-8cfb-40d3-a8f4-ac3c91948ad5"
     }
-  },
-  "part_order": [
-    "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
-    "e094738d-373e-47a5-af28-112de85d7bee",
-    "2beb4d08-9fbb-4774-a13c-c35d57ee3aab",
-    "8da42043-df4f-40e4-9007-12ccd05174f3",
-    "d884f675-f524-431a-ad26-670f5bade716",
-    "5b0baa01-a1d0-47cd-b6d2-31946b38e35d",
-    "d7189c4b-c5c1-4a9e-8780-9b346d432371",
-    "b536b087-e006-4ba1-b127-21a38ff2506a",
-    "ded5b44d-8cfb-40d3-a8f4-ac3c91948ad5"
   ],
-  "connections": [
+"connections": [
     {
       "partUuidS": "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
       "subPartNameS": "sub_part.machine_max.main",

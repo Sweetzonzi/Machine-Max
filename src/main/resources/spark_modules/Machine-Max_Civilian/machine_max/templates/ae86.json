@@ -5,161 +5,8 @@
     1.6352877616882324
   ],
   "hp_ratio": 1.0,
-  "parts": {
-    "ae379755-9e25-42cb-bb53-b9abcaabcb48": {
-      "material_assembling_progress": 14,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.ae86.1",
-          "connector_data": {
-            "connector.machine_max.front_engine": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.upper_engine": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.right_back": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.left_back": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.trunk": {
-              "Items": [],
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 1,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              447.20306,
-              -59.1722,
-              656.2561
-            ],
-            "rotation": [
-              1.0999752E-4,
-              0.70399845,
-              -9.7038595E-5,
-              0.7102015
-            ],
-            "linear_vel": [
-              7.423231E-4,
-              -2.38128E-4,
-              0.0044909683
-            ],
-            "angular_vel": [
-              4.4196114E-4,
-              -1.1225208E-4,
-              -1.4743087E-4
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:ae86_hull",
-      "registry_key": "machine_max:ae86_hull",
-      "name": "AE86车壳",
-      "uuid": "ae379755-9e25-42cb-bb53-b9abcaabcb48",
-      "variant": "default"
-    },
-    "a0f755df-70dc-4382-8b0b-7a70673e639f": {
-      "material_assembling_progress": 4,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 2,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              449.19327,
-              -59.53222,
-              657.36725
-            ],
-            "rotation": [
-              -0.28755388,
-              0.65048236,
-              0.2694773,
-              0.6492823
-            ],
-            "linear_vel": [
-              -1.00739446E-4,
-              -7.5258315E-5,
-              0.0075145583
-            ],
-            "angular_vel": [
-              0.16909121,
-              2.4849833E-6,
-              6.955232E-10
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:ae86_wheel",
-      "registry_key": "machine_max:ae86_wheel",
-      "name": "AE86车轮",
-      "uuid": "a0f755df-70dc-4382-8b0b-7a70673e639f",
-      "variant": "left"
-    },
-    "b2c7057f-dc09-4f3e-bb56-e1e39b2f4f43": {
-      "material_assembling_progress": 8,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.left_seat": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.right_seat": {
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 5,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              448.39053,
-              -59.078796,
-              656.2665
-            ],
-            "rotation": [
-              1.1023265E-4,
-              0.7039983,
-              -9.680352E-5,
-              0.7102016
-            ],
-            "linear_vel": [
-              7.5411075E-4,
-              -4.1784346E-4,
-              0.005888814
-            ],
-            "angular_vel": [
-              4.5902556E-4,
-              -1.2300012E-4,
-              -1.4770588E-4
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:ae86_back_seat",
-      "registry_key": "machine_max:ae86_back_seat",
-      "name": "AE86后排座椅",
-      "uuid": "b2c7057f-dc09-4f3e-bb56-e1e39b2f4f43",
-      "variant": "default"
-    },
-    "25ef2d56-fa15-4462-95fa-c2c971a355c4": {
+  "parts": [
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -195,13 +42,53 @@
           }
         }
       },
-      "custom_recipe": "machine_max:ae86_wheel",
       "registry_key": "machine_max:ae86_wheel",
       "name": "machine_max.ae86_wheel",
       "uuid": "25ef2d56-fa15-4462-95fa-c2c971a355c4",
       "variant": "left"
     },
-    "64cfb167-fedb-47d8-a30f-10b22f2a1004": {
+    {
+      "material_assembling_progress": 4,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 9,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              449.2125,
+              -59.53222,
+              655.17993
+            ],
+            "rotation": [
+              -0.17709313,
+              0.67759174,
+              0.19126672,
+              0.687695
+            ],
+            "linear_vel": [
+              7.1129034E-5,
+              1.4998019E-5,
+              0.005462815
+            ],
+            "angular_vel": [
+              -0.10048359,
+              1.5976327E-6,
+              -1.9645086E-10
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:ae86_wheel",
+      "name": "AE86车轮",
+      "uuid": "3385f601-980c-4152-92c4-b7ecb279d1df",
+      "variant": "right"
+    },
+    {
       "material_assembling_progress": 5,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -242,102 +129,12 @@
           }
         }
       },
-      "custom_recipe": "machine_max:ae86_seat",
       "registry_key": "machine_max:ae86_seat",
       "name": "AE86座椅",
       "uuid": "64cfb167-fedb-47d8-a30f-10b22f2a1004",
       "variant": "default"
     },
-    "ecbc97d3-2f7a-4600-97ae-5399e317148d": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 21,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              445.40012,
-              -59.532246,
-              655.1465
-            ],
-            "rotation": [
-              0.010505689,
-              0.7039951,
-              0.0018734556,
-              0.71012473
-            ],
-            "linear_vel": [
-              5.028895E-4,
-              1.2516975E-5,
-              0.0041298154
-            ],
-            "angular_vel": [
-              -1.9158618E-8,
-              5.5835635E-8,
-              0.0044188527
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:ae86_wheel",
-      "registry_key": "machine_max:ae86_wheel",
-      "name": "machine_max.ae86_wheel",
-      "uuid": "ecbc97d3-2f7a-4600-97ae-5399e317148d",
-      "variant": "right"
-    },
-    "94a5e83d-ca23-44ac-9cb5-3cae720663cb": {
-      "material_assembling_progress": 5,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.seat": {
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 7,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              447.45807,
-              -58.95351,
-              655.6958
-            ],
-            "rotation": [
-              1.09908055E-4,
-              0.7039987,
-              -9.714582E-5,
-              0.71020126
-            ],
-            "linear_vel": [
-              2.1228053E-4,
-              -3.8400292E-5,
-              0.005853812
-            ],
-            "angular_vel": [
-              4.362039E-4,
-              -1.0373831E-4,
-              -1.4850235E-4
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:ae86_seat",
-      "registry_key": "machine_max:ae86_seat",
-      "name": "AE86座椅",
-      "uuid": "94a5e83d-ca23-44ac-9cb5-3cae720663cb",
-      "variant": "default"
-    },
-    "6c3c6ef6-ae66-4238-ac2a-be2dfb418bc5": {
+    {
       "material_assembling_progress": 13,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -421,13 +218,58 @@
           }
         }
       },
-      "custom_recipe": "machine_max:ae86_chassis",
       "registry_key": "machine_max:ae86_chassis",
       "name": "AE86车架",
       "uuid": "6c3c6ef6-ae66-4238-ac2a-be2dfb418bc5",
       "variant": "default"
     },
-    "3385f601-980c-4152-92c4-b7ecb279d1df": {
+    {
+      "material_assembling_progress": 5,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "subsystem_data": {
+            "subsystem.machine_max.seat": {
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 7,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              447.45807,
+              -58.95351,
+              655.6958
+            ],
+            "rotation": [
+              1.09908055E-4,
+              0.7039987,
+              -9.714582E-5,
+              0.71020126
+            ],
+            "linear_vel": [
+              2.1228053E-4,
+              -3.8400292E-5,
+              0.005853812
+            ],
+            "angular_vel": [
+              4.362039E-4,
+              -1.0373831E-4,
+              -1.4850235E-4
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:ae86_seat",
+      "name": "AE86座椅",
+      "uuid": "94a5e83d-ca23-44ac-9cb5-3cae720663cb",
+      "variant": "default"
+    },
+    {
       "material_assembling_progress": 4,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -436,40 +278,189 @@
               "integrity_ratio": 1.0
             }
           },
-          "id": 9,
+          "id": 2,
           "durability_ratio": 1.0,
           "pos_rot_vel_vel": {
             "position": [
-              449.2125,
+              449.19327,
               -59.53222,
-              655.17993
+              657.36725
             ],
             "rotation": [
-              -0.17709313,
-              0.67759174,
-              0.19126672,
-              0.687695
+              -0.28755388,
+              0.65048236,
+              0.2694773,
+              0.6492823
             ],
             "linear_vel": [
-              7.1129034E-5,
-              1.4998019E-5,
-              0.005462815
+              -1.00739446E-4,
+              -7.5258315E-5,
+              0.0075145583
             ],
             "angular_vel": [
-              -0.10048359,
-              1.5976327E-6,
-              -1.9645086E-10
+              0.16909121,
+              2.4849833E-6,
+              6.955232E-10
             ]
           }
         }
       },
-      "custom_recipe": "machine_max:ae86_wheel",
       "registry_key": "machine_max:ae86_wheel",
       "name": "AE86车轮",
-      "uuid": "3385f601-980c-4152-92c4-b7ecb279d1df",
+      "uuid": "a0f755df-70dc-4382-8b0b-7a70673e639f",
+      "variant": "left"
+    },
+    {
+      "material_assembling_progress": 14,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "texture_name": "print.machine_max.ae86.1",
+          "connector_data": {
+            "connector.machine_max.front_engine": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.upper_engine": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.right_back": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.left_back": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "subsystem_data": {
+            "subsystem.machine_max.trunk": {
+              "Items": [],
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 1,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              447.20306,
+              -59.1722,
+              656.2561
+            ],
+            "rotation": [
+              1.0999752E-4,
+              0.70399845,
+              -9.7038595E-5,
+              0.7102015
+            ],
+            "linear_vel": [
+              7.423231E-4,
+              -2.38128E-4,
+              0.0044909683
+            ],
+            "angular_vel": [
+              4.4196114E-4,
+              -1.1225208E-4,
+              -1.4743087E-4
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:ae86_hull",
+      "name": "AE86车壳",
+      "uuid": "ae379755-9e25-42cb-bb53-b9abcaabcb48",
+      "variant": "default"
+    },
+    {
+      "material_assembling_progress": 8,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "subsystem_data": {
+            "subsystem.machine_max.left_seat": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.right_seat": {
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 5,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              448.39053,
+              -59.078796,
+              656.2665
+            ],
+            "rotation": [
+              1.1023265E-4,
+              0.7039983,
+              -9.680352E-5,
+              0.7102016
+            ],
+            "linear_vel": [
+              7.5411075E-4,
+              -4.1784346E-4,
+              0.005888814
+            ],
+            "angular_vel": [
+              4.5902556E-4,
+              -1.2300012E-4,
+              -1.4770588E-4
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:ae86_back_seat",
+      "name": "AE86后排座椅",
+      "uuid": "b2c7057f-dc09-4f3e-bb56-e1e39b2f4f43",
+      "variant": "default"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 21,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              445.40012,
+              -59.532246,
+              655.1465
+            ],
+            "rotation": [
+              0.010505689,
+              0.7039951,
+              0.0018734556,
+              0.71012473
+            ],
+            "linear_vel": [
+              5.028895E-4,
+              1.2516975E-5,
+              0.0041298154
+            ],
+            "angular_vel": [
+              -1.9158618E-8,
+              5.5835635E-8,
+              0.0044188527
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:ae86_wheel",
+      "name": "machine_max.ae86_wheel",
+      "uuid": "ecbc97d3-2f7a-4600-97ae-5399e317148d",
       "variant": "right"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "3385f601-980c-4152-92c4-b7ecb279d1df",

@@ -90,8 +90,8 @@
     "author": "Dev",
     "created_at": "2026-10-31T09:57:59.873070300+08:00"
   },
-  "parts": {
-    "8b32835d-c83a-4ddf-a9f0-06d5db4da3c0": {
+  "parts": [
+    {
       "sub_parts": {
         "sub_part.mtlb.right_idler": {
           "pos_rot_vel_vel": {
@@ -741,7 +741,7 @@
       "name": "machine_max.mtlb",
       "uuid": "8b32835d-c83a-4ddf-a9f0-06d5db4da3c0"
     }
-  },
+  ],
   "pos": [
     0.0,
     0.0,

@@ -5,8 +5,90 @@
     0.7515589396158759
   ],
   "hp_ratio": 1.0,
-  "parts": {
-    "9306ff5e-172c-4946-bd7a-e20ef58775a4": {
+  "parts": [
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 3,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              186.803,
+              -59.56399,
+              -106.63351
+            ],
+            "rotation": [
+              -0.04695594,
+              -0.67601955,
+              0.026379116,
+              0.7349128
+            ],
+            "linear_vel": [
+              -1.0772786E-4,
+              1.1588633E-4,
+              9.867428E-4
+            ],
+            "angular_vel": [
+              0.002661553,
+              -1.5921476E-4,
+              2.7600612E-4
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:r700_wheel",
+      "name": "探路者R700车轮",
+      "uuid": "06b6aa18-6bcb-48fa-ba35-c82ca752394b",
+      "variant": "default"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 5,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              188.65842,
+              -59.56392,
+              -106.79189
+            ],
+            "rotation": [
+              0.06789834,
+              -0.6636948,
+              0.13117401,
+              0.7332752
+            ],
+            "linear_vel": [
+              -2.3036065E-4,
+              1.2665987E-4,
+              0.0012400413
+            ],
+            "angular_vel": [
+              0.0029210625,
+              -1.7915296E-4,
+              -3.5266157E-10
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:r700_wheel",
+      "name": "探路者R700车轮",
+      "uuid": "74564c2b-aeb8-406a-a0c1-43327573026d",
+      "variant": "default"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -77,90 +159,8 @@
       "name": "探路者R700车架",
       "uuid": "9306ff5e-172c-4946-bd7a-e20ef58775a4",
       "variant": "default"
-    },
-    "06b6aa18-6bcb-48fa-ba35-c82ca752394b": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 3,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              186.803,
-              -59.56399,
-              -106.63351
-            ],
-            "rotation": [
-              -0.04695594,
-              -0.67601955,
-              0.026379116,
-              0.7349128
-            ],
-            "linear_vel": [
-              -1.0772786E-4,
-              1.1588633E-4,
-              9.867428E-4
-            ],
-            "angular_vel": [
-              0.002661553,
-              -1.5921476E-4,
-              2.7600612E-4
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:r700_wheel",
-      "name": "探路者R700车轮",
-      "uuid": "06b6aa18-6bcb-48fa-ba35-c82ca752394b",
-      "variant": "default"
-    },
-    "74564c2b-aeb8-406a-a0c1-43327573026d": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 5,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              188.65842,
-              -59.56392,
-              -106.79189
-            ],
-            "rotation": [
-              0.06789834,
-              -0.6636948,
-              0.13117401,
-              0.7332752
-            ],
-            "linear_vel": [
-              -2.3036065E-4,
-              1.2665987E-4,
-              0.0012400413
-            ],
-            "angular_vel": [
-              0.0029210625,
-              -1.7915296E-4,
-              -3.5266157E-10
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:r700_wheel",
-      "name": "探路者R700车轮",
-      "uuid": "74564c2b-aeb8-406a-a0c1-43327573026d",
-      "variant": "default"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "06b6aa18-6bcb-48fa-ba35-c82ca752394b",

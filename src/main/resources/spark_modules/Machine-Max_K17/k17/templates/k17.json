@@ -1,6 +1,6 @@
 {
-  "parts": {
-    "0bfce524-9651-40d9-bb7a-37c89ceaa8dd": {
+  "parts": [
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -111,20 +111,20 @@
       "registry_key": "k17:k17_hull",
       "name": "machine_max.k17_hull"
     },
-    "7e3aac88-a1d1-4d6c-9a8f-9efbbf4d26b8": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
             "position": [
-              3.171875,
-              -0.2729473,
-              1.324707
+              3.0783691,
+              -0.27290046,
+              -1.5263672
             ],
             "rotation": [
-              -0.029756185,
-              -0.69482136,
-              -0.029004501,
-              0.7179809
+              -0.14861552,
+              -0.68032795,
+              -0.14410478,
+              0.7030655
             ],
             "linear_vel": [
               0.0,
@@ -142,56 +142,62 @@
               "integrity_ratio": 1.0
             }
           },
-          "id": 25
+          "id": 23,
+          "durability_ratio": 1.0
         }
       },
+      "shared_durability_ratio": 1.0,
       "material_assembling_progress": 2147483647,
-      "uuid": "7e3aac88-a1d1-4d6c-9a8f-9efbbf4d26b8",
-      "variant": "right",
-      "registry_key": "k17:k17_wheel",
-      "name": "machine_max.k17_wheel"
-    },
-    "a30dd424-06f7-4969-8b7a-89ad83357946": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -3.112793,
-              -0.26636624,
-              -1.3234863
-            ],
-            "rotation": [
-              -0.1738852,
-              -0.67483735,
-              -0.16864708,
-              0.6970772
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 35
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "uuid": "a30dd424-06f7-4969-8b7a-89ad83357946",
+      "uuid": "261a2654-bd2f-4470-bde3-7a82a9b96daa",
       "variant": "left",
+      "assembling_progress": 1.0,
       "registry_key": "k17:k17_wheel",
       "name": "machine_max.k17_wheel"
     },
-    "4035ede9-8625-46b4-be71-03ae31fbe63c": {
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -1.2077637,
+              -0.268327,
+              1.4682617
+            ],
+            "rotation": [
+              -0.29486334,
+              -0.63417095,
+              -0.28564247,
+              0.6552031
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 31,
+          "durability_ratio": 1.0
+        }
+      },
+      "shared_durability_ratio": 1.0,
+      "material_assembling_progress": 2147483647,
+      "uuid": "3a633c99-0c10-46fa-ba45-dff9287a0a43",
+      "variant": "right",
+      "assembling_progress": 1.0,
+      "registry_key": "k17:k17_wheel",
+      "name": "machine_max.k17_wheel"
+    },
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -231,47 +237,7 @@
       "registry_key": "k17:k17_wheel",
       "name": "machine_max.k17_wheel"
     },
-    "b7e65aec-be19-4556-b050-ede734a3325d": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -3.019287,
-              -0.266415,
-              1.5275879
-            ],
-            "rotation": [
-              -0.02773676,
-              -0.6945906,
-              -0.02711054,
-              0.71835893
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 39
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "uuid": "b7e65aec-be19-4556-b050-ede734a3325d",
-      "variant": "right",
-      "registry_key": "k17:k17_wheel",
-      "name": "machine_max.k17_wheel"
-    },
-    "47ae02c5-534a-4b23-8c30-adf4becaa1b1": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -516,20 +482,20 @@
       "registry_key": "k17:k17_turret",
       "name": "machine_max.k17_turret"
     },
-    "b93169ff-5421-4e79-8319-1f13cb69a7c2": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
             "position": [
-              1.1728516,
-              -0.27089012,
-              -1.4638672
+              3.171875,
+              -0.2729473,
+              1.324707
             ],
             "rotation": [
-              -0.115737565,
-              -0.68631154,
-              -0.11224827,
-              0.70921195
+              -0.029756185,
+              -0.69482136,
+              -0.029004501,
+              0.7179809
             ],
             "linear_vel": [
               0.0,
@@ -547,59 +513,16 @@
               "integrity_ratio": 1.0
             }
           },
-          "id": 33
+          "id": 25
         }
       },
       "material_assembling_progress": 2147483647,
-      "uuid": "b93169ff-5421-4e79-8319-1f13cb69a7c2",
-      "variant": "left",
+      "uuid": "7e3aac88-a1d1-4d6c-9a8f-9efbbf4d26b8",
+      "variant": "right",
       "registry_key": "k17:k17_wheel",
       "name": "machine_max.k17_wheel"
     },
-    "261a2654-bd2f-4470-bde3-7a82a9b96daa": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              3.0783691,
-              -0.27290046,
-              -1.5263672
-            ],
-            "rotation": [
-              -0.14861552,
-              -0.68032795,
-              -0.14410478,
-              0.7030655
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 23,
-          "durability_ratio": 1.0
-        }
-      },
-      "shared_durability_ratio": 1.0,
-      "material_assembling_progress": 2147483647,
-      "uuid": "261a2654-bd2f-4470-bde3-7a82a9b96daa",
-      "variant": "left",
-      "assembling_progress": 1.0,
-      "registry_key": "k17:k17_wheel",
-      "name": "machine_max.k17_wheel"
-    },
-    "88c33b8e-84bd-4595-9bff-436a4c103fa6": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -642,20 +565,20 @@
       "registry_key": "k17:k17_wheel",
       "name": "machine_max.k17_wheel"
     },
-    "3a633c99-0c10-46fa-ba45-dff9287a0a43": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
             "position": [
-              -1.2077637,
-              -0.268327,
-              1.4682617
+              -3.112793,
+              -0.26636624,
+              -1.3234863
             ],
             "rotation": [
-              -0.29486334,
-              -0.63417095,
-              -0.28564247,
-              0.6552031
+              -0.1738852,
+              -0.67483735,
+              -0.16864708,
+              0.6970772
             ],
             "linear_vel": [
               0.0,
@@ -673,19 +596,96 @@
               "integrity_ratio": 1.0
             }
           },
-          "id": 31,
-          "durability_ratio": 1.0
+          "id": 35
         }
       },
-      "shared_durability_ratio": 1.0,
       "material_assembling_progress": 2147483647,
-      "uuid": "3a633c99-0c10-46fa-ba45-dff9287a0a43",
+      "uuid": "a30dd424-06f7-4969-8b7a-89ad83357946",
+      "variant": "left",
+      "registry_key": "k17:k17_wheel",
+      "name": "machine_max.k17_wheel"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -3.019287,
+              -0.266415,
+              1.5275879
+            ],
+            "rotation": [
+              -0.02773676,
+              -0.6945906,
+              -0.02711054,
+              0.71835893
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 39
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "uuid": "b7e65aec-be19-4556-b050-ede734a3325d",
       "variant": "right",
-      "assembling_progress": 1.0,
+      "registry_key": "k17:k17_wheel",
+      "name": "machine_max.k17_wheel"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              1.1728516,
+              -0.27089012,
+              -1.4638672
+            ],
+            "rotation": [
+              -0.115737565,
+              -0.68631154,
+              -0.11224827,
+              0.70921195
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 33
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "uuid": "b93169ff-5421-4e79-8319-1f13cb69a7c2",
+      "variant": "left",
       "registry_key": "k17:k17_wheel",
       "name": "machine_max.k17_wheel"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "261a2654-bd2f-4470-bde3-7a82a9b96daa",

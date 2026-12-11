@@ -17,15 +17,171 @@
     4.727710843
   ],
   "hp_ratio": 1,
-  "parts": {
-    "7910c76e-9386-46e4-a080-1daf9e542647": {
+  "parts": [
+    {
+      "registry_key": "type59:type59_turret",
+      "name": "part.type59.type59_turret",
+      "uuid": "0dadc0e1-6d67-47b0-a158-96db2b9d50d0",
+      "variant": "standard",
+      "assembling_progress": 1,
+      "material_assembling_progress": 99999,
+      "shared_durability_ratio": 1,
+      "texture_name": "default",
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "id": 16,
+          "durability_ratio": 1,
+          "pos_rot_vel_vel": {
+            "position": [
+              0,
+              2.298192771,
+              0.164156627
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "linear_vel": [
+              0,
+              0,
+              0
+            ],
+            "angular_vel": [
+              0,
+              0,
+              0
+            ]
+          },
+          "connector_data": {},
+          "subsystem_data": {}
+        },
+        "sub_part.type59.gun": {
+          "id": 17,
+          "durability_ratio": 1,
+          "pos_rot_vel_vel": {
+            "position": [
+              0,
+              2.280135542,
+              -1.395331325
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "linear_vel": [
+              0,
+              0,
+              0
+            ],
+            "angular_vel": [
+              0,
+              0,
+              0
+            ]
+          },
+          "connector_data": {},
+          "subsystem_data": {}
+        },
+        "sub_part.type59.barrel": {
+          "id": 18,
+          "durability_ratio": 1,
+          "pos_rot_vel_vel": {
+            "position": [
+              0,
+              2.275054895,
+              -4.103915663
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "linear_vel": [
+              0,
+              0,
+              0
+            ],
+            "angular_vel": [
+              0,
+              0,
+              0
+            ]
+          },
+          "connector_data": {},
+          "subsystem_data": {}
+        },
+        "sub_part.type59.aa_azimuth": {
+          "id": 19,
+          "durability_ratio": 1,
+          "pos_rot_vel_vel": {
+            "position": [
+              0.577010542,
+              2.995858434,
+              0.533509036
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "linear_vel": [
+              0,
+              0,
+              0
+            ],
+            "angular_vel": [
+              0,
+              0,
+              0
+            ]
+          },
+          "connector_data": {},
+          "subsystem_data": {}
+        },
+        "sub_part.type59.aa_elevation": {
+          "id": 20,
+          "durability_ratio": 1,
+          "pos_rot_vel_vel": {
+            "position": [
+              0.564288404,
+              3.307756024,
+              -0.328313253
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "linear_vel": [
+              0,
+              0,
+              0
+            ],
+            "angular_vel": [
+              0,
+              0,
+              0
+            ]
+          },
+          "connector_data": {},
+          "subsystem_data": {}
+        }
+      }
+    },
+    {
       "registry_key": "type59:type59_hull",
       "name": "part.type59.type59_hull",
       "uuid": "7910c76e-9386-46e4-a080-1daf9e542647",
       "variant": "standard",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -465,166 +621,8 @@
           "subsystem_data": {}
         }
       }
-    },
-    "0dadc0e1-6d67-47b0-a158-96db2b9d50d0": {
-      "registry_key": "type59:type59_turret",
-      "name": "part.type59.type59_turret",
-      "uuid": "0dadc0e1-6d67-47b0-a158-96db2b9d50d0",
-      "variant": "standard",
-      "assembling_progress": 1,
-      "material_assembling_progress": 99999,
-      "render_wireframe": false,
-      "shared_durability_ratio": 1,
-      "texture_name": "default",
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "id": 16,
-          "durability_ratio": 1,
-          "pos_rot_vel_vel": {
-            "position": [
-              0,
-              2.298192771,
-              0.164156627
-            ],
-            "rotation": [
-              0,
-              0,
-              0,
-              1
-            ],
-            "linear_vel": [
-              0,
-              0,
-              0
-            ],
-            "angular_vel": [
-              0,
-              0,
-              0
-            ]
-          },
-          "connector_data": {},
-          "subsystem_data": {}
-        },
-        "sub_part.type59.gun": {
-          "id": 17,
-          "durability_ratio": 1,
-          "pos_rot_vel_vel": {
-            "position": [
-              0,
-              2.280135542,
-              -1.395331325
-            ],
-            "rotation": [
-              0,
-              0,
-              0,
-              1
-            ],
-            "linear_vel": [
-              0,
-              0,
-              0
-            ],
-            "angular_vel": [
-              0,
-              0,
-              0
-            ]
-          },
-          "connector_data": {},
-          "subsystem_data": {}
-        },
-        "sub_part.type59.barrel": {
-          "id": 18,
-          "durability_ratio": 1,
-          "pos_rot_vel_vel": {
-            "position": [
-              0,
-              2.275054895,
-              -4.103915663
-            ],
-            "rotation": [
-              0,
-              0,
-              0,
-              1
-            ],
-            "linear_vel": [
-              0,
-              0,
-              0
-            ],
-            "angular_vel": [
-              0,
-              0,
-              0
-            ]
-          },
-          "connector_data": {},
-          "subsystem_data": {}
-        },
-        "sub_part.type59.aa_azimuth": {
-          "id": 19,
-          "durability_ratio": 1,
-          "pos_rot_vel_vel": {
-            "position": [
-              0.577010542,
-              2.995858434,
-              0.533509036
-            ],
-            "rotation": [
-              0,
-              0,
-              0,
-              1
-            ],
-            "linear_vel": [
-              0,
-              0,
-              0
-            ],
-            "angular_vel": [
-              0,
-              0,
-              0
-            ]
-          },
-          "connector_data": {},
-          "subsystem_data": {}
-        },
-        "sub_part.type59.aa_elevation": {
-          "id": 20,
-          "durability_ratio": 1,
-          "pos_rot_vel_vel": {
-            "position": [
-              0.564288404,
-              3.307756024,
-              -0.328313253
-            ],
-            "rotation": [
-              0,
-              0,
-              0,
-              1
-            ],
-            "linear_vel": [
-              0,
-              0,
-              0
-            ],
-            "angular_vel": [
-              0,
-              0,
-              0
-            ]
-          },
-          "connector_data": {},
-          "subsystem_data": {}
-        }
-      }
     }
-  },
+  ],
   "connections": [
     {
       "partUuidA": "0dadc0e1-6d67-47b0-a158-96db2b9d50d0",

@@ -549,8 +549,8 @@
     "author": "Dev",
     "created_at": "2026-11-25T16:29:38.508134500+08:00"
   },
-  "parts": {
-    "bd9e623d-15ca-44dd-86dd-e68de05b5e02": {
+  "parts": [
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -843,7 +843,7 @@
       "name": "machine_max.santana_hull",
       "uuid": "bd9e623d-15ca-44dd-86dd-e68de05b5e02"
     },
-    "d64cab87-d864-4e5c-a7f0-b0b79ad3edea": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -883,7 +883,7 @@
       "name": "machine_max.santana_wheel",
       "uuid": "d64cab87-d864-4e5c-a7f0-b0b79ad3edea"
     },
-    "4f550c6a-a98d-4800-b92d-04a33e50c7b8": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -923,7 +923,7 @@
       "name": "machine_max.santana_wheel",
       "uuid": "4f550c6a-a98d-4800-b92d-04a33e50c7b8"
     },
-    "8ef11453-0f51-40c3-8c40-ba44f1bc06f7": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -963,7 +963,7 @@
       "name": "machine_max.santana_wheel",
       "uuid": "8ef11453-0f51-40c3-8c40-ba44f1bc06f7"
     },
-    "f614cc5c-cbcd-44bc-bf20-a4bcc9d0bffc": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -1003,7 +1003,7 @@
       "name": "machine_max.santana_wheel",
       "uuid": "f614cc5c-cbcd-44bc-bf20-a4bcc9d0bffc"
     },
-    "e112ca3d-89d8-4b30-8fd3-00b0828c3dda": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -1046,7 +1046,7 @@
       "name": "machine_max.santana_trunk_door",
       "uuid": "e112ca3d-89d8-4b30-8fd3-00b0828c3dda"
     },
-    "768a9803-c330-4901-85e7-fec5a12dbcbd": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -1089,7 +1089,7 @@
       "name": "machine_max.santana_hood",
       "uuid": "768a9803-c330-4901-85e7-fec5a12dbcbd"
     },
-    "8db10183-ec08-4ea4-a021-82e55eeed00c": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -1132,7 +1132,7 @@
       "name": "machine_max.santana_door",
       "uuid": "8db10183-ec08-4ea4-a021-82e55eeed00c"
     },
-    "3df153ea-173e-43f3-9c55-4c5c0eb42db1": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -1175,7 +1175,7 @@
       "name": "machine_max.santana_door",
       "uuid": "3df153ea-173e-43f3-9c55-4c5c0eb42db1"
     },
-    "ff04f4b7-d500-483f-94f2-6b9b6de6f340": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -1218,7 +1218,7 @@
       "name": "machine_max.santana_door",
       "uuid": "ff04f4b7-d500-483f-94f2-6b9b6de6f340"
     },
-    "06c517e2-25bc-41ee-aeac-b7f2bddac86f": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -1261,21 +1261,8 @@
       "name": "machine_max.santana_door",
       "uuid": "06c517e2-25bc-41ee-aeac-b7f2bddac86f"
     }
-  },
-  "part_order": [
-    "bd9e623d-15ca-44dd-86dd-e68de05b5e02",
-    "d64cab87-d864-4e5c-a7f0-b0b79ad3edea",
-    "4f550c6a-a98d-4800-b92d-04a33e50c7b8",
-    "8ef11453-0f51-40c3-8c40-ba44f1bc06f7",
-    "f614cc5c-cbcd-44bc-bf20-a4bcc9d0bffc",
-    "e112ca3d-89d8-4b30-8fd3-00b0828c3dda",
-    "768a9803-c330-4901-85e7-fec5a12dbcbd",
-    "8db10183-ec08-4ea4-a021-82e55eeed00c",
-    "3df153ea-173e-43f3-9c55-4c5c0eb42db1",
-    "ff04f4b7-d500-483f-94f2-6b9b6de6f340",
-    "06c517e2-25bc-41ee-aeac-b7f2bddac86f"
   ],
-  "pos": [
+"pos": [
     0.0,
     0.0,
     0.0

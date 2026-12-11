@@ -1,6 +1,86 @@
 {
-  "parts": {
-    "720da790-0156-4f87-8e45-03349b463b3a": {
+  "parts": [
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -0.80981445,
+              -0.13022,
+              -1.0773773
+            ],
+            "rotation": [
+              0.003481975,
+              -0.6922756,
+              0.0031814983,
+              0.7216178
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 17
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "uuid": "53471c64-35fc-46cd-aeaf-22841940919d",
+      "variant": "left",
+      "registry_key": "sdkfz234:sdkfz234_wheel",
+      "name": "machine_max.sdkfz234_wheel"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -0.71765137,
+              -0.13021511,
+              1.1407928
+            ],
+            "rotation": [
+              0.009968411,
+              -0.6922118,
+              0.009735044,
+              0.7215598
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 25
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "uuid": "6e096252-9044-4e8a-9841-019e6e4ea96e",
+      "variant": "right",
+      "registry_key": "sdkfz234:sdkfz234_wheel",
+      "name": "machine_max.sdkfz234_wheel"
+    },
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -40,7 +120,202 @@
       "registry_key": "sdkfz234:sdkfz234_wheel",
       "name": "machine_max.sdkfz234_wheel"
     },
-    "9637eec5-da9d-42ae-bd22-3c28eb8ee3e9": {
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              2.203125,
+              -0.12887388,
+              1.019577
+            ],
+            "rotation": [
+              0.008195425,
+              -0.6922413,
+              0.008124568,
+              0.7215739
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 27
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "uuid": "85d8a55f-3198-41c4-ad52-4aba5ae31c22",
+      "variant": "right",
+      "registry_key": "sdkfz234:sdkfz234_wheel",
+      "name": "machine_max.sdkfz234_wheel"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              0.6796875,
+              -0.12953675,
+              -1.1392059
+            ],
+            "rotation": [
+              0.017764153,
+              -0.69208145,
+              0.016853197,
+              0.72140396
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 19
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "uuid": "8919fcd4-3b51-47ca-8c43-47940b478a1f",
+      "variant": "left",
+      "registry_key": "sdkfz234:sdkfz234_wheel",
+      "name": "machine_max.sdkfz234_wheel"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -0.5592041,
+              -0.15659755,
+              0.023223877
+            ],
+            "rotation": [
+              0.003978594,
+              -0.6922798,
+              0.003885571,
+              0.72160774
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.hull_back_mount": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.hull_left_wheel_01": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.hull_right_wheel_01": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.hull_left_wheel_02": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.hull_left_wheel_03": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.hull_left_wheel_04": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.hull_right_wheel_04": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.hull_right_wheel_03": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.hull_right_wheel_02": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.hull_turret_axis": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "subsystem_data": {
+            "subsystem.machine_max.engine": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.car_controller": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.transmission": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.left_wheel_03": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.left_wheel_04": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.left_wheel_01": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.left_wheel_02": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.right_wheel_01": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.gearbox": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.right_wheel_02": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.back_case": {
+              "Items": [],
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.right_wheel_03": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.radio_seat": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.right_wheel_04": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.driver_seat": {
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 5
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "uuid": "92610814-fbf0-4d0a-bfdf-04c6f094784d",
+      "variant": "sdkfz234_2",
+      "registry_key": "sdkfz234:sdkfz234_hull",
+      "name": "machine_max.sdkfz234_hull"
+    },
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -80,7 +355,87 @@
       "registry_key": "sdkfz234:sdkfz234_wheel",
       "name": "machine_max.sdkfz234_wheel"
     },
-    "f67ad9a2-b9ef-4f75-91fb-f20d63dce939": {
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              2.110962,
+              -0.12887925,
+              -1.1986084
+            ],
+            "rotation": [
+              0.011736018,
+              -0.69220096,
+              0.011019417,
+              0.7215252
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 21
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "uuid": "b564a9f4-d80e-46cd-8547-9d5647795331",
+      "variant": "left",
+      "registry_key": "sdkfz234:sdkfz234_wheel",
+      "name": "machine_max.sdkfz234_wheel"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              0.7717285,
+              -0.12953115,
+              1.0789642
+            ],
+            "rotation": [
+              0.010397265,
+              -0.6922085,
+              0.010201974,
+              0.7215506
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 23
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "uuid": "e80b211f-128d-497c-ad20-6511af273194",
+      "variant": "right",
+      "registry_key": "sdkfz234:sdkfz234_wheel",
+      "name": "machine_max.sdkfz234_wheel"
+    },
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -276,363 +631,8 @@
       "variant": "sdkfz234_2",
       "registry_key": "sdkfz234:sdkfz234_turret",
       "name": "machine_max.sdkfz234_turret"
-    },
-    "92610814-fbf0-4d0a-bfdf-04c6f094784d": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -0.5592041,
-              -0.15659755,
-              0.023223877
-            ],
-            "rotation": [
-              0.003978594,
-              -0.6922798,
-              0.003885571,
-              0.72160774
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.hull_back_mount": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.hull_left_wheel_01": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.hull_right_wheel_01": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.hull_left_wheel_02": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.hull_left_wheel_03": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.hull_left_wheel_04": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.hull_right_wheel_04": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.hull_right_wheel_03": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.hull_right_wheel_02": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.hull_turret_axis": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.engine": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.car_controller": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.transmission": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.left_wheel_03": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.left_wheel_04": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.left_wheel_01": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.left_wheel_02": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.right_wheel_01": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.gearbox": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.right_wheel_02": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.back_case": {
-              "Items": [],
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.right_wheel_03": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.radio_seat": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.right_wheel_04": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.driver_seat": {
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 5
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "uuid": "92610814-fbf0-4d0a-bfdf-04c6f094784d",
-      "variant": "sdkfz234_2",
-      "registry_key": "sdkfz234:sdkfz234_hull",
-      "name": "machine_max.sdkfz234_hull"
-    },
-    "8919fcd4-3b51-47ca-8c43-47940b478a1f": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              0.6796875,
-              -0.12953675,
-              -1.1392059
-            ],
-            "rotation": [
-              0.017764153,
-              -0.69208145,
-              0.016853197,
-              0.72140396
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 19
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "uuid": "8919fcd4-3b51-47ca-8c43-47940b478a1f",
-      "variant": "left",
-      "registry_key": "sdkfz234:sdkfz234_wheel",
-      "name": "machine_max.sdkfz234_wheel"
-    },
-    "e80b211f-128d-497c-ad20-6511af273194": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              0.7717285,
-              -0.12953115,
-              1.0789642
-            ],
-            "rotation": [
-              0.010397265,
-              -0.6922085,
-              0.010201974,
-              0.7215506
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 23
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "uuid": "e80b211f-128d-497c-ad20-6511af273194",
-      "variant": "right",
-      "registry_key": "sdkfz234:sdkfz234_wheel",
-      "name": "machine_max.sdkfz234_wheel"
-    },
-    "6e096252-9044-4e8a-9841-019e6e4ea96e": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -0.71765137,
-              -0.13021511,
-              1.1407928
-            ],
-            "rotation": [
-              0.009968411,
-              -0.6922118,
-              0.009735044,
-              0.7215598
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 25
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "uuid": "6e096252-9044-4e8a-9841-019e6e4ea96e",
-      "variant": "right",
-      "registry_key": "sdkfz234:sdkfz234_wheel",
-      "name": "machine_max.sdkfz234_wheel"
-    },
-    "b564a9f4-d80e-46cd-8547-9d5647795331": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              2.110962,
-              -0.12887925,
-              -1.1986084
-            ],
-            "rotation": [
-              0.011736018,
-              -0.69220096,
-              0.011019417,
-              0.7215252
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 21
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "uuid": "b564a9f4-d80e-46cd-8547-9d5647795331",
-      "variant": "left",
-      "registry_key": "sdkfz234:sdkfz234_wheel",
-      "name": "machine_max.sdkfz234_wheel"
-    },
-    "53471c64-35fc-46cd-aeaf-22841940919d": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -0.80981445,
-              -0.13022,
-              -1.0773773
-            ],
-            "rotation": [
-              0.003481975,
-              -0.6922756,
-              0.0031814983,
-              0.7216178
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 17
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "uuid": "53471c64-35fc-46cd-aeaf-22841940919d",
-      "variant": "left",
-      "registry_key": "sdkfz234:sdkfz234_wheel",
-      "name": "machine_max.sdkfz234_wheel"
-    },
-    "85d8a55f-3198-41c4-ad52-4aba5ae31c22": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              2.203125,
-              -0.12887388,
-              1.019577
-            ],
-            "rotation": [
-              0.008195425,
-              -0.6922413,
-              0.008124568,
-              0.7215739
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 27
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "uuid": "85d8a55f-3198-41c4-ad52-4aba5ae31c22",
-      "variant": "right",
-      "registry_key": "sdkfz234:sdkfz234_wheel",
-      "name": "machine_max.sdkfz234_wheel"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "9637eec5-da9d-42ae-bd22-3c28eb8ee3e9",

@@ -125,8 +125,8 @@
     "author": "Dev",
     "created_at": "2026-10-31T09:58:13.075884900+08:00"
   },
-  "parts": {
-    "8b32835d-c83a-4ddf-a9f0-06d5db4da3c0": {
+  "parts": [
+    {
       "sub_parts": {
         "sub_part.mtlb.right_idler": {
           "pos_rot_vel_vel": {
@@ -776,7 +776,7 @@
       "name": "machine_max.mtlb",
       "uuid": "8b32835d-c83a-4ddf-a9f0-06d5db4da3c0"
     },
-    "bfb318ed-d6fc-460e-a840-55a60446f472": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -895,7 +895,7 @@
       "name": "machine_max.pkt_turret",
       "uuid": "bfb318ed-d6fc-460e-a840-55a60446f472"
     }
-  },
+  ],
   "pos": [
     0.0,
     0.0,

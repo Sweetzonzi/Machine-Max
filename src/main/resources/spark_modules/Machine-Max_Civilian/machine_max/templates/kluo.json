@@ -5,8 +5,189 @@
     1.464888095855713
   ],
   "hp_ratio": 1.0,
-  "parts": {
-    "35bf4904-3ecf-4604-bc95-52a86389ce1c": {
+  "parts": [
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.right": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.left": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 41,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              211.58496,
+              -59.53862,
+              -2456.4377
+            ],
+            "rotation": [
+              -0.0014123579,
+              0.70116705,
+              0.0012666872,
+              0.7129945
+            ],
+            "linear_vel": [
+              -9.5921406E-4,
+              0.011187278,
+              -8.061702E-5
+            ],
+            "angular_vel": [
+              5.7259982E-5,
+              -1.2529817E-4,
+              0.0020818443
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:kluo_bumper",
+      "name": "machine_max.kluo_bumper",
+      "uuid": "07da6cb8-59e1-43b5-b3a1-43cee53dc8ae",
+      "variant": "back"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.lock": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.axis": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "subsystem_data": {
+            "subsystem.machine_max.glass": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.rearview_mirror": {
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 13,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              209.42343,
+              -58.711464,
+              -2457.477
+            ],
+            "rotation": [
+              -0.0014121478,
+              0.70120484,
+              0.0012564479,
+              0.7129574
+            ],
+            "linear_vel": [
+              -0.002968515,
+              0.0066222176,
+              -0.0040165586
+            ],
+            "angular_vel": [
+              1.9155879E-4,
+              -0.0030386136,
+              0.0021390961
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:kluo_door",
+      "name": "machine_max.kluo_door",
+      "uuid": "08f678de-c9b0-4877-aabb-e6187652150f",
+      "variant": "right"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.right": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.left": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 39,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              207.81155,
+              -59.59087,
+              -2456.5005
+            ],
+            "rotation": [
+              -0.0014191946,
+              0.7011828,
+              0.0012629454,
+              0.712979
+            ],
+            "linear_vel": [
+              -8.8503456E-4,
+              0.0032345355,
+              -4.559257E-4
+            ],
+            "angular_vel": [
+              3.842202E-5,
+              -8.446409E-5,
+              0.002110967
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:kluo_bumper",
+      "name": "machine_max.kluo_bumper",
+      "uuid": "17826405-72b0-4fe7-b124-5b9d4d83c321",
+      "variant": "front"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 9,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              210.96664,
+              -59.628887,
+              -2457.452
+            ],
+            "rotation": [
+              -0.56403315,
+              0.40799838,
+              0.5703646,
+              0.43599096
+            ],
+            "linear_vel": [
+              -7.33861E-4,
+              -3.643334E-6,
+              -1.6958636E-4
+            ],
+            "angular_vel": [
+              -7.8570545E-10,
+              1.3276343E-9,
+              0.0019959658
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:kluo_wheel",
+      "name": "machine_max.kluo_wheel",
+      "uuid": "29fe300c-bc03-4b8f-85b3-93b20a6d4d2e",
+      "variant": "right"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -172,13 +353,56 @@
           }
         }
       },
-      "custom_recipe": "machine_max:kluo_hull",
       "registry_key": "machine_max:kluo_hull",
       "name": "machine_max.kluo_hull",
       "uuid": "35bf4904-3ecf-4604-bc95-52a86389ce1c",
       "variant": "default"
     },
-    "65853f69-b581-4e52-9586-418a25e0bccb": {
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.lock": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.axis": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 11,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              207.98589,
+              -58.936546,
+              -2456.4976
+            ],
+            "rotation": [
+              -0.0013877702,
+              0.7011865,
+              0.0012303204,
+              0.71297556
+            ],
+            "linear_vel": [
+              -0.0025491684,
+              0.003579475,
+              -4.1077434E-4
+            ],
+            "angular_vel": [
+              3.9594728E-5,
+              -1.06053165E-4,
+              0.0020854115
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:kluo_hood",
+      "name": "machine_max.kluo_hood",
+      "uuid": "52eaed3f-b2ab-44d0-b5e6-c7e1c3b9deb4",
+      "variant": "default"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -225,229 +449,12 @@
           }
         }
       },
-      "custom_recipe": "machine_max:kluo_door",
       "registry_key": "machine_max:kluo_door",
       "name": "machine_max.kluo_door",
       "uuid": "65853f69-b581-4e52-9586-418a25e0bccb",
       "variant": "left"
     },
-    "07da6cb8-59e1-43b5-b3a1-43cee53dc8ae": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.right": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.left": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 41,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              211.58496,
-              -59.53862,
-              -2456.4377
-            ],
-            "rotation": [
-              -0.0014123579,
-              0.70116705,
-              0.0012666872,
-              0.7129945
-            ],
-            "linear_vel": [
-              -9.5921406E-4,
-              0.011187278,
-              -8.061702E-5
-            ],
-            "angular_vel": [
-              5.7259982E-5,
-              -1.2529817E-4,
-              0.0020818443
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:kluo_bumper",
-      "registry_key": "machine_max:kluo_bumper",
-      "name": "machine_max.kluo_bumper",
-      "uuid": "07da6cb8-59e1-43b5-b3a1-43cee53dc8ae",
-      "variant": "back"
-    },
-    "52eaed3f-b2ab-44d0-b5e6-c7e1c3b9deb4": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.lock": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.axis": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 11,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              207.98589,
-              -58.936546,
-              -2456.4976
-            ],
-            "rotation": [
-              -0.0013877702,
-              0.7011865,
-              0.0012303204,
-              0.71297556
-            ],
-            "linear_vel": [
-              -0.0025491684,
-              0.003579475,
-              -4.1077434E-4
-            ],
-            "angular_vel": [
-              3.9594728E-5,
-              -1.06053165E-4,
-              0.0020854115
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:kluo_hood",
-      "registry_key": "machine_max:kluo_hood",
-      "name": "machine_max.kluo_hood",
-      "uuid": "52eaed3f-b2ab-44d0-b5e6-c7e1c3b9deb4",
-      "variant": "default"
-    },
-    "c63d66f0-4406-42ed-9557-6847669cea00": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 5,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              208.42972,
-              -59.628887,
-              -2455.479
-            ],
-            "rotation": [
-              0.7129178,
-              -0.015889702,
-              -0.70096636,
-              0.011911257
-            ],
-            "linear_vel": [
-              -9.4228017E-4,
-              -1.4650822E-4,
-              -0.0054107546
-            ],
-            "angular_vel": [
-              -0.0145548545,
-              7.187462E-7,
-              -9.313226E-9
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:kluo_wheel",
-      "registry_key": "machine_max:kluo_wheel",
-      "name": "machine_max.kluo_wheel",
-      "uuid": "c63d66f0-4406-42ed-9557-6847669cea00",
-      "variant": "left"
-    },
-    "85bd0628-75cf-4834-b98c-65795babe5b3": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 3,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              210.93304,
-              -59.628834,
-              -2455.4375
-            ],
-            "rotation": [
-              0.52665883,
-              -0.49180558,
-              -0.499671,
-              -0.48071453
-            ],
-            "linear_vel": [
-              -6.4793316E-4,
-              -4.900247E-5,
-              -1.5707068E-4
-            ],
-            "angular_vel": [
-              0.0031628502,
-              4.5983484E-10,
-              0.0017643073
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:kluo_wheel",
-      "registry_key": "machine_max:kluo_wheel",
-      "name": "machine_max.kluo_wheel",
-      "uuid": "85bd0628-75cf-4834-b98c-65795babe5b3",
-      "variant": "left"
-    },
-    "29fe300c-bc03-4b8f-85b3-93b20a6d4d2e": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 9,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              210.96664,
-              -59.628887,
-              -2457.452
-            ],
-            "rotation": [
-              -0.56403315,
-              0.40799838,
-              0.5703646,
-              0.43599096
-            ],
-            "linear_vel": [
-              -7.33861E-4,
-              -3.643334E-6,
-              -1.6958636E-4
-            ],
-            "angular_vel": [
-              -7.8570545E-10,
-              1.3276343E-9,
-              0.0019959658
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:kluo_wheel",
-      "registry_key": "machine_max:kluo_wheel",
-      "name": "machine_max.kluo_wheel",
-      "uuid": "29fe300c-bc03-4b8f-85b3-93b20a6d4d2e",
-      "variant": "right"
-    },
-    "7875fd53-07f5-47b7-ab52-4313c5c48f57": {
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -497,111 +504,12 @@
           }
         }
       },
-      "custom_recipe": "machine_max:kluo_trunk_door",
       "registry_key": "machine_max:kluo_trunk_door",
       "name": "machine_max.kluo_trunk_door",
       "uuid": "7875fd53-07f5-47b7-ab52-4313c5c48f57",
       "variant": "default"
     },
-    "17826405-72b0-4fe7-b124-5b9d4d83c321": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.right": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.left": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 39,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              207.81155,
-              -59.59087,
-              -2456.5005
-            ],
-            "rotation": [
-              -0.0014191946,
-              0.7011828,
-              0.0012629454,
-              0.712979
-            ],
-            "linear_vel": [
-              -8.8503456E-4,
-              0.0032345355,
-              -4.559257E-4
-            ],
-            "angular_vel": [
-              3.842202E-5,
-              -8.446409E-5,
-              0.002110967
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:kluo_bumper",
-      "registry_key": "machine_max:kluo_bumper",
-      "name": "machine_max.kluo_bumper",
-      "uuid": "17826405-72b0-4fe7-b124-5b9d4d83c321",
-      "variant": "front"
-    },
-    "08f678de-c9b0-4877-aabb-e6187652150f": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.lock": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.axis": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.glass": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.rearview_mirror": {
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 13,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              209.42343,
-              -58.711464,
-              -2457.477
-            ],
-            "rotation": [
-              -0.0014121478,
-              0.70120484,
-              0.0012564479,
-              0.7129574
-            ],
-            "linear_vel": [
-              -0.002968515,
-              0.0066222176,
-              -0.0040165586
-            ],
-            "angular_vel": [
-              1.9155879E-4,
-              -0.0030386136,
-              0.0021390961
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:kluo_door",
-      "registry_key": "machine_max:kluo_door",
-      "name": "machine_max.kluo_door",
-      "uuid": "08f678de-c9b0-4877-aabb-e6187652150f",
-      "variant": "right"
-    },
-    "7f608f01-c28c-49cc-9601-a99f8c856672": {
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -637,13 +545,94 @@
           }
         }
       },
-      "custom_recipe": "machine_max:kluo_wheel",
       "registry_key": "machine_max:kluo_wheel",
       "name": "machine_max.kluo_wheel",
       "uuid": "7f608f01-c28c-49cc-9601-a99f8c856672",
       "variant": "right"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 3,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              210.93304,
+              -59.628834,
+              -2455.4375
+            ],
+            "rotation": [
+              0.52665883,
+              -0.49180558,
+              -0.499671,
+              -0.48071453
+            ],
+            "linear_vel": [
+              -6.4793316E-4,
+              -4.900247E-5,
+              -1.5707068E-4
+            ],
+            "angular_vel": [
+              0.0031628502,
+              4.5983484E-10,
+              0.0017643073
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:kluo_wheel",
+      "name": "machine_max.kluo_wheel",
+      "uuid": "85bd0628-75cf-4834-b98c-65795babe5b3",
+      "variant": "left"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 5,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              208.42972,
+              -59.628887,
+              -2455.479
+            ],
+            "rotation": [
+              0.7129178,
+              -0.015889702,
+              -0.70096636,
+              0.011911257
+            ],
+            "linear_vel": [
+              -9.4228017E-4,
+              -1.4650822E-4,
+              -0.0054107546
+            ],
+            "angular_vel": [
+              -0.0145548545,
+              7.187462E-7,
+              -9.313226E-9
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:kluo_wheel",
+      "name": "machine_max.kluo_wheel",
+      "uuid": "c63d66f0-4406-42ed-9557-6847669cea00",
+      "variant": "left"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "85bd0628-75cf-4834-b98c-65795babe5b3",

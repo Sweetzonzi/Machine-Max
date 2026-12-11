@@ -5,50 +5,8 @@
     1.381404161453247
   ],
   "hp_ratio": 1.0,
-  "parts": {
-    "d4df3d84-b5e8-4131-af19-4a9e0d4e968b": {
-      "material_assembling_progress": 4,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 1,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              76.236206,
-              -59.655136,
-              -71.965416
-            ],
-            "rotation": [
-              0.7090874,
-              -0.14920399,
-              -0.67395824,
-              -0.14392191
-            ],
-            "linear_vel": [
-              -9.0245885E-4,
-              9.860098E-5,
-              1.9273625E-4
-            ],
-            "angular_vel": [
-              0.0010348749,
-              -1.010676E-10,
-              -7.767401E-5
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:mini_ev_wheel",
-      "registry_key": "machine_max:mini_ev_wheel",
-      "name": "machine_max.mini_ev_wheel",
-      "uuid": "d4df3d84-b5e8-4131-af19-4a9e0d4e968b",
-      "variant": "left"
-    },
-    "12177e2b-5fd4-4edf-87b2-64c0f02c1446": {
+  "parts": [
+    {
       "material_assembling_progress": 4,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -84,97 +42,12 @@
           }
         }
       },
-      "custom_recipe": "machine_max:mini_ev_wheel",
       "registry_key": "machine_max:mini_ev_wheel",
       "name": "machine_max.mini_ev_wheel",
       "uuid": "12177e2b-5fd4-4edf-87b2-64c0f02c1446",
       "variant": "right"
     },
-    "d273a1d9-a479-434f-80db-96dd79603903": {
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 11,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              73.795105,
-              -59.655262,
-              -72.08002
-            ],
-            "rotation": [
-              -0.020446995,
-              0.69028926,
-              0.007384953,
-              0.7232068
-            ],
-            "linear_vel": [
-              -9.217095E-4,
-              -7.6413155E-5,
-              5.007775E-4
-            ],
-            "angular_vel": [
-              -0.0012367687,
-              3.3896672E-9,
-              0.0026568486
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:mini_ev_wheel",
-      "registry_key": "machine_max:mini_ev_wheel",
-      "name": "machine_max.mini_ev_wheel",
-      "uuid": "d273a1d9-a479-434f-80db-96dd79603903",
-      "variant": "left"
-    },
-    "a4dba1be-c739-408e-9c5d-1ae3c58a0c07": {
-      "material_assembling_progress": 4,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 3,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              76.322174,
-              -59.655136,
-              -73.79697
-            ],
-            "rotation": [
-              0.697809,
-              -0.17068432,
-              -0.66892254,
-              -0.19097686
-            ],
-            "linear_vel": [
-              -8.2462456E-4,
-              1.0728836E-6,
-              3.429667E-4
-            ],
-            "angular_vel": [
-              -8.756682E-5,
-              1.1607126E-6,
-              1.4551915E-11
-            ]
-          }
-        }
-      },
-      "custom_recipe": "machine_max:mini_ev_wheel",
-      "registry_key": "machine_max:mini_ev_wheel",
-      "name": "machine_max.mini_ev_wheel",
-      "uuid": "a4dba1be-c739-408e-9c5d-1ae3c58a0c07",
-      "variant": "right"
-    },
-    "88b3aa04-f5c8-47be-8258-e8efc0daf02d": {
+    {
       "material_assembling_progress": 14,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -265,13 +138,135 @@
           }
         }
       },
-      "custom_recipe": "machine_max:mini_ev_hull",
       "registry_key": "machine_max:mini_ev_hull",
       "name": "machine_max.mini_ev_hull",
       "uuid": "88b3aa04-f5c8-47be-8258-e8efc0daf02d",
       "variant": "default"
+    },
+    {
+      "material_assembling_progress": 4,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 3,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              76.322174,
+              -59.655136,
+              -73.79697
+            ],
+            "rotation": [
+              0.697809,
+              -0.17068432,
+              -0.66892254,
+              -0.19097686
+            ],
+            "linear_vel": [
+              -8.2462456E-4,
+              1.0728836E-6,
+              3.429667E-4
+            ],
+            "angular_vel": [
+              -8.756682E-5,
+              1.1607126E-6,
+              1.4551915E-11
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:mini_ev_wheel",
+      "name": "machine_max.mini_ev_wheel",
+      "uuid": "a4dba1be-c739-408e-9c5d-1ae3c58a0c07",
+      "variant": "right"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 11,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              73.795105,
+              -59.655262,
+              -72.08002
+            ],
+            "rotation": [
+              -0.020446995,
+              0.69028926,
+              0.007384953,
+              0.7232068
+            ],
+            "linear_vel": [
+              -9.217095E-4,
+              -7.6413155E-5,
+              5.007775E-4
+            ],
+            "angular_vel": [
+              -0.0012367687,
+              3.3896672E-9,
+              0.0026568486
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:mini_ev_wheel",
+      "name": "machine_max.mini_ev_wheel",
+      "uuid": "d273a1d9-a479-434f-80db-96dd79603903",
+      "variant": "left"
+    },
+    {
+      "material_assembling_progress": 4,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 1,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              76.236206,
+              -59.655136,
+              -71.965416
+            ],
+            "rotation": [
+              0.7090874,
+              -0.14920399,
+              -0.67395824,
+              -0.14392191
+            ],
+            "linear_vel": [
+              -9.0245885E-4,
+              9.860098E-5,
+              1.9273625E-4
+            ],
+            "angular_vel": [
+              0.0010348749,
+              -1.010676E-10,
+              -7.767401E-5
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:mini_ev_wheel",
+      "name": "machine_max.mini_ev_wheel",
+      "uuid": "d4df3d84-b5e8-4131-af19-4a9e0d4e968b",
+      "variant": "left"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "12177e2b-5fd4-4edf-87b2-64c0f02c1446",

@@ -5,9 +5,8 @@
     2.1693298339843636
   ],
   "hp_ratio": 1.0,
-  "parts": {
-    "7be81402-672a-40b2-b28e-1696323643bc": {
-      "custom_recipe": "machine_max:szn_wheel",
+  "parts": [
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -48,8 +47,130 @@
       "uuid": "7be81402-672a-40b2-b28e-1696323643bc",
       "variant": "left"
     },
-    "c384d3f0-efe8-4fe0-bb7e-b8bf469d655d": {
-      "custom_recipe": "machine_max:szn_chassis",
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 25,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              -333.50067,
+              -59.25046,
+              -288.44937
+            ],
+            "rotation": [
+              -0.17010157,
+              0.01975746,
+              -0.0056419577,
+              0.9852123
+            ],
+            "linear_vel": [
+              -1.4577078E-4,
+              -7.5899065E-5,
+              -8.6574943E-4
+            ],
+            "angular_vel": [
+              -4.0131686E-6,
+              -7.727106E-5,
+              1.3963924E-11
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:szn_wheel",
+      "name": "machine_max.szn_wheel",
+      "uuid": "a81b2615-3f2a-4add-a045-3ff688c5828f",
+      "variant": "left"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 29,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              -331.15732,
+              -59.250423,
+              -285.972
+            ],
+            "rotation": [
+              -4.3201516E-4,
+              0.018526629,
+              0.009174999,
+              0.9997862
+            ],
+            "linear_vel": [
+              1.757982E-4,
+              1.18367374E-4,
+              -1.8336548E-5
+            ],
+            "angular_vel": [
+              9.78906E-7,
+              -8.377251E-5,
+              -4.8039246E-11
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:szn_wheel",
+      "name": "machine_max.szn_wheel",
+      "uuid": "ac06b0e0-f43d-47c3-a46d-078c400d78f5",
+      "variant": "right"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 23,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              -331.25223,
+              -59.250454,
+              -288.5327
+            ],
+            "rotation": [
+              -0.17468412,
+              0.016636847,
+              0.012302927,
+              0.98440707
+            ],
+            "linear_vel": [
+              3.8157453E-4,
+              -1.6180426E-4,
+              -9.892121E-5
+            ],
+            "angular_vel": [
+              5.8876856E-7,
+              -7.922713E-5,
+              1.230262E-10
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:szn_wheel",
+      "name": "machine_max.szn_wheel",
+      "uuid": "aeae55d6-8047-4238-974d-3dd628326573",
+      "variant": "right"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -124,134 +245,8 @@
       "name": "machine_max.szn_chassis",
       "uuid": "c384d3f0-efe8-4fe0-bb7e-b8bf469d655d",
       "variant": "default"
-    },
-    "a81b2615-3f2a-4add-a045-3ff688c5828f": {
-      "custom_recipe": "machine_max:szn_wheel",
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 25,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              -333.50067,
-              -59.25046,
-              -288.44937
-            ],
-            "rotation": [
-              -0.17010157,
-              0.01975746,
-              -0.0056419577,
-              0.9852123
-            ],
-            "linear_vel": [
-              -1.4577078E-4,
-              -7.5899065E-5,
-              -8.6574943E-4
-            ],
-            "angular_vel": [
-              -4.0131686E-6,
-              -7.727106E-5,
-              1.3963924E-11
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:szn_wheel",
-      "name": "machine_max.szn_wheel",
-      "uuid": "a81b2615-3f2a-4add-a045-3ff688c5828f",
-      "variant": "left"
-    },
-    "ac06b0e0-f43d-47c3-a46d-078c400d78f5": {
-      "custom_recipe": "machine_max:szn_wheel",
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 29,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              -331.15732,
-              -59.250423,
-              -285.972
-            ],
-            "rotation": [
-              -4.3201516E-4,
-              0.018526629,
-              0.009174999,
-              0.9997862
-            ],
-            "linear_vel": [
-              1.757982E-4,
-              1.18367374E-4,
-              -1.8336548E-5
-            ],
-            "angular_vel": [
-              9.78906E-7,
-              -8.377251E-5,
-              -4.8039246E-11
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:szn_wheel",
-      "name": "machine_max.szn_wheel",
-      "uuid": "ac06b0e0-f43d-47c3-a46d-078c400d78f5",
-      "variant": "right"
-    },
-    "aeae55d6-8047-4238-974d-3dd628326573": {
-      "custom_recipe": "machine_max:szn_wheel",
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 23,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              -331.25223,
-              -59.250454,
-              -288.5327
-            ],
-            "rotation": [
-              -0.17468412,
-              0.016636847,
-              0.012302927,
-              0.98440707
-            ],
-            "linear_vel": [
-              3.8157453E-4,
-              -1.6180426E-4,
-              -9.892121E-5
-            ],
-            "angular_vel": [
-              5.8876856E-7,
-              -7.922713E-5,
-              1.230262E-10
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:szn_wheel",
-      "name": "machine_max.szn_wheel",
-      "uuid": "aeae55d6-8047-4238-974d-3dd628326573",
-      "variant": "right"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "aeae55d6-8047-4238-974d-3dd628326573",

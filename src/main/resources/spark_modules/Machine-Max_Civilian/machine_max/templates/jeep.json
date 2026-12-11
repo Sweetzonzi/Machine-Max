@@ -5,9 +5,8 @@
     2.121470860072545
   ],
   "hp_ratio": 1.0,
-  "parts": {
-    "1ff8ca5b-27f9-40ae-8eef-b89484630626": {
-      "custom_recipe": "machine_max:jeep_wheel",
+  "parts": [
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -49,51 +48,7 @@
       "uuid": "1ff8ca5b-27f9-40ae-8eef-b89484630626",
       "variant": "left"
     },
-    "3dc19df7-dd7e-4c04-a615-1c156981d1b8": {
-      "custom_recipe": "machine_max:jeep_wheel",
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.yellow",
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 3,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              -145.47366,
-              -59.33112,
-              13.664783
-            ],
-            "rotation": [
-              0.69762397,
-              0.08548162,
-              0.7046984,
-              -0.09702491
-            ],
-            "linear_vel": [
-              5.3387244E-5,
-              1.3032556E-4,
-              8.0208665E-5
-            ],
-            "angular_vel": [
-              2.9952108E-7,
-              -4.9979035E-6,
-              2.1277554E-12
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:jeep_wheel",
-      "name": "machine_max.jeep_wheel",
-      "uuid": "3dc19df7-dd7e-4c04-a615-1c156981d1b8",
-      "variant": "left"
-    },
-    "3aecdc00-03b4-4f6b-9134-29e489f88439": {
-      "custom_recipe": "machine_max:jeep_wheel",
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -135,8 +90,7 @@
       "uuid": "3aecdc00-03b4-4f6b-9134-29e489f88439",
       "variant": "right"
     },
-    "a8f9622a-0fdf-4b34-a064-65b6b132b5f7": {
-      "custom_recipe": "machine_max:jeep_wheel",
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -146,40 +100,39 @@
               "integrity_ratio": 1.0
             }
           },
-          "id": 5,
+          "id": 3,
           "durability_ratio": 1.0,
           "pos_rot_vel_vel": {
             "position": [
-              -149.19261,
-              -59.330124,
-              13.652005
+              -145.47366,
+              -59.33112,
+              13.664783
             ],
             "rotation": [
-              0.4630437,
-              -0.536885,
-              0.46432033,
-              0.53080285
+              0.69762397,
+              0.08548162,
+              0.7046984,
+              -0.09702491
             ],
             "linear_vel": [
-              2.390406E-4,
-              -1.8161535E-4,
-              1.0351913E-4
+              5.3387244E-5,
+              1.3032556E-4,
+              8.0208665E-5
             ],
             "angular_vel": [
-              1.3181087E-6,
-              5.1222407E-5,
-              7.44909E-12
+              2.9952108E-7,
+              -4.9979035E-6,
+              2.1277554E-12
             ]
           }
         }
       },
       "registry_key": "machine_max:jeep_wheel",
       "name": "machine_max.jeep_wheel",
-      "uuid": "a8f9622a-0fdf-4b34-a064-65b6b132b5f7",
+      "uuid": "3dc19df7-dd7e-4c04-a615-1c156981d1b8",
       "variant": "left"
     },
-    "50f3e1d8-3fd4-4dfe-a3d3-c427d3605e42": {
-      "custom_recipe": "machine_max:jeep_hull",
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -245,8 +198,91 @@
       "uuid": "50f3e1d8-3fd4-4dfe-a3d3-c427d3605e42",
       "variant": "default"
     },
-    "caa212a7-eafb-4eec-a0ee-b42606e0ac35": {
-      "custom_recipe": "machine_max:jeep_chassis",
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "texture_name": "print.machine_max.yellow",
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 7,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              -149.2135,
+              -59.330097,
+              16.386297
+            ],
+            "rotation": [
+              0.4694708,
+              -0.5270317,
+              0.47543204,
+              0.5251659
+            ],
+            "linear_vel": [
+              3.1562065E-4,
+              -1.2602657E-4,
+              1.5222354E-4
+            ],
+            "angular_vel": [
+              -2.806805E-11,
+              8.192264E-6,
+              -4.6974764E-4
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:jeep_wheel",
+      "name": "machine_max.jeep_wheel",
+      "uuid": "7e2cda51-f893-47e6-bffa-bfa7808b0c0d",
+      "variant": "right"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "texture_name": "print.machine_max.yellow",
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 5,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              -149.19261,
+              -59.330124,
+              13.652005
+            ],
+            "rotation": [
+              0.4630437,
+              -0.536885,
+              0.46432033,
+              0.53080285
+            ],
+            "linear_vel": [
+              2.390406E-4,
+              -1.8161535E-4,
+              1.0351913E-4
+            ],
+            "angular_vel": [
+              1.3181087E-6,
+              5.1222407E-5,
+              7.44909E-12
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:jeep_wheel",
+      "name": "machine_max.jeep_wheel",
+      "uuid": "a8f9622a-0fdf-4b34-a064-65b6b132b5f7",
+      "variant": "left"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -342,51 +378,8 @@
       "name": "machine_max.jeep_chassis",
       "uuid": "caa212a7-eafb-4eec-a0ee-b42606e0ac35",
       "variant": "default"
-    },
-    "7e2cda51-f893-47e6-bffa-bfa7808b0c0d": {
-      "custom_recipe": "machine_max:jeep_wheel",
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.yellow",
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 7,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              -149.2135,
-              -59.330097,
-              16.386297
-            ],
-            "rotation": [
-              0.4694708,
-              -0.5270317,
-              0.47543204,
-              0.5251659
-            ],
-            "linear_vel": [
-              3.1562065E-4,
-              -1.2602657E-4,
-              1.5222354E-4
-            ],
-            "angular_vel": [
-              -2.806805E-11,
-              8.192264E-6,
-              -4.6974764E-4
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:jeep_wheel",
-      "name": "machine_max.jeep_wheel",
-      "uuid": "7e2cda51-f893-47e6-bffa-bfa7808b0c0d",
-      "variant": "right"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "3dc19df7-dd7e-4c04-a615-1c156981d1b8",

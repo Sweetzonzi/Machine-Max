@@ -17,15 +17,14 @@
     6.833408256
   ],
   "hp_ratio": 1,
-  "parts": {
-    "b090a100-2026-4028-9000-000000000001": {
+  "parts": [
+    {
       "registry_key": "t90a:t90a_hull",
       "name": "part.t90a.t90a_hull",
       "uuid": "b090a100-2026-4028-9000-000000000001",
       "variant": "standard",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -524,14 +523,13 @@
         }
       }
     },
-    "b090a100-2026-4028-9000-000000000002": {
+    {
       "registry_key": "t90a:t90a_hull_era",
       "name": "part.t90a.t90a_hull_era",
       "uuid": "b090a100-2026-4028-9000-000000000002",
       "variant": "front",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -566,14 +564,13 @@
         }
       }
     },
-    "b090a100-2026-4028-9000-000000000003": {
+    {
       "registry_key": "t90a:t90a_hull_era",
       "name": "part.t90a.t90a_hull_era",
       "uuid": "b090a100-2026-4028-9000-000000000003",
       "variant": "left",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -608,14 +605,13 @@
         }
       }
     },
-    "b090a100-2026-4028-9000-000000000004": {
+    {
       "registry_key": "t90a:t90a_hull_era",
       "name": "part.t90a.t90a_hull_era",
       "uuid": "b090a100-2026-4028-9000-000000000004",
       "variant": "right",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -650,14 +646,13 @@
         }
       }
     },
-    "b090a100-2026-4028-9000-000000000005": {
+    {
       "registry_key": "t90a:t90a_turret",
       "name": "part.t90a.t90a_turret",
       "uuid": "b090a100-2026-4028-9000-000000000005",
       "variant": "standard",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -808,14 +803,13 @@
         }
       }
     },
-    "b090a100-2026-4028-9000-000000000006": {
+    {
       "registry_key": "t90a:t90a_turret_era",
       "name": "part.t90a.t90a_turret_era",
       "uuid": "b090a100-2026-4028-9000-000000000006",
       "variant": "left",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -850,14 +844,13 @@
         }
       }
     },
-    "b090a100-2026-4028-9000-000000000007": {
+    {
       "registry_key": "t90a:t90a_turret_era",
       "name": "part.t90a.t90a_turret_era",
       "uuid": "b090a100-2026-4028-9000-000000000007",
       "variant": "right",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -892,7 +885,7 @@
         }
       }
     }
-  },
+  ],
   "connections": [
     {
       "partUuidA": "b090a100-2026-4028-9000-000000000005",

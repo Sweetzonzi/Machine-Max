@@ -17,15 +17,14 @@
     4.701625965
   ],
   "hp_ratio": 1,
-  "parts": {
-    "6e79b1a2-1200-4a21-9e65-202610270001": {
+  "parts": [
+    {
       "registry_key": "m1a2_sep:m1a2_hull",
       "name": "part.m1a2_sep.m1a2_hull",
       "uuid": "6e79b1a2-1200-4a21-9e65-202610270001",
       "variant": "desert",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -582,14 +581,13 @@
         }
       }
     },
-    "6e79b1a2-1200-4a21-9e65-202610270002": {
+    {
       "registry_key": "m1a2_sep:m1a2_turret",
       "name": "part.m1a2_sep.m1a2_turret",
       "uuid": "6e79b1a2-1200-4a21-9e65-202610270002",
       "variant": "desert",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -829,14 +827,177 @@
         }
       }
     },
-    "6e79b1a2-1200-4a21-9e65-202610270007": {
+    {
+      "registry_key": "m1a2_sep:m1a2_hull_armor",
+      "name": "part.m1a2_sep.m1a2_hull_armor",
+      "uuid": "6e79b1a2-1200-4a21-9e65-202610270003",
+      "variant": "left",
+      "assembling_progress": 1,
+      "material_assembling_progress": 99999,
+      "shared_durability_ratio": 1,
+      "texture_name": "default",
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "id": 30,
+          "durability_ratio": 1,
+          "pos_rot_vel_vel": {
+            "position": [
+              -2.47102501,
+              1.241189184,
+              -0.546964725
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "linear_vel": [
+              0,
+              0,
+              0
+            ],
+            "angular_vel": [
+              0,
+              0,
+              0
+            ]
+          },
+          "connector_data": {},
+          "subsystem_data": {}
+        }
+      }
+    },
+    {
+      "registry_key": "m1a2_sep:m1a2_hull_armor",
+      "name": "part.m1a2_sep.m1a2_hull_armor",
+      "uuid": "6e79b1a2-1200-4a21-9e65-202610270004",
+      "variant": "right",
+      "assembling_progress": 1,
+      "material_assembling_progress": 99999,
+      "shared_durability_ratio": 1,
+      "texture_name": "default",
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "id": 31,
+          "durability_ratio": 1,
+          "pos_rot_vel_vel": {
+            "position": [
+              2.474030311,
+              1.241189184,
+              -0.566666141
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "linear_vel": [
+              0,
+              0,
+              0
+            ],
+            "angular_vel": [
+              0,
+              0,
+              0
+            ]
+          },
+          "connector_data": {},
+          "subsystem_data": {}
+        }
+      }
+    },
+    {
+      "registry_key": "m1a2_sep:m1a2_turret_armor",
+      "name": "part.m1a2_sep.m1a2_turret_armor",
+      "uuid": "6e79b1a2-1200-4a21-9e65-202610270005",
+      "variant": "left",
+      "assembling_progress": 1,
+      "material_assembling_progress": 99999,
+      "shared_durability_ratio": 1,
+      "texture_name": "default",
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "id": 32,
+          "durability_ratio": 1,
+          "pos_rot_vel_vel": {
+            "position": [
+              -2.299388948,
+              2.570199933,
+              0.630111378
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "linear_vel": [
+              0,
+              0,
+              0
+            ],
+            "angular_vel": [
+              0,
+              0,
+              0
+            ]
+          },
+          "connector_data": {},
+          "subsystem_data": {}
+        }
+      }
+    },
+    {
+      "registry_key": "m1a2_sep:m1a2_turret_armor",
+      "name": "part.m1a2_sep.m1a2_turret_armor",
+      "uuid": "6e79b1a2-1200-4a21-9e65-202610270006",
+      "variant": "right",
+      "assembling_progress": 1,
+      "material_assembling_progress": 99999,
+      "shared_durability_ratio": 1,
+      "texture_name": "default",
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "id": 33,
+          "durability_ratio": 1,
+          "pos_rot_vel_vel": {
+            "position": [
+              2.299388948,
+              2.570199933,
+              0.630111378
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "linear_vel": [
+              0,
+              0,
+              0
+            ],
+            "angular_vel": [
+              0,
+              0,
+              0
+            ]
+          },
+          "connector_data": {},
+          "subsystem_data": {}
+        }
+      }
+    },
+    {
       "registry_key": "m1a2_sep:m153_crows",
       "name": "part.m1a2_sep.m153_crows",
       "uuid": "6e79b1a2-1200-4a21-9e65-202610270007",
       "variant": "desert",
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
-      "render_wireframe": false,
       "shared_durability_ratio": 1,
       "texture_name": "default",
       "sub_parts": {
@@ -899,176 +1060,8 @@
           "subsystem_data": {}
         }
       }
-    },
-    "6e79b1a2-1200-4a21-9e65-202610270003": {
-      "registry_key": "m1a2_sep:m1a2_hull_armor",
-      "name": "part.m1a2_sep.m1a2_hull_armor",
-      "uuid": "6e79b1a2-1200-4a21-9e65-202610270003",
-      "variant": "left",
-      "assembling_progress": 1,
-      "material_assembling_progress": 99999,
-      "render_wireframe": false,
-      "shared_durability_ratio": 1,
-      "texture_name": "default",
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "id": 30,
-          "durability_ratio": 1,
-          "pos_rot_vel_vel": {
-            "position": [
-              -2.47102501,
-              1.241189184,
-              -0.546964725
-            ],
-            "rotation": [
-              0,
-              0,
-              0,
-              1
-            ],
-            "linear_vel": [
-              0,
-              0,
-              0
-            ],
-            "angular_vel": [
-              0,
-              0,
-              0
-            ]
-          },
-          "connector_data": {},
-          "subsystem_data": {}
-        }
-      }
-    },
-    "6e79b1a2-1200-4a21-9e65-202610270004": {
-      "registry_key": "m1a2_sep:m1a2_hull_armor",
-      "name": "part.m1a2_sep.m1a2_hull_armor",
-      "uuid": "6e79b1a2-1200-4a21-9e65-202610270004",
-      "variant": "right",
-      "assembling_progress": 1,
-      "material_assembling_progress": 99999,
-      "render_wireframe": false,
-      "shared_durability_ratio": 1,
-      "texture_name": "default",
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "id": 31,
-          "durability_ratio": 1,
-          "pos_rot_vel_vel": {
-            "position": [
-              2.474030311,
-              1.241189184,
-              -0.566666141
-            ],
-            "rotation": [
-              0,
-              0,
-              0,
-              1
-            ],
-            "linear_vel": [
-              0,
-              0,
-              0
-            ],
-            "angular_vel": [
-              0,
-              0,
-              0
-            ]
-          },
-          "connector_data": {},
-          "subsystem_data": {}
-        }
-      }
-    },
-    "6e79b1a2-1200-4a21-9e65-202610270005": {
-      "registry_key": "m1a2_sep:m1a2_turret_armor",
-      "name": "part.m1a2_sep.m1a2_turret_armor",
-      "uuid": "6e79b1a2-1200-4a21-9e65-202610270005",
-      "variant": "left",
-      "assembling_progress": 1,
-      "material_assembling_progress": 99999,
-      "render_wireframe": false,
-      "shared_durability_ratio": 1,
-      "texture_name": "default",
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "id": 32,
-          "durability_ratio": 1,
-          "pos_rot_vel_vel": {
-            "position": [
-              -2.299388948,
-              2.570199933,
-              0.630111378
-            ],
-            "rotation": [
-              0,
-              0,
-              0,
-              1
-            ],
-            "linear_vel": [
-              0,
-              0,
-              0
-            ],
-            "angular_vel": [
-              0,
-              0,
-              0
-            ]
-          },
-          "connector_data": {},
-          "subsystem_data": {}
-        }
-      }
-    },
-    "6e79b1a2-1200-4a21-9e65-202610270006": {
-      "registry_key": "m1a2_sep:m1a2_turret_armor",
-      "name": "part.m1a2_sep.m1a2_turret_armor",
-      "uuid": "6e79b1a2-1200-4a21-9e65-202610270006",
-      "variant": "right",
-      "assembling_progress": 1,
-      "material_assembling_progress": 99999,
-      "render_wireframe": false,
-      "shared_durability_ratio": 1,
-      "texture_name": "default",
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "id": 33,
-          "durability_ratio": 1,
-          "pos_rot_vel_vel": {
-            "position": [
-              2.299388948,
-              2.570199933,
-              0.630111378
-            ],
-            "rotation": [
-              0,
-              0,
-              0,
-              1
-            ],
-            "linear_vel": [
-              0,
-              0,
-              0
-            ],
-            "angular_vel": [
-              0,
-              0,
-              0
-            ]
-          },
-          "connector_data": {},
-          "subsystem_data": {}
-        }
-      }
     }
-  },
+  ],
   "connections": [
     {
       "partUuidA": "6e79b1a2-1200-4a21-9e65-202610270002",

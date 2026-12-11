@@ -5,9 +5,8 @@
     1.4763870239257812
   ],
   "hp_ratio": 1.0,
-  "parts": {
-    "86d9e7ad-f1c3-4888-9a98-f92d52de4212": {
-      "custom_recipe": "machine_max:wine_fox_wheel",
+  "parts": [
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -16,40 +15,91 @@
               "integrity_ratio": 1.0
             }
           },
-          "id": 47,
+          "id": 51,
           "durability_ratio": 1.0,
           "pos_rot_vel_vel": {
             "position": [
-              26.584494,
-              -59.625614,
-              -113.87614
+              29.144802,
+              -59.62559,
+              -115.97246
             ],
             "rotation": [
-              -0.020792058,
-              0.70746,
-              -8.867727E-4,
-              0.70644695
+              0.010453822,
+              0.70738804,
+              0.012286055,
+              0.7066413
             ],
             "linear_vel": [
-              4.678499E-6,
-              3.736466E-5,
-              1.6306025E-4
+              -1.8674347E-5,
+              6.8455935E-5,
+              -3.0873902E-4
             ],
             "angular_vel": [
-              -6.2476224E-9,
-              2.0331374E-6,
-              -4.757943E-13
+              2.7340317E-8,
+              -6.2239023E-6,
+              1.2618032E-12
             ]
           }
         }
       },
       "registry_key": "machine_max:wine_fox_wheel",
       "name": "machine_max.wine_fox_wheel",
-      "uuid": "86d9e7ad-f1c3-4888-9a98-f92d52de4212",
-      "variant": "left"
+      "uuid": "1df7c629-eb0e-418d-9344-82ad9cb4d092",
+      "variant": "right"
     },
-    "4a5f468c-1254-4ba6-bc68-b618db81a76e": {
-      "custom_recipe": "machine_max:wine_fox_wheel",
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.right": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.left": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "subsystem_data": {
+            "subsystem.machine_max.right_main_light": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.left_main_light": {
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 65,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              25.812452,
+              -59.554054,
+              -114.92216
+            ],
+            "rotation": [
+              -5.460463E-4,
+              0.70747745,
+              5.465609E-4,
+              0.70673555
+            ],
+            "linear_vel": [
+              -3.1005708E-5,
+              0.0010777935,
+              1.6404041E-4
+            ],
+            "angular_vel": [
+              -1.7561359E-6,
+              2.187121E-6,
+              1.09518505E-5
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:wine_fox_bumper",
+      "name": "machine_max.wine_fox_bumper",
+      "uuid": "37078f49-98b8-4433-89be-c1128464ee46",
+      "variant": "front"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -90,8 +140,51 @@
       "uuid": "4a5f468c-1254-4ba6-bc68-b618db81a76e",
       "variant": "right"
     },
-    "51d1d26b-5d63-410f-a117-7147b5e7fb12": {
-      "custom_recipe": "machine_max:wine_fox_door",
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.right": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.left": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 63,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              29.78908,
+              -59.55086,
+              -114.92631
+            ],
+            "rotation": [
+              -5.4642715E-4,
+              0.70747745,
+              5.4676045E-4,
+              0.70673555
+            ],
+            "linear_vel": [
+              -5.827962E-5,
+              0.0010412037,
+              -1.581684E-4
+            ],
+            "angular_vel": [
+              -1.08782315E-5,
+              -7.5875505E-6,
+              -7.188635E-6
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:wine_fox_bumper",
+      "name": "machine_max.wine_fox_bumper",
+      "uuid": "50ee554b-3b18-4498-9515-7f63ad33eb5d",
+      "variant": "back"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -143,8 +236,7 @@
       "uuid": "51d1d26b-5d63-410f-a117-7147b5e7fb12",
       "variant": "right"
     },
-    "e4960091-dcb5-4994-b2d7-332d6b12de48": {
-      "custom_recipe": "machine_max:wine_fox_hood",
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -156,40 +248,143 @@
               "integrity_ratio": 1.0
             }
           },
-          "id": 55,
+          "subsystem_data": {
+            "subsystem.machine_max.glass": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.rearview_mirror": {
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 59,
           "durability_ratio": 1.0,
           "pos_rot_vel_vel": {
             "position": [
-              26.261047,
-              -58.989124,
-              -114.92263
+              27.582321,
+              -58.709167,
+              -113.876335
             ],
             "rotation": [
-              -5.464949E-4,
-              0.7074783,
-              5.4617325E-4,
-              0.7067347
+              -5.4621074E-4,
+              0.7074773,
+              5.467935E-4,
+              0.70673573
             ],
             "linear_vel": [
-              -5.794103E-5,
-              0.0011470243,
-              3.05165E-4
+              -2.2169574E-5,
+              0.0011452362,
+              3.2968983E-6
             ],
             "angular_vel": [
-              -1.8931914E-6,
-              -6.8708428E-6,
-              2.0586258E-5
+              -2.2553968E-6,
+              2.7404726E-6,
+              -6.959309E-6
             ]
           }
         }
       },
-      "registry_key": "machine_max:wine_fox_hood",
-      "name": "machine_max.wine_fox_hood",
-      "uuid": "e4960091-dcb5-4994-b2d7-332d6b12de48",
+      "registry_key": "machine_max:wine_fox_door",
+      "name": "machine_max.wine_fox_door",
+      "uuid": "80ec2ecf-5919-4355-861c-9ad48b4e7752",
+      "variant": "left"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 47,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              26.584494,
+              -59.625614,
+              -113.87614
+            ],
+            "rotation": [
+              -0.020792058,
+              0.70746,
+              -8.867727E-4,
+              0.70644695
+            ],
+            "linear_vel": [
+              4.678499E-6,
+              3.736466E-5,
+              1.6306025E-4
+            ],
+            "angular_vel": [
+              -6.2476224E-9,
+              2.0331374E-6,
+              -4.757943E-13
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:wine_fox_wheel",
+      "name": "machine_max.wine_fox_wheel",
+      "uuid": "86d9e7ad-f1c3-4888-9a98-f92d52de4212",
+      "variant": "left"
+    },
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.lock": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.axis": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "subsystem_data": {
+            "subsystem.machine_max.left_tail_light": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.right_tail_light": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.glass": {
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 61,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              29.57293,
+              -58.708878,
+              -114.92593
+            ],
+            "rotation": [
+              -5.4649456E-4,
+              0.70747745,
+              5.469156E-4,
+              0.70673555
+            ],
+            "linear_vel": [
+              -6.159742E-5,
+              0.0011307001,
+              -1.570395E-4
+            ],
+            "angular_vel": [
+              1.0849997E-6,
+              -5.659379E-6,
+              -3.7940868E-6
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:wine_fox_trunk_door",
+      "name": "machine_max.wine_fox_trunk_door",
+      "uuid": "92d7ab8b-153e-4434-8f2d-aa8cba662c2e",
       "variant": "default"
     },
-    "d77c5b39-1e82-459d-a6b3-1f3d7fe4fdba": {
-      "custom_recipe": "machine_max:wine_fox_hull",
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -336,8 +531,51 @@
       "uuid": "d77c5b39-1e82-459d-a6b3-1f3d7fe4fdba",
       "variant": "default"
     },
-    "ed5440ac-5ba5-4319-9c17-fceea319cc01": {
-      "custom_recipe": "machine_max:wine_fox_wheel",
+    {
+      "material_assembling_progress": 2147483647,
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "connector_data": {
+            "connector.machine_max.lock": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.axis": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 55,
+          "durability_ratio": 1.0,
+          "pos_rot_vel_vel": {
+            "position": [
+              26.261047,
+              -58.989124,
+              -114.92263
+            ],
+            "rotation": [
+              -5.464949E-4,
+              0.7074783,
+              5.4617325E-4,
+              0.7067347
+            ],
+            "linear_vel": [
+              -5.794103E-5,
+              0.0011470243,
+              3.05165E-4
+            ],
+            "angular_vel": [
+              -1.8931914E-6,
+              -6.8708428E-6,
+              2.0586258E-5
+            ]
+          }
+        }
+      },
+      "registry_key": "machine_max:wine_fox_hood",
+      "name": "machine_max.wine_fox_hood",
+      "uuid": "e4960091-dcb5-4994-b2d7-332d6b12de48",
+      "variant": "default"
+    },
+    {
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
@@ -377,257 +615,8 @@
       "name": "machine_max.wine_fox_wheel",
       "uuid": "ed5440ac-5ba5-4319-9c17-fceea319cc01",
       "variant": "left"
-    },
-    "80ec2ecf-5919-4355-861c-9ad48b4e7752": {
-      "custom_recipe": "machine_max:wine_fox_door",
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.lock": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.axis": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.glass": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.rearview_mirror": {
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 59,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              27.582321,
-              -58.709167,
-              -113.876335
-            ],
-            "rotation": [
-              -5.4621074E-4,
-              0.7074773,
-              5.467935E-4,
-              0.70673573
-            ],
-            "linear_vel": [
-              -2.2169574E-5,
-              0.0011452362,
-              3.2968983E-6
-            ],
-            "angular_vel": [
-              -2.2553968E-6,
-              2.7404726E-6,
-              -6.959309E-6
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:wine_fox_door",
-      "name": "machine_max.wine_fox_door",
-      "uuid": "80ec2ecf-5919-4355-861c-9ad48b4e7752",
-      "variant": "left"
-    },
-    "37078f49-98b8-4433-89be-c1128464ee46": {
-      "custom_recipe": "machine_max:wine_fox_bumper",
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.right": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.left": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.right_main_light": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.left_main_light": {
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 65,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              25.812452,
-              -59.554054,
-              -114.92216
-            ],
-            "rotation": [
-              -5.460463E-4,
-              0.70747745,
-              5.465609E-4,
-              0.70673555
-            ],
-            "linear_vel": [
-              -3.1005708E-5,
-              0.0010777935,
-              1.6404041E-4
-            ],
-            "angular_vel": [
-              -1.7561359E-6,
-              2.187121E-6,
-              1.09518505E-5
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:wine_fox_bumper",
-      "name": "machine_max.wine_fox_bumper",
-      "uuid": "37078f49-98b8-4433-89be-c1128464ee46",
-      "variant": "front"
-    },
-    "92d7ab8b-153e-4434-8f2d-aa8cba662c2e": {
-      "custom_recipe": "machine_max:wine_fox_trunk_door",
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.lock": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.axis": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.left_tail_light": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.right_tail_light": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.glass": {
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 61,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              29.57293,
-              -58.708878,
-              -114.92593
-            ],
-            "rotation": [
-              -5.4649456E-4,
-              0.70747745,
-              5.469156E-4,
-              0.70673555
-            ],
-            "linear_vel": [
-              -6.159742E-5,
-              0.0011307001,
-              -1.570395E-4
-            ],
-            "angular_vel": [
-              1.0849997E-6,
-              -5.659379E-6,
-              -3.7940868E-6
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:wine_fox_trunk_door",
-      "name": "machine_max.wine_fox_trunk_door",
-      "uuid": "92d7ab8b-153e-4434-8f2d-aa8cba662c2e",
-      "variant": "default"
-    },
-    "50ee554b-3b18-4498-9515-7f63ad33eb5d": {
-      "custom_recipe": "machine_max:wine_fox_bumper",
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.right": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.left": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 63,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              29.78908,
-              -59.55086,
-              -114.92631
-            ],
-            "rotation": [
-              -5.4642715E-4,
-              0.70747745,
-              5.4676045E-4,
-              0.70673555
-            ],
-            "linear_vel": [
-              -5.827962E-5,
-              0.0010412037,
-              -1.581684E-4
-            ],
-            "angular_vel": [
-              -1.08782315E-5,
-              -7.5875505E-6,
-              -7.188635E-6
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:wine_fox_bumper",
-      "name": "machine_max.wine_fox_bumper",
-      "uuid": "50ee554b-3b18-4498-9515-7f63ad33eb5d",
-      "variant": "back"
-    },
-    "1df7c629-eb0e-418d-9344-82ad9cb4d092": {
-      "custom_recipe": "machine_max:wine_fox_wheel",
-      "material_assembling_progress": 2147483647,
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 51,
-          "durability_ratio": 1.0,
-          "pos_rot_vel_vel": {
-            "position": [
-              29.144802,
-              -59.62559,
-              -115.97246
-            ],
-            "rotation": [
-              0.010453822,
-              0.70738804,
-              0.012286055,
-              0.7066413
-            ],
-            "linear_vel": [
-              -1.8674347E-5,
-              6.8455935E-5,
-              -3.0873902E-4
-            ],
-            "angular_vel": [
-              2.7340317E-8,
-              -6.2239023E-6,
-              1.2618032E-12
-            ]
-          }
-        }
-      },
-      "registry_key": "machine_max:wine_fox_wheel",
-      "name": "machine_max.wine_fox_wheel",
-      "uuid": "1df7c629-eb0e-418d-9344-82ad9cb4d092",
-      "variant": "right"
     }
-  },
+  ],
   "connections": [
     {
       "partUuidS": "86d9e7ad-f1c3-4888-9a98-f92d52de4212",

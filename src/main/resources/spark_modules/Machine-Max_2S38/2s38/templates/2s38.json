@@ -399,300 +399,8 @@
     "author": "Dev",
     "created_at": "2026-10-31T09:56:53.486649200+08:00"
   },
-  "parts": {
-    "f994c455-d2da-4eee-b8fa-f1f84c1d717d": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -1.8135681,
-              -0.07470322,
-              -0.920166
-            ],
-            "rotation": [
-              6.911586E-5,
-              0.999856,
-              2.3916138E-5,
-              0.016969929
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.skirt_right_03": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 69
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "right_3",
-      "registry_key": "2s38:2s38_addon_armor",
-      "name": "machine_max.2s38_addon_armor",
-      "uuid": "f994c455-d2da-4eee-b8fa-f1f84c1d717d"
-    },
-    "e1eeba82-0407-4ff8-b234-c62f3f87fb63": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -1.747406,
-              -0.07461548,
-              -2.8690186
-            ],
-            "rotation": [
-              6.911611E-5,
-              0.999856,
-              2.3916127E-5,
-              0.016969929
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.skirt_right_04": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 71
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "right_4",
-      "registry_key": "2s38:2s38_addon_armor",
-      "name": "machine_max.2s38_addon_armor",
-      "uuid": "e1eeba82-0407-4ff8-b234-c62f3f87fb63"
-    },
-    "8eb06050-7b8c-4f00-b9e4-94b41499675b": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              0.0010681152,
-              1.050003,
-              -0.026855469
-            ],
-            "rotation": [
-              6.914815E-5,
-              0.999856,
-              2.391362E-5,
-              0.016969968
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.turret_gun_axis": {
-              "integrity_ratio": 1.0
-            },
-            "connector.2s38.turret_coax_axis": {
-              "integrity_ratio": 1.0
-            },
-            "connector.machine_max.turret_hull_axis": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.elevation_driver": {
-              "destroyed": 0,
-              "brake_yaw": -3.87418E-7,
-              "brake_pitch": 2.549962E-7,
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.commander_optics": {
-              "destroyed": 0,
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.main_ap_rack": {
-              "ammo_count": 74,
-              "is_batch_reloading": 0,
-              "durability_ratio": 1.0,
-              "regen_delay_remaining": 0,
-              "belt_index": 0,
-              "regen_progress": 8.702278E-6,
-              "batch_elapsed": 0
-            },
-            "subsystem.machine_max.main_ap_loader": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.coax_controller": {
-              "destroyed": 0,
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.main_controller": {
-              "destroyed": 0,
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.coax_elevation_driver": {
-              "destroyed": 0,
-              "brake_yaw": 2.33599E-7,
-              "brake_pitch": 2.8351076E-7,
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.main_he_rack": {
-              "ammo_count": 74,
-              "is_batch_reloading": 0,
-              "durability_ratio": 1.0,
-              "regen_delay_remaining": 0,
-              "belt_index": 0,
-              "regen_progress": 8.821487E-6,
-              "batch_elapsed": 0
-            },
-            "subsystem.machine_max.main_he_loader": {
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.azimuth_driver": {
-              "destroyed": 0,
-              "brake_yaw": -8.2326125E-8,
-              "brake_pitch": -6.266027E-9,
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.gunner_optics": {
-              "destroyed": 0,
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 59
-        },
-        "sub_part.2s38.gun": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -0.09371948,
-              0.99837494,
-              2.7641602
-            ],
-            "rotation": [
-              6.912324E-5,
-              0.999856,
-              2.3785919E-5,
-              0.016969778
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.gun_turret_lock": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.main_launcher": {
-              "chambered_type": "machine_max:57mm_br281_ap",
-              "modules": {
-                "barrel": {
-                  "destroyed": 0,
-                  "durability": 60.0
-                },
-                "breech": {
-                  "destroyed": 0,
-                  "durability": 60.0
-                }
-              },
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 60
-        },
-        "sub_part.2s38.mg": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -0.8076172,
-              1.1257172,
-              0.41784668
-            ],
-            "rotation": [
-              7.3058276E-5,
-              0.999856,
-              2.3837787E-5,
-              0.01697009
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.2s38.coax_turret_lock": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "subsystem_data": {
-            "subsystem.machine_max.coax_launcher": {
-              "chambered_type": "machine_max:7_62x54r_b32_ap",
-              "modules": {
-                "barrel": {
-                  "destroyed": 0,
-                  "durability": 10.0
-                },
-                "breech": {
-                  "destroyed": 0,
-                  "durability": 10.0
-                }
-              },
-              "durability_ratio": 1.0
-            },
-            "subsystem.machine_max.coax_rack": {
-              "ammo_count": 1999,
-              "is_batch_reloading": 0,
-              "durability_ratio": 1.0,
-              "regen_delay_remaining": 0,
-              "belt_index": 1,
-              "regen_progress": 0.0,
-              "batch_elapsed": 0
-            },
-            "subsystem.machine_max.coax_loader": {
-              "durability_ratio": 1.0
-            }
-          },
-          "id": 61
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "2s38",
-      "registry_key": "2s38:2s38_turret",
-      "name": "machine_max.2s38_turret",
-      "uuid": "8eb06050-7b8c-4f00-b9e4-94b41499675b"
-    },
-    "23c38568-5cd6-4300-bd7d-fe273bf61c7b": {
+  "parts": [
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -732,127 +440,7 @@
       "name": "machine_max.2s38_addon_armor",
       "uuid": "23c38568-5cd6-4300-bd7d-fe273bf61c7b"
     },
-    "30a9bbb7-9bad-4834-992e-33dd78898c82": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              1.8717957,
-              -0.0752182,
-              -0.79504395
-            ],
-            "rotation": [
-              6.9115245E-5,
-              0.999856,
-              2.3916664E-5,
-              0.016969929
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.skirt_left_03": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 75
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "left_3",
-      "registry_key": "2s38:2s38_addon_armor",
-      "name": "machine_max.2s38_addon_armor",
-      "uuid": "30a9bbb7-9bad-4834-992e-33dd78898c82"
-    },
-    "c7fda10a-9a93-46a9-8060-3324500adef9": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              1.7440186,
-              -0.07538986,
-              2.9683838
-            ],
-            "rotation": [
-              6.911344E-5,
-              0.999856,
-              2.3916642E-5,
-              0.016969929
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.skirt_left_01": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 79
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "left_1",
-      "registry_key": "2s38:2s38_addon_armor",
-      "name": "machine_max.2s38_addon_armor",
-      "uuid": "c7fda10a-9a93-46a9-8060-3324500adef9"
-    },
-    "f6b67472-8d0d-4437-9067-9c595da9ecff": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -1.8651123,
-              -0.07477188,
-              0.59765625
-            ],
-            "rotation": [
-              6.911574E-5,
-              0.999856,
-              2.3916158E-5,
-              0.016969927
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.skirt_right_02": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 67
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "right_2",
-      "registry_key": "2s38:2s38_addon_armor",
-      "name": "machine_max.2s38_addon_armor",
-      "uuid": "f6b67472-8d0d-4437-9067-9c595da9ecff"
-    },
-    "2911a81d-9620-4065-b3fd-3b19ab2f951b": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -1498,7 +1086,379 @@
       "name": "machine_max.2s38_hull",
       "uuid": "2911a81d-9620-4065-b3fd-3b19ab2f951b"
     },
-    "efdb0493-9079-4a28-9e11-e6c682786ce8": {
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              1.8717957,
+              -0.0752182,
+              -0.79504395
+            ],
+            "rotation": [
+              6.9115245E-5,
+              0.999856,
+              2.3916664E-5,
+              0.016969929
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.skirt_left_03": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 75
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "left_3",
+      "registry_key": "2s38:2s38_addon_armor",
+      "name": "machine_max.2s38_addon_armor",
+      "uuid": "30a9bbb7-9bad-4834-992e-33dd78898c82"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              0.0010681152,
+              1.050003,
+              -0.026855469
+            ],
+            "rotation": [
+              6.914815E-5,
+              0.999856,
+              2.391362E-5,
+              0.016969968
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.turret_gun_axis": {
+              "integrity_ratio": 1.0
+            },
+            "connector.2s38.turret_coax_axis": {
+              "integrity_ratio": 1.0
+            },
+            "connector.machine_max.turret_hull_axis": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "subsystem_data": {
+            "subsystem.machine_max.elevation_driver": {
+              "destroyed": 0,
+              "brake_yaw": -3.87418E-7,
+              "brake_pitch": 2.549962E-7,
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.commander_optics": {
+              "destroyed": 0,
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.main_ap_rack": {
+              "ammo_count": 74,
+              "is_batch_reloading": 0,
+              "durability_ratio": 1.0,
+              "regen_delay_remaining": 0,
+              "belt_index": 0,
+              "regen_progress": 8.702278E-6,
+              "batch_elapsed": 0
+            },
+            "subsystem.machine_max.main_ap_loader": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.coax_controller": {
+              "destroyed": 0,
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.main_controller": {
+              "destroyed": 0,
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.coax_elevation_driver": {
+              "destroyed": 0,
+              "brake_yaw": 2.33599E-7,
+              "brake_pitch": 2.8351076E-7,
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.main_he_rack": {
+              "ammo_count": 74,
+              "is_batch_reloading": 0,
+              "durability_ratio": 1.0,
+              "regen_delay_remaining": 0,
+              "belt_index": 0,
+              "regen_progress": 8.821487E-6,
+              "batch_elapsed": 0
+            },
+            "subsystem.machine_max.main_he_loader": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.azimuth_driver": {
+              "destroyed": 0,
+              "brake_yaw": -8.2326125E-8,
+              "brake_pitch": -6.266027E-9,
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.gunner_optics": {
+              "destroyed": 0,
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 59
+        },
+        "sub_part.2s38.gun": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -0.09371948,
+              0.99837494,
+              2.7641602
+            ],
+            "rotation": [
+              6.912324E-5,
+              0.999856,
+              2.3785919E-5,
+              0.016969778
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.gun_turret_lock": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "subsystem_data": {
+            "subsystem.machine_max.main_launcher": {
+              "chambered_type": "machine_max:57mm_br281_ap",
+              "modules": {
+                "barrel": {
+                  "destroyed": 0,
+                  "durability": 60.0
+                },
+                "breech": {
+                  "destroyed": 0,
+                  "durability": 60.0
+                }
+              },
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 60
+        },
+        "sub_part.2s38.mg": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -0.8076172,
+              1.1257172,
+              0.41784668
+            ],
+            "rotation": [
+              7.3058276E-5,
+              0.999856,
+              2.3837787E-5,
+              0.01697009
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.2s38.coax_turret_lock": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "subsystem_data": {
+            "subsystem.machine_max.coax_launcher": {
+              "chambered_type": "machine_max:7_62x54r_b32_ap",
+              "modules": {
+                "barrel": {
+                  "destroyed": 0,
+                  "durability": 10.0
+                },
+                "breech": {
+                  "destroyed": 0,
+                  "durability": 10.0
+                }
+              },
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.coax_rack": {
+              "ammo_count": 1999,
+              "is_batch_reloading": 0,
+              "durability_ratio": 1.0,
+              "regen_delay_remaining": 0,
+              "belt_index": 1,
+              "regen_progress": 0.0,
+              "batch_elapsed": 0
+            },
+            "subsystem.machine_max.coax_loader": {
+              "durability_ratio": 1.0
+            }
+          },
+          "id": 61
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "2s38",
+      "registry_key": "2s38:2s38_turret",
+      "name": "machine_max.2s38_turret",
+      "uuid": "8eb06050-7b8c-4f00-b9e4-94b41499675b"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              1.820282,
+              -0.075286865,
+              0.7227783
+            ],
+            "rotation": [
+              6.911424E-5,
+              0.999856,
+              2.3916753E-5,
+              0.016969929
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.skirt_left_02": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 77
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "left_2",
+      "registry_key": "2s38:2s38_addon_armor",
+      "name": "machine_max.2s38_addon_armor",
+      "uuid": "b2cbdbd3-8401-4111-bc25-d1ea250cc7d1"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              1.7440186,
+              -0.07538986,
+              2.9683838
+            ],
+            "rotation": [
+              6.911344E-5,
+              0.999856,
+              2.3916642E-5,
+              0.016969929
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.skirt_left_01": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 79
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "left_1",
+      "registry_key": "2s38:2s38_addon_armor",
+      "name": "machine_max.2s38_addon_armor",
+      "uuid": "c7fda10a-9a93-46a9-8060-3324500adef9"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -1.747406,
+              -0.07461548,
+              -2.8690186
+            ],
+            "rotation": [
+              6.911611E-5,
+              0.999856,
+              2.3916127E-5,
+              0.016969929
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.skirt_right_04": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 71
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "right_4",
+      "registry_key": "2s38:2s38_addon_armor",
+      "name": "machine_max.2s38_addon_armor",
+      "uuid": "e1eeba82-0407-4ff8-b234-c62f3f87fb63"
+    },
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
@@ -1538,19 +1498,59 @@
       "name": "machine_max.2s38_addon_armor",
       "uuid": "efdb0493-9079-4a28-9e11-e6c682786ce8"
     },
-    "b2cbdbd3-8401-4111-bc25-d1ea250cc7d1": {
+    {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
             "position": [
-              1.820282,
-              -0.075286865,
-              0.7227783
+              -1.8651123,
+              -0.07477188,
+              0.59765625
             ],
             "rotation": [
-              6.911424E-5,
+              6.911574E-5,
               0.999856,
-              2.3916753E-5,
+              2.3916158E-5,
+              0.016969927
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.skirt_right_02": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 67
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "right_2",
+      "registry_key": "2s38:2s38_addon_armor",
+      "name": "machine_max.2s38_addon_armor",
+      "uuid": "f6b67472-8d0d-4437-9067-9c595da9ecff"
+    },
+    {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -1.8135681,
+              -0.07470322,
+              -0.920166
+            ],
+            "rotation": [
+              6.911586E-5,
+              0.999856,
+              2.3916138E-5,
               0.016969929
             ],
             "linear_vel": [
@@ -1565,20 +1565,20 @@
             ]
           },
           "connector_data": {
-            "connector.machine_max.skirt_left_02": {
+            "connector.machine_max.skirt_right_03": {
               "integrity_ratio": 1.0
             }
           },
-          "id": 77
+          "id": 69
         }
       },
       "material_assembling_progress": 2147483647,
-      "variant": "left_2",
+      "variant": "right_3",
       "registry_key": "2s38:2s38_addon_armor",
       "name": "machine_max.2s38_addon_armor",
-      "uuid": "b2cbdbd3-8401-4111-bc25-d1ea250cc7d1"
+      "uuid": "f994c455-d2da-4eee-b8fa-f1f84c1d717d"
     }
-  },
+  ],
   "pos": [
     0.0,
     0.0,
