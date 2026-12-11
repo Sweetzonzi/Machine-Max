@@ -137,6 +137,9 @@ public class TransmissionSubsystem extends BasicSubsystem implements IMechPowerC
     private void distributePower() {
         var feedbacks = collectRawFeedbackSpeeds();
         if (feedbacks.isEmpty() || !isActive()) {
+            PowertrainTrace.log(getLevel(), physicsTickCount, 5, "transmission",
+                    "push=empty reason=no-feedback active={} nfb={}",
+                    isActive(), feedbacks.size());
             pushMechPower(MechPower.EMPTY);
             return; //无输出目标则不发出功率信号
         }
@@ -144,9 +147,14 @@ public class TransmissionSubsystem extends BasicSubsystem implements IMechPowerC
         float totalPower = receivedPower.power();
         float inputSpeed = receivedPower.speed();
         if (Float.isNaN(totalPower) || Float.isNaN(inputSpeed)) {
+            PowertrainTrace.log(getLevel(), physicsTickCount, 5, "transmission",
+                    "push=empty reason=nan p={} w={}", totalPower, inputSpeed);
             pushMechPower(MechPower.EMPTY);
             return;
         }
+        PowertrainTrace.log(getLevel(), physicsTickCount, 5, "transmission",
+                "in p={} w={} lock={} nfb={} ratios={}",
+                totalPower, inputSpeed, diffLock ? 1 : 0, feedbacks.size(), attr.getPowerOutputs());
 
         if (diffLock) {//差速锁模式，限制输出端转速相等
             distributeDiffLock(totalPower, inputSpeed, feedbacks);
@@ -163,6 +171,8 @@ public class TransmissionSubsystem extends BasicSubsystem implements IMechPowerC
     private void distributeDiffLock(float totalPower, float inputSpeed, Map<String, Float> feedbacks) {
         int count = countDrivenTargets(feedbacks);
         if (count == 0 || Math.abs(inputSpeed) < MIN_INPUT_SPEED) {
+            PowertrainTrace.log(getLevel(), physicsTickCount, 5, "transmission",
+                    "push=empty reason=no-driven-target count={} w_in={}", count, inputSpeed);
             pushMechPower(MechPower.EMPTY);
             return;
         }
@@ -196,6 +206,8 @@ public class TransmissionSubsystem extends BasicSubsystem implements IMechPowerC
             float target = totalPower > 0f ? computeTargetSpeed(reference, entry.getValue(), sensitivity) : reference;
             outputs.put(name, new MechPower(totalPower * share, target));
         }
+        PowertrainTrace.log(getLevel(), physicsTickCount, 5, "transmission",
+                "push=lock n={} outs={}", outputs.size(), outputs);
         pushMechPower(outputs);
     }
 
@@ -203,6 +215,8 @@ public class TransmissionSubsystem extends BasicSubsystem implements IMechPowerC
     private void distributeOpenDiff(float totalPower, float inputSpeed, Map<String, Float> feedbacks) {
         int count = countDrivenTargets(feedbacks);
         if (count == 0 || Math.abs(inputSpeed) < MIN_INPUT_SPEED) {
+            PowertrainTrace.log(getLevel(), physicsTickCount, 5, "transmission",
+                    "push=empty reason=no-driven-target count={} w_in={}", count, inputSpeed);
             pushMechPower(MechPower.EMPTY);
             return;
         }
@@ -212,6 +226,9 @@ public class TransmissionSubsystem extends BasicSubsystem implements IMechPowerC
             if (ratio == null || ratio == 0f) continue;
             outputs.put(name, new MechPower(totalPower / count, inputSpeed / ratio));
         }
+        PowertrainTrace.log(getLevel(), physicsTickCount, 5, "transmission",
+                "push=open n={} p_each={} w_out={}",
+                outputs.size(), totalPower / count, inputSpeed);
         pushMechPower(outputs);
     }
 

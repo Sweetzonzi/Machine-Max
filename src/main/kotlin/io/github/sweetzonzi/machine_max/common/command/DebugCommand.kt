@@ -4,6 +4,7 @@ import cn.solarmoon.spark_core.command.BaseCommand
 import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.context.CommandContext
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractGroundControllerSubsystem
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.PowertrainTrace
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponTrace
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore
@@ -32,6 +33,11 @@ class DebugCommand : BaseCommand("debug", 4) {
                 .then(Commands.literal("stop").executes { setWeaponLog(it, false) })
         )
         builder.then(
+            Commands.literal("powertrainlog")
+                .then(Commands.literal("start").executes { setPowertrainLog(it, true) })
+                .then(Commands.literal("stop").executes { setPowertrainLog(it, false) })
+        )
+        builder.then(
             Commands.literal("autofire")
                 .then(Commands.literal("stop").executes { stopAutoFire(it) })
                 .then(
@@ -56,6 +62,19 @@ class DebugCommand : BaseCommand("debug", 4) {
         WeaponTrace.setEnabled(enabled)
         ctx.source.sendSuccess(
             { Component.literal("Weapon trace ${if (enabled) "ENABLED" else "DISABLED"} in this process.") },
+            false
+        )
+        return 1
+    }
+
+    /**
+     * 开关动力链的逐物理步插桩（车控输入、电动机、传动与轮驱动）。<br>
+     * 开关是进程内的静态量：单人游戏里客户端与服务端同进程，一条命令同时打开两侧。
+     */
+    private fun setPowertrainLog(ctx: CommandContext<CommandSourceStack>, enabled: Boolean): Int {
+        PowertrainTrace.setEnabled(enabled)
+        ctx.source.sendSuccess(
+            { Component.literal("Powertrain trace ${if (enabled) "ENABLED" else "DISABLED"} in this process.") },
             false
         )
         return 1

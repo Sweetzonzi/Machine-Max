@@ -24,6 +24,7 @@ import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -331,6 +332,10 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
             actualHandBrake = actualHandBrake * 0.9f + (handBrake ? 1 : 0) * 0.1f;
             onGroundControlAfterInput();
             distributeControlSignals();
+            PowertrainTrace.log(getLevel(), physicsTickCount, 5, "controller",
+                    "{} move={} thr={} brake={} hbrake={} steer={} speed={} hbrake_btn={}",
+                    getName(), moveInput == null ? "none" : Arrays.toString(moveInput),
+                    actualThrottle, actualBrake, actualHandBrake, actualSteering, speed, handBrake);
         }
         publishPresentationSample();
         sampleTelemetry();

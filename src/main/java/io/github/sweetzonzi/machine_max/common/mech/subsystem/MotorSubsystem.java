@@ -102,10 +102,14 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
         presentationLoad = Math.clamp(Math.abs(throttleInput), 0, 1);
         double rotSpeed = getRotSpeed();
         //TODO:电门输入与转速方向相反时，发电模式
-        double engineTorque = throttleInput * getTorqueAtSpeed(rotSpeed);//输出扭矩
+        double torqueAtSpeed = getTorqueAtSpeed(rotSpeed);
+        double engineTorque = throttleInput * torqueAtSpeed;//输出扭矩
         double dampingTorque = getDampingTorque(rotSpeed);
         double netTorque = engineTorque - dampingTorque;
         if (feedbacks.isEmpty()) {
+            PowertrainTrace.log(getLevel(), physicsTickCount, 1, "motor",
+                    "in rot={} thr={} tqmax={} tqeng={} damp={} net={} fb=none power=none active={}",
+                    rotSpeed, throttleInput, torqueAtSpeed, engineTorque, dampingTorque, netTorque, isActive());
             if (!getSubPart().level.isClientSide()) {
                 rotSpeed += netTorque / attr.staticAttribute.inertia / getPhysicsLevel().getTps();
                 rotSpeed = 0.99 * rotSpeed;//额外修正
@@ -128,6 +132,10 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
                     0.25 * attr.getStaticAttribute().maxTorque
             ) : 0; // 使用耦合扭矩补偿转速差，考虑饱和模拟打滑
             coupleTorque = 0;//TODO: 耦合扭矩会导致停车后车轮乱动，暂时关闭
+            PowertrainTrace.log(getLevel(), physicsTickCount, 1, "motor",
+                    "in rot={} thr={} tqmax={} tqeng={} damp={} net={} fb={} nfb={} diff={} couple={} active={}",
+                    rotSpeed, throttleInput, torqueAtSpeed, engineTorque, dampingTorque, netTorque,
+                    avgFeedback, count, speedDiff, coupleTorque, isActive());
             //有转速反馈信号时，根据转速反馈信号控制引擎转速
             if (!getSubPart().level.isClientSide()) { //与转动惯量属性挂钩的转速改变量，客户端计算结果不精确，不应用
                 rotSpeed += (netTorque - coupleTorque) / attr.staticAttribute.inertia / getPhysicsLevel().getTps();
@@ -137,6 +145,9 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
                 rotSpeed = 0.95 * Math.clamp(rotSpeed, RED_LINE_SPEED * -1.05, RED_LINE_SPEED * 1.05) + 0.05 * avgFeedback; // 额外修正
                 setRotSpeed((float) rotSpeed);
             }
+            PowertrainTrace.log(getLevel(), physicsTickCount, 1, "motor",
+                    "out rot={} power={}",
+                    rotSpeed, (netTorque - coupleTorque) * rotSpeed);
             pushMechPower(new MechPower((float) ((netTorque - coupleTorque) * rotSpeed), (float) rotSpeed));
         }
     }

@@ -124,8 +124,15 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
                 float handBrakeTorque = wheelControlSignal.getHandBrakeControl() * MAX_HAND_BRAKE_FORCE;
                 //由下发功率与目标转速反推驱动扭矩：P = τ × |ω|，目标转速过小时按下限计算避免扭矩被放大
                 torque = totalPower / Math.max(Math.abs(speed), MIN_SPEED_FOR_TORQUE);//正扭矩代表加速，负扭矩代表减速
+                float rawTorque = torque;
                 torque = Math.clamp(torque, -MAX_DRIVE_FORCE, MAX_DRIVE_FORCE);//限制最大驱动力 Limit maximum drive force
+                float clampedTorque = torque;
                 torque -= brakeTorque + handBrakeTorque;//施加刹车力矩 Apply braking torque
+                PowertrainTrace.log(getLevel(), physicsTickCount, 5, "wheel",
+                        "{} sig={} active={} destroyed={} p={} w={} tq_raw={} tq_clamp={} brake={} hbrake={} tq_out={} roll={} support={} maxf={} maxw={}",
+                        getName(), controlSignal.getClass().getSimpleName(), isActive(), isDestroyed(),
+                        totalPower, speed, rawTorque, clampedTorque, brakeTorque, handBrakeTorque, torque,
+                        getRollingSpeed(), hasGroundSupport(), MAX_DRIVE_FORCE, MAX_SPEED);
                 rollingMotor.set(MotorParam.MaxMotorForce, Math.abs(torque));
                 if (torque > 0 && speed != 0f) {
                     Vector3f axis = joint.getAxis(0, null);
@@ -133,6 +140,9 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
                             + RotationalMotorControl.projectedInverseInertia(joint.getBodyB().getInverseInertiaWorld(null), axis);
                     float target = RotationalMotorControl.driveTarget(speed, torque,
                             inverseInertia, 1f / getPhysicsLevel().getTps());
+                    PowertrainTrace.log(getLevel(), physicsTickCount, 5, "wheel",
+                            "{} drive inv_i={} target={} capped={}",
+                            getName(), inverseInertia, target, Math.clamp(target, -MAX_SPEED, MAX_SPEED));
                     rollingMotor.set(MotorParam.TargetVelocity, -Math.clamp(target, -MAX_SPEED, MAX_SPEED));
                 } else {//减速过程 Decelerating
                     rollingMotor.set(MotorParam.TargetVelocity, 0);
@@ -144,6 +154,10 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
                 steeringMotor.set(MotorParam.ServoTarget, wheelControlSignal.getSteeringControl());
                 steeringMotor.set(MotorParam.TargetVelocity, MAX_STEERING_SPEED);
             } else {
+                PowertrainTrace.log(getLevel(), physicsTickCount, 5, "wheel",
+                        "{} sig={} active={} destroyed={} p={} w={} motor=off",
+                        getName(), controlSignal == null ? "null" : controlSignal.getClass().getSimpleName(),
+                        isActive(), isDestroyed(), totalPower, speed);
                 rollingMotor.setMotorEnabled(false);
                 steeringMotor.setMotorEnabled(true);
                 steeringMotor.setServoEnabled(true);

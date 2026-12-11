@@ -256,6 +256,9 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         double dampingTorque = engineActive ? getDampingTorque(rotSpeed) : calculateDampingTorque(rotSpeed);
         double netTorque = engineTorque - dampingTorque;
         if (feedbacks.isEmpty()) {
+            PowertrainTrace.log(getLevel(), physicsTickCount, 1, "engine",
+                    "free rot={} thr={} tqmax={} tqeng={} damp={} net={} active={}",
+                    rotSpeed, throttleInput, getTorqueAtSpeed(rotSpeed), engineTorque, dampingTorque, netTorque, engineActive);
             if (!getSubPart().level.isClientSide()) {
                 rotSpeed += netTorque / attr.staticAttribute.inertia / getPhysicsLevel().getTps();
                 if (engineActive) {
@@ -282,6 +285,10 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
             ) : 0;
             if (!getSubPart().level.isClientSide()) {
                 rotSpeed += (netTorque - coupleTorque) / attr.staticAttribute.inertia / getPhysicsLevel().getTps();
+                PowertrainTrace.log(getLevel(), physicsTickCount, 1, "engine",
+                        "load rot={} thr={} tqmax={} tqeng={} damp={} net={} fb={} nfb={} diff={} couple={} active={}",
+                        rotSpeed, throttleInput, getTorqueAtSpeed(rotSpeed), engineTorque, dampingTorque, netTorque,
+                        avgFeedback, count, speedDiff, coupleTorque, engineActive);
                 if (engineActive) {
                     rotSpeed = Math.clamp(rotSpeed, 0.1 * IDLE_SPEED, RED_LINE_SPEED * 2);
                     rotSpeed = 0.95 * Math.clamp(rotSpeed, 0.5 * IDLE_SPEED, RED_LINE_SPEED * 1.05) + 0.05 * avgFeedback;
