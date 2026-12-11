@@ -462,15 +462,16 @@ public class ProjectileManager {
      * 内部：将投射物的位置/速度/类型写入 SoA。
      * <p>
      * <b>调用线程：</b>物理线程（{@link BallisticProjectile} 构造链）。
-     * 所有 SoA 数组写入完成后才执行 volatile count 写入，保证 happens-before：
-     * 主线程读取 count 后必定能看到完整的 SoA 数据。
+     * 发布顺序是硬约束：先写完 SoA 数组，再登记 {@link #projectileObjIds}，再进
+     * {@link ObjectManager#levelDestroyableObjects}，最后 volatile 写 {@code count}。
+     * 主线程的对象遍历按 {@link #containsProjectile(int)} 区分投射物与非投射物，因此对象表与
+     * 这份索引必须同批可见——先入对象表会让一次恰好落在本方法执行期间的主线程 tick 把新弹
+     * 当成普通可摧毁对象去 {@code preTick}/{@code postTick}（那两条路径读的是 SoA 侧才写过的缓存寿命）。
      * <p>
-     * 不再在此方法内创建 Entity 或发包——改为入队 {@link #pendingProjectiles}，
+     * 不在此方法内创建 Entity 或发包——改为入队 {@link #pendingProjectiles}，
      * 由主线程 {@link #flushProjectileEntities()} 统一处理。
      */
     private void addProjectileInternal(BallisticProjectile proj, Vector3f pos, Vector3f vel) {
-        if (proj instanceof DestroyableObject projectile)
-            ObjectManager.addDestroyableObject(projectile);
         ensureCapacity(count + 1);
         // ★ 先读取 count 作为索引，所有数组写入完成后再通过 volatile write 发布
         int i = count;
@@ -493,8 +494,11 @@ public class ProjectileManager {
         targetY[i] = Float.NaN;
         targetZ[i] = Float.NaN;
         burnTime[i] = 0f;
+        // 索引先于对象表发布：主线程只要在对象表里看见本弹，必定已经能按 ID 认出它是投射物
         projectileObjIds.add(id);
-        // volatile write 必须在所有 SoA 数组写入之后，确保主线程读取 count 时数据已完整
+        if (proj instanceof DestroyableObject projectile)
+            ObjectManager.addDestroyableObject(projectile);
+        // volatile write 必须在所有 SoA 数组写入与登记之后，确保主线程读取 count 时数据已完整
         count = i + 1;
 
         // 服务端：入队快照（炮口位置和初速，cloned 防止后续物理积分覆盖）

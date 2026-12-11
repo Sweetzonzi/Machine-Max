@@ -115,6 +115,7 @@ int[] typeIndex;               // 投射物类型索引
 ## 约定
 
 - **SoA 数组同步**：添加/删除投射物时，所有数组必须同步操作。
+- **登记顺序**：`addProjectileInternal` 先写完整 SoA 数组，再登记 `projectileObjIds`，再进 `levelDestroyableObjects`，最后 volatile 写 `count`。主线程按 `containsProjectile(id)` 区分投射物与普通可摧毁对象，索引晚于对象表发布会让一次恰好落在登记期间的主线程 tick 把新弹交给 `preTick`/`postTick`（那两条路径读的是 SoA 侧才写的缓存寿命，读到 0 即判死）。`BallisticProjectile` 构造期就把 `cachedLifetime` 写成弹种寿命，`getLifetime()` 因此不会是未初始化的 0。
 - **线程分离**：`updateProjectiles()` 在物理线程调用；`preTick()` / `postTick()` 在主线程。
 - **命中队列**：物理线程入队到 `ConcurrentLinkedQueue`（`pendingHitSyncs` / `pendingDetonations`），主线程在 `flushPending*()` 中清空。
 - **类型分派**：JSON 的 `"type"` 字段唯一取值为 `"ballistic"`，由 `ProjectileType.CODEC` 的 dispatch 路由到 `BallisticProjectileType`；`typeIndex` 索引到 `ProjectileManager.typeCache`（`BallisticProjectileType[]`）。

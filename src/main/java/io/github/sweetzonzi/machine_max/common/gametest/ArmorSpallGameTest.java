@@ -296,12 +296,17 @@ public final class ArmorSpallGameTest {
                             "满额命中应创建 " + EXPECTED_COUNT + " 片，实际 " + created.size() + " 片");
                     int atBurstSpeed = 0;
                     int exempted = 0;
+                    int expiredAtBirth = 0;
                     for (BallisticProjectile fragment : created) {
                         if (Math.abs(fragment.getVelocity().length() - expectedSpeed) <= expectedSpeed * 0.2f) {
                             atBurstSpeed++;
                         }
                         if (manager.hasPenetrated(fragment.getId(), originKey)) exempted++;
+                        // 出生即带寿命：剩余寿命为 0 表示"已过期"，主线程任何按寿命判活的路径都会当场清掉它
+                        if (fragment.getLifetime() <= 0) expiredAtBirth++;
                     }
+                    helper.assertTrue(expiredAtBirth == 0,
+                            "刚生成的破片应带剩余寿命，实际有 " + expiredAtBirth + " 片的寿命已为 0");
                     helper.assertTrue(atBurstSpeed >= EXPECTED_COUNT,
                             "半穿深应给半速 " + expectedSpeed + " m/s，至少 " + EXPECTED_COUNT
                                     + " 片如此，实际 " + atBurstSpeed + " 片");

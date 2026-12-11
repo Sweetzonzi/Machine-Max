@@ -240,6 +240,10 @@ public class BallisticProjectile extends DestroyableObject
         // 结构血量的容量来自内容包，而 DATA_DURABILITY_ID 自带 20 的默认值，
         // 与配置无关，因此必须在此显式写入一次初值
         setDurability(getMaxDurability());
+        // 寿命缓存与 SoA 的初值在同一刻给出：本对象在主线程可见的第一时间可能还没被
+        // ProjectileManager 的寿命递减遍历写过一次，此时读出 0 等于"已过期"，
+        // 任何按寿命判定存活的路径都会把它当成该清理的对象
+        cachedLifetime = getMaxLifetime();
     }
 
     /**
