@@ -40,6 +40,8 @@ public final class PathTracker {
     private double speedIntegral;
     private double previousHeading;
     private boolean hasPreviousHeading;
+    /** 上一拍投影到的弧长（m），传给 {@link ReferencePath#project} 消解等距分支，见那里的说明。 */
+    private double previousProgress;
     /** 阻尼项用的横摆角速度误差（rad/s），一阶滤波后使用，见 {@link TrackingDefaults#YAW_RATE_FILTER}。 */
     private double yawRateErrorFiltered;
 
@@ -102,8 +104,9 @@ public final class PathTracker {
         previousHeading = heading;
         hasPreviousHeading = true;
 
-        ReferencePath.Projection projection = reference.project(position.x, position.z);
+        ReferencePath.Projection projection = reference.project(position.x, position.z, previousProgress);
         ReferencePath.ReferencePoint foot = projection.point();
+        previousProgress = foot.s();
         double lateralError = projection.lateralError();
         double headingError = ReferencePath.wrapAngle(heading - foot.heading());
         double controlSpeed = Math.max(currentSpeed, TrackingDefaults.MIN_CONTROL_SPEED);
@@ -159,16 +162,18 @@ public final class PathTracker {
     }
 
     /**
-     * 清空本拍之前的状态：转向偏置、车速积分、上一拍航向与制动窗口。
+     * 清空本拍之前的状态：转向偏置、车速积分、上一拍航向、投影先验与制动窗口。
      *
      * <p>换参考、传送、重进恢复态时调用。上一拍航向必须清掉，否则换参考那一拍的横摆角速度
-     * 会拿旧航向当当前角速度，阻尼项会给出一次满舵偏置。</p>
+     * 会拿旧航向当当前角速度，阻尼项会给出一次满舵偏置；投影先验回到入口，因为新参考的起点就是
+     * 车辆当时的位置，留在上一条参考的弧长上会让接缝处的等距分支解到终点一侧。</p>
      */
     public void reset() {
         trim = 0.0;
         speedIntegral = 0.0;
         previousHeading = 0.0;
         hasPreviousHeading = false;
+        previousProgress = 0.0;
         yawRateErrorFiltered = 0.0;
         brakingEstimator.reset();
     }

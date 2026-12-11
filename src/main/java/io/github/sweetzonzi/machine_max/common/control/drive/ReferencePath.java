@@ -22,6 +22,25 @@ public final class ReferencePath {
     private static final double BOUNDARY_TOLERANCE = 1.0e-6;
 
     /**
+     * 消歧用的弧长窗宽（m）：只在这一段弧长里挑投影点，窗外的候选即使更近也不参与。
+     *
+     * <p>闭合参考的终点与起点重合，二者的距离差就是沿弧长错开的那一点：接缝上两根候选的距离可以完全相等，
+     * 也可以只差车辆位姿的舍入量级。用距离做门限分不开“接缝的两侧”与“真的在别处”，用弧长可以——
+     * 车辆一拍走不出几米，上一拍的弧长附近的那一根才是它此刻所在的那一段。窗宽取到一秒内最高车速的
+     * 量级，够覆盖一拍的行进与投影滞后。</p>
+     */
+    private static final double CONTINUITY_WINDOW = 5.0;
+
+    /**
+     * 窗口内最近点比全场最近点差多少（m）时改按全场最近点解。
+     *
+     * <p>窗内找不到像样的候选（传送、被顶开、换参考后第一次投影、参考端点之外）时退回全场最近点，
+     * 因此消歧不会把投影锁死在一条分支上。容差留出接缝前后那几厘米的位姿抖动：车刚起步时往接缝后
+     * 错一点，窗内入口那一根比窗外的终点那一根远几厘米，这一侧仍按入口解。</p>
+     */
+    private static final double REACQUIRE_TOLERANCE = 0.5;
+
+    /**
      * 参考上的一个点。
      *
      * @param s 弧长（m），自参考起点起算
@@ -136,44 +155,104 @@ public final class ReferencePath {
     }
 
     /**
-     * 把二维位置投影到参考上，扫描全部折线段取最近点。
+     * 把二维位置投影到参考上，按入口连续性解算。
      *
-     * <p>横向误差按垂足处的参考航向取右向量的点积，正值为车在参考右侧。
-     * 参考全程只有几百米、采样几百点，逐段扫描的单拍开销远小于一次信号投递，
-     * 因此不做增量跟踪：增量跟踪在参考折返或自交时会锁死在错误的段上。</p>
+     * <p>等价于 {@code project(x, z, 0.0)}：参考的起点就是车辆装这条参考时所处的位置，因此入口一方是默认先验。</p>
      *
      * @param x 世界 X 坐标（格）
      * @param z 世界 Z 坐标（格）
      * @return 垂足与横向误差
      */
     public Projection project(double x, double z) {
+        return project(x, z, 0.0);
+    }
+
+    /**
+     * 把二维位置投影到参考上，用一条弧长先验消解折返与闭合参考的分支歧义。
+     *
+     * <p>横向误差按垂足处的参考航向取右向量的点积，正值为车在参考右侧。</p>
+     *
+     * <p>逐段扫描只回答得了“最近的折线段是哪一条”，回答不了“是这条参考的哪一段弧长”。闭合参考的终点与
+     * 起点是同一个几何位置：车停在接缝上时两根候选的距离都为零，往接缝后错一微米则终点那一根严格更近。
+     * 只看距离，从入口起步的第一拍就会被判成已经跑到终点，车当场收尾。折返与自交的参考同理，两条分支
+     * 相距几十厘米时最近点会在两条之间来回跳。距离本身分不开这两种情形，弧长可以：车辆一拍走不出几米，
+     * 上一拍的弧长附近的那一根才是它此刻所在的那一段。</p>
+     *
+     * <p>因此扫描分两个口径，同一趟里各取各的最近点：全场最近点，以及弧长落在 {@code hintS} 上下
+     * {@link #CONTINUITY_WINDOW} 米之内（{@code hintS} 未给出时没有窗口）的最近点。窗口内有像样的候选就用
+     * 窗口内的——接缝两侧因此不会互换；窗口内容最远点比全场最近点差出 {@link #REACQUIRE_TOLERANCE} 以上时
+     * 说明窗内的那一段已经不对了（传送、被顶开、换参考后的第一次投影），改按全场最近点重新捕获。
+     * 全场扫描始终保留，投影不会锁死在一条分支上。</p>
+     *
+     * @param x 世界 X 坐标（格）
+     * @param z 世界 Z 坐标（格）
+     * @param hintS 上一拍投影到的弧长（m）；投影点取窗口内最近的一根，只在这一段弧长附近找
+     * @return 垂足与横向误差
+     */
+    public Projection project(double x, double z, double hintS) {
         int count = xs.length;
-        int bestSegment = 0;
-        double bestT = 0.0;
-        double bestDistance = Double.MAX_VALUE;
+        double windowFrom = hintS - CONTINUITY_WINDOW;
+        double windowTo = hintS + CONTINUITY_WINDOW;
+        double nearest = Double.MAX_VALUE;
+        double nearestS = 0.0;
+        double windowNearest = Double.MAX_VALUE;
+        double windowS = 0.0;
         for (int segment = 0; segment < count - 1; segment++) {
-            double ax = xs[segment];
-            double az = zs[segment];
-            double dx = xs[segment + 1] - ax;
-            double dz = zs[segment + 1] - az;
-            double squaredLength = dx * dx + dz * dz;
-            double t = squaredLength <= STRAIGHT_EPSILON
-                    ? 0.0
-                    : ((x - ax) * dx + (z - az) * dz) / squaredLength;
-            t = Math.max(0.0, Math.min(1.0, t));
-            double cx = ax + dx * t;
-            double cz = az + dz * t;
-            double distance = (x - cx) * (x - cx) + (z - cz) * (z - cz);
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                bestSegment = segment;
-                bestT = t;
+            double offset = offsetOn(segment, x, z);
+            double distance = distance(segment, offset, x, z);
+            double s = (segment + offset) * spacing;
+            if (distance < nearest) {
+                nearest = distance;
+                nearestS = s;
+            }
+            if (s >= windowFrom && s <= windowTo && distance < windowNearest) {
+                windowNearest = distance;
+                windowS = s;
             }
         }
-        ReferencePoint point = sampleAt((bestSegment + bestT) * spacing);
+        boolean windowUsable = windowNearest <= nearest + REACQUIRE_TOLERANCE;
+        ReferencePoint point = sampleAt(windowUsable ? windowS : nearestS);
         double lateralError = -(x - point.x()) * Math.sin(point.heading())
                 + (z - point.z()) * Math.cos(point.heading());
         return new Projection(point, lateralError);
+    }
+
+    /**
+     * 段内垂足参数。
+     *
+     * @param segment 段号，有效范围 {@code [0, pointCount - 2]}
+     * @param x 世界 X 坐标（格）
+     * @param z 世界 Z 坐标（格）
+     * @return 夹到 {@code [0, 1]} 的垂足参数；段退化成点时恒为 0
+     */
+    private double offsetOn(int segment, double x, double z) {
+        double ax = xs[segment];
+        double az = zs[segment];
+        double dx = xs[segment + 1] - ax;
+        double dz = zs[segment + 1] - az;
+        double squaredLength = dx * dx + dz * dz;
+        if (squaredLength <= STRAIGHT_EPSILON) {
+            return 0.0;
+        }
+        double offset = ((x - ax) * dx + (z - az) * dz) / squaredLength;
+        return Math.max(0.0, Math.min(1.0, offset));
+    }
+
+    /**
+     * 段上垂足到给定位置的距离。
+     *
+     * @param segment 段号，有效范围 {@code [0, pointCount - 2]}
+     * @param offset 段内参数，见 {@link #offsetOn}
+     * @param x 世界 X 坐标（格）
+     * @param z 世界 Z 坐标（格）
+     * @return 距离（m），非负
+     */
+    private double distance(int segment, double offset, double x, double z) {
+        double ax = xs[segment];
+        double az = zs[segment];
+        double cx = ax + (xs[segment + 1] - ax) * offset;
+        double cz = az + (zs[segment + 1] - az) * offset;
+        return Math.hypot(x - cx, z - cz);
     }
 
     private ReferencePoint pointAt(int index) {
