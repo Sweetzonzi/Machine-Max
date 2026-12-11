@@ -54,27 +54,27 @@
             "type": "box",
             "material": "machine_max:internal_machinery",
             "thickness": 2,
-            "subsystem": "subsystem.machine_max.motor"
+            "subsystem": "subsystem.machine_max.engine"
           }
         },
         "connectors": {
           "connector.machine_max.hull_right_front_wheel": {
             "locator": "hull_right_front_wheel",
-            "definition": "machine_max:light_right_steering_wheel",
+            "definition": "mute_steel:mute_7_front_right_wheel",
             "overwrite": {
               "integrity": 45
             }
           },
           "connector.machine_max.hull_left_front_wheel": {
             "locator": "hull_left_front_wheel",
-            "definition": "machine_max:light_left_steering_wheel",
+            "definition": "mute_steel:mute_7_front_left_wheel",
             "overwrite": {
               "integrity": 45
             }
           },
           "connector.machine_max.hull_right_back_wheel": {
             "locator": "hull_right_back_wheel",
-            "definition": "machine_max:light_right_wheel",
+            "definition": "mute_steel:mute_7_rear_right_wheel",
             "overwrite": {
               "integrity": 45
             }
@@ -110,7 +110,7 @@
           },
           "connector.machine_max.hull_left_back_wheel": {
             "locator": "hull_left_back_wheel",
-            "definition": "machine_max:light_left_wheel",
+            "definition": "mute_steel:mute_7_rear_left_wheel",
             "overwrite": {
               "integrity": 45
             }
@@ -140,22 +140,27 @@
           },
           "subsystem.machine_max.right_front_wheel": {
             "type": "machine_max:wheel_driver",
-            "definition": "machine_max:light_front_wheel",
+            "definition": "mute_steel:mute_7_front_wheel",
             "connector": "connector.machine_max.hull_right_front_wheel"
           },
           "subsystem.machine_max.left_front_wheel": {
             "type": "machine_max:wheel_driver",
-            "definition": "machine_max:light_front_wheel",
+            "definition": "mute_steel:mute_7_front_wheel",
             "connector": "connector.machine_max.hull_left_front_wheel"
           },
           "subsystem.machine_max.left_back_wheel": {
             "type": "machine_max:wheel_driver",
-            "definition": "machine_max:light_rear_wheel",
+            "definition": "mute_steel:mute_7_rear_wheel",
             "connector": "connector.machine_max.hull_left_back_wheel"
           },
-          "subsystem.machine_max.motor": {
-            "type": "machine_max:motor",
-            "definition": "machine_max:small_motor",
+          "subsystem.machine_max.engine": {
+            "type": "machine_max:engine",
+            "definition": "machine_max:light_car_engine",
+            "power_output": "subsystem.machine_max.gearbox"
+          },
+          "subsystem.machine_max.gearbox": {
+            "type": "machine_max:gearbox",
+            "definition": "mute_steel:mute_7_gearbox",
             "power_output": "subsystem.machine_max.transmission"
           },
           "subsystem.machine_max.car_controller": {
@@ -163,7 +168,8 @@
             "definition": "machine_max:default_car_controller",
             "control_outputs": {
               "car_control": [
-                "subsystem.machine_max.motor",
+                "subsystem.machine_max.engine",
+                "subsystem.machine_max.gearbox",
                 "subsystem.machine_max.left_back_wheel",
                 "subsystem.machine_max.left_front_wheel",
                 "subsystem.machine_max.right_back_wheel",
@@ -173,7 +179,7 @@
           },
           "subsystem.machine_max.right_back_wheel": {
             "type": "machine_max:wheel_driver",
-            "definition": "machine_max:light_rear_wheel",
+            "definition": "mute_steel:mute_7_rear_wheel",
             "connector": "connector.machine_max.hull_right_back_wheel"
           },
           "subsystem.machine_max.transmission": {
@@ -181,8 +187,8 @@
             "definition": "machine_max:standard_transmission",
             "power_outputs": {
               "subsystem.machine_max.left_back_wheel": 1,
-              "subsystem.machine_max.left_front_wheel": 1,
               "subsystem.machine_max.right_back_wheel": 1,
+              "subsystem.machine_max.left_front_wheel": 1,
               "subsystem.machine_max.right_front_wheel": 1
             }
           }

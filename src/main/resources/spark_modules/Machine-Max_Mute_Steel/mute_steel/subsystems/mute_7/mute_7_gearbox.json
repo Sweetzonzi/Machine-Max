@@ -1,0 +1,12 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:gearbox",
+  "sounds": {
+    "gear_up": { "sound_id": "machine_max:subsystem.gearbox.up.light", "range": 16 },
+    "gear_down": { "sound_id": "machine_max:subsystem.gearbox.down.light", "range": 16 }
+  },
+  "basic_durability": 80,
+  "final_ratio": 8.0,
+  "ratios": [-3.2, 2.2, 1.3],
+  "switch_time": 0.25
+}

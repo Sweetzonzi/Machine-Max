@@ -200,6 +200,8 @@ Civilian 包按同一套档位取采样：
 | `machine_max:jeep_gearbox`、`machine_max:senna_gtr_gearbox` | 中 | `machine_max:subsystem.gearbox.{up,down}.medium` |
 | `machine_max:dayun_gearbox` | 重 | `machine_max:subsystem.gearbox.{up,down}.heavy` |
 
+Mute_Steel 包的 `mute_steel:mute_7_gearbox` 取轻档采样（`machine_max:subsystem.gearbox.{up,down}.light`）。
+
 三档采样各含三段随机变体，事件注册在 `sounds/sounds.json`。FMOD bank 的换挡事件只有 `gears_rattle` 与 `gears_grind` 两个，没有按尺寸划分的事件与参数，因此尺寸分级只能由 OGG 这一路表达。
 
 汽车、摩托车和履带车控配置 `sounds.fmod.bank` 与 `sounds.fmod.handbrake`。各客户端通过既有操作同步独立计算车控，不添加音效同步字段。有效手刹制动量 actualHandBrake 在 0.1 阈值两侧变化时，各播放一次 `event:/Default_Vehicles/Cabin_Movements/lever_pull`；长按或保持驻车状态不重复播放。首次取样和区块恢复后的首次取样只建立基线。实现见 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/AbstractGroundControllerSubsystem.java#tickHandBrakeSound`。
