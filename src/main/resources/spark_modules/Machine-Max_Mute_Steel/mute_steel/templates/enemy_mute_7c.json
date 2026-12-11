@@ -1,297 +1,23 @@
 {
-  "connections": [
-    {
-      "partUuidS": "6d9af146-902c-4725-83c8-174b442e8cdf",
-      "subPartNameS": "sub_part.machine_max.main",
-      "simplePointConnectorName": "connector.machine_max.chassis_connection",
-      "posRotS": {
-        "position": [
-          0.03962499,
-          0.0,
-          0.0
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.9106855E-15,
-          4.371139E-8,
-          -1.0
-        ]
-      },
-      "partUuidA": "ba1fdd34-6762-4f76-8682-7f33d5f8d51c",
-      "subPartNameA": "sub_part.machine_max.main",
-      "advConnectorName": "connector.machine_max.hull_left_front_wheel",
-      "posRotA": {
-        "position": [
-          -0.71752244,
-          -0.31796822,
-          -0.54995626
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.0,
-          -4.371139E-8,
-          1.9106855E-15
-        ]
-      }
-    },
-    {
-      "partUuidS": "4ddf508a-ce60-49f8-93be-0fd96fc8e75a",
-      "subPartNameS": "sub_part.machine_max.main",
-      "simplePointConnectorName": "connector.machine_max.chassis_connection",
-      "posRotS": {
-        "position": [
-          -0.03962499,
-          0.0,
-          0.0
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.9106855E-15,
-          4.371139E-8,
-          -1.0
-        ]
-      },
-      "partUuidA": "ba1fdd34-6762-4f76-8682-7f33d5f8d51c",
-      "subPartNameA": "sub_part.machine_max.main",
-      "advConnectorName": "connector.machine_max.hull_right_back_wheel",
-      "posRotA": {
-        "position": [
-          0.71884006,
-          -0.31796798,
-          0.63754374
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.0,
-          -4.371139E-8,
-          1.9106855E-15
-        ]
-      }
-    },
-    {
-      "partUuidS": "8b8ad85c-b4f7-4c62-b3e3-d861a7115f13",
-      "subPartNameS": "sub_part.machine_max.main",
-      "simplePointConnectorName": "connector.machine_max.chassis_connection",
-      "posRotS": {
-        "position": [
-          -0.03962499,
-          0.0,
-          0.0
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.9106855E-15,
-          4.371139E-8,
-          -1.0
-        ]
-      },
-      "partUuidA": "ba1fdd34-6762-4f76-8682-7f33d5f8d51c",
-      "subPartNameA": "sub_part.machine_max.main",
-      "advConnectorName": "connector.machine_max.hull_right_front_wheel",
-      "posRotA": {
-        "position": [
-          0.71884006,
-          -0.3179681,
-          -0.54995626
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.0,
-          -4.371139E-8,
-          1.9106855E-15
-        ]
-      }
-    },
-    {
-      "partUuidS": "1d787325-eaee-46bf-80af-7c606b1932f8",
-      "subPartNameS": "sub_part.machine_max.main",
-      "simplePointConnectorName": "connector.machine_max.chassis_connection",
-      "posRotS": {
-        "position": [
-          0.03962499,
-          0.0,
-          0.0
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.9106855E-15,
-          4.371139E-8,
-          -1.0
-        ]
-      },
-      "partUuidA": "ba1fdd34-6762-4f76-8682-7f33d5f8d51c",
-      "subPartNameA": "sub_part.machine_max.main",
-      "advConnectorName": "connector.machine_max.hull_left_back_wheel",
-      "posRotA": {
-        "position": [
-          -0.71752244,
-          -0.3179681,
-          0.63754374
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.0,
-          -4.371139E-8,
-          1.9106855E-15
-        ]
-      }
-    },
-    {
-      "partUuidS": "a084fd45-9157-4a95-a20e-de6b85fde562",
-      "subPartNameS": "sub_part.machine_max.main",
-      "simplePointConnectorName": "connector.mute_steel.side_armor_host",
-      "posRotS": {
-        "position": [
-          -0.14749998,
-          0.113281846,
-          0.0
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.9106855E-15,
-          4.371139E-8,
-          -1.0
-        ]
-      },
-      "partUuidA": "ba1fdd34-6762-4f76-8682-7f33d5f8d51c",
-      "subPartNameA": "sub_part.machine_max.main",
-      "advConnectorName": "connector.mute_steel.hull_left_armor_mount",
-      "posRotA": {
-        "position": [
-          -0.42371625,
-          0.24453181,
-          0.04379373
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.0,
-          -4.371139E-8,
-          1.9106855E-15
-        ]
-      }
-    },
-    {
-      "partUuidS": "cfbdbcfe-7494-4b20-a39a-4ad3f74ac937",
-      "subPartNameS": "sub_part.machine_max.main",
-      "simplePointConnectorName": "connector.mute_steel.side_armor_host",
-      "posRotS": {
-        "position": [
-          0.14749998,
-          0.113281846,
-          0.0
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.9106855E-15,
-          4.371139E-8,
-          -1.0
-        ]
-      },
-      "partUuidA": "ba1fdd34-6762-4f76-8682-7f33d5f8d51c",
-      "subPartNameA": "sub_part.machine_max.main",
-      "advConnectorName": "connector.mute_steel.hull_right_armor_mount",
-      "posRotA": {
-        "position": [
-          0.42503375,
-          0.24453193,
-          0.04379373
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.0,
-          -4.371139E-8,
-          1.9106855E-15
-        ]
-      }
-    },
-    {
-      "partUuidS": "ba1fdd34-6762-4f76-8682-7f33d5f8d51c",
-      "subPartNameS": "sub_part.machine_max.main",
-      "simplePointConnectorName": "connector.machine_max.hull_turret_axis",
-      "posRotS": {
-        "position": [
-          8.9974434E-5,
-          0.36953187,
-          0.026568726
-        ],
-        "rotation": [
-          -4.371139E-8,
-          1.0,
-          -4.371139E-8,
-          1.9106855E-15
-        ]
-      },
-      "partUuidA": "05db3a9b-4dda-4b6e-9bd9-e6897fc682ab",
-      "subPartNameA": "sub_part.machine_max.main",
-      "advConnectorName": "connector.machine_max.turret_hull_axis",
-      "posRotA": {
-        "position": [
-          -5.6875E-4,
-          -0.18421817,
-          -6.249994E-4
-        ],
-        "rotation": [
-          0.0,
-          1.0,
-          0.0,
-          -4.371139E-8
-        ]
-      }
-    },
-    {
-      "partUuidS": "b41b570a-6f87-4ae7-a50f-f316407eb0ad",
-      "subPartNameS": "sub_part.machine_max.main",
-      "simplePointConnectorName": "connector.mute_steel.rocket_pod_rws_mount",
-      "posRotS": {
-        "position": [
-          0.2734375,
-          -0.061875105,
-          -0.017499998
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ]
-      },
-      "partUuidA": "05db3a9b-4dda-4b6e-9bd9-e6897fc682ab",
-      "subPartNameA": "sub_part.mute_steel.rws_elevation",
-      "advConnectorName": "connector.mute_steel.rws_rocket_pod_mount",
-      "posRotA": {
-        "position": [
-          -0.23656249,
-          0.0062499046,
-          0.058749996
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ]
-      }
-    }
-  ],
   "meta": {
     "author": "Dev",
-    "created_at": "2026-12-03T03:39:15.797978700+08:00"
+    "created_at": "2026-12-11T06:58:31.314310300+08:00"
   },
   "parts": {
-    "ba1fdd34-6762-4f76-8682-7f33d5f8d51c": {
+    "f08968b8-8f94-4533-a6ec-e16ab0fb4022": {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
             "position": [
-              0.06812668,
-              -0.079696655,
-              -0.019088745
+              -0.05728817,
+              -0.07923889,
+              0.0045604706
             ],
             "rotation": [
-              -0.0051947627,
-              -0.18810147,
-              1.0176063E-4,
-              0.98213583
+              0.0011534882,
+              0.99990994,
+              7.0689665E-4,
+              0.013350698
             ],
             "linear_vel": [
               0.0,
@@ -338,7 +64,12 @@
               "destroyed": 0,
               "durability_ratio": 1.0
             },
-            "subsystem.machine_max.motor": {
+            "subsystem.machine_max.engine": {
+              "active": 1,
+              "destroyed": 0,
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.gearbox": {
               "active": 1,
               "destroyed": 0,
               "durability_ratio": 1.0
@@ -405,269 +136,29 @@
               "durability_ratio": 1.0
             }
           },
-          "id": 149
+          "id": 1
         }
       },
-      "material_assembling_progress": 2147483647,
+      "material_assembling_progress": 26,
       "variant": "default",
       "registry_key": "mute_steel:mute_7_hull",
       "name": "mute_steel.mute_7_hull",
-      "uuid": "ba1fdd34-6762-4f76-8682-7f33d5f8d51c"
+      "uuid": "f08968b8-8f94-4533-a6ec-e16ab0fb4022"
     },
-    "6d9af146-902c-4725-83c8-174b442e8cdf": {
+    "e094738d-373e-47a5-af28-112de85d7bee": {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
             "position": [
-              -0.3589592,
-              -0.3022499,
-              -0.7783661
+              -0.05641985,
+              0.4744873,
+              0.020355701
             ],
             "rotation": [
-              0.12814352,
-              0.71412045,
-              -0.6742917,
-              0.13762979
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 151
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "left",
-      "registry_key": "mute_steel:mute_7_wheel",
-      "name": "mute_steel.mute_7_wheel",
-      "uuid": "6d9af146-902c-4725-83c8-174b442e8cdf"
-    },
-    "4ddf508a-ce60-49f8-93be-0fd96fc8e75a": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              0.4632721,
-              -0.30213547,
-              0.82666016
-            ],
-            "rotation": [
-              -0.0068841386,
-              0.98174214,
-              0.031385418,
-              0.18748304
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 153
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "right",
-      "registry_key": "mute_steel:mute_7_wheel",
-      "name": "mute_steel.mute_7_wheel",
-      "uuid": "4ddf508a-ce60-49f8-93be-0fd96fc8e75a"
-    },
-    "8b8ad85c-b4f7-4c62-b3e3-d861a7115f13": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              0.9020767,
-              -0.30222702,
-              -0.27690125
-            ],
-            "rotation": [
-              -0.13801514,
-              0.67030543,
-              0.71786726,
-              0.12770689
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 155
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "right",
-      "registry_key": "mute_steel:mute_7_wheel",
-      "name": "mute_steel.mute_7_wheel",
-      "uuid": "8b8ad85c-b4f7-4c62-b3e3-d861a7115f13"
-    },
-    "1d787325-eaee-46bf-80af-7c606b1932f8": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -0.79774475,
-              -0.30215836,
-              0.32518005
-            ],
-            "rotation": [
-              -0.010156252,
-              0.98103917,
-              0.046483427,
-              0.18787855
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.machine_max.chassis_connection": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 157
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "left",
-      "registry_key": "mute_steel:mute_7_wheel",
-      "name": "mute_steel.mute_7_wheel",
-      "uuid": "1d787325-eaee-46bf-80af-7c606b1932f8"
-    },
-    "a084fd45-9157-4a95-a20e-de6b85fde562": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              -0.47861862,
-              0.05075836,
-              -0.1907959
-            ],
-            "rotation": [
-              -1.0163146E-4,
-              0.98213583,
-              -0.0051947343,
-              0.18810149
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.mute_steel.side_armor_host": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 159
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "left",
-      "registry_key": "mute_steel:mute_7_side_armor",
-      "name": "mute_steel.mute_7_side_armor",
-      "uuid": "a084fd45-9157-4a95-a20e-de6b85fde562"
-    },
-    "cfbdbcfe-7494-4b20-a39a-4ad3f74ac937": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              0.5841942,
-              0.053222656,
-              0.23179626
-            ],
-            "rotation": [
-              -1.0169336E-4,
-              0.9821359,
-              -0.0051946603,
-              0.18810138
-            ],
-            "linear_vel": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "angular_vel": [
-              0.0,
-              0.0,
-              0.0
-            ]
-          },
-          "connector_data": {
-            "connector.mute_steel.side_armor_host": {
-              "integrity_ratio": 1.0
-            }
-          },
-          "id": 161
-        }
-      },
-      "material_assembling_progress": 2147483647,
-      "variant": "right",
-      "registry_key": "mute_steel:mute_7_side_armor",
-      "name": "mute_steel.mute_7_side_armor",
-      "uuid": "cfbdbcfe-7494-4b20-a39a-4ad3f74ac937"
-    },
-    "05db3a9b-4dda-4b6e-9bd9-e6897fc682ab": {
-      "sub_parts": {
-        "sub_part.machine_max.main": {
-          "pos_rot_vel_vel": {
-            "position": [
-              0.05965805,
-              0.47430038,
-              7.4768066E-4
-            ],
-            "rotation": [
-              -0.0051955786,
-              -0.18810132,
-              1.0586178E-4,
-              0.9821359
+              0.0011648859,
+              0.99990994,
+              7.066191E-4,
+              0.013351304
             ],
             "linear_vel": [
               0.0,
@@ -689,6 +180,11 @@
             }
           },
           "subsystem_data": {
+            "subsystem.mute_steel.rocket_controller": {
+              "active": 1,
+              "destroyed": 0,
+              "durability_ratio": 1.0
+            },
             "subsystem.mute_steel.rws_controller": {
               "active": 1,
               "destroyed": 0,
@@ -697,32 +193,32 @@
             "subsystem.machine_max.elevation_driver": {
               "active": 1,
               "destroyed": 0,
-              "brake_yaw": 1.5709837E-7,
-              "brake_pitch": 3.797511E-7,
+              "brake_yaw": -2.8047256E-7,
+              "brake_pitch": 6.7323174E-7,
               "durability_ratio": 1.0
             },
             "subsystem.machine_max.azimuth_driver": {
               "active": 1,
               "destroyed": 0,
-              "brake_yaw": -6.013349E-7,
-              "brake_pitch": -3.325167E-7,
+              "brake_yaw": -8.0547824E-7,
+              "brake_pitch": -2.4179117E-6,
               "durability_ratio": 1.0
             }
           },
-          "id": 163
+          "id": 3
         },
         "sub_part.mute_steel.rws_elevation": {
           "pos_rot_vel_vel": {
             "position": [
-              0.059951782,
-              0.6424141,
-              -9.765625E-4
+              -0.056030273,
+              0.6426048,
+              0.020598412
             ],
             "rotation": [
-              -0.0051962035,
-              -0.18810062,
-              1.1008704E-4,
-              0.982136
+              0.001186697,
+              0.99990994,
+              7.0628466E-4,
+              0.013351681
             ],
             "linear_vel": [
               0.0,
@@ -745,7 +241,21 @@
           },
           "subsystem_data": {
             "subsystem.mute_steel.rws_launcher": {
+              "chambered_type": "mute_steel:5_56x45_c18_t",
               "active": 1,
+              "loaded_belt": {
+                "length": 100,
+                "pattern": [
+                  {
+                    "count": 1,
+                    "ammo": "mute_steel:5_56x45_c18_t"
+                  }
+                ],
+                "label": "T",
+                "recharge_progress": 0.0,
+                "remaining": 99,
+                "recharge_delay_ticks": 0
+              },
               "modules": {
                 "barrel": {
                   "destroyed": 0,
@@ -759,7 +269,7 @@
               "durability_ratio": 1.0
             },
             "subsystem.mute_steel.rws_rack": {
-              "ammo_count": 1000,
+              "ammo_count": 900,
               "destroyed": 0,
               "is_batch_reloading": 0,
               "durability_ratio": 1.0,
@@ -774,29 +284,269 @@
               "durability_ratio": 1.0
             }
           },
-          "id": 164
+          "id": 4
         }
       },
       "material_assembling_progress": 2147483647,
       "variant": "default",
       "registry_key": "mute_steel:mute_7_rws",
       "name": "mute_steel.mute_7_rws",
-      "uuid": "05db3a9b-4dda-4b6e-9bd9-e6897fc682ab"
+      "uuid": "e094738d-373e-47a5-af28-112de85d7bee"
     },
-    "b41b570a-6f87-4ae7-a50f-f316407eb0ad": {
+    "2beb4d08-9fbb-4774-a13c-c35d57ee3aab": {
       "sub_parts": {
         "sub_part.machine_max.main": {
           "pos_rot_vel_vel": {
             "position": [
-              -0.4420128,
-              0.71020126,
-              -0.11924744
+              0.6046977,
+              -0.30223083,
+              0.6142988
             ],
             "rotation": [
-              -0.0051970114,
-              -0.18810034,
-              1.1346592E-4,
-              0.9821361
+              -0.0071764532,
+              0.7896148,
+              0.61345625,
+              0.011330994
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 7
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "left",
+      "registry_key": "mute_steel:mute_7_wheel",
+      "name": "mute_steel.mute_7_wheel",
+      "uuid": "2beb4d08-9fbb-4774-a13c-c35d57ee3aab"
+    },
+    "8da42043-df4f-40e4-9007-12ccd05174f3": {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -0.75190544,
+              -0.30220795,
+              0.5780649
+            ],
+            "rotation": [
+              -0.012787788,
+              -0.36845917,
+              0.92954725,
+              -0.004027764
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 9
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "right",
+      "registry_key": "mute_steel:mute_7_wheel",
+      "name": "mute_steel.mute_7_wheel",
+      "uuid": "8da42043-df4f-40e4-9007-12ccd05174f3"
+    },
+    "d884f675-f524-431a-ad26-670f5bade716": {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -0.72020626,
+              -0.3021927,
+              -0.6089549
+            ],
+            "rotation": [
+              0.0018626344,
+              0.99793977,
+              -0.06254428,
+              0.014174507
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 11
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "right",
+      "registry_key": "mute_steel:mute_7_wheel",
+      "name": "mute_steel.mute_7_wheel",
+      "uuid": "d884f675-f524-431a-ad26-670f5bade716"
+    },
+    "5b0baa01-a1d0-47cd-b6d2-31946b38e35d": {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              0.63639784,
+              -0.3022194,
+              -0.57278967
+            ],
+            "rotation": [
+              0.0032542625,
+              0.989461,
+              -0.14417347,
+              0.013051923
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.machine_max.chassis_connection": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 13
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "left",
+      "registry_key": "mute_steel:mute_7_wheel",
+      "name": "mute_steel.mute_7_wheel",
+      "uuid": "5b0baa01-a1d0-47cd-b6d2-31946b38e35d"
+    },
+    "d7189c4b-c5c1-4a9e-8780-9b346d432371": {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              0.5160413,
+              0.050678253,
+              0.018453121
+            ],
+            "rotation": [
+              0.0011540808,
+              0.99990994,
+              7.068388E-4,
+              0.013350778
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.mute_steel.side_armor_host": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 15
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "left",
+      "registry_key": "mute_steel:mute_7_side_armor",
+      "name": "mute_steel.mute_7_side_armor",
+      "uuid": "d7189c4b-c5c1-4a9e-8780-9b346d432371"
+    },
+    "b536b087-e006-4ba1-b127-21a38ff2506a": {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              -0.6272979,
+              0.053340912,
+              -0.012081623
+            ],
+            "rotation": [
+              0.0011545237,
+              0.99990994,
+              7.06899E-4,
+              0.013350683
+            ],
+            "linear_vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "angular_vel": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "connector_data": {
+            "connector.mute_steel.side_armor_host": {
+              "integrity_ratio": 1.0
+            }
+          },
+          "id": 17
+        }
+      },
+      "material_assembling_progress": 2147483647,
+      "variant": "right",
+      "registry_key": "mute_steel:mute_7_side_armor",
+      "name": "mute_steel.mute_7_side_armor",
+      "uuid": "b536b087-e006-4ba1-b127-21a38ff2506a"
+    },
+    "ded5b44d-8cfb-40d3-a8f4-ac3c91948ad5": {
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "pos_rot_vel_vel": {
+            "position": [
+              0.4559822,
+              0.709568,
+              -0.04190874
+            ],
+            "rotation": [
+              0.0012717026,
+              0.9999098,
+              7.08677E-4,
+              0.013352131
             ],
             "linear_vel": [
               0.0,
@@ -816,45 +566,376 @@
           },
           "subsystem_data": {
             "subsystem.mute_steel.rocket_rack": {
-              "ammo_count": 3
+              "ammo_count": 0,
+              "destroyed": 0,
+              "is_batch_reloading": 1,
+              "durability_ratio": 1.0,
+              "regen_delay_remaining": 0,
+              "active": 1,
+              "regen_progress": 0.0,
+              "batch_elapsed": 409
+            },
+            "subsystem.mute_steel.rocket_launcher_1": {
+              "chambered_type": "mute_steel:70mm_cinder7_he",
+              "active": 1,
+              "modules": {
+                "barrel": {
+                  "destroyed": 0,
+                  "durability": 8.0
+                },
+                "breech": {
+                  "destroyed": 0,
+                  "durability": 8.0
+                }
+              },
+              "durability_ratio": 1.0
+            },
+            "subsystem.mute_steel.rocket_launcher_2": {
+              "chambered_type": "mute_steel:70mm_cinder7_he",
+              "active": 1,
+              "modules": {
+                "barrel": {
+                  "destroyed": 0,
+                  "durability": 8.0
+                },
+                "breech": {
+                  "destroyed": 0,
+                  "durability": 8.0
+                }
+              },
+              "durability_ratio": 1.0
+            },
+            "subsystem.mute_steel.rocket_loader": {
+              "active": 1,
+              "destroyed": 0,
+              "durability_ratio": 1.0
+            },
+            "subsystem.mute_steel.rocket_launcher_3": {
+              "chambered_type": "mute_steel:70mm_cinder7_he",
+              "active": 1,
+              "modules": {
+                "barrel": {
+                  "destroyed": 0,
+                  "durability": 8.0
+                },
+                "breech": {
+                  "destroyed": 0,
+                  "durability": 8.0
+                }
+              },
+              "durability_ratio": 1.0
             }
           },
-          "id": 167
+          "id": 19
         }
       },
       "material_assembling_progress": 2147483647,
       "variant": "default",
       "registry_key": "mute_steel:lau7_rocket_pod",
       "name": "mute_steel.lau7_rocket_pod",
-      "uuid": "b41b570a-6f87-4ae7-a50f-f316407eb0ad"
+      "uuid": "ded5b44d-8cfb-40d3-a8f4-ac3c91948ad5"
     }
   },
   "part_order": [
-    "ba1fdd34-6762-4f76-8682-7f33d5f8d51c",
-    "6d9af146-902c-4725-83c8-174b442e8cdf",
-    "4ddf508a-ce60-49f8-93be-0fd96fc8e75a",
-    "8b8ad85c-b4f7-4c62-b3e3-d861a7115f13",
-    "1d787325-eaee-46bf-80af-7c606b1932f8",
-    "a084fd45-9157-4a95-a20e-de6b85fde562",
-    "cfbdbcfe-7494-4b20-a39a-4ad3f74ac937",
-    "05db3a9b-4dda-4b6e-9bd9-e6897fc682ab",
-    "b41b570a-6f87-4ae7-a50f-f316407eb0ad"
+    "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
+    "e094738d-373e-47a5-af28-112de85d7bee",
+    "2beb4d08-9fbb-4774-a13c-c35d57ee3aab",
+    "8da42043-df4f-40e4-9007-12ccd05174f3",
+    "d884f675-f524-431a-ad26-670f5bade716",
+    "5b0baa01-a1d0-47cd-b6d2-31946b38e35d",
+    "d7189c4b-c5c1-4a9e-8780-9b346d432371",
+    "b536b087-e006-4ba1-b127-21a38ff2506a",
+    "ded5b44d-8cfb-40d3-a8f4-ac3c91948ad5"
   ],
+  "connections": [
+    {
+      "partUuidS": "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
+      "subPartNameS": "sub_part.machine_max.main",
+      "simplePointConnectorName": "connector.machine_max.hull_turret_axis",
+      "posRotS": {
+        "position": [
+          -5.6875E-4,
+          0.36953187,
+          -0.015625
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "partUuidA": "e094738d-373e-47a5-af28-112de85d7bee",
+      "subPartNameA": "sub_part.machine_max.main",
+      "advConnectorName": "connector.machine_max.turret_hull_axis",
+      "posRotA": {
+        "position": [
+          -5.6875E-4,
+          -0.18421817,
+          -6.249994E-4
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "partUuidS": "2beb4d08-9fbb-4774-a13c-c35d57ee3aab",
+      "subPartNameS": "sub_part.machine_max.main",
+      "simplePointConnectorName": "connector.machine_max.chassis_connection",
+      "posRotS": {
+        "position": [
+          -0.03962499,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "partUuidA": "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
+      "subPartNameA": "sub_part.machine_max.main",
+      "advConnectorName": "connector.machine_max.hull_left_front_wheel",
+      "posRotA": {
+        "position": [
+          -0.71818125,
+          -0.3179681,
+          -0.59215003
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "partUuidS": "8da42043-df4f-40e4-9007-12ccd05174f3",
+      "subPartNameS": "sub_part.machine_max.main",
+      "simplePointConnectorName": "connector.machine_max.chassis_connection",
+      "posRotS": {
+        "position": [
+          0.03962499,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "partUuidA": "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
+      "subPartNameA": "sub_part.machine_max.main",
+      "advConnectorName": "connector.machine_max.hull_right_front_wheel",
+      "posRotA": {
+        "position": [
+          0.71818125,
+          -0.3179681,
+          -0.59215003
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "partUuidS": "d884f675-f524-431a-ad26-670f5bade716",
+      "subPartNameS": "sub_part.machine_max.main",
+      "simplePointConnectorName": "connector.machine_max.chassis_connection",
+      "posRotS": {
+        "position": [
+          0.03962499,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "partUuidA": "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
+      "subPartNameA": "sub_part.machine_max.main",
+      "advConnectorName": "connector.machine_max.hull_right_back_wheel",
+      "posRotA": {
+        "position": [
+          0.71818125,
+          -0.3179681,
+          0.59534997
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "partUuidS": "5b0baa01-a1d0-47cd-b6d2-31946b38e35d",
+      "subPartNameS": "sub_part.machine_max.main",
+      "simplePointConnectorName": "connector.machine_max.chassis_connection",
+      "posRotS": {
+        "position": [
+          -0.03962499,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "partUuidA": "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
+      "subPartNameA": "sub_part.machine_max.main",
+      "advConnectorName": "connector.machine_max.hull_left_back_wheel",
+      "posRotA": {
+        "position": [
+          -0.71818125,
+          -0.3179681,
+          0.59534997
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "partUuidS": "d7189c4b-c5c1-4a9e-8780-9b346d432371",
+      "subPartNameS": "sub_part.machine_max.main",
+      "simplePointConnectorName": "connector.mute_steel.side_armor_host",
+      "posRotS": {
+        "position": [
+          0.14749998,
+          0.113281846,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "partUuidA": "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
+      "subPartNameA": "sub_part.machine_max.main",
+      "advConnectorName": "connector.mute_steel.hull_left_armor_mount",
+      "posRotA": {
+        "position": [
+          -0.4256925,
+          0.24453187,
+          0.0015999973
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "partUuidS": "b536b087-e006-4ba1-b127-21a38ff2506a",
+      "subPartNameS": "sub_part.machine_max.main",
+      "simplePointConnectorName": "connector.mute_steel.side_armor_host",
+      "posRotS": {
+        "position": [
+          -0.14749998,
+          0.113281846,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "partUuidA": "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
+      "subPartNameA": "sub_part.machine_max.main",
+      "advConnectorName": "connector.mute_steel.hull_right_armor_mount",
+      "posRotA": {
+        "position": [
+          0.4230575,
+          0.24453187,
+          0.0015999973
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "partUuidS": "ded5b44d-8cfb-40d3-a8f4-ac3c91948ad5",
+      "subPartNameS": "sub_part.machine_max.main",
+      "simplePointConnectorName": "connector.mute_steel.rocket_pod_rws_mount",
+      "posRotS": {
+        "position": [
+          0.2734375,
+          -0.061875105,
+          -0.017499998
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "partUuidA": "e094738d-373e-47a5-af28-112de85d7bee",
+      "subPartNameA": "sub_part.mute_steel.rws_elevation",
+      "advConnectorName": "connector.mute_steel.rws_rocket_pod_mount",
+      "posRotA": {
+        "position": [
+          -0.23656249,
+          0.0062499046,
+          0.05875
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "min": [
+    -1.1823869943618774,
+    -0.8896276950836182,
+    -1.0998852252960205
+  ],
+  "max": [
+    1.0658210515975952,
+    0.8454759120941162,
+    1.1997215747833252
+  ],
+  "name": "MUTE-7C",
+  "uuid": "f08968b8-8f94-4533-a6ec-e16ab0fb4022",
   "pos": [
     0.0,
     0.0,
     0.0
-  ],
-  "min": [
-    -1.35151207447052,
-    -0.7557313442230225,
-    -1.3398420810699463
-  ],
-  "max": [
-    1.4517792463302612,
-    0.8730337619781494,
-    1.3891160488128662
-  ],
-  "name": "MUTE-7C",
-  "uuid": "ba1fdd34-6762-4f76-8682-7f33d5f8d51c"
+  ]
 }

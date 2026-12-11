@@ -2,6 +2,9 @@ package io.github.sweetzonzi.machine_max.part;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.JsonOps;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
 import io.github.sweetzonzi.machine_max.testing.ContentFiles;
 import org.junit.jupiter.api.Test;
 
@@ -47,6 +50,23 @@ class TemplateIntegrityTest {
         assertTrue(violations.isEmpty(),
                 "模板必须是出厂状态（耐久、组装进度与连接点完整度为 1，陈旧度为 0），以下字段偏离：\n  "
                         + String.join("\n  ", violations));
+    }
+
+    @Test
+    void everyTemplateDecodes() throws Exception {
+        List<Path> templates = ContentFiles.jsonInEveryNamespace("templates");
+        assertFalse(templates.isEmpty(), "未找到任何内容包模板：" + ContentFiles.PACKS);
+
+        List<String> failures = new ArrayList<>();
+        for (Path template : templates) {
+            DataResult<VehicleData> decoded = VehicleData.CODEC.parse(JsonOps.INSTANCE, ContentFiles.json(template));
+            decoded.error().ifPresent(error ->
+                    failures.add(ContentFiles.describe(template) + "：" + error.message()));
+        }
+
+        assertTrue(failures.isEmpty(),
+                "模板必须能被加载器用的 VehicleData 编解码器读出（读不出时模板静默消失，"
+                        + "/mm vehicle summon 与结构车位都拿不到它）：\n  " + String.join("\n  ", failures));
     }
 
     /** 逐部件、逐子零件、逐连接点记录所有低于满值的比例字段与非零的陈旧度。 */
