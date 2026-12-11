@@ -11,7 +11,6 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -103,39 +102,6 @@ public class RegularPartData extends AbstractPartData {
             buffer.writeUtf(value.textureName);
             SubPartData.MAP_STREAM_CODEC.encode(buffer, value.subParts);
             buffer.writeFloat(value.staleness);
-        }
-    };
-
-    /**
-     * 普通部件映射的网络编码：先写数量，再逐项写字符串键和单个部件状态。
-     */
-    public static final StreamCodec<RegistryFriendlyByteBuf, Map<String, RegularPartData>> MAP_STREAM_CODEC = new StreamCodec<>() {
-
-        /**
-         * 先读取项数，再逐项读取字符串键和普通部件 DTO。
-         */
-        @Override
-        public @NotNull Map<String, RegularPartData> decode(RegistryFriendlyByteBuf buffer) {
-            int size = buffer.readVarInt();
-            LinkedHashMap<String, RegularPartData> map = LinkedHashMap.newLinkedHashMap(size);
-            for (int i = 0; i < size; i++) {
-                String key = buffer.readUtf();
-                RegularPartData partData = STREAM_CODEC.decode(buffer);
-                map.put(key, partData);
-            }
-            return map;
-        }
-
-        /**
-         * 写入映射大小以及各项的字符串键和普通部件状态。
-         */
-        @Override
-        public void encode(RegistryFriendlyByteBuf buffer, @NotNull Map<String, RegularPartData> value) {
-            buffer.writeVarInt(value.size());
-            for (Map.Entry<String, RegularPartData> entry : value.entrySet()) {
-                buffer.writeUtf(entry.getKey());
-                STREAM_CODEC.encode(buffer, entry.getValue());
-            }
         }
     };
 

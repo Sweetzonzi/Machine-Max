@@ -2126,13 +2126,29 @@ tasks.register('checkContent') {
                 return // 解析失败已由第 1 节报出
             }
             Object templatePartsRaw = templateData instanceof Map ? ((Map) templateData).get('parts') : null
-            if (!(templatePartsRaw instanceof Map)) {
+            // 数组与历史的对象形状都接受：身份一律取零件自己的 uuid（对象键只是它的副本）。
+            Map<String, Object> templateParts = [:]
+            if (templatePartsRaw instanceof Map) {
+                ((Map) templatePartsRaw).each { Object uuidKey, Object rawPart ->
+                    if (rawPart instanceof Map) {
+                        Object dtoUuid = ((Map) rawPart).get('uuid')
+                        templateParts[dtoUuid == null ? uuidKey.toString() : dtoUuid.toString()] = rawPart
+                    }
+                }
+            } else if (templatePartsRaw instanceof List) {
+                ((List) templatePartsRaw).each { Object rawPart ->
+                    if (rawPart instanceof Map) {
+                        Object dtoUuid = ((Map) rawPart).get('uuid')
+                        if (dtoUuid != null) templateParts[dtoUuid.toString()] = rawPart
+                    }
+                }
+            } else {
                 return
             }
             Set<String> assemblyChannels = new LinkedHashSet<>()
             Map<String, Set<String>> assemblyNamed = [:]
             List<Map> assemblySights = []
-            ((Map) templatePartsRaw).each { Object ignoredPartUuid, Object templatePartRaw ->
+            templateParts.values().each { Object templatePartRaw ->
                 if (!(templatePartRaw instanceof Map)) {
                     return
                 }
@@ -2191,7 +2207,7 @@ tasks.register('checkContent') {
             if (connectionsRaw instanceof List) {
                 def templatePartOf = { Object uuid ->
                     if (uuid == null) return null
-                    Object rawPart = ((Map) templatePartsRaw).get(uuid.toString())
+                    Object rawPart = templateParts.get(uuid.toString())
                     if (!(rawPart instanceof Map)) return null
                     Object registry = ((Map) rawPart).get('registry_key')
                     if (registry == null) return null

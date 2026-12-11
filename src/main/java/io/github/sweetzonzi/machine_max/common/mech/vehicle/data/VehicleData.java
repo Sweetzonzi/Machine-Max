@@ -81,12 +81,45 @@ public class VehicleData {
      * 因此从物品放出来的载具一律按整车身份结算。</p>
      */
     public final boolean splitFragment;
+    /**
+     * 零件映射，键为零件 uuid 的字符串形式。
+     * <p><b>键序即零件安装序</b>：它决定子系统成员序与执行序、分裂分量的排列、磨损抽样的逐件顺序。
+     * 持久化与网络都按这个顺序把零件写成数组（见 {@link #PARTS_CODEC}），读回来仍是同一份有序映射。</p>
+     */
     public final Map<String, RegularPartData> parts;
     public final List<ConnectionData> connections;
     /** 履带持久状态；空列表表示没有履带。 */
     public final List<TrackLinkData> trackLinks;
     /** 设计元信息（作者 / 时间 / 描述），只进 JSON，不参与网络传输与身份判等 */
     public final BlueprintMeta meta;
+
+    /**
+     * 零件映射的持久化编解码：写出为数组，读到数组或历史的对象形状。
+     *
+     * <p>数组元素序就是零件安装序，顺序由容器位置承载，因此不需要额外的顺序字段。元素身份取
+     * {@link RegularPartData#getUuid()}，映射的键一律由它派生，权威只有一份。</p>
+     *
+     * <p>历史数据把 {@code parts} 写成「UUID → 零件」的对象。该形状长期可读：读取时对象键被忽略
+     * （它本来就是 DTO 里 {@code uuid} 的副本），键序不是持久契约，因此按 UUID 字符串全序建立一次
+     * 确定性基线——历史安装序没有被保存过，无法恢复。重复的零件 uuid 在解码期拒绝。</p>
+     */
+    private static final Codec<Map<String, RegularPartData>> PARTS_CODEC = new Codec<>() {
+        @Override
+        public <T> DataResult<Pair<Map<String, RegularPartData>, T>> decode(DynamicOps<T> ops, T input) {
+            // 先按输入形状分流，错误信息因此指向作者实际写的那一种形状。
+            if (ops.getMap(input).result().isPresent()) {
+                return RegularPartData.MAP_CODEC.decode(ops, input)
+                        .map(pair -> pair.mapFirst(VehicleData::indexLegacyParts));
+            }
+            return RegularPartData.CODEC.listOf().decode(ops, input)
+                    .map(pair -> pair.mapFirst(VehicleData::indexParts));
+        }
+
+        @Override
+        public <T> DataResult<T> encode(Map<String, RegularPartData> input, DynamicOps<T> ops, T prefix) {
+            return RegularPartData.CODEC.listOf().encode(new ArrayList<>(input.values()), ops, prefix);
+        }
+    };
 
     /** JSON 存档/蓝图编解码：UUID 字段用 {@link UUIDUtil#STRING_CODEC} 落盘为字符串，兼容既有模板。 */
     private static final Codec<VehicleData> STRUCTURED_CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -96,9 +129,7 @@ public class VehicleData {
             Vec3.CODEC.optionalFieldOf("min", Vec3.ZERO).forGetter(VehicleData::getMin),
             Vec3.CODEC.optionalFieldOf("max", Vec3.ZERO).forGetter(VehicleData::getMax),
             Codec.FLOAT.optionalFieldOf("hp_ratio", 1f).forGetter(VehicleData::getHpRatio),
-            RegularPartData.MAP_CODEC.fieldOf("parts").forGetter(VehicleData::getParts),
-            UUIDUtil.STRING_CODEC.listOf().optionalFieldOf("part_order", List.of())
-                    .forGetter(VehicleData::partOrderList),
+            PARTS_CODEC.fieldOf("parts").forGetter(VehicleData::getParts),
             ConnectionData.CODEC.listOf().fieldOf("connections").forGetter(VehicleData::getConnections),
             TrackLinkData.CODEC.listOf().optionalFieldOf("track_links", List.of())
                     .forGetter(VehicleData::getTrackLinks),
@@ -109,12 +140,10 @@ public class VehicleData {
     /**
      * 载具数据的 JSON 编解码。
      *
-     * <p>{@code part_order} 是零件安装序的显式承载：{@code parts} 只负责按键查找，JSON 对象与
-     * NBT 复合标签的键序都不是可依赖的持久契约，顺序必须单独写出来。解码时按该列表重排
-     * {@code parts}，因此下游只读一份有序映射。</p>
+     * <p>{@code parts} 落成数组，元素序即零件安装序；顺序由容器位置承载，读回来的映射因此天然是
+     * 有序的。历史的对象形状经 {@link #PARTS_CODEC} 读取，不再写回。</p>
      *
-     * <p>列表与 {@code parts} 的键集合必须严格相同：重复、引用了不存在的部件、以及列表长度与
-     * 条目数不符都在这里拒绝。解码期校验失败以 {@link DataResult} 错误返回，不抛出。</p>
+     * <p>重复的零件 uuid 在解码期拒绝。解码期校验失败以 {@link DataResult} 错误返回，不抛出。</p>
      */
     public static final Codec<VehicleData> CODEC = new Codec<>() {
         @Override
@@ -135,6 +164,8 @@ public class VehicleData {
     /**
      * 网络编码：载具 UUID 以双 long 传输（16 字节），字段本身即为 UUID，无需字符串转换。
      * JSON 落盘/蓝图走 {@link #CODEC}，保持字符串 UUID 不变。
+     *
+     * <p>{@code parts} 按数组布局传输：条目本身就是序列，顺序即安装序，键不再随线发送。</p>
      */
     public static final StreamCodec<RegistryFriendlyByteBuf, VehicleData> STREAM_CODEC = new StreamCodec<>() {
         @Override
@@ -155,7 +186,10 @@ public class VehicleData {
             Vec3 max = new Vec3(maxX, maxY, maxZ);
             float hpRatio = buffer.readFloat();
             boolean splitFragment = buffer.readBoolean();
-            Map<String, RegularPartData> parts = RegularPartData.MAP_STREAM_CODEC.decode(buffer);
+            int partCount = buffer.readVarInt();
+            List<RegularPartData> partList = new ArrayList<>(partCount);
+            for (int i = 0; i < partCount; i++) partList.add(RegularPartData.STREAM_CODEC.decode(buffer));
+            Map<String, RegularPartData> parts = indexParts(partList);
             List<ConnectionData> connections = buffer.readList(ConnectionData.STREAM_CODEC);
             List<TrackLinkData> trackLinks = buffer.readList(TrackLinkData.STREAM_CODEC);
             // meta 不参与网络编码，跨网络时一律为空；需要时由载荷以独立字段携带
@@ -178,7 +212,8 @@ public class VehicleData {
             buffer.writeFloat((float) value.max.z);
             buffer.writeFloat(value.hpRatio);
             buffer.writeBoolean(value.splitFragment);
-            RegularPartData.MAP_STREAM_CODEC.encode(buffer, value.parts);
+            buffer.writeVarInt(value.parts.size());
+            for (RegularPartData part : value.parts.values()) RegularPartData.STREAM_CODEC.encode(buffer, part);
             buffer.writeCollection(value.connections, ConnectionData.STREAM_CODEC);
             buffer.writeCollection(value.trackLinks, TrackLinkData.STREAM_CODEC);
         }
@@ -227,59 +262,39 @@ public class VehicleData {
     }
 
     /**
-     * 解码入口：按 {@code part_order} 把 {@code parts} 排成安装序。
+     * 把数组形状的零件列表按位置顺序收成映射。
      *
-     * <p>列表为空表示数据没有携带顺序（旧存档、旧模板），此时按 UUID 字符串全序建立一次
-     * 确定性基线；该基线只服务旧格式入口，运行时没有第二条隐式重排的路径。</p>
+     * <p>键由 DTO 自己的 {@code uuid} 派生，数组里没有第二份身份可写。键序即安装序。</p>
      *
-     * @param declaredOrder {@code part_order}；空表示旧格式
-     * @throws IllegalArgumentException 列表与 {@code parts} 键集合不一致
+     * @param list 数组形状的零件
+     * @return 新映射，键序即列表顺序
+     * @throws IllegalArgumentException 出现重复的零件 uuid
      */
-    private VehicleData(String name, UUID uuid,
-                        Vec3 pos, Vec3 min, Vec3 max,
-                        float hpRatio, Map<String, RegularPartData> parts, List<UUID> declaredOrder,
-                        List<ConnectionData> connections,
-                        List<TrackLinkData> trackLinks, BlueprintMeta meta, boolean splitFragment) {
-        this(name, uuid, pos, min, max, hpRatio, orderParts(parts, declaredOrder), connections,
-                trackLinks, meta, splitFragment);
-    }
-
-    /**
-     * 按显式顺序重排零件映射；缺省顺序时退回 UUID 字符串全序。
-     *
-     * @return 新映射，键序即安装序
-     */
-    private static Map<String, RegularPartData> orderParts(Map<String, RegularPartData> parts,
-                                                           List<UUID> declaredOrder) {
-        LinkedHashMap<String, RegularPartData> ordered = LinkedHashMap.newLinkedHashMap(parts.size());
-        if (declaredOrder.isEmpty()) {
-            List<String> keys = new ArrayList<>(parts.keySet());
-            keys.sort(Comparator.naturalOrder());
-            for (String key : keys) ordered.put(key, parts.get(key));
-            return ordered;
-        }
-        if (declaredOrder.size() != parts.size()) {
-            throw new IllegalArgumentException("part_order 条目数 " + declaredOrder.size()
-                    + " 与 parts 条目数 " + parts.size() + " 不一致");
-        }
-        for (UUID id : declaredOrder) {
-            String key = id.toString();
-            RegularPartData part = parts.get(key);
-            if (part == null) throw new IllegalArgumentException("part_order 引用了不存在的部件: " + key);
-            if (ordered.put(key, part) != null) throw new IllegalArgumentException("part_order 重复的部件: " + key);
+    private static Map<String, RegularPartData> indexParts(List<RegularPartData> list) {
+        LinkedHashMap<String, RegularPartData> ordered = LinkedHashMap.newLinkedHashMap(list.size());
+        for (RegularPartData part : list) {
+            if (ordered.put(part.uuid, part) != null) {
+                throw new IllegalArgumentException("parts 里出现重复的部件 uuid: " + part.uuid);
+            }
         }
         return ordered;
     }
 
     /**
-     * 当前零件安装序，以 UUID 列表形式落盘为 {@code part_order}。
+     * 把历史的对象形状收成映射。
      *
-     * @return 与 {@link #parts} 键序一致的 UUID 列表
+     * <p>对象键是 DTO 里 {@code uuid} 的副本，读取时忽略并改用 DTO 的 {@code uuid}：身份只有一份。
+     * 键序不是持久契约，因此按零件 uuid 的字符串全序建立一次确定性基线——排序只看零件身份，
+     * 文件把键写成什么都不影响结果；历史安装序没有被保存过，无法从这份数据恢复。</p>
+     *
+     * @param legacy 历史形状的「UUID → 零件」对象
+     * @return 新映射，按零件 uuid 全序排列
+     * @throws IllegalArgumentException 出现重复的零件 uuid
      */
-    public List<UUID> partOrderList() {
-        List<UUID> order = new ArrayList<>(parts.size());
-        for (String key : parts.keySet()) order.add(UUID.fromString(key));
-        return order;
+    private static Map<String, RegularPartData> indexLegacyParts(Map<String, RegularPartData> legacy) {
+        List<RegularPartData> list = new ArrayList<>(legacy.values());
+        list.sort(Comparator.comparing(part -> part.uuid));
+        return indexParts(list);
     }
 
     /**
@@ -497,7 +512,7 @@ public class VehicleData {
      * 创造栏预览、蓝图库与之后的每一次生成共享）当作只读输入。</p>
      *
      * <p>抽样分两层：耐久与侵蚀各在车辆级抽一次，之后逐零件在车辆级取值附近抖动并夹回作者
-     * 给的区间。零件迭代序取 {@link #parts} 的键序，也就是模板的 {@code part_order}，因此同一份
+     * 给的区间。零件迭代序取 {@link #parts} 的键序，也就是模板 {@code parts} 数组的元素序，因此同一份
      * 输入配同一个 {@code random} 逐字段可重放。区间、抖动幅度与两条轴的独立抽样见
      * {@link WearSpec}。</p>
      *
@@ -671,14 +686,6 @@ public class VehicleData {
         checkFiniteVec(problems, "pos", pos);
 
         Set<UUID> partUuids = new HashSet<>(parts.size());
-        // 结构：parts 的键必须可解析为 UUID——part_order 与蓝图往返都以它为部件身份
-        for (String key : parts.keySet()) {
-            try {
-                UUID.fromString(key);
-            } catch (IllegalArgumentException e) {
-                problems.add(BlueprintProblem.invalidValue("非法 parts 键: " + key));
-            }
-        }
         for (Map.Entry<String, RegularPartData> entry : parts.entrySet()) {
             RegularPartData part = entry.getValue();
 

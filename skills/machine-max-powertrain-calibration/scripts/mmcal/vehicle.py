@@ -68,12 +68,19 @@ def resolve_vehicle(registry: Registry, pack: Pack, template_id: str) -> Vehicle
 
 def build_vehicle(registry: Registry, entry: Entry) -> Vehicle:
     data = entry.data
-    parts = data.get("parts") or {}
-    if not parts:
+    raw_parts = data.get("parts") or []
+    # 数组是当前形状（位置即安装序）；历史对象形状仍然接受，键只是零件 uuid 的副本。
+    if isinstance(raw_parts, dict):
+        part_list = list(raw_parts.values())
+    elif isinstance(raw_parts, list):
+        part_list = raw_parts
+    else:
+        part_list = []
+    if not part_list:
         raise SystemExit(f"{entry.path}: 模板里没有 parts")
     sub_parts = []
     geo_cache = {}
-    for uuid, part in parts.items():
+    for part in part_list:
         if not isinstance(part, dict):
             continue
         part_id = part.get("registry_key")

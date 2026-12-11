@@ -230,7 +230,7 @@ public final class SyncBoundaryGameTest {
     }
 
     /**
-     * 两个零件的安装序写在 {@code part_order} 里；JSON 往返并恢复后，控制器成员序仍按该序展开。
+     * 两个零件的安装序由 {@code parts} 数组的位置承载；JSON 往返并恢复后，控制器成员序仍按该序展开。
      *
      * <p>映射故意按 UUID 字符串<b>降序</b>插入：若顺序回退到 UUID 升序或哈希序，断言必然失败。</p>
      */
@@ -258,7 +258,7 @@ public final class SyncBoundaryGameTest {
             VehicleData roundTripped = VehicleData.parseFromJson(VehicleData.serializeToJsonString(data))
                     .orElseThrow(() -> new IllegalStateException("载具数据 JSON 往返失败"));
             helper.assertTrue(new ArrayList<>(roundTripped.getParts().keySet()).equals(List.of(head, tail)),
-                    "part_order 必须让降序插入的零件序穿过 JSON 往返");
+                    "parts 数组的位置序必须让降序插入的零件序穿过 JSON 往返");
 
             restored = new VehicleCore(helper.getLevel(), roundTripped.normalized(), PartRestoreMode.FULL_STATE);
             List<String> order = memberOrder(restored);
