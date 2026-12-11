@@ -37,10 +37,11 @@ public final class AutopilotDriveInputGameTest {
     private static final int TIMEOUT = 400;
 
     /**
-     * T11：无人驾驶停在原地给负油门，挡位落到倒挡索引，油门保持为负，动力源拿到的是幅值。
+     * T11：无人驾驶停在原地给负油门，挡位落到倒挡索引，油门保持为负，发动机拿到的是幅值。
      * <p>
-     * 三个量一起看才说明白方向归谁：挡位说明车控把它当成倒车请求，油门为正说明没被裁剪，
-     * 动力源收到的是正数说明行进方向由变速箱的比率持有，不是靠给发动机送负油门表达的。
+     * 三个量一起看才说明白方向归谁：挡位说明车控把它当成倒车请求，油门为负说明没被裁剪，
+     * 发动机收到的是正数说明行进方向由变速箱的负比率持有，不是靠给发动机送负油门表达的——
+     * 发动机收负值只会被夹成怠速，倒不了。
      * 顺带固定 T12 的换挡权：没有驾驶者时车控一律自动换挡，不看车型自己是手动挡还是自动挡。
      */
     @GameTest(template = "part_foundation", batch = "mmAutopilot", timeoutTicks = TIMEOUT)
@@ -88,7 +89,8 @@ public final class AutopilotDriveInputGameTest {
     /**
      * T11 的另一半：正向滚动时给负油门，油门在本拍被裁成 0，动力源拿不到加速量。
      * <p>
-     * 不裁的话 {@code Math.abs(actualThrottle)} 会把它变成同向动力，车反而加速。
+     * 不裁的话这一份负油门会变成同向动力（发动机收幅值）或反向驱动（电动机收带符号的值），
+     * 两者都不是“正向滚动时要求反向”该有的一拍。
      * 减速交给制动格，不由负油门承担。
      */
     @GameTest(template = "part_foundation", batch = "mmAutopilot", timeoutTicks = TIMEOUT)
@@ -130,13 +132,15 @@ public final class AutopilotDriveInputGameTest {
     }
 
     /**
-     * 电动机与发动机同一个口径：油门按幅值下发，负号只表示倒车请求。
+     * 电动机收带符号的油门：倒车方向由它自己持有，不靠变速箱。
      * <p>
-     * 这一条对着的是一处容易漏的不对称：两种动力源曾经一边取绝对值、一边送带符号的值，
-     * 于是纯电车型倒车时电动机被反向驱动，而发动机车型只是怠速。
+     * 两种动力源的符号口径不同，这一条钉住电机那一半：发动机只能正转，方向由变速箱的负比率给出；
+     * 电动机可以反转，负油门必须原样送到电机槽。纯电车型常常没有倒挡位、甚至没有变速箱，
+     * 符号是那条动力链上唯一能表达倒车的东西。夹具用 mini_ev——它只有电机与传动，连变速箱都没有，
+     * 因此这一拍里除了电机之外没有任何一级可能承担方向。
      */
     @GameTest(template = "part_foundation", batch = "mmAutopilot", timeoutTicks = TIMEOUT)
-    public static void autonomousMotorThrottleIsMagnitude(GameTestHelper helper) {
+    public static void autonomousMotorTakesThrottleSign(GameTestHelper helper) {
         RegularPart hull = createPart(helper, "mini_ev_hull");
         CarControllerSubsystem controller = findSubsystem(hull, CarControllerSubsystem.class);
         MotorSubsystem motor = findSubsystem(hull, MotorSubsystem.class);
@@ -151,8 +155,8 @@ public final class AutopilotDriveInputGameTest {
             for (int i = 0; i < 10; i++) controller.onPrePhysicsTick();
             helper.assertTrue(controller.actualThrottle < -0.9f, "负油门不应被裁掉；实际 " + controller.actualThrottle);
             Object motorThrottle = motor.getSignalChannel("car_control").get(controller);
-            helper.assertTrue(motorThrottle instanceof Float value && Math.abs(value - 1f) < 0.01f,
-                    "电动机应收到油门幅值；实际 " + motorThrottle);
+            helper.assertTrue(motorThrottle instanceof Float value && Math.abs(value + 1f) < 0.01f,
+                    "电动机应收到带符号的油门，即 -1 而不是幅值；实际 " + motorThrottle);
         }, done);
 
         helper.startSequence()

@@ -690,7 +690,44 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         }
         recalculateEngineAverages();
         recalculateMotorAverages();
+        warnOnMotorWithReverseGear();
         onHandShakeComplete();
+    }
+
+    /**
+     * 主线程：握手后检查“可反转的动力源与倒挡位同时存在”的配置，并按车控的符号口径打一条 WARN。
+     * <p>
+     * 车控按动力源的方向能力下发符号（见 {@link #calculateAvgSpeedAndControl()}）：发动机收幅值、
+     * 电动机收带符号的油门。同一条动力链上方向只能由一级承担，而车控看不到动力链的接法，只能按
+     * “本车既有电动机、又有带负比率的变速箱”判这个组合——真按它装出来时，变速箱会把电机的那次
+     * 反转再翻一次，按倒车键车往前开，且没有别的地方会报错。电传动车型的变速箱只应配前进挡比率。
+     */
+    private void warnOnMotorWithReverseGear() {
+        if (motors.isEmpty()) return;
+        for (GearboxSubsystem gearbox : gearboxes.keySet()) {
+            if (!hasReverseRatio(gearbox.gearRatios)) continue;
+            MachineMax.LOGGER.warn(
+                    "车控 {} 上既有电动机又有带倒挡位的变速箱 {}：倒车会由电动机的反转与变速箱的负比率各反向一次，"
+                            + "按倒车键车会往前开。电传动车型的变速箱只应给前进挡比率，倒车交给电动机",
+                    getName(), gearbox.getName());
+            return;
+        }
+    }
+
+    /**
+     * 比率表里是否存在负比率，也就是是否存在倒挡位。
+     * <p>
+     * 不能拿 {@link GearboxSubsystem#minNegativeGear} 判断：它在没有负比率时停在初值 0，指向的是
+     * 首个前进挡，两种情形无法区分。
+     *
+     * @param ratios 变速箱的总传动比（型号的 {@code ratios} 乘过主减速比），按挡位排列
+     * @return 有任一负比率时返回 true
+     */
+    private static boolean hasReverseRatio(double[] ratios) {
+        for (double ratio : ratios) {
+            if (ratio < 0) return true;
+        }
+        return false;
     }
 
     /**
@@ -1028,14 +1065,20 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     /**
      * 计算引擎/电动机平均转速，并向每个引擎/电动机单独发送油门控制信号。
      * <p>
-     * 两种动力源都按油门幅值下发：负号只表示“往哪边开”，行进方向由变速箱的比率持有，
-     * 动力源本身没有方向概念，收到负值只会被当成反向驱动或倒拖。
+     * 两种动力源的方向能力不同，下发的符号也不同。发动机只能正转——负油门在
+     * {@code EngineSubsystem#onPrePhysicsTick()} 里被夹成怠速、转速下限是 0——方向必须由变速箱的
+     * 负比率给出，所以收幅值；电动机可以反转，方向由它自己持有，所以收带符号的油门。纯电车型常常
+     * 没有倒挡位、甚至没有变速箱，符号是那条动力链上唯一能表达倒车的东西。
+     * <p>
+     * 同一条动力链上方向只能由一级承担：变速箱带可用倒挡位时倒车已由负比率给出，电机再反转就会
+     * 叠成两次反向。这个组合由 {@link #warnOnMotorWithReverseGear()} 在握手期提示。
      */
     protected float calculateAvgSpeedAndControl() {
         float avgEngineSpeed = 0f;
         int activeEngineCount = 0;
         int activeMotorCount = 0;
         for (Map.Entry<EngineSubsystem, String> entry : engines.entrySet()) {
+            // 发动机不能反转，方向交给变速箱的负比率；这里送负值只会被夹成怠速。
             sendSignalToTarget(entry.getValue(), entry.getKey(), Math.abs(actualThrottle));
             if (entry.getKey().isActive()) {
                 avgEngineSpeed += (float) entry.getKey().getRotSpeed();
@@ -1043,7 +1086,8 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
             }
         }
         for (Map.Entry<MotorSubsystem, String> entry : motors.entrySet()) {
-            sendSignalToTarget(entry.getValue(), entry.getKey(), Math.abs(actualThrottle));
+            // 电动机反转即是倒车，符号必须原样送到；没有倒挡位的电车只有这一条路。
+            sendSignalToTarget(entry.getValue(), entry.getKey(), actualThrottle);
             if (entry.getKey().isActive()) {
                 avgEngineSpeed += entry.getKey().getRotSpeed();
                 activeMotorCount++;

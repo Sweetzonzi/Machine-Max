@@ -11,7 +11,8 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
  * <p>有人驾驶分支判比率而不是“挡位序号是否为负”：{@code getCurrentGear()} 是 {@code gearRatios} 的下标，
  * 永远非负，拿它判倒挡得到的结果恒为假。真正表达“倒挡”的只有比率的符号。</p>
  *
- * <p>推断结果只用于选挡，不参与动力方向：动力方向由变速箱的比率持有，油门按幅值下发。</p>
+ * <p>推断结果只用于选挡，不参与方向的表达：倒车靠变速箱的负比率（发动机）或动力源自身的反转
+ * （电动机），两者的符号口径见 {@link AbstractGroundControllerSubsystem#calculateAvgSpeedAndControl()}。</p>
  *
  * <p><b>调用线程：</b>物理线程（车控在物理步内调用）。本类无可变状态。</p>
  */
