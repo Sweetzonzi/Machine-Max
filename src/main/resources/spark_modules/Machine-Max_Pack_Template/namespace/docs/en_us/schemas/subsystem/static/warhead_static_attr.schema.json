@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/warhead_static_attr.json",
   "title": "Part Warhead Static Attributes",
-  "description": "A part-integrated impact warhead: when a bound fuze face takes an effective impact, or a declared manual detonation channel delivers a signal, one detonation is latched and one world effect is executed at the detonation point, after which the part self-destructs. fuze and charge are two critical modules - a broken fuze is a dud (the charge is intact but nothing can trigger it), a broken charge is inert (the fuze is intact but there is nothing to detonate). The impact faces are declared per hit box by its module field; only hit boxes whose module is fuze can trigger. A trigger only latches; the actual detonation time is set by fuze.delay. While the countdown runs, a destroyed fuze detonates immediately and a destroyed charge cooks off.",
+  "description": "A part-integrated impact warhead: when a bound fuze face takes an effective impact, or a declared manual detonation channel delivers a signal, one detonation is latched and one world effect is executed at the detonation point, after which the part self-destructs. fuze and charge are two critical modules - a broken fuze is a dud (the charge is intact but nothing can trigger it), a broken charge is inert (the fuze is intact but there is nothing to detonate). The impact faces are declared per hit box by its module field; only hit boxes whose module is fuze can trigger. A trigger only latches; the actual detonation time is set by fuze.delay. While the countdown runs, a destroyed fuze detonates immediately and a destroyed charge cooks off. During the countdown the client schedules a warning beep from sounds.countdown_beep, and its cadence quickens as the remaining time shrinks.",
   "properties": {
     "$schema": {
       "type": "string",
@@ -60,7 +60,7 @@
           "type": "number",
           "minimum": 0,
           "default": 0,
-          "description": "Detonation countdown after the trigger, in seconds; 0 detonates immediately. The countdown advances on main-thread game ticks, so its resolution is 50 ms - 0.03 behaves exactly like 0 and only changes the velocity extrapolation of the detonation point. While the countdown runs, a destroyed fuze detonates immediately and a destroyed charge cooks off. A detonation that crosses a tick boundary resolves as an air burst and no longer records the impact target."
+          "description": "Detonation countdown after the trigger, in seconds; 0 detonates immediately. The countdown advances on main-thread game ticks, so its resolution is 50 ms - 0.03 behaves exactly like 0 and only changes the velocity extrapolation of the detonation point. While the countdown runs, a destroyed fuze detonates immediately and a destroyed charge cooks off. A detonation that crosses a tick boundary resolves as an air burst and no longer records the impact target. The warning beep of that countdown is scheduled by sounds.countdown_beep."
         }
       },
       "additionalProperties": false,
@@ -132,10 +132,20 @@
             "sound_id": "machine_max:empty_sound",
             "range": 16
           }
+        },
+        "countdown_beep": {
+          "allOf": [
+            { "$ref": "../../base/sound_event.schema.json" }
+          ],
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 0
+          },
+          "description": "Warning beep of the fuze countdown. It is only played on the client and the audible radius comes from range. It defaults to the empty sound (range 0), which means a silent countdown - leave it out and nothing sounds; use the builtin machine_max:subsystem.warhead.beep to make it beep. Cadence and pitch are fixed: once per second at the original pitch right after latching, quickening to once per tick at 1.6x right before detonation, interpolated in between. It is presentation only, never changes the detonation time, and never sounds when fuze.delay is 0 (no countdown)."
         }
       },
       "additionalProperties": false,
-      "description": "Basic subsystem sound configuration."
+      "description": "Subsystem sound configuration: the three basic sounds (destroyed / activated / deactivated) plus this type's countdown beep."
     }
   },
   "required": ["type", "charge"],
@@ -208,7 +218,13 @@
         "durability_weight": 0.3,
         "min_impact_speed": 6.0,
         "trigger_load": 0,
-        "delay": 0.15
+        "delay": 3.0
+      },
+      "sounds": {
+        "countdown_beep": {
+          "sound_id": "machine_max:subsystem.warhead.beep",
+          "range": 48
+        }
       },
       "charge": {
         "durability_weight": 0.7,
@@ -222,7 +238,7 @@
         }
       },
       "control_inputs": ["detonate"],
-      "description": "Delayed and manual detonation example - detonates 0.15 s after the impact (the effect of burrowing into armour or soil), and also accepts manual ignition on the detonate channel"
+      "description": "Delayed and manual detonation example - detonates 3 s after the impact, beeping on the fixed cadence from once per second down to once per tick within 48 blocks, and also accepts manual ignition on the detonate channel"
     }
   ]
 }

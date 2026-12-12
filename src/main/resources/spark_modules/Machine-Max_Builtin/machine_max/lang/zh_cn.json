@@ -437,6 +437,7 @@
   "connector.machine_max.rack_socket": "靶架安装座",
   "subsystem.machine_max.impact_test_warhead": "碰炸测试件战斗部",
   "subsystem.machine_max.landmine": "地雷战斗部",
+  "subtitles.subsystem.warhead.beep": "弹头倒计时",
   "rack_45": "45° 靶架",
   "rack_90": "90° 靶架",
   "plate_20": "20 mm 靶板",

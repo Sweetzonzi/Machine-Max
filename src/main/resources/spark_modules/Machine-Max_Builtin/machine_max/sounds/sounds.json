@@ -364,6 +364,12 @@
       "machine_max:subsystem/motor/elec_3000"
     ]
   },
+  "subsystem.warhead.beep": {
+    "sounds": [
+      "machine_max:subsystem/warhead/beep"
+    ],
+    "subtitle": "subtitles.subsystem.warhead.beep"
+  },
   "subsystem.loader.reload_start": {
     "sounds": [
       "machine_max:subsystem/loader/reload_start"

@@ -21,7 +21,8 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.A
  * </ul>
  *
  * <p>{@code delay} 是触发之后的倒计时，与两个门槛正交：门槛决定"什么时候触发"，
- * 延时决定"触发之后过多久炸"。见 {@link #delay()}。</p>
+ * 延时决定"触发之后过多久炸"。见 {@link #delay()}。这段倒计时的提示音不在这里，
+ * 属型号音效块（{@code WarheadSubsystemStaticAttr.CountdownBeep}）。</p>
  */
 public class FuzeModuleAttr extends AbstractModuleAttr {
 
@@ -38,9 +39,11 @@ public class FuzeModuleAttr extends AbstractModuleAttr {
      * 缺省引信：权重 0.3、撞击门 4 m/s、压力门关闭、无延时。
      * <p>
      * 型号 JSON 不写 {@code fuze} 块时取本实例——压力门缺省关闭是刻意的：挂载炸弹不该被人踩一下就炸，
-     * 需要碾压起爆的地雷样件显式写 {@code trigger_load}。
+     * 需要碾压起爆的地雷样件显式写 {@code trigger_load}。无延时意味着没有倒计时，因此倒计时提示音
+     * 在这份缺省配置下不会响。
      */
-    public static final FuzeModuleAttr DEFAULT = new FuzeModuleAttr(0.3f, 4.0f, 0f, 0f);
+    public static final FuzeModuleAttr DEFAULT =
+            new FuzeModuleAttr(0.3f, 4.0f, 0f, 0f);
 
     /** 撞击门所需的接近速度门槛（m/s），与服务端噪声地板取较大者。 */
     private final float minImpactSpeed;
@@ -95,7 +98,8 @@ public class FuzeModuleAttr extends AbstractModuleAttr {
      *
      * <p>倒计时按主线程的游戏 tick 推进，因此有效分辨率是 50 ms：写成 0.03 与写成 0
      * 得到同一个行为，差别只落在起爆点的速度外推上（见 {@code WarheadSubsystem}）。
-     * 倒计时期间引信被毁则立即起爆、装药被毁则转为殉爆。</p>
+     * 倒计时期间引信被毁则立即起爆、装药被毁则转为殉爆。这段时间的提示音由型号音效块的
+     * {@code countdown_beep} 排程（{@code WarheadSubsystemStaticAttr.CountdownBeep}）。</p>
      */
     public float delay() {
         return delay;

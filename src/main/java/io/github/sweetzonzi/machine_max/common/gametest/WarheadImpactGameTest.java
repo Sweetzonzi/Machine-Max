@@ -56,7 +56,7 @@ import java.util.Map;
  * 后果，拿它当观测点足够且稳定。</p>
  *
  * <p>探针直接用 builtin 的 {@code machine_max:impact_test_warhead} 两个变体：{@code default}
- * 触发即炸，{@code delayed} 带 0.25 秒延期与 {@code warhead_ignite} 手动起爆频道。
+ * 触发即炸，{@code delayed} 带 30 秒延期、倒计时提示音与 {@code warhead_ignite} 手动起爆频道。
  * 碰撞箱要先在 {@code SubPart.collisionShape} 里才有物理接触，用例内手工构造的 {@code HitBox}
  * 不进形状，物理那一档只能落在真实零件上。</p>
  */
@@ -68,15 +68,15 @@ public final class WarheadImpactGameTest {
     /** 弹头自毁后还要走倒计时与销毁链路，物理那一档给足 tick。 */
     private static final int IMPACT_TIMEOUT_TICKS = 400;
 
-    /** 延期用例只需要等倒计时走完，给两倍余量即可。 */
-    private static final int COUNTDOWN_TIMEOUT_TICKS = 200;
+    /** 延期用例要等满 30 秒倒计时（600 tick），留 100 tick 余量给起爆与自毁链路。 */
+    private static final int COUNTDOWN_TIMEOUT_TICKS = 700;
 
     private static final ResourceLocation IMPACT_PIECE = ResourceLocation.parse("machine_max:impact_test_warhead");
 
     /** 单个 {@code variants} 配置的解码键，见 {@code AbstractPartType#VARIANT_MAP_CODEC}。 */
     private static final String VARIANT = "default";
 
-    /** 带 0.25 秒延期与手动起爆频道的同形变体。 */
+    /** 带 30 秒延期、倒计时提示音与手动起爆频道的同形变体。 */
     private static final String VARIANT_DELAYED = "delayed";
 
     /** {@code delayed} 变体声明的手动起爆频道，见 {@code impact_test_warhead_delayed.json}。 */
@@ -208,6 +208,10 @@ public final class WarheadImpactGameTest {
      * 固定在 {@code delay = 0} 的样件上，而撞击本身会打伤引信框——把两件事叠在一起，
      * "没炸"与"炸了"之间的窗口就会被落地伤害污染。倒计时与触发源正交，{@code arm} 是两者唯一的
      * 汇合点，所以这里只验倒计时。</p>
+     *
+     * <p>探针在整段 30 秒倒计时里必须停在空中：模板地板就在下方十几个格，自由落体会让它在
+     * 一两秒内撞地，撞地要么打坏引信框提前起爆、要么把"倒计时走完"替换成"撞击倒计时走完"。
+     * 因此建好刚体后把重力清零，几何与两道门槛都不受影响。</p>
      */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = COUNTDOWN_TIMEOUT_TICKS)
     public static void interactIgnitesDelayedWarhead(GameTestHelper helper) {
@@ -218,18 +222,22 @@ public final class WarheadImpactGameTest {
         BlockPos start = helper.absolutePos(new BlockPos(2, 20, 2));
         part.setTransform(new Transform().setTranslation(
                 new Vector3f(start.getX() + .5f, start.getY(), start.getZ() + .5f)));
+        part.rootSubPart.body.setGravity(Vector3f.ZERO);
         VehicleCore vehicle = new VehicleCore(level, part);
         ObjectManager.addVehicle(vehicle);
         helper.runAtTickTime(COUNTDOWN_TIMEOUT_TICKS, () -> {
             if (!vehicle.isRemoved) ObjectManager.removeVehicle(vehicle);
         });
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        // 锁存时刻，用来核对"倒计时真的走了 600 tick"而不只是"最后炸了"
+        long[] latchedAt = new long[1];
 
         helper.startSequence()
                 .thenExecute(() -> {
                     helper.assertTrue(warhead.onInteract(player) == SignalResult.CONSUME,
                             "交互区直连应锁存一次起爆");
                     helper.assertTrue(warhead.isLatched(), "锁存之后应进入倒计时");
+                    latchedAt[0] = level.getGameTime();
                     helper.assertTrue(warhead.getDurability() > 0f,
                             "延期引信锁存当刻不应起爆，实际耐久 " + warhead.getDurability());
                     helper.assertTrue(part.rootSubPart.getDurability() > 0f,
@@ -238,6 +246,9 @@ public final class WarheadImpactGameTest {
                 .thenWaitUntil(() -> helper.assertTrue(warhead.getDurability() == 0f,
                         "倒计时结束后必须起爆；当前 " + diagnostics(part, warhead)))
                 .thenExecute(() -> {
+                    long elapsed = level.getGameTime() - latchedAt[0];
+                    helper.assertTrue(Math.abs(elapsed - 600L) <= 2L,
+                            "30 秒延期应在锁存后 600 tick 起爆，实际 " + elapsed + " tick");
                     helper.assertFalse(warhead.isLatched(), "起爆之后应清掉锁存");
                     helper.assertTrue(part.rootSubPart.getDurability() == 0f,
                             "普通起爆同时自毁宿主零件，实际 " + part.rootSubPart.getDurability());

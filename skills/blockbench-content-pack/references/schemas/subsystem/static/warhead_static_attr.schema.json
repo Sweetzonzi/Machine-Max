@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/warhead_static_attr.json",
   "title": "零件弹头静态属性",
-  "description": "零件内置碰炸弹头：绑定的引信面被有效撞击、或收到声明过的手动起爆信号时，锁存一次起爆，在起爆点执行一次世界效果，然后零件自毁。fuze 与 charge 是两个关键模块——打坏引信是哑弹（装药完好但不再触发），打坏装药是失效（引信完好但没东西可炸）。两个模块的命中面由零件命中箱的 module 字段声明，只有 module 为 fuze 的命中箱能触发。触发只是锁存，真正起爆时间由 fuze.delay 决定；倒计时期间引信被毁则立即起爆，装药被毁则转为殉爆。",
+  "description": "零件内置碰炸弹头：绑定的引信面被有效撞击、或收到声明过的手动起爆信号时，锁存一次起爆，在起爆点执行一次世界效果，然后零件自毁。fuze 与 charge 是两个关键模块——打坏引信是哑弹（装药完好但不再触发），打坏装药是失效（引信完好但没东西可炸）。两个模块的命中面由零件命中箱的 module 字段声明，只有 module 为 fuze 的命中箱能触发。触发只是锁存，真正起爆时间由 fuze.delay 决定；倒计时期间引信被毁则立即起爆，装药被毁则转为殉爆。倒计时期间客户端按 sounds.countdown_beep 排程提示音，节拍随剩余时间递减。",
   "properties": {
     "$schema": {
       "type": "string",
@@ -60,7 +60,7 @@
           "type": "number",
           "minimum": 0,
           "default": 0,
-          "description": "触发之后的起爆倒计时，单位秒；0 表示触发即炸。倒计时按主线程游戏 tick 推进，分辨率 50 ms——写 0.03 与写 0 行为相同，差别只落在起爆点的速度外推上。倒计时期间引信被毁立即起爆，装药被毁转为殉爆；跨 tick 起爆按空爆结算，不再记录撞击目标。"
+          "description": "触发之后的起爆倒计时，单位秒；0 表示触发即炸。倒计时按主线程游戏 tick 推进，分辨率 50 ms——写 0.03 与写 0 行为相同，差别只落在起爆点的速度外推上。倒计时期间引信被毁立即起爆，装药被毁转为殉爆；跨 tick 起爆按空爆结算，不再记录撞击目标。这段时间的提示音由 sounds.countdown_beep 排程。"
         }
       },
       "additionalProperties": false,
@@ -132,10 +132,20 @@
             "sound_id": "machine_max:empty_sound",
             "range": 16
           }
+        },
+        "countdown_beep": {
+          "allOf": [
+            { "$ref": "../../base/sound_event.schema.json" }
+          ],
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 0
+          },
+          "description": "引信倒计时的提示音，只在客户端播放，可闻半径由 range 决定。缺省为空音效（半径 0），即倒计时静默——不写这一项就没有声音，想让它响就填 builtin 的 machine_max:subsystem.warhead.beep。节拍与音调固定：刚锁存时一秒一声、原速，临近起爆时一 tick 一声、升到 1.6 倍，中间线性插值；它只是表现，不影响起爆时刻，fuze.delay 为 0（没有倒计时）时不会响。"
         }
       },
       "additionalProperties": false,
-      "description": "子系统基本音效配置。"
+      "description": "子系统音效配置：基础三音（被摧毁 / 激活 / 失活）加本类型的倒计时提示音。"
     }
   },
   "required": ["type", "charge"],
@@ -208,7 +218,13 @@
         "durability_weight": 0.3,
         "min_impact_speed": 6.0,
         "trigger_load": 0,
-        "delay": 0.15
+        "delay": 3.0
+      },
+      "sounds": {
+        "countdown_beep": {
+          "sound_id": "machine_max:subsystem.warhead.beep",
+          "range": 48
+        }
       },
       "charge": {
         "durability_weight": 0.7,
@@ -222,7 +238,7 @@
         }
       },
       "control_inputs": ["detonate"],
-      "description": "延期起爆 + 手动起爆示例 - 撞击后 0.15 秒才炸（钻入装甲或土层的效果），同时接受 detonate 频道上的手动点火"
+      "description": "延期起爆 + 手动起爆示例 - 撞击后 3 秒才炸，倒计时期间按固定节拍从一秒一声收到一 tick 一声，可闻半径 48 格；同时接受 detonate 频道上的手动点火"
     }
   ]
 }

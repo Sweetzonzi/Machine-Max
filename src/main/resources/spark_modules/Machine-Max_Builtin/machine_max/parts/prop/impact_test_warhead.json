@@ -67,7 +67,7 @@
         }
       }
     },
-    // delayed：同一个弹体，引信带 0.25 秒延期，并且接受 warhead_ignite 频道的手动点火。
+    // delayed：同一个弹体，引信带 30 秒延期与倒计时提示音，并且接受 warhead_ignite 频道的手动点火。
     // 几何与耐久和 default 完全一致，差别只在子系统型号——延期与手动起爆都是型号字段。
     "delayed": {
       "model": "machine_max:impact_test_warhead.geo",

@@ -437,6 +437,7 @@
   "connector.machine_max.rack_socket": "Target Rack Mount",
   "subsystem.machine_max.impact_test_warhead": "Impact Test Warhead Charge",
   "subsystem.machine_max.landmine": "Landmine Charge",
+  "subtitles.subsystem.warhead.beep": "Warhead countdown",
   "rack_45": "45° Target Rack",
   "rack_90": "90° Target Rack",
   "plate_20": "20 mm Target Plate",

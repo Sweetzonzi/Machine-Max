@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import cn.solarmoon.spark_core.api.SparkLevel;
+import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
@@ -32,6 +33,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
@@ -86,6 +89,11 @@ import java.util.Set;
  * 世界重载后倒计时接着走。跨 tick 起爆时触发瞬间的目标引用已经不可靠，因此延迟起爆一律按
  * 空爆结算；同一 tick 内起爆（{@code delay = 0} 与小延时）保留撞击目标。</p>
  *
+ * <p>倒计时期间客户端按剩余时间排程提示音（型号音效块的 {@code sounds.countdown_beep}，见
+ * {@link WarheadSubsystemStaticAttr.WarheadSoundAttr}）：刚锁存时一秒一声、原速，越逼近起爆
+ * 又快又高，最后一 tick 一声、升到原速的 1.6 倍。型号不配这一项就没有声音。提示音纯粹是表现，只在客户端播放，
+ * 不参与任何服务端判定，也不改变起爆时刻。</p>
+ *
  * <h2>倒计时期间的损坏</h2>
  * <p>已经锁存的弹头不会因为"引信没了"就安静下来——两种模块各有各的物理结局：</p>
  * <ul>
@@ -120,6 +128,9 @@ public class WarheadSubsystem extends ModularSubsystem {
     /** 截止时间字段里表示"没有倒计时"的哨兵值；真实截止时间是 {@code >= 0} 的游戏时间。 */
     private static final long NO_COUNTDOWN = -1L;
 
+    /** 提示音排期的哨兵值：没有待响的那一声，下一个业务 tick 立刻开始排。 */
+    private static final long NO_BEEP = Long.MIN_VALUE;
+
     /** 存档里保存截止时间的键。 */
     private static final String TAG_DETONATE_AT = "detonate_at";
 
@@ -137,6 +148,9 @@ public class WarheadSubsystem extends ModularSubsystem {
 
     private final FuzeModuleAttr fuzeAttr;
     private final ChargeModuleAttr chargeAttr;
+
+    /** 倒计时的提示音；来自型号音效块，见 {@link WarheadSubsystemStaticAttr.WarheadSoundAttr}。 */
+    private final SoundEvent countdownBeep;
 
     /** 手动起爆频道表；空表表示本型号不接受信号起爆。 */
     private final List<String> controlInputs;
@@ -161,12 +175,21 @@ public class WarheadSubsystem extends ModularSubsystem {
      */
     private volatile int fuseRemainingTicks = -1;
 
+    /**
+     * 下一声倒计时提示音的绝对游戏时间，{@link #NO_BEEP} 表示还没排期。
+     * <p>只在客户端写：提示音是表现，服务端从不发声。锁存后第一条 {@link #onTick()} 把排期
+     * 挪到当刻，因此第一声与锁存同 tick；起爆、锁存被清、或型号没配提示音时排期回到哨兵值，
+     * 下一次锁存重新从"立刻响"开始。</p>
+     */
+    private long nextBeepAt = NO_BEEP;
+
     public WarheadSubsystem(ISubsystemHost owner, String name, WarheadSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
         WarheadSubsystemStaticAttr staticAttr = attr.getStaticAttribute();
         this.fuzeAttr = staticAttr.getFuze();
         this.chargeAttr = staticAttr.getCharge();
+        this.countdownBeep = staticAttr.getSounds().countdownBeep();
         this.controlInputs = List.copyOf(staticAttr.getControlInputs());
     }
 
@@ -272,13 +295,83 @@ public class WarheadSubsystem extends ModularSubsystem {
         long at = detonateAt();
         // 表现读数在两端各采样：剩余量要减游戏时间，而那个字段由主线程维护，物理线程直接算会读到
         // 不确定的值。锁存到起爆之间最多差一个业务 tick，显示与动画都按这一拍取值。
-        fuseRemainingTicks = at == NO_COUNTDOWN
+        int remaining = at == NO_COUNTDOWN
                 ? -1
                 : (int) Math.clamp(at - getLevel().getGameTime(), 0L, (long) Integer.MAX_VALUE);
-        if (getLevel().isClientSide()) return;
+        fuseRemainingTicks = remaining;
+        if (getLevel().isClientSide()) {
+            // 提示音是纯客户端表现：排程与发声都在本端，服务端不参与
+            tickCountdownBeep(remaining);
+            return;
+        }
         if (at == NO_COUNTDOWN) return;
         if (getLevel().getGameTime() < at) return;
         fireCharge(null, null, null);
+    }
+
+    // ==================== 倒计时提示音（客户端表现） ====================
+
+    /**
+     * 按剩余 tick 排一声倒计时提示音。
+     *
+     * <p>节拍由 {@link WarheadSubsystemStaticAttr.WarheadSoundAttr#beepIntervalTicks(int, int)}
+     * 给出：剩余越多间隔越长，逼近起爆时收到一个 tick 一声。排期记的是"下一声的绝对游戏时间"，
+     * 因此业务 tick 的相位不会累积成漂移；落后于排期时一个 tick 只补一声，不会因为卡顿补出一串。</p>
+     *
+     * <p>每一声的音调同样按剩余时间取（{@link WarheadSubsystemStaticAttr.WarheadSoundAttr#beepPitch(int, int)}），
+     * 与节拍共用一条曲线：越逼近起爆又快又高。</p>
+     *
+     * <p><b>调用线程：</b>客户端主线程（{@link #onTick()} 的客户端分支），只读同步值与静态属性。</p>
+     *
+     * @param remainingTicks 距起爆还剩多少 tick；{@code -1} 表示没有倒计时
+     */
+    private void tickCountdownBeep(int remainingTicks) {
+        if (remainingTicks < 0 || countdownBeep.getRange(1.0f) <= 0f) {
+            // 还没有倒计时（未锁存、已起爆），或型号没配提示音（缺省空音效的半径为 0）：
+            // 清掉排期，下一次锁存从"立刻响"开始；静默型号也不会每 tick 发一个空播包
+            nextBeepAt = NO_BEEP;
+            return;
+        }
+        long now = getLevel().getGameTime();
+        // 排期为空表示这是本次倒计时的第一声：与锁存同一个业务 tick 响
+        if (nextBeepAt == NO_BEEP) nextBeepAt = now;
+        if (now < nextBeepAt) return;
+        playCountdownBeep(remainingTicks);
+        nextBeepAt = now + WarheadSubsystemStaticAttr.WarheadSoundAttr.beepIntervalTicks(
+                remainingTicks, countdownTicks());
+    }
+
+    /**
+     * 本次倒计时一共多少 tick，与 {@link #arm} 里把 {@code delay × 20} 取整到最近 tick 的口径一致。
+     * <p>取整只影响节拍的插值起点；起爆时刻仍由截止时间决定，两者不会因为四舍五入而错开。</p>
+     */
+    private int countdownTicks() {
+        return (int) Math.round(fuzeAttr.delay() / SECONDS_PER_TICK);
+    }
+
+    /**
+     * 播放一声提示音：定点声源，位置取宿主质心。
+     *
+     * <p>走 {@link SpreadingSoundHelper} 的定点重载而不是动态声源重载：一次性短音没有跟随的必要，
+     * 动态声源实例还会在每次播放后留下需要显式停止的句柄。可闻半径由音效事件的 {@code range} 决定。</p>
+     *
+     * <p>多普勒速度取宿主子零件的同步线速度：炸弹挂在飞行中的载具上、或正在坠落时，接近/远离
+     * 听者的那一段移位本来就该有，和按倒计时升高的音调叠起来仍是"越来越近"的同一种听感。
+     * 单位是<b>格/秒</b>（{@code getLinearVelocity()} 与 Spark-Core 的 {@code speed} 参数同单位）；
+     * 走玩家位移那一路才需要 {@code × 20}。</p>
+     *
+     * @param remainingTicks 距起爆还剩多少 tick；音调按它与本次倒计时总长插值
+     */
+    private void playCountdownBeep(int remainingTicks) {
+        SubPart host = getSubPart();
+        if (host == null) return;
+        // 参数顺序是 (…, 音高, 音量)，别把两个 1.0 互换
+        float pitch = WarheadSubsystemStaticAttr.WarheadSoundAttr.beepPitch(
+                remainingTicks, countdownTicks());
+        SpreadingSoundHelper.playSpreadingSound(
+                getLevel(), countdownBeep, SoundSource.NEUTRAL,
+                SparkMathKt.toVec3(host.getPosition()), SparkMathKt.toVec3(host.getLinearVelocity()),
+                pitch, 1.0f);
     }
 
     // ==================== 触发入口（物理线程） ====================
