@@ -41,7 +41,7 @@ public record HudPartSnapshot(Map<String, Double> numbers, Map<String, String> s
         }
         // 名称在 Part 内唯一，逐子零件遍历即可覆盖全部连接点，无需另一张按名索引
         for (SubPart subPart : part.getSubParts().values()) {
-            for (AbstractConnector connector : subPart.connectors.values()) {
+            for (AbstractConnector connector : subPart.orderedConnectors()) {
                 String key = connector.getName();
                 n.put("local.has_connector:" + key, connector.hasPart() ? 1.0 : 0.0);
                 for (int axis = 0; axis < 3; axis++) {

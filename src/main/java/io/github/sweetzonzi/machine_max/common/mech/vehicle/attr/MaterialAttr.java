@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * 材料属性，按功能分为物理、装甲、音效、视觉四组。
+ * 材料属性，按功能分为物理、装甲、音效、视觉、安装五组。
  * <p>
  * 伤害管线：条件化 damageModifiers → 线性减伤(dmg_resist) → 百分比乘算(dmg_mult)
  * </p>
@@ -25,8 +25,28 @@ public record MaterialAttr(
         PhysicsAttr physics,
         ArmorAttr armor,
         MaterialSoundAttr sounds,
-        MaterialVisualAttr visual
+        MaterialVisualAttr visual,
+        MountAttr mount
 ) {
+    /** 缺省材料没有可供打孔的安装面。 */
+    public MaterialAttr(PhysicsAttr physics, ArmorAttr armor, MaterialSoundAttr sounds, MaterialVisualAttr visual) {
+        this(physics, armor, sounds, visual, MountAttr.EMPTY);
+    }
+
+    /** 材料与命中框共用的字段级覆写。空值表示继承，显式 false 可以禁用材料上的孔位。 */
+    public record MountAttr(Optional<Boolean> drillable, Optional<ResourceLocation> connector) {
+        public static final MountAttr EMPTY = new MountAttr(Optional.empty(), Optional.empty());
+        public static final Codec<MountAttr> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.BOOL.optionalFieldOf("drillable").forGetter(MountAttr::drillable),
+                ResourceLocation.CODEC.optionalFieldOf("connector").forGetter(MountAttr::connector)
+        ).apply(i, MountAttr::new));
+
+        /** 逐字段合并；命中框只改型号时继承材料的准入设置。 */
+        public MountAttr withOverride(MountAttr override) {
+            return new MountAttr(override.drillable.or(() -> drillable), override.connector.or(() -> connector));
+        }
+    }
+
     public static final ResourceLocation DEFAULT_ID = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "default");
 
     public static final MaterialAttr DEFAULT = new MaterialAttr(
@@ -40,7 +60,8 @@ public record MaterialAttr(
             PhysicsAttr.CODEC.optionalFieldOf("physics", PhysicsAttr.DEFAULT).forGetter(MaterialAttr::physics),
             ArmorAttr.CODEC.optionalFieldOf("armor", ArmorAttr.DEFAULT).forGetter(MaterialAttr::armor),
             MaterialSoundAttr.CODEC.optionalFieldOf("sounds", MaterialSoundAttr.DEFAULT).forGetter(MaterialAttr::sounds),
-            MaterialVisualAttr.CODEC.optionalFieldOf("visual", MaterialVisualAttr.EMPTY).forGetter(MaterialAttr::visual)
+            MaterialVisualAttr.CODEC.optionalFieldOf("visual", MaterialVisualAttr.EMPTY).forGetter(MaterialAttr::visual),
+            MountAttr.CODEC.optionalFieldOf("mount", MountAttr.EMPTY).forGetter(MaterialAttr::mount)
     ).apply(instance, MaterialAttr::new));
 
     // ==================== 物理属性 ====================

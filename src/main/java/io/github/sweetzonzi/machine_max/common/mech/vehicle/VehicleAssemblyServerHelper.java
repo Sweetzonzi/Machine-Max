@@ -135,7 +135,7 @@ public final class VehicleAssemblyServerHelper {
         if (partConnectorKey == null || partConnectorAttr == null) return;
         DestroyableObject object = ObjectManager.getDestroyableObject(level, request.targetSubPartId());
         if (!(object instanceof SubPart targetSubPart) || !ObjectManager.canInteractWithObject(targetSubPart)) return;
-        AbstractConnector targetConnector = targetSubPart.connectors.get(request.targetConnector());
+        AbstractConnector targetConnector = targetSubPart.getConnector(request.targetConnector());
         if (targetConnector == null || targetConnector.hasPart()) return;
         var attachPoint = targetConnector.body;
         if (attachPoint == null) return;
@@ -144,14 +144,17 @@ public final class VehicleAssemblyServerHelper {
         Vector3f eyePos = PhysicsHelperKt.toBVector3f(player.getEyePosition());
         if (attachPoint.getPhysicsLocation(null).subtract(eyePos).lengthSquared() > maxDistance * maxDistance) return;
         // 条件校验：目标接口接受该变体 + 简单接口配对
-        if (!targetConnector.conditionCheck(part.type, part.variantName)) return;
+        if (!VehicleAssemblyHelper.partConnectorMatches(partConnectorAttr, targetConnector, part.type, part.variantName)) return;
         if (!(targetConnector instanceof SimpleConnector || partConnectorAttr.isSimpleConnector())) return;
         AbstractConnector partConnector = part.externalConnectors.get(partConnectorKey);
         if (partConnector == null) return;
         if (!(targetConnector.subPart.part.assembly instanceof VehicleCore vehicleCore)
                 || !ObjectManager.canInteractWithVehicle(vehicleCore)) return;
         targetConnector.adjustTransform(partConnector, attachRotation);
-        vehicleCore.attachConnector(targetConnector, partConnector, part);
+        if (!vehicleCore.attachConnector(targetConnector, partConnector, part)) {
+            part.discardUnattached();
+            return;
+        }
         finishPlacement(player, stack, level);
     }
 

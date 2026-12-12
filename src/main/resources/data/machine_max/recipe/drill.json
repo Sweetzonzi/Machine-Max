@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "i": {
+      "tag": "c:ingots/iron"
+    },
+    "m": {
+      "item": "machine_max:mechanic_component_1"
+    },
+    "r": {
+      "item": "minecraft:redstone"
+    },
+    "s": {
+      "item": "machine_max:structural_component_1"
+    },
+    "p": {
+      "item": "machine_max:power_component_1"
+    }
+  },
+  "pattern": [
+    "iim",
+    " rs",
+    "  p"
+  ],
+  "result": {
+    "id": "machine_max:drill",
+    "count": 1
+  }
+}

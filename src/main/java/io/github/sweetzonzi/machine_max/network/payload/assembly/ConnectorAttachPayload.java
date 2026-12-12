@@ -66,8 +66,8 @@ public record ConnectorAttachPayload(
         }
         for (ConnectionData connection : payload.connections) {
             vehicle.attachConnector(
-                    vehicle.partMap.get(connection.partUuidA).subParts.get(connection.subPartNameA).connectors.get(connection.getAdvConnectorName()),
-                    vehicle.partMap.get(connection.partUuidS).subParts.get(connection.subPartNameS).connectors.get(connection.getSimpleConnectorName()),
+                    vehicle.partMap.get(connection.partUuidA).subParts.get(connection.subPartNameA).getConnector(connection.getAdvConnectorName()),
+                    vehicle.partMap.get(connection.partUuidS).subParts.get(connection.subPartNameS).getConnector(connection.getSimpleConnectorName()),
                     null
             );
         }

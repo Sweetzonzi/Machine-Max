@@ -248,7 +248,7 @@ public final class VehiclePlacementService {
                 PosRotVelVel placedPose = new PosRotVelVel(placed.getTranslation(),
                         SparkMathKt.toQuaternionf(placed.getRotation()),
                         axes.mult(pose.linearVel(), null), axes.mult(pose.angularVel(), null));
-                subParts.put(subEntry.getKey(), new SubPartData(subPart.id, subPart.durabilityRatio, placedPose,
+                subParts.put(subEntry.getKey(), new SubPartData(subPart.id, subPart.durabilityRatio, placedPose, subPart.customConnectors,
                         new HashMap<>(subPart.connectorData), new HashMap<>(subPart.subsystemData)));
             }
             parts.put(partEntry.getKey(), new RegularPartData(part.registryKey, part.name, part.uuid, part.variant,

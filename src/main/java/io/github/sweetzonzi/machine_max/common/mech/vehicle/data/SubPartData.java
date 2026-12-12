@@ -17,9 +17,12 @@ import org.joml.Quaternionf;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 @Getter
 public class SubPartData {
     public final int id;// 零件的ID
+    /** 预设点之后的追加顺序也是网络序号顺序，不能从状态 Map 反推。 */
+    public final List<CustomConnectorData> customConnectors;
     public final float durabilityRatio;// 零件的耐久度比例（0~1，1 表示满耐久）
     public final PosRotVelVel posRotVelVel;// 零件的位置、朝向、速度、角速度
     public final Map<String, CompoundTag> connectorData;// 连接点结构完整性
@@ -31,6 +34,7 @@ public class SubPartData {
             Codec.INT.fieldOf("id").forGetter(SubPartData::getId),
             Codec.FLOAT.optionalFieldOf("durability_ratio", 1f).forGetter(SubPartData::getDurabilityRatio),
             PosRotVelVel.CODEC.fieldOf("pos_rot_vel_vel").forGetter(SubPartData::getPosRotVelVel),
+            CustomConnectorData.CODEC.listOf().optionalFieldOf("custom_connectors", List.of()).forGetter(SubPartData::getCustomConnectors),
             DATA_CODEC.optionalFieldOf("connector_data", Map.of()).forGetter(SubPartData::getConnectorData),
             DATA_CODEC.optionalFieldOf("subsystem_data", Map.of()).forGetter(SubPartData::getSubsystemData)
     ).apply(instance, SubPartData::new));
@@ -43,6 +47,7 @@ public class SubPartData {
             int id = buffer.readInt();
             float durabilityRatio = buffer.readFloat();
             PosRotVelVel posRotVelVel = PosRotVelVel.STREAM_CODEC.decode(buffer);
+            var holes = buffer.readList(CustomConnectorData.STREAM_CODEC);
 
             // 解码 connectorData
             int connectorSize = buffer.readVarInt();
@@ -62,7 +67,7 @@ public class SubPartData {
                 subsystemData.put(key, value);
             }
 
-            return new SubPartData(id, durabilityRatio, posRotVelVel, connectorData, subsystemData);
+            return new SubPartData(id, durabilityRatio, posRotVelVel, holes, connectorData, subsystemData);
         }
 
         @Override
@@ -70,6 +75,7 @@ public class SubPartData {
             buffer.writeInt(value.id);
             buffer.writeFloat(value.durabilityRatio);
             PosRotVelVel.STREAM_CODEC.encode(buffer, value.posRotVelVel);
+            buffer.writeCollection(value.customConnectors, CustomConnectorData.STREAM_CODEC);
 
             // 编码 connectorData
             Map<String, CompoundTag> connectorIntegrity = value.connectorData;
@@ -122,6 +128,14 @@ public class SubPartData {
      */
     public SubPartData(int id, float durabilityRatio, PosRotVelVel posRotVelVel,
                       Map<String, CompoundTag> connectorData, Map<String, CompoundTag> subsystemData) {
+        this(id, durabilityRatio, posRotVelVel, List.of(), connectorData, subsystemData);
+    }
+
+    /** 复制结构时孔位相对质心，整车平移或旋转不改变这份有序列表。 */
+    public SubPartData(int id, float durabilityRatio, PosRotVelVel posRotVelVel,
+                       List<CustomConnectorData> holes, Map<String, CompoundTag> connectorData,
+                       Map<String, CompoundTag> subsystemData) {
+        this.customConnectors = List.copyOf(holes);
         this.id = id;
         this.durabilityRatio = durabilityRatio;
         this.posRotVelVel = posRotVelVel;
@@ -130,15 +144,14 @@ public class SubPartData {
     }
 
     public SubPartData(SubPart subPart) {
+        this.customConnectors = subPart.customConnectorData();
         Vector3f position = subPart.getPosition();
         Quaternionf rotation = SparkMathKt.toQuaternionf(subPart.getRotation());
         Vector3f linearVel = subPart.getLinearVelocity();
         Vector3f angularVel = subPart.getAngularVelocity();
         Map<String, CompoundTag> connectorData = HashMap.newHashMap(1);
-        for (Map.Entry<String, AbstractConnector> entry : subPart.connectors.entrySet()) {
-            String connectorName = entry.getKey();
-            AbstractConnector connector = entry.getValue();
-            connectorData.put(connectorName, connector.saveData(new CompoundTag()));
+        for (AbstractConnector connector : subPart.orderedConnectors()) {
+            connectorData.put(connector.name, connector.saveData(new CompoundTag()));
         }
         Map<String, CompoundTag> subPartSubsystemData = HashMap.newHashMap(1);
         for (AbstractSubsystem subsystem : subPart.ownSubsystems()) {

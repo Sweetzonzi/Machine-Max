@@ -305,8 +305,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 RegularPart partA = partMap.get(connectionData.partUuidA);
                 RegularPart partB = partMap.get(connectionData.partUuidS);
                 if (partA != null && partB != null) {
-                    AbstractConnector advConnector = partA.subParts.get(connectionData.subPartNameA).connectors.get(connectionData.getAdvConnectorName());
-                    AbstractConnector simpleConnector = partB.subParts.get(connectionData.subPartNameS).connectors.get(connectionData.getSimpleConnectorName());
+                    AbstractConnector advConnector = partA.subParts.get(connectionData.subPartNameA).getConnector(connectionData.getAdvConnectorName());
+                    AbstractConnector simpleConnector = partB.subParts.get(connectionData.subPartNameS).getConnector(connectionData.getSimpleConnectorName());
                     if (advConnector != null && simpleConnector != null) {
                         advConnector.setActualTransform(connectionData.posRotA.toTransform());
                         simpleConnector.setActualTransform(connectionData.posRotS.toTransform());
@@ -352,7 +352,10 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         RegularPartData data = parts.get(uuid);
         if (data == null || !data.subParts.containsKey(child)) throw new IllegalArgumentException("Missing connected part: " + uuid + "/" + child);
         var attr = PartFactory.resolve(level.isClientSide(), data.registryKey).getVariant(data.variant).subParts.get(child);
-        if (attr == null || !attr.connectors.containsKey(connector)) throw new IllegalArgumentException("Missing connected connector: " + uuid + "/" + child + "/" + connector);
+        if (attr == null || (!attr.connectors.containsKey(connector)
+                && data.subParts.get(child).customConnectors.stream().noneMatch(hole -> hole.name().equals(connector)))) {
+            throw new IllegalArgumentException("Missing connected connector: " + uuid + "/" + child + "/" + connector);
+        }
     }
 
     /**
@@ -1161,13 +1164,13 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     private boolean attachConnectorInSameVehicle(AbstractConnector advancedConnector, SimpleConnector simpleConnector, @Nullable RegularPart newPart) {
+        // 条件失败或预事件否决时，不得发布孤立部件、重算生命值或改变总质量。
+        if (!advancedConnector.attach(simpleConnector)) return false;
         if (newPart != null && !partMap.containsKey(newPart.uuid) && (advancedConnector.subPart.part == newPart || simpleConnector.subPart.part == newPart)) {
             this.addPart(newPart);
             recalculateMaxHp(HpRecalcMode.GROW_WITH_MAX_DELTA);
         }
         List<ConnectionData> comboList = new java.util.ArrayList<>(1);
-        boolean attached = advancedConnector.attach(simpleConnector);//连接部件
-        if (!attached) return false;
 
         this.partNet.addEdge(//添加连接关系
                 requireRegular(advancedConnector.subPart.part),
@@ -1304,8 +1307,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 MachineMax.LOGGER.error("载具{}中未找到连接关系对应部件: {}", this.uuid, connection);
                 return null;
             }
-            AbstractConnector connectorA = partA.subParts.get(connection.subPartNameA).connectors.get(connection.getAdvConnectorName());
-            AbstractConnector connectorB = partB.subParts.get(connection.subPartNameS).connectors.get(connection.getSimpleConnectorName());
+            AbstractConnector connectorA = partA.subParts.get(connection.subPartNameA).getConnector(connection.getAdvConnectorName());
+            AbstractConnector connectorB = partB.subParts.get(connection.subPartNameS).getConnector(connection.getSimpleConnectorName());
             if (!(connectorB instanceof SimpleConnector simpleConnector) || connectorA == null) {
                 MachineMax.LOGGER.error("载具{}中未找到连接关系对应连接点: {}", this.uuid, connection);
                 return null;
@@ -1326,12 +1329,12 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private List<ConnectionData> comboAttachConnector(RegularPart newPart) {
         List<ConnectionData> result = new java.util.ArrayList<>();
         for (SubPart newSubPart : newPart.subParts.values()) {//遍历新安装部件的零件
-            for (AbstractConnector connector1 : newSubPart.connectors.values()) {//遍历新安装部件内的接口
+            for (AbstractConnector connector1 : newSubPart.orderedConnectors()) {//遍历新安装部件内的接口
                 if (!connector1.internal && !connector1.hasPart()) {//若无连接零件且不为内部零件，则尝试连接载具已有其他接口
                     for (RegularPart part : partNet.nodes()) {//遍历载具内所有部件
                         if (part == newPart) continue;//跳过新安装的部件
                         for (SubPart subPart : part.subParts.values()) {//遍历所有部件部件内的所有零件
-                            for (AbstractConnector connector2 : subPart.connectors.values()) {
+                            for (AbstractConnector connector2 : subPart.orderedConnectors()) {
                                 if (connector2.internal || connector2.hasPart()) continue;//跳过内部接口和已连接接口
                                 AbstractConnector advancedConnector;
                                 SimpleConnector simpleConnector;
@@ -1755,7 +1758,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         for (TrackLink link : trackLinks) link.stopClientActivity();
         for (RegularPart part : partMap.values()) for (SubPart subPart : part.subParts.values()) {
             subPart.freezePresentationPose();
-            subPart.connectors.values().forEach(VisualEffectHelper.attachPoints::remove);
+            subPart.orderedConnectors().forEach(VisualEffectHelper.attachPoints::remove);
         }
     }
 
@@ -1813,7 +1816,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         // 先收集全车的约束清理，再收集刚体清理。主线程可以随即释放结构表。
         for (RegularPart part : partMap.values()) {
             for (SubPart subPart : part.subParts.values()) {
-                for (AbstractConnector connector : subPart.connectors.values()) connector.destroyInBatch(cleanup);
+                for (AbstractConnector connector : subPart.orderedConnectors()) connector.destroyInBatch(cleanup);
             }
         }
         for (RegularPart part : partMap.values()) {

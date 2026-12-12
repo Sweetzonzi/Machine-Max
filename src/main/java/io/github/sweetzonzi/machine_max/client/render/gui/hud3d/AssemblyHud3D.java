@@ -190,7 +190,7 @@ public class AssemblyHud3D implements IHud3DElement {
                             decimalFormat.format(subsystem.getDurability()),
                             decimalFormat.format(subsystem.getMaxDurability())));
             }
-            for (AbstractConnector connector : subPart.connectors.values()) {
+            for (AbstractConnector connector : subPart.orderedConnectors()) {
                 if (!connector.isInternal() && connector.hasPart()) {
                     if (connector.getIntegrity() < 0.1 * connector.getBasicIntegrity())
                         warningMessages.add(Component.translatable(MMLanguageRegistry.HUD_WARN_CONNECTOR_INTEGRITY_LOW.tag,

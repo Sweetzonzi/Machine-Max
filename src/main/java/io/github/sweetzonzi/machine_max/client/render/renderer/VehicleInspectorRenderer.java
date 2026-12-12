@@ -278,7 +278,7 @@ public class VehicleInspectorRenderer extends VisualEffectRenderer {
         var lineBuffer = bufferSource.getBuffer(RenderType.lines());
         poseStack.pushPose();
         poseStack.mulPose(subPart.getWorldPositionMatrix(partialTick));
-        for (AbstractConnector connector : subPart.connectors.values()) {
+        for (AbstractConnector connector : subPart.orderedConnectors()) {
             if (connector.isInternal()) continue;
 
             float integrity = connector.getIntegrity();

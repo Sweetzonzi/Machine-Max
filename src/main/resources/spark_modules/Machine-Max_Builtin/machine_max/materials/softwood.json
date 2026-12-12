@@ -1,5 +1,6 @@
 {
   "$schema": "../docs/zh_cn/schemas/base/material_attr.schema.json",
+  "mount": { "drillable": true, "connector": "machine_max:fixed_up" },
   "physics": {
     "friction": [
       0.7,

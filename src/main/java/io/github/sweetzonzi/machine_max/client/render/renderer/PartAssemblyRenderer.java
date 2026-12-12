@@ -16,9 +16,17 @@ import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.sweetzonzi.machine_max.common.item.prop.DrillSnap;
 import io.github.sweetzonzi.machine_max.common.item.prop.AssemblyItem;
+import io.github.sweetzonzi.machine_max.common.item.prop.DrillItem;
+import io.github.sweetzonzi.machine_max.common.item.prop.PuttyItem;
+import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
+import io.github.sweetzonzi.machine_max.util.data.Axis;
+import net.minecraft.client.renderer.LevelRenderer;
 import io.github.sweetzonzi.machine_max.common.item.prop.VehicleBlueprintItem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
@@ -38,12 +46,15 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.awt.*;
-import java.util.Iterator;
-import java.util.Map;
+import java.util.function.Function;
 
 public class PartAssemblyRenderer extends VisualEffectRenderer {
 
     private Player player;
+    private DrillItem.Status drillStatus;
+    private Vec3 drillCoordinates;
+    private boolean curvedFallback;
+    private PuttyItem.Target puttyTarget;
 
     @Override
     public void tick() {
@@ -94,10 +105,41 @@ public class PartAssemblyRenderer extends VisualEffectRenderer {
 
     @Override
     public void render(@NotNull RenderLevelStageEvent event, @NotNull MultiBufferSource bufferSource, float partialTick) {
+        drillStatus = null;
+        drillCoordinates = null;
+        puttyTarget = null;
         if (player == null || !SeatSubsystem.canUseItems(player)) return;
         Vec3 camPos = event.getCamera().getPosition();
         PoseStack poseStack = event.getPoseStack();
-        renderPartToAssembly(camPos, poseStack, bufferSource, partialTick);
+        Item held = player.getMainHandItem().getItem();
+        if (held instanceof DrillItem drill) {
+            renderFreePoints(camPos, poseStack, bufferSource, partialTick, point -> Color.LIGHT_GRAY);
+            // 第一人称与相机共用渲染帧原点；第三人称不能从后移的相机穿过玩家发射射线。
+            var camera = event.getCamera();
+            Vec3 eye = camera.getEntity() == player && !camera.isDetached() ? camPos : player.getEyePosition(partialTick);
+            var target = drill.preview(player, eye);
+            if (target != null) {
+                drillStatus = target.status();
+                drillCoordinates = DrillItem.coordinatesFromSubPartOrigin(target.surface());
+                curvedFallback = drill.clientSnap().effectiveMode(target.surface().hitBox().attr.shapeType)
+                        != drill.clientSnap().mode();
+                if (target.grid() != null) {
+                    renderDrillGrid(target.surface().subPart(), target.grid(), drill.clientSnap().step(),
+                            camPos, poseStack, bufferSource, partialTick);
+                }
+                renderDrillPreview(target, camPos, poseStack, bufferSource, partialTick);
+            }
+        } else if (held instanceof PuttyItem putty) {
+            var hit = putty.target(player);
+            puttyTarget = hit;
+            var selected = hit != null && hit.status() == PuttyItem.Status.READY ? hit.connector() : null;
+            renderFreePoints(camPos, poseStack, bufferSource, partialTick, point -> {
+                if (point == selected) return Color.YELLOW;
+                return putty.fillStatus(player, point) == PuttyItem.Status.READY ? Color.CYAN : Color.LIGHT_GRAY;
+            });
+        } else {
+            renderPartToAssembly(camPos, poseStack, bufferSource, partialTick);
+        }
         renderBoundingBoxes(camPos, poseStack, bufferSource, partialTick);
         renderVehicleProjection(camPos, poseStack, bufferSource, partialTick);
         // 履带铺设预览：草稿在客户端，几何与真正的履带同源，见 TrackLayingPreview
@@ -143,23 +185,119 @@ public class PartAssemblyRenderer extends VisualEffectRenderer {
         }
     }
 
+    /** 与补土高亮使用同一次射线判定。 */
+    @org.jetbrains.annotations.Nullable
+    public PuttyItem.Target puttyTarget() {
+        return puttyTarget;
+    }
+
+    /** HUD 在世界渲染之后读取本帧的结果，不重复发起物理射线。 */
+    @org.jetbrains.annotations.Nullable
+    public DrillItem.Status drillStatus() {
+        return drillStatus;
+    }
+
+    /** 返回本帧钻孔命中的 start_bone 局部米制坐标。 */
+    @org.jetbrains.annotations.Nullable
+    public Vec3 drillCoordinates() {
+        return drillCoordinates;
+    }
+
+    /** 玩家选择表面模式但当前形状需临时使用空间网格。 */
+    public boolean curvedFallback() {
+        return curvedFallback;
+    }
+
+    /** 装配按配对条件着色；工具模式只突出瞄准的空孔。 */
     public void renderAttachPoints(RegularPartType partType, String variant, Vec3 camPos, PoseStack poseStack, MultiBufferSource bufferSource, float partialTick) {
-        if (player == null) return;
-        Iterator<Map.Entry<AbstractConnector, PhysicsRigidBody>> iterator = VisualEffectHelper.attachPoints.entrySet().iterator();
+        var source = VehicleAssemblyHelper.getInstance().getConnector();
+        renderFreePoints(camPos, poseStack, bufferSource, partialTick, connector -> source != null
+                && VehicleAssemblyHelper.partConnectorMatches(source, connector, partType, variant) ? Color.GREEN : Color.RED);
+    }
+
+    /** 只绘制仍在物理世界中的空闲判定体，沿用装配预览的插值。 */
+    private void renderFreePoints(Vec3 camPos, PoseStack poseStack, MultiBufferSource bufferSource, float partialTick,
+                                  Function<AbstractConnector, Color> color) {
+        var iterator = VisualEffectHelper.attachPoints.entrySet().iterator();
         while (iterator.hasNext()) {
-            Map.Entry<AbstractConnector, PhysicsRigidBody> entry = iterator.next();
-            AbstractConnector connector = entry.getKey();
-            PhysicsRigidBody body = entry.getValue();
+            var entry = iterator.next();
+            var connector = entry.getKey();
+            var body = entry.getValue();
             if (body == null || !body.isInWorld()) {
-                iterator.remove();//保险措施，清理无效的物理体
-            } else if (!connector.hasPart() && VehicleAssemblyHelper.getInstance().getConnector() != null
-                    && VehicleAssemblyHelper.partConnectorMatches(
-                            VehicleAssemblyHelper.getInstance().getConnector(), connector, partType, variant)) {
-                renderShape(body, camPos, Color.GREEN, poseStack, bufferSource, partialTick);
+                iterator.remove();
             } else if (!connector.hasPart()) {
-                renderShape(body, camPos, Color.RED, poseStack, bufferSource, partialTick);
+                renderShape(body, camPos, color.apply(connector), poseStack, bufferSource, partialTick);
             }
         }
+    }
+
+    /** 只画准星所在平面的参考线，不裁切板边，也不为周围交点发射射线。 */
+    private static void renderDrillGrid(SubPart host,
+                                        DrillSnap.Projection grid, DrillSnap.Step step, Vec3 camera,
+                                        PoseStack stack, MultiBufferSource buffers, float partialTick) {
+        int radius = switch (step) {
+            case PIXEL -> 5;
+            case DECIMETER -> 4;
+            case QUARTER -> 2;
+            case METER -> 1;
+        };
+        var lines = buffers.getBuffer(RenderType.lines());
+        stack.pushPose();
+        stack.translate(-camera.x, -camera.y, -camera.z);
+        stack.mulPose(host.getWorldPositionMatrix(partialTick));
+        // 网格在 start_bone 米制空间，先逆变换到质心局部系，再由插值刚体矩阵带动。
+        var center = host.attr.massCenterTransform;
+        var shift = center.getTranslation();
+        stack.mulPose(SparkMathKt.toQuaternionf(center.getRotation()).invert());
+        stack.translate(-shift.x, -shift.y, -shift.z);
+        var p = grid.point().add(grid.normal().scale(0.002));
+        stack.translate(p.x, p.y, p.z);
+        drawGridFamily(stack.last(), lines, grid.u(), grid.v(), radius);
+        drawGridFamily(stack.last(), lines, grid.v(), grid.u(), radius);
+        stack.popPose();
+    }
+
+    /** 同方向的线共用单位方向；两端淡出至透明，额外延伸半格使最外圈交点仍可见。 */
+    private static void drawGridFamily(PoseStack.Pose pose, VertexConsumer lines, Vec3 along, Vec3 across, int radius) {
+        var direction = along.normalize().toVector3f();
+        var end = along.scale(radius + 0.5);
+        for (int i = -radius; i <= radius; i++) {
+            var mid = across.scale(i);
+            float alpha = i == 0 ? 0.55f : 0.30f * (1 - Math.abs(i) / (radius + 1f));
+            gridVertex(pose, lines, mid.subtract(end), direction, 0);
+            gridVertex(pose, lines, mid, direction, alpha);
+            gridVertex(pose, lines, mid, direction, alpha);
+            gridVertex(pose, lines, mid.add(end), direction, 0);
+        }
+    }
+
+    /** 原版线段着色器用法线属性传递线方向，两个端点必须一致。 */
+    private static void gridVertex(PoseStack.Pose pose, VertexConsumer lines, Vec3 p, Vector3f direction, float alpha) {
+        lines.addVertex(pose, (float) p.x, (float) p.y, (float) p.z)
+                .setColor(1f, 1f, 1f, alpha).setNormal(pose, direction.x, direction.y, direction.z);
+    }
+
+    /** 按子零件质心插值还原预览框，短线沿表面法线朝外。预览不创建物理体。 */
+    private void renderDrillPreview(DrillItem.Target target, Vec3 camPos, PoseStack stack,
+                                    MultiBufferSource buffers, float partialTick) {
+        var pose = target.pose();
+        if (pose == null) return;
+        var local = pose.getPosition();
+        var surface = target.surface();
+        var body = surface.subPart().getWorldPositionMatrix(partialTick);
+        var lines = buffers.getBuffer(RenderType.lines());
+        float radius = AbstractConnector.PICK_HALF_EXTENT;
+        stack.pushPose();
+        stack.translate(-camPos.x, -camPos.y, -camPos.z);
+        stack.mulPose(body);
+        stack.translate(local.x, local.y, local.z);
+        stack.mulPose(pose.getRotation());
+        LevelRenderer.renderLineBox(stack, lines, -radius, -radius, -radius, radius, radius, radius, 0f, 1f, 1f, 1f);
+        var id = surface.hitBox().attr.getEffectiveMaterial().mount().connector().orElseThrow();
+        var axis = Axis.axisToVector(MMDynamicRes.CONNECTORS.get(id).direction());
+        stack.mulPose(new org.joml.Quaternionf().rotationTo(0, 0, 1, axis.x, axis.y, axis.z));
+        LevelRenderer.renderLineBox(stack, lines, -.007, -.007, 0, .007, .007, radius * 1.6, 0f, 1f, 1f, 1f);
+        stack.popPose();
     }
 
     private void renderBoundingBoxes(Vec3 camPos, PoseStack poseStack, MultiBufferSource bufferSource, float partialTick) {

@@ -82,6 +82,14 @@ public class HitBoxAttr {
      * @param hitBoxName  命中框名称，仅用于错误信息
      */
     public void validate(VariantAttr variant, String subPartName, String hitBoxName) {
+        var mount = effectiveMaterial.mount();
+        if (mount.drillable().orElse(false)) {
+            var definition = mount.connector().map(MMDynamicRes.CONNECTORS::get).orElse(null);
+            if (definition == null || !"simple".equalsIgnoreCase(definition.type()) || !definition.direction().isDirectional()) {
+                throw new PackContentException(net.minecraft.network.chat.Component.literal("无效的钻孔连接点，必须指定有朝向的 Simple 型号："
+                        + variant.getModel() + "/" + subPartName + "/" + hitBoxName + " (" + material + "): " + mount.connector()));
+            }
+        }
         if (subsystem == null || subsystem.isEmpty()) return;
         SubPartAttr subPart = variant.getSubParts().get(subPartName);
         if (subPart != null && !subPart.getSubsystems().containsKey(subsystem)) {
@@ -121,7 +129,7 @@ public class HitBoxAttr {
     // ==================== 覆写属性 ====================
 
     /**
-     * HitBox 材质属性覆写，按 physics / armor / sounds / particles 四组分别可选覆写。
+     * HitBox 材质属性覆写，按 physics / armor / sounds / particles / mount 五组分别可选覆写。
      * <p>
      * physics 和 armor 均为字段级 Optional 覆写（未提供则沿用基础材质值），
      * sounds 为整体覆写，particles 按键叠加（碰撞箱只写它要换的那几个键）。
@@ -131,13 +139,21 @@ public class HitBoxAttr {
             Optional<PhysicsOverwriteAttr> physics,
             Optional<ArmorOverwriteAttr> armor,
             Optional<MaterialAttr.SoundOverwriteAttr> sounds,
-            Optional<MaterialAttr.MaterialVisualAttr> visual
+            Optional<MaterialAttr.MaterialVisualAttr> visual,
+            Optional<MaterialAttr.MountAttr> mount
     ) {
+        /** 未指定安装属性的命中框完整继承材料设置。 */
+        public OverwriteAttr(Optional<PhysicsOverwriteAttr> physics, Optional<ArmorOverwriteAttr> armor,
+                             Optional<MaterialAttr.SoundOverwriteAttr> sounds, Optional<MaterialAttr.MaterialVisualAttr> visual) {
+            this(physics, armor, sounds, visual, Optional.empty());
+        }
+
         public static final Codec<OverwriteAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 PhysicsOverwriteAttr.CODEC.optionalFieldOf("physics").forGetter(OverwriteAttr::physics),
                 ArmorOverwriteAttr.CODEC.optionalFieldOf("armor").forGetter(OverwriteAttr::armor),
                 MaterialAttr.SoundOverwriteAttr.CODEC.optionalFieldOf("sounds").forGetter(OverwriteAttr::sounds),
-                MaterialAttr.MaterialVisualAttr.CODEC.optionalFieldOf("visual").forGetter(OverwriteAttr::visual)
+                MaterialAttr.MaterialVisualAttr.CODEC.optionalFieldOf("visual").forGetter(OverwriteAttr::visual),
+                MaterialAttr.MountAttr.CODEC.optionalFieldOf("mount").forGetter(OverwriteAttr::mount)
         ).apply(instance, OverwriteAttr::new));
     }
 
@@ -311,7 +327,8 @@ public class HitBoxAttr {
                 mergePhysics(baseMaterial.physics(), overwrite.physics().orElse(null)),
                 mergeArmor(baseMaterial.armor(), overwrite.armor().orElse(null)),
                 overwrite.sounds().map(sounds -> sounds.applyTo(baseMaterial.sounds())).orElse(baseMaterial.sounds()),
-                overwrite.visual().map(baseMaterial.visual()::withOverride).orElse(baseMaterial.visual())
+                overwrite.visual().map(baseMaterial.visual()::withOverride).orElse(baseMaterial.visual()),
+                overwrite.mount().map(baseMaterial.mount()::withOverride).orElse(baseMaterial.mount())
         );
     }
 

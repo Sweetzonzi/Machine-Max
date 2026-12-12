@@ -1249,7 +1249,7 @@ public class CollisionHandler {
         //计算等效质量（含连接部件影响）
         double entityMass = MassUtil.getEntityMass(livingEntity);
         double partMass = subPart.body.getMass();
-        for (var connector : subPart.connectors.values()) {
+        for (var connector : subPart.orderedConnectors()) {
             if (connector.hasPart())
                 partMass += 0.3 * connector.attachedConnector.subPart.body.getMass();
         }

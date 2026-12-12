@@ -5,6 +5,7 @@ import io.github.sweetzonzi.machine_max.client.compat.jei.category.BlueprintRese
 import io.github.sweetzonzi.machine_max.client.compat.jei.category.FabricatingRecipeCategory;
 import io.github.sweetzonzi.machine_max.common.item.prop.FittingItem;
 import io.github.sweetzonzi.machine_max.common.recipe.BlueprintResearchRecipe;
+import io.github.sweetzonzi.machine_max.common.recipe.DrillRechargeRecipe;
 import io.github.sweetzonzi.machine_max.common.recipe.FabricatingRecipe;
 import io.github.sweetzonzi.machine_max.common.registry.MMBlocks;
 import io.github.sweetzonzi.machine_max.common.registry.MMDataComponents;
@@ -18,6 +19,11 @@ import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.ingredients.subtypes.ISubtypeInterpreter;
 import mezz.jei.api.ingredients.subtypes.UidContext;
+import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
+import mezz.jei.api.gui.ingredient.ICraftingGridHelper;
+import mezz.jei.api.recipe.IFocusGroup;
+import mezz.jei.api.recipe.category.extensions.vanilla.crafting.ICraftingCategoryExtension;
+import mezz.jei.api.registration.IVanillaCategoryExtensionRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
@@ -73,6 +79,24 @@ public class MMJeiPlugin implements IModPlugin {
                 MMItems.getVEHICLE_BLUEPRINT().get(),
                 interpreter(MMJeiPlugin::buildVehicleBlueprintSubtypeKey)
         );
+    }
+
+    /** 将换电配方接入原版工作台页，不单独创建分类。 */
+    @Override
+    public void registerVanillaCategoryExtensions(IVanillaCategoryExtensionRegistration registration) {
+        registration.getCraftingCategory().addExtension(DrillRechargeRecipe.class, new ICraftingCategoryExtension<DrillRechargeRecipe>() {
+            /** 半电仅作示例，实际合成允许任意非满电状态。 */
+            @Override
+            public void setRecipe(RecipeHolder<DrillRechargeRecipe> recipe, IRecipeLayoutBuilder builder,
+                                  ICraftingGridHelper grid, IFocusGroup focuses) {
+                var drill = new ItemStack(MMItems.getDRILL().get());
+                drill.setDamageValue(drill.getMaxDamage() / 2);
+                grid.createAndSetInputs(builder, List.of(List.of(drill),
+                        List.of(new ItemStack(MMItems.getPOWER_COMPONENT_1_ITEM().get()))), 0, 0);
+                grid.createAndSetOutputs(builder, List.of(new ItemStack(MMItems.getDRILL().get())));
+                builder.setShapeless();
+            }
+        });
     }
 
     @Override

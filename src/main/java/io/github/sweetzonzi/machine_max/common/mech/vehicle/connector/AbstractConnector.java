@@ -88,7 +88,9 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
     public final Transform offsetFromMassCenter;//被安装零件的连接点相对本部件质心的位置与姿态
     @Setter
     public Transform actualTransform;//本安装点为确保法线方向和连接点方向一致所需的实际变换
-    public final CollisionShape shape = new BoxCollisionShape(0.125f);//连接点碰撞形状
+    /** 空闲连接点的选取框半边长，钻孔预览共用此尺寸。 */
+    public static final float PICK_HALF_EXTENT = 0.125f;
+    public final CollisionShape shape = new BoxCollisionShape(PICK_HALF_EXTENT);//连接点碰撞形状
     public volatile PhysicsRigidBody body;//部件连接点安装判定区
     private final HashMap<String, PhysicsCollisionObject> allPhysicsBodies = new HashMap<>();
 
@@ -789,6 +791,8 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
 
     /** 物理线程。空闲外部端点随子部件移动，拆下配对后恢复选取框。 */
     private void updateAttachPointBody() {
+        // 物理步可能还持有填孔前的表，过期端点不能重新挂入选取体。
+        if (subPart.getConnector(name) != this) return;
         if (internal || subPart.isRemoved() || !subPart.body.isInWorld()) return;
         if (hasPart()) {
             removeAttachPointBody();

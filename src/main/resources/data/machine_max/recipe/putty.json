@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "n": {
+      "tag": "c:nuggets/iron"
+    },
+    "b": {
+      "item": "minecraft:clay_ball"
+    }
+  },
+  "pattern": [
+    " n ",
+    "nbn",
+    " n "
+  ],
+  "result": {
+    "id": "machine_max:putty",
+    "count": 1
+  }
+}

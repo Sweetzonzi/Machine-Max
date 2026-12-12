@@ -167,29 +167,37 @@ public class LivingEntityEyesightAttachment implements PhysicsCollisionListener 
         if (!sortedTargetBodyCache.isEmpty()) {
             for (PhysicsRigidBody body : sortedTargetBodyCache) {
                 if (PhysicsBodyExtensionKt.getOwner(body) instanceof SubPart subPart && targetBodyCache.get(body) instanceof PhysicsRayTestResult rayTestResult) {//如果射线命中物体是部件
-                    rayTestResult.getHitFraction();//获取距离命中点最近的可用部件接口
                     Vector3f hitPoint = PhysicsHelperKt.toBVector3f(owner.position()
                             .add(0, owner.getEyeHeight(), 0)
                             .add(owner.getViewVector(1).normalize().scale(this.eyesightRange * rayTestResult.getHitFraction())));
-                    AbstractConnector result = null;
-                    float distance = Float.MAX_VALUE;
-                    for (AbstractConnector connector : subPart.connectors.values()) {
-                        var attachPoint = connector.body;
-                        if (!connector.internal && !connector.hasPart() && attachPoint != null) {
-                            Vector3f attachPos = attachPoint.getPhysicsLocation(null);
-                            float dist = attachPos.subtract(hitPoint).lengthSquared();
-                            if (dist < distance) {//如果距离更近
-                                distance = dist;//更新距离
-                                result = connector;//更新结果
-                            }
-                        }
-                    }
-                    return result;
+                    return nearestEmptyConnector(subPart, point -> {
+                        var bodyForPoint = point.body;
+                        return bodyForPoint == null ? Double.POSITIVE_INFINITY
+                                : bodyForPoint.getPhysicsLocation(null).subtract(hitPoint).lengthSquared();
+                    });
                 } else if (PhysicsBodyExtensionKt.getOwner(body) instanceof AbstractConnector connector)
                     return connector;
             }
         }
         return null;
+    }
+
+    /** 装配和补土共用空闲外接点筛选；按命中点距离排序，等距时保留声明顺序。 */
+    @Nullable
+    public static AbstractConnector nearestEmptyConnector(SubPart host,
+            java.util.function.ToDoubleFunction<AbstractConnector> distanceSquared) {
+        AbstractConnector nearest = null;
+        double best = Double.POSITIVE_INFINITY;
+        for (var point : host.orderedConnectors()) {
+            // 补土可直接使用刚创建的局部孔位，不要求触发体已加入物理世界。
+            if (point.internal || point.hasPart()) continue;
+            double distance = distanceSquared.applyAsDouble(point);
+            if (distance < best) {
+                best = distance;
+                nearest = point;
+            }
+        }
+        return nearest;
     }
 
     /**
@@ -207,7 +215,7 @@ public class LivingEntityEyesightAttachment implements PhysicsCollisionListener 
                             .add(owner.getViewVector(1).normalize().scale(this.eyesightRange * rayTestResult.getHitFraction())));
                     AbstractConnector result = null;
                     float distance = Float.MAX_VALUE;
-                    for (AbstractConnector connector : subPart.connectors.values()) {
+                    for (AbstractConnector connector : subPart.orderedConnectors()) {
                         if (!connector.internal && connector.hasPart()) {
                             Vector3f attachPos = MMMath.relPointWorldPos(connector.offsetFromMassCenter.getTranslation(), subPart.body);
                             float dist = attachPos.subtract(hitPoint).lengthSquared();

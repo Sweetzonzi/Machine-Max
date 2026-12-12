@@ -150,8 +150,8 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
      * 因此"第几个子零件"、"子系统 tick 顺序"与座位枚举都可依赖这个序。
      */
     public final Map<String, SubPart> subParts = LinkedHashMap.newLinkedHashMap(1);
-    public final Map<Pair<String, String>, AbstractConnector> externalConnectors = HashMap.newHashMap(1);
-    public final Map<Pair<String, String>, AbstractConnector> allConnectors = HashMap.newHashMap(1);
+    public final Map<Pair<String, String>, AbstractConnector> externalConnectors = new ConcurrentHashMap<>();
+    public final Map<Pair<String, String>, AbstractConnector> allConnectors = new ConcurrentHashMap<>();
 
     /**
      * 在本部件全域按名查子系统，遍历序 = 子零件声明序。
@@ -179,7 +179,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     @Nullable
     public AbstractConnector findConnector(String name) {
         for (SubPart subPart : subParts.values()) {
-            AbstractConnector connector = subPart.connectors.get(name);
+            AbstractConnector connector = subPart.getConnector(name);
             if (connector != null) return connector;
         }
         return null;
@@ -291,6 +291,8 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
             SubPart subPart = entry.getValue();
             if (data.subParts.containsKey(subPartName)) {
                 SubPartData subPartData = data.subParts.get(subPartName);
+                // 骨架与完整恢复都先构造孔位，后续按名解析完整度和配对。
+                subPartData.customConnectors.forEach(subPart::addCustomConnector);
                 if (level.isClientSide()) subPart.setId(subPartData.id);//仅客户端接收应用服务端发送的id
                 PosRotVelVel posRotVelVel = subPartData.posRotVelVel;
                 subPart.setPosition(posRotVelVel.position());
@@ -321,7 +323,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
                 for (Map.Entry<String, CompoundTag> connectorData : entry.getValue().connectorData.entrySet()) {
                     String connectorName = connectorData.getKey();
                     CompoundTag connectorTagData = connectorData.getValue();
-                    AbstractConnector connector = subPart.connectors.get(connectorName);
+                    AbstractConnector connector = subPart.getConnector(connectorName);
                     if (connector != null)
                         connector.loadData(connectorTagData.copy());
                 }
@@ -919,7 +921,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     private void autoAttachInternalConnectors() {
         List<AbstractConnector> internalConnectors = new ArrayList<>();
         for (SubPart subPart : subParts.values()) {
-            for (AbstractConnector connector : subPart.connectors.values()) {
+            for (AbstractConnector connector : subPart.orderedConnectors()) {
                 if (connector.internal && !connector.hasPart()) {
                     internalConnectors.add(connector);
                 }
@@ -1035,7 +1037,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
         for (SubPart subPart : subParts.values()) {
             if (subPart == rootSubPart) continue;
             boolean constrained = false;
-            for (AbstractConnector connector : subPart.connectors.values()) {
+            for (AbstractConnector connector : subPart.orderedConnectors()) {
                 if (connector.hasPart()) {
                     constrained = true;
                     break;

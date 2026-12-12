@@ -6,6 +6,8 @@ import io.github.sweetzonzi.machine_max.client.render.renderer.CustomModelItemRe
 import io.github.sweetzonzi.machine_max.common.item.MaterialItem
 import io.github.sweetzonzi.machine_max.common.item.prop.AssemblyItem
 import io.github.sweetzonzi.machine_max.common.item.prop.CrowbarItem
+import io.github.sweetzonzi.machine_max.common.item.prop.DrillItem
+import io.github.sweetzonzi.machine_max.common.item.prop.PuttyItem
 import io.github.sweetzonzi.machine_max.common.item.prop.EmptyBlueprintItem
 import io.github.sweetzonzi.machine_max.common.item.prop.ExplosionTestItem
 import io.github.sweetzonzi.machine_max.common.item.prop.FlareTestItem
@@ -126,6 +128,19 @@ object MMItems {
         factory = { EnderScannerItem() }
     }
 
+    // 电钻在物理面开孔，补土仅填平直接选中的空孔。
+    @JvmStatic
+    val DRILL = MachineMax.REGISTER.item {
+        id = "drill"
+        factory = { DrillItem() }
+    }
+
+    @JvmStatic
+    val PUTTY = MachineMax.REGISTER.item {
+        id = "putty"
+        factory = { PuttyItem() }
+    }
+
     //撬棍，用于拆卸载具部件，也可作为武器
     @JvmStatic
     val CROWBAR_ITEM = MachineMax.REGISTER.item {
@@ -225,6 +240,7 @@ object MMItems {
             CustomModelItemExtension(),
             CROWBAR_ITEM,
             SPRAY_CAN_ITEM,
+            PUTTY,
             WELDING_TORCH_ITEM,
             PART_ITEM,
             TRACK,

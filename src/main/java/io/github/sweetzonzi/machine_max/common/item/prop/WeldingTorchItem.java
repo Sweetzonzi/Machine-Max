@@ -198,7 +198,7 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
                             // 法线统一取"朝向持枪者"的那一侧：焊接火花是从焊点朝焊工喷出来的，
                             // 引擎给的法线朝向取决于射线从哪一面命中
                             if (normal.dot(eyesight.getView()) > 0f) normal.negateLocal();
-                            spawnWeldSparks(level,
+                            spawnToolSparks(level,
                                     SparkMathKt.toVec3(eyesight.getHitPoint(ray)),
                                     SparkMathKt.toVec3(normal));
                         }
@@ -230,7 +230,7 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
                     Vec3 center = entity.getBoundingBox().getCenter();
                     if (player.tickCount % WELD_EFFECT_INTERVAL == 0) {
                         // 火花从实体身上朝持枪的人喷回来
-                        spawnWeldSparks(level, center, player.getEyePosition().subtract(center));
+                        spawnToolSparks(level, center, player.getEyePosition().subtract(center));
                     }
                     playWeldingLoopSound(level, player, 1.0f, 1.0f);
                 }
@@ -295,12 +295,12 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
     }
 
     /**
-     * 在 {@code pos} 沿 {@code axis} 喷射一簇焊接火花，只在客户端调用。
+     * 在 {@code pos} 沿 {@code axis} 喷射一簇焊接或钻孔火花，只在客户端调用。
      *
      * @param pos  喷射点（世界坐标）
      * @param axis 喷射轴（世界坐标，无需预先归一化）
      */
-    private static void spawnWeldSparks(Level level, Vec3 pos, Vec3 axis) {
+    public static void spawnToolSparks(Level level, Vec3 pos, Vec3 axis) {
         ParticleEffects.burst(level, WELD_EFFECT, pos, SparkMathKt.toQuaternionf(ViewMath.axisAlong(axis)));
     }
 

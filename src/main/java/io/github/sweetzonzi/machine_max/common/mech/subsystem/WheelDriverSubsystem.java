@@ -52,7 +52,7 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
         MAX_HAND_BRAKE_FORCE = attr.staticAttribute.rollingAxis.maxHandBrakeForce();
         MAX_STEERING_FORCE = attr.staticAttribute.steeringAxis.maxForce();
         if (owner.getSubPart() != null &&
-                owner.getSubPart().connectors.get(this.attr.controlledConnector) instanceof AdvancedConnector advancedConnector) {
+                owner.getSubPart().getConnector(this.attr.controlledConnector) instanceof AdvancedConnector advancedConnector) {
             this.connector = advancedConnector;
         } else {
             this.connector = null;
@@ -238,7 +238,7 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
         SubPart driven = drivenWheel();
         if (driven == null) return 0f;
         float radius = driven.getMaxActiveWheelRadius();
-        for (var link : driven.connectors.values()) {
+        for (var link : driven.orderedConnectors()) {
             SubPart coupled = coupledWheel(link);
             if (coupled != null) radius = Math.max(radius, coupled.getMaxActiveWheelRadius());
         }
@@ -256,7 +256,7 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
         SubPart driven = drivenWheel();
         if (driven == null) return false;
         if (driven.isWheelSupported()) return true;
-        for (var link : driven.connectors.values()) {
+        for (var link : driven.orderedConnectors()) {
             SubPart coupled = coupledWheel(link);
             if (coupled != null && coupled.isWheelSupported()) return true;
         }
@@ -273,7 +273,7 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
         if (driven == null) return null;
         WheelContactMotion motion = driven.supportedWheelMotion();
         float distance = motion == null ? Float.POSITIVE_INFINITY : driven.wheelSupportContactDistance();
-        for (var link : driven.connectors.values()) {
+        for (var link : driven.orderedConnectors()) {
             SubPart coupled = coupledWheel(link);
             if (coupled == null) continue;
             float candidateDistance = coupled.wheelSupportContactDistance();
@@ -297,7 +297,7 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
         SubPart driven = drivenWheel();
         if (driven == null) return;
         if (driven.getMaxActiveWheelRadius() > 0f) sink.accept(driven);
-        for (var link : driven.connectors.values()) {
+        for (var link : driven.orderedConnectors()) {
             SubPart coupled = coupledWheel(link);
             if (coupled != null && !coupled.isRemoved && coupled.getMaxActiveWheelRadius() > 0f) sink.accept(coupled);
         }

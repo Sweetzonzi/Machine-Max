@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/part/subpart/hit_box/hit_box_attr.json",
   "title": "Hit Box Attributes",
-  "description": "Defines one hit box of a sub-part: collision shape, armor thickness, the referenced hit box material and per-hit-box material overrides. Overrides use the same physics / armor / sounds groups as the material definition; every override field is optional and an omitted field keeps the material value.",
+  "description": "Defines one hit box of a sub-part: collision shape, armor thickness, the referenced hit box material and per-hit-box material overrides. Overrides use the same mount / physics / armor / sounds groups as the material definition; every override field is optional and an omitted field keeps the material value.",
   "type": "object",
   "properties": {
     "id": {
@@ -52,6 +52,22 @@
       "type": "object",
       "description": "Material override applied on top of the referenced material.",
       "properties": {
+        "mount": {
+          "type": "object",
+          "description": "Override individual drilling fields. Omitted fields inherit the material value.",
+          "properties": {
+            "drillable": {
+              "type": "boolean"
+            },
+            "connector": {
+              "type": "string",
+              "examples": [
+                "machine_max:fixed_up"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "physics": {
           "type": "object",
           "description": "Physics override: friction, slip, elasticity and block damage.",

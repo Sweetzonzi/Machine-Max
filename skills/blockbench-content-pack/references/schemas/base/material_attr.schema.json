@@ -2,13 +2,29 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/base/material_attr.json",
   "title": "材料属性",
-  "description": "定义材料的物理属性、装甲防护、命中音效与视觉反馈，按 physics / armor / sounds / visual 四组组织。",
+  "description": "定义材料的物理属性、装甲防护、命中音效与视觉反馈，按 mount / physics / armor / sounds / visual 五组组织。",
   "type": "object",
   "properties": {
     "$schema": {
       "type": "string",
       "description": "JSON Schema引用路径，用于编辑器智能提示和验证",
       "default": "../docs/zh_cn/schemas/base/material_attr.schema.json"
+    },
+    "mount": {
+      "type": "object",
+      "description": "钻孔配置。默认不可钻孔，允许时必须指定有方向的 Simple 连接点。",
+      "properties": {
+        "drillable": {
+          "type": "boolean"
+        },
+        "connector": {
+          "type": "string",
+          "examples": [
+            "machine_max:fixed_up"
+          ]
+        }
+      },
+      "additionalProperties": false
     },
     "physics": {
       "type": "object",

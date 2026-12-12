@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/part/subpart/hit_box/hit_box_attr.json",
   "title": "碰撞箱属性",
-  "description": "定义部件的单个碰撞箱：碰撞形状、护甲厚度、引用的碰撞箱材质，以及逐碰撞箱的材质覆写。覆写沿用材质定义的 physics / armor / sounds 三组结构，每个覆写字段都是可选的，未填写的字段沿用材质值。",
+  "description": "定义部件的单个碰撞箱：碰撞形状、护甲厚度、引用的碰撞箱材质，以及逐碰撞箱的材质覆写。覆写沿用材质定义的 mount / physics / armor / sounds 四组结构，每个覆写字段都是可选的，未填写的字段沿用材质值。",
   "type": "object",
   "properties": {
     "id": {
@@ -52,6 +52,22 @@
       "type": "object",
       "description": "在引用材质之上叠加的材质覆写。",
       "properties": {
+        "mount": {
+          "type": "object",
+          "description": "按字段覆写材料钻孔配置，省略的字段继承材料值。",
+          "properties": {
+            "drillable": {
+              "type": "boolean"
+            },
+            "connector": {
+              "type": "string",
+              "examples": [
+                "machine_max:fixed_up"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "physics": {
           "type": "object",
           "description": "物理属性覆写：摩擦、滑移、弹性与破坏方块能力。",

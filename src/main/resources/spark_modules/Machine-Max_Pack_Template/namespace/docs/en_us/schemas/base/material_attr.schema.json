@@ -2,13 +2,29 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/base/material_attr.json",
   "title": "Material Attributes",
-  "description": "Defines the physical properties, armor protection, hit sounds and visuals of materials: physics / armor / sounds / visual.",
+  "description": "Defines the physical properties, armor protection, hit sounds and visuals of materials: mount / physics / armor / sounds / visual.",
   "type": "object",
   "properties": {
     "$schema": {
       "type": "string",
       "description": "JSON Schema reference path for editor intellisense and validation",
       "default": "../docs/en_us/schemas/base/material_attr.schema.json"
+    },
+    "mount": {
+      "type": "object",
+      "description": "Drilling is disabled by default. Enabling it requires a directional Simple connector.",
+      "properties": {
+        "drillable": {
+          "type": "boolean"
+        },
+        "connector": {
+          "type": "string",
+          "examples": [
+            "machine_max:fixed_up"
+          ]
+        }
+      },
+      "additionalProperties": false
     },
     "physics": {
       "type": "object",

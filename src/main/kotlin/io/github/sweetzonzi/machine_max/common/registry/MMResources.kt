@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.registry
 
 import io.github.sweetzonzi.machine_max.MachineMax
 import io.github.sweetzonzi.machine_max.common.recipe.BlueprintResearchRecipe
+import io.github.sweetzonzi.machine_max.common.recipe.DrillRechargeRecipe
 import io.github.sweetzonzi.machine_max.common.recipe.FabricatingRecipe
 import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe
 import io.github.sweetzonzi.machine_max.common.recipe.ResearchRecipe
@@ -9,6 +10,13 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.item.crafting.RecipeType
 
 object MMResources {
+    /** 沿用原版工作台类型，只注册换电配方的序列化器。 */
+    @JvmStatic
+    val DRILL_RECHARGE_SERIALIZER = MachineMax.REGISTER.recipeSerializer {
+        id = "drill_recharge"
+        factory = { DrillRechargeRecipe.SERIALIZER }
+    }
+
     @JvmStatic
     val FABRICATION_RECIPE_TYPE = MachineMax.REGISTER.recipeType{
         id = "fabricating"

@@ -470,7 +470,7 @@ public class ObjectManager {
             packets.add(new PartAssemblyProgressSyncPayload(id, part.getAssemblingProgress(), part.getMaterialProgress(), part.isAssembling()));
             for (var subPart : part.subParts.values()) {
                 packets.add(new SubPartSyncPayload(subPart.getId(), SyncedDataSnapshot.allValues(subPart.getSyncedData())));
-                for (var connector : subPart.connectors.values()) {
+                for (var connector : subPart.orderedConnectors()) {
                     packets.add(new ConnectorSyncPayload(subPart.getId(), subPart.connectorIndex(connector),
                             SyncedDataSnapshot.allValues(connector.getSynchedData())));
                 }

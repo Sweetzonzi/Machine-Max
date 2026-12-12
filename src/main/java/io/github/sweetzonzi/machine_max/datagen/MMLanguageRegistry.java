@@ -616,6 +616,182 @@ public enum MMLanguageRegistry {
             zh_cn, "尝试放置 %1$s 时出现错误：%2$s",
             en_us, "An error occurred while trying to deploy %1$s：%2$s"
     )),
+    GUIDE_HINT("tooltip.machine_max.guide.hint", ImmutableMap.of(
+            zh_cn, "按住 [%1$s] 查看说明",
+            en_us, "Hold [%1$s] for details"
+    )),
+    GUIDE_USE("tooltip.machine_max.guide.use", ImmutableMap.of(
+            zh_cn, "对零部件使用时",
+            en_us, "When used on a part"
+    )),
+    GUIDE_KEY("tooltip.machine_max.guide.key", ImmutableMap.of(
+            zh_cn, "按下 [%1$s] 时",
+            en_us, "When pressing [%1$s]"
+    )),
+    GUIDE_WHEEL("tooltip.machine_max.guide.wheel", ImmutableMap.of(
+            zh_cn, "对履带轮使用时",
+            en_us, "When used on a track wheel"
+    )),
+    GUIDE_DRILL("tooltip.machine_max.guide.drill", ImmutableMap.of(
+            zh_cn, "为载具改装提供额外的连接点。",
+            en_us, "Add mounting points to customize a vehicle."
+    )),
+    GUIDE_DRILL_USE("tooltip.machine_max.guide.drill_use", ImmutableMap.of(
+            zh_cn, "在允许钻孔的表面创建自定义连接点，用于安装其他零部件。",
+            en_us, "Drill a compatible surface to add a connector for mounting other parts."
+    )),
+    GUIDE_DRILL_STEP("tooltip.machine_max.guide.drill_step", ImmutableMap.of(
+            zh_cn, "切换网格吸附精度。",
+            en_us, "Cycle the grid spacing."
+    )),
+    GUIDE_DRILL_MODE("tooltip.machine_max.guide.drill_mode", ImmutableMap.of(
+            zh_cn, "在无吸附、表面吸附和空间吸附之间切换。",
+            en_us, "Cycle between free placement, surface snap and space snap."
+    )),
+    GUIDE_DRILL_LIMIT("tooltip.machine_max.guide.drill_limit", ImmutableMap.of(
+            zh_cn, "自定义连接点不传递信号和机械功率。",
+            en_us, "Custom connectors transmit neither signals nor mechanical power."
+    )),
+    GUIDE_PUTTY("tooltip.machine_max.guide.putty", ImmutableMap.of(
+            zh_cn, "填平多余的钻孔，让零部件恢复原貌。",
+            en_us, "Fill unwanted holes in a part."
+    )),
+    GUIDE_PUTTY_USE("tooltip.machine_max.guide.putty_use", ImmutableMap.of(
+            zh_cn, "填平选中的自定义连接点。未直接瞄准连接点时，自动选取附近的空闲连接点。",
+            en_us, "Fill the selected hole. Aim at the part to select the nearest free connector."
+    )),
+    GUIDE_PUTTY_LIMIT("tooltip.machine_max.guide.putty_limit", ImmutableMap.of(
+            zh_cn, "无法填补预设连接点或已被占用的连接点。",
+            en_us, "Preset and occupied connectors cannot be filled."
+    )),
+    GUIDE_CROWBAR("tooltip.machine_max.guide.crowbar", ImmutableMap.of(
+            zh_cn, "用于拆卸零部件与解除连接。",
+            en_us, "Remove parts and disconnect joints."
+    )),
+    GUIDE_RECOVER("tooltip.machine_max.guide.recover", ImmutableMap.of(
+            zh_cn, "回收已脱离连接的零部件。",
+            en_us, "Recover a detached part."
+    )),
+    GUIDE_RISK("tooltip.machine_max.guide.risk", ImmutableMap.of(
+            zh_cn, "强行拆卸仍有连接的零部件可能造成损坏。",
+            en_us, "Forcing off a connected part may damage it."
+    )),
+    GUIDE_JOINT("tooltip.machine_max.guide.joint", ImmutableMap.of(
+            zh_cn, "潜行对连接点使用时",
+            en_us, "When sneaking and using on a connector"
+    )),
+    GUIDE_DETACH("tooltip.machine_max.guide.detach", ImmutableMap.of(
+            zh_cn, "单独断开选中的连接。",
+            en_us, "Disconnect only the selected joint."
+    )),
+    GUIDE_TRACK("tooltip.machine_max.guide.track", ImmutableMap.of(
+            zh_cn, "优先拆下整条履带。",
+            en_us, "Remove the entire track first."
+    )),
+    GUIDE_TORCH("tooltip.machine_max.guide.torch", ImmutableMap.of(
+            zh_cn, "用于组装、维修和拆解载具。",
+            en_us, "Assemble, repair and dismantle vehicles."
+    )),
+    GUIDE_HOLD("tooltip.machine_max.guide.hold", ImmutableMap.of(
+            zh_cn, "对零部件长按使用时",
+            en_us, "When holding Use on a part"
+    )),
+    GUIDE_ASSEMBLE("tooltip.machine_max.guide.assemble", ImmutableMap.of(
+            zh_cn, "消耗所需材料，完成零部件的组装或修复受损的载具。",
+            en_us, "Use the required materials to finish assembling a part or repair a damaged vehicle."
+    )),
+    GUIDE_HOLD_WHEEL("tooltip.machine_max.guide.hold_wheel", ImmutableMap.of(
+            zh_cn, "对履带轮长按使用时",
+            en_us, "When holding Use on a track wheel"
+    )),
+    GUIDE_REPAIR_TRACK("tooltip.machine_max.guide.repair_track", ImmutableMap.of(
+            zh_cn, "组装或修复对应的履带。",
+            en_us, "Assemble or repair the attached track."
+    )),
+    GUIDE_HOLD_SNEAK("tooltip.machine_max.guide.hold_sneak", ImmutableMap.of(
+            zh_cn, "潜行长按使用时",
+            en_us, "When sneaking and holding Use"
+    )),
+    GUIDE_SALVAGE("tooltip.machine_max.guide.salvage", ImmutableMap.of(
+            zh_cn, "逐步将零部件拆解为原材料。组装进度归零后，再次使用可将其移除。",
+            en_us, "Recover materials gradually. At zero assembly progress, use again to remove the part."
+    )),
+    GUIDE_PAINT("tooltip.machine_max.guide.paint", ImmutableMap.of(
+            zh_cn, "为你的载具换上新的涂装。",
+            en_us, "Give your vehicle a new paint job."
+    )),
+    GUIDE_CYCLE_PAINT("tooltip.machine_max.guide.cycle_paint", ImmutableMap.of(
+            zh_cn, "在该零部件可用的涂装之间循环切换。",
+            en_us, "Cycle through the available finishes for this part."
+    )),
+    GUIDE_PAINT_LIMIT("tooltip.machine_max.guide.paint_limit", ImmutableMap.of(
+            zh_cn, "可用涂装取决于零部件的型号与变体。",
+            en_us, "Available finishes depend on the part model and variant."
+    )),
+    GUIDE_BLUEPRINT("tooltip.machine_max.guide.blueprint", ImmutableMap.of(
+            zh_cn, "记录载具的设计，以便日后重复使用。",
+            en_us, "Record a vehicle design for future use."
+    )),
+    GUIDE_BLUEPRINT_USE("tooltip.machine_max.guide.blueprint_use", ImmutableMap.of(
+            zh_cn, "为当前载具命名并填写描述，消耗一张空白载具蓝图，获得对应的载具蓝图。原载具不受影响。",
+            en_us, "Enter a name and description to turn one blank blueprint into a vehicle blueprint. The original vehicle stays in place."
+    )),
+    GUIDE_SAVED_DESIGN("tooltip.machine_max.guide.saved_design", ImmutableMap.of(
+            zh_cn, "保存的设计",
+            en_us, "Saved designs"
+    )),
+    GUIDE_RESEARCH_TABLE("tooltip.machine_max.guide.research_table", ImmutableMap.of(
+            zh_cn, "可在研究台中找到，并可%1$s。",
+            en_us, "Find your designs at the Research Table and %1$s."
+    )),
+    GUIDE_REUSE_DESIGN("tooltip.machine_max.guide.reuse_design", ImmutableMap.of(
+            zh_cn, "跨世界、跨服务器使用",
+            en_us, "reuse them across worlds and servers"
+    )),
+    GUIDE_RESIN("tooltip.machine_max.guide.resin", ImmutableMap.of(
+            zh_cn, "将整辆载具收纳为可随身携带的装配体。",
+            en_us, "Pack an entire vehicle into a portable assembly."
+    )),
+    GUIDE_RESIN_USE("tooltip.machine_max.guide.resin_use", ImmutableMap.of(
+            zh_cn, "消耗一份树脂，将载具收进物品栏。物品栏已满时，装配体会掉落在地上。",
+            en_us, "Use one resin to put the assembly in your inventory. If your inventory is full, the assembly drops on the ground."
+    )),
+    GUIDE_RESIN_WARNING("tooltip.machine_max.guide.resin_warning", ImmutableMap.of(
+            zh_cn, "收纳后，原载具将从世界中移除。",
+            en_us, "Packing up the vehicle removes it from the world."
+    )),
+    GUIDE_VEHICLE_USE("tooltip.machine_max.guide.vehicle_use", ImmutableMap.of(
+            zh_cn, "对载具使用时",
+            en_us, "When used on a vehicle"
+    )),
+    GUIDE_PDA("tooltip.machine_max.guide.pda", ImmutableMap.of(
+            zh_cn, "随身携带的蓝图管理与载具设计工具。",
+            en_us, "Manage blueprints and design vehicles on the go."
+    )),
+    GUIDE_OPEN("tooltip.machine_max.guide.open", ImmutableMap.of(
+            zh_cn, "使用时",
+            en_us, "When used"
+    )),
+    GUIDE_MANAGE("tooltip.machine_max.guide.manage", ImmutableMap.of(
+            zh_cn, "打开终端，管理已收录的蓝图并配置设计模式快捷栏。",
+            en_us, "Manage stored blueprints and set up the design mode hotbar."
+    )),
+    GUIDE_SNEAK("tooltip.machine_max.guide.sneak", ImmutableMap.of(
+            zh_cn, "潜行使用时",
+            en_us, "When sneaking and using"
+    )),
+    GUIDE_TOGGLE("tooltip.machine_max.guide.toggle", ImmutableMap.of(
+            zh_cn, "进入或退出设计模式。",
+            en_us, "Enter or leave design mode."
+    )),
+    GUIDE_DESIGN("tooltip.machine_max.guide.design", ImmutableMap.of(
+            zh_cn, "在设计模式下使用时",
+            en_us, "When used in design mode"
+    )),
+    GUIDE_PLACE("tooltip.machine_max.guide.place", ImmutableMap.of(
+            zh_cn, "根据快捷栏中选中的蓝图放置或安装零部件。",
+            en_us, "Place or attach a part using the blueprint selected in the hotbar."
+    )),
     TOOLTIP_CROWBAR_SAFE_DISASSEMBLY("tooltip.machine_max.crowbar.safe_disassembly", ImmutableMap.of(
             zh_cn, "互动以安全拆除%1$s",
             en_us, "Interact to safely disassemble %1$s"
@@ -888,6 +1064,86 @@ public enum MMLanguageRegistry {
     BLOCK_RESEARCH_TABLE("block.machine_max.research_table", ImmutableMap.of(
             zh_cn, "研究台",
             en_us, "Research Table"
+    )),
+    ITEM_DRILL("item.machine_max.drill", ImmutableMap.of(
+            zh_cn, "电钻",
+            en_us, "Power Drill"
+    )),
+    ITEM_PUTTY("item.machine_max.putty", ImmutableMap.of(
+            zh_cn, "补土",
+            en_us, "Putty"
+    )),
+    HUD_PUTTY_COOLDOWN("hud.hint.machine_max.putty.cooldown", ImmutableMap.of(
+            zh_cn, "补土冷却中",
+            en_us, "Putty cooling down"
+    )),
+    HUD_PUTTY_PRESET("hud.hint.machine_max.putty.preset", ImmutableMap.of(
+            zh_cn, "无法填补预设连接点",
+            en_us, "Built-in connectors cannot be filled"
+    )),
+    HUD_PUTTY_READY("hud.hint.machine_max.putty.ready", ImmutableMap.of(
+            zh_cn, "[%1$s] 填孔",
+            en_us, "[%1$s] Fill hole"
+    )),
+    HUD_DRILL_CURVED("hud.hint.machine_max.drill.curved", ImmutableMap.of(
+            zh_cn, "空间吸附（曲面）",
+            en_us, "Space snap (curved)"
+    )),
+    HUD_DRILL_FREE("hud.hint.machine_max.drill.free", ImmutableMap.of(
+            zh_cn, "无吸附",
+            en_us, "Free"
+    )),
+    HUD_DRILL_NO_SURFACE("hud.hint.machine_max.drill.no_surface", ImmutableMap.of(
+            zh_cn, "吸附位置无有效表面",
+            en_us, "No valid surface at snap point"
+    )),
+    HUD_DRILL_STEP("hud.hint.machine_max.drill.step", ImmutableMap.of(
+            zh_cn, "[%1$s] 精度 %2$s m",
+            en_us, "[%1$s] Step %2$s m"
+    )),
+    HUD_DRILL_MODE("hud.hint.machine_max.drill.mode", ImmutableMap.of(
+            zh_cn, "[%1$s] %2$s",
+            en_us, "[%1$s] %2$s"
+    )),
+    HUD_DRILL_SPACE("hud.hint.machine_max.drill.space", ImmutableMap.of(
+            zh_cn, "空间吸附",
+            en_us, "Space snap"
+    )),
+    HUD_DRILL_SURFACE("hud.hint.machine_max.drill.surface", ImmutableMap.of(
+            zh_cn, "表面吸附",
+            en_us, "Surface snap"
+    )),
+    HUD_DRILL_COOLDOWN("hud.hint.machine_max.drill.cooldown", ImmutableMap.of(
+            zh_cn, "电钻冷却中",
+            en_us, "Drill cooling down"
+    )),
+    HUD_DRILL_FULL("hud.hint.machine_max.drill.full", ImmutableMap.of(
+            zh_cn, "该子零件的孔位已满",
+            en_us, "Hole limit reached on this sub-part"
+    )),
+    HUD_DRILL_INVALID("hud.hint.machine_max.drill.invalid", ImmutableMap.of(
+            zh_cn, "无法确定打孔方向",
+            en_us, "Cannot determine drilling direction"
+    )),
+    HUD_DRILL_LOCKED("hud.hint.machine_max.drill.locked", ImmutableMap.of(
+            zh_cn, "当前无法编辑载具",
+            en_us, "Vehicle cannot be edited right now"
+    )),
+    HUD_DRILL_MATERIAL("hud.hint.machine_max.drill.material", ImmutableMap.of(
+            zh_cn, "此表面不可打孔",
+            en_us, "Cannot drill into this surface"
+    )),
+    HUD_DRILL_COORDINATES("hud.hint.machine_max.drill.coordinates", ImmutableMap.of(
+            zh_cn, "X: %1$s  Y: %2$s  Z: %3$s (m)",
+            en_us, "X: %1$s  Y: %2$s  Z: %3$s (m)"
+    )),
+    HUD_DRILL_READY("hud.hint.machine_max.drill.ready", ImmutableMap.of(
+            zh_cn, "[%1$s] 打孔",
+            en_us, "[%1$s] Drill hole"
+    )),
+    HUD_DRILL_TOO_CLOSE("hud.hint.machine_max.drill.too_close", ImmutableMap.of(
+            zh_cn, "离已有连接点太近",
+            en_us, "Too close to another connector"
     )),
     ITEM_CROWBAR("item.machine_max.crowbar", ImmutableMap.of(
             zh_cn, "撬棍",

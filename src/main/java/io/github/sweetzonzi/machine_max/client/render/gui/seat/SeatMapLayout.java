@@ -149,7 +149,7 @@ public final class SeatMapLayout {
         for (SubPart sub : subParts) parents.put(sub, sub);
 
         for (SubPart sub : subParts) {
-            for (AbstractConnector connector : sub.connectors.values()) {
+            for (AbstractConnector connector : sub.orderedConnectors()) {
                 if (!rigid(connector)) continue;
                 AbstractConnector other = connector.attachedConnector;
                 if (other == null || other.subPart == null) continue;

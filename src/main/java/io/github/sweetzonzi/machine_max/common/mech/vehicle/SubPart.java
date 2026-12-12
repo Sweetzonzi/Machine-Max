@@ -43,6 +43,10 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HydrodynamicAtt
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.SubPartAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.collision.CollisionHandler;
+import com.mojang.datafixers.util.Pair;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.connector.ConnectorAttr;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.SimpleConnector;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.CustomConnectorData;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
@@ -262,11 +266,87 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      */
     @Getter(AccessLevel.NONE)
     private final LinkedHashMap<String, AbstractSubsystem> subsystems = LinkedHashMap.newLinkedHashMap(1);
-    /**
-     * 连接点：迭代序 = 内容包声明序，构造期写定。
-     * <p>线上序号按迭代位置读写，见 {@link #connectorIndex(AbstractConnector)} / {@link #connectorAt(int)}。</p>
-     */
+    /** 预设点仅在构造期写入，迭代顺序为内容包声明序。 */
     public final LinkedHashMap<String, AbstractConnector> connectors = LinkedHashMap.newLinkedHashMap(1);
+    /** 只在主线程增删，按创建序发布不可变列表，物理子步持有的快照不受增删影响。 */
+    @Getter(AccessLevel.NONE)
+    private volatile List<SimpleConnector> customConnectors = List.of();
+
+    /** 按存档名称查找预设点或自定义孔。 */
+    @Nullable
+    public AbstractConnector getConnector(String key) {
+        var preset = connectors.get(key);
+        return preset != null ? preset : findCustomConnector(key);
+    }
+
+    /** 孔位数量有限，按名称查询直接扫描当前快照。 */
+    @Nullable
+    private SimpleConnector findCustomConnector(String key) {
+        for (var hole : customConnectors) {
+            if (hole.name.equals(key)) return hole;
+        }
+        return null;
+    }
+
+    /** 统一遍历顺序：预设点在前，空闲和已占用的动态孔在后。无孔时不分配合并视图。 */
+    public Iterable<AbstractConnector> orderedConnectors() {
+        var holes = customConnectors;
+        return holes.isEmpty() ? connectors.values() : com.google.common.collect.Iterables.concat(connectors.values(), holes);
+    }
+
+    /** 每个子零件最多允许打 32 个孔，已占用的孔也计入上限。 */
+    public boolean atDrillLimit() {
+        return customConnectors.size() >= 32;
+    }
+
+    /** 孔距要覆盖选取框，避免相邻孔难以独立选中；给 0.25 m 网格边界留出浮点换基误差。 */
+    public boolean hasDrillClearance(Vector3f local) {
+        for (var point : orderedConnectors()) {
+            if (!point.internal && point.offsetFromMassCenter.getTranslation().distance(local) < 0.25f - 1e-5f) return false;
+        }
+        return true;
+    }
+
+    /** 用表内实例确认孔的归属；同名预设点和已过期的选取框均不合格。 */
+    public boolean isCustomConnector(AbstractConnector connector) {
+        return findCustomConnector(connector.name) == connector;
+    }
+
+    /** 主线程按创建序导出，运行态无需再为连接点维护来源字段。 */
+    public List<CustomConnectorData> customConnectorData() {
+        return customConnectors.stream().map(CustomConnectorData::of).toList();
+    }
+
+    /** 主线程或离线构造阶段注册孔位；由调用方决定是否挂入物理世界。 */
+    public SimpleConnector addCustomConnector(CustomConnectorData data) {
+        String key = data.name();
+        var attr = new ConnectorAttr(key, data.definition(), null, "", Map.of(), Map.of(), false);
+        if (!attr.isSimpleConnector() || part.findConnector(key) != null) {
+            throw new IllegalArgumentException("无效或重复的自定义连接点：" + name + "/" + key);
+        }
+        var connector = new SimpleConnector(key, attr, this, data.offsetFromMassCenter().toTransform());
+        var index = Pair.of(name, key);
+        var next = new ArrayList<>(customConnectors);
+        next.add(connector);
+        part.allConnectors.put(index, connector);
+        part.externalConnectors.put(index, connector);
+        customConnectors = List.copyOf(next);
+        return connector;
+    }
+
+    /** 主线程只从动态表填平指定的空孔，不影响预设点序号。 */
+    public boolean fillCustomConnector(String key) {
+        var connector = findCustomConnector(key);
+        if (connector == null || connector.hasPart()) return false;
+        var index = Pair.of(name, key);
+        var next = new ArrayList<>(customConnectors);
+        next.remove(connector);
+        part.allConnectors.remove(index, connector);
+        part.externalConnectors.remove(index, connector);
+        customConnectors = List.copyOf(next);
+        connector.destroy();
+        return true;
+    }
     /** 子系统额外质量映射表（子系统名称 → 额外质量值 kg），由 ISubsystemHost.updateExtraMass() 管理 */
     private final ConcurrentHashMap<String, Float> extraMassMap = new ConcurrentHashMap<>();
     /**
@@ -412,14 +492,14 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
 
     /**
      * 连接点在本子零件声明序中的位置，供 {@code ConnectorSyncPayload} 编码序号。
-     * <p>与子系统同形：地址是 {@code (子零件 ID, 序号)}，容器是声明序 {@code LinkedHashMap}。</p>
+     * <p>与子系统同形：地址是 {@code (子零件 ID, 序号)}，顺序为预设声明序接动态创建序。</p>
      *
      * @param connector 连接点实例
      * @return 声明序位置（0 起）；不在本子零件内时返回 {@code -1}
      */
     public int connectorIndex(AbstractConnector connector) {
         int index = 0;
-        for (AbstractConnector candidate : connectors.values()) {
+        for (AbstractConnector candidate : orderedConnectors()) {
             if (candidate == connector) return index;
             index++;
         }
@@ -433,8 +513,13 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      * @return 该位置的连接点；不存在时为 {@code null}
      */
     @Nullable
-    public AbstractConnector connectorAt(int index) {
+    public AbstractConnector getConnector(int index) {
         if (index < 0) return null;
+        int offset = index - connectors.size();
+        if (offset >= 0) {
+            var holes = customConnectors;
+            return offset < holes.size() ? holes.get(offset) : null;
+        }
         int position = 0;
         for (AbstractConnector candidate : connectors.values()) {
             if (position++ == index) return candidate;
@@ -523,7 +608,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     public void attachToWorld() {
         super.attachToWorld();
         if (interactBoxes != null) interactBoxes.attachToWorld();
-        for (AbstractConnector connector : connectors.values()) {
+        for (AbstractConnector connector : orderedConnectors()) {
             if (!connector.internal || connector.hasPart()) connector.attachToWorld();
         }
     }
@@ -541,7 +626,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
 
     /** 物理线程：在整车任何刚体摘除前摘除本子零件的连接约束；保留连接关系。 */
     public void detachConnectorConstraints() {
-        for (AbstractConnector connector : connectors.values()) connector.detachFromWorld();
+        for (AbstractConnector connector : orderedConnectors()) connector.detachFromWorld();
     }
 
     @Override
@@ -581,7 +666,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         else super.destroyInBatch(cleanup);
         completedWheelSupport = false;
         wheelSupported = false;
-        if (cleanup == null) for (AbstractConnector connector : connectors.values()) connector.destroy();
+        if (cleanup == null) for (AbstractConnector connector : orderedConnectors()) connector.destroy();
         // 先退出所属部件的 local 总线，再清空容器；正常销毁与构造失败回收共用这一入口。
         for (AbstractSubsystem subsystem : ownSubsystems()) part.unsubscribe(subsystem);
         if (notifySubsystems) ownSubsystems().forEach(AbstractSubsystem::detachIfAttached);
@@ -643,7 +728,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     private static boolean hasAttachedConnectorTo(SubPart from, SubPart to) {
-        for (AbstractConnector connector : from.connectors.values()) {
+        for (AbstractConnector connector : from.orderedConnectors()) {
             AbstractConnector attached = connector.attachedConnector;
             if (attached != null && attached.subPart == to) {
                 return true;
@@ -682,7 +767,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      * </ul>
      */
     private void syncDerivedBodyPose() {
-        for (AbstractConnector connector : this.connectors.values()) connector.preTickAttachPose();
+        for (AbstractConnector connector : this.orderedConnectors()) connector.preTickAttachPose();
         if (interactBoxes != null) interactBoxes.updatePose();
     }
 
@@ -698,7 +783,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             }
         }
         super.postTick();
-        for (AbstractConnector connector : this.connectors.values()) connector.mcTick();
+        for (AbstractConnector connector : this.orderedConnectors()) connector.mcTick();
         collisionHandler.effectManager.tick();
     }
 
@@ -729,7 +814,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             }
         }
         if (!isActive()) return;
-        for (AbstractConnector connector : this.connectors.values()) connector.prePhysicsTick();
+        for (AbstractConnector connector : this.orderedConnectors()) connector.prePhysicsTick();
         this.body.getLinearVelocity(tmpWorldVel);
         // 仅在服务端且有速度时应用流体动力
         if (!level.isClientSide() && tmpWorldVel.lengthSquared() > 0.01f) {
@@ -902,7 +987,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                 completedWheelSupport = wheelSupportThisStep;
             }
         }
-        for (AbstractConnector connector : this.connectors.values()) connector.postPhysicsTick();
+        for (AbstractConnector connector : this.orderedConnectors()) connector.postPhysicsTick();
     }
 
     // ==================== BallisticsFramework 协议穿甲管线 ====================
@@ -1295,7 +1380,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         // 可调节参数
         final float DISTANCE_EXPONENT = 2.0f; // 距离指数：1=反比，2=平方反比
         final float MIN_DISTANCE = 0.1f; // 最小距离，防止除零和过大的权重
-        for (AbstractConnector connector : this.connectors.values()) {
+        for (AbstractConnector connector : this.orderedConnectors()) {
             if (!connector.hasPart() || connector.isInternal() || connector.attr.getImpactMultiplier() <= 0)
                 continue; // 仅有连接且可破坏的连接点参与分配
             Vector3f connectorPos = MMMath.relPointWorldPos(connector.offsetFromMassCenter.getTranslation(), this.body);
@@ -1372,7 +1457,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                 }
             }
             // 加固连接点
-            for (AbstractConnector connector : connectors.values()) {
+            for (AbstractConnector connector : orderedConnectors()) {
                 if (connectorsRepairAmount <= 0) break;
                 if (connector.getIntegrity() < connector.getBasicIntegrity()) {
                     float connectorRepairAmount = Math.min(connectorsRepairAmount, connector.getBasicIntegrity() - connector.getIntegrity());
@@ -1705,7 +1790,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         completedWheelSupport = false;
         wheelSupported = false;
         if (!level.isClientSide()) getSyncedData().set(WHEEL_SUPPORTED_ID, false);
-        for (AbstractConnector connector : connectors.values()) {
+        for (AbstractConnector connector : orderedConnectors()) {
             //TODO:随机锁定/解锁某个关节的自由度？
             if (connector.attr.getImpactMultiplier() > 0) {
 

@@ -327,7 +327,7 @@ public final class RewardBannerOverlay {
         if (subPartId < 0 || level == null || !(ObjectManager.getDestroyableObject(level, subPartId) instanceof SubPart subPart)) {
             return "";
         }
-        var connector = subPart.connectorAt(connectorIndex);
+        var connector = subPart.getConnector(connectorIndex);
         return connector != null && Language.getInstance().has(connector.getName())
                 ? Component.translatable(connector.getName()).getString() : partName(subPartId);
     }

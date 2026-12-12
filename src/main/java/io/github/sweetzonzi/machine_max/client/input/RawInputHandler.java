@@ -7,6 +7,7 @@ import io.github.sweetzonzi.machine_max.client.render.renderer.VehicleInspectorR
 import io.github.sweetzonzi.machine_max.common.mech.control.BindingAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlBinding;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
+import io.github.sweetzonzi.machine_max.common.item.prop.DrillItem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleAssemblyHelper;
@@ -259,7 +260,7 @@ public class RawInputHandler {
     public static void handleMouseInputs(ClientTickEvent.Pre event) {
         if (client == null) client = Minecraft.getInstance();
         if (client.player == null) return;
-        freeCam = KeyBinding.generalFreeCamKey.isDown();
+        freeCam = KeyBinding.generalFreeCamKey.isDown() && !drillConsumes(KeyBinding.generalFreeCamKey);
     }
 
     @SubscribeEvent
@@ -271,6 +272,20 @@ public class RawInputHandler {
             event.setCanceled(true);
             return;
         }
+    }
+
+    /** 只在徒步、无界面且主手持电钻时接管组装按键。 */
+    private static DrillItem activeDrill() {
+        var mc = Minecraft.getInstance();
+        return mc.screen == null && mc.player != null && !mc.player.isPassenger()
+                && mc.player.getMainHandItem().getItem() instanceof DrillItem drill
+                && SeatSubsystem.canUseItems(mc.player) ? drill : null;
+    }
+
+    /** 仅屏蔽和钻孔实际键位重叠的镜头操作，保留玩家改绑后的独立按键。 */
+    private static boolean drillConsumes(KeyMapping key) {
+        return activeDrill() != null && (key.getKey().equals(KeyBinding.assemblyCycleConnectorKey.getKey())
+                || key.getKey().equals(KeyBinding.assemblyCycleVariantKey.getKey()));
     }
 
     private static boolean canUseAssemblyInput() {
@@ -473,20 +488,26 @@ public class RawInputHandler {
             //切换部件连接点
             KeyHooks.EVENT(KeyBinding.assemblyCycleConnectorKey) //C
                     .OnKeyDown(() -> {
-                        if (canUseAssemblyInput()) VehicleAssemblyClientHelper.getInstance().cycleConnectors();
+                        var drill = activeDrill();
+                        if (drill != null) drill.setClientSnap(drill.clientSnap().nextStep());
+                        else if (canUseAssemblyInput()) VehicleAssemblyClientHelper.getInstance().cycleConnectors();
                     });
 
             //切换部件变体类型
             KeyHooks.EVENT(KeyBinding.assemblyCycleVariantKey)
                     .OnKeyDown(() -> {
-                        if (canUseAssemblyInput()) VehicleAssemblyClientHelper.getInstance().cycleVariants();
+                        var drill = activeDrill();
+                        if (drill != null) drill.setClientSnap(drill.clientSnap().nextMode());
+                        else if (canUseAssemblyInput()) VehicleAssemblyClientHelper.getInstance().cycleVariants();
                     });
 
             /*
               摄像机控制
              */
             KeyHooks.EVENT(KeyBinding.generalCycleCameraKey)
-                    .OnKeyDown(() -> CameraController.switchCamera(1));
+                    .OnKeyDown(() -> {
+                        if (!drillConsumes(KeyBinding.generalCycleCameraKey)) CameraController.switchCamera(1);
+                    });
 
             //换座：只按换座键切到下一个可用座位；按住换座键时按 1–9 直选该编号的座位
             SeatSwitchClient.tickChord();

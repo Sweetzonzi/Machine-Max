@@ -2,14 +2,10 @@ package io.github.sweetzonzi.machine_max.common.item.prop;
 
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 
-import cn.solarmoon.spark_core.animation.IAnimatable;
-import cn.solarmoon.spark_core.animation.ItemAnimatable;
-import cn.solarmoon.spark_core.animation.model.ModelIndex;
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.common.attachment.LivingEntityEyesightAttachment;
-import io.github.sweetzonzi.machine_max.common.item.ICustomModelItem;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -23,19 +19,16 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
-import org.joml.Vector3f;
 
 import java.util.Iterator;
 
-public class SprayCanItem extends Item implements ICustomModelItem {
+public class SprayCanItem extends CanModelItem {
     public SprayCanItem() {
-        super(new Properties());
+        super(new Properties(), "spray_can");
     }
 
     @Override
@@ -76,41 +69,5 @@ public class SprayCanItem extends Item implements ICustomModelItem {
                 player.displayClientMessage(MMLanguageRegistry.TOOLTIP_SPRAY_CAN_INTERACT.translated().append(part.name), true);
             } else player.displayClientMessage(Component.empty(), true);
         }
-    }
-
-    public IAnimatable<?> createItemAnimatable(ItemStack itemStack, Level level, ItemDisplayContext context) {
-        var animatable = new ItemAnimatable(itemStack, level);
-        animatable.getModelController().setModel(
-                new ModelIndex("item", ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "spray_can")));
-        animatable.getModelController().setTextureLocation(
-                ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "textures/item/spray_can.png"));
-        cacheAnimatable(itemStack, context, animatable);
-        return animatable;
-    }
-
-    @Override
-    public Vector3f getRenderOffset(ItemStack itemStack, Level level, ItemDisplayContext displayContext) {
-        if (displayContext.firstPerson())
-            return new Vector3f(0, 0, 0);
-        else return new Vector3f(0.05f, -0.1f, 0);
-    }
-
-    @Override
-    public Vector3f getRenderRotation(ItemStack itemStack, Level level, ItemDisplayContext displayContext) {
-        if (displayContext.firstPerson()
-                || displayContext == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
-                || displayContext == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND)
-            return ICustomModelItem.super.getRenderRotation(itemStack, level, displayContext);
-        return new Vector3f(25, 30, 0).mul((float) (Math.PI / 180));
-    }
-
-    @Override
-    public Vector3f getRenderScale(ItemStack itemStack, Level level, ItemDisplayContext displayContext) {
-        if (displayContext == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
-                || displayContext == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND
-                || displayContext == ItemDisplayContext.GROUND
-                || displayContext == ItemDisplayContext.FIXED)
-            return new Vector3f(0.5f, 0.5f, 0.5f);
-        return ICustomModelItem.super.getRenderScale(itemStack, level, displayContext);
     }
 }

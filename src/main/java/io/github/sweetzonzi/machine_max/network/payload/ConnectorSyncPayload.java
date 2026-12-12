@@ -64,7 +64,7 @@ public record ConnectorSyncPayload(
     public static void handler(final ConnectorSyncPayload payload, final IPayloadContext context) {
         DestroyableObject object = ObjectManager.getDestroyableObject(context.player().level(), payload.id());
         if (object instanceof SubPart subPart) {
-            AbstractConnector connector = subPart.connectorAt(payload.connectorIndex());
+            AbstractConnector connector = subPart.getConnector(payload.connectorIndex());
             // 目标缺失时整包丢弃：序号对不上说明两端结构定义已经不一致，回退不到别的连接点
             if (connector == null) {
                 MachineMax.LOGGER.warn("丢弃连接点同步包：SubPart(id={}) 上没有序号为 {} 的连接点",

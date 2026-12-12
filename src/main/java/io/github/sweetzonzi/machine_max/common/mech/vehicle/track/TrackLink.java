@@ -1354,7 +1354,7 @@ public class TrackLink {
     /** 主动轮在车体上的对偶：本履带成员之外的第一个连接对象。 */
     @Nullable
     private SubPart findChassis(SubPart sp) {
-        for (AbstractConnector connector : sp.connectors.values()) {
+        for (AbstractConnector connector : sp.orderedConnectors()) {
             AbstractConnector attached = connector.attachedConnector;
             if (attached == null || attached.subPart == null) continue;
             SubPart other = attached.subPart;

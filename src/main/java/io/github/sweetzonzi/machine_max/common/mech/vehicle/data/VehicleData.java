@@ -459,6 +459,7 @@ public class VehicleData {
                                 new Vector3f(),
                                 new Vector3f()
                         ),
+                        sub.customConnectors,
                         sub.getConnectorData(),
                         sub.getSubsystemData()
                 ));
@@ -616,7 +617,7 @@ public class VehicleData {
         Map<String, SubPartData> worn = LinkedHashMap.newLinkedHashMap(source.size());
         for (Map.Entry<String, SubPartData> entry : source.entrySet()) {
             SubPartData sub = entry.getValue();
-            worn.put(entry.getKey(), new SubPartData(sub.id, durability, sub.posRotVelVel,
+            worn.put(entry.getKey(), new SubPartData(sub.id, durability, sub.posRotVelVel, sub.customConnectors,
                     withRatio(sub.connectorData, AbstractConnector.TAG_INTEGRITY_RATIO, durability),
                     withRatio(sub.subsystemData, AbstractSubsystem.TAG_DURABILITY_RATIO, durability)));
         }

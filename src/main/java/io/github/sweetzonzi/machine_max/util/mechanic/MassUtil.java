@@ -19,7 +19,7 @@ public class MassUtil {
 
     public static float getEquivalentMass(SubPart subPart) {
         float partMass = subPart.body.getMass();
-        for (AbstractConnector connector : subPart.connectors.values()) {
+        for (AbstractConnector connector : subPart.orderedConnectors()) {
             if (connector.hasPart())
                 partMass += (0.3f * connector.attachedConnector.subPart.body.getMass());
         }

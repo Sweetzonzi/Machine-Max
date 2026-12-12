@@ -46,7 +46,9 @@ public class MMPayloadRegistry {
         // 4.0.0 新增 TrackCloseRequestPayload：履带闭合是一次请求，携带载具 UUID、型号 id 与按铺设顺序
         // 排列的成员表（主动轮在首位）。
         // 7.0.0 将载具放置请求位置改为稳定的世界接地锚点。
-        final PayloadRegistrar input = event.registrar("input:7.0.0");
+        final PayloadRegistrar input = event.registrar("input:9.0.0");
+        input.playToServer(MountEditRequest.TYPE, MountEditRequest.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(MountEditRequest::handle));
         // TrackLinkData#STREAM_CODEC 依次编码 clockwise 绕向、track_type 型号 id 与 link_count 节数，
         // VehicleData 的同步和蓝图载荷使用同一格式。
         // sync 与 misc 的版本共同约束两端线格式，防止参数错位。
@@ -107,7 +109,9 @@ public class MMPayloadRegistry {
         // 27.0.0：载具数据增加分裂残件标记（VehicleData.splitFragment）。
         // 28.0.0：爆炸火光参数增加近场半径（ExplosionLightParams.near_radius，起爆包 +4 字节）：
         //         `1/d²` 的奇点截断随殉爆规模放大，近场过曝范围因此与火球同尺度。
-        final PayloadRegistrar sync = event.registrar("sync:28.0.0");
+        final PayloadRegistrar sync = event.registrar("sync:29.0.0");
+        sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(MountEditPayload::handle));
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
         // 5.0.0：增加独立的子系统及履带命中奖励类型。
         final PayloadRegistrar research = event.registrar("research:5.0.0");

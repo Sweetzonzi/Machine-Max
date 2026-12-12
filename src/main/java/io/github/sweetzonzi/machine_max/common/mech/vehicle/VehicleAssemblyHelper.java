@@ -133,7 +133,7 @@ public class VehicleAssemblyHelper {
     public static boolean partConnectorMatches(
             ConnectorAttr attr, AbstractConnector target, RegularPartType type, String variant) {
         if (!(target instanceof SimpleConnector || attr.isSimpleConnector())) return false;
-        return target.conditionCheck(type, variant) && attr.conditionCheck(type, variant);
+        return target.conditionCheck(type, variant) && attr.conditionCheck(target.subPart.part.type, target.subPart.part.variantName);
     }
 
     /** 循环安装角（+/- 90°），归一化到 [0,360)。 */

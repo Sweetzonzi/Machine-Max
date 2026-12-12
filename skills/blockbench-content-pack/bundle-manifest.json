@@ -21,8 +21,8 @@
       },
       {
         "path": "references/schemas/base/material_attr.schema.json",
-        "bytes": 10499,
-        "sha256": "5d38afbf8a85e14827db5b4b342eb2c59c815960567eafc7016b09ecce5447c3"
+        "bytes": 10928,
+        "sha256": "44601c9169e446503260be0fb8e8a203ecc1d237fe76e69be4e152060be01157"
       },
       {
         "path": "references/schemas/base/material_fmod_sound.schema.json",
@@ -91,8 +91,8 @@
       },
       {
         "path": "references/schemas/part/subpart/hit_box/hit_box_attr.schema.json",
-        "bytes": 14446,
-        "sha256": "fed0ba19f88d5c96c5c3d4060e3667ed8ff3312c3ef8dc03e20f921b1df2aa5b"
+        "bytes": 14919,
+        "sha256": "f0d49638e967c01f6af50430aac7b1f0aeed36523076258e3bf31c17b49705be"
       },
       {
         "path": "references/schemas/part/subpart/hit_box/modifier/condition/condition.schema.json",
