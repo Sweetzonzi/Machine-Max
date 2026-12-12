@@ -1,0 +1,17 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:car_controller", //轮式车控, 按 MUTE-7 车体的尺寸标定
+  "sounds": {
+    "fmod": {
+      "bank": "machine_max:basic_vehicle_sounds",
+      "handbrake": "event:/Default_Vehicles/Cabin_Movements/lever_pull"
+    }
+  },
+  "basic_durability": 150, //(可选, 默认20.0)子系统基础耐久度, 降至0时会瘫痪
+  "min_steering_radius": 2.0, //最小转弯半径 (m): 轮系几何极限约 1.31 格(轴距 1.19 格、四轮各 ±45° 行程), 取 2.0 时内侧前轮 24.9°、外侧 12.3°, 关节留有余量
+  "lateral_acceleration": 20, //最大侧向加速度 (m/s²): 与上面的半径配成一对, 满舵时的侧向加速度需求按这一档封顶(8 m/s 时对应 3.2 格半径), 高速段不会把轮子逼到轮胎给不出的量级
+  "max_drift_angular_velocity": 2.0, //最大漂移角速度 (rad/s), 控制漂移时车身旋转的快慢
+  "manual_gear_shift": false, //(可选, 默认false)是否启用手动换挡
+  "auto_hand_brake": true, //(可选, 默认false)是否自动拉手刹 (停车时自动制动)
+  "drift_assist": true //(可选, 默认false)是否启用漂移辅助, 帮助更容易维持漂移姿态
+}

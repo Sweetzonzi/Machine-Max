@@ -165,7 +165,7 @@
           },
           "subsystem.machine_max.car_controller": {
             "type": "machine_max:car_controller",
-            "definition": "machine_max:default_car_controller",
+            "definition": "mute_steel:mute_7_car_controller",
             "control_outputs": {
               "car_control": [
                 "subsystem.machine_max.engine",
