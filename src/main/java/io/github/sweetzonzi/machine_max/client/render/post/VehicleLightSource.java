@@ -16,12 +16,15 @@ import java.awt.Color;
 /**
  * 载具灯光来源：把已激活的载具灯提交为屏幕空间表面光。
  *
- * <p>{@code point} 的表面光按 {@code range} 提交。{@code beam} 的表面锥光需要方向与内外角数组，
- * 留到 P5；在 P5 之前，本来源为它提交一个半径 {@link #BEAM_LAMP_RADIUS_M} 的灯头球，只承担
- * 灯头光晕与星芒（表面项因此限制在灯头附近），锥形几何仍由
- * {@link io.github.sweetzonzi.machine_max.client.render.renderer.LightSourceRenderer} 承担空气中
- * 可见光形。{@code point} 的光晕同样由本来源的 {@link ScreenSpaceLight#setGlow} 空气散射项绘制，
- * 因此按逐像素深度截断。</p>
+ * <p>{@code point} 的表面光按 {@code range} 作径向照射半径提交为球光；{@code beam} 提交为锥光：
+ * 影响半径同样取 {@code range}（轴向长度，也即锥尖到远端圆环的距离），照射方向取定位器局部
+ * {@code -Z}，内锥角固定为外锥角的 {@link #INNER_CONE_RATIO}。锥光被同半径球截断，所以轴向末端与
+ * 径向边界都是有限支撑，不需要额外的长度窗。空气中的可见光形仍由
+ * {@link io.github.sweetzonzi.machine_max.client.render.renderer.LightSourceRenderer} 承担，两者
+ * 共用 {@link VehicleLightSampling} 的同一个位姿与同一条轴线。</p>
+ *
+ * <p>光晕由 {@link ScreenSpaceLight#setGlow} 的空气散射项绘制，按逐像素深度截断；星芒按光源级
+ * 遮挡门禁。两者都与形状无关：锥光只改变表面项的角窗。</p>
  *
  * <p>门禁、定位器存在性与位姿采样统一走 {@link VehicleLightSampling}，与锥形几何看到同一个位姿。
  * 采集只读共享集合，失效清理仍由 {@code LightSourceRenderer#tick} 负责。优先级取
@@ -37,16 +40,22 @@ public final class VehicleLightSource implements ScreenSpaceLightSource {
      */
     private static final float SOURCE_DEPTH_TOLERANCE_M = 0.25f;
     /**
-     * P5 之前 {@code beam} 的灯头球半径（m）。
+     * 内锥角与外锥角的比例：角窗在这两个角之间从 1 收到 0。
      *
-     * <p>只用于让大灯在锥形表面光落地前也有灯头光晕与星芒；它不是光束的照射半径，锥形几何的
-     * 轴向长度仍取内容字段 {@code range}。P5 接入锥光后改为 {@link ScreenSpaceLight#setSpot}，
-     * 这个球不再提交。</p>
+     * <p>取 0.8 与内容侧对 {@code beam_angle} 的口径一致（外锥角由 {@code beam_angle} 给出），
+     * 于是柔和收尾整段落在空气中的光柱内部，画面上的锥面边界与光柱边界重合。</p>
      */
-    private static final float BEAM_LAMP_RADIUS_M = 1.0f;
+    private static final float INNER_CONE_RATIO = 0.8f;
+
+    /**
+     * 外锥角的下限（度，完整锥角）：{@code beam_angle} 取 0 时内外两个余弦相等，
+     * {@code smoothstep} 的两端重合会退化出未定义行为。
+     */
+    private static final float MIN_BEAM_ANGLE_DEG = 1.0f;
 
     private final ScreenSpaceLight light = new ScreenSpaceLight();
     private final Vector3f viewPos = new Vector3f();
+    private final Vector3f viewAxis = new Vector3f();
     private final Vector3f color = new Vector3f();
 
     @Override
@@ -60,7 +69,7 @@ public final class VehicleLightSource implements ScreenSpaceLightSource {
     }
 
     /**
-     * 提交本帧全部可见的 {@code point} 车灯。
+     * 提交本帧全部可见的车灯：{@code point} 按球光、{@code beam} 按锥光。
      *
      * @param frame 本次主视图的只读上下文
      * @param out   本帧的光源表
@@ -77,9 +86,6 @@ public final class VehicleLightSource implements ScreenSpaceLightSource {
             if (!VehicleLightSampling.isRenderable(subsystem, level)) continue;
             LightingSubsystemStaticAttr attr = subsystem.attr.getStaticAttribute();
             if (attr.getRange() <= 0f || attr.getIntensity() <= 0f) continue;
-            boolean beam = attr.getLightType() == LightingSubsystemStaticAttr.LightType.BEAM;
-            // P5 之前 beam 的灯头球只服务光晕与星芒；两者都关掉时不再提交，避免多出一小块灯头地面光。
-            if (beam && attr.getGlow() <= 0f && attr.getGlare() <= 0f) continue;
             if (!VehicleLightSampling.resolveViewPosition(
                     subsystem, frame.partialTick(), camera, frame.modelViewMatrix(), viewPos)) {
                 continue;
@@ -87,10 +93,22 @@ public final class VehicleLightSource implements ScreenSpaceLightSource {
 
             Color rgb = attr.getColor();
             color.set(rgb.getRed() / 255f, rgb.getGreen() / 255f, rgb.getBlue() / 255f);
-
-            float radius = beam ? BEAM_LAMP_RADIUS_M : attr.getRange();
-            light.setPoint(viewPos, radius, color, attr.getIntensity() * category,
-                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, SOURCE_DEPTH_TOLERANCE_M);
+            float intensity = attr.getIntensity() * category;
+            if (attr.getLightType() == LightingSubsystemStaticAttr.LightType.BEAM) {
+                if (!VehicleLightSampling.resolveViewAxis(
+                        subsystem, frame.partialTick(), frame.modelViewMatrix(), viewAxis)) {
+                    continue;
+                }
+                float outerHalfAngle = (float) Math.toRadians(
+                        Math.max(attr.getBeamAngle(), MIN_BEAM_ANGLE_DEG) * 0.5f);
+                float cosOuter = (float) Math.cos(outerHalfAngle);
+                float cosInner = (float) Math.cos(outerHalfAngle * INNER_CONE_RATIO);
+                light.setSpot(viewPos, attr.getRange(), color, intensity, viewAxis, cosInner, cosOuter,
+                        ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, SOURCE_DEPTH_TOLERANCE_M);
+            } else {
+                light.setPoint(viewPos, attr.getRange(), color, intensity,
+                        ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, SOURCE_DEPTH_TOLERANCE_M);
+            }
             // 近场半径按内容走：灯头自身占据的那一段按 I/r² 取平，灯罩周围的引擎盖、侧板因此不会被
             // 自己的灯按 I/d² 打成亮面。它同时是该盏灯在 S3 光心一端的排除长度。
             light.setNearRadius(attr.getNearRadius());

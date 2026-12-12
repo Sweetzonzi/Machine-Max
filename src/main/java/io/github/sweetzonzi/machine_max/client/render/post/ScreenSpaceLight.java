@@ -28,7 +28,12 @@ import javax.annotation.Nullable;
  */
 public final class ScreenSpaceLight {
 
-    /** 形状：P1 的 GPU 编码只接入球光，锥光在 P5 接入 */
+    /**
+     * 形状：球光按到光心的距离求辐照度；锥光再乘一个由照射方向与内外半角决定的角度窗。
+     *
+     * <p>两种形状都由 {@link ScreenSpaceLightBuffer} 按各自的编码打包上 GPU，着色器只按形状位分支；
+     * 角窗只乘表面项，光晕与星芒是光源自身的成像与散射，不随照射方向变窄（设计文档 §9.2）。</p>
+     */
     public enum Shape {
         POINT,
         SPOT

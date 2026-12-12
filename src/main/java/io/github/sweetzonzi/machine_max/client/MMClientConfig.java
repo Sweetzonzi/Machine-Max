@@ -215,8 +215,8 @@ public class MMClientConfig {
                         + "Eligible surfaces trace the complete path toward the light. Shadows fade out smoothly\n"
                         + "over the last 25% of this range; surfaces at or beyond the limit skip shadow queries.\n"
                         + "0 disables surface shadows without disabling lighting, glow or glare.\n"
-                        + "Range: 0.0 ~ 64.0. Default: 8.0; use 16.0 for a larger shadowed region.")
-                .defineInRange("screen_space_light_shadow_range", 8.0, 0.0, 64.0);
+                        + "Range: 0.0 ~ 64.0. Default: 16.0.")
+                .defineInRange("screen_space_light_shadow_range", 16.0, 0.0, 64.0);
 
         SCREEN_SPACE_LIGHT_TIMING = builder
                 .comment("Diagnostic timing sweep for the screen-space lighting pass. While enabled it cycles the\n"

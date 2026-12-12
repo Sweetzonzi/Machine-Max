@@ -25,9 +25,10 @@ import java.util.List;
  * <p>集中管理所有 PostChain 后处理效果的生命周期：
  * 进入世界时懒加载，窗口 resize 时自动适配，退出世界时释放 GPU 资源。</p>
  *
- * <p>同帧内的实际次序：{@code AFTER_LEVEL} 取折射链的世界深度快照 → 绘制锥形光柱 →
- * <b>屏幕空间光照</b>（内部先取自己的世界深度快照，再提交 pass）→ {@code RenderLevelLastEvent}
- * 提交 <b>折射 → 过载黑视 → 失色</b>。
+ * <p>同帧内的实际次序：{@code AFTER_LEVEL} 取折射链的世界深度快照 → <b>屏幕空间光照</b>
+ * （内部先取自己的世界深度快照，再提交 pass）→ {@code RenderLevelLastEvent} 提交
+ * <b>折射 → 过载黑视 → 失色</b>。锥形光柱（{@link LightSourceRenderer#renderVolumeLights}）
+ * 原本排在光照之前、只写颜色，当前为锥光表面项的验收而关停。
  * 前三个都需要世界深度，因此都从各自的快照采样、都不读 {@code minecraft:main:depth}；
  * 次序见 {@link #onRenderLevelStage} 的说明。</p>
  */
@@ -40,7 +41,7 @@ public class PostProcessingManager {
     private final OverloadVisionEffect overloadVision = new OverloadVisionEffect();
     private final CrtMonitorEffect crtMonitor = new CrtMonitorEffect();
     private final BlastDistortionEffect blastDistortion = new BlastDistortionEffect();
-    // private boolean lightCaptureHeld; // 开发诊断按键的按下沿状态。
+    private boolean lightCaptureHeld; // 开发诊断按键的按下沿状态。
     /**
      * 通用屏幕空间光照；来源列表在构造期固定，优先级与容量规则见各来源自己的声明。
      *
@@ -98,8 +99,10 @@ public class PostProcessingManager {
         if (mc.level == null) return;
         // 1) 折射链的世界深度快照
         INSTANCE.blastDistortion.captureWorldDepth(ExplosionManager.get(mc.level).visuals());
-        // 2) 锥形光柱：只写颜色，必须在光照 pass 之前进入主目标；此时深度仍完整
-        LightSourceRenderer.renderVolumeLights(event);
+        // 2) 锥形光柱：只写颜色，必须在光照 pass 之前进入主目标；此时深度仍完整。
+        // 当前关停：锥光表面项（P5）验收要单独看地面光斑与车体亮度，三角光柱会整片盖住它们。
+        // 恢复时取消下面一行的注释即可；LightSourceRenderer 的 tick 清理与共享采样不受影响。
+        // LightSourceRenderer.renderVolumeLights(event);
         // 3) 屏幕空间光照：内部先取自己的深度快照，再提交光照 pass
         INSTANCE.screenSpaceLight.render(
                 event.getModelViewMatrix(),
@@ -119,8 +122,7 @@ public class PostProcessingManager {
     @SubscribeEvent
     private static void onClientTick(ClientTickEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
-        // 开发诊断：与KeyBinding中的F6定义、注册及下方辅助方法一起启用。
-        // onLightCaptureTick(mc);
+        onLightCaptureTick(mc);
         ImpactLightSource.INSTANCE.advance(mc.level);
         if (mc.level == null) {
             INSTANCE.disposeAll();
@@ -129,15 +131,15 @@ public class PostProcessingManager {
         }
     }
 
-    // private static void onLightCaptureTick(Minecraft mc) {
-    //     boolean down = KeyBinding.lightCaptureKey.isDown();
-    //     boolean clicked = false;
-    //     while (KeyBinding.lightCaptureKey.consumeClick()) clicked = true;
-    //     if (clicked && !INSTANCE.lightCaptureHeld && mc.level != null && mc.screen == null) {
-    //         INSTANCE.screenSpaceLight.requestCapture();
-    //     }
-    //     INSTANCE.lightCaptureHeld = down;
-    // }
+    private static void onLightCaptureTick(Minecraft mc) {
+        boolean down = KeyBinding.lightCaptureKey.isDown();
+        boolean clicked = false;
+        while (KeyBinding.lightCaptureKey.consumeClick()) clicked = true;
+        if (clicked && !INSTANCE.lightCaptureHeld && mc.level != null && mc.screen == null) {
+            INSTANCE.screenSpaceLight.requestCapture();
+        }
+        INSTANCE.lightCaptureHeld = down;
+    }
 
     // ========== 对外开关 ==========
 

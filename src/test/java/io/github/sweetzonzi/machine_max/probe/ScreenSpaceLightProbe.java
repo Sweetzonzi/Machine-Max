@@ -90,6 +90,7 @@ class ScreenSpaceLightProbe {
             glUseProgram(0); glDeleteProgram(captureMain);
             String functions = source.substring(0, source.indexOf("void main()"));
             verifiesSoftAverage(functions);
+            verifiesProgressiveCoverage(functions);
             verifiesDetailDepthModel(functions, captureSource);
             verifiesHierarchy(functions, captureSource);
             verifiesShadowRange(functions);
@@ -255,9 +256,19 @@ class ScreenSpaceLightProbe {
                 Arrays.fill(depth, b / 30 - a);
                 float clear = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false)[0];
                 assertEquals(1, clear, 1e-6, "场景在射线后方应放光");
-                depth[42] = depth[128 + 42] = b / 10 - a;
+                // 从车后看，灯与墙的投影靠近；相同的前景深度在横向照射时不能直接剔除。
+                Arrays.fill(depth, b / 7.2f - a);
+                float behindLight = renderTraceDepth(average, 128, 2, 16, 9.5f, 8, 1, a, b, depth, false)[0];
+                assertEquals(1, behindLight, 1e-6, "车顶位于头灯背向墙面的一侧，不应遮挡墙面光斑");
+                float sideWall = renderTraceDepth(average, 128, 2, 16, 9.5f, 128, 1, a, b, depth, false)[0];
+                assertEquals(0, sideWall, 1e-6, "侧视遮挡面的相机深度即使小于两个端点也仍可挡光");
+                Arrays.fill(depth, b / 11f - a);
+                float insideSegment = renderTraceDepth(average, 128, 2, 16, 9.5f, 8, 1, a, b, depth, false)[0];
+                assertEquals(0, insideSegment, 1e-6, "位于头灯与接收点之间的表面仍应遮挡");
+                Arrays.fill(depth, b / 30 - a);
+                setCoveredSamples(depth, 128, a, b, 1);
                 float single = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false)[0];
-                assertEquals(1 - 1f / 32, single, 2e-5, "一个充分遮挡的采样只贡献1/32，不能整条硬遮挡");
+                assertEquals(1 - 1f / 32, single, 2e-5, "单个孤立遮挡仍只按32点平均贡献，渐进覆盖不得产生碎影");
                 Arrays.fill(depth, b / 10 - a);
                 float blocked = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false)[0];
                 assertEquals(0, blocked, 1e-6, "连续前景覆盖应能完全抑制表面光");
@@ -266,11 +277,37 @@ class ScreenSpaceLightProbe {
                 float insideRadius = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false, 10_000, 1000f)[0];
                 assertEquals(1, insideRadius, 0, "r ≥ d 时整段落在光源自身球内，直接放光、不读深度");
                 float offscreen = renderTraceDepth(average, 128, 2, 20, 20, 512, 1, a, b, depth, false)[0];
-                assertTrue(offscreen > .5 && offscreen < 1, "越界样本按放光计，不能钳在边缘或缩小分母");
+                assertTrue(offscreen > 0 && offscreen < 1, "视口外未知路径仍保留放光贡献");
                 float near = renderTraceDepth(average, 128, 2, 20, .01f, 128, 1, a, b, depth, false)[0];
                 assertEquals(1, near, 1e-6, "近裁面内光源缺少可用投影，应放光");
             }
         } finally { glUseProgram(0); glDeleteProgram(average); }
+    }
+
+    private static void setCoveredSamples(float[] depth, int width, float depthA, float depthB, int count) {
+        for (int i = 8; i < 8 + count; i++) {
+            float t = .06f + .94f * (i + .5f) / 32f;
+            int x = (int) Math.floor(.5f + (width / 2f - .5f) * t);
+            depth[x] = depth[width + x] = depthB / 10f - depthA;
+        }
+    }
+
+    private static void verifiesProgressiveCoverage(String functions) {
+        int coverage = program(functions + """
+                uniform float ProbeCoverage;
+                void main() { fragColor = vec4(progressiveCoverageVisibility(ProbeCoverage), 0.0, 0.0, 1.0); }
+                """);
+        try {
+            for (float count : new float[]{0, 1, 2, 3, 4, 6}) {
+                glUseProgram(coverage);
+                glUniform1f(glGetUniformLocation(coverage, "ProbeCoverage"), count);
+                float[] result = renderTraceDepth(coverage, 128, 2, 20, 20, 128, 1,
+                        -1, -.05f, new float[128 * 2], false);
+                float expected = count <= 2 ? 1 : count == 3 ? .84375f : count == 4 ? .5f : 0;
+                assertEquals(expected, result[0], 1e-6, "覆盖量须从孤立样本平滑过渡到全遮挡 count=" + count);
+            }
+            System.out.println("PASS: progressive coverage curve keeps sparse blockers soft and converges to full shadow");
+        } finally { glUseProgram(0); glDeleteProgram(coverage); }
     }
 
     private static void verifiesDetailDepthModel(String functions, String captureSource) {
@@ -683,12 +720,15 @@ class ScreenSpaceLightProbe {
         glUniform1f(glGetUniformLocation(program, "NormalWeight"), .5f);
         glUniform1f(glGetUniformLocation(program, "ShadowRange"), 8);
         // 屏幕量与包围/光晕常量在光源表里算好；基准按"光心在画面中心、臂长 2% 屏高"填一组可观测量。
-        float[] view = new float[128], radiance = new float[128], screen = new float[128], aux = new float[128];
+        // 每槽 24 个 float：视图 8（含球光的缺省方向与形状位）、颜色与屏幕量各 4、辅助 6（含两个余弦）。
+        float[] view = new float[16 * 8], radiance = new float[16 * 4], screen = new float[16 * 4], aux = new float[16 * 6];
         for (int i = 0; i < 16; i++) {
-            view[i * 4] = -5 + i * .25f; view[i * 4 + 1] = .2f * (i % 3); view[i * 4 + 2] = -5; view[i * 4 + 3] = 32;
+            view[i * 8] = -5 + i * .25f; view[i * 8 + 1] = .2f * (i % 3); view[i * 8 + 2] = -5; view[i * 8 + 3] = 32;
+            view[i * 8 + 4] = 0; view[i * 8 + 5] = 0; view[i * 8 + 6] = -1; view[i * 8 + 7] = 0;
             radiance[i * 4] = 1; radiance[i * 4 + 1] = 1; radiance[i * 4 + 2] = 1; radiance[i * 4 + 3] = 90;
             screen[i * 4] = w * .5f; screen[i * 4 + 1] = h * .5f; screen[i * 4 + 2] = h * .02f; screen[i * 4 + 3] = .1f;
-            aux[i * 4] = 32 * 32; aux[i * 4 + 1] = .5f;
+            aux[i * 6] = 32 * 32; aux[i * 6 + 1] = .5f;
+            aux[i * 6 + 4] = -1; aux[i * 6 + 5] = 1;
         }
         glUniform1fv(glGetUniformLocation(program, "LightView"), view);
         glUniform1fv(glGetUniformLocation(program, "LightColor"), radiance);

@@ -27,16 +27,25 @@ public final class ScreenSpaceLightDiagnostics {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path PROGRAMS = Path.of("src/main/resources/assets/machine_max/shaders/program");
     /**
-     * 光照数组契约随截取格式版本变化：格式 2 起是 5 个打包数组（屏幕量与包围/光晕常量都在 CPU 侧
-     * 派生好了），格式 1 及更早是 7 个逐量数组。回放按版本取对应的名字与长度，旧截取因此仍可重放。
+     * 光照数组契约随截取格式版本变化：格式 3 起是 5 个打包数组、每槽 24 个 float（锥光的照射方向与
+     * 形状位进 {@code LightView}、内外角余弦进 {@code LightAux}），格式 2 同样是 5 个打包数组但每槽
+     * 18 个 float，格式 1 及更早是 7 个逐量数组。回放按版本取对应的名字、长度与槽内步长，旧截取
+     * 因此仍可重放。
      */
     private static final String[] ARRAY_NAMES_V1 = {"LightView", "LightColor", "LightTol", "LightOcclusion", "LightNearRadius", "LightGlow", "LightGlare"};
     private static final int[] ARRAY_LENGTHS_V1 = {128, 128, 32, 32, 32, 64, 32};
     private static final String[] ARRAY_NAMES_V2 = {"LightView", "LightColor", "LightScreen", "LightAux", "LightOccl"};
     private static final int[] ARRAY_LENGTHS_V2 = {128, 128, 128, 128, 64};
+    private static final int[] ARRAY_LENGTHS_V3 = {256, 128, 128, 192, 64};
 
     static String[] arrayNames(int version) { return version >= 2 ? ARRAY_NAMES_V2 : ARRAY_NAMES_V1; }
-    static int[] arrayLengths(int version) { return version >= 2 ? ARRAY_LENGTHS_V2 : ARRAY_LENGTHS_V1; }
+    static int[] arrayLengths(int version) {
+        return version >= 3 ? ARRAY_LENGTHS_V3 : version >= 2 ? ARRAY_LENGTHS_V2 : ARRAY_LENGTHS_V1;
+    }
+    /** @return {@code LightView} 的槽内步长：格式 3 起是 8（光心 xyz、半径、方向 xyz、形状位） */
+    static int viewStride(int version) { return version >= 3 ? 8 : 4; }
+    /** @return {@code LightAux} 的槽内步长：格式 3 起是 6（包围半径²、近场、光晕半径、倍率、外角、内角） */
+    static int auxStride(int version) { return version >= 3 ? 6 : 4; }
 
     public static void main(String[] args) throws Exception {
         Map<String, String> options = options(args);
@@ -236,7 +245,7 @@ public final class ScreenSpaceLightDiagnostics {
             path = path.toAbsolutePath().normalize();
             JsonObject m = JsonParser.parseString(Files.readString(path.resolve("frame.json"))).getAsJsonObject();
             int version = m.has("capture_format_version") ? m.get("capture_format_version").getAsInt() : 0;
-            if (version < 0 || version > 2) throw new IllegalArgumentException("Unsupported capture_format_version: " + version);
+            if (version < 0 || version > 3) throw new IllegalArgumentException("Unsupported capture_format_version: " + version);
             if (version >= 1 && (!m.get("effect").getAsString().equals("machine_max:screen_space_light")
                     || !m.get("depth_encoding").getAsString().equals("float32-be-bottom-up")))
                 throw new IllegalArgumentException("Unsupported capture effect/depth encoding");
@@ -383,7 +392,7 @@ public final class ScreenSpaceLightDiagnostics {
                 String average = !source.contains("float averagedLightVisibility(") ? ""
                         : source.contains("float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius)") ? """
                                 if (CaptureTraversal < 0.0) {
-                                    float visibility = mix(1.0, averagedLightVisibility(P, C, d, max(LightAux[i * 4 + 1], 0.001)), weight);
+                                    float visibility = mix(1.0, averagedLightVisibility(P, C, d, max(LightAux[i * $AUX + 1], 0.001)), weight);
                                     fragColor = vec4(-1.0, 32.0, 0.0, visibility); return;
                                 }
                                 """ : """
@@ -403,20 +412,22 @@ public final class ScreenSpaceLightDiagnostics {
                             vec3 P = viewPos(uv, z), N = vec3(0, 0, 1);
                             bool hasN = viewNormal(uv, z, N);
                             int i = int(DiagnosticLight);
-                            vec3 C = vec3(LightView[i*4], LightView[i*4+1], LightView[i*4+2]);
+                            vec3 C = vec3(LightView[i*$VIEW], LightView[i*$VIEW+1], LightView[i*$VIEW+2]);
                             float d = length(C-P);
                             if (DiagnosticMode > 0.5) { fragColor = vec4(P, d); return; }
                             float weight = WEIGHT;
                             float orient = hasN && d > 0.0001 ? max(mix(1.0, dot(N, (C-P)/d), clamp(NormalWeight, 0.0, 1.0)), 0.0) : 1.0;
                             int steps = 0, reason = 0, state = RAY_CLEAR;
-                            if (d < LightView[i*4+3] && orient > 0.0 && LightColor[i*4+3] > 0.0 && weight > 0.0) {
+                            if (d < LightView[i*$VIEW+3] && orient > 0.0 && LightColor[i*4+3] > 0.0 && weight > 0.0) {
                                 AVERAGE
                                 int available = CapturePixelBudget > 0.0 ? int(CapturePixelBudget) : OCCL_PIXEL_STEPS;
                                 state = traceLightRay(P, C, d, N, hasN, available, steps, reason);
                             }
                             fragColor = vec4(float(state), float(steps), float(reason), state == RAY_HIT ? 1.0-weight : 1.0);
                         }
-                        """.replace("WEIGHT", weight).replace("AVERAGE", average));
+                        """.replace("WEIGHT", weight).replace("AVERAGE", average)
+                        .replace("$VIEW", Integer.toString(viewStride(frame.version)))
+                        .replace("$AUX", Integer.toString(auxStride(frame.version))));
             }
             int pixelTexture = texture(GL_RGBA32F, GL_RGBA, GL_FLOAT, null, 1, 1), pixelFbo = glGenFramebuffers();
             try {

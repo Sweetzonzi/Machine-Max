@@ -6,16 +6,20 @@
 // 再叠加沿视线积分出的空气散射光晕。两项都是线性量，各自钳制后相加。
 //
 // 算子（设计文档 docs/plan/已实现/渲染-屏幕空间光照物理化设计.md §3）：
-//   1. 逐光源  E_i = c_i · I_i · o_i · v_i · w(d) / max(d², d_min²)
+//   1. 逐光源  E_i = c_i · I_i · g_i · o_i · v_i · w(d) / max(d², d_min²)
 //      c_i 是线性光色（光源表提交时已从 sRGB 解码）、I_i 是光源在 1 m 处的辐照度，
 //      w(d) = (1 − (d/R)⁴)² 在 d = R 处值与一阶导同时为 0，包围剔除不会在边界留硬边；
+//      g_i 是锥光的角窗，球光恒为 1：mu = dot((C − P)/d, −D̂) 是表面点相对灯轴的余弦，
+//      g_i = smoothstep(cosOuter, cosInner, mu)，锥外严格 0。窗只乘表面项：光晕与星芒是光源自身的
+//      散射与成像，不随照射方向变窄。锥光因此不会在灯背后的掠射面上留下朝向响应的底。
 //      d_min 是 1/d² 的奇点截断，逐来源上传；
 //      o_i = max((1 − NormalWeight) + NormalWeight·dot(N, L̂), 0) 是表面朝向响应（S4）：
 //      N 是视空间表面法线、L̂ 是表面点指向光心的单位向量。NormalWeight = 1 时即完整 Lambert 项，
 //      = 0 时 o_i 恒为 1（不乘法线项），中间值让掠射面保留 (1 − NormalWeight) 的底，并允许部分背光响应。
-//      v_i 是 S3 的柔和遮挡响应：在 P→C 的屏幕线段上取32个中点，将单边软深度响应平均。
-//      采样覆盖线段参数[0.06,0.88]，偏置0.08m+0.002z、过渡宽度0.25m；没有有限后界。
-//      平均遮挡按受光点到光源的距离加权；范围末端25%平滑淡出，范围外跳过查询。
+//      v_i 结合32点单边软深度响应平均与统一渐进覆盖：光源近场的小遮挡保留柔和平均，远场多个
+//      命中逐渐加深为完整阴影。覆盖权重依采样点距光源1～2m、软深度响应0.55～0.95平滑增加，
+//      2～6个等效命中从无额外遮挡过渡到全遮挡；画面外采样比例降低覆盖置信度。偏置0.08m+0.002z、
+//      过渡宽度0.25m；近场端点按逐灯半径换算。范围末端25%平滑淡出，范围外跳过查询。
 //      它是稳定的局部遮光近似，只作用于表面项，不参与光晕与星芒。
 //   2. 求和得到逐通道响应 e = Σ E_i：先求和再合成，因此结果与光源遍历顺序无关。
 //   3. C_out = 1 − (1 − C)/(1 + e·q)，q = C + β(1 − C)：输出恒在 [0,1]，渐近饱和、不硬截断。
@@ -64,9 +68,9 @@
 // 只是表面项恒为零。爆炸波前折射把背景视为"永不遮挡"（zScene = 1e9），与这里的方向相反，
 // 两侧不要互相照抄。
 //
-// 本文件是通用光照链的当前编码：光源表里的条目按球光（POINT）打包，表面项按 S3 做逐像素
-// 屏幕空间遮挡；逐盏的遮挡策略编 NONE 或 SOURCE_DEPTH（S2），只门禁星芒。锥光（SPOT）
-// 与逐盏 S3 模式（SCREEN_RAY）在光源表提交处被报告为不支持，不会走到这里——锥光的字段与分支在 P5 增加。
+// 本文件是通用光照链的当前编码：光源表里的条目按球光（POINT）或锥光（SPOT）打包，表面项按 S3
+// 做逐像素屏幕空间遮挡；逐盏的遮挡策略编 NONE 或 SOURCE_DEPTH（S2），只门禁星芒。逐盏 S3 模式
+// （SCREEN_RAY）在光源表提交处被报告为不支持，不会走到这里。
 //
 // S3 见 averagedLightVisibility()；traceLightRay()及深度层级仅供诊断硬命中算法。
 //
@@ -88,10 +92,10 @@ uniform float DepthA;               // d_tex = DepthB / z - DepthA
 uniform float DepthB;
 uniform float LightCount;           // 有效光源数；必须是 float（int uniform 无法经 set(float) 写入）
 uniform float OcclusionTolRel;      // S2 遮挡容差的相对分量（只用于星芒的光源级判定）
-uniform float LightView[128];       // 每槽 4 个：视空间光心 xyz、照明半径 R(m)
+uniform float LightView[256];       // 每槽 8 个：视空间光心 xyz、照明半径 R(m)、照射方向 xyz、形状位（0 球光 / 1 锥光）
 uniform float LightColor[128];      // 每槽 4 个：线性颜色 rgb、强度（1 m 处辐照度）
 uniform float LightScreen[128];     // 每槽 4 个：光心投影 (px)、星芒臂长 thPx(px)、臂根亮度；亮度为 0 表示该光源没有星芒
-uniform float LightAux[128];        // 每槽 4 个：包围半径平方 max(R, Rg)²、近场半径 r(m)、光晕阈值半径 Rg(m)、光晕倍率 k
+uniform float LightAux[192];        // 每槽 6 个：包围半径平方 max(R, Rg)²、近场半径 r(m)、光晕阈值半径 Rg(m)、光晕倍率 k、外半角余弦、内半角余弦
 uniform float LightOccl[64];        // 每槽 2 个：S2 绝对容差(m)、星芒的光源级遮挡策略（1 = 在光心投影处采一次深度）
 uniform float NormalWeight;         // S4 朝向响应权重：0 = 不乘法线项，1 = 完整 Lambert 项；0.5 即 wrap（0.5 + 0.5·cos）
 uniform float ShadowRange;          // S3受光点到光源的最大距离（m）；0关闭，范围末端25%平滑淡出
@@ -103,7 +107,7 @@ uniform float CaptureSamples;       // >0：等距点覆盖完整屏幕线段；
 uniform float CaptureThickness;
 uniform float CaptureOutput;        // >0：按光源聚合显示未命中的原因
 uniform float CaptureLegacy;        // >0：重放 §10 定义的 7 点、单边深度、命中平均基线
-uniform float CaptureTraversal;     // -1默认32点平均；0分层硬命中；1主轴像素DDA；2完整像素格
+uniform float CaptureTraversal;     // -1默认32点平均/渐进覆盖；0分层硬命中；1主轴像素DDA；2完整像素格
 uniform float CaptureNormalThickness; // 只用于完整像素参考：按局部法线厚度换算前向后界
 uniform float CaptureOcclusionOff;
 uniform float CaptureOnlyLight;     // 0所有光源，i+1只保留槽i
@@ -143,7 +147,6 @@ const int   OCCL_PIXEL_STEPS = 256;  // 全部光源共用的每像素预算，�
 const float OCCL_START_M   = 0.05;  // 从受光点沿光线排除的长度（m）
 const float OCCL_END_M     = 0.15;  // 光心一端排除的长度（m），与星芒的 S2 容差独立
 const float S3_RECEIVER_T  = 0.06;  // 受光点一端的采样起点（屏幕参数 t）
-const float S3_LIGHT_T     = 0.88;  // 光心一端的采样终点（屏幕参数 t）：光心侧最后 12% 段长不采样
 const float OCCL_BIAS_M    = 0.03;  // 场景厚度层前的空隙（m），同深度不会命中
 const float OCCL_BIAS_REL_Z = 0.001; // 空隙随前向深度的增长量（m/m）
 const float OCCL_THICKNESS_REL_Z = 0.005; // 有限层厚度按场景前向深度的比例给出
@@ -476,6 +479,10 @@ int traceLightRay(vec3 P, vec3 C, float distancePC, vec3 receiverNormal, bool ha
 // 屏幕参数 t 是 1/z 的线性混，米制距离换成 t 必须按两端的前向深度倒数求权重——写成 1 − r/d
 // 在斜视时会把排除长度低估到 1/2.5 以下，近场豁免等于没生效。
 // 推导见 docs/plan/进行中/渲染-屏幕空间遮挡逐光源近场豁免设计.md §2.2、§2.3。
+float progressiveCoverageVisibility(float coverage) {
+    return 1.0 - smoothstep(2.0, 6.0, coverage);
+}
+
 float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius) {
     float zc = -C.z;
     if (zc <= NEAR_Z) return 1.0;
@@ -484,25 +491,43 @@ float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius
     float restA = wA * max(distancePC - nearRadius, 0.0);   // 半径以外的剩余线段在受光点一端的权重
     float restB = wB * max(nearRadius, 0.0);                // 半径以内那段在光心一端的权重
     float rest  = restA + restB;
-    float t1    = rest > 0.0 ? min(S3_LIGHT_T, restA / rest) : S3_LIGHT_T;
+    // 只用近场半径决定终点；额外固定上端会在短线段上排除贴着光源的真实遮挡。
+    float t1    = rest > 0.0 ? restA / rest : 1.0;
     if (t1 <= S3_RECEIVER_T) return 1.0;                    // 整段都在球内：读 0 次深度
     vec2 a = OutSize * 0.5 + FocalPx * P.xy / (-P.z);
     vec2 b = OutSize * 0.5 + FocalPx * C.xy / zc;
     float rawA = DepthB / (-P.z) - DepthA;
     float rawB = DepthB / zc - DepthA;
     float depthSign = DepthB < 0.0 ? -1.0 : 1.0;
+    // 只让光心朝受光点一侧的表面参与遮挡。侧视时墙的可见面可能比两端都靠近相机，不能直接裁 z。
+    // X 为采样表面，以下两项展开 dot(X - C, P - C) / zX，免去逐点重建视空间坐标。
+    float alongP = distancePC * distancePC * wA;
+    float alongDepth = dot(C, P - C) / DepthB;
     float occ = 0.0;
+    float progressiveCoverage = 0.0;
+    float inBoundsSamples = 0.0;
     for (int i = 0; i < 32; i++) {
         float t = mix(S3_RECEIVER_T, t1, (float(i) + 0.5) / 32.0);
         vec2 uv = mix(a, b, t) / OutSize;
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) continue;
+        inBoundsSamples += 1.0;
         float ray = mix(rawA, rawB, t);
         float rel = abs(ray + DepthA);
         float perM = max(rel * rel / abs(DepthB), 1e-12);
-        float diff = (texture(MCDepthSampler, uv).r - ray) * depthSign - (0.08 * perM + 0.002 * rel);
-        occ += clamp(diff / (0.25 * perM) + 0.5, 0.0, 1.0);
+        float sceneRaw = texture(MCDepthSampler, uv).r;
+        float along = (1.0 - t) * alongP + (ray - sceneRaw) * alongDepth;
+        float diff = (sceneRaw - ray) * depthSign - (0.08 * perM + 0.002 * rel);
+        float response = along <= 0.0 ? 0.0 : clamp(diff / (0.25 * perM) + 0.5, 0.0, 1.0);
+        occ += response;
+
+        // Keep near-source blockers soft to avoid oversized shadows from small muzzle hardware.
+        float fromLight = distancePC * (1.0 - t) * wA / mix(wA, wB, t);
+        progressiveCoverage += smoothstep(1.0, 2.0, fromLight) * smoothstep(0.55, 0.95, response);
     }
-    return clamp(1.0 - occ / 32.0, 0.0, 1.0);
+    float averageVisibility = clamp(1.0 - occ / 32.0, 0.0, 1.0);
+    progressiveCoverage *= inBoundsSamples / 32.0;
+    float coverageVisibility = progressiveCoverageVisibility(progressiveCoverage);
+    return min(averageVisibility, coverageVisibility);
 }
 
 // 诊断基线：固定7点t=k/8，单边软深度响应平均；与32点共享米制偏置和过渡宽度。
@@ -580,8 +605,8 @@ void main() {
 
     for (int i = 0; i < int(LightCount); i++) {
         if (CaptureOnlyLight > 0.0 && i != int(CaptureOnlyLight) - 1) continue;
-        vec3  C  = vec3(LightView[i * 4], LightView[i * 4 + 1], LightView[i * 4 + 2]);
-        float R  = LightView[i * 4 + 3];
+        vec3  C  = vec3(LightView[i * 8], LightView[i * 8 + 1], LightView[i * 8 + 2]);
+        float R  = LightView[i * 8 + 3];
         if (R <= 0.0) continue;
 
         // 必要性：视线到光心的垂距超过包围半径，球内任何点都不在此视线上。
@@ -589,7 +614,7 @@ void main() {
         // 光晕球可能比照明球大，垂距剔除处不能把光晕一起丢掉。
         float tc     = dot(C, dir);
         float perp2  = max(dot(C, C) - tc * tc, 0.0);
-        bool  haloIn = perp2 <= LightAux[i * 4];
+        bool  haloIn = perp2 <= LightAux[i * 6];
 
         // 光心投影、臂长与臂根亮度都由光源表算好（见 ScreenSpaceLightBuffer 的星芒派生），这里只剩
         // 一次相减与四次比较。星芒没有米制范围，可见性只能在像素空间判定：光心投影必须落在画面内，
@@ -609,10 +634,15 @@ void main() {
         // 颜色、强度与其余逐灯常量只为留下的光源读：剔除掉的灯不碰这些数组
         vec3  radiance   = vec3(LightColor[i * 4], LightColor[i * 4 + 1], LightColor[i * 4 + 2]);
         float intensity  = LightColor[i * 4 + 3];
-        float nearRadius = max(LightAux[i * 4 + 1], NEAR_RADIUS_FLOOR);
-        float Rg         = LightAux[i * 4 + 2];
-        float gk         = LightAux[i * 4 + 3];
+        float nearRadius = max(LightAux[i * 6 + 1], NEAR_RADIUS_FLOOR);
+        float Rg         = LightAux[i * 6 + 2];
+        float gk         = LightAux[i * 6 + 3];
         float occlusion  = LightOccl[i * 2 + 1];
+        // 形状位与锥光常量：球光的照射方向与两个余弦是光源表写下的缺省值，下面的分支只由形状位决定。
+        bool  spot       = LightView[i * 8 + 7] > 0.5;
+        vec3  axis       = vec3(LightView[i * 8 + 4], LightView[i * 8 + 5], LightView[i * 8 + 6]);
+        float cosOuter   = LightAux[i * 6 + 4];
+        float cosInner   = LightAux[i * 6 + 5];
 
         // 星芒的光源级可见性（S2）：在光源自身的屏幕位置采一次深度，显著更近即判定光源在几何体之后。
         // 容差按来源折算（绝对分量）+ 前向深度（相对分量）取较大者：容差太小则光源
@@ -629,7 +659,18 @@ void main() {
         // 表面项：只在本像素有表面、且表面点落在照明半径内时贡献
         if (haloIn && hasSurface) {
             float d = length(P - C);
-            if (d < R) {
+            // 锥光角窗：mu 是表面点相对灯轴的余弦，由内到外按 smoothstep 从 1 收到 0，锥外恒为 0。
+            // 它只乘表面项——光晕与星芒是光源自身的散射与成像，不随照射方向变窄。
+            // 锥外的表面项严格为 0，因此锥光不会在灯背后的掠射面上留下朝向响应的底。
+            float cone = 1.0;
+            if (spot && d > 1.0e-4) {
+                float mu = dot(P - C, axis) / d;
+                // 内外角相等（外角为 0 的退化锥）没有可插值的窗口：按"锥内即满亮"处理，
+                // 不让 smoothstep 在两端重合时做 0/0。
+                cone = cosInner > cosOuter ? smoothstep(cosOuter, cosInner, mu)
+                                           : (mu >= cosOuter ? 1.0 : 0.0);
+            }
+            if (d < R && cone > 0.0) {
                 // 有限支撑窗：必须在 d = R 处严格归零且一阶导为零，否则包围剔除会在阈值处留下硬边。
                 // (1 − (d/R)⁴)² 的中心接近 1、边缘 C¹，把 1/d² 的长尾平滑截断。
                 float x   = d / R;
@@ -649,7 +690,7 @@ void main() {
                     orient = max(mix(1.0, dot(N, (C - P) / d), nw), 0.0);
                 }
 
-                // S3默认平均软深度响应；硬命中和7点平均是独立的诊断对照。
+                // S3默认平均软深度响应加渐进覆盖；硬命中和7点平均是独立的诊断对照。
                 float visible = 1.0;
                 float shadowWeight = surfaceShadowWeight(d);
                 if (orient > 0.0 && intensity > 0.0 && shadowWeight > 0.0) {
@@ -684,7 +725,7 @@ void main() {
                 }
 
                 // 逐光源钳制：曲线本身有界，但内容里的强度没有上界，先兜住异常输入
-                e += min(radiance * (intensity * win * orient * visible / dEff2), vec3(E_MAX));
+                e += min(radiance * (intensity * cone * win * orient * visible / dEff2), vec3(E_MAX));
             }
         }
 

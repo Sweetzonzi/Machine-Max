@@ -114,7 +114,7 @@ final class ScreenSpaceLightCapture {
             commonUniforms(program, w, h, frame.focalPx(), depthA, depthB, normalWeight, occlusionTolerance, lights);
 
             metadata = metadata(frame, lights, depthA, depthB, normalWeight, occlusionTolerance);
-            metadata.addProperty("capture_format_version", 2);
+            metadata.addProperty("capture_format_version", 3);
             metadata.addProperty("effect", "machine_max:screen_space_light");
             metadata.addProperty("depth_encoding", "float32-be-bottom-up");
             metadata.addProperty("fragment_sha256", sha256(fragment));
@@ -161,7 +161,7 @@ final class ScreenSpaceLightCapture {
             Files.writeString(directory.resolve("README.txt"), """
                     所有图片使用同一帧的颜色、世界深度、投影和光源，世界画面不含手部/HUD。
                     可用仓库tools/shader-diagnostics/diagnose.ps1独立回放，使用说明见该目录README.md。
-                    01_current：32点单边软深度响应平均；02_dda512：逐像素DDA，单条/像素总预算均为512。
+                    01_current：32点软深度响应平均与统一渐进覆盖；02_dda512：逐像素DDA，单条/像素总预算均为512。
                     03_uniform64、04_uniform128：每盏灯64/128个中点覆盖全程，有限厚度，命中即早退。
                     05_full：逐像素走完整可见路径，各灯均有完整预算；不表示补回隐藏/离屏几何。
                     06_full_thickness1m：只把05的厚度改为1m，用于判断厚度敏感性，不代表几何正确答案。
@@ -169,10 +169,10 @@ final class ScreenSpaceLightCapture {
                     08_hierarchy128：分层查询预算128；09_hierarchy_full：分层遍历的充足预算参考。
                     10_normal_thickness：完整遍历，0.25m沿局部法线给出；仅为斜角候选，不是默认模型。
                     11_without_surface_shadow：只关闭表面项S3，保留法线/衰减/光晕/星芒。
-                    12_lightN：独立保留槽N光源的32点平均与遮挡量图；可对照frame.json的光心。
+                    12_lightN：独立保留槽N光源的32点平均/渐进覆盖与遮挡量图；可对照frame.json的光心。
                     13_end05、14_end10：分层硬命中参考，光心端排除0.5m/1m，定位炮口邻近的自遮挡。
                     15_range8、16_range16、17_range64：只调整遮挡计算范围为8/16/64米，范围末端25%平滑淡出。
-                    其余各组使用frame.json的ShadowRange；32点覆盖P→C的[0.06,0.88]，full表示硬命中参考预算充足，受范围限制。
+                    其余各组使用frame.json的ShadowRange；32点从受光点6%处采样至逐灯近场端点，full表示硬命中参考预算充足，受范围限制。
                     法线厚度候选的步数只计主深度查询，不含额外邻域法线采样；仅用于离线对照。
                     平均算法的_reasons图显示参与光源的最大加权遮挡量：黑=无遮挡，白=完全抑制表面光。
                     硬命中原因图按所有参与表面光源聚合：橙=预算耗尽，紫=裁剪，蓝=缺有效深度，
@@ -260,7 +260,8 @@ final class ScreenSpaceLightCapture {
         out.addProperty("gl_renderer", glGetString(GL_RENDERER));
         out.add("view_matrix", gson.toJsonTree(frame.modelViewMatrix().get(new float[16])));
         out.add("projection_matrix", gson.toJsonTree(frame.projectionMatrix().get(new float[16])));
-        // 与上传顺序同源：再加数组时只改 ScreenSpaceLightBuffer.ARRAY_UNIFORMS，截取格式自动跟上。
+        // 与上传顺序同源：数组的名字、顺序与内容都直接取自 ScreenSpaceLightBuffer，本类不另列清单。
+        // 数组长度（即槽内步长）变化要同步升 capture_format_version 与回放工具的同名契约。
         float[][] arrays = lights.gpuArrays();
         for (int i = 0; i < arrays.length; i++) out.add(ScreenSpaceLightBuffer.ARRAY_UNIFORMS[i], gson.toJsonTree(arrays[i]));
         out.addProperty("OcclusionTolRel", tolerance);

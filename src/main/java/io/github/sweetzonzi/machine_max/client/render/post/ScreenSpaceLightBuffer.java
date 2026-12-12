@@ -24,15 +24,16 @@ import java.util.Map;
  * <p>来源特有的剔除留在来源里：{@link ProjectileTracerLightSource} 在光心位于相机背后、
  * 光心超出渲染距离或屏幕投影小于下限时排除曳光候选（设计文档 §4.3、§7）。</p>
  *
- * <p><b>P1 的阶段能力在提交处显式报告</b>：锥光（{@link ScreenSpaceLight.Shape#SPOT}）与逐盏 S3
- * 模式（{@link ScreenSpaceLight.OcclusionMode#SCREEN_RAY}）返回 {@link SubmitResult#UNSUPPORTED}，
- * 不会按球光或按 S2 悄悄渲染；表面项的 S3 由着色器统一执行，不经过这个模式。两者接入 GPU 编码后
- * 本条判断才放开（设计文档 §4.1、§10 的 P5）。</p>
+ * <p><b>阶段能力在提交处显式报告</b>：球光与锥光都按各自的打包编码提交，着色器据形状位决定是否
+ * 施加角窗；逐盏 S3 模式（{@link ScreenSpaceLight.OcclusionMode#SCREEN_RAY}）返回
+ * {@link SubmitResult#UNSUPPORTED}，不会按 S2 悄悄渲染——表面项的 S3 由着色器统一执行，不经过
+ * 这个模式（设计文档 §4.1、§9.2）。</p>
  *
  * <p><b>提交到 GPU 的数值口径与派生量在这里统一一次</b>。颜色在写入槽位时由 sRGB 编码转成线性
  * 辐射度（内容包里的 {@code [0,255]} 颜色按显示值理解；直接当线性系数用会让暖色偏冷），强度在
  * 写入时乘上全局倍率，光晕阈值半径按 {@code Rg = GLOW_SCALE_M · sqrt(I_base) · k} 算好，包围半径
- * {@code max(R, Rg)} 直接平方后上传。片元的算子有两条：表面项逐光源
+ * {@code max(R, Rg)} 直接平方后上传。锥光的照射方向、形状位与内外角余弦也在这里打包进槽位，片元
+ * 只做角窗算术。五个数组加起来每槽 24 个 float（{@code 8 + 4 + 4 + 6 + 2}）。片元的算子有两条：表面项逐光源
  * {@code color · I · o · v · w(d) / max(d², r²)} 求和后经合成曲线映射回显示值
  * （{@code o} 是由全局 {@code NormalWeight} 控制的朝向响应；{@code v} 是 S3 可见性，命中为 0，
  * 完整未命中和未知为 1）；空气散射光晕
@@ -62,7 +63,7 @@ public final class ScreenSpaceLightBuffer {
         INVALID,
         /** 数值合法但不产生贡献：零半径、零强度，或影响球被距离/近裁面/视锥剔除 */
         CULLED,
-        /** 形状或遮挡策略在当前阶段没有 GPU 编码 */
+        /** 遮挡策略在当前阶段没有 GPU 编码 */
         UNSUPPORTED,
         /** 通过了公共剔除，但容量表没有位置给它 */
         CAPACITY_REJECTED
@@ -106,13 +107,23 @@ public final class ScreenSpaceLightBuffer {
     static final String[] ARRAY_UNIFORMS = {"LightView", "LightColor", "LightScreen", "LightAux", "LightOccl"};
 
     private final int capacity;
-    /** 每槽 4 个：视空间光心 xyz、照明半径（m） */
-    private final float[] positionRadius;
+    /** 形状编码：球光 */
+    private static final float SHAPE_POINT = 0f;
+    /** 形状编码：锥光；片元按 {@code shape > 0.5} 判定，因此与 {@link ScreenSpaceLight.Shape} 的序无关 */
+    private static final float SHAPE_SPOT = 1f;
+    /**
+     * 每槽 8 个：视空间光心 xyz、照明半径（m）、视空间照射方向 xyz、形状编码（{@code 0} 球光 /
+     * {@code 1} 锥光）。球光的照射方向不参与求值，写入载体的缺省值 {@code (0,0,-1)}。
+     */
+    private final float[] view;
     /** 每槽 4 个：线性颜色 rgb、强度（1 m 处辐照度，已乘全局倍率） */
     private final float[] colorIntensity;
     /** 每槽 4 个：光心投影 {@code (px)}、星芒臂长（px）、臂根亮度；臂长为 0 表示该光源没有星芒 */
     private final float[] screen;
-    /** 每槽 4 个：包围半径平方 {@code max(R, Rg)²}、近场半径（m）、光晕阈值半径（m）、光晕倍率 {@code k} */
+    /**
+     * 每槽 6 个：包围半径平方 {@code max(R, Rg)²}、近场半径（m）、光晕阈值半径（m）、光晕倍率
+     * {@code k}、外半角余弦、内半角余弦。两个余弦只对锥光有意义，球光写载体的缺省 {@code -1 / 1}。
+     */
     private final float[] aux;
     /** 每槽 2 个：S2 的绝对容差（m）、遮挡策略编码（{@code 0} 不判定 / {@code 1} 在光心投影处采一次深度） */
     private final float[] occlusion;
@@ -159,16 +170,16 @@ public final class ScreenSpaceLightBuffer {
     public ScreenSpaceLightBuffer(int capacity) {
         if (capacity <= 0) throw new IllegalArgumentException("capacity 必须为正: " + capacity);
         this.capacity = capacity;
-        this.positionRadius = new float[capacity * 4];
+        this.view = new float[capacity * 8];
         this.colorIntensity = new float[capacity * 4];
         this.screen = new float[capacity * 4];
-        this.aux = new float[capacity * 4];
+        this.aux = new float[capacity * 6];
         this.occlusion = new float[capacity * 2];
         this.sortRadiusPx = new float[capacity];
         this.slotPriority = new int[capacity];
         this.slotArrival = new int[capacity];
         this.slotSourceId = new ResourceLocation[capacity];
-        this.gpuArrays = new float[][]{positionRadius, colorIntensity, screen, aux, occlusion};
+        this.gpuArrays = new float[][]{view, colorIntensity, screen, aux, occlusion};
     }
 
     /**
@@ -255,10 +266,10 @@ public final class ScreenSpaceLightBuffer {
     }
 
     private void swapSlots(int a, int b) {
-        swap(positionRadius, a, b, 4);
+        swap(view, a, b, 8);
         swap(colorIntensity, a, b, 4);
         swap(screen, a, b, 4);
-        swap(aux, a, b, 4);
+        swap(aux, a, b, 6);
         swap(occlusion, a, b, 2);
         swap(sortRadiusPx, a, b, 1);
         int priority = slotPriority[a]; slotPriority[a] = slotPriority[b]; slotPriority[b] = priority;
@@ -304,9 +315,12 @@ public final class ScreenSpaceLightBuffer {
         return capped;
     }
 
-    /** @return 扁平数组 {@code [capacity * 4]}：每槽 {@code (x, y, z, radius)}，直接作为数组 uniform 上传 */
-    public float[] positionRadius() {
-        return positionRadius;
+    /**
+     * @return 扁平数组 {@code [capacity * 8]}：每槽 {@code (x, y, z, radius, dirX, dirY, dirZ, shape)}，
+     *         直接作为数组 uniform 上传
+     */
+    public float[] view() {
+        return view;
     }
 
     /** @return 扁平数组 {@code [capacity * 4]}：每槽 {@code (r, g, b, intensity)} */
@@ -319,7 +333,10 @@ public final class ScreenSpaceLightBuffer {
         return screen;
     }
 
-    /** @return 扁平数组 {@code [capacity * 4]}：每槽 {@code (包围半径², 近场半径, 光晕阈值半径, 光晕倍率)} */
+    /**
+     * @return 扁平数组 {@code [capacity * 6]}：每槽
+     *         {@code (包围半径², 近场半径, 光晕阈值半径, 光晕倍率, 外半角余弦, 内半角余弦)}
+     */
     public float[] aux() {
         return aux;
     }
@@ -386,8 +403,7 @@ public final class ScreenSpaceLightBuffer {
             stats.invalid++;
             return SubmitResult.INVALID;
         }
-        if (light.shape() != ScreenSpaceLight.Shape.POINT
-                || light.occlusionMode() == ScreenSpaceLight.OcclusionMode.SCREEN_RAY) {
+        if (light.occlusionMode() == ScreenSpaceLight.OcclusionMode.SCREEN_RAY) {
             stats.unsupported++;
             return SubmitResult.UNSUPPORTED;
         }
@@ -431,7 +447,8 @@ public final class ScreenSpaceLightBuffer {
      * <p>派生分两类。一类是<b>米制的</b>：光晕阈值半径按基础强度算（见 {@link #glowRadius}），
      * 包围半径取 {@code max(R, Rg)} 并就地平方——片元每像素只做一次比较。另一类是<b>屏幕空间的</b>：
      * 光心投影、星芒臂长与臂根亮度只依赖光心、强度、近场半径与本帧的焦距/视口，却要被每个像素重算
-     * 一遍，等于每盏灯每次多付一次除法与一次开方（见 {@link #writeGlare}）。</p>
+     * 一遍，等于每盏灯每次多付一次除法与一次开方（见 {@link #writeGlare}）。锥光的照射方向、形状位与
+     * 内外角余弦属于"来源已知、片元不必推导"的一类，同样在这里一次写齐。</p>
      *
      * @param slot   目标槽位，调用方保证 {@code 0 <= slot < capacity}
      * @param light  已通过校验的载体
@@ -440,11 +457,17 @@ public final class ScreenSpaceLightBuffer {
     private void write(int slot, ScreenSpaceLight light, float sortPx) {
         Vector3f position = light.positionView();
         Vector3f color = light.color();
+        Vector3f axis = light.directionView();
+        int viewBase = slot * 8;
+        view[viewBase] = position.x;
+        view[viewBase + 1] = position.y;
+        view[viewBase + 2] = position.z;
+        view[viewBase + 3] = light.radius();
+        view[viewBase + 4] = axis.x;
+        view[viewBase + 5] = axis.y;
+        view[viewBase + 6] = axis.z;
+        view[viewBase + 7] = light.shape() == ScreenSpaceLight.Shape.SPOT ? SHAPE_SPOT : SHAPE_POINT;
         int base = slot * 4;
-        positionRadius[base] = position.x;
-        positionRadius[base + 1] = position.y;
-        positionRadius[base + 2] = position.z;
-        positionRadius[base + 3] = light.radius();
         colorIntensity[base] = srgbToLinear(color.x);
         colorIntensity[base + 1] = srgbToLinear(color.y);
         colorIntensity[base + 2] = srgbToLinear(color.z);
@@ -454,10 +477,13 @@ public final class ScreenSpaceLightBuffer {
         // 包围剔除与光晕：Rc = max(R, Rg)。k = 0 时 Rg 也为 0，"k 为 0 就没有光晕球"因此自然成立。
         float glowRadius = glowRadius(light.baseIntensity(), light.glowMultiplier());
         float surround = Math.max(light.radius(), glowRadius);
-        aux[base] = surround * surround;
-        aux[base + 1] = light.nearRadius();
-        aux[base + 2] = glowRadius;
-        aux[base + 3] = light.glowMultiplier();
+        int auxBase = slot * 6;
+        aux[auxBase] = surround * surround;
+        aux[auxBase + 1] = light.nearRadius();
+        aux[auxBase + 2] = glowRadius;
+        aux[auxBase + 3] = light.glowMultiplier();
+        aux[auxBase + 4] = light.cosOuter();
+        aux[auxBase + 5] = light.cosInner();
 
         writeGlare(slot, position, light, intensity);
         int occlBase = slot * 2;

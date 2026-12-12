@@ -114,4 +114,31 @@ public final class VehicleLightSampling {
         modelView.transformPosition(out);
         return true;
     }
+
+    /**
+     * 取这一帧灯光在视空间的照射方向，供锥光直接提交。
+     *
+     * <p>轴线取定位器局部 {@code -Z}，与 {@code LightSourceRenderer} 铺远端圆环用的是同一条轴，
+     * 因此屏幕空间的锥面与空气中的光柱逐像素对齐。世界轴线先按位姿的旋转矩阵变换，再乘本帧的纯旋转
+     * 视图矩阵；结果归一化后交出——光源表按单位向量校验锥光的方向，偏差超过 1e-3 即按非法提交拒绝。</p>
+     *
+     * @param subsystem   灯光子系统
+     * @param partialTick 与实体绘制相同的插值系数
+     * @param modelView   本帧的纯旋转视图矩阵
+     * @param out         写入视空间单位方向
+     * @return 定位器存在、取到位姿且方向可归一化时返回 true；否则 {@code out} 不被修改
+     */
+    public static boolean resolveViewAxis(LightingSubsystem subsystem, float partialTick,
+                                          Matrix4f modelView, Vector3f out) {
+        Transform transform = resolveWorldTransform(subsystem, partialTick);
+        if (transform == null) return false;
+        com.jme3.math.Vector3f world = transform.getRotation().toRotationMatrix()
+                .mult(new com.jme3.math.Vector3f(0f, 0f, -1f), new com.jme3.math.Vector3f())
+                .normalize();
+        out.set(world.x, world.y, world.z);
+        modelView.transformDirection(out);
+        if (out.lengthSquared() < 1.0e-6f) return false;
+        out.normalize();
+        return true;
+    }
 }

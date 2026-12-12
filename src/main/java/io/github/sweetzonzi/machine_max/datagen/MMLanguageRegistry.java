@@ -1777,8 +1777,8 @@ public enum MMLanguageRegistry {
             en_us, "Screen Space Light Shadow Range (m)"
     )),
     CONFIGURATION_SCREEN_SPACE_LIGHT_SHADOW_RANGE_TOOLTIP("machine_max.configuration.screen_space_light_shadow_range.tooltip", ImmutableMap.of(
-            zh_cn, "仅对距离光源小于此值的表面计算遮挡，范围内检查到光源的完整路径。最后25%的距离平滑减弱阴影，范围外跳过遮挡查询。0关闭此遮挡，光照仍正常计算。默认8米，可设16米以覆盖更大范围。范围：0～64米。",
-            en_us, "Shadow queries are only traced for surfaces closer to the light than this distance (m), and the full path to the light is checked. Shadows fade out over the last 25% of the range; surfaces at or beyond it skip the query. 0 disables surface shadows while lighting, glow and glare stay on. Default: 8; use 16 for a larger shadowed region. Range: 0 ~ 64."
+            zh_cn, "仅对距离光源小于此值的表面计算遮挡，范围内检查到光源的完整路径。最后25%的距离平滑减弱阴影，范围外跳过遮挡查询。0关闭此遮挡，光照仍正常计算。默认16米。范围：0～64米。",
+            en_us, "Shadow queries are only traced for surfaces closer to the light than this distance (m), and the full path to the light is checked. Shadows fade out over the last 25% of the range; surfaces at or beyond it skip the query. 0 disables surface shadows while lighting, glow and glare stay on. Default: 16. Range: 0 ~ 64."
     )),
     CONFIGURATION_BLAST_DISTORTION_ENABLED("machine_max.configuration.blast_distortion_enabled", ImmutableMap.of(
             zh_cn, "爆炸波前扭曲",

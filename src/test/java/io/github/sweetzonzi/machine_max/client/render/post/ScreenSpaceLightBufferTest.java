@@ -72,15 +72,49 @@ class ScreenSpaceLightBufferTest {
             JsonObject uniform = element.getAsJsonObject();
             declared.put(uniform.get("name").getAsString(), uniform.get("count").getAsInt());
         }
-        // 容量从 JSON 自身反推（每槽 4 个分量）：这里核对的是名字与每槽分量的对应关系，
+        // 容量从 JSON 自身反推（LightView 每槽 8 个分量）：这里核对的是名字与每槽分量的对应关系，
         // "JSON 容量与 Java CAPACITY 是否一致"由加载期的 verifyArrayCounts 直接拒绝整条链。
-        int capacity = declared.get("LightView") / 4;
+        int capacity = declared.get("LightView") / 8;
         float[][] arrays = new ScreenSpaceLightBuffer(capacity).gpuArrays();
         assertEquals(ScreenSpaceLightBuffer.ARRAY_UNIFORMS.length, arrays.length, "名字表与上传数组必须一一对应");
         for (int i = 0; i < arrays.length; i++) {
             String name = ScreenSpaceLightBuffer.ARRAY_UNIFORMS[i];
             assertEquals(arrays[i].length, declared.get(name), "程序 JSON 的数组长度必须等于上传数组的长度: " + name);
         }
+    }
+
+    @Test
+    void spotPacksAxisConeAndShapeIntoTheSlot() {
+        ScreenSpaceLightBuffer buffer = buffer(1);
+        buffer.beginSource(new ScreenSpaceLightSource() {
+            public ResourceLocation id() { return ResourceLocation.parse("machine_max:test_spot"); }
+            public int priority() { return 10; }
+            public void collect(LightFrameContext frame, ScreenSpaceLightBuffer out) { }
+        });
+        ScreenSpaceLight spot = new ScreenSpaceLight();
+        spot.setSpot(new Vector3f(0f, 0f, -20f), 30f, new Vector3f(1f, 1f, 1f), 90f,
+                new Vector3f(0f, 0f, 1f), .92f, .80f,
+                ScreenSpaceLight.OcclusionMode.NONE, .25f);
+        assertEquals(ScreenSpaceLightBuffer.SubmitResult.ACCEPTED, buffer.submit(spot),
+                "锥光有 GPU 编码，不得按不支持拒绝");
+        buffer.endFrame();
+        assertEquals(1, buffer.count());
+
+        float[] view = buffer.view();
+        assertEquals(0f, view[4], 1e-6f, "照射方向 x");
+        assertEquals(0f, view[5], 1e-6f, "照射方向 y");
+        assertEquals(1f, view[6], 1e-6f, "照射方向 z");
+        assertEquals(1f, view[7], 1e-6f, "形状位 1 表示锥光");
+        float[] aux = buffer.aux();
+        assertEquals(.80f, aux[4], 1e-6f, "外半角余弦");
+        assertEquals(.92f, aux[5], 1e-6f, "内半角余弦");
+
+        ScreenSpaceLightBuffer point = buffer(1);
+        submitAt(point, new Vector3f(0f, 0f, -20f));
+        point.endFrame();
+        assertEquals(0f, point.view()[7], 1e-6f, "球光的形状位是 0");
+        assertEquals(-1f, point.aux()[4], 1e-6f, "球光不读外半角，写缺省值");
+        assertEquals(1f, point.aux()[5], 1e-6f, "球光不读内半角，写缺省值");
     }
 
     @Test
@@ -141,11 +175,11 @@ class ScreenSpaceLightBufferTest {
     }
 
     private static void assertSlotEquals(ScreenSpaceLightBuffer reference, ScreenSpaceLightBuffer actual, int slot) {
-        float[][] expected = {reference.positionRadius(), reference.colorIntensity(), reference.screen(),
+        float[][] expected = {reference.view(), reference.colorIntensity(), reference.screen(),
                 reference.aux(), reference.occlusion()};
-        float[][] received = {actual.positionRadius(), actual.colorIntensity(), actual.screen(),
+        float[][] received = {actual.view(), actual.colorIntensity(), actual.screen(),
                 actual.aux(), actual.occlusion()};
-        int[] widths = {4, 4, 4, 4, 2};
+        int[] widths = {8, 4, 4, 6, 2};
         for (int field = 0; field < widths.length; field++) for (int k = 0; k < widths[field]; k++) {
             assertEquals(expected[field][k], received[field][slot * widths[field] + k], "上传字段必须与排序后的光源保持配对");
         }

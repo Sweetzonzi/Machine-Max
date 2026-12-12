@@ -45,7 +45,7 @@ public class ScreenSpaceLightEffect {
 
     // ===== 数值策略常量（改这些不需要重编着色器）=====
 
-    /** 槽位数：与程序 JSON 的 {@code LightView[4×32]} / {@code LightColor[4×32]} / {@code LightScreen[4×32]} / {@code LightAux[4×32]} / {@code LightOccl[2×32]} 对齐 */
+    /** 槽位数：与程序 JSON 的 {@code LightView[8×32]} / {@code LightColor[4×32]} / {@code LightScreen[4×32]} / {@code LightAux[6×32]} / {@code LightOccl[2×32]} 对齐 */
     private static final int CAPACITY = 32;
 
     /**
