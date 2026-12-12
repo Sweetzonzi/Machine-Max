@@ -41,7 +41,7 @@ public class PostProcessingManager {
     private final OverloadVisionEffect overloadVision = new OverloadVisionEffect();
     private final CrtMonitorEffect crtMonitor = new CrtMonitorEffect();
     private final BlastDistortionEffect blastDistortion = new BlastDistortionEffect();
-    private boolean lightCaptureHeld; // 开发诊断按键的按下沿状态。
+    // private boolean lightCaptureHeld; // 开发诊断按键的按下沿状态。
     /**
      * 通用屏幕空间光照；来源列表在构造期固定，优先级与容量规则见各来源自己的声明。
      *
@@ -122,7 +122,8 @@ public class PostProcessingManager {
     @SubscribeEvent
     private static void onClientTick(ClientTickEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
-        onLightCaptureTick(mc);
+        // 开发诊断：与KeyBinding中的F6定义、注册及下方辅助方法一起启用。
+        // onLightCaptureTick(mc);
         ImpactLightSource.INSTANCE.advance(mc.level);
         if (mc.level == null) {
             INSTANCE.disposeAll();
@@ -131,15 +132,15 @@ public class PostProcessingManager {
         }
     }
 
-    private static void onLightCaptureTick(Minecraft mc) {
-        boolean down = KeyBinding.lightCaptureKey.isDown();
-        boolean clicked = false;
-        while (KeyBinding.lightCaptureKey.consumeClick()) clicked = true;
-        if (clicked && !INSTANCE.lightCaptureHeld && mc.level != null && mc.screen == null) {
-            INSTANCE.screenSpaceLight.requestCapture();
-        }
-        INSTANCE.lightCaptureHeld = down;
-    }
+    // private static void onLightCaptureTick(Minecraft mc) {
+    //     boolean down = KeyBinding.lightCaptureKey.isDown();
+    //     boolean clicked = false;
+    //     while (KeyBinding.lightCaptureKey.consumeClick()) clicked = true;
+    //     if (clicked && !INSTANCE.lightCaptureHeld && mc.level != null && mc.screen == null) {
+    //         INSTANCE.screenSpaceLight.requestCapture();
+    //     }
+    //     INSTANCE.lightCaptureHeld = down;
+    // }
 
     // ========== 对外开关 ==========
 

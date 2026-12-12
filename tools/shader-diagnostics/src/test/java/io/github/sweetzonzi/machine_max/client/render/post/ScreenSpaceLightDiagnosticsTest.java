@@ -62,10 +62,12 @@ class ScreenSpaceLightDiagnosticsTest {
             int count = uniform.get("count").getAsInt();
             if (count > 16) declared.put(uniform.get("name").getAsString(), count);
         }
-        String[] names = ScreenSpaceLightDiagnostics.arrayNames(2);
-        int[] lengths = ScreenSpaceLightDiagnostics.arrayLengths(2);
-        assertEquals(names.length, declared.size(), "程序 JSON 声明的光照数组必须与格式 2 的回放契约一一对应");
+        String[] names = ScreenSpaceLightDiagnostics.arrayNames(3);
+        int[] lengths = ScreenSpaceLightDiagnostics.arrayLengths(3);
+        assertEquals(names.length, declared.size(), "程序 JSON 声明的光照数组必须与当前格式 3 的回放契约一一对应");
         for (int i = 0; i < names.length; i++) assertEquals(lengths[i], declared.get(names[i]), names[i]);
+        assertArrayEquals(new int[]{128, 128, 128, 128, 64}, ScreenSpaceLightDiagnostics.arrayLengths(2),
+                "格式 2 的历史截取仍使用旧数组长度");
     }
 
     @Test void rejectsTruncatedDepthBeforeCreatingGraphicsContext() throws Exception {
