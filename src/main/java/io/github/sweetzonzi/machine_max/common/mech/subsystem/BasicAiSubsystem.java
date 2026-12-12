@@ -8,6 +8,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
 import io.github.sweetzonzi.machine_max.common.control.drive.AutoDriver;
 import io.github.sweetzonzi.machine_max.common.control.drive.DriveCommand;
+import io.github.sweetzonzi.machine_max.common.control.drive.PursuitDriver;
 import io.github.sweetzonzi.machine_max.common.control.drive.ReferencePath;
 import io.github.sweetzonzi.machine_max.common.control.drive.SpeedEnvelope;
 import io.github.sweetzonzi.machine_max.common.control.drive.TrackingSnapshot;
@@ -76,10 +77,16 @@ import java.util.function.Consumer;
  * {@code aim_outputs} 接线表达，类型本身不带角色键：接上瞄准输出就是炮手，再写上 {@code drive} 块
  * 就能连驾驶员一起做。
  * <p>
- * 驾驶与瞄准是两条独立的循环：驾驶吃的是一条装上的参考（{@link #beginAutopilot}），不读当前目标，
- * 因此没有目标时车照开、没有参考时炮照打。参考由命令侧装入、由 pass 给自己收边——起点取车控的控制点、
- * 切线取车头方向、入口车速取当前车速，包络与余量从车控静态属性与 {@code drive} 块现取。席位有人时
- * 驾驶整段让位（车控按输入频道顺序先读座位那条），参考留着，人离开后从当时的位姿重新接管。
+ * 驾驶与瞄准是两条独立的循环：瞄准每 tick 都跑，驾驶只在两种情形下接管——目标在交战门外时自己开过去
+ * （见 {@link #advancePursuit}），或命令侧装进了一条参考（{@link #beginAutopilot}，供调试与验收用，
+ * 优先于追击）。两者都不影响瞄准：没有目标时车停着，没有参考时炮照打。追击的几何由
+ * {@link PursuitDriver} 现画——起点取车控的控制点、方向取目标方向、包络与余量从车控静态属性与
+ * {@code drive} 块现取。席位有人时驾驶整段让位（车控按输入频道顺序先读座位那条），人离开后从当时的
+ * 位姿重新接管。
+ * <p>
+ * 追击的停与走是两档迟滞：目标出了交战门才开始追，进到交战门里侧减去一段容差（
+ * {@link PursuitDriver#standoffDistance}）就刹停并交还车控，停在带内不追、目标再跑出去才重新起步。
+ * 停车走的是与参考跑完同一条收尾路径——踩住脚刹到停，停稳才交还，而不是直接撤输入。
  * <p>
  * 客户端与服务端各自选敌并发送本地火控信号；客户端的开火仅驱动表现。只有判为敌对的可见活物
  * 才能被选中和保持。关系判别优先读实例覆盖，再读型号定义的目标关系表：没有表时一律按敌对（旧 PvE 判别），有表时按书写
@@ -153,7 +160,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      */
     private static final DriveCommand PARKING_COMMAND = new DriveCommand(0.0, 0.0, 1.0);
 
-    /** 已装上的参考；{@code null} 表示本 AI 不接管行驶。 */
+    /** 已装上的参考；{@code null} 表示命令侧没有给本 AI 装参考。 */
     @Nullable
     private ReferencePath autopilotRoute;
     /** 与当前参考绑定的跟踪参数：两条余量在装参考时定下，换参考就重取。 */
@@ -172,6 +179,11 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     private SpeedEnvelope driveEnvelope;
     /** 本 AI 是否在 {@link CarControllerSubsystem#AUTOPILOT_MOVE} 上留着自己写的槽位。 */
     private boolean hasPublishedDrive;
+    /** 追击制导；结构变化、车控或包络失效时随 {@link #releaseDrive()} 一起置空。 */
+    @Nullable
+    private PursuitDriver pursuitDriver;
+    /** 正在接近目标：目标出交战门时起步，进到停车带内或目标消失时清除。 */
+    private boolean pursuing;
 
     /** 一个已算过分的候选：瞄准点、距离与总分各只取一次，排序不反复读取实体。 */
     private record ScoredCandidate(EntityTarget target, Vec3 aimPoint, double distanceSq, double score) {
@@ -467,6 +479,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         releaseDrive();
         driveController = null;
         driveEnvelope = null;
+        pursuitDriver = null;
     }
 
     /**
@@ -1019,10 +1032,10 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程：撤掉本 AI 的驾驶输入并放弃当前参考。
+     * 主线程：撤掉本 AI 的驾驶输入并放弃当前参考与追击状态。
      *
-     * <p>参考与跟踪器历史一起丢弃：再一次 {@link #beginAutopilot} 会从当时的位姿重新起算，
-     * 不会接续上一条参考的偏置与积分。</p>
+     * <p>参考、跟踪器历史与追击状态一起丢弃：再一次 {@link #beginAutopilot} 会从当时的位姿重新起算，
+     * 不会接续上一条参考的偏置与积分；追击则在下一次目标出交战门时重新起步。</p>
      */
     public void stopAutopilot() {
         releaseDrive();
@@ -1037,10 +1050,13 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * 高速下往往只剩滑行。收尾与调试停止都要的是“刹车到停”，也就是参考跑完后的同一段处置
      * （{@code parking}）；因此这里只立一个标志，由 {@link #updateDrive()} 继续投递制动指令。</p>
      *
+     * <p>本 AI 此刻没有在下发驾驶指令时无从收尾：参考装了但还没跑第一拍、追击没起步、
+     * 或者已经交还车控——这些情形一律返回 {@code false}，不立一个永远不会被消费的收尾标志。</p>
+     *
      * @return 已经开始收尾返回 {@code true}；本来就没接管行驶、或已经处于收尾时返回 {@code false}
      */
     public boolean beginParking() {
-        if (autopilotRoute == null || parking) return false;
+        if (parking || (autopilotRoute == null && !hasPublishedDrive)) return false;
         parking = true;
         return true;
     }
@@ -1052,36 +1068,45 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      */
     @Nullable
     public TrackingSnapshot autopilotSnapshot() {
-        return autopilotDriver == null ? null : autopilotDriver.snapshot();
+        if (autopilotDriver != null) return autopilotDriver.snapshot();
+        return pursuitDriver == null ? null : pursuitDriver.snapshot();
     }
 
     /**
      * 主线程：读取当前装上的参考。
      *
+     * <p>追击也有一条参考（每 0.5 s 重画一次），因此调试命令在追击期间同样读得到读数；
+     * 没有接管行驶时两个来源都为空。</p>
+     *
      * @return 参考；不接管行驶时为 {@code null}
      */
     @Nullable
     public ReferencePath autopilotRoute() {
-        return autopilotRoute;
+        if (autopilotRoute != null) return autopilotRoute;
+        return pursuitDriver == null ? null : pursuitDriver.reference();
     }
 
     /**
-     * 主线程：推进一拍自动驾驶。
+     * 主线程：推进一拍驾驶，命令侧装过参考时跑那条，否则跑追击。
      *
-     * <p>顺序是「失效先撤 → 让位 → 还没起步就起 → 跑完就收尾 → 否则跑一拍」。失效、人类接管与位姿不可用
-     * 共用同一个出口 {@link #releaseDrive()}：撤回本 AI 在 {@code autopilot_move} 上的槽位并丢掉跟踪器。
-     * 其中让位不靠撤槽位成立——{@code autopilot_move} 排在内容包声明的乘员频道之后，席位有人时车控读到的
-     * 是玩家那一份；撤槽位是为了不留一条陈旧指令：席位一空，座位把移动频道写成 {@link EmptySignal}，
-     * 车控随即往下一条频道找，槽里若还留着坐进来之前的那一脚油门，就会按它走一拍。参考只在跑完、
-     * 调用方要求收尾、停用、摧毁、拆离与被替换时消失——人类让位只是暂停，人离开后从当时的位姿重新接管
-     * （跟踪器历史已丢，因此不会带着人类驾驶期间的偏置跳一下）。</p>
+     * <p>顺序是「失效先撤 → 让位 → 收尾 → 命令侧的参考 → 追击」。失效、人类接管与位姿不可用
+     * 共用同一个出口 {@link #releaseDrive()}：撤回本 AI 在 {@code autopilot_move} 上的槽位、
+     * 丢掉跟踪器与追击状态。其中让位不靠撤槽位成立——{@code autopilot_move} 排在内容包声明的乘员频道
+     * 之后，席位有人时车控读到的是玩家那一份；撤槽位是为了不留一条陈旧指令：席位一空，座位把移动频道
+     * 写成 {@link EmptySignal}，车控随即往下一条频道找，槽里若还留着坐进来之前的那一脚油门，
+     * 就会按它走一拍。人离开后从当时的位姿重新接管（历史已丢，因此不会带着人类驾驶期间的偏置跳一下）。</p>
+     *
+     * <p>命令侧的参考优先于追击：{@code /mm autodrive} 装参考时会先 {@link #stopAutopilot()}，
+     * 追击状态随之清空；参考跑完停稳以后，追击在目标仍处于门外时重新起步。</p>
      */
     private void updateDrive() {
-        if (autopilotRoute == null) return;
-        if (getLevel().isClientSide() || !isActive() || isDestroyed() || getSubPart().isRemoved) {
+        if (getLevel().isClientSide()) return;
+        if (!isActive() || isDestroyed() || getSubPart().isRemoved) {
             stopAutopilot();
             return;
         }
+        // 既没有命令侧装上的参考、型号又不允许驾驶：整段跳过，免去每 tick 一次车控解析。
+        if (autopilotRoute == null && !canDrive()) return;
         CarControllerSubsystem controller = driveController();
         if (controller == null || driveEnvelope == null) {
             releaseDrive();
@@ -1095,6 +1120,19 @@ public final class BasicAiSubsystem extends BasicSubsystem {
             parkDrive(controller);
             return;
         }
+        if (autopilotRoute != null) {
+            advanceAutopilotRoute(controller);
+            return;
+        }
+        advancePursuit(controller);
+    }
+
+    /**
+     * 主线程：跑一拍命令侧装上的参考。
+     *
+     * @param controller 本装配体的车控
+     */
+    private void advanceAutopilotRoute(CarControllerSubsystem controller) {
         if (autopilotDriver == null) {
             autopilotDriver = new AutoDriver(autopilotRoute, driveEnvelope, autopilotTuning);
         }
@@ -1113,6 +1151,80 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         if (autopilotDriver.finished()) parking = true;
         // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的车不会响应踏板。
         getSubPart().part.assembly.activatePhysics();
+    }
+
+    /**
+     * 主线程：推进一拍追击制导。
+     *
+     * <p>三档判断：没有目标就收尾停车；在交战门内且没在追就什么都不做（只管打）；在追就按停车点画参考。
+     * 起步与停车用两个不同的门槛——门外才起步、进到门里侧再减掉容差才停，两者之间的宽度就是迟滞带，
+     * 目标在门口来回漂不会变成一起一停。收尾一旦开始就不再重新起步：剩余距离进到制动距离以内时
+     * 交给刹停程序，停稳后由车控的自动手刹保持，目标重新跑出交战门才会再追。</p>
+     *
+     * @param controller 本装配体的车控
+     */
+    private void advancePursuit(CarControllerSubsystem controller) {
+        DriveAttr config = aiAttr.getStaticAttribute().getDrive().orElse(null);
+        if (config == null) return;
+        EntityTarget target = currentTarget;
+        if (target == null) {
+            if (!pursuing) return;
+            pursuing = false;
+            beginParking();
+            return;
+        }
+        Vector3f point = controlPoint(controller);
+        Vector3f front = controller.getSubPart().getFrontVector();
+        double heading = AutoDriver.headingOf(front.x, front.z);
+        float speed = Math.max(controller.speed, 0.0f);
+        if (!isUsablePose(point, heading) || !Float.isFinite(speed)) {
+            releaseDrive();
+            return;
+        }
+        Vec3 here = new Vec3(point.x, point.y, point.z);
+        Vec3 aim = target.point(1);
+        double distance = Math.hypot(aim.x - here.x, aim.z - here.z);
+        double engageRange = settings.engageRange().orElseGet(aiAttr.getStaticAttribute()::getEngageRange);
+        PursuitDriver driver = pursuitDriver(config);
+        if (driver == null) return;
+        if (!pursuing) {
+            if (distance <= engageRange) return;
+            // 上一次接手（人类驾驶、结构变化）留下的跟踪器历史不能带进这一次起步。
+            driver.reset();
+            pursuing = true;
+        }
+        double standoff = PursuitDriver.standoffDistance(engageRange);
+        if (distance <= standoff || distance - standoff <= driver.stoppingDistance(speed)) {
+            // 直接立收尾标志而不是走 beginParking()：起步那一拍就可能已经该停车（目标刚出交战门、
+            // 车又正好在跑），此刻还没有写过任何驾驶指令，按“有没有可撤的槽位”判定会把这一次收尾吞掉，
+            // 下一拍再判一次仍然是同一结论，于是车既不接近也不刹车。
+            pursuing = false;
+            parking = true;
+            return;
+        }
+        Vec3 goal = PursuitDriver.goalPoint(here, aim, standoff);
+        publishDrive(controller, driver.advance(here, heading, speed, goal, DRIVE_DT));
+        // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的车不会响应踏板。
+        getSubPart().part.assembly.activatePhysics();
+    }
+
+    /**
+     * 主线程：取（必要时新建）本 AI 的追击制导器。
+     *
+     * <p>包络与余量只在结构变化时变，因此随 {@link #driveEnvelope} 一起缓存；结构变化清掉包络时
+     * 这里也会重建。型号没有 {@code drive} 块时调用方早已返回，不会走到这里。</p>
+     *
+     * @param config 型号的驾驶块
+     * @return 追击制导器；包络不可用时为 {@code null}
+     */
+    @Nullable
+    private PursuitDriver pursuitDriver(DriveAttr config) {
+        PursuitDriver cached = pursuitDriver;
+        if (cached != null) return cached;
+        if (driveEnvelope == null) return null;
+        pursuitDriver = new PursuitDriver(driveEnvelope,
+                TrackingTuning.defaults(config.corneringMargin(), config.brakingMargin()), config.chaseSpeed());
+        return pursuitDriver;
     }
 
     /**
@@ -1143,11 +1255,11 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程：撤掉本 AI 在自动驾驶频道上的槽位并丢弃跟踪器历史。
+     * 主线程：撤掉本 AI 在自动驾驶频道上的槽位并丢弃跟踪器与追击状态。
      *
      * <p>写 {@link EmptySignal} 而不是零字节的驾驶输入：零字节是“踩着零油门、零刹车”，车控会照它
-     * 平滑踏板；空信号表达的是“这一路没有来源”，车控因此走自己的离座分支。跟踪器历史同样一起丢，
-     * 让下一次接管从当时的位姿重新收敛。</p>
+     * 平滑踏板；空信号表达的是“这一路没有来源”，车控因此走自己的离座分支。跟踪器历史与追击状态
+     * 同样一起丢，让下一次接管从当时的位姿重新收敛。</p>
      */
     private void releaseDrive() {
         if (hasPublishedDrive && driveController != null) {
@@ -1156,6 +1268,8 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         hasPublishedDrive = false;
         autopilotDriver = null;
         parking = false;
+        pursuing = false;
+        pursuitDriver = null;
     }
 
     /**
@@ -1174,6 +1288,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         if (cached != null && !cached.isDestroyed() && !cached.getSubPart().isRemoved) return cached;
         driveController = null;
         driveEnvelope = null;
+        pursuitDriver = null;
         for (AbstractSubsystem candidate : getOwner().getSubsystemController().getAllSubsystems()) {
             if (!(candidate instanceof CarControllerSubsystem car)
                     || car.isDestroyed() || car.getSubPart().isRemoved) {

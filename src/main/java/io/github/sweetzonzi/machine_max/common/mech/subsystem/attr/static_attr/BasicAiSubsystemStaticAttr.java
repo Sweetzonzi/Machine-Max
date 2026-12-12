@@ -31,7 +31,7 @@ import java.util.stream.Stream;
  * <p>
  * 三处距离各司其职：扫描半径管"能不能发现、还能不能跟住"，交战门管"现在该不该扣扳机"，
  * 武器射程与弹道归武器侧，AI 不重复配置。驾驶块 {@code drive} 是第四块，可整块缺省，
- * 缺省表示这个型号不接管行驶。
+ * 缺省表示这个型号不接管行驶；写了它的型号会自己把车开到交战门里侧再停下开火。
  */
 @Getter
 public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
@@ -208,16 +208,20 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     }
 
     /**
-     * 驾驶块：这台 AI 能不能开车，以及它开车时用多大的余量。
+     * 驾驶块：这台 AI 能不能开车、开得多保守、追目标时开多快。
      *
      * <p>整块是驾驶的准入：没有这一块时 AI 不接管行驶，即使外部给它装了参考路径；写了空块
-     * {@code "drive": {}} 就按默认余量驾驶。两个余量都是“名义值的百分之几”，越小越保守：
+     * {@code "drive": {}} 就按默认余量与默认车速驾驶。两个余量都是“名义值的百分之几”，越小越保守：
      * 过弯只用到这一比例的可用侧向加速度，规划制动只按这一比例的名义减速度推进。</p>
+     *
+     * <p>有这一块就意味着会追：目标在交战门外时车自己开过去，进到交战门里侧再停。不是每个型号都想
+     * 追（例如只负责防空的固定炮位），那就不要写这一块——只写 {@code decide} 的型号仍然只瞄准开火。</p>
      *
      * @param corneringMargin 过弯余量，范围 0.3 至 0.95
      * @param brakingMargin 制动余量，范围 0.3 至 0.95
+     * @param chaseSpeed 追击巡航车速（m/s），范围 0.5 至 40；实际车速还会被转向需求与参考剖面压低
      */
-    public record DriveAttr(double corneringMargin, double brakingMargin) {
+    public record DriveAttr(double corneringMargin, double brakingMargin, double chaseSpeed) {
 
         /** 允许的最小余量：再小会让限速低到车开不动。 */
         public static final double MIN_MARGIN = 0.3;
@@ -228,14 +232,30 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         /** 不写字段时的余量。 */
         public static final double DEFAULT_MARGIN = 0.7;
 
+        /** 不写字段时的追击巡航车速（m/s）：越野路面上的常规追击速度。 */
+        public static final double DEFAULT_CHASE_SPEED = 8.0;
+
+        /** 允许的最低巡航车速（m/s）：低于此值追击退化成爬行，不如不写驾驶块。 */
+        public static final double MIN_CHASE_SPEED = 0.5;
+
+        /** 允许的最高巡航车速（m/s）：方块的尺度上再快也没有意义。 */
+        public static final double MAX_CHASE_SPEED = 40.0;
+
         private static final Codec<Double> MARGIN_CODEC = Codec.DOUBLE.validate(margin ->
                 margin >= MIN_MARGIN && margin <= MAX_MARGIN
                         ? DataResult.success(margin)
                         : DataResult.error(() -> "驾驶余量必须在 " + MIN_MARGIN + " 至 " + MAX_MARGIN + " 之间，实际为 " + margin));
 
+        private static final Codec<Double> CHASE_SPEED_CODEC = Codec.DOUBLE.validate(speed ->
+                Double.isFinite(speed) && speed >= MIN_CHASE_SPEED && speed <= MAX_CHASE_SPEED
+                        ? DataResult.success(speed)
+                        : DataResult.error(() -> "chase_speed must be finite and between "
+                                + MIN_CHASE_SPEED + " and " + MAX_CHASE_SPEED + ", actual " + speed));
+
         public static final Codec<DriveAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 MARGIN_CODEC.optionalFieldOf("cornering_margin", DEFAULT_MARGIN).forGetter(DriveAttr::corneringMargin),
-                MARGIN_CODEC.optionalFieldOf("braking_margin", DEFAULT_MARGIN).forGetter(DriveAttr::brakingMargin)
+                MARGIN_CODEC.optionalFieldOf("braking_margin", DEFAULT_MARGIN).forGetter(DriveAttr::brakingMargin),
+                CHASE_SPEED_CODEC.optionalFieldOf("chase_speed", DEFAULT_CHASE_SPEED).forGetter(DriveAttr::chaseSpeed)
         ).apply(instance, DriveAttr::new));
     }
 

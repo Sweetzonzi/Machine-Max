@@ -33,7 +33,6 @@ public final class AutoDriver {
     /** 满量程：车控按 {@code 字节 / 100} 还原成 [-1, 1]。 */
     private static final int FULL_SCALE = 100;
 
-    private final ReferencePath reference;
     private final PathTracker tracker;
     /** 最近一拍输出；{@code null} 表示还没跑过第一拍。 */
     private TrackingSnapshot last;
@@ -46,8 +45,21 @@ public final class AutoDriver {
      * @param tuning 跟踪参数，非空
      */
     public AutoDriver(ReferencePath reference, SpeedEnvelope envelope, TrackingTuning tuning) {
-        this.reference = reference;
         this.tracker = new PathTracker(reference, envelope, tuning);
+    }
+
+    /**
+     * 主线程：换一条参考，保留跟踪器已经学到的历史。
+     *
+     * <p>用在同一次接管里参考被重画的情形（追击制导的定期重画）：车没换、位姿与车速连续，
+     * 转向偏置与车速积分因此不该清零。最近一拍输出随之作废——它挂在旧参考的弧长上，
+     * 新参考要跑一拍才有读数。</p>
+     *
+     * @param next 新的参考，起点应当是车辆此刻的控制点，非空
+     */
+    public void retarget(ReferencePath next) {
+        tracker.retarget(next);
+        last = null;
     }
 
     /**
@@ -72,7 +84,7 @@ public final class AutoDriver {
      *         {@code false}
      */
     public boolean finished() {
-        return last != null && last.progress() >= reference.length() - FINISH_TOLERANCE;
+        return last != null && last.progress() >= tracker.reference().length() - FINISH_TOLERANCE;
     }
 
     /**
@@ -114,12 +126,12 @@ public final class AutoDriver {
     }
 
     /**
-     * 读取本实例跟随的参考。
+     * 读取本实例当前跟随的参考。
      *
-     * @return 构造时传入的参考
+     * @return 最近一次构造或 {@link #retarget(ReferencePath)} 装上的参考
      */
     public ReferencePath reference() {
-        return reference;
+        return tracker.reference();
     }
 
     /**

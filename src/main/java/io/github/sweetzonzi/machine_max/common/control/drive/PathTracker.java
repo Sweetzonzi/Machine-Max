@@ -31,7 +31,7 @@ public final class PathTracker {
     /** 判定转向贴限的阈值。 */
     private static final double SATURATION_THRESHOLD = 0.999;
 
-    private final ReferencePath reference;
+    private ReferencePath reference;
     private final SpeedEnvelope envelope;
     private final TrackingTuning tuning;
     private final BrakingEstimator brakingEstimator;
@@ -159,6 +159,25 @@ public final class PathTracker {
                 currentSpeed,
                 planDeceleration,
                 Math.abs(steer) >= SATURATION_THRESHOLD);
+    }
+
+    /**
+     * 主线程：换一条参考，保留本拍之前学到的状态。
+     *
+     * <p>与 {@link #reset()} 的差别在于车有没有换：{@code reset()} 用在传送、重进恢复态这类
+     * 位姿与车速都不连续的时刻，历史必须整体丢弃；本方法用在同一次接管里参考被重画（追击制导的定期
+     * 重画）时——车还是那一辆，位姿与航向连续，因此转向偏置、车速积分、上一拍航向、横摆滤波与制动
+     * 窗口全部保留。整份丢掉等于每重画一次就把控制器重启一次：积分项永远攒不起来，阻尼项在重启后的
+     * 头两拍为零。</p>
+     *
+     * <p>投影先验归零：新参考的起点应当就是车辆此刻的控制点，弧长 0 才是它该在的位置；留在上一条参考
+     * 的弧长上会让等距分支解到新参考的终点一侧。</p>
+     *
+     * @param next 新的参考，起点应当是车辆此刻的控制点，非空
+     */
+    public void retarget(ReferencePath next) {
+        this.reference = next;
+        this.previousProgress = 0.0;
     }
 
     /**
