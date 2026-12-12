@@ -387,10 +387,26 @@
       "properties": {
         "on_deactivate": { "$ref": "../../base/sound_event.schema.json" },
         "on_destroyed": { "$ref": "../../base/sound_event.schema.json" },
-        "on_activate": { "$ref": "../../base/sound_event.schema.json" }
+        "on_activate": { "$ref": "../../base/sound_event.schema.json" },
+        "target_locked": {
+          "$ref": "../../base/sound_event.schema.json",
+          "description": "锁定提示音：从没有目标拿到一个目标、或换到另一个目标时响一次。只在客户端播放，可闻半径由 range 决定；缺省为空音效（半径 0），即不发声。",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 0
+          }
+        },
+        "target_lost": {
+          "$ref": "../../base/sound_event.schema.json",
+          "description": "脱锁提示音：丢掉当前目标、且同一 tick 的重扫没有找到替代者时响一次。只在客户端播放，可闻半径由 range 决定；缺省为空音效（半径 0），即不发声。",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 0
+          }
+        }
       },
       "additionalProperties": false,
-      "description": "子系统基本音效配置。"
+      "description": "子系统音效配置：基础三音（被摧毁 / 激活 / 失活）加两条目标提示音。一次目标变化最多响一声，因此不需要冷却字段。"
     }
   },
   "required": ["type", "observe"],

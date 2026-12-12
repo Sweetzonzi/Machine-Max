@@ -63,10 +63,19 @@ public class BasicSubsystemStaticAttr extends AbstractSubsystemStaticAttr {
             SoundEvent onActivated,
             SoundEvent onDeactivated
     ) {
+        /**
+         * 空音效：事件存在、半径为 0，用来表达"这一档不发声"。
+         *
+         * <p>内容侧不写某个音效字段时取它，因此"没配"等于"安静"，不需要额外的开关字段；
+         * 客户端即使收到这一声也听不到。</p>
+         */
+        public static final SoundEvent SILENT = SoundEvent.createFixedRangeEvent(
+                ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "empty_sound"), 0f);
+
         public static final BasicSoundAttr DEFAULT = new BasicSoundAttr(
-                SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "empty_sound"), 0),
-                SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "empty_sound"), 0),
-                SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "empty_sound"), 0)
+                SILENT,
+                SILENT,
+                SILENT
         );
 
         public static final MapCodec<BasicSoundAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(

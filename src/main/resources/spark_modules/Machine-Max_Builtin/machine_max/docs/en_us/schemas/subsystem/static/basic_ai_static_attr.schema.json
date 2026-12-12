@@ -387,10 +387,26 @@
       "properties": {
         "on_deactivate": { "$ref": "../../base/sound_event.schema.json" },
         "on_destroyed": { "$ref": "../../base/sound_event.schema.json" },
-        "on_activate": { "$ref": "../../base/sound_event.schema.json" }
+        "on_activate": { "$ref": "../../base/sound_event.schema.json" },
+        "target_locked": {
+          "$ref": "../../base/sound_event.schema.json",
+          "description": "Lock cue: played once when the AI goes from no target to a target, or switches to another target. Client-side only; the audible radius comes from range. Defaults to the empty sound (range 0), which means no cue.",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 0
+          }
+        },
+        "target_lost": {
+          "$ref": "../../base/sound_event.schema.json",
+          "description": "Lost cue: played once when the current target is dropped and the same tick's rescan finds no replacement. Client-side only; the audible radius comes from range. Defaults to the empty sound (range 0), which means no cue.",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 0
+          }
+        }
       },
       "additionalProperties": false,
-      "description": "Basic subsystem sound configuration."
+      "description": "Subsystem sound configuration: the three basic sounds (destroyed / activated / deactivated) plus two target cues. One target change plays at most one cue, so no cooldown field is needed."
     }
   },
   "required": ["type", "observe"],

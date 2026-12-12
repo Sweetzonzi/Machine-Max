@@ -370,6 +370,18 @@
     ],
     "subtitle": "subtitles.subsystem.warhead.beep"
   },
+  "subsystem.ai.target_locked": {
+    "sounds": [
+      "machine_max:subsystem/ai/target_locked"
+    ],
+    "subtitle": "subtitles.subsystem.ai.target_locked"
+  },
+  "subsystem.ai.target_lost": {
+    "sounds": [
+      "machine_max:subsystem/ai/target_lost"
+    ],
+    "subtitle": "subtitles.subsystem.ai.target_lost"
+  },
   "subsystem.loader.reload_start": {
     "sounds": [
       "machine_max:subsystem/loader/reload_start"

@@ -13,6 +13,7 @@ import lombok.Getter;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.sounds.SoundEvent;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -41,6 +42,8 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     private final AiOrient orient;
     /** 驾驶块；为空表示这个型号不接管行驶。见 {@link DriveAttr}。 */
     private final Optional<DriveAttr> drive;
+    /** 型号音效块：基础三音加锁定与脱锁提示音，见 {@link BasicAiSoundAttr}。 */
+    private final BasicAiSoundAttr sounds;
 
     /**
      * 型号的编解码器：基础属性、探测块、决策块与音效沿用普通字段校验，只对 {@code orient} 块做严格检查。
@@ -61,7 +64,7 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         @Override
         public <T> RecordBuilder<T> encode(BasicAiSubsystemStaticAttr attr, DynamicOps<T> ops, RecordBuilder<T> prefix) {
             RecordBuilder<T> builder = BASE_CODEC.encode(
-                    new Base(attr.getBasicAttr(), attr.observe, attr.decide, attr.drive, attr.getSoundAttr()), ops, prefix);
+                    new Base(attr.getBasicAttr(), attr.observe, attr.decide, attr.drive, attr.sounds), ops, prefix);
             if (attr.orient.targetRelations().isEmpty()) return builder;
             DataResult<T> encoded = AiOrient.CODEC.encodeStart(ops, attr.orient);
             builder.withErrorsFrom(encoded);
@@ -81,7 +84,7 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             ObserveAttr.CODEC.fieldOf("observe").forGetter(Base::observe),
             DecideAttr.CODEC.codec().optionalFieldOf("decide", DecideAttr.DEFAULT).forGetter(Base::decide),
             DriveAttr.CODEC.optionalFieldOf("drive").forGetter(Base::drive),
-            BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(Base::sounds)
+            BasicAiSoundAttr.CODEC.optionalFieldOf("sounds", BasicAiSoundAttr.DEFAULT).forGetter(Base::sounds)
     ).apply(instance, Base::new));
 
     /**
@@ -92,15 +95,16 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      * @param decide 决策块，缺省时按持续射击处理
      * @param orient 目标关系表；{@link AiOrient#EMPTY} 表示没有规则表
      * @param drive 驾驶块；为空表示这个型号不接管行驶
-     * @param sounds 激活、停用和损毁等生命周期音效
+     * @param sounds 型号音效块：激活、停用、损毁等生命周期音效，以及锁定与脱锁提示音
      */
     public BasicAiSubsystemStaticAttr(BasicAttr basicAttr, ObserveAttr observe, DecideAttr decide,
-                                      AiOrient orient, Optional<DriveAttr> drive, BasicSoundAttr sounds) {
-        super(basicAttr, sounds);
+                                      AiOrient orient, Optional<DriveAttr> drive, BasicAiSoundAttr sounds) {
+        super(basicAttr, sounds.basicSounds());
         this.observe = observe;
         this.decide = decide;
         this.orient = orient;
         this.drive = drive;
+        this.sounds = sounds;
     }
 
     /**
@@ -608,6 +612,36 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     /** 型号里 {@code orient} 之外的字段，只在解码/编码时成对搬运。 */
     private record Base(BasicAttr basicAttr, ObserveAttr observe, DecideAttr decide, Optional<DriveAttr> drive,
-                        BasicSoundAttr sounds) {
+                        BasicAiSoundAttr sounds) {
+    }
+
+    /**
+     * basic_ai 的音效块——基础三音加两条目标提示音。
+     *
+     * <p>结构与其它子系统同一形态：{@code sounds} 是一个扁平对象，基础三音由
+     * {@link BasicSoundAttr#basicSounds} 复用，本类型自己的音效另加字段。</p>
+     *
+     * <p>两条提示音都只是雷达提示，不参与任何判定：{@code target_locked} 在"从没有目标到有目标"
+     * （含换到另一个目标）时响一次，{@code target_lost} 在"丢掉目标且同一 tick 的重扫没找到替代者"
+     * 时响一次。两者缺省取 {@link BasicSoundAttr#SILENT}，不写就没有声音；一次目标变化最多响一声，
+     * 因此不需要冷却字段。</p>
+     *
+     * @param basicSounds  基础音效（被摧毁 / 激活 / 失活）
+     * @param targetLocked 锁定提示音；缺省静默
+     * @param targetLost   脱锁且没有新目标时的提示音；缺省静默
+     */
+    public record BasicAiSoundAttr(BasicSoundAttr basicSounds, SoundEvent targetLocked, SoundEvent targetLost) {
+
+        /** 缺省音效：基础三音取 {@link BasicSoundAttr#DEFAULT}，两条提示音静默。 */
+        public static final BasicAiSoundAttr DEFAULT = new BasicAiSoundAttr(
+                BasicSoundAttr.DEFAULT, BasicSoundAttr.SILENT, BasicSoundAttr.SILENT);
+
+        public static final Codec<BasicAiSoundAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                BasicSoundAttr.basicSounds(BasicAiSoundAttr::basicSounds),
+                SoundEvent.DIRECT_CODEC.optionalFieldOf("target_locked", BasicSoundAttr.SILENT)
+                        .forGetter(BasicAiSoundAttr::targetLocked),
+                SoundEvent.DIRECT_CODEC.optionalFieldOf("target_lost", BasicSoundAttr.SILENT)
+                        .forGetter(BasicAiSoundAttr::targetLost)
+        ).apply(instance, BasicAiSoundAttr::new));
     }
 }

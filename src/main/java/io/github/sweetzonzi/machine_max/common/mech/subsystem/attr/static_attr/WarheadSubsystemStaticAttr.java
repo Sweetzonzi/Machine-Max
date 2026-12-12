@@ -3,11 +3,9 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.module.ChargeModuleAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.module.FuzeModuleAttr;
 import lombok.Getter;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 
 import java.util.List;
@@ -110,20 +108,16 @@ public class WarheadSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         private static final float BEEP_END_PITCH = 1.6f;
 
         /**
-         * 缺省提示音：空音效，半径为 0。
+         * 缺省音效：基础三音取 {@link BasicSoundAttr#DEFAULT}，提示音取 {@link BasicSoundAttr#SILENT}。
          *
-         * <p>{@code machine_max:empty_sound} 与基础三音的缺省值同一做法——事件存在但不可闻，
-         * 因此型号不写 {@code sounds.countdown_beep} 时倒计时没有任何声音，不需要额外的开关字段。</p>
+         * <p>型号不写 {@code sounds.countdown_beep} 时倒计时没有任何声音，不需要额外的开关字段。</p>
          */
-        public static final SoundEvent SILENT = SoundEvent.createFixedRangeEvent(
-                ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "empty_sound"), 0f);
-
-        /** 缺省音效：基础三音取 {@link BasicSoundAttr#DEFAULT}，提示音静默。 */
-        public static final WarheadSoundAttr DEFAULT = new WarheadSoundAttr(BasicSoundAttr.DEFAULT, SILENT);
+        public static final WarheadSoundAttr DEFAULT =
+                new WarheadSoundAttr(BasicSoundAttr.DEFAULT, BasicSoundAttr.SILENT);
 
         public static final Codec<WarheadSoundAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 BasicSoundAttr.basicSounds(WarheadSoundAttr::basicSounds),
-                SoundEvent.DIRECT_CODEC.optionalFieldOf("countdown_beep", SILENT)
+                SoundEvent.DIRECT_CODEC.optionalFieldOf("countdown_beep", BasicSoundAttr.SILENT)
                         .forGetter(WarheadSoundAttr::countdownBeep)
         ).apply(instance, WarheadSoundAttr::new));
 

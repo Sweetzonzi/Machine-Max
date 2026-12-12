@@ -27,6 +27,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.B
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetRelationRule;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetScoreRule;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetScoreTable;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.BasicAiSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetRelation;
@@ -368,6 +369,9 @@ public final class BasicAiSubsystem extends BasicSubsystem {
             return;
         }
 
+        // 目标的有无变化要在本 tick 结束时才知道（丢目标与同一 tick 的重新捕获是一对动作），
+        // 因此先记下进这一 tick 时手里有没有目标，再在两条出口各自决定响哪一声。
+        EntityTarget targetBefore = currentTarget;
         Vec3 origin = scanOrigin();
         BasicAiSubsystemStaticAttr model = aiAttr.getStaticAttribute();
         double range = model.getScanRange();
@@ -410,6 +414,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
 
         if (currentTarget == null) {
             clearPublishedControls();
+            playTargetChangeCue(targetBefore);
             return;
         }
 
@@ -426,6 +431,23 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         hasPublishedControls = true;
         // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的炮塔不会响应伺服。
         getSubPart().getPart().assembly.activatePhysics();
+        playTargetChangeCue(targetBefore);
+    }
+
+    /**
+     * 目标的有无变化各响一声：拿到（或换到）一个目标播锁定音，丢了目标且没有替代者播脱锁音。
+     *
+     * <p>判据是"本 tick 开始时的目标"与"本 tick 结束时的目标"是否同一个实例——同一实体取到的
+     * {@link EntityTarget} 恒为同一实例，因此绝大多数 tick 在这里直接返回，不会因为按扫描间隔
+     * 反复复评而重复发声，也不需要冷却计时。两条音都只在客户端播放（见
+     * {@link BasicSubsystem#playLifecycleSound}），不参与服务端任何判定。</p>
+     *
+     * @param before 本 tick 开始时的目标；{@code null} 表示当时没有目标
+     */
+    private void playTargetChangeCue(@Nullable EntityTarget before) {
+        if (before == currentTarget) return;
+        BasicAiSoundAttr sounds = aiAttr.getStaticAttribute().getSounds();
+        playLifecycleSound(currentTarget == null ? sounds.targetLost() : sounds.targetLocked());
     }
 
     /**

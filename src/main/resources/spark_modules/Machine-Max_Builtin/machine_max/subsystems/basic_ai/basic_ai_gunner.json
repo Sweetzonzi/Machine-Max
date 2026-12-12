@@ -6,5 +6,16 @@
   "observe": {
     "scan_range": 32.0,
     "scan_interval_ticks": 5
+  },
+  // 目标提示音：只在客户端发声，24 格内可闻。不写就静默；一次目标变化最多响一声。
+  "sounds": {
+    "target_locked": {
+      "sound_id": "machine_max:subsystem.ai.target_locked",
+      "range": 24
+    },
+    "target_lost": {
+      "sound_id": "machine_max:subsystem.ai.target_lost",
+      "range": 24
+    }
   }
 }

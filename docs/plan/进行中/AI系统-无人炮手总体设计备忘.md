@@ -157,6 +157,8 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
 
 只暴露有消费方的旋钮：`observe` 的两个字段、`decide.engage_range`、`decide.fire_allocation` 的两个字段，以及型号侧的 `orient.target_relations` 是内容作者当前真正会调的；其余行为保持硬编码，等出现第二个真实取值再升级成字段。能力块之间要有依赖校验（例如启用火力分配却没有瞄准能力、启用协同却没有数据面），用 `checkContent` 或解码期校验拦成内容错误，避免“配了但永远不执行”的死配置。交战距离同样受这条约束：解码期要求它不大于扫描半径，否则那一段区间里永远不会有目标。
 
+表现侧另有一块 `sounds`，与其它子系统的音效块同一形态（基础三音由 `BasicSoundAttr` 复用，本类型另加字段）：`target_locked` 在“从没有目标到有目标”（含换到另一个目标）时响一次，`target_lost` 在“丢掉当前目标、且同一 tick 的重扫没有找到替代者”时响一次。判据是本 tick 首尾的目标是不是同一个实例——同一实体取到的 `EntityTarget` 恒为同一实例，所以按扫描间隔反复复评不会重复发声，不需要冷却字段；一次目标变化最多响一声。两条都只在客户端发声（与生命周期音效同一个入口），不参与任何判定；缺省取 `BasicSoundAttr.SILENT`（空音效、半径 0），不写就没有声音。
+
 字段形状（当前实现）：
 
 ```jsonc
@@ -181,6 +183,11 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
       { "type": "team", "relation": "friendly", "name": "blue" },
       { "type": "team", "relation": "hostile", "name": "red" }
     ]
+  },
+  // 目标提示音：不写就静默；可闻半径由 range 决定
+  "sounds": {
+    "target_locked": { "sound_id": "machine_max:subsystem.ai.target_locked", "range": 24 },
+    "target_lost": { "sound_id": "machine_max:subsystem.ai.target_lost", "range": 24 }
   }
 }
 ```
@@ -196,7 +203,7 @@ AI 不必只有一类不可配置的“炮手”，也不必一开始就暴露�
 }
 ```
 
-上两段的字段形状即当前实现：型号用 `observe` / `decide.engage_range` / `decide.fire_allocation` / `orient.target_relations`，安装只用 `aim_outputs` 接线。`decide` 整块可缺省，此时发现即可开火且持续射击；`engage_range` 自身缺省（或写 0）时等于 `observe.scan_range`。`orient` 整块可缺省，缺省即旧 PvE 判别；写了 `target_relations` 就按数组顺序逐条匹配、第一条命中即决定关系，未命中按未知处理，空数组表示不选择任何目标。每条规则是一个平铺对象：`type` 决定按哪一项匹配，`relation` 给出命中后的关系，该类型自己的参数写在同一层。`type` 取 `team`（`name`）、`entity_type`（`id`）、`entity_type_tag`（`id`）、`any`（无参数）或 `hostility`（`value` 取 `enemy` / `neutral` / `passive`，按原版 `Enemy` 与 `NeutralMob` 代码标记分类），与伤害修改器的条件对象同一种判别写法。要「打所有怪、不碰被动生物」，把 `{ "type": "hostility", "relation": "unknown", "value": "passive" }` 写在 `{ "type": "any", "relation": "hostile" }` 前面即可。
+上两段的字段形状即当前实现：型号用 `observe` / `decide.engage_range` / `decide.fire_allocation` / `orient.target_relations` / `sounds`，安装只用 `aim_outputs` 接线。`decide` 整块可缺省，此时发现即可开火且持续射击；`engage_range` 自身缺省（或写 0）时等于 `observe.scan_range`。`orient` 整块可缺省，缺省即旧 PvE 判别；写了 `target_relations` 就按数组顺序逐条匹配、第一条命中即决定关系，未命中按未知处理，空数组表示不选择任何目标。每条规则是一个平铺对象：`type` 决定按哪一项匹配，`relation` 给出命中后的关系，该类型自己的参数写在同一层。`type` 取 `team`（`name`）、`entity_type`（`id`）、`entity_type_tag`（`id`）、`any`（无参数）或 `hostility`（`value` 取 `enemy` / `neutral` / `passive`，按原版 `Enemy` 与 `NeutralMob` 代码标记分类），与伤害修改器的条件对象同一种判别写法。要「打所有怪、不碰被动生物」，把 `{ "type": "hostility", "relation": "unknown", "value": "passive" }` 写在 `{ "type": "any", "relation": "hostile" }` 前面即可。
 
 ## 七、交战策略与火控
 
