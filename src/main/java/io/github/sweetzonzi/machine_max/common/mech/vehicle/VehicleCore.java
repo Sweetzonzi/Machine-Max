@@ -166,6 +166,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
     //渲染
     public float cameraDistance = 4f;//相机距离
+    /** 客户端结构变更时，新零件的呈现位姿与整车形心可能尚未同步。 */
+    private boolean cameraDistancePending;
 
     /** 获取当前绑定的载具实体代理。 */
     @Nullable
@@ -430,7 +432,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private void onStructureChanged(VehicleStructureChangeEvent.Reason reason, HpRecalcMode mode) {
         updateTotalMass();
         recalculateMaxHp(mode);
-        recalculateCameraDistance();
+        if (level.isClientSide()) cameraDistancePending = true;
+        else recalculateCameraDistance();
         clearSignalStorage();
         rebuildSignalTargets();
         subSystemController.onVehicleStructureChanged();
@@ -684,6 +687,10 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             this.oldPosition = this.position;
             this.oldVelocity = this.velocity;
             this.position = newPos.scale((double) 1 / count);//更新载具形心位置
+            if (cameraDistancePending && inLoadedChunk && !isRemoved) {
+                cameraDistancePending = false;
+                recalculateCameraDistance();
+            }
             this.velocity = newVel.scale((double) 1 / count);//更新载具形心速度
         }
         if (partMap.values().isEmpty() || this.position.y < -1024) {
