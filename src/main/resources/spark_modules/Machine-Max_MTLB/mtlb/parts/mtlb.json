@@ -637,6 +637,7 @@
         "interact_boxes": {
           "interact.mtlb.driver_hatch": {
             "bone": "DriverHatchInteract",
+            "interact_mode": "accurate",
             "signal_targets": {
               "interact": [
                 "subsystem.machine_max.driver_seat"
@@ -645,6 +646,18 @@
           },
           "interact.mtlb.commander_hatch": {
             "bone": "CommanderHatchInteract",
+            "interact_mode": "accurate",
+            "condition": "!local.has_connector('connector.machine_max.hull_turret_axis')",
+            "signal_targets": {
+              "interact": [
+                "subsystem.machine_max.commander_seat"
+              ]
+            }
+          },
+          "interact.mtlb.commander_hatch_2": {
+            "bone": "CommanderHatch2Interact",
+            "interact_mode": "accurate",
+            "condition": "local.has_connector('connector.machine_max.hull_turret_axis')",
             "signal_targets": {
               "interact": [
                 "subsystem.machine_max.commander_seat"
@@ -653,6 +666,7 @@
           },
           "interact.mtlb.back_door": {
             "bone": "RearDoorInteract",
+            "interact_mode": "accurate",
             "signal_targets": {
               "interact": [
                 "subsystem.machine_max.passenger_seat_01",
@@ -668,6 +682,7 @@
           },
           "interact.mtlb.passenger_roof": {
             "bone": "PassengerRoofInteract",
+            "interact_mode": "accurate",
             "signal_targets": {
               "interact": [
                 "subsystem.machine_max.passenger_seat_01",
@@ -823,6 +838,11 @@
             "definition": "machine_max:default_3rd_seat",
             "locator": "commander_seat",
             "control_group_preset": "machine_max:mtlb_commander",
+            "camera_discovery_targets": {
+              "gunner_sight": [
+                "global"
+              ]
+            },
             "passenger_num_outputs": {
               "passenger_num": [
                 "local",

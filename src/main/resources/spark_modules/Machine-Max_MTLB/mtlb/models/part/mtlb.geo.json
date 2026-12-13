@@ -7,8 +7,8 @@
 				"texture_width": 512,
 				"texture_height": 512,
 				"visible_bounds_width": 10,
-				"visible_bounds_height": 4,
-				"visible_bounds_offset": [0, 1, 0]
+				"visible_bounds_height": 5,
+				"visible_bounds_offset": [0, 1.5, 0]
 			},
 			"bones": [
 				{
@@ -15740,11 +15740,11 @@
 				{
 					"name": "DriverHatchInteract",
 					"parent": "HullInteractBoxes",
-					"pivot": [14.25, 32.5, -23.5],
+					"pivot": [14.25, 35, -23.5],
 					"cubes": [
 						{
-							"origin": [7.5, 30, -30],
-							"size": [13.5, 5, 13],
+							"origin": [5.5, 30, -32],
+							"size": [17.5, 10, 17],
 							"uv": {}
 						}
 					]
@@ -15752,11 +15752,23 @@
 				{
 					"name": "CommanderHatchInteract",
 					"parent": "HullInteractBoxes",
-					"pivot": [-11.75, 32.5, -20.75],
+					"pivot": [-11.75, 35, -20.75],
 					"cubes": [
 						{
-							"origin": [-18.5, 30, -27],
-							"size": [13.5, 5, 12.5],
+							"origin": [-20.5, 30, -29],
+							"size": [17.5, 10, 16.5],
+							"uv": {}
+						}
+					]
+				},
+				{
+					"name": "CommanderHatch2Interact",
+					"parent": "HullInteractBoxes",
+					"pivot": [0, 35, -24.5],
+					"cubes": [
+						{
+							"origin": [-5, 30, -32.75],
+							"size": [10, 10, 16.5],
 							"uv": {}
 						}
 					]
@@ -15764,11 +15776,11 @@
 				{
 					"name": "RearDoorInteract",
 					"parent": "HullInteractBoxes",
-					"pivot": [0, 22, 64.5],
+					"pivot": [0, 24, 66],
 					"cubes": [
 						{
-							"origin": [-19, 13, 62],
-							"size": [38, 18, 5],
+							"origin": [-21, 13, 62],
+							"size": [42, 22, 8],
 							"uv": {}
 						}
 					]
@@ -15776,11 +15788,11 @@
 				{
 					"name": "PassengerRoofInteract",
 					"parent": "HullInteractBoxes",
-					"pivot": [0, 32.5, 21.75],
+					"pivot": [0, 35.5, 21.75],
 					"cubes": [
 						{
-							"origin": [-14, 30.5, 14.5],
-							"size": [28, 4, 14.5],
+							"origin": [-17, 30.5, 12],
+							"size": [34, 10, 19.5],
 							"uv": {}
 						}
 					]
@@ -16855,6 +16867,7 @@
 					],
 					"locators": {
 						"pkt_gun_lock": [-13.12411, 33.12596, -28.53325],
+						"pkt_gunner_sight": [-16.5, 34.5, -31],
 						"pkt_muzzle": [-13.3, 33.33, -39.9],
 						"pkt_gun_mass_center": [-13.12, 32.98, -33.88]
 					}
