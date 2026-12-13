@@ -27,7 +27,6 @@ import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
 import io.github.sweetzonzi.machine_max.common.score_reward.SubsystemDisableReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.SubsystemHitReward;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
-import io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload;
 import jme3utilities.math.MyQuaternion;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
@@ -36,7 +35,6 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SyncedDataHolder;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
@@ -104,6 +102,7 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     public static final String TAG_DURABILITY_RATIO = "durability_ratio";
 
     /** 当前子系统为其宿主贡献的额外质量（kg），由子类通过 setExtraMass 管理 */
+    @Getter
     private float extraMass = 0f;
 
     /**
@@ -898,14 +897,6 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
 
     public PhysicsLevel getPhysicsLevel() {
         return SparkLevel.getPhysicsLevel(getLevel());
-    }
-
-    /**
-     * 获取此子系统当前贡献的额外质量。
-     * @return 额外质量（kg）
-     */
-    public float getExtraMass() {
-        return extraMass;
     }
 
     /**
