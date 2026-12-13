@@ -12,10 +12,7 @@ MachineMax 目前支持 Minecraft **1.21.1**，需要 **NeoForge** 21.1.219 及�
 
 ### MachineMax 需要哪些前置模组？
 
-- **SparkCore**（≥ 1.0.1021）：提供基于 Bullet Physics 的物理引擎和基岩版模型动画渲染支持，是 MachineMax 的底层框架。
-- **Kotlin for Forge**（≥ 5.10.0）：MachineMax 和 SparkCore 均使用 Kotlin 编写，需要此模组提供运行时支持。
-
-以上前置模组需与 MachineMax 一同放入 `mods` 文件夹。
+将 MachineMax 和 **Kotlin for Forge 5.10.0 或更高版本**放入 `mods` 文件夹即可。MachineMax 1.2.0-beta.1 已内置 Spark-Core、BallisticsFramework 和 ApricityUI。
 
 ### MachineMax 和机械动力（Create）兼容吗？
 
@@ -240,7 +237,7 @@ MachineMax 使用基岩版几何模型格式（`minecraft:geometry`），这是�
 常见原因：
 
 - **Java 版本不匹配**：MachineMax 需要 Java 21 或更高。如果你的启动器使用了 Java 17 或更老版本，请切换为 Java 21+。
-- **前置模组版本不匹配**：确认 SparkCore 版本 ≥ 1.0.1021，Kotlin for Forge 版本 ≥ 5.10.0。
+- **前置模组版本不匹配**：确认 Kotlin for Forge 版本 ≥ 5.10.0。如果整合包单独安装了 Spark-Core，请检查启动日志中实际加载的版本是否 ≥ 1.0.1050。
 - **模组冲突**：某些修改物理或渲染管线的模组可能与本模组的物理线程产生冲突。尝试在仅加载必要模组的环境下启动，定位冲突源。
 
 ### 载具放置后不动或移动异常
