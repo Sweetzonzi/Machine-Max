@@ -1768,17 +1768,41 @@ public enum MMLanguageRegistry {
             zh_cn, "[%1$s+%2$s] 断开连接点",
             en_us, "[%1$s+%2$s] Detach connector"
     )),
+    HUD_ASSEMBLY_TARGET("hud.hint.machine_max.assembly.target", ImmutableMap.of(
+            zh_cn, "%1$s（%2$s）",
+            en_us, "%1$s (%2$s)"
+    )),
+    HUD_ASSEMBLY_FREE("hud.hint.machine_max.assembly.free", ImmutableMap.of(
+            zh_cn, "自由放置",
+            en_us, "Free placement"
+    )),
+    HUD_ASSEMBLY_NO_SPACE("hud.hint.machine_max.assembly.no_space", ImmutableMap.of(
+            zh_cn, "空间不足",
+            en_us, "Not enough space"
+    )),
+    HUD_ASSEMBLY_CUSTOM_CONNECTOR("hud.hint.machine_max.assembly.custom_connector", ImmutableMap.of(
+            zh_cn, "自定义连接点",
+            en_us, "Custom connector"
+    )),
     HUD_KEY_ASSEMBLY_PLACE("hud.key.machine_max.assembly.place", ImmutableMap.of(
-            zh_cn, "[%1$s] 放置 / 连接",
-            en_us, "[%1$s] Place / connect"
+            zh_cn, "[%1$s] 放置",
+            en_us, "[%1$s] Place"
+    )),
+    HUD_KEY_ASSEMBLY_INSTALL("hud.key.machine_max.assembly.install", ImmutableMap.of(
+            zh_cn, "[%1$s] 安装",
+            en_us, "[%1$s] Install"
+    )),
+    HUD_KEY_ASSEMBLY_FILL("hud.key.machine_max.assembly.fill", ImmutableMap.of(
+            zh_cn, "[%1$s] 填充",
+            en_us, "[%1$s] Fill"
     )),
     HUD_KEY_ASSEMBLY_CYCLE_CONNECTOR("hud.key.machine_max.assembly.cycle_connector", ImmutableMap.of(
-            zh_cn, "[%1$s] 切换连接点",
-            en_us, "[%1$s] Cycle connector"
+            zh_cn, "[%1$s] 连接点：%2$s",
+            en_us, "[%1$s] Connector: %2$s"
     )),
     HUD_KEY_ASSEMBLY_CYCLE_VARIANT("hud.key.machine_max.assembly.cycle_variant", ImmutableMap.of(
-            zh_cn, "[%1$s] 切换变体",
-            en_us, "[%1$s] Cycle variant"
+            zh_cn, "[%1$s] 变体：%2$s",
+            en_us, "[%1$s] Variant: %2$s"
     )),
     HUD_KEY_ASSEMBLY_ADD_ANGLE("hud.key.machine_max.assembly.add_angle", ImmutableMap.of(
             zh_cn, "[%1$s] 旋转零件 (+)",

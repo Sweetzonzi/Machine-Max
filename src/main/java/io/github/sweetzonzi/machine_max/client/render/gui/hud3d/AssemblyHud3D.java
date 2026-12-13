@@ -194,10 +194,10 @@ public class AssemblyHud3D implements IHud3DElement {
                 if (!connector.isInternal() && connector.hasPart()) {
                     if (connector.getIntegrity() < 0.1 * connector.getBasicIntegrity())
                         warningMessages.add(Component.translatable(MMLanguageRegistry.HUD_WARN_CONNECTOR_INTEGRITY_LOW.tag,
-                                Component.translatable(connector.name).getString()));
+                                connector.getDisplayName().getString()));
                     if (connector.getIntegrity() < connector.getBasicIntegrity())
                         hintMessages.add(Component.translatable(MMLanguageRegistry.HUD_HINT_CONNECTOR_INTEGRITY.tag,
-                                Component.translatable(connector.name).getString(),
+                                connector.getDisplayName().getString(),
                                 decimalFormat.format(connector.getIntegrity()),
                                 decimalFormat.format(connector.getBasicIntegrity())));
                 }

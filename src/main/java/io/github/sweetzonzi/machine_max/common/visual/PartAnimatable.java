@@ -4,8 +4,11 @@ import cn.solarmoon.spark_core.animation.IAnimatable;
 import cn.solarmoon.spark_core.animation.anim.AnimController;
 import cn.solarmoon.spark_core.animation.model.ModelController;
 import cn.solarmoon.spark_core.animation.model.ModelIndex;
+import cn.solarmoon.spark_core.physics.body.CollisionGroups;
+import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Transform;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.PartPlacementCollision;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.SubPartAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
@@ -27,6 +30,9 @@ public class PartAnimatable implements IAnimatable<PartAnimatable> {
     public final RegularPartType partType;
     public final Level level;
     public final Map<String, SubPartAnimatable> subParts = new HashMap<>();
+    private final Map<String, PhysicsRigidBody> placementBodies = new HashMap<>();
+    private boolean placementCheckEnabled;
+    private boolean placementValid = true;
     public VariantAttr variantAttr;
     public SubPartAnimatable rootSubPart;
     public final ModelIndex modelIndex = new ModelIndex("part", ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "empty"));
@@ -57,6 +63,7 @@ public class PartAnimatable implements IAnimatable<PartAnimatable> {
         if (variantAttr != null && this.variantAttr != variantAttr) {
             this.variantAttr = variantAttr;
             subParts.clear();
+            placementBodies.clear();
             rootSubPart = null;
             // 与实体 RegularPart 共用同一根子部件判定（质量最大者），保证布放/预览锚点一致
             String rootName = variantAttr.getRootSubPartName();
@@ -73,6 +80,7 @@ public class PartAnimatable implements IAnimatable<PartAnimatable> {
                 }
                 subParts.put(name, subPart);
             }
+            syncPlacementBodies();
         } else MachineMax.LOGGER.error("Variant {} not found for part {}", variant, partType.getRegistryKey());
     }
 
@@ -106,6 +114,7 @@ public class PartAnimatable implements IAnimatable<PartAnimatable> {
             MyMath.combine(subPartTransform, transform, subPartTransform);
             subPart.setTransform(subPartTransform);
         }
+        syncPlacementBodies();
     }
 
     /**
@@ -150,6 +159,47 @@ public class PartAnimatable implements IAnimatable<PartAnimatable> {
             MyMath.combine(subPartTransform, transform, subPartTransform);
             subPart.updateTransform(subPartTransform);
         }
+        syncPlacementBodies();
+    }
+
+    public void setPlacementCheckEnabled(boolean enabled) {
+        placementCheckEnabled = enabled;
+        if (enabled) createPlacementBodies();
+        else placementValid = true;
+    }
+
+    /** 在客户端线程根据当前变换刷新预览碰撞结果。 */
+    public void updatePlacementValidity() {
+        if (!placementCheckEnabled) return;
+        syncPlacementBodies();
+        placementValid = !PartPlacementCollision.isOccupied(level, placementBodies.values());
+    }
+
+    public boolean isPlacementCheckEnabled() {
+        return placementCheckEnabled;
+    }
+
+    public boolean isPlacementValid() {
+        return placementValid;
+    }
+
+    private void syncPlacementBodies() {
+        if (placementBodies.isEmpty()) return;
+        for (Map.Entry<String, SubPartAnimatable> entry : subParts.entrySet()) {
+            PhysicsRigidBody body = placementBodies.get(entry.getKey());
+            if (body != null) body.setPhysicsTransform(entry.getValue().getTransform());
+        }
+    }
+
+    private void createPlacementBodies() {
+        if (!placementBodies.isEmpty()) return;
+        for (Map.Entry<String, SubPartAnimatable> entry : subParts.entrySet()) {
+            PhysicsRigidBody body = new PhysicsRigidBody(entry.getValue().attr.getCollisionShape(variantAttr), 0f);
+            body.setCollisionGroup(CollisionGroups.PHYSICS_BODY);
+            body.setCollideWithGroups(CollisionGroups.PAWN | CollisionGroups.PHYSICS_BODY);
+            placementBodies.put(entry.getKey(), body);
+        }
+        syncPlacementBodies();
     }
 
     @Override

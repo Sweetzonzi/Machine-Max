@@ -14,21 +14,21 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleAssemblyHelper;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleAssemblyServerHelper;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.connector.ConnectorAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.SimpleConnector;
 import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
+import io.github.sweetzonzi.machine_max.common.visual.PartAnimatable;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
+import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import lombok.Getter;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
@@ -82,6 +82,12 @@ public class VehicleAssemblyClientHelper {
     private Quaternionf quaternion = new Quaternionf();
     private String lastFailedAutoVariantKey;
 
+    /** 同一 tick 的目标和操作一起交给 HUD，绘制时不重复查询视线和物理快照。 */
+    public record PreviewHint(Component status, MMLanguageRegistry action) {}
+
+    @Nullable
+    private PreviewHint previewHint;
+
     /**
      * 客户端每 tick 状态演化：解析手持装配物品 → 更新 partType/hand，清理失效状态，
      * 并在视线对准接口时自动过滤到可用变体。
@@ -90,6 +96,7 @@ public class VehicleAssemblyClientHelper {
     public static void onClientTick(ClientTickEvent.Pre event) {
         LocalPlayer player = Minecraft.getInstance().player;
         VehicleAssemblyClientHelper helper = INSTANCE;
+        helper.previewHint = null;
         if (player == null) {
             helper.resetAutoVariantFailure();
             helper.updateSelection(null, InteractionHand.MAIN_HAND);
@@ -120,8 +127,11 @@ public class VehicleAssemblyClientHelper {
             helper.resetAutoVariantFailure();
             return;
         }
-        // 自动过滤：视线对准的接口不接受当前变体时，自动切换到可用变体
-        AbstractConnector targetConnector = getClientEmptyConnector(player);
+        // 填充优先于吸附，避免附近的连接点自动切换掉可填充的变体。
+        var eyesight = player.getData(MMAttachments.getENTITY_EYESIGHT());
+        SubPart target = eyesight.getSubPart();
+        boolean fill = target != null && helper.canFillAssemblyProgress(player.level(), stack, target);
+        AbstractConnector targetConnector = fill ? null : eyesight.getEmptyConnector();
         if (targetConnector != null && !targetConnector.hasPart()) {
             if (helper.isCurrentSelectionCompatible(targetConnector)) {
                 helper.resetAutoVariantFailure();
@@ -142,103 +152,64 @@ public class VehicleAssemblyClientHelper {
         }
         // 预览姿态与瞄准提示：跟随本次解析出的手持物品（主手优先、副手兜底）
         try {
-            helper.updatePreview(player, stack);
+            helper.updatePreview(player, fill ? target : null, target, targetConnector);
         } catch (NullPointerException e) {
+            VisualEffectHelper.partToPlace = null;
             // 数据未装载完全（部件名 / 连接点名缺失）时跳过本 tick，避免刷屏
             if (player.tickCount % 100 == 0)
                 MachineMax.LOGGER.error("Invalid data: {}", stack.getDisplayName(), e);
         }
     }
 
-    /**
-     * 客户端每 tick 更新放置预览姿态与动作栏瞄准提示（主线程）。
-     *
-     * <p>预览模型的创建与替换由渲染器（{@code PartAssemblyRenderer}）负责，本方法只负责把已有模型
-     * 摆到目标处，并给出当次能否放置的提示。三种情形按优先级判定：手持零件物品瞄准同类型未组装部件时
-     * 提示可直接补全进度、并把模型对齐到该部件；瞄准可用连接点时对齐到该连接点；否则对齐到视线落点。</p>
-     *
-     * <p>第一情形是零件物品专属路径——服务端
-     * {@link VehicleAssemblyServerHelper#handle} 的蓝图意图判定只对 {@link PartItem} 补全进度，
-     * 蓝图与 PDA 走不到该分支。</p>
-     *
-     * @param player 本地玩家
-     * @param stack  本次解析出的手持装配物品
-     */
-    private void updatePreview(LocalPlayer player, ItemStack stack) {
-        RegularPartType partType = state.getPartType();
-        if (partType == null) return;
-        VariantAttr variantAttr = state.getVariant();
-        String variantName = state.getVariantName();
-        if (variantAttr == null || variantName == null) return;
-        ConnectorAttr connectorAttr = state.getConnector();
-        var eyesight = player.getData(MMAttachments.getENTITY_EYESIGHT());
-        MutableComponent message = Component.empty();
-        SubPart targetSubPart = eyesight.getSubPart();
-        if (targetSubPart != null && canFillAssemblyProgress(player.level(), stack, targetSubPart)) {
-            message.append("右键以直接完成" + Component.translatable(targetSubPart.part.name).getString() + "的组装进度");
-            if (VisualEffectHelper.partToPlace != null) {
-                VisualEffectHelper.partToPlace.updateTransform(new Transform(
-                        targetSubPart.part.rootSubPart.getPosition(),
-                        targetSubPart.part.rootSubPart.getRotation()
-                ));
-            }
-        } else {
-            AbstractConnector targetConnector = eyesight.getEmptyConnector();
-            if (targetConnector != null && connectorAttr != null) {
-                boolean targetAcceptsVariant = targetConnector.conditionCheck(partType, variantName);
-                boolean canAttach = !targetConnector.hasPart()
-                        && VehicleAssemblyHelper.partConnectorMatches(connectorAttr, targetConnector, partType, variantName);
-                if (canAttach) {
-                    message.append("目标接口:" + Component.translatable(targetConnector.name).getString() + " 部件接口:"
-                            + Component.translatable(state.getConnectorName().getFirst()).getString() + "-"
-                            + Component.translatable(state.getConnectorName().getSecond()).getString());
-                    if (!variantName.equals("default") && partType.variants.size() > 1)
-                        message.append(" 部件变体类型:" + Component.translatable(variantName).getString());
-                    if (VisualEffectHelper.partToPlace != null) {
-                        // Keep the preview anchor consistent with server-side attachment placement.
-                        VisualEffectHelper.partToPlace.updateTransform(
-                                targetConnector.mergeTransform(
-                                        targetConnector.calculateExtraTransform(
-                                                connectorAttr.getDirection(),
-                                                PhysicsHelperKt.toBVector3f(getOffset()),
-                                                SparkMathKt.toBQuaternion(getQuaternion()),
-                                                state.getAttachRotation()).invert()
-                                ),
-                                state.getConnectorName().getFirst()
-                        );
-                    }
-                } else {
-                    if (targetConnector.hasPart()) {
-                        message.append("目标接口已占用");
-                    } else if (!targetAcceptsVariant) {
-                        message = Component.empty().append(" 连接点 " + Component.translatable(targetConnector.name).getString()
-                                + " 不接受部件 " + Component.translatable(partType.getRegistryKey().toLanguageKey()).getString()
-                                + " 的 " + Component.translatable(variantName).getString() + " 变体");
-                    } else if (!(targetConnector instanceof SimpleConnector || connectorAttr.isSimpleConnector())) {
-                        message.append("无法连接两个高级连接点");
-                    } else {
-                        message.append("所选部件连接点与目标接口不兼容");
-                    }
-                    updateFreePlacementPreview(player);
-                }
-            } else {
-                message.append("未选中可用的部件接口，右键将直接放置零件");
-                updateFreePlacementPreview(player);
-            }
+    /** 主线程按填充、安装、自由放置的顺序确定模型位姿和准星提示。 */
+    private void updatePreview(LocalPlayer player, @Nullable SubPart fillTarget, @Nullable SubPart aimedPart,
+                               @Nullable AbstractConnector target) {
+        VariantAttr variant = state.getVariant();
+        if (variant == null) {
+            VisualEffectHelper.partToPlace = null;
+            return;
         }
-        player.displayClientMessage(message, true);
-    }
-
-    private void updateFreePlacementPreview(LocalPlayer player) {
-        if (VisualEffectHelper.partToPlace == null) return;
-        Quaternionf rotation = new Quaternionf().rotateY((float) Math.toRadians(state.getAttachRotation() - player.getYRot()));
-        VisualEffectHelper.partToPlace.updateTransform(new Transform(
-                PhysicsHelperKt.toBVector3f(player.level().clip(new ClipContext(
-                        player.getEyePosition(),
-                        player.getEyePosition().add(player.getViewVector(1).scale(player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE))),
-                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).getLocation()),
-                SparkMathKt.toBQuaternion(rotation)
-        ));
+        PartAnimatable preview = VisualEffectHelper.partToPlace;
+        if (preview == null || preview.level != player.level() || preview.partType != state.getPartType()
+                || preview.variantAttr != variant) {
+            preview = new PartAnimatable(player.level(), state.getPartType(), state.getVariantName());
+            VisualEffectHelper.partToPlace = preview;
+        }
+        if (fillTarget != null) {
+            var root = fillTarget.part.rootSubPart;
+            preview.setPlacementCheckEnabled(false);
+            preview.updateTransform(new Transform(root.getPosition(), root.getRotation()));
+            previewHint = new PreviewHint(Component.translatable(fillTarget.part.name),
+                    MMLanguageRegistry.HUD_KEY_ASSEMBLY_FILL);
+        } else if (target != null && !target.hasPart() && isCurrentSelectionCompatible(target)) {
+            var source = state.getConnector();
+            preview.setPlacementCheckEnabled(false);
+            preview.updateTransform(target.mergeTransform(target.calculateExtraTransform(
+                    source.getDirection(), PhysicsHelperKt.toBVector3f(offset),
+                    SparkMathKt.toBQuaternion(quaternion), state.getAttachRotation()).invert()),
+                    state.getConnectorName().getFirst());
+            previewHint = new PreviewHint(MMLanguageRegistry.HUD_ASSEMBLY_TARGET.component(
+                    Component.translatable(target.subPart.part.name), target.getDisplayName()),
+                    MMLanguageRegistry.HUD_KEY_ASSEMBLY_INSTALL);
+        } else {
+            var eye = player.getEyePosition();
+            var end = eye.add(player.getViewVector(1).scale(player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE)));
+            var hit = player.level().clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+            float yaw = (float) Math.toRadians(state.getAttachRotation() - player.getYRot());
+            preview.updateTransform(new Transform(PhysicsHelperKt.toBVector3f(hit.getLocation()),
+                    SparkMathKt.toBQuaternion(new Quaternionf().rotationY(yaw))));
+            preview.setPlacementCheckEnabled(true);
+            preview.updatePlacementValidity();
+            Component status;
+            if (!preview.isPlacementValid()) {
+                status = MMLanguageRegistry.HUD_ASSEMBLY_NO_SPACE.translated().withStyle(ChatFormatting.RED);
+            } else if (aimedPart != null) {
+                status = Component.translatable(aimedPart.part.name);
+            } else {
+                status = MMLanguageRegistry.HUD_ASSEMBLY_FREE.translated();
+            }
+            previewHint = new PreviewHint(status, MMLanguageRegistry.HUD_KEY_ASSEMBLY_PLACE);
+        }
     }
 
     /**
@@ -276,6 +247,7 @@ public class VehicleAssemblyClientHelper {
      * @param newPartType 新的部件类型，{@code null} 表示清空状态
      */
     private void updateSelection(@Nullable RegularPartType newPartType, InteractionHand hand) {
+        if (newPartType == null) VisualEffectHelper.partToPlace = null;
         boolean changed = state.setPartType(newPartType);
         state.setHand(hand);
         if (changed) reCalculateOffset();

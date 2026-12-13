@@ -171,6 +171,10 @@ public final class VehicleAssemblyServerHelper {
                 SparkMathKt.toBQuaternion(rotation)
         );
         part.setTransform(transform);
+        if (PartPlacementCollision.isOccupied(level, part)) {
+            part.discardUnattached();
+            return;
+        }
         var vehicle = new VehicleCore(level, part);
         if (!ObjectManager.addVehicle(vehicle)) {
             vehicle.onRemoveFromLevel(false);

@@ -182,7 +182,7 @@ public class CrowbarItem extends Item implements ICustomModelItem {
                     AbstractConnector targetConnector = eyesight.getAttachedConnector();
                     if (player.isCrouching() && targetConnector != null && targetConnector.hasPart() && !targetConnector.isInternal()) {
                         player.displayClientMessage(Component.translatable(MMLanguageRegistry.TOOLTIP_CROWBAR_DETACH_CONNECTOR.tag,
-                                Component.translatable(targetConnector.getName()), Component.translatable(targetConnector.attachedConnector.getName())), true);
+                                targetConnector.getDisplayName(), targetConnector.attachedConnector.getDisplayName()), true);
                     } else {
                         player.displayClientMessage(Component.translatable(MMLanguageRegistry.TOOLTIP_CROWBAR_UNSAFE_DISASSEMBLY.tag,
                                 Component.translatable(part.type.getRegistryKey().toLanguageKey())), true);

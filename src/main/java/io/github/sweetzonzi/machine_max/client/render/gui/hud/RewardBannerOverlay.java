@@ -328,8 +328,8 @@ public final class RewardBannerOverlay {
             return "";
         }
         var connector = subPart.getConnector(connectorIndex);
-        return connector != null && Language.getInstance().has(connector.getName())
-                ? Component.translatable(connector.getName()).getString() : partName(subPartId);
+        return connector != null && (connector.name.startsWith("custom.") || Language.getInstance().has(connector.getName()))
+                ? connector.getDisplayName().getString() : partName(subPartId);
     }
 
     /**

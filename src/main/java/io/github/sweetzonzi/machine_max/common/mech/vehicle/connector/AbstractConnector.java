@@ -36,6 +36,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.connector.Joint
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.connector.ConnectorAttachEvent;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.connector.ConnectorDetachEvent;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.connector.ConnectorTickEvent;
+import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import io.github.sweetzonzi.machine_max.network.payload.ConnectorSyncPayload;
 import io.github.sweetzonzi.machine_max.util.MMMath;
@@ -93,6 +94,13 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
     public final CollisionShape shape = new BoxCollisionShape(PICK_HALF_EXTENT);//连接点碰撞形状
     public volatile PhysicsRigidBody body;//部件连接点安装判定区
     private final HashMap<String, PhysicsCollisionObject> allPhysicsBodies = new HashMap<>();
+
+    /** 返回连接点的显示名称，自定义连接点统一显示翻译后的通用名称。 */
+    public Component getDisplayName() {
+        return name.startsWith("custom.")
+                ? MMLanguageRegistry.HUD_ASSEMBLY_CUSTOM_CONNECTOR.translated()
+                : Component.translatable(name);
+    }
 
     protected AbstractConnector(String name, ConnectorAttr attr, SubPart subPart, Transform offsetFromMassCenter) {
         this.name = name;
@@ -348,9 +356,9 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
                             if (stiffness > maxStiffness) {
                                 stiffness = maxStiffness;
                                 MachineMax.LOGGER.warn("连接点{}(部件{})与连接点{}(部件{})的{}轴的刚度值过大:{}，已自动限制为{}！",
-                                        Component.translatable(this.getName()).getString(),
+                                        this.getDisplayName().getString(),
                                         Component.translatable(this.subPart.part.name).getString(),
-                                        Component.translatable(attachedConnector.getName()).getString(),
+                                        attachedConnector.getDisplayName().getString(),
                                         Component.translatable(attachedConnector.subPart.part.name).getString(),
                                         i, stiffness, maxStiffness);
                             }
@@ -377,9 +385,9 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
                                 joint.set(MotorParam.MotorErp, i, 0.5f);
                                 joint.set(MotorParam.StopErp, i, 0.2f);
                                 MachineMax.LOGGER.warn("连接点{}(部件{})与连接点{}(部件{})的{}轴的阻尼值过大:{}，已自动限制为{}！",
-                                        Component.translatable(this.getName()).getString(),
+                                        this.getDisplayName().getString(),
                                         Component.translatable(this.subPart.part.name).getString(),
-                                        Component.translatable(attachedConnector.getName()).getString(),
+                                        attachedConnector.getDisplayName().getString(),
                                         Component.translatable(attachedConnector.subPart.part.name).getString(),
                                         i, damping, maxDamping);
                             }

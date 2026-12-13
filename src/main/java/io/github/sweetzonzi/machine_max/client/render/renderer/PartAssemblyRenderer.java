@@ -2,7 +2,6 @@ package io.github.sweetzonzi.machine_max.client.render.renderer;
 
 import cn.solarmoon.spark_core.animation.model.origin.OBone;
 import cn.solarmoon.spark_core.animation.renderer.ModelRenderHelperKt;
-import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.physics.mesh.BoxShapeMesh;
@@ -13,8 +12,6 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleAssemblyHelpe
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import com.jme3.bullet.collision.shapes.BoxCollisionShape;
 import com.jme3.bullet.objects.PhysicsRigidBody;
-import com.jme3.math.Quaternion;
-import com.jme3.math.Transform;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.sweetzonzi.machine_max.common.item.prop.DrillSnap;
@@ -27,7 +24,6 @@ import net.minecraft.client.renderer.LevelRenderer;
 import io.github.sweetzonzi.machine_max.common.item.prop.VehicleBlueprintItem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.visual.*;
@@ -36,10 +32,8 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.Brightness;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4f;
@@ -70,27 +64,6 @@ public class PartAssemblyRenderer extends VisualEffectRenderer {
         } else {
             VisualEffectHelper.boundingBox = null;
             VisualEffectHelper.vehicleProjection = null;
-        }
-
-        var helper = VehicleAssemblyHelper.getInstance();
-        if (helper.getPartType() instanceof RegularPartType type) {
-            VariantAttr variantAttr = helper.getVariant();
-            if (variantAttr == null) {
-                VisualEffectHelper.partToPlace = null;
-                return;
-            }
-            if (VisualEffectHelper.partToPlace == null || VisualEffectHelper.partToPlace.variantAttr != variantAttr) {
-                VisualEffectHelper.partToPlace = new PartAnimatable(player.level(), type, helper.getVariantName());
-                VisualEffectHelper.partToPlace.setTransform(new Transform(
-                        PhysicsHelperKt.toBVector3f(player.level().clip(new ClipContext(
-                                player.getEyePosition(),
-                                player.getEyePosition().add(player.getViewVector(1).scale(player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE))),
-                                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).getLocation()),
-                        Quaternion.IDENTITY
-                ));
-            }
-        } else {
-            VisualEffectHelper.partToPlace = null;
         }
     }
 
@@ -163,6 +136,7 @@ public class PartAssemblyRenderer extends VisualEffectRenderer {
         if (VisualEffectHelper.partToPlace instanceof PartAnimatable part) {
             poseStack.pushPose();
             poseStack.translate(-camPos.x, -camPos.y, -camPos.z);
+            int color = placementColor(part).getRGB();
             for (SubPartAnimatable subPart : part.getSubParts().values()) {
                 poseStack.pushPose();
                 poseStack.mulPose(subPart.getRenderWorldPositionMatrix(partialTick));
@@ -174,7 +148,7 @@ public class PartAssemblyRenderer extends VisualEffectRenderer {
                             bufferSource.getBuffer(RenderType.entityTranslucent(subPart.getModelController().getTextureLocation())),
                             Brightness.FULL_BRIGHT.pack(),
                             OverlayTexture.NO_OVERLAY,
-                            new Color(255, 255, 255, 64).getRGB(),
+                            color,
                             partialTick,
                             false
                     );
@@ -183,6 +157,13 @@ public class PartAssemblyRenderer extends VisualEffectRenderer {
             }
             poseStack.popPose();
         }
+    }
+
+    private static Color placementColor(PartAnimatable part) {
+        if (!part.isPlacementCheckEnabled()) return new Color(255, 255, 255, 64);
+        return part.isPlacementValid()
+                ? new Color(80, 220, 100, 96)
+                : new Color(240, 70, 70, 96);
     }
 
     /** 与补土高亮使用同一次射线判定。 */

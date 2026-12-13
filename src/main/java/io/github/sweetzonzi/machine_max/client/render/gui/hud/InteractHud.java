@@ -8,8 +8,6 @@ import io.github.sweetzonzi.machine_max.common.item.prop.DrillItem;
 import io.github.sweetzonzi.machine_max.common.item.prop.DrillSnap;
 import io.github.sweetzonzi.machine_max.common.item.prop.PuttyItem;
 import net.minecraft.ChatFormatting;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleAssemblyHelper;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.registry.MMVisualEffects;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.InteractBox;
@@ -21,6 +19,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.LayeredDraw;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNull;
 
@@ -72,7 +71,6 @@ public class InteractHud implements LayeredDraw.Layer {
                     .append(Component.translatable(interactBox.name)));
         }
 
-        VehicleAssemblyHelper assembly = VehicleAssemblyHelper.getInstance();
         if (SeatSubsystem.canUseItems(localPlayer) && hasVehiclePlacementItem(localPlayer)) {
             addBoundHint(hints, minecraft.options.keyUse, MMLanguageRegistry.HUD_KEY_VEHICLE_PLACE);
             addBoundHint(hints, KeyBinding.assemblyAddAttachAngleKey,
@@ -81,22 +79,27 @@ public class InteractHud implements LayeredDraw.Layer {
                     MMLanguageRegistry.HUD_KEY_VEHICLE_ROTATE_BACKWARD);
         }
 
-        if (VehicleAssemblyClientHelper.getInstance().canUseAssemblyInput(localPlayer)) {
-            addBoundHint(hints, minecraft.options.keyUse, MMLanguageRegistry.HUD_KEY_ASSEMBLY_PLACE);
-            if (assembly.getPartType().getVariants().size() > 1) {
-                addBoundHint(hints, KeyBinding.assemblyCycleVariantKey,
-                        MMLanguageRegistry.HUD_KEY_ASSEMBLY_CYCLE_VARIANT);
+        var client = VehicleAssemblyClientHelper.getInstance();
+        var preview = client.getPreviewHint();
+        if (preview != null && client.canUseAssemblyInput(localPlayer)) {
+            hints.add(preview.status());
+            addBoundHint(hints, minecraft.options.keyUse, preview.action());
+            var assembly = client.getState();
+            var variantKey = KeyBinding.assemblyCycleVariantKey;
+            if (!variantKey.isUnbound() && assembly.getPartType().getVariants().size() > 1) {
+                Component variant = Component.translatable(assembly.getVariantName());
+                hints.add(MMLanguageRegistry.HUD_KEY_ASSEMBLY_CYCLE_VARIANT.component(
+                        variantKey.getTranslatedKeyMessage(), variant));
             }
-            addBoundHint(hints, KeyBinding.assemblyAddAttachAngleKey,
-                    MMLanguageRegistry.HUD_KEY_ASSEMBLY_ADD_ANGLE);
-            addBoundHint(hints, KeyBinding.assemblySubAttachAngleKey,
-                    MMLanguageRegistry.HUD_KEY_ASSEMBLY_SUB_ANGLE);
-
-            VariantAttr variant = assembly.getVariant();
-            if (variant != null && variant.getPartOutwardConnectors().size() > 1) {
-                addBoundHint(hints, KeyBinding.assemblyCycleConnectorKey,
-                        MMLanguageRegistry.HUD_KEY_ASSEMBLY_CYCLE_CONNECTOR);
+            var connectorKey = KeyBinding.assemblyCycleConnectorKey;
+            var connector = assembly.getConnectorName();
+            if (!connectorKey.isUnbound() && connector != null && assembly.getVariant().getPartOutwardConnectors().size() > 1) {
+                Component connectorDisplayName = Component.translatable(connector.getSecond());
+                hints.add(MMLanguageRegistry.HUD_KEY_ASSEMBLY_CYCLE_CONNECTOR.component(
+                        connectorKey.getTranslatedKeyMessage(), connectorDisplayName));
             }
+            addBoundHint(hints, KeyBinding.assemblyAddAttachAngleKey, MMLanguageRegistry.HUD_KEY_ASSEMBLY_ADD_ANGLE);
+            addBoundHint(hints, KeyBinding.assemblySubAttachAngleKey, MMLanguageRegistry.HUD_KEY_ASSEMBLY_SUB_ANGLE);
         }
 
         int x = guiGraphics.guiWidth() / 2 + 3;
@@ -106,6 +109,7 @@ public class InteractHud implements LayeredDraw.Layer {
             y += minecraft.font.lineHeight + 1;
         }
     }
+
 
     /** 只在瞄准空闲连接点时说明填孔操作或不可用原因。 */
     private Component puttyHint(PuttyItem.Status status) {
