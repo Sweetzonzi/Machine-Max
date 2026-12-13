@@ -77,6 +77,20 @@ neoForge {
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
+def decalFixtureCase = providers.gradleProperty('mmDecalFixture')
+sourceSets.create('decalFixture') {
+    compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.runtimeClasspath
+}
+if (decalFixtureCase.isPresent()) {
+    if (!(decalFixtureCase.get() in ['overlap', 'delete'])) {
+        throw new GradleException('mmDecalFixture 只接受 overlap 或 delete')
+    }
+    // 模组扫描与开发资源加载都需要登记源集，发布 jar 不消费该源集。
+    neoForge.mods.named(project.mod_id) { sourceSet(sourceSets.decalFixture) }
+    neoForge.runs.named('client') { systemProperty 'mmDecalFixture', decalFixtureCase.get() }
+}
+
 configurations {
     // 开发期第三方 jar 的两个来源（内容在 repositories.gradle 里填，jar 不入库，见各目录 README.md）：
     //
