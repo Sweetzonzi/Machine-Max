@@ -14,5 +14,10 @@
     "crew_commander_secondary_control",
     "crew_any_secondary_control",
     "crew_driver_control"
-  ]
+  ],
+  "camera_discovery_targets": {
+    "sight_rws": [
+      "global"
+    ]
+  }
 }
