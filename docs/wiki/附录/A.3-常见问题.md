@@ -12,7 +12,7 @@ MachineMax 目前支持 Minecraft **1.21.1**，需要 **NeoForge** 21.1.219 及�
 
 ### MachineMax 需要哪些前置模组？
 
-将 MachineMax 和 **Kotlin for Forge 5.10.0 或更高版本**放入 `mods` 文件夹即可。MachineMax 1.2.0-beta.1 已内置 Spark-Core、BallisticsFramework 和 ApricityUI。
+将 MachineMax 和 **Kotlin for Forge 5.10.0 或更高版本**放入 `mods` 文件夹即可。MachineMax 1.3.0-beta.1 已内置 Spark-Core、BallisticsFramework 和 ApricityUI。
 
 ### MachineMax 和机械动力（Create）兼容吗？
 
