@@ -10,6 +10,7 @@ dependencies {
     def sparkDependency = useUpstreamSources && project.findProject(':Spark-Core') != null
             ? project(':Spark-Core') : "${sparkGroup}:${sparkArtifact}:${spark_core_version}"
     implementation(sparkDependency)
+    jarJar(sparkDependency)
     // 弹道框架
     def ballisticsDependency = useUpstreamSources && project.findProject(':BallisticsFramework') != null
             ? project(':BallisticsFramework') : "${ballisticsGroup}:${ballisticsArtifact}:${ballistics_framework_version}"
