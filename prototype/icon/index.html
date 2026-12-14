@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Machine-Max 图标方向草图 · 宽体矢量字标</title>
+<style>
+  :root { --page: #1B1D21; --ink: #D6D9DD; --mute: #8A9097; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font-family: "Segoe UI", "Microsoft YaHei", sans-serif; }
+  h1 { font-size: 20px; font-weight: 600; margin: 24px 24px 4px; }
+  p.note { margin: 0 24px 8px; color: var(--mute); font-size: 13px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; padding: 16px 24px; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; padding: 0 24px 16px; }
+  figure { margin: 0; }
+  figure svg { width: 100%; height: auto; display: block; }
+  figcaption { padding: 8px 2px 0; font-size: 14px; }
+  figcaption b { color: #fff; }
+  .sizes { display: flex; gap: 28px; padding: 8px 24px 24px; align-items: flex-end; flex-wrap: wrap; }
+  .sizes .set { display: flex; gap: 10px; align-items: flex-end; padding: 12px; border-radius: 10px; }
+  .sizes .dark { background: #111316; }
+  .sizes .light { background: #ECECEC; }
+  .sizes svg { display: block; }
+</style>
+</head>
+<body>
+
+<h1>Machine-Max 图标方向草图 · 宽体矢量字标</h1>
+<p class="note">粗略比例稿，只验证方向与 64px 可读性，不是定稿。字形由等厚笔画求并集得到（字高 100、笔画厚 24、斜体 20°），不依赖字体文件。配色：底 #0E1013 / 红 #E5352B / 白 #F4F4F1。</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- 车身（车头朝右，局部坐标 400 宽） -->
+    <path id="car-body" d="M-5 80 L19 42 L40 43 L113 9 L202 11 L247 37 L395 74 L395 134 L384.4 134 A55 55 0 1 0 275.6 134 L114.4 134 A55 55 0 1 0 5.6 134 L-5 134 Z"/>
+    <clipPath id="car-bodyclip"><use href="#car-body"/></clipPath>
+    <g id="car-shell">
+      <use href="#car-body" fill="#929BA3"/>
+      <rect x="-5" y="98" width="400" height="40" fill="#5E666E" clip-path="url(#car-bodyclip)"/>
+      <polygon points="228,36 202,15 119,14 60,38 60,48 228,48" fill="#1A1E23"/>
+      <path d="M152 13 L147 48" stroke="#929BA3" stroke-width="6"/>
+      <path d="M2 27 H34 V33 H6 Z M20 33 H26 V43 H20 Z" fill="#929BA3"/>
+    </g>
+    <g id="wheel">
+      <circle r="47" fill="#474E55"/>
+      <circle r="32" fill="#E5352B"/>
+      <circle r="24" fill="#14171B"/>
+      <g stroke="#E5352B" stroke-width="8">
+        <line x1="-25" y1="0" x2="25" y2="0"/>
+        <line x1="-12.5" y1="-21.7" x2="12.5" y2="21.7"/>
+        <line x1="-12.5" y1="21.7" x2="12.5" y2="-21.7"/>
+      </g>
+      <circle r="9" fill="#E5352B"/>
+      <circle r="3" fill="#14171B"/>
+    </g>
+    <g id="spring">
+      <rect x="-5" y="-24" width="10" height="48" rx="3" fill="#C9CED2"/>
+      <g fill="#E5352B">
+        <rect x="-10" y="-22" width="20" height="9" rx="2"/>
+        <rect x="-10" y="-4.5" width="20" height="9" rx="2"/>
+        <rect x="-10" y="13" width="20" height="9" rx="2"/>
+      </g>
+    </g>
+    <symbol id="car-exploded" viewBox="-5 0 400 250">
+      <use href="#car-shell" transform="translate(0,-9)"/>
+      <path d="M60 80V148 M330 80V148" stroke="#F4F4F1" stroke-opacity=".5" stroke-width="3" stroke-dasharray="6 6"/>
+      <use href="#spring" transform="translate(313,111) rotate(-28) scale(0.9)"/>
+      <use href="#spring" transform="translate(82,111) rotate(28) scale(0.9)"/>
+      <use href="#wheel" transform="translate(60,202)"/>
+      <use href="#wheel" transform="translate(330,202)"/>
+    </symbol>
+    <symbol id="car-assembled" viewBox="-5 0 400 190">
+      <use href="#car-shell" transform="translate(0,-9)"/>
+      <use href="#wheel" transform="translate(60,133)"/>
+      <use href="#wheel" transform="translate(330,133)"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="grid4">
+  <figure>
+    <svg viewBox="0 0 512 512"><use href="#sq-cross"/></svg>
+    <figcaption><b>V1 红白交叉</b> · 斜体 · MM 白，X 由一白一红两条斜杠交叉</figcaption>
+  </figure>
+  <figure>
+    <svg viewBox="0 0 512 512"><use href="#sq-redx"/></svg>
+    <figcaption><b>V2 红 X</b> · 斜体 · MM 白，X 整字红</figcaption>
+  </figure>
+  <figure>
+    <svg viewBox="0 0 512 512"><use href="#sq-stripes"/></svg>
+    <figcaption><b>V3 红条纹</b> · 斜体 · 三道红斜杠 + MMX 全白</figcaption>
+  </figure>
+  <figure>
+    <svg viewBox="0 0 512 512"><use href="#sq-upright"/></svg>
+    <figcaption><b>V4 正体</b> · 正体宽字 · MM 白，X 一白一红</figcaption>
+  </figure>
+</div>
+
+<div class="grid2">
+  <figure>
+    <svg viewBox="0 0 1024 512"><use href="#wide-cross"/></svg>
+    <figcaption><b>横版组合</b> · 车头朝向字标，用于 README / 百科头图 / 画廊</figcaption>
+  </figure>
+  <figure>
+    <svg viewBox="0 0 1024 512"><use href="#wm-cross"/></svg>
+    <figcaption><b>字标单独使用</b> · 不带车，只留字</figcaption>
+  </figure>
+</div>
+
+<div class="sizes">
+  <div class="set dark">
+    <svg width="128" height="128" viewBox="0 0 512 512"><use href="#sq-cross"/></svg>
+    <svg width="64" height="64" viewBox="0 0 512 512"><use href="#sq-cross"/></svg>
+    <svg width="32" height="32" viewBox="0 0 512 512"><use href="#sq-cross"/></svg>
+  </div>
+  <div class="set dark">
+    <svg width="128" height="128" viewBox="0 0 512 512"><use href="#sq-redx"/></svg>
+    <svg width="64" height="64" viewBox="0 0 512 512"><use href="#sq-redx"/></svg>
+    <svg width="32" height="32" viewBox="0 0 512 512"><use href="#sq-redx"/></svg>
+  </div>
+  <div class="set dark">
+    <svg width="128" height="128" viewBox="0 0 512 512"><use href="#sq-stripes"/></svg>
+    <svg width="64" height="64" viewBox="0 0 512 512"><use href="#sq-stripes"/></svg>
+    <svg width="32" height="32" viewBox="0 0 512 512"><use href="#sq-stripes"/></svg>
+  </div>
+  <div class="set dark">
+    <svg width="128" height="128" viewBox="0 0 512 512"><use href="#sq-upright"/></svg>
+    <svg width="64" height="64" viewBox="0 0 512 512"><use href="#sq-upright"/></svg>
+    <svg width="32" height="32" viewBox="0 0 512 512"><use href="#sq-upright"/></svg>
+  </div>
+  <div class="set light">
+    <svg width="64" height="64" viewBox="0 0 512 512"><use href="#sq-cross"/></svg>
+    <svg width="64" height="64" viewBox="0 0 512 512"><use href="#sq-redx"/></svg>
+    <svg width="64" height="64" viewBox="0 0 512 512"><use href="#sq-stripes"/></svg>
+    <svg width="64" height="64" viewBox="0 0 512 512"><use href="#sq-upright"/></svg>
+  </div>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+<symbol id="sq-cross" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="72" fill="#0E1013"/>
+  <use href="#car-exploded" x="56" y="72.36" width="400" height="250"/>
+  <g transform="translate(56,358.36) scale(0.81)"><path d="M81.96 92.14 L136.31 39.98 L114.46 100 L140 100 L176.4 0 L143.3 0 L83.88 57.03 L69.54 0 L36.4 0 L0 100 L25.54 100 L51.8 27.86 L67.96 92.14Z" fill="#F4F4F1"/><path d="M233.96 92.14 L288.31 39.98 L266.46 100 L292 100 L328.4 0 L295.3 0 L235.88 57.03 L221.54 0 L188.4 0 L152 100 L177.54 100 L203.8 27.86 L219.96 92.14Z" fill="#F4F4F1"/><path d="M415.84 100 L444.79 100 L377.34 0 L348.39 0Z" fill="#F4F4F1"/><path d="M301 100 L343.92 100 L492.18 0 L449.26 0Z" fill="#E5352B"/></g>
+</symbol>
+<symbol id="sq-redx" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="72" fill="#0E1013"/>
+  <use href="#car-exploded" x="56" y="72.36" width="400" height="250"/>
+  <g transform="translate(56,358.36) scale(0.81)"><path d="M81.96 92.14 L136.31 39.98 L114.46 100 L140 100 L176.4 0 L143.3 0 L83.88 57.03 L69.54 0 L36.4 0 L0 100 L25.54 100 L51.8 27.86 L67.96 92.14Z" fill="#F4F4F1"/><path d="M233.96 92.14 L288.31 39.98 L266.46 100 L292 100 L328.4 0 L295.3 0 L235.88 57.03 L221.54 0 L188.4 0 L152 100 L177.54 100 L203.8 27.86 L219.96 92.14Z" fill="#F4F4F1"/><path d="M444.79 100 L413.25 53.24 L492.18 0 L449.26 0 L399.83 33.34 L377.34 0 L348.39 0 L379.93 46.76 L301 100 L343.92 100 L393.35 66.66 L415.84 100Z" fill="#E5352B"/></g>
+</symbol>
+<symbol id="sq-stripes" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="72" fill="#0E1013"/>
+  <use href="#car-exploded" x="56" y="78.65" width="400" height="250"/>
+  <g transform="translate(117.84,364.65) scale(0.69)"><path d="M-90 100 L-70 100 L-33.6 0 L-53.6 0Z" fill="#E5352B"/><path d="M-61 100 L-41 100 L-4.6 0 L-24.6 0Z" fill="#E5352B"/><path d="M-32 100 L-12 100 L24.4 0 L4.4 0Z" fill="#E5352B"/><path d="M81.96 92.14 L136.31 39.98 L114.46 100 L140 100 L176.4 0 L143.3 0 L83.88 57.03 L69.54 0 L36.4 0 L0 100 L25.54 100 L51.8 27.86 L67.96 92.14Z" fill="#F4F4F1"/><path d="M233.96 92.14 L288.31 39.98 L266.46 100 L292 100 L328.4 0 L295.3 0 L235.88 57.03 L221.54 0 L188.4 0 L152 100 L177.54 100 L203.8 27.86 L219.96 92.14Z" fill="#F4F4F1"/><path d="M444.79 100 L413.25 53.24 L492.18 0 L449.26 0 L399.83 33.34 L377.34 0 L348.39 0 L379.93 46.76 L301 100 L343.92 100 L393.35 66.66 L415.84 100Z" fill="#F4F4F1"/></g>
+</symbol>
+<symbol id="sq-upright" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="72" fill="#0E1013"/>
+  <use href="#car-exploded" x="56" y="71.15" width="400" height="250"/>
+  <g transform="translate(56,357.15) scale(0.84)"><path d="M68 90.86 L82 90.86 L126 29.1 L126 100 L150 100 L150 0 L117.27 0 L75 59.32 L32.73 0 L0 0 L0 100 L24 100 L24 29.1Z" fill="#F4F4F1"/><path d="M244 90.86 L258 90.86 L302 29.1 L302 100 L326 100 L326 0 L293.27 0 L251 59.32 L208.73 0 L176 0 L176 100 L200 100 L200 29.1Z" fill="#F4F4F1"/><path d="M444 100 L477.94 100 L377.94 0 L344 0Z" fill="#F4F4F1"/><path d="M344 100 L377.94 100 L477.94 0 L444 0Z" fill="#E5352B"/></g>
+</symbol>
+<symbol id="wide-cross" viewBox="0 0 1024 512">
+  <rect width="1024" height="512" rx="72" fill="#0E1013"/>
+  <use href="#car-assembled" x="69.07" y="172" width="353.68" height="168"/>
+  <g transform="translate(462.75,206) scale(1)"><path d="M81.96 92.14 L136.31 39.98 L114.46 100 L140 100 L176.4 0 L143.3 0 L83.88 57.03 L69.54 0 L36.4 0 L0 100 L25.54 100 L51.8 27.86 L67.96 92.14Z" fill="#F4F4F1"/><path d="M233.96 92.14 L288.31 39.98 L266.46 100 L292 100 L328.4 0 L295.3 0 L235.88 57.03 L221.54 0 L188.4 0 L152 100 L177.54 100 L203.8 27.86 L219.96 92.14Z" fill="#F4F4F1"/><path d="M415.84 100 L444.79 100 L377.34 0 L348.39 0Z" fill="#F4F4F1"/><path d="M301 100 L343.92 100 L492.18 0 L449.26 0Z" fill="#E5352B"/></g>
+</symbol>
+<symbol id="wm-cross" viewBox="0 0 1024 512">
+  <rect width="1024" height="512" rx="72" fill="#0E1013"/>
+  <g transform="translate(132,178.79) scale(1.54)"><path d="M81.96 92.14 L136.31 39.98 L114.46 100 L140 100 L176.4 0 L143.3 0 L83.88 57.03 L69.54 0 L36.4 0 L0 100 L25.54 100 L51.8 27.86 L67.96 92.14Z" fill="#F4F4F1"/><path d="M233.96 92.14 L288.31 39.98 L266.46 100 L292 100 L328.4 0 L295.3 0 L235.88 57.03 L221.54 0 L188.4 0 L152 100 L177.54 100 L203.8 27.86 L219.96 92.14Z" fill="#F4F4F1"/><path d="M415.84 100 L444.79 100 L377.34 0 L348.39 0Z" fill="#F4F4F1"/><path d="M301 100 L343.92 100 L492.18 0 L449.26 0Z" fill="#E5352B"/></g>
+</symbol>
+  </defs>
+</svg>
+
+</body>
+</html>
