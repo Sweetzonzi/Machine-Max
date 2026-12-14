@@ -21,7 +21,7 @@ import javax.annotation.Nullable;
  * 内容强度与时间包络的乘积。</p>
  *
  * <p><b>强度有两个口径</b>：{@link #intensity()} 是<b>当前</b>强度（已乘时间包络），供表面光照与
- * 光晕亮度的求值；{@link #baseIntensity()} 是内容给出的基础强度，不带包络，只用于派生光晕的
+ * 光晕亮度的求值；{@link #baseIntensity()} 是内容给出的基础强度，不带包络，用于确定遮挡采样数和光晕的
  * 阈值半径。两者分开是因为光晕尺寸不该随闪烁抖动：枪口焰的 {@code (1-u)²} 包络会让半径每帧缩小，
  * 表现成"光晕在往回缩"。</p>
  *
@@ -312,7 +312,7 @@ public final class ScreenSpaceLight {
         this.glowMultiplier = glowMultiplier;
     }
 
-    /** @return 内容给出的基础强度（不含时间包络）；只用于派生光晕阈值半径 */
+    /** @return 内容给出的基础强度（不含时间包络）；用于确定遮挡采样数和光晕阈值半径 */
     public float baseIntensity() {
         return baseIntensity;
     }

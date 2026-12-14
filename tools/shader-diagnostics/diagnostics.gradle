@@ -5,6 +5,7 @@ sourceSets {
             srcDirs 'tools/shader-diagnostics/src/main/java', 'src/main/java'
             include 'io/github/sweetzonzi/machine_max/client/render/post/ScreenSpaceLightDiagnostics.java'
             include 'io/github/sweetzonzi/machine_max/client/render/post/ScreenSpaceLightDiagnosticPreset.java'
+            include 'io/github/sweetzonzi/machine_max/client/render/post/LightShadowBudget.java'
             include 'io/github/sweetzonzi/machine_max/client/render/post/ScreenSpaceDepthPyramid.java'
             include 'io/github/sweetzonzi/machine_max/client/render/post/PostProcessingGpuState.java'
         }

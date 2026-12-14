@@ -247,8 +247,10 @@ class ScreenSpaceLightProbe {
                 uniform float ProbeNearRadius;
                 void main() {
                     vec3 p = viewPos(vec2(0.0, 0.5), ProbeReceiverZ);
-                    float visibility = averagedLightVisibility(p, ProbeLight, length(p - ProbeLight), ProbeNearRadius);
-                    fragColor = vec4(visibility, 0.0, 0.0, 1.0);
+                    float d = length(p - ProbeLight);
+                    fragColor = vec4(averagedLightVisibility(p, ProbeLight, d, ProbeNearRadius, 32),
+                                     averagedLightVisibility(p, ProbeLight, d, ProbeNearRadius, 11),
+                                     averagedLightVisibility(p, ProbeLight, d, ProbeNearRadius, 8), 1.0);
                 }
                 """);
         try {
@@ -256,8 +258,8 @@ class ScreenSpaceLightProbe {
                 float a = reversed ? 0 : -1, b = reversed ? .05f : -.05f;
                 float[] depth = new float[128 * 2];
                 Arrays.fill(depth, b / 30 - a);
-                float clear = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false)[0];
-                assertEquals(1, clear, 1e-6, "场景在射线后方应放光");
+                float[] clear = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false);
+                assertArrayEquals(new float[]{1, 1, 1}, Arrays.copyOf(clear, 3), 1e-6f, "所有采样数在射线后方应放光");
                 // 从车后看，灯与墙的投影靠近；相同的前景深度在横向照射时不能直接剔除。
                 Arrays.fill(depth, b / 7.2f - a);
                 float behindLight = renderTraceDepth(average, 128, 2, 16, 9.5f, 8, 1, a, b, depth, false)[0];
@@ -268,12 +270,18 @@ class ScreenSpaceLightProbe {
                 float insideSegment = renderTraceDepth(average, 128, 2, 16, 9.5f, 8, 1, a, b, depth, false)[0];
                 assertEquals(0, insideSegment, 1e-6, "位于头灯与接收点之间的表面仍应遮挡");
                 Arrays.fill(depth, b / 30 - a);
-                setCoveredSamples(depth, 128, a, b, 1);
-                float single = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false)[0];
-                assertEquals(1 - 1f / 32, single, 2e-5, "单个孤立遮挡仍只按32点平均贡献，渐进覆盖不得产生碎影");
+                int channel = 0;
+                for (int n : new int[]{32, 11, 8}) {
+                    Arrays.fill(depth, b / 30 - a);
+                    int x = (int) (128 * (.06f + .94f * (n / 4 + .5f) / n));
+                    depth[x] = depth[128 + x] = b / 10f - a;
+                    float single = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false)[channel++];
+                    assertEquals(1 - 1f / n, single, 2e-5, "孤立遮挡只贡献 1/N，N=" + n);
+                }
                 Arrays.fill(depth, b / 10 - a);
-                float blocked = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false)[0];
-                assertEquals(0, blocked, 1e-6, "连续前景覆盖应能完全抑制表面光");
+                float[] blockedRGB = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false);
+                assertArrayEquals(new float[]{0, 0, 0}, Arrays.copyOf(blockedRGB, 3), 1e-6f, "连续覆盖应完全遮挡");
+                float blocked = blockedRGB[0];
                 float tinyRadius = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false, 10_000, .001f)[0];
                 assertEquals(blocked, tinyRadius, 0, "r 远小于 0.12·d 时采样区间不变，结果与 r = 0 逐位相同");
                 float insideRadius = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false, 10_000, 1000f)[0];
@@ -295,14 +303,6 @@ class ScreenSpaceLightProbe {
         } finally { glUseProgram(0); glDeleteProgram(average); }
     }
 
-    private static void setCoveredSamples(float[] depth, int width, float depthA, float depthB, int count) {
-        for (int i = 8; i < 8 + count; i++) {
-            float t = .06f + .94f * (i + .5f) / 32f;
-            int x = (int) Math.floor(.5f + (width / 2f - .5f) * t);
-            depth[x] = depth[width + x] = depthB / 10f - depthA;
-        }
-    }
-
     private static void verifiesNearFieldNormals(String functions) {
         int normal = program(functions + """
                 void main() {
@@ -321,10 +321,10 @@ class ScreenSpaceLightProbe {
                 void main() {
                     vec3 base = vec3(0.01, 0.02, 0.04);
                     vec3 c = gl_FragCoord.y < 1.0
-                            ? (gl_FragCoord.x < 1.0 ? lightSurface(vec3(0.0), vec3(1024.0))
-                                                    : lightSurface(base, vec3(0.0)))
-                            : (gl_FragCoord.x < 1.0 ? lightSurface(base, vec3(8.0))
-                                                    : lightSurface(base, vec3(16384.0, 0.0, 0.0)));
+                            ? (gl_FragCoord.x < 1.0 ? lightSurface(vec3(0.0), vec3(0.0), vec3(1024.0))
+                                                    : lightSurface(base, vec3(0.1), vec3(0.0)))
+                            : (gl_FragCoord.x < 1.0 ? lightSurface(base, base, vec3(8.0))
+                                                    : lightSurface(base, base, vec3(16384.0, 0.0, 0.0)));
                     fragColor = vec4(c, 1.0);
                 }
                 """);
@@ -766,6 +766,7 @@ class ScreenSpaceLightProbe {
         glUniform1f(glGetUniformLocation(program, "DepthA"), -1);
         glUniform1f(glGetUniformLocation(program, "DepthB"), -.05f);
         glUniform1f(glGetUniformLocation(program, "LightCount"), lights);
+        glUniform3f(glGetUniformLocation(program, "SkyBalance"), 1f, 1f, 1f);
         glUniform1f(glGetUniformLocation(program, "NormalWeight"), .5f);
         glUniform1f(glGetUniformLocation(program, "ShadowRange"), 8);
         // 屏幕量与包围/光晕常量在光源表里算好；基准按"光心在画面中心、臂长 2% 屏高"填一组可观测量。

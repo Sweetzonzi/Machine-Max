@@ -27,7 +27,7 @@ public final class ScreenSpaceLightDiagnostics {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path PROGRAMS = Path.of("src/main/resources/assets/machine_max/shaders/program");
     /**
-     * 光照数组契约随截取格式版本变化：格式 3 起是 5 个打包数组、每槽 24 个 float（锥光的照射方向与
+     * 光照数组契约随截取格式版本变化：格式 5 在格式 4 上增加逐灯采样数。格式 3、4 是 5 个打包数组、每槽 24 个 float（锥光的照射方向与
      * 形状位进 {@code LightView}、内外角余弦进 {@code LightAux}），格式 2 同样是 5 个打包数组但每槽
      * 18 个 float，格式 1 及更早是 7 个逐量数组。回放按版本取对应的名字、长度与槽内步长，旧截取
      * 因此仍可重放。
@@ -38,8 +38,14 @@ public final class ScreenSpaceLightDiagnostics {
     private static final int[] ARRAY_LENGTHS_V2 = {128, 128, 128, 128, 64};
     private static final int[] ARRAY_LENGTHS_V3 = {256, 128, 128, 192, 64};
 
-    static String[] arrayNames(int version) { return version >= 2 ? ARRAY_NAMES_V2 : ARRAY_NAMES_V1; }
+    private static final String[] ARRAY_NAMES_V5 = {"LightView", "LightColor", "LightScreen", "LightAux", "LightOccl", "LightShadowSamples"};
+    private static final int[] ARRAY_LENGTHS_V5 = {256, 128, 128, 192, 64, 32};
+
+    static String[] arrayNames(int version) {
+        return version >= 5 ? ARRAY_NAMES_V5 : version >= 2 ? ARRAY_NAMES_V2 : ARRAY_NAMES_V1;
+    }
     static int[] arrayLengths(int version) {
+        if (version >= 5) return ARRAY_LENGTHS_V5;
         return version >= 3 ? ARRAY_LENGTHS_V3 : version >= 2 ? ARRAY_LENGTHS_V2 : ARRAY_LENGTHS_V1;
     }
     /** @return {@code LightView} 的槽内步长：格式 3 起是 8（光心 xyz、半径、方向 xyz、形状位） */
@@ -215,7 +221,7 @@ public final class ScreenSpaceLightDiagnostics {
                         for (var key : flags) if (saved.has(key[0])) values.put(key[1], saved.get(key[0]).getAsBoolean() ? 1f : 0f);
                         if (saved.has("only_light_slot")) values.put("CaptureOnlyLight", saved.get("only_light_slot").getAsFloat() + 1);
                         if (saved.has("traversal")) values.put("CaptureTraversal", switch (saved.get("traversal").getAsString()) {
-                            case "soft_average32" -> -1f; case "hierarchy" -> 0f; case "major_axis_dda" -> 1f; case "pixel_grid" -> 2f;
+                            case "soft_average", "soft_average32" -> -1f; case "hierarchy" -> 0f; case "major_axis_dda" -> 1f; case "pixel_grid" -> 2f;
                             default -> throw new IllegalArgumentException("Unknown captured traversal");
                         });
                     }
@@ -245,7 +251,7 @@ public final class ScreenSpaceLightDiagnostics {
             path = path.toAbsolutePath().normalize();
             JsonObject m = JsonParser.parseString(Files.readString(path.resolve("frame.json"))).getAsJsonObject();
             int version = m.has("capture_format_version") ? m.get("capture_format_version").getAsInt() : 0;
-            if (version < 0 || version > 4) throw new IllegalArgumentException("Unsupported capture_format_version: " + version);
+            if (version < 0 || version > 5) throw new IllegalArgumentException("Unsupported capture_format_version: " + version);
             if (version >= 1 && (!m.get("effect").getAsString().equals("machine_max:screen_space_light")
                     || !m.get("depth_encoding").getAsString().equals("float32-be-bottom-up")))
                 throw new IllegalArgumentException("Unsupported capture effect/depth encoding");
@@ -333,7 +339,24 @@ public final class ScreenSpaceLightDiagnostics {
             glUseProgram(p);
             set(p, "FocalPx", frame.scalar("focal_px")); set(p, "DepthA", frame.scalar("depth_a")); set(p, "DepthB", frame.scalar("depth_b"));
             set(p, "NormalWeight", frame.scalar("normal_weight")); set(p, "LightCount", frame.lights); set(p, "OcclusionTolRel", frame.scalar("OcclusionTolRel"));
+            JsonArray balance = frame.metadata.getAsJsonArray("SkyBalance");
+            int balanceLocation = glGetUniformLocation(p, "SkyBalance");
+            if (balance == null) glUniform3f(balanceLocation, 1f, 1f, 1f); // 旧截取没有天光参考，保持原色
+            else glUniform3f(balanceLocation, balance.get(0).getAsFloat(), balance.get(1).getAsFloat(), balance.get(2).getAsFloat());
             glUniform2f(glGetUniformLocation(p, "OutSize"), frame.width, frame.height);
+            if (frame.version == 3 || frame.version == 4) {
+                // 旧截取没有标称强度。仅回放新版源码时用当帧强度近似，原版源码维持固定采样。
+                int location = glGetUniformLocation(p, "LightShadowSamples");
+                if (location >= 0) {
+                    JsonArray view = frame.metadata.getAsJsonArray("LightView");
+                    JsonArray color = frame.metadata.getAsJsonArray("LightColor");
+                    float[] samples = new float[32];
+                    for (int i = 0; i < frame.lights; i++) {
+                        samples[i] = LightShadowBudget.samples(view.get(i * 8 + 3).getAsFloat(), color.get(i * 4 + 3).getAsFloat());
+                    }
+                    glUniform1fv(location, samples);
+                }
+            }
             for (String name : arrayNames(frame.version)) {
                 JsonArray array = frame.metadata.getAsJsonArray(name); float[] values = new float[array.size()];
                 for (int i = 0; i < values.length; i++) values[i] = array.get(i).getAsFloat();
@@ -379,7 +402,7 @@ public final class ScreenSpaceLightDiagnostics {
             JsonObject result = new JsonObject();
             result.addProperty("x", x); result.addProperty("y", y); result.addProperty("light_slot", light);
             boolean averaged = source.contains("float averagedLightVisibility(") && effectiveUniforms(variant).getOrDefault("CaptureTraversal", -1f) < 0;
-            result.addProperty("budget_scope", averaged ? "independent 32-point average" : "independent single light; not the reference shared-light competition");
+            result.addProperty("budget_scope", averaged ? "independent per-light average" : "independent single light; not the reference shared-light competition");
             if (variant.uniforms.getOrDefault("CaptureLegacy", 0f) > 0 || variant.uniforms.getOrDefault("CaptureOcclusionOff", 0f) > 0) {
                 result.addProperty("trace", "not applicable: finite-depth trace is bypassed"); return result;
             }
@@ -395,18 +418,16 @@ public final class ScreenSpaceLightDiagnostics {
                             if (d <= nearRadius) { fragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
                             nw *= nearFieldNormalWeight(d, nearRadius);
                         """ : "";
-                String average = !source.contains("float averagedLightVisibility(") ? ""
-                        : source.contains("float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius)") ? """
-                                if (CaptureTraversal < 0.0) {
-                                    float visibility = mix(1.0, averagedLightVisibility(P, C, d, max(LightAux[i * $AUX + 1], 0.001)), weight);
-                                    fragColor = vec4(-1.0, 32.0, 0.0, visibility); return;
-                                }
-                                """ : """
-                                if (CaptureTraversal < 0.0) {
-                                    float visibility = mix(1.0, averagedLightVisibility(P, C), weight);
-                                    fragColor = vec4(-1.0, 32.0, 0.0, visibility); return;
-                                }
-                                """;
+                boolean adaptive = source.contains("uniform float LightShadowSamples[");
+                String args = adaptive || source.contains("float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius)")
+                        ? "P, C, d, max(LightAux[i * $AUX + 1], 0.001)" : "P, C";
+                String average = !source.contains("float averagedLightVisibility(") ? "" : """
+                        if (CaptureTraversal < 0.0) {
+                            int samples = %s;
+                            float visibility = mix(1.0, averagedLightVisibility(%s), weight);
+                            fragColor = vec4(-1.0, float(samples), 0.0, visibility); return;
+                        }
+                        """.formatted(adaptive ? "shadowSamples(i)" : "32", adaptive ? args + ", samples" : args);
                 traceProgram = program(vertex, source.substring(0, main) + """
                         uniform vec2 DiagnosticPixel;
                         uniform float DiagnosticLight;

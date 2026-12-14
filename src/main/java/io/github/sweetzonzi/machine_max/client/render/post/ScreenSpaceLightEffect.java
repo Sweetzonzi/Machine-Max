@@ -47,7 +47,7 @@ public class ScreenSpaceLightEffect {
 
     // ===== 数值策略常量（改这些不需要重编着色器）=====
 
-    /** 槽位数：与程序 JSON 的 {@code LightView[8×32]} / {@code LightColor[4×32]} / {@code LightScreen[4×32]} / {@code LightAux[6×32]} / {@code LightOccl[2×32]} 对齐 */
+    /** 槽位数：与程序 JSON 的 {@code LightView[8×32]} / {@code LightColor[4×32]} / {@code LightScreen[4×32]} / {@code LightAux[6×32]} / {@code LightOccl[2×32]} / {@code LightShadowSamples[32]} 对齐 */
     private static final int CAPACITY = 32;
 
     /**
@@ -105,6 +105,10 @@ public class ScreenSpaceLightEffect {
     /** 与 {@link ScreenSpaceLightBuffer#ARRAY_UNIFORMS} 同序的数组 uniform 引用；未取齐时为 null */
     @Nullable
     private Uniform[] lightArrays;
+    @Nullable private Uniform skyBalanceUniform;
+    @Nullable private Level balanceLevel;
+    private long balanceTick;
+    private SkyLightBalance vanillaBalance = SkyLightBalance.NEUTRAL;
 
     /** 上一帧是否因总开关关闭而跳过：用于在进入关闭状态的那一帧清一次诊断 */
     private boolean disabledLastFrame;
@@ -187,12 +191,24 @@ public class ScreenSpaceLightEffect {
         chain.setUniform("NormalWeight", MMClientConfig.getScreenSpaceLightNormalWeight());
         float effectiveShadowRange = timing.shadowRange(shadowRange);
         chain.setUniform("ShadowRange", effectiveShadowRange);
+        // 光影包有自己的环境光与调色。按当前管线选择，暂停时切换光影也立即生效。
+        SkyLightBalance skyBalance = SkyLightBalance.NEUTRAL;
+        if (level.dimensionType().hasSkyLight() && !IrisShaderPack.isActive()) {
+            long tick = level.getGameTime();
+            if (level != balanceLevel || tick != balanceTick) {
+                balanceLevel = level;
+                balanceTick = tick;
+                vanillaBalance = SkyLightBalance.sample(mc.gameRenderer.lightTexture().lightPixels);
+            }
+            skyBalance = vanillaBalance;
+        }
+        if (skyBalanceUniform != null) skyBalanceUniform.set(skyBalance.red(), skyBalance.green(), skyBalance.blue());
         float[][] arrays = buffer.gpuArrays();
         for (int i = 0; i < arrays.length; i++) lightArrays[i].set(arrays[i]);
 
         if (capture.isRequested() && prepareCaptureHierarchy(width, height, depth[0], depth[1])) {
             capture.capture(mc.getMainRenderTarget(), worldDepth, hierarchy, frame, buffer, depth[0], depth[1],
-                    MMClientConfig.getScreenSpaceLightNormalWeight(), SOURCE_DEPTH_RELATIVE_TOLERANCE, effectiveShadowRange);
+                    MMClientConfig.getScreenSpaceLightNormalWeight(), SOURCE_DEPTH_RELATIVE_TOLERANCE, effectiveShadowRange, skyBalance);
         }
 
         timing.beginPass();
@@ -311,6 +327,8 @@ public class ScreenSpaceLightEffect {
      */
     private void bindArrayUniforms(PostChain newChain) {
         lightArrays = null;
+        skyBalanceUniform = null;
+        balanceLevel = null;
         for (PostPass pass : ((PostChainAccessor) newChain).machineMax$getPasses()) {
             if (!PASS_NAME.equals(pass.getName())) continue;
             Uniform[] bound = new Uniform[ScreenSpaceLightBuffer.ARRAY_UNIFORMS.length];
@@ -318,6 +336,7 @@ public class ScreenSpaceLightEffect {
                 bound[i] = pass.getEffect().getUniform(ScreenSpaceLightBuffer.ARRAY_UNIFORMS[i]);
             }
             lightArrays = bound;
+            skyBalanceUniform = pass.getEffect().getUniform("SkyBalance");
         }
         if (!arraysBound()) {
             MachineMax.LOGGER.error("屏幕空间光照：pass {} 未声明数组 uniform {}，光照不会生效",
@@ -349,7 +368,7 @@ public class ScreenSpaceLightEffect {
         lightArrays = null;
     }
 
-    /** @return 五个数组 uniform 的引用是否都已取到 */
+    /** @return 六个数组 uniform 的引用是否都已取到 */
     private boolean arraysBound() {
         if (lightArrays == null) return false;
         for (Uniform uniform : lightArrays) if (uniform == null) return false;
@@ -413,6 +432,8 @@ public class ScreenSpaceLightEffect {
             chain = null;
         }
         lightArrays = null;
+        skyBalanceUniform = null;
+        balanceLevel = null;
         worldDepth = null;
         worldDepthFormatChecked = false;
         sizeMismatchLogged = false;

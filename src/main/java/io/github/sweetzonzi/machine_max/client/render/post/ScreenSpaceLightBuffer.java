@@ -35,7 +35,7 @@ import java.util.Map;
  * 辐射度（内容包里的 {@code [0,255]} 颜色按显示值理解；直接当线性系数用会让暖色偏冷），强度在
  * 写入时乘上全局倍率，光晕阈值半径按 {@code Rg = GLOW_SCALE_M · sqrt(I_base) · k} 算好，包围半径
  * 对点光与锥光取 {@code max(R, Rg)}，线光取半段长加 R，平方后上传。锥光的照射方向、形状位与内外角余弦也在这里打包进槽位，片元
- * 只做角窗算术。五个数组加起来每槽 24 个 float（{@code 8 + 4 + 4 + 6 + 2}）。片元的算子有两条：表面项逐光源
+ * 只做角窗算术。六个数组加起来每槽 25 个 float（{@code 8 + 4 + 4 + 6 + 2 + 1}）。片元的算子有两条：表面项逐光源
  * {@code color · I · o · v · w(d) / max(d², r²)} 求和后经合成曲线映射回显示值
  * （{@code o} 是由全局 {@code NormalWeight} 控制的朝向响应；{@code v} 是 S3 可见性，命中为 0，
  * 完整未命中和未知为 1）；空气散射光晕
@@ -97,13 +97,13 @@ public final class ScreenSpaceLightBuffer {
     private static final float NEAR_RADIUS_FLOOR = 0.001f;
 
     /**
-     * 五个数组 uniform 的名字，顺序与 {@link #gpuArrays()} 一致。
+     * 六个数组 uniform 的名字，顺序与 {@link #gpuArrays()} 一致。
      *
      * <p>名字必须在程序 JSON 的 {@code uniforms} 与着色器声明里逐字相同：任何一处写错，
      * {@code Program#getUniform} 都会取到 {@code null}，那份数组不会被上传、片元读到的是全零。
      * 长度与这个名字表由单测拿程序 JSON 核对（{@code ScreenSpaceLightBufferTest}）。</p>
      */
-    static final String[] ARRAY_UNIFORMS = {"LightView", "LightColor", "LightScreen", "LightAux", "LightOccl"};
+    static final String[] ARRAY_UNIFORMS = {"LightView", "LightColor", "LightScreen", "LightAux", "LightOccl", "LightShadowSamples"};
 
     private final int capacity;
     /** 形状编码：球光 */
@@ -128,6 +128,7 @@ public final class ScreenSpaceLightBuffer {
     private final float[] aux;
     /** 每槽 2 个：S2 的绝对容差（m）、遮挡策略编码（{@code 0} 不判定 / {@code 1} 在光心投影处采一次深度） */
     private final float[] occlusion;
+    private final float[] shadowSamples;
     /** 槽内条目的投影半径（px），只用于排序与“超限时置换最弱一个” */
     private final float[] sortRadiusPx;
     /** 提交期间复用的几何打包暂存，避免逐盏光源分配向量。 */
@@ -183,7 +184,8 @@ public final class ScreenSpaceLightBuffer {
         this.slotPriority = new int[capacity];
         this.slotArrival = new int[capacity];
         this.slotSourceId = new ResourceLocation[capacity];
-        this.gpuArrays = new float[][]{view, colorIntensity, screen, aux, occlusion};
+        this.shadowSamples = new float[capacity];
+        this.gpuArrays = new float[][]{view, colorIntensity, screen, aux, occlusion, shadowSamples};
     }
 
     /**
@@ -275,6 +277,7 @@ public final class ScreenSpaceLightBuffer {
         swap(screen, a, b, 4);
         swap(aux, a, b, 6);
         swap(occlusion, a, b, 2);
+        swap(shadowSamples, a, b, 1);
         swap(sortRadiusPx, a, b, 1);
         int priority = slotPriority[a]; slotPriority[a] = slotPriority[b]; slotPriority[b] = priority;
         int arrival = slotArrival[a]; slotArrival[a] = slotArrival[b]; slotArrival[b] = arrival;
@@ -519,6 +522,9 @@ public final class ScreenSpaceLightBuffer {
         int occlBase = slot * 2;
         occlusion[occlBase] = light.sourceDepthTolerance();
         occlusion[occlBase + 1] = encodeOcclusion(light.occlusionMode());
+        // 未提供基础强度的来源（如线光）使用乘全局倍率前的强度。
+        shadowSamples[slot] = LightShadowBudget.samples(light.radius(),
+                light.baseIntensity() > 0f ? light.baseIntensity() : light.intensity());
         sortRadiusPx[slot] = sortPx;
         slotPriority[slot] = light.priority();
         slotArrival[slot] = nextArrival++;

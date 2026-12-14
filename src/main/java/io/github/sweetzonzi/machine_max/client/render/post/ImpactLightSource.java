@@ -99,6 +99,7 @@ public final class ImpactLightSource implements ScreenSpaceLightSource {
             light.setPoint(viewPos, RADIUS_M, color, entry.intensity() * fade * fade,
                     ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, OCCLUSION_TOLERANCE_M);
             light.setNearRadius(0.5f);
+            light.setGlow(entry.intensity(), 0f); // 固定采样数，保持无光晕
             light.setGlare(0f);
             if (out.submit(light) == ScreenSpaceLightBuffer.SubmitResult.ACCEPTED) submitted++;
         }

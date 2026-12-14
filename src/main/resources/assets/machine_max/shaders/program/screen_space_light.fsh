@@ -16,7 +16,7 @@
 //      o_i = max((1 − NormalWeight) + NormalWeight·dot(N, L̂), 0) 是表面朝向响应（S4）：
 //      N 是视空间表面法线、L̂ 是表面点指向光心的单位向量。NormalWeight = 1 时即完整 Lambert 项，
 //      = 0 时 o_i 恒为 1（不乘法线项），中间值让掠射面保留 (1 − NormalWeight) 的底，并允许部分背光响应。
-//      v_i 结合32点单边软深度响应平均与统一渐进覆盖：光源近场的小遮挡保留柔和平均，远场多个
+//      v_i 结合逐灯8至32点单边软深度响应平均与统一渐进覆盖：光源近场的小遮挡保留柔和平均，远场多个
 //      命中逐渐加深为完整阴影。覆盖权重依采样点距光源1～2m、软深度响应0.55～0.95平滑增加，
 //      2～6个等效命中从无额外遮挡过渡到全遮挡；画面外采样比例降低覆盖置信度。偏置0.08m+0.002z、
 //      过渡宽度0.25m；近场端点按逐灯半径换算。范围末端25%平滑淡出，范围外跳过查询。
@@ -96,7 +96,9 @@ uniform float LightView[256];       // 每槽 8 个：视空间光心 xyz、照�
 uniform float LightColor[128];      // 每槽 4 个：线性颜色 rgb、强度（1 m 处辐照度）
 uniform float LightScreen[128];     // 每槽 4 个：光心投影 (px)、星芒臂长 thPx(px)、臂根亮度；亮度为 0 表示该光源没有星芒
 uniform float LightAux[192];        // 每槽 6 个：包围半径平方（线光为半段长加 R 后平方）、近场半径 r(m)、光晕阈值半径 Rg(m)、光晕倍率 k、外半角余弦、内半角余弦
+uniform float LightShadowSamples[32]; // 每灯 8 至 32 点，由标称半径与强度决定
 uniform float LightOccl[64];        // 每槽 2 个：S2 绝对容差(m)、星芒的光源级遮挡策略（1 = 在光心投影处采一次深度）
+uniform vec3 SkyBalance;           // 露天天光白平衡，仅对新增表面光生效
 uniform float NormalWeight;         // S4 朝向响应权重：0 = 不乘法线项，1 = 完整 Lambert 项；0.5 即 wrap（0.5 + 0.5·cos）
 uniform float ShadowRange;          // S3受光点到光源的最大距离（m）；0关闭，范围末端25%平滑淡出
 // 仅独立单帧对照程序定义 MM_LIGHT_CAPTURE；常规程序以常量0裁剪诊断分支。
@@ -107,7 +109,7 @@ uniform float CaptureSamples;       // >0：等距点覆盖完整屏幕线段；
 uniform float CaptureThickness;
 uniform float CaptureOutput;        // >0：按光源聚合显示未命中的原因
 uniform float CaptureLegacy;        // >0：重放 §10 定义的 7 点、单边深度、命中平均基线
-uniform float CaptureTraversal;     // -1默认32点平均/渐进覆盖；0分层硬命中；1主轴像素DDA；2完整像素格
+uniform float CaptureTraversal;     // -1默认逐灯8至32点平均/渐进覆盖；0分层硬命中；1主轴像素DDA；2完整像素格
 uniform float CaptureNormalThickness; // 只用于完整像素参考：按局部法线厚度换算前向后界
 uniform float CaptureOcclusionOff;
 uniform float CaptureOnlyLight;     // 0所有光源，i+1只保留槽i
@@ -477,7 +479,7 @@ int traceLightRay(vec3 P, vec3 C, float distancePC, vec3 receiverNormal, bool ha
     return RAY_UNKNOWN;
 }
 
-// 柔和遮挡：每个采样响应至多贡献1/32。越界样本按无遮挡计，分母固定，避免视口边缘跳变。
+// 柔和遮挡：每个采样响应对平均值至多贡献1/N。越界样本按无遮挡计，分母固定，避免视口边缘跳变。
 // 0.25m是单边响应的过渡宽度；它不表示物体背面的有限厚度。
 //
 // 采样区间在受光点一侧的 6% 之外，还要在光心一侧排除近场半径 r 覆盖的那一段：受光点到光心
@@ -489,7 +491,12 @@ float progressiveCoverageVisibility(float coverage) {
     return 1.0 - smoothstep(2.0, 6.0, coverage);
 }
 
-float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius) {
+int shadowSamples(int slot) {
+    float n = LightShadowSamples[slot];
+    return n >= 8.0 && n <= 32.0 ? int(n) : 32;
+}
+
+float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius, int samples) {
     float zc = -C.z;
     if (zc <= NEAR_Z) return 1.0;
     float wA = 1.0 / max(-P.z, NEAR_Z);
@@ -512,8 +519,9 @@ float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius
     float occ = 0.0;
     float progressiveCoverage = 0.0;
     float inBoundsSamples = 0.0;
-    for (int i = 0; i < 32; i++) {
-        float t = mix(S3_RECEIVER_T, t1, (float(i) + 0.5) / 32.0);
+    float invSamples = 1.0 / float(samples);
+    for (int i = 0; i < samples; i++) {
+        float t = mix(S3_RECEIVER_T, t1, (float(i) + 0.5) * invSamples);
         vec2 uv = mix(a, b, t) / OutSize;
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) continue;
         inBoundsSamples += 1.0;
@@ -536,13 +544,15 @@ float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius
         float fromLight = distancePC * (1.0 - t) * wA / mix(wA, wB, t);
         progressiveCoverage += smoothstep(1.0, 2.0, fromLight) * smoothstep(0.55, 0.95, response);
     }
-    float averageVisibility = clamp(1.0 - occ / 32.0, 0.0, 1.0);
-    progressiveCoverage *= inBoundsSamples / 32.0;
+    float averageVisibility = clamp(1.0 - occ * invSamples, 0.0, 1.0);
+    // 第一个孤立遮挡只影响平均值。后续覆盖折算到原 32 点尺度，保留连续遮挡的暗部。
+    progressiveCoverage = 1.0 + max(progressiveCoverage - 1.0, 0.0) * (32.0 * invSamples);
+    progressiveCoverage *= inBoundsSamples * invSamples;
     float coverageVisibility = progressiveCoverageVisibility(progressiveCoverage);
     return min(averageVisibility, coverageVisibility);
 }
 
-// 诊断基线：固定7点t=k/8，单边软深度响应平均；与32点共享米制偏置和过渡宽度。
+// 诊断基线：固定7点t=k/8，单边软深度响应平均；与逐灯8至32点共享米制偏置和过渡宽度。
 float legacyLightVisibility(vec3 P, vec3 C) {
     float zc = -C.z;
     if (zc <= NEAR_Z) return 1.0;
@@ -567,10 +577,10 @@ float legacyLightVisibility(vec3 P, vec3 C) {
 
 // C 已经包含环境光。用同一个标量补偿暗处，保留材质各通道的相对响应。
 // 高光按最强增量统一压缩，再按通道分配剩余空间。增量有界，不给没有入射光的通道染色。
-vec3 lightSurface(vec3 C, vec3 e) {
+vec3 lightSurface(vec3 C, vec3 response, vec3 e) {
     float y = dot(C, vec3(0.2126, 0.7152, 0.0722));
     float gain = 1.0 + (DARK_GAIN - 1.0) * DARK_HALF_Y / (y + DARK_HALF_Y);
-    vec3 delta = C * e * gain;
+    vec3 delta = response * e * gain;
     float peak = max(delta.r, max(delta.g, delta.b));
     return C + (vec3(1.0) - C) * (delta / (1.0 + peak));
 }
@@ -671,7 +681,7 @@ void main() {
         // 星芒的光源级可见性（S2）：在光源自身的屏幕位置采一次深度，显著更近即判定光源在几何体之后。
         // 容差按来源折算（绝对分量）+ 前向深度（相对分量）取较大者：容差太小则光源
         // 自身的模型会把光源剔掉、星芒凭空消失，太大则近处遮挡物漏光。
-        // **它只门禁星芒**：表面项由S3的32点平均逐像素决定，光晕由t_hit逐像素截断。
+        // **它只门禁星芒**：表面项由S3的逐灯8至32点平均逐像素决定，光晕由t_hit逐像素截断。
         // glareIn 已经保证光心投影在画面内，这里的采样恒落在 [0,1]²，不需要越界兜底。
         bool sourceVisible = true;
         if (glareIn && occlusion > 0.5) {
@@ -759,7 +769,7 @@ void main() {
                     visible = result == RAY_HIT ? 1.0 - shadowWeight : 1.0;
                     if (CaptureOcclusionOff < 0.5) {
                         if (CaptureLegacy > 0.0) visible = mix(1.0, legacyLightVisibility(P, Q), shadowWeight);
-                        else if (CaptureTraversal < 0.0) visible = mix(1.0, averagedLightVisibility(P, Q, d, nearRadius), shadowWeight);
+                        else if (CaptureTraversal < 0.0) visible = mix(1.0, averagedLightVisibility(P, Q, d, nearRadius, shadowSamples(i)), shadowWeight);
                     }
                     captureShadow = max(captureShadow, 1.0 - visible);
                 }
@@ -832,7 +842,12 @@ void main() {
     // 线性空间里做增量，再编码回显示值；光晕与星芒在曲线之后叠加，不乘表面颜色、不受曲线压缩。
     // 两者共用同一个加法预算：任一项再亮也只会把该像素推到 GLOW_MAX。
     vec3 C   = srgbToLinear(src.rgb);
-    vec3 lit = lightSurface(C, e);
+    // 原版按编码值乘 Lightmap，在同一空间去除天光偏色。原画、光晕与星芒均不参与校正。
+    vec3 response = C;
+    if (any(notEqual(SkyBalance, vec3(1.0)))) {
+        response = srgbToLinear(min(src.rgb * SkyBalance, vec3(1.0)));
+    }
+    vec3 lit = lightSurface(C, response, e);
     lit += min(glow + glare, vec3(GLOW_MAX));
     vec3 encoded = linearToSrgb(lit);
 

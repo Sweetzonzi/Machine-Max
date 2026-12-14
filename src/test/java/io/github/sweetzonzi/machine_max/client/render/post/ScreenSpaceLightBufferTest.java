@@ -271,6 +271,35 @@ class ScreenSpaceLightBufferTest {
         assertEquals(ScreenSpaceLightBuffer.SubmitResult.ACCEPTED, buffer.submit(light));
     }
 
+    @Test
+    void shadowBudgetUsesNominalRangeAndBrightnessAndIgnoresFading() {
+        assertEquals(8, LightShadowBudget.samples(4f, 4f));
+        assertEquals(8, LightShadowBudget.samples(5.1f, 3f));
+        assertEquals(9, LightShadowBudget.samples(5.5f, 1f));
+        assertEquals(11, LightShadowBudget.samples(4f, 8f));
+        assertEquals(19, LightShadowBudget.samples(10f, 1f));
+        assertEquals(32, LightShadowBudget.samples(16f, 60f));
+        assertEquals(32, LightShadowBudget.samples(1f, 400f));
+        ScreenSpaceLightBuffer out = buffer(1);
+        submit(out, 1, 4f, 2); // 当前强度 2，标称强度 20
+        assertEquals(18f, out.gpuArrays()[5][0]);
+    }
+
+    @Test
+    void shadowSamplesIncreaseGraduallyAcrossRangeAndIntensity() {
+        int byRange = 8, byIntensity = 8;
+        for (int i = 1; i <= 640; i++) {
+            int nextRange = LightShadowBudget.samples(i / 10f, 1f);
+            int nextIntensity = LightShadowBudget.samples(1f, i / 10f);
+            assertTrue(nextRange >= byRange && nextRange <= byRange + 1);
+            assertTrue(nextIntensity >= byIntensity && nextIntensity <= byIntensity + 1);
+            byRange = nextRange;
+            byIntensity = nextIntensity;
+        }
+        assertEquals(32, byRange);
+        assertEquals(32, byIntensity);
+    }
+
     private static ScreenSpaceLightBuffer buffer(int capacity) {
         LightFrameContext frame = new LightFrameContext();
         frame.update(null, Vec3.ZERO, new Matrix4f(), new Matrix4f(), 1920, 1080, 900, 128, 0);
@@ -297,11 +326,9 @@ class ScreenSpaceLightBufferTest {
     }
 
     private static void assertSlotEquals(ScreenSpaceLightBuffer reference, ScreenSpaceLightBuffer actual, int slot) {
-        float[][] expected = {reference.view(), reference.colorIntensity(), reference.screen(),
-                reference.aux(), reference.occlusion()};
-        float[][] received = {actual.view(), actual.colorIntensity(), actual.screen(),
-                actual.aux(), actual.occlusion()};
-        int[] widths = {8, 4, 4, 6, 2};
+        float[][] expected = reference.gpuArrays();
+        float[][] received = actual.gpuArrays();
+        int[] widths = {8, 4, 4, 6, 2, 1};
         for (int field = 0; field < widths.length; field++) for (int k = 0; k < widths[field]; k++) {
             assertEquals(expected[field][k], received[field][slot * widths[field] + k], "上传字段必须与排序后的光源保持配对");
         }
