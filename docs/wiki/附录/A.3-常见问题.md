@@ -16,7 +16,7 @@ MachineMax 目前支持 Minecraft **1.21.1**，需要 **NeoForge** 21.1.219 及�
 
 ### MachineMax 和机械动力（Create）兼容吗？
 
-MachineMax 的载具可以与机械动力的**动态结构**产生物理碰撞交互。此外，MachineMax 兼容 **AcclerateRendering** 加速渲染模组——当同屏载具数量较多时，建议安装此模组以提升帧率表现。更详细的兼容性说明请参考 [A.2 Create 兼容性](A.2-Create兼容性.md)。
+MachineMax 的载具可以与机械动力的**动态结构**产生物理碰撞交互。此外，MachineMax 兼容 **Accelerated Rendering** 加速渲染模组——当同屏载具数量较多时，建议安装此模组以提升帧率表现。更详细的兼容性说明请参考 [A.2 Create 兼容性](A.2-Create兼容性.md)。
 
 ### 以后会兼容航空学（Aeronautics）吗？
 
@@ -125,7 +125,7 @@ MachineMax 的驾驶基于实时物理模拟，而非绑定固定速度。颠簸
 
 MachineMax 的物理引擎独立于 Minecraft 主游戏循环运行在专用线程中，每个世界拥有独立的物理线程，能够利用多核 CPU 并行计算。在一台拥有多核处理器的设备上，多辆载具同时在场通常不会导致严重的帧率下降。如果你确实遇到了性能问题，可以尝试：
 
-- 安装 **AcclerateRendering** 模组以获得更好的渲染管线加速。
+- 安装 **Accelerated Rendering** 模组以获得更好的渲染管线加速。
 - 适当减少同屏载具数量。
 - 检查是否有其他模组与物理线程产生冲突。
 
