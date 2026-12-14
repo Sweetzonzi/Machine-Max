@@ -12,7 +12,7 @@ MachineMax currently supports Minecraft **1.21.1**, requires **NeoForge** 21.1.2
 
 ### What Prerequisite Mods Does MachineMax Need?
 
-Just put MachineMax and **Kotlin for Forge 5.10.0 or later** into the `mods` folder. MachineMax 1.3.0-beta.2 bundles Spark-Core, BallisticsFramework, and ApricityUI.
+Just put MachineMax and **Kotlin for Forge 5.10.0 or later** into the `mods` folder. MachineMax 1.0.0 bundles Spark-Core, BallisticsFramework, and ApricityUI.
 
 ### Is MachineMax Compatible with Create?
 
@@ -150,11 +150,11 @@ For a detailed description, see [A.1 Mod Configuration](A.1-模组配置.md).
 
 ### What Stage Is the Mod Currently At?
 
-MachineMax is currently in an **early development stage** (you can understand it as the Alpha stage), and currently covers mainly the assembly, driving, and physics simulation of **wheeled civilian vehicles**. The mod's core architecture—including the data-driven content pack system, the real-time physics engine based on Bullet Physics, the modular subsystem mechanism, and the armor and damage system—has already been established and completed, but the vehicle types and functional dimensions are still being continuously expanded.
+MachineMax is currently at **release version 1.0.0**, covering mainly the assembly, driving, and physics simulation of **wheeled civilian vehicles**. The mod's core architecture—including the data-driven content pack system, the real-time physics engine based on Bullet Physics, the modular subsystem mechanism, and the armor and damage system—has already been established and completed, and the vehicle types and functional dimensions are still being continuously expanded.
 
 ### When Is the Weapon System Coming?
 
-The weapon system is **partially implemented**. As of the current version (v1.0.3-beta.6), the following weapon-related subsystems are available:
+The weapon system is **partially implemented**. As of the current version (v1.0.0), the following weapon-related subsystems are available:
 
 - **Weapon controller (`weapon_controller`)**: responsible for receiving target coordinates and fire commands, and coordinating command passing between the turret drives and the launchers.
 - **Launcher (`launcher`)**: represents many kinds of projectile launching devices such as breeches, missile pylons, and rocket tubes, spawning projectiles from ammunition in a data-driven way.

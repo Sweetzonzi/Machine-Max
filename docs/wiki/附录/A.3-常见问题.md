@@ -12,7 +12,7 @@ MachineMax 目前支持 Minecraft **1.21.1**，需要 **NeoForge** 21.1.219 及�
 
 ### MachineMax 需要哪些前置模组？
 
-将 MachineMax 和 **Kotlin for Forge 5.10.0 或更高版本**放入 `mods` 文件夹即可。MachineMax 1.3.0-beta.2 已内置 Spark-Core、BallisticsFramework 和 ApricityUI。
+将 MachineMax 和 **Kotlin for Forge 5.10.0 或更高版本**放入 `mods` 文件夹即可。MachineMax 1.0.0 已内置 Spark-Core、BallisticsFramework 和 ApricityUI。
 
 ### MachineMax 和机械动力（Create）兼容吗？
 
@@ -150,11 +150,11 @@ MachineMax 的物理引擎独立于 Minecraft 主游戏循环运行在专用线�
 
 ### 模组目前处于什么阶段？
 
-MachineMax 目前处于**早期开发阶段**（可以理解为 Alpha 阶段），当前主要覆盖**轮式民用载具**的拼装、驾驶和物理模拟。模组的核心架构——包括数据驱动的内容包系统、基于 Bullet Physics 的实时物理引擎、模块化的子系统机制、装甲与伤害系统——已经建立完善，但载具种类和功能维度仍在持续扩充中。
+MachineMax 当前版本为 **1.0.0 正式版**，主要覆盖**轮式民用载具**的拼装、驾驶和物理模拟。模组的核心架构——包括数据驱动的内容包系统、基于 Bullet Physics 的实时物理引擎、模块化的子系统机制、装甲与伤害系统——已经建立完善，载具种类和功能维度仍在持续扩充中。
 
 ### 武器系统什么时候来？
 
-武器系统**已部分实装**。截至当前版本（v1.0.3-beta.6），以下武器相关子系统已可用：
+武器系统**已部分实装**。截至当前版本（v1.0.0），以下武器相关子系统已可用：
 
 - **武器控制器（`weapon_controller`）**：负责接收目标坐标与开火指令，协调炮塔驱动和发射器之间的指令传递。
 - **发射器（`launcher`）**：代表炮闩、导弹挂架、火箭管等多类弹丸投射装置，将弹药以数据驱动方式生成投射物。
