@@ -12,7 +12,7 @@ MachineMax currently supports Minecraft **1.21.1**, requires **NeoForge** 21.1.2
 
 ### What Prerequisite Mods Does MachineMax Need?
 
-Just put MachineMax and **Kotlin for Forge 5.10.0 or later** into the `mods` folder. MachineMax 1.0.0 bundles Spark-Core, BallisticsFramework, and ApricityUI.
+Just put MachineMax and **Kotlin for Forge 5.10.0 or later** into the `mods` folder. MachineMax 1.0.1 bundles Spark-Core, BallisticsFramework, and ApricityUI.
 
 ### Is MachineMax Compatible with Create?
 
@@ -150,11 +150,11 @@ For a detailed description, see [A.1 Mod Configuration](A.1-模组配置.md).
 
 ### What Stage Is the Mod Currently At?
 
-MachineMax is currently at **release version 1.0.0**, covering mainly the assembly, driving, and physics simulation of **wheeled civilian vehicles**. The mod's core architecture—including the data-driven content pack system, the real-time physics engine based on Bullet Physics, the modular subsystem mechanism, and the armor and damage system—has already been established and completed, and the vehicle types and functional dimensions are still being continuously expanded.
+MachineMax is currently at **release version 1.0.1**, covering mainly the assembly, driving, and physics simulation of **wheeled civilian vehicles**. The mod's core architecture—including the data-driven content pack system, the real-time physics engine based on Bullet Physics, the modular subsystem mechanism, and the armor and damage system—has already been established and completed, and the vehicle types and functional dimensions are still being continuously expanded.
 
 ### When Is the Weapon System Coming?
 
-The weapon system is **partially implemented**. As of the current version (v1.0.0), the following weapon-related subsystems are available:
+The weapon system is **partially implemented**. As of the current version (v1.0.1), the following weapon-related subsystems are available:
 
 - **Weapon controller (`weapon_controller`)**: responsible for receiving target coordinates and fire commands, and coordinating command passing between the turret drives and the launchers.
 - **Launcher (`launcher`)**: represents many kinds of projectile launching devices such as breeches, missile pylons, and rocket tubes, spawning projectiles from ammunition in a data-driven way.
@@ -225,7 +225,7 @@ Yes. Pack your content pack folder into a `.zip` file (keeping the internal dire
 Common causes:
 
 - **Java version mismatch**: MachineMax needs Java 21 or higher. If your launcher uses Java 17 or an older version, switch to Java 21+.
-- **Prerequisite mod version mismatch**: confirm that the Kotlin for Forge version is ≥ 5.10.0. If the modpack installs Spark-Core separately, check whether the version actually loaded in the startup log is ≥ 1.0.1050.
+- **Prerequisite mod version mismatch**: confirm that the Kotlin for Forge version is ≥ 5.10.0. If the modpack installs Spark-Core separately, check whether the version actually loaded in the startup log is ≥ 1.0.1051.
 - **Mod conflict**: some mods that modify physics or the rendering pipeline may conflict with this mod's physics thread. Try starting with only the necessary mods loaded to locate the source of the conflict.
 
 ### The Vehicle Does Not Move or Moves Abnormally After Placement
