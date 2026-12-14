@@ -108,6 +108,23 @@ shot.isDone()
 
 截取在光照 pass 前同步绘制多组对照，画面会短暂停顿。颜色、深度、光源数组与着色器源码保存在 `run/screenshots/mm-light-*/`。文件写完且 GL 状态核对通过后，任务返回可直接传给 `-Capture` 的绝对目录。无世界、等待超时、退出世界或截取失败时任务异常完成。
 
+### 连续帧取样
+
+在 AutoJS 的客户端 `eval_js` 中调用 `PostProcessingManager.requestFrameSequence(mode, count, interval, lightPair)`。任务从下一次世界渲染开始，可在同一段脚本中紧接着播放特效。无需开启 F6 开关，也可在没有光源的场景录制。
+
+```js
+var post = Java.loadClass("io.github.sweetzonzi.machine_max.client.render.post.PostProcessingManager")
+var seq = post.requestFrameSequence("frame", 40, 1, true)
+```
+
+- `frame` 每隔 `interval` 个渲染帧取样。`tick` 每隔至少 `interval` 个未暂停的客户端游戏刻取样，实际画面取自世界渲染。当多个游戏刻落在同一帧时只写一次，间隔从本次采样重新计数。
+- `count` 为 1～600 个样本，`interval` 为正整数。例如 `post.requestFrameSequence("tick", 20, 2, false)` 每两刻取一张，共 20 张。
+- `lightPair=true` 每个样本输出 `0000_before.png`、`0000_after.png` 两张世界颜色图，采样点紧邻屏幕空间光照 pass，不含后续折射和 GUI。`false` 在渲染帧末输出 `0000.png`，包含当帧可见的 GUI。
+- 在后续 `eval_js` 中用 `seq.isDone()` 轮询，成功时 `String(seq.getNow(null))` 为 `screenshots/mm-frame-*` 或 `screenshots/mm-tick-*` 的绝对路径。不要同步等待。`seq.cancel(false)` 停止录制，已写入的文件保留。并发请求、参数错误和写入失败通过任务异常报告。
+- 图像在渲染线程读取，后台线程编码 PNG。积压超过 192 MiB 时任务失败，可增大间隔或减小游戏窗口。全部图像写完后，`frames.csv` 逐行记录从零开始的样本号、相对渲染帧号、客户端刻计数、世界游戏时间、刻内插值和距首个样本的实际纳秒数。分析动画节奏时可对照游戏时间与实际耗时。
+
+序列只包含颜色图与时间清单。需要深度、着色器源码和离线重放输入时，使用 `requestScreenSpaceLightCapture()`。
+
 ### 截取格式
 
 截取格式4记录`capture_format_version`、效果ID、深度编码、完整标量控制值，以及颜色、深度和三份源码的SHA-256。回放核对已有校验值，尺寸、数组长度、深度字节数或校验值不一致时拒绝执行。顶点源码也随帧保存。光照数组是5个打包数组（`LightView`/`LightColor`/`LightScreen`/`LightAux`/`LightOccl`）：格式4每槽24个float（`LightView`与`LightAux`的槽内步长为8与6，长度256/128/128/192/64；`LightView`形状位2表示线光，此时方向三元组存半线段向量），格式3每槽24个float，格式2每槽18个float（步长4与4，长度128/128/128/128/64），格式1及更早是7个逐量数组（`LightView`/`LightColor`/`LightTol`/`LightOcclusion`/`LightNearRadius`/`LightGlow`/`LightGlare`）；回放按`capture_format_version`取对应的名字、长度与槽内步长，旧截取仍可重放。

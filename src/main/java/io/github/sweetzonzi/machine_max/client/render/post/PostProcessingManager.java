@@ -11,6 +11,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -44,6 +45,7 @@ public class PostProcessingManager {
     private final OverloadVisionEffect overloadVision = new OverloadVisionEffect();
     private final CrtMonitorEffect crtMonitor = new CrtMonitorEffect();
     private final BlastDistortionEffect blastDistortion = new BlastDistortionEffect();
+    private final FrameSequenceCapture sequence = new FrameSequenceCapture();
     private boolean lightCaptureHeld; // F6 开发诊断按键的按下沿状态。
     /**
      * 通用屏幕空间光照；来源列表在构造期固定，优先级与容量规则见各来源自己的声明。
@@ -107,12 +109,24 @@ public class PostProcessingManager {
         // 恢复时取消下面一行的注释即可；LightSourceRenderer 的 tick 清理与共享采样不受影响。
         // LightSourceRenderer.renderVolumeLights(event);
         // 3) 屏幕空间光照：内部先取自己的深度快照，再提交光照 pass
+        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
+        INSTANCE.sequence.beforeLight(mc, partialTick);
         INSTANCE.screenSpaceLight.render(
                 event.getModelViewMatrix(),
                 event.getProjectionMatrix(),
                 event.getCamera().getPosition(),
                 mc.level,
-                event.getPartialTick().getGameTimeDeltaPartialTick(true));
+                partialTick);
+        INSTANCE.sequence.afterLight(mc);
+    }
+
+    /**
+     * 渲染线程在 GUI 合成后读取普通序列帧。
+     * @param event 本次渲染的帧尾事件
+     */
+    @SubscribeEvent
+    private static void onFrameEnd(RenderFrameEvent.Post event) {
+        INSTANCE.sequence.endFrame(Minecraft.getInstance());
     }
 
     @SubscribeEvent
@@ -125,6 +139,7 @@ public class PostProcessingManager {
     @SubscribeEvent
     private static void onClientTick(ClientTickEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
+        INSTANCE.sequence.tick(mc);
         onLightCaptureTick(mc);
         ImpactLightSource.INSTANCE.advance(mc.level);
         if (mc.level == null) {
@@ -167,6 +182,20 @@ public class PostProcessingManager {
             return CompletableFuture.failedFuture(new IllegalStateException("请在进入世界后从客户端主线程请求光照截取"));
         }
         return INSTANCE.screenSpaceLight.requestCapture();
+    }
+
+    /**
+     * 客户端主线程登记一次序列采样。第一张取下一次世界渲染，之后至少间隔指定数量的帧或游戏刻。
+     * 等待时请轮询或使用回调，禁止在渲染线程阻塞等待。调用返回任务的 {@code cancel(false)} 即可停止采样。
+     *
+     * @param mode 采样时钟，frame 按渲染帧，tick 按未暂停的客户端游戏刻
+     * @param count 样本数，1～600，光照对照模式每个样本写两张图
+     * @param interval 采样间距，单位取决于 mode，至少为 1
+     * @param lightPair 为真时截同一帧光照前后两张世界画面，为假时截含 GUI 的最终画面
+     * @return 全部 PNG 和时间清单写完后的绝对目录，重复请求、跨世界或写入失败时异常完成
+     */
+    public static CompletableFuture<Path> requestFrameSequence(String mode, int count, int interval, boolean lightPair) {
+        return INSTANCE.sequence.start(Minecraft.getInstance(), mode, count, interval, lightPair);
     }
 
     // ========== 对外开关 ==========
