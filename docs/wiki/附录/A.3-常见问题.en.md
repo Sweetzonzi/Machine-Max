@@ -12,7 +12,7 @@ MachineMax currently supports Minecraft **1.21.1**, requires **NeoForge** 21.1.2
 
 ### What Prerequisite Mods Does MachineMax Need?
 
-Just put MachineMax and **Kotlin for Forge 5.10.0 or later** into the `mods` folder. MachineMax 1.3.0-beta.1 bundles Spark-Core, BallisticsFramework, and ApricityUI.
+Just put MachineMax and **Kotlin for Forge 5.10.0 or later** into the `mods` folder. MachineMax 1.3.0-beta.2 bundles Spark-Core, BallisticsFramework, and ApricityUI.
 
 ### Is MachineMax Compatible with Create?
 
