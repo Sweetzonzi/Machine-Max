@@ -16,4 +16,22 @@ publishing {
             artifact(tasks.named('jar'))
         }
     }
+
+    // 远端发布到自建 Nexus 的 maven-releases。凭据只从用户级环境变量读取，不写进仓库：
+    //   SIGHS_MAVEN_USER / SIGHS_MAVEN_PASS
+    // 没有设置凭据时不声明仓库，`publish` 仍可只做本地发布（publishToMavenLocal）。
+    def sighsUser = System.getenv('SIGHS_MAVEN_USER')
+    def sighsPass = System.getenv('SIGHS_MAVEN_PASS')
+    if (sighsUser && sighsPass) {
+        repositories {
+            maven {
+                name = 'SighsMavenReleases'
+                url = 'https://maven.sighs.cc/repository/maven-releases/'
+                credentials {
+                    username = sighsUser
+                    password = sighsPass
+                }
+            }
+        }
+    }
 }
