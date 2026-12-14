@@ -331,7 +331,8 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
                                 computeMomentOfInertia(joint.getBodyB(), axis)
                         );
                     }
-                    // 取反，以匹配Blockbench的坐标系
+                    // 两端关节帧均绕 Y 旋转半圈，X、Z 基轴反向。Bullet 的单轴角读数又与
+                    // B 相对 A 的转角反号，故从安装坐标系配置角换到关节读数时仅 YR 需要反号。
                     if (i != 4) {
                         var v = i <= 2 ? (i == 1 ? 1 : -1) : Math.PI / 180;
                         if (jointAttr.lowerLimit() != null)
@@ -340,7 +341,7 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
                             joint.set(MotorParam.UpperLimit, i, (float) (jointAttr.upperLimit() * v));
                         if (jointAttr.equilibrium() != null)
                             joint.set(MotorParam.Equilibrium, i, (float) (jointAttr.equilibrium() * v));
-                    } else { // yr轴不知为何朝下了，特殊处理
+                    } else { // 对区间取负时上下界互换
                         if (jointAttr.upperLimit() != null)
                             joint.set(MotorParam.LowerLimit, i, (float) (jointAttr.upperLimit() * - Math.PI / 180));
                         if (jointAttr.lowerLimit() != null)

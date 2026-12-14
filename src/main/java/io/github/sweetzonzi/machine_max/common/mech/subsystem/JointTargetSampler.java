@@ -1,11 +1,23 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import cn.solarmoon.spark_core.animation.anim.KeyAnimData;
 import cn.solarmoon.spark_core.animation.anim.origin.Loop;
+import cn.solarmoon.spark_core.animation.model.origin.OBone;
+import cn.solarmoon.spark_core.animation.model.origin.OLocator;
+import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
+import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bullet.RotationOrder;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.util.data.Axis;
+import jme3utilities.math.MyMath;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
 
 /** 将动画 locator 相对静止 locator 的位姿差换算到物理关节坐标系。 */
 final class JointTargetSampler {
@@ -17,6 +29,45 @@ final class JointTargetSampler {
     /** 单次播放到时即松手；保持末帧和循环播放在混合权重归零前仍提供目标。 */
     static boolean hasDriveTarget(Loop loop, float time, float length, float weight) {
         return weight > 0f && (loop != Loop.ONCE || time < length);
+    }
+
+    /** 从挂点向上取到驱动端起始骨（含）。上级关节的运动已由驱动端刚体承载。 */
+    static List<OBone> locatorBoneChain(OLocator locator, String startBone) {
+        List<OBone> chain = new ArrayList<>();
+        for (OBone bone = locator.getBone(); bone != null; bone = bone.getParent()) {
+            chain.add(bone);
+            if (bone.getName().equals(startBone)) return chain;
+        }
+        return startBone.isEmpty() ? chain : List.of();
+    }
+
+    /** 按静态挂点的起始骨和质心换基，保留本子步的局部动画。缩放只作用于位置。 */
+    static Transform animatedLocator(OLocator locator, List<OBone> chain, Function<String, KeyAnimData> pose,
+                                     float scale, Transform massCenter) {
+        org.joml.Vector3f point = locator.getOffset().toVector3f();
+        Vec3 angles = locator.getRotation();
+        Quaternionf orientation = new Quaternionf().rotationZYX((float) angles.z, (float) angles.y, (float) angles.x);
+        Quaternionf local = new Quaternionf();
+        for (OBone bone : chain) {
+            KeyAnimData animation = pose.apply(bone.getName());
+            Vec3 position = animation == null ? Vec3.ZERO : animation.getPosition();
+            Vec3 rotation = animation == null ? Vec3.ZERO : animation.getRotation();
+            Vec3 bind = bone.getRotation();
+            local.rotationZYX((float) (bind.z + rotation.z), (float) (bind.y + rotation.y),
+                    (float) (bind.x + rotation.x));
+            Vec3 pivot = bone.getPivot();
+            point.sub((float) pivot.x, (float) pivot.y, (float) pivot.z);
+            if (animation != null) {
+                Vec3 stretch = animation.getScale();
+                point.mul((float) stretch.x, (float) stretch.y, (float) stretch.z);
+            }
+            point.rotate(local).add((float) (pivot.x + position.x), (float) (pivot.y + position.y),
+                    (float) (pivot.z + position.z));
+            orientation.premul(local);
+        }
+        Transform transform = new Transform(PhysicsHelperKt.toBVector3f(point.mul(scale)),
+                SparkMathKt.toBQuaternion(orientation.normalize()));
+        return MyMath.combine(transform, massCenter.invert(), transform);
     }
 
     static Target sample(Transform restLocator, Transform animatedLocator,
@@ -74,8 +125,8 @@ final class JointTargetSampler {
         int index = axis.getValue();
         if (index < 0 || index > 5) throw new IllegalArgumentException("Not a joint axis: " + axis);
         if (index < 3) return target.translation().get(index);
-        // 连接器把 YR 限位反号映射到物理关节；该轴的采样结果已经处于关节坐标系。
-        return axis == Axis.YR ? target.rotation().y : -target.rotation().get(index - 3);
+        // New6Dof 从相对旋转矩阵的转置分解角度。安装轴换基已在 sample 中完成。
+        return -target.rotation().get(index - 3);
     }
 
     record Target(Vector3f translation, Vector3f rotation) {

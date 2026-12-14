@@ -8,6 +8,7 @@ import com.jme3.bullet.joints.New6Dof;
 import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Matrix3f;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,25 @@ class JointDriverServoProbe {
         }
     }
 
+    /** 两端都按连接器绕 Y 转半圈后，Bullet 的 YR 读数与 B 相对 A 的偏航角反号。 */
+    @Test
+    void connectorYawServoAndBodyRotationHaveOppositeSigns() {
+        Matrix3f frame = new Quaternion().fromAngles(0f, (float) Math.PI, 0f).toRotationMatrix();
+        for (float target : new float[]{-0.52f, 0.52f}) {
+            try (Rig rig = new Rig(frame)) {
+                rig.joint.set(MotorParam.LowerLimit, 4, -1f);
+                rig.joint.set(MotorParam.UpperLimit, 4, 1f);
+                rig.rotationTarget(1, target);
+                rig.step(200);
+
+                Vector3f forward = rig.bodyB.getPhysicsRotation(null).toRotationMatrix()
+                        .mult(Vector3f.UNIT_Z, new Vector3f());
+                assertEquals(target, rig.joint.getAngles(null).y, 0.001f);
+                assertEquals(-target, Math.atan2(forward.x, forward.z), 0.001);
+            }
+        }
+    }
+
     private static final class Rig implements AutoCloseable {
         private final PhysicsSpace space = new PhysicsSpace(
                 new Vector3f(-10f, -10f, -10f), new Vector3f(10f, 10f, 10f),
@@ -52,11 +72,15 @@ class JointDriverServoProbe {
         private final New6Dof joint;
 
         private Rig() {
+            this(Matrix3f.IDENTITY);
+        }
+
+        private Rig(Matrix3f frame) {
             space.setGravity(Vector3f.ZERO);
             space.addCollisionObject(bodyA);
             space.addCollisionObject(bodyB);
             joint = new New6Dof(bodyA, bodyB, Vector3f.ZERO, Vector3f.ZERO,
-                    Matrix3f.IDENTITY, Matrix3f.IDENTITY, RotationOrder.XYZ);
+                    frame, frame, RotationOrder.XYZ);
             joint.setCollisionBetweenLinkedBodies(false);
             for (int axis = 0; axis < 6; axis++) {
                 joint.set(MotorParam.LowerLimit, axis, 1f);

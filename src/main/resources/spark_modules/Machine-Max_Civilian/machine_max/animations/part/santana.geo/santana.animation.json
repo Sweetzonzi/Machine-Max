@@ -65,7 +65,7 @@
 			"animation_length": 1,
 			"bones": {
 				"LeftFrontDoorHinge": {
-					"rotation": [0, -75, 0]
+					"rotation": [0, 75, 0]
 				}
 			}
 		},
@@ -83,7 +83,7 @@
 			"animation_length": 1,
 			"bones": {
 				"RightFrontDoorHinge": {
-					"rotation": [0, 75, 0]
+					"rotation": [0, -75, 0]
 				}
 			}
 		},
@@ -101,7 +101,7 @@
 			"animation_length": 1,
 			"bones": {
 				"LeftBackDoorHinge": {
-					"rotation": [0, -75, 0]
+					"rotation": [0, 75, 0]
 				}
 			}
 		},
@@ -119,7 +119,7 @@
 			"animation_length": 1,
 			"bones": {
 				"RightBackDoorHinge": {
-					"rotation": [0, 75, 0]
+					"rotation": [0, -75, 0]
 				}
 			}
 		},

@@ -406,6 +406,7 @@ revision / version / bytes / sha256，`SKILL.md` 的“版本”与“全部 N �
 - **呈现位姿的两条取法**：客户端可毁对象的位姿由 `common/mech/PoseDelayBuffer.java` 按客户端 tick 播放（见 `common/mech/DestroyableObject.java#presentationPose`）。`#getPresentationPosition()` / `#getPresentationRotation()` 交出 Minecraft 侧原生类型（`net.minecraft.world.phys.Vec3` / `org.joml.Quaternionf`）的副本，供实体摆放、载具形心与相机使用，可跨 tick 持有；需要喂 jme 物理接口的写点（`setPhysicsLocation` / `setPhysicsRotation` / `lerp(lastTransform, transform, partial)`）读 `transform` 字段本身，那一路零拷贝零转换。服务端没有缓冲，两个 getter 退化为同步数据里的真值。
 - **控制绑定管线**：RawInputHandler → KeyBinding → 网络载荷 → 服务端信号系统。
 - **动画体在公共部件**：`AbstractPart<T> implements IAnimatable<AbstractPart<?>>`（共享 `ModelPose`、`local.*` Molang、涂装）；`SubPart` 负责刚体与骨骼子树，唯一 `MMVehicleEntity` 遍历渲染 SubPart 并承接原版实体交互，精确命中仍由物理射线解析。
+- **读 Bedrock 动画先还原 Blockbench 编辑器值**。从 `.animation.json` 推断作者意图时，旋转按 `(-x, -y, z)` 还原，位移按 `(-x, y, z)` 还原。Van 左前门文件中的 `[0, 80, 0]` 对应编辑器局部 Y **−80°**。Blockbench 的 `compileBedrockKeyframe` 在导出时转换符号，Spark 的 `OBoneAnimation` 已还原，读取编辑器或 Spark 姿态时勿重复取反。判断实际开向还要看父骨骼、绑定姿态和铰链轴，勿凭 JSON 或 Bullet 伺服读数的正负翻转动画。详见[模型与动画教程](docs/wiki/6-内容包制作教程/6.2-模型与动画.md)。
 - **信号寻址**：路由用 `ISignalReceiver.getSignalAddress()`，保留地址 `"local"` = Part、`"global"` = 装配体；`getName()` 仅身份/日志。
 
 ## 文档编辑规范

@@ -50,7 +50,7 @@
 			"animation_length": 1,
 			"bones": {
 				"LeftFrontDoorHinge": {
-					"rotation": [0, -80, 0]
+					"rotation": [0, 80, 0]
 				}
 			}
 		},
@@ -68,7 +68,7 @@
 			"animation_length": 1,
 			"bones": {
 				"RightFrontDoorHinge": {
-					"rotation": [0, 80, 0]
+					"rotation": [0, -80, 0]
 				}
 			}
 		},

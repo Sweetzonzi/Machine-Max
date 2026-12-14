@@ -120,6 +120,7 @@
 
 | [动画系统-事件触发动画设计](进行中/动画系统-事件触发动画设计.md) | 事件触发动画的当前接口已落地，Spark-Core 状态机侧已接入；§6 的后续待办未实现 |
 | [动画系统-Part动画资源绑定实施计划](进行中/动画系统-Part动画资源绑定实施计划.md) | 独立动画集/控制器集键、绑定生命周期、Variant 的 `animations`/`controllers` 配置与桑塔纳接入已落地并通过离线构建与内容检查；实机验收待用户启动客户端 |
+| [动画系统-JointDriver多级关节采样备忘](进行中/动画系统-JointDriver多级关节采样备忘.md) | MM 按驱动端骨骼范围采样，统一三轴目标方向，十扇车门开位目标通过验证。ARMS 完整骨架已在隔离工程验证，待正式包接入。 |
 | [子系统-模块化损坏与子模块设计](进行中/子系统-模块化损坏与子模块设计.md) | `ModularSubsystem`、`SubModule`、`AbstractModuleAttr` 已落地；首期仅火炮接入 `BarrelModuleAttr` / `BreechModuleAttr` / `CapacitorModuleAttr`，其余子系统的模块化接入与后续阶段未实现 |
 | [武器系统-爆炸波前视觉设计](进行中/武器系统-爆炸波前视觉设计.md) | 第一期的屏幕空间折射已落地（`blast_distortion` 着色器 + `BlastDistortionEffect`）；第二期的世界内薄壳辉光未实现 |
 | [武器系统-爆炸系统详细设计](进行中/武器系统-爆炸系统详细设计.md) | §十七 阶段 A–J 已落地；阶段 K/L 待上游通用 Effect 体系 |
