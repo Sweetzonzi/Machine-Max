@@ -125,9 +125,30 @@ public class InteractHud implements LayeredDraw.Layer {
     /** 两种工具共用子零件原点坐标行，补土保留完整的 1/16 米精度。 */
     private static Component coordinateHint(net.minecraft.world.phys.Vec3 point, String format) {
         return MMLanguageRegistry.HUD_DRILL_COORDINATES.component(
-                String.format(java.util.Locale.ROOT, format, point.x),
-                String.format(java.util.Locale.ROOT, format, point.y),
-                String.format(java.util.Locale.ROOT, format, point.z)).withStyle(ChatFormatting.WHITE);
+                coordinateText(point.x, format),
+                coordinateText(point.y, format),
+                coordinateText(point.z, format)).withStyle(ChatFormatting.WHITE);
+    }
+
+    /**
+     * 按显示精度格式化单个坐标分量，取整后为零的轴统一输出正零。
+     *
+     * <p>坐标是相对 start_bone 原点的局部值：命中面穿过原点时只剩位姿浮点误差带来的
+     * 1e-7~1e-4 残差，残差落在负侧时 {@code %f} 会保留符号输出 {@code -0.000}，
+     * 于是他处看起来像在 {@code 0.000} 与 {@code -0.000} 之间跳动。这里只归一显示值，
+     * 不参与提交判定，也不改变非零分量的符号与数值。</p>
+     *
+     * @param value  局部坐标分量，单位米
+     * @param format 已含小数位数的格式串，如 {@code %.3f}
+     * @return 取整结果为零时为不带符号的零，否则保持原符号与数值
+     */
+    private static String coordinateText(double value, String format) {
+        String text = String.format(java.util.Locale.ROOT, format, value);
+        for (int i = 1; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c != '0' && c != '.') return text;
+        }
+        return text.startsWith("-") ? text.substring(1) : text;
     }
 
     /** 只在主手电钻命中零件时提示，按键名称跟随玩家绑定。 */
