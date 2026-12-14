@@ -3,7 +3,7 @@
 A NeoForge-based Minecraft vehicle mod featuring component-based assembly, physics-driven locomotion, and subsystem control for vehicle construction and driving.
 
 ![Minecraft](https://img.shields.io/badge/Minecraft-1.21.1-green)
-![NeoForge](https://img.shields.io/badge/NeoForge-21.1.150-blue)
+![NeoForge](https://img.shields.io/badge/NeoForge-21.1.219-blue)
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![License](https://img.shields.io/badge/License-GPLv3-blue)
 ![License](https://img.shields.io/badge/Resources-CC%20BY--NC%204.0-lightgrey)
@@ -20,7 +20,7 @@ A NeoForge-based Minecraft vehicle mod featuring component-based assembly, physi
 
 ## Overview
 
-MachineMax vehicles are assembled from individual parts — engines, cockpits, wheels, chassis, and more — connected through attachment points to form a complete vehicle structure. Parts not only form physical connections but also transmit signals and mechanical energy. The mod uses real-time physics simulation to drive vehicle movement and implements a local height-field smoothing algorithm for Minecraft's block terrain, providing a relatively smooth driving experience on uneven ground.
+MachineMax vehicles are assembled from individual parts — hulls, chassis, turrets, cockpits, wheels, and more — connected through attachment points to form a complete vehicle structure. Engines, gearboxes, weapons, and other functions come from subsystems mounted inside parts and assembled along with them; there is no standalone engine part to place. Parts not only form physical connections but also transmit signals and mechanical energy. The mod uses real-time physics simulation to drive vehicle movement and implements a local height-field smoothing algorithm for Minecraft's block terrain, providing a relatively smooth driving experience on uneven ground.
 
 All part and subsystem definitions are data-driven via JSON configuration files, supporting extension through Content Packs for new parts, subsystems, materials, and recipes — no Java coding required.
 
@@ -31,7 +31,7 @@ All part and subsystem definitions are data-driven via JSON configuration files,
 - **Component-based assembly**: Parts connect through attachment points, supporting simple connections and advanced joint connections (rotational axes, sliding axes)
 - **Real-time physics simulation**: Physics engine independent of Minecraft's main loop, supporting multi-threaded parallel computation
 - **Terrain-adaptive smoothing**: LocalHeightField smooths block terrain into a continuous surface, distinguishing hard/soft materials
-- **Modular subsystems**: 18 subsystem types covering power, drivetrain, suspension, functional, and other categories, working together through signal and energy networks
+- **Modular subsystems**: Subsystems for power, drivetrain, locomotion, functional, and weapon categories, working together through signal and energy networks
 - **Data-driven & Content Packs**: JSON configuration extension mechanism based on Spark-Core, supporting complete content definitions for parts, subsystems, materials, recipes, and models
 - **Blueprint & Assembly system**: Save vehicle structures, batch manufacturing, survival mode technology research
 - **Painting system**: Support for custom color schemes
@@ -55,31 +55,35 @@ All part and subsystem definitions are data-driven via JSON configuration files,
 
 ## Wiki Chapter Structure
 
-- **Chapter 1: Quick Start** — New player guide, creative/survival vehicle building, core items, official vehicles
-- **Chapter 2: Vehicle System Guide** — Parts, assembly, blueprints, tools
-- **Chapter 3: Subsystem Deep Dive** — All 18 subsystem types, functions, and configuration reference
-- **Chapter 4: Physics & Combat Mechanics** — Friction, fluid dynamics, armor, damage, collisions, terrain smoothing
-- **Chapter 5: Content Pack Creation Guide** — Complete tutorial for UGC authors, from metadata definitions to recipe writing
-- **Appendices** — Mod configuration, Create mod compatibility, FAQ
+- **Chapter 1: Getting Started** — Gameplay basics, installation, creative-mode building, and the survival progression
+- **Chapter 2: Items and Common Tasks** — Core items, utility blocks, and common operation entries
+- **Chapter 3: Vehicle Systems** — Vehicle structure, assembly, repair, retrofitting, blueprints, and storage
+- **Chapter 4: Subsystems** — Power, drivetrain, locomotion, control, signal, energy, and weapon systems
+- **Chapter 5: Physics and Combat** — Physics, armor, projectiles, damage, and collisions
+- **Chapter 6: Content Pack Guide** — Configuration and authoring reference for content pack authors
+- **Appendix** — Mod configuration, Create mod compatibility, and FAQ
 
 ---
 
 ## LLM Reference
 
-- [LLM Quickstart Guide](docs/LLM_QUICKSTART.md)
+- [Agent Guide (AGENTS.md)](AGENTS.md) — Code structure, build and run commands, content pack conventions, documentation editing rules
 
 ---
 
 ## Code Structure
 
-Java source code is located at `src/main/java/io/github/sweetzonzi/machine_max`, organized into the following layers:
+Java source code is located at `src/main/java/io/github/sweetzonzi/machine_max`; registries, resource modules, commands, and data generation are written in Kotlin under `src/main/kotlin/io/github/sweetzonzi/machine_max`. The Java side is organized into the following layers:
 
 | Package | Responsibility |
 |---------|---------------|
-| `common/` | Server & shared logic: blocks, items, entities, vehicle core, menus, recipes |
+| `common/` | Server & shared logic: vehicle core (`common/mech/`), blocks, items, entities, menus, recipes |
 | `client/` | Client rendering, input, GUI, HUD |
 | `network/` | Payload & network synchronization handling |
-| `mixin/` | Mixin injections into vanilla behavior |
+| `mixin/`, `mixin_interface/`, `mixin_native/` | Injection hooks into vanilla behavior and this project's own classes |
+| `compat/` | Create and TaCZ compatibility layers |
+| `datagen/` | Data generation: language providers and generation entry points |
+| `external/` | Bridges to external resources such as Spark-Core resource loading |
 | `util/` | Math, controllers, terrain, and general utilities |
 
 ```mermaid
@@ -90,28 +94,29 @@ flowchart TB
     A --> E[mixin]
     A --> F[util]
 
-    B --> B1[vehicle]
+    B --> B1[mech]
     B --> B2[item block entity recipe]
     C --> C1[render gui input]
     D --> D1[payload handlers]
 ```
 
-### `common/vehicle` Core Domain
+### `common/mech` Core Domain
 
-`common/vehicle` is the project's core domain, managing vehicle topology, physics objects, subsystems, signal systems, and connector mechanisms.
+`common/mech` is the project's core domain, managing vehicle topology, physics objects, subsystems, signal systems, energy networks, and connector mechanisms.
 
 Key entry points and core classes:
 
 | Class | Description |
 |-------|-------------|
 | `VehicleCore` | Aggregate root for a single vehicle, managing the part network, lifecycle, mass/position state, structural changes (connect/disconnect) |
-| `Part` | Smallest assembly unit, holding multiple SubParts, attachment points, and subsystems |
+| `AbstractPart` / `RegularPart` | Smallest assembly unit, holding multiple SubParts, attachment points, and subsystems |
 | `SubPart` | Entity unit participating in physics, collision, animation, and interaction |
 | `SubsystemController` | Unified management of tick and lifecycle for all subsystems within a vehicle |
-| `subsystem/*` | Power, control, seat, storage, drivetrain, and other functional subsystem implementations |
+| `subsystem/*` | Power, control, seat, storage, drivetrain, weapon, and other functional subsystem implementations |
 | `connector/*` | Part-to-part connections, joints, installation checks, and connection state synchronization |
 | `signal/*` | Signal channel model between subsystems and attachment points |
 | `attr/*` | Resource-driven attribute models (part, connector, subsystem static/dynamic properties) |
+| `projectile/*` | Data-driven projectile system |
 
 Architecture diagram:
 
@@ -119,7 +124,7 @@ Architecture diagram:
 flowchart LR
     VC[VehicleCore]
     SC[SubsystemController]
-    P[Part]
+    P[AbstractPart / RegularPart]
     SP[SubPart]
     SUB[AbstractSubsystem and impls]
     CON[AbstractConnector and impls]
@@ -139,23 +144,25 @@ flowchart LR
     ATTR --> CON
 ```
 
-#### Sub-package Guide
+#### Sub-package Guide (`common/mech/`)
 
-- `attr/` — Configurable attribute definitions
-- `connector/` — Connectors, joints, and attach/detach logic
-- `data/` — Persistence and network sync data structures (VehicleData, PartData, etc.)
-- `event/` — Vehicle, connector, and sub-part events
-- `interact/` — Hitboxes and interaction boxes
-- `signal/` — Signal send/receive and channels
+- `vehicle/` — Vehicle aggregate root, sub-parts, collision effects, hitboxes, and interaction boxes; configurable attributes, connectors, persisted data, and events live in `vehicle/attr/`, `vehicle/connector/`, `vehicle/data/`, `vehicle/event/`, and `vehicle/interact/`
+- `part/` — Part base classes and part type definitions
 - `subsystem/` — Various functional subsystem implementations
+- `signal/` — Signal send/receive and channels
+- `energy/` — Power grid and mechanical energy ports
+- `control/` — Control bindings, control groups, and GUI actions
+- `projectile/` — Projectile system
 - `molang/` — Animation/expression binding bridge
 
 ---
 
 ## Dependencies
 
-- [Spark-Core](https://github.com/sweetzonzi/Spark-Core) — Content pack loading and data-driven infrastructure
-- [Libbulletjme](https://github.com/sweetzonzi/Libbulletjme) — Physics engine wrapper
+- [Spark-Core](https://github.com/SolarMoonQAQ/Spark-Core) — Bullet physics wrapper, entity registration framework, and content pack loading
+- [BallisticsFramework](https://github.com/Sweetzonzi/BallisticsFramework) — Terminal and external ballistics computation API
+- [ApricityUI](https://github.com/Sweetzonzi/AUI) — Web UI framework for vehicle control panels, embedded in the mod jar
+- [Libbulletjme](https://github.com/stephengold/Libbulletjme) — The Bullet physics engine that Spark-Core embeds
 
 ---
 
