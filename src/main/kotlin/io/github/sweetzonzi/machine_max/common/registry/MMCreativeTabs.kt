@@ -46,7 +46,7 @@ object MMCreativeTabs {
                     output.accept(MMItems.PUTTY.get())
                     output.accept(MMItems.WELDING_TORCH_ITEM.get())
                     output.accept(MMItems.SPRAY_CAN_ITEM.get())
-                    output.accept(MMItems.TARGET_DESIGNATOR.get())
+//                    output.accept(MMItems.TARGET_DESIGNATOR.get())
                     output.accept(MMItems.EMPTY_BLUEPRINT.get())
                     output.accept(MMItems.ENDER_GK_RESIN_ITEM.get())
 //                    output.accept(MMItems.ENDER_SCANNER_ITEM.get())
