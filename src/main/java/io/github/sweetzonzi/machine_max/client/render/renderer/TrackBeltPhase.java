@@ -1,24 +1,13 @@
 package io.github.sweetzonzi.machine_max.client.render.renderer;
 
 /**
- * 按实际轮位姿展开角度；接触入口按渲染需求采样，帧内用实际位姿修正插值。
+ * 按客户端 tick 的实际轮位姿展开角度；接触入口在可见履带更新布局时采样。
  * 角速度只预测跨圈分支。断带期间冻结输送角，修复从冻结值继续。
  */
 final class TrackBeltPhase {
     private double wheel, previousWheel, transport, previousTransport, entry, previousEntry;
     private double initialRelative;
     private boolean wheelInitialized, entryInitialized, broken;
-
-    TrackBeltPhase() { }
-
-    TrackBeltPhase(TrackBeltPhase source) {
-        wheel = source.wheel; previousWheel = source.previousWheel;
-        transport = source.transport; previousTransport = source.previousTransport;
-        entry = source.entry; previousEntry = source.previousEntry;
-        initialRelative = source.initialRelative;
-        wheelInitialized = source.wheelInitialized; entryInitialized = source.entryInitialized;
-        broken = source.broken;
-    }
 
     void advance(double rawWheel, double rawEntry, double predictedDelta, boolean broken) {
         advanceWheel(rawWheel, predictedDelta, broken);

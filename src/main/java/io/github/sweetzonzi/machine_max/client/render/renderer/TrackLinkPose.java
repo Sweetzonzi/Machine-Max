@@ -23,11 +23,18 @@ final class TrackLinkPose {
      * @param wheelAxis 轮轴方向在局部 +X 上的符号，取闭合带绕向的反号以保持右手系
      */
     static Matrix4f procedural(Vec2 tangent, Vec2 normal, Vec2 point, float wheelAxis, float halfThickness) {
-        float centerY = (float) (point.x() + normal.x() * halfThickness);
-        float centerZ = (float) (point.y() + normal.y() * halfThickness);
+        return procedural(tangent.x(), tangent.y(), normal.x(), normal.y(), point.x(), point.y(),
+                wheelAxis, halfThickness);
+    }
+
+    /** 使用采样原始分量直接构造矩阵，避免渲染每节时创建临时向量对象。 */
+    static Matrix4f procedural(double tangentX, double tangentY, double normalX, double normalY,
+                                double pointX, double pointY, float wheelAxis, float halfThickness) {
+        float centerY = (float) (pointX + normalX * halfThickness);
+        float centerZ = (float) (pointY + normalY * halfThickness);
         return new Matrix4f(
-                0, (float) tangent.x(), (float) tangent.y(), 0,
-                0, (float) normal.x(), (float) normal.y(), 0,
+                0, (float) tangentX, (float) tangentY, 0,
+                0, (float) normalX, (float) normalY, 0,
                 wheelAxis, 0, 0, 0,
                 0, centerY, centerZ, 1
         );
@@ -40,12 +47,18 @@ final class TrackLinkPose {
      * 上下行程上外法线方向相反，把模型 +Y 对齐内法线可以让履带齿始终朝向轮组。</p>
      */
     static Matrix4f model(Vec2 tangent, Vec2 normal, Vec2 point, float wheelAxis, float thickness) {
-        float outerY = (float) (point.x() + normal.x() * thickness);
-        float outerZ = (float) (point.y() + normal.y() * thickness);
+        return model(tangent.x(), tangent.y(), normal.x(), normal.y(), point.x(), point.y(), wheelAxis, thickness);
+    }
+
+    /** 使用采样原始分量构造模型矩阵，避免渲染每节时创建临时向量对象。 */
+    static Matrix4f model(double tangentX, double tangentY, double normalX, double normalY,
+                          double pointX, double pointY, float wheelAxis, float thickness) {
+        float outerY = (float) (pointX + normalX * thickness);
+        float outerZ = (float) (pointY + normalY * thickness);
         return new Matrix4f(
                 wheelAxis, 0, 0, 0,
-                0, (float) -normal.x(), (float) -normal.y(), 0,
-                0, (float) tangent.x(), (float) tangent.y(), 0,
+                0, (float) -normalX, (float) -normalY, 0,
+                0, (float) tangentX, (float) tangentY, 0,
                 0, outerY, outerZ, 1
         );
     }

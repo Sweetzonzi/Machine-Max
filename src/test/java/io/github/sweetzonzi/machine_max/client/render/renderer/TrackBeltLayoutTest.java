@@ -29,7 +29,7 @@ class TrackBeltLayoutTest {
         int count = base.linkCount(.1875);
         double[] heights = new double[base.segments().size()];
         var fixed = new TrackBeltLayout(base, contact, count, .1875, .4);
-        for (int fps : new int[]{30, 60, 120}) {
+        for (int fps : new int[]{20, 30, 60, 120}) {
             for (int phaseMs : new int[]{0, 13, 24}) {
                 double[] min = new double[count], max = new double[count];
                 java.util.Arrays.fill(min, Double.POSITIVE_INFINITY);
@@ -38,7 +38,7 @@ class TrackBeltLayoutTest {
                 for (int frame = 0; frame < fps * 3; frame++) {
                     boolean supported = (frame * 1000 + phaseMs * fps) / (50 * fps) % 2 == 0;
                     double target = supported ? 0 : BeltPath2D.freeSagHeight(3, 1);
-                    heights[lower] += TrackRenderer.sagBlendFactor(1.0 / fps) * (target - heights[lower]);
+                    heights[lower] += TrackBeltState.sagBlendFactor(1.0 / fps) * (target - heights[lower]);
                     var path = base.withSag(new Vec2(0, -1), heights, buffer);
                     if (frame < fps) continue;
                     var layout = new TrackBeltLayout(path, contact, count, .1875, .4);
@@ -62,6 +62,81 @@ class TrackBeltLayoutTest {
                                 + ", link=" + i + ", travel=" + (max[i] - min[i]));
                     }
                 }
+            }
+        }
+    }
+
+    @Test
+    void interpolatedFrameHoldsLastTickAndResetsAfterGaps() {
+        var path = BeltPath2D.build(List.of(new Circle2D(0, 0, .4), new Circle2D(3, 0, .4)));
+        int count = path.linkCount(.1875);
+        var first = new TrackBeltLayout(path, path.wheelContact(0), count, .1875, .4);
+        var next = new TrackBeltLayout(path, path.wheelContact(0), count, .1875, 4.4);
+        var frame = new TrackBeltLayout.InterpolatedFrame();
+        frame.update(first, 1, 0);
+        frame.update(next, 2, 0);
+        // 每节都跨过四个节距。中点应当落在路径上的第二节，不能因跨边而跳到末端。
+        for (float t : new float[]{0, .5f, 1, .5f}) {
+            frame.interpolate(t);
+            for (int i = 0; i < count; i++) {
+                var sample = first.sample(i - (int) (4 * t));
+                assertEquals(sample.point().x(), frame.pointX(i), 1e-10);
+                assertEquals(sample.point().y(), frame.pointY(i), 1e-10);
+                assertEquals(sample.normal().x(), frame.normalX(i), 1e-10);
+                assertEquals(sample.normal().y(), frame.normalY(i), 1e-10);
+                assertEquals(first.spacing(sample) * TrackRenderer.LINK_LENGTH_RATIO * .5, frame.halfLength(i), 1e-7);
+            }
+        }
+        frame.hold();
+        frame.interpolate(0);
+        assertEquals(next.sample(0).point().x(), frame.pointX(0), 1e-10);
+        frame.update(first, 8, 0);
+        frame.interpolate(.5f);
+        assertEquals(first.sample(0).point().x(), frame.pointX(0), 1e-10);
+        frame.clear();
+        assertEquals(0, frame.count());
+    }
+
+    @Test
+    void suspensionMovementInterpolatesAndCountChangeResetsTheBuffer() {
+        var a = BeltPath2D.build(List.of(new Circle2D(0, 0, .4), new Circle2D(3, 0, .4)));
+        var b = BeltPath2D.build(List.of(new Circle2D(0, 0, .4), new Circle2D(3, .2, .4)));
+        int count = a.linkCount(.1875);
+        var first = new TrackBeltLayout(a, a.wheelContact(0), count, .1875, .4);
+        var next = new TrackBeltLayout(b, b.wheelContact(0), count, .1875, .4);
+        var frame = new TrackBeltLayout.InterpolatedFrame();
+        frame.update(first, 1, 0);
+        frame.update(next, 2, 0);
+        frame.interpolate(.5f);
+        for (int i = 0; i < count; i++) {
+            Vec2 mid = first.sample(i).point().add(next.sample(i).point()).mul(.5);
+            assertEquals(mid.x(), frame.pointX(i), 1e-10);
+            assertEquals(mid.y(), frame.pointY(i), 1e-10);
+            assertEquals(1, Math.hypot(frame.normalX(i), frame.normalY(i)), 1e-10);
+        }
+        var shorter = new TrackBeltLayout(a, a.wheelContact(0), count - 1, .1875, 0);
+        frame.update(shorter, 3, 0);
+        frame.interpolate(0);
+        assertEquals(count - 1, frame.count());
+        assertEquals(shorter.sample(0).point().x(), frame.pointX(0), 1e-10);
+    }
+
+    @Test
+    void rotatingSprocketDoesNotPullTheFarEndInward() {
+        var wheels = List.of(new Circle2D(0, 0, .4), new Circle2D(3, 0, .4));
+        var frame = new TrackBeltLayout.InterpolatedFrame();
+        for (boolean clockwise : new boolean[]{false, true}) {
+            var first = BeltPath2D.build(wheels, 1e-9, clockwise);
+            var second = BeltPath2D.build(rotate(wheels, -1), 1e-9, clockwise);
+            int count = first.linkCount(.2);
+            var layout = new TrackBeltLayout(first, first.wheelContact(0), count, .2, 0);
+            frame.update(layout, 1, 0);
+            frame.update(new TrackBeltLayout(second, second.wheelContact(0), count, .2, 0), 2, 1);
+            frame.interpolate(.5f);
+            for (int i = 0; i < count; i++) {
+                var sample = layout.sample(i);
+                assertEquals(sample.point().x(), frame.pointX(i), 1e-9);
+                assertEquals(sample.point().y(), frame.pointY(i), 1e-9);
             }
         }
     }

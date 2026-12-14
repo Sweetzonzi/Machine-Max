@@ -15,18 +15,14 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.fitting.FittingVisual;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackEnvelope2D;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackSectors;
 import io.github.sweetzonzi.machine_max.util.geometry.BeltPath2D;
-import io.github.sweetzonzi.machine_max.util.geometry.Circle2D;
-import io.github.sweetzonzi.machine_max.util.geometry.Vec2;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -40,7 +36,6 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,14 +44,13 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 履带节渲染：主动轮包裹段锁定角节距，其余路径吸收包络长度变化。
  *
- * <p>几何全部是客户端本地计算：每个渲染帧用 {@code partialTick} 的轮位姿重建
- * {@link TrackEnvelope2D}；{@link TrackBeltLayout} 按连续节序映射位置。</p>
+ * <p>包络与连续节序映射在客户端 tick 计算一次并缓存为链节采样；渲染帧只插值相邻 tick 的位置、朝向和长度。</p>
  *
  * <p><b>节数与节距</b>：N 取 {@link TrackLink#linkCount()}（服务端推导后持久化的权威值），
  * 节距取型号的 {@link TrackAttr#lengthPerLink()}。两者都来自载具 / 型号
  * 数据，不随本端某一帧的包络变化（载具刚放出时成员位姿可能还没就绪，据此推导会把 N 锁在退化包络上）。
  * {@link #tick()}（20tps）按实际轮位姿展开角度，仅为已登记渲染需求的履带求接触入口。
- * {@link TrackBeltPhase} 在渲染时对齐当帧位姿。
+ * {@link TrackBeltPhase} 按实际主动轮位姿在客户端 tick 推进。
  * {@link TrackLink} 本身只在创建 / 解散 / 断带 / 修复 / 成员变化时同步。</p>
  *
  * <p><b>两条绘制路径</b>：</p>
@@ -67,7 +61,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>{@link TrackRenderMode#PROCEDURAL}：远处渲染。始终画程序化扁长方体，不加载内容包模型。</li>
  * </ul>
  *
- * <p><b>挂载方式</b>：本类作为 {@link VisualEffectRenderer} 只承担每 tick 的相位积分，
+ * <p><b>挂载方式</b>：本类作为 {@link VisualEffectRenderer} 在每 tick 更新相位与可见履带布局，
  * {@link #getRenderStage()} 不返回阶段，因此不参与 {@code RenderLevelStageEvent} 调度。
  * 实际绘制入口是 {@link #renderTrack}，由 {@link VehicleWorldRenderer} 经 {@link SubPartRenderer}
  * 在主动轮处调用，使履带与零件模型共用世界视图及阴影视图：</p>
@@ -76,8 +70,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>阴影阶段复用同一帧的履带布局，仅提交实心链节。</li>
  * </ul>
  *
- * <p>线程：客户端 tick 和各渲染阶段在客户端主线程串行运行。需求集合与相位由这两个阶段共用，
- * 物理线程不访问；垂度及帧缓存只在渲染阶段读写。</p>
+ * <p>线程：包络求解、支撑检测和垂度推进在客户端 tick 执行，渲染阶段只读取相邻 tick 的链节采样并插值。
+ * 两者在客户端主线程串行运行，物理线程不访问。</p>
  */
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public class TrackRenderer extends VisualEffectRenderer {
@@ -104,16 +98,8 @@ public class TrackRenderer extends VisualEffectRenderer {
      * </ul>
      */
     private enum LinkState { SOLID, WIRE, HIDDEN }
-    private static final double TICK_SECONDS = 1.0 / 20.0;
-    /** 垂度跟随支撑变化的一阶低通时间常数（秒）。 */
-    private static final double SAG_SECONDS = 0.15;
-    private static final double MAX_FRAME_SECONDS = 0.05;
-    /** 轮面支撑探针在世界坐标各轴上的半径（米）。 */
-    private static final double SUPPORT_PROBE = 0.08;
     private static Level frameLevel;
-    private static long renderFrame;
-    private static long previousFrameTime;
-    private static double sagBlend;
+
     /** 程序化节的贴图：原版 4×4 纯白纹理。铺设预览的实体节框共用。 */
     static final ResourceLocation LINK_TEXTURE =
             ResourceLocation.withDefaultNamespace("textures/misc/white.png");
@@ -123,9 +109,9 @@ public class TrackRenderer extends VisualEffectRenderer {
     private static final int MODEL_COLOR = 0xFFFFFFFF;
 
     /** 按安装拓扑保留相位；全量同步重建 TrackLink 时，断带和修复承接相同状态。 */
-    private static final Map<TrackKey, State> STATES = new ConcurrentHashMap<>();
-    /** 各渲染阶段登记的实例，由下一次客户端 tick 消费；不跨实例继承。 */
-    private static final Set<TrackLink> RENDER_REQUESTS = new HashSet<>();
+    private static final Map<TrackKey, TrackBeltState> STATES = new ConcurrentHashMap<>();
+    /** 同一渲染帧之间可能连续补跑多个 tick，它们共用上一次绘制登记的需求。 */
+    private static long renderFrame;
     /** 型号模型资源按型号 id 缓存，避免每帧新建 {@link ModelPose}、切槽与渲染类型。 */
     private static final Map<ResourceLocation, LinkVisual> VISUALS = new ConcurrentHashMap<>();
     /** 已经报过「模型不可用」的型号，避免每帧刷日志；持有时该型号一律走程序化路径。 */
@@ -139,167 +125,6 @@ public class TrackRenderer extends VisualEffectRenderer {
         boolean matches(TrackLink link) {
             return vehicle == link.vehicle() && sprocket == link.sprocket()
                     && members.equals(link.members()) && type.equals(link.typeId());
-        }
-    }
-
-    /** 单条履带的相位快照，以及渲染阶段独占的路径、垂度历史和工作缓冲。 */
-    private static final class State {
-        /** 已发布的快照只读；每次推进或首次建立接触入口时替换。 */
-        private TrackBeltPhase phase;
-        private long sampleTick;
-        private long cachedFrame = -1;
-        private TrackEnvelope2D.Result frameEnvelope;
-        private TrackBeltLayout frameLayout;
-        /** 「主动轮无有效啮合段」已记录过，恢复后清零。 */
-        private boolean warned;
-        /** 凸包回退已记录过；同一安装拓扑只记一条。 */
-        private boolean fallbackLogged;
-
-        private final BeltPath2D.SagBuffer sagBuffer = new BeltPath2D.SagBuffer();
-        private final Vector3f start = new Vector3f();
-        private final Vector3f end = new Vector3f();
-        private final Vector3f displacement = new Vector3f();
-        /** 上一帧的语义段与实际绘制垂度，按相同段序保存。 */
-        private List<BeltPath2D.Segment> previousSegments = List.of();
-        private double[] sagHeights = {};
-        private double[] nextSagHeights = {};
-
-        /** 使垂度历史失效，保留可复用数组。 */
-        private void clearSag() {
-            previousSegments = List.of();
-        }
-
-        /**
-         * 按当帧支撑和地形约束推进跨段垂度，将限幅后的结果写回渲染历史。
-         *
-         * @param link 提供与包络轮序一致的成员表及其同步支撑状态
-         * @param envelope 当帧插值的基础包络和主动轮位姿
-         * @param blend 本帧一阶低通的混合系数
-         */
-        private BeltPath2D saggedPath(TrackLink link, TrackEnvelope2D.Result envelope, double blend) {
-            BeltPath2D base = envelope.path();
-            List<BeltPath2D.Segment> segments = base.segments();
-            Matrix4f world = envelope.sprocketWorld();
-            Vec2 down = envelope.worldDownInPlane();
-            if (segments.isEmpty()) {
-                clearSag();
-                return base;
-            }
-            if (nextSagHeights.length < segments.size()) nextSagHeights = new double[segments.size()];
-            for (int i = 0; i < segments.size(); i++) {
-                BeltPath2D.Segment span = segments.get(i);
-                nextSagHeights[i] = 0;
-                if (!span.isStraight()) continue;
-
-                Vec2 outward = base.outwardNormal(span.direction());
-                double downAcross = outward.dot(down);
-                double free = BeltPath2D.freeSagHeight(span.baseLength(), downAcross);
-                if (free == 0) continue;
-
-                // 重力朝向跨段外侧时，任一端支撑就令该段以绷直为目标。
-                boolean startSupported = link.members().get(span.fromWheel()).isWheelSupported();
-                boolean endSupported = link.members().get(span.toWheel()).isWheelSupported();
-                boolean blocked = downAcross > 0 && (startSupported || endSupported);
-                Vec2 direction = outward.mul(downAcross);
-                double target = blocked ? 0 : base.limitSag(span, direction, free);
-                double prior = previousHeight(segments, i);
-                double filtered = Math.min(free, Math.fma(blend, target - prior, prior));
-                // 收垂期间只在已加载的方块形状能确认支撑与余隙时保留残余垂度。
-                if (blocked && filtered > 0) {
-                    double thickness = link.attr().thicknessMeters();
-                    Level level = link.vehicle().level;
-                    boolean confirmed = (startSupported && confirmsSupport(level, world, down,
-                            base.inputCircles().get(span.fromWheel()), thickness))
-                            || (endSupported && confirmsSupport(level, world, down,
-                            base.inputCircles().get(span.toWheel()), thickness));
-                    if (!confirmed || !sweptSurfaceClear(level, world, span, outward, filtered, thickness)) filtered = 0;
-                }
-                nextSagHeights[i] = filtered;
-            }
-            // 滤波后的旧垂度可能超过当帧轮盘余隙，由几何层再次限幅并回写数组。
-            BeltPath2D path = base.withSag(down, nextSagHeights, sagBuffer);
-            double[] swap = sagHeights;
-            sagHeights = nextSagHeights;
-            nextSagHeights = swap;
-            previousSegments = segments;
-            return path;
-        }
-
-        /** 按有向轮对、出现序号及相邻接触匹配上帧跨段，拓扑变化处从零起算。 */
-        private double previousHeight(List<BeltPath2D.Segment> segments, int index) {
-            BeltPath2D.Segment span = segments.get(index);
-            int occurrence = 0, count = 0;
-            for (int i = 0; i < segments.size(); i++) {
-                if (sameContact(span, segments.get(i))) {
-                    if (i < index) occurrence++;
-                    count++;
-                }
-            }
-            int previousIndex = -1, previousCount = 0;
-            for (int i = 0; i < previousSegments.size(); i++) {
-                if (sameContact(span, previousSegments.get(i))) {
-                    if (previousCount == occurrence) previousIndex = i;
-                    previousCount++;
-                }
-            }
-            // 同轮对可在环上出现多次，只有次数与相邻接触吻合时才继承历史。
-            if (previousCount != count || previousIndex < 0) return 0;
-            for (int offset = -1; offset <= 1; offset += 2) {
-                if (!sameContact(segments.get(Math.floorMod(index + offset, segments.size())),
-                        previousSegments.get(Math.floorMod(previousIndex + offset, previousSegments.size())))) return 0;
-            }
-            return sagHeights[previousIndex];
-        }
-
-        /** 比较接触拓扑，允许轮姿与切点随帧变化。 */
-        private static boolean sameContact(BeltPath2D.Segment a, BeltPath2D.Segment b) {
-            return a.fromWheel() == b.fromWheel() && a.toWheel() == b.toWheel() && a.isStraight() == b.isStraight();
-        }
-
-        /** 在外轮廓朝下的轮缘附近确认是否有已加载的原版方块碰撞形状。 */
-        private boolean confirmsSupport(Level level, Matrix4f world, Vec2 down, Circle2D wheel, double thickness) {
-            double radius = (wheel.radius() + thickness) / down.length();
-            world.transformPosition(0, (float) (wheel.x() + down.x() * radius),
-                    (float) (wheel.y() + down.y() * radius), start);
-            AABB probe = new AABB(start.x - SUPPORT_PROBE, start.y - SUPPORT_PROBE, start.z - SUPPORT_PROBE,
-                    start.x + SUPPORT_PROBE, start.y + SUPPORT_PROBE, start.z + SUPPORT_PROBE);
-            return chunksLoaded(level, probe) && level.getBlockCollisions(null, probe).iterator().hasNext();
-        }
-
-        /** 用包围盒保守检测外表面从基础直线到候选曲线的扫掠余隙。 */
-        private boolean sweptSurfaceClear(Level level, Matrix4f world, BeltPath2D.Segment span, Vec2 outward,
-                                          double height, double thickness) {
-            world.transformPosition(0, (float) (span.start().x() + outward.x() * thickness),
-                    (float) (span.start().y() + outward.y() * thickness), start);
-            world.transformPosition(0, (float) (span.end().x() + outward.x() * thickness),
-                    (float) (span.end().y() + outward.y() * thickness), end);
-            world.transformDirection(0, (float) (outward.x() * height), (float) (outward.y() * height), displacement);
-            // 两端外表面界定基础跨段，按下垂位移、程序化节宽和外法线转动外扩。
-            double normalMotion = thickness * BeltPath2D.sagSlopeBound(span.baseLength(), height);
-            double widthX = LINK_WIDTH * 0.5 * Math.abs(world.m00()) + normalMotion;
-            double widthY = LINK_WIDTH * 0.5 * Math.abs(world.m01()) + normalMotion;
-            double widthZ = LINK_WIDTH * 0.5 * Math.abs(world.m02()) + normalMotion;
-            AABB swept = new AABB(
-                    Math.min(start.x, end.x) + Math.min(0, displacement.x) - widthX,
-                    Math.min(start.y, end.y) + Math.min(0, displacement.y) - widthY,
-                    Math.min(start.z, end.z) + Math.min(0, displacement.z) - widthZ,
-                    Math.max(start.x, end.x) + Math.max(0, displacement.x) + widthX,
-                    Math.max(start.y, end.y) + Math.max(0, displacement.y) + widthY,
-                    Math.max(start.z, end.z) + Math.max(0, displacement.z) + widthZ);
-            return chunksLoaded(level, swept) && !level.getBlockCollisions(null, swept).iterator().hasNext();
-        }
-
-        /** 碰撞查询覆盖的区块须全部就绪，未知地形按余隙不足处理。 */
-        private static boolean chunksLoaded(Level level, AABB box) {
-            // 方块碰撞形状可越过方块边界，查询范围留一格。
-            int minX = Mth.floor(box.minX - 1) >> 4, maxX = Mth.floor(box.maxX + 1) >> 4;
-            int minZ = Mth.floor(box.minZ - 1) >> 4, maxZ = Mth.floor(box.maxZ + 1) >> 4;
-            for (int x = minX; x <= maxX; x++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    if (!level.getChunkSource().hasChunk(x, z)) return false;
-                }
-            }
-            return true;
         }
     }
 
@@ -324,42 +149,32 @@ public class TrackRenderer extends VisualEffectRenderer {
     private record LinkSlot(List<OBone> bones, float refX, float refY, float refZ) {
     }
 
-    /** 每个渲染帧只更新时间一次，供近景、远景和阴影共用同一份履带布局。 */
+    /** 推进渲染帧号，换世界时清理旧世界的履带状态。 */
     @SubscribeEvent
     public static void onRenderFrame(RenderFrameEvent.Pre event) {
-        Minecraft minecraft = Minecraft.getInstance();
-        Level level = minecraft.level;
-        long now = System.nanoTime();
         renderFrame++;
-        // 换世界时丢弃旧世界的履带历史，首帧从零时差起算。
+        Level level = Minecraft.getInstance().level;
         if (level != frameLevel) {
             STATES.keySet().removeIf(key -> key.vehicle().level != level);
-            RENDER_REQUESTS.removeIf(link -> link.vehicle().level != level);
             frameLevel = level;
-            previousFrameTime = now;
         }
-        sagBlend = sagBlendFactor(minecraft.isPaused() ? 0 : (now - previousFrameTime) * 1e-9);
-        previousFrameTime = now;
     }
 
-    /** 计算本帧的一阶低通混合系数，长帧截断以限制一次收垂的幅度。 */
-    static double sagBlendFactor(double seconds) {
-        return -Math.expm1(-Math.clamp(seconds, 0, MAX_FRAME_SECONDS) / SAG_SECONDS);
-    }
-
-    /** 客户端 tick：按需重算接触入口；有渲染历史的履带离屏后仍采样主动轮。 */
+    /**
+     * 客户端 tick 中按需求解可见履带，并发布链节布局。
+     * 离屏履带继续积分主动轮相位，但不运行包络与地形支撑检测；所有履带轮休眠时复用已有布局。
+     */
     @Override
     public void tick() {
         Level level = Minecraft.getInstance().level;
         if (level == null) {
-            RENDER_REQUESTS.clear();
             STATES.clear();
             return;
         }
         long now = level.getGameTime();
         for (var entry : STATES.entrySet()) {
             TrackKey key = entry.getKey();
-            State state = entry.getValue();
+            TrackBeltState state = entry.getValue();
             SubPart sprocket = key.sprocket();
             TrackLink link = sprocket.trackLink;
             if (link == null || link.isDisposed() || key.vehicle().level != level || !key.matches(link)) {
@@ -367,60 +182,12 @@ public class TrackRenderer extends VisualEffectRenderer {
                 continue;
             }
 
-            // 全量同步可以替换实例并保留相位；旧实例的需求不会让新实例额外求解。
-            TrackEnvelope2D.Result envelope = RENDER_REQUESTS.remove(link) ? link.envelope(1f) : null;
-            var contact = validTickContact(state, link, envelope);
-            Matrix4f wheelPose = envelope == null ? sprocket.getWorldPositionMatrix(1f) : envelope.sprocketWorld();
-            double wheel = wheelAngle(link, wheelPose, 1f);
-            double elapsed = state.phase == null ? TICK_SECONDS : (now - state.sampleTick) * TICK_SECONDS;
-            TrackBeltPhase next = state.phase == null ? new TrackBeltPhase() : new TrackBeltPhase(state.phase);
-            // 未建造与断带冻结输送角，继续跟踪实际轮角和冻结状态。
-            boolean frozen = !link.isBuilt() || link.isBroken();
-            double predicted = frozen ? 0 : link.sprocketOmegaX() * elapsed;
-            if (contact == null) {
-                next.advanceWheel(wheel, predicted, frozen);
-            } else {
-                next.advance(wheel, contact.startAngle() + wheel, predicted, frozen);
-            }
-            state.sampleTick = now;
-            state.phase = next;
+            state.tick(link, sprocket, now, renderFrame);
         }
-        // 丢弃未消费的旧实例需求；后续渲染会重新登记。
-        RENDER_REQUESTS.clear();
-    }
-
-    /** 客户端 tick：只从有效布局提取主动轮接触入口，供相位插值使用。 */
-    @Nullable
-    private static BeltPath2D.ArcContact validTickContact(State state, TrackLink link,
-                                                          @Nullable TrackEnvelope2D.Result envelope) {
-        if (envelope == null) return null;
-        noteFallback(state, link, envelope);
-        var contact = envelope.path().wheelContact(0);
-        if (contact != null && new TrackBeltLayout(envelope.path(), contact,
-                link.linkCount(), link.attr().lengthPerLink(), 0).isValid()) {
-            state.warned = false;
-            return contact;
-        }
-        if (!state.warned) MachineMax.LOGGER.warn("履带主动轮无有效啮合段，暂缓绘制：{}", link.typeId());
-        state.warned = true;
-        return null;
     }
 
     @Override
     public void physTick(@NotNull PhysicsLevel physicsLevel) {
-    }
-
-    /**
-     * 凸包回退每个安装拓扑只记一条：轮组重叠在悬挂压缩下是正常状态，逐帧记录会刷屏，
-     * 而悬挂在阈值附近抖动时“进入 / 离开回退”也会反复触发。
-     *
-     * <p>回退原因由 {@link TrackEnvelope2D.Result#fallbackReason()} 给出。</p>
-     */
-    private static void noteFallback(State state, TrackLink link, TrackEnvelope2D.Result envelope) {
-        if (!envelope.fallback() || state.fallbackLogged) return;
-        state.fallbackLogged = true;
-        MachineMax.LOGGER.warn("{}；履带 {} 的成员数={}（同一安装拓扑只记录一次）",
-                envelope.fallbackReason(), link.typeId(), link.members().size());
     }
 
     /**
@@ -442,85 +209,16 @@ public class TrackRenderer extends VisualEffectRenderer {
         TrackLink link = subPart.trackLink;
         if (link == null || link.isDisposed() || !link.isSprocket(subPart)) return;
 
-        // 帧布局还未就绪时也登记；近景、远景和阴影的请求按实例去重。
-        RENDER_REQUESTS.add(link);
-        State state = STATES.computeIfAbsent(new TrackKey(link), ignored -> new State());
-        if (state.cachedFrame != renderFrame) prepareFrame(state, link, partialTick);
-        if (state.frameLayout == null) return;
+        // 主画面与阴影共享 tick 缓存；此处只插值已求解的链节采样，不构造包络或检测地形。
+        TrackBeltState state = STATES.computeIfAbsent(new TrackKey(link), ignored -> new TrackBeltState());
+        var frame = state.frame(link, partialTick, renderFrame);
+        if (frame == null) return;
 
         LinkVisual visual = mode == TrackRenderMode.MODEL ? visualFor(link, subPart) : null;
-        renderBelt(poseStack, bufferSource, state.frameEnvelope, state.frameLayout, link, visual, packedLight, shadow);
-    }
-
-    /** 按当前位姿与输送相位生成整帧布局，变形不可用时采用基础包络。 */
-    private static void prepareFrame(State state, TrackLink link, float partialTick) {
-        state.cachedFrame = renderFrame;
-        state.frameLayout = null;
-        TrackBeltPhase phase = state.phase;
-        TrackEnvelope2D.Result envelope = link.envelope(partialTick);
-        if (envelope == null) {
-            state.clearSag();
-            return;
-        }
-        BeltPath2D base = envelope.path();
-        var contact = base.wheelContact(0);
-        if (contact == null) {
-            state.clearSag();
-            return;
-        }
-        int count = link.linkCount();
-        double pitch = link.attr().lengthPerLink();
-        double wheel = wheelAngle(link, envelope.sprocketWorld(), partialTick);
-        double entry = contact.startAngle() + wheel;
-        boolean needsAnchor = phase == null || !phase.hasEntry();
-        if (needsAnchor) phase = anchorFramePhase(link, phase, wheel, entry, partialTick);
-        double label = phase.label(wheel, entry, partialTick,
-                base.inputCircles().getFirst().radius() / pitch, Math.signum(contact.sweep()));
-        // 断带时整条带的节相位改用服务端权威的 sector_phase（折算成节）：这样遍历索引就是材料节号，
-        // 断口按节号画。客户端自己的积分相位在断带那一刻会跳一下，对称节模型看不出来
-        if (link.isBroken() && link.sectors().isBuilt()) {
-            double mid = pathMidArc(base, contact);
-            if (!Double.isNaN(mid)) {
-                double start = base.distanceAt(contact.contactPoints().getFirst());
-                double linksPerSector = (double) count / link.sectors().size();
-                label = (start - mid) / pitch - link.sectorPhase() * linksPerSector;
-            }
-        }
-        // 相位从基础路径的主动轮切点求出，变形只更新路径累计距离与非啮合节距。
-        BeltPath2D path = state.saggedPath(link, envelope, sagBlend);
-        TrackBeltLayout layout = new TrackBeltLayout(path, contact, count, pitch, label);
-        if (!layout.isValid() && path != base) {
-            state.clearSag();
-            layout = new TrackBeltLayout(base, contact, count, pitch, label);
-        }
-        if (layout.isValid()) {
-            if (needsAnchor) {
-                if (state.phase == null) state.sampleTick = link.vehicle().level.getGameTime();
-                state.phase = phase;
-            }
-            state.frameEnvelope = envelope;
-            state.frameLayout = layout;
-        }
-    }
-
-    /** 渲染阶段：首次入镜直接用当帧接触定位节序，轮角的两端仍对齐当前 tick。 */
-    private static TrackBeltPhase anchorFramePhase(TrackLink link, @Nullable TrackBeltPhase previous,
-                                                   double wheel, double entry, float partialTick) {
-        TrackBeltPhase phase = previous == null ? new TrackBeltPhase() : new TrackBeltPhase(previous);
-        if (previous == null) {
-            boolean frozen = !link.isBuilt() || link.isBroken();
-            SubPart sprocket = link.sprocket();
-            phase.advanceWheel(wheelAngle(link, sprocket.getWorldPositionMatrix(0f), 0f), 0, frozen);
-            phase.advanceWheel(wheelAngle(link, sprocket.getWorldPositionMatrix(1f), 1f),
-                    frozen ? 0 : link.sprocketOmegaX() * TICK_SECONDS, frozen);
-        }
-        phase.anchorEntry(wheel, entry, partialTick);
-        return phase;
-    }
-
-    private static double wheelAngle(TrackLink link, Matrix4f wheelPose, float partialTick) {
-        Matrix4f relative = link.sprocketReferencePose(partialTick).invert().mul(wheelPose);
-        return Math.atan2(relative.m12(), relative.m11());
+        // 两端采样已去除主动轮自转。使用同一时刻的轮心和轮轴将其放回世界。
+        Matrix4f pose = subPart.getWorldPositionMatrix(partialTick);
+        pose.rotateX((float) -TrackBeltState.wheelAngle(link, pose, partialTick));
+        renderBelt(poseStack, bufferSource, frame, pose, link, visual, packedLight, shadow);
     }
 
     /**
@@ -562,13 +260,12 @@ public class TrackRenderer extends VisualEffectRenderer {
                 maxX + margin, maxY + margin, maxZ + margin);
     }
 
-    /** 按本帧布局提交链节；阴影阶段省略装配和断口的线框。 */
+    /** 按插值后的链节采样提交绘制；阴影阶段省略装配和断口的线框。 */
     private static void renderBelt(PoseStack poseStack, MultiBufferSource bufferSource,
-                                   TrackEnvelope2D.Result envelope, TrackBeltLayout layout,
+                                   TrackBeltLayout.InterpolatedFrame layout, Matrix4f sprocketWorld,
                                    TrackLink link, @Nullable LinkVisual visual, int packedLight, boolean shadow) {
-        double length = envelope.path().length();
-        if (!(length > 1e-6)) return;
-        float wheelAxis = (float) -Math.signum(envelope.path().signedArea());
+        if (layout.count() <= 0) return;
+        float wheelAxis = layout.wheelAxis();
         float thickness = link.attr().thicknessMeters();
         float halfThickness = thickness * 0.5f;
         float halfWidth = (float) (LINK_WIDTH * 0.5);
@@ -584,19 +281,19 @@ public class TrackRenderer extends VisualEffectRenderer {
             LinkState state = linkState(sectors, links, tornLinks, i);
             if (state == LinkState.HIDDEN || (shadow && state != LinkState.SOLID)) continue;
             boolean wire = state == LinkState.WIRE;
-            BeltPath2D.Sample sample = layout.sample(i);
-            float halfLength = (float) (layout.spacing(sample) * LINK_LENGTH_RATIO * 0.5);
-            Vec2 point = sample.point();
-            Vec2 tangent = sample.tangent();
-            Vec2 normal = sample.normal();
+            float halfLength = layout.halfLength(i);
+            double pointX = layout.pointX(i), pointY = layout.pointY(i);
+            double tangentX = layout.tangentX(i), tangentY = layout.tangentY(i);
+            double normalX = layout.normalX(i), normalY = layout.normalY(i);
 
             // 节局部基：程序化路径 +X = 切线 / +Y = 外法线 / +Z = 轮轴，模型路径
             // +X = 轮轴 / +Y = 内法线 / +Z = 切线；两条矩阵都是右手系。
             poseStack.pushPose();
             if (visual != null) {
                 LinkSlot slot = visual.slots().get(i % visual.slots().size());
-                poseStack.mulPose(new Matrix4f(envelope.sprocketWorld())
-                        .mul(TrackLinkPose.model(tangent, normal, point, wheelAxis, thickness)));
+                poseStack.mulPose(new Matrix4f(sprocketWorld)
+                        .mul(TrackLinkPose.model(tangentX, tangentY, normalX, normalY,
+                                pointX, pointY, wheelAxis, thickness)));
                 // 槽位骨骼的 pivot 不用对齐到采样点，平移量把该节自己的参考点送到采样点
                 poseStack.translate(-slot.refX(), -slot.refY(), -slot.refZ());
                 if (wire) {
@@ -611,8 +308,9 @@ public class TrackRenderer extends VisualEffectRenderer {
                     renderSlot(poseStack, bufferSource, visual, slot, packedLight);
                 }
             } else {
-                poseStack.mulPose(new Matrix4f(envelope.sprocketWorld())
-                        .mul(TrackLinkPose.procedural(tangent, normal, point, wheelAxis, halfThickness)));
+                poseStack.mulPose(new Matrix4f(sprocketWorld)
+                        .mul(TrackLinkPose.procedural(tangentX, tangentY, normalX, normalY,
+                                pointX, pointY, wheelAxis, halfThickness)));
                 if (wire) {
                     renderLinkOutline(poseStack, bufferSource, halfLength, halfThickness, halfWidth);
                 } else {
@@ -655,13 +353,6 @@ public class TrackRenderer extends VisualEffectRenderer {
             if (!bone.getCubes().isEmpty()) return true;
         }
         return false;
-    }
-
-    /** 主动轮接触弧中点的路径弧长；包络里没有有效接触时返回 NaN。 */
-    private static double pathMidArc(BeltPath2D path, BeltPath2D.ArcContact contact) {
-        List<Vec2> points = contact.contactPoints();
-        if (points.isEmpty()) return Double.NaN;
-        return path.distanceAt(points.get(points.size() / 2));
     }
 
     /**
