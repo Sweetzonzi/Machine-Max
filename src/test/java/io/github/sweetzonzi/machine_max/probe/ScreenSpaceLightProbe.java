@@ -92,6 +92,7 @@ class ScreenSpaceLightProbe {
             verifiesSoftAverage(functions);
             verifiesProgressiveCoverage(functions);
             verifiesNearFieldNormals(functions);
+            verifiesSurfaceLight(functions);
             verifiesDetailDepthModel(functions, captureSource);
             verifiesHierarchy(functions, captureSource);
             verifiesShadowRange(functions);
@@ -313,6 +314,31 @@ class ScreenSpaceLightProbe {
             float[] result = renderTraceDepth(normal, 2, 2, 20, 20, 1, 1, -1, -.05f, new float[4], false);
             assertArrayEquals(new float[]{0f, 0f, .5f, 1f}, Arrays.copyOf(result, 4), 1e-6f);
         } finally { glUseProgram(0); glDeleteProgram(normal); }
+    }
+
+    private static void verifiesSurfaceLight(String functions) {
+        int surface = program(functions + """
+                void main() {
+                    vec3 base = vec3(0.01, 0.02, 0.04);
+                    vec3 c = gl_FragCoord.y < 1.0
+                            ? (gl_FragCoord.x < 1.0 ? lightSurface(vec3(0.0), vec3(1024.0))
+                                                    : lightSurface(base, vec3(0.0)))
+                            : (gl_FragCoord.x < 1.0 ? lightSurface(base, vec3(8.0))
+                                                    : lightSurface(base, vec3(16384.0, 0.0, 0.0)));
+                    fragColor = vec4(c, 1.0);
+                }
+                """);
+        try {
+            float[] rgb = renderTraceDepth(surface, 2, 2, 20, 20, 1, 1, -1, -.05f, new float[4], false);
+            assertArrayEquals(new float[]{0, 0, 0, 1, .01f, .02f, .04f, 1}, Arrays.copyOf(rgb, 8), 1e-6f,
+                    "纯黑不抬灰，无光时保留原色");
+            assertTrue(rgb[8] > .01f && rgb[10] < 1f);
+            assertEquals((rgb[8] - .01f) / .99f * 4, (rgb[10] - .04f) / .96f, 1e-5f,
+                    "白光下各通道占用剩余空间的比例应与底色成正比");
+            assertTrue(rgb[12] > .99f && rgb[12] <= 1f, "强光有界");
+            assertEquals(.02f, rgb[13], 1e-6f, "红光不改变绿色");
+            assertEquals(.04f, rgb[14], 1e-6f, "红光不改变蓝色");
+        } finally { glUseProgram(0); glDeleteProgram(surface); }
     }
 
     private static void verifiesProgressiveCoverage(String functions) {

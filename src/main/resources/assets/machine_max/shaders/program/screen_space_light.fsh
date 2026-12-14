@@ -22,7 +22,7 @@
 //      过渡宽度0.25m；近场端点按逐灯半径换算。范围末端25%平滑淡出，范围外跳过查询。
 //      它是稳定的局部遮光近似，只作用于表面项，不参与光晕与星芒。
 //   2. 求和得到逐通道响应 e = Σ E_i：先求和再合成，因此结果与光源遍历顺序无关。
-//   3. C_out = 1 − (1 − C)/(1 + e·q)，q = C + β(1 − C)：输出恒在 [0,1]，渐近饱和、不硬截断。
+//   3. 表面光按画面颜色乘法增亮，RGB 共享暗部增益和高光压缩，见 lightSurface。
 //   4. 光晕：glow_i = Scatter · k_i · c_i · I_i · I0_i · win(b/Rg_i)，逐通道钳到 GLOW_MAX 后与
 //      C_out 线性相加。I0 是视线穿过阈值半径 Rg 的球时 ∫1/r² dt 的解析解（§3.6）：
 //        b  = 相机视线到光心的垂距（被该光源的 d_min 截断，视线正穿光心时才有界）
@@ -34,7 +34,7 @@
 //      只有 z 分量等于前向深度，真实长度要乘 |(q,−1)| = L。
 //      **光晕不接受光源级遮挡判定**（LightOccl 第二位）：那是在光心投影处采一次深度，太粗；
 //      t_hit 已经逐像素给出"这段空气可不可见"，套上光源级门禁会把半露出来的光晕整片抹掉。
-//      光晕加在合成曲线**之后**：它不乘表面颜色、不受曲线压缩。天空的线性值接近 0、q ≈ β，
+//      光晕加在合成曲线**之后**：它不乘表面颜色、不受曲线压缩。天空没有受光表面，
 //      并进 e 会被曲线吃掉。
 //      半径 Rg 与倍率 k 由 Java 侧按 Rg = GlowScale·sqrt(I_base)·k 算好上传，着色器不做 sqrt；
 //      I_base 是内容强度（不含时间包络），因此尺寸在闪烁期间稳定，变的是亮度。
@@ -130,7 +130,8 @@ in  vec2 texCoord;
 out vec4 fragColor;
 
 const float NEAR_Z     = 0.05;      // 原版近平面（m）：用于剔除相机内部与背后的像素
-const float DARK_BOOST = 0.03;      // β：暗部补偿常数，越大越容易把黑色材质抬灰
+const float DARK_GAIN = 4.0;        // 极暗处的最大增益，不给黑色通道添加底色
+const float DARK_HALF_Y = 0.02;     // 线性亮度达到此值时，额外增益减半
 const float E_MAX      = 1024.0;    // 单光源辐照度上限：兜住异常内容，避免 inf/NaN 进入求和
 const float NEAR_RADIUS_FLOOR = 0.001; // 近场半径的下限（m）：r 配 0 且表面点正好落在光心时不留 0/0
 const float SCATTER    = 2.1e-4;    // 光晕整体强度：信号弹 30 m 处中心接近饱和的标定起点（§4.3）
@@ -564,6 +565,16 @@ float legacyLightVisibility(vec3 P, vec3 C) {
     return 1.0 - occ / 7.0;
 }
 
+// C 已经包含环境光。用同一个标量补偿暗处，保留材质各通道的相对响应。
+// 高光按最强增量统一压缩，再按通道分配剩余空间。增量有界，不给没有入射光的通道染色。
+vec3 lightSurface(vec3 C, vec3 e) {
+    float y = dot(C, vec3(0.2126, 0.7152, 0.0722));
+    float gain = 1.0 + (DARK_GAIN - 1.0) * DARK_HALF_Y / (y + DARK_HALF_Y);
+    vec3 delta = C * e * gain;
+    float peak = max(delta.r, max(delta.g, delta.b));
+    return C + (vec3(1.0) - C) * (delta / (1.0 + peak));
+}
+
 void main() {
     vec4 src = texture(DiffuseSampler, texCoord);
     if (int(LightCount) <= 0) { fragColor = vec4(src.rgb, 1.0); return; }
@@ -821,8 +832,7 @@ void main() {
     // 线性空间里做增量，再编码回显示值；光晕与星芒在曲线之后叠加，不乘表面颜色、不受曲线压缩。
     // 两者共用同一个加法预算：任一项再亮也只会把该像素推到 GLOW_MAX。
     vec3 C   = srgbToLinear(src.rgb);
-    vec3 qd  = C + DARK_BOOST * (vec3(1.0) - C);
-    vec3 lit = vec3(1.0) - (vec3(1.0) - C) / (vec3(1.0) + e * qd);
+    vec3 lit = lightSurface(C, e);
     lit += min(glow + glare, vec3(GLOW_MAX));
     vec3 encoded = linearToSrgb(lit);
 
