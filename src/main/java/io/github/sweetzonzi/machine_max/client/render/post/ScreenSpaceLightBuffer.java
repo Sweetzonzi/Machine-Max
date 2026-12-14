@@ -16,7 +16,7 @@ import java.util.Map;
  * 优先级不是保留名额，高优先级来源占满容量时低优先级来源会被全部排除（设计文档 §5.2）。</p>
  *
  * <p><b>公共剔除做数值校验与影响体剔除。</b>数值侧是有限性、非负、零半径/零强度；几何侧按光源的
- * <b>影响球</b>判定——光心距离超过渲染距离加半径、整个球位于近裁面之后、球与视锥不相交，三条之一
+ * <b>影响球</b>判定——几何中心距离超过渲染距离加包围半径、整个球位于近裁面之后、球与视锥不相交，三条之一
  * 成立才剔除。光心在相机背后或光心投影离屏本身都不构成剔除理由：球的一部分仍可能落在可见表面上，
  * 而这类光源（爆炸火光）正是曳光不需要处理的形态。据此本类不采用“背后光心即丢弃”这条不区分
  * 来源的规则（设计文档 §4.3）。</p>
@@ -24,15 +24,17 @@ import java.util.Map;
  * <p>来源特有的剔除留在来源里：{@link ProjectileTracerLightSource} 在光心位于相机背后、
  * 光心超出渲染距离或屏幕投影小于下限时排除曳光候选（设计文档 §4.3、§7）。</p>
  *
- * <p><b>阶段能力在提交处显式报告</b>：球光与锥光都按各自的打包编码提交，着色器据形状位决定是否
- * 施加角窗；逐盏 S3 模式（{@link ScreenSpaceLight.OcclusionMode#SCREEN_RAY}）返回
+ * <p>{@link ScreenSpaceLight} 对所有形状统一保存视空间起点与终点。提交时本类将点光编码为重合端点、
+ * 锥光编码为轴向单位向量、线光编码为中点与半段向量，保持 GPU 槽位紧凑且避免来源理解打包约定。</p>
+ *
+ * <p><b>阶段能力在提交处显式报告</b>：着色器按形状位选择点光、锥光角窗或线段最近点；逐盏 S3 模式（{@link ScreenSpaceLight.OcclusionMode#SCREEN_RAY}）返回
  * {@link SubmitResult#UNSUPPORTED}，不会按 S2 悄悄渲染——表面项的 S3 由着色器统一执行，不经过
  * 这个模式（设计文档 §4.1、§9.2）。</p>
  *
  * <p><b>提交到 GPU 的数值口径与派生量在这里统一一次</b>。颜色在写入槽位时由 sRGB 编码转成线性
  * 辐射度（内容包里的 {@code [0,255]} 颜色按显示值理解；直接当线性系数用会让暖色偏冷），强度在
  * 写入时乘上全局倍率，光晕阈值半径按 {@code Rg = GLOW_SCALE_M · sqrt(I_base) · k} 算好，包围半径
- * {@code max(R, Rg)} 直接平方后上传。锥光的照射方向、形状位与内外角余弦也在这里打包进槽位，片元
+ * 对点光与锥光取 {@code max(R, Rg)}，线光取半段长加 R，平方后上传。锥光的照射方向、形状位与内外角余弦也在这里打包进槽位，片元
  * 只做角窗算术。五个数组加起来每槽 24 个 float（{@code 8 + 4 + 4 + 6 + 2}）。片元的算子有两条：表面项逐光源
  * {@code color · I · o · v · w(d) / max(d², r²)} 求和后经合成曲线映射回显示值
  * （{@code o} 是由全局 {@code NormalWeight} 控制的朝向响应；{@code v} 是 S3 可见性，命中为 0，
@@ -59,7 +61,7 @@ public final class ScreenSpaceLightBuffer {
     public enum SubmitResult {
         /** 进入光源表 */
         ACCEPTED,
-        /** 字段非法：NaN/Infinity、负值、越界颜色、锥角关系错误，或未设置就提交 */
+        /** 字段非法：NaN/Infinity、负值、越界颜色、退化锥轴、锥角关系错误，或未设置就提交 */
         INVALID,
         /** 数值合法但不产生贡献：零半径、零强度，或影响球被距离/近裁面/视锥剔除 */
         CULLED,
@@ -73,9 +75,6 @@ public final class ScreenSpaceLightBuffer {
     private static final long CAPACITY_LOG_INTERVAL_MS = 5_000L;
     /** 近裁面（m）：影响球与它相交时改用保守评分，避免投影半径成为 Infinity */
     private static final float NEAR_PLANE_M = 0.05f;
-    /** 锥光方向被视为单位向量时允许的偏差（对 lengthSquared 的比较） */
-    private static final float UNIT_DIRECTION_TOLERANCE = 1e-3f;
-
     // ===== 星芒（单轴镜头拉丝）的标定常数：臂长与臂根亮度在这里派生，片元只画剖面 =====
     // 放在 CPU 侧是因为它们只依赖光心、强度、近场半径与本帧的焦距/视口，与像素无关；
     // 逐像素重算等于每盏灯多一次除法、一次开方和十几次 ALU。
@@ -109,11 +108,13 @@ public final class ScreenSpaceLightBuffer {
     private final int capacity;
     /** 形状编码：球光 */
     private static final float SHAPE_POINT = 0f;
-    /** 形状编码：锥光；片元按 {@code shape > 0.5} 判定，因此与 {@link ScreenSpaceLight.Shape} 的序无关 */
+    /** 形状编码：锥光，与 {@link ScreenSpaceLight.Shape} 的序无关 */
     private static final float SHAPE_SPOT = 1f;
+    /** 形状编码：有限线段。 */
+    private static final float SHAPE_LINE = 2f;
     /**
-     * 每槽 8 个：视空间光心 xyz、照明半径（m）、视空间照射方向 xyz、形状编码（{@code 0} 球光 /
-     * {@code 1} 锥光）。球光的照射方向不参与求值，写入载体的缺省值 {@code (0,0,-1)}。
+     * 每槽 8 个：视空间几何中心 xyz、照明半径（m）、视空间单位锥轴或线光半段向量 xyz、形状编码
+     * （{@code 0} 球光 / {@code 1} 锥光 / {@code 2} 线光）。球光的方向不参与求值。
      */
     private final float[] view;
     /** 每槽 4 个：线性颜色 rgb、强度（1 m 处辐照度，已乘全局倍率） */
@@ -121,7 +122,7 @@ public final class ScreenSpaceLightBuffer {
     /** 每槽 4 个：光心投影 {@code (px)}、星芒臂长（px）、臂根亮度；臂长为 0 表示该光源没有星芒 */
     private final float[] screen;
     /**
-     * 每槽 6 个：包围半径平方 {@code max(R, Rg)²}、近场半径（m）、光晕阈值半径（m）、光晕倍率
+     * 每槽 6 个：包围半径平方（线光取半段长加 R 后平方）、近场半径（m）、光晕阈值半径（m）、光晕倍率
      * {@code k}、外半角余弦、内半角余弦。两个余弦只对锥光有意义，球光写载体的缺省 {@code -1 / 1}。
      */
     private final float[] aux;
@@ -129,6 +130,9 @@ public final class ScreenSpaceLightBuffer {
     private final float[] occlusion;
     /** 槽内条目的投影半径（px），只用于排序与“超限时置换最弱一个” */
     private final float[] sortRadiusPx;
+    /** 提交期间复用的几何打包暂存，避免逐盏光源分配向量。 */
+    private final Vector3f centerScratch = new Vector3f();
+    private final Vector3f axisScratch = new Vector3f();
     /** 槽内条目的来源优先级，用于容量选择及 GPU 遮挡预算的分配顺序 */
     private final int[] slotPriority;
     /** 记录本帧接收顺序，容量置换后同键条目的预算顺序也遵循先到先用。 */
@@ -224,7 +228,7 @@ public final class ScreenSpaceLightBuffer {
      *
      * <p>若当前没有经过 {@link #beginSource} 就提交，本条按非法处理且不归入任何来源。</p>
      *
-     * @param light 已由 {@code setPoint}/{@code setSpot} 写齐的载体
+     * @param light 已由 {@code setPoint}/{@code setSpot}/{@code setLine} 写齐的载体
      * @return 提交结果，同时累加进逐来源计数
      */
     public SubmitResult submit(ScreenSpaceLight light) {
@@ -368,13 +372,23 @@ public final class ScreenSpaceLightBuffer {
 
     // ========== 内部：提交与容量 ==========
 
+    /**
+     * 渲染线程校验单盏光源，按影响体剔除后参与本帧容量选择。
+     *
+     * @param light 当前提交的载体，由外层提交方法负责清理
+     * @param source 本轮采集的来源，优先级越小越优先
+     * @param stats 当前来源的可写帧统计
+     * @return 入选、无效、不支持、被剔除或容量不足的具体结果
+     */
     private SubmitResult commit(ScreenSpaceLight light, ScreenSpaceLightSource source, SourceStats stats) {
         if (!light.isConfigured()) {
             stats.invalid++;
             return SubmitResult.INVALID;
         }
 
-        Vector3f position = light.positionView();
+        Vector3f start = light.startView();
+        Vector3f end = light.endView();
+        Vector3f position = centerOf(light.shape(), start, end, centerScratch);
         Vector3f color = light.color();
         float radius = light.radius();
         float intensity = light.intensity();
@@ -383,7 +397,7 @@ public final class ScreenSpaceLightBuffer {
         float baseIntensity = light.baseIntensity();
         float glowMultiplier = light.glowMultiplier();
         float glareMultiplier = light.glareMultiplier();
-        if (!finite(position) || !finite(color)
+        if (!finite(start) || !finite(end) || !finite(position) || !finite(color)
                 || !Float.isFinite(radius) || !Float.isFinite(intensity)
                 || !Float.isFinite(tolerance)
                 || !Float.isFinite(nearRadius)
@@ -399,7 +413,12 @@ public final class ScreenSpaceLightBuffer {
             stats.invalid++;
             return SubmitResult.INVALID;
         }
-        if (light.shape() == ScreenSpaceLight.Shape.SPOT && !validCone(light)) {
+        if (light.shape() == ScreenSpaceLight.Shape.SPOT && !validCone(light, axisScratch)) {
+            stats.invalid++;
+            return SubmitResult.INVALID;
+        }
+        if (light.shape() == ScreenSpaceLight.Shape.LINE
+                && (baseIntensity > 0f || glowMultiplier > 0f || glareMultiplier > 0f)) {
             stats.invalid++;
             return SubmitResult.INVALID;
         }
@@ -407,13 +426,20 @@ public final class ScreenSpaceLightBuffer {
             stats.unsupported++;
             return SubmitResult.UNSUPPORTED;
         }
-        // 影响球：照明球与光晕球取较大者。光晕倍率没有内容侧上限，k 稍大就会让 Rg 超过 R，
-        // 按照明半径剔除会把整圈光晕丢掉；这里只兜半径上限（MAX_GLOW_RADIUS_M）。
+        // 点光和锥光可能只剩光晕。线光没有光晕，以线段半长扩出包围球，供保守剔除和容量排序使用。
         float glowRadius = glowRadius(baseIntensity, glowMultiplier);
         float influenceRadius = Math.max(radius, glowRadius);
         if (influenceRadius == 0f || intensity == 0f) {
             stats.culled++;
             return SubmitResult.CULLED;
+        }
+        if (light.shape() == ScreenSpaceLight.Shape.LINE) {
+            influenceRadius += halfSegment(light, axisScratch).length();
+            // 即使端点各分量有限，极长线段的长度平方仍可能溢出，不能上传给片元做投影。
+            if (!Float.isFinite(influenceRadius * influenceRadius)) {
+                stats.invalid++;
+                return SubmitResult.INVALID;
+            }
         }
         if (isOutsideInfluenceVolume(position, influenceRadius)) {
             stats.culled++;
@@ -423,7 +449,7 @@ public final class ScreenSpaceLightBuffer {
         stats.candidates++;
         float sortPx = sortRadiusPx(position, influenceRadius);
         if (count < frameCapacity) {
-            write(count, light, sortPx);
+            write(count, light, sortPx, influenceRadius, glowRadius);
             count++;
             return SubmitResult.ACCEPTED;
         }
@@ -437,15 +463,15 @@ public final class ScreenSpaceLightBuffer {
         }
         ResourceLocation displaced = slotSourceId[weakest];
         if (displaced != null) statsFor(displaced).displaced++;
-        write(weakest, light, sortPx);
+        write(weakest, light, sortPx, influenceRadius, glowRadius);
         return SubmitResult.ACCEPTED;
     }
 
     /**
-     * 把一个槽位写满：颜色解码与全部派生量都在这里一次算完，片元只做与像素有关的算术。
+     * 渲染线程把一个槽位写满。颜色解码与全部派生量都在这里一次算完，片元只做与像素有关的算术。
      *
      * <p>派生分两类。一类是<b>米制的</b>：光晕阈值半径按基础强度算（见 {@link #glowRadius}），
-     * 包围半径取 {@code max(R, Rg)} 并就地平方——片元每像素只做一次比较。另一类是<b>屏幕空间的</b>：
+     * 包围半径沿用剔除阶段的值并就地平方——片元每像素只做一次比较。另一类是<b>屏幕空间的</b>：
      * 光心投影、星芒臂长与臂根亮度只依赖光心、强度、近场半径与本帧的焦距/视口，却要被每个像素重算
      * 一遍，等于每盏灯每次多付一次除法与一次开方（见 {@link #writeGlare}）。锥光的照射方向、形状位与
      * 内外角余弦属于"来源已知、片元不必推导"的一类，同样在这里一次写齐。</p>
@@ -453,11 +479,13 @@ public final class ScreenSpaceLightBuffer {
      * @param slot   目标槽位，调用方保证 {@code 0 <= slot < capacity}
      * @param light  已通过校验的载体
      * @param sortPx 该条目的投影半径（px），只用于排序与容量置换
+     * @param influenceRadius 用于剔除和排序的包围球半径（米）
+     * @param glowRadius 光晕阈值半径（米），线光恒为零
      */
-    private void write(int slot, ScreenSpaceLight light, float sortPx) {
-        Vector3f position = light.positionView();
+    private void write(int slot, ScreenSpaceLight light, float sortPx, float influenceRadius, float glowRadius) {
+        Vector3f position = centerOf(light.shape(), light.startView(), light.endView(), centerScratch);
         Vector3f color = light.color();
-        Vector3f axis = light.directionView();
+        Vector3f axis = packedAxis(light, axisScratch);
         int viewBase = slot * 8;
         view[viewBase] = position.x;
         view[viewBase + 1] = position.y;
@@ -466,7 +494,11 @@ public final class ScreenSpaceLightBuffer {
         view[viewBase + 4] = axis.x;
         view[viewBase + 5] = axis.y;
         view[viewBase + 6] = axis.z;
-        view[viewBase + 7] = light.shape() == ScreenSpaceLight.Shape.SPOT ? SHAPE_SPOT : SHAPE_POINT;
+        view[viewBase + 7] = switch (light.shape()) {
+            case POINT -> SHAPE_POINT;
+            case SPOT -> SHAPE_SPOT;
+            case LINE -> SHAPE_LINE;
+        };
         int base = slot * 4;
         colorIntensity[base] = srgbToLinear(color.x);
         colorIntensity[base + 1] = srgbToLinear(color.y);
@@ -474,11 +506,9 @@ public final class ScreenSpaceLightBuffer {
         float intensity = light.intensity() * globalIntensity;
         colorIntensity[base + 3] = intensity;
 
-        // 包围剔除与光晕：Rc = max(R, Rg)。k = 0 时 Rg 也为 0，"k 为 0 就没有光晕球"因此自然成立。
-        float glowRadius = glowRadius(light.baseIntensity(), light.glowMultiplier());
-        float surround = Math.max(light.radius(), glowRadius);
+        // CPU 和片元使用同一个保守界，实际衰减仍使用 LightView 里的原始半径。
         int auxBase = slot * 6;
-        aux[auxBase] = surround * surround;
+        aux[auxBase] = influenceRadius * influenceRadius;
         aux[auxBase + 1] = light.nearRadius();
         aux[auxBase + 2] = glowRadius;
         aux[auxBase + 3] = light.glowMultiplier();
@@ -658,15 +688,63 @@ public final class ScreenSpaceLightBuffer {
         return (float) Math.pow((channel + 0.055f) / 1.055f, 2.4);
     }
 
-    /** 锥光的必填关系：单位方向、两个余弦有限且 {@code cosInner >= cosOuter}、两者都在 [-1,1]。 */
-    private static boolean validCone(ScreenSpaceLight light) {
-        Vector3f direction = light.directionView();
-        if (!finite(direction)) return false;
+    /**
+     * 校验锥光的轴线和角度范围。载体保存两个轴端点，GPU 槽接收单位方向。
+     *
+     * @param light 已配置的锥光载体
+     * @param delta 调用方提供的暂存向量
+     * @return 轴线非退化且角余弦符合定义时为真
+     */
+    private static boolean validCone(ScreenSpaceLight light, Vector3f delta) {
         float cosInner = light.cosInner();
         float cosOuter = light.cosOuter();
         if (!Float.isFinite(cosInner) || !Float.isFinite(cosOuter)) return false;
         if (cosInner < cosOuter || cosInner > 1f || cosOuter < -1f) return false;
-        return Math.abs(direction.lengthSquared() - 1f) <= UNIT_DIRECTION_TOLERANCE;
+        delta.set(light.endView()).sub(light.startView());
+        float lengthSquared = delta.lengthSquared();
+        return Float.isFinite(lengthSquared) && lengthSquared > 1.0e-8f;
+    }
+
+    /**
+     * 渲染线程把统一端点转换为 GPU 光心，点光和锥光取起点，线光取两端中点。
+     *
+     * @param shape 光源形状
+     * @param start 视空间起点
+     * @param end 视空间终点
+     * @param out 调用方提供的复用向量
+     * @return 写入几何中心后的 {@code out}
+     */
+    private static Vector3f centerOf(ScreenSpaceLight.Shape shape, Vector3f start, Vector3f end, Vector3f out) {
+        out.set(start);
+        if (shape == ScreenSpaceLight.Shape.LINE) out.add(end).mul(0.5f);
+        return out;
+    }
+
+    /**
+     * 渲染线程将端点差编码为着色器槽位使用的单位锥轴或线光半段向量。
+     *
+     * @param light 已校验的光源
+     * @param out 调用方提供的复用向量
+     * @return 写入形状向量后的 {@code out}
+     */
+    private static Vector3f packedAxis(ScreenSpaceLight light, Vector3f out) {
+        out.set(light.endView()).sub(light.startView());
+        return switch (light.shape()) {
+            case POINT -> out.zero();
+            case SPOT -> out.normalize();
+            case LINE -> out.mul(0.5f);
+        };
+    }
+
+    /**
+     * 渲染线程计算线段半向量供胶囊影响体使用，不创建临时对象。
+     *
+     * @param light 已配置的线光
+     * @param out 调用方提供的复用向量
+     * @return 写入半段向量后的 {@code out}
+     */
+    private static Vector3f halfSegment(ScreenSpaceLight light, Vector3f out) {
+        return out.set(light.endView()).sub(light.startView()).mul(0.5f);
     }
 
     // ========== 内部：诊断 ==========

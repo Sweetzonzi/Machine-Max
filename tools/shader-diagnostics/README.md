@@ -86,18 +86,31 @@ Remove-Item Env:MM_S3_BENCHMARK
 .\tools\shader-diagnostics\diagnose.ps1 -CompareLeft '参考.png' -CompareRight '候选.png'
 ```
 
-## 开发截取入口（默认停用）
+## 开发截取入口
 
-F6按键默认以源码注释停用：没有构造诊断`KeyMapping`，没有注册按键，也没有监听按键触发。正常客户端的世界退出清理和失色衰减保持启用。提交或发布前须恢复此默认状态，避免诊断截取入口进入常规客户端。
+手动截取默认关闭。在客户端 `config/machine_max-client.toml` 的 `[visual_effects]` 下设置 `screen_space_light_capture_key = true`，进入世界并关闭菜单，按一次 F6 即可请求截取。按键可在控制设置中重新绑定，按住只请求一次。
 
-需要现场保存输入时，在以下两个文件中启用标记为“开发诊断”的代码块，然后重启客户端：
+AutoJS 在 `side=client` 的 `eval_js` 中直接请求截取，不需要打开按键开关。进入世界后执行第一段，保留返回的任务。
 
-1. `KeyBinding.java`：`lightCaptureKey`字段定义，以及`onKeyRegister`中的`event.register(lightCaptureKey)`。
-2. `PostProcessingManager.java`：`lightCaptureHeld`字段、`onLightCaptureTick`辅助方法，以及`onClientTick`中的调用。
+```js
+var post = Java.loadClass("io.github.sweetzonzi.machine_max.client.render.post.PostProcessingManager")
+var shot = post.requestScreenSpaceLightCapture()
+shot.isDone()
+```
 
-启用后可在控制设置重绑定，默认F6。按一次仅请求一次截取，最多等待5秒有光源的帧；可以先请求再开火。截取会同步绘制多组完整参考并保存大图，适合开发诊断。保存目录为`run/screenshots/mm-light-*/`，使用后将这些开发代码块恢复为注释。
+在同一客户端脚本上下文的后续 `eval_js` 中查询结果。不要在渲染线程调用 `join()`、阻塞式 `get()` 或循环等待，否则下一帧无法渲染。
 
-截取格式3记录`capture_format_version`、效果ID、深度编码、完整标量控制值，以及颜色、深度和三份源码的SHA-256。回放核对已有校验值，尺寸、数组长度、深度字节数或校验值不一致时拒绝执行。顶点源码也随帧保存。光照数组是5个打包数组（`LightView`/`LightColor`/`LightScreen`/`LightAux`/`LightOccl`）：格式3每槽24个float（`LightView`与`LightAux`的槽内步长为8与6，长度256/128/128/192/64），格式2每槽18个float（步长4与4，长度128/128/128/128/64），格式1及更早是7个逐量数组（`LightView`/`LightColor`/`LightTol`/`LightOcclusion`/`LightNearRadius`/`LightGlow`/`LightGlare`）；回放按`capture_format_version`取对应的名字、长度与槽内步长，旧截取仍可重放。
+```js
+!shot.isDone() ? "等待光照帧" : shot.isCompletedExceptionally() ? String(shot) : String(shot.getNow(null))
+```
+
+两个入口共用一个待处理请求。等待期间重复请求会取得同一组文件，不延长 5 秒时限。光照总开关须开启，画面中须有至少一盏通过剔除的光源。截取只使用本帧的常规光源表，不创建测试光源。线光由来源按帧采样两个端点并调用 `ScreenSpaceLight.setLine(...)` 提交。
+
+截取在光照 pass 前同步绘制多组对照，画面会短暂停顿。颜色、深度、光源数组与着色器源码保存在 `run/screenshots/mm-light-*/`。文件写完且 GL 状态核对通过后，任务返回可直接传给 `-Capture` 的绝对目录。无世界、等待超时、退出世界或截取失败时任务异常完成。
+
+### 截取格式
+
+截取格式4记录`capture_format_version`、效果ID、深度编码、完整标量控制值，以及颜色、深度和三份源码的SHA-256。回放核对已有校验值，尺寸、数组长度、深度字节数或校验值不一致时拒绝执行。顶点源码也随帧保存。光照数组是5个打包数组（`LightView`/`LightColor`/`LightScreen`/`LightAux`/`LightOccl`）：格式4每槽24个float（`LightView`与`LightAux`的槽内步长为8与6，长度256/128/128/192/64；`LightView`形状位2表示线光，此时方向三元组存半线段向量），格式3每槽24个float，格式2每槽18个float（步长4与4，长度128/128/128/128/64），格式1及更早是7个逐量数组（`LightView`/`LightColor`/`LightTol`/`LightOcclusion`/`LightNearRadius`/`LightGlow`/`LightGlare`）；回放按`capture_format_version`取对应的名字、长度与槽内步长，旧截取仍可重放。
 
 格式0是没有`capture_format_version`的截图目录：支持既有颜色、深度和字段；缺少`ShadowRange`表示截取时没有距离裁剪，候选源码的范围设置为1000000m以保持这一语义，报告标记`legacy_unbounded_range=true`。没有顶点文件时使用协议中的全屏三角形。保存源码不使用层级时无需`depth_reduce.fsh`。缺少哈希不能验证文件是否被编辑，报告会标明可用的校验情况。
 

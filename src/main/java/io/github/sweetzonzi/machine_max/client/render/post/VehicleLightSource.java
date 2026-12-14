@@ -56,6 +56,7 @@ public final class VehicleLightSource implements ScreenSpaceLightSource {
     private final ScreenSpaceLight light = new ScreenSpaceLight();
     private final Vector3f viewPos = new Vector3f();
     private final Vector3f viewAxis = new Vector3f();
+    private final Vector3f viewEnd = new Vector3f();
     private final Vector3f color = new Vector3f();
 
     @Override
@@ -103,7 +104,9 @@ public final class VehicleLightSource implements ScreenSpaceLightSource {
                         Math.max(attr.getBeamAngle(), MIN_BEAM_ANGLE_DEG) * 0.5f);
                 float cosOuter = (float) Math.cos(outerHalfAngle);
                 float cosInner = (float) Math.cos(outerHalfAngle * INNER_CONE_RATIO);
-                light.setSpot(viewPos, attr.getRange(), color, intensity, viewAxis, cosInner, cosOuter,
+                // 延续车灯 range 的轴向长度语义，将原光心和方向转换成锥轴两个端点。
+                viewEnd.set(viewAxis).mul(attr.getRange()).add(viewPos);
+                light.setSpot(viewPos, viewEnd, attr.getRange(), color, intensity, cosInner, cosOuter,
                         ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, SOURCE_DEPTH_TOLERANCE_M);
             } else {
                 light.setPoint(viewPos, attr.getRange(), color, intensity,

@@ -70,6 +70,8 @@ public class MMClientConfig {
     private static final ModConfigSpec.DoubleValue SCREEN_SPACE_LIGHT_SHADOW_RANGE;
     /** 屏幕空间光照的分档计时（诊断）：开启后按窗口轮换容量上限与 S3 范围并把耗时报进日志 */
     private static final ModConfigSpec.BooleanValue SCREEN_SPACE_LIGHT_TIMING;
+    /** 是否响应光照诊断截取按键。仅控制手动入口，脚本仍可显式请求单帧截取。 */
+    private static final ModConfigSpec.BooleanValue SCREEN_SPACE_LIGHT_CAPTURE_KEY;
     private static final ModConfigSpec.BooleanValue RENDER_HIT_WHITENING;
     private static final ModConfigSpec.BooleanValue RENDER_DESTROY_BLACKENING;
     private static final ModConfigSpec.BooleanValue RENDER_FORCE_TRANSLUCENT_PARTS;
@@ -225,6 +227,12 @@ public class MMClientConfig {
                         + "The pass is measurable this way because the per-light cost is proportional to the light count.\n"
                         + "Default: false")
                 .define("screen_space_light_timing", false);
+
+        SCREEN_SPACE_LIGHT_CAPTURE_KEY = builder
+                .comment("Enable the screen-space lighting capture key (F6 by default). Each capture writes\n"
+                        + "diagnostic images and depth data to screenshots and may briefly pause rendering.\n"
+                        + "Explicit script requests remain available. Default: false")
+                .define("screen_space_light_capture_key", false);
 
         RENDER_HIT_WHITENING = builder
                 .comment("Show a white flash on parts when they are hit.\nDefault: true")
@@ -723,6 +731,15 @@ public class MMClientConfig {
     /** @return S3受光点到光源的最大距离（米），0关闭S3，范围[0,64]。 */
     public static float getScreenSpaceLightShadowRange() {
         return SCREEN_SPACE_LIGHT_SHADOW_RANGE.get().floatValue();
+    }
+
+    /**
+     * 客户端主线程读取手动截取开关。脚本请求独立于按键配置。
+     *
+     * @return 是否允许按键请求单帧光照诊断，默认关闭以免误触时同步回读并写盘
+     */
+    public static boolean isScreenSpaceLightCaptureKeyEnabled() {
+        return SCREEN_SPACE_LIGHT_CAPTURE_KEY.get();
     }
 
     /**

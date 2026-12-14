@@ -83,6 +83,9 @@ class ScreenSpaceLightBufferTest {
         }
     }
 
+    /**
+     * 验证点光与锥光均以端点保存，并由光源表恢复现有 GPU 槽位编码。
+     */
     @Test
     void spotPacksAxisConeAndShapeIntoTheSlot() {
         ScreenSpaceLightBuffer buffer = buffer(1);
@@ -92,9 +95,14 @@ class ScreenSpaceLightBufferTest {
             public void collect(LightFrameContext frame, ScreenSpaceLightBuffer out) { }
         });
         ScreenSpaceLight spot = new ScreenSpaceLight();
-        spot.setSpot(new Vector3f(0f, 0f, -20f), 30f, new Vector3f(1f, 1f, 1f), 90f,
-                new Vector3f(0f, 0f, 1f), .92f, .80f,
+        Vector3f coneStart = new Vector3f(0f, 0f, -20f);
+        Vector3f coneEnd = new Vector3f(0f, 0f, 40f);
+        spot.setSpot(coneStart, coneEnd, 30f, new Vector3f(1f, 1f, 1f), 90f, .92f, .80f,
                 ScreenSpaceLight.OcclusionMode.NONE, .25f);
+        coneStart.zero();
+        coneEnd.zero();
+        assertEquals(-20f, spot.startView().z, 1e-6f, "setter 复制轴线起点");
+        assertEquals(40f, spot.endView().z, 1e-6f, "setter 复制轴线终点");
         assertEquals(ScreenSpaceLightBuffer.SubmitResult.ACCEPTED, buffer.submit(spot),
                 "锥光有 GPU 编码，不得按不支持拒绝");
         buffer.endFrame();
@@ -103,8 +111,10 @@ class ScreenSpaceLightBufferTest {
         float[] view = buffer.view();
         assertEquals(0f, view[4], 1e-6f, "照射方向 x");
         assertEquals(0f, view[5], 1e-6f, "照射方向 y");
-        assertEquals(1f, view[6], 1e-6f, "照射方向 z");
+        assertEquals(1f, view[6], 1e-6f, "不同长度轴线端点转换为单位照射方向");
         assertEquals(1f, view[7], 1e-6f, "形状位 1 表示锥光");
+        assertEquals(-20f, view[2], 1e-6f, "锥光 GPU 中心取起点");
+        assertEquals(30f, view[3], 1e-6f, "锥光影响半径仍独立保存");
         float[] aux = buffer.aux();
         assertEquals(.80f, aux[4], 1e-6f, "外半角余弦");
         assertEquals(.92f, aux[5], 1e-6f, "内半角余弦");
@@ -115,6 +125,118 @@ class ScreenSpaceLightBufferTest {
         assertEquals(0f, point.view()[7], 1e-6f, "球光的形状位是 0");
         assertEquals(-1f, point.aux()[4], 1e-6f, "球光不读外半角，写缺省值");
         assertEquals(1f, point.aux()[5], 1e-6f, "球光不读内半角，写缺省值");
+
+        ScreenSpaceLight pointGeometry = new ScreenSpaceLight();
+        Vector3f pointPosition = new Vector3f(2f, 3f, -4f);
+        pointGeometry.setPoint(pointPosition, 2f, new Vector3f(1f), 1f,
+                ScreenSpaceLight.OcclusionMode.NONE, 0f);
+        pointPosition.zero();
+        assertEquals(new Vector3f(2f, 3f, -4f), pointGeometry.startView(), "点光起点复制位置");
+        assertEquals(pointGeometry.startView(), pointGeometry.endView(), "点光端点重合");
+    }
+
+    /**
+     * 验证常规提交路径的单槽布局及胶囊包围球，包含点状成像参数的复位。
+     */
+    @Test
+    void linePacksMidpointHalfSegmentAndConservativeInfluenceBound() {
+        ScreenSpaceLightBuffer buffer = buffer(1);
+        buffer.beginSource(ImpactLightSource.INSTANCE);
+        ScreenSpaceLight line = new ScreenSpaceLight();
+        // 复用写过光晕与星芒的载体，前一盏灯的参数不能泄漏到线光。
+        line.setPoint(new Vector3f(), 2f, new Vector3f(1), 12f, ScreenSpaceLight.OcclusionMode.NONE, 0f);
+        line.setGlow(12f, 1f);
+        line.setGlare(1f);
+        Vector3f lineStart = new Vector3f(-2f, 1f, -20f);
+        Vector3f lineEnd = new Vector3f(4f, 3f, -20f);
+        line.setLine(lineStart, lineEnd, 5f, new Vector3f(1f, .5f, .25f), 80f,
+                ScreenSpaceLight.OcclusionMode.NONE, 0f);
+        lineStart.zero();
+        lineEnd.zero();
+        assertEquals(-2f, line.startView().x, 1e-6f, "setter 复制线段起点");
+        assertEquals(4f, line.endView().x, 1e-6f, "setter 复制线段终点");
+        assertEquals(ScreenSpaceLightBuffer.SubmitResult.ACCEPTED, buffer.submit(line));
+        buffer.endFrame();
+
+        assertEquals(1, buffer.count(), "一条线光占一个槽位");
+        assertEquals(1f, buffer.view()[0], 1e-6f, "线段中点 x");
+        assertEquals(2f, buffer.view()[1], 1e-6f, "线段中点 y");
+        assertEquals(-20f, buffer.view()[2], 1e-6f, "线段中点 z");
+        assertEquals(3f, buffer.view()[4], 1e-6f, "半线段向量 x");
+        assertEquals(1f, buffer.view()[5], 1e-6f, "半线段向量 y");
+        assertEquals(0f, buffer.view()[6], 1e-6f, "半线段向量 z");
+        assertEquals(2f, buffer.view()[7], 1e-6f, "形状位 2 表示线光");
+        float boundRadius = 5f + (float) Math.sqrt(10f);
+        assertEquals(boundRadius * boundRadius, buffer.aux()[0], 1e-4f,
+                "胶囊影响体以中点和半线段长度保守包围");
+        assertEquals(0f, buffer.screen()[2], "线光不产生点状星芒");
+        assertEquals(0f, buffer.aux()[2], "线光不产生点状光晕");
+    }
+
+    /**
+     * 验证无贡献和非法线光不占槽，重合端点保留为可求值的零长度线段。
+     */
+    @Test
+    void lineValidatesSurfaceOnlyParametersAndAcceptsCoincidentEndpoints() {
+        ScreenSpaceLightBuffer buffer = buffer(1);
+        buffer.beginSource(ImpactLightSource.INSTANCE);
+        ScreenSpaceLight light = new ScreenSpaceLight();
+        Vector3f start = new Vector3f(0f, 0f, -20f);
+        Vector3f end = new Vector3f(3f, 0f, -20f);
+        Vector3f white = new Vector3f(1f);
+        var mode = ScreenSpaceLight.OcclusionMode.NONE;
+        light.setLine(start, end, 0f, white, 1f, mode, 0f);
+        assertEquals(ScreenSpaceLightBuffer.SubmitResult.CULLED, buffer.submit(light));
+        light.setLine(start, end, 1f, white, 1f, mode, 0f);
+        light.setGlow(1f, 1f);
+        assertEquals(ScreenSpaceLightBuffer.SubmitResult.INVALID, buffer.submit(light));
+        light.setLine(start, end, 1f, white, 1f, mode, 0f);
+        light.setGlare(1f);
+        assertEquals(ScreenSpaceLightBuffer.SubmitResult.INVALID, buffer.submit(light));
+        light.setLine(start, new Vector3f(Float.NaN, 0, 0), 1f, white, 1f, mode, 0f);
+        assertEquals(ScreenSpaceLightBuffer.SubmitResult.INVALID, buffer.submit(light));
+        assertEquals(0, buffer.count());
+
+        // 相同端点只让半段向量归零，影响半径依然有效。
+        light.setLine(start, start, 2f, white, 1f, mode, 0f);
+        assertEquals(ScreenSpaceLightBuffer.SubmitResult.ACCEPTED, buffer.submit(light));
+        assertArrayEquals(new float[]{0f, 0f, -20f, 2f, 0f, 0f, 0f, 2f}, buffer.view());
+        assertEquals(4f, buffer.aux()[0]);
+    }
+
+    /**
+     * 验证锥光端点重合时作为退化轴拒绝提交。
+     */
+    @Test
+    void spotRejectsCoincidentEndpoints() {
+        ScreenSpaceLightBuffer buffer = buffer(1);
+        buffer.beginSource(ImpactLightSource.INSTANCE);
+        ScreenSpaceLight light = new ScreenSpaceLight();
+        Vector3f origin = new Vector3f(0f, 0f, -20f);
+        light.setSpot(origin, new Vector3f(origin), 10f, new Vector3f(1f), 1f, .9f, .8f,
+                ScreenSpaceLight.OcclusionMode.NONE, 0f);
+
+        assertEquals(ScreenSpaceLightBuffer.SubmitResult.INVALID, buffer.submit(light));
+        assertEquals(0, buffer.count());
+    }
+
+    /**
+     * 验证两个独立采样后的端点被完整保留，即使线段中点位于视锥外。
+     */
+    @Test
+    void lineUsesBothSampledEndpointsEvenWhenMidpointIsOffscreen() {
+        ScreenSpaceLightBuffer buffer = buffer(1);
+        buffer.beginSource(ImpactLightSource.INSTANCE);
+        ScreenSpaceLight light = new ScreenSpaceLight();
+        Vector3f start = new Vector3f(-1, 0, -10).lerp(new Vector3f(3, 0, -10), .25f);
+        Vector3f end = new Vector3f(40, 2, -10).lerp(new Vector3f(56, 10, -10), .25f);
+        light.setLine(start, end, 1f, new Vector3f(1f), 1f, ScreenSpaceLight.OcclusionMode.NONE, 0f);
+        // 来源复用向量时，不得改写本次提交的端点。
+        start.zero();
+        end.zero();
+        assertEquals(ScreenSpaceLightBuffer.SubmitResult.ACCEPTED, buffer.submit(light));
+        buffer.endFrame();
+        assertArrayEquals(new float[]{22f, 2f, -10f, 1f, 22f, 2f, 0f, 2f}, buffer.view());
     }
 
     @Test

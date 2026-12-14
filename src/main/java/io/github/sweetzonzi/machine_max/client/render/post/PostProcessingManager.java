@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.render.post;
 
+import io.github.sweetzonzi.machine_max.client.MMClientConfig;
 import io.github.sweetzonzi.machine_max.client.event.RenderLevelLastEvent;
 import io.github.sweetzonzi.machine_max.client.input.CameraShakeController;
 import io.github.sweetzonzi.machine_max.client.input.KeyBinding;
@@ -14,7 +15,9 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 后处理特效管理器。
@@ -41,7 +44,7 @@ public class PostProcessingManager {
     private final OverloadVisionEffect overloadVision = new OverloadVisionEffect();
     private final CrtMonitorEffect crtMonitor = new CrtMonitorEffect();
     private final BlastDistortionEffect blastDistortion = new BlastDistortionEffect();
-    // private boolean lightCaptureHeld; // 开发诊断按键的按下沿状态。
+    private boolean lightCaptureHeld; // F6 开发诊断按键的按下沿状态。
     /**
      * 通用屏幕空间光照；来源列表在构造期固定，优先级与容量规则见各来源自己的声明。
      *
@@ -122,8 +125,7 @@ public class PostProcessingManager {
     @SubscribeEvent
     private static void onClientTick(ClientTickEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
-        // 开发诊断：与KeyBinding中的F6定义、注册及下方辅助方法一起启用。
-        // onLightCaptureTick(mc);
+        onLightCaptureTick(mc);
         ImpactLightSource.INSTANCE.advance(mc.level);
         if (mc.level == null) {
             INSTANCE.disposeAll();
@@ -132,15 +134,40 @@ public class PostProcessingManager {
         }
     }
 
-    // private static void onLightCaptureTick(Minecraft mc) {
-    //     boolean down = KeyBinding.lightCaptureKey.isDown();
-    //     boolean clicked = false;
-    //     while (KeyBinding.lightCaptureKey.consumeClick()) clicked = true;
-    //     if (clicked && !INSTANCE.lightCaptureHeld && mc.level != null && mc.screen == null) {
-    //         INSTANCE.screenSpaceLight.requestCapture();
-    //     }
-    //     INSTANCE.lightCaptureHeld = down;
-    // }
+    /**
+     * 客户端主线程每刻只识别一次按下沿，过滤长按重复事件以及菜单内的输入。
+     *
+     * @param mc 当前客户端，只有已进入世界且没有打开界面时才接受按键请求
+     */
+    private static void onLightCaptureTick(Minecraft mc) {
+        // 关闭时也排空点击并跟踪按住状态，避免重新开启配置时补截旧帧。
+        boolean down = KeyBinding.lightCaptureKey.isDown();
+        boolean clicked = false;
+        while (KeyBinding.lightCaptureKey.consumeClick()) clicked = true;
+        // 两刻之间按下又松开时只有点击记录，持续按住则以按下状态为准。
+        boolean pressed = (clicked || down) && !INSTANCE.lightCaptureHeld;
+        INSTANCE.lightCaptureHeld = down;
+        if (pressed && mc.level != null && mc.screen == null && MMClientConfig.isScreenSpaceLightCaptureKeyEnabled()) {
+            requestScreenSpaceLightCapture();
+        }
+    }
+
+    /**
+     * 客户端主线程上的单帧诊断入口，供按键和 AutoJS 客户端脚本共用。
+     *
+     * <p>这里只登记请求。世界渲染到光照 pass 前才有同帧的颜色、深度和光源表。
+     * 等待期间的重复请求共享一次截取。脚本应在后续调用中轮询 {@code isDone()}，
+     * 切勿在渲染线程同步等待下一帧。</p>
+     *
+     * @return 文件写完且 GL 状态核对通过后得到的绝对目录。无世界、超时、退出或截取失败时异常完成。
+     */
+    public static CompletableFuture<Path> requestScreenSpaceLightCapture() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!mc.isSameThread() || mc.level == null) {
+            return CompletableFuture.failedFuture(new IllegalStateException("请在进入世界后从客户端主线程请求光照截取"));
+        }
+        return INSTANCE.screenSpaceLight.requestCapture();
+    }
 
     // ========== 对外开关 ==========
 

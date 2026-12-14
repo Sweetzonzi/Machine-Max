@@ -245,7 +245,7 @@ public final class ScreenSpaceLightDiagnostics {
             path = path.toAbsolutePath().normalize();
             JsonObject m = JsonParser.parseString(Files.readString(path.resolve("frame.json"))).getAsJsonObject();
             int version = m.has("capture_format_version") ? m.get("capture_format_version").getAsInt() : 0;
-            if (version < 0 || version > 3) throw new IllegalArgumentException("Unsupported capture_format_version: " + version);
+            if (version < 0 || version > 4) throw new IllegalArgumentException("Unsupported capture_format_version: " + version);
             if (version >= 1 && (!m.get("effect").getAsString().equals("machine_max:screen_space_light")
                     || !m.get("depth_encoding").getAsString().equals("float32-be-bottom-up")))
                 throw new IllegalArgumentException("Unsupported capture effect/depth encoding");

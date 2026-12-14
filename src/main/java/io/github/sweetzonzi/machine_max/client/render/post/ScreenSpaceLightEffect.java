@@ -18,7 +18,9 @@ import org.lwjgl.opengl.GL11;
 import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 通用屏幕空间光照后处理：采集编排、链的加载与释放、尺寸与深度格式检查、uniform 上传和绘制。
@@ -199,15 +201,27 @@ public class ScreenSpaceLightEffect {
         mc.getMainRenderTarget().bindWrite(true);
     }
 
-    /** 客户端主线程：准备截取下一帧有光源的世界画面。 */
-    public void requestCapture() {
-        capture.request();
+    /**
+     * 客户端主线程登记下一帧有光源的画面截取请求。登记阶段不读写渲染目标。
+     *
+     * @return 截取目录的异步结果，超时或失败时异常完成
+     */
+    public CompletableFuture<Path> requestCapture() {
+        return capture.request();
     }
 
-    /** 深度层级只供F6的硬命中对照使用；诊断初始化失败时表面光照照常绘制。 */
+    /**
+     * 渲染线程为硬命中对照准备同帧深度层级。构建失败只结束诊断请求，表面光照照常绘制。
+     *
+     * @param width 世界深度宽度（像素），正数
+     * @param height 世界深度高度（像素），正数
+     * @param depthA 当前投影的深度反解分母偏移量
+     * @param depthB 当前投影的深度反解分子系数
+     * @return 本帧深度层级可用于诊断时为真
+     */
     private boolean prepareCaptureHierarchy(int width, int height, float depthA, float depthB) {
         if (hierarchyFailed) {
-            capture.cancel();
+            capture.fail(new IllegalStateException("诊断深度层级不可用，请重新进入世界"));
             return false;
         }
         try {
@@ -221,7 +235,7 @@ public class ScreenSpaceLightEffect {
             return true;
         } catch (IOException | RuntimeException e) {
             hierarchyFailed = true;
-            capture.cancel();
+            capture.fail(e);
             MachineMax.LOGGER.error("屏幕空间光照：诊断深度层级构建失败，重新进入世界后可重试截取", e);
             return false;
         }

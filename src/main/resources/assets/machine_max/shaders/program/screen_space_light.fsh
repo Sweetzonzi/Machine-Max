@@ -92,10 +92,10 @@ uniform float DepthA;               // d_tex = DepthB / z - DepthA
 uniform float DepthB;
 uniform float LightCount;           // 有效光源数；必须是 float（int uniform 无法经 set(float) 写入）
 uniform float OcclusionTolRel;      // S2 遮挡容差的相对分量（只用于星芒的光源级判定）
-uniform float LightView[256];       // 每槽 8 个：视空间光心 xyz、照明半径 R(m)、照射方向 xyz、形状位（0 球光 / 1 锥光）
+uniform float LightView[256];       // 每槽 8 个：视空间光心 xyz、照明半径 R(m)、照射方向或半段向量 xyz、形状位（0 球光 / 1 锥光 / 2 线光）
 uniform float LightColor[128];      // 每槽 4 个：线性颜色 rgb、强度（1 m 处辐照度）
 uniform float LightScreen[128];     // 每槽 4 个：光心投影 (px)、星芒臂长 thPx(px)、臂根亮度；亮度为 0 表示该光源没有星芒
-uniform float LightAux[192];        // 每槽 6 个：包围半径平方 max(R, Rg)²、近场半径 r(m)、光晕阈值半径 Rg(m)、光晕倍率 k、外半角余弦、内半角余弦
+uniform float LightAux[192];        // 每槽 6 个：包围半径平方（线光为半段长加 R 后平方）、近场半径 r(m)、光晕阈值半径 Rg(m)、光晕倍率 k、外半角余弦、内半角余弦
 uniform float LightOccl[64];        // 每槽 2 个：S2 绝对容差(m)、星芒的光源级遮挡策略（1 = 在光心投影处采一次深度）
 uniform float NormalWeight;         // S4 朝向响应权重：0 = 不乘法线项，1 = 完整 Lambert 项；0.5 即 wrap（0.5 + 0.5·cos）
 uniform float ShadowRange;          // S3受光点到光源的最大距离（m）；0关闭，范围末端25%平滑淡出
@@ -639,7 +639,9 @@ void main() {
         float gk         = LightAux[i * 6 + 3];
         float occlusion  = LightOccl[i * 2 + 1];
         // 形状位与锥光常量：球光的照射方向与两个余弦是光源表写下的缺省值，下面的分支只由形状位决定。
-        bool  spot       = LightView[i * 8 + 7] > 0.5;
+        float shape      = LightView[i * 8 + 7];
+        bool  spot       = shape > 0.5 && shape < 1.5;
+        bool  line       = shape > 1.5;
         vec3  axis       = vec3(LightView[i * 8 + 4], LightView[i * 8 + 5], LightView[i * 8 + 6]);
         float cosOuter   = LightAux[i * 6 + 4];
         float cosInner   = LightAux[i * 6 + 5];
@@ -658,7 +660,17 @@ void main() {
 
         // 表面项：只在本像素有表面、且表面点落在照明半径内时贡献
         if (haloIn && hasSurface) {
-            float d = length(P - C);
+            vec3  Q = C;
+            if (line) {
+                // 线光槽保存中点 C 和半段向量 axis。投影钳到端点，退化时直接取中点。
+                float halfLength2 = dot(axis, axis);
+                float along = halfLength2 > 1.0e-8
+                        ? clamp(dot(P - C, axis) / halfLength2, -1.0, 1.0)
+                        : 0.0;
+                Q += along * axis;
+            }
+            // 距离、朝向和各组遮挡对照都以同一个最近点 Q 为准。
+            float d = length(P - Q);
             // 锥光角窗：mu 是表面点相对灯轴的余弦，由内到外按 smoothstep 从 1 收到 0，锥外恒为 0。
             // 它只乘表面项——光晕与星芒是光源自身的散射与成像，不随照射方向变窄。
             // 锥外的表面项严格为 0，因此锥光不会在灯背后的掠射面上留下朝向响应的底。
@@ -687,7 +699,7 @@ void main() {
                 // 法线不可信时 orient 保持 1，只损失朝向信息。
                 float orient = 1.0;
                 if (nw > 0.0 && hasN && d > 1.0e-4) {
-                    orient = max(mix(1.0, dot(N, (C - P) / d), nw), 0.0);
+                    orient = max(mix(1.0, dot(N, (Q - P) / d), nw), 0.0);
                 }
 
                 // S3默认平均软深度响应加渐进覆盖；硬命中和7点平均是独立的诊断对照。
@@ -698,7 +710,7 @@ void main() {
                     int reason = 0;
                     int result = RAY_CLEAR;
                     if (CaptureTraversal >= 0.0 && CaptureLegacy <= 0.0 && CaptureOcclusionOff < 0.5) {
-                        result = traceLightRay(P, C, d, N, hasN, remainingRaySteps, steps, reason);
+                        result = traceLightRay(P, Q, d, N, hasN, remainingRaySteps, steps, reason);
                     }
                     remainingRaySteps -= steps;
                     if (CaptureOutput > 0.0) {
@@ -718,8 +730,8 @@ void main() {
                     }
                     visible = result == RAY_HIT ? 1.0 - shadowWeight : 1.0;
                     if (CaptureOcclusionOff < 0.5) {
-                        if (CaptureLegacy > 0.0) visible = mix(1.0, legacyLightVisibility(P, C), shadowWeight);
-                        else if (CaptureTraversal < 0.0) visible = mix(1.0, averagedLightVisibility(P, C, d, nearRadius), shadowWeight);
+                        if (CaptureLegacy > 0.0) visible = mix(1.0, legacyLightVisibility(P, Q), shadowWeight);
+                        else if (CaptureTraversal < 0.0) visible = mix(1.0, averagedLightVisibility(P, Q, d, nearRadius), shadowWeight);
                     }
                     captureShadow = max(captureShadow, 1.0 - visible);
                 }

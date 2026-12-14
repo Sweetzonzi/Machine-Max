@@ -26,6 +26,8 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 
 import static org.lwjgl.opengl.GL32C.*;
 
@@ -37,41 +39,131 @@ final class ScreenSpaceLightCapture {
     private static final ResourceLocation FRAGMENT = ResourceLocation.parse("machine_max:shaders/program/screen_space_light.fsh");
     private static final String VERTEX = ScreenSpaceDepthPyramid.VERTEX;
     private long requestedAt;
-    private boolean requested;
+    /** 只保留一个待截取的请求。由客户端主线程登记，在世界渲染阶段取走。 */
+    private CompletableFuture<Path> pending;
 
-    void request() {
-        if (requested) return;
-        requested = true;
-        requestedAt = Util.getMillis();
-        notify(MMLanguageRegistry.MESSAGE_LIGHT_CAPTURE_ARMED);
+    /**
+     * 客户端主线程登记单帧截取。合并等待中的请求，不延长首次请求的时限。
+     *
+     * @return 独立的结果副本，脚本取消等待不会影响其他调用者。截取失败时异常完成。
+     */
+    CompletableFuture<Path> request() {
+        if (pending == null) {
+            pending = new CompletableFuture<>();
+            requestedAt = Util.getMillis();
+            notify(MMLanguageRegistry.MESSAGE_LIGHT_CAPTURE_ARMED);
+        }
+        return pending.copy();
     }
 
+    /**
+     * 渲染线程在光照总开关和空光源表的提前返回之前检查时限。
+     * 超过五秒时结束等待并通知玩家，本帧跳过截取。
+     */
     void expireRequest() {
-        if (requested && Util.getMillis() - requestedAt >= 5_000) {
-            requested = false;
+        if (pending != null && Util.getMillis() - requestedAt >= 5_000) {
+            takeRequest().completeExceptionally(new TimeoutException("5 秒内没有可截取的光照帧"));
             notify(MMLanguageRegistry.MESSAGE_LIGHT_CAPTURE_EMPTY);
         }
     }
 
+    /**
+     * 客户端主线程在退出世界时结束旧请求，防止进入另一存档后误写截图。
+     * 没有待处理请求时直接返回。
+     */
     void cancel() {
-        requested = false;
+        if (pending != null) takeRequest().cancel(false);
     }
 
-    boolean isRequested() { return requested; }
+    /**
+     * 渲染线程在深度层级准备失败时结束当前请求，正常的光照 pass 可继续绘制。
+     *
+     * @param cause 诊断层级不可用的原因，传递给每个等待者
+     */
+    void fail(Throwable cause) {
+        if (pending == null) return;
+        takeRequest().completeExceptionally(cause);
+        notify(MMLanguageRegistry.MESSAGE_LIGHT_CAPTURE_FAILED);
+    }
 
+    /**
+     * 渲染线程在构建诊断深度层级之前查询请求状态。
+     *
+     * @return 有尚未消费的请求时为真
+     */
+    boolean isRequested() { return pending != null; }
+
+    /**
+     * 客户端主线程先清空待处理槽，再完成任务，避免完成回调提交的新请求被旧请求覆盖。
+     *
+     * @return 当前结果句柄，调用方须先确认有待处理请求
+     */
+    private CompletableFuture<Path> takeRequest() {
+        CompletableFuture<Path> result = pending;
+        pending = null;
+        return result;
+    }
+
+    /**
+     * 渲染线程在光照 pass 前消费一次请求。成功和失败都通知脚本与玩家，失败时不重试。
+     *
+     * @param main 世界画面的主渲染目标，只读颜色
+     * @param worldDepth 同帧世界深度快照，尺寸与主目标一致
+     * @param hierarchy 由该深度快照生成的诊断层级
+     * @param frame 当前主视图的只读上下文，只在本帧有效
+     * @param lights 完成容量选择和排序的光源表
+     * @param depthA 本帧深度反解的分母偏移量
+     * @param depthB 本帧深度反解的分子系数
+     * @param normalWeight 表面朝向权重，范围为 {@code [0,1]}
+     * @param occlusionTolerance S2 遮挡相对容差，非负
+     * @param shadowRange S3 查询范围（米），零表示关闭表面阴影
+     */
     void capture(RenderTarget main, RenderTarget worldDepth, ScreenSpaceDepthPyramid hierarchy, LightFrameContext frame,
                  ScreenSpaceLightBuffer lights, float depthA, float depthB, float normalWeight, float occlusionTolerance,
                  float shadowRange) {
-        if (!requested) return;
-        requested = false; // 包括失败路径在内均只尝试一次。
+        if (pending == null) return;
+        CompletableFuture<Path> result = takeRequest();
+        Path directory;
+        try {
+            directory = saveFrame(main, worldDepth, hierarchy, frame, lights, depthA, depthB,
+                    normalWeight, occlusionTolerance, shadowRange);
+        } catch (IOException | RuntimeException e) {
+            MachineMax.LOGGER.error("同帧光照对照截取失败", e);
+            result.completeExceptionally(e);
+            notify(MMLanguageRegistry.MESSAGE_LIGHT_CAPTURE_FAILED);
+            return;
+        }
+        // 到这里所有文件均已关闭，脚本可以立即启动离线回放。
+        result.complete(directory);
+        notify(MMLanguageRegistry.MESSAGE_LIGHT_CAPTURE_SAVED, directory.toString());
+    }
+
+    /**
+     * 渲染线程在独立目标重绘同一帧的各组对照。先释放临时资源并还原 GL 状态，最后写入回放元数据。
+     *
+     * @param main 世界画面的主渲染目标，只读颜色
+     * @param worldDepth 同帧世界深度快照，尺寸与主目标一致
+     * @param hierarchy 由该深度快照生成的诊断层级
+     * @param frame 当前主视图的只读上下文，只在本帧有效
+     * @param lights 完成容量选择和排序的光源表
+     * @param depthA 本帧深度反解的分母偏移量
+     * @param depthB 本帧深度反解的分子系数
+     * @param normalWeight 表面朝向权重，范围为 {@code [0,1]}
+     * @param occlusionTolerance S2 遮挡相对容差，非负
+     * @param shadowRange S3 查询范围（米），零表示关闭表面阴影
+     * @return 已完成写入和状态核对的截取目录
+     * @throws IOException 无法读取着色器或写入诊断文件时抛出
+     */
+    private static Path saveFrame(RenderTarget main, RenderTarget worldDepth, ScreenSpaceDepthPyramid hierarchy,
+                                  LightFrameContext frame, ScreenSpaceLightBuffer lights, float depthA, float depthB,
+                                  float normalWeight, float occlusionTolerance, float shadowRange) throws IOException {
         RenderSystem.assertOnRenderThread();
         Minecraft mc = Minecraft.getInstance();
         Path directory = mc.gameDirectory.toPath().resolve("screenshots")
                 .resolve("mm-light-" + Util.getFilenameFormattedDateTime() + "-" + System.currentTimeMillis());
         PostProcessingGpuState before = new PostProcessingGpuState();
         int program = 0, outputTexture = 0, framebuffer = 0, vao = 0;
-        boolean saved = false;
-        JsonObject metadata = null;
+        JsonObject metadata;
         try {
             int w = main.width, h = main.height;
             Files.createDirectories(directory);
@@ -114,7 +206,7 @@ final class ScreenSpaceLightCapture {
             commonUniforms(program, w, h, frame.focalPx(), depthA, depthB, normalWeight, occlusionTolerance, lights);
 
             metadata = metadata(frame, lights, depthA, depthB, normalWeight, occlusionTolerance);
-            metadata.addProperty("capture_format_version", 3);
+            metadata.addProperty("capture_format_version", 4);
             metadata.addProperty("effect", "machine_max:screen_space_light");
             metadata.addProperty("depth_encoding", "float32-be-bottom-up");
             metadata.addProperty("fragment_sha256", sha256(fragment));
@@ -183,9 +275,6 @@ final class ScreenSpaceLightCapture {
                     预算/厚度/端点override=0表示使用源码默认值；CaptureTraversal=-1表示32点平均，0/1/2表示硬命中参考。
                     render_wall_ms含分块提交/同步，不是正式GPU帧时间基准。
                     """, StandardCharsets.UTF_8);
-            saved = true;
-        } catch (IOException | RuntimeException e) {
-            MachineMax.LOGGER.error("同帧光照对照截取失败：{}", directory, e);
         } finally {
             if (program != 0) glDeleteProgram(program);
             if (vao != 0) glDeleteVertexArrays(vao);
@@ -193,20 +282,12 @@ final class ScreenSpaceLightCapture {
             if (outputTexture != 0) glDeleteTextures(outputTexture);
             before.restore();
         }
-        if (saved) {
-            boolean restored = before.matches(new PostProcessingGpuState());
-            metadata.addProperty("gl_state_restored", restored);
-            try {
-                Files.writeString(directory.resolve("frame.json"), new GsonBuilder().setPrettyPrinting().create().toJson(metadata), StandardCharsets.UTF_8);
-                if (!restored) throw new IllegalStateException("Capture changed native GL state");
-                MachineMax.LOGGER.info("同帧光照对照已保存，原生GL状态核对通过：{}", directory.toAbsolutePath());
-            } catch (IOException | RuntimeException e) {
-                saved = false;
-                MachineMax.LOGGER.error("光照对照结果收尾失败：{}", directory, e);
-            }
-        }
-        if (saved) notify(MMLanguageRegistry.MESSAGE_LIGHT_CAPTURE_SAVED, directory.toAbsolutePath().toString());
-        else notify(MMLanguageRegistry.MESSAGE_LIGHT_CAPTURE_FAILED);
+        boolean restored = before.matches(new PostProcessingGpuState());
+        metadata.addProperty("gl_state_restored", restored);
+        Files.writeString(directory.resolve("frame.json"), new GsonBuilder().setPrettyPrinting().create().toJson(metadata), StandardCharsets.UTF_8);
+        if (!restored) throw new IllegalStateException("截取后 GL 状态未还原，诊断目录为 " + directory);
+        MachineMax.LOGGER.info("同帧光照对照已保存，原生GL状态核对通过：{}", directory.toAbsolutePath());
+        return directory.toAbsolutePath();
     }
 
     private static void drawTiles(RenderTarget main, RenderTarget depth, int hierarchy, int w, int h) {

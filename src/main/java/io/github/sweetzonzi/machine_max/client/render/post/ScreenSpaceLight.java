@@ -8,13 +8,14 @@ import javax.annotation.Nullable;
 /**
  * 一条待提交光源的可变载体：设置与提交分离，提交时立即复制数值，因此同一个载体可以逐盏复用。
  *
- * <p>字段不逐个公开写入：{@link #setPoint} / {@link #setSpot} 一次写齐必填量并把条目置为
+ * <p>字段不逐个公开写入：{@link #setPoint} / {@link #setSpot} / {@link #setLine} 一次写齐必填量并把条目置为
  * “已配置”。{@link ScreenSpaceLightBuffer#submit} 在所有返回路径清除该状态，所以忘记设置
  * 就提交会被计为非法条目，而不是把上一盏灯的残值再提交一次——零位置、零容差都是合法值，
  * “提交后全部清零”证明不了完整性。</p>
  *
- * <p>单位与口径（设计文档 §4.1）：位置是视空间米制、前方为负 Z；半径是有限影响半径（m），
- * 只决定剔除范围与窗宽、不决定亮度，点到光心距离达到半径时贡献严格为 0；颜色是 <b>sRGB 编码</b>的
+ * <p>所有形状统一以视空间起点和终点保存几何，单位为米、相机前方为负 Z。点光两端重合，锥光起点为光心、
+ * 终点落在轴线上，线光两端是有限线段端点。光源表在提交时将其转换为 GPU 所需的中心与形状向量。
+ * 半径是有限影响半径（m），只决定剔除范围与衰减窗，不决定亮度；颜色是 <b>sRGB 编码</b>的
  * {@code [0,1]} 通道，由光源表在写入槽位时一次性转成线性；强度是光源在 1 m 处的辐照度
  * （归一化单位，数值越大只是在同一距离上更亮），全局倍率由光源表统一乘一次，这里放的只是
  * 内容强度与时间包络的乘积。</p>
@@ -31,12 +32,13 @@ public final class ScreenSpaceLight {
     /**
      * 形状：球光按到光心的距离求辐照度；锥光再乘一个由照射方向与内外半角决定的角度窗。
      *
-     * <p>两种形状都由 {@link ScreenSpaceLightBuffer} 按各自的编码打包上 GPU，着色器只按形状位分支；
+     * <p>三种形状都以起点和终点保存几何，光源表再编码为 GPU 所需的中心与方向。线光按到有限线段最近点的距离求辐照度；
      * 角窗只乘表面项，光晕与星芒是光源自身的成像与散射，不随照射方向变窄（设计文档 §9.2）。</p>
      */
     public enum Shape {
         POINT,
-        SPOT
+        SPOT,
+        LINE
     }
 
     /** 遮挡策略：S2 是 {@link #SOURCE_DEPTH}；{@link #SCREEN_RAY} 是逐盏 S3 的预留模式（提交处返回 UNSUPPORTED） */
@@ -96,7 +98,9 @@ public final class ScreenSpaceLight {
 
     private boolean configured;
 
-    private final Vector3f positionView = new Vector3f();
+    /** 各形状统一保存视空间起点和终点；点光两端重合。 */
+    private final Vector3f startView = new Vector3f();
+    private final Vector3f endView = new Vector3f();
     private float radius;
     private final Vector3f color = new Vector3f();
     private float intensity;
@@ -106,7 +110,6 @@ public final class ScreenSpaceLight {
     private float glareMultiplier = 1f;
 
     private Shape shape = Shape.POINT;
-    private final Vector3f directionView = new Vector3f();
     private float cosInner = 1f;
     private float cosOuter = -1f;
 
@@ -114,9 +117,9 @@ public final class ScreenSpaceLight {
     private float sourceDepthTolerance;
 
     /**
-     * 一次写齐一条球光。
+     * 一次写齐一条球光，并将同一位置保存为起点和终点。
      *
-     * @param positionView          视空间光心（米，前方为负 Z），按下标读到的是本次调用的数值
+     * @param positionView          视空间光心（米，前方为负 Z）， setter 将其复制到两个几何端点
      * @param radius                有限影响半径（m），须大于 0；只决定剔除与窗宽
      * @param color                 非负 RGB，sRGB 编码、通道归一化到 {@code [0,1]}
      * @param intensity             非负辐照度（1 m 处），不含全局倍率
@@ -125,7 +128,8 @@ public final class ScreenSpaceLight {
      */
     public void setPoint(Vector3f positionView, float radius, Vector3f color, float intensity,
                          OcclusionMode occlusionMode, float sourceDepthTolerance) {
-        this.positionView.set(positionView);
+        this.startView.set(positionView);
+        this.endView.set(positionView);
         this.radius = radius;
         this.color.set(color);
         this.intensity = intensity;
@@ -134,7 +138,6 @@ public final class ScreenSpaceLight {
         this.glowMultiplier = 1f;
         this.glareMultiplier = 1f;                  // 载体复位值：来源不调 setGlare 时按 1 画
         this.shape = Shape.POINT;
-        this.directionView.set(0f, 0f, -1f);
         this.cosInner = 1f;
         this.cosOuter = -1f;
         this.occlusionMode = occlusionMode;
@@ -143,33 +146,68 @@ public final class ScreenSpaceLight {
     }
 
     /**
-     * 一次写齐一条锥光。
+     * 一次写齐一条锥光，并以起点与终点表达轴线。
      *
-     * @param positionView          视空间光心（米，前方为负 Z）
-     * @param radius                有限影响半径（m），须大于 0；锥光被同半径球截断
-     * @param color                 非负 RGB，sRGB 编码、通道归一化到 {@code [0,1]}
-     * @param intensity             非负辐照度（1 m 处），不含全局倍率
-     * @param directionView         视空间照射方向，单位向量，从灯指向照射方向
-     * @param cosInner              内半角的余弦，须满足 {@code cosInner >= cosOuter}
-     * @param cosOuter              外半角的余弦
+     * <p>几何端点只定义锥轴，不参与衰减范围。影响半径独立控制球形截断，允许轴长与照明范围不同。</p>
+     *
+     * @param startView             视空间光心（米，前方为负 Z）
+     * @param endView               视空间轴线终点，须与起点不同；差值定义锥光方向，不定义影响半径
+     * @param radius                有限影响半径（米），锥光被以起点为球心的球截断
+     * @param color                 sRGB 颜色，通道归一化到 {@code [0,1]}
+     * @param intensity             非负辐照度（1 米处），不含全局倍率
+     * @param cosInner              内半角余弦，须满足 {@code cosInner >= cosOuter}
+     * @param cosOuter              外半角余弦
      * @param occlusionMode         遮挡策略
-     * @param sourceDepthTolerance  S2 的绝对容差（m），允许 0
+     * @param sourceDepthTolerance  S2 绝对容差（米），允许 0
      */
-    public void setSpot(Vector3f positionView, float radius, Vector3f color, float intensity,
-                        Vector3f directionView, float cosInner, float cosOuter,
-                        OcclusionMode occlusionMode, float sourceDepthTolerance) {
-        this.positionView.set(positionView);
+    public void setSpot(Vector3f startView, Vector3f endView, float radius, Vector3f color, float intensity,
+                        float cosInner, float cosOuter, OcclusionMode occlusionMode,
+                        float sourceDepthTolerance) {
+        this.startView.set(startView);
+        this.endView.set(endView);
         this.radius = radius;
         this.color.set(color);
         this.intensity = intensity;
         this.nearRadius = DEFAULT_NEAR_RADIUS_M;
-        this.baseIntensity = 0f;                    // 缺省不发散空气散射：来源要显式 setGlow
+        this.baseIntensity = 0f;
         this.glowMultiplier = 1f;
-        this.glareMultiplier = 1f;                  // 载体复位值：来源不调 setGlare 时按 1 画
+        this.glareMultiplier = 1f;
         this.shape = Shape.SPOT;
-        this.directionView.set(directionView);
         this.cosInner = cosInner;
         this.cosOuter = cosOuter;
+        this.occlusionMode = occlusionMode;
+        this.sourceDepthTolerance = sourceDepthTolerance;
+        this.configured = true;
+    }
+
+    /**
+     * 渲染线程写入本帧的有限线光。来源按 {@link LightFrameContext#partialTick()} 分别插值两个世界端点，
+     * 减去本帧相机位置并转到视空间后调用。这里只复制当前帧的值，不保留端点历史。
+     *
+     * <p>两端重合时按中点求表面照明。线光没有点状光晕或星芒，额外设置非零值会被光源表拒绝。</p>
+     *
+     * @param startView            视空间起点（米，前方为负 Z）
+     * @param endView              视空间终点（米），可独立于起点更新
+     * @param radius               从线段向外量取的影响半径（米），零半径不占槽
+     * @param color                sRGB 颜色，通道归一化到 {@code [0,1]}
+     * @param intensity            距离线段 1 米处的非负辐照度，不含全局倍率
+     * @param occlusionMode        遮挡策略，表面项的 S3 以最近点为光源端
+     * @param sourceDepthTolerance S2 绝对容差（米），无星芒时可填零
+     */
+    public void setLine(Vector3f startView, Vector3f endView, float radius, Vector3f color, float intensity,
+                        OcclusionMode occlusionMode, float sourceDepthTolerance) {
+        this.startView.set(startView);
+        this.endView.set(endView);
+        this.radius = radius;
+        this.color.set(color);
+        this.intensity = intensity;
+        this.nearRadius = DEFAULT_NEAR_RADIUS_M;
+        this.baseIntensity = 0f;
+        this.glowMultiplier = 0f;
+        this.glareMultiplier = 0f;
+        this.shape = Shape.LINE;
+        this.cosInner = 1f;
+        this.cosOuter = -1f;
         this.occlusionMode = occlusionMode;
         this.sourceDepthTolerance = sourceDepthTolerance;
         this.configured = true;
@@ -186,7 +224,7 @@ public final class ScreenSpaceLight {
         this.priority = priority;
     }
 
-    /** @return 本载体是否已由 {@code setPoint}/{@code setSpot} 写齐 */
+    /** @return 本载体是否已由 {@code setPoint}/{@code setSpot}/{@code setLine} 写齐 */
     public boolean isConfigured() {
         return configured;
     }
@@ -202,9 +240,22 @@ public final class ScreenSpaceLight {
         return priority;
     }
 
-    /** @return 视空间光心（自有实例，只读借用） */
-    public Vector3f positionView() {
-        return positionView;
+    /**
+     * 获取几何起点。点光与锥光的起点是光心，线光的起点是线段端点。
+     *
+     * @return 视空间米制起点，自有可变实例，只读借用；提交会立即复制其值
+     */
+    public Vector3f startView() {
+        return startView;
+    }
+
+    /**
+     * 获取几何终点。点光的终点与起点重合，锥光终点位于照射轴上，线光终点是线段另一端。
+     *
+     * @return 视空间米制终点，自有可变实例，只读借用；提交会立即复制其值
+     */
+    public Vector3f endView() {
+        return endView;
     }
 
     /** @return 有限影响半径（m） */
@@ -226,7 +277,7 @@ public final class ScreenSpaceLight {
      * 设置近场半径（m）：光源自身的球半径。
      *
      * <p>球内按平台值取光——距离小于它的像素拿到的是 {@code I / r²}，而不是随距离继续升高的
-     * {@code I / d²}。可选：由 {@link #setPoint}/{@link #setSpot} 复位为
+     * {@code I / d²}。可选：由 {@link #setPoint}/{@link #setSpot}/{@link #setLine} 复位为
      * {@link #DEFAULT_NEAR_RADIUS_M}，来源需要别的值时才在写齐之后再调一次。允许 0
      * （退化为无平台的 {@code 1/d²}），非有限值或负值会被光源表按非法提交拒绝。</p>
      *
@@ -244,7 +295,7 @@ public final class ScreenSpaceLight {
     /**
      * 写光晕参数：基础强度与逐来源倍率（设计文档 §3.6）。
      *
-     * <p>可选，且必须在 {@link #setPoint}/{@link #setSpot} 之后调用：两者会把光晕复位成"不发光晕"，
+     * <p>仅点光和锥光可用，线光不允许非零值。在 {@link #setPoint}/{@link #setSpot} 之后调用，二者会把光晕复位成"不发光晕"，
      * 载体逐盏复用，不复位就会把上一盏灯的倍率带过来。不调用即该光源没有光晕。</p>
      *
      * <p>基础强度取<b>内容强度</b>，不含时间包络、不含类别倍率与全局倍率：包络会让半径随闪烁抖动，
@@ -274,7 +325,7 @@ public final class ScreenSpaceLight {
     /**
      * 写星芒（单轴镜头拉丝）的逐来源倍率（设计文档 §3.7）。
      *
-     * <p>可选，且必须在 {@link #setPoint}/{@link #setSpot} 之后调用：两者会把它复位成 1，
+     * <p>仅点光和锥光可用，线光不允许非零值。在 {@link #setPoint}/{@link #setSpot} 之后调用，二者会把倍率复位成 1，
      * 载体逐盏复用，不复位就会把上一盏灯的倍率带过来。不调用即按 1 处理；三个内置来源都在提交前
      * 显式写这个值，所以实际生效的是各来源的字段（枪口火光缺省 0，曳光与爆炸火光缺省 1）。</p>
      *
@@ -297,11 +348,6 @@ public final class ScreenSpaceLight {
     /** @return 形状 */
     public Shape shape() {
         return shape;
-    }
-
-    /** @return 视空间照射方向（自有实例，只读借用）；球光下无意义 */
-    public Vector3f directionView() {
-        return directionView;
     }
 
     /** @return 内半角余弦 */
