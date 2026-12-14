@@ -44,12 +44,12 @@ All part and subsystem definitions are data-driven via JSON configuration files,
 |------|-----------|
 | Quickly build a vehicle | [Creative Mode Vehicle Building](docs/wiki/1-%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B/1.3-%E5%88%9B%E9%80%A0%E6%A8%A1%E5%BC%8F%E9%80%A0%E8%BD%A6.md) |
 | Start in survival mode | [Survival Mode Getting Started](docs/wiki/1-%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B/1.4-%E7%94%9F%E5%AD%98%E6%A8%A1%E5%BC%8F%E8%B5%B7%E6%AD%A5.md) |
-| All tools and items | [Core Items Overview](docs/wiki/1-%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B/1.5-%E6%A0%B8%E5%BF%83%E7%89%A9%E5%93%81%E4%B8%80%E8%A7%88.md) |
-| Official vehicles | [Official Content Pack Vehicles](docs/wiki/1-%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B/1.6-%E5%AE%98%E6%96%B9%E5%86%85%E5%AE%B9%E5%8C%85%E8%BD%BD%E5%85%B7%E4%B8%80%E8%A7%88.md) |
-| Vehicle architecture | [Vehicle Concepts & Hierarchy](docs/wiki/2-%E8%BD%BD%E5%85%B7%E7%B3%BB%E7%BB%9F%E5%AE%8C%E5%85%A8%E6%8C%87%E5%8D%97/2.1-%E8%BD%BD%E5%85%B7%E6%A6%82%E5%BF%B5%E4%B8%8E%E5%B1%82%E7%BA%A7.md) |
-| Subsystem reference | [Subsystem Overview](docs/wiki/3-%E5%AD%90%E7%B3%BB%E7%BB%9F%E8%AF%A6%E8%A7%A3/3.1-%E5%AD%90%E7%B3%BB%E7%BB%9F%E6%A6%82%E8%BF%B0.md) |
-| Physics & combat | [Friction & Grip](docs/wiki/4-%E7%89%A9%E7%90%86%E4%B8%8E%E6%88%98%E6%96%97%E6%9C%BA%E5%88%B6/4.1-%E6%91%A9%E6%93%A6%E4%B8%8E%E6%8A%93%E5%9C%B0%E5%8A%9B.md) |
-| Create your own content pack | [Content Pack Tutorial](docs/wiki/5-%E5%86%85%E5%AE%B9%E5%8C%85%E5%88%B6%E4%BD%9C%E6%95%99%E7%A8%8B/5.1-%E5%86%85%E5%AE%B9%E5%8C%85%E6%80%BB%E8%A7%88.md) |
+| All tools and items | [Core Items Overview](docs/wiki/2-%E7%8E%A9%E6%B3%95%E4%B8%8E%E7%89%A9%E5%93%81/2.1-%E6%A0%B8%E5%BF%83%E7%89%A9%E5%93%81%E4%B8%80%E8%A7%88.md) |
+| Official vehicles | [Official Content Pack Vehicles](docs/wiki/1-%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B/1.5-%E5%AE%98%E6%96%B9%E5%86%85%E5%AE%B9%E5%8C%85%E8%BD%BD%E5%85%B7%E4%B8%80%E8%A7%88.md) |
+| Vehicle architecture | [Vehicle Concepts & Hierarchy](docs/wiki/3-%E8%BD%BD%E5%85%B7%E7%B3%BB%E7%BB%9F%E5%AE%8C%E5%85%A8%E6%8C%87%E5%8D%97/3.1-%E8%BD%BD%E5%85%B7%E6%A6%82%E5%BF%B5%E4%B8%8E%E5%B1%82%E7%BA%A7.md) |
+| Subsystem reference | [Subsystem Overview](docs/wiki/4-%E5%AD%90%E7%B3%BB%E7%BB%9F%E8%AF%A6%E8%A7%A3/4.1-%E5%AD%90%E7%B3%BB%E7%BB%9F%E6%A6%82%E8%BF%B0.md) |
+| Physics & combat | [Friction & Grip](docs/wiki/5-%E7%89%A9%E7%90%86%E4%B8%8E%E6%88%98%E6%96%97%E6%9C%BA%E5%88%B6/5.1-%E6%91%A9%E6%93%A6%E4%B8%8E%E6%8A%93%E5%9C%B0%E5%8A%9B.md) |
+| Create your own content pack | [Content Pack Tutorial](docs/wiki/6-%E5%86%85%E5%AE%B9%E5%8C%85%E5%88%B6%E4%BD%9C%E6%95%99%E7%A8%8B/6.1-%E5%86%85%E5%AE%B9%E5%8C%85%E6%80%BB%E8%A7%88.md) |
 
 ---
 

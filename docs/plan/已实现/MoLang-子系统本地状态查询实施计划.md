@@ -145,7 +145,7 @@ public final boolean hasPresentationValue(String name) {
 | 状态位读数 | 六个类型的 `readPresentationValue` 覆写、`WarheadSubsystem#fuseRemainingTicks`、`LauncherSubsystem#isFireReady` | `clutch`／`coupled`／`occupied`／`ready`／`armed` 都是 0 或 1 的同步值；`fuse` 在 `onTick` 里按游戏时间采样成 volatile 字段；`ammo`／`regen_progress` 只取同步值与本端型号参数，不读预测出来的运行态 |
 | 离合器频道同向 | `GearboxSubsystem#onTick`、`Machine-Max_Civilian` 的 `santana_hull.json` 与 `santana.animation.json` | `clutch_outputs` 与读数同向：接合发 `1`、分离发 `0`。桑塔纳的频道名是 `clutch_engaged`，踏板动画取 `1 - 读数`，视觉与接合量口径一致 |
 | 内容检查 | `content-check.gradle` 第 19 条 | 核实例名、类型、字段与引号；词表与外层校验说话方式见该节注释 |
-| 文档 | Wiki `5-内容包制作教程/5.10-Molang表达式.md` | 记录两个绑定的签名、字段表、`has` 与 `??` 的区别、单引号实参限制，并按新写法改写了方向盘案例 |
+| 文档 | Wiki `6-内容包制作教程/6.10-Molang表达式.md` | 记录两个绑定的签名、字段表、`has` 与 `??` 的区别、单引号实参限制，并按新写法改写了方向盘案例 |
 
 读数口径：`steering` 与 `throttle` 只在有驾驶输入且控制器有效时取实际控制量，否则归零；`brake` 取平滑后的行车制动量，离座后按车控已有行为衰减，控制器失效时归零。样本在首个物理步之前为空（`has` 为 `0`）；此后停在业务零上仍然是有效读数。
 
