@@ -4,6 +4,7 @@
   "title": "Track Drive Subsystem Static Attributes",
   "description": "Static attributes of the track drive: torque, brake and speed limits.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string"
     },

@@ -4,6 +4,7 @@
   "title": "自动装弹机子系统静态属性",
   "description": "自动装弹机的静态属性：可选的人工准备段、机械装填段的基准秒数、并发产能与两段各自的音效。库存与再生属于弹药架型号（regen_ammo_rack_static_attr.schema.json）；供弹与装填人员的发现频道是逐实例字段，见 dynamic/ammo_loader_dynamic_attr.schema.json。",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": { "type": "string", "description": "JSON Schema 引用路径，用于编辑器的智能提示和校验", "default": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json" },
     "type": { "type": "string", "const": "machine_max:ammo_loader", "description": "子系统类型，必须为 'machine_max:ammo_loader'。" },
     "basic_durability": { "type": "number", "exclusiveMinimum": 0, "default": 20.0, "description": "子系统耐久上限。归零只停工，不动弹药架库存、不触发殉爆；修复到上限的 30% 才恢复装填。" },

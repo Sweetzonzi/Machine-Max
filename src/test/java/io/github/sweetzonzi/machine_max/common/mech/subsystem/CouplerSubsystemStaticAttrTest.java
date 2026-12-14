@@ -20,7 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CouplerSubsystemStaticAttrTest {
 
     private static final BasicSubsystemStaticAttr.BasicAttr BASIC =
-            new BasicSubsystemStaticAttr.BasicAttr(20f, true, false, false);
+            new BasicSubsystemStaticAttr.BasicAttr(20f, true, false, false,
+                    BasicSubsystemStaticAttr.BasicParticleAttr.DEFAULT);
 
     private static CouplerSubsystemStaticAttr attr(float capture, float lock, float force,
                                                    float angle, float speed, float rearm) {

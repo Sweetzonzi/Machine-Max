@@ -2825,9 +2825,9 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     @Override
     @Nullable
     public Transform getLocatorTransform(@NotNull UUID instanceId, @NotNull String locatorName) {
-        // 仅响应自己的 locator
-        if (!locatorName.equals(attr.locator)) return null;
-        return getMuzzleWorldTransform();
+        // 自己的 locator 给炮口位姿，其余交给基类（保留名 hitbox_center 交出命中箱中心）
+        if (locatorName.equals(attr.locator)) return getMuzzleWorldTransform();
+        return super.getLocatorTransform(instanceId, locatorName);
     }
 
     @Override
@@ -2991,5 +2991,4 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         return result;
     }
 }
-
 

@@ -4,6 +4,7 @@
   "title": "Seat Subsystem Static Attributes",
   "description": "Static attributes of the seat, including passenger display, damage blocking, view settings, etc.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema reference path, used for editor intelligent suggestions and validation",

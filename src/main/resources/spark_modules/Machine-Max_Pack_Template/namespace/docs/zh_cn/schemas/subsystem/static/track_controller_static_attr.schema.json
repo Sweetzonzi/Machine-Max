@@ -4,6 +4,7 @@
   "title": "履带控制器子系统静态属性",
   "description": "履带控制器的静态属性：横摆角速度上限、转向几何与输入偏好。",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string"
     },

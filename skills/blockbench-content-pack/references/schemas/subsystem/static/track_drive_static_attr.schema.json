@@ -4,6 +4,7 @@
   "title": "履带驱动子系统静态属性",
   "description": "履带驱动的静态属性：扭矩、制动与转速上限。",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string"
     },

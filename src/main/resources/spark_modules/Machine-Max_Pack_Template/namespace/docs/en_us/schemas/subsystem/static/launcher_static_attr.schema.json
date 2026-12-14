@@ -4,6 +4,7 @@
   "title": "Launcher Subsystem Static Attributes",
   "description": "Static attributes of the launcher subsystem, containing configuration for barrel, breech, and capacitor modules.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema reference path, used for editor intelligent suggestions and validation",

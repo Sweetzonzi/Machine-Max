@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/static/particles.json",
+  "title": "Subsystem Particles",
+  "description": "Particle behaviour shared by every subsystem type, written as a top-level particles object in the model JSON. This declares what to spawn; how long it lasts comes from the effect's own emission window (closing spawn_rate on variable.emitter_age — the first-party burning smoke emits for 300 s), and the model config has no duration field. The effect's emitter_lifetime_once.active_time only recycles the emitter, dropping every particle still in the world, so it must be later than the emission window plus the longest particle lifetime.",
+  "properties": {
+    "on_destroyed": {
+      "type": "array",
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "../../base/resource_location.schema.json"
+      },
+      "default": [],
+      "description": "Effects spawned continuously at the hit box centre once the subsystem is destroyed, up to 4 entries; an empty array spawns nothing. Emitting stops immediately when the subsystem recovers (30% durability) or detaches with its host, and particles already in the world fade out on their own lifetime."
+    }
+  },
+  "additionalProperties": false
+}

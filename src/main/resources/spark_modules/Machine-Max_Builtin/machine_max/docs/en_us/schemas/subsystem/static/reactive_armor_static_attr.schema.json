@@ -4,6 +4,7 @@
   "title": "Reactive Add-on Armor Static Attributes",
   "description": "A reactive armor brick: it is spent the moment a strong enough hit lands on it, and is never worn down by damage. basic_durability is a liveness flag here rather than toughness; whether the brick detonates depends only on how trigger_penetration compares with the incoming penetration.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema reference path, used for editor intelligent suggestions and validation",

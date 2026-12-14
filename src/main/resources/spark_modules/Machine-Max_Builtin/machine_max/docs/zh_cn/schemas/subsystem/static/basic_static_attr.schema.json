@@ -4,6 +4,7 @@
   "title": "基础子系统静态属性",
   "description": "无实际功能的基础子系统，可被实例化，作为无功能但可向载具传导伤害的子系统，例如载具的可破坏弱点。",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema引用路径，用于编辑器智能提示和验证",

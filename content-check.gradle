@@ -17,6 +17,8 @@
 //     游戏里只是打中装甲不出火花，既不报错也不刷日志（客户端解析不到定义时静默跳过）。
 //  4. 粒子定义之间的子效果引用可达。粒子 JSON 的 events 里用 particle_effect 生成另一个
 //     效果时，效果 id 拼错只会让子效果不出现（如只剩火花、没有闪光与烟尘），同样没有日志。
+//  4b. 子系统型号的被毁粒子可达。型号顶层 particles.on_destroyed 的 id 拼错时，被摧毁的引擎
+//     冒不出烟——客户端解析不到定义就静默跳过，既不报错也不刷日志。
 //  5. 座位控制组预设可达。座位安装块的 control_group_preset 指向 control_groups/<名>.json，
 //     拼错一个字母时 SeatSubsystem 构造器打一条 WARN 就按空控制组继续——座位仍在，乘员按
 //     什么键都没有反应，面板里也列不出任何组。
@@ -347,6 +349,29 @@ walkProjectileParticles = { Object node, Closure onProjectileParticle ->
     }
 }
 
+// 收集子系统型号声明的被毁粒子：型号 JSON 顶层的 particles.on_destroyed 是一串粒子 id，
+// 只由 BasicParticleAttr 读取。键名固定，因此不必先认外层是哪个子系统类型；材质那边的
+// visual.particles 是「用途 → 粒子 id」的字符串表，没有 on_destroyed 键，不会被这里命中。
+def walkSubsystemParticles
+walkSubsystemParticles = { Object node, Closure onSubsystemParticle ->
+    if (node instanceof Map) {
+        def particles = node.get('particles')
+        if (particles instanceof Map) {
+            def onDestroyed = particles.get('on_destroyed')
+            if (onDestroyed instanceof List) {
+                onDestroyed.each { Object particle ->
+                    if (particle != null) {
+                        onSubsystemParticle('on_destroyed', particle.toString())
+                    }
+                }
+            }
+        }
+        node.values().each { walkSubsystemParticles(it, onSubsystemParticle) }
+    } else if (node instanceof List) {
+        node.each { walkSubsystemParticles(it, onSubsystemParticle) }
+    }
+}
+
 // 收集座位安装块的控制组预设引用：control_group_preset 由 SeatSubsystemAttr 的 codec 声明，
 // 是唯一读取该字段的地方，所以按字段名扫即可、不必先认 type。键名取外层映射的键（即子系统
 // 名，如 subsystem.machine_max.commander_seat），报错时直接指得到 JSON 里的那一行。
@@ -628,6 +653,7 @@ tasks.register('checkContent') {
         int childParticleCount = 0
         int particleColorCount = 0
         int projectileParticleCount = 0
+        int subsystemParticleCount = 0
         int presetReferenceCount = 0
         int soundReferenceCount = 0
         // 贴图 / 模型按「第一方包自己的命名空间」校验：内容包里出现的 <命名空间>:<路径>.png|.geo
@@ -706,6 +732,16 @@ tasks.register('checkContent') {
                                 ' 找不到粒子定义（particles/<名>.particle.json）'
                         details.append('    缺粒子  ').append(label).append(' → ')
                                 .append('visual.').append(field).append(' = ').append(value).append('\n')
+                    }
+                }
+                // 4d. 子系统型号的被毁粒子（particles.on_destroyed）
+                walkSubsystemParticles(data) { String field, String value ->
+                    subsystemParticleCount++
+                    if (!particleIds.contains(value)) {
+                        problems << label + '：particles.' + field + ' ' + value +
+                                ' 找不到粒子定义（particles/<名>.particle.json）'
+                        details.append('    缺粒子  ').append(label).append(' → ')
+                                .append('particles.').append(field).append(' = ').append(value).append('\n')
                     }
                 }
                 // 5. 座位控制组预设（座位安装块的 control_group_preset）
@@ -2830,6 +2866,7 @@ tasks.register('checkContent') {
                 particleReferenceCount + ' 处材质粒子引用，' + childParticleCount + ' 处子效果引用，' +
                 particleColorCount + ' 个粒子颜色字面量，' +
                 projectileParticleCount + ' 处弹种粒子引用，' +
+                subsystemParticleCount + ' 处子系统被毁粒子引用，' +
                 soundReferenceCount + ' 处音效事件引用（' + soundEvents.size() + ' 个已注册事件），' +
                 presetReferenceCount + ' 处座位控制组引用（' + controlGroupPresets.size() + ' 份预设），' +
                 priorityKeyCount + ' 条越级量键，' + nameKeyCount + ' 个名字键（' +

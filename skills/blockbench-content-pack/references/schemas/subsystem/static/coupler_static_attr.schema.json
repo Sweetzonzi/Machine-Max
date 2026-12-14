@@ -4,6 +4,7 @@
   "title": "锁扣静态属性",
   "description": "距离单位为米，力单位为牛顿，冲量单位为牛·秒，角度单位为度，速度单位为米/秒。重武装距离 = max(capture_distance, rearm_distance_multiplier × lock_distance)。",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema 引用路径。",

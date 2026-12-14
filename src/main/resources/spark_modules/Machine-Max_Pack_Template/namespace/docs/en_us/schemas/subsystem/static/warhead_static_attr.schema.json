@@ -4,6 +4,7 @@
   "title": "Part Warhead Static Attributes",
   "description": "A part-integrated impact warhead: when a bound fuze face takes an effective impact, or a declared manual detonation channel delivers a signal, one detonation is latched and one world effect is executed at the detonation point, after which the part self-destructs. fuze and charge are two critical modules - a broken fuze is a dud (the charge is intact but nothing can trigger it), a broken charge is inert (the fuze is intact but there is nothing to detonate). The impact faces are declared per hit box by its module field; only hit boxes whose module is fuze can trigger. A trigger only latches; the actual detonation time is set by fuze.delay. While the countdown runs, a destroyed fuze detonates immediately and a destroyed charge cooks off. During the countdown the client schedules a warning beep from sounds.countdown_beep, and its cadence quickens as the remaining time shrinks.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema reference path, used for editor intelligent suggestions and validation",

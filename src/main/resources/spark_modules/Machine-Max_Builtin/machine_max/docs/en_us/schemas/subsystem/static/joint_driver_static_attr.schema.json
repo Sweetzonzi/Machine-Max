@@ -23,6 +23,7 @@
     }
   },
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema reference path.",

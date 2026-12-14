@@ -1,13 +1,13 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-13",
+  "bundled_on": "2026-12-14",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "99943e050ba8fcf2c06bf85cbe1165affe192be4",
+    "revision": "14d5a75c7d46b6720cfe46e592c96a41a0c22ee8",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
-    "file_count": 89,
+    "file_count": 90,
     "files": [
       {
         "path": "references/schemas/base/axis.schema.json",
@@ -311,118 +311,123 @@
       },
       {
         "path": "references/schemas/subsystem/static/ammo_loader_static_attr.schema.json",
-        "bytes": 5804,
-        "sha256": "c52bad6fe919256863a664e7dd54977cf36803d6dba7a6572be668edb8442a6a"
+        "bytes": 5858,
+        "sha256": "b6bc0c40522371363658304687aaf62d4758286ffc8a0499a9949ab4cf9aa39c"
       },
       {
         "path": "references/schemas/subsystem/static/ammo_rack_static_attr.schema.json",
-        "bytes": 2191,
-        "sha256": "79b0aab7c0b70d67def7584bcc636a08f6922c556e6adddcccd262945d4fc7e2"
+        "bytes": 2245,
+        "sha256": "4cf428656d6a9873cc69541940e2728ea27697f8f9ea7027efbdb0a7ac60c923"
       },
       {
         "path": "references/schemas/subsystem/static/basic_ai_static_attr.schema.json",
-        "bytes": 22440,
-        "sha256": "768d727bc8bc2ee2bb9ee8b6e8959a952ad5814899e933b4fe30269e268a8783"
+        "bytes": 22494,
+        "sha256": "e93c0853320fdbd7814e44f0c780e9a170b45237107ebbbe39891854e4c0dbe7"
       },
       {
         "path": "references/schemas/subsystem/static/basic_static_attr.schema.json",
-        "bytes": 3273,
-        "sha256": "ff02ccda316d6022f5a945b74a11b0b72996a3f051396336c9e45a76af0e76df"
+        "bytes": 3327,
+        "sha256": "1dcbea729b34dca5db7296e309448908f86cb2e580aca7673cf4e8a1711cde44"
       },
       {
         "path": "references/schemas/subsystem/static/camera_static_attr.schema.json",
-        "bytes": 4934,
-        "sha256": "2580efb7d54554da55de3ea8ce6272293700bf8f7e0fedbb4a859f784fe5e18e"
+        "bytes": 4988,
+        "sha256": "3b99d9a31e2ac307a6a1868901264fd9798870a0e105969d577b7d861da35531"
       },
       {
         "path": "references/schemas/subsystem/static/car_controller_static_attr.schema.json",
-        "bytes": 9118,
-        "sha256": "aad346a511f098aeb388b22d8b3abbee4bd4816783944a068bc0287fa8cd36c3"
+        "bytes": 9172,
+        "sha256": "098d0a97134aa406840aa6e53c89b18d52062dc1909ad2634d1ecfcce87e5bf3"
       },
       {
         "path": "references/schemas/subsystem/static/coupler_static_attr.schema.json",
-        "bytes": 4125,
-        "sha256": "319bebd3f5593a5525fc54c4c1fab9b0f91af0eb950186e0f96139b357100f2d"
+        "bytes": 4179,
+        "sha256": "dd389d0c1800a0dd3fb18eb1f3f0934714f8cf1a7ce20d2d4d4fa875f8be36e2"
       },
       {
         "path": "references/schemas/subsystem/static/engine_static_attr.schema.json",
-        "bytes": 7035,
-        "sha256": "da8633a0b155a6998a6507e2cd24cd84646e2c2ecdd16aa268eb7e40652df8fe"
+        "bytes": 7089,
+        "sha256": "ccdf2492e737e20f8461fe3f007d15802cb3797f4c152c32e47ffd9a96c50c71"
       },
       {
         "path": "references/schemas/subsystem/static/gearbox_static_attr.schema.json",
-        "bytes": 6132,
-        "sha256": "cd327ca36a120e467c619bd638ccbcdf58c40b93ab17c885ab48d533ea8c72fb"
+        "bytes": 6186,
+        "sha256": "6f7efa0570855be8f33d00ad71e1d10a51a5fbd2cd56983da18679283cbb50e0"
       },
       {
         "path": "references/schemas/subsystem/static/item_storage_static_attr.schema.json",
-        "bytes": 3361,
-        "sha256": "86737fe7002990778ef0a56ef317e5564bdfc4eae1f820dc80ebbb87083803ec"
+        "bytes": 3415,
+        "sha256": "edf112510442777d3807b2161235c3e61e05f0f351469d267454d3b294b235bb"
       },
       {
         "path": "references/schemas/subsystem/static/joint_driver_static_attr.schema.json",
-        "bytes": 3020,
-        "sha256": "0e310a085fa2105483c79509a16c2fa2d3f1b1b16363a9b148b17610c198eabe"
+        "bytes": 3074,
+        "sha256": "8be3b17d94451e7f90bd3188fdbdfa1d566b325ea09665ed824137d626ca8afc"
       },
       {
         "path": "references/schemas/subsystem/static/launcher_static_attr.schema.json",
-        "bytes": 14197,
-        "sha256": "0273320facbdd2604add3bff898a8b29f0a52dc8f617764c575e4391c4c234f1"
+        "bytes": 14251,
+        "sha256": "eb8c8da0f133f2a9780a47a661b477a6ae7850330c708c6e1c4c528428d37906"
       },
       {
         "path": "references/schemas/subsystem/static/light_static_attr.schema.json",
-        "bytes": 5143,
-        "sha256": "4ac74f56a3ce38f581d7a20c53e69ff0da90b325cc8c623d3bdbc391c346c5a7"
+        "bytes": 5197,
+        "sha256": "900385aa1ad693be5e61be3cca116b02da864b93934483a849dd7de972153592"
       },
       {
         "path": "references/schemas/subsystem/static/motor_static_attr.schema.json",
-        "bytes": 5753,
-        "sha256": "fd71b74a464d1a02324a38deaae791d912a7c2e9099e05715860dd1416991129"
+        "bytes": 5807,
+        "sha256": "0f720a848e08e5607279562ef705c64b5c05c5326c60e28e9bdc0c90d17a0874"
       },
       {
         "path": "references/schemas/subsystem/static/motorbike_controller_static_attr.schema.json",
-        "bytes": 6140,
-        "sha256": "ec81e3802a1ab6a834decd55087b4b4b3d17578cb351c86b95db84257750e0d0"
+        "bytes": 6194,
+        "sha256": "84351f172b7a0e892450ed854a122c681c5893f00f1ae4dc10379558c96a5882"
+      },
+      {
+        "path": "references/schemas/subsystem/static/particles.schema.json",
+        "bytes": 1210,
+        "sha256": "4b34915ebdc765347ee600e0a22df371e0ebd3c2e2d85f6438fb46c137ca44c6"
       },
       {
         "path": "references/schemas/subsystem/static/reactive_armor_static_attr.schema.json",
-        "bytes": 4119,
-        "sha256": "c7538dcb2d3533731bdcab439c20c816e4b9416bd7530a29d7e7ae31c1291865"
+        "bytes": 4173,
+        "sha256": "e7633e667cf688ac88206b896efc579a00f5e69173492d63c8189de362f7fbd2"
       },
       {
         "path": "references/schemas/subsystem/static/regen_ammo_rack_static_attr.schema.json",
-        "bytes": 3674,
-        "sha256": "f15b9179253d7e63d3f984d7a7a0a3910ac3871218b3f9c7fca74107b5ba3ce7"
+        "bytes": 3728,
+        "sha256": "dfa140f6aa12a2a897282a3ff604d587a0ceb3c8f5672f844045e385654bffe3"
       },
       {
         "path": "references/schemas/subsystem/static/seat_static_attr.schema.json",
-        "bytes": 5393,
-        "sha256": "9f9caf99bfcf493cec1d3ee165d4f7d2cd0cd50e61df1053543555c4069293a4"
+        "bytes": 5447,
+        "sha256": "67511e68a71946e5998c763ea36c7eca839412cfbeebba44c3c615af9b2f22ce"
       },
       {
         "path": "references/schemas/subsystem/static/sight_static_attr.schema.json",
-        "bytes": 4014,
-        "sha256": "ba3b8bf52998175174b4529ee18cfa0a5a6aa7dbf7241ab1851cea4434aefa3e"
+        "bytes": 4068,
+        "sha256": "242ceaf16f65f681a6719775e18f1b0157e250f89401b0b7233aab4ea797f49f"
       },
       {
         "path": "references/schemas/subsystem/static/track_controller_static_attr.schema.json",
-        "bytes": 4121,
-        "sha256": "6081e797f0dcfe77c9fdf9a71e9a4b0b7e61d3382ae055ab3c6ccd18462bef56"
+        "bytes": 4175,
+        "sha256": "3a98364b649c17b06b510a10936d6a4201eaab119b0591d790765cafa8335837"
       },
       {
         "path": "references/schemas/subsystem/static/track_drive_static_attr.schema.json",
-        "bytes": 2361,
-        "sha256": "039d3fd385c53a3374f5688fefc7809cdc789b0e1a3f04b68006a5ab29916535"
+        "bytes": 2415,
+        "sha256": "b643cfba758298b87952454fa593c9c13619e2eabe91a01c30ba3de0cd671ea9"
       },
       {
         "path": "references/schemas/subsystem/static/transmission_static_attr.schema.json",
-        "bytes": 4070,
-        "sha256": "a75562430d3ac9a08187d52ea5fd46261db4ab71e2dc6879ac5fddf087c74876"
+        "bytes": 4124,
+        "sha256": "070fd3ad18dbe6dd31f825bf7215f99999332e19084a9ee83024493e0425b9e2"
       },
       {
         "path": "references/schemas/subsystem/static/turret_driver_static_attr.schema.json",
-        "bytes": 6752,
-        "sha256": "129e838bcfa0a66fc83e6c2428757d6647d88362e089adc3cea13e69906d77c0"
+        "bytes": 6806,
+        "sha256": "b0cdd4a610633458cb2b3f699dc69a04b5887f69eaabe246773bc9a759df2e01"
       },
       {
         "path": "references/schemas/subsystem/static/view_attr.schema.json",
@@ -431,18 +436,18 @@
       },
       {
         "path": "references/schemas/subsystem/static/warhead_static_attr.schema.json",
-        "bytes": 10616,
-        "sha256": "5906682ea99d722e4fdd64db5d7e1869c07c9f290aad413a5c065147f394a951"
+        "bytes": 10670,
+        "sha256": "7425f4c032a94e33c1712d40fbaa324a8d3c6645a51b1d712935f7702ddf0b9e"
       },
       {
         "path": "references/schemas/subsystem/static/weapon_controller_static_attr.schema.json",
-        "bytes": 5180,
-        "sha256": "965023a8ec3e3a7c8b345d53b32f36ae75532b48f1d5f8e06fded06017c8e617"
+        "bytes": 5234,
+        "sha256": "accf8ff8a8be611ce5f961c4445a50834342415bdea61a2750725bb2d877361c"
       },
       {
         "path": "references/schemas/subsystem/static/wheel_driver_static_attr.schema.json",
-        "bytes": 6868,
-        "sha256": "2ced4a16a9ae4c858d3223c0f8879e871ef52a8d2033852e369395a38d763c93"
+        "bytes": 6922,
+        "sha256": "b0bb14b98d9ea7c04da9791b65e80b406fa826e25740c98f8dccf7a468679ef8"
       },
       {
         "path": "references/schemas/subsystem/subsystem_dynamic_attr.schema.json",

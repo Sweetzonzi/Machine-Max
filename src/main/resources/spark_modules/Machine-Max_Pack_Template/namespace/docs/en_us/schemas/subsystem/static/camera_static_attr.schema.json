@@ -4,6 +4,7 @@
   "title": "Camera Subsystem Static Attributes",
   "description": "Camera-specific static attributes defining optical characteristics, stabilization, zoom range, and tracking capabilities.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "type": {
       "type": "string",
       "const": "machine_max:camera",

@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import cn.solarmoon.spark_core.api.SparkLevel;
+import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
@@ -8,6 +9,7 @@ import cn.solarmoon.spark_core.sound.ISoundSpreader;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -21,6 +23,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.visual.SubsystemDestroyedParticles;
 import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
@@ -51,13 +54,14 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
 
 @Getter
-abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSender, SyncedDataHolder, ISoundSpreader {
+abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSender, SyncedDataHolder, ISoundSpreader, IParticleAnchor {
 
     public final String name;
     public final AbstractSubsystemAttr attr;
@@ -84,6 +88,14 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
      * 在此之前一直保持摧毁。一般子系统按整机耐久判定；模块化子系统按每个模块各自的
      * 最大耐久判定，{@link SubModule#applyRepair} 与 {@link #shouldRecover()} 共用这一条。
      */
+    /**
+     * 保留定位器名：子系统自己作为粒子锚点时，这个名字交出它的命中箱中心。
+     *
+     * <p>与内容包里的 locator 名（炮口、排气口）同处一个命名空间，因此写成一眼能看出用途的短名。
+     * 型号作者不需要写这个名字，它只由 {@link SubsystemDestroyedParticles} 使用。</p>
+     */
+    public static final String HITBOX_CENTER_LOCATOR = "hitbox_center";
+
     public static final float RECOVERY_RATIO = 0.3f;
 
     /**
@@ -297,6 +309,7 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
 
     public void onDetach() {
         this.attached = false;
+        SubsystemDestroyedParticles.stop(this);
         var grid = owner.getEnergyGrid();
         if (grid != null) {
             if (this instanceof IEnergyProducer p) grid.unregisterProducer(p);
@@ -811,7 +824,13 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
                 if (synchedData.get(DATA_ACTIVE_ID)) this.onActive();
                 else this.onDisabled();
             } else if (dataAccessor.equals(DATA_DESTROYED_ID)) {
-                if (synchedData.get(DATA_DESTROYED_ID)) this.onDestroyed();
+                if (synchedData.get(DATA_DESTROYED_ID)) {
+                    this.onDestroyed();
+                    SubsystemDestroyedParticles.onDestroyed(this);
+                } else {
+                    // 修复到恢复门槛：立即断烟，已铺开的粒子按各自寿命散完
+                    SubsystemDestroyedParticles.stop(this);
+                }
             }
         }
     }
@@ -887,6 +906,50 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     @Override
     public Vec3 getSpeed(UUID uuid) {
         return SparkMathKt.toVec3(getSubPart().getLinearVelocity());
+    }
+
+    /**
+     * 粒子锚点：保留定位器名 {@link #HITBOX_CENTER_LOCATOR} 交出本子系统的
+     * 世界空间命中箱中心，其余定位器名不由基类回答。
+     *
+     * <p>基类只认这一个名字，别的名字返回 {@code null}，由真正提供定位器的子类覆写（发射器把炮口 locator
+     * 交出去）。因此内容包不需要为一个"喷烟点"配 locator：任何型号的被毁粒子都能落在自己的命中箱上。</p>
+     *
+     * <p>朝向与缩放取单位值——烟柱不需要跟着车体转。宿主不存在时返回 {@code null}，发射器保持上次位姿。</p>
+     *
+     * <p><b>调用线程：</b>客户端主线程，每个绑定到本子系统的发射器每 tick 一次。</p>
+     */
+    @Nullable
+    @Override
+    public Transform getLocatorTransform(@NotNull UUID instanceId, @NotNull String locatorName) {
+        if (!HITBOX_CENTER_LOCATOR.equals(locatorName)) return null;
+        Vec3 center = hitBoxCenter();
+        if (center == null) return null;
+        return new Transform().setTranslation(
+                new Vector3f((float) center.x, (float) center.y, (float) center.z));
+    }
+
+    /**
+     * 本子系统命中箱在世界空间里的几何中心，作为它的代表点（喷烟点等）。
+     *
+     * <p>命中箱按骨骼名排序后取平均：{@code SubPart#hitBoxes} 是并发表，遍历序不稳定，排序让多块子系统
+     * 每次拿到同一个点。没有命中箱的型号（绑定炮闩的弹药架、没有命中箱的导弹架）回退到宿主呈现位置。</p>
+     *
+     * @return 世界空间代表点；宿主不存在时返回 {@code null}
+     */
+    @Nullable
+    protected Vec3 hitBoxCenter() {
+        SubPart host = getSubPart();
+        if (host == null) return null;
+        Vec3 sum = Vec3.ZERO;
+        int count = 0;
+        for (Map.Entry<String, HitBox> entry : new TreeMap<>(host.hitBoxes).entrySet()) {
+            HitBox hitBox = entry.getValue();
+            if (hitBox.getSubsystem() != this) continue;
+            sum = sum.add(hitBox.point(1));
+            count++;
+        }
+        return count == 0 ? host.getPresentationPosition() : sum.scale(1.0 / count);
     }
 
     /** 客户端按当前听者和视角选择车内混音，供操作音与机械音共用。 */

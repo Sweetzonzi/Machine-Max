@@ -4,6 +4,7 @@
   "title": "Sight Subsystem Static Attributes",
   "description": "固定炮镜的光学与武器瞄准稳定配置；设备自身没有独立观察转轴。",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "type": {
       "type": "string",
       "const": "machine_max:sight",

@@ -23,6 +23,7 @@
     }
   },
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema引用路径，用于编辑器智能提示和验证",

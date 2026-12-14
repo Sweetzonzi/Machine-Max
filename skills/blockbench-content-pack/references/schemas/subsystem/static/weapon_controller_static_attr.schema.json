@@ -4,6 +4,7 @@
   "title": "武器控制器子系统静态属性",
   "description": "武器控制器子系统的静态属性，定义射击模式、瞄准容差、输入频道等硬件参数。",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema引用路径，用于编辑器智能提示和验证",

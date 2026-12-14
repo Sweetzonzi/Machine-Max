@@ -4,6 +4,7 @@
   "title": "Regenerating ammo rack subsystem (static attributes)",
   "description": "Static attributes of a regenerating ammo rack: stock limit and self-regeneration. It holds stock only and runs no loading timer; the mechanical loading stage lives in the autoloader model (ammo_loader_static_attr.schema.json). The delivery spec (belt_definition) and service channels are per-instance fields, see dynamic/regen_ammo_rack_dynamic_attr.schema.json.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": { "type": "string", "description": "Path of this JSON Schema, used for editor completion and validation.", "default": "../../docs/en_us/schemas/subsystem/subsystem_static_attr.schema.json" },
     "type": { "type": "string", "const": "machine_max:regen_ammo_rack", "description": "Subsystem type, must be 'machine_max:regen_ammo_rack'." },
     "basic_durability": { "type": "number", "exclusiveMinimum": 0, "default": 20.0, "description": "Durability limit. Reaching zero destroys the rack and detonates its actual stock; it recovers at 30% of the limit." },

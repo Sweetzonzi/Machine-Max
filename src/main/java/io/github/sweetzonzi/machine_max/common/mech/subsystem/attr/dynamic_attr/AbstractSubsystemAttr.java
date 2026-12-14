@@ -7,6 +7,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.SubsystemCodecs;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.SubsystemKinds;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.SubPartAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
@@ -108,6 +109,21 @@ abstract public class AbstractSubsystemAttr {
 
     public float getBasicDurability() {
         return getStaticAttr().basicDurability;
+    }
+
+    /**
+     * 本型号被摧毁时喷出的粒子效果 ID 列表。
+     *
+     * <p>粒子配置挂在所有类型共用的基础属性上，因此只有走
+     * {@link BasicSubsystemStaticAttr} 的静态属性类型带这一项；自定义静态属性不继承它时
+     * 视为没有配置。</p>
+     *
+     * @return 不可变列表，按型号 JSON 的声明顺序；没有配置时为空列表
+     */
+    public List<ResourceLocation> getDestroyedParticles() {
+        return getStaticAttr() instanceof BasicSubsystemStaticAttr basic
+                ? basic.getBasicAttr().particles().onDestroyed()
+                : List.of();
     }
 
     /**

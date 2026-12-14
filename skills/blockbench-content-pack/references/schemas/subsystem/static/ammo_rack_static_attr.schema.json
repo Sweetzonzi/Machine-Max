@@ -4,6 +4,7 @@
   "title": "物品弹药架子系统静态属性",
   "description": "物品弹药架的静态属性：物品容器容量。物品与 AmmoBelt 的往返尚未实现，本类型当前只提供容器与自身库存殉爆（WIP）。",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": { "type": "string", "description": "JSON Schema 引用路径，用于编辑器的智能提示和校验", "default": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json" },
     "type": { "type": "string", "const": "machine_max:ammo_rack", "description": "子系统类型，必须为 'machine_max:ammo_rack'。" },
     "basic_durability": { "type": "number", "exclusiveMinimum": 0, "default": 20.0, "description": "子系统耐久上限。归零即判毁并按容器内物品殉爆；修复到上限的 30% 才脱离摧毁状态。" },

@@ -4,6 +4,7 @@
   "title": "Basic Subsystem Static Attributes",
   "description": "A basic subsystem with no actual functionality, can be instantiated as a subsystem that has no function but can transfer damage to the vehicle, such as destructible weak points on a vehicle.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema reference path, used for editor intelligent suggestions and validation",

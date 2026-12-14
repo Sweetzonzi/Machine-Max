@@ -4,6 +4,7 @@
   "title": "零件弹头静态属性",
   "description": "零件内置碰炸弹头：绑定的引信面被有效撞击、或收到声明过的手动起爆信号时，锁存一次起爆，在起爆点执行一次世界效果，然后零件自毁。fuze 与 charge 是两个关键模块——打坏引信是哑弹（装药完好但不再触发），打坏装药是失效（引信完好但没东西可炸）。两个模块的命中面由零件命中箱的 module 字段声明，只有 module 为 fuze 的命中箱能触发。触发只是锁存，真正起爆时间由 fuze.delay 决定；倒计时期间引信被毁则立即起爆，装药被毁则转为殉爆。倒计时期间客户端按 sounds.countdown_beep 排程提示音，节拍随剩余时间递减。",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema引用路径，用于编辑器智能提示和验证",

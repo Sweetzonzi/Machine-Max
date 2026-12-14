@@ -4,6 +4,7 @@
   "title": "Weapon Controller Subsystem Static Attributes",
   "description": "Static attributes of the weapon controller subsystem, defining fire mode, aim tolerance, input channels and other hardware parameters.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema reference path, used for editor intelligent suggestions and validation",

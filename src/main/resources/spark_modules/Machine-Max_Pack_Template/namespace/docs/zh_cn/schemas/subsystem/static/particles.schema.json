@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/static/particles.json",
+  "title": "子系统通用粒子表现",
+  "description": "所有子系统类型共有的粒子表现，写在型号 JSON 顶层的 particles 对象里。喷什么由这里声明；喷多久由粒子定义自己的喷发窗口决定（在 spawn_rate 里按 variable.emitter_age 收口，第一方燃烧烟喷 300 秒），型号配置里没有时长字段。粒子定义的 emitter_lifetime_once.active_time 只负责回收实例，它到期会把发射器连同在场粒子一起删掉，因此必须晚于「喷发窗口 + 最大粒子寿命」。",
+  "properties": {
+    "on_destroyed": {
+      "type": "array",
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "../../base/resource_location.schema.json"
+      },
+      "default": [],
+      "description": "子系统被摧毁时在命中箱中心持续喷出的粒子效果，最多 4 条；空数组表示不喷。修复到恢复门槛（30% 耐久）或子系统随宿主拆离时立即断烟，已经在场上的粒子按各自寿命散完。"
+    }
+  },
+  "additionalProperties": false
+}

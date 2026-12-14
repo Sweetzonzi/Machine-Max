@@ -4,6 +4,7 @@
   "title": "Sight Subsystem Static Attributes",
   "description": "Fixed optics and weapon aim stabilization; no independent observation axes.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "type": {
       "type": "string",
       "const": "machine_max:sight",

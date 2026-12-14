@@ -4,6 +4,7 @@
   "title": "Lighting Subsystem Static Attributes",
   "description": "Lighting subsystem definition attributes for client-side volumetric light effects.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema reference path for editor validation.",

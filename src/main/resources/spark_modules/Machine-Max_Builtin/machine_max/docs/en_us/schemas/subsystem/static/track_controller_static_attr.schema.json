@@ -4,6 +4,7 @@
   "title": "Track Controller Subsystem Static Attributes",
   "description": "Static attributes of the track controller: yaw-rate limits, steering geometry and input preferences.",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string"
     },

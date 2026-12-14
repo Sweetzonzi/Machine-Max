@@ -4,6 +4,7 @@
   "title": "Item ammo rack subsystem (static attributes)",
   "description": "Static attributes of an item ammo rack: item container size. The item-to-AmmoBelt mapping is not implemented yet, so this type currently provides the container and its own cook-off only (WIP).",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": { "type": "string", "description": "Path of this JSON Schema, used for editor completion and validation.", "default": "../../docs/en_us/schemas/subsystem/subsystem_static_attr.schema.json" },
     "type": { "type": "string", "const": "machine_max:ammo_rack", "description": "Subsystem type, must be 'machine_max:ammo_rack'." },
     "basic_durability": { "type": "number", "exclusiveMinimum": 0, "default": 20.0, "description": "Durability limit. Reaching zero destroys the rack and detonates its container contents; it recovers at 30% of the limit." },

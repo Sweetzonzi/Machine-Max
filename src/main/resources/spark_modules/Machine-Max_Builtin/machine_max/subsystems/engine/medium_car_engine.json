@@ -1,6 +1,7 @@
 {
   "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
   "type": "machine_max:engine", //引擎子系统
+  "particles": { "on_destroyed": ["machine_max:burning_smoke"] },
   "basic_durability": 150, //(可选, 默认20.0)子系统基础耐久度, 降至0时会瘫痪
   "max_power": 180000, //最大功率(W), 约180kW, 仿Jeep
   "max_torque": 380, //(可选, 默认100)峰值扭矩(N·m), 约380N·m

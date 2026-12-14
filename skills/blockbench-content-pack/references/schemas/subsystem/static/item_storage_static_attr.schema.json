@@ -4,6 +4,7 @@
   "title": "物品存储子系统静态属性",
   "description": "物品存储容器的静态属性，包括行数和列数。",
   "properties": {
+    "particles": { "$ref": "particles.schema.json" },
     "$schema": {
       "type": "string",
       "description": "JSON Schema引用路径，用于编辑器智能提示和验证",
