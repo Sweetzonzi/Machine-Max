@@ -1,0 +1,97 @@
+{
+  "format_version": "1.10.0",
+  "particle_effect": {
+    "description": {
+      "identifier": "machine_max:blast_large",
+      "basic_render_parameters": {
+        "material": "particles_blend",
+        "texture": "minecraft:textures/particle/particles"
+      }
+    },
+    "events": {
+      "embers": {
+        "particle_effect": {
+          "effect": "machine_max:blast_sparks",
+          "type": "emitter"
+        }
+      },
+      "cloud": {
+        "particle_effect": {
+          "effect": "machine_max:blast_large_smoke",
+          "type": "emitter"
+        }
+      }
+    },
+    "components": {
+      "minecraft:emitter_rate_instant": {
+        "num_particles": 225
+      },
+      "minecraft:emitter_lifetime_once": {
+        "active_time": 0.2
+      },
+      "minecraft:emitter_lifetime_events": {
+        "creation_event": "embers",
+        "timeline": {
+          "0.05": "cloud"
+        }
+      },
+      "minecraft:emitter_shape_sphere": {
+        "radius": 0.291,
+        "offset": [
+          0,
+          0.265,
+          0
+        ],
+        "surface_only": true,
+        "direction": [
+          "math.cos(variable.particle_random_3 * 360) * math.sqrt(1 - variable.particle_random_2 * variable.particle_random_2)",
+          "variable.particle_random_2 * 1.22 - 0.19",
+          "math.sin(variable.particle_random_3 * 360) * math.sqrt(1 - variable.particle_random_2 * variable.particle_random_2)"
+        ]
+      },
+      "minecraft:particle_lifetime_expression": {
+        "max_lifetime": "0.71 * (0.54 + 0.46 * variable.particle_random_1)"
+      },
+      "minecraft:particle_initial_speed": "2.65 * (1.6 + 4.2 * variable.particle_random_4)",
+      "minecraft:particle_initial_spin": {
+        "rotation": "variable.particle_random_3 * 360",
+        "rotation_rate": "(variable.particle_random_2 - 0.5) * 190"
+      },
+      "minecraft:particle_motion_dynamic": {
+        "linear_acceleration": [
+          0,
+          1.6,
+          0
+        ],
+        "linear_drag_coefficient": 5.6
+      },
+      "minecraft:particle_appearance_billboard": {
+        "size": [
+          "(0.225 + 0.295 * variable.particle_random_1) * (1 + 1.65 * (variable.particle_age / variable.particle_lifetime))",
+          "(0.225 + 0.295 * variable.particle_random_1) * (1 + 1.65 * (variable.particle_age / variable.particle_lifetime))"
+        ],
+        "facing_camera_mode": "rotate_xyz",
+        "uv": {
+          "texture_width": 128,
+          "texture_height": 128,
+          "uv": [
+            "8 * (7 - math.min(4, math.floor(5 * math.pow((variable.particle_age / variable.particle_lifetime), 1.5))))",
+            0
+          ],
+          "uv_size": [
+            8,
+            8
+          ]
+        }
+      },
+      "minecraft:particle_appearance_tinting": {
+        "color": [
+          "math.min(1, 1.11 - 0.53 * (variable.particle_age / variable.particle_lifetime) * (variable.particle_age / variable.particle_lifetime) - 0.18 * variable.particle_random_4)",
+          "math.min(1, math.max(0.06, 1.15 - 0.56 * variable.particle_random_4 - 0.96 * (variable.particle_age / variable.particle_lifetime)))",
+          "math.max(0.015, 0.93 - 0.83 * variable.particle_random_4 - 1.65 * (variable.particle_age / variable.particle_lifetime))",
+          "math.max(0, math.min(1, (1 - (variable.particle_age / variable.particle_lifetime)) * 2.1))"
+        ]
+      }
+    }
+  }
+}

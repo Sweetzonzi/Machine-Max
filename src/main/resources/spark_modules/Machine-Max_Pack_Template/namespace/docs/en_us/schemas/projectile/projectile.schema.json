@@ -156,6 +156,12 @@
               "base_penetration": { "type": "number", "description": "Normal-detonation penetration at the reference radius (mm). Required." },
               "base_damage": { "type": "number", "description": "Normal-detonation damage per unit frontal area at the reference radius. Required." },
               "base_impulse": { "type": "number", "description": "Normal-detonation impulse per unit frontal area at the reference radius. Required." },
+              "light": {
+                "type": "object",
+                "properties": {
+                  "near_radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 64, "default": 0.75, "description": "Light near radius in meters. Inside the sphere, surface lighting uses the near-field plateau and skips normal attenuation and occlusion tests. Independent of the outer physical near_radius." }
+                }
+              },
               "near_radius": { "type": "number", "minimum": 0.1, "default": 3.0, "description": "Normal-detonation reference distance (m): the common reference point of the three base_* values and the near-field plateau radius." },
               "max_radius": { "type": "number", "minimum": 0.1, "description": "Normal-detonation hard cutoff radius (m), the ray travel endpoint. Required." },
               "block_damage_factor": {

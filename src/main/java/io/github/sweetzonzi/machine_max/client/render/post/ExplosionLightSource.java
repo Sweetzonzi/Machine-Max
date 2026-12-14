@@ -21,11 +21,8 @@ import java.util.List;
  * 近场半径，{@code 1/d²} 在它以内按平台取平，与强度一起决定近场过曝的范围（两者由殉爆合成侧按
  * {@code I = E_s·r²} 配对给出，见 {@code CookoffComposition}）。</p>
  *
- * <p><b>遮挡策略取 {@code SOURCE_DEPTH}</b>：光心在爆点，容差取得较大（{@link #OCCLUSION_TOLERANCE_M}），
- * 因为起爆点常常贴着地面、贴着墙角，而火球与烟尘本身就在光心附近。墙或车体明显挡在光心前面时，
- * 表面光照与镜头拉丝整盏跳过——这时它照亮的是看不到的那一侧。**光晕不受这条判定影响**，它按着色器的
- * 逐像素 {@code t_hit} 截断，爆心被挡住而光晕球露出一半时只画露出来的那一半。距离、近裁面与视锥
- * 三条几何剔除仍由光源表按影响球执行，本类不重复。</p>
+ * <p>火光近场半径同时控制亮度平台、表面遮挡豁免和星芒深度容差。球内受光点跳过法线衰减，
+ * 光晕积分的终点仍取逐像素世界深度。</p>
  *
  * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §8.2、§8.3；
  * 算子与强度语义：{@code docs/plan/进行中/渲染-屏幕空间光照物理化设计.md} §3、§4.1。</p>
@@ -36,7 +33,7 @@ public class ExplosionLightSource implements ScreenSpaceLightSource {
      * 光源级遮挡判定的绝对容差（m）。
      *
      * <p>起爆点常常贴地、贴墙，火球与烟尘也在光心附近；容差太小会把"爆心正好落在自己的火球里"
-     * 或"爆心贴着地面"判成被遮挡、整盏消失。墙或车体挡在光心前面时深度差是米级以上，不会被放过。
+     * 或"爆心贴着地面"判成被遮挡、整盏消失。实际容差取此下限与火光近场半径的较大者。
      * 相对分量由链统一乘（{@code OcclusionTolRel}）。</p>
      */
     private static final float OCCLUSION_TOLERANCE_M = 1.0f;
@@ -99,7 +96,7 @@ public class ExplosionLightSource implements ScreenSpaceLightSource {
             BlastProjectionUtil.toViewSpace(frame.modelViewMatrix(), frame.cameraPos(), entry.origin(), viewPos);
             colorScratch.set(lightParams.red(), lightParams.green(), lightParams.blue());
             light.setPoint(viewPos, lightParams.radius(), colorScratch, intensity,
-                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, OCCLUSION_TOLERANCE_M);
+                    ScreenSpaceLight.OcclusionMode.SOURCE_DEPTH, Math.max(OCCLUSION_TOLERANCE_M, lightParams.nearRadius()));
             // 近场半径逐盏取内容值：大爆炸的火球核心更大，近场才不会糊成一片白
             light.setNearRadius(lightParams.nearRadius());
             // 光晕半径用内容强度（不含包络）派生：闪光在收尾时变暗，尺寸不该跟着缩小

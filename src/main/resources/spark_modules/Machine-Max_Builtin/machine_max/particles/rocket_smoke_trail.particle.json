@@ -9,6 +9,7 @@
       }
     },
     "components": {
+      "minecraft:particle_appearance_lighting": {},
       "minecraft:emitter_local_space": {
         "position": false,
         "rotation": false,

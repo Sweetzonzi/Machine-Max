@@ -389,6 +389,12 @@ public final class ScreenSpaceLightDiagnostics {
                 int main = mainPattern.start();
                 String weight = source.contains("float surfaceShadowWeight(") ? "surfaceShadowWeight(d)" : "1.0";
                 // 软平均的签名随版本变：近场豁免之后多了受光点到光心的距离与近场半径两个实参。
+                boolean nearField = source.contains("float nearFieldNormalWeight(");
+                String nearCheck = nearField ? """
+                            float nearRadius = max(LightAux[i * $AUX + 1], 0.001);
+                            if (d <= nearRadius) { fragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
+                            nw *= nearFieldNormalWeight(d, nearRadius);
+                        """ : "";
                 String average = !source.contains("float averagedLightVisibility(") ? ""
                         : source.contains("float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius)") ? """
                                 if (CaptureTraversal < 0.0) {
@@ -410,13 +416,15 @@ public final class ScreenSpaceLightDiagnostics {
                             float z;
                             if (!forwardDepth(uv, z)) { fragColor = DiagnosticMode > 0.5 ? vec4(0, 0, 0, -1) : vec4(2, 0, 4, 1); return; }
                             vec3 P = viewPos(uv, z), N = vec3(0, 0, 1);
-                            bool hasN = viewNormal(uv, z, N);
                             int i = int(DiagnosticLight);
                             vec3 C = vec3(LightView[i*$VIEW], LightView[i*$VIEW+1], LightView[i*$VIEW+2]);
                             float d = length(C-P);
                             if (DiagnosticMode > 0.5) { fragColor = vec4(P, d); return; }
+                            float nw = clamp(NormalWeight, 0.0, 1.0);
+                            NEAR_CHECK
+                            bool hasN = viewNormal(uv, z, N);
                             float weight = WEIGHT;
-                            float orient = hasN && d > 0.0001 ? max(mix(1.0, dot(N, (C-P)/d), clamp(NormalWeight, 0.0, 1.0)), 0.0) : 1.0;
+                            float orient = hasN && d > 0.0001 ? max(mix(1.0, dot(N, (C-P)/d), nw), 0.0) : 1.0;
                             int steps = 0, reason = 0, state = RAY_CLEAR;
                             if (d < LightView[i*$VIEW+3] && orient > 0.0 && LightColor[i*4+3] > 0.0 && weight > 0.0) {
                                 AVERAGE
@@ -425,7 +433,7 @@ public final class ScreenSpaceLightDiagnostics {
                             }
                             fragColor = vec4(float(state), float(steps), float(reason), state == RAY_HIT ? 1.0-weight : 1.0);
                         }
-                        """.replace("WEIGHT", weight).replace("AVERAGE", average)
+                        """.replace("NEAR_CHECK", nearCheck).replace("WEIGHT", weight).replace("AVERAGE", average)
                         .replace("$VIEW", Integer.toString(viewStride(frame.version)))
                         .replace("$AUX", Integer.toString(auxStride(frame.version))));
             }

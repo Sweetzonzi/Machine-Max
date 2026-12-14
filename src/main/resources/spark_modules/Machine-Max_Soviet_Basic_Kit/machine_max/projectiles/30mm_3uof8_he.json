@@ -43,6 +43,7 @@
       "destroy_blocks": true,
       "drop_items": false,
       "causes_fire": false,
+      "light": { "near_radius": 1.0 },
       "particles": ["machine_max:blast_small"]
     }
   ],

@@ -91,6 +91,7 @@ class ScreenSpaceLightProbe {
             String functions = source.substring(0, source.indexOf("void main()"));
             verifiesSoftAverage(functions);
             verifiesProgressiveCoverage(functions);
+            verifiesNearFieldNormals(functions);
             verifiesDetailDepthModel(functions, captureSource);
             verifiesHierarchy(functions, captureSource);
             verifiesShadowRange(functions);
@@ -276,6 +277,15 @@ class ScreenSpaceLightProbe {
                 assertEquals(blocked, tinyRadius, 0, "r 远小于 0.12·d 时采样区间不变，结果与 r = 0 逐位相同");
                 float insideRadius = renderTraceDepth(average, 128, 2, 20, 20, 128, 1, a, b, depth, false, 10_000, 1000f)[0];
                 assertEquals(1, insideRadius, 0, "r ≥ d 时整段落在光源自身球内，直接放光、不读深度");
+                // 斜视时，已截短的射线上仍可能采到光源球内的前景。相同投影的球外表面应继续挡光。
+                Arrays.fill(depth, b / 30 - a);
+                for (int row : new int[]{0, 128}) Arrays.fill(depth, row + 47, row + 64, b / 9.65f - a);
+                float clearCore = renderTraceDepth(average, 128, 2, 20, 10, 64, 1, a, b, depth, false, 10000, 1.5f)[0];
+                assertEquals(1f, clearCore, 1e-6, "球内前景不遮光");
+                for (int row : new int[]{0, 128}) Arrays.fill(depth, row + 47, row + 64, b / 11.1f - a);
+                float outsideCore = renderTraceDepth(average, 128, 2, 20, 10, 64, 1, a, b, depth, false, 10000, 1.5f)[0];
+                assertTrue(outsideCore < .99f, "球外表面仍然遮光");
+                Arrays.fill(depth, b / 10 - a);
                 float offscreen = renderTraceDepth(average, 128, 2, 20, 20, 512, 1, a, b, depth, false)[0];
                 assertTrue(offscreen > 0 && offscreen < 1, "视口外未知路径仍保留放光贡献");
                 float near = renderTraceDepth(average, 128, 2, 20, .01f, 128, 1, a, b, depth, false)[0];
@@ -290,6 +300,19 @@ class ScreenSpaceLightProbe {
             int x = (int) Math.floor(.5f + (width / 2f - .5f) * t);
             depth[x] = depth[width + x] = depthB / 10f - depthA;
         }
+    }
+
+    private static void verifiesNearFieldNormals(String functions) {
+        int normal = program(functions + """
+                void main() {
+                    fragColor = vec4(nearFieldNormalWeight(1.0, 2.0), nearFieldNormalWeight(2.0, 2.0),
+                                     nearFieldNormalWeight(2.5, 2.0), nearFieldNormalWeight(3.0, 2.0));
+                }
+                """);
+        try {
+            float[] result = renderTraceDepth(normal, 2, 2, 20, 20, 1, 1, -1, -.05f, new float[4], false);
+            assertArrayEquals(new float[]{0f, 0f, .5f, 1f}, Arrays.copyOf(result, 4), 1e-6f);
+        } finally { glUseProgram(0); glDeleteProgram(normal); }
     }
 
     private static void verifiesProgressiveCoverage(String functions) {

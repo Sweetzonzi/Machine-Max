@@ -363,6 +363,11 @@ float surfaceShadowWeight(float distancePC) {
     return 1.0 - smoothstep(ShadowRange * 0.75, ShadowRange, distancePC);
 }
 
+// 球内免除朝向衰减，球外半个半径内平滑恢复，避免平面与球面相交处出现亮环。
+float nearFieldNormalWeight(float d, float nearRadius) {
+    return smoothstep(nearRadius, 1.5 * nearRadius, d);
+}
+
 int traceLightRay(vec3 P, vec3 C, float distancePC, vec3 receiverNormal, bool hasReceiverPlane,
                   int availableSteps, out int steps, out int reason) {
     steps = 0;
@@ -515,6 +520,12 @@ float averagedLightVisibility(vec3 P, vec3 C, float distancePC, float nearRadius
         float rel = abs(ray + DepthA);
         float perM = max(rel * rel / abs(DepthB), 1e-12);
         float sceneRaw = texture(MCDepthSampler, uv).r;
+        // 采样射线已截在近场球外，但读到的前景表面 X 仍可能落在球内。
+        // 用同一次深度读取比较 |X-C|/zX 和 r/zX，保留同投影下球外的真实遮挡。
+        float invZ = (sceneRaw + DepthA) / DepthB;
+        vec3 delta = viewPos(uv, 1.0) - C * invZ;
+        float r = nearRadius * invZ;
+        if (dot(delta, delta) <= r * r) continue;
         float along = (1.0 - t) * alongP + (ray - sceneRaw) * alongDepth;
         float diff = (sceneRaw - ray) * depthSign - (0.08 * perM + 0.002 * rel);
         float response = along <= 0.0 ? 0.0 : clamp(diff / (0.25 * perM) + 0.5, 0.0, 1.0);
@@ -591,7 +602,7 @@ void main() {
     float nw   = clamp(NormalWeight, 0.0, 1.0);
     vec3  N    = vec3(0.0, 0.0, 1.0);
     bool  hasN = false;
-    if (hasSurface && (nw > 0.0 || (CaptureTraversal >= 0.0 && CaptureLegacy <= 0.0))) hasN = viewNormal(texCoord, zfwd, N);
+    bool needNormal = nw > 0.0 || (CaptureTraversal >= 0.0 && CaptureLegacy <= 0.0);
 
     // 逐通道响应：e 是表面辐照度之和，glow 是空气散射、glare 是星芒，后两者都是线性、都不进合成曲线
     vec3 e     = vec3(0.0);
@@ -697,14 +708,20 @@ void main() {
                 // 权重 nw 把结果在"不乘法线项"与"完整 Lambert"之间插值：(1 − nw) + nw·cos，再钳到 0。
                 // 插值后钳零：掠射面响应为1−nw，部分背光面在nw<1时也有响应；几何遮挡由S3判断。
                 // 法线不可信时 orient 保持 1，只损失朝向信息。
+                // 近场球内不做法线衰减或遮挡。第一个需要法线的球外光源才读取邻域，之后共享结果。
+                bool outside = d > nearRadius;
+                if (outside && needNormal) {
+                    hasN = viewNormal(texCoord, zfwd, N);
+                    needNormal = false;
+                }
                 float orient = 1.0;
-                if (nw > 0.0 && hasN && d > 1.0e-4) {
-                    orient = max(mix(1.0, dot(N, (Q - P) / d), nw), 0.0);
+                if (outside && nw > 0.0 && hasN) {
+                    orient = max(mix(1.0, dot(N, (Q - P) / d), nw * nearFieldNormalWeight(d, nearRadius)), 0.0);
                 }
 
                 // S3默认平均软深度响应加渐进覆盖；硬命中和7点平均是独立的诊断对照。
                 float visible = 1.0;
-                float shadowWeight = surfaceShadowWeight(d);
+                float shadowWeight = outside ? surfaceShadowWeight(d) : 0.0;
                 if (orient > 0.0 && intensity > 0.0 && shadowWeight > 0.0) {
                     int steps = 0;
                     int reason = 0;

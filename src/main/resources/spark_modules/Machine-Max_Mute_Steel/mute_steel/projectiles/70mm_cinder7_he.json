@@ -53,6 +53,7 @@
       "block_damage_factor": 0.45,
       "drop_items": false,
       "causes_fire": false,
+      "light": { "near_radius": 1.2 },
       "particles": ["machine_max:blast_small"],
       "particle_scale": 1.2
     }
@@ -61,6 +62,7 @@
     "tracer_color": [255, 150, 60],
     "tracer_alpha": 255,
     "tracer_light_intensity": 6.0,
+    "tracer_light_near_radius": 0.85,
     "muzzle_flash": { "intensity": 90.0, "glow": 5.0 },
     "fire_particles": ["machine_max:rocket_launch_flash", "machine_max:rocket_launch_smoke"],
     "trail_particles": ["machine_max:rocket_smoke_trail"]

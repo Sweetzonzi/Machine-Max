@@ -31,7 +31,7 @@ import java.util.List;
  *                      距离小于它的像素拿到的是 {@code I / r²}，因此它决定近场过曝的范围：
  *                      {@code r} 越大，光斑越暗、越大。殉爆的取值由截断半径推导
  *                      （{@code r = max(0.75 m, R/4)}，见 {@link CookoffComposition#toExplosionParams}），
- *                      只随起爆包下发、JSON 不暴露；手写 {@code light} 的普通爆炸固定取
+ *                      普通爆炸可用 {@code light.near_radius} 指定，缺省为
  *                      {@value #DEFAULT_NEAR_RADIUS_M} m
  * @param intensity     光源在 1 m 处的辐照度（{@code [0,4096]}）；0 表示不产生光照。
  *                      球面源在表面亮度恒为 {@code E_s} 时取 {@code E_s·r²}，
@@ -66,13 +66,7 @@ public record ExplosionLightParams(
     public static final int MIN_DURATION_TICKS = 1;
     /** 寿命上界（tick）：200 tick = 10 秒 */
     public static final int MAX_DURATION_TICKS = 200;
-    /**
-     * 缺省近场半径（m）：光源自身的球半径，{@code 1/d²} 在它以内按平台取平。
-     *
-     * <p>取 0.75 m 使爆心的过曝范围不至于缩成一个点；真正的"爆心很亮"来自
-     * {@code intensity}，不是来自把 {@code r} 调小。JSON 不读 {@code near_radius}
-     * （见 {@link #MAP_CODEC}），因此手写 {@code light} 的普通爆炸总是取这个值。</p>
-     */
+    /** 火光的近场亮度平台与遮挡豁免半径（m），独立于外层的物理参考距离。 */
     public static final float DEFAULT_NEAR_RADIUS_M = 0.75f;
 
     /**
@@ -89,17 +83,7 @@ public record ExplosionLightParams(
             Codec.intRange(0, 255).listOf(3, 3)
                     .xmap(ExplosionLightParams::packColor, ExplosionLightParams::unpackColor);
 
-    /**
-     * JSON MapCodec，供内容包加载；字段名与 {@link #CODEC} 暴露的 JSON 一致。
-     *
-     * <p><b>JSON 不暴露 {@code near_radius}</b>：它是殉爆从截断半径推导出的值
-     * （{@code r = max(0.75 m, R/4)}，见 {@link CookoffComposition#toExplosionParams}），
-     * 只随起爆包走 {@link #STREAM_CODEC}。它不是内容作者的观感旋钮——手写 {@code light}
-     * 的普通爆炸不需要调"光源自身的半径"，因此内容包里写这个键不会被读取，
-     * 解码后仍是 {@link #DEFAULT_NEAR_RADIUS_M} m。
-     * 与本类型已有的不对称字段 {@code damage_type}（只走 JSON、不上网络）方向相反、理由相同：
-     * 一端独有的量不占另一端的契约。</p>
-     */
+    /** 内容包和网络共用同一份火光参数，未配置的字段沿用默认值。 */
     public static final MapCodec<ExplosionLightParams> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             Codec.BOOL.optionalFieldOf("enabled", DEFAULT.enabled())
                     .forGetter(ExplosionLightParams::enabled),
@@ -107,6 +91,8 @@ public record ExplosionLightParams(
                     .forGetter(ExplosionLightParams::colorRgb),
             boundedFloat("半径", MAX_RADIUS_M).optionalFieldOf("radius", DEFAULT.radius())
                     .forGetter(ExplosionLightParams::radius),
+            boundedFloat("火光近场半径", MAX_RADIUS_M).optionalFieldOf("near_radius", DEFAULT.nearRadius())
+                    .forGetter(ExplosionLightParams::nearRadius),
             boundedFloat("强度", MAX_INTENSITY).optionalFieldOf("intensity", DEFAULT.intensity())
                     .forGetter(ExplosionLightParams::intensity),
             nonNegativeFloat("光晕倍率").optionalFieldOf("glow", DEFAULT.glow())
@@ -116,9 +102,7 @@ public record ExplosionLightParams(
             Codec.INT.validate(ExplosionLightParams::validateDuration)
                     .optionalFieldOf("duration_ticks", DEFAULT.durationTicks())
                     .forGetter(ExplosionLightParams::durationTicks)
-    ).apply(instance, (enabled, colorRgb, radius, intensity, glow, glare, durationTicks) ->
-            new ExplosionLightParams(enabled, colorRgb, radius, DEFAULT_NEAR_RADIUS_M,
-                    intensity, glow, glare, durationTicks)));
+    ).apply(instance, ExplosionLightParams::new));
 
     /** JSON Codec（由 {@link #MAP_CODEC} 派生）。 */
     public static final Codec<ExplosionLightParams> CODEC = MAP_CODEC.codec();

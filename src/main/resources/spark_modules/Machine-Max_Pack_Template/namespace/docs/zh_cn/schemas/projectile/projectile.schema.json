@@ -156,6 +156,12 @@
               "base_penetration": { "type": "number", "description": "正常引爆时参考半径处的穿深（mm），必填。" },
               "base_damage": { "type": "number", "description": "正常引爆时参考半径处单位迎流面积的伤害，必填。" },
               "base_impulse": { "type": "number", "description": "正常引爆时参考半径处单位迎流面积的冲量，必填。" },
+              "light": {
+                "type": "object",
+                "properties": {
+                  "near_radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 64, "default": 0.75, "description": "火光的近场半径（米）。球内按平台亮度照明，跳过法线衰减与表面遮挡检验。与外层同名的物理参数独立。" }
+                }
+              },
               "near_radius": { "type": "number", "minimum": 0.1, "default": 3.0, "description": "正常引爆的参考距离（m），三个 base_* 的公共参考点，同时是近场平台半径。" },
               "max_radius": { "type": "number", "minimum": 0.1, "description": "正常引爆的硬截断半径（m），射线推进终点，必填。" },
               "block_damage_factor": {
