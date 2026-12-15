@@ -40,8 +40,8 @@
     "rotation_order": {
       "type": "string",
       "enum": ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"],
-      "default": "ZYX",
-      "description": "Joint rotation order; keep it consistent with other drivers on this joint."
+      "default": "XYZ",
+      "description": "Bullet extrinsic rotation order. The default XYZ corresponds to intrinsic ZYX in Blockbench. Translation-only drivers ignore this field."
     },
     "axes": {
       "type": "object",
@@ -72,7 +72,7 @@
   "examples": [
     {
       "type": "machine_max:joint_driver",
-      "rotation_order": "ZYX",
+      "rotation_order": "XYZ",
       "axes": {
         "YR": {
           "max_force": 1200,

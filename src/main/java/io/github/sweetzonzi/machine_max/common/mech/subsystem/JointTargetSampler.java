@@ -13,6 +13,7 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.util.data.Axis;
 import jme3utilities.math.MyMath;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 
 import java.util.ArrayList;
@@ -71,10 +72,12 @@ final class JointTargetSampler {
     }
 
     static Target sample(Transform restLocator, Transform animatedLocator,
-                         Quaternion jointFrameRotation, RotationOrder rotationOrder) {
+                         Quaternion jointFrameRotation, @Nullable RotationOrder rotationOrder) {
         Vector3f translation = animatedLocator.getTranslation()
                 .subtract(restLocator.getTranslation());
         jointFrameRotation.inverse().toRotationMatrix().mult(translation, translation);
+
+        if (rotationOrder == null) return new Target(translation, Vector3f.ZERO);
 
         Quaternion restRotation = restLocator.getRotation();
         Quaternion locatorToJoint = jointFrameRotation.inverse().mult(restRotation);

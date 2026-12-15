@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.animation.anim.AnimInstance;
 import cn.solarmoon.spark_core.util.PPhase;
+import com.jme3.bullet.RotationOrder;
 import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.math.Quaternion;
 import io.github.sweetzonzi.machine_max.MachineMax;
@@ -22,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
-/** 校验随包整车的开门片段、驱动轴和单向限位。只读马达指令，避开锁扣受力与刚体跟踪时延。 */
+/** 校验随包整车的开门片段、驱动轴和单向限位。检查马达指令与关节顺序，避开锁扣受力与刚体跟踪时延。 */
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class JointDriverDoorGameTest {
@@ -45,7 +46,7 @@ public final class JointDriverDoorGameTest {
 
     @GameTest(template = "vehicle_platform", batch = "mmHinges", timeoutTicks = TIMEOUT, skyAccess = true)
     public static void vanDoors(GameTestHelper helper) {
-        check(helper, "van", List.of("left_front", "right_front"));
+        check(helper, "van", List.of("left_front", "right_front", "left_back", "right_back"));
     }
 
     private static void check(GameTestHelper helper, String name, List<String> doors) {
@@ -99,8 +100,24 @@ public final class JointDriverDoorGameTest {
     }
 
     private static void assertOpenTarget(String name, JointDriverSubsystem driver) {
-        driver.onPostAnimationPhysicsTick();
         var joint = driver.connector.joint;
+        if (name.equals("van") && driver.name.contains("_back_door_")) {
+            driver.onPostAnimationPhysicsTick();
+            float target = joint.get(MotorParam.ServoTarget, 2);
+            if (!joint.isServoEnabled(2) || !(Math.abs(target + 1f) < 1e-5f)) {
+                throw new AssertionError(driver.name + " 滑门 Z 目标应为 -1 m，实际 " + target);
+            }
+            driver.setActive(false);
+            driver.onPostAnimationPhysicsTick();
+            if (joint.isServoEnabled(2)) {
+                throw new AssertionError(driver.name + " 滑门释放时应关闭平动伺服");
+            }
+            return;
+        }
+        driver.onPostAnimationPhysicsTick();
+        if (joint.getRotationOrder() != RotationOrder.XYZ || !joint.checkRotationOrder()) {
+            throw new AssertionError(driver.name + " 旋转驱动应默认使用 XYZ");
+        }
         boolean left = driver.name.contains(".left_");
         double open = joint.get(left ? MotorParam.UpperLimit : MotorParam.LowerLimit, 4);
         double target = joint.get(MotorParam.ServoTarget, 4);

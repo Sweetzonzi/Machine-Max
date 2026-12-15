@@ -16,7 +16,7 @@ public class JointDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<JointDriverSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
-            Codec.STRING.optionalFieldOf("rotation_order", "ZYX").forGetter(JointDriverSubsystemStaticAttr::getRotationOrder),
+            Codec.STRING.optionalFieldOf("rotation_order", "XYZ").forGetter(JointDriverSubsystemStaticAttr::getRotationOrder),
             Codec.unboundedMap(Axis.CODEC, JointDriverAxisAttr.CODEC).fieldOf("axes").forGetter(JointDriverSubsystemStaticAttr::getAxes),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr)
     ).apply(instance, JointDriverSubsystemStaticAttr::new));

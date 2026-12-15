@@ -599,7 +599,7 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
      * <p>获取当前帧关节的旋转，若当前连接点未被连接到另一连接点，则返回零向量</p>
      * <p>Get the frame rotation of the joint, if the connector is not connected to another connector, return the zeros</p>
      *
-     * @return 当前帧关节的旋转 (deg, ZYX order)
+     * @return 按关节当前旋转顺序分解的 XR、YR、ZR 读数（度），未连接时为零向量
      */
     public Vector3f getPivotRotation() {
         if (attachedConnector != null && joint != null) {

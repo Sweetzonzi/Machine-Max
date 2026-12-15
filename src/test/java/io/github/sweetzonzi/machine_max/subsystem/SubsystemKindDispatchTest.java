@@ -123,7 +123,12 @@ class SubsystemKindDispatchTest {
         AbstractSubsystemStaticAttr staticAttr = MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.get(PROBE_DEFINITION);
         assertInstanceOf(JointDriverSubsystemStaticAttr.class, staticAttr);
         JointDriverSubsystemStaticAttr jointStatic = (JointDriverSubsystemStaticAttr) staticAttr;
-        assertEquals("ZYX", jointStatic.getRotationOrder());
+        assertEquals("XYZ", jointStatic.getRotationOrder());
+        var explicit = assertInstanceOf(JointDriverSubsystemStaticAttr.class, parseStatic("""
+                {"type":"machine_max:joint_driver","rotation_order":"ZYX",
+                 "axes":{"YR":{"max_force":1200,"max_speed":90}}}
+                """));
+        assertEquals("ZYX", explicit.getRotationOrder());
         assertEquals(1200f, jointStatic.getAxes().get(Axis.YR).maxForce());
         assertEquals(90f, jointStatic.getAxes().get(Axis.YR).maxSpeed());
 

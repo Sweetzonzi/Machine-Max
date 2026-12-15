@@ -53,8 +53,8 @@
     "rotation_order": {
       "type": "string",
       "enum": ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"],
-      "default": "ZYX",
-      "description": "关节旋转顺序，必须与同一关节上的其他驱动配置一致。"
+      "default": "XYZ",
+      "description": "Bullet 固定轴顺序。默认 XYZ 对应 Blockbench 局部轴 ZYX。仅驱动平移时忽略此项。"
     },
     "axes": {
       "type": "object",
@@ -85,7 +85,7 @@
   "examples": [
     {
       "type": "machine_max:joint_driver",
-      "rotation_order": "ZYX",
+      "rotation_order": "XYZ",
       "axes": {
         "YR": {
           "max_force": 1200,

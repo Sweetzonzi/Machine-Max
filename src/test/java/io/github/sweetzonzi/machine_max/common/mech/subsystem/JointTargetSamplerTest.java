@@ -173,6 +173,21 @@ class JointTargetSamplerTest {
     }
 
     @Test
+    void bulletXyzPreservesBlockbenchIntrinsicZyxAnglesOnAlignedMount() {
+        OLocator socket = new OLocator(Vec3.ZERO, Vec3.ZERO);
+        new OBone("hip", null, Vec3.ZERO, Vec3.ZERO, new LinkedHashMap<>(Map.of("socket", socket)), List.of(), null);
+        Vec3 angles = new Vec3(Math.toRadians(30), Math.toRadians(20), Math.toRadians(10));
+        var pose = new KeyAnimData(Vec3.ZERO, angles, UNIT_SCALE);
+        var animated = JointTargetSampler.animatedLocator(socket, JointTargetSampler.locatorBoneChain(socket, "hip"),
+                name -> pose, 0.7f, new Transform());
+        Quaternion frame = new Quaternion().fromAngles(0f, (float) Math.PI, 0f);
+        var target = JointTargetSampler.sample(new Transform(), animated, frame, RotationOrder.XYZ);
+        assertEquals(angles.x, JointTargetSampler.servoTarget(target, Axis.XR), EPSILON);
+        assertEquals(-angles.y, JointTargetSampler.servoTarget(target, Axis.YR), EPSILON);
+        assertEquals(angles.z, JointTargetSampler.servoTarget(target, Axis.ZR), EPSILON);
+    }
+
+    @Test
     void connectorYawFollowsTheEditorForBothDoorDirections() {
         Quaternion frame = new Quaternion().fromAngles(0f, (float) Math.PI, 0f);
         for (float degrees : new float[]{-80, -75, 30, 75, 80}) {

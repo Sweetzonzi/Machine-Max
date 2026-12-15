@@ -29,6 +29,8 @@ public class JointDriverSubsystem extends BasicSubsystem {
     public final JointDriverSubsystemAttr attr;
     @Nullable
     public final AdvancedConnector connector;
+    /** 纯平动驱动不接管旋转顺序，关节上的旋转限位和弹簧继续使用自身的参考轴。 */
+    @Nullable
     private final RotationOrder rotationOrder;
 
     private New6Dof drivenJoint;
@@ -39,7 +41,8 @@ public class JointDriverSubsystem extends BasicSubsystem {
     public JointDriverSubsystem(ISubsystemHost owner, String name, JointDriverSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
-        this.rotationOrder = RotationOrder.valueOf(attr.staticAttribute.rotationOrder);
+        this.rotationOrder = attr.staticAttribute.axes.keySet().stream().anyMatch(Axis::isRotational)
+                ? RotationOrder.valueOf(attr.staticAttribute.rotationOrder) : null;
         if (owner.getSubPart() != null
                 && owner.getSubPart().connectors.get(attr.controlledConnector) instanceof AdvancedConnector advanced) {
             this.connector = advanced;
@@ -66,9 +69,11 @@ public class JointDriverSubsystem extends BasicSubsystem {
         New6Dof joint = connector.joint;
         if (joint != drivenJoint) {
             releaseDrive();
-            previousRotationOrder = joint.getRotationOrder();
             previousMotorStates = captureMotorStates(joint);
-            joint.setRotationOrder(rotationOrder);
+            if (rotationOrder != null) {
+                previousRotationOrder = joint.getRotationOrder();
+                joint.setRotationOrder(rotationOrder);
+            }
             drivenJoint = joint;
         }
 
