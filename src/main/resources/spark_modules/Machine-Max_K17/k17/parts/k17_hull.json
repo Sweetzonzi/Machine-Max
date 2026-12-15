@@ -298,14 +298,6 @@
                 "global"
               ]
             },
-            "camera_discovery_targets": {
-              "gunner_sight": [
-                "global"
-              ],
-              "commander_sight": [
-                "global"
-              ]
-            },
             "dismount_locators": [],
             "third_hud_layout": "machine_max:morden_ground_basic_third"
           },
@@ -317,11 +309,6 @@
             "passenger_num_outputs": {
               "passenger_num": [
                 "local",
-                "global"
-              ]
-            },
-            "camera_discovery_targets": {
-              "gunner_sight": [
                 "global"
               ]
             },

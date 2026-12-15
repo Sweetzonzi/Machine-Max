@@ -377,7 +377,28 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
      * 保留发现顺序，同一控制器在 base 和当前子组中出现时只返回一次。
      */
     public List<WeaponControllerSubsystem> getActiveMainWeaponControllers() {
-        Set<String> channels = controlGroupSet.getMergedMainWeaponTargets().keySet();
+        return activeWeaponControllersOn(controlGroupSet.getMergedMainWeaponTargets().keySet());
+    }
+
+    /**
+     * 主线程：按当前副武器输出频道取得全部有效 WC。<br>
+     * 候选来自 {@link #getActiveWeaponControllers()}，以副武器开火频道区分主／副控制器，
+     * 保留发现顺序，同一控制器在 base 和当前子组中出现时只返回一次。
+     *
+     * @return 当前控制组副武器频道命中的有效武器控制器，没有时为空列表
+     */
+    public List<WeaponControllerSubsystem> getActiveSecondaryWeaponControllers() {
+        return activeWeaponControllersOn(controlGroupSet.getMergedSecondaryWeaponTargets().keySet());
+    }
+
+    /**
+     * 在活动武器控制器中筛出能收到指定频道集合的控制器。<br>
+     * 控制器必须启用、未摧毁且宿主子零件未移除；结果保持活动集合的发现顺序。
+     *
+     * @param channels 当前控制组某一类武器输出频道的频道名集合
+     * @return 命中的有效武器控制器，没有时为空列表
+     */
+    private List<WeaponControllerSubsystem> activeWeaponControllersOn(Set<String> channels) {
         List<WeaponControllerSubsystem> result = new ArrayList<>();
         for (WeaponControllerSubsystem controller : getActiveWeaponControllers()) {
             if (controller.isActive() && !controller.isDestroyed() && !controller.getSubPart().isRemoved
@@ -393,6 +414,42 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     public WeaponControllerSubsystem getActiveMainWeaponController() {
         List<WeaponControllerSubsystem> controllers = getActiveMainWeaponControllers();
         return controllers.isEmpty() ? null : controllers.getFirst();
+    }
+
+    /**
+     * 主线程：按当前控制组的武器归属查找炮镜。主武器控制器优先，其次副武器控制器；
+     * 每台控制器按自身发现顺序取第一台仍有效的视点。视点类型不限，{@code camera} 与
+     * {@code sight} 都算，过滤条件与 {@link #getViewCandidates()} 相同。
+     *
+     * @return 第一台可用武器视点及其发现控制器；当前控制组没有可用武器视点时返回 {@code null}
+     */
+    @Nullable
+    public ViewCandidate findActiveWeaponViewpoint() {
+        for (WeaponControllerSubsystem controller : getActiveMainWeaponControllers()) {
+            ViewCandidate candidate = firstActiveViewpoint(controller);
+            if (candidate != null) return candidate;
+        }
+        for (WeaponControllerSubsystem controller : getActiveSecondaryWeaponControllers()) {
+            ViewCandidate candidate = firstActiveViewpoint(controller);
+            if (candidate != null) return candidate;
+        }
+        return null;
+    }
+
+    /**
+     * 取一台活动武器控制器发现的第一台有效视点。
+     *
+     * @param controller 已通过活动资格筛选的武器控制器
+     * @return 可用视点与发现控制器；没有有效视点时返回 {@code null}
+     */
+    @Nullable
+    private ViewCandidate firstActiveViewpoint(WeaponControllerSubsystem controller) {
+        for (AbstractViewpointSubsystem viewpoint : controller.getDiscoveredViewpoints()) {
+            if (isViewCandidate(viewpoint)) {
+                return new ViewCandidate(viewpoint, controller);
+            }
+        }
+        return null;
     }
 
     @Override

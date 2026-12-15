@@ -797,6 +797,14 @@
             "subsystem.machine_max.main_controller": {
               "type": "machine_max:weapon_controller",
               "definition": "machine_max:main_weapon_controller",
+              "camera_discovery_targets": {
+                "gunner_sight": [
+                  "subsystem.machine_max.gunner_sight"
+                ],
+                "commander_day_sight": [
+                  "subsystem.machine_max.commander_optics"
+                ]
+              },
               "control_outputs": {
                 "weapon_control": [
                   "subsystem.machine_max.azimuth_driver",
@@ -888,11 +896,6 @@
               "loader_discovery_inputs": [
                 "crew.reload.gunner"
               ],
-              "camera_discovery_targets": {
-                "gunner_sight": [
-                  "global"
-                ]
-              },
               "dismount_locators": [
                 "turret_exit_left",
                 "turret_exit_right"
@@ -908,11 +911,6 @@
               "loader_discovery_inputs": [
                 "crew.reload.commander"
               ],
-              "camera_discovery_targets": {
-                "commander_day_sight": [
-                  "subsystem.machine_max.commander_optics"
-                ]
-              },
               "dismount_locators": [
                 "turret_exit_left",
                 "turret_exit_right"

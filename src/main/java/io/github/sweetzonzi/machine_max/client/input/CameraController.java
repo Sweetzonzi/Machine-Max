@@ -13,6 +13,7 @@ import io.github.sweetzonzi.machine_max.client.event.ComputeCameraPosEvent;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.molang.HudCameraEvents;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlMode;
 import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
@@ -580,15 +581,51 @@ public final class CameraController {
             exitCameraMode();
             return;
         }
-        if (activeCamera instanceof SightSubsystem) {
-            updateFixed();
-        }
         if (activeCamera == null) {
             seatCameraType = CLIENT.options.getCameraType();
         }
+        enterViewpoint(devices.get(index));
+    }
+
+    /**
+     * 主线程：按当前控制组切换武器炮镜。<br>
+     * 已在目标炮镜中时退出，并按座位允许的视角优先恢复第三人称；在座椅或其它设备视点中时
+     * 切到当前控制组主武器优先、副武器其次找到的第一台武器视点，没有可用视点时不产生操作。
+     * 这条路径不依赖也不修改 F5 的循环列表。
+     */
+    public static void toggleWeaponSight() {
+        if (controllingSeat == null
+                || controllingSeat.getControlGroupSet().getEffectiveControlMode() != ControlMode.GROUND) {
+            return;
+        }
+        AbstractControllableSubsystem.ViewCandidate candidate = controllingSeat.findActiveWeaponViewpoint();
+        AbstractViewpointSubsystem target = candidate == null ? null : candidate.viewpoint();
+        if (activeCamera != null && activeCamera == target) {
+            seatCameraType = preferredSeatCameraType(controllingSeat);
+            exitCameraMode();
+            return;
+        }
+        if (target == null) {
+            return;
+        }
+        seatCameraType = preferredSeatCameraType(controllingSeat);
+        enterViewpoint(target);
+    }
+
+    /** 主线程：座位允许时优先恢复第三人称，否则恢复第一人称。 */
+    private static CameraType preferredSeatCameraType(SeatSubsystem seat) {
+        return seat.attr.staticAttribute.views.enableThirdPerson()
+                ? CameraType.THIRD_PERSON_BACK : CameraType.FIRST_PERSON;
+    }
+
+    /** 主线程切入指定实体视点，继承当前期望目标并重置新设备的显示状态。 */
+    private static void enterViewpoint(AbstractViewpointSubsystem viewpoint) {
+        if (activeCamera instanceof SightSubsystem) {
+            updateFixed();
+        }
         // 所有视点都继承期望目标；可转摄像头保留尚未追到的观察目标。
         Vec3 inheritedAimPoint = currentAimTargetPoint();
-        activeCamera = devices.get(index);
+        activeCamera = viewpoint;
         controllingSeat.setActiveCamera(activeCamera);
         if (activeCamera instanceof CameraSubsystem camera) {
             camera.enterView(inheritedAimPoint);

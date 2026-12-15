@@ -1,7 +1,7 @@
 {
     "base_group": {
         "name": "controlGroup.machine_max.base",
-        "control_mode": "inherit",
+        "control_mode": "ground",
         "move_targets": {},
         "view_targets": {},
         "regular_targets": {},

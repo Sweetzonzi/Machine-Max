@@ -838,11 +838,6 @@
             "definition": "machine_max:default_3rd_seat",
             "locator": "commander_seat",
             "control_group_preset": "machine_max:mtlb_commander",
-            "camera_discovery_targets": {
-              "gunner_sight": [
-                "global"
-              ]
-            },
             "passenger_num_outputs": {
               "passenger_num": [
                 "local",

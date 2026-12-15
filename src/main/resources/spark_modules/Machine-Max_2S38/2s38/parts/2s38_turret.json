@@ -170,6 +170,14 @@
             "subsystem.machine_max.main_controller": {
               "type": "machine_max:weapon_controller",
               "definition": "machine_max:main_weapon_controller",
+              "camera_discovery_targets": {
+                "gunner_sight": [
+                  "subsystem.machine_max.gunner_optics"
+                ],
+                "commander_sight": [
+                  "subsystem.machine_max.commander_optics"
+                ]
+              },
               "control_outputs": {
                 "weapon_control": [
                   "global"

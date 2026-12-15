@@ -1,7 +1,7 @@
 {
   "base_group": {
     "name": "controlGroup.machine_max.gunner",
-    "control_mode": "inherit",
+    "control_mode": "ground",
     "move_targets": {},
     "regular_targets": {},
     "bindings": [],

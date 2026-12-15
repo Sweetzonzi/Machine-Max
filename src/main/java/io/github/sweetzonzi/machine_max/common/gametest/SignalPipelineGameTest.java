@@ -227,9 +227,7 @@ public final class SignalPipelineGameTest {
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
         try {
             var turret = part.subParts.get("sub_part.machine_max.main");
-            var gun = part.subParts.get("sub_part.t90a.gun");
             var seat = (SeatSubsystem) turret.findOwnSubsystem("subsystem.machine_max.gunner_seat");
-            var sight = gun.findOwnSubsystem("subsystem.machine_max.gunner_sight");
             var port = part.allConnectors.values().iterator().next().signalPort;
 
             seat.getSignalInputChannels().computeIfAbsent("probe_input", k -> new SignalChannel()).put(seat, 1f);
@@ -244,8 +242,6 @@ public final class SignalPipelineGameTest {
             helper.assertTrue(vehicle.subSystemController.getSignalInputChannels().get("probe_bus") == null, "总线临时频道被清空");
             helper.assertTrue(part.getSignalInputChannels().get("probe_part") == null, "Part 临时存储被清空");
             helper.assertTrue(port.getSignalInputChannels().get("probe_port") == null, "端口缓冲被清空");
-            helper.assertTrue(seat.getDiscoveredCameras().equals(List.of(sight)),
-                    "清空后仍按当前接线重新发现镜头");
             helper.succeed();
         } finally {
             vehicle.onRemoveFromLevel();

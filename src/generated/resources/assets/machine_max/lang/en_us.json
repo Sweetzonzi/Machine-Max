@@ -399,6 +399,7 @@
   "key.machine_max.ground.leftward": "Leftward",
   "key.machine_max.ground.rightward": "Rightward",
   "key.machine_max.ground.toggle_hand_brake": "Hand Brake (Toggle)",
+  "key.machine_max.ground.toggle_weapon_sight": "Toggle Gunner Sight",
   "key.machine_max.ground.up_shift": "Shift Up",
   "machine_max.category.decoration": "Decoration",
   "machine_max.category.misc": "Misc",

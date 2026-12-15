@@ -1,7 +1,7 @@
 {
   "base_group": {
     "name": "controlGroup.m1a2_sep.loader_mg",
-    "control_mode": "inherit",
+    "control_mode": "ground",
     "move_targets": {},
     "regular_targets": {},
     "bindings": [],

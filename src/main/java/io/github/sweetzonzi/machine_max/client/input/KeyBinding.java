@@ -34,6 +34,7 @@ public class KeyBinding {
     public static final String GROUND_DOWN_SHIFT_KEY = MMLanguageRegistry.KEY_GROUND_DOWN_SHIFT.tag;
     public static final String GROUND_HAND_BRAKE_KEY = MMLanguageRegistry.KEY_GROUND_HAND_BRAKE.tag;
     public static final String GROUND_TOGGLE_HAND_BRAKE_KEY = MMLanguageRegistry.KEY_GROUND_TOGGLE_HAND_BRAKE.tag;
+    public static final String GROUND_TOGGLE_WEAPON_SIGHT_KEY = MMLanguageRegistry.KEY_GROUND_TOGGLE_WEAPON_SIGHT.tag;
 
     public static final String ASSEMBLY_ADD_ATTACH_ANGLE_KEY = MMLanguageRegistry.KEY_ASSEMBLY_ADD_ATTACH_ANGLE.tag;
     public static final String ASSEMBLY_SUB_ATTACH_ANGLE_KEY = MMLanguageRegistry.KEY_ASSEMBLY_SUB_ATTACH_ANGLE.tag;
@@ -80,6 +81,7 @@ public class KeyBinding {
         event.register(KeyBinding.groundDownShiftKey);//地面载具降档
         event.register(KeyBinding.groundHandBrakeKey);//地面载具手刹
         event.register(KeyBinding.groundToggleHandBrakeKey);//地面载具手刹切换
+        event.register(KeyBinding.groundToggleWeaponSightKey);//地面载具切换炮镜
         //船只
 
         //飞行器
@@ -203,6 +205,13 @@ public class KeyBinding {
             KeyCategory.GROUND,//键位冲突类型
             InputConstants.UNKNOWN,//默认按键无
             KeyCategory.GROUND.getCategory()//键位类型
+    );
+    /** 按当前控制组切换武器炮镜，默认左 Shift 键 */
+    public static KeyMapping groundToggleWeaponSightKey = new KeyMapping(GROUND_TOGGLE_WEAPON_SIGHT_KEY,
+            KeyCategory.GROUND,
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_LEFT_SHIFT,
+            KeyCategory.GROUND.getCategory()
     );
 
     public static KeyMapping assemblyAddAttachAngleKey = new KeyMapping(ASSEMBLY_ADD_ATTACH_ANGLE_KEY,//键位名称

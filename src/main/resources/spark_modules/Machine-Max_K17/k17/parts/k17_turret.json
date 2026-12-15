@@ -131,6 +131,14 @@
                 "global"
               ]
             },
+            "camera_discovery_targets": {
+              "gunner_sight": [
+                "subsystem.machine_max.gunner_optics"
+              ],
+              "commander_sight": [
+                "subsystem.machine_max.commander_optics"
+              ]
+            },
             "first_hud_layout": "k17:k17_weapon_feed",
             "third_hud_layout": "k17:k17_weapon_feed",
             "scope_hud_layout": "k17:k17_weapon_feed"
@@ -208,6 +216,11 @@
             "control_outputs": {
               "weapon.atgm": [
                 "global"
+              ]
+            },
+            "camera_discovery_targets": {
+              "gunner_sight": [
+                "subsystem.machine_max.gunner_optics"
               ]
             },
             "first_hud_layout": "k17:k17_weapon_tubes",
