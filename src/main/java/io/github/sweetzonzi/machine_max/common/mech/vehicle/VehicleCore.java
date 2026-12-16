@@ -18,6 +18,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.physics_test.PhysicsTest;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalTopology;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
@@ -449,16 +450,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 清空先于首跳表重建与发现，新绑定面对的是空槽；后续业务 tick、物理采样与主线程反馈重新填充。
      */
     public void clearSignalStorage() {
-        subSystemController.clearSignalStorage();
-        for (RegularPart part : partMap.values()) {
-            part.clearSignalStorage();
-            for (AbstractSubsystem subsystem : part.getAllSubsystems()) {
-                subsystem.clearSignalStorage();
-            }
-            for (AbstractConnector connector : part.allConnectors.values()) {
-                connector.signalPort.getSignalInputChannels().clear();
-            }
-        }
+        SignalTopology.clearSignalStorage(partMap.values(), subSystemController);
     }
 
     /**
@@ -473,20 +465,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 于是跨零件的交互区停在一个接线尚未完成的快照上。
      */
     public void rebuildSignalTargets() {
-        for (RegularPart part : partMap.values()) {
-            for (AbstractSubsystem subsystem : part.getAllSubsystems()) {
-                subsystem.setTargetFromNames();
-            }
-            for (AbstractConnector connector : part.allConnectors.values()) {
-                if (connector.signalPort != null) connector.signalPort.setTargetFromNames();
-            }
-            for (SubPart subPart : part.subParts.values()) {
-                if (subPart.interactBoxes == null) continue;
-                for (InteractBox interactBox : subPart.interactBoxes.values()) {
-                    interactBox.setTargetFromNames();
-                }
-            }
-        }
+        SignalTopology.rebuildSignalTargets(partMap.values());
     }
 
     private static HpRecalcMode modeFor(VehicleStructureChangeEvent.Reason reason) {
