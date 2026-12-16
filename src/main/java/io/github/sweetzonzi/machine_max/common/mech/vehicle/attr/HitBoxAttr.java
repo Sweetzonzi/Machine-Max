@@ -71,11 +71,12 @@ public class HitBoxAttr {
     }
 
     /**
-     * 装载期检查：命中框引用的子系统必须属于同一子部件。
+     * 装载期检查：命中框引用的子系统必须安装在本变体的某个子部件上。
      *
-     * <p>{@link io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox} 按名称在
-     * <em>宿主子部件</em>的子系统表里解析，跨子部件的名字永远解析不到；这里提前把拼错或挂错位置拦下来，
-     * 避免伤害静默地不传递给任何子系统。</p>
+     * <p>{@link io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox} 按名称在本
+     * 零件全域解析子系统；子系统名在编码期已保证 Part 内唯一，因此命中框可以引用同一变体中任意
+     * 子部件安装的子系统。跨变体、跨零件或不存在的名字解析不到，这里提前拒绝，避免伤害静默地不传递
+     * 给任何子系统。</p>
      *
      * @param variant     命中框所属变体
      * @param subPartName 宿主子部件名称
@@ -91,12 +92,12 @@ public class HitBoxAttr {
             }
         }
         if (subsystem == null || subsystem.isEmpty()) return;
-        SubPartAttr subPart = variant.getSubParts().get(subPartName);
-        if (subPart != null && !subPart.getSubsystems().containsKey(subsystem)) {
-            throw new PackContentException(
-                    MMLanguageRegistry.ERROR_PART_HITBOX_SUBSYSTEM_NOT_FOUND.component(
-                            variant.getModel().toString(), subPartName, hitBoxName, subsystem));
+        for (SubPartAttr candidate : variant.getSubParts().values()) {
+            if (candidate.getSubsystems().containsKey(subsystem)) return;
         }
+        throw new PackContentException(
+                MMLanguageRegistry.ERROR_PART_HITBOX_SUBSYSTEM_NOT_FOUND.component(
+                        variant.getModel().toString(), subPartName, hitBoxName, subsystem));
     }
 
     public static final Codec<HitBoxAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(

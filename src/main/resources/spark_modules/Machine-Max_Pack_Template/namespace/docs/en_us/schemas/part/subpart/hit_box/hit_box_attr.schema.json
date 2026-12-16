@@ -18,7 +18,7 @@
     "subsystem": {
       "type": "string",
       "default": "",
-      "description": "Subsystem name. Damage taken by this hit box is applied to the named subsystem as well."
+      "description": "Subsystem name. Damage taken by this hit box is applied to the named subsystem as well. The name is resolved across the whole Part of this variant, so it may reference a subsystem installed on any SubPart of the same variant; leave empty for an ordinary hit box."
     },
     "module": {
       "type": "string",

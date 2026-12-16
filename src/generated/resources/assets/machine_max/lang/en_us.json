@@ -37,7 +37,7 @@
   "error.machine_max.part.empty_sub_parts": "Variant %1$s declares no sub-part in model %2$s",
   "error.machine_max.part.empty_variants": "A part must declare at least one variant",
   "error.machine_max.part.hitbox_bone_not_found": "No bone for hit-box %2$s in model %1$s, or the bone is outside this sub-part's interval",
-  "error.machine_max.part.hitbox_subsystem_not_found": "Hit-box %3$s in sub-part %2$s of model %1$s references missing subsystem %4$s",
+  "error.machine_max.part.hitbox_subsystem_not_found": "Hit-box %3$s in sub-part %2$s of model %1$s references subsystem %4$s, which is not installed on any sub-part of this variant",
   "error.machine_max.part.hitbox_unsupported_shape": "Unsupported hit-box shape %1$s; expected box/sphere/cylinder/capsule/wheel",
   "error.machine_max.part.interactbox_bone_not_found": "Bone %4$s of interact box %3$s is outside the interval of sub-part %2$s in model %1$s",
   "error.machine_max.part.interactbox_unsupported_mode": "Unsupported interact mode %4$s for interact box %3$s in sub-part %2$s of model %1$s; expected fast/accurate",

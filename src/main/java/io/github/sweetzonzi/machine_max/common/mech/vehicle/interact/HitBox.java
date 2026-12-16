@@ -2,7 +2,9 @@ package io.github.sweetzonzi.machine_max.common.mech.vehicle.interact;
 
 import cn.solarmoon.spark_core.molang.MolangContextRegistry;
 import cn.solarmoon.spark_core.molang.runtime.MolangExpression;
+import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
 import cn.solarmoon.spark_core.util.SparkMathKt;
+import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IModularSubsystem;
@@ -52,11 +54,33 @@ public class HitBox implements Target {
      */
     private final Vector3f localCenter;
 
+    /**
+     * 创建命中箱并绑定到其引用的子系统。
+     *
+     * <p>子系统名在所属 Part 全域解析，因此本命中箱的几何留在 {@code subPart}，而关联的子系统可以
+     * 安装在同一变体的任意 SubPart 上。子系统名跨 SubPart 在 Part 内唯一；留空表示普通命中箱。
+     * 显式写了非空名字却解析不到时抛出内容错误，异常带上型号、命中箱所在子部件、命中箱名与引用名。
+     * 子系统引用只在构建期解析一次并保存实例，构造后不再按名查找子系统。</p>
+     *
+     * @param subPart     命中箱几何所属的子部件
+     * @param attr        命中箱属性
+     * @param hitBoxKey   命中箱在本子部件内的骨骼名键
+     * @param localCenter 本子部件刚体质心坐标系下的几何代表中心，可为 {@code null}
+     */
     public HitBox(SubPart subPart, HitBoxAttr attr, String hitBoxKey, @Nullable Vector3f localCenter) {
         this.subPart = subPart;
         this.attr = attr;
         this.hitBoxKey = hitBoxKey;
-        this.subsystem = subPart.findOwnSubsystem(attr.subsystem);
+        String declared = attr.subsystem;
+        if (declared == null || declared.isEmpty()) {
+            this.subsystem = null;
+        } else {
+            this.subsystem = subPart.part.findSubsystem(declared);
+            if (this.subsystem == null) {
+                throw new PackContentException(MMLanguageRegistry.ERROR_PART_HITBOX_SUBSYSTEM_NOT_FOUND.component(
+                        subPart.part.variant.getModel().toString(), subPart.name, hitBoxKey, declared));
+            }
+        }
         this.localCenter = localCenter == null ? new Vector3f() : localCenter.clone();
         alwaysActive = attr.condition.isEmpty() || attr.condition.equalsIgnoreCase("true");
         this.hitBoxCondition = alwaysActive ? null : MolangContextRegistry.compile(attr.condition, subPart.part.getSparkMolangContext());

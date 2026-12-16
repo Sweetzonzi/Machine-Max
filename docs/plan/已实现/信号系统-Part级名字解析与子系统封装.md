@@ -18,7 +18,7 @@
 
 内容是已经在用交互区当具名目标的：`passenger_num_outputs.occupied` 的目标里就有 `interact.machine_max.seat` 与连接点名（`Machine-Max_Civilian/machine_max/parts/van/van_seat.json`）。
 
-Part 层不持有任何按名索引表：按名读取只有 `AbstractPart#findSubsystem` / `#findConnector` / `#findInteractBox` 三个现场遍历方法（§3.1）。子系统表由宿主口交出值（`SubPart#ownSubsystems()`），不以可按名查的裸 Map 暴露；子零件内按名定位走 `SubPart#findOwnSubsystem`（存档恢复、MoLang、能源端口、命中箱子系统绑定用）。连接点表 `SubPart#connectors` 保持 public `LinkedHashMap`，不在本轮封装（§3.2 末），它的迭代序同时是线上序号的来源（§3.6）。
+Part 层不持有任何按名索引表：按名读取只有 `AbstractPart#findSubsystem` / `#findConnector` / `#findInteractBox` 三个现场遍历方法（§3.1）。子系统表由宿主口交出值（`SubPart#ownSubsystems()`），不以可按名查的裸 Map 暴露；子零件内按名定位走 `SubPart#findOwnSubsystem`（存档恢复、MoLang、能源端口用）；命中箱子系统绑定按所属 Part 全域解析，可以引用同一变体任意子零件上安装的子系统。连接点表 `SubPart#connectors` 保持 public `LinkedHashMap`，不在本轮封装（§3.2 末），它的迭代序同时是线上序号的来源（§3.6）。
 
 线上寻址与名字分开：9 个网络载荷（子系统、座位/视点、连接点）的类注释与编解码按 `(子零件 ID, 声明序序号)` 定位（§3.6），载荷里不出现子系统名、座位名或连接点名；`SubsystemInteractPayload` 保持 `(子零件 ID, 交互区名)`（§3.6 说明理由）。名字用于翻译键、存档键与日志，`IAmmoSupplier.SupplierRef` 与 `ReloadJobKey` 也按名字编码（§3.6 给出理由）。
 
@@ -92,7 +92,7 @@ public void installSubsystem(String name, AbstractSubsystem subsystem);
 ```
 
 - `ownSubsystems()` 返回 `Collection` 而不是 `Map`：没有键就没有顺便按名查找的入口，“用错表”在写法上就不顺手。
-- `findOwnSubsystem` 必须保留。网络载荷按 `(subPartId, 序号)` 定位（§3.6），而存档恢复（`AbstractPart#restoreState`）、MoLang、`MechPowerPort`、`HitBox` 的子系统绑定、`Engine` / `Gearbox` / `Motor` / `Transmission` 的动力寻址按名字，要的都是“**这个**子零件上的那个子系统”。
+- `findOwnSubsystem` 必须保留。网络载荷按 `(subPartId, 序号)` 定位（§3.6），而存档恢复（`AbstractPart#restoreState`）、MoLang、`MechPowerPort`、`Engine` / `Gearbox` / `Motor` / `Transmission` 的动力寻址按名字，要的都是“**这个**子零件上的那个子系统”；`HitBox` 的子系统绑定是例外，按所属 Part 全域解析，几何仍留在命中箱自己的子零件上。
 - `SubPart.destroy`、`SubPartData` 的遍历改走 `ownSubsystems()`。
 - S6 在同一个类上补了两个序号口（`subsystemIndex` / `subsystemAt`、`connectorIndex` / `connectorAt`），见 §3.6；交互区不序号化。
 

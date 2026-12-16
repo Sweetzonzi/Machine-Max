@@ -458,8 +458,8 @@ public enum MMLanguageRegistry {
             en_us, "Unsupported hit-box shape %1$s; expected box/sphere/cylinder/capsule/wheel"
     )),
     ERROR_PART_HITBOX_SUBSYSTEM_NOT_FOUND("error.machine_max.part.hitbox_subsystem_not_found", ImmutableMap.of(
-            zh_cn, "模型 %1$s 的子部件 %2$s 中，碰撞箱 %3$s 引用的子系统 %4$s 不存在",
-            en_us, "Hit-box %3$s in sub-part %2$s of model %1$s references missing subsystem %4$s"
+            zh_cn, "模型 %1$s 的子部件 %2$s 中，碰撞箱 %3$s 引用的子系统 %4$s 未安装在该变体的任何子部件上",
+            en_us, "Hit-box %3$s in sub-part %2$s of model %1$s references subsystem %4$s, which is not installed on any sub-part of this variant"
     )),
     ERROR_PART_INTERACTBOX_BONE_NOT_FOUND("error.machine_max.part.interactbox_bone_not_found", ImmutableMap.of(
             zh_cn, "模型 %1$s 的子部件 %2$s 中，交互区 %3$s 的骨骼 %4$s 不在本子部件区间内",

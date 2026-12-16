@@ -473,27 +473,32 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     }
 
     /**
-     * 把一次受击记录解析成宿主当前的命中箱：从事件上下文取 {@code HIT_BOX} 扩展里的命中箱，
-     * 再按它的<b>骨骼名</b>（{@link HitBox#getHitBoxKey()}，即 {@code SubPart#hitBoxes} 的键）
-     * 向宿主取当前那一个。没有扩展时沿用 SubPart 的回退判定（最厚命中箱）。
+     * 把一次受击记录解析成当前仍关联到本子系统的命中箱。
      * <p>
-     * 只按名字解析，因此结构变化替换掉命中箱实例后不会指到旧几何；名字在宿主上已不存在时返回
-     * {@code null}，调用方按"没有可用来源"处理。取键不能用 {@code HitBoxAttr#id}——那是
-     * "同一次攻击不重复命中"的伤害分组键，可以缺省为 {@code part}，也可以在同件内重复，
-     * 用它查表既查不到（键本来就是骨骼名）也指不准。
+     * 从事件上下文取 {@code HIT_BOX} 扩展里的命中箱，按<b>实际命中的子零件与骨骼名</b>
+     * （{@link HitBox#getHitBoxKey()}）重新取当前实例：关联箱的几何可以属于同一 Part 的另一个
+     * SubPart，不能退回安装本子系统的子零件上按同名找。当前实例必须仍引用本子系统对象；
+     * 扩展缺失、命中子零件不同 Part、同名箱已被替换或关联已失效时都视为没有可用箱，
+     * 不拿安装处的同名箱顶替。结构变化替换掉命中箱实例后，本方法返回的是新实例。
+     * <p>
+     * 上下文没有 {@code HIT_BOX} 扩展的普通命中沿用安装宿主的回退判定（最厚命中箱）。
+     * 取键不能用 {@link HitBoxAttr#id}——那是"同一次攻击不重复命中"的伤害分组键，可以缺省或重复。
      *
      * @param event 受击记录，可为 {@code null}
-     * @return 宿主当前的命中箱；无记录、无宿主或名字已失效时为 {@code null}
+     * @return 实际命中且当前仍关联本子系统的命中箱；无记录、无安装宿主或引用已失效时为 {@code null}
      */
     @Nullable
     protected HitBox resolveHitBox(@Nullable SubPartDamageEvent.Pre event) {
-        SubPart host = getSubPart();
-        if (host == null || event == null) return null;
+        SubPart installed = getSubPart();
+        if (installed == null || event == null) return null;
         HitBox hitBox = event.getCtx() == null
                 ? null
                 : event.getCtx().extensions().get(MMDamageExtensions.HIT_BOX);
-        if (hitBox == null) return host.findStrongestHitBox();
-        return host.hitBoxes.get(hitBox.getHitBoxKey());
+        if (hitBox == null) return installed.findStrongestHitBox();
+        SubPart hitHost = event.getSubPart();
+        if (hitHost == null || hitHost.part != installed.part) return null;
+        HitBox current = hitHost.hitBoxes.get(hitBox.getHitBoxKey());
+        return current != null && current.getSubsystem() == this ? current : null;
     }
 
     /**
@@ -563,26 +568,27 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     }
 
     /**
-     * 起爆定位用的世界坐标：按 {@link #getLastHitBox()} 的命中箱局部形心与宿主
-     * <b>已发布的</b>位姿换算。
+     * 起爆定位用的世界坐标：按 {@link #getLastHitBox()} 的命中箱局部形心与<b>该命中箱所属
+     * 子零件</b>已发布的位姿换算。关联箱可以位于同一 Part 的另一个 SubPart，局部形心与旋转
+     * 都取几何所属子零件，不取安装本子系统的子零件。
      * <p>
-     * 换算式 {@code worldOrigin = hostPosition + hostRotation × hitBox.localCenter}，
-     * 其中位姿取宿主 {@code DestroyableObject#transform}（主线程可读的已发布快照），
+     * 换算式 {@code worldOrigin = hitHostPosition + hitHostRotation × hitBox.localCenter}，
+     * 其中位姿取几何所属子零件的 {@code DestroyableObject#transform}（主线程可读的已发布快照），
      * 不直接读取正在步进的物理刚体。
      * <p>
-     * 没有命中箱来源时回退宿主质心（即 {@code hostPosition}）。首期没有延迟殉爆请求队列，
-     * 因此起爆当时固定该坐标。
+     * 没有命中箱来源时回退安装宿主质心。首期没有延迟殉爆请求队列，因此起爆当时固定该坐标。
      * <p>
      * <b>调用线程：</b>主线程（子系统 tick 的摧毁边沿）。
      *
-     * @return 双精度世界坐标（方块）；宿主不可用时为零向量
+     * @return 双精度世界坐标（方块）；安装宿主不可用时为零向量
      */
     public Vec3 getLastDamageOrigin() {
         SubPart host = getSubPart();
         if (host == null) return Vec3.ZERO;
-        var pose = PhysicsBodyExtensionKt.stateOf(host.body);
-        Vec3 center = pose.getAbsoluteLocation();
         HitBox hitBox = getLastHitBox();
+        SubPart geometryHost = hitBox == null ? host : hitBox.getSubPart();
+        var pose = PhysicsBodyExtensionKt.stateOf(geometryHost.body);
+        Vec3 center = pose.getAbsoluteLocation();
         if (hitBox == null) return center;
         Vector3f localCenter = hitBox.getLocalCenter();
         Quaternion rotation = pose.getTransform().getRotation();
@@ -601,7 +607,8 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
      * {@code ExplosionManager#detonate} 的豁免重载即可跳过它。</p>
      *
      * <p>只豁免这一个命中箱：同一零件的其余装甲命中箱仍正常参与穿透与伤害结算，
-     * 即"弹从自己肚子里炸开"不额外吃亏，但爆炸仍须穿透其余结构才能外传。</p>
+     * 即"弹从自己肚子里炸开"不额外吃亏，但爆炸仍须穿透其余结构才能外传。豁免键的
+     * 所属子零件取实际提供该命中箱几何的子零件，与起爆定位的世界变换使用同一个宿主。</p>
      *
      * <p>没有命中箱来源时返回空集——不知道起爆点在哪个命中箱里，就一个都不豁免；
      * 不把宿主全部命中箱放行，那种豁免等于让整块装甲对这次爆炸透明。</p>
@@ -615,7 +622,7 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
         SubPart host = getSubPart();
         HitBox hitBox = getLastHitBox();
         if (host == null || hitBox == null) return Set.of();
-        return Set.of(new PenetrationKey(host, hitBox.getAttr().getId()));
+        return Set.of(new PenetrationKey(hitBox.getSubPart(), hitBox.getAttr().getId()));
     }
 
     public void onDestroyed() {
@@ -930,26 +937,23 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     }
 
     /**
-     * 本子系统命中箱在世界空间里的几何中心，作为它的代表点（喷烟点等）。
+     * 本子系统全部关联命中箱在世界空间里的几何中心，作为它的代表点（喷烟点、损毁表现等）。
      *
-     * <p>命中箱按骨骼名排序后取平均：{@code SubPart#hitBoxes} 是并发表，遍历序不稳定，排序让多块子系统
-     * 每次拿到同一个点。没有命中箱的型号（绑定炮闩的弹药架、没有命中箱的导弹架）回退到宿主呈现位置。</p>
+     * <p>关联箱可以分布在所属 Part 的多个子零件上，每个箱按自己的几何所属子零件的位姿换算，
+     * 再按稳定的「子零件声明序、骨骼键」顺序取平均。没有关联命中箱的型号（绑定炮闩的弹药架、
+     * 没有命中箱的导弹架）回退到安装宿主的呈现位置。</p>
      *
-     * @return 世界空间代表点；宿主不存在时返回 {@code null}
+     * @return 世界空间代表点；安装宿主不存在时返回 {@code null}
      */
     @Nullable
     protected Vec3 hitBoxCenter() {
         SubPart host = getSubPart();
         if (host == null) return null;
+        List<HitBox> boxes = host.part.findHitBoxes(this);
+        if (boxes.isEmpty()) return host.getPresentationPosition();
         Vec3 sum = Vec3.ZERO;
-        int count = 0;
-        for (Map.Entry<String, HitBox> entry : new TreeMap<>(host.hitBoxes).entrySet()) {
-            HitBox hitBox = entry.getValue();
-            if (hitBox.getSubsystem() != this) continue;
-            sum = sum.add(hitBox.point(1));
-            count++;
-        }
-        return count == 0 ? host.getPresentationPosition() : sum.scale(1.0 / count);
+        for (HitBox hitBox : boxes) sum = sum.add(hitBox.point(1));
+        return sum.scale(1.0 / boxes.size());
     }
 
     /** 客户端按当前听者和视角选择车内混音，供操作音与机械音共用。 */

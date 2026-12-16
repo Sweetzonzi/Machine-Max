@@ -1,9 +1,9 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-15",
+  "bundled_on": "2026-12-17",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "14d5a75c7d46b6720cfe46e592c96a41a0c22ee8",
+    "revision": "ff9d43f91c4171cad5205c7e3e5c4f930803865a",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -91,8 +91,8 @@
       },
       {
         "path": "references/schemas/part/subpart/hit_box/hit_box_attr.schema.json",
-        "bytes": 14919,
-        "sha256": "f0d49638e967c01f6af50430aac7b1f0aeed36523076258e3bf31c17b49705be"
+        "bytes": 15057,
+        "sha256": "8f52e6f4d8204b14c472b447f624884d2709514163428437cc8603592b6eb5f8"
       },
       {
         "path": "references/schemas/part/subpart/hit_box/modifier/condition/condition.schema.json",

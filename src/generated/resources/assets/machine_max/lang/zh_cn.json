@@ -37,7 +37,7 @@
   "error.machine_max.part.empty_sub_parts": "变体 %1$s 的模型 %2$s 没有声明任何子部件",
   "error.machine_max.part.empty_variants": "部件至少需要声明一个变体",
   "error.machine_max.part.hitbox_bone_not_found": "模型 %1$s 中找不到碰撞箱 %2$s 对应的骨骼，或该骨骼不属于本子部件区间",
-  "error.machine_max.part.hitbox_subsystem_not_found": "模型 %1$s 的子部件 %2$s 中，碰撞箱 %3$s 引用的子系统 %4$s 不存在",
+  "error.machine_max.part.hitbox_subsystem_not_found": "模型 %1$s 的子部件 %2$s 中，碰撞箱 %3$s 引用的子系统 %4$s 未安装在该变体的任何子部件上",
   "error.machine_max.part.hitbox_unsupported_shape": "碰撞箱形状 %1$s 不受支持，可选 box/sphere/cylinder/capsule/wheel",
   "error.machine_max.part.interactbox_bone_not_found": "模型 %1$s 的子部件 %2$s 中，交互区 %3$s 的骨骼 %4$s 不在本子部件区间内",
   "error.machine_max.part.interactbox_unsupported_mode": "模型 %1$s 的子部件 %2$s 中，交互区 %3$s 的交互模式 %4$s 不受支持，可选 fast/accurate",

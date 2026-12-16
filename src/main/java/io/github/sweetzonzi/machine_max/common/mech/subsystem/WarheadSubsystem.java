@@ -272,8 +272,12 @@ public class WarheadSubsystem extends ModularSubsystem {
         if (fuzeBindingWarned) return;
         SubPart host = getSubPart();
         // 命中框在本类型挂上宿主之前就已建好；读不到任何命中框时无从判断，保持静默
-        if (host == null || host.hitBoxes.isEmpty()) return;
-        if (host.findHitBox(this, FUZE_MODULE) != null) return;
+        if (host == null) return;
+        var boxes = host.part.findHitBoxes(this);
+        if (boxes.isEmpty()) return;
+        for (HitBox box : boxes) {
+            if (FUZE_MODULE.equals(box.getAttr().getModule())) return;
+        }
         fuzeBindingWarned = true;
         MachineMax.LOGGER.warn(
                 "弹头子系统 '{}-{}-{}' 没有任何 module 为 '{}' 的命中箱，碰撞不会触发它；"
@@ -603,9 +607,10 @@ public class WarheadSubsystem extends ModularSubsystem {
     }
 
     /**
-     * 起爆点：宿主质心 + 引信框局部形心的世界偏移，再按倒计时的零头沿速度外推。
+     * 起爆点：引信框所属子零件的质心 + 引信框局部形心的世界偏移，再按倒计时的零头沿该子零件速度外推。
      *
-     * <p>位姿读的是宿主<b>同步值</b>（{@link DestroyableObject#getPosition()} /
+     * <p>引信框可以关联到同一 Part 的另一个子零件，此时位姿、旋转与速度取几何所属子零件，
+     * 局部形心按它的质心坐标系旋转。位姿读的是<b>同步值</b>（{@link DestroyableObject#getPosition()} /
      * {@code getRotation()} / {@code getLinearVelocity()}）而不是刚体本身：服务端每 tick 在
      * {@code postTick} 把刚体位姿写进同一份同步数据，三项同源同刻，主线程读它们既不用跨线程
      * 同步刚体，也不会读到半更新的位姿。</p>
@@ -620,14 +625,21 @@ public class WarheadSubsystem extends ModularSubsystem {
      * @return 世界坐标（新实例）
      */
     private Vector3f detonationOrigin(SubPart host) {
-        Vector3f origin = host.getPosition();
-        HitBox fuzeBox = host.findHitBox(this, FUZE_MODULE);
+        HitBox fuzeBox = null;
+        for (HitBox box : host.part.findHitBoxes(this)) {
+            if (FUZE_MODULE.equals(box.getAttr().getModule())) {
+                fuzeBox = box;
+                break;
+            }
+        }
+        SubPart geometryHost = fuzeBox == null ? host : fuzeBox.getSubPart();
+        Vector3f origin = geometryHost.getPosition();
         if (fuzeBox != null) {
-            origin.addLocal(MMMath.localVectorToWorldVector(fuzeBox.getLocalCenter(), host.getRotation()));
+            origin.addLocal(MMMath.localVectorToWorldVector(fuzeBox.getLocalCenter(), geometryHost.getRotation()));
         }
         float lead = subTickLeadSeconds();
         if (lead != 0f) {
-            origin.addLocal(host.getLinearVelocity().mult(lead));
+            origin.addLocal(geometryHost.getLinearVelocity().mult(lead));
         }
         return origin;
     }
@@ -668,22 +680,21 @@ public class WarheadSubsystem extends ModularSubsystem {
      * 起点落在凸体内部时快照 {@code rayTest} 本身还是未定义行为。装药体同理——装药就是炸药，
      * 让它的壳对这次爆炸透明是合理的。</p>
      *
-     * <p>豁免<b>全部</b>引信框而不是只有一块：引信框可以有多块（上下两个引信面就是这种形状），
-     * 取哪一块当形心由 {@link SubPart#findHitBox} 的哈希序决定，只豁免那一块会让另一块随机挡路。</p>
+     * <p>豁免<b>全部</b>关联到本子系统的引信框与装药框，按 Part 全域收集：命中箱的几何可以分布在
+     * 多个子零件上，每个穿透键登记在实际提供该几何的子零件下。</p>
      *
      * <p>零件上的其余命中箱（结构、装甲、其它子系统）照常参与穿透与伤害结算：整件放行等于让
      * 这块装甲对爆炸透明，与殉爆给弹药架的结论一致。</p>
      *
-     * @param host 宿主子零件，作为穿透键的 owner
-     * @return 非空豁免键集合
+     * @param host 安装宿主子零件，用于定位所属 Part
+     * @return 非空豁免键集合，每个键的 owner 是命中箱几何所属子零件
      */
     private Set<PenetrationKey> collectIgnoredKeys(SubPart host) {
         Set<PenetrationKey> ignored = new HashSet<>();
-        for (HitBox box : host.hitBoxes.values()) {
-            if (box.getSubsystem() != this) continue;
+        for (HitBox box : host.part.findHitBoxes(this)) {
             String module = box.getAttr().getModule();
             if (FUZE_MODULE.equals(module) || CHARGE_MODULE.equals(module)) {
-                ignored.add(new PenetrationKey(host, box.getAttr().getId()));
+                ignored.add(new PenetrationKey(box.getSubPart(), box.getAttr().getId()));
             }
         }
         return ignored;

@@ -1338,9 +1338,13 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     /**
      * 按"属于哪个子系统、绑在哪个模块上"查本子零件的一个命中箱。
      *
-     * <p>子系统需要自己的几何时用这条：命中箱的 {@code subsystem} 与 {@code module} 是内容包里的
-     * 声明，子系统在运行期只知道自己叫什么，靠它反查才能拿到形心、材质与穿透 id。典型用法是
-     * 弹头取引信框的局部形心当起爆点、判断自己有没有绑上引信框。</p>
+     * <p><b>作用域是本子零件：</b>只遍历 {@link #hitBoxes}，不跨 SubPart。命中箱的几何属于它
+     * 自己的子零件，关联的子系统可以安装在同一 Part 的另一个子零件上，因此需要收集本子系统
+     * 全部关联箱的调用方使用 {@link AbstractPart#findHitBoxes(AbstractSubsystem)}，遍历本零件
+     * 全部几何的调用方使用 {@link AbstractPart#allHitBoxes()}。</p>
+     *
+     * <p>命中箱的 {@code subsystem} 与 {@code module} 是内容包里的声明，子系统在运行期靠它
+     * 反查才能拿到形心、材质与穿透 id。局部形心属于本子零件的质心坐标系。</p>
      *
      * <p>同一子系统可以有多块 {@code module} 相同的命中箱（弹头的上下两个引信面就是这种形状），
      * 本方法只交<b>其中一块</b>，取哪一块由 {@link #hitBoxes} 的哈希序决定——对形心对称的多块

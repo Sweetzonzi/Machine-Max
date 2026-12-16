@@ -171,6 +171,52 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     }
 
     /**
+     * 收集本部件内全部关联到指定子系统的命中箱。
+     *
+     * <p>命中箱的几何属于它自己的 SubPart，关联的子系统可以安装在同一变体的任意 SubPart 上，
+     * 因此按子系统反查必须遍历整个 Part。返回顺序先按子零件声明序、同一子零件内按命中箱键排序，
+     * 多块取平均或逐一处理时结果稳定。需要局部语义或热路径按名取箱时使用
+     * {@link SubPart#findHitBox(AbstractSubsystem, String)}。</p>
+     *
+     * @param subsystem 关联的子系统实例，按对象身份比较
+     * @return 不可变列表；没有关联命中箱时为空
+     */
+    public List<HitBox> findHitBoxes(AbstractSubsystem subsystem) {
+        List<HitBox> boxes = new ArrayList<>();
+        for (SubPart subPart : subParts.values()) {
+            boxes.addAll(sortedHitBoxes(subPart, subsystem));
+        }
+        return List.copyOf(boxes);
+    }
+
+    /**
+     * 收集本部件全部子零件的命中箱，顺序先按子零件声明序、同一子零件内按命中箱键排序。
+     *
+     * <p>发射器自排、维修标注等需要遍历整个零件几何的调用方使用本方法；只关心某一个子零件
+     * 命中箱的调用方直接读该子零件的 {@code hitBoxes}。</p>
+     *
+     * @return 不可变列表；部件没有命中箱时为空
+     */
+    public List<HitBox> allHitBoxes() {
+        List<HitBox> boxes = new ArrayList<>();
+        for (SubPart subPart : subParts.values()) {
+            boxes.addAll(sortedHitBoxes(subPart, null));
+        }
+        return List.copyOf(boxes);
+    }
+
+    /** 单个子零件的命中箱按骨骼键排序；{@code subsystem} 非空时只收关联到它的箱。 */
+    private static List<HitBox> sortedHitBoxes(SubPart subPart, @Nullable AbstractSubsystem subsystem) {
+        List<HitBox> boxes = new ArrayList<>();
+        for (HitBox box : subPart.hitBoxes.values()) {
+            if (subsystem != null && box.getSubsystem() != subsystem) continue;
+            boxes.add(box);
+        }
+        boxes.sort(Comparator.comparing(HitBox::getHitBoxKey));
+        return boxes;
+    }
+
+    /**
      * 在本部件全域按名查连接点，遍历序 = 子零件声明序 → 连接点声明序。
      *
      * @param name 连接点名
@@ -1062,15 +1108,12 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
      * @return 建成结构的根子零件
      */
     private SubPart createSubParts(Map<String, SubPartAttr> subPartAttrMap) {
-        //创建零件
+        // 阶段一：按声明序建立全部子零件、连接点和子系统。命中箱按名在本零件全域解析子系统，
+        // 所以必须等所有 SubPart 的子系统都安装完再构造命中箱。
         for (Map.Entry<String, SubPartAttr> subPartEntry : subPartAttrMap.entrySet()) {//遍历部件的零件属性
             String name = subPartEntry.getKey();
             SubPartAttr subPartAttr = subPartEntry.getValue();
             SubPart subPart = new SubPart(name, this, subPartAttr);//创建零件
-            Map<String, OBone> bones = subPartAttr.getBones(variant);//获取属于该零件的骨骼
-            LinkedHashMap<String, OLocator> locators = LinkedHashMap.newLinkedHashMap(0);
-            for (OBone bone : bones.values()) locators.putAll(bone.getLocators());//从模型获取所有定位器
-
             subParts.put(name, subPart);//将零件放入部件的零件表
 
             subPart.body.setMass(subPartAttr.mass > 0 ? subPartAttr.mass : 20);//设置质量
@@ -1084,6 +1127,12 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
                 subPart.installSubsystem(subsystemEntry.getKey(),
                         subsystemEntry.getValue().createSubsystem(subPart, subsystemEntry.getKey()));
             }
+        }
+        // 阶段二：全部子系统就绪后，按声明序构造命中箱并完成依赖命中箱的轮形惯量处理。
+        // 任一命中箱解析或条件编译失败都由 initializeStructure 的清理路径回收已建子零件。
+        for (SubPart subPart : subParts.values()) {
+            SubPartAttr subPartAttr = subPart.attr;
+            Map<String, OBone> bones = subPartAttr.getBones(variant);//获取属于该零件的骨骼
             //创建命中判定区属性并匹配对应子系统(内部实现)
             String wheelHitBoxName = null;
             for (Map.Entry<String, HitBoxAttr> entry : subPart.attr.hitBoxes.entrySet()) {

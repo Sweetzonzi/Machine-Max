@@ -55,7 +55,7 @@ final class MaintenanceModelAnnotations {
         Vector3f partAnchor = projection.transformPosition(host.getWorldPositionMatrix(partialTick).getTranslation(new Vector3f()));
         float best = Float.NEGATIVE_INFINITY;
         // 零件引线优先指向靠近左下标签的结构受损箱；没有可用结构箱时，沿用宿主原点。
-        for (HitBox box : host.hitBoxes.values()) {
+        for (HitBox box : part.allHitBoxes()) {
             if (box.getSubsystem() != null) continue;
             Vector3f point = projectCenter(box, projection, partialTick);
             float score = point.y - 0.45f * point.x;
@@ -65,12 +65,12 @@ final class MaintenanceModelAnnotations {
             }
         }
 
+        // 关联箱可以分布在所属 Part 的多个子零件上；中心与线框都按各自几何所属子零件的位姿取。
         var hitboxAnchors = new ArrayList<Vector3f>();
-        for (HitBox box : host.hitBoxes.values()) {
-            if (box.getSubsystem() != target) continue;
+        for (HitBox box : part.findHitBoxes(target)) {
             Vector3f point = projectCenter(box, projection, partialTick);
             if (point.isFinite()) hitboxAnchors.add(point);
-            drawHitboxOutline(gui, projection, host, box, partialTick);
+            drawHitboxOutline(gui, projection, box.getSubPart(), box, partialTick);
         }
         // 宿主 SubPart 的耐久接口按定义返回独立或共享耐久，这里只读取一组数值。
         drawCallout(pose, partAnchor.isFinite() ? List.of(partAnchor) : List.of(),

@@ -2326,8 +2326,8 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         ProjectileManager pm = ObjectManager.getOrCreateProjectileManager(getLevel());
         for (BallisticProjectile p : projectiles) {
             int id = ((DestroyableObject) p).getId();
-            for (HitBox hitBox : self.hitBoxes.values()) {
-                pm.markPenetrated(id, new PenetrationKey(self, hitBox.getAttr().getId()));
+            for (HitBox hitBox : self.part.allHitBoxes()) {
+                pm.markPenetrated(id, new PenetrationKey(hitBox.getSubPart(), hitBox.getAttr().getId()));
             }
         }
     }
