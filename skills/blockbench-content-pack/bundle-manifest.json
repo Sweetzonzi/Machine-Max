@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-17",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "ff9d43f91c4171cad5205c7e3e5c4f930803865a",
+    "revision": "614f0fd3d150a2c845c289b55ff204670e58f685",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -276,13 +276,13 @@
       },
       {
         "path": "references/schemas/subsystem/dynamic/track_controller_dynamic_attr.schema.json",
-        "bytes": 1741,
-        "sha256": "5b95a92a8fb342633549cb9036ef3e83f082d6d594bc9c232c31d7802d8869f6"
+        "bytes": 1743,
+        "sha256": "95bece4b7a20ba8660d0906610dc6401731c31ba2cd70176ec6208dac2d19d06"
       },
       {
-        "path": "references/schemas/subsystem/dynamic/track_drive_dynamic_attr.schema.json",
-        "bytes": 1850,
-        "sha256": "0f4418a0a7783f24f4d9822094bab88583bea3ae7278ba05cd59b49710f4115f"
+        "path": "references/schemas/subsystem/dynamic/track_driver_dynamic_attr.schema.json",
+        "bytes": 1855,
+        "sha256": "47ab05fbfd98beaf55df1ec50d6d2c9511adabc0ca963c0227060747657f9935"
       },
       {
         "path": "references/schemas/subsystem/dynamic/transmission_dynamic_attr.schema.json",
@@ -415,9 +415,9 @@
         "sha256": "3a98364b649c17b06b510a10936d6a4201eaab119b0591d790765cafa8335837"
       },
       {
-        "path": "references/schemas/subsystem/static/track_drive_static_attr.schema.json",
-        "bytes": 2415,
-        "sha256": "b643cfba758298b87952454fa593c9c13619e2eabe91a01c30ba3de0cd671ea9"
+        "path": "references/schemas/subsystem/static/track_driver_static_attr.schema.json",
+        "bytes": 2419,
+        "sha256": "7dafbd5886ae6a9391e327ce6dcdc82689e0c629a2b6b7b5c909087d1633fa9c"
       },
       {
         "path": "references/schemas/subsystem/static/transmission_static_attr.schema.json",
@@ -451,13 +451,13 @@
       },
       {
         "path": "references/schemas/subsystem/subsystem_dynamic_attr.schema.json",
-        "bytes": 8994,
-        "sha256": "80044bcf58411ad06db87803f9c9b6b95525a66cc3ed9790effae8a1697260c2"
+        "bytes": 8997,
+        "sha256": "fffabda105c609033f167aeb886f5eb8b0fd45326bb442a7bed1dc7ec7e59370"
       },
       {
         "path": "references/schemas/subsystem/subsystem_static_attr.schema.json",
-        "bytes": 8730,
-        "sha256": "eb32b2f8f4303b9894505dea103dbcb59cdcdd382a07ef1d3f0668dd79a2f2b7"
+        "bytes": 8733,
+        "sha256": "47b038b6b4c7a39a2698b4ec5d390d4f6b812fd974dd1993e7fda0ef23a23ec7"
       }
     ]
   },

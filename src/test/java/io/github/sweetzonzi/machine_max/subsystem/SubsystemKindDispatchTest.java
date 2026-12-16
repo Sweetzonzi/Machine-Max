@@ -34,7 +34,7 @@ class SubsystemKindDispatchTest {
     /** 已开放的内置类型 ID，用于核对登记集合而不是内容构成。 */
     static final List<String> BUILTIN_IDS = List.of(
             "basic", "seat", "item_storage", "engine", "motor", "car_controller",
-            "motorbike_controller", "track_controller", "track_drive", "gearbox", "transmission",
+            "motorbike_controller", "track_controller", "track_driver", "gearbox", "transmission",
             "joint_driver", "wheel_driver", "turret_driver", "light",
             "launcher", "ammo_loader", "ammo_rack", "weapon_controller", "camera", "sight",
             "regen_ammo_rack", "reactive_armor");
@@ -43,6 +43,15 @@ class SubsystemKindDispatchTest {
     static final List<String> WIP_IDS = List.of("scriptable", "battery");
 
     static final ResourceLocation PROBE_DEFINITION = ResourceLocation.parse("machine_max_test:probe");
+
+    /**
+     * 纯 JUnit 不经过模组构造，Spark 的 ObjectRegister 没有总线；子系统类型表的静态初始化需要它。
+     */
+    @org.junit.jupiter.api.BeforeAll
+    static void registerBus() {
+        io.github.sweetzonzi.machine_max.MachineMax.REGISTER.register(
+                net.neoforged.bus.api.BusBuilder.builder().build());
+    }
 
     @AfterEach
     void clearProbeDefinition() {
@@ -71,6 +80,24 @@ class SubsystemKindDispatchTest {
             assertThrows(PackContentException.class,
                     () -> parseInstall("{\"type\":\"" + id + "\"}"), name);
         }
+    }
+
+    @Test
+    void legacyTrackDriveIdDecodesAsCanonicalTrackDriver() {
+        ResourceLocation legacy = ResourceLocation.parse("machine_max:track_drive");
+        ResourceLocation canonical = ResourceLocation.parse("machine_max:track_driver");
+        SubsystemKinds.Kind kind = SubsystemKinds.get(legacy, SubsystemKinds.Slot.INSTALL);
+        assertSame(SubsystemKinds.get(canonical, SubsystemKinds.Slot.INSTALL), kind);
+        assertSame(kind, SubsystemKinds.get(legacy, SubsystemKinds.Slot.STATIC));
+        assertEquals(canonical, SubsystemKinds.nameOf(kind.installCodec(), SubsystemKinds.Slot.INSTALL));
+        assertEquals(canonical, SubsystemKinds.nameOf(kind.staticCodec(), SubsystemKinds.Slot.STATIC));
+
+        AbstractSubsystemStaticAttr staticAttr = parseStatic("{\"type\":\"machine_max:track_drive\"}");
+        assertEquals(canonical, staticAttr.getType());
+        MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.put(PROBE_DEFINITION, staticAttr);
+        AbstractSubsystemAttr install = parseInstall("{\"type\":\"machine_max:track_drive\"," +
+                "\"definition\":\"machine_max_test:probe\",\"connector\":\"probe_connector\"}");
+        assertEquals(canonical, install.getType());
     }
 
     @Test

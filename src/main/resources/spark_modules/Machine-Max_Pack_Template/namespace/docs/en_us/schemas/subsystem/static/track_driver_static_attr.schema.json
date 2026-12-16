@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://machine_max.io/schemas/subsystem/static/track_drive_static_attr.json",
-  "title": "Track Drive Subsystem Static Attributes",
-  "description": "Static attributes of the track drive: torque, brake and speed limits.",
+  "$id": "https://machine_max.io/schemas/subsystem/static/track_driver_static_attr.json",
+  "title": "Track Driver Subsystem Static Attributes",
+  "description": "Static attributes of the track driver: torque, brake and speed limits.",
   "properties": {
     "particles": { "$ref": "particles.schema.json" },
     "$schema": {
@@ -10,8 +10,8 @@
     },
     "type": {
       "type": "string",
-      "const": "machine_max:track_drive",
-      "description": "Subsystem type, must be 'machine_max:track_drive'."
+      "const": "machine_max:track_driver",
+      "description": "Subsystem type, must be 'machine_max:track_driver'."
     },
     "basic_durability": {
       "type": "number",
@@ -78,7 +78,7 @@
   "additionalProperties": false,
   "examples": [
     {
-      "type": "machine_max:track_drive",
+      "type": "machine_max:track_driver",
       "basic_durability": 40,
       "max_drive_torque": 30000,
       "max_brake_torque": 20000,

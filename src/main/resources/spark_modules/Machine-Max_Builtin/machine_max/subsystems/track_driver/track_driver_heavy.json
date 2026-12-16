@@ -1,6 +1,6 @@
 {
   "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
-  "type": "machine_max:track_drive",
+  "type": "machine_max:track_driver",
   "basic_durability": 30,
   "pass_damage": false, //(可选, 默认true)是否将子系统受到的伤害传递给零件
   "max_drive_torque": 30000,

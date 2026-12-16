@@ -137,9 +137,9 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
     分摊的轮位数：轮式取整车全部轮子（含备胎、随动轮），履带取驱动端数——履带把
     车重摊在整条履带接地上，没有"只有两个轮子吃力"这回事。
 
-    履带的半径取主动轮，不取最大轮面：`TrackDriveSubsystem.radius()` 读的是被驱动
+    履带的半径取主动轮，不取最大轮面：`TrackDriverSubsystem.radius()` 读的是被驱动
     那个子零件的碰撞球，负重轮半径再大也不参与车速换算。主动轮在模板里没有显式
-    指向，按 `track_drive` 的 `connector` 名去掉前缀后与子零件名精确匹配。
+    指向，按 `track_driver`（遗留别名 `track_drive` 同样识别）的 `connector` 名去掉前缀后与子零件名精确匹配。
     """
     wheel_refs = list(vehicle.subsystem_refs(":wheel_driver"))
     if wheel_refs:
@@ -159,9 +159,10 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
         return dict(kind="wheel", ends=ends, radius=radii[-1], radii=radii,
                     total=len(wheel_subs), notes=[])
 
-    track_refs = list(vehicle.subsystem_refs(":track_drive"))
+    track_refs = (list(vehicle.subsystem_refs(":track_driver"))
+                  or list(vehicle.subsystem_refs(":track_drive")))
     if not track_refs:
-        raise SystemExit("整车没有 machine_max:wheel_driver 或 machine_max:track_drive 子系统")
+        raise SystemExit("整车没有 machine_max:wheel_driver、machine_max:track_driver 或遗留 machine_max:track_drive 子系统")
     ends, notes, radii = [], [], []
     for sub_part, name, ref in track_refs:
         definition = ref.get("definition")
@@ -207,16 +208,21 @@ def contact_material(vehicle: Vehicle, registry: Registry, drive: dict):
 def _driven_wheel(vehicle: Vehicle, connector_name: str, where: str):
     """履带 drive 连接点对应的被驱动子零件。
 
-    `connector.machine_max.hull_left_sprocket` → 子零件 `left_sprocket`：从连接点名
-    逐段去掉前缀，取第一个能唯一定位到某个轮类子零件的后缀。
+    `connector.machine_max.hull_left_sprocket_wheel` → 子零件 `left_sprocket`：从连接点名
+    逐段去掉前缀，取第一个能唯一定位到某个轮类子零件的后缀；连接点末尾多写的
+    `_wheel` 可以省去。
     """
     tokens = connector_name.split(".")[-1].split("_")
     wheels = [sp for sp in vehicle.sub_parts if wheel_radii(sp)]
     for start in range(1, len(tokens)):
         suffix = "_".join(tokens[start:])
-        hits = [sp for sp in wheels if sp.name.split(".")[-1] == suffix]
-        if len(hits) == 1:
-            return hits[0]
+        candidates = [suffix]
+        if suffix.endswith("_wheel"):
+            candidates.append(suffix[:-len("_wheel")])
+        for candidate in candidates:
+            hits = [sp for sp in wheels if sp.name.split(".")[-1] == candidate]
+            if len(hits) == 1:
+                return hits[0]
     raise SystemExit(f"履带子系统 {where} 的连接点 {connector_name} 找不到同名主动轮子零件；"
                      f"主动轮子零件需以连接点名去掉 hull_ 之类前缀后的名字命名")
 

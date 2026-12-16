@@ -520,8 +520,8 @@
               }
             },
             "subsystem.machine_max.left_track": {
-              "type": "machine_max:track_drive",
-              "definition": "t90a:t90a_track_drive",
+              "type": "machine_max:track_driver",
+              "definition": "t90a:t90a_track_driver",
               "connector": "connector.machine_max.hull_left_sprocket_wheel",
               "speed_outputs": {
                 "track_speed": [
@@ -537,8 +537,8 @@
               }
             },
             "subsystem.machine_max.right_track": {
-              "type": "machine_max:track_drive",
-              "definition": "t90a:t90a_track_drive",
+              "type": "machine_max:track_driver",
+              "definition": "t90a:t90a_track_driver",
               "connector": "connector.machine_max.hull_right_sprocket_wheel",
               "speed_outputs": {
                 "track_speed": [

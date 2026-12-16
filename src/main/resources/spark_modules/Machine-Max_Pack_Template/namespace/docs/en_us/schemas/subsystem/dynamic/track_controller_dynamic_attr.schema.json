@@ -20,7 +20,7 @@
       "allOf": [
         { "$ref": "../base/signal_targets.json" }
       ],
-      "description": "Unified control signal output channel and targets. Engines, motors, gearboxes and track drives are discovered through this map."
+      "description": "Unified control signal output channel and targets. Engines, motors, gearboxes and track drivers are discovered through this map."
     },
     "speed_outputs": {
       "allOf": [
@@ -48,8 +48,8 @@
         "car_control": [
           "subsystem.machine_max.engine",
           "subsystem.machine_max.gearbox",
-          "subsystem.machine_max.left_track_drive",
-          "subsystem.machine_max.right_track_drive"
+          "subsystem.machine_max.left_track_driver",
+          "subsystem.machine_max.right_track_driver"
         ]
       }
     }

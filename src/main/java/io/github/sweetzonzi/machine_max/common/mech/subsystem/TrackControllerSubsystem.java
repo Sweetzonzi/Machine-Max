@@ -23,7 +23,7 @@ import java.util.Map;
 /**
  * 履带车辆控制器（单流开环拉杆制动）。
  *
- * <p>通过 {@code control_outputs} 发现发动机/电机/变速箱与 {@link TrackDriveSubsystem}。
+ * <p>通过 {@code control_outputs} 发现发动机/电机/变速箱与 {@link TrackDriverSubsystem}。
  * A/D 是转向拉杆：A 始终制动左侧、D 始终制动右侧，按横向位置把基础制动偏置到该侧、释放另一侧；
  * 拉杆超过死区后该侧离合断开，让开放差速器把动力集中到另一侧。制动侧不随行进方向改变，
  * 所以倒挡时车头偏航方向随带速一起反转：前进按 A 车头向左摆，倒车按 A 车头向右摆、车尾向左移动。
@@ -36,9 +36,9 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
     public final TrackControllerSubsystemAttr attr;
 
     /** 发现阶段的临时绑定表；主线程写，完成后整体发布。 */
-    private final Map<TrackDriveSubsystem, String> pendingTracks = new LinkedHashMap<>();
+    private final Map<TrackDriverSubsystem, String> pendingTracks = new LinkedHashMap<>();
     /** 履带驱动绑定快照：物理线程只读。 */
-    private volatile Map<TrackDriveSubsystem, String> tracks = Map.of();
+    private volatile Map<TrackDriverSubsystem, String> tracks = Map.of();
     private volatile List<TrackBinding> trackBindings = List.of();
     /** 上一物理步下发给各条履带的制动量（0~1），下标与 {@link #trackBindings} 对齐。 */
     private volatile float[] trackBrakes = new float[0];
@@ -50,7 +50,7 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
     /** 拉杆侧别使用；低速/静止时沿用上一次行进方向。 */
     private volatile float lastTravelDirection = 1f;
 
-    public record TrackBinding(TrackDriveSubsystem drive, String channel, float localX, float x, float radius) {
+    public record TrackBinding(TrackDriverSubsystem drive, String channel, float localX, float x, float radius) {
     }
 
     public TrackControllerSubsystem(ISubsystemHost owner, String name, TrackControllerSubsystemAttr attr) {
@@ -69,7 +69,7 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
 
     @Override
     protected void onActuatorDiscovered(ISignalSender sender, String channel) {
-        if (sender instanceof TrackDriveSubsystem track) {
+        if (sender instanceof TrackDriverSubsystem track) {
             pendingTracks.put(track, channel);
         }
     }
@@ -96,8 +96,8 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
      */
     protected void rebuildTrackBindings() {
         List<TrackBinding> raw = new ArrayList<>();
-        for (Map.Entry<TrackDriveSubsystem, String> entry : tracks.entrySet()) {
-            TrackDriveSubsystem drive = entry.getKey();
+        for (Map.Entry<TrackDriverSubsystem, String> entry : tracks.entrySet()) {
+            TrackDriverSubsystem drive = entry.getKey();
             if (!drive.isDriveUsable()) continue;
             AbstractConnector connector = drive.connector;
             if (connector == null) continue;
@@ -237,7 +237,7 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
         float[] brakes = trackBrakes;
         boolean[] clutches = trackClutches;
         for (int i = 0; i < all.size(); i++) {
-            TrackDriveSubsystem drive = all.get(i).drive();
+            TrackDriverSubsystem drive = all.get(i).drive();
             if (!drive.isDriveUsable()) {
                 row.append(",NaN,NaN,NaN,NaN,NaN,NaN");
                 continue;

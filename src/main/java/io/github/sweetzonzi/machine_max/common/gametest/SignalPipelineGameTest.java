@@ -16,7 +16,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.TrackControllerSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.TrackDriveSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.TrackDriverSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -198,9 +198,9 @@ public final class SignalPipelineGameTest {
         RegularPart part = PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
         try {
-            TrackDriveSubsystem track = part.getAllSubsystems().stream()
-                    .filter(TrackDriveSubsystem.class::isInstance)
-                    .map(TrackDriveSubsystem.class::cast)
+            TrackDriverSubsystem track = part.getAllSubsystems().stream()
+                    .filter(TrackDriverSubsystem.class::isInstance)
+                    .map(TrackDriverSubsystem.class::cast)
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException("T-90A 车体没有履带驱动"));
             String channel = track.attr.speedOutputs.keySet().iterator().next();

@@ -1,16 +1,16 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://machine_max.io/schemas/subsystem/dynamic/track_drive_dynamic_attr.json",
-  "title": "Track Drive Subsystem Dynamic Attributes",
-  "description": "Dynamic attributes of the track drive, pointing at the body-side connector of the driven wheel.",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/track_driver_dynamic_attr.json",
+  "title": "Track Driver Subsystem Dynamic Attributes",
+  "description": "Dynamic attributes of the track driver, pointing at the body-side connector of the driven wheel.",
   "properties": {
     "$schema": {
       "type": "string"
     },
     "type": {
       "type": "string",
-      "const": "machine_max:track_drive",
-      "description": "Subsystem type, must be 'machine_max:track_drive'."
+      "const": "machine_max:track_driver",
+      "description": "Subsystem type, must be 'machine_max:track_driver'."
     },
     "definition": {
       "type": "string",
@@ -42,7 +42,7 @@
           "global"
         ]
       },
-      "description": "Track drive force output (N, forward positive). Optional."
+      "description": "Track driving force output (N, forward positive). Optional."
     }
   },
   "required": [
@@ -52,8 +52,8 @@
   ],
   "examples": [
     {
-      "type": "machine_max:track_drive",
-      "definition": "machine_max:track_drive_heavy",
+      "type": "machine_max:track_driver",
+      "definition": "machine_max:track_driver_heavy",
       "connector": "connector.machine_max.left_sprocket",
       "speed_outputs": {
         "track_speed": [

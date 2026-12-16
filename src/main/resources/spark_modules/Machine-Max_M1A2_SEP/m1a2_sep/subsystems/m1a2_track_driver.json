@@ -1,6 +1,6 @@
 {
   "$schema": "../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
-  "type": "machine_max:track_drive",
+  "type": "machine_max:track_driver",
   "basic_durability": 60,
   "max_drive_torque": 32056.540670158,
   "max_brake_torque": 21371.027113439,

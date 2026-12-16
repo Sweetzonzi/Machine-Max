@@ -8,7 +8,6 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AmmoRackSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BatterySubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CameraSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CarControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CouplerSubsystemAttr;
@@ -22,11 +21,10 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.MotorbikeControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ReactiveArmorSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.RegenAmmoRackSubsystemAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ScriptableSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SightSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackControllerSubsystemAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackDriveSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TransmissionSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TurretDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
@@ -37,7 +35,6 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.A
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AmmoRackSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BatterySubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CameraSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CouplerSubsystemStaticAttr;
@@ -51,11 +48,10 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.M
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.MotorbikeControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ReactiveArmorSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.RegenAmmoRackSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ScriptableSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.SeatSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.SightSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TrackControllerSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TrackDriveSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TrackDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TransmissionSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TurretDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr;
@@ -75,8 +71,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@code type} 分派到安装属性，子系统型号 JSON 的 {@code type} 分派到静态属性，两侧因此
  * 不可能出现"安装侧叫 A、静态侧叫 B"的错配。</p>
  *
- * <p>内建 24 条登记在静态初始化里完成；另有两个仍在开发中的类型（{@code scriptable}、
- * {@code battery}）的登记被注释掉，内容包无法引用它们，见静态初始化的说明。
+ * <p>内建 26 条规范登记在静态初始化里完成；{@code machine_max:track_drive} 是只用于解码的
+ * 遗留别名，指向 {@code machine_max:track_driver} 的同一登记。另有两个仍在开发中的类型
+ * （{@code scriptable}、{@code battery}）的登记被注释掉，内容包无法引用它们，见静态初始化的说明。
  * 下游在自己的模组初始化阶段调用 {@link #register(ResourceLocation, Kind)}，必须早于内容包装载；
  * 内容包装载开始时 {@link #seal()} 封表，此后的登记立即失败。</p>
  *
@@ -116,6 +113,15 @@ public final class SubsystemKinds {
 
     private static final Map<ResourceLocation, Kind> KINDS = new ConcurrentHashMap<>();
 
+    /**
+     * 仅用于解码的遗留类型 ID，值为对应的规范登记 ID。
+     *
+     * <p>别名不占一条 {@link Kind} 登记：两侧 Codec 实例只能反查出一个规范 ID，
+     * 因此解码入口按本表换成规范 ID 后取同一个登记，编码与 {@link #nameOf(MapCodec, Slot)}
+     * 始终写出规范 ID。</p>
+     */
+    private static final Map<ResourceLocation, ResourceLocation> LEGACY_ALIASES = new ConcurrentHashMap<>();
+
     private static volatile boolean sealed;
 
     static {
@@ -128,7 +134,7 @@ public final class SubsystemKinds {
         register("car_controller", CarControllerSubsystemAttr.CODEC, CarControllerSubsystemStaticAttr.CODEC);
         register("motorbike_controller", MotorbikeControllerSubsystemAttr.CODEC, MotorbikeControllerSubsystemStaticAttr.CODEC);
         register("track_controller", TrackControllerSubsystemAttr.CODEC, TrackControllerSubsystemStaticAttr.CODEC);
-        register("track_drive", TrackDriveSubsystemAttr.CODEC, TrackDriveSubsystemStaticAttr.CODEC);
+        register("track_driver", TrackDriverSubsystemAttr.CODEC, TrackDriverSubsystemStaticAttr.CODEC);
         register("gearbox", GearboxSubsystemAttr.CODEC, GearboxSubsystemStaticAttr.CODEC);
         register("transmission", TransmissionSubsystemAttr.CODEC, TransmissionSubsystemStaticAttr.CODEC);
         register("joint_driver", JointDriverSubsystemAttr.CODEC, JointDriverSubsystemStaticAttr.CODEC);
@@ -150,6 +156,7 @@ public final class SubsystemKinds {
         register("regen_ammo_rack", RegenAmmoRackSubsystemAttr.CODEC, RegenAmmoRackSubsystemStaticAttr.CODEC);
         register("reactive_armor", ReactiveArmorSubsystemAttr.CODEC, ReactiveArmorSubsystemStaticAttr.CODEC);
         register("warhead", WarheadSubsystemAttr.CODEC, WarheadSubsystemStaticAttr.CODEC);
+        legacyAlias("track_drive", "track_driver");
     }
 
     private SubsystemKinds() {
@@ -192,13 +199,17 @@ public final class SubsystemKinds {
     /**
      * 查询已登记的类型。
      *
-     * @param id   类型 ID，取自内容 JSON 的 {@code type}
+     * @param id   类型 ID，取自内容 JSON 的 {@code type}；遗留别名解析到对应的规范登记
      * @param slot 出错时用于指明是安装侧还是静态侧的 Codec
      * @return 该类型的登记项
      * @throws PackContentException 类型未登记时抛出；不回退到任何默认类型
      */
     public static Kind get(ResourceLocation id, Slot slot) {
         Kind kind = KINDS.get(id);
+        if (kind == null) {
+            ResourceLocation canonical = LEGACY_ALIASES.get(id);
+            if (canonical != null) kind = KINDS.get(canonical);
+        }
         if (kind == null) throw new PackContentException(
                 MMLanguageRegistry.ERROR_SUBSYSTEM_TYPE_UNKNOWN.component(id.toString(), slot.label()));
         return kind;
@@ -238,5 +249,19 @@ public final class SubsystemKinds {
     private static void register(String path, MapCodec<? extends AbstractSubsystemAttr> installCodec,
                                  MapCodec<? extends AbstractSubsystemStaticAttr> staticCodec) {
         register(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, path), new Kind(installCodec, staticCodec));
+    }
+
+    /**
+     * 把一个不再使用的内置类型 ID 指向现有规范登记，使旧内容包仍可解码。
+     *
+     * @param legacyPath    遗留 ID 的路径部分，与 {@code machine_max} 命名空间组成完整 ID
+     * @param canonicalPath 现有规范登记的路径部分，必须已在 {@link #KINDS} 中
+     */
+    private static void legacyAlias(String legacyPath, String canonicalPath) {
+        ResourceLocation canonical = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, canonicalPath);
+        if (!KINDS.containsKey(canonical)) {
+            throw new IllegalStateException("Legacy alias target is not registered: " + canonical);
+        }
+        LEGACY_ALIASES.put(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, legacyPath), canonical);
     }
 }

@@ -48,8 +48,8 @@
         "car_control": [
           "subsystem.machine_max.engine",
           "subsystem.machine_max.gearbox",
-          "subsystem.machine_max.left_track_drive",
-          "subsystem.machine_max.right_track_drive"
+          "subsystem.machine_max.left_track_driver",
+          "subsystem.machine_max.right_track_driver"
         ]
       }
     }

@@ -350,8 +350,8 @@
               }
             },
             "subsystem.machine_max.left_track": {
-              "type": "machine_max:track_drive",
-              "definition": "2s38:2s38_track_drive",
+              "type": "machine_max:track_driver",
+              "definition": "2s38:2s38_track_driver",
               "connector": "connector.machine_max.hull_left_road_wheel_08",
               "speed_outputs": {
                 "track_speed": [
@@ -367,8 +367,8 @@
               }
             },
             "subsystem.machine_max.right_track": {
-              "type": "machine_max:track_drive",
-              "definition": "2s38:2s38_track_drive",
+              "type": "machine_max:track_driver",
+              "definition": "2s38:2s38_track_driver",
               "connector": "connector.machine_max.hull_right_road_wheel_08",
               "speed_outputs": {
                 "track_speed": [

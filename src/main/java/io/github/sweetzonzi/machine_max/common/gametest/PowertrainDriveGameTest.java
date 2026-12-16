@@ -52,7 +52,7 @@ public final class PowertrainDriveGameTest {
                 .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"diff_lock\":\"true\"}")).getOrThrow());
         MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(GEAR, GearboxSubsystemStaticAttr.CODEC.codec()
                 .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"final_ratio\":1,\"ratios\":[1,-2]}")).getOrThrow());
-        MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(TRACK, TrackDriveSubsystemStaticAttr.CODEC.codec()
+        MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(TRACK, TrackDriverSubsystemStaticAttr.CODEC.codec()
                 .parse(JsonOps.INSTANCE, JsonParser.parseString("{}")).getOrThrow());
         RegularPart chassis = createPart(helper, "r700_chassis");
         RegularPart wheel = createPart(helper, "r700_wheel");
@@ -186,8 +186,8 @@ public final class PowertrainDriveGameTest {
         joint.set(MotorParam.LowerLimit, 3, 1f);
         joint.set(MotorParam.UpperLimit, 3, -1f);
         var motor = joint.getRotationMotor(0);
-        var track = new TrackDriveSubsystem(host, "track",
-                new TrackDriveSubsystemAttr(TRACK, connector.getName(), Map.of(), Map.of()));
+        var track = new TrackDriverSubsystem(host, "track",
+                new TrackDriverSubsystemAttr(TRACK, connector.getName(), Map.of(), Map.of()));
         for (float direction : new float[]{1f, -1f}) {
             host.body.setAngularVelocity(Vector3f.ZERO);
             wheel.body.setAngularVelocity(joint.getAxis(0, null).mult(direction * 4f));

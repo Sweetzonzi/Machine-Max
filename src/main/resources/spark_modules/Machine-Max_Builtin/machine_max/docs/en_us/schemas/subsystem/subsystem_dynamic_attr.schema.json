@@ -19,7 +19,7 @@
           "machine_max:car_controller",
           "machine_max:motorbike_controller",
           "machine_max:track_controller",
-          "machine_max:track_drive",
+          "machine_max:track_driver",
           "machine_max:gearbox",
           "machine_max:transmission",
           "machine_max:joint_driver",
@@ -164,12 +164,12 @@
       "if": {
         "properties": {
           "type": {
-            "const": "machine_max:track_drive"
+            "const": "machine_max:track_driver"
           }
         }
       },
       "then": {
-        "$ref": "dynamic/track_drive_dynamic_attr.schema.json"
+        "$ref": "dynamic/track_driver_dynamic_attr.schema.json"
       }
     },
     {

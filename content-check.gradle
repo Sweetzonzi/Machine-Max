@@ -1335,7 +1335,7 @@ tasks.register('checkContent') {
                 'machine_max:gearbox'             : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:transmission'        : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:wheel_driver'        : [static : [control_inputs: ['car_control']], install: [:]],
-                'machine_max:track_drive'         : [static : [control_inputs: ['car_control']], install: [:]],
+                'machine_max:track_driver'        : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:turret_driver'       : [static : [control_inputs: ['weapon_control']], install: [:]],
                 'machine_max:car_controller'      : [static : [control_inputs: ['crew_driver_move', 'crew_driver_regular',
                                                                                 'crew_commander_move', 'crew_commander_regular']],

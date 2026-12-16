@@ -62,7 +62,7 @@ F_grip   = μ · N_wheel                  // 单轮法向载荷
 
 > 传动在锁止分支下按输入转速换算扭矩，开放分支按传动比直接分发；两支共用 `τ_in / N` 作为基准，轮速不同的轮子不会互相偷扭矩。
 
-履带车把 `wheel_driver` 换成 `track_drive`，左右两条各是一个驱动端：`N` 取驱动端数（通常是 2），`r_wheel` 换成主动轮半径，`max_drive_force` 换成 `max_drive_torque`。附着项不再按占比折算——两条履带都是驱动的，法向载荷摊在整条履带接地上，`F_grip = μ·M·g`。
+履带车把 `wheel_driver` 换成 `track_driver`，左右两条各是一个驱动端：`N` 取驱动端数（通常是 2），`r_wheel` 换成主动轮半径，`max_drive_force` 换成 `max_drive_torque`。附着项不再按占比折算——两条履带都是驱动的，法向载荷摊在整条履带接地上，`F_grip = μ·M·g`。
 
 ## 二、轮端执行
 
@@ -81,7 +81,7 @@ rollingMotor.set(MotorParam.TargetVelocity, torque > 0 ? -clamp(speed, ±MAX_SPE
 - 刹车不带宽矩上限之外的夹紧：制动扭矩在驱动夹紧之后相减，因此 `max_brake_force` 可以大于 `max_drive_force`。
 - 制动与驱动的伺服目标相反：驱动跟随动力链下发的转速，制动把目标转速压到 0。
 
-履带驱动走同一套算式，只是作用在主动轮的滚动轴上（`TrackDriveSubsystem.onPrePhysicsTick`）：
+履带驱动走同一套算式，只是作用在主动轮的滚动轴上（`TrackDriverSubsystem.onPrePhysicsTick`）：
 
 ```java
 torque = Σ TrackMath.torqueFromPower(power, speed, 0.25f);   // 多路功率汇合
@@ -312,7 +312,7 @@ n_peak = clamp( (b − r·a) / (2(1 − r)),  a, b )
 | 传动分发 | `common/mech/subsystem/TransmissionSubsystem.java` `distributeOpenDiff` |
 | 关节刚度/阻尼钳位 | `common/mech/vehicle/connector/AbstractConnector.java` `adjustJoint` |
 | 轮端限扭矩速度电机（输入轴速加持续动态偏置） | `common/mech/subsystem/WheelDriverSubsystem.java` `onPrePhysicsTick` |
-| 履带速度伺服与功率反推扭矩 | `common/mech/subsystem/TrackDriveSubsystem.java` + `vehicle/track/TrackMath.java` `singleFlowMotor` |
+| 履带速度伺服与功率反推扭矩 | `common/mech/subsystem/TrackDriverSubsystem.java` + `vehicle/track/TrackMath.java` `singleFlowMotor` |
 | 动力源转速积分（`inertia` 在这里） | `common/mech/subsystem/EngineSubsystem.java` `onPrePhysicsTick` |
 | 行车记录仪（服务端 CSV 采样） | `common/mech/subsystem/DriveTelemetry.java` + `AbstractGroundControllerSubsystem#sampleTelemetry` |
 
@@ -374,7 +374,7 @@ c_max = 0.95·(4 − k/(tps²·m_eff))/2·m_eff·tps
 
 ## 十二、起步：动态牵引与刚性轴系对照
 
-`WheelDriverSubsystem` 与 `TrackDriveSubsystem` 先用 `P / max(abs(speed), 0.25)` 还原扭矩预算，再施加设备限扭。正功率以输入轴速加动态偏置为电机目标，实测轴速超过补偿后目标时由速度电机回拖；反拖和制动使用零速电机目标。输入轴速及功率预算不含末端牵引余量。
+`WheelDriverSubsystem` 与 `TrackDriverSubsystem` 先用 `P / max(abs(speed), 0.25)` 还原扭矩预算，再施加设备限扭。正功率以输入轴速加动态偏置为电机目标，实测轴速超过补偿后目标时由速度电机回拖；反拖和制动使用零速电机目标。输入轴速及功率预算不含末端牵引余量。
 
 对于自由滚动轴，Bullet 的速度电机按速度误差与约束行有效惯量求角冲量，并将角冲量限制到 `±τ_max·dt`。末端使用世界关节轴 `a`、两端刚体的世界逆惯量张量和本步时长，在输入目标 `ω_input` 上计算牵引补偿：
 

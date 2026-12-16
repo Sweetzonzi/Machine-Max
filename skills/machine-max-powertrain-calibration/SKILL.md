@@ -15,7 +15,7 @@ description: 标定 Machine-Max 内容包载具的动力源、传动、车轮、
 
 - 新载具首次配动力链，或从别的载具复制参数后调整。
 - 症状：极速明显低于预期、起步或加速发肉、爬坡无力、驱动轮空转、刹车感远强于加速感、HUD 标称马力与实际观感不符。
-- 内容包改动了 `*_engine.json`、`*_motor.json`、`*_gearbox.json`、`*_transmission.json`、`*_wheel_driver.json`、`*_track_drive.json`、部件质量、悬挂 `joint_attrs`（连接点 JSON）或轮胎材质之后。
+- 内容包改动了 `*_engine.json`、`*_motor.json`、`*_gearbox.json`、`*_transmission.json`、`*_wheel_driver.json`、`*_track_driver.json`、部件质量、悬挂 `joint_attrs`（连接点 JSON）或轮胎材质之后。
 
 换挡顿挫、高低档来回跳和油门响应迟滞先查控制逻辑。松油门拖拽感还可能涉及动力源内阻参数，需结合滑行测试判断。
 
@@ -62,7 +62,7 @@ description: 标定 Machine-Max 内容包载具的动力源、传动、车轮、
 
 `r` 没有对应的 JSON 字段，只能从模型读：轮子的碰撞球半径就是模型 cube 的 y 尺寸一半。轮子画大一圈，`i_top` 与 `max_drive_force` 的换算会一起变，所以改模型之后必须重算 `i_top`，并在报告中记录新的 `r`。
 
-履带车的 `r` 取主动轮那颗球，不取最大的负重轮：`TrackDriveSubsystem.radius()` 读的是被驱动子零件的碰撞球，负重轮再大也只承重不换算车速。主动轮在模板里没有显式指向，脚本按 `track_drive` 的 `connector` 名去掉前缀去匹配子零件名（`hull_left_sprocket` → `left_sprocket`），因此主动轮子零件要按这个名字命。
+履带车的 `r` 取主动轮那颗球，不取最大的负重轮：`TrackDriverSubsystem.radius()` 读的是被驱动子零件的碰撞球，负重轮再大也只承重不换算车速。主动轮在模板里没有显式指向，脚本按 `track_driver`（遗留别名 `track_drive` 同样识别）的 `connector` 名去掉前缀去匹配子零件名（`hull_left_sprocket` → `left_sprocket`），因此主动轮子零件要按这个名字命。
 
 履带的滚阻与附着走的是另一份材质：`CollisionHandler.setupFriction` 对履带成员（主动轮、负重轮、诱导轮，**有没有轮驱子系统都算**）统一换成履带配件的材质，所以 `C_rr` 与 `μ` 要顺着 `track_type` → `fittings` 的 `material` 去读，读轮面碰撞箱上的 `off_road_tire` 会差一倍。滚阻合力仍是 `C_rr·M·g`，与接地轮有几个、半径多大无关。
 

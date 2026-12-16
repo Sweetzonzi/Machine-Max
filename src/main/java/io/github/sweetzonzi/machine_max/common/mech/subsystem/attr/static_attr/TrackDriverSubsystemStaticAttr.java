@@ -11,7 +11,7 @@ import java.util.List;
  * 履带驱动静态属性。扭矩单位为 N·m，{@code max_speed} 单位为 rad/s。
  */
 @Getter
-public class TrackDriveSubsystemStaticAttr extends BasicSubsystemStaticAttr {
+public class TrackDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public final List<String> controlInputKeys;
     public final float maxDriveTorque;
@@ -19,23 +19,23 @@ public class TrackDriveSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public final float maxHandBrakeTorque;
     public final float maxSpeed;
 
-    public static final MapCodec<TrackDriveSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+    public static final MapCodec<TrackDriverSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT)
                     .forGetter(BasicSubsystemStaticAttr::getSoundAttr),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("car_control"))
-                    .forGetter(TrackDriveSubsystemStaticAttr::getControlInputKeys),
+                    .forGetter(TrackDriverSubsystemStaticAttr::getControlInputKeys),
             Codec.FLOAT.optionalFieldOf("max_drive_torque", 30000f)
-                    .forGetter(TrackDriveSubsystemStaticAttr::getMaxDriveTorque),
+                    .forGetter(TrackDriverSubsystemStaticAttr::getMaxDriveTorque),
             Codec.FLOAT.optionalFieldOf("max_brake_torque", 20000f)
-                    .forGetter(TrackDriveSubsystemStaticAttr::getMaxBrakeTorque),
+                    .forGetter(TrackDriverSubsystemStaticAttr::getMaxBrakeTorque),
             Codec.FLOAT.optionalFieldOf("max_hand_brake_torque", 20000f)
-                    .forGetter(TrackDriveSubsystemStaticAttr::getMaxHandBrakeTorque),
+                    .forGetter(TrackDriverSubsystemStaticAttr::getMaxHandBrakeTorque),
             Codec.FLOAT.optionalFieldOf("max_speed", 120f)
-                    .forGetter(TrackDriveSubsystemStaticAttr::getMaxSpeed)
-    ).apply(instance, TrackDriveSubsystemStaticAttr::new));
+                    .forGetter(TrackDriverSubsystemStaticAttr::getMaxSpeed)
+    ).apply(instance, TrackDriverSubsystemStaticAttr::new));
 
-    public TrackDriveSubsystemStaticAttr(
+    public TrackDriverSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
             BasicSubsystemStaticAttr.BasicSoundAttr soundAttr,
             List<String> controlInputKeys,

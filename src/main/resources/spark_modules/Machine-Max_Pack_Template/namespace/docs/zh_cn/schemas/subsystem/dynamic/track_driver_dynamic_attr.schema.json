@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://machine_max.io/schemas/subsystem/dynamic/track_drive_dynamic_attr.json",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/track_driver_dynamic_attr.json",
   "title": "履带驱动子系统动态属性",
   "description": "履带驱动的动态属性，指向车体侧、连接被驱动轮的连接点。",
   "properties": {
@@ -9,8 +9,8 @@
     },
     "type": {
       "type": "string",
-      "const": "machine_max:track_drive",
-      "description": "Subsystem type, must be 'machine_max:track_drive'."
+      "const": "machine_max:track_driver",
+      "description": "Subsystem type, must be 'machine_max:track_driver'."
     },
     "definition": {
       "type": "string",
@@ -52,8 +52,8 @@
   ],
   "examples": [
     {
-      "type": "machine_max:track_drive",
-      "definition": "machine_max:track_drive_heavy",
+      "type": "machine_max:track_driver",
+      "definition": "machine_max:track_driver_heavy",
       "connector": "connector.machine_max.left_sprocket",
       "speed_outputs": {
         "track_speed": [

@@ -11,7 +11,7 @@ import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.TrackControlSignal;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackDriveSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
@@ -31,9 +31,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * 最近一次输入转速比例分摊。本类不持有 {@code TrackLink}，不检查主动轮是否属于某条履带；
  * 只要求连接器已连接、被驱动轮有有限正半径。</p>
  */
-public class TrackDriveSubsystem extends BasicSubsystem implements IMechPowerConsumer {
+public class TrackDriverSubsystem extends BasicSubsystem implements IMechPowerConsumer {
     @Getter
-    public final TrackDriveSubsystemAttr attr;
+    public final TrackDriverSubsystemAttr attr;
     @Getter
     public final AdvancedConnector connector;
     private final float MAX_SPEED;
@@ -54,7 +54,7 @@ public class TrackDriveSubsystem extends BasicSubsystem implements IMechPowerCon
     @Getter
     private volatile float driveTorque = 0f;
 
-    public TrackDriveSubsystem(ISubsystemHost owner, String name, TrackDriveSubsystemAttr attr) {
+    public TrackDriverSubsystem(ISubsystemHost owner, String name, TrackDriverSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
         this.MAX_SPEED = attr.staticAttribute.maxSpeed;

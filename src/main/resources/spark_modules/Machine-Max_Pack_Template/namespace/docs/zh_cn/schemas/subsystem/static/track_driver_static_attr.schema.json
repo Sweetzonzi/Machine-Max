@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://machine_max.io/schemas/subsystem/static/track_drive_static_attr.json",
+  "$id": "https://machine_max.io/schemas/subsystem/static/track_driver_static_attr.json",
   "title": "履带驱动子系统静态属性",
   "description": "履带驱动的静态属性：扭矩、制动与转速上限。",
   "properties": {
@@ -10,8 +10,8 @@
     },
     "type": {
       "type": "string",
-      "const": "machine_max:track_drive",
-      "description": "Subsystem type, must be 'machine_max:track_drive'."
+      "const": "machine_max:track_driver",
+      "description": "Subsystem type, must be 'machine_max:track_driver'."
     },
     "basic_durability": {
       "type": "number",
@@ -78,7 +78,7 @@
   "additionalProperties": false,
   "examples": [
     {
-      "type": "machine_max:track_drive",
+      "type": "machine_max:track_driver",
       "basic_durability": 40,
       "max_drive_torque": 30000,
       "max_brake_torque": 20000,
