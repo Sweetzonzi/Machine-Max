@@ -182,6 +182,7 @@ A missing instance, an unknown field, or a value this side cannot read yet all e
 | `warhead` | `fuse` | Ticks left until detonation (non-negative); with no countdown it has **no reading** and `local.has_subsystem_value` is `0` |
 | `regen_ammo_rack` | `ammo` | Rounds left on the rack. Reads the authoritative synced stock, excluding local prediction |
 | `regen_ammo_rack` | `regen_progress` | Completion of the current regeneration, `[0, 1]`: the batch while refilling, the single round while regenerating, `0` when nothing is regenerating. Stock level is `ammo` |
+| `light` | `brightness` | Client-side current lamp brightness factor in `[0, 1]`, including the `light_animation` periodic waveform, `blink` multi-pulse bursts, activation fade-in and deactivation fade-out tail; it is the same factor multiplied into surface light, glow, glare and cone beam intensity. Steady output without switch fades is always `1`. Sampled once per client tick from the game clock, so it freezes while paused; a dedicated server has no reading. Output off reads `0`, and the client can still use `local.has_subsystem_value` to tell a legitimate zero from no reading |
 
 The launcher's swapping state is not in the vocabulary: it reads the belt content that changes every tick and is therefore only readable on the business thread.
 
@@ -195,6 +196,9 @@ math.abs(local.subsystem_value('subsystem.machine_max.car_controller', 'speed'))
 // Fuze countdown: enlarge the marker in the last second
 local.has_subsystem_value('subsystem.machine_max.warhead', 'fuse')
   && local.subsystem_value('subsystem.machine_max.warhead', 'fuse') < 20 ? 1.5 : 1.0
+
+// Let a tail-lamp lens glow layer follow the animated lamp envelope
+local.subsystem_value('subsystem.machine_max.left_tail_light', 'brightness')
 ```
 
 ### local.has_subsystem_value(subsystemName, field)

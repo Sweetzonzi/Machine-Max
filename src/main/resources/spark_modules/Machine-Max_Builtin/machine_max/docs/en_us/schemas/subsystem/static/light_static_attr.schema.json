@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/light_static_attr.json",
   "title": "Lighting Subsystem Static Attributes",
-  "description": "Lighting subsystem definition attributes for client-side volumetric light effects.",
+  "description": "Lighting subsystem model attributes. intensity is the peak irradiance at 1 metre from which surface light, air-scattered glow and cone beams are derived; range and outer cone angle are interpreted by light_type. Time-varying brightness envelopes live in the optional light_animation object; omitting the whole block means steady output with no switch fades.",
   "properties": {
     "particles": { "$ref": "particles.schema.json" },
     "$schema": {
@@ -46,7 +46,7 @@
       "type": "number",
       "minimum": 0,
       "default": 16,
-      "description": "Volumetric light render range."
+      "description": "For point lights, radial reach in metres; for beam lights, axial length in metres. Zero disables surface light for this lamp while beam geometry still uses that length."
     },
     "color": {
       "type": "array",
@@ -54,21 +54,111 @@
       "minItems": 3,
       "maxItems": 3,
       "default": [255, 255, 255],
-      "description": "RGB color, each channel from 0 to 255."
+      "description": "Static RGB colour, each channel from 0 to 255."
     },
     "intensity": {
       "type": "number",
       "minimum": 0,
-      "maximum": 1,
-      "default": 1,
-      "description": "Volumetric light intensity."
+      "maximum": 4096,
+      "description": "Required peak irradiance at 1 metre, from 0 to 4096; zero emits no light. Surface light, glow radius and cone beam brightness are derived from it, and light_animation only scales this value."
     },
     "beam_angle": {
       "type": "number",
       "minimum": 0,
       "maximum": 179,
       "default": 24,
-      "description": "Full directional beam cone angle in degrees."
+      "description": "Full outer cone angle in degrees for beam lights; the inner cone is fixed at 0.8 of the outer angle. Ignored by point lights."
+    },
+    "near_radius": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 64,
+      "default": 0.5,
+      "description": "Near-field radius in metres. Pixels closer than it use I / near_radius^2 instead of growing further, and it is the exclusion length at the light origin for screen-space occlusion. Use the lamp lens bounding radius (usually 0.1-0.2 m for vehicle lamps)."
+    },
+    "glow": {
+      "type": "number",
+      "minimum": 0,
+      "default": 1.0,
+      "description": "Per-lamp multiplier for the air-scattered glow; scales both the glow radius and brightness. Zero disables glow without affecting surface light."
+    },
+    "glare": {
+      "type": "number",
+      "minimum": 0,
+      "default": 1.0,
+      "description": "Per-lamp multiplier for the single-axis lens glare; scales brightness and arm length. Zero disables glare without affecting surface light or glow."
+    },
+    "light_animation": {
+      "type": "object",
+      "description": "Optional emission-envelope block. Omitting it is equivalent to mode=steady with no switch fades; every child field is optional and defaults as listed. Under blink each period can emit a burst of consecutive pulses, covering single-flash rotating beacons and double- or triple-flash aviation strobes. The envelope only scales the intensity submitted to surface light, glow, glare and cone beams, so the calibrated peak intensity and static colour stay unchanged. Periodic timing starts at the lamp's activation instant.",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["steady", "pulse", "blink"],
+          "default": "steady",
+          "description": "steady holds constant output; pulse sweeps a raised cosine smoothly between the brightness limits; blink emits flash_count square pulses per period, each with its width set by duty_cycle and consecutive pulses inside a burst separated by flash_gap seconds."
+        },
+        "period": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1.0,
+          "description": "Full cycle period in seconds (20 ticks per second, decimals allowed). Used by pulse and blink; ignored by steady."
+        },
+        "phase": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 1,
+          "default": 0.0,
+          "description": "Normalised phase offset in [0, 1), where one corresponds to a full cycle. The normalised cycle position is u = fract(age / period + phase). Three equally coloured RGB lamps activated together can use 0, 0.333 and 0.667 with the same period to stagger their colour cycle; ignored by steady."
+        },
+        "min_brightness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.0,
+          "description": "Trough brightness multiplier relative to intensity, in [0, 1], and no greater than max_brightness. Pulse starts a cycle at this value and blink uses it for the dark segment. A breathing lamp can keep 0.15-0.3 for a faint floor; additive RGB mixing usually uses 0."
+        },
+        "max_brightness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1.0,
+          "description": "Peak brightness multiplier relative to intensity, in [0, 1], and no less than min_brightness. The periodic envelope never drives output above the calibrated intensity."
+        },
+        "duty_cycle": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "default": 0.5,
+          "description": "Blink only: width of one bright segment as a fraction of the whole period, in (0, 1]. A single flash stays on for period × duty_cycle seconds; with flash_count 1 this is also the total high fraction of the period, while with multiple pulses each pulse gets this width. Inside a pulse output is max_brightness; outside pulses, including gaps inside the burst, it is min_brightness. With min_brightness 0 this is a hard on/off blink; above 0 it toggles between two brightness levels."
+        },
+        "flash_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "default": 1,
+          "description": "Blink only: number of pulses emitted in each period, integer from 1 to 16, default 1. 1 is an ordinary single flash (red anti-collision beacon); 2 is a double-flash strobe (the common white wingtip anti-collision light); 3 is a triple flash. Ignored by steady and pulse."
+        },
+        "flash_gap": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.0,
+          "description": "Blink only with more than one flash: duration of the dark gap between consecutive pulses inside one burst, in seconds, >= 0, default 0. It is measured from the end of one bright segment to the start of the next, not from start to start; each flash width comes from period × duty_cycle. The whole burst must fit in one period: flash_count × duty_cycle × period + (flash_count - 1) × flash_gap <= period, otherwise the definition is rejected during decoding. The gap outputs min_brightness; use min_brightness 0 for a real strobe look."
+        },
+        "fade_in_time": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.0,
+          "description": "Fade-in duration in seconds, >= 0; zero disables it. On activation the envelope rises from 0 to 1 with a cubic smoothstep and then multiplies the periodic waveform. Independent of mode."
+        },
+        "fade_out_time": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.0,
+          "description": "Fade-out duration in seconds, >= 0; zero disables it and switches off immediately. On deactivation the instantaneous effective brightness is frozen and then decays to 0 with a cubic smoothstep; the lamp stays submitted during that tail. Destruction, detachment and dimension changes cut output immediately."
+        }
+      },
+      "additionalProperties": false
     },
     "sounds": {
       "type": "object",
@@ -108,7 +198,7 @@
       "description": "Subsystem sound configuration."
     }
   },
-  "required": ["type"],
+  "required": ["type", "intensity"],
   "additionalProperties": false,
   "examples": [
     {
@@ -118,8 +208,56 @@
       "light_type": "beam",
       "range": 16,
       "color": [255, 245, 210],
-      "intensity": 0.75,
-      "beam_angle": 24
+      "intensity": 60,
+      "beam_angle": 24,
+      "near_radius": 0.2,
+      "glow": 1.0,
+      "glare": 1.0
+    },
+    {
+      "type": "machine_max:light",
+      "basic_durability": 2,
+      "hidden": true,
+      "light_type": "point",
+      "range": 6,
+      "color": [255, 120, 24],
+      "intensity": 4,
+      "near_radius": 0.12,
+      "glow": 1.2,
+      "glare": 0.0,
+      "light_animation": {
+        "mode": "pulse",
+        "period": 2.4,
+        "phase": 0.0,
+        "min_brightness": 0.2,
+        "max_brightness": 1.0,
+        "fade_in_time": 0.3,
+        "fade_out_time": 0.3
+      }
+    },
+    {
+      "type": "machine_max:light",
+      "basic_durability": 2,
+      "hidden": true,
+      "light_type": "point",
+      "range": 12,
+      "color": [255, 255, 255],
+      "intensity": 24,
+      "near_radius": 0.1,
+      "glow": 1.2,
+      "glare": 1.0,
+      "light_animation": {
+        "mode": "blink",
+        "period": 1.2,
+        "phase": 0.0,
+        "min_brightness": 0.0,
+        "max_brightness": 1.0,
+        "duty_cycle": 0.04,
+        "flash_count": 2,
+        "flash_gap": 0.06,
+        "fade_in_time": 0.0,
+        "fade_out_time": 0.0
+      }
     }
   ]
 }

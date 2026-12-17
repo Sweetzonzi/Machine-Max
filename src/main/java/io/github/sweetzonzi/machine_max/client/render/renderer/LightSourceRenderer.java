@@ -72,7 +72,7 @@ public class LightSourceRenderer {
         PoseStack poseStack = event.getPoseStack();
         poseStack.pushPose();
         // AFTER_LEVEL 事件传入的是空 PoseStack；相机旋转在 modelViewMatrix 中，需要手动乘回去。
-        // 顶点坐标仍然在下方按 worldPos - camPos 生成，因此这里刚好补上“相机相对坐标 -> 视图空间”的变换。
+        // 顶点坐标在下方按 worldPos - camPos 生成，因此这里补上“相机相对坐标 -> 视图空间”的变换。
         poseStack.mulPose(event.getModelViewMatrix());
         try {
             render(
@@ -90,13 +90,14 @@ public class LightSourceRenderer {
     }
 
     /**
-     * 遍历当前活跃灯光系统并写入锥形光柱三角形。
+     * 遍历当前有正亮度输出的灯光系统并写入锥形光柱三角形。
      */
     private static void render(Minecraft minecraft, Vec3 camPos, PoseStack poseStack,
                                MultiBufferSource bufferSource, float partialTick) {
         VertexConsumer buffer = bufferSource.getBuffer(RenderType.dragonRays());
         for (LightingSubsystem subsystem : VisualEffectHelper.lightingSubsystems) {
-            if (!VehicleLightSampling.isRenderable(subsystem, minecraft.level)) continue;
+            float brightness = VehicleLightSampling.sampleBrightness(subsystem, minecraft.level, partialTick);
+            if (!(brightness > 0f)) continue;
             LightingSubsystemStaticAttr attr = subsystem.attr.getStaticAttribute();
             if (attr.getLightType() != LightingSubsystemStaticAttr.LightType.BEAM) continue;
             if (attr.getRange() <= 0f || attr.getIntensity() <= 0f) continue;
@@ -107,7 +108,7 @@ public class LightSourceRenderer {
             if (toCamera.lengthSquared() > getMaxRenderDistanceSqr(minecraft, attr.getRange())) {
                 continue;
             }
-            renderBeamLight(buffer, poseStack, camPos, transform, attr);
+            renderBeamLight(buffer, poseStack, camPos, transform, attr, brightness);
         }
     }
 
@@ -117,17 +118,24 @@ public class LightSourceRenderer {
     }
 
     /**
-     * 聚光灯使用一组从灯源到远端圆环的三角形模拟光锥。
+     * 聚光灯使用一组从灯源到远端圆环的三角形模拟光锥，顶点透明度按动画亮度系数缩放。
+     *
+     * @param buffer     光柱顶点缓冲
+     * @param poseStack  当前空间变换栈
+     * @param camPos     相机世界坐标
+     * @param transform  灯头世界位姿
+     * @param attr       灯的静态属性
+     * @param brightness 本帧动画亮度倍率，{@code [0, 1]}
      */
     private static void renderBeamLight(VertexConsumer buffer, PoseStack poseStack, Vec3 camPos,
-                                        Transform transform, LightingSubsystemStaticAttr attr) {
+                                        Transform transform, LightingSubsystemStaticAttr attr, float brightness) {
         Vector3f origin = transform.getTranslation();
         Vector3f forward = transform.getRotation().toRotationMatrix().mult(new Vector3f(0f, 0f, -1f), new Vector3f()).normalize();
         Vector3f right = transform.getRotation().toRotationMatrix().mult(new Vector3f(1f, 0f, 0f), new Vector3f()).normalize();
         Vector3f up = transform.getRotation().toRotationMatrix().mult(new Vector3f(0f, 1f, 0f), new Vector3f()).normalize();
         float radius = (float) Math.tan(Math.toRadians(attr.getBeamAngle() * 0.5f)) * attr.getRange();
         Vector3f endCenter = origin.add(forward.mult(attr.getRange()));
-        float volumeAlpha = Math.clamp(attr.getIntensity() * BEAM_ALPHA_PER_IRRADIANCE, 0f, 1f);
+        float volumeAlpha = Math.clamp(attr.getIntensity() * brightness * BEAM_ALPHA_PER_IRRADIANCE, 0f, 1f);
 
         for (int i = 0; i < BEAM_SEGMENTS; i++) {
             double angleA = Math.TAU * i / BEAM_SEGMENTS;

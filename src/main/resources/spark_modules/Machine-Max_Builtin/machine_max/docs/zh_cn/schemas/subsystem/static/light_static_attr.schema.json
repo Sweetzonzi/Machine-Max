@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/light_static_attr.json",
   "title": "照明子系统静态属性",
-  "description": "照明子系统型号属性。intensity 统一表示 1 米处辐照度，表面光、空气散射光晕与锥形光柱都由它派生；范围与外锥角按 light_type 解释。",
+  "description": "照明子系统型号属性。intensity 统一表示 1 米处辐照度峰值，表面光、空气散射光晕与锥形光柱都由它派生；范围与外锥角按 light_type 解释。随时间变化的亮度包络统一写在可选 light_animation 对象块内，整块缺省为常亮、无开关渐变。",
   "properties": {
     "particles": { "$ref": "particles.schema.json" },
     "$schema": {
@@ -60,7 +60,7 @@
       "type": "number",
       "minimum": 0,
       "maximum": 4096,
-      "description": "光源在 1 米处的辐照度，必填，取值 0-4096；0 表示不发光。表面光、空气散射光晕的阈值半径和锥形光柱的亮度都由它派生，不再单独提供体积 alpha。"
+      "description": "光源在 1 米处的辐照度，必填，取值 0-4096；0 表示不发光。表面光、空气散射光晕的阈值半径和锥形光柱的亮度都由它派生；体积 alpha 由这些量折算，没有独立字段。"
     },
     "beam_angle": {
       "type": "number",
@@ -74,7 +74,7 @@
       "minimum": 0,
       "maximum": 64,
       "default": 0.5,
-      "description": "近场半径，单位米，取值 0-64。距离小于它的像素按 I / near_radius² 取平，不再随距离继续变亮；它同时是屏幕空间遮挡在灯心一端的排除长度。应取灯罩的外接半径（车灯通常 0.1-0.2）：给大了会把灯罩周围的引擎盖、侧板一起划进免遮挡区，它们于是被自己的灯照亮；给小了灯壳自己会挡住这盏灯。"
+      "description": "近场半径，单位米，取值 0-64。距离小于它的像素按 I / near_radius² 取平，亮度不随距离继续升高；它同时是屏幕空间遮挡在灯心一端的排除长度。应取灯罩的外接半径（车灯通常 0.1-0.2）：给大了会把灯罩周围的引擎盖、侧板一起划进免遮挡区，它们于是被自己的灯照亮；给小了灯壳自己会挡住这盏灯。"
     },
     "glow": {
       "type": "number",
@@ -87,6 +87,78 @@
       "minimum": 0,
       "default": 1.0,
       "description": "镜头星芒（单轴拉丝）的逐灯倍率，同时缩放亮度与臂长；0 关闭星芒，不影响表面光与光晕。"
+    },
+    "light_animation": {
+      "type": "object",
+      "description": "可选发光包络配置。缺省等价于 mode=steady、无开关渐变；所有子字段均可省略并取各自默认值。blink 每个周期可发一组连续脉冲，用于旋转信标单闪或航空频闪双闪/三连闪。动画只乘在提交给表面光、光晕、星芒与光柱的强度上，不改变 intensity 的峰值标定与静态颜色；周期以点亮时刻为时间零点。",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["steady", "pulse", "blink"],
+          "default": "steady",
+          "description": "发光模式：steady 常亮；pulse 升余弦在亮度上下限之间平滑往返；blink 在每个周期内发出 flash_count 个方波脉冲，单闪宽度由 duty_cycle 给出，同组相邻脉冲之间留 flash_gap 秒暗段。"
+        },
+        "period": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1.0,
+          "description": "完整周期，单位秒（20 tick 为一秒，支持小数）。mode 为 pulse 或 blink 时生效，steady 忽略该值。"
+        },
+        "phase": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 1,
+          "default": 0.0,
+          "description": "归一化相位偏移，取值 [0, 1)，1 对应一个完整周期。归一化周期位置 u = fract(年龄 / period + phase)。同一时刻点亮、周期相同的 RGB 三盏灯分别取 0、0.333、0.667 即可错开颜色循环；steady 忽略该值。"
+        },
+        "min_brightness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.0,
+          "description": "波谷亮度系数，相对 intensity 的倍率，取值 [0, 1]，须不大于 max_brightness。pulse 的周期起点取此值，blink 的暗段取此值；呼吸灯可设 0.15-0.3 保留微光，RGB 混色取 0。"
+        },
+        "max_brightness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1.0,
+          "description": "波峰亮度系数，相对 intensity 的倍率，取值 [0, 1]，须不小于 min_brightness。周期波形不会把输出放大到标定峰值 intensity 之上。"
+        },
+        "duty_cycle": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "default": 0.5,
+          "description": "仅 blink 使用：单个亮段的宽度占整个周期的比例，取值 (0, 1]。单闪实际亮起的秒数为 period × duty_cycle；flash_count 为 1 时它也等于每周期的高亮占比，多脉冲时每个脉冲各自使用这个宽度。脉冲内输出 max_brightness，脉冲外（含同组脉冲之间）输出 min_brightness；min_brightness 为 0 时是硬开关闪烁，大于 0 时是明暗两档切换。"
+        },
+        "flash_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "default": 1,
+          "description": "仅 blink 使用：每个周期内连续发出的脉冲数量，整数 1-16，缺省 1。1 是普通单闪（红色防撞信标）；2 是双闪频闪（常见翼尖白色避碰灯）；3 是三连闪。steady 与 pulse 忽略该字段。"
+        },
+        "flash_gap": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.0,
+          "description": "仅 blink 且需要多个脉冲时生效：同一组内相邻两闪之间暗段的时长，单位秒，取值 >= 0，缺省 0。这是亮段结束到下一亮段开始的间隔，不是两个起点之间的时间差；每闪宽度由 period × duty_cycle 给出。全部脉冲必须能排进一个周期：flash_count × duty_cycle × period + (flash_count - 1) × flash_gap ≤ period，超出范围在解码期拒绝。间隔内输出 min_brightness，真实频闪灯取 min_brightness=0。"
+        },
+        "fade_in_time": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.0,
+          "description": "点亮淡入时长，单位秒，取值 >= 0；0 关闭淡入。从点亮瞬间的 0 按三次平滑阶跃升到 1，再乘周期波形，与 mode 正交。"
+        },
+        "fade_out_time": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.0,
+          "description": "熄灭淡出时长，单位秒，取值 >= 0；0 关闭淡出、立即熄灭。关闭时冻结熄灭瞬间的有效亮度，再按三次平滑阶跃衰减到 0；尾段结束后光照才停止提交。摧毁、拆离与换维度直接熄灭。"
+        }
+      },
+      "additionalProperties": false
     },
     "sounds": {
       "type": "object",
@@ -141,6 +213,51 @@
       "near_radius": 0.2,
       "glow": 1.0,
       "glare": 1.0
+    },
+    {
+      "type": "machine_max:light",
+      "basic_durability": 2,
+      "hidden": true,
+      "light_type": "point",
+      "range": 6,
+      "color": [255, 120, 24],
+      "intensity": 4,
+      "near_radius": 0.12,
+      "glow": 1.2,
+      "glare": 0.0,
+      "light_animation": {
+        "mode": "pulse",
+        "period": 2.4,
+        "phase": 0.0,
+        "min_brightness": 0.2,
+        "max_brightness": 1.0,
+        "fade_in_time": 0.3,
+        "fade_out_time": 0.3
+      }
+    },
+    {
+      "type": "machine_max:light",
+      "basic_durability": 2,
+      "hidden": true,
+      "light_type": "point",
+      "range": 12,
+      "color": [255, 255, 255],
+      "intensity": 24,
+      "near_radius": 0.1,
+      "glow": 1.2,
+      "glare": 1.0,
+      "light_animation": {
+        "mode": "blink",
+        "period": 1.2,
+        "phase": 0.0,
+        "min_brightness": 0.0,
+        "max_brightness": 1.0,
+        "duty_cycle": 0.04,
+        "flash_count": 2,
+        "flash_gap": 0.06,
+        "fade_in_time": 0.0,
+        "fade_out_time": 0.0
+      }
     }
   ]
 }

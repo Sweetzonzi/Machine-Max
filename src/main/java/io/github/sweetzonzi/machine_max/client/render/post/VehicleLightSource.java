@@ -14,7 +14,7 @@ import org.joml.Vector3f;
 import java.awt.Color;
 
 /**
- * 载具灯光来源：把已激活的载具灯提交为屏幕空间表面光。
+ * 载具灯光来源：把正在发光（点亮或淡出尾段）的载具灯提交为屏幕空间表面光。
  *
  * <p>{@code point} 的表面光按 {@code range} 作径向照射半径提交为球光；{@code beam} 提交为锥光：
  * 影响半径同样取 {@code range}（轴向长度，也即锥尖到远端圆环的距离），照射方向取定位器局部
@@ -30,6 +30,9 @@ import java.awt.Color;
  * 采集只读共享集合，失效清理仍由 {@code LightSourceRenderer#tick} 负责。优先级取
  * {@link ScreenSpaceLightPriority#VEHICLE_LIGHT}；容量吃紧时按既定的严格优先级规则处理，
  * 本来源不额外保留名额。</p>
+ *
+ * <p>每帧动画亮度倍率来自 {@link VehicleLightSampling#sampleBrightness}，只乘进提交强度；
+ * 光晕半径仍由静态基础强度派生，因此呼吸与闪烁改变的是亮度而不是光源尺寸。</p>
  */
 public final class VehicleLightSource implements ScreenSpaceLightSource {
     private static final ResourceLocation ID =
@@ -84,7 +87,8 @@ public final class VehicleLightSource implements ScreenSpaceLightSource {
         if (category <= 0f) return;
 
         for (LightingSubsystem subsystem : VisualEffectHelper.lightingSubsystems) {
-            if (!VehicleLightSampling.isRenderable(subsystem, level)) continue;
+            float brightness = VehicleLightSampling.sampleBrightness(subsystem, level, frame.partialTick());
+            if (!(brightness > 0f)) continue;
             LightingSubsystemStaticAttr attr = subsystem.attr.getStaticAttribute();
             if (attr.getRange() <= 0f || attr.getIntensity() <= 0f) continue;
             if (!VehicleLightSampling.resolveViewPosition(
@@ -94,7 +98,7 @@ public final class VehicleLightSource implements ScreenSpaceLightSource {
 
             Color rgb = attr.getColor();
             color.set(rgb.getRed() / 255f, rgb.getGreen() / 255f, rgb.getBlue() / 255f);
-            float intensity = attr.getIntensity() * category;
+            float intensity = attr.getIntensity() * brightness * category;
             if (attr.getLightType() == LightingSubsystemStaticAttr.LightType.BEAM) {
                 if (!VehicleLightSampling.resolveViewAxis(
                         subsystem, frame.partialTick(), frame.modelViewMatrix(), viewAxis)) {
@@ -115,7 +119,7 @@ public final class VehicleLightSource implements ScreenSpaceLightSource {
             // 近场半径按内容走：灯头自身占据的那一段按 I/r² 取平，灯罩周围的引擎盖、侧板因此不会被
             // 自己的灯按 I/d² 打成亮面。它同时是该盏灯在 S3 光心一端的排除长度。
             light.setNearRadius(attr.getNearRadius());
-            // 光晕半径用内容强度（不含类别倍率）派生；glow 同时缩放半径与亮度，不改变表面光的物理强度。
+            // 光晕半径用静态基础强度（不含动画包络与类别倍率）派生；glow 同时缩放半径与亮度。
             light.setGlow(attr.getIntensity(), attr.getGlow());
             light.setGlare(attr.getGlare());
             out.submit(light);

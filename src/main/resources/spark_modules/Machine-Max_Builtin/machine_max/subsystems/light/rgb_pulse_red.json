@@ -1,0 +1,22 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:light", // 照明子系统：RGB 相位呼吸灯的红通道
+  "basic_durability": 2, // (可选, 默认20.0)子系统基础耐久度
+  "hidden": true, // (可选, 默认false)是否在HUD等界面隐藏该子系统
+  "light_type": "point", // (可选, 默认beam)点光源，向所有方向发射表面光与空气散射光晕
+  "range": 6, // (可选, 默认16)径向照射距离，单位米
+  "color": [255, 0, 0], // (可选, 默认[255,255,255])红通道原色；三盏灯各自保持静态色，在光照链线性相加混色
+  "intensity": 4, // (必填)1米处辐照度峰值，取值0-4096；三盏等强便于按白光配比
+  "near_radius": 0.12, // (可选, 默认0.5)近场半径，单位米；取灯罩外接半径
+  "glow": 1.0, // (可选, 默认1.0)空气散射光晕倍率
+  "glare": 0.0, // (可选, 默认1.0)镜头星芒倍率；装饰呼吸灯不拉丝
+  "light_animation": {
+    "mode": "pulse", // 升余弦在波谷与波峰之间平滑往返
+    "period": 3.0, // 三盏灯共用完整周期3秒
+    "phase": 0.0, // 红通道相位0，绿、蓝通道分别错开1/3与2/3周期
+    "min_brightness": 0.0, // 相对 intensity 的波谷倍率，到谷底时该通道完全熄灭
+    "max_brightness": 1.0, // 相对 intensity 的波峰倍率
+    "fade_in_time": 0.4, // 秒；三盏同时点亮时一起从零柔和升亮
+    "fade_out_time": 0.6 // 秒；关闭时各自冻结当前亮度并一起渐暗至零
+  }
+}

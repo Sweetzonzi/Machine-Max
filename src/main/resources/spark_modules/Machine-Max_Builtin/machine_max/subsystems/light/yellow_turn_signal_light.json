@@ -1,0 +1,20 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:light", // 照明子系统：黄色转向灯
+  "basic_durability": 2, // (可选, 默认20.0)子系统基础耐久度
+  "hidden": true, // (可选, 默认false)是否在HUD等界面隐藏该子系统
+  "light_type": "point", // 点光源向四周发光，供车头、车尾或侧面的转向灯位置复用
+  "range": 6, // (可选, 默认16)径向照射距离，单位米
+  "color": [255, 180, 0], // 黄色转向灯（琥珀色），取值0-255
+  "intensity": 5, // (必填)1米处辐照度峰值，取值0-4096；亮段与日行灯、示宽灯同级
+  "near_radius": 0.1, // (可选, 默认0.5)近场半径，单位米；取灯罩外接半径
+  "glow": 1.2, // (可选, 默认1.0)空气散射光晕倍率
+  "glare": 0.0, // (可选, 默认1.0)镜头星芒倍率；转向灯不拉丝
+  "light_animation": {
+    "mode": "blink", // 单个方波脉冲组成周期的关闭型闪烁
+    "period": 0.7, // 完整周期0.7秒，约1.43 Hz，接近常见汽车转向闪频
+    "min_brightness": 0.0, // 暗段完全熄灭
+    "max_brightness": 1.0, // 亮段使用标定 intensity
+    "duty_cycle": 0.5 // 单次亮0.35秒、暗0.35秒；不设淡入淡出，保持清晰的开关边缘
+  }
+}

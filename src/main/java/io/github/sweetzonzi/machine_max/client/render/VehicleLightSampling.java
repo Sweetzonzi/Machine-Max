@@ -26,8 +26,10 @@ public final class VehicleLightSampling {
     /**
      * 判断一盏灯这一帧是否应当参与绘制。
      *
-     * <p>条件与体积光渲染器的门禁一致：宿主子零件在当前维度、刚体已入世界、子系统处于激活态。
-     * 定位器是否存在由 {@link #resolveWorldTransform} 单独判断。</p>
+     * <p>条件与体积光渲染器的门禁一致：宿主子零件在当前维度、刚体已入世界、子系统或宿主未摧毁、
+     * 宿主零件允许子系统工作，且灯光时间线处于点亮或淡出尾段。周期波形瞬时取零的暗帧仍算可渲染，
+     * 具体亮度由 {@link #sampleBrightness} 给出。定位器是否存在由 {@link #resolveWorldTransform}
+     * 单独判断。</p>
      *
      * @param subsystem 灯光子系统，允许 null
      * @param level     当前客户端维度，允许 null
@@ -41,10 +43,30 @@ public final class VehicleLightSampling {
                     && subPart.getLevel() == level
                     && subPart.body != null
                     && subPart.body.isInWorld()
-                    && subsystem.isActive();
+                    && !subsystem.isDestroyed()
+                    && !subPart.isDestroyed()
+                    && subPart.part.permitsSubsystemWork()
+                    && subsystem.hasLightOutput();
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    /**
+     * 采样一盏灯本帧的动画亮度倍率，乘在静态 {@code intensity} 上。
+     *
+     * <p>淡出尾段即使在同步开关已关闭后也继续返回正值，直到包络归零；摧毁、拆离与宿主失效由
+     * {@link #isRenderable} 直接拒绝，不保留尾光。闪烁的暗段与脉动波谷会返回 {@code 0}，调用方据此
+     * 跳过本帧提交，但灯本身的开关状态保持不变。</p>
+     *
+     * @param subsystem   灯光子系统
+     * @param level       当前客户端关卡
+     * @param partialTick 与渲染同节拍的帧插值系数
+     * @return {@code [0, 1]} 内的亮度倍率；不可渲染或本帧为零时返回 {@code 0}
+     */
+    public static float sampleBrightness(LightingSubsystem subsystem, Level level, float partialTick) {
+        if (!isRenderable(subsystem, level)) return 0.0f;
+        return subsystem.sampleAnimatedBrightness(level, partialTick);
     }
 
     /**
@@ -70,7 +92,7 @@ public final class VehicleLightSampling {
      *
      * <p>{@code follow_animation} 为假时读绑定定位器：光源只随刚体运动，骨骼动画不影响它。
      * 为真时读画出来的那一帧骨骼，动画灯因此贴住灯具本体。模型尚未发布时
-     * {@link SubPart#getAnimatedLocatorWorldTransform} 已退回绑定姿态，这里不再兜底。</p>
+     * {@link SubPart#getAnimatedLocatorWorldTransform} 直接返回绑定姿态，本方法原样采用该结果。</p>
      *
      * @param subsystem   灯光子系统
      * @param partialTick 与实体绘制相同的插值系数
