@@ -431,15 +431,16 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     }
 
     /**
-     * 把当前应得的重力写入全部子零件，并让使用正常重力的刚体重回激活状态。
+     * 把当前应得的重力写入全部子零件，并让未折减重力的刚体重回激活状态。
      *
-     * <p>子零件在构造时关闭了世界重力来源（{@code setProtectGravity(true)}），因此每个分支都必须显式写入，
-     * 不存在「不写」的路径。构造期（尚未入世）可直接调用；入世后的调用必须经
-     * {@link #submitGravityUpdate()} 提交到物理线程。</p>
+     * <p>重力等于物理空间世界重力乘类型定义的重力倍率，再乘状态折减系数（需要折减时为 0.1）。
+     * 倍率不钳制数值区间，0 为失重，大于 1 放大重力。子零件在构造时关闭了世界重力来源
+     * （{@code setProtectGravity(true)}），因此每个分支都必须显式写入，不存在「不写」的路径。
+     * 构造期（尚未入世）可直接调用；入世后的调用必须经 {@link #submitGravityUpdate()} 提交到物理线程。</p>
      */
     public final void applyGravity() {
         boolean reduced = usesReducedGravity();
-        float scale = reduced ? 0.1f : 1f;
+        float scale = type.getGravityFactor() * (reduced ? 0.1f : 1f);
         for (SubPart subPart : subParts.values()) {
             subPart.body.setGravity(SparkLevel.getPhysicsLevel(level).getWorld().getGravity(null).mult(scale));
             if (!reduced) subPart.body.activate();

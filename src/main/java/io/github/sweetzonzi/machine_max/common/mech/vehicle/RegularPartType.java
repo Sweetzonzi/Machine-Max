@@ -50,6 +50,7 @@ public final class RegularPartType extends AbstractPartType {
      */
     public static final Codec<RegularPartType> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             ResourceLocation.CODEC.optionalFieldOf("icon", ResourceLocation.withDefaultNamespace("missingno")).forGetter(RegularPartType::getIcon),
+            AbstractPartType.GRAVITY_FACTOR_CODEC.optionalFieldOf("gravity_factor", DEFAULT_GRAVITY_FACTOR).forGetter(RegularPartType::getGravityFactor),
             Codec.FLOAT.optionalFieldOf("vehicle_durability_rate", 0.8f).forGetter(RegularPartType::getVehicleDurabilityRate),
             Codec.FLOAT.optionalFieldOf("vehicle_damage_rate", 1.0f).forGetter(RegularPartType::getVehicleDamageRate),
             Codec.FLOAT.optionalFieldOf("vehicle_damage_rate_destroyed", 0.1f).forGetter(RegularPartType::getVehicleDamageRateDestroyed),
@@ -70,6 +71,7 @@ public final class RegularPartType extends AbstractPartType {
         @Override
         public @NotNull RegularPartType decode(RegistryFriendlyByteBuf buffer) {
             ResourceLocation icon = buffer.readResourceLocation();
+            float gravityFactor = buffer.readFloat();
             float vehicleDurabilityRate = buffer.readFloat();
             float vehicleDamageRate = buffer.readFloat();
             float vehicleDamageRateDestroyed = buffer.readFloat();
@@ -77,7 +79,8 @@ public final class RegularPartType extends AbstractPartType {
             boolean shareDurability = buffer.readBoolean();
             int maxStackSize = buffer.readInt();
             Map<String, VariantAttr> variants = buffer.readJsonWithCodec(VARIANT_MAP_CODEC);
-            return new RegularPartType(icon, vehicleDurabilityRate, vehicleDamageRate, vehicleDamageRateDestroyed, functionalThreshold, shareDurability, maxStackSize, variants);
+            return new RegularPartType(icon, gravityFactor, vehicleDurabilityRate, vehicleDamageRate,
+                    vehicleDamageRateDestroyed, functionalThreshold, shareDurability, maxStackSize, variants);
         }
 
         /**
@@ -86,6 +89,7 @@ public final class RegularPartType extends AbstractPartType {
         @Override
         public void encode(RegistryFriendlyByteBuf buffer, RegularPartType value) {
             buffer.writeResourceLocation(value.icon);
+            buffer.writeFloat(value.gravityFactor);
             buffer.writeFloat(value.vehicleDurabilityRate);
             buffer.writeFloat(value.vehicleDamageRate);
             buffer.writeFloat(value.vehicleDamageRateDestroyed);
@@ -110,7 +114,27 @@ public final class RegularPartType extends AbstractPartType {
             int maxStackSize,
             Map<String, VariantAttr> variants
     ) {
-        super(icon, shareDurability, maxStackSize, variants);
+        this(icon, AbstractPartType.DEFAULT_GRAVITY_FACTOR, vehicleDurabilityRate, vehicleDamageRate,
+                vehicleDamageRateDestroyed, functionalThreshold, shareDurability, maxStackSize, variants);
+    }
+
+    /**
+     * 保存普通部件配置与刚体重力倍率，将工作阈值钳制到 [0, 1]。
+     *
+     * @param gravityFactor 部件刚体的世界重力倍率，只校验有限性，不钳制数值区间
+     */
+    public RegularPartType(
+            ResourceLocation icon,
+            float gravityFactor,
+            float vehicleDurabilityRate,
+            float vehicleDamageRate,
+            float vehicleDamageRateDestroyed,
+            float functionalThreshold,
+            boolean shareDurability,
+            int maxStackSize,
+            Map<String, VariantAttr> variants
+    ) {
+        super(icon, shareDurability, maxStackSize, gravityFactor, variants);
         this.vehicleDurabilityRate = vehicleDurabilityRate;
         this.vehicleDamageRate = vehicleDamageRate;
         this.vehicleDamageRateDestroyed = vehicleDamageRateDestroyed;

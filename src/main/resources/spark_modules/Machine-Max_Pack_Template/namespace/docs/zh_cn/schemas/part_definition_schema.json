@@ -21,6 +21,11 @@
       "description": "部件图标路径，用于UI显示。若留空会使用紫黑缺省图标作为图标",
       "default": "minecraft:missingno"
     },
+    "gravity_factor": {
+      "type": "number",
+      "default": 1.0,
+      "description": "部件刚体的世界重力倍率：省略时为1.0，0为失重，大于1放大重力。不钳制到0~1，只要求有限数值；普通部件处于组装骨架形态时在此倍率上再乘0.1。"
+    },
     "vehicle_durability_rate": {
       "type": "number",
       "minimum": 0,

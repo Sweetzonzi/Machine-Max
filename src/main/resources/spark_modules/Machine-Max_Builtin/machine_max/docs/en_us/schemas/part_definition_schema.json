@@ -21,6 +21,11 @@
       "description": "Part icon path, used for UI display. If left empty, a purple-black default icon will be used as the icon",
       "default": "minecraft:missingno"
     },
+    "gravity_factor": {
+      "type": "number",
+      "default": 1.0,
+      "description": "World gravity multiplier for the part rigid bodies: defaults to 1.0 when omitted, 0 is weightless, and values above 1 amplify gravity. It is not clamped to 0~1 and must be finite; an unassembled regular part skeleton additionally multiplies this factor by 0.1."
+    },
     "vehicle_durability_rate": {
       "type": "number",
       "minimum": 0,

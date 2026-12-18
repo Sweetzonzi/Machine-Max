@@ -7,6 +7,7 @@ import com.mojang.serialization.DataResult;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import lombok.Getter;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import java.util.*;
 
@@ -20,10 +21,27 @@ import java.util.*;
  */
 @Getter
 public abstract class AbstractPartType {
+    /** 部件刚体未配置重力倍率时使用世界重力原值。 */
+    public static final float DEFAULT_GRAVITY_FACTOR = 1.0f;
+
+    /**
+     * 重力倍率的输入约束：只接受有限浮点数，不钳制数值区间。
+     * <p>0 表示失重，大于 1 放大重力；非有限值交给 Bullet 会破坏整个物理世界。</p>
+     */
+    public static final Codec<Float> GRAVITY_FACTOR_CODEC = Codec.FLOAT.validate(value ->
+            Float.isFinite(value) ? DataResult.success(value)
+                    : DataResult.error(() -> "gravity_factor must be finite: " + value));
+
     /**
      * 内容包提供的部件图标资源名；缺省图标是否需要回退由调用方决定。
      */
     public final ResourceLocation icon;
+    /**
+     * 部件刚体的世界重力倍率。
+     * <p>该倍率与具体零件的状态折减相乘，只校验有限性，不钳制到 [0, 1]。
+     * 0 为失重，大于 1 放大重力。</p>
+     */
+    public final float gravityFactor;
     /**
      * 是否由全部子零件共用一个耐久池；池上限为各子零件的共享耐久贡献之和。
      */
@@ -77,7 +95,23 @@ public abstract class AbstractPartType {
      */
     protected AbstractPartType(ResourceLocation icon, boolean shareDurability, int maxStackSize,
                                Map<String, VariantAttr> variants) {
+        this(icon, shareDurability, maxStackSize, DEFAULT_GRAVITY_FACTOR, variants);
+    }
+
+    /**
+     * 保存种类共用的静态字段、重力倍率并复制变体映射结构。
+     *
+     * @param gravityFactor 部件刚体的世界重力倍率，必须为有限浮点数
+     */
+    protected AbstractPartType(ResourceLocation icon, boolean shareDurability, int maxStackSize,
+                               float gravityFactor, Map<String, VariantAttr> variants) {
+        if (!Float.isFinite(gravityFactor)) {
+            throw new PackContentException(Component.translatableWithFallback(
+                    "error.machine_max.part.invalid_gravity_factor",
+                    "Part gravity_factor must be finite: %1$s", gravityFactor));
+        }
         this.icon = icon;
+        this.gravityFactor = gravityFactor;
         this.shareDurability = shareDurability;
         this.maxStackSize = maxStackSize;
         this.variants = Collections.unmodifiableMap(new LinkedHashMap<>(variants));

@@ -525,7 +525,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
      * <p>进度是耐久写入上限的唯一来源，所以下调进度时顺带把超出的耐久钳回新上限
      * （见 {@link #clampDurabilityToLimit()}）；上调不抬耐久，抬升只发生在装配推进处。</p>
      * <p>重力更新提交到 PRE 物理阶段并按部件 UUID
-     * 去重：骨架使用世界重力的 10%，其他情况恢复正常重力并激活刚体。设计质量不按进度缩放。</p>
+     * 去重：骨架使用类型重力倍率的 10%，其他情况恢复完整倍率并激活刚体。设计质量不按进度缩放。</p>
      * <p>服务端进度从阈值下方达到工作阈值时关闭组装形态；状态变化按需向所在维度广播。</p>
      *
      * @param progress 目标组装完成比例
