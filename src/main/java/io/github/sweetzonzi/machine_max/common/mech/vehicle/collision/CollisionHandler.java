@@ -19,11 +19,13 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.compat.create.CreateCollisionResolver;
 import io.github.sweetzonzi.machine_max.compat.create.CreateCompat;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
+import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.ClimbWall;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.SubPartAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
@@ -162,9 +164,15 @@ public class CollisionHandler {
     private static final float CLIMB_LIFT_PENETRATION = 0.049f;
 
     /**
+     * 轮面接触交给攀爬辅助前允许的最大平滑面侵入量。
+     * 单位为米；实际交接还要求法向速度足以满足高度场分离速度。
+     */
+    private static final float WHEEL_HANDOFF_DEPTH = 0.01f;
+
+    /**
      * 抬升接触点从轮底（球心正下方一个半径）插值到 Bullet 报的真实接触点的比例。
      *
-     * <p>0 表示冲量作用在轮底：竖直方向没有力臂，抬升几乎全部变成线速度、自转为 0；1 表示用
+     * <p>0 表示冲量作用在轮底：球心与质心重合时竖直方向没有力臂，偏心轮保留实际偏心力矩；1 表示用
      * Bullet 报的侧面接触点：力臂等于半径，竖直冲量主要被自转吃掉，抬升趋近 0（实测侧面点时
      * 轮心几乎不动、自转恒定）。取中间值，轮子沿立面往上时保留一段力臂——轮子仍在立面上打滑、
      * 有拖拽阻力矩，但抬升不会被自转吃掉。</p>
@@ -302,6 +310,9 @@ public class CollisionHandler {
             disableContact(manifoldPointId);
             return;
         }
+        // Spark 按事件接收者重排参数，point1 是本零件，point2 是对方，原生索引仍为 A=0、B=1。
+        // Bullet 的 normalWorldOnB 总是 B → A。读地形侧 point2 时，若零件是 A 则直接取值，
+        // 若零件是 B 则 getNormalWorld 已取反。两种顺序得到的都是地形 → 零件。
         point2.getNormalWorld(normal);
 
         //计算接触点相对速度
@@ -402,7 +413,13 @@ public class CollisionHandler {
      * 若接触方块已在攀爬辅助列表中，使用局部高度场计算虚拟碰撞面；
      * 开启 {@code climb_assist} 的部件，接触全部由 {@link #handleTerrainCollision} 改写，
      * 这里一律保留——把接触跳掉等于把立面从求解器里拿掉。
+     * <p>调用线程：物理线程。</p>
      *
+     * @param other 接触对中的另一刚体
+     * @param normal 当前接触的世界法线
+     * @param worldContactPoint Bullet 报告的世界接触点，单位为米
+     * @param hitBoxIndex 子零件侧的接触子形状索引
+     * @param manifoldPointId Bullet 原生接触点标识
      * @return true 表示保留本次碰撞，false 表示跳过
      */
     private boolean preProcessBlockCollision(PhysicsRigidBody other, Vector3f normal,
@@ -424,7 +441,10 @@ public class CollisionHandler {
                 //开启攀爬辅助时接触一条都不放行：平滑面与“抬零件”两级改写都在
                 //handleTerrainCollision 里分派，跳掉接触等于把这条面从求解器里拿掉。
                 if (subPart.attr.climbAssist) return true;
-                var result = sampleHeightField(hitBoxIndex, worldContactPoint);
+                boolean wheel = subPart.isWheelSurface(hitBoxIndex);
+                var result = subPart.heightField.solveContact(
+                        wheel ? subPart.terrainContactCenter(hitBoxIndex) : worldContactPoint,
+                        wheel ? subPart.getWheelRadius(hitBoxIndex) : 0f, worldContactPoint);
                 //只按高度场的侵入量判定，避免原始接触法线（台阶立面水平、承载面竖直）
                 //把同一个台阶判成相反结论。
                 return !Float.isFinite(result.penetration()) || result.penetration() > 0;
@@ -434,20 +454,128 @@ public class CollisionHandler {
         } else return false;
     }
 
+    /** 地形接触经过高度场与攀爬辅助判定后的处理路径。 */
+    enum GroundResponse {
+        /** 接触点、法线和深度已改写为高度场表面。 */
+        HEIGHT_FIELD,
+        /** 接触法线和深度已改写为向上的固定抬升垫。 */
+        PAD,
+        /** 保留支撑接触并由攀爬辅助接管后续处理。 */
+        SUPPORT,
+        /** 接触已禁用，不再交给求解器处理。 */
+        IGNORE,
+        /** 保留 Bullet 原始接触，继续常规碰撞处理。 */
+        ORIGINAL
+    }
+
     /**
-     * 用部件当前位置查询局部高度场。
+     * 判断垫高后的轮面速度能否满足高度场表面的分离速度。
+     * <p>地形静止，计算时保持轮心水平速度不变。迎坡速度足够时保留坡面法线，让求解器把部分水平动量
+     * 转为抬升冲量；承载面使用实际接触深度，立面与底面使用固定抬升深度。</p>
+     * <p>调用线程：物理线程。</p>
      *
-     * <p>轮面按轮心与轮半径求球面与坡面的真实接触；其余碰撞箱只把接触点映射到高度场上，
-     * 半径按 0 计。</p>
+     * @param field 高度场求得的接触几何与侵入深度
+     * @param rawNormal Bullet 原始法线，方向为地形指向零件
+     * @param distance Bullet 原始接触距离，负值表示侵入，单位为米
+     * @param body 轮面所属的零件刚体
+     * @param center 轮面球心的世界坐标，单位为米
+     * @param erpRate 接触 ERP 与物理频率的乘积，单位为每秒
+     * @return 抬升后的速度满足高度场分离约束时返回 {@code true}
      */
-    private LocalHeightField.ContactResult sampleHeightField(int hitBoxIndex, Vector3f worldContactPoint) {
-        Vector3f pos = subPart.body.getPhysicsLocation(null);
-        float radius = 0f;
-        if (subPart.isWheelSurface(hitBoxIndex))
-            radius = subPart.getWheelRadius(hitBoxIndex);
-        else
-            pos.set(worldContactPoint);
-        return subPart.heightField.solveContact(pos, radius, worldContactPoint);
+    private static boolean canLiftWheel(LocalHeightField.ContactResult field, Vector3f rawNormal, float distance,
+                                        PhysicsRigidBody body, Vector3f center, float erpRate) {
+        if (!(distance < 0f)) return false;
+        float liftDepth = isSupportingTerrainContact(rawNormal)
+                ? Math.min(-distance, CLIMB_LIFT_PENETRATION) : CLIMB_LIFT_PENETRATION;
+        Vector3f n = field.normal();
+        // 平地上等深的支撑仍由高度场处理，允许浮点计算轮底高度时的舍入误差。
+        if (n.x == 0f && n.z == 0f) return liftDepth > field.penetration() + Math.ulp(center.y);
+        Vector3f v = MMMath.worldPointWorldVel(center, body);
+        return n.x * v.x + n.z * v.z + n.y * liftDepth * erpRate >= field.penetration() * erpRate;
+    }
+
+    /**
+     * 按高度场判定结果改写地形接触，并选择后续的碰撞处理路径。
+     * <p>轮面满足浅侵入和抬升速度条件时可提前交给攀爬辅助；写入 Bullet 的 {@code normalWorldOnB} 时，
+     * 会根据零件在接触对中的 A/B 顺序调整方向。</p>
+     * <p>调用线程：物理线程。</p>
+     *
+     * @param id Bullet 原生接触点标识
+     * @param partIsA 零件是否为接触对中的 A 刚体
+     * @param rawNormal Bullet 原始法线，方向为地形指向零件
+     * @param field 高度场求得的接触点、法线及侵入深度
+     * @param assist 是否启用攀爬辅助
+     * @param center 轮面球心或非轮面接触参考点的世界坐标，单位为米
+     * @param radius 轮面半径；非轮面接触传入 {@code 0}，单位为米
+     * @param body 零件刚体，用于计算轮面接触点速度
+     * @param erpRate 接触 ERP 与物理频率的乘积，单位为每秒
+     * @return 描述接触是否由高度场、抬升垫或攀爬支撑接管，供调用方继续分派
+     */
+    static GroundResponse applyGroundContact(long id, boolean partIsA, Vector3f rawNormal,
+                                             LocalHeightField.ContactResult field, boolean assist,
+                                             Vector3f center, float radius, PhysicsRigidBody body, float erpRate) {
+        boolean valid = Float.isFinite(field.penetration());
+        boolean inField = valid && field.penetration() > 0f;
+        float distance = ManifoldPoints.getDistance1(id);
+        boolean handoff = inField && assist && radius > 0f && field.penetration() < WHEEL_HANDOFF_DEPTH
+                && canLiftWheel(field, rawNormal, distance, body, center, erpRate);
+        if (inField && !handoff) {
+            // 换向后旧冲量失效，平地同向的点保留热启动。
+            if (field.normal().y < 0.999f || rawNormal.y < 0f || Math.abs(rawNormal.x) + Math.abs(rawNormal.z) > 0.01f) {
+                clearGroundImpulses(id);
+            }
+            ManifoldPoints.setNormalWorldOnB(id, partIsA ? field.normal() : field.normal().negate());
+            ManifoldPoints.setDistance1(id, -Math.min(field.penetration(), CLIMB_LIFT_PENETRATION));
+            // 地形采样点可能远高于深陷的轮心。作用点取球面沿法线的支撑点，使自转不贡献法向速度。
+            Vector3f point = radius > 0f ? field.normal().mult(-radius).addLocal(center) : field.contact();
+            ManifoldPoints.setPositionWorldOnA(id, point);
+            ManifoldPoints.setPositionWorldOnB(id, point);
+            ManifoldPoints.setCombinedRestitution(id, 0f);
+            return GroundResponse.HEIGHT_FIELD;
+        }
+        if (!assist) {
+            if (!valid) return GroundResponse.ORIGINAL;
+            // 真实方块高于平滑面，底盘尚未压到平滑面。
+            clearGroundImpulses(id);
+            ManifoldPoints.setDistance1(id, 5000f);
+            ManifoldPoints.setCombinedRestitution(id, 0f);
+            ManifoldPoints.setCombinedFriction(id, 0f);
+            return GroundResponse.IGNORE;
+        }
+        if (distance < 0f && !isSupportingTerrainContact(rawNormal)) {
+            // 小轮深入可爬台阶时，最近退出面可能是底面。立面和底面都向上抬。
+            clearGroundImpulses(id);
+            ManifoldPoints.setNormalWorldOnB(id, partIsA ? Vector3f.UNIT_Y : Vector3f.UNIT_Y.negate());
+            ManifoldPoints.setDistance1(id, -CLIMB_LIFT_PENETRATION);
+            ManifoldPoints.setCombinedRestitution(id, 0f);
+            return GroundResponse.PAD;
+        }
+        // 保留真实承载面的支撑，只限制过深侵入，避免越过分离冲量阈值。
+        if (distance < -CLIMB_LIFT_PENETRATION) {
+            clearGroundImpulses(id);
+            ManifoldPoints.setDistance1(id, -CLIMB_LIFT_PENETRATION);
+        } else if (handoff && field.normal().dot(rawNormal) < 0.999f) {
+            clearGroundImpulses(id);
+        }
+        if (handoff) {
+            // 平滑面内的支撑仍属于爬坡，避免走普通撞击、弹性与方块破坏处理。
+            ManifoldPoints.setCombinedRestitution(id, 0f);
+            return GroundResponse.SUPPORT;
+        }
+        return GroundResponse.ORIGINAL;
+    }
+
+    /**
+     * 清除接触点缓存的法向与切向冲量。
+     * <p>接触几何或法线发生改写时，旧冲量不再适用于当前约束。</p>
+     * <p>调用线程：物理线程。</p>
+     *
+     * @param id Bullet 原生接触点标识
+     */
+    private static void clearGroundImpulses(long id) {
+        ManifoldPoints.setAppliedImpulse(id, 0f);
+        ManifoldPoints.setAppliedImpulseLateral1(id, 0f);
+        ManifoldPoints.setAppliedImpulseLateral2(id, 0f);
     }
 
     // ==================== 方块碰撞处理（合并Terrain+CreateTerrain） ====================
@@ -474,7 +602,23 @@ public class CollisionHandler {
 
     /**
      * 与原版区块方块碰撞处理。
-     * <p>包含完整的摩擦修正（含轮胎滑移曲线）、攀爬辅助、方块破坏与伤害计算、效果记录。</p>
+     * <p>处理地形接触法线、内部棱、局部高度场与攀爬辅助，并执行摩擦、方块破坏、伤害和效果记录。</p>
+     * <p>输入法线统一为地形指向零件；函数会在改写接触几何时同步更新 Bullet 接触点。</p>
+     * <p>调用线程：物理线程。</p>
+     *
+     * @param other 地形区块对应的物理刚体
+     * @param terrain 提供接触方块快照与移除状态的物理区块
+     * @param normal 当前接触世界法线，可能被内部棱判据修正
+     * @param worldContactPoint Bullet 报告的世界接触点，单位为米
+     * @param localContactPoint 零件侧局部接触点，单位为米
+     * @param otherLocalContactPoint 地形侧局部接触点，单位为米
+     * @param contactVel 接触点相对速度，单位为米每秒
+     * @param hitBoxIndex 零件侧接触子形状索引
+     * @param otherHitBoxIndex 地形侧接触子形状索引
+     * @param impactAngle 碰撞回调提供的撞击角度，单位为度
+     * @param point1 接触回调中的第一个接触点视图
+     * @param point2 接触回调中的第二个接触点视图
+     * @param manifoldPointId Bullet 原生接触点标识
      */
     private void handleTerrainCollision(PhysicsRigidBody other, PhysicsChunkSection terrain,
                                         Vector3f normal, Vector3f worldContactPoint,
@@ -485,13 +629,15 @@ public class CollisionHandler {
         Level level = subPart.getLevel();
         other.shouldShowDebugBoxWhenNonColldeWith = true;
 
+        // 地形 → 零件的法线写回 Bullet 的 B → A 时，仅在零件为 B 时取反。
+        boolean partIsA = point1.getIndex() == 0;
         //内部棱处置：两侧等高的方块接缝在几何上不是棱边，法线本应竖直，Bullet 给的却是棱线指向
         //球心的方向（判据与实测见 resolveInternalEdge）。放在最前面，是因为后面每一处读法线的地方
         //——方块定位、承载判据、摩擦切平面、撞击口径、子系统回调——都该看到同一条竖直法线；
         //真实棱边（另一侧不同高）不命中，攀爬分支的高度场接管时也会整条覆写。
-        if (resolveInternalEdge(point2, normal, manifoldPointId)) {
+        if (resolveInternalEdge(point2, normal, manifoldPointId, hitBoxIndex)) {
             ManifoldPoints.setNormalWorldOnB(manifoldPointId,
-                    point1.getIndex() == 0 ? Vector3f.UNIT_Y : Vector3f.UNIT_Y.negate());
+                    partIsA ? Vector3f.UNIT_Y : Vector3f.UNIT_Y.negate());
         }
 
         var hitBox = subPart.getHitBox(hitBoxIndex);
@@ -516,95 +662,85 @@ public class CollisionHandler {
         float blockRestitution = block.getRestitution();
         float blockSlip = block.getSlip(); // 湿滑系数，0~1
 
-        //保存原始接触法线（攀爬分支内会将其覆写为 UNIT_Y / 高度场法线）
+        // rawNormal 与高度场法线均按地形 → 零件表示。
         Vector3f rawNormal = new Vector3f(normal);
+
+        ClimbWall wall = subPart.findClimbWall(blockPos, hitBoxIndex, CLIMB_LIFT_PENETRATION);
+        if (wall != null) {
+            Vector3f center = subPart.terrainContactCenter(hitBoxIndex);
+            float radius = subPart.getWheelRadius(hitBoxIndex);
+            SectionSnapshot.BlockSnapshot obstacle = subPart.getPhysicsLevel().terrainManager
+                    .getBlockSnapshotAt(wall.obstacle());
+            float wallFriction = obstacle == null ? blockFriction : obstacle.getFriction();
+            float wallRollingFriction = obstacle == null ? blockRollingFriction : obstacle.getRollingFriction();
+            float wallSlip = obstacle == null ? blockSlip : obstacle.getSlip();
+            Vector3f wallNormal = wall.normal();
+            Vector3f contactPoint = center.subtract(wallNormal.mult(radius));
+
+            // 用虚拟立面替换合并碰撞形状给出的旧接触点。下一物理步会按当前轮面几何重新计算立面，
+            // 原接触点的地面或侧面冲量已不再适用于新约束。
+            clearGroundImpulses(manifoldPointId);
+            ManifoldPoints.setNormalWorldOnB(manifoldPointId,
+                    partIsA ? wallNormal : wallNormal.negate());
+            ManifoldPoints.setDistance1(manifoldPointId, -wall.penetration());
+            ManifoldPoints.setPositionWorldOnA(manifoldPointId, contactPoint);
+            ManifoldPoints.setPositionWorldOnB(manifoldPointId, contactPoint);
+            ManifoldPoints.setCombinedRestitution(manifoldPointId, 0f);
+
+            localContactPoint = MMMath.worldPointLocalPos(contactPoint, subPart.body);
+            contactVel = MMMath.relPointWorldVel(localContactPoint, subPart.body);
+            setupContactFriction(manifoldPointId, wallNormal, contactVel, localContactPoint,
+                    hitBox, hitBoxIndex, wallFriction, wallRollingFriction, wallSlip);
+
+            return;
+        }
 
         //攀爬辅助处理
         if (subPart.climbableBlocks.contains(blockPos)) {
-            //第一级：局部高度场。轮面用轮半径按球面求解，其余碰撞箱按接触点映射——它决定这张
-            //平滑面在哪里、朝哪、被压进多深。接触点、法线与深度都换成高度场的结果，部件因此
-            //沿平滑面走。
-            var field = sampleHeightField(hitBoxIndex, worldContactPoint);
-            if (Float.isFinite(field.penetration()) && field.penetration() > 0f) {
-                //法线被换成坡面或竖直方向时，旧法线上的缓存冲量已经无效，需要清零；切向没变
-                //（平地、法线仍是竖直）时保留，热启动不受影响。
-                boolean sloped = field.normal().y < 0.999f;
-                if (sloped || Math.abs(rawNormal.x) + Math.abs(rawNormal.z) > 0.01f) {
-                    ManifoldPoints.setAppliedImpulse(manifoldPointId, 0f);
-                    ManifoldPoints.setAppliedImpulseLateral1(manifoldPointId, 0f);
-                    ManifoldPoints.setAppliedImpulseLateral2(manifoldPointId, 0f);
+            boolean wheel = subPart.isWheelSurface(hitBoxIndex);
+            Vector3f center = wheel ? subPart.terrainContactCenter(hitBoxIndex) : worldContactPoint;
+            float radius = wheel ? subPart.getWheelRadius(hitBoxIndex) : 0f;
+            var field = subPart.heightField.solveContact(center, radius, worldContactPoint);
+            var physics = subPart.getPhysicsLevel();
+            float erpRate = wheel && subPart.attr.climbAssist
+                    ? physics.getWorld().getSolverInfo().contactErp() * physics.getTps() : 0f;
+            GroundResponse response = applyGroundContact(manifoldPointId, partIsA, rawNormal, field,
+                    subPart.attr.climbAssist, center, radius, subPart.body, erpRate);
+            if (response == GroundResponse.IGNORE) return;
+            if (response == GroundResponse.SUPPORT) {
+                setupContactFriction(manifoldPointId, rawNormal, contactVel, localContactPoint,
+                        hitBox, hitBoxIndex, blockFriction, blockRollingFriction, blockSlip);
+                return;
+            }
+            if (response == GroundResponse.HEIGHT_FIELD) {
+                Vector3f actionPoint = field.contact();
+                if (wheel) {
+                    actionPoint = new Vector3f();
+                    ManifoldPoints.getPositionWorldOnA(manifoldPointId, actionPoint);
+                    // 轮胎摩擦与求解器使用同一个球面作用点。区块地形速度为零。
+                    localContactPoint = MMMath.worldPointLocalPos(actionPoint, subPart.body);
+                    contactVel = MMMath.relPointWorldVel(localContactPoint, subPart.body);
                 }
-                ManifoldPoints.setNormalWorldOnB(manifoldPointId,
-                        point1.getIndex() == 0 ? field.normal() : field.normal().negate());
-                //深度以抬升垫封顶：高度场报的是几何侵入（台阶边能到 0.2 m 以上），越过求解器
-                //分速度/位置修正的深度阈值后每步只挪 ERP×深度 的位置、不产生速度，部件被弹射
-                //出去。封顶以后这条接触只负责“贴住面”，抬升由斜法线的不穿透约束给。
-                ManifoldPoints.setDistance1(manifoldPointId,
-                        -Math.min(field.penetration(), CLIMB_LIFT_PENETRATION));
-                ManifoldPoints.setPositionWorldOnA(manifoldPointId, field.contact());
-                ManifoldPoints.setPositionWorldOnB(manifoldPointId, field.contact());
-                ManifoldPoints.setCombinedRestitution(manifoldPointId, 0f);
                 setupContactFriction(manifoldPointId, field.normal(), contactVel, localContactPoint,
                         hitBox, hitBoxIndex, blockFriction, blockRollingFriction, blockSlip);
                 return;
             }
-            //第二级：侵入方块，但高度场判定没碰到那张平滑面。开启 climb_assist 时抬零件：承载
-            //面照原值传递支撑（深度封顶），立面换成竖直法线加一个固定的抬升垫；没开启时这条
-            //接触直接放行，零件继续前行。可爬列表里的方块来自部件底面下方那根连续实心柱（见
-            //SubPart 的 climbableBlocks 构建），所以这里的非承载接触必然是柱子的侧面。
-            if (subPart.attr.climbAssist) {
-                if (!isSupportingTerrainContact(rawNormal)
-                        && ManifoldPoints.getDistance1(manifoldPointId) < 0f) {
-                    //立面接触：法线换成竖直方向、深度换成一个固定的垫，侧面侵入就变成每步
-                    //固定量的向上位移（约 CLIMB_LIFT_PENETRATION × ERP × 物理频率），部件沿
-                    //立面升到上表面。不提供侧向阻挡正是这条接触的用途：车停不停由车体自己的
-                    //碰撞决定，轮子不被 1 m 的台阶立面顶回去。摩擦按接触点速度在水平切平面上
-                    //重算，轮胎在立面上打滑而不是被钉住。法线换向前的缓存冲量沿旧法线，
-                    //竖直方向上没有可复用的分量，按高度场分支的同一约定清零。
-                    ManifoldPoints.setAppliedImpulse(manifoldPointId, 0f);
-                    ManifoldPoints.setAppliedImpulseLateral1(manifoldPointId, 0f);
-                    ManifoldPoints.setAppliedImpulseLateral2(manifoldPointId, 0f);
-                    ManifoldPoints.setNormalWorldOnB(manifoldPointId,
-                            point1.getIndex() == 0 ? Vector3f.UNIT_Y : Vector3f.UNIT_Y.negate());
-                    ManifoldPoints.setDistance1(manifoldPointId, -CLIMB_LIFT_PENETRATION);
-                    ManifoldPoints.setCombinedRestitution(manifoldPointId, 0f);
-                    //作用点：轮底到真实接触点之间插值。轮底没有力臂，抬升 1:1 变成线速度；
-                    //真实接触点在轮子侧面，力臂等于半径，竖直冲量主要被自转吃掉。插值以后
-                    //轮子仍有一点拖拽阻力矩，抬升却不被自转吃掉。非轮面碰撞箱没有“轮底”，
-                    //保持 Bullet 给的作用点。
-                    if (subPart.isWheelSurface(hitBoxIndex)) {
-                        Vector3f point = subPart.body.getPhysicsLocation(null);
-                        point.y -= subPart.getWheelRadius(hitBoxIndex);
-                        point.x += (worldContactPoint.x - point.x) * CLIMB_LIFT_CONTACT_BLEND;
-                        point.y += (worldContactPoint.y - point.y) * CLIMB_LIFT_CONTACT_BLEND;
-                        point.z += (worldContactPoint.z - point.z) * CLIMB_LIFT_CONTACT_BLEND;
-                        ManifoldPoints.setPositionWorldOnA(manifoldPointId, point);
-                        ManifoldPoints.setPositionWorldOnB(manifoldPointId, point);
-                    }
-                    setupContactFriction(manifoldPointId, Vector3f.UNIT_Y, contactVel, localContactPoint,
-                            hitBox, hitBoxIndex, blockFriction, blockRollingFriction, blockSlip);
-                    return;
+            if (response == GroundResponse.PAD) {
+                //作用点从实际球心正下方的轮底向真实接触点插值，保留球心相对质心的偏移。
+                //真实接触点在轮子侧面，力臂等于半径，竖直冲量主要被自转吃掉。插值以后
+                //轮子仍有一点拖拽阻力矩，抬升却不被自转吃掉。非轮面碰撞箱没有“轮底”，
+                //保持 Bullet 给的作用点。
+                if (wheel) {
+                    Vector3f point = center;
+                    point.y -= radius;
+                    point.x += (worldContactPoint.x - point.x) * CLIMB_LIFT_CONTACT_BLEND;
+                    point.y += (worldContactPoint.y - point.y) * CLIMB_LIFT_CONTACT_BLEND;
+                    point.z += (worldContactPoint.z - point.z) * CLIMB_LIFT_CONTACT_BLEND;
+                    ManifoldPoints.setPositionWorldOnA(manifoldPointId, point);
+                    ManifoldPoints.setPositionWorldOnB(manifoldPointId, point);
                 }
-                //承载面：深度、法线与缓存冲量都保持 Bullet 的结果，支撑力正是靠这些真实接触
-                //传递的，改写它们部件会陷进地形。唯一的上限是抬升垫——轮子被台阶立面托进方块
-                //内部时，Bullet 报的侵入能到 0.2 m 以上，深过求解器分速度/位置修正的阈值后
-                //每步只挪 ERP×深度 的位置，部件被弹射出去；钳到一个垫高以后这条接触退化成和
-                //立面一样“每步抬一个垫”的速度约束，支撑力不受影响。
-                if (ManifoldPoints.getDistance1(manifoldPointId) < -CLIMB_LIFT_PENETRATION) {
-                    ManifoldPoints.setAppliedImpulse(manifoldPointId, 0f);
-                    ManifoldPoints.setAppliedImpulseLateral1(manifoldPointId, 0f);
-                    ManifoldPoints.setAppliedImpulseLateral2(manifoldPointId, 0f);
-                    ManifoldPoints.setDistance1(manifoldPointId, -CLIMB_LIFT_PENETRATION);
-                }
-            } else if (Float.isFinite(field.penetration()) && field.penetration() <= 0f) {
-                //未开启攀爬辅助：这条接触不是平滑面上的接触（台阶立面、棱边），跳过它让车继续
-                //前行，由平滑面接管。
-                ManifoldPoints.setAppliedImpulse(manifoldPointId, 0f);
-                ManifoldPoints.setAppliedImpulseLateral1(manifoldPointId, 0f);
-                ManifoldPoints.setAppliedImpulseLateral2(manifoldPointId, 0f);
-                ManifoldPoints.setDistance1(manifoldPointId, 5000f);
-                ManifoldPoints.setCombinedRestitution(manifoldPointId, 0f);
-                ManifoldPoints.setCombinedFriction(manifoldPointId, 0f);
+                setupContactFriction(manifoldPointId, Vector3f.UNIT_Y, contactVel, localContactPoint,
+                        hitBox, hitBoxIndex, blockFriction, blockRollingFriction, blockSlip);
                 return;
             }
         }
@@ -913,16 +1049,13 @@ public class CollisionHandler {
     }
 
     /**
-     * 接触面是否在承载（法线竖直分量足够大，判据见 {@link #CLIMB_SUPPORT_NORMAL_Y}）。
+     * 只有朝上的地形接触能够承载零件。向下的台阶底面即使完全竖直也不承载。
      *
-     * <p>攀爬辅助用它区分两类接触：竖直分量小的台阶立面（抬升或放行）与竖直分量大的承载面
-     * （近接触也要保留，否则部件会陷进平滑面）。没有开启攀爬辅助时这条判据不参与，接触是否
-     * 保留由高度场的侵入量决定。</p>
-     *
-     * @param normal 接触法线，方向可以是“地形→零件”或反向
+     * @param normal 由地形指向零件的世界法线，已按接触点索引统一方向
+     * @return 法线向上的分量达到支撑阈值时返回 {@code true}
      */
     private static boolean isSupportingTerrainContact(Vector3f normal) {
-        return normal != null && Math.abs(normal.y) >= CLIMB_SUPPORT_NORMAL_Y;
+        return normal != null && normal.y >= CLIMB_SUPPORT_NORMAL_Y;
     }
 
     /**
@@ -973,9 +1106,11 @@ public class CollisionHandler {
      * @param terrainPoint    地形侧的接触点
      * @param normal          地形指向零件的法线，命中内部棱时被就地改成竖直方向
      * @param manifoldPointId 接触点 ID，分离的内部棱用它改写作用点
+     * @param hitBoxIndex     零件侧的子形状索引，用于定位偏心轮的球心
      * @return 是否命中内部棱（命中即已处置：归轴或挪点）
      */
-    private boolean resolveInternalEdge(ManifoldPoint terrainPoint, Vector3f normal, long manifoldPointId) {
+    private boolean resolveInternalEdge(ManifoldPoint terrainPoint, Vector3f normal, long manifoldPointId,
+                                        int hitBoxIndex) {
         //只处理朝上的承载面（地形指向零件的法线竖直向上）：天花板、洞顶的接触法线朝下，
         //归到 +Y 会把法线指反，判据必须是带符号的。
         if (normal == null || normal.y < CLIMB_SUPPORT_NORMAL_Y) {
@@ -1010,7 +1145,7 @@ public class CollisionHandler {
         }
         //分离：两侧等高，这个点描述的就是脚下那张平面，把作用点挪到轮心正下方的竖轴上（见本方法说明）
         if (ManifoldPoints.getDistance1(manifoldPointId) >= 0f) {
-            Vector3f centre = subPart.body.getPhysicsLocation(null);
+            Vector3f centre = subPart.terrainContactCenter(hitBoxIndex);
             Vector3f projected = new Vector3f(centre.x, point.y, centre.z);
             ManifoldPoints.setPositionWorldOnA(manifoldPointId, projected);
             ManifoldPoints.setPositionWorldOnB(manifoldPointId, projected);

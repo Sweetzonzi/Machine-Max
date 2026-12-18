@@ -114,8 +114,11 @@ public class SubPartAttr {
         TRUE, FALSE, GROUND;
 
         /**
-         * 是否走“只与脚下地面碰撞”的链路：这类部件的接触由局部高度场接管，
-         * 是否再对“侵入方块但没碰到平滑面”的接触做抬升改写由 {@code climb_assist} 决定。
+         * 判断该碰撞类型是否使用只处理脚下地面的地形碰撞链路。
+         * <p>此链路由局部高度场接管地形接触；{@code climb_assist} 可在脱离平滑面，或轮面浅侵入且
+         * 抬升速度足够时，辅助零件越过方块。</p>
+         *
+         * @return 仅当类型为 {@link BlockCollisionType#GROUND} 时返回 {@code true}
          */
         public boolean collidesWithTerrain() {
             return this == GROUND;

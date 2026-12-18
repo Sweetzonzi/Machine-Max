@@ -101,6 +101,7 @@ import org.joml.Quaternionf;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.ToDoubleFunction;
 
 @EventBusSubscriber
 @Getter
@@ -363,11 +364,12 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     public final LocalHeightField heightField = new LocalHeightField(3);//爬坡辅助用高度场
     public final CollisionHandler collisionHandler;
 
-    // === 性能优化缓存：getShapeMinY ===
-    /** 缓存的相对偏移量：刚体中心Y - 碰撞形状最低点Y（仅随旋转变化） */
-    private float cachedRelativeMinYOffset = Float.NaN;
-    /** 上次计算 relativeMinYOffset 时的刚体旋转，用于判断旋转是否变化 */
-    private final Quaternion cachedRotationForMinY = new Quaternion();
+    /**
+     * 缓存复合碰撞形状中的地形接触子形状，用于计算真实最低点与轮面球心。
+     * 碰撞形状创建后不再变化，因此该缓存随子零件生命周期复用。
+     */
+    @Getter(AccessLevel.NONE)
+    private final TerrainGeometry terrainGeometry;
 
     // === 性能优化缓存：LocalHeightField.rebuild ===
     /** 上次重建高度场时的中心方块X坐标 */
@@ -375,11 +377,22 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     /** 上次重建高度场时的中心方块Z坐标 */
     private int lastHFBlockZ = Integer.MIN_VALUE;
 
+    /**
+     * 创建子零件刚体及其碰撞、地形和交互运行时数据。
+     * <p>地形几何缓存直接读取已经按变体构建的复合碰撞形状，不改变形状或质心换基结果。</p>
+     * <p>调用线程：主线程。</p>
+     *
+     * @param name 子零件在所属部件中的声明名
+     * @param part 所属部件，提供世界、变体及装配体上下文
+     * @param attr 子零件属性，包含质量、碰撞形状、轮面和交互区定义
+     */
     public SubPart(String name, AbstractPart<?> part, SubPartAttr attr) {
         super(part.level, attr.getCollisionShape(part.variant), attr.mass);
         this.part = part;
         this.name = name;
         this.attr = attr;
+        this.terrainGeometry = attr.blockCollision.collidesWithTerrain() || !attr.wheelRadius.isEmpty()
+                ? new TerrainGeometry(collisionShape, attr.isWheelSurface) : null;
         if (!attr.interactBoxes.isEmpty()) {
             this.interactBoxes = new InteractBoxes(this, attr.interactBoxes, attr.getInteractBoxShape(part.variant));
         } else this.interactBoxes = null;
@@ -796,6 +809,11 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     private final Vector3f tmpLocalAeroForce = new Vector3f();
     private final Vector3f tmpRigidAeroForce = new Vector3f();
 
+    /**
+     * 执行一个物理步前的子零件更新。
+     * <p>重置本步轮面支撑采样、刷新命中框和连接器状态，并计算服务端的地形高度场及可爬方块列。</p>
+     * <p>调用线程：物理线程。</p>
+     */
     @Override
     public void prePhysicsTick() {
         // 每个物理步独立累积，休眠零件也在可能提前返回的分支前清零。
@@ -894,25 +912,18 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         //攀爬辅助处理
         climbableBlocks.clear();
         if (!level.isClientSide() && attr.blockCollision.collidesWithTerrain()) {
-            // 获取刚体旋转，用于判断是否需要重新计算 getShapeMinY
-            Quaternion currentRot = body.getPhysicsRotation(null);
-            // 旋转变化时重新计算相对偏移量（相对偏移量仅受旋转影响，平动不影响）
-            if (Float.isNaN(cachedRelativeMinYOffset)
-                    || MyQuaternion.dot(cachedRotationForMinY, currentRot) < 0.9999f) {
-                float absoluteMinY = ShapeHelper.getShapeMinY(this.body, 0.1f);
-                cachedRelativeMinYOffset = body.getPhysicsLocation(null).y - absoluteMinY;
-                cachedRotationForMinY.set(currentRot);
-            }
-            // 用缓存的相对偏移量快速计算当前世界坐标下的 bodyMinY
-            bodyMinY = body.getPhysicsLocation(null).y - cachedRelativeMinYOffset;
-
             Vector3f pos = body.getPhysicsLocation(null);
-            int blockX = (int) pos.x;
-            int blockZ = (int) pos.z;
+            Quaternion currentRot = body.getPhysicsRotation(null);
+            // 底盘俯仰、偏心轮自转和碰撞箱启停都可能改变最低点。
+            bodyMinY = terrainGeometry.minY(pos, currentRot, id -> getHitBox(id).isActive());
+            if (Float.isNaN(bodyMinY)) bodyMinY = ShapeHelper.getShapeMinY(body, 0.1f);
+            if (!Float.isFinite(bodyMinY)) return; // 没有激活的地形形状
+
+            int blockX = (int) Math.floor(pos.x);
+            int blockZ = (int) Math.floor(pos.z);
             // 仅在中心方块发生变化时重建高度场 (定期重建以反映方块更新)。ground 模式的接触
-            // 由这张高度场接管，climb_assist 再决定要不要对“侵入方块但没碰到平滑面”的接触抬零件。
-            if (attr.blockCollision.collidesWithTerrain()
-                    && (blockX != lastHFBlockX || blockZ != lastHFBlockZ || physicsTickCount % 100 == 0)) {
+            // 优先使用平滑面，climb_assist 允许轮面在浅侵入且抬升跟得上时提前接管。
+            if (blockX != lastHFBlockX || blockZ != lastHFBlockZ || physicsTickCount % 100 == 0) {
                 heightField.rebuild(getPhysicsLevel(), blockX, blockZ, bodyMinY);
                 lastHFBlockX = blockX;
                 lastHFBlockZ = blockZ;
@@ -924,52 +935,99 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             int minZ = (int) Math.floor(aabb.minZ);
             int maxX = (int) Math.ceil(aabb.maxX);
             int maxZ = (int) Math.ceil(aabb.maxZ);
-            float y0 = (float) Math.floor(bodyMinY) - 0.1f;
-            Set<BlockPos> noCollisionBlocks = new HashSet<>();
+            ClimbRange range = new ClimbRange(bodyMinY, stepHeight);
+            ToDoubleFunction<BlockPos> topAt = this::climbSurfaceTop;
             for (int x = minX; x <= maxX; x++) {
                 for (int z = minZ; z <= maxZ; z++) {
-                    BlockPos currentPos = new BlockPos(x, (int) Math.floor(y0), z);
-                    SectionSnapshot.BlockSnapshot blockSnapshot = getPhysicsLevel().terrainManager.getBlockSnapshotAt(currentPos);
-
-                    if (blockSnapshot != null) {
-                        BlockState blockState = blockSnapshot.getState();
-                        float blockHeight = blockState.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
-                                ? 1.0f
-                                : (float) blockState.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).max(Direction.Axis.Y);
-                        float terrainHeight = blockHeight + currentPos.getY();
-
-                        //可爬方块只取高度场认的地表（见 LocalHeightField#isHeightFieldSurface）：
-                        //树叶、植株这类方块在高度场里没有对应的高度，攀爬辅助也就没有可以替换上去的
-                        //平滑面，把它们收进来只会让接触被改写成抬升、绕过破坏路径。
-                        if (terrainHeight > y0 && terrainHeight < bodyMinY + attr.stepHeight
-                                && LocalHeightField.isHeightFieldSurface(blockState)) {
-                            float height = terrainHeight - bodyMinY; // 部件最低点与地形的高度差
-                            noCollisionBlocks.clear();
-                            // 向上遍历检查连续方块
-                            BlockPos highestBlockPos = currentPos;
-                            while (height <= stepHeight) {
-                                noCollisionBlocks.add(highestBlockPos);
-                                SectionSnapshot.BlockSnapshot higherSnapshot = getPhysicsLevel().terrainManager.getBlockSnapshotAt(highestBlockPos);
-                                if (higherSnapshot == null) break;
-
-                                BlockState higherState = higherSnapshot.getState();
-                                //柱子在第一个非地表方块处结束，上面的方块不属于这级台阶
-                                if (!LocalHeightField.isHeightFieldSurface(higherState)) break;
-                                float higherBlockHeight = (float) higherState.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).max(Direction.Axis.Y);
-                                float higherTerrainHeight = higherBlockHeight + highestBlockPos.getY();
-                                height = higherTerrainHeight - y0;
-                                highestBlockPos = highestBlockPos.above();
-                            }
-                            // 根据高度判断是否可攀爬
-                            if (height <= stepHeight) {
-                                climbableBlocks.addAll(noCollisionBlocks);
-                            }
-                        }
-                    }
+                    range.collect(x, z, topAt, climbableBlocks);
                 }
             }
         }
 
+    }
+
+    /**
+     * 查询指定方块列中可参与高度场与攀爬判定的地表顶高。
+     * <p>树叶、植株及其它不属于高度场表面的方块返回 {@link Double#NaN}，保留正常碰撞与破坏路径。</p>
+     * <p>调用线程：物理线程。</p>
+     *
+     * @param pos 要查询的世界方块位置
+     * @return 方块碰撞形状的世界顶高；区块数据不可用或方块不属于高度场表面时返回 {@link Double#NaN}
+     */
+    private double climbSurfaceTop(BlockPos pos) {
+        SectionSnapshot.BlockSnapshot block = getPhysicsLevel().terrainManager.getBlockSnapshotAt(pos);
+        if (block == null || !LocalHeightField.isHeightFieldSurface(block.getState())) return Double.NaN;
+        BlockState state = block.getState();
+        double height = state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+                ? 1.0 : state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).max(Direction.Axis.Y);
+        return pos.getY() + height;
+    }
+
+    /**
+     * 查找车轮进入当前可爬高度以上方块列时需要的临时虚拟立面。
+     * <p>立面只在目标方块列尚未进入可爬范围时存在；目标列变为可爬后即由普通高度场接触接管。</p>
+     * <p>调用线程：物理线程。</p>
+     *
+     * @param contactBlock 当前 Bullet 接触对应的地形方块
+     * @param hitBoxIndex 零件侧接触子形状索引，须对应轮面
+     * @param maxPenetration 实际接触时写入的最大侵入深度，单位为米
+     * @return 与当前轮面相邻且高于可爬范围的临时立面；条件不满足或未找到立面时返回 {@code null}
+     */
+    public ClimbWall findClimbWall(BlockPos contactBlock, int hitBoxIndex, float maxPenetration) {
+        if (level.isClientSide() || !GROUND_COLLISION_ONLY || !attr.climbAssist || stepHeight < 0f
+                || !isWheelSurface(hitBoxIndex) || !Float.isFinite(bodyMinY)) return null;
+
+        Vector3f center = terrainContactCenter(hitBoxIndex);
+        float radius = getWheelRadius(hitBoxIndex);
+        Vector3f velocity = MMMath.worldPointWorldVel(center, body);
+        float stepSeconds = 1f / getPhysicsLevel().getTps();
+        return ClimbWall.find(contactBlock, center, velocity, radius, bodyMinY, stepHeight, stepSeconds,
+                maxPenetration, climbableBlocks, this::climbSurfaceTop, this::climbWallFaceTouchesWheel);
+    }
+
+    /**
+     * 检查方块指定侧面的碰撞形状是否覆盖轮心高度及其水平投影。
+     * <p>该判定用于确认候选虚拟立面确实对应可接触的方块面。</p>
+     * <p>调用线程：物理线程。</p>
+     *
+     * @param pos 候选方块的世界位置
+     * @param face 候选立面的朝向，只接受东西南北方向
+     * @param center 当前轮面球心的世界坐标，单位为米
+     * @return 碰撞形状与轮心在该侧面上的投影相交时返回 {@code true}
+     */
+    private boolean climbWallFaceTouchesWheel(BlockPos pos, Direction face, Vector3f center) {
+        SectionSnapshot.BlockSnapshot block = getPhysicsLevel().terrainManager.getBlockSnapshotAt(pos);
+        if (block == null || !LocalHeightField.isHeightFieldSurface(block.getState())) return false;
+
+        float localX = center.x - pos.getX();
+        float localY = center.y - pos.getY();
+        float localZ = center.z - pos.getZ();
+        for (AABB box : block.getState().getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).toAabbs()) {
+            boolean touchesBoundary = switch (face) {
+                case WEST -> box.minX <= 1.0e-4;
+                case EAST -> box.maxX >= 1.0 - 1.0e-4;
+                case NORTH -> box.minZ <= 1.0e-4;
+                case SOUTH -> box.maxZ >= 1.0 - 1.0e-4;
+                default -> false;
+            };
+            if (!touchesBoundary || localY < box.minY || localY > box.maxY) continue;
+            if (face.getAxis() == Direction.Axis.X && localZ >= box.minZ && localZ <= box.maxZ) return true;
+            if (face.getAxis() == Direction.Axis.Z && localX >= box.minX && localX <= box.maxX) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 查询指定子形状参与地形接触时使用的参考中心。
+     * <p>轮面返回对应球形接触体的球心，其它形状返回刚体质心；结果向量可由调用方修改。</p>
+     * <p>调用线程：物理线程。</p>
+     *
+     * @param childIndex 子形状索引，通常取自物理接触回调中的命中框索引
+     * @return 轮面球心或刚体质心的世界坐标，单位为米
+     */
+    public Vector3f terrainContactCenter(int childIndex) {
+        Vector3f pos = body.getPhysicsLocation(null);
+        return terrainGeometry == null ? pos : terrainGeometry.center(childIndex, pos, body.getPhysicsRotation(null));
     }
 
     @Override

@@ -13,7 +13,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public class LocalHeightField {
 
     /** 表面类型：硬质（镐/斧可挖掘或基岩）、软质（锹可挖掘）、无（空气/树叶等） */
-    private enum SurfaceType { HARD, SOFT, NONE }
+    enum SurfaceType { HARD, SOFT, NONE }
 
     /**
      * 高度场半径（单位：方块）
@@ -77,6 +77,14 @@ public class LocalHeightField {
             }
         }
 
+        smooth();
+    }
+
+    /**
+     * 分别平滑硬质与软质高度场，并将结果写入对应缓存。
+     * <p>每张高度场执行三轮邻域平滑，空气列保持为空。</p>
+     */
+    void smooth() {
         smoothField(hardRawHeight, hardSmoothHeight, 3);
         smoothField(softRawHeight, softSmoothHeight, 3);
     }
@@ -89,12 +97,20 @@ public class LocalHeightField {
      * 因此在高度场接管的地形接触里也没有可供替换的平滑面。</p>
      *
      * <p>调用线程：任意。</p>
+     *
+     * @param state 待判定的方块状态
+     * @return 方块属于硬质或软质高度场表面时返回 {@code true}
      */
     public static boolean isHeightFieldSurface(BlockState state) {
         return surfaceOf(state) != null;
     }
 
-    /** 按可挖掘工具把方块分入两张高度场，不属于任何一张时返回 null。 */
+    /**
+     * 按方块可挖掘工具类型选择硬质或软质高度场。
+     *
+     * @param state 待分类的方块状态
+     * @return 对应的高度场表面类型；方块不属于任一类型时返回 {@code null}
+     */
     private static SurfaceType surfaceOf(BlockState state) {
         if (state.is(BlockTags.MINEABLE_WITH_PICKAXE)
                 || state.is(BlockTags.MINEABLE_WITH_AXE)
@@ -164,7 +180,19 @@ public class LocalHeightField {
             break; // 已找到实际地表，停止向下搜索
         }
 
-        // 根据类型填入对应高度场，另一场置 -∞ 实现互补
+        setColumn(gx, gz, highestType, highestHeight);
+    }
+
+    /**
+     * 写入网格列的表面分类与原始高度，并同步设置硬质、软质两张高度场。
+     * <p>未使用的表面类型以负无穷标记，避免平滑或查询时跨越不同表面。</p>
+     *
+     * @param gx 网格内的 X 索引，范围为 {@code [0, size)}
+     * @param gz 网格内的 Z 索引，范围为 {@code [0, size)}
+     * @param highestType 该列地表所属的高度场类型
+     * @param highestHeight 该列地表顶面的世界高度，单位为方块坐标；无地表时应传负无穷
+     */
+    void setColumn(int gx, int gz, SurfaceType highestType, float highestHeight) {
         surfaceType[gx][gz] = highestType;
         if (highestType == SurfaceType.HARD) {
             hardRawHeight[gx][gz] = highestHeight;
@@ -187,7 +215,7 @@ public class LocalHeightField {
     /**
      * 对单张高度场进行平滑处理
      * <p>
-     * 使用基于差值的 Gaussian 卷积（Laplacian smoothing）。
+     * 使用基于高度差的高斯卷积进行拉普拉斯平滑。
      * <p>
      * 同时满足以下约束：
      * <p>
@@ -227,7 +255,7 @@ public class LocalHeightField {
 
                             if (dx == 0 && dz == 0) continue;
 
-                            // 边界 clamp
+                            // 将邻域索引钳制在网格边界内。
                             int sx = Math.max(0, Math.min(size - 1, x + dx));
                             int sz = Math.max(0, Math.min(size - 1, z + dz));
 
@@ -263,7 +291,7 @@ public class LocalHeightField {
                 }
             }
 
-            // swap buffers
+            // 交换本轮输入与输出缓冲区。
             float[][] tmp = src;
             src = dst;
             dst = tmp;
@@ -343,6 +371,14 @@ public class LocalHeightField {
      * <p>
      * (-dh/dx, 1, -dh/dz)
      */
+    /**
+     * 根据局部高度场的中心差分梯度估算表面单位法线。
+     * <p>查询点附近缺少完整高度样本时返回竖直向上的单位向量。</p>
+     *
+     * @param x 查询点的世界 X 坐标
+     * @param z 查询点的世界 Z 坐标
+     * @return 高度场表面法线，指向上方
+     */
     public Vector3f getNormal(float x, float z) {
 
         float eps = 0.5f;
@@ -380,6 +416,7 @@ public class LocalHeightField {
      * @param wheelCenter    轮胎球心
      * @param radius         轮胎半径
      * @param initialContact Bullet 提供的接触点
+     * @return 迭代求得的高度场接触点、法线和侵入深度；高度场无效时深度为非有限值
      */
     public ContactResult solveContact(
             Vector3f wheelCenter,
