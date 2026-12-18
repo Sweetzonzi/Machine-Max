@@ -16,6 +16,9 @@ import net.minecraft.world.phys.Vec3;
  */
 public interface Target {
 
+    /** 返回描述此目标身份编码与解析规则的已注册类型。 */
+    TargetType<? extends Target> type();
+
     /** 显示名。 */
     Component label();
 

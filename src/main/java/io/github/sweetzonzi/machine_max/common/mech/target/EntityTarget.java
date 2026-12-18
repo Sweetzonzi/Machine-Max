@@ -12,6 +12,12 @@ import java.util.Objects;
  */
 public interface EntityTarget extends Target {
 
+    /** 原版实体目标使用实体网络 ID 在接收端解析。 */
+    @Override
+    default TargetType<EntityTarget> type() {
+        return TargetTypes.ENTITY;
+    }
+
     /**
      * 从实体取得目标接口，不另建包装对象。
      *

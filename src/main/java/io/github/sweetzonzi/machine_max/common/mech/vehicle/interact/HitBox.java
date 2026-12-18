@@ -10,6 +10,8 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IModularSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubModule;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetType;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetTypes;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HitBoxAttr;
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
@@ -106,6 +108,12 @@ public class HitBox implements Target {
     }
 
     // ==================== Target 接口实现 ====================
+
+    /** 命中框使用宿主子部件 ID 和命中框键在接收端解析。 */
+    @Override
+    public TargetType<HitBox> type() {
+        return TargetTypes.HIT_BOX;
+    }
 
     /**
      * 标签取耐久单元的名字：写了 {@code module} 时取模块名，否则取子系统名。

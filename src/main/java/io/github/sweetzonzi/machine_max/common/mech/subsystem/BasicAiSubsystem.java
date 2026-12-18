@@ -30,6 +30,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.T
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.BasicAiSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetManager;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetRelation;
 import io.github.sweetzonzi.machine_max.common.menu.BasicAiRelationsMenu;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -539,11 +540,11 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         boolean needsMotion = scores.needsMotion();
         boolean needsMaxHealth = scores.needsMaxHealth();
         Vec3 hostVelocity = needsMotion ? hostVelocity() : null;
-        AABB searchBounds = new AABB(
-                origin.x - range, origin.y - range, origin.z - range,
-                origin.x + range, origin.y + range, origin.z + range);
-        List<LivingEntity> candidates = new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class, searchBounds,
-                living -> isCandidate(level, living, origin, range)));
+        AABB searchBounds = TargetManager.boundsAround(origin, range);
+        List<LivingEntity> candidates = new ArrayList<>();
+        TargetManager.forEachEntityTarget(level, LivingEntity.class, searchBounds,
+                living -> isCandidate(level, living, origin, range),
+                target -> candidates.add((LivingEntity) target.entity()));
         if (keep != null && keep.entity() instanceof LivingEntity kept && !candidates.contains(kept)) {
             candidates.add(kept);
         }

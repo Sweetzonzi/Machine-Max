@@ -21,6 +21,8 @@ import io.github.sweetzonzi.machine_max.common.mech.physics_test.PhysicsTest;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalTopology;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetType;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetTypes;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.ConnectorAlignmentHelper;
@@ -2034,6 +2036,12 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     // ==================== Target 接口实现 ====================
+
+    /** 载具目标使用装配体 UUID 在接收端解析。 */
+    @Override
+    public TargetType<VehicleCore> type() {
+        return TargetTypes.VEHICLE;
+    }
 
     @Override
     public Component label() {

@@ -274,6 +274,11 @@ public class ObjectManager {
         return List.copyOf(levelVehicles.getOrDefault(level, Map.of()).values());
     }
 
+    /** 主线程遍历已登记载具，不创建集合快照。回调期间不要修改载具登记表。 */
+    public static void forEachRegisteredVehicle(Level level, Consumer<? super VehicleCore> action) {
+        levelVehicles.getOrDefault(level, Map.of()).values().forEach(action);
+    }
+
     /** 仅供管理器调度读取，不向外暴露可写的活跃表。 */
     private static Map<UUID, VehicleCore> runningVehicles(Level level) {
         return activeVehicles.getOrDefault(level, Map.of());

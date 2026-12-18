@@ -3,17 +3,14 @@ package io.github.sweetzonzi.machine_max.client.target;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.item.prop.TargetDesignatorItem;
-import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.ray.BlockRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
 import io.github.sweetzonzi.machine_max.common.mech.ray.SubPartRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -27,7 +24,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 指示器的客户端状态：手上拿着目标指示器时的候选集、以及当前锁定。
@@ -36,9 +32,8 @@ import java.util.Map;
  * （见设计文档 §4.4）。每 tick 轮询手持物，手上不再是指示器时释放；目标自己不可锁时同样释放，
  * 不缓存布尔值。</p>
  *
- * <p>候选集每 tick 重建一次，只在手持指示器时建立。它是派生值：从 {@link ObjectManager#registeredVehicles}
- * 现算，不接收增删通知，因此不会与真相不一致。碰撞箱之外的实体不进候选——原版区块索引已经做了
- * 空间查询，等实体现身时各消费者按自己的 AABB 现查。</p>
+ * <p>候选集每 tick 重建一次，只在手持指示器时建立。它是派生值：经共通 {@link TargetManager} 从本端
+ * Level 即时查询，不接收增删通知，因此不会与真相不一致。此指示器当前只展示载具与可锁碰撞箱。</p>
  *
  * <p>遮挡判定只处理地形：{@link BlockRayHit#clip} 在射线到达目标点之前命中方块就丢弃这一项。
  * 载具互挡不在这里处理。</p>
@@ -137,25 +132,17 @@ public final class TargetDesignatorHandler {
         Vec3 eye = player.getEyePosition();
         double rangeSqr = SCAN_RANGE * SCAN_RANGE;
         VehicleCore riding = ridingVehicle(player);
-        for (VehicleCore vehicle : ObjectManager.registeredVehicles(mc.level)) {
-            if (vehicle == riding || !vehicle.isLockable()) continue;
+        TargetManager.forEachVehicleTarget(mc.level, TargetManager.boundsAround(eye, SCAN_RANGE), vehicle -> {
+            if (vehicle == riding) return false;
             Vec3 center = vehicle.point(1);
-            if (center.distanceToSqr(eye) > rangeSqr) continue;
-            if (BlockRayHit.clip(mc.level, player, eye, center) != null) continue;
-            CANDIDATES.add(vehicle);
-            for (RegularPart part : vehicle.partMap.values()) {
-                for (SubPart subPart : part.subParts.values()) {
-                    if (subPart.isRemoved || subPart.isDestroyed()) continue;
-                    for (HitBox hitBox : subPart.hitBoxes.values()) {
-                        if (!hitBox.isLockable()) continue;
-                        Vec3 point = hitBox.point(1);
-                        if (point.distanceToSqr(eye) > rangeSqr) continue;
-                        if (BlockRayHit.clip(mc.level, player, eye, point) != null) continue;
-                        CANDIDATES.add(hitBox);
-                    }
-                }
-            }
-        }
+            return center.distanceToSqr(eye) <= rangeSqr
+                    && BlockRayHit.clip(mc.level, player, eye, center) == null;
+        }, target -> {
+            Vec3 point = target.point(1);
+            if (point.distanceToSqr(eye) > rangeSqr) return;
+            if (BlockRayHit.clip(mc.level, player, eye, point) != null) return;
+            CANDIDATES.add(target);
+        });
     }
 
     /** 玩家所骑乘载具的装配体，没有时返回 {@code null}；自己的载具不作为标注目标。 */
