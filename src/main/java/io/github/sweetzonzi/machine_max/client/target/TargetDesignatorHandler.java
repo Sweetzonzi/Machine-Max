@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.client.target;
 
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.client.input.CameraController;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.item.prop.TargetDesignatorItem;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
@@ -35,8 +36,8 @@ import java.util.List;
  * <p>步行时由目标指示器维护的锁定是客户端状态，不经过网络同步；乘坐载具时读取座位的服务端锁定。
  * 步行状态每 tick 轮询手持物，手上不再是指示器时释放锁定；目标自己不可锁时同样释放，不缓存布尔值。</p>
  *
- * <p>候选集每 tick 重建一次。乘坐载具时合并座位所有可用视点发现的目标，再按当前渲染相机方向排序；
- * 步行时只在手持指示器时查询载具与可锁碰撞箱。</p>
+ * <p>候选集每 tick 重建一次。乘坐载具时合并座位所有可用视点发现的目标，再按渲染相机位置到
+ * 瞄准意图点的方向排序；步行时只在手持指示器时查询载具与可锁碰撞箱。</p>
  *
  * <p>遮挡判定只处理地形：{@link BlockRayHit#clip} 在射线到达目标点之前命中方块就丢弃这一项。
  * 载具互挡不在这里处理。</p>
@@ -183,8 +184,14 @@ public final class TargetDesignatorHandler {
                 && mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem seat) {
             lock = null;
             var camera = mc.gameRenderer.getMainCamera();
-            seat.collectTargetLockCandidates(camera.getPosition(),
-                    SparkMathKt.toVec3(camera.getLookVector()), CANDIDATES);
+            Vec3 observationPosition = camera.getPosition();
+            // 排序轴取渲染相机到本帧瞄准意图点的射线，与 HUD 圆环和武器目标同源；未就绪时回退光轴。
+            Vec3 aimPoint = CameraController.getRenderedSeatAimPointWorld();
+            if (aimPoint == null) aimPoint = CameraController.getExpectedAimPointWorld();
+            Vec3 observationDirection = aimPoint == null
+                    ? SparkMathKt.toVec3(camera.getLookVector())
+                    : aimPoint.subtract(observationPosition);
+            seat.collectTargetLockCandidates(observationPosition, observationDirection, CANDIDATES);
             return;
         }
         if (!(player.getMainHandItem().getItem() instanceof TargetDesignatorItem)) {

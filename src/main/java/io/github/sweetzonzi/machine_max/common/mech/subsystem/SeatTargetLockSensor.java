@@ -48,8 +48,8 @@ final class SeatTargetLockSensor {
     /**
      * 收集本座位全部可用视点能锁定的目标，并按观察方向排序。
      *
-     * @param observationPosition 当前观察位置（世界坐标）；与 {@code observationForward} 同时为空时按视点自身光轴排序
-     * @param observationForward  当前观察方向（世界坐标）；零向量按未提供处理
+     * @param observationPosition 当前渲染相机位置（世界坐标）；与 {@code observationForward} 同时为空时按视点自身光轴排序
+     * @param observationForward  从观察位置指向瞄准意图点的方向（世界坐标）；零向量按未提供处理
      * @param output 调用方持有的结果列表；方法先清空再按排序写入
      */
     void collect(@Nullable Vec3 observationPosition, @Nullable Vec3 observationForward, List<Target> output) {

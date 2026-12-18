@@ -500,8 +500,8 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
      * 按本座位全部可用视点查询锁定候选，并按观察方向排序后写入调用方列表。
      * 查询在本端主线程即时完成，不保存快照；观察位置与方向同时为空时只按各视点自身光轴排序。
      *
-     * @param observationPosition 当前观察位置（世界坐标）；与方向同时为空时按视点光轴排序
-     * @param observationForward  当前观察方向（世界坐标）；零向量按未提供处理
+     * @param observationPosition 当前渲染相机位置（世界坐标）；与方向同时为空时按视点光轴排序
+     * @param observationForward  从观察位置指向瞄准意图点的方向（世界坐标）；零向量按未提供处理
      * @param output              调用方持有的结果列表，方法会先清空再写入
      */
     public void collectTargetLockCandidates(@Nullable Vec3 observationPosition,
