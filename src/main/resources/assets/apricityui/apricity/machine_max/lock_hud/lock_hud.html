@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <!-- 视口跟随窗口物理像素：标记的 CSS px 与原型浏览器页、实机截图按 1:1 对齐，
+       不随 Minecraft GUI 缩放放大。坐标由 Java 经 guiToDocumentPosition 换算写入。 -->
+  <meta name="aui-viewport" content="mode=browser,user-scalable=false">
+  <link rel="stylesheet" href="lock_hud.css">
+</head>
+<body>
+  <!-- 标记节点由 TargetDesignatorHud 注入：三态各用固定尺寸的定位盒，绝对定位到目标点在屏幕上的投影。 -->
+  <div id="lock-hud-root"></div>
+</body>
+</html>

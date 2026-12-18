@@ -1,0 +1,255 @@
+/*
+ * 锁定标记组件（原型）
+ *
+ * 三态统一用 45° 尖括号，不画闭合框：
+ *   .lk--found  发现：目标上方一个 ∨，右侧小字标名称
+ *   .lk--next   下一个：上下各一个尖括号（∨ / ∧），右侧两行文字 NEXT + 名称
+ *   .lk--lock   锁定：左右各一对尖括号（›› / ‹‹），右侧引线，线上方名称、线下方距离
+ *
+ * 尖括号是「两邻边描边的小方盒转 45°」：四个朝向只换描哪两条边。
+ * 只用边框、transform 与伪元素，不依赖 SVG / canvas / JS。
+ *
+ * 可调变量（都声明在 .lk 上，外部覆盖即可）：
+ *   --lk-base-rgb    候选底色，默认 164,255,128（现有 HUD 主题绿）
+ *   --lk-found-alpha 候选透明度，默认 .55
+ *   --lk-next-rgb    下一个的琥珀色
+ *   --lk-lock-rgb    锁定的红色
+ *   --lk-ink-rgb     垫在亮线下面的深色描边
+ *   --lk-font        字体栈
+ *   --lk-small-size  NEXT 的字号（行高 --lk-small-line）
+ *   --lk-name-size   发现与下一个的名称字号（行高 --lk-name-line）
+ */
+
+.lk {
+  --lk-base-rgb: 164, 255, 128;
+  --lk-found-alpha: 0.55;
+  --lk-next-rgb: 255, 210, 63;
+  --lk-lock-rgb: 255, 74, 74;
+  --lk-ink-rgb: 9, 18, 7;
+  --lk-font: MMField, "Microsoft YaHei", "PingFang SC", monospace;
+
+  --lk-size: 16px;
+  --lk-arm: 6px;
+  --lk-weight: 1px;
+  --lk-small-size: 5px;
+  --lk-small-line: 6px;
+  --lk-name-size: 8px;
+  --lk-name-line: 10px;
+  --lk-color: rgba(var(--lk-base-rgb), var(--lk-found-alpha));
+  --lk-ink: rgba(var(--lk-ink-rgb), 0.5);
+
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  width: var(--lk-size);
+  height: var(--lk-size);
+  color: var(--lk-color);
+  font-family: var(--lk-font);
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.lk *,
+.lk *::before,
+.lk *::after {
+  box-sizing: border-box;
+}
+
+/* ---------------------------------------------------------------- 尖括号
+   方盒边长 --lk-arm，转 45° 后尖角落在盒外 0.207 × 边长处，视觉宽度约 1.41 × 边长。
+   ::before 是同形状的深色描边：外扩 1px、线宽加 2px，于是亮线两侧各垫 1px。 */
+
+.lk-v,
+.lk-c {
+  width: var(--lk-arm);
+  height: var(--lk-arm);
+  border: 0 solid currentColor;
+  transform: rotate(45deg);
+}
+
+.lk-v {
+  position: absolute;
+}
+
+.lk-c {
+  position: relative;
+  flex: none;
+}
+
+.lk-v::before,
+.lk-c::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 0 solid var(--lk-ink);
+}
+
+/* ∨ */
+.lk-v--down,
+.lk-v--down::before {
+  border-right-width: var(--lk-weight);
+  border-bottom-width: var(--lk-weight);
+}
+
+.lk-v--down::before {
+  border-right-width: calc(var(--lk-weight) + 2px);
+  border-bottom-width: calc(var(--lk-weight) + 2px);
+}
+
+/* ∧ */
+.lk-v--up,
+.lk-v--up::before {
+  border-top-width: var(--lk-weight);
+  border-left-width: var(--lk-weight);
+}
+
+.lk-v--up::before {
+  border-top-width: calc(var(--lk-weight) + 2px);
+  border-left-width: calc(var(--lk-weight) + 2px);
+}
+
+/* › */
+.lk-c--right,
+.lk-c--right::before {
+  border-top-width: var(--lk-weight);
+  border-right-width: var(--lk-weight);
+}
+
+.lk-c--right::before {
+  border-top-width: calc(var(--lk-weight) + 2px);
+  border-right-width: calc(var(--lk-weight) + 2px);
+}
+
+/* ‹ */
+.lk-c--left,
+.lk-c--left::before {
+  border-bottom-width: var(--lk-weight);
+  border-left-width: var(--lk-weight);
+}
+
+.lk-c--left::before {
+  border-bottom-width: calc(var(--lk-weight) + 2px);
+  border-left-width: calc(var(--lk-weight) + 2px);
+}
+
+/* ---------------------------------------------------------------- 状态 */
+
+.lk--found {
+  --lk-size: 16px;
+  --lk-arm: 6px;
+  --lk-weight: 1px;
+}
+
+/* ∨ 的尖角落在目标点上，名称贴在尖括号右侧 */
+.lk--found .lk-v {
+  left: calc(50% - var(--lk-arm) / 2);
+  top: 1px;
+}
+
+.lk-found-name {
+  position: absolute;
+  left: calc(50% + 6px);
+  top: -1px;
+  font-size: var(--lk-name-size);
+  line-height: var(--lk-name-line);
+  text-shadow: 1px 1px 0 rgba(var(--lk-ink-rgb), 0.9);
+}
+
+.lk--next {
+  --lk-size: 28px;
+  --lk-arm: 8px;
+  --lk-weight: 2px;
+  --lk-color: rgb(var(--lk-next-rgb));
+  --lk-ink: rgba(var(--lk-ink-rgb), 0.6);
+}
+
+/* 上下尖括号对称夹住目标点：尖角各离目标点约 4px */
+.lk--next .lk-v--down {
+  left: calc(50% - var(--lk-arm) / 2);
+  top: 0;
+}
+
+.lk--next .lk-v--up {
+  left: calc(50% - var(--lk-arm) / 2);
+  bottom: 0;
+}
+
+.lk-next-text {
+  position: absolute;
+  left: calc(50% + 9px);
+  top: calc(50% - (var(--lk-small-line) + var(--lk-name-line)) / 2);
+  display: flex;
+  flex-direction: column;
+  text-shadow: 1px 1px 0 rgba(var(--lk-ink-rgb), 0.9);
+}
+
+.lk-next-tag {
+  font-size: var(--lk-small-size);
+  line-height: var(--lk-small-line);
+  letter-spacing: 0.1em;
+}
+
+.lk-next-name {
+  font-size: var(--lk-name-size);
+  line-height: var(--lk-name-line);
+  opacity: 0.8;
+}
+
+.lk--lock {
+  --lk-size: 48px;
+  --lk-arm: 8px;
+  --lk-weight: 2px;
+  --lk-color: rgb(var(--lk-lock-rgb));
+  --lk-ink: rgba(var(--lk-ink-rgb), 0.6);
+}
+
+/* 左右各一对尖括号，内侧尖角各离目标点约 6px */
+.lk-pair {
+  position: absolute;
+  top: calc(50% - var(--lk-arm) / 2);
+  display: flex;
+}
+
+.lk-pair--start {
+  left: 0;
+}
+
+.lk-pair--end {
+  right: 0;
+}
+
+/* 标注块高 30px：名称 12 + 2 + 引线 2 + 2 + 距离 12，引线正好压在目标点的水平线上 */
+.lk-callout {
+  position: absolute;
+  left: calc(100% + 5px);
+  top: calc(50% - 15px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.lk-lock-name {
+  height: 12px;
+  margin-bottom: 2px;
+  font-size: 12px;
+  line-height: 12px;
+  text-shadow: 1px 1px 0 rgba(var(--lk-ink-rgb), 0.9);
+}
+
+.lk-leader {
+  display: block;
+  height: 2px;
+  min-width: 44px;
+  background: currentColor;
+  box-shadow: 0 0 0 1px rgba(var(--lk-ink-rgb), 0.55);
+}
+
+.lk-lock-dist {
+  height: 12px;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 12px;
+  opacity: 0.85;
+  text-shadow: 1px 1px 0 rgba(var(--lk-ink-rgb), 0.9);
+}

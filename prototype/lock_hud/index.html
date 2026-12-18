@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>锁定标记原型 · 三态规格</title>
+  <link rel="stylesheet" href="css/lock-hud.css">
+  <link rel="stylesheet" href="css/page.css">
+</head>
+<body>
+  <input class="base-radio" type="radio" name="base" id="base-green" checked>
+  <input class="base-radio" type="radio" name="base" id="base-white">
+  <input class="base-radio" type="radio" name="base" id="base-cyan">
+  <input class="base-radio" type="radio" name="base" id="base-magenta">
+
+  <header class="page-head">
+    <div>
+      <h1>锁定标记原型</h1>
+      <p>发现 / 下一个 / 锁定 三态，静态页。三态统一用 45° 尖括号，标记尺寸固定，不随距离缩放。</p>
+    </div>
+    <div class="base-switch">
+      <span>候选底色</span>
+      <label for="base-green"><i></i>绿</label>
+      <label for="base-white"><i></i>冷白</label>
+      <label for="base-cyan"><i></i>青</label>
+      <label for="base-magenta"><i></i>洋红</label>
+    </div>
+    <nav class="page-nav">
+      <a href="index.html" aria-current="page">三态规格</a>
+      <a href="overview.html">同屏总览</a>
+    </nav>
+  </header>
+
+  <main class="page">
+    <section class="sect">
+      <h2>1 · 三态并排</h2>
+      <p>三态共用同一套尖括号：发现态只有一个 ∨ 加小字名称，下一个上下夹住目标，锁定左右夹住目标并引出标注。</p>
+      <div class="states">
+        <figure class="state-card">
+          <div class="stage">
+            <div class="lk lk--found">
+              <i class="lk-v lk-v--down"></i>
+              <span class="lk-found-name">苦力怕</span>
+            </div>
+          </div>
+          <figcaption>
+            <h3>发现<small>lk--found</small></h3>
+            <dl>
+              <dt>构件</dt><dd>向下的尖括号 ∨ + 名称</dd>
+              <dt>臂长</dt><dd>6px</dd>
+              <dt>线宽</dt><dd>1px</dd>
+              <dt>颜色</dt><dd>候选底色，α .55</dd>
+              <dt>文字</dt><dd>名称 8px，在尖括号右侧</dd>
+            </dl>
+          </figcaption>
+        </figure>
+
+        <figure class="state-card">
+          <div class="stage">
+            <div class="lk lk--next">
+              <i class="lk-v lk-v--down"></i>
+              <i class="lk-v lk-v--up"></i>
+              <div class="lk-next-text">
+                <span class="lk-next-tag">NEXT</span>
+                <span class="lk-next-name">苦力怕</span>
+              </div>
+            </div>
+          </div>
+          <figcaption>
+            <h3>下一个<small>lk--next</small></h3>
+            <dl>
+              <dt>构件</dt><dd>上下尖括号 ∨ / ∧ + 两行文字</dd>
+              <dt>臂长</dt><dd>8px</dd>
+              <dt>线宽</dt><dd>2px</dd>
+              <dt>颜色</dt><dd>琥珀 255,210,63</dd>
+              <dt>文字</dt><dd>NEXT 5px + 名称 8px</dd>
+            </dl>
+          </figcaption>
+        </figure>
+
+        <figure class="state-card">
+          <div class="stage">
+            <div class="lk lk--lock">
+              <div class="lk-pair lk-pair--start"><i class="lk-c lk-c--right"></i><i class="lk-c lk-c--right"></i></div>
+              <div class="lk-pair lk-pair--end"><i class="lk-c lk-c--left"></i><i class="lk-c lk-c--left"></i></div>
+              <div class="lk-callout">
+                <span class="lk-lock-name">绵羊</span>
+                <i class="lk-leader"></i>
+                <span class="lk-lock-dist">0186</span>
+              </div>
+            </div>
+          </div>
+          <figcaption>
+            <h3>锁定<small>lk--lock</small></h3>
+            <dl>
+              <dt>构件</dt><dd>›› / ‹‹ 两对尖括号 + 引线标注</dd>
+              <dt>臂长</dt><dd>8px</dd>
+              <dt>线宽</dt><dd>2px</dd>
+              <dt>颜色</dt><dd>红 255,74,74</dd>
+              <dt>文字</dt><dd>名称 12px 在线上，距离 12px 在线下方</dd>
+            </dl>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="sect">
+      <h2>2 · 构件拆解</h2>
+      <p>尖括号是「两邻边描边的小方盒转 45°」，四个朝向只换描哪两条边。深色描边垫在亮线两侧，保证在亮背景上仍读得出。</p>
+      <div class="parts">
+        <figure class="part">
+          <div class="zoom zoom--found">
+            <div class="lk lk--found">
+              <i class="lk-v lk-v--down"></i>
+              <span class="lk-found-name">苦力怕</span>
+            </div>
+          </div>
+          <figcaption>发现态：∨ 的尖角落在目标点上，名称贴在右侧（放大 4 倍）</figcaption>
+        </figure>
+        <figure class="part">
+          <div class="zoom zoom--next">
+            <div class="lk lk--next">
+              <i class="lk-v lk-v--down"></i>
+              <i class="lk-v lk-v--up"></i>
+              <div class="lk-next-text">
+                <span class="lk-next-tag">NEXT</span>
+                <span class="lk-next-name">苦力怕</span>
+              </div>
+            </div>
+          </div>
+          <figcaption>下一个：上下尖括号对称夹住目标点，右侧两行文字（放大 4 倍）</figcaption>
+        </figure>
+        <figure class="part">
+          <div class="zoom zoom--pair">
+            <div class="lk lk--lock">
+              <div class="lk-pair lk-pair--start"><i class="lk-c lk-c--right"></i><i class="lk-c lk-c--right"></i></div>
+              <div class="lk-pair lk-pair--end"><i class="lk-c lk-c--left"></i><i class="lk-c lk-c--left"></i></div>
+            </div>
+          </div>
+          <figcaption>锁定的两对尖括号：›› 与 ‹‹，内侧尖角各离目标点约 6px（放大 4 倍）</figcaption>
+        </figure>
+        <figure class="part">
+          <div class="zoom zoom--callout">
+            <div class="lk lk--lock">
+              <div class="lk-pair lk-pair--start"><i class="lk-c lk-c--right"></i><i class="lk-c lk-c--right"></i></div>
+              <div class="lk-pair lk-pair--end"><i class="lk-c lk-c--left"></i><i class="lk-c lk-c--left"></i></div>
+              <div class="lk-callout">
+                <span class="lk-lock-name">绵羊</span>
+                <i class="lk-leader"></i>
+                <span class="lk-lock-dist">0186</span>
+              </div>
+            </div>
+          </div>
+          <figcaption>引线标注：名称压在线上，距离在线下方，引线与目标点同高（放大 3 倍）</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="sect">
+      <h2>3 · 背景对比</h2>
+      <p>同一组三态放在四种底色上。草地一行用来检查绿色候选在绿色地形上是否还分得出来；切换页头的候选底色可以对比。</p>
+      <div class="swatches">
+        <figure class="swatch swatch--night">
+          <div>
+            <div class="lk lk--found">
+              <i class="lk-v lk-v--down"></i>
+              <span class="lk-found-name">苦力怕</span>
+            </div>
+            <div class="lk lk--next">
+              <i class="lk-v lk-v--down"></i>
+              <i class="lk-v lk-v--up"></i>
+              <div class="lk-next-text">
+                <span class="lk-next-tag">NEXT</span>
+                <span class="lk-next-name">苦力怕</span>
+              </div>
+            </div>
+            <div class="lk lk--lock">
+              <div class="lk-pair lk-pair--start"><i class="lk-c lk-c--right"></i><i class="lk-c lk-c--right"></i></div>
+              <div class="lk-pair lk-pair--end"><i class="lk-c lk-c--left"></i><i class="lk-c lk-c--left"></i></div>
+              <div class="lk-callout">
+                <span class="lk-lock-name">绵羊</span>
+                <i class="lk-leader"></i>
+                <span class="lk-lock-dist">0186</span>
+              </div>
+            </div>
+          </div>
+          <figcaption>夜空 + 草地（实机常见）</figcaption>
+        </figure>
+        <figure class="swatch swatch--grass">
+          <div>
+            <div class="lk lk--found">
+              <i class="lk-v lk-v--down"></i>
+              <span class="lk-found-name">苦力怕</span>
+            </div>
+            <div class="lk lk--next">
+              <i class="lk-v lk-v--down"></i>
+              <i class="lk-v lk-v--up"></i>
+              <div class="lk-next-text">
+                <span class="lk-next-tag">NEXT</span>
+                <span class="lk-next-name">苦力怕</span>
+              </div>
+            </div>
+            <div class="lk lk--lock">
+              <div class="lk-pair lk-pair--start"><i class="lk-c lk-c--right"></i><i class="lk-c lk-c--right"></i></div>
+              <div class="lk-pair lk-pair--end"><i class="lk-c lk-c--left"></i><i class="lk-c lk-c--left"></i></div>
+              <div class="lk-callout">
+                <span class="lk-lock-name">绵羊</span>
+                <i class="lk-leader"></i>
+                <span class="lk-lock-dist">0186</span>
+              </div>
+            </div>
+          </div>
+          <figcaption>正午草地</figcaption>
+        </figure>
+        <figure class="swatch swatch--snow">
+          <div>
+            <div class="lk lk--found">
+              <i class="lk-v lk-v--down"></i>
+              <span class="lk-found-name">苦力怕</span>
+            </div>
+            <div class="lk lk--next">
+              <i class="lk-v lk-v--down"></i>
+              <i class="lk-v lk-v--up"></i>
+              <div class="lk-next-text">
+                <span class="lk-next-tag">NEXT</span>
+                <span class="lk-next-name">苦力怕</span>
+              </div>
+            </div>
+            <div class="lk lk--lock">
+              <div class="lk-pair lk-pair--start"><i class="lk-c lk-c--right"></i><i class="lk-c lk-c--right"></i></div>
+              <div class="lk-pair lk-pair--end"><i class="lk-c lk-c--left"></i><i class="lk-c lk-c--left"></i></div>
+              <div class="lk-callout">
+                <span class="lk-lock-name">绵羊</span>
+                <i class="lk-leader"></i>
+                <span class="lk-lock-dist">0186</span>
+              </div>
+            </div>
+          </div>
+          <figcaption>雪原 / 亮天空</figcaption>
+        </figure>
+        <figure class="swatch swatch--sand">
+          <div>
+            <div class="lk lk--found">
+              <i class="lk-v lk-v--down"></i>
+              <span class="lk-found-name">苦力怕</span>
+            </div>
+            <div class="lk lk--next">
+              <i class="lk-v lk-v--down"></i>
+              <i class="lk-v lk-v--up"></i>
+              <div class="lk-next-text">
+                <span class="lk-next-tag">NEXT</span>
+                <span class="lk-next-name">苦力怕</span>
+              </div>
+            </div>
+            <div class="lk lk--lock">
+              <div class="lk-pair lk-pair--start"><i class="lk-c lk-c--right"></i><i class="lk-c lk-c--right"></i></div>
+              <div class="lk-pair lk-pair--end"><i class="lk-c lk-c--left"></i><i class="lk-c lk-c--left"></i></div>
+              <div class="lk-callout">
+                <span class="lk-lock-name">绵羊</span>
+                <i class="lk-leader"></i>
+                <span class="lk-lock-dist">0186</span>
+              </div>
+            </div>
+          </div>
+          <figcaption>沙漠</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="sect">
+      <h2>4 · 规格</h2>
+      <table class="tokens">
+        <thead>
+          <tr><th>状态</th><th>定位盒</th><th>臂长</th><th>线宽</th><th>颜色</th><th>文字</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>发现</td><td>16px</td><td>6px</td><td>1px</td>
+            <td><code>--lk-base-rgb</code>，α <code>--lk-found-alpha</code>（.55）</td>
+            <td>名称 <code>--lk-name-size</code>（8px），在 ∨ 右侧</td>
+          </tr>
+          <tr>
+            <td>下一个</td><td>28px</td><td>8px</td><td>2px</td>
+            <td><code>--lk-next-rgb</code>（255,210,63）</td>
+            <td>NEXT <code>--lk-small-size</code>（5px）+ 名称 <code>--lk-name-size</code>（8px），两行</td>
+          </tr>
+          <tr>
+            <td>锁定</td><td>48px</td><td>8px</td><td>2px</td>
+            <td><code>--lk-lock-rgb</code>（255,74,74）</td>
+            <td>名称 12px 在引线上方，距离 12px 在引线下方</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

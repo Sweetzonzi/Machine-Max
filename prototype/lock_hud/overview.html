@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>锁定标记原型 · 同屏总览</title>
+  <link rel="stylesheet" href="css/lock-hud.css">
+  <link rel="stylesheet" href="css/page.css">
+</head>
+<body>
+  <input class="base-radio" type="radio" name="base" id="base-green" checked>
+  <input class="base-radio" type="radio" name="base" id="base-white">
+  <input class="base-radio" type="radio" name="base" id="base-cyan">
+  <input class="base-radio" type="radio" name="base" id="base-magenta">
+
+  <header class="page-head">
+    <div>
+      <h1>锁定标记原型 · 同屏总览</h1>
+      <p>标记按 1:1 叠在实机截图上：15 个候选、1 个下一个、1 个锁定。</p>
+    </div>
+    <div class="base-switch">
+      <span>候选底色</span>
+      <label for="base-green"><i></i>绿</label>
+      <label for="base-white"><i></i>冷白</label>
+      <label for="base-cyan"><i></i>青</label>
+      <label for="base-magenta"><i></i>洋红</label>
+    </div>
+    <nav class="page-nav">
+      <a href="index.html">三态规格</a>
+      <a href="overview.html" aria-current="page">同屏总览</a>
+    </nav>
+  </header>
+
+  <main class="page">
+    <div class="scene">
+      <!-- 发现：∨ + 小字名称 -->
+      <div class="lk lk--found" style="left: 45px; top: 378px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found" style="left: 185px; top: 375px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found" style="left: 245px; top: 310px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">僵尸</span></div>
+      <div class="lk lk--found" style="left: 265px; top: 330px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found" style="left: 445px; top: 335px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found" style="left: 512px; top: 315px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">骷髅</span></div>
+      <div class="lk lk--found" style="left: 590px; top: 352px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found" style="left: 762px; top: 300px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">僵尸</span></div>
+      <div class="lk lk--found" style="left: 868px; top: 295px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">骷髅</span></div>
+      <div class="lk lk--found" style="left: 928px; top: 325px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">僵尸</span></div>
+      <div class="lk lk--found" style="left: 1022px; top: 300px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">末影人</span></div>
+      <div class="lk lk--found" style="left: 1135px; top: 320px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">苦力怕</span></div>
+      <div class="lk lk--found" style="left: 1300px; top: 378px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found" style="left: 1335px; top: 352px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found" style="left: 560px; top: 510px;"><i class="lk-v lk-v--down"></i><span class="lk-found-name">2S38</span></div>
+
+      <!-- 下一个：上下尖括号 + NEXT 与名称 -->
+      <div class="lk lk--next" style="left: 330px; top: 395px;">
+        <i class="lk-v lk-v--down"></i>
+        <i class="lk-v lk-v--up"></i>
+        <div class="lk-next-text">
+          <span class="lk-next-tag">NEXT</span>
+          <span class="lk-next-name">苦力怕</span>
+        </div>
+      </div>
+
+      <!-- 锁定：›› / ‹‹ + 引线，线上名称、线下距离 -->
+      <div class="lk lk--lock" style="left: 768px; top: 350px;">
+        <div class="lk-pair lk-pair--start"><i class="lk-c lk-c--right"></i><i class="lk-c lk-c--right"></i></div>
+        <div class="lk-pair lk-pair--end"><i class="lk-c lk-c--left"></i><i class="lk-c lk-c--left"></i></div>
+        <div class="lk-callout">
+          <span class="lk-lock-name">绵羊</span>
+          <i class="lk-leader"></i>
+          <span class="lk-lock-dist">0186</span>
+        </div>
+      </div>
+    </div>
+    <p class="scene-note">背景取自 run/screenshots/2026-12-19_01.49.44.png（未开锁定标记时的同一画面）。候选位置与名称按截图里的实体手工摆放，只用于观察密度与层级，不代表真实传感器输出。</p>
+  </main>
+</body>
+</html>

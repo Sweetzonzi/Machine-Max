@@ -1,0 +1,296 @@
+/*
+ * 目标锁定标记（AUI 实现，对应 prototype/lock_hud/css/lock-hud.css）
+ *
+ * 三态统一用 45° 尖括号：
+ *   .lk--found  发现：目标上方一个 ∨，右侧小字标名称
+ *   .lk--next   下一个：上下各一个尖括号（∨ / ∧），右侧两行文字 NEXT + 名称
+ *   .lk--lock   锁定：左右各一对尖括号（›› / ‹‹），右侧引线，线上方名称、线下方距离
+ *
+ * 发现态使用冷白色 rgb(232,244,255)，透明度同原型的 .55；下一个为琥珀色，锁定为红色。
+ *
+ * AUI 适配要点：
+ *   - AUI 的 currentColor 解析为黑，线条与引线都写明确颜色；
+ *   - AUI 的 calc() 只支持加减，尺寸全部按原型的固定像素值直接写出；
+ *   - 深色描边垫在亮线下方：每个尖括号由 .lk-ink（外扩 1px、线宽 +2px）和 .lk-line 两层组成，
+ *     所有描边先于所有亮线绘制，避免后画的深色盖住相邻亮线；
+ *   - 不依赖伪元素、flex 或负 margin。原型里「两邻边描边的小方盒转 45°」的几何逐项保留。
+ */
+
+@font-face {
+  font-family: MMField;
+  src: url("./mm-field.ttf") format("truetype");
+  font-display: block;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+}
+
+#lock-hud-root {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.lk {
+  position: absolute;
+  display: none;
+  box-sizing: border-box;
+  color: rgba(232, 244, 255, 0.55);
+  font-family: MMField, "Microsoft YaHei", "PingFang SC", monospace;
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.lk *,
+.lk *::before,
+.lk *::after {
+  box-sizing: border-box;
+}
+
+/* ---------------------------------------------------------------- 尖括号
+   小方盒边长 arm，转 45° 后尖角落在盒外约 0.207 × 边长处。
+   .lk-ink 是与 .lk-line 同心、每边外扩 1px、线宽 +2px 的深色描边，先绘制在下层；
+   .lk-line 是亮线，后绘制在上层。两者位置由下面的状态规则按固定像素给出。 */
+
+.lk-ink,
+.lk-line {
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+  border: 0 solid transparent;
+  transform: rotate(45deg);
+}
+
+/* ---------------------------------------------------------------- 发现（冷白） */
+
+.lk--found {
+  width: 16px;
+  height: 16px;
+  color: rgba(232, 244, 255, 0.55);
+}
+
+/* 亮线：6px 方盒，中心 (8, 4)，∨ 尖角落在目标点上 */
+.lk--found .lk-line {
+  left: 5px;
+  top: 1px;
+  width: 6px;
+  height: 6px;
+  border-right: 1px solid rgba(232, 244, 255, 0.55);
+  border-bottom: 1px solid rgba(232, 244, 255, 0.55);
+}
+
+/* 深色描边：8px 方盒，与亮线同心，先画 */
+.lk--found .lk-ink {
+  left: 4px;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border-right: 3px solid rgba(9, 18, 7, 0.5);
+  border-bottom: 3px solid rgba(9, 18, 7, 0.5);
+}
+
+.lk-found-name {
+  position: absolute;
+  left: 14px;
+  top: -1px;
+  font-size: 8px;
+  line-height: 10px;
+  color: rgba(232, 244, 255, 0.55);
+  text-shadow: 1px 1px 0 rgba(9, 18, 7, 0.9);
+}
+
+/* ---------------------------------------------------------------- 下一个（琥珀） */
+
+.lk--next {
+  width: 28px;
+  height: 28px;
+  color: rgb(255, 210, 63);
+}
+
+/* ∨：8px 方盒，中心 (14, 4) */
+.lk--next .lk-line--down {
+  left: 10px;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid rgb(255, 210, 63);
+  border-bottom: 2px solid rgb(255, 210, 63);
+}
+
+/* ∧：8px 方盒，中心 (14, 24) */
+.lk--next .lk-line--up {
+  left: 10px;
+  top: 20px;
+  width: 8px;
+  height: 8px;
+  border-top: 2px solid rgb(255, 210, 63);
+  border-left: 2px solid rgb(255, 210, 63);
+}
+
+/* 深色描边：10px 方盒，分别与上下亮线同心，先画 */
+.lk--next .lk-ink--down {
+  left: 9px;
+  top: -1px;
+  width: 10px;
+  height: 10px;
+  border-right: 4px solid rgba(9, 18, 7, 0.6);
+  border-bottom: 4px solid rgba(9, 18, 7, 0.6);
+}
+
+.lk--next .lk-ink--up {
+  left: 9px;
+  top: 19px;
+  width: 10px;
+  height: 10px;
+  border-top: 4px solid rgba(9, 18, 7, 0.6);
+  border-left: 4px solid rgba(9, 18, 7, 0.6);
+}
+
+.lk-next-text {
+  position: absolute;
+  left: 23px;
+  top: 6px;
+  display: flex;
+  flex-direction: column;
+  color: rgb(255, 210, 63);
+  text-shadow: 1px 1px 0 rgba(9, 18, 7, 0.9);
+}
+
+.lk-next-tag {
+  display: block;
+  font-size: 5px;
+  line-height: 6px;
+  letter-spacing: 0.1em;
+}
+
+.lk-next-name {
+  display: block;
+  font-size: 8px;
+  line-height: 10px;
+  opacity: 0.8;
+}
+
+/* ---------------------------------------------------------------- 锁定（红） */
+
+.lk--lock {
+  width: 48px;
+  height: 48px;
+  color: rgb(255, 74, 74);
+}
+
+/* 亮线：8px 方盒，top 20px，中心 y = 24px。
+   左对中心 x = 4 / 12（››），右对中心 x = 36 / 44（‹‹）。 */
+.lk--lock .lk-line {
+  top: 20px;
+  width: 8px;
+  height: 8px;
+}
+
+.lk--lock .lk-line--s0 {
+  left: 0;
+  border-top: 2px solid rgb(255, 74, 74);
+  border-right: 2px solid rgb(255, 74, 74);
+}
+
+.lk--lock .lk-line--s1 {
+  left: 8px;
+  border-top: 2px solid rgb(255, 74, 74);
+  border-right: 2px solid rgb(255, 74, 74);
+}
+
+.lk--lock .lk-line--s2 {
+  left: 32px;
+  border-bottom: 2px solid rgb(255, 74, 74);
+  border-left: 2px solid rgb(255, 74, 74);
+}
+
+.lk--lock .lk-line--s3 {
+  left: 40px;
+  border-bottom: 2px solid rgb(255, 74, 74);
+  border-left: 2px solid rgb(255, 74, 74);
+}
+
+/* 深色描边：10px 方盒，与对应亮线同心（左上各再外扩 1px），先画。 */
+.lk--lock .lk-ink {
+  top: 19px;
+  width: 10px;
+  height: 10px;
+}
+
+.lk--lock .lk-ink--s0 {
+  left: -1px;
+  border-top: 4px solid rgba(9, 18, 7, 0.6);
+  border-right: 4px solid rgba(9, 18, 7, 0.6);
+}
+
+.lk--lock .lk-ink--s1 {
+  left: 7px;
+  border-top: 4px solid rgba(9, 18, 7, 0.6);
+  border-right: 4px solid rgba(9, 18, 7, 0.6);
+}
+
+.lk--lock .lk-ink--s2 {
+  left: 31px;
+  border-bottom: 4px solid rgba(9, 18, 7, 0.6);
+  border-left: 4px solid rgba(9, 18, 7, 0.6);
+}
+
+.lk--lock .lk-ink--s3 {
+  left: 39px;
+  border-bottom: 4px solid rgba(9, 18, 7, 0.6);
+  border-left: 4px solid rgba(9, 18, 7, 0.6);
+}
+
+/* 标注块高 30px：名称 12 + 2 + 引线 2 + 2 + 距离 12，引线压在目标点的水平线上。 */
+.lk-callout {
+  position: absolute;
+  left: 53px;
+  top: 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  color: rgb(255, 74, 74);
+}
+
+.lk-lock-name {
+  display: block;
+  height: 12px;
+  margin-bottom: 2px;
+  font-size: 12px;
+  line-height: 12px;
+  color: rgb(255, 74, 74);
+  text-shadow: 1px 1px 0 rgba(9, 18, 7, 0.9);
+}
+
+.lk-leader {
+  display: block;
+  height: 2px;
+  min-width: 44px;
+  background-color: rgb(255, 74, 74);
+  box-shadow: 0 0 0 1px rgba(9, 18, 7, 0.55);
+}
+
+.lk-lock-dist {
+  display: block;
+  height: 12px;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 12px;
+  color: rgb(255, 74, 74);
+  opacity: 0.85;
+  text-shadow: 1px 1px 0 rgba(9, 18, 7, 0.9);
+}

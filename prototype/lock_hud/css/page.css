@@ -1,0 +1,394 @@
+/*
+ * 原型页面的外框与说明文字。
+ * 组件本身在 lock-hud.css；这里只负责排版、底色切换与放大镜。
+ */
+
+@font-face {
+  font-family: MMField;
+  src: url("../assets/mm-field.ttf") format("truetype");
+  font-display: block;
+}
+
+:root {
+  --page-bg: #060a07;
+  --page-panel: #0c130e;
+  --page-line: #1f2c22;
+  --page-text: #d3e4cf;
+  --page-dim: #869c84;
+  --page-accent: #a4ff80;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--page-bg);
+  color: var(--page-text);
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* ------------------------------------------------------------ 候选底色切换
+   单选框放在 body 首位，用兄弟选择器改写后面所有标记的 --lk-base-rgb，不需要 JS。 */
+
+.base-radio {
+  position: absolute;
+  left: -9999px;
+}
+
+.page .lk {
+  --lk-base-rgb: 164, 255, 128;
+}
+
+#base-white:checked ~ .page .lk {
+  --lk-base-rgb: 232, 244, 255;
+}
+
+#base-cyan:checked ~ .page .lk {
+  --lk-base-rgb: 110, 230, 255;
+}
+
+#base-magenta:checked ~ .page .lk {
+  --lk-base-rgb: 255, 120, 200;
+}
+
+/* ------------------------------------------------------------ 页头 */
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 32px;
+  padding: 20px 32px 16px;
+  border-bottom: 1px solid var(--page-line);
+}
+
+.page-head h1 {
+  margin: 0;
+  color: var(--page-accent);
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+}
+
+.page-head p {
+  margin: 2px 0 0;
+  color: var(--page-dim);
+  font-size: 13px;
+}
+
+.page-nav {
+  display: flex;
+  gap: 16px;
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.page-nav a {
+  color: var(--page-dim);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+
+.page-nav a:hover,
+.page-nav a[aria-current="page"] {
+  color: var(--page-accent);
+  border-bottom-color: currentColor;
+}
+
+.base-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.base-switch > span {
+  color: var(--page-dim);
+}
+
+.base-switch label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--page-line);
+  color: var(--page-dim);
+  cursor: pointer;
+}
+
+.base-switch label i {
+  width: 10px;
+  height: 10px;
+}
+
+.base-switch label[for="base-green"] i {
+  background: rgb(164, 255, 128);
+}
+
+.base-switch label[for="base-white"] i {
+  background: rgb(232, 244, 255);
+}
+
+.base-switch label[for="base-cyan"] i {
+  background: rgb(110, 230, 255);
+}
+
+.base-switch label[for="base-magenta"] i {
+  background: rgb(255, 120, 200);
+}
+
+#base-green:checked ~ .page-head label[for="base-green"],
+#base-white:checked ~ .page-head label[for="base-white"],
+#base-cyan:checked ~ .page-head label[for="base-cyan"],
+#base-magenta:checked ~ .page-head label[for="base-magenta"] {
+  border-color: var(--page-accent);
+  color: var(--page-text);
+}
+
+/* ------------------------------------------------------------ 正文 */
+
+.page {
+  padding: 24px 32px 48px;
+}
+
+.sect {
+  margin-bottom: 40px;
+}
+
+.sect > h2 {
+  margin: 0 0 14px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--page-line);
+  color: var(--page-accent);
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+}
+
+.sect > p {
+  margin: 0 0 14px;
+  max-width: 860px;
+  color: var(--page-dim);
+}
+
+figure {
+  margin: 0;
+}
+
+figcaption {
+  color: var(--page-dim);
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------ 1 · 三态并排 */
+
+.states {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.state-card {
+  border: 1px solid var(--page-line);
+  background: var(--page-panel);
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 220px;
+  padding: 56px 110px;
+  /* 上半夜空、下半草地，模拟实机画面的明暗分界 */
+  background: linear-gradient(#0a0f1c 0 46%, #0c1a10 46% 100%);
+}
+
+.state-card figcaption {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--page-line);
+}
+
+.state-card h3 {
+  margin: 0 0 8px;
+  color: var(--page-text);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.state-card h3 small {
+  margin-left: 8px;
+  color: var(--page-dim);
+  font-family: MMField, monospace;
+  font-size: 12px;
+}
+
+.state-card dl {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.state-card dt {
+  color: var(--page-dim);
+}
+
+.state-card dd {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------ 2 · 构件拆解 */
+
+.parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.part {
+  border: 1px solid var(--page-line);
+  background: var(--page-panel);
+}
+
+.zoom {
+  position: relative;
+  height: 280px;
+  overflow: hidden;
+  background: linear-gradient(#0a0f1c 0 46%, #0c1a10 46% 100%);
+}
+
+.zoom > .lk {
+  position: absolute;
+  transform: scale(var(--zoom, 4));
+  transform-origin: 0 0;
+}
+
+.zoom--found > .lk {
+  left: 40px;
+  top: 90px;
+}
+
+.zoom--next > .lk {
+  left: 40px;
+  top: 70px;
+}
+
+.zoom--pair > .lk {
+  left: 40px;
+  top: 40px;
+}
+
+.zoom--callout {
+  --zoom: 3;
+}
+
+.zoom--callout > .lk {
+  left: 30px;
+  top: 110px;
+}
+
+.part figcaption {
+  padding: 8px 14px;
+  border-top: 1px solid var(--page-line);
+}
+
+/* ------------------------------------------------------------ 3 · 背景对比 */
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.swatch {
+  border: 1px solid var(--page-line);
+}
+
+.swatch > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  height: 190px;
+  padding: 40px 20px 0 20px;
+}
+
+.swatch figcaption {
+  padding: 8px 14px;
+  border-top: 1px solid var(--page-line);
+  background: var(--page-panel);
+}
+
+.swatch--night > div {
+  background: linear-gradient(#0a0f1c 0 46%, #0c1a10 46% 100%);
+}
+
+.swatch--grass > div {
+  background: #3f7a2e;
+}
+
+.swatch--snow > div {
+  background: #e3e9f0;
+}
+
+.swatch--sand > div {
+  background: #c9a76c;
+}
+
+/* ------------------------------------------------------------ 4 · 规格表 */
+
+.tokens {
+  width: 100%;
+  max-width: 860px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.tokens th,
+.tokens td {
+  padding: 6px 12px;
+  border: 1px solid var(--page-line);
+  text-align: left;
+  font-weight: 400;
+}
+
+.tokens th {
+  color: var(--page-dim);
+  background: var(--page-panel);
+}
+
+.tokens td code {
+  font-family: MMField, monospace;
+  color: var(--page-accent);
+}
+
+/* ------------------------------------------------------------ 同屏总览 */
+
+.scene {
+  position: relative;
+  width: 1445px;
+  height: 910px;
+  background: #05070a url("../assets/scene.png") no-repeat left top;
+}
+
+.scene .lk {
+  position: absolute;
+  margin: calc(var(--lk-size) / -2) 0 0 calc(var(--lk-size) / -2);
+}
+
+.scene-note {
+  margin: 12px 0 0;
+  max-width: 1445px;
+  color: var(--page-dim);
+  font-size: 13px;
+}

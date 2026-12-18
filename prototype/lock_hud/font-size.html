@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>锁定标记原型 · 字号对比</title>
+  <link rel="stylesheet" href="css/lock-hud.css">
+  <link rel="stylesheet" href="css/page.css">
+  <style>
+    body { background: #0b120d; padding: 16px 24px; }
+    .row { display: flex; align-items: center; gap: 48px; height: 56px; }
+    .row > b { width: 40px; color: #869c84; font-weight: 400; font-size: 13px; }
+    .s5 .lk { --lk-small-size: 5px; --lk-small-line: 7px; }
+    .s6 .lk { --lk-small-size: 6px; --lk-small-line: 8px; }
+    .s7 .lk { --lk-small-size: 7px; --lk-small-line: 9px; }
+    .s8 .lk { --lk-small-size: 8px; --lk-small-line: 10px; }
+    .s9 .lk { --lk-small-size: 9px; --lk-small-line: 11px; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="row s5"><b>5px</b>
+      <div class="lk lk--found"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found"><i class="lk-v lk-v--down"></i><span class="lk-found-name">苦力怕</span></div>
+      <div class="lk lk--next"><i class="lk-v lk-v--down"></i><i class="lk-v lk-v--up"></i><div class="lk-next-text"><span class="lk-next-tag">NEXT</span><span class="lk-next-name">苦力怕</span></div></div>
+    </div>
+    <div class="row s6"><b>6px</b>
+      <div class="lk lk--found"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found"><i class="lk-v lk-v--down"></i><span class="lk-found-name">苦力怕</span></div>
+      <div class="lk lk--next"><i class="lk-v lk-v--down"></i><i class="lk-v lk-v--up"></i><div class="lk-next-text"><span class="lk-next-tag">NEXT</span><span class="lk-next-name">苦力怕</span></div></div>
+    </div>
+    <div class="row s7"><b>7px</b>
+      <div class="lk lk--found"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found"><i class="lk-v lk-v--down"></i><span class="lk-found-name">苦力怕</span></div>
+      <div class="lk lk--next"><i class="lk-v lk-v--down"></i><i class="lk-v lk-v--up"></i><div class="lk-next-text"><span class="lk-next-tag">NEXT</span><span class="lk-next-name">苦力怕</span></div></div>
+    </div>
+    <div class="row s8"><b>8px</b>
+      <div class="lk lk--found"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found"><i class="lk-v lk-v--down"></i><span class="lk-found-name">苦力怕</span></div>
+      <div class="lk lk--next"><i class="lk-v lk-v--down"></i><i class="lk-v lk-v--up"></i><div class="lk-next-text"><span class="lk-next-tag">NEXT</span><span class="lk-next-name">苦力怕</span></div></div>
+    </div>
+    <div class="row s9"><b>9px</b>
+      <div class="lk lk--found"><i class="lk-v lk-v--down"></i><span class="lk-found-name">蜘蛛</span></div>
+      <div class="lk lk--found"><i class="lk-v lk-v--down"></i><span class="lk-found-name">苦力怕</span></div>
+      <div class="lk lk--next"><i class="lk-v lk-v--down"></i><i class="lk-v lk-v--up"></i><div class="lk-next-text"><span class="lk-next-tag">NEXT</span><span class="lk-next-name">苦力怕</span></div></div>
+    </div>
+  </div>
+</body>
+</html>
