@@ -463,12 +463,12 @@
   },
   "plugin": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max_BlockbenchPlugin",
-    "revision": "505f531d7a176ccda0f4759537d94d01c1b7f150",
+    "revision": "ae9e74124831348794571e752e8b82e9a9d8f30b",
     "source_path": "dist/machine_max_bb_plugin.js",
     "artifact_kind": "rebuilt with scripts/build.js from the working tree at this revision",
-    "version": "0.11.2",
+    "version": "0.11.3",
     "path": "assets/plugins/machine_max_bb_plugin.js",
-    "bytes": 2769580,
-    "sha256": "5f8ab50a9dbfb18cab881b601265328dc3e0990856b55fa11e9d04edd1528352"
+    "bytes": 2771888,
+    "sha256": "fd8f128abdd40564b983959588facd28fb6f57447d9e2f49185debe02ec136ae"
   }
 }
