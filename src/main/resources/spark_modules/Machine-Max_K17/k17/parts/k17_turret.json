@@ -134,9 +134,6 @@
             "camera_discovery_targets": {
               "gunner_sight": [
                 "subsystem.machine_max.gunner_optics"
-              ],
-              "commander_sight": [
-                "subsystem.machine_max.commander_optics"
               ]
             },
             "first_hud_layout": "k17:k17_weapon_feed",

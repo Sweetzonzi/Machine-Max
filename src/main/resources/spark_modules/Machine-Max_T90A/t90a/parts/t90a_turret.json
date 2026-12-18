@@ -368,9 +368,6 @@
               "camera_discovery_targets": {
                 "gunner_sight": [
                   "subsystem.machine_max.gunner_sight"
-                ],
-                "commander_day_sight": [
-                  "subsystem.machine_max.commander_optics"
                 ]
               },
               "control_outputs": {
@@ -478,6 +475,11 @@
               "definition": "t90a:closed_commander_seat",
               "locator": "external_commander_seat",
               "control_group_preset": "t90a:t90a_observer",
+              "camera_discovery_targets": {
+                "commander_day_sight": [
+                  "global"
+                ]
+              },
               "dismount_locators": [
                 "turret_exit_left",
                 "turret_exit_right"

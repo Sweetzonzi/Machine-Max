@@ -340,6 +340,11 @@
               "definition": "machine_max:default_3rd_seat",
               "locator": "commander_seat",
               "control_group_preset": "m1a2_sep:m1a2_commander",
+              "camera_discovery_targets": {
+                "commander_citv": [
+                  "global"
+                ]
+              },
               "loader_discovery_inputs": [
                 "crew.reload.commander"
               ],
@@ -1055,11 +1060,6 @@
             "subsystem.m1a2_sep.citv_controller": {
               "type": "machine_max:weapon_controller",
               "definition": "m1a2_sep:citv_controller",
-              "camera_discovery_targets": {
-                "commander_citv": [
-                  "subsystem.m1a2_sep.citv_optics"
-                ]
-              },
               "control_outputs": {
                 "aim_drive_citv": [
                   "subsystem.m1a2_sep.citv_azimuth_driver"

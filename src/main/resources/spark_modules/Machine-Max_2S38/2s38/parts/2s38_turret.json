@@ -173,9 +173,6 @@
               "camera_discovery_targets": {
                 "gunner_sight": [
                   "subsystem.machine_max.gunner_optics"
-                ],
-                "commander_sight": [
-                  "subsystem.machine_max.commander_optics"
                 ]
               },
               "control_outputs": {
