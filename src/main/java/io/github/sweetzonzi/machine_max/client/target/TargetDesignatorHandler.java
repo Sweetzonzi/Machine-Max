@@ -186,8 +186,7 @@ public final class TargetDesignatorHandler {
             var camera = mc.gameRenderer.getMainCamera();
             Vec3 observationPosition = camera.getPosition();
             // 排序轴取渲染相机到本帧瞄准意图点的射线，与 HUD 圆环和武器目标同源；未就绪时回退光轴。
-            Vec3 aimPoint = CameraController.getRenderedSeatAimPointWorld();
-            if (aimPoint == null) aimPoint = CameraController.getExpectedAimPointWorld();
+            Vec3 aimPoint = CameraController.getRenderedAimIntentPointWorld();
             Vec3 observationDirection = aimPoint == null
                     ? SparkMathKt.toVec3(camera.getLookVector())
                     : aimPoint.subtract(observationPosition);

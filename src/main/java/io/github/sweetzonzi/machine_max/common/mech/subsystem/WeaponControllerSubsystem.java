@@ -1012,6 +1012,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * 物理线程分别驱动全部 control_outputs 已发现执行器。<br>
      * 稳定轴使用各自的枢轴与参考对世界点求角；无稳轴直接采用绝对目标，
      * 不从实际角继续累计，也不把某个炮管的执行角复制给其他机构。
+     * 目标模式下两轴均由锁定目标与操作者角偏移解算，不按稳定模式分轴。
      *
      * @param input 本步选中的完整目标，角度以弧度表示
      */

@@ -438,6 +438,7 @@
   "key.machine_max.general.select_ammo_type_2": "选择弹种 2",
   "key.machine_max.general.select_ammo_type_3": "选择弹种 3",
   "key.machine_max.general.select_ammo_type_4": "选择弹种 4",
+  "key.machine_max.general.target_follow": "跟踪锁定目标",
   "key.machine_max.general.target_lock": "锁定目标",
   "key.machine_max.general.toggle_engine": "发动机启停",
   "key.machine_max.general.toggle_light": "灯光开关",

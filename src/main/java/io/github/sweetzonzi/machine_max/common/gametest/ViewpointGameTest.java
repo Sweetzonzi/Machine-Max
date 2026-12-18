@@ -205,6 +205,17 @@ public final class ViewpointGameTest {
                 }
             }
         }).thenComposeAsync(ignored -> {
+            // 目标模式将累计角偏移叠加在每个炮塔的目标世界方向上。
+            controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
+                    new AimInputSignal(point, relative, AimTargetState.Mode.WORLD, false, 1, true));
+            return physics(controller, () -> {
+                subsystems.prePhysicsTick();
+                for (var driver : drivers) {
+                    Vector3f expected = driver.computeAimAngles(point).add(driver.computeAimAngles(relative));
+                    verifyServo(helper, driver, expected);
+                }
+            });
+        }, server).thenComposeAsync(ignored -> {
             // 接管来源排在同一列表的第二档，压过第一档只能靠越级量。
             controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
                     new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD, 1));

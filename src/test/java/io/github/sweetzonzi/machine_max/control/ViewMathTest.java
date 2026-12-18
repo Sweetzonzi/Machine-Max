@@ -152,13 +152,19 @@ class ViewMathTest {
             Vec3 aimPoint = AimPointResolver.resolveFixedDistance(
                     source.pose(), source.focusPoint(), anchor, bias);
             Vec3 focusPoint = AimPointResolver.resolveFocusFromAim(reference, aimPoint, anchor, bias);
-            Vec2 look = ViewMath.inherit(reference, anchor, focusPoint);
-            var switched = ViewMath.follow(reference, look, anchor, focusPoint.distanceTo(anchor));
+            var switched = new ThirdPersonViewpoint();
+            switched.enter(true, reference, anchor, focusPoint, bias);
+            var updated = switched.update(reference, anchor, Vec2.ZERO,
+                    AimAxisLimit.CONTINUOUS, AimAxisLimit.CONTINUOUS);
             Vec3 switchedAim = AimPointResolver.resolveFixedDistance(
-                    switched.pose(), switched.focusPoint(), anchor, bias);
+                    updated.pose(), updated.focusPoint(), anchor, bias);
 
             assertEquals(430, focusPoint.distanceTo(anchor), 1e-4);
             assertEquals(0, switchedAim.distanceTo(aimPoint), 1e-4);
+            if (bias != 0) {
+                assertTrue(updated.pose().forward().distanceTo(aimPoint.subtract(anchor).normalize()) > 1e-3,
+                        "相机焦点方向应保留与偏置瞄准方向的差异");
+            }
         }
     }
 

@@ -18,6 +18,8 @@ import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractViewpointSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.network.payload.ViewInputPayload;
@@ -37,6 +39,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 客户端主线程的视角路由、输入交付和显示效果。观察状态由第三人称或逐设备实例持有。
@@ -59,10 +62,17 @@ public final class CameraController {
     private static AimTargetState aimTarget;
     private static SightSubsystem fixedSight;
     private static WeaponControllerSubsystem fixedController;
+    /** 客户端锁定目标对应的手动角偏移；身份变化时清零。 */
+    private static TargetIdentity targetAimIdentity;
+    private static Vec2 targetAimOffset = Vec2.ZERO;
+    /** 虚拟座椅视点是否主动跟踪锁定目标；停止时保留目标角偏移。 */
+    private static boolean targetFollowing;
+    /** 进入目标跟踪前的座椅视角模式，停止跟随时恢复。 */
+    private static boolean targetFollowPreviousSeatFollowing;
     /** 逻辑观察结果与本帧显示位姿分开保存，显示抖动只写入后者的应用结果。 */
     private static ViewMath.Snapshot logicalView;
     private static AimPose renderPose;
-    /** 本帧从未偏置焦点解析出的武器目标，与回正中的显示朝向分别缓存。 */
+    /** 本帧从相机焦点解析出的武器目标，与回正中的显示朝向分别缓存。 */
     private static Vec3 renderedSeatAimPoint;
     /** 发往 WC、供 HUD 投影的有限世界目标点。 */
     private static Vec3 expectedPoint;
@@ -130,6 +140,37 @@ public final class CameraController {
         return renderedSeatAimPoint != null ? renderedSeatAimPoint : expectedPoint;
     }
 
+    /**
+     * HUD 读取本帧的瞄准意图点。
+     * <p>
+     * 存在有效锁定目标时，无论镜头是否跟随，都以目标位置叠加当前角偏移解算武器瞄准点，
+     * 并按目标、挂点和座椅锚点的同一插值时刻合成；否则读取当前视点自己的观察目标。
+     *
+     * @return 本帧瞄准意图点的世界坐标，单位为米；未乘坐、尚无有效瞄准点或未进入控制来源时为 {@code null}
+     */
+    @Nullable
+    public static Vec3 getRenderedAimIntentPointWorld() {
+        if (controllingSeat == null || expectedPoint == null) return null;
+        float partialTick = CLIENT.gameRenderer.getMainCamera().getPartialTickTime();
+        Target target = activeTargetLock();
+        if (target != null) {
+            return sampledTargetAimPoint(target, partialTick);
+        }
+        if (activeCamera instanceof CameraSubsystem camera) {
+            return camera.sampleViewTarget(partialTick);
+        }
+        return activeCamera == null ? getRenderedSeatAimPointWorld() : expectedPoint;
+    }
+
+    /**
+     * 当前是否存在有效锁定目标；锁定目标决定武器瞄准点，镜头是否跟随由 {@link #targetFollowing} 单独控制。
+     *
+     * @return 存在可锁定的当前目标时为 {@code true}
+     */
+    public static boolean isTargetModeActive() {
+        return activeTargetLock() != null;
+    }
+
     /** HUD 读取无稳轴累计偏差所对应的机构正解点；采样未就绪时不绘制目标圈。 */
     @Nullable
     public static Vec3 getRelativeAimPointWorld() {
@@ -184,6 +225,10 @@ public final class CameraController {
             aimDirection = CLIENT.player.getLookAngle();
             return;
         }
+        boolean hasLockedTarget = refreshLockedTarget();
+        if (targetFollowing && !hasLockedTarget) {
+            stopTargetFollow();
+        }
         // 候选之外的视点（所属控制器离开活动集合、宿主子零件被移除）退回座椅观察，让失效设备退出输入来源。
         if (activeCamera != null && !seat.hasViewCandidate(activeCamera)) {
             exitCameraMode();
@@ -197,27 +242,51 @@ public final class CameraController {
         enforcePerspective(seat);
         if (activeCamera == null) {
             boolean following = CLIENT.options.getCameraType().isFirstPerson() || ControlPreference.shouldFollowPose(seat);
-            if (following != seatFollowing || seatFirstPerson != CLIENT.options.getCameraType().isFirstPerson()) {
+            if (!targetFollowing && (following != seatFollowing || seatFirstPerson != CLIENT.options.getCameraType().isFirstPerson())) {
                 enterSeat(currentAimTargetPoint());
             }
-            updateSeat(Vec2.ZERO);
+            if (targetFollowing) updateTargetFollowSeatView();
+            else updateSeat(Vec2.ZERO);
             advanceDisplayFollow();
         } else if (activeCamera instanceof CameraSubsystem) {
+            if (targetFollowing) updateTargetFollowDeviceView((CameraSubsystem) activeCamera);
             publishDevice();
         } else {
             updateFixed();
+        }
+        // 锁定目标决定武器瞄准点；跟踪开关只影响镜头，不改变 expectedPoint 的目标来源。
+        Target lockedTarget = activeTargetLock();
+        if (lockedTarget != null) {
+            expectedPoint = sampledTargetAimPoint(lockedTarget, 1);
         }
         send();
         publishNativeSeatFacing();
     }
 
-    /** 客户端主线程逐采样累计俯仰／偏航输入；每 tick 发送完整目标值。 */
+    /**
+     * 客户端主线程逐采样累计俯仰／偏航输入；每 tick 发送完整目标值。
+     * <p>
+     * 存在有效锁定目标时，鼠标只修正相对目标的角偏移，镜头是否跟随由跟踪开关单独控制；
+     * 没有锁定目标时按当前视点正常转向。
+     *
+     * @param right 鼠标向右的原始输入量
+     * @param down 鼠标向下的原始输入量
+     */
     public static void turnCamera(double right, double down) {
         if (controllingSeat == null) {
             return;
         }
         // 上游已处理原版灵敏度与反转设置；按当前显示倍率补偿鼠标角增量。
         Vec2 delta = AimMath.mouse(right, down, activeCamera != null || canZoomSeat() ? currentZoom : 1);
+        if (refreshLockedTarget()) {
+            // 锁定目标后武器自动对准目标，鼠标增量累计为相对目标的角偏移，随后每 tick 同步完整值。
+            float limit = (float) AimMath.MAX_INPUT_LEAD_RAD;
+            targetAimOffset = new Vec2(
+                    Mth.clamp(targetAimOffset.x + delta.x, -limit, limit),
+                    Mth.clamp(targetAimOffset.y + delta.y, -limit, limit));
+            // 锁定期间鼠标不直接改写普通观察目标；镜头跟随开关只决定相机是否追向锁定目标。
+            return;
+        }
         if (activeCamera instanceof SightSubsystem) {
             // 光学参考解释稳定轴输入；主 WC 的物理采样提供无稳轴实际角和正解几何。
             updateFixed();
@@ -260,6 +329,126 @@ public final class CameraController {
         return controllingSeat != null;
     }
 
+    /**
+     * 主线程按键切换当前视点的目标跟踪；停止时保留已累计的目标角偏移。
+     * 跟踪只改变镜头是否追向锁定目标，武器在锁定期间始终按目标位置叠加当前偏移解算。
+     */
+    public static void toggleTargetFollow() {
+        if (controllingSeat == null || CLIENT.screen != null || !refreshLockedTarget()) {
+            return;
+        }
+        if (targetFollowing) {
+            stopTargetFollow();
+            return;
+        }
+        targetFollowPreviousSeatFollowing = seatFollowing;
+        targetFollowing = true;
+        if (activeCamera == null) {
+            AimPose mount = seatMount(1);
+            Vec3 anchor = seatAimAnchor(mount, 1);
+            SEAT_VIEW.setFollowing(true, mount.rotation(), anchor);
+            seatFollowing = true;
+            updateTargetFollowSeatView();
+            displayFollowRotation.reset(desiredThirdPersonRotation(), System.nanoTime());
+        }
+    }
+
+    /** 主线程结束相机跟踪并恢复进入跟踪前的座椅视角模式，角偏移继续用于武器目标。 */
+    private static void stopTargetFollow() {
+        if (!targetFollowing) return;
+        targetFollowing = false;
+        if (activeCamera instanceof CameraSubsystem camera) {
+            camera.clearTargetTracking();
+        } else if (controllingSeat != null && activeCamera == null) {
+            AimPose mount = seatMount(1);
+            Vec3 anchor = seatAimAnchor(mount, 1);
+            SEAT_VIEW.setFollowing(targetFollowPreviousSeatFollowing, mount.rotation(), anchor);
+            seatFollowing = targetFollowPreviousSeatFollowing;
+            updateSeat(Vec2.ZERO);
+            displayFollowRotation.reset(desiredThirdPersonRotation(), System.nanoTime());
+        }
+    }
+
+    /**
+     * 生成锁定目标与累计角偏移对应的世界瞄准点。
+     *
+     * @param target 当前有效锁定目标
+     * @param mount 座椅挂点位姿，偏航／俯仰偏移沿其参考旋转解释
+     * @param anchor 逻辑瞄准锚点的世界坐标，单位为米
+     * @param partialTick 逻辑刻内的插值比例，渲染帧与目标模型共用同一位置时间轴
+     * @return 叠加角偏移后的世界瞄准点，距锚点至少 1 米
+     */
+    private static Vec3 targetAimPointWithOffset(Target target, AimPose mount, Vec3 anchor, float partialTick) {
+        Vec3 targetPoint = target.point(partialTick);
+        double distance = Math.max(anchor.distanceTo(targetPoint), 1);
+        Vec2 targetAngles = ViewMath.inherit(mount.rotation(), anchor, targetPoint).add(targetAimOffset);
+        return ViewMath.follow(mount.rotation(), targetAngles, anchor, distance).focusPoint();
+    }
+
+    /** 取当前可用的锁定目标；无座位、未锁定或目标已不可锁时为 {@code null}。 */
+    @Nullable
+    private static Target activeTargetLock() {
+        if (controllingSeat == null) return null;
+        Target target = controllingSeat.getTargetLock();
+        return target != null && target.isLockable() ? target : null;
+    }
+
+    /** 按给定刻内插值比例合成锁定目标与座椅锚点对应的世界瞄准点。 */
+    private static Vec3 sampledTargetAimPoint(Target target, float partialTick) {
+        AimPose mount = seatMount(partialTick);
+        Vec3 anchor = seatAimAnchor(mount, partialTick);
+        return targetAimPointWithOffset(target, mount, anchor, partialTick);
+    }
+
+    /** 从逻辑观察快照解析第三人称武器目标，统一应用座椅俯仰偏置。 */
+    private static Vec3 seatWeaponPoint(ViewMath.Snapshot view, Vec3 anchor) {
+        return AimPointResolver.resolveFixedDistance(
+                view.pose(), view.focusPoint(), anchor, seatPitchBias());
+    }
+
+    /** 按既有相机转速限制追踪锁定目标与累计角偏移对应的世界瞄准点。 */
+    private static void updateTargetFollowDeviceView(CameraSubsystem camera) {
+        Target target = activeTargetLock();
+        if (target == null) return;
+        AimPose mount = seatMount(1);
+        Vec3 anchor = seatAimAnchor(mount, 1);
+        camera.setViewTarget(targetAimPointWithOffset(target, mount, anchor, 1));
+    }
+
+    /** 让应用座椅俯仰偏置后的实际瞄准点落在目标上，并据此设置虚拟座椅相机焦点。 */
+    private static void updateTargetFollowSeatView() {
+        if (controllingSeat == null || activeCamera != null) return;
+        Target target = activeTargetLock();
+        if (target == null) return;
+        AimPose mount = seatMount(1);
+        Quaternion reference = mount.rotation();
+        Vec3 anchor = seatAimAnchor(mount, 1);
+        Vec3 aimPoint = targetAimPointWithOffset(target, mount, anchor, 1);
+        Vec3 focus = AimPointResolver.resolveFocusFromAim(reference, aimPoint, anchor, seatPitchBias());
+        SEAT_VIEW.setFollowTarget(reference, anchor, focus);
+        logicalView = SEAT_VIEW.update(reference, anchor, Vec2.ZERO, seatYawLimit(), seatPitchLimit());
+        expectedPoint = seatWeaponPoint(logicalView, anchor);
+        aimDirection = logicalView.pose().forward();
+    }
+
+    /** 按渲染帧的插值目标计算跟踪视角，武器瞄准状态仍由逻辑 tick 推进。 */
+    private static Quaternionf targetFollowDisplayRotation(Quaternion reference, Vec3 anchor, Vec3 pivot,
+                                                            float partialTick) {
+        Target target = activeTargetLock();
+        if (target == null) {
+            return SEAT_VIEW.displayRotation(reference, anchor, pivot);
+        }
+        AimPose mount = seatMount(partialTick);
+        Vec3 aimPoint = targetAimPointWithOffset(target, mount, anchor, partialTick);
+        Vec3 focus = AimPointResolver.resolveFocusFromAim(reference, aimPoint, anchor, seatPitchBias());
+        Vec2 look = ViewMath.inherit(reference, anchor, focus);
+        AimAxisLimit pitch = biasedSeatPitchLimit();
+        AimAxisLimit yaw = seatYawLimit();
+        look = new Vec2((float) pitch.apply(look.x), (float) yaw.apply(look.y));
+        return SeatCameraMath.following(SparkMathKt.toQuaternionf(reference).normalize(), look,
+                anchor, pivot, Math.max(focus.distanceTo(anchor), 1));
+    }
+
     /** 固定炮镜的稳定配置描述武器目标；第三人称与可转镜头统一发布世界点。 */
     private static AimTargetState.Mode mode() {
         return activeCamera instanceof SightSubsystem sight
@@ -269,13 +458,15 @@ public final class CameraController {
 
     /** 客户端主线程每 tick 上报完整目标；鼠标增量只在本地累计。 */
     private static void send() {
+        boolean targetMode = refreshLockedTarget();
         if (expectedPoint == null || (activeCamera == null && RawInputHandler.freeCam)
-                || (activeCamera instanceof SightSubsystem && aimTarget == null)) {
+                || (activeCamera instanceof SightSubsystem && aimTarget == null && !targetMode)) {
             return;
         }
         // 座椅和可转镜头始终按世界点联动武器；只有固定炮镜使用累计相对角。
         // 无稳目标从当前主 WC 的实际角初始化，之后只发送累计后的完整值。
-        Vec2 relativeAim = activeCamera instanceof SightSubsystem ? aimTarget.getRelativeAim() : Vec2.ZERO;
+        Vec2 relativeAim = targetMode ? targetAimOffset
+                : activeCamera instanceof SightSubsystem && aimTarget != null ? aimTarget.getRelativeAim() : Vec2.ZERO;
         int viewPart = activeCamera == null ? -1 : activeCamera.getSubPart().getId();
         int viewIndex = activeCamera == null ? -1 : activeCamera.getSubPart().subsystemIndex(activeCamera);
         String viewName = activeCamera == null ? "seat" : activeCamera.getName();
@@ -289,7 +480,27 @@ public final class CameraController {
                 viewPart, viewIndex, controllingSeat.getControlGroupSet().getActiveIndex(), aimPoint, relativeAim));
     }
 
-    /** 主线程维护固定炮镜的输入来源，并单独发布实际观察光轴。 */
+    /**
+     * 同步锁定目标身份：身份变化时清除旧目标的手动角偏移。
+     *
+     * @return 当前是否存在有效锁定目标，即武器是否处于目标模式
+     */
+    private static boolean refreshLockedTarget() {
+        Target target = activeTargetLock();
+        TargetIdentity next = target == null ? null : TargetIdentity.of(target);
+        if (!Objects.equals(targetAimIdentity, next)) {
+            targetAimIdentity = next;
+            targetAimOffset = Vec2.ZERO;
+        }
+        return next != null;
+    }
+
+    /**
+     * 主线程维护固定炮镜的输入来源，并单独发布实际观察光轴。
+     * <p>
+     * 锁定目标期间武器由目标位置与角偏移直接解算，画面仍跟随炮塔实际光轴；
+     * 未锁定时按固定炮镜自己的相对瞄准状态处理。
+     */
     private static void updateFixed() {
         SightSubsystem sight = (SightSubsystem) activeCamera;
         AimPose actual = sight.samplePose(1);
@@ -309,6 +520,15 @@ public final class CameraController {
             aimTarget = null;
             fixedSight = sight;
             fixedController = controller;
+        }
+        if (refreshLockedTarget()) {
+            Target target = activeTargetLock();
+            // 目标模式绕过固定炮镜自己的相对轴状态，解锁后以锁定期间的期望目标重新初始化。
+            aimTarget = null;
+            expectedPoint = sampledTargetAimPoint(target, 1);
+            logicalView = new ViewMath.Snapshot(actual, expectedPoint);
+            aimDirection = actual.forward();
+            return;
         }
         AimGeometrySnapshot geometry = sight.getAimGeometry();
         if (mode() != AimTargetState.Mode.WORLD && geometry == null) {
@@ -365,7 +585,7 @@ public final class CameraController {
         } else if (inheritedAimPoint == null && seatFirstPerson) {
             inheritedFocus = point(mount);
         }
-        // 第一人称零偏置，直接沿用目标；第三人称先撤销偏置，再由正常更新重新解析同一目标。
+        // 第三人称求出能让偏置后瞄准点仍落在继承目标上的相机焦点。
         SEAT_VIEW.enter(seatFollowing, reference,
                 anchor, inheritedFocus,
                 seatPitchBias(), !seatFirstPerson);
@@ -411,14 +631,9 @@ public final class CameraController {
         // 两套观察状态独立，只有普通观察可以更新待发送的武器世界点。
         ThirdPersonViewpoint view = wasFreeLook ? FREE_LOOK : SEAT_VIEW;
         // 此处限位只属于座椅观察范围，与武器的机械行程无关。
-        AimAxisLimit pitch = new AimAxisLimit(false, Math.toRadians(controllingSeat.attr.staticAttribute.views.minPitch()),
-                Math.toRadians(controllingSeat.attr.staticAttribute.views.maxPitch()));
-        float yaw = controllingSeat.attr.staticAttribute.views.yawLimit();
-        AimAxisLimit yawLimit = yaw >= 360 ? AimAxisLimit.CONTINUOUS : new AimAxisLimit(false, Math.toRadians(-yaw / 2), Math.toRadians(yaw / 2));
-        logicalView = view.update(reference, anchor, input, yawLimit, pitch);
+        logicalView = view.update(reference, anchor, input, seatYawLimit(), seatPitchLimit());
         if (!wasFreeLook) {
-            expectedPoint = AimPointResolver.resolveFixedDistance(
-                    logicalView.pose(), logicalView.focusPoint(), anchor, seatPitchBias());
+            expectedPoint = seatWeaponPoint(logicalView, anchor);
         }
         aimDirection = logicalView.pose().forward();
     }
@@ -426,6 +641,10 @@ public final class CameraController {
     /** 主线程取得切换用的目标点；可转摄像头取尚未追到的期望方向。 */
     @Nullable
     private static Vec3 currentAimTargetPoint() {
+        Target lockedTarget = activeTargetLock();
+        if (lockedTarget != null) {
+            return sampledTargetAimPoint(lockedTarget, 1);
+        }
         if (activeCamera instanceof CameraSubsystem camera) {
             Vec3 target = camera.sampleViewTarget(1);
             if (target != null) {
@@ -441,7 +660,7 @@ public final class CameraController {
 
     /** 主线程推进实际相机朝向追赶；不改写逻辑焦点或武器目标。 */
     private static void advanceDisplayFollow() {
-        if (seatFirstPerson || wasFreeLook || SEAT_VIEW.isReturning() || logicalView == null) {
+        if (seatFirstPerson || wasFreeLook || targetFollowing || SEAT_VIEW.isReturning() || logicalView == null) {
             return;
         }
         displayFollowRotation.advance(desiredThirdPersonRotation(), System.nanoTime());
@@ -463,6 +682,26 @@ public final class CameraController {
     private static float seatPitchBias() {
         return seatFirstPerson ? 0 : (float) Math.toRadians(
                 controllingSeat.attr.staticAttribute.views.thirdPersonPitchBias());
+    }
+
+    /** 座椅观察的俯仰行程，配置单位为度，返回弧度。 */
+    private static AimAxisLimit seatPitchLimit() {
+        var views = controllingSeat.attr.staticAttribute.views;
+        return new AimAxisLimit(false, Math.toRadians(views.minPitch()), Math.toRadians(views.maxPitch()));
+    }
+
+    /** 座椅观察的偏航行程，{@code yaw_limit >= 360} 视为连续旋转。 */
+    private static AimAxisLimit seatYawLimit() {
+        float yaw = controllingSeat.attr.staticAttribute.views.yawLimit();
+        return yaw >= 360 ? AimAxisLimit.CONTINUOUS
+                : new AimAxisLimit(false, Math.toRadians(-yaw / 2), Math.toRadians(yaw / 2));
+    }
+
+    /** 第三人称相机观察俯仰行程：在武器有效俯仰限位上扣除座椅偏置。 */
+    private static AimAxisLimit biasedSeatPitchLimit() {
+        AimAxisLimit pitch = seatPitchLimit();
+        float bias = seatPitchBias();
+        return new AimAxisLimit(false, pitch.min() - bias, pitch.max() - bias);
     }
 
     private static Vec3 seatAimAnchor(AimPose mount, float partialTick) {
@@ -678,6 +917,10 @@ public final class CameraController {
         controllingSeat = null;
         activeCamera = null;
         aimTarget = null;
+        targetAimIdentity = null;
+        targetAimOffset = Vec2.ZERO;
+        targetFollowing = false;
+        targetFollowPreviousSeatFollowing = false;
         fixedSight = null;
         fixedController = null;
         logicalView = null;
@@ -738,7 +981,12 @@ public final class CameraController {
         if (controllingSeat != null && logicalView != null) {
             float partial = (float) event.getPartialTick();
             if (activeCamera != null) {
-                renderPose = activeCamera.samplePose(partial);
+                Target followed = targetFollowing ? activeTargetLock() : null;
+                if (activeCamera instanceof CameraSubsystem camera && followed != null) {
+                    renderPose = camera.samplePose(partial, sampledTargetAimPoint(followed, partial));
+                } else {
+                    renderPose = activeCamera.samplePose(partial);
+                }
                 renderedSeatAimPoint = null;
             } else {
                 AimPose mount = seatMount(partial);
@@ -747,7 +995,9 @@ public final class CameraController {
                 Vec3 aimAnchor = seatAimAnchor(mount, partial);
                 Vec3 trackAnchor = seatPivot(aimAnchor, reference);
                 Quaternionf displayed;
-                if (!firstPerson && !wasFreeLook && !view.isReturning()) {
+                if (targetFollowing && !wasFreeLook && !view.isReturning()) {
+                    displayed = targetFollowDisplayRotation(reference, aimAnchor, trackAnchor, partial);
+                } else if (!firstPerson && !wasFreeLook && !view.isReturning()) {
                     displayed = displayFollowRotation.sample(partial);
                 } else {
                     Quaternionf desired = view.displayRotation(reference, aimAnchor, wasFreeLook ? aimAnchor : trackAnchor);
@@ -765,10 +1015,13 @@ public final class CameraController {
                 }
                 if (wasFreeLook) {
                     renderedSeatAimPoint = expectedPoint;
+                } else if (targetFollowing) {
+                    Target target = activeTargetLock();
+                    renderedSeatAimPoint = target != null
+                            ? targetAimPointWithOffset(target, mount, aimAnchor, partial) : expectedPoint;
                 } else {
                     ViewMath.Snapshot focus = view.sample(reference, aimAnchor);
-                    renderedSeatAimPoint = AimPointResolver.resolveFixedDistance(
-                            focus.pose(), focus.focusPoint(), aimAnchor, seatPitchBias());
+                    renderedSeatAimPoint = seatWeaponPoint(focus, aimAnchor);
                 }
                 renderPose = new AimPose(cameraPosition, SparkMathKt.toBQuaternion(displayed));
                 // 抖动只影响最终画面；轨道与瞄准不追赶抖动，也不在欧拉角换支时改变抖动轴。

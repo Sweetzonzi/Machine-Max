@@ -10,7 +10,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * 从未偏置相机焦点解析武器目标；固定距离策略可独立替换为命中点解析。
+ * 在相机焦点与实际武器瞄准点之间转换；固定距离策略可独立替换为命中点解析。
  */
 public final class AimPointResolver {
     private AimPointResolver() {
@@ -30,8 +30,8 @@ public final class AimPointResolver {
     }
 
     /**
-     * 从武器目标反算未偏置焦点，作为切入第三人称座椅视点时的一次性坐标转换。
-     * 目标距离保持不变，偏置在座椅参考坐标中反向应用，实际相机旋转不参与改写。
+     * 求出对应武器目标的相机焦点，使后续应用俯仰偏置后的瞄准点落在目标上。
+     * 目标距离保持不变，偏置仍由 {@link #resolveFixedDistance} 正常应用，实际相机旋转不参与改写。
      */
     public static Vec3 resolveFocusFromAim(Quaternion reference, Vec3 aimPoint, Vec3 anchor, float pitchBias) {
         double distance = aimPoint.distanceTo(anchor);

@@ -30,7 +30,7 @@ import org.jetbrains.annotations.NotNull;
  * @param viewIndex 实体视点在子部件声明序中的位置；虚拟视点为 -1
  * @param controlGroup 发送时的活动控制组索引，用于拒绝切组后的过期输入
  * @param aimPoint 双精度世界目标点，单位为米
- * @param relativeAim 无稳轴的绝对相对角，弧度，x=俯仰、y=偏航
+ * @param relativeAim 普通瞄准时为无稳轴绝对相对角，目标锁定时为目标方向角偏移，弧度，x=俯仰、y=偏航
  */
 public record ViewInputPayload(int subPartId, int seatIndex,
                                int viewPartId, int viewIndex, int controlGroup,

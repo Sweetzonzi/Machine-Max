@@ -616,7 +616,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
      * 投递时机是每 tick 一次，另在扳机状态变化时补发——瞄准点每 tick 都要刷新，扳机只在边沿变化，
      * 两者因此合在同一条信号里而不是各走一条频道。
      *
-     * @param input      本次瞄准：世界点、相对角、模式与扳机位（相机侧填 {@code false}）
+     * @param input      本次瞄准：世界点、相对角或目标角偏移、模式、目标模式标记与扳机位（相机侧填 {@code false}）
      * @param sourcePart 视点所属子零件 ID，-1 表示座椅虚拟视点
      * @param sourceName 视点名，用于"这台设备还成立吗"的校验
      * @return 本座位此刻可工作并已投递为 true；失活或已摧毁时为 false，此时什么都不发

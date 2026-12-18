@@ -6,6 +6,7 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.attachment.CrewReloadAttachment;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimMath;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
@@ -32,9 +33,11 @@ import lombok.Getter;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
@@ -537,8 +540,13 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     protected AimInputSignal resolveAimInput(AimInputSignal input) {
         Target current = targetLock;
         if (current == null || !current.isLockable()) return input;
-        return new AimInputSignal(current.point(1), input.relativeAim, input.mode,
-                input.firing, input.priority);
+        // 网络载荷在此信任边界再次限幅；客户端累计鼠标偏移时已按同一上限裁剪。
+        float maxOffset = (float) AimMath.MAX_INPUT_LEAD_RAD;
+        Vec2 targetOffset = new Vec2(
+                Mth.clamp(input.relativeAim.x, -maxOffset, maxOffset),
+                Mth.clamp(input.relativeAim.y, -maxOffset, maxOffset));
+        return new AimInputSignal(current.point(1), targetOffset, input.mode,
+                input.firing, input.priority, true);
     }
 
     /** 服务端唯一写入口：同步乘员 id；客户端不接受本地写入。 */

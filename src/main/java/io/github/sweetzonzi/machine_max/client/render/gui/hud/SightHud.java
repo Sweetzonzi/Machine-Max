@@ -8,7 +8,6 @@ import io.github.sweetzonzi.machine_max.client.input.CameraController;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimMath;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractViewpointSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.CameraSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SightSubsystem;
@@ -79,18 +78,16 @@ public class SightHud implements LayeredDraw.Layer {
     private void renderTargetRing(GuiGraphics guiGraphics, @Nullable AbstractViewpointSubsystem camera,
                                   int screenW, int screenH) {
         Minecraft mc = Minecraft.getInstance();
-        // 圆环表示输入目标，画面表示实际光轴，二者之间可以存在转速或行程造成的偏移。
-        // 可转镜头的无稳轴目标随本帧挂点合成，避免混入 tick 末安装体位姿。
-        Vec3 target = camera instanceof CameraSubsystem device
-                ? device.sampleViewTarget(mc.gameRenderer.getMainCamera().getPartialTickTime())
-                : camera == null ? CameraController.getRenderedSeatAimPointWorld()
-                : CameraController.getExpectedAimPointWorld();
+        // 大圈表示本帧瞄准意图；锁定目标时始终显示目标位置叠加手动偏移后的插值点。
+        // 光轴仍由实际视点姿态给出，因此转速或行程限制可表现为圈与画面中心的偏差。
+        Vec3 target = CameraController.getRenderedAimIntentPointWorld();
         if (target == null) {
             return;
         }
         float[] offset = ScreenProjectionUtil.worldToScreenOffset(target, mc.gameRenderer.getMainCamera(),
                 CameraController.getCurrentFov(), screenW, screenH);
-        if (camera instanceof SightSubsystem sight
+        // 锁定目标时固定炮镜按目标位置统一解算两轴，不叠加未锁定状态的相对轴累计值。
+        if (!CameraController.isTargetModeActive() && camera instanceof SightSubsystem sight
                 && (!sight.sightAttr.staticAttribute.horizontalStabilized || !sight.sightAttr.staticAttribute.verticalStabilized)) {
             var settings = sight.sightAttr.staticAttribute;
             Vec3 relative = CameraController.getRelativeAimPointWorld();

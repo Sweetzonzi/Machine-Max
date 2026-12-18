@@ -13,6 +13,7 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 验证回正只影响显示，且跨帧率、角度跨周和输入变化时保持连续。 */
@@ -83,6 +84,31 @@ class ThirdPersonViewpointTest {
         assertEquals(initialLook.y + mouseDelta.y, view.relativeLook().y, 1e-5);
         assertEquals(0, ViewMath.follow(reference, initialLook.add(mouseDelta), origin).focusPoint()
                 .distanceTo(view.focusPoint()), 1e-9);
+    }
+
+    @Test
+    void targetFollowCanBeEnteredAndExitedWithoutLosingItsLastFocus() {
+        var view = new ThirdPersonViewpoint();
+        Vec3 origin = new Vec3(10, 5, -8);
+        Vec3 inherited = new Vec3(10, 5, -80);
+        Quaternion reference = Quaternion.IDENTITY;
+        view.enter(false, reference, origin, inherited, 0);
+        view.update(reference, origin, Vec2.ZERO, AimAxisLimit.CONTINUOUS, AimAxisLimit.CONTINUOUS);
+
+        view.setFollowing(true, reference, origin);
+        assertTrue(view.isFollowing());
+        Vec3 targetFocus = new Vec3(28, 12, -140);
+        view.setFollowTarget(reference, origin, targetFocus);
+        assertEquals(targetFocus, view.focusPoint());
+
+        var tracked = view.update(reference, origin, Vec2.ZERO,
+                AimAxisLimit.CONTINUOUS, AimAxisLimit.CONTINUOUS);
+        assertTrue(targetFocus.distanceTo(tracked.focusPoint()) < 1e-4);
+        view.setFollowing(false, reference, origin);
+        assertFalse(view.isFollowing());
+        var stopped = view.update(reference, origin, Vec2.ZERO,
+                AimAxisLimit.CONTINUOUS, AimAxisLimit.CONTINUOUS);
+        assertTrue(targetFocus.distanceTo(stopped.focusPoint()) < 1e-4);
     }
 
     @Test

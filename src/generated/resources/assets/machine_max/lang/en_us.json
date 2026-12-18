@@ -387,6 +387,7 @@
   "key.machine_max.general.select_ammo_type_2": "Select Ammo Type 2",
   "key.machine_max.general.select_ammo_type_3": "Select Ammo Type 3",
   "key.machine_max.general.select_ammo_type_4": "Select Ammo Type 4",
+  "key.machine_max.general.target_follow": "Track Locked Target",
   "key.machine_max.general.target_lock": "Lock Target",
   "key.machine_max.general.toggle_engine": "Toggle Engine",
   "key.machine_max.general.toggle_light": "Toggle Light",

@@ -37,6 +37,8 @@ public class CameraSubsystem extends AbstractViewpointSubsystem {
     /** 稳定轴保持的有限世界点；空表示尚未进入观察。 */
     @Nullable
     private Vec3 viewTarget;
+    /** 是否正在跟踪锁定目标；跟踪时覆盖自身稳定配置，两轴都直接对准目标世界点。 */
+    private boolean followingLockedTarget;
 
     /** 按配置频道读取的外部目标世界坐标 */
     private volatile Vec3 trackingTarget = null;
@@ -86,14 +88,26 @@ public class CameraSubsystem extends AbstractViewpointSubsystem {
      */
     public void enterView(@Nullable Vec3 inherited) {
         AimGeometrySnapshot geometry = viewGeometry(super.samplePose(1));
+        followingLockedTarget = false;
         viewTarget = inherited != null ? inherited : viewTarget != null ? viewTarget
                 : AimMath.buildAimPoint(geometry, viewAngles);
         targetViewAngles = AimMath.solveAim(geometry, viewTarget, viewAngles).angles();
         viewAngles = targetViewAngles;
     }
 
-    /** 只读求解本次挂点中的观察目标；稳定轴取世界点，无稳轴取保存的相对角。 */
+    /**
+     * 只读求解本次挂点中的观察目标。
+     * <p>
+     * 跟踪锁定目标时覆盖稳定配置，两轴都直接对准目标；否则稳定轴取世界点，无稳轴取保存的相对角。
+     */
     private Vec2 resolveViewTarget(AimGeometrySnapshot geometry) {
+        return followingLockedTarget && viewTarget != null
+                ? AimMath.solveAim(geometry, viewTarget, viewAngles).angles()
+                : resolveConfiguredViewTarget(geometry);
+    }
+
+    /** 按本机的稳定配置读取或求解观察目标，不修改保存的目标角。 */
+    private Vec2 resolveConfiguredViewTarget(AimGeometrySnapshot geometry) {
         var sa = attr.staticAttribute;
         return switch (AimTargetState.Mode.of(sa.horizontalStabilized, sa.verticalStabilized)) {
             case RELATIVE -> targetViewAngles;
@@ -134,6 +148,25 @@ public class CameraSubsystem extends AbstractViewpointSubsystem {
     }
 
     /**
+     * 主线程进入锁定目标跟踪并更新有限世界观察目标。
+     * <p>
+     * 跟踪期间两轴都按目标世界点解算，覆盖本机自身的稳定模式；目标移动仍受本机转速与行程限制。
+     *
+     * @param target 锁定目标在当 tick 末的世界瞄准点，单位为米；须为有限坐标
+     */
+    public void setViewTarget(Vec3 target) {
+        AimGeometrySnapshot geometry = viewGeometry(super.samplePose(1));
+        followingLockedTarget = true;
+        viewTarget = target;
+        targetViewAngles = AimMath.solveAim(geometry, target, viewAngles).angles();
+    }
+
+    /** 主线程退出锁定目标跟踪，保留最后一次目标作为普通观察目标，后续按本机稳定配置继续约束。 */
+    public void clearTargetTracking() {
+        followingLockedTarget = false;
+    }
+
+    /**
      * 客户端主线程提交观察区间终点，保存下一区间的限速起点。<br>
      * 当前已发布挂点是上一区间的终点；本次计算与 samplePose(1) 使用同一求解过程。
      * 世界目标保持不变，后续采样会使用本帧挂点重新施加约束，避免缓存局部角携带安装体运动。
@@ -150,7 +183,11 @@ public class CameraSubsystem extends AbstractViewpointSubsystem {
 
     /** 只读计算给定时刻的可达角，转速预算同时约束鼠标转向和安装体运动补偿。 */
     private Vec2 sampleAngles(AimGeometrySnapshot geometry, float seconds) {
-        Vec2 desired = resolveViewTarget(geometry);
+        return limitedAngles(geometry, resolveViewTarget(geometry), seconds);
+    }
+
+    /** 以本机转速预算把当前实际角推进到目标角，供 tick 更新与刻内只读采样共用。 */
+    private Vec2 limitedAngles(AimGeometrySnapshot geometry, Vec2 desired, float seconds) {
         return geometry.constrain(new Vec2(
                 approach(viewAngles.x, desired.x, attr.staticAttribute.pitchSpeed, seconds),
                 approach(viewAngles.y, desired.y, attr.staticAttribute.yawSpeed, seconds)));
@@ -188,12 +225,26 @@ public class CameraSubsystem extends AbstractViewpointSubsystem {
      */
     @Override
     public AimPose samplePose(float partialTick) {
+        return samplePose(partialTick, null);
+    }
+
+    /**
+     * 按目标自身的帧间插值位置采样可转摄像机，且不改写逻辑 tick 状态。
+     *
+     * @param partialTick 逻辑刻内的插值比例，用于挂点插值与转速预算
+     * @param interpolatedTarget 目标跟踪时该帧插值后的世界瞄准点；为 {@code null} 时按普通观察状态求解
+     * @return 受行程与转速约束的本帧观察位姿
+     */
+    public AimPose samplePose(float partialTick, @Nullable Vec3 interpolatedTarget) {
         AimPose mount = super.samplePose(partialTick);
         if (viewTarget == null) {
             return mount;
         }
         AimGeometrySnapshot geometry = viewGeometry(mount);
-        Vec2 angle = sampleAngles(geometry, viewStepSeconds * Math.clamp(partialTick, 0, 1));
+        Vec2 desired = interpolatedTarget != null
+                ? AimMath.solveAim(geometry, interpolatedTarget, viewAngles).angles()
+                : resolveViewTarget(geometry);
+        Vec2 angle = limitedAngles(geometry, desired, viewStepSeconds * Math.clamp(partialTick, 0, 1));
         AimPose actual = geometry.forward(angle);
         if (attr.staticAttribute.horizontalStabilized && attr.staticAttribute.verticalStabilized) {
             Vec3 point = actual.position().add(actual.forward().scale(AimMath.AIM_DISTANCE_METERS));

@@ -509,6 +509,13 @@ public class RawInputHandler {
                         if (!drillConsumes(KeyBinding.generalCycleCameraKey)) CameraController.switchCamera(1);
                     });
 
+            KeyHooks.EVENT(KeyBinding.generalTargetFollowKey)
+                    .OnKeyDown(() -> {
+                        if (client.screen == null && !SeatSwitchClient.isChordArmed()) {
+                            CameraController.toggleTargetFollow();
+                        }
+                    });
+
             // 按当前控制组切换武器炮镜；地面模式与武器归属由 CameraController 按控制组判断
             KeyHooks.EVENT(KeyBinding.groundToggleWeaponSightKey)
                     .OnKeyDown(() -> {

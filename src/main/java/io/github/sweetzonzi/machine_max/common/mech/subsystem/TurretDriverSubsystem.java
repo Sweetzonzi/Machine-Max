@@ -334,10 +334,27 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
     }
 
     /**
-     * 物理线程用同一个世界点计算当前与下一步的几何角。差分只包含机构运动，
+     * 物理线程把一次瞄准决策换算为本机目标角与角速度前馈。
+     * <p>
+     * 目标模式下 {@code relativeAim} 是操作者相对锁定目标的角偏移：先解算目标 tick 末世界坐标的当前与下一步几何角，
+     * 再把稳定角偏移叠加到目标角上，前馈只跟随目标方向的变化。普通模式下差分只包含机构运动，
      * 适用于独立方向机、独立高低机和双轴一体，且无稳轴的相对角指令取零前馈。
+     *
+     * @param input 本次瞄准决策
+     * @param dt 预测与差分步长，单位为秒，须大于零
+     * @return 本机原生俯仰／偏航目标角及对应前馈角速度
      */
     RotationSignal computeAimCommand(AimInputSignal input, float dt) {
+        if (input.targetMode) {
+            // 目标分支先解算目标真值点，再叠加操作者累计的角偏移。
+            // 前馈只跟随目标方向的变化，偏移本身是稳定角度状态。
+            Vector3f offset = computeAimAngles(input.relativeAim);
+            Vector3f current = computeAimAngles(input.aimPoint);
+            Vector3f next = computeAimAngles(input.aimPoint, dt);
+            Vector3f angle = current.add(offset);
+            return new RotationSignal(angle, (next.x - current.x) / dt,
+                    (float) (Math.IEEEremainder(next.y - current.y, 2 * Math.PI) / dt));
+        }
         boolean stabilizePitch = hasPitch && input.mode.pitchStable;
         boolean stabilizeYaw = hasYaw && input.mode.yawStable;
         Vector3f angle = computeAimAngles(input.relativeAim);

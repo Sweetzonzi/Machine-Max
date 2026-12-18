@@ -14,7 +14,7 @@ import org.joml.Quaternionf;
 
 /**
  * 第三人称虚拟视点的客户端会话状态，由客户端主线程持有和推进。
- * 跟随模式保存相对乘坐参考的相机观察角，自由模式保存未偏置的世界焦点及近竖直时沿用的偏航；参考位姿由调用方提供。
+ * 跟随模式保存相对乘坐参考的相机观察角，自由模式保存相机焦点及近竖直时沿用的偏航；参考位姿由调用方提供。
  * 角度使用弧度，Vec2 的 x 为俯仰、y 为偏航。
  */
 public final class ThirdPersonViewpoint {
@@ -39,7 +39,7 @@ public final class ThirdPersonViewpoint {
     /** 回正时长（秒），与渲染帧率无关。 */
     private static final double RETURN_SECONDS = .2;
 
-    /** 客户端主线程切入视点时继承未偏置焦点，并换算当前乘坐参考中的相机观察角。 */
+    /** 客户端主线程切入视点时继承相机焦点，并换算当前乘坐参考中的相机观察角。 */
     public void enter(boolean follow, Quaternion reference, Vec3 origin, Vec3 inherited, float pitchBias) {
         enter(follow, reference, origin, inherited, pitchBias, true);
     }
@@ -63,6 +63,41 @@ public final class ThirdPersonViewpoint {
         } else {
             look = ViewMath.inherit(reference, origin, inherited);
         }
+    }
+
+    /**
+     * 在既有焦点处切换自由观察和挂点跟随，并保持切换瞬间的视线连续。
+     *
+     * @param follow 切换后的模式，{@code true} 为跟随乘坐参考，{@code false} 为自由观察
+     * @param reference 座椅当前的世界旋转，调用前视点须已由 {@link #enter} 或 {@link #update} 初始化
+     * @param origin 逻辑瞄准锚点的世界坐标，单位为米
+     */
+    public void setFollowing(boolean follow, Quaternion reference, Vec3 origin) {
+        if (following == follow) return;
+        following = follow;
+        Vec3 ray = focusPoint.subtract(origin);
+        if (follow) {
+            look = ViewMath.inherit(reference, origin, focusPoint);
+            double distance = ray.length();
+            if (distance > 1e-9) followDistance = distance;
+        } else if (SeatCameraMath.hasFreeYaw(ray)) {
+            freeYaw = SeatCameraMath.worldYaw(ray);
+        }
+    }
+
+    /**
+     * 进入跟随模式并把焦点设到给定世界点，使镜头直接对准锁定目标反算出的相机焦点。
+     *
+     * @param reference 座椅当前的世界旋转
+     * @param origin 逻辑瞄准锚点的世界坐标，单位为米
+     * @param focus 相机焦点的世界坐标，单位为米；与锚点重合时保持原跟随距离
+     */
+    public void setFollowTarget(Quaternion reference, Vec3 origin, Vec3 focus) {
+        following = true;
+        focusPoint = focus;
+        look = ViewMath.inherit(reference, origin, focus);
+        double distance = focus.distanceTo(origin);
+        if (distance > 1e-9) followDistance = distance;
     }
 
     /** 客户端主线程每次逻辑更新推进观察状态；零输入时也处理乘坐参考和观察位置变化。 */
@@ -103,7 +138,7 @@ public final class ThirdPersonViewpoint {
         focusPoint = ViewMath.follow(Quaternion.IDENTITY, new Vec2(pitch, (float) freeYaw), origin).focusPoint();
     }
 
-    /** 主线程／渲染线程只读采样，不改变保存的相对角或未偏置焦点。 */
+    /** 主线程／渲染线程只读采样，不改变保存的相对角或相机焦点。 */
     public ViewMath.Snapshot sample(Quaternion reference, Vec3 origin) {
         return following
                 ? ViewMath.follow(reference, look, origin, followDistance)
