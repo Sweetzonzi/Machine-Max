@@ -7,6 +7,11 @@
   "horizontal_stabilized": false,
   "base_zoom": 1.0,
   "max_zoom": 8.0,
+  "targeting": {
+    "search_range": 600.0,
+    "identify_range": 500.0,
+    "lock_range": 360.0
+  },
   "scope_hud_layout": "machine_max:scope_gunner",
   "discovery_inputs": [
     "gunner_sight"

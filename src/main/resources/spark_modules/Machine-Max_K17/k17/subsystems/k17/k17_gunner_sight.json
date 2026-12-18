@@ -6,6 +6,11 @@
   "horizontal_stabilized": true,
   "base_zoom": 1,
   "max_zoom": 8,
+  "targeting": {
+    "search_range": 620.0,
+    "identify_range": 540.0,
+    "lock_range": 440.0
+  },
   "scope_hud_layout": "machine_max:modern_optics",
   "min_pitch": -15,
   "max_pitch": 75,

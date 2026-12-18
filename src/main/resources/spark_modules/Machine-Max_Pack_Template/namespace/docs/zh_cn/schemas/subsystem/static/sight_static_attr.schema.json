@@ -74,6 +74,38 @@
       "default": true,
       "description": "Whether to allow this sight to appear in the F5 camera cycle."
     },
+    "targeting": {
+      "type": "object",
+      "description": "可选的目标获取能力。整块缺省表示纯观察炮镜：不发现、不识别、不锁定，只提供观察与缩放。块存在时以 search_range 为必填基准，identify_range 与 lock_range 缺省分别表示永不识别、不能锁定；三条距离均在基准目标、白天、各自标定倍率下取值，实际距离再按目标视觉尺寸、当前倍率与照明缩放。本块不声明观察视场，视场仍由现有 REFERENCE_FOV、base_zoom、max_zoom 与当前倍率决定。",
+      "properties": {
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "必填。发现距离基准值，单位格，必须是有限正数。发现不随倍率增长，受目标视觉尺寸与照明修正。"
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "可选。识别距离基准值，单位格，必须是有限正数且不得大于 search_range；缺省表示该设备没有识别能力，目标永远只显示为未知接触。达到识别后按客户端接触记忆保持，不每 tick 因距离或亮度重算。"
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "可选。锁定获取距离基准值，单位格，必须是有限正数且不得大于 search_range；缺省表示不能锁定。识别与锁定互不依赖，彼此没有大小顺序。锁定后的保持距离在获取时按目标尺寸冻结，不再乘倍率或亮度。"
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "可选。低光补偿比例，无量纲，范围 [0, 1]，缺省 0 表示无夜视补偿，1 表示完全抵消可见光暗度惩罚；只撤销照明损失，不越过尺寸与倍率决定的范围。"
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -130,6 +162,11 @@
       "discovery_inputs": [
         "gunner_optics"
       ],
+      "targeting": {
+        "search_range": 600.0,
+        "identify_range": 520.0,
+        "lock_range": 400.0
+      },
       "scope_hud_layout": "machine_max:scope_gunner"
     }
   ]

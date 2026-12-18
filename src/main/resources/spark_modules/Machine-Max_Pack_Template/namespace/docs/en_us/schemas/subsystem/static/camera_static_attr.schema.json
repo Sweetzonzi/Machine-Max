@@ -99,6 +99,38 @@
       "default": true,
       "description": "Whether to allow this camera to appear in the F5 camera cycle."
     },
+    "targeting": {
+      "type": "object",
+      "description": "Optional target-acquisition capabilities. Omitting the whole block makes this a pure observation camera that searches, identifies and locks nothing and only provides viewing and zoom. When present, search_range is required; an omitted identify_range or lock_range means that capability is unavailable. All three distances are rated for a reference target in daylight at each capability's calibrated zoom; effective distances then scale by target visual extent, current zoom and illumination. This block never declares a field of view: view geometry still comes from REFERENCE_FOV, base_zoom, max_zoom and current zoom.",
+      "properties": {
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Required. Baseline search distance in blocks; finite and greater than zero. Searching does not grow with zoom and is scaled by target visual extent and illumination."
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline identification distance in blocks; finite, greater than zero and no greater than search_range. Omission means the device cannot identify and always presents unknown contacts. Once reached, identification is retained as client contact memory rather than reevaluated every tick for distance or darkness."
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline lock-acquisition distance in blocks; finite, greater than zero and no greater than search_range. Omission means the device cannot lock. Identification and locking are independent with no ordering between their ranges. After acquisition, the hold range freezes the target-size factor and no longer multiplies by zoom or brightness."
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Optional. Low-light compensation in the dimensionless range [0, 1], default 0 (none). A value of 1 fully cancels visible-light darkness; it never exceeds the limits set by target size and zoom."
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -167,6 +199,12 @@
       "discovery_inputs": [
         "gunner_optics"
       ],
+      "targeting": {
+        "search_range": 800.0,
+        "identify_range": 640.0,
+        "lock_range": 480.0,
+        "night_vision": 0.0
+      },
       "scope_hud_layout": "machine_max:scope_gunner"
     }
   ]

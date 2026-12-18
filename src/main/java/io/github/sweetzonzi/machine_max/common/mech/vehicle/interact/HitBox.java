@@ -4,18 +4,23 @@ import cn.solarmoon.spark_core.molang.MolangContextRegistry;
 import cn.solarmoon.spark_core.molang.runtime.MolangExpression;
 import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
 import cn.solarmoon.spark_core.util.SparkMathKt;
+import com.jme3.bounding.BoundingBox;
+import com.jme3.bullet.collision.shapes.infos.ChildCollisionShape;
+import com.jme3.math.Quaternion;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IModularSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubModule;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetAcquisition;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetType;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetTypes;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HitBoxAttr;
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
+import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvent;
@@ -55,6 +60,18 @@ public class HitBox implements Target {
      * <b>只读：</b>本向量是本实例自己的副本，调用方不得修改。
      */
     private final Vector3f localCenter;
+    /**
+     * 本命中框全部物理子形状在宿主刚体局部轴上的包围尺寸，单位为格。
+     * <p>构造期由所属子零件已换基到质心坐标系的碰撞形状量取一次；形状与变体倍率
+     * 在生命周期内不变，世界朝向则在读取投影时取宿主当前呈现位姿。退化时三项为 {@code 0}，
+     * 由公共求值器退回基准尺寸。</p>
+     */
+    @Getter(AccessLevel.NONE)
+    private final double localSizeX;
+    @Getter(AccessLevel.NONE)
+    private final double localSizeY;
+    @Getter(AccessLevel.NONE)
+    private final double localSizeZ;
 
     /**
      * 创建命中箱并绑定到其引用的子系统。
@@ -84,6 +101,10 @@ public class HitBox implements Target {
             }
         }
         this.localCenter = localCenter == null ? new Vector3f() : localCenter.clone();
+        Vector3f localSize = measureLocalSize(subPart, hitBoxKey);
+        this.localSizeX = localSize.x;
+        this.localSizeY = localSize.y;
+        this.localSizeZ = localSize.z;
         alwaysActive = attr.condition.isEmpty() || attr.condition.equalsIgnoreCase("true");
         this.hitBoxCondition = alwaysActive ? null : MolangContextRegistry.compile(attr.condition, subPart.part.getSparkMolangContext());
     }
@@ -142,6 +163,64 @@ public class HitBox implements Target {
         org.joml.Vector3f world = subPart.getWorldPositionMatrix(partialTick)
                 .transformPosition(SparkMathKt.toVector3f(localCenter), new org.joml.Vector3f());
         return new Vec3(world.x, world.y, world.z);
+    }
+
+    /**
+     * 按宿主当前位姿投影本命中框的有向包围盒。
+     *
+     * <p>局部尺寸来自本命中框实际碰撞子形状的并集包络；读取的是宿主主线程呈现位姿，
+     * 不读取客户端渲染剔除盒。宿主旋转整体改变时，固定的相对观察方向得到同一尺寸。</p>
+     *
+     * @param toViewer 从目标指向观察视点的世界方向，允许未归一化
+     * @return 投影轮廓面积的平方根，单位为格；无有效几何或方向时为基准长度
+     */
+    @Override
+    public double visualExtent(Vec3 toViewer) {
+        return TargetAcquisition.orientedBoxExtent(
+                localSizeX, localSizeY, localSizeZ, toViewer, subPart.getPresentationRotation());
+    }
+
+    /**
+     * 量取属于本命中框的全部物理子形状在宿主刚体坐标系中的轴对齐包围尺寸。
+     *
+     * @param host       命中框所属宿主子零件
+     * @param hitBoxKey  命中框在宿主子零件内的键
+     * @return 三轴包围尺寸；未找到有效形状时为零向量
+     */
+    private static Vector3f measureLocalSize(SubPart host, String hitBoxKey) {
+        double minX = Double.POSITIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        double maxZ = Double.NEGATIVE_INFINITY;
+        Vector3f offset = new Vector3f();
+        Vector3f min = new Vector3f();
+        Vector3f max = new Vector3f();
+        Quaternion rotation = new Quaternion();
+        for (ChildCollisionShape child : host.collisionShape.listChildren()) {
+            if (!hitBoxKey.equals(host.attr.hitBoxNames.get(child.getShape().nativeId()))) continue;
+            BoundingBox local = new BoundingBox();
+            child.copyOffset(offset);
+            child.copyRotation(rotation);
+            child.getShape().boundingBoxWithoutRecalculate(offset, rotation.toRotationMatrix(), local);
+            local.getMin(min);
+            local.getMax(max);
+            minX = Math.min(minX, min.x);
+            minY = Math.min(minY, min.y);
+            minZ = Math.min(minZ, min.z);
+            maxX = Math.max(maxX, max.x);
+            maxY = Math.max(maxY, max.y);
+            maxZ = Math.max(maxZ, max.z);
+        }
+        if (!(maxX > minX) || !(maxY > minY) || !(maxZ > minZ)) return new Vector3f();
+        double sizeX = maxX - minX;
+        double sizeY = maxY - minY;
+        double sizeZ = maxZ - minZ;
+        if (!Double.isFinite(sizeX) || !Double.isFinite(sizeY) || !Double.isFinite(sizeZ)) {
+            return new Vector3f();
+        }
+        return new Vector3f((float) sizeX, (float) sizeY, (float) sizeZ);
     }
 
     /**

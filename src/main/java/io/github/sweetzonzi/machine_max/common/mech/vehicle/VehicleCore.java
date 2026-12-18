@@ -10,7 +10,11 @@ import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.google.common.graph.EndpointPair;
 import com.google.common.graph.MutableNetwork;
 import com.google.common.graph.NetworkBuilder;
+import com.jme3.bounding.BoundingBox;
+import com.jme3.bullet.collision.shapes.infos.ChildCollisionShape;
 import com.jme3.bullet.objects.PhysicsRigidBody;
+import com.jme3.math.Matrix3f;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.mojang.datafixers.util.Pair;
@@ -21,6 +25,7 @@ import io.github.sweetzonzi.machine_max.common.mech.physics_test.PhysicsTest;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalTopology;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetAcquisition;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetType;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetTypes;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
@@ -76,6 +81,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentMap;
@@ -2070,6 +2076,94 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     @Override
     public boolean isLockable() {
         return !isDestroyed() && !isRemoved;
+    }
+
+    /**
+     * 按全车碰撞几何投影到参考根子零件的局部轴，再计算有向包围盒的特征尺寸。
+     *
+     * <p>参考根取部件设计质量最大的普通部件的根子零件，质量相同时取部件 UUID 字符串序
+     * 最小者；选择不读取位姿，因此整车整体旋转时局部尺寸与观察方向分量保持同值。各子零件
+     * 当前朝向参与求包络，炮塔转动会改变整车轮廓。只读取主线程当前物理同步位姿与已构建的
+     * 物理碰撞形状，不读取客户端渲染剔除盒。</p>
+     *
+     * @param toViewer 从目标指向观察视点的世界方向，允许未归一化
+     * @return 投影轮廓面积的平方根，单位为格；无有效几何或方向时为基准长度
+     */
+    @Override
+    public double visualExtent(Vec3 toViewer) {
+        if (toViewer == null) return TargetAcquisition.baselineVisualExtent();
+        SubPart reference = findVisualReferenceSubPart();
+        if (reference == null) return TargetAcquisition.baselineVisualExtent();
+        Quaternionf referenceRotation = reference.getPresentationRotation();
+        Quaternion inverseReference = SparkMathKt.toBQuaternion(referenceRotation).inverse();
+        Vec3 referencePosition = reference.getPresentationPosition();
+        double minX = Double.POSITIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        double maxZ = Double.NEGATIVE_INFINITY;
+        boolean found = false;
+        for (RegularPart part : partMap.values()) {
+            for (SubPart subPart : part.subParts.values()) {
+                if (subPart.isRemoved || subPart.collisionShape == null) continue;
+                Quaternion relativeBody = inverseReference.mult(
+                        SparkMathKt.toBQuaternion(subPart.getPresentationRotation()));
+                Matrix3f relativeAxes = relativeBody.toRotationMatrix();
+                Vec3 subPartPosition = subPart.getPresentationPosition();
+                Vector3f relativePosition = relativeAxes.mult(new Vector3f(
+                        (float) (subPartPosition.x - referencePosition.x),
+                        (float) (subPartPosition.y - referencePosition.y),
+                        (float) (subPartPosition.z - referencePosition.z)), new Vector3f());
+                for (ChildCollisionShape child : subPart.collisionShape.listChildren()) {
+                    Vector3f relativeOffset = relativeAxes.mult(
+                            child.copyOffset(new Vector3f()), new Vector3f());
+                    relativeOffset.addLocal(relativePosition);
+                    Quaternion childRotation = child.copyRotation(new Quaternion());
+                    Quaternion relativeRotation = relativeBody.mult(childRotation);
+                    BoundingBox box = new BoundingBox();
+                    child.getShape().boundingBoxWithoutRecalculate(
+                            relativeOffset, relativeRotation.toRotationMatrix(), box);
+                    Vector3f min = box.getMin(new Vector3f());
+                    Vector3f max = box.getMax(new Vector3f());
+                    if (!finiteBounds(min) || !finiteBounds(max)) continue;
+                    minX = Math.min(minX, min.x);
+                    minY = Math.min(minY, min.y);
+                    minZ = Math.min(minZ, min.z);
+                    maxX = Math.max(maxX, max.x);
+                    maxY = Math.max(maxY, max.y);
+                    maxZ = Math.max(maxZ, max.z);
+                    found = true;
+                }
+            }
+        }
+        if (!found) return TargetAcquisition.baselineVisualExtent();
+        return TargetAcquisition.orientedBoxExtent(
+                maxX - minX, maxY - minY, maxZ - minZ, toViewer, referenceRotation);
+    }
+
+    /**
+     * 按既有设计质量顺序选取决定整车局部轴与体素朝向的参考根子零件。
+     *
+     * @return 可用的参考根子零件；没有已保留的根子零件时为 {@code null}
+     */
+    @Nullable
+    private SubPart findVisualReferenceSubPart() {
+        RegularPart selected = null;
+        for (RegularPart part : partMap.values()) {
+            SubPart root = part.rootSubPart;
+            if (root == null || root.isRemoved) continue;
+            if (selected == null || part.totalMass > selected.totalMass
+                    || (part.totalMass == selected.totalMass
+                    && part.uuid.toString().compareTo(selected.uuid.toString()) < 0)) {
+                selected = part;
+            }
+        }
+        return selected == null ? null : selected.rootSubPart;
+    }
+
+    private static boolean finiteBounds(Vector3f vector) {
+        return Float.isFinite(vector.x) && Float.isFinite(vector.y) && Float.isFinite(vector.z);
     }
 
     // ==================== 座位查找 API ====================

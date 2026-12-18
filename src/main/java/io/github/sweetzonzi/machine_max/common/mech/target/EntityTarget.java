@@ -8,6 +8,7 @@ import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.BlockAttachedEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Objects;
@@ -68,6 +69,23 @@ public interface EntityTarget extends Target {
         Vec3 center = entity.getBoundingBox().getCenter();
         Vec3 interpolatedPosition = entity.getPosition(partialTick.floatValue());
         return center.add(interpolatedPosition.subtract(entity.position()));
+    }
+
+    /**
+     * 按实体当前世界轴对齐包围盒投影特征尺寸。
+     *
+     * <p>原版实体没有 OBB，直接使用 {@link Entity#getBoundingBox()} 的三个边长与同一世界
+     * 观察方向套用盒投影公式。斜向观察方盒时相对真实轮廓最多高估约 19%；盒退化或方向无效时
+     * 退回基准长度，不读取客户端渲染包围盒。</p>
+     *
+     * @param toViewer 从目标指向观察视点的世界方向，允许未归一化
+     * @return 投影轮廓面积的平方根，单位为格；无有效几何或方向时为基准长度
+     */
+    @Override
+    default double visualExtent(Vec3 toViewer) {
+        AABB bounds = entity().getBoundingBox();
+        return TargetAcquisition.axisAlignedBoxExtent(
+                bounds.getXsize(), bounds.getYsize(), bounds.getZsize(), toViewer);
     }
 
     /**

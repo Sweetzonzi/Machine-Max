@@ -6,6 +6,10 @@
   "horizontal_stabilized": true,
   "base_zoom": 1,
   "max_zoom": 8,
+  "targeting": {
+    "search_range": 650.0,
+    "identify_range": 550.0
+  },
   "min_pitch": -10,
   "max_pitch": 20,
   "yaw_limit": 360,

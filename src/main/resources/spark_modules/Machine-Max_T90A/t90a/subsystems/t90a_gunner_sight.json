@@ -6,6 +6,12 @@
   "horizontal_stabilized": true,
   "base_zoom": 2.7,
   "max_zoom": 12,
+  "targeting": {
+    "search_range": 800.0,
+    "identify_range": 700.0,
+    "lock_range": 580.0,
+    "night_vision": 0.25
+  },
   "scope_hud_layout": "t90a:1g46",
   "discovery_inputs": [
     "gunner_sight"

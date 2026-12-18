@@ -6,6 +6,12 @@
   "horizontal_stabilized": true,
   "base_zoom": 1,
   "max_zoom": 4,
+  "targeting": {
+    "search_range": 550.0,
+    "identify_range": 430.0,
+    "lock_range": 320.0,
+    "night_vision": 0.35
+  },
   "scope_hud_layout": "m1a2_sep:m1a2_modern_orientation",
   "discovery_inputs": [
     "sight_rws"

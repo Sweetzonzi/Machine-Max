@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-19",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "913cfc6acc2d32d1e2eafa872b222622f7f035fa",
+    "revision": "a90e93c5a734db1ce328566c534ce68b58566faa",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -331,8 +331,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/camera_static_attr.schema.json",
-        "bytes": 4988,
-        "sha256": "3b99d9a31e2ac307a6a1868901264fd9798870a0e105969d577b7d861da35531"
+        "bytes": 7258,
+        "sha256": "effc1374cba379c86d98d3a348e6801231ea7f0de13643d4a9b661553b2520d6"
       },
       {
         "path": "references/schemas/subsystem/static/car_controller_static_attr.schema.json",
@@ -406,8 +406,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/sight_static_attr.schema.json",
-        "bytes": 4068,
-        "sha256": "242ceaf16f65f681a6719775e18f1b0157e250f89401b0b7233aab4ea797f49f"
+        "bytes": 6306,
+        "sha256": "2aee17514ccf6dcb29d4bc1fb58b833372e209b8863903c940c0bafdf495e7ab"
       },
       {
         "path": "references/schemas/subsystem/static/track_controller_static_attr.schema.json",
