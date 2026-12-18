@@ -6,6 +6,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.AmmoRef
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJobProgress
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJobResults
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJobSpec
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity
 import net.minecraft.network.codec.ByteBufCodecs
 import net.minecraft.network.syncher.EntityDataSerializer
 import net.minecraft.resources.ResourceLocation
@@ -101,6 +102,20 @@ object MMEntityDataSerializers {
     val RELOAD_JOB_RESULTS: EntityDataSerializer<ReloadJobResults> =
         EntityDataSerializer.forValueType(ReloadJobResults.STREAM_CODEC)
 
+    /**
+     * 可空目标身份（`Optional<TargetIdentity>`）。
+     *
+     * 空值表示座位当前没有锁定目标，用 [Optional.empty] 表达而不是在身份值里另设哨兵；
+     * 非空时先写同步目标类型注册表的变长编号，再由对应 `TargetType` 的身份编解码器写类型专属字段。
+     * 两端各按本地 Level 解析成目标对象，不把目标实体或可变传感器状态放进同步值。
+     *
+     * 座位把该访问器定义在乘员 id 之后，其后的装填候选访问器编号按定义顺序排列；
+     * 定义顺序变化必须同时提升 `sync` 协议版本，保证两端按同一份访问器表解码。
+     */
+    @JvmStatic
+    val OPTIONAL_TARGET_IDENTITY: EntityDataSerializer<Optional<TargetIdentity>> =
+        EntityDataSerializer.forValueType(ByteBufCodecs.optional(TargetIdentity.STREAM_CODEC))
+
     init {
         MachineMax.REGISTER.entityDataSerializer<AmmoRef> {
             id = "ammo_ref"
@@ -126,6 +141,9 @@ object MMEntityDataSerializers {
             id = "reload_job_results"
             factory = { RELOAD_JOB_RESULTS }
         }
+        MachineMax.REGISTER.entityDataSerializer<Optional<TargetIdentity>> {
+            id = "optional_target_identity"
+            factory = { OPTIONAL_TARGET_IDENTITY }
+        }
     }
 }
-

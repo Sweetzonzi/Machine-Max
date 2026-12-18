@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.target;
 
+import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.item.prop.TargetDesignatorItem;
@@ -9,8 +10,11 @@ import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
 import io.github.sweetzonzi.machine_max.common.mech.ray.SubPartRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetManager;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -26,14 +30,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 指示器的客户端状态：手上拿着目标指示器时的候选集、以及当前锁定。
+ * 客户端目标标注状态：手持指示器时查询其候选，乘坐载具时查询座位传感器候选。
  *
- * <p>锁定是客户端状态：一个 {@link Target} 字段，没有服务端副本，也不产生协议
- * （见设计文档 §4.4）。每 tick 轮询手持物，手上不再是指示器时释放；目标自己不可锁时同样释放，
- * 不缓存布尔值。</p>
+ * <p>步行时由目标指示器维护的锁定是客户端状态，不经过网络同步；乘坐载具时读取座位的服务端锁定。
+ * 步行状态每 tick 轮询手持物，手上不再是指示器时释放锁定；目标自己不可锁时同样释放，不缓存布尔值。</p>
  *
- * <p>候选集每 tick 重建一次，只在手持指示器时建立。它是派生值：经共通 {@link TargetManager} 从本端
- * Level 即时查询，不接收增删通知，因此不会与真相不一致。此指示器当前只展示载具与可锁碰撞箱。</p>
+ * <p>候选集每 tick 重建一次。乘坐载具时合并座位所有可用视点发现的目标，再按当前渲染相机方向排序；
+ * 步行时只在手持指示器时查询载具与可锁碰撞箱。</p>
  *
  * <p>遮挡判定只处理地形：{@link BlockRayHit#clip} 在射线到达目标点之前命中方块就丢弃这一项。
  * 载具互挡不在这里处理。</p>
@@ -55,7 +58,6 @@ public final class TargetDesignatorHandler {
     @Nullable
     private static Target lock;
     private static final List<Target> CANDIDATES = new ArrayList<>();
-
     private TargetDesignatorHandler() {
     }
 
@@ -73,14 +75,71 @@ public final class TargetDesignatorHandler {
         return CANDIDATES;
     }
 
+    /** 当前短按锁定键将选中的目标；目标在当前候选列表外时返回 {@code null}。 */
+    @Nullable
+    public static Target nextLockCandidate() {
+        SeatSubsystem seat = controlledSeat();
+        if (seat == null) return null;
+        int index = nextLockCandidateIndex(seat.getTargetLock());
+        return index < 0 ? null : CANDIDATES.get(index);
+    }
+
+    /** 提交与 HUD 黄色标记相同的首选候选。 */
+    public static void requestNextLockCandidate() {
+        SeatSubsystem seat = controlledSeat();
+        if (seat == null) return;
+        int index = nextLockCandidateIndex(seat.getTargetLock());
+        if (index >= 0) seat.requestTargetLock(CANDIDATES.get(index));
+    }
+
+    /** 取相机排序表头；表头就是当前锁定目标时，改取下一项。 */
+    private static int nextLockCandidateIndex(@Nullable Target currentLock) {
+        int count = CANDIDATES.size();
+        if (count == 0) return -1;
+        if (currentLock == null || !sameTarget(CANDIDATES.get(0), currentLock)) return 0;
+        return count > 1 ? 1 : -1;
+    }
+
+    /** 用稳定目标身份比较候选与当前锁定，避免依赖目标包装对象的引用。 */
+    private static boolean sameTarget(Target first, Target second) {
+        return TargetIdentity.of(first).equals(TargetIdentity.of(second));
+    }
+
+    /** 当前座位锁定优先显示；步行时返回目标指示器自身的锁定。 */
+    @Nullable
+    public static Target displayedLock() {
+        SeatSubsystem seat = controlledSeat();
+        if (seat != null) return seatLock(seat);
+        return lock;
+    }
+
+    /** 当前玩家正在控制的座位；未乘坐有效座位时为 {@code null}。 */
+    @Nullable
+    private static SeatSubsystem controlledSeat() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player instanceof IEntityMixin mixin
+                && mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem seat ? seat : null;
+    }
+
+    /** 座位锁定在客户端仍可锁时返回该目标，否则为 {@code null}。 */
+    @Nullable
+    private static Target seatLock(SeatSubsystem seat) {
+        Target current = seat.getTargetLock();
+        return current != null && current.isLockable() ? current : null;
+    }
+
     /**
-     * 把锁定点接到瞄准上行通道：有锁定且仍可锁时用目标真值点，否则原样返回准星点。
+     * 把锁定点接到瞄准上行通道：乘坐载具时座位锁定优先（且仍可锁）用目标真值点；
+     * 步行时用目标指示器锁定且仍可锁时用目标真值点，否则原样返回准星点。
      *
      * <p>瞄准点是每 tick 上报一次的，因此取当 tick 末的状态（插值系数 1），不带插值。</p>
      *
      * <p>武器控制器与发射器不区分这个点来自准星还是锁定，因此不需要新载荷。</p>
      */
     public static Vec3 resolveAimPoint(Vec3 fallback) {
+        SeatSubsystem seat = controlledSeat();
+        Target seatTarget = seat == null ? null : seatLock(seat);
+        if (seatTarget != null) return seatTarget.point(1);
         Target current = lock;
         return current != null && current.isLockable() ? current.point(1) : fallback;
     }
@@ -118,6 +177,14 @@ public final class TargetDesignatorHandler {
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
             lock = null;
+            return;
+        }
+        if (player instanceof IEntityMixin mixin
+                && mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem seat) {
+            lock = null;
+            var camera = mc.gameRenderer.getMainCamera();
+            seat.collectTargetLockCandidates(camera.getPosition(),
+                    SparkMathKt.toVec3(camera.getLookVector()), CANDIDATES);
             return;
         }
         if (!(player.getMainHandItem().getItem() instanceof TargetDesignatorItem)) {

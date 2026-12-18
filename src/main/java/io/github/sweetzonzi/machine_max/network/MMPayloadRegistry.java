@@ -46,7 +46,8 @@ public class MMPayloadRegistry {
         // 4.0.0 新增 TrackCloseRequestPayload：履带闭合是一次请求，携带载具 UUID、型号 id 与按铺设顺序
         // 排列的成员表（主动轮在首位）。
         // 7.0.0 将载具放置请求位置改为稳定的世界接地锚点。
-        final PayloadRegistrar input = event.registrar("input:9.0.0");
+        // 10.0.0 新增座位目标锁定上行载荷：锁定请求携带目标身份，清除请求无负载。
+        final PayloadRegistrar input = event.registrar("input:10.0.0");
         input.playToServer(MountEditRequest.TYPE, MountEditRequest.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditRequest::handle));
         // TrackLinkData#STREAM_CODEC 依次编码 clockwise 绕向、track_type 型号 id 与 link_count 节数，
@@ -109,7 +110,9 @@ public class MMPayloadRegistry {
         // 27.0.0：载具数据增加分裂残件标记（VehicleData.splitFragment）。
         // 28.0.0：爆炸火光参数增加近场半径（ExplosionLightParams.near_radius，起爆包 +4 字节）：
         //         `1/d²` 的奇点截断随殉爆规模放大，近场过曝范围因此与火球同尺度。
-        final PayloadRegistrar sync = event.registrar("sync:29.0.0");
+        // 30.0.0 座位新增锁定目标身份同步字段（optional_target_identity），该访问器定义在乘员 id 之后，
+        //        后面的装填候选访问器编号依次后移，两端必须同版本才能解码同一份子系统同步数据。
+        final PayloadRegistrar sync = event.registrar("sync:30.0.0");
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditPayload::handle));
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
@@ -228,6 +231,16 @@ public class MMPayloadRegistry {
                 VehiclePlacementRequestPayload.TYPE,
                 VehiclePlacementRequestPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(VehiclePlacementRequestPayload::serverHandler)
+        );
+        input.playToServer(//座位目标锁定请求（携带目标身份，服务端按当前视点候选复核）
+                TargetLockPayload.TYPE,
+                TargetLockPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(TargetLockPayload::handle)
+        );
+        input.playToServer(//清除座位目标锁定（无负载，服务端复核当前乘员）
+                TargetLockClearPayload.TYPE,
+                TargetLockClearPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(TargetLockClearPayload::handle)
         );
         sync.playToClient(//通知客户端创建载具
                 VehicleCreatePayload.TYPE,

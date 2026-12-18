@@ -18,7 +18,8 @@ import org.jetbrains.annotations.NotNull;
 import java.util.List;
 
 /**
- * 目标指示器的标注层：把可锁载具与可锁命中框的中心点投到屏幕上，各画一个方形标记。
+ * 目标标注层：把候选目标的中心点投到屏幕上，各画一个方形标记。步行手持目标指示器时候选是可锁载具
+ * 与可锁命中框；乘坐载具时还包括座位目标传感器发现的可锁实体。
  *
  * <p>标记是屏幕空间的：不投影碰撞箱几何，边长固定 28 像素，因此不随距离、不随刚体朝向变化，
  * 也不会有缩放抖动。世界点转像素复用 {@link ScreenProjectionUtil#worldToScreenOffset}，
@@ -34,6 +35,7 @@ public class TargetDesignatorHud implements LayeredDraw.Layer {
 
     private static final int COLOR_IDLE = 0x9AFFFFFF;
     private static final int COLOR_LOCK = 0xFFFF4A4A;
+    private static final int COLOR_NEXT_LOCK = 0xFFFFD23F;
 
     @Override
     public void render(@NotNull GuiGraphics guiGraphics, @NotNull DeltaTracker deltaTracker) {
@@ -47,7 +49,8 @@ public class TargetDesignatorHud implements LayeredDraw.Layer {
         float fov = CameraController.getCurrentFov();
         int width = guiGraphics.guiWidth();
         int height = guiGraphics.guiHeight();
-        Target lock = TargetDesignatorHandler.lock();
+        Target lock = TargetDesignatorHandler.displayedLock();
+        Target nextLock = TargetDesignatorHandler.nextLockCandidate();
         float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
         float half = BOX_PX / 2f;
 
@@ -61,14 +64,16 @@ public class TargetDesignatorHud implements LayeredDraw.Layer {
                 continue;
             }
             boolean locked = candidate == lock;
-            drawBox(guiGraphics, centerX, centerY, half, locked);
+            boolean next = !locked && candidate == nextLock;
+            drawBox(guiGraphics, centerX, centerY, half, locked, next);
             if (locked) drawLabel(guiGraphics, mc, candidate.label(), centerX, centerY + half);
         }
     }
 
-    private static void drawBox(GuiGraphics guiGraphics, float centerX, float centerY, float half, boolean locked) {
-        int color = locked ? COLOR_LOCK : COLOR_IDLE;
-        int thickness = locked ? 2 : 1;
+    private static void drawBox(GuiGraphics guiGraphics, float centerX, float centerY, float half,
+                                boolean locked, boolean nextLock) {
+        int color = locked ? COLOR_LOCK : nextLock ? COLOR_NEXT_LOCK : COLOR_IDLE;
+        int thickness = locked || nextLock ? 2 : 1;
         int left = Math.round(centerX - half);
         int right = Math.round(centerX + half);
         int top = Math.round(centerY - half);

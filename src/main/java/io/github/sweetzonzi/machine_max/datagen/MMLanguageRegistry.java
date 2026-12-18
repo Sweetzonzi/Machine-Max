@@ -196,6 +196,10 @@ public enum MMLanguageRegistry {
             zh_cn, "缩小",
             en_us, "Zoom Out"
     )),
+    KEY_GENERAL_TARGET_LOCK("key.machine_max.general.target_lock", ImmutableMap.of(
+            zh_cn, "锁定目标",
+            en_us, "Lock Target"
+    )),
     KEY_GROUND_TOGGLE_WEAPON_SIGHT("key.machine_max.ground.toggle_weapon_sight", ImmutableMap.of(
             zh_cn, "切换炮镜",
             en_us, "Toggle Gunner Sight"

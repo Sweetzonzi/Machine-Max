@@ -2039,7 +2039,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
     /** 载具目标使用装配体 UUID 在接收端解析。 */
     @Override
-    public TargetType<VehicleCore> type() {
+    public TargetType<VehicleCore, TargetTypes.VehicleIdentity> type() {
         return TargetTypes.VEHICLE;
     }
 

@@ -6,7 +6,7 @@
 
 ```
 network/
-├── MMPayloadRegistry.java          # 将所有载荷注册到 4 个协议组
+├── MMPayloadRegistry.java          # 将所有载荷注册到 6 个协议组
 ├── payload/
 │   ├── assembly/                   # LevelVehicleData, PlayerPartAssemblyCache, VehicleDataSaved 等 14 个
 │   ├── fabrication/                # 制造相关载荷 4 个
@@ -24,6 +24,8 @@ network/
 │   ├── SubPartSyncPayload.java     # 增量同步（SynchedEntityData + byte 255）
 │   ├── SubsystemInteractPayload.java # 子系统交互
 │   ├── SubsystemSyncPayload.java   # 子系统状态同步
+│   ├── TargetLockClearPayload.java # 清除座位目标锁定（无负载上行）
+│   ├── TargetLockPayload.java      # 座位目标锁定请求（携带 TargetIdentity 上行）
 │   └── ViewInputPayload.java       # 视角输入
 └── handler/
     ├── ExplosionDetonateHandler.java # 在客户端登记波前、火光、粒子和音效
@@ -39,7 +41,7 @@ network/
 | 新增载荷 | `MMPayloadRegistry.java` | 选择正确的协议组注册 |
 | 修复载具同步 | `payload/SubPartSyncPayload.java` | 增量同步，byte 255 终结符 |
 | 修复输入延迟 | `payload/MovementInputPayload.java` | TODO: 测试输入延迟 |
-| 修复研究同步 | `payload/research/*` + `handler/research/*` | 双向同步，版本 2.0.0 |
+| 修复研究同步 | `payload/research/*` + `handler/research/*` | 双向同步，版本 5.0.0 |
 | 修复组装同步 | `payload/assembly/*.java` | 创建登记、摘挂通知、结构同步 |
 | 修复投射物同步 | `payload/ProjectileSpawnPayload.java` | 服务端→客户端生成 + 命中特效 |
 | 修复命中表现 | `payload/SubPartHitEffectPayload.java` + `handler/SubPartHitEffectHandler.java` | 包携带命中数据与归一化光强；处理器只在客户端查内容包并播放音效、粒子和点光 |
@@ -47,7 +49,8 @@ network/
 
 ## 约定
 
-- **5 个协议组**：`input:4.0.0`（控制）、`sync:23.0.0`（世界状态）、`research:2.0.0`（进度）、`misc:5.0.0`（GUI/制造/蓝图）、`pda:1.0.0`（终端）。`SubsystemSyncPayload` 的头部只有装配体身份，条目按 `(子零件 ID, 声明序序号, 变化值)` 组织，不携带代次、序号、采样步或全量标记——同步值是值表，客户端按字段合并（详见 `common/mech/subsystem/AGENTS.md` 的「发送单元是控制器的一轮批次」）。`common/mech/subsystem/EngineSubsystem.java#SOUND_THROTTLE_ID` 经子系统同步向客户端提供 FMOD 工况音的油门开度。`common/mech/subsystem/LauncherSubsystem.java` 的作业拆成两支可选样本：`JOB_SPEC_ID`（`common/mech/subsystem/ReloadJobSpec.java`：轮次、运输者、提供者、冻结规格、预留份额）与 `JOB_PROGRESS_ID`（`common/mech/subsystem/ReloadJobProgress.java`：轮次、进度基线、本阶段时长、阶段），空值即没有作业，两支样本的轮次必须一致；分配只在受理、收尾与全量补推时写，换段与换人重定时只写动态样本。它们经自定义序列化器 `optional_reload_job_spec`／`optional_reload_job_progress` 编解码：稳定装填期间服务端不写进度，两端各自累计，客户端在 `onPostTick` 统一应用，换段时用新的时长与基线重设进度而不是回退；`JOB_RESULTS_ID` 是一串有界的有序结束结果（`common/mech/subsystem/ReloadJobResults.java`：每份带原轮次与是否已交付，序列化器 `reload_job_results`），只在收尾时追加：同一轮可以结束不止一条作业（零时长作业连续受理、交付），一对标量只留得下最后一次；客户端按轮次水位逐条应用，据此结束轮次匹配的本地作业。弹药端的预留表与机械槽表不跨端下发：两端的 `R` 与槽位归属各由本端预留表／占用表求和或读取，条目的去留由接收者按作业身份收尾（见 `common/mech/subsystem/AGENTS.md` 的「本地作业只经收尾消失」）。`common/mech/vehicle/track/TrackLinkData.java#STREAM_CODEC` 依次编码 clockwise 铺设绕向、`track_type` 型号 id 与 `link_count` 节数，载具同步与蓝图取出载荷均传输这三个字段。
+- **6 个协议组**：`input:10.0.0`（控制）、`sync:30.0.0`（世界状态）、`research:5.0.0`（进度）、`misc:6.0.0`（GUI/制造/蓝图）、`pda:1.0.0`（终端）、`ai_relations:4.0.0`（目标关系编辑）。`SubsystemSyncPayload` 的头部只有装配体身份，条目按 `(子零件 ID, 声明序序号, 变化值)` 组织，不携带代次、序号、采样步或全量标记——同步值是值表，客户端按字段合并（详见 `common/mech/subsystem/AGENTS.md` 的「发送单元是控制器的一轮批次」）。`common/mech/subsystem/EngineSubsystem.java#SOUND_THROTTLE_ID` 经子系统同步向客户端提供 FMOD 工况音的油门开度。`common/mech/subsystem/LauncherSubsystem.java` 的作业拆成两支可选样本：`JOB_SPEC_ID`（`common/mech/subsystem/ReloadJobSpec.java`：轮次、运输者、提供者、冻结规格、预留份额）与 `JOB_PROGRESS_ID`（`common/mech/subsystem/ReloadJobProgress.java`：轮次、进度基线、本阶段时长、阶段），空值即没有作业，两支样本的轮次必须一致；分配只在受理、收尾与全量补推时写，换段与换人重定时只写动态样本。它们经自定义序列化器 `optional_reload_job_spec`／`optional_reload_job_progress` 编解码：稳定装填期间服务端不写进度，两端各自累计，客户端在 `onPostTick` 统一应用，换段时用新的时长与基线重设进度而不是回退；`JOB_RESULTS_ID` 是一串有界的有序结束结果（`common/mech/subsystem/ReloadJobResults.java`：每份带原轮次与是否已交付，序列化器 `reload_job_results`），只在收尾时追加：同一轮可以结束不止一条作业（零时长作业连续受理、交付），一对标量只留得下最后一次；客户端按轮次水位逐条应用，据此结束轮次匹配的本地作业。弹药端的预留表与机械槽表不跨端下发：两端的 `R` 与槽位归属各由本端预留表／占用表求和或读取，条目的去留由接收者按作业身份收尾（见 `common/mech/subsystem/AGENTS.md` 的「本地作业只经收尾消失」）。`common/mech/vehicle/track/TrackLinkData.java#STREAM_CODEC` 依次编码 clockwise 铺设绕向、`track_type` 型号 id 与 `link_count` 节数，载具同步与蓝图取出载荷均传输这三个字段。
+- **座位目标锁定载荷**：`TargetLockPayload` 上行携带注册表分派的目标身份（`TargetIdentity`），服务端只在请求者是当前座位的有效乘员时按本端全部可用视点重新筛选并匹配身份；`TargetLockClearPayload` 是空负载上行请求，同样复核当前乘员与座位状态。目标身份只定位目标，不携带目标对象或传感器状态；座位同步字段 `DATA_TARGET_LOCK_ID` 使用自定义序列化器 `optional_target_identity`，由两端各自按本端 Level 解析。
 - **载具登记与挂入分开**：`VehicleCreatePayload` 逐车登记结构和 ID，`VehicleActivityPayload` 控制接收方的副本是否挂入。挂入前先补发已有运行时载荷；重挂不重发整车结构。
 - **结构序号寻址**：子系统与连接点的载荷不传名字，地址是 `(varint 子零件 ID, varint 声明序序号)`。序号是对象在所属 `SubPart` 容器里的声明序位置（`SubPart#subsystemIndex`／`#connectorIndex`），接收方用 `SubPart#subsystemAt`／`#connectorAt` 反查。容器只整体清空、不部分删减，位置对存活对象稳定；序号不额外传输，两端解同一份内容定义所以构造序相同。越界即整包丢弃并记日志，不回退按名字再查（依据见 `docs/plan/已实现/信号系统-Part级名字解析与子系统封装.md` §3.6）。交互区不序号化：`InteractBoxes` 由物理线程读（`LivingEntityEyesightAttachment` 的射线与碰撞回调）、主线程在销毁时清空，是并发容器且没有声明序；`SubsystemInteractPayload` 保持 `(子零件 ID, 交互区名)`。名字仍是存档键、翻译键与日志身份；弹药端的 `AmmoRef` 同样按结构序号编码（宿主 SubPart ID + 声明序序号），与子系统载荷同一口径；作业身份 `ReloadJobKey` 由两个 `AmmoRef` 与发射器的结构地址拼成，不含任何计数器。
 - **业务处理在主线程**：由 `MainThreadPayloadHandler` 切换线程（`PayloadRegistrar` 的默认线程也是 `MAIN`）。解码和外层收包入口可以在网络线程；已由注册层调度的业务方法不必再 `enqueueWork`。无物理线程处理器。
@@ -62,6 +65,5 @@ network/
 ## 反模式
 
 - **严禁添加物理线程载荷处理器**：所有处理器必须在主线程运行。
-- **严禁破坏协议版本兼容性**：Research 处于 2.0.0 是有原因的。
+- **严禁破坏协议版本兼容性**：Research 处于 5.0.0 是有原因的。
 - **严禁使用旧版连接器 ID 格式**：未来重构将使用 SubPart ID 替代 "载具 UUID-部件 UUID-连接器名"。
-

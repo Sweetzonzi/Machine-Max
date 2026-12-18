@@ -644,12 +644,23 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     private void publishControlSignals() {
         AimInputSignal aim = lastAimInput;
         if (aim == null) return;
+        AimInputSignal resolvedAim = resolveAimInput(aim);
         sendPerTarget(controlGroupSet.getMergedViewTargets(),
-                channel -> aim.withFiring(false).withPriority(controlGroupSet.priorityOf(channel)));
+                channel -> resolvedAim.withFiring(false).withPriority(controlGroupSet.priorityOf(channel)));
         sendPerTarget(controlGroupSet.getMergedMainWeaponTargets(),
-                channel -> aim.withFiring(mainTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
+                channel -> resolvedAim.withFiring(mainTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
         sendPerTarget(controlGroupSet.getMergedSecondaryWeaponTargets(),
-                channel -> aim.withFiring(secondaryTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
+                channel -> resolvedAim.withFiring(secondaryTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
+    }
+
+    /** 子类可在不改写原始瞄准输入的情况下，为控制组输出叠加服务端权威目标。 */
+    protected AimInputSignal resolveAimInput(AimInputSignal input) {
+        return input;
+    }
+
+    /** 主线程重新投递最近一次瞄准决策，例如权威锁定目标发生变化时。 */
+    protected final void republishControlSignals() {
+        publishControlSignals();
     }
 
     /**

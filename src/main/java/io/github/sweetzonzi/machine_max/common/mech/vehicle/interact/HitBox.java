@@ -111,7 +111,7 @@ public class HitBox implements Target {
 
     /** 命中框使用宿主子部件 ID 和命中框键在接收端解析。 */
     @Override
-    public TargetType<HitBox> type() {
+    public TargetType<HitBox, TargetTypes.HitBoxIdentity> type() {
         return TargetTypes.HIT_BOX;
     }
 

@@ -6,20 +6,17 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
-
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * 双端共用的目标身份解析与主线程候选枚举入口。
+ * 双端共用的目标身份创建与主线程候选枚举入口。
  * 管理器不持有锁定状态，也不缓存候选列表；调用方在查询回调中应用自己的规则并立即消费结果。
  */
 public final class TargetManager {
@@ -80,7 +77,8 @@ public final class TargetManager {
     }
 
     /** 按注册的目标类型筛选并逐个访问范围内的目标，不创建中间列表。 */
-    public static <T extends Target> void forEachTarget(Level level, AABB bounds, TargetType<T> targetType,
+    public static <T extends Target, I extends TargetIdentity> void forEachTarget(Level level, AABB bounds,
+            TargetType<T, I> targetType,
             Consumer<? super T> consumer) {
         Objects.requireNonNull(targetType, "targetType");
         Objects.requireNonNull(consumer, "consumer");
@@ -90,21 +88,11 @@ public final class TargetManager {
     }
 
     /** 将指定注册类型的范围内目标追加到调用方提供的列表，不清空列表，也不创建结果列表。 */
-    public static <T extends Target> void collectTargets(Level level, AABB bounds, TargetType<T> targetType,
+    public static <T extends Target, I extends TargetIdentity> void collectTargets(Level level, AABB bounds,
+            TargetType<T, I> targetType,
             List<? super T> output) {
         Objects.requireNonNull(output, "output");
         forEachTarget(level, bounds, targetType, output::add);
-    }
-
-    /** 编码目标类型与其身份字段，具体格式由目标类型负责。 */
-    public static void write(RegistryFriendlyByteBuf buffer, Target target) {
-        TargetTypes.write(buffer, target);
-    }
-
-    /** 按注册类型分派解析；目标尚未加载或已不存在时返回 {@code null}。 */
-    @Nullable
-    public static Target read(RegistryFriendlyByteBuf buffer, Level level) {
-        return TargetTypes.read(buffer, level);
     }
 
     /** 为球形范围查询创建轴对齐的粗筛包围盒。 */

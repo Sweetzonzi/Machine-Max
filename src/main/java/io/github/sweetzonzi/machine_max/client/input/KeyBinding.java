@@ -22,6 +22,7 @@ public class KeyBinding {
     public static final String GENERAL_TOGGLE_LIGHT_KEY = MMLanguageRegistry.KEY_GENERAL_TOGGLE_LIGHT.tag;
     public static final String GENERAL_TOGGLE_ENGINE_KEY = MMLanguageRegistry.KEY_GENERAL_TOGGLE_ENGINE.tag;
     public static final String GENERAL_VEHICLE_INFO_KEY = MMLanguageRegistry.KEY_GENERAL_VEHICLE_INFO.tag;
+    public static final String GENERAL_TARGET_LOCK_KEY = MMLanguageRegistry.KEY_GENERAL_TARGET_LOCK.tag;
     public static final String VIEW_VEHICLE_INTERNAL_KEY = MMLanguageRegistry.KEY_GENERAL_VIEW_VEHICLE_INTERNAL.tag;
 
 
@@ -70,6 +71,7 @@ public class KeyBinding {
         event.register(KeyBinding.generalToggleLightKey);//灯光开关
         event.register(KeyBinding.generalToggleEngineKey);//发动机启停
         event.register(KeyBinding.generalVehicleInfoKey);//车辆信息面板
+        event.register(KeyBinding.generalTargetLockKey);//目标锁定
         event.register(KeyBinding.generalViewVehicleInternalKey);//内构查看
         //地面载具
         event.register(KeyBinding.groundForwardKey);//地面载具前进
@@ -259,6 +261,14 @@ public class KeyBinding {
             KeyCategory.GENERAL,
             InputConstants.Type.MOUSE,
             GLFW.GLFW_MOUSE_BUTTON_2,
+            KeyCategory.GENERAL.getCategory()
+    );
+
+    /** 锁定目标，短按切换候选，长按清除。 */
+    public static KeyMapping generalTargetLockKey = new KeyMapping(GENERAL_TARGET_LOCK_KEY,
+            KeyCategory.GENERAL,
+            InputConstants.Type.MOUSE,
+            GLFW.GLFW_MOUSE_BUTTON_3, // 鼠标中键
             KeyCategory.GENERAL.getCategory()
     );
 

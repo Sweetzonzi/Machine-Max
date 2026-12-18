@@ -1,8 +1,13 @@
 package io.github.sweetzonzi.machine_max.common.mech.target;
 
+import io.github.sweetzonzi.machine_max.common.entity.MMProjectileEntity;
+import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.BlockAttachedEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Objects;
@@ -14,7 +19,7 @@ public interface EntityTarget extends Target {
 
     /** 原版实体目标使用实体网络 ID 在接收端解析。 */
     @Override
-    default TargetType<EntityTarget> type() {
+    default TargetType<EntityTarget, TargetTypes.EntityIdentity> type() {
         return TargetTypes.ENTITY;
     }
 
@@ -67,12 +72,19 @@ public interface EntityTarget extends Target {
 
     /**
      * 在本端主线程判定实体自身是否还可以作为锁定对象，不判断传感器的可见性。
+     * 经验球、掉落物、方块吸附实体、载具代理和模组投射物代理不进入目标锁定候选。
      *
-     * @return 未移除的实体为 {@code true}；生物实体还必须存活
+     * @return 实体未移除、符合目标类别且生物仍存活时为 {@code true}
      */
     @Override
     default boolean isLockable() {
         Entity entity = entity();
-        return !entity.isRemoved() && (!(entity instanceof LivingEntity living) || living.isAlive());
+        return !entity.isRemoved()
+                && !(entity instanceof ExperienceOrb)
+                && !(entity instanceof ItemEntity)
+                && !(entity instanceof BlockAttachedEntity)
+                && !(entity instanceof MMVehicleEntity)
+                && !(entity instanceof MMProjectileEntity)
+                && (!(entity instanceof LivingEntity living) || living.isAlive());
     }
 }

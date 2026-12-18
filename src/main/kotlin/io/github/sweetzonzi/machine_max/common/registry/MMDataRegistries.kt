@@ -4,6 +4,7 @@ import com.mojang.serialization.MapCodec
 import io.github.sweetzonzi.machine_max.MachineMax
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.WorldEffect
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.guidance.GuidanceLaw
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetType
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardType
 
 object MMDataRegistries {
@@ -19,6 +20,11 @@ object MMDataRegistries {
     }
     @JvmStatic
     val REWARD_TYPE = MachineMax.REGISTER.registry<RewardType<*>>("reward_type") {
+        it.sync(true).create()
+    }
+    /** 目标身份类型注册表，网络使用同步编号分派各类型的身份值 StreamCodec。 */
+    @JvmStatic
+    val TARGET_TYPE = MachineMax.REGISTER.registry<TargetType<*, *>>("target_type") {
         it.sync(true).create()
     }
     @JvmStatic

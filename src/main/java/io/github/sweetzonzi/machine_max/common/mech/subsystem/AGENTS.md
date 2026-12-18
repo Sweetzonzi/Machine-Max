@@ -40,8 +40,9 @@ subsystem/
 │   ├── MotorbikeControllerSubsystem.java # 摩托车控制
 │   ├── WeaponControllerSubsystem.java  # 目标锁定 + 开火指令
 │   ├── SeatSubsystem.java              # 乘客座位，输入路由
+│   ├── SeatTargetLockSensor.java       # 座位目标锁定的候选筛选、遮挡与排序（锁定状态仍归座位）
 │   └── CameraSubsystem.java            # 车载摄像头
-│     └── SightSubsystem.java           # 瞄准镜（继承 CameraSubsystem）
+│     └── SightSubsystem.java           # 瞄准镜（继承 AbstractViewpointSubsystem）
 │
 ├── 武器系统
 │   ├── LauncherSubsystem.java          # 投射物发射器（炮闩/导弹架/火箭管），接收者：作业与路由
