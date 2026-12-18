@@ -12,8 +12,13 @@
  *   - AUI 的 currentColor 解析为黑，线条与引线都写明确颜色；
  *   - AUI 的 calc() 只支持加减，尺寸全部按原型的固定像素值直接写出；
  *   - 深色描边垫在亮线下方：每个尖括号由 .lk-ink（外扩 1px、线宽 +2px）和 .lk-line 两层组成，
- *     所有描边先于所有亮线绘制，避免后画的深色盖住相邻亮线；
+ *     同一翼内全部描边先于亮线绘制，避免后画的深色盖住相邻亮线；
  *   - 不依赖伪元素、flex 或负 margin。原型里「两邻边描边的小方盒转 45°」的几何逐项保留。
+ *
+ * 入场动效由 TargetDesignatorHud 按目标身份逐帧写内联 opacity / transform：
+ *   - 发现与下一个：整棵标记淡入并从上方 8px 处落回当前投影位置；
+ *   - 锁定：.lk-lock-wing 左右两翼各自从外侧 20px 处向内夹紧并轻微回弹，标注块随后淡入右移。
+ * 坐标仍由 Java 每帧更新，动画偏移相对当前目标点，不改变下面的稳态几何与尺寸。
  */
 
 @font-face {
@@ -190,6 +195,15 @@ body {
   width: 48px;
   height: 48px;
   color: rgb(255, 74, 74);
+}
+
+/* 左右两翼：各装同一侧的一对尖括号，Java 对整翼写 translateX 做夹紧，内部几何保持稳态坐标。 */
+.lk-lock-wing {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 48px;
+  height: 48px;
 }
 
 /* 亮线：8px 方盒，top 20px，中心 y = 24px。

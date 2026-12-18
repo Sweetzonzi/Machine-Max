@@ -8,6 +8,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.input.CameraController;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.util.ScreenProjectionUtil;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -22,8 +23,12 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * 目标标注层：用 AUI 文档绘制目标指示器与座位目标传感器的三态锁定标记。
@@ -40,6 +45,10 @@ import java.util.Locale;
  * <p>文档作为普通 AUI Overlay 创建，由 AUI 在 {@code RenderGuiEvent.Post} 自动绘制；本类只在
  * {@code RenderGuiEvent.Pre} 按当前帧的插值位置写入 DOM，复用一个文档与节点池，不逐帧重建页面。
  * AUI 资源重载后根节点会换实例，此时丢弃旧引用并重新绑定；退出世界时移除文档。</p>
+ *
+ * <p>入场动效同样只写 DOM：本类按目标身份记录动画起点，逐帧向 AUI 元素写入 {@code opacity}
+ * 与 {@code transform}。发现态和下一个态自上淡入落位，锁定态左右两对括号先向外让开再向内夹紧，
+ * 标注块随后淡入。动画位移相对标记当前投影位置计算，目标在屏幕上移动时仍跟随目标。</p>
  *
  * <p><b>调用线程：</b>客户端主线程（事件回调与 DOM 写入）。</p>
  */
@@ -62,6 +71,27 @@ public final class TargetDesignatorHud {
     private static final double NEXT_HALF = NEXT_SIZE / 2d;
     private static final double LOCK_HALF = LOCK_SIZE / 2d;
 
+    /** 发现与下一个标记入场前的上移距离，单位文档 CSS 像素。 */
+    private static final double ENTER_DROP = 8d;
+    /** 发现与下一个标记落到位所需时间，单位毫秒；末段按缓出曲线停稳。 */
+    private static final double ENTER_FALL_MS = 240d;
+    /** 发现与下一个标记从透明淡入到完全不透明的时长，单位毫秒。 */
+    private static final double ENTER_FADE_MS = 160d;
+    /** 锁定两侧括号起手时各自向外让开的距离，单位文档 CSS 像素。 */
+    private static final double LOCK_SPREAD = 20d;
+    /** 锁定两侧括号从外移位置夹到位的时长，单位毫秒；缓出回弹产生轻微过冲。 */
+    private static final double LOCK_CLOSE_MS = 280d;
+    /** 锁定括号随收拢淡入的时长，单位毫秒。 */
+    private static final double LOCK_WING_FADE_MS = 110d;
+    /** 锁定括号接近合拢后再开始显现标注块的延迟，单位毫秒。 */
+    private static final double LOCK_CALLOUT_DELAY_MS = 100d;
+    /** 锁定标注块淡入并滑到引线右侧的时长，单位毫秒。 */
+    private static final double LOCK_CALLOUT_MS = 180d;
+    /** 锁定标注块起手时向左让开的距离，单位文档 CSS 像素。 */
+    private static final double LOCK_CALLOUT_SLIDE = 6d;
+    /** 缓出回弹系数；标准值使最大过冲约为起手外移距离的 10%。 */
+    private static final double BACK_OVERSHOOT = 1.70158d;
+
     /** 发现态标记：亮线叠在深色描边之上，名称由 Java 写入。 */
     private static final String FOUND_MARKER_HTML =
             "<div class=\"lk lk--found\">"
@@ -83,17 +113,21 @@ public final class TargetDesignatorHud {
                     + "</div>"
                     + "</div>";
 
-    /** 锁定态标记：四枚尖括号的全部描边先画，亮线后画；标注块含名称、引线、距离。 */
+    /** 锁定态标记：左右两翼各含两枚尖括号，翼内描边先画、亮线后画；标注块含名称、引线、距离。 */
     private static final String LOCK_MARKER_HTML =
             "<div class=\"lk lk--lock\">"
+                    + "<div class=\"lk-lock-wing lk-lock-wing--left\">"
                     + "<i class=\"lk-ink lk-ink--s0\"></i>"
                     + "<i class=\"lk-ink lk-ink--s1\"></i>"
-                    + "<i class=\"lk-ink lk-ink--s2\"></i>"
-                    + "<i class=\"lk-ink lk-ink--s3\"></i>"
                     + "<i class=\"lk-line lk-line--s0\"></i>"
                     + "<i class=\"lk-line lk-line--s1\"></i>"
+                    + "</div>"
+                    + "<div class=\"lk-lock-wing lk-lock-wing--right\">"
+                    + "<i class=\"lk-ink lk-ink--s2\"></i>"
+                    + "<i class=\"lk-ink lk-ink--s3\"></i>"
                     + "<i class=\"lk-line lk-line--s2\"></i>"
                     + "<i class=\"lk-line lk-line--s3\"></i>"
+                    + "</div>"
                     + "<div class=\"lk-callout\">"
                     + "<span class=\"lk-lock-name\"></span>"
                     + "<i class=\"lk-leader\"></i>"
@@ -130,11 +164,36 @@ public final class TargetDesignatorHud {
     private static String lockLabel = "";
     /** 已写入 lockDistance 的文本，避免每帧重复写 DOM。 */
     private static String lockDistanceLabel = "";
+    /** 锁定标记左翼节点，整对左尖括号随它水平收拢。 */
+    @Nullable
+    private static Element lockLeftWing;
+    /** 锁定标记右翼节点，整对右尖括号随它水平收拢。 */
+    @Nullable
+    private static Element lockRightWing;
+    /** 锁定标记的名称、引线与距离标注块，随后于括号淡入。 */
+    @Nullable
+    private static Element lockCallout;
 
     /** 发现态标记节点池；每个候选复用其中一个，不重复创建。 */
     private static final List<FoundMarker> FOUND_MARKERS = new ArrayList<>();
     /** 上一帧显示在界面上的发现态标记数量，用于隐藏本帧多余的旧节点。 */
     private static int foundShown;
+    /** 可见发现目标到入场动效的映射；按目标身份索引，节点池重排不重播已开始的动效。 */
+    private static final Map<TargetIdentity, FoundMotion> FOUND_MOTIONS = new HashMap<>();
+    /** 发现动效的帧号，用来清理本帧未显示的旧记录。 */
+    private static long foundMotionFrame;
+
+    /** 「下一个」动效对应的目标身份；{@code null} 表示当前没有候选。 */
+    @Nullable
+    private static TargetIdentity nextMotionTarget;
+    /** 「下一个」动效起点，单位纳秒；负值表示已记录目标但尚未首次绘制。 */
+    private static long nextMotionStartNanos = -1L;
+
+    /** 「锁定」动效对应的目标身份；{@code null} 表示当前没有锁定。 */
+    @Nullable
+    private static TargetIdentity lockMotionTarget;
+    /** 「锁定」动效起点，单位纳秒；负值表示已记录目标但尚未首次绘制。 */
+    private static long lockMotionStartNanos = -1L;
 
     private TargetDesignatorHud() {
     }
@@ -174,6 +233,9 @@ public final class TargetDesignatorHud {
         Target nextLock = TargetDesignatorHandler.nextLockCandidate();
         // 文档 CSS 像素到 Minecraft GUI 像素的比例；browser 视口下它使标记按屏幕物理像素呈现。
         double cssToGui = doc.getViewportScaleX();
+        long nowNanos = System.nanoTime();
+        updateRoleMotionTargets(lock, nextLock);
+        long frame = ++foundMotionFrame;
 
         boolean nextVisible = false;
         boolean lockVisible = false;
@@ -214,6 +276,8 @@ public final class TargetDesignatorHud {
                     lockDistanceLabel = distance;
                     lockDistance.setTextContent(distance);
                 }
+                if (lockMotionStartNanos < 0L) lockMotionStartNanos = nowNanos;
+                applyLockMotion(nowNanos);
             } else if (next) {
                 nextVisible = true;
                 style(nextMarker, "display", "block");
@@ -222,9 +286,24 @@ public final class TargetDesignatorHud {
                     nextLabel = label;
                     nextName.setTextContent(label);
                 }
+                if (nextMotionStartNanos < 0L) nextMotionStartNanos = nowNanos;
+                applyEntrance(nextMarker, nextMotionStartNanos, nowNanos);
             } else {
-                foundMarkerAt(doc, foundCount++).show(label, left, top);
+                TargetIdentity identity = TargetIdentity.of(candidate);
+                FoundMotion motion = FOUND_MOTIONS.get(identity);
+                if (motion == null) {
+                    motion = new FoundMotion(nowNanos);
+                    FOUND_MOTIONS.put(identity, motion);
+                }
+                motion.lastSeenFrame = frame;
+                FoundMarker marker = foundMarkerAt(doc, foundCount++);
+                marker.show(label, left, top);
+                applyEntrance(marker.node, motion.startNanos, nowNanos);
             }
+        }
+        // 本帧没有作为发现态显示的旧动效记录直接丢弃；目标再次出现时从第一帧重新淡入下落。
+        for (Iterator<FoundMotion> it = FOUND_MOTIONS.values().iterator(); it.hasNext(); ) {
+            if (it.next().lastSeenFrame != frame) it.remove();
         }
 
         // 本帧没有用到的发现态槽位隐藏；池保留到文档重建或退出世界。
@@ -281,6 +360,9 @@ public final class TargetDesignatorHud {
         lockMarker = doc.createHTML(LOCK_MARKER_HTML);
         lockName = lockMarker.querySelector(".lk-lock-name");
         lockDistance = lockMarker.querySelector(".lk-lock-dist");
+        lockLeftWing = lockMarker.querySelector(".lk-lock-wing--left");
+        lockRightWing = lockMarker.querySelector(".lk-lock-wing--right");
+        lockCallout = lockMarker.querySelector(".lk-callout");
         root.appendChild(lockMarker);
     }
 
@@ -311,6 +393,7 @@ public final class TargetDesignatorHud {
             style(FOUND_MARKERS.get(i).node, "display", "none");
         }
         foundShown = 0;
+        resetMotion();
     }
 
     /**
@@ -336,8 +419,86 @@ public final class TargetDesignatorHud {
         lockDistance = null;
         lockLabel = "";
         lockDistanceLabel = "";
+        lockLeftWing = null;
+        lockRightWing = null;
+        lockCallout = null;
         FOUND_MARKERS.clear();
         foundShown = 0;
+        resetMotion();
+    }
+
+    /**
+     * 同步当前锁定与下一个候选的身份，只在新目标首次可见时才重新计时。
+     *
+     * <p>目标持续存在但暂时移出屏幕时保留旧起点；同一目标回到画面直接停稳。
+     * 目标被替换或清空时把下一个候选的起点重置为「尚未绘制」，确保新目标重新播放。</p>
+     *
+     * @param lock     当前应显示的锁定目标，没有时为 {@code null}
+     * @param nextLock 当前应显示的下一个候选，没有时为 {@code null}
+     */
+    private static void updateRoleMotionTargets(@Nullable Target lock, @Nullable Target nextLock) {
+        TargetIdentity lockIdentity = lock == null ? null : TargetIdentity.of(lock);
+        if (!Objects.equals(lockMotionTarget, lockIdentity)) {
+            lockMotionTarget = lockIdentity;
+            lockMotionStartNanos = -1L;
+        }
+        TargetIdentity nextIdentity = nextLock == null ? null : TargetIdentity.of(nextLock);
+        if (!Objects.equals(nextMotionTarget, nextIdentity)) {
+            nextMotionTarget = nextIdentity;
+            nextMotionStartNanos = -1L;
+        }
+    }
+
+    /**
+     * 清除全部入场动效的计时记录；候选清空、文档重建或退出世界时调用。
+     *
+     * <p>只重置计时，不改已写入节点的最终样式；节点被隐藏后再次使用时由相应动画重写。</p>
+     */
+    private static void resetMotion() {
+        FOUND_MOTIONS.clear();
+        nextMotionTarget = null;
+        nextMotionStartNanos = -1L;
+        lockMotionTarget = null;
+        lockMotionStartNanos = -1L;
+    }
+
+    /**
+     * 把发现或下一个标记的整棵子树设置为当前入场帧：透明度淡入，同时从上方落回当前投影位置。
+     *
+     * @param marker     标记根节点，必须已显示并写入本帧的投影坐标
+     * @param startNanos 动画起点，取自 {@link System#nanoTime()}
+     * @param nowNanos   本帧采样时刻，不早于 {@code startNanos}
+     */
+    private static void applyEntrance(Element marker, long startNanos, long nowNanos) {
+        double elapsed = elapsedMillis(startNanos, nowNanos);
+        double alpha = easeOutQuad(progress(elapsed, ENTER_FADE_MS));
+        double lift = elapsed >= ENTER_FALL_MS
+                ? 0d
+                : -ENTER_DROP * (1d - easeOutCubic(progress(elapsed, ENTER_FALL_MS)));
+        style(marker, "opacity", number(alpha));
+        style(marker, "transform", translateY(lift));
+    }
+
+    /**
+     * 把锁定标记设置为当前收拢帧：左右两翼分别从外侧夹向中心，轻微过冲后回稳；
+     * 标注块延迟淡入并从左向右滑到引线旁。
+     *
+     * @param nowNanos 本帧采样时刻；读取调用方已确保非负的 {@code lockMotionStartNanos}
+     */
+    private static void applyLockMotion(long nowNanos) {
+        double elapsed = elapsedMillis(lockMotionStartNanos, nowNanos);
+        double offset = elapsed >= LOCK_CLOSE_MS
+                ? 0d
+                : LOCK_SPREAD * (1d - easeOutBack(progress(elapsed, LOCK_CLOSE_MS)));
+        double wingAlpha = easeOutQuad(progress(elapsed, LOCK_WING_FADE_MS));
+        style(lockLeftWing, "transform", translateX(-offset));
+        style(lockRightWing, "transform", translateX(offset));
+        style(lockLeftWing, "opacity", number(wingAlpha));
+        style(lockRightWing, "opacity", number(wingAlpha));
+
+        double callout = progress(elapsed - LOCK_CALLOUT_DELAY_MS, LOCK_CALLOUT_MS);
+        style(lockCallout, "opacity", number(easeOutQuad(callout)));
+        style(lockCallout, "transform", translateX(-LOCK_CALLOUT_SLIDE * (1d - easeOutCubic(callout))));
     }
 
     /**
@@ -382,6 +543,107 @@ public final class TargetDesignatorHud {
      */
     private static String pixels(double value) {
         return Double.toString(Math.round(value * 1000d) / 1000d) + "px";
+    }
+
+    /**
+     * 将无单位数值舍入到三位小数，供 opacity 等标量样式使用。
+     *
+     * @param value 任意有限数值
+     * @return 三位小数的十进制文本
+     */
+    private static String number(double value) {
+        return Double.toString(Math.round(value * 1000d) / 1000d);
+    }
+
+    /**
+     * 生成水平位移的内联 transform；位移为零时返回 {@code none}，避免保留无意义的变换层。
+     *
+     * @param value 水平位移，单位文档 CSS 像素；正值向右
+     * @return AUI 可解析的 transform 文本
+     */
+    private static String translateX(double value) {
+        return Math.abs(value) < 0.0005d ? "none" : "translateX(" + pixels(value) + ")";
+    }
+
+    /**
+     * 生成竖直位移的内联 transform；位移为零时返回 {@code none}，移除动画期间的变换层。
+     *
+     * @param value 竖直位移，单位文档 CSS 像素；正值向下
+     * @return AUI 可解析的 transform 文本
+     */
+    private static String translateY(double value) {
+        return Math.abs(value) < 0.0005d ? "none" : "translateY(" + pixels(value) + ")";
+    }
+
+    /**
+     * 计算从动效起点到本帧经过的毫秒数。
+     *
+     * @param startNanos 动画起点纳秒时刻
+     * @param nowNanos   本帧纳秒时刻，不早于起点
+     * @return 经过的毫秒数，非负
+     */
+    private static double elapsedMillis(long startNanos, long nowNanos) {
+        return (nowNanos - startNanos) / 1_000_000d;
+    }
+
+    /**
+     * 把经过时间归一化为给定总时长的进度。
+     *
+     * @param elapsed  已过时间，单位毫秒；小于零按尚未开始处理
+     * @param duration 动画总时长，单位毫秒；必须为正
+     * @return 0 到 1 之间的线性进度
+     */
+    private static double progress(double elapsed, double duration) {
+        if (elapsed <= 0d) return 0d;
+        if (elapsed >= duration) return 1d;
+        return elapsed / duration;
+    }
+
+    /**
+     * 二次缓出曲线，用于透明度淡入：起始变化较快，接近终值时平稳收束。
+     *
+     * @param progress 0 到 1 之间的线性进度
+     * @return 0 到 1 之间的缓出进度
+     */
+    private static double easeOutQuad(double progress) {
+        double inverse = 1d - progress;
+        return 1d - inverse * inverse;
+    }
+
+    /**
+     * 三次缓出曲线，用于下落与标注滑入：快速离开起点，末段减速到位。
+     *
+     * @param progress 0 到 1 之间的线性进度
+     * @return 0 到 1 之间的缓出进度
+     */
+    private static double easeOutCubic(double progress) {
+        double inverse = 1d - progress;
+        return 1d - inverse * inverse * inverse;
+    }
+
+    /**
+     * 带轻微过冲的三次缓出曲线，用于锁定的机械夹紧：越过终点约 10% 后回落并停在 1。
+     *
+     * @param progress 0 到 1 之间的线性进度
+     * @return 0 到 1 之间且中段略大于 1 的进度值
+     */
+    private static double easeOutBack(double progress) {
+        double shifted = progress - 1d;
+        double overshoot = BACK_OVERSHOOT + 1d;
+        return 1d + overshoot * shifted * shifted * shifted + BACK_OVERSHOOT * shifted * shifted;
+    }
+
+    /** 一个已显示发现目标的入场起点与本帧可见标记；节点换位时沿用同一进度。 */
+    private static final class FoundMotion {
+        private final long startNanos;
+        private long lastSeenFrame;
+
+        /**
+         * @param startNanos 目标首次作为发现态绘制时的纳秒时刻
+         */
+        private FoundMotion(long startNanos) {
+            this.startNanos = startNanos;
+        }
     }
 
     /** 一个发现态标记的节点与其名称节点；文本缓存用于跳过未变化的写入。 */
