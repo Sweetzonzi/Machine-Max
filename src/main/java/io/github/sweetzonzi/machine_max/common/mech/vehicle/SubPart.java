@@ -80,12 +80,13 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
@@ -1357,12 +1358,39 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     @Override
     @Nullable
     public BFDamageContext createContextFromVanilla(DamageSource source, float amount) {
-        // 原版伤害缺少弹道信息，返回仅含 source+baseDamage 的低信息量上下文
+        // 原版伤害没有弹道上下文；补出方向，使刚体冲量与入射角不只对显式协议命中生效。
         return BFDamageContext.builder()
                 .source(source)
                 .baseDamage(amount)
+                .hitVelocity(vanillaHitVelocity(source))
                 .penetration(amount)
                 .build();
+    }
+
+    /**
+     * 从协议外伤害来源推导入射方向：爆炸取来源位置指向本零件，投射物取飞行方向，
+     * 活体取视线，其余有源位置伤害取来源位置指向本零件；无源位置时返回零矢量。
+     */
+    private Vec3 vanillaHitVelocity(DamageSource source) {
+        if (source.is(DamageTypes.EXPLOSION) || source.is(DamageTypes.PLAYER_EXPLOSION)) {
+            return radialHitVelocity(source.getSourcePosition());
+        }
+        Entity direct = source.getDirectEntity();
+        if (direct instanceof Projectile projectile) {
+            Vec3 motion = projectile.getDeltaMovement();
+            return motion.lengthSqr() > 1.0e-12 ? motion.scale(20.0) : Vec3.ZERO;
+        }
+        if (direct instanceof LivingEntity attacker) {
+            return attacker.getViewVector(1.0f);
+        }
+        return radialHitVelocity(source.getSourcePosition());
+    }
+
+    private Vec3 radialHitVelocity(@Nullable Vec3 origin) {
+        if (origin == null) return Vec3.ZERO;
+        Vector3f location = body.getPhysicsLocation(null);
+        Vec3 direction = new Vec3(location.x - origin.x, location.y - origin.y, location.z - origin.z);
+        return direction.lengthSqr() > 1.0e-12 ? direction : Vec3.ZERO;
     }
 
     /**
@@ -2322,4 +2350,3 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                 part.variant, part.getModelController().getModel(), number.floatValue()));
     }
 }
-
