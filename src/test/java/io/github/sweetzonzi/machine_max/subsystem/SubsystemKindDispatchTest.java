@@ -8,6 +8,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.SubsystemKind
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverAxisAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.JointDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverSubsystemStaticAttr;
@@ -190,6 +191,7 @@ class SubsystemKindDispatchTest {
         assertEquals("ZYX", explicit.getRotationOrder());
         assertEquals(1200f, jointStatic.getAxes().get(Axis.YR).maxForce());
         assertEquals(90f, jointStatic.getAxes().get(Axis.YR).maxSpeed());
+        assertFalse(jointStatic.getAxes().get(Axis.YR).spring());
 
         AbstractSubsystemAttr install = parseInstall("""
                 {"type":"machine_max:joint_driver","definition":"machine_max_test:probe",
@@ -198,6 +200,43 @@ class SubsystemKindDispatchTest {
 
         assertInstanceOf(JointDriverSubsystemAttr.class, install);
         assertEquals("door_hinge", ((JointDriverSubsystemAttr) install).getControlledConnector());
+    }
+
+    @Test
+    void springAxesCanInheritOverrideAndCombineWithServo() {
+        var definition = assertInstanceOf(JointDriverSubsystemStaticAttr.class, parseStatic("""
+                {"type":"machine_max:joint_driver","axes":{
+                    "X":{"spring":true},
+                    "XR":{"stiffness":0.8,"damping":0},
+                    "YR":{"max_force":5,"max_speed":900,"damping":0.066}
+                }}
+                """));
+        var inherited = definition.axes.get(Axis.X);
+        assertTrue(inherited.spring());
+        assertTrue(inherited.stiffness().isEmpty() && inherited.damping().isEmpty());
+        var spring = definition.axes.get(Axis.XR);
+        assertTrue(spring.spring());
+        assertEquals(0f, spring.maxForce());
+        assertEquals(0.8f, spring.stiffness().orElseThrow());
+        assertEquals(0f, spring.damping().orElseThrow());
+        var mixed = definition.axes.get(Axis.YR);
+        assertTrue(mixed.spring());
+        assertEquals(5f, mixed.maxForce());
+        assertEquals(0.066f, mixed.damping().orElseThrow());
+        for (var axis : definition.axes.values()) {
+            var json = JointDriverAxisAttr.CODEC.encodeStart(JsonOps.INSTANCE, axis).getOrThrow();
+            assertEquals(axis, JointDriverAxisAttr.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
+        }
+    }
+
+    @Test
+    void jointDriveRejectsEmptyAxesUnpairedServoAndInvalidCoefficients() {
+        for (String json : List.of("{}", "{\"spring\":false}", "{\"max_speed\":3}",
+                "{\"spring\":true,\"max_force\":2}", "{\"spring\":true,\"stiffness\":-1}",
+                "{\"stiffness\":3,\"damping\":-1}", "{\"max_speed\":900,\"max_force\":0}")) {
+            assertTrue(JointDriverAxisAttr.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(json))
+                    .error().isPresent(), json);
+        }
     }
 
     @Test

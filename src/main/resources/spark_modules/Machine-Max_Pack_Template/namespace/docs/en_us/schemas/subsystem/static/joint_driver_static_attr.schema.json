@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/joint_driver_static_attr.json",
   "title": "Animation Joint Driver Static Attributes",
-  "description": "Configures the joint axes, rotation order, and per-axis drive limits. Rotational speed is in degrees per second; translation speed is in meters per second.",
+  "description": "Per-axis servo and spring drives can follow the same animation target independently or together.",
   "definitions": {
     "JointDriverAxisAttr": {
       "type": "object",
@@ -10,15 +10,39 @@
         "max_force": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "Maximum drive force: N for translation axes and N·m for rotation axes."
+          "description": "Servo force or torque limit in N or N·m. Spring output is independent of this limit."
         },
         "max_speed": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "Maximum servo speed: m/s for translation axes and °/s for rotation axes."
+          "description": "Maximum servo velocity in m/s or °/s. Supply together with max_force."
+        },
+        "spring": {
+          "type": "boolean",
+          "default": false,
+          "description": "Set true to animate the spring equilibrium. Either coefficient also enables it. Omitted coefficients use the connector preset."
+        },
+        "stiffness": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Spring stiffness during animation in N/m or N·m/°."
+        },
+        "damping": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Damping during animation in N·s/m or N·m·s/°."
         }
       },
-      "required": ["max_force", "max_speed"],
+      "dependencies": {
+        "max_force": ["max_speed"],
+        "max_speed": ["max_force"]
+      },
+      "anyOf": [
+        { "required": ["max_force"] },
+        { "required": ["spring"], "properties": { "spring": { "const": true } } },
+        { "required": ["stiffness"] },
+        { "required": ["damping"] }
+      ],
       "additionalProperties": false
     }
   },
@@ -55,7 +79,7 @@
       },
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "Axes written by the animation driver. A declared axis is servo-driven only while its locator bone chain has animation contribution."
+      "description": "Drive the declared axes while animation affects the locator. Release restores connector springs and prior motor settings."
     },
     "sounds": {
       "type": "object",
@@ -77,7 +101,9 @@
         "YR": {
           "max_force": 1200,
           "max_speed": 90
-        }
+        },
+        "XR": { "stiffness": 0.8, "damping": 0.066, "max_force": 5, "max_speed": 900 },
+        "ZR": { "spring": true }
       }
     }
   ]

@@ -8,7 +8,7 @@ import lombok.Getter;
 
 import java.util.Map;
 
-/** 动画关节执行器型号参数：旋转顺序及参与动画跟随的平动轴、旋转轴。 */
+/** 动画关节执行器型号参数，包含旋转顺序和各轴的伺服、弹簧配置。 */
 @Getter
 public class JointDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public final String rotationOrder;

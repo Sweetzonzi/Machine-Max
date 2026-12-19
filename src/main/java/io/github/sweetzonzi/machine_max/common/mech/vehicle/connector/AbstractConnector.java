@@ -20,7 +20,6 @@ import com.jme3.bullet.joints.New6Dof;
 import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.bullet.objects.PhysicsBody;
 import com.jme3.bullet.objects.PhysicsRigidBody;
-import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
@@ -64,7 +63,6 @@ import org.joml.Quaternionf;
 
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 
 @Getter
@@ -301,108 +299,88 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
         adjustJoint();//调整关节属性
     }
 
-    /**
-     * 根据储存的关节属性调整关节
-     */
+    /** 创建关节时初始化安装限位及被动弹簧。 */
     protected void adjustJoint() {
-        // 关节始终允许两端碰撞，同装配体过滤由 SubPart.onPreCollision 负责。
-        // 不保留 Bullet 的 ignoreList：该列表在关节移除后不会清除，
-        // 会让分裂后断裂点两侧的零件永久互相穿透。
+        // Bullet 的忽略列表会跨关节拆分保留。相连刚体的碰撞由 SubPart.onPreCollision 过滤。
         joint.setCollisionBetweenLinkedBodies(true);
-        joint.set(MotorParam.LowerLimit, 3, 0);
-        joint.set(MotorParam.LowerLimit, 4, 0);
-        joint.set(MotorParam.LowerLimit, 5, 0);
-        joint.set(MotorParam.UpperLimit, 3, 0);
-        joint.set(MotorParam.UpperLimit, 4, 0);
-        joint.set(MotorParam.UpperLimit, 5, 0);
-        for (Map.Entry<String, JointAttr> entry : attr.getJointAttrs().entrySet()) {//设置各轴关节属性(0~2为XYZ轴平动，3~5为XYZ轴转动)
-            int i = Axis.getValue(entry.getKey());//获取轴序号
-            JointAttr jointAttr = entry.getValue();//获取轴属性
-            if (this instanceof AdvancedConnector) {
-                if (jointAttr != null) {
-                    float m_eff;//有效质量估算值，用于限制关节刚度和阻尼，避免数值不稳定
-                    float safe = 0.95f;//安全系数
-                    if (i <= 2)//平动轴以两物体质量计算等效质量
-                        m_eff = computeEffectiveMass(joint.getBodyA().getMass(), joint.getBodyB().getMass());
-                    else {//转动轴以两物体转动惯量计算等效质量
-                        Vector3f axis = joint.getAxis(i - 3, null);
-                        m_eff = computeEffectiveInertia(
-                                computeMomentOfInertia(joint.getBodyA(), axis),
-                                computeMomentOfInertia(joint.getBodyB(), axis)
-                        );
-                    }
-                    // 两端关节帧均绕 Y 旋转半圈，X、Z 基轴反向。Bullet 的单轴角读数又与
-                    // B 相对 A 的转角反号，故从安装坐标系配置角换到关节读数时仅 YR 需要反号。
-                    if (i != 4) {
-                        var v = i <= 2 ? (i == 1 ? 1 : -1) : Math.PI / 180;
-                        if (jointAttr.lowerLimit() != null)
-                            joint.set(MotorParam.LowerLimit, i, (float) (jointAttr.lowerLimit() * v));
-                        if (jointAttr.upperLimit() != null)
-                            joint.set(MotorParam.UpperLimit, i, (float) (jointAttr.upperLimit() * v));
-                        if (jointAttr.equilibrium() != null)
-                            joint.set(MotorParam.Equilibrium, i, (float) (jointAttr.equilibrium() * v));
-                    } else { // 对区间取负时上下界互换
-                        if (jointAttr.upperLimit() != null)
-                            joint.set(MotorParam.LowerLimit, i, (float) (jointAttr.upperLimit() * - Math.PI / 180));
-                        if (jointAttr.lowerLimit() != null)
-                            joint.set(MotorParam.UpperLimit, i, (float) (jointAttr.lowerLimit() * - Math.PI / 180));
-                        if (jointAttr.equilibrium() != null)
-                            joint.set(MotorParam.Equilibrium, i, (float) (jointAttr.equilibrium() * - Math.PI / 180));
-                    }
-                    if (jointAttr.stiffness() != null) {
-                        // 旋转轴刚度: JSON中为N·m/deg，Bullet需要N·m/rad，乘以180/π转换
-                        float stiffness = (float) (jointAttr.stiffness() * (i <= 2 ? 1 : 180.0 / Math.PI));
-                        if (!getPhysicsLevel().getMcLevel().isClientSide()) {
-                            float maxStiffness = safe * 4 * m_eff / (1f / getPhysicsLevel().getTps() / getPhysicsLevel().getTps());  // 稳定性条件: k_max = 4·m_eff/Δt²
-                            if (stiffness > maxStiffness) {
-                                stiffness = maxStiffness;
-                                MachineMax.LOGGER.warn("连接点{}(部件{})与连接点{}(部件{})的{}轴的刚度值过大:{}，已自动限制为{}！",
-                                        this.getDisplayName().getString(),
-                                        Component.translatable(this.subPart.part.name).getString(),
-                                        attachedConnector.getDisplayName().getString(),
-                                        Component.translatable(attachedConnector.subPart.part.name).getString(),
-                                        i, stiffness, maxStiffness);
-                            }
-                        }
-                        joint.set(MotorParam.Stiffness, i, stiffness);
-                        joint.enableSpring(i, true);
-                    }
-                    if (jointAttr.damping() != null) {
-                        //限制最大阻尼以确保稳定性
-                        // 旋转轴阻尼: JSON中为N·m·s/deg，Bullet需要N·m·s/rad，乘以180/π转换
-                        float damping = (float) (jointAttr.damping() * (i <= 2 ? 1 : 180.0 / Math.PI));
-                        if (!getPhysicsLevel().getMcLevel().isClientSide()) {
-                            float stiffness = joint.get(MotorParam.Stiffness, i) / getPhysicsLevel().getTps() / getPhysicsLevel().getTps() / m_eff;
-                            float maxDamping;
-                            if (stiffness >= 4f - 1e-6f) {
-                                maxDamping = 0f; // 刚度已达上限，阻尼只能为0
-                            } else {
-                                float C_max = (4f - stiffness) / 2f;
-                                maxDamping = C_max * m_eff * getPhysicsLevel().getTps();
-                            }
-                            maxDamping *= safe; // 安全系数
-                            if (damping > maxDamping) {
-                                damping = maxDamping;
-                                joint.set(MotorParam.MotorErp, i, 0.5f);
-                                joint.set(MotorParam.StopErp, i, 0.2f);
-                                MachineMax.LOGGER.warn("连接点{}(部件{})与连接点{}(部件{})的{}轴的阻尼值过大:{}，已自动限制为{}！",
-                                        this.getDisplayName().getString(),
-                                        Component.translatable(this.subPart.part.name).getString(),
-                                        attachedConnector.getDisplayName().getString(),
-                                        Component.translatable(attachedConnector.subPart.part.name).getString(),
-                                        i, damping, maxDamping);
-                            }
-                        }
-                        joint.set(MotorParam.Damping, i, damping);
-                        joint.set(MotorParam.MotorCfm, i, 1e-5f);
-                        joint.set(MotorParam.StopCfm, i, 1e-5f);
-                        joint.enableSpring(i, true);
-                    }
-                }
-            } else {
-                //TODO:混合两个AttachPoint关节的属性信息，并应用于关节
+        for (int i = 3; i < 6; i++) {
+            joint.set(MotorParam.LowerLimit, i, 0);
+            joint.set(MotorParam.UpperLimit, i, 0);
+        }
+        if (!(this instanceof AdvancedConnector)) return;
+        attr.getJointAttrs().forEach((name, preset) -> {
+            int axis = Axis.getValue(name);
+            // 安装帧绕 Y 半圈，Bullet 又反向读取转角。YR 取负时交换上下界。
+            double scale = jointScale(axis);
+            Float lower = axis == 4 ? preset.upperLimit() : preset.lowerLimit();
+            Float upper = axis == 4 ? preset.lowerLimit() : preset.upperLimit();
+            if (lower != null) joint.set(MotorParam.LowerLimit, axis, (float) (lower * scale));
+            if (upper != null) joint.set(MotorParam.UpperLimit, axis, (float) (upper * scale));
+            // CFM 只作用于电机和限位行，与 Spring2 的弹簧限幅独立。
+            if (preset.damping() != null) {
+                joint.set(MotorParam.MotorCfm, axis, 1e-5f);
+                joint.set(MotorParam.StopCfm, axis, 1e-5f);
+            }
+            applySpringPreset(axis, preset);
+        });
+    }
+
+    /**
+     * 将安装帧的米或度换算为 Bullet 关节读数。
+     *
+     * @param axis 自由度序号，0～2 为平动，3～5 为转动
+     * @return 含轴方向的换算系数
+     */
+    private static double jointScale(int axis) {
+        return switch (axis) {
+            case 0, 2 -> -1;
+            case 1 -> 1;
+            case 4 -> -Math.PI / 180;
+            default -> Math.PI / 180;
+        };
+    }
+
+    /**
+     * 物理线程释放动画接管的单轴弹簧。缺省项恢复为零，限位和其它轴保持当前设置。
+     *
+     * @param axis 自由度序号，0～2 为平动，3～5 为转动
+     */
+    public void restoreSpring(int axis) {
+        for (var entry : attr.getJointAttrs().entrySet()) {
+            if (Axis.getValue(entry.getKey()) == axis) {
+                applySpringPreset(axis, entry.getValue());
+                return;
             }
         }
+        applySpringPreset(axis, null);
+    }
+
+    /**
+     * 物理线程应用连接点的自然平衡点和被动弹簧。缺省系数恢复为 Bullet 初值零。
+     *
+     * @param axis 自由度序号，范围 0～5
+     * @param preset 安装帧下的关节参数，空值代表未配置该轴
+     */
+    private void applySpringPreset(int axis, @Nullable JointAttr preset) {
+        float equilibrium = preset == null || preset.equilibrium() == null ? 0f
+                : (float) (preset.equilibrium() * jointScale(axis));
+        joint.setEquilibriumPoint(axis, equilibrium);
+        Float k = preset == null ? null : preset.stiffness();
+        Float d = preset == null ? null : preset.damping();
+        joint.setStiffness(axis, k == null ? 0f : springCoefficient(axis, k), true);
+        joint.setDamping(axis, d == null ? 0f : springCoefficient(axis, d), true);
+        joint.enableSpring(axis, k != null || d != null);
+    }
+
+    /**
+     * 将内容包的弹簧系数换算到 Bullet 单位。转动轴按每度配置，求解器按每弧度计算。
+     *
+     * @param axis 自由度序号，范围 0～5
+     * @param value 非负的刚度或阻尼
+     * @return 平动轴原值，转动轴换算后的系数
+     */
+    public static float springCoefficient(int axis, float value) {
+        return axis < 3 ? value : (float) Math.toDegrees(value);
     }
 
     /**
@@ -842,48 +820,5 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
         body = null;
         PhysicsBodyExtensionKt.setOwner(point, null);
         if (point.isInWorld()) getPhysicsLevel().getWorld().removeCollisionObject(point);
-    }
-
-    // 计算物体绕特定轴的转动惯量
-    private static float computeMomentOfInertia(PhysicsRigidBody body, Vector3f axisWorld) {
-
-        // 静态物体处理
-        if (body.getMass() == 0f) {
-            return Float.MAX_VALUE; // 静态物体视为无穷大惯量
-        }
-
-        // 获取逆转动惯量张量（世界坐标系）
-        Matrix3f invInertiaWorld = new Matrix3f();
-        body.getInverseInertiaWorld(invInertiaWorld);
-
-        // 计算轴方向上的逆转动惯量: (axis^T * invI * axis)
-        Vector3f tmp = new Vector3f();
-        invInertiaWorld.mult(axisWorld, tmp);
-        float invI_axis = axisWorld.dot(tmp);
-
-        // 避免除零错误
-        if (invI_axis <= 1e-6f) return Float.MAX_VALUE;
-
-        return 1f / invI_axis; // 实际转动惯量 = 1 / (axis^T * invI * axis)
-    }
-
-    // 计算等效转动惯量
-    private static float computeEffectiveInertia(float I1, float I2) {
-        // 处理静态物体（无穷大惯量）
-        if (I1 == Float.MAX_VALUE || I1 <= 0) return I2;
-        if (I2 == Float.MAX_VALUE || I2 <= 0) return I1;
-
-        // 标准公式: I_eff = (I1 * I2) / (I1 + I2)
-        return (I1 * I2) / (I1 + I2);
-    }
-
-    // 计算等效质量
-    private static float computeEffectiveMass(float m1, float m2) {
-        // 处理静态物体（无穷大质量）
-        if (m1 == Float.MAX_VALUE || m1 <= 0) return m2;
-        if (m2 == Float.MAX_VALUE || m2 <= 0) return m1;
-
-        // 标准公式: m_eff = (m1 * m2) / (m1 + m2)
-        return (m1 * m2) / (m1 + m2);
     }
 }

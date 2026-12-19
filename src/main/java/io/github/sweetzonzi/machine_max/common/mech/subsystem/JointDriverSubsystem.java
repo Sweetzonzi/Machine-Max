@@ -24,7 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 以连接点 locator 的动画姿态为目标，按配置力值驱动高级连接器的 6 自由度关节。 */
+/** 以连接点 locator 的动画姿态为目标，逐轴驱动高级连接器的伺服或弹簧。 */
 public class JointDriverSubsystem extends BasicSubsystem {
     public final JointDriverSubsystemAttr attr;
     @Nullable
@@ -52,6 +52,7 @@ public class JointDriverSubsystem extends BasicSubsystem {
         }
     }
 
+    /** 物理线程在动画采样后写入本步关节目标，片段退出或关节更换时释放接管。 */
     @Override
     public void onPostAnimationPhysicsTick() {
         if (!isActive() || connector == null || connector.joint == null
@@ -74,6 +75,7 @@ public class JointDriverSubsystem extends BasicSubsystem {
                 previousRotationOrder = joint.getRotationOrder();
                 joint.setRotationOrder(rotationOrder);
             }
+            attr.staticAttribute.axes.forEach((axis, config) -> configureAxis(joint, axis.getValue(), config));
             drivenJoint = joint;
         }
 
@@ -86,23 +88,50 @@ public class JointDriverSubsystem extends BasicSubsystem {
         for (Map.Entry<Axis, JointDriverAxisAttr> entry : attr.staticAttribute.axes.entrySet()) {
             int axis = entry.getKey().getValue();
             JointDriverAxisAttr axisAttr = entry.getValue();
-            applyServoTarget(joint, axis, JointTargetSampler.servoTarget(target, entry.getKey()), axisAttr);
+            applyTarget(joint, axis, JointTargetSampler.servoTarget(target, entry.getKey()), axisAttr);
+        }
+        joint.getBodyA().activate();
+        joint.getBodyB().activate();
+    }
+
+    /**
+     * 物理线程接管单轴。动画弹簧在 Bullet 求解时按本步有效质量和步长限制刚度及阻尼。
+     *
+     * @param joint 当前安装的关节
+     * @param axis 自由度序号，范围 0～5
+     * @param config 执行器的单轴配置，缺省的弹簧系数沿用安装值
+     */
+    private static void configureAxis(New6Dof joint, int axis, JointDriverAxisAttr config) {
+        boolean servo = config.maxForce() > 0f;
+        setMotorEnabled(joint, axis, servo);
+        setServoEnabled(joint, axis, servo);
+        if (servo) {
+            joint.set(MotorParam.MaxMotorForce, axis, config.maxForce());
+            joint.set(MotorParam.TargetVelocity, axis,
+                    axis < 3 ? config.maxSpeed() : (float) Math.toRadians(config.maxSpeed()));
+        }
+        if (config.spring()) {
+            config.stiffness().ifPresent(k -> joint.setStiffness(axis, AdvancedConnector.springCoefficient(axis, k), true));
+            config.damping().ifPresent(d -> joint.setDamping(axis, AdvancedConnector.springCoefficient(axis, d), true));
+            joint.enableSpring(axis, true);
         }
     }
 
-    private void applyServoTarget(New6Dof joint, int axis, float requestedTarget, JointDriverAxisAttr attr) {
+    /**
+     * 物理线程将同一动画目标写给该轴启用的驱动。平衡点使用 Bullet 关节读数。
+     *
+     * @param joint 当前安装的关节
+     * @param axis 自由度序号，范围 0～5
+     * @param requestedTarget 动画采样目标（m 或 rad）
+     * @param config 本轴驱动配置
+     */
+    private void applyTarget(New6Dof joint, int axis, float requestedTarget, JointDriverAxisAttr config) {
         float lower = joint.get(MotorParam.LowerLimit, axis);
         float upper = joint.get(MotorParam.UpperLimit, axis);
         float target = lower <= upper ? Math.clamp(requestedTarget, lower, upper) : requestedTarget;
-        float maxSpeed = axis < 3 ? attr.maxSpeed() : (float) Math.toRadians(attr.maxSpeed());
-
-        joint.set(MotorParam.MaxMotorForce, axis, attr.maxForce());
-        joint.set(MotorParam.TargetVelocity, axis, maxSpeed);
-        joint.set(MotorParam.ServoTarget, axis, target);
-        setMotorEnabled(joint, axis, true);
-        setServoEnabled(joint, axis, true);
-        joint.getBodyA().activate();
-        joint.getBodyB().activate();
+        connector.setAnimationTarget(axis, target);
+        if (config.spring()) joint.setEquilibriumPoint(axis, target);
+        if (config.maxForce() > 0f) joint.set(MotorParam.ServoTarget, axis, target);
     }
 
     private boolean hasAnimationContribution(List<OBone> boneChain) {
@@ -148,12 +177,22 @@ public class JointDriverSubsystem extends BasicSubsystem {
         return Map.copyOf(states);
     }
 
+    /** 物理线程释放本驱动写入的轴。被动弹簧由连接点重建，其他控制器的电机状态按接管前的值恢复。 */
     private void releaseDrive() {
         New6Dof joint = drivenJoint;
         if (joint == null) return;
-        if (joint.getPhysicsSpace() != null) {
-            previousMotorStates.forEach((axis, state) -> restoreAxis(joint, axis, state));
-            if (previousRotationOrder != null) joint.setRotationOrder(previousRotationOrder);
+        boolean installed = joint == connector.joint;
+        if (installed && previousRotationOrder != null) joint.setRotationOrder(previousRotationOrder);
+        for (var entry : attr.staticAttribute.axes.entrySet()) {
+            int axis = entry.getKey().getValue();
+            connector.setAnimationTarget(axis, Float.NaN);
+            if (!installed) continue;
+            if (entry.getValue().spring()) connector.restoreSpring(axis);
+            restoreAxis(joint, axis, previousMotorStates.get(axis));
+        }
+        if (installed) {
+            joint.getBodyA().activate();
+            joint.getBodyB().activate();
         }
         drivenJoint = null;
         previousRotationOrder = null;

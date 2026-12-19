@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/joint_driver_static_attr.json",
   "title": "动画关节执行器静态属性",
-  "description": "设置动画目标使用的关节轴、旋转顺序和各轴驱动上限。角轴速度单位为度/秒，平移轴速度单位为米/秒。",
+  "description": "设置关节旋转顺序和各轴的动画跟随方式。伺服与弹簧可独立启用或共用同一目标。",
   "definitions": {
     "JointDriverAxisAttr": {
       "type": "object",
@@ -10,15 +10,39 @@
         "max_force": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "该轴最大驱动力；平移轴单位 N，旋转轴单位 N·m。"
+          "description": "伺服力上限（N 或 N·m）。弹簧输出独立于此上限。"
         },
         "max_speed": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "该轴最大伺服速度；平移轴单位 m/s，旋转轴单位 °/s。"
+          "description": "伺服最大速度（m/s 或 °/s）。与 max_force 成对填写。"
+        },
+        "spring": {
+          "type": "boolean",
+          "default": false,
+          "description": "设为 true 让弹簧平衡点跟随动画。指定刚度或阻尼也会启用跟随，省略的系数沿用连接点预设。"
+        },
+        "stiffness": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "驱动期间的刚度（N/m 或 N·m/°）。"
+        },
+        "damping": {
+          "type": "number",
+          "minimum": 0,
+          "description": "驱动期间的阻尼（N·s/m 或 N·m·s/°）。"
         }
       },
-      "required": ["max_force", "max_speed"],
+      "dependencies": {
+        "max_force": ["max_speed"],
+        "max_speed": ["max_force"]
+      },
+      "anyOf": [
+        { "required": ["max_force"] },
+        { "required": ["spring"], "properties": { "spring": { "const": true } } },
+        { "required": ["stiffness"] },
+        { "required": ["damping"] }
+      ],
       "additionalProperties": false
     }
   },
@@ -68,7 +92,7 @@
       },
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "动画执行器写入的轴；仅声明并有动画影响的轴会启用伺服。"
+      "description": "动画影响挂点时接管声明的轴，释放后恢复连接点弹簧预设和接管前的电机状态。"
     },
     "sounds": {
       "type": "object",
@@ -90,7 +114,9 @@
         "YR": {
           "max_force": 1200,
           "max_speed": 90
-        }
+        },
+        "XR": { "stiffness": 0.8, "damping": 0.066, "max_force": 5, "max_speed": 900 },
+        "ZR": { "spring": true }
       }
     }
   ]

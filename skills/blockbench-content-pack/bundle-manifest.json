@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-19",
+  "bundled_on": "2026-12-20",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
     "revision": "f4dc09a706a19c8b2c89e0633e536b71cf3b4959",
@@ -361,8 +361,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/joint_driver_static_attr.schema.json",
-        "bytes": 3102,
-        "sha256": "e196030b4cd90291e68337d6c2c314d255d9b19f151086eb717b3137b4db463c"
+        "bytes": 4072,
+        "sha256": "0f578861a4f65a64e64cc7f2f3c0b014be5621b59db2b728cab7061904c31e3b"
       },
       {
         "path": "references/schemas/subsystem/static/launcher_static_attr.schema.json",
