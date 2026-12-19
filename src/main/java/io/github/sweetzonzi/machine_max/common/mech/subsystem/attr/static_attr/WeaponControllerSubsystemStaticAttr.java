@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControlConfig;
 import lombok.Getter;
 
 import java.util.List;
@@ -41,6 +42,8 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
      * 列表顺序是默认归属：默认操作者在最前、接管方在后、{@code crew_any_control} 兜底；
      * 临时抢占靠信号自带的越级量。只瞄不开火的设备（CITV）在这里写一条 aim 频道，它的信号恒不带扳机位。 */
     private final List<String> controlInputs;
+    /** 火控能力与共用距离上限。 */
+    private final FireControlConfig fireControl;
 
     public static final MapCodec<WeaponControllerSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
@@ -48,9 +51,20 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
             Codec.FLOAT.optionalFieldOf("ripple_interval", 0.1f).forGetter(WeaponControllerSubsystemStaticAttr::getRippleInterval),
             Codec.FLOAT.optionalFieldOf("aim_tolerance_deg", 3.0f).forGetter(WeaponControllerSubsystemStaticAttr::getAimToleranceDeg),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("crew_gunner_control", "crew_commander_control", "crew_any_control")).forGetter(WeaponControllerSubsystemStaticAttr::getControlInputs),
-            BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr)
+            BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr),
+            FireControlConfig.FIELD.forGetter(WeaponControllerSubsystemStaticAttr::getFireControl)
     ).apply(instance, WeaponControllerSubsystemStaticAttr::new));
 
+    /**
+     * 内容包加载时构造未启用火控的型号，主线程和物理线程只读。
+     *
+     * @param basicAttr 子系统通用属性
+     * @param defaultFireMode 默认射击模式
+     * @param rippleInterval 轮射间隔，单位为秒
+     * @param aimToleranceDeg 瞄准容差，单位为度，大于 180 时允许任意方向
+     * @param controlInputs 按默认优先顺序排列的控制输入频道
+     * @param sounds 子系统音效配置
+     */
     public WeaponControllerSubsystemStaticAttr(
             BasicAttr basicAttr,
             FireMode defaultFireMode,
@@ -58,11 +72,34 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
             float aimToleranceDeg,
             List<String> controlInputs,
             BasicSoundAttr sounds) {
+        this(basicAttr, defaultFireMode, rippleInterval, aimToleranceDeg, controlInputs, sounds, FireControlConfig.DISABLED);
+    }
+
+    /**
+     * 内容包加载时构造包含火控配置的型号，主线程和物理线程只读。
+     *
+     * @param basicAttr 子系统通用属性
+     * @param defaultFireMode 默认射击模式
+     * @param rippleInterval 轮射间隔，单位为秒
+     * @param aimToleranceDeg 瞄准容差，单位为度，大于 180 时允许任意方向
+     * @param controlInputs 按默认优先顺序排列的控制输入频道
+     * @param sounds 子系统音效配置
+     * @param fireControl 火控能力与共用距离上限，未启用时为 {@link FireControlConfig#DISABLED}
+     */
+    public WeaponControllerSubsystemStaticAttr(
+            BasicAttr basicAttr,
+            FireMode defaultFireMode,
+            float rippleInterval,
+            float aimToleranceDeg,
+            List<String> controlInputs,
+            BasicSoundAttr sounds,
+            FireControlConfig fireControl) {
         super(basicAttr, sounds);
         this.defaultFireMode = defaultFireMode;
         this.rippleInterval = rippleInterval;
         this.aimToleranceDeg = aimToleranceDeg;
         this.controlInputs = controlInputs;
+        this.fireControl = fireControl;
     }
 
     @Override

@@ -4,6 +4,7 @@ import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Vector3f;
 import com.jme3.bullet.joints.New6Dof;
+import io.github.sweetzonzi.ballistics_framework.api.trajectory.FiringSolution;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimGeometrySnapshot;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
@@ -21,6 +22,8 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.Signal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
+import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControl;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -79,16 +82,58 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      */
     private volatile Map<LauncherSubsystem, String> launchers = Map.of();
 
+    /** 仅在配置需要时随本次执行器绑定创建，结构变化后两端的采样与计算结果整体失效。 */
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private volatile WeaponFireControl fireControl;
+
+    /**
+     * 主线程发布同一游戏刻的参考管、发射条件和目标状态，供物理执行和客户端显示共用。
+     *
+     * @param launcher 本次选择的参考管
+     * @param shot 待发弹的出膛状态，不含随机散布
+     * @param target 锁定或测距点的世界坐标，单位为格，无参考点时为空
+     * @param targetVelocity 锁定点的世界速度，单位为格每秒，没有连续样本时为空
+     * @param solution 可执行的反解，方向未叠加玩家微调，不能执行时为空
+     * @param targetIdentity 当前可用锁定目标的服务端确认身份，手动测距时为空
+     */
+    public record FireControlFrame(LauncherSubsystem launcher, FireControl.Shot shot, @Nullable Vec3 target,
+                                   @Nullable Vec3 targetVelocity, @Nullable FiringSolution solution,
+                                   @Nullable TargetIdentity targetIdentity) {}
+
+    /**
+     * 主线程与渲染线程只读当前快照。查询不会取弹、推进射击轮次或触发弹道计算。
+     *
+     * @param observer 读取本控制器的操作者座椅
+     * @return 当前胜出来源的预测输入，来源不符或发射状态不可用时为空
+     */
+    @Nullable
+    public FireControlFrame fireControlFrame(SeatSubsystem observer) {
+        var control = fireControl;
+        return control == null ? null : control.frame(observer);
+    }
+
+    /**
+     * 主线程与渲染线程读取最近物理步实际用于炮塔、瞄准门和发射器的指向。
+     *
+     * @return 含已执行补偿及微调的世界点，单位为格，未执行或控制器不可用时为空
+     */
+    @Nullable
+    public Vec3 getTargetPosition() {
+        return isActive() && !isDestroyed() ? targetPosition : null;
+    }
+
     /**
      * 本火控负责的视点，按发现顺序去重后整体替换发布。<br>
      * 只读发现结果：它不参与瞄准路由，由座椅汇总成候选供切换与校验使用。
      */
     private volatile List<AbstractViewpointSubsystem> discoveredViewpoints = List.of();
 
-    /**
-     * 物理线程按有效来源求出的世界目标，主线程读取用于 HUD 与持久数据
-     */
+    /** 物理线程实际用于驱动与瞄准门的世界点，供主线程 HUD 读取。 */
     private volatile Vec3 targetPosition = null;
+    /** 操作者的基础目标供制导、调试和存档使用，禁止将反解的虚拟指向写回这些渠道。 */
+    @Getter(AccessLevel.NONE)
+    private volatile Vec3 baseTarget;
     /**
      * 当前是否有开火指令。<br>
      * 写点与读点都在 {@link #onPrePhysicsTick()}：本步选出的归属槽位同时给出扳机位，定值后立刻下发，
@@ -263,6 +308,9 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
     }
 
+    /**
+     * 主线程更新选弹、弹药路由及调试扳机。仅在调试模式没有基础目标时构造固定调试点。
+     */
     @Override
     public void onTick() {
         super.onTick();
@@ -270,7 +318,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         if (recorder != null) recorder.csv.flush();
 
         // 延迟重建弹药池：结构变化与执行器发现都在本轮主线程完成，首个 onTick 建池即可；
-        // 空结果也替换弹药池，不再周期性重试。
+        // 空结果也完成本次建池，下一次建池由装配关系变化触发。
         if (needsAmmoPoolUpdate) {
             rebuildAmmoPool();
             needsAmmoPoolUpdate = false;
@@ -293,9 +341,9 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
             if (debugFireTickCounter >= debugTriggerInterval) {
                 debugFireTickCounter = 0;
             }
-            if (this.targetPosition == null) {
+            if (this.baseTarget == null) {
                 Vector3f subPartPos = getOwner().getSubPart().getPosition();
-                this.targetPosition = new Vec3(subPartPos.x, subPartPos.y + 20, subPartPos.z - 30);
+                this.baseTarget = new Vec3(subPartPos.x, subPartPos.y + 20, subPartPos.z - 30);
             }
         } else {
             this.debugFiring = false;
@@ -312,6 +360,21 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
     }
 
+    /**
+     * 主线程在弹药路由、取弹和目标保持完成后解算本游戏刻。
+     * 执行只取决于控制权和型号能力，与 HUD 的显示状态无关。
+     */
+    @Override
+    public void onPostTick() {
+        super.onPostTick();
+        var control = fireControl;
+        if (control != null) control.tick();
+    }
+
+    /**
+     * 物理线程按胜出来源生成本步执行指向，并据此驱动炮塔、检查容差和下发发射请求。
+     * 扳机及在飞制导目标始终来自基础输入，反解只影响本步的武器指向。
+     */
     @Override
     public void onPrePhysicsTick() {
         super.onPrePhysicsTick();
@@ -321,8 +384,13 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
                 attr.staticAttribute.getControlInputs(), WeaponControllerSubsystem::isAimInput);
         ControlSlot control = selectControlInput(controlSignals);
         AimInputSignal input = control == null ? null : control.aim();
-        Vec3 target = input == null ? (debugAutoFire ? targetPosition : null) : input.aimPoint;
-        targetPosition = target;
+        Vec3 guidance = input == null ? (debugAutoFire ? baseTarget : null) : input.aimPoint;
+        baseTarget = guidance;
+        WeaponFireControl computer = fireControl;
+        SeatSubsystem seat = computer != null && control != null && control.sender() instanceof SeatSubsystem source
+                && !debugAutoFire && isActive() && !isDestroyed() ? source : null;
+        AimInputSignal command = seat == null ? input : computer.command(seat, input);
+        Vec3 target = command == null ? guidance : command.aimPoint;
         this.firing = debugAutoFire ? debugFiring : input != null && input.firing;
         this.shotOwner = firing ? selectShotOwner(controlSignals) : null;
         AimTelemetry recorder = aimTelemetry;
@@ -331,15 +399,18 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
             recorder.beginStep(physics.getTickCount(), physics.getTps(), input, target);
         }
         if (!isActive() || isDestroyed() || target == null) {
+            targetPosition = null;
+            if (computer != null) computer.release();
             pushGuidanceTargets(null);
             releaseAllControl();
             rippleFiringLauncher = null;
             return;
         }
+        if (computer != null && seat == null) computer.release();
         int aimPriority = input == null ? 0 : input.priority;
         var staticAttr = attr.staticAttribute;
         float tolDeg = staticAttr.getAimToleranceDeg();
-        driveAim(input == null ? new AimInputSignal(target, Vec2.ZERO, AimTargetState.Mode.WORLD) : input, recorder);
+        driveAim(command == null ? new AimInputSignal(target, Vec2.ZERO, AimTargetState.Mode.WORLD) : command, recorder);
 
         // ② 筛选瞄准目标的发射器
         List<LauncherSubsystem> aimedLaunchers = new ArrayList<>();
@@ -375,7 +446,9 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
 
         // ④ 向受控发射器推送制导目标（瞄准点）——在飞制导弹据此持续修正
-        pushGuidanceTargets(target);
+        pushGuidanceTargets(guidance);
+        targetPosition = target;
+        if (seat != null) computer.capture(seat, input, aimedLaunchers, rippleFiringLauncher, rippleIndex);
     }
 
     @Override
@@ -417,9 +490,14 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         return summary;
     }
 
+    /**
+     * 主线程解除挂接时清空执行器相关的火控状态，并关闭瞄准记录。
+     */
     @Override
     public void onDetach() {
         super.onDetach();
+        fireControl = null;
+        targetPosition = null;
         stopAimTelemetry();
     }
 
@@ -852,15 +930,21 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     }
 
     /**
-     * 为每根发射器发布包含同一目标点的请求，并用 firing 集合区分持续开火与仅瞄准。
+     * 物理线程为每根发射器发布包含同一目标点的请求，并用 firing 集合区分持续开火与仅瞄准。
      * 每个发射器都保留本控制器独立的信号槽，轮射切换时不会覆盖其他控制器的请求。
+     *
+     * @param target 本步执行点的世界坐标，单位为格
+     * @param aimPriority 胜出瞄准来源的频道优先级
+     * @param firingLaunchers 本步要求开火的发射器，其余发射器只接收瞄准请求
      */
     private void publishLauncherCommands(Vec3 target, int aimPriority,
                                          Collection<LauncherSubsystem> firingLaunchers) {
+        var computer = fireControl;
+        var correction = computer == null ? null : computer.executing();
         for (Map.Entry<LauncherSubsystem, String> entry : launchers.entrySet()) {
             sendSignalToTarget(entry.getValue(), entry.getKey(),
                     new LauncherSubsystem.FireCommand(target, firingLaunchers.contains(entry.getKey()),
-                            shotOwner, aimPriority));
+                            shotOwner, aimPriority, correction));
         }
     }
 
@@ -872,19 +956,34 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * <p>
      * 一根都不能开火时轮转位置不动并返回 {@code null}——下一次尝试仍从同一根开始，
      * 顺序不会因为一段装填而整体错位。
+     *
+     * @param aimedLaunchers 本物理步满足瞄准容差的发射器，按射击顺序排列
+     * @return 本轮选中的发射器，全部未就绪时为空
      */
     @Nullable
     private LauncherSubsystem nextReadyLauncher(List<LauncherSubsystem> aimedLaunchers) {
-        int size = aimedLaunchers.size();
-        int start = Math.floorMod(rippleIndex, size);
+        int index = readyIndex(aimedLaunchers, rippleIndex);
+        if (index < 0) return null;
+        rippleIndex = (index + 1) % aimedLaunchers.size();
+        return aimedLaunchers.get(index);
+    }
+
+    /**
+     * 物理线程为轮射与预览只读选管。只有实际下发开火请求时由调用方推进轮转位置。
+     *
+     * @param launchers 本次可选的发射器，按射击顺序排列
+     * @param cursor 下次挑管的起始下标，按候选数循环
+     * @return 首根就绪管的下标，空列表或全部未就绪时返回 -1
+     */
+    static int readyIndex(List<LauncherSubsystem> launchers, int cursor) {
+        int size = launchers.size();
+        if (size == 0) return -1;
+        int start = Math.floorMod(cursor, size);
         for (int offset = 0; offset < size; offset++) {
             int index = (start + offset) % size;
-            LauncherSubsystem candidate = aimedLaunchers.get(index);
-            if (!candidate.isFireReady()) continue;
-            rippleIndex = (index + 1) % size;
-            return candidate;
+            if (launchers.get(index).isFireReady()) return index;
         }
-        return null;
+        return -1;
     }
 
     /**
@@ -1171,11 +1270,17 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         return count;
     }
 
+    /**
+     * 主线程恢复基础目标，自动补偿依赖当前操作者与本地物理采样，不能从存档恢复。
+     *
+     * @param data 本控制器的持久数据，目标三坐标单位为格
+     */
     @Override
     public void loadData(CompoundTag data) {
         super.loadData(data);
+        targetPosition = null;
         if (data.contains("target_x") && data.contains("target_y") && data.contains("target_z")) {
-            this.targetPosition = new Vec3(
+            this.baseTarget = new Vec3(
                     data.getDouble("target_x"),
                     data.getDouble("target_y"),
                     data.getDouble("target_z")
@@ -1183,13 +1288,20 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
     }
 
+    /**
+     * 主线程只保存操作者的基础目标，避免调试开火或在飞制导沿用自动补偿后的指向。
+     *
+     * @param data 接收本控制器持久状态的数据
+     * @return 写入基础状态和可用目标世界坐标的数据，坐标单位为格
+     */
     @Override
     public CompoundTag saveData(CompoundTag data) {
         super.saveData(data);
-        if (targetPosition != null) {
-            data.putDouble("target_x", targetPosition.x);
-            data.putDouble("target_y", targetPosition.y);
-            data.putDouble("target_z", targetPosition.z);
+        Vec3 point = baseTarget;
+        if (point != null) {
+            data.putDouble("target_x", point.x);
+            data.putDouble("target_y", point.y);
+            data.putDouble("target_z", point.z);
         }
         return data;
     }
@@ -1201,6 +1313,21 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         refreshDiscoveredViewpoints();
     }
 
+    /**
+     * 主线程在装配体重建控制线路时作废本次火控绑定。
+     * 物理线程无法从失效的装配关系继承预测输入或执行结果。
+     */
+    @Override
+    public void onVehicleStructurePreChanged() {
+        super.onVehicleStructurePreChanged();
+        fireControl = null;
+        targetPosition = null;
+    }
+
+    /**
+     * 主线程在控制线路就绪后重建炮塔、发射器和观察设备的绑定。
+     * 弹药池等待各提供者完成发现后再建立。
+     */
     @Override
     public void onVehicleStructureChanged() {
         super.onVehicleStructureChanged();
@@ -1214,7 +1341,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     }
 
     /**
-     * 发现并绑定下属执行器：遍历全部控制输出频道，用 {@link ISignalSender#resolveTargets(String)}
+     * 主线程发现并绑定下属执行器，遍历全部控制输出频道，用 {@link ISignalSender#resolveTargets(String)}
      * 取终端，按到达频道登记炮塔与发射器。结果以不可变快照整体发布，物理线程只读快照。
      */
     protected void handShake() {
@@ -1235,6 +1362,9 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
         this.turrets = Collections.unmodifiableMap(foundTurrets);
         this.launchers = Collections.unmodifiableMap(foundLaunchers);
+        var config = attr.staticAttribute.getFireControl();
+        this.fireControl = !foundLaunchers.isEmpty() && (config.compensates() || getLevel().isClientSide() && config.predicts())
+                ? new WeaponFireControl(this, config) : null;
     }
 
     private boolean belongsToThisAssembly(AbstractSubsystem subsystem) {

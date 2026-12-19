@@ -160,6 +160,27 @@ AUI HUD 不向页面转发鼠标输入。透视模式支持页面的几何、文
 
 管作用域内的字段均可在区域外用同名后缀索引，例如 `tube.loading_progress` 对应 `weapon.tube_loading_progress(i)`、`tube.belt_remaining` 对应 `weapon.tube_belt_remaining(i)`。供弹项同理，例如 `ammo_option.reserve_capacity` 对应 `weapon.ammo_option_reserve_capacity(i)`。字符串查询无值时为空；无效索引的数值查询返回 0（剩余时间返回 -1），字符串查询返回空。进度条若以 CSS 百分数显示，应使用 `tube.loading_progress * 100` 或 `tube.supply_refill_progress * 100`，不要混用两条进度。
 
+#### 主武器火控标记
+
+在武器控制器静态型号的 `fire_control` 中选择能力。五个开关均默认关闭，`max_range` 是从炮口量起的共用上限，默认 1000 格。省略这个对象就使用基础瞄准。观瞄自身的锁定距离单独生效。
+
+- `predict_impact` 用实心点标出当前炮口方向的预计首次接触。不会穿过障碍物寻找落地位置。
+- `predict_lead` 需要有效锁定和连续的位置样本。座位视角下，虚线连接红色锁定点与绿色目标提前点，表示目标在弹丸飞行期间的预计位移。冷白十字表示同一时刻的弹丸位置。观瞄视角下，用活动准星的中心套住锁定目标。
+- `compensate_drop`、`compensate_target_motion`、`compensate_platform_motion` 分别自动修正下坠、目标运动和平台运动。单管且有执行权时生效，空心菱形表示有效解的方向。运动目标的速度来自锁定点。操作者负责开火。
+
+内建标记不依赖布局。以下只读查询供当前本地操作者选中的主武器控制器布局使用。每个控制器取一根参考管，所有页面共用结果。各 `*_valid` 表示世界空间中有解，出屏时可以为 1。时间以秒计，无效的时间和距离返回 -1。绘制前检查对应的 `*_on_screen`。偏移 `*_dx`、`*_dy` 以屏幕中心为原点，分别除以 GUI 全宽、全高，向右、向下为正。中心和不可见点的偏移都为 0。
+
+| 查询 | 含义 |
+| --- | --- |
+| `weapon.impact_valid`、`weapon.impact_distance`、`weapon.impact_time` | 有首次接触、炮口到接触点的直线距离（格）、飞行时间 |
+| `weapon.impact_on_screen`、`weapon.impact_dx`、`weapon.impact_dy` | 接触点可见性与偏移 |
+| `weapon.lead_valid`、`weapon.lead_time` | 有共同参考时刻、弹丸到达外推目标所在深度的时间 |
+| `weapon.lead_target_on_screen`、`weapon.lead_target_dx`、`weapon.lead_target_dy` | 未来目标点可见性与偏移 |
+| `weapon.lead_on_screen`、`weapon.lead_projectile_dx`、`weapon.lead_projectile_dy` | 双标记均可见、对应的弹丸偏移 |
+| `weapon.pipper_on_screen`、`weapon.pipper_dx`、`weapon.pipper_dy` | 活动准星可见性与偏移，取当前目标投影加上弹丸相对未来目标的屏幕偏差 |
+| `weapon.solution_valid`、`weapon.solution_time` | 有自动修正解、按启用的补偿项估算的飞行时间 |
+| `weapon.solution_on_screen`、`weapon.solution_dx`、`weapon.solution_dy` | 补偿方向在目标距离处的投影可见性与偏移 |
+
 ### 载具模型与座位图
 
 布局可以引用 builtin 的独立布局 `machine_max:vehicle_seat_map`，也可以在已有布局数组中加入以下条目。座椅使用 `views.first_hud_layout` 或 `views.third_hud_layout`，瞄具、相机和武器控制器使用各自的视角布局字段。布局只绘制声明的条目。

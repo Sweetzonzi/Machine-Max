@@ -446,8 +446,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/weapon_controller_static_attr.schema.json",
-        "bytes": 5234,
-        "sha256": "accf8ff8a8be611ce5f961c4445a50834342415bdea61a2750725bb2d877361c"
+        "bytes": 6645,
+        "sha256": "8543f0be7cbf570eebe83de24a70614ec6fc63ce7b814f895c531c27874c5fdf"
       },
       {
         "path": "references/schemas/subsystem/static/wheel_driver_static_attr.schema.json",

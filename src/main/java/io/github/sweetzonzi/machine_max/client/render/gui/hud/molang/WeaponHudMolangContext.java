@@ -2,6 +2,9 @@ package io.github.sweetzonzi.machine_max.client.render.gui.hud.molang;
 
 import cn.solarmoon.spark_core.molang.runtime.binding.QueryBinding;
 import cn.solarmoon.spark_core.molang.runtime.binding.StringQueryBinding;
+import io.github.sweetzonzi.machine_max.client.render.gui.hud.FireControlHudData;
+import io.github.sweetzonzi.machine_max.client.render.gui.hud.FireControlHudData.Point;
+import org.jetbrains.annotations.Nullable;
 
 public class WeaponHudMolangContext extends HudMolangContext {
     private HudWeaponSnapshot.Tube tube;
@@ -54,6 +57,220 @@ public class WeaponHudMolangContext extends HudMolangContext {
 
     @QueryBinding(value = "selected", namespace = "weapon")
     public double selected() { return frame.selected() ? 1 : 0; }
+
+    /**
+     * 主线程或动画求值线程只读布局所属宿主的固定帧。
+     *
+     * @return 本轮求值的火控快照，无数据时返回空快照
+     */
+    private FireControlHudData.Frame fireControl() { return frame.fireControl(); }
+
+    /**
+     * 主线程或动画求值线程检查标记与元素视图是否都已就绪。
+     * 布局重建到首次绘制之间，元素可能有火控数据但缺少视口尺寸。
+     *
+     * @param point 经过屏幕裁剪的 GUI 偏移，不可绘制时为空
+     * @return 存在可按本帧宽高归一化的点时为真
+     */
+    private boolean onScreen(@Nullable Point point) {
+        return point != null && frame.view().width() > 0 && frame.view().height() > 0;
+    }
+
+    /**
+     * 主线程或动画求值线程按当前视图的完整宽度归一化横坐标。
+     *
+     * @param point 相对屏幕中心的 GUI 像素偏移，不可绘制时为空
+     * @return 向右为正的偏移比例，视图无效或点缺失时取 0
+     */
+    private double dx(@Nullable Point point) {
+        return onScreen(point) ? (double) point.dx() / frame.view().width() : 0;
+    }
+
+    /**
+     * 主线程或动画求值线程按当前视图的完整高度归一化纵坐标。
+     *
+     * @param point 相对屏幕中心的 GUI 像素偏移，不可绘制时为空
+     * @return 向下为正的偏移比例，视图无效或点缺失时取 0
+     */
+    private double dy(@Nullable Point point) {
+        return onScreen(point) ? (double) point.dy() / frame.view().height() : 0;
+    }
+
+    /**
+     * 主线程或动画求值线程检测参考管实弹轨迹是否有首次接触。
+     *
+     * @return 有预计接触点时为 1，否则为 0，与是否在屏内无关
+     */
+    @QueryBinding(value = "impact_valid", namespace = "weapon")
+    public double impactValid() { return fireControl().impactTime() >= 0 ? 1 : 0; }
+
+    /**
+     * 主线程或动画求值线程读取炮口与首次接触点之间的直线距离。
+     *
+     * @return 距离，单位为格，无接触时取 -1
+     */
+    @QueryBinding(value = "impact_distance", namespace = "weapon")
+    public double impactDistance() { return fireControl().impactDistance(); }
+
+    /**
+     * 主线程或动画求值线程读取出膛至首次接触的飞行时间。
+     *
+     * @return 时间，单位为秒，无接触时取 -1
+     */
+    @QueryBinding(value = "impact_time", namespace = "weapon")
+    public double impactTime() { return fireControl().impactTime(); }
+
+    /**
+     * 主线程或动画求值线程判断预计落点是否可绘制。
+     *
+     * @return 首次接触点在屏内时为 1，否则为 0
+     */
+    @QueryBinding(value = "impact_on_screen", namespace = "weapon")
+    public double impactOnScreen() { return onScreen(fireControl().impact()) ? 1 : 0; }
+
+    /**
+     * 主线程或动画求值线程读取预计落点相对 GUI 中心的水平偏移。
+     *
+     * @return 占完整宽度的比例，向右为正，不可见时取 0
+     */
+    @QueryBinding(value = "impact_dx", namespace = "weapon")
+    public double impactDx() { return dx(fireControl().impact()); }
+
+    /**
+     * 主线程或动画求值线程读取预计落点相对 GUI 中心的垂直偏移。
+     *
+     * @return 占完整高度的比例，向下为正，不可见时取 0
+     */
+    @QueryBinding(value = "impact_dy", namespace = "weapon")
+    public double impactDy() { return dy(fireControl().impact()); }
+
+    /**
+     * 主线程或动画求值线程判断弹丸与锁定目标能否在无遮挡处达到同一深度。
+     *
+     * @return 共同参考时刻有效时为 1，否则为 0
+     */
+    @QueryBinding(value = "lead_valid", namespace = "weapon")
+    public double leadValid() { return fireControl().leadTime() >= 0 ? 1 : 0; }
+
+    /**
+     * 主线程或动画求值线程读取弹丸与运动目标到达同一深度的时间。
+     *
+     * @return 自出膛起的秒数，无共同参考时刻时取 -1
+     */
+    @QueryBinding(value = "lead_time", namespace = "weapon")
+    public double leadTime() { return fireControl().leadTime(); }
+
+    /**
+     * 主线程或动画求值线程单独判断未来目标标记是否可绘制。
+     *
+     * @return 目标预测点在屏内时为 1，否则为 0，独立于弹丸的可见性
+     */
+    @QueryBinding(value = "lead_target_on_screen", namespace = "weapon")
+    public double leadTargetOnScreen() { return onScreen(fireControl().leadTarget()) ? 1 : 0; }
+
+    /**
+     * 主线程或动画求值线程读取未来目标相对 GUI 中心的水平偏移。
+     *
+     * @return 占完整宽度的比例，向右为正，不可见时取 0
+     */
+    @QueryBinding(value = "lead_target_dx", namespace = "weapon")
+    public double leadTargetDx() { return dx(fireControl().leadTarget()); }
+
+    /**
+     * 主线程或动画求值线程读取未来目标相对 GUI 中心的垂直偏移。
+     *
+     * @return 占完整高度的比例，向下为正，不可见时取 0
+     */
+    @QueryBinding(value = "lead_target_dy", namespace = "weapon")
+    public double leadTargetDy() { return dy(fireControl().leadTarget()); }
+
+    /**
+     * 主线程或动画求值线程判断弹丸与未来目标能否作为一对标记绘制。
+     *
+     * @return 两个预测点均在屏内时为 1，否则为 0
+     */
+    @QueryBinding(value = "lead_on_screen", namespace = "weapon")
+    public double leadOnScreen() { return onScreen(fireControl().leadProjectile()) ? 1 : 0; }
+
+    /**
+     * 主线程或动画求值线程读取双标记中弹丸相对 GUI 中心的水平偏移。
+     *
+     * @return 占完整宽度的比例，向右为正，双标记不可见时取 0
+     */
+    @QueryBinding(value = "lead_projectile_dx", namespace = "weapon")
+    public double leadProjectileDx() { return dx(fireControl().leadProjectile()); }
+
+    /**
+     * 主线程或动画求值线程读取双标记中弹丸相对 GUI 中心的垂直偏移。
+     *
+     * @return 占完整高度的比例，向下为正，双标记不可见时取 0
+     */
+    @QueryBinding(value = "lead_projectile_dy", namespace = "weapon")
+    public double leadProjectileDy() { return dy(fireControl().leadProjectile()); }
+
+    /**
+     * 主线程或动画求值线程判断活动准星与当前锁定点是否同时可见。
+     *
+     * @return 两者均在屏内时为 1，否则为 0，与双标记是否出界无关
+     */
+    @QueryBinding(value = "pipper_on_screen", namespace = "weapon")
+    public double pipperOnScreen() { return onScreen(fireControl().pipper()) ? 1 : 0; }
+
+    /**
+     * 主线程或动画求值线程读取活动准星相对 GUI 中心的水平偏移。
+     *
+     * @return 占完整宽度的比例，向右为正，准星不可见时取 0
+     */
+    @QueryBinding(value = "pipper_dx", namespace = "weapon")
+    public double pipperDx() { return dx(fireControl().pipper()); }
+
+    /**
+     * 主线程或动画求值线程读取活动准星相对 GUI 中心的垂直偏移。
+     *
+     * @return 占完整高度的比例，向下为正，准星不可见时取 0
+     */
+    @QueryBinding(value = "pipper_dy", namespace = "weapon")
+    public double pipperDy() { return dy(fireControl().pipper()); }
+
+    /**
+     * 主线程或动画求值线程判断本地控制器是否已取得自动修正解。
+     *
+     * @return 本地解有效时为 1，否则为 0，不表示服务端执行状态
+     */
+    @QueryBinding(value = "solution_valid", namespace = "weapon")
+    public double solutionValid() { return fireControl().solutionTime() >= 0 ? 1 : 0; }
+
+    /**
+     * 主线程或动画求值线程读取自动修正解的预计飞行时间。
+     *
+     * @return 时间，单位为秒，无有效解时取 -1
+     */
+    @QueryBinding(value = "solution_time", namespace = "weapon")
+    public double solutionTime() { return fireControl().solutionTime(); }
+
+    /**
+     * 主线程或动画求值线程判断补偿方向标记是否可绘制。
+     *
+     * @return 补偿点在屏内时为 1，否则为 0
+     */
+    @QueryBinding(value = "solution_on_screen", namespace = "weapon")
+    public double solutionOnScreen() { return onScreen(fireControl().solution()) ? 1 : 0; }
+
+    /**
+     * 主线程或动画求值线程读取补偿点相对 GUI 中心的水平偏移。
+     *
+     * @return 占完整宽度的比例，向右为正，不可见时取 0
+     */
+    @QueryBinding(value = "solution_dx", namespace = "weapon")
+    public double solutionDx() { return dx(fireControl().solution()); }
+
+    /**
+     * 主线程或动画求值线程读取补偿点相对 GUI 中心的垂直偏移。
+     *
+     * @return 占完整高度的比例，向下为正，不可见时取 0
+     */
+    @QueryBinding(value = "solution_dy", namespace = "weapon")
+    public double solutionDy() { return dy(fireControl().solution()); }
 
     /** 全部有效发射管的炮管轴线都在瞄准容差内时取 1；没有发射管取 0，与装填就绪无关。 */
     @QueryBinding(value = "aimed", namespace = "weapon")

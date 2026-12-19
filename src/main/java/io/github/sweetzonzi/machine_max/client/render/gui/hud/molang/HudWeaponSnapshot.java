@@ -17,8 +17,8 @@ import java.util.*;
  * <b>已装弹链</b>是本管实际装着的那一份；<b>备弹</b>是供给者手里还能给出的数量。
  * 一份弹链从供给者交到本管时，这些发数从备弹转到已装弹链；压进膛时从弹链转到膛内。
  * <p>
- * {@code capture} 接收观察者的瞄准点，因此 {@link Tube#aimed()} 与它同一口径——
- * 同一控制器被不同观察者看到时，对准读数随观察者变化，与 {@code weapon.selected} 同类。
+ * {@link Tube#aimed()} 使用观察者的瞄准参考点。持有有效自动修正解的操作者
+ * 按物理步执行点判断对准，其他观察者按各自的瞄准点判断。
  */
 public record HudWeaponSnapshot(String name, String state,
                                 int reserveRemaining, int reserveCapacity, boolean reserveInfinite, String reserveText,
@@ -180,7 +180,7 @@ public record HudWeaponSnapshot(String name, String state,
 
     /**
      * 一根管的稳定键：宿主 SubPart ID + 该管在子系统声明序里的位置。<br>
-     * 只用于 HUD 在同一台载具的两帧之间认出"还是这根管"，不参与路由或占用判定。
+     * 只用于 HUD 在同一台载具的连续帧间识别同一根管，不参与路由或占用判定。
      */
     public static AmmoRef key(LauncherSubsystem launcher) {
         return new AmmoRef(launcher.getSubPart().getId(), launcher.getSubPart().subsystemIndex(launcher));

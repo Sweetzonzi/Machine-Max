@@ -143,6 +143,8 @@ public class CustomHud implements LayeredDraw.Layer {
                 || layoutsOrStylesChanged(expected, view)) {
             rebuild(expected, view);
         }
+        // 内建标记独立于内容包布局，完全没有布局条目的主武器也参与预测。
+        FireControlHudData.tick(seat);
         Set<WeaponControllerSubsystem> selected = seat == null ? Set.of()
                 : new java.util.HashSet<>(seat.getActiveWeaponControllers());
         var parts = new IdentityHashMap<AbstractPart<?>, HudPartSnapshot>();
@@ -159,10 +161,17 @@ public class CustomHud implements LayeredDraw.Layer {
                     ? vehicles.computeIfAbsent(vehicle, source -> HudVehicleSnapshot.capture(source,
                             source == observerVehicle ? seat : null))
                     : HudVehicleSnapshot.EMPTY;
-            var weapon = entry.getKey() instanceof WeaponControllerSubsystem wc ? HudWeaponSnapshot.capture(wc, aimPoint) : HudWeaponSnapshot.EMPTY;
+            var weapon = HudWeaponSnapshot.EMPTY;
+            if (entry.getKey() instanceof WeaponControllerSubsystem wc) {
+                // 只有胜出的本座位能读执行点。自动补偿与相对微调都已计入这个点。
+                var control = seat == null ? null : wc.fireControlFrame(seat);
+                var reference = control != null && control.solution() != null ? wc.getTargetPosition() : aimPoint;
+                weapon = HudWeaponSnapshot.capture(wc, reference);
+            }
             for (var carrier : entry.getValue()) {
                 var runtime = carrier.runtime();
-                runtime.publish(partSnapshot, weapon, vehicleSnapshot, selected.contains(entry.getKey()));
+                runtime.publish(partSnapshot, weapon, vehicleSnapshot, selected.contains(entry.getKey()),
+                        FireControlHudData.frameFor(entry.getKey()));
                 if (carrier instanceof AuiHudAnimatable aui && runtime.visible()) aui.tickBindings();
             }
         }
@@ -230,6 +239,12 @@ public class CustomHud implements LayeredDraw.Layer {
     public void physicsTick() {
     }
 
+    /**
+     * 客户端主线程在各布局绘制前同时发布相机视图与该宿主的本帧火控投影。
+     *
+     * @param guiGraphics 当前缩放后的 GUI 视口和绘制上下文
+     * @param deltaTracker 游戏提供的时间信息，观察点插值与瞄具统一取客户端计时器
+     */
     @Override
     public void render(@NotNull GuiGraphics guiGraphics, @NotNull DeltaTracker deltaTracker) {
         if (Minecraft.getInstance().options.hideGui) return;
@@ -240,7 +255,10 @@ public class CustomHud implements LayeredDraw.Layer {
                 renderCamera.getLookVector(), renderCamera.getUpVector(), HudCameraEvents.worldFov(),
                 CameraController.isCameraMode() ? CameraController.getCurrentZoom() : 1,
                 guiGraphics.guiWidth(), guiGraphics.guiHeight()).withRoll(HudCameraEvents.roll());
-        for (var elements : huds.values()) for (var carrier : elements) carrier.runtime().publishView(view);
+        for (var entry : huds.entrySet()) {
+            var fireControl = FireControlHudData.frameFor(entry.getKey());
+            for (var carrier : entry.getValue()) carrier.runtime().publishView(view, fireControl);
+        }
         // 必须用 mc.getTimer() 而非 deltaTracker.getGameTimeDeltaTicks()：
         // deltaTracker 的 partialTick 在构造时固化，到此处可能已轻微过期，导致
         // getLerpedLocatorWorldTransform 插值错位，炮镜 UGC 元素产生严重抖振。
@@ -492,8 +510,11 @@ public class CustomHud implements LayeredDraw.Layer {
         }
     }
 
-    /** 当前没有任何 HUD 宿主时清理；已有状态才销毁，避免每 tick 空转。 */
+    /**
+     * 主线程在没有 HUD 宿主或退出世界时释放预测与座位图缓存，并销毁已创建的布局。
+     */
     public void clearView() {
+        FireControlHudData.clear();
         SeatMapLayout.retain(Set.of());
         if (!huds.isEmpty() || activeView != null) {
             clearAll();

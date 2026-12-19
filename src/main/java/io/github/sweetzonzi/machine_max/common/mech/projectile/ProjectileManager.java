@@ -389,9 +389,15 @@ public class ProjectileManager {
         static final SnapshotTable EMPTY = new SnapshotTable(-1L, new Snapshot[0]);
     }
 
+    /**
+     * 主线程或物理线程首次访问维度时创建投射物管理器。
+     * 为该维度分配独立的状态数组，地形预载与实弹使用同一条大气密度曲线。
+     *
+     * @param level 投射物所在的客户端或服务端世界
+     */
     public ProjectileManager(Level level) {
         this.level = level;
-        this.densityFunction = createDensityFunction();
+        this.densityFunction = TrajectoryStep.NORMALIZED_DENSITY;
         this.terrainPreload = new TerrainPreload(level, densityFunction);
         posX = new float[capacity];
         posY = new float[capacity];
@@ -420,32 +426,16 @@ public class ProjectileManager {
     }
 
     /**
-     * 创建归一化空气密度函数，用于阻力计算和弹道预测。
-     * <p>
-     * 使用指数衰减模型：ρ(y) = exp(-(y - 62) / 8500)。
-     * 海平面(Y=62)密度归一化为 1.0，高空逐渐衰减。
-     * 与 {@link TrajectoryStep#step} 共用这一条曲线，模拟、客户端外推与地形预载因此不会分家。
-     * <p>
-     * 选用归一化模型而非 {@link DensityFunction#MC_OVERWORLD}（ρ₀=1.225），
-     * 是为了保持现有投射物的 dragFactor 配平值不变（dragFactor 在 ρ≈1 的环境下调试）。
-     */
-    private static DensityFunction createDensityFunction() {
-        return pos -> (float) Math.exp(-(pos.y - 62.0) / 8500.0);
-    }
-
-    /**
-     * 查询指定世界坐标处的归一化空气密度（海平面 y=62 处为 1.0）。
-     * <p>
-     * 与质点积分、弹道预测共用同一密度函数，供物理步内的制导解算等读取，
-     * 保证各处空气动力口径一致。
+     * 主线程或物理线程在指定世界坐标查询归一化空气密度。
+     * 与质点积分、火控预测共用同一密度函数。
      *
-     * @param x 世界坐标 X
-     * @param y 世界坐标 Y
-     * @param z 世界坐标 Z
-     * @return 归一化空气密度
+     * @param x 世界坐标 X，单位为格
+     * @param y 世界坐标 Y，单位为格
+     * @param z 世界坐标 Z，单位为格
+     * @return 海平面 Y=62 处为 1 的归一化空气密度
      */
     public float getDensityAt(float x, float y, float z) {
-        return densityFunction.getDensity(new Vec3(x, y, z));
+        return densityFunction.getDensity(x, y, z);
     }
 
     /**
@@ -468,8 +458,12 @@ public class ProjectileManager {
      * 这份索引必须同批可见——先入对象表会让一次恰好落在本方法执行期间的主线程 tick 把新弹
      * 当成普通可摧毁对象去 {@code preTick}/{@code postTick}（那两条路径读的是 SoA 侧才写过的缓存寿命）。
      * <p>
-     * 不在此方法内创建 Entity 或发包——改为入队 {@link #pendingProjectiles}，
-     * 由主线程 {@link #flushProjectileEntities()} 统一处理。
+     * 物理线程将条目写入 {@link #pendingProjectiles}，
+     * 主线程在 {@link #flushProjectileEntities()} 创建代理实体并发包。
+     *
+     * @param proj 待登记的投射物
+     * @param pos 初始世界位置，单位为格
+     * @param vel 初始世界速度，单位为格/秒
      */
     private void addProjectileInternal(BallisticProjectile proj, Vector3f pos, Vector3f vel) {
         ensureCapacity(count + 1);
@@ -733,10 +727,7 @@ public class ProjectileManager {
     }
 
     /**
-     * 单趟遍历：寿命递减 + preTick。
-     * <p>
-     * 将原本两趟独立的遍历（tickAllLifetimes + forEachPreTick）合并为一趟，
-     * 减少对 SoA 数组的重复访问，改善缓存局部性。
+     * 主线程一次遍历完成投射物的寿命递减和 preTick 回调。
      */
     private void tickAndPreTick() {
         Map<Integer, DestroyableObject> objMap = ObjectManager.levelDestroyableObjects.get(level);
@@ -778,8 +769,7 @@ public class ProjectileManager {
      * 单趟遍历：推进存活投射物的生命周期，发布 SoA 位置和速度姿态供帧间插值。
      * <p>客户端死条目只在保留 tick 发布位姿，不调用对象的生命周期回调。
      * <p>
-     * 将原本两趟独立的遍历（forEachPostTick + syncAllToSyncedData）合并为一趟，
-     * 减少对 SoA 数组和 HashMap 的重复访问。<b>调用线程：</b>两端主线程的 Level Tick Post。
+     * 两端主线程在 Level Tick Post 阶段执行。
      */
     private void postTickAndSync() {
         Map<Integer, DestroyableObject> objMap = ObjectManager.levelDestroyableObjects.get(level);
@@ -810,7 +800,7 @@ public class ProjectileManager {
      * 投射物没有刚体，也没有参与解算的姿态；{@code transform} 的旋转分量在这里被用作
      * <b>渲染姿态</b>。{@link DestroyableObject#getWorldPositionMatrix(Number)} 会在
      * {@code oldTransform → transform} 之间做平移 lerp + 旋转 slerp，把速度方向写进旋转后，
-     * 曳光渲染器与投射物模型渲染器拿到的方向天然是帧间插值的，制导弹因此不再逐 tick 跳变。
+     * 曳光和投射物模型渲染器可直接读取经帧间插值的飞行方向。
      * <p>
      * 局部前向取 {@code -Z}，与 {@link DestroyableObject#getFrontVector()} 一致，带模型的内容包
      * 按 -Z 建模即可沿速度指向。绕前向轴的滚转不做稳定：速度接近竖直时参考上方向切换为 +Z，
@@ -1153,14 +1143,15 @@ public class ProjectileManager {
      * 弹丸所在区块的地形是否就绪。
      * <p>
      * 判据是 {@code SparkLevel#isChunkTerrainReady}（{@code isActive && physicsBody.isInWorld()}），
-     * 与预约走同一组包装函数、同一个方块 Y 窗口口径。窗口取弹丸所在的那一层——
-     * 它正在飞的地方本来就该是空的，这个查询回答的是“它的区块有没有被建起来”，
-     * 而不是“它脚下的方块实不实”。
+     * 与预约共用同一组包装函数和方块 Y 窗口，检查弹丸所在区块对应高度层的地形构建状态。
      * <p>
      * 由于不含碰撞方块的 section 恒判就绪，飞在空域的弹丸恒算就绪；这个计数只抓“区块根本没
      * 被建起来”这一种情形，不能当“快进未就绪区块”的证据。
      * <p>
      * <b>调用线程：</b>主线程。
+     *
+     * @param s 物理步末发布的投射物状态
+     * @return 弹丸所处高度窗口的区块地形已就绪时为 true
      */
     private boolean isTerrainReadyAt(Snapshot s) {
         ChunkPos cp = new ChunkPos(BlockPos.containing(s.px(), s.py(), s.pz()));
@@ -1183,7 +1174,7 @@ public class ProjectileManager {
      * 上报一轮预载指标。
      * <p>
      * 时基有三种，必须各自标出：视界几何以米计、预载步长以秒计、{@code hold} 与构建延迟以
-     * <b>物理步</b>计。写错一个单位就复刻了旧实现里 {@code 1/tps} 与游戏 tick 混用的坑。
+     * <b>物理步</b>计。物理步的时长取决于物理步频，每个游戏 tick 可以包含多个物理步。
      * <p>
      * {@code reactivations} 不在这条线里：它要 Spark 侧对“被 terrain 持有的区块上、
      * 落在 terrain 窗口内的 section”做停用-启用计数，本仓库给不出来。
@@ -1426,7 +1417,7 @@ public class ProjectileManager {
     }
 
     /**
-     * 批量更新所有活跃投射物（仅服务端；客户端由 {@link #clientExtrapolate()} 外推）。
+     * 服务端物理线程批量更新所有活跃投射物。客户端由 {@link #clientExtrapolate()} 外推。
      * <p>
      * 每个物理步分三趟执行：
      * <ol>
@@ -1539,7 +1530,7 @@ public class ProjectileManager {
             // 目标无效（NaN）→ 本步不给指令，交回纯弹道
             float guideAccX = 0f, guideAccY = 0f, guideAccZ = 0f;
             if (type.hasGuidance() && !Float.isNaN(targetX[i])) {
-                float rho = densityFunction.getDensity(new Vec3(posX[i], posY[i], posZ[i]));
+                float rho = densityFunction.getDensity(posX[i], posY[i], posZ[i]);
                 GuidanceContext guidanceCtx = new GuidanceContext(
                         posX[i], posY[i], posZ[i],
                         velX[i], velY[i], velZ[i],
@@ -2003,9 +1994,7 @@ public class ProjectileManager {
     /**
      * 入队命中同步数据（物理线程），等待主线程批量广播。
      * <p>
-     * 替代原先的直接 {@code ProjectileHitSyncPayload.broadcast()} 调用。
-     * 所有命中事件统一走此方法 → {@link #pendingHitSyncs} 队列 →
-     * 主线程 {@link #flushPendingHitSyncs()} 批量发包。
+     * 命中事件写入 {@link #pendingHitSyncs} 队列，主线程在 {@link #flushPendingHitSyncs()} 批量发包。
      * <p>
      * <b>调用线程：</b>物理线程（{@link #updateProjectiles} 内部广播方法）。
      * <p>
@@ -2028,10 +2017,16 @@ public class ProjectileManager {
     }
 
     /**
-     * 广播命中同步（携带 AfterHitResult），改为入队缓冲。
+     * 物理线程按 AfterHitResult 将命中同步写入待发送队列。
      * <p>
      * SubPart/Entity 命中路径专用——参数 {@code hitBlockPos} 始终为 null，
      * 因为此类命中的特效由 SubPart/Entity 自理包负责，命中包仅做弹道状态同步。
+     *
+     * @param i 投射物在状态数组中的有效下标
+     * @param hitPoint 命中点世界坐标，单位为格
+     * @param hitNormal 命中面法线
+     * @param hitBlockPos 非地形接触时为 null
+     * @param result 命中后的弹丸状态，null 按销毁处理
      */
     private void broadcastHitSync(int i, Vec3 hitPoint, Vec3 hitNormal, @Nullable BlockPos hitBlockPos, @Nullable BallisticProjectile.AfterHitResult result) {
         boolean destroyed = result == null || result.destroyed();
@@ -2040,16 +2035,25 @@ public class ProjectileManager {
     }
 
     /**
-     * 广播命中同步（显式指定销毁状态和速度），改为入队缓冲。
+     * 物理线程按指定的销毁状态和速度将命中同步写入待发送队列。
      * 用于 terrain 穿透/停止、suspend/resume 等已确定结果但无 HitResult 的场景。
+     *
+     * @param i 投射物在状态数组中的有效下标
+     * @param hitPoint 命中点世界坐标，单位为格
+     * @param hitNormal 命中面法线
+     * @param destroyed 投射物是否销毁
+     * @param newVel 命中后的世界速度，单位为格/秒，销毁时可为 null
+     * @param hitBlockPos 被命中的方块位置，无方块信息时为 null
      */
     private void broadcastHitSync(int i, Vec3 hitPoint, Vec3 hitNormal, boolean destroyed, @Nullable Vector3f newVel, @Nullable BlockPos hitBlockPos) {
         pendingHitSyncs.add(new PendingHitSync(objId[i], hitPoint, hitNormal, destroyed, newVel, hitBlockPos));
     }
 
     /**
-     * 命中地形时的命中同步，改为入队缓冲。
+     * 物理线程将地形命中同步写入待发送队列。
      *
+     * @param i 投射物在状态数组中的有效下标
+     * @param hitPoint 命中点世界坐标，单位为格
      * @param hitBlockPos 被命中的方块位置，客户端据此查方块播特效；null 用于无方块信息场景（如 null owner）
      */
     private void broadcastTerrainHit(int i, Vec3 hitPoint, @Nullable BlockPos hitBlockPos) {
@@ -2227,8 +2231,7 @@ public class ProjectileManager {
     /**
      * 物理线程缓冲的命中同步数据，等待主线程批量广播。
      * <p>
-     * 所有命中同步不再从物理线程直接发包，而是打包为此记录入队到
-     * {@link #pendingHitSyncs}，由主线程 {@link #flushPendingHitSyncs()}
+     * 物理线程将记录写入 {@link #pendingHitSyncs}，由主线程 {@link #flushPendingHitSyncs()}
      * 统一转换为 {@link ProjectilesHitPayload.HitEntry} 并批量发送。
      *
      * @param objId       投射物 DestroyableObject ID
@@ -2528,7 +2531,10 @@ public class ProjectileManager {
      * <b>代理实体清理延迟到主线程：</b>物理线程不可调用 {@link MMProjectileEntity#markOrphaned()}，
      * 否则 {@code entity.remove()} 会修改 {@code ChunkMap.entityMap}，
      * 与主线程 {@code ChunkMap.tick()} 中的 {@code entityMap.values()} 遍历产生并发修改。
-     * 改为将实体引用入队 {@link #orphanedEntities}，由 {@link #postTick()} 在主线程统一清理。
+     * 服务端物理线程或客户端主线程将实体引用写入 {@link #orphanedEntities}，
+     * 由 {@link #postTick()} 在主线程统一清理。
+     *
+     * @param index 待清理条目在状态数组中的有效下标
      */
     private void swapRemove(int index) {
         // ★ 物理线程安全：延迟 Entity 清理到主线程，避免修改 ChunkMap.entityMap

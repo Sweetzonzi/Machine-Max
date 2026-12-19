@@ -12,6 +12,17 @@ final class LauncherAimCorrection {
     private Vector3f direction = BORE_FORWARD.clone();
 
     /**
+     * 物理线程将已到达的局部修正角映射到本步实际炮口姿态，不消耗伺服转动时间。
+     * 适用于本步已排队的射击，以及在伺服更新前采样的参考管。
+     *
+     * @param rotation 炮口当前的世界旋转
+     * @return 包含局部修正的世界单位方向，调用者可独立持有
+     */
+    Vector3f worldDirection(Quaternion rotation) {
+        return MyQuaternion.rotate(rotation, direction, null).normalize();
+    }
+
+    /**
      * 将期望方向限制在炮轴圆锥内，再按角速度上限推进当前修正方向。
      *
      * @param desiredDirection 期望出射方向，发射器局部空间

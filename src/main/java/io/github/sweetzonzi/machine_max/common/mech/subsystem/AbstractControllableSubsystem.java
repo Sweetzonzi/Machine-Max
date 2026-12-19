@@ -25,6 +25,7 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -49,6 +50,8 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     /** 主线程记录当前实体视点，-1 表示座椅虚拟视点；失效后释放全部控制组输出。 */
     private int viewSourcePart = -1;
     private String viewSourceName = "";
+    /** 主线程在换人、换视点、换锁和清空控制时递增，物理步据此作废来源不符的火控结果。 */
+    protected volatile long aimSourceRevision;
 
     /**
      * 最近一次瞄准：控制组三张表的出口都以它为模板，只换扳机位与越级量。<br>
@@ -58,6 +61,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
      */
     @Nullable
     private AimInputSignal lastAimInput;
+
     /** 主武器扳机此刻是否按住。频道值按它逐 tick 重写，扳机因此是当前归属者的一项属性而不是独立频道。 */
     private boolean mainTriggerHeld;
     /** 副武器扳机此刻是否按住。 */
@@ -603,6 +607,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
      * <p><b>调用线程：</b>客户端主线程（{@code CameraController} 换视点时）。
      */
     public void clearViewSignals() {
+        aimSourceRevision++;
         viewSourcePart = -1;
         viewSourceName = "";
         lastAimInput = null;
@@ -663,12 +668,23 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         if (!isActive() || isDestroyed()) {
             return false;
         }
+        if (sourcePart != viewSourcePart || !viewSourceName.equals(sourceName)) aimSourceRevision++;
         viewSourcePart = sourcePart;
         viewSourceName = sourceName;
         lastAimInput = input;
         publishControlSignals();
         getSubPart().getPart().assembly.activatePhysics();
         return true;
+    }
+
+    /**
+     * 主线程测距只读操作者的输入点，防止已补偿的炮口方向反馈到测距射线。
+     *
+     * @return 手动瞄准世界坐标，单位为格，视点已清空或尚未收到输入时为空
+     */
+    @Nullable
+    Vec3 manualAimPoint() {
+        return lastAimInput == null ? null : lastAimInput.aimPoint;
     }
 
     /**

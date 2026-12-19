@@ -34,6 +34,7 @@
 | [观瞄系统-第三人称参考姿态跟随平滑实施计划](已实现/观瞄系统-第三人称参考姿态跟随平滑实施计划.md) | 逻辑焦点与武器目标即时更新，第三人称显示相机朝向独立追赶，目标环按实际相机投影偏移；代码、自动化测试与客户端验收均完成，`FOLLOW_SECONDS = 0.05` 秒为调教确认值 |
 | [观瞄系统-第三人称瞄准点与相机焦点实施计划](已实现/观瞄系统-第三人称瞄准点与相机焦点实施计划.md) | 修订后的方向分离、偏置目标投影与 C 键相机回轨已落地；`test`、schema 与内容包校验通过，G1—G9 客户端实机验收待完成 |
 | [武器系统-投射物拦截与受击判定计划](已实现/武器系统-投射物拦截与受击判定计划.md) | 四阶段各自一个提交（`cbe211dc`、`1467d475`、`f67044a3`、`a7153e82`） |
+| [武器系统-武器控制器火控与HUD预测设计](已实现/武器系统-武器控制器火控与HUD预测设计.md) | 静态型号、正解标记、单管自动补偿与武器 HUD 查询已接入，K17 独立主炮型号已在单客户端验证 |
 | [武器系统-爆炸系统接口设计](已实现/武器系统-爆炸系统接口设计.md) | `common/mech/explosion/` 的类与签名按本文口径实现 |
 | [武器系统-碰炸引信与爆炸战斗部实现备忘](已实现/武器系统-碰炸引信与爆炸战斗部实现备忘.md) | 提交 `90fd8fef`；`warheads` 字段与固定碰炸引信已落地 |
 | [武器系统-伤害归属实现备忘](已实现/武器系统-伤害归属实现备忘.md) | 弹丸 owner 经 `FireCommand#shooter` 传入（来源 `SeatSubsystem.passenger`），`DamageSource` 带 causing/direct entity；命中起爆经 `EffectContext` 与 `detonate(..., attacker)` 归属，殉爆继承导致殉爆那一击的起因实体（`AbstractSubsystem#getLastDamageAttacker`）；带归属的死亡消息由 `mixin/DamageSourceMixin` 切到 `.player` 键，不新增伤害类型；同载具过滤与载具记功未做；`gradlew --offline test` 与 `runGameTestServer`（含 `damageSourceCarriesTheShooterAsCausingEntity`、`cookoffSourceFollowsTheMagazineModule`、`chamberedRoundDetonatesWithTheBreech`）通过，实机验收待完成 |

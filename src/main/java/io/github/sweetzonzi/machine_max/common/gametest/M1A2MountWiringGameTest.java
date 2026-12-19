@@ -181,7 +181,7 @@ public final class M1A2MountWiringGameTest {
     /**
      * 车长座的三层分工：默认只驱动武器站，备用组连带主炮与并列机枪但不带越级量，超控组带 1 压过炮长。
      *
-     * <p>主炮控制器 {@code machine_max:main_weapon_controller} 的控制输入只有
+     * <p>M1A2 SEP 主炮控制器 {@code machine_max:modern_main_weapon_controller} 的控制输入只有
      * {@code crew_gunner_control} 与 {@code crew_commander_control}：通用频道一旦回到列表里，
      * 任何座位都能把炮塔带走。因此车长的默认组只发 {@code crew_commander_aim_citv}（只瞄设备）
      * 与 {@code crew_commander_secondary_control}／{@code crew_any_secondary_control}——武器站与加装件

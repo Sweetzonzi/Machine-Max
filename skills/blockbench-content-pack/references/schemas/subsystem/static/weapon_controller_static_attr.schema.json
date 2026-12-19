@@ -54,6 +54,44 @@
       "default": 3.0,
       "description": "瞄准容差角度（度）。发射器指向与目标方向偏差小于此值时允许开火。设为大于180（如360）则禁用容差检查。"
     },
+    "fire_control": {
+      "type": "object",
+      "description": "火控能力。预测为内建 HUD 提供数据，补偿自动修正指向。各项独立启用，均不触发开火。",
+      "properties": {
+        "predict_impact": {
+          "type": "boolean",
+          "default": false,
+          "description": "预测当前炮口发射的弹丸与场景的首次接触。"
+        },
+        "predict_lead": {
+          "type": "boolean",
+          "default": false,
+          "description": "锁定并取得目标速度后预测弹丸和目标在同一深度时的位置。"
+        },
+        "compensate_drop": {
+          "type": "boolean",
+          "default": false,
+          "description": "自动补偿弹道下坠。"
+        },
+        "compensate_target_motion": {
+          "type": "boolean",
+          "default": false,
+          "description": "按锁定目标的运动自动修正提前量。"
+        },
+        "compensate_platform_motion": {
+          "type": "boolean",
+          "default": false,
+          "description": "自动补偿弹丸继承的发射平台线速度。"
+        },
+        "max_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1000,
+          "description": "从炮口量起的最大预测和补偿距离（格），与观瞄的锁定距离独立。"
+        }
+      },
+      "additionalProperties": false
+    },
     "control_inputs": {
       "type": "array",
       "items": { "type": "string" },

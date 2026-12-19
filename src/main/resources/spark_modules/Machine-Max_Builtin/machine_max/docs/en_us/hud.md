@@ -196,6 +196,27 @@ Weapon queries read the weapon controller (WC) attached to the HUD element. `dat
 
 Every field in the tube scope has an indexed form outside the region using the same suffix; for example, `tube.loading_progress` maps to `weapon.tube_loading_progress(i)` and `tube.belt_remaining` maps to `weapon.tube_belt_remaining(i)`. The same rule applies to ammunition options, e.g. `ammo_option.reserve_capacity` maps to `weapon.ammo_option_reserve_capacity(i)`. Missing strings are empty; invalid numeric indices return 0 (remaining-time queries return -1), and invalid string indices return an empty string. To express progress as a CSS percentage, use `tube.loading_progress * 100` or `tube.supply_refill_progress * 100`; do not conflate the two progress values.
 
+#### Main weapon fire control
+
+Choose capabilities under `fire_control` in the static weapon controller definition. All five switches default to false. The shared `max_range` defaults to 1000 blocks from the muzzle. Omit the object for basic aiming. Optics apply their own lock range.
+
+- `predict_impact` marks the first predicted contact along the current shot with a solid dot. An obstacle can be the first contact.
+- `predict_lead` requires a confirmed lock and consecutive position samples. In seat views a dashed line connects the red lock to the green lead marker, showing the target's expected motion during flight. The white cross shows the projectile at that same instant. In optics, place the moving sight over the locked target.
+- `compensate_drop`, `compensate_target_motion` and `compensate_platform_motion` automatically correct for drop, target motion and platform motion respectively. A single tube with control authority can use a valid solution, marked with a hollow diamond. Target velocity comes from the lock. Firing is manual.
+
+Built-in markers work without a layout. The following read-only queries are available to HUD elements on the local operator's active primary weapon controller. All pages share one reference tube. A world-space result can have `*_valid` equal to 1 even off screen. Times are in seconds. Invalid times and distances return -1. Check the corresponding `*_on_screen` flag before drawing. Offsets `*_dx` and `*_dy` are relative to the screen center, divided by the full GUI width and height respectively. Right and down are positive. Both centered and unavailable points return zero offsets.
+
+| Query | Meaning |
+| --- | --- |
+| `weapon.impact_valid`, `weapon.impact_distance`, `weapon.impact_time` | First contact available, straight-line distance from muzzle in blocks, flight time |
+| `weapon.impact_on_screen`, `weapon.impact_dx`, `weapon.impact_dy` | Contact visibility and offsets |
+| `weapon.lead_valid`, `weapon.lead_time` | Comparison available, time for the projectile to reach the extrapolated target's depth |
+| `weapon.lead_target_on_screen`, `weapon.lead_target_dx`, `weapon.lead_target_dy` | Future target visibility and offsets |
+| `weapon.lead_on_screen`, `weapon.lead_projectile_dx`, `weapon.lead_projectile_dy` | Both markers visible, projectile offsets at the comparison time |
+| `weapon.pipper_on_screen`, `weapon.pipper_dx`, `weapon.pipper_dy` | Moving sight visibility and offsets, calculated as the current target projection plus the screen error between projectile and future target |
+| `weapon.solution_valid`, `weapon.solution_time` | Correction available, flight time estimated with the enabled compensation factors |
+| `weapon.solution_on_screen`, `weapon.solution_dx`, `weapon.solution_dy` | Corrected direction projected at the target distance, visibility and offsets |
+
 ## HUD Layouts (hud_layouts/)
 
 A layout file is an array. Each entry is an element: one style reference plus a complete set of placement values. Elements are inline in the layout and are not registered separately; the same style may appear multiple times in one layout.

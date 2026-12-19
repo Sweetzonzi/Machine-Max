@@ -392,7 +392,7 @@
             },
             "subsystem.machine_max.main_controller": {
               "type": "machine_max:weapon_controller",
-              "definition": "machine_max:main_weapon_controller",
+              "definition": "machine_max:modern_main_weapon_controller",
               "control_outputs": {
                 "weapon_control": [
                   "subsystem.machine_max.azimuth_driver",

@@ -6,6 +6,7 @@ import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.trajectory.TrajectoryStep;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Comparator;
@@ -83,16 +84,31 @@ public final class HudBallisticTable {
         return solved;
     }
 
+    /**
+     * 构造标准低伸弹道分划。无阻力时按同高目标的解析角标定，分划与仿真步长无关。
+     * 有阻力时使用海平面密度模型和 BF 数值解。两条路径都按弹丸寿命筛选可用距离。
+     *
+     * @param config 弹道参数，时间步长与最大步数的乘积为可用飞行秒数
+     * @param speed 炮口初速，单位为格每秒，须为有限正数
+     * @param maxDistance 表的距离上限，单位为格，须为有限正数
+     * @return 供插值查询的角度表，初速或距离非法时返回空表
+     */
     static HudBallisticTable solve(BallisticConfig config, float speed, double maxDistance) {
         if (!Double.isFinite(maxDistance) || maxDistance <= 0 || !Float.isFinite(speed) || speed <= 0) return EMPTY;
         double step = maxDistance / 128;
         double[] angles = new double[129];
+        double lifetime = (double) config.timeStep() * config.maxSteps();
         for (int i = 1; i < angles.length; i++) {
+            double distance = i * step;
+            if (config.dragCoefficient() == 0 || config.crossSectionArea() == 0) {
+                double angle = .5 * Math.asin(config.gravity() * distance / ((double) speed * speed));
+                angles[i] = distance / (speed * Math.cos(angle)) <= lifetime ? angle : Double.NaN;
+                continue;
+            }
             var solutions = RealisticTrajectory.solveFiringAngle(new Vec3(0, 62, 0),
-                    new Vec3(i * step, 62, 0), speed, Vec3.ZERO, config,
-                    pos -> (float) Math.exp(-(pos.y - 62) / 8500), 0.0001f);
+                    new Vec3(distance, 62, 0), speed, Vec3.ZERO, config, TrajectoryStep.NORMALIZED_DENSITY, 0.0001f);
             angles[i] = solutions.stream().filter(solution -> !solution.isHighArc()
-                            && solution.flightTime() <= config.timeStep() * config.maxSteps())
+                            && solution.flightTime() <= lifetime)
                     .findFirst().map(solution -> Math.asin(Math.clamp(solution.direction().y, -1, 1)))
                     .orElse(Double.NaN);
         }

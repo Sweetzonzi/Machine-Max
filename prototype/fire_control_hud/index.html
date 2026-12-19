@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Machine Max · 火控标记原型</title>
+  <link rel="stylesheet" href="../lock_hud/css/lock-hud.css">
+  <link rel="stylesheet" href="../../src/main/resources/assets/apricityui/apricity/machine_max/fire_control_hud/fire_control_hud.css">
+  <link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="heading">
+      <div class="eyebrow">MACHINE MAX <span>/</span> FIRE CONTROL</div>
+      <h1>火控标记</h1>
+    </div>
+    <nav aria-label="观察模式">
+      <button type="button" data-mode="impact">预计落点</button>
+      <button type="button" data-mode="pair" aria-pressed="true">持锁双标记</button>
+      <button type="button" data-mode="scope">活动准星</button>
+      <button type="button" data-mode="auto">自动补偿</button>
+    </nav>
+  </header>
+  <section class="field" aria-label="夜间场景与火控标记">
+    <div id="world">
+      <div class="lk lk--found" style="left:505px;top:316px"><i class="lk-v lk-v--down"></i><span class="lk-found-name">僵尸</span></div>
+      <div class="lk lk--found" style="left:923px;top:336px"><i class="lk-v lk-v--down"></i><span class="lk-found-name">僵尸</span></div>
+      <div class="lk lk--next" style="left:1117px;top:324px">
+        <i class="lk-v lk-v--down"></i><i class="lk-v lk-v--up"></i>
+        <div class="lk-next-text"><span class="lk-next-tag">NEXT</span><span class="lk-next-name">史莱姆</span></div>
+      </div>
+      <div class="lk lk--lock" id="lock">
+        <div class="lk-pair lk-pair--start"><i class="lk-c lk-c--right"></i><i class="lk-c lk-c--right"></i></div>
+        <div class="lk-pair lk-pair--end"><i class="lk-c lk-c--left"></i><i class="lk-c lk-c--left"></i></div>
+        <div class="lk-callout"><span class="lk-lock-name">僵尸</span><i class="lk-leader"></i><span class="lk-lock-dist">0028</span></div>
+      </div>
+      <div id="markers">
+        <div id="link" class="fc-link"></div>
+        <div class="fc fc-target" id="target"><i class="fc-ink fc-up"></i><i class="fc-ink fc-down"></i><i class="fc-line fc-up"></i><i class="fc-line fc-down"></i></div>
+        <div class="fc fc-pipper" id="pipper"><i class="fc-ink fc-up"></i><i class="fc-ink fc-down"></i><i class="fc-ink fc-left"></i><i class="fc-ink fc-right"></i><i class="fc-line fc-up"></i><i class="fc-line fc-down"></i><i class="fc-line fc-left"></i><i class="fc-line fc-right"></i><i class="fc-dot"></i></div>
+        <div class="fc fc-solution" id="solution"><i class="fc-ink fc-diamond"></i><i class="fc-line fc-diamond"></i></div>
+        <div class="fc fc-shot" id="shot"><i class="fc-ink fc-h"></i><i class="fc-ink fc-v"></i><i class="fc-line fc-h"></i><i class="fc-line fc-v"></i></div>
+        <div class="fc fc-impact" id="impact"><i class="fc-ink fc-down"></i><i class="fc-line fc-down"></i><i class="fc-dot"></i></div>
+        <div class="fc fc-pinpoint" id="pinpoint"><i class="fc-dot"></i></div>
+      </div>
+    </div>
+    <div class="label"><b id="view">第三人称</b><span>示意场景</span></div>
+    <div class="zoom" role="group" aria-label="预览倍率">
+      <button type="button" data-zoom="1">1×</button>
+      <button type="button" data-zoom="2" aria-pressed="true">2×</button>
+      <button type="button" data-zoom="3">3×</button>
+    </div>
+  </section>
+  <div class="explain">
+    <span id="caption" aria-live="polite"></span>
+    <label id="motion" for="speed"><span>目标横移</span><input type="range" id="speed" value="75" min="0" max="100"><output for="speed">75%</output></label>
+    <label for="align"><span id="control">微调</span><input type="range" id="align" value="24" min="0" max="100"><output for="align">24%</output></label>
+  </div>
+  <section class="spec" aria-label="标记图例">
+    <div class="item" data-icon="impact"><div class="icon"><div class="fc fc-impact"><i class="fc-ink fc-down"></i><i class="fc-line fc-down"></i><i class="fc-dot"></i></div></div><div><strong>预计落点</strong><small>弹道首次接触</small></div></div>
+    <div class="item" data-icon="shot"><div class="icon"><div class="fc fc-shot"><i class="fc-ink fc-h"></i><i class="fc-ink fc-v"></i><i class="fc-line fc-h"></i><i class="fc-line fc-v"></i></div></div><div><strong>预测弹丸</strong><small>到达目标深度时</small></div></div>
+    <div class="item" data-icon="target"><div class="icon"><div class="fc fc-target"><i class="fc-ink fc-up"></i><i class="fc-ink fc-down"></i><i class="fc-line fc-up"></i><i class="fc-line fc-down"></i></div></div><div><strong>未来目标</strong><small>与十字对应的时刻</small></div></div>
+    <div class="item" data-icon="pipper"><div class="icon"><div class="fc fc-pipper"><i class="fc-ink fc-up"></i><i class="fc-ink fc-down"></i><i class="fc-ink fc-left"></i><i class="fc-ink fc-right"></i><i class="fc-line fc-up"></i><i class="fc-line fc-down"></i><i class="fc-line fc-left"></i><i class="fc-line fc-right"></i><i class="fc-dot"></i></div></div><div><strong>活动准星</strong><small>用中心点套住目标</small></div></div>
+    <div class="item" data-icon="solution"><div class="icon"><div class="fc fc-solution"><i class="fc-ink fc-diamond"></i><i class="fc-line fc-diamond"></i></div></div><div><strong>补偿方向</strong><small>机构正在追赶的方向</small></div></div>
+  </section>
+  <footer>红色双尖角沿用锁定 HUD。背景来自仓库中的实机截图，位置与距离为演示数据。</footer>
+</main>
+<script src="preview.js"></script>
+</body>
+</html>

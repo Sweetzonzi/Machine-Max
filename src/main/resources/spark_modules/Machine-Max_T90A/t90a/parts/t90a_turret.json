@@ -372,7 +372,7 @@
             },
             "subsystem.machine_max.main_controller": {
               "type": "machine_max:weapon_controller",
-              "definition": "machine_max:main_weapon_controller",
+              "definition": "machine_max:modern_main_weapon_controller",
               "camera_discovery_targets": {
                 "gunner_sight": [
                   "subsystem.machine_max.gunner_sight"

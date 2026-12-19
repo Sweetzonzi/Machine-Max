@@ -26,6 +26,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -125,7 +126,9 @@ public class MMGuiManager {
         }
     }
 
-    @SubscribeEvent
+    // 等 CameraController.tick 发布本刻视线。转镜时手动补偿可失效并降为仅预测落点，
+    // 提前采样会让渲染阶段把同一发的两个视图误判为换弹，连同有效落点一起丢弃。
+    @SubscribeEvent(priority = EventPriority.LOW)
     private static void onHudTick(ClientTickEvent.Post event) {
         if (customHud == null) return;
         try {

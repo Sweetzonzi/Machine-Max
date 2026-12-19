@@ -454,18 +454,41 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
      * 请求由火控以 {@link RotationSignal} 写入本子系统的输入槽；{@link io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal}
      * 表示该来源已释放。结构变化后输入槽被清空，无需逐个目标调用释放。
      *
-     * @return 最高优先级的完整控制指令，null = 无控制器持有控制权
+     * @return 物理线程本步胜出的发送者与指令，没有控制器持有控制权时为空
      */
     @Nullable
-    private RotationSignal getTarget() {
+    private Map.Entry<ISignalSender, Object> winningAimSlot() {
         for (String channel : attr.staticAttribute.getControlInputs()) {
             SignalChannel values = getSignalInputChannels().get(channel);
             if (values == null) continue;
-            for (Object value : values.values()) {
-                if (value instanceof RotationSignal signal) return signal;
+            for (var entry : values.entrySet()) {
+                if (entry.getValue() instanceof RotationSignal) return entry;
             }
         }
         return null;
+    }
+
+    /**
+     * 物理线程取胜出指令驱动伺服。
+     *
+     * @return 当前控制器的旋转请求，空闲锁止时为空
+     */
+    @Nullable
+    private RotationSignal getTarget() {
+        var slot = winningAimSlot();
+        return slot == null ? null : (RotationSignal) slot.getValue();
+    }
+
+    /**
+     * 物理线程按伺服消费顺序核对驱动器的实际来源，防止并列武器借用其他控制器持有的轴。
+     *
+     * @param controller 需要执行自动补偿的武器控制器
+     * @return 机构工作且本步优先接受该控制器的旋转请求时为真
+     */
+    boolean controlledBy(WeaponControllerSubsystem controller) {
+        if (!isActive() || isDestroyed() || connector == null || !(connector.joint instanceof New6Dof)) return false;
+        var slot = winningAimSlot();
+        return slot != null && slot.getKey() == controller;
     }
 
     /**

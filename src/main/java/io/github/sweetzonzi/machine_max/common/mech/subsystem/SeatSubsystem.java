@@ -10,6 +10,9 @@ import io.github.sweetzonzi.machine_max.common.control.aim.AimMath;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
+import io.github.sweetzonzi.machine_max.common.mech.ray.InteractBoxRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
@@ -30,6 +33,7 @@ import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
+import jme3utilities.math.MyQuaternion;
 import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -335,9 +339,15 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         publishLoaderCandidate();
     }
 
+    /**
+     * 主线程在乘员或锁定身份发生变化时作废火控来源，客户端同步刷新绑定和瞄准信号。
+     *
+     * @param accessor 本次同步值发生变化的字段
+     */
     @Override
     public void onSyncedDataUpdated(@NotNull EntityDataAccessor<?> accessor) {
         super.onSyncedDataUpdated(accessor);
+        if (accessor == DATA_PASSENGER_ID || accessor == DATA_TARGET_LOCK_ID) aimSourceRevision++;
         if (accessor == DATA_PASSENGER_ID && getLevel().isClientSide()) {
             refreshClientPassengerBinding();
         }
@@ -464,6 +474,16 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     @Nullable
     public Target getTargetLock() {
         return targetLock.target();
+    }
+
+    /**
+     * 主线程读取座椅同步的身份。客户端可能已收到身份但目标在本地尚不可用。
+     *
+     * @return 服务端确认的目标身份，无锁时为空
+     */
+    @Nullable
+    TargetIdentity confirmedTargetIdentity() {
+        return synchedData.get(DATA_TARGET_LOCK_ID).orElse(null);
     }
 
     /**
@@ -651,7 +671,10 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
      */
     @Override
     public void setActiveCamera(@Nullable AbstractViewpointSubsystem camera) {
-        if (activeCamera != camera) targetLock.invalidateContacts();
+        if (activeCamera != camera) {
+            aimSourceRevision++;
+            targetLock.invalidateContacts();
+        }
         super.setActiveCamera(camera);
     }
 
@@ -664,6 +687,58 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
             return activeCamera != null && hasViewCandidate(activeCamera) ? activeCamera : null;
         }
         return resolveRecordedEntityViewpoint();
+    }
+
+    /**
+     * 主线程沿操作者未修正的观察射线取首次命中。射线查询只访问已加载区块和只读物理快照。
+     * 排除本车、乘员与交互区域，不能以输入点的构造距离代替实际测距。
+     *
+     * @param aim 手动瞄准点的世界坐标，单位为格，只决定方向
+     * @param muzzle 参考管的炮口世界坐标，单位为格
+     * @param maxRange 从炮口量起的火控距离上限，单位为格，须为有限正数
+     * @return 首次有效命中点的世界坐标，无有效来源、无命中或超距时为空
+     */
+    @Nullable
+    Vec3 measureAim(Vec3 aim, Vec3 muzzle, double maxRange) {
+        Vec3 from = observationOrigin();
+        if (!TargetLockSensor.finite(from) || !TargetLockSensor.finite(aim) || !TargetLockSensor.finite(muzzle)) {
+            return null;
+        }
+        Vec3 direction = aim.subtract(from).normalize();
+        if (!(direction.lengthSqr() > 0)) return null;
+        var level = getLevel();
+        // 以炮口判射程，允许观瞄后置。末端多查 2 mm，避免射线恰好在命中面上结束。
+        double range = Math.min(maxRange + from.distanceTo(muzzle) + .002, 60_000_000);
+        if (direction.y > 0) range = Math.min(range, (level.getMaxBuildHeight() + 1 - from.y) / direction.y);
+        if (direction.y < 0) range = Math.min(range, (level.getMinBuildHeight() - 1 - from.y) / direction.y);
+        var chunks = level.getChunkSource();
+        double distance = WeaponAim.loadedLength(from, direction, range, (x, z) -> chunks.getChunkNow(x, z) != null);
+        if (!(distance > 0)) return null;
+        Vec3 to = from.add(direction.scale(distance));
+        var vehicle = getVehicleCore();
+        var ray = RayQueryContext.begin(level, targetSensorObserver(), from, to, entity ->
+                entity.canBeHitByProjectile() && !entity.isSpectator() && !isOwnTarget(EntityTarget.of(entity)));
+        for (RayHit hit : ray.withTerrain().hits()) {
+            if (hit instanceof InteractBoxRayHit || LauncherSubsystem.belongsTo(hit, vehicle)) continue;
+            return hit.point().distanceTo(muzzle) <= maxRange ? hit.point() : null;
+        }
+        return null;
+    }
+
+    /**
+     * 主线程从已发布的挂点读取测距起点。虚拟视点采用座椅第一人称眼位，实体视点采用设备光心。
+     *
+     * @return 世界坐标，单位为格，来源失效时为空
+     */
+    @Nullable
+    private Vec3 observationOrigin() {
+        var device = currentEntityViewpoint();
+        if (device != null) return device.samplePose(1).position();
+        if (getLevel().isClientSide() ? activeCamera != null : !hasRecordedVirtualViewpoint()) return null;
+        var mount = getSubPart().getLerpedLocatorWorldTransform(attr.locator, 1);
+        var offset = attr.staticAttribute.views.firstPersonOffset();
+        Vector3f eye = new Vector3f((float) offset.x, 1.1f + (float) offset.y, (float) offset.z);
+        return SparkMathKt.toVec3(mount.getTranslation().add(MyQuaternion.rotate(mount.getRotation(), eye, null)));
     }
 
     /**

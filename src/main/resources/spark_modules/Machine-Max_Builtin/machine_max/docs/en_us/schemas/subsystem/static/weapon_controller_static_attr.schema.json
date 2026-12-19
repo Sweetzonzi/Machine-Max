@@ -54,6 +54,44 @@
       "default": 3.0,
       "description": "Aim tolerance angle (degrees). A launcher is considered aimed if its direction is within this angle of the target. Set to >180 (e.g. 360) to disable tolerance checking."
     },
+    "fire_control": {
+      "type": "object",
+      "description": "Fire control capabilities. Predictions supply the built-in HUD. Compensation adjusts aim automatically. Each switch works independently and none triggers firing.",
+      "properties": {
+        "predict_impact": {
+          "type": "boolean",
+          "default": false,
+          "description": "Predict the first contact along the trajectory from the current muzzle."
+        },
+        "predict_lead": {
+          "type": "boolean",
+          "default": false,
+          "description": "Once a locked target has a velocity estimate, predict the projectile and target positions at the same depth."
+        },
+        "compensate_drop": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically compensate for projectile drop."
+        },
+        "compensate_target_motion": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically lead a moving locked target."
+        },
+        "compensate_platform_motion": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically compensate for the launch platform velocity inherited by the projectile."
+        },
+        "max_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1000,
+          "description": "Maximum prediction and compensation range from the muzzle in blocks, independent of the sight lock range."
+        }
+      },
+      "additionalProperties": false
+    },
     "control_inputs": {
       "type": "array",
       "items": { "type": "string" },

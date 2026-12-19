@@ -3,7 +3,6 @@ package io.github.sweetzonzi.machine_max.common.mech.trajectory;
 import io.github.sweetzonzi.ballistics_framework.api.trajectory.BallisticConfig;
 import io.github.sweetzonzi.ballistics_framework.api.trajectory.DensityFunction;
 import io.github.sweetzonzi.ballistics_framework.api.trajectory.ThrustProfile;
-import net.minecraft.world.phys.Vec3;
 
 /**
  * 弹丸运动的唯一定义点：一次半隐式欧拉推进步。
@@ -21,14 +20,15 @@ import net.minecraft.world.phys.Vec3;
  * </ul>
  * 速度为半隐式更新（先算新速度），位置用<b>新</b>速度推进。
  * <p>
- * 服务端模拟（{@code ProjectileManager#updateProjectiles} 趟一）、客户端外推
- * （{@code ProjectileManager#clientExtrapolate}）与地形预载的视界行走都调用本方法，
- * 所以三者由构造同式，不存在“预测与模拟分家”的余地：改动这里的离散化就是改动服务端弹道本身。
+ * 服务端模拟、客户端外推、地形预载和火控预测都调用本方法。
  * <p>
- * <b>线程</b>：无状态，物理线程与主线程均可并发调用（唯一的分配来自
- * {@link DensityFunction} 的 {@code Vec3} 入参）。
+ * <b>线程</b>：无状态，物理线程与主线程均可并发调用。
  */
 public final class TrajectoryStep {
+
+    /** 实弹、地形预载和火控共用的空气密度。弹种阻力以海平面 Y=62 时密度为 1 标定。 */
+    public static final DensityFunction.Spatial NORMALIZED_DENSITY =
+            (x, y, z) -> (float) Math.exp(-(y - 62.0) / 8500.0);
 
     /** {@link #step} 输出数组的布局：{@code [px, py, pz, vx, vy, vz]}。 */
     public static final int OUT_PX = 0;
@@ -45,7 +45,8 @@ public final class TrajectoryStep {
     }
 
     /**
-     * 推进一步。
+     * 主线程或物理线程推进一个弹道步，完整覆盖调用方提供的六项输出。
+     * 并发调用时每个调用方使用独立的输出缓冲区。
      *
      * @param px       步初位置 X（m）
      * @param py       步初位置 Y（m）
@@ -83,7 +84,7 @@ public final class TrajectoryStep {
         // ——— 二次阻力：F = ½·ρ·Cd·A·|v|²，方向 -v̂ ———
         float dragAccX = 0f, dragAccY = 0f, dragAccZ = 0f;
         if (cfg.dragCoefficient() > 1e-8f && speed > 1e-8f) {
-            float rho = density.getDensity(new Vec3(px, py, pz));
+            float rho = density.getDensity(px, py, pz);
             float dragAcc = 0.5f * rho * cfg.dragCoefficient() * cfg.crossSectionArea()
                     * speed * speed / mass;
             float invSpeed = 1f / speed;
