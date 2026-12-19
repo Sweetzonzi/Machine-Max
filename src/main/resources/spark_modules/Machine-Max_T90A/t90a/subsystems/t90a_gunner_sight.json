@@ -7,9 +7,9 @@
   "base_zoom": 2.7,
   "max_zoom": 12,
   "targeting": {
-    "search_range": 800.0,
-    "identify_range": 700.0,
-    "lock_range": 580.0,
+    "search_range": 128.0,
+    "identify_range": 64.0,
+    "lock_range": 128.0,
     "night_vision": 0.25
   },
   "scope_hud_layout": "t90a:1g46",

@@ -141,10 +141,12 @@ public final class CameraController {
     }
 
     /**
-     * HUD 读取本帧的瞄准意图点。
+     * HUD 与目标标注读取本帧的视角意图点（大圈中心）。
      * <p>
-     * 存在有效锁定目标时，无论镜头是否跟随，都以目标位置叠加当前角偏移解算武器瞄准点，
-     * 并按目标、挂点和座椅锚点的同一插值时刻合成；否则读取当前视点自己的观察目标。
+     * 仅视角跟踪模式且存在有效锁定目标时，以目标位置叠加当前角偏移解算瞄准点，
+     * 并按目标、挂点和座椅锚点的同一插值时刻合成。非跟踪模式保持玩家自己的观察意图，
+     * 即使存在锁定目标也不把大圈移到目标上；武器瞄准点仍由火控使用锁定目标实时点。
+     * 其余情况读取当前视点自己的观察目标或带偏置的座椅观察焦点。
      *
      * @return 本帧瞄准意图点的世界坐标，单位为米；未乘坐、尚无有效瞄准点或未进入控制来源时为 {@code null}
      */
@@ -152,9 +154,11 @@ public final class CameraController {
     public static Vec3 getRenderedAimIntentPointWorld() {
         if (controllingSeat == null || expectedPoint == null) return null;
         float partialTick = CLIENT.gameRenderer.getMainCamera().getPartialTickTime();
-        Target target = activeTargetLock();
-        if (target != null) {
-            return sampledTargetAimPoint(target, partialTick);
+        if (targetFollowing) {
+            Target target = activeTargetLock();
+            if (target != null) {
+                return sampledTargetAimPoint(target, partialTick);
+            }
         }
         if (activeCamera instanceof CameraSubsystem camera) {
             return camera.sampleViewTarget(partialTick);
@@ -266,8 +270,8 @@ public final class CameraController {
     /**
      * 客户端主线程逐采样累计俯仰／偏航输入；每 tick 发送完整目标值。
      * <p>
-     * 存在有效锁定目标时，鼠标只修正相对目标的角偏移，镜头是否跟随由跟踪开关单独控制；
-     * 没有锁定目标时按当前视点正常转向。
+     * 存在有效锁定目标且处于视角跟踪模式时，鼠标只修正相对目标的角偏移；
+     * 非跟踪模式或没有锁定目标时按当前视点正常转向，非跟踪模式的鼠标输入不改变锁定目标的火控瞄准点。
      *
      * @param right 鼠标向右的原始输入量
      * @param down 鼠标向下的原始输入量
@@ -278,15 +282,15 @@ public final class CameraController {
         }
         // 上游已处理原版灵敏度与反转设置；按当前显示倍率补偿鼠标角增量。
         Vec2 delta = AimMath.mouse(right, down, activeCamera != null || canZoomSeat() ? currentZoom : 1);
-        if (refreshLockedTarget()) {
-            // 锁定目标后武器自动对准目标，鼠标增量累计为相对目标的角偏移，随后每 tick 同步完整值。
+        if (refreshLockedTarget() && targetFollowing) {
+            // 仅视角跟踪模式下，锁定期间的鼠标增量累计为相对目标的角偏移，随后每 tick 同步完整值。
             float limit = (float) AimMath.MAX_INPUT_LEAD_RAD;
             targetAimOffset = new Vec2(
                     Mth.clamp(targetAimOffset.x + delta.x, -limit, limit),
                     Mth.clamp(targetAimOffset.y + delta.y, -limit, limit));
-            // 锁定期间鼠标不直接改写普通观察目标；镜头跟随开关只决定相机是否追向锁定目标。
             return;
         }
+        // 非跟踪模式或未锁定时，鼠标只驱动当前观察姿态；锁定期间火控仍按目标点叠加已有角偏移解算，不随自由观察改变。
         if (activeCamera instanceof SightSubsystem) {
             // 光学参考解释稳定轴输入；主 WC 的物理采样提供无稳轴实际角和正解几何。
             updateFixed();
@@ -331,7 +335,8 @@ public final class CameraController {
 
     /**
      * 主线程按键切换当前视点的目标跟踪；停止时保留已累计的目标角偏移。
-     * 跟踪只改变镜头是否追向锁定目标，武器在锁定期间始终按目标位置叠加当前偏移解算。
+     * 跟踪只改变镜头是否追向锁定目标，武器在锁定期间始终按目标位置叠加当前角偏移解算；
+     * 只有跟踪模式下的鼠标输入才会改写该偏移。
      */
     public static void toggleTargetFollow() {
         if (controllingSeat == null || CLIENT.screen != null || !refreshLockedTarget()) {

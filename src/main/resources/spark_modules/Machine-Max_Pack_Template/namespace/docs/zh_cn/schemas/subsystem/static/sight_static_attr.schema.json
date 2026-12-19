@@ -76,8 +76,14 @@
     },
     "targeting": {
       "type": "object",
-      "description": "可选的目标获取能力。整块缺省表示纯观察炮镜：不发现、不识别、不锁定，只提供观察与缩放。块存在时以 search_range 为必填基准，identify_range 与 lock_range 缺省分别表示永不识别、不能锁定；三条距离均在基准目标、白天、各自标定倍率下取值，实际距离再按目标视觉尺寸、当前倍率与照明缩放。本块不声明观察视场，视场仍由现有 REFERENCE_FOV、base_zoom、max_zoom 与当前倍率决定。",
+      "description": "可选的目标获取能力。整块缺省表示纯观察炮镜：不发现、不识别、不锁定，只提供观察与缩放。块存在时以 search_range 为必填基准，identify_range 与 lock_range 缺省分别表示永不识别、不能锁定；三条距离均在基准目标、白天、各自标定倍率下取值，实际距离再按目标视觉尺寸、当前倍率与照明缩放。本块不声明观察视场，视场仍由现有 REFERENCE_FOV、base_zoom、max_zoom 与当前倍率决定。reference_silhouette_area 是本观察者的标定参考面积，缺省 2.0，必须有限为正。",
       "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "可选。本观察者的参考投影轮廓面积，单位格²，缺省 2.0，必须有限且大于 0。它只用于标定该观察者自己的视觉尺寸系数与有效获取距离，不是目标属性；缺省值不会授予任何目标获取能力。"
+        },
         "search_range": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -86,7 +92,7 @@
         "identify_range": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "可选。识别距离基准值，单位格，必须是有限正数且不得大于 search_range；缺省表示该设备没有识别能力，目标永远只显示为未知接触。达到识别后按客户端接触记忆保持，不每 tick 因距离或亮度重算。"
+          "description": "可选。识别距离基准值，单位格，必须是有限正数且不得大于 search_range；缺省表示该设备没有识别能力，目标永远不会被识别。识别只在当前 tick 满足距离、倍率、方向、遮挡、亮度、尺寸与参考面积条件时生效，不跨 tick 记忆：发现态未识别目标不显示文案，锁定与下一候选预览未识别时显示“未知”。"
         },
         "lock_range": {
           "type": "number",
@@ -163,9 +169,10 @@
         "gunner_optics"
       ],
       "targeting": {
-        "search_range": 600.0,
-        "identify_range": 520.0,
-        "lock_range": 400.0
+        "reference_silhouette_area": 2.0,
+        "search_range": 128.0,
+        "identify_range": 64.0,
+        "lock_range": 128.0
       },
       "scope_hud_layout": "machine_max:scope_gunner"
     }

@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-19",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "a90e93c5a734db1ce328566c534ce68b58566faa",
+    "revision": "f4dc09a706a19c8b2c89e0633e536b71cf3b4959",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -266,8 +266,8 @@
       },
       {
         "path": "references/schemas/subsystem/dynamic/seat_dynamic_attr.schema.json",
-        "bytes": 4776,
-        "sha256": "22d8699e59d47c41efb3f3ff5cee1ba4cfe7622bf68eaf31c706e9cb50658aad"
+        "bytes": 7146,
+        "sha256": "0d3efb7fc5230cdd71993a768849d3faa73b26466a4015d9782097920746c476"
       },
       {
         "path": "references/schemas/subsystem/dynamic/sight_dynamic_attr.schema.json",
@@ -331,8 +331,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/camera_static_attr.schema.json",
-        "bytes": 7258,
-        "sha256": "effc1374cba379c86d98d3a348e6801231ea7f0de13643d4a9b661553b2520d6"
+        "bytes": 7958,
+        "sha256": "f71d0106e6b30bc2f1f120fd82adf4f693b60b40fb13953c2c065edcb46c0b44"
       },
       {
         "path": "references/schemas/subsystem/static/car_controller_static_attr.schema.json",
@@ -401,13 +401,13 @@
       },
       {
         "path": "references/schemas/subsystem/static/seat_static_attr.schema.json",
-        "bytes": 5447,
-        "sha256": "67511e68a71946e5998c763ea36c7eca839412cfbeebba44c3c615af9b2f22ce"
+        "bytes": 8263,
+        "sha256": "2d511d1183e31ed0cb446764bf0c0579cd509eb2ecab5b243dbba476f5626740"
       },
       {
         "path": "references/schemas/subsystem/static/sight_static_attr.schema.json",
-        "bytes": 6306,
-        "sha256": "2aee17514ccf6dcb29d4bc1fb58b833372e209b8863903c940c0bafdf495e7ab"
+        "bytes": 7006,
+        "sha256": "a914e3df35c41f93172b032314537c3c269bbbbfe500791b145c2cd18a01f6d7"
       },
       {
         "path": "references/schemas/subsystem/static/track_controller_static_attr.schema.json",

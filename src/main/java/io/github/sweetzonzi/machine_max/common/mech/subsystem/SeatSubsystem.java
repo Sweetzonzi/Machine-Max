@@ -14,6 +14,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.CollisionManager;
@@ -67,6 +68,17 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     /** 座位当前锁定目标缓存；目标身份由 EntityDataAccessor 增量同步。 */
     @Nullable
     private Target targetLock;
+    /**
+     * 服务端锁定持有者：实体视点设备引用；{@code null} 且 {@link #targetLock} 非空时表示座位虚拟观察者。
+     * 客户端不持有该字段，仅由服务端权威维护。
+     */
+    @Nullable
+    private AbstractViewpointSubsystem targetLockOwner;
+    /**
+     * 服务端获取时冻结的保持距离上限，单位为格；只在 {@link #targetLock} 非空时有效。
+     * 取获取源的 {@code lock_range × σ_vis_at_acquire}，不含倍率与照明因子。
+     */
+    private double targetLockHoldRange;
     /** 候选传感器，只在主线程查询与写入排序结果。 */
     private final SeatTargetLockSensor targetLockSensor = new SeatTargetLockSensor(this);
     private static final long TARGET_LOCK_REQUEST_INTERVAL_TICKS = 2;
@@ -428,7 +440,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
      */
     public boolean requestTargetLock(@Nullable Target candidate) {
         if (candidate == null || !getLevel().isClientSide() || !canHoldTargetLock()
-                || !candidate.isLockable() || !tryBeginTargetLockRequest()) {
+                || !candidate.isLockable() || !currentSourceCanLock() || !tryBeginTargetLockRequest()) {
             return false;
         }
         PacketDistributor.sendToServer(new TargetLockPayload(TargetIdentity.of(candidate)));
@@ -437,7 +449,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
 
     /** 主线程：服务端清除本座位的当前目标；客户端调用无效果。 */
     public void clearTargetLock() {
-        if (!getLevel().isClientSide()) setTargetLock(null);
+        if (!getLevel().isClientSide()) clearTargetLockState();
     }
 
     /** 服务端主线程：该玩家是否仍是本座位当前乘员且座位有效。 */
@@ -446,15 +458,22 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     }
 
     /**
-     * 服务端主线程按本座位全部可用视点重新筛选候选，只接受身份相同的目标。
+     * 服务端主线程按本座位记录的最新有效获取源重新筛选锁定候选，只接受身份相同的目标。
      * 同一座位两次请求至少间隔 {@value #TARGET_LOCK_REQUEST_INTERVAL_TICKS} 游戏刻。
      *
      * @param requestedTarget 客户端请求锁定的目标；按其身份在服务端候选表中查找对应目标
      */
     public void lockTarget(Target requestedTarget) {
         if (getLevel().isClientSide() || !canHoldTargetLock() || !tryBeginTargetLockRequest()) return;
-        Target candidate = targetLockSensor.findCandidate(TargetIdentity.of(requestedTarget));
-        if (candidate != null) setTargetLock(candidate);
+        ViewpointTargeting targeting = currentTargeting();
+        if (targeting == null || !targeting.canLock() || !hasCurrentTargetSource()) return;
+        Target candidate = targetLockSensor.findLockCandidate(TargetIdentity.of(requestedTarget));
+        if (candidate == null) return;
+        double sigma = targetLockSensor.sigmaAtAcquire(candidate);
+        if (!Double.isFinite(sigma)) return;
+        double holdRange = targeting.lockRange() * sigma;
+        if (!(holdRange > 0.0) || !Double.isFinite(holdRange)) return;
+        setAcquiredTargetLock(candidate, currentEntityViewpoint(), holdRange);
     }
 
     /** 本端座位此刻能否持有或请求目标锁定；服务端还要求乘员引用仍在。 */
@@ -474,22 +493,43 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         return true;
     }
 
-    private void setTargetLock(@Nullable Target target) {
+    private void clearTargetLockState() {
         // 生命周期清理可能在客户端调用；客户端只清缓存，权威同步值仍由服务端写入。
+        if (getLevel().isClientSide()) {
+            targetLock = null;
+            return;
+        }
+        targetLock = null;
+        targetLockOwner = null;
+        targetLockHoldRange = 0.0;
+        Optional<TargetIdentity> nextIdentity = Optional.empty();
+        if (Objects.equals(synchedData.get(DATA_TARGET_LOCK_ID), nextIdentity)) {
+            return;
+        }
+        synchedData.set(DATA_TARGET_LOCK_ID, nextIdentity);
+        republishControlSignals();
+    }
+
+    /**
+     * 服务端主线程提交一次成功的锁定获取：目标、所有者与冻结保持距离三项一起替换。
+     *
+     * @param target    已通过当前源完整获取门的目标
+     * @param owner     所属实体设备；虚拟观察者用 {@code null}
+     * @param holdRange 获取时冻结的保持距离上限，单位格
+     */
+    private void setAcquiredTargetLock(Target target, @Nullable AbstractViewpointSubsystem owner, double holdRange) {
         if (getLevel().isClientSide()) {
             targetLock = target;
             return;
         }
-        Optional<TargetIdentity> nextIdentity = target == null
-                ? Optional.empty()
-                : Optional.of(TargetIdentity.of(target));
-        if (Objects.equals(synchedData.get(DATA_TARGET_LOCK_ID), nextIdentity)) {
-            targetLock = target;
-            return;
-        }
         targetLock = target;
-        synchedData.set(DATA_TARGET_LOCK_ID, nextIdentity);
-        republishControlSignals();
+        targetLockOwner = owner;
+        targetLockHoldRange = holdRange;
+        Optional<TargetIdentity> nextIdentity = Optional.of(TargetIdentity.of(target));
+        if (!Objects.equals(synchedData.get(DATA_TARGET_LOCK_ID), nextIdentity)) {
+            synchedData.set(DATA_TARGET_LOCK_ID, nextIdentity);
+            republishControlSignals();
+        }
     }
 
     /** 客户端按同步身份在本地 Level 中解析锁定目标。 */
@@ -500,7 +540,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     }
 
     /**
-     * 按本座位全部可用视点查询锁定候选，并按观察方向排序后写入调用方列表。
+     * 按当前获取源查询锁定候选，并按观察方向排序后写入调用方列表。
      * 查询在本端主线程即时完成，不保存快照；观察位置与方向同时为空时只按各视点自身光轴排序。
      *
      * @param observationPosition 当前渲染相机位置（世界坐标）；与方向同时为空时按视点光轴排序
@@ -510,7 +550,29 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     public void collectTargetLockCandidates(@Nullable Vec3 observationPosition,
                                             @Nullable Vec3 observationForward,
                                             List<Target> output) {
-        targetLockSensor.collect(observationPosition, observationForward, output);
+        List<Target> search = new ArrayList<>();
+        List<Target> identifiable = new ArrayList<>();
+        targetLockSensor.collect(observationPosition, observationForward, search, output, identifiable);
+    }
+
+    /**
+     * 按当前获取源重建发现、锁定与此刻可识别三张客户端呈现结果。
+     *
+     * <p>发现表包含所有通过自身发现门的接触；锁定表是其中同时通过锁定距离门的目标；
+     * 可识别表是发现表中此刻满足识别门的目标，只在调用方本 tick 的呈现中使用且不跨 tick 保留。
+     * 排序只由观察方向决定，不进入资格判定。</p>
+     *
+     * @param observationPosition 渲染相机位置，仅用于排序；可为 {@code null}
+     * @param observationForward  渲染方向，仅用于排序；可为 {@code null}
+     * @param searchOutput        写入全部发现接触，先清空
+     * @param lockOutput          写入当前源的锁定候选，先清空
+     * @param identifiableOutput  写入此刻满足识别门的接触，先清空；供当 tick 客户端呈现
+     */
+    public void collectTargetContacts(@Nullable Vec3 observationPosition, @Nullable Vec3 observationForward,
+                                      List<Target> searchOutput, List<Target> lockOutput,
+                                      List<Target> identifiableOutput) {
+        targetLockSensor.collect(observationPosition, observationForward,
+                searchOutput, lockOutput, identifiableOutput);
     }
 
     /** 获取遮挡射线的碰撞上下文实体；客户端依次使用已绑定乘员、已同步乘员、载具代理。 */
@@ -526,14 +588,93 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     }
 
     /**
-     * 服务端主线程校验锁定目标：目标不可锁、座位失效或超出全部可用视点量程时清除并同步。
+     * 服务端主线程校验锁定目标：目标不可锁、座位失效、所有者失效或超出获取时冻结的保持上限时
+     * 统一清除目标、所有者和半径并同步。
      */
     private void validateTargetLock() {
         Target current = targetLock;
         if (current == null) return;
-        if (!current.isLockable() || !canHoldTargetLock() || !targetLockSensor.isWithinViewRange(current)) {
-            setTargetLock(null);
+        if (!current.isLockable() || !canHoldTargetLock() || !isTargetLockOwnerValid()
+                || !isWithinFrozenHoldRange(current)) {
+            clearTargetLockState();
         }
+    }
+
+    /** 当前服务端所有者仍是有效候选并声明过锁定能力；虚拟观察者只看座位自己的配置。 */
+    private boolean isTargetLockOwnerValid() {
+        if (targetLockOwner == null) {
+            ViewpointTargeting targeting = attr.getTargeting();
+            return targeting != null && targeting.canLock();
+        }
+        if (!hasViewCandidate(targetLockOwner)) return false;
+        ViewpointTargeting targeting = targetLockOwner.attr.staticAttribute.getTargeting();
+        return targeting != null && targeting.canLock();
+    }
+
+    /** 保持阶段只量所有者当前位置到目标实时点的距离，不超过获取时冻结的上限。 */
+    private boolean isWithinFrozenHoldRange(Target current) {
+        if (!(targetLockHoldRange > 0.0) || !Double.isFinite(targetLockHoldRange)) return false;
+        Vec3 ownerPosition = targetLockOwner == null
+                ? targetLockAnchor()
+                : targetLockOwner.samplePose(1).position();
+        if (ownerPosition == null) return false;
+        Vec3 point = current.point(1);
+        double distanceSqr = ownerPosition.distanceToSqr(point);
+        return Double.isFinite(distanceSqr) && distanceSqr <= targetLockHoldRange * targetLockHoldRange;
+    }
+
+    /** 固定座位观察锚点（座位定位器的世界位置），不随第一／第三人称渲染相机变化。 */
+    @Nullable
+    Vec3 targetLockAnchor() {
+        Transform seatPoint = getSeatPointWorldTransform();
+        if (seatPoint == null) return null;
+        Vector3f position = seatPoint.getTranslation();
+        if (!Float.isFinite(position.x) || !Float.isFinite(position.y) || !Float.isFinite(position.z)) {
+            return null;
+        }
+        return new Vec3(position.x, position.y, position.z);
+    }
+
+    /** 当前是否已由本端有效来源确认：客户端 activeCamera，服务端最近一次有效瞄准输入或虚拟地址。 */
+    boolean hasCurrentTargetSource() {
+        if (getLevel() == null) return false;
+        if (getLevel().isClientSide()) {
+            return activeCamera == null || hasViewCandidate(activeCamera);
+        }
+        return hasRecordedVirtualViewpoint() || resolveRecordedEntityViewpoint() != null;
+    }
+
+    /** 当前当前获取源的实体设备；座位虚拟来源时为 {@code null}，来源失效时由 hasCurrent 拒绝。 */
+    @Nullable
+    AbstractViewpointSubsystem currentEntityViewpoint() {
+        if (getLevel() == null) return null;
+        if (getLevel().isClientSide()) {
+            return activeCamera != null && hasViewCandidate(activeCamera) ? activeCamera : null;
+        }
+        return resolveRecordedEntityViewpoint();
+    }
+
+    /** 当前获取源自己声明的目标能力；纯观察、无来源或来源失效时为 {@code null}。 */
+    @Nullable
+    ViewpointTargeting currentTargeting() {
+        if (!hasCurrentTargetSource()) return null;
+        AbstractViewpointSubsystem entity = currentEntityViewpoint();
+        return entity == null
+                ? attr.getTargeting()
+                : entity.attr.staticAttribute.getTargeting();
+    }
+
+    /**
+     * 当前获取源是否具备锁定能力。
+     *
+     * <p>客户端用于区分可锁候选与超距预览、发送请求前复核；服务端受理也读取同一份自身配置。
+     * 无来源、来源失效或当前来源没有 {@code targeting.lock_range} 时返回 {@code false}。</p>
+     *
+     * @return 当前来源有效且声明锁定能力时为 {@code true}
+     */
+    public boolean currentSourceCanLock() {
+        ViewpointTargeting targeting = currentTargeting();
+        return targeting != null && targeting.canLock();
     }
 
     @Override
@@ -791,7 +932,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
 
     /** 座位侧的状态清理：乘客、占用、额外质量、乘客计数信号与输入信号 */
     private void clearSeatState() {
-        setTargetLock(null);
+        clearTargetLockState();
         LivingEntity currentPassenger = passenger;
         if (currentPassenger instanceof IEntityMixin mixin
                 && mixin.machine_Max$getControllingSubsystem() == this) {

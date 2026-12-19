@@ -7,6 +7,7 @@ import com.sighs.apricityui.layout.Position;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.input.CameraController;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
+import io.github.sweetzonzi.machine_max.client.target.TargetPresentation;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.util.ScreenProjectionUtil;
@@ -37,10 +38,13 @@ import java.util.Objects;
  * {@link Document#guiToDocumentPosition} 换算为文档像素，布局尺寸与颜色由
  * {@code machine_max/lock_hud/lock_hud.html} 及同目录样式表定义：</p>
  * <ul>
- *   <li>发现：冷白色半透明 ∨ 加右侧名称；</li>
- *   <li>下一个：琥珀色上下 ∧∨，右侧两行 NEXT 与名称；</li>
- *   <li>锁定：红色左右 ›› / ‹‹，右侧引线上方名称、下方相机到目标的距离。</li>
+ *   <li>发现：冷白色半透明 ∨；已识别时右侧显示名称，未识别时不写文案；</li>
+ *   <li>下一个：琥珀色上下 ∧∨，右侧两行 NEXT（超出锁定距离时为 TOO FAR）与名称；未识别时名称为“未知”；</li>
+ *   <li>锁定：红色左右 ›› / ‹‹，右侧引线上方名称、下方相机到目标的距离；未识别时名称为“未知”。</li>
  * </ul>
+ *
+ * <p>接触列表只显示当前获取源的发现结果；既有锁定目标独立绘制，因此切换来源或当前来源纯观察时
+ * 仍能显示并驱动跟踪。识别状态每 tick 按当前获取源重新判定，不跨 tick 记忆；未识别时锁定与预览不泄露目标名称。</p>
  *
  * <p>文档作为普通 AUI Overlay 创建，由 AUI 在 {@code RenderGuiEvent.Post} 自动绘制；本类只在
  * {@code RenderGuiEvent.Pre} 按当前帧的插值位置写入 DOM，复用一个文档与节点池，不逐帧重建页面。
@@ -148,8 +152,13 @@ public final class TargetDesignatorHud {
     /** 「下一个」标记右侧的名称节点。 */
     @Nullable
     private static Element nextName;
+    /** 「下一个」标记右侧的顶部短标签节点。 */
+    @Nullable
+    private static Element nextTag;
     /** 已写入 nextName 的文本，避免每帧重复写 DOM。 */
     private static String nextLabel = "";
+    /** 已写入 nextTag 的文本，避免每帧重复写 DOM。 */
+    private static String nextTagLabel = "";
 
     /** 唯一的「锁定」标记节点。 */
     @Nullable
@@ -213,7 +222,9 @@ public final class TargetDesignatorHud {
         if (mc.player == null || mc.level == null || mc.options.hideGui || mc.screen != null) return;
 
         List<Target> candidates = TargetDesignatorHandler.candidates();
-        if (candidates.isEmpty()) {
+        Target lock = TargetDesignatorHandler.displayedLock();
+        Target nextLock = TargetDesignatorHandler.nextLockCandidate();
+        if (candidates.isEmpty() && lock == null) {
             hideMarkers();
             return;
         }
@@ -229,8 +240,6 @@ public final class TargetDesignatorHud {
         int width = guiGraphics.guiWidth();
         int height = guiGraphics.guiHeight();
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        Target lock = TargetDesignatorHandler.displayedLock();
-        Target nextLock = TargetDesignatorHandler.nextLockCandidate();
         // 文档 CSS 像素到 Minecraft GUI 像素的比例；browser 视口下它使标记按屏幕物理像素呈现。
         double cssToGui = doc.getViewportScaleX();
         long nowNanos = System.nanoTime();
@@ -240,16 +249,20 @@ public final class TargetDesignatorHud {
         boolean nextVisible = false;
         boolean lockVisible = false;
         int foundCount = 0;
-
-        for (Target candidate : candidates) {
+        // 既有锁定可能来自已失效／无获取能力的观察源；它仍须显示并持续驱动瞄准，独立于发现结果绘制。
+        boolean lockOutsideSearch = lock != null && !containsIdentity(candidates, lock);
+        int scanCount = candidates.size() + (lockOutsideSearch ? 1 : 0);
+        for (int index = 0; index < scanCount; index++) {
+            Target candidate = index < candidates.size() ? candidates.get(index) : lock;
+            if (candidate == null) continue;
             Vec3 point = candidate.point(partialTick);
             float[] offset = ScreenProjectionUtil.worldToScreenOffset(point, camera, fov, width, height);
             if (offset == null) continue;
             float centerX = width / 2f + offset[0];
             float centerY = height / 2f + offset[1];
 
-            boolean locked = candidate == lock;
-            boolean next = !locked && candidate == nextLock;
+            boolean locked = lock != null && sameTarget(candidate, lock);
+            boolean next = !locked && nextLock != null && sameTarget(candidate, nextLock);
             double half = locked ? LOCK_HALF : next ? NEXT_HALF : FOUND_HALF;
             // 定位盒整体完全在窗口外才剔除；名称与引线仍允许按原型规则探出屏幕边缘。
             double halfGui = half * cssToGui;
@@ -261,12 +274,13 @@ public final class TargetDesignatorHud {
             Position center = doc.guiToDocumentPosition(new Position(centerX, centerY));
             double left = center.x - half;
             double top = center.y - half;
-            String label = candidate.label().getString();
+            boolean identified = TargetDesignatorHandler.isIdentifiedNow(candidate);
 
             if (locked) {
                 lockVisible = true;
                 style(lockMarker, "display", "block");
                 place(lockMarker, left, top);
+                String label = TargetPresentation.roleLabel(candidate, identified).getString();
                 if (!label.equals(lockLabel)) {
                     lockLabel = label;
                     lockName.setTextContent(label);
@@ -282,6 +296,12 @@ public final class TargetDesignatorHud {
                 nextVisible = true;
                 style(nextMarker, "display", "block");
                 place(nextMarker, left, top);
+                String tag = TargetPresentation.nextTag(TargetDesignatorHandler.isOutOfLockRange(candidate));
+                if (!tag.equals(nextTagLabel)) {
+                    nextTagLabel = tag;
+                    nextTag.setTextContent(tag);
+                }
+                String label = TargetPresentation.roleLabel(candidate, identified).getString();
                 if (!label.equals(nextLabel)) {
                     nextLabel = label;
                     nextName.setTextContent(label);
@@ -297,7 +317,8 @@ public final class TargetDesignatorHud {
                 }
                 motion.lastSeenFrame = frame;
                 FoundMarker marker = foundMarkerAt(doc, foundCount++);
-                marker.show(label, left, top);
+                String label = TargetPresentation.foundLabel(candidate, identified).getString();
+                marker.show(label, left, top, identified);
                 applyEntrance(marker.node, motion.startNanos, nowNanos);
             }
         }
@@ -313,6 +334,18 @@ public final class TargetDesignatorHud {
         foundShown = foundCount;
         style(nextMarker, "display", nextVisible ? "block" : "none");
         style(lockMarker, "display", lockVisible ? "block" : "none");
+    }
+
+    /** 按稳定目标身份判断候选是否就是当前锁定，避免依赖包装对象引用。 */
+    private static boolean containsIdentity(List<Target> candidates, Target wanted) {
+        for (Target candidate : candidates) {
+            if (sameTarget(candidate, wanted)) return true;
+        }
+        return false;
+    }
+
+    private static boolean sameTarget(Target first, Target second) {
+        return first == second || TargetIdentity.of(first).equals(TargetIdentity.of(second));
     }
 
     /**
@@ -355,6 +388,7 @@ public final class TargetDesignatorHud {
 
         nextMarker = doc.createHTML(NEXT_MARKER_HTML);
         nextName = nextMarker.querySelector(".lk-next-name");
+        nextTag = nextMarker.querySelector(".lk-next-tag");
         root.appendChild(nextMarker);
 
         lockMarker = doc.createHTML(LOCK_MARKER_HTML);
@@ -414,6 +448,8 @@ public final class TargetDesignatorHud {
         nextMarker = null;
         nextName = null;
         nextLabel = "";
+        nextTag = null;
+        nextTagLabel = "";
         lockMarker = null;
         lockName = null;
         lockDistance = null;
@@ -664,13 +700,15 @@ public final class TargetDesignatorHud {
         /**
          * 显示此发现态标记并更新位置与名称。
          *
-         * @param text 候选目标的显示名；与上次相同时不写 DOM
-         * @param left 定位盒左边缘的文档坐标
-         * @param top  定位盒上边缘的文档坐标
+         * @param text       候选目标的显示名；未识别发现目标为空字符串；与上次相同时不写 DOM
+         * @param left       定位盒左边缘的文档坐标
+         * @param top        定位盒上边缘的文档坐标
+         * @param identified 该接触此刻是否满足识别门；未识别时不显示发现态名称
          */
-        private void show(String text, double left, double top) {
+        private void show(String text, double left, double top, boolean identified) {
             style(node, "display", "block");
             place(node, left, top);
+            style(name, "display", identified ? "block" : "none");
             if (!text.equals(label)) {
                 label = text;
                 name.setTextContent(text);

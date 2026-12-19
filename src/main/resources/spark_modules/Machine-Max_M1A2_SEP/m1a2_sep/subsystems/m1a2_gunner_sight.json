@@ -7,9 +7,9 @@
   "base_zoom": 3,
   "max_zoom": 12,
   "targeting": {
-    "search_range": 900.0,
-    "identify_range": 840.0,
-    "lock_range": 740.0,
+    "search_range": 128.0,
+    "identify_range": 64.0,
+    "lock_range": 128.0,
     "night_vision": 0.45
   },
   "scope_hud_layout": "m1a2_sep:m1a2_gps",

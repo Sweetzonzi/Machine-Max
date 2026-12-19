@@ -1,12 +1,22 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import com.jme3.math.Transform;
+import com.jme3.math.Vector3f;
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.LightingSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.LightAnimation;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.LightingSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetLighting;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
+import java.awt.Color;
 import java.util.List;
 
 public class LightingSubsystem extends BasicSubsystem {
@@ -112,6 +122,57 @@ public class LightingSubsystem extends BasicSubsystem {
         }
         super.onDetach();
         VisualEffectHelper.lightingSubsystems.remove(this);
+    }
+
+    /**
+     * 取本灯当前对目标获取照明模型可见的只读快照。
+     *
+     * <p>只使用双端可读的权威状态：宿主装配体已登记、灯光子系统激活且未摧毁、宿主子零件未移除、
+     * 零件允许子系统工作、定位器存在、范围与强度为正。位姿取绑定定位器在当前刚体状态上的世界变换，
+     * 不读取客户端点亮时间线、闪烁相位、淡出进度、光晕、星芒或骨骼动画摆幅。普通光照渲染不经过本方法。</p>
+     *
+     * @return 激活灯具快照；任一权威条件不成立、定位器缺失或位姿非有限时返回 {@code null}
+     */
+    @Nullable
+    public TargetLighting.Lamp snapshotLamp() {
+        if (!isActive() || isDestroyed()) return null;
+        SubPart subPart = getSubPart();
+        if (subPart == null || subPart.isRemoved() || subPart.isDestroyed()) return null;
+        if (!(subPart.getPart().assembly instanceof VehicleCore vehicle)
+                || !ObjectManager.isVehicleRegistered(vehicle)) {
+            return null;
+        }
+        LightingSubsystemStaticAttr lighting = attr.staticAttribute;
+        if (!(lighting.getRange() > 0.0f) || !(lighting.getIntensity() > 0.0f)) return null;
+        String locator = attr.getLightLocator();
+        if (locator == null || locator.isEmpty() || !subPart.hasLocator(locator)) return null;
+        Transform pose = subPart.getLerpedLocatorWorldTransform(locator, 1.0f);
+        if (pose == null) return null;
+        Vector3f origin = pose.getTranslation();
+        if (!finite(origin)) return null;
+        Vector3f axis = pose.getRotation().toRotationMatrix()
+                .mult(new Vector3f(0.0f, 0.0f, -1.0f), new Vector3f());
+        if (!finite(axis)) return null;
+        double lengthSquared = axis.lengthSquared();
+        if (!(lengthSquared > 1.0e-12) || !Double.isFinite(lengthSquared)) return null;
+        axis = axis.normalize();
+        Color color = lighting.getColor();
+        return new TargetLighting.Lamp(
+                lighting.getLightType() == LightingSubsystemStaticAttr.LightType.BEAM,
+                new Vec3(origin.x, origin.y, origin.z),
+                new Vec3(axis.x, axis.y, axis.z),
+                lighting.getRange(),
+                lighting.getIntensity(),
+                color.getRed(),
+                color.getGreen(),
+                color.getBlue(),
+                lighting.getBeamAngle(),
+                lighting.getNearRadius()
+        );
+    }
+
+    private static boolean finite(Vector3f vector) {
+        return Float.isFinite(vector.x) && Float.isFinite(vector.y) && Float.isFinite(vector.z);
     }
 
     /**

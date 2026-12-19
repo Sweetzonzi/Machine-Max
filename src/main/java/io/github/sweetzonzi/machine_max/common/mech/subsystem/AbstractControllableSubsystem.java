@@ -5,6 +5,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlBinding;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
@@ -15,6 +16,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 import lombok.Getter;
@@ -463,6 +465,41 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     /** 主线程记录活动实体视点；null 表示座椅虚拟视点。输入模式按载荷所指设备解析。 */
     public void setActiveCamera(@Nullable AbstractViewpointSubsystem camera) {
         this.activeCamera = camera;
+    }
+
+    /**
+     * 服务端主线程按最近一次有效瞄准输入解析记录的实体视点来源。
+     *
+     * <p>只有本端收到过完整瞄准输入且来源不是座位虚拟视点时成立；解析结果还须仍是当前座位的
+     * 有效视点候选。来源失效时返回 {@code null}，不借用其它设备补位。</p>
+     *
+     * @return 仍有效且被记录的实体视点；虚拟视点、尚无有效输入或来源已失效时为 {@code null}
+     */
+    @Nullable
+    protected AbstractViewpointSubsystem resolveRecordedEntityViewpoint() {
+        if (getLevel() == null || getLevel().isClientSide() || lastAimInput == null || viewSourcePart < 0) {
+            return null;
+        }
+        if (!(ObjectManager.getDestroyableObject(getLevel(), viewSourcePart) instanceof SubPart part)) {
+            return null;
+        }
+        for (AbstractSubsystem subsystem : part.ownSubsystems()) {
+            if (subsystem instanceof AbstractViewpointSubsystem viewpoint
+                    && viewpoint.getName().equals(viewSourceName)) {
+                return hasViewCandidate(viewpoint) ? viewpoint : null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 服务端主线程判断最近一次有效瞄准输入是否声明了座位虚拟视点来源。
+     *
+     * @return 有完整输入且来源地址为 {@code -1} 的虚拟视点时返回 {@code true}
+     */
+    protected boolean hasRecordedVirtualViewpoint() {
+        return getLevel() != null && !getLevel().isClientSide()
+                && lastAimInput != null && viewSourcePart < 0;
     }
 
     /**

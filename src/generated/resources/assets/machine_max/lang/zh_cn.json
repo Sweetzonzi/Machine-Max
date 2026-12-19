@@ -382,6 +382,7 @@
   "hud.key.machine_max.vehicle.place": "[%1$s] 放置载具",
   "hud.key.machine_max.vehicle.rotate_backward": "[%1$s] 旋转载具朝向 (-90°)",
   "hud.key.machine_max.vehicle.rotate_forward": "[%1$s] 旋转载具朝向 (+90°)",
+  "hud.machine_max.target_unknown": "未知",
   "hud.warn.machine_max.connector_integrity_low": "❌ %1$s结构完整性极低，存在脱落风险",
   "hud.warn.machine_max.subpart_destroyed": "❌ 零件已损毁",
   "hud.warn.machine_max.subpart_destroying": "❌ 零件已损毁，销毁倒计时: %1$s秒",

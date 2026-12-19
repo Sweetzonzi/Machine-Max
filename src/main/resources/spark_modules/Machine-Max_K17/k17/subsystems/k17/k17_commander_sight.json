@@ -7,8 +7,9 @@
   "base_zoom": 1,
   "max_zoom": 8,
   "targeting": {
-    "search_range": 680.0,
-    "identify_range": 600.0
+    "search_range": 128.0,
+    "identify_range": 64.0,
+    "lock_range": 128.0
   },
   "scope_hud_layout": "machine_max:modern_optics",
   "min_pitch": -15,

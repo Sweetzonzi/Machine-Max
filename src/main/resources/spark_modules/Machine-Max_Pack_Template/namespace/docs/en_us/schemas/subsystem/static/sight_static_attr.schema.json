@@ -76,8 +76,14 @@
     },
     "targeting": {
       "type": "object",
-      "description": "Optional target-acquisition capabilities. Omitting the whole block makes this a pure observation sight that searches, identifies and locks nothing and only provides viewing and zoom. When present, search_range is required; an omitted identify_range or lock_range means that capability is unavailable. All three distances are rated for a reference target in daylight at each capability's calibrated zoom; effective distances then scale by target visual extent, current zoom and illumination. This block never declares a field of view: view geometry still comes from REFERENCE_FOV, base_zoom, max_zoom and current zoom.",
+      "description": "Optional target-acquisition capabilities. Omitting the whole block makes this a pure observation sight that searches, identifies and locks nothing and only provides viewing and zoom. When present, search_range is required; an omitted identify_range or lock_range means that capability is unavailable. All three distances are rated for a reference target in daylight at each capability's calibrated zoom; effective distances then scale by target visual extent, current zoom and illumination. This block never declares a field of view: view geometry still comes from REFERENCE_FOV, base_zoom, max_zoom and current zoom. reference_silhouette_area is this observer's calibration area, default 2.0 and must be finite and positive.",
       "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "Optional. This observer's reference projected silhouette area in square blocks, default 2.0. Must be finite and greater than zero. It calibrates this observer's visual size factor and effective acquisition distances; it is not a target property, and omitting it never grants capability."
+        },
         "search_range": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -86,7 +92,7 @@
         "identify_range": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "Optional. Baseline identification distance in blocks; finite, greater than zero and no greater than search_range. Omission means the device cannot identify and always presents unknown contacts. Once reached, identification is retained as client contact memory rather than reevaluated every tick for distance or darkness."
+          "description": "Optional. Baseline identification distance in blocks; finite, greater than zero and no greater than search_range. Omission means the device cannot identify targets. Identification applies only on ticks when the target currently meets the distance, zoom, direction, occlusion, lighting, size, and reference-area gates and is not remembered across ticks: unidentified targets carry no label in discovery state and read UNKNOWN in lock and next-candidate previews."
         },
         "lock_range": {
           "type": "number",
@@ -163,9 +169,10 @@
         "gunner_optics"
       ],
       "targeting": {
-        "search_range": 600.0,
-        "identify_range": 520.0,
-        "lock_range": 400.0
+        "reference_silhouette_area": 2.0,
+        "search_range": 128.0,
+        "identify_range": 64.0,
+        "lock_range": 128.0
       },
       "scope_hud_layout": "machine_max:scope_gunner"
     }

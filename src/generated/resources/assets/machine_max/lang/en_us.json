@@ -332,6 +332,7 @@
   "hud.key.machine_max.vehicle.place": "[%1$s] Place vehicle",
   "hud.key.machine_max.vehicle.rotate_backward": "[%1$s] Rotate vehicle (-90°)",
   "hud.key.machine_max.vehicle.rotate_forward": "[%1$s] Rotate vehicle (+90°)",
+  "hud.machine_max.target_unknown": "UNKNOWN",
   "hud.warn.machine_max.connector_integrity_low": "❌ %1$s INTEGRITY LOW",
   "hud.warn.machine_max.subpart_destroyed": "❌ PART DESTROYED",
   "hud.warn.machine_max.subpart_destroying": "❌ DESTROYED, DESTRUCT IN: %1$ss",

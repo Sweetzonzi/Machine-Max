@@ -331,6 +331,10 @@
               "definition": "machine_max:default_3rd_seat",
               "locator": "gunner_seat",
               "control_group_preset": "t90a:t90a_gunner",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "dismount_locators": [
                 "turret_exit_left",
                 "turret_exit_right"
@@ -344,6 +348,10 @@
               "definition": "t90a:open_roof_seat",
               "locator": "commander_seat",
               "control_group_preset": "t90a:t90a_aa",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "dismount_locators": [
                 "turret_exit_left",
                 "turret_exit_right"
@@ -475,6 +483,10 @@
               "definition": "t90a:closed_commander_seat",
               "locator": "external_commander_seat",
               "control_group_preset": "t90a:t90a_observer",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "camera_discovery_targets": {
                 "commander_day_sight": [
                   "global"

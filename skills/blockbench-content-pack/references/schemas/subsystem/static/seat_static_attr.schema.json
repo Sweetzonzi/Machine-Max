@@ -96,6 +96,44 @@
       ],
       "description": "接受的交互输入通道列表。未指定时默认接受所有interact通道的信号。"
     },
+    "targeting": {
+      "type": "object",
+      "description": "可选。座位虚拟观察者自己的目标获取能力，以固定座位观察锚点为心向 360° 求值；整块缺省表示纯观察：不发现、不识别、不建立新锁，仍可保留并跟踪既有锁。它绝不借用同座位或同车实体设备的能力。块存在时 search_range 必填，identify_range 与 lock_range 缺省分别表示无该能力。虚拟观察者没有光学放大，倍率因子固定为 1，也不声明视场。",
+      "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "可选。本观察者的参考投影轮廓面积，单位格²，缺省 2.0，必须有限且大于 0。它只用于标定该观察者自己的视觉尺寸系数与有效获取距离，不是目标属性；缺省值不会授予任何目标获取能力。"
+        },
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "必填。发现距离基准值，单位格，必须是有限正数。发现不随倍率增长，受目标视觉尺寸与照明修正。"
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "可选。识别距离基准值，单位格，必须是有限正数且不得大于 search_range；缺省表示该设备没有识别能力，目标永远不会被识别。识别只在当前 tick 满足距离、倍率、方向、遮挡、亮度、尺寸与参考面积条件时生效，不跨 tick 记忆：发现态未识别目标不显示文案，锁定与下一候选预览未识别时显示“未知”。"
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "可选。锁定获取距离基准值，单位格，必须是有限正数且不得大于 search_range；缺省表示不能锁定。识别与锁定互不依赖，彼此没有大小顺序。锁定后的保持距离在获取时按目标尺寸冻结，不再乘倍率或亮度。"
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "可选。低光补偿比例，无量纲，范围 [0, 1]，缺省 0 表示无夜视补偿，1 表示完全抵消可见光暗度惩罚；只撤销照明损失，不越过尺寸与倍率决定的范围。"
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -140,7 +178,14 @@
   "additionalProperties": false,
   "examples": [
     {
-      "type": "machine_max:seat"
+      "type": "machine_max:seat",
+      "targeting": {
+        "reference_silhouette_area": 2.0,
+        "search_range": 64.0,
+        "identify_range": 48.0,
+        "lock_range": 32.0,
+        "night_vision": 0.0
+      }
     },
     {
       "type": "machine_max:seat",

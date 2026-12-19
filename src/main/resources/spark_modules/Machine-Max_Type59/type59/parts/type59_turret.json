@@ -890,6 +890,10 @@
               "definition": "machine_max:default_3rd_seat",
               "locator": "gunner_seat",
               "control_group_preset": "type59:type59_gunner",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "loader_discovery_inputs": [
                 "crew.reload.gunner"
               ],
@@ -905,6 +909,10 @@
               "definition": "type59:closed_commander_seat",
               "locator": "commander_seat",
               "control_group_preset": "type59:type59_observer",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "loader_discovery_inputs": [
                 "crew.reload.commander"
               ],

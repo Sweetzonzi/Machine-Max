@@ -2644,6 +2644,7 @@ public enum MMLanguageRegistry {
     GUI_STORAGE_PREVIEW_UNAVAILABLE("gui.machine_max.storage.preview_unavailable", ImmutableMap.of(zh_cn, "暂无预览", en_us, "Preview unavailable")),
     GUI_STORAGE_SLOTS("gui.machine_max.storage.slots", ImmutableMap.of(zh_cn, "储物格", en_us, "Cargo slots")),
     GUI_STORAGE_TITLE("gui.machine_max.storage.title", ImmutableMap.of(zh_cn, "储物", en_us, "Storage")),
+    HUD_TARGET_UNKNOWN("hud.machine_max.target_unknown", ImmutableMap.of(zh_cn, "未知", en_us, "UNKNOWN")),
     ;
 
     public enum Locale {

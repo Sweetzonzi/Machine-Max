@@ -79,4 +79,24 @@ class ViewpointTargetingContentTest {
         assertTrue(camera.error().get().message().contains("identify_range"));
         assertTrue(sight.error().get().message().contains("identify_range"));
     }
+
+    @Test
+    void everySeatStaticConfigDecodesItsOwnOptionalTargeting() throws IOException {
+        int seats = 0;
+        for (Path file : ContentFiles.jsonTreeInEveryNamespace("subsystems")) {
+            JsonObject json = ContentFiles.json(file);
+            JsonElement typeElement = json.get("type");
+            if (typeElement == null || !typeElement.getAsString().equals("machine_max:seat")) continue;
+            seats++;
+            JsonElement targetingJson = json.get("targeting");
+            ViewpointTargeting declared = targetingJson == null ? null
+                    : ViewpointTargeting.CODEC.parse(JsonOps.INSTANCE, targetingJson)
+                    .getOrThrow(error -> new AssertionError(ContentFiles.describe(file) + ": " + error));
+            SeatSubsystemStaticAttr decoded = SeatSubsystemStaticAttr.CODEC.codec()
+                    .parse(JsonOps.INSTANCE, json)
+                    .getOrThrow(error -> new AssertionError(ContentFiles.describe(file) + ": " + error));
+            assertEquals(declared, decoded.getTargeting(), ContentFiles.describe(file));
+        }
+        assertTrue(seats > 0, "内容包没有可读取的座位型号，夹具失效");
+    }
 }

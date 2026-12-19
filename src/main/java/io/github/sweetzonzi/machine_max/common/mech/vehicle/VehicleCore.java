@@ -2087,13 +2087,13 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 物理碰撞形状，不读取客户端渲染剔除盒。</p>
      *
      * @param toViewer 从目标指向观察视点的世界方向，允许未归一化
-     * @return 投影轮廓面积的平方根，单位为格；无有效几何或方向时为基准长度
+     * @return 投影轮廓面积的平方根，单位为格；无有效几何或方向时为 {@code 0}
      */
     @Override
     public double visualExtent(Vec3 toViewer) {
-        if (toViewer == null) return TargetAcquisition.baselineVisualExtent();
+        if (toViewer == null) return 0.0;
         SubPart reference = findVisualReferenceSubPart();
-        if (reference == null) return TargetAcquisition.baselineVisualExtent();
+        if (reference == null) return 0.0;
         Quaternionf referenceRotation = reference.getPresentationRotation();
         Quaternion inverseReference = SparkMathKt.toBQuaternion(referenceRotation).inverse();
         Vec3 referencePosition = reference.getPresentationPosition();
@@ -2137,7 +2137,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 }
             }
         }
-        if (!found) return TargetAcquisition.baselineVisualExtent();
+        if (!found) return 0.0;
         return TargetAcquisition.orientedBoxExtent(
                 maxX - minX, maxY - minY, maxZ - minZ, toViewer, referenceRotation);
     }

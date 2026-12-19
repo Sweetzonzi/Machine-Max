@@ -78,7 +78,8 @@ public class SightHud implements LayeredDraw.Layer {
     private void renderTargetRing(GuiGraphics guiGraphics, @Nullable AbstractViewpointSubsystem camera,
                                   int screenW, int screenH) {
         Minecraft mc = Minecraft.getInstance();
-        // 大圈表示本帧瞄准意图；锁定目标时始终显示目标位置叠加手动偏移后的插值点。
+        // 大圈表示本帧视角意图：仅视角跟踪模式且锁定时显示目标位置叠加手动偏移后的插值点，
+        // 非跟踪模式保持玩家自己的观察意图，存在锁定也不把大圈移到目标上。
         // 光轴仍由实际视点姿态给出，因此转速或行程限制可表现为圈与画面中心的偏差。
         Vec3 target = CameraController.getRenderedAimIntentPointWorld();
         if (target == null) {

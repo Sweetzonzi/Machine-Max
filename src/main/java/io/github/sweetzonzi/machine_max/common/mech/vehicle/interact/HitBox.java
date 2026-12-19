@@ -172,7 +172,7 @@ public class HitBox implements Target {
      * 不读取客户端渲染剔除盒。宿主旋转整体改变时，固定的相对观察方向得到同一尺寸。</p>
      *
      * @param toViewer 从目标指向观察视点的世界方向，允许未归一化
-     * @return 投影轮廓面积的平方根，单位为格；无有效几何或方向时为基准长度
+     * @return 投影轮廓面积的平方根，单位为格；无有效几何或方向时为 {@code 0}
      */
     @Override
     public double visualExtent(Vec3 toViewer) {

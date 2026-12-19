@@ -2,13 +2,17 @@ package io.github.sweetzonzi.machine_max.subsystem;
 
 import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
 import com.google.gson.JsonParser;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.SubsystemKinds;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.JointDriverSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.SeatSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
 import io.github.sweetzonzi.machine_max.util.data.Axis;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.resources.ResourceLocation;
@@ -137,6 +141,34 @@ class SubsystemKindDispatchTest {
         var encoded = AbstractSubsystemAttr.CODEC.encodeStart(JsonOps.INSTANCE, attr).getOrThrow().getAsJsonObject();
         assertEquals("machine_max:basic", encoded.get("type").getAsString());
         assertEquals(PROBE_DEFINITION.toString(), encoded.get("definition").getAsString());
+    }
+
+    @Test
+    void seatInstallationTargetingOverridesModelAndInheritsWhenOmitted() {
+        ViewpointTargeting modelCapability = new ViewpointTargeting(64f, 32f, null, 0f);
+        MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.put(PROBE_DEFINITION,
+                SeatSubsystemStaticAttr.CODEC.codec().parse(JsonOps.INSTANCE,
+                        JsonParser.parseString("{\"targeting\":{\"search_range\":64,\"identify_range\":32}}"))
+                        .getOrThrow());
+
+        SeatSubsystemAttr inherited = assertInstanceOf(SeatSubsystemAttr.class, parseInstall(
+                "{\"type\":\"machine_max:seat\",\"definition\":\"" + PROBE_DEFINITION
+                        + "\",\"locator\":\"probe_seat\"}"));
+        assertEquals(modelCapability, inherited.getTargeting());
+
+        ViewpointTargeting installationCapability = new ViewpointTargeting(128f, 64f, 128f, 0.25f);
+        SeatSubsystemAttr overridden = assertInstanceOf(SeatSubsystemAttr.class, parseInstall(
+                "{\"type\":\"machine_max:seat\",\"definition\":\"" + PROBE_DEFINITION
+                        + "\",\"locator\":\"probe_seat\",\"targeting\":"
+                        + "{\"search_range\":128,\"identify_range\":64,\"lock_range\":128,\"night_vision\":0.25}}"));
+        assertEquals(installationCapability, overridden.getTargeting());
+        assertNotEquals(inherited.getTargeting(), overridden.getTargeting());
+
+        DataResult<AbstractSubsystemAttr> invalid = AbstractSubsystemAttr.CODEC.parse(JsonOps.INSTANCE,
+                JsonParser.parseString("{\"type\":\"machine_max:seat\",\"definition\":\"" + PROBE_DEFINITION
+                        + "\",\"locator\":\"probe_seat\",\"targeting\":{\"search_range\":64,\"lock_range\":96}}"));
+        assertTrue(invalid.error().isPresent());
+        assertTrue(invalid.error().get().message().contains("lock_range"));
     }
 
     @Test

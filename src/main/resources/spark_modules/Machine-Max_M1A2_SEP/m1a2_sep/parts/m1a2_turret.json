@@ -324,6 +324,10 @@
               "definition": "machine_max:default_3rd_seat",
               "locator": "gunner_seat",
               "control_group_preset": "m1a2_sep:m1a2_gunner",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "loader_discovery_inputs": [
                 "crew.reload.gunner"
               ],
@@ -340,6 +344,10 @@
               "definition": "machine_max:default_3rd_seat",
               "locator": "commander_seat",
               "control_group_preset": "m1a2_sep:m1a2_commander",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "camera_discovery_targets": {
                 "commander_citv": [
                   "global"
@@ -897,6 +905,10 @@
               "definition": "m1a2_sep:external_mg_seat",
               "locator": "aft_mg_seat",
               "control_group_preset": "m1a2_sep:m1a2_aft_mg",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "loader_discovery_inputs": [],
               "interact_inputs": [],
               "dismount_locators": [

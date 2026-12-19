@@ -49,12 +49,12 @@ public interface Target {
      *
      * <p>返回值为正对观察者的投影轮廓面积之平方根，不是体积、最长边或包围盒对角线。
      * 载具与命中框按自身几何的有向包围盒投影；原版实体按世界轴对齐包围盒投影；没有几何
-     * 或几何退化的实现退回基准特征尺寸，使对应视觉系数为 {@code 1}。</p>
+     * 或几何退化的实现返回 {@code 0}，由观察者的获取求值映射为中性视觉系数 {@code 1}。</p>
      *
      * @param toViewer 从目标指向观察视点的世界方向，允许未归一化；零向量或非有限值按无有效方向处理
-     * @return 有限且大于 {@code 0} 的特征线性尺寸，单位为格；无有效几何时返回基准长度
+     * @return 有限且大于 {@code 0} 的特征线性尺寸，单位为格；无有效几何或方向时返回 {@code 0}
      */
     default double visualExtent(@Nullable Vec3 toViewer) {
-        return TargetAcquisition.baselineVisualExtent();
+        return 0.0;
     }
 }

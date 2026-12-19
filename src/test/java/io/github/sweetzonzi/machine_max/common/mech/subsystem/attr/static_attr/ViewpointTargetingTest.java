@@ -240,4 +240,62 @@ class ViewpointTargetingTest {
                 () -> new ViewpointTargeting(100f, Float.POSITIVE_INFINITY, null, 0f));
         assertNotNull(new ViewpointTargeting(100f, 80f, 60f, 0.5f));
     }
+
+    @Test
+    void referenceSilhouetteAreaDefaultsToTwoAndDecodesExplicitValues() {
+        ViewpointTargeting omitted = accepted(parse("{\"search_range\":500}"));
+        assertEquals(2.0f, omitted.referenceSilhouetteArea());
+        assertEquals(2.0f, new ViewpointTargeting(500f, null, null, 0f).referenceSilhouetteArea());
+
+        ViewpointTargeting explicit = accepted(parse(
+                "{\"search_range\":500,\"identify_range\":400,\"lock_range\":300,"
+                        + "\"night_vision\":0.25,\"reference_silhouette_area\":1.5}"));
+        assertEquals(1.5f, explicit.referenceSilhouetteArea());
+        assertEquals(500.0f, explicit.searchRange());
+        JsonObject encoded = ViewpointTargeting.CODEC.encodeStart(JsonOps.INSTANCE, explicit)
+                .getOrThrow().getAsJsonObject();
+        assertEquals(1.5f, encoded.get("reference_silhouette_area").getAsFloat());
+        assertEquals(explicit, accepted(ViewpointTargeting.CODEC.parse(JsonOps.INSTANCE, encoded)));
+    }
+
+    @Test
+    void referenceSilhouetteAreaMustBeFiniteAndPositive() {
+        for (Number invalid : new Number[]{0, -1, -0.01f, Float.NaN, Float.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY}) {
+            JsonObject object = new JsonObject();
+            object.addProperty("search_range", 100);
+            object.addProperty("reference_silhouette_area", invalid);
+            rejected(ViewpointTargeting.CODEC.parse(JsonOps.INSTANCE, object), "reference_silhouette_area");
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> new ViewpointTargeting(100f, null, null, 0f, 0f));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ViewpointTargeting(100f, null, null, 0f, -2f));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ViewpointTargeting(100f, null, null, 0f, Float.NaN));
+        assertNotNull(new ViewpointTargeting(100f, null, null, 0f, 0.25f));
+    }
+
+    @Test
+    void seatCodecAcceptsOptionalOwnTargetingAndRejectsInvalidBlocks() {
+        SeatSubsystemStaticAttr pure = SeatSubsystemStaticAttr.CODEC.codec()
+                .parse(JsonOps.INSTANCE, JsonParser.parseString("{}")).getOrThrow();
+        assertNull(pure.getTargeting());
+        JsonObject pureEncoded = SeatSubsystemStaticAttr.CODEC.codec()
+                .encodeStart(JsonOps.INSTANCE, pure).getOrThrow().getAsJsonObject();
+        assertFalse(pureEncoded.has("targeting"));
+
+        SeatSubsystemStaticAttr capable = SeatSubsystemStaticAttr.CODEC.codec()
+                .parse(JsonOps.INSTANCE, JsonParser.parseString(
+                        "{\"targeting\":{\"search_range\":256,\"identify_range\":192,"
+                                + "\"lock_range\":128,\"night_vision\":0.25,"
+                                + "\"reference_silhouette_area\":20}}")).getOrThrow();
+        assertEquals(new ViewpointTargeting(256f, 192f, 128f, 0.25f, 20f), capable.getTargeting());
+
+        DataResult<SeatSubsystemStaticAttr> invalid = SeatSubsystemStaticAttr.CODEC.codec()
+                .parse(JsonOps.INSTANCE, JsonParser.parseString(
+                        "{\"targeting\":{\"search_range\":100,\"lock_range\":120}}"));
+        assertTrue(invalid.error().isPresent());
+        assertTrue(invalid.error().get().message().contains("lock_range"));
+    }
 }

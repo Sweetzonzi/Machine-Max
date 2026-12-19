@@ -8,6 +8,7 @@ import io.github.sweetzonzi.machine_max.common.visual.HudLayout;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
@@ -27,6 +28,11 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      */
     public final ViewAttr views;
     public final Set<String> viewInputs;
+    /**
+     * 座位虚拟观察者的目标获取能力；{@code null} 表示纯观察。它不借用本座位或同车实体设备的能力。
+     */
+    @Nullable
+    public final ViewpointTargeting targeting;
 
     public static final MapCodec<SeatSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
@@ -51,6 +57,8 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             Codec.STRING.listOf().optionalFieldOf("view_inputs", List.of()).forGetter(SeatSubsystemStaticAttr::getViewInputs),
             Codec.BOOL.optionalFieldOf("allow_use_items", false).forGetter(SeatSubsystemStaticAttr::isAllowUseItems),
             Codec.STRING.listOf().optionalFieldOf("interact_inputs", List.of("interact")).forGetter(SeatSubsystemStaticAttr::getInteractInputs),
+            ViewpointTargeting.CODEC.optionalFieldOf("targeting")
+                    .forGetter(attr -> java.util.Optional.ofNullable(attr.getTargeting())),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr)
     ).apply(instance, SeatSubsystemStaticAttr::new));
 
@@ -63,6 +71,7 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             List<String> viewInputs,
             boolean allowUseItems,
             List<String> interactInputs,
+            java.util.Optional<ViewpointTargeting> targeting,
             BasicSoundAttr sounds
     ) {
         super(basicAttr, sounds);
@@ -79,6 +88,7 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         this.viewInputs.addAll(viewInputs);
         this.allowUseItems = allowUseItems;
         this.interactInputs = interactInputs;
+        this.targeting = targeting.orElse(null);
     }
 
     @Override
@@ -162,4 +172,3 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         }
     }
 }
-

@@ -7,9 +7,9 @@
   "base_zoom": 3.5,
   "max_zoom": 7,
   "targeting": {
-    "search_range": 600.0,
-    "identify_range": 500.0,
-    "lock_range": 380.0
+    "search_range": 128.0,
+    "identify_range": 64.0,
+    "lock_range": 128.0
   },
   "scope_hud_layout": "type59:day_sight",
   "discovery_inputs": [

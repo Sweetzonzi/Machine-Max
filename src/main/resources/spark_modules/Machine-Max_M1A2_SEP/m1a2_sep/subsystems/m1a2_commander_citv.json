@@ -7,8 +7,9 @@
   "base_zoom": 3,
   "max_zoom": 13,
   "targeting": {
-    "search_range": 900.0,
-    "identify_range": 820.0,
+    "search_range": 128.0,
+    "identify_range": 64.0,
+    "lock_range": 128.0,
     "night_vision": 0.55
   },
   "min_pitch": -20,

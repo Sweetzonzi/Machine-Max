@@ -402,6 +402,10 @@
               "definition": "machine_max:default_3rd_seat",
               "locator": "gunner_seat",
               "control_group_preset": "machine_max:default_gunner",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "passenger_num_outputs": {
                 "passenger_num": [
                   "local",
@@ -416,6 +420,10 @@
               "definition": "machine_max:default_3rd_seat",
               "locator": "commander_seat",
               "control_group_preset": "machine_max:default_commander",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "passenger_num_outputs": {
                 "passenger_num": [
                   "local",

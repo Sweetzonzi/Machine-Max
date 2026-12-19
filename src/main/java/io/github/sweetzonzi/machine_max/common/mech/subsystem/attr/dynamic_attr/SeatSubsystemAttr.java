@@ -10,8 +10,10 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
@@ -52,6 +54,11 @@ public class SeatSubsystemAttr extends BasicSubsystemDynamicAttr {
     public final Optional<ResourceLocation> thirdHudLayoutOverride;
     /** 是否允许乘员使用物品的安装级覆盖；空表示沿用型号定义里的默认值 */
     public final Optional<Boolean> allowUseItemsOverride;
+    /**
+     * 座位虚拟观察者目标获取能力的安装级覆盖；空表示沿用型号定义。
+     * 同一座位型号用于不同岗位时，由安装位声明该岗位的获取能力。
+     */
+    public final Optional<ViewpointTargeting> targetingOverride;
 
     public static final MapCodec<SeatSubsystemAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             ResourceLocation.CODEC.fieldOf("definition").forGetter(AbstractSubsystemAttr::getModelName),
@@ -66,7 +73,8 @@ public class SeatSubsystemAttr extends BasicSubsystemDynamicAttr {
             Codec.STRING.listOf().optionalFieldOf("dismount_locators", List.of()).forGetter(SeatSubsystemAttr::getDismountLocators),
             ResourceLocation.CODEC.optionalFieldOf("first_hud_layout").forGetter(SeatSubsystemAttr::getFirstHudLayoutOverride),
             ResourceLocation.CODEC.optionalFieldOf("third_hud_layout").forGetter(SeatSubsystemAttr::getThirdHudLayoutOverride),
-            Codec.BOOL.optionalFieldOf("allow_use_items").forGetter(SeatSubsystemAttr::getAllowUseItemsOverride)
+            Codec.BOOL.optionalFieldOf("allow_use_items").forGetter(SeatSubsystemAttr::getAllowUseItemsOverride),
+            ViewpointTargeting.CODEC.optionalFieldOf("targeting").forGetter(SeatSubsystemAttr::getTargetingOverride)
     ).apply(instance, SeatSubsystemAttr::new));
 
     public SeatSubsystemAttr(
@@ -80,7 +88,8 @@ public class SeatSubsystemAttr extends BasicSubsystemDynamicAttr {
             List<String> dismountLocators,
             Optional<ResourceLocation> firstHudLayoutOverride,
             Optional<ResourceLocation> thirdHudLayoutOverride,
-            Optional<Boolean> allowUseItemsOverride) {
+            Optional<Boolean> allowUseItemsOverride,
+            Optional<ViewpointTargeting> targetingOverride) {
         super(modelName);
         this.staticAttribute = (SeatSubsystemStaticAttr) getStaticAttr();
         if (locator == null || locator.isEmpty())
@@ -95,6 +104,7 @@ public class SeatSubsystemAttr extends BasicSubsystemDynamicAttr {
         this.firstHudLayoutOverride = firstHudLayoutOverride;
         this.thirdHudLayoutOverride = thirdHudLayoutOverride;
         this.allowUseItemsOverride = allowUseItemsOverride;
+        this.targetingOverride = targetingOverride;
     }
 
     /** 该视角实际使用的 HUD 布局键：安装级覆盖优先，缺省取型号定义。 */
@@ -110,6 +120,12 @@ public class SeatSubsystemAttr extends BasicSubsystemDynamicAttr {
     /** 乘员能否使用物品：安装级覆盖优先，缺省取型号定义。 */
     public boolean isAllowUseItems() {
         return allowUseItemsOverride.orElse(staticAttribute.isAllowUseItems());
+    }
+
+    /** 座位虚拟观察者实际使用的目标获取能力：安装级覆盖优先，缺省取型号定义。 */
+    @Nullable
+    public ViewpointTargeting getTargeting() {
+        return targetingOverride.orElseGet(staticAttribute::getTargeting);
     }
 
     /**

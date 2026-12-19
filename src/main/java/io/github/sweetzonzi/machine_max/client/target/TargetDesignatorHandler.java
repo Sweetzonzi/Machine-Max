@@ -36,8 +36,9 @@ import java.util.List;
  * <p>步行时由目标指示器维护的锁定是客户端状态，不经过网络同步；乘坐载具时读取座位的服务端锁定。
  * 步行状态每 tick 轮询手持物，手上不再是指示器时释放锁定；目标自己不可锁时同样释放，不缓存布尔值。</p>
  *
- * <p>候选集每 tick 重建一次。乘坐载具时合并座位所有可用视点发现的目标，再按渲染相机位置到
- * 瞄准意图点的方向排序；步行时只在手持指示器时查询载具与可锁碰撞箱。</p>
+ * <p>候选集每 tick 重建一次。乘坐载具时只读当前获取源：发现表用于接触标记与有锁定能力来源的下一候选排序，
+ * 锁定表用于区分可锁与超距候选；排序使用渲染相机位置到意图圈焦点的方向但不改变资格；
+ * 步行时只在手持指示器时查询载具与可锁碰撞箱。</p>
  *
  * <p>遮挡判定只处理地形：{@link BlockRayHit#clip} 在射线到达目标点之前命中方块就丢弃这一项。
  * 载具互挡不在这里处理。</p>
@@ -58,7 +59,14 @@ public final class TargetDesignatorHandler {
 
     @Nullable
     private static Target lock;
-    private static final List<Target> CANDIDATES = new ArrayList<>();
+    /** 当前获取源通过发现门的接触，用于 HUD 接触标记。 */
+    private static final List<Target> SEARCH_CANDIDATES = new ArrayList<>();
+    /** 发现结果中同时通过当前获取源锁定距离门的目标，用于首选、切锁与请求。 */
+    private static final List<Target> LOCK_CANDIDATES = new ArrayList<>();
+    /** 本 tick 当前获取源是否具备锁定能力；仅乘车状态可能为 {@code true}。 */
+    private static boolean lockCapableSource;
+    /** 本 tick 满足识别门的发现接触，只供当帧 HUD 呈现，不跨 tick 保留。 */
+    private static final List<Target> IDENTIFIED_NOW = new ArrayList<>();
     private TargetDesignatorHandler() {
     }
 
@@ -73,37 +81,84 @@ public final class TargetDesignatorHandler {
      * 未手持指示器时为空。
      */
     public static List<Target> candidates() {
-        return CANDIDATES;
+        return SEARCH_CANDIDATES;
     }
 
-    /** 当前短按锁定键将选中的目标；目标在当前候选列表外时返回 {@code null}。 */
+    /** 当前获取源通过锁定获取门的候选，按同一渲染方向排序。 */
+    public static List<Target> lockCandidates() {
+        return LOCK_CANDIDATES;
+    }
+
+    /**
+     * 目标此刻是否可显示名称：座位来源按本 tick 当前获取源满足识别门的接触判断；
+     * 步行手持指示器没有传感器识别门，沿用发现目标直接显示名称。
+     * 服务端判定不依赖该值，也不保存跨 tick 记忆。
+     *
+     * @param target 当前呈现的目标；可为 {@code null}
+     * @return 此刻可显示目标名称时为 {@code true}
+     */
+    public static boolean isIdentifiedNow(@Nullable Target target) {
+        if (target == null) return false;
+        if (controlledSeat() == null) return true;
+        return containsIdentity(IDENTIFIED_NOW, target);
+    }
+
+    /**
+     * 当前短按锁定键预览的下一候选；当前来源无锁定能力或没有候选时返回 {@code null}。
+     *
+     * <p>候选从发现结果中按渲染方向取表头或第二项，超出有效锁定距离的目标同样保留在序列中。</p>
+     */
     @Nullable
     public static Target nextLockCandidate() {
         SeatSubsystem seat = controlledSeat();
         if (seat == null) return null;
         int index = nextLockCandidateIndex(seat.getTargetLock());
-        return index < 0 ? null : CANDIDATES.get(index);
+        return index < 0 ? null : SEARCH_CANDIDATES.get(index);
     }
 
-    /** 提交与 HUD 黄色标记相同的首选候选。 */
+    /** 提交与 HUD 黄色标记相同的首选候选；只有通过锁定距离门的目标才发送请求。 */
     public static void requestNextLockCandidate() {
         SeatSubsystem seat = controlledSeat();
         if (seat == null) return;
         int index = nextLockCandidateIndex(seat.getTargetLock());
-        if (index >= 0) seat.requestTargetLock(CANDIDATES.get(index));
+        if (index < 0) return;
+        Target candidate = SEARCH_CANDIDATES.get(index);
+        if (!isOutOfLockRange(candidate)) seat.requestTargetLock(candidate);
     }
 
-    /** 取相机排序表头；表头就是当前锁定目标时，改取下一项。 */
+    /** 在发现排序表中取表头；表头就是当前锁定目标时改取下一项；无锁定能力时没有候选。 */
     private static int nextLockCandidateIndex(@Nullable Target currentLock) {
-        int count = CANDIDATES.size();
+        if (!lockCapableSource) return -1;
+        int count = SEARCH_CANDIDATES.size();
         if (count == 0) return -1;
-        if (currentLock == null || !sameTarget(CANDIDATES.get(0), currentLock)) return 0;
+        if (currentLock == null || !sameTarget(SEARCH_CANDIDATES.get(0), currentLock)) return 0;
         return count > 1 ? 1 : -1;
+    }
+
+    /**
+     * 判断候选是否位于当前获取源的有效锁定距离之外。
+     *
+     * <p>有锁定能力时，发现结果中未进入锁定表的候选即为超距；来源没有锁定能力或候选为空时返回
+     * {@code false}，不把不可锁能力来源的发现目标标成超距。</p>
+     *
+     * @param candidate 当前待呈现的目标；可为 {@code null}
+     * @return 当前来源有锁定能力且候选超出其有效锁定距离时为 {@code true}
+     */
+    public static boolean isOutOfLockRange(@Nullable Target candidate) {
+        return candidate != null && lockCapableSource && !containsIdentity(LOCK_CANDIDATES, candidate);
     }
 
     /** 用稳定目标身份比较候选与当前锁定，避免依赖目标包装对象的引用。 */
     private static boolean sameTarget(Target first, Target second) {
         return TargetIdentity.of(first).equals(TargetIdentity.of(second));
+    }
+
+    /** 候选表中是否已有与目标身份相同的元素，避免依赖包装对象引用。 */
+    private static boolean containsIdentity(List<Target> candidates, Target wanted) {
+        for (Target candidate : candidates) {
+            if (sameTarget(candidate, wanted)) return true;
+        }
+        return false;
     }
 
     /** 当前座位锁定优先显示；步行时返回目标指示器自身的锁定。 */
@@ -173,7 +228,10 @@ public final class TargetDesignatorHandler {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
-        CANDIDATES.clear();
+        SEARCH_CANDIDATES.clear();
+        LOCK_CANDIDATES.clear();
+        IDENTIFIED_NOW.clear();
+        lockCapableSource = false;
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
@@ -190,7 +248,9 @@ public final class TargetDesignatorHandler {
             Vec3 observationDirection = aimPoint == null
                     ? SparkMathKt.toVec3(camera.getLookVector())
                     : aimPoint.subtract(observationPosition);
-            seat.collectTargetLockCandidates(observationPosition, observationDirection, CANDIDATES);
+            lockCapableSource = seat.currentSourceCanLock();
+            seat.collectTargetContacts(observationPosition, observationDirection,
+                    SEARCH_CANDIDATES, LOCK_CANDIDATES, IDENTIFIED_NOW);
             return;
         }
         if (!(player.getMainHandItem().getItem() instanceof TargetDesignatorItem)) {
@@ -214,7 +274,7 @@ public final class TargetDesignatorHandler {
             Vec3 point = target.point(1);
             if (point.distanceToSqr(eye) > rangeSqr) return;
             if (BlockRayHit.clip(mc.level, player, eye, point) != null) return;
-            CANDIDATES.add(target);
+            SEARCH_CANDIDATES.add(target);
         });
     }
 

@@ -139,6 +139,10 @@
               "first_hud_layout": "sdkfz234:sdkfz234_driver",
               "third_hud_layout": "sdkfz234:sdkfz234_driver",
               "control_group_preset": "machine_max:default_gunner",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "loader_discovery_inputs": [
                 "crew_gunner_reload"
               ],
@@ -156,6 +160,10 @@
               "first_hud_layout": "sdkfz234:sdkfz234_driver",
               "third_hud_layout": "sdkfz234:sdkfz234_driver",
               "control_group_preset": "machine_max:default_commander",
+              "targeting": {
+                "search_range": 64.0,
+                "identify_range": 32.0
+              },
               "loader_discovery_inputs": [
                 "crew_commander_reload"
               ],

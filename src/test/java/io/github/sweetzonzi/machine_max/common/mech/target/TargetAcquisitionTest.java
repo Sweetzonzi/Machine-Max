@@ -15,16 +15,26 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 目标特征几何、视觉系数与获取距离模型的纯函数契约。
+ * 目标特征几何、逐观察者参考面积、视觉系数与获取距离模型的纯函数契约。
  *
  * <p>只固定投影关系、单调性、上下界与能力缺省；可试玩调整的标定值从公开常量读取，
  * 不在期望里复制一份新的魔数。</p>
  */
 class TargetAcquisitionTest {
     private static final double EPS = 1.0e-9;
+    private static final double DEFAULT_REFERENCE_EXTENT =
+            Math.sqrt(TargetAcquisition.DEFAULT_REFERENCE_SILHOUETTE_AREA);
+    private static final double TWENTY_BLOCK_REFERENCE_EXTENT = Math.sqrt(20.0);
 
     private static void assertNear(double expected, double actual) {
         assertEquals(expected, actual, Math.max(EPS, Math.abs(expected) * 1.0e-9));
+    }
+
+    @Test
+    void defaultReferenceAreaIsPerViewerCalibration() {
+        assertEquals(2.0, TargetAcquisition.DEFAULT_REFERENCE_SILHOUETTE_AREA);
+        assertEquals(TargetAcquisition.DEFAULT_REFERENCE_SILHOUETTE_AREA,
+                new ViewpointTargeting(800f, 640f, 480f, 0f).referenceSilhouetteArea(), 0.0);
     }
 
     @Test
@@ -70,29 +80,26 @@ class TargetAcquisitionTest {
 
     @Test
     void rotatedVehicleOnItsSideExposesItsBroadFaceRatherThanWorldAlignedEnvelope() {
-        // 6×3×2 的盒侧滚 90°：原局部 Y 朝向世界 Z 后，沿世界 Z 看应得到 6×2 的侧面而不是 6×3。
         Quaternionf rolled = new Quaternionf().rotateX((float) Math.PI / 2);
         double extent = TargetAcquisition.orientedBoxExtent(6, 3, 2, new Vec3(0, 0, 1), rolled);
         assertNear(Math.sqrt(6 * 2), extent);
     }
 
     @Test
-    void degenerateOrInvalidGeometryFallsBackToBaseline() {
-        double baseline = TargetAcquisition.baselineVisualExtent();
-        assertNear(Math.sqrt(18.0), baseline);
-        assertNear(baseline, TargetAcquisition.boxVisualExtent(6, 3, 2,
-                Double.NaN, 0, 0));
-        assertNear(baseline, TargetAcquisition.boxVisualExtent(6, 3, 2, 0, 0, 0));
-        assertNear(baseline, TargetAcquisition.boxVisualExtent(6, 3, 2,
+    void degenerateOrInvalidGeometryReturnsZeroInsteadOfAnyGlobalBaseline() {
+        assertEquals(0.0, TargetAcquisition.boxVisualExtent(6, 3, 2, Double.NaN, 0, 0));
+        assertEquals(0.0, TargetAcquisition.boxVisualExtent(6, 3, 2, 0, 0, 0));
+        assertEquals(0.0, TargetAcquisition.boxVisualExtent(6, 3, 2,
                 Double.POSITIVE_INFINITY, 0, 0));
-        assertNear(baseline, TargetAcquisition.boxVisualExtent(0, 3, 2, 1, 0, 0));
-        assertNear(baseline, TargetAcquisition.boxVisualExtent(6, -3, 2, 1, 0, 0));
-        assertNear(baseline, TargetAcquisition.boxVisualExtent(6, 3, Double.NaN, 1, 0, 0));
-        assertNear(baseline, TargetAcquisition.axisAlignedBoxExtent(6, 3, 2, Vec3.ZERO));
-        assertNear(baseline, TargetAcquisition.axisAlignedBoxExtent(0, 0, 0, new Vec3(1, 0, 0)));
-        assertNear(baseline, TargetAcquisition.orientedBoxExtent(
+        assertEquals(0.0, TargetAcquisition.boxVisualExtent(0, 3, 2, 1, 0, 0));
+        assertEquals(0.0, TargetAcquisition.boxVisualExtent(6, -3, 2, 1, 0, 0));
+        assertEquals(0.0, TargetAcquisition.boxVisualExtent(6, 3, Double.NaN, 1, 0, 0));
+        assertEquals(0.0, TargetAcquisition.axisAlignedBoxExtent(6, 3, 2, Vec3.ZERO));
+        assertEquals(0.0, TargetAcquisition.axisAlignedBoxExtent(0, 0, 0, new Vec3(1, 0, 0)));
+        assertEquals(0.0, TargetAcquisition.axisAlignedBoxExtent(6, 3, 2, null));
+        assertEquals(0.0, TargetAcquisition.orientedBoxExtent(
                 6, 3, 2, new Vec3(1, 0, 0), null));
-        assertNear(baseline, TargetAcquisition.orientedBoxExtent(
+        assertEquals(0.0, TargetAcquisition.orientedBoxExtent(
                 6, 3, 2, new Vec3(1, 0, 0), new Quaternionf(0, 0, 0, 0)));
     }
 
@@ -104,7 +111,7 @@ class TargetAcquisitionTest {
     }
 
     @Test
-    void targetsWithoutDedicatedGeometryUseTheInterfaceBaseline() {
+    void targetsWithoutDedicatedGeometryReportZeroExtent() {
         Target fallback = new Target() {
             @Override
             public TargetType<? extends Target, ? extends TargetIdentity> type() {
@@ -126,32 +133,69 @@ class TargetAcquisitionTest {
                 return true;
             }
         };
-        assertNear(TargetAcquisition.baselineVisualExtent(),
-                fallback.visualExtent(new Vec3(1, 0, 0)));
+        assertEquals(0.0, fallback.visualExtent(new Vec3(1, 0, 0)));
     }
 
     @Test
-    void visualSigmaIsOneForTheReferenceTargetAndGrowsWithSilhouette() {
-        assertNear(1.0, TargetAcquisition.visualSigma(TargetAcquisition.baselineVisualExtent()));
-        double half = TargetAcquisition.visualSigma(TargetAcquisition.baselineVisualExtent() / 2.0);
-        double twice = TargetAcquisition.visualSigma(TargetAcquisition.baselineVisualExtent() * 2.0);
-        assertNear(0.5, half);
+    void visualSigmaIsRelativeToEachObserverReferenceArea() {
+        double defaultSigma = TargetAcquisition.visualSigma(DEFAULT_REFERENCE_EXTENT,
+                TargetAcquisition.DEFAULT_REFERENCE_SILHOUETTE_AREA);
+        assertNear(1.0, defaultSigma);
+        assertNear(1.0, TargetAcquisition.visualSigma(DEFAULT_REFERENCE_EXTENT));
+
+        // 同一目标在不同参考面积下有不同的尺寸系数；目标侧只交投影长度，不做基准回退。
+        double antiPersonnel = TargetAcquisition.visualSigma(TWENTY_BLOCK_REFERENCE_EXTENT, 1.0);
+        double tank = TargetAcquisition.visualSigma(TWENTY_BLOCK_REFERENCE_EXTENT, 20.0);
+        double ship = TargetAcquisition.visualSigma(TWENTY_BLOCK_REFERENCE_EXTENT, 600.0);
+        assertNear(Math.sqrt(20.0), antiPersonnel);
+        assertNear(1.0, tank);
+        assertNear(Math.sqrt(20.0 / 600.0), ship);
+        assertTrue(antiPersonnel > tank && tank > ship);
+
+        double half = TargetAcquisition.visualSigma((TWENTY_BLOCK_REFERENCE_EXTENT / 2.0) * 2.0, 20.0);
+        double twice = TargetAcquisition.visualSigma(TWENTY_BLOCK_REFERENCE_EXTENT * 2.0, 20.0);
+        assertNear(1.0, half);
         assertNear(2.0, twice);
-        assertTrue(TargetAcquisition.visualSigma(TargetAcquisition.baselineVisualExtent() * 1.2)
-                > TargetAcquisition.visualSigma(TargetAcquisition.baselineVisualExtent()));
     }
 
     @Test
-    void visualSigmaClampsDegenerateAndExtremeSizes() {
-        assertNear(1.0, TargetAcquisition.visualSigma(0));
-        assertNear(1.0, TargetAcquisition.visualSigma(-2));
-        assertNear(1.0, TargetAcquisition.visualSigma(Double.NaN));
-        assertNear(1.0, TargetAcquisition.visualSigma(Double.POSITIVE_INFINITY));
-        assertNear(TargetAcquisition.SIGMA_MIN, TargetAcquisition.visualSigma(1.0e-12));
-        assertNear(TargetAcquisition.SIGMA_MAX, TargetAcquisition.visualSigma(1.0e12));
-        assertNear(TargetAcquisition.SIGMA_MAX, TargetAcquisition.visualSigma(Double.MAX_VALUE));
-        assertTrue(TargetAcquisition.visualSigma(TargetAcquisition.baselineVisualExtent() * 1.1)
-                > 1.0);
+    void missingGeometryStaysNeutralForEveryReferenceArea() {
+        for (double reference : new double[]{1.0, 20.0, 600.0}) {
+            assertNear(1.0, TargetAcquisition.visualSigma(0, reference));
+            assertNear(1.0, TargetAcquisition.visualSigma(-2, reference));
+            assertNear(1.0, TargetAcquisition.visualSigma(Double.NaN, reference));
+            assertNear(1.0, TargetAcquisition.visualSigma(Double.POSITIVE_INFINITY, reference));
+        }
+    }
+
+    @Test
+    void visualSigmaClampsExtremeRatiosAndOverflow() {
+        assertNear(TargetAcquisition.SIGMA_MIN, TargetAcquisition.visualSigma(1.0e-12, 20.0));
+        assertNear(TargetAcquisition.SIGMA_MAX, TargetAcquisition.visualSigma(1.0e12, 20.0));
+        assertNear(TargetAcquisition.SIGMA_MAX, TargetAcquisition.visualSigma(Double.MAX_VALUE, 20.0));
+        assertNear(TargetAcquisition.SIGMA_MAX, TargetAcquisition.visualSigma(4.0, 1.0e-300));
+        assertNear(1.0, TargetAcquisition.visualSigma(DEFAULT_REFERENCE_EXTENT, 0.0));
+        assertTrue(TargetAcquisition.visualSigma(TWENTY_BLOCK_REFERENCE_EXTENT * 1.1, 20.0) > 1.0);
+    }
+
+    @Test
+    void sameProjectionGetsDifferentEffectiveRangesForDifferentObserverReferenceAreas() {
+        ViewpointTargeting lightInfantry = new ViewpointTargeting(800f, 640f, 480f, 0f, 1f);
+        ViewpointTargeting tank = new ViewpointTargeting(800f, 640f, 480f, 0f, 20f);
+        ViewpointTargeting ship = new ViewpointTargeting(800f, 640f, 480f, 0f, 600f);
+        double extent = TWENTY_BLOCK_REFERENCE_EXTENT;
+        AcquisitionRanges infantryRanges = TargetAcquisition.rangesForExtent(lightInfantry, extent, 8f, 8f, 1.0);
+        AcquisitionRanges tankRanges = TargetAcquisition.rangesForExtent(tank, extent, 8f, 8f, 1.0);
+        AcquisitionRanges shipRanges = TargetAcquisition.rangesForExtent(ship, extent, 8f, 8f, 1.0);
+
+        assertNear(800.0 * Math.sqrt(20.0), infantryRanges.search());
+        assertEquals(800.0, tankRanges.search());
+        assertNear(800.0 * Math.sqrt(20.0 / 600.0), shipRanges.search());
+        assertNear(480.0 * Math.sqrt(20.0), infantryRanges.lock());
+        assertEquals(480.0, tankRanges.lock());
+        assertNear(480.0 * Math.sqrt(20.0 / 600.0), shipRanges.lock());
+        assertTrue(infantryRanges.search() > tankRanges.search());
+        assertTrue(tankRanges.search() > shipRanges.search());
     }
 
     @Test

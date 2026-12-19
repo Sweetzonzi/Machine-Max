@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/seat_dynamic_attr.json",
   "title": "Seat Subsystem Dynamic Attributes",
-  "description": "Dynamic attributes of the seat: seat position, signal transmission targets, and per-installation overrides of presentation settings declared by the model definition.",
+  "description": "Dynamic attributes of the seat: seat position, signal transmission targets, and per-installation overrides of presentation settings and target-acquisition capabilities declared by the model definition.",
   "properties": {
     "type": {
       "type": "string",
@@ -70,6 +70,44 @@
     "allow_use_items": {
       "type": "boolean",
       "description": "Per-installation override of whether the occupant may use items. Omit to keep the model definition's allow_use_items."
+    },
+    "targeting": {
+      "type": "object",
+      "description": "Optional per-installation override of the seat virtual observer's target-acquisition capabilities; omit to keep the model definition's targeting. It does not change the capabilities of a selected entity optic. When the seat itself is the current source, evaluation uses the fixed seat anchor and 360 degrees with no optical magnification.",
+      "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "Optional. This observer's reference projected silhouette area in square blocks, default 2.0. Must be finite and greater than zero. It calibrates this observer's visual size factor and effective acquisition distances; it is not a target property, and omitting it never grants capability."
+        },
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Required. Baseline search distance in blocks; finite and greater than zero. Searching does not grow with zoom and is scaled by target visual extent and illumination."
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline identification distance in blocks; finite, greater than zero and no greater than search_range. Omission means this observer cannot identify."
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline lock-acquisition distance in blocks; finite, greater than zero and no greater than search_range. Omission means this observer cannot lock. After acquisition, the hold range freezes the target-size factor and no longer multiplies by zoom or brightness."
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Optional. Low-light compensation in the dimensionless range [0, 1], default 0 (none). A value of 1 fully cancels visible-light darkness."
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
     }
   },
   "required": ["type", "definition"],
@@ -95,6 +133,16 @@
       "locator": "driver_seat",
       "control_group_preset": "machine_max:default_driver",
       "interact_inputs": ["interact_left_door"]
+    },
+    {
+      "type": "machine_max:seat",
+      "definition": "machine_max:default_3rd_seat",
+      "locator": "gunner_seat",
+      "control_group_preset": "machine_max:default_gunner",
+      "targeting": {
+        "search_range": 64.0,
+        "identify_range": 32.0
+      }
     }
   ]
 }
