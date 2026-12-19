@@ -24,6 +24,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec2;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -283,7 +284,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
 
     /**
      * 按控制组解析武器控制器：遍历该组启用的输出频道，用 {@link ISignalSender#resolveTargets(String)}
-     * 取终端并筛出同类控制器，不再依赖回调频道携带组名。
+     * 取终端并筛出同类控制器，控制组由当前遍历项决定。
      */
     protected void resolveWeaponControllers() {
         weaponControllersByGroup.clear();
@@ -695,8 +696,18 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         return input;
     }
 
-    /** 主线程重新投递最近一次瞄准决策，例如权威锁定目标发生变化时。 */
-    protected final void republishControlSignals() {
+    /**
+     * 主线程用最近的瞄准输入和扳机状态刷新输出。没有有效输入时不创建控制信号。
+     * 锁定模式的手动角偏移只属于本次锁定，目标身份切换后从零起算。
+     *
+     * @param resetOffset 锁定身份变化时为真，仅刷新目标位置时为假
+     */
+    protected final void republishControlSignals(boolean resetOffset) {
+        if (resetOffset && lastAimInput != null) {
+            AimInputSignal aim = lastAimInput;
+            lastAimInput = new AimInputSignal(aim.aimPoint, Vec2.ZERO, aim.mode,
+                    aim.firing, aim.priority, aim.targetMode);
+        }
         publishControlSignals();
     }
 

@@ -47,7 +47,8 @@ public class MMPayloadRegistry {
         // 排列的成员表（主动轮在首位）。
         // 7.0.0 将载具放置请求位置改为稳定的世界接地锚点。
         // 10.0.0 新增座位目标锁定上行载荷：锁定请求携带目标身份，清除请求无负载。
-        final PayloadRegistrar input = event.registrar("input:10.0.0");
+        // 11.0.0 锁定和清锁请求均以两个 VarInt 指定持锁宿主的子零件 ID 和子系统序号，只有锁定请求后接目标身份。
+        final PayloadRegistrar input = event.registrar("input:11.0.0");
         input.playToServer(MountEditRequest.TYPE, MountEditRequest.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditRequest::handle));
         // TrackLinkData#STREAM_CODEC 依次编码 clockwise 绕向、track_type 型号 id 与 link_count 节数，
@@ -232,12 +233,12 @@ public class MMPayloadRegistry {
                 VehiclePlacementRequestPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(VehiclePlacementRequestPayload::serverHandler)
         );
-        input.playToServer(//座位目标锁定请求（携带目标身份，服务端按当前视点候选复核）
+        input.playToServer(//请求指定宿主锁定目标，服务端按获取源复核候选
                 TargetLockPayload.TYPE,
                 TargetLockPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(TargetLockPayload::handle)
         );
-        input.playToServer(//清除座位目标锁定（无负载，服务端复核当前乘员）
+        input.playToServer(//清除指定宿主的锁，服务端复核操作权
                 TargetLockClearPayload.TYPE,
                 TargetLockClearPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(TargetLockClearPayload::handle)

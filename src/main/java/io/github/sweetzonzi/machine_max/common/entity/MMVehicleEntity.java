@@ -299,7 +299,7 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         if (!(passenger instanceof LivingEntity living) || vehicleCore == null) return;
         SeatSubsystem seat = findOccupiedSeat(living);
         // 服务端 LivingEntity 会在此回调之后查询下车点；保留座位身份直到查询完成。
-        // 客户端没有该下车回调，已移除实体也不会再查询，因此这两种情况立即清理。
+        // 客户端由座位在乘员列表重建后确认离座。服务端已离开世界的实体无需等待下车点查询。
         if (seat != null && (level().isClientSide() || living.isRemoved())) {
             seat.onVehiclePassengerRemoved(living);
         }

@@ -15,18 +15,19 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
+import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.CollisionManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.registry.MMEntityDataSerializers;
 import io.github.sweetzonzi.machine_max.common.visual.HudLayout;
 import io.github.sweetzonzi.machine_max.common.visual.HudView;
 import io.github.sweetzonzi.machine_max.common.visual.IHudHost;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
-import io.github.sweetzonzi.machine_max.network.payload.TargetLockPayload;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
 import lombok.AccessLevel;
@@ -40,7 +41,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -53,7 +53,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Getter
-public class SeatSubsystem extends AbstractControllableSubsystem implements IHudHost {
+public class SeatSubsystem extends AbstractControllableSubsystem implements IHudHost, ITargetLockHost {
     public final SeatSubsystemAttr attr;
     public boolean disableVanillaActions;
     /** 服务端维护的乘员实例；客户端始终通过 passenger id 解析，不把它当作同步事实。 */
@@ -65,25 +65,11 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     /** 客户端暂未追踪到该实体时的重试 id；-1 表示无需重试。 */
     @Getter(AccessLevel.NONE)
     private int unresolvedClientPassengerId = -1;
-    /** 座位当前锁定目标缓存；目标身份由 EntityDataAccessor 增量同步。 */
-    @Nullable
-    private Target targetLock;
-    /**
-     * 服务端锁定持有者：实体视点设备引用；{@code null} 且 {@link #targetLock} 非空时表示座位虚拟观察者。
-     * 客户端不持有该字段，仅由服务端权威维护。
-     */
-    @Nullable
-    private AbstractViewpointSubsystem targetLockOwner;
-    /**
-     * 服务端获取时冻结的保持距离上限，单位为格；只在 {@link #targetLock} 非空时有效。
-     * 取获取源的 {@code lock_range × σ_vis_at_acquire}，不含倍率与照明因子。
-     */
-    private double targetLockHoldRange;
-    /** 候选传感器，只在主线程查询与写入排序结果。 */
-    private final SeatTargetLockSensor targetLockSensor = new SeatTargetLockSensor(this);
-    private static final long TARGET_LOCK_REQUEST_INTERVAL_TICKS = 2;
-    /** 上次受理或发出锁定请求的游戏刻，用于限制请求频率。 */
-    private long lastTargetLockRequestTick = Long.MIN_VALUE;
+    /** 原版乘员包会先全部摘下再按列表挂回。客户端在下一刻确认实际离座。 */
+    @Getter(AccessLevel.NONE)
+    private boolean pendingClientDismount;
+    @Getter(AccessLevel.NONE)
+    private final TargetLock targetLock = new TargetLock(this);
 
     /** 乘员实体 id；空座为 -1，复用原占用字段的访问器位置以保持后续字段编号不变。 */
     private static final EntityDataAccessor<Integer> DATA_PASSENGER_ID =
@@ -155,6 +141,26 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         return true;
     }
 
+    /**
+     * 主线程先释放控制组输入，再撤销锁定，停用座位不能把按住的扳机发回频道。
+     */
+    @Override
+    public void onDisabled() {
+        super.onDisabled();
+        if (getLevel().isClientSide()) targetLock.invalidateContacts();
+        else targetLock.clear();
+    }
+
+    /**
+     * 主线程在座位损毁时释放锁和观测，不等待下一刻处理失效目标。
+     */
+    @Override
+    public void onDestroyed() {
+        super.onDestroyed();
+        if (getLevel().isClientSide()) targetLock.invalidateContacts();
+        else targetLock.clear();
+    }
+
     @Override
     public void onDetach() {
         super.onDetach();
@@ -166,6 +172,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     @Override
     public void onAssemblyDeactivating() {
         super.onAssemblyDeactivating();
+        clearClientPassengerBinding();
         removePassenger();
         publishLoaderCandidate();
     }
@@ -175,8 +182,6 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         super.onTick();
         if (getLevel().isClientSide()) {
             tickClientPassengerBinding();
-            // 目标身份可能先于目标实体到达；实体开始追踪后再尝试解析一次。
-            if (targetLock == null && synchedData.get(DATA_TARGET_LOCK_ID).isPresent()) refreshClientTargetLock();
             // 客户端没有服务端的 passenger 引用；有乘员时要保留座位输出供物理步读取。
             if (!isOccupied()) resetSignalOutputs();
         } else if (passenger != null) {
@@ -189,7 +194,9 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
                 passenger.resetFallDistance();//防止摔死
             }
         } else resetSignalOutputs();
-        if (!getLevel().isClientSide()) validateTargetLock();
+        targetLock.tick();
+        // 持锁时目标独立运动。即使本刻没有视点输入，也要用最近的有效操作意图刷新瞄准点。
+        if (!getLevel().isClientSide() && targetLock.target() != null) republishControlSignals(false);
         // 乘员计数是状态型输出：结构变化清空信号槽后由本 tick 补回，不依赖上下车边沿。
         for (String channel : attr.passengerNumSignalTargets.keySet()) {
             sendSignalToAllTargets(channel, isOccupied() ? 1f : 0f);
@@ -335,12 +342,21 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
             refreshClientPassengerBinding();
         }
         if (accessor == DATA_TARGET_LOCK_ID && getLevel().isClientSide()) {
-            refreshClientTargetLock();
+            targetLock.acceptSyncedIdentity(synchedData.get(DATA_TARGET_LOCK_ID).orElse(null));
+            if (canHoldTargetLock()) republishControlSignals(true);
         }
     }
 
-    /** 客户端：检查已绑定实体是否离开 Level，并重试尚未解析的乘员 id。 */
+    /**
+     * 客户端主线程在原版乘员列表重建完成后核对骑乘关系，并重试未追踪到的乘员。
+     * 同车其他人上下车时，留座乘员的输入、观测和绑定代次均保持不变。
+     */
     private void tickClientPassengerBinding() {
+        if (pendingClientDismount) {
+            Entity mount = clientBoundPassenger.getVehicle();
+            if (mount == null || mount != getVehicleActor()) releaseClientPassengerBinding(clientBoundPassenger);
+            pendingClientDismount = false;
+        }
         int passengerId = getPassengerId();
         if (clientBoundPassenger != null
                 && (clientBoundPassenger.getId() != passengerId
@@ -387,16 +403,25 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         setExtraMass((float) MassUtil.getEntityMass(livingEntity));
     }
 
-    /** 只释放本座位实际绑定的实体，避免旧座位清除已经转交给新座位的关系。 */
+    /**
+     * 客户端主线程只释放本座位实际绑定的实体。同步乘员 ID 也可能先于下一刻确认离座。
+     *
+     * @param boundPassenger 需要解除关系的乘员
+     */
     private void releaseClientPassengerBinding(@NotNull LivingEntity boundPassenger) {
         if (boundPassenger instanceof IEntityMixin mixin
                 && mixin.machine_Max$getControllingSubsystem() == this) {
             mixin.machine_Max$setControllingSubsystem(null);
         }
         if (clientBoundPassenger == boundPassenger) {
+            if (pendingClientDismount && boundPassenger.getVehicle() == null && !boundPassenger.isRemoved()) {
+                applyDismountImpulse(boundPassenger);
+            }
+            pendingClientDismount = false;
             clientBoundPassenger = null;
             setExtraMass(0f);
             // 换人时同步值可能直接从一个乘员 id 变为另一个，不一定经过空座。
+            targetLock.invalidateContacts();
             clearInputSignals();
             resetSignalOutputs();
         }
@@ -425,118 +450,95 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         return getPassengerId() >= 0;
     }
 
-    /** 当前锁定目标；服务端与客户端均只读本端主线程状态。 */
-    @Nullable
-    public Target getTargetLock() {
+    /** {@inheritDoc} */
+    @Override
+    public TargetLock targetLock() {
         return targetLock;
     }
 
     /**
-     * 客户端主线程发送锁定请求：把已按当前观察位姿排好序的目标身份交给服务端复核。
-     * 同一座位两次请求至少间隔 {@value #TARGET_LOCK_REQUEST_INTERVAL_TICKS} 游戏刻。
+     * 主线程读取座位锁定目标。
      *
-     * @param candidate 要与服务端候选表匹配的目标；为空或当前不可锁时不发送
-     * @return 请求已发出时为 true，否则为 false
+     * @return 本端已解析的有效目标，无锁或未解析时为空
      */
-    public boolean requestTargetLock(@Nullable Target candidate) {
-        if (candidate == null || !getLevel().isClientSide() || !canHoldTargetLock()
-                || !candidate.isLockable() || !currentSourceCanLock() || !tryBeginTargetLockRequest()) {
-            return false;
-        }
-        PacketDistributor.sendToServer(new TargetLockPayload(TargetIdentity.of(candidate)));
-        return true;
-    }
-
-    /** 主线程：服务端清除本座位的当前目标；客户端调用无效果。 */
-    public void clearTargetLock() {
-        if (!getLevel().isClientSide()) clearTargetLockState();
-    }
-
-    /** 服务端主线程：该玩家是否仍是本座位当前乘员且座位有效。 */
-    public boolean isTargetLockRequester(Player player) {
-        return !getLevel().isClientSide() && player != null && passenger == player && canHoldTargetLock();
+    @Nullable
+    public Target getTargetLock() {
+        return targetLock.target();
     }
 
     /**
-     * 服务端主线程按本座位记录的最新有效获取源重新筛选锁定候选，只接受身份相同的目标。
-     * 同一座位两次请求至少间隔 {@value #TARGET_LOCK_REQUEST_INTERVAL_TICKS} 游戏刻。
+     * 服务端主线程读取取得锁定的实体观察设备。
      *
-     * @param requestedTarget 客户端请求锁定的目标；按其身份在服务端候选表中查找对应目标
+     * @return 取得锁定的设备，虚拟观察者、无锁或客户端返回空
      */
-    public void lockTarget(Target requestedTarget) {
-        if (getLevel().isClientSide() || !canHoldTargetLock() || !tryBeginTargetLockRequest()) return;
-        ViewpointTargeting targeting = currentTargeting();
-        if (targeting == null || !targeting.canLock() || !hasCurrentTargetSource()) return;
-        Target candidate = targetLockSensor.findLockCandidate(TargetIdentity.of(requestedTarget));
-        if (candidate == null) return;
-        double sigma = targetLockSensor.sigmaAtAcquire(candidate);
-        if (!Double.isFinite(sigma)) return;
-        double holdRange = targeting.lockRange() * sigma;
-        if (!(holdRange > 0.0) || !Double.isFinite(holdRange)) return;
-        setAcquiredTargetLock(candidate, currentEntityViewpoint(), holdRange);
+    @Nullable
+    public AbstractViewpointSubsystem getTargetLockOwner() {
+        return targetLock.getOwner();
     }
 
-    /** 本端座位此刻能否持有或请求目标锁定；服务端还要求乘员引用仍在。 */
-    private boolean canHoldTargetLock() {
+    /**
+     * 服务端主线程读取当前锁定的保持距离。
+     *
+     * @return 获取时冻结的距离，单位为格，无锁或客户端返回零
+     */
+    public double getTargetLockHoldRange() {
+        return targetLock.getHoldRange();
+    }
+
+    /**
+     * 客户端主线程请求锁定本轮观察到的目标。
+     *
+     * @param candidate 需要服务端复核的候选
+     * @return 请求成功发出时为真
+     */
+    public boolean requestTargetLock(@Nullable Target candidate) {
+        return targetLock.requestTargetLock(candidate);
+    }
+
+    /**
+     * 服务端主线程主动清锁，保有操作权时恢复手动瞄准。
+     */
+    public void clearTargetLock() {
+        if (!getLevel().isClientSide()) targetLock.clear();
+    }
+
+    /**
+     * 服务端主线程核对乘员、控制关系、实际骑乘和座位工作状态。
+     *
+     * @param player 请求操作此座位的玩家
+     * @return 当前实际操作座位且座位可持锁时为真
+     */
+    @Override
+    public boolean isControlledBy(Player player) {
+        return !getLevel().isClientSide() && canHoldTargetLock()
+                && AbstractControllableSubsystem.isControlledBy(this, player);
+    }
+
+    /**
+     * 服务端主线程按当前座位来源复核目标身份。
+     *
+     * @param requestedTarget 待锁定的本端目标
+     */
+    public void lockTarget(Target requestedTarget) {
+        targetLock.lockTarget(TargetIdentity.of(requestedTarget));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean canHoldTargetLock() {
         return isOccupied() && isActive() && !isDestroyed()
                 && (getLevel().isClientSide() || passenger != null);
     }
 
-    /** 主线程记录一次锁定请求的时间；距离上次受理不足间隔时返回 false。 */
-    private boolean tryBeginTargetLockRequest() {
-        long gameTime = getLevel().getGameTime();
-        if (lastTargetLockRequestTick != Long.MIN_VALUE
-                && gameTime - lastTargetLockRequestTick < TARGET_LOCK_REQUEST_INTERVAL_TICKS) {
-            return false;
-        }
-        lastTargetLockRequestTick = gameTime;
-        return true;
-    }
-
-    private void clearTargetLockState() {
-        // 生命周期清理可能在客户端调用；客户端只清缓存，权威同步值仍由服务端写入。
-        if (getLevel().isClientSide()) {
-            targetLock = null;
-            return;
-        }
-        targetLock = null;
-        targetLockOwner = null;
-        targetLockHoldRange = 0.0;
-        Optional<TargetIdentity> nextIdentity = Optional.empty();
-        if (Objects.equals(synchedData.get(DATA_TARGET_LOCK_ID), nextIdentity)) {
-            return;
-        }
-        synchedData.set(DATA_TARGET_LOCK_ID, nextIdentity);
-        republishControlSignals();
-    }
-
     /**
-     * 服务端主线程提交一次成功的锁定获取：目标、所有者与冻结保持距离三项一起替换。
+     * 服务端主线程同步目标身份。交出操作权时，控制组已释放，不能再次投递瞄准或扳机。
      *
-     * @param target    已通过当前源完整获取门的目标
-     * @param owner     所属实体设备；虚拟观察者用 {@code null}
-     * @param holdRange 获取时冻结的保持距离上限，单位格
+     * @param identity 新锁定身份，清锁时为空
      */
-    private void setAcquiredTargetLock(Target target, @Nullable AbstractViewpointSubsystem owner, double holdRange) {
-        if (getLevel().isClientSide()) {
-            targetLock = target;
-            return;
-        }
-        targetLock = target;
-        targetLockOwner = owner;
-        targetLockHoldRange = holdRange;
-        Optional<TargetIdentity> nextIdentity = Optional.of(TargetIdentity.of(target));
-        if (!Objects.equals(synchedData.get(DATA_TARGET_LOCK_ID), nextIdentity)) {
-            synchedData.set(DATA_TARGET_LOCK_ID, nextIdentity);
-            republishControlSignals();
-        }
-    }
-
-    /** 客户端按同步身份在本地 Level 中解析锁定目标。 */
-    private void refreshClientTargetLock() {
-        Optional<TargetIdentity> identity = synchedData.get(DATA_TARGET_LOCK_ID);
-        Target resolved = identity.map(value -> value.resolve(getLevel())).orElse(null);
-        targetLock = resolved;
+    @Override
+    public void onTargetLockChanged(@Nullable TargetIdentity identity) {
+        synchedData.set(DATA_TARGET_LOCK_ID, Optional.ofNullable(identity));
+        if (canHoldTargetLock()) republishControlSignals(true);
     }
 
     /**
@@ -552,7 +554,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
                                             List<Target> output) {
         List<Target> search = new ArrayList<>();
         List<Target> identifiable = new ArrayList<>();
-        targetLockSensor.collect(observationPosition, observationForward, search, output, identifiable);
+        targetLock.collect(observationPosition, observationForward, search, output, identifiable);
     }
 
     /**
@@ -571,13 +573,18 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     public void collectTargetContacts(@Nullable Vec3 observationPosition, @Nullable Vec3 observationForward,
                                       List<Target> searchOutput, List<Target> lockOutput,
                                       List<Target> identifiableOutput) {
-        targetLockSensor.collect(observationPosition, observationForward,
+        targetLock.collect(observationPosition, observationForward,
                 searchOutput, lockOutput, identifiableOutput);
     }
 
-    /** 获取遮挡射线的碰撞上下文实体；客户端依次使用已绑定乘员、已同步乘员、载具代理。 */
+    /**
+     * 主线程取得遮挡射线的观察者。
+     *
+     * @return 服务端乘员，客户端依次查绑定乘员、同步乘员与载具代理，均缺失时为空
+     */
+    @Override
     @Nullable
-    Entity targetSensorObserver() {
+    public Entity targetSensorObserver() {
         if (!getLevel().isClientSide()) return passenger;
         if (clientBoundPassenger != null) return clientBoundPassenger;
         int passengerId = getPassengerId();
@@ -588,44 +595,46 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     }
 
     /**
-     * 服务端主线程校验锁定目标：目标不可锁、座位失效、所有者失效或超出获取时冻结的保持上限时
-     * 统一清除目标、所有者和半径并同步。
+     * 主线程排除整车、自身命中框及本车乘员，包含骑乘关系交接中的乘员。
+     *
+     * @param target 候选目标
+     * @return 目标属于本车时为真
      */
-    private void validateTargetLock() {
-        Target current = targetLock;
-        if (current == null) return;
-        if (!current.isLockable() || !canHoldTargetLock() || !isTargetLockOwnerValid()
-                || !isWithinFrozenHoldRange(current)) {
-            clearTargetLockState();
+    @Override
+    public boolean isOwnTarget(Target target) {
+        VehicleCore vehicle = getVehicleCore();
+        if (target instanceof EntityTarget entityTarget) {
+            Entity entity = entityTarget.entity();
+            if (entity == targetSensorObserver()) return true;
+            if (vehicle == null) return false;
+            Entity actor = vehicle.getActorEntity();
+            if (entity == actor || actor != null && entity.getVehicle() == actor) return true;
+            return entity instanceof IEntityMixin mixin
+                    && mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem otherSeat
+                    && otherSeat.getVehicleCore() == vehicle;
         }
+        if (vehicle == null) return false;
+        if (target instanceof VehicleCore targetVehicle) return targetVehicle == vehicle;
+        if (target instanceof HitBox hitBox) return hitBox.getSubPart().getPart().assembly == vehicle;
+        return false;
     }
 
-    /** 当前服务端所有者仍是有效候选并声明过锁定能力；虚拟观察者只看座位自己的配置。 */
-    private boolean isTargetLockOwnerValid() {
-        if (targetLockOwner == null) {
-            ViewpointTargeting targeting = attr.getTargeting();
-            return targeting != null && targeting.canLock();
-        }
-        if (!hasViewCandidate(targetLockOwner)) return false;
-        ViewpointTargeting targeting = targetLockOwner.attr.staticAttribute.getTargeting();
+    /** {@inheritDoc} */
+    @Override
+    public boolean isTargetLockOwnerValid(@Nullable AbstractViewpointSubsystem owner) {
+        if (owner != null && !hasViewCandidate(owner)) return false;
+        ViewpointTargeting targeting = owner == null ? attr.getTargeting() : owner.attr.staticAttribute.getTargeting();
         return targeting != null && targeting.canLock();
     }
 
-    /** 保持阶段只量所有者当前位置到目标实时点的距离，不超过获取时冻结的上限。 */
-    private boolean isWithinFrozenHoldRange(Target current) {
-        if (!(targetLockHoldRange > 0.0) || !Double.isFinite(targetLockHoldRange)) return false;
-        Vec3 ownerPosition = targetLockOwner == null
-                ? targetLockAnchor()
-                : targetLockOwner.samplePose(1).position();
-        if (ownerPosition == null) return false;
-        Vec3 point = current.point(1);
-        double distanceSqr = ownerPosition.distanceToSqr(point);
-        return Double.isFinite(distanceSqr) && distanceSqr <= targetLockHoldRange * targetLockHoldRange;
-    }
-
-    /** 固定座位观察锚点（座位定位器的世界位置），不随第一／第三人称渲染相机变化。 */
+    /**
+     * 主线程采样座位定位器，第一、第三人称使用同一虚拟观察位置。
+     *
+     * @return 单位为格的世界坐标，定位器无效时为空
+     */
+    @Override
     @Nullable
-    Vec3 targetLockAnchor() {
+    public Vec3 targetLockAnchor() {
         Transform seatPoint = getSeatPointWorldTransform();
         if (seatPoint == null) return null;
         Vector3f position = seatPoint.getTranslation();
@@ -635,18 +644,21 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         return new Vec3(position.x, position.y, position.z);
     }
 
-    /** 当前是否已由本端有效来源确认：客户端 activeCamera，服务端最近一次有效瞄准输入或虚拟地址。 */
-    boolean hasCurrentTargetSource() {
-        if (getLevel() == null) return false;
-        if (getLevel().isClientSide()) {
-            return activeCamera == null || hasViewCandidate(activeCamera);
-        }
-        return hasRecordedVirtualViewpoint() || resolveRecordedEntityViewpoint() != null;
+    /**
+     * 客户端主线程切换观察设备时，立即使上一设备的预览失效，持锁来源保持独立。
+     *
+     * @param camera 当前设备，空值表示座椅虚拟观察者
+     */
+    @Override
+    public void setActiveCamera(@Nullable AbstractViewpointSubsystem camera) {
+        if (activeCamera != camera) targetLock.invalidateContacts();
+        super.setActiveCamera(camera);
     }
 
-    /** 当前当前获取源的实体设备；座位虚拟来源时为 {@code null}，来源失效时由 hasCurrent 拒绝。 */
+    /** {@inheritDoc} */
+    @Override
     @Nullable
-    AbstractViewpointSubsystem currentEntityViewpoint() {
+    public AbstractViewpointSubsystem currentEntityViewpoint() {
         if (getLevel() == null) return null;
         if (getLevel().isClientSide()) {
             return activeCamera != null && hasViewCandidate(activeCamera) ? activeCamera : null;
@@ -654,14 +666,18 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         return resolveRecordedEntityViewpoint();
     }
 
-    /** 当前获取源自己声明的目标能力；纯观察、无来源或来源失效时为 {@code null}。 */
+    /**
+     * 主线程查询本端确认的来源，失效的设备不能借用座位自身的能力。
+     *
+     * @return 当前来源的属性，纯观察、无有效输入或来源失效时为空
+     */
+    @Override
     @Nullable
-    ViewpointTargeting currentTargeting() {
-        if (!hasCurrentTargetSource()) return null;
-        AbstractViewpointSubsystem entity = currentEntityViewpoint();
-        return entity == null
-                ? attr.getTargeting()
-                : entity.attr.staticAttribute.getTargeting();
+    public ViewpointTargeting currentTargeting() {
+        AbstractViewpointSubsystem device = currentEntityViewpoint();
+        if (device != null) return device.attr.staticAttribute.getTargeting();
+        boolean virtual = getLevel().isClientSide() ? activeCamera == null : hasRecordedVirtualViewpoint();
+        return virtual ? attr.getTargeting() : null;
     }
 
     /**
@@ -679,14 +695,14 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
 
     @Override
     protected AimInputSignal resolveAimInput(AimInputSignal input) {
-        Target current = targetLock;
-        if (current == null || !current.isLockable()) return input;
+        Vec3 point = targetLock.point(1);
+        if (point == null) return input;
         // 网络载荷在此信任边界再次限幅；客户端累计鼠标偏移时已按同一上限裁剪。
         float maxOffset = (float) AimMath.MAX_INPUT_LEAD_RAD;
         Vec2 targetOffset = new Vec2(
                 Mth.clamp(input.relativeAim.x, -maxOffset, maxOffset),
                 Mth.clamp(input.relativeAim.y, -maxOffset, maxOffset));
-        return new AimInputSignal(current.point(1), targetOffset, input.mode,
+        return new AimInputSignal(point, targetOffset, input.mode,
                 input.firing, input.priority, true);
     }
 
@@ -777,7 +793,12 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         return vehicle == null ? null : vehicle.getActorEntity();
     }
 
-    /** 载具代理接纳乘客时提交座位状态，不再递归调用原版挂载。 */
+    /**
+     * 服务端主线程在原版挂载成功后提交座位状态。
+     *
+     * @param passenger 已挂载到本车代理的乘员
+     * @return 乘员与座位匹配并已接纳时为真，客户端由同步关系接管并返回真
+     */
     public boolean attachFromVehicle(LivingEntity passenger) {
         if (getLevel().isClientSide()) return true;
         if (this.passenger != null && this.passenger != passenger) return false;
@@ -907,21 +928,27 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         }
     }
 
-    /** 原版代理确认乘员已离座后清理座位，并在普通离座时保留旧有的离座冲量语义。 */
+    /**
+     * 主线程响应载具代理摘下乘员。服务端直接清理，客户端等待整张原版乘员列表应用完毕。
+     *
+     * @param passenger 这次从代理摘下的乘员
+     */
     public void onVehiclePassengerRemoved(LivingEntity passenger) {
-        boolean matches = this.passenger == passenger || getPassengerId() == passenger.getId();
-        if (!matches) return;
         if (getLevel().isClientSide()) {
-            releaseClientPassengerBinding(passenger);
-            clearInputSignals();
-        } else {
-            if (this.passenger != passenger) return;
-            if (((IEntityMixin) passenger).machine_Max$getControllingSubsystem() == this) {
-                ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(null);
-            }
-            clearSeatState();
+            if (clientBoundPassenger == passenger) pendingClientDismount = true;
+            return;
         }
+        if (this.passenger != passenger) return;
+        clearSeatState();
+        applyDismountImpulse(passenger);
+    }
 
+    /**
+     * 主线程在真正离车时按车体速度给乘员离座冲量，玩家由客户端处理，其他乘员由服务端处理。
+     *
+     * @param passenger 已离座的乘员
+     */
+    private void applyDismountImpulse(LivingEntity passenger) {
         SubPart host = getSubPart();
         if (!SeatSwitchHelper.isSwitching(passenger) && host != null && !host.isRemoved()
                 && passenger.level().isClientSide() == (passenger instanceof Player)) {
@@ -932,7 +959,6 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
 
     /** 座位侧的状态清理：乘客、占用、额外质量、乘客计数信号与输入信号 */
     private void clearSeatState() {
-        clearTargetLockState();
         LivingEntity currentPassenger = passenger;
         if (currentPassenger instanceof IEntityMixin mixin
                 && mixin.machine_Max$getControllingSubsystem() == this) {
@@ -944,6 +970,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         setExtraMass(0f);
         resetSignalOutputs();
         clearInputSignals();
+        targetLock.clear();
     }
 
     @Override

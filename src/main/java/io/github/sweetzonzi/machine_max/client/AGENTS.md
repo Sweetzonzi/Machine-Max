@@ -105,7 +105,8 @@ client/
 - **VisualEffectHelper**（位于 `common/visual/VisualEffectHelper.java`）：存储客户端只渲染对象（附着点、包围盒、投射）。
 - **3D HUD**：使用 `Hud3DRenderer` 配合自定义姿态栈和顶点消费者。
 - **HUD 的取值分工**：跨 tick 采样已足够的值走 `HudPartSnapshot`——宿主根耐久、连接点枢轴、两侧信号存储、装配体 HP 与能源，由 `CustomHud#tick` 每客户端 tick 采一次再发布；子系统读数（在位、耐久、开关、损毁与 `local.subsystem_value`）由 `HudMolangContext` 在求值时刻按名现查宿主零件。新增子系统字段只需在子系统里覆写 `readPresentationValue`，客户端没有第二份词表要对齐。
-- **目标接触标记与当刻识别**：`TargetDesignatorHandler` 每个客户端 tick 从当前座位获取源（`activeCamera` 或座位 360° 虚拟观察者）分别取得发现、锁定和此刻满足识别门的结果；`SEARCH_CANDIDATES` 供 HUD 接触标记，并在当前来源有锁定能力时作为下一候选排序表；`LOCK_CANDIDATES` 是其中通过有效锁定距离门的子集，用于区分 `NEXT` 与 `TOO FAR` 并约束短按请求。超出锁定距离的发现目标保留在候选序列中显示 `TOO FAR`，短按不发请求；两者都不读取服务端候选布尔值。识别结果只在当 tick 有效，不保存跨 tick 记忆：目标离开识别门、失去接触、换座或离座后，下一次判定立即按当前结果呈现。`TargetDesignatorHud` 对未识别发现目标不显示名称（仅保留冷白色标记），对未识别的锁定／下一候选用 `hud.machine_max.target_unknown` 显示“未知”；步行手持指示器没有传感器识别门，仍直接显示目标名称；既有锁定即使不在当前发现表也独立绘制并在离镜后继续跟随。`TargetPresentation` 是发现与角色文案的唯一分流口，未识别分支不读取 `Target#label`。候选排序与 `SightHud` 意图大圈共用 `CameraController.getRenderedAimIntentPointWorld()`：仅视角跟踪模式锁定时取锁定目标的偏移插值点，非跟踪模式保持玩家带偏置的观察焦点，武器 `expectedPoint`／火控仍跟随锁定目标实时点。
+- **锁定宿主与观测**。本地玩家的 `IEntityMixin` 分开记录外部控制子系统和自身锁定宿主。附属模组在操作关系变化时调用 `machine_Max$bindIntrinsicLockHost` 或按实例调用 `machine_Max$unbindIntrinsicLockHost`。座椅接管期间保留自身绑定。生效宿主切换会作废观测、按键手势和跟踪状态，重复绑定同一实例不打断操作。
+- **目标接触标记与当刻识别**。`TargetDesignatorHandler` 在客户端 Post 阶段仅调度本地生效宿主的 `TargetLock.updateContacts`。座椅按 `CameraController.getRenderedAimIntentPointWorld()` 排序，自身宿主按相机光轴排序。渲染与短按共用发现表的下一候选，可锁子集决定 `NEXT` 或 `TOO FAR`。短按不会跳过超距首选，按住 500 ms 清锁一次。未识别的发现目标只画标记，锁定或预览项通过 `TargetPresentation` 显示“未知”。锁定目标离开发现表后可单独绘制。手持指示器只在无宿主时启用，拥有独立的本地锁与名称显示。武器按实时锁定点瞄准，镜头是否跟踪由视角控制器决定。
 - **后处理的世界深度只在 `AFTER_LEVEL` 有效**：更晚读主目标深度，无光影会话下拿到的是被抹平的远平面、光影会话下却看似正常。硬约束、会静默出错的点与诊断配方见 `render/post/AGENTS.md`。
 
 ## 反模式

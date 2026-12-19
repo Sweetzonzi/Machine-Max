@@ -1,0 +1,349 @@
+package io.github.sweetzonzi.machine_max.common.mech.subsystem;
+
+import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
+import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.network.payload.TargetLockClearPayload;
+import io.github.sweetzonzi.machine_max.network.payload.TargetLockPayload;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * 一个子系统持有一份锁。服务端管理获取和保持，客户端按同步身份解析目标。
+ * 只有本地操作的宿主需要发布观测。所有方法都在所属世界的主线程执行。
+ */
+public final class TargetLock {
+    private static final int REQUEST_INTERVAL_TICKS = 2;
+    private final ITargetLockHost host;
+    private final TargetLockSensor sensor;
+    private long lastRequestTick = Long.MIN_VALUE;
+
+    @Nullable private TargetIdentity identity;
+    @Nullable private Target target;
+    // 服务端持锁时，空设备代表获取时使用宿主自身的虚拟观察者。
+    @Nullable private AbstractViewpointSubsystem owner;
+    private double holdRange;
+
+    // 只给实际参与本地观测的宿主分配列表。渲染和按键共享只读视图，不能跨轮保存。
+    @Nullable private ViewpointTargeting observedTargeting;
+    @Nullable private AbstractViewpointSubsystem observedSource;
+    @Nullable private Target preview;
+    private List<Target> contacts;
+    private List<Target> lockCandidates;
+    private List<Target> identified;
+    private List<Target> contactView = List.of();
+    private List<Target> lockView = List.of();
+
+    /**
+     * 创建宿主的锁定对象。构造时不查询装配关系和同步字段。
+     *
+     * @param host 安装在子零件上的持锁子系统
+     * @param <H> 同时具备子系统地址和锁定能力的宿主类型
+     */
+    public <H extends AbstractSubsystem & ITargetLockHost> TargetLock(H host) {
+        this.host = host;
+        this.sensor = new TargetLockSensor(host);
+    }
+
+    /**
+     * 主线程读取本端确认的目标。
+     *
+     * @return 未持锁、目标失效或本端尚未追踪到目标时为空
+     */
+    @Nullable
+    public Target target() {
+        return target != null && target.isLockable() ? target : null;
+    }
+
+    /**
+     * 主线程按使用时刻采样世界点，交给姿态或武器时保留世界坐标和距离。
+     *
+     * @param partialTick 刻内插值比例，范围 0 到 1，逻辑刻取 1
+     * @return 单位为格的双精度世界点，缺目标或坐标非有限时为空
+     */
+    @Nullable
+    public Vec3 point(float partialTick) {
+        Target current = target();
+        if (current == null) return null;
+        Vec3 position = current.point(partialTick);
+        return TargetLockSensor.finite(position) ? position : null;
+    }
+
+    /**
+     * 主线程读取服务端取得锁定的设备。
+     *
+     * @return 虚拟来源、无锁或客户端返回空
+     */
+    @Nullable
+    public AbstractViewpointSubsystem getOwner() {
+        return owner;
+    }
+
+    /**
+     * 主线程读取获取瞬间冻结的保持距离。
+     *
+     * @return 服务端保持距离，单位为格，无锁或客户端为零
+     */
+    public double getHoldRange() {
+        return holdRange;
+    }
+
+    /**
+     * 服务端主线程复核已获授权的请求。失败不破坏有效锁定。
+     * 同一目标重新获取也会刷新设备和半径，只有身份变化才通知宿主同步。
+     *
+     * @param requested 需要在本端重新发现并通过锁定门的目标身份
+     */
+    public void lockTarget(TargetIdentity requested) {
+        if (host.getLevel().isClientSide() || !host.canHoldTargetLock() || !beginRequest()) return;
+        TargetLockSensor.Candidate match = sensor.findLockCandidate(requested);
+        if (match == null || !(match.holdRange() > 0.0) || !Double.isFinite(match.holdRange())) return;
+        target = match.target();
+        owner = host.currentEntityViewpoint();
+        holdRange = match.holdRange();
+        if (!requested.equals(identity)) {
+            identity = requested;
+            host.onTargetLockChanged(identity);
+        }
+    }
+
+    /**
+     * 服务端主线程主动清锁或释放宿主。清锁不受获取请求间隔限制。
+     * 客户端只在宿主销毁时调用此方法清理本地引用，不写同步字段。
+     */
+    public void clear() {
+        boolean hadLock = identity != null;
+        identity = null;
+        target = null;
+        owner = null;
+        holdRange = 0.0;
+        if (host.getLevel().isClientSide()) invalidateContacts();
+        else if (hadLock) host.onTargetLockChanged(null);
+    }
+
+    /**
+     * 客户端主线程接收宿主同步字段，立即尝试在本地世界解析。
+     *
+     * @param synced 服务端确认的身份，空值表示清锁并停止解析
+     */
+    public void acceptSyncedIdentity(@Nullable TargetIdentity synced) {
+        if (!host.getLevel().isClientSide()) return;
+        // 身份可能在显示预览和短按释放之间同步。下次观测前不能擅自把请求转到另一候选。
+        if (!Objects.equals(identity, synced)) preview = null;
+        identity = synced;
+        target = null;
+        tick();
+    }
+
+    /**
+     * 宿主每个主线程游戏刻调用一次。客户端允许目标晚于身份到达或中途离开追踪。
+     * 服务端只校验持锁来源和冻结距离，保持过程无需搜索候选。
+     */
+    public void tick() {
+        if (identity == null) return;
+        if (host.getLevel().isClientSide()) {
+            Target resolved = identity.resolve(host.getLevel());
+            target = resolved != null && resolved.isLockable() ? resolved : null;
+            return;
+        }
+        if (!host.canHoldTargetLock() || !host.isTargetLockOwnerValid(owner) || !withinHoldRange()) clear();
+    }
+
+    /**
+     * 服务端主线程从获取设备的实时位置量距，设备与当前画面的观察源可以不同。
+     *
+     * @return 目标可用且位于冻结半径以内时为真
+     */
+    private boolean withinHoldRange() {
+        Vec3 position = point(1);
+        if (position == null) return false;
+        Vec3 origin;
+        if (owner == null) {
+            origin = host.targetLockAnchor();
+        } else {
+            AimPose pose = owner.samplePose(1);
+            origin = pose == null ? null : pose.position();
+        }
+        return TargetLockSensor.finite(origin) && origin.distanceToSqr(position) <= holdRange * holdRange;
+    }
+
+    /**
+     * 主线程记录本宿主最近一次上行或受理锁定请求的时刻。
+     *
+     * @return 首次请求或距上次请求至少两个游戏刻时为真
+     */
+    private boolean beginRequest() {
+        long now = host.getLevel().getGameTime();
+        if (lastRequestTick != Long.MIN_VALUE && now - lastRequestTick < REQUEST_INTERVAL_TICKS) return false;
+        lastRequestTick = now;
+        return true;
+    }
+
+    /**
+     * 客户端主线程发送带宿主地址的锁定请求。服务端独立复核目标。
+     *
+     * @param candidate 本轮通过锁定门的目标，空值不发送
+     * @return 请求成功发出时为真
+     */
+    public boolean requestTargetLock(@Nullable Target candidate) {
+        if (!host.getLevel().isClientSide() || candidate == null || !candidate.isLockable()
+                || !hasCurrentContacts() || !contains(lockView, candidate)) return false;
+        SubPart part = host.getSubPart();
+        int index = part.subsystemIndex((AbstractSubsystem) host);
+        if (index < 0 || !beginRequest()) return false;
+        PacketDistributor.sendToServer(new TargetLockPayload(part.getId(), index, TargetIdentity.of(candidate)));
+        return true;
+    }
+
+    /**
+     * 客户端主线程请求清除本宿主的锁。纯观察设备也能释放其他设备取得的锁。
+     */
+    public void requestClear() {
+        if (!host.getLevel().isClientSide() || !host.canHoldTargetLock()) return;
+        SubPart part = host.getSubPart();
+        int index = part.subsystemIndex((AbstractSubsystem) host);
+        if (index >= 0) PacketDistributor.sendToServer(new TargetLockClearPayload(part.getId(), index));
+    }
+
+    /**
+     * 主线程按观察意图生成一轮本地观测。客户端仅调度本地生效宿主，整轮求值完成后才发布来源。
+     *
+     * @param position 渲染相机世界坐标，单位为格，空值表示按观察源排序
+     * @param direction 从相机指向准星的世界方向，空值或零向量表示按观察源排序
+     */
+    public void updateContacts(@Nullable Vec3 position, @Nullable Vec3 direction) {
+        ViewpointTargeting targeting = host.canHoldTargetLock() ? host.currentTargeting() : null;
+        if (targeting == null) {
+            invalidateContacts();
+            return;
+        }
+        if (contacts == null) {
+            contacts = new ArrayList<>();
+            lockCandidates = new ArrayList<>();
+            identified = new ArrayList<>();
+            contactView = Collections.unmodifiableList(contacts);
+            lockView = Collections.unmodifiableList(lockCandidates);
+        }
+        observedTargeting = null;
+        observedSource = host.currentEntityViewpoint();
+        sensor.collect(position, direction, contacts, lockCandidates, identified);
+        preview = null;
+        if (targeting.canLock() && !contacts.isEmpty()) {
+            int index = identity != null && identity.equals(TargetIdentity.of(contacts.getFirst())) ? 1 : 0;
+            if (index < contacts.size()) preview = contacts.get(index);
+        }
+        observedTargeting = targeting;
+    }
+
+    /**
+     * 客户端主线程在切换玩家、世界或宿主时丢弃本地观测。锁定身份由同步字段独立维护。
+     */
+    public void invalidateContacts() {
+        observedTargeting = null;
+        observedSource = null;
+        preview = null;
+        if (contacts != null) {
+            contacts.clear();
+            lockCandidates.clear();
+            identified.clear();
+        }
+    }
+
+    /**
+     * 主线程在绘制一组标记或消费按键前核对观测来源，不为每个标记重复查询设备。
+     *
+     * @return 已完成观测且宿主、来源和能力有效时为真，合法的空发现表也算一轮观测
+     */
+    public boolean hasCurrentContacts() {
+        return observedTargeting != null && host.canHoldTargetLock()
+                && observedTargeting.equals(host.currentTargeting())
+                && observedSource == host.currentEntityViewpoint();
+    }
+
+    /**
+     * 主线程读取本轮按准星方向排序的发现结果。
+     *
+     * @return 只读列表，有效期到下一轮观测或主动失效
+     */
+    public List<Target> getContacts() {
+        return contactView;
+    }
+
+    /**
+     * 主线程读取本轮发现结果中可锁定的子集。
+     *
+     * @return 保持发现顺序的只读列表，有效期到下一轮观测或主动失效
+     */
+    public List<Target> getLockCandidates() {
+        return lockView;
+    }
+
+    /**
+     * 主线程检查本轮识别状态，即使持锁也需要通过识别门才能显示名称。
+     *
+     * @param candidate 需要显示名称的目标
+     * @return 本轮识别出该身份时为真
+     */
+    public boolean isIdentified(@Nullable Target candidate) {
+        return observedTargeting != null && candidate != null && contains(identified, candidate);
+    }
+
+    /**
+     * 主线程给标记与短按提供同一预览。发现表首项已锁时展示第二项，超距项也参与预览。
+     *
+     * @return 下一候选，当前设备无法锁定或没有其他候选时为空
+     */
+    @Nullable
+    public Target getNextCandidate() {
+        return preview;
+    }
+
+    /**
+     * 主线程判断预览是否需要超距标记。
+     *
+     * @param candidate 本轮发现表中的预览项，空值表示无预览
+     * @return 设备具备锁定能力但预览项未通过锁定距离门时为真
+     */
+    public boolean isOutOfLockRange(@Nullable Target candidate) {
+        return candidate != null && observedTargeting != null && observedTargeting.canLock()
+                && !contains(lockView, candidate);
+    }
+
+    /**
+     * 主线程按稳定身份匹配本地目标，即使目标包装实例不同也能匹配。
+     *
+     * @param results 本轮观测中的某类结果
+     * @param candidate 待匹配的目标
+     * @return 列表中存在该目标时为真
+     */
+    private static boolean contains(List<Target> results, Target candidate) {
+        if (results.contains(candidate)) return true;
+        TargetIdentity wanted = TargetIdentity.of(candidate);
+        for (Target result : results) {
+            if (wanted.equals(TargetIdentity.of(result))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 主线程即时求值，供宿主对外的查询入口使用，不影响按键和 HUD 共用的观测表。
+     *
+     * @param position 排序相机世界坐标，单位为格，可为空
+     * @param direction 排序方向，可为空
+     * @param search 发现结果，写入前清空
+     * @param lock 可锁子集，写入前清空
+     * @param recognizable 可识别子集，写入前清空
+     */
+    void collect(@Nullable Vec3 position, @Nullable Vec3 direction, List<Target> search,
+                 List<Target> lock, List<Target> recognizable) {
+        sensor.collect(position, direction, search, lock, recognizable);
+    }
+}

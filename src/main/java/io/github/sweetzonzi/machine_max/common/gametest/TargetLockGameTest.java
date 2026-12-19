@@ -21,9 +21,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * {@link Target} 的锁定判据：哪些碰撞箱可以成为锁定目标、摧毁之后何时退出候选。
  *
- * <p>这里不涉及客户端：锁定状态与标注都在客户端，由 runClient 验收。本文件固定的是
- * {@link HitBox#isLockable()} 这一条契约——没有声明 {@code lockable} 的碰撞箱不可锁、声明了的
- * 在子系统被摧毁后退出候选，而载具本身仍可锁。</p>
+ * <p>本组只检查 {@link HitBox#isLockable()}。没有声明 {@code lockable} 的碰撞箱不可锁，
+ * 声明了的在子系统被摧毁后退出候选，载具本身可独立锁定。服务端的获取和保持见
+ * {@link TargetAcquisitionGameTest} 与 {@link TargetLockHostGameTest}。</p>
  *
  * <p>探针命中框在本文件内就地构造，不依赖内容包里有可锁定的碰撞箱。</p>
  */

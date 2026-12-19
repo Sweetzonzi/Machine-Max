@@ -10,6 +10,7 @@ import com.jme3.bullet.collision.PhysicsSweepTestResult;
 import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
 import com.jme3.math.Transform;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ITargetLockHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
@@ -80,6 +81,10 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
 
     @Unique
     private AbstractControllableSubsystem machine_Max$controllingSubSystem;
+    @Unique
+    private ITargetLockHost machine_Max$intrinsicLockHost;
+    @Unique
+    private int machine_Max$lockHostRevision;
     @Unique
     private CapsuleCollisionShape machine_Max$collideTestShape = null;
     @Unique
@@ -263,7 +268,7 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
         boolean groundedByPhysicsBody = machine_Max$groundedByPhysicsBody && machine_Max$physicsGroundNormal != null;
         machine_Max$groundedByPhysicsBody = false;
         machine_Max$physicsGroundNormal = null;
-        // 不再按控制权过滤：本次扫掠已决定是否解算，远端非生物也需要使用其接地结果。
+        // 本次扫掠已决定是否解算，远端非生物也使用其接地结果。
         if (onGround || !groundedByPhysicsBody) {
             return;
         }
@@ -302,9 +307,61 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
         return machine_Max$controllingSubSystem;
     }
 
+    /**
+     * 主线程更新外部控制关系。本地玩家换座或离座时同步结束上一宿主的观测。
+     *
+     * @param subSystem 接管实体的控制子系统，解除控制时为 {@code null}
+     */
     @Override
-    public void machine_Max$setControllingSubsystem(AbstractControllableSubsystem subSystem) {
+    public void machine_Max$setControllingSubsystem(@Nullable AbstractControllableSubsystem subSystem) {
+        ITargetLockHost previous = machine_Max$getActiveLockHost();
         this.machine_Max$controllingSubSystem = subSystem;
+        if ((Object) this instanceof Player player && player.isLocalPlayer()) {
+            machine_Max$finishLockHostChange(previous);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void machine_Max$bindIntrinsicLockHost(ITargetLockHost host) {
+        if (!((Object) this instanceof Player player) || !player.isLocalPlayer() || host.getLevel() != level()) return;
+        ITargetLockHost previous = machine_Max$getActiveLockHost();
+        machine_Max$intrinsicLockHost = host;
+        machine_Max$finishLockHostChange(previous);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void machine_Max$unbindIntrinsicLockHost(ITargetLockHost expected) {
+        if (machine_Max$intrinsicLockHost != expected) return;
+        ITargetLockHost previous = machine_Max$getActiveLockHost();
+        machine_Max$intrinsicLockHost = null;
+        machine_Max$finishLockHostChange(previous);
+    }
+
+    /** {@inheritDoc} */
+    @Nullable
+    @Override
+    public ITargetLockHost machine_Max$getIntrinsicLockHost() {
+        return machine_Max$intrinsicLockHost;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public int machine_Max$getLockHostRevision() {
+        return machine_Max$lockHostRevision;
+    }
+
+    /**
+     * 客户端主线程只在生效宿主变化时使手势和观测失效，不写入服务端同步的锁定身份。
+     *
+     * @param previous 本次写入前生效的宿主，步行且无自身宿主时为 {@code null}
+     */
+    @Unique
+    private void machine_Max$finishLockHostChange(@Nullable ITargetLockHost previous) {
+        if (machine_Max$getActiveLockHost() == previous) return;
+        machine_Max$lockHostRevision++;
+        if (previous != null) previous.targetLock().invalidateContacts();
     }
 
 }

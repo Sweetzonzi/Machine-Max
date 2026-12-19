@@ -9,9 +9,15 @@ import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlMode;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CameraSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
@@ -28,6 +34,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
+import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -45,12 +52,13 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 座位虚拟观察者、当前获取源与锁定生命周期在真实服务端关卡中的行为。
  *
- * <p>夹具只登记载具结构与子系统，不把本体带入物理求解；目标用带真实包围盒的盔甲架，
+ * <p>夹具只登记载具结构与子系统，不把本体带入物理求解。目标用带真实包围盒的牛，
  * 方向、距离、尺寸与参考面积门均由同一套生产求值器计算。</p>
  */
 @GameTestHolder(MachineMax.MOD_ID)
@@ -58,6 +66,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class TargetAcquisitionGameTest {
     private static final String BATCH = "mmTargetAcquisition";
     private static final String TEMPLATE = "part_foundation";
+    private static final String FIRE_CHANNEL = "probe_main_weapon";
     private static final AtomicInteger NEXT_ID = new AtomicInteger();
 
     private TargetAcquisitionGameTest() {
@@ -100,6 +109,7 @@ public final class TargetAcquisitionGameTest {
 
     private static final class ProbeCamera extends CameraSubsystem {
         private AimPose pose;
+        private int firingCommands;
 
         private ProbeCamera(SubPart owner, String name, CameraSubsystemAttr attr, AimPose pose) {
             super(owner, name, attr);
@@ -117,6 +127,20 @@ public final class TargetAcquisitionGameTest {
         @Override
         public AimPose samplePose(float partialTick) {
             return pose;
+        }
+
+        /**
+         * 主线程逐次记录带扳机的输入，检出离座期间先发火再清空的短暂误触发。
+         *
+         * @param channelName 到达探针的信号频道
+         * @param sender 本次写入信号的发送者
+         * @return 视点自身对信号的处理结果
+         */
+        @Override
+        public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
+            if (FIRE_CHANNEL.equals(channelName) && getSignalValueFrom(channelName, sender)
+                    instanceof AimInputSignal aim && aim.firing) firingCommands++;
+            return super.onSignalUpdated(channelName, sender);
         }
     }
 
@@ -146,6 +170,17 @@ public final class TargetAcquisitionGameTest {
         private void attach(GameTestHelper helper) {
             operator = helper.makeMockPlayer(GameType.SURVIVAL);
             seat.attachForSwitch(operator);
+        }
+
+        /**
+         * 主线程让测试座椅通过主武器输出给相机探针写入完整瞄准信号。
+         * 座椅独立于内容包的装配流程，显式按安装名解析接收者。
+         */
+        private void routeFireToProbe() {
+            var base = new ControlGroup("base", ControlMode.INHERIT, Map.of(), Map.of(), Map.of(),
+                    Map.of(FIRE_CHANNEL, List.of(camera.getName())), Map.of(), List.of());
+            seat.setControlGroupSet(new ControlGroupSet(base, List.of(), List.of(), -1));
+            seat.setTargetFromNames();
         }
 
         private void useVirtualSource() {
@@ -265,6 +300,104 @@ public final class TargetAcquisitionGameTest {
                 + (identify == null ? "" : ",\"identify_range\":" + identify)
                 + (lock == null ? "" : ",\"lock_range\":" + lock)
                 + ",\"night_vision\":" + nightVision + "}";
+    }
+
+    /**
+     * 主线程验证无新输入时的世界点刷新、松开扳机与主动解锁后的手动瞄准。
+     *
+     * @param helper 当前测试关卡及断言入口
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void lockedAimTracksWithoutInputAndClearRestoresManualAim(GameTestHelper helper) {
+        Fixture fixture = fixture(helper, targeting(1.0, 40.0, 35.0, 25.0, 1.0), null);
+        try {
+            fixture.attach(helper);
+            fixture.routeFireToProbe();
+            Vec3 anchor = fixture.anchor();
+            Vec3 manual = anchor.add(0, 0, 4);
+            Target target = fixture.spawnTarget(helper, anchor.add(6, 0, 0));
+            helper.assertTrue(fixture.seat.setAimInputSignal(
+                    new AimInputSignal(manual, Vec2.ZERO, AimTargetState.Mode.WORLD), -1, "seat"),
+                    "手动瞄准应先建立合法的虚拟来源");
+            fixture.seat.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 0);
+            fixture.seat.lockTarget(target);
+            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
+                            instanceof AimInputSignal aim && aim.targetMode && aim.firing
+                            && aim.aimPoint.equals(target.point(1)),
+                    "取得锁定应立即把主武器指向目标并保留扳机状态");
+
+            Fixture.placeCenter(spawned(fixture, 0), target, anchor.add(6, 0, 2));
+            fixture.seat.onTick();
+            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
+                            instanceof AimInputSignal aim && aim.targetMode && aim.firing
+                            && aim.aimPoint.equals(target.point(1)),
+                    "没有新视点输入的下一刻也要发布目标移动后的世界点");
+            fixture.seat.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 1);
+            Fixture.placeCenter(spawned(fixture, 0), target, anchor.add(6, 0, 3));
+            fixture.seat.onTick();
+            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
+                            instanceof AimInputSignal aim && aim.targetMode && !aim.firing
+                            && aim.aimPoint.equals(target.point(1)),
+                    "松开扳机后仅跟踪目标，不得重发开火");
+            fixture.seat.clearTargetLock();
+            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
+                            instanceof AimInputSignal aim && !aim.targetMode && !aim.firing && aim.aimPoint.equals(manual),
+                    "主动清锁应立即回到操作者给定的世界点");
+        } finally {
+            fixture.cleanup();
+        }
+        helper.succeed();
+    }
+
+    /**
+     * 服务端主线程从另一观察源获取同一身份，验证冻结距离、同步增量和换座时的扳机清理。
+     *
+     * @param helper 当前测试关卡及断言入口
+     */
+    @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
+    public static void reacquireSameIdentityUpdatesOwnerAndDetachRevokesFire(GameTestHelper helper) {
+        Fixture fixture = fixture(helper, targeting(1.0, 40.0, 35.0, 25.0, 1.0),
+                targeting(1.0, 40.0, 35.0, 20.0, 1.0));
+        try {
+            fixture.attach(helper);
+            fixture.routeFireToProbe();
+            Vec3 anchor = fixture.anchor();
+            fixture.camera.look(anchor, new Vec3(1, 0, 0));
+            Target target = fixture.spawnTarget(helper, anchor.add(6, 0, 0));
+            fixture.useEntitySource();
+            fixture.seat.lockTarget(target);
+            helper.assertTrue(fixture.seat.getTargetLockOwner() == fixture.camera,
+                    "首次获取由实体设备持有");
+            fixture.useVirtualSource();
+            fixture.seat.packDirtyValues();
+            helper.startSequence().thenIdle(2).thenExecute(() -> {
+                try {
+                    fixture.seat.lockTarget(target);
+                    double sigma = TargetAcquisition.visualSigma(
+                            target.visualExtent(anchor.subtract(target.point(1))), 1.0);
+                    helper.assertTrue(fixture.seat.getTargetLock() == target
+                                    && fixture.seat.getTargetLockOwner() == null
+                                    && Math.abs(fixture.seat.getTargetLockHoldRange() - 25.0 * sigma) < 1.0e-9,
+                            "同一目标由虚拟来源重新获取时，所有者和冻结半径必须同时更新");
+                    helper.assertTrue(fixture.seat.packDirtyValues().isEmpty(),
+                            "来源与冻结半径仅在服务端变化，目标身份相同不应产生同步增量");
+
+                    fixture.seat.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 0);
+                    int firing = fixture.camera.firingCommands;
+                    helper.assertTrue(firing > 0, "离座测试需要正在开火的来源");
+                    fixture.seat.detachForSwitch(fixture.operator);
+                    helper.assertTrue(fixture.seat.getTargetLock() == null
+                                    && fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat) == EmptySignal.INSTANCE
+                                    && fixture.camera.firingCommands == firing,
+                            "换座应直接撤销输出，不能因清锁短暂重发上一位乘员按住的扳机");
+                } finally {
+                    fixture.cleanup();
+                }
+            }).thenSucceed();
+        } catch (RuntimeException | Error failure) {
+            fixture.cleanup();
+            throw failure;
+        }
     }
 
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)

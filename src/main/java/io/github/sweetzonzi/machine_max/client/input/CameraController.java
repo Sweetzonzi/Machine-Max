@@ -56,6 +56,8 @@ public final class CameraController {
     /** 以下逻辑状态均由客户端主线程持有；离座或换世界时由 clearWorld 释放。 */
     @Getter
     private static SeatSubsystem controllingSeat;
+    /** 识别两刻之间离开又回到同一座椅的交接，避免沿用镜头跟踪与手动偏移。 */
+    private static int controllingRevision;
     @Getter
     private static AbstractViewpointSubsystem activeCamera;
     /** 当前炮镜输入目标及其主 WC；切入时由机构实际角初始化，离座时释放。 */
@@ -74,7 +76,7 @@ public final class CameraController {
     private static AimPose renderPose;
     /** 本帧从相机焦点解析出的武器目标，与回正中的显示朝向分别缓存。 */
     private static Vec3 renderedSeatAimPoint;
-    /** 发往 WC、供 HUD 投影的有限世界目标点。 */
+    /** 当前视点的原始手动目标。锁定点只在消费时采样，清锁后立即能按该点瞄准。 */
     private static Vec3 expectedPoint;
     private static boolean wasFreeLook;
     private static boolean seatFollowing;
@@ -121,10 +123,16 @@ public final class CameraController {
         return (float) HudCameraEvents.worldFov();
     }
 
-    /** 主线程／HUD 读取当前期望目标；尚未进入有效控制来源时为 null。 */
+    /**
+     * 客户端主线程为 HUD 采样武器期望目标，独立于自由观察的准星。
+     *
+     * @return 叠加手动偏移的锁定点或原始瞄准点，单位为格，视点尚未就绪时为空
+     */
     @Nullable
     public static Vec3 getExpectedAimPointWorld() {
-        return expectedPoint;
+        if (expectedPoint == null) return null;
+        Target target = activeTargetLock();
+        return target == null ? expectedPoint : sampledTargetAimPoint(target, 1);
     }
 
     /**
@@ -202,6 +210,8 @@ public final class CameraController {
     /**
      * 客户端主线程每 tick 更新活动来源、逻辑观察和完整瞄准目标。<br>
      * 设备自己的转轴在子系统 tick 推进；此处负责读取结果并上报，渲染不进入该更新链。
+     *
+     * @param event 客户端逻辑刻结束事件
      */
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
@@ -211,14 +221,15 @@ public final class CameraController {
             return;
         }
         SeatSubsystem seat = localSeat();
-        // 同一装配体内换座继承武器目标；离座或换载具建立独立的观察状态。
-        // 必须先保存继承值再清理旧来源，清理会释放全部控制组输出。
-        if (seat != controllingSeat) {
-            Vec3 inherited = controllingSeat != null && seat != null
+        int revision = ((IEntityMixin) CLIENT.player).machine_Max$getLockHostRevision();
+        // 同一装配体内换座只继承手动视点，锁定目标及偏移属于各自的宿主。
+        if (seat != controllingSeat || seat != null && controllingRevision != revision) {
+            Vec3 inherited = controllingSeat != null && seat != null && targetAimIdentity == null
                     && controllingSeat.getSubPart().getPart().assembly == seat.getSubPart().getPart().assembly
                     ? currentAimTargetPoint() : null;
             clearWorld();
             controllingSeat = seat;
+            controllingRevision = revision;
             if (seat == null) {
                 return;
             }
@@ -257,11 +268,6 @@ public final class CameraController {
             publishDevice();
         } else {
             updateFixed();
-        }
-        // 锁定目标决定武器瞄准点；跟踪开关只影响镜头，不改变 expectedPoint 的目标来源。
-        Target lockedTarget = activeTargetLock();
-        if (lockedTarget != null) {
-            expectedPoint = sampledTargetAimPoint(lockedTarget, 1);
         }
         send();
         publishNativeSeatFacing();
@@ -390,12 +396,16 @@ public final class CameraController {
         return ViewMath.follow(mount.rotation(), targetAngles, anchor, distance).focusPoint();
     }
 
-    /** 取当前可用的锁定目标；无座位、未锁定或目标已不可锁时为 {@code null}。 */
+    /**
+     * 客户端主线程只跟踪当前玩家正在操作的座椅，不读取自身宿主或上一座椅的目标。
+     *
+     * @return 本地座椅的有效锁定目标，无锁或正在交接时为空
+     */
     @Nullable
     private static Target activeTargetLock() {
-        if (controllingSeat == null) return null;
-        Target target = controllingSeat.getTargetLock();
-        return target != null && target.isLockable() ? target : null;
+        if (controllingSeat == null || controllingSeat != TargetDesignatorHandler.getActiveLockHost()
+                || controllingRevision != ((IEntityMixin) CLIENT.player).machine_Max$getLockHostRevision()) return null;
+        return controllingSeat.targetLock().target();
     }
 
     /** 按给定刻内插值比例合成锁定目标与座椅锚点对应的世界瞄准点。 */
@@ -461,7 +471,9 @@ public final class CameraController {
                 : AimTargetState.Mode.WORLD;
     }
 
-    /** 客户端主线程每 tick 上报完整目标；鼠标增量只在本地累计。 */
+    /**
+     * 客户端主线程每刻上报视点的原始世界点和累计角。两端座椅按同步身份独立叠加锁定目标。
+     */
     private static void send() {
         boolean targetMode = refreshLockedTarget();
         if (expectedPoint == null || (activeCamera == null && RawInputHandler.freeCam)
@@ -475,14 +487,11 @@ public final class CameraController {
         int viewPart = activeCamera == null ? -1 : activeCamera.getSubPart().getId();
         int viewIndex = activeCamera == null ? -1 : activeCamera.getSubPart().subsystemIndex(activeCamera);
         String viewName = activeCamera == null ? "seat" : activeCamera.getName();
-        // 本地信号与上行载荷使用同一完整值，服务端再校验座椅、设备和活动控制组。
-        // 重复发送只覆盖状态，不会让每个物理子步再次累计鼠标增量。
-        // 指示器锁定期间，这个点换成锁定目标的真值点：武器侧不区分点来自准星还是锁定。
-        Vec3 aimPoint = TargetDesignatorHandler.resolveAimPoint(expectedPoint);
-        controllingSeat.setAimInputSignal(new AimInputSignal(aimPoint, relativeAim, mode()), viewPart, viewName);
+        // 手动观察 B、锁定 A 时，座椅保存 B 并向武器发布 A。解锁无需等待下一帧输入。
+        controllingSeat.setAimInputSignal(new AimInputSignal(expectedPoint, relativeAim, mode()), viewPart, viewName);
         PacketDistributor.sendToServer(new ViewInputPayload(controllingSeat.getSubPart().getId(),
                 controllingSeat.getSubPart().subsystemIndex(controllingSeat),
-                viewPart, viewIndex, controllingSeat.getControlGroupSet().getActiveIndex(), aimPoint, relativeAim));
+                viewPart, viewIndex, controllingSeat.getControlGroupSet().getActiveIndex(), expectedPoint, relativeAim));
     }
 
     /**
@@ -527,10 +536,9 @@ public final class CameraController {
             fixedController = controller;
         }
         if (refreshLockedTarget()) {
-            Target target = activeTargetLock();
-            // 目标模式绕过固定炮镜自己的相对轴状态，解锁后以锁定期间的期望目标重新初始化。
+            // 目标模式绕过炮镜的相对轴状态，解锁时从实际光轴接续手动瞄准。
             aimTarget = null;
-            expectedPoint = sampledTargetAimPoint(target, 1);
+            expectedPoint = point(actual);
             logicalView = new ViewMath.Snapshot(actual, expectedPoint);
             aimDirection = actual.forward();
             return;
@@ -1046,7 +1054,7 @@ public final class CameraController {
             renderPose = null;
             renderedSeatAimPoint = null;
         }
-        // 原版与设备视点沿用原有抖动方式。
+        // 原版与设备视点在当前俯仰、偏航、滚转上分别叠加缩放后的抖动。
         event.setPitch(event.getPitch() + (float) shake.x * scale);
         event.setYaw(event.getYaw() + (float) shake.y * scale);
         event.setRoll(event.getRoll() + (float) shake.z * scale);

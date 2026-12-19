@@ -1,86 +1,126 @@
 package io.github.sweetzonzi.machine_max.client.input;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ITargetLockHost;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
-import io.github.sweetzonzi.machine_max.network.payload.TargetLockClearPayload;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.lwjgl.glfw.GLFW;
 
-/** 读取座位中的目标锁定键（鼠标或键盘绑定）：短按切换候选，按住达到阈值清除。 */
+/** 客户端主线程记录锁定键的物理边沿，按下与消费必须属于同一玩家、世界和宿主。 */
 @OnlyIn(Dist.CLIENT)
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public final class TargetLockInputHandler {
     private static final long LONG_PRESS_MILLIS = 500;
-    private static boolean wasDown;
-    private static boolean clearSent;
-    private static boolean mouseButtonDown;
+    private static LocalPlayer pressedPlayer;
+    private static ITargetLockHost pressedHost;
+    private static int pressedRevision;
     private static long pressedAt;
+    private static long releasedAt;
 
     private TargetLockInputHandler() {
     }
 
-    /** 座位中按下锁定鼠标键时消费该点击，避免同一次中键同时触发原版选取方块。 */
+    /**
+     * 客户端主线程处理鼠标绑定，仅在有宿主接管时消费点击，避免同时触发原版选取方块。
+     *
+     * @param event 原版按键映射处理前的鼠标事件
+     */
     @SubscribeEvent
     public static void onMouseButton(InputEvent.MouseButton.Pre event) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (!isSeatControlled(minecraft)) {
-            mouseButtonDown = false;
-            return;
-        }
-        var key = KeyBinding.generalTargetLockKey.getKey();
-        if (key.getType() != InputConstants.Type.MOUSE || event.getButton() != key.getValue()) return;
-        event.setCanceled(true);
-        if (event.getAction() == GLFW.GLFW_PRESS) {
-            mouseButtonDown = true;
-        } else if (event.getAction() == GLFW.GLFW_RELEASE) {
-            mouseButtonDown = false;
+        if (KeyBinding.generalTargetLockKey.matchesMouse(event.getButton()) && recordEdge(event.getAction())) {
+            event.setCanceled(true);
         }
     }
 
-    /** 主线程按住超过阈值即清除，较短的按压在松开时发送锁定或切锁请求。 */
+    /**
+     * 客户端主线程接收键盘绑定。只以物理按下建立手势，换宿主或关闭界面时忽略系统自动重复。
+     *
+     * @param event 包含按键符号、扫描码与边沿类型的键盘事件
+     */
+    @SubscribeEvent
+    public static void onKey(InputEvent.Key event) {
+        if (KeyBinding.generalTargetLockKey.matches(event.getKey(), event.getScanCode())) {
+            recordEdge(event.getAction());
+        }
+    }
+
+    /**
+     * 客户端主线程按事件时间记录手势，使两次 tick 之间完成的短按也能触发一次请求。
+     *
+     * @param action GLFW 按键动作
+     * @return 宿主接管本次点击时为真
+     */
+    private static boolean recordEdge(int action) {
+        Minecraft mc = Minecraft.getInstance();
+        if (action == GLFW.GLFW_RELEASE) {
+            if (pressedHost == null) return false;
+            releasedAt = Util.getMillis();
+            return mc.screen == null;
+        }
+        if (action != GLFW.GLFW_PRESS || mc.screen != null
+                || !KeyBinding.generalTargetLockKey.isConflictContextAndModifierActive()) return false;
+        ITargetLockHost host = TargetDesignatorHandler.getActiveLockHost();
+        if (host == null) return false;
+        pressedHost = host;
+        pressedPlayer = mc.player;
+        pressedRevision = ((IEntityMixin) pressedPlayer).machine_Max$getLockHostRevision();
+        pressedAt = Util.getMillis();
+        releasedAt = Long.MIN_VALUE;
+        return true;
+    }
+
+    /**
+     * 客户端主线程在界面打开时立即作废手势，即使打开和关闭落在相邻两刻之间也不恢复。
+     *
+     * @param event 即将打开的界面
+     */
+    @SubscribeEvent
+    public static void onScreenOpening(ScreenEvent.Opening event) {
+        reset();
+    }
+
+    /**
+     * 客户端主线程消费最近发布的预览。长按达到阈值即发一次清锁，松开时不追加切锁。
+     *
+     * @param event 客户端逻辑刻开始事件
+     */
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Pre event) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (!isSeatControlled(minecraft)) {
-            wasDown = false;
-            clearSent = false;
-            mouseButtonDown = false;
+        if (pressedHost == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen != null || !mc.isWindowActive() || mc.player != pressedPlayer
+                || pressedHost != TargetDesignatorHandler.getActiveLockHost()
+                || pressedRevision != ((IEntityMixin) pressedPlayer).machine_Max$getLockHostRevision()) {
+            reset();
             return;
         }
 
-        boolean mouseBinding = KeyBinding.generalTargetLockKey.getKey().getType() == InputConstants.Type.MOUSE;
-        boolean down = mouseBinding ? mouseButtonDown : KeyBinding.generalTargetLockKey.isDown();
-        long now = System.currentTimeMillis();
-        if (down && !wasDown) {
-            pressedAt = now;
-            clearSent = false;
-        } else if (down && !clearSent && now - pressedAt >= LONG_PRESS_MILLIS) {
-            PacketDistributor.sendToServer(TargetLockClearPayload.INSTANCE);
-            clearSent = true;
-        } else if (!down && wasDown && !clearSent) {
-            // 松开事件可能落在两次 tick 之间：达到长按阈值时仍按清除处理，不误判为短按切锁。
-            if (now - pressedAt >= LONG_PRESS_MILLIS) {
-                PacketDistributor.sendToServer(TargetLockClearPayload.INSTANCE);
-            } else {
-                TargetDesignatorHandler.requestNextLockCandidate();
-            }
+        boolean released = releasedAt != Long.MIN_VALUE;
+        if ((released ? releasedAt : Util.getMillis()) - pressedAt >= LONG_PRESS_MILLIS) {
+            pressedHost.targetLock().requestClear();
+        } else if (released) {
+            TargetDesignatorHandler.requestNextLockCandidate();
+        } else {
+            return;
         }
-        wasDown = down;
+        reset();
     }
 
-    /** 无界面打开、玩家存在且当前控制对象是座位时，才由本处理器消费锁定键。 */
-    private static boolean isSeatControlled(Minecraft minecraft) {
-        return minecraft.screen == null && minecraft.player instanceof IEntityMixin mixin
-                && mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem;
+    /**
+     * 客户端主线程释放手势引用，后续必须收到物理按下才能建立新手势。
+     */
+    private static void reset() {
+        pressedHost = null;
+        pressedPlayer = null;
     }
 }

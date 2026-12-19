@@ -4,15 +4,11 @@ import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractViewpointSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CameraSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
-import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetAcquisition;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetLighting;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetManager;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
-import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -26,28 +22,25 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * 座位当前获取源的目标候选求值器。
- *
- * <p>每个座位只读取当前确认的观察来源：实体设备按自身参考面积、量程、照明、最大可达范围与
- * 可转方向包络判定；座位虚拟观察者按自己的 360° 与固定座位锚点判定。排序使用渲染方向，
- * 但不影响资格。本类不持锁，锁定生命周期归 {@link SeatSubsystem}。</p>
+ * 宿主当前获取源的候选求值器。两端主线程共用距离、方向、光照与遮挡判定。
+ * 虚拟来源以宿主锚点为中心全向搜索。渲染方向只影响客户端排序。
  */
-final class SeatTargetLockSensor {
+final class TargetLockSensor {
     private static final double REFERENCE_HALF_FOV_RADIANS =
             Math.toRadians(AbstractViewpointSubsystemStaticAttr.REFERENCE_FOV / 2.0);
     private static final Comparator<Candidate> ORDER =
             Comparator.comparingDouble(Candidate::angleError)
                     .thenComparingDouble(Candidate::distanceSqr);
 
-    private final SeatSubsystem seat;
+    private final ITargetLockHost host;
     private final List<Candidate> candidates = new ArrayList<>();
 
-    SeatTargetLockSensor(SeatSubsystem seat) {
-        this.seat = Objects.requireNonNull(seat, "seat");
+    TargetLockSensor(ITargetLockHost host) {
+        this.host = host;
     }
 
     /**
-     * 重建本座位当前来源的候选，并按观察方向排序后写入三张输出表。
+     * 重建宿主当前来源的候选，并按观察方向排序后写入三张输出表。
      *
      * @param observationPosition 渲染相机位置，仅用于排序；可为 {@code null}
      * @param observationForward  渲染方向，仅用于排序；可为 {@code null}
@@ -63,81 +56,56 @@ final class SeatTargetLockSensor {
         searchOutput.clear();
         lockOutput.clear();
         identifiableOutput.clear();
-        collectCandidates(observationPosition, observationForward);
+        collectCandidates(observationPosition, observationForward, null);
         for (Candidate candidate : candidates) {
             searchOutput.add(candidate.target());
-            if (candidate.lockable()) lockOutput.add(candidate.target());
+            if (candidate.holdRange() > 0.0) lockOutput.add(candidate.target());
             if (candidate.identifiable()) identifiableOutput.add(candidate.target());
         }
+        candidates.clear();
     }
 
     /**
-     * 在当前来源的锁定候选中按身份查找目标；服务端受理与客户端候选表使用同一判定。
+     * 服务端主线程只复核请求的目标，获取时的保持距离和候选来自同一次采样。
      *
      * @param identity 请求锁定的目标身份
-     * @return 仍通过完整锁定获取门的同一目标；没有时为 {@code null}
+     * @return 通过锁定门的候选，目标未找到或无法获取时为空
      */
     @Nullable
-    Target findLockCandidate(TargetIdentity identity) {
-        Objects.requireNonNull(identity, "identity");
-        collectCandidates(null, null);
-        for (Candidate candidate : candidates) {
-            if (candidate.lockable() && TargetIdentity.of(candidate.target()).equals(identity)) {
-                return candidate.target();
-            }
-        }
-        return null;
+    Candidate findLockCandidate(TargetIdentity identity) {
+        collectCandidates(null, null, identity);
+        Candidate match = candidates.isEmpty() ? null : candidates.getFirst();
+        candidates.clear();
+        return match;
     }
 
     /**
-     * 按当前来源参考面积与目标此刻的投影求获取瞬间的尺寸系数。
+     * 在主线程完成一次观测。服务端请求只对匹配身份的对象做投影和射线求值。
      *
-     * <p>不含倍率与照明因子；调用方成功获取后把它冻结进保持上限。</p>
-     *
-     * @param target 已通过锁定候选判定的目标
-     * @return 位于尺寸标定区间的视觉系数；来源失效、配置缺失或几何非法时返回 {@link Double#NaN}
+     * @param observationPosition 排序相机的世界坐标，单位为格，为空时取观察源
+     * @param observationForward 排序方向，缺失或退化时用来源光轴
+     * @param requested 需要复核的身份，空值表示收集所有发现结果
      */
-    double sigmaAtAcquire(Target target) {
-        if (!seat.hasCurrentTargetSource()) return Double.NaN;
-        ViewpointTargeting targeting = seat.currentTargeting();
-        if (targeting == null || !targeting.canLock()) return Double.NaN;
-        AbstractViewpointSubsystem entity = seat.currentEntityViewpoint();
-        Vec3 origin;
-        if (entity != null) {
-            AimPose pose = entity.samplePose(1);
-            if (pose == null) return Double.NaN;
-            origin = pose.position();
-        } else {
-            origin = seat.targetLockAnchor();
-        }
-        if (origin == null) return Double.NaN;
-        Vec3 point = target.point(1);
-        double extent = target.visualExtent(origin.subtract(point));
-        return TargetAcquisition.visualSigma(extent, targeting.referenceSilhouetteArea());
-    }
-
-    private void collectCandidates(@Nullable Vec3 observationPosition, @Nullable Vec3 observationForward) {
-        candidates.clear();
-        if (!seat.hasCurrentTargetSource()) return;
-        ViewpointTargeting targeting = seat.currentTargeting();
-        if (targeting == null) return;
-        Entity observer = seat.targetSensorObserver();
+    private void collectCandidates(@Nullable Vec3 observationPosition, @Nullable Vec3 observationForward,
+                                   @Nullable TargetIdentity requested) {
+        ViewpointTargeting targeting = host.currentTargeting();
+        if (targeting == null || (requested != null && !targeting.canLock())) return;
+        Entity observer = host.targetSensorObserver();
         if (observer == null) return;
-        AbstractViewpointSubsystem entity = seat.currentEntityViewpoint();
+        AbstractViewpointSubsystem entity = host.currentEntityViewpoint();
         boolean virtual = entity == null;
         Vec3 origin;
         Vec3 axis = null;
         double halfAngleCosine = -1.0;
         if (virtual) {
-            origin = seat.targetLockAnchor();
+            origin = host.targetLockAnchor();
             if (origin == null) return;
         } else {
-            if (!seat.hasViewCandidate(entity)) return;
             AimPose pose = entity.samplePose(1);
             if (pose == null) return;
             origin = pose.position();
             axis = pose.forward();
-            if (axis == null || axis.lengthSqr() < 1.0e-12) return;
+            if (!finite(axis) || axis.lengthSqr() < 1.0e-12) return;
             axis = axis.normalize();
             halfAngleCosine = Math.cos(sensorHalfAngle(entity));
         }
@@ -146,14 +114,14 @@ final class SeatTargetLockSensor {
         if (!(maxSearchRange > 0.0) || !Double.isFinite(maxSearchRange)) return;
         double maxSearchRangeSquared = maxSearchRange * maxSearchRange;
         AABB bounds = TargetManager.boundsAround(origin, maxSearchRange);
-        VehicleCore vehicle = seat.getVehicleCore();
         Vec3 normalizedObservationForward = finite(observationPosition) && finite(observationForward)
                 && observationForward.lengthSqr() >= 1.0e-8 ? observationForward.normalize() : null;
         Vec3 sourceOrigin = origin;
         Vec3 sourceAxis = axis;
         double sourceCosHalfAngle = halfAngleCosine;
-        TargetManager.forEachTarget(seat.getLevel(), bounds, target -> {
-            if (!target.isLockable() || isOwnTarget(target, vehicle, observer)) return;
+        TargetManager.forEachTarget(host.getLevel(), bounds, target -> {
+            if (!target.isLockable() || host.isOwnTarget(target)) return;
+            if (requested != null && !requested.equals(TargetIdentity.of(target))) return;
             Vec3 point = target.point(1);
             if (!finite(point)) return;
             Vec3 offset = point.subtract(sourceOrigin);
@@ -171,16 +139,17 @@ final class SeatTargetLockSensor {
                 alignment = sourceAxis.dot(offset.scale(1.0 / distance));
                 if (alignment < sourceCosHalfAngle) return;
             }
-            BlockHitResult obstruction = seat.getLevel().clip(new ClipContext(sourceOrigin, point,
+            BlockHitResult obstruction = host.getLevel().clip(new ClipContext(sourceOrigin, point,
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, observer));
             if (obstruction.getType() != BlockHitResult.Type.MISS) return;
-            double lightFactor = TargetLighting.sample(seat.getLevel(), target, sourceOrigin,
+            double lightFactor = TargetLighting.sample(host.getLevel(), target, sourceOrigin,
                     targeting.nightVision()).lightFactor();
-            // P5 前实体按最大有效范围求值；倍率因子为 1，虚拟观察者同样固定无缩放。
+            // 按观察源最大有效范围求值，虚拟观察者使用单位倍率。
             TargetAcquisition.AcquisitionRanges ranges = TargetAcquisition.rangesForExtent(
                     targeting, extent, 1.0f, 1.0f, lightFactor);
             if (ranges.search() == null || !(distance <= ranges.search())) return;
             boolean lockable = ranges.lock() != null && distance <= ranges.lock();
+            if (requested != null && !lockable) return;
             boolean identifiable = ranges.identify() != null && distance <= ranges.identify();
             double angleError;
             double priorityDistanceSquared = distanceSquared;
@@ -198,9 +167,10 @@ final class SeatTargetLockSensor {
             } else {
                 angleError = virtual ? 0.0 : 1.0 - alignment;
             }
-            addCandidate(target, angleError, priorityDistanceSquared, lockable, identifiable);
+            double holdRange = lockable ? targeting.lockRange() * sigma : 0.0;
+            addCandidate(target, angleError, priorityDistanceSquared, holdRange, identifiable);
         });
-        candidates.sort(ORDER);
+        if (requested == null) candidates.sort(ORDER);
     }
 
     /**
@@ -222,44 +192,41 @@ final class SeatTargetLockSensor {
         return Math.clamp(total, REFERENCE_HALF_FOV_RADIANS, Math.PI);
     }
 
+    /**
+     * 主线程按目标实例去重。重合候选只保留观察方向最接近、距离最近的一项。
+     *
+     * @param target 当前接触
+     * @param angleError 排序方向与目标方向夹角的余弦距
+     * @param distanceSqr 排序距离的平方，单位为格²
+     * @param holdRange 可锁定时的保持距离，单位为格，仅发现时为零
+     * @param identifiable 此轮是否识别出名称
+     */
     private void addCandidate(Target target, double angleError, double distanceSqr,
-                              boolean lockable, boolean identifiable) {
+                              double holdRange, boolean identifiable) {
         for (int i = 0; i < candidates.size(); i++) {
             Candidate existing = candidates.get(i);
             if (existing.target() != target) continue;
             if (angleError < existing.angleError()
                     || (angleError == existing.angleError() && distanceSqr < existing.distanceSqr())) {
-                candidates.set(i, new Candidate(target, angleError, distanceSqr, lockable, identifiable));
+                candidates.set(i, new Candidate(target, angleError, distanceSqr, holdRange, identifiable));
             }
             return;
         }
-        candidates.add(new Candidate(target, angleError, distanceSqr, lockable, identifiable));
+        candidates.add(new Candidate(target, angleError, distanceSqr, holdRange, identifiable));
     }
 
-    /** 排除本载具自身、自身碰撞箱以及本车载员（含操作者），避免视点把己方单位列为目标。 */
-    private boolean isOwnTarget(Target target, @Nullable VehicleCore vehicle, Entity observer) {
-        if (target instanceof EntityTarget entityTarget) {
-            Entity entity = entityTarget.entity();
-            if (entity == observer) return true;
-            if (vehicle == null) return false;
-            Entity actor = vehicle.getActorEntity();
-            if (entity == actor || actor != null && entity.getVehicle() == actor) return true;
-            return entity instanceof IEntityMixin mixin
-                    && mixin.machine_Max$getControllingSubsystem() instanceof SeatSubsystem otherSeat
-                    && otherSeat.getVehicleCore() == vehicle;
-        }
-        if (vehicle == null) return false;
-        if (target instanceof VehicleCore targetVehicle) return targetVehicle == vehicle;
-        if (target instanceof HitBox hitBox) return hitBox.getSubPart().getPart().assembly == vehicle;
-        return false;
-    }
-
-    private static boolean finite(Vec3 vector) {
+    /**
+     * 主线程检查从世界或外部观察设备取得的坐标。
+     *
+     * @param vector 待校验的世界点或方向
+     * @return 三个分量均为有限值时为真
+     */
+    static boolean finite(@Nullable Vec3 vector) {
         return vector != null && Double.isFinite(vector.x) && Double.isFinite(vector.y) && Double.isFinite(vector.z);
     }
 
-    /** 候选的观察方向偏差、观察距离与当前能力门结果，只用于排序和输出分类。 */
-    private record Candidate(Target target, double angleError, double distanceSqr,
-                             boolean lockable, boolean identifiable) {
+    /** 单次观测的候选，携带同一采样算出的保持距离，避免提交锁定时再取一次投影。 */
+    record Candidate(Target target, double angleError, double distanceSqr,
+                     double holdRange, boolean identifiable) {
     }
 }
