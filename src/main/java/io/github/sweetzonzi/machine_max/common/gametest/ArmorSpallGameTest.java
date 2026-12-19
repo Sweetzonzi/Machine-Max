@@ -627,6 +627,7 @@ public final class ArmorSpallGameTest {
         }
 
         @Override public UUID getAssemblyId() { return id; }
+        @Override public Map<UUID, AbstractPart<?>> getPartMap() { return parts; }
         @Override public Level getLevel() { return level; }
         @Override public boolean isInLevel() { return false; }
         @Override public String getAssemblyName() { return "spall_probe"; }

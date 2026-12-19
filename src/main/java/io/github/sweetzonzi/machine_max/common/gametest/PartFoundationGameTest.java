@@ -358,6 +358,7 @@ public final class PartFoundationGameTest {
         final io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController controller;
         ProbeAssembly(Level level) { this.level = level; controller = new io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController(level); }
         @Override public UUID getAssemblyId() { return id; }
+        @Override public Map<UUID, AbstractPart<?>> getPartMap() { return parts; }
         @Override public Level getLevel() { return level; }
         @Override public boolean isInLevel() { return false; }
         @Override public String getAssemblyName() { return "probe"; }

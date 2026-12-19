@@ -8,7 +8,6 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.mojang.datafixers.util.Pair;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
-import io.github.sweetzonzi.machine_max.network.payload.SubPartSyncPayload;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.ballistics_framework.api.BFHurtTarget;
 import jme3utilities.math.MyQuaternion;
@@ -18,15 +17,12 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SyncedDataHolder;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -114,7 +110,6 @@ public abstract class DestroyableObject implements SyncedDataHolder, BFHurtTarge
             if (removesOnCountdownExpiry() && isDestroyed()) { //物体已被摧毁，倒计时结束后移除
                 tickDestroyTimer(1);
             }
-            syncToClient(); // 同步数据至客户端；晚于结算，使本次耐久变化在同一 tick 内可见
         }
         if (removesOnCountdownExpiry() && isDestroyed() && getDestroyTime() <= 0) this.destroy();
     }
@@ -200,52 +195,6 @@ public abstract class DestroyableObject implements SyncedDataHolder, BFHurtTarge
     public void destroy() {
         isRemoved = true;
         ObjectManager.removeDestroyableObject(this);
-    }
-
-    /**
-     * 把本 tick 需要同步的数据发给客户端。
-     * <p>
-     * 采用呈现缓冲的对象（{@link #usesPresentationDelay()}）<b>每 tick 都必带位姿字段</b>，缺哪个补哪个。
-     * 客户端的缓冲按「每 tick 一个样本」播放，而样本只认「包里出现过位姿键」，不认「值有没有变」
-     * （见 {@link #onSyncedDataUpdated(List)}）。于是判断必须落在<b>键</b>上：
-     * <ul>
-     *   <li>按「脏列表是否为空」判断不够——服务端 {@link #postTick()} 每 tick 都写 {@code DATA_VEL} 与
-     *       {@code DATA_ANG_VEL}，于是一个只有速度在变的 tick 会发出包、却<strong>不含位姿</strong>；</li>
-     *   <li>那种 tick 客户端不入队样本，缓冲挨饿；挨饿会把已经积累的呈现滞后永久吃掉一格
-     *       （见 {@link PoseDelayBuffer#advance()}），此后不再补回，同一辆车上各对象的呈现滞后就逐渐分叉。</li>
-     * </ul>
-     * 代价是静止时每 tick 多一个只带位姿字段的小包；不采用呈现缓冲的对象（本地模拟的投射物）仍然
-     * 只在有脏字段时发。
-     */
-    public void syncToClient() {
-        if (level.isClientSide() || !ObjectManager.canTickObject(this)) return;
-        SynchedEntityData data = this.getSyncedData();
-        List<SynchedEntityData.DataValue<?>> dirty = data.packDirty();
-        List<SynchedEntityData.DataValue<?>> payload = dirty == null ? new ArrayList<>(2) : new ArrayList<>(dirty);
-        if (usesPresentationDelay()) appendMissingPose(data, payload);
-        if (!payload.isEmpty()) {
-            PacketDistributor.sendToPlayersInDimension((ServerLevel) level, new SubPartSyncPayload(getId(), payload));
-        }
-    }
-
-    /**
-     * 把 {@code payload} 里缺的位姿键补上；两个都在就什么都不做。
-     * <p>
-     * 只补缺的那个：客户端每收到一个含位姿键的批次就入队一个样本，样本的位置与朝向都从<b>当时的同步值</b>
-     * 读取，因此补一个就够，补两个只是多几个字节。
-     */
-    private static void appendMissingPose(SynchedEntityData data, List<SynchedEntityData.DataValue<?>> payload) {
-        boolean hasPosition = false;
-        boolean hasRotation = false;
-        int positionId = DATA_POS_ID.id();
-        int rotationId = DATA_ROT_ID.id();
-        for (SynchedEntityData.DataValue<?> value : payload) {
-            int id = value.id();
-            if (id == positionId) hasPosition = true;
-            else if (id == rotationId) hasRotation = true;
-        }
-        if (!hasPosition) payload.add(SynchedEntityData.DataValue.create(DATA_POS_ID, data.get(DATA_POS_ID)));
-        if (!hasRotation) payload.add(SynchedEntityData.DataValue.create(DATA_ROT_ID, data.get(DATA_ROT_ID)));
     }
 
     protected void clientSyncPose() {

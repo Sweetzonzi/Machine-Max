@@ -8,6 +8,7 @@ import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -26,6 +27,9 @@ public interface IPartAssembly {
 
     /** 装配体唯一标识，用于碰撞过滤中判定"同装配体"、网络同步等 */
     UUID getAssemblyId();
+
+    /** 主线程按当前成员采集同步数据。调用方只读，部件的增减由宿主负责。 */
+    Map<UUID, ? extends AbstractPart<?>> getPartMap();
 
     /** 所在世界 */
     Level getLevel();

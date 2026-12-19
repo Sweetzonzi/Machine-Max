@@ -11,7 +11,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.network.payload.SubPartSyncPayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleAssemblySyncPayload;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
@@ -83,15 +83,18 @@ public final class WheelSupportGameTest {
                     helper.assertTrue(Vector3f.ZERO.equals(wheel.getLinearVelocity())
                                     && Vector3f.ZERO.equals(wheel.getAngularVelocity()),
                             "The published sleeping-wheel velocities must be zero");
-                    var support = wheel.wheelSupportSnapshot();
-                    helper.assertTrue(support != null && Boolean.TRUE.equals(support.syncData().getFirst().value()),
+                    var snapshot = VehicleAssemblySyncPayload.snapshot(vehicle);
+                    var support = snapshot.common().entries().stream()
+                            .filter(entry -> entry.id() == wheel.getId()).findFirst().orElseThrow();
+                    helper.assertTrue(wheel.isWheelSupported() && !wheel.isDestroyed() && support.values().stream()
+                                    .anyMatch(value -> Boolean.TRUE.equals(value.value())),
                             "The published sleeping-wheel state must carry support");
                     var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
                     try {
-                        SubPartSyncPayload.STREAM_CODEC.encode(buffer, support);
-                        var decoded = SubPartSyncPayload.STREAM_CODEC.decode(buffer);
-                        helper.assertTrue(decoded.equals(support),
-                                "The support value must survive the SubPart sync codec");
+                        VehicleAssemblySyncPayload.STREAM_CODEC.encode(buffer, snapshot);
+                        var decoded = VehicleAssemblySyncPayload.STREAM_CODEC.decode(buffer);
+                        helper.assertTrue(decoded.equals(snapshot) && !buffer.isReadable(),
+                                "The support value must survive the vehicle assembly sync codec");
                     } finally {
                         buffer.release();
                     }

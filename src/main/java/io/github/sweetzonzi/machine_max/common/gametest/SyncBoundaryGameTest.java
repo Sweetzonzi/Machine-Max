@@ -1,6 +1,8 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.SyncedDataSnapshot;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
@@ -12,8 +14,11 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.RegularPartData;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
 import io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleActivityPayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleAssemblySyncPayload;
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -49,6 +54,78 @@ public final class SyncBoundaryGameTest {
     private static RegularPart turret(GameTestHelper helper) {
         var type = PartDefinitions.regular(false).get(ResourceLocation.parse(TURRET));
         return PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
+    }
+
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
+    public static void assemblySyncCarriesEveryPoseAndRejectsForeignMembers(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var first = turret(helper);
+        var vehicle = new VehicleCore(level, first);
+        vehicle.addPart(turret(helper));
+        var other = new VehicleCore(level, turret(helper));
+        helper.assertTrue(ObjectManager.registerVehicle(vehicle), "测试载具应完成登记");
+        helper.assertTrue(ObjectManager.registerVehicle(other), "第二辆车应完成登记");
+        var bytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+        try {
+            var root = first.rootSubPart;
+            var expected = new HashSet<Integer>();
+            vehicle.partMap.values().forEach(part -> part.subParts.values().forEach(child -> {
+                expected.add(child.getId());
+                child.getSyncedData().packDirty();
+            }));
+            float initial = root.getDurability();
+            float hp = vehicle.getHp();
+            vehicle.setHp(hp * 0.5f);
+            root.setDurability(initial * 0.5f);
+            var snapshot = VehicleAssemblySyncPayload.snapshot(vehicle);
+            var delta = VehicleAssemblySyncPayload.collectChanges(vehicle);
+            helper.assertTrue(delta.common().assemblyId().equals(vehicle.getAssemblyId()), "装配体身份必须匹配");
+            helper.assertTrue(delta.common().entries().size() == expected.size(), "每个子件恰好一个样本");
+            for (var entry : delta.common().entries()) {
+                helper.assertTrue(expected.remove(entry.id()), "子件不能重复或来自另一辆车");
+                helper.assertTrue(entry.values().stream().anyMatch(v -> v.value() instanceof org.joml.Vector3f)
+                        && entry.values().stream().anyMatch(v -> v.value() instanceof org.joml.Quaternionf),
+                        "静止子件也必须携带位置和旋转");
+                if (entry.id() == root.getId()) {
+                    helper.assertTrue(entry.values().stream().anyMatch(v -> v.id() == DestroyableObject.DATA_DURABILITY_ID.id()
+                            && v.value().equals(initial * 0.5f)), "全量采样不得消费后续增量");
+                }
+            }
+            helper.assertTrue(expected.isEmpty(), "不得漏发子件");
+            for (var payload : List.of(snapshot, delta)) {
+                VehicleAssemblySyncPayload.STREAM_CODEC.encode(bytes, payload);
+                var decoded = VehicleAssemblySyncPayload.STREAM_CODEC.decode(bytes);
+                helper.assertTrue(payload.equals(decoded) && !bytes.isReadable(), "整车同步应完整往返");
+            }
+            helper.assertTrue(hp > 0f && !delta.status().isEmpty(), "车况变化应随子件一同发送");
+            vehicle.setHp(hp);
+            root.setDurability(initial);
+            var mixed = new ArrayList<>(delta.common().entries());
+            mixed.add(AssemblySync.snapshot(other).entries().getFirst());
+            var invalid = new AssemblySync(vehicle.uuid, mixed);
+            helper.assertTrue(!invalid.applyTo(vehicle, vehicle.getSyncedData(), delta.status())
+                    && root.getDurability() == initial && vehicle.getHp() == hp, "跨装配体批次不得写入车况或子件");
+            var foreignType = new SynchedEntityData.DataValue<>(DestroyableObject.DATA_DURABILITY_ID.id(),
+                    net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN, true);
+            var wrongType = new AssemblySync(vehicle.uuid, List.of(new AssemblySync.Entry(root.getId(), List.of(foreignType))));
+            helper.assertTrue(!wrongType.applyTo(vehicle, vehicle.getSyncedData(), delta.status())
+                    && vehicle.getHp() == hp, "子件字段类型不符时不得写入车况");
+            helper.assertTrue(delta.common().applyTo(vehicle, vehicle.getSyncedData(), delta.status())
+                    && root.getDurability() == initial * 0.5f && vehicle.getHp() == hp * 0.5f, "正确批次应写回车况和子件");
+            var member = delta.common().entries().getFirst();
+            AssemblySync.STREAM_CODEC.encode(bytes, new AssemblySync(vehicle.uuid, List.of(member, member)));
+            try {
+                AssemblySync.STREAM_CODEC.decode(bytes);
+                helper.fail("重复子件 ID 必须拒绝");
+            } catch (DecoderException expectedFailure) {
+                // 一次同步不能向同一呈现缓冲写入两个样本。
+            }
+            helper.succeed();
+        } finally {
+            bytes.release();
+            ObjectManager.removeVehicle(vehicle, false);
+            ObjectManager.removeVehicle(other, false);
+        }
     }
 
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)

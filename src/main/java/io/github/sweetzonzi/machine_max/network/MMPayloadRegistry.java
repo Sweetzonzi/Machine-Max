@@ -113,7 +113,8 @@ public class MMPayloadRegistry {
         //         `1/d²` 的奇点截断随殉爆规模放大，近场过曝范围因此与火球同尺度。
         // 30.0.0 座位新增锁定目标身份同步字段（optional_target_identity），该访问器定义在乘员 id 之后，
         //        后面的装填候选访问器编号依次后移，两端必须同版本才能解码同一份子系统同步数据。
-        final PayloadRegistrar sync = event.registrar("sync:30.0.0");
+        // 31.0.0 车辆状态和所属子件按装配体合并下发。
+        final PayloadRegistrar sync = event.registrar("sync:31.0.0");
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditPayload::handle));
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
@@ -298,20 +299,15 @@ public class MMPayloadRegistry {
                 ClientRequestVehicleDataPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(ClientRequestVehicleDataPayload::handle)
         );
-        sync.playToClient(//同步载具耐久状态
-                VehicleStatusSyncPayload.TYPE,
-                VehicleStatusSyncPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(VehicleStatusSyncPayload::handle)
+        sync.playToClient(//载具状态与子件位姿
+                VehicleAssemblySyncPayload.TYPE,
+                VehicleAssemblySyncPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(VehicleAssemblySyncPayload::handle)
         );
         sync.playToClient(//同步履带列表 / 耐久 / 断带状态
                 TrackLinkSyncPayload.TYPE,
                 TrackLinkSyncPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(TrackLinkSyncPayload::handle)
-        );
-        sync.playToClient(//运动体的同步数据
-                SubPartSyncPayload.TYPE,
-                SubPartSyncPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(SubPartSyncPayload::handler)
         );
         sync.playToClient(//运动体子系统的同步数据
                 SubsystemSyncPayload.TYPE,

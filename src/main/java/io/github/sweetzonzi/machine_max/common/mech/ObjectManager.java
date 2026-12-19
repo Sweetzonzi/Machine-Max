@@ -22,14 +22,13 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.ClientRequestVehicleDataPayload;
 import io.github.sweetzonzi.machine_max.network.payload.ConnectorSyncPayload;
-import io.github.sweetzonzi.machine_max.network.payload.SubPartSyncPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartAssemblyProgressSyncPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartStalenessSyncPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.TrackLinkSyncPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleActivityPayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleAssemblySyncPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleCreatePayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleRemovePayload;
-import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleStatusSyncPayload;
 import io.github.sweetzonzi.machine_max.util.ChunkHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -468,13 +467,12 @@ public class ObjectManager {
      */
     private static void sendClientActivation(VehicleCore vehicle, Consumer<CustomPacketPayload> send) {
         List<CustomPacketPayload> packets = new ArrayList<>();
-        packets.add(new VehicleStatusSyncPayload(vehicle.uuid, SyncedDataSnapshot.allValues(vehicle.getSyncedData())));
+        packets.add(VehicleAssemblySyncPayload.snapshot(vehicle));
         for (var part : vehicle.partMap.values()) {
             int id = part.rootSubPart.getId();
             packets.add(new PartStalenessSyncPayload(id, part.getStaleness()));
             packets.add(new PartAssemblyProgressSyncPayload(id, part.getAssemblingProgress(), part.getMaterialProgress(), part.isAssembling()));
             for (var subPart : part.subParts.values()) {
-                packets.add(new SubPartSyncPayload(subPart.getId(), SyncedDataSnapshot.allValues(subPart.getSyncedData())));
                 for (var connector : subPart.orderedConnectors()) {
                     packets.add(new ConnectorSyncPayload(subPart.getId(), subPart.connectorIndex(connector),
                             SyncedDataSnapshot.allValues(connector.getSynchedData())));
@@ -764,6 +762,16 @@ public class ObjectManager {
             if (pm != null && pm.containsProjectile(obj.getId())) return;
             if (canTickObject(obj)) obj.postTick();
         });
+        // 整车的伤害与结构变化均已结算。外部装配体在自己的宿主采样点收集子件。
+        if (mcLevel instanceof ServerLevel serverLevel) {
+            for (var vehicle : runningVehicles(mcLevel).values()) {
+                if (vehicle.isRemoved) continue;
+                var payload = VehicleAssemblySyncPayload.collectChanges(vehicle);
+                if (!payload.common().entries().isEmpty() || !payload.status().isEmpty()) {
+                    PacketDistributor.sendToPlayersInDimension(serverLevel, payload);
+                }
+            }
+        }
         // 投射物管理器生命周期 Post（含投射物 postTick + SoA → SynchedEntityData）
         if (pm != null) {
             pm.postTick();

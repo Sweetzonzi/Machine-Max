@@ -59,7 +59,6 @@ import io.github.sweetzonzi.machine_max.network.payload.assembly.ConnectorDetach
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartRemovePayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.TrackLinkSyncPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleMergePayload;
-import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleStatusSyncPayload;
 import jme3utilities.math.MyMath;
 import kotlin.ranges.IntRange;
 import lombok.Getter;
@@ -585,14 +584,6 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         }
     }
 
-    private void syncStatusToClient() {
-        if (level.isClientSide()) return;
-        List<SynchedEntityData.DataValue<?>> list = this.synchedData.packDirty();
-        if (list != null) {
-            PacketDistributor.sendToPlayersInDimension((ServerLevel) this.level, new VehicleStatusSyncPayload(this.uuid, list));
-        }
-    }
-
     private void distributeSplitHp(float sourceHp, List<VehicleCore> splitVehicles) {
         List<VehicleCore> allVehicles = new ArrayList<>(1 + splitVehicles.size());
         allVehicles.add(this);
@@ -700,7 +691,6 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         }
         if (!level.isClientSide()) {
             for (TrackLink link : new ArrayList<>(trackLinks)) link.serverTick();
-            syncStatusToClient();
         } else {
             for (TrackLink link : new ArrayList<>(trackLinks)) link.clientTick();
         }

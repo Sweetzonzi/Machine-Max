@@ -66,7 +66,6 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllab
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload;
-import io.github.sweetzonzi.machine_max.network.payload.SubPartSyncPayload;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.ShapeHelper;
 import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
@@ -577,13 +576,21 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 主线程为新接收方构造支撑快照。只读取已写入同步表的值，
-     * 让快照与后续按同一字段计算的增量衔接。无支撑时由接收方的默认值表示。
+     * 服务端主线程在整机结算后采样一次。呈现缓冲按位姿键入队，
+     * 静止或仅有速度变化时也要和其他子件同拍推进。
      */
-    public @Nullable SubPartSyncPayload wheelSupportSnapshot() {
-        return getSyncedData().get(WHEEL_SUPPORTED_ID)
-                ? new SubPartSyncPayload(getId(), List.of(SynchedEntityData.DataValue.create(WHEEL_SUPPORTED_ID, true)))
-                : null;
+    public List<SynchedEntityData.DataValue<?>> packSyncValues() {
+        var dirty = syncedData.packDirty();
+        List<SynchedEntityData.DataValue<?>> values = dirty == null ? new ArrayList<>(2) : dirty;
+        boolean position = false;
+        boolean rotation = false;
+        for (var value : values) {
+            if (value.id() == DATA_POS_ID.id()) position = true;
+            if (value.id() == DATA_ROT_ID.id()) rotation = true;
+        }
+        if (!position) values.add(SynchedEntityData.DataValue.create(DATA_POS_ID, syncedData.get(DATA_POS_ID)));
+        if (!rotation) values.add(SynchedEntityData.DataValue.create(DATA_ROT_ID, syncedData.get(DATA_ROT_ID)));
+        return values;
     }
 
     /**
@@ -1599,12 +1606,10 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             part.onDurabilityChanged();
             // 「有进展」按实际写入判定：目标已被上面的上限钳住，再拿请求量对比就会把
             // 「想修但修不进去」当成有进展，焊枪的链式分工会被永远占住。
-            // 结论在同步之前定下来：无事可做的拍不该再发出一个空的 SubPartSyncPayload
-            boolean changed = getDurability() > durabilityBefore
+            // 耐久变化随装配体本轮统一采样，维修不能额外推进一次位姿。
+            return getDurability() > durabilityBefore
                     || subSystemAmount != subsystemsRepairAmount
                     || connectorAmount != connectorsRepairAmount;
-            if (changed) syncToClient();
-            return changed;
         } else return false;
     }
 
