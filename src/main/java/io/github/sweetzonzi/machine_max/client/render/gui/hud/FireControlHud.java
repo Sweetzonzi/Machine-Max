@@ -5,7 +5,6 @@ import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
 import com.sighs.apricityui.layout.Position;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.client.input.CameraController;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.FireControlHudData.Point;
 import net.minecraft.client.gui.GuiGraphics;
 import net.neoforged.api.distmarker.Dist;
@@ -32,8 +31,8 @@ public final class FireControlHud {
     private FireControlHud() {}
 
     /**
-     * 每帧准备一次屏幕坐标，供内建标记和内容包的 weapon 查询共用。
-     * 观瞄设备使用活动准星，座位视角使用同一时刻的弹丸和目标双标记。
+     * 客户端主线程每帧准备一次屏幕坐标，供内建标记和内容包的 weapon 查询共用。
+     * 座位与观瞄共用落点、持锁基准和连线。瞄准意图和逐管指向由 {@link SightHud} 绘制。
      *
      * @param event 本帧 GUI 绘制前的事件，提供当前 GUI 尺寸
      */
@@ -42,12 +41,8 @@ public final class FireControlHud {
         GuiGraphics graphics = event.getGuiGraphics();
         FireControlHudData.prepareFrame(graphics);
         var frame = FireControlHudData.currentFrame();
-        boolean scope = CameraController.isCameraMode();
-        Point target = scope ? null : frame.leadTarget();
-        Point shot = scope ? null : frame.leadProjectile();
-        Point pipper = scope ? frame.pipper() : null;
-        boolean visible = target != null || shot != null || pipper != null
-                || frame.impact() != null || frame.solution() != null;
+        Point marker = FireControlHudData.lockedAim();
+        boolean visible = frame.impact() != null || marker != null;
         if (!visible && !showing) return;
         showing = visible;
         if (document == null || document.isDisposed()) {
@@ -58,25 +53,12 @@ public final class FireControlHud {
 
         // 重载资源时 AUI 可重建 DOM。按固定 id 读取当前节点，避免跨重载持有元素。
         Position lock = position(graphics, frame.lockedTarget());
-        Position future = position(graphics, target);
-        Position projectile = position(graphics, shot);
-        Position cursor = position(graphics, pipper);
-        Position aim = position(graphics, frame.solution());
+        Position aim = position(graphics, marker);
         Position hit = position(graphics, frame.impact());
-        drawLink(lock, future);
-        place("fc-target", future);
-        place("fc-shot", projectile);
+        drawLink(lock, aim);
         place("fc-solution", aim);
-        Element sight = place("fc-pipper", cursor);
-        if (sight != null && cursor != null) {
-            boolean near = close(cursor, lock, 30);
-            var classes = sight.getClassList();
-            if (near && !classes.contains("fc-near")) classes.add("fc-near");
-            if (!near && classes.contains("fc-near")) classes.remove("fc-near");
-        }
         // 落点与别的标记重叠时收起下尖角，点心始终在预测位置。
-        boolean compact = close(hit, lock, 18) || close(hit, future, 18) || close(hit, projectile, 18)
-                || close(hit, cursor, 18) || close(hit, aim, 18);
+        boolean compact = close(hit, lock, 18) || close(hit, aim, 18);
         place("fc-impact", compact ? null : hit);
         place("fc-pinpoint", compact ? hit : null);
     }
@@ -106,44 +88,50 @@ public final class FireControlHud {
     }
 
     /**
-     * 虚线表示锁定目标在弹丸飞行期间的预计位移。为红色左右双尖角和未来目标标记留出空间，
-     * 可画部分不足 12 个文档像素时隐藏。弹丸标记的位置和可见性不影响连线。
+     * 客户端主线程将虚线从锁定点连到未微调的菱形。横向避开两翼，纵向贴近锁定点。
+     * 裁去两端的标记后至少留出一段可见虚线。
      *
      * @param lock 当前锁定点的投影，缺失时隐藏连线
-     * @param future 目标在比较时刻的投影，缺失时隐藏连线
+     * @param aim 火控基准的投影，缺失时隐藏连线
      */
-    private static void drawLink(@Nullable Position lock, @Nullable Position future) {
+    private static void drawLink(@Nullable Position lock, @Nullable Position aim) {
         Element line = document.getElementById("fc-link");
         if (line == null) return;
-        if (lock == null || future == null || close(lock, future, 60)) {
+        if (lock == null || aim == null) {
             style(line, "display", "none");
             return;
         }
-        double dx = future.x - lock.x, dy = future.y - lock.y;
-        double width = Math.hypot(dx, dy) - 48;
+        double dx = aim.x - lock.x, dy = aim.y - lock.y;
+        double length = Math.hypot(dx, dy);
+        // 锁定双翼覆盖中心两侧各 24px、上下各 8px。菱形半对角线加描边约 10px。
+        double start = Math.min(24 / Math.abs(dx), 8 / Math.abs(dy)) * length;
+        double width = length - start - 10;
+        if (!(width >= 6)) {
+            style(line, "display", "none");
+            return;
+        }
+        double center = (start + width * .5) / length;
         style(line, "width", px(width));
-        style(line, "left", px((lock.x + future.x - width) / 2));
-        style(line, "top", px((lock.y + future.y) / 2 - 1));
+        style(line, "left", px(lock.x + dx * center - width * .5));
+        style(line, "top", px(lock.y + dy * center - 1));
         style(line, "transform", "rotate(" + Math.toDegrees(Math.atan2(dy, dx)) + "deg)");
         style(line, "display", "block");
     }
 
     /**
-     * 将固定尺寸的标记居中摆放，缺少对应点时隐藏。
+     * 客户端主线程将固定尺寸的标记居中摆放，缺少对应点时隐藏。
      *
      * @param id 页面内的标记 id
      * @param center 可见中心的文档坐标
-     * @return 当前文档中的标记节点，资源缺失时返回空值
      */
-    private static @Nullable Element place(String id, @Nullable Position center) {
+    private static void place(String id, @Nullable Position center) {
         Element node = document.getElementById(id);
-        if (node == null) return null;
+        if (node == null) return;
         if (center != null) {
             style(node, "left", px(center.x - HALF));
             style(node, "top", px(center.y - HALF));
         }
         style(node, "display", center == null ? "none" : "block");
-        return node;
     }
 
     /**

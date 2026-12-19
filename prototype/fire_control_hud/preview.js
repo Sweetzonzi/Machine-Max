@@ -3,20 +3,23 @@ const modes=document.querySelectorAll('[data-mode]');
 const zooms=document.querySelectorAll('[data-zoom]');
 const speed=get('speed');
 const align=get('align');
+const trim=get('trim');
 const states={
-  impact:['未锁定','绿点落在弹道首次接触的位置。下方的尖角让它在亮背景上也容易辨认。','高低'],
-  pair:['第三人称','虚线从红色锁定点指向绿色提前点。微调炮口，让冷白十字落入绿尖角之间。','微调'],
-  scope:['炮镜','四个绿尖角组成活动准星。将白色中心点移到红色锁定标记中央。','微调'],
-  auto:['自动补偿','空心菱形是补偿方向。炮管转动时，实心落点与冷白十字随实际指向移动。','随动']
+  free:['普通瞄准','小圈追赶大圈。绿色实心点随实际弹道移动。'],
+  follow:['跟踪微调','大圈与菱形同心时微调为零。虚线始终指向菱形。'],
+  look:['保锁观察','大圈随观察方向移动。炮塔追上后，小圈与菱形的偏差反映保留的微调。']
 };
-let mode='pair', zoom=innerWidth<600?1:2;
-function drawGuide(ax,ay,bx,by,gap){
-  const el=get('link'),dx=bx-ax,dy=by-ay;
-  const width=Math.hypot(dx,dy)-gap*2;
-  el.style.display=width>=12?'block':'none';
-  el.style.width=Math.max(0,width)+'px';
-  el.style.left=(772+(ax+bx-width)/2)+'px';
-  el.style.top=(364+(ay+by)/2)+'px';
+let mode='follow', zoom=innerWidth<600?1:2;
+function drawGuide(dx,dy){
+  const el=get('link'),length=Math.hypot(dx,dy);
+  const start=length/Math.max(Math.abs(dx)/24,Math.abs(dy)/8);
+  const width=length-start-10;
+  el.style.display=width>=6?'block':'none';
+  if(width<6)return;
+  const center=(start+width/2)/length;
+  el.style.width=width+'px';
+  el.style.left=(772+dx*center-width/2)+'px';
+  el.style.top=(364+dy*center)+'px';
   el.style.transform='rotate('+Math.atan2(dy,dx)+'rad)';
 }
 function update(){
@@ -26,27 +29,30 @@ function update(){
     el.style.display=show?'block':'none';
     el.style.left=(752+x)+'px';el.style.top=(345+y)+'px';
   };
-  const dual=mode==='pair'||mode==='auto';
-  const dx=77*amt,dy=42*amt;
-  const sx=-1.24*Number(speed.value),sy=sx*10/93;
-  const compact=Math.hypot(dx,dy)<30;
-  const dot=mode==='auto'&&dy*.95<18;
+  const locked=mode!=='free';
+  const sx=-Number(speed.value),sy=-26;
+  const offset=Number(trim.value)*.45;
+  const ax=locked?sx+offset:-34,ay=locked?sy-offset*.4:-12;
+  const bx=ax+amt*79,by=ay+amt*48;
+  const hy=by+26;
+  const dot=locked&&(Math.hypot(bx,hy)<18||Math.hypot(bx-sx,hy-sy)<18);
   get('world').style.transform='scale('+zoom+')';
-  get('lock').style.display=mode==='impact'?'none':'block';
-  point('target',sx,sy,dual);
-  point('shot',sx+dx,sy+dy,dual);
-  point('solution',sx,sy-31,mode==='auto');
-  point('pipper',dx,dy,mode==='scope');
-  get('pipper').classList.toggle('fc-near',compact);
-  point('pinpoint',sx+dx,sy+dy*1.95,dot);
-  point('impact',mode==='impact'?-43:sx+dx,mode==='impact'?amt*80-35:sy+dy*1.95,mode==='impact'||(mode==='auto'&&!dot));
-  get('motion').hidden=!dual;
-  if(dual)drawGuide(0,0,sx,sy,24);
+  get('lock').style.display=locked?'block':'none';
+  point('intent',mode==='look'?65:ax,mode==='look'?-43:ay,true);
+  point('bore',bx,by,true);
+  get('bore').classList.toggle('aligned',amt<.1);
+  point('solution',sx,sy,locked);
+  point('pinpoint',bx,hy,dot);
+  point('impact',bx,hy,!dot);
+  get('motion').hidden=!locked;
+  get('adjustment').hidden=mode!=='follow';
+  if(locked)drawGuide(sx,sy);
   else get('link').style.display='none';
-  const [view,caption,control]=states[mode];
+  const [view,caption]=states[mode];
   get('view').textContent=view;
   get('caption').textContent=caption;
-  get('control').textContent=control;
+  get('meaning').textContent=mode==='look'?'观察方向':'瞄准意图';
+  document.querySelector('output[for=trim]').textContent=trim.value+'%';
   document.querySelector('output[for=align]').textContent=align.value+'%';
   document.querySelector('output[for=speed]').textContent=speed.value+'%';
   for(const b of modes)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
@@ -55,5 +61,5 @@ function update(){
 }
 for(const b of modes)b.onclick=()=>{mode=b.dataset.mode;update()};
 for(const b of zooms)b.onclick=()=>{zoom=Number(b.dataset.zoom);update()};
-align.oninput=speed.oninput=update;
+align.oninput=speed.oninput=trim.oninput=update;
 update();

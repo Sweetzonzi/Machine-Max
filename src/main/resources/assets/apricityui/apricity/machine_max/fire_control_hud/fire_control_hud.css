@@ -7,7 +7,7 @@
   height: 40px;
   pointer-events: none;
 }
-/* 从当前锁定点连向目标提前点，线段以中点为旋转中心。 */
+/* 从当前锁定点连向未微调的火控基准，线段以中点为旋转中心。 */
 .fc-link {
   display: none;
   position: absolute;
@@ -26,14 +26,10 @@
 }
 .fc-ink  { width: 12px; height: 12px; left: 14px; top: 14px; }
 .fc-line { width: 10px; height: 10px; left: 15px; top: 15px; }
-.fc-ink.fc-up    { top: 5px; border-top: 4px solid rgba(9,18,7,.72); border-left: 4px solid rgba(9,18,7,.72); }
-.fc-line.fc-up   { top: 6px; border-top: 2px solid #a4ff80; border-left: 2px solid #a4ff80; }
-.fc-ink.fc-down  { top: 23px; border-bottom: 4px solid rgba(9,18,7,.72); border-right: 4px solid rgba(9,18,7,.72); }
-.fc-line.fc-down { top: 24px; border-bottom: 2px solid #a4ff80; border-right: 2px solid #a4ff80; }
 
-/* 预计首次接触。锁定点附近只保留实心点，避开红色锁定括号。 */
-.fc-impact .fc-ink { top: 18px; }
-.fc-impact .fc-line { top: 19px; }
+/* 预计首次接触。锁定点和菱形附近只保留实心点。 */
+.fc-ink.fc-down  { top: 18px; border-bottom: 4px solid rgba(9,18,7,.72); border-right: 4px solid rgba(9,18,7,.72); }
+.fc-line.fc-down { top: 19px; border-bottom: 2px solid #a4ff80; border-right: 2px solid #a4ff80; }
 .fc-dot {
   left: 17.5px;
   top: 17.5px;
@@ -44,22 +40,6 @@
   box-shadow: 0 0 0 1px rgba(9,18,7,.82);
 }
 
-/* 冷白十字与绿色上下角分别表示同一时刻的弹丸和目标。 */
-.fc-shot .fc-ink { transform: none; background-color: rgba(9,18,7,.72); }
-.fc-shot .fc-line { transform: none; background-color: #e8f4ff; }
-.fc-ink.fc-h { left: 12px; top: 18px; width: 16px; height: 4px; }
-.fc-ink.fc-v { left: 18px; top: 12px; width: 4px; height: 16px; }
-.fc-line.fc-h { left: 13px; top: 19px; width: 14px; height: 2px; }
-.fc-line.fc-v { left: 19px; top: 13px; width: 2px; height: 14px; }
-
-/* 炮镜内用四个外向角围住活动准星。两侧尖角的间隔留给锁定标记。 */
-.fc-ink.fc-left  { left: 5px; border-bottom: 4px solid rgba(9,18,7,.72); border-left: 4px solid rgba(9,18,7,.72); }
-.fc-line.fc-left { left: 6px; border-bottom: 2px solid #a4ff80; border-left: 2px solid #a4ff80; }
-.fc-ink.fc-right  { left: 23px; border-top: 4px solid rgba(9,18,7,.72); border-right: 4px solid rgba(9,18,7,.72); }
-.fc-line.fc-right { left: 24px; border-top: 2px solid #a4ff80; border-right: 2px solid #a4ff80; }
-.fc-pipper .fc-dot { background-color: #e8f4ff; width: 3px; height: 3px; left: 18.5px; top: 18.5px; }
-.fc-near .fc-left, .fc-near .fc-right { display: none; }
-
-/* 自动补偿方向。空心菱形可与中心实心点同时辨认。 */
+/* 持锁基准。空心菱形可与中心实心点同时辨认。 */
 .fc-ink.fc-diamond { border: 4px solid rgba(9,18,7,.72); }
 .fc-line.fc-diamond { border: 2px solid #a4ff80; }

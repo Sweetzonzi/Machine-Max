@@ -30,10 +30,8 @@ final class WeaponAim {
                                     @Nullable Transform mount) {
         Vec3 point = origin.add(direction.scale(origin.distanceTo(target)));
         if (mount != null && aim.targetMode) {
-            Vec3 anchor = SparkMathKt.toVec3(mount.getTranslation());
-            var rotation = mount.getRotation();
-            Vec2 angles = ViewMath.inherit(rotation, anchor, point).add(aim.relativeAim);
-            point = ViewMath.follow(rotation, angles, anchor, anchor.distanceTo(point)).focusPoint();
+            point = ViewMath.offsetPoint(mount.getRotation(), SparkMathKt.toVec3(mount.getTranslation()),
+                    point, aim.relativeAim);
         }
         return new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD, aim.firing, aim.priority, aim.targetMode);
     }

@@ -116,6 +116,28 @@ public final class FireControlHudData {
     public static Frame currentFrame() { return frame; }
 
     /**
+     * 客户端主线程为内建菱形选择持锁基准。自动补偿型号只显示有效的执行解，
+     * 纯预测型号用未来目标作手动参考。手动测距解只供执行与 MoLang 查询。
+     *
+     * @return 当前视口内的基准，未持锁、无解或基准出屏时为空
+     */
+    static @Nullable Point lockedAim() {
+        if (sample == null || sample.lock == null) return null;
+        return sample.controller.attr.staticAttribute.getFireControl().compensates()
+                ? frame.solution() : frame.leadTarget();
+    }
+
+    /**
+     * 客户端主线程读取菱形与跟踪大圈共用的世界点。微调后才入屏的指令也需要未裁剪的基准。
+     *
+     * @param partialTick 相机的刻内插值比例，范围 0 到 1
+     * @return 当前火控解在目标距离处的世界点，单位为格，无解时为空
+     */
+    static @Nullable Vec3 solutionPoint(float partialTick) {
+        return sample == null ? null : interpolate(previous == null ? null : previous.solution, sample.solution, partialTick);
+    }
+
+    /**
      * 主线程按宿主身份取得页面数据。同组选中的其他控制器不能读取主控制器预测。
      *
      * @param host 当前布局所属的座椅、观瞄或武器控制器
@@ -238,7 +260,7 @@ public final class FireControlHudData {
                 view.point(interpolate(last.projectile(), s.prediction.projectile(), t)),
                 view.point(interpolate(last.futureTarget(), s.prediction.futureTarget(), t)),
                 view.point(s.lock == null ? null : s.lock.point(t)),
-                view.point(interpolate(previous == null ? null : previous.solution, s.solution, t)));
+                view.point(solutionPoint(t)));
     }
 
     /**

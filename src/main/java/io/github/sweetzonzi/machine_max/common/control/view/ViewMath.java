@@ -52,6 +52,23 @@ public final class ViewMath {
     public static Quaternion lookAt(Quaternion reference, Vec3 origin, Vec3 point) {
         return reference.mult(lookRotation(inherit(reference, origin, point)));
     }
+
+    /**
+     * 物理线程和客户端主线程在同一座椅局部坐标系中对火控基准叠加一次微调。
+     * 零微调直接返回基准点，避免高倍率下角度往返转换引入偏差。
+     *
+     * @param reference 座椅挂点的世界旋转
+     * @param anchor 座椅挂点世界位置，单位为格
+     * @param point 未微调的世界瞄准点，单位为格
+     * @param offset 局部俯仰与偏航偏移，单位为弧度
+     * @return 保持到挂点距离的世界瞄准点，单位为格
+     */
+    public static Vec3 offsetPoint(Quaternion reference, Vec3 anchor, Vec3 point, Vec2 offset) {
+        if (offset.x == 0 && offset.y == 0) return point;
+        Vec2 angles = inherit(reference, anchor, point).add(offset);
+        return follow(reference, angles, anchor, anchor.distanceTo(point)).focusPoint();
+    }
+
     /** 沿观察方向的反向放置相机；距离符号可切换第三人称前后侧。 */
     public static Vec3 orbitPosition(Vec3 anchor, Vec3 forward, double distance) {
         return anchor.subtract(forward.normalize().scale(distance));

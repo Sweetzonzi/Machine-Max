@@ -18,6 +18,8 @@ button:focus-visible,input:focus-visible {outline:2px solid #fff;outline-offset:
 .field {position:relative;isolation:isolate;width:100%;height:clamp(310px,35vw,478px);overflow:hidden;border:1px solid #364836;background:#111a12}
 #world {position:absolute;width:1445px;height:910px;left:50%;top:50%;margin-left:-772px;margin-top:-365px;
   transform-origin:772px 365px;transform:scale(2);background:url("../lock_hud/assets/scene.png") no-repeat;image-rendering:pixelated}
+/* 共用场景截图在 (723, 283) 自带大圈，用同高度的地平线覆盖，准星由演示控件独立定位。 */
+#world::before {content:"";position:absolute;left:701px;top:261px;width:44px;height:44px;background:inherit;background-position:-653px -261px}
 #world .lk {position:absolute;--lk-base-rgb:232,244,255}
 #lock {left:748px;top:341px}
 #world .lk-lock-name,#world .lk-found-name,#world .lk-next-name {font-family:"Microsoft YaHei","PingFang SC",sans-serif}
@@ -32,10 +34,14 @@ button:focus-visible,input:focus-visible {outline:2px solid #fff;outline-offset:
 #caption {flex:1 1 350px}
 input {accent-color:var(--green);width:clamp(110px,11vw,160px);margin:0;cursor:pointer}
 output {width:44px;text-align:right}
-.spec {display:grid;grid-template-columns:repeat(5,1fr);margin:22px 0 15px;border-block:1px solid var(--line)}
+.intent-ring,.bore-ring,.bore-ring::after {inset:0;background:url("../../src/main/resources/assets/machine_max/textures/gui/aim_ring.png") center/100% no-repeat}
+.bore-ring {inset:10px}
+.aligned .bore-ring::after {content:"";position:absolute}
+.spec {display:grid;grid-template-columns:repeat(4,1fr);margin:22px 0 15px;border-block:1px solid var(--line)}
 .item {gap:6px;padding:14px 5px 13px 0}
 .icon {width:70px;height:68px;display:grid;place-items:center;flex-shrink:0;position:relative}
 .icon .fc {display:block;transform:scale(1.8);left:calc(50% - 20px);top:calc(50% - 20px)}
+.icon .fc:has(.intent-ring) {transform:scale(1.35)}
 small {display:block;margin-top:5px;font-size:12px;color:var(--muted)}
 strong {font-weight:500;font-size:15px}
 .item[data-live=true] strong {color:var(--green)}

@@ -20,6 +20,29 @@ import static org.junit.jupiter.api.Assertions.*;
 class ViewMathTest {
     private static final long START = 1_000_000_000L;
 
+    /**
+     * 单测线程检查零微调时的跟踪大圈。高倍率和远距离下，基准与大圈也应使用完全相同的世界点。
+     */
+    @Test void zeroTrimKeepsTheExactSolutionPoint() {
+        Vec3 seat = new Vec3(-1256.7, 76.4, 357.1);
+        Vec3 solution = new Vec3(-1833.2601, 82.61, -150.335);
+        assertEquals(solution, ViewMath.offsetPoint(ViewMath.lookRotation(deg(15, 128)), seat, solution, Vec2.ZERO));
+    }
+
+    /**
+     * 单测线程在有滚转的座椅上叠加微调。保留挂点到火控解的距离，偏航和俯仰均只应用一次。
+     */
+    @Test void sightTrimUsesSeatLocalAnglesAndSolutionDistance() {
+        var rotation = new Quaternion().fromAngleNormalAxis(.68f, Vector3f.UNIT_Z);
+        Vec3 seat = new Vec3(9, 3, -5);
+        Vec3 solution = ViewMath.follow(rotation, deg(-4, 25), seat, 190).focusPoint();
+        Vec3 command = ViewMath.offsetPoint(rotation, seat, solution, deg(3, -7));
+        var relative = ViewMath.inherit(rotation, seat, command);
+        assertEquals(Math.toRadians(-1), relative.x, 1e-6);
+        assertEquals(Math.toRadians(18), relative.y, 1e-6);
+        assertEquals(190, command.distanceTo(seat), 1e-4);
+    }
+
     @Test void t10FollowIncludesSeatMotionExactlyOnce() {
         var view=new ThirdPersonViewpoint();
         var initial=ViewMath.follow(Quaternion.IDENTITY,deg(0, 20),Vec3.ZERO).focusPoint();

@@ -32,7 +32,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 
-/** 实体视点与第三人称座椅观察共用的 HUD，显示操作者目标与当前主武器各发射管的落点。 */
+/** 实体视点与第三人称座椅观察共用的 HUD，显示操作者意图和当前主武器的逐管指向。 */
 @OnlyIn(Dist.CLIENT)
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public class SightHud implements LayeredDraw.Layer {
@@ -41,16 +41,14 @@ public class SightHud implements LayeredDraw.Layer {
             MachineMax.MOD_ID, "textures/gui/aim_ring.png");
     /** 贴图的显示边长（GUI 像素），包括透明留边。 */
     private static final int RING_SIZE = 16;
-    /** 发射管落点使用半尺寸圆环，每根有效发射管独立投影。 */
+    /** 管轴指向使用半尺寸圆环，每根有效发射管独立投影。 */
     private static final int WEAPON_RING_SIZE = 8;
     /** 可见圆环外半径，用于屏幕边界判断（GUI 像素）。 */
     private static final float CENTER_RING_OUTER_RADIUS = 6f;
 
-    /**
-     * 每根活动发射管本 tick 实测的命中距离，渲染阶段只读这份快照。<br>
-     * 整份替换，不保留上一 tick 的条目；没有条目时按远点距离投影。
-     */
-    private static volatile Map<LauncherSubsystem, Double> aimDistances = Map.of();
+    /** 客户端主线程每刻同时发布直射距离（格）和该管的瞄准门判定。 */
+    private record TubeSight(double distance, boolean aimed) {}
+    private static Map<LauncherSubsystem, TubeSight> tubes = Map.of();
 
     @Override
     public void render(@NotNull GuiGraphics guiGraphics, @NotNull DeltaTracker deltaTracker) {
@@ -75,13 +73,19 @@ public class SightHud implements LayeredDraw.Layer {
         renderWeaponRings(guiGraphics, seat, screenW, screenH);
     }
 
+    /**
+     * 客户端主线程绘制大圈。镜头跟踪时沿插值后的火控解叠加玩家微调，自由观察时显示观察意图。
+     *
+     * @param guiGraphics 当前帧 GUI
+     * @param camera 实体视点，普通座椅观察时为空
+     * @param screenW GUI 宽度，单位为像素
+     * @param screenH GUI 高度，单位为像素
+     */
     private void renderTargetRing(GuiGraphics guiGraphics, @Nullable AbstractViewpointSubsystem camera,
                                   int screenW, int screenH) {
         Minecraft mc = Minecraft.getInstance();
-        // 大圈表示本帧视角意图：仅视角跟踪模式且锁定时显示目标位置叠加手动偏移后的插值点，
-        // 非跟踪模式保持玩家自己的观察意图，存在锁定也不把大圈移到目标上。
-        // 光轴仍由实际视点姿态给出，因此转速或行程限制可表现为圈与画面中心的偏差。
-        Vec3 target = CameraController.getRenderedAimIntentPointWorld();
+        float partialTick = mc.gameRenderer.getMainCamera().getPartialTickTime();
+        Vec3 target = CameraController.getRenderedSightPointWorld(FireControlHudData.solutionPoint(partialTick));
         if (target == null) {
             return;
         }
@@ -101,38 +105,49 @@ public class SightHud implements LayeredDraw.Layer {
             offset = new float[]{settings.horizontalStabilized ? offset[0] : relativeOffset[0],
                     settings.verticalStabilized ? offset[1] : relativeOffset[1]};
         }
-        renderRing(guiGraphics, offset, RING_SIZE, screenW, screenH);
+        renderRing(guiGraphics, offset, RING_SIZE, screenW, screenH, false);
     }
 
+    /**
+     * 客户端主线程按相机的插值时刻绘制各炮管的实际轴向。锁定期间以目标距离投影，
+     * 避免炮口射线扫过近处障碍时视差突变。真实弹道首撞由火控绿点独立表示。
+     *
+     * @param guiGraphics 当前帧 GUI
+     * @param seat 本地操作者座椅
+     * @param screenW GUI 宽度，单位为像素
+     * @param screenH GUI 高度，单位为像素
+     */
     private void renderWeaponRings(GuiGraphics guiGraphics, SeatSubsystem seat, int screenW, int screenH) {
         Minecraft mc = Minecraft.getInstance();
         var renderCamera = mc.gameRenderer.getMainCamera();
         float partialTick = renderCamera.getPartialTickTime();
-        Map<LauncherSubsystem, Double> distances = aimDistances;
+        var lock = seat.getTargetLock();
+        Vec3 target = lock == null ? null : lock.point(partialTick);
         Set<LauncherSubsystem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (var controller : seat.getActiveMainWeaponControllers()) {
             for (var launcher : controller.getLaunchers().keySet()) {
                 var subPart = launcher.getSubPart();
-                if (!seen.add(launcher) || !launcher.isActive() || subPart.isRemoved) continue;
+                if (!seen.add(launcher) || !launcher.isActive() || launcher.isDestroyed() || subPart.isRemoved) continue;
                 // 挂点与相机使用同一插值时刻；只读已发布状态，管轴不合入 FireCommand 的修正量。
-                // 距离取本 tick 实测值，圆环因此落在落点上而不是管轴的无限远处。
                 Transform mount = subPart.getLerpedLocatorWorldTransform(launcher.attr.locator, partialTick);
                 Vec3 from = SparkMathKt.toVec3(mount.getTranslation());
                 Vector3f forward = SparkMathKt.toQuaternionf(mount.getRotation()).transform(new Vector3f(0, 0, -1));
-                double distance = distances.getOrDefault(launcher, AimMath.AIM_DISTANCE_METERS);
+                TubeSight tube = tubes.get(launcher);
+                double distance = target != null ? from.distanceTo(target)
+                        : tube != null ? tube.distance : AimMath.AIM_DISTANCE_METERS;
                 Vec3 point = from.add(forward.x * distance, forward.y * distance, forward.z * distance);
                 float[] offset = ScreenProjectionUtil.worldToScreenOffset(point, renderCamera,
                         CameraController.getCurrentFov(), screenW, screenH);
-                renderRing(guiGraphics, offset, WEAPON_RING_SIZE, screenW, screenH);
+                renderRing(guiGraphics, offset, WEAPON_RING_SIZE, screenW, screenH, tube != null && tube.aimed);
             }
         }
     }
 
     /**
-     * 客户端主线程每 tick 为每根活动发射管测一次命中距离。
+     * 客户端主线程每刻按控制器的实际执行点和型号容差检查逐管对准状态，与装填状态无关。
+     * 无锁时以直射命中距离确定投影深度，有锁时在绘制阶段读取插值锁定点。
      *
-     * <p>射线本身由 {@link LauncherSubsystem#findAimHit} 发出：从发射点沿管轴，地形与载具一并参与，
-     * 并跳过本装配体自己的几何。这里只把距离摊平成渲染只读的一份快照。</p>
+     * @param event 客户端逻辑刻结束事件
      */
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
@@ -140,24 +155,37 @@ public class SightHud implements LayeredDraw.Layer {
         SeatSubsystem seat = CameraController.getControllingSeat();
         if (seat == null || !seat.isActive() || seat.getSubPart().isRemoved
                 || mc.player == null || mc.level == null) {
-            aimDistances = Map.of();
+            tubes = Map.of();
             return;
         }
-        Map<LauncherSubsystem, Double> measured = new IdentityHashMap<>();
-        Set<LauncherSubsystem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        boolean locked = seat.getTargetLock() != null;
+        Map<LauncherSubsystem, TubeSight> measured = new IdentityHashMap<>();
         for (var controller : seat.getActiveMainWeaponControllers()) {
+            Vec3 command = controller.getTargetPosition();
+            float tolerance = controller.attr.staticAttribute.getAimToleranceDeg();
             for (var launcher : controller.getLaunchers().keySet()) {
-                if (!seen.add(launcher) || !launcher.isActive() || launcher.getSubPart().isRemoved) continue;
-                RayHit hit = launcher.findAimHit(AimMath.AIM_DISTANCE_METERS);
-                measured.put(launcher, hit == null ? AimMath.AIM_DISTANCE_METERS
-                        : hit.fraction() * AimMath.AIM_DISTANCE_METERS);
+                if (measured.containsKey(launcher) || !launcher.isActive() || launcher.isDestroyed()
+                        || launcher.getSubPart().isRemoved) continue;
+                RayHit hit = locked ? null : launcher.findAimHit(AimMath.AIM_DISTANCE_METERS);
+                double distance = hit == null ? AimMath.AIM_DISTANCE_METERS : hit.fraction() * AimMath.AIM_DISTANCE_METERS;
+                measured.put(launcher, new TubeSight(distance, command != null && launcher.isAimedAt(command, tolerance)));
             }
         }
-        aimDistances = measured;
+        tubes = measured;
     }
 
-    /** 浮点平移保留亚像素位置，贴图尺寸同时决定圆环大小与屏幕边界余量。 */
-    private void renderRing(GuiGraphics guiGraphics, float @Nullable [] offset, int size, int screenW, int screenH) {
+    /**
+     * 客户端主线程以亚像素精度绘制圆环。对准时叠绘同一半透明贴图，保持资源包定义的颜色和轮廓。
+     *
+     * @param guiGraphics 当前帧 GUI
+     * @param offset 相对画面中心的 GUI 像素偏移，投影无效时为空
+     * @param size 圆环贴图边长，单位为 GUI 像素
+     * @param screenW GUI 宽度，单位为像素
+     * @param screenH GUI 高度，单位为像素
+     * @param highlight 是否提亮满足瞄准门限的炮管小圈
+     */
+    private void renderRing(GuiGraphics guiGraphics, float @Nullable [] offset, int size, int screenW, int screenH,
+                            boolean highlight) {
         if (offset == null) return;
         // 贴图中心保留浮点投影，亚像素误差不会在半像素边界放大成整像素往返。
         float x = screenW * .5f + offset[0];
@@ -171,6 +199,7 @@ public class SightHud implements LayeredDraw.Layer {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         guiGraphics.blit(AIM_RING, 0, 0, 0, 0, size, size, size, size);
+        if (highlight) guiGraphics.blit(AIM_RING, 0, 0, 0, 0, size, size, size, size);
         RenderSystem.disableBlend();
         guiGraphics.pose().popPose();
     }

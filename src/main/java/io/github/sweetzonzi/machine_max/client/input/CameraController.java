@@ -149,7 +149,7 @@ public final class CameraController {
     }
 
     /**
-     * HUD 与目标标注读取本帧的视角意图点（大圈中心）。
+     * 客户端主线程读取目标标注和接触排序使用的观察意图点。武器补偿不影响候选目标的选择。
      * <p>
      * 仅视角跟踪模式且存在有效锁定目标时，以目标位置叠加当前角偏移解算瞄准点，
      * 并按目标、挂点和座椅锚点的同一插值时刻合成。非跟踪模式保持玩家自己的观察意图，
@@ -160,11 +160,27 @@ public final class CameraController {
      */
     @Nullable
     public static Vec3 getRenderedAimIntentPointWorld() {
+        return getRenderedSightPointWorld(null);
+    }
+
+    /**
+     * 客户端主线程计算大圈中心。跟踪时以本帧火控解为微调基准，使用与武器执行一致的座椅挂点。
+     * 无解时跟踪锁定点，停止视角跟踪后大圈跟随玩家观察，武器保留锁定微调。
+     *
+     * @param solution 当前主武器未微调的插值解算点，单位为格，无锁定解或仅查询观察意图时为空
+     * @return 大圈的世界位置，未进入控制来源时为空
+     */
+    @Nullable
+    public static Vec3 getRenderedSightPointWorld(@Nullable Vec3 solution) {
         if (controllingSeat == null || expectedPoint == null) return null;
         float partialTick = CLIENT.gameRenderer.getMainCamera().getPartialTickTime();
         if (targetFollowing) {
             Target target = activeTargetLock();
             if (target != null) {
+                if (solution != null) {
+                    AimPose mount = seatMount(partialTick);
+                    return ViewMath.offsetPoint(mount.rotation(), mount.position(), solution, targetAimOffset);
+                }
                 return sampledTargetAimPoint(target, partialTick);
             }
         }
