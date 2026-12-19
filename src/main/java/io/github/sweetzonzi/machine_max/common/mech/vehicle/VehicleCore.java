@@ -54,6 +54,7 @@ import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
 import io.github.sweetzonzi.machine_max.common.score_reward.VehicleDestroyReward;
 import io.github.sweetzonzi.machine_max.compat.tacz.TaczCompat;
 import io.github.sweetzonzi.machine_max.compat.tacz.TaczGunKill;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.ConnectorAttachPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.ConnectorDetachPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartRemovePayload;
@@ -127,6 +128,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private static final EntityDataAccessor<Float> DATA_HP_ID = SynchedEntityData.defineId(VehicleCore.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> DATA_DESTROYED_ID = SynchedEntityData.defineId(VehicleCore.class, EntityDataSerializers.BOOLEAN);
     private final SynchedEntityData synchedData;
+    private final AssemblySync.PoseBaseline syncPoses = new AssemblySync.PoseBaseline();
     private float maxHp = 20f;//耐久度上限（本地重算，不走网络同步）
     private boolean destroyedHandled = false;
     private Vec3 position = Vec3.ZERO;//位置

@@ -15,6 +15,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.*;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.*;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.resources.ResourceLocation;
@@ -359,6 +360,8 @@ public final class PartFoundationGameTest {
         ProbeAssembly(Level level) { this.level = level; controller = new io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController(level); }
         @Override public UUID getAssemblyId() { return id; }
         @Override public Map<UUID, AbstractPart<?>> getPartMap() { return parts; }
+        private final AssemblySync.PoseBaseline poses = new AssemblySync.PoseBaseline();
+        @Override public AssemblySync.PoseBaseline getSyncPoses() { return poses; }
         @Override public Level getLevel() { return level; }
         @Override public boolean isInLevel() { return false; }
         @Override public String getAssemblyName() { return "probe"; }

@@ -28,6 +28,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractCo
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -628,6 +629,8 @@ public final class ArmorSpallGameTest {
 
         @Override public UUID getAssemblyId() { return id; }
         @Override public Map<UUID, AbstractPart<?>> getPartMap() { return parts; }
+        private final AssemblySync.PoseBaseline poses = new AssemblySync.PoseBaseline();
+        @Override public AssemblySync.PoseBaseline getSyncPoses() { return poses; }
         @Override public Level getLevel() { return level; }
         @Override public boolean isInLevel() { return false; }
         @Override public String getAssemblyName() { return "spall_probe"; }

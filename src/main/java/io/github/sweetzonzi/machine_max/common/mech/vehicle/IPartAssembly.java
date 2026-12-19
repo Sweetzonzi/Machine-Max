@@ -4,6 +4,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPartType;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
@@ -30,6 +31,9 @@ public interface IPartAssembly {
 
     /** 主线程按当前成员采集同步数据。调用方只读，部件的增减由宿主负责。 */
     Map<UUID, ? extends AbstractPart<?>> getPartMap();
+
+    /** 每个宿主实例独享的位姿基线，随装配体一起释放。 */
+    AssemblySync.PoseBaseline getSyncPoses();
 
     /** 所在世界 */
     Level getLevel();

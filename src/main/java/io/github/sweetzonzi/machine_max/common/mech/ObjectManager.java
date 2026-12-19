@@ -426,6 +426,7 @@ public class ObjectManager {
         boolean valid = !closedLevels.contains(level) && isVehicleRegistered(vehicle);
         try {
             if (valid && vehicle.isPhysicsAttached() && (!activate || error == null)) {
+                vehicle.getSyncPoses().invalidate();
                 putActiveVehicle(vehicle);
             } else if (valid) vehicle.releaseVehicleHeldChunks();
             if (valid) {
@@ -767,7 +768,7 @@ public class ObjectManager {
             for (var vehicle : runningVehicles(mcLevel).values()) {
                 if (vehicle.isRemoved) continue;
                 var payload = VehicleAssemblySyncPayload.collectChanges(vehicle);
-                if (!payload.common().entries().isEmpty() || !payload.status().isEmpty()) {
+                if (payload.common().repeatPose() || !payload.common().entries().isEmpty() || !payload.status().isEmpty()) {
                     PacketDistributor.sendToPlayersInDimension(serverLevel, payload);
                 }
             }

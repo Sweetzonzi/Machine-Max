@@ -43,9 +43,9 @@ import org.jetbrains.annotations.NotNull;
  * {@link #advance} 在每客户端 tick，两个时刻都在主线程）。
  *
  * <h3>样本从哪来</h3>
- * 一个同步包一个样本（服务端每个 tick 至多一次 {@code packDirty()}），因此样本序号就是
- * 服务端 tick 序号的镜像。{@link #push} 必须<b>每个包恰好调用一次</b>，且要在整批字段都已应用
- * 之后（{@code SynchedEntityData#assignValues} 末尾的整批回调就是这个时刻）。
+ * 每个连续同步包对应一个服务端 tick。每个成员恰好入队一次。完整位姿在
+ * {@code SynchedEntityData#assignValues} 的整批回调中调用 {@link #push}，
+ * 整组重复时由宿主在应用完变化字段后调用 {@link #repeatLatest}。
  *
  * @author Sweetzonzi
  */
@@ -132,6 +132,14 @@ public final class PoseDelayBuffer {
                 .setTranslation(position)
                 .setRotation(rotation);
         this.nextIn++;
+    }
+
+    /** 复制最新收到的权威样本。播放游标可能落后几个样本，不能取显示区间的右端。 */
+    public boolean repeatLatest() {
+        if (!hasSample()) return false;
+        Transform previous = this.samples[index(this.nextIn - 1L)];
+        push(previous.getTranslation(), previous.getRotation());
+        return true;
     }
 
     // ==========================================

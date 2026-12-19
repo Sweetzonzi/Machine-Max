@@ -353,29 +353,27 @@ public abstract class DestroyableObject implements SyncedDataHolder, BFHurtTarge
         return buffer == null ? -1L : buffer.reserve();
     }
 
-    /**
-     * 整批同步数据应用完毕后回调一次，<b>恰好等价于「收到一个包」</b>。
-     * <p>
-     * 位姿样本从这里入队：一个包一个样本，因此样本序号就是服务端 tick 序号的镜像，
-     * 缓冲才能按「每 tick 一个样本」的节奏播放。选整批回调而不是单字段回调，是因为
-     * 位置与旋转在同一次应用里各自触发一次单字段回调，按后者入队会多出一个
-     * 「新位置 + 旧旋转」的幻影样本。
-     * <p>
-     * 包内既没有位置也没有旋转时不入队：那样的包（耐久、休眠标记等）不带位姿，
-     * 入队只会制造一个与上一个完全相同的样本，把呈现速度拉慢一帧。
-     */
+    /** 位置、旋转写完后整批入队一次。单独的耐久或速度变化不产生样本。 */
     @Override
     public void onSyncedDataUpdated(@NotNull List<SynchedEntityData.DataValue<?>> dataValues) {
         PoseDelayBuffer buffer = this.presentationPose;
         if (buffer == null) return;
-        int positionId = DATA_POS_ID.id();
-        int rotationId = DATA_ROT_ID.id();
         for (SynchedEntityData.DataValue<?> value : dataValues) {
-            int id = value.id();
-            if (id == positionId || id == rotationId) {
+            if (isPoseField(value.id())) {
                 buffer.push(getPosition(), getRotation());
                 return;
             }
+        }
+    }
+
+    public static boolean isPoseField(int id) {
+        return id == DATA_POS_ID.id() || id == DATA_ROT_ID.id();
+    }
+
+    /** 客户端主线程，装配体明确复用位姿时调用。挂入会清空播放历史，此时从已应用的同步表取首样本。 */
+    public void repeatPresentationPose() {
+        if (presentationPose != null && !presentationPose.repeatLatest()) {
+            presentationPose.push(getPosition(), getRotation());
         }
     }
 

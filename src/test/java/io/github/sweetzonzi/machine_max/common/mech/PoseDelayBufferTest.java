@@ -41,6 +41,37 @@ class PoseDelayBufferTest {
     }
 
     @Test
+    void repeatedSamplesMatchFullPosesAcrossBurstsStopsAndTeleports() {
+        var full = newBuffer();
+        var compact = newBuffer();
+        assertFalse(compact.repeatLatest());
+        int sample = 0;
+        for (int tick = 0; tick < 130; tick++) {
+            int arrivals = tick % 9 == 3 ? 0 : tick % 9 == 4 ? 2 : 1;
+            for (int j = 0; j < arrivals; j++, sample++) {
+                float x = sample < 4 ? sample : sample < 60 ? 3f : sample < 70 ? sample - 56f : 100f;
+                var rotation = new Quaternion(0f, (float) Math.sin(x * .05), 0f, (float) Math.cos(x * .05));
+                full.push(at(x), rotation);
+                if (sample < 4 || (sample >= 60 && sample <= 70) || sample % 20 == 0) {
+                    compact.push(at(x), rotation);
+                } else {
+                    assertTrue(compact.repeatLatest());
+                }
+            }
+            assertEquals(full.advance(), compact.advance());
+            assertEquals(full.left().getTranslation(), compact.left().getTranslation());
+            assertEquals(full.left().getRotation(), compact.left().getRotation());
+            assertEquals(full.right().getTranslation(), compact.right().getTranslation());
+            assertEquals(full.right().getRotation(), compact.right().getRotation());
+            assertEquals(full.newestIndex(), compact.newestIndex());
+            assertEquals(full.cursorIndex(), compact.cursorIndex());
+            assertEquals(full.starvedTicks(), compact.starvedTicks());
+        }
+        compact.reset();
+        assertFalse(compact.repeatLatest());
+    }
+
+    @Test
     void singleSampleHoldsAndNeverMoves() {
         PoseDelayBuffer buffer = newBuffer();
         assertFalse(buffer.hasSample());

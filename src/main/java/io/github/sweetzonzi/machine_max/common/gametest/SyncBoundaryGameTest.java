@@ -57,6 +57,82 @@ public final class SyncBoundaryGameTest {
     }
 
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
+    public static void repeatPosePreservesDeltasAndRequiresMatchingMembers(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var first = turret(helper);
+        var vehicle = new VehicleCore(level, first);
+        var root = first.rootSubPart;
+        helper.assertTrue(ObjectManager.registerVehicle(vehicle), "测试载具应完成登记");
+        var bytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+        try {
+            var initial = VehicleAssemblySyncPayload.collectChanges(vehicle);
+            int count = initial.common().entries().size();
+            helper.assertTrue(count > 0 && !initial.common().repeatPose(), "首次采样应建立位姿基线");
+            for (int i = 1; i < 20; i++) {
+                if (i == 10) {
+                    var joined = VehicleAssemblySyncPayload.snapshot(vehicle);
+                    helper.assertTrue(!joined.common().repeatPose() && joined.common().entries().size() == count,
+                            "新观察者应直接取得全部成员，挂入不改变广播校正节拍");
+                }
+                var still = VehicleAssemblySyncPayload.collectChanges(vehicle);
+                helper.assertTrue(still.common().repeatPose() && still.common().entries().isEmpty(),
+                        "静止时只有重复标记");
+                VehicleAssemblySyncPayload.STREAM_CODEC.encode(bytes, still);
+                helper.assertTrue(bytes.readableBytes() == 18, "静止车辆只写 UUID、成员头与车况终结符");
+                helper.assertTrue(still.equals(VehicleAssemblySyncPayload.STREAM_CODEC.decode(bytes)), "重复标记应完整往返");
+            }
+            var correction = VehicleAssemblySyncPayload.collectChanges(vehicle);
+            helper.assertTrue(!correction.common().repeatPose() && correction.common().entries().size() == count,
+                    "每 20 tick 发送完整位姿");
+            root.setLinearVelocity(new com.jme3.math.Vector3f(1, 0, 0));
+            VehicleAssemblySyncPayload.collectChanges(vehicle);
+            root.setLinearVelocity(new com.jme3.math.Vector3f());
+            float hp = vehicle.getHp();
+            vehicle.setHp(hp / 2);
+            root.setDurability(root.getDurability() / 2);
+            var delta = VehicleAssemblySyncPayload.collectChanges(vehicle);
+            helper.assertTrue(delta.common().repeatPose() && !delta.status().isEmpty(),
+                    "车况变化随重复标记送达");
+            var values = delta.common().entries().stream().filter(entry -> entry.id() == root.getId())
+                    .findFirst().orElseThrow().values();
+            helper.assertTrue(values.stream().anyMatch(value -> value.value().equals(new org.joml.Vector3f()))
+                            && values.stream().anyMatch(value -> value.id() == DestroyableObject.DATA_DURABILITY_ID.id()
+                            && value.value().equals(root.getDurability())),
+                    "主子件必须携带零速和耐久");
+            helper.assertTrue(delta.common().entries().stream().flatMap(entry -> entry.values().stream())
+                    .noneMatch(value -> DestroyableObject.isPoseField(value.id())), "复用期间只写变化的非位姿字段");
+            VehicleAssemblySyncPayload.STREAM_CODEC.encode(bytes, delta);
+            var decoded = VehicleAssemblySyncPayload.STREAM_CODEC.decode(bytes);
+            helper.assertTrue(delta.equals(decoded) && !bytes.isReadable(), "重复位姿与变化字段应完整往返");
+            vehicle.setHp(hp);
+            vehicle.getSyncPoses().invalidate();
+            helper.assertTrue(!decoded.common().applyTo(vehicle, vehicle.getSyncedData(), decoded.status())
+                    && vehicle.getHp() == hp, "缺少基线时整批拒收");
+            helper.assertTrue(correction.common().applyTo(vehicle, vehicle.getSyncedData(), correction.status())
+                    && decoded.common().applyTo(vehicle, vehicle.getSyncedData(), decoded.status())
+                    && vehicle.getHp() == hp / 2, "有基线时接受携带增量的重复位姿");
+            var invalid = new AssemblySync(vehicle.uuid, true, correction.common().entries());
+            helper.assertTrue(!invalid.applyTo(vehicle, vehicle.getSyncedData(), List.of()),
+                    "复用包不能同时携带子件位姿");
+            VehicleAssemblySyncPayload.collectChanges(vehicle);
+            root.setRotation(new com.jme3.math.Quaternion().fromAngles(0, 0.5f, 0));
+            var turned = VehicleAssemblySyncPayload.collectChanges(vehicle);
+            helper.assertTrue(!turned.common().repeatPose() && turned.common().entries().size() == count,
+                    "单个关节旋转时整组恢复完整位姿");
+            vehicle.addPart(turret(helper));
+            helper.assertTrue(!decoded.common().applyTo(vehicle, vehicle.getSyncedData(), decoded.status()),
+                    "已变化的成员集不能消费旧基线的重复包");
+            var changed = VehicleAssemblySyncPayload.collectChanges(vehicle);
+            helper.assertTrue(!changed.common().repeatPose() && changed.common().entries().size() > count,
+                    "结构变化后发送完整位姿");
+            helper.succeed();
+        } finally {
+            bytes.release();
+            ObjectManager.removeVehicle(vehicle, false);
+        }
+    }
+
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
     public static void assemblySyncCarriesEveryPoseAndRejectsForeignMembers(GameTestHelper helper) {
         var level = helper.getLevel();
         var first = turret(helper);

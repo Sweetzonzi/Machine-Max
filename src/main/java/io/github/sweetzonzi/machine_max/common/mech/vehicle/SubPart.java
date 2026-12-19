@@ -575,10 +575,12 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         }
     }
 
-    /**
-     * 服务端主线程在整机结算后采样一次。呈现缓冲按位姿键入队，
-     * 静止或仅有速度变化时也要和其他子件同拍推进。
-     */
+    /** 在消耗脏字段前核对位置与旋转，其他字段可和重复位姿一起下发。 */
+    public boolean hasDirtyPose() {
+        return syncedData.itemsById[DATA_POS_ID.id()].isDirty() || syncedData.itemsById[DATA_ROT_ID.id()].isDirty();
+    }
+
+    /** 服务端主线程，整组发送完整位姿时补齐每个成员的位置和旋转。 */
     public List<SynchedEntityData.DataValue<?>> packSyncValues() {
         var dirty = syncedData.packDirty();
         List<SynchedEntityData.DataValue<?>> values = dirty == null ? new ArrayList<>(2) : dirty;
