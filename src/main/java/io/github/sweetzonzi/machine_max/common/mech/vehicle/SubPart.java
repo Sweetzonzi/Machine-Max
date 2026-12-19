@@ -8,12 +8,13 @@ import cn.solarmoon.spark_core.physics.body.ManifoldPoint;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
+import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkManager;
+import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkSection;
 import cn.solarmoon.spark_core.physics.terrain.SectionSnapshot;
 import cn.solarmoon.spark_core.util.PPhase;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bullet.collision.*;
-import com.jme3.bullet.collision.shapes.infos.ChildCollisionShape;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
@@ -360,6 +361,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     public final boolean GROUND_COLLISION_ONLY;//是否仅和零件之下的地面方块碰撞
     public final float stepHeight;
     public Vec3 projectedArea = null;
+    /** 服务端启用高度场的零件在本步采样的最低点。禁用攀爬时不采样。 */
     public float bodyMinY = -99999;
     public final HashSet<BlockPos> climbableBlocks = new HashSet<>();
     public final LocalHeightField heightField = new LocalHeightField(3);//爬坡辅助用高度场
@@ -371,6 +373,10 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      */
     @Getter(AccessLevel.NONE)
     private final TerrainGeometry terrainGeometry;
+
+    /** 物理线程每个零件实例只报告一次非法接触索引。 */
+    @Getter(AccessLevel.NONE)
+    private boolean invalidContactReported;
 
     // === 性能优化缓存：LocalHeightField.rebuild ===
     /** 上次重建高度场时的中心方块X坐标 */
@@ -802,6 +808,8 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     // ===== 临时流体动力计算向量缓存，避免每 tick 分配 =====
+    @Getter(AccessLevel.NONE)
+    private final List<PhysicsRayTestResult> aeroRayHits = new ArrayList<>();
     private final Vector3f tmpRigidVel = new Vector3f();
     private final Vector3f tmpLocalVel = new Vector3f();
     private final Vector3f tmpWorldVel = new Vector3f();
@@ -834,17 +842,20 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         }
         if (!isActive()) return;
         for (AbstractConnector connector : this.orderedConnectors()) connector.prePhysicsTick();
+        climbableBlocks.clear();
+        // 气动力和攀爬都由服务端计算，客户端只更新连接器和命中框。
+        if (level.isClientSide()) return;
         this.body.getLinearVelocity(tmpWorldVel);
-        // 仅在服务端且有速度时应用流体动力
-        if (!level.isClientSide() && tmpWorldVel.lengthSquared() > 0.01f) {
+        if (tmpWorldVel.lengthSquared() > 0.01f) {
             for (Map.Entry<String, HydrodynamicAttr> entry : attr.hydrodynamics.entrySet()) {
                 String name = entry.getKey();
                 HydrodynamicAttr hydrodynamicAttr = entry.getValue();
 
                 for (String locatorName : attr.hydrodynamicLocators.get(name)) {
-                    Transform hydroCenterTransform = getLocatorLocalTransform(locatorName);
-                    Vector3f hydroCenterPos = hydroCenterTransform.getTranslation();
-                    Quaternion hydroCenterRot = hydroCenterTransform.getRotation();
+                    // 默认作用点位于刚体原点。局部位置和朝向在计算中只读。
+                    Transform hydroCenterTransform = findLocatorLocalTransform(locatorName);
+                    Vector3f hydroCenterPos = hydroCenterTransform == null ? Vector3f.ZERO : hydroCenterTransform.getTranslation();
+                    Quaternion hydroCenterRot = hydroCenterTransform == null ? Quaternion.IDENTITY : hydroCenterTransform.getRotation();
 
                     // === 计算气动点局部速度 ===
                     MMMath.relPointLocalVel(hydroCenterPos, this.body, tmpRigidVel);
@@ -864,7 +875,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                         tmpTarget.set(tmpRayDir).multLocal((float) range).addLocal(pos);
 
                         List<PhysicsRayTestResult> results =
-                                getPhysicsLevel().getWorld().rayTest(pos, tmpTarget);
+                                getPhysicsLevel().getWorld().rayTest(pos, tmpTarget, aeroRayHits);
 
                         for (PhysicsRayTestResult ray : results) {
                             var hit = ray.getCollisionObject();
@@ -879,6 +890,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                                 break;
                             }
                         }
+                        aeroRayHits.clear();
                     }
 
                     if (occlusion <= 0f) continue;
@@ -898,10 +910,11 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                     MyQuaternion.rotateInverse(hydroCenterRot, tmpLocalAeroForce, tmpRigidAeroForce);
 
                     // === 应用到世界 ===
-                    Vector3f worldAeroForce = MMMath.localVectorToWorldVector(tmpRigidAeroForce, this.body);
+                    Quaternion rotation = body.getPhysicsRotation(null);
+                    Vector3f worldAeroForce = MMMath.localVectorToWorldVector(tmpRigidAeroForce, rotation);
                     this.body.applyForce(
                             worldAeroForce,
-                            MMMath.localVectorToWorldVector(hydroCenterPos, this.body)
+                            MMMath.localVectorToWorldVector(hydroCenterPos, rotation)
                     );
                     // 行车记录仪：整车气动合力按装配体累加，不参与物理
                     if (this.part.assembly instanceof VehicleCore vehicle) {
@@ -911,14 +924,15 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             }
         }
         //攀爬辅助处理
-        climbableBlocks.clear();
-        if (!level.isClientSide() && attr.blockCollision.collidesWithTerrain()) {
+        if (attr.blockCollision.collidesWithTerrain()) {
+            // 负高度禁用整条攀爬链路，保留原始地形接触。
+            if (stepHeight < 0f) return;
             Vector3f pos = body.getPhysicsLocation(null);
             Quaternion currentRot = body.getPhysicsRotation(null);
             // 底盘俯仰、偏心轮自转和碰撞箱启停都可能改变最低点。
             bodyMinY = terrainGeometry.minY(pos, currentRot, id -> getHitBox(id).isActive());
             if (Float.isNaN(bodyMinY)) bodyMinY = ShapeHelper.getShapeMinY(body, 0.1f);
-            if (!Float.isFinite(bodyMinY)) return; // 没有激活的地形形状
+            if (!Float.isFinite(bodyMinY)) return;
 
             int blockX = (int) Math.floor(pos.x);
             int blockZ = (int) Math.floor(pos.z);
@@ -937,7 +951,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             int maxX = (int) Math.ceil(aabb.maxX);
             int maxZ = (int) Math.ceil(aabb.maxZ);
             ClimbRange range = new ClimbRange(bodyMinY, stepHeight);
-            ToDoubleFunction<BlockPos> topAt = this::climbSurfaceTop;
+            var topAt = new ClimbSurface(getPhysicsLevel().terrainManager);
             for (int x = minX; x <= maxX; x++) {
                 for (int z = minZ; z <= maxZ; z++) {
                     range.collect(x, z, topAt, climbableBlocks);
@@ -948,20 +962,41 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 查询指定方块列中可参与高度场与攀爬判定的地表顶高。
-     * <p>树叶、植株及其它不属于高度场表面的方块返回 {@link Double#NaN}，保留正常碰撞与破坏路径。</p>
-     * <p>调用线程：物理线程。</p>
-     *
-     * @param pos 要查询的世界方块位置
-     * @return 方块碰撞形状的世界顶高；区块数据不可用或方块不属于高度场表面时返回 {@link Double#NaN}
+     * 物理线程在一次方块范围扫描或一次虚拟立面搜索内复用所在区段的引用。
+     * 换区段时重新查找，方块快照逐格实时读取，保证同一步内已破坏的方块立即失效。
      */
-    private double climbSurfaceTop(BlockPos pos) {
-        SectionSnapshot.BlockSnapshot block = getPhysicsLevel().terrainManager.getBlockSnapshotAt(pos);
-        if (block == null || !LocalHeightField.isHeightFieldSurface(block.getState())) return Double.NaN;
-        BlockState state = block.getState();
-        double height = state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
-                ? 1.0 : state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).max(Direction.Axis.Y);
-        return pos.getY() + height;
+    private static final class ClimbSurface implements ToDoubleFunction<BlockPos> {
+        private final PhysicsChunkManager manager;
+        private PhysicsChunkSection section;
+        private int cx, cy, cz;
+
+        private ClimbSurface(PhysicsChunkManager manager) {
+            this.manager = manager;
+        }
+
+        /**
+         * 读取可参与高度场的地表顶高。
+         *
+         * @param pos 世界坐标，仅本次读取有效
+         * @return 世界顶高，未加载或无有效地表时返回 NaN
+         */
+        @Override
+        public double applyAsDouble(BlockPos pos) {
+            int x = pos.getX() >> 4, y = pos.getY() >> 4, z = pos.getZ() >> 4;
+            if (section == null || x != cx || y != cy || z != cz) {
+                cx = x;
+                cy = y;
+                cz = z;
+                section = manager.getSectionForBlockPos(pos);
+                if (section == null) return Double.NaN;
+            }
+            SectionSnapshot.BlockSnapshot block = section.getBlockSnapshot(pos);
+            if (block == null || !LocalHeightField.isHeightFieldSurface(block.getState())) return Double.NaN;
+            BlockState state = block.getState();
+            double height = state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+                    ? 1.0 : state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).max(Direction.Axis.Y);
+            return pos.getY() + height;
+        }
     }
 
     /**
@@ -976,14 +1011,14 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      */
     public ClimbWall findClimbWall(BlockPos contactBlock, int hitBoxIndex, float maxPenetration) {
         if (level.isClientSide() || !GROUND_COLLISION_ONLY || !attr.climbAssist || stepHeight < 0f
-                || !isWheelSurface(hitBoxIndex) || !Float.isFinite(bodyMinY)) return null;
+                || !isWheelSurface(hitBoxIndex) || !Float.isFinite(bodyMinY) || climbableBlocks.isEmpty()) return null;
 
         Vector3f center = terrainContactCenter(hitBoxIndex);
         float radius = getWheelRadius(hitBoxIndex);
         Vector3f velocity = MMMath.worldPointWorldVel(center, body);
         float stepSeconds = 1f / getPhysicsLevel().getTps();
         return ClimbWall.find(contactBlock, center, velocity, radius, bodyMinY, stepHeight, stepSeconds,
-                maxPenetration, climbableBlocks, this::climbSurfaceTop, this::climbWallFaceTouchesWheel);
+                maxPenetration, climbableBlocks, new ClimbSurface(getPhysicsLevel().terrainManager), this::climbWallFaceTouchesWheel);
     }
 
     /**
@@ -1911,17 +1946,30 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         return MassUtil.getEquivalentMass(this);
     }
 
+    /**
+     * 主线程或物理线程按子形状索引查找本实例的命中框，不筛选激活状态。
+     *
+     * @param contactPointIndex 碰撞或射线报告的子形状序号，从 0 开始
+     * @return 对应的命中框，索引越界时记录错误并返回首个命中框
+     */
     @NotNull
     public HitBox getHitBox(int contactPointIndex) {
-        try {
-            ChildCollisionShape[] children = this.collisionShape.listChildren();
-            if (children.length >= contactPointIndex)
-                return getHitBox(children[contactPointIndex].getShape().nativeId());
-            else throw new IndexOutOfBoundsException();
-        } catch (IndexOutOfBoundsException e) {
+        var shape = attr.getContactShape(contactPointIndex);
+        if (shape == null) {
             MachineMax.LOGGER.error("No matching child shape of sub-part {}-{} found for contact point id: {}", part.name, name, contactPointIndex);
             return hitBoxes.values().iterator().next();
         }
+        return getHitBox(shape);
+    }
+
+    /**
+     * 主线程或物理线程将共享的子形状属性解析到本实例的命中框。
+     *
+     * @param shape 已匹配的子形状
+     * @return 本实例的命中框，缺少名称时按原生标识查询
+     */
+    private HitBox getHitBox(SubPartAttr.ContactShape shape) {
+        return shape.name() == null ? getHitBox(shape.id()) : hitBoxes.get(shape.name());
     }
 
     @NotNull
@@ -1948,17 +1996,10 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      */
     @Nullable
     public HitBox findPickableHitBox(int childIndex) {
-        if (childIndex < 0) return null;
-        ChildCollisionShape[] children = collisionShape.listChildren();
-        if (childIndex >= children.length) return null;
-        long shapeId = children[childIndex].getShape().nativeId();
-        String hitBoxName = attr.getHitBoxNames().get(shapeId);
-        if (hitBoxName == null) return null;
-        HitBox hitBox = hitBoxes.get(hitBoxName);
-        if (hitBox == null || !hitBox.isActive()) return null;
-        boolean auxiliaryWheelSurface = attr.getIsWheelSurface().containsKey(shapeId)
-                && attr.getWheelHalfWidths().containsKey(shapeId);
-        return auxiliaryWheelSurface ? null : hitBox;
+        var shape = attr.getContactShape(childIndex);
+        if (shape == null || shape.name() == null || (shape.wheel() && shape.surface())) return null;
+        HitBox hitBox = hitBoxes.get(shape.name());
+        return hitBox != null && hitBox.isActive() ? hitBox : null;
     }
 
     /**
@@ -1975,20 +2016,14 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 查询子形状是否为轮胎碰撞形状
+     * 主线程或物理线程查询子形状是否属于轮胎，包括轮面球体和拾取圆柱。
      *
-     * @param contactPointIndex 子形状ID
-     * @return 是否为轮胎碰撞形状
+     * @param contactPointIndex 子形状序号，从 0 开始
+     * @return 轮胎形状返回 true，索引越界返回 false
      */
     public boolean isWheel(int contactPointIndex) {
-        try {
-            ChildCollisionShape[] children = this.collisionShape.listChildren();
-            if (children.length >= contactPointIndex)
-                return isWheel(children[contactPointIndex].getShape().nativeId());
-            else throw new IndexOutOfBoundsException();
-        } catch (IndexOutOfBoundsException e) {
-            return false;
-        }
+        var shape = attr.getContactShape(contactPointIndex);
+        return shape != null && shape.wheel();
     }
 
     /**
@@ -2002,15 +2037,14 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 查询子形状是否为轮胎面
+     * 主线程或物理线程查询子形状是否为参与地形接触的轮面球体。
      *
-     * @param contactPointIndex 子形状ID
-     * @return 是否为轮胎面
+     * @param contactPointIndex 子形状序号，从 0 开始
+     * @return 轮面球体返回 true，索引越界返回 false
      */
     public boolean isWheelSurface(int contactPointIndex) {
-        ChildCollisionShape[] children = this.collisionShape.listChildren();
-        return contactPointIndex >= 0 && contactPointIndex < children.length
-                && isWheelSurface(children[contactPointIndex].getShape().nativeId());
+        var shape = attr.getContactShape(contactPointIndex);
+        return shape != null && shape.surface();
     }
 
     /**
@@ -2024,20 +2058,14 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 获取轮胎半径
+     * 主线程或物理线程读取变体缩放后的轮面半径。
      *
-     * @param contactPointIndex 接触点序号
-     * @return 轮胎半径
+     * @param contactPointIndex 子形状序号，从 0 开始
+     * @return 轮面半径，单位为米，非轮面或索引越界返回 0
      */
     public float getWheelRadius(int contactPointIndex) {
-        try {
-            ChildCollisionShape[] children = this.collisionShape.listChildren();
-            if (children.length >= contactPointIndex)
-                return getWheelRadius(children[contactPointIndex].getShape().nativeId());
-            else throw new IndexOutOfBoundsException();
-        } catch (IndexOutOfBoundsException e) {
-            return 0f;
-        }
+        var shape = attr.getContactShape(contactPointIndex);
+        return shape != null ? shape.radius() : 0f;
     }
 
     public float getWheelRadius(long childShapeId) {
@@ -2078,48 +2106,35 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 碰撞是否发生在轮胎碰撞体的有效范围内
+     * 物理线程检查子形状对应的命中框是否允许接触。非法索引禁用接触，每个实例首次遇到时记录警告。
      *
-     * @param contactPointIndex 接触点序号
-     * @param contactPoint      接触点
-     * @return true则有效，false则无效
+     * @param contactPointIndex Bullet 回调中的子形状序号，从 0 开始
+     * @return 索引越界或命中框未激活时返回 false
      */
-    public boolean isEffectiveContact(int contactPointIndex, Vector3f contactPoint, boolean worldContact) {
-        ChildCollisionShape[] children = this.collisionShape.listChildren();
-        ChildCollisionShape child = children[contactPointIndex];
-        long shapeId = child.getShape().nativeId();
-        // 检查HitBox是否激活
-        HitBox hitBox = getHitBox(shapeId);
-        if (hitBox != null && !hitBox.isActive()) {
+    public boolean isEffectiveContact(int contactPointIndex) {
+        var shape = attr.getContactShape(contactPointIndex);
+        if (shape == null) {
+            if (!invalidContactReported) {
+                invalidContactReported = true;
+                MachineMax.LOGGER.warn("Ignoring invalid contact index {} for sub-part {}-{} ({} children)",
+                        contactPointIndex, part.name, name, collisionShape.countChildren());
+            }
             return false;
         }
-        if (isWheel(shapeId) && isWheelSurface(shapeId)) {
-            return true;
-//            float halfWidth = attr.getWheelHalfWidths().getOrDefault(shapeId, 0f);
-//            if (worldContact) {
-//                // 子形状 -> 刚体
-//                Transform wheelToBody = child.copyTransform(null);
-//                // 刚体 -> 世界
-//                Transform bodyToWorld = body.getTransform(null);
-//                // 子形状 -> 世界
-//                Transform wheelToWorld = MyMath.combine(wheelToBody, bodyToWorld, null);
-//                // 世界 -> 子形状
-//                Transform worldToWheel = wheelToWorld.invert();
-//                // 世界接触点 -> 子形状局部坐标
-//                var localContactPoint =
-//                        SparkMathKt.toVector3f(contactPoint).mulPosition(SparkMathKt.toMatrix4f(worldToWheel.toTransformMatrix()));
-//                // X 轴即轮胎宽度方向
-//                return Math.abs(localContactPoint.x) <= halfWidth;
-//            } else {
-//                // 刚体 -> 局部
-//                Transform bodyToWheel = child.copyTransform(null).invert();
-//                // 刚体接触点 -> 子形状局部坐标
-//                var localContactPoint =
-//                        SparkMathKt.toVector3f(contactPoint).mulPosition(SparkMathKt.toMatrix4f(bodyToWheel.toTransformMatrix()));
-//                // X 轴即轮胎宽度方向
-//                return Math.abs(localContactPoint.x) <= halfWidth;
-//            }
-        } else return true;
+        HitBox hitBox = getHitBox(shape);
+        return hitBox == null || hitBox.isActive();
+    }
+
+    /**
+     * 供传入接触点的调用方使用。物理线程按子形状索引与命中框激活状态判定接触。
+     *
+     * @param contactPointIndex 子形状序号，从 0 开始
+     * @param contactPoint 接触点坐标，不参与判定
+     * @param worldContact 坐标是否位于世界空间，不参与判定
+     * @return 索引越界或命中框未激活时返回 false
+     */
+    public boolean isEffectiveContact(int contactPointIndex, Vector3f contactPoint, boolean worldContact) {
+        return isEffectiveContact(contactPointIndex);
     }
 
     public Transform getLerpedLocatorWorldTransform(String locatorName, float partialTick) {
@@ -2138,41 +2153,60 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         }
     }
 
+    /**
+     * 主线程或物理线程查找变体在装载时计算的定位器局部位姿。
+     *
+     * @param locatorName 定位器名称，空名称表示刚体原点
+     * @return 变体共享的只读位姿，名称为空或不存在时返回 {@code null}
+     */
+    @Nullable
+    private Transform findLocatorLocalTransform(String locatorName) {
+        return locatorName == null || locatorName.isEmpty() ? null : attr.getLocatorTransforms().get(locatorName);
+    }
+
+    /**
+     * 主线程或物理线程按刚体实时位姿计算定位器的世界位姿。
+     *
+     * @param locatorName 定位器名称
+     * @return 定位器的世界位姿，名称为空或不存在时返回刚体位姿
+     */
     public Transform getLocatorWorldTransform(String locatorName) {
-        try {
-            if (locatorName.isEmpty()) throw new NullPointerException();
-            Transform localTransform = attr.getLocatorTransforms().getOrDefault(locatorName, new Transform());
-            return MyMath.combine(localTransform, body.getTransform(null), null);
-        } catch (Exception e) {
-            return body.getTransform(null);
-        }
+        Transform local = findLocatorLocalTransform(locatorName);
+        Transform world = body.getTransform(null);
+        return local == null ? world : MyMath.combine(local, world, null);
     }
 
+    /**
+     * 主线程或物理线程读取定位器在刚体局部坐标系中的位姿。
+     *
+     * @param locatorName 定位器名称
+     * @return 共享的只读位姿，名称为空或不存在时返回独立的单位变换
+     */
     public Transform getLocatorLocalTransform(String locatorName) {
-        try {
-            if (locatorName.isEmpty()) throw new NullPointerException();
-            return attr.getLocatorTransforms().getOrDefault(locatorName, new Transform());
-        } catch (Exception e) {
-            return new Transform();
-        }
+        Transform local = findLocatorLocalTransform(locatorName);
+        return local == null ? new Transform() : local;
     }
 
+    /**
+     * 主线程或物理线程读取定位器的实时世界坐标。刚体原点只需读取位置。
+     *
+     * @param locatorName 定位器名称
+     * @return 世界坐标，单位为米，名称为空或不存在时返回刚体原点
+     */
     public Vector3f getLocatorWorldPos(String locatorName) {
-        try {
-            if (locatorName.isEmpty()) throw new NullPointerException();
-            return getLocatorWorldTransform(locatorName).getTranslation();
-        } catch (Exception e) {
-            return body.getTransform(null).getTranslation();
-        }
+        if (locatorName == null || locatorName.isEmpty()) return body.getPhysicsLocation(null);
+        return getLocatorWorldTransform(locatorName).getTranslation();
     }
 
+    /**
+     * 主线程或物理线程读取定位器的刚体局部坐标。
+     *
+     * @param locatorName 定位器名称
+     * @return 共享的只读局部坐标，单位为米，名称为空或不存在时返回独立的零向量
+     */
     public Vector3f getLocatorLocalPos(String locatorName) {
-        try {
-            if (locatorName.isEmpty()) throw new NullPointerException();
-            return getLocatorLocalTransform(locatorName).getTranslation();
-        } catch (Exception e) {
-            return new Vector3f();
-        }
+        Transform local = findLocatorLocalTransform(locatorName);
+        return local == null ? new Vector3f() : local.getTranslation();
     }
 
     /**

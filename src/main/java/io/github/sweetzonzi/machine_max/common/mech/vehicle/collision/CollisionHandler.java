@@ -212,48 +212,42 @@ public class CollisionHandler {
     // ==================== 公共入口 ====================
 
     /**
-     * 碰撞预处理，由物理引擎在接触产生时同步回调。
-     * 替代原 SubPart.onPreContact。
-     * <ul>
-     *   <li>忽略客户端非激活部件、无效碰撞点</li>
-     *   <li>对方为方块时执行攀爬辅助预判</li>
-     * </ul>
+     * 物理线程在接触产生时检查命中框，原版地形接触按需读取落点并预判攀爬。
      *
-     * @return false 表示跳过本次碰撞
+     * @param o1 本零件的碰撞体
+     * @param o2 对方碰撞体
+     * @param point1 本零件侧接触点
+     * @param point2 对方侧接触点
+     * @param manifoldPointId Bullet 原生接触点标识
+     * @return 允许求解时返回 true，客户端零件未激活或接触无效时返回 false
      */
     public boolean onPreContact(PhysicsCollisionObject o1, PhysicsCollisionObject o2,
                                 ManifoldPoint point1, ManifoldPoint point2,
                                 long manifoldPointId) {
         Level level = subPart.getLevel();
         if (level.isClientSide() && !subPart.isActive()) return false;
-        PhysicsRigidBody other = (PhysicsRigidBody) o2;
-        Vector3f normal = new Vector3f();
         int hitBoxIndex = point1.getTriangleIndex();
-        Vector3f worldContactPoint = new Vector3f();
-        point1.getPositionWorld(worldContactPoint);
-        //无效接触点（超出轮胎宽度的碰撞等）直接忽略
-        if (!subPart.isEffectiveContact(hitBoxIndex, worldContactPoint, true)) {
+        if (!subPart.isEffectiveContact(hitBoxIndex)) {
             disableContact(manifoldPointId);
             return false;
         }
-        point2.getNormalWorld(normal);
-        //对方为方块时执行预碰撞判定（攀爬辅助等）
-        if (other.getCollisionGroup() == CollisionGroups.TERRAIN) {
-            return preProcessBlockCollision(other, normal, worldContactPoint, hitBoxIndex, manifoldPointId);
+        if (o2.getCollisionGroup() == CollisionGroups.TERRAIN) {
+            return preProcessBlockCollision((PhysicsRigidBody) o2, point1, hitBoxIndex, manifoldPointId);
         }
         return true;
     }
 
-    /** 物理线程复用的支撑接触法线与点位缓冲。 */
-    private final Vector3f wheelSupportPoint = new Vector3f();
+    /** 物理线程复用的支撑接触法线缓冲。 */
+    private final Vector3f wheelSupportNormal = new Vector3f();
 
     /**
-     * 判断碰撞处理后的接触是否为轮面提供向上支撑。判据使用接触几何，与求解冲量无关。
+     * 物理线程判断碰撞处理后的接触是否为轮面提供向上支撑。判据使用接触几何，与求解冲量无关。
      *
      * @param other 接触对方的物理宿主
      * @param wheelPoint 轮侧接触点
      * @param otherPoint 对方接触点，供读取指向轮面的世界法线
      * @param previouslySupported 上个完成物理步的支撑状态，用于选择迟滞阈值
+     * @return 有效轮面与外部支撑面的距离、法线均满足支撑条件时返回 true
      */
     public boolean isWheelSupport(Object other, ManifoldPoint wheelPoint, ManifoldPoint otherPoint,
                                   boolean previouslySupported) {
@@ -270,50 +264,41 @@ public class CollisionHandler {
         int shape = wheelPoint.getTriangleIndex();
         if (!subPart.isWheelSurface(shape)) return false;
         // 取对方指向轮面的法线，保留正负以排除顶面接触。
-        float up = otherPoint.getNormalWorld(wheelSupportPoint).y;
+        float up = otherPoint.getNormalWorld(wheelSupportNormal).y;
         if (!Float.isFinite(up) || up < (previouslySupported ? WHEEL_SUPPORT_EXIT_Y : WHEEL_SUPPORT_ENTER_Y)) {
             return false;
         }
-        return subPart.isEffectiveContact(shape, wheelPoint.getPositionWorld(wheelSupportPoint), true);
+        return subPart.isEffectiveContact(shape);
     }
 
     /**
-     * 碰撞处理主入口，由物理引擎在碰撞约束求解后同步回调。
-     * 替代原 SubPart.onContactProcessed。
-     * <p>执行流程：</p>
-     * <ol>
-     *   <li>获取碰撞参数并验证有效性</li>
-     *   <li>计算相对速度与碰撞角</li>
-     *   <li>根据碰撞箱重设摩擦系数</li>
-     *   <li>按碰撞类型分发到对应处理方法</li>
-     * </ol>
+     * 物理线程处理有效接触，计算相对速度与碰撞角，设置摩擦并按对方类型分派。
+     * <p>静态地形没有接触点速度，只有运动的对方刚体需要读取局部力臂。</p>
+     *
+     * @param o1 本零件的碰撞体
+     * @param o2 对方刚体
+     * @param point1 本零件侧接触点
+     * @param point2 对方侧接触点
+     * @param manifoldPointId Bullet 原生接触点标识
      */
     public void onContactProcessed(PhysicsCollisionObject o1, PhysicsCollisionObject o2,
                                    ManifoldPoint point1, ManifoldPoint point2,
                                    long manifoldPointId) {
         Level level = subPart.getLevel();
         if (level.isClientSide() && !subPart.isActive()) return;
-        PhysicsRigidBody other = (PhysicsRigidBody) o2;
-        var otherOwner = PhysicsBodyExtensionKt.getOwner(other);
-
-        Vector3f normal = new Vector3f();
         int hitBoxIndex = point1.getTriangleIndex();
-        int otherHitBoxIndex = point2.getTriangleIndex();
-        Vector3f worldContactPoint = new Vector3f();
-        Vector3f localContactPoint = new Vector3f();
-        Vector3f otherLocalContactPoint = new Vector3f();
-        point1.getPositionWorld(worldContactPoint);
-        point1.getLocalPoint(localContactPoint);
-        point2.getLocalPoint(otherLocalContactPoint);
-        //有效性检验
-        if (!subPart.isEffectiveContact(hitBoxIndex, worldContactPoint, true)) {
+        if (!subPart.isEffectiveContact(hitBoxIndex)) {
             disableContact(manifoldPointId);
             return;
         }
+        PhysicsRigidBody other = (PhysicsRigidBody) o2;
+        var otherOwner = PhysicsBodyExtensionKt.getOwner(other);
+        Vector3f worldContactPoint = point1.getPositionWorld(new Vector3f());
+        Vector3f localContactPoint = point1.getLocalPoint(new Vector3f());
         // Spark 按事件接收者重排参数，point1 是本零件，point2 是对方，原生索引仍为 A=0、B=1。
         // Bullet 的 normalWorldOnB 总是 B → A。读地形侧 point2 时，若零件是 A 则直接取值，
         // 若零件是 B 则 getNormalWorld 已取反。两种顺序得到的都是地形 → 零件。
-        point2.getNormalWorld(normal);
+        Vector3f normal = point2.getNormalWorld(new Vector3f());
 
         //计算接触点相对速度
         Vector3f contactVel = MMMath.relPointWorldVel(
@@ -321,8 +306,9 @@ public class CollisionHandler {
                 subPart.body.getPhysicsRotation(null),
                 subPart.body.getLinearVelocity(null),
                 subPart.body.getAngularVelocity(null));
-        if (o2 instanceof PhysicsRigidBody && !other.isStatic())
-            contactVel.subtractLocal(MMMath.relPointWorldVel(otherLocalContactPoint, other));
+        if (!other.isStatic()) {
+            contactVel.subtractLocal(MMMath.relPointWorldVel(point2.getLocalPoint(new Vector3f()), other));
+        }
 
         //计算碰撞角（法线与速度的夹角）
         float impactAngle = (float) Math.toDegrees(Math.acos(normal.dot(contactVel.normalize())));
@@ -333,20 +319,18 @@ public class CollisionHandler {
         setupFriction(hitBox, hitBoxIndex);
 
         //按碰撞对象类型分发
-        if (other.getCollisionGroup() == CollisionGroups.TERRAIN) {
+        int group = other.getCollisionGroup();
+        if (group == CollisionGroups.TERRAIN) {
             processBlockCollision(other, otherOwner, normal, worldContactPoint,
-                    localContactPoint, otherLocalContactPoint, contactVel,
-                    hitBoxIndex, otherHitBoxIndex, impactAngle,
-                    point1, point2, manifoldPointId);
-        } else if (other.getCollisionGroup() == CollisionGroups.PHYSICS_BODY) {
+                    localContactPoint, contactVel, hitBoxIndex, impactAngle, point1, point2, manifoldPointId);
+        } else if (group == CollisionGroups.PHYSICS_BODY) {
             processPartCollision(other, otherOwner, normal, worldContactPoint,
-                    contactVel, hitBoxIndex, otherHitBoxIndex, impactAngle, manifoldPointId);
-        } else if (other.getCollisionGroup() == CollisionGroups.PAWN) {
+                    contactVel, hitBoxIndex, point2.getTriangleIndex(), impactAngle, manifoldPointId);
+        } else if (group == CollisionGroups.PAWN) {
             if (otherOwner instanceof net.minecraft.world.entity.Entity contactEntity
                     && !(contactEntity instanceof CollisionObjectEntity)) {
-                processEntityCollision(other, normal, worldContactPoint, localContactPoint,
-                        otherLocalContactPoint, contactVel,
-                        hitBoxIndex, otherHitBoxIndex, impactAngle, manifoldPointId);
+                processEntityCollision(other, normal, worldContactPoint, contactVel,
+                        hitBoxIndex, impactAngle, manifoldPointId);
             }
         }
     }
@@ -416,22 +400,22 @@ public class CollisionHandler {
      * <p>调用线程：物理线程。</p>
      *
      * @param other 接触对中的另一刚体
-     * @param normal 当前接触的世界法线
-     * @param worldContactPoint Bullet 报告的世界接触点，单位为米
+     * @param point 零件侧接触点，仅原版地形的有效接触需要读取其世界坐标
      * @param hitBoxIndex 子零件侧的接触子形状索引
      * @param manifoldPointId Bullet 原生接触点标识
      * @return true 表示保留本次碰撞，false 表示跳过
      */
-    private boolean preProcessBlockCollision(PhysicsRigidBody other, Vector3f normal,
-                                             Vector3f worldContactPoint, int hitBoxIndex,
-                                             long manifoldPointId) {
+    private boolean preProcessBlockCollision(PhysicsRigidBody other, ManifoldPoint point,
+                                             int hitBoxIndex, long manifoldPointId) {
         var otherOwner = PhysicsBodyExtensionKt.getOwner(other);
         if (otherOwner instanceof PhysicsChunkSection terrain) {
             //轮胎的圆柱是拾取/命中判定用的辅助形状：它整颗都在同一 hitbox 的球体内，只在侧壁
             //突出约 1 cm。地形接触由球体负责，圆柱的地形接触只会给出侧壁方向的额外法线，直接跳过。
             if (subPart.isWheel(hitBoxIndex) && !subPart.isWheelSurface(hitBoxIndex)) return false;
             other.shouldShowDebugBoxWhenNonColldeWith = true;
-            BlockPos blockPos = terrain.getBlockPosFromContactPoint(worldContactPoint, normal, 0);
+            // 预判的法向偏移为零，直接对零件侧落点向下取整。
+            Vector3f worldContactPoint = point.getPositionWorld(new Vector3f());
+            BlockPos blockPos = BlockPos.containing(worldContactPoint.x, worldContactPoint.y, worldContactPoint.z);
             //已逻辑移除的方块：section 的碰撞形状要等异步重建才换新，这段时间里 Bullet 仍会为它
             //造新接触点并按满刚性求解。这里在落点真正侵入时不建这个点，免得它在本步被 Processed
             //禁用之前先顶零件一次（§5.3）。未侵入的接触对求解器没有贡献，照常保留。
@@ -581,22 +565,31 @@ public class CollisionHandler {
     // ==================== 方块碰撞处理（合并Terrain+CreateTerrain） ====================
 
     /**
-     * 方块碰撞分发，同时处理原版区块和 Create 模组装置的碰撞。
-     * 合并了原 SubPart.onCollideWithTerrain 和 onCollideWithCreateTerrain。
+     * 物理线程分派原版区块和 Create 装置碰撞。只有 Create 装置需要对方子形状索引来解析方块。
+     *
+     * @param other 对方刚体
+     * @param otherOwner 对方刚体的物理宿主
+     * @param normal 地形指向零件的世界法线
+     * @param worldContactPoint 零件侧世界接触点，单位为米
+     * @param localContactPoint 零件侧局部接触点，单位为米
+     * @param contactVel 接触点相对速度，单位为米每秒
+     * @param hitBoxIndex 零件侧子形状索引
+     * @param impactAngle 撞击角度，单位为度
+     * @param point1 零件侧接触点
+     * @param point2 地形侧接触点
+     * @param manifoldPointId Bullet 原生接触点标识
      */
     private void processBlockCollision(PhysicsRigidBody other, PhysicsHost otherOwner,
                                        Vector3f normal, Vector3f worldContactPoint,
-                                       Vector3f localContactPoint, Vector3f otherLocalContactPoint,
-                                       Vector3f contactVel, int hitBoxIndex, int otherHitBoxIndex,
+                                       Vector3f localContactPoint, Vector3f contactVel, int hitBoxIndex,
                                        float impactAngle, ManifoldPoint point1, ManifoldPoint point2,
                                        long manifoldPointId) {
         if (otherOwner instanceof PhysicsChunkSection terrain) {
             handleTerrainCollision(other, terrain, normal, worldContactPoint, localContactPoint,
-                    otherLocalContactPoint, contactVel, hitBoxIndex, otherHitBoxIndex,
-                    impactAngle, point1, point2, manifoldPointId);
+                    contactVel, hitBoxIndex, impactAngle, point1, point2, manifoldPointId);
         } else if (CreateCompat.isLoaded() && CreateCollisionResolver.isCreateOwner(otherOwner)) {
             handleCreateTerrainCollision(other, otherOwner, normal, worldContactPoint, localContactPoint,
-                    contactVel, hitBoxIndex, otherHitBoxIndex, impactAngle, manifoldPointId);
+                    contactVel, hitBoxIndex, point2.getTriangleIndex(), impactAngle, manifoldPointId);
         }
     }
 
@@ -611,10 +604,8 @@ public class CollisionHandler {
      * @param normal 当前接触世界法线，可能被内部棱判据修正
      * @param worldContactPoint Bullet 报告的世界接触点，单位为米
      * @param localContactPoint 零件侧局部接触点，单位为米
-     * @param otherLocalContactPoint 地形侧局部接触点，单位为米
      * @param contactVel 接触点相对速度，单位为米每秒
      * @param hitBoxIndex 零件侧接触子形状索引
-     * @param otherHitBoxIndex 地形侧接触子形状索引
      * @param impactAngle 碰撞回调提供的撞击角度，单位为度
      * @param point1 接触回调中的第一个接触点视图
      * @param point2 接触回调中的第二个接触点视图
@@ -622,8 +613,7 @@ public class CollisionHandler {
      */
     private void handleTerrainCollision(PhysicsRigidBody other, PhysicsChunkSection terrain,
                                         Vector3f normal, Vector3f worldContactPoint,
-                                        Vector3f localContactPoint, Vector3f otherLocalContactPoint,
-                                        Vector3f contactVel, int hitBoxIndex, int otherHitBoxIndex,
+                                        Vector3f localContactPoint, Vector3f contactVel, int hitBoxIndex,
                                         float impactAngle, ManifoldPoint point1, ManifoldPoint point2,
                                         long manifoldPointId) {
         Level level = subPart.getLevel();
@@ -707,6 +697,15 @@ public class CollisionHandler {
             GroundResponse response = applyGroundContact(manifoldPointId, partIsA, rawNormal, field,
                     subPart.attr.climbAssist, center, radius, subPart.body, erpRate);
             if (response == GroundResponse.IGNORE) return;
+            // 接管的干燥履带接触不消费滑移率，湿滑倍率恒为 1。
+            // 轮胎、湿滑面、客户端效果与普通撞击均走完整路径。
+            if ((response == GroundResponse.HEIGHT_FIELD || response == GroundResponse.SUPPORT)
+                    && !level.isClientSide()
+                    && blockSlip == 0f && subPart.isTrackContact(hitBoxIndex)) {
+                writeScalarFriction(manifoldPointId, blockFriction, 1f);
+                writeRollingFriction(manifoldPointId, blockRollingFriction, radius);
+                return;
+            }
             if (response == GroundResponse.SUPPORT) {
                 setupContactFriction(manifoldPointId, rawNormal, contactVel, localContactPoint,
                         hitBox, hitBoxIndex, blockFriction, blockRollingFriction, blockSlip);
@@ -916,10 +915,7 @@ public class CollisionHandler {
             float wetFactor = (1f - effectiveSlip) * (1f - effectiveSlip * Math.abs(slipRatio) * 0.7f);
             if (trackContact) {
                 //履带：前向/侧向摩擦由 body 的各向异性摩擦承担，这里只写合成摩擦标量
-                ManifoldPoints.setCombinedFriction(manifoldPointId,
-                        Math.max(0.001f, subPart.body.getFriction() * blockFriction * wetFactor));
-                ManifoldPoints.setFlags(manifoldPointId,
-                        ManifoldPoints.getFlags(manifoldPointId) & ~ContactPointFlag.LATERAL_FRICTION);
+                writeScalarFriction(manifoldPointId, blockFriction, wetFactor);
             } else if (tireContact) {
                 //侧偏曲线读实时轮轴与轮心的相对平动；椭圆及求解方向读接触点的切向滑动。
                 float slipAngleDeg = motion == null ? 0f : motion.slipAngleDegrees();
@@ -927,26 +923,48 @@ public class CollisionHandler {
                         manifoldPointId, blockFriction, wetFactor, motion);
             } else {
                 //非轮胎：各向同性，不设方向，清除可能残留的摩擦方向标志
-                ManifoldPoints.setCombinedFriction(manifoldPointId,
-                        Math.max(0.001f, subPart.body.getFriction() * blockFriction * wetFactor));
-                ManifoldPoints.setFlags(manifoldPointId,
-                        ManifoldPoints.getFlags(manifoldPointId) & ~ContactPointFlag.LATERAL_FRICTION);
+                writeScalarFriction(manifoldPointId, blockFriction, wetFactor);
             }
-            //滚动摩擦的求解器上限是角冲量（N·m·s），而材质里的 rolling_friction 是常规滚阻系数 C_rr。
-            //按 τ = C_rr·N·r 反推每步的角冲量上限：J = C_rr·J_n·r，J_n 取同一接触点本步的法向冲量。
-            //求解器把上限钳成 min(J·J_n, J)，载具的 J_n 远大于 1，第二项恒成立，于是
-            //τ = J/Δt = C_rr·(J_n/Δt)·r = C_rr·N·r —— 与载荷成正比、与步长无关，即常规定义。
-            //力臂取轮面半径；非轮面没有滚动半径，不产生滚阻（车体蹭地由摩擦系数负责）。
-            if (rollingLever > 0f) {
-                ManifoldPoints.setCombinedRollingFriction(manifoldPointId,
-                        Math.max(0f, subPart.body.getRollingFriction() * blockRollingFriction)
-                                * ManifoldPoints.getAppliedImpulse(manifoldPointId)
-                                * rollingLever);
-            } else {
-                ManifoldPoints.setCombinedRollingFriction(manifoldPointId, 0f);
-            }
+            writeRollingFriction(manifoldPointId, blockRollingFriction, rollingLever);
         }
         return slipRatio;
+    }
+
+    /**
+     * 物理线程写入履带和非轮胎接触的标量摩擦并清除轮胎方向标志。
+     *
+     * @param manifoldPointId 本次接触点标识
+     * @param blockFriction 方块摩擦系数
+     * @param wetFactor 湿滑倍率，干燥时为 1
+     */
+    private void writeScalarFriction(long manifoldPointId, float blockFriction, float wetFactor) {
+        ManifoldPoints.setCombinedFriction(manifoldPointId,
+                Math.max(0.001f, subPart.body.getFriction() * blockFriction * wetFactor));
+        ManifoldPoints.setFlags(manifoldPointId,
+                ManifoldPoints.getFlags(manifoldPointId) & ~ContactPointFlag.LATERAL_FRICTION);
+    }
+
+    /**
+     * 物理线程按当前接触的支撑冲量和轮面半径写入滚动摩擦。
+     *
+     * @param manifoldPointId 本次接触点标识
+     * @param blockRollingFriction 方块滚阻系数
+     * @param rollingLever 滚阻力臂，单位为米，无轮面时为 0
+     */
+    private void writeRollingFriction(long manifoldPointId, float blockRollingFriction, float rollingLever) {
+        //滚动摩擦的求解器上限是角冲量（N·m·s），而材质里的 rolling_friction 是常规滚阻系数 C_rr。
+        //按 τ = C_rr·N·r 反推每步的角冲量上限：J = C_rr·J_n·r，J_n 取同一接触点本步的法向冲量。
+        //求解器把上限钳成 min(J·J_n, J)，载具的 J_n 远大于 1，第二项恒成立，于是
+        //τ = J/Δt = C_rr·(J_n/Δt)·r = C_rr·N·r —— 与载荷成正比、与步长无关，即常规定义。
+        //力臂取轮面半径；非轮面没有滚动半径，不产生滚阻（车体蹭地由摩擦系数负责）。
+        if (rollingLever > 0f) {
+            ManifoldPoints.setCombinedRollingFriction(manifoldPointId,
+                    Math.max(0f, subPart.body.getRollingFriction() * blockRollingFriction)
+                            * ManifoldPoints.getAppliedImpulse(manifoldPointId)
+                            * rollingLever);
+        } else {
+            ManifoldPoints.setCombinedRollingFriction(manifoldPointId, 0f);
+        }
     }
 
     /**
@@ -1346,14 +1364,20 @@ public class CollisionHandler {
     // ==================== 实体碰撞处理 ====================
 
     /**
-     * 与生物实体的碰撞处理。
+     * 物理线程处理与生物实体的碰撞。
      * <p>计算碰撞能量在实体和部件之间的分配，造成伤害和击退（含多段连接质量影响）。</p>
+     *
+     * @param other 实体刚体
+     * @param normal 实体指向零件的世界法线
+     * @param worldContactPoint 零件侧世界接触点，单位为米
+     * @param contactVel 接触点相对速度，单位为米每秒
+     * @param hitBoxIndex 零件侧子形状索引
+     * @param impactAngle 撞击角度，单位为度
+     * @param manifoldPointId Bullet 原生接触点标识
      */
     private void processEntityCollision(PhysicsRigidBody other, Vector3f normal,
-                                        Vector3f worldContactPoint, Vector3f localContactPoint,
-                                        Vector3f otherLocalContactPoint, Vector3f contactVel,
-                                        int hitBoxIndex, int otherHitBoxIndex, float impactAngle,
-                                        long manifoldPointId) {
+                                        Vector3f worldContactPoint, Vector3f contactVel,
+                                        int hitBoxIndex, float impactAngle, long manifoldPointId) {
         Level level = subPart.getLevel();
         var otherOwner = PhysicsBodyExtensionKt.getOwner(other);
         //过滤无效实体（已死亡、载具乘客、已有冲量等）

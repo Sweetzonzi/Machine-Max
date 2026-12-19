@@ -6,6 +6,7 @@ import cn.solarmoon.spark_core.util.PPhase;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.jme3.bullet.RotationOrder;
+import com.jme3.bullet.collision.shapes.SphereCollisionShape;
 import com.jme3.bullet.joints.New6Dof;
 import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.math.Matrix3f;
@@ -43,6 +44,11 @@ public final class WheelRadiusGameTest {
     private static final ResourceLocation DRIVER = ResourceLocation.parse("machine_max:gametest_wheel_driver");
     private static final ResourceLocation BIKE = ResourceLocation.parse("machine_max:gametest_wheel_bike");
 
+    /**
+     * 主线程创建同一型号的两套轮组，物理线程验证命中框隔离、有效轮径和传动拓扑。
+     *
+     * @param helper 提供测试世界和异步断言的游戏测试上下文
+     */
     @GameTest(template = "part_foundation", batch = "mmWheelRadius", timeoutTicks = 160)
     public static void splitWheelsFollowActiveSurfacesAndOneHopLimits(GameTestHelper helper) {
         var bones = new LinkedHashMap<String, OBone>();
@@ -73,7 +79,7 @@ public final class WheelRadiusGameTest {
         definition.addProperty("share_durability", false);
         definition.add("variants", variant);
         var previousDefinitions = PartDefinitions.all(false);
-        RegularPart part;
+        RegularPart part, peer;
         try {
             var type = RegularPartType.CODEC.parse(JsonOps.INSTANCE, definition).getOrThrow();
             type.setRegistryKey(MODEL);
@@ -81,6 +87,12 @@ public final class WheelRadiusGameTest {
             candidates.put(MODEL, type);
             PartDefinitions.validateAndPublish(false, candidates);
             part = PartFactory.createRegular(type, "default", helper.getLevel());
+            try {
+                peer = PartFactory.createRegular(type, "default", helper.getLevel());
+            } catch (Throwable error) {
+                part.discardUnattached();
+                throw error;
+            }
         } catch (Throwable error) {
             clearDefinitions(previousDefinitions);
             throw error;
@@ -88,6 +100,7 @@ public final class WheelRadiusGameTest {
         var result = new CompletableFuture<Void>();
         part.rootSubPart.getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
             try {
+                verifyContactIsolation(helper, part, peer);
                 verify(helper, part);
                 result.complete(null);
             } catch (Throwable error) {
@@ -100,10 +113,44 @@ public final class WheelRadiusGameTest {
             try {
                 result.join();
             } finally {
+                peer.discardUnattached();
                 part.discardUnattached();
                 clearDefinitions(previousDefinitions);
             }
         });
+    }
+
+    /**
+     * 物理线程验证同型号轮胎独立启停，球体负责地形接触，圆柱负责拾取。
+     *
+     * @param helper 游戏测试断言上下文
+     * @param part 轮胎保持激活的轮组
+     * @param peer 关闭轮胎命中框的另一套同型号轮组
+     */
+    private static void verifyContactIsolation(GameTestHelper helper, RegularPart part, RegularPart peer) {
+        SubPart tire = part.subParts.get("tire");
+        SubPart disabled = peer.subParts.get("tire");
+        active(peer, "tire", false);
+        var children = tire.collisionShape.listChildren();
+        boolean hasSurface = false, hasCylinder = false;
+        for (int i = 0; i < children.length; i++) {
+            var child = children[i].getShape();
+            boolean surface = child instanceof SphereCollisionShape;
+            hasSurface |= surface;
+            hasCylinder |= !surface;
+            helper.assertTrue(tire.isWheel(i) && tire.isWheelSurface(i) == surface, "轮面分类须匹配物理子形状");
+            near(helper, tire.getWheelRadius(i), surface ? .5f : 0f, "只有球形轮面提供滚阻力臂");
+            helper.assertTrue(tire.getHitBox(i) == tire.hitBoxes.get("tire")
+                    && disabled.getHitBox(i) == disabled.hitBoxes.get("tire"), "形状索引须解析到各自的命中框");
+            helper.assertTrue(tire.isEffectiveContact(i) && !disabled.isEffectiveContact(i), "命中框启停不得影响同型号实例");
+            helper.assertTrue(tire.findPickableHitBox(i) == (surface ? null : tire.getHitBox(i))
+                    && disabled.findPickableHitBox(i) == null, "只有激活的拾取圆柱可被选中");
+        }
+        helper.assertTrue(hasSurface && hasCylinder, "轮胎须同时具有地形球体和拾取圆柱");
+        for (int index : new int[]{-1, children.length}) {
+            helper.assertTrue(!tire.isEffectiveContact(index) && tire.findPickableHitBox(index) == null,
+                    "越界子形状不能参与接触或拾取");
+        }
     }
 
     private static void verify(GameTestHelper helper, RegularPart part) {

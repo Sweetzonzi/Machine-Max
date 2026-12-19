@@ -82,6 +82,20 @@ public class SubPartAttr {
     public final ConcurrentMap<Long, Float> wheelHalfWidths = new ConcurrentHashMap<>();
     public final ConcurrentMap<Long, Float> wheelRadius = new ConcurrentHashMap<>();
     public final ConcurrentMap<Long, Boolean> isWheelSurface = new ConcurrentHashMap<>();
+    /**
+     * 按 Bullet 子形状索引共享的只读接触属性。每个子零件实例按名称查找自己的命中框和激活状态。
+     *
+     * @param id 子形状原生标识
+     * @param name 所属命中框名称
+     * @param wheel 是否属于轮胎（含拾取圆柱）
+     * @param surface 是否为参与地形接触的轮面球体
+     * @param radius 轮面半径，单位为米，非轮面为 0
+     */
+    public record ContactShape(long id, String name, boolean wheel, boolean surface, float radius) {}
+
+    @Getter(AccessLevel.NONE)
+    private ContactShape[] contactShapes;
+
     public final ConcurrentMap<String, Transform> locatorTransforms = new ConcurrentHashMap<>();
     public final ConcurrentMap<String, Set<String>> hydrodynamicLocators = new ConcurrentHashMap<>();
     /**
@@ -191,7 +205,8 @@ public class SubPartAttr {
     }
 
     /**
-     * 在碰撞体首次请求时从变体模型建立组合形状，并缓存质心变换等派生数据。
+     * 变体装载时从模型建立组合形状，按质心换基后的子形状顺序缓存接触属性。
+     * <p>变体发布前完成构建，主线程与物理线程共享只读几何和索引。</p>
      *
      * @param attr 包含本子零件的变体，用于定位模型及骨骼
      * @return 已按质心换基的组合碰撞体；后续请求复用缓存
@@ -345,7 +360,8 @@ public class SubPartAttr {
                 locatorTransforms.put(locatorName, transform);
             }
             shape.correctAxes(massCenter);
-            requireFiniteGeometry(shape, massCenter, modelLocation);
+            ChildCollisionShape[] children = shape.listChildren();
+            requireFiniteGeometry(children, massCenter, modelLocation);
             // 缓存质心位置
             this.massCenterTransform.fromTransformMatrix(massCenter.toTransformMatrix());
 
@@ -363,7 +379,14 @@ public class SubPartAttr {
 
             // 构建气动计算点缓存
             buildHydrodynamicLocatorsCache(bones);
-            
+
+            ContactShape[] contacts = new ContactShape[children.length];
+            for (int i = 0; i < children.length; i++) {
+                long id = children[i].getShape().nativeId();
+                contacts[i] = new ContactShape(id, hitBoxNames.get(id), isWheelSurface.containsKey(id),
+                        wheelHalfWidths.containsKey(id), wheelRadius.getOrDefault(id, 0f));
+            }
+            contactShapes = contacts;
             hitBoxShape = shape;
         }
         return hitBoxShape;
@@ -642,18 +665,18 @@ public class SubPartAttr {
      * <p>极端倍率（例如 {@code 1e30}）乘上真实模型长度会溢出成无穷，最终把非有限参数交给 Bullet，
      * 表现为物理线程里的断言或整块消失。此处按子部件报内容包诊断，把问题留在装载期。</p>
      *
-     * @param shape         已按实际尺寸构建的组合碰撞体
+     * @param children      已按实际尺寸构建并完成质心换基的子形状
      * @param massCenter    已按实际尺寸构建的质心变换
      * @param modelLocation 所属模型，仅用于诊断信息
      * @throws PackContentException 任一子形状偏移或质心不是有限值时抛出
      */
-    private void requireFiniteGeometry(CompoundCollisionShape shape, Transform massCenter, ResourceLocation modelLocation) {
+    private void requireFiniteGeometry(ChildCollisionShape[] children, Transform massCenter, ResourceLocation modelLocation) {
         Vector3f translation = massCenter.getTranslation();
         Quaternion rotation = massCenter.getRotation();
         boolean finite = Float.isFinite(translation.x) && Float.isFinite(translation.y) && Float.isFinite(translation.z)
                 && Float.isFinite(rotation.getX()) && Float.isFinite(rotation.getY())
                 && Float.isFinite(rotation.getZ()) && Float.isFinite(rotation.getW());
-        for (ChildCollisionShape child : shape.listChildren()) {
+        for (ChildCollisionShape child : children) {
             Vector3f offset = child.copyOffset(null);
             finite &= Float.isFinite(offset.x) && Float.isFinite(offset.y) && Float.isFinite(offset.z);
         }
@@ -765,6 +788,18 @@ public class SubPartAttr {
             filteredBones.put(boneName, bone);
         }
         return filteredBones;
+    }
+
+    /**
+     * 主线程或物理线程按碰撞回调、射线命中给出的索引查询接触属性。
+     *
+     * @param childIndex 复合碰撞体中的子形状序号，从 0 开始
+     * @return 共享的只读属性，形状尚未构建或索引越界时返回 {@code null}
+     */
+    @Nullable
+    public ContactShape getContactShape(int childIndex) {
+        return contactShapes != null && childIndex >= 0 && childIndex < contactShapes.length
+                ? contactShapes[childIndex] : null;
     }
 
     /**

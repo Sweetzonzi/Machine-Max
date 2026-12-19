@@ -26,16 +26,19 @@ public class PhysicsTestBus {
     public static PhysicsTest LAST_RUN = null;
 
     public static void vehicle_core$prePhysicsTick(VehicleCore core) {
+        if (INSTANCE_LIST.isEmpty()) return;
         INSTANCE_LIST.stream().filter(physicsTest -> !physicsTest.isDisabled())
                 .forEach(physicsTest -> physicsTest.vehicle_core$prePhysicsTick(core));
     }
 
     public static void subpart$onTerrainCollision(SubPart subPart) {
+        if (INSTANCE_LIST.isEmpty()) return;
         INSTANCE_LIST.stream().filter(physicsTest -> !physicsTest.isDisabled())
                 .forEach(physicsTest -> physicsTest.subpart$onTerrainCollision(subPart));
     }
 
     public static void subpart$onDestroyBlock(SubPart subPart) {
+        if (INSTANCE_LIST.isEmpty()) return;
         INSTANCE_LIST.stream().filter(physicsTest -> !physicsTest.isDisabled())
                 .forEach(physicsTest -> physicsTest.subpart$onDestroyBlock(subPart));
     }

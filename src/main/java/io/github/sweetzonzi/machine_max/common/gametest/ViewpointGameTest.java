@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import jme3utilities.math.MyMath;
+import jme3utilities.math.MyQuaternion;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -428,9 +429,15 @@ public final class ViewpointGameTest {
         }
     }
 
-    /** 在物理线程移动并旋转挂载体，验证固定炮镜的位置、光轴和插值共同跟随宿主。 */
+    /**
+     * 在物理线程移动并旋转挂载体，验证定位器原点、固定炮镜的位置、光轴和插值共同跟随宿主。
+     *
+     * @param helper 游戏测试断言上下文
+     * @param sight 随刚体运动的固定炮镜
+     */
     private static void verifyFixedMount(GameTestHelper helper, SightSubsystem sight) {
-        var body = sight.getSubPart().body;
+        var host = sight.getSubPart();
+        var body = host.body;
         var state = PhysicsBodyExtensionKt.stateOf(body);
         var original = body.getTransform(null);
         state.update();
@@ -443,7 +450,21 @@ public final class ViewpointGameTest {
             body.setPhysicsTransform(moved);
             state.update();
 
-            var locator = sight.getSubPart().getLocatorLocalTransform(sight.sightAttr.locator);
+            for (String name : new String[]{null, "", "__missing_locator__"}) {
+                var origin = host.getLocatorWorldTransform(name);
+                helper.assertTrue(host.getLocatorLocalPos(name).lengthSquared() == 0f
+                                && host.getLocatorLocalTransform(name).getRotation().equals(Quaternion.IDENTITY),
+                        "空或缺失的定位器必须使用刚体局部原点和单位旋转");
+                helper.assertTrue(host.getLocatorWorldPos(name).distance(moved.getTranslation()) < 1e-5f
+                                && origin.getTranslation().distance(moved.getTranslation()) < 1e-5f,
+                        "空或缺失的定位器必须跟随刚体平移");
+                for (var axis : List.of(Vector3f.UNIT_Z, Vector3f.UNIT_Y)) {
+                    helper.assertTrue(MyQuaternion.rotate(origin.getRotation(), axis, null)
+                                    .distance(MyQuaternion.rotate(moved.getRotation(), axis, null)) < 1e-5f,
+                            "空或缺失的定位器必须跟随刚体旋转");
+                }
+            }
+            var locator = host.getLocatorLocalTransform(sight.sightAttr.locator);
             var expected = MyMath.combine(locator, moved, null);
             AimPose actual = sight.samplePose(1);
             Vec3 expectedPosition = SparkMathKt.toVec3(expected.getTranslation());

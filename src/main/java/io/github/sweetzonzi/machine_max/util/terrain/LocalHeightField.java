@@ -213,26 +213,33 @@ public class LocalHeightField {
     }
 
     /**
-     * 对单张高度场进行平滑处理
-     * <p>
-     * 使用基于高度差的高斯卷积进行拉普拉斯平滑。
-     * <p>
-     * 同时满足以下约束：
-     * <p>
-     * 1 不允许跨越断崖（高度为 -∞）
-     * 2 不允许平滑结果超过原始高度
-     * <p>
-     * 参数化设计允许硬质场和软质场各自独立调用，
-     * 保证不同材质表面的平滑互不干扰。
+     * 物理线程对单张高度场进行邻域平滑。每轮只纳入等高或更低的有效邻居，空列保持负无穷。
+     * <p>采样场与输出场交替读写，三轮结果直接落在输出场。每次重建都会完整采样两种地表。</p>
      *
-     * @param rawField    原始高度（同时作为上限约束）
-     * @param smoothField 输出平滑高度
-     * @param iterations  卷积次数
+     * @param rawField    采样高度，单位为米，偶数轮用作输出缓冲
+     * @param smoothField 独立的平滑高度输出缓冲，单位为米
+     * @param iterations  非负的平滑轮数
      */
     private void smoothField(float[][] rawField, float[][] smoothField, int iterations) {
 
         float[][] src = rawField;
-        float[][] dst = new float[size][size];
+        float[][] dst = smoothField;
+
+        // 等高面和空场每轮卷积均原样输出。
+        float first = rawField[0][0];
+        boolean flat = Float.floatToRawIntBits(first) != Float.floatToRawIntBits(-0f);
+        for (int x = 0; flat && x < size; x++) {
+            for (int z = 0; z < size; z++) {
+                if (Float.floatToIntBits(rawField[x][z]) != Float.floatToIntBits(first)) {
+                    flat = false;
+                    break;
+                }
+            }
+        }
+        if (flat) {
+            for (int x = 0; x < size; x++) System.arraycopy(rawField[x], 0, smoothField[x], 0, size);
+            return;
+        }
 
         for (int iter = 0; iter < iterations; iter++) {
 
@@ -297,7 +304,8 @@ public class LocalHeightField {
             dst = tmp;
         }
 
-        // 最终结果写入 smoothField
+        // 偶数轮的结果位于采样场。
+        if (src == smoothField) return;
         for (int x = 0; x < size; x++) {
             System.arraycopy(src[x], 0, smoothField[x], 0, size);
         }

@@ -46,7 +46,7 @@ public record ClimbWall(BlockPos obstacle, Vector3f normal, float penetration, f
      * @param stepSeconds 一个物理步的时长，单位为秒
      * @param maxPenetration 写入实际接触的最大侵入深度，单位为米
      * @param climbableBlocks 当前物理步判定为可爬的方块集合
-     * @param topAt 查询指定方块顶面世界高度的函数；没有有效地表时返回非有限数
+     * @param topAt 同步查询方块顶面世界高度的函数，不得持有传入的坐标。没有有效地表时返回非有限数
      * @param sideFace 检查方块碰撞形状是否覆盖候选侧面的函数
      * @return 预测侵入量最大的合格立面；没有合格候选时返回 {@code null}
      */
@@ -58,6 +58,8 @@ public record ClimbWall(BlockPos obstacle, Vector3f normal, float penetration, f
 
         int firstY = ClimbRange.firstBlockY(bottomY);
         Vector3f nextCenter = new Vector3f(velocity).multLocal(stepSeconds).addLocal(center);
+        // 仅供本次查表使用。返回的障碍坐标仍然是独立的不可变 BlockPos。
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         ClimbWall best = null;
         float bestPredictedPenetration = 0f;
         float bestApproachSpeed = 0f;
@@ -97,11 +99,11 @@ public record ClimbWall(BlockPos obstacle, Vector3f normal, float penetration, f
                     for (int lateral = lateralMin; lateral <= lateralMax; lateral++) {
                         int sourceX = xAxis ? sourceAxis : lateral;
                         int sourceZ = xAxis ? lateral : sourceAxis;
-                        if (!climbableBlocks.contains(new BlockPos(sourceX, firstY, sourceZ))) continue;
+                        if (!climbableBlocks.contains(cursor.set(sourceX, firstY, sourceZ))) continue;
 
                         int obstacleX = xAxis ? obstacleAxis : lateral;
                         int obstacleZ = xAxis ? lateral : obstacleAxis;
-                        double top = contiguousColumnTop(obstacleX, obstacleZ, firstY, bottomY, stepHeight, topAt);
+                        double top = contiguousColumnTop(obstacleX, obstacleZ, firstY, bottomY, stepHeight, topAt, cursor);
                         float rise = (float) (top - bottomY);
                         if (!Double.isFinite(top) || rise <= stepHeight) continue;
 
@@ -148,14 +150,15 @@ public record ClimbWall(BlockPos obstacle, Vector3f normal, float penetration, f
      * @param bottomY 零件当前最低点的世界高度，单位为米
      * @param stepHeight 允许攀爬的最大高度，单位为米
      * @param topAt 查询方块顶面世界高度的函数
+     * @param cursor 本次查表使用的临时坐标，只在查询期间有效
      * @return 连续地表列的顶面世界高度；未找到有效列时返回 {@link Double#NaN}
      */
     private static double contiguousColumnTop(int x, int z, int firstY, float bottomY, float stepHeight,
-                                              ToDoubleFunction<BlockPos> topAt) {
+                                              ToDoubleFunction<BlockPos> topAt, BlockPos.MutableBlockPos cursor) {
         float searchY = bottomY - 0.1f;
         double top = Double.NaN;
         for (int y = firstY; ; y++) {
-            double nextTop = topAt.applyAsDouble(new BlockPos(x, y, z));
+            double nextTop = topAt.applyAsDouble(cursor.set(x, y, z));
             if (!Double.isFinite(nextTop) || nextTop <= searchY) return top;
             top = nextTop;
             if (top - bottomY > stepHeight) return top;
