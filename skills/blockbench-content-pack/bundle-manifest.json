@@ -61,8 +61,8 @@
       },
       {
         "path": "references/schemas/fitting.schema.json",
-        "bytes": 12686,
-        "sha256": "3a6123ff4855429d9478fcf235fe6820a8d308ea991911de2a006b546cac91ca"
+        "bytes": 13873,
+        "sha256": "5539fd46b1a3f038eab5a1c04fbf6dee69d6c12780e116c1e3cbd6d322901466"
       },
       {
         "path": "references/schemas/hud/hud_element.schema.json",
@@ -76,8 +76,8 @@
       },
       {
         "path": "references/schemas/part/subpart/buoyancy_box_attr.schema.json",
-        "bytes": 1700,
-        "sha256": "e0206207416e337a69c5dfbd3510dcb7626e1b4c68d4bdb8b9cc6371cd545c5d"
+        "bytes": 1970,
+        "sha256": "002c567d2f25b7c7e0e73b7d639c2f5d42824598ccd6777b324f2d9a8474af9e"
       },
       {
         "path": "references/schemas/part/subpart/connector/connector_attr.schema.json",

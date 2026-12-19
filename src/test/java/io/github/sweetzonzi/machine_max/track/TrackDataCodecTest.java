@@ -428,6 +428,32 @@ class TrackDataCodecTest {
     }
 
     @Test
+    void trackWaterIsOptInAndValidatesBothCoefficients() {
+        registerMaterial("test:steel");
+        var codec = TrackAttr.MAP_CODEC.codec();
+        var json = JsonParser.parseString("{\"material\":\"test:steel\"}").getAsJsonObject();
+        assertTrue(codec.parse(JsonOps.INSTANCE, json).getOrThrow().waterPropulsion().isEmpty());
+        var water = new JsonObject();
+        json.add("water_propulsion", water);
+        assertTrue(codec.parse(JsonOps.INSTANCE, json).error().isPresent());
+        water.addProperty("effective_area_per_meter", 0.12);
+        assertEquals(0, codec.parse(JsonOps.INSTANCE, json).getOrThrow().waterPropulsion().orElseThrow().returnRatio());
+        water.addProperty("return_ratio", 0.25);
+        var attr = codec.parse(JsonOps.INSTANCE, json).getOrThrow();
+        var copy = codec.parse(JsonOps.INSTANCE, codec.encodeStart(JsonOps.INSTANCE, attr).getOrThrow()).getOrThrow();
+        assertEquals(new TrackAttr.WaterPropulsion(0.12, 0.25), copy.waterPropulsion().orElseThrow());
+        for (double invalid : new double[]{-1, 1.1, Double.POSITIVE_INFINITY, Double.NaN}) {
+            water.addProperty("return_ratio", invalid);
+            assertTrue(codec.parse(JsonOps.INSTANCE, json).error().isPresent());
+        }
+        water.remove("return_ratio");
+        for (double invalid : new double[]{0, -1, Double.POSITIVE_INFINITY, Double.NaN}) {
+            water.addProperty("effective_area_per_meter", invalid);
+            assertTrue(codec.parse(JsonOps.INSTANCE, json).error().isPresent());
+        }
+    }
+
+    @Test
     void trackAttrCodecRejectsMissingMaterial() {
         var json = JsonParser.parseString("""
                 { "material": "test:missing_material" }

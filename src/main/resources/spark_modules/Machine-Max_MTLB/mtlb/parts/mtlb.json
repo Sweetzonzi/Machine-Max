@@ -554,7 +554,9 @@
         "collision_height": 2.5,
         "climb_assist": false,
         "buoyancy_boxes": {
-          "HullBuoyancy": {}
+          "HullBuoyancy": {
+            "linear_damping": [3, 3, 0.5]
+          }
         },
         "hit_boxes": {
           "HullUpperFrontArmor": {

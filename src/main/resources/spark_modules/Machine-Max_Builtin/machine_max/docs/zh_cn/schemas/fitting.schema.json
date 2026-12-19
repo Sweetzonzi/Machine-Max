@@ -48,6 +48,27 @@
       "default": 0.2,
       "description": "节长，单位米。用于由包络周长推导节数 N，并决定渲染时节的排布间距。"
     },
+    "water_propulsion": {
+      "type": "object",
+      "description": "完整履带在浸水轮缘产生切向水动力。省略时禁用划水。",
+      "properties": {
+        "effective_area_per_meter": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "下行程每米履带的等效迎水面积，单位 m²/m，已包含阻力系数。"
+        },
+        "return_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "上行程每米迎水面积相对下行程的比例。填 0 跳过上轮缘采样。"
+        }
+      },
+      "required": ["effective_area_per_meter"],
+      "additionalProperties": false,
+      "examples": [{ "effective_area_per_meter": 0.07, "return_ratio": 0.1 }]
+    },
     "overwrite": {
       "type": "object",
       "description": "在 material 之上叠加的材质覆写，与碰撞箱使用同一套合并规则。",
@@ -173,6 +194,18 @@
         "visual": {
           "allOf": [{ "$ref": "base/material_visual_attr.schema.json" }],
           "description": "按粒子用途和命中光字段覆写；未写的值继承材料。"
+        }
+      },
+      "additionalProperties": false
+    },
+    "tension": {
+      "type": "object",
+      "description": "相邻成员轮之间的单向弹簧阻尼。装配或载入时按轮心距确定原长。",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否施加张力。"
         },
         "stiffness": {
           "type": "number",

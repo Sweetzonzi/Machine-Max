@@ -48,6 +48,27 @@
       "default": 0.2,
       "description": "Link length in meters. It derives the link count from the envelope perimeter and sets the spacing used when placing links while rendering."
     },
+    "water_propulsion": {
+      "type": "object",
+      "description": "Water forces at the rims of wheels on a built, unbroken track. Omit to disable paddling.",
+      "properties": {
+        "effective_area_per_meter": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Effective area per meter of lower run in m²/m, including the drag coefficient."
+        },
+        "return_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Area multiplier for the upper return run. Zero skips the upper rims."
+        }
+      },
+      "required": ["effective_area_per_meter"],
+      "additionalProperties": false,
+      "examples": [{ "effective_area_per_meter": 0.07, "return_ratio": 0.1 }]
+    },
     "overwrite": {
       "type": "object",
       "description": "Material override applied on top of material, using the same merge rules as hit boxes.",

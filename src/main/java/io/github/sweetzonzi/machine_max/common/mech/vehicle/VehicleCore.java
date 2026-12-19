@@ -720,7 +720,12 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 part.onPrePhysicsTick();
             }
             subSystemController.postAnimationPhysicsTick();
-            for (TrackLink link : new ArrayList<>(trackLinks)) link.applyTension();
+            if (!level.isClientSide()) {
+                for (TrackLink link : trackLinks) {
+                    link.applyTension();
+                    link.applyWaterForces();
+                }
+            }
         }
     }
 

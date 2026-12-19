@@ -1,0 +1,80 @@
+{
+  "format_version": "1.10.0",
+  "particle_effect": {
+    "description": {
+      "identifier": "machine_max:water_spray",
+      "basic_render_parameters": {
+        "material": "particles_blend",
+        "texture": "minecraft:textures/particle/particles"
+      }
+    },
+    "components": {
+      "minecraft:particle_appearance_lighting": {},
+      "minecraft:emitter_rate_instant": {
+        "num_particles": 5
+      },
+      "minecraft:emitter_lifetime_once": {
+        "active_time": 0.1
+      },
+      "minecraft:emitter_shape_point": {
+        "offset": [
+          "(variable.particle_random_2 - 0.5) * 0.24",
+          0.055,
+          "(variable.particle_random_3 - 0.5) * 0.09"
+        ],
+        "direction": [
+          "(variable.particle_random_2 - 0.5) * 1.5",
+          "0.65 + 0.65 * variable.particle_random_3",
+          1
+        ]
+      },
+      "minecraft:particle_lifetime_expression": {
+        "max_lifetime": "0.34 + 0.26 * variable.particle_random_3"
+      },
+      "minecraft:particle_initial_speed": "2.9 + 1.85 * variable.particle_random_4",
+      "minecraft:particle_initial_spin": {
+        "rotation": "variable.particle_random_3 * 360",
+        "rotation_rate": "(variable.particle_random_2 - 0.5) * 52"
+      },
+      "minecraft:particle_motion_dynamic": {
+        "linear_acceleration": [
+          0,
+          -9.8,
+          0
+        ],
+        "linear_drag_coefficient": 1.25
+      },
+      "minecraft:particle_motion_collision": {
+        "collision_radius": 0.04,
+        "expire_on_contact": true
+      },
+      "minecraft:particle_appearance_billboard": {
+        "size": [
+          "(0.085 + 0.115 * variable.particle_random_1) * (1 - 0.45 * variable.particle_age / variable.particle_lifetime)",
+          "(0.085 + 0.115 * variable.particle_random_1) * (1 - 0.45 * variable.particle_age / variable.particle_lifetime)"
+        ],
+        "facing_camera_mode": "rotate_xyz",
+        "uv": {
+          "texture_width": 128,
+          "texture_height": 128,
+          "uv": [
+            "8 * (5 + math.min(2, math.floor(3 * variable.particle_random_1)))",
+            0
+          ],
+          "uv_size": [
+            8,
+            8
+          ]
+        }
+      },
+      "minecraft:particle_appearance_tinting": {
+        "color": [
+          1,
+          1,
+          1,
+          "0.88 * math.min(1, 2 * math.max(0, 1 - variable.particle_age / variable.particle_lifetime))"
+        ]
+      }
+    }
+  }
+}

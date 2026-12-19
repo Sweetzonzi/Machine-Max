@@ -32,10 +32,18 @@
       "description": "Fraction of geometric volume that displaces fluid. Zero disables the box."
     },
     "linear_damping": {
-      "type": "number",
-      "minimum": 0,
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0 },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      ],
       "default": 3,
-      "description": "Linear damping per unit of displaced mass in s⁻¹. Zero gives static buoyancy only."
+      "description": "Linear damping per unit of displaced mass in s⁻¹. Supply one number for all axes or [X, Y, Z] in the rigid body’s local frame. Zero leaves buoyancy unchanged.",
+      "examples": [3, [3, 3, 0.5]]
     }
   },
   "examples": [

@@ -111,6 +111,8 @@ public class TrackLink {
 
     private final CopyOnWriteArrayList<GearJoint> joints = new CopyOnWriteArrayList<>();
     private volatile Object pendingJointRebuild;
+    /** 仅由服务端物理线程持有，与完整的在世齿轮约束同寿命。 */
+    private TrackWaterHandler water;
     private volatile boolean disposed;
     private int retryCooldown;
 
@@ -128,6 +130,8 @@ public class TrackLink {
     private static final int CONTACT_GRACE_TICKS = 2;
     /** 最近一次收到接地报告时的载具端游戏时间；-1 表示从未收到。 */
     private long contactTick = -1;
+    private long waterTick = -1;
+    private Vec3 waterCenter = Vec3.ZERO;
     /** 该 tick 全部接地成员里，带速与对地速度之差的最大值（m/s）。 */
     private float contactSlip;
     private final Vector3f contactCentroidSum = new Vector3f();
@@ -409,10 +413,12 @@ public class TrackLink {
         for (GearJoint joint : joints) {
             if (joint.getPhysicsSpace() == null) world.addJoint(joint);
         }
+        bindWater(members);
     }
 
     /** 物理线程：在摘除轮面刚体前移除约束，保留同一组约束对象与履带数据。 */
     public void detachFromWorld() {
+        water = null;
         var world = SparkLevel.getPhysicsLevel(vehicle.level).getWorld();
         for (GearJoint joint : joints) {
             if (joint.getPhysicsSpace() == world) world.removeJoint(joint);
@@ -435,7 +441,8 @@ public class TrackLink {
             MachineMax.LOGGER.warn("主动轮 {} 没有轮半径，无法建立 GearJoint", sp.name);
             return;
         }
-        for (SubPart wheel : members) {
+        List<SubPart> snapshot = members;
+        for (SubPart wheel : snapshot) {
             if (wheel == sp || wheel.isDestroyed() || wheel.part.assembly != vehicle) continue;
             float wheelRadius = wheel.getMaxWheelRadius();
             if (wheelRadius <= 0f) {
@@ -452,9 +459,29 @@ public class TrackLink {
             joints.add(joint);
             SparkLevel.getPhysicsLevel(vehicle.level).getWorld().addJoint(joint);
         }
+        bindWater(snapshot);
+    }
+
+    /**
+     * 服务端物理线程在整套齿轮约束入世后按当前轮序划分拨水面积。
+     * @param snapshot 建立约束时的成员快照，主动轮在首位
+     */
+    private void bindWater(List<SubPart> snapshot) {
+        if (!vehicle.level.isClientSide() && attr().waterPropulsion().isPresent() && snapshot == members && !disposed
+                && snapshot.size() >= MIN_MEMBERS && joints.size() == snapshot.size() - 1) {
+            water = new TrackWaterHandler(snapshot, clockwise, attr());
+        }
+    }
+
+    /** 服务端物理线程在积分前调用。断带、拓扑更新与地形等待期间均无拨水力。 */
+    public void applyWaterForces() {
+        if (water == null || disposed || pendingJointRebuild != null || water.members != members
+                || !isBuilt() || isBroken() || vehicle.isWaitingForTerrain() || vehicle.isPhysicsFrozen()) return;
+        water.apply(this);
     }
 
     private void removeJointsNow() {
+        water = null;
         for (GearJoint joint : joints) {
             try {
                 if (joint.getPhysicsSpace() != null) {
@@ -1298,6 +1325,23 @@ public class TrackLink {
         return beltCache;
     }
 
+    /**
+     * 客户端主线程，沿主动轮局部 X 轴叉乘下轮缘方向取正。
+     * @return 带符号的轮缘速度，米每秒
+     */
+    public float signedBeltSpeed() {
+        return Math.copySign(beltSpeed(), beltOmegaCache);
+    }
+
+    /**
+     * 客户端主线程记录浸水履带的滚动声源，不参与对地滑移计算。
+     * @param center 湿轮形心，干燥时为空
+     */
+    public void reportWaterContact(@Nullable Vec3 center) {
+        waterTick = center == null ? -1 : vehicle.level.getGameTime();
+        waterCenter = center == null ? Vec3.ZERO : center;
+    }
+
     private float measureBeltSpeed() {
         SubPart sp = sprocket;
         if (sp == null) {
@@ -1334,8 +1378,11 @@ public class TrackLink {
         // 带速与主动轮角速度由同一次刚体读数算出，这里先取带速填缓存，再从字段读角速度
         float belt = beltSpeed();
         float inv = contactCount > 0 ? 1f / contactCount : 0f;
-        audio.tick(contact, belt, beltOmegaCache, contactSlip,
-                contactCentroidSum.x * inv, contactCentroidSum.y * inv, contactCentroidSum.z * inv);
+        boolean wet = waterTick >= 0 && now - waterTick <= CONTACT_GRACE_TICKS;
+        audio.tick(contact, wet, belt, beltOmegaCache, contactSlip,
+                contact ? contactCentroidSum.x * inv : (float) waterCenter.x,
+                contact ? contactCentroidSum.y * inv : (float) waterCenter.y,
+                contact ? contactCentroidSum.z * inv : (float) waterCenter.z);
     }
 
     /**
@@ -1347,6 +1394,7 @@ public class TrackLink {
     }
 
     private void stopAudio() {
+        waterTick = -1;
         TrackAudio current = audio;
         if (current != null) current.stop();
     }

@@ -47,6 +47,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.entity.vehicle.DismountHelper;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -117,6 +118,24 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
+    }
+
+    /**
+     * 双端主线程。浮箱载具的水线由客户端采样，代理仅保留入水游戏事件，
+     * 避免按整车包围盒重复播放落水声和粒子。其余实体使用原版入水行为。
+     */
+    @Override
+    protected void doWaterSplashEffect() {
+        if (vehicleCore != null) {
+            for (RegularPart part : vehicleCore.partMap.values()) {
+                for (SubPart sub : part.subParts.values()) {
+                    if (sub.attr.getBuoyancyGeometry().pointCount() == 0) continue;
+                    gameEvent(GameEvent.SPLASH);
+                    return;
+                }
+            }
+        }
+        super.doWaterSplashEffect();
     }
 
     @Override

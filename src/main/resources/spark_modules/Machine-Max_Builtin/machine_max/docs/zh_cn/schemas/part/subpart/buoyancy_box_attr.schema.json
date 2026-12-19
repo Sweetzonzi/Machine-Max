@@ -32,10 +32,18 @@
       "description": "有效排水量占几何体积的比例，0 禁用。"
     },
     "linear_damping": {
-      "type": "number",
-      "minimum": 0,
+      "oneOf": [
+        { "type": "number", "minimum": 0 },
+        {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0 },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      ],
       "default": 3,
-      "description": "按排水质量计算的浸水线性阻尼系数，单位 s⁻¹。0 只提供静浮力。"
+      "description": "按排水质量计算的线性阻尼，单位 s⁻¹。可填统一系数或宿主刚体局部 [X, Y, Z] 三轴系数。填 0 只提供静浮力。",
+      "examples": [3, [3, 3, 0.5]]
     }
   },
   "examples": [

@@ -106,7 +106,7 @@ public final class BuoyancyGameTest {
                   "buoyancy_boxes":{
                     "Shape":{"condition":"local.get('sealed')","min_samples":81,"linear_damping":0},
                     "Left":{"condition":"local.get('left')","min_samples":2},
-                    "Right":{"condition":"local.get('right')"}
+                    "Right":{"condition":"local.get('right')","linear_damping":[3,2,0.5]}
                   },
                   "hydro_priority":7
                 }}}
@@ -151,6 +151,8 @@ public final class BuoyancyGameTest {
         var sub = part.rootSubPart;
         helper.assertTrue(sub.attr.hydroPriority == 7 && sub.attr.getBuoyancyGeometry().pointCount() == 81 + 2 + 4,
                 "浮力采样下限和气动优先级应通过变体网络往返");
+        helper.assertTrue(sub.attr.buoyancyBoxes.get("Right").linearDamping().equals(new Vec3(3, 2, 0.5)),
+                "三轴阻尼应通过变体网络往返");
         var pos = helper.absolutePos(new BlockPos(2, 2, 2));
         helper.setBlock(2, 1, 2, Blocks.STONE);
         helper.setBlock(1, 2, 2, Blocks.STONE);

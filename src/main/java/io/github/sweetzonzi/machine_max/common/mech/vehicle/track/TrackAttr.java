@@ -31,6 +31,7 @@ public final class TrackAttr {
     private final ResourceLocation materialId;
     private final Optional<HitBoxAttr.OverwriteAttr> overwrite;
     private final Tension tension;
+    private final Optional<WaterPropulsion> waterPropulsion;
     private final Optional<FmodSounds> fmod;
     /** 构造时由 {@link #materialId} + {@link #overwrite} 解析出的有效材料。 */
     private final MaterialAttr resolved;
@@ -42,6 +43,12 @@ public final class TrackAttr {
                      Optional<HitBoxAttr.OverwriteAttr> overwrite,
                      Tension tension,
                      Optional<FmodSounds> fmod) {
+        this(durabilityPerLink, lengthPerLink, thicknessMm, materialId, overwrite, tension, fmod, Optional.empty());
+    }
+
+    private TrackAttr(float durabilityPerLink, float lengthPerLink, float thicknessMm, ResourceLocation materialId,
+                      Optional<HitBoxAttr.OverwriteAttr> overwrite, Tension tension, Optional<FmodSounds> fmod,
+                      Optional<WaterPropulsion> waterPropulsion) {
         if (!Float.isFinite(durabilityPerLink) || !(durabilityPerLink > 0f)) {
             throw new IllegalArgumentException("durability_per_link 必须是有限正数: " + durabilityPerLink);
         }
@@ -69,6 +76,7 @@ public final class TrackAttr {
         this.materialId = materialId;
         this.overwrite = overwrite;
         this.tension = tension;
+        this.waterPropulsion = waterPropulsion;
         this.fmod = fmod;
         this.resolved = material;
     }
@@ -125,6 +133,11 @@ public final class TrackAttr {
         return tension;
     }
 
+    /** 型号加载期解析的拨水参数。省略的履带不分配采样器。 */
+    public Optional<WaterPropulsion> waterPropulsion() {
+        return waterPropulsion;
+    }
+
     /** 型号级的 Studio 事件；空表示滚动与滑移两层都用 OGG 采样。 */
     public Optional<FmodSounds> fmod() {
         return fmod;
@@ -142,8 +155,22 @@ public final class TrackAttr {
             ResourceLocation.CODEC.fieldOf("material").forGetter(TrackAttr::materialId),
             HitBoxAttr.OverwriteAttr.CODEC.optionalFieldOf("overwrite").forGetter(TrackAttr::overwrite),
             Tension.CODEC.optionalFieldOf("tension", Tension.DEFAULT).forGetter(TrackAttr::tension),
-            FmodSounds.CODEC.optionalFieldOf("fmod").forGetter(TrackAttr::fmod)
+            FmodSounds.CODEC.optionalFieldOf("fmod").forGetter(TrackAttr::fmod),
+            WaterPropulsion.CODEC.optionalFieldOf("water_propulsion").forGetter(TrackAttr::waterPropulsion)
     ).apply(instance, TrackAttr::new));
+
+    /**
+     * 单条履带的水动力参数。有效面积已包含阻力系数。
+     * @param effectiveAreaPerMeter 每米下行程的有效迎水面积，m²/m，有限正数
+     * @param returnRatio 上行程相同长度的面积倍率，范围 0～1
+     */
+    public record WaterPropulsion(double effectiveAreaPerMeter, double returnRatio) {
+        public static final Codec<WaterPropulsion> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.doubleRange(Double.MIN_VALUE, Double.MAX_VALUE).fieldOf("effective_area_per_meter")
+                        .forGetter(WaterPropulsion::effectiveAreaPerMeter),
+                Codec.doubleRange(0, 1).optionalFieldOf("return_ratio", 0d).forGetter(WaterPropulsion::returnRatio)
+        ).apply(instance, WaterPropulsion::new));
+    }
 
     /**
      * 相邻成员轮之间的单边弹簧-阻尼参数。

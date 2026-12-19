@@ -23,18 +23,16 @@ import java.util.Map;
 
 /** 加载线程从绑定姿态生成质心局部坐标。物理实例共享不可变点集。 */
 public final class BuoyancyGeometry {
-    public static final BuoyancyGeometry EMPTY = new BuoyancyGeometry(List.of(), 0, 0, 0);
+    public static final BuoyancyGeometry EMPTY = new BuoyancyGeometry(List.of(), 0, 0);
     record Point(float x, float y, float z, double diameter, double volume) {}
     record Box(String name, BuoyancyBoxAttr attr, List<Point> points) {}
     final List<Box> boxes;
-    final int maxQueries;
     private final int pointCount;
     private final double reach;
 
-    private BuoyancyGeometry(List<Box> boxes, int pointCount, int maxQueries, double reach) {
+    private BuoyancyGeometry(List<Box> boxes, int pointCount, double reach) {
         this.boxes = List.copyOf(boxes);
         this.pointCount = pointCount;
-        this.maxQueries = maxQueries;
         this.reach = reach;
     }
 
@@ -94,7 +92,7 @@ public final class BuoyancyGeometry {
         }
         if (total > 128) MachineMax.LOGGER.warn("{} {} 浮力采样 {} 点，最多查询 {} 层",
                 variant.getModel(), subPart, total, queries);
-        return total == 0 ? EMPTY : new BuoyancyGeometry(boxes, total, queries, reach);
+        return total == 0 ? EMPTY : new BuoyancyGeometry(boxes, total, reach);
     }
 
     /** 先限制每轴计数和乘积，再分配格心。返回本 Cube 的最大方块层查询数。 */

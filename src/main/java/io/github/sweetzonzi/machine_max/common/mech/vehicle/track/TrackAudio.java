@@ -20,7 +20,7 @@ import java.util.UUID;
  *
  * <p>两层叠加，各自一条循环音：</p>
  * <ul>
- *   <li><b>滚动</b>：任一成员接地即起声，音量随带速从 0 连续上升，不设速度阈值</li>
+ *   <li><b>滚动</b>：成员接地或履带浸水转动时发声，水中降低金属采样音量</li>
  *   <li><b>滑移</b>：音量随「带速与接地成员对地速度之差」上升，差值小于
  *       {@link #SLIP_FLOOR} 时不起声</li>
  * </ul>
@@ -99,34 +99,38 @@ public class TrackAudio implements ISoundSpreader {
      * 主线程：按本 tick 的接地与速度状态更新两层音效。
      *
      * @param contact    本 tick 是否有成员接地
+     * @param wet        是否有成员浸水，仅影响滚动层
      * @param beltSpeed  带速（m/s，绝对值）
      * @param omega      主动轮相对车体的局部 X 角速度（rad/s），滚动层的 rpm 由此换算
      * @param slip       带速与接地成员对地速度之差的最大值（m/s）
-     * @param centerX    接地接触点形心
-     * @param centerY    接地接触点形心
-     * @param centerZ    接地接触点形心
+     * @param centerX    接地或浸水形心 X
+     * @param centerY    接地或浸水形心 Y
+     * @param centerZ    接地或浸水形心 Z
      */
-    void tick(boolean contact, float beltSpeed, float omega, float slip,
+    void tick(boolean contact, boolean wet, float beltSpeed, float omega, float slip,
               float centerX, float centerY, float centerZ) {
-        positionX = centerX;
-        positionY = centerY;
-        positionZ = centerZ;
+        if (contact || wet) {
+            positionX = centerX;
+            positionY = centerY;
+            positionZ = centerZ;
+        }
 
         float speedRatio = Math.clamp(beltSpeed / ROLL_FULL_SPEED, 0f, 1f);
         float slipAmount = Math.clamp((slip - SLIP_FLOOR) / (SLIP_FULL_SPEED - SLIP_FLOOR), 0f, 1f);
-        float rpmStrength = contact && beltSpeed > ROLL_FLOOR ? rpm(omega) : 0f;
+        boolean rolling = (contact || wet) && beltSpeed > ROLL_FLOOR;
+        float rpmStrength = rolling ? rpm(omega) : 0f;
         float slipStrength = contact && slip > SLIP_FLOOR ? slipAmount : 0f;
 
         // 先问 FMOD：实例在发声时同层的 OGG 让位；起不来时这一行返回 false，走下面的 OGG 分支
         boolean rollFmod = rollLayer != null && rollLayer.tick(rpmStrength);
         if (rollFmod) {
             fadeRoll();
-        } else if (contact) {
+        } else if (contact || rolling) {
             if (rollUuid == null) {
                 rollUuid = playSpreadingSound(TIRE_METAL,
                         SoundSource.BLOCKS, 4, 8, true);
             }
-            rollVolume = speedRatio * ROLL_MAX_VOLUME;
+            rollVolume = speedRatio * ROLL_MAX_VOLUME * (contact ? 1f : 0.45f);
             rollPitch = 0.8f + 0.4f * speedRatio;
         } else {
             fadeRoll();
