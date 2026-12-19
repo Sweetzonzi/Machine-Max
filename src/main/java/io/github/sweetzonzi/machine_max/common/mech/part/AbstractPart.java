@@ -2,8 +2,6 @@ package io.github.sweetzonzi.machine_max.common.mech.part;
 
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.*;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
-import io.github.sweetzonzi.machine_max.network.payload.assembly.PartStalenessSyncPayload;
 
 import cn.solarmoon.spark_core.animation.AnimResourceKey;
 import cn.solarmoon.spark_core.animation.IAnimatable;
@@ -55,6 +53,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.util.TextUtil;
 import io.github.sweetzonzi.machine_max.util.data.PosRotVelVel;
 import jme3utilities.math.MyMath;
+import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -62,7 +61,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.Level;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -139,6 +137,8 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     /** 服务端权威的连续做旧进度；客户端只在显示档位变化时接收更新。 */
     @Getter
     private float staleness;
+    @Getter(AccessLevel.NONE)
+    private boolean stalenessDirty;
     /** 部件级信号存储，同时作为 Molang 变量表（{@link #getVariables()}） */
     public final ConcurrentMap<String, Object> signalStorage = new ConcurrentHashMap<>();
     public final ConcurrentMap<String, SignalChannel> signalInputChannels = new ConcurrentHashMap<>();
@@ -781,23 +781,20 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
         this.getModelController().setTextureLocation(variant.getTexture(name));
     }
 
-    /** 更新连续做旧进度；服务端仅在 16 档显示值变化时向客户端同步。 */
+    /** 更新连续做旧进度，服务端仅在显示档位变化时标记根子件的做旧字段。 */
     public void setStaleness(float staleness) {
         int previousStage = PartStaleness.stage(this.staleness);
         this.staleness = PartStaleness.clamp(staleness);
         if (!level.isClientSide() && previousStage != PartStaleness.stage(this.staleness)) {
-            syncStalenessToClient();
+            stalenessDirty = true;
         }
     }
 
-    private void syncStalenessToClient() {
-        if (!(level instanceof ServerLevel serverLevel) || assembly == null || !assembly.isPhysicsAttached()) return;
-        for (SubPart child : subParts.values()) {
-            if (!ObjectManager.canTickObject(child) || ObjectManager.getDestroyableObject(level, child.getId()) != child) continue;
-            VehicleRoiManager.sendRuntime(serverLevel, assembly,
-                    new PartStalenessSyncPayload(child.getId(), staleness));
-            return;
-        }
+    /** 服务端主线程收集整组增量时读取并清空做旧标记。单个观察者的快照直接读取当前值。 */
+    public boolean consumeStalenessDirty() {
+        boolean dirty = stalenessDirty;
+        stalenessDirty = false;
+        return dirty;
     }
 
     /**

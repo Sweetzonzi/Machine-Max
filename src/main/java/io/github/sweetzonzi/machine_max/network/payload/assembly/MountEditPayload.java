@@ -15,7 +15,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-/** 单次结构编辑；完整度走 ConnectorSyncPayload，后加入者从有序的 SubPartData 恢复。 */
+/** 单次结构编辑。连接点完整度随所属子零件同步，后加入者从有序的 SubPartData 恢复。 */
 public record MountEditPayload(int host, boolean create, CustomConnectorData hole) implements CustomPacketPayload {
     public static final Type<MountEditPayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "mount_edit"));
     public static final StreamCodec<FriendlyByteBuf, MountEditPayload> STREAM_CODEC = StreamCodec.of(

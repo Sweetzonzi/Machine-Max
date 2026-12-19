@@ -1,11 +1,11 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle;
 
-import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe;
+import io.github.sweetzonzi.machine_max.common.mech.part.*;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.RegularPartData;
+import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
-import io.github.sweetzonzi.machine_max.network.payload.assembly.PartAssemblyProgressSyncPayload;
+import lombok.AccessLevel;
 import lombok.Getter;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -14,10 +14,6 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
 
 import java.util.*;
-
-import io.github.sweetzonzi.machine_max.common.mech.part.*;
-import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 
 /**
  * MM 普通部件实例，在公共机械基础上实现材料组装、维修与载具伤害规则。
@@ -44,6 +40,8 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
      * 以便取得折减重力。存档键 {@code assembling} 的缺省值则是 {@code false}，两者服务不同时点。</p>
      */
     public boolean assembling = true;
+    @Getter(AccessLevel.NONE)
+    private boolean assemblyDirty;
 
     /**
      * 新建完整普通部件，生成随机 UUID 并按变体创建结构。
@@ -162,7 +160,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
      * 维修尝试进入时，未达成工作阈值的部件回到组装形态（线框），并按需要向客户端同步。
      *
      * <p>已达阈值的部件保持完成形态：线框条件是“组装形态且进度低于工作阈值”，
-     * 对完成的部件置位不改变画面，却会多出一次同步广播与一次重力更新提交。
+     * 对完成的部件置位不改变画面，却会触发制造状态同步和重力更新。
      * 判定“轮组是否已组好”应读 {@link #permitsSubsystemWork()}，不要读这个标记——
      * 它是表现标志，拆解回到阈值以下时也不会被自动翻回来。</p>
      */
@@ -215,13 +213,13 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
                 }
                 return false;
             }
-            materialProgress = Math.clamp(materialProgress, 0, totalMaterials);
+            updateMaterialCount(Math.clamp(materialProgress, 0, totalMaterials));
             int targetMaterialProgress = (int) Math.ceil(newProgress * totalMaterials);
 
             // 尝试提升材料进度
             if (targetMaterialProgress > materialProgress) {
                 if (ignoreMaterial) { // 创造模式无视材料需求
-                    materialProgress = Math.clamp(targetMaterialProgress, 0, totalMaterials);
+                    updateMaterialCount(Math.clamp(targetMaterialProgress, 0, totalMaterials));
                 } else { // 检查材料是否足够，如果不够则组装进度最多提升至材料供给进度的值
                     for (int i = materialProgress; i < targetMaterialProgress; i++) {
                         // 获取下一个需要消耗的材料
@@ -238,7 +236,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
                                     if (stack.isEmpty()) {
                                         container.setItem(slot, ItemStack.EMPTY);
                                     }
-                                    materialProgress++;
+                                    updateMaterialCount(materialProgress + 1);
                                     found = true;
                                     break;
                                 }
@@ -356,27 +354,27 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
             List<Ingredient> manualDisassembleList = recipe.getManualDisassembleIngredientList();
             int totalMaterials = manualDisassembleList.size(); // 手动拆除总返还材料数量（floor折算后）
             if (totalMaterials <= 0) {
-                materialProgress = 0;
+                updateMaterialCount(0);
                 if (newProgress != assemblingProgress) {
                     setAssemblingProgress(newProgress);
                     return true;
                 }
                 return false;
             }
-            materialProgress = Math.clamp(materialProgress, 0, totalMaterials);
+            updateMaterialCount(Math.clamp(materialProgress, 0, totalMaterials));
             int targetMaterialProgress = (int) Math.floor(newProgress * totalMaterials);
 
             // 检查是否需要返还材料
             if (targetMaterialProgress < materialProgress) {
                 if (ignoreMaterial) { // 创造模式不返还材料
-                    materialProgress = Math.clamp(targetMaterialProgress, 0, totalMaterials);
+                    updateMaterialCount(Math.clamp(targetMaterialProgress, 0, totalMaterials));
                 } else {
-                    materialProgress = Math.clamp(materialProgress, 0, totalMaterials);
+                    updateMaterialCount(Math.clamp(materialProgress, 0, totalMaterials));
                     int materialsToReturn = materialProgress - targetMaterialProgress;
                     // 从后往前返还材料（后消耗的先返还）
                     for (int i = 0; i < materialsToReturn; i++) {
                         if (materialProgress > 0) {
-                            materialProgress--;
+                            updateMaterialCount(materialProgress - 1);
                             Ingredient ingredientToReturn = manualDisassembleList.get(materialProgress);
 
                             // 创建要返还的物品（取第一个匹配项）
@@ -448,8 +446,8 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     public void setMaterialProgress(int progress) {
         PartFabricatingRecipe recipe = getRecipe();
         if (recipe != null) {
-            materialProgress = Math.clamp(progress, 0, recipe.getManualAssembleIngredientList().size());
-        } else materialProgress = Math.max(0, progress);
+            updateMaterialCount(Math.clamp(progress, 0, recipe.getManualAssembleIngredientList().size()));
+        } else updateMaterialCount(Math.max(0, progress));
     }
 
     /**
@@ -487,18 +485,15 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
         if (recipe == null || totalMaterials == 0) {
             setAssemblingProgress(durabilityRatio);
         } else {
-            materialProgress = Math.clamp(materialProgress, 0, totalMaterials);
+            updateMaterialCount(Math.clamp(materialProgress, 0, totalMaterials));
             int durabilityTier = getMaterialTierByDurabilityRatio(durabilityRatio, totalMaterials);
-            materialProgress = Math.min(materialProgress, durabilityTier);
+            updateMaterialCount(Math.min(materialProgress, durabilityTier));
             float materialCap = (float) materialProgress / totalMaterials;
             // 进度不被耐久比例直接压：档位内的损伤不拆掉已经装好的部分，
             // 否则维修把耐久补回一档以内时，进度又会跟着跳回去
             setAssemblingProgress(Math.min(getAssemblingProgress(), materialCap));
         }
 
-        if (oldMaterialProgress != materialProgress && oldProgress == this.assemblingProgress) {
-            syncAssemblyProgressToClient();
-        }
         return oldProgress != this.assemblingProgress || oldMaterialProgress != this.materialProgress;
     }
 
@@ -543,7 +538,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
                     && progress >= functionalThreshold) {
                 assembling = false;
             }
-            syncAssemblyProgressToClient();
+            assemblyDirty = !level.isClientSide();
         }
     }
 
@@ -562,25 +557,23 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
         if (this.assembling != assembling) {
             this.assembling = assembling;
             submitGravityUpdate();
-            syncAssemblyProgressToClient();
+            assemblyDirty = !level.isClientSide();
         }
     }
 
-    /**
-     * 服务端主线程同步组装进度、材料进度和组装形态。载具只发给正在跟踪它的玩家。
-     * <p>仅服务端且部件已归属入世装配体时发送。选择一个仍在对象表内的子零件作为地址，
-     * 客户端通过该子零件取得部件。载具宿主须活跃；其他装配体沿用各自的入世条件。</p>
-     */
-    private void syncAssemblyProgressToClient() {
-        if (!level.isClientSide() && assembly != null && assembly.isPhysicsAttached()) {
-            // 根子零件可能已销毁；任一仍注册的子零件都可以定位整个部件。
-            for (SubPart child : subParts.values()) {
-                if (!ObjectManager.canTickObject(child) || ObjectManager.getDestroyableObject(level, child.getId()) != child) continue;
-                VehicleRoiManager.sendRuntime((ServerLevel) level, assembly, new PartAssemblyProgressSyncPayload(
-                        child.getId(), assemblingProgress, materialProgress, assembling));
-                break;
-            }
+    // 材料可以单独扣减或返还，此时组装比例与组装形态都可能不变。
+    private void updateMaterialCount(int count) {
+        if (materialProgress != count) {
+            materialProgress = count;
+            assemblyDirty = !level.isClientSide();
         }
+    }
+
+    /** 服务端主线程在根子件采样时消费一次制造状态变化。快照直接读取三项当前值。 */
+    public boolean consumeAssemblyDirty() {
+        boolean dirty = assemblyDirty;
+        assemblyDirty = false;
+        return dirty;
     }
 
     /**

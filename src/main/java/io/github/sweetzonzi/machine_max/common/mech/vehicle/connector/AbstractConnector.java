@@ -1,7 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle.connector;
 
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPartType;
@@ -38,7 +37,6 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.connector.Conn
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.connector.ConnectorTickEvent;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
-import io.github.sweetzonzi.machine_max.network.payload.ConnectorSyncPayload;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.data.Axis;
 import jme3utilities.math.MyMath;
@@ -52,7 +50,6 @@ import net.minecraft.network.syncher.SyncedDataHolder;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
@@ -125,7 +122,7 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
     }
 
     /**
-     * 连接点的每 tick 生命周期：同步数据与客户端表现。
+     * 连接点的每 tick 事件与客户端表现。装配体在子零件结算后统一采集连接点同步表。
      *
      * <p>结构冲击与完整性变更不在这里结算——它们已经由主线程入口
      * {@link #applyImpact(float)} 与 {@link #changeIntegrity(float)} 即时应用，
@@ -142,9 +139,6 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
             } else {
                 VisualEffectHelper.attachPoints.remove(this);
             }
-        }
-        if (!subPart.level.isClientSide()) {
-            syncToClient();
         }
         NeoForge.EVENT_BUS.post(new ConnectorTickEvent.Post(this));
     }
@@ -702,17 +696,6 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
     }
 
     protected void defineSyncedData(SynchedEntityData.Builder builder) {
-    }
-
-    protected void syncToClient() {
-        if (!getSubPart().level.isClientSide()) {
-            SynchedEntityData synchedentitydata = this.getSynchedData();
-            List<SynchedEntityData.DataValue<?>> list = synchedentitydata.packDirty();
-            if (list != null) {
-                VehicleRoiManager.sendRuntime((ServerLevel) getSubPart().level, subPart.part.assembly,
-                        new ConnectorSyncPayload(getSubPart().getId(), subPart.connectorIndex(this), list));
-            }
-        }
     }
 
     public void loadData(CompoundTag data) {

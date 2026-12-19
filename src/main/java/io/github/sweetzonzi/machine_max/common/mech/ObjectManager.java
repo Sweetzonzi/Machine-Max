@@ -22,9 +22,6 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.collision.CollisionP
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.ClientRequestVehicleDataPayload;
-import io.github.sweetzonzi.machine_max.network.payload.ConnectorSyncPayload;
-import io.github.sweetzonzi.machine_max.network.payload.assembly.PartAssemblyProgressSyncPayload;
-import io.github.sweetzonzi.machine_max.network.payload.assembly.PartStalenessSyncPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.TrackLinkSyncPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleActivityPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleAssemblySyncPayload;
@@ -461,23 +458,12 @@ public class ObjectManager {
      * @param send 按调用顺序向本次接收者发送载荷的操作
      */
     private static void sendClientActivation(VehicleCore vehicle, Consumer<CustomPacketPayload> send) {
-        List<CustomPacketPayload> packets = new ArrayList<>();
-        packets.add(VehicleAssemblySyncPayload.snapshot(vehicle));
-        for (var part : vehicle.partMap.values()) {
-            int id = part.rootSubPart.getId();
-            packets.add(new PartStalenessSyncPayload(id, part.getStaleness()));
-            packets.add(new PartAssemblyProgressSyncPayload(id, part.getAssemblingProgress(), part.getMaterialProgress(), part.isAssembling()));
-            for (var subPart : part.subParts.values()) {
-                for (var connector : subPart.orderedConnectors()) {
-                    packets.add(new ConnectorSyncPayload(subPart.getId(), subPart.connectorIndex(connector),
-                            SyncedDataSnapshot.allValues(connector.getSynchedData())));
-                }
-            }
-        }
+        var state = VehicleAssemblySyncPayload.snapshot(vehicle);
         var subsystems = vehicle.getSubsystemController().snapshotSyncedValues(vehicle.getAssemblyId());
-        if (subsystems != null) packets.add(subsystems);
-        packets.add(new TrackLinkSyncPayload(vehicle.uuid, vehicle.trackLinkData()));
-        packets.forEach(send);
+        var tracks = new TrackLinkSyncPayload(vehicle.uuid, vehicle.trackLinkData());
+        send.accept(state);
+        if (subsystems != null) send.accept(subsystems);
+        send.accept(tracks);
         send.accept(new VehicleActivityPayload(vehicle.level.dimension(), vehicle.uuid, true));
     }
 

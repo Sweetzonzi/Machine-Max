@@ -7,7 +7,6 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleInterest;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
@@ -65,7 +64,11 @@ public final class VehicleRoiGameTest {
             if (payload instanceof VehiclePositionsPayload batch
                     && batch.positions().stream().anyMatch(p -> id.equals(p.vehicle()))) positions++;
             if (payload instanceof VehicleAssemblySyncPayload pose && id.equals(pose.common().assemblyId())) {
-                if (starts == stops) fullBeforeStart = !pose.common().repeatPose() && !pose.common().entries().isEmpty();
+                if (starts == stops) fullBeforeStart = !pose.common().repeatPose()
+                        && pose.common().entries().stream().anyMatch(e -> e.staleness() != null && e.progress() != null);
+                for (var entry : pose.common().entries()) {
+                    if (entry.staleness() != null && entry.staleness() == 1f) wear++;
+                }
                 poses++;
             }
             if (payload instanceof VehicleActivityPayload activity && id.equals(activity.vehicle())) {
@@ -74,11 +77,6 @@ public final class VehicleRoiGameTest {
                     stops++;
                     fullBeforeStart = false;
                 }
-            }
-            if (payload instanceof PartStalenessSyncPayload state) {
-                var child = ObjectManager.getDestroyableObject(player.level(), state.subPartId());
-                if (child instanceof SubPart sub
-                        && sub.part.assembly instanceof VehicleCore vehicle && id.equals(vehicle.uuid)) wear++;
             }
         }
 
@@ -119,15 +117,18 @@ public final class VehicleRoiGameTest {
                 .thenExecute(() -> {
                     helper.assertTrue(a.starts == 1 && a.fullBeforeStart && a.poses > 1, "先建立完整基线，再连续投递");
                     helper.assertTrue(b.starts == 0 && b.poses == 0, "超范围申请不能获得运行状态");
-                    int before = a.wear;
                     part.setStaleness(1);
-                    helper.assertTrue(a.wear > before && b.wear == 0, "部件增量应只发给订阅者");
+                    helper.assertTrue(a.wear == 0 && b.wear == 0, "部件变化应等待装配体统一采样");
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    helper.assertTrue(a.wear == 1 && b.wear == 0, "部件增量应只发给订阅者一次");
                     VehicleRoiManager.request(a.player, List.of());
                     b.player.setPos(pos.getX() + 10, pos.getY(), pos.getZ());
                     VehicleRoiManager.request(b.player, List.of());
                 })
                 .thenIdle(3)
-                .thenExecute(() -> helper.assertTrue(a.stops == 0 && b.starts == 1 && b.fullBeforeStart,
+                .thenExecute(() -> helper.assertTrue(a.stops == 0 && b.starts == 1 && b.fullBeforeStart && b.wear == 1,
                         "近车无需申请，远车退出有滞回"))
                 .thenIdle(VehicleInterest.HOLD_TICKS)
                 .thenExecute(() -> {
@@ -136,7 +137,7 @@ public final class VehicleRoiGameTest {
                     VehicleRoiManager.request(a.player, ids);
                 })
                 .thenIdle(3)
-                .thenExecute(() -> helper.assertTrue(a.starts == 2 && a.fullBeforeStart, "重新进入必须补发完整快照"))
+                .thenExecute(() -> helper.assertTrue(a.starts == 2 && a.fullBeforeStart && a.wear == 2, "重新进入必须补发完整快照"))
                 .thenIdle(VehicleInterest.LEASE_TICKS + VehicleInterest.HOLD_TICKS)
                 .thenExecute(() -> {
                     helper.assertTrue(a.stops == 2 && b.stops == 0, "无续期申请应自动过期");

@@ -515,7 +515,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 连接点在本子零件声明序中的位置，供 {@code ConnectorSyncPayload} 编码序号。
+     * 连接点在本子零件当前结构中的位置，与装配体同步条目使用相同的序号。
      * <p>与子系统同形：地址是 {@code (子零件 ID, 序号)}，顺序为预设声明序接动态创建序。</p>
      *
      * @param connector 连接点实例
@@ -754,8 +754,8 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     /**
      * 两个子零件是否通过连接点直接相连。
      * <p>两端各查一次：对接和断开由主线程依次写两端的 {@code attachedConnector}，物理线程可能读到
-     * 只更新了一端的中间状态；任一端已建立连接即视为直连。连接点表在部件构造完成后不再增删，
-     * 遍历只读；{@code attachedConnector} 声明为 volatile，供物理线程在 broadphase 回调中读取。</p>
+     * 只更新了一端的中间状态，任一端已建立连接即视为直连。预设点在构造时固定，动态孔以只读列表发布。
+     * {@code attachedConnector} 声明为 volatile，供物理线程在 broadphase 回调中读取。</p>
      */
     private static boolean isDirectlyConnected(SubPart a, SubPart b) {
         return hasAttachedConnectorTo(a, b) || hasAttachedConnectorTo(b, a);

@@ -54,7 +54,6 @@ public class MMPayloadRegistry {
         // TrackLinkData#STREAM_CODEC 依次编码 clockwise 绕向、track_type 型号 id 与 link_count 节数，
         // VehicleData 的同步和蓝图载荷使用同一格式。
         // sync 与 misc 的版本共同约束两端线格式，防止参数错位。
-        // PartAssemblyProgressSyncPayload 通过单个 SubPart ID 寻址普通部件，编码长度为 13 字节。
         // sync 与 misc 的版本随 RegularPartData.STREAM_CODEC 的字段扩展一起升级（新增 destroyed 与 destroy_time）。
         // 2.8.0 对应再生装弹机改为 ModularSubsystem：继承链多注册一个模块访问器，子系统自身的访问器编号整体后移，
         // 两端必须同版本才可解码同一份 SubsystemSyncPayload。
@@ -103,7 +102,7 @@ public class MMPayloadRegistry {
         // 21.0.0 对应命中表现包的条目增加投射物身份：SubPartHitEffectPayload 的标志位多一位「后随 varint 投射物 id」，
         // 击穿装甲的条目因此带上打出这一击的那一发（客户端按 id 查弹种，再取 sounds.fmod.hit_armour）。
         // 地面命中不新增字段：ProjectilesHitPayload 的条目本来就带 objId，客户端按同一个 id 查弹种。
-        // 22.0.0 新增 PartStalenessSyncPayload：按 SubPart ID 下发所属 Part 的连续陈旧度。
+        // 22.0.0 按 SubPart ID 下发所属 Part 的连续陈旧度。
         // 24.0.0：basic_ai 增加实例规则覆盖的同步字段。
         // 25.0.0：储物菜单的打开数据改为行列与子系统定位。
         // 25.0.0：座位以乘员实体 id 同步身份，占用由该 id 派生。
@@ -116,7 +115,8 @@ public class MMPayloadRegistry {
         // 31.0.0 车辆状态和所属子件按装配体合并下发。
         // 32.0.0 装配体条目数低位标记整组重复位姿。
         // 33.0.0 客户端按视野申请跟踪，服务端按观察者发送整车坐标和运行状态。
-        final PayloadRegistrar sync = event.registrar("sync:33.0.0");
+        // 34.0.0 装配体成员携带连接点状态，根子零件携带部件做旧与制造状态。
+        final PayloadRegistrar sync = event.registrar("sync:34.0.0");
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditPayload::handle));
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
@@ -286,16 +286,6 @@ public class MMPayloadRegistry {
                 PartPaintPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(PartPaintPayload::handle)
         );
-        sync.playToClient(//通知客户端部件组装进度改变
-                PartAssemblyProgressSyncPayload.TYPE,
-                PartAssemblyProgressSyncPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(PartAssemblyProgressSyncPayload::handle)
-        );
-        sync.playToClient(
-                PartStalenessSyncPayload.TYPE,
-                PartStalenessSyncPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(PartStalenessSyncPayload::handle)
-        );
         sync.commonToServer(//客户端请求维度载具数据
                 ClientRequestVehicleDataPayload.TYPE,
                 ClientRequestVehicleDataPayload.STREAM_CODEC,
@@ -319,11 +309,6 @@ public class MMPayloadRegistry {
                 SubsystemSyncPayload.TYPE,
                 SubsystemSyncPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(SubsystemSyncPayload::handler)
-        );
-        sync.playToClient(//运动体连接点的同步数据
-                ConnectorSyncPayload.TYPE,
-                ConnectorSyncPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(ConnectorSyncPayload::handler)
         );
         sync.playToClient(//投射物批量命中同步（服务端→客户端），替换旧单发包
                 ProjectilesHitPayload.TYPE,

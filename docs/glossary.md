@@ -134,7 +134,7 @@
 ### MMVehicleEntity（载具实体代理）
 
 - **职责**：`VehicleCore` 在 Minecraft 世界中的唯一 LivingEntity 身份
-- **描述**：承载原版 AI 目标、攻击者与骑乘身份，并把伤害分派到 SubPart/HitBox。SubPart 仍是模型和精确命中的粒度，但不再各自创建 Minecraft 实体。
+- `MMVehicleEntity` 承载原版 AI 目标、攻击者与骑乘身份，并把伤害分派到 SubPart/HitBox。模型与精确命中以 SubPart 为单位。
 - **关键类**：
   - `io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity` — 载具 LivingEntity 代理
   - `io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntityAttribute` — 代理实体属性表
@@ -269,10 +269,10 @@
 ### Network System（网络系统）
 
 - **职责**：客户端-服务端数据同步
-- **描述**：使用 NeoForge 网络系统实现载具状态同步，包括：`SubPartSyncPayload`（子零件数据）、`ConnectorSyncPayload`（连接点数据）、`SubsystemSyncPayload`（子系统数据）、`MovementInputPayload`（移动输入）、`RegularInputPayload`（按键输入）、`ScriptablePayload`（脚本数据）等。
+- **描述**　NeoForge 的载具装配体包携带车况、子件、连接点、部件做旧与制造状态。子系统由控制器按装配体独立组包。
 - **关键类**：
-  - `io.github.sweetzonzi.machine_max.network.payload.SubPartSyncPayload` — 子零件同步包
-  - `io.github.sweetzonzi.machine_max.network.payload.ConnectorSyncPayload` — 连接点同步包
+  - `io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleAssemblySyncPayload` — 载具装配体同步包
+  - `io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync` — 宿主共用的子件和部件状态
   - `io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload` — 子系统同步包
   - `io.github.sweetzonzi.machine_max.network.MMPayloadRegistry` — 网络包注册器
 
