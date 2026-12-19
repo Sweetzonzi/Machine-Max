@@ -71,7 +71,7 @@
   var define_BUILTIN_SUBSYSTEMS_default;
   var init_define_BUILTIN_SUBSYSTEMS = __esm({
     "<define:__BUILTIN_SUBSYSTEMS__>"() {
-      define_BUILTIN_SUBSYSTEMS_default = { default_glass: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:basic", basic_durability: 2, pass_damage: false, limit_damage: false, sounds: { on_destroyed: { sound_id: "machine_max:subsystem.baisc.glass.break", range: 32 } }, hidden: true }, basic_ai_gunner: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:basic_ai", basic_durability: 20, pass_damage: false, observe: { scan_range: 32, scan_interval_ticks: 5 }, sounds: { target_locked: { sound_id: "machine_max:subsystem.ai.target_locked", range: 24 }, target_lost: { sound_id: "machine_max:subsystem.ai.target_lost", range: 24 } } }, targeting_pod: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:camera", basic_durability: 8, vertical_stabilized: true, horizontal_stabilized: true, base_zoom: 1, max_zoom: 16.7, min_pitch: -80, max_pitch: 80, yaw_limit: 360, tracking_target_inputs: [], discovery_inputs: ["targeting_pod_sight"], allow_cycle: true }, default_car_controller: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:car_controller", sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", handbrake: "event:/Default_Vehicles/Cabin_Movements/lever_pull" } }, basic_durability: 150, min_steering_radius: 5, lateral_acceleration: 50, max_drift_angular_velocity: 2, manual_gear_shift: false, auto_hand_brake: true, drift_assist: true }, door_latch: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:coupler", basic_durability: 20, capture_distance: 0.04, lock_distance: 0.015, max_capture_force: 20, lock_angle_tolerance: 3, max_lock_speed: 0.25, rearm_distance_multiplier: 2, sounds: { on_attach: { sound_id: "minecraft:block.tripwire.attach" }, on_detach: { sound_id: "minecraft:block.tripwire.attach" } } }, light_car_engine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:engine", particles: { on_destroyed: ["machine_max:burning_smoke"] }, basic_durability: 80, max_power: 8e4, max_torque: 175, idle_rpm: 850, max_torque_rpm: 4e3, red_line_rpm: 6300, red_line_torque_ratio: 0.75, inertia: 10, cylinder: 4, sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", drive: "event:/Default_Vehicles/Engine/Cars/car_drive_4c", start: "event:/Default_Vehicles/Engine/Cars/car_start_4c", stop: "event:/Default_Vehicles/Engine/Cars/car_stop_4c" } }, damping_factors: [2, 0.03, 2e-5] }, medium_car_engine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:engine", particles: { on_destroyed: ["machine_max:burning_smoke"] }, basic_durability: 150, max_power: 18e4, max_torque: 380, idle_rpm: 750, max_torque_rpm: 4e3, red_line_rpm: 6e3, red_line_torque_ratio: 0.65, inertia: 15, cylinder: 6, sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", drive: "event:/Default_Vehicles/Engine/Cars/car_drive_6c", start: "event:/Default_Vehicles/Engine/Cars/car_start_6c", stop: "event:/Default_Vehicles/Engine/Cars/car_stop_6c" } }, damping_factors: [2, 0.03, 2e-5] }, motorcycle_engine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:engine", particles: { on_destroyed: ["machine_max:burning_smoke"] }, basic_durability: 30, max_power: 6e3, max_torque: 9, idle_rpm: 500, max_torque_rpm: 7e3, red_line_rpm: 9500, red_line_torque_ratio: 0.7, inertia: 2, cylinder: 1, damping_factors: [1, 0.02, 1e-5] }, sport_car_engine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:engine", particles: { on_destroyed: ["machine_max:burning_smoke"] }, basic_durability: 100, max_power: 45e4, max_torque: 700, idle_rpm: 500, max_torque_rpm: 5500, red_line_rpm: 9e3, red_line_torque_ratio: 0.9, inertia: 20, cylinder: 8, damping_factors: [2, 0.03, 2e-5] }, truck_diesel_engine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:engine", particles: { on_destroyed: ["machine_max:burning_smoke"] }, basic_durability: 400, max_power: 37e4, max_torque: 2500, idle_rpm: 550, max_torque_rpm: 1500, red_line_rpm: 2200, red_line_torque_ratio: 0.9, inertia: 50, cylinder: 6, sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", drive: "event:/Default_Vehicles/Engine/Cars/car_drive_dsl", start: "event:/Default_Vehicles/Engine/Cars/car_start_dsl", stop: "event:/Default_Vehicles/Engine/Cars/car_stop_dsl" } }, damping_factors: [5, 0.05, 1e-5] }, light_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.light", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.light", range: 16 } }, basic_durability: 80, final_ratio: 8, ratios: [-3.5, 3.5, 2.5, 1.75, 1.4, 1.15, 0.85], switch_time: 0.2 }, medium_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.medium", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.medium", range: 16 } }, basic_durability: 150, final_ratio: 10, ratios: [-3.3, 4.71, 3.14, 2.1, 1.6, 1.29, 1.1, 0.88, 0.67], switch_time: 0.2 }, motorcycle_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.light", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.light", range: 16 } }, basic_durability: 40, final_ratio: 15, ratios: [-3.5, 3.5, 2.8, 2, 1.4], switch_time: 0.15 }, simple_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.light", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.light", range: 16 } }, basic_durability: 60, final_ratio: 8, ratios: [2, 1.3], switch_time: 0.1 }, sport_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.medium", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.medium", range: 16 } }, basic_durability: 80, final_ratio: 10, ratios: [-3.5, 3.5, 2.5, 1.8, 1.4, 1, 0.7, 0.5], switch_time: 0.05 }, truck_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.heavy", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.heavy", range: 16 } }, basic_durability: 500, final_ratio: 3.7, ratios: [-12.3, 12.1, 9.41, 7.31, 5.71, 4.46, 3.4, 2.7, 2.11, 1.84, 1.3, 1, 0.78], switch_time: 0.3 }, container_16x16x32: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:item_storage", basic_durability: 600, rows: 6, columns: 9 }, container_16x16x8: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:item_storage", basic_durability: 100, rows: 1, columns: 9 }, container_16x32x32: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:item_storage", basic_durability: 800, rows: 9, columns: 12 }, default_trunk: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:item_storage", basic_durability: 100, rows: 6, columns: 9 }, glove_box: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:item_storage", basic_durability: 50, rows: 2, columns: 3 }, rotation_joint_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:joint_driver", axes: { XR: { max_force: 250, max_speed: 180 }, YR: { max_force: 250, max_speed: 180 }, ZR: { max_force: 250, max_speed: 180 } } }, rotation_joint_driver_heavy: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:joint_driver", axes: { XR: { max_force: 1500, max_speed: 180 }, YR: { max_force: 1500, max_speed: 180 }, ZR: { max_force: 1500, max_speed: 180 } } }, translation_joint_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:joint_driver", axes: { X: { max_force: 1600, max_speed: 0.12 }, Z: { max_force: 1600, max_speed: 0.8 } } }, basic_launcher: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:launcher", single_round_loading: false, basic_durability: 80, control_inputs: ["weapon_control"], fire_correction_max_angle: 1, breech: { fire_rate: 600 } }, beam_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "beam", range: 16, color: [255, 245, 210], intensity: 60, beam_angle: 40, near_radius: 0.2, glow: 1, glare: 1 }, dummy_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 0, intensity: 0, glow: 1, glare: 1 }, green_starboard_navigation_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 7, color: [0, 255, 64], intensity: 5, near_radius: 0.1, glow: 1.4, glare: 0 }, point_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 6, color: [255, 235, 180], intensity: 6, near_radius: 0.12, glow: 1, glare: 0 }, red_marker_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 4, color: [255, 24, 16], intensity: 4, near_radius: 0.1, glow: 1.2, glare: 0 }, red_port_navigation_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 7, color: [255, 32, 24], intensity: 5, near_radius: 0.1, glow: 1.4, glare: 0 }, rgb_pulse_blue: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 6, color: [0, 0, 255], intensity: 4, near_radius: 0.12, glow: 1, glare: 0, light_animation: { mode: "pulse", period: 3, phase: 0.667, min_brightness: 0, max_brightness: 1, fade_in_time: 0.4, fade_out_time: 0.6 } }, rgb_pulse_green: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 6, color: [0, 255, 0], intensity: 4, near_radius: 0.12, glow: 1, glare: 0, light_animation: { mode: "pulse", period: 3, phase: 0.333, min_brightness: 0, max_brightness: 1, fade_in_time: 0.4, fade_out_time: 0.6 } }, rgb_pulse_red: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 6, color: [255, 0, 0], intensity: 4, near_radius: 0.12, glow: 1, glare: 0, light_animation: { mode: "pulse", period: 3, phase: 0, min_brightness: 0, max_brightness: 1, fade_in_time: 0.4, fade_out_time: 0.6 } }, white_point_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 5, color: [250, 252, 255], intensity: 3, near_radius: 0.12, glow: 1, glare: 0 }, yellow_turn_signal_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 6, color: [255, 180, 0], intensity: 5, near_radius: 0.1, glow: 1.2, glare: 0, light_animation: { mode: "blink", period: 0.7, min_brightness: 0, max_brightness: 1, duty_cycle: 0.5 } }, high_power_motor: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:motor", basic_durability: 120, max_power: 15e4, max_torque: 350, red_line_rpm: 15e3, red_line_power_ratio: 0.75, inertia: 8, damping_factors: [10, 0.1, 5e-5], generator_efficiency: 0.9 }, medium_motor: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:motor", basic_durability: 80, max_power: 5e4, max_torque: 250, red_line_rpm: 1e4, red_line_power_ratio: 0.8, inertia: 5, damping_factors: [10, 0.1, 1e-4], generator_efficiency: 0.85 }, small_motor: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:motor", basic_durability: 50, max_power: 2e4, max_torque: 85, red_line_rpm: 12e3, red_line_power_ratio: 0.8, inertia: 3, damping_factors: [5, 0.05, 5e-5], generator_efficiency: 0.85 }, default_motorbike_controller: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:motorbike_controller", sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", handbrake: "event:/Default_Vehicles/Cabin_Movements/lever_pull" } }, basic_durability: 60, min_steering_radius: 3.5, lateral_acceleration: 20, max_drift_angular_velocity: 1.8, max_angle: 35, parking_angle: 5, correction_force_multiplier: 1 }, reactive_armor_brick: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:reactive_armor", basic_durability: 1, pass_damage: false, hidden: false, trigger_penetration: 50 }, default_3rd_driver_seat: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", pass_damage: false, block_damage: true, render_passenger: false, views: { enable_first_person: false, enable_third_person: true, third_hud_layout: "machine_max:vehicle_status_heading", follow_vehicle: true, focus_on_center: true, distance_scale: 1.2, third_person_offset: [0, 2, 0], third_person_pitch_bias: 15, min_pitch: -90, max_pitch: 90, yaw_limit: 360 }, allow_use_items: false }, default_3rd_passenger_seat: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", pass_damage: false, block_damage: true, render_passenger: false, views: { enable_first_person: false, enable_third_person: true, third_hud_layout: "machine_max:vehicle_status_heading", follow_vehicle: true, focus_on_center: true, distance_scale: 0.8, third_person_offset: [0, 1, 0], third_person_pitch_bias: 15, min_pitch: -90, max_pitch: 90, yaw_limit: 360 }, allow_use_items: true }, default_3rd_seat: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", pass_damage: false, block_damage: true, render_passenger: false, views: { enable_first_person: false, enable_third_person: true, third_hud_layout: "machine_max:vehicle_status_heading", follow_vehicle: false, focus_on_center: true, distance_scale: 1.2, third_person_offset: [0, 2, 0], third_person_pitch_bias: 15, min_pitch: -90, max_pitch: 90, yaw_limit: 360 }, allow_use_items: false }, default_passenger_seat: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", block_damage: false, render_passenger: true, passenger_scale: [1, 1, 1], views: { enable_first_person: true, first_hud_layout: "machine_max:vehicle_status_topdown", enable_third_person: true, third_hud_layout: "machine_max:vehicle_seat_list", follow_vehicle: true, focus_on_center: true, distance_scale: 1.2, third_person_pitch_bias: 15, min_pitch: -90, max_pitch: 90, yaw_limit: 360 }, allow_use_items: true }, default_seat: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", block_damage: false, render_passenger: true, passenger_scale: [1, 1, 1], views: { enable_first_person: true, first_hud_layout: "machine_max:seat_dashboard", enable_third_person: true, third_hud_layout: "machine_max:seat_dashboard_third", follow_vehicle: true, focus_on_center: true, distance_scale: 1.2, third_person_pitch_bias: 15, min_pitch: -70, max_pitch: 45, yaw_limit: 270 }, allow_use_items: false }, golden_closestool: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", block_damage: false, render_passenger: true, passenger_scale: [1, 1, 1], views: { enable_first_person: true, first_hud_layout: "machine_max:seat_dashboard", enable_third_person: true, third_hud_layout: "machine_max:seat_dashboard_third", follow_vehicle: true, focus_on_center: true, distance_scale: 1.1, third_person_pitch_bias: 0 }, allow_use_items: true }, commander_sight_dual_stb: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:camera", basic_durability: 10, vertical_stabilized: true, horizontal_stabilized: true, base_zoom: 1, max_zoom: 8, min_pitch: -15, max_pitch: 15, yaw_limit: 30, tracking_target_inputs: [], discovery_inputs: ["commander_sight"], allow_cycle: true, pitch_speed: 90, yaw_speed: 90 }, gunner_sight: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:sight", basic_durability: 10, pass_damage: false, vertical_stabilized: false, horizontal_stabilized: false, base_zoom: 1, max_zoom: 8, scope_hud_layout: "machine_max:scope_gunner", discovery_inputs: ["gunner_sight"], allow_cycle: true }, gunner_sight_dual_stb: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:sight", basic_durability: 10, vertical_stabilized: true, horizontal_stabilized: true, base_zoom: 1, max_zoom: 8, scope_hud_layout: "machine_max:scope_gunner_fixed", discovery_inputs: ["gunner_sight"], allow_cycle: true }, gunner_sight_vert_stb: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:sight", basic_durability: 50, vertical_stabilized: true, horizontal_stabilized: false, base_zoom: 1, max_zoom: 8, scope_hud_layout: "machine_max:scope_gunner_fixed", discovery_inputs: ["gunner_sight"], allow_cycle: true }, track_controller_standard: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:track_controller", sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", handbrake: "event:/Default_Vehicles/Cabin_Movements/lever_pull" } }, basic_durability: 20, pass_damage: false, max_yaw_rate: { "0": 45, "10": 30, "30": 18, "50": 10 }, min_turning_radius: 4, max_lateral_acceleration: 6, yaw_p: 1, yaw_d: 0.05, steering_smoothing: 0.1, brake_smoothing: 0.2, auto_hand_brake: true, manual_gear_shift: false }, track_driver_heavy: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:track_driver", basic_durability: 30, pass_damage: false, max_drive_torque: 3e4, max_brake_torque: 2e4, max_hand_brake_torque: 2e4, max_speed: 120, control_inputs: ["car_control"] }, heavy_duty_transmission: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:transmission", basic_durability: 800, diff_lock: "auto", diff_lock_sensitivity: 1, auto_diff_lock_threshold: 15 }, locked_differential: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:transmission", basic_durability: 400, diff_lock: "true", diff_lock_sensitivity: 1 }, open_differential: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:transmission", basic_durability: 200, diff_lock: "false", diff_lock_sensitivity: 0.85 }, sport_transmission: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:transmission", basic_durability: 200, diff_lock: "auto", diff_lock_sensitivity: 1.5, auto_diff_lock_threshold: 5 }, standard_transmission: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:transmission", basic_durability: 300, diff_lock: "auto", diff_lock_sensitivity: 1, auto_diff_lock_threshold: 10 }, basic_azimuth_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:turret_driver", basic_durability: 30, pass_damage: false, yaw: { max_force: 8e4, max_speed: 90 }, control_inputs: ["weapon_control"], sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", horizontal: "event:/Default_Vehicles/Armament/Turret/horizontal_hydraulic" } } }, basic_elevation_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:turret_driver", basic_durability: 30, pass_damage: false, pitch: { max_force: 35e3, max_speed: 30 }, control_inputs: ["weapon_control"], sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", vertical: "event:/Default_Vehicles/Armament/Turret/vertical_hydraulic" } } }, basic_manual_azimuth_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:turret_driver", basic_durability: 30, pass_damage: false, yaw: { max_force: 8e4, max_speed: 20 }, control_inputs: ["weapon_control"], sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", horizontal: "event:/Default_Vehicles/Armament/Turret/horizontal_manual" } } }, basic_manual_elevation_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:turret_driver", basic_durability: 30, pass_damage: false, pitch: { max_force: 35e3, max_speed: 8 }, control_inputs: ["weapon_control"], sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", vertical: "event:/Default_Vehicles/Armament/Turret/vertical_manual" } } }, impact_test_warhead: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:warhead", basic_durability: 20, pass_damage: true, fuze: { durability_weight: 0.3, min_impact_speed: 4, trigger_load: 0 }, charge: { durability_weight: 0.7, warhead: { type: "machine_max:blast", base_penetration: 35, base_damage: 60, base_impulse: 900, near_radius: 1.2, max_radius: 5, destroy_blocks: false, particles: ["machine_max:blast_medium"] } } }, impact_test_warhead_delayed: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:warhead", basic_durability: 20, pass_damage: true, fuze: { durability_weight: 0.3, min_impact_speed: 4, trigger_load: 0, delay: 30 }, sounds: { countdown_beep: { sound_id: "machine_max:subsystem.warhead.beep", range: 48 } }, charge: { durability_weight: 0.7, warhead: { type: "machine_max:blast", base_penetration: 35, base_damage: 60, base_impulse: 900, near_radius: 1.2, max_radius: 5, destroy_blocks: false, particles: ["machine_max:blast_medium"], cookoff: { penetration: 0, damage: 0.01, impulse: 1 } } }, control_inputs: ["warhead_ignite"] }, landmine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:warhead", basic_durability: 20, pass_damage: true, fuze: { durability_weight: 0.3, min_impact_speed: 4, trigger_load: 1.5 }, charge: { durability_weight: 0.7, warhead: { type: "machine_max:blast", base_penetration: 60, base_damage: 120, base_impulse: 1400, near_radius: 1.5, max_radius: 6, particles: ["machine_max:blast_medium"] } } }, main_weapon_controller: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:weapon_controller", basic_durability: 20, pass_damage: false, fire_mode: "SALVO", control_inputs: ["crew_gunner_control", "crew_commander_control"], aim_tolerance_deg: 60 }, secondary_weapon_controller: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:weapon_controller", basic_durability: 20, pass_damage: false, fire_mode: "SALVO", control_inputs: ["crew_gunner_secondary_control", "crew_commander_secondary_control", "crew_any_secondary_control"], aim_tolerance_deg: 60 }, light_front_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 60, roll: { max_drive_force: 0, max_brake_force: 800, max_hand_brake_force: 0, max_rpm: 2500 }, steering: { max_force: 2e3, max_speed: 180 }, abs_enabled: true }, light_rear_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 60, roll: { max_drive_force: 1500, max_brake_force: 800, max_hand_brake_force: 1e3, max_speed: 2500 }, abs_enabled: true }, motorcycle_front_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 60, roll: { max_drive_force: 0, max_brake_force: 600, max_hand_brake_force: 0, max_speed: 2500 }, steering: { max_force: 500, max_speed: 3.14 }, abs_enabled: true }, motorcycle_rear_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 60, roll: { max_drive_force: 2500, max_brake_force: 300, max_hand_brake_force: 200, max_speed: 2500 }, abs_enabled: true }, sport_front_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 150, roll: { max_drive_force: 0, max_brake_force: 2e3, max_hand_brake_force: 0, max_speed: 3e3 }, steering: { max_force: 5e3, max_speed: 6.28 }, abs_enabled: true, abs_target_slip_ratio: 0.15 }, sport_rear_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 150, roll: { max_drive_force: 5e3, max_brake_force: 2e3, max_hand_brake_force: 3e3, max_speed: 3e3 }, abs_enabled: true, abs_target_slip_ratio: 0.15 }, standard_front_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 200, roll: { max_drive_force: 0, max_brake_force: 1500, max_hand_brake_force: 0, max_speed: 2500 }, steering: { max_force: 4e3, max_speed: 3.14 }, abs_enabled: false }, standard_rear_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 200, roll: { max_drive_force: 2500, max_brake_force: 1500, max_hand_brake_force: 2500, max_speed: 2500 }, abs_enabled: false }, truck_front_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 600, roll: { max_drive_force: 0, max_brake_force: 2e4, max_hand_brake_force: 0, max_speed: 1e3 }, steering: { max_force: 5e3, max_speed: 1.5 }, abs_enabled: true }, truck_rear_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 600, roll: { max_drive_force: 28e3, max_brake_force: 2e4, max_hand_brake_force: 35e3, max_speed: 1e3 }, abs_enabled: true } };
+      define_BUILTIN_SUBSYSTEMS_default = { default_glass: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:basic", basic_durability: 2, pass_damage: false, limit_damage: false, sounds: { on_destroyed: { sound_id: "machine_max:subsystem.baisc.glass.break", range: 32 } }, hidden: true }, basic_ai_gunner: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:basic_ai", basic_durability: 20, pass_damage: false, observe: { scan_range: 32, scan_interval_ticks: 5 }, sounds: { target_locked: { sound_id: "machine_max:subsystem.ai.target_locked", range: 24 }, target_lost: { sound_id: "machine_max:subsystem.ai.target_lost", range: 24 } } }, targeting_pod: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:camera", basic_durability: 8, vertical_stabilized: true, horizontal_stabilized: true, base_zoom: 1, max_zoom: 16.7, targeting: { search_range: 128, identify_range: 64, lock_range: 128, night_vision: 0.45 }, min_pitch: -80, max_pitch: 80, yaw_limit: 360, tracking_target_inputs: [], discovery_inputs: ["targeting_pod_sight"], allow_cycle: true }, default_car_controller: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:car_controller", sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", handbrake: "event:/Default_Vehicles/Cabin_Movements/lever_pull" } }, basic_durability: 150, min_steering_radius: 5, lateral_acceleration: 50, max_drift_angular_velocity: 2, manual_gear_shift: false, auto_hand_brake: true, drift_assist: true }, door_latch: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:coupler", basic_durability: 20, capture_distance: 0.04, lock_distance: 0.015, max_capture_force: 20, lock_angle_tolerance: 3, max_lock_speed: 0.25, rearm_distance_multiplier: 2, sounds: { on_attach: { sound_id: "minecraft:block.tripwire.attach" }, on_detach: { sound_id: "minecraft:block.tripwire.attach" } } }, light_car_engine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:engine", particles: { on_destroyed: ["machine_max:burning_smoke"] }, basic_durability: 80, max_power: 8e4, max_torque: 175, idle_rpm: 850, max_torque_rpm: 4e3, red_line_rpm: 6300, red_line_torque_ratio: 0.75, inertia: 10, cylinder: 4, sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", drive: "event:/Default_Vehicles/Engine/Cars/car_drive_4c", start: "event:/Default_Vehicles/Engine/Cars/car_start_4c", stop: "event:/Default_Vehicles/Engine/Cars/car_stop_4c" } }, damping_factors: [2, 0.03, 2e-5] }, medium_car_engine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:engine", particles: { on_destroyed: ["machine_max:burning_smoke"] }, basic_durability: 150, max_power: 18e4, max_torque: 380, idle_rpm: 750, max_torque_rpm: 4e3, red_line_rpm: 6e3, red_line_torque_ratio: 0.65, inertia: 15, cylinder: 6, sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", drive: "event:/Default_Vehicles/Engine/Cars/car_drive_6c", start: "event:/Default_Vehicles/Engine/Cars/car_start_6c", stop: "event:/Default_Vehicles/Engine/Cars/car_stop_6c" } }, damping_factors: [2, 0.03, 2e-5] }, motorcycle_engine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:engine", particles: { on_destroyed: ["machine_max:burning_smoke"] }, basic_durability: 30, max_power: 6e3, max_torque: 9, idle_rpm: 500, max_torque_rpm: 7e3, red_line_rpm: 9500, red_line_torque_ratio: 0.7, inertia: 2, cylinder: 1, damping_factors: [1, 0.02, 1e-5] }, sport_car_engine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:engine", particles: { on_destroyed: ["machine_max:burning_smoke"] }, basic_durability: 100, max_power: 45e4, max_torque: 700, idle_rpm: 500, max_torque_rpm: 5500, red_line_rpm: 9e3, red_line_torque_ratio: 0.9, inertia: 20, cylinder: 8, damping_factors: [2, 0.03, 2e-5] }, truck_diesel_engine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:engine", particles: { on_destroyed: ["machine_max:burning_smoke"] }, basic_durability: 400, max_power: 37e4, max_torque: 2500, idle_rpm: 550, max_torque_rpm: 1500, red_line_rpm: 2200, red_line_torque_ratio: 0.9, inertia: 50, cylinder: 6, sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", drive: "event:/Default_Vehicles/Engine/Cars/car_drive_dsl", start: "event:/Default_Vehicles/Engine/Cars/car_start_dsl", stop: "event:/Default_Vehicles/Engine/Cars/car_stop_dsl" } }, damping_factors: [5, 0.05, 1e-5] }, light_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.light", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.light", range: 16 } }, basic_durability: 80, final_ratio: 8, ratios: [-3.5, 3.5, 2.5, 1.75, 1.4, 1.15, 0.85], switch_time: 0.2 }, medium_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.medium", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.medium", range: 16 } }, basic_durability: 150, final_ratio: 10, ratios: [-3.3, 4.71, 3.14, 2.1, 1.6, 1.29, 1.1, 0.88, 0.67], switch_time: 0.2 }, motorcycle_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.light", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.light", range: 16 } }, basic_durability: 40, final_ratio: 15, ratios: [-3.5, 3.5, 2.8, 2, 1.4], switch_time: 0.15 }, simple_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.light", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.light", range: 16 } }, basic_durability: 60, final_ratio: 8, ratios: [2, 1.3], switch_time: 0.1 }, sport_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.medium", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.medium", range: 16 } }, basic_durability: 80, final_ratio: 10, ratios: [-3.5, 3.5, 2.5, 1.8, 1.4, 1, 0.7, 0.5], switch_time: 0.05 }, truck_gearbox: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:gearbox", sounds: { gear_up: { sound_id: "machine_max:subsystem.gearbox.up.heavy", range: 16 }, gear_down: { sound_id: "machine_max:subsystem.gearbox.down.heavy", range: 16 } }, basic_durability: 500, final_ratio: 3.7, ratios: [-12.3, 12.1, 9.41, 7.31, 5.71, 4.46, 3.4, 2.7, 2.11, 1.84, 1.3, 1, 0.78], switch_time: 0.3 }, container_16x16x32: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:item_storage", basic_durability: 600, rows: 6, columns: 9 }, container_16x16x8: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:item_storage", basic_durability: 100, rows: 1, columns: 9 }, container_16x32x32: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:item_storage", basic_durability: 800, rows: 9, columns: 12 }, default_trunk: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:item_storage", basic_durability: 100, rows: 6, columns: 9 }, glove_box: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:item_storage", basic_durability: 50, rows: 2, columns: 3 }, rotation_joint_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:joint_driver", axes: { XR: { max_force: 250, max_speed: 180 }, YR: { max_force: 250, max_speed: 180 }, ZR: { max_force: 250, max_speed: 180 } } }, rotation_joint_driver_heavy: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:joint_driver", axes: { XR: { max_force: 1500, max_speed: 180 }, YR: { max_force: 1500, max_speed: 180 }, ZR: { max_force: 1500, max_speed: 180 } } }, translation_joint_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:joint_driver", axes: { X: { max_force: 1600, max_speed: 0.12 }, Z: { max_force: 1600, max_speed: 0.8 } } }, basic_launcher: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:launcher", single_round_loading: false, basic_durability: 80, control_inputs: ["weapon_control"], fire_correction_max_angle: 1, breech: { fire_rate: 600 } }, beam_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "beam", range: 16, color: [255, 245, 210], intensity: 60, beam_angle: 40, near_radius: 0.2, glow: 1, glare: 1 }, dummy_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 0, intensity: 0, glow: 1, glare: 1 }, green_starboard_navigation_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 7, color: [0, 255, 64], intensity: 5, near_radius: 0.1, glow: 1.4, glare: 0 }, point_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 6, color: [255, 235, 180], intensity: 6, near_radius: 0.12, glow: 1, glare: 0 }, red_marker_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 4, color: [255, 24, 16], intensity: 4, near_radius: 0.1, glow: 1.2, glare: 0 }, red_port_navigation_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 7, color: [255, 32, 24], intensity: 5, near_radius: 0.1, glow: 1.4, glare: 0 }, rgb_pulse_blue: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 6, color: [0, 0, 255], intensity: 4, near_radius: 0.12, glow: 1, glare: 0, light_animation: { mode: "pulse", period: 3, phase: 0.667, min_brightness: 0, max_brightness: 1, fade_in_time: 0.4, fade_out_time: 0.6 } }, rgb_pulse_green: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 6, color: [0, 255, 0], intensity: 4, near_radius: 0.12, glow: 1, glare: 0, light_animation: { mode: "pulse", period: 3, phase: 0.333, min_brightness: 0, max_brightness: 1, fade_in_time: 0.4, fade_out_time: 0.6 } }, rgb_pulse_red: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 6, color: [255, 0, 0], intensity: 4, near_radius: 0.12, glow: 1, glare: 0, light_animation: { mode: "pulse", period: 3, phase: 0, min_brightness: 0, max_brightness: 1, fade_in_time: 0.4, fade_out_time: 0.6 } }, white_point_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 5, color: [250, 252, 255], intensity: 3, near_radius: 0.12, glow: 1, glare: 0 }, yellow_turn_signal_light: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:light", basic_durability: 2, hidden: true, light_type: "point", range: 6, color: [255, 180, 0], intensity: 5, near_radius: 0.1, glow: 1.2, glare: 0, light_animation: { mode: "blink", period: 0.7, min_brightness: 0, max_brightness: 1, duty_cycle: 0.5 } }, high_power_motor: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:motor", basic_durability: 120, max_power: 15e4, max_torque: 350, red_line_rpm: 15e3, red_line_power_ratio: 0.75, inertia: 8, damping_factors: [10, 0.1, 5e-5], generator_efficiency: 0.9 }, medium_motor: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:motor", basic_durability: 80, max_power: 5e4, max_torque: 250, red_line_rpm: 1e4, red_line_power_ratio: 0.8, inertia: 5, damping_factors: [10, 0.1, 1e-4], generator_efficiency: 0.85 }, small_motor: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:motor", basic_durability: 50, max_power: 2e4, max_torque: 85, red_line_rpm: 12e3, red_line_power_ratio: 0.8, inertia: 3, damping_factors: [5, 0.05, 5e-5], generator_efficiency: 0.85 }, default_motorbike_controller: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:motorbike_controller", sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", handbrake: "event:/Default_Vehicles/Cabin_Movements/lever_pull" } }, basic_durability: 60, min_steering_radius: 3.5, lateral_acceleration: 20, max_drift_angular_velocity: 1.8, max_angle: 35, parking_angle: 5, correction_force_multiplier: 1 }, reactive_armor_brick: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:reactive_armor", basic_durability: 1, pass_damage: false, hidden: false, trigger_penetration: 50 }, default_3rd_driver_seat: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", pass_damage: false, block_damage: true, render_passenger: false, views: { enable_first_person: false, enable_third_person: true, third_hud_layout: "machine_max:vehicle_status_heading", follow_vehicle: true, focus_on_center: true, distance_scale: 1.2, third_person_offset: [0, 2, 0], third_person_pitch_bias: 15, min_pitch: -90, max_pitch: 90, yaw_limit: 360 }, allow_use_items: false }, default_3rd_passenger_seat: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", pass_damage: false, block_damage: true, render_passenger: false, views: { enable_first_person: false, enable_third_person: true, third_hud_layout: "machine_max:vehicle_status_heading", follow_vehicle: true, focus_on_center: true, distance_scale: 0.8, third_person_offset: [0, 1, 0], third_person_pitch_bias: 15, min_pitch: -90, max_pitch: 90, yaw_limit: 360 }, allow_use_items: true }, default_3rd_seat: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", pass_damage: false, block_damage: true, render_passenger: false, views: { enable_first_person: false, enable_third_person: true, third_hud_layout: "machine_max:vehicle_status_heading", follow_vehicle: false, focus_on_center: true, distance_scale: 1.2, third_person_offset: [0, 2, 0], third_person_pitch_bias: 15, min_pitch: -90, max_pitch: 90, yaw_limit: 360 }, allow_use_items: false }, default_passenger_seat: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", block_damage: false, render_passenger: true, passenger_scale: [1, 1, 1], views: { enable_first_person: true, first_hud_layout: "machine_max:vehicle_status_topdown", enable_third_person: true, third_hud_layout: "machine_max:vehicle_seat_list", follow_vehicle: true, focus_on_center: true, distance_scale: 1.2, third_person_pitch_bias: 15, min_pitch: -90, max_pitch: 90, yaw_limit: 360 }, allow_use_items: true }, default_seat: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", block_damage: false, render_passenger: true, passenger_scale: [1, 1, 1], views: { enable_first_person: true, first_hud_layout: "machine_max:seat_dashboard", enable_third_person: true, third_hud_layout: "machine_max:seat_dashboard_third", follow_vehicle: true, focus_on_center: true, distance_scale: 1.2, third_person_pitch_bias: 15, min_pitch: -70, max_pitch: 45, yaw_limit: 270 }, allow_use_items: false }, golden_closestool: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:seat", block_damage: false, render_passenger: true, passenger_scale: [1, 1, 1], views: { enable_first_person: true, first_hud_layout: "machine_max:seat_dashboard", enable_third_person: true, third_hud_layout: "machine_max:seat_dashboard_third", follow_vehicle: true, focus_on_center: true, distance_scale: 1.1, third_person_pitch_bias: 0 }, allow_use_items: true }, commander_sight_dual_stb: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:camera", basic_durability: 10, vertical_stabilized: true, horizontal_stabilized: true, base_zoom: 1, max_zoom: 8, targeting: { search_range: 128, identify_range: 64, lock_range: 128 }, min_pitch: -15, max_pitch: 15, yaw_limit: 30, tracking_target_inputs: [], discovery_inputs: ["commander_sight"], allow_cycle: true, pitch_speed: 90, yaw_speed: 90 }, gunner_sight: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:sight", basic_durability: 10, pass_damage: false, vertical_stabilized: false, horizontal_stabilized: false, base_zoom: 1, max_zoom: 8, targeting: { search_range: 128, identify_range: 64 }, scope_hud_layout: "machine_max:scope_gunner", discovery_inputs: ["gunner_sight"], allow_cycle: true }, gunner_sight_dual_stb: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:sight", basic_durability: 10, vertical_stabilized: true, horizontal_stabilized: true, base_zoom: 1, max_zoom: 8, targeting: { search_range: 128, identify_range: 64, lock_range: 128 }, scope_hud_layout: "machine_max:scope_gunner_fixed", discovery_inputs: ["gunner_sight"], allow_cycle: true }, gunner_sight_vert_stb: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:sight", basic_durability: 50, vertical_stabilized: true, horizontal_stabilized: false, base_zoom: 1, max_zoom: 8, targeting: { search_range: 128, identify_range: 64, lock_range: 128 }, scope_hud_layout: "machine_max:scope_gunner_fixed", discovery_inputs: ["gunner_sight"], allow_cycle: true }, track_controller_standard: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:track_controller", sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", handbrake: "event:/Default_Vehicles/Cabin_Movements/lever_pull" } }, basic_durability: 20, pass_damage: false, max_yaw_rate: { "0": 45, "10": 30, "30": 18, "50": 10 }, min_turning_radius: 4, max_lateral_acceleration: 6, yaw_p: 1, yaw_d: 0.05, steering_smoothing: 0.1, brake_smoothing: 0.2, auto_hand_brake: true, manual_gear_shift: false }, track_driver_heavy: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:track_driver", basic_durability: 30, pass_damage: false, max_drive_torque: 3e4, max_brake_torque: 2e4, max_hand_brake_torque: 2e4, max_speed: 120, control_inputs: ["car_control"] }, heavy_duty_transmission: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:transmission", basic_durability: 800, diff_lock: "auto", diff_lock_sensitivity: 1, auto_diff_lock_threshold: 15 }, locked_differential: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:transmission", basic_durability: 400, diff_lock: "true", diff_lock_sensitivity: 1 }, open_differential: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:transmission", basic_durability: 200, diff_lock: "false", diff_lock_sensitivity: 0.85 }, sport_transmission: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:transmission", basic_durability: 200, diff_lock: "auto", diff_lock_sensitivity: 1.5, auto_diff_lock_threshold: 5 }, standard_transmission: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:transmission", basic_durability: 300, diff_lock: "auto", diff_lock_sensitivity: 1, auto_diff_lock_threshold: 10 }, basic_azimuth_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:turret_driver", basic_durability: 30, pass_damage: false, yaw: { max_force: 8e4, max_speed: 90 }, control_inputs: ["weapon_control"], sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", horizontal: "event:/Default_Vehicles/Armament/Turret/horizontal_hydraulic" } } }, basic_elevation_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:turret_driver", basic_durability: 30, pass_damage: false, pitch: { max_force: 35e3, max_speed: 30 }, control_inputs: ["weapon_control"], sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", vertical: "event:/Default_Vehicles/Armament/Turret/vertical_hydraulic" } } }, basic_manual_azimuth_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:turret_driver", basic_durability: 30, pass_damage: false, yaw: { max_force: 8e4, max_speed: 20 }, control_inputs: ["weapon_control"], sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", horizontal: "event:/Default_Vehicles/Armament/Turret/horizontal_manual" } } }, basic_manual_elevation_driver: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:turret_driver", basic_durability: 30, pass_damage: false, pitch: { max_force: 35e3, max_speed: 8 }, control_inputs: ["weapon_control"], sounds: { fmod: { bank: "machine_max:basic_vehicle_sounds", vertical: "event:/Default_Vehicles/Armament/Turret/vertical_manual" } } }, impact_test_warhead: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:warhead", basic_durability: 20, pass_damage: true, fuze: { durability_weight: 0.3, min_impact_speed: 4, trigger_load: 0 }, charge: { durability_weight: 0.7, warhead: { type: "machine_max:blast", base_penetration: 35, base_damage: 60, base_impulse: 900, near_radius: 1.2, max_radius: 5, destroy_blocks: false, particles: ["machine_max:blast_medium"] } } }, impact_test_warhead_delayed: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:warhead", basic_durability: 20, pass_damage: true, fuze: { durability_weight: 0.3, min_impact_speed: 4, trigger_load: 0, delay: 30 }, sounds: { countdown_beep: { sound_id: "machine_max:subsystem.warhead.beep", range: 48 } }, charge: { durability_weight: 0.7, warhead: { type: "machine_max:blast", base_penetration: 35, base_damage: 60, base_impulse: 900, near_radius: 1.2, max_radius: 5, destroy_blocks: false, particles: ["machine_max:blast_medium"], cookoff: { penetration: 0, damage: 0.01, impulse: 1 } } }, control_inputs: ["warhead_ignite"] }, landmine: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:warhead", basic_durability: 20, pass_damage: true, fuze: { durability_weight: 0.3, min_impact_speed: 4, trigger_load: 1.5 }, charge: { durability_weight: 0.7, warhead: { type: "machine_max:blast", base_penetration: 60, base_damage: 120, base_impulse: 1400, near_radius: 1.5, max_radius: 6, particles: ["machine_max:blast_medium"] } } }, main_weapon_controller: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:weapon_controller", basic_durability: 20, pass_damage: false, fire_mode: "SALVO", control_inputs: ["crew_gunner_control", "crew_commander_control"], aim_tolerance_deg: 60 }, secondary_weapon_controller: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:weapon_controller", basic_durability: 20, pass_damage: false, fire_mode: "SALVO", control_inputs: ["crew_gunner_secondary_control", "crew_commander_secondary_control", "crew_any_secondary_control"], aim_tolerance_deg: 60 }, light_front_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 60, roll: { max_drive_force: 0, max_brake_force: 800, max_hand_brake_force: 0, max_rpm: 2500 }, steering: { max_force: 2e3, max_speed: 180 }, abs_enabled: true }, light_rear_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 60, roll: { max_drive_force: 1500, max_brake_force: 800, max_hand_brake_force: 1e3, max_speed: 2500 }, abs_enabled: true }, motorcycle_front_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 60, roll: { max_drive_force: 0, max_brake_force: 600, max_hand_brake_force: 0, max_speed: 2500 }, steering: { max_force: 500, max_speed: 3.14 }, abs_enabled: true }, motorcycle_rear_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 60, roll: { max_drive_force: 2500, max_brake_force: 300, max_hand_brake_force: 200, max_speed: 2500 }, abs_enabled: true }, sport_front_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 150, roll: { max_drive_force: 0, max_brake_force: 2e3, max_hand_brake_force: 0, max_speed: 3e3 }, steering: { max_force: 5e3, max_speed: 6.28 }, abs_enabled: true, abs_target_slip_ratio: 0.15 }, sport_rear_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 150, roll: { max_drive_force: 5e3, max_brake_force: 2e3, max_hand_brake_force: 3e3, max_speed: 3e3 }, abs_enabled: true, abs_target_slip_ratio: 0.15 }, standard_front_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 200, roll: { max_drive_force: 0, max_brake_force: 1500, max_hand_brake_force: 0, max_speed: 2500 }, steering: { max_force: 4e3, max_speed: 3.14 }, abs_enabled: false }, standard_rear_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 200, roll: { max_drive_force: 2500, max_brake_force: 1500, max_hand_brake_force: 2500, max_speed: 2500 }, abs_enabled: false }, truck_front_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 600, roll: { max_drive_force: 0, max_brake_force: 2e4, max_hand_brake_force: 0, max_speed: 1e3 }, steering: { max_force: 5e3, max_speed: 1.5 }, abs_enabled: true }, truck_rear_wheel: { $schema: "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json", type: "machine_max:wheel_driver", basic_durability: 600, roll: { max_drive_force: 28e3, max_brake_force: 2e4, max_hand_brake_force: 35e3, max_speed: 1e3 }, abs_enabled: true } };
     }
   });
 
@@ -3249,7 +3249,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/seat_dynamic_attr.json",
   "title": "Seat Subsystem Dynamic Attributes",
-  "description": "Dynamic attributes of the seat: seat position, signal transmission targets, and per-installation overrides of presentation settings declared by the model definition.",
+  "description": "Dynamic attributes of the seat: seat position, signal transmission targets, and per-installation overrides of presentation settings and target-acquisition capabilities declared by the model definition.",
   "properties": {
     "type": {
       "type": "string",
@@ -3317,6 +3317,44 @@
     "allow_use_items": {
       "type": "boolean",
       "description": "Per-installation override of whether the occupant may use items. Omit to keep the model definition's allow_use_items."
+    },
+    "targeting": {
+      "type": "object",
+      "description": "Optional per-installation override of the seat virtual observer's target-acquisition capabilities; omit to keep the model definition's targeting. It does not change the capabilities of a selected entity optic. When the seat itself is the current source, evaluation uses the fixed seat anchor and 360 degrees with no optical magnification.",
+      "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "Optional. This observer's reference projected silhouette area in square blocks, default 2.0. Must be finite and greater than zero. It calibrates this observer's visual size factor and effective acquisition distances; it is not a target property, and omitting it never grants capability."
+        },
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Required. Baseline search distance in blocks; finite and greater than zero. Searching does not grow with zoom and is scaled by target visual extent and illumination."
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline identification distance in blocks; finite, greater than zero and no greater than search_range. Omission means this observer cannot identify."
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline lock-acquisition distance in blocks; finite, greater than zero and no greater than search_range. Omission means this observer cannot lock. After acquisition, the hold range freezes the target-size factor and no longer multiplies by zoom or brightness."
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Optional. Low-light compensation in the dimensionless range [0, 1], default 0 (none). A value of 1 fully cancels visible-light darkness."
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
     }
   },
   "required": ["type", "definition"],
@@ -3342,6 +3380,16 @@
       "locator": "driver_seat",
       "control_group_preset": "machine_max:default_driver",
       "interact_inputs": ["interact_left_door"]
+    },
+    {
+      "type": "machine_max:seat",
+      "definition": "machine_max:default_3rd_seat",
+      "locator": "gunner_seat",
+      "control_group_preset": "machine_max:default_gunner",
+      "targeting": {
+        "search_range": 64.0,
+        "identify_range": 32.0
+      }
     }
   ]
 }`, "en_us/schemas/subsystem/dynamic/sight_dynamic_attr.schema.json": `{
@@ -4516,6 +4564,44 @@
       "default": true,
       "description": "Whether to allow this camera to appear in the F5 camera cycle."
     },
+    "targeting": {
+      "type": "object",
+      "description": "Optional target-acquisition capabilities. Omitting the whole block makes this a pure observation camera that searches, identifies and locks nothing and only provides viewing and zoom. When present, search_range is required; an omitted identify_range or lock_range means that capability is unavailable. All three distances are rated for a reference target in daylight at each capability's calibrated zoom; effective distances then scale by target visual extent, current zoom and illumination. This block never declares a field of view: view geometry still comes from REFERENCE_FOV, base_zoom, max_zoom and current zoom. reference_silhouette_area is this observer's calibration area, default 2.0 and must be finite and positive.",
+      "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "Optional. This observer's reference projected silhouette area in square blocks, default 2.0. Must be finite and greater than zero. It calibrates this observer's visual size factor and effective acquisition distances; it is not a target property, and omitting it never grants capability."
+        },
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Required. Baseline search distance in blocks; finite and greater than zero. Searching does not grow with zoom and is scaled by target visual extent and illumination."
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline identification distance in blocks; finite, greater than zero and no greater than search_range. Omission means the device cannot identify targets. Identification applies only on ticks when the target currently meets the distance, zoom, direction, occlusion, lighting, size, and reference-area gates and is not remembered across ticks: unidentified targets carry no label in discovery state and read UNKNOWN in lock and next-candidate previews."
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline lock-acquisition distance in blocks; finite, greater than zero and no greater than search_range. Omission means the device cannot lock. Identification and locking are independent with no ordering between their ranges. After acquisition, the hold range freezes the target-size factor and no longer multiplies by zoom or brightness."
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Optional. Low-light compensation in the dimensionless range [0, 1], default 0 (none). A value of 1 fully cancels visible-light darkness; it never exceeds the limits set by target size and zoom."
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -4584,6 +4670,13 @@
       "discovery_inputs": [
         "gunner_optics"
       ],
+      "targeting": {
+        "reference_silhouette_area": 2.0,
+        "search_range": 128.0,
+        "identify_range": 64.0,
+        "lock_range": 128.0,
+        "night_vision": 0.0
+      },
       "scope_hud_layout": "machine_max:scope_gunner"
     }
   ]
@@ -6576,183 +6669,228 @@
       "regen_delay": 2
     }
   ]
-}`, "en_us/schemas/subsystem/static/seat_static_attr.schema.json": `{\r
-  "$schema": "http://json-schema.org/draft-07/schema#",\r
-  "$id": "https://machine_max.io/schemas/subsystem/static/seat_static_attr.json",\r
-  "title": "Seat Subsystem Static Attributes",\r
-  "description": "Static attributes of the seat, including passenger display, damage blocking, view settings, etc.",\r
-  "properties": {\r
-    "particles": { "$ref": "particles.schema.json" },\r
-    "$schema": {\r
-      "type": "string",\r
-      "description": "JSON Schema reference path, used for editor intelligent suggestions and validation",\r
-      "default": "../../docs/en_us/schemas/subsystem/subsystem_static_attr.schema.json"\r
-    },\r
-    "type": {\r
-      "type": "string",\r
-      "const": "machine_max:seat",\r
-      "description": "Subsystem type, must be 'machine_max:seat'."\r
-    },\r
-    "basic_durability": {\r
-      "type": "number",\r
-      "minimum": 0,\r
-      "default": 20.0,\r
-      "description": "Subsystem basic durability, becomes paralyzed when reduced to 0, restores functionality when repaired to 30% durability."\r
-    },\r
-    "pass_damage": {\r
-      "type": "boolean",\r
-      "default": true,\r
-      "description": "Whether to pass damage to the subsystem holder. If true, damage received by the subsystem will be transferred to the sub-part."\r
-    },\r
-    "limit_damage": {\r
-      "type": "boolean",\r
-      "default": false,\r
-      "description": "Whether to limit damage transfer value to the subsystem's remaining durability. For example, 40 damage with 20 remaining durability will only transfer 20 damage to the holder."\r
-    },\r
-    "hidden": {\r
-      "type": "boolean",\r
-      "default": false,\r
-      "description": "Whether to hide the subsystem in HUD displays, commonly used for purely providing model part damage differentiation for non-functional subsystems"\r
-    },\r
-    "block_damage": {\r
-      "type": "boolean",\r
-      "default": false,\r
-      "description": "Whether to transfer damage received by passengers to the part. If true, damage received by passengers will be transferred to the part."\r
-    },\r
-    "render_passenger": {\r
-      "type": "boolean",\r
-      "default": true,\r
-      "description": "Whether to render the passenger model."\r
-    },\r
-    "passenger_scale": {\r
-      "allOf": [\r
-        { "$ref": "../../base/vector_3d.schema.json" }\r
-      ],\r
-      "default": [\r
-        1,\r
-        1,\r
-        1\r
-      ],\r
-      "description": "Scale of the passenger model."\r
-    },\r
-    "views": {\r
-      "allOf": [\r
-        { "$ref": "view_attr.schema.json" }\r
-      ],\r
-      "description": "Default view settings of the seat model. first_hud_layout / third_hud_layout may be overridden per installation with the same-named dynamic attributes; the remaining camera parameters are decided by the model definition only.",\r
-      "default": {\r
-        "enable_first_person": true,\r
-        "first_person_offset": 0.0,\r
-        "enable_third_person": true,\r
-        "third_person_offset": 0.75,\r
-        "follow_vehicle": true,\r
-        "focus_on_center": true,\r
-        "distance_scale": 1.1\r
-      },\r
-      "description": "View attribute settings."\r
-    },\r
-    "view_inputs": {\r
-      "type": "array",\r
-      "items": {\r
-        "type": "string"\r
-      },\r
-      "default": [],\r
-      "description": "List of view switching input signal keys."\r
-    },\r
-    "allow_use_items": {\r
-      "type": "boolean",\r
-      "default": false,\r
-      "description": "Whether to allow passengers to use items (such as weapons, tools). A seat instance may override it with the dynamic attribute allow_use_items."\r
-    },\r
-    "interact_inputs": {\r
-      "type": "array",\r
-      "items": {\r
-        "type": "string"\r
-      },\r
-      "default": [\r
-        "interact"\r
-      ],\r
-      "description": "List of accepted interaction input channels. Defaults to accepting all interact channel signals."\r
-    },\r
-    "sounds": {\r
-      "type": "object",\r
-      "properties": {\r
-        "on_deactivate": {\r
-          "allOf": [\r
-            { "$ref": "../../base/sound_event.schema.json" }\r
-          ],\r
-          "description": "Sound event when the subsystem is deactivated.",\r
-          "default": {\r
-            "sound_id": "machine_max:empty_sound",\r
-            "range": 16\r
-          }\r
-        },\r
-        "on_destroyed": {\r
-          "allOf": [\r
-            { "$ref": "../../base/sound_event.schema.json" }\r
-          ],\r
-          "description": "Sound event when the subsystem is destroyed.",\r
-          "default": {\r
-            "sound_id": "machine_max:empty_sound",\r
-            "range": 16\r
-          }\r
-        },\r
-        "on_activate": {\r
-          "allOf": [\r
-            { "$ref": "../../base/sound_event.schema.json" }\r
-          ],\r
-          "description": "Sound event when the subsystem is activated.",\r
-          "default": {\r
-            "sound_id": "machine_max:empty_sound",\r
-            "range": 16\r
-          }\r
-        }\r
-      },\r
-      "additionalProperties": false,\r
-      "description": "Basic sound configuration for the subsystem."\r
-    }\r
-  },\r
-  "required": [\r
-    "type"\r
-  ],\r
-  "additionalProperties": false,\r
-  "examples": [\r
-    {\r
-      "type": "machine_max:seat"\r
-    },\r
-    {\r
-      "type": "machine_max:seat",\r
-      "basic_durability": 30.0,\r
-      "block_damage": true,\r
-      "render_passenger": true,\r
-      "views": {\r
-        "enable_first_person": true,\r
-        "first_person_offset": [\r
-          0.0,\r
-          0.2,\r
-          0.0\r
-        ],\r
-        "enable_third_person": true,\r
-        "third_person_offset": [\r
-          0.0,\r
-          0.8,\r
-          0.0\r
-        ],\r
-        "follow_vehicle": true,\r
-        "focus_on_center": false,\r
-        "distance_scale": 1.2,\r
-        "min_pitch": -30,\r
-        "max_pitch": 60,\r
-        "yaw_limit": 120,\r
-        "first_hud_layout": "machine_max:seat_dashboard",\r
-        "third_hud_layout": "machine_max:seat_dashboard"\r
-      },\r
-      "view_inputs": [\r
-        "view_switch"\r
-      ],\r
-      "allow_use_items": true\r
-    }\r
-  ]\r
+}`, "en_us/schemas/subsystem/static/seat_static_attr.schema.json": `{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/static/seat_static_attr.json",
+  "title": "Seat Subsystem Static Attributes",
+  "description": "Static attributes of the seat, including passenger display, damage blocking, view settings, etc.",
+  "properties": {
+    "particles": { "$ref": "particles.schema.json" },
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema reference path, used for editor intelligent suggestions and validation",
+      "default": "../../docs/en_us/schemas/subsystem/subsystem_static_attr.schema.json"
+    },
+    "type": {
+      "type": "string",
+      "const": "machine_max:seat",
+      "description": "Subsystem type, must be 'machine_max:seat'."
+    },
+    "basic_durability": {
+      "type": "number",
+      "minimum": 0,
+      "default": 20.0,
+      "description": "Subsystem basic durability, becomes paralyzed when reduced to 0, restores functionality when repaired to 30% durability."
+    },
+    "pass_damage": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether to pass damage to the subsystem holder. If true, damage received by the subsystem will be transferred to the sub-part."
+    },
+    "limit_damage": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether to limit damage transfer value to the subsystem's remaining durability. For example, 40 damage with 20 remaining durability will only transfer 20 damage to the holder."
+    },
+    "hidden": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether to hide the subsystem in HUD displays, commonly used for purely providing model part damage differentiation for non-functional subsystems"
+    },
+    "block_damage": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether to transfer damage received by passengers to the part. If true, damage received by passengers will be transferred to the part."
+    },
+    "render_passenger": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether to render the passenger model."
+    },
+    "passenger_scale": {
+      "allOf": [
+        { "$ref": "../../base/vector_3d.schema.json" }
+      ],
+      "default": [
+        1,
+        1,
+        1
+      ],
+      "description": "Scale of the passenger model."
+    },
+    "views": {
+      "allOf": [
+        { "$ref": "view_attr.schema.json" }
+      ],
+      "description": "Default view settings of the seat model. first_hud_layout / third_hud_layout may be overridden per installation with the same-named dynamic attributes; the remaining camera parameters are decided by the model definition only.",
+      "default": {
+        "enable_first_person": true,
+        "first_person_offset": 0.0,
+        "enable_third_person": true,
+        "third_person_offset": 0.75,
+        "follow_vehicle": true,
+        "focus_on_center": true,
+        "distance_scale": 1.1
+      },
+      "description": "View attribute settings."
+    },
+    "view_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "List of view switching input signal keys."
+    },
+    "allow_use_items": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether to allow passengers to use items (such as weapons, tools). A seat instance may override it with the dynamic attribute allow_use_items."
+    },
+    "interact_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "interact"
+      ],
+      "description": "List of accepted interaction input channels. Defaults to accepting all interact channel signals."
+    },
+    "targeting": {
+      "type": "object",
+      "description": "Optional target-acquisition capability of the seat virtual observer, searched omnidirectionally around the fixed seat observation anchor. Omitting the whole block leaves pure observation: it discovers, identifies and establishes no new locks, while retaining and tracking an existing lock. It never borrows capability from entity devices on the same seat or vehicle. When present, search_range is required; an omitted identify_range or lock_range means that capability is unavailable. The virtual observer has no optical magnification (zoom factor fixed at 1) and declares no field of view.",
+      "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "Optional. This observer's reference projected silhouette area in square blocks, default 2.0. Must be finite and greater than zero. It calibrates this observer's visual size factor and effective acquisition distances; it is not a target property, and omitting it never grants capability."
+        },
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Required. Baseline search distance in blocks; finite and greater than zero. Searching does not grow with zoom and is scaled by target visual extent and illumination."
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline identification distance in blocks; finite, greater than zero and no greater than search_range. Omission means the device cannot identify targets. Identification applies only on ticks when the target currently meets the distance, zoom, direction, occlusion, lighting, size, and reference-area gates and is not remembered across ticks: unidentified targets carry no label in discovery state and read UNKNOWN in lock and next-candidate previews."
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline lock-acquisition distance in blocks; finite, greater than zero and no greater than search_range. Omission means the device cannot lock. Identification and locking are independent with no ordering between their ranges. After acquisition, the hold range freezes the target-size factor and no longer multiplies by zoom or brightness."
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Optional. Low-light compensation in the dimensionless range [0, 1], default 0 (none). A value of 1 fully cancels visible-light darkness; it never exceeds the limits set by target size and zoom."
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
+    },
+    "sounds": {
+      "type": "object",
+      "properties": {
+        "on_deactivate": {
+          "allOf": [
+            { "$ref": "../../base/sound_event.schema.json" }
+          ],
+          "description": "Sound event when the subsystem is deactivated.",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 16
+          }
+        },
+        "on_destroyed": {
+          "allOf": [
+            { "$ref": "../../base/sound_event.schema.json" }
+          ],
+          "description": "Sound event when the subsystem is destroyed.",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 16
+          }
+        },
+        "on_activate": {
+          "allOf": [
+            { "$ref": "../../base/sound_event.schema.json" }
+          ],
+          "description": "Sound event when the subsystem is activated.",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 16
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "Basic sound configuration for the subsystem."
+    }
+  },
+  "required": [
+    "type"
+  ],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:seat",
+      "targeting": {
+        "reference_silhouette_area": 2.0,
+        "search_range": 64.0,
+        "identify_range": 48.0,
+        "lock_range": 32.0,
+        "night_vision": 0.0
+      }
+    },
+    {
+      "type": "machine_max:seat",
+      "basic_durability": 30.0,
+      "block_damage": true,
+      "render_passenger": true,
+      "views": {
+        "enable_first_person": true,
+        "first_person_offset": [
+          0.0,
+          0.2,
+          0.0
+        ],
+        "enable_third_person": true,
+        "third_person_offset": [
+          0.0,
+          0.8,
+          0.0
+        ],
+        "follow_vehicle": true,
+        "focus_on_center": false,
+        "distance_scale": 1.2,
+        "min_pitch": -30,
+        "max_pitch": 60,
+        "yaw_limit": 120,
+        "first_hud_layout": "machine_max:seat_dashboard",
+        "third_hud_layout": "machine_max:seat_dashboard"
+      },
+      "view_inputs": [
+        "view_switch"
+      ],
+      "allow_use_items": true
+    }
+  ]
 }`, "en_us/schemas/subsystem/static/sight_static_attr.schema.json": `{
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/sight_static_attr.json",
@@ -6829,6 +6967,44 @@
       "default": true,
       "description": "Whether to allow this sight to appear in the F5 camera cycle."
     },
+    "targeting": {
+      "type": "object",
+      "description": "Optional target-acquisition capabilities. Omitting the whole block makes this a pure observation sight that searches, identifies and locks nothing and only provides viewing and zoom. When present, search_range is required; an omitted identify_range or lock_range means that capability is unavailable. All three distances are rated for a reference target in daylight at each capability's calibrated zoom; effective distances then scale by target visual extent, current zoom and illumination. This block never declares a field of view: view geometry still comes from REFERENCE_FOV, base_zoom, max_zoom and current zoom. reference_silhouette_area is this observer's calibration area, default 2.0 and must be finite and positive.",
+      "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "Optional. This observer's reference projected silhouette area in square blocks, default 2.0. Must be finite and greater than zero. It calibrates this observer's visual size factor and effective acquisition distances; it is not a target property, and omitting it never grants capability."
+        },
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Required. Baseline search distance in blocks; finite and greater than zero. Searching does not grow with zoom and is scaled by target visual extent and illumination."
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline identification distance in blocks; finite, greater than zero and no greater than search_range. Omission means the device cannot identify targets. Identification applies only on ticks when the target currently meets the distance, zoom, direction, occlusion, lighting, size, and reference-area gates and is not remembered across ticks: unidentified targets carry no label in discovery state and read UNKNOWN in lock and next-candidate previews."
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional. Baseline lock-acquisition distance in blocks; finite, greater than zero and no greater than search_range. Omission means the device cannot lock. Identification and locking are independent with no ordering between their ranges. After acquisition, the hold range freezes the target-size factor and no longer multiplies by zoom or brightness."
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Optional. Low-light compensation in the dimensionless range [0, 1], default 0 (none). A value of 1 fully cancels visible-light darkness; it never exceeds the limits set by target size and zoom."
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -6885,6 +7061,12 @@
       "discovery_inputs": [
         "gunner_optics"
       ],
+      "targeting": {
+        "reference_silhouette_area": 2.0,
+        "search_range": 128.0,
+        "identify_range": 64.0,
+        "lock_range": 128.0
+      },
       "scope_hud_layout": "machine_max:scope_gunner"
     }
   ]
@@ -9803,7 +9985,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/seat_dynamic_attr.json",
   "title": "\u5EA7\u6905\u5B50\u7CFB\u7EDF\u52A8\u6001\u5C5E\u6027",
-  "description": "\u5EA7\u6905\u7684\u52A8\u6001\u5C5E\u6027\uFF0C\u5B9A\u4E49\u5EA7\u6905\u4F4D\u7F6E\u3001\u4FE1\u53F7\u4F20\u8F93\u76EE\u6807\uFF0C\u4EE5\u53CA\u6309\u5B89\u88C5\u4F4D\u8986\u76D6\u578B\u53F7\u5B9A\u4E49\u7684\u8868\u73B0\u914D\u7F6E\u3002",
+  "description": "\u5EA7\u6905\u7684\u52A8\u6001\u5C5E\u6027\uFF0C\u5B9A\u4E49\u5EA7\u6905\u4F4D\u7F6E\u3001\u4FE1\u53F7\u4F20\u8F93\u76EE\u6807\uFF0C\u4EE5\u53CA\u6309\u5B89\u88C5\u4F4D\u8986\u76D6\u578B\u53F7\u5B9A\u4E49\u7684\u8868\u73B0\u914D\u7F6E\u4E0E\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u3002",
   "properties": {
     "type": {
       "type": "string",
@@ -9871,6 +10053,44 @@
     "allow_use_items": {
       "type": "boolean",
       "description": "\u4E58\u5458\u80FD\u5426\u4F7F\u7528\u7269\u54C1\u7684\u5B89\u88C5\u7EA7\u8986\u76D6\u3002\u7701\u7565\u8868\u793A\u6CBF\u7528\u578B\u53F7\u5B9A\u4E49\u91CC\u7684 allow_use_items\u3002"
+    },
+    "targeting": {
+      "type": "object",
+      "description": "\u53EF\u9009\u3002\u6309\u5B89\u88C5\u4F4D\u8986\u76D6\u5EA7\u4F4D\u865A\u62DF\u89C2\u5BDF\u8005\u7684\u76EE\u6807\u83B7\u53D6\u80FD\u529B\uFF1B\u7701\u7565\u8868\u793A\u6CBF\u7528\u578B\u53F7\u5B9A\u4E49\u91CC\u7684 targeting\u3002\u5B83\u4E0D\u6539\u53D8\u5DF2\u9009\u5B9E\u4F53\u89C2\u7784\u7684\u80FD\u529B\uFF1B\u5EA7\u4F4D\u4EE5\u865A\u62DF\u89C2\u5BDF\u8005\u4F5C\u4E3A\u5F53\u524D\u6765\u6E90\u65F6\u6309\u672C\u5757\u6C42\u503C\uFF0C\u56FA\u5B9A\u5EA7\u4F4D\u951A\u70B9\u3001360\xB0 \u6C42\u503C\uFF0C\u6CA1\u6709\u5149\u5B66\u653E\u5927\u3002",
+      "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "\u53EF\u9009\u3002\u672C\u89C2\u5BDF\u8005\u7684\u53C2\u8003\u6295\u5F71\u8F6E\u5ED3\u9762\u79EF\uFF0C\u5355\u4F4D\u683C\xB2\uFF0C\u7F3A\u7701 2.0\uFF0C\u5FC5\u987B\u6709\u9650\u4E14\u5927\u4E8E 0\u3002\u5B83\u53EA\u7528\u4E8E\u6807\u5B9A\u8BE5\u89C2\u5BDF\u8005\u81EA\u5DF1\u7684\u89C6\u89C9\u5C3A\u5BF8\u7CFB\u6570\u4E0E\u6709\u6548\u83B7\u53D6\u8DDD\u79BB\uFF0C\u4E0D\u662F\u76EE\u6807\u5C5E\u6027\uFF1B\u7F3A\u7701\u503C\u4E0D\u4F1A\u6388\u4E88\u4EFB\u4F55\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u3002"
+        },
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u5FC5\u586B\u3002\u53D1\u73B0\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u3002\u53D1\u73B0\u4E0D\u968F\u500D\u7387\u589E\u957F\uFF0C\u53D7\u76EE\u6807\u89C6\u89C9\u5C3A\u5BF8\u4E0E\u7167\u660E\u4FEE\u6B63\u3002"
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u53EF\u9009\u3002\u8BC6\u522B\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u4E14\u4E0D\u5F97\u5927\u4E8E search_range\uFF1B\u7F3A\u7701\u8868\u793A\u8BE5\u89C2\u5BDF\u8005\u6CA1\u6709\u8BC6\u522B\u80FD\u529B\u3002"
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u53EF\u9009\u3002\u9501\u5B9A\u83B7\u53D6\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u4E14\u4E0D\u5F97\u5927\u4E8E search_range\uFF1B\u7F3A\u7701\u8868\u793A\u4E0D\u80FD\u9501\u5B9A\u3002\u9501\u5B9A\u540E\u7684\u4FDD\u6301\u8DDD\u79BB\u5728\u83B7\u53D6\u65F6\u6309\u76EE\u6807\u5C3A\u5BF8\u51BB\u7ED3\uFF0C\u4E0D\u518D\u4E58\u500D\u7387\u6216\u4EAE\u5EA6\u3002"
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "\u53EF\u9009\u3002\u4F4E\u5149\u8865\u507F\u6BD4\u4F8B\uFF0C\u65E0\u91CF\u7EB2\uFF0C\u8303\u56F4 [0, 1]\uFF0C\u7F3A\u7701 0 \u8868\u793A\u65E0\u591C\u89C6\u8865\u507F\uFF0C1 \u8868\u793A\u5B8C\u5168\u62B5\u6D88\u53EF\u89C1\u5149\u6697\u5EA6\u60E9\u7F5A\u3002"
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
     }
   },
   "required": ["type", "definition"],
@@ -9896,6 +10116,16 @@
       "locator": "driver_seat",
       "control_group_preset": "machine_max:default_driver",
       "interact_inputs": ["interact_left_door"]
+    },
+    {
+      "type": "machine_max:seat",
+      "definition": "machine_max:default_3rd_seat",
+      "locator": "gunner_seat",
+      "control_group_preset": "machine_max:default_gunner",
+      "targeting": {
+        "search_range": 64.0,
+        "identify_range": 32.0
+      }
     }
   ]
 }`, "zh_cn/schemas/subsystem/dynamic/sight_dynamic_attr.schema.json": `{
@@ -11070,6 +11300,44 @@
       "default": true,
       "description": "\u662F\u5426\u5141\u8BB8\u5728 F5 \u89C6\u89D2\u5FAA\u73AF\u4E2D\u51FA\u73B0\u3002"
     },
+    "targeting": {
+      "type": "object",
+      "description": "\u53EF\u9009\u7684\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u3002\u6574\u5757\u7F3A\u7701\u8868\u793A\u7EAF\u89C2\u5BDF\u6444\u50CF\u5934\uFF1A\u4E0D\u53D1\u73B0\u3001\u4E0D\u8BC6\u522B\u3001\u4E0D\u9501\u5B9A\uFF0C\u53EA\u63D0\u4F9B\u89C2\u5BDF\u4E0E\u7F29\u653E\u3002\u5757\u5B58\u5728\u65F6\u4EE5 search_range \u4E3A\u5FC5\u586B\u57FA\u51C6\uFF0Cidentify_range \u4E0E lock_range \u7F3A\u7701\u5206\u522B\u8868\u793A\u6C38\u4E0D\u8BC6\u522B\u3001\u4E0D\u80FD\u9501\u5B9A\uFF1B\u4E09\u6761\u8DDD\u79BB\u5747\u5728\u57FA\u51C6\u76EE\u6807\u3001\u767D\u5929\u3001\u5404\u81EA\u6807\u5B9A\u500D\u7387\u4E0B\u53D6\u503C\uFF0C\u5B9E\u9645\u8DDD\u79BB\u518D\u6309\u76EE\u6807\u89C6\u89C9\u5C3A\u5BF8\u3001\u5F53\u524D\u500D\u7387\u4E0E\u7167\u660E\u7F29\u653E\u3002\u672C\u5757\u4E0D\u58F0\u660E\u89C2\u5BDF\u89C6\u573A\uFF0C\u89C6\u573A\u4ECD\u7531\u73B0\u6709 REFERENCE_FOV\u3001base_zoom\u3001max_zoom \u4E0E\u5F53\u524D\u500D\u7387\u51B3\u5B9A\u3002reference_silhouette_area \u662F\u672C\u89C2\u5BDF\u8005\u7684\u6807\u5B9A\u53C2\u8003\u9762\u79EF\uFF0C\u7F3A\u7701 2.0\uFF0C\u5FC5\u987B\u6709\u9650\u4E3A\u6B63\u3002",
+      "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "\u53EF\u9009\u3002\u672C\u89C2\u5BDF\u8005\u7684\u53C2\u8003\u6295\u5F71\u8F6E\u5ED3\u9762\u79EF\uFF0C\u5355\u4F4D\u683C\xB2\uFF0C\u7F3A\u7701 2.0\uFF0C\u5FC5\u987B\u6709\u9650\u4E14\u5927\u4E8E 0\u3002\u5B83\u53EA\u7528\u4E8E\u6807\u5B9A\u8BE5\u89C2\u5BDF\u8005\u81EA\u5DF1\u7684\u89C6\u89C9\u5C3A\u5BF8\u7CFB\u6570\u4E0E\u6709\u6548\u83B7\u53D6\u8DDD\u79BB\uFF0C\u4E0D\u662F\u76EE\u6807\u5C5E\u6027\uFF1B\u7F3A\u7701\u503C\u4E0D\u4F1A\u6388\u4E88\u4EFB\u4F55\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u3002"
+        },
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u5FC5\u586B\u3002\u53D1\u73B0\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u3002\u53D1\u73B0\u4E0D\u968F\u500D\u7387\u589E\u957F\uFF0C\u53D7\u76EE\u6807\u89C6\u89C9\u5C3A\u5BF8\u4E0E\u7167\u660E\u4FEE\u6B63\u3002"
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u53EF\u9009\u3002\u8BC6\u522B\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u4E14\u4E0D\u5F97\u5927\u4E8E search_range\uFF1B\u7F3A\u7701\u8868\u793A\u8BE5\u8BBE\u5907\u6CA1\u6709\u8BC6\u522B\u80FD\u529B\uFF0C\u76EE\u6807\u6C38\u8FDC\u4E0D\u4F1A\u88AB\u8BC6\u522B\u3002\u8BC6\u522B\u53EA\u5728\u5F53\u524D tick \u6EE1\u8DB3\u8DDD\u79BB\u3001\u500D\u7387\u3001\u65B9\u5411\u3001\u906E\u6321\u3001\u4EAE\u5EA6\u3001\u5C3A\u5BF8\u4E0E\u53C2\u8003\u9762\u79EF\u6761\u4EF6\u65F6\u751F\u6548\uFF0C\u4E0D\u8DE8 tick \u8BB0\u5FC6\uFF1A\u53D1\u73B0\u6001\u672A\u8BC6\u522B\u76EE\u6807\u4E0D\u663E\u793A\u6587\u6848\uFF0C\u9501\u5B9A\u4E0E\u4E0B\u4E00\u5019\u9009\u9884\u89C8\u672A\u8BC6\u522B\u65F6\u663E\u793A\u201C\u672A\u77E5\u201D\u3002"
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u53EF\u9009\u3002\u9501\u5B9A\u83B7\u53D6\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u4E14\u4E0D\u5F97\u5927\u4E8E search_range\uFF1B\u7F3A\u7701\u8868\u793A\u4E0D\u80FD\u9501\u5B9A\u3002\u8BC6\u522B\u4E0E\u9501\u5B9A\u4E92\u4E0D\u4F9D\u8D56\uFF0C\u5F7C\u6B64\u6CA1\u6709\u5927\u5C0F\u987A\u5E8F\u3002\u9501\u5B9A\u540E\u7684\u4FDD\u6301\u8DDD\u79BB\u5728\u83B7\u53D6\u65F6\u6309\u76EE\u6807\u5C3A\u5BF8\u51BB\u7ED3\uFF0C\u4E0D\u518D\u4E58\u500D\u7387\u6216\u4EAE\u5EA6\u3002"
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "\u53EF\u9009\u3002\u4F4E\u5149\u8865\u507F\u6BD4\u4F8B\uFF0C\u65E0\u91CF\u7EB2\uFF0C\u8303\u56F4 [0, 1]\uFF0C\u7F3A\u7701 0 \u8868\u793A\u65E0\u591C\u89C6\u8865\u507F\uFF0C1 \u8868\u793A\u5B8C\u5168\u62B5\u6D88\u53EF\u89C1\u5149\u6697\u5EA6\u60E9\u7F5A\uFF1B\u53EA\u64A4\u9500\u7167\u660E\u635F\u5931\uFF0C\u4E0D\u8D8A\u8FC7\u5C3A\u5BF8\u4E0E\u500D\u7387\u51B3\u5B9A\u7684\u8303\u56F4\u3002"
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -11138,6 +11406,13 @@
       "discovery_inputs": [
         "gunner_optics"
       ],
+      "targeting": {
+        "reference_silhouette_area": 2.0,
+        "search_range": 128.0,
+        "identify_range": 64.0,
+        "lock_range": 128.0,
+        "night_vision": 0.0
+      },
       "scope_hud_layout": "machine_max:scope_gunner"
     }
   ]
@@ -13011,183 +13286,228 @@
       "regen_delay": 2
     }
   ]
-}`, "zh_cn/schemas/subsystem/static/seat_static_attr.schema.json": `{\r
-  "$schema": "http://json-schema.org/draft-07/schema#",\r
-  "$id": "https://machine_max.io/schemas/subsystem/static/seat_static_attr.json",\r
-  "title": "\u5EA7\u6905\u5B50\u7CFB\u7EDF\u9759\u6001\u5C5E\u6027",\r
-  "description": "\u5EA7\u6905\u7684\u9759\u6001\u5C5E\u6027\uFF0C\u5305\u62EC\u4E58\u5BA2\u663E\u793A\u3001\u4F24\u5BB3\u963B\u6321\u3001\u89C6\u89D2\u8BBE\u7F6E\u7B49\u3002",\r
-  "properties": {\r
-    "particles": { "$ref": "particles.schema.json" },\r
-    "$schema": {\r
-      "type": "string",\r
-      "description": "JSON Schema\u5F15\u7528\u8DEF\u5F84\uFF0C\u7528\u4E8E\u7F16\u8F91\u5668\u667A\u80FD\u63D0\u793A\u548C\u9A8C\u8BC1",\r
-      "default": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json"\r
-    },\r
-    "type": {\r
-      "type": "string",\r
-      "const": "machine_max:seat",\r
-      "description": "\u5B50\u7CFB\u7EDF\u7C7B\u578B\uFF0C\u5FC5\u987B\u4E3A'machine_max:seat'\u3002"\r
-    },\r
-    "basic_durability": {\r
-      "type": "number",\r
-      "minimum": 0,\r
-      "default": 20.0,\r
-      "description": "\u5B50\u7CFB\u7EDF\u57FA\u7840\u8010\u4E45\u5EA6\uFF0C\u964D\u81F30\u65F6\u4F1A\u762B\u75EA\uFF0C\u4FEE\u590D\u81F330%\u8010\u4E45\u5EA6\u65F6\u6062\u590D\u529F\u80FD\u3002"\r
-    },\r
-    "pass_damage": {\r
-      "type": "boolean",\r
-      "default": true,\r
-      "description": "\u662F\u5426\u4F20\u9012\u4F24\u5BB3\u81F3\u5B50\u7CFB\u7EDF\u6301\u6709\u8005\u3002\u82E5\u4E3Atrue\uFF0C\u5B50\u7CFB\u7EDF\u53D7\u5230\u7684\u4F24\u5BB3\u4F1A\u4F20\u9012\u7ED9\u96F6\u4EF6\u3002"\r
-    },\r
-    "limit_damage": {\r
-      "type": "boolean",\r
-      "default": false,\r
-      "description": "\u662F\u5426\u9650\u5236\u4F24\u5BB3\u4F20\u9012\u503C\u81F3\u5B50\u7CFB\u7EDF\u5269\u4F59\u8010\u4E45\u5EA6\u3002\u4F8B\u598240\u4F24\u5BB3\uFF0C\u5B50\u7CFB\u7EDF\u5269\u4F59\u8010\u4E45\u5EA6\u4E3A20\uFF0C\u5219\u53EA\u4F1A\u4F20\u901220\u4F24\u5BB3\u7ED9\u6301\u6709\u8005\u3002"\r
-    },\r
-    "hidden": {\r
-      "type": "boolean",\r
-      "default": false,\r
-      "description": "\u662F\u5426\u9690\u85CF\u5B50\u7CFB\u7EDF\u5728HUD\u7B49\u5904\u7684\u663E\u793A\uFF0C\u5E38\u7528\u4E8E\u7EAF\u7CB9\u63D0\u4F9B\u6A21\u578B\u90E8\u4F4D\u635F\u574F\u5DEE\u5206\u7684\u65E0\u529F\u80FD\u5B50\u7CFB\u7EDF"\r
-    },\r
-    "block_damage": {\r
-      "type": "boolean",\r
-      "default": false,\r
-      "description": "\u662F\u5426\u5C06\u4E58\u5BA2\u53D7\u5230\u7684\u4F24\u5BB3\u8F6C\u5AC1\u7ED9\u90E8\u4EF6\u3002\u82E5\u4E3Atrue\uFF0C\u5219\u4E58\u5BA2\u53D7\u5230\u7684\u4F24\u5BB3\u4F1A\u4F20\u9012\u7ED9\u90E8\u4EF6\u3002"\r
-    },\r
-    "render_passenger": {\r
-      "type": "boolean",\r
-      "default": true,\r
-      "description": "\u662F\u5426\u6E32\u67D3\u4E58\u5BA2\u6A21\u578B\u3002"\r
-    },\r
-    "passenger_scale": {\r
-      "allOf": [\r
-        { "$ref": "../../base/vector_3d.schema.json" }\r
-      ],\r
-      "default": [\r
-        1,\r
-        1,\r
-        1\r
-      ],\r
-      "description": "\u4E58\u5BA2\u6A21\u578B\u7684\u7F29\u653E\u6BD4\u4F8B\u3002"\r
-    },\r
-    "views": {\r
-      "allOf": [\r
-        { "$ref": "view_attr.schema.json" }\r
-      ],\r
-      "description": "\u5EA7\u4F4D\u7684\u578B\u53F7\u9ED8\u8BA4\u89C6\u56FE\uFF1B\u5176\u4E2D first_hud_layout / third_hud_layout \u53EF\u6309\u5B89\u88C5\u4F4D\u7528\u52A8\u6001\u5C5E\u6027\u540C\u540D\u952E\u8986\u76D6\uFF0C\u5176\u4F59\u76F8\u673A\u53C2\u6570\u53EA\u7531\u578B\u53F7\u5B9A\u4E49\u51B3\u5B9A\u3002",\r
-      "default": {\r
-        "enable_first_person": true,\r
-        "first_person_offset": 0.0,\r
-        "enable_third_person": true,\r
-        "third_person_offset": 0.75,\r
-        "follow_vehicle": true,\r
-        "focus_on_center": true,\r
-        "distance_scale": 1.1\r
-      },\r
-      "description": "\u89C6\u89D2\u5C5E\u6027\u8BBE\u7F6E\u3002"\r
-    },\r
-    "view_inputs": {\r
-      "type": "array",\r
-      "items": {\r
-        "type": "string"\r
-      },\r
-      "default": [],\r
-      "description": "\u89C6\u89D2\u5207\u6362\u8F93\u5165\u4FE1\u53F7\u952E\u5217\u8868\u3002"\r
-    },\r
-    "allow_use_items": {\r
-      "type": "boolean",\r
-      "default": false,\r
-      "description": "\u662F\u5426\u5141\u8BB8\u4E58\u5BA2\u4F7F\u7528\u7269\u54C1\uFF08\u5982\u6B66\u5668\u3001\u5DE5\u5177\uFF09\uFF1B\u96F6\u4EF6\u5B9E\u4F8B\u53EF\u5728\u52A8\u6001\u5C5E\u6027\u4E2D\u7528 allow_use_items \u8986\u76D6\u3002"\r
-    },\r
-    "interact_inputs": {\r
-      "type": "array",\r
-      "items": {\r
-        "type": "string"\r
-      },\r
-      "default": [\r
-        "interact"\r
-      ],\r
-      "description": "\u63A5\u53D7\u7684\u4EA4\u4E92\u8F93\u5165\u901A\u9053\u5217\u8868\u3002\u672A\u6307\u5B9A\u65F6\u9ED8\u8BA4\u63A5\u53D7\u6240\u6709interact\u901A\u9053\u7684\u4FE1\u53F7\u3002"\r
-    },\r
-    "sounds": {\r
-      "type": "object",\r
-      "properties": {\r
-        "on_deactivate": {\r
-          "allOf": [\r
-            { "$ref": "../../base/sound_event.schema.json" }\r
-          ],\r
-          "description": "\u5B50\u7CFB\u7EDF\u5931\u6D3B\u65F6\u7684\u97F3\u6548\u3002",\r
-          "default": {\r
-            "sound_id": "machine_max:empty_sound",\r
-            "range": 16\r
-          }\r
-        },\r
-        "on_destroyed": {\r
-          "allOf": [\r
-            { "$ref": "../../base/sound_event.schema.json" }\r
-          ],\r
-          "description": "\u5B50\u7CFB\u7EDF\u88AB\u6467\u6BC1\u65F6\u7684\u97F3\u6548\u4E8B\u4EF6\u3002",\r
-          "default": {\r
-            "sound_id": "machine_max:empty_sound",\r
-            "range": 16\r
-          }\r
-        },\r
-        "on_activate": {\r
-          "allOf": [\r
-            { "$ref": "../../base/sound_event.schema.json" }\r
-          ],\r
-          "description": "\u5B50\u7CFB\u7EDF\u88AB\u6FC0\u6D3B\u65F6\u7684\u97F3\u6548\u4E8B\u4EF6\u3002",\r
-          "default": {\r
-            "sound_id": "machine_max:empty_sound",\r
-            "range": 16\r
-          }\r
-        }\r
-      },\r
-      "additionalProperties": false,\r
-      "description": "\u5B50\u7CFB\u7EDF\u57FA\u672C\u97F3\u6548\u914D\u7F6E\u3002"\r
-    }\r
-  },\r
-  "required": [\r
-    "type"\r
-  ],\r
-  "additionalProperties": false,\r
-  "examples": [\r
-    {\r
-      "type": "machine_max:seat"\r
-    },\r
-    {\r
-      "type": "machine_max:seat",\r
-      "basic_durability": 30.0,\r
-      "block_damage": true,\r
-      "render_passenger": true,\r
-      "views": {\r
-        "enable_first_person": true,\r
-        "first_person_offset": [\r
-          0.0,\r
-          0.2,\r
-          0.0\r
-        ],\r
-        "enable_third_person": true,\r
-        "third_person_offset": [\r
-          0.0,\r
-          0.8,\r
-          0.0\r
-        ],\r
-        "follow_vehicle": true,\r
-        "focus_on_center": false,\r
-        "distance_scale": 1.2,\r
-        "min_pitch": -30,\r
-        "max_pitch": 60,\r
-        "yaw_limit": 120,\r
-        "first_hud_layout": "machine_max:seat_dashboard",\r
-        "third_hud_layout": "machine_max:seat_dashboard"\r
-      },\r
-      "view_inputs": [\r
-        "view_switch"\r
-      ],\r
-      "allow_use_items": true\r
-    }\r
-  ]\r
+}`, "zh_cn/schemas/subsystem/static/seat_static_attr.schema.json": `{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/static/seat_static_attr.json",
+  "title": "\u5EA7\u6905\u5B50\u7CFB\u7EDF\u9759\u6001\u5C5E\u6027",
+  "description": "\u5EA7\u6905\u7684\u9759\u6001\u5C5E\u6027\uFF0C\u5305\u62EC\u4E58\u5BA2\u663E\u793A\u3001\u4F24\u5BB3\u963B\u6321\u3001\u89C6\u89D2\u8BBE\u7F6E\u7B49\u3002",
+  "properties": {
+    "particles": { "$ref": "particles.schema.json" },
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema\u5F15\u7528\u8DEF\u5F84\uFF0C\u7528\u4E8E\u7F16\u8F91\u5668\u667A\u80FD\u63D0\u793A\u548C\u9A8C\u8BC1",
+      "default": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json"
+    },
+    "type": {
+      "type": "string",
+      "const": "machine_max:seat",
+      "description": "\u5B50\u7CFB\u7EDF\u7C7B\u578B\uFF0C\u5FC5\u987B\u4E3A'machine_max:seat'\u3002"
+    },
+    "basic_durability": {
+      "type": "number",
+      "minimum": 0,
+      "default": 20.0,
+      "description": "\u5B50\u7CFB\u7EDF\u57FA\u7840\u8010\u4E45\u5EA6\uFF0C\u964D\u81F30\u65F6\u4F1A\u762B\u75EA\uFF0C\u4FEE\u590D\u81F330%\u8010\u4E45\u5EA6\u65F6\u6062\u590D\u529F\u80FD\u3002"
+    },
+    "pass_damage": {
+      "type": "boolean",
+      "default": true,
+      "description": "\u662F\u5426\u4F20\u9012\u4F24\u5BB3\u81F3\u5B50\u7CFB\u7EDF\u6301\u6709\u8005\u3002\u82E5\u4E3Atrue\uFF0C\u5B50\u7CFB\u7EDF\u53D7\u5230\u7684\u4F24\u5BB3\u4F1A\u4F20\u9012\u7ED9\u96F6\u4EF6\u3002"
+    },
+    "limit_damage": {
+      "type": "boolean",
+      "default": false,
+      "description": "\u662F\u5426\u9650\u5236\u4F24\u5BB3\u4F20\u9012\u503C\u81F3\u5B50\u7CFB\u7EDF\u5269\u4F59\u8010\u4E45\u5EA6\u3002\u4F8B\u598240\u4F24\u5BB3\uFF0C\u5B50\u7CFB\u7EDF\u5269\u4F59\u8010\u4E45\u5EA6\u4E3A20\uFF0C\u5219\u53EA\u4F1A\u4F20\u901220\u4F24\u5BB3\u7ED9\u6301\u6709\u8005\u3002"
+    },
+    "hidden": {
+      "type": "boolean",
+      "default": false,
+      "description": "\u662F\u5426\u9690\u85CF\u5B50\u7CFB\u7EDF\u5728HUD\u7B49\u5904\u7684\u663E\u793A\uFF0C\u5E38\u7528\u4E8E\u7EAF\u7CB9\u63D0\u4F9B\u6A21\u578B\u90E8\u4F4D\u635F\u574F\u5DEE\u5206\u7684\u65E0\u529F\u80FD\u5B50\u7CFB\u7EDF"
+    },
+    "block_damage": {
+      "type": "boolean",
+      "default": false,
+      "description": "\u662F\u5426\u5C06\u4E58\u5BA2\u53D7\u5230\u7684\u4F24\u5BB3\u8F6C\u5AC1\u7ED9\u90E8\u4EF6\u3002\u82E5\u4E3Atrue\uFF0C\u5219\u4E58\u5BA2\u53D7\u5230\u7684\u4F24\u5BB3\u4F1A\u4F20\u9012\u7ED9\u90E8\u4EF6\u3002"
+    },
+    "render_passenger": {
+      "type": "boolean",
+      "default": true,
+      "description": "\u662F\u5426\u6E32\u67D3\u4E58\u5BA2\u6A21\u578B\u3002"
+    },
+    "passenger_scale": {
+      "allOf": [
+        { "$ref": "../../base/vector_3d.schema.json" }
+      ],
+      "default": [
+        1,
+        1,
+        1
+      ],
+      "description": "\u4E58\u5BA2\u6A21\u578B\u7684\u7F29\u653E\u6BD4\u4F8B\u3002"
+    },
+    "views": {
+      "allOf": [
+        { "$ref": "view_attr.schema.json" }
+      ],
+      "description": "\u5EA7\u4F4D\u7684\u578B\u53F7\u9ED8\u8BA4\u89C6\u56FE\uFF1B\u5176\u4E2D first_hud_layout / third_hud_layout \u53EF\u6309\u5B89\u88C5\u4F4D\u7528\u52A8\u6001\u5C5E\u6027\u540C\u540D\u952E\u8986\u76D6\uFF0C\u5176\u4F59\u76F8\u673A\u53C2\u6570\u53EA\u7531\u578B\u53F7\u5B9A\u4E49\u51B3\u5B9A\u3002",
+      "default": {
+        "enable_first_person": true,
+        "first_person_offset": 0.0,
+        "enable_third_person": true,
+        "third_person_offset": 0.75,
+        "follow_vehicle": true,
+        "focus_on_center": true,
+        "distance_scale": 1.1
+      },
+      "description": "\u89C6\u89D2\u5C5E\u6027\u8BBE\u7F6E\u3002"
+    },
+    "view_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "\u89C6\u89D2\u5207\u6362\u8F93\u5165\u4FE1\u53F7\u952E\u5217\u8868\u3002"
+    },
+    "allow_use_items": {
+      "type": "boolean",
+      "default": false,
+      "description": "\u662F\u5426\u5141\u8BB8\u4E58\u5BA2\u4F7F\u7528\u7269\u54C1\uFF08\u5982\u6B66\u5668\u3001\u5DE5\u5177\uFF09\uFF1B\u96F6\u4EF6\u5B9E\u4F8B\u53EF\u5728\u52A8\u6001\u5C5E\u6027\u4E2D\u7528 allow_use_items \u8986\u76D6\u3002"
+    },
+    "interact_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "interact"
+      ],
+      "description": "\u63A5\u53D7\u7684\u4EA4\u4E92\u8F93\u5165\u901A\u9053\u5217\u8868\u3002\u672A\u6307\u5B9A\u65F6\u9ED8\u8BA4\u63A5\u53D7\u6240\u6709interact\u901A\u9053\u7684\u4FE1\u53F7\u3002"
+    },
+    "targeting": {
+      "type": "object",
+      "description": "\u53EF\u9009\u3002\u5EA7\u4F4D\u865A\u62DF\u89C2\u5BDF\u8005\u81EA\u5DF1\u7684\u76EE\u6807\u83B7\u53D6\u80FD\u529B\uFF0C\u4EE5\u56FA\u5B9A\u5EA7\u4F4D\u89C2\u5BDF\u951A\u70B9\u4E3A\u5FC3\u5411 360\xB0 \u6C42\u503C\uFF1B\u6574\u5757\u7F3A\u7701\u8868\u793A\u7EAF\u89C2\u5BDF\uFF1A\u4E0D\u53D1\u73B0\u3001\u4E0D\u8BC6\u522B\u3001\u4E0D\u5EFA\u7ACB\u65B0\u9501\uFF0C\u4ECD\u53EF\u4FDD\u7559\u5E76\u8DDF\u8E2A\u65E2\u6709\u9501\u3002\u5B83\u7EDD\u4E0D\u501F\u7528\u540C\u5EA7\u4F4D\u6216\u540C\u8F66\u5B9E\u4F53\u8BBE\u5907\u7684\u80FD\u529B\u3002\u5757\u5B58\u5728\u65F6 search_range \u5FC5\u586B\uFF0Cidentify_range \u4E0E lock_range \u7F3A\u7701\u5206\u522B\u8868\u793A\u65E0\u8BE5\u80FD\u529B\u3002\u865A\u62DF\u89C2\u5BDF\u8005\u6CA1\u6709\u5149\u5B66\u653E\u5927\uFF0C\u500D\u7387\u56E0\u5B50\u56FA\u5B9A\u4E3A 1\uFF0C\u4E5F\u4E0D\u58F0\u660E\u89C6\u573A\u3002",
+      "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "\u53EF\u9009\u3002\u672C\u89C2\u5BDF\u8005\u7684\u53C2\u8003\u6295\u5F71\u8F6E\u5ED3\u9762\u79EF\uFF0C\u5355\u4F4D\u683C\xB2\uFF0C\u7F3A\u7701 2.0\uFF0C\u5FC5\u987B\u6709\u9650\u4E14\u5927\u4E8E 0\u3002\u5B83\u53EA\u7528\u4E8E\u6807\u5B9A\u8BE5\u89C2\u5BDF\u8005\u81EA\u5DF1\u7684\u89C6\u89C9\u5C3A\u5BF8\u7CFB\u6570\u4E0E\u6709\u6548\u83B7\u53D6\u8DDD\u79BB\uFF0C\u4E0D\u662F\u76EE\u6807\u5C5E\u6027\uFF1B\u7F3A\u7701\u503C\u4E0D\u4F1A\u6388\u4E88\u4EFB\u4F55\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u3002"
+        },
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u5FC5\u586B\u3002\u53D1\u73B0\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u3002\u53D1\u73B0\u4E0D\u968F\u500D\u7387\u589E\u957F\uFF0C\u53D7\u76EE\u6807\u89C6\u89C9\u5C3A\u5BF8\u4E0E\u7167\u660E\u4FEE\u6B63\u3002"
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u53EF\u9009\u3002\u8BC6\u522B\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u4E14\u4E0D\u5F97\u5927\u4E8E search_range\uFF1B\u7F3A\u7701\u8868\u793A\u8BE5\u8BBE\u5907\u6CA1\u6709\u8BC6\u522B\u80FD\u529B\uFF0C\u76EE\u6807\u6C38\u8FDC\u4E0D\u4F1A\u88AB\u8BC6\u522B\u3002\u8BC6\u522B\u53EA\u5728\u5F53\u524D tick \u6EE1\u8DB3\u8DDD\u79BB\u3001\u500D\u7387\u3001\u65B9\u5411\u3001\u906E\u6321\u3001\u4EAE\u5EA6\u3001\u5C3A\u5BF8\u4E0E\u53C2\u8003\u9762\u79EF\u6761\u4EF6\u65F6\u751F\u6548\uFF0C\u4E0D\u8DE8 tick \u8BB0\u5FC6\uFF1A\u53D1\u73B0\u6001\u672A\u8BC6\u522B\u76EE\u6807\u4E0D\u663E\u793A\u6587\u6848\uFF0C\u9501\u5B9A\u4E0E\u4E0B\u4E00\u5019\u9009\u9884\u89C8\u672A\u8BC6\u522B\u65F6\u663E\u793A\u201C\u672A\u77E5\u201D\u3002"
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u53EF\u9009\u3002\u9501\u5B9A\u83B7\u53D6\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u4E14\u4E0D\u5F97\u5927\u4E8E search_range\uFF1B\u7F3A\u7701\u8868\u793A\u4E0D\u80FD\u9501\u5B9A\u3002\u8BC6\u522B\u4E0E\u9501\u5B9A\u4E92\u4E0D\u4F9D\u8D56\uFF0C\u5F7C\u6B64\u6CA1\u6709\u5927\u5C0F\u987A\u5E8F\u3002\u9501\u5B9A\u540E\u7684\u4FDD\u6301\u8DDD\u79BB\u5728\u83B7\u53D6\u65F6\u6309\u76EE\u6807\u5C3A\u5BF8\u51BB\u7ED3\uFF0C\u4E0D\u518D\u4E58\u500D\u7387\u6216\u4EAE\u5EA6\u3002"
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "\u53EF\u9009\u3002\u4F4E\u5149\u8865\u507F\u6BD4\u4F8B\uFF0C\u65E0\u91CF\u7EB2\uFF0C\u8303\u56F4 [0, 1]\uFF0C\u7F3A\u7701 0 \u8868\u793A\u65E0\u591C\u89C6\u8865\u507F\uFF0C1 \u8868\u793A\u5B8C\u5168\u62B5\u6D88\u53EF\u89C1\u5149\u6697\u5EA6\u60E9\u7F5A\uFF1B\u53EA\u64A4\u9500\u7167\u660E\u635F\u5931\uFF0C\u4E0D\u8D8A\u8FC7\u5C3A\u5BF8\u4E0E\u500D\u7387\u51B3\u5B9A\u7684\u8303\u56F4\u3002"
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
+    },
+    "sounds": {
+      "type": "object",
+      "properties": {
+        "on_deactivate": {
+          "allOf": [
+            { "$ref": "../../base/sound_event.schema.json" }
+          ],
+          "description": "\u5B50\u7CFB\u7EDF\u5931\u6D3B\u65F6\u7684\u97F3\u6548\u3002",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 16
+          }
+        },
+        "on_destroyed": {
+          "allOf": [
+            { "$ref": "../../base/sound_event.schema.json" }
+          ],
+          "description": "\u5B50\u7CFB\u7EDF\u88AB\u6467\u6BC1\u65F6\u7684\u97F3\u6548\u4E8B\u4EF6\u3002",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 16
+          }
+        },
+        "on_activate": {
+          "allOf": [
+            { "$ref": "../../base/sound_event.schema.json" }
+          ],
+          "description": "\u5B50\u7CFB\u7EDF\u88AB\u6FC0\u6D3B\u65F6\u7684\u97F3\u6548\u4E8B\u4EF6\u3002",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 16
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "\u5B50\u7CFB\u7EDF\u57FA\u672C\u97F3\u6548\u914D\u7F6E\u3002"
+    }
+  },
+  "required": [
+    "type"
+  ],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:seat",
+      "targeting": {
+        "reference_silhouette_area": 2.0,
+        "search_range": 64.0,
+        "identify_range": 48.0,
+        "lock_range": 32.0,
+        "night_vision": 0.0
+      }
+    },
+    {
+      "type": "machine_max:seat",
+      "basic_durability": 30.0,
+      "block_damage": true,
+      "render_passenger": true,
+      "views": {
+        "enable_first_person": true,
+        "first_person_offset": [
+          0.0,
+          0.2,
+          0.0
+        ],
+        "enable_third_person": true,
+        "third_person_offset": [
+          0.0,
+          0.8,
+          0.0
+        ],
+        "follow_vehicle": true,
+        "focus_on_center": false,
+        "distance_scale": 1.2,
+        "min_pitch": -30,
+        "max_pitch": 60,
+        "yaw_limit": 120,
+        "first_hud_layout": "machine_max:seat_dashboard",
+        "third_hud_layout": "machine_max:seat_dashboard"
+      },
+      "view_inputs": [
+        "view_switch"
+      ],
+      "allow_use_items": true
+    }
+  ]
 }`, "zh_cn/schemas/subsystem/static/sight_static_attr.schema.json": `{
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/sight_static_attr.json",
@@ -13264,6 +13584,44 @@
       "default": true,
       "description": "Whether to allow this sight to appear in the F5 camera cycle."
     },
+    "targeting": {
+      "type": "object",
+      "description": "\u53EF\u9009\u7684\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u3002\u6574\u5757\u7F3A\u7701\u8868\u793A\u7EAF\u89C2\u5BDF\u70AE\u955C\uFF1A\u4E0D\u53D1\u73B0\u3001\u4E0D\u8BC6\u522B\u3001\u4E0D\u9501\u5B9A\uFF0C\u53EA\u63D0\u4F9B\u89C2\u5BDF\u4E0E\u7F29\u653E\u3002\u5757\u5B58\u5728\u65F6\u4EE5 search_range \u4E3A\u5FC5\u586B\u57FA\u51C6\uFF0Cidentify_range \u4E0E lock_range \u7F3A\u7701\u5206\u522B\u8868\u793A\u6C38\u4E0D\u8BC6\u522B\u3001\u4E0D\u80FD\u9501\u5B9A\uFF1B\u4E09\u6761\u8DDD\u79BB\u5747\u5728\u57FA\u51C6\u76EE\u6807\u3001\u767D\u5929\u3001\u5404\u81EA\u6807\u5B9A\u500D\u7387\u4E0B\u53D6\u503C\uFF0C\u5B9E\u9645\u8DDD\u79BB\u518D\u6309\u76EE\u6807\u89C6\u89C9\u5C3A\u5BF8\u3001\u5F53\u524D\u500D\u7387\u4E0E\u7167\u660E\u7F29\u653E\u3002\u672C\u5757\u4E0D\u58F0\u660E\u89C2\u5BDF\u89C6\u573A\uFF0C\u89C6\u573A\u4ECD\u7531\u73B0\u6709 REFERENCE_FOV\u3001base_zoom\u3001max_zoom \u4E0E\u5F53\u524D\u500D\u7387\u51B3\u5B9A\u3002reference_silhouette_area \u662F\u672C\u89C2\u5BDF\u8005\u7684\u6807\u5B9A\u53C2\u8003\u9762\u79EF\uFF0C\u7F3A\u7701 2.0\uFF0C\u5FC5\u987B\u6709\u9650\u4E3A\u6B63\u3002",
+      "properties": {
+        "reference_silhouette_area": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2.0,
+          "description": "\u53EF\u9009\u3002\u672C\u89C2\u5BDF\u8005\u7684\u53C2\u8003\u6295\u5F71\u8F6E\u5ED3\u9762\u79EF\uFF0C\u5355\u4F4D\u683C\xB2\uFF0C\u7F3A\u7701 2.0\uFF0C\u5FC5\u987B\u6709\u9650\u4E14\u5927\u4E8E 0\u3002\u5B83\u53EA\u7528\u4E8E\u6807\u5B9A\u8BE5\u89C2\u5BDF\u8005\u81EA\u5DF1\u7684\u89C6\u89C9\u5C3A\u5BF8\u7CFB\u6570\u4E0E\u6709\u6548\u83B7\u53D6\u8DDD\u79BB\uFF0C\u4E0D\u662F\u76EE\u6807\u5C5E\u6027\uFF1B\u7F3A\u7701\u503C\u4E0D\u4F1A\u6388\u4E88\u4EFB\u4F55\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u3002"
+        },
+        "search_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u5FC5\u586B\u3002\u53D1\u73B0\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u3002\u53D1\u73B0\u4E0D\u968F\u500D\u7387\u589E\u957F\uFF0C\u53D7\u76EE\u6807\u89C6\u89C9\u5C3A\u5BF8\u4E0E\u7167\u660E\u4FEE\u6B63\u3002"
+        },
+        "identify_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u53EF\u9009\u3002\u8BC6\u522B\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u4E14\u4E0D\u5F97\u5927\u4E8E search_range\uFF1B\u7F3A\u7701\u8868\u793A\u8BE5\u8BBE\u5907\u6CA1\u6709\u8BC6\u522B\u80FD\u529B\uFF0C\u76EE\u6807\u6C38\u8FDC\u4E0D\u4F1A\u88AB\u8BC6\u522B\u3002\u8BC6\u522B\u53EA\u5728\u5F53\u524D tick \u6EE1\u8DB3\u8DDD\u79BB\u3001\u500D\u7387\u3001\u65B9\u5411\u3001\u906E\u6321\u3001\u4EAE\u5EA6\u3001\u5C3A\u5BF8\u4E0E\u53C2\u8003\u9762\u79EF\u6761\u4EF6\u65F6\u751F\u6548\uFF0C\u4E0D\u8DE8 tick \u8BB0\u5FC6\uFF1A\u53D1\u73B0\u6001\u672A\u8BC6\u522B\u76EE\u6807\u4E0D\u663E\u793A\u6587\u6848\uFF0C\u9501\u5B9A\u4E0E\u4E0B\u4E00\u5019\u9009\u9884\u89C8\u672A\u8BC6\u522B\u65F6\u663E\u793A\u201C\u672A\u77E5\u201D\u3002"
+        },
+        "lock_range": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "\u53EF\u9009\u3002\u9501\u5B9A\u83B7\u53D6\u8DDD\u79BB\u57FA\u51C6\u503C\uFF0C\u5355\u4F4D\u683C\uFF0C\u5FC5\u987B\u662F\u6709\u9650\u6B63\u6570\u4E14\u4E0D\u5F97\u5927\u4E8E search_range\uFF1B\u7F3A\u7701\u8868\u793A\u4E0D\u80FD\u9501\u5B9A\u3002\u8BC6\u522B\u4E0E\u9501\u5B9A\u4E92\u4E0D\u4F9D\u8D56\uFF0C\u5F7C\u6B64\u6CA1\u6709\u5927\u5C0F\u987A\u5E8F\u3002\u9501\u5B9A\u540E\u7684\u4FDD\u6301\u8DDD\u79BB\u5728\u83B7\u53D6\u65F6\u6309\u76EE\u6807\u5C3A\u5BF8\u51BB\u7ED3\uFF0C\u4E0D\u518D\u4E58\u500D\u7387\u6216\u4EAE\u5EA6\u3002"
+        },
+        "night_vision": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "\u53EF\u9009\u3002\u4F4E\u5149\u8865\u507F\u6BD4\u4F8B\uFF0C\u65E0\u91CF\u7EB2\uFF0C\u8303\u56F4 [0, 1]\uFF0C\u7F3A\u7701 0 \u8868\u793A\u65E0\u591C\u89C6\u8865\u507F\uFF0C1 \u8868\u793A\u5B8C\u5168\u62B5\u6D88\u53EF\u89C1\u5149\u6697\u5EA6\u60E9\u7F5A\uFF1B\u53EA\u64A4\u9500\u7167\u660E\u635F\u5931\uFF0C\u4E0D\u8D8A\u8FC7\u5C3A\u5BF8\u4E0E\u500D\u7387\u51B3\u5B9A\u7684\u8303\u56F4\u3002"
+        }
+      },
+      "required": [
+        "search_range"
+      ],
+      "additionalProperties": false
+    },
     "sounds": {
       "type": "object",
       "properties": {
@@ -13320,6 +13678,12 @@
       "discovery_inputs": [
         "gunner_optics"
       ],
+      "targeting": {
+        "reference_silhouette_area": 2.0,
+        "search_range": 128.0,
+        "identify_range": 64.0,
+        "lock_range": 128.0
+      },
       "scope_hud_layout": "machine_max:scope_gunner"
     }
   ]
@@ -15289,6 +15653,54 @@
         roll_speed_outputs: Codec.map(Codec.STRING, Codec.STRING.list()).default({}),
         steering_angle_outputs: Codec.map(Codec.STRING, Codec.STRING.list()).default({})
       });
+      var ViewpointTargetingCodec = Codec.record({
+        search_range: Codec.FLOAT.field(),
+        identify_range: Codec.FLOAT.nullable(),
+        lock_range: Codec.FLOAT.nullable(),
+        night_vision: Codec.FLOAT.default(0),
+        reference_silhouette_area: Codec.FLOAT.default(2)
+      });
+      function assertViewpointTargeting(value, path) {
+        var prefix = (path ? path + ": " : "") + "targeting.";
+        function requirePositive(field2) {
+          if (!(typeof value[field2] === "number" && isFinite(value[field2]) && value[field2] > 0)) {
+            throw new Error(prefix + field2 + " must be a finite number greater than 0, got " + value[field2]);
+          }
+        }
+        requirePositive("search_range");
+        var optionalRanges = ["identify_range", "lock_range"];
+        for (var i = 0; i < optionalRanges.length; i++) {
+          var field = optionalRanges[i];
+          if (value[field] === null || value[field] === void 0) continue;
+          requirePositive(field);
+          if (value[field] > value.search_range) {
+            throw new Error(prefix + field + " must not exceed search_range, got " + value[field] + " > " + value.search_range);
+          }
+        }
+        if (!(typeof value.night_vision === "number" && isFinite(value.night_vision) && value.night_vision >= 0 && value.night_vision <= 1)) {
+          throw new Error(prefix + "night_vision must be a finite number in [0, 1], got " + value.night_vision);
+        }
+        requirePositive("reference_silhouette_area");
+      }
+      var decodeViewpointTargeting = ViewpointTargetingCodec.decode;
+      ViewpointTargetingCodec.decode = function(raw, path) {
+        var decoded = decodeViewpointTargeting.call(this, raw, path);
+        assertViewpointTargeting(decoded, path);
+        return decoded;
+      };
+      var encodeViewpointTargeting = ViewpointTargetingCodec.encode;
+      ViewpointTargetingCodec.encode = function(obj, path) {
+        var encoded = encodeViewpointTargeting.call(this, obj, path);
+        if (encoded) {
+          assertViewpointTargeting(Object.assign({
+            identify_range: null,
+            lock_range: null,
+            night_vision: 0,
+            reference_silhouette_area: 2
+          }, encoded), path);
+        }
+        return encoded;
+      };
       var SeatCodec = Codec.record({
         definition: Codec.STRING.field(),
         locator: Codec.STRING.default(""),
@@ -15300,7 +15712,8 @@
         dismount_locators: Codec.STRING.list().default([]),
         first_hud_layout: Codec.STRING.default(""),
         third_hud_layout: Codec.STRING.default(""),
-        allow_use_items: Codec.BOOL.nullable()
+        allow_use_items: Codec.BOOL.nullable(),
+        targeting: ViewpointTargetingCodec.nullable()
       });
       var GearboxCodec = Codec.record({
         definition: Codec.STRING.field(),
@@ -15496,6 +15909,7 @@
           EngineCodec,
           WheelDriverCodec,
           SeatCodec,
+          ViewpointTargetingCodec,
           GearboxCodec,
           CarControllerCodec,
           MotorCodec,
@@ -17937,9 +18351,9 @@
         "generator_version": 1,
         "source_locale": "en_us",
         "source_root": "src/builtin/builtin/machine_max/docs/en_us/schemas",
-        "source_revision": "095df2095",
+        "source_revision": "f4dc09a70+worktree",
         "source_files": 90,
-        "source_sha256": "d525b94ff663e48604391a6474741e25e5b59ab73087431ed0582c5bc8789a25",
+        "source_sha256": "f83c33ebbbc8a7fef96a091ba674d75bf1cf8df6d63665c271a86c55885c54ab",
         "generated_from": "machine_max builtin JSON Schema"
       };
       var SPECS = {
@@ -18946,6 +19360,42 @@
               },
               "allow_use_items": {
                 "type": "boolean",
+                "nullable": true
+              },
+              "targeting": {
+                "type": "object",
+                "properties": {
+                  "reference_silhouette_area": {
+                    "type": "number",
+                    "integer": false,
+                    "exclusiveMinimum": 0
+                  },
+                  "search_range": {
+                    "type": "number",
+                    "integer": false,
+                    "exclusiveMinimum": 0,
+                    "required": true
+                  },
+                  "identify_range": {
+                    "type": "number",
+                    "integer": false,
+                    "exclusiveMinimum": 0,
+                    "nullable": true
+                  },
+                  "lock_range": {
+                    "type": "number",
+                    "integer": false,
+                    "exclusiveMinimum": 0,
+                    "nullable": true
+                  },
+                  "night_vision": {
+                    "type": "number",
+                    "integer": false,
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "additionalProperties": false,
                 "nullable": true
               }
             },
@@ -23268,7 +23718,10 @@
             { field: "camera_discovery_targets", label: "\u6444\u50CF\u673A\u53D1\u73B0\u63E1\u624B\u76EE\u6807", editor: "signal_targets", required: false, defaultValue: {} },
             { field: "loader_discovery_inputs", label: "\u88C5\u8F7D\u65B9\u53D1\u73B0\u9891\u9053", editor: "channel_list", required: false, defaultValue: [] },
             { field: "interact_inputs", label: "\u989D\u5916\u4EA4\u4E92\u8F93\u5165\u9891\u9053", editor: "channel_list", required: false, defaultValue: [] },
-            { field: "dismount_locators", label: "\u4E0B\u8F66\u5B9A\u4F4D\u5668\uFF08\u6309\u4F18\u5148\u7EA7\uFF09", editor: "locator_list", required: false, defaultValue: [] }
+            { field: "dismount_locators", label: "\u4E0B\u8F66\u5B9A\u4F4D\u5668\uFF08\u6309\u4F18\u5148\u7EA7\uFF09", editor: "locator_list", required: false, defaultValue: [] },
+            // 目标获取能力的安装级覆盖（上游可选对象，null = 沿用型号定义；型号也没有则纯观察）。
+            // 新建 / 未覆盖时不预置能力；面板勾选后才写入完整覆盖块。
+            { field: "targeting", label: "\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u8986\u76D6", editor: "viewpoint_targeting_editor", required: false, defaultValue: null }
           ]
         },
         {
@@ -23554,7 +24007,8 @@
         json_textarea: "JSON \u7F16\u8F91\u6846",
         channel_list: "\u670D\u52A1\u9891\u9053\u5217\u8868\u7F16\u8F91\u5668",
         channel_number_map: "\u9891\u9053\u6570\u503C\u6620\u5C04\u7F16\u8F91\u5668",
-        belt_definition_editor: "\u4EA4\u4ED8\u89C4\u683C\u7F16\u8F91\u5668"
+        belt_definition_editor: "\u4EA4\u4ED8\u89C4\u683C\u7F16\u8F91\u5668",
+        viewpoint_targeting_editor: "\u89C6\u70B9\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u7F16\u8F91\u5668"
       };
       function getEditorLabel(editorType) {
         return EDITOR_LABELS[editorType] || editorType;
@@ -24056,6 +24510,8 @@
         // 交互区 condition 仍是旧逻辑枚举（上游已改为 MoLang 表达式）
         BASIC_AI_ORIENT_LEGACY: "basic_ai_orient_legacy",
         // basic_ai 安装级还留着目标关系表（上游已搬到型号静态属性，不再导出）
+        VIEWPOINT_TARGETING_RANGE_INVALID: "viewpoint_targeting_range_invalid",
+        // 座位安装级 targeting 的识别/锁定距离大于发现距离（上游 ViewpointTargeting 拒绝解码）
         VIEWPOINT_DISCOVERY_NOT_VIEWPOINT: "viewpoint_discovery_not_viewpoint",
         // 视点发现目标指向的不是 camera / sight（按名解析不报错，但发现结果只留视点）
         VIEWPOINT_DISCOVERY_DEFAULT_CHANNEL: "viewpoint_discovery_default_channel",
@@ -24446,6 +24902,26 @@
           _mkPath("subsystem", partId, vName, spKey, ssName, null, "orient")
         ));
       }
+      function _collectViewpointTargetingIssues(partId, vName, spKey, ssName, ss, problems) {
+        if (!_isObject(ss) || ss.type !== "machine_max:seat" || !_isObject(ss.targeting)) return;
+        var targeting = ss.targeting;
+        var search = targeting.search_range;
+        if (typeof search !== "number" || !isFinite(search)) return;
+        var ranges = [
+          { field: "identify_range", label: "\u8BC6\u522B\u8DDD\u79BB" },
+          { field: "lock_range", label: "\u9501\u5B9A\u8DDD\u79BB" }
+        ];
+        ranges.forEach(function(range) {
+          var value = targeting[range.field];
+          if (typeof value !== "number" || !isFinite(value) || value <= search) return;
+          problems.push(_makeProblem(
+            "error",
+            CODES.VIEWPOINT_TARGETING_RANGE_INVALID,
+            '\u5B50\u7CFB\u7EDF "' + ssName + '" \u5728\u96F6\u4EF6 "' + partId + '"/' + vName + ' \u5B50\u96F6\u4EF6 "' + spKey + '" \u7684\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u8986\u76D6\uFF08targeting\uFF09\u91CC\uFF0C' + range.label + " " + range.field + "=" + value + " \u5927\u4E8E\u53D1\u73B0\u8DDD\u79BB search_range=" + search + "\uFF1B\u4E0A\u6E38 ViewpointTargeting \u8981\u6C42 " + range.field + " \u4E0D\u5F97\u5927\u4E8E search_range\uFF0C\u5426\u5219\u6574\u4EFD\u96F6\u4EF6\u5B9A\u4E49\u4F1A\u88AB\u62D2\u7EDD\u89E3\u7801\u3002\u8BF7\u628A " + range.field + " \u8C03\u5230\u4E0D\u5927\u4E8E search_range\uFF0C\u6216\u8C03\u5927 search_range",
+            _mkPath("subsystem", partId, vName, spKey, ssName, null, "targeting." + range.field)
+          ));
+        });
+      }
       function _collectViewpointDiscoveryIssues(partId, vName, subParts, subsystemDefs, problems) {
         var declaredChannels = {};
         var hasViewpointDefs = false;
@@ -24743,6 +25219,7 @@
                 }
                 _collectConnectorKindIssue(partId, vName, spKey, ssName, ss, sp, connectorDefs, problems);
                 _collectBasicAiLegacyOrientIssue(partId, vName, spKey, ssName, ss, problems);
+                _collectViewpointTargetingIssues(partId, vName, spKey, ssName, ss, problems);
               }
               _collectCouplerIssues(partId, vName, spKey, sp, problems);
               var conns = _isObject(sp.connectors) ? sp.connectors : {};
@@ -40970,6 +41447,19 @@
       var { showToast: showToast2 } = require_notify();
       var fieldIssues = require_field_issues();
       var log2 = createLogger2("SubsystemPanel");
+      var TARGETING_DEFAULTS = {
+        search_range: 64,
+        identify_range: null,
+        lock_range: null,
+        night_vision: 0,
+        reference_silhouette_area: 2
+      };
+      function isPlainObject(value) {
+        return value !== null && typeof value === "object" && !Array.isArray(value);
+      }
+      function targetingNumberText(value) {
+        return typeof value === "number" && isFinite(value) ? String(value) : "";
+      }
       var MM_SUBSYSTEM_PANEL_OPTIONS = {
         template: true ? `<div class="mm-section">
     <div class="mm-sticky-title">
@@ -41244,6 +41734,69 @@
                     @change="onFieldChange(field.field, $event.target.checked)" />
                 {{ config[field.field] === true ? '\u542F\u7528' : '\u5173\u95ED\uFF08\u7F3A\u7701\uFF09' }}
             </label>
+
+            <!-- \u5EA7\u4F4D\u76EE\u6807\u83B7\u53D6\u80FD\u529B\u8986\u76D6\uFF08viewpoint_targeting_editor\uFF09\uFF1A\u53EF\u9009\u5757\uFF0Cnull = \u6CBF\u7528\u578B\u53F7\u5B9A\u4E49 -->
+            <div v-else-if="field.editor === 'viewpoint_targeting_editor'" class="mm-targeting-editor">
+                <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:#ccc;cursor:pointer">
+                    <input type="checkbox"
+                        :checked="isTargetingEnabled(field.field)"
+                        @change="onTargetingToggle(field.field, $event.target.checked)" />
+                    \u8986\u76D6\u578B\u53F7\u5B9A\u4E49\u7684\u76EE\u6807\u83B7\u53D6\u80FD\u529B
+                </label>
+                <div v-if="!isTargetingEnabled(field.field)" class="mm-element-info" style="font-size:10px;color:#888;margin-top:3px">
+                    \u672A\u8986\u76D6\uFF1A\u6CBF\u7528\u578B\u53F7\u5B9A\u4E49\u7684 targeting\uFF1B\u578B\u53F7\u672A\u58F0\u660E\u65F6\u4E3A\u7EAF\u89C2\u5BDF\u89C6\u70B9\uFF08\u4E0D\u53D1\u73B0\u3001\u4E0D\u8BC6\u522B\u3001\u4E0D\u9501\u5B9A\uFF09
+                </div>
+                <div v-else style="margin-top:5px">
+                    <div style="display:flex;gap:4px;align-items:center;margin-bottom:4px">
+                        <span style="font-size:10px;color:#aaa;width:80px" title="search_range">\u53D1\u73B0\u8DDD\u79BB *</span>
+                        <input type="number" class="mm-input" style="flex:1;min-width:70px;font-size:11px;text-align:right"
+                            step="any" min="0"
+                            :value="targetingInputValue(field.field, 'search_range')"
+                            @change="onTargetingNumberChange(field.field, 'search_range', $event)"
+                            placeholder="\u5FC5\u586B\uFF0C\u5927\u4E8E 0" title="search_range\uFF1A\u53D1\u73B0\u8DDD\u79BB\u4E0A\u9650\uFF08\u683C\uFF09\uFF0C\u5FC5\u586B\uFF0C\u6709\u9650\u4E14\u5927\u4E8E 0" />
+                        <span style="font-size:10px;color:#888;width:22px">\u683C</span>
+                    </div>
+                    <div style="display:flex;gap:4px;align-items:center;margin-bottom:4px">
+                        <span style="font-size:10px;color:#aaa;width:80px" title="identify_range">\u8BC6\u522B\u8DDD\u79BB</span>
+                        <input type="number" class="mm-input" style="flex:1;min-width:70px;font-size:11px;text-align:right"
+                            step="any" min="0"
+                            :value="targetingInputValue(field.field, 'identify_range')"
+                            @change="onTargetingNumberChange(field.field, 'identify_range', $event)"
+                            placeholder="\u7559\u7A7A\u8868\u793A\u4E0D\u8BC6\u522B" title="identify_range\uFF1A\u8BC6\u522B\u8DDD\u79BB\u4E0A\u9650\uFF08\u683C\uFF09\uFF1B\u7559\u7A7A\u8868\u793A\u4E0D\u5177\u5907\u8BC6\u522B\u80FD\u529B\uFF0C\u586B\u5199\u65F6\u4E3A\u6B63\u4E14\u4E0D\u5F97\u5927\u4E8E\u53D1\u73B0\u8DDD\u79BB" />
+                        <span style="font-size:10px;color:#888;width:22px">\u683C</span>
+                    </div>
+                    <div style="display:flex;gap:4px;align-items:center;margin-bottom:4px">
+                        <span style="font-size:10px;color:#aaa;width:80px" title="lock_range">\u9501\u5B9A\u8DDD\u79BB</span>
+                        <input type="number" class="mm-input" style="flex:1;min-width:70px;font-size:11px;text-align:right"
+                            step="any" min="0"
+                            :value="targetingInputValue(field.field, 'lock_range')"
+                            @change="onTargetingNumberChange(field.field, 'lock_range', $event)"
+                            placeholder="\u7559\u7A7A\u8868\u793A\u4E0D\u9501\u5B9A" title="lock_range\uFF1A\u9501\u5B9A\u83B7\u53D6\u8DDD\u79BB\u4E0A\u9650\uFF08\u683C\uFF09\uFF1B\u7559\u7A7A\u8868\u793A\u4E0D\u80FD\u9501\u5B9A\uFF0C\u586B\u5199\u65F6\u4E3A\u6B63\u4E14\u4E0D\u5F97\u5927\u4E8E\u53D1\u73B0\u8DDD\u79BB" />
+                        <span style="font-size:10px;color:#888;width:22px">\u683C</span>
+                    </div>
+                    <div style="display:flex;gap:4px;align-items:center;margin-bottom:4px">
+                        <span style="font-size:10px;color:#aaa;width:80px" title="night_vision">\u591C\u89C6\u8865\u507F</span>
+                        <input type="number" class="mm-input" style="flex:1;min-width:70px;font-size:11px;text-align:right"
+                            step="0.05" min="0" max="1"
+                            :value="targetingInputValue(field.field, 'night_vision')"
+                            @change="onTargetingNumberChange(field.field, 'night_vision', $event)"
+                            placeholder="0\uFF08\u65E0\u8865\u507F\uFF09" title="night_vision\uFF1A\u4F4E\u5149\u8865\u507F\u6BD4\u4F8B\uFF0C\u8303\u56F4 0 \u5230 1\uFF0C\u7F3A\u7701 0\uFF1B\u7559\u7A7A\u6062\u590D 0" />
+                        <span style="font-size:10px;color:#888;width:22px">0\u20131</span>
+                    </div>
+                    <div style="display:flex;gap:4px;align-items:center;margin-bottom:4px">
+                        <span style="font-size:10px;color:#aaa;width:80px" title="reference_silhouette_area">\u53C2\u8003\u9762\u79EF</span>
+                        <input type="number" class="mm-input" style="flex:1;min-width:70px;font-size:11px;text-align:right"
+                            step="any" min="0"
+                            :value="targetingInputValue(field.field, 'reference_silhouette_area')"
+                            @change="onTargetingNumberChange(field.field, 'reference_silhouette_area', $event)"
+                            placeholder="2.0" title="reference_silhouette_area\uFF1A\u672C\u89C2\u5BDF\u8005\u7684\u53C2\u8003\u6295\u5F71\u9762\u79EF\uFF08\u683C\xB2\uFF09\uFF0C\u6709\u9650\u4E14\u5927\u4E8E 0\uFF0C\u7F3A\u7701 2.0\uFF1B\u7559\u7A7A\u6062\u590D 2.0" />
+                        <span style="font-size:10px;color:#888;width:22px">\u683C\xB2</span>
+                    </div>
+                    <span class="mm-element-info" style="font-size:10px;color:#888;display:block;line-height:1.45">
+                        \u5B89\u88C5\u7EA7\u6574\u5757\u8986\u76D6\u578B\u53F7\u5B9A\u4E49\uFF1A\u53EA\u53D1\u73B0\uFF08\u4EC5\u586B\u53D1\u73B0\u8DDD\u79BB\uFF09\u6216\u540C\u65F6\u8D4B\u4E88\u8BC6\u522B / \u9501\u5B9A\uFF1B\u8BC6\u522B\u4E0E\u9501\u5B9A\u5F7C\u6B64\u72EC\u7ACB\uFF0C\u5747\u4E0D\u5F97\u8D85\u8FC7\u53D1\u73B0\u8DDD\u79BB\u3002\u8FD9\u91CC\u4E0D\u58F0\u660E\u89C6\u573A\u3002
+                    </span>
+                </div>
+            </div>
 
             <!-- \u6587\u672C\u8F93\u5165 -->
             <input v-else-if="field.editor === 'text_input'" type="text" class="mm-input"
@@ -41771,6 +42324,138 @@
             } catch (err) {
               showToast2("JSON \u89E3\u6790\u5931\u8D25\uFF0C\u672A\u5199\u5165\uFF1A" + (err && err.message ? err.message : field), "error");
             }
+          },
+          // ─── 座位目标获取能力覆盖编辑器（viewpoint_targeting_editor）────────
+          //
+          // 上游 seat.targeting 是 Optional<ViewpointTargeting>：null = 沿用型号定义
+          // （型号也未声明即纯观察视点），对象 = 安装位整块覆盖型号默认能力。
+          // 面板只写合法数值：空的可选能力写 null；默认值字段清空恢复缺省；
+          // 跨字段上限（识别 / 锁定不得超过发现）与上游一致，在写入前拦住并提示。
+          /**
+           * 读取安装级覆盖并归一成可编辑形状；未覆盖返回 null。
+           * 非法形状不猜测，留空显示；已有合法数值原样保留。
+           * @param {string} field - targeting
+           * @returns {Object|null}
+           */
+          getTargeting: function(field) {
+            var val = this.config[field];
+            if (!isPlainObject(val)) return null;
+            var out = Object.assign({}, val);
+            out.search_range = typeof val.search_range === "number" && isFinite(val.search_range) ? val.search_range : null;
+            out.identify_range = typeof val.identify_range === "number" && isFinite(val.identify_range) ? val.identify_range : null;
+            out.lock_range = typeof val.lock_range === "number" && isFinite(val.lock_range) ? val.lock_range : null;
+            out.night_vision = typeof val.night_vision === "number" && isFinite(val.night_vision) ? val.night_vision : 0;
+            out.reference_silhouette_area = typeof val.reference_silhouette_area === "number" && isFinite(val.reference_silhouette_area) ? val.reference_silhouette_area : 2;
+            return out;
+          },
+          /** 是否已设置安装级覆盖（存在 targeting 对象） */
+          isTargetingEnabled: function(field) {
+            return this.getTargeting(field) !== null;
+          },
+          /** 数值输入框的显示文本；可选能力未启用（null）显示空串 */
+          targetingInputValue: function(field, key) {
+            var targeting = this.getTargeting(field);
+            return targeting ? targetingNumberText(targeting[key]) : "";
+          },
+          /**
+           * 启用 / 取消安装级覆盖：启用写入最小合法初值（仅发现能力），
+           * 取消写 null（移除覆盖，回到沿用型号定义）。
+           */
+          onTargetingToggle: function(field, enabled) {
+            if (enabled) {
+              this.onFieldChange(field, Object.assign({}, TARGETING_DEFAULTS));
+            } else {
+              this.onFieldChange(field, null);
+            }
+          },
+          /**
+           * 提交一个数值子字段。顺序：
+           *   - 识别 / 锁定距离留空 → null（不具备该能力，上游 Optional.empty）
+           *   - 夜视 / 参考面积留空 → 恢复缺省 0 / 2.0
+           *   - 必填的发现距离留空或非有限数 → 拒绝并还原输入框
+           *   - 单字段范围：距离与参考面积有限为正，夜视 [0,1]
+           *   - 跨字段：identify_range / lock_range 不得大于 search_range
+           * @param {string} field - targeting
+           * @param {string} key - 子字段名
+           * @param {Event} event - change 事件（取 target.value，失败时还原）
+           */
+          onTargetingNumberChange: function(field, key, event) {
+            var input = event && event.target ? event.target : null;
+            var rawText = String(input ? input.value : "").trim();
+            var current = this.getTargeting(field) || Object.assign({}, TARGETING_DEFAULTS);
+            var previous = current[key];
+            var reject = function(message) {
+              showToast2(message, "error");
+              if (input) input.value = targetingNumberText(previous);
+            };
+            if (rawText === "") {
+              if (key === "identify_range" || key === "lock_range") {
+                var cleared = Object.assign({}, current);
+                cleared[key] = null;
+                this.onFieldChange(field, cleared);
+                return;
+              }
+              if (key === "night_vision") {
+                var noNightVision = Object.assign({}, current);
+                noNightVision[key] = 0;
+                this.onFieldChange(field, noNightVision);
+                return;
+              }
+              if (key === "reference_silhouette_area") {
+                var defaultArea = Object.assign({}, current);
+                defaultArea[key] = 2;
+                this.onFieldChange(field, defaultArea);
+                return;
+              }
+              reject("\u53D1\u73B0\u8DDD\u79BB\uFF08search_range\uFF09\u5FC5\u586B\uFF0C\u4E0D\u80FD\u4E3A\u7A7A\uFF1B\u6709\u9650\u4E14\u5927\u4E8E 0");
+              return;
+            }
+            var value = Number(rawText);
+            if (!isFinite(value)) {
+              reject("\u8BF7\u8F93\u5165\u6709\u9650\u7684\u6570\u5B57");
+              return;
+            }
+            if (key === "search_range" && value <= 0) {
+              reject("\u53D1\u73B0\u8DDD\u79BB\uFF08search_range\uFF09\u5FC5\u987B\u662F\u5927\u4E8E 0 \u7684\u6709\u9650\u6570");
+              return;
+            }
+            if (key === "identify_range" && value <= 0) {
+              reject("\u8BC6\u522B\u8DDD\u79BB\uFF08identify_range\uFF09\u5FC5\u987B\u662F\u5927\u4E8E 0 \u7684\u6709\u9650\u6570\uFF0C\u7559\u7A7A\u8868\u793A\u4E0D\u8BC6\u522B");
+              return;
+            }
+            if (key === "lock_range" && value <= 0) {
+              reject("\u9501\u5B9A\u8DDD\u79BB\uFF08lock_range\uFF09\u5FC5\u987B\u662F\u5927\u4E8E 0 \u7684\u6709\u9650\u6570\uFF0C\u7559\u7A7A\u8868\u793A\u4E0D\u9501\u5B9A");
+              return;
+            }
+            if (key === "night_vision" && (value < 0 || value > 1)) {
+              reject("\u591C\u89C6\u8865\u507F\uFF08night_vision\uFF09\u5FC5\u987B\u5728 0 \u5230 1 \u4E4B\u95F4");
+              return;
+            }
+            if (key === "reference_silhouette_area" && value <= 0) {
+              reject("\u53C2\u8003\u6295\u5F71\u9762\u79EF\uFF08reference_silhouette_area\uFF09\u5FC5\u987B\u662F\u5927\u4E8E 0 \u7684\u6709\u9650\u6570");
+              return;
+            }
+            if (key === "identify_range" || key === "lock_range") {
+              if (typeof current.search_range === "number" && value > current.search_range) {
+                reject(key + " \u4E0D\u5F97\u5927\u4E8E search_range\uFF08" + current.search_range + "\uFF09");
+                return;
+              }
+            } else if (key === "search_range") {
+              var tooLong = [];
+              if (typeof current.identify_range === "number" && current.identify_range > value) {
+                tooLong.push("\u8BC6\u522B\u8DDD\u79BB\uFF08identify_range=" + current.identify_range + "\uFF09");
+              }
+              if (typeof current.lock_range === "number" && current.lock_range > value) {
+                tooLong.push("\u9501\u5B9A\u8DDD\u79BB\uFF08lock_range=" + current.lock_range + "\uFF09");
+              }
+              if (tooLong.length > 0) {
+                reject("\u53D1\u73B0\u8DDD\u79BB\uFF08search_range\uFF09\u4E0D\u80FD\u5C0F\u4E8E\u73B0\u6709\u7684" + tooLong.join("\u3001") + "\uFF1B\u8BF7\u5148\u8C03\u4F4E\u5BF9\u5E94\u8DDD\u79BB");
+                return;
+              }
+            }
+            var next = Object.assign({}, current);
+            next[key] = value;
+            this.onFieldChange(field, next);
           }
         }
       };
