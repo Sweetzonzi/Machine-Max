@@ -1,0 +1,157 @@
+package io.github.sweetzonzi.machine_max.common.gametest;
+
+import com.jme3.math.Transform;
+import com.jme3.math.Vector3f;
+import com.mojang.authlib.GameProfile;
+import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
+import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleInterest;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.*;
+import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
+
+import java.util.List;
+import java.util.UUID;
+
+/** 两个观察者共用一个服务端载具。通过真实玩家连接核对结构、坐标、快照和增量的接收范围。 */
+@GameTestHolder(MachineMax.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class VehicleRoiGameTest {
+    private VehicleRoiGameTest() {}
+
+    private static final class Observer extends Connection implements AutoCloseable {
+        final EmbeddedChannel channel;
+        final ServerPlayer player;
+        final UUID id;
+        int creates, starts, stops, positions, poses, wear;
+        boolean fullBeforeStart;
+
+        Observer(ServerLevel level, VehicleCore vehicle, String name, BlockPos pos) {
+            super(PacketFlow.SERVERBOUND);
+            id = vehicle.uuid;
+            var cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), name), false);
+            player = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
+            channel = new EmbeddedChannel(this);
+            NetworkRegistry.configureMockConnection(this);
+            level.getServer().getPlayerList().placeNewPlayer(this, player, cookie);
+            player.setNoGravity(true);
+            player.setPos(pos.getX(), pos.getY(), pos.getZ());
+        }
+
+        @Override
+        public void send(Packet<?> packet, PacketSendListener callback, boolean flush) {
+            if (!(packet instanceof ClientboundCustomPayloadPacket custom)) return;
+            var payload = custom.payload();
+            if (payload instanceof VehicleCreatePayload create && id.equals(create.vehicle().uuid)) creates++;
+            if (payload instanceof VehiclePositionsPayload batch
+                    && batch.positions().stream().anyMatch(p -> id.equals(p.vehicle()))) positions++;
+            if (payload instanceof VehicleAssemblySyncPayload pose && id.equals(pose.common().assemblyId())) {
+                if (starts == stops) fullBeforeStart = !pose.common().repeatPose() && !pose.common().entries().isEmpty();
+                poses++;
+            }
+            if (payload instanceof VehicleActivityPayload activity && id.equals(activity.vehicle())) {
+                if (activity.active()) starts++;
+                else {
+                    stops++;
+                    fullBeforeStart = false;
+                }
+            }
+            if (payload instanceof PartStalenessSyncPayload state) {
+                var child = ObjectManager.getDestroyableObject(player.level(), state.subPartId());
+                if (child instanceof SubPart sub
+                        && sub.part.assembly instanceof VehicleCore vehicle && id.equals(vehicle.uuid)) wear++;
+            }
+        }
+
+        @Override
+        public void close() {
+            player.serverLevel().getServer().getPlayerList().remove(player);
+            channel.finishAndReleaseAll();
+        }
+    }
+
+    /**
+     * 服务端主线程验证视觉申请、距离校验、撤回缓冲、近距接管、命中接管和完整基线。
+     *
+     * @param helper 隔离场地及测试时钟
+     */
+    @GameTest(template = "part_foundation", batch = "mmVehicleRoi", timeoutTicks = 240)
+    public static void independentObservers(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        var part = PartFactory.createRegular(PartDefinitions.regular(false).get(ResourceLocation.parse("k17:k17_wheel")), "left", level);
+        part.setTransform(new Transform().setTranslation(new Vector3f(pos.getX() + .5f, pos.getY(), pos.getZ() + .5f)));
+        var vehicle = new VehicleCore(level, part);
+        var a = new Observer(level, vehicle, "roi-viewer", pos.offset(500, 0, 0));
+        var b = new Observer(level, vehicle, "roi-far", pos.offset(VehicleInterest.RANGE + 500, 0, 0));
+        ObjectManager.addVehicle(vehicle);
+        var ids = List.of(vehicle.uuid);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle), "服务端载具必须活跃"))
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    helper.assertTrue(a.creates > 0 && b.creates > 0 && a.positions > 0 && b.positions > 0,
+                            "两名观察者都应取得登记及坐标");
+                    helper.assertTrue(a.poses == 0 && b.poses == 0, "远车在申请前不得投递完整位姿");
+                    VehicleRoiManager.request(a.player, ids);
+                    VehicleRoiManager.request(b.player, ids);
+                })
+                .thenIdle(4)
+                .thenExecute(() -> {
+                    helper.assertTrue(a.starts == 1 && a.fullBeforeStart && a.poses > 1, "先建立完整基线，再连续投递");
+                    helper.assertTrue(b.starts == 0 && b.poses == 0, "超范围申请不能获得运行状态");
+                    int before = a.wear;
+                    part.setStaleness(1);
+                    helper.assertTrue(a.wear > before && b.wear == 0, "部件增量应只发给订阅者");
+                    VehicleRoiManager.request(a.player, List.of());
+                    b.player.setPos(pos.getX() + 10, pos.getY(), pos.getZ());
+                    VehicleRoiManager.request(b.player, List.of());
+                })
+                .thenIdle(3)
+                .thenExecute(() -> helper.assertTrue(a.stops == 0 && b.starts == 1 && b.fullBeforeStart,
+                        "近车无需申请，远车退出有滞回"))
+                .thenIdle(VehicleInterest.HOLD_TICKS)
+                .thenExecute(() -> {
+                    helper.assertTrue(a.stops == 1 && b.stops == 0 && ObjectManager.isVehicleActive(vehicle),
+                            "单人退出不能停掉另一人或服务端");
+                    VehicleRoiManager.request(a.player, ids);
+                })
+                .thenIdle(3)
+                .thenExecute(() -> helper.assertTrue(a.starts == 2 && a.fullBeforeStart, "重新进入必须补发完整快照"))
+                .thenIdle(VehicleInterest.LEASE_TICKS + VehicleInterest.HOLD_TICKS)
+                .thenExecute(() -> {
+                    helper.assertTrue(a.stops == 2 && b.stops == 0, "无续期申请应自动过期");
+                    VehicleRoiManager.hit(a.player, vehicle);
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    try {
+                        helper.assertTrue(a.starts == 3 && a.fullBeforeStart && b.starts == 1,
+                                "确认命中应给射手单独恢复完整跟踪");
+                    } finally {
+                        ObjectManager.removeVehicle(vehicle, false);
+                        a.close();
+                        b.close();
+                    }
+                }).thenSucceed();
+    }
+}

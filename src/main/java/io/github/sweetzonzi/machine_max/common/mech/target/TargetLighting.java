@@ -249,7 +249,7 @@ public final class TargetLighting {
 
         List<Lamp> worldLights = new ArrayList<>();
         for (VehicleCore vehicle : ObjectManager.registeredVehicles(level)) {
-            if (!ObjectManager.isVehicleRegistered(vehicle)) continue;
+            if (!ObjectManager.isVehicleRegistered(vehicle) || level.isClientSide() && !ObjectManager.isVehicleActive(vehicle)) continue;
             collectVehicleLights(vehicle, worldLights);
         }
         VehicleCore owner = targetOwnerVehicle(target);

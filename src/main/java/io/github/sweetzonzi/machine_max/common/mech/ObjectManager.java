@@ -14,6 +14,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJob;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJobKey;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.grab.GrabManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPartImpulse;
@@ -415,6 +416,7 @@ public class ObjectManager {
         var grabs = GrabManager.getIfPresent(vehicle.level);
         if (grabs != null) grabs.releaseVehicle(vehicle);
         if (flush) vehicle.getSubsystemController().flushSync(vehicle.uuid);
+        VehicleRoiManager.forget(vehicle, flush);
         removeActiveVehicle(vehicle);
     }
 
@@ -429,15 +431,7 @@ public class ObjectManager {
                 vehicle.getSyncPoses().invalidate();
                 putActiveVehicle(vehicle);
             } else if (valid) vehicle.releaseVehicleHeldChunks();
-            if (valid) {
-                if (isVehicleActive(vehicle)) {
-                    if (!level.players().isEmpty()) {
-                        sendClientActivation(vehicle, payload -> PacketDistributor.sendToPlayersInDimension(level, payload));
-                    }
-                } else if (!activate) {
-                    PacketDistributor.sendToPlayersInDimension(level, new VehicleActivityPayload(level.dimension(), vehicle.uuid, false));
-                }
-            }
+            // 本轮结算后由 ROI 按观察者建立订阅，服务端挂入本身不向客户端授予活跃资格。
         } catch (RuntimeException commitError) {
             if (error == null) error = commitError;
             else error.addSuppressed(commitError);
@@ -456,7 +450,7 @@ public class ObjectManager {
      * @param player 已收到该车登记数据的接收者
      */
     public static void pushVehicleRuntimeState(VehicleCore vehicle, ServerPlayer player) {
-        if (!isVehicleActive(vehicle) || vehicle.level != player.level()) return;
+        if (!isVehicleActive(vehicle) || !VehicleRoiManager.tracking(player, vehicle)) return;
         sendClientActivation(vehicle, payload -> PacketDistributor.sendToPlayer(player, payload));
     }
 
@@ -488,7 +482,7 @@ public class ObjectManager {
     }
 
     /**
-     * 给单个玩家补发该维度活跃载具的运行状态与挂入通知。
+     * 给单个玩家补发本维度已跟踪载具的运行状态与挂入通知。
      * 调用前先发送登记包，使客户端能按载具 UUID 和子零件 ID 找到对象。
      * <p>
      * <b>调用线程：</b>主线程（服务端）。
@@ -514,6 +508,7 @@ public class ObjectManager {
             if (!registerVehicle(vehicle)) throw new IllegalStateException("Cannot register split vehicle " + vehicle.uuid);
             vehicle.setTransferredPhysicsAttached(true);
             putActiveVehicle(vehicle);
+            VehicleRoiManager.inherit(source, vehicle);
         } else {
             if (!registerClientVehicle(vehicle)) return;
             var request = clientActivityRequests.get(source);
@@ -570,6 +565,7 @@ public class ObjectManager {
 
     /** 服务端主线程：移除总表与查询索引，再交付永久清理。 */
     private static void commitUnregistration(VehicleCore vehicle, boolean dropItems) {
+        VehicleRoiManager.forget(vehicle, false);
         vehicle.isRemoved = true;
         vehicle.removeActorEntity();
         levelVehicles.get(vehicle.level).remove(vehicle.uuid, vehicle);
@@ -598,6 +594,7 @@ public class ObjectManager {
         removeActiveVehicle(vehicle);
 
         if (!vehicle.level.isClientSide()) {
+            VehicleRoiManager.forget(vehicle, false);
             serverAllVehicles.remove(vehicle.getUuid());
             serverVehiclesToAdd.remove(vehicle.getUuid());
             saveVehicles((ServerLevel) vehicle.level);
@@ -765,13 +762,7 @@ public class ObjectManager {
         });
         // 整车的伤害与结构变化均已结算。外部装配体在自己的宿主采样点收集子件。
         if (mcLevel instanceof ServerLevel serverLevel) {
-            for (var vehicle : runningVehicles(mcLevel).values()) {
-                if (vehicle.isRemoved) continue;
-                var payload = VehicleAssemblySyncPayload.collectChanges(vehicle);
-                if (payload.common().repeatPose() || !payload.common().entries().isEmpty() || !payload.status().isEmpty()) {
-                    PacketDistributor.sendToPlayersInDimension(serverLevel, payload);
-                }
-            }
+            VehicleRoiManager.tick(serverLevel, runningVehicles(mcLevel));
         }
         // 投射物管理器生命周期 Post（含投射物 postTick + SoA → SynchedEntityData）
         if (pm != null) {
@@ -910,7 +901,7 @@ public class ObjectManager {
     }
 
     /**
-     * 服务端主线程：登录或换维时先逐车发送登记包，再为活跃载具补发运行状态和挂入通知。
+     * 服务端主线程先逐车发送登记包，再给已有订阅补发状态。首次跟踪在本轮结算后建立。
      *
      * @param player 已进入目标维度的接收者
      */
@@ -1044,6 +1035,7 @@ public class ObjectManager {
         Level level = (Level) event.getLevel();
         closedLevels.add(level);
         if (level instanceof ServerLevel serverLevel) {
+            VehicleRoiManager.unload(serverLevel);
             loadedVehicleLevels.remove(serverLevel);
             activeVehicles.remove(level);
             var registered = levelVehicles.remove(level);

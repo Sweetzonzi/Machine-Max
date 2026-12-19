@@ -8,6 +8,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.ConnectionData;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.RegularPartData;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.VehicleStructureChangeEvent;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -54,9 +55,18 @@ public record ConnectorAttachPayload(
         return TYPE;
     }
 
+    /**
+     * 客户端主线程给本世界的登记副本补齐部件与配对。未挂入的车也需要重建信号和子系统关系。
+     *
+     * @param payload 连接批次和可选的新部件数据
+     * @param context 接收方的世界上下文
+     */
     public static void handle(ConnectorAttachPayload payload, IPayloadContext context) {
-        VehicleCore vehicle = ObjectManager.clientAllVehicles.get(payload.vehicleUuid);
-        if (vehicle == null) throw new IllegalStateException("未找到载具: " + payload.vehicleUuid);
+        VehicleCore vehicle = ObjectManager.getVehicle(context.player().level(), payload.vehicleUuid);
+        if (vehicle == null || !ObjectManager.isVehicleRegistered(vehicle)) {
+            MachineMax.LOGGER.warn("连接通知找不到已登记载具 {}", payload.vehicleUuid);
+            return;
+        }
         if (payload.hasNewPart) {
             if (payload.partData == null) throw new IllegalStateException("载具" + vehicle.name + "应有新部件，但数据包中没有提供新部件数据");
             RegularPart newPart = PartFactory.restoreRegular(payload.partData, vehicle.level, PartRestoreMode.FULL_STATE);
@@ -70,6 +80,10 @@ public record ConnectorAttachPayload(
                     vehicle.partMap.get(connection.partUuidS).subParts.get(connection.subPartNameS).getConnector(connection.getSimpleConnectorName()),
                     null
             );
+        }
+        if (!vehicle.isPhysicsAttached()) {
+            vehicle.onStructureChanged(payload.hasNewPart
+                    ? VehicleStructureChangeEvent.Reason.ADD : VehicleStructureChangeEvent.Reason.ATTACH);
         }
     }
 }

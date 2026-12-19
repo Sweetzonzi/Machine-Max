@@ -44,11 +44,18 @@ public record PartRemovePayload(
         return TYPE;
     }
 
+    /**
+     * 客户端主线程在后续运行包到达前完成拆件和分裂登记。
+     *
+     * @param payload 拆件身份与分裂结果
+     * @param context 接收方的世界上下文
+     */
     public static void handle(PartRemovePayload payload, IPayloadContext context) {
-        VehicleCore vehicle = ObjectManager.clientAllVehicles.get(payload.vehicleUUID);
-        if (vehicle != null) {
-            UUID partUUID = payload.partUUID;
-            context.enqueueWork(() -> vehicle.removePart(partUUID, payload.spiltVehicles));
-        } else MachineMax.LOGGER.error("未找到载具: " + payload.partUUID);
+        VehicleCore vehicle = ObjectManager.getVehicle(context.player().level(), payload.vehicleUUID);
+        if (vehicle == null || !ObjectManager.isVehicleRegistered(vehicle)) {
+            MachineMax.LOGGER.warn("拆件通知找不到已登记载具 {}，部件 {}", payload.vehicleUUID, payload.partUUID);
+            return;
+        }
+        vehicle.removePart(payload.partUUID, payload.spiltVehicles);
     }
 }

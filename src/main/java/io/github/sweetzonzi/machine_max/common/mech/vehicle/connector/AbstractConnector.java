@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle.connector;
 
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPartType;
@@ -56,7 +57,6 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
@@ -709,7 +709,7 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
             SynchedEntityData synchedentitydata = this.getSynchedData();
             List<SynchedEntityData.DataValue<?>> list = synchedentitydata.packDirty();
             if (list != null) {
-                PacketDistributor.sendToPlayersInDimension((ServerLevel) getSubPart().level,
+                VehicleRoiManager.sendRuntime((ServerLevel) getSubPart().level, subPart.part.assembly,
                         new ConnectorSyncPayload(getSubPart().getId(), subPart.connectorIndex(this), list));
             }
         }

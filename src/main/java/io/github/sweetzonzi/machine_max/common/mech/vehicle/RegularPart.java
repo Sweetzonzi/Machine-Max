@@ -12,12 +12,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.*;
 
 import io.github.sweetzonzi.machine_max.common.mech.part.*;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 
 /**
  * MM 普通部件实例，在公共机械基础上实现材料组装、维修与载具伤害规则。
@@ -526,7 +526,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
      * （见 {@link #clampDurabilityToLimit()}）；上调不抬耐久，抬升只发生在装配推进处。</p>
      * <p>重力更新提交到 PRE 物理阶段并按部件 UUID
      * 去重：骨架使用类型重力倍率的 10%，其他情况恢复完整倍率并激活刚体。设计质量不按进度缩放。</p>
-     * <p>服务端进度从阈值下方达到工作阈值时关闭组装形态；状态变化按需向所在维度广播。</p>
+     * <p>服务端进度从阈值下方达到工作阈值时关闭组装形态。进度变化时按装配体的接收范围同步。</p>
      *
      * @param progress 目标组装完成比例
      */
@@ -556,7 +556,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     }
 
     /**
-     * 设置组装形态；值变化时重算重力并由服务端向所在维度同步制造状态。
+     * 设置组装形态。值变化时重算重力，服务端按装配体的接收范围同步制造状态。
      */
     public void setAssembling(boolean assembling) {
         if (this.assembling != assembling) {
@@ -567,7 +567,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     }
 
     /**
-     * 向本维度玩家广播组装、材料和组装形态。
+     * 服务端主线程同步组装进度、材料进度和组装形态。载具只发给正在跟踪它的玩家。
      * <p>仅服务端且部件已归属入世装配体时发送。选择一个仍在对象表内的子零件作为地址，
      * 客户端通过该子零件取得部件。载具宿主须活跃；其他装配体沿用各自的入世条件。</p>
      */
@@ -576,7 +576,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
             // 根子零件可能已销毁；任一仍注册的子零件都可以定位整个部件。
             for (SubPart child : subParts.values()) {
                 if (!ObjectManager.canTickObject(child) || ObjectManager.getDestroyableObject(level, child.getId()) != child) continue;
-                PacketDistributor.sendToPlayersInDimension((ServerLevel) level, new PartAssemblyProgressSyncPayload(
+                VehicleRoiManager.sendRuntime((ServerLevel) level, assembly, new PartAssemblyProgressSyncPayload(
                         child.getId(), assemblingProgress, materialProgress, assembling));
                 break;
             }

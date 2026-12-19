@@ -31,7 +31,7 @@ public record ClientRequestVehicleDataPayload(
     }
 
     /**
-     * 服务端主线程：校验请求维度，再向玩家发送该维度的载具登记数据和活跃载具的运行状态。
+     * 服务端主线程校验请求维度，再向玩家发送该维度的载具登记数据和已跟踪载具的运行状态。
      *
      * @param payload 换维后发起的载具数据请求
      * @param context 用于确认请求者及其当前维度的网络上下文

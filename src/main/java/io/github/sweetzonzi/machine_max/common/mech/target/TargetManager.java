@@ -57,6 +57,7 @@ public final class TargetManager {
         Objects.requireNonNull(vehicleFilter, "vehicleFilter");
         Objects.requireNonNull(consumer, "consumer");
         ObjectManager.forEachRegisteredVehicle(level, vehicle -> {
+            if (level.isClientSide() && !ObjectManager.isVehicleActive(vehicle)) return;
             if (!vehicle.isLockable() || !vehicleFilter.test(vehicle)) return;
             if (bounds.contains(vehicle.point(1))) consumer.accept(vehicle);
             for (RegularPart part : vehicle.partMap.values()) {

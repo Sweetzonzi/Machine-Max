@@ -115,7 +115,8 @@ public class MMPayloadRegistry {
         //        后面的装填候选访问器编号依次后移，两端必须同版本才能解码同一份子系统同步数据。
         // 31.0.0 车辆状态和所属子件按装配体合并下发。
         // 32.0.0 装配体条目数低位标记整组重复位姿。
-        final PayloadRegistrar sync = event.registrar("sync:32.0.0");
+        // 33.0.0 客户端按视野申请跟踪，服务端按观察者发送整车坐标和运行状态。
+        final PayloadRegistrar sync = event.registrar("sync:33.0.0");
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditPayload::handle));
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
@@ -300,6 +301,10 @@ public class MMPayloadRegistry {
                 ClientRequestVehicleDataPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(ClientRequestVehicleDataPayload::handle)
         );
+        sync.playToServer(VehicleInterestPayload.TYPE, VehicleInterestPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(VehicleInterestPayload::handle));
+        sync.playToClient(VehiclePositionsPayload.TYPE, VehiclePositionsPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(VehiclePositionsPayload::handle));
         sync.playToClient(//载具状态与子件位姿
                 VehicleAssemblySyncPayload.TYPE,
                 VehicleAssemblySyncPayload.STREAM_CODEC,

@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.part;
 
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.*;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartStalenessSyncPayload;
 
 import cn.solarmoon.spark_core.animation.AnimResourceKey;
@@ -62,7 +63,6 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.server.level.ServerLevel;
-import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -794,7 +794,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
         if (!(level instanceof ServerLevel serverLevel) || assembly == null || !assembly.isPhysicsAttached()) return;
         for (SubPart child : subParts.values()) {
             if (!ObjectManager.canTickObject(child) || ObjectManager.getDestroyableObject(level, child.getId()) != child) continue;
-            PacketDistributor.sendToPlayersInDimension(serverLevel,
+            VehicleRoiManager.sendRuntime(serverLevel, assembly,
                     new PartStalenessSyncPayload(child.getId(), staleness));
             return;
         }

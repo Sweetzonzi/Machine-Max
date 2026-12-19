@@ -28,7 +28,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 按客户端载具注册表绘制 SubPart，不依赖原版代理实体的跟踪、绑定或视锥。 */
+/** 仅绘制本地活跃车辆的 SubPart，独立于原版代理实体的跟踪与绑定。 */
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public final class VehicleWorldRenderer {
     private static final double DETAILED_DISTANCE_SQUARED = 256.0 * 256.0;
@@ -47,7 +47,7 @@ public final class VehicleWorldRenderer {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) return;
         for (VehicleCore vehicle : ObjectManager.clientAllVehicles.values()) {
-            if (vehicle.level != level || vehicle.isRemoved) continue;
+            if (vehicle.level != level || vehicle.isRemoved || !ObjectManager.isVehicleActive(vehicle)) continue;
             for (TrackLink link : vehicle.trackLinks) {
                 if (link.isDisposed()) continue;
                 List<SubPart> members = link.members();
@@ -86,7 +86,7 @@ public final class VehicleWorldRenderer {
                 event.getPoseStack(), event.getFrustum(), event.getBufferSource(), true);
     }
 
-    /** 从载具总表逐件提交。分裂后的零件随结构登记换归属，不再等待新载具的代理实体。 */
+    /** 从登记表筛出本地活跃车辆。分裂后按部件的当前归属提交，无须等待代理实体。 */
     private static void renderVehicles(ClientLevel level, Vec3 cameraPosition, float partialTick,
                                        PoseStack poseStack, Frustum frustum, MultiBufferSource bufferSource,
                                        boolean shadow) {
@@ -95,7 +95,7 @@ public final class VehicleWorldRenderer {
             // 两个阶段已各自设置视图变换，只需去掉世界坐标中的相机平移。
             poseStack.translate(-cameraPosition.x, -cameraPosition.y, -cameraPosition.z);
             for (VehicleCore vehicle : ObjectManager.clientAllVehicles.values()) {
-                if (vehicle.level != level || vehicle.isRemoved) continue;
+                if (vehicle.level != level || vehicle.isRemoved || !ObjectManager.isVehicleActive(vehicle)) continue;
                 for (RegularPart part : vehicle.partMap.values()) {
                     if (part.assembly != vehicle) continue;
                     for (SubPart subPart : part.subParts.values()) {

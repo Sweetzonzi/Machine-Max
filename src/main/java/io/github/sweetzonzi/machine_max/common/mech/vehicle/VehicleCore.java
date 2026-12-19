@@ -21,6 +21,7 @@ import com.mojang.datafixers.util.Pair;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 import io.github.sweetzonzi.machine_max.common.mech.physics_test.PhysicsTest;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalTopology;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
@@ -132,6 +133,9 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private float maxHp = 20f;//耐久度上限（本地重算，不走网络同步）
     private boolean destroyedHandled = false;
     private Vec3 position = Vec3.ZERO;//位置
+    /** 客户端摘下期间的视野判定中心。与物理真值和呈现位姿分开。 */
+    @Setter @Nullable private Vec3 roiCenter;
+    private double roiRadius;
     private Vec3 velocity = Vec3.ZERO;//速度
     private Vec3 oldPosition = Vec3.ZERO;//上一帧位置
     private Vec3 oldVelocity = Vec3.ZERO;//上一帧速度
@@ -265,6 +269,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         this.subSystemController = new SubsystemController(this);
         this.synchedData = this.createSynchedData();
         this.uuid = rootPart.uuid;
+        this.position = this.oldPosition = rootPart.rootSubPart.getPresentationPosition();
         ObjectManager.initVehicle(this);
         this.addPart(rootPart);
         subSystemController.initAllSubsystems();//子系统初始化
@@ -402,6 +407,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         this.splitFragment = true;
         this.name = oldVehicle.name;
         this.position = oldVehicle.position;
+        this.roiCenter = oldVehicle.roiCenter;
         this.synchedData.set(DATA_HP_ID, 0f);
         for (RegularPart part : partNet.nodes()) {
             Set<AbstractSubsystem> subsystems = part.getAllSubsystems();
@@ -440,6 +446,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 这里既不能增长也不能夹紧。
      */
     private void onStructureChanged(VehicleStructureChangeEvent.Reason reason, HpRecalcMode mode) {
+        roiRadius = 0;
         updateTotalMass();
         recalculateMaxHp(mode);
         if (level.isClientSide()) cameraDistancePending = true;
@@ -960,6 +967,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         // 两者与接线无关；交互区则统一交给 onStructureChanged 与 onAddToLevel 重建。
         partMap.put(part.uuid, part);
         partNet.addNode(part);
+        roiRadius = 0;
         subSystemController.addSubsystems(part.getAllSubsystems());
         this.updateTotalMass();
     }
@@ -969,6 +977,12 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         removePart(part, Map.of());
     }
 
+    /**
+     * 主线程拆件并处理剩余部件的连通分量。客户端登记副本即使未挂入也须迁移部件和子系统。
+     *
+     * @param part 待拆部件，必须属于本车
+     * @param spiltVehicles 服务端分配的代表部件 UUID 到分出载具 UUID 的映射，服务端调用传空表
+     */
     public void removePart(RegularPart part, Map<UUID, UUID> spiltVehicles) {
         if (partMap.containsValue(part)) {
             UUID partUuid = part.getUuid();
@@ -978,28 +992,19 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             partMap.remove(part.uuid, part);
             part.destroy();
             var spiltPartNets = partNetSpiltCheck();
-            if (isPhysicsAttached()) {//发包客户端移除部件
-                if (!level.isClientSide()) {
-                    if (spiltPartNets.size() <= 1) {
-                        PacketDistributor.sendToPlayersInDimension(
-                                (ServerLevel) this.level,
-                                new PartRemovePayload(this.uuid, partUuid, Map.of())
-                        );
-                    } else {
-                        PacketDistributor.sendToPlayersInDimension(
-                                (ServerLevel) this.level,
-                                new PartRemovePayload(this.uuid, partUuid, serverHandleSpilt(spiltPartNets, hpBeforeSplit))
-                        );
-                    }
-                } else {
-                    clientHandleSpilt(spiltPartNets, spiltVehicles, hpBeforeSplit);
-                }
+            if (level.isClientSide()) {
+                // 已登记的客户端副本都按服务端分配的身份拆分，摘挂状态交给 addSpiltVehicle 继承。
+                clientHandleSpilt(spiltPartNets, spiltVehicles, hpBeforeSplit);
+            } else if (isPhysicsAttached()) {
+                Map<UUID, UUID> splitIds = spiltPartNets.size() <= 1
+                        ? Map.of() : serverHandleSpilt(spiltPartNets, hpBeforeSplit);
+                PacketDistributor.sendToPlayersInDimension((ServerLevel) level, new PartRemovePayload(uuid, partUuid, splitIds));
             }
             boolean split = spiltPartNets.size() > 1;
             if (partMap.values().isEmpty() && !level.isClientSide())
                 ObjectManager.removeVehicle(this);//如果所有部件都被移除，则销毁载具
             else {
-                this.activate();//重新激活，进行部件移除后的物理计算
+                if (isPhysicsAttached()) this.activate();
                 // 分裂时上限由 distributeSplitHp 与分裂出的新载具负责
                 onStructureChanged(VehicleStructureChangeEvent.Reason.REMOVE,
                         split ? HpRecalcMode.NONE : HpRecalcMode.CLAMP_ONLY);
@@ -1016,12 +1021,18 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     /**
-     * 连接两个接口
-     * 若是新安装的部件，则尝试连接部件接口与载具其他已有接口
+     * 主线程连接本车的两个接口，或将一个尚未归属载具的普通部件装到本车。
+     * 成功时更新连接关系和部件拓扑，服务端按载具的挂入状态同步结构变化。
      *
-     * @param connector1 接口1
-     * @param connector2 接口2
-     * @param newPart    新安装的部件，可为null
+     * <p>跨载具合并不属于受支持的拼装操作。调用方不得依赖该分支合并两辆已登记载具。
+     * 两车在客户端的物理挂入状态不同时，{@link #clientHandleMerge} 可能留下已转移部件的刚体。</p>
+     *
+     * @param connector1 第一端连接点，至少一端须属于本车
+     * @param connector2 第二端连接点，两端中至少一个须为简单连接点
+     * @param newPart 待安装的普通部件，连接本车已有部件时传 {@code null}
+     * @return 两端接合成功或已经互相连接时返回 {@code true}，连接请求被拒绝时返回 {@code false}
+     * @throws IllegalArgumentException 连接点所属部件不是普通部件
+     * @throws UnsupportedOperationException 两端都不是简单连接点
      */
     public boolean attachConnector(AbstractConnector connector1, AbstractConnector connector2, @Nullable RegularPart newPart) {
         IPartAssembly assembly1 = connector1.subPart.part.assembly;
@@ -1081,6 +1092,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 return false;
             }
             VehicleCore donorVehicle = advVeh == this ? simpVeh : advVeh;
+            MachineMax.LOGGER.warn("尝试跨载具合并（暂不支持），保留载具 {}，被吸收载具 {}", uuid, donorVehicle.uuid);
             return attachConnectorAcrossVehicles(advancedConnector, simpleConnector, donorVehicle);
         }
     }
@@ -1406,7 +1418,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             // 已经断开、也没有图边可删：这条请求什么都不改，不进入收尾与发包。
             if (!detached && !edgeRemoved) continue;
             changed = true;
-            this.activate();
+            if (isPhysicsAttached()) this.activate();
             if (!samePart && !edgeRemoved) {
                 MachineMax.LOGGER.error("载具{}中未找到连接关系{}，无法移除", this.name, connection);
             }
@@ -1731,15 +1743,20 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 客户端主线程：在物理挂入前重建信号目标，应用已收到的子系统同步值，并重置子零件位姿插值。
      */
     public void prepareClientPhysicsAttachment() {
+        roiCenter = null;
+        roiRadius = 0;
         rebuildSignalTargets();
         subSystemController.applyPendingValues();
         partMap.values().forEach(part -> part.subParts.values().forEach(SubPart::snapPresentationPose));
+        // 摘下期间车辆可能移动很远。首次渲染和本轮视锥判定都以新快照为准。
+        position = oldPosition = presentationCenter();
     }
 
     /**
      * 客户端主线程：冻结末次呈现位姿，并停止载具音效、清理连接点提示。
      */
     public void stopClientActivity() {
+        roiRadius = 0;
         stopClientSoundEffects();
         for (TrackLink link : trackLinks) link.stopClientActivity();
         for (RegularPart part : partMap.values()) for (SubPart subPart : part.subParts.values()) {
@@ -1769,7 +1786,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     /**
-     * 任意线程：保留外部装配体契约中的原有查询名。
+     * 任意线程均可通过装配体接口查询载具的物理挂入状态。
      * @return 是否完成物理挂入，不表示总表或活跃资格
      */
     @Override
@@ -1837,10 +1854,10 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         return result;
     }
 
-    /** 服务端主线程：把活跃载具的履带全量状态同步给维度内客户端。 */
+    /** 服务端主线程把活跃载具的履带状态同步给已跟踪该车的观察者。 */
     public void syncTrackLinks() {
         if (level.isClientSide() || !ObjectManager.isVehicleActive(this)) return;
-        PacketDistributor.sendToPlayersInDimension((ServerLevel) level,
+        VehicleRoiManager.sendRuntime((ServerLevel) level, this,
                 new TrackLinkSyncPayload(uuid, trackLinkData()));
     }
 
@@ -1933,8 +1950,25 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * （一个样本，高速时约一米余），退距被算大，视线就跟着往外缩。
      */
     public void recalculateCameraDistance() {
-        Vec3 center = this.position;
-        float maxDistance = 4f;
+        this.cameraDistance = Math.max(4f, presentationRadius(position));
+    }
+
+    /** @return 主线程读取各部件根子件的呈现均值，单位为格 */
+    private Vec3 presentationCenter() {
+        if (partMap.isEmpty()) return position;
+        Vec3 center = Vec3.ZERO;
+        for (var part : partMap.values()) center = center.add(part.rootSubPart.getPresentationPosition());
+        return center.scale(1.0 / partMap.size());
+    }
+
+    /**
+     * 主线程读取与给定中心同一时刻的子件位置和碰撞形状。
+     *
+     * @param center 以呈现姿态计算的整车中心
+     * @return 覆盖全部子件的球半径，单位为格
+     */
+    private float presentationRadius(Vec3 center) {
+        float maxDistance = 0f;
         for (RegularPart part : this.partMap.values()) {
             for (SubPart subPart : part.subParts.values()) {
                 float distance = (float) center.distanceTo(subPart.getPresentationPosition());
@@ -1942,7 +1976,27 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 if (radius > maxDistance) maxDistance = radius;
             }
         }
-        this.cameraDistance = maxDistance;
+        return maxDistance;
+    }
+
+    /**
+     * 客户端主线程优先读取摘下期间的粗坐标。挂入后使用整车的呈现中心。
+     *
+     * @return 视野测试的世界坐标，格
+     */
+    public Vec3 getRoiCenter() {
+        return roiCenter == null ? position : roiCenter;
+    }
+
+    /**
+     * 客户端主线程按同一份呈现姿态计算包围半径。粗坐标可能离冻结姿态很远，不能混用。
+     * 按根子件均值取中心，与服务端位置定义一致。拓扑或摘挂变化时失效。
+     *
+     * @return 保守的几何半径，单位为格，最小半格
+     */
+    public double getRoiRadius() {
+        if (roiRadius <= 0) roiRadius = Math.max(0.5, presentationRadius(presentationCenter()));
+        return roiRadius;
     }
 
     // ========================================
@@ -1975,7 +2029,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     /**
-     * 按原有批次总量扣车体 HP，同时保留第一笔跨零的命中作为唯一责任来源。
+     * 服务端主线程按本批命中的伤害总量扣车体 HP，同时保留第一笔跨零的命中作为唯一责任来源。
      * 分裂、结构上限重算、无上下文伤害与其他写 HP 的路径不使用本入口。
      *
      * @param part 通告此批命中的部件
@@ -1988,6 +2042,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         float total = 0f;
         SubPartHitDamage fatalHit = null;
         for (SubPartHitDamage hit : hits) {
+            VehicleRoiManager.hit(RewardManager.damagePlayer(hit.ctx()), this);
             total += hit.vehicleDamage();
             if (fatalHit == null && oldHp > 0f && total >= oldHp) fatalHit = hit;
         }

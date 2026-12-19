@@ -50,23 +50,32 @@ public record ConnectorDetachPayload(
         return TYPE;
     }
 
+    /**
+     * 客户端主线程核对当前世界的连接点，在处理后续运行包前完成分裂登记。
+     *
+     * @param payload 解扣列表和分裂结果
+     * @param context 接收方的世界上下文
+     */
     public static void handle(ConnectorDetachPayload payload, IPayloadContext context) {
-        context.enqueueWork(()->{
-            try{
-                VehicleCore vehicle = ObjectManager.clientAllVehicles.get(payload.vehicleUuid);
-                if (vehicle == null) throw new NullPointerException("未找到载具: " + payload.vehicleUuid);
-                List<Pair<AbstractConnector, SimpleConnector>> connections = new ArrayList<>();
-                for (ConnectionData connection : payload.connections) {
-                    AbstractConnector connectorA = vehicle.partMap.get(connection.partUuidA).externalConnectors.get(Pair.of(connection.subPartNameA,connection.getAdvConnectorName()));
-                    AbstractConnector connectorB = vehicle.partMap.get(connection.partUuidS).externalConnectors.get(Pair.of(connection.subPartNameS,connection.getSimpleConnectorName()));
-                    if (connectorA == null || connectorB == null)
-                        throw new NullPointerException("未找到连接点: " + payload.connections);
-                    connections.add(Pair.of(connectorA, (SimpleConnector) connectorB));
-                }
-                vehicle.detachConnections(connections, payload.splitVehicles);
-            } catch (NullPointerException e){
-                MachineMax.LOGGER.error("处理载具连接断开包时发生错误: " , e);
+        VehicleCore vehicle = ObjectManager.getVehicle(context.player().level(), payload.vehicleUuid);
+        if (vehicle == null || !ObjectManager.isVehicleRegistered(vehicle)) {
+            MachineMax.LOGGER.warn("断开通知找不到已登记载具 {}", payload.vehicleUuid);
+            return;
+        }
+        List<Pair<AbstractConnector, SimpleConnector>> connections = new ArrayList<>();
+        for (ConnectionData connection : payload.connections) {
+            var first = vehicle.partMap.get(connection.partUuidA);
+            var second = vehicle.partMap.get(connection.partUuidS);
+            var connectorA = first == null ? null : first.externalConnectors.get(
+                    Pair.of(connection.subPartNameA, connection.getAdvConnectorName()));
+            var connectorB = second == null ? null : second.externalConnectors.get(
+                    Pair.of(connection.subPartNameS, connection.getSimpleConnectorName()));
+            if (connectorA == null || !(connectorB instanceof SimpleConnector simple)) {
+                MachineMax.LOGGER.error("无法断开载具 {} 上的连接 {}", payload.vehicleUuid, connection);
+                return;
             }
-        });
+            connections.add(Pair.of(connectorA, simple));
+        }
+        vehicle.detachConnections(connections, payload.splitVehicles);
     }
 }

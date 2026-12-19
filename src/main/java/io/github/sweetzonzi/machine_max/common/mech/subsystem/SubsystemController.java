@@ -4,6 +4,7 @@ import cn.solarmoon.spark_core.api.SparkLevel;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.EnergyGrid;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerProducer;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
@@ -169,7 +170,7 @@ public class SubsystemController implements ISignalBus {
     }
 
     /**
-     * 服务端：把本轮脏字段打成一份批次发给维度内的玩家。
+     * 服务端把本轮脏字段打成一份批次，按装配体的接收范围分发。
      *
      * <p>必须在所有子系统的 {@link AbstractSubsystem#onPostTick()} 都跑完之后调用：收尾里产生的
      * 变化也要进入本轮的采样。打包与发送都只在这里发生，不在逐个执行 onPostTick 的同时进行，
@@ -191,7 +192,7 @@ public class SubsystemController implements ISignalBus {
             entries.add(new SubsystemSyncPayload.Entry(host.getId(), host.subsystemIndex(subsystem), dirty));
         }
         if (entries.isEmpty()) return;
-        PacketDistributor.sendToPlayersInDimension((ServerLevel) level,
+        VehicleRoiManager.sendRuntime((ServerLevel) level, assembly,
                 new SubsystemSyncPayload(assemblyId, entries));
     }
 
@@ -340,6 +341,7 @@ public class SubsystemController implements ISignalBus {
      * @param player     接收方
      */
     public void pushAllTo(UUID assemblyId, ServerPlayer player) {
+        if (assembly instanceof VehicleCore vehicle && !VehicleRoiManager.tracking(player, vehicle)) return;
         var snapshot = snapshotSyncedValues(assemblyId);
         if (snapshot != null) PacketDistributor.sendToPlayer(player, snapshot);
     }
