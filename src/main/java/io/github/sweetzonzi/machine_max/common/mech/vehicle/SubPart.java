@@ -43,6 +43,7 @@ import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HydrodynamicAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.SubPartAttr;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.buoyancy.BuoyancyHandler;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.collision.CollisionHandler;
 import com.mojang.datafixers.util.Pair;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.connector.ConnectorAttr;
@@ -365,6 +366,8 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     public final HashSet<BlockPos> climbableBlocks = new HashSet<>();
     public final LocalHeightField heightField = new LocalHeightField(3);//爬坡辅助用高度场
     public final CollisionHandler collisionHandler;
+    @Nullable
+    private final BuoyancyHandler buoyancyHandler;
 
     /**
      * 缓存复合碰撞形状中的地形接触子形状，用于计算真实最低点与轮面球心。
@@ -426,6 +429,8 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         this.stepHeight = attr.stepHeight;
         this.projectedArea = attr.projectedArea;
         this.collisionHandler = new CollisionHandler(this);
+        this.buoyancyHandler = !level.isClientSide() && attr.getBuoyancyGeometry().pointCount() > 0
+                ? new BuoyancyHandler(this) : null;
         //各类回调
         PhysicsBodyExtensionKt.onCollidePre(this.body, event -> ObjectManager.canTickObject(this)
                 && this.collisionHandler.onPreContact(event.getO1(), event.getO2(),
@@ -849,6 +854,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                 hitBox.updateActive();
             }
         }
+        if (buoyancyHandler != null) buoyancyHandler.prePhysicsTick();
         if (!isActive()) return;
         for (AbstractConnector connector : this.orderedConnectors()) connector.prePhysicsTick();
         climbableBlocks.clear();

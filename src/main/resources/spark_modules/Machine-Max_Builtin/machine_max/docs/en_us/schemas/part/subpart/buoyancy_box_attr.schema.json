@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/part/subpart/buoyancy_box_attr.schema.json",
+  "title": "Buoyancy box",
+  "description": "Each direct cube contributes its own sample grid. Use a collision bone or a dedicated sealed volume. Volumes add, so avoid overlaps.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "condition": {
+      "type": "string",
+      "default": "true",
+      "description": "Part MoLang expression. Positive values enable displacement independently of the hit box. Switching is instantaneous."
+    },
+    "sample_density": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1,
+      "description": "Target cells per metre on each axis, rounded up after scaling. Affects precision and cost."
+    },
+    "min_samples": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1024,
+      "default": 4,
+      "description": "Minimum points per cube. The horizontal grid rounds up. Use 1 for density alone, 2 for at least two cells lengthwise, or 4 for at least two cells on each horizontal axis. Limit 1024 total samples per sub-part."
+    },
+    "volume_ratio": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 1,
+      "description": "Fraction of geometric volume that displaces fluid. Zero disables the box."
+    },
+    "linear_damping": {
+      "type": "number",
+      "minimum": 0,
+      "default": 3,
+      "description": "Linear damping per unit of displaced mass in s⁻¹. Zero gives static buoyancy only."
+    }
+  },
+  "examples": [
+    {},
+    {
+      "min_samples": 2,
+      "sample_density": 1,
+      "volume_ratio": 0.8
+    }
+  ]
+}

@@ -553,6 +553,9 @@
         "block_collision": "ground",
         "collision_height": 2.5,
         "climb_assist": false,
+        "buoyancy_boxes": {
+          "HullBuoyancy": {}
+        },
         "hit_boxes": {
           "HullUpperFrontArmor": {
             "id": "part",

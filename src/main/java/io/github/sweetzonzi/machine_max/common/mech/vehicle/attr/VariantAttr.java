@@ -142,8 +142,13 @@ public class VariantAttr {
         // 因为 getCollisionShape 内部会将配置 end_bones 与自动排除骨骼合并后再过滤。
         computeAutoEndBones(oModel);
         // 构建并缓存部件碰撞体积
+        int buoyancyPoints = 0;
         for (SubPartAttr subPartAttr : subParts.values()) {
             subPartAttr.getCollisionShape(this);
+            buoyancyPoints += subPartAttr.getBuoyancyGeometry().pointCount();
+            if (buoyancyPoints > 4096) {
+                throw new PackContentException(Component.literal(model + " buoyancy_boxes exceed 4096 samples per variant"));
+            }
         }
     }
 

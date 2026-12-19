@@ -15823,6 +15823,16 @@
 					}
 				},
 				{
+					"name": "HullBuoyancy",
+					"parent": "AllHull",
+					"pivot": [0, 16, 5],
+					"cubes": [
+						{"origin": [-18, 12, -55], "size": [36, 16, 15], "uv": {}},
+						{"origin": [-18, 8, -40], "size": [36, 22, 90], "uv": {}},
+						{"origin": [-18, 9, 50], "size": [36, 21, 10], "uv": {}}
+					]
+				},
+				{
 					"name": "HullHitBoxes",
 					"parent": "AllHull",
 					"pivot": [0, 20, -5]

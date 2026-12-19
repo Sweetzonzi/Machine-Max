@@ -23,6 +23,9 @@
             "material": "machine_max:structural_steel"
           }
         },
+        "buoyancy_boxes": {
+          "Shape": {}
+        },
         "interact_boxes": {//交互判定区列表
           "interact.machine_max.container_16x16x8": {//键:交互判定区名称
             "bone": "Interact",//骨骼名称, 会寻找名称匹配的骨骼, 以其内部方块的位置与姿态作为交互判定区体积的位置和姿态

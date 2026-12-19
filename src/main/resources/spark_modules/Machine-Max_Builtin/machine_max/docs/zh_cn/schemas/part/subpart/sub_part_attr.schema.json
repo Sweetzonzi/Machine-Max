@@ -72,6 +72,16 @@
       "minProperties": 1,
       "description": "碰撞箱定义，键为骨骼名称，会寻找名称匹配的骨骼，并根据其中的方块创建不同形状的碰撞体。每个子部件至少需要一个碰撞箱"
     },
+    "buoyancy_boxes": {
+      "type": "object",
+      "propertyNames": { "pattern": "\\S" },
+      "additionalProperties": {
+        "$ref": "buoyancy_box_attr.schema.json"
+      },
+      "default": {},
+      "description": "显式浮力盒，以本子零件的模型骨骼名为键。省略时不计算浮力。",
+      "examples": [{ "Shape": {} }]
+    },
     "interact_boxes": {
       "type": "object",
       "additionalProperties": {

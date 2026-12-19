@@ -72,6 +72,16 @@
       "minProperties": 1,
       "description": "Collision box definition, key is bone name, will search for bones with matching names, and create collision volumes of different shapes based on the blocks in them. Each sub-part needs at least one collision box"
     },
+    "buoyancy_boxes": {
+      "type": "object",
+      "propertyNames": { "pattern": "\\S" },
+      "additionalProperties": {
+        "$ref": "buoyancy_box_attr.schema.json"
+      },
+      "default": {},
+      "description": "Explicit buoyancy boxes keyed by model bone name within this sub-part. Omit to disable buoyancy.",
+      "examples": [{ "Shape": {} }]
+    },
     "interact_boxes": {
       "type": "object",
       "additionalProperties": {

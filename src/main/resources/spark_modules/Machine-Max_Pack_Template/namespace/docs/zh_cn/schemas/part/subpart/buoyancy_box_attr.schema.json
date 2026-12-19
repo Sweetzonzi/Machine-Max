@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/part/subpart/buoyancy_box_attr.schema.json",
+  "title": "浮力盒属性",
+  "description": "每个直属 Cube 分别生成采样点。可与碰撞箱共用骨骼，也可用独立的密封舱体。体积相加，避免重叠。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "condition": {
+      "type": "string",
+      "default": "true",
+      "description": "部件 MoLang 条件，大于零时排水，独立于同名碰撞箱。关闭和恢复立即生效。"
+    },
+    "sample_density": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1,
+      "description": "每米每轴的目标划分数，按模型实际尺寸向上取整。密度只影响采样精度和成本。"
+    },
+    "min_samples": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1024,
+      "default": 4,
+      "description": "每个 Cube 的最低采样点数。水平网格向上取整，实际点数可更高。1 只按密度，2 沿长边至少两列，4 两个方向各至少两列。每个子零件合计上限 1024 点。"
+    },
+    "volume_ratio": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 1,
+      "description": "有效排水量占几何体积的比例，0 禁用。"
+    },
+    "linear_damping": {
+      "type": "number",
+      "minimum": 0,
+      "default": 3,
+      "description": "按排水质量计算的浸水线性阻尼系数，单位 s⁻¹。0 只提供静浮力。"
+    }
+  },
+  "examples": [
+    {},
+    {
+      "min_samples": 2,
+      "sample_density": 1,
+      "volume_ratio": 0.8
+    }
+  ]
+}

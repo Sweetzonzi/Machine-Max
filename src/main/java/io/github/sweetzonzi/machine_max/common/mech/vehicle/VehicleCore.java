@@ -156,7 +156,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      */
     private boolean splitFragment;
     /** 物理刚体是否已被冻结（测试用例专用） */
-    private boolean physicsFrozen = false;
+    private volatile boolean physicsFrozen = false;
     /** 当前已保活的区块集合（服务端），用于对比并释放不再占用的区块（null = 尚未保活） */
     @Nullable
     private Set<ChunkPos> heldChunkPositions = null;
@@ -166,7 +166,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * <p>不使用运动学模式：关节一旦进入物理空间，把两端刚体切成运动学即构成 Bullet 不支持的
      * 「两运动学体间关节」，见 {@link #freezePhysicsForTerrainWait()}。
      */
-    private boolean waitingForTerrain = false;
+    private volatile boolean waitingForTerrain = false;
     /** 等待物理地形期间累计的 tick 数，超时强制解除钉住，防止地形异常导致永久悬停 */
     private int terrainWaitTicks = 0;
     /** 等待物理地形的最长 tick 数（100 tick = 5 秒），超时后强制解除钉住 */
@@ -859,7 +859,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 每 tick 调用会刷新 MC ticket 寿命；载具移动时自动释放不再占用的区块。
      */
     private void updateVehicleTerrainHold() {
-        AABB aabb = getAABB();
+        AABB aabb = getAABB(true);
         // 无有效包围盒（如无部件）时释放全部保活并返回
         if (aabb.getXsize() <= 0 || aabb.getYsize() <= 0 || aabb.getZsize() <= 0) {
             releaseVehicleHeldChunks();
@@ -904,7 +904,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 检查范围与保活范围一致（含 AABB 下方一个 section 的支撑地面）。
      */
     private boolean isVehicleTerrainReady() {
-        AABB aabb = getAABB();
+        AABB aabb = getAABB(true);
         if (aabb.getXsize() <= 0 || aabb.getYsize() <= 0 || aabb.getZsize() <= 0) {
             return false;
         }
@@ -1919,18 +1919,35 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     public AABB getAABB() {
-        float xMin = Float.MAX_VALUE;
-        float yMin = Float.MAX_VALUE;
-        float zMin = Float.MAX_VALUE;
-        float xMax = -Float.MAX_VALUE;
-        float yMax = -Float.MAX_VALUE;
-        float zMax = -Float.MAX_VALUE;
+        return getAABB(false);
+    }
+
+    /** 地形保活与入世等待还要覆盖独立浮力盒。碰撞、交互和视距沿用刚体边界。 */
+    private AABB getAABB(boolean includeBuoyancy) {
+        double xMin = Float.MAX_VALUE;
+        double yMin = Float.MAX_VALUE;
+        double zMin = Float.MAX_VALUE;
+        double xMax = -Float.MAX_VALUE;
+        double yMax = -Float.MAX_VALUE;
+        double zMax = -Float.MAX_VALUE;
         Vector3f min = new Vector3f();
         Vector3f max = new Vector3f();
         for (RegularPart part : this.partMap.values()) {
             for (SubPart subPart : part.subParts.values()) {
-                PhysicsBodyExtensionKt.stateOf(subPart.body).getCachedBoundingBox().getMin(min);
-                PhysicsBodyExtensionKt.stateOf(subPart.body).getCachedBoundingBox().getMax(max);
+                var state = PhysicsBodyExtensionKt.stateOf(subPart.body);
+                state.getCachedBoundingBox().getMin(min);
+                state.getCachedBoundingBox().getMax(max);
+                if (includeBuoyancy && subPart.getBuoyancyHandler() != null) {
+                    // 使用随碰撞包围盒采集的双精度位置。装配构造期可单独写入 transform。
+                    double reach = subPart.attr.getBuoyancyGeometry().reach();
+                    var p = state.getAbsoluteLocation();
+                    xMin = Math.min(xMin, p.x - reach);
+                    yMin = Math.min(yMin, p.y - reach);
+                    zMin = Math.min(zMin, p.z - reach);
+                    xMax = Math.max(xMax, p.x + reach);
+                    yMax = Math.max(yMax, p.y + reach);
+                    zMax = Math.max(zMax, p.z + reach);
+                }
                 if (min.x < xMin) xMin = min.x;
                 if (min.y < yMin) yMin = min.y;
                 if (min.z < zMin) zMin = min.z;

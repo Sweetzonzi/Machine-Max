@@ -14,10 +14,12 @@ import com.jme3.bullet.collision.shapes.infos.ChildCollisionShape;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.connector.ConnectorAttr;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.buoyancy.BuoyancyGeometry;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import jme3utilities.math.MyMath;
@@ -58,6 +60,9 @@ public class SubPartAttr {
     public final Map<String, AbstractSubsystemAttr> subsystems;
     public final int hydroPriority;
     public final Map<String, HydrodynamicAttr> hydrodynamics;
+    public final Map<String, BuoyancyBoxAttr> buoyancyBoxes;
+    /** 加载期一次烘焙，所有实例只读。 */
+    private BuoyancyGeometry buoyancyGeometry = BuoyancyGeometry.EMPTY;
 
     // 运行时缓存
     @Getter(value = AccessLevel.PRIVATE)
@@ -154,8 +159,11 @@ public class SubPartAttr {
             InteractBoxAttr.MAP_CODEC.optionalFieldOf("interact_boxes", Map.of()).forGetter(SubPartAttr::getInteractBoxes),
             ConnectorAttr.MAP_CODEC.optionalFieldOf("connectors", Map.of()).forGetter(SubPartAttr::getConnectors),
             AbstractSubsystemAttr.MAP_CODEC.optionalFieldOf("subsystems", Map.of()).forGetter(SubPartAttr::getSubsystems),
-            Codec.INT.optionalFieldOf("hydro_priority", 0).forGetter(SubPartAttr::getHydroPriority),
-            HydrodynamicAttr.MAP_CODEC.optionalFieldOf("hydrodynamics", Map.of("", HydrodynamicAttr.DEFAULT)).forGetter(SubPartAttr::getHydrodynamics)
+            // 扁平组合气动字段，保持 JSON 层级并满足 group 的 16 参数上限。
+            Codec.mapPair(Codec.INT.optionalFieldOf("hydro_priority", 0),
+                    HydrodynamicAttr.MAP_CODEC.optionalFieldOf("hydrodynamics", Map.of("", HydrodynamicAttr.DEFAULT)))
+                    .forGetter((SubPartAttr a) -> Pair.of(a.hydroPriority, a.hydrodynamics)),
+            BuoyancyBoxAttr.MAP_CODEC.optionalFieldOf("buoyancy_boxes", Map.of()).forGetter(SubPartAttr::getBuoyancyBoxes)
     ).apply(instance, SubPartAttr::new));
 
     public static final Codec<Map<String, SubPartAttr>> MAP_CODEC = Codec.unboundedMap(
@@ -181,6 +189,17 @@ public class SubPartAttr {
             int hydroPriority,
             Map<String, HydrodynamicAttr> hydrodynamics
     ) {
+        this(startBone, endBones, durability, mass, massCenterName, projectedArea, blockCollision, stepHeight,
+                climbAssist, collideInAssembly, hitBoxes, interactBoxes, connectors, subsystems,
+                Pair.of(hydroPriority, hydrodynamics), Map.of());
+    }
+
+    private SubPartAttr(String startBone, List<String> endBones, float durability, float mass,
+                        String massCenterName, Vec3 projectedArea, String blockCollision, float stepHeight,
+                        boolean climbAssist, boolean collideInAssembly, Map<String, HitBoxAttr> hitBoxes,
+                        Map<String, InteractBoxAttr> interactBoxes, Map<String, ConnectorAttr> connectors,
+                        Map<String, AbstractSubsystemAttr> subsystems, Pair<Integer, Map<String, HydrodynamicAttr>> aero,
+                        Map<String, BuoyancyBoxAttr> buoyancyBoxes) {
         this.startBone = startBone;
         this.endBones = endBones;
         this.durability = durability;
@@ -199,8 +218,9 @@ public class SubPartAttr {
         this.hitBoxes = hitBoxes;
         this.interactBoxes = interactBoxes;
         this.connectors = connectors;
-        this.hydroPriority = hydroPriority;
-        this.hydrodynamics = hydrodynamics;
+        this.hydroPriority = aero.getFirst();
+        this.hydrodynamics = aero.getSecond();
+        this.buoyancyBoxes = buoyancyBoxes;
         this.subsystems = subsystems;
     }
 
@@ -369,6 +389,9 @@ public class SubPartAttr {
             // 物理体自身的局部原点就是质心（correctAxes 已把所有子形状按同一逆变换重定位），
             // 因此这里用 massCenter 的逆变换即可，不需要再叠加其他修正。
             Transform inverseMassCenter = massCenter.invert();
+            if (!buoyancyBoxes.isEmpty()) {
+                buoyancyGeometry = BuoyancyGeometry.bake(this, attr, bones, inverseMassCenter);
+            }
             for (Map.Entry<String, Vector3f> centerEntry : centersInStartBone.entrySet()) {
                 Vector3f startBoneSpace = centerEntry.getValue();
                 Vector3f localCenter = MyQuaternion.rotate(
