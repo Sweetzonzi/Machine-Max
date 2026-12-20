@@ -8,8 +8,6 @@ import cn.solarmoon.spark_core.physics.body.ManifoldPoint;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
-import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkManager;
-import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkSection;
 import cn.solarmoon.spark_core.physics.terrain.SectionSnapshot;
 import cn.solarmoon.spark_core.util.PPhase;
 import cn.solarmoon.spark_core.util.SparkMathKt;
@@ -73,6 +71,7 @@ import io.github.sweetzonzi.machine_max.util.ShapeHelper;
 import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
 import io.github.sweetzonzi.machine_max.util.terrain.LocalHeightField;
+import io.github.sweetzonzi.machine_max.util.terrain.TerrainSamples;
 import jme3utilities.math.MyMath;
 import jme3utilities.math.MyQuaternion;
 import lombok.AccessLevel;
@@ -91,7 +90,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.EmptyBlockGetter;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -104,7 +102,6 @@ import org.joml.Quaternionf;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.function.ToDoubleFunction;
 
 @EventBusSubscriber
 @Getter
@@ -952,10 +949,12 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
 
             int blockX = (int) Math.floor(pos.x);
             int blockZ = (int) Math.floor(pos.z);
+            // 高度场和可爬方块列在本次扫描内复用区段引用，方块快照逐格读取。
+            var samples = new TerrainSamples(getPhysicsLevel());
             // 仅在中心方块发生变化时重建高度场 (定期重建以反映方块更新)。ground 模式的接触
             // 优先使用平滑面，climb_assist 允许轮面在浅侵入且抬升跟得上时提前接管。
             if (blockX != lastHFBlockX || blockZ != lastHFBlockZ || physicsTickCount % 100 == 0) {
-                heightField.rebuild(getPhysicsLevel(), blockX, blockZ, bodyMinY);
+                heightField.rebuild(samples, blockX, blockZ, bodyMinY);
                 lastHFBlockX = blockX;
                 lastHFBlockZ = blockZ;
             }
@@ -967,52 +966,13 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             int maxX = (int) Math.ceil(aabb.maxX);
             int maxZ = (int) Math.ceil(aabb.maxZ);
             ClimbRange range = new ClimbRange(bodyMinY, stepHeight);
-            var topAt = new ClimbSurface(getPhysicsLevel().terrainManager);
             for (int x = minX; x <= maxX; x++) {
                 for (int z = minZ; z <= maxZ; z++) {
-                    range.collect(x, z, topAt, climbableBlocks);
+                    range.collect(x, z, samples, climbableBlocks);
                 }
             }
         }
 
-    }
-
-    /**
-     * 物理线程在一次方块范围扫描或一次虚拟立面搜索内复用所在区段的引用。
-     * 换区段时重新查找，方块快照逐格实时读取，保证同一步内已破坏的方块立即失效。
-     */
-    private static final class ClimbSurface implements ToDoubleFunction<BlockPos> {
-        private final PhysicsChunkManager manager;
-        private PhysicsChunkSection section;
-        private int cx, cy, cz;
-
-        private ClimbSurface(PhysicsChunkManager manager) {
-            this.manager = manager;
-        }
-
-        /**
-         * 读取可参与高度场的地表顶高。
-         *
-         * @param pos 世界坐标，仅本次读取有效
-         * @return 世界顶高，未加载或无有效地表时返回 NaN
-         */
-        @Override
-        public double applyAsDouble(BlockPos pos) {
-            int x = pos.getX() >> 4, y = pos.getY() >> 4, z = pos.getZ() >> 4;
-            if (section == null || x != cx || y != cy || z != cz) {
-                cx = x;
-                cy = y;
-                cz = z;
-                section = manager.getSectionForBlockPos(pos);
-                if (section == null) return Double.NaN;
-            }
-            SectionSnapshot.BlockSnapshot block = section.getBlockSnapshot(pos);
-            if (block == null || !LocalHeightField.isHeightFieldSurface(block.getState())) return Double.NaN;
-            BlockState state = block.getState();
-            double height = state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
-                    ? 1.0 : state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).max(Direction.Axis.Y);
-            return pos.getY() + height;
-        }
     }
 
     /**
@@ -1034,7 +994,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         Vector3f velocity = MMMath.worldPointWorldVel(center, body);
         float stepSeconds = 1f / getPhysicsLevel().getTps();
         return ClimbWall.find(contactBlock, center, velocity, radius, bodyMinY, stepHeight, stepSeconds,
-                maxPenetration, climbableBlocks, new ClimbSurface(getPhysicsLevel().terrainManager), this::climbWallFaceTouchesWheel);
+                maxPenetration, climbableBlocks, new TerrainSamples(getPhysicsLevel()), this::climbWallFaceTouchesWheel);
     }
 
     /**

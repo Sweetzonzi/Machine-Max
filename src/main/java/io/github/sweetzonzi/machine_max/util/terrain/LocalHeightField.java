@@ -1,12 +1,9 @@
 package io.github.sweetzonzi.machine_max.util.terrain;
 
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
-import cn.solarmoon.spark_core.physics.terrain.SectionSnapshot;
 import com.jme3.math.Vector3f;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -53,11 +50,7 @@ public class LocalHeightField {
     }
 
     /**
-     * 构建部件附近的局部高度场
-     * <p>
-     * 分别构建硬质场和软质场，各自独立平滑。
-     * 硬质表面（石材、木材、基岩等）的平滑不受相邻软质地面（泥土、沙子等）影响，
-     * 从而避免铺装路面被地面拉成拱形。
+     * 物理线程独立构建局部高度场，采样范围限于本次调用。
      *
      * @param level   物理世界
      * @param centerX 高度场中心方块X
@@ -65,15 +58,27 @@ public class LocalHeightField {
      * @param baseY   部件底部参考高度
      */
     public void rebuild(PhysicsLevel level, int centerX, int centerZ, float baseY) {
+        rebuild(new TerrainSamples(level), centerX, centerZ, baseY);
+    }
 
+    /**
+     * 物理线程使用零件本次扫描的地形读取器构建局部高度场。
+     * <p>各零件以自身底部为基准搜索地表，在自己的网格内独立平滑硬质和软质表面。</p>
+     *
+     * @param samples 本次扫描中与可爬方块查询共用的读取器
+     * @param centerX 高度场中心方块 X
+     * @param centerZ 高度场中心方块 Z
+     * @param baseY 零件底部参考高度，单位为米
+     */
+    public void rebuild(TerrainSamples samples, int centerX, int centerZ, float baseY) {
         originX = centerX - radius;
         originZ = centerZ - radius;
 
+        int by = (int) Math.floor(baseY);
+        var cursor = new BlockPos.MutableBlockPos();
         for (int x = 0; x < size; x++) {
             for (int z = 0; z < size; z++) {
-                int wx = originX + x;
-                int wz = originZ + z;
-                sampleColumn(level, wx, wz, baseY, x, z);
+                sampleColumn(samples, cursor, by, x, z);
             }
         }
 
@@ -111,7 +116,7 @@ public class LocalHeightField {
      * @param state 待分类的方块状态
      * @return 对应的高度场表面类型；方块不属于任一类型时返回 {@code null}
      */
-    private static SurfaceType surfaceOf(BlockState state) {
+    static SurfaceType surfaceOf(BlockState state) {
         if (state.is(BlockTags.MINEABLE_WITH_PICKAXE)
                 || state.is(BlockTags.MINEABLE_WITH_AXE)
                 || state.is(Blocks.BEDROCK)) {
@@ -122,65 +127,22 @@ public class LocalHeightField {
     }
 
     /**
-     * 采样某一方块柱的最高碰撞高度，并按方块类型分入硬质/软质高度场
-     * <p>
-     * 分类规则：
-     * <ul>
-     *   <li>硬质：镐可挖掘、斧可挖掘或基岩 → 填入硬质场，软质场置 -∞</li>
-     *   <li>软质：锹可挖掘 → 填入软质场，硬质场置 -∞</li>
-     *   <li>其他（树叶、植株等非硬非软方块）：两场均置 -∞，不参与平滑</li>
-     * </ul>
-     * 两张高度场完全互补，确保平滑时各场只与同类型邻居交互。
+     * 物理线程从上向下取搜索窗口内首个有效地表，避免地下空洞影响表面高度。
      *
-     * @param level 物理世界
-     * @param wx    世界X坐标
-     * @param wz    世界Z坐标
-     * @param baseY 部件底部参考高度
-     * @param gx    网格X索引
-     * @param gz    网格Z索引
+     * @param samples 本次扫描的地形读取器
+     * @param cursor 本次重建复用的方块坐标
+     * @param by 零件底部所在方块的 Y 坐标
+     * @param gx 网格 X 索引
+     * @param gz 网格 Z 索引
      */
-    private void sampleColumn(PhysicsLevel level, int wx, int wz, float baseY, int gx, int gz) {
-
-        int by = (int) Math.floor(baseY);
-
-        float highestHeight = Float.NEGATIVE_INFINITY;
-        SurfaceType highestType = SurfaceType.NONE;
-
-        // 【修复】从上往下扫描碰撞体，找到的第一个有效碰撞体即为实际地表，
-        // 避免地下空洞导致下方方块被误判为表面。
+    private void sampleColumn(TerrainSamples samples, BlockPos.MutableBlockPos cursor, int by, int gx, int gz) {
         for (int dy = 4; dy >= -2; dy--) {
-
-            BlockPos pos = new BlockPos(wx, by + dy, wz);
-
-            SectionSnapshot.BlockSnapshot snap =
-                    level.terrainManager.getBlockSnapshotAt(pos);
-
-            // 区块未加载，继续向下查找
-            if (snap == null) continue;
-
-            BlockState state = snap.getState();
-
-            var shape = state.getCollisionShape(
-                    EmptyBlockGetter.INSTANCE,
-                    BlockPos.ZERO
-            );
-
-            // 空气等无碰撞方块，继续向下查找
-            if (shape.isEmpty()) continue;
-
-            float height = (float) shape.max(Direction.Axis.Y);
-            float worldHeight = pos.getY() + height;
-
-            // 判断方块表面类型
-            SurfaceType type = surfaceOf(state);
-            if (type == null) continue; // 树叶等非硬非软方块跳过，不参与高度场
-
-            highestHeight = worldHeight;
-            highestType = type;
-            break; // 已找到实际地表，停止向下搜索
+            var surface = samples.sample(cursor.set(originX + gx, by + dy, originZ + gz));
+            if (surface.type() == SurfaceType.NONE) continue;
+            setColumn(gx, gz, surface.type(), cursor.getY() + (float) surface.height());
+            return;
         }
-
-        setColumn(gx, gz, highestType, highestHeight);
+        setColumn(gx, gz, SurfaceType.NONE, Float.NEGATIVE_INFINITY);
     }
 
     /**
