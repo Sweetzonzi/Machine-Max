@@ -17,7 +17,6 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
-import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TurretDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TurretDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
@@ -344,24 +343,24 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
      * @param dt 预测与差分步长，单位为秒，须大于零
      * @return 本机原生俯仰／偏航目标角及对应前馈角速度
      */
-    RotationSignal computeAimCommand(AimInputSignal input, float dt) {
-        if (input.targetMode) {
+    RotationSignal computeAimCommand(WeaponAim input, float dt) {
+        if (input.tracking()) {
             // 目标分支先解算目标真值点，再叠加操作者累计的角偏移。
             // 前馈只跟随目标方向的变化，偏移本身是稳定角度状态。
-            Vector3f offset = computeAimAngles(input.relativeAim);
-            Vector3f current = computeAimAngles(input.aimPoint);
-            Vector3f next = computeAimAngles(input.aimPoint, dt);
+            Vector3f offset = computeAimAngles(input.relativeAim());
+            Vector3f current = computeAimAngles(input.aimPoint());
+            Vector3f next = computeAimAngles(input.aimPoint(), dt);
             Vector3f angle = current.add(offset);
             return new RotationSignal(angle, (next.x - current.x) / dt,
                     (float) (Math.IEEEremainder(next.y - current.y, 2 * Math.PI) / dt));
         }
-        boolean stabilizePitch = hasPitch && input.mode.pitchStable;
-        boolean stabilizeYaw = hasYaw && input.mode.yawStable;
-        Vector3f angle = computeAimAngles(input.relativeAim);
+        boolean stabilizePitch = hasPitch && input.mode().pitchStable;
+        boolean stabilizeYaw = hasYaw && input.mode().yawStable;
+        Vector3f angle = computeAimAngles(input.relativeAim());
         if (!stabilizePitch && !stabilizeYaw) return new RotationSignal(angle);
 
-        Vector3f current = computeAimAngles(input.aimPoint);
-        Vector3f next = computeAimAngles(input.aimPoint, dt);
+        Vector3f current = computeAimAngles(input.aimPoint());
+        Vector3f next = computeAimAngles(input.aimPoint(), dt);
         if (stabilizePitch) angle.x = current.x;
         if (stabilizeYaw) angle.y = current.y;
         return new RotationSignal(angle, stabilizePitch ? (next.x - current.x) / dt : 0f,

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-20",
+  "bundled_on": "2026-12-21",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
     "revision": "f4dc09a706a19c8b2c89e0633e536b71cf3b4959",
@@ -446,8 +446,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/weapon_controller_static_attr.schema.json",
-        "bytes": 6645,
-        "sha256": "8543f0be7cbf570eebe83de24a70614ec6fc63ce7b814f895c531c27874c5fdf"
+        "bytes": 6959,
+        "sha256": "22958abe3b9fc15dec09d46df7990f6fb06625a09794675a9d50abf353f6cc46"
       },
       {
         "path": "references/schemas/subsystem/static/wheel_driver_static_attr.schema.json",

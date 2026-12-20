@@ -425,7 +425,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         // 一条信号同时给出瞄准点与扳机位：火控读到的归属者就是本 AI 自己，
         // 不存在"瞄着 A 点、扳机却来自另一个来源"的形态。
         AimInputSignal aim = new AimInputSignal(
-                aimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0);
+                aimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0, target);
         for (String channel : aiAttr.getAimOutputs().keySet()) {
             sendSignalToAllTargets(channel, aim);
         }

@@ -5,6 +5,7 @@
   "pass_damage": false,
   "fire_mode": "RIPPLE",
   "ripple_interval": 0.2,
+  "track_locked_target": true,
   "control_inputs": ["crew_gunner_control", "crew_commander_control", "crew_any_control"],
   "aim_tolerance_deg": 8.0
 }

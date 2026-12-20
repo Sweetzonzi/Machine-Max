@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import io.github.sweetzonzi.ballistics_framework.api.trajectory.FiringSolution;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem.LaunchSample;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem.FireControlFrame;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr.FireMode;
@@ -10,7 +11,6 @@ import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControl;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControlConfig;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.TargetMotionTracker;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -18,7 +18,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * 绑定于一套执行器。物理线程发布胜出来源与参考管，主线程每游戏 tick 解算一次。
+ * 绑定于一套执行器。主线程每游戏刻选择输入并解算，物理线程提供参考管和控制权采样。
  * 每次交接都创建独立来源，短暂失权再接管也必须重新取样。
  */
 final class WeaponFireControl {
@@ -31,27 +31,20 @@ final class WeaponFireControl {
     private volatile long logicalTick;
     @Nullable private Source tracked;
     @Nullable private volatile Capture capture;
-    @Nullable private volatile Result result;
     /** 物理线程当前实际下发的解。每台控制器每次结算独有的引用，随发射命令送到炮口。 */
     @Nullable private Result executing;
 
-    private record Source(SeatSubsystem seat, long revision) {
-        /**
-         * 主线程和物理线程核对本次持有控制权的来源。
-         *
-         * @param observer 需要读取或使用结果的座椅
-         * @return 座椅实例、控制组、乘员、视点及锁定身份均匹配时为真
-         */
-        boolean matches(SeatSubsystem observer) {
-            return observer == seat && seat.aimSourceRevision == revision;
+    private record Source(ISignalSender sender, long revision) {
+        boolean matches(ISignalSender current, long generation) {
+            return sender == current && revision == generation;
         }
     }
 
-    private record Capture(Source source, boolean locked, @Nullable LauncherSubsystem launcher,
+    private record Capture(Source source, @Nullable LauncherSubsystem launcher,
                            @Nullable LaunchSample launch, boolean authority, long tick) {}
 
     record Result(Capture input, BallisticProjectileType round, FireControlFrame frame,
-                  @Nullable Vec3 manualAim, @Nullable FireControlFrame impactOnly, long tick) {}
+                  @Nullable WeaponAim command, @Nullable FireControlFrame prediction, long tick) {}
 
     /**
      * 主线程在执行器发现后建立本次绑定的参考管顺序，齐射按名称和装配内稳定地址排序。
@@ -71,8 +64,8 @@ final class WeaponFireControl {
     }
 
     /**
-     * 物理线程在本步没有有效座椅输入时切断来源。
-     * 同一座椅再次接管时也要建立独立的采样序列。
+     * 物理线程在本步没有有效控制输入时切断来源。
+     * 同一来源再次接管时也要建立独立的采样序列。
      */
     void release() {
         capture = null;
@@ -92,22 +85,22 @@ final class WeaponFireControl {
     /**
      * 物理线程在控制器下发本步指令后采样。装填期间也发布来源，允许主线程连续记录锁定运动。
      *
-     * @param seat 胜出信号的发送座椅
-     * @param aim 座椅给出的基础决策，保留未修正的锁定状态
+     * @param sender 主线程选出的发送者
+     * @param revision 原始信号的操作来源代次
      * @param aimed 本步满足开火容差的发射器，按轮射顺序排列
      * @param held 轮射期间持有扳机的发射器，没有时为空
      * @param cursor 轮射下次挑管的起始下标，按候选数循环
      */
-    void capture(SeatSubsystem seat, AimInputSignal aim, List<LauncherSubsystem> aimed,
+    void capture(ISignalSender sender, long revision, List<LauncherSubsystem> aimed,
                  @Nullable LauncherSubsystem held, int cursor) {
         Capture previous = capture;
-        Source source = previous != null && previous.source.matches(seat) && previous.locked == aim.targetMode
-                ? previous.source : new Source(seat, seat.aimSourceRevision);
+        Source source = previous != null && previous.source.matches(sender, revision)
+                ? previous.source : new Source(sender, revision);
         LauncherSubsystem launcher = reference(aimed, held, cursor);
         LaunchSample launch = launcher == null || !launcher.isActive() || launcher.isDestroyed()
                 || launcher.getSubPart().isRemoved ? null : launcher.sampleLaunch();
         boolean authority = launch != null && config.compensates() && hasAuthority(launcher);
-        capture = new Capture(source, aim.targetMode, launcher, launch, authority, logicalTick);
+        capture = new Capture(source, launcher, launch, authority, logicalTick);
     }
 
     /**
@@ -146,63 +139,52 @@ final class WeaponFireControl {
     }
 
     /**
-     * 主线程在业务 tick 收尾采样目标运动并按本发弹种求解。
-     * 失权或待发弹失效时显式清空发布值，锁定运动只在同一来源内连续采样。
+     * 主线程按本刻胜出输入与物理步采样求解，和基础指向一并发布。
+     * 预测始终可使用锁定运动。手瞄修正只使用手动射线的实测点，不借用锁定距离或速度。
+     *
+     * @param sender 本刻控制来源
+     * @param signal 未替换世界点的输入
+     * @param aim 本机选定的基础指向
+     * @param lockPoint 主线程采样的锁定点，单位为格，无有效锁定时为空
+     * @return 同一来源和参考管的结算，交接、过期或无有效弹种时为空
      */
-    void tick() {
+    @Nullable
+    Result tick(ISignalSender sender, AimInputSignal signal, WeaponAim aim, @Nullable Vec3 lockPoint) {
         long now = ++logicalTick;
         Capture input = capture;
-        if (input == null || !fresh(input.tick, now) || !authorized(input.source)) {
+        if (input == null || !fresh(input.tick, now) || !input.source.matches(sender, signal.origin.revision())) {
             tracked = null;
             motion.clear();
-            result = null;
-            return;
+            return null;
         }
         if (tracked != input.source) {
             tracked = input.source;
             motion.clear();
         }
-        SeatSubsystem seat = input.source.seat;
-        TargetIdentity id = seat.confirmedTargetIdentity();
-        Vec3 target = id != null && input.locked ? seat.targetLock().point(1) : null;
-        Vec3 velocity = motion.sample(id, target, now);
+        TargetIdentity id = lockPoint == null ? null : TargetIdentity.of(signal.target);
+        Vec3 velocity = motion.sample(id, lockPoint, now);
         LaunchSample launch = input.launch;
-        // 此刻装填与扣弹已结算，取当前弹种配对物理步的位姿，不能复用本 tick 已射出弹种的解。
+        // 此刻装填与扣弹已结算，取当前弹种配对物理步的位姿。
         var type = input.launcher == null ? null : input.launcher.readyRound();
         if (launch == null || type == null || type.hasGuidance() || type.usesSweep() || !validLauncher(input)) {
-            result = null;
-            return;
+            return null;
         }
         float speed = input.launcher.muzzleSpeed(type, launch.velocityMultiplier());
         var shot = new FireControl.Shot(launch.origin(), launch.direction(), speed, launch.platformVelocity(),
                 type.getBallisticConfig(), type.getThrustProfile(), type.getMaxLifetime());
-        Vec3 manual = null;
-        if (input.authority && id == null && !input.locked && (config.compensateDrop() || config.compensatePlatformMotion())) {
-            manual = seat.manualAimPoint();
-            if (manual != null) target = seat.measureAim(manual, shot.origin(), config.maxRange());
+        Vec3 reference = aim.tracking() ? lockPoint : null;
+        if (input.authority && !aim.tracking() && (config.compensateDrop() || config.compensatePlatformMotion())) {
+            reference = WeaponAim.measureAim(input.launcher, signal, shot.origin(), config.maxRange());
         }
-        FiringSolution solution = input.authority && target != null
-                ? FireControl.solve(config, shot, target, velocity) : null;
-        var frame = new FireControlFrame(input.launcher, shot, target, velocity, solution, target != null ? id : null);
-        // 大幅甩镜会使手动测距解失效，实际炮口的落点预测仍可使用同一份发射状态。
-        var impactOnly = solution != null && !input.locked && config.predictImpact() && controller.getLevel().isClientSide()
-                ? new FireControlFrame(input.launcher, shot, null, null, null, null) : null;
-        result = new Result(input, type, frame, manual, impactOnly, now);
-    }
-
-    /**
-     * 主线程核对操作者与活动武器组。仅供观察联动的频道不能用机炮弹道修正其他武器的指向。
-     *
-     * @param source 最近物理步的胜出来源
-     * @return 有效乘员通过主、副武器频道控制本机时为真，服务端还要通过实际骑乘校验
-     */
-    private boolean authorized(Source source) {
-        SeatSubsystem seat = source.seat;
-        return controller.isActive() && !controller.isDestroyed() && source.matches(seat)
-                && seat.canHoldTargetLock() && seat.getSubPart().part.assembly == controller.getSubPart().part.assembly
-                && (controller.getLevel().isClientSide() || seat.passenger instanceof Player player && seat.isControlledBy(player))
-                && (seat.getActiveMainWeaponControllers().contains(controller)
-                        || seat.getActiveSecondaryWeaponControllers().contains(controller));
+        FiringSolution solution = input.authority && reference != null
+                ? FireControl.solve(config, shot, reference, aim.tracking() ? velocity : null) : null;
+        var frame = new FireControlFrame(input.launcher, shot, reference, velocity, solution, id, lockPoint);
+        WeaponAim command = solution == null ? null
+                : aim.corrected(shot.origin(), reference, solution.direction(), signal.origin.mount());
+        // 手瞄视线大幅转动后，旧测距解失效；实际炮口的落点和独立锁定预测仍可显示。
+        var prediction = command != null && !aim.tracking() && config.predicts() && controller.getLevel().isClientSide()
+                ? new FireControlFrame(input.launcher, shot, null, velocity, null, id, lockPoint) : null;
+        return new Result(input, type, frame, command, prediction, now);
     }
 
     /**
@@ -229,59 +211,58 @@ final class WeaponFireControl {
     }
 
     /**
-     * 主线程和物理线程配对同一来源、同一发射器和弹种的快照。
+     * 两线程复核发布结果的来源、炮管、弹种和采样时效。
      *
-     * @param seat 当前观察或执行的座椅
-     * @return 可消费的本轮结果，交接、过期、换管、换弹、炮管衰减或失权时为空
+     * @param value 主线程本次发布的火控结果，可能为空
+     * @return 参考管与弹种仍可用于本次预测或修正时为真
      */
-    @Nullable
-    private Result current(SeatSubsystem seat) {
-        Result value = result;
+    private boolean current(@Nullable Result value) {
         Capture live = capture;
-        if (value == null || live == null || value.input.source != live.source || !live.source.matches(seat)
-                || !fresh(value.tick, logicalTick) || value.input.launcher != live.launcher
-                || !validLauncher(live) || value.round != live.launcher.readyRound()
-                || value.input.launch.velocityMultiplier() != live.launch.velocityMultiplier()
-                || value.frame.solution() != null && !live.authority) return null;
-        return value;
+        return value != null && live != null && value.input.source == live.source
+                && fresh(value.tick, logicalTick) && value.input.launcher == live.launcher
+                && validLauncher(live) && value.round == live.launcher.readyRound()
+                && value.input.launch.velocityMultiplier() == live.launch.velocityMultiplier()
+                && (value.command == null || live.authority);
     }
 
     /**
-     * 主线程或渲染线程只读当前发布值，查询不会重新测距或求解。
+     * 两线程校验手动测距解。目标跟踪无需从观察视线取距离。
      *
-     * @param seat 读取预测的观察座椅
-     * @return 该操作者的当前快照，无有效样本时为空
+     * @param value 本刻火控结算
+     * @param aim 生成解时的基础指向
+     * @param manual 本来源最新的手动瞄准点，单位为格
+     * @return 当前可继续使用本刻解算距离时为真
+     */
+    private static boolean matchesAim(Result value, WeaponAim aim, Vec3 manual) {
+        return aim.tracking() || value.command == null
+                || WeaponAim.sameDirection(value.frame.shot().origin(), aim.aimPoint(), manual);
+    }
+
+    /**
+     * 主线程或渲染线程只读已发布的预测输入。
+     *
+     * @param value 当前控制来源的结算
+     * @param aim 本刻基础指向
+     * @param manual 最新手瞄点，单位为格
+     * @return 有效预测输入，无有效采样时为空
      */
     @Nullable
-    FireControlFrame frame(SeatSubsystem seat) {
-        Result value = current(seat);
-        if (value == null || !controller.isActive() || controller.isDestroyed() || !seat.canHoldTargetLock()) return null;
-        if (value.frame.solution() != null && !value.input.locked) {
-            Vec3 manual = seat.manualAimPoint();
-            if (manual == null || !WeaponAim.sameDirection(value.frame.shot().origin(), value.manualAim, manual)) {
-                return value.impactOnly;
-            }
-        }
-        return value.frame;
+    FireControlFrame frame(@Nullable Result value, WeaponAim aim, Vec3 manual) {
+        if (!current(value)) return null;
+        return matchesAim(value, aim, manual) ? value.frame : value.prediction;
     }
 
     /**
-     * 物理线程只消费当前来源的解。手动微调折入同一世界点，炮塔、炮口与瞄准门共享该点。
+     * 物理线程只在控制权和参考管仍有效时应用主线程给出的修正。
      *
-     * @param seat 当前胜出的座椅
-     * @param aim 操作者未修正的瞄准和扳机输入
-     * @return 本步完整执行指令，无解、视线突变或失去控制权时返回基础决策
+     * @param value 当前控制来源的结算
+     * @param aim 本刻基础指向
+     * @param manual 最新手瞄点，单位为格，仅用于作废过期测距解
+     * @return 本步执行指令，无解或失权时使用基础指向
      */
-    AimInputSignal command(SeatSubsystem seat, AimInputSignal aim) {
-        executing = null;
-        Result value = current(seat);
-        if (value == null || value.frame.solution() == null || value.input.locked != aim.targetMode
-                || !aim.targetMode && !WeaponAim.sameDirection(value.frame.shot().origin(), value.manualAim, aim.aimPoint)
-                || !hasAuthority(value.frame.launcher())) return aim;
-        var frame = value.frame;
-        executing = value;
-        var mount = aim.targetMode && (aim.relativeAim.x != 0 || aim.relativeAim.y != 0)
-                ? seat.getSubPart().getLocatorWorldTransform(seat.attr.locator) : null;
-        return WeaponAim.corrected(aim, frame.shot().origin(), frame.target(), frame.solution().direction(), mount);
+    WeaponAim command(@Nullable Result value, WeaponAim aim, Vec3 manual) {
+        executing = current(value) && value.command != null && matchesAim(value, aim, manual)
+                && hasAuthority(value.frame.launcher()) ? value : null;
+        return executing == null ? aim : executing.command;
     }
 }

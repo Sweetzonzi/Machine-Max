@@ -6,7 +6,6 @@ import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.bullet.joints.motors.RotationMotor;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
-import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.util.QueuedCsvWriter;
 import jme3utilities.math.MyMath;
 import jme3utilities.math.MyQuaternion;
@@ -41,14 +40,14 @@ final class AimTelemetry {
     }
 
     /** 物理线程在控制分发前保存本步输入。 */
-    void beginStep(int step, int tps, @Nullable AimInputSignal input, @Nullable Vec3 target) {
+    void beginStep(int step, int tps, @Nullable WeaponAim input, @Nullable Vec3 target) {
         this.step = step;
         this.target = target;
         this.stepColumns = QueuedCsvWriter.row(step, 1.0 / tps, csv.elapsedMillis(),
-                input != null ? input.mode : target != null ? "WORLD" : "NONE",
+                input != null ? input.mode() : target != null ? "WORLD" : "NONE",
                 target == null ? null : target.x, target == null ? null : target.y, target == null ? null : target.z,
-                input == null ? null : Math.toDegrees(input.relativeAim.x),
-                input == null ? null : Math.toDegrees(input.relativeAim.y));
+                input == null ? null : Math.toDegrees(input.relativeAim().x),
+                input == null ? null : Math.toDegrees(input.relativeAim().y));
         demands.clear();
     }
 

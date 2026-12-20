@@ -91,7 +91,7 @@ public class SightHud implements LayeredDraw.Layer {
         }
         float[] offset = ScreenProjectionUtil.worldToScreenOffset(target, mc.gameRenderer.getMainCamera(),
                 CameraController.getCurrentFov(), screenW, screenH);
-        // 锁定目标时固定炮镜按目标位置统一解算两轴，不叠加未锁定状态的相对轴累计值。
+        // 只有跟踪目标的固定炮镜统一解算两轴。手瞄时保留无稳轴的累计值。
         if (!CameraController.isTargetModeActive() && camera instanceof SightSubsystem sight
                 && (!sight.sightAttr.staticAttribute.horizontalStabilized || !sight.sightAttr.staticAttribute.verticalStabilized)) {
             var settings = sight.sightAttr.staticAttribute;
@@ -133,7 +133,7 @@ public class SightHud implements LayeredDraw.Layer {
                 Vec3 from = SparkMathKt.toVec3(mount.getTranslation());
                 Vector3f forward = SparkMathKt.toQuaternionf(mount.getRotation()).transform(new Vector3f(0, 0, -1));
                 TubeSight tube = tubes.get(launcher);
-                double distance = target != null ? from.distanceTo(target)
+                double distance = target != null && controller.attr.staticAttribute.isTrackLockedTarget() ? from.distanceTo(target)
                         : tube != null ? tube.distance : AimMath.AIM_DISTANCE_METERS;
                 Vec3 point = from.add(forward.x * distance, forward.y * distance, forward.z * distance);
                 float[] offset = ScreenProjectionUtil.worldToScreenOffset(point, renderCamera,
@@ -166,7 +166,8 @@ public class SightHud implements LayeredDraw.Layer {
             for (var launcher : controller.getLaunchers().keySet()) {
                 if (measured.containsKey(launcher) || !launcher.isActive() || launcher.isDestroyed()
                         || launcher.getSubPart().isRemoved) continue;
-                RayHit hit = locked ? null : launcher.findAimHit(AimMath.AIM_DISTANCE_METERS);
+                RayHit hit = locked && controller.attr.staticAttribute.isTrackLockedTarget()
+                        ? null : launcher.findAimHit(AimMath.AIM_DISTANCE_METERS);
                 double distance = hit == null ? AimMath.AIM_DISTANCE_METERS : hit.fraction() * AimMath.AIM_DISTANCE_METERS;
                 measured.put(launcher, new TubeSight(distance, command != null && launcher.isAimedAt(command, tolerance)));
             }

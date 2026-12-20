@@ -6,6 +6,7 @@
   "fire_mode": "SALVO",
   "control_inputs": ["crew_gunner_control", "crew_commander_control"],
   "aim_tolerance_deg": 60.0,
+  "track_locked_target": true,
   "fire_control": {
     "predict_impact": true,
     "predict_lead": true,

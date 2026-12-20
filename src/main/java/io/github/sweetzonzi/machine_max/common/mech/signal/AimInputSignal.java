@@ -1,34 +1,40 @@
 package io.github.sweetzonzi.machine_max.common.mech.signal;
 
+import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
+import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * 一次完整的武器控制决策：指向哪里、是否开火、越级量多少。<br>
- * 发送者身份由频道槽位的键承载，不在信号里；接收者读到的槽位因此同时给出归属与内容。
- * <p>
- * 世界点使用双精度；普通瞄准时 {@code relativeAim} 是无稳轴的绝对相对角，
- * 目标锁定时它表示叠加到目标方向的角偏移，单位为弧度，x=俯仰、y=偏航。
- * {@code mode} 指定普通瞄准时哪些轴用世界点求解、哪些轴用相对角。
- * <p>
- * {@code firing} 只表达"该来源此刻要求开火"，实际发火还要过武器控制器的瞄准容差门——
- * 发射器当前指向与目标点的偏差（{@code aim_tolerance_deg}）。
+ * 主线程传递操作者的原始瞄准、可选目标、扳机和优先级。频道槽位的键标识发送者。
+ * {@link #value} 始终是手动世界点。各控制器在主线程独立采样目标并选择指向。
  */
 public final class AimInputSignal extends Signal<Vec3> {
-    /** 世界目标点，同时作为 Signal 的值供世界点接收者读取。 */
     public final Vec3 aimPoint;
-    /**
-     * 普通瞄准时为无稳轴保持的绝对相对角；目标模式下为叠加到锁定目标方向的角偏移。
-     * 弧度，x=俯仰、y=偏航；重复读取不能累计成增量。
-     */
+    /** 俯仰、偏航，单位为弧度。手瞄时用于无稳轴，跟踪时表示相对目标的微调。 */
     public final Vec2 relativeAim;
-    /** 普通瞄准时指定哪些轴使用世界点求解、哪些轴使用 relativeAim；目标模式下由目标分支统一解算两轴。 */
     public final AimTargetState.Mode mode;
-    /** 座位是否已用服务端认可的锁定目标替换瞄准点；为 true 时 relativeAim 是相对目标的角偏移。 */
-    public final boolean targetMode;
-    /** 该来源此刻是否要求开火。 */
+    /** 本端确认的目标，仅主线程可访问。 */
+    @Nullable public final Target target;
     public final boolean firing;
+    public final Origin origin;
+
+    /**
+     * 发送端提供的本次操作条件。无需反查发送者的乘员、观察设备或控制组。
+     *
+     * @param revision 换人、换视点、换组和换锁时更新的来源代次
+     * @param observer 射手，用于攻击归属和测距时排除自身，无人操作时可空
+     * @param mount 目标微调的局部参考系，无挂点时为空
+     * @param fireControl 当前来源是否允许使用弹道火控，只瞄频道为假
+     * @param manualAxes 固定炮镜正用相对角手动驱动无稳轴，共用该信号的跟踪机构取零微调
+     */
+    public record Origin(long revision, @Nullable Entity observer, @Nullable AimPose mount,
+                         boolean fireControl, boolean manualAxes) {
+        private static final Origin DEFAULT = new Origin(0, null, null, true, false);
+    }
 
     /** 只瞄不开火的一次决策。 */
     public AimInputSignal(Vec3 point, Vec2 relativeAim, AimTargetState.Mode mode) {
@@ -41,38 +47,65 @@ public final class AimInputSignal extends Signal<Vec3> {
     }
 
     public AimInputSignal(Vec3 point, Vec2 relativeAim, AimTargetState.Mode mode, boolean firing, int priority) {
-        this(point, relativeAim, mode, firing, priority, false);
+        this(point, relativeAim, mode, firing, priority, null);
     }
 
     /**
-     * 显式标记目标瞄准分支；目标点仍是当前 tick 末的有限世界坐标。
+     * 主线程创建不依赖座椅的控制输入。
      *
-     * @param point 世界目标点，单位为米
-     * @param relativeAim 普通瞄准时为无稳轴绝对相对角，目标模式下为相对目标的角偏移，弧度，x=俯仰、y=偏航
-     * @param mode 普通瞄准的轴稳定模式；目标模式下不参与分轴
-     * @param firing 该来源此刻是否要求开火
-     * @param priority 越级量，数值越大优先级越高
-     * @param targetMode 是否使用锁定目标叠加角偏移的目标瞄准分支
+     * @param point 原始世界点，单位为格
+     * @param relativeAim 手动相对角或跟踪微调，单位为弧度
+     * @param mode 手动瞄准的稳定方式
+     * @param firing 是否请求开火
+     * @param priority 频道越级量
+     * @param target 可选锁定目标
      */
     public AimInputSignal(Vec3 point, Vec2 relativeAim, AimTargetState.Mode mode,
-                          boolean firing, int priority, boolean targetMode) {
+                          boolean firing, int priority, @Nullable Target target) {
+        this(point, relativeAim, mode, firing, priority, target, Origin.DEFAULT);
+    }
+
+    /**
+     * 主线程发布带来源信息的控制输入。
+     *
+     * @param point 手动世界点，单位为格
+     * @param relativeAim 俯仰、偏航，单位为弧度
+     * @param mode 手动瞄准的稳定方式
+     * @param firing 是否请求开火
+     * @param priority 频道越级量
+     * @param target 本端锁定目标，无锁时为空
+     * @param origin 用于归属、测距和微调的来源快照
+     */
+    public AimInputSignal(Vec3 point, Vec2 relativeAim, AimTargetState.Mode mode,
+                          boolean firing, int priority, @Nullable Target target, Origin origin) {
         super(point, priority);
         this.aimPoint = point;
         this.relativeAim = relativeAim;
         this.mode = mode;
         this.firing = firing;
-        this.targetMode = targetMode;
+        this.target = target;
+        this.origin = origin;
+    }
+
+    /**
+     * 主线程为观察联动频道保留瞄准输入，同时禁止扳机与本机弹种的弹道补偿。
+     *
+     * @return 保留本次目标和来源的只瞄输入
+     */
+    public AimInputSignal viewOnly() {
+        return new AimInputSignal(aimPoint, relativeAim, mode, false, priority, target,
+                new Origin(origin.revision, origin.observer, origin.mount, false, origin.manualAxes));
     }
 
     @Override
     public AimInputSignal withPriority(int priority) {
         return priority == this.priority ? this
-                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, targetMode);
+                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, target, origin);
     }
 
     /** 复制一份只换扳机位的信号；扳机位相同时返回自身。 */
     public AimInputSignal withFiring(boolean firing) {
         return firing == this.firing ? this
-                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, targetMode);
+                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, target, origin);
     }
 }

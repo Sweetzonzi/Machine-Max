@@ -101,7 +101,7 @@ ISignalBus（local = AbstractPart，global = SubsystemController）
 
 三段与四段的区别是"目标定不定"：三段同名即命中（装配体内谁声明谁收），四段点名一台已知设备。加装件（`m153_crows`、PKT 机枪塔）只声明岗位频道，装到哪台车由宿主的座位预设决定；自带主武器留岗位频道，同一岗位的第二台及以后设备用设备频道。完整规则、字表与替换清单见 `docs/plan/已实现/信号系统-操作权与越级优先级设计.md`，复合信号本身的契约见 `docs/plan/已实现/武器系统-瞄准开火合成控制信号.md`。
 
-**扳机位在信号里，不另开频道**：一条 `AimInputSignal` 同时给出瞄准点与扳机位，所以"谁瞄准"与"谁开火"由同一个槽位决定。座位按表决定扳机位——`view_targets` 投递 `firing=false`（CITV 这类只瞄设备据此永不发火）、`main_weapon_targets` 取主扳机、`secondary_weapon_targets` 取副扳机；每 tick 投递一次，另在扳机状态变化时补发。
+**扳机位在信号里，不另开频道**：一条 `AimInputSignal` 同时给出手动瞄准点、可空目标和扳机位，所以"谁瞄准"与"谁开火"由同一个槽位决定。座位按表决定扳机位——`view_targets` 投递 `firing=false`（CITV 这类只瞄设备据此永不发火）、`main_weapon_targets` 取主扳机、`secondary_weapon_targets` 取副扳机；每 tick 投递一次，另在扳机状态变化时补发。
 
 **读取按三键排序**（`WeaponControllerSubsystem#selectInputSlot`）：越级量降序 → 档位降序（列表靠前者高，档位 = 列表长度 − 下标）→ 发送者稳定身份升序（`ISignalSender#compareSenders`）。越级量由 `Signal#priority` 携带，座位在出口处按频道取 `ControlGroupSet#priorityOf(channel)` 复制一份；非 `Signal` 的裸值（按键绑定、GUI 动作）按 0。全部越级量为 0 时退化为"按列表顺序取第一个有效信号"。扳机位取**归属者**在该控制器全部被接受频道上的或：一台武器站同一时刻只有一个操作者，他的主武器与副武器两条线都接到这台站时任一条要求开火都算他的请求；归属者本身只由三键排序决定，扫扳机不会把操作权让给下一位。只有武器控制器接入这套排序，驾驶、引擎、变速箱等读取点仍按列表顺序取第一个。
 

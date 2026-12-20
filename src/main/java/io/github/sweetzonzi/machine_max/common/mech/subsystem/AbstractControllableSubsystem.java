@@ -25,7 +25,6 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec2;
-import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -659,7 +658,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
      * 投递时机是每 tick 一次，另在扳机状态变化时补发——瞄准点每 tick 都要刷新，扳机只在边沿变化，
      * 两者因此合在同一条信号里而不是各走一条频道。
      *
-     * @param input      本次瞄准：世界点、相对角或目标角偏移、模式、目标模式标记与扳机位（相机侧填 {@code false}）
+     * @param input      本次瞄准：原始世界点、相对角、稳定模式、可选目标与扳机位（相机侧填 {@code false}）
      * @param sourcePart 视点所属子零件 ID，-1 表示座椅虚拟视点
      * @param sourceName 视点名，用于"这台设备还成立吗"的校验
      * @return 本座位此刻可工作并已投递为 true；失活或已摧毁时为 false，此时什么都不发
@@ -678,16 +677,6 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程测距只读操作者的输入点，防止已补偿的炮口方向反馈到测距射线。
-     *
-     * @return 手动瞄准世界坐标，单位为格，视点已清空或尚未收到输入时为空
-     */
-    @Nullable
-    Vec3 manualAimPoint() {
-        return lastAimInput == null ? null : lastAimInput.aimPoint;
-    }
-
-    /**
      * 按三张表各发一轮复合信号。<br>
      * 扳机位由表决定：只瞄表恒为 {@code false}（CITV 一类只瞄设备据此永不发火），主武器表取主扳机，
      * 副武器表取副扳机。越级量逐频道取。同一条频道被多张表声明时按视点、主武器、副武器的顺序
@@ -700,14 +689,14 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         if (aim == null) return;
         AimInputSignal resolvedAim = resolveAimInput(aim);
         sendPerTarget(controlGroupSet.getMergedViewTargets(),
-                channel -> resolvedAim.withFiring(false).withPriority(controlGroupSet.priorityOf(channel)));
+                channel -> resolvedAim.viewOnly().withPriority(controlGroupSet.priorityOf(channel)));
         sendPerTarget(controlGroupSet.getMergedMainWeaponTargets(),
                 channel -> resolvedAim.withFiring(mainTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
         sendPerTarget(controlGroupSet.getMergedSecondaryWeaponTargets(),
                 channel -> resolvedAim.withFiring(secondaryTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
     }
 
-    /** 子类可在不改写原始瞄准输入的情况下，为控制组输出叠加服务端权威目标。 */
+    /** 子类在主线程补充本端确认的目标和操作者信息，保留手动世界点。 */
     protected AimInputSignal resolveAimInput(AimInputSignal input) {
         return input;
     }
@@ -716,13 +705,13 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
      * 主线程用最近的瞄准输入和扳机状态刷新输出。没有有效输入时不创建控制信号。
      * 锁定模式的手动角偏移只属于本次锁定，目标身份切换后从零起算。
      *
-     * @param resetOffset 锁定身份变化时为真，仅刷新目标位置时为假
+     * @param resetOffset 锁定身份变化时为真，保留手动机构角或刷新来源时为假
      */
     protected final void republishControlSignals(boolean resetOffset) {
         if (resetOffset && lastAimInput != null) {
             AimInputSignal aim = lastAimInput;
             lastAimInput = new AimInputSignal(aim.aimPoint, Vec2.ZERO, aim.mode,
-                    aim.firing, aim.priority, aim.targetMode);
+                    aim.firing, aim.priority, aim.target, aim.origin);
         }
         publishControlSignals();
     }

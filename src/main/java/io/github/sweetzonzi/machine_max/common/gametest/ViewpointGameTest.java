@@ -10,7 +10,10 @@ import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
@@ -22,20 +25,28 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SightSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
+import io.github.sweetzonzi.machine_max.common.visual.HudLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import jme3utilities.math.MyMath;
 import jme3utilities.math.MyQuaternion;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -130,6 +141,183 @@ public final class ViewpointGameTest {
         helper.succeed();
     }
 
+    /**
+     * 服务端主线程让两台独立控制器接收同一条非座椅输入，物理线程检查各自采用的指向。
+     *
+     * @param helper 当前测试世界和断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmViewpoints", timeoutTicks = 100)
+    public static void controllersChooseTrackingIndependently(GameTestHelper helper) {
+        var type = PartDefinitions.regular(false).get(ResourceLocation.parse("k17:k17_turret"));
+        RegularPart part = PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
+        var host = part.subParts.get("sub_part.machine_max.main");
+        var automatic = trackingProbe(host, "automatic", """
+                {"track_locked_target":true}
+                """);
+        var manual = trackingProbe(host, "manual", """
+                {"fire_control":{"predict_lead":true}}
+                """);
+        var entity = EntityType.COW.create(helper.getLevel());
+        if (entity == null) throw new AssertionError("目标创建失败");
+        entity.setPos(23, 12, 34);
+        var lock = EntityTarget.of(entity);
+        Vec3 point = new Vec3(10, 5, -90);
+        var signal = new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD, false, 0, lock)
+                .withFiring(true).withPriority(3);
+        helper.assertTrue(signal.target == lock && signal.value == point && signal.viewOnly().target == lock
+                && !signal.viewOnly().firing && !signal.viewOnly().origin.fireControl(), "复制输入必须保持锁定与只瞄限制");
+        for (var wc : List.of(automatic, manual)) {
+            wc.getSignalChannel("crew_gunner_control").put(automatic, signal);
+            wc.onPostTick();
+        }
+        Vec3 sampled = lock.point(1);
+        var server = helper.getLevel().getServer();
+        var result = physics(automatic, () -> {
+            automatic.onPrePhysicsTick();
+            manual.onPrePhysicsTick();
+            helper.assertTrue(sampled.equals(automatic.getTargetPosition()) && point.equals(manual.getTargetPosition()),
+                    "显式开启跟踪的型号采用锁定点，仅开启预测的型号默认保留手动点");
+            helper.assertTrue(automatic.isFiring() && manual.isFiring(), "两台控制器保留同一扳机请求");
+        }).thenComposeAsync(done -> {
+            entity.setPos(35, 12, 26);
+            Vec3 moved = lock.point(1);
+            automatic.onPostTick();
+            manual.onPostTick();
+            // 主线程已完成本刻发布。新的松开边沿必须及时终止连射，另一台控制器不受影响。
+            manual.getSignalChannel("crew_gunner_control").put(automatic, signal.withFiring(false));
+            return physics(automatic, () -> {
+                automatic.onPrePhysicsTick();
+                manual.onPrePhysicsTick();
+                helper.assertTrue(!manual.isFiring() && automatic.isFiring(), "松开扳机后不得沿用已发布的开火请求");
+                helper.assertTrue(!sampled.equals(moved) && moved.equals(automatic.getTargetPosition())
+                        && point.equals(manual.getTargetPosition()), "同一信号仅让开启跟踪的机构随目标移动");
+            });
+        }, server).thenComposeAsync(done -> {
+            entity.discard();
+            automatic.onPostTick();
+            manual.getSignalChannel("crew_gunner_control").put(automatic, EmptySignal.INSTANCE);
+            manual.onPostTick();
+            return physics(automatic, () -> {
+                automatic.onPrePhysicsTick();
+                manual.onPrePhysicsTick();
+                helper.assertTrue(point.equals(automatic.getTargetPosition()), "目标失效立即恢复原始手瞄点");
+                helper.assertTrue(manual.getTargetPosition() == null && !manual.isFiring(), "撤回输入必须释放瞄准和扳机");
+            });
+        }, server);
+        helper.succeedWhen(() -> {
+            helper.assertTrue(result.isDone(), "等待两台控制器的物理步");
+            try {
+                result.join();
+            } finally {
+                part.discardUnattached();
+            }
+        });
+    }
+
+    /**
+     * 主线程从独立的临时型号构建无弹道执行器的控制器，构造结束即解除注册。
+     *
+     * @param host 所属子零件
+     * @param name 探针名称
+     * @param json 型号 JSON
+     * @return 按型号配置解释目标的控制器
+     */
+    private static WeaponControllerSubsystem trackingProbe(ISubsystemHost host, String name, String json) {
+        return trackingProbe(host, name, json, Map.of());
+    }
+
+    /**
+     * 主线程建立指定输出接线的临时型号，供实际参考管的测距测试使用。
+     *
+     * @param host 所属子零件
+     * @param name 探针名称
+     * @param json 型号 JSON
+     * @param outputs 真实执行器的控制接线
+     * @return 按型号和接线构造的控制器
+     */
+    private static WeaponControllerSubsystem trackingProbe(ISubsystemHost host, String name, String json,
+                                                          Map<String, List<String>> outputs) {
+        var id = ResourceLocation.parse("machine_max:test_tracking_" + name);
+        var model = WeaponControllerSubsystemStaticAttr.CODEC.codec().parse(JsonOps.INSTANCE,
+                JsonParser.parseString(json)).getOrThrow();
+        MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.put(id, model);
+        try {
+            var attr = new WeaponControllerSubsystemAttr(id, outputs, Map.of(), HudLayout.EMPTY, HudLayout.EMPTY, HudLayout.EMPTY);
+            return new WeaponControllerSubsystem(host, name, attr);
+        } finally {
+            MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.remove(id, model);
+        }
+    }
+
+    /**
+     * 主线程验证手瞄测距从参考管的发射点起算，持锁时预测和测距使用各自的点。
+     * 物理线程只提供发射器位姿和实际控制权，输入来自非座椅发送者。
+     *
+     * @param helper 测试世界和断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmViewpoints", timeoutTicks = 120)
+    public static void manualRangeUsesReferenceMuzzleWhileLocked(GameTestHelper helper) {
+        var type = PartDefinitions.regular(false).get(ResourceLocation.parse("k17:k17_turret"));
+        RegularPart part = PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
+        var main = part.subParts.get("sub_part.machine_max.main");
+        var gun = part.subParts.get("sub_part.k17.gun");
+        var tube = (LauncherSubsystem) gun.findOwnSubsystem("subsystem.machine_max.main_launcher");
+        var rack = (RegenAmmoRackSubsystem) main.findOwnSubsystem("subsystem.machine_max.main_rack");
+        var level = helper.getLevel();
+        // 在模板石砖地基上方布置射线。先按物理挂点的单精度确定起点，再让射线从石块面中心穿过。
+        var start = helper.absolutePos(new BlockPos(2, 8, 4));
+        Vec3 muzzle = new Vec3((float) start.getX(), start.getY() + .5, (float) start.getZ());
+        Vec3 hit = muzzle.add(.5, 0, -2);
+        var wall = BlockPos.containing(hit.add(0, 0, -.5));
+        helper.assertTrue(level.getBlockState(BlockPos.containing(muzzle)).isAir(), "测距夹具的发射点必须位于空气中");
+        var launcher = new LauncherSubsystem(gun, "range_launcher", tube.attr) {
+            @Override
+            public Transform getMuzzleWorldTransform() {
+                return new Transform(new Vector3f((float) muzzle.x, (float) muzzle.y, (float) muzzle.z), new Quaternion());
+            }
+        };
+        var data = launcher.saveData(new CompoundTag());
+        var spec = rack.getDeliverySpec();
+        data.put("loaded_belt", spec.freshCopy(spec.length()).save());
+        launcher.loadData(data);
+        launcher.onTick();
+        helper.assertTrue(launcher.isFireReady(), "测距前应已有可用于火控的待发弹");
+        String channel = launcher.attr.staticAttribute.getControlInputs().getFirst();
+        var controller = trackingProbe(gun, "manual_range", """
+                {"track_locked_target":false,"fire_control":{"compensate_drop":true,"predict_lead":true,"max_range":16}}
+                """, Map.of(channel, List.of(launcher.getName())));
+        controller.getTargets().put(channel, Map.of(launcher.getName(), launcher));
+        controller.onAttach();
+        helper.assertTrue(controller.getLaunchers().containsKey(launcher), "参考管必须通过控制频道发现");
+        var entity = EntityType.COW.create(level);
+        if (entity == null) throw new AssertionError("目标创建失败");
+        entity.setPos(muzzle.add(5, 0, 0));
+        var target = EntityTarget.of(entity);
+        var input = new AimInputSignal(muzzle.add(hit.subtract(muzzle).scale(50)), Vec2.ZERO,
+                AimTargetState.Mode.WORLD, false, 0, target);
+        controller.getSignalChannel("crew_gunner_control").put(controller, input);
+        controller.onPostTick();
+        var previous = level.getBlockState(wall);
+        level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+        var result = physics(controller, controller::onPrePhysicsTick).thenApplyAsync(ignored -> {
+            controller.onPostTick();
+            return controller.fireControlFrame(controller);
+        }, level.getServer());
+        helper.succeedWhen(() -> {
+            helper.assertTrue(result.isDone(), "等待参考管状态");
+            try {
+                var frame = result.join();
+                helper.assertTrue(frame != null && muzzle.equals(frame.shot().origin()), "火控应采用实际发射点");
+                helper.assertTrue(frame.target() != null && frame.target().distanceTo(hit) < 1e-5,
+                        "手瞄测距应命中炮口前的近障碍 " + hit + "，实测 " + frame.target() + "，炮口 " + muzzle);
+                helper.assertTrue(target.point(1).equals(frame.lockPoint()), "测距不能覆盖独立的锁定预测点");
+            } finally {
+                level.setBlockAndUpdate(wall, previous);
+                part.discardUnattached();
+            }
+        });
+    }
+
     @GameTest(template = "part_foundation", batch = "mmViewpoints", timeoutTicks = 200)
     public static void oneControllerDrivesEveryHandshakeAxis(GameTestHelper helper) {
         var type = PartDefinitions.regular(false).get(ResourceLocation.parse("k17:k17_turret"));
@@ -173,6 +361,7 @@ public final class ViewpointGameTest {
         // 主炮只认岗位频道，这里用默认操作者的那条驱动第一段。
         controller.getSignalChannel("crew_gunner_control").put(controller,
                 new AimInputSignal(point, relative, AimTargetState.Mode.RELATIVE));
+        controller.onPostTick();
         CompletableFuture<Void> result = physics(controller, () -> {
             for (var driver : drivers) {
                 if (driver.connector.joint != null) {
@@ -206,20 +395,37 @@ public final class ViewpointGameTest {
                 }
             }
         }).thenComposeAsync(ignored -> {
-            // 目标模式将累计角偏移叠加在每个炮塔的目标世界方向上。
+            // 目标采样只在主线程完成，非座椅来源也能携带目标和微调。
+            var entity = EntityType.COW.create(helper.getLevel());
+            if (entity == null) throw new AssertionError("目标创建失败");
+            entity.setPos(point);
+            var target = EntityTarget.of(entity);
+            Vec3 sampled = target.point(1);
             controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
-                    new AimInputSignal(point, relative, AimTargetState.Mode.WORLD, false, 1, true));
+                    new AimInputSignal(Vec3.ZERO, relative, AimTargetState.Mode.WORLD, false, 1, target));
+            controller.onPostTick();
+            entity.setPos(point.add(30, 0, 0));
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
+                helper.assertTrue(sampled.equals(controller.getTargetPosition()), "物理步不得重新读取移动后的目标");
                 for (var driver : drivers) {
-                    Vector3f expected = driver.computeAimAngles(point).add(driver.computeAimAngles(relative));
+                    Vector3f expected = driver.computeAimAngles(sampled).add(driver.computeAimAngles(relative));
                     verifyServo(helper, driver, expected);
                 }
-            });
+            }).thenComposeAsync(done -> {
+                Vec3 moved = target.point(1);
+                controller.onPostTick();
+                return physics(controller, () -> {
+                    subsystems.prePhysicsTick();
+                    helper.assertTrue(!moved.equals(sampled) && moved.equals(controller.getTargetPosition()),
+                            "没有新输入时，下一主线程刻必须重新采样同一目标");
+                });
+            }, server);
         }, server).thenComposeAsync(ignored -> {
             // 接管来源排在同一列表的第二档，压过第一档只能靠越级量。
             controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
                     new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD, 1));
+            controller.onPostTick();
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
                 for (var driver : drivers) {
@@ -229,13 +435,16 @@ public final class ViewpointGameTest {
         }, server).thenComposeAsync(ignored -> {
             controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
                     new AimInputSignal(point, relative, AimTargetState.Mode.PITCH_STABLE, 1));
+            controller.onPostTick();
             return physics(controller, () -> verifyMixedAxes(helper, subsystems, drivers, point, relative, false));
         }, server).thenComposeAsync(ignored -> {
             controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
                     new AimInputSignal(point, relative, AimTargetState.Mode.YAW_STABLE, 1));
+            controller.onPostTick();
             return physics(controller, () -> verifyMixedAxes(helper, subsystems, drivers, point, relative, true));
         }, server).thenComposeAsync(ignored -> {
             controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(), EmptySignal.INSTANCE);
+            controller.onPostTick();
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
                 for (var driver : drivers) {
@@ -245,6 +454,7 @@ public final class ViewpointGameTest {
             });
         }, server).thenComposeAsync(ignored -> {
             controller.getSignalChannel("crew_gunner_control").put(controller, EmptySignal.INSTANCE);
+            controller.onPostTick();
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
                 for (var driver : drivers) {

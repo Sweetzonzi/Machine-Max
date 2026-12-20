@@ -4,6 +4,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
+import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import jme3utilities.math.MyQuaternion;
@@ -15,6 +16,26 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 只用世界坐标和瞄准输入验证物理线程的执行指向与主线程的测距边界。 */
 class WeaponAimTest {
+    /** 固定炮镜使用无稳轴时，另一台共用信号的跟踪武器不能将手动关节角作为微调。 */
+    @Test
+    void sharedInputKeepsManualJointAnglesOutOfTrackingTrim() {
+        var angles = new Vec2(.3f, 1.2f);
+        var manual = new Vec3(1, 2, 3);
+        var locked = new Vec3(5, 6, 7);
+        var origin = new AimInputSignal.Origin(4, null, null, true, true);
+        var input = new AimInputSignal(manual, angles, AimTargetState.Mode.PITCH_STABLE, true, 1, null, origin);
+        var hand = WeaponAim.resolve(input, null);
+        var track = WeaponAim.resolve(input, locked);
+        assertSame(manual, hand.aimPoint());
+        assertSame(angles, hand.relativeAim());
+        assertEquals(AimTargetState.Mode.PITCH_STABLE, hand.mode());
+        assertFalse(hand.tracking());
+        assertSame(locked, track.aimPoint());
+        assertSame(Vec2.ZERO, track.relativeAim());
+        assertTrue(track.tracking());
+        assertTrue(hand.firing() && track.firing());
+    }
+
     /**
      * 锁定微调在有滚转的座椅局部空间叠加一次。执行信号的偏移归零，基础锁定点供制导继续使用。
      */
@@ -27,20 +48,20 @@ class WeaponAimTest {
         var target = new Vec3(10, 8, -300);
         var direction = new Vec3(.1, .08, -1).normalize();
         var offset = new Vec2(.05f, -.1f);
-        var aim = new AimInputSignal(target, offset, AimTargetState.Mode.RELATIVE, false, 7, true);
-        var command = WeaponAim.corrected(aim, origin, target, direction, mount);
+        var aim = WeaponAim.resolve(new AimInputSignal(Vec3.ZERO, offset, AimTargetState.Mode.RELATIVE, false, 7), target);
+        var command = aim.corrected(origin, target, direction, new AimPose(anchor, mount.getRotation()));
         var solved = origin.add(direction.scale(origin.distanceTo(target)));
         var expected = ViewMath.inherit(mount.getRotation(), anchor, solved).add(offset);
-        var actual = ViewMath.inherit(mount.getRotation(), anchor, command.aimPoint);
+        var actual = ViewMath.inherit(mount.getRotation(), anchor, command.aimPoint());
         assertEquals(expected.x, actual.x, 1e-6);
         assertEquals(expected.y, actual.y, 1e-6);
-        assertEquals(anchor.distanceTo(solved), anchor.distanceTo(command.aimPoint), 1e-4);
-        assertSame(Vec2.ZERO, command.relativeAim);
-        assertTrue(command.targetMode);
-        assertFalse(command.firing);
-        assertEquals(7, command.priority);
-        assertSame(target, aim.aimPoint);
-        assertSame(offset, aim.relativeAim);
+        assertEquals(anchor.distanceTo(solved), anchor.distanceTo(command.aimPoint()), 1e-4);
+        assertSame(Vec2.ZERO, command.relativeAim());
+        assertTrue(command.tracking());
+        assertFalse(command.firing());
+        assertEquals(7, command.priority());
+        assertSame(target, aim.aimPoint());
+        assertSame(offset, aim.relativeAim());
     }
 
     /**
@@ -51,14 +72,14 @@ class WeaponAimTest {
         var origin = new Vec3(10, 5, 1);
         var target = new Vec3(10, 5, -149);
         var aim = new AimInputSignal(new Vec3(10, 5, -999), new Vec2(.4f, .8f),
-                AimTargetState.Mode.YAW_STABLE, true, -2, false);
+                AimTargetState.Mode.YAW_STABLE, true, -2);
         var direction = new Vec3(0, .04, -1).normalize();
-        var command = WeaponAim.corrected(aim, origin, target, direction, null);
-        assertEquals(origin.add(direction.scale(150)), command.aimPoint);
-        assertEquals(AimTargetState.Mode.WORLD, command.mode);
-        assertTrue(command.firing);
-        assertFalse(command.targetMode);
-        assertEquals(-2, command.priority);
+        var command = WeaponAim.resolve(aim, null).corrected(origin, target, direction, null);
+        assertEquals(origin.add(direction.scale(150)), command.aimPoint());
+        assertEquals(AimTargetState.Mode.WORLD, command.mode());
+        assertTrue(command.firing());
+        assertFalse(command.tracking());
+        assertEquals(-2, command.priority());
     }
 
     /**

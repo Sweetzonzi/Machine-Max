@@ -151,8 +151,6 @@ public class CustomHud implements LayeredDraw.Layer {
         var vehicles = new IdentityHashMap<VehicleCore, HudVehicleSnapshot>();
         VehicleCore observerVehicle = seat != null && seat.getSubPart().part.assembly instanceof VehicleCore vehicle
                 ? vehicle : null;
-        // 观察者的期望瞄准点：与上行给控制器的 AimInputSignal 同源；未进入控制来源时为 null，对准读数全部为 0
-        Vec3 aimPoint = seat != null ? CameraController.getExpectedAimPointWorld() : null;
         for (var entry : huds.entrySet()) {
             if (entry.getValue().isEmpty()) continue;
             var part = entry.getKey() instanceof AbstractSubsystem source ? source.getSubPart().part : null;
@@ -165,6 +163,7 @@ public class CustomHud implements LayeredDraw.Layer {
             if (entry.getKey() instanceof WeaponControllerSubsystem wc) {
                 // 只有胜出的本座位能读执行点。自动补偿与相对微调都已计入这个点。
                 var control = seat == null ? null : wc.fireControlFrame(seat);
+                Vec3 aimPoint = seat == null ? null : CameraController.getExpectedAimPointWorld(wc);
                 var reference = control != null && control.solution() != null ? wc.getTargetPosition() : aimPoint;
                 weapon = HudWeaponSnapshot.capture(wc, reference);
             }

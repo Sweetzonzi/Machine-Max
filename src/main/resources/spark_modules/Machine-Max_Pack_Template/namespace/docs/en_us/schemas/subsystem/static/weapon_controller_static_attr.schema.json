@@ -54,6 +54,11 @@
       "default": 3.0,
       "description": "Aim tolerance angle (degrees). A launcher is considered aimed if its direction is within this angle of the target. Set to >180 (e.g. 360) to disable tolerance checking."
     },
+    "track_locked_target": {
+      "type": "boolean",
+      "default": false,
+      "description": "Manual aim is the default, with lock markers and any enabled lead prediction. Set to true to track a valid locked target automatically. Independent of fire_control."
+    },
     "fire_control": {
       "type": "object",
       "description": "Fire control capabilities. Predictions supply the built-in HUD. Compensation adjusts aim automatically. Each switch works independently and none triggers firing.",
@@ -76,7 +81,7 @@
         "compensate_target_motion": {
           "type": "boolean",
           "default": false,
-          "description": "Automatically lead a moving locked target."
+          "description": "Automatically lead a tracked target once its velocity is known. Requires track_locked_target to be true."
         },
         "compensate_platform_motion": {
           "type": "boolean",

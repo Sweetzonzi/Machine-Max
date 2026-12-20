@@ -69,6 +69,8 @@ public final class CameraController {
     private static Vec2 targetAimOffset = Vec2.ZERO;
     /** 虚拟座椅视点是否主动跟踪锁定目标；停止时保留目标角偏移。 */
     private static boolean targetFollowing;
+    /** 可独立转动的镜头跟踪时，手瞄武器保留进入跟踪前的世界点。 */
+    @Nullable private static Vec3 manualBeforeFollow;
     /** 进入目标跟踪前的座椅视角模式，停止跟随时恢复。 */
     private static boolean targetFollowPreviousSeatFollowing;
     /** 逻辑观察结果与本帧显示位姿分开保存，显示抖动只写入后者的应用结果。 */
@@ -131,8 +133,25 @@ public final class CameraController {
     @Nullable
     public static Vec3 getExpectedAimPointWorld() {
         if (expectedPoint == null) return null;
-        Target target = activeTargetLock();
-        return target == null ? expectedPoint : sampledTargetAimPoint(target, 1);
+        return getExpectedAimPointWorld(controllingSeat == null ? null : controllingSeat.getActiveMainWeaponController());
+    }
+
+    /**
+     * 客户端主线程按各武器型号读取期望点，共用同一输入的各控制器可独立选择手瞄。
+     *
+     * @param controller 正在绘制的武器控制器，无控制器时只取手动点
+     * @return 期望世界点，单位为格，尚未取得输入时为空
+     */
+    @Nullable
+    public static Vec3 getExpectedAimPointWorld(@Nullable WeaponControllerSubsystem controller) {
+        if (expectedPoint == null) return null;
+        Target target = controller != null && controller.attr.staticAttribute.isTrackLockedTarget() ? activeTargetLock() : null;
+        return target != null ? sampledTargetAimPoint(target, 1) : manualPoint();
+    }
+
+    /** 客户端主线程保留独立于跟踪镜头的原始世界点。 */
+    private static Vec3 manualPoint() {
+        return manualBeforeFollow != null ? manualBeforeFollow : expectedPoint;
     }
 
     /**
@@ -153,7 +172,7 @@ public final class CameraController {
      * <p>
      * 仅视角跟踪模式且存在有效锁定目标时，以目标位置叠加当前角偏移解算瞄准点，
      * 并按目标、挂点和座椅锚点的同一插值时刻合成。非跟踪模式保持玩家自己的观察意图，
-     * 即使存在锁定目标也不把大圈移到目标上；武器瞄准点仍由火控使用锁定目标实时点。
+     * 各控制器分别决定是否跟踪锁定目标。
      * 其余情况读取当前视点自己的观察目标或带偏置的座椅观察焦点。
      *
      * @return 本帧瞄准意图点的世界坐标，单位为米；未乘坐、尚无有效瞄准点或未进入控制来源时为 {@code null}
@@ -177,7 +196,7 @@ public final class CameraController {
         if (targetFollowing) {
             Target target = activeTargetLock();
             if (target != null) {
-                if (solution != null) {
+                if (solution != null && tracksPrimaryTarget()) {
                     AimPose mount = seatMount(partialTick);
                     return ViewMath.offsetPoint(mount.rotation(), mount.position(), solution, targetAimOffset);
                 }
@@ -191,12 +210,19 @@ public final class CameraController {
     }
 
     /**
-     * 当前是否存在有效锁定目标；锁定目标决定武器瞄准点，镜头是否跟随由 {@link #targetFollowing} 单独控制。
+     * 客户端读取当前视点的角度语义，固定炮镜仅在配对机构使用目标微调时进入目标模式。
      *
-     * @return 存在可锁定的当前目标时为 {@code true}
+     * @return 本视点使用目标微调时为真
      */
     public static boolean isTargetModeActive() {
-        return activeTargetLock() != null;
+        return activeTargetLock() != null && controllingSeat.usesTargetOffset(activeCamera);
+    }
+
+    /** 主线程按当前主武器能力选择切换视点和绘制补偿标记的参考。 */
+    private static boolean tracksPrimaryTarget() {
+        if (controllingSeat == null) return false;
+        var controller = controllingSeat.getActiveMainWeaponController();
+        return controller != null && controller.attr.staticAttribute.isTrackLockedTarget();
     }
 
     /** HUD 读取无稳轴累计偏差所对应的机构正解点；采样未就绪时不绘制目标圈。 */
@@ -293,7 +319,7 @@ public final class CameraController {
      * 客户端主线程逐采样累计俯仰／偏航输入；每 tick 发送完整目标值。
      * <p>
      * 存在有效锁定目标且处于视角跟踪模式时，鼠标只修正相对目标的角偏移；
-     * 非跟踪模式或没有锁定目标时按当前视点正常转向，非跟踪模式的鼠标输入不改变锁定目标的火控瞄准点。
+     * 非跟踪模式或没有锁定目标时按当前视点正常转向，手瞄机构继续接收鼠标输入。
      *
      * @param right 鼠标向右的原始输入量
      * @param down 鼠标向下的原始输入量
@@ -312,7 +338,7 @@ public final class CameraController {
                     Mth.clamp(targetAimOffset.y + delta.y, -limit, limit));
             return;
         }
-        // 非跟踪模式或未锁定时，鼠标只驱动当前观察姿态；锁定期间火控仍按目标点叠加已有角偏移解算，不随自由观察改变。
+        // 鼠标驱动当前观察姿态与手瞄机构。跟踪机构继续使用已累计的目标微调。
         if (activeCamera instanceof SightSubsystem) {
             // 光学参考解释稳定轴输入；主 WC 的物理采样提供无稳轴实际角和正解几何。
             updateFixed();
@@ -357,11 +383,11 @@ public final class CameraController {
 
     /**
      * 主线程按键切换当前视点的目标跟踪；停止时保留已累计的目标角偏移。
-     * 跟踪只改变镜头是否追向锁定目标，武器在锁定期间始终按目标位置叠加当前角偏移解算；
-     * 只有跟踪模式下的鼠标输入才会改写该偏移。
+     * 跟踪型武器使用目标微调，独立镜头下的手瞄武器保留原始手动点。
      */
     public static void toggleTargetFollow() {
-        if (controllingSeat == null || CLIENT.screen != null || !refreshLockedTarget()) {
+        if (controllingSeat == null || CLIENT.screen != null || !refreshLockedTarget()
+                || !controllingSeat.usesTargetOffset(activeCamera)) {
             return;
         }
         if (targetFollowing) {
@@ -369,6 +395,7 @@ public final class CameraController {
             return;
         }
         targetFollowPreviousSeatFollowing = seatFollowing;
+        manualBeforeFollow = expectedPoint;
         targetFollowing = true;
         if (activeCamera == null) {
             AimPose mount = seatMount(1);
@@ -384,6 +411,7 @@ public final class CameraController {
     private static void stopTargetFollow() {
         if (!targetFollowing) return;
         targetFollowing = false;
+        manualBeforeFollow = null;
         if (activeCamera instanceof CameraSubsystem camera) {
             camera.clearTargetTracking();
         } else if (controllingSeat != null && activeCamera == null) {
@@ -488,10 +516,10 @@ public final class CameraController {
     }
 
     /**
-     * 客户端主线程每刻上报视点的原始世界点和累计角。两端座椅按同步身份独立叠加锁定目标。
+     * 客户端主线程每刻上报原始世界点与累计角。目标对象只由本端宿主提供。
      */
     private static void send() {
-        boolean targetMode = refreshLockedTarget();
+        boolean targetMode = refreshLockedTarget() && controllingSeat.usesTargetOffset(activeCamera);
         if (expectedPoint == null || (activeCamera == null && RawInputHandler.freeCam)
                 || (activeCamera instanceof SightSubsystem && aimTarget == null && !targetMode)) {
             return;
@@ -503,17 +531,17 @@ public final class CameraController {
         int viewPart = activeCamera == null ? -1 : activeCamera.getSubPart().getId();
         int viewIndex = activeCamera == null ? -1 : activeCamera.getSubPart().subsystemIndex(activeCamera);
         String viewName = activeCamera == null ? "seat" : activeCamera.getName();
-        // 手动观察 B、锁定 A 时，座椅保存 B 并向武器发布 A。解锁无需等待下一帧输入。
-        controllingSeat.setAimInputSignal(new AimInputSignal(expectedPoint, relativeAim, mode()), viewPart, viewName);
+        Vec3 manual = manualPoint();
+        controllingSeat.setAimInputSignal(new AimInputSignal(manual, relativeAim, mode()), viewPart, viewName);
         PacketDistributor.sendToServer(new ViewInputPayload(controllingSeat.getSubPart().getId(),
                 controllingSeat.getSubPart().subsystemIndex(controllingSeat),
-                viewPart, viewIndex, controllingSeat.getControlGroupSet().getActiveIndex(), expectedPoint, relativeAim));
+                viewPart, viewIndex, controllingSeat.getControlGroupSet().getActiveIndex(), manual, relativeAim));
     }
 
     /**
      * 同步锁定目标身份：身份变化时清除旧目标的手动角偏移。
      *
-     * @return 当前是否存在有效锁定目标，即武器是否处于目标模式
+     * @return 当前是否存在有效锁定目标
      */
     private static boolean refreshLockedTarget() {
         Target target = activeTargetLock();
@@ -528,8 +556,8 @@ public final class CameraController {
     /**
      * 主线程维护固定炮镜的输入来源，并单独发布实际观察光轴。
      * <p>
-     * 锁定目标期间武器由目标位置与角偏移直接解算，画面仍跟随炮塔实际光轴；
-     * 未锁定时按固定炮镜自己的相对瞄准状态处理。
+     * 配对机构跟踪时使用锁定点和角偏移，手瞄时按固定炮镜的相对瞄准状态处理。
+     * 画面始终跟随炮塔实际光轴。
      */
     private static void updateFixed() {
         SightSubsystem sight = (SightSubsystem) activeCamera;
@@ -551,7 +579,9 @@ public final class CameraController {
             fixedSight = sight;
             fixedController = controller;
         }
-        if (refreshLockedTarget()) {
+        boolean track = controller == null || controller.attr.staticAttribute.isTrackLockedTarget();
+        if (!track && targetFollowing) stopTargetFollow();
+        if (refreshLockedTarget() && track) {
             // 目标模式绕过炮镜的相对轴状态，解锁时从实际光轴接续手动瞄准。
             aimTarget = null;
             expectedPoint = point(actual);
@@ -671,7 +701,7 @@ public final class CameraController {
     @Nullable
     private static Vec3 currentAimTargetPoint() {
         Target lockedTarget = activeTargetLock();
-        if (lockedTarget != null) {
+        if (lockedTarget != null && (targetFollowing || tracksPrimaryTarget())) {
             return sampledTargetAimPoint(lockedTarget, 1);
         }
         if (activeCamera instanceof CameraSubsystem camera) {
@@ -947,6 +977,7 @@ public final class CameraController {
         activeCamera = null;
         aimTarget = null;
         targetAimIdentity = null;
+        manualBeforeFollow = null;
         targetAimOffset = Vec2.ZERO;
         targetFollowing = false;
         targetFollowPreviousSeatFollowing = false;

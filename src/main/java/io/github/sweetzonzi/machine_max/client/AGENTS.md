@@ -106,7 +106,7 @@ client/
 - **3D HUD**：使用 `Hud3DRenderer` 配合自定义姿态栈和顶点消费者。
 - **HUD 的取值分工**：跨 tick 采样已足够的值走 `HudPartSnapshot`——宿主根耐久、连接点枢轴、两侧信号存储、装配体 HP 与能源，由 `CustomHud#tick` 每客户端 tick 采一次再发布；子系统读数（在位、耐久、开关、损毁与 `local.subsystem_value`）由 `HudMolangContext` 在求值时刻按名现查宿主零件。新增子系统字段只需在子系统里覆写 `readPresentationValue`，客户端没有第二份词表要对齐。
 - **锁定宿主与观测**。本地玩家的 `IEntityMixin` 分开记录外部控制子系统和自身锁定宿主。附属模组在操作关系变化时调用 `machine_Max$bindIntrinsicLockHost` 或按实例调用 `machine_Max$unbindIntrinsicLockHost`。座椅接管期间保留自身绑定。生效宿主切换会作废观测、按键手势和跟踪状态，重复绑定同一实例不打断操作。
-- **目标接触标记与当刻识别**。`TargetDesignatorHandler` 在客户端 Post 阶段仅调度本地生效宿主的 `TargetLock.updateContacts`。座椅按 `CameraController.getRenderedAimIntentPointWorld()` 排序，自身宿主按相机光轴排序。渲染与短按共用发现表的下一候选，可锁子集决定 `NEXT` 或 `TOO FAR`。短按不会跳过超距首选，按住 500 ms 清锁一次。未识别的发现目标只画标记，锁定或预览项通过 `TargetPresentation` 显示“未知”。锁定目标离开发现表后可单独绘制。手持指示器只在无宿主时启用，拥有独立的本地锁与名称显示。武器按实时锁定点瞄准，镜头是否跟踪由视角控制器决定。
+- **目标接触标记与当刻识别**。`TargetDesignatorHandler` 在客户端 Post 阶段仅调度本地生效宿主的 `TargetLock.updateContacts`。座椅按 `CameraController.getRenderedAimIntentPointWorld()` 排序，自身宿主按相机光轴排序。渲染与短按共用发现表的下一候选，可锁子集决定 `NEXT` 或 `TOO FAR`。短按不会跳过超距首选，按住 500 ms 清锁一次。未识别的发现目标只画标记，锁定或预览项通过 `TargetPresentation` 显示“未知”。锁定目标离开发现表后可单独绘制。手持指示器只在无宿主时启用，拥有独立的本地锁与名称显示。武器控制器按 `track_locked_target` 选择实时锁定点或手动点。独立镜头可单独跟踪，固定炮镜的角度输入遵循配对机构的跟踪能力。
 - **后处理的世界深度只在 `AFTER_LEVEL` 有效**：更晚读主目标深度，无光影会话下拿到的是被抹平的远平面、光影会话下却看似正常。硬约束、会静默出错的点与诊断配方见 `render/post/AGENTS.md`。
 
 ## 反模式

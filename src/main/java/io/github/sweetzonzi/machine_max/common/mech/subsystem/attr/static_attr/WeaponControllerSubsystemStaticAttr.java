@@ -42,6 +42,8 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
      * 列表顺序是默认归属：默认操作者在最前、接管方在后、{@code crew_any_control} 兜底；
      * 临时抢占靠信号自带的越级量。只瞄不开火的设备（CITV）在这里写一条 aim 频道，它的信号恒不带扳机位。 */
     private final List<String> controlInputs;
+    /** 有效锁定是否接管本控制器的指向。默认手瞄，目标预测可独立启用。 */
+    private final boolean trackLockedTarget;
     /** 火控能力与共用距离上限。 */
     private final FireControlConfig fireControl;
 
@@ -52,7 +54,8 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
             Codec.FLOAT.optionalFieldOf("aim_tolerance_deg", 3.0f).forGetter(WeaponControllerSubsystemStaticAttr::getAimToleranceDeg),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("crew_gunner_control", "crew_commander_control", "crew_any_control")).forGetter(WeaponControllerSubsystemStaticAttr::getControlInputs),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr),
-            FireControlConfig.FIELD.forGetter(WeaponControllerSubsystemStaticAttr::getFireControl)
+            FireControlConfig.FIELD.forGetter(WeaponControllerSubsystemStaticAttr::getFireControl),
+            Codec.BOOL.optionalFieldOf("track_locked_target", false).forGetter(WeaponControllerSubsystemStaticAttr::isTrackLockedTarget)
     ).apply(instance, WeaponControllerSubsystemStaticAttr::new));
 
     /**
@@ -94,11 +97,30 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
             List<String> controlInputs,
             BasicSoundAttr sounds,
             FireControlConfig fireControl) {
+        this(basicAttr, defaultFireMode, rippleInterval, aimToleranceDeg, controlInputs, sounds, fireControl, false);
+    }
+
+    /**
+     * 内容加载时指定武器控制器的跟踪能力，独立于弹道预测与修正。
+     *
+     * @param basicAttr 子系统通用属性
+     * @param defaultFireMode 射击模式
+     * @param rippleInterval 轮射间隔，单位为秒
+     * @param aimToleranceDeg 瞄准容差，单位为度
+     * @param controlInputs 从高到低的输入频道
+     * @param sounds 音效配置
+     * @param fireControl 火控能力与共用距离上限
+     * @param trackLockedTarget 有效目标是否接管本机瞄准
+     */
+    public WeaponControllerSubsystemStaticAttr(
+            BasicAttr basicAttr, FireMode defaultFireMode, float rippleInterval, float aimToleranceDeg,
+            List<String> controlInputs, BasicSoundAttr sounds, FireControlConfig fireControl, boolean trackLockedTarget) {
         super(basicAttr, sounds);
         this.defaultFireMode = defaultFireMode;
         this.rippleInterval = rippleInterval;
         this.aimToleranceDeg = aimToleranceDeg;
         this.controlInputs = controlInputs;
+        this.trackLockedTarget = trackLockedTarget;
         this.fireControl = fireControl;
     }
 

@@ -123,7 +123,8 @@ public final class FireControlHudData {
      */
     static @Nullable Point lockedAim() {
         if (sample == null || sample.lock == null) return null;
-        return sample.controller.attr.staticAttribute.getFireControl().compensates()
+        return sample.controller.attr.staticAttribute.isTrackLockedTarget()
+                && sample.controller.attr.staticAttribute.getFireControl().compensates()
                 ? frame.solution() : frame.leadTarget();
     }
 
@@ -204,7 +205,7 @@ public final class FireControlHudData {
         boolean lead = config.predictLead() && sameLock && lock != null && source.targetVelocity() != null;
         var prediction = FireControl.Prediction.EMPTY;
         if (config.predictImpact() || lead) {
-            prediction = FireControl.predict(config, source.shot(), lead ? source.target() : null,
+            prediction = FireControl.predict(config, source.shot(), lead ? source.lockPoint() : null,
                     source.targetVelocity(), new FireControlScene(source.launcher().getSubPart(), mc.player, lead ? lock : null));
         }
         Vec3 origin = source.shot().origin();

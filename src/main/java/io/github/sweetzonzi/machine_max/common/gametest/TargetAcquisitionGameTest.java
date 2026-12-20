@@ -303,7 +303,7 @@ public final class TargetAcquisitionGameTest {
     }
 
     /**
-     * 主线程验证无新输入时的世界点刷新、松开扳机与主动解锁后的手动瞄准。
+     * 主线程验证持锁时同时传递目标与手动点，松开扳机和主动解锁各自独立。
      *
      * @param helper 当前测试关卡及断言入口
      */
@@ -322,26 +322,26 @@ public final class TargetAcquisitionGameTest {
             fixture.seat.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 0);
             fixture.seat.lockTarget(target);
             helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
-                            instanceof AimInputSignal aim && aim.targetMode && aim.firing
-                            && aim.aimPoint.equals(target.point(1)),
-                    "取得锁定应立即把主武器指向目标并保留扳机状态");
+                            instanceof AimInputSignal aim && aim.target == target && aim.firing
+                            && aim.aimPoint.equals(manual) && aim.value.equals(manual),
+                    "取得锁定应立即投递目标，同时保留手动点和扳机状态");
 
             Fixture.placeCenter(spawned(fixture, 0), target, anchor.add(6, 0, 2));
             fixture.seat.onTick();
             helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
-                            instanceof AimInputSignal aim && aim.targetMode && aim.firing
-                            && aim.aimPoint.equals(target.point(1)),
-                    "没有新视点输入的下一刻也要发布目标移动后的世界点");
+                            instanceof AimInputSignal aim && aim.target == target && aim.firing
+                            && aim.aimPoint.equals(manual) && aim.target.point(1).distanceTo(anchor.add(6, 0, 2)) < 1e-5,
+                    "没有新输入时同一目标仍能提供移动后的坐标，座椅不得替换手动点");
             fixture.seat.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 1);
             Fixture.placeCenter(spawned(fixture, 0), target, anchor.add(6, 0, 3));
             fixture.seat.onTick();
             helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
-                            instanceof AimInputSignal aim && aim.targetMode && !aim.firing
-                            && aim.aimPoint.equals(target.point(1)),
+                            instanceof AimInputSignal aim && aim.target == target && !aim.firing
+                            && aim.aimPoint.equals(manual) && aim.target.point(1).distanceTo(anchor.add(6, 0, 3)) < 1e-5,
                     "松开扳机后仅跟踪目标，不得重发开火");
             fixture.seat.clearTargetLock();
             helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
-                            instanceof AimInputSignal aim && !aim.targetMode && !aim.firing && aim.aimPoint.equals(manual),
+                            instanceof AimInputSignal aim && aim.target == null && !aim.firing && aim.aimPoint.equals(manual),
                     "主动清锁应立即回到操作者给定的世界点");
         } finally {
             fixture.cleanup();
