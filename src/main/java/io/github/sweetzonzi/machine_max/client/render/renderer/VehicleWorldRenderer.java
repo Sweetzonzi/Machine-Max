@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.render.renderer;
 
+import cn.solarmoon.spark_core.compat.accelerated_rendering.ARCompat;
 import cn.solarmoon.spark_core.event.RenderWorldShadowEvent;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sweetzonzi.machine_max.MachineMax;
@@ -19,6 +20,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -32,6 +34,13 @@ import java.util.Map;
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public final class VehicleWorldRenderer {
     private static final double DETAILED_DISTANCE_SQUARED = 256.0 * 256.0;
+    /** 只在实测会误判阶段白名单的版本中加载 VehicleArCompat，避免缺少可选模组时解析 AR 类。 */
+    private static final boolean NEEDS_STAGE_WORKAROUND = ModList.get().getModContainerById(ARCompat.MOD_ID)
+            .map(mod -> switch (mod.getModInfo().getVersion().toString()) {
+                case "1.0.11-1.21.1-alpha", "1.0.18-1.21.1-alpha" -> true;
+                default -> false;
+            })
+            .orElse(false);
     /** 履带实例和成员表按身份校验，避免结构同步后用旧包络剔除。 */
     private static final Map<TrackLink, TrackBounds> TRACK_BOUNDS = new IdentityHashMap<>();
 
@@ -67,16 +76,27 @@ public final class VehicleWorldRenderer {
         return cached != null && cached.members() == link.members() ? cached.box() : null;
     }
 
-    /** 在世界的实体阶段结束后提交近景和远景模型，沿用主画面的缓冲刷新顺序。 */
+    /**
+     * 在客户端渲染线程的实体阶段结束后提交近景和远景模型，沿用主画面的缓冲刷新顺序。
+     * AR 的实体管线切换仅覆盖本次载具绘制，后续事件监听器继续使用进入时的管线。
+     *
+     * @param event 世界渲染阶段事件，仅处理 {@code AFTER_ENTITIES}
+     */
     @SubscribeEvent
     public static void renderMain(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
         Minecraft client = Minecraft.getInstance();
         if (client.level == null) return;
 
-        renderVehicles(client.level, event.getCamera().getPosition(),
-                event.getPartialTick().getGameTimeDeltaPartialTick(false), event.getPoseStack(),
-                event.getFrustum(), client.renderBuffers().bufferSource(), false);
+        // AR 在分发事件前选定管线，必须在获取载具顶点缓冲前处理白名单误判。
+        boolean pushed = NEEDS_STAGE_WORKAROUND && ARCompat.INSTANCE.getIS_LOADED() && VehicleArCompat.begin();
+        try {
+            renderVehicles(client.level, event.getCamera().getPosition(),
+                    event.getPartialTick().getGameTimeDeltaPartialTick(false), event.getPoseStack(),
+                    event.getFrustum(), client.renderBuffers().bufferSource(), false);
+        } finally {
+            if (pushed) VehicleArCompat.end();
+        }
     }
 
     /** 用 Spark-Core 提供的阴影视图和缓冲提交投影；不裁掉仅在主画面之外的投影者。 */
