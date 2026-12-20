@@ -3,13 +3,17 @@ package io.github.sweetzonzi.machine_max.common.gametest;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.mojang.authlib.GameProfile;
+import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
+import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleInterest;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
+import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.*;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
@@ -24,10 +28,13 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -41,6 +48,7 @@ public final class VehicleRoiGameTest {
         final EmbeddedChannel channel;
         final ServerPlayer player;
         final UUID id;
+        final List<SubPartHitEffectPayload> impacts = new ArrayList<>();
         int creates, starts, stops, positions, poses, wear;
         boolean fullBeforeStart;
 
@@ -60,6 +68,7 @@ public final class VehicleRoiGameTest {
         public void send(Packet<?> packet, PacketSendListener callback, boolean flush) {
             if (!(packet instanceof ClientboundCustomPayloadPacket custom)) return;
             var payload = custom.payload();
+            if (payload instanceof SubPartHitEffectPayload impact) impacts.add(impact);
             if (payload instanceof VehicleCreatePayload create && id.equals(create.vehicle().uuid)) creates++;
             if (payload instanceof VehiclePositionsPayload batch
                     && batch.positions().stream().anyMatch(p -> id.equals(p.vehicle()))) positions++;
@@ -141,13 +150,47 @@ public final class VehicleRoiGameTest {
                 .thenIdle(VehicleInterest.LEASE_TICKS + VehicleInterest.HOLD_TICKS)
                 .thenExecute(() -> {
                     helper.assertTrue(a.stops == 2 && b.stops == 0, "无续期申请应自动过期");
-                    VehicleRoiManager.hit(a.player, vehicle);
+                    // 远处射手一次投射物接触分两段结算，近处玩家同时进行一次近战攻击。
+                    a.impacts.clear();
+                    b.impacts.clear();
+                    var host = part.rootSubPart;
+                    var box = host.hitBoxes.values().iterator().next();
+                    var point = host.getPresentationPosition().add(.2, 0, 0);
+                    var arrow = EntityType.ARROW.create(level);
+                    arrow.setOwner(a.player);
+                    var shot = BFDamageContext.builder().source(level.damageSources().arrow(arrow, a.player))
+                            .hitPoint(point).hitVelocity(new Vec3(-30, 0, 0)).hitNormal(new Vec3(1, 0, 0))
+                            .baseDamage(0).penetration(0).build();
+                    shot.extensions().set(MMDamageExtensions.HIT_BOX, box);
+                    BFDamageApi.hurt(host, shot);
+                    BFDamageApi.hurt(host, shot);
+                    var melee = BFDamageContext.builder().source(level.damageSources().playerAttack(b.player))
+                            .hitPoint(point).hitVelocity(new Vec3(-1, 0, 0)).hitNormal(new Vec3(1, 0, 0))
+                            .baseDamage(0).penetration(0).build();
+                    melee.extensions().set(MMDamageExtensions.HIT_BOX, box);
+                    BFDamageApi.hurt(host, melee);
+                    // 只有命中箱、没有交点的 BF 回退伤害不能触发个人回放。
+                    var missing = BFDamageContext.builder().source(melee.source()).baseDamage(0).penetration(0).build();
+                    missing.extensions().set(MMDamageExtensions.HIT_BOX, box);
+                    BFDamageApi.hurt(host, missing);
                 })
                 .thenIdle(3)
                 .thenExecute(() -> {
                     try {
                         helper.assertTrue(a.starts == 3 && a.fullBeforeStart && b.starts == 1,
-                                "确认命中应给射手单独恢复完整跟踪");
+                                "零伤害普通命中应给远处射手单独恢复完整跟踪");
+                        helper.assertTrue(a.impacts.size() == 1 && b.impacts.size() == 1, "同批接触对每人只发一包");
+                        var far = a.impacts.getFirst();
+                        var near = b.impacts.getFirst();
+                        helper.assertTrue(far.replayOnly() && far.entries().size() == 1
+                                        && far.entries().getFirst().feedback() == SubPartHitEffectPayload.Feedback.CONTACT
+                                        && far.entries().getFirst().projectileId() == 0,
+                                "远处射手只收到自己的合并接触，外部投射物不占 MM 弹丸编号");
+                        helper.assertTrue(!near.replayOnly() && near.entries().size() == 3
+                                        && near.entries().get(0).feedback() == SubPartHitEffectPayload.Feedback.NONE
+                                        && near.entries().get(1).feedback() == SubPartHitEffectPayload.Feedback.CONTACT
+                                        && near.entries().get(2).feedback() == SubPartHitEffectPayload.Feedback.NONE,
+                                "近处玩家应收到世界表现，仅真实近战交点带个人标记");
                     } finally {
                         ObjectManager.removeVehicle(vehicle, false);
                         a.close();

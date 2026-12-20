@@ -116,7 +116,8 @@ public class MMPayloadRegistry {
         // 32.0.0 装配体条目数低位标记整组重复位姿。
         // 33.0.0 客户端按视野申请跟踪，服务端按观察者发送整车坐标和运行状态。
         // 34.0.0 装配体成员携带连接点状态，根子零件携带部件做旧与制造状态。
-        final PayloadRegistrar sync = event.registrar("sync:34.0.0");
+        // 35.0.0 子零件命中特效标识射手反馈及仅回放批次。
+        final PayloadRegistrar sync = event.registrar("sync:35.0.0");
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditPayload::handle));
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。

@@ -17,6 +17,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public class MMClientConfig {
 
     public static final ModConfigSpec CLIENT_SPEC;
+    public static final ModConfigSpec.BooleanValue HIT_REPLAY;
 
     private static final ModConfigSpec.DoubleValue GROUND_FULL_POWER_TIME;
     private static final ModConfigSpec.DoubleValue GROUND_POWER_OFF_TIME;
@@ -119,6 +120,7 @@ public class MMClientConfig {
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+        HIT_REPLAY = builder.comment("Show the hit replay window.").define("hit_replay", true);
 
         SHOW_WELCOME_SCREEN = builder
                 .comment("Show the welcome screen when entering the title screen for the first time after launch.\nSet to false to skip it. Can be re-enabled in the config menu later.\nDefault: true")

@@ -22,6 +22,21 @@ public abstract class SubPartDamageEvent extends SubPartEvent {
          * <p>只用于命中记录的跨线程传递，不表示事件取消；结构冲击与物理冲量仍按各自通道处理。</p>
          */
         private boolean trackAbsorbed;
+        @Getter
+        private boolean subsystemDamaged;
+        @Getter
+        private boolean subsystemDisabled;
+
+        /**
+         * 主线程保存本笔子系统结算结果，供宿主在向外发送表现时读取。
+         * @param damaged 实际扣除了子系统耐久
+         * @param disabled 本笔命中首次越过失效阈值
+         */
+        public void recordSubsystemResult(boolean damaged, boolean disabled) {
+            subsystemDamaged = damaged;
+            subsystemDisabled = disabled;
+        }
+
         /**
          * 创建零件伤害入口事件。当前伤害层的穿甲结果由伤害上下文提供。
          *

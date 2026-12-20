@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.network.payload.projectile;
 
+import io.github.sweetzonzi.machine_max.client.render.gui.replay.HitReplayHud;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileManager;
@@ -129,6 +130,7 @@ public record ProjectilesSpawnPayload(
                 // createWithId → setId(服务端objId) → addToLevel：
                 // ObjectManager 注册 + SoA 写入使用服务端 ID，确保后续命中包可匹配
                 kineticType.createWithId(level, pos, vel, entry.objId);
+                if (level.isClientSide()) HitReplayHud.INSTANCE.spawn(entry);
             }
         });
     }

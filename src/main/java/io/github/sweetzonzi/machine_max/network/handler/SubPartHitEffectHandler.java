@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.network.handler;
 
+import io.github.sweetzonzi.machine_max.client.render.gui.replay.HitReplayHud;
 import cn.solarmoon.spark_core.api.ParticleEffects;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.client.render.post.ImpactLightSource;
@@ -39,9 +40,9 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  */
 public final class SubPartHitEffectHandler {
 
-    /** 碰撞箱命中音效的播放音量，与原先服务端 {@code playSound} 的取值一致。 */
+    /** 碰撞箱命中音效的本地播放音量。 */
     private static final float HIT_BOX_VOLUME = 0.5f;
-    /** 履带吸收音效的播放音量，与原先服务端 {@code playSound} 的取值一致。 */
+    /** 履带吸收音效的本地播放音量。 */
     private static final float TRACK_VOLUME = 1.0f;
     /** 点光沿来袭侧抬离命中面，给表面法线响应留出一点距离。 */
     private static final double LIGHT_SURFACE_OFFSET_M = 0.12;
@@ -49,7 +50,7 @@ public final class SubPartHitEffectHandler {
     private SubPartHitEffectHandler() {}
 
     /**
-     * 按身份回放命中表现；本地子部件或碰撞箱已不存在时跳过。
+     * 客户端主线程先转交射手反馈，世界特效只在本地已解析目标且本批允许时播放。
      * @param payload 服务端合批发来的命中记录
      * @param context 载荷接收上下文（主线程）
      */
@@ -59,7 +60,7 @@ public final class SubPartHitEffectHandler {
         if (!level.isClientSide()) return;
 
         DestroyableObject obj = ObjectManager.getDestroyableObject(level, payload.subPartId());
-        if (!(obj instanceof SubPart subPart)) return;
+        SubPart subPart = obj instanceof SubPart part ? part : null;
 
         for (SubPartHitEffectPayload.Entry entry : payload.entries()) {
             if (!entry.isFinite()) {
@@ -67,6 +68,10 @@ public final class SubPartHitEffectHandler {
                         () -> NonFiniteDiagnostics.world(level) + " rejectedHitEffect=" + entry);
                 continue;
             }
+            if (entry.feedback() != SubPartHitEffectPayload.Feedback.NONE) {
+                HitReplayHud.INSTANCE.accept(payload.subPartId(), entry);
+            }
+            if (subPart == null || payload.replayOnly()) continue;
             HitBox hitBox = subPart.hitBoxes.get(entry.hitBoxKey());
             if (hitBox != null) play(level, subPart, hitBox, entry);
         }

@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.network.payload.projectile;
 
+import io.github.sweetzonzi.machine_max.client.render.gui.replay.HitReplayHud;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.input.CameraShakeController;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
@@ -154,6 +155,10 @@ public record ProjectilesHitPayload(
 
                 // 更新 SoA 状态：所有命中统一修正位置到实际命中点，暂停一帧外推以绘制折角
                 int idx = pm.findIndexByObjId(e.objId);
+                if (level.isClientSide() && e.hitBlockPos == null) {
+                    HitReplayHud.INSTANCE.impact(e, idx < 0 ? Vec3.ZERO
+                            : new Vec3(pm.velX[idx], pm.velY[idx], pm.velZ[idx]));
+                }
                 if (idx >= 0) {
                     pm.posX[idx] = (float) e.hitX;
                     pm.posY[idx] = (float) e.hitY;

@@ -417,10 +417,10 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
 
     /**
      * 主线程结算一笔未被入口取消或履带吸收的命中，并上报实际耐久损失与失效战果。
-     * 主动开关不参与判定；保持原有的命中钩子、耐久钩子顺序与后继 tick 的失效回调时机。
+     * 主动开关不参与判定。先执行命中钩子，正伤害再执行耐久钩子，后继 tick 触发失效回调。
      *
      * @param event 当次命中，钩子可修改传播金额或取消向宿主传播
-     * @return 命中钩子之后、耐久钩子之前的伤害金额，供宿主发布原有的 Post 事件
+     * @return 命中钩子执行后、耐久钩子执行前的伤害金额，供宿主发布 Post 事件
      */
     public final float settleHit(SubPartDamageEvent.Pre event) {
         var player = RewardManager.damagePlayer(event.getCtx());
@@ -435,6 +435,7 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
         // 逐笔读同一判据，避免用 tick 末「最近受击」误认随后才受击的非关键模块。
         float appliedDamage = before - getDurability();
         boolean disabled = operational && shouldDestroy();
+        event.recordSubsystemResult(appliedDamage > 0f, disabled);
         if (appliedDamage > 0f || disabled) {
             SubPart host = getSubPart();
             int index = player.level() == host.level ? host.subsystemIndex(this) : PlayerReward.NO_TARGET;
@@ -847,7 +848,7 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     /**
      * 取走本轮变化过的同步值，交回给控制器的统一发送边界。
      *
-     * <p>变化广播不再是"谁先跑完谁先发"：业务 tick 与收尾都可能写同步数据，只有全部收尾跑完之后
+     * <p>业务 tick 与收尾都可能写同步数据，只有全部收尾跑完之后
      * 采一次样，才能保证同一轮里靠后的收尾所改变的值也进入这一批。因此打包点只有
      * {@link SubsystemController#flushSync(java.util.UUID)} 一处，本方法只负责取出脏值。</p>
      *

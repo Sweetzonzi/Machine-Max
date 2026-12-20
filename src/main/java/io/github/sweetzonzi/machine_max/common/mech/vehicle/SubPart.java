@@ -34,7 +34,8 @@ import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
 import io.github.sweetzonzi.machine_max.common.score_reward.TrackHitReward;
 import net.minecraft.server.level.ServerPlayer;
-import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
+import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload.Feedback;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IModularSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
@@ -1627,8 +1628,8 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      *
      * <p>四条通道独立结算：结构冲击按连接点自己的许可处理，不被入口取消或零耐久伤害跳过；
      * 耐久伤害在入口取消、履带吸收与非正金额时不入账；物理冲量由 Level 级主线程列表统一发布，
-     * 本方法不直接投递冲量；命中音效与命中火花按批合成一个客户端表现包发出，入口取消的命中不表现，
-     * 每笔命中一条、总数按单包上限封顶（见 {@link #collectHitEffect}）。</p>
+     * 本方法不直接投递冲量。入口获准的接触逐笔生成表现，附近特效按单包限额发送，
+     * 射手按实际命中分片接收自己的结果。</p>
      *
      * <p>命中箱所属子系统另有两条钩子：{@code onHit} 对每一笔未被入口取消、未被履带吸收的命中
      * 恰好调用一次，与金额是否为正无关，且排在 {@code onHurt} 之前；{@code onHurt} 只在金额为正时
@@ -1643,9 +1644,10 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         float drained = 0f;                              // 本批此前已结算的量（取自子系统事件的最终金额）
         BFDamageContext fatalHit = null;
         List<SubPartHitDamage> hits = new ArrayList<>();
-        // 表现条目按命中点收集，上限是单包能装的条数：霰弹与殉爆会在同一批里落下很多个命中点，
-        // 超出部分直接不再收集，以免写出客户端拒收的包（见 SubPartHitEffectPayload.MAX_ENTRIES）
         List<SubPartHitEffectPayload.Entry> effects = new ArrayList<>();
+        List<ServerPlayer> shooters = new ArrayList<>();
+        // TaCZ 等模组可以对同一交点分别结算普通伤害和穿甲伤害。只合并表现，耐久与战果逐笔结算。
+        Map<Projectile, Integer> projectileEffects = new HashMap<>();
         while (!accumulatedHits.isEmpty()) {
             SubPartDamageEvent.Pre event = accumulatedHits.poll();
             if (event == null) continue;
@@ -1655,13 +1657,9 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             // 物理冲量：同样独立于耐久分支，子系统取消耐久不影响它；只收进 Level 级列表，不在此发布
             queuePhysicsImpulse(event);
             HitBox hitBox = findHitBox(ctx);
-            // 命中表现：与受击音效同源，入口取消的命中不表现（与取消即"没打中"的语义一致），
-            // 履带吸收与零耐久伤害仍表现——装甲挡下与履带吸收恰恰是最该有火花的情况
-            if (!event.isCanceled() && hitBox != null) {
-                collectHitEffect(ctx, hitBox, event.isTrackAbsorbed(), effects);
-            }
             if (event.isCanceled()) continue;
             if (event.isTrackAbsorbed()) {
+                if (hitBox != null) collectHitEffect(ctx, hitBox, event, false, effects, shooters, projectileEffects);
                 // 正伤害由履带结算并上报；零伤害没有入履带队列，在这里保留一次履带命中反馈。
                 if (event.getDamageAmount() <= 0f) {
                     var player = RewardManager.damagePlayer(ctx);
@@ -1674,6 +1672,11 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
                 entryDamage = hitBox.getSubsystem().settleHit(event);
             } else {
                 entryDamage = event.getDamageAmount();
+            }
+            // 钩子可以阻断向车体传伤，但本次实际接触和模块损坏需要保留。
+            if (hitBox != null) {
+                boolean damaged = !event.isCanceled() && entryDamage > 0f && event.getDamageAmount() > 0f && remaining > drained;
+                collectHitEffect(ctx, hitBox, event, damaged, effects, shooters, projectileEffects);
             }
             if (entryDamage <= 0f) {
                 if (!event.isCanceled()) reportSettledHit(event, 0f);
@@ -1709,9 +1712,9 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         if (!hits.isEmpty() && part.assembly != null) {
             part.assembly.onPartDamage(part, List.copyOf(hits));
         }
-        // 命中音效与火花：一批命中合成一个包，只发给能看见火花的玩家
+        // 附近表现与定向命中合并分发，同一个接收者只播放一次世界特效。
         if (!effects.isEmpty() && level instanceof ServerLevel serverLevel) {
-            SubPartHitEffectPayload.broadcast(serverLevel, getPresentationPosition(), getId(), effects);
+            SubPartHitEffectPayload.broadcast(serverLevel, getPresentationPosition(), getId(), effects, shooters);
         }
         // 在基类的判毁阶段之前提交同一个状态边沿，这样无需跨方法保存致命伤及其归属。
         if (fatalHit != null && checkDestroyed()) {
@@ -1755,57 +1758,62 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 把一笔命中记录折算成一条客户端表现条目。
+     * 服务端主线程为一笔获准的命中确定收件人。对射手保留实际结算结果，
+     * 含零扣血与履带吸收。普通攻击需要真实命中箱和交点，缺少几何的耐久结算不触发回放。
      *
-     * <p>穿甲判据用 {@link #isArmorPenetrated}，与受击音效完全同源；喷射轴按结果二选一：
-     * 击穿取命中速度方向（弹体穿出方向），未击穿与跳弹取命中面法线（火花沿装甲表面弹回）。
-     * 命中点转成相对本子部件呈现位置的偏移下发，客户端再用自己的呈现位置还原世界坐标——
-     * 因此偏移量总能压进 float 而不损失精度，载具移动时火花也贴在当时的车体上。</p>
-     *
-     * <p>每笔命中贡献一条，不做合并：霰弹会在同一个碰撞箱上落下多个弹丸，每个命中点都该有自己的火花。
-     * 一批命中表现的总数由 {@link SubPartHitEffectPayload#MAX_ENTRIES} 封顶，超出的一律不收集。</p>
-     *
-     * <p><b>调用线程：</b>主线程（统一结算阶段）。</p>
-     *
-     * @param ctx     本次命中的上下文
-     * @param hitBox  命中的碰撞箱
-     * @param trackAbsorbed 是否被履带装甲层吸收
-     * @param sink    表现条目收集列表，已满则本条不入
+     * @param ctx 入口监听后的弹道上下文
+     * @param hitBox 实际命中箱
+     * @param event 本次结算的事件
+     * @param damaged 本次命中实际扣减了宿主耐久
+     * @param effects 本批世界特效和个人反馈
+     * @param shooters 与条目逐一对应的可选射手
+     * @param projectileEffects 本批中各外部投射物最近的表现条目下标
      */
-    private void collectHitEffect(BFDamageContext ctx, HitBox hitBox, boolean trackAbsorbed,
-                                  List<SubPartHitEffectPayload.Entry> sink) {
-        if (sink.size() >= SubPartHitEffectPayload.MAX_ENTRIES) return;
-        boolean penetrated = isArmorPenetrated(ctx);
+    private void collectHitEffect(BFDamageContext ctx, HitBox hitBox, SubPartDamageEvent.Pre event, boolean damaged,
+                                  List<SubPartHitEffectPayload.Entry> effects, List<ServerPlayer> shooters,
+                                  Map<Projectile, Integer> projectileEffects) {
+        int projectileId = ctx.handler() instanceof BallisticProjectile shot ? shot.getId() : 0;
+        boolean blast = projectileId == 0 && (ctx.extensions().contains(MMDamageExtensions.SPALL_PENETRATION_MULTIPLIER)
+                || ctx.source().is(DamageTypeTags.IS_EXPLOSION));
+        ServerPlayer player = RewardManager.damagePlayer(ctx);
+        Feedback feedback = Feedback.NONE;
+        // BF 构造器把未填写的点设为 Vec3.ZERO 单例。按引用识别缺省值，允许射线实际落在世界原点。
+        if (player != null && player.level() == level && !player.isRemoved()
+                && ctx.extensions().get(MMDamageExtensions.HIT_BOX) == hitBox && hitBox.subPart == this
+                && ctx.hitPoint() != Vec3.ZERO && Double.isFinite(ctx.hitPoint().lengthSqr())
+                && !ctx.source().is(DamageTypes.FLY_INTO_WALL) && !ctx.source().is(MMDamageTypes.PART_COLLISION)
+                && part.assembly instanceof VehicleCore vehicle && MMServerConfig.HIT_REPLAY.get() > 0) {
+            VehicleRoiManager.hit(player, vehicle);
+            feedback = MMServerConfig.HIT_REPLAY.get() == 1 ? Feedback.EXTERIOR
+                    : event.isSubsystemDisabled() ? Feedback.DISABLED
+                    : (hitBox.getSubsystem() != null ? event.isSubsystemDamaged() : damaged)
+                    ? Feedback.DAMAGED : Feedback.CONTACT;
+        }
+        if (feedback == Feedback.NONE && effects.size() >= SubPartHitEffectPayload.MAX_ENTRIES) return;
+        boolean penetrated = ctx.penetrationResult() == null ? isArmorPenetrated(ctx)
+                : ctx.penetrationResult() == PenetrationResult.PENETRATED;
         Vec3 sprayDir = penetrated ? ctx.hitVelocity() : ctx.hitNormal();
         Vec3 offset = ctx.hitPoint().subtract(getPresentationPosition());
-        sink.add(new SubPartHitEffectPayload.Entry(
-                hitBox.getHitBoxKey(),
+        var effect = new SubPartHitEffectPayload.Entry(hitBox.getHitBoxKey(),
                 (float) offset.x, (float) offset.y, (float) offset.z,
                 (float) sprayDir.x, (float) sprayDir.y, (float) sprayDir.z,
-                penetrated, trackAbsorbed,
-                penetrated ? firedProjectileId(ctx) : 0, ImpactFlash.strength(ctx)));
+                penetrated, event.isTrackAbsorbed(), projectileId, ImpactFlash.strength(ctx),
+                feedback, blast, ctx.penetrationResult() == PenetrationResult.RICOCHET);
+        if (feedback != Feedback.NONE && projectileId == 0 && !blast && ctx.source().getDirectEntity() instanceof Projectile projectile) {
+            Integer previous = projectileEffects.get(projectile);
+            if (previous != null && shooters.get(previous) == player) {
+                var combined = effects.get(previous).combineContact(effect);
+                if (combined != null) {
+                    effects.set(previous, combined);
+                    return;
+                }
+            }
+            projectileEffects.put(projectile, effects.size());
+        }
+        effects.add(effect);
+        shooters.add(feedback == Feedback.NONE ? null : player);
     }
 
-    /**
-     * 打出这一击的投射物 id，只在本次命中确实会用到弹种音效时给出，否则 {@code 0}。
-     *
-     * <p>身份取 {@link BFDamageContext#handler()}——它就是发炮那一发自己的
-     * {@code BallisticProjectile}，与 {@code DamageSource} 里的直接实体不同，后者是可能尚未创建的
-     * {@code MMProjectileEntity} 投影，近距离命中时它还不存在。别的伤害来源（近战、爆炸、碰撞冲击、
-     * 其他模组的投射物）在这里没有投射物身份，客户端照常按材质取音。</p>
-     *
-     * <p>两个条件缺一不可：这一击要<b>击穿</b>（{@code Shells_Hit} 没有"没打穿"的同档事件），
-     * 弹种也要<b>配了</b> {@code sounds.fmod.hit_armour}（没配就没有可播的事件，不必让 id 上线）。
-     * 下发的是投射物 id 而不是弹种注册键：客户端按 id 现查弹种，一条条目只多一两个字节。</p>
-     *
-     * <p><b>调用线程：</b>主线程（统一结算阶段）。</p>
-     */
-    private static int firedProjectileId(BFDamageContext ctx) {
-        if (!(ctx.handler() instanceof BallisticProjectile projectile)) return 0;
-        ProjectileType type = projectile.getProjectileType();
-        if (type.getSounds().fmod().flatMap(ProjectileType.FmodSounds::hitArmour).isEmpty()) return 0;
-        return projectile.getId();
-    }
 
     /**
      * 应用一次命中的结构冲击：先算完整分配表，再逐连接点施加冲击，记录实际解扣的战果，最后发出已应用事件。

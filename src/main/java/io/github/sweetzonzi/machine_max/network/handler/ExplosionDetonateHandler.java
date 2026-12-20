@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.network.handler;
 
+import io.github.sweetzonzi.machine_max.client.render.gui.replay.HitReplayHud;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.render.post.ExplosionLightState;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.BlastDetonationEffects;
@@ -24,6 +25,7 @@ public final class ExplosionDetonateHandler {
         }
 
         ExplosionManager.get(level).addVisual(new BlastFrontVisual(payload.origin(), payload.params(), payload.seed()));
+        HitReplayHud.INSTANCE.explosion(payload);
         ExplosionLightState.onDetonate(level, payload.origin(), payload.params());
         BlastDetonationEffects.playOnDetonate(level, payload.origin(), payload.params());
     }

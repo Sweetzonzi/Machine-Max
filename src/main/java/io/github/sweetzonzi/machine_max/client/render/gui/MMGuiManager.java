@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.render.gui;
 
+import io.github.sweetzonzi.machine_max.client.render.gui.replay.HitReplayHud;
 import cn.solarmoon.spark_core.event.PhysicsLevelTickEvent;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.input.CameraController;
@@ -59,6 +60,7 @@ public class MMGuiManager {
         event.registerAboveAll(id("custom_hud"), new CustomHud());
         event.registerAboveAll(id("interact_hud"), new InteractHud());
         event.registerAboveAll(id("sight_hud"), new SightHud());
+        event.registerAboveAll(id("hit_replay"), HitReplayHud.INSTANCE);
 //        event.registerAboveAll(id("assembly_hud"), new AssemblyHud());
         Hud3DRenderer.register(new AssemblyHud3D());
     }
@@ -130,6 +132,7 @@ public class MMGuiManager {
     // 提前采样会让渲染阶段把同一发的两个视图误判为换弹，连同有效落点一起丢弃。
     @SubscribeEvent(priority = EventPriority.LOW)
     private static void onHudTick(ClientTickEvent.Post event) {
+        HitReplayHud.INSTANCE.tick();
         if (customHud == null) return;
         try {
             // 暂停菜单打开时客户端 tick 仍会推进，座位图的界面显隐可以随之刷新。
@@ -158,6 +161,7 @@ public class MMGuiManager {
     }
 
     private static void clearVehicleHud() {
+        HitReplayHud.INSTANCE.clear();
         SeatSwitchFeedback.clear();
         if (customHud != null) customHud.clearView();
         else SeatMapLayout.retain(Set.of());

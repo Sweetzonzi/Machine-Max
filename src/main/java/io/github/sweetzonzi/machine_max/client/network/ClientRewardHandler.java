@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.network;
 
+import io.github.sweetzonzi.machine_max.client.render.gui.replay.HitReplayHud;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.RewardBannerOverlay;
 import io.github.sweetzonzi.machine_max.client.sound.RewardAudio;
 import io.github.sweetzonzi.machine_max.network.payload.research.PlayerRewardBatchPayload;
@@ -9,9 +10,8 @@ import net.neoforged.api.distmarker.OnlyIn;
 /**
  * 战果批次到达客户端后的全部反应入口。
  *
- * <p>横幅与提示音是并列的两个消费者，彼此不调用：横幅负责屏幕上的累计读数与徽标，
- * 提示音负责听觉反馈。两者对同一批战果各自解释，更换或去掉其中一个不影响另一个；
- * 新增第三种反馈（例如提示条或震动）加在这里，同样不必改动已有两种。</p>
+ * <p>横幅累计读数和徽标，提示音负责听觉，命中回放按目标编号标记失效与摧毁。
+ * 三个消费者独立读取同一批战果。</p>
  */
 @OnlyIn(Dist.CLIENT)
 public final class ClientRewardHandler {
@@ -25,5 +25,6 @@ public final class ClientRewardHandler {
     public static void accept(PlayerRewardBatchPayload payload) {
         RewardBannerOverlay.accept(payload);
         RewardAudio.play(payload);
+        HitReplayHud.INSTANCE.rewards(payload);
     }
 }

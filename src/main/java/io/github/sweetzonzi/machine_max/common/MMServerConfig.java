@@ -4,6 +4,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 public class MMServerConfig {
     public static final ModConfigSpec SERVER_SPEC;
+    /** 0 关闭，1 只显示外形与接触，2 显示全部内构。 */
+    public static final ModConfigSpec.IntValue HIT_REPLAY;
 
     private static final ModConfigSpec.BooleanValue SHOULD_DESTROY_BLOCKS;
     private static final ModConfigSpec.BooleanValue PROJECTILE_DESTROY_BLOCKS;
@@ -40,6 +42,8 @@ public class MMServerConfig {
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+        HIT_REPLAY = builder.comment("Hit replay: 0 disabled, 1 exterior only, 2 internal layout.")
+                .defineInRange("hit_replay", 2, 0, 2);
 
         SHOULD_DESTROY_BLOCKS = builder
                 .comment("Whether or not the parts should destroy blocks when the impact is big enough.")
