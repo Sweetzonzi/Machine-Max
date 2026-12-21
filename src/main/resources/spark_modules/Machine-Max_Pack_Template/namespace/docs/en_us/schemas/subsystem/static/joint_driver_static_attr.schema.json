@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/joint_driver_static_attr.json",
   "title": "Animation Joint Driver Static Attributes",
-  "description": "Per-axis servo and spring drives can follow the same animation target independently or together.",
+  "description": "linear and angular provide defaults. Only axes listed in axes are driven. Each merged axis requires a spring or servo.",
   "definitions": {
     "JointDriverAxisAttr": {
       "type": "object",
@@ -10,17 +10,23 @@
         "max_force": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "Servo force or torque limit in N or N·m. Spring output is independent of this limit."
+          "description": "Servo force or torque limit in N or N·m. Springs and feedforward act independently."
         },
         "max_speed": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "Maximum servo velocity in m/s or °/s. Supply together with max_force."
+          "description": "Servo speed limit in m/s or °/s. The merged axis must provide both max_force and max_speed together."
+        },
+        "max_feedforward": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Per-axis limit on host-supplied feedforward force (N) or torque (N·m). Zero disables it. A limit alone applies no load."
         },
         "spring": {
           "type": "boolean",
           "default": false,
-          "description": "Set true to animate the spring equilibrium. Either coefficient also enables it. Omitted coefficients use the connector preset."
+          "description": "Animate the spring equilibrium. Explicit false on an axis drops inherited spring coefficients. Local stiffness or damping enables tracking. Missing coefficients use connector presets."
         },
         "stiffness": {
           "type": "number",
@@ -33,19 +39,67 @@
           "description": "Damping during animation in N·s/m or N·m·s/°."
         }
       },
-      "dependencies": {
-        "max_force": ["max_speed"],
-        "max_speed": ["max_force"]
-      },
+      "additionalProperties": false
+    },
+    "NoServoDefaults": {
+      "not": { "anyOf": [{ "required": ["max_force"] }, { "required": ["max_speed"] }] }
+    },
+    "SpringEnabled": {
       "anyOf": [
-        { "required": ["max_force"] },
         { "required": ["spring"], "properties": { "spring": { "const": true } } },
         { "required": ["stiffness"] },
         { "required": ["damping"] }
-      ],
-      "additionalProperties": false
+      ]
+    },
+    "ServoPair": {
+      "dependencies": { "max_force": ["max_speed"], "max_speed": ["max_force"] }
+    },
+    "StandaloneAxis": {
+      "allOf": [
+        { "$ref": "#/definitions/ServoPair" },
+        { "anyOf": [{ "required": ["max_force"] }, { "$ref": "#/definitions/SpringEnabled" }] }
+      ]
+    },
+    "InheritsSpring": {
+      "allOf": [{ "$ref": "#/definitions/ServoPair" }],
+      "if": { "required": ["spring"], "properties": { "spring": { "const": false } } },
+      "then": { "$ref": "#/definitions/StandaloneAxis" }
     }
   },
+  "allOf": [
+    {
+      "if": { "required": ["linear"], "properties": { "linear": { "required": ["max_force"], "not": { "required": ["max_speed"] } } } },
+      "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]$": { "required": ["max_speed"] } } } } }
+    },
+    {
+      "if": { "required": ["linear"], "properties": { "linear": { "required": ["max_speed"], "not": { "required": ["max_force"] } } } },
+      "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]$": { "required": ["max_force"] } } } } }
+    },
+    {
+      "if": { "properties": { "linear": { "$ref": "#/definitions/NoServoDefaults" } } },
+      "then": {
+        "if": { "required": ["linear"], "properties": { "linear": { "$ref": "#/definitions/SpringEnabled" } } },
+        "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]$": { "$ref": "#/definitions/InheritsSpring" } } } } },
+        "else": { "properties": { "axes": { "patternProperties": { "^[XYZ]$": { "$ref": "#/definitions/StandaloneAxis" } } } } }
+      }
+    },
+    {
+      "if": { "required": ["angular"], "properties": { "angular": { "required": ["max_force"], "not": { "required": ["max_speed"] } } } },
+      "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]R$": { "required": ["max_speed"] } } } } }
+    },
+    {
+      "if": { "required": ["angular"], "properties": { "angular": { "required": ["max_speed"], "not": { "required": ["max_force"] } } } },
+      "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]R$": { "required": ["max_force"] } } } } }
+    },
+    {
+      "if": { "properties": { "angular": { "$ref": "#/definitions/NoServoDefaults" } } },
+      "then": {
+        "if": { "required": ["angular"], "properties": { "angular": { "$ref": "#/definitions/SpringEnabled" } } },
+        "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]R$": { "$ref": "#/definitions/InheritsSpring" } } } } },
+        "else": { "properties": { "axes": { "patternProperties": { "^[XYZ]R$": { "$ref": "#/definitions/StandaloneAxis" } } } } }
+      }
+    }
+  ],
   "properties": {
     "particles": { "$ref": "particles.schema.json" },
     "$schema": {
@@ -67,6 +121,14 @@
       "default": "XYZ",
       "description": "Bullet extrinsic rotation order. The default XYZ corresponds to intrinsic ZYX in Blockbench. Translation-only drivers ignore this field."
     },
+    "linear": {
+      "description": "Defaults for X, Y and Z. Only entries listed in axes are driven.",
+      "allOf": [{ "$ref": "#/definitions/JointDriverAxisAttr" }]
+    },
+    "angular": {
+      "description": "Defaults for XR, YR and ZR. Only entries listed in axes are driven.",
+      "allOf": [{ "$ref": "#/definitions/JointDriverAxisAttr" }]
+    },
     "axes": {
       "type": "object",
       "properties": {
@@ -79,7 +141,7 @@
       },
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "Drive the declared axes while animation affects the locator. Release restores connector springs and prior motor settings."
+      "description": "Declare at least one driven axis. An empty object inherits its group defaults. Explicit fields take precedence. Release restores connector and motor settings."
     },
     "sounds": {
       "type": "object",
@@ -96,14 +158,13 @@
   "examples": [
     {
       "type": "machine_max:joint_driver",
-      "rotation_order": "XYZ",
+      "linear": { "max_force": 1600, "max_speed": 0.8 },
+      "angular": { "spring": true, "max_force": 8, "max_speed": 900, "max_feedforward": 15 },
       "axes": {
-        "YR": {
-          "max_force": 1200,
-          "max_speed": 90
-        },
-        "XR": { "stiffness": 0.8, "damping": 0.066, "max_force": 5, "max_speed": 900 },
-        "ZR": { "spring": true }
+        "X": { "max_speed": 0.12 },
+        "XR": {},
+        "YR": { "max_feedforward": 5 },
+        "ZR": { "max_feedforward": 0 }
       }
     }
   ]

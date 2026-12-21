@@ -2,13 +2,18 @@ package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.animation.anim.AnimInstance;
 import cn.solarmoon.spark_core.util.PPhase;
+import com.google.gson.JsonParser;
 import com.jme3.bullet.RotationOrder;
 import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
+import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.JointDriverSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.JointDriverSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehiclePlacementService;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.core.BlockPos;
@@ -64,7 +69,7 @@ public final class JointDriverDoorGameTest {
         var done = new CompletableFuture<Void>();
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle)
-                        && vehicle.getActorEntity() != null, "等待整车入世 " + name))
+                        && vehicle.getActorEntity() != null && !vehicle.isWaitingForTerrain(), "等待整车和物理地形就绪 " + name))
                 .thenExecute(() -> {
                     List<JointDriverSubsystem> drivers = new ArrayList<>();
                     for (String door : doors) {
@@ -80,11 +85,14 @@ public final class JointDriverDoorGameTest {
                         clip.enter();
                         drivers.add(driver);
                     }
-                    // 与 enter 同队列，在一个物理步内完成姿态混合和开位目标检查。
-                    drivers.getFirst().getPhysicsLevel().submitImmediateTask(PPhase.ALL, () -> {
+                    var slider = name.equals("van") ? sliderWithFeedforward(drivers.stream()
+                            .filter(d -> d.name.contains("_back_door_")).findFirst().orElseThrow()) : null;
+                    // 解除地形等待的刚体钉住在 PRE 阶段执行，排在它之后检查驱动出力。
+                    drivers.getFirst().getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
                         try {
                             drivers.getFirst().getSubPart().part.onPrePhysicsTick();
                             for (var driver : drivers) assertOpenTarget(name, driver);
+                            if (slider != null) checkFeedforward(slider);
                             done.complete(null);
                         } catch (RuntimeException | Error error) {
                             done.completeExceptionally(error);
@@ -97,6 +105,63 @@ public final class JointDriverDoorGameTest {
                     ObjectManager.removeVehicle(vehicle, false);
                     done.join();
                 }).thenSucceed();
+    }
+
+    /**
+     * 主线程为滑门构造独立测试型号。安装属性持有定义，构造后即可清理登记。
+     *
+     * @param door 实车滑门的驱动器
+     * @return 共用滑门挂点、仅用于原驱动释放后的前馈试验的执行器
+     */
+    private static JointDriverSubsystem sliderWithFeedforward(JointDriverSubsystem door) {
+        var id = ResourceLocation.parse("machine_max_test:slider_feedforward");
+        var definition = JointDriverSubsystemStaticAttr.CODEC.codec().parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"linear":{"max_force":1,"max_speed":0.8,"max_feedforward":20},"axes":{"Y":{},"Z":{}}}
+                """)).getOrThrow();
+        if (MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.putIfAbsent(id, definition) != null) {
+            throw new AssertionError("试验型号冲突 " + id);
+        }
+        try {
+            return new JointDriverSubsystemAttr(id, door.attr.controlledConnector)
+                    .createSubsystem(door.getOwner(), "slider_feedforward");
+        } finally {
+            MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.remove(id, definition);
+        }
+    }
+
+    /**
+     * 物理线程检查本步仅接收一次负载，接管前、释放后和锁定轴上都不能施力。
+     *
+     * @param driver 原滑门驱动已释放的测试执行器
+     */
+    private static void checkFeedforward(JointDriverSubsystem driver) {
+        var joint = driver.connector.joint;
+        var body = joint.getBodyB();
+        var before = body.totalAppliedForce(null);
+        if (joint.get(MotorParam.LowerLimit, 1) != joint.get(MotorParam.UpperLimit, 1)) {
+            throw new AssertionError("滑门的平动 Y 轴应锁定");
+        }
+        var basis = joint.calculatedBasisA(null);
+        var direction = basis.mult(Vector3f.UNIT_Z, new Vector3f());
+        // X 未声明，Y 已声明但锁定，只有 Z 应收到限幅后的力。
+        var force = basis.mult(new Vector3f(100, 100, 100), new Vector3f());
+        driver.applyFeedforward(joint, force, Vector3f.ZERO);
+        if (!body.totalAppliedForce(null).equals(before)) throw new AssertionError("接管前不应施力");
+        driver.onPostAnimationPhysicsTick();
+        driver.applyFeedforward(joint, force, Vector3f.ZERO);
+        driver.applyFeedforward(joint, force, Vector3f.ZERO);
+        var delta = body.totalAppliedForce(null).subtractLocal(before);
+        if (!(delta.distance(direction.mult(20f)) < 1e-3f)) {
+            throw new AssertionError("滑门应只接收一次 20 N 前馈，实际 " + delta
+                    + "，刚体平动系数 " + body.getLinearFactor(null));
+        }
+        driver.onPostAnimationPhysicsTick();
+        driver.setActive(false);
+        driver.onPostAnimationPhysicsTick();
+        driver.applyFeedforward(joint, force, Vector3f.ZERO);
+        if (!body.totalAppliedForce(null).subtractLocal(before).equals(delta)) {
+            throw new AssertionError("释放后的滑门仍在接收前馈");
+        }
     }
 
     private static void assertOpenTarget(String name, JointDriverSubsystem driver) {

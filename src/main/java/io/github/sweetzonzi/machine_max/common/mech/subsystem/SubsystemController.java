@@ -6,6 +6,7 @@ import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.EnergyGrid;
+import com.jme3.bullet.joints.New6Dof;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerProducer;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
@@ -57,6 +58,21 @@ public class SubsystemController implements ISignalBus {
 
     /** 是否已经跑过首次订阅；此前加入的子系统由 {@link #initAllSubsystems()} 统一 attach。 */
     private boolean initialized;
+
+    volatile long ikRevision;
+    @Getter(lombok.AccessLevel.NONE)
+    private AssemblyIK ik;
+
+    /** 物理线程按需绑定装配体定位任务。无需 IK 的宿主不分配骨架。 */
+    public AssemblyIK ik() {
+        if (ik == null) ik = new AssemblyIK(this);
+        return ik;
+    }
+
+    @Nullable
+    JointPose jointTarget(JointDriverSubsystem driver, New6Dof joint) {
+        return ik == null ? null : ik.target(driver, joint);
+    }
 
     /** 客户端待应用的权威同步值，业务 tick 收尾统一落地。 */
     private final SyncValueBuffer pendingValues = new SyncValueBuffer();
@@ -197,6 +213,8 @@ public class SubsystemController implements ISignalBus {
     }
 
     /** 物理 tick 前调用所有子系统的 onPrePhysicsTick（物理引擎步进前更新控制量） */    public void prePhysicsTick() {
+        // 宿主可能因区块休眠跳过上一步的动画阶段。
+        if (ik != null) ik.finish();
         Level previous = PRE_PHYSICS_LEVEL.get();
         PRE_PHYSICS_LEVEL.set(level);
         try {
@@ -230,9 +248,13 @@ public class SubsystemController implements ISignalBus {
 
     /** 所有部件动画混合完成后调用各子系统，在本物理步求解前应用动画驱动目标。 */
     public void postAnimationPhysicsTick() {
-        Set<AbstractSubsystem> snapshot = allSubsystems;
-        for (AbstractSubsystem subsystem : snapshot) {
-            if (subsystem != null) subsystem.onPostAnimationPhysicsTick();
+        try {
+            if (ik != null) ik.solve();
+            for (var subsystem : allSubsystems) {
+                if (subsystem != null) subsystem.onPostAnimationPhysicsTick();
+            }
+        } finally {
+            if (ik != null) ik.finish();
         }
     }
 
@@ -278,6 +300,7 @@ public class SubsystemController implements ISignalBus {
             if (member != null) ordered.add(member);
         }
         allSubsystems = Collections.unmodifiableSet(ordered);
+        ikRevision++;
     }
 
     /** 每个子系统恰好 attach 一次；跨载具转移过来的已 attach 实例只重新订阅。 */
@@ -308,6 +331,7 @@ public class SubsystemController implements ISignalBus {
     }
 
     public void onVehicleStructureChanged() {
+        ikRevision++;
         // 重建总线订阅
         rebuildSubscriptions();
         initialized = true;

@@ -366,8 +366,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/joint_driver_static_attr.schema.json",
-        "bytes": 4072,
-        "sha256": "0f578861a4f65a64e64cc7f2f3c0b014be5621b59db2b728cab7061904c31e3b"
+        "bytes": 7465,
+        "sha256": "de5d62791c6594c7b8fb31b02fd3755330fa87e03c2d8ea2b6e8aa817adfe3a7"
       },
       {
         "path": "references/schemas/subsystem/static/launcher_static_attr.schema.json",

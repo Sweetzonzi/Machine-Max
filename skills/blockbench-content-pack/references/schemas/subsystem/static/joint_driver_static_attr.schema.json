@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/joint_driver_static_attr.json",
   "title": "动画关节执行器静态属性",
-  "description": "设置关节旋转顺序和各轴的动画跟随方式。伺服与弹簧可独立启用或共用同一目标。",
+  "description": "linear 和 angular 提供平动和转动默认参数。只接管 axes 点名的轴，逐字段覆盖后至少启用弹簧或伺服。",
   "definitions": {
     "JointDriverAxisAttr": {
       "type": "object",
@@ -10,17 +10,23 @@
         "max_force": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "伺服力上限（N 或 N·m）。弹簧输出独立于此上限。"
+          "description": "伺服力或力矩上限（N 或 N·m）。弹簧和前馈独立出力。"
         },
         "max_speed": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "伺服最大速度（m/s 或 °/s）。与 max_force 成对填写。"
+          "description": "伺服速度上限（m/s 或 °/s）。合并后必须与 max_force 成对出现。"
+        },
+        "max_feedforward": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "宿主提供的前馈力（N）或力矩（N·m）的逐轴上限。0 关闭此轴前馈。仅设置上限不会自行产生力。"
         },
         "spring": {
           "type": "boolean",
           "default": false,
-          "description": "设为 true 让弹簧平衡点跟随动画。指定刚度或阻尼也会启用跟随，省略的系数沿用连接点预设。"
+          "description": "让弹簧平衡点跟随动画。轴上显式 false 忽略组内弹簧系数。轴上填写刚度或阻尼会启用跟随，缺省系数取连接点预设。"
         },
         "stiffness": {
           "type": "number",
@@ -33,19 +39,67 @@
           "description": "驱动期间的阻尼（N·s/m 或 N·m·s/°）。"
         }
       },
-      "dependencies": {
-        "max_force": ["max_speed"],
-        "max_speed": ["max_force"]
-      },
+      "additionalProperties": false
+    },
+    "NoServoDefaults": {
+      "not": { "anyOf": [{ "required": ["max_force"] }, { "required": ["max_speed"] }] }
+    },
+    "SpringEnabled": {
       "anyOf": [
-        { "required": ["max_force"] },
         { "required": ["spring"], "properties": { "spring": { "const": true } } },
         { "required": ["stiffness"] },
         { "required": ["damping"] }
-      ],
-      "additionalProperties": false
+      ]
+    },
+    "ServoPair": {
+      "dependencies": { "max_force": ["max_speed"], "max_speed": ["max_force"] }
+    },
+    "StandaloneAxis": {
+      "allOf": [
+        { "$ref": "#/definitions/ServoPair" },
+        { "anyOf": [{ "required": ["max_force"] }, { "$ref": "#/definitions/SpringEnabled" }] }
+      ]
+    },
+    "InheritsSpring": {
+      "allOf": [{ "$ref": "#/definitions/ServoPair" }],
+      "if": { "required": ["spring"], "properties": { "spring": { "const": false } } },
+      "then": { "$ref": "#/definitions/StandaloneAxis" }
     }
   },
+  "allOf": [
+    {
+      "if": { "required": ["linear"], "properties": { "linear": { "required": ["max_force"], "not": { "required": ["max_speed"] } } } },
+      "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]$": { "required": ["max_speed"] } } } } }
+    },
+    {
+      "if": { "required": ["linear"], "properties": { "linear": { "required": ["max_speed"], "not": { "required": ["max_force"] } } } },
+      "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]$": { "required": ["max_force"] } } } } }
+    },
+    {
+      "if": { "properties": { "linear": { "$ref": "#/definitions/NoServoDefaults" } } },
+      "then": {
+        "if": { "required": ["linear"], "properties": { "linear": { "$ref": "#/definitions/SpringEnabled" } } },
+        "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]$": { "$ref": "#/definitions/InheritsSpring" } } } } },
+        "else": { "properties": { "axes": { "patternProperties": { "^[XYZ]$": { "$ref": "#/definitions/StandaloneAxis" } } } } }
+      }
+    },
+    {
+      "if": { "required": ["angular"], "properties": { "angular": { "required": ["max_force"], "not": { "required": ["max_speed"] } } } },
+      "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]R$": { "required": ["max_speed"] } } } } }
+    },
+    {
+      "if": { "required": ["angular"], "properties": { "angular": { "required": ["max_speed"], "not": { "required": ["max_force"] } } } },
+      "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]R$": { "required": ["max_force"] } } } } }
+    },
+    {
+      "if": { "properties": { "angular": { "$ref": "#/definitions/NoServoDefaults" } } },
+      "then": {
+        "if": { "required": ["angular"], "properties": { "angular": { "$ref": "#/definitions/SpringEnabled" } } },
+        "then": { "properties": { "axes": { "patternProperties": { "^[XYZ]R$": { "$ref": "#/definitions/InheritsSpring" } } } } },
+        "else": { "properties": { "axes": { "patternProperties": { "^[XYZ]R$": { "$ref": "#/definitions/StandaloneAxis" } } } } }
+      }
+    }
+  ],
   "properties": {
     "particles": { "$ref": "particles.schema.json" },
     "$schema": {
@@ -80,6 +134,14 @@
       "default": "XYZ",
       "description": "Bullet 固定轴顺序。默认 XYZ 对应 Blockbench 局部轴 ZYX。仅驱动平移时忽略此项。"
     },
+    "linear": {
+      "description": "X、Y、Z 的默认参数。仅列入 axes 的轴生效。",
+      "allOf": [{ "$ref": "#/definitions/JointDriverAxisAttr" }]
+    },
+    "angular": {
+      "description": "XR、YR、ZR 的默认参数。仅列入 axes 的轴生效。",
+      "allOf": [{ "$ref": "#/definitions/JointDriverAxisAttr" }]
+    },
     "axes": {
       "type": "object",
       "properties": {
@@ -92,7 +154,7 @@
       },
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "动画影响挂点时接管声明的轴，释放后恢复连接点弹簧预设和接管前的电机状态。"
+      "description": "至少声明一个接管轴。{} 继承同类轴的默认值，显式字段优先。释放时恢复连接点预设与电机状态。"
     },
     "sounds": {
       "type": "object",
@@ -109,14 +171,13 @@
   "examples": [
     {
       "type": "machine_max:joint_driver",
-      "rotation_order": "XYZ",
+      "linear": { "max_force": 1600, "max_speed": 0.8 },
+      "angular": { "spring": true, "max_force": 8, "max_speed": 900, "max_feedforward": 15 },
       "axes": {
-        "YR": {
-          "max_force": 1200,
-          "max_speed": 90
-        },
-        "XR": { "stiffness": 0.8, "damping": 0.066, "max_force": 5, "max_speed": 900 },
-        "ZR": { "spring": true }
+        "X": { "max_speed": 0.12 },
+        "XR": {},
+        "YR": { "max_feedforward": 5 },
+        "ZR": { "max_feedforward": 0 }
       }
     }
   ]

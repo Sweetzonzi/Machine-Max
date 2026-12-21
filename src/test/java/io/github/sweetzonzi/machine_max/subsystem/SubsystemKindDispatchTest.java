@@ -230,6 +230,68 @@ class SubsystemKindDispatchTest {
     }
 
     @Test
+    void jointDriverMergesOnlyDeclaredAxesBeforeValidating() {
+        var definition = assertInstanceOf(JointDriverSubsystemStaticAttr.class, parseStatic("""
+                {"type":"machine_max:joint_driver",
+                 "linear":{"max_force":1600,"max_feedforward":300},
+                 "angular":{"spring":true,"stiffness":0.8,"damping":0.066,
+                            "max_force":8,"max_speed":900,"max_feedforward":15},
+                 "axes":{"X":{"max_speed":0.12},"Z":{"max_speed":0.8,"max_feedforward":0},
+                         "XR":{},"YR":{"max_force":2,"damping":0,"max_feedforward":5},
+                         "ZR":{"spring":false}}}
+                """));
+        assertEquals(java.util.Set.of(Axis.X, Axis.Z, Axis.XR, Axis.YR, Axis.ZR), definition.axes.keySet());
+        var x = definition.axes.get(Axis.X);
+        assertEquals(1600f, x.maxForce());
+        assertEquals(0.12f, x.maxSpeed());
+        assertFalse(x.spring());
+        assertEquals(300f, x.maxFeedforward());
+        assertEquals(0f, definition.axes.get(Axis.Z).maxFeedforward());
+        var xr = definition.axes.get(Axis.XR);
+        assertEquals(8f, xr.maxForce());
+        assertEquals(15f, xr.maxFeedforward());
+        assertEquals(0.066f, xr.damping().orElseThrow());
+        var yr = definition.axes.get(Axis.YR);
+        assertEquals(900f, yr.maxSpeed());
+        assertEquals(2f, yr.maxForce());
+        assertEquals(0.8f, yr.stiffness().orElseThrow());
+        assertEquals(0f, yr.damping().orElseThrow());
+        assertEquals(5f, yr.maxFeedforward());
+        var zr = definition.axes.get(Axis.ZR);
+        assertFalse(zr.spring());
+        assertTrue(zr.stiffness().isEmpty() && zr.damping().isEmpty());
+
+        var saved = AbstractSubsystemStaticAttr.CODEC.encodeStart(JsonOps.INSTANCE, definition).getOrThrow();
+        var restored = assertInstanceOf(JointDriverSubsystemStaticAttr.class, parseStatic(saved.toString()));
+        assertEquals(definition.axes, restored.axes);
+    }
+
+    @Test
+    void jointDriverRejectsIncompleteOrInvalidEffectiveAxes() {
+        for (String json : List.of(
+                """
+                {"angular":{"spring":true},"axes":{}}
+                """, """
+                {"linear":{"max_force":2},"axes":{"X":{"spring":true}}}
+                """, """
+                {"angular":{"max_speed":30},"axes":{"X":{"max_force":5}}}
+                """, """
+                {"angular":{"max_feedforward":2},"axes":{"XR":{}}}
+                """, """
+                {"linear":{"spring":true,"max_feedforward":-1},"axes":{"Y":{}}}
+                """, """
+                {"angular":{"spring":true},"axes":{"XR":{"max_feedforward":-1}}}
+                """, """
+                {"angular":{"spring":true},"axes":{"YR":{"spring":false}}}
+                """, """
+                {"linear":{"spring":true},"axes":{"XN":{}}}
+                """)) {
+            assertTrue(JointDriverSubsystemStaticAttr.CODEC.codec()
+                    .parse(JsonOps.INSTANCE, JsonParser.parseString(json)).isError(), json);
+        }
+    }
+
+    @Test
     void jointDriveRejectsEmptyAxesUnpairedServoAndInvalidCoefficients() {
         for (String json : List.of("{}", "{\"spring\":false}", "{\"max_speed\":3}",
                 "{\"spring\":true,\"max_force\":2}", "{\"spring\":true,\"stiffness\":-1}",

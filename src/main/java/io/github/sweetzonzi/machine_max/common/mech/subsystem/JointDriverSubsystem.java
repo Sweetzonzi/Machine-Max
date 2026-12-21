@@ -7,10 +7,12 @@ import cn.solarmoon.spark_core.animation.model.origin.OBone;
 import cn.solarmoon.spark_core.animation.model.origin.OLocator;
 import cn.solarmoon.spark_core.util.PPhase;
 import com.jme3.bullet.RotationOrder;
+import com.jme3.bullet.joints.JointEnd;
 import com.jme3.bullet.joints.New6Dof;
 import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
+import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.JointDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverAxisAttr;
@@ -20,9 +22,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConne
 import io.github.sweetzonzi.machine_max.util.data.Axis;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /** 以连接点 locator 的动画姿态为目标，逐轴驱动高级连接器的伺服或弹簧。 */
 public class JointDriverSubsystem extends BasicSubsystem {
@@ -36,11 +36,36 @@ public class JointDriverSubsystem extends BasicSubsystem {
     private New6Dof drivenJoint;
     @Nullable
     private RotationOrder previousRotationOrder;
-    private Map<Integer, MotorState> previousMotorStates = Map.of();
+    private final MotorState[] previousMotorStates = new MotorState[6];
+    private int drivenAxes;
+    final int configuredAxes;
+    @Nullable
+    private final JointFeedforward feedforward;
+    /** 写入目标时记录可出力的自由度，宿主提交本步合力后清空。 */
+    private int feedforwardAxes;
+    private OLocator sampledLocator;
+    private List<OBone> sampledBones = List.of();
+    private New6Dof sampledJoint;
+    private Quaternion frameRotation;
 
+    /**
+     * 主线程绑定声明的受控轴。仅为允许前馈的驱动器分配物理步工作区。
+     *
+     * @param owner 安装执行器的子零件宿主
+     * @param name 子系统在本宿主上的名称
+     * @param attr 受控连接点和驱动型号
+     */
     public JointDriverSubsystem(ISubsystemHost owner, String name, JointDriverSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
+        int mask = 0;
+        boolean hasFeedforward = false;
+        for (var entry : attr.staticAttribute.axes.entrySet()) {
+            mask |= 1 << entry.getKey().getValue();
+            hasFeedforward |= entry.getValue().maxFeedforward() > 0f;
+        }
+        configuredAxes = mask;
+        feedforward = hasFeedforward ? new JointFeedforward(attr.staticAttribute.axes) : null;
         this.rotationOrder = attr.staticAttribute.axes.keySet().stream().anyMatch(Axis::isRotational)
                 ? RotationOrder.valueOf(attr.staticAttribute.rotationOrder) : null;
         if (owner.getSubPart() != null
@@ -52,46 +77,89 @@ public class JointDriverSubsystem extends BasicSubsystem {
         }
     }
 
-    /** 物理线程在动画采样后写入本步关节目标，片段退出或关节更换时释放接管。 */
+    /**
+     * 物理线程在动画或 IK 采样后写入本步关节目标，并为本步前馈确定可出力的轴。
+     * 片段退出或关节更换时释放接管。
+     */
     @Override
     public void onPostAnimationPhysicsTick() {
+        feedforwardAxes = 0;
         if (!isActive() || connector == null || connector.joint == null
                 || connector.joint.getPhysicsSpace() == null) {
             releaseDrive();
             return;
         }
 
-        Transform animatedLocator = sampleAnimatedLocator();
-        if (animatedLocator == null) {
-            releaseDrive();
-            return;
-        }
-
         New6Dof joint = connector.joint;
-        if (joint != drivenJoint) {
-            releaseDrive();
-            previousMotorStates = captureMotorStates(joint);
+        var assembly = connector.subPart.part.assembly;
+        var solved = assembly == null ? null : assembly.getSubsystemController().jointTarget(this, joint);
+        JointTargetSampler.Target animation = solved == null ? sampleAnimation() : null;
+        int axes = solved != null ? solved.targetAxes : animation == null ? 0 : configuredAxes;
+        if (drivenJoint != joint || axes == 0) releaseDrive();
+        if (axes == 0) return;
+
+        if (drivenJoint == null) {
+            drivenJoint = joint;
             if (rotationOrder != null) {
                 previousRotationOrder = joint.getRotationOrder();
                 joint.setRotationOrder(rotationOrder);
             }
-            attr.staticAttribute.axes.forEach((axis, config) -> configureAxis(joint, axis.getValue(), config));
-            drivenJoint = joint;
         }
-
-        Transform restLocator = connector.subPart.getLocatorLocalTransform(connector.attr.locatorName);
-        Quaternion frameRotation = connector.actualTransform.getRotation()
-                .mult(new Quaternion().fromAngles(0f, (float) Math.PI, 0f));
-        JointTargetSampler.Target target = JointTargetSampler.sample(
-                restLocator, animatedLocator, frameRotation, rotationOrder);
-
-        for (Map.Entry<Axis, JointDriverAxisAttr> entry : attr.staticAttribute.axes.entrySet()) {
+        for (var entry : attr.staticAttribute.axes.entrySet()) {
             int axis = entry.getKey().getValue();
-            JointDriverAxisAttr axisAttr = entry.getValue();
-            applyTarget(joint, axis, JointTargetSampler.servoTarget(target, entry.getKey()), axisAttr);
+            int bit = 1 << axis;
+            var config = entry.getValue();
+            if ((axes & bit) == 0) {
+                if ((drivenAxes & bit) != 0) releaseAxis(joint, axis, config);
+                continue;
+            }
+            if ((drivenAxes & bit) == 0) {
+                previousMotorStates[axis] = new MotorState(joint.isMotorEnabled(axis), joint.isServoEnabled(axis),
+                        joint.get(MotorParam.MaxMotorForce, axis), joint.get(MotorParam.TargetVelocity, axis),
+                        joint.get(MotorParam.ServoTarget, axis));
+                configureAxis(joint, axis, config);
+            }
+            float target = solved != null ? solved.targets[axis] : JointTargetSampler.servoTarget(animation, entry.getKey());
+            applyTarget(joint, axis, target, config);
         }
+        drivenAxes = axes;
         joint.getBodyA().activate();
         joint.getBodyB().activate();
+    }
+
+    /**
+     * 物理线程在本步所有动画和 IK 目标写入后、Bullet 求解前调用一次。宿主先合并各项负载，
+     * 本方法只在当前接管的自由度上施加限幅后的前馈，两端互为反作用。未调用时本步无前馈。
+     * 旋转约束轴接近共面时跳过本步力矩，平动前馈独立生效。
+     *
+     * @param joint 宿主计算负载时绑定的关节，换装后旧关节的请求无效
+     * @param forceWorld 施加于 B 端枢轴的世界空间合力（N），无平动需求传零向量
+     * @param torqueWorld 施加于 B 端的世界空间力矩（N·m），以 B 端枢轴为参考，无转动需求传零向量
+     */
+    public void applyFeedforward(New6Dof joint, Vector3f forceWorld, Vector3f torqueWorld) {
+        if (feedforwardAxes == 0 || feedforward == null || drivenJoint == null || joint != drivenJoint
+                || connector == null || connector.joint != joint || joint.getPhysicsSpace() == null
+                || !joint.isEnabled() || !isActive()) return;
+        int axes = feedforwardAxes;
+        feedforwardAxes = 0;
+        feedforward.apply(joint, axes, forceWorld, torqueWorld);
+    }
+
+    RotationOrder effectiveOrder(New6Dof joint) {
+        return rotationOrder == null ? joint.getRotationOrder() : rotationOrder;
+    }
+
+    /** 物理线程读取驱动端本步混合姿态。基础动画和 IK 共用挂点换基。 */
+    @Nullable
+    JointTargetSampler.Target sampleAnimation() {
+        Transform animated = sampleAnimatedLocator();
+        if (animated == null) return null;
+        Transform rest = connector.subPart.getLocatorLocalTransform(connector.attr.locatorName);
+        if (sampledJoint != connector.joint) {
+            sampledJoint = connector.joint;
+            frameRotation = sampledJoint.getFrameTransform(JointEnd.A, null).getRotation();
+        }
+        return JointTargetSampler.sample(rest, animated, frameRotation, rotationOrder);
     }
 
     /**
@@ -119,6 +187,7 @@ public class JointDriverSubsystem extends BasicSubsystem {
 
     /**
      * 物理线程将同一动画目标写给该轴启用的驱动。平衡点使用 Bullet 关节读数。
+     * 复用本步限位排除锁定轴，避免施加前馈时再次跨 JNI 查询。
      *
      * @param joint 当前安装的关节
      * @param axis 自由度序号，范围 0～5
@@ -129,6 +198,7 @@ public class JointDriverSubsystem extends BasicSubsystem {
         float lower = joint.get(MotorParam.LowerLimit, axis);
         float upper = joint.get(MotorParam.UpperLimit, axis);
         float target = lower <= upper ? Math.clamp(requestedTarget, lower, upper) : requestedTarget;
+        if (config.maxFeedforward() > 0f && lower != upper) feedforwardAxes |= 1 << axis;
         connector.setAnimationTarget(axis, target);
         if (config.spring()) joint.setEquilibriumPoint(axis, target);
         if (config.maxForce() > 0f) joint.set(MotorParam.ServoTarget, axis, target);
@@ -136,11 +206,12 @@ public class JointDriverSubsystem extends BasicSubsystem {
 
     private boolean hasAnimationContribution(List<OBone> boneChain) {
         for (AnimLayer layer : getSubPart().part.animController.getLayers().values()) {
-            for (AnimInstance animation : layer.snapshotAnimations()) {
+            // 层集合由物理线程持有。在混合结束后遍历，不需要为每个关节复制播放列表。
+            for (AnimInstance animation : layer.getAnimations()) {
                 if (!JointTargetSampler.hasDriveTarget(animation.getOrigin().getLoop(), animation.getTime(),
                         animation.getMaxLength(), animation.getCurrentWeight())) continue;
                 for (OBone bone : boneChain) {
-                    if (animation.getOrigin().getBones().containsKey(bone.getName())) return true;
+                    if (animation.getOrigin().hasTransform(bone.getName())) return true;
                 }
             }
         }
@@ -155,40 +226,29 @@ public class JointDriverSubsystem extends BasicSubsystem {
         OLocator locator = model.getOrigin().getLocators().get(connector.attr.locatorName);
         if (locator == null) return null;
 
-        List<OBone> chain = JointTargetSampler.locatorBoneChain(locator, subPart.attr.startBone);
-        if (chain.isEmpty() || !hasAnimationContribution(chain)) return null;
-        return JointTargetSampler.animatedLocator(locator, chain, model.getPose()::getPhysicsLocalTransform,
+        if (sampledLocator != locator) {
+            sampledLocator = locator;
+            sampledBones = JointTargetSampler.locatorBoneChain(locator, subPart.attr.startBone);
+        }
+        if (sampledBones.isEmpty() || !hasAnimationContribution(sampledBones)) return null;
+        return JointTargetSampler.animatedLocator(locator, sampledBones, model.getPose()::getPhysicsLocalTransform,
                 subPart.attr.getScale(), subPart.getLocalMassCenterTransform());
     }
 
-    private Map<Integer, MotorState> captureMotorStates(New6Dof joint) {
-        Map<Integer, MotorState> states = new LinkedHashMap<>();
-        for (Axis configuredAxis : attr.staticAttribute.axes.keySet()) {
-            int axis = configuredAxis.getValue();
-            boolean motorEnabled = joint.isMotorEnabled(axis);
-            boolean servoEnabled = joint.isServoEnabled(axis);
-            states.put(axis, new MotorState(
-                    motorEnabled,
-                    servoEnabled,
-                    joint.get(MotorParam.MaxMotorForce, axis),
-                    joint.get(MotorParam.TargetVelocity, axis),
-                    joint.get(MotorParam.ServoTarget, axis)));
-        }
-        return Map.copyOf(states);
-    }
-
-    /** 物理线程释放本驱动写入的轴。被动弹簧由连接点重建，其他控制器的电机状态按接管前的值恢复。 */
+    /**
+     * 物理线程释放本驱动实际接管的轴并清空前馈掩码。
+     * 换装后只清理本地状态，避免向新关节写入旧电机参数。
+     */
     private void releaseDrive() {
+        feedforwardAxes = 0;
+        sampledJoint = null;
         New6Dof joint = drivenJoint;
         if (joint == null) return;
         boolean installed = joint == connector.joint;
         if (installed && previousRotationOrder != null) joint.setRotationOrder(previousRotationOrder);
         for (var entry : attr.staticAttribute.axes.entrySet()) {
             int axis = entry.getKey().getValue();
-            connector.setAnimationTarget(axis, Float.NaN);
-            if (!installed) continue;
-            if (entry.getValue().spring()) connector.restoreSpring(axis);
-            restoreAxis(joint, axis, previousMotorStates.get(axis));
+            if ((drivenAxes & (1 << axis)) != 0) releaseAxis(joint, axis, entry.getValue());
         }
         if (installed) {
             joint.getBodyA().activate();
@@ -196,7 +256,16 @@ public class JointDriverSubsystem extends BasicSubsystem {
         }
         drivenJoint = null;
         previousRotationOrder = null;
-        previousMotorStates = Map.of();
+        drivenAxes = 0;
+    }
+
+    private void releaseAxis(New6Dof joint, int axis, JointDriverAxisAttr config) {
+        connector.setAnimationTarget(axis, Float.NaN);
+        if (joint == connector.joint) {
+            if (config.spring()) connector.restoreSpring(axis);
+            restoreAxis(joint, axis, previousMotorStates[axis]);
+        }
+        previousMotorStates[axis] = null;
     }
 
     private static void restoreAxis(New6Dof joint, int axis, MotorState state) {

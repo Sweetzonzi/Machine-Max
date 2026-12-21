@@ -9,18 +9,10 @@
   // 闭位静力矩超过 250 N·m 的铰链改用 machine_max:rotation_joint_driver_heavy。
   // 盖板要停在开度上得靠驱动器持续给目标角，所以盖板的开片段写 loop: true、关片段写单次（走完松手，由锁扣承力）。
   // 速度取 180 °/s：75° 的舱盖约 0.4 s 走完。
+  "angular": { "max_force": 250, "max_speed": 180 },
   "axes": {
-    "XR": {
-      "max_force": 250,
-      "max_speed": 180
-    },
-    "YR": {
-      "max_force": 250,
-      "max_speed": 180
-    },
-    "ZR": {
-      "max_force": 250,
-      "max_speed": 180
-    }
+    "XR": {},
+    "YR": {},
+    "ZR": {}
   }
 }

@@ -87,7 +87,7 @@ final class JointTargetSampler {
         return new Target(translation, rotation);
     }
 
-    private static Vector3f toEulerAngles(com.jme3.math.Matrix3f matrix, RotationOrder order) {
+    static Vector3f toEulerAngles(com.jme3.math.Matrix3f matrix, RotationOrder order) {
         int firstAxis = switch (order) {
             case XYZ, XZY -> 0;
             case YXZ, YZX -> 1;
@@ -125,8 +125,11 @@ final class JointTargetSampler {
     }
 
     static float servoTarget(Target target, Axis axis) {
-        int index = axis.getValue();
-        if (index < 0 || index > 5) throw new IllegalArgumentException("Not a joint axis: " + axis);
+        return servoTarget(target, axis.getValue());
+    }
+
+    static float servoTarget(Target target, int index) {
+        if (index < 0 || index > 5) throw new IllegalArgumentException("Not a joint axis: " + index);
         if (index < 3) return target.translation().get(index);
         // New6Dof 从相对旋转矩阵的转置分解角度。安装轴换基已在 sample 中完成。
         return -target.rotation().get(index - 3);
