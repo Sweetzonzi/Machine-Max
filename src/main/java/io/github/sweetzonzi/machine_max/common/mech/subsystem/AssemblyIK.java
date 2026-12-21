@@ -9,18 +9,16 @@ import cn.solarmoon.spark_core.animation.skeleton.SkeletonNode;
 import cn.solarmoon.spark_core.animation.skeleton.ik.IKChain;
 import cn.solarmoon.spark_core.animation.skeleton.ik.IKTarget;
 import com.jme3.bullet.joints.New6Dof;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.JointGraph;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 
@@ -51,56 +49,32 @@ public final class AssemblyIK {
         var assembly = root.subPart.part.assembly;
         if (assembly == null || assembly.getSubsystemController() != controller || end.part.assembly != assembly
                 || !tip.isFinite() || root.subPart == end) return null;
-        var path = path(root.subPart, end, null);
-        if (path.isEmpty() || path.getFirst() != root) return null;
+        long revision = controller.bindingRevision;
+        var graph = assembly.getTopology().joints();
+        if (graph.incidentEdges(root.subPart).isEmpty()) return null;
+        var path = graph.rootedAt(root.subPart).uniquePath(end);
+        if (path.isEmpty() || path.getFirst().incoming.a() != root) return null;
         var edges = new JointPose[path.size()];
         for (int i = 0; i < edges.length; i++) {
-            var link = path.get(i);
-            // 去掉路径上的任一边后若能到达末端，说明存在闭环。
-            if (!(link instanceof AdvancedConnector socket) || !path(root.subPart, end, link.joint).isEmpty()) return null;
-            JointDriverSubsystem driver = null;
-            for (var member : controller.getAllSubsystems()) {
-                if (member instanceof JointDriverSubsystem candidate && candidate.connector == socket) {
-                    if (driver != null) return null;
-                    driver = candidate;
-                }
-            }
+            var node = path.get(i);
+            var link = node.incoming;
+            var joint = link.joint();
+            var socket = link.drive();
+            if (!node.fromA() || socket == null || joint == null || joint.getPhysicsSpace() == null) return null;
+            var drivers = controller.jointDrivers(socket);
+            if (drivers.size() > 1) return null;
+            var driver = drivers.isEmpty() ? null : drivers.getFirst();
             if (i == 0 && driver == null) return null;
-            edges[i] = new JointPose(socket, driver);
+            edges[i] = new JointPose(socket, driver, joint);
         }
-        var chain = new Chain(edges, end, tip);
+        var chain = new Chain(revision, graph, edges, end, tip);
         return chain.isValid() ? chain : null;
-    }
-
-    private static List<AbstractConnector> path(SubPart start, SubPart end, @Nullable New6Dof exclude) {
-        var from = new IdentityHashMap<SubPart, AbstractConnector>();
-        var queue = new ArrayDeque<SubPart>();
-        queue.add(start);
-        from.put(start, null);
-        while (!queue.isEmpty()) {
-            var part = queue.remove();
-            for (var link : part.connectors.values()) {
-                var peer = link.attachedConnector;
-                var joint = link.joint;
-                if (peer == null || joint == null || joint == exclude || peer.joint != joint
-                        || peer.attachedConnector != link || peer.subPart.part.assembly != start.part.assembly
-                        || joint.getPhysicsSpace() == null || from.containsKey(peer.subPart)) continue;
-                from.put(peer.subPart, link);
-                if (peer.subPart == end) {
-                    var result = new ArrayList<AbstractConnector>();
-                    for (var node = end; node != start; node = from.get(node).subPart) result.add(from.get(node));
-                    Collections.reverse(result);
-                    return result;
-                }
-                queue.add(peer.subPart);
-            }
-        }
-        return List.of();
     }
 
     /** 宿主持有的定位任务。目标和首个关节的枢轴都在驱动端父刚体质心系内。 */
     public final class Chain {
-        private final long revision = controller.ikRevision;
+        private final long revision;
+        private final JointGraph graph;
         private final JointPose[] path;
         private final SubPart end;
         private final ModelInstance[] models;
@@ -110,17 +84,19 @@ public final class AssemblyIK {
         private IKChain binding;
         private IKTarget target;
 
-        private Chain(JointPose[] path, SubPart end, Vector3fc tip) {
+        private Chain(long revision, JointGraph graph, JointPose[] path, SubPart end, Vector3fc tip) {
+            this.revision = revision;
+            this.graph = graph;
             this.path = path;
             this.end = end;
             this.tip = new Vector3f(tip);
-            origin = path[0].frameA.getTranslation(new Vector3f());
+            origin = path[0].frames.a.getTranslation(new Vector3f());
             models = new ModelInstance[path.length + 1];
             float sum = 0;
             for (int i = 0; i < path.length; i++) {
                 models[i] = path[i].socket.subPart.part.modelController.getModel();
-                var next = i + 1 < path.length ? path[i + 1].frameA.getTranslation(new Vector3f()) : tip;
-                sum += path[i].frameB.getTranslation(new Vector3f()).distance(next);
+                var next = i + 1 < path.length ? path[i + 1].frames.a.getTranslation(new Vector3f()) : tip;
+                sum += path[i].frames.b.getTranslation(new Vector3f()).distance(next);
             }
             models[path.length] = end.part.modelController.getModel();
             length = sum;
@@ -132,7 +108,8 @@ public final class AssemblyIK {
         /** 物理线程检查实际关节和成员归属。重装后由宿主重新选取末端点。 */
         public boolean isValid() {
             var assembly = end.part.assembly;
-            if (controller.ikRevision != revision || assembly == null || assembly.getSubsystemController() != controller
+            if (controller.bindingRevision != revision || assembly == null || assembly.getSubsystemController() != controller
+                    || assembly.getTopology().joints() != graph
                     || end.isDestroyed() || end.part.modelController.getModel() != models[path.length]) return false;
             for (int i = 0; i < path.length; i++) {
                 var edge = path[i];

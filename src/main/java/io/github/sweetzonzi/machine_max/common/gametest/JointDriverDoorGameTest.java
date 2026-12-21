@@ -85,12 +85,29 @@ public final class JointDriverDoorGameTest {
                         clip.enter();
                         drivers.add(driver);
                     }
+                    // 只打开第一扇门的锁扣。相邻车门仍有平行边，不能影响这条独立的 IK 链。
+                    var hinge = drivers.getFirst().connector;
+                    var latch = vehicle.getTopology().edgesConnecting(vehicle.partMap.get(hinge.subPart.part.uuid),
+                                    vehicle.partMap.get(hinge.attachedConnector.subPart.part.uuid))
+                            .stream().filter(pair -> pair.getFirst() != hinge).toList();
+                    helper.assertTrue(latch.size() == 1, "第一扇门应有一条与铰链并行的锁扣边 " + name);
+                    vehicle.detachConnections(latch, java.util.Map.of());
                     var slider = name.equals("van") ? sliderWithFeedforward(drivers.stream()
                             .filter(d -> d.name.contains("_back_door_")).findFirst().orElseThrow()) : null;
                     // 解除地形等待的刚体钉住在 PRE 阶段执行，排在它之后检查驱动出力。
                     drivers.getFirst().getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
                         try {
                             drivers.getFirst().getSubPart().part.onPrePhysicsTick();
+                            var ik = vehicle.getSubsystemController().ik();
+                            var tip = new org.joml.Vector3f(0, 0, 1);
+                            var chain = ik.bindPosition(hinge, hinge.attachedConnector.subPart, tip);
+                            if (chain == null || !chain.isValid()) {
+                                throw new AssertionError("解锁的门应能沿唯一铰链绑定 IK " + name);
+                            }
+                            var locked = drivers.get(1).connector;
+                            if (ik.bindPosition(locked, locked.attachedConnector.subPart, tip) != null) {
+                                throw new AssertionError("有锁扣闭环的门应拒绝绑定 IK " + name);
+                            }
                             for (var driver : drivers) assertOpenTarget(name, driver);
                             if (slider != null) checkFeedforward(slider);
                             done.complete(null);

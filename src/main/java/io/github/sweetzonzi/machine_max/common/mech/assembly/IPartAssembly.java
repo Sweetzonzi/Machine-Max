@@ -33,6 +33,14 @@ public interface IPartAssembly {
     /** 主线程按当前成员采集同步数据。调用方只读，部件的增减由宿主负责。 */
     Map<UUID, ? extends AbstractPart<?>> getPartMap();
 
+    /**
+     * 持有拓扑的宿主直接返回自己的实例。默认实现供自管成员表的宿主在物理线程按需绑定，
+     * 要求成员表可并发读取，并在接线变化后调用 {@link SubsystemController#onVehicleStructureChanged()}。
+     */
+    default AssemblyTopology<? extends AbstractPart<?>> getTopology() {
+        return getSubsystemController().topologyFor(this);
+    }
+
     /** 每个宿主实例独享的位姿基线，随装配体一起释放。 */
     AssemblySync.PoseBaseline getSyncPoses();
 

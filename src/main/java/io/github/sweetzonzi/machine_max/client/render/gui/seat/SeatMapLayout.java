@@ -8,8 +8,6 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
-import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -136,9 +134,7 @@ public final class SeatMapLayout {
     /**
      * 刚性簇：只有 Advanced 一侧的连接点带关节配置，simple 侧的 {@code joint_attrs} 是无操作配置。
      *
-     * <p>边必须从连接点关系建立：{@code partNet} 的节点是部件，部件内部子零件之间的连接由
-     * {@code AbstractPart.autoAttachInternalConnectors} 直接连，从不进 {@code partNet}。
-     * 只看 {@code partNet} 会让同一部件里的车身、炮塔、整排座椅退化成互不相连的孤立节点。</p>
+     * <p>使用子零件图，使同一部件内永久连接的车身、炮塔和座椅也参与分簇。</p>
      *
      * <p>簇表用 {@link LinkedHashMap}：并列时取先枚举者（枚举序由部件 UUID 决定），因此同一台车
      * 在同一次载入里结果稳定，不需要 {@code SubPart#id} 这类会话计数器做 tie-break。</p>
@@ -148,16 +144,13 @@ public final class SeatMapLayout {
         Map<SubPart, SubPart> parents = new IdentityHashMap<>();
         for (SubPart sub : subParts) parents.put(sub, sub);
 
-        for (SubPart sub : subParts) {
-            for (AbstractConnector connector : sub.orderedConnectors()) {
-                if (!rigid(connector)) continue;
-                AbstractConnector other = connector.attachedConnector;
-                if (other == null || other.subPart == null) continue;
-                // 只处理本装配体内的连接；另一侧可能属于别的装配体（跨载具对接的中间态）
-                if (other.subPart.part.assembly != vehicle) continue;
-                if (!parents.containsKey(other.subPart)) continue;
-                union(parents, sub, other.subPart);
-            }
+        for (var edge : vehicle.getTopology().joints().edges()) {
+            var drive = edge.drive();
+            if (drive == null || !drive.attr.getJointAttrs().isEmpty() || !edge.isPaired()) continue;
+            var other = edge.b();
+            if (drive.subPart.part.assembly != vehicle || other.subPart.part.assembly != vehicle) continue;
+            if (!parents.containsKey(drive.subPart) || !parents.containsKey(other.subPart)) continue;
+            union(parents, drive.subPart, other.subPart);
         }
 
         Map<SubPart, ClusterInfo> clusters = new LinkedHashMap<>();
@@ -230,11 +223,6 @@ public final class SeatMapLayout {
 
     private static boolean isDriverName(String name) {
         return name != null && name.toLowerCase(Locale.ROOT).contains("driver");
-    }
-
-    /** 刚性边：Advanced 连接点没有配置任何关节轴；simple 侧的 joint_attrs 不参与 */
-    private static boolean rigid(AbstractConnector connector) {
-        return connector instanceof AdvancedConnector && connector.attr.getJointAttrs().isEmpty();
     }
 
     private static SubPart find(Map<SubPart, SubPart> parents, SubPart sub) {

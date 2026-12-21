@@ -4,57 +4,42 @@ import cn.solarmoon.spark_core.animation.skeleton.JointAxis;
 import cn.solarmoon.spark_core.animation.skeleton.JointDefinition;
 import cn.solarmoon.spark_core.animation.skeleton.SkeletonInstance;
 import cn.solarmoon.spark_core.animation.skeleton.SkeletonNode;
-import cn.solarmoon.spark_core.util.SparkMathKt;
-import com.jme3.bullet.RotationOrder;
 import com.jme3.bullet.joints.JointEnd;
 import com.jme3.bullet.joints.New6Dof;
 import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.math.Vector3f;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.JointFrames;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix4f;
 
 /** 物理线程复用的关节绑定。输入和输出数组按 Bullet 轴号排列，骨架坐标按变换顺序排列。 */
 final class JointPose {
     final AdvancedConnector socket;
     final New6Dof joint;
     @Nullable final JointDriverSubsystem driver;
-    final Matrix4f frameA;
-    final Matrix4f frameB;
+    final JointFrames frames;
     final float[] targets = new float[6];
     int targetAxes;
     int node;
-    private final RotationOrder order;
-    private final int[] slots;
     private final JointDefinition definition;
     private final Vector3f angles = new Vector3f();
     private final Vector3f offset = new Vector3f();
     private final float[] held = new float[6];
     private int heldAxes;
 
-    JointPose(AdvancedConnector socket, @Nullable JointDriverSubsystem driver) {
+    JointPose(AdvancedConnector socket, @Nullable JointDriverSubsystem driver, New6Dof joint) {
         this.socket = socket;
         this.driver = driver;
-        joint = socket.joint;
-        frameA = SparkMathKt.toMatrix4f(joint.getFrameTransform(JointEnd.A, null));
-        frameB = SparkMathKt.toMatrix4f(joint.getFrameTransform(JointEnd.B, null));
-        order = driver == null ? joint.getRotationOrder() : driver.effectiveOrder(joint);
-        slots = axes(order);
+        this.joint = joint;
+        frames = new JointFrames(joint, driver == null ? joint.getRotationOrder() : driver.effectiveOrder(joint));
         var axes = new JointAxis[6];
         for (int i = 0; i < axes.length; i++) {
-            int id = slots[i];
+            int id = frames.axis(i);
             float lower = joint.get(MotorParam.LowerLimit, id);
             float upper = joint.get(MotorParam.UpperLimit, id);
             axes[i] = axis(id, lower, upper, driver != null && (driver.configuredAxes & (1 << id)) != 0);
         }
         definition = JointDefinition.of(axes);
-    }
-
-    /** Bullet 按指定顺序分解逆相对旋转。正向组合时倒序并取负轴，平移在父安装帧内。 */
-    static int[] axes(RotationOrder order) {
-        String rotation = order.name();
-        return new int[]{0, 1, 2, 3 + rotation.charAt(2) - 'X',
-                3 + rotation.charAt(1) - 'X', 3 + rotation.charAt(0) - 'X'};
     }
 
     static JointAxis axis(int id, float lower, float upper, boolean writable) {
@@ -69,7 +54,7 @@ final class JointPose {
 
     SkeletonNode bind(int index, int parent) {
         node = index;
-        return new SkeletonNode("joint" + index, parent, definition, frameA, frameB);
+        return new SkeletonNode("joint" + index, parent, definition, frames.a, frames.b);
     }
 
     void release() {
@@ -89,7 +74,7 @@ final class JointPose {
         }
         boolean readAngles = false, readOffset = false;
         for (int i = 0; i < 6; i++) {
-            int id = slots[i];
+            int id = frames.axis(i);
             int bit = 1 << id;
             var axis = definition.getAxes().get(i);
             float value;
@@ -115,7 +100,7 @@ final class JointPose {
     }
 
     private void readAngles() {
-        if (joint.getRotationOrder() == order) {
+        if (joint.getRotationOrder() == frames.order) {
             joint.getAngles(angles);
         } else {
             // 接管首步的实际读数可能采用另一种旋转顺序。
@@ -123,7 +108,7 @@ final class JointPose {
                     .multLocal(joint.getFrameTransform(JointEnd.A, null).getRotation());
             var b = joint.getBodyB().getPhysicsRotation(null)
                     .multLocal(joint.getFrameTransform(JointEnd.B, null).getRotation());
-            angles.set(JointTargetSampler.toEulerAngles(a.inverse().mult(b).toRotationMatrix(), order)).negateLocal();
+            angles.set(JointTargetSampler.toEulerAngles(a.inverse().mult(b).toRotationMatrix(), frames.order)).negateLocal();
         }
     }
 
@@ -132,6 +117,6 @@ final class JointPose {
         heldAxes = contributed & ~targetAxes;
         targetAxes |= contributed;
         float[] result = rig.getPose().coordinates(node);
-        for (int i = 0; i < 6; i++) targets[slots[i]] = result[i];
+        for (int i = 0; i < 6; i++) targets[frames.axis(i)] = result[i];
     }
 }

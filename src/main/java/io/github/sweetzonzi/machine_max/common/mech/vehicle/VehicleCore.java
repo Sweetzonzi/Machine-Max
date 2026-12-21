@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle;
 
+import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyTopology;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.part.*;
 import cn.solarmoon.spark_core.api.SparkLevel;
@@ -8,9 +9,6 @@ import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkManager;
 import cn.solarmoon.spark_core.util.PPhase;
 import cn.solarmoon.spark_core.util.SparkMathKt;
-import com.google.common.graph.EndpointPair;
-import com.google.common.graph.MutableNetwork;
-import com.google.common.graph.NetworkBuilder;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bullet.collision.shapes.infos.ChildCollisionShape;
 import com.jme3.bullet.objects.PhysicsRigidBody;
@@ -85,7 +83,6 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 
 import java.util.*;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
@@ -95,11 +92,9 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private static final float COMBO_ATTACH_MAX_POS_ERROR = ConnectorAlignmentHelper.DEFAULT_MAX_POS_ERROR;
     private static final float COMBO_ATTACH_MAX_DIRECTION_ERROR = ConnectorAlignmentHelper.DEFAULT_MAX_DIRECTION_ERROR;//约1e-4°以内视为方向对齐（locator 严格对齐场景）
 
-    //存储所有部件与连接关系
-    public final MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>> partNet =
-            NetworkBuilder.undirected().allowsParallelEdges(true).allowsSelfLoops(true).build();
-    //存储所有部件
-    public final ConcurrentMap<UUID, RegularPart> partMap = new java.util.concurrent.ConcurrentHashMap<>();
+    private final AssemblyTopology<RegularPart> topology = new AssemblyTopology<>();
+    /** 只读的实时 UUID 索引，物理线程也可遍历。装配顺序由拓扑维护。 */
+    public final Map<UUID, RegularPart> partMap = topology.parts();
     /** 履带列表。履带是载具级关系 + 状态对象，没有独立刚体；列表项本身即身份。 */
     public final CopyOnWriteArrayList<TrackLink> trackLinks = new CopyOnWriteArrayList<>();
     /**
@@ -352,7 +347,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 part.assembly = null;
                 part.discardUnattached();
             }
-            partMap.clear();
+            topology.clear();
             ObjectManager.clientVehiclesToAdd.remove(uuid, this);
             ObjectManager.serverVehiclesToAdd.remove(uuid, this);
             throw e;
@@ -395,10 +390,10 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * <p>Method used to create a new vehicle when the topology of the vehicle changes and splits into multiple parts</p>
      *
      * @param uuid       新载具的UUID UUID of the new Vehicle
-     * @param partNet    新载具的拓扑结构 Structure of the new Vehicle
+     * @param component 按原车安装序冻结的连通分量
      * @param oldVehicle 被分裂的载具 The vehicle that was split
      */
-    public VehicleCore(Level level, UUID uuid, MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>> partNet, VehicleCore oldVehicle) {
+    private VehicleCore(Level level, UUID uuid, AssemblyTopology.Component<RegularPart> component, VehicleCore oldVehicle) {
         this.level = level;
         this.subSystemController = new SubsystemController(this);
         this.synchedData = this.createSynchedData();
@@ -409,20 +404,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         this.position = oldVehicle.position;
         this.roiCenter = oldVehicle.roiCenter;
         this.synchedData.set(DATA_HP_ID, 0f);
-        for (RegularPart part : partNet.nodes()) {
-            Set<AbstractSubsystem> subsystems = part.getAllSubsystems();
-            oldVehicle.subSystemController.removeSubsystems(subsystems, true);
-            oldVehicle.partMap.remove(part.uuid);
-            oldVehicle.partNet.removeNode(part);
-            this.partMap.put(part.uuid, part);
-            this.partNet.addNode(part);
-            part.assembly = this;
-            this.subSystemController.addSubsystems(subsystems);
-        }
-        for (Pair<AbstractConnector, SimpleConnector> edge : partNet.edges()) {
-            EndpointPair<RegularPart> connectedParts = partNet.incidentNodes(edge);
-            this.partNet.addEdge(connectedParts, edge);
-        }
+        transferParts(oldVehicle, component);
         this.updateTotalMass();
         this.onStructureChanged(VehicleStructureChangeEvent.Reason.SPLIT);
     }
@@ -970,8 +952,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         // 交互区的终端表不在这里建：它要沿连接点读到对侧零件的表，而此刻接线还没做（本方法在
         // attachConnector 里先于 attach 被调用）。子系统的表是纯具名的、端口的表也只解析本零件内的名字，
         // 两者与接线无关；交互区则统一交给 onStructureChanged 与 onAddToLevel 重建。
-        partMap.put(part.uuid, part);
-        partNet.addNode(part);
+        topology.addPart(part);
         roiRadius = 0;
         subSystemController.addSubsystems(part.getAllSubsystems());
         this.updateTotalMass();
@@ -989,23 +970,22 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * @param spiltVehicles 服务端分配的代表部件 UUID 到分出载具 UUID 的映射，服务端调用传空表
      */
     public void removePart(RegularPart part, Map<UUID, UUID> spiltVehicles) {
-        if (partMap.containsValue(part)) {
+        if (partMap.get(part.uuid) == part) {
             UUID partUuid = part.getUuid();
             float hpBeforeSplit = getHp();
             subSystemController.removeSubsystems(part.getAllSubsystems(), false);
-            partNet.removeNode(part);
-            partMap.remove(part.uuid, part);
+            topology.removePart(part);
             part.destroy();
-            var spiltPartNets = partNetSpiltCheck();
+            var components = topology.partComponents();
             if (level.isClientSide()) {
                 // 已登记的客户端副本都按服务端分配的身份拆分，摘挂状态交给 addSpiltVehicle 继承。
-                clientHandleSpilt(spiltPartNets, spiltVehicles, hpBeforeSplit);
+                clientHandleSpilt(components, spiltVehicles, hpBeforeSplit);
             } else if (isPhysicsAttached()) {
-                Map<UUID, UUID> splitIds = spiltPartNets.size() <= 1
-                        ? Map.of() : serverHandleSpilt(spiltPartNets, hpBeforeSplit);
+                Map<UUID, UUID> splitIds = components.size() <= 1
+                        ? Map.of() : serverHandleSpilt(components, hpBeforeSplit);
                 PacketDistributor.sendToPlayersInDimension((ServerLevel) level, new PartRemovePayload(uuid, partUuid, splitIds));
             }
-            boolean split = spiltPartNets.size() > 1;
+            boolean split = components.size() > 1;
             if (partMap.values().isEmpty() && !level.isClientSide())
                 ObjectManager.removeVehicle(this);//如果所有部件都被移除，则销毁载具
             else {
@@ -1068,7 +1048,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         // 同件配对也有一条自环边，所以这一段必须放在同件分支之前。
         if (advancedConnector.getAttachedConnector() == simpleConnector
                 && simpleConnector.getAttachedConnector() == advancedConnector) {
-            if (ensureConnectionEdge(advancedConnector, simpleConnector) && isPhysicsAttached()) {
+            if (topology.addConnection(advancedConnector, simpleConnector) && isPhysicsAttached()) {
                 onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
                 this.activate();
             }
@@ -1103,29 +1083,12 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     /**
-     * 补入一条已经成立、但拓扑里缺失的连接边。
-     *
-     * <p>只用于稳定边界巡检：Connector 双端引用已经互指时，图边是唯一可能落后的事实。
-     * 同 {@code Part} 的动态配对写成自环边，两端是同一个节点。</p>
-     *
-     * @return 是否真的补入了一条边
-     */
-    private boolean ensureConnectionEdge(AbstractConnector advancedConnector, SimpleConnector simpleConnector) {
-        RegularPart partA = requireRegular(advancedConnector.subPart.part);
-        RegularPart partB = requireRegular(simpleConnector.subPart.part);
-        Pair<AbstractConnector, SimpleConnector> edge = Pair.of(advancedConnector, simpleConnector);
-        if (partNet.edgesConnecting(partA, partB).contains(edge)) return false;
-        partNet.addEdge(partA, partB, edge);
-        return true;
-    }
-
-    /**
      * 同一个 {@code Part} 内两个 {@code SubPart} 之间的运行时动态连接。
      *
      * <p>两端都必须不是内部连接点：内部连接点是模型定义的永久结构，在部件构造期由
      * {@link AbstractPart#autoAttachInternalConnectors()} 自动配对，不走运行时入口。</p>
      *
-     * <p>配对写成 {@code partNet} 的自环边（两端是同一个节点），因此随 {@code ConnectionData}
+     * <p>配对写成 {@code topology} 的自环边（两端是同一个节点），因此随 {@code ConnectionData}
      * 一起持久化，读档时按保存的安装姿态重建。客户端经
      * {@link io.github.sweetzonzi.machine_max.network.payload.assembly.ConnectorAttachPayload}
      * 走到同一条路径，因此两端看到同一对 Connector。</p>
@@ -1141,7 +1104,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         RegularPart part = requireRegular(advancedConnector.subPart.part);
         boolean attached = part.attachSamePartDynamic(advancedConnector, simpleConnector);
         if (!attached) return false;
-        ensureConnectionEdge(advancedConnector, simpleConnector);
+        topology.addConnection(advancedConnector, simpleConnector);
         if (isPhysicsAttached()) {
             advancedConnector.addToLevel();
             onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
@@ -1175,11 +1138,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         }
         List<ConnectionData> comboList = new java.util.ArrayList<>(1);
 
-        this.partNet.addEdge(//添加连接关系
-                requireRegular(advancedConnector.subPart.part),
-                requireRegular(simpleConnector.subPart.part),
-                Pair.of(advancedConnector, simpleConnector)
-        );
+        topology.addConnection(advancedConnector, simpleConnector);
         if (newPart != null) {
             if (!level.isClientSide()) comboList = comboAttachConnector(newPart);//检查同部件内是否仍有可连接的接口，如有则连接
             newPart.addToLevel();//将新部件加入到世界
@@ -1213,11 +1172,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
         float mergedHp = this.getHp() + donorVehicle.getHp();
         this.absorbVehicle(donorVehicle);
-        this.partNet.addEdge(
-                requireRegular(advancedConnector.subPart.part),
-                requireRegular(simpleConnector.subPart.part),
-                Pair.of(advancedConnector, simpleConnector)
-        );
+        topology.addConnection(advancedConnector, simpleConnector);
         this.recalculateMaxHp(HpRecalcMode.CLAMP_ONLY);
         this.setHp(mergedHp);
 
@@ -1248,29 +1203,21 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         for (TrackLink link : new ArrayList<>(donorVehicle.trackLinks)) link.dissolve();
         donorVehicle.trackLinks.clear();
 
-        List<Map.Entry<EndpointPair<RegularPart>, Pair<AbstractConnector, SimpleConnector>>> donorEdges = new ArrayList<>();
-        for (Pair<AbstractConnector, SimpleConnector> edge : donorVehicle.partNet.edges()) {
-            donorEdges.add(Map.entry(donorVehicle.partNet.incidentNodes(edge), edge));
-        }
-
-        // 顺序由两段节点序相接：先保留接收方现有节点序，再按被吸收方的节点序追加。
-        // partMap 是并发映射，它的迭代序不承载安装序，不能用来决定优先级。
-        for (RegularPart part : new ArrayList<>(donorVehicle.partNet.nodes())) {
-            Set<AbstractSubsystem> subsystems = part.getAllSubsystems();
-            donorVehicle.subSystemController.removeSubsystems(subsystems, true);
-            donorVehicle.partMap.remove(part.uuid);
-            donorVehicle.partNet.removeNode(part);
-            this.partMap.put(part.uuid, part);
-            this.partNet.addNode(part);
-            part.assembly = this;
-            this.subSystemController.addSubsystems(subsystems);
-        }
-
-        for (Map.Entry<EndpointPair<RegularPart>, Pair<AbstractConnector, SimpleConnector>> edgeEntry : donorEdges) {
-            EndpointPair<RegularPart> connectedParts = edgeEntry.getKey();
-            this.partNet.addEdge(connectedParts.nodeU(), connectedParts.nodeV(), edgeEntry.getValue());
-        }
+        transferParts(donorVehicle, donorVehicle.topology.snapshot());
         donorVehicle.updateTotalMass();
+    }
+
+    /** 主线程迁移整个供体或分裂分量。先按安装序迁移所有节点，再登记已接合的配对。 */
+    private void transferParts(VehicleCore donor, AssemblyTopology.Component<RegularPart> component) {
+        for (RegularPart part : component.nodes()) {
+            Set<AbstractSubsystem> subsystems = part.getAllSubsystems();
+            donor.subSystemController.removeSubsystems(subsystems, true);
+            donor.topology.removePart(part);
+            part.assembly = this;
+            topology.addPart(part);
+            subSystemController.addSubsystems(subsystems);
+        }
+        for (var edge : component.edges()) topology.addConnection(edge.getFirst(), edge.getSecond());
     }
 
     public void clientHandleMerge(VehicleCore donorVehicle, List<ConnectionData> newConnections) {
@@ -1334,7 +1281,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         for (SubPart newSubPart : newPart.subParts.values()) {//遍历新安装部件的零件
             for (AbstractConnector connector1 : newSubPart.orderedConnectors()) {//遍历新安装部件内的接口
                 if (!connector1.internal && !connector1.hasPart()) {//若无连接零件且不为内部零件，则尝试连接载具已有其他接口
-                    for (RegularPart part : partNet.nodes()) {//遍历载具内所有部件
+                    for (RegularPart part : topology.nodes()) {//遍历载具内所有部件
                         if (part == newPart) continue;//跳过新安装的部件
                         for (SubPart subPart : part.subParts.values()) {//遍历所有部件部件内的所有零件
                             for (AbstractConnector connector2 : subPart.orderedConnectors()) {
@@ -1357,11 +1304,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                                 advancedConnector.alignActualTransformForJoint(simpleConnector);//连接前校正 actualTransform，避免关节初始应力异常
                                 boolean attached = advancedConnector.attach(simpleConnector);//先连接，成功后再写入拓扑，避免产生伪连接
                                 if (attached) {
-                                    this.partNet.addEdge(//添加连接关系
-                                            requireRegular(advancedConnector.subPart.part),
-                                            requireRegular(simpleConnector.subPart.part),
-                                            Pair.of(advancedConnector, simpleConnector)
-                                    );
+                                    topology.addConnection(advancedConnector, simpleConnector);
                                     result.add(new ConnectionData(advancedConnector, simpleConnector));//打包新增连接关系
                                 }
                             }
@@ -1419,7 +1362,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             if (!detached && wasAttached) continue; // 预事件否决或内部永久连接
             boolean samePart = advancedConnector.subPart.part == simpleConnector.subPart.part;
             // 同件配对同样有图边（自环）；配对可能没有对应图边（例如连接记录之外的恢复路径），按已断开处理。
-            boolean edgeRemoved = partNet.removeEdge(connection);
+            boolean edgeRemoved = topology.removeConnection(connection);
             // 已经断开、也没有图边可删：这条请求什么都不改，不进入收尾与发包。
             if (!detached && !edgeRemoved) continue;
             changed = true;
@@ -1443,7 +1386,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * @return 是否真的删掉了一条边
      */
     public boolean dropStaleConnectionEdge(AbstractConnector advancedConnector, SimpleConnector simpleConnector) {
-        if (!partNet.removeEdge(Pair.of(advancedConnector, simpleConnector))) return false;
+        if (!topology.removeConnection(Pair.of(advancedConnector, simpleConnector))) return false;
         List<ConnectionData> removed = level.isClientSide()
                 ? List.of()
                 : List.of(new ConnectionData(advancedConnector, simpleConnector));
@@ -1454,20 +1397,20 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     /** 一次连接变化之后的统一收尾：连通性、分裂、拆解包与结构事件。 */
     private void finishConnectionChange(List<ConnectionData> connectionsToRemove, float hpBeforeSplit,
                                         Map<UUID, UUID> spiltVehicles) {
-        var spiltPartNets = partNetSpiltCheck();
+        var components = topology.partComponents();
         if (!level.isClientSide()) {//若是服务端，则向客户端发包通知拆解接口
-            if (spiltPartNets.size() <= 1) {//未分裂为多个载具
+            if (components.size() <= 1) {//未分裂为多个载具
                 PacketDistributor.sendToPlayersInDimension((ServerLevel) level, new ConnectorDetachPayload(
                         uuid, connectionsToRemove, Map.of()));
             } else {//分裂为至少两个部分
                 //发包通知客户端拆除接口，并将分裂出的新载具UUID一同传输
                 PacketDistributor.sendToPlayersInDimension((ServerLevel) level, new ConnectorDetachPayload(
-                        uuid, connectionsToRemove, serverHandleSpilt(spiltPartNets, hpBeforeSplit)));
+                        uuid, connectionsToRemove, serverHandleSpilt(components, hpBeforeSplit)));
             }
         } else {//客户端行为，仅应被载具断开连接的网络包调用
-            clientHandleSpilt(spiltPartNets, spiltVehicles, hpBeforeSplit);
+            clientHandleSpilt(components, spiltVehicles, hpBeforeSplit);
         }
-        boolean split = spiltPartNets.size() > 1;
+        boolean split = components.size() > 1;
         onStructureChanged(split
                         ? VehicleStructureChangeEvent.Reason.SPLIT
                         : VehicleStructureChangeEvent.Reason.DETACH,
@@ -1478,47 +1421,35 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     /**
      * 服务端处理载具分裂：保留总质量最大的部分，其余部分分裂为新载具
      *
-     * @param spiltPartNets 连通性检查得出的所有子网络集合
+     * @param components 连通性检查得出的所有子网络集合
      * @return 发送给客户端的同步 Map (子网络中某个部件的 UUID -> 新载具 UUID)
      */
-    private Map<UUID, UUID> serverHandleSpilt(Set<MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>>> spiltPartNets, float sourceHp) {
+    private Map<UUID, UUID> serverHandleSpilt(List<AssemblyTopology.Component<RegularPart>> components, float sourceHp) {
         Map<UUID, UUID> spiltVehiclesToSend = new LinkedHashMap<>();
         List<VehicleCore> createdVehicles = new ArrayList<>();
-        synchronized (partNet) { // 对图对象加锁，防止计算期间结构被修改
-            if (spiltPartNets.size() <= 1) return Map.of();
+        if (components.size() <= 1) return Map.of();
+        // 稳定排序保留同质量分量的安装顺序，最早成员决定原车身份。
+        var sortedComponents = new ArrayList<>(components);
+        sortedComponents.sort(Comparator.comparingDouble(this::calculateNetworkMass).reversed());
 
-            // 1. 将子网络转为列表并按总质量降序排序；质量相同时按各分量最早成员在旧节点序中的位置决胜
-            Map<RegularPart, Integer> nodeIndex = HashMap.newHashMap(partNet.nodes().size());
-            int nextIndex = 0;
-            for (RegularPart node : partNet.nodes()) nodeIndex.put(node, nextIndex++);
-            List<MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>>> sortedNets = new ArrayList<>(spiltPartNets);
-            sortedNets.sort(Comparator
-                    .comparingDouble(this::calculateNetworkMass).reversed()
-                    .thenComparingInt(net -> earliestNodeIndex(net, nodeIndex)));
+        // 最大分量留在原车，只迁移其余分量。
+        for (int i = 1; i < sortedComponents.size(); i++) {
+            AssemblyTopology.Component<RegularPart> network = sortedComponents.get(i);
+            UUID newVehicleUuid = UUID.randomUUID();
 
-            // 2. 索引为 0 的网络（质量最大者）保留当前载具身份，不进行处理。
-            // 3. 从索引 1 开始，将较小的部分剥离并创建新载具。
-            for (int i = 1; i < sortedNets.size(); i++) {
-                MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>> network = sortedNets.get(i);
-                UUID newVehicleUuid = UUID.randomUUID();
+            // 客户端用该分量最早安装的成员识别分出的载具。
+            UUID referencePartUuid = network.nodes().getFirst().uuid;
 
-                // 取该分量最早成员的 UUID，用于客户端识别是哪一部分分裂了；
-                // network.nodes() 已按旧节点序排列，迭代首项即最早成员
-                UUID referencePartUuid = network.nodes().iterator().next().uuid;
-
-                // 调用分裂构造函数：
-                // 该构造函数内部会从当前载具 (this) 中移除对应的 RegularPart 和子系统
-                VehicleCore newVehicle = new VehicleCore(level, newVehicleUuid, network, this);
-                ObjectManager.addSpiltVehicle(newVehicle, this);
-                createdVehicles.add(newVehicle);
-                spiltVehiclesToSend.put(referencePartUuid, newVehicleUuid);
-            }
-
-            distributeSplitHp(sourceHp, createdVehicles);
-            // 更新当前载具（即保留下来的最大部分）的总质量
-            this.updateTotalMass();
-            if (level instanceof ServerLevel serverLevel) ObjectManager.saveVehicles(serverLevel);
+            VehicleCore newVehicle = new VehicleCore(level, newVehicleUuid, network, this);
+            ObjectManager.addSpiltVehicle(newVehicle, this);
+            createdVehicles.add(newVehicle);
+            spiltVehiclesToSend.put(referencePartUuid, newVehicleUuid);
         }
+
+        distributeSplitHp(sourceHp, createdVehicles);
+        // 更新当前载具（即保留下来的最大部分）的总质量
+        this.updateTotalMass();
+        if (level instanceof ServerLevel serverLevel) ObjectManager.saveVehicles(serverLevel);
 
         // 先完成耐久分配，再创建 LivingEntity 代理，避免新代理以临时满血或零血状态入世。
         for (VehicleCore vehicle : createdVehicles) {
@@ -1533,7 +1464,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     /**
      * 辅助方法：计算一个子网络中所有部件的总质量
      */
-    private float calculateNetworkMass(MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>> network) {
+    private float calculateNetworkMass(AssemblyTopology.Component<RegularPart> network) {
         float total = 0;
         for (RegularPart part : network.nodes()) {
             total += part.totalMass;
@@ -1541,24 +1472,13 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         return total;
     }
 
-    /** 分量决胜依据：该分量所有成员中最小的旧节点序下标。 */
-    private static int earliestNodeIndex(MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>> network,
-                                        Map<RegularPart, Integer> nodeIndex) {
-        int earliest = Integer.MAX_VALUE;
-        for (RegularPart part : network.nodes()) {
-            Integer index = nodeIndex.get(part);
-            if (index != null && index < earliest) earliest = index;
-        }
-        return earliest;
-    }
-
-    private void clientHandleSpilt(Set<MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>>> spiltPartNets, Map<UUID, UUID> spiltVehicles, float sourceHp) {
+    private void clientHandleSpilt(List<AssemblyTopology.Component<RegularPart>> components, Map<UUID, UUID> spiltVehicles, float sourceHp) {
         List<VehicleCore> createdVehicles = new ArrayList<>();
         for (Map.Entry<UUID, UUID> entry : spiltVehicles.entrySet()) {
             RegularPart part = partMap.get(entry.getKey());
             if (part == null) continue;
             UUID spiltVehicleUUID = entry.getValue();
-            for (var vehicle : spiltPartNets) {
+            for (var vehicle : components) {
                 if (vehicle.nodes().contains(part)) {
                     //为分离的部件指定新的VehicleCore
                     VehicleCore spiltVehicle = new VehicleCore(level, spiltVehicleUUID, vehicle, this);
@@ -1572,71 +1492,6 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             distributeSplitHp(sourceHp, createdVehicles);
         } else {
             recalculateMaxHp(HpRecalcMode.CLAMP_ONLY);
-        }
-    }
-
-    /**
-     * <p>获取载具部件连接关系图的所有联通子图的集合，用于连通性检查</p>
-     * <p>GetVehicleVariable all the connected sub-graphs of the vehicle part connection graph, used for connectivity check.</p>
-     *
-     * <p>节点序属于装配状态：每个分量内先按<b>旧节点序</b>加入全部节点，再加边（{@code addEdge} 会隐式
-     * 加入缺失端点，先加边会把端点排到不该在的位置）。分量按各自最早成员在旧节点序中的位置排列，
-     * 因此返回集合的迭代序也承载了决胜依据。</p>
-     *
-     * @return 连通子图集合 Subgraph set
-     */
-    public Set<MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>>> partNetSpiltCheck() {
-        synchronized (partNet) { // 对图对象加锁，防止计算期间结构被修改
-            if (partNet.nodes().isEmpty()) return Set.of();
-
-            List<RegularPart> nodeOrder = new ArrayList<>(partNet.nodes());
-            Map<RegularPart, Integer> nodeIndex = HashMap.newHashMap(nodeOrder.size());
-            for (int i = 0; i < nodeOrder.size(); i++) nodeIndex.put(nodeOrder.get(i), i);
-
-            Set<RegularPart> unvisited = new HashSet<>(nodeOrder); // 只做成员判定与访问标记
-            List<List<RegularPart>> components = new ArrayList<>();
-
-            for (RegularPart startPart : nodeOrder) {
-                if (!unvisited.remove(startPart)) continue;
-                // 1. 开启一个新的连通子图搜索
-                List<RegularPart> componentNodes = new ArrayList<>();
-                Queue<RegularPart> queue = new LinkedList<>();
-
-                queue.add(startPart);
-                componentNodes.add(startPart);
-
-                // 2. BFS 搜索所有连通的节点
-                while (!queue.isEmpty()) {
-                    RegularPart current = queue.poll();
-                    for (RegularPart neighbor : partNet.adjacentNodes(current)) {
-                        if (unvisited.remove(neighbor)) {
-                            componentNodes.add(neighbor);
-                            queue.add(neighbor);
-                        }
-                    }
-                }
-                // 3. 分量内按旧节点序排列；起点是旧节点序里最早的未访问节点，因此这同时是分量间顺序
-                componentNodes.sort(Comparator.comparingInt(nodeIndex::get));
-                components.add(componentNodes);
-            }
-
-            Set<MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>>> splitPartNets =
-                    LinkedHashSet.newLinkedHashSet(components.size());
-            for (List<RegularPart> componentNodes : components) {
-                MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>> splitPartNet =
-                        NetworkBuilder.undirected().allowsParallelEdges(true).allowsSelfLoops(true).build();
-                // 先按序加入全部节点
-                for (RegularPart node : componentNodes) splitPartNet.addNode(node);
-                // 再加边，端点此时都已存在，不会再改变节点序
-                for (RegularPart node : componentNodes) {
-                    for (Pair<AbstractConnector, SimpleConnector> edge : partNet.incidentEdges(node)) {
-                        EndpointPair<RegularPart> incidentNodes = partNet.incidentNodes(edge);
-                        splitPartNet.addEdge(incidentNodes.nodeU(), incidentNodes.nodeV(), edge);
-                    }
-                }
-                splitPartNets.add(splitPartNet);
-            }
-            return splitPartNets;
         }
     }
 
@@ -1828,10 +1683,9 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             }
         }
         for (RegularPart part : partMap.values()) {
-            partNet.removeNode(part);
             part.destroyAfterConstraints(cleanup);
         }
-        partMap.clear();
+        topology.clear();
         ObjectManager.clientVehiclesToAdd.remove(uuid, this);
         ObjectManager.serverVehiclesToAdd.remove(uuid, this);
         SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.ALL, () -> {
@@ -1901,14 +1755,14 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     /**
      * 将载具的所有部件存入一个Map中。
      *
-     * <p>键序即零件安装序，取自 {@link #partNet} 的节点序（节点按连接流程逐个加入）；持久化与
+     * <p>键序即零件安装序，取自 {@link #topology} 的节点序（节点按连接流程逐个加入）；持久化与
      * 网络编码都沿用这份顺序，因此恢复后重新注册子系统时执行序不变。</p>
      *
      * @return resourceType:部件UUID，value:部件数据
      */
     public Map<String, RegularPartData> getPartData() {
-        Map<String, RegularPartData> result = LinkedHashMap.newLinkedHashMap(partNet.nodes().size());
-        partNet.nodes().forEach(part -> result.put(part.uuid.toString(), new RegularPartData(part)));
+        Map<String, RegularPartData> result = LinkedHashMap.newLinkedHashMap(topology.nodes().size());
+        topology.nodes().forEach(part -> result.put(part.uuid.toString(), new RegularPartData(part)));
         return result;
     }
 
@@ -1919,7 +1773,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      */
     public List<ConnectionData> getConnectionData() {
         List<ConnectionData> result = new ArrayList<>();
-        partNet.edges().forEach(connectorPair -> result.add(new ConnectionData(connectorPair)));
+        topology.edges().forEach(connectorPair -> result.add(new ConnectionData(connectorPair)));
         return result;
     }
 

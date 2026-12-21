@@ -265,8 +265,16 @@ public final class PartFoundationGameTest {
             var host = new ProbeAssembly(helper.getLevel());
             host.addPart(body);
             helper.assertTrue(host.findPart(body.uuid) == body, "Host assembly retains its member lookup");
+            var initial = host.getTopology();
+            helper.assertTrue(initial == host.getTopology() && initial.parts().get(body.uuid) == body,
+                    "An external host can reuse its derived topology between structural changes");
             equipment = (RegularPart) PartFactory.create(regular, regular.variants.keySet().iterator().next(), helper.getLevel(), new PartCreationContext(false));
             host.addPart(equipment);
+            host.controller.onVehicleStructureChanged();
+            var updated = host.getTopology();
+            helper.assertTrue(updated != initial && initial.parts().size() == 1
+                            && updated.parts().get(equipment.uuid) == equipment && updated.parts().get(body.uuid) == body,
+                    "Rebinding must include both part types without changing the previous topology");
             helper.assertTrue(host.parts.size() == 2, "Host assembly retains body and equipment members");
             var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
             var eyesight = player.getData(io.github.sweetzonzi.machine_max.common.registry.MMAttachments.getENTITY_EYESIGHT());

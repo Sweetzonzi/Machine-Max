@@ -6,7 +6,7 @@
 
 ```
 common/mech/
-├── assembly/                   # IPartAssembly 宿主契约与 ConnectionData 连接记录
+├── assembly/                   # IPartAssembly、AssemblyTopology、JointGraph、JointFrames 与 ConnectionData
 ├── part/                       # AbstractPart、SubPart、部件种类与工厂
 │   ├── regular/                # RegularPart、RegularPartType、RegularPartData
 │   ├── attr/                   # 变体、子零件、连接点、碰撞箱与材质属性
@@ -40,7 +40,7 @@ common/mech/
 
 | 任务 | 文件 | 说明 |
 |------|------|------|
-| 修改载具拓扑 | `vehicle/VehicleCore.java` | partNet（MutableNetwork），merge/split 逻辑 |
+| 修改载具拓扑 | `assembly/AssemblyTopology.java`、`vehicle/VehicleCore.java` | 成员、连接和分量由拓扑管理，合并与分裂由宿主执行 |
 | 修改装配体契约 | `assembly/IPartAssembly.java` | 成员管理、连接、伤害通告和物理激活 |
 | 修改物理体 | `part/SubPart.java` | 刚体、碰撞、气动力、浮力和弹道协议入口 |
 | 修改组装/配方 | `part/regular/RegularPart.java` | 供料、制造进度和耐久传递 |
@@ -71,7 +71,7 @@ common/mech/
 ## 反模式
 
 - **严禁在主线程直接操作物理体**：使用 `getPhysicsLevel().submitImmediateTask(PPhase.ALL/PRE, ...)`。
-- **严禁在 `partNet` 之外使用 `synchronized`**：拓扑锁位于 VehicleCore 的 serverHandleSpilt 和 partNetSpiltCheck。其余全部使用并发集合。
+- **严禁在 `partNet` 之外使用 `synchronized`**。拓扑锁位于 AssemblyTopology，保护结构修改与关节图快照构造。其余共享集合使用并发集合。
 - **严禁混用 JME 和 JOML**：始终通过 `SparkMathKt.*` 转换。
 - **严禁忽略 `DestroyableRigidObject.updateLock`**：服务端→同步数据期间置 `true`，防止反馈循环。
 

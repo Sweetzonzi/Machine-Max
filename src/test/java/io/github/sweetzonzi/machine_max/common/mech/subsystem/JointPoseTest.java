@@ -10,6 +10,7 @@ import com.jme3.bullet.RotationOrder;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.JointFrames;
 import io.github.sweetzonzi.machine_max.util.data.Axis;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
@@ -28,17 +29,21 @@ class JointPoseTest {
         var axes = new Axis[]{Axis.X, Axis.Y, Axis.Z, Axis.XR, Axis.YR, Axis.ZR};
         for (var order : RotationOrder.values()) {
             var sample = JointTargetSampler.sample(new Transform(), movement, Quaternion.IDENTITY, order);
-            int[] slots = JointPose.axes(order);
+            var frames = new JointFrames(a, b, order);
             var definitions = new JointAxis[6];
-            for (int i = 0; i < 6; i++) definitions[i] = JointPose.axis(slots[i], 1, -1, true);
+            for (int i = 0; i < 6; i++) definitions[i] = JointPose.axis(frames.axis(i), 1, -1, true);
             var pose = new SkeletonPose(new Skeleton(List.of(
                     new SkeletonNode("child", -1, JointDefinition.of(definitions), a, b))));
-            for (int i = 0; i < 6; i++) {
-                pose.coordinates(0)[i] = JointTargetSampler.servoTarget(sample, axes[slots[i]]);
-            }
+            var coordinates = new float[6];
+            for (int i = 0; i < 6; i++) coordinates[i] = JointTargetSampler.servoTarget(sample, axes[i]);
+            for (int i = 0; i < 6; i++) pose.coordinates(0)[i] = coordinates[frames.axis(i)];
             pose.compose(0);
             pose.fk();
             assertTrue(expected.equals(pose.global(0), 1e-5f), order.name());
+            var parent = new Matrix4f().translation(-1, 4, 6).rotateZ(.65f);
+            var child = frames.compose(parent, true, coordinates, new Matrix4f());
+            assertTrue(new Matrix4f(parent).mul(expected).equals(child, 1e-5f), order.name());
+            assertTrue(parent.equals(frames.compose(child, false, coordinates, new Matrix4f()), 1e-5f), order.name());
         }
     }
 

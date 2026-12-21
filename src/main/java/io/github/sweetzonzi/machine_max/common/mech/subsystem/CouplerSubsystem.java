@@ -44,7 +44,7 @@ import java.util.Map;
  * {@code connected} 与 Connector 包维护的引用。</p>
  *
  * <p><b>{@code connected} 只是逻辑配对的镜像。</b>连接事实由双端 {@code attachedConnector} 互指、
- * 共享关节与 {@code partNet} 承担；标记用于跨端显示、音效与同件存档恢复提示。</p>
+ * 共享关节与 {@code AssemblyTopology} 承担；标记用于跨端显示、音效与同件存档恢复提示。</p>
  *
  * <p><b>扣合状态按需对外发布。</b>安装属性声明了 {@code state_outputs} 的锁扣每 tick 向这些频道发
  * {@code 1}（扣合）或 {@code 0}（未扣合）。跨零件的读取只能走这条通路：连接点名与子系统名的作用域
@@ -297,7 +297,7 @@ public class CouplerSubsystem extends BasicSubsystem {
         if (vehicle == null) return;
         RegularPart partA = (RegularPart) connector.getSubPart().part;
         RegularPart partB = (RegularPart) simple.getSubPart().part;
-        if (vehicle.getPartNet().edgesConnecting(partA, partB)
+        if (vehicle.getTopology().edgesConnecting(partA, partB)
                 .contains(Pair.of(connector, simple))) {
             return;
         }
@@ -320,7 +320,7 @@ public class CouplerSubsystem extends BasicSubsystem {
     private void dropStaleGraphEdge() {
         VehicleCore vehicle = vehicle();
         if (vehicle == null) return;
-        for (Pair<AbstractConnector, SimpleConnector> edge : new java.util.ArrayList<>(vehicle.getPartNet().edges())) {
+        for (Pair<AbstractConnector, SimpleConnector> edge : new java.util.ArrayList<>(vehicle.getTopology().edges())) {
             if (edge.getFirst() != connector) continue;
             vehicle.dropStaleConnectionEdge(edge.getFirst(), edge.getSecond());
             return;

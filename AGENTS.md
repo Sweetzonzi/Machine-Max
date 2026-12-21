@@ -24,7 +24,7 @@ io.github.sweetzonzi.machine_max/
 ├── MachineMax.java                  # Mod 入口，ObjectRegister 中枢（21 个 TODO）
 ├── common/                          # # 服务端/共通逻辑
 │   ├── mech/                        # ★ 核心域 — 见 common/mech/AGENTS.md
-│   │   ├── assembly/                # 装配体宿主契约 IPartAssembly 与连接记录 ConnectionData
+│   │   ├── assembly/                # IPartAssembly、AssemblyTopology、JointGraph、JointFrames 与 ConnectionData
 │   │   ├── part/                    # 公共部件 AbstractPart、子零件 SubPart 与部件工厂
 │   │   │   ├── regular/             # RegularPart、RegularPartType、RegularPartData
 │   │   │   ├── attr/                # SubPartAttr、VariantAttr、连接点与命中箱属性
@@ -164,7 +164,7 @@ io.github.sweetzonzi.machine_max/
 | ---------- | ---------------------------------------------- | ----------------------------------------- |
 | 修改部件物理     | `common/mech/part/`                            | SubPart、连接点、气动力、浮力和装甲 |
 | 修改装配体契约   | `common/mech/assembly/`                        | IPartAssembly、ConnectionData |
-| 修改载具拓扑     | `common/mech/vehicle/`                         | VehicleCore、组装和履带 |
+| 修改载具拓扑     | `common/mech/assembly/`、`common/mech/vehicle/`  | AssemblyTopology 管理结构，VehicleCore 负责拆装和履带 |
 | 新增子系统类型    | `common/mech/subsystem/attr/SubsystemKinds.java` | 继承 AbstractSubsystem，模组初始化期用 `SubsystemKinds.register` 登记安装与静态两个 Codec |
 | 新增网络包      | `network/payload/` + `MMPayloadRegistry.java`  | 按功能子目录归类                                  |
 | 新增 GUI/HUD | `client/render/gui/`                           | Screen、HUD、hud3d、panel                    |
@@ -485,7 +485,7 @@ rg -n '不再|不再需要|不再依赖|仍然|依旧|仍旧|照旧|还是|取�
 ## 反模式（本项目特有）
 
 - **严禁混用 JME 和 JOML 数学**：物理用 `com.jme3.math.*`，渲染用 `org.joml.*`。始终通过 `SparkMathKt.*` 转换。
-- **严禁在** **`partNet`** **之外使用** **`synchronized`**：仅 VehicleCore.java 中存在 2 处 `synchronized` 块（保护 Guava `MutableNetwork`）。其他所有共享状态使用 `ConcurrentHashMap`、`ConcurrentLinkedQueue`、`volatile` 或 `CopyOnWriteArraySet`。
+- **严禁在** **`partNet`** **之外使用** **`synchronized`**。AssemblyTopology 在 `partNet` 上同步结构修改和关节快照构造，保护 Guava `MutableNetwork`。其他所有共享状态使用 `ConcurrentHashMap`、`ConcurrentLinkedQueue`、`volatile` 或 `CopyOnWriteArraySet`。
 - **严禁在主线程直接操作物理体**：使用 `getPhysicsLevel().submitImmediateTask(PPhase.ALL/PRE, ...)`。
 - **严禁忽略** **`DestroyableRigidObject.updateLock`**：服务端→同步数据期间置为 `true`，防止反馈循环。
 - **严禁绕过 AbstractSubsystem 生命周期**：始终在 tick/prePhysicsTick/postPhysicsTick 中调用 super。

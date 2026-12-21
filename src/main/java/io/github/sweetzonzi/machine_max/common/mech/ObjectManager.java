@@ -570,7 +570,7 @@ public class ObjectManager {
     public static boolean removeMergedVehicle(VehicleCore vehicle) {
         if (vehicle == null) return false;
         if (!isVehicleRegistered(vehicle) || (!vehicle.level.isClientSide() && !acceptsVehicleOperation(vehicle))) return false;
-        if (!vehicle.partMap.isEmpty() || !vehicle.partNet.nodes().isEmpty()) {
+        if (!vehicle.partMap.isEmpty() || !vehicle.getTopology().nodes().isEmpty()) {
             MachineMax.LOGGER.error("载具{}仍包含部件，拒绝按合并流程移除", vehicle.getUuid());
             return false;
         }

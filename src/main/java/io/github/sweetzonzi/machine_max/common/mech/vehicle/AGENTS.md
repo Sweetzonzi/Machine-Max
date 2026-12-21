@@ -25,7 +25,7 @@ vehicle/
 | 任务 | 文件 | 说明 |
 |------|------|------|
 | 修改载具生命周期 | `VehicleCore.java` | 聚合根：创建、销毁、合并、分裂、物理世界注册 |
-| 修改拓扑图 | `VehicleCore.java` | `partNet`（Guava MutableNetwork，允许平行边与自环；同件动态配对照写成自环边），图连通性检测 |
+| 修改拓扑图 | `../assembly/AssemblyTopology.java` | 管理成员、平行边、同件动态自环和连通分量。VehicleCore 执行拆分与合并 |
 | 修改零件物理体 | `../part/SubPart.java`、`../part/AerodynamicsHandler.java`、`../part/buoyancy/BuoyancyHandler.java` | 刚体、碰撞形状、气动力、浮力 |
 | 修改装配/耐久 | `../part/regular/RegularPart.java` | 供料、制造进度、耐久传递 |
 | 修改部件类型数据 | `../part/regular/RegularPartType.java` | JSON Codec + StreamCodec，注册名→数据查找 |
@@ -50,14 +50,15 @@ VehicleCore (IPartAssembly)
   │           ├── N 个 AbstractConnector（连接点）
   │           ├── N 个子系统（SubsystemController 管理）
   │           └── N 个 HitBox / InteractBox
-  └── partNet（MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>>）
-        └── 节点为普通部件，边为连接点配对
+  └── AssemblyTopology<RegularPart>
+        ├── partNet 按安装序管理普通部件，边为存档中的动态配对
+        └── JointGraph 按子零件展开内部连接与动态配对
 ```
 
 ## 约定
 
 - **线程模型**：Javadoc 标注 `主线程` vs `物理线程`。物理线程操作入队到 `ConcurrentLinkedQueue`。
-- **拓扑图线程安全**　`VehicleCore.serverHandleSpilt` 和 `VehicleCore.partNetSpiltCheck` 在 `partNet` 上同步。
+- **拓扑图线程安全**　主线程操作实时图。物理线程按 UUID 访问只读并发索引 `partMap`，需要稳定的连接关系时取 `getTopology().joints()` 快照。
 - **累加器模式**：物理线程入队伤害/冲击/完整性变更；主线程在 `DestroyableObject.postTick()` 的 `settleAccumulatedDamage()` 与连接点的 `handleAccumulated*()` 中清空。
 - **Volatile 快照**：`CollisionEffectManager.latestWheelSnapshot` — 物理写，主读。
 - **同步数据**：`SynchedEntityData` + 增量同步（byte 255 终结符）。
@@ -77,7 +78,7 @@ VehicleCore (IPartAssembly)
 ## 反模式
 
 - **严禁在主线程直接操作物理体**：始终使用 `getPhysicsLevel().submitImmediateTask(PPhase.ALL/PRE, ...)`。
-- **严禁在 `partNet` 之外使用 `synchronized`**：仅 2 处存在。共享状态使用并发集合。
+- **严禁在 `partNet` 之外使用 `synchronized`**。拓扑锁集中在 AssemblyTopology 内部。共享集合使用并发集合。
 - **严禁混用 JME 和 JOML**：物理用 JME，渲染用 JOML。通过 `SparkMathKt.*` 转换。
 - **严禁忽略 `DestroyableRigidObject.updateLock`**：同步期间置 `true` 防反馈循环。
 - **严禁在遍历 SubPart 列表时修改**：使用快照迭代器或 `CopyOnWriteArraySet`。

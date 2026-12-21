@@ -14,6 +14,8 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyTopology;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload;
@@ -59,7 +61,31 @@ public class SubsystemController implements ISignalBus {
     /** 是否已经跑过首次订阅；此前加入的子系统由 {@link #initAllSubsystems()} 统一 attach。 */
     private boolean initialized;
 
-    volatile long ikRevision;
+    /** 主线程在成员发布或宿主重新接线后递增，物理线程据此废弃绑定。 */
+    volatile long bindingRevision;
+    private record DerivedTopology(IPartAssembly owner, long revision, AssemblyTopology<?> topology) {}
+    @Getter(lombok.AccessLevel.NONE)
+    private volatile DerivedTopology derivedTopology;
+    @Getter(lombok.AccessLevel.NONE)
+    private volatile Map<AdvancedConnector, List<JointDriverSubsystem>> jointDrivers = Map.of();
+
+    /** 物理线程。外部宿主自行管理成员和接线，在成员或结构变更后按需重建。 */
+    public AssemblyTopology<?> topologyFor(IPartAssembly owner) {
+        if (owner.getSubsystemController() != this) throw new IllegalArgumentException("Wrong assembly controller");
+        var cached = derivedTopology;
+        long revision = bindingRevision;
+        if (cached == null || cached.owner != owner || cached.revision != revision) {
+            cached = new DerivedTopology(owner, revision, AssemblyTopology.fromParts(owner.getPartMap().values()));
+            derivedTopology = cached;
+        }
+        return cached.topology;
+    }
+
+    /** 当前成员中的驱动器。一个挂点存在多个驱动器时，调用方可识别冲突。 */
+    public List<JointDriverSubsystem> jointDrivers(AdvancedConnector socket) {
+        return jointDrivers.getOrDefault(socket, List.of());
+    }
+
     @Getter(lombok.AccessLevel.NONE)
     private AssemblyIK ik;
 
@@ -296,11 +322,18 @@ public class SubsystemController implements ISignalBus {
     /** 主线程：以新成员序一次替换整份快照；发布后的集合只读，遍历方各自持有自己捕获的那一份。 */
     private void publishMembers(Collection<AbstractSubsystem> members) {
         LinkedHashSet<AbstractSubsystem> ordered = LinkedHashSet.newLinkedHashSet(members.size());
+        Map<AdvancedConnector, List<JointDriverSubsystem>> drivers = null;
         for (AbstractSubsystem member : members) {
-            if (member != null) ordered.add(member);
+            if (member == null || !ordered.add(member)) continue;
+            if (member instanceof JointDriverSubsystem driver && driver.connector != null) {
+                if (drivers == null) drivers = new IdentityHashMap<>();
+                drivers.computeIfAbsent(driver.connector, key -> new ArrayList<>(1)).add(driver);
+            }
         }
+        if (drivers != null) drivers.replaceAll((socket, list) -> List.copyOf(list));
+        jointDrivers = drivers == null ? Map.of() : drivers;
         allSubsystems = Collections.unmodifiableSet(ordered);
-        ikRevision++;
+        bindingRevision++;
     }
 
     /** 每个子系统恰好 attach 一次；跨载具转移过来的已 attach 实例只重新订阅。 */
@@ -331,7 +364,7 @@ public class SubsystemController implements ISignalBus {
     }
 
     public void onVehicleStructureChanged() {
-        ikRevision++;
+        bindingRevision++;
         // 重建总线订阅
         rebuildSubscriptions();
         initialized = true;
@@ -513,7 +546,8 @@ public class SubsystemController implements ISignalBus {
 
     /** Releases construction-local state without gameplay detach effects such as inventory drops. */
     public void discardUninitialized() {
-        allSubsystems = Set.of();
+        publishMembers(Set.of());
+        derivedTopology = null;
         busSubscribers.clear();
         channels.clear();
         resources.clear();

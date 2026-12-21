@@ -451,15 +451,20 @@ public final class SyncBoundaryGameTest {
         try {
             vehicle.addPart(second);
             List<String> installed = new ArrayList<>();
-            for (RegularPart part : vehicle.partNet.nodes()) installed.add(part.getUuid().toString());
+            for (RegularPart part : vehicle.getTopology().nodes()) installed.add(part.getUuid().toString());
             helper.assertTrue(installed.equals(List.of(first.getUuid().toString(), second.getUuid().toString())),
                     "节点序应按安装序：" + installed);
 
             List<String> partOrder = new ArrayList<>(vehicle.getPartData().keySet());
             helper.assertTrue(partOrder.equals(installed), "getPartData 的键序应等于节点序：" + partOrder);
 
-            var components = vehicle.partNetSpiltCheck();
+            var components = vehicle.getTopology().partComponents();
             helper.assertTrue(components.size() == 2, "两个未连接的零件应判成两个分量");
+            var root = first.subParts.values().iterator().next();
+            var other = second.subParts.values().iterator().next();
+            var tree = vehicle.getTopology().joints().rootedAt(root);
+            helper.assertTrue(tree.uniquePath(other).isEmpty() && tree.order().stream().allMatch(n -> n.part.part == first),
+                    "有根关节树只能展开根所在的连通分量");
             List<String> componentHeads = new ArrayList<>();
             for (var component : components) {
                 componentHeads.add(component.nodes().iterator().next().getUuid().toString());
