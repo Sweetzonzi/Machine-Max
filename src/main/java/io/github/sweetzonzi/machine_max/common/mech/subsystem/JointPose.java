@@ -116,7 +116,8 @@ final class JointPose {
         int contributed = rig.contributedAxes(node) & driver.configuredAxes;
         heldAxes = contributed & ~targetAxes;
         targetAxes |= contributed;
-        float[] result = rig.getPose().coordinates(node);
+        // 只采样而跳过求解时，Spark 的结果姿态可能属于上一步。无 IK 贡献的节点直接取基础动画。
+        float[] result = (contributed == 0 ? rig.getBasePose() : rig.getPose()).coordinates(node);
         for (int i = 0; i < 6; i++) targets[frames.axis(i)] = result[i];
     }
 }

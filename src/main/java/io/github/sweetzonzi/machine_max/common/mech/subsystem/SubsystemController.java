@@ -272,15 +272,24 @@ public class SubsystemController implements ISignalBus {
         }
     }
 
-    /** 所有部件动画混合完成后调用各子系统，在本物理步求解前应用动画驱动目标。 */
+    /** 不需要在采样与提交之间处理姿态的宿主可直接调用。 */
     public void postAnimationPhysicsTick() {
         try {
-            if (ik != null) ik.solve();
-            for (var subsystem : allSubsystems) {
-                if (subsystem != null) subsystem.onPostAnimationPhysicsTick();
+            if (ik != null) {
+                var rig = ik.sampleJoints();
+                if (rig != null) rig.solve();
             }
+            applyAnimationTargets();
         } finally {
             if (ik != null) ik.finish();
+        }
+    }
+
+    /** 物理线程在 Spark 求解后调用一次。提交关节目标，并派发所有子系统的动画后阶段。 */
+    public void applyAnimationTargets() {
+        if (ik != null) ik.collectTargets();
+        for (var subsystem : allSubsystems) {
+            if (subsystem != null) subsystem.onPostAnimationPhysicsTick();
         }
     }
 

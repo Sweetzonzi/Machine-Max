@@ -23,8 +23,9 @@ import java.util.IdentityHashMap;
 import java.util.List;
 
 /**
- * 每个装配体在物理线程按需使用一份骨架。只构建提交过的路径，独立分支共用只读根。
- * 宿主在部件动画混合前提交目标，控制器在混合后统一求解，驱动器消费本步结果。
+ * 每个装配体在物理线程按需复用一份 Spark 骨架。动画混合前声明需要采样的链，
+ * 混合后由宿主调用 {@link #sample()}，在 Spark 上提交目标、求解并读取结果，
+ * 最后调用 {@link SubsystemController#applyAnimationTargets()}，在 finally 中调用 {@link #finish()}。
  */
 public final class AssemblyIK {
     private final SubsystemController controller;
@@ -34,7 +35,8 @@ public final class AssemblyIK {
     private final List<AbstractPart<?>> fullPose = new ArrayList<>();
     private final IdentityHashMap<JointDriverSubsystem, JointPose> outputs = new IdentityHashMap<>();
     private SkeletonInstance rig;
-    private boolean ready;
+    private enum Phase { REQUEST, SAMPLED, APPLIED }
+    private Phase phase = Phase.REQUEST;
 
     AssemblyIK(SubsystemController controller) {
         this.controller = controller;
@@ -83,6 +85,7 @@ public final class AssemblyIK {
         private final float length;
         private IKChain binding;
         private IKTarget target;
+        private boolean requested;
 
         private Chain(long revision, JointGraph graph, JointPose[] path, SubPart end, Vector3fc tip) {
             this.revision = revision;
@@ -126,19 +129,44 @@ public final class AssemblyIK {
             return true;
         }
 
-        /** 在本步部件混合前提交，按调用次序确定优先级。调用方保持目标向量不变至本步求解结束。 */
+        /** 已知目标时可在混合前直接登记。目标向量须保持有效至采样，优先于采样后提交的任务。 */
         public void submit(IKTarget goal) {
-            if (target == null) {
-                pending.add(this);
-                for (var edge : path) {
-                    var part = edge.socket.subPart.part;
-                    if (edge.driver != null && !part.animController.getRequireFullPose()) {
-                        fullPose.add(part);
-                        part.animController.setRequireFullPose(true);
-                    }
+            requestPose();
+            target = goal;
+        }
+
+        /** 混合前声明需要完整动画的路径。本步可以只读基础姿态，不提交目标。 */
+        public void requestPose() {
+            if (phase != Phase.REQUEST) throw new IllegalStateException("Pose already sampled");
+            if (requested) return;
+            requested = true;
+            pending.add(this);
+            for (var edge : path) {
+                var part = edge.socket.subPart.part;
+                if (edge.driver != null && !part.animController.getRequireFullPose()) {
+                    fullPose.add(part);
+                    part.animController.setRequireFullPose(true);
                 }
             }
-            target = goal;
+        }
+
+        /** 仅本步采样成功的链有绑定。重建骨架时节点序号可以变化，不得跨步缓存。 */
+        @Nullable
+        public IKChain binding() {
+            return requested && phase != Phase.REQUEST ? binding : null;
+        }
+
+        /** 从链首按零起算的关节序号。被动关节也占一个位置。 */
+        public boolean driven(int index) {
+            return index >= 0 && index < path.length && path[index].driver != null;
+        }
+
+        /** 将关节的 Bullet 轴号映射到 Spark 姿态的 coordinates 数组下标，旋转顺序取自绑定。 */
+        public int coordinateSlot(int index, int axis) {
+            for (int i = 0; i < 6; i++) {
+                if (path[index].frames.axis(i) == axis) return i;
+            }
+            throw new IllegalArgumentException("Invalid axis " + axis);
         }
 
         public void clearHistory() {
@@ -194,37 +222,70 @@ public final class AssemblyIK {
         }
     }
 
-    void solve() {
+    /**
+     * 物理线程在动画混合后调用。返回的原生骨架及姿态只在本步内使用，宿主不得改写基础姿态、
+     * 增删绑定或自行开始下一步。读取基础 FK 后按优先级提交任务，再统一调用一次
+     * {@link SkeletonInstance#solve()}。只读基础姿态时可以跳过求解。没有有效路径时返回空。
+     */
+    @Nullable
+    public SkeletonInstance sample() {
+        var sampled = sampleJoints();
+        if (sampled != null) sampled.getBasePose().fk();
+        return sampled;
+    }
+
+    /** 直接求解时由 Spark 计算 FK，无需提前更新全局矩阵。 */
+    @Nullable
+    SkeletonInstance sampleJoints() {
+        if (phase != Phase.REQUEST) throw new IllegalStateException("Pose already sampled");
         for (int i = 0; i < pending.size();) {
             var chain = pending.get(i);
             if (!chain.isValid() || !compatible(chain, i)) {
                 pending.remove(i);
                 chain.target = null;
+                chain.requested = false;
                 chain.clearHistory();
             } else i++;
         }
         if (!pending.equals(bound)) rebuild();
-        if (rig == null) return;
+        phase = Phase.SAMPLED;
+        if (rig == null) return null;
         rig.beginStep();
-        for (var joint : joints) joint.sample(rig);
-        for (var chain : pending) rig.submit(chain.binding, chain.target);
-        rig.solve();
-        for (var joint : joints) if (joint.driver != null) joint.solveTarget(rig);
-        ready = true;
+        for (int i = 0; i < joints.size(); i++) joints.get(i).sample(rig);
+        for (int i = 0; i < pending.size(); i++) {
+            var chain = pending.get(i);
+            if (chain.target != null) rig.submit(chain.binding, chain.target);
+        }
+        return rig;
+    }
+
+    /** 求解和业务检查结束后才将 Spark 坐标交给关节驱动。 */
+    void collectTargets() {
+        if (phase != Phase.SAMPLED) throw new IllegalStateException("Expected sampled pose");
+        for (int i = 0; i < joints.size(); i++) {
+            var joint = joints.get(i);
+            if (joint.driver != null) joint.solveTarget(rig);
+        }
+        phase = Phase.APPLIED;
     }
 
     @Nullable
     JointPose target(JointDriverSubsystem driver, New6Dof joint) {
-        var edge = ready ? outputs.get(driver) : null;
+        var edge = phase == Phase.APPLIED ? outputs.get(driver) : null;
         return edge != null && edge.joint == joint ? edge : null;
     }
 
-    void finish() {
-        ready = false;
+    /** 归还本步要求完整采样的部件。宿主中止本步时也必须执行。 */
+    public void finish() {
+        phase = Phase.REQUEST;
         if (pending.isEmpty() && fullPose.isEmpty()) return;
-        for (var chain : pending) chain.target = null;
+        for (int i = 0; i < pending.size(); i++) {
+            var chain = pending.get(i);
+            chain.target = null;
+            chain.requested = false;
+        }
         pending.clear();
-        for (var part : fullPose) part.animController.setRequireFullPose(false);
+        for (int i = 0; i < fullPose.size(); i++) fullPose.get(i).animController.setRequireFullPose(false);
         fullPose.clear();
     }
 }
