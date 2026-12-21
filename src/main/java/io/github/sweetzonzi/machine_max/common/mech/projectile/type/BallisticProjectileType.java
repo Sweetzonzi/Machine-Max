@@ -29,7 +29,6 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * 飞行弹丸类型（JSON {@code "type": "ballistic"}）。
@@ -456,8 +455,7 @@ public class BallisticProjectileType extends ProjectileType {
      * 椭圆锥散布采样。
      * <p>
      * 在 direction 的局部坐标系中，以椭圆锥（水平/垂直半角分别为 hRad / vRad
-     * 弧度）均匀采样一个方向向量。椭圆锥的半角由基础精度（密位）与发射器
-     * 精度乘子共同决定。
+     * 弧度）为边界，在锥内按面积均匀采样一个方向向量。椭圆锥的半角由基础精度（密位）与发射器精度乘子共同决定。
      * <p>
      * 除发射器外，装甲板后产片也用它取样本束内各片的方向：破片没有发射器，
      * 半角直接取本弹种的 {@link #getBaseAccuracyMil()} 折算值。
@@ -470,35 +468,7 @@ public class BallisticProjectileType extends ProjectileType {
      * @return 散布后的方向向量（单位向量）
      */
     public static Vector3f spreadDirection(Vector3f direction, float hRad, float vRad) {
-        if (hRad <= 0f && vRad <= 0f) return direction;
-
-        var random = ThreadLocalRandom.current();
-
-        // 构建局部坐标系：right = direction × up, localUp = right × direction
-        Vector3f up;
-        if (Math.abs(direction.y) < 0.99f) {
-            up = new Vector3f(0, 1, 0);
-        } else {
-            up = new Vector3f(1, 0, 0);
-        }
-        Vector3f right = direction.cross(up).normalize();
-        Vector3f localUp = right.cross(direction).normalize();
-
-        // 椭圆锥均匀采样
-        double theta = random.nextDouble() * 2 * Math.PI;
-        double hOffset = Math.cos(theta) * hRad;
-        double vOffset = Math.sin(theta) * vRad;
-        double radialDist = Math.sqrt(hOffset * hOffset + vOffset * vOffset);
-
-        if (radialDist < 1e-10) return direction;
-
-        double cosRadial = Math.cos(radialDist);
-        double sinRadial = Math.sin(radialDist);
-
-        return direction.mult((float) cosRadial)
-            .addLocal(right.mult((float) (sinRadial * hOffset / radialDist)))
-            .addLocal(localUp.mult((float) (sinRadial * vOffset / radialDist)))
-            .normalize();
+        return EllipticalSpread.sample(direction, hRad, vRad);
     }
 
     // ==================== 嵌套类（运动模型专属属性） ====================
