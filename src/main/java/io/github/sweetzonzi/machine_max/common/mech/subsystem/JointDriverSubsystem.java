@@ -84,16 +84,15 @@ public class JointDriverSubsystem extends BasicSubsystem {
     @Override
     public void onPostAnimationPhysicsTick() {
         feedforwardAxes = 0;
-        if (!isActive() || connector == null || connector.joint == null
-                || connector.joint.getPhysicsSpace() == null) {
+        New6Dof joint = connector == null ? null : connector.joint;
+        if (!isActive() || joint == null || joint.getPhysicsSpace() == null) {
             releaseDrive();
             return;
         }
 
-        New6Dof joint = connector.joint;
         var assembly = connector.subPart.part.assembly;
         var solved = assembly == null ? null : assembly.getSubsystemController().jointTarget(this, joint);
-        JointTargetSampler.Target animation = solved == null ? sampleAnimation() : null;
+        JointTargetSampler.Target animation = solved == null ? sampleAnimation(joint) : null;
         int axes = solved != null ? solved.targetAxes : animation == null ? 0 : configuredAxes;
         if (drivenJoint != joint || axes == 0) releaseDrive();
         if (axes == 0) return;
@@ -151,13 +150,13 @@ public class JointDriverSubsystem extends BasicSubsystem {
 
     /** 物理线程读取驱动端本步混合姿态。基础动画和 IK 共用挂点换基。 */
     @Nullable
-    JointTargetSampler.Target sampleAnimation() {
+    JointTargetSampler.Target sampleAnimation(New6Dof joint) {
         Transform animated = sampleAnimatedLocator();
         if (animated == null) return null;
         Transform rest = connector.subPart.getLocatorLocalTransform(connector.attr.locatorName);
-        if (sampledJoint != connector.joint) {
-            sampledJoint = connector.joint;
-            frameRotation = sampledJoint.getFrameTransform(JointEnd.A, null).getRotation();
+        if (sampledJoint != joint) {
+            sampledJoint = joint;
+            frameRotation = joint.getFrameTransform(JointEnd.A, null).getRotation();
         }
         return JointTargetSampler.sample(rest, animated, frameRotation, rotationOrder);
     }
@@ -262,7 +261,7 @@ public class JointDriverSubsystem extends BasicSubsystem {
     private void releaseAxis(New6Dof joint, int axis, JointDriverAxisAttr config) {
         connector.setAnimationTarget(axis, Float.NaN);
         if (joint == connector.joint) {
-            if (config.spring()) connector.restoreSpring(axis);
+            if (config.spring()) connector.restoreSpring(joint, axis);
             restoreAxis(joint, axis, previousMotorStates[axis]);
         }
         previousMotorStates[axis] = null;

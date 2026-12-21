@@ -68,7 +68,7 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
     public final SubPart subPart;//连接点所属的零件
     public final boolean internal;//是否为内部连接点
     public final ConnectorAttr attr;//连接点属性
-    public New6Dof joint;//在两个连接点间共享的关节
+    public volatile New6Dof joint;//主线程发布和解扣，物理线程按单次操作捕获共享关节
     public final SignalPort signalPort;//连接点资源/信号传输端口
     public final MechPowerPort mechanicalEnergyPort;//连接点机械能传输端口
     protected static final EntityDataAccessor<Float> DATA_INTEGRITY_ID = SynchedEntityData.defineId(AbstractConnector.class, EntityDataSerializers.FLOAT);
@@ -315,7 +315,7 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
                 joint.set(MotorParam.MotorCfm, axis, 1e-5f);
                 joint.set(MotorParam.StopCfm, axis, 1e-5f);
             }
-            applySpringPreset(axis, preset);
+            applySpringPreset(joint, axis, preset);
         });
     }
 
@@ -340,13 +340,19 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
      * @param axis 自由度序号，0～2 为平动，3～5 为转动
      */
     public void restoreSpring(int axis) {
+        restoreSpring(joint, axis);
+    }
+
+    /** 物理线程释放指定关节。主线程可能同时解扣，整次恢复只能写回原实例。 */
+    public void restoreSpring(@Nullable New6Dof target, int axis) {
+        if (target == null || target != joint) return;
         for (var entry : attr.getJointAttrs().entrySet()) {
             if (Axis.getValue(entry.getKey()) == axis) {
-                applySpringPreset(axis, entry.getValue());
+                applySpringPreset(target, axis, entry.getValue());
                 return;
             }
         }
-        applySpringPreset(axis, null);
+        applySpringPreset(target, axis, null);
     }
 
     /**
@@ -355,7 +361,7 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
      * @param axis 自由度序号，范围 0～5
      * @param preset 安装帧下的关节参数，空值代表未配置该轴
      */
-    private void applySpringPreset(int axis, @Nullable JointAttr preset) {
+    private static void applySpringPreset(New6Dof joint, int axis, @Nullable JointAttr preset) {
         float equilibrium = preset == null || preset.equilibrium() == null ? 0f
                 : (float) (preset.equilibrium() * jointScale(axis));
         joint.setEquilibriumPoint(axis, equilibrium);
@@ -435,12 +441,14 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
 
     /** 主线程：成对释放共享关节；物理操作由队列或传入的整车清理批次执行。 */
     private void detachJoint(@Nullable List<Runnable> cleanup) {
+        // 队列运行前同一挂点可能已经重新接合。旧任务只能移除本次解扣的关节。
+        New6Dof detached = joint;
+        joint = null;
         if (attachedConnector != null)
             attachedConnector.joint = null;
+        if (detached == null) return;
         Runnable remove = () -> {
-            New6Dof joint = this.joint;
-            if (joint != null && joint.getPhysicsSpace() != null) getPhysicsLevel().getWorld().removeJoint(joint);
-            this.joint = null;
+            if (detached.getPhysicsSpace() != null) getPhysicsLevel().getWorld().removeJoint(detached);
         };
         if (cleanup == null) getPhysicsLevel().submitImmediateTask(PPhase.ALL, () -> { remove.run(); return null; });
         else cleanup.add(remove);
@@ -562,8 +570,9 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
      * @return 当前帧关节的偏移 (meter)
      */
     public Vector3f getPivotOffset() {
-        if (attachedConnector != null && joint != null) {
-            return joint.getPivotOffset(null);
+        var current = joint;
+        if (attachedConnector != null && current != null) {
+            return current.getPivotOffset(null);
         } else return Vector3f.ZERO;
     }
 
@@ -574,8 +583,9 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
      * @return 按关节当前旋转顺序分解的 XR、YR、ZR 读数（度），未连接时为零向量
      */
     public Vector3f getPivotRotation() {
-        if (attachedConnector != null && joint != null) {
-            return joint.getAngles(null).mult((float) (180f / Math.PI));
+        var current = joint;
+        if (attachedConnector != null && current != null) {
+            return current.getAngles(null).mult((float) (180f / Math.PI));
         } else return Vector3f.ZERO;
     }
 

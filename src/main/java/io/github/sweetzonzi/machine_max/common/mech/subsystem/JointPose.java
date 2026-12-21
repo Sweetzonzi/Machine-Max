@@ -65,7 +65,7 @@ final class JointPose {
     void sample(SkeletonInstance rig) {
         var pose = rig.getBasePose();
         var coordinates = pose.coordinates(node);
-        var animation = driver == null ? null : driver.sampleAnimation();
+        var animation = driver == null ? null : driver.sampleAnimation(joint);
         targetAxes = animation == null ? 0 : driver.configuredAxes;
         if (driver != null) {
             var part = socket.subPart.part;

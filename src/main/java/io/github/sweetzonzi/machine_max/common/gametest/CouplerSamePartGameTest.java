@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.gametest;
 import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.util.PPhase;
 import com.google.gson.JsonParser;
+import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
@@ -184,6 +185,35 @@ public final class CouplerSamePartGameTest {
             vehicle.onRemoveFromLevel();
         }
         helper.succeed();
+    }
+
+    /** 解扣与重新接合可以发生在同一主线程刻，排队中的销毁和驱动释放都属于旧关节。 */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 300)
+    public static void queuedReleasePreservesReplacementJoint(GameTestHelper helper) {
+        var part = PartFactory.createRegular(fixtureType(helper), "test", helper.getLevel());
+        var vehicle = new VehicleCore(helper.getLevel(), part);
+        var active = (AdvancedConnector) part.subParts.get(HULL_SUB).connectors.get(ACTIVE);
+        var passive = (SimpleConnector) part.subParts.get(DOOR_SUB).connectors.get(PASSIVE);
+        helper.assertTrue(vehicle.attachConnector(active, passive, null), "锁扣应能接合");
+        var old = active.joint;
+        vehicle.detachConnections(java.util.List.of(com.mojang.datafixers.util.Pair.of(active, passive)), java.util.Map.of());
+        helper.assertTrue(active.joint == null && passive.joint == null, "解扣应立即清除双端关节引用");
+        helper.assertTrue(vehicle.attachConnector(active, passive, null), "同一挂点应能重新接合");
+        var replacement = active.joint;
+        var result = new CompletableFuture<Boolean>();
+        active.getPhysicsLevel().submitImmediateTask(PPhase.ALL, () -> {
+            replacement.setEquilibriumPoint(3, .25f);
+            active.restoreSpring(old, 3);
+            result.complete(old != replacement && active.joint == replacement && passive.joint == replacement
+                    && replacement.get(MotorParam.Equilibrium, 3) == .25f);
+            return null;
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(result.isDone(), "等待旧关节清理任务"))
+                .thenExecute(() -> {
+                    vehicle.onRemoveFromLevel();
+                    helper.assertTrue(result.join(), "旧任务不能移除新关节或改写其弹簧平衡点");
+                }).thenSucceed();
     }
 
     /**
