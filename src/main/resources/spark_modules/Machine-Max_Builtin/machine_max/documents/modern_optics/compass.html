@@ -10,8 +10,8 @@
 <body>
   <div class="mm-compass" role="img" aria-label="罗盘：方位 127，东南">
     <div class="mm-compass-window" aria-hidden="true">
-      <!-- 三个完整 0–360° 循环，窗口只露出中间约 137°；--tape-x 由 Molang 按航向取余后平移。 -->
-      <div class="mm-compass-tape" data-mm-num="274 - 1440 - math.mod(hud.view_heading_deg + 360, 360) * 4" data-mm-var="--tape-x" data-mm-unit="px">
+      <!-- 每度 4px，以中间一圈的北向为基准。左右两圈保证跨越正北时刻度连续。 -->
+      <div class="mm-compass-tape" data-mm-translate-x="274 - 1440 - math.mod(hud.view_heading_deg + 360, 360) * 4">
         <div class="mm-compass-ticks"></div>
 
         <div class="mm-compass-major" style="left:0px"></div>
@@ -87,7 +87,6 @@
         <span class="mm-compass-label is-cardinal" style="left:3960px">W</span>
         <span class="mm-compass-label" style="left:4080px">300</span>
         <span class="mm-compass-label" style="left:4200px">330</span>
-        <span class="mm-compass-probe" data-mm-text="math.floor(hud.view_heading_deg * 100)" aria-hidden="true">-1</span>
       </div>
 
       <div class="mm-compass-caret"></div>

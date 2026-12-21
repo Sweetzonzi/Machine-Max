@@ -24,6 +24,7 @@
 | --- | --- |
 | data-mm-text | 把字符串或有限数值写进叶子元素；该元素不能再包含其他元素 |
 | data-mm-num | 求值为有限数值，写到 data-mm-var 指定的 CSS 变量 |
+| data-mm-translate-x | 将表达式的有限数值作为 CSS 像素，直接写入行内 `transform: translateX(…px)`，适用于随视角移动的刻度带。该绑定独占元素的 transform，其他变换放在外层或内层元素上 |
 | data-mm-var | 合法 CSS 自定义属性名，例如 --fill |
 | data-mm-unit | 附加单位；省略表示无单位。允许 %、px、deg、rad、em、rem、vw、vh、s、ms |
 | data-mm-class | 返回一个类名片段，自动加 is- 前缀；元素的静态 class 保留 |

@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.client.render.gui.element;
 import cn.solarmoon.spark_core.animation.model.ModelPose;
 import cn.solarmoon.spark_core.animation.model.origin.OBone;
 import cn.solarmoon.spark_core.animation.renderer.ModelRenderHelperKt;
+import cn.solarmoon.spark_core.compat.accelerated_rendering.ARCompat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.sighs.apricityui.event.MouseEvent;
@@ -257,13 +258,43 @@ public final class VehicleModelElement extends Element {
      */
     static void drawGeometry(PoseStack pose, SeatMapLayout.Snapshot layout, Matrix4f projection,
                              float partialTick, boolean damage, boolean internal, @Nullable AbstractSubsystem target) {
-        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         var renderType = target == null ? MMRenderTypes.solidXray() : MMRenderTypes.MAINTENANCE_SOLID;
+        // 车壳允许各零件的损伤色按骨骼批次混合。内构需要无 UV 的面，维护预览需要面法线。
+        boolean hasAR = ARCompat.INSTANCE.getIS_LOADED();
+        if (target == null && !internal && hasAR
+                && ARCompat.INSTANCE.tryDrawHudBones(renderType, buffer ->
+                        emitGeometry(pose, layout, projection, partialTick, damage, false, null, buffer, false))) return;
+
+        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        VertexConsumer buffer = buffers.getBuffer(renderType);
+        try {
+            // AR 拒绝该批次时避免逐方块提交到其他阶段。单独安装 Sodium 时允许其快写。
+            emitGeometry(pose, layout, projection, partialTick, damage, internal, target,
+                    target == null ? buffer : new MaintenanceShading(buffer), target != null || hasAR);
+        } finally {
+            // 离屏目标必须在批次提交后才能还原，否则顶点会画到界面目标上。
+            buffers.endBatch(renderType);
+        }
+    }
+
+    /**
+     * 客户端渲染线程写入一层模型，批次由调用方提交。
+     * @param pose 元素的绘制位姿
+     * @param layout 待绘子零件快照
+     * @param projection 世界坐标到元素的变换
+     * @param partialTick 帧内插值比例
+     * @param damage 是否按耐久染色
+     * @param internal 是否只画内构
+     * @param target 维护预览选中的子系统，HUD 使用 null
+     * @param buffer 当前图层的顶点缓冲
+     * @param skipAcceleration 是否强制车壳逐顶点写入当前缓冲
+     */
+    private static void emitGeometry(PoseStack pose, SeatMapLayout.Snapshot layout, Matrix4f projection,
+                                     float partialTick, boolean damage, boolean internal,
+                                     @Nullable AbstractSubsystem target, VertexConsumer buffer, boolean skipAcceleration) {
         pose.pushPose();
         try {
             pose.mulPose(projection);
-            VertexConsumer buffer = buffers.getBuffer(renderType);
-            if (target != null) buffer = new MaintenanceShading(buffer);
             for (SubPart sub : layout.subParts()) {
                 var model = sub.getPart().getModelController().getModel();
                 if (model == null) continue;
@@ -280,7 +311,7 @@ public final class VehicleModelElement extends Element {
                                 : damage ? modelColor(sub) : MODEL_COLOR;
                         for (OBone bone : bones.values()) {
                             ModelRenderHelperKt.render(bone, model.getPose(), pose, buffer,
-                                    Brightness.FULL_BRIGHT.pack(), OverlayTexture.NO_OVERLAY, color, partialTick, false, target != null);
+                                    Brightness.FULL_BRIGHT.pack(), OverlayTexture.NO_OVERLAY, color, partialTick, false, skipAcceleration);
                         }
                     }
                 } finally {
@@ -289,8 +320,6 @@ public final class VehicleModelElement extends Element {
             }
         } finally {
             pose.popPose();
-            // 离屏目标必须在批次提交后才能还原，否则顶点会画到界面目标上。
-            buffers.endBatch(renderType);
         }
     }
 

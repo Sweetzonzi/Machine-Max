@@ -91,11 +91,11 @@ i {
   overflow: hidden;
 }
 
-/* 4px/deg：一圈 1440px，三圈 4320px；窗口中心 274px。
-   --tape-x = 274 - 1440 - heading * 4，航向取余后平移，越过 0/360° 时整圈跳变。 */
+/* 预览航向 127°，窗口中心 274px。运行时由 data-mm-translate-x 设置行内位移。 */
 .mm-compass-tape {
   position: absolute;
-  left: var(--tape-x, -1674px);
+  left: 0;
+  transform: translateX(-1674px);
   top: 0;
   width: 4320px;
   height: 64px;
@@ -165,16 +165,6 @@ i {
   width: 548px;
   height: 1px;
   background-color: rgba(var(--mm-accent-rgb), 0.18);
-}
-
-/* 文本变化会触发 AUI 的布局失效；用来带动父级 left 的重新布局。 */
-.mm-compass-probe {
-  display: block;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  font-size: 0;
 }
 
 .mm-bearing {
@@ -361,14 +351,4 @@ i {
   height: 8px;
   --fill-color: rgba(var(--mm-accent-rgb), 0.9);
   background-image: repeating-linear-gradient(90deg, var(--fill-color) 0px, var(--fill-color) 22px, transparent 22px, transparent 25px);
-}
-
-/* 同罗盘：用子节点文本变化把填充条的宽度变化推进布局。 */
-.mm-dur-probe {
-  display: block;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  font-size: 0;
 }

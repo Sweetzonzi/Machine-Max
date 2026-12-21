@@ -10,7 +10,8 @@ import java.util.*;
 
 /** 客户端主线程的页面绑定器；模板使用 AUI HTML 解析管线实例化。 */
 public final class HudPageBinding implements AutoCloseable {
-    private static final String FILTER = "data-mm-text,data-mm-num,data-mm-var,data-mm-unit,data-mm-class,data-mm-repeat,data-mm-index";
+    private static final List<String> SLOT_ATTRIBUTES = List.of("data-mm-text", "data-mm-num", "data-mm-translate-x", "data-mm-class");
+    private static final String FILTER = String.join(",", SLOT_ATTRIBUTES) + ",data-mm-var,data-mm-unit,data-mm-repeat,data-mm-index";
     private final Document document;
     private final HudRuntimeElement runtime;
     private final String location;
@@ -55,6 +56,7 @@ public final class HudPageBinding implements AutoCloseable {
                 failed = true;
                 warn(node.tagName + "[" + attribute + "=" + expression + "]", failure);
                 if (attribute.equals("data-mm-text") && node.getChildren().isEmpty()) writeText(node, "MOLANG_ERROR");
+                if (attribute.equals("data-mm-translate-x")) node.removeInlineStyleProperty("transform");
                 if (attribute.equals("data-mm-class") && !lastClass.isEmpty()) node.getClassList().remove(lastClass);
                 if (attribute.equals("data-mm-num")) {
                     String variable = node.getAttribute("data-mm-var");
@@ -80,6 +82,14 @@ public final class HudPageBinding implements AutoCloseable {
                     if (!Double.isFinite(value)) throw new IllegalArgumentException("CSS 数值非有限");
                     String text = format(value) + unit(node);
                     if (!text.equals(node.getInlineStylePropertyValue(variable))) node.setInlineStyleProperty(variable, text);
+                }
+                case "data-mm-translate-x" -> {
+                    // 高频位移直接作用于整棵子树，避免继承变量变化触发子孙节点的样式重算。
+                    double x = MolangContextRegistry.compile(expression, context).evaluate(context);
+                    String transform = "translateX(" + format(x) + "px)";
+                    if (!transform.equals(node.getInlineStylePropertyValue("transform"))) {
+                        node.setInlineStyleProperty("transform", transform);
+                    }
                 }
                 case "data-mm-class" -> {
                     String value = MolangContextRegistry.compileString(expression, context).evaluate(context);
@@ -197,6 +207,9 @@ public final class HudPageBinding implements AutoCloseable {
                 List<Slot> removed = slots.remove(element);
                 if (removed != null) for (Slot slot : removed) {
                     if (!slot.lastClass.isEmpty()) element.getClassList().remove(slot.lastClass);
+                    if (slot.attribute.equals("data-mm-translate-x") && !element.getAttributes().containsKey(slot.attribute)) {
+                        element.removeInlineStyleProperty("transform");
+                    }
                 }
                 scanned.remove(element);
                 scan(element);
@@ -230,7 +243,7 @@ public final class HudPageBinding implements AutoCloseable {
             return;
         }
         List<Slot> found = new ArrayList<>();
-        for (String attribute : List.of("data-mm-text", "data-mm-num", "data-mm-class")) {
+        for (String attribute : SLOT_ATTRIBUTES) {
             String value = element.getAttribute(attribute);
             if (value != null) found.add(new Slot(element, attribute, value));
         }

@@ -2,11 +2,16 @@ package io.github.sweetzonzi.machine_max.client.render.gui.hud.molang;
 
 import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.init.Document;
+import com.sighs.apricityui.layout.Size;
 import com.sighs.apricityui.parser.HTML;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,11 +24,24 @@ class HudPageBindingTest {
     @AfterEach void close() {
         if (binding != null) binding.close();
         if (document != null) document.remove();
+        Size.clearViewportOverride();
     }
 
     private void create(String body) {
+        createPage("<html><head></head><body>" + body + "</body></html>");
+    }
+
+    private void createOptics(String name) throws IOException {
+        Size.setViewportOverride(1600, 900);
+        var dir = Path.of("src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/documents/modern_optics");
+        String css = Files.readString(dir.resolve("hud.css"));
+        createPage(Files.readString(dir.resolve(name + ".html"))
+                .replace("<link rel=\"stylesheet\" href=\"hud.css\">", "<style>" + css + "</style>"));
+    }
+
+    private void createPage(String html) {
         String page = "test://hud-binding/" + UUID.randomUUID() + ".html";
-        HTML.putTemple(page, "<html><head></head><body>" + body + "</body></html>");
+        HTML.putTemple(page, html);
         document = ApricityUI.createDocument(page);
         assertNotNull(document);
         runtime = new WeaponHudElement(null, HudMolangContextTest.element());
@@ -35,6 +53,58 @@ class HudPageBindingTest {
     }
 
     private void refresh() { Document.runWithContext(document, binding::refresh); }
+
+    @Test void compassTicksFollowFractionalHeadingsAndWrapAtNorth() throws IOException {
+        createOptics("compass");
+        Document.runWithContext(document, () -> {
+            var ticks = document.querySelectorAll(".mm-compass-major");
+            var center = document.querySelector(".mm-compass-centerline");
+            var tape = document.querySelector(".mm-compass-tape");
+            assertTrue(tape.querySelectorAll("[data-mm-text]").isEmpty());
+            for (double heading : new double[]{10.1, 10.8, 359.75, 0, 0.25, 359.75}) {
+                runtime.publishView(new HudViewSnapshot(0, 0, 0, heading, 0, 0, 70, 1, 1600, 900));
+                binding.refresh();
+                document.commitStyleRecalc();
+                if (document.hasPendingRenderState()) document.commitRenderState();
+                assertTrue(tape.getInlineStylePropertyValue("transform").startsWith("translateX("));
+                // 取视窗里的北向刻度，比较实际绘制位置，涵盖数字未变化的帧。
+                var north = ticks.get(heading > 180 ? 24 : 12);
+                double delta = north.getBoundingClientRect().x - center.getBoundingClientRect().x;
+                assertEquals((heading > 180 ? 360 - heading : -heading) * 4, delta, 0.01, "heading=" + heading);
+            }
+        });
+    }
+
+    @Test void durabilityFillResizesEvenWhenDisplayedHealthIsUnchanged() throws IOException {
+        createOptics("durability");
+        Document.runWithContext(document, () -> {
+            var track = document.querySelector(".mm-dur-track");
+            var fill = document.querySelector(".mm-dur-fill");
+            assertTrue(fill.getChildren().isEmpty());
+            for (double hp : new double[]{10, 5.75, 5.25, 0, 10}) {
+                runtime.publish(new HudPartSnapshot(Map.of("global.hp", hp, "global.max_hp", 10.0), Map.of()),
+                        HudWeaponSnapshot.EMPTY, true);
+                binding.refresh();
+                document.commitStyleRecalc();
+                if (document.hasPendingRenderState()) document.commitRenderState();
+                assertTrue(track.getOffsetWidth() > 0);
+                assertEquals(track.getOffsetWidth() * hp / 10, fill.getOffsetWidth(), 0.01, "hp=" + hp);
+            }
+        });
+    }
+
+    @Test void horizontalTranslationRebindsAndReleasesItsInlineTransform() {
+        create("<div class='tape' data-mm-translate-x='-11.25'></div>");
+        var tape = document.querySelector(".tape");
+        refresh();
+        assertEquals("translateX(-11.25px)", tape.getInlineStylePropertyValue("transform"));
+        Document.runWithContext(document, () -> tape.setAttribute("data-mm-translate-x", "1"));
+        refresh();
+        assertEquals("translateX(1px)", tape.getInlineStylePropertyValue("transform"));
+        Document.runWithContext(document, () -> tape.removeAttribute("data-mm-translate-x"));
+        refresh();
+        assertTrue(tape.getInlineStylePropertyValue("transform").isEmpty());
+    }
 
     @Test void rowsReuseIdentityThroughReorderAndSameCountReplacement() {
         create("<div class='list'><div class='row' data-mm-repeat='weapon.tubes' data-mm-index='row'>"
