@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import cn.solarmoon.spark_core.animation.anim.AnimInstance;
 import cn.solarmoon.spark_core.animation.anim.AnimLayer;
+import cn.solarmoon.spark_core.animation.anim.KeyAnimData;
 import cn.solarmoon.spark_core.animation.model.ModelInstance;
 import cn.solarmoon.spark_core.animation.model.origin.OBone;
 import cn.solarmoon.spark_core.animation.model.origin.OLocator;
@@ -24,6 +25,7 @@ import io.github.sweetzonzi.machine_max.util.data.Axis;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.function.Function;
 
 /** 以连接点 locator 的动画姿态为目标，逐轴驱动高级连接器的伺服或弹簧。 */
 public class JointDriverSubsystem extends BasicSubsystem {
@@ -166,7 +168,12 @@ public class JointDriverSubsystem extends BasicSubsystem {
     /** 物理线程读取驱动端本步混合姿态。基础动画和 IK 共用挂点换基。 */
     @Nullable
     JointTargetSampler.Target sampleAnimation(New6Dof joint) {
-        Transform animated = sampleAnimatedLocator();
+        return sampleAnimation(joint, null);
+    }
+
+    @Nullable
+    JointTargetSampler.Target sampleAnimation(New6Dof joint, @Nullable Function<String, KeyAnimData> pose) {
+        Transform animated = sampleAnimatedLocator(pose);
         if (animated == null) return null;
         Transform rest = connector.subPart.getLocatorLocalTransform(connector.attr.locatorName);
         if (sampledJoint != joint) {
@@ -241,7 +248,7 @@ public class JointDriverSubsystem extends BasicSubsystem {
     }
 
     @Nullable
-    private Transform sampleAnimatedLocator() {
+    private Transform sampleAnimatedLocator(@Nullable Function<String, KeyAnimData> pose) {
         SubPart subPart = connector.subPart;
         ModelInstance model = subPart.part.modelController.getModel();
         if (model == null) return null;
@@ -252,8 +259,8 @@ public class JointDriverSubsystem extends BasicSubsystem {
             sampledLocator = locator;
             sampledBones = JointTargetSampler.locatorBoneChain(locator, subPart.attr.startBone);
         }
-        if (sampledBones.isEmpty() || !hasAnimationContribution(sampledBones)) return null;
-        return JointTargetSampler.animatedLocator(locator, sampledBones, model.getPose()::getPhysicsLocalTransform,
+        if (sampledBones.isEmpty() || (pose == null && !hasAnimationContribution(sampledBones))) return null;
+        return JointTargetSampler.animatedLocator(locator, sampledBones, pose != null ? pose : model.getPose()::getPhysicsLocalTransform,
                 subPart.attr.getScale(), subPart.getLocalMassCenterTransform());
     }
 

@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import cn.solarmoon.spark_core.animation.anim.KeyAnimData;
 import cn.solarmoon.spark_core.animation.skeleton.JointAxis;
 import cn.solarmoon.spark_core.animation.skeleton.JointDefinition;
 import cn.solarmoon.spark_core.animation.skeleton.SkeletonInstance;
@@ -11,6 +12,9 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.JointFrames;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
+
+import java.util.function.Function;
 
 /** 物理线程复用的关节绑定。输入和输出数组按 Bullet 轴号排列，骨架坐标按变换顺序排列。 */
 final class JointPose {
@@ -59,6 +63,19 @@ final class JointPose {
 
     void release() {
         heldAxes = 0;
+    }
+
+    /** 独立片段的正向运动学。未驱动轴取限位内的中性值，不带入当前物理偏转和 IK 保持量。 */
+    void composeAnimation(Matrix4f transform, Function<String, KeyAnimData> pose, float[] axes) {
+        var target = driver == null ? null : driver.sampleAnimation(joint, pose);
+        for (int i = 0; i < 6; i++) {
+            int id = frames.axis(i);
+            var axis = definition.getAxes().get(i);
+            float value = target != null && (driver.configuredAxes & (1 << id)) != 0
+                    ? JointTargetSampler.servoTarget(target, id) : 0f;
+            axes[id] = Math.clamp(value, axis.getLower(), axis.getUpper());
+        }
+        frames.compose(transform, true, axes, transform);
     }
 
     /** 动画每步重采样。纯 IK 轴取接管时的实际值，外力造成的偏转不能累积进下一步的目标。 */

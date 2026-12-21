@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import cn.solarmoon.spark_core.animation.anim.KeyAnimData;
 import cn.solarmoon.spark_core.animation.model.ModelInstance;
 import cn.solarmoon.spark_core.animation.skeleton.JointDefinition;
 import cn.solarmoon.spark_core.animation.skeleton.Skeleton;
@@ -21,6 +22,7 @@ import org.joml.Vector3fc;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.function.BiFunction;
 
 /**
  * 每个装配体在物理线程按需复用一份 Spark 骨架。动画混合前声明需要采样的链，
@@ -48,6 +50,20 @@ public final class AssemblyIK {
      */
     @Nullable
     public Chain bindPosition(AdvancedConnector root, SubPart end, Vector3fc tip) {
+        return bindPath(root, end, tip, true);
+    }
+
+    /**
+     * 装配加载期间独占身体时，可在关节入场前绑定路径供 {@link Chain#composeAnimation} 采样。
+     * 运行期 IK 仍需通过 {@link #bindPosition} 验证物理空间与驱动器状态。
+     */
+    @Nullable
+    public Chain bindAnimation(AdvancedConnector root, SubPart end, Vector3fc tip) {
+        return bindPath(root, end, tip, false);
+    }
+
+    @Nullable
+    private Chain bindPath(AdvancedConnector root, SubPart end, Vector3fc tip, boolean live) {
         var assembly = root.subPart.part.assembly;
         if (assembly == null || assembly.getSubsystemController() != controller || end.part.assembly != assembly
                 || !tip.isFinite() || root.subPart == end) return null;
@@ -62,7 +78,7 @@ public final class AssemblyIK {
             var link = node.incoming;
             var joint = link.joint();
             var socket = link.drive();
-            if (!node.fromA() || socket == null || joint == null || joint.getPhysicsSpace() == null) return null;
+            if (!node.fromA() || socket == null || joint == null || (live && joint.getPhysicsSpace() == null)) return null;
             var drivers = controller.jointDrivers(socket);
             if (drivers.size() > 1) return null;
             var driver = drivers.isEmpty() ? null : drivers.getFirst();
@@ -70,7 +86,7 @@ public final class AssemblyIK {
             edges[i] = new JointPose(socket, driver, joint);
         }
         var chain = new Chain(revision, graph, edges, end, tip);
-        return chain.isValid() ? chain : null;
+        return chain.isValid(live) ? chain : null;
     }
 
     /** 宿主持有的定位任务。目标和首个关节的枢轴都在驱动端父刚体质心系内。 */
@@ -83,6 +99,7 @@ public final class AssemblyIK {
         private final Vector3f tip;
         private final Vector3f origin;
         private final float length;
+        private final float[] sampleAxes = new float[6];
         private IKChain binding;
         private IKTarget target;
         private boolean requested;
@@ -108,8 +125,23 @@ public final class AssemblyIK {
         public Vector3fc origin() { return origin; }
         public float length() { return length; }
 
+        /**
+         * 对已校验的链采样独立动画，原地将父刚体质心变换推进到末端刚体质心。入场后仅限物理线程。
+         * pose 按驱动端子零件与骨骼名提供局部动画，缺失骨骼返回 null。被动轴取中性值。
+         * 可在登记 IK 前使用，不改变播放层、关节目标或求解历史。
+         */
+        public void composeAnimation(Matrix4f transform, BiFunction<SubPart, String, KeyAnimData> pose) {
+            for (var edge : path) {
+                edge.composeAnimation(transform, name -> pose.apply(edge.socket.subPart, name), sampleAxes);
+            }
+        }
+
         /** 物理线程检查实际关节和成员归属。重装后由宿主重新选取末端点。 */
         public boolean isValid() {
+            return isValid(true);
+        }
+
+        private boolean isValid(boolean live) {
             var assembly = end.part.assembly;
             if (controller.bindingRevision != revision || assembly == null || assembly.getSubsystemController() != controller
                     || assembly.getTopology().joints() != graph
@@ -121,9 +153,9 @@ public final class AssemblyIK {
                 var child = i + 1 == path.length ? end : path[i + 1].socket.subPart;
                 if (link.subPart.part.assembly != assembly || link.subPart.isDestroyed()
                         || link.joint != edge.joint || peer == null || peer.subPart != child
-                        || peer.joint != edge.joint || peer.attachedConnector != link || edge.joint.getPhysicsSpace() == null
+                        || peer.joint != edge.joint || peer.attachedConnector != link || (live && edge.joint.getPhysicsSpace() == null)
                         || link.subPart.part.modelController.getModel() != models[i]) return false;
-                if (edge.driver != null && (!edge.driver.isActive() || models[i] == null
+                if (edge.driver != null && ((live && !edge.driver.isActive()) || models[i] == null
                         || !models[i].getOrigin().getLocators().containsKey(link.attr.locatorName))) return false;
             }
             return true;
