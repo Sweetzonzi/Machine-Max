@@ -14,6 +14,7 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.control.ServoControl;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.JointDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverAxisAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -39,6 +40,7 @@ public class JointDriverSubsystem extends BasicSubsystem {
     private final MotorState[] previousMotorStates = new MotorState[6];
     private int drivenAxes;
     final int configuredAxes;
+    private final int servoAxes;
     @Nullable
     private final JointFeedforward feedforward;
     /** 写入目标时记录可出力的自由度，宿主提交本步合力后清空。 */
@@ -59,12 +61,16 @@ public class JointDriverSubsystem extends BasicSubsystem {
         super(owner, name, attr);
         this.attr = attr;
         int mask = 0;
+        int servos = 0;
         boolean hasFeedforward = false;
         for (var entry : attr.staticAttribute.axes.entrySet()) {
-            mask |= 1 << entry.getKey().getValue();
+            int bit = 1 << entry.getKey().getValue();
+            mask |= bit;
+            if (entry.getValue().maxForce() > 0f) servos |= bit;
             hasFeedforward |= entry.getValue().maxFeedforward() > 0f;
         }
         configuredAxes = mask;
+        servoAxes = servos;
         feedforward = hasFeedforward ? new JointFeedforward(attr.staticAttribute.axes) : null;
         this.rotationOrder = attr.staticAttribute.axes.keySet().stream().anyMatch(Axis::isRotational)
                 ? RotationOrder.valueOf(attr.staticAttribute.rotationOrder) : null;
@@ -104,6 +110,14 @@ public class JointDriverSubsystem extends BasicSubsystem {
                 joint.setRotationOrder(rotationOrder);
             }
         }
+        // 两步均接管的伺服轴共用一次求解器参数读取。纯弹簧和首次接管不需要速度前馈。
+        float dt = 0f;
+        float leadSteps = 0f;
+        if ((drivenAxes & axes & servoAxes) != 0) {
+            var physics = getPhysicsLevel();
+            dt = 1f / physics.getTps();
+            leadSteps = ServoControl.leadSteps(physics.getWorld().getSolverInfo().jointErp());
+        }
         for (var entry : attr.staticAttribute.axes.entrySet()) {
             int axis = entry.getKey().getValue();
             int bit = 1 << axis;
@@ -112,14 +126,15 @@ public class JointDriverSubsystem extends BasicSubsystem {
                 if ((drivenAxes & bit) != 0) releaseAxis(joint, axis, config);
                 continue;
             }
+            float maxSpeed = axis < 3 ? config.maxSpeed() : (float) Math.toRadians(config.maxSpeed());
             if ((drivenAxes & bit) == 0) {
                 previousMotorStates[axis] = new MotorState(joint.isMotorEnabled(axis), joint.isServoEnabled(axis),
                         joint.get(MotorParam.MaxMotorForce, axis), joint.get(MotorParam.TargetVelocity, axis),
                         joint.get(MotorParam.ServoTarget, axis));
-                configureAxis(joint, axis, config);
+                configureAxis(joint, axis, config, maxSpeed);
             }
             float target = solved != null ? solved.targets[axis] : JointTargetSampler.servoTarget(animation, entry.getKey());
-            applyTarget(joint, axis, target, config);
+            applyTarget(joint, axis, target, config, maxSpeed * dt, leadSteps);
         }
         drivenAxes = axes;
         joint.getBodyA().activate();
@@ -167,15 +182,15 @@ public class JointDriverSubsystem extends BasicSubsystem {
      * @param joint 当前安装的关节
      * @param axis 自由度序号，范围 0～5
      * @param config 执行器的单轴配置，缺省的弹簧系数沿用安装值
+     * @param maxSpeed 伺服速度上限（m/s 或 rad/s），纯弹簧轴为零
      */
-    private static void configureAxis(New6Dof joint, int axis, JointDriverAxisAttr config) {
+    private static void configureAxis(New6Dof joint, int axis, JointDriverAxisAttr config, float maxSpeed) {
         boolean servo = config.maxForce() > 0f;
         setMotorEnabled(joint, axis, servo);
         setServoEnabled(joint, axis, servo);
         if (servo) {
             joint.set(MotorParam.MaxMotorForce, axis, config.maxForce());
-            joint.set(MotorParam.TargetVelocity, axis,
-                    axis < 3 ? config.maxSpeed() : (float) Math.toRadians(config.maxSpeed()));
+            joint.set(MotorParam.TargetVelocity, axis, maxSpeed);
         }
         if (config.spring()) {
             config.stiffness().ifPresent(k -> joint.setStiffness(axis, AdvancedConnector.springCoefficient(axis, k), true));
@@ -185,22 +200,30 @@ public class JointDriverSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 物理线程将同一动画目标写给该轴启用的驱动。平衡点使用 Bullet 关节读数。
+     * 物理线程在覆盖连接点目标前取上一步的动画或 IK 位置。只有伺服使用提前量，
+     * 弹簧平衡点和支撑几何始终使用本步限位后的目标。
      * 复用本步限位排除锁定轴，避免施加前馈时再次跨 JNI 查询。
      *
      * @param joint 当前安装的关节
      * @param axis 自由度序号，范围 0～5
      * @param requestedTarget 动画采样目标（m 或 rad）
      * @param config 本轴驱动配置
+     * @param maxStep 伺服每步最大位移（m 或 rad），无需前馈时为零
+     * @param leadSteps 从步首起算的提前步数
      */
-    private void applyTarget(New6Dof joint, int axis, float requestedTarget, JointDriverAxisAttr config) {
+    private void applyTarget(New6Dof joint, int axis, float requestedTarget, JointDriverAxisAttr config,
+                             float maxStep, float leadSteps) {
         float lower = joint.get(MotorParam.LowerLimit, axis);
         float upper = joint.get(MotorParam.UpperLimit, axis);
         float target = lower <= upper ? Math.clamp(requestedTarget, lower, upper) : requestedTarget;
         if (config.maxFeedforward() > 0f && lower != upper) feedforwardAxes |= 1 << axis;
+        if (config.maxForce() > 0f) {
+            float previous = (drivenAxes & (1 << axis)) != 0 ? connector.animationTarget(axis) : Float.NaN;
+            float servo = ServoControl.sampledTarget(previous, target, axis >= 3, maxStep, leadSteps, lower, upper);
+            joint.set(MotorParam.ServoTarget, axis, servo);
+        }
         connector.setAnimationTarget(axis, target);
         if (config.spring()) joint.setEquilibriumPoint(axis, target);
-        if (config.maxForce() > 0f) joint.set(MotorParam.ServoTarget, axis, target);
     }
 
     private boolean hasAnimationContribution(List<OBone> boneChain) {

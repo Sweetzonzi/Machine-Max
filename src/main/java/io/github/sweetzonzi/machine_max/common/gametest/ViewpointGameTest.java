@@ -318,6 +318,11 @@ public final class ViewpointGameTest {
         });
     }
 
+    /**
+     * 主线程将火控指令分发到全部握手机构，物理线程校验各轴独立瞄准、空闲锁止与稳像前馈。
+     *
+     * @param helper 当前测试场景
+     */
     @GameTest(template = "part_foundation", batch = "mmViewpoints", timeoutTicks = 200)
     public static void oneControllerDrivesEveryHandshakeAxis(GameTestHelper helper) {
         var type = PartDefinitions.regular(false).get(ResourceLocation.parse("k17:k17_turret"));
@@ -469,6 +474,21 @@ public final class ViewpointGameTest {
                 verifyServo(helper, driver, driver.getRelativeAngle());
                 driver.onPrePhysicsTick();
                 verifyServo(helper, driver, command.getValue());
+            });
+        }, server).thenComposeAsync(ignored -> {
+            // 从零角预测下一步。稳像以步首为基准，单步 ERP 修正应完整产生指令角位移。
+            var motion = new RotationSignal(new Vector3f(), 0.01f, -0.02f);
+            for (var driver : drivers) {
+                controller.sendSignalToTarget(controller.getTurrets().get(driver), driver, motion);
+            }
+            return physics(controller, () -> {
+                var level = controller.getPhysicsLevel();
+                float time = 1f / (level.getTps() * level.getWorld().getSolverInfo().jointErp());
+                var expected = new Vector3f(motion.pitchFeedforward * time, motion.yawFeedforward * time, 0);
+                for (var driver : drivers) {
+                    driver.onPrePhysicsTick();
+                    verifyServo(helper, driver, expected);
+                }
             });
         }, server);
         // 成功必须在 GameTest 自己的 tick 内报告，批次完成监听器才会推进下一批。

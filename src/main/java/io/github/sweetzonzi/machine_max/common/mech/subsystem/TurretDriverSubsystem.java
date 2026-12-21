@@ -11,6 +11,7 @@ import com.jme3.math.Vector3f;
 import cn.solarmoon.spark_core.sound.IMultiChannelSoundSpreader;
 import io.github.sweetzonzi.machine_max.MachineMax;
 
+import io.github.sweetzonzi.machine_max.common.control.ServoControl;
 import io.github.sweetzonzi.machine_max.common.mech.FmodSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
@@ -190,7 +191,10 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
         return result;
     }
 
-    /** 物理线程在求解前按输入优先级应用伺服目标或空闲锁止角。 */
+    /**
+     * 物理线程在求解前按输入优先级应用伺服目标或空闲锁止角。
+     * 火控以步首几何角为基准，预测的角速度使用完整的提前步数。
+     */
     private void applyServoTarget() {
         if (this.connector == null || !(this.connector.joint instanceof New6Dof joint)) return;
         if (joint.getRotationOrder() != RotationOrder.YXZ) joint.setRotationOrder(RotationOrder.YXZ);
@@ -215,40 +219,46 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
             Vector3f servoAngle = target != null ? target.getValue() : lockedAngle;
             float pitchRate = target != null ? target.pitchFeedforward : 0f;
             float yawRate = target != null ? target.yawFeedforward : 0f;
-            float rateToAngle = 0f;
+            float dt = 0f;
+            float leadSteps = 0f;
             if (pitchRate != 0f || yawRate != 0f) {
                 var physics = getPhysicsLevel();
-                // Spring2 用有效 MotorErp / dt 把角差换成请求角速度。当前关节沿用世界的 jointErp。
-                // 前馈做逆换算，实际跟随能力由求解器根据两端惯量和该轴的力矩上限决定。
-                float erp = physics.getWorld().getSolverInfo().jointErp();
-                if (erp > 0f) rateToAngle = 1f / (physics.getTps() * erp);
+                dt = 1f / physics.getTps();
+                leadSteps = ServoControl.leadSteps(physics.getWorld().getSolverInfo().jointErp());
             }
 
             // 每刻都显式使能马达与伺服：关节重载后为新建对象，马达默认关闭时伺服完全无效
             if (hasYaw) {
-                applyAxis(joint.getRotationMotor(1), servoAngle.y, yawRate, rateToAngle, yawMaxSpeed, yawMaxForce);
+                applyAxis(joint.getRotationMotor(1), servoAngle.y, yawRate, dt, leadSteps, yawMaxSpeed, yawMaxForce);
             }
 
             if (hasPitch) {
-                applyAxis(joint.getRotationMotor(0), servoAngle.x, pitchRate, rateToAngle, pitchMaxSpeed, pitchMaxForce);
+                applyAxis(joint.getRotationMotor(0), servoAngle.x, pitchRate, dt, leadSteps, pitchMaxSpeed, pitchMaxForce);
             }
         }
     }
 
-    private static void applyAxis(RotationMotor motor, float angle, float rate, float rateToAngle,
+    /**
+     * 物理线程将几何角归到有限行程所在圈，再叠加稳像前馈。空闲锁止时直接使用锁止角。
+     *
+     * @param motor 受控的俯仰或偏航电机
+     * @param angle 步首目标角（rad）
+     * @param rate 预测的目标角速度（rad/s）
+     * @param dt 物理步长（s），无前馈时可为零
+     * @param leadSteps 从步首起算的提前步数
+     * @param maxSpeed 型号允许的最大角速度（rad/s）
+     * @param maxForce 型号允许的最大力矩（N·m）
+     */
+    private static void applyAxis(RotationMotor motor, float angle, float rate, float dt, float leadSteps,
                                   float maxSpeed, float maxForce) {
-        if (rate != 0f && Float.isFinite(rate) && Float.isFinite(rateToAngle) && rateToAngle > 0f && maxSpeed > 0f) {
-            float advance = Math.clamp(rate, -maxSpeed, maxSpeed) * rateToAngle;
+        if (rate != 0f && Float.isFinite(rate) && leadSteps > 0f && maxSpeed > 0f) {
             float lower = motor.get(MotorParam.LowerLimit);
             float upper = motor.get(MotorParam.UpperLimit);
-            // 反序上下限表示连续轴。有限轴先把几何角归到行程所在圈，再限幅。
             if (lower <= upper) {
                 float center = (lower + upper) * 0.5f;
-                float branch = center + (float) Math.IEEEremainder(angle - center, 2 * Math.PI);
-                angle = Math.clamp(branch + advance, lower, upper);
-            } else {
-                angle += advance;
+                angle = center + (float) Math.IEEEremainder(angle - center, 2 * Math.PI);
             }
+            angle = ServoControl.advance(angle, rate * dt, maxSpeed * dt, leadSteps, lower, upper);
         }
         motor.setMotorEnabled(true);
         motor.setServoEnabled(true);
