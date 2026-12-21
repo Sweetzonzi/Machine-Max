@@ -1,17 +1,16 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.api.SparkLevel;
-import com.jme3.math.Vector3f;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.RegularPartData;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartData;
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;

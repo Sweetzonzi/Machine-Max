@@ -14,9 +14,9 @@ import com.jme3.math.Transform;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.JointDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverAxisAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
 import io.github.sweetzonzi.machine_max.util.data.Axis;
 import org.jetbrains.annotations.Nullable;
 

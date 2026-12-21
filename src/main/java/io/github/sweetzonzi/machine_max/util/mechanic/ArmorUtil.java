@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.util.mechanic;
 
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitBoxAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
@@ -155,7 +156,7 @@ public class ArmorUtil {
      * {@code decay_rha + (rha − decay_rha) × ratio^decay_power}。
      *
      * <p>{@code rha} 与 {@code decay_rha} 都是相对厚度的系数，毫米数由调用方的厚度提供
-     * （碰撞箱用 {@link io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HitBoxAttr#thickness}，
+     * （碰撞箱用 {@link HitBoxAttr#thickness}，
      * 履带用 {@code thickness_mm}）。</p>
      *
      * @param armor 材质装甲属性

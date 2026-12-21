@@ -8,7 +8,7 @@ import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.common.attachment.LivingEntityEyesightAttachment;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartPaintPayload;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;

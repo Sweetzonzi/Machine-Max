@@ -4,7 +4,7 @@ import cn.solarmoon.spark_core.animation.model.ModelPose;
 import cn.solarmoon.spark_core.animation.renderer.ModelRenderHelperKt;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;

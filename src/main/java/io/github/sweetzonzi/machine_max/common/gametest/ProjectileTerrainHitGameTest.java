@@ -4,7 +4,7 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;

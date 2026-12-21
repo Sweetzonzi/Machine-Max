@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.common.score_reward;
 
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.network.payload.research.PlayerRewardBatchPayload;
 import net.minecraft.server.MinecraftServer;

@@ -15,7 +15,7 @@ import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.bullet.util.NativeLibrary;
 import com.jme3.math.Vector3f;
 import com.simsilica.mathd.Vec3d;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.collision.CollisionImpactModel;
+import io.github.sweetzonzi.machine_max.common.mech.part.collision.CollisionImpactModel;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;

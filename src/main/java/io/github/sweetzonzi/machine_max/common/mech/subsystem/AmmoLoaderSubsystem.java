@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
+import io.github.sweetzonzi.machine_max.common.mech.part.event.subpart.SubPartDamageEvent;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AmmoLoaderSubsystemAttr;
 import net.minecraft.sounds.SoundEvent;
@@ -381,7 +382,7 @@ public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTranspor
      * <b>调用线程：</b>主线程（伤害在主线程结算）。
      */
     @Override
-    public void onHurt(io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent.Pre event) {
+    public void onHurt(SubPartDamageEvent.Pre event) {
         boolean wasOperational = isOperational();
         super.onHurt(event);
         if (wasOperational && !isOperational()) {

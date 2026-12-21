@@ -24,11 +24,11 @@ import io.github.sweetzonzi.machine_max.common.mech.ray.InteractBoxRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
 import io.github.sweetzonzi.machine_max.common.mech.ray.SubPartRayHit;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.IPartAssembly;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.event.subpart.SubPartDamageEvent;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
@@ -56,7 +56,6 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.m
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.function.Consumer;
 
 /**
  * 发射器子系统。<br>

@@ -63,9 +63,9 @@
 
 ### 接触音效运行时接线
 
-轮胎与普通零件的地形接触由 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/collision/CollisionEffectManager.java#tick` 在客户端播放。事件来自 `machine_max:basic_vehicle_sounds`，路径为 `event:/Default_Vehicles/Transmission/Tracks_and_Tires/tire_noise`；轮胎尖叫使用同目录的 `tire_screech`。接触音不读取材料的 sounds.fmod.bank，该字段供材料事件扩展预留。资源缺失、原生库不可用或实例创建失败时静音，持续活动期间每 20 tick 至多重试一次。
+轮胎与普通零件的地形接触由 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/collision/CollisionEffectManager.java#tick` 在客户端播放。事件来自 `machine_max:basic_vehicle_sounds`，路径为 `event:/Default_Vehicles/Transmission/Tracks_and_Tires/tire_noise`；轮胎尖叫使用同目录的 `tire_screech`。接触音不读取材料的 sounds.fmod.bank，该字段供材料事件扩展预留。资源缺失、原生库不可用或实例创建失败时静音，持续活动期间每 20 tick 至多重试一次。
 
-轮胎面由 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/SubPart.java#isWheelSurface` 判定，半径通过 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/SubPart.java#getWheelRadius` 查询，并同时要求该形状属于轮胎碰撞箱。轮胎面取零件局部 X 轴上的角速度绝对值，普通接触面的角速度与半径取 0。实际每分钟转数为 `|ω| × 30 / π`，事件 rpm 为 `clamp(实际转速 / 1200, 0, 1) × 100`。1200 r/min 是代码侧统一钳位基准，可按听感标定。
+轮胎面由 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/SubPart.java#isWheelSurface` 判定，半径通过 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/SubPart.java#getWheelRadius` 查询，并同时要求该形状属于轮胎碰撞箱。轮胎面取零件局部 X 轴上的角速度绝对值，普通接触面的角速度与半径取 0。实际每分钟转数为 `|ω| × 30 / π`，事件 rpm 为 `clamp(实际转速 / 1200, 0, 1) × 100`。1200 r/min 是代码侧统一钳位基准，可按听感标定。
 
 滑动速度 v_slip 是接触点相对对方的速度在接触平面内的长度，包含轮面自转贡献；滚动速度 v_roll 为 `|ω| × 半径`。当前强度换算如下，速度单位均为 m/s：
 
@@ -76,7 +76,7 @@ contact = min(max(roll, slip), 轮胎面 ? 0.35 : 1)
 amount  = clamp((v_slip - 3) / (8 - 3), 0, 1)
 ```
 
-因此正常滚动由滚动项驱动纹理；锁死拖滑与普通零件刮擦可在 rpm=0 时由滑动项发声。轮胎面的材质纹理 contact 上限为 0.35，普通零件刮擦的范围为 0～1；钳位常量位于 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/collision/CollisionEffectManager.java#MAX_TIRE_CONTACT`。轮胎尖叫由实际滑动速度驱动，高滑移率本身不足以触发。强度计算位于 `CollisionEffectManager.java#CollisionSnapshot`，音高由事件参数控制，播放器使用默认音高倍率 1。
+因此正常滚动由滚动项驱动纹理；锁死拖滑与普通零件刮擦可在 rpm=0 时由滑动项发声。轮胎面的材质纹理 contact 上限为 0.35，普通零件刮擦的范围为 0～1；钳位常量位于 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/collision/CollisionEffectManager.java#MAX_TIRE_CONTACT`。轮胎尖叫由实际滑动速度驱动，高滑移率本身不足以触发。强度计算位于 `CollisionEffectManager.java#CollisionSnapshot`，音高由事件参数控制，播放器使用默认音高倍率 1。
 
 surface 使用接触方块状态：雪与覆雪方块为 0.4，冰为 1，泥与沾泥的红树根为 0.6，木质及斧采掘标签为 0.8，土、草、沙、羊毛及铲／锄采掘标签为 0.2，石、金属和未知方块为 0。雪覆盖优先于基底材质，分类实现见 `CollisionEffectManager.java#getSurface`。切换材质只更新同一实例的 surface，直接设置目标档位。
 
@@ -147,11 +147,11 @@ surface 使用接触方块状态：雪与覆雪方块为 0.4，冰为 1，泥与
 - **两层互不替代**：弹种这一层没配事件、bank 未加载或实例起不来时只有它静默，被击中方照常发声；反过来也一样。命中不会因为音效配置残缺而变成静音。
 - 播放位置是命中点，速度取零（命中点在世界里静止，多普勒没有意义）；定点 3D 单次事件播完由播放器释放实例。音量类别与被叠的那一层同档——装甲命中 `NEUTRAL`、地形命中 `BLOCKS`，玩家拉音量滑块时行为不变。
 - **不带车内混音**：定点入口没有声源侧的听者判定，命中音按车外混音播放，与同一命中点上的材质音、方块音一致。要车内混音需两层一起改。
-- 身份只传投射物 id：地面命中读命中包本来就有的 `objId`，装甲命中由服务端在**击穿**时随表现条目下发打出这一击的那一发 id（未击穿、或该弹种没配 `hit_armour` 时不下发）。客户端按 id 现查弹种再取事件，弹种注册键、bank 与事件路径都不上线。
+- 命中音效按投射物 id 查找弹种。地形命中使用命中包的 `objId`。装甲命中时，服务端把弹道投射物的 id 写入表现条目，其他伤害来源填 `0`。客户端仅在击穿时尝试播放弹头层的 `hit_armour`，查不到弹种或未配置事件时跳过这一层。网络包无需携带弹种注册键、bank 或事件路径。
 - 同组的 `hit_water` 暂不接入：投射物管线里没有命中水体的判据，也没有对应的客户端表现通道。等水体命中做出来再接，配置形状与 `hit_ground` 相同。
 - 播放走 SparkCore 的定点一次性入口 `SpreadingSoundHelper.tryPlayFmodSound(Level, bank, event, category, params, position, velocity)`，位置与速度在启动时取一次，不需要声源对象。一次性命中不要实现 `ISoundSpreader`——那是持续发声体的契约，播放器会一直持有它并按帧取样。
 
-实现见 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/projectile/ProjectileHitSounds.java`。装甲命中的调用点是 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/SubPartHitEffects.java#play`，地形命中在 `src/main/java/io/github/sweetzonzi/machine_max/network/payload/projectile/ProjectilesHitPayload.java#handle`，下发投射物 id 的判定在 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/SubPart.java#firedProjectileId`。
+实现见 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/projectile/ProjectileHitSounds.java`。装甲命中的调用点是 `src/main/java/io/github/sweetzonzi/machine_max/network/handler/SubPartHitEffectHandler.java#play`，地形命中在 `src/main/java/io/github/sweetzonzi/machine_max/network/payload/projectile/ProjectilesHitPayload.java#handle`，下发投射物 id 的判定在 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/damage/SubPartDamageHandler.java#collectHitEffect`。
 
 ### Master FX
 
@@ -505,7 +505,7 @@ bank ID 为 `machine_max:abrams`。
 
 命中音 hit_pen、hit_un_pen 与 FMOD bank 按字段合并。未写字段继承材料，空 sounds 对象继承整组音效。基础材料未配置 FMOD 时，覆写可单独添加 bank。
 
-读取规则见 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/attr/MaterialAttr.java#SoundOverwriteAttr` 与 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/attr/MaterialAttr.java#MaterialFmodSoundAttr`。履带使用有效材料的入口为 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/track/TrackAttr.java#sounds`。
+读取规则见 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/attr/MaterialAttr.java#SoundOverwriteAttr` 与 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/attr/MaterialAttr.java#MaterialFmodSoundAttr`。履带使用有效材料的入口为 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/track/TrackAttr.java#sounds`。
 
 ## 当前接入边界
 

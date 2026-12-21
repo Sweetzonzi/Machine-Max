@@ -11,26 +11,30 @@
 - **描述**：载具的最高层级管理者，持有所有零件的拓扑图（`partNet`）、管理速度/质量/生命值、处理载具的分裂与合并、驱动物理模拟 tick。每个载具实例对应一个 `VehicleCore`。
 - **关键类**：
   - `io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore` — 载具核心，管理零件图、物理 tick、HP/质量
+  - `io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly` — 载具与外部装配体共用的宿主接口
+  - `io.github.sweetzonzi.machine_max.common.mech.assembly.ConnectionData` — 连接双方的部件、子零件、连接点和局部位姿
 
 ---
 
 ### Part（零件）
 
 - **职责**：组装与 UGC 创作的最小单元
-- **描述**：`Part` 是载具的基本组成单元，持有多个 `SubPart`（子零件）。零件拥有 `PartType`（类型定义）和 `VariantAttr`（变体属性），通过 `AdvancedConnector` / `SimpleConnector` 与其他零件连接构成载具拓扑结构。**同时是动画体**（`IAnimatable<Part>`）：独占 `ModelController` / `AnimController` / 共享 `ModelPose` / Molang 上下文（`local.*`）/ 涂装（`textureName`）与信号存储（`getSignalAddress()` = `"local"`）。
-- **关键类**：
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.Part` — 零件本体
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.PartType` — 零件类型定义（耐久度系数、伤害传递系数、功能阈值等）
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr` — 变体属性，定义零件在不同变体下的子零件结构
+- **描述**　`AbstractPart` 持有一个或多个 `SubPart`，管理模型、动画、共享位姿、涂装以及 `local` 信号总线。宿主通过 `IPartAssembly` 组织部件及其连接。载具接受普通部件，其他宿主可以定义可接纳的部件种类。
+- **关键类**
+  - `io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart` — 公共部件基类
+  - `io.github.sweetzonzi.machine_max.common.mech.part.AbstractPartType` — 部件结构与变体定义
+  - `io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart` — 普通部件的供料、制造和耐久传递
+  - `io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType` — 普通部件的型号定义
+  - `io.github.sweetzonzi.machine_max.common.mech.part.attr.VariantAttr` — 变体属性，定义零件在不同变体下的子零件结构
 
 ---
 
 ### SubPart（子零件）
 
 - **职责**：零件内部的模块化组件
-- **描述**：`SubPart` 是零件内部的更细粒度拆分，承载碰撞体、连接点（`AbstractConnector`）、交互判定区（`InteractBox`）、物理刚体以及子系统（`AbstractSubsystem`）。它是物理模拟的基本参与单位，并负责渲染时的骨骼子树过滤（`getBones()`）；动画体与信号接收职责已上移到 `Part`。
+- **描述**：`SubPart` 是零件内部的更细粒度拆分，承载碰撞体、连接点（`AbstractConnector`）、交互判定区（`InteractBox`）、物理刚体以及子系统（`AbstractSubsystem`）。它是物理模拟的基本参与单位，并负责渲染时的骨骼子树过滤（`getBones()`）。所属部件负责动画和本地信号总线。
 - **关键类**：
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart` — 子零件，持有碰撞体、连接点、子系统、刚体与骨骼视图
+  - `io.github.sweetzonzi.machine_max.common.mech.part.SubPart` — 子零件，持有碰撞体、连接点、子系统、刚体与骨骼视图
 
 ---
 
@@ -39,12 +43,12 @@
 - **职责**：零件之间的物理连接与信号/能量传递
 - **描述**：连接点分两种：`AdvancedConnector`（母口，含关节属性 `JointAttr`，可驱动旋转/平移）与 `SimpleConnector`（公口，提供简单对接）。两个匹配的连接点对接后创建一个 `New6Dof` 物理关节，并可附带 `SignalPort`（信号端口）和 `MechPowerPort`（机械能端口）。
 - **关键类**：
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector` — 连接点抽象基类
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector` — 高级连接点（母口），支持关节驱动
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.SimpleConnector` — 简单连接点（公口）
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.ConnectorAlignmentHelper` — 连接点对齐辅助
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.connector.ConnectorAttr` — 连接点属性
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.connector.JointAttr` — 关节属性（驱动轴、限位等）
+  - `io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector` — 连接点抽象基类
+  - `io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector` — 高级连接点（母口），支持关节驱动
+  - `io.github.sweetzonzi.machine_max.common.mech.part.connector.SimpleConnector` — 简单连接点（公口）
+  - `io.github.sweetzonzi.machine_max.common.mech.part.connector.ConnectorAlignmentHelper` — 连接点对齐辅助
+  - `io.github.sweetzonzi.machine_max.common.mech.part.attr.connector.ConnectorAttr` — 连接点属性
+  - `io.github.sweetzonzi.machine_max.common.mech.part.attr.connector.JointAttr` — 关节属性（驱动轴、限位等）
 
 ---
 
@@ -103,12 +107,12 @@
 - **职责**：载具的电力与机械能管理
 - **描述**：`EnergyGrid` 为全载具共享的电力总线，自动平衡发电/用电/储能。`MechPower` 与 `MechPowerPort` 管理机械能（转速/转矩）在连接点间的传播。`IMechPowerProducer` / `IMechPowerConsumer` 定义机械能的产消接口。
 - **关键类**：
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.energy.EnergyGrid` — 电力能量网（总线模式）
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.energy.IEnergyProducer` — 电力生产者接口
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.energy.IEnergyConsumer` — 电力消费者接口
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.energy.IEnergyStorage` — 电力储能接口
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.energy.MechPower` — 机械能（转速+转矩）
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.energy.MechPowerPort` — 机械能传输端口
+  - `io.github.sweetzonzi.machine_max.common.mech.energy.EnergyGrid` — 电力能量网（总线模式）
+  - `io.github.sweetzonzi.machine_max.common.mech.energy.IEnergyProducer` — 电力生产者接口
+  - `io.github.sweetzonzi.machine_max.common.mech.energy.IEnergyConsumer` — 电力消费者接口
+  - `io.github.sweetzonzi.machine_max.common.mech.energy.IEnergyStorage` — 电力储能接口
+  - `io.github.sweetzonzi.machine_max.common.mech.energy.MechPower` — 机械能（转速+转矩）
+  - `io.github.sweetzonzi.machine_max.common.mech.energy.MechPowerPort` — 机械能传输端口
 
 ---
 
@@ -124,7 +128,7 @@
 ### DestroyableObject（可破坏对象）
 
 - **职责**：具有耐久度与物理模拟的载具基础对象
-- **描述**：`Part` 与 `SubPart` 的抽象基类，提供同步位置/旋转/速度的数据管理、耐久度系统、伤害累计与同步。`DestroyableRigidObject` 扩展了刚体物理支持。
+- **描述**　`DestroyableObject` 管理位置、旋转、速度、耐久与伤害结算。`SubPart` 继承具有刚体物理支持的 `DestroyableRigidObject`。
 - **关键类**：
   - `io.github.sweetzonzi.machine_max.common.mech.DestroyableObject` — 可破坏对象基类
   - `io.github.sweetzonzi.machine_max.common.mech.DestroyableRigidObject` — 可破坏刚体对象
@@ -225,8 +229,8 @@
 - **描述**：`CollisionManager` 管理全局碰撞事件，`CollisionHandler` 处理具体的碰撞逻辑，`CollisionEffectManager` 管理碰撞视觉效果（粒子、声音），`CollisionContext` 提供碰撞上下文信息。
 - **关键类**：
   - `io.github.sweetzonzi.machine_max.common.mech.vehicle.CollisionManager` — 碰撞管理器
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.collision.CollisionHandler` — 碰撞处理器
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.collision.CollisionEffectManager` — 碰撞效果管理器
+  - `io.github.sweetzonzi.machine_max.common.mech.part.collision.CollisionHandler` — 碰撞处理器
+  - `io.github.sweetzonzi.machine_max.common.mech.part.collision.CollisionEffectManager` — 碰撞效果管理器
 
 ---
 
@@ -235,8 +239,8 @@
 - **职责**：载具的交互判定与处理
 - **描述**：`InteractBox` 定义方体交互区域（门、开关等），`HitBox` 定义被击中判定区域，`InteractBoxes` 管理一组交互盒。`PartInteractHandler` 和 `ItemInteractHandler` 分别处理零件和物品的交互逻辑。
 - **关键类**：
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.InteractBox` — 交互判定区
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox` — 击中判定区
+  - `io.github.sweetzonzi.machine_max.common.mech.part.interact.InteractBox` — 交互判定区
+  - `io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox` — 击中判定区
   - `io.github.sweetzonzi.machine_max.common.entity.PartInteractHandler` — 零件交互处理器
   - `io.github.sweetzonzi.machine_max.common.item.ItemInteractHandler` — 物品交互处理器
 
@@ -247,9 +251,9 @@
 - **职责**：载具内部事件驱动机制
 - **描述**：提供连接点连接/断开事件（`ConnectorAttachEvent` / `ConnectorDetachEvent`）、子零件伤害事件（`SubPartDamageEvent`）、载具事件（`VehicleEvent`）、载具分裂事件（`VehicleSpiltEvent`），通过 NeoForge 总线广播。
 - **关键类**：
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.event.connector.ConnectorAttachEvent` — 连接点连接事件
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.event.connector.ConnectorDetachEvent` — 连接点断开事件
-  - `io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent` — 子零件伤害事件
+  - `io.github.sweetzonzi.machine_max.common.mech.part.event.connector.ConnectorAttachEvent` — 连接点连接事件
+  - `io.github.sweetzonzi.machine_max.common.mech.part.event.connector.ConnectorDetachEvent` — 连接点断开事件
+  - `io.github.sweetzonzi.machine_max.common.mech.part.event.subpart.SubPartDamageEvent` — 子零件伤害事件
   - `io.github.sweetzonzi.machine_max.common.mech.vehicle.event.VehicleEvent` — 载具事件基类
   - `io.github.sweetzonzi.machine_max.common.mech.vehicle.event.VehicleSpiltEvent` — 载具分裂事件
 

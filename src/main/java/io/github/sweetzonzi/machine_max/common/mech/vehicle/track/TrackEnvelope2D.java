@@ -1,7 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle.track;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.util.geometry.BeltPath2D;
 import io.github.sweetzonzi.machine_max.util.geometry.Circle2D;
 import io.github.sweetzonzi.machine_max.util.geometry.Vec2;

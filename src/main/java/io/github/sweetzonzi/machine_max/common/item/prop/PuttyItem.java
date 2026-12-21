@@ -4,14 +4,14 @@ import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.common.attachment.LivingEntityEyesightAttachment;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import io.github.sweetzonzi.machine_max.common.mech.ray.*;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.SimpleConnector;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.CustomConnectorData;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.SimpleConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.CustomConnectorData;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.MountEditPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.MountEditRequest;
 import net.minecraft.server.level.ServerLevel;

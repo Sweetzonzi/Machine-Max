@@ -1,9 +1,9 @@
 package io.github.sweetzonzi.machine_max.common.mech.part;
 
 import com.mojang.serialization.*;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.RegularPartData;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import java.util.Objects;

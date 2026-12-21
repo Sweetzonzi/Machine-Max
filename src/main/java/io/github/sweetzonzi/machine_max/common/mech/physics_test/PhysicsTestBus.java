@@ -3,7 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.physics_test;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.physics_test.instance.BlueprintVehicleSummonTest;
 import io.github.sweetzonzi.machine_max.common.mech.physics_test.instance.PartSummonTest;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import net.minecraft.resources.ResourceLocation;
 

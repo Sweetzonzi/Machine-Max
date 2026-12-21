@@ -5,8 +5,8 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.JointDriverSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.SubPartAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.SubPartAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.VariantAttr;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
 

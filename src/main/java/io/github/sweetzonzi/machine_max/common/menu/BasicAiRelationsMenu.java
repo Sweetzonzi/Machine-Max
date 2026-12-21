@@ -3,7 +3,7 @@ package io.github.sweetzonzi.machine_max.common.menu;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem.Settings;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.registry.MMMenus;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;

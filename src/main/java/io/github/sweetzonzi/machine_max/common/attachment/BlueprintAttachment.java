@@ -13,7 +13,7 @@ import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.registry.MMDataComponents;
 import io.github.sweetzonzi.machine_max.common.registry.MMItems;
 import io.github.sweetzonzi.machine_max.common.registry.MMTags;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;

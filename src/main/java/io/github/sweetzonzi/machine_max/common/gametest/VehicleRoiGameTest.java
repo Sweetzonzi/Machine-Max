@@ -10,7 +10,7 @@ import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleInterest;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload;

@@ -26,10 +26,11 @@ import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.entity.MMProjectileEntity;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.WorldEffect;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType.VulnerabilityProperties;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.DamageUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.KnockbackUtil;
@@ -979,7 +980,7 @@ public class BallisticProjectile extends DestroyableObject
      */
     public AfterHitResult onPartHit(
         BFHurtTarget target, Vec3 hitVel, Vec3 hitPoint, Vec3 hitNormal,
-        @Nullable io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox hitBox
+        @Nullable HitBox hitBox
     ) {
         BFDamageExtensions exts = getProjectileType().getBaseExtensions();
 

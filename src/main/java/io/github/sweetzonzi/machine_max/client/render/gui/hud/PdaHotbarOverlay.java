@@ -6,7 +6,7 @@ import com.sighs.apricityui.init.Element;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.item.prop.PdaData;
 import io.github.sweetzonzi.machine_max.common.item.prop.PdaHelper;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.recipe.FabricatingRecipe;
 import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;

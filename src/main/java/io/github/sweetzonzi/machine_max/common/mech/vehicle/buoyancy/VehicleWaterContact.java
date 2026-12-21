@@ -1,7 +1,8 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle.buoyancy;
 
 import cn.solarmoon.spark_core.util.SparkMathKt;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.buoyancy.BuoyancyConditions;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
 import net.minecraft.core.BlockPos;

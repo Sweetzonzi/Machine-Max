@@ -6,7 +6,7 @@ import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.CustomConnectorData;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.CustomConnectorData;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
 import io.github.sweetzonzi.machine_max.util.data.PosRot;
 import net.minecraft.gametest.framework.GameTest;

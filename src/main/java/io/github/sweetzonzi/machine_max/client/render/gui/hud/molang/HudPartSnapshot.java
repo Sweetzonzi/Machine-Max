@@ -1,8 +1,8 @@
 package io.github.sweetzonzi.machine_max.client.render.gui.hud.molang;
 
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 
 import java.util.HashMap;
 import java.util.Map;

@@ -1,8 +1,8 @@
 package io.github.sweetzonzi.machine_max.mixin_native;
 
 import io.github.sweetzonzi.machine_max.common.mech.physics_test.PhysicsTestBus;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.collision.CollisionHandler;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.collision.CollisionHandler;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;

@@ -24,9 +24,9 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.A
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WarheadSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.module.ChargeModuleAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.module.FuzeModuleAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.collision.CollisionImpactModel;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.collision.CollisionImpactModel;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;

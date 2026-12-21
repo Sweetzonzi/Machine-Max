@@ -2,10 +2,10 @@ package io.github.sweetzonzi.machine_max.util.mechanic;
 
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 

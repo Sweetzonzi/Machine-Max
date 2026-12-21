@@ -7,7 +7,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.item.ICustomModelItem;
 import io.github.sweetzonzi.machine_max.common.recipe.FabricatingRecipe;
 import io.github.sweetzonzi.machine_max.common.registry.MMDataComponents;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;

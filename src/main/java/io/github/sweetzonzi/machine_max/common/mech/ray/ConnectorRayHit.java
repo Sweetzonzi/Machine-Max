@@ -1,6 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.ray;
 
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Objects;

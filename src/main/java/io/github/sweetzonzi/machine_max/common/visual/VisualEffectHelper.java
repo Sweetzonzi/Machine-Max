@@ -1,7 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.visual;
 
 import com.jme3.bullet.objects.PhysicsRigidBody;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LightingSubsystem;
 
 import java.util.Set;

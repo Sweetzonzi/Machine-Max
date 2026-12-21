@@ -7,7 +7,7 @@ import com.tacz.guns.network.NetworkHandler;
 import com.tacz.guns.network.message.event.ServerMessageGunKill;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPartHitDamage;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPartHitDamage;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.level.ServerLevel;
@@ -35,7 +35,7 @@ public final class TaczGunKill {
      *
      * <p><b>为什么由本模组代发。</b>TaCZ 在 {@code EntityKineticBullet#onHitEntity} 里用
      * {@code LivingEntity#isDeadOrDying()} 判断「这一发是否打死目标」，但本模组的伤害是入队结算的
-     * （{@code SubPart#accumulatedHits} → {@code SubPart#settleAccumulatedDamage}）：受击调用返回时载具
+     * （{@code SubPart#hurt} → {@code SubPart#settleAccumulatedDamage}）：受击调用返回时载具
      * 耐久与 HP 都还没变。于是致命那一发看不见死亡，之后补枪打残骸时却每一发都看见「已经死了」——
      * 判据在命中瞬间根本不成立。唯一知道「哪一笔是致命一击」的地方是结算侧的
      * {@link VehicleCore#onPartDamage}，所以事件从那里发，一次不多一次不少。</p>

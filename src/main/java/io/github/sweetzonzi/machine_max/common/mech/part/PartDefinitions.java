@@ -1,7 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.part;
 
 import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import java.util.*;

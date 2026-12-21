@@ -9,7 +9,6 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import cn.solarmoon.spark_core.sound.IMultiChannelSoundSpreader;
-import cn.solarmoon.spark_core.sound.IMultiChannelSoundSpreader.SoundChannel;
 import io.github.sweetzonzi.machine_max.MachineMax;
 
 import io.github.sweetzonzi.machine_max.common.mech.FmodSoundAttr;
@@ -19,7 +18,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TurretDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TurretDriverSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
 import jme3utilities.math.MyMath;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;

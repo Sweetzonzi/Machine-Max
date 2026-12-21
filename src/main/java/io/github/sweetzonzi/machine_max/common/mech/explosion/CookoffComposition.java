@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.explosion;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.ExplosionWorldEffect;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.WorldEffect;
@@ -269,7 +270,7 @@ public final class CookoffComposition {
      *
      * <p>伤害类型固定为 {@link io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes#COOKOFF}：
      * 命中箱据此在 {@code impact_modifiers} 之上再乘
-     * {@link io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox#COOKOFF_IMPACT_MULTIPLIER}
+     * {@link HitBox#COOKOFF_IMPACT_MULTIPLIER}
      * （10），使真实弹仓的殉爆必然掀开挂载件。该倍率与连接点完整性解耦——把座圈
      * 抬到多高都不改变"殉爆掀炮塔"这一条，只改变常规炮弹要几发才能震掉。</p>
      *

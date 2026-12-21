@@ -1,70 +1,23 @@
 # common/mech/vehicle/ — 载具聚合根
 
-**范围**: 载具核心拓扑、SubPart 刚体、连接器、碰撞、数据序列化、事件系统。
-
-**文件数**: 48 个（含子目录）| **总行数**: ~9900 行
+公共部件和子零件位于 `../part/`，宿主契约与连接记录位于 `../assembly/`。本包负责载具的生命周期、拓扑、放置、履带和同步关注范围。
 
 ## 结构
 
 ```
 vehicle/
-├── VehicleCore.java            # 聚合根（1233行），实现 IPartAssembly
-├── RegularPart.java                   # 部件聚合 + 动画体（IAnimatable<Part>），持有 ModelController/AnimController/Molang 与 SubPart 清单
-├── SubPart.java                # SubPart 刚体（物理刚体 + 骨骼切分 + 渲染视图），实现 ISubsystemHost
-├── RegularPartType.java               # 部件类型数据（JSON Codec + StreamCodec）
-├── IPartAssembly.java          # 装配体顶层接口（解耦 Part↔VehicleCore）
-├── SubPartHitDamage.java       # 单次命中的结算记录，随批次通告交给装配体
-├── ImpactFlash.java            # 服务端估算单次命中光强
-├── DamageModifier.java         # 数据驱动的伤害修改器
-├── CollisionManager.java       # 实体碰撞冲量管理器
-│
-├── attr/                       # 零件属性系统（11文件，~1600行）
-│   ├── SubPartAttr.java        #   零件基本属性（物理、碰撞、可视化）
-│   ├── VariantAttr.java        #   变体属性（贴图、模型）
-│   ├── MaterialAttr.java       #   材质属性（物理 / 装甲 / 音效 / 表现粒子）
-│   ├── MotorAttr.java          #   马达/引擎属性
-│   ├── HitBoxAttr.java         #   命中判定框
-│   ├── AdvancedAeroAttr.java   #   高级空气动力学
-│   ├── HydrodynamicAttr.java   #   流体动力学
-│   ├── InteractBoxAttr.java    #   交互框
-│   └── connector/              #   连接器属性（ConnectorAttr, ConnectorStaticAttr, JointAttr）
-│
-├── connector/                  # 连接器系统（4文件，~780行）
-│   ├── AbstractConnector.java  #   抽象连接器基类（~711行），PhysicsHost + SyncedDataHolder
-│   ├── SimpleConnector.java    #   简单连接器（刚性连接、无信号）
-│   ├── AdvancedConnector.java  #   高级连接器（阻尼关节、信号端口）
-│   └── ConnectorAlignmentHelper.java # 连接对齐工具
-│
-├── data/                       # 数据序列化（7文件，~700行）
-│   ├── VehicleData.java        #   载具整体数据
-│   ├── RegularPartData.java           #   部件数据
-│   ├── SubPartData.java        #   零件数据
-│   ├── ConnectionData.java     #   连接关系数据
-│   ├── AssemblyData.java       #   装配体数据
-│   ├── BlueprintData.java      #   蓝图数据
-│   └── MMDamageExtensions.java #   弹道伤害扩展初始化
-│
-├── event/                      # 事件系统（9文件，~250行）
-│   ├── VehicleEvent.java       #   载具生命周期事件基类
-│   ├── VehicleSpiltEvent.java  #   载具分裂事件
-│   └── connector/              #   连接器事件（Attach/Detach/Tick/Impact）
-│   │   ├── ConnectorAttachEvent.java
-│   │   ├── ConnectorDetachEvent.java
-│   │   ├── ConnectorEvent.java
-│   │   ├── ConnectorImpactEvent.java
-│   │   └── ConnectorTickEvent.java
-│   └── subpart/                #   零件事件
-│       ├── SubPartEvent.java
-│       └── SubPartDamageEvent.java
-│
-├── collision/                  # 碰撞系统（2文件，~1288行）
-│   ├── CollisionHandler.java   #   碰撞处理器（723行），地形/实体/载具-载具/Create
-│   └── CollisionEffectManager.java # 碰撞效果管理器（565行），音效+特效
-│
-└── interact/                   # 交互系统（3文件，~370行）
-    ├── HitBox.java             #   命中判定框
-    ├── InteractBox.java        #   玩家交互框
-    └── InteractBoxes.java      #   交互框集合
+├── VehicleCore.java            # 实现 IPartAssembly 的载具宿主
+├── VehicleAssemblyHelper.java  # 组装与连接点匹配
+├── VehicleAssemblyServerHelper.java
+├── VehiclePlacementService.java
+├── PartPlacementCollision.java # 放置时的占位检测
+├── CollisionManager.java       # 实体碰撞冲量管理
+├── buoyancy/                   # 客户端车体与履带水线 VehicleWaterContact
+├── data/                       # VehicleData、BlueprintData、AssemblyData 与做旧配置
+├── event/                      # 载具结构、分裂与履带事件
+├── fitting/                    # 配件与履带型号
+├── roi/                        # 载具关注范围与同步分级
+└── track/                      # 履带装配、材料扇区、动力与水面作用
 ```
 
 ## 快速定位
@@ -73,16 +26,17 @@ vehicle/
 |------|------|------|
 | 修改载具生命周期 | `VehicleCore.java` | 聚合根：创建、销毁、合并、分裂、物理世界注册 |
 | 修改拓扑图 | `VehicleCore.java` | `partNet`（Guava MutableNetwork，允许平行边与自环；同件动态配对照写成自环边），图连通性检测 |
-| 修改零件物理体 | `SubPart.java` | 刚体、碰撞形状、空气阻力、浮力 |
-| 修改装配/耐久 | `RegularPart.java` | SubPart 容器、制造进度条、耐久度传递 |
-| 修改部件类型数据 | `RegularPartType.java` | JSON Codec + StreamCodec，注册名→数据查找 |
-| 新增连接器类型 | `connector/AbstractConnector.java` | 继承、实现关节类型和信号端口 |
-| 修改碰撞逻辑 | `collision/CollisionHandler.java` | 地形高度场、实体碰撞、Create 兼容 |
-| 修改碰撞特效 | `collision/CollisionEffectManager.java` | 火花/声音/轮子快照 |
-| 修改命中表现 | `SubPart.java` + `ImpactFlash.java` + `network/handler/SubPartHitEffectHandler.java` | 服务端按单次接触耗能或原始伤害估算亮度；客户端按碰撞箱身份取材质 `visual.particles`、`visual.impact_light` 与 `sounds`，击穿时再叠加弹种声 `sounds.fmod.hit_armour` |
-| 新增属性字段 | `attr/SubPartAttr.java` | 加字段 + JSON Codec |
-| 新增事件 | `event/` | 继承对应事件基类，注册到 NeoForge 总线 |
-| 修改交互框 | `interact/InteractBox.java` | 玩家右键交互：结构变化与载具入世时用 `resolveTargets(channel, true)` 把 `signal_targets` 分成两档——到达总线的频道是事件线（点击经 `emitSignal` 沿实际接线投递），到达子系统的终端是交互目标（点击按声明序调 `onInteract`）；激活 = MoLang 门控 ∧（有事件线 ∨ 任一终端 `isInteractable()`） |
+| 修改零件物理体 | `../part/SubPart.java`、`../part/AerodynamicsHandler.java`、`../part/buoyancy/BuoyancyHandler.java` | 刚体、碰撞形状、气动力、浮力 |
+| 修改装配/耐久 | `../part/regular/RegularPart.java` | 供料、制造进度、耐久传递 |
+| 修改部件类型数据 | `../part/regular/RegularPartType.java` | JSON Codec + StreamCodec，注册名→数据查找 |
+| 新增连接器类型 | `../part/connector/AbstractConnector.java` | 继承、实现关节类型和信号端口 |
+| 修改碰撞逻辑 | `../part/collision/CollisionHandler.java` | 地形高度场、实体碰撞、Create 兼容 |
+| 修改碰撞特效 | `../part/collision/CollisionEffectManager.java` | 火花/声音/轮子快照 |
+| 修改装甲和伤害 | `../part/damage/SubPartArmor.java`、`../part/damage/SubPartDamageHandler.java` | `SubPart` 接收弹道协议调用，并在整批结算后确认摧毁状态 |
+| 修改命中表现 | `../part/damage/SubPartDamageHandler.java`、`../part/damage/ImpactFlash.java`、`../../../network/handler/SubPartHitEffectHandler.java` | 服务端按单次接触耗能或原始伤害估算亮度。客户端按碰撞箱身份取材质 `visual.particles`、`visual.impact_light` 与 `sounds`，击穿时再叠加弹种声 `sounds.fmod.hit_armour` |
+| 新增属性字段 | `../part/attr/SubPartAttr.java` | 加字段 + JSON Codec |
+| 新增事件 | `event/`、`../part/event/` | 载具与履带事件放在载具包，连接点与子零件事件放在公共部件包 |
+| 修改交互框 | `../part/interact/InteractBox.java` | 玩家右键交互：结构变化与载具入世时用 `resolveTargets(channel, true)` 把 `signal_targets` 分成两档——到达总线的频道是事件线（点击经 `emitSignal` 沿实际接线投递），到达子系统的终端是交互目标（点击按声明序调 `onInteract`）；激活 = MoLang 门控 ∧（有事件线 ∨ 任一终端 `isInteractable()`） |
 | 修改实体碰撞 | `CollisionManager.java` | 实体碰撞冲量映射 |
 | 修复物理线程崩溃 | `VehicleCore.java` | 勿用运动学模式冻结参与关节的刚体；见「已知问题」 |
 
@@ -90,24 +44,24 @@ vehicle/
 
 ```
 VehicleCore (IPartAssembly)
-  ├── 拥有 N 个 Part（动画体：ModelController + AnimController + 共享 ModelPose + Molang 上下文）
-  │     └── 每个 Part 拥有 N 个 SubPart
+  ├── 持有 RegularPart（模型、动画、MoLang 上下文和涂装由 AbstractPart 管理）
+  │     └── 每个部件持有一个或多个 SubPart
   │           ├── 刚体（Bullet Physics via Spark-Core）
   │           ├── N 个 AbstractConnector（连接点）
   │           ├── N 个子系统（SubsystemController 管理）
   │           └── N 个 HitBox / InteractBox
-  └── partNet（Guava MutableNetwork<SubPart, AbstractConnector>）
-        └── 图拓扑：节点=SubPart，边=Connector 配对
+  └── partNet（MutableNetwork<RegularPart, Pair<AbstractConnector, SimpleConnector>>）
+        └── 节点为普通部件，边为连接点配对
 ```
 
 ## 约定
 
 - **线程模型**：Javadoc 标注 `主线程` vs `物理线程`。物理线程操作入队到 `ConcurrentLinkedQueue`。
-- **拓扑图线程安全**：`partNet` 仅有的 2 处 `synchronized` 块（VehicleCore.java:893,972）。
+- **拓扑图线程安全**　`VehicleCore.serverHandleSpilt` 和 `VehicleCore.partNetSpiltCheck` 在 `partNet` 上同步。
 - **累加器模式**：物理线程入队伤害/冲击/完整性变更；主线程在 `DestroyableObject.postTick()` 的 `settleAccumulatedDamage()` 与连接点的 `handleAccumulated*()` 中清空。
 - **Volatile 快照**：`CollisionEffectManager.latestWheelSnapshot` — 物理写，主读。
 - **同步数据**：`SynchedEntityData` + 增量同步（byte 255 终结符）。
-- **伤害传递链**：外部伤害 → SubPart → Part（折算）→ VehicleCore（累计）。
+- **伤害传递链**　`SubPart` 结算命中，`AbstractPart.assemblyDamage` 按部件种类折算，`IPartAssembly.onPartDamage` 将结果交给宿主。载具由 `VehicleCore` 累计伤害。
 - **连接器对偶性**：一次连接涉及 2 个 Connector（同类型配对），每个 SubPart 持有一组。
 - **序列化**：使用 Mojang Codec（JSON） + StreamCodec（网络）。`data/` 包处理全量序列化。
 - **公共动画体归属**：`AbstractPart<T> implements IAnimatable<AbstractPart<?>>`，独占共享 `ModelPose`；由 `VehicleCore` 驱动 `AbstractPart.onTick()`（主线程发布）/ `AbstractPart.onPrePhysicsTick()`（物理线程混合），双端运行且两侧同门控（`inLoadedChunk`）。`setChanged()` 唯一发布者。
@@ -118,7 +72,7 @@ VehicleCore (IPartAssembly)
   - **接线成本**：同一零件里的目标是一条纯具名引用（`"interact": ["subsystem.…"]`），不依赖连接点配对；跨零件要写连接点名并在对侧配到达频道表，漏配或没接上时交互区静默完全不激活（提示不亮、射线也选不中，只有 F3+B 能看到框还在）。
   跨零件只在"想出提示的那个零件本身就是可拆的独立件、拆掉它就该没有提示"时才值得，典型是可卸下的车门零件。
 - **Molang 命名空间**：`local.*` = Part（耐久取 `rootSubPart`、按名寻址连接点/子系统），`global.*` = 装配体（HP/能源/信号存储）。
-- **涂装 Part 级统一**：`Part.applyTexture()` 只做本地状态变更，广播由调用方负责（`SprayCanItem` / `PartPaintPayload`）。
+- **涂装 Part 级统一**：`AbstractPart.applyTexture()` 只做本地状态变更，广播由调用方负责（`SprayCanItem` / `PartPaintPayload`）。
 
 ## 反模式
 

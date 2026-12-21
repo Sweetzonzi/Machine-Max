@@ -1,7 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.signal;
 
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import lombok.Getter;
 import org.jetbrains.annotations.Nullable;
 

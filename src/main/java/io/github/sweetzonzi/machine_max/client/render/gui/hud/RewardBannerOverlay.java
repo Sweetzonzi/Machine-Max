@@ -7,7 +7,7 @@ import com.sighs.apricityui.loader.Loader;
 import com.sighs.apricityui.resource.async.image.ImageAsyncHandler;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.score_reward.*;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;

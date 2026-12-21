@@ -3,8 +3,8 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ReactiveArmorSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ReactiveArmorSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
+import io.github.sweetzonzi.machine_max.common.mech.part.event.subpart.SubPartDamageEvent;
 
 /**
  * 爆反（反应装甲）砖：被<b>足够强</b>的命中打到即失效，不按伤害量磨损。

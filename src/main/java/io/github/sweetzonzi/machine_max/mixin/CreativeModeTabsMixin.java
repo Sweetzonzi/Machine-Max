@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.mixin;
 
 import io.github.sweetzonzi.machine_max.client.render.gui.creative.CreativePartBrowser;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.flag.FeatureFlagSet;

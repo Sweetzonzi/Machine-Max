@@ -1,8 +1,8 @@
 package io.github.sweetzonzi.machine_max.mixin_interface;
 
 import com.jme3.math.Vector3f;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import net.minecraft.world.phys.HitResult;
 
 public interface IProjectileMixin {

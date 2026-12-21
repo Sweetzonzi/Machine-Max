@@ -13,7 +13,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.C
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr.HandBrakeSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.MotorbikeControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TrackControllerSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.testing.ContentFiles;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.BusBuilder;

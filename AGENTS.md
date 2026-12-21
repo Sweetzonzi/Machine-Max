@@ -24,13 +24,21 @@ io.github.sweetzonzi.machine_max/
 ├── MachineMax.java                  # Mod 入口，ObjectRegister 中枢（21 个 TODO）
 ├── common/                          # # 服务端/共通逻辑
 │   ├── mech/                        # ★ 核心域 — 见 common/mech/AGENTS.md
-│   │   ├── vehicle/                 # ★ 载具聚合根 — 见 vehicle/AGENTS.md
-│   │   │   ├── attr/                # SubPartAttr, VariantAttr, ConnectorAttr ...
-│   │   │   ├── collision/           # CollisionHandler, CollisionEffectManager
-│   │   │   ├── connector/           # AbstractConnector, AdvancedConnector, SimpleConnector
-│   │   │   ├── data/                # VehicleData, PartData, SubPartData 序列化
-│   │   │   ├── event/               # ConnectorAttachEvent, VehicleSpiltEvent ...
-│   │   │   └── interact/            # HitBox, InteractBox, InteractBoxes
+│   │   ├── assembly/                # 装配体宿主契约 IPartAssembly 与连接记录 ConnectionData
+│   │   ├── part/                    # 公共部件 AbstractPart、子零件 SubPart 与部件工厂
+│   │   │   ├── regular/             # RegularPart、RegularPartType、RegularPartData
+│   │   │   ├── attr/                # SubPartAttr、VariantAttr、连接点与命中箱属性
+│   │   │   ├── buoyancy/            # 浮力采样几何、浮箱条件与施力
+│   │   │   ├── collision/           # CollisionHandler、CollisionEffectManager
+│   │   │   ├── connector/           # AbstractConnector、AdvancedConnector、SimpleConnector
+│   │   │   ├── damage/              # 子零件装甲、伤害结算、破片与冲量
+│   │   │   ├── data/                # 子零件与自定义连接点状态、弹道扩展
+│   │   │   ├── event/               # 连接点与子零件事件
+│   │   │   └── interact/            # HitBox、InteractBox、InteractBoxes
+│   │   ├── vehicle/                 # 载具宿主 VehicleCore，见 vehicle/AGENTS.md
+│   │   │   ├── data/                # VehicleData、BlueprintData、AssemblyData
+│   │   │   ├── event/               # 载具与履带事件
+│   │   │   └── track/               # 履带装配与物理
 │   │   ├── subsystem/               # 25 种已开放子系统实现 — 见 subsystem/AGENTS.md
 │   │   │   └── attr/                # SubsystemKinds（类型登记表）、SubsystemCodecs（分派）、WorkingState
 │   │   │       ├── dynamic_attr/    # 运行时动态属性类（25 个已开放类型各一份，另有 2 个开发中与 1 个占位）
@@ -154,7 +162,9 @@ io.github.sweetzonzi.machine_max/
 
 | 任务         | 位置                                             | 说明                                        |
 | ---------- | ---------------------------------------------- | ----------------------------------------- |
-| 修改载具物理     | `common/mech/vehicle/`                         | VehicleCore（聚合根）、SubPart、Part、连接器         |
+| 修改部件物理     | `common/mech/part/`                            | SubPart、连接点、气动力、浮力和装甲 |
+| 修改装配体契约   | `common/mech/assembly/`                        | IPartAssembly、ConnectionData |
+| 修改载具拓扑     | `common/mech/vehicle/`                         | VehicleCore、组装和履带 |
 | 新增子系统类型    | `common/mech/subsystem/attr/SubsystemKinds.java` | 继承 AbstractSubsystem，模组初始化期用 `SubsystemKinds.register` 登记安装与静态两个 Codec |
 | 新增网络包      | `network/payload/` + `MMPayloadRegistry.java`  | 按功能子目录归类                                  |
 | 新增 GUI/HUD | `client/render/gui/`                           | Screen、HUD、hud3d、panel                    |
@@ -162,7 +172,7 @@ io.github.sweetzonzi.machine_max/
 | 新增内容包数据    | `src/main/resources/spark_modules/`            | `Machine-Max_*` 十一个第一方包，见「内容包分层」 |
 | 新增配方       | `common/recipe/` + `spark_modules/.../recipe/` | 两部分配合                                     |
 | 修复渲染       | `client/render/renderer/`                      | VehicleWorldRenderer 遍历已登记载具的 SubPart |
-| 修复碰撞       | `common/mech/vehicle/collision/`               | CollisionHandler + CollisionEffectManager |
+| 修复碰撞       | `common/mech/part/collision/`               | CollisionHandler + CollisionEffectManager |
 | 修复输入/控制    | `client/input/` + `common/mech/control/`       | 键盘 → 网络包 → 信号系统                           |
 | 修改自动驾驶跟踪   | `common/control/drive/`                        | PathTracker、ReferencePath、SpeedEnvelope；台架在 `src/test/.../control/drive/` |
 | 修复能源系统     | `common/mech/energy/`                          | EnergyGrid 直流总线                           |

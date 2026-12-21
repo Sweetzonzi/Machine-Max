@@ -1,6 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.ray;
 
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.InteractBox;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.InteractBox;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Objects;

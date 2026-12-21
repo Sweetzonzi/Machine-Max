@@ -11,7 +11,7 @@ import io.github.sweetzonzi.machine_max.common.mech.ray.SubPartRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControl;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControl.Hit;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;

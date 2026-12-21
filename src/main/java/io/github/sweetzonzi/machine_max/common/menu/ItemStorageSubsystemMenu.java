@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.common.menu;
 
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ItemStorageSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.registry.MMMenus;
 import lombok.Getter;
 import net.minecraft.network.RegistryFriendlyByteBuf;

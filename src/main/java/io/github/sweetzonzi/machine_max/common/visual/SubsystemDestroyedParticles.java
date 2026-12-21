@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.common.visual;
 
 import cn.solarmoon.spark_core.api.ParticleEffects;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 

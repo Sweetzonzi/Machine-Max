@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.client.render.gui.creative;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.fitting.FittingType;
 import io.github.sweetzonzi.machine_max.common.registry.MMCreativeTabsKt;
 import io.github.sweetzonzi.machine_max.common.registry.MMDataComponents;

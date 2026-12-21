@@ -3,7 +3,7 @@ package io.github.sweetzonzi.machine_max.client.render.gui.replay;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.score_reward.PartDestroyReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;

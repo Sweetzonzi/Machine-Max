@@ -17,14 +17,14 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ReactiveArmorSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HitBoxAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitBoxAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
+import io.github.sweetzonzi.machine_max.common.mech.part.event.subpart.SubPartDamageEvent;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -44,7 +44,7 @@ import java.util.Map;
  * <p>四条被测契约：</p>
  * <ol>
  *   <li>金额为 0 的命中照样走 {@link AbstractSubsystem#onHit}，不进入 {@code onHurt}
- *       （{@link io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart#settleAccumulatedDamage()}）；</li>
+ *       （{@link SubPart#settleAccumulatedDamage()}）；</li>
  *   <li>{@code onHit} 排在 {@code onHurt} 之前，读到的金额就是进入结算时的金额；</li>
  *   <li>爆反砖由进砖之前的穿深阈值决定失效，与金额、是否击穿无关；碰撞冲击与低于阈值的命中都不引爆，
  *       且不按伤害磨损；</li>

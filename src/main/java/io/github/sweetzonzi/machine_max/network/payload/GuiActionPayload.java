@@ -8,7 +8,7 @@ import io.github.sweetzonzi.machine_max.common.mech.control.GuiActionType;
 import io.github.sweetzonzi.machine_max.common.mech.control.GuiPulseAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.GuiSliderAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.GuiToggleAction;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import net.minecraft.nbt.CompoundTag;

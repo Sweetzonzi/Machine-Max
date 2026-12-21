@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.client.render;
 
 import com.jme3.math.Transform;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LightingSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;

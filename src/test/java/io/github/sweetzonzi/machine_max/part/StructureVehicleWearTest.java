@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.part;
 
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.WearSpec;
 import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.Test;

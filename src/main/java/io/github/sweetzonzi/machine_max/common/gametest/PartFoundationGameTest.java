@@ -9,11 +9,17 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.part.*;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.SubPartData;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartData;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ItemStorageSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ItemStorageSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.*;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.VariantAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.*;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
 import net.minecraft.core.BlockPos;
@@ -371,9 +377,9 @@ public final class PartFoundationGameTest {
         @Override public void addPart(AbstractPart<?> part) { parts.put(part.uuid, part); part.assembly = this; }
         @Override public void removePart(AbstractPart<?> part) { parts.remove(part.uuid); part.assembly = null; }
         @Override public AbstractPart<?> findPart(UUID id) { return parts.get(id); }
-        @Override public void connect(io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector a,
-                                      io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector b, AbstractPart<?> newPart) { throw new UnsupportedOperationException(); }
-        @Override public void disconnect(io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector connector) { throw new UnsupportedOperationException(); }
+        @Override public void connect(AbstractConnector a,
+                                      AbstractConnector b, AbstractPart<?> newPart) { throw new UnsupportedOperationException(); }
+        @Override public void disconnect(AbstractConnector connector) { throw new UnsupportedOperationException(); }
         @Override public io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController getSubsystemController() { return controller; }
         @Override public void onPartDamage(AbstractPart<?> part, float damage) {}
         @Override public void activatePhysics() {}

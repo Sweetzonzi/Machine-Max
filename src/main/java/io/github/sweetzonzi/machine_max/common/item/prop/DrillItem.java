@@ -3,7 +3,7 @@ package io.github.sweetzonzi.machine_max.common.item.prop;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.ray.*;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.CustomConnectorData;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.CustomConnectorData;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.MountEditPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.MountEditRequest;

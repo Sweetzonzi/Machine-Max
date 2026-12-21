@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.registry;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -37,7 +38,7 @@ public class MMDamageTypes {
      * <p>库存、膛内与战斗部被诱爆时合成的爆炸归属：起爆点通常位于自身几何内部，与外来的
      * 高爆弹在语义上不同——前者炸的是自己的结构，后者炸的是外部装甲。</p>
      * <p>它只改变两件事：冲击结算多乘一次
-     * {@link io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox#COOKOFF_IMPACT_MULTIPLIER}
+     * {@link HitBox#COOKOFF_IMPACT_MULTIPLIER}
      * （内部起爆不按装甲的外向折减结算），以及内容包可以用 {@code damage_type} 条件单独给殉爆写伤害规则。
      * 爆炸的几何、射线条数、穿深与冲量仍由
      * {@link io.github.sweetzonzi.machine_max.common.mech.explosion.CookoffComposition}

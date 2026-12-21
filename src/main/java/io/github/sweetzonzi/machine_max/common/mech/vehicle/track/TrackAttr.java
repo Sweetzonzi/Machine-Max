@@ -5,8 +5,8 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.common.mech.FmodSoundAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HitBoxAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitBoxAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import net.minecraft.resources.ResourceLocation;
 

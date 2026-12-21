@@ -5,7 +5,7 @@ import com.jme3.bullet.joints.New6Dof;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.MotorbikeControllerSubsystemAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AdvancedConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.common.control.PIDController;
 import lombok.Getter;

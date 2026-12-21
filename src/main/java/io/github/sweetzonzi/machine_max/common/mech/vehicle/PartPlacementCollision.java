@@ -4,6 +4,8 @@ import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import com.jme3.bullet.collision.PhysicsCollisionObject;
 import com.jme3.bullet.objects.PhysicsRigidBody;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import net.minecraft.world.level.Level;
 
 /** 使用物理快照中的实际零件形状检测碰撞，不将查询刚体加入物理世界。 */

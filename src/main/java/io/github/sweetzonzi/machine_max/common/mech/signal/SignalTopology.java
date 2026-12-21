@@ -3,9 +3,9 @@ package io.github.sweetzonzi.machine_max.common.mech.signal;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.connector.AbstractConnector;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.InteractBox;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.InteractBox;
 
 import java.util.Collection;
 import java.util.Objects;

@@ -11,7 +11,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsy
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.GearboxSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.MotorSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;

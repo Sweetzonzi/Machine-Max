@@ -2,7 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.physics_test;
 
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Vector3f;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 
 import java.util.concurrent.ConcurrentHashMap;

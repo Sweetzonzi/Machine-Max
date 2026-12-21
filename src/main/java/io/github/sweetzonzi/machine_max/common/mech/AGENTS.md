@@ -6,13 +6,24 @@
 
 ```
 common/mech/
-├── vehicle/                    # ★ 载具聚合根 — 见 vehicle/AGENTS.md
-│   ├── connector/              # AbstractConnector, AdvancedConnector, SimpleConnector
-│   ├── collision/              # CollisionHandler, CollisionEffectManager
-│   ├── interact/               # HitBox, InteractBox, InteractBoxes
-│   ├── attr/                   # SubPartAttr, VariantAttr, ConnectorAttr, HitBoxAttr ...
-│   ├── data/                   # VehicleData, PartData, SubPartData 序列化
-│   └── event/                  # ConnectorAttachEvent, VehicleSpiltEvent, SubPartEvent ...
+├── assembly/                   # IPartAssembly 宿主契约与 ConnectionData 连接记录
+├── part/                       # AbstractPart、SubPart、部件种类与工厂
+│   ├── regular/                # RegularPart、RegularPartType、RegularPartData
+│   ├── attr/                   # 变体、子零件、连接点、碰撞箱与材质属性
+│   ├── buoyancy/               # 浮力几何、浮箱条件与施力
+│   ├── collision/              # 碰撞结算与表现
+│   ├── connector/              # 连接点及其约束
+│   ├── damage/                 # 装甲、命中队列、破片与冲量
+│   ├── data/                   # SubPartData、CustomConnectorData、MMDamageExtensions
+│   ├── event/                  # 连接点与子零件事件
+│   └── interact/               # HitBox、InteractBox、InteractBoxes
+├── vehicle/                    # 载具宿主和载具专用行为，见 vehicle/AGENTS.md
+│   ├── buoyancy/               # 客户端车体与履带水线 VehicleWaterContact
+│   ├── data/                   # VehicleData、BlueprintData、AssemblyData
+│   ├── event/                  # 载具与履带事件
+│   ├── fitting/                # 配件类型
+│   ├── roi/                    # 载具关注范围
+│   └── track/                  # 履带装配与物理
 ├── subsystem/                  # 24 种已开放子系统 — 见 subsystem/AGENTS.md
 │   └── attr/                   # SubsystemKinds（类型登记表）、SubsystemCodecs、WorkingState、动态/静态属性
 ├── signal/                     # 信号系统 — 见 signal/AGENTS.md
@@ -30,16 +41,18 @@ common/mech/
 | 任务 | 文件 | 说明 |
 |------|------|------|
 | 修改载具拓扑 | `vehicle/VehicleCore.java` | partNet（MutableNetwork），merge/split 逻辑 |
-| 修改物理体 | `vehicle/SubPart.java` | 刚体、碰撞、空气动力学、BallisticsFramework |
-| 修改组装/配方 | `vehicle/RegularPart.java` | SubPart 容器、材料进度、耐久度；同时是动画体（模型/动画/Molang/涂装） |
-| 新增连接器类型 | `vehicle/connector/AbstractConnector.java` | 关节（New6Dof）、信号端口、完整性 |
-| 修改碰撞 | `vehicle/collision/CollisionHandler.java` | 地形、实体、载具-载具、Create 兼容 |
+| 修改装配体契约 | `assembly/IPartAssembly.java` | 成员管理、连接、伤害通告和物理激活 |
+| 修改物理体 | `part/SubPart.java` | 刚体、碰撞、气动力、浮力和弹道协议入口 |
+| 修改组装/配方 | `part/regular/RegularPart.java` | 供料、制造进度和耐久传递 |
+| 新增连接器类型 | `part/connector/AbstractConnector.java` | 关节（New6Dof）、信号端口、完整性 |
+| 修改碰撞 | `part/collision/CollisionHandler.java` | 地形、实体、载具间碰撞和 Create 兼容 |
+| 修改命中与装甲 | `part/damage/SubPartDamageHandler.java`、`part/damage/SubPartArmor.java` | 子零件命中结算和穿甲规则 |
 | 新增信号类型 | `signal/Signal.java` | 继承基础类，注册到 ISignalReceiver/Sender |
 | 添加控制绑定 | `control/ControlBinding.java` | 按键 → 网络包 → 信号映射 |
 | 修改能源网格 | `energy/EnergyGrid.java` | 直流总线、优先级负载卸载 |
 | 新增投射物行为 | `projectile/ProjectileManager.java` | SoA 数组、rayTest、BFDamageApi |
 | 修改 MoLang 上下文 | `molang/MechMolangContext.java` | `local.*`（Part）/ `global.*`（装配体）表达式，供动画/粒子/HUD 使用 |
-| 修复物理线程崩溃 | `VehicleCore.java` | 勿用运动学模式冻结参与关节的刚体；移出刚体前先摘约束 |
+| 修复物理线程崩溃 | `vehicle/VehicleCore.java` | 勿用运动学模式冻结参与关节的刚体；移出刚体前先摘约束 |
 
 ## 约定
 
@@ -58,7 +71,7 @@ common/mech/
 ## 反模式
 
 - **严禁在主线程直接操作物理体**：使用 `getPhysicsLevel().submitImmediateTask(PPhase.ALL/PRE, ...)`。
-- **严禁在 `partNet` 之外使用 `synchronized`**：仅 VehicleCore 中有 2 处（行 893, 972）。其余全部使用并发集合。
+- **严禁在 `partNet` 之外使用 `synchronized`**：拓扑锁位于 VehicleCore 的 serverHandleSpilt 和 partNetSpiltCheck。其余全部使用并发集合。
 - **严禁混用 JME 和 JOML**：始终通过 `SparkMathKt.*` 转换。
 - **严禁忽略 `DestroyableRigidObject.updateLock`**：服务端→同步数据期间置 `true`，防止反馈循环。
 

@@ -2,9 +2,9 @@ package io.github.sweetzonzi.machine_max.common.mech.part;
 
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.*;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPartType;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.RegularPartData;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartData;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 

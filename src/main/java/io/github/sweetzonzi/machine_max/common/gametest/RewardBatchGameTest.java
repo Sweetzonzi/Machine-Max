@@ -11,14 +11,14 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.ModularSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractModuleAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPartHitDamage;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPartHitDamage;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.HitBoxAttr;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.MMDamageExtensions;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitBoxAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.event.subpart.SubPartDamageEvent;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.attr.MaterialAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.event.subpart.SubPartDamageEvent;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.score_reward.ConnectorDetachReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.EntityKillReward;
@@ -61,7 +61,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.OptionalInt;
-import java.util.UUID;
 
 /** 使用真实服务端验证战果批次和战果结算入口。 */
 @GameTestHolder(MachineMax.MOD_ID)

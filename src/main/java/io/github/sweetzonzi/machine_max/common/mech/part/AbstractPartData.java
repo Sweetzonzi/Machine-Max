@@ -1,6 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.part;
 
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.SubPartData;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.SubPartData;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
 import java.util.*;

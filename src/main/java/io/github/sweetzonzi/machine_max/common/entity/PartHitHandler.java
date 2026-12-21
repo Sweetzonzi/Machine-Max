@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.entity;
 
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.ray.ProjectileHitCoverage;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
 import io.github.sweetzonzi.machine_max.common.mech.ray.SubPartRayHit;
@@ -126,7 +127,7 @@ public class PartHitHandler {
 
     /** 将精确命中映射为对应载具代理。 */
     @Nullable
-    private static Entity projectileTarget(io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart subPart) {
+    private static Entity projectileTarget(SubPart subPart) {
         if (!(subPart.part.assembly instanceof VehicleCore vehicle)) return null;
         MMVehicleEntity actor = vehicle.getActorEntity();
         return actor == null || actor.isRemoved() ? null : actor;

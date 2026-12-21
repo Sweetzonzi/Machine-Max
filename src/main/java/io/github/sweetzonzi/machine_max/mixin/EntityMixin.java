@@ -10,11 +10,12 @@ import com.jme3.bullet.collision.PhysicsSweepTestResult;
 import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
 import com.jme3.math.Transform;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ITargetLockHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.util.MMMath;
@@ -177,7 +178,7 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
         for (PhysicsSweepTestResult result : results) {
             PhysicsCollisionObject pco = result.getCollisionObject();
             if (!(PhysicsBodyExtensionKt.getOwner(pco) instanceof SubPart subPart)) continue;
-            if (subPart.part instanceof io.github.sweetzonzi.machine_max.common.mech.vehicle.RegularPart regular && regular.getAssemblingProgress() <= 0.25f) continue; // 未组装时不检测碰撞
+            if (subPart.part instanceof RegularPart regular && regular.getAssemblingProgress() <= 0.25f) continue; // 未组装时不检测碰撞
             HitBox hitBox = subPart.getHitBox(result.triangleIndex());
             if (hitBox == null || !hitBox.isActive())
                 continue; // 无效碰撞或未激活时忽略
