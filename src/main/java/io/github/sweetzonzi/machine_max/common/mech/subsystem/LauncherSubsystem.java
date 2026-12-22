@@ -82,9 +82,14 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     /** 仅由物理线程维护、相对当前 locator 朝向记录的修正偏角。 */
     private final LauncherAimCorrection aimCorrection = new LauncherAimCorrection();
 
-    /** 最近一次物理步发布的世界空间出射方向，供主线程 HUD、射线查询与地形预加载读取。 */
+    /** 最近一次物理步发布的世界空间出射方向，供射线查询、落点判定与主线程取样。 */
     @Nullable
     private volatile Vec3 effectiveFireDirection;
+    /** 客户端主线程按物理快照周期保存的上一/当前出射方向，仅用于渲染插值。 */
+    @Nullable
+    private volatile FireDirectionSample fireDirectionSample;
+
+    private record FireDirectionSample(Vec3 previous, Vec3 current) {}
 
     // ——— 射速相位（整数子 tick 单位） ———
 
@@ -3050,6 +3055,35 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     }
 
     /**
+     * 获取按渲染插值比例平滑后的有效出射方向（包含火控修正）。
+     * <p>
+     * 渲染插值与物理快照对齐：主线程在每次物理快照刷新时保存上一帧与当前帧出射方向，
+     * 本方法按相机使用的同一个 {@code partialTick} 在两者之间做球面插值。
+     * 尚未采集到样本时回退到 {@link #getEffectiveFireDirection()}。
+     * </p>
+     *
+     * @param partialTick 上一/当前物理快照之间的渲染插值比例，通常位于 {@code [0, 1]}
+     * @return 世界空间单位方向向量
+     */
+    public Vec3 getInterpolatedEffectiveFireDirection(float partialTick) {
+        FireDirectionSample sample = fireDirectionSample;
+        if (sample == null) return getEffectiveFireDirection();
+        Vector3f from = new Vector3f((float) sample.previous.x, (float) sample.previous.y, (float) sample.previous.z);
+        Vector3f to = new Vector3f((float) sample.current.x, (float) sample.current.y, (float) sample.current.z);
+        Vector3f blended = LauncherAimCorrection.interpolateDirection(from, to, partialTick);
+        return new Vec3(blended.x, blended.y, blended.z);
+    }
+
+    /**
+     * 客户端主线程在物理快照刷新时采集下一份出射方向样本，与刚体位姿插值同一节拍。
+     */
+    void captureEffectiveFireDirectionSample() {
+        Vec3 latest = getEffectiveFireDirection();
+        FireDirectionSample old = fireDirectionSample;
+        fireDirectionSample = new FireDirectionSample(old == null ? latest : old.current, latest);
+    }
+
+    /**
      * 判断发射器当前是否已对准目标（使用修正后的有效发射方向）。<br>
      * 内部调用 {@link #getEffectiveFireDirection()}，自动体现火控修正量。
      *
@@ -3130,4 +3164,3 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         return result;
     }
 }
-

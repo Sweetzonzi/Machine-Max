@@ -4,6 +4,7 @@ import com.jme3.math.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 校验发射器修正方向的偏角限制、角速度限制与回正行为。 */
 class LauncherAimCorrectionTest {
@@ -51,5 +52,33 @@ class LauncherAimCorrectionTest {
 
         Vector3f frozen = correction.update(new Vector3f(0, 0, -1), 10f, 0f, 1f);
         assertEquals(initial.distance(frozen), 0f, 1e-6f);
+    }
+
+    /** 方向插值保留单位长度，两端分别回到原方向，正向夹角中点走到角平分线。 */
+    @Test
+    void directionInterpolationKeepsUnitLengthAndEndpoints() {
+        Vector3f from = new Vector3f(0, 0, -1);
+        Vector3f to = new Vector3f(1, 0, 0);
+
+        assertEquals(0f, LauncherAimCorrection.interpolateDirection(from, to, 0f).distance(from), 1e-6f);
+        assertEquals(0f, LauncherAimCorrection.interpolateDirection(from, to, 1f).distance(to), 1e-6f);
+        Vector3f middle = LauncherAimCorrection.interpolateDirection(from, to, .5f);
+        assertEquals(1f, middle.length(), 1e-6f);
+        assertEquals((float) -Math.sqrt(.5), middle.z, 1e-6f);
+        assertEquals((float) Math.sqrt(.5), middle.x, 1e-6f);
+    }
+
+    /** 反向两方向的中途插值仍有有限单位向量，不因共线退化出 NaN。 */
+    @Test
+    void oppositeDirectionInterpolationStaysFinite() {
+        Vector3f from = new Vector3f(0, 0, -1);
+        Vector3f to = new Vector3f(0, 0, 1);
+        Vector3f middle = LauncherAimCorrection.interpolateDirection(from, to, .5f);
+
+        assertTrue(Float.isFinite(middle.x) && Float.isFinite(middle.y) && Float.isFinite(middle.z));
+        assertEquals(1f, middle.length(), 1e-6f);
+        assertEquals(0f, middle.dot(from), 1e-6f);
+        assertEquals(0f, LauncherAimCorrection.interpolateDirection(from, to, 0f).distance(from), 1e-6f);
+        assertEquals(0f, LauncherAimCorrection.interpolateDirection(from, to, 1f).distance(to), 1e-6f);
     }
 }

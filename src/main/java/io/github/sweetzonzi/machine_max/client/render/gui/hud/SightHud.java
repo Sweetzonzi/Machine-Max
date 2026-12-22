@@ -25,14 +25,13 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector3f;
 
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 
-/** 实体视点与第三人称座椅观察共用的 HUD，显示操作者意图和当前主武器的逐管指向。 */
+/** 实体视点与第三人称座椅观察共用的 HUD，显示操作者意图和当前主武器的逐管实际出射方向。 */
 @OnlyIn(Dist.CLIENT)
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public class SightHud implements LayeredDraw.Layer {
@@ -109,7 +108,7 @@ public class SightHud implements LayeredDraw.Layer {
     }
 
     /**
-     * 客户端主线程按相机的插值时刻绘制各炮管的实际轴向。锁定期间以目标距离投影，
+     * 客户端主线程按相机的插值时刻绘制各炮管的实际出射方向。锁定期间以目标距离投影，
      * 避免炮口射线扫过近处障碍时视差突变。真实弹道首撞由火控绿点独立表示。
      *
      * @param guiGraphics 当前帧 GUI
@@ -128,14 +127,14 @@ public class SightHud implements LayeredDraw.Layer {
             for (var launcher : controller.getLaunchers().keySet()) {
                 var subPart = launcher.getSubPart();
                 if (!seen.add(launcher) || !launcher.isActive() || launcher.isDestroyed() || subPart.isRemoved) continue;
-                // 挂点与相机使用同一插值时刻；只读已发布状态，管轴不合入 FireCommand 的修正量。
+                // 挂点位置与方向都按相机同一个插值时刻读取，方向包含火控修正后的实际出射角。
                 Transform mount = subPart.getLerpedLocatorWorldTransform(launcher.attr.locator, partialTick);
                 Vec3 from = SparkMathKt.toVec3(mount.getTranslation());
-                Vector3f forward = SparkMathKt.toQuaternionf(mount.getRotation()).transform(new Vector3f(0, 0, -1));
+                Vec3 forward = launcher.getInterpolatedEffectiveFireDirection(partialTick);
                 TubeSight tube = tubes.get(launcher);
                 double distance = target != null && controller.attr.staticAttribute.isTrackLockedTarget() ? from.distanceTo(target)
                         : tube != null ? tube.distance : AimMath.AIM_DISTANCE_METERS;
-                Vec3 point = from.add(forward.x * distance, forward.y * distance, forward.z * distance);
+                Vec3 point = from.add(forward.scale(distance));
                 float[] offset = ScreenProjectionUtil.worldToScreenOffset(point, renderCamera,
                         CameraController.getCurrentFov(), screenW, screenH);
                 renderRing(guiGraphics, offset, WEAPON_RING_SIZE, screenW, screenH, tube != null && tube.aimed);

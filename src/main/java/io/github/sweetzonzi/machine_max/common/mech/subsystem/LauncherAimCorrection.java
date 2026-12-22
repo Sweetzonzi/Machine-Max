@@ -76,4 +76,37 @@ final class LauncherAimCorrection {
         if (value == null || value.lengthSquared() < 1e-12f) return BORE_FORWARD.clone();
         return value.normalize();
     }
+
+    /**
+     * 在两个方向之间按渲染插值比例做球面插值，结果保持单位长度。
+     * 接近同向时采用归一化线性插值，接近反向时绕任一垂直轴转动，避免除零。
+     *
+     * @param from        起始方向，零向量或非有限向量按炮轴处理
+     * @param to          目标方向，零向量或非有限向量按炮轴处理
+     * @param partialTick 插值比例，夹取到 {@code [0, 1]}；非有限值按 0 处理
+     * @return 归一化后的插值方向
+     */
+    static Vector3f interpolateDirection(Vector3f from, Vector3f to, float partialTick) {
+        Vector3f a = normalizedOrForward(finiteOrNull(from) ? from.clone() : null);
+        Vector3f b = normalizedOrForward(finiteOrNull(to) ? to.clone() : null);
+        float t = Float.isFinite(partialTick) ? Math.clamp(partialTick, 0f, 1f) : 0f;
+        float dot = Math.clamp(a.dot(b), -1f, 1f);
+        if (dot > 0.9995f) return a.multLocal(1f - t).addLocal(b.mult(t)).normalize();
+        float theta = (float) Math.acos(dot);
+        if (theta < 1e-5f) return a;
+        float sinTheta = (float) Math.sin(theta);
+        if (sinTheta > 1e-4f) {
+            float wa = (float) Math.sin((1f - t) * theta) / sinTheta;
+            float wb = (float) Math.sin(t * theta) / sinTheta;
+            return a.mult(wa).addLocal(b.mult(wb)).normalize();
+        }
+        Vector3f reference = Math.abs(a.x) < 0.9f ? new Vector3f(1, 0, 0) : new Vector3f(0, 1, 0);
+        Vector3f axis = a.cross(reference, null).normalize();
+        Quaternion rotation = new Quaternion().fromAngleNormalAxis((float) (Math.PI * t), axis);
+        return MyQuaternion.rotate(rotation, a, null).normalize();
+    }
+
+    private static boolean finiteOrNull(Vector3f value) {
+        return value != null && Float.isFinite(value.x) && Float.isFinite(value.y) && Float.isFinite(value.z);
+    }
 }

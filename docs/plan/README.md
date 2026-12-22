@@ -43,7 +43,7 @@
 | [研究台界面-研发分组与蓝图库统一重构计划](已实现/研究台界面-研发分组与蓝图库统一重构计划.md) | 提交 `87615e1e`；研究台树形界面与研发分组已在 AUI 上实现 |
 | [蓝图库-玩家设计保存与取用设计](已实现/蓝图库-玩家设计保存与取用设计.md) | `BlueprintLibraryClient` 与客户端 `saved_blueprints/*.json` 已落地 |
 | [观瞄系统-炮镜HUD自定义分划设计](已实现/观瞄系统-炮镜HUD自定义分划设计.md) | 分划行为与炮镜跟随语义已落地；资源形态为 `huds/*.json` 样式 + `hud_layouts/*.json` 布局，由 `HudModule` / `HudLayoutModule` 载入，客户端 `CustomHud` 渲染 |
-| [观瞄系统-主武器落点HUD](已实现/观瞄系统-主武器落点HUD.md) | `SightHud#render` 在 `sight_hud` 层绘制期望目标大环与每根有效发射器的落点小环；落点由 `LauncherSubsystem#findAimHit` 沿发射点与管轴同时查询物理快照与方块地形，`ScreenProjectionUtil#worldToScreenOffset` 按当前相机与视场投影；离线 `compileJava` 与 `test` 通过，实机画面验收待完成 |
+| [观瞄系统-主武器落点HUD](已实现/观瞄系统-主武器落点HUD.md) | `SightHud#render` 在 `sight_hud` 层绘制期望目标大环与每根有效发射器的落点小环；落点由 `LauncherSubsystem#findAimHit` 沿发射点与火控修正后的出射方向同时查询物理快照与方块地形，出射方向按 `getInterpolatedEffectiveFireDirection` 在当前/上一快照间球面插值，`ScreenProjectionUtil#worldToScreenOffset` 按当前相机与视场投影；离线 `compileJava` 与 `test` 通过，实机画面验收待完成 |
 | [载具下车位置选择-实现计划](已实现/载具下车位置选择-实现计划.md) | 零件 JSON 的下车 locator 与上车位置缓存均已接入乘客落点选择 |
 | [内容包诊断-SparkCore适配实现](已实现/内容包诊断-SparkCore适配实现.md) | Spark-Core `e526385d`（v1.4）；`MMDynamicRes` 只留注册表与索引，14 个模块去 catch、JSON 解码走 `PackCodec`，配方/研发经 `SparkPackIssues.report` 上报，领域层抛 `PackContentException`；构建、`runData`、`runServer` 与坏文件探针已验证 |
 | [界面-内容包AUI页面加载可行性调查](已实现/界面-内容包AUI页面加载可行性调查.md) | `DocumentModule` 在客户端把内容包 `documents/` 写入 `CLIENT_PACK`（`apricityui:apricity/<key>`），HUD/手册/PDA 共用，`LOCAL_ONLY` 不参与服务端同步；AUI 自动重载并在 `onFinish` 补一次 `HTML.scan()`；客户端实机验收待完成 |
