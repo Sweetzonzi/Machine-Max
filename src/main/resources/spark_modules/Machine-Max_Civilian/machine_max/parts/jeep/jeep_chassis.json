@@ -14,6 +14,7 @@
     "tags": ["machine_max:type/land", "machine_max:category/structural", "machine_max:chassis", "machine_max:storage", "machine_max:series/jeep"],
     "sub_parts": {
       "sub_part.machine_max.main": {
+        "mass_center": "chassis_mass_center",
         "durability": 400,
         "mass": 950.0,
         "block_collision": "ground",

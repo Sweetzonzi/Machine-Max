@@ -56,12 +56,25 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public final float driftFrontOuterBrakeGain;
     /** 漂移时后内轮额外制动增益（0~1），辅助车尾甩入弯心，默认0.1 */
     public final float driftRearInnerBrakeGain;
+    public static final float DEFAULT_ANTI_ROLL_STIFFNESS_RATIO = 0.2f;
+    public static final float DEFAULT_ANTI_ROLL_DAMPING_RATIO = 0.0f;
+
     /**
      * 汽车转向辅助倍率，无量纲。
      * <p>0 表示关闭，1 表示车控附着刚体自身的理论向心力，允许大于 1 的有限值；
      * 摩托车的静态属性使用 0，不参与此辅助。</p>
      */
     public final float steeringAssistMultiplier;
+    /**
+     * 防倾杆刚度倍率，无量纲。
+     * <p>相对于同轴左右主悬挂 Y 轴较小刚度的比例；0 表示关闭，默认 0.2。</p>
+     */
+    public final float antiRollStiffnessRatio;
+    /**
+     * 防倾杆差动阻尼倍率，无量纲。
+     * <p>相对于同轴左右主悬挂 Y 轴较小阻尼的比例；0 表示关闭，默认 0。</p>
+     */
+    public final float antiRollDampingRatio;
     public final List<String> controlInputKeys;
     public final HandBrakeSoundAttr sounds;//音效配置
 
@@ -103,9 +116,15 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
                             }
                     );
 
-    private static final Codec<Float> STEERING_ASSIST_MULTIPLIER = Codec.FLOAT.validate(value ->
-            Float.isFinite(value) && value >= 0f ? DataResult.success(value)
-                    : DataResult.error(() -> "steering_assist_multiplier must be finite and non-negative"));
+    private static final Codec<Float> STEERING_ASSIST_MULTIPLIER = nonNegativeFiniteFloat("steering_assist_multiplier");
+    private static final Codec<Float> ANTI_ROLL_STIFFNESS_RATIO = nonNegativeFiniteFloat("anti_roll_stiffness_ratio");
+    private static final Codec<Float> ANTI_ROLL_DAMPING_RATIO = nonNegativeFiniteFloat("anti_roll_damping_ratio");
+
+    private static Codec<Float> nonNegativeFiniteFloat(String fieldName) {
+        return Codec.FLOAT.validate(value ->
+                Float.isFinite(value) && value >= 0f ? DataResult.success(value)
+                        : DataResult.error(() -> fieldName + " must be finite and non-negative"));
+    }
 
     public static final MapCodec<CarControllerSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
@@ -118,6 +137,8 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             Codec.FLOAT.optionalFieldOf("drift_front_outer_brake_gain", 0.3f).forGetter(CarControllerSubsystemStaticAttr::getDriftFrontOuterBrakeGain),
             Codec.FLOAT.optionalFieldOf("drift_rear_inner_brake_gain", 0.1f).forGetter(CarControllerSubsystemStaticAttr::getDriftRearInnerBrakeGain),
             STEERING_ASSIST_MULTIPLIER.optionalFieldOf("steering_assist_multiplier", 0.0f).forGetter(CarControllerSubsystemStaticAttr::getSteeringAssistMultiplier),
+            ANTI_ROLL_STIFFNESS_RATIO.optionalFieldOf("anti_roll_stiffness_ratio", DEFAULT_ANTI_ROLL_STIFFNESS_RATIO).forGetter(CarControllerSubsystemStaticAttr::getAntiRollStiffnessRatio),
+            ANTI_ROLL_DAMPING_RATIO.optionalFieldOf("anti_roll_damping_ratio", DEFAULT_ANTI_ROLL_DAMPING_RATIO).forGetter(CarControllerSubsystemStaticAttr::getAntiRollDampingRatio),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of(
                     "crew_driver_move", "crew_driver_regular",
                     "crew_commander_move", "crew_commander_regular"
@@ -165,6 +186,8 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             float driftFrontOuterBrakeGain,
             float driftRearInnerBrakeGain,
             float steeringAssistMultiplier,
+            float antiRollStiffnessRatio,
+            float antiRollDampingRatio,
             List<String> controlInputKeys,
             HandBrakeSoundAttr sounds) {
         super(basicAttr, sounds.basicSounds());
@@ -177,6 +200,8 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         this.driftFrontOuterBrakeGain = driftFrontOuterBrakeGain;
         this.driftRearInnerBrakeGain = driftRearInnerBrakeGain;
         this.steeringAssistMultiplier = steeringAssistMultiplier;
+        this.antiRollStiffnessRatio = antiRollStiffnessRatio;
+        this.antiRollDampingRatio = antiRollDampingRatio;
         this.controlInputKeys = controlInputKeys;
         this.sounds = sounds;
     }

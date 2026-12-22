@@ -18,6 +18,7 @@
     "tags": ["machine_max:type/land", "machine_max:category/structural", "machine_max:hull", "machine_max:storage", "machine_max:series/dayun"], //(可选, 默认[])部件标签列表
     "sub_parts": { //零件(子部件)列表
       "start_bone": "AllHull",
+      "mass_center": "hull_mass_center",
       "durability": 300, //(可选, 默认20.0)部件基础生命值, 降至0时部件的所有子系统会瘫痪
       "mass": 1500.0, //零件质量(kg)
       "block_collision": "ground", //(可选)地形碰撞模式:true(默认, 与所有方块碰撞),ground(仅与部件之下的地面方块碰撞),false(不与任何方块碰撞)

@@ -48,6 +48,18 @@
       "default": 0,
       "description": "Car steering assist. 0 disables it; 1.0 supplies the theoretical centripetal force for the controller's own rigid body, not the whole vehicle. Values above 1 are allowed. Active only with wheel support, no handbrake, and no drift takeover."
     },
+    "anti_roll_stiffness_ratio": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0.2,
+      "description": "Dimensionless anti-roll bar stiffness ratio relative to the lower Y-axis suspension stiffness on each paired axle. 0 disables it; 0.2 provides gentle roll resistance by default, while tall vehicles may tune around 0.3-0.5."
+    },
+    "anti_roll_damping_ratio": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "description": "Dimensionless anti-roll differential damping ratio relative to the lower Y-axis suspension damping on each paired axle. 0 disables it; useful for curbing roll oscillation when paired with a stiff anti-roll bar."
+    },
     "lateral_acceleration": {
       "oneOf": [
         {

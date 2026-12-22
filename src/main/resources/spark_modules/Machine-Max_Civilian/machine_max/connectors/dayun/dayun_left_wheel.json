@@ -20,13 +20,6 @@
     "xr": {
       "lower_limit": 1,
       "upper_limit": -1
-    },
-    "zr": {
-      "lower_limit": 1.0,
-      "upper_limit": 8.0,
-      "equilibrium": 1.0,
-      "stiffness": 2094.549378,
-      "damping": 61.106254
     }
   }
 }

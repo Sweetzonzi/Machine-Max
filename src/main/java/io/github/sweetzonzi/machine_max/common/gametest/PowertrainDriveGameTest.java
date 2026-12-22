@@ -109,6 +109,24 @@ public final class PowertrainDriveGameTest {
             near(helper, right.last.speed(), -5f, "负减速比只翻转轴向");
             helper.assertTrue(ignored.last.isEmpty(), "零减速比端不参与分配");
         }
+        // 转弯差速：内侧轮慢于均值、外侧轮快于均值，外侧目标轴速应随之抬升以免被速度电机回拖，同时扭矩相等、功率守恒
+        left.feedback = 4f;
+        right.feedback = -6f;
+        open.onMechPowerReceived("source", new MechPower(1000f, 10f));
+        open.onPrePhysicsTick();
+        near(helper, left.last.power() + right.last.power(), 1000f, "开放差速转弯预算守恒");
+        near(helper, left.last.speed(), 4f, "开放差速转弯内侧目标轴速下调");
+        near(helper, right.last.speed(), -6f, "开放差速转弯外侧目标轴速上调以防回拖");
+        near(helper, left.last.power() / Math.abs(left.last.speed()),
+                right.last.power() / Math.abs(right.last.speed()), "开放差速转弯两端扭矩相等");
+        helper.assertTrue(ignored.last.isEmpty(), "开放差速转弯零减速比端不参与分配");
+        open.onMechPowerReceived("source", new MechPower(-1000f, 10f));
+        open.onPrePhysicsTick();
+        near(helper, left.last.power() + right.last.power(), -1000f, "开放差速反拖预算守恒");
+        near(helper, left.last.power(), -500f, "开放差速反拖左端均分预算");
+        near(helper, right.last.power(), -500f, "开放差速反拖右端均分预算");
+        near(helper, left.last.speed(), 5f, "开放差速反拖保持输入折算轴速");
+        near(helper, right.last.speed(), -5f, "开放差速反拖保持输入折算轴速");
         var locked = new TransmissionSubsystem(host, "locked",
                 new TransmissionSubsystemAttr(LOCK, Map.of("left", 1f, "right", 1f)));
         locked.getMechPowerTargets().putAll(Map.of("left", left, "right", right));

@@ -3,10 +3,13 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bullet.joints.New6Dof;
 import com.jme3.bullet.joints.motors.MotorParam;
+import com.jme3.bullet.objects.PhysicsRigidBody;
+import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
+import io.github.sweetzonzi.machine_max.common.control.AntiRollBar;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.WheelControlSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CarControllerSubsystemAttr;
@@ -17,6 +20,7 @@ import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.common.control.PIDController;
 import io.github.sweetzonzi.machine_max.common.control.SteeringAssist;
 import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
+import jme3utilities.math.MyQuaternion;
 import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.world.phys.Vec3;
@@ -52,12 +56,53 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
     /** 车轮绑定快照：物理线程只读。 */
     private volatile Map<WheelDriverSubsystem, String> wheels = Map.of();
 
+    /** 防倾杆同轴左右轮配对快照：主线程在握手完成后发布，物理线程只读。 */
+    private record AntiRollAxle(WheelDriverSubsystem left, WheelDriverSubsystem right) {
+    }
+
+    @Getter(AccessLevel.NONE)
+    private volatile List<AntiRollAxle> antiRollAxles = List.of();
+
     private final PIDController driftingPD;
     /** 物理线程独占的转向辅助姿态与力向量暂存。 */
     @Getter(AccessLevel.NONE)
     private final Vector3f steeringAssistForce = new Vector3f();
     @Getter(AccessLevel.NONE)
     private final Quaternion steeringAssistRotation = new Quaternion();
+    /** 物理线程独占的防倾杆施力暂存对象，避免 100 Hz 热路径分配。 */
+    @Getter(AccessLevel.NONE)
+    private final Quaternion arbRot = new Quaternion();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbChassisUp = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbAxisL = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbAxisR = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbOffsetL = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbOffsetR = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbPivot = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbRelAL = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbRelAR = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbVelA = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbVelB = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbOmega = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbCross = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Vector3f arbForce = new Vector3f();
+    @Getter(AccessLevel.NONE)
+    private final Matrix3f arbInvInertiaAL = new Matrix3f();
+    @Getter(AccessLevel.NONE)
+    private final Matrix3f arbInvInertiaAR = new Matrix3f();
+    private static final Matrix3f ZERO_MATRIX = new Matrix3f(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
     @Getter(AccessLevel.NONE)
     private CarDriveDiagnostics driveDiagnostics;
     @Getter(AccessLevel.NONE)
@@ -146,6 +191,149 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
             }
             applySteeringAssist();
         }
+        applyAntiRollBar();
+    }
+
+    /**
+     * 物理线程：按同轴左右车轮的悬挂压缩差和相对垂向速度施加成对的反向防倾转移力。
+     * <p>作为被动机械扭杆模型，有无驾驶输入均可生效；任一端拆离、锁死 Y 轴、或全部刚体处于休眠态时跳过，
+     * 不会凭空唤醒静置车辆。</p>
+     */
+    private void applyAntiRollBar() {
+        float stiffnessRatio = attr.staticAttribute.getAntiRollStiffnessRatio();
+        float dampingRatio = attr.staticAttribute.getAntiRollDampingRatio();
+        if ((!(stiffnessRatio > 0f) && !(dampingRatio > 0f)) || getLevel().isClientSide()) return;
+
+        List<AntiRollAxle> axles = antiRollAxles;
+        if (axles.isEmpty()) return;
+
+        var chassis = getSubPart();
+        if (!(chassis.part.assembly instanceof VehicleCore vehicle)
+                || vehicle.isRemoved || vehicle.isWaitingForTerrain()) return;
+
+        float tps = getPhysicsLevel().getTps();
+        if (!(tps > 0f)) return;
+        float dt = 1f / tps;
+
+        chassis.body.getPhysicsRotation(arbRot);
+        MyQuaternion.rotate(arbRot, Vector3f.UNIT_Y, arbChassisUp);
+
+        for (AntiRollAxle axle : axles) {
+            if (axle.left().isDestroyed() || axle.right().isDestroyed()) continue;
+            AdvancedConnector connL = axle.left().connector;
+            AdvancedConnector connR = axle.right().connector;
+            if (connL == null || connR == null || connL.joint == null || connR.joint == null
+                    || connL.attachedConnector == null || connR.attachedConnector == null) continue;
+            if (connL.subPart.part.assembly != vehicle || connR.subPart.part.assembly != vehicle) continue;
+
+            New6Dof jointL = connL.joint;
+            New6Dof jointR = connR.joint;
+            if (isYAxisLocked(jointL) || isYAxisLocked(jointR)) continue;
+
+            PhysicsRigidBody bodyAL = jointL.getBodyA();
+            PhysicsRigidBody bodyBL = jointL.getBodyB();
+            PhysicsRigidBody bodyAR = jointR.getBodyA();
+            PhysicsRigidBody bodyBR = jointR.getBodyB();
+            if (bodyAL == null || bodyBL == null || bodyAR == null || bodyBR == null) continue;
+            if (!bodyAL.isInWorld() || !bodyBL.isInWorld() || !bodyAR.isInWorld() || !bodyBR.isInWorld()) continue;
+            if (!bodyAL.isDynamic() || !bodyBL.isDynamic() || !bodyAR.isDynamic() || !bodyBR.isDynamic()) continue;
+            if (!bodyAL.isActive() && !bodyBL.isActive() && !bodyAR.isActive() && !bodyBR.isActive()) continue;
+
+            float kL = jointL.get(MotorParam.Stiffness, 1);
+            float kR = jointR.get(MotorParam.Stiffness, 1);
+            float dL = jointL.get(MotorParam.Damping, 1);
+            float dR = jointR.get(MotorParam.Damping, 1);
+            if (!(Math.min(kL, kR) > 0f && stiffnessRatio > 0f)
+                    && !(Math.min(dL, dR) > 0f && dampingRatio > 0f)) continue;
+
+            jointL.getAxis(1, arbAxisL);
+            jointR.getAxis(1, arbAxisR);
+            float signL = arbAxisL.dot(arbChassisUp) >= 0f ? 1f : -1f;
+            float signR = arbAxisR.dot(arbChassisUp) >= 0f ? 1f : -1f;
+            if (signL < 0f) arbAxisL.negateLocal();
+            if (signR < 0f) arbAxisR.negateLocal();
+
+            jointL.getPivotOffset(arbOffsetL);
+            jointR.getPivotOffset(arbOffsetR);
+            float dispL = signL * (clampYOffset(jointL, arbOffsetL.y) - jointL.get(MotorParam.Equilibrium, 1));
+            float dispR = signR * (clampYOffset(jointR, arbOffsetR.y) - jointR.get(MotorParam.Equilibrium, 1));
+
+            worldPivotOffset(bodyAL, jointL.getPivotA(arbPivot), arbRelAL);
+            worldPivotOffset(bodyAR, jointR.getPivotA(arbPivot), arbRelAR);
+
+            float velL = relativeVelocityAlongAxis(bodyAL, arbRelAL, bodyBL, arbAxisL);
+            float velR = relativeVelocityAlongAxis(bodyAR, arbRelAR, bodyBR, arbAxisR);
+
+            bodyAL.getInverseInertiaWorld(arbInvInertiaAL);
+            bodyAR.getInverseInertiaWorld(arbInvInertiaAR);
+            float pairInvMass = AntiRollBar.pairInverseMass(
+                    bodyAL == bodyAR,
+                    inverseMass(bodyAL), inverseMass(bodyBL),
+                    inverseMass(bodyAR), inverseMass(bodyBR),
+                    arbInvInertiaAL, ZERO_MATRIX,
+                    arbInvInertiaAR, ZERO_MATRIX,
+                    arbRelAL, Vector3f.ZERO, arbRelAR, Vector3f.ZERO,
+                    arbAxisL, arbAxisR
+            );
+
+            float force = AntiRollBar.computeForce(
+                    dispL, dispR, velL, velR,
+                    kL, kR, dL, dR,
+                    stiffnessRatio, dampingRatio,
+                    pairInvMass, dt
+            );
+            if (force == 0f) continue;
+
+            // 车架侧施在连接点（产生绕局部 Z 的抗侧倾恢复力矩），车轮侧施在质心（避免偏心轮毂连接点产生寄生 zr 歪轮力矩）。
+            arbForce.set(arbAxisL).multLocal(force);
+            bodyAL.applyForce(arbForce, arbRelAL);
+            arbForce.negateLocal();
+            bodyBL.applyCentralForce(arbForce);
+
+            arbForce.set(arbAxisR).multLocal(-force);
+            bodyAR.applyForce(arbForce, arbRelAR);
+            arbForce.negateLocal();
+            bodyBR.applyCentralForce(arbForce);
+        }
+    }
+
+    private static float inverseMass(PhysicsRigidBody body) {
+        float mass = body.getMass();
+        return Float.isFinite(mass) && mass > 0f ? 1f / mass : 0f;
+    }
+
+    private static boolean isYAxisLocked(New6Dof joint) {
+        float lower = joint.get(MotorParam.LowerLimit, 1);
+        float upper = joint.get(MotorParam.UpperLimit, 1);
+        return Float.isFinite(lower) && lower == upper;
+    }
+
+    private static float clampYOffset(New6Dof joint, float rawY) {
+        float lower = joint.get(MotorParam.LowerLimit, 1);
+        float upper = joint.get(MotorParam.UpperLimit, 1);
+        if (Float.isFinite(lower) && Float.isFinite(upper) && lower < upper) {
+            return Math.clamp(rawY, lower, upper);
+        }
+        return rawY;
+    }
+
+    private void worldPivotOffset(PhysicsRigidBody body, Vector3f localPivot, Vector3f store) {
+        body.getPhysicsRotation(arbRot);
+        MyQuaternion.rotate(arbRot, localPivot, store);
+    }
+
+    private float relativeVelocityAlongAxis(
+            PhysicsRigidBody bodyA, Vector3f relA,
+            PhysicsRigidBody bodyB,
+            Vector3f unitAxis
+    ) {
+        bodyA.getLinearVelocity(arbVelA);
+        bodyA.getAngularVelocity(arbOmega);
+        arbOmega.cross(relA, arbCross);
+        arbVelA.addLocal(arbCross);
+
+        bodyB.getLinearVelocity(arbVelB);
+        return arbVelB.subtractLocal(arbVelA).dot(unitAxis);
     }
 
     /**
@@ -194,6 +382,7 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
         super.clearActuatorBindings();
         pendingWheels.clear();
         wheels = Map.of();
+        antiRollAxles = List.of();
     }
 
     @Override
@@ -221,6 +410,9 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
 
         var carBody = getOwner().getSubPart().body;
 
+        List<WheelDriverSubsystem> indexedWheels = new ArrayList<>();
+        List<AntiRollBar.WheelStation> wheelStations = new ArrayList<>();
+
         for (WheelDriverSubsystem wheel : getWheels().keySet()) {
             if (wheel.connector == null || wheel.connector.joint == null) continue;
 
@@ -234,6 +426,8 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
             // 统一转换到车控子系统的刚体局部坐标系，确保不同 SubPart 上的车轮在同一空间内对比
             Vector3f worldPivot = MMMath.relPointWorldPos(pivotLocal, wheel.connector.subPart.body);
             Vector3f carLocalPivot = MMMath.worldPointLocalPos(worldPivot, carBody);
+            wheelStations.add(new AntiRollBar.WheelStation(indexedWheels.size(), carLocalPivot.x, carLocalPivot.z));
+            indexedWheels.add(wheel);
 
             // 检查 Y 轴旋转自由度范围判断是否为转向轮（带 1e-4 容差）
             double lowerYr = joint.get(MotorParam.LowerLimit, 4);
@@ -280,6 +474,19 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
         }
 
         this.computedSteeringCenter = new Vec3(avgX, 0, avgZ);
+        List<AntiRollBar.AxlePair> paired = AntiRollBar.pairAxles(
+                wheelStations,
+                AntiRollBar.DEFAULT_AXLE_Z_TOLERANCE,
+                AntiRollBar.DEFAULT_MIN_HALF_TRACK
+        );
+        List<AntiRollAxle> rebuiltAxles = new ArrayList<>(paired.size());
+        for (AntiRollBar.AxlePair pair : paired) {
+            rebuiltAxles.add(new AntiRollAxle(
+                    indexedWheels.get(pair.leftIndex()),
+                    indexedWheels.get(pair.rightIndex())
+            ));
+        }
+        this.antiRollAxles = List.copyOf(rebuiltAxles);
     }
 
     /**

@@ -68,6 +68,8 @@ public class MotorbikeControllerSubsystemStaticAttr extends CarControllerSubsyst
                 0f,      // 前外轮额外制动增益
                 0f,      // 后内轮额外制动增益
                 0f,      // 汽车转向辅助倍率
+                0f,      // 防倾杆刚度倍率
+                0f,      // 防倾杆阻尼倍率
                 controlInputKeys,
                 sounds);
         this.maxAngle = maxAngle;

@@ -48,6 +48,18 @@
       "default": 0,
       "description": "汽车转向辅助倍率。0 关闭；1.0 提供车控附着刚体自身的理论向心力（不是整车），允许大于 1。只在车轮有支撑且未拉手刹、未由漂移模式接管时生效。"
     },
+    "anti_roll_stiffness_ratio": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0.2,
+      "description": "防倾杆刚度倍率（无量纲），相对于同轴左右主悬挂 Y 轴较小刚度的比例。0 关闭；默认 0.2 提供温和防侧倾，高重心车辆可调至 0.3~0.5。"
+    },
+    "anti_roll_damping_ratio": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "description": "防倾杆差动阻尼倍率（无量纲），相对于同轴左右主悬挂 Y 轴较小阻尼的比例。0 关闭；配较硬防倾杆且出现滚转余振时可适当增大。"
+    },
     "lateral_acceleration": {
       "oneOf": [
         {

@@ -1,9 +1,9 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-21",
+  "bundled_on": "2026-12-23",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "f4dc09a706a19c8b2c89e0633e536b71cf3b4959",
+    "revision": "c080b78d5db05d0fed3507479516216000ae1438",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -341,8 +341,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/car_controller_static_attr.schema.json",
-        "bytes": 9172,
-        "sha256": "098d0a97134aa406840aa6e53c89b18d52062dc1909ad2634d1ecfcce87e5bf3"
+        "bytes": 9788,
+        "sha256": "3aa9d839fe5eed334fe68d861e2ff8d0ede7c149f46c4f04513ed47880d599da"
       },
       {
         "path": "references/schemas/subsystem/static/coupler_static_attr.schema.json",

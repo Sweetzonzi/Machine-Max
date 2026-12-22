@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.control.OpenDifferential;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerProducer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
@@ -26,7 +27,7 @@ public class TransmissionSubsystem extends BasicSubsystem implements IMechPowerC
     /**
      * 输入轴转速的数值下限(rad/s)：低于该值时功率链视为没有确定的扭矩，直接下发空功率。
      */
-    private static final float MIN_INPUT_SPEED = 1e-6f;
+    private static final float MIN_INPUT_SPEED = OpenDifferential.MIN_INPUT_SPEED;
 
     public TransmissionSubsystem(ISubsystemHost owner, String name, TransmissionSubsystemAttr attr) {
         super(owner, name, attr);
@@ -211,24 +212,22 @@ public class TransmissionSubsystem extends BasicSubsystem implements IMechPowerC
         pushMechPower(outputs);
     }
 
-    /** 开放差速按有效端数均分功率，目标轴速按各端减速比折算。 */
+    /**
+     * 开放差速按实测输入侧转速差偏移各端目标轴速，并按有效转速比例分配功率，
+     * 使转弯时各端折算扭矩相等、总功率守恒，且外侧快轮不被末端速度电机向平均轴速反拖制动。
+     */
     private void distributeOpenDiff(float totalPower, float inputSpeed, Map<String, Float> feedbacks) {
-        int count = countDrivenTargets(feedbacks);
-        if (count == 0 || Math.abs(inputSpeed) < MIN_INPUT_SPEED) {
+        Map<String, MechPower> outputs = OpenDifferential.distribute(
+                totalPower, inputSpeed, attr.getPowerOutputs(), feedbacks);
+        if (outputs.isEmpty()) {
             PowertrainTrace.log(getLevel(), physicsTickCount, 5, "transmission",
-                    "push=empty reason=no-driven-target count={} w_in={}", count, inputSpeed);
+                    "push=empty reason=no-driven-target count={} w_in={}",
+                    countDrivenTargets(feedbacks), inputSpeed);
             pushMechPower(MechPower.EMPTY);
             return;
         }
-        Map<String, MechPower> outputs = new HashMap<>();
-        for (String name : feedbacks.keySet()) {
-            Float ratio = attr.getPowerOutputs().get(name);
-            if (ratio == null || ratio == 0f) continue;
-            outputs.put(name, new MechPower(totalPower / count, inputSpeed / ratio));
-        }
         PowertrainTrace.log(getLevel(), physicsTickCount, 5, "transmission",
-                "push=open n={} p_each={} w_out={}",
-                outputs.size(), totalPower / count, inputSpeed);
+                "push=open n={} outs={}", outputs.size(), outputs);
         pushMechPower(outputs);
     }
 

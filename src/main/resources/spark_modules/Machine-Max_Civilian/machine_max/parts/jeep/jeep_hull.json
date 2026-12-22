@@ -15,6 +15,7 @@
     "sub_parts": {
       "sub_part.machine_max.main": {
         "end_bones": ["Back_Cover", "Back_Cover_dark"],
+        "mass_center": "hull_mass_center",
         "durability": 200,
         "mass": 550.0,
         "block_collision": "ground",
