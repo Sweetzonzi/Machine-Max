@@ -121,4 +121,79 @@ class TerrainGeometryTest {
             space.destroy();
         }
     }
+
+    @Test
+    void flatChassisBottomPlaneMatchesScalarMinYWithZeroExtrapolation() {
+        var chassis = new CompoundCollisionShape(1);
+        chassis.addChildShape(new BoxCollisionShape(2.5f, 0.25f, 0.9f), new Vector3f(0, 0, 0));
+        var geometry = new TerrainGeometry(chassis, Map.of());
+        Vector3f pos = new Vector3f(10f, 0.85f, -4f);
+        var plane = geometry.bottomPlane(pos, Quaternion.IDENTITY, id -> true);
+
+        assertTrue(plane.enabled());
+        assertEquals(0.6f, plane.minY(), EPS);
+        assertEquals(0.6f, plane.maxY(), EPS);
+        // 平地零外推：无论前悬还是远处高墙列，参考底高都恒等于 bodyMinY。
+        assertEquals(0.6f, plane.referenceY(10.5, -3.5), EPS);
+        assertEquals(0.6f, plane.referenceY(20.5, -3.5), EPS);
+        assertEquals(0.6f, plane.referenceY(0.5, -3.5), EPS);
+    }
+
+    @Test
+    void tiltedChassisBottomPlaneRisesAtUphillFrontAndClampsDownhillRear() {
+        // 5 m 长底盘（X 方向半长 2.5 m，底面相对质心 -0.5 m），绕 Z 轴抬头约 14.5°（sinθ ≈ 0.25）。
+        var chassis = new CompoundCollisionShape(1);
+        chassis.addChildShape(new BoxCollisionShape(2.5f, 0.5f, 0.9f), Vector3f.ZERO);
+        var geometry = new TerrainGeometry(chassis, Map.of());
+        float pitch = (float) Math.asin(0.25);
+        Quaternion rot = tilt(pitch); // 绕 +Z 旋转使 +X 端抬高
+        Vector3f pos = new Vector3f(2.0f, 1.1f, 0.5f);
+
+        var plane = geometry.bottomPlane(pos, rot, id -> true);
+        float scalarMin = geometry.minY(pos, rot, id -> true);
+        assertTrue(plane.enabled());
+        assertEquals(scalarMin, plane.minY(), EPS);
+        assertTrue(plane.maxY() > plane.minY() + 1.0f);
+
+        // +X 前悬前方（x = 5.0）触碰 +2 台阶：参考底高显著抬高至 1.2 m 以上，使 2.0 台阶落入 1.05 m 步高内。
+        float frontRef = plane.referenceY(5.0, 0.5);
+        assertTrue(frontRef > 1.2f && frontRef <= plane.maxY(), "前悬参考底高应随俯仰抬高，实际 " + frontRef);
+        assertTrue(2.0f - frontRef <= 1.05f, "短平台连续阶梯 +2 台阶相对前悬应可爬");
+
+        // -X 下坡车尾（x = -3.0）：夹紧到 bodyMinY，绝不向下外推。
+        assertEquals(scalarMin, plane.referenceY(-3.0, 0.5), EPS);
+
+        // 极远处（x = 100.0）：被上界封顶，避免大倾角无限外推。
+        assertEquals(plane.maxY(), plane.referenceY(100.0, 0.5), EPS);
+    }
+
+    @Test
+    void rotatedMassCenterStillYieldsFlatBottomPlaneWhenWorldLevel() {
+        var chassis = new CompoundCollisionShape(1);
+        chassis.addChildShape(new BoxCollisionShape(2.0f, 0.2f, 0.8f), new Vector3f(0, 0.5f, 0));
+        Quaternion mcRot = tilt(-0.25f);
+        chassis.correctAxes(new Transform(new Vector3f(0.1f, 0.5f, 0), mcRot));
+        var geometry = new TerrainGeometry(chassis, Map.of(), mcRot);
+
+        // 世界平放时刚体旋转等于 mcRot（将质心轴转回 start_bone 世界轴）。
+        Vector3f pos = new Vector3f(0, 1.0f, 0);
+        var plane = geometry.bottomPlane(pos, mcRot, id -> true);
+        assertTrue(plane.enabled());
+        assertEquals(plane.minY(), plane.maxY(), EPS);
+        assertEquals(0.8f, plane.referenceY(10.5, 0.5), EPS);
+    }
+
+    @Test
+    void flippedOrSidewaysChassisDisablesBottomPlane() {
+        var chassis = new CompoundCollisionShape(1);
+        chassis.addChildShape(new BoxCollisionShape(2.0f, 0.3f, 0.8f), Vector3f.ZERO);
+        var geometry = new TerrainGeometry(chassis, Map.of());
+
+        // 侧翻 85°（cos 85° ≈ 0.087 < 0.2）和完全倒扣 180° 均停用倾斜参考面。
+        for (float angle : new float[]{(float) Math.toRadians(85), (float) Math.PI}) {
+            var plane = geometry.bottomPlane(new Vector3f(0, 2f, 0), tilt(angle), id -> true);
+            assertTrue(!plane.enabled());
+            assertTrue(Float.isNaN(plane.referenceY(0.5, 0.5)));
+        }
+    }
 }

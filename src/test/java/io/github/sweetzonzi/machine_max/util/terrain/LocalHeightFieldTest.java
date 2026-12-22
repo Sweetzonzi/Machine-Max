@@ -3,7 +3,9 @@ package io.github.sweetzonzi.machine_max.util.terrain;
 import com.jme3.math.Vector3f;
 import org.junit.jupiter.api.Test;
 
-import static io.github.sweetzonzi.machine_max.util.terrain.LocalHeightField.SurfaceType.*;
+import cn.solarmoon.spark_core.physics.terrain.climb.LocalHeightField;
+
+import static cn.solarmoon.spark_core.physics.terrain.climb.LocalHeightField.SurfaceType.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalHeightFieldTest {
@@ -26,6 +28,20 @@ class LocalHeightFieldTest {
             sample(field, NONE, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY);
             assertEquals(Float.NEGATIVE_INFINITY, field.getHeight(3.5f, 3.5f));
         }
+    }
+
+    @Test
+    void outOfBoundsQueriesReturnNegativeInfinityInsteadOfExtrapolating() {
+        var field = new LocalHeightField(1);
+        for (int x = 0; x < 3; x++) {
+            for (int z = 0; z < 3; z++) {
+                field.setColumn(x, z, HARD, 2f * x + 1f);
+            }
+        }
+        assertEquals(1f, field.getHeight(0.5, 0.5), 1.0e-6f);
+        assertEquals(5f, field.getHeight(2.5, 2.5), 1.0e-6f);
+        assertEquals(Float.NEGATIVE_INFINITY, field.getHeight(-2.0, 1.5));
+        assertEquals(Float.NEGATIVE_INFINITY, field.getHeight(6.0, 1.5));
     }
 
     /**

@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.part;
 
+import cn.solarmoon.spark_core.physics.terrain.climb.ClimbRange;
+
 import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 

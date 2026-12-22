@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.part;
 
+import cn.solarmoon.spark_core.physics.terrain.climb.ClimbWall;
+
 import com.jme3.math.Vector3f;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;

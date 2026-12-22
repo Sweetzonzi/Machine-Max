@@ -4,8 +4,8 @@ import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.util.PPhase;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.util.terrain.LocalHeightField;
-import io.github.sweetzonzi.machine_max.util.terrain.TerrainSamples;
+import cn.solarmoon.spark_core.physics.terrain.climb.LocalHeightField;
+import cn.solarmoon.spark_core.physics.terrain.climb.TerrainSamples;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -71,7 +71,7 @@ public final class TerrainSamplesGameTest {
             var samples = new TerrainSamples(physics);
             var field = new LocalHeightField(1);
             field.rebuild(samples, pos.getX(), pos.getZ(), pos.getY());
-            if (field.getHeight(pos.getX() + 0.5f, pos.getZ() + 0.5f) != pos.getY() + 0.5) {
+            if (field.getHeight(pos.getX() + 0.5, pos.getZ() + 0.5) != pos.getY() + 0.5) {
                 result.completeExceptionally(new AssertionError("平坦半砖的高度场应保留半格顶高"));
                 return null;
             }

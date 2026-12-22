@@ -24,7 +24,7 @@ import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.common.mech.part.ClimbWall;
+import cn.solarmoon.spark_core.physics.terrain.climb.ClimbWall;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
@@ -34,7 +34,7 @@ import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.WheelContactMotion;
 import io.github.sweetzonzi.machine_max.util.mechanic.KnockbackUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
-import io.github.sweetzonzi.machine_max.util.terrain.LocalHeightField;
+import cn.solarmoon.spark_core.physics.terrain.climb.LocalHeightField;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
@@ -417,13 +417,14 @@ public class CollisionHandler {
             //造新接触点并按满刚性求解。这里在落点真正侵入时不建这个点，免得它在本步被 Processed
             //禁用之前先顶零件一次（§5.3）。未侵入的接触对求解器没有贡献，照常保留。
             if (ManifoldPoints.getDistance1(manifoldPointId) < 0f && terrain.isRemoved(blockPos)) return false;
-            //若该方块属于攀爬辅助列表，使用高度场进行碰撞修正
-            if (subPart.climbableBlocks.contains(blockPos)) {
+            //若该方块属于可爬平滑范围，使用高度场进行碰撞修正
+            LocalHeightField groundField = subPart.groundHeightFieldFor(blockPos);
+            if (groundField != null) {
                 //开启攀爬辅助时接触一条都不放行：平滑面与“抬零件”两级改写都在
                 //handleTerrainCollision 里分派，跳掉接触等于把这条面从求解器里拿掉。
                 if (subPart.attr.climbAssist) return true;
                 boolean wheel = subPart.isWheelSurface(hitBoxIndex);
-                var result = subPart.heightField.solveContact(
+                var result = groundField.solveContact(
                         wheel ? subPart.terrainContactCenter(hitBoxIndex) : worldContactPoint,
                         wheel ? subPart.getWheelRadius(hitBoxIndex) : 0f, worldContactPoint);
                 //只按高度场的侵入量判定，避免原始接触法线（台阶立面水平、承载面竖直）
@@ -682,12 +683,13 @@ public class CollisionHandler {
             return;
         }
 
-        //攀爬辅助处理
-        if (subPart.climbableBlocks.contains(blockPos)) {
+        //攀爬辅助／底盘地面平滑处理
+        LocalHeightField groundField = subPart.groundHeightFieldFor(blockPos);
+        if (groundField != null) {
             boolean wheel = subPart.isWheelSurface(hitBoxIndex);
             Vector3f center = wheel ? subPart.terrainContactCenter(hitBoxIndex) : worldContactPoint;
             float radius = wheel ? subPart.getWheelRadius(hitBoxIndex) : 0f;
-            var field = subPart.heightField.solveContact(center, radius, worldContactPoint);
+            var field = groundField.solveContact(center, radius, worldContactPoint);
             var physics = subPart.getPhysicsLevel();
             float erpRate = wheel && subPart.attr.climbAssist
                     ? physics.getWorld().getSolverInfo().contactErp() * physics.getTps() : 0f;

@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.util.terrain;
 
+import cn.solarmoon.spark_core.physics.terrain.climb.LocalHeightField;
+
 /**
  * 使用合成硬质台阶为高度场测试提供输入数据。
  * <p>测试仍经过生产实现中的平滑、插值与法线计算，不依赖区块快照。</p>

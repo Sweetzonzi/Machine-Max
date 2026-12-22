@@ -15,7 +15,7 @@ import com.jme3.bullet.util.NativeLibrary;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.part.collision.CollisionHandler;
 import io.github.sweetzonzi.machine_max.probe.NativeLibraryLoader;
-import io.github.sweetzonzi.machine_max.util.terrain.LocalHeightField;
+import cn.solarmoon.spark_core.physics.terrain.climb.LocalHeightField;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;

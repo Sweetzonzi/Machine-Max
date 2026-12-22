@@ -51,8 +51,10 @@ import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.ShapeHelper;
 import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
-import io.github.sweetzonzi.machine_max.util.terrain.LocalHeightField;
-import io.github.sweetzonzi.machine_max.util.terrain.TerrainSamples;
+import cn.solarmoon.spark_core.physics.terrain.climb.ClimbRange;
+import cn.solarmoon.spark_core.physics.terrain.climb.ClimbWall;
+import cn.solarmoon.spark_core.physics.terrain.climb.LocalHeightField;
+import cn.solarmoon.spark_core.physics.terrain.climb.TerrainSamples;
 import jme3utilities.math.MyMath;
 import jme3utilities.math.MyQuaternion;
 import lombok.AccessLevel;
@@ -335,7 +337,13 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     /** 服务端启用高度场的零件在本步采样的最低点。禁用攀爬时不采样。 */
     public float bodyMinY = -99999;
     public final HashSet<BlockPos> climbableBlocks = new HashSet<>();
-    public final LocalHeightField heightField = new LocalHeightField(3);//爬坡辅助用高度场
+    /** 开启 {@code climb_assist} 时的预扫高度场；非辅助地面零件走 {@link #lazyGroundCache} 懒分配。 */
+    @Nullable
+    public final LocalHeightField heightField;
+    /** 非辅助地面零件（{@code ground && !climb_assist}）的单步列去重与按需 2 槽高度场缓存。 */
+    @Nullable
+    @Getter(AccessLevel.NONE)
+    private final LazyGroundCache lazyGroundCache;
     public final CollisionHandler collisionHandler;
     @Nullable
     private final BuoyancyHandler buoyancyHandler;
@@ -377,7 +385,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         this.name = name;
         this.attr = attr;
         this.terrainGeometry = attr.blockCollision.collidesWithTerrain() || !attr.wheelRadius.isEmpty()
-                ? new TerrainGeometry(collisionShape, attr.isWheelSurface) : null;
+                ? new TerrainGeometry(collisionShape, attr.isWheelSurface, attr.massCenterTransform.getRotation()) : null;
         if (!attr.interactBoxes.isEmpty()) {
             this.interactBoxes = new InteractBoxes(this, attr.interactBoxes, attr.getInteractBoxShape(part.variant));
         } else this.interactBoxes = null;
@@ -402,6 +410,10 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         } else {
             GROUND_COLLISION_ONLY = false;
         }
+        this.heightField = !level.isClientSide() && GROUND_COLLISION_ONLY && attr.climbAssist
+                ? new LocalHeightField(LazyGroundCache.FIELD_RADIUS) : null;
+        this.lazyGroundCache = !level.isClientSide() && GROUND_COLLISION_ONLY && !attr.climbAssist
+                ? new LazyGroundCache() : null;
         this.stepHeight = attr.stepHeight;
         this.projectedArea = attr.projectedArea;
         this.collisionHandler = new CollisionHandler(this);
@@ -836,8 +848,9 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         this.body.getLinearVelocity(tmpWorldVel);
         if (aerodynamicsHandler != null) aerodynamicsHandler.prePhysicsTick(tmpWorldVel.lengthSquared());
 
-        //攀爬辅助处理
-        if (attr.blockCollision.collidesWithTerrain()) {
+        //攀爬辅助处理：仅开启 climb_assist 的地面部件需要每步预扫（供 ClimbWall 邻列查找与轮面平滑）。
+        //未开启 climb_assist 的地面部件（底盘、车身、门、炮塔等）走零预扫惰性单列路径，在接触时按需判定。
+        if (GROUND_COLLISION_ONLY && attr.climbAssist && heightField != null) {
             // 负高度禁用整条攀爬链路，保留原始地形接触。
             if (stepHeight < 0f) return;
             Vector3f pos = body.getPhysicsLocation(null);
@@ -873,6 +886,64 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             }
         }
 
+    }
+
+    /**
+     * 物理线程查询指定地形方块是否进入本零件的可爬平滑链路，并在命中时返回覆盖该格的局部高度场。
+     * <p>开启 {@code climb_assist} 的零件直接查本步预扫结果；未开启 {@code climb_assist} 的零件走
+     * 惰性单列判定（基于部件自身连续倾斜底面或轮面标量底高）与 2 槽按需高度场缓存。</p>
+     *
+     * @param blockPos 当前接触解析出的世界方块坐标
+     * @return 命中可爬方块时返回覆盖该格的高度场；不可爬、非地面模式或翻车保护触发时返回 {@code null}
+     */
+    @Nullable
+    public LocalHeightField groundHeightFieldFor(BlockPos blockPos) {
+        if (level.isClientSide() || !GROUND_COLLISION_ONLY || stepHeight < 0f) return null;
+        if (attr.climbAssist) {
+            return heightField != null && climbableBlocks.contains(blockPos) ? heightField : null;
+        }
+        if (lazyGroundCache == null) return null;
+        TerrainSamples[] samplesHolder = new TerrainSamples[1];
+        java.util.function.Supplier<TerrainSamples> samples = () -> {
+            if (samplesHolder[0] == null) samplesHolder[0] = new TerrainSamples(getPhysicsLevel());
+            return samplesHolder[0];
+        };
+        return lazyGroundCache.resolveForBlock(
+                physicsTickCount,
+                blockPos,
+                stepHeight,
+                this::computeGroundBottomPlane,
+                samples::get,
+                (field, cx, cz, baseY) -> field.rebuild(samples.get(), cx, cz, baseY));
+    }
+
+    /**
+     * 物理线程惰性计算非辅助地面零件在本物理步的参考底面。
+     * <p>包含轮面球体的刚体会绕轴 360° 滚动，继续沿用世界竖直方向的标量最低点；
+     * 其余底盘／车身／结构件按自身倾斜底面（方案 A）计算连续参考底高，并在翻车时停用。</p>
+     */
+    private TerrainGeometry.BottomPlane computeGroundBottomPlane() {
+        Vector3f pos = body.getPhysicsLocation(null);
+        Quaternion currentRot = body.getPhysicsRotation(null);
+        if (terrainGeometry == null) {
+            return TerrainGeometry.BottomPlane.flat(ShapeHelper.getShapeMinY(body, 0.1f));
+        }
+        if (!attr.wheelRadius.isEmpty()) {
+            float minY = terrainGeometry.minY(pos, currentRot, id -> getHitBox(id).isActive());
+            if (Float.isNaN(minY)) minY = ShapeHelper.getShapeMinY(body, 0.1f);
+            bodyMinY = minY;
+            return TerrainGeometry.BottomPlane.flat(minY);
+        }
+        TerrainGeometry.BottomPlane plane = terrainGeometry.bottomPlane(pos, currentRot, id -> getHitBox(id).isActive());
+        if (plane == null) {
+            float minY = ShapeHelper.getShapeMinY(body, 0.1f);
+            bodyMinY = minY;
+            return TerrainGeometry.BottomPlane.flat(minY);
+        }
+        if (plane.enabled()) {
+            bodyMinY = plane.minY();
+        }
+        return plane;
     }
 
     /**
