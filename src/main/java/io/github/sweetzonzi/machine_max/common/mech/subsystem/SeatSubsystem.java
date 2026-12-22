@@ -441,6 +441,24 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     }
 
     /**
+     * 读取本座位当前已解析的乘员实例。
+     * <p>服务端返回权威字段 {@link #passenger}；客户端按同步乘员 id 在本端
+     * {@link net.minecraft.world.level.Level} 中解析 {@link LivingEntity}，空座、尚未追踪到或已移除时返回
+     * {@code null}。字段 {@link #passenger} 本身仍仅由服务端维护。</p>
+     * <p><b>调用线程：</b>主线程。</p>
+     */
+    @Nullable
+    public LivingEntity getPassenger() {
+        var level = getLevel();
+        if (level == null) return null;
+        if (!level.isClientSide()) return passenger;
+        int passengerId = getPassengerId();
+        if (passengerId < 0) return null;
+        Entity entity = level.getEntity(passengerId);
+        return entity instanceof LivingEntity living && !living.isRemoved() ? living : null;
+    }
+
+    /**
      * 取座位同步的乘员实体 id。
      *
      * @return 所属 Level 内的乘员实体 id；空座为 {@code -1}

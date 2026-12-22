@@ -99,7 +99,7 @@ public enum ControlPreference implements StringRepresentable {
 
     /**
      * 判断纵向两格是否按分离踏板解释（{@code [2]} 油门、{@code 冲突[2]} 制动）。
-     * 服务端入口，从玩家 Attachment 读取。
+     * 双端共用入口，从驾驶者玩家的 Attachment 读取。
      * <p>
      * 有人驾驶读玩家的分离模式偏好；无人驾驶没有偏好可读，固定按分离踏板工作——
      * 那是控制器唯一能表达“这一拍踩多少油门、踩多少刹车”的字节形状，不需要驾驶者去配置。

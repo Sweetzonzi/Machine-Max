@@ -821,7 +821,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
             if (moveSender instanceof SeatSubsystem seat) {
                 SubPart seatHost = seat.getSubPart();
                 if (seatHost != null && !seatHost.isRemoved && seatHost.part.assembly == assembly && seat.isActive()) {
-                    operator = seat.passenger;
+                    operator = seat.getPassenger();
                 }
             } else if (assembly instanceof VehicleCore vehicle) {
                 operator = vehicle.getActorEntity();

@@ -86,17 +86,26 @@ public class MMClientConfig {
     public static final ModConfigSpec.DoubleValue PLANE_FULL_YAW_TIME;
     public static final ModConfigSpec.DoubleValue PLANE_FULL_ROLL_TIME;
 
-    @SubscribeEvent
-    public static void onPlayerLogin(ClientPlayerNetworkEvent.LoggingIn event) {
-        var preferences = new ControlPreferenceAttachment(
+    private static ControlPreferenceAttachment buildControlPreferences() {
+        return new ControlPreferenceAttachment(
                 getGroundAutoSwitchGear(),
                 getGroundAutoHandbrake(),
                 getGroundDriftAssist(),
                 getGroundSpeedTurningLimit(),
                 isSeparateThrottleBrake()
         );
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLogin(ClientPlayerNetworkEvent.LoggingIn event) {
+        var preferences = buildControlPreferences();
         event.getPlayer().setData(MMAttachments.getCONTROL_PREFERENCE(), preferences);
         PacketDistributor.sendToServer(new ControlPreferencePayload(preferences));
+    }
+
+    @SubscribeEvent
+    public static void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
+        event.getNewPlayer().setData(MMAttachments.getCONTROL_PREFERENCE(), buildControlPreferences());
     }
 
     public static void onChangeConfig(ModConfigEvent.Reloading event) {
@@ -104,13 +113,7 @@ public class MMClientConfig {
         if (event.getConfig().getSpec() == CLIENT_SPEC) {
             var player = Minecraft.getInstance().player;
             if (player != null) {
-                var preferences = new ControlPreferenceAttachment(
-                        getGroundAutoSwitchGear(),
-                        getGroundAutoHandbrake(),
-                        getGroundDriftAssist(),
-                        getGroundSpeedTurningLimit(),
-                        isSeparateThrottleBrake()
-                );
+                var preferences = buildControlPreferences();
                 player.setData(MMAttachments.getCONTROL_PREFERENCE(), preferences);
                 PacketDistributor.sendToServer(new ControlPreferencePayload(preferences));
             }

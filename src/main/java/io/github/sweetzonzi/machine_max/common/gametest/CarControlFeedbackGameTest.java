@@ -4,6 +4,8 @@ import cn.solarmoon.spark_core.util.PPhase;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
+import io.github.sweetzonzi.machine_max.common.attachment.ControlPreferenceAttachment;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
@@ -11,28 +13,65 @@ import io.github.sweetzonzi.machine_max.common.mech.molang.MechMolangContext;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CouplerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.GearboxSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.MotorSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.RegenAmmoRackSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehiclePlacementService;
+import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.TickRateManager;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.flag.FeatureFlagSet;
+import net.minecraft.world.item.alchemy.PotionBrewing;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkSource;
+import net.minecraft.world.level.entity.LevelEntityGetter;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import net.minecraft.world.level.storage.WritableLevelData;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.Scoreboard;
+import net.minecraft.world.ticks.LevelTickAccess;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -532,6 +571,313 @@ public final class CarControlFeedbackGameTest {
                 "没有再生动作时进度应为 0；实际 " + rack.getPresentationValue("regen_progress"));
         turret.discardUnattached();
         helper.succeed();
+    }
+
+    /**
+     * 客户端预测路径回归：座位在客户端不写 {@code passenger} 字段，车控必须经 {@code getPassenger()}
+     * 按同步乘员 id 解析出玩家，否则 {@code controller} 恒空，意图模式全油门会被误判为分离踏板并拉满刹车。
+     */
+    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
+    public static void clientSeatPassengerDrivesIntentModeWithoutFalseBrake(GameTestHelper helper) {
+        RegularPart chassis = createPart(helper, "ae86_chassis");
+        RegularPart seatPart = createPart(helper, "ae86_seat");
+        VehicleCore seatVehicle = new VehicleCore(helper.getLevel(), seatPart);
+        CarControllerSubsystem controller = findSubsystem(chassis, CarControllerSubsystem.class);
+        SeatSubsystem serverSeat = findSubsystem(seatPart, SeatSubsystem.class);
+        helper.assertTrue(controller != null && serverSeat != null, "ae86 夹具应提供车控与座位子系统");
+        if (controller == null || serverSeat == null) {
+            chassis.discardUnattached();
+            seatVehicle.onRemoveFromLevel();
+            return;
+        }
+
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setData(MMAttachments.getCONTROL_PREFERENCE(), new ControlPreferenceAttachment(
+                ControlPreference.FOLLOW_VEHICLE,
+                ControlPreference.FOLLOW_VEHICLE,
+                ControlPreference.FOLLOW_VEHICLE,
+                true,
+                false
+        ));
+
+        Map<Integer, Entity> tracked = new HashMap<>();
+        ClientSideLevelView clientLevel = new ClientSideLevelView(helper.getLevel(), tracked);
+        ISubsystemHost clientHost = new ClientSeatHost(chassis.rootSubPart, clientLevel);
+        SeatSubsystem clientSeat = new SeatSubsystem(clientHost, "client_driver_seat", serverSeat.getAttr());
+
+        // 服务端写同步乘员 id，推送给客户端镜像座位（不触发实体挂载，保留 passenger == null 的客户端形态）。
+        serverSeat.attachForSwitch(player);
+        var initial = new ArrayList<SynchedEntityData.DataValue<?>>();
+        serverSeat.forEachSyncedValue(initial::add);
+        clientSeat.getSynchedData().assignValues(initial);
+
+        helper.assertTrue(clientSeat.passenger == null, "客户端座位的 passenger 字段必须保持为 null");
+        helper.assertTrue(clientSeat.getPassenger() == null, "客户端尚未追踪到该实体时 getPassenger 应返回 null");
+
+        tracked.put(player.getId(), player);
+        helper.assertTrue(clientSeat.getPassenger() == player, "客户端追踪到实体后 getPassenger 应按同步 id 解析出玩家");
+
+        String inputChannel = controller.getAcceptedChannels().getFirst();
+        // 意图模式按住 W 的真实报文形状：input[2] 与 conflict[2] 同时为 +100。
+        MoveInputSignal fullThrottleIntent = new MoveInputSignal(
+                new byte[]{0, 0, 100, 0, 0, 0},
+                new byte[]{0, 0, 100, 0, 0, 0}
+        );
+        controller.getSignalChannel(inputChannel).put(clientSeat, fullThrottleIntent);
+        controller.onTick();
+
+        helper.assertTrue(controller.getController() == player,
+                "车控应通过 clientSeat.getPassenger() 识别出客户端玩家操作者");
+        helper.assertTrue(ControlPreference.hasHumanDriver(controller),
+                "客户端应识别为有人驾驶而不是无人驾驶");
+        helper.assertFalse(ControlPreference.shouldRawThrottleBrake(controller),
+                "意图模式偏好下客户端不得误走分离踏板分支");
+
+        var done = new CompletableFuture<Void>();
+        submitControlSteps(chassis, () -> {
+            for (int i = 0; i < 40; i++) controller.onPrePhysicsTick();
+            helper.assertTrue(controller.actualThrottle > 0.9f,
+                    "意图模式全油门应拉满油门；实际 " + controller.actualThrottle);
+            helper.assertTrue(controller.actualBrake == 0.0f && controller.getPresentationValue("brake") == 0.0,
+                    "意图模式按住 W 不得误报刹车；实际 actualBrake=" + controller.actualBrake
+                            + ", presentation=" + controller.getPresentationValue("brake"));
+
+            // 切到分离踏板偏好后，同一份 conflict[2]=100 报文才应驱动刹车。
+            player.setData(MMAttachments.getCONTROL_PREFERENCE(), new ControlPreferenceAttachment(
+                    ControlPreference.FOLLOW_VEHICLE,
+                    ControlPreference.FOLLOW_VEHICLE,
+                    ControlPreference.FOLLOW_VEHICLE,
+                    true,
+                    true
+            ));
+            helper.assertTrue(ControlPreference.shouldRawThrottleBrake(controller),
+                    "分离踏板偏好下应进入分离分支");
+            for (int i = 0; i < 40; i++) controller.onPrePhysicsTick();
+            helper.assertTrue(controller.actualBrake > 0.9f,
+                    "分离踏板模式下 conflict[2]=100 应拉满刹车；实际 " + controller.actualBrake);
+        }, done);
+
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(done.isDone(), "等待客户端意图模式回归物理步完成");
+                    join(done, helper);
+                })
+                .thenExecute(() -> {
+                    serverSeat.getSynchedData().packDirty();
+                    serverSeat.detachForSwitch(player);
+                    var changes = serverSeat.getSynchedData().packDirty();
+                    if (changes != null) clientSeat.getSynchedData().assignValues(changes);
+                    helper.assertTrue(clientSeat.getPassenger() == null, "同步清空乘员 id 后 getPassenger 必须返回 null");
+                    controller.onTick();
+                    helper.assertTrue(controller.getController() == null, "空座后车控操作者应清空");
+                    chassis.discardUnattached();
+                    seatVehicle.onRemoveFromLevel();
+                })
+                .thenSucceed();
+    }
+
+    /** 仅用于测试客户端座位解析的最小宿主：把 {@link #getLevel()} 指到客户端视图，其余沿用真实子零件。 */
+    private static final class ClientSeatHost implements ISubsystemHost {
+        private final SubPart subPart;
+        private final Level clientLevel;
+        private final Map<String, Float> extraMass = new HashMap<>();
+
+        private ClientSeatHost(SubPart subPart, Level clientLevel) {
+            this.subPart = subPart;
+            this.clientLevel = clientLevel;
+        }
+
+        @Override
+        public SubPart getSubPart() {
+            return subPart;
+        }
+
+        @Override
+        public Collection<AbstractSubsystem> ownSubsystems() {
+            return subPart.ownSubsystems();
+        }
+
+        @Override
+        public @Nullable AbstractSubsystem findOwnSubsystem(String name) {
+            return subPart.findOwnSubsystem(name);
+        }
+
+        @Override
+        public Level getLevel() {
+            return clientLevel;
+        }
+
+        @Override
+        public @NotNull SubsystemController getSubsystemController() {
+            return subPart.getSubsystemController();
+        }
+
+        @Override
+        public @NotNull Map<String, Float> getExtraMass() {
+            return extraMass;
+        }
+
+        @Override
+        public void onMassChange(float totalExtraMass) {
+        }
+    }
+
+    /**
+     * 服务端 GameTest 中用来演练客户端分支的最小 {@link Level} 视图：{@code isClientSide == true}，
+     * {@link #getEntity(int)} 只从测试显式登记的本地追踪表取值。
+     */
+    private static final class ClientSideLevelView extends Level {
+        private final ServerLevel backing;
+        private final Map<Integer, Entity> tracked;
+        private float dayTimeFraction;
+        private float dayTimePerTick;
+
+        private ClientSideLevelView(ServerLevel backing, Map<Integer, Entity> tracked) {
+            super((WritableLevelData) backing.getLevelData(), backing.dimension(), backing.registryAccess(),
+                    backing.dimensionTypeRegistration(), backing.getProfilerSupplier(),
+                    true, backing.isDebug(), 0L, 0);
+            this.backing = backing;
+            this.tracked = tracked;
+        }
+
+        @Override
+        public @Nullable Entity getEntity(int id) {
+            return tracked.get(id);
+        }
+
+        @Override
+        public void sendBlockUpdated(@NotNull BlockPos pos, @NotNull BlockState oldState,
+                                     @NotNull BlockState newState, int flags) {
+        }
+
+        @Override
+        public void playSeededSound(@Nullable Player player, double x, double y, double z,
+                                    @NotNull Holder<SoundEvent> sound, @NotNull SoundSource source,
+                                    float volume, float pitch, long seed) {
+        }
+
+        @Override
+        public void playSeededSound(@Nullable Player player, @NotNull Entity entity,
+                                    @NotNull Holder<SoundEvent> sound, @NotNull SoundSource source,
+                                    float volume, float pitch, long seed) {
+        }
+
+        @Override
+        public @NotNull String gatherChunkSourceStats() {
+            return backing.gatherChunkSourceStats();
+        }
+
+        @Override
+        public @NotNull TickRateManager tickRateManager() {
+            return backing.tickRateManager();
+        }
+
+        @Override
+        public @Nullable MapItemSavedData getMapData(@NotNull MapId mapId) {
+            return backing.getMapData(mapId);
+        }
+
+        @Override
+        public void setMapData(@NotNull MapId mapId, @NotNull MapItemSavedData data) {
+        }
+
+        @Override
+        public @NotNull MapId getFreeMapId() {
+            return backing.getFreeMapId();
+        }
+
+        @Override
+        public void destroyBlockProgress(int breakerId, @NotNull BlockPos pos, int progress) {
+        }
+
+        @Override
+        public @NotNull Scoreboard getScoreboard() {
+            return backing.getScoreboard();
+        }
+
+        @Override
+        public @NotNull RecipeManager getRecipeManager() {
+            return backing.getRecipeManager();
+        }
+
+        @Override
+        protected @NotNull LevelEntityGetter<Entity> getEntities() {
+            throw new UnsupportedOperationException("ClientSideLevelView only supports getEntity(int)");
+        }
+
+        @Override
+        public @NotNull PotionBrewing potionBrewing() {
+            return backing.potionBrewing();
+        }
+
+        @Override
+        public void setDayTimeFraction(float dayTimeFraction) {
+            this.dayTimeFraction = dayTimeFraction;
+        }
+
+        @Override
+        public float getDayTimeFraction() {
+            return dayTimeFraction;
+        }
+
+        @Override
+        public float getDayTimePerTick() {
+            return dayTimePerTick;
+        }
+
+        @Override
+        public void setDayTimePerTick(float dayTimePerTick) {
+            this.dayTimePerTick = dayTimePerTick;
+        }
+
+        @Override
+        public long nextSubTickCount() {
+            return backing.nextSubTickCount();
+        }
+
+        @Override
+        public @NotNull LevelTickAccess<Block> getBlockTicks() {
+            return backing.getBlockTicks();
+        }
+
+        @Override
+        public @NotNull LevelTickAccess<Fluid> getFluidTicks() {
+            return backing.getFluidTicks();
+        }
+
+        @Override
+        public @NotNull ChunkSource getChunkSource() {
+            return backing.getChunkSource();
+        }
+
+        @Override
+        public void levelEvent(@Nullable Player player, int type, @NotNull BlockPos pos, int data) {
+        }
+
+        @Override
+        public void gameEvent(@NotNull Holder<GameEvent> gameEvent, @NotNull Vec3 pos,
+                              @NotNull GameEvent.Context context) {
+        }
+
+        @Override
+        public @NotNull List<? extends Player> players() {
+            return List.of();
+        }
+
+        @Override
+        public @NotNull Holder<Biome> getUncachedNoiseBiome(int x, int y, int z) {
+            return backing.getUncachedNoiseBiome(x, y, z);
+        }
+
+        @Override
+        public float getShade(@NotNull Direction direction, boolean shade) {
+            return backing.getShade(direction, shade);
+        }
+
+        @Override
+        public @NotNull FeatureFlagSet enabledFeatures() {
+            return backing.enabledFeatures();
+        }
     }
 
     /** 在零件所有子零件里按类型找第一个子系统：这些类型可能挂在炮管一类的子零件上，不在根子零件。 */
