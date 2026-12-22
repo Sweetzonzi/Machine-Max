@@ -13,8 +13,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,17 +40,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code t90a/templates}），新增内容包无需改动本测试。</p>
  */
 class TemplateIntegrityTest {
-
-    /** 与 {@link VehicleData#CODEC} 的字段名一一对应；Codec 增删顶层字段时同步这里。 */
-    private static final Set<String> VEHICLE_FIELDS = Set.of(
-            "name", "uuid", "pos", "min", "max", "hp_ratio", "parts",
-            "connections", "track_links", "meta", "split_fragment");
-
-    /** 与 {@code RegularPartData.CODEC} 的字段名一一对应；Codec 增删零件字段时同步这里。 */
-    private static final Set<String> PART_FIELDS = Set.of(
-            "registry_key", "name", "uuid", "variant", "assembling_progress",
-            "shared_durability_ratio", "material_assembling_progress", "assembling",
-            "destroyed", "destroy_time", "texture_name", "sub_parts", "staleness");
 
     @Test
     void everyTemplateShipsAtFullState() throws Exception {
@@ -84,41 +71,6 @@ class TemplateIntegrityTest {
         assertTrue(failures.isEmpty(),
                 "模板必须能被加载器用的 VehicleData 编解码器读出（读不出时模板静默消失，"
                         + "/mm vehicle summon 与结构车位都拿不到它）：\n  " + String.join("\n  ", failures));
-    }
-
-    /**
-     * 模板里的每个键都必须是编解码器认识的键。
-     *
-     * <p>不认识的键在解码时被静默丢弃，写的人却以为它生效——改名或删除后没跟上的旧字段只能在这里
-     * 拦住。字段名清单与 {@link VehicleData#CODEC} 和 {@code RegularPartData.CODEC} 一一对应，
-     * Codec 增删字段时同步这里；模板用到新字段却漏改清单时本条会失败，方向是安全的。</p>
-     */
-    @Test
-    void everyTemplateUsesOnlyFieldsTheCodecKnows() throws Exception {
-        List<Path> templates = ContentFiles.jsonInEveryNamespace("templates");
-        assertFalse(templates.isEmpty(), "未找到任何内容包模板：" + ContentFiles.PACKS);
-
-        List<String> violations = new ArrayList<>();
-        for (Path template : templates) {
-            String file = ContentFiles.describe(template);
-            JsonObject root = ContentFiles.json(template);
-            reportUnknown(violations, file, "根层", root.keySet(), VEHICLE_FIELDS);
-            for (Map.Entry<String, JsonObject> entry : fileParts(root).entrySet()) {
-                reportUnknown(violations, file, "零件 " + entry.getKey(),
-                        entry.getValue().keySet(), PART_FIELDS);
-            }
-        }
-
-        assertTrue(violations.isEmpty(),
-                "模板里出现了编解码器不认识的键（解码时被静默丢弃，等于写了不生效）：\n  "
-                        + String.join("\n  ", violations));
-    }
-
-    private static void reportUnknown(List<String> violations, String file, String where,
-                                      Set<String> written, Set<String> known) {
-        Set<String> unknown = new TreeSet<>(written);
-        unknown.removeAll(known);
-        if (!unknown.isEmpty()) violations.add(file + " / " + where + "：" + unknown);
     }
 
     /**

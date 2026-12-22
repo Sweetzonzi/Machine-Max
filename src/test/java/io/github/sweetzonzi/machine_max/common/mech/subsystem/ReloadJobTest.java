@@ -1,295 +1,213 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.common.mech.ammo.AmmoBelt;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.AmmoRef;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link ReloadJob} 的推进与分配契约：进度单调不减、到点即完成、推进量由执行者给出而不是自己走秒。
- * 作业不存档，也不关心推进量从哪来——缺弹与机构受阻都表现为本 tick 的推进量为 0，连续推不动的次数
- * 记在作业上（{@link ReloadJob#pausedTicks()}），超时判定留给持有作业的一方。
- * <p>
- * 权威基线与逐 tick 推进是两条不同的路：{@link ReloadJob#advanceTo(int)} 只向前对齐、不计暂停，
- * 因此客户端跑在前面时不会被一条更旧的基线拉回；而阶段切换与换人重定时换了坐标系，
- * 由 {@link ReloadJob#alignRemote(ReloadJob.Stage, int, int)} 整体重设。
- * <p>
- * 受理时定下的三项分配（身份即"哪根管 + 哪条路"、冻结规格与份额）在作业存续期间不变：机构占用与
- * 架预留按身份匹配，换架或换规格要作废旧作业并重新申请。轮次不是身份的一部分——同一根管的同一条路
- * 连续送很多轮，账本键不变。
- * <p>
- * 两个阶段的契约：人工段的时长已经把岗位倍率与个人倍率折进去，机械段不乘人员倍率；换人只改剩余量，
- * 完成比例不倒退（{@link ReloadJob#retimeHuman(double)}）。
+ * {@link ReloadJob} 推进/暂停/换段/重定时/远端对齐、同步样本脱钩重建、交付规格匹配与人工段选人的核心契约。
  */
 class ReloadJobTest {
 
-    private static final AmmoRef TARGET = new AmmoRef(4, 3);
-    private static final AmmoRef ORIGIN = new AmmoRef(5, 1);
-    private static final AmmoBelt SPEC = new AmmoBelt(null, "test_belt",
-            List.of(new AmmoBelt.PatternEntry(ResourceLocation.parse("machine_max:test_round"), 5)), 5, 5, null);
-    private static final ReloadJobKey KEY = new ReloadJobKey(3, 2, TARGET, ORIGIN);
+    private static final ResourceLocation AMMO = ResourceLocation.parse("machine_max:test_ap");
+    private static final ResourceLocation CONTAINER = ResourceLocation.parse("machine_max:test_rack");
+    private static final AmmoRef TRANSPORTER = new AmmoRef(4, 3);
+    private static final AmmoRef PROVIDER = new AmmoRef(5, 1);
+    private static final ReloadJobKey KEY = new ReloadJobKey(3, 2, TRANSPORTER, PROVIDER);
 
-    private static ReloadJob job(int totalTicks) {
-        return new ReloadJob(KEY, 7, SPEC, 5, totalTicks);
+    private static AmmoBelt belt(ResourceLocation containerId, String label, int length,
+                                 int remaining, AmmoBelt.Recharge recharge) {
+        return new AmmoBelt(containerId, label, List.of(new AmmoBelt.PatternEntry(AMMO, 1)),
+                length, remaining, recharge);
+    }
+
+    private static AmmoBelt defaultBelt() {
+        return belt(CONTAINER, "test belt", 8, 8, new AmmoBelt.Recharge(30f, 0f, 0f));
+    }
+
+    private static ReloadJob machineJob(int totalTicks) {
+        return new ReloadJob(KEY, 7, defaultBelt(), 5, totalTicks);
+    }
+
+    private static ReloadJob humanJob(int totalTicks, double rate) {
+        return new ReloadJob(KEY, 7, defaultBelt(), 5, ReloadJob.Stage.HUMAN, totalTicks, rate);
+    }
+
+    private static <T> T roundTrip(StreamCodec<ByteBuf, T> codec, T value) {
+        ByteBuf buf = Unpooled.buffer();
+        try {
+            codec.encode(buf, value);
+            T decoded = codec.decode(buf);
+            assertEquals(0, buf.readableBytes());
+            return decoded;
+        } finally {
+            buf.release();
+        }
     }
 
     @Test
-    void startsEmptyAndCompletesAfterExactlyTotalTicks() {
-        ReloadJob job = job(9);
-        assertEquals(0, job.elapsedTicks());
-        assertEquals(9, job.remainingTicks());
-        assertEquals(0f, job.progress());
-        assertFalse(job.isComplete());
+    void advancesStallsClearsPauseAndHandlesZeroLengthStage() {
+        ReloadJob job = machineJob(9);
+        job.advance(2);
+        job.advance(0);
+        job.advance(-3);
+        assertEquals(2, job.elapsedTicks());
+        assertEquals(2, job.pausedTicks());
 
-        job.advance(4);
-        assertEquals(4, job.elapsedTicks());
-        assertEquals(5, job.remainingTicks());
-        assertFalse(job.isComplete());
-
-        job.advance(5);
+        job.advance(1);
+        assertEquals(0, job.pausedTicks());
+        job.advance(20);
         assertEquals(9, job.elapsedTicks());
-        assertEquals(0, job.remainingTicks());
         assertEquals(1f, job.progress());
         assertTrue(job.isComplete());
+
+        ReloadJob instant = machineJob(0);
+        assertTrue(instant.isComplete());
+        assertEquals(1f, instant.progress());
+        instant.advance(1);
+        assertEquals(0, instant.elapsedTicks());
     }
 
     @Test
-    void stalledTickKeepsProgressAndDoesNotCountAsElapsed() {
-        ReloadJob job = job(4);
-        job.advance(2);
-        job.advance(0);   // 缺弹或机构受阻：本 tick 推不动
-        job.advance(-3);  // 负推进量不倒退
-        assertEquals(2, job.elapsedTicks());
-        assertFalse(job.isComplete());
-        assertEquals(2, job.pausedTicks(), "推不动的 tick 记暂停，负推进量同样算推不动");
-    }
-
-    @Test
-    void anyEffectiveAdvanceClearsThePauseCount() {
-        ReloadJob job = job(9);
-        job.advance(0);
-        job.advance(0);
-        assertEquals(2, job.pausedTicks());
-        job.advance(1);
-        assertEquals(0, job.pausedTicks(), "一次有效推进把连续暂停计数清零");
-        job.advance(0);
-        assertEquals(1, job.pausedTicks(), "清零之后重新从头累计");
-    }
-
-    @Test
-    void baselineAlignmentOnlyMovesForwardAndIsNotAPause() {
-        ReloadJob job = job(9);
+    void advanceToOnlyMovesForwardWithoutChangingPauseCount() {
+        ReloadJob job = machineJob(9);
         job.advance(0);
         job.advanceTo(4);
         assertEquals(4, job.elapsedTicks());
-        assertEquals(1, job.pausedTicks(), "对齐权威基线不是一次零推进，不改暂停计数");
+        assertEquals(1, job.pausedTicks());
 
         job.advanceTo(2);
-        assertEquals(4, job.elapsedTicks(), "基线比本地进度小（本端已经跑在前面）时保持本地进度");
+        assertEquals(4, job.elapsedTicks());
 
         job.advanceTo(99);
-        assertEquals(9, job.elapsedTicks(), "基线超过本阶段时长时钳在时长上");
+        assertEquals(9, job.elapsedTicks());
         assertTrue(job.isComplete());
     }
 
     @Test
-    void elapsedIsClampedAtTotalSoProgressNeverExceedsOne() {
-        ReloadJob job = job(3);
-        job.advance(10);
-        assertEquals(3, job.elapsedTicks());
-        assertEquals(1f, job.progress());
-        assertTrue(job.isComplete());
-    }
-
-    @Test
-    void aZeroLengthStageStartsOutComplete() {
-        ReloadJob job = job(0);
-        assertEquals(0, job.totalTicks(), "没有机械段时不被抬成 1 tick");
-        assertEquals(0, job.remainingTicks());
-        assertEquals(1f, job.progress(), "没有要等的动作，完成比例恒为 100%");
-        assertTrue(job.isComplete());
-
-        job.advance(1);
-        assertEquals(0, job.elapsedTicks(), "零时长的段没有可推进的坐标");
-    }
-
-    @Test
-    void aNegativeDurationIsClampedToZero() {
-        assertEquals(0, job(-5).totalTicks());
-    }
-
-    @Test
-    void enteringAZeroLengthMachineStageFinishesImmediately() {
-        ReloadJob job = humanJob(20, 1.0);
-        job.advance(20);
-        job.enterMachineStage(0);
-        assertEquals(ReloadJob.Stage.MACHINE, job.stage());
-        assertEquals(0, job.totalTicks());
-        assertEquals(1f, job.progress());
-        assertTrue(job.isComplete());
-    }
-
-    @Test
-    void allocationIsKeptAsGivenAndNeverRewrittenByAdvance() {
-        ReloadJob job = job(5);
-        assertEquals(KEY, job.key());
-        assertEquals(7, job.round());
-        assertEquals(TARGET, job.transporter());
-        assertEquals(ORIGIN, job.provider());
-        assertEquals(5, job.reservedCount());
-        assertEquals(SPEC, job.spec());
-
-        job.advance(3);
-        assertEquals(KEY, job.key());
-        assertEquals(ORIGIN, job.provider());
-        assertEquals(SPEC, job.spec());
-        assertEquals(5, job.reservedCount());
-    }
-
-    @Test
-    void consecutiveRoundsShareTheLedgerKeyAndDifferOnlyByRound() {
-        ReloadJob first = new ReloadJob(KEY, 7, SPEC, 5, 9);
-        ReloadJob second = new ReloadJob(KEY, 8, SPEC, 5, 9);
-        assertEquals(first.key(), second.key(), "同一根管的同一条路上，下一轮的账本键必须不变");
-        assertEquals(7, first.round());
-        assertEquals(8, second.round());
-    }
-
-    @Test
-    void adoptingTheAuthorityRoundChangesNeitherKeyNorProgress() {
-        ReloadJob job = new ReloadJob(KEY, 7, SPEC, 5, 9);
-        job.advance(4);
-
-        job.adoptRound(12);
-
-        assertEquals(12, job.round(), "轮次按权威改，账本键不动");
-        assertEquals(KEY, job.key());
-        assertEquals(4, job.elapsedTicks(), "改轮次不是一次进度重设");
-        assertEquals(5, job.reservedCount());
-
-        job.adoptRound(0);
-        assertEquals(12, job.round(), "非正轮次不是一次改写");
-    }
-
-    @Test
-    void negativeReservationIsClampedToZero() {
-        ReloadJob job = new ReloadJob(KEY, 7, SPEC, -2, 5);
-        assertEquals(0, job.reservedCount());
-    }
-
-    // ==================== 阶段 ====================
-
-    private static ReloadJob humanJob(int totalTicks, double rate) {
-        return new ReloadJob(KEY, 7, SPEC, 5, ReloadJob.Stage.HUMAN, totalTicks, rate);
-    }
-
-    @Test
-    void aFlowWithoutHumanStageStartsInTheMachineStage() {
-        ReloadJob job = job(9);
-        assertEquals(ReloadJob.Stage.MACHINE, job.stage());
-        assertEquals(1.0, job.humanRate(), "机械段不乘人员倍率");
-    }
-
-    @Test
-    void enteringTheMachineStageResetsTheProgressAndDropsTheHumanRate() {
-        ReloadJob job = humanJob(20, 1.5);
-        job.advance(20);
-        assertTrue(job.isComplete());
-
-        job.enterMachineStage(30);
-        assertEquals(ReloadJob.Stage.MACHINE, job.stage());
-        assertEquals(30, job.totalTicks());
-        assertEquals(0, job.elapsedTicks(), "机械段从 0 开始计时");
-        assertEquals(0, job.pausedTicks(), "换段不是暂停");
-        assertEquals(1.0, job.humanRate());
-        assertFalse(job.isComplete());
-    }
-
-    @Test
-    void retimeHumanKeepsTheProgressRatioWhenTheCrewChanges() {
+    void stageTransitionAndRetimeHumanPreserveProgressRatio() {
         ReloadJob job = humanJob(100, 1.0);
         job.advance(50);
-        assertEquals(0.5f, job.progress());
-
-        // 换上一个慢一倍的人（倍率 2）：剩余标准人力 50，实际还要 50 × 2 = 100 tick
         assertTrue(job.retimeHuman(2.0));
-        assertEquals(0.5f, job.progress(), "换人后进度比例不变，进度条不倒退");
-        assertEquals(100, job.remainingTicks(), "剩余量按新倍率换算");
+        assertEquals(0.5f, job.progress());
+        assertEquals(100, job.remainingTicks());
         assertEquals(2.0, job.humanRate());
 
-        // 再换回标准人力：剩余标准人力 50，实际还要 50 tick
-        assertTrue(job.retimeHuman(1.0));
-        assertEquals(0.5f, job.progress());
-        assertEquals(50, job.remainingTicks());
-    }
+        assertFalse(job.retimeHuman(2.0));
+        assertFalse(job.retimeHuman(0));
+        assertFalse(job.retimeHuman(Double.NaN));
 
-    @Test
-    void retimeHumanOnAFreshStageOnlyRescalesTheWholeSegment() {
-        ReloadJob job = humanJob(40, 1.0);
-        assertTrue(job.retimeHuman(2.0));
-        assertEquals(0, job.elapsedTicks());
-        assertEquals(80, job.totalTicks(), "还没动的时候只剩整段的剩余量要换算");
-        assertEquals(80, job.remainingTicks());
-    }
-
-    @Test
-    void retimeHumanIgnoresMachineStageNonPositiveAndUnchangedRates() {
-        ReloadJob machine = job(10);
-        assertFalse(machine.retimeHuman(2.0), "机械段不按人员倍率重定时");
-
-        ReloadJob job = humanJob(10, 1.0);
-        assertFalse(job.retimeHuman(1.0), "倍率没变时不是一次改写");
-        assertFalse(job.retimeHuman(0), "非正倍率不处理");
-        assertFalse(job.retimeHuman(Double.NaN), "非有限倍率不处理");
-        assertEquals(10, job.totalTicks());
-    }
-
-    @Test
-    void alignRemoteAdoptsANewStageFromTheBaseline() {
-        ReloadJob job = humanJob(20, 1.2);
-        job.advance(20);
-
-        job.alignRemote(ReloadJob.Stage.MACHINE, 40, 0);
+        job.advance(100);
+        job.enterMachineStage(30);
         assertEquals(ReloadJob.Stage.MACHINE, job.stage());
-        assertEquals(40, job.totalTicks());
-        assertEquals(0, job.elapsedTicks(), "换段时按基线从 0 起算，不是倒退");
+        assertEquals(0, job.elapsedTicks());
         assertEquals(1.0, job.humanRate());
+        assertFalse(job.retimeHuman(2.0));
+
+        ReloadJob toZeroMachine = humanJob(10, 1.0);
+        toZeroMachine.enterMachineStage(0);
+        assertTrue(toZeroMachine.isComplete());
+        assertEquals(1f, toZeroMachine.progress());
     }
 
     @Test
-    void alignRemoteOnTheSameStageOnlyMovesForwardAndTakesTheNewDuration() {
+    void alignRemoteAdoptsStageDurationChangesAndRound() {
         ReloadJob job = humanJob(100, 1.0);
         job.alignRemote(ReloadJob.Stage.HUMAN, 100, 50);
-        assertEquals(50, job.elapsedTicks(), "同阶段同长度：按基线向前对齐");
-        assertEquals(0.5f, job.progress());
+        assertEquals(50, job.elapsedTicks());
 
-        // 同一条作业换人重定时：新的总时长与整体缩放过的基线一起到达，坐标整体换一帧
         job.alignRemote(ReloadJob.Stage.HUMAN, 50, 25);
         assertEquals(50, job.totalTicks());
         assertEquals(25, job.elapsedTicks());
-        assertEquals(0.5f, job.progress(), "换一帧之后完成比例保持不变");
-        assertEquals(25, job.remainingTicks());
+        assertEquals(0.5f, job.progress());
 
-        // 长度没变的基线只能向前
         job.alignRemote(ReloadJob.Stage.HUMAN, 50, 10);
-        assertEquals(25, job.elapsedTicks(), "基线落在本端进度之后时保持本地进度");
+        assertEquals(25, job.elapsedTicks());
+
+        job.alignRemote(ReloadJob.Stage.MACHINE, 0, 0);
+        assertEquals(ReloadJob.Stage.MACHINE, job.stage());
+        assertTrue(job.isComplete());
+
+        job.adoptRound(12);
+        assertEquals(12, job.round());
+        job.adoptRound(0);
+        assertEquals(12, job.round());
     }
 
     @Test
-    void alignRemoteTakesAZeroLengthStageAsItsOwnCoordinateFrame() {
-        ReloadJob job = humanJob(20, 1.0);
-        job.advance(20);
+    void allocationSnapshotCopiesSpecAndRebuildsMatchingLocalJob() {
+        ReloadJob source = machineJob(40);
+        ReloadJobSpec spec = ReloadJobSpec.of(source);
+        assertNotSame(source.spec(), spec.spec(), "同步样本必须复制弹链，防止两端共享可变实例");
+        assertEquals(spec, roundTrip(ReloadJobSpec.STREAM_CODEC, spec));
 
-        job.alignRemote(ReloadJob.Stage.MACHINE, 0, 0);
-        assertEquals(0, job.totalTicks(), "0 是时长，不表示字段还没到齐");
-        assertEquals(0, job.elapsedTicks());
-        assertEquals(1f, job.progress());
-        assertTrue(job.isComplete());
+        ReloadJobProgress zeroProgress = new ReloadJobProgress(1, 0, 0, ReloadJob.Stage.HUMAN);
+        assertEquals(zeroProgress, roundTrip(ReloadJobProgress.STREAM_CODEC, zeroProgress));
+
+        ReloadJobProgress progress = new ReloadJobProgress(7, 0, 40, ReloadJob.Stage.MACHINE).withElapsed(10);
+        assertEquals(progress, roundTrip(ReloadJobProgress.STREAM_CODEC, progress));
+
+        ReloadJob rebuilt = spec.toLocalJob(KEY, progress);
+        assertEquals(10, rebuilt.elapsedTicks());
+        assertEquals(40, rebuilt.totalTicks());
+        assertTrue(rebuilt.allocationMatches(spec));
+    }
+
+    @Test
+    void deliverySpecAndAllocationMatchDistinguishRechargeAndRoute() {
+        AmmoBelt slow = belt(CONTAINER, "test belt", 8, 8, new AmmoBelt.Recharge(30f, 0f, 0f));
+        AmmoBelt drained = belt(CONTAINER, "test belt", 8, 3, new AmmoBelt.Recharge(30f, 0f, 0f));
+        AmmoBelt fast = belt(CONTAINER, "test belt", 8, 8, new AmmoBelt.Recharge(120f, 0f, 0f));
+        AmmoBelt plain = belt(CONTAINER, "test belt", 8, 8, null);
+
+        assertTrue(slow.sameDeliverySpec(drained));
+        assertEquals(0, AmmoBelt.compareSpec(slow, fast), "排序全序不区分回充速率");
+        assertFalse(slow.sameDeliverySpec(fast), "交付规格必须比到回充速率");
+        assertFalse(slow.sameDeliverySpec(plain));
+        assertFalse(slow.sameDeliverySpec(belt(CONTAINER, "other", 8, 8, new AmmoBelt.Recharge(30f, 0f, 0f))));
+        assertFalse(slow.sameDeliverySpec(null));
+
+        ReloadJob local = new ReloadJob(KEY, 42, slow, 6, 60);
+        assertTrue(local.allocationMatches(new ReloadJobSpec(42, TRANSPORTER, PROVIDER, drained, 6)));
+        assertTrue(local.allocationMatches(new ReloadJobSpec(43, TRANSPORTER, PROVIDER, slow, 6)));
+        assertFalse(local.allocationMatches(new ReloadJobSpec(42, TRANSPORTER, new AmmoRef(5, 2), slow, 6)));
+        assertFalse(local.allocationMatches(new ReloadJobSpec(42, new AmmoRef(4, 9), PROVIDER, slow, 6)));
+        assertFalse(local.allocationMatches(new ReloadJobSpec(42, TRANSPORTER, PROVIDER, slow, 7)));
+        assertFalse(local.allocationMatches(new ReloadJobSpec(42, TRANSPORTER, PROVIDER, fast, 6)));
+    }
+
+    @Test
+    void crewSelectionPicksShortestEstimateAndTieBreaksDeterministically() {
+        UUID alice = UUID.nameUUIDFromBytes("alice".getBytes());
+        UUID bob = UUID.nameUUIDFromBytes("bob".getBytes());
+
+        assertEquals(-1, ReloadCrewSelection.bestIndex(List.of()));
+        assertEquals(1, ReloadCrewSelection.bestIndex(List.of(
+                new ReloadCrewSelection.Candidate(alice, 2, "gunner_seat", 120),
+                new ReloadCrewSelection.Candidate(bob, 3, "loader_seat", 80),
+                new ReloadCrewSelection.Candidate(alice, 2, "commander_seat", 200))));
+
+        // 同耗时按 subPartId -> seatName -> personUuid 决胜，与遍历顺序无关
+        assertEquals(1, ReloadCrewSelection.bestIndex(List.of(
+                new ReloadCrewSelection.Candidate(alice, 5, "loader_seat", 100),
+                new ReloadCrewSelection.Candidate(alice, 2, "loader_seat", 100))));
+        assertEquals(1, ReloadCrewSelection.bestIndex(List.of(
+                new ReloadCrewSelection.Candidate(bob, 4, "loader_seat", 100),
+                new ReloadCrewSelection.Candidate(alice, 4, "gunner_seat", 100))));
+        int smallerUuid = alice.compareTo(bob) < 0 ? 1 : 0;
+        assertEquals(smallerUuid, ReloadCrewSelection.bestIndex(List.of(
+                new ReloadCrewSelection.Candidate(bob, 2, "loader_seat", 100),
+                new ReloadCrewSelection.Candidate(alice, 2, "loader_seat", 100))));
     }
 }

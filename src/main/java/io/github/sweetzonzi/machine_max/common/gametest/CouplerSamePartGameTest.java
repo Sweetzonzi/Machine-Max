@@ -119,8 +119,8 @@ public final class CouplerSamePartGameTest {
     private CouplerSamePartGameTest() {
     }
 
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void samePartLockWritesSelfLoopEdge(GameTestHelper helper) {
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 120)
+    public static void samePartLockSelfLoopAndFullStateRestore(GameTestHelper helper) {
         RegularPartType type = fixtureType(helper);
         RegularPart part = PartFactory.createRegular(type, "test", helper.getLevel());
         SubPart hullSub = part.subParts.get(HULL_SUB);
@@ -130,58 +130,67 @@ public final class CouplerSamePartGameTest {
         SimpleConnector passive = (SimpleConnector) doorSub.connectors.get(PASSIVE);
         AdvancedConnector internalActive = (AdvancedConnector) hullSub.connectors.get(INTERNAL_ACTIVE);
         helper.assertTrue(active != null && passive != null, "测试件应有对外的一对连接点");
-        helper.assertTrue(internalActive != null && internalActive.hasPart(),
-                "构造期应自动配对内部连接点");
-        helper.assertFalse(internalActive.detach(false), "永久内部连接必须拒绝普通解扣");
-        helper.assertTrue(internalActive.hasPart(), "拒绝后内部配对应保持");
+        helper.assertTrue(internalActive != null && internalActive.hasPart()
+                        && !internalActive.detach(false) && internalActive.hasPart(),
+                "构造期自动配对内部连接点且拒绝普通解扣");
 
         CouplerSubsystem coupler = (CouplerSubsystem) hullSub.findOwnSubsystem(COUPLER);
         helper.assertTrue(coupler != null && coupler.connector == active,
                 "测试件应在构造期安装锁扣并解析到主动端");
 
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
+        VehicleCore restored = null;
         try {
             var topology = vehicle.getTopology();
             var open = topology.joints();
             var hinge = open.rootedAt(hullSub).uniquePath(doorSub);
+            var reverse = open.rootedAt(doorSub).uniquePath(hullSub);
             helper.assertTrue(hinge.size() == 1 && hinge.getFirst().fromA()
                             && hinge.getFirst().incoming.drive() == internalActive
-                            && hinge.getFirst().incoming.joint() == internalActive.getJoint(),
-                    "未上锁时内部铰链应是从车体到门的唯一桥边");
-            var reverse = open.rootedAt(doorSub).uniquePath(hullSub);
-            helper.assertTrue(reverse.size() == 1 && !reverse.getFirst().fromA(),
-                    "从门向车体遍历应保留关节原始方向");
-            helper.assertTrue(topology.joints() == open, "没有结构变更时应复用关节快照");
-            helper.assertTrue(vehicle.attachConnector(active, passive, null),
-                    "同件动态锁扣应通过装配体入口建立");
-            helper.assertTrue(active.hasPart() && passive.hasPart(), "双端引用应互指");
-            helper.assertTrue(active.getJoint() != null && active.getJoint() == passive.getJoint(),
-                    "同件连接应共享一个关节");
-            helper.assertTrue(topology.edgesConnecting(part, part).size() == 1
+                            && hinge.getFirst().incoming.joint() == internalActive.getJoint()
+                            && reverse.size() == 1 && !reverse.getFirst().fromA()
+                            && topology.joints() == open,
+                    "未上锁时内部铰链为唯一桥边，双向保留关节方向并复用快照");
+
+            helper.assertTrue(vehicle.attachConnector(active, passive, null)
+                            && active.hasPart() && passive.hasPart()
+                            && active.getJoint() != null && active.getJoint() == passive.getJoint()
+                            && topology.edgesConnecting(part, part).size() == 1
                             && topology.partComponents().getFirst().edges().size() == 1,
-                    "同件动态连接应写成恰好一条自环边");
+                    "同件动态锁扣应建立共享关节与恰好一条自环边");
             var locked = topology.joints();
             var tree = locked.rootedAt(hullSub);
-            helper.assertTrue(locked != open && open.edges().size() == 1 && locked.edges().size() == 2,
-                    "上锁应发布新结构并保留旧快照的邻接关系");
-            helper.assertTrue(tree.order().size() == 2 && tree.extraEdges().size() == 1
-                            && tree.uniquePath(doorSub).isEmpty() && !tree.order().getLast().isBridge(),
-                    "铰链与门锁构成平行边，IK 不能任取一条，载荷也不能只算给铰链");
             var derived = AssemblyTopology.fromParts(vehicle.partMap.values());
-            helper.assertTrue(derived.edges().size() == 1 && derived.joints().edges().size() == 2,
-                    "自管宿主从部件恢复拓扑时应区分永久和动态配对");
+            helper.assertTrue(locked != open && open.edges().size() == 1 && locked.edges().size() == 2
+                            && tree.order().size() == 2 && tree.extraEdges().size() == 1
+                            && tree.uniquePath(doorSub).isEmpty() && !tree.order().getLast().isBridge()
+                            && derived.edges().size() == 1 && derived.joints().edges().size() == 2,
+                    "上锁后发布新闭环快照，从部件恢复拓扑区分永久与动态配对");
             coupler.onTick();
             helper.assertTrue(coupler.isConnected(), "对账应把同件配对写成 connected");
 
+            // FULL_STATE 恢复保留自环边、双端引用与 connected 标记
+            var data = new io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData(vehicle).normalized();
+            restored = new VehicleCore(helper.getLevel(), data,
+                    io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode.FULL_STATE);
+            RegularPart restoredPart = restored.getPartMap().values().iterator().next();
+            AdvancedConnector restoredActive = (AdvancedConnector) restoredPart.subParts.get(HULL_SUB).connectors.get(ACTIVE);
+            SimpleConnector restoredPassive = (SimpleConnector) restoredPart.subParts.get(DOOR_SUB).connectors.get(PASSIVE);
+            helper.assertTrue(restoredActive != null && restoredPassive != null
+                            && restoredActive.hasPart() && restoredActive.getAttachedConnector() == restoredPassive
+                            && restored.getTopology().edgesConnecting(restoredPart, restoredPart).size() == 1
+                            && restoredPart.findSubsystem(COUPLER) instanceof CouplerSubsystem rc && rc.isConnected(),
+                    "FULL_STATE 应恢复同件锁扣双端引用、自环边与 connected 标记");
+
             vehicle.detachConnections(java.util.List.of(
                     com.mojang.datafixers.util.Pair.of(active, passive)), java.util.Map.of());
-            helper.assertFalse(active.hasPart() || passive.hasPart(), "解扣应释放双端引用");
-            helper.assertTrue(topology.edgesConnecting(part, part).isEmpty(),
-                    "解扣应删除同件自环边");
-            helper.assertTrue(topology.joints().rootedAt(hullSub).uniquePath(doorSub).size() == 1
+            helper.assertTrue(!active.hasPart() && !passive.hasPart()
+                            && topology.edgesConnecting(part, part).isEmpty()
+                            && topology.joints().rootedAt(hullSub).uniquePath(doorSub).size() == 1
                             && locked.edges().size() == 2 && tree.extraEdges().getFirst().joint() == null,
-                    "解扣后恢复唯一铰链，旧快照不能再拿到锁扣的物理关节");
+                    "解扣后删除自环边、恢复唯一铰链且旧快照不再拿到已释放物理关节");
         } finally {
+            if (restored != null) restored.onRemoveFromLevel();
             vehicle.onRemoveFromLevel();
         }
         helper.succeed();
@@ -214,50 +223,6 @@ public final class CouplerSamePartGameTest {
                     vehicle.onRemoveFromLevel();
                     helper.assertTrue(result.join(), "旧任务不能移除新关节或改写其弹簧平衡点");
                 }).thenSucceed();
-    }
-
-    /**
-     * 同件锁扣的完整状态恢复：自环边随 {@code ConnectionData} 重建，不依赖锁止距离内的几何猜测。
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 120)
-    public static void fullStateRestoreKeepsSamePartLatch(GameTestHelper helper) {
-        RegularPartType type = fixtureType(helper);
-        RegularPart part = PartFactory.createRegular(type, "test", helper.getLevel());
-        SubPart hullSub = part.subParts.get(HULL_SUB);
-        AdvancedConnector active = (AdvancedConnector) hullSub.connectors.get(ACTIVE);
-        SimpleConnector passive = (SimpleConnector) part.subParts.get(DOOR_SUB).connectors.get(PASSIVE);
-        CouplerSubsystem coupler = (CouplerSubsystem) hullSub.findOwnSubsystem(COUPLER);
-        helper.assertTrue(coupler != null, "测试件应在构造期安装锁扣");
-
-        VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
-        helper.assertTrue(vehicle.attachConnector(active, passive, null), "同件锁扣应能建立");
-        coupler.onTick();
-        helper.assertTrue(coupler.isConnected(), "前置条件：逻辑配对应为已连接");
-        var data = new io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData(vehicle).normalized();
-        vehicle.onRemoveFromLevel();
-
-        VehicleCore restored = new VehicleCore(helper.getLevel(), data,
-                io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode.FULL_STATE);
-        try {
-            RegularPart restoredPart = restored.getPartMap().values().iterator().next();
-            AdvancedConnector restoredActive = (AdvancedConnector) restoredPart.subParts
-                    .get(HULL_SUB).connectors.get(ACTIVE);
-            SimpleConnector restoredPassive = (SimpleConnector) restoredPart.subParts
-                    .get(DOOR_SUB).connectors.get(PASSIVE);
-            helper.assertTrue(restoredActive != null && restoredPassive != null, "恢复后应保留连接点");
-            helper.assertTrue(restoredActive.hasPart()
-                            && restoredActive.getAttachedConnector() == restoredPassive,
-                    "同件锁扣双端引用应随连接记录恢复");
-            helper.assertTrue(restored.getTopology().edgesConnecting(restoredPart, restoredPart).size() == 1,
-                    "同件锁扣应恢复恰好一条自环边");
-            var subsystem = restoredPart.findSubsystem(COUPLER);
-            helper.assertTrue(subsystem instanceof CouplerSubsystem restoredCoupler
-                            && restoredCoupler.isConnected(),
-                    "FULL_STATE 应恢复 connected");
-        } finally {
-            restored.onRemoveFromLevel();
-        }
-        helper.succeed();
     }
 
     /**

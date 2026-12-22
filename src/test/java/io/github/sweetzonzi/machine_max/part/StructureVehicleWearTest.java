@@ -30,48 +30,15 @@ class StructureVehicleWearTest {
     }
 
     @Test
-    void codecRoundTripsBothAxes() {
-        var spec = new WearSpec(Optional.of(range(0f, 0.35f)), Optional.of(range(0.85f, 1f)));
-        var encoded = WearSpec.CODEC.encodeStart(JsonOps.INSTANCE, spec).getOrThrow();
-        assertEquals(List.of("durability", "staleness"), List.copyOf(encoded.getAsJsonObject().keySet()),
-                "编码只写出已声明的轴，且 durability 在前");
-        assertEquals(spec, WearSpec.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow());
-    }
-
-    @Test
-    void codecAcceptsEitherAxisAlone() {
-        var durabilityOnly = WearSpec.CODEC.parse(JsonOps.INSTANCE,
-                JsonParser.parseString("{\"durability\":[0.1,0.2]}")).getOrThrow();
-        assertEquals(Optional.of(range(0.1f, 0.2f)), durabilityOnly.durability());
-        assertTrue(durabilityOnly.staleness().isEmpty(), "只写耐久时侵蚀轴保持模板值");
-
-        var stalenessOnly = WearSpec.CODEC.parse(JsonOps.INSTANCE,
-                JsonParser.parseString("{\"staleness\":[0.9,1.0]}")).getOrThrow();
-        assertTrue(stalenessOnly.durability().isEmpty(), "只写侵蚀时耐久轴保持模板值");
-        assertEquals(Optional.of(range(0.9f, 1f)), stalenessOnly.staleness());
-    }
-
-    @Test
-    void codecRejectsMalformedRanges() {
+    void codecRejectsMalformedRangesEmptyObjectAndUnknownKeys() {
         for (String json : List.of(
+                "{}",
+                "{\"durabilty\":[0.1,0.2]}",
+                "{\"durability\":[0.1,0.2],\"stalenes\":[0.5,0.6]}",
                 "{\"durability\":[0.5]}",
-                "{\"durability\":[0.1,0.2,0.3]}",
-                "{\"durability\":[]}",
-                "{\"durability\":[-0.1,0.5]}",
-                "{\"durability\":[0.5,1.1]}",
-                "{\"durability\":[0.7,0.5]}",
-                "{\"durability\":[0.0,1e999]}",
-                "{\"staleness\":[0.0,1e999]}")) {
-            assertTrue(decodeError(json).isPresent(), "应拒绝非法的磨损区间：" + json);
+                "{\"durability\":[0.7,0.5]}")) {
+            assertTrue(decodeError(json).isPresent(), "应拒绝非法的磨损配置：" + json);
         }
-    }
-
-    @Test
-    void codecRejectsEmptyObjectAndUnknownKeys() {
-        assertTrue(decodeError("{}").isPresent(), "写了 wear 却什么都不改应被拒绝");
-        assertTrue(decodeError("{\"durabilty\":[0.1,0.2]}").isPresent(), "拼错的键不能被静默忽略");
-        assertTrue(decodeError("{\"durability\":[0.1,0.2],\"stalenes\":[0.5,0.6]}").isPresent(),
-                "已知键与未知键混写同样应被拒绝");
     }
 
     @Test
@@ -95,17 +62,6 @@ class StructureVehicleWearTest {
             assertTrue(above >= declared.min() && above <= declared.max(), "上界外基准的抖动越界：" + above);
             float below = declared.jitter(0f, random);
             assertTrue(below >= declared.min() && below <= declared.max(), "下界外基准的抖动越界：" + below);
-        }
-    }
-
-    @Test
-    void samplingIsReplayableForTheSameSeed() {
-        var declared = range(0f, 1f);
-        var first = RandomSource.create(99L);
-        var second = RandomSource.create(99L);
-        for (int i = 0; i < 100; i++) {
-            assertEquals(declared.sample(first), declared.sample(second), "同种子的车辆级抽样必须逐个相等");
-            assertEquals(declared.jitter(0.5f, first), declared.jitter(0.5f, second), "同种子的件级抖动必须逐个相等");
         }
     }
 

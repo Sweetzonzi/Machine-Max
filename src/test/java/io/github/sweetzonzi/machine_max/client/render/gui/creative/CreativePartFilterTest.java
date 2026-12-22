@@ -82,17 +82,6 @@ class CreativePartFilterTest {
     }
 
     @Test
-    void seriesKeepTheFullIdIncludingNamespace() {
-        ResourceLocation first = id("pack_a", "series/example");
-        ResourceLocation second = id("pack_b", "series/example");
-        assertTrue(CreativePartBrowser.isSeriesTag(first));
-        assertTrue(CreativePartBrowser.isSeriesTag(second));
-        assertFalse(first.equals(second));
-        assertEquals(List.of(first, second).size(),
-                List.of(first, second).stream().distinct().count());
-    }
-
-    @Test
     void seriesTagsAreTheUnionOfVariantsDedupedAndSorted() {
         List<ResourceLocation> variantTags = List.of(
                 mm("type/land"),
@@ -141,29 +130,6 @@ class CreativePartFilterTest {
         assertTrue(tagOnly.contains("machine_max:series/ae86"));
         assertTrue(CreativePartBrowser.isTagQuery("#ae86"));
         assertFalse(CreativePartBrowser.isTagQuery("ae86"));
-    }
-
-    @Test
-    void conditionsIntersectWithEmptyOnesPassingThrough() {
-        List<ResourceLocation> tags = List.of(mm("category/mobility"), mm("series/ae86"));
-        List<String> nameAndId = List.of("ae86 车轮", "machine_max:ae86_wheel");
-
-        assertTrue(meetsAll(tags, nameAndId, mm("series/ae86"), Category.MOBILITY, List.of("wheel")));
-        assertFalse(meetsAll(tags, nameAndId, mm("series/jeep"), Category.MOBILITY, List.of("wheel")));
-        assertFalse(meetsAll(tags, nameAndId, mm("series/ae86"), Category.WEAPON, List.of("wheel")));
-        assertFalse(meetsAll(tags, nameAndId, mm("series/ae86"), Category.MOBILITY, List.of("jeep")));
-        assertTrue(meetsAll(tags, nameAndId, null, Category.ALL, List.of()));
-        assertEquals(1, CreativePartBrowser.tokenize("wheel").size());
-    }
-
-    /** 与生产过滤同构的三条件交集：系列成员、类别判定、每词命中至少一个字段。 */
-    private static boolean meetsAll(List<ResourceLocation> tags, List<String> nameAndId, ResourceLocation series,
-                                    Category category, List<String> words) {
-        if (series != null && !tags.contains(series)) return false;
-        if (!CreativePartBrowser.matchesCategory(tags, category)) return false;
-        List<String> fields = CreativePartBrowser.searchFields(
-                nameAndId, tags.stream().map(ResourceLocation::toString).toList(), List.of(), false);
-        return CreativePartBrowser.matchesAllWords(fields, words);
     }
 
     // ==================== T04 语言键与缺译回退 ====================

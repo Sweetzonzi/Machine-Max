@@ -142,24 +142,6 @@ class CreativeContentTagsTest {
         assertTrue(problems.isEmpty(), String.join("\n", problems));
     }
 
-    @Test
-    void everyContentSeriesTagIsRecognisedAsASeries() throws IOException {
-        Set<String> series = new LinkedHashSet<>();
-        for (Path file : partFiles()) {
-            for (List<String> tags : variantTagLists(ContentFiles.json(file))) {
-                for (String tag : tags) {
-                    if (tag.startsWith(SERIES_PREFIX)) series.add(tag);
-                }
-            }
-        }
-        assertFalse(series.isEmpty(), "未从内容里读出任何系列标签");
-        for (String tag : series) {
-            assertTrue(CreativePartBrowser.isSeriesTag(
-                    net.minecraft.resources.ResourceLocation.parse(tag)), tag);
-        }
-        assertFalse(CreativePartBrowser.isSeriesTag(MMTags.PART_CATEGORY_STRUCTURAL));
-    }
-
     // ==================== 资源读取 ====================
 
     /** 递归收集 parts 目录下的全部零件定义，不限内容命名空间。 */

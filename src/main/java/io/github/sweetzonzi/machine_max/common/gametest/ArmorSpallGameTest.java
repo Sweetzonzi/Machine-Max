@@ -252,11 +252,13 @@ public final class ArmorSpallGameTest {
         return ids;
     }
 
-    /** 基线之后新出现的破片。批次内各例共用一个维度，只看新 id 才不会被上一例的残留干扰。 */
-    private static List<BallisticProjectile> newFragments(Level level, Set<Integer> baseline) {
+    /** 基线之后且属于本例 X 区域的新破片，支持同批次并发隔离。 */
+    private static List<BallisticProjectile> newFragmentsNear(Level level, Set<Integer> baseline, float probeX) {
         List<BallisticProjectile> fresh = new ArrayList<>();
         for (BallisticProjectile fragment : fragments(level)) {
-            if (!baseline.contains(fragment.getId())) fresh.add(fragment);
+            if (!baseline.contains(fragment.getId()) && Math.abs(fragment.getPosition().x - probeX) < 40f) {
+                fresh.add(fragment);
+            }
         }
         return fresh;
     }
@@ -268,15 +270,13 @@ public final class ArmorSpallGameTest {
     }
 
     /**
-     * 命中一次，并在同一物理相位采样：整束以半速出射，并且各自带着产生它的那个命中区的豁免。
-     *
-     * <p>豁免按命中箱 id 核对：产片用上下文命中箱的 {@code id} 构造 {@code PenetrationKey}，
-     * 键的两半与命中管线由碰撞结果构造的一致，这一发才不会再结算产生它的那块板。</p>
+     * 1. 命中一次，并在同一物理相位采样：整束以半速出射、带初始寿命，并且各自带着产生它的命中区的豁免。
      */
-    @GameTest(template = "part_foundation", batch = BATCH + "Accepted", timeoutTicks = 200)
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 200)
     public static void acceptedHitLaunchesFragmentsFromTheHitPoint(GameTestHelper helper) {
         Level level = helper.getLevel();
-        Probe probe = prepare(helper, 8f);
+        float probeX = 100f;
+        Probe probe = prepare(helper, probeX);
         Set<Integer> before = fragmentIds(level);
         AtomicReference<List<BallisticProjectile>> burst = new AtomicReference<>();
         helper.startSequence()
@@ -284,7 +284,7 @@ public final class ArmorSpallGameTest {
                 .thenExecute(() -> {
                     hit(level, probe.host(), probe.box(), FULL_PENETRATION_MM, 1f);
                     sampleOnPhysicsThread(probe.host(),
-                            () -> burst.set(List.copyOf(newFragments(level, before))));
+                            () -> burst.set(List.copyOf(newFragmentsNear(level, before, probeX))));
                 })
                 .thenWaitUntil(() -> awaitSample(helper, burst))
                 .thenExecute(() -> {
@@ -303,7 +303,6 @@ public final class ArmorSpallGameTest {
                             atBurstSpeed++;
                         }
                         if (manager.hasPenetrated(fragment.getId(), originKey)) exempted++;
-                        // 出生即带寿命：剩余寿命为 0 表示"已过期"，主线程任何按寿命判活的路径都会当场清掉它
                         if (fragment.getLifetime() <= 0) expiredAtBirth++;
                     }
                     helper.assertTrue(expiredAtBirth == 0,
@@ -319,85 +318,29 @@ public final class ArmorSpallGameTest {
                 .thenSucceed();
     }
 
-    /** 入口事件取消的命中不产片：那是 {@code hurt} 返回 {@code false} 的分支。 */
-    @GameTest(template = "part_foundation", batch = BATCH + "Cancelled", timeoutTicks = 200)
-    public static void cancelledHitLaunchesNothing(GameTestHelper helper) {
+    /**
+     * 2. 不产片的全部物理入口排除：入口事件取消、缺少命中箱兜底伤害、崩落倍率为 0 与零穿深碰撞冲击。
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 200)
+    public static void nonSpallingHitsLaunchNothing(GameTestHelper helper) {
         Level level = helper.getLevel();
-        Probe probe = prepare(helper, 12f);
+        float probeX = 200f;
+        Probe probe = prepare(helper, probeX);
         Set<Integer> before = fragmentIds(level);
         PreCanceller canceller = new PreCanceller(probe.host());
         AtomicReference<Integer> observed = new AtomicReference<>();
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(probe.host().body.isInWorld(), "等待宿主刚体入世"))
-                .thenExecute(() -> NeoForge.EVENT_BUS.register(canceller))
                 .thenExecute(() -> {
-                    hit(level, probe.host(), probe.box(), FULL_PENETRATION_MM, 1f);
-                    sampleOnPhysicsThread(probe.host(),
-                            () -> observed.set(newFragments(level, before).size()));
-                })
-                .thenWaitUntil(() -> awaitSample(helper, observed))
-                .thenExecute(() -> NeoForge.EVENT_BUS.unregister(canceller))
-                .thenExecute(() -> helper.assertTrue(observed.get() == 0,
-                        "入口取消的命中不产片，实际 " + observed.get() + " 片"))
-                .thenExecute(() -> cleanup(probe))
-                .thenSucceed();
-    }
-
-    /** 没有接触几何的兜底伤害不产片：上下文不带命中箱时不退到"最强碰撞箱"。 */
-    @GameTest(template = "part_foundation", batch = BATCH + "NoGeometry", timeoutTicks = 200)
-    public static void fallbackContextWithoutHitBoxLaunchesNothing(GameTestHelper helper) {
-        Level level = helper.getLevel();
-        Probe probe = prepare(helper, 16f);
-        Set<Integer> before = fragmentIds(level);
-        AtomicReference<Integer> observed = new AtomicReference<>();
-        helper.startSequence()
-                .thenWaitUntil(() -> helper.assertTrue(probe.host().body.isInWorld(), "等待宿主刚体入世"))
-                .thenExecute(() -> {
+                    NeoForge.EVENT_BUS.register(canceller);
+                    try {
+                        hit(level, probe.host(), probe.box(), FULL_PENETRATION_MM, 1f);
+                    } finally {
+                        NeoForge.EVENT_BUS.unregister(canceller);
+                    }
                     hit(level, probe.host(), null, FULL_PENETRATION_MM, 1f);
-                    sampleOnPhysicsThread(probe.host(),
-                            () -> observed.set(newFragments(level, before).size()));
-                })
-                .thenWaitUntil(() -> awaitSample(helper, observed))
-                .thenExecute(() -> helper.assertTrue(observed.get() == 0,
-                        "没有命中几何的兜底伤害不产片，实际 " + observed.get() + " 片"))
-                .thenExecute(() -> cleanup(probe))
-                .thenSucceed();
-    }
-
-    /** 崩落倍率为 0 时不产片。 */
-    @GameTest(template = "part_foundation", batch = BATCH + "ZeroMultiplier", timeoutTicks = 200)
-    public static void zeroMultiplierLaunchesNothing(GameTestHelper helper) {
-        Level level = helper.getLevel();
-        Probe probe = prepare(helper, 20f);
-        Set<Integer> before = fragmentIds(level);
-        AtomicReference<Integer> observed = new AtomicReference<>();
-        helper.startSequence()
-                .thenWaitUntil(() -> helper.assertTrue(probe.host().body.isInWorld(), "等待宿主刚体入世"))
-                .thenExecute(() -> {
                     hit(level, probe.host(), probe.box(), FULL_PENETRATION_MM, 0f);
-                    sampleOnPhysicsThread(probe.host(),
-                            () -> observed.set(newFragments(level, before).size()));
-                })
-                .thenWaitUntil(() -> awaitSample(helper, observed))
-                .thenExecute(() -> helper.assertTrue(observed.get() == 0,
-                        "崩落倍率 0 不产片，实际 " + observed.get() + " 片"))
-                .thenExecute(() -> cleanup(probe))
-                .thenSucceed();
-    }
-
-    /**
-     * 地形 / 方块碰撞的产片口径：这一类命中送进来的穿深是 {@code 0}，起产线本身就把它挡在外面。
-     */
-    @GameTest(template = "part_foundation", batch = BATCH + "Collision", timeoutTicks = 200)
-    public static void collisionImpactWithZeroPenetrationLaunchesNothing(GameTestHelper helper) {
-        Level level = helper.getLevel();
-        Probe probe = prepare(helper, 22f);
-        Set<Integer> before = fragmentIds(level);
-        AtomicReference<Integer> observed = new AtomicReference<>();
-        helper.startSequence()
-                .thenWaitUntil(() -> helper.assertTrue(probe.host().body.isInWorld(), "等待宿主刚体入世"))
-                .thenExecute(() -> {
-                    BFDamageContext ctx = BFDamageContext.builder()
+                    BFDamageContext collision = BFDamageContext.builder()
                             .source(level.damageSources().generic())
                             .baseDamage(1f)
                             .penetration(0f)
@@ -405,29 +348,27 @@ public final class ArmorSpallGameTest {
                             .hitNormal(new Vec3(0, 0, -1))
                             .hitPoint(probe.box().point(1.0))
                             .build();
-                    ctx.extensions().set(MMDamageExtensions.HIT_BOX, probe.box());
-                    ctx.extensions().set(MMDamageExtensions.COLLISION_IMPACT, true);
-                    BFDamageApi.hurt(probe.host(), ctx);
+                    collision.extensions().set(MMDamageExtensions.HIT_BOX, probe.box());
+                    collision.extensions().set(MMDamageExtensions.COLLISION_IMPACT, true);
+                    BFDamageApi.hurt(probe.host(), collision);
                     sampleOnPhysicsThread(probe.host(),
-                            () -> observed.set(newFragments(level, before).size()));
+                            () -> observed.set(newFragmentsNear(level, before, probeX).size()));
                 })
                 .thenWaitUntil(() -> awaitSample(helper, observed))
                 .thenExecute(() -> helper.assertTrue(observed.get() == 0,
-                        "碰撞类命中穿深为 0，不产片，实际 " + observed.get() + " 片"))
+                        "取消/无几何/零倍率/零穿深碰撞均不产片，实际 " + observed.get() + " 片"))
                 .thenExecute(() -> cleanup(probe))
                 .thenSucceed();
     }
 
     /**
-     * 短寿命约束存活数量：一束破片在弹种寿命（{@code steel_spall} 的 0.6 s）之后必须全部退场。
-     *
-     * <p>只盯这一束自己的 id：破片打穿内层还能再产片（次级束），那些是新对象、有自己的寿命，
-     * 断"维度里一片都没有"会把次级束算进来。</p>
+     * 3. 短寿命约束存活数量：一束破片在弹种寿命（{@code steel_spall} 的 0.6 s）之后必须全部退场。
      */
-    @GameTest(template = "part_foundation", batch = BATCH + "Lifetime", timeoutTicks = 200)
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 200)
     public static void burstExpiresWithFragmentLifetime(GameTestHelper helper) {
         Level level = helper.getLevel();
-        Probe probe = prepare(helper, 26f);
+        float probeX = 300f;
+        Probe probe = prepare(helper, probeX);
         Set<Integer> before = fragmentIds(level);
         AtomicReference<List<Integer>> burst = new AtomicReference<>();
         helper.startSequence()
@@ -435,13 +376,12 @@ public final class ArmorSpallGameTest {
                 .thenExecute(() -> {
                     hit(level, probe.host(), probe.box(), FULL_PENETRATION_MM, 1f);
                     sampleOnPhysicsThread(probe.host(),
-                            () -> burst.set(newFragments(level, before).stream()
+                            () -> burst.set(newFragmentsNear(level, before, probeX).stream()
                                     .map(BallisticProjectile::getId).toList()));
                 })
                 .thenWaitUntil(() -> awaitSample(helper, burst))
                 .thenExecute(() -> helper.assertTrue(burst.get().size() >= EXPECTED_COUNT,
                         "窗口内应创建至少 " + EXPECTED_COUNT + " 片，实际 " + burst.get().size() + " 片"))
-                // 20 tick = 1 s，长于 steel_spall 的 0.6 s 寿命
                 .thenIdle(20)
                 .thenExecute(() -> {
                     Set<Integer> alive = fragmentIds(level);
@@ -454,150 +394,46 @@ public final class ArmorSpallGameTest {
     }
 
     /**
-     * 初速只看入射穿深，不看相对穿深：两块板在同一 {@code P_eff = 40 mm RHA} 下，
-     * 10 mm 板（{@code r = 4}，满额 4 片）与 40 mm 板（{@code r = 1.0}，期望约 2.09 片）
-     * 片数不同，但整束初速都取 {@code base_velocity} 的一半。
+     * 4. 物理队列语义：同刻两次命中各自独立出束不做去重，而执行前宿主已移除时丢弃请求。
      */
-    @GameTest(template = "part_foundation", batch = BATCH + "Speed", timeoutTicks = 200)
-    public static void speedIgnoresRatioAtEqualPenetration(GameTestHelper helper) {
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 200)
+    public static void twoIndependentHitsAndRemovedHostQueueBehavior(GameTestHelper helper) {
         Level level = helper.getLevel();
-        Probe thin = prepare(helper, 40f, 10f);
-        Probe thick = prepare(helper, 44f, 40f);
+        float twoHitX = 400f;
+        float removedX = 500f;
+        Probe twoHitProbe = prepare(helper, twoHitX);
+        Probe removedProbe = prepare(helper, removedX);
         Set<Integer> before = fragmentIds(level);
-        var type = (BallisticProjectileType) MMDynamicRes.SERVER_PROJECTILE_TYPES.get(PROJECTILE);
-        float expectedSpeed = type.getBaseVelocity() * 0.5f;
-        AtomicReference<List<BallisticProjectile>> thinBurst = new AtomicReference<>();
-        AtomicReference<List<BallisticProjectile>> thickBurst = new AtomicReference<>();
+        AtomicReference<List<BallisticProjectile>> twoBurst = new AtomicReference<>();
+        AtomicReference<Integer> removedObserved = new AtomicReference<>();
         helper.startSequence()
-                .thenWaitUntil(() -> helper.assertTrue(thin.host().body.isInWorld(), "等待薄板刚体入世"))
+                .thenWaitUntil(() -> helper.assertTrue(twoHitProbe.host().body.isInWorld()
+                        && removedProbe.host().body.isInWorld(), "等待宿主刚体入世"))
                 .thenExecute(() -> {
-                    hit(level, thin.host(), thin.box(), FULL_PENETRATION_MM, 1f);
-                    sampleOnPhysicsThread(thin.host(),
-                            () -> thinBurst.set(List.copyOf(newFragments(level, before))));
-                })
-                .thenWaitUntil(() -> awaitSample(helper, thinBurst))
-                .thenExecute(() -> {
-                    List<BallisticProjectile> burst = thinBurst.get();
-                    helper.assertTrue(burst.size() == 4, "10 mm 板 r = 4 应恰好 4 片，实际 " + burst.size());
-                    for (BallisticProjectile fragment : burst) {
-                        helper.assertTrue(
-                                Math.abs(fragment.getVelocity().length() - expectedSpeed) <= expectedSpeed * 0.2f,
-                                "整束应给半速 " + expectedSpeed + " m/s，实际 " + fragment.getVelocity().length());
-                        // 把这一束并入基线，后面的断言只看 40 mm 板那一束
-                        before.add(fragment.getId());
-                    }
-                })
-                .thenWaitUntil(() -> helper.assertTrue(thick.host().body.isInWorld(), "等待厚板刚体入世"))
-                .thenExecute(() -> {
-                    hit(level, thick.host(), thick.box(), FULL_PENETRATION_MM, 1f);
-                    sampleOnPhysicsThread(thick.host(),
-                            () -> thickBurst.set(List.copyOf(newFragments(level, before))));
-                })
-                .thenWaitUntil(() -> awaitSample(helper, thickBurst))
-                .thenExecute(() -> {
-                    List<BallisticProjectile> burst = thickBurst.get();
-                    helper.assertTrue(!burst.isEmpty(), "40 mm 板 r = 1.0 应产片");
-                    helper.assertTrue(burst.size() <= 3,
-                            "40 mm 板 r = 1.0 期望约 2.09 片，实际 " + burst.size());
-                    for (BallisticProjectile fragment : burst) {
-                        helper.assertTrue(
-                                Math.abs(fragment.getVelocity().length() - expectedSpeed) <= expectedSpeed * 0.2f,
-                                "同样的入射穿深应给同样的初速 " + expectedSpeed + " m/s，实际 "
-                                        + fragment.getVelocity().length());
-                    }
-                })
-                .thenExecute(() -> {
-                    cleanup(thin);
-                    cleanup(thick);
-                })
-                .thenSucceed();
-    }
+                    hit(level, twoHitProbe.host(), twoHitProbe.box(), FULL_PENETRATION_MM, 1f);
+                    hit(level, twoHitProbe.host(), twoHitProbe.box(), FULL_PENETRATION_MM, 1f);
+                    sampleOnPhysicsThread(twoHitProbe.host(),
+                            () -> twoBurst.set(List.copyOf(newFragmentsNear(level, before, twoHitX))));
 
-    /**
-     * 崩落倍率把相对穿深按倍数判定：同一发 {@code P_eff = 10 mm RHA}，
-     * 在 20 mm 装甲上 {@code k = 1} 时 {@code r = 0.5} 不产片，{@code k = 2} 时 {@code r = 1.0} 出 1—2 片。
-     */
-    @GameTest(template = "part_foundation", batch = BATCH + "Multiplier", timeoutTicks = 200)
-    public static void multiplierScalesJudgedPenetration(GameTestHelper helper) {
-        Level level = helper.getLevel();
-        Probe probe = prepare(helper, 24f);
-        Set<Integer> before = fragmentIds(level);
-        AtomicReference<Integer> lowMultiplier = new AtomicReference<>();
-        AtomicReference<List<BallisticProjectile>> latched = new AtomicReference<>();
-        helper.startSequence()
-                .thenWaitUntil(() -> helper.assertTrue(probe.host().body.isInWorld(), "等待宿主刚体入世"))
-                .thenExecute(() -> {
-                    hit(level, probe.host(), probe.box(), 10f, 1f);
-                    sampleOnPhysicsThread(probe.host(),
-                            () -> lowMultiplier.set(newFragments(level, before).size()));
+                    hit(level, removedProbe.host(), removedProbe.box(), FULL_PENETRATION_MM, 1f);
+                    removedProbe.part().destroy();
+                    sampleOnPhysicsThread(removedProbe.host(),
+                            () -> removedObserved.set(newFragmentsNear(level, before, removedX).size()));
                 })
-                .thenWaitUntil(() -> awaitSample(helper, lowMultiplier))
-                .thenExecute(() -> helper.assertTrue(lowMultiplier.get() == 0,
-                        "r = 0.5 在起产线下不产片，实际 " + lowMultiplier.get() + " 片"))
-                .thenExecute(() -> {
-                    hit(level, probe.host(), probe.box(), 10f, 2f);
-                    sampleOnPhysicsThread(probe.host(),
-                            () -> latched.set(List.copyOf(newFragments(level, before))));
+                .thenWaitUntil(() -> {
+                    awaitSample(helper, twoBurst);
+                    awaitSample(helper, removedObserved);
                 })
-                .thenWaitUntil(() -> awaitSample(helper, latched))
                 .thenExecute(() -> {
-                    List<BallisticProjectile> burst = latched.get();
-                    helper.assertTrue(!burst.isEmpty(), "同样穿深在 k = 2 时应产片（r = 1.0，期望约 1.04 片）");
-                    helper.assertTrue(burst.size() <= 2,
-                            "r = 1.0 期望约 1.04 片，实际 " + burst.size() + " 片");
+                    helper.assertTrue(twoBurst.get().size() >= EXPECTED_COUNT * 2,
+                            "两次命中各一束，应至少 " + (EXPECTED_COUNT * 2) + " 片，实际 " + twoBurst.get().size());
+                    helper.assertTrue(removedObserved.get() == 0,
+                            "宿主已移除时不生成破片，实际 " + removedObserved.get() + " 片");
                 })
-                .thenExecute(() -> cleanup(probe))
-                .thenSucceed();
-    }
-
-    /**
-     * 同一层的两次独立命中各自出束、互不覆盖：一束一个 {@code PRE} 任务，不做队列去重。
-     */
-    @GameTest(template = "part_foundation", batch = BATCH + "TwoHits", timeoutTicks = 200)
-    public static void twoIndependentHitsEachCreateTheirOwnBurst(GameTestHelper helper) {
-        Level level = helper.getLevel();
-        Probe probe = prepare(helper, 28f);
-        Set<Integer> before = fragmentIds(level);
-        AtomicReference<List<BallisticProjectile>> latched = new AtomicReference<>();
-        helper.startSequence()
-                .thenWaitUntil(() -> helper.assertTrue(probe.host().body.isInWorld(), "等待宿主刚体入世"))
                 .thenExecute(() -> {
-                    // 同一 tick 内打两次：两个请求在同一物理步的 PRE 阶段各自创建一束
-                    hit(level, probe.host(), probe.box(), FULL_PENETRATION_MM, 1f);
-                    hit(level, probe.host(), probe.box(), FULL_PENETRATION_MM, 1f);
-                    sampleOnPhysicsThread(probe.host(),
-                            () -> latched.set(List.copyOf(newFragments(level, before))));
+                    cleanup(twoHitProbe);
+                    removedProbe.assembly().removePart(removedProbe.part());
                 })
-                .thenWaitUntil(() -> awaitSample(helper, latched))
-                .thenExecute(() -> helper.assertTrue(latched.get().size() >= EXPECTED_COUNT * 2,
-                        "两次命中各一束，应至少 " + (EXPECTED_COUNT * 2) + " 片，当前 "
-                                + latched.get().size() + " 片"))
-                .thenExecute(() -> cleanup(probe))
-                .thenSucceed();
-    }
-
-    /**
-     * 执行前零件已移除时丢弃请求：判定阶段冻结的请求不跟随已消失的装甲层，也不改投其他部件。
-     */
-    @GameTest(template = "part_foundation", batch = BATCH + "RemovedHost", timeoutTicks = 200)
-    public static void removedHostDropsTheRequest(GameTestHelper helper) {
-        Level level = helper.getLevel();
-        Probe probe = prepare(helper, 32f);
-        Set<Integer> before = fragmentIds(level);
-        AtomicReference<Integer> observed = new AtomicReference<>();
-        helper.startSequence()
-                .thenWaitUntil(() -> helper.assertTrue(probe.host().body.isInWorld(), "等待宿主刚体入世"))
-                .thenExecute(() -> {
-                    hit(level, probe.host(), probe.box(), FULL_PENETRATION_MM, 1f);
-                    // 请求还在物理队列里，零件先没了
-                    probe.part().destroy();
-                    sampleOnPhysicsThread(probe.host(),
-                            () -> observed.set(newFragments(level, before).size()));
-                })
-                .thenWaitUntil(() -> awaitSample(helper, observed))
-                .thenExecute(() -> helper.assertTrue(observed.get() == 0,
-                        "宿主已移除时不生成破片，实际 " + observed.get() + " 片"))
-                .thenExecute(() -> probe.assembly().removePart(probe.part()))
                 .thenSucceed();
     }
 

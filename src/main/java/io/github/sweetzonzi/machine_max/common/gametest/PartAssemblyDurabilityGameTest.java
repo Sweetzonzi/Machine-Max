@@ -85,89 +85,49 @@ public final class PartAssemblyDurabilityGameTest {
         }
     }
 
-    /**
-     * 未组装的部件以 5% 耐久出生。
-     *
-     * <p>蓝图与零件制造蓝图放置路径先构造完整部件、再把材料与进度清零；耐久必须跟着新上限落到地板，
-     * 否则同一份 blueprint 会放出两倍耐久的 skeleton。</p>
-     */
+    /** 组装进度与耐久上限契约：零进度落 5% 地板、受伤按材料档位压进度、装配增量补耐久、拆解对称钳回。 */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void unassembledPartStartsAtDurabilityFloor(GameTestHelper helper) {
-        Selection selected = select(helper);
-        RegularPart part = PartFactory.createRegular(selected.type(), selected.variant(), helper.getLevel());
-        try {
-            assertDurabilityRatio(helper, part, 1f, "新建完整部件应满耐久");
-            part.setMaterialProgress(0);
-            part.setAssemblingProgress(0f);
-            helper.assertTrue(part.getAssemblingProgress() == 0f && part.getMaterialProgress() == 0,
-                    "放置路径应把两项进度都清零");
-            helper.assertTrue(part.isAssembling(), "零进度部件处于组装形态");
-            assertDurabilityRatio(helper, part, DURABILITY_FLOOR, "清零进度后耐久应落到上限地板");
-            helper.succeed();
-        } finally {
-            part.discardUnattached();
-        }
-    }
-
-    /** 受伤只按材料档位压进度，一档之内的损伤留在耐久上。 */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void damageLowersProgressByMaterialTierOnly(GameTestHelper helper) {
+    public static void assemblyAndDisassemblyDurabilityBounds(GameTestHelper helper) {
         Selection selected = select(helper);
         int materials = selected.materials();
         RegularPart part = PartFactory.createRegular(selected.type(), selected.variant(), helper.getLevel());
         try {
+            // 1. 未组装的部件以 5% 耐久出生
+            assertDurabilityRatio(helper, part, 1f, "新建完整部件应满耐久");
+            part.setMaterialProgress(0);
+            part.setAssemblingProgress(0f);
+            helper.assertTrue(part.getAssemblingProgress() == 0f && part.getMaterialProgress() == 0 && part.isAssembling(),
+                    "零进度部件应清零两项进度并处于组装形态");
+            assertDurabilityRatio(helper, part, DURABILITY_FLOOR, "清零进度后耐久应落到上限地板");
+
+            // 2. 受伤只按材料档位压进度，档位内的损伤留在耐久上
             part.setMaterialProgress(materials);
             part.setAssemblingProgress(1f);
             damageTo(part, 0.5f);
             part.onDurabilityChanged();
             helper.assertTrue(part.getMaterialProgress() < materials,
                     "耐久跌破整档后材料进度应跟着掉，实际 " + part.getMaterialProgress() + "/" + materials);
-            helper.assertTrue(Math.abs(part.getAssemblingProgress() - (float) part.getMaterialProgress() / materials) <= EPSILON,
-                    "组装进度应等于材料档位比例，实际 " + part.getAssemblingProgress()
-                            + "，材料 " + part.getMaterialProgress() + "/" + materials);
-            helper.assertTrue(part.getAssemblingProgress() > 0.5f,
-                    "档位内的损伤不得把进度压到耐久同值，实际 " + part.getAssemblingProgress());
+            helper.assertTrue(Math.abs(part.getAssemblingProgress() - (float) part.getMaterialProgress() / materials) <= EPSILON
+                            && part.getAssemblingProgress() > 0.5f,
+                    "组装进度应按材料档位下调且不得压到耐久同值，实际 " + part.getAssemblingProgress());
             assertDurabilityRatio(helper, part, 0.5f, "受伤只扣耐久，进度下调不回头改耐久");
-            helper.succeed();
-        } finally {
-            part.discardUnattached();
-        }
-    }
 
-    /** 装配推进按增量补耐久，原有缺口原样保留。 */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void assemblyRaisesDurabilityByTheSameIncrement(GameTestHelper helper) {
-        Selection selected = select(helper);
-        int materials = selected.materials();
-        RegularPart part = PartFactory.createRegular(selected.type(), selected.variant(), helper.getLevel());
-        try {
+            // 3. 装配推进按增量补耐久，原有缺口原样保留
             part.setMaterialProgress(materials);
             part.setAssemblingProgress(0.5f);
             damageTo(part, 0.4f);
-            boolean assembled = part.assemble(new SimpleContainer(0), selected.recipe().getProcessingTime() * 0.1f);
-            helper.assertTrue(assembled, "材料齐备时应能推进组装");
+            helper.assertTrue(part.assemble(new SimpleContainer(0), selected.recipe().getProcessingTime() * 0.1f),
+                    "材料齐备时应能推进组装");
             helper.assertTrue(Math.abs(part.getAssemblingProgress() - 0.6f) <= EPSILON,
                     "本拍应推进到 0.6，实际 " + part.getAssemblingProgress());
             assertDurabilityRatio(helper, part, 0.5f, "进度涨 0.1 应同步补 0.1 耐久");
-            helper.succeed();
-        } finally {
-            part.discardUnattached();
-        }
-    }
 
-    /** 拆解下调进度后，超出新上限的耐久由进度写入一并钳回。 */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void disassemblyClampsDurabilityToTheNewLimit(GameTestHelper helper) {
-        Selection selected = select(helper);
-        int materials = selected.materials();
-        RegularPart part = PartFactory.createRegular(selected.type(), selected.variant(), helper.getLevel());
-        try {
+            // 4. 拆解下调进度后，超出新上限的耐久由进度写入一并钳回
             part.setMaterialProgress(materials);
             part.setAssemblingProgress(1f);
-            assertDurabilityRatio(helper, part, 1f, "满进度部件应满耐久");
-            boolean disassembled = part.disassemble(new SimpleContainer(materials + 1),
-                    selected.recipe().getProcessingTime() * 0.5f);
-            helper.assertTrue(disassembled, "满进度部件应能拆解");
+            damageTo(part, 1f);
+            helper.assertTrue(part.disassemble(new SimpleContainer(materials + 1),
+                    selected.recipe().getProcessingTime() * 0.5f), "满进度部件应能拆解");
             helper.assertTrue(Math.abs(part.getAssemblingProgress() - 0.5f) <= EPSILON,
                     "本拍应拆到 0.5，实际 " + part.getAssemblingProgress());
             assertDurabilityRatio(helper, part, 0.5f, "拆解下调上限应与装配抬升对称");

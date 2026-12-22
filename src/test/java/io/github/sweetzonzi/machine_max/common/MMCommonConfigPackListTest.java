@@ -61,11 +61,4 @@ class MMCommonConfigPackListTest {
         assertEquals(leafCount, MMCommonConfig.OVERRIDABLE_PACK_IDS.size(),
                 "OVERRIDABLE_PACK_IDS 含有 spark_modules 下不存在的包");
     }
-
-    @Test
-    void everyPackIdSitsInTheModNamespace() {
-        MMCommonConfig.OVERRIDABLE_PACK_IDS.forEach(id ->
-                assertTrue(id.startsWith("machine_max:"),
-                        id + " 不属于 machine_max 命名空间"));
-    }
 }

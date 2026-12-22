@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -386,5 +387,13 @@ class LightAnimationTest {
         state.stop(105L, animation);
         assertEquals(frozen, state.sample(101L, 0.0f, animation), 0f,
                 "重复关闭不重置冻结起点与亮度");
+    }
+
+    @Test
+    void rejectsInvertedBrightnessAndOverfullBurst() {
+        assertThrows(IllegalArgumentException.class, () ->
+                new LightAnimation(LightAnimation.Mode.PULSE, 1.0f, 0f, 0.8f, 0.2f, 0.5f, 1, 0f, 0f, 0f));
+        assertThrows(IllegalArgumentException.class, () ->
+                new LightAnimation(LightAnimation.Mode.BLINK, 1.2f, 0f, 0f, 1f, 0.5f, 2, 0.06f, 0f, 0f));
     }
 }

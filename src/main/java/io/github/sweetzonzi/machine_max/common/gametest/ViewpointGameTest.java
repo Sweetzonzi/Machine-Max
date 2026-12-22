@@ -15,8 +15,6 @@ import com.jme3.math.Vector3f;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
-import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
@@ -27,8 +25,10 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CameraSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SightSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CameraSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
@@ -52,90 +52,98 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/** 真实服务端验证设备、观察角与 WC 多执行器握手；原生读取和目标写入安排在物理线程。 */
+/** 真实服务端验证可转镜头约束、观察角与 WC 多执行器握手；原生读取和目标写入安排在物理线程。 */
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ViewpointGameTest {
-    @GameTest(template = "part_foundation", batch = "mmViewpoints", timeoutTicks = 100)
-    public static void everyActiveMainWeaponIsSelectedOnce(GameTestHelper helper) {
-        var type = PartDefinitions.regular(false).get(ResourceLocation.parse("k17:k17_turret"));
-        RegularPart part = PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
-        try {
-            var main = part.subParts.get("sub_part.machine_max.main");
-            var original = (WeaponControllerSubsystem) main.findOwnSubsystem("subsystem.machine_max.main_controller");
-            var secondary = (WeaponControllerSubsystem) main.findOwnSubsystem("subsystem.machine_max.coax_controller");
-            var extra = new WeaponControllerSubsystem(main, "probe_extra_main", original.attr);
-            var other = new WeaponControllerSubsystem(main, "probe_other_group", original.attr);
-            var disabled = new WeaponControllerSubsystem(main, "probe_disabled_main", original.attr);
-            disabled.setActive(false);
-            var seatAttr = SeatSubsystemAttr.CODEC.codec().parse(com.mojang.serialization.JsonOps.INSTANCE,
-                    com.google.gson.JsonParser.parseString("{\"definition\":\"machine_max:default_3rd_seat\","
-                            + "\"locator\":\"probe\"}")).getOrThrow();
-            var seat = new SeatSubsystem(main, "probe_selection_seat", seatAttr);
-            var base = new ControlGroup("base", null, Map.of(), Map.of(), Map.of(),
-                    Map.of(original.attr.staticAttribute.getControlInputs().getFirst(), List.of("global")), Map.of(), List.of());
-            var first = new ControlGroup("first", null, List.of());
-            var second = new ControlGroup("second", null, List.of());
-            var groups = new ControlGroupSet(base, List.of(first, second), List.of(), 0);
-            seat.setControlGroupSet(groups);
-            seat.getWeaponControllersByGroup().put("base", List.of(secondary, original, disabled));
-            seat.getWeaponControllersByGroup().put("first", List.of(original, extra));
-            seat.getWeaponControllersByGroup().put("second", List.of(other));
-            helper.assertTrue(seat.getActiveMainWeaponControllers().equals(List.of(original, extra)),
-                    "必须收集 base 与当前子组的全部主 WC，去掉重复、副武器、停用和未选组");
-            helper.assertTrue(seat.getActiveMainWeaponController() == original,
-                    "炮镜机构选择必须使用发现顺序中的第一台主 WC");
-            groups.activate(1);
-            helper.assertTrue(seat.getActiveMainWeaponControllers().equals(List.of(original, other)),
-                    "切组后主 WC 集合必须即时跟随");
-            groups.activate(-1);
-            helper.assertTrue(seat.getActiveMainWeaponControllers().equals(List.of(original)),
-                    "无子组时只显示 base 主武器");
-            seat.setControlGroupSet(ControlGroupSet.EMPTY);
-            helper.assertTrue(seat.getActiveMainWeaponControllers().isEmpty()
-                            && seat.getActiveMainWeaponController() == null,
-                    "没有主武器输出时集合必须为空");
-        } finally {
-            part.discardUnattached();
-        }
-        helper.succeed();
-    }
+    private static final ResourceLocation CAMERA_PROBE_DEF = ResourceLocation.parse("machine_max:test_camera_view");
+    private static final Vec3 CAMERA_TARGET = new Vec3(0, 0, -1000);
 
+    /** 合并自 CameraViewGameTest：验证双稳/单稳/无稳约束、转速预算、行程限位与目标圈前导。 */
     @GameTest(template = "part_foundation", batch = "mmViewpoints", timeoutTicks = 100)
-    public static void deviceTypesAndOpticalSources(GameTestHelper helper) {
-        for (String name : List.of("2s38:2s38_turret", "k17:k17_turret", "sdkfz234:sdkfz234_turret")) {
-            var type = PartDefinitions.regular(false).get(ResourceLocation.parse(name));
-            helper.assertTrue(type != null, "部件定义必须加载：" + name);
-            String variant = name.equals("2s38:2s38_turret") ? "2s38"
-                    : name.equals("sdkfz234:sdkfz234_turret") ? "sdkfz234_2"
-                    : type.variants.keySet().iterator().next();
-            RegularPart part = PartFactory.createRegular(type, variant, helper.getLevel());
-            try {
-                int fixed = 0;
-                int rotatable = 0;
-                for (var subsystem : part.getAllSubsystems()) {
-                    if (!(subsystem instanceof AbstractViewpointSubsystem view)) {
-                        continue;
-                    }
-                    helper.assertTrue(view.samplePose(1).forward().lengthSqr() > .99, "公共视点必须产出有限单位光轴");
-                    if (view instanceof SightSubsystem sight) {
-                        fixed++;
-                        helper.assertTrue(sight.getSubPart().hasLocator(sight.sightAttr.locator),
-                                "炮镜 locator 必须属于其宿主 SubPart");
-                        helper.assertTrue(sight.getSubPart().attr.startBone.equalsIgnoreCase("AllGunShield"),
-                                "固定炮镜必须直接安装到随炮管俯仰的子部件：" + name);
-                    } else if (view instanceof CameraSubsystem camera) {
-                        rotatable++;
-                        verifyCameraState(helper, camera);
-                    }
+    public static void cameraStabilizationLimitsAndReticle(GameTestHelper helper) {
+        // 1. 双稳读取挂点后保持世界方向且采样只读（步进 4° 在 90°/s * 0.05s = 4.5°/tick 转速预算内）
+        var cam = probeCamera(true, true);
+        cam.enterView(CAMERA_TARGET);
+        for (double yaw : new double[]{4, 8, 12, 8, 4, 0, -4, -8, -12, -8, -4, 0}) {
+            cam.updateView(.05f);
+            cam.publishMount(ViewMath.lookRotation(deg(0, yaw)));
+            Vec2 committed = cam.getViewAngles();
+            for (float partial : new float[]{1, .25f, .75f, .5f, 1}) {
+                assertNear(helper, 0, cam.samplePose(partial).forward().distanceTo(CAMERA_TARGET.normalize()), 2e-6);
+            }
+            helper.assertTrue(committed.equals(cam.getViewAngles()), "采样不能推进观察角");
+        }
+        // 2. 补偿超速预算时仅漂移超出部分并逐刻追回
+        cam = probeCamera(true, true);
+        cam.enterView(CAMERA_TARGET);
+        cam.updateView(.05f);
+        cam.publishMount(ViewMath.lookRotation(deg(0, 10)));
+        assertYaw(helper, 5.5, cam.samplePose(1));
+        assertYaw(helper, 2.75, cam.samplePose(.5f));
+        for (double expected : new double[]{1, 0, 0}) {
+            cam.updateView(.05f);
+            cam.publishMount(ViewMath.lookRotation(deg(0, 10)));
+            assertYaw(helper, expected, cam.samplePose(1));
+        }
+        // 3. 行程限位与反向输入无隐性积压
+        cam = probeCamera(true, true);
+        cam.enterView(CAMERA_TARGET);
+        for (int i = 0; i < 8; i++) {
+            cam.updateView(.05f);
+            cam.publishMount(ViewMath.lookRotation(deg(0, 20)));
+        }
+        assertYaw(helper, 5, cam.samplePose(1));
+        cam.turnView(deg(0, -100));
+        cam.turnView(deg(0, 2));
+        cam.updateView(.05f);
+        assertYaw(helper, 7, cam.samplePose(1));
+        // 4. 双稳输入与水平线与自由观察一致
+        cam = probeCamera(true, true);
+        cam.publishMount(new Quaternion().fromAngleNormalAxis((float) Math.toRadians(30), Vector3f.UNIT_Z));
+        cam.enterView(CAMERA_TARGET);
+        Vec2 input = deg(1, 2);
+        cam.turnView(input);
+        AimPose freeExpected = ViewMath.free(ViewMath.advanceFree(CAMERA_TARGET, Vec3.ZERO, input), Vec3.ZERO).pose();
+        AimPose freeActual = cam.samplePose(1);
+        assertNear(helper, 0, freeExpected.forward().distanceTo(freeActual.forward()), 2e-6);
+        assertNear(helper, 0, MyQuaternion.rotate(freeExpected.rotation(), Vector3f.UNIT_Y, null)
+                .distance(MyQuaternion.rotate(freeActual.rotation(), Vector3f.UNIT_Y, null)), 2e-6);
+        // 5. 无稳轴与单轴稳像相对挂点
+        cam = probeCamera(false, false);
+        cam.enterView(CAMERA_TARGET);
+        cam.turnView(deg(2, 3));
+        cam.updateView(.05f);
+        Quaternion mount = ViewMath.lookRotation(deg(4, 8));
+        cam.publishMount(mount);
+        assertNear(helper, 0, ViewMath.follow(mount, deg(2, 3), Vec3.ZERO).pose().forward()
+                .distanceTo(cam.samplePose(1).forward()), 2e-6);
+        for (boolean yawStable : new boolean[]{true, false}) {
+            cam = probeCamera(yawStable, !yawStable);
+            cam.enterView(CAMERA_TARGET);
+            cam.updateView(.05f);
+            cam.publishMount(ViewMath.lookRotation(yawStable ? deg(0, 4) : deg(4, 0)));
+            assertNear(helper, 0, cam.samplePose(1).forward().distanceTo(CAMERA_TARGET.normalize()), 2e-6);
+        }
+        // 6. 四种稳定组合下的目标圈前导与只读帧内采样
+        for (boolean yawStable : new boolean[]{true, false}) {
+            for (boolean pitchStable : new boolean[]{true, false}) {
+                cam = probeCamera(yawStable, pitchStable);
+                cam.enterView(CAMERA_TARGET);
+                cam.turnView(deg(0, 12));
+                assertYaw(helper, 4.5, cam.samplePose(1));
+                Vec3 target = cam.sampleViewTarget(1);
+                helper.assertTrue(target != null, "有效观察必须提供目标圈位置");
+                assertNear(helper, 12, Math.toDegrees(ViewMath.directionAngles(target.normalize()).y), 2e-4);
+                cam.publishMount(ViewMath.lookRotation(deg(0, 4)));
+                Vec2 committed = cam.getViewAngles();
+                for (float partial : new float[]{.25f, .75f, .5f, 1}) {
+                    Vec3 point = cam.sampleViewTarget(partial);
+                    helper.assertTrue(point != null, "帧内目标采样必须有效");
+                    assertNear(helper, yawStable ? 12 : 12 + 4 * partial,
+                            Math.toDegrees(ViewMath.directionAngles(point.normalize()).y), 2e-4);
                 }
-                // 只有 SdKfz234 的炮手镜是随炮管俯仰的固定炮镜；2S38 与 K17 的两台观瞄都是可转镜头
-                int expectedFixed = name.equals("sdkfz234:sdkfz234_turret") ? 1 : 0;
-                int expectedRotatable = name.equals("sdkfz234:sdkfz234_turret") ? 0 : 2;
-                helper.assertTrue(fixed == expectedFixed, "样例的固定炮镜数量必须与安装配置一致：" + name);
-                helper.assertTrue(rotatable == expectedRotatable, "样例的可转镜头数量必须与安装配置一致：" + name);
-            } finally {
-                part.discardUnattached();
+                helper.assertTrue(committed.equals(cam.getViewAngles()), "目标圈采样不能推进实际观察角");
             }
         }
         helper.succeed();
@@ -717,31 +725,49 @@ public final class ViewpointGameTest {
         }
     }
 
-    private static void verifyCameraState(GameTestHelper helper, CameraSubsystem camera) {
-        var other = new CameraSubsystem(camera.getOwner(), "probe_camera", camera.attr);
-        AimPose mount = camera.samplePose(1);
-        Vec3 inherited = mount.position().add(mount.forward().scale(1000));
-        camera.enterView(inherited);
-        other.enterView(inherited);
-        camera.turnView(new Vec2(0, (float) Math.toRadians(10)));
-        camera.updateView(.05f);
-        float expectedStep = (float) Math.toRadians(Math.min(10, camera.attr.staticAttribute.yawSpeed * .05f));
-        helper.assertTrue(Math.abs(camera.getViewAngles().y - expectedStep) < 1e-4,
-                "摄像头必须按配置转速追赶目标");
-        Vec2 actual = camera.getViewAngles();
-        for (int i = 0; i < 100; i++) {
-            camera.samplePose(.5f);
+    private static MovingCamera probeCamera(boolean yawStable, boolean pitchStable) {
+        var attr = CameraSubsystemStaticAttr.CODEC.codec().parse(JsonOps.INSTANCE, JsonParser.parseString(
+                "{\"horizontal_stabilized\":" + yawStable + ",\"vertical_stabilized\":" + pitchStable
+                        + ",\"yaw_limit\":30,\"min_pitch\":-15,\"max_pitch\":15,\"yaw_speed\":90,\"pitch_speed\":90}"
+        )).getOrThrow();
+        MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.put(CAMERA_PROBE_DEF, attr);
+        try {
+            return new MovingCamera(new CameraSubsystemAttr(CAMERA_PROBE_DEF, ""));
+        } finally {
+            MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.remove(CAMERA_PROBE_DEF, attr);
         }
-        helper.assertTrue(actual.equals(camera.getViewAngles()), "渲染插值不能推进转轴");
-        helper.assertTrue(Math.abs(other.getViewAngles().y) < 1e-5, "不同摄像头实例的观察角必须独立");
-        for (int i = 0; i < 20; i++) {
-            camera.updateView(.05f);
+    }
+
+    private static Vec2 deg(double pitch, double yaw) {
+        return new Vec2((float) Math.toRadians(pitch), (float) Math.toRadians(yaw));
+    }
+
+    private static void assertNear(GameTestHelper helper, double expected, double actual, double tolerance) {
+        helper.assertTrue(Double.isFinite(actual) && Math.abs(expected - actual) <= tolerance,
+                "预期 " + expected + "，实际 " + actual + "，容差 " + tolerance);
+    }
+
+    private static void assertYaw(GameTestHelper helper, double degrees, AimPose pose) {
+        assertNear(helper, degrees, Math.toDegrees(ViewMath.directionAngles(pose.forward()).y), 2e-4);
+    }
+
+    private static final class MovingCamera extends CameraSubsystem {
+        private Quaternion previousMount = new Quaternion();
+        private Quaternion mount = new Quaternion();
+
+        private MovingCamera(CameraSubsystemAttr attr) {
+            super(null, "test_camera", attr);
         }
-        helper.assertTrue(Math.abs(camera.getViewAngles().y - Math.toRadians(10)) < 1e-4,
-                "零后续输入时摄像头必须继续追到目标");
-        // 切入时继承前一视点的有限世界点，不能用设备缓存角覆盖它。
-        Vec3 next = ViewMath.follow(mount.rotation(), new Vec2(0, (float) Math.toRadians(-10)), mount.position()).focusPoint();
-        camera.enterView(next);
-        helper.assertTrue(Math.abs(camera.getViewAngles().y - Math.toRadians(-10)) < 1e-4, "切入必须继承目标");
+
+        private void publishMount(Quaternion next) {
+            previousMount = mount;
+            mount = next;
+        }
+
+        @Override
+        public Transform getLerpedLocatorWorldTransform(float partialTick) {
+            return SparkMathKt.lerp(new Transform(Vector3f.ZERO, previousMount),
+                    new Transform(Vector3f.ZERO, mount), partialTick);
+        }
     }
 }

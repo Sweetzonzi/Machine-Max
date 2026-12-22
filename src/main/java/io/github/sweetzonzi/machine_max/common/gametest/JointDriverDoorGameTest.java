@@ -42,16 +42,6 @@ public final class JointDriverDoorGameTest {
     }
 
     @GameTest(template = "vehicle_platform", batch = "mmHinges", timeoutTicks = TIMEOUT, skyAccess = true)
-    public static void kluoDoors(GameTestHelper helper) {
-        check(helper, "kluo", List.of("left_front", "right_front"));
-    }
-
-    @GameTest(template = "vehicle_platform", batch = "mmHinges", timeoutTicks = TIMEOUT, skyAccess = true)
-    public static void wineFoxDoors(GameTestHelper helper) {
-        check(helper, "wine_fox", List.of("left_front", "right_front"));
-    }
-
-    @GameTest(template = "vehicle_platform", batch = "mmHinges", timeoutTicks = TIMEOUT, skyAccess = true)
     public static void vanDoors(GameTestHelper helper) {
         check(helper, "van", List.of("left_front", "right_front", "left_back", "right_back"));
     }

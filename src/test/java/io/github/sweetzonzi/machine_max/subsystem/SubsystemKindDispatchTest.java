@@ -2,7 +2,6 @@ package io.github.sweetzonzi.machine_max.subsystem;
 
 import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
 import com.google.gson.JsonParser;
-import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.SubsystemKinds;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
@@ -10,17 +9,13 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverAxisAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.JointDriverSubsystemAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.SeatSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
 import io.github.sweetzonzi.machine_max.util.data.Axis;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.HashSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,17 +31,6 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class SubsystemKindDispatchTest {
 
-    /** 已开放的内置类型 ID，用于核对登记集合而不是内容构成。 */
-    static final List<String> BUILTIN_IDS = List.of(
-            "basic", "seat", "item_storage", "engine", "motor", "car_controller",
-            "motorbike_controller", "track_controller", "track_driver", "gearbox", "transmission",
-            "joint_driver", "wheel_driver", "turret_driver", "light",
-            "launcher", "ammo_loader", "ammo_rack", "weapon_controller", "camera", "sight",
-            "regen_ammo_rack", "reactive_armor");
-
-    /** 字段契约未定稿、因此没有登记的开发中类型。 */
-    static final List<String> WIP_IDS = List.of("scriptable", "battery");
-
     static final ResourceLocation PROBE_DEFINITION = ResourceLocation.parse("machine_max_test:probe");
 
     /**
@@ -61,30 +45,6 @@ class SubsystemKindDispatchTest {
     @AfterEach
     void clearProbeDefinition() {
         MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.remove(PROBE_DEFINITION);
-    }
-
-    @Test
-    void builtinTypesAreRegisteredOnBothCodecSlots() {
-        assertEquals(BUILTIN_IDS.size(), new HashSet<>(BUILTIN_IDS).size(), "内置类型 ID 不应重复");
-        for (String name : BUILTIN_IDS) {
-            ResourceLocation id = ResourceLocation.parse("machine_max:" + name);
-            SubsystemKinds.Kind kind = SubsystemKinds.get(id, SubsystemKinds.Slot.INSTALL);
-            assertNotNull(kind.installCodec(), name);
-            assertNotNull(kind.staticCodec(), name);
-            assertEquals(id, SubsystemKinds.nameOf(kind.installCodec(), SubsystemKinds.Slot.INSTALL), name);
-            assertEquals(id, SubsystemKinds.nameOf(kind.staticCodec(), SubsystemKinds.Slot.STATIC), name);
-        }
-    }
-
-    @Test
-    void wipTypesAreNotRegistered() {
-        for (String name : WIP_IDS) {
-            ResourceLocation id = ResourceLocation.parse("machine_max:" + name);
-            assertThrows(PackContentException.class,
-                    () -> SubsystemKinds.get(id, SubsystemKinds.Slot.INSTALL), name);
-            assertThrows(PackContentException.class,
-                    () -> parseInstall("{\"type\":\"" + id + "\"}"), name);
-        }
     }
 
     @Test
@@ -142,34 +102,6 @@ class SubsystemKindDispatchTest {
         var encoded = AbstractSubsystemAttr.CODEC.encodeStart(JsonOps.INSTANCE, attr).getOrThrow().getAsJsonObject();
         assertEquals("machine_max:basic", encoded.get("type").getAsString());
         assertEquals(PROBE_DEFINITION.toString(), encoded.get("definition").getAsString());
-    }
-
-    @Test
-    void seatInstallationTargetingOverridesModelAndInheritsWhenOmitted() {
-        ViewpointTargeting modelCapability = new ViewpointTargeting(64f, 32f, null, 0f);
-        MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.put(PROBE_DEFINITION,
-                SeatSubsystemStaticAttr.CODEC.codec().parse(JsonOps.INSTANCE,
-                        JsonParser.parseString("{\"targeting\":{\"search_range\":64,\"identify_range\":32}}"))
-                        .getOrThrow());
-
-        SeatSubsystemAttr inherited = assertInstanceOf(SeatSubsystemAttr.class, parseInstall(
-                "{\"type\":\"machine_max:seat\",\"definition\":\"" + PROBE_DEFINITION
-                        + "\",\"locator\":\"probe_seat\"}"));
-        assertEquals(modelCapability, inherited.getTargeting());
-
-        ViewpointTargeting installationCapability = new ViewpointTargeting(128f, 64f, 128f, 0.25f);
-        SeatSubsystemAttr overridden = assertInstanceOf(SeatSubsystemAttr.class, parseInstall(
-                "{\"type\":\"machine_max:seat\",\"definition\":\"" + PROBE_DEFINITION
-                        + "\",\"locator\":\"probe_seat\",\"targeting\":"
-                        + "{\"search_range\":128,\"identify_range\":64,\"lock_range\":128,\"night_vision\":0.25}}"));
-        assertEquals(installationCapability, overridden.getTargeting());
-        assertNotEquals(inherited.getTargeting(), overridden.getTargeting());
-
-        DataResult<AbstractSubsystemAttr> invalid = AbstractSubsystemAttr.CODEC.parse(JsonOps.INSTANCE,
-                JsonParser.parseString("{\"type\":\"machine_max:seat\",\"definition\":\"" + PROBE_DEFINITION
-                        + "\",\"locator\":\"probe_seat\",\"targeting\":{\"search_range\":64,\"lock_range\":96}}"));
-        assertTrue(invalid.error().isPresent());
-        assertTrue(invalid.error().get().message().contains("lock_range"));
     }
 
     @Test

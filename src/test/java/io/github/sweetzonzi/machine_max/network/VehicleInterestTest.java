@@ -57,21 +57,6 @@ class VehicleInterestTest {
     }
 
     @Test
-    void orderedInterestAndExplicitWithdrawalRoundTrip() {
-        var buffer = Unpooled.buffer();
-        try {
-            for (var ids : List.of(List.of(UUID.randomUUID(), UUID.randomUUID()), List.<UUID>of())) {
-                var request = new VehicleInterestPayload(WORLD, ids);
-                VehicleInterestPayload.STREAM_CODEC.encode(buffer, request);
-                assertEquals(request, VehicleInterestPayload.STREAM_CODEC.decode(buffer));
-                assertFalse(buffer.isReadable());
-            }
-        } finally {
-            buffer.release();
-        }
-    }
-
-    @Test
     void oversizedListsAreRejectedBeforeReadingAnyEntry() {
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {

@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
+import com.jme3.math.Transform;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
@@ -7,8 +8,8 @@ import io.github.sweetzonzi.machine_max.common.mech.SyncedDataSnapshot;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.CustomConnectorData;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.SyncValueBuffer;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartData;
@@ -17,11 +18,13 @@ import io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleActivityPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleAssemblySyncPayload;
+import io.github.sweetzonzi.machine_max.util.data.PosRot;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -32,7 +35,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -298,87 +300,112 @@ public final class SyncBoundaryGameTest {
     }
 
     /**
-     * 待应用值表按 {@code (子零件, 子系统序号, 数据项)} 合并：同一字段后到的覆盖先到的，不同字段各自保留。
-     *
-     * <p>这是"同步值是值表而不是事件流"的落点：一次网络积压里同一个字段可能到多次，落地时只应
-     * 保留最后那次的值，且合并后的条目数不超过本控制器的字段总数。</p>
+     * 合并自 PartAssemblyProgressGameTest：组装进度、材料、做旧、连接点增量（含填孔压缩序号）及非法条目整批拒收。
      */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void mergedValuesKeepOnlyLatestPerField(GameTestHelper helper) {
-        RegularPart part = turret(helper);
-        VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
+    public static void partProgressAndConnectorSyncContract(GameTestHelper helper) {
+        var vehicle = new VehicleCore(helper.getLevel(), turret(helper));
+        helper.assertTrue(ObjectManager.registerVehicle(vehicle), "炮塔应完成登记");
         try {
-            var members = new ArrayList<>(vehicle.getSubsystemController().getAllSubsystems());
-            helper.assertTrue(members.size() > 1, "夹具应至少有两个子系统");
-            AbstractSubsystem first = members.getFirst();
-            int subPartId = first.getSubPart().getId();
-            int index = first.getSubPart().subsystemIndex(first);
-
-            first.setDurability(first.getMaxDurability() * 0.25f);
-            SynchedEntityData.DataValue<?> stale = first.packDirtyValues().getFirst();
-            first.setDurability(first.getMaxDurability() * 0.75f);
-            SynchedEntityData.DataValue<?> fresh = first.packDirtyValues().stream()
-                    .filter(value -> value.id() == stale.id())
-                    .findFirst().orElseThrow(() -> new IllegalStateException("耐久字段应连续两轮都是脏的"));
-
-            SyncValueBuffer buffer = new SyncValueBuffer();
-            buffer.merge(List.of(new SubsystemSyncPayload.Entry(subPartId, index, List.of(stale))));
-            buffer.merge(List.of(new SubsystemSyncPayload.Entry(subPartId, index, List.of(fresh))));
-            Map<SyncValueBuffer.EntryKey, SynchedEntityData.DataValue<?>> merged = new LinkedHashMap<>();
-            buffer.forEach(merged::put);
-            helper.assertTrue(merged.size() == 1, "同一字段合并后只应留一条，实际 " + merged.size());
-            SyncValueBuffer.EntryKey key = merged.keySet().iterator().next();
-            helper.assertTrue(key.dataItemId() == stale.id(), "合并键应带上数据项身份");
-            helper.assertTrue(merged.get(key).value().equals(fresh.value()), "同一字段应保留后到的值");
-
-            AbstractSubsystem other = members.get(1);
-            other.setDurability(other.getMaxDurability() * 0.5f);
-            List<SynchedEntityData.DataValue<?>> otherDirty = other.packDirtyValues();
-            buffer.merge(List.of(new SubsystemSyncPayload.Entry(other.getSubPart().getId(),
-                    other.getSubPart().subsystemIndex(other), otherDirty)));
-            Map<SyncValueBuffer.EntryKey, SynchedEntityData.DataValue<?>> mergedAgain = new LinkedHashMap<>();
-            buffer.forEach(mergedAgain::put);
-            helper.assertTrue(mergedAgain.size() == 1 + otherDirty.size(),
-                    "不同子系统的字段应各自保留，实际 " + mergedAgain.size() + " / 期望 " + (1 + otherDirty.size()));
-
-            buffer.clear();
-            helper.assertTrue(buffer.isEmpty(), "落地完成后应清空待应用值表");
-            helper.succeed();
-        } finally {
-            vehicle.onRemoveFromLevel();
-        }
-    }
-
-    /**
-     * 全量样本覆盖增量可能携带的每一个字段：同一子系统的 {@code packDirtyValues()} 键集是其
-     * {@code forEachSyncedValue()} 键集的子集。
-     *
-     * <p>客户端不需要"是不是全量"的线上标记，靠的正是这条结构事实：全量样本与变化批次只是覆盖的
-     * 字段多少不同，合并语义相同。</p>
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void fullSnapshotCoversEveryDirtyField(GameTestHelper helper) {
-        RegularPart part = turret(helper);
-        VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
-        try {
-            int checkedSubsystems = 0;
-            int checkedFields = 0;
-            for (AbstractSubsystem subsystem : vehicle.getSubsystemController().getAllSubsystems()) {
-                subsystem.setDurability(subsystem.getMaxDurability() * 0.4f);
-                Set<Integer> snapshot = new HashSet<>();
-                subsystem.forEachSyncedValue(value -> snapshot.add(value.id()));
-                List<SynchedEntityData.DataValue<?>> dirty = subsystem.packDirtyValues();
-                for (SynchedEntityData.DataValue<?> value : dirty) {
-                    helper.assertTrue(snapshot.contains(value.id()),
-                            subsystem.getName() + " 的脏字段 " + value.id() + " 未出现在全量快照里");
+            var part = vehicle.partMap.values().iterator().next();
+            var root = part.rootSubPart;
+            var child = part.subParts.values().stream()
+                    .filter(c -> c != root && c.getConnector(0) != null && c.getConnector(0).getIntegrity() > 0)
+                    .findFirst().orElseThrow();
+            var point = child.getConnector(0);
+            float integrity = point.getIntegrity();
+            AssemblySync.collectChanges(vehicle);
+            var defaults = AssemblySync.snapshot(vehicle);
+            for (var entry : defaults.entries()) {
+                var target = part.subParts.values().stream().filter(c -> c.getId() == entry.id()).findFirst().orElseThrow();
+                helper.assertTrue((entry.staleness() != null) == (target == root)
+                        && (entry.progress() != null) == (target == root), "仅根子件携带部件状态");
+                int index = 0;
+                for (var ignored : target.orderedConnectors()) {
+                    helper.assertTrue(entry.connectors().get(index).index() == index, "连接点序号与所属子件的顺序一致");
+                    index++;
                 }
-                if (!dirty.isEmpty()) checkedSubsystems++;
-                checkedFields += dirty.size();
+                helper.assertTrue(entry.connectors().size() == index, "快照应覆盖所有连接点");
             }
-            helper.assertTrue(checkedSubsystems > 0 && checkedFields > 0, "夹具应让至少一个字段进入增量集合");
+
+            part.setStaleness(0.01f);
+            point.changeIntegrity(-integrity);
+            AssemblySync.snapshot(vehicle);
+            var points = AssemblySync.collectChanges(vehicle);
+            var change = points.entries().getFirst();
+            helper.assertTrue(points.repeatPose() && points.entries().size() == 1 && change.id() == child.getId()
+                    && change.values().isEmpty() && change.connectors().size() == 1 && change.connectors().getFirst().index() == 0,
+                    "同档做旧无需发送，静止子件只发送变化的连接点");
+            point.changeIntegrity(integrity);
+            helper.assertTrue(points.applyTo(vehicle, vehicle.getSyncedData(), List.of()) && point.getIntegrity() == 0f,
+                    "连接点的零值应能覆盖客户端缓存");
+            AssemblySync.collectChanges(vehicle);
+            part.setMaterialProgress(0);
+            var material = AssemblySync.collectChanges(vehicle);
+            helper.assertTrue(material.repeatPose() && material.entries().size() == 1
+                    && material.entries().getFirst().id() == root.getId()
+                    && material.entries().getFirst().progress().materialProgress() == 0, "仅材料变化也应同步");
+            part.setAssembling(false);
+            helper.assertTrue(!AssemblySync.collectChanges(vehicle).entries().getFirst().progress().assembling(),
+                    "组装形态可单独关闭");
+
+            part.setAssemblingProgress(0.5f);
+            part.setAssemblingProgress(0.25f);
+            part.setAssembling(true);
+            part.setStaleness(0.5f);
+            var joined = AssemblySync.snapshot(vehicle);
+            var updates = AssemblySync.collectChanges(vehicle);
+            var state = updates.entries().stream().filter(e -> e.id() == root.getId()).findFirst().orElseThrow();
+            helper.assertTrue(state.staleness() == 0.5f && state.progress().equals(new AssemblySync.Progress(0.25f, 0, true))
+                    && joined.entries().stream().anyMatch(e -> e.id() == root.getId() && e.progress().equals(state.progress())),
+                    "挂入快照和共享增量都应包含本轮最终制造状态");
+            helper.assertTrue(AssemblySync.collectChanges(vehicle).entries().isEmpty(), "已发送的字段不应重复");
+            helper.assertTrue(defaults.applyTo(vehicle, vehicle.getSyncedData(), List.of())
+                    && part.getStaleness() == 0f && part.getAssemblingProgress() == 1f && point.getIntegrity() == integrity,
+                    "挂入快照应覆盖缓存里的做旧、组装比例和连接点值");
+            helper.assertTrue(updates.applyTo(vehicle, vehicle.getSyncedData(), List.of())
+                    && part.getStaleness() == 0.5f && part.getAssemblingProgress() == 0.25f
+                    && part.getMaterialProgress() == 0 && part.isAssembling(), "根子件应写回完整部件状态");
+
+            // 填孔压缩动态孔序号后按当前序号采样并写回
+            int presetCount = root.connectors.size();
+            var connId = ResourceLocation.parse("machine_max:fixed_up");
+            var firstCustom = root.addCustomConnector(new CustomConnectorData(UUID.randomUUID(), connId, new PosRot(new Transform())));
+            var secondCustom = root.addCustomConnector(new CustomConnectorData(UUID.randomUUID(), connId, new PosRot(new Transform())));
+            AssemblySync.collectChanges(vehicle);
+            float customInitial = secondCustom.getIntegrity();
+            secondCustom.changeIntegrity(-customInitial);
+            helper.assertTrue(root.fillCustomConnector(firstCustom.name), "应能填补第一个孔");
+            var customSync = AssemblySync.collectChanges(vehicle);
+            var row = customSync.entries().getFirst();
+            helper.assertTrue(customSync.repeatPose() && customSync.entries().size() == 1 && row.id() == root.getId()
+                    && row.connectors().size() == 1 && row.connectors().getFirst().index() == presetCount,
+                    "动态孔按当前序号随根子件独立更新");
+            secondCustom.changeIntegrity(customInitial);
+            helper.assertTrue(customInitial > 0f && customSync.applyTo(vehicle, vehicle.getSyncedData(), List.of())
+                    && secondCustom.getIntegrity() == 0f, "变化应落在存活的动态孔上");
+
+            // 末项地址或字段类型有误时整批拒收，前半批不得生效
+            defaults.applyTo(vehicle, vehicle.getSyncedData(), List.of());
+            var validRootState = new AssemblySync.Entry(root.getId(), List.of(), List.of(), 1f, new AssemblySync.Progress(0.25f, 0, true));
+            var wrongType = new SynchedEntityData.DataValue<>(0, EntityDataSerializers.BOOLEAN, true);
+            for (var invalid : List.of(
+                    new AssemblySync.Entry(child.getId(), List.of(), List.of(), 0.75f, null),
+                    new AssemblySync.Entry(child.getId(), List.of(), List.of(), null, validRootState.progress()),
+                    new AssemblySync.Entry(child.getId(), List.of(),
+                            List.of(new AssemblySync.Connector(Integer.MAX_VALUE, List.of(wrongType))), null, null),
+                    new AssemblySync.Entry(child.getId(), List.of(),
+                            List.of(new AssemblySync.Connector(0, List.of(wrongType))), null, null))) {
+                var batch = new AssemblySync(vehicle.uuid, List.of(validRootState, invalid));
+                helper.assertTrue(!batch.applyTo(vehicle, vehicle.getSyncedData(), List.of())
+                        && part.getStaleness() == 0f && part.getAssemblingProgress() == 1f, "非法条目不得使前半批生效");
+            }
+            ObjectManager.removeDestroyableObject(root);
+            helper.assertTrue(!new AssemblySync(vehicle.uuid, List.of(validRootState)).applyTo(vehicle, vehicle.getSyncedData(), List.of())
+                    && part.getAssemblingProgress() == 1f, "已注销根子件不能写入");
             helper.succeed();
         } finally {
-            vehicle.onRemoveFromLevel();
+            ObjectManager.removeVehicle(vehicle, false);
         }
     }
 

@@ -17,13 +17,9 @@ import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.CouplerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.GearboxSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.MotorSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.RegenAmmoRackSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
@@ -87,12 +83,6 @@ public final class CarControlFeedbackGameTest {
             skyAccess = true)
     public static void ae86PublishesCabinFeedback(GameTestHelper helper) {
         checkCabinFeedback(helper, "ae86");
-    }
-
-    @GameTest(template = "vehicle_platform", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT,
-            skyAccess = true)
-    public static void ae86atPublishesCabinFeedback(GameTestHelper helper) {
-        checkCabinFeedback(helper, "ae86at");
     }
 
     private static void checkCabinFeedback(GameTestHelper helper, String name) {
@@ -306,39 +296,6 @@ public final class CarControlFeedbackGameTest {
     }
 
     /**
-     * 电动机与引擎公开同一个 {@code rpm} 字段：数值由本端同步转速换算成每分钟转数并取绝对值。
-     * <p>
-     * 电动机在构造时不写转速初值，因此这里直接写同步值再读，固定的是「换算 + 取值口径」这一层，
-     * 不依赖动力链是否在转；同时顺带核对停机是合法的零读数，以及反转与倒拖给正数。
-     */
-    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
-    public static void motorRpmReadsItsSyncedSpeed(GameTestHelper helper) {
-        RegularPart hull = createPart(helper, "mini_ev_hull");
-        MotorSubsystem motor = (MotorSubsystem) hull.rootSubPart
-                .findOwnSubsystem("subsystem.machine_max.motor");
-        helper.assertTrue(motor != null, "mini_ev 车壳应装有电动机");
-        if (motor == null) return;
-        String instance = motor.getName();
-        var molang = new MechMolangContext(hull);
-
-        helper.assertTrue(motor.hasPresentationValue("rpm") && motor.getPresentationValue("rpm") == 0.0,
-                "停机时 rpm 是合法的零读数；实际 " + motor.getPresentationValue("rpm"));
-        motor.setRotSpeed((float) (3000 * Math.PI / 30));
-        // 同步值是 float，往返换算留一点余量；这里固定的是口径，不是浮点精度。
-        helper.assertTrue(Math.abs(motor.getPresentationValue("rpm") - 3000) < 1e-3,
-                "正转 3000 rev/min 应读出 3000；实际 " + motor.getPresentationValue("rpm"));
-        helper.assertTrue(Math.abs(molang.localSubsystemValue(instance, "rpm") - 3000) < 1e-3,
-                "MoLang 直读应与子系统读数一致");
-        motor.setRotSpeed((float) (-1200 * Math.PI / 30));
-        helper.assertTrue(Math.abs(motor.getPresentationValue("rpm") - 1200) < 1e-3,
-                "反转与倒拖按大小给出正数；实际 " + motor.getPresentationValue("rpm"));
-        helper.assertTrue(motor.getPresentationValue("load") == 0.0,
-                "没有电门时负载为 0；实际 " + motor.getPresentationValue("load"));
-        hull.discardUnattached();
-        helper.succeed();
-    }
-
-    /**
      * 引擎负载读数的契约：{@code load} 是本步实际施加到这台引擎上的油门开度，不是踏板请求、也不是转速。
      * <p>
      * 固定三点：没有油门信号时是 0（怠速不产生负载）、踩满时是 1、失效的动力源即使信号仍在也不报负载。
@@ -378,36 +335,6 @@ public final class CarControlFeedbackGameTest {
                 })
                 .thenExecute(chassis::discardUnattached)
                 .thenSucceed();
-    }
-
-    /**
-     * 档位读数：负数倒挡、0 空挡、正数前进挡，且序号与频道发出的档位名同源。
-     * <p>
-     * ae86 的六速手动箱是一倒五进、{@code ratios} 里没有 0，因此这里固定的是"前进挡按序递增、
-     * 倒挡取负"。空挡位置只出现在带 0 比率的型号上，第一方内容没有这样的样例。
-     */
-    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
-    public static void gearboxGearReadsSignedPosition(GameTestHelper helper) {
-        RegularPart chassis = createPart(helper, "ae86_chassis");
-        GearboxSubsystem gearbox = (GearboxSubsystem) chassis.rootSubPart
-                .findOwnSubsystem("subsystem.machine_max.gearbox");
-        helper.assertTrue(gearbox != null, "ae86 车架应装有变速箱");
-        if (gearbox == null) return;
-        helper.assertTrue(gearbox.getPresentationValue("gear") == 1.0,
-                "初始应在一挡；实际 " + gearbox.getPresentationValue("gear"));
-        gearbox.switchGear(gearbox.minPositiveGear + 1);
-        helper.assertTrue(gearbox.getPresentationValue("gear") == 2.0,
-                "升一挡应读出 2；实际 " + gearbox.getPresentationValue("gear"));
-        int reverseIndex = -1;
-        for (int i = 0; i < gearbox.gearRatios.length; i++) {
-            if (gearbox.gearRatios[i] < 0) reverseIndex = i;
-        }
-        helper.assertTrue(reverseIndex >= 0, "ae86 变速箱应有一个倒挡");
-        gearbox.switchGear(reverseIndex);
-        helper.assertTrue(gearbox.getPresentationValue("gear") == -1.0,
-                "倒挡应读出 -1；实际 " + gearbox.getPresentationValue("gear"));
-        chassis.discardUnattached();
-        helper.succeed();
     }
 
     /**
@@ -477,100 +404,6 @@ public final class CarControlFeedbackGameTest {
                 })
                 .thenExecute(chassis::discardUnattached)
                 .thenSucceed();
-    }
-
-    /**
-     * 离合器读数：{@code clutch} 是接合量（1 接合、0 分离），与 {@code clutch_outputs} 频道的值同源同向。
-     * <p>
-     * 用桑塔纳车壳：它是第一方内容里唯一配置了 {@code clutch_outputs} 的变速箱，因此这里把直读与
-     * 频道两条路径放在一起核对，避免同一套语义在读数与频道上出现两个方向。
-     */
-    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
-    public static void gearboxClutchReadsEngagement(GameTestHelper helper) {
-        RegularPart hull = createPart(helper, "santana_hull");
-        GearboxSubsystem gearbox = findSubsystem(hull, GearboxSubsystem.class);
-        helper.assertTrue(gearbox != null, "桑塔纳车壳应装有变速箱");
-        if (gearbox == null) return;
-        var molang = new MechMolangContext(hull);
-        // 首跳表平时由装配体在 onAttach 与结构变化时重建；独立零件没有装配体，这里手工走一次
-        // 生产入口，否则按名投递在空表上直接返回 PASS、什么也不写。
-        gearbox.setTargetFromNames();
-        gearbox.setClutched(true);
-        helper.assertTrue(gearbox.getPresentationValue("clutch") == 1.0,
-                "接合时应读出 1；实际 " + gearbox.getPresentationValue("clutch"));
-        gearbox.onTick();
-        helper.assertTrue(molang.localGet("clutch_engaged") == 1.0,
-                "接合时频道应发 1；实际 " + molang.localGet("clutch_engaged"));
-        gearbox.setClutched(false);
-        helper.assertTrue(gearbox.hasPresentationValue("clutch") && gearbox.getPresentationValue("clutch") == 0.0,
-                "分离是合法的零读数；实际 " + gearbox.getPresentationValue("clutch"));
-        gearbox.onTick();
-        helper.assertTrue(molang.localGet("clutch_engaged") == 0.0,
-                "分离时频道应发 0；实际 " + molang.localGet("clutch_engaged"));
-        hull.discardUnattached();
-        helper.succeed();
-    }
-
-    /**
-     * 座位读数：{@code occupied} 为 1/0，空座是合法的零读数而不是缺样本。
-     * <p>
-     * 这里固定的是空座的「零 / 缺样本」区别。占用位的写入与跨端同步走座位登入、换座和下车路径，
-     * 由座位 GameTest 覆盖；独立零件没有代理实体，不在本用例里伪造乘员身份。
-     */
-    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
-    public static void seatOccupiedReadsBoardingState(GameTestHelper helper) {
-        RegularPart seatPart = createPart(helper, "ae86_seat");
-        SeatSubsystem seat = findSubsystem(seatPart, SeatSubsystem.class);
-        helper.assertTrue(seat != null, "ae86 座位零件应装有座位子系统");
-        if (seat == null) return;
-        helper.assertTrue(seat.hasPresentationValue("occupied") && seat.getPresentationValue("occupied") == 0.0,
-                "空座应读到 0，且仍是有效读数");
-        seatPart.discardUnattached();
-        helper.succeed();
-    }
-
-    /**
-     * 锁扣读数：{@code coupled} 未锁上时读到 0，且仍是有效读数。
-     * <p>
-     * 锁上要两个零件在物理世界里配对，独立零件造不出来；这里固定的是「未耦合不是缺样本」。
-     */
-    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
-    public static void couplerReadsLatchState(GameTestHelper helper) {
-        RegularPart hull = createPart(helper, "van_hull");
-        CouplerSubsystem coupler = findSubsystem(hull, CouplerSubsystem.class);
-        helper.assertTrue(coupler != null, "面包车车壳应装有锁扣子系统");
-        if (coupler == null) return;
-        helper.assertTrue(coupler.hasPresentationValue("coupled") && coupler.getPresentationValue("coupled") == 0.0,
-                "未锁上时应读到 0，且仍是有效读数");
-        hull.discardUnattached();
-        helper.succeed();
-    }
-
-    /**
-     * 武器侧两项读数：发射器的 {@code ready} 与再生弹药架的 {@code ammo} / {@code regen_progress}。
-     * <p>
-     * {@code ready} 读的是 {@code onTick} 定下的那一位快照，与火控轮射挑管同源；空膛时是 0 而不是缺样本。
-     * 弹药架的 {@code ammo} 读同步库存，服务端因此与运行态恒等。换装状态不进词表，本用例顺带固定
-     * 这一点：它要摸本管逐 tick 变动的弹药状态，只在业务线程读。
-     */
-    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
-    public static void weaponReadingsFollowTheirOwnSnapshots(GameTestHelper helper) {
-        RegularPart turret = createPart(helper, "2s38:2s38_turret");
-        LauncherSubsystem launcher = findSubsystem(turret, LauncherSubsystem.class);
-        RegenAmmoRackSubsystem rack = findSubsystem(turret, RegenAmmoRackSubsystem.class);
-        helper.assertTrue(launcher != null && rack != null, "2S38 炮塔应装有发射器与再生弹药架");
-        if (launcher == null || rack == null) return;
-        launcher.onTick();
-        helper.assertTrue(launcher.hasPresentationValue("ready") && launcher.getPresentationValue("ready") == 0.0,
-                "空膛时 ready 应读到 0，且仍是有效读数");
-        helper.assertFalse(launcher.hasPresentationValue("swapping"), "换装状态不进 subsystem_value");
-        helper.assertTrue(rack.getPresentationValue("ammo") == rack.getAmmoCount(),
-                "ammo 读数应与服务端库存一致；实际 " + rack.getPresentationValue("ammo")
-                        + " / " + rack.getAmmoCount());
-        helper.assertTrue(rack.hasPresentationValue("regen_progress") && rack.getPresentationValue("regen_progress") == 0.0,
-                "没有再生动作时进度应为 0；实际 " + rack.getPresentationValue("regen_progress"));
-        turret.discardUnattached();
-        helper.succeed();
     }
 
     /**

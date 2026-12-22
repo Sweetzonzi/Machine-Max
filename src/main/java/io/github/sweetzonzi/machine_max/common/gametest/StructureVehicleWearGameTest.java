@@ -61,16 +61,20 @@ public final class StructureVehicleWearGameTest {
     }
 
     /**
-     * 两条轴都声明时，耐久写进每个承载字段，组装进度与材料供给按档位换算。
-     *
-     * @param helper 服务端测试场地
+     * 结构磨损抽样契约：双轴写入各承载字段与配方档位、不改写共享模板、缺省耐久轴保持模板值、
+     * 同种子逐字段可重放且保持零件安装序、零耐久同时清零材料档位。
      */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void wearWritesEveryDurabilityCarrier(GameTestHelper helper) {
+    public static void wearSamplingContract(GameTestHelper helper) {
         var level = helper.getLevel();
-        var spec = spec(0.3f, 0.7f, 0.4f, 0.8f);
-        var worn = template().withWear(level, spec, RandomSource.create(42L));
+        var template = template();
+        String before = json(template);
 
+        // 1. 双轴写入与材料档位换算
+        var worn = template.withWear(level, spec(0.3f, 0.7f, 0.4f, 0.8f), RandomSource.create(42L));
+        helper.assertTrue(worn != template, "抽样应返回新实例");
+        helper.assertTrue(before.equals(json(template)), "抽样不得修改模板实例的任何字段与 NBT 标签");
+        helper.assertTrue(!before.equals(json(worn)), "抽到的残骸应与模板不同");
         helper.assertTrue(worn.hpRatio >= 0.3f && worn.hpRatio <= 0.7f,
                 "整车耐久应落在车辆级抽样区间内，实际 " + worn.hpRatio);
         helper.assertTrue(!worn.parts.isEmpty(), "样板模板应至少有一个零件");
@@ -91,7 +95,6 @@ public final class StructureVehicleWearGameTest {
                 helper.assertTrue(Math.abs(part.assemblingProgress - (float) expectedTier / totalMaterials) <= EPSILON,
                         where + " 的组装进度应为 " + (float) expectedTier / totalMaterials
                                 + "，实际 " + part.assemblingProgress);
-                // durabilityLimitRatio() = max(progress, 0.05) 不得把抽到的耐久再压一次
                 helper.assertTrue(part.assemblingProgress >= durability,
                         where + " 的组装进度低于抽到的耐久比例：" + part.assemblingProgress + " < " + durability);
             } else {
@@ -115,95 +118,43 @@ public final class StructureVehicleWearGameTest {
                 }
             }
         }
-        helper.succeed();
-    }
 
-    /**
-     * 抽样只产出新副本：模板实例与其中的 NBT 标签都不被修改。
-     *
-     * <p>这一条是 {@link VehicleData#withWear} 里"复制标签再写"的唯一守门用例——就地
-     * {@code putFloat} 会改到模板，污染创造栏预览、蓝图库与之后的每一次生成，而现场表现
-     * 要等到下一次生成才看得出来。</p>
-     *
-     * @param helper 服务端测试场地
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void wearLeavesTheTemplateUntouched(GameTestHelper helper) {
-        var level = helper.getLevel();
-        var template = template();
-        String before = json(template);
-        var worn = template.withWear(level, spec(0f, 0.2f, 0.9f, 1f), RandomSource.create(7L));
-        helper.assertTrue(worn != template, "抽样应返回新实例");
-        helper.assertTrue(before.equals(json(template)), "抽样不得修改模板实例的任何字段与 NBT 标签");
-        helper.assertTrue(!before.equals(json(worn)), "抽到的残骸应与模板不同");
-        helper.succeed();
-    }
-
-    /**
-     * 只声明侵蚀时，耐久相关字段整体保持模板值且不消耗随机数。
-     *
-     * @param helper 服务端测试场地
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void absentDurabilityAxisKeepsTemplateValues(GameTestHelper helper) {
-        var template = template();
-        var worn = template.withWear(helper.getLevel(),
+        // 2. 只声明侵蚀时，耐久相关字段整体保持模板值
+        var staleOnly = template.withWear(level,
                 new WearSpec(Optional.empty(), Optional.of(new WearSpec.Range(0.9f, 1f))),
                 RandomSource.create(11L));
-        helper.assertTrue(Math.abs(worn.hpRatio - template.hpRatio) <= EPSILON,
+        helper.assertTrue(Math.abs(staleOnly.hpRatio - template.hpRatio) <= EPSILON,
                 "未声明耐久轴时整车耐久应保持模板值");
-        for (Map.Entry<String, RegularPartData> entry : worn.parts.entrySet()) {
+        for (Map.Entry<String, RegularPartData> entry : staleOnly.parts.entrySet()) {
             RegularPartData source = template.parts.get(entry.getKey());
             RegularPartData part = entry.getValue();
-            helper.assertTrue(part.sharedDurabilityRatio == source.sharedDurabilityRatio,
-                    entry.getKey() + " 的耐久比例应保持模板值");
-            helper.assertTrue(part.assemblingProgress == source.assemblingProgress,
-                    entry.getKey() + " 的组装进度应保持模板值");
-            helper.assertTrue(part.materialAssemblingProgress == source.materialAssemblingProgress,
-                    entry.getKey() + " 的材料供给应保持模板值");
+            helper.assertTrue(part.sharedDurabilityRatio == source.sharedDurabilityRatio
+                            && part.assemblingProgress == source.assemblingProgress
+                            && part.materialAssemblingProgress == source.materialAssemblingProgress,
+                    entry.getKey() + " 的耐久、进度与材料供给应保持模板值");
             helper.assertTrue(part.staleness >= 0.9f && part.staleness <= 1f,
                     entry.getKey() + " 的陈旧度应落在声明的侵蚀区间内，实际 " + part.staleness);
             for (Map.Entry<String, SubPartData> subEntry : part.subParts.entrySet()) {
-                SubPartData sourceSub = source.subParts.get(subEntry.getKey());
-                helper.assertTrue(subEntry.getValue().durabilityRatio == sourceSub.durabilityRatio,
+                helper.assertTrue(subEntry.getValue().durabilityRatio == source.subParts.get(subEntry.getKey()).durabilityRatio,
                         entry.getKey() + "/" + subEntry.getKey() + " 的子零件耐久应保持模板值");
             }
         }
-        helper.succeed();
-    }
 
-    /**
-     * 同一份输入配同一个种子逐字段可重放，且零件安装序不变。
-     *
-     * @param helper 服务端测试场地
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void wearIsReplayableForTheSameSeed(GameTestHelper helper) {
-        var level = helper.getLevel();
-        var template = template();
-        var spec = spec(0f, 1f, 0f, 1f);
-        var first = template.withWear(level, spec, RandomSource.create(2026L));
-        var second = template.withWear(level, spec, RandomSource.create(2026L));
+        // 3. 同种子逐字段可重放且零件安装序不变
+        var fullSpec = spec(0f, 1f, 0f, 1f);
+        var first = template.withWear(level, fullSpec, RandomSource.create(2026L));
+        var second = template.withWear(level, fullSpec, RandomSource.create(2026L));
         helper.assertTrue(json(first).equals(json(second)), "同种子的两次抽样必须逐字段相等");
-        helper.assertTrue(first.parts.keySet().equals(template.parts.keySet()),
-                "抽样必须保持零件的安装序与键集");
-        helper.succeed();
-    }
+        helper.assertTrue(first.parts.keySet().equals(template.parts.keySet()), "抽样必须保持零件的安装序与键集");
 
-    /**
-     * 耐久抽到零时材料档位与子零件耐久同时为零。
-     *
-     * @param helper 服务端测试场地
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void zeroDurabilityKeepsNoMaterial(GameTestHelper helper) {
-        var worn = template().withWear(helper.getLevel(), spec(0f, 0f, 0f, 0f), RandomSource.create(3L));
-        helper.assertTrue(worn.hpRatio == 0f, "整车耐久应为零，实际 " + worn.hpRatio);
-        for (Map.Entry<String, RegularPartData> entry : worn.parts.entrySet()) {
+        // 4. 耐久抽到零时材料档位与子零件耐久同时为零
+        var zero = template.withWear(level, spec(0f, 0f, 0f, 0f), RandomSource.create(3L));
+        helper.assertTrue(zero.hpRatio == 0f, "整车耐久应为零，实际 " + zero.hpRatio);
+        for (Map.Entry<String, RegularPartData> entry : zero.parts.entrySet()) {
             RegularPartData part = entry.getValue();
-            helper.assertTrue(part.sharedDurabilityRatio == 0f, entry.getKey() + " 的耐久比例应为零");
-            helper.assertTrue(part.assemblingProgress == 0f, entry.getKey() + " 的组装进度应为零");
-            helper.assertTrue(part.materialAssemblingProgress == 0, entry.getKey() + " 的材料供给应为零");
+            helper.assertTrue(part.sharedDurabilityRatio == 0f && part.assemblingProgress == 0f
+                            && part.materialAssemblingProgress == 0,
+                    entry.getKey() + " 的耐久、进度与材料供给应全为零");
             for (SubPartData sub : part.subParts.values()) {
                 helper.assertTrue(sub.durabilityRatio == 0f, entry.getKey() + " 的子零件耐久应为零");
             }

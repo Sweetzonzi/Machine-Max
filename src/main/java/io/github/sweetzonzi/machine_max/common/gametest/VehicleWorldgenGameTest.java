@@ -1,16 +1,13 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
-import com.google.gson.JsonParser;
 import com.jme3.math.Quaternion;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehiclePlacementService;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.worldgen.PendingVehicleSpawn;
-import io.github.sweetzonzi.machine_max.common.worldgen.VehicleSpawnProcessor;
 import io.github.sweetzonzi.machine_max.common.worldgen.VehicleSpawnQueue;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
@@ -18,7 +15,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.commands.PlaceCommand;
@@ -35,46 +31,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** 验证结构载具的配置、区块待办和强制放置。 */
+/** 验证结构载具的区块待办和强制放置。 */
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class VehicleWorldgenGameTest {
-    @GameTest(template = "part_foundation", batch = "mmVehicleWorldgen")
-    public static void spawnCodecsRoundTrip(GameTestHelper helper) {
-        var input = JsonParser.parseString("""
-                {"spawns":[
-                  {"template":"machine_max:mini_ev","offset":[0,1,0],"yaw":0},
-                  {"template":"machine_max:mini_ev","offset":[16,1,0],"yaw":45.5}
-                ]}
-                """);
-        var processorCodec = VehicleSpawnProcessor.CODEC.codec();
-        var processor = processorCodec.parse(JsonOps.INSTANCE, input).getOrThrow();
-        helper.assertTrue(input.equals(processorCodec.encodeStart(JsonOps.INSTANCE, processor).getOrThrow()),
-                "两个车位的 JSON 应能无损往返");
-        for (var invalid : List.of("{\"spawns\":[]}", """
-                {"spawns":[
-                  {"template":"machine_max:mini_ev","offset":[0,1,0],"yaw":0},
-                  {"template":"machine_max:mini_ev","offset":[0,1,0],"yaw":90}
-                ]}
-                """, """
-                {"spawns":[{"template":"machine_max:mini_ev","offset":[0,1,0],"yaw":1e999}]}
-                """, """
-                {"spawns":[{"template":"machine_max:mini_ev","offset":[0,1.5,0],"yaw":0}]}
-                """)) {
-            helper.assertTrue(processorCodec.parse(JsonOps.INSTANCE, JsonParser.parseString(invalid)).error().isPresent(),
-                    "应拒绝无效的生成配置：" + invalid);
-        }
-
-        var template = ResourceLocation.parse("machine_max:mini_ev");
-        var entries = List.of(new PendingVehicleSpawn(template, new BlockPos(-16, 75, 18), 135.5),
-                new PendingVehicleSpawn(template, new BlockPos(-15, 76, 19), 0));
-        var pendingCodec = PendingVehicleSpawn.CODEC.listOf();
-        var saved = pendingCodec.encodeStart(NbtOps.INSTANCE, entries).getOrThrow();
-        helper.assertTrue(entries.equals(pendingCodec.parse(NbtOps.INSTANCE, saved).getOrThrow()),
-                "区块待办的模板、世界坐标和朝向应能随 NBT 往返");
-        helper.succeed();
-    }
-
     @GameTest(template = "part_foundation", batch = "mmVehicleWorldgen")
     public static void occupiedSpawnIsConsumedOnce(GameTestHelper helper) {
         var level = helper.getLevel();

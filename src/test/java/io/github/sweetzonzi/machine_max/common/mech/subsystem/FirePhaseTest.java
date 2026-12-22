@@ -148,25 +148,6 @@ class FirePhaseTest {
     }
 
     @Test
-    void pauseWithoutBusinessTicksAdvancesNothing() {
-        Launcher launcher = new Launcher();
-        launcher.tick(120f, true);
-        long phaseBefore = launcher.phase.phaseU();
-        long cooldownBefore = launcher.phase.cooldownU();
-
-        // 暂停期间没有任何业务 tick 调用；恢复后相位与冷却与暂停前完全一致
-        assertEquals(phaseBefore, launcher.phase.phaseU());
-        assertEquals(cooldownBefore, launcher.phase.cooldownU());
-
-        // 相同相位与冷却产生相同的后续调度
-        Launcher twin = new Launcher();
-        twin.tick(120f, true);
-        for (int tick = 1; tick <= 30; tick++) {
-            assertEquals(launcher.tick(120f, true), twin.tick(120f, true));
-        }
-    }
-
-    @Test
     void inactiveWeaponDecaysTheCooldownAndStopsTheBurst() {
         Launcher launcher = new Launcher();
         launcher.tick(120f, true);

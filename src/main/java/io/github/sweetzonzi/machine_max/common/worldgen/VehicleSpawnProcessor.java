@@ -67,10 +67,12 @@ public final class VehicleSpawnProcessor extends StructureProcessor {
         return DataResult.success(spawns);
     }).fieldOf("spawns").xmap(VehicleSpawnProcessor::new, processor -> processor.spawns);
 
-    private static final DeferredRegister<StructureProcessorType<?>> TYPES =
-            DeferredRegister.create(Registries.STRUCTURE_PROCESSOR, MachineMax.MOD_ID);
-    private static final Supplier<StructureProcessorType<VehicleSpawnProcessor>> TYPE =
-            TYPES.register("spawn_vehicle", () -> () -> CODEC);
+    private static final class Registration {
+        private static final DeferredRegister<StructureProcessorType<?>> TYPES =
+                DeferredRegister.create(Registries.STRUCTURE_PROCESSOR, MachineMax.MOD_ID);
+        private static final Supplier<StructureProcessorType<VehicleSpawnProcessor>> TYPE =
+                TYPES.register("spawn_vehicle", () -> () -> CODEC);
+    }
 
     private final List<Spawn> spawns;
 
@@ -83,12 +85,12 @@ public final class VehicleSpawnProcessor extends StructureProcessor {
      * @param bus Machine-Max 的模组事件总线
      */
     public static void register(IEventBus bus) {
-        TYPES.register(bus);
+        Registration.TYPES.register(bus);
     }
 
     @Override
     protected StructureProcessorType<?> getType() {
-        return TYPE.get();
+        return Registration.TYPE.get();
     }
 
     /**

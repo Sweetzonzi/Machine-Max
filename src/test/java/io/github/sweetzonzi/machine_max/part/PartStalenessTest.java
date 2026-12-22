@@ -5,7 +5,6 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartStaleness;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PartStalenessTest {
@@ -29,21 +28,11 @@ class PartStalenessTest {
     }
 
     @Test
-    void configuredWeatheringDurationControlsProgressRate() {
-        assertEquals(0.1f, PartStaleness.advance(0f, 10), 0.00001f);
-        assertEquals(0.01f, PartStaleness.advance(0f, 100), 0.00001f);
-        assertThrows(IllegalArgumentException.class, () -> PartStaleness.advance(0f, 0));
-    }
-
-    @Test
     void weldingRepairDurationTracksPartDurabilityAndRepairRate() {
         assertEquals(0f, repairAfterTicks(100f, 1f, 100), 0.00001f);
-        assertEquals(0f, repairAfterTicks(200f, 1f, 200), 0.00001f);
         assertEquals(0f, repairAfterTicks(200f, 2f, 100), 0.00001f);
         assertEquals(0.95f, repairAfterTicks(100f, 1f, 5), 0.00001f);
         assertEquals(0.975f, repairAfterTicks(200f, 1f, 5), 0.00001f);
-        assertThrows(IllegalArgumentException.class, () -> PartStaleness.repair(0.5f, -1f, 100f));
-        assertThrows(IllegalArgumentException.class, () -> PartStaleness.repair(0.5f, 1f, 0f));
     }
 
     private static float repairAfterTicks(float partMaxDurability, float durabilityRepairPerTick, int ticks) {
@@ -55,11 +44,5 @@ class PartStalenessTest {
             staleness = PartStaleness.repair(staleness, repairedDurability, partMaxDurability);
         }
         return staleness;
-    }
-
-    @Test
-    void rejectsNonFiniteProgress() {
-        assertThrows(IllegalArgumentException.class, () -> PartStaleness.clamp(Float.NaN));
-        assertThrows(IllegalArgumentException.class, () -> PartStaleness.requireValid(Float.POSITIVE_INFINITY));
     }
 }

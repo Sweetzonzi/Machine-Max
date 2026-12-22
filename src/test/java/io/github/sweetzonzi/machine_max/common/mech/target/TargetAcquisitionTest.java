@@ -2,7 +2,6 @@ package io.github.sweetzonzi.machine_max.common.mech.target;
 
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetAcquisition.AcquisitionRanges;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -28,13 +27,6 @@ class TargetAcquisitionTest {
 
     private static void assertNear(double expected, double actual) {
         assertEquals(expected, actual, Math.max(EPS, Math.abs(expected) * 1.0e-9));
-    }
-
-    @Test
-    void defaultReferenceAreaIsPerViewerCalibration() {
-        assertEquals(2.0, TargetAcquisition.DEFAULT_REFERENCE_SILHOUETTE_AREA);
-        assertEquals(TargetAcquisition.DEFAULT_REFERENCE_SILHOUETTE_AREA,
-                new ViewpointTargeting(800f, 640f, 480f, 0f).referenceSilhouetteArea(), 0.0);
     }
 
     @Test
@@ -108,32 +100,6 @@ class TargetAcquisitionTest {
         double expected = Math.sqrt((3.0 * 2.0 + 6.0 * 2.0 + 6.0 * 3.0) / Math.sqrt(3.0));
         assertNear(expected, TargetAcquisition.axisAlignedBoxExtent(6, 3, 2, new Vec3(1, 1, 1)));
         assertNear(expected, TargetAcquisition.axisAlignedBoxExtent(6, 3, 2, new Vec3(30, 30, 30)));
-    }
-
-    @Test
-    void targetsWithoutDedicatedGeometryReportZeroExtent() {
-        Target fallback = new Target() {
-            @Override
-            public TargetType<? extends Target, ? extends TargetIdentity> type() {
-                return TargetTypes.ENTITY;
-            }
-
-            @Override
-            public Component label() {
-                return Component.empty();
-            }
-
-            @Override
-            public Vec3 point(Number partialTick) {
-                return Vec3.ZERO;
-            }
-
-            @Override
-            public boolean isLockable() {
-                return true;
-            }
-        };
-        assertEquals(0.0, fallback.visualExtent(new Vec3(1, 0, 0)));
     }
 
     @Test

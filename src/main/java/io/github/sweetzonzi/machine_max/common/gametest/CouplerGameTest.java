@@ -10,6 +10,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CouplerSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CouplerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -64,24 +65,26 @@ public final class CouplerGameTest {
     }
 
     /**
-     * 预事件否决解扣时，双端引用、关节与图边都必须保持原样。
-     *
-     * <p>先移图边再问 Connector 的顺序在否决时留下「断开了但图边已删除」的分叉；本用例钉住
-     * 「只有 Connector 判定成立才改图」。</p>
+     * 拓扑对账、解扣否决、同步脏值、状态输出（1/0）与完整恢复契约：
+     * 否决保留双端与图边；缺失/陈旧图边巡检自愈；connected 进同步脏值且 state_outputs 输出数字 1/0；
+     * 并行锁扣边拆装不影响门轴关节；FULL_STATE 恢复保留锁扣边与 connected 标记。
      */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void vetoedDetachKeepsJointReferencesAndGraph(GameTestHelper helper) {
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 120)
+    public static void topologyReconciliationSyncStateOutputAndRestore(GameTestHelper helper) {
         Fixture fixture = Fixture.create(helper);
         VehicleCore vehicle = fixture.vehicle();
         AdvancedConnector lock = fixture.activeLock();
         SimpleConnector passive = fixture.passiveLock();
+        CouplerSubsystem coupler = fixture.coupler();
+        VehicleCore restored = null;
         try {
             helper.assertTrue(vehicle.attachConnector(lock, passive, null), "锁扣边应能建立");
-            int edgesBefore = vehicle.getTopology().edgesConnecting(fixture.hull(), fixture.door()).size();
-            helper.assertTrue(edgesBefore == 2, "门轴与锁扣应各占一条平行边，实际 " + edgesBefore);
-            helper.assertTrue(lock.getJoint() != null && lock.getJoint() == passive.getJoint(),
-                    "接合后两端应共享同一个关节");
+            var hingeJoint = connector(helper, fixture.hull(), HINGE_ADVANCED).getJoint();
+            helper.assertTrue(hingeJoint != null && lock.getJoint() != null && lock.getJoint() == passive.getJoint()
+                            && vehicle.getTopology().edgesConnecting(fixture.hull(), fixture.door()).size() == 2,
+                    "门轴与锁扣应各占一条平行边且锁扣两端共享同一关节");
 
+            // 1. 预事件否决解扣保留双端引用、关节与图边
             Consumer<ConnectorDetachEvent.Pre> veto = event -> event.setCanceled(true);
             NeoForge.EVENT_BUS.addListener(veto);
             boolean accepted;
@@ -90,16 +93,79 @@ public final class CouplerGameTest {
             } finally {
                 NeoForge.EVENT_BUS.unregister(veto);
             }
+            helper.assertTrue(!accepted && lock.hasPart() && passive.hasPart()
+                            && lock.getJoint() != null && lock.getJoint() == passive.getJoint()
+                            && vehicle.getTopology().edgesConnecting(fixture.hull(), fixture.door()).size() == 2,
+                    "被否决的解扣不得改动双端引用、共享关节或图边数");
 
-            helper.assertFalse(accepted, "被否决的解扣不得报告成功");
-            helper.assertTrue(lock.hasPart() && passive.hasPart(), "被否决后双端引用必须保留");
-            helper.assertTrue(lock.getJoint() != null && lock.getJoint() == passive.getJoint(),
-                    "被否决后共享关节必须保留");
-            int edgesAfter = vehicle.getTopology().edgesConnecting(fixture.hull(), fixture.door()).size();
-            helper.assertTrue(edgesAfter == edgesBefore, "被否决后图边数必须不变，实际 " + edgesAfter);
+            // 2. connected 进同步脏值 + 通用 state_outputs 发布数字 1/0
+            String stateChannel = "probe_coupler_latched";
+            var stateProbe = new CouplerSubsystemAttr(coupler.attr.getModelName(), LOCK,
+                    java.util.Map.of(stateChannel, java.util.List.of("global")))
+                    .createSubsystem(coupler.getOwner(), "probe_state_coupler");
+            stateProbe.setTargetFromNames();
+            coupler.packDirtyValues();
+            coupler.onTick();
+            helper.assertTrue(coupler.isConnected() && coupler.packDirtyValues().stream()
+                            .anyMatch(value -> value.value() instanceof Boolean flag && flag),
+                    "对账后 connected 应为 true 并进入同步脏值");
+            stateProbe.onTick(); // 首次发布对账前 0，同时对账成 connected=true
+            Object beforeLatch = vehicle.getSubsystemController().getSignalStorage().get(stateChannel);
+            stateProbe.onTick(); // 第二次发布数字 1
+            Object afterLatch = vehicle.getSubsystemController().getSignalStorage().get(stateChannel);
+            helper.assertTrue(beforeLatch instanceof Number b && b.doubleValue() == 0.0
+                            && afterLatch instanceof Number a && a.doubleValue() == 1.0,
+                    "state_outputs 应以数字 0/1 发布扣合位，实际 " + beforeLatch + " -> " + afterLatch);
+
+            // 3. 缺边自愈与重放接合不失效关节快照
+            helper.assertTrue(vehicle.getTopology().removeConnection(
+                    com.mojang.datafixers.util.Pair.of((AbstractConnector) lock, passive)), "移除锁扣边");
+            var missing = vehicle.getTopology().joints();
+            helper.assertTrue(missing.rootedAt(lock.subPart).uniquePath(passive.subPart).size() == 1,
+                    "缺边时关节快照退回单路径");
+            coupler.onTick();
+            var repaired = vehicle.getTopology().joints();
+            helper.assertTrue(coupler.isConnected() && lock.hasPart() && passive.hasPart()
+                            && vehicle.getTopology().edgesConnecting(fixture.hull(), fixture.door()).size() == 2
+                            && repaired != missing && repaired.rootedAt(lock.subPart).uniquePath(passive.subPart).isEmpty()
+                            && vehicle.attachConnector(lock, passive, null) && vehicle.getTopology().joints() == repaired,
+                    "巡检应补回缺失锁扣边并恢复闭环，重放同次接合不失效快照");
+
+            // 4. 陈旧图边巡检清理 + 平行锁扣边拆装不影响门轴关节 + state_outputs 回落 0
+            helper.assertTrue(lock.detach(false), "旁路解扣留下陈旧图边");
+            coupler.onTick();
+            helper.assertTrue(!coupler.isConnected()
+                            && vehicle.getTopology().edgesConnecting(fixture.hull(), fixture.door()).size() == 1
+                            && connector(helper, fixture.hull(), HINGE_ADVANCED).getJoint() == hingeJoint,
+                    "巡检应删除陈旧锁扣边并保持门轴关节实例不变");
+            stateProbe.onTick(); // 对账清除 connected
+            stateProbe.onTick(); // 发布 0
+            Object afterUnlatch = vehicle.getSubsystemController().getSignalStorage().get(stateChannel);
+            helper.assertTrue(afterUnlatch instanceof Number u && u.doubleValue() == 0.0,
+                    "解扣后 state_outputs 应发布数字 0，实际 " + afterUnlatch);
+
+            // 5. 重接锁扣边并经 FULL_STATE 恢复保留边与 connected 标记
+            helper.assertTrue(vehicle.attachConnector(lock, passive, null)
+                            && vehicle.getTopology().edgesConnecting(fixture.hull(), fixture.door()).size() == 2
+                            && connector(helper, fixture.hull(), HINGE_ADVANCED).getJoint() == hingeJoint,
+                    "重接后恢复两条平行边且门轴关节不变");
+            coupler.onTick();
+            var data = new io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData(vehicle).normalized();
+            vehicle.onRemoveFromLevel();
+            restored = new VehicleCore(helper.getLevel(), data,
+                    io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode.FULL_STATE);
+            RegularPart restoredHull = restored.getPartMap().get(fixture.hull().getUuid());
+            RegularPart restoredDoor = restored.getPartMap().get(fixture.door().getUuid());
+            helper.assertTrue(restoredHull != null && restoredDoor != null
+                            && restoredHull.findSubsystem(COUPLER) instanceof CouplerSubsystem rc && rc.isConnected()
+                            && restored.getTopology().edgesConnecting(restoredHull, restoredDoor).size() == 2
+                            && connector(helper, restoredHull, LOCK).hasPart()
+                            && connector(helper, restoredDoor, DOOR_LOCK).hasPart(),
+                    "FULL_STATE 应恢复原部件身份、两条平行边、双端引用与 connected 标记");
             helper.succeed();
         } finally {
-            vehicle.onRemoveFromLevel();
+            if (restored != null) restored.onRemoveFromLevel();
+            else vehicle.onRemoveFromLevel();
         }
     }
 
@@ -173,135 +239,6 @@ public final class CouplerGameTest {
     }
 
     /**
-     * 陈旧图边：Connector 已被旁路解开、图里却还留着锁扣边时，巡检删边并清除标记。
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void staleGraphEdgeIsDropped(GameTestHelper helper) {
-        Fixture fixture = Fixture.create(helper);
-        VehicleCore vehicle = fixture.vehicle();
-        AdvancedConnector lock = fixture.activeLock();
-        SimpleConnector passive = fixture.passiveLock();
-        try {
-            helper.assertTrue(vehicle.attachConnector(lock, passive, null), "锁扣边应能建立");
-            fixture.coupler().onTick();
-            helper.assertTrue(fixture.coupler().isConnected(), "前置条件：标记应已补正");
-            helper.assertTrue(vehicle.getTopology()
-                            .edgesConnecting(fixture.hull(), fixture.door()).size() == 2,
-                    "前置条件：应有门轴与锁扣两条边");
-
-            // 绕过 VehicleCore 直接解扣：引用与关节清了，图边故意留下。
-            helper.assertTrue(lock.detach(false), "直接解扣应成立");
-            helper.assertTrue(fixture.coupler().isConnected(), "标记尚未对账，暂时仍为 true");
-
-            fixture.coupler().onTick();
-            helper.assertFalse(fixture.coupler().isConnected(), "失去配对引用后标记应清除");
-            helper.assertTrue(vehicle.getTopology()
-                            .edgesConnecting(fixture.hull(), fixture.door()).size() == 1,
-                    "陈旧锁扣边应被巡检删除，只留下门轴边");
-            helper.succeed();
-        } finally {
-            vehicle.onRemoveFromLevel();
-        }
-    }
-
-    /**
-     * 双端引用互指但拓扑里缺边：巡检补入边并补正 {@code connected}，不重复接合、不重建关节。
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void missingGraphEdgeIsRepaired(GameTestHelper helper) {
-        Fixture fixture = Fixture.create(helper);
-        VehicleCore vehicle = fixture.vehicle();
-        AdvancedConnector lock = fixture.activeLock();
-        SimpleConnector passive = fixture.passiveLock();
-        try {
-            helper.assertTrue(vehicle.attachConnector(lock, passive, null), "锁扣边应能建立");
-            helper.assertTrue(vehicle.getTopology().removeConnection(
-                            com.mojang.datafixers.util.Pair.of((AbstractConnector) lock, passive)),
-                    "前置条件：锁扣边应能从图里移除");
-            helper.assertTrue(vehicle.getTopology()
-                            .edgesConnecting(fixture.hull(), fixture.door()).size() == 1,
-                    "移除后只应剩门轴边");
-            var missing = vehicle.getTopology().joints();
-            helper.assertTrue(missing.rootedAt(lock.subPart).uniquePath(passive.subPart).size() == 1,
-                    "持有原图的载具只按已登记动态边构造关节快照");
-
-            fixture.coupler().onTick();
-            helper.assertTrue(fixture.coupler().isConnected(), "双端引用互指时 connected 应被补正");
-            helper.assertTrue(lock.hasPart() && passive.hasPart(), "补边不得重建或改动 Connector 配对");
-            helper.assertTrue(vehicle.getTopology()
-                            .edgesConnecting(fixture.hull(), fixture.door()).size() == 2,
-                    "巡检应补回锁扣边");
-            var repaired = vehicle.getTopology().joints();
-            helper.assertTrue(repaired != missing && repaired.rootedAt(lock.subPart).uniquePath(passive.subPart).isEmpty(),
-                    "补边后两部件间的路径应恢复为闭环");
-            helper.assertTrue(vehicle.attachConnector(lock, passive, null) && vehicle.getTopology().joints() == repaired,
-                    "重放同一次接合不能使已绑定的关节快照失效");
-            helper.succeed();
-        } finally {
-            vehicle.onRemoveFromLevel();
-        }
-    }
-
-    /**
-     * {@code connected} 必须进入子系统同步脏值：服务端对账写 true 后，本轮批次里应出现一个
-     * 布尔真值字段。客户端声音基线依赖同一条同步通道。
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void connectedReachesSyncDirtyValues(GameTestHelper helper) {
-        Fixture fixture = Fixture.create(helper);
-        VehicleCore vehicle = fixture.vehicle();
-        try {
-            helper.assertTrue(vehicle.attachConnector(fixture.activeLock(), fixture.passiveLock(), null),
-                    "锁扣边应能建立");
-            fixture.coupler().packDirtyValues(); // 排空构造期的默认字段
-            fixture.coupler().onTick();          // 对账把 connected 写成 true
-            helper.assertTrue(fixture.coupler().isConnected(), "双端互指应补正标记");
-            boolean synced = fixture.coupler().packDirtyValues().stream()
-                    .anyMatch(value -> value.value() instanceof Boolean flag && flag);
-            helper.assertTrue(synced, "connected 应作为布尔同步字段进入本轮批次");
-            helper.succeed();
-        } finally {
-            vehicle.onRemoveFromLevel();
-        }
-    }
-
-    /**
-     * 跨 {@code Part} 的两条平行边：解掉锁扣边再重接，门轴关节实例不变、图边始终恰好两条。
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
-    public static void lockEdgeCanBeDetachedAndReattachedBesideHinge(GameTestHelper helper) {
-        Fixture fixture = Fixture.create(helper);
-        VehicleCore vehicle = fixture.vehicle();
-        AdvancedConnector lock = fixture.activeLock();
-        SimpleConnector passive = fixture.passiveLock();
-        try {
-            helper.assertTrue(vehicle.attachConnector(lock, passive, null), "锁扣边应能建立");
-            var hingeJoint = connector(helper, fixture.hull(), HINGE_ADVANCED).getJoint();
-            helper.assertTrue(hingeJoint != null, "门轴关节应已建立");
-
-            vehicle.detachConnections(
-                    java.util.List.of(com.mojang.datafixers.util.Pair.of((AbstractConnector) lock, passive)),
-                    java.util.Map.of());
-            helper.assertFalse(lock.hasPart() && passive.hasPart(), "解扣后锁扣双端应空闲");
-            helper.assertTrue(connector(helper, fixture.hull(), HINGE_ADVANCED).getJoint() == hingeJoint,
-                    "解扣锁扣不得改动门轴关节实例");
-            helper.assertTrue(vehicle.getTopology()
-                            .edgesConnecting(fixture.hull(), fixture.door()).size() == 1,
-                    "解扣后只应剩门轴边");
-
-            helper.assertTrue(vehicle.attachConnector(lock, passive, null), "锁扣边应能重接");
-            helper.assertTrue(vehicle.getTopology()
-                            .edgesConnecting(fixture.hull(), fixture.door()).size() == 2,
-                    "重接后应恰好两条平行边，不得重复写图");
-            helper.assertTrue(connector(helper, fixture.hull(), HINGE_ADVANCED).getJoint() == hingeJoint,
-                    "重接锁扣不得重建门轴关节");
-            helper.succeed();
-        } finally {
-            vehicle.onRemoveFromLevel();
-        }
-    }
-
-    /**
      * 只剩一条锁扣边的「配重」：断开后两件成为两个连通分量，原部件实例与 UUID 保留。
      *
      * <p>夹具刻意不建门轴边，也不让装配期自动补接：门先单独 {@code addPart}，再用
@@ -343,43 +280,6 @@ public final class CouplerGameTest {
         } finally {
             vehicle.onRemoveFromLevel();
         }
-    }
-
-    /**
-     * 完整状态恢复：跨 {@code Part} 的锁扣边随原 {@code ConnectionData} 重建，
-     * {@code connected} 随子系统 NBT 恢复，不需要重新按几何捕获。
-     */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 120)
-    public static void fullStateRestoreKeepsLockEdgeAndFlag(GameTestHelper helper) {
-        Fixture fixture = Fixture.create(helper);
-        VehicleCore vehicle = fixture.vehicle();
-        helper.assertTrue(vehicle.attachConnector(fixture.activeLock(), fixture.passiveLock(), null),
-                "锁扣边应能建立");
-        fixture.coupler().onTick();
-        helper.assertTrue(fixture.coupler().isConnected(), "前置条件：逻辑配对应为已连接");
-
-        var data = new io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData(vehicle).normalized();
-        vehicle.onRemoveFromLevel();
-
-        VehicleCore restored = new VehicleCore(helper.getLevel(), data,
-                io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode.FULL_STATE);
-        try {
-            RegularPart hull = restored.getPartMap().get(fixture.hull().getUuid());
-            RegularPart door = restored.getPartMap().get(fixture.door().getUuid());
-            helper.assertTrue(hull != null && door != null, "恢复后应保留原部件身份");
-            var subsystem = hull.findSubsystem(COUPLER);
-            helper.assertTrue(subsystem instanceof CouplerSubsystem, "恢复后车体仍应安装锁扣");
-            helper.assertTrue(((CouplerSubsystem) subsystem).isConnected(),
-                    "FULL_STATE 应恢复 connected");
-            helper.assertTrue(restored.getTopology().edgesConnecting(hull, door).size() == 2,
-                    "门轴边与锁扣边都应由原连接记录重建");
-            helper.assertTrue(connector(helper, hull, LOCK).hasPart()
-                            && connector(helper, door, DOOR_LOCK).hasPart(),
-                    "锁扣双端引用应随连接记录恢复");
-        } finally {
-            restored.onRemoveFromLevel();
-        }
-        helper.succeed();
     }
 
     /**

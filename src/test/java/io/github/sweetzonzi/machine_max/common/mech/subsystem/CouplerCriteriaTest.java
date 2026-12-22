@@ -1,9 +1,15 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CouplerSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.util.data.Axis;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -67,5 +73,38 @@ class CouplerCriteriaTest {
         assertEquals(0f, CouplerCriteria.captureForce(0f, 0f, 100f));
         assertEquals(0f, CouplerCriteria.captureForce(Float.NaN, 0.04f, 100f));
         assertEquals(0f, CouplerCriteria.captureForce(0f, 0.04f, Float.POSITIVE_INFINITY));
+    }
+
+    @Test
+    void staticAttrEnforcesLockVsCaptureRearmDistanceAndDirectionalAxis() {
+        BasicSubsystemStaticAttr.BasicAttr basic = new BasicSubsystemStaticAttr.BasicAttr(
+                20f, true, false, false, BasicSubsystemStaticAttr.BasicParticleAttr.DEFAULT);
+
+        // lock > capture 被拒绝
+        assertThrows(IllegalArgumentException.class, () -> new CouplerSubsystemStaticAttr(
+                basic, 0.01f, 0.02f, 0f, 3f, 0.25f, 2f,
+                CouplerSubsystemStaticAttr.DEFAULT_SEPARATION_IMPULSE, null, false, false,
+                CouplerSubsystemStaticAttr.CouplerSoundAttr.DEFAULT));
+
+        // 旋转轴不可作分离方向
+        assertThrows(IllegalArgumentException.class, () -> new CouplerSubsystemStaticAttr(
+                basic, 0.02f, 0.01f, 0f, 3f, 0.25f, 2f, 8f, Axis.XR, false, false,
+                CouplerSubsystemStaticAttr.CouplerSoundAttr.DEFAULT));
+        assertThrows(IllegalArgumentException.class, () -> CouplerSubsystemStaticAttr.CODEC.codec().parse(
+                JsonOps.INSTANCE, JsonParser.parseString(
+                        "{\"capture_distance\":0.04,\"lock_distance\":0.015,\"lock_angle_tolerance\":3.0,"
+                                + "\"separation_direction\":\"zr\"}")));
+
+        // rearmDistance 取 capture 与 lock * rearmMultiplier 较大者
+        CouplerSubsystemStaticAttr byLock = new CouplerSubsystemStaticAttr(
+                basic, 0.02f, 0.015f, 0f, 3f, 0.25f, 2f,
+                CouplerSubsystemStaticAttr.DEFAULT_SEPARATION_IMPULSE, null, false, false,
+                CouplerSubsystemStaticAttr.CouplerSoundAttr.DEFAULT);
+        CouplerSubsystemStaticAttr byCapture = new CouplerSubsystemStaticAttr(
+                basic, 0.04f, 0.01f, 0f, 3f, 0.25f, 2f,
+                CouplerSubsystemStaticAttr.DEFAULT_SEPARATION_IMPULSE, null, false, false,
+                CouplerSubsystemStaticAttr.CouplerSoundAttr.DEFAULT);
+        assertEquals(0.03f, byLock.rearmDistance(), 1e-6f);
+        assertEquals(0.04f, byCapture.rearmDistance(), 1e-6f);
     }
 }

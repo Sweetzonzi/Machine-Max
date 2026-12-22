@@ -8,6 +8,9 @@ import net.minecraft.world.phys.Vec2;
 import io.github.sweetzonzi.machine_max.client.input.ThirdPersonViewpoint;
 import io.github.sweetzonzi.machine_max.client.input.AimPointResolver;
 import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
+import io.github.sweetzonzi.machine_max.network.payload.ViewInputPayload;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
 import org.junit.jupiter.api.Test;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
@@ -303,5 +306,28 @@ class ViewMathTest {
             Vector3f z=MyQuaternion.rotate(ViewMath.axisAlong(direction),Vector3f.UNIT_Z,null);
             assertEquals(0,new Vec3(z.x,z.y,z.z).normalize().subtract(direction.normalize()).length(),1e-5);
         }
+    }
+
+    @Test void inputCodecPreservesFullTargetAndDoublePrecision() {
+        var point = new Vec3(20000000.125, -10.25, -20000000.375);
+        var input = new ViewInputPayload(12, 3, 14, 5, 1, point, deg(12, 25));
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            ViewInputPayload.STREAM_CODEC.encode(buffer, input);
+            var decoded = ViewInputPayload.STREAM_CODEC.decode(buffer);
+            assertEquals(input.aimPoint(), decoded.aimPoint());
+            assertEquals(input.subPartId(), decoded.subPartId());
+            assertEquals(input.seatIndex(), decoded.seatIndex());
+            assertEquals(input.viewPartId(), decoded.viewPartId());
+            assertEquals(input.viewIndex(), decoded.viewIndex());
+            assertEquals(input.controlGroup(), decoded.controlGroup());
+            assertTrue(input.relativeAim().equals(decoded.relativeAim()));
+            assertTrue(decoded.isFinite());
+            assertEquals(0, buffer.readableBytes());
+        } finally {
+            buffer.release();
+        }
+        assertFalse(new ViewInputPayload(12, 0, -1, -1, 0, new Vec3(Double.NaN, 0, 0), Vec2.ZERO).isFinite());
+        assertFalse(new ViewInputPayload(12, 0, -1, -1, 0, Vec3.ZERO, new Vec2(Float.NaN, 0)).isFinite());
     }
 }

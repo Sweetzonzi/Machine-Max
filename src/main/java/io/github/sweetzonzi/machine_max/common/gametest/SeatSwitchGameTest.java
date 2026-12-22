@@ -186,18 +186,42 @@ public final class SeatSwitchGameTest {
         return expected;
     }
 
+    /** 优先找带 ≥2 个座位的部件以同时覆盖子零件/子系统声明序；没有时退回单座部件。 */
+    private static Selection multiSeatOrSinglePart() {
+        return PartDefinitions.regular(false).values().stream()
+                .flatMap(type -> type.variants.entrySet().stream()
+                        .filter(entry -> entry.getValue().subParts.values().stream()
+                                .flatMap(sub -> sub.getSubsystems().values().stream())
+                                .filter(attr -> attr instanceof SeatSubsystemAttr)
+                                .count() >= 2)
+                        .map(entry -> new Selection(type, entry.getKey())))
+                .findFirst()
+                .orElseGet(SeatSwitchGameTest::seatPart);
+    }
+
     @GameTest(template = "part_foundation", batch = "mmSeatSwitch", timeoutTicks = 100)
     public static void seatEnumerationFollowsStructureAndIsRepeatable(GameTestHelper helper) {
-        Selection selected = seatPart();
+        Selection firstSelection = multiSeatOrSinglePart();
+        Selection secondSelection = seatPart();
         Level level = helper.getLevel();
-        RegularPart part = PartFactory.createRegular(selected.type(), selected.variant(), level);
+        RegularPart partA = PartFactory.createRegular(firstSelection.type(), firstSelection.variant(), level);
+        RegularPart partB = PartFactory.createRegular(secondSelection.type(), secondSelection.variant(), level);
+        // 故意按 UUID 降序插入装配体，保证枚举结果不是碰巧继承插入顺序。
+        boolean aHigher = partA.getUuid().compareTo(partB.getUuid()) > 0;
+        RegularPart high = aHigher ? partA : partB;
+        RegularPart low = aHigher ? partB : partA;
         VehicleCore vehicle = null;
         try {
-            vehicle = new VehicleCore(level, part);
+            vehicle = new VehicleCore(level, high);
+            vehicle.addPart(low);
+            helper.assertTrue(high.getUuid().compareTo(low.getUuid()) > 0, "夹具必须以 UUID 降序插入两个部件");
+
             List<SeatSubsystem> seats = vehicle.getAllSeats();
-            helper.assertTrue(!seats.isEmpty(), "装配体里应当至少有一个座位");
+            helper.assertTrue(seats.size() >= 2, "多部件夹具应至少包含 2 个座位，实际 " + seats.size());
             List<SeatSubsystem> expected = expectedSeatOrder(vehicle);
             helper.assertTrue(seats.equals(expected), "座位枚举必须按 部件 UUID 升序 → 子零件声明序 → 子系统声明序");
+            helper.assertTrue(seats.getFirst().getSubPart().part == low,
+                    "UUID 较小的部件虽然晚加入，其座位仍必须排在前面");
             helper.assertTrue(vehicle.getAllSeats().equals(seats), "同一台载具反复枚举得到同一顺序");
 
             SeatSubsystem seat = seats.getFirst();
@@ -210,7 +234,10 @@ public final class SeatSwitchGameTest {
             helper.succeed();
         } finally {
             if (vehicle != null) vehicle.onRemoveFromLevel();
-            else part.destroy();
+            else {
+                high.discardUnattached();
+                low.discardUnattached();
+            }
         }
     }
 

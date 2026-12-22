@@ -162,4 +162,24 @@ class PartsFormatContractTest {
             buffer.release();
         }
     }
+
+    @Test
+    void respawnableCopiesResetSplitFragmentWhileLegacyMissingFieldDefaultsFalse() {
+        Map<String, RegularPartData> parts = new LinkedHashMap<>();
+        RegularPartData p = part("00000000-0000-0000-0000-000000000001");
+        parts.put(p.uuid, p);
+        VehicleData fragment = new VehicleData("fragment", UUID.randomUUID(), Vec3.ZERO, Vec3.ZERO, Vec3.ZERO, 1f,
+                parts, List.of(), List.of(), BlueprintMeta.EMPTY, true);
+
+        assertFalse(fragment.rebased().isSplitFragment(), "收纳后的副本重新放置时是整车");
+        assertFalse(fragment.normalized().isSplitFragment(), "蓝图副本重新放置时是整车");
+        assertTrue(fragment.withNewName("renamed").isSplitFragment(), "仅改名的世界状态副本仍是残件");
+        assertTrue(fragment.withMeta(BlueprintMeta.EMPTY).isSplitFragment(), "附加元信息不改变残件身份");
+
+        JsonObject json = encode(fragment);
+        assertTrue(VehicleData.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().isSplitFragment());
+        json.remove("split_fragment");
+        assertFalse(VehicleData.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().isSplitFragment(),
+                "旧存档没有该字段时应按整车载入");
+    }
 }

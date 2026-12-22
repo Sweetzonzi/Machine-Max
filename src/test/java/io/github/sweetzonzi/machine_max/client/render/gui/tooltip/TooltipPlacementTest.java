@@ -44,14 +44,15 @@ class TooltipPlacementTest {
      */
     @Test
     void keepsOnScreenAndStillMovesWhenNeitherSideFits() {
-        double[] nearLeft = TooltipPlacement.place(60, 100, 364, 196, 320, 80,
+        double[] nearLeft = TooltipPlacement.place(10, 100, 364, 196, 320, 80,
                 OFFSET_X, OFFSET_Y, MARGIN);
         double[] nearRight = TooltipPlacement.place(300, 100, 364, 196, 320, 80,
                 OFFSET_X, OFFSET_Y, MARGIN);
 
-        assertEquals(40.0d, nearLeft[0], 0.01d, "应贴向屏幕右侧而不是固定左边距");
-        assertEquals(40.0d, nearRight[0], 0.01d);
-        assertTrue(nearLeft[0] + 320 <= 364 - MARGIN + 0.01d, "面板不得溢出屏幕");
+        assertEquals(22.0d, nearLeft[0], 0.01d, "光标靠左时应随光标落在右侧偏移处");
+        assertEquals(40.0d, nearRight[0], 0.01d, "两侧都放不下时应贴向屏幕右侧上限");
+        assertTrue(nearLeft[0] < nearRight[0], "面板应随光标在可用区间内滑动");
+        assertTrue(nearRight[0] + 320 <= 364 - MARGIN + 0.01d, "面板不得溢出屏幕");
     }
 
     /**

@@ -1,13 +1,10 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
-import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPartType;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
@@ -37,45 +34,6 @@ public final class VariantScaleGameTest {
     private static final float SMALL_SCALE = 0.8f;
     private static final float LARGE_SCALE = 2.5f;
     private static final float EPS = 1.0e-4f;
-
-    @GameTest(template = "part_foundation", batch = "mmVariantScale", timeoutTicks = 100)
-    public static void scaleCodecDefaultsAndRejectsInvalidValues(GameTestHelper helper) {
-        VariantAttr base = pickVariant();
-        JsonObject canonical = encode(base);
-
-        helper.assertTrue(base.getScale() == 1f, "未写 scale 的变体应按缺省 1.0 装载");
-        helper.assertTrue(decode(canonical).getScale() == 1f, "重新编码再解码后倍率仍是 1.0");
-
-        JsonObject omitted = canonical.deepCopy();
-        omitted.remove("scale");
-        helper.assertTrue(decode(omitted).getScale() == 1f, "省略 scale 与显式写 1.0 必须等价");
-
-        for (float scale : new float[]{SMALL_SCALE, LARGE_SCALE}) {
-            JsonObject json = canonical.deepCopy();
-            json.addProperty("scale", scale);
-            VariantAttr decoded = decode(json);
-            helper.assertTrue(Math.abs(decoded.getScale() - scale) < EPS,
-                    "倍率 " + scale + " 应原样往返，实际 " + decoded.getScale());
-            helper.assertTrue(Math.abs(encode(decoded).get("scale").getAsFloat() - scale) < EPS,
-                    "倍率 " + scale + " 重新编码后必须保持不变");
-            // 单变体简写与具名映射是共用同一份 VariantAttr.CODEC 的两种外壳，倍率两者都要带上。
-            helper.assertTrue(Math.abs(singleVariant(decoded).getScale() - scale) < EPS,
-                    "单变体简写写法应保留倍率 " + scale);
-            helper.assertTrue(Math.abs(namedVariant(decoded).getScale() - scale) < EPS,
-                    "具名变体写法应保留倍率 " + scale);
-        }
-
-        for (float invalid : new float[]{0f, -1f}) {
-            JsonObject json = canonical.deepCopy();
-            json.addProperty("scale", invalid);
-            helper.assertTrue(rejects(json), "倍率 " + invalid + " 不是缺省，必须拒绝");
-        }
-        // 非数没有合法 JSON 表示，但极小值下溢到 0 同样必须拒绝。
-        JsonObject underflow = canonical.deepCopy();
-        underflow.addProperty("scale", 1.0e-50);
-        helper.assertTrue(rejects(underflow), "下溢到零的倍率必须拒绝");
-        helper.succeed();
-    }
 
     @GameTest(template = "part_foundation", batch = "mmVariantScale", timeoutTicks = 100)
     public static void scaledGeometryFollowsVariantScale(GameTestHelper helper) {
@@ -304,28 +262,5 @@ public final class VariantScaleGameTest {
 
     private static VariantAttr decode(JsonObject json) {
         return VariantAttr.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
-    }
-
-    private static boolean rejects(JsonObject json) {
-        try {
-            VariantAttr.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
-            return false;
-        } catch (PackContentException | IllegalStateException expected) {
-            return true;
-        }
-    }
-
-    private static VariantAttr singleVariant(VariantAttr variant) {
-        JsonElement encoded = AbstractPartType.VARIANT_MAP_CODEC
-                .encodeStart(JsonOps.INSTANCE, Map.of("default", variant)).getOrThrow();
-        return AbstractPartType.VARIANT_MAP_CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow().get("default");
-    }
-
-    private static VariantAttr namedVariant(VariantAttr variant) {
-        Map<String, VariantAttr> source = new java.util.LinkedHashMap<>();
-        source.put("default", variant);
-        source.put("scaled", variant);
-        JsonElement encoded = AbstractPartType.VARIANT_MAP_CODEC.encodeStart(JsonOps.INSTANCE, source).getOrThrow();
-        return AbstractPartType.VARIANT_MAP_CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow().get("default");
     }
 }

@@ -68,20 +68,21 @@ import java.util.OptionalInt;
 public final class RewardBatchGameTest {
     private RewardBatchGameTest() {}
 
+    /** 战果批次载荷往返：大批次全量保留、仅余额包、连接点/子系统/部件/整车/断带及缺省目标混批解码。 */
     @GameTest(template = "part_foundation", batch = "mmRewardBatch")
-    public static void rewardBatchPreservesFullList(GameTestHelper helper) {
+    public static void rewardBatchPayloadRoundTripsAllRewardTypes(GameTestHelper helper) {
         var entries = new ArrayList<RewardBatchEntry>();
         var hit = new HitReward(0, HitReward.Outcome.PENETRATED, PlayerReward.NO_TARGET);
         entries.add(new RewardBatchEntry(hit, 3, 30));
         for (int id = 0; id < 128; id++) entries.add(new RewardBatchEntry(new EntityKillReward(10, id), 1, 10));
 
         var copy = roundTrip(helper, new PlayerRewardBatchPayload(OptionalInt.of(42), entries));
-        helper.assertTrue(copy.balance().orElseThrow() == 42, "应保留绝对余额");
-        helper.assertTrue(copy.entries().size() == 129, "大批次必须包含全部条目");
+        helper.assertTrue(copy.balance().orElseThrow() == 42 && copy.entries().size() == 129,
+                "应保留绝对余额与全部大批次条目");
         var merged = copy.entries().getFirst();
         helper.assertTrue(merged.reward() instanceof HitReward decoded && decoded.outcome == hit.outcome
                         && decoded.subPartId == PlayerReward.NO_TARGET && merged.count() == 3 && merged.totalScore() == 30,
-                "合并命中应保留档位、次数和总分，而不是重新按代表条目计分");
+                "合并命中应保留档位、次数和总分");
         for (int id = 0; id < 128; id++) {
             var entry = copy.entries().get(id + 1);
             helper.assertTrue(entry.reward() instanceof EntityKillReward kill && kill.entityId == id
@@ -89,44 +90,12 @@ public final class RewardBatchGameTest {
         }
         var balanceOnly = new PlayerRewardBatchPayload(OptionalInt.of(0), List.of());
         helper.assertTrue(balanceOnly.equals(roundTrip(helper, balanceOnly)), "仅余额的包也应可往返");
-        helper.succeed();
-    }
 
-    /**
-     * 验证连接点数字地址可以与其他战果混批，缺省地址不消耗后续条目的字节。
-     *
-     * @param helper 提供真实注册表和断言
-     */
-    @GameTest(template = "part_foundation", batch = "mmRewardBatch")
-    public static void connectorDetachAddressRoundTrips(GameTestHelper helper) {
-        int score = RewardScoring.connectorDetach();
-        var known = new ConnectorDetachReward(score, 418, 3);
-        var unknown = new ConnectorDetachReward(score, PlayerReward.NO_TARGET, PlayerReward.NO_TARGET);
-        var kill = new EntityKillReward(10, 16);
-        var batch = new PlayerRewardBatchPayload(OptionalInt.empty(), List.of(
-                new RewardBatchEntry(known, 1, score), new RewardBatchEntry(unknown, 1, score),
-                new RewardBatchEntry(kill, 1, kill.score())));
-        var entries = roundTrip(helper, batch).entries();
-        helper.assertTrue(entries.get(0).reward() instanceof ConnectorDetachReward detach
-                        && detach.subPartId == known.subPartId && detach.connectorIndex == known.connectorIndex
-                        && detach.score() == score && entries.get(0).totalScore() == score,
-                "连接断开条目应保留所属子零件 ID、声明序号和得分");
-        helper.assertTrue(entries.get(1).reward() instanceof ConnectorDetachReward detach
-                        && detach.subPartId == PlayerReward.NO_TARGET && detach.connectorIndex == PlayerReward.NO_TARGET,
-                "查不到目标时应保留通用断开战果");
-        helper.assertTrue(entries.get(2).reward() instanceof EntityKillReward decoded && decoded.entityId == kill.entityId,
-                "缺省目标不得影响后续条目");
-        helper.succeed();
-    }
-
-    /**
-     * 子系统保留声明序号，部件、整车、断带各自保留数字目标，能同包解码。
-     *
-     * @param helper 真服务端注册表与断言入口
-     */
-    @GameTest(template = "part_foundation", batch = "mmRewardBatch")
-    public static void remainingBattleRewardsRoundTrip(GameTestHelper helper) {
-        var entries = List.of(
+        int detachScore = RewardScoring.connectorDetach();
+        var mixed = List.of(
+                new RewardBatchEntry(new ConnectorDetachReward(detachScore, 418, 3), 1, detachScore),
+                new RewardBatchEntry(new ConnectorDetachReward(detachScore, PlayerReward.NO_TARGET, PlayerReward.NO_TARGET), 1, detachScore),
+                new RewardBatchEntry(new EntityKillReward(10, 16), 1, 10),
                 new RewardBatchEntry(new SubsystemDisableReward(100, 300, 4), 1, 100),
                 new RewardBatchEntry(new PartDestroyReward(150, 301), 1, 150),
                 new RewardBatchEntry(new VehicleDestroyReward(500, 302), 1, 500),
@@ -134,20 +103,28 @@ public final class RewardBatchGameTest {
                 new RewardBatchEntry(new SubsystemHitReward(12, 300, 4), 2, 32),
                 new RewardBatchEntry(new SubsystemHitReward(5, PlayerReward.NO_TARGET, PlayerReward.NO_TARGET), 1, 5),
                 new RewardBatchEntry(new TrackHitReward(15), 2, 25));
-        var decoded = roundTrip(helper, new PlayerRewardBatchPayload(OptionalInt.empty(), entries)).entries();
-        helper.assertTrue(decoded.get(0).reward() instanceof SubsystemDisableReward subsystem
-                && subsystem.subPartId == 300 && subsystem.subsystemIndex == 4, "瘫痪保留宿主和声明序");
-        helper.assertTrue(decoded.get(1).reward() instanceof PartDestroyReward part && part.subPartId == 301, "部件保留根地址");
-        helper.assertTrue(decoded.get(2).reward() instanceof VehicleDestroyReward vehicle && vehicle.subPartId == 302, "整车保留代表地址");
-        helper.assertTrue(decoded.get(3).reward() instanceof TrackBreakReward track && track.subPartId == 303, "断带保留受击成员地址");
-        helper.assertTrue(decoded.get(4).reward() instanceof SubsystemHitReward hit && hit.subPartId == 300
-                && hit.subsystemIndex == 4 && hit.score() == 12 && decoded.get(4).count() == 2
-                && decoded.get(4).totalScore() == 32, "子系统命中独立编码地址、分数和合并信息");
-        helper.assertTrue(decoded.get(5).reward() instanceof SubsystemHitReward hit
-                && hit.subPartId == PlayerReward.NO_TARGET && hit.subsystemIndex == PlayerReward.NO_TARGET,
+        var decoded = roundTrip(helper, new PlayerRewardBatchPayload(OptionalInt.empty(), mixed)).entries();
+        helper.assertTrue(decoded.get(0).reward() instanceof ConnectorDetachReward detach
+                        && detach.subPartId == 418 && detach.connectorIndex == 3 && detach.score() == detachScore,
+                "连接断开条目应保留所属子零件 ID、声明序号和得分");
+        helper.assertTrue(decoded.get(1).reward() instanceof ConnectorDetachReward detach
+                        && detach.subPartId == PlayerReward.NO_TARGET && detach.connectorIndex == PlayerReward.NO_TARGET,
+                "查不到目标时应保留通用断开战果");
+        helper.assertTrue(decoded.get(2).reward() instanceof EntityKillReward kill && kill.entityId == 16,
+                "缺省目标不得影响后续条目");
+        helper.assertTrue(decoded.get(3).reward() instanceof SubsystemDisableReward sub
+                && sub.subPartId == 300 && sub.subsystemIndex == 4, "瘫痪保留宿主和声明序");
+        helper.assertTrue(decoded.get(4).reward() instanceof PartDestroyReward part && part.subPartId == 301, "部件保留根地址");
+        helper.assertTrue(decoded.get(5).reward() instanceof VehicleDestroyReward vehicle && vehicle.subPartId == 302, "整车保留代表地址");
+        helper.assertTrue(decoded.get(6).reward() instanceof TrackBreakReward track && track.subPartId == 303, "断带保留受击成员地址");
+        helper.assertTrue(decoded.get(7).reward() instanceof SubsystemHitReward subHit && subHit.subPartId == 300
+                && subHit.subsystemIndex == 4 && subHit.score() == 12 && decoded.get(7).count() == 2
+                && decoded.get(7).totalScore() == 32, "子系统命中独立编码地址、分数和合并信息");
+        helper.assertTrue(decoded.get(8).reward() instanceof SubsystemHitReward subHit
+                && subHit.subPartId == PlayerReward.NO_TARGET && subHit.subsystemIndex == PlayerReward.NO_TARGET,
                 "缺省子系统地址不影响后继条目");
-        helper.assertTrue(decoded.get(6).reward() instanceof TrackHitReward hit && hit.score() == 15
-                && decoded.get(6).count() == 2 && decoded.get(6).totalScore() == 25, "履带命中只需分数，不传名称或成员地址");
+        helper.assertTrue(decoded.get(9).reward() instanceof TrackHitReward trackHit && trackHit.score() == 15
+                && decoded.get(9).count() == 2 && decoded.get(9).totalScore() == 25, "履带命中只需分数");
         helper.succeed();
     }
 

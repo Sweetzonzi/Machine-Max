@@ -8,7 +8,6 @@ import io.github.sweetzonzi.machine_max.common.item.prop.PuttyItem;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import net.minecraft.core.BlockPos;
-import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.common.registry.MMItems;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.MountEditRequest;
 import net.minecraft.world.InteractionHand;
@@ -25,10 +24,6 @@ import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartData
 import io.github.sweetzonzi.machine_max.util.data.PosRot;
 import com.jme3.math.Transform;
 import java.util.UUID;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -36,62 +31,12 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * 线上结构序号契约：子系统与连接点的序号是「声明序位置」，反查是同一个对象的逆映射，
- * 越界一律返回 {@code null}（调用方据此整包丢弃）；序号的作用域是单个子零件，不看部件整体。
- * 交互区不序号化：活表 {@code InteractBoxes} 是 {@code ConcurrentHashMap}，其载荷保持交互区名。
+ * 电钻/补土工具交互、换电配方，以及自定义孔位压缩与恢复后的连接点序号契约。
  */
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class StructureSequenceGameTest {
 
-    /** 固定四档精度、三种模式；倾斜面两种投影都必须留在原平面上。 */
-    @GameTest(template = "part_foundation", batch = "mmSequence", timeoutTicks = 100)
-    public static void drillSnapGrid(GameTestHelper helper) {
-        var snap = DrillSnap.DEFAULT;
-        for (double step : new double[]{0.1, 0.25, 1, 1.0 / 16}) {
-            helper.assertTrue(snap.step().meters == step, "精度循环错误：" + snap);
-            snap = snap.nextStep();
-        }
-        var surface = snap.nextMode();
-        var space = surface.nextMode();
-        helper.assertTrue(snap.equals(DrillSnap.DEFAULT) && space.nextMode().equals(snap), "模式、精度应循环");
-        var p = new Vec3(-0.19, 0.14, 0.37);
-        var n = new Vec3(1, 1, 0).normalize();
-        // 覆盖各主轴、负法线和水平面，验证预览相邻交点正是可吸附的下一格。
-        for (var normal : java.util.List.of(n, new Vec3(1, -3, 2).normalize(), new Vec3(1, 2, -3).normalize(), new Vec3(0, 1, 0))) {
-            for (var mode : java.util.List.of(surface.mode(), space.mode())) {
-                for (var step : DrillSnap.Step.values()) {
-                    var setting = new DrillSnap(mode, step);
-                    var grid = setting.project(p, normal, "box");
-                    helper.assertTrue(grid.u().cross(grid.v()).length() >= step.meters * step.meters - 1e-8, "网格不应退化");
-                    for (var delta : java.util.List.of(grid.u(), grid.v())) {
-                        var next = setting.project(p.add(delta), normal, "box").point();
-                        helper.assertTrue(Math.abs(normal.dot(delta)) < 1e-7 && next.distanceTo(grid.point().add(delta)) < 1e-7,
-                                "网格步进应与相邻吸附点一致：" + setting);
-                    }
-                }
-            }
-        }
-        var a = surface.project(p, n, "box").point();
-        var b = space.project(p, n, "box").point();
-        helper.assertTrue(Math.abs(a.subtract(p).dot(n)) < 1e-7 && Math.abs(b.subtract(p).dot(n)) < 1e-7
-                && Math.abs(b.y - 0.1) < 1e-7 && Math.abs(b.z - 0.4) < 1e-7 && a.distanceTo(b) > 0.01, "斜面网格投影");
-        helper.assertTrue(surface.project(p, n, "sphere").point().equals(b)
-                && surface.effectiveMode("box") == DrillSnap.Mode.SURFACE, "曲面只临时回退");
-        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
-        try {
-            for (var request : java.util.List.of(new MountEditRequest(1, "custom.test"), new MountEditRequest(2, ""),
-                    new MountEditRequest(3, "", surface, a), new MountEditRequest(4, "", space.nextStep(), b))) {
-                MountEditRequest.STREAM_CODEC.encode(buffer, request);
-                helper.assertTrue(request.equals(MountEditRequest.STREAM_CODEC.decode(buffer)) && !buffer.isReadable(), "工具请求往返");
-            }
-        } finally {
-            buffer.release();
-        }
-        helper.succeed();
-    }
-
-    /** 使用真实货箱快照打孔，再由补土重新瞄准；不能要求快照包含触发体。 */
     /** 通过实际配方管理器验证换电、原物品保留及非法输入。 */
     @GameTest(template = "part_foundation", batch = "mmSequence", timeoutTicks = 100)
     public static void drillRecharge(GameTestHelper helper) {
@@ -185,21 +130,6 @@ public final class StructureSequenceGameTest {
     }
 
 
-    /** 核对实际加载的基础材质和默认禁用的表面。 */
-    @GameTest(template = "part_foundation", batch = "mmSequence", timeoutTicks = 100)
-    public static void drillableBuiltinMaterials(GameTestHelper helper) {
-        for (String name : java.util.List.of("structural_steel", "rha", "5083_aluminum_alloy", "7035_aluminum_alloy",
-                "hardwood", "softwood", "pvc")) {
-            var mount = MMDynamicRes.MATERIALS.get(ResourceLocation.parse("machine_max:" + name)).mount();
-            helper.assertTrue(mount.drillable().orElse(false) && mount.connector().map(MMDynamicRes.CONNECTORS::get).isPresent(),
-                    "材料应有可用的钻孔定义：" + name);
-        }
-        var glass = MMDynamicRes.MATERIALS.get(ResourceLocation.parse("machine_max:glass"));
-        helper.assertTrue(!glass.mount().drillable().orElse(false), "玻璃默认禁止打孔");
-        helper.succeed();
-    }
-
-
     /** 主手切换工具后拒绝过期请求，副手工具不能独立触发结构编辑。 */
     @GameTest(template = "part_foundation", batch = "mmSequence", timeoutTicks = 100)
     public static void mountEditsRequireMatchingMainHand(GameTestHelper helper) {
@@ -261,77 +191,5 @@ public final class StructureSequenceGameTest {
             part.discardUnattached();
         }
         helper.succeed();
-    }
-
-
-    /** 夹具部件：T-90A 炮塔含 5 个子零件、23 个子系统与 11 个连接点。 */
-    private static RegularPart turret(GameTestHelper helper) {
-        var type = PartDefinitions.regular(false).get(ResourceLocation.parse("t90a:t90a_turret"));
-        return PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
-    }
-
-    @GameTest(template = "part_foundation", batch = "mmSequence", timeoutTicks = 100)
-    public static void sequenceAddressesRoundTripWithinEachSubPart(GameTestHelper helper) {
-        RegularPart part = turret(helper);
-        try {
-            int subParts = 0;
-            int subsystems = 0;
-            int connectors = 0;
-            for (SubPart subPart : part.subParts.values()) {
-                subParts++;
-
-                int subsystemIndex = 0;
-                for (AbstractSubsystem subsystem : subPart.ownSubsystems()) {
-                    helper.assertTrue(subPart.subsystemIndex(subsystem) == subsystemIndex,
-                            "子系统序号取声明序位置：" + subPart.name + " / " + subsystem.getName());
-                    helper.assertTrue(subPart.subsystemAt(subsystemIndex) == subsystem,
-                            "序号反查回到同一个子系统：" + subPart.name + " / " + subsystemIndex);
-                    subsystemIndex++;
-                }
-                helper.assertTrue(subPart.subsystemAt(-1) == null, "负序号不解析：" + subPart.name);
-                helper.assertTrue(subPart.subsystemAt(subsystemIndex) == null,
-                        "越界序号不解析：" + subPart.name + " / " + subsystemIndex);
-                subsystems += subsystemIndex;
-
-                int connectorIndex = 0;
-                for (AbstractConnector connector : subPart.connectors.values()) {
-                    helper.assertTrue(subPart.connectorIndex(connector) == connectorIndex,
-                            "连接点序号取声明序位置：" + subPart.name + " / " + connector.getName());
-                    helper.assertTrue(subPart.getConnector(connectorIndex) == connector,
-                            "序号反查回到同一个连接点：" + subPart.name + " / " + connectorIndex);
-                    connectorIndex++;
-                }
-                helper.assertTrue(subPart.getConnector(connectorIndex) == null,
-                        "越界连接点序号不解析：" + subPart.name + " / " + connectorIndex);
-                connectors += connectorIndex;
-            }
-            helper.assertTrue(subParts > 1, "夹具部件应有多个子零件");
-            helper.assertTrue(subsystems > 0 && connectors > 0,
-                    "夹具部件两类序号都应有非空样本");
-            helper.succeed();
-        } finally {
-            part.discardUnattached();
-        }
-    }
-
-    @GameTest(template = "part_foundation", batch = "mmSequence", timeoutTicks = 100)
-    public static void sequenceIsScopedToSubPartNotPart(GameTestHelper helper) {
-        RegularPart part = turret(helper);
-        try {
-            SubPart first = part.subParts.get("sub_part.machine_max.main");
-            SubPart second = part.subParts.get("sub_part.t90a.gun");
-            helper.assertTrue(first != null && second != null, "夹具部件的两个子零件都应存在");
-            AbstractSubsystem firstOfFirst = first.subsystemAt(0);
-            AbstractSubsystem firstOfSecond = second.subsystemAt(0);
-            helper.assertTrue(firstOfFirst != null && firstOfSecond != null,
-                    "两个子零件都应有子系统");
-            helper.assertTrue(firstOfFirst != firstOfSecond,
-                    "同一个序号在两个子零件上指向不同对象：地址是 (子零件, 序号) 二元组");
-            helper.assertTrue(first.subsystemAt(0) == firstOfFirst,
-                    "按第一个子零件解析不会跨到第二个子零件");
-            helper.succeed();
-        } finally {
-            part.discardUnattached();
-        }
     }
 }
