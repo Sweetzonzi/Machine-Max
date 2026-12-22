@@ -16,6 +16,8 @@ import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Quaternionfc;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
@@ -45,28 +47,65 @@ public final class AssemblyIK {
     }
 
     /**
-     * 从最高驱动连接点到末端刚体寻找唯一的 A → B 路径。末端点以末端刚体质心为原点，单位为米。
-     * 在连接尚未挂入、路径有歧义或驱动端冲突时返回空。绑定可复用至装配结构或模型变化。
+     * 物理线程绑定仅追踪位置的任务。绑定可复用至装配结构或模型变化。
+     *
+     * @param root 最高驱动连接点
+     * @param end 末端刚体
+     * @param tip 末端刚体质心系内的挂点位置（米）
+     * @return 唯一可用的 A → B 路径，挂点或路径无效时返回空
      */
     @Nullable
     public Chain bindPosition(AdvancedConnector root, SubPart end, Vector3fc tip) {
-        return bindPath(root, end, tip, true);
+        return bindPath(root, end, tip, null, true);
+    }
+
+    /**
+     * 物理线程绑定可追踪位置和朝向的挂点。绑定时复制局部位姿，目标四元数表示
+     * 挂点在首关节父刚体质心系内的朝向。可单独提交旋转目标。
+     *
+     * @param root 最高驱动连接点
+     * @param end 末端刚体
+     * @param tip 末端刚体质心系内的挂点位置（米），空值取末关节的子侧枢轴，使该关节旋转只影响朝向
+     * @param orientation 挂点在末端刚体质心系内的旋转，须为有限非零四元数
+     * @return 唯一可用的 A → B 路径，位姿或路径无效时返回空
+     */
+    @Nullable
+    public Chain bindPose(AdvancedConnector root, SubPart end, @Nullable Vector3fc tip, Quaternionfc orientation) {
+        float norm = orientation.lengthSquared();
+        if (!Float.isFinite(norm) || norm <= 0f) return null;
+        return bindPath(root, end, tip, new Quaternionf(orientation).normalize(), true);
     }
 
     /**
      * 装配加载期间独占身体时，可在关节入场前绑定路径供 {@link Chain#composeAnimation} 采样。
-     * 运行期 IK 仍需通过 {@link #bindPosition} 验证物理空间与驱动器状态。
+     * 运行期在物理线程通过 {@link #bindPosition} 或 {@link #bindPose} 验证物理空间与驱动器状态。
+     *
+     * @param root 最高驱动连接点
+     * @param end 末端刚体
+     * @param tip 末端刚体质心系内的挂点位置（米）
+     * @return 唯一的 A → B 采样路径，挂点或路径无效时返回空
      */
     @Nullable
     public Chain bindAnimation(AdvancedConnector root, SubPart end, Vector3fc tip) {
-        return bindPath(root, end, tip, false);
+        return bindPath(root, end, tip, null, false);
     }
 
+    /**
+     * 物理线程或装配独占加载期校验唯一驱动路径，记录绑定时的装配版本。
+     *
+     * @param root 最高驱动连接点
+     * @param end 末端刚体
+     * @param tip 末端局部挂点（米），空值取末关节的子侧枢轴
+     * @param orientation 局部单位四元数，空值表示只追踪位置
+     * @param live 是否要求关节已入场且驱动器有效
+     * @return 可用的路径，校验失败时返回空
+     */
     @Nullable
-    private Chain bindPath(AdvancedConnector root, SubPart end, Vector3fc tip, boolean live) {
+    private Chain bindPath(AdvancedConnector root, SubPart end, @Nullable Vector3fc tip,
+                           @Nullable Quaternionfc orientation, boolean live) {
         var assembly = root.subPart.part.assembly;
         if (assembly == null || assembly.getSubsystemController() != controller || end.part.assembly != assembly
-                || !tip.isFinite() || root.subPart == end) return null;
+                || (tip != null && !tip.isFinite()) || root.subPart == end) return null;
         long revision = controller.bindingRevision;
         var graph = assembly.getTopology().joints();
         if (graph.incidentEdges(root.subPart).isEmpty()) return null;
@@ -85,7 +124,8 @@ public final class AssemblyIK {
             if (i == 0 && driver == null) return null;
             edges[i] = new JointPose(socket, driver, joint);
         }
-        var chain = new Chain(revision, graph, edges, end, tip);
+        if (tip == null) tip = edges[edges.length - 1].frames.b.getTranslation(new Vector3f());
+        var chain = new Chain(revision, graph, edges, end, tip, orientation);
         return chain.isValid(live) ? chain : null;
     }
 
@@ -96,7 +136,8 @@ public final class AssemblyIK {
         private final JointPose[] path;
         private final SubPart end;
         private final ModelInstance[] models;
-        private final Vector3f tip;
+        private final Matrix4f anchor;
+        private final boolean positionOnly;
         private final Vector3f origin;
         private final float length;
         private final float[] sampleAxes = new float[6];
@@ -104,12 +145,25 @@ public final class AssemblyIK {
         private IKTarget target;
         private boolean requested;
 
-        private Chain(long revision, JointGraph graph, JointPose[] path, SubPart end, Vector3fc tip) {
+        /**
+         * 物理线程或独占加载期保存路径快照，预计算挂点变换和各段长度之和。
+         *
+         * @param revision 装配绑定版本
+         * @param graph 路径所属的关节图
+         * @param path 从根到末端的非空驱动路径
+         * @param end 末端刚体
+         * @param tip 末端局部挂点（米）
+         * @param orientation 局部单位四元数，空值表示只追踪位置
+         */
+        private Chain(long revision, JointGraph graph, JointPose[] path, SubPart end, Vector3fc tip,
+                      @Nullable Quaternionfc orientation) {
             this.revision = revision;
             this.graph = graph;
             this.path = path;
             this.end = end;
-            this.tip = new Vector3f(tip);
+            anchor = new Matrix4f().translation(tip);
+            positionOnly = orientation == null;
+            if (orientation != null) anchor.rotate(orientation);
             origin = path[0].frames.a.getTranslation(new Vector3f());
             models = new ModelInstance[path.length + 1];
             float sum = 0;
@@ -217,6 +271,10 @@ public final class AssemblyIK {
         return true;
     }
 
+    /**
+     * 物理线程按本步请求重建骨架和挂点，保留每条链各自的求解模式。
+     * 未参与本步的路径释放关节保持量，旧绑定随骨架失效。
+     */
     private void rebuild() {
         for (var chain : bound) {
             chain.binding = null;
@@ -248,8 +306,8 @@ public final class AssemblyIK {
         }
         rig = new SkeletonInstance(new Skeleton(nodes));
         for (var chain : pending) {
-            var anchor = new SkeletonAnchor(indices.get(chain.end), new Matrix4f().translation(chain.tip));
-            chain.binding = rig.bind(anchor, indices.get(chain.path[0].socket.attachedConnector.subPart), true);
+            var anchor = new SkeletonAnchor(indices.get(chain.end), chain.anchor);
+            chain.binding = rig.bind(anchor, indices.get(chain.path[0].socket.attachedConnector.subPart), chain.positionOnly);
             bound.add(chain);
         }
     }

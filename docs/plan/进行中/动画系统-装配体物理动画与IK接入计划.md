@@ -1,8 +1,8 @@
 # 装配体物理动画与 IK 接入计划
 
-**状态**　进行中。2026-12-20。MM 已接入跨部件位置 IK，ARMS 两种常规型已接入左臂精瞄。已在服务端 GameTest 检查关节指令和任务释放，实机受击、换装与多机负载待验证。
+**状态**　进行中。2026-12-20。MM 支持跨部件位置和位姿 IK，ARMS 普通腿与轮足常规型已接入战斗模式右臂跟瞄。已在服务端 GameTest 检查关节指令和任务释放，实机受击、换装与多机负载待验证。
 
-**首个交付场景**　玩家操控常规型，右键进入精瞄，左臂随准星抬起。瞄准近处时，左手伸向命中点。瞄准远处时，左臂朝目标伸出，肘部留一点弯曲。躯干和左臂同步播放动作，IK 只修正左肩和左肘。精瞄时打偏前臂，刚体可以让位，随后由电机和弹簧带回。退出精瞄后，手臂平滑回到当前播放进度对应的动作。
+**首个交付场景**　常规型进入战斗模式后低持枪，腰射和精瞄时右臂沿主武器的执行指向举枪，在关节可达范围内保持屈肘。躯干和右臂同步播放动作，IK 只修正右肩和右肘。跟瞄时打偏前臂，刚体可以让位，随后由电机和弹簧带回。退回低持枪或退出战斗模式时，手臂平滑回到当前播放进度对应的动作。
 
 ## 1. 联动部件的动画约定
 
@@ -55,19 +55,19 @@ ARMS 的 [MechaPlayAnimAction](../../../../ARMS-Core/src/main/java/io/github/swe
 
 ## 3. 绑定逻辑骨架
 
-[IPartAssembly](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/IPartAssembly.java) 的两种宿主都有 [SubsystemController](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/SubsystemController.java)。控制器通过 `ik()` 按需创建 [AssemblyIK](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/AssemblyIK.java)，使用 Spark 的 [Skeleton](../../../../Spark-Core/src/main/kotlin/cn/solarmoon/spark_core/animation/skeleton/Skeleton.kt) 和 [SkeletonInstance](../../../../Spark-Core/src/main/kotlin/cn/solarmoon/spark_core/animation/skeleton/SkeletonInstance.kt)。无任务的装配体不分配骨架。调用方用 `bindPosition(root, end, tip)` 指定最高驱动连接点、末端 SubPart 和相对其质心的局部点。绑定失败返回空值。任务组合稳定时复用骨架和工作区。
+[IPartAssembly](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/assembly/IPartAssembly.java) 的两种宿主都有 [SubsystemController](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/SubsystemController.java)。控制器通过 `ik()` 按需创建 [AssemblyIK](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/AssemblyIK.java)，使用 Spark 的 [Skeleton](../../../../Spark-Core/src/main/kotlin/cn/solarmoon/spark_core/animation/skeleton/Skeleton.kt) 和 [SkeletonInstance](../../../../Spark-Core/src/main/kotlin/cn/solarmoon/spark_core/animation/skeleton/SkeletonInstance.kt)。无任务的装配体不分配骨架。调用方用 `bindPosition(root, end, tip)` 指定最高驱动连接点、末端 SubPart 和相对其质心的局部点。`bindPose(root, end, tip, orientation)` 还接收相对末端刚体的局部四元数，可以提交纯旋转或位置与旋转组合目标。位姿链的 `tip` 传空时取末关节子侧枢轴，末关节旋转只改变该挂点的朝向。绑定失败返回空值。任务组合稳定时复用骨架和工作区。
 
 1. **从连接关系取节点和边。** 节点对应实际 SubPart，边来自同装配内已配对并装入物理空间的 connector 和 `New6Dof`。同时包含 Part 内部和跨 Part 的连接。只看 Part 级图会漏掉肘、膝。运行时按对象身份定位，同名骨骼和左右变体可以并存。
-2. **任务只指明范围和末端。** 从最高参与的驱动连接点到末端 SubPart 自动寻找唯一路径。以肩为界时，胸是只读参照，肩的子节点上臂是 `rig.bind(hand, upperArmIndex, true)` 的根。这里 `true` 表示只追位置。手臂的肘由路径自动包含。内容作者无需逐节列链或指定算法。
+2. **任务只指明范围和末端。** 从最高参与的驱动连接点到末端 SubPart 自动寻找唯一路径。以肩为界时，胸是只读参照，上臂是 `rig.bind(anchor, upperArmIndex, positionOnly)` 的根。`bindPosition` 传 `true`，`bindPose` 传 `false`。手臂的肘由路径自动包含。内容作者无需逐节列链或指定算法。
 3. **只开放可驱动的轴。** IK 只能修改有效 `joint_driver` 的 `axes` 中允许参与求解的轴，受安装限位约束。参与权重为零时保留本步动画。固定连接保留安装变换，锁定轴保留锁定值。路径中仅知道当前姿态的轴可以只读参与 FK。遇到无明确姿态来源、多个控制器争用、含闭环的歧义路径时停用受影响的任务，保留正常动画。
 4. **独立分支可以同时工作。** 固定底座上的两条机械臂可以共享只读祖先。互不相连的树各自绑定。按稳定的业务优先级提交任务，若一项会改动另一项依赖的祖先，检查 `CONFLICT` 并保留先提交任务的结果。不要依赖集合遍历顺序。首版只允许一个任务控制腰部。
-5. **末端点必须有实际来源。** 常规型的 `LeftHandLocator` 是骨名。绑定时把该骨的枢轴换算到前臂刚体质心系，作为固定手部测量点 `hand`。手腕保留视觉动画。使用模型 locator 的任务应先用 [SubPart.hasLocator](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/SubPart.java) 校验，缺名时禁用绑定并指出缺失项，避免把单位变换误当末端点。
+5. **末端点必须有实际来源。** 常规型的 `LeftHandLocator` 是骨名。绑定时把该骨的枢轴换算到前臂刚体质心系，作为固定手部测量点 `hand`。手腕保留视觉动画。使用模型 locator 的任务应先用 [SubPart.hasLocator](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/SubPart.java) 校验，缺名时禁用绑定并指出缺失项，避免把单位变换误当末端点。
 
 ## 4. 物理子步的读写顺序
 
-[VehicleCore.prePhysicsTick](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/VehicleCore.java) 与 [ArmsCore.prePhysicsTick](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/ArmsCore.java) 都会在部件混合结束后调用 `SubsystemController.postAnimationPhysicsTick()`。在这个方法遍历各子系统回调前完成汇总与求解。沿用宿主现有的加载、入场、销毁和权威端条件。服务端在现有物理线程上完成整条链的求解。ARMS 客户端仅消费同步来的身体位姿并运行表现层动画。
+[VehicleCore.prePhysicsTick](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/VehicleCore.java) 与 [ArmsCore.prePhysicsTick](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/ArmsCore.java) 都在部件混合结束后应用关节目标。ARMS 在 `AssemblyIK.sample()` 后提交跟瞄与落脚任务，统一调用 `rig.solve()` 和 `SubsystemController.applyAnimationTargets()`。不需要在采样后读取基础姿态的调用方可用 `SubsystemController.postAnimationPhysicsTick()` 完成采样、求解和应用。沿用宿主现有的加载、入场、销毁和权威端条件。服务端在现有物理线程上完成整条链的求解。ARMS 客户端仅消费同步来的身体位姿并运行表现层动画。
 
-物理线程在 `SubsystemController.prePhysicsTick()` 开始清理上步残留，在部件动画混合前调用 `Chain.submit(IKTarget)`。目标位置使用最高驱动端的刚体局部坐标，向量在本步求解结束前保持不变。只提交本步有效的任务。宿主在 `Chain.isValid()` 为假时重新查找末端与绑定。
+物理线程在 `SubsystemController.prePhysicsTick()` 开始清理上步残留，在部件动画混合前调用 `Chain.requestPose()` 声明挂点或用 `Chain.submit(IKTarget)` 提前提交已知目标。目标位置使用最高驱动端的刚体局部坐标，向量在本步求解结束前保持不变。只提交本步有效的任务。宿主在 `Chain.isValid()` 为假时重新查找末端与绑定。
 
 | 次序 | 操作 | 时序要求 |
 |---|---|---|
@@ -75,7 +75,7 @@ ARMS 的 [MechaPlayAnimAction](../../../../ARMS-Core/src/main/java/io/github/swe
 | 2 | 所有 Part 各自推进并混合动画 | 读取 `getPhysicsLocalTransform`，不读渲染插值，不额外调用 `physTick()` |
 | 3 | 装配体调用 `rig.beginStep()` 并准备基础姿态 | 写入同一子步的关节量、变换贡献及关节权重。每个显式轴节点写完 `basePose.coordinates(i)` 后调用 `basePose.compose(i)` |
 | 4 | 确定目标，依次 `submit`，统一 `solve` | 只在目标依赖本步基础末端位置时提前执行 `basePose.fk()`。用胸、腹等近处参照系计算目标，大世界坐标用双精度先相减再转局部系。所有任务按同一份基础姿态求值 |
-| 5 | 驱动器读取最终坐标和本步有效轴 | 同一轴的最终值只写一次。沿用 `applyTarget` 的限位逻辑，将一致的数值写入 [AdvancedConnector.animationTarget](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/connector/AdvancedConnector.java)、启用的弹簧平衡点及伺服目标 |
+| 5 | 驱动器读取最终坐标和本步有效轴 | 同一轴的最终值只写一次。沿用 `applyTarget` 的限位逻辑，将一致的数值写入 [AdvancedConnector.animationTarget](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/connector/AdvancedConnector.java)、启用的弹簧平衡点及伺服目标 |
 | 6 | 宿主消费指令，物理世界步进 | ARMS 在驱动写入后调用 [MechaControl.updateRootConstraint](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/MechaControl.java) 预测支撑。物理步进后读取实际刚体，客户端沿用宿主的位姿同步 |
 
 装配体上一次求解的 `pose` 可能还留在工作区。驱动器只能消费与当前子步、当前关节实例匹配的结果。整个装配体或某条链跳过求解时，也要使上一子步的贡献失效。对暂停后恢复、传送和切换对象的任务调用 `chain.clearHistory()`。
@@ -84,7 +84,7 @@ ARMS 的 [MechaPlayAnimAction](../../../../ARMS-Core/src/main/java/io/github/swe
 
 [JointPose](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/JointPose.java) 负责在 Bullet 轴号和骨架坐标槽之间换算。复用 [JointTargetSampler](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/JointTargetSampler.java) 的 `locatorBoneChain`、`animatedLocator`、`sample` 和 `servoTarget`。从驱动侧 locator 沿父链取到本 SubPart 的 `start_bone`，含两端。沿用现有的空起始骨、无效父链、倍率和质心规则。挂点和旋转约定见 [JointDriver 多级关节采样备忘](../进行中/动画系统-JointDriver多级关节采样备忘.md)。
 
-把本步动画采样出的指令按 Bullet 的六轴坐标填入基础姿态，平移为米、旋转为弧度。对于有动画贡献的轴，不用受力后的实际关节角覆盖动画。父侧是刚体 A、子侧是 B 时，直接从 `New6Dof.getFrameTransform` 取 A、B 两端安装帧。[AbstractConnector.attachJoint](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/connector/AbstractConnector.java) 已完成安装轴换基。以 XYZ 关节为例，`q` 依次对应 X、Y、Z、XR、YR、ZR。
+把本步动画采样出的指令按 Bullet 的六轴坐标填入基础姿态，平移为米、旋转为弧度。对于有动画贡献的轴，不用受力后的实际关节角覆盖动画。父侧是刚体 A、子侧是 B 时，直接从 `New6Dof.getFrameTransform` 取 A、B 两端安装帧。[AbstractConnector.attachJoint](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/connector/AbstractConnector.java) 已完成安装轴换基。以 XYZ 关节为例，`q` 依次对应 X、Y、Z、XR、YR、ZR。
 
 ```text
 G_B = G_A · frameA · T(q0, q1, q2) · Rz(−q5) · Ry(−q4) · Rx(−q3) · inverse(frameB)
@@ -122,7 +122,7 @@ G_B = G_A · frameA · T(q0, q1, q2) · Rz(−q5) · Ry(−q4) · Rx(−q3) · i
 
 结构变化时只发布失效信息，物理线程确认实际连接就绪后重建受影响的绑定。成员转移、断开重接、变体或模型换代、关节实例、安装帧、有效轴序及限位变化都需要复核。停用和损坏遵循驱动器的 `isActive()` 与宿主的有效性条件。无任务时不进行装配体 FK，不扫描整车的骨骼。
 
-### 4.4 ARMS 首例 · 左臂跟随玩家瞄准点
+### 4.4 ARMS 首例 · 战斗模式右臂跟随瞄准意图点
 
 [普通腿](../../../../ARMS-Core/src/main/resources/spark_modules/arms_core.builtin/arms_core/arms_frames/regular.json) 和 [轮足](../../../../ARMS-Core/src/main/resources/spark_modules/arms_core.builtin/arms_core/arms_frames/regular_wheel.json) 都以 [ArmsFrame.AimArm](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/part/ArmsFrame.java) 声明任务。未声明 `aim_arm` 的素体不创建跟瞄控制器。
 
@@ -130,34 +130,31 @@ G_B = G_A · frameA · T(q0, q1, q2) · Rz(−q5) · Ry(−q4) · Rx(−q3) · i
 {
   "aim_arm": {
     "sub_part": "chest",
-    "connector": "left_shoulder_socket",
-    "hand_bone": "LeftHandLocator",
+    "connector": "right_shoulder_socket",
+    "hand_bone": "RightHandLocator",
+    "muzzle_locator": "shotgun_aim",
     "reach": 0.9
   }
 }
 ```
 
-`sub_part` 和 `connector` 在核心 Part 上寻址，必须是装配图中已连接的高级连接点。[ArmAim](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/ArmAim.java) 在对侧 Part 的各 SubPart 中寻找唯一持有 `hand_bone` 的刚体。缺失或重名时停用该任务并给出提示。`reach` 是最大伸臂距离与臂长的比值，范围为 (0, 1]，缺省为 0.9。
+`sub_part` 和 `connector` 在核心 Part 上寻址，必须是装配图中已连接的高级连接点。[ArmAim](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/ArmAim.java) 在对侧 Part 的各 SubPart 中寻找唯一持有 `hand_bone` 的刚体。缺失或重名时停用该任务并给出提示。`muzzle_locator` 必须在手骨所属刚体上存在。`reach` 范围为 (0, 1]，缺省 0.9。有炮口时按该比例和两段臂长计算偏好的屈肘角。省略炮口时只跟踪手点，以该比例限制手点到肩的最大距离。
 
-**输入。** 复用 [ARMSClient.isAiming](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/client/ARMSClient.java) 的右键精瞄状态。在 [MechaInputPayload](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/network/payload/MechaInputPayload.java) 的 `keyFlags` 中用 `BIT_AIM` 表示精瞄，与现有的三维 `lookWorld` 一同经 [MechaInputHandler](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/MechaInputHandler.java) 校验控制权并写入 [输入快照](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/MechaConditionSnapshot.java)。`facingWorld` 只有水平方向，其他视角也可能填入该字段。自由回望的 `glanceWorld` 只影响头部。
+**输入。** 跟瞄要求 [ArmsCore#getOperatorMode](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/ArmsCore.java) 为 `OperatorMode.COMBAT`，并且持枪姿态为腰射或精瞄。三维 `lookWorld` 由 [MechaInputPayload](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/network/payload/MechaInputPayload.java) 经 [MechaInputHandler](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/MechaInputHandler.java) 校验控制权并写入 [输入快照](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/MechaConditionSnapshot.java)。右键精瞄控制镜头与交互，服务端通过 `BIT_AIM` 判定精瞄姿态。`facingWorld` 只有水平方向，其他视角也可能填入该字段。自由回望的 `glanceWorld` 只影响头部。
 
-**瞄准点。** [MechaPicker](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/client/camera/MechaPicker.java) 已将第三人称相机的观察点换算成从玩家眼位出发的方向。上行包只带方向，命中距离留在客户端。精瞄期间，服务端主线程每游戏刻从控制者眼位沿有效的 `lookWorld` 查询一次，先以方块轮廓截断，再取沿途更近的可选实体。样例取首个命中位置为世界点 `T`，射线在 64 格内落空就用远端点。将有效状态和目标点作为一份不可变快照发布。物理子步只读快照。联机时服务端取样与客户端准星圆环可能有时间差。
+**瞄准点。** [MechaPicker](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/client/camera/MechaPicker.java) 已将第三人称相机的观察点换算成从玩家眼位出发的方向。上行包只带方向，命中距离留在客户端。战斗模式下，服务端主线程每游戏刻从有效控制者眼位沿上行的 `lookWorld` 经 [ArmAim.aimPoint](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/ArmAim.java) 查询一次：先以方块轮廓截断，再取沿途更近的可选实体；样例取首个命中位置为世界点 `T`，射线在 64 格内落空就用远端点。中枢的武器信号源用同一方法求 `AimInputSignal.aimPoint`。物理子步在 MM 处理完主武器指令后读取 `WeaponControllerSubsystem#getTargetPosition`，让右臂跟随控制器采纳的锁定目标和火控修正。缺少本臂主武器指令时回退到手瞄点。目标对象仅在主线程读取。联机时服务端取样与客户端准星圆环可能有时间差。
 
-**手部目标。** 每个物理子步用当前胸部刚体作参照。设 `S` 为左肩安装点，`L` 为绑定时肩到肘、肘到手部测量点的两段长度之和。在世界系用双精度求出 `T − S`，旋转到胸部局部系得 `v`。以下 `S_local` 也在胸部系中。
+**炮口与屈肘。** [ArmAimPose](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/ArmAimPose.java) 在胸部质心系求解，`bindPose` 的位置取肘枢轴，朝向取前臂上的 `shotgun_aim`。其局部 −Z 沿肘到手的方向，位置与发射器使用的 `shotgun` 重合。手骨枢轴用于测量前臂长度。根据 `reach` 和余弦定理计算偏好的屈肘角，固定此角时整臂绕肩转动。炮口射线与以肩为球心、肩到目标距离为半径的球相交，把交点转到目标点即可同时得到肘的位置与炮口朝向。肩后摆受限时减小屈肘角，无法配出肘点时只提交旋转。
 
-```text
-handTarget = S_local + normalize(v) × min(length(v), 0.90 × L)
-```
+验收从肩肘驱动目标还原炮口位置与肘到手的世界方向，测量它同炮口到目标向量的夹角。发射器修正、控制器瞄准容差、锁定点与射击行为独立于手臂姿态任务。
 
-从肩指向命中点能补偿近处的视差。0.90 是常规型样例的伸臂比例，给肘部留出弯曲余量。只提交手部位置，朝向权重为零。验收看肩到手的连线。手指朝向、枪口朝向和物体交互都在任务范围外。超出关节限位时接受本步可达结果。
-
-进入精瞄时位置权重用 0.15 秒从 0 渐入到 1，正常退出时保持最后一个有效目标并用 0.15 秒渐出到 0，期间动画持续推进。方向无效、目标与肩重合、失去控制权或断臂时立即跳过任务，清理目标和求解历史。
+腰射或精瞄时 IK 权重用 0.12 秒从 0 渐入到 1，退回低持枪或退出战斗时保持最后一个有效目标点并用 0.12 秒渐出到 0，期间动画持续推进。方向无效、目标与肩重合、死亡、失去控制权、中枢停用或断臂时立即跳过任务，清理目标和求解历史。
 
 ## 5. 实施与验收
 
 ### 5.1 依赖与源码入口
 
-跨仓链接按三个仓库位于同一父目录编写。MM 的 [SubsystemKinds](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/attr/SubsystemKinds.java) 已注册 `joint_driver`。MM 和 ARMS 均使用 Spark-Core `1.0.1052` 与 BallisticsFramework `1.0.0.alpha.17`，ARMS 依赖 Machine-Max `1.0.2`。默认构建需先备好相应版本的二进制制品。
+跨仓链接按三个仓库位于同一父目录编写。MM 的 [SubsystemKinds](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/attr/SubsystemKinds.java) 已注册 `joint_driver`。跨仓联调需要包含 `AssemblyIK.bindPose` 的 Machine-Max 源码或对应构建产物。版本坐标见 [Machine-Max 配置](../../../gradle.properties) 与 [ARMS-Core 配置](../../../../ARMS-Core/gradle.properties)。
 
 源码联调时，MM 根目录使用 `-PmmUseUpstreamSources=true`，ARMS 根目录使用 `-ParmsUseUpstreamSources=true`。可用以下命令核实编译类路径中的 `project :Spark-Core`。
 
@@ -171,13 +168,13 @@ handTarget = S_local + normalize(v) × min(length(v), 0.90 × L)
 
 ### 5.2 分批交付
 
-[JointPoseTest](../../../src/test/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/JointPoseTest.java) 覆盖六种轴序、预旋转、平移、锁定轴和自由轴。[RegularFrameGameTest](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/gametest/RegularFrameGameTest.java) 的 `leftArmFollowsAim` 用玩家眼位和关节指令核对指向、肩肘接管、非参与关节与退出过渡，`positionTasksReleaseIndependently` 检查无动画时双臂独立接管、逐侧退出及预设恢复。下表包含后续实机验收目标。
+[JointPoseTest](../../../src/test/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/JointPoseTest.java) 覆盖六种轴序、预旋转、平移、锁定轴和自由轴。[RegularFrameGameTest](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/gametest/RegularFrameGameTest.java) 的 `rightArmFollowsAimInCombat` 与 `wheelArmAimsAtNearBlock` 用战斗模式、玩家眼位和关节指令核对近远目标的炮轴指向和屈肘角、右肩与右肘接管、非参与关节和退出过渡，`positionTasksReleaseIndependently` 检查无动画时双臂独立接管、逐侧退出及预设恢复。下表包含后续实机验收目标。
 
 | 批次 | 工作 | 可观察的验收结果 |
 |---|---|---|
 | 1 · MM 目标采样与执行 | 将 [JointDriverSubsystem](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/JointDriverSubsystem.java) 中与挂点和片段有关的采样逻辑放到可独立调用的位置，保留现有逐轴执行和释放入口 | 无 IK 的同一输入产生相同目标。仅有标量轨道不接管，单次片段结束会释放，保持末帧按权重工作。车门、滑轨和纯弹簧均可直接使用 |
 | 2 · MM 装配体骨架 | 从两端安装帧和实际驱动轴建立绑定，接入 `postAnimationPhysicsTick()`。用固定底座和两个关节构造测试装置 | 六种旋转顺序、非零预旋转、不同倍率、平移和锁定轴的 FK 可与 Bullet 对照。独立分支能同时工作，争用同一关节时按确定顺序处理。没有目标时不残留上步贡献 |
-| 3 · ARMS 左臂跟随瞄准点 | 从[常规型装配](../../../../ARMS-Core/src/main/resources/spark_modules/arms_core.builtin/arms_core/arms_frames/regular.json)解析躯干、上臂和前臂。精瞄时左右扫动、俯仰、切换近墙和远景、指向天空，最后退出精瞄 | 近处手部目标与命中点重合，远处肩到手部目标的距离保持在臂长的 90%，落空时继续跟随准星。肩肘共同工作，肘局部角不重复叠加肩角。IK 不写腰和右臂。受击能偏转并回正，退出后接回本步动画，停用后恢复预设 |
+| 3 · ARMS 战斗模式右臂跟随瞄准意图 | 从[常规型装配](../../../../ARMS-Core/src/main/resources/spark_modules/arms_core.builtin/arms_core/arms_frames/regular.json)解析躯干、上臂和前臂。腰射或精瞄时左右扫动、俯仰、切换近墙和远景、锁定移动目标并清锁，最后退出战斗 | 由肩肘指令还原炮口位置与轴线，检查近处视差、远处指向及屈肘姿态。右肩右肘共同工作，肘局部角不重复叠加肩角。IK 不写腰和左臂。受击能偏转并回正，退出后接回本步动画，停用后恢复预设 |
 | 4 · 生命周期和开销 | 测试断臂、重新安装、切换目标、传送、资源重载、低 LOD 和混装 | 不向失效关节写值，不沿用另一条手臂的历史。未参与联动的部件能播放独立片段。对比无任务、单臂、双臂与多装配体的物理步耗时和分配量 |
 
 单测用可独立构造的几何和动画片段，覆盖采样边界、轴映射、接管与释放。不要把某个内容包的固定角度、资源数量或特定题材写成通用算法的断言。复用 [JointTargetSamplerTest](../../../src/test/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/JointTargetSamplerTest.java)、[JointDriverDoorGameTest](../../../src/main/java/io/github/sweetzonzi/machine_max/common/gametest/JointDriverDoorGameTest.java) 和 [RegularFrameGameTest](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/gametest/RegularFrameGameTest.java) 的验证入口。
@@ -200,7 +197,7 @@ handTarget = S_local + normalize(v) × min(length(v), 0.90 × L)
 
 样例取 90%，常规型在 0.7 倍率下约为 0.50 m。需要让肘部多弯一些时可试用 80%。表中结果只反映静态目标的几何求解，受击回正、连续扫动和退出过渡需实机验证。
 
-以下两类任务在左臂跟随瞄准点的样例通过验收后分别设计。
+以下任务需要结合刚体的实际响应验收。
 
-- **持枪瞄准。** 常规型的 `AllGun` 和 `RightHandLocator` 位于前臂的不同分支。[LauncherSubsystem](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/LauncherSubsystem.java) 从刚体静态挂点的局部 −Z 取发射方向。用近处握点和枪口朝向描述持枪任务，远处目标用于确定方向。以实际枪口验证瞄准和发射。
+- **持枪瞄准。** 常规型的 `AllGun` 和 `RightHandLocator` 位于前臂的不同分支。[LauncherSubsystem](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/LauncherSubsystem.java) 从刚体静态挂点的局部 −Z 取发射方向。以肘点和枪口朝向描述持枪任务，另用运动中的实际枪口验证瞄准和发射。
 - **落脚和轮足。** 普通腿的脚踝只有视觉动画。[LocomotionAssembly](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/LocomotionAssembly.java) 按小腿碰撞几何最低点预测站高。上述样本中抬高鞋底中心 50 mm，两个碰撞盒的最低点高度变化范围为 8.84～76.88 mm。[MechaCharacter](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/MechaCharacter.java) 在驱动写入后才查询整机地面。逐脚落点需要独立取样，跟踪支撑相的接触点，并协调双腿共同升降与根约束的站高补偿。轮腿以轮心和半径描述支撑，保留车轮自转及实际接触牵引。
