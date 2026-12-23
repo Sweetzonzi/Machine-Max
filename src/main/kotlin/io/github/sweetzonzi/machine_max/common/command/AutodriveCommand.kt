@@ -12,6 +12,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore
 import net.minecraft.commands.CommandBuildContext
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
+import net.minecraft.commands.arguments.coordinates.Vec2Argument
 import net.minecraft.network.chat.Component
 import java.util.Locale
 
@@ -61,6 +62,27 @@ class AutodriveCommand : BaseCommand("autodrive", 4) {
                         .then(
                             Commands.argument("speed", speedArgument())
                                 .executes { sBend(it) }
+                        )
+                )
+        )
+        builder.then(
+            Commands.literal("goto")
+                .then(
+                    Commands.argument("pos", Vec2Argument.vec2())
+                        .executes { gotoPos(it, DEFAULT_GOTO_SPEED, null) }
+                        .then(
+                            Commands.argument("speed", speedArgument())
+                                .executes { gotoPos(it, DoubleArgumentType.getDouble(it, "speed"), null) }
+                                .then(
+                                    Commands.argument("heading", DoubleArgumentType.doubleArg(-360.0, 360.0))
+                                        .executes {
+                                            gotoPos(
+                                                it,
+                                                DoubleArgumentType.getDouble(it, "speed"),
+                                                Math.toRadians(DoubleArgumentType.getDouble(it, "heading"))
+                                            )
+                                        }
+                                )
                         )
                 )
         )
@@ -126,6 +148,31 @@ class AutodriveCommand : BaseCommand("autodrive", 4) {
         return 1
     }
 
+    /** 混合 A* 绕障导航到指定平面坐标（支持相对坐标 `~`），可选车速与目标朝向（度，+X 为 0，向 +Z 为正）。 */
+    private fun gotoPos(ctx: CommandContext<CommandSourceStack>, speed: Double, headingRad: Double?): Int {
+        val source = ctx.source
+        val ai = targetAi(source) ?: return 0
+        val pos = Vec2Argument.getVec2(ctx, "pos")
+        if (!ai.beginNavigateTo(pos.x.toDouble(), pos.y.toDouble(), headingRad, speed)) {
+            source.sendFailure(Component.literal("无法启动导航：车辆下方缺少连续地面、位姿不可用或没有有效车控。"))
+            return 0
+        }
+        val headingText = headingRad?.let { String.format(Locale.ROOT, "，终朝向 %.1f°", Math.toDegrees(it)) } ?: ""
+        source.sendSuccess(
+            {
+                Component.literal(
+                    String.format(
+                        Locale.ROOT,
+                        "混合 A* 导航已启动：目标 (%.1f, %.1f)%s，名义车速 %s m/s。",
+                        pos.x.toDouble(), pos.y.toDouble(), headingText, format(speed)
+                    )
+                )
+            },
+            false
+        )
+        return 1
+    }
+
     /** 不再跑参考：先按收尾程序刹车到停，停稳后再把输入交还车控。 */
     private fun stop(ctx: CommandContext<CommandSourceStack>): Int {
         val source = ctx.source
@@ -142,22 +189,29 @@ class AutodriveCommand : BaseCommand("autodrive", 4) {
     private fun status(ctx: CommandContext<CommandSourceStack>): Int {
         val source = ctx.source
         val ai = targetAi(source) ?: return 0
+        val navStatus = ai.autopilotNavStatus()
+        val navTag = if (navStatus.isNotEmpty()) " [$navStatus]" else ""
         val route = ai.autopilotRoute()
         if (route == null) {
+            if (ai.isNavigatingGoto) {
+                source.sendSuccess({ Component.literal("自动驾驶：后台规划中$navTag。") }, false)
+                return 1
+            }
             source.sendSuccess({ Component.literal("自动驾驶：未接管（没有装上的参考）。") }, false)
             return 1
         }
         val snapshot = ai.autopilotSnapshot()
         if (snapshot == null) {
             source.sendSuccess(
-                { Component.literal(String.format(Locale.ROOT, "自动驾驶：参考 %.1f m，还没跑第一拍。", route.length())) },
+                { Component.literal(String.format(Locale.ROOT, "自动驾驶%s：参考 %.1f m，还没跑第一拍。", navTag, route.length())) },
                 false
             )
             return 1
         }
         val line = String.format(
             Locale.ROOT,
-            "自动驾驶：%.1f / %.1f m，横向 %+.2f m，航向 %+.1f°，转向 %+.2f，车速 %.2f / %.2f m/s%s",
+            "自动驾驶%s：%.1f / %.1f m，横向 %+.2f m，航向 %+.1f°，转向 %+.2f，车速 %.2f / %.2f m/s%s",
+            navTag,
             snapshot.progress(), route.length(),
             snapshot.lateralError(),
             Math.toDegrees(snapshot.headingError()),
@@ -228,5 +282,6 @@ class AutodriveCommand : BaseCommand("autodrive", 4) {
          * `stop` 与 `status` 必须还找得到它，否则那次停止会落空、车按上一拍指令继续跑。
          */
         const val TARGET_RANGE = 64.0
+        const val DEFAULT_GOTO_SPEED = 8.0
     }
 }

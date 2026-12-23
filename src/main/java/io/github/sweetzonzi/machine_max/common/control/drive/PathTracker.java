@@ -31,6 +31,9 @@ public final class PathTracker {
     /** 判定转向贴限的阈值。 */
     private static final double SATURATION_THRESHOLD = 0.999;
 
+    /** 反向滑行门限（m/s）：车速与参考方向相反且超过此值时先踩刹，不输出反方向油门。 */
+    private static final double OPPOSITE_SPEED_TOLERANCE = 0.1;
+
     private ReferencePath reference;
     private final SpeedEnvelope envelope;
     private final TrackingTuning tuning;
@@ -82,7 +85,7 @@ public final class PathTracker {
      *
      * @param position 控制点的世界坐标（格），{@code y} 分量不参与计算
      * @param heading 车体航向（rad），从 +X 轴转向 +Z 轴为正
-     * @param speed 控制点沿车身前向的速度（m/s），负值按 0 处理
+     * @param speed 控制点沿车身前向的有符号速度（m/s）：前进为正，倒车为负
      * @param dt 距上一拍的时间（s），须为有限正数
      * @return 本拍驾驶指令与全部中间量
      * @throws IllegalArgumentException 时间步非正，或位姿、车速含非有限数
@@ -97,7 +100,12 @@ public final class PathTracker {
         if (!Double.isFinite(speed)) {
             throw new IllegalArgumentException("车速必须是有限数（m/s），实际为 " + speed);
         }
-        double currentSpeed = Math.max(speed, 0.0);
+        // d = +1 前进，d = -1 倒车：
+        // 运动学满足 ė = d·v_s·θ_e，ë = v_s²·(κ_w - κ_ref)（d² = 1），
+        // 故横向误差反馈与偏置积分同号，航向误差反馈与横摆阻尼按 d 翻号。
+        double direction = reference.isReverse() ? -1.0 : 1.0;
+        double signedTravelSpeed = direction * speed;
+        double currentSpeed = Math.max(signedTravelSpeed, 0.0);
         double yawRate = hasPreviousHeading
                 ? ReferencePath.wrapAngle(heading - previousHeading) / dt
                 : 0.0;
@@ -119,13 +127,13 @@ public final class PathTracker {
         double omega = 1.0 / tuning.responseTime();
         double feedbackGain = omega * omega / (controlSpeed * controlSpeed);
         double headingGain = 2.0 * tuning.damping() * omega / controlSpeed;
-        double curvatureFeedback = -feedbackGain * lateralError - headingGain * headingError;
+        double curvatureFeedback = -feedbackGain * lateralError - direction * headingGain * headingError;
 
         double curvatureFeedForward = preview.curvature();
-        double yawRateError = yawRate - controlSpeed * foot.curvature();
+        double yawRateError = yawRate - direction * controlSpeed * foot.curvature();
         yawRateErrorFiltered += (yawRateError - yawRateErrorFiltered)
                 * Math.min(1.0, dt / (TrackingDefaults.YAW_RATE_FILTER + dt));
-        double curvatureDamping = -tuning.counterSteer() * yawRateErrorFiltered / controlSpeed;
+        double curvatureDamping = -direction * tuning.counterSteer() * yawRateErrorFiltered / controlSpeed;
 
         trim -= tuning.steerTrimRate() * lateralError * dt;
         trim = Math.max(-TrackingDefaults.TRIM_LIMIT, Math.min(TrackingDefaults.TRIM_LIMIT, trim));
@@ -134,12 +142,20 @@ public final class PathTracker {
                 (curvatureFeedForward + curvatureFeedback + curvatureDamping)
                         * envelope.radiusAtSpeed(controlSpeed) + trim);
 
-        double speedError = speedLimit - currentSpeed;
-        double rawLongitudinal = tuning.speedKp() * speedError + tuning.speedKi() * speedIntegral;
-        integrateSpeed(speedError, rawLongitudinal, dt);
-        double longitudinal = clampToUnit(rawLongitudinal);
-        DriveCommand command = new DriveCommand(
-                steer, Math.max(longitudinal, 0.0), Math.max(-longitudinal, 0.0));
+        DriveCommand command;
+        if (signedTravelSpeed < -OPPOSITE_SPEED_TOLERANCE) {
+            // 仍在朝参考的反方向滑动：先踩脚刹停住，不挂反方向油门（避免触发车控的反向裁剪或积分饱和）
+            double brake = clampToUnit(tuning.speedKp() * (-signedTravelSpeed));
+            command = new DriveCommand(steer, 0.0, Math.max(brake, 0.25));
+        } else {
+            double speedError = speedLimit - currentSpeed;
+            double rawLongitudinal = tuning.speedKp() * speedError + tuning.speedKi() * speedIntegral;
+            integrateSpeed(speedError, rawLongitudinal, dt);
+            double longitudinal = clampToUnit(rawLongitudinal);
+            double throttle = longitudinal > 0.0 ? direction * longitudinal : 0.0;
+            double brake = longitudinal < 0.0 ? -longitudinal : 0.0;
+            command = new DriveCommand(steer, throttle, brake);
+        }
 
         brakingEstimator.observe(currentSpeed, dt, command.brake(),
                 currentSpeed * currentSpeed * Math.abs(foot.curvature()));
@@ -254,6 +270,9 @@ public final class PathTracker {
             limit = Math.min(limit, Math.sqrt(limitHere * limitHere + 2.0 * planDeceleration * distance));
             distance = distance < HORIZON_BASE ? HORIZON_BASE : distance * 2.0;
         }
+        double remaining = Math.max(0.0, reference.length() - fromS);
+        double endLimit = reference.end().speedLimit();
+        limit = Math.min(limit, Math.sqrt(endLimit * endLimit + 2.0 * planDeceleration * remaining));
         return limit;
     }
 

@@ -52,7 +52,8 @@ io.github.sweetzonzi.machine_max/
 │   │   ├── PDController, PIDController, SteeringAssist, WrenchAllocator, RotationalMotorControl
 │   │   ├── aim/                     # 关节指向几何与解算：JointAimGeometry, AimMath ...
 │   │   ├── view/                    # 视角解算：ViewMath
-│   │   └── drive/                   # 横向跟踪与自动驾驶：PathTracker, ReferencePath, SpeedEnvelope ...
+│   │   ├── drive/                   # 横向跟踪与自动驾驶：PathTracker, ReferencePath, SpeedEnvelope ...
+│   │   └── nav/                     # 纯 Java 混合 A* 载具规划核：HybridAStarPlanner, NavGrid, AnalyticCurves ...
 │   ├── item/                        # PartItem, AssemblyItem, WeldingTorch, Crowbar, Blueprint ...
 │   │   └── prop/                    # 物品属性类
 │   ├── block/                       # Fabricator, ResearchTable, TotalStation, RoadBase
@@ -174,7 +175,8 @@ io.github.sweetzonzi.machine_max/
 | 修复渲染       | `client/render/renderer/`                      | VehicleWorldRenderer 遍历已登记载具的 SubPart |
 | 修复碰撞       | `common/mech/part/collision/`               | CollisionHandler + CollisionEffectManager |
 | 修复输入/控制    | `client/input/` + `common/mech/control/`       | 键盘 → 网络包 → 信号系统                           |
-| 修改自动驾驶跟踪   | `common/control/drive/`                        | PathTracker、ReferencePath、SpeedEnvelope；台架在 `src/test/.../control/drive/` |
+| 修改自动驾驶跟踪   | `common/control/drive/`                        | PathTracker、ReferencePath、SpeedEnvelope（含倒车段）；台架在 `src/test/.../control/drive/` |
+| 修改载具运动规划   | `common/control/nav/`、`common/mech/nav/`      | 纯 Java 规划核（HybridAStarPlanner、NavGrid 等）+ 世界采样/刚体簇包络/异步多段导航；台架与 GameTest 在 `control/nav/` 与 `AutopilotNavGameTest` |
 | 修复能源系统     | `common/mech/energy/`                          | EnergyGrid 直流总线                           |
 | 修改信号系统     | `common/mech/signal/`                          | SignalChannel, ISignalReceiver/Sender     |
 | 修改投射物      | `common/mech/projectile/`                      | ProjectileManager（SoA）、BFDamageApi        |

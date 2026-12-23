@@ -64,16 +64,18 @@ public final class ReferencePath {
 
     private final double spacing;
     private final double length;
+    private final boolean reverse;
     private final double[] xs;
     private final double[] zs;
     private final double[] headings;
     private final double[] curvatures;
     private final double[] speedLimits;
 
-    private ReferencePath(double spacing, double[] xs, double[] zs, double[] headings,
+    private ReferencePath(double spacing, boolean reverse, double[] xs, double[] zs, double[] headings,
                           double[] curvatures, double[] speedLimits) {
         this.spacing = spacing;
         this.length = spacing * (xs.length - 1);
+        this.reverse = reverse;
         this.xs = xs;
         this.zs = zs;
         this.headings = headings;
@@ -99,6 +101,19 @@ public final class ReferencePath {
      */
     public double length() {
         return length;
+    }
+
+    /**
+     * 本参考是否为倒车段。
+     *
+     * <p>单条参考恒为单向（纯前进或纯倒车），换向点由规划器拆成多条参考依次执行。
+     * 无论前进还是倒车，样点的 {@code heading} 始终是车头朝向，{@code curvature} 始终是转向曲率
+     * （正值为右打方向盘）；区别在于沿弧长前进时位置向车尾移动，且航向按 {@code -curvature} 变化。</p>
+     *
+     * @return 为 {@code true} 时表示倒车行驶，{@code false} 表示前进
+     */
+    public boolean isReverse() {
+        return reverse;
     }
 
     /**
@@ -300,12 +315,34 @@ public final class ReferencePath {
         private double startX;
         private double startZ;
         private double startHeading;
+        private boolean reverse;
 
         private Builder(double requestedSpacing) {
             if (!Double.isFinite(requestedSpacing) || requestedSpacing <= 0.0) {
                 throw new IllegalArgumentException("采样间距必须是有限正数（m），实际为 " + requestedSpacing);
             }
             this.requestedSpacing = requestedSpacing;
+        }
+
+        /**
+         * 标记本参考为倒车段。
+         *
+         * @return 本构建器
+         */
+        public Builder reverse() {
+            this.reverse = true;
+            return this;
+        }
+
+        /**
+         * 设置本参考的行驶方向。
+         *
+         * @param reverse 为 {@code true} 表示倒车段，{@code false} 表示前进段
+         * @return 本构建器
+         */
+        public Builder reverse(boolean reverse) {
+            this.reverse = reverse;
+            return this;
         }
 
         /**
@@ -348,7 +385,7 @@ public final class ReferencePath {
          * 追加一段定半径圆弧，是 {@link #arc(double, double)} 的常用写法。
          *
          * @param radius 半径（m），须为有限正数
-         * @param sweep 转角（rad），正值为右转；弧长按 {@code radius · |sweep|} 计算
+         * @param sweep 车头航向变化量（rad），正值为车头向右偏；弧长按 {@code radius · |sweep|} 计算
          * @return 本构建器
          */
         public Builder turn(double radius, double sweep) {
@@ -358,7 +395,8 @@ public final class ReferencePath {
             if (!Double.isFinite(sweep)) {
                 throw new IllegalArgumentException("转角必须是有限数（rad），实际为 " + sweep);
             }
-            return segment(Math.signum(sweep) / radius, Math.abs(sweep) * radius);
+            double direction = reverse ? -1.0 : 1.0;
+            return segment(direction * Math.signum(sweep) / radius, Math.abs(sweep) * radius);
         }
 
         private Builder segment(double curvature, double length) {
@@ -401,11 +439,33 @@ public final class ReferencePath {
          * @throws IllegalArgumentException 段为空、名义车速非正、入口车速为负、曲率超过满舵能力，或入场制动不可行
          */
         public ReferencePath build(double nominalSpeed, double entrySpeed, SpeedEnvelope envelope, TrackingTuning tuning) {
+            return build(nominalSpeed, entrySpeed, nominalSpeed, envelope, tuning);
+        }
+
+        /**
+         * 构建参考并沿弧长算出速度剖面，同时约束末端出口车速。
+         *
+         * <p>规划器在换向点（前进与倒车交界）和最终停靠点将 {@code exitSpeed} 置为 {@code 0}（或低速），
+         * 后向制动 pass 会自动沿参考往前推减速段，使车辆在终点前平顺刹停而不冲过头。</p>
+         *
+         * @param nominalSpeed 名义车速（m/s），须为有限正数
+         * @param entrySpeed 入口车速（m/s），车辆在 {@code s = 0} 处沿行驶方向的速率，须为有限非负数
+         * @param exitSpeed 出口车速上限（m/s），车辆在终点处的限速，须为有限非负数
+         * @param envelope 车控包络
+         * @param tuning 跟踪参数，取其中的过弯余量、制动余量与名义减速度推导
+         * @return 带速度剖面的参考
+         * @throws IllegalArgumentException 段为空、名义车速非正、入口或出口车速为负、曲率超过满舵能力，或入场制动不可行
+         */
+        public ReferencePath build(double nominalSpeed, double entrySpeed, double exitSpeed,
+                                   SpeedEnvelope envelope, TrackingTuning tuning) {
             if (!Double.isFinite(nominalSpeed) || nominalSpeed <= 0.0) {
                 throw new IllegalArgumentException("名义车速必须是有限正数（m/s），实际为 " + nominalSpeed);
             }
             if (!Double.isFinite(entrySpeed) || entrySpeed < 0.0) {
                 throw new IllegalArgumentException("入口车速必须是有限非负数（m/s），实际为 " + entrySpeed);
+            }
+            if (!Double.isFinite(exitSpeed) || exitSpeed < 0.0) {
+                throw new IllegalArgumentException("出口车速必须是有限非负数（m/s），实际为 " + exitSpeed);
             }
             if (segments.isEmpty()) {
                 throw new IllegalArgumentException("参考至少要有一段");
@@ -421,8 +481,9 @@ public final class ReferencePath {
             double[] headings = new double[count];
             double[] curvatures = new double[count];
             buildGeometry(xs, zs, headings, curvatures, spacing);
-            double[] speedLimits = buildSpeedProfile(curvatures, spacing, nominalSpeed, entrySpeed, envelope, tuning);
-            return new ReferencePath(spacing, xs, zs, headings, curvatures, speedLimits);
+            double[] speedLimits = buildSpeedProfile(
+                    curvatures, spacing, nominalSpeed, entrySpeed, exitSpeed, envelope, tuning);
+            return new ReferencePath(spacing, reverse, xs, zs, headings, curvatures, speedLimits);
         }
 
         private void buildGeometry(double[] xs, double[] zs, double[] headings, double[] curvatures, double spacing) {
@@ -432,6 +493,7 @@ public final class ReferencePath {
             double px = startX;
             double pz = startZ;
             double ph = startHeading;
+            double direction = reverse ? -1.0 : 1.0;
             for (Segment segment : segments) {
                 double segmentEnd = cursorS + segment.length();
                 while (index < count && index * spacing <= segmentEnd + BOUNDARY_TOLERANCE) {
@@ -440,14 +502,14 @@ public final class ReferencePath {
                     double z;
                     double heading;
                     if (Math.abs(segment.curvature()) < STRAIGHT_EPSILON) {
-                        x = px + local * Math.cos(ph);
-                        z = pz + local * Math.sin(ph);
+                        x = px + direction * local * Math.cos(ph);
+                        z = pz + direction * local * Math.sin(ph);
                         heading = ph;
                     } else {
                         double radius = 1.0 / segment.curvature();
                         double centerX = px - radius * Math.sin(ph);
                         double centerZ = pz + radius * Math.cos(ph);
-                        heading = ph + segment.curvature() * local;
+                        heading = ph + direction * segment.curvature() * local;
                         x = centerX + radius * Math.sin(heading);
                         z = centerZ - radius * Math.cos(heading);
                     }
@@ -458,13 +520,13 @@ public final class ReferencePath {
                     index++;
                 }
                 if (Math.abs(segment.curvature()) < STRAIGHT_EPSILON) {
-                    px += segment.length() * Math.cos(ph);
-                    pz += segment.length() * Math.sin(ph);
+                    px += direction * segment.length() * Math.cos(ph);
+                    pz += direction * segment.length() * Math.sin(ph);
                 } else {
                     double radius = 1.0 / segment.curvature();
                     double centerX = px - radius * Math.sin(ph);
                     double centerZ = pz + radius * Math.cos(ph);
-                    ph += segment.curvature() * segment.length();
+                    ph += direction * segment.curvature() * segment.length();
                     px = centerX + radius * Math.sin(ph);
                     pz = centerZ - radius * Math.cos(ph);
                 }
@@ -481,7 +543,8 @@ public final class ReferencePath {
         }
 
         private double[] buildSpeedProfile(double[] curvatures, double spacing, double nominalSpeed,
-                                           double entrySpeed, SpeedEnvelope envelope, TrackingTuning tuning) {
+                                           double entrySpeed, double exitSpeed,
+                                           SpeedEnvelope envelope, TrackingTuning tuning) {
             int count = curvatures.length;
             double[] limits = new double[count];
             for (int i = 0; i < count; i++) {
@@ -493,8 +556,9 @@ public final class ReferencePath {
                 }
                 limits[i] = Math.min(nominalSpeed, envelope.speedLimitWithin(curvature, tuning.corneringMargin()));
             }
+            limits[count - 1] = Math.min(limits[count - 1], exitSpeed);
             double planDeceleration = BrakingEstimator.nominalDeceleration(envelope) * tuning.brakingMargin();
-            // 后向 pass：从终点限速往前推，弯前自动减速
+            // 后向 pass：从终点限速往前推，弯前与终点前自动减速
             for (int i = count - 2; i >= 0; i--) {
                 double allowed = Math.sqrt(limits[i + 1] * limits[i + 1]
                         + 2.0 * planDeceleration * spacing);

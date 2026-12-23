@@ -13,8 +13,11 @@ import io.github.sweetzonzi.machine_max.common.control.drive.ReferencePath;
 import io.github.sweetzonzi.machine_max.common.control.drive.SpeedEnvelope;
 import io.github.sweetzonzi.machine_max.common.control.drive.TrackingSnapshot;
 import io.github.sweetzonzi.machine_max.common.control.drive.TrackingTuning;
+import io.github.sweetzonzi.machine_max.common.control.nav.Pose2D;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
+import io.github.sweetzonzi.machine_max.common.mech.nav.ChassisFootprintResolver;
+import io.github.sweetzonzi.machine_max.common.mech.nav.RouteNavigator;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
@@ -123,8 +126,22 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      */
     @Getter
     private Settings settings = Settings.INHERIT;
+    /** 视线被遮挡后保留最后已知位置的短时记忆时长（tick，15 秒）：记忆期内继续压制射击并绕障追击。 */
+    public static final int TARGET_MEMORY_TICKS = 300;
+
+    /** 记忆追击靠近掩体时的最大停靠余量（格）：让载具绕出掩体重新建立视线而非停在墙后。 */
+    private static final double MEMORY_PURSUIT_MAX_STANDOFF = 2.5;
+
     @Nullable
     private EntityTarget currentTarget;
+    /** 短时记忆持有的原目标身份：用于判断目标死亡/改队失效，或在重获视线时立即切回实瞄。 */
+    @Nullable
+    private EntityTarget memoryTarget;
+    /** 目标最后一次可见时的瞄准点：记忆期内压制射击与绕障追击只使用该冻结坐标，不穿墙透视。 */
+    @Nullable
+    private Vec3 memoryAimPoint;
+    /** 剩余短时记忆 tick；归零时彻底放弃目标。 */
+    private int memoryRemainingTicks;
     private int ticksUntilScan;
     /**
      * 距离下一次周期复评的游戏 tick 数；仅在重选间隔为正时有意义，获得或保留目标时重新计时。
@@ -179,6 +196,11 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     /** 与 {@link #driveController} 同生共死的转向包络；内容包给的极限不可用时为 {@code null}。 */
     @Nullable
     private SpeedEnvelope driveEnvelope;
+    /** 与 {@link #driveController} 同生共死的刚性刚体簇底盘包络缓存；结构变化时失效。 */
+    @Nullable
+    private ChassisFootprintResolver.ChassisProfile chassisProfile;
+    /** 多段路径导航与后台异步规划执行器。 */
+    private final RouteNavigator routeNavigator = new RouteNavigator();
     /** 本 AI 是否在 {@link CarControllerSubsystem#AUTOPILOT_MOVE} 上留着自己写的槽位。 */
     private boolean hasPublishedDrive;
     /** 追击制导；结构变化、车控或包络失效时随 {@link #releaseDrive()} 一起置空。 */
@@ -371,8 +393,8 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         }
 
         // 目标的有无变化要在本 tick 结束时才知道（丢目标与同一 tick 的重新捕获是一对动作），
-        // 因此先记下进这一 tick 时手里有没有目标，再在两条出口各自决定响哪一声。
-        EntityTarget targetBefore = currentTarget;
+        // 因此先记下进这一 tick 时手里有没有目标（含短时记忆中的目标，避免进记忆瞬间误播脱锁音）。
+        EntityTarget targetBefore = currentTarget != null ? currentTarget : memoryTarget;
         Vec3 origin = scanOrigin();
         BasicAiSubsystemStaticAttr model = aiAttr.getStaticAttribute();
         double range = model.getScanRange();
@@ -381,8 +403,33 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         int retargetInterval = retargetIntervalTicks();
         int scanInterval = model.getScanIntervalTicks();
 
-        if (currentTarget != null && !isEligible(level, currentTarget, origin, range)) {
-            dropTarget();
+        if (currentTarget != null) {
+            if (!isAliveHostileCandidate(level, currentTarget, origin, range)) {
+                dropTarget();
+                clearMemory();
+            } else if (!hasLineOfSight(level, origin, currentTarget.point(1))) {
+                // 仅视线被遮挡：转入短时记忆，保留最后已知坐标继续压制并绕障追击
+                if (memoryTarget != currentTarget || memoryAimPoint == null) {
+                    memoryTarget = currentTarget;
+                    memoryAimPoint = currentTarget.point(1);
+                }
+                memoryRemainingTicks = TARGET_MEMORY_TICKS;
+                currentTarget = null;
+                ticksUntilScan = 0;
+                retargetCountdown = 0;
+            }
+        }
+
+        if (currentTarget == null && memoryTarget != null) {
+            if (!isAliveHostileCandidate(level, memoryTarget, origin, range)) {
+                clearMemory();
+            } else if (hasLineOfSight(level, origin, memoryTarget.point(1))) {
+                // 目标重新露面：立刻恢复实瞄，保留点射相位
+                currentTarget = memoryTarget;
+                memoryAimPoint = currentTarget.point(1);
+                memoryRemainingTicks = TARGET_MEMORY_TICKS;
+                retargetCountdown = retargetInterval;
+            }
         }
 
         boolean periodicDue = retargetInterval > 0 && currentTarget != null && retargetCountdown <= 0;
@@ -390,7 +437,14 @@ public final class BasicAiSubsystem extends BasicSubsystem {
             if (ticksUntilScan <= 0) {
                 EntityTarget found = findTarget(level, origin, range, null, false, engageRangeSq);
                 if (found != null) {
+                    boolean sameAsMemory = memoryTarget != null && memoryTarget.entity() == found.entity();
                     currentTarget = found;
+                    if (!sameAsMemory) {
+                        burstElapsedTicks = 0;
+                    }
+                    memoryTarget = found;
+                    memoryAimPoint = found.point(1);
+                    memoryRemainingTicks = TARGET_MEMORY_TICKS;
                     retargetCountdown = retargetInterval;
                 }
                 ticksUntilScan = scanInterval;
@@ -413,25 +467,47 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         if (ticksUntilScan > 0) ticksUntilScan--;
         if (currentTarget != null && retargetCountdown > 0) retargetCountdown--;
 
-        if (currentTarget == null) {
-            clearPublishedControls();
+        if (currentTarget != null) {
+            EntityTarget target = currentTarget;
+            Vec3 aimPoint = target.point(1);
+            memoryTarget = target;
+            memoryAimPoint = aimPoint;
+            memoryRemainingTicks = TARGET_MEMORY_TICKS;
+            boolean engaging = aimPoint.distanceToSqr(origin) <= engageRangeSq;
+            // 一条信号同时给出瞄准点与扳机位：火控读到的归属者就是本 AI 自己，
+            // 不存在"瞄着 A 点、扳机却来自另一个来源"的形态。
+            AimInputSignal aim = new AimInputSignal(
+                    aimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0, target);
+            for (String channel : aiAttr.getAimOutputs().keySet()) {
+                sendSignalToAllTargets(channel, aim);
+            }
+            hasPublishedControls = true;
+            // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的炮塔不会响应伺服。
+            getSubPart().getPart().assembly.activatePhysics();
             playTargetChangeCue(targetBefore);
             return;
         }
 
-        EntityTarget target = currentTarget;
-        Vec3 aimPoint = target.point(1);
-        boolean engaging = aimPoint.distanceToSqr(origin) <= engageRangeSq;
-        // 一条信号同时给出瞄准点与扳机位：火控读到的归属者就是本 AI 自己，
-        // 不存在"瞄着 A 点、扳机却来自另一个来源"的形态。
-        AimInputSignal aim = new AimInputSignal(
-                aimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0, target);
-        for (String channel : aiAttr.getAimOutputs().keySet()) {
-            sendSignalToAllTargets(channel, aim);
+        if (memoryTarget != null && memoryAimPoint != null && memoryRemainingTicks > 0) {
+            memoryRemainingTicks--;
+            boolean engaging = memoryAimPoint.distanceToSqr(origin) <= engageRangeSq;
+            // 短时记忆压制：传 null 目标身份，迫使火控只指向冻结的最后已知坐标而不透视穿墙
+            AimInputSignal suppress = new AimInputSignal(
+                    memoryAimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0, null);
+            for (String channel : aiAttr.getAimOutputs().keySet()) {
+                sendSignalToAllTargets(channel, suppress);
+            }
+            hasPublishedControls = true;
+            getSubPart().getPart().assembly.activatePhysics();
+            if (memoryRemainingTicks <= 0) {
+                clearMemory();
+            }
+            playTargetChangeCue(targetBefore);
+            return;
         }
-        hasPublishedControls = true;
-        // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的炮塔不会响应伺服。
-        getSubPart().getPart().assembly.activatePhysics();
+
+        clearMemory();
+        clearPublishedControls();
         playTargetChangeCue(targetBefore);
     }
 
@@ -446,9 +522,10 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * @param before 本 tick 开始时的目标；{@code null} 表示当时没有目标
      */
     private void playTargetChangeCue(@Nullable EntityTarget before) {
-        if (before == currentTarget) return;
+        EntityTarget after = currentTarget != null ? currentTarget : memoryTarget;
+        if (before == after) return;
         BasicAiSoundAttr sounds = aiAttr.getStaticAttribute().getSounds();
-        playLifecycleSound(currentTarget == null ? sounds.targetLost() : sounds.targetLocked());
+        playLifecycleSound(after == null ? sounds.targetLost() : sounds.targetLocked());
     }
 
     /**
@@ -502,6 +579,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         releaseDrive();
         driveController = null;
         driveEnvelope = null;
+        chassisProfile = null;
         pursuitDriver = null;
     }
 
@@ -970,10 +1048,36 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
+     * 在本端主线程检查目标是否依然存活、同维度、未隐身、在扫描范围内且关系为敌对（不检查视线）。
+     */
+    private boolean isAliveHostileCandidate(Level level, EntityTarget target, Vec3 origin, double range) {
+        if (!(target.entity() instanceof LivingEntity living)) return false;
+        return isCandidate(level, living, origin, range) && relationTo(target) == TargetRelation.HOSTILE;
+    }
+
+    /** 本 AI 当前是否正处于“丢失视线后的短时记忆压制”状态。 */
+    public boolean isSuppressingMemory() {
+        return currentTarget == null && memoryTarget != null && memoryAimPoint != null && memoryRemainingTicks > 0;
+    }
+
+    /** 读取短时记忆保存的最后已知瞄准点（不在记忆态时返回 {@code null}）。 */
+    @Nullable
+    public Vec3 memoryAimPoint() {
+        return isSuppressingMemory() ? memoryAimPoint : null;
+    }
+
+    private void clearMemory() {
+        memoryTarget = null;
+        memoryAimPoint = null;
+        memoryRemainingTicks = 0;
+    }
+
+    /**
      * 在主线程丢弃目标、重置扫描计时并撤销本 AI 曾发出的输入。
      */
     private void resetTargeting() {
         dropTarget();
+        clearMemory();
         clearPublishedControls();
     }
 
@@ -1055,7 +1159,57 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程：撤掉本 AI 的驾驶输入并放弃当前参考与追击状态。
+     * 主线程：使用混合 A* 规划器规划并驶向指定世界坐标（可选终朝向），供 {@code /mm autodrive goto} 使用。
+     *
+     * <p>主线程仅采集局部 {@code NavGrid} 快照，搜索在后台工作线程执行；结果返回后按单向段依次跟踪，
+     * 换向点自动刹停切段。优先级与 {@link #beginAutopilot} 同级，高于追击制导。</p>
+     *
+     * @param goalX 目标世界 X（格）
+     * @param goalZ 目标世界 Z（格）
+     * @param goalHeading 可选终朝向（rad，与 {@code AutoDriver.headingOf} 同口径）；为 {@code null} 时只约束位置
+     * @param nominalSpeed 名义巡航车速（m/s），须为正
+     * @return 采样成功并提交后台规划时返回 {@code true}
+     */
+    public boolean beginNavigateTo(double goalX, double goalZ, @Nullable Double goalHeading, double nominalSpeed) {
+        if (getLevel().isClientSide() || !isActive() || isDestroyed() || getSubPart().isRemoved) {
+            return false;
+        }
+        if (!Double.isFinite(goalX) || !Double.isFinite(goalZ)
+                || (goalHeading != null && !Double.isFinite(goalHeading))
+                || !Double.isFinite(nominalSpeed) || nominalSpeed <= 0.0) {
+            return false;
+        }
+        DriveAttr config = aiAttr.getStaticAttribute().getDrive().orElse(null);
+        if (config == null) return false;
+        CarControllerSubsystem controller = driveController();
+        ChassisFootprintResolver.ChassisProfile profile = chassisProfile(controller);
+        if (controller == null || driveEnvelope == null || profile == null) return false;
+
+        Vector3f start = controlPoint(controller);
+        Vector3f front = controller.getSubPart().getFrontVector();
+        double heading = AutoDriver.headingOf(front.x, front.z);
+        if (!isUsablePose(start, heading)) return false;
+
+        stopAutopilot();
+        TrackingTuning tuning = TrackingTuning.defaults(config.corneringMargin(), config.brakingMargin());
+        double refGroundY = controller.getSubPart().getPosition().y + profile.bottomOffsetY();
+        return routeNavigator.startGoto(
+                getLevel(), new Pose2D(start.x, start.z, heading), refGroundY,
+                goalX, goalZ, goalHeading, nominalSpeed, profile, driveEnvelope, tuning);
+    }
+
+    /** 主线程：读取多段路径导航的状态摘要，供 {@code /mm autodrive status} 打印。 */
+    public String autopilotNavStatus() {
+        return routeNavigator.statusSummary();
+    }
+
+    /** 主线程：当前是否正在执行混合 A* 点到点导航。 */
+    public boolean isNavigatingGoto() {
+        return routeNavigator.isGotoActive();
+    }
+
+    /**
+     * 主线程：撤掉本 AI 的驾驶输入并放弃当前参考、导航与追击状态。
      *
      * <p>参考、跟踪器历史与追击状态一起丢弃：再一次 {@link #beginAutopilot} 会从当时的位姿重新起算，
      * 不会接续上一条参考的偏置与积分；追击则在下一次目标出交战门时重新起步。</p>
@@ -1079,7 +1233,8 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * @return 已经开始收尾返回 {@code true}；本来就没接管行驶、或已经处于收尾时返回 {@code false}
      */
     public boolean beginParking() {
-        if (parking || (autopilotRoute == null && !hasPublishedDrive)) return false;
+        if (parking || (autopilotRoute == null && !routeNavigator.isGotoActive() && !hasPublishedDrive)) return false;
+        routeNavigator.cancel();
         parking = true;
         return true;
     }
@@ -1092,20 +1247,24 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     @Nullable
     public TrackingSnapshot autopilotSnapshot() {
         if (autopilotDriver != null) return autopilotDriver.snapshot();
+        TrackingSnapshot navSnap = routeNavigator.activeSnapshot();
+        if (navSnap != null) return navSnap;
         return pursuitDriver == null ? null : pursuitDriver.snapshot();
     }
 
     /**
      * 主线程：读取当前装上的参考。
      *
-     * <p>追击也有一条参考（每 0.5 s 重画一次），因此调试命令在追击期间同样读得到读数；
-     * 没有接管行驶时两个来源都为空。</p>
+     * <p>追击与混合 A* 导航也有活动参考，因此调试命令在行驶期间同样读得到读数；
+     * 没有接管行驶时全部来源都为空。</p>
      *
      * @return 参考；不接管行驶时为 {@code null}
      */
     @Nullable
     public ReferencePath autopilotRoute() {
         if (autopilotRoute != null) return autopilotRoute;
+        ReferencePath navRef = routeNavigator.activeReference();
+        if (navRef != null) return navRef;
         return pursuitDriver == null ? null : pursuitDriver.reference();
     }
 
@@ -1128,8 +1287,8 @@ public final class BasicAiSubsystem extends BasicSubsystem {
             stopAutopilot();
             return;
         }
-        // 既没有命令侧装上的参考、型号又不允许驾驶：整段跳过，免去每 tick 一次车控解析。
-        if (autopilotRoute == null && !canDrive()) return;
+        // 既没有命令侧装上的参考或导航、型号又不允许驾驶：整段跳过，免去每 tick 一次车控解析。
+        if (autopilotRoute == null && !routeNavigator.isGotoActive() && !canDrive()) return;
         CarControllerSubsystem controller = driveController();
         if (controller == null || driveEnvelope == null) {
             releaseDrive();
@@ -1147,7 +1306,43 @@ public final class BasicAiSubsystem extends BasicSubsystem {
             advanceAutopilotRoute(controller);
             return;
         }
+        if (routeNavigator.isGotoActive()) {
+            advanceGoto(controller);
+            return;
+        }
         advancePursuit(controller);
+    }
+
+    /**
+     * 主线程：推进一拍混合 A* 点到点导航（{@code /mm autodrive goto}）。
+     */
+    private void advanceGoto(CarControllerSubsystem controller) {
+        DriveAttr config = aiAttr.getStaticAttribute().getDrive().orElse(null);
+        ChassisFootprintResolver.ChassisProfile profile = chassisProfile(controller);
+        if (config == null || profile == null || driveEnvelope == null) {
+            releaseDrive();
+            return;
+        }
+        Vector3f point = controlPoint(controller);
+        Vector3f front = controller.getSubPart().getFrontVector();
+        double heading = AutoDriver.headingOf(front.x, front.z);
+        float speed = controller.speed;
+        if (!isUsablePose(point, heading) || !Float.isFinite(speed)) {
+            releaseDrive();
+            return;
+        }
+        TrackingTuning tuning = TrackingTuning.defaults(config.corneringMargin(), config.brakingMargin());
+        double refGroundY = controller.getSubPart().getPosition().y + profile.bottomOffsetY();
+        RouteNavigator.StepOutcome outcome = routeNavigator.tickGoto(
+                getLevel(), new Pose2D(point.x, point.z, heading), refGroundY, speed, profile, driveEnvelope, tuning);
+        if (outcome.arrived() || outcome.failed()) {
+            parking = true;
+            return;
+        }
+        if (outcome.command() != null) {
+            publishDrive(controller, outcome.command());
+            getSubPart().part.assembly.activatePhysics();
+        }
     }
 
     /**
@@ -1189,44 +1384,68 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     private void advancePursuit(CarControllerSubsystem controller) {
         DriveAttr config = aiAttr.getStaticAttribute().getDrive().orElse(null);
         if (config == null) return;
-        EntityTarget target = currentTarget;
-        if (target == null) {
+        boolean inMemory = currentTarget == null && memoryTarget != null && memoryAimPoint != null
+                && memoryRemainingTicks > 0;
+        Vec3 aim = currentTarget != null ? currentTarget.point(1) : (inMemory ? memoryAimPoint : null);
+        if (aim == null) {
             if (!pursuing) return;
             pursuing = false;
+            routeNavigator.cancel();
             beginParking();
             return;
         }
         Vector3f point = controlPoint(controller);
         Vector3f front = controller.getSubPart().getFrontVector();
         double heading = AutoDriver.headingOf(front.x, front.z);
-        float speed = Math.max(controller.speed, 0.0f);
-        if (!isUsablePose(point, heading) || !Float.isFinite(speed)) {
+        float signedSpeed = controller.speed;
+        if (!isUsablePose(point, heading) || !Float.isFinite(signedSpeed)) {
             releaseDrive();
             return;
         }
+        float forwardSpeed = Math.max(signedSpeed, 0.0f);
         Vec3 here = new Vec3(point.x, point.y, point.z);
-        Vec3 aim = target.point(1);
         double distance = Math.hypot(aim.x - here.x, aim.z - here.z);
         double engageRange = settings.engageRange().orElseGet(aiAttr.getStaticAttribute()::getEngageRange);
         PursuitDriver driver = pursuitDriver(config);
         if (driver == null) return;
+
+        double normalStandoff = PursuitDriver.standoffDistance(engageRange);
+        // 短时记忆中目标躲在掩体后：主动逼近最后已知位置附近以绕出掩体重新建立视线
+        double standoff = inMemory ? Math.min(normalStandoff, MEMORY_PURSUIT_MAX_STANDOFF) : normalStandoff;
+        double startThreshold = inMemory ? standoff + 1.5 : engageRange;
+
         if (!pursuing) {
-            if (distance <= engageRange) return;
+            if (distance <= startThreshold) return;
             // 上一次接手（人类驾驶、结构变化）留下的跟踪器历史不能带进这一次起步。
             driver.reset();
+            routeNavigator.cancel();
             pursuing = true;
         }
-        double standoff = PursuitDriver.standoffDistance(engageRange);
-        if (distance <= standoff || distance - standoff <= driver.stoppingDistance(speed)) {
+        if (distance <= standoff || distance - standoff <= driver.stoppingDistance(forwardSpeed)) {
             // 直接立收尾标志而不是走 beginParking()：起步那一拍就可能已经该停车（目标刚出交战门、
             // 车又正好在跑），此刻还没有写过任何驾驶指令，按“有没有可撤的槽位”判定会把这一次收尾吞掉，
             // 下一拍再判一次仍然是同一结论，于是车既不接近也不刹车。
             pursuing = false;
+            routeNavigator.cancel();
             parking = true;
             return;
         }
+
         Vec3 goal = PursuitDriver.goalPoint(here, aim, standoff);
-        publishDrive(controller, driver.advance(here, heading, speed, goal, DRIVE_DT));
+        DriveCommand command = null;
+        ChassisFootprintResolver.ChassisProfile profile = chassisProfile(controller);
+        if (profile != null && driveEnvelope != null) {
+            TrackingTuning tuning = TrackingTuning.defaults(config.corneringMargin(), config.brakingMargin());
+            double refGroundY = controller.getSubPart().getPosition().y + profile.bottomOffsetY();
+            command = routeNavigator.tickPursuit(
+                    getLevel(), new Pose2D(here.x, here.z, heading), refGroundY, signedSpeed,
+                    goal.x, goal.z, config.chaseSpeed(), profile, driveEnvelope, tuning);
+        }
+        if (command == null) {
+            // 后台首条绕障路线尚未返回、或处于浮空测试场无连续地面时，无缝回退直线追击
+            command = driver.advance(here, heading, forwardSpeed, goal, DRIVE_DT);
+        }
+        publishDrive(controller, command);
         // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的车不会响应踏板。
         getSubPart().part.assembly.activatePhysics();
     }
@@ -1293,6 +1512,19 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         parking = false;
         pursuing = false;
         pursuitDriver = null;
+        routeNavigator.cancel();
+    }
+
+    /**
+     * 主线程：读取并缓存车控所属刚性刚体簇的底盘导航档案（结构变化时失效）。
+     */
+    @Nullable
+    private ChassisFootprintResolver.ChassisProfile chassisProfile(@Nullable CarControllerSubsystem controller) {
+        if (controller == null) return null;
+        ChassisFootprintResolver.ChassisProfile cached = chassisProfile;
+        if (cached != null) return cached;
+        chassisProfile = ChassisFootprintResolver.resolve(controller);
+        return chassisProfile;
     }
 
     /**
@@ -1311,6 +1543,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         if (cached != null && !cached.isDestroyed() && !cached.getSubPart().isRemoved) return cached;
         driveController = null;
         driveEnvelope = null;
+        chassisProfile = null;
         pursuitDriver = null;
         for (AbstractSubsystem candidate : getOwner().getSubsystemController().getAllSubsystems()) {
             if (!(candidate instanceof CarControllerSubsystem car)

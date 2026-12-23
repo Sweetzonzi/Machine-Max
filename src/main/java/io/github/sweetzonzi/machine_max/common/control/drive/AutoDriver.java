@@ -67,7 +67,7 @@ public final class AutoDriver {
      *
      * @param controlPoint 控制点的世界坐标（格），{@code y} 分量不参与计算
      * @param heading 车体航向（rad），从 +X 轴转向 +Z 轴为正
-     * @param speed 控制点沿车身前向的速度（m/s），负值按 0 处理
+     * @param speed 控制点沿车身前向的有符号速度（m/s）：前进为正，倒车为负
      * @param dt 距上一拍的时间（s），须为有限正数
      * @return 本拍输出，含驾驶指令与全部中间量
      * @throws IllegalArgumentException 时间步非正，或位姿、车速含非有限数
@@ -84,7 +84,19 @@ public final class AutoDriver {
      *         {@code false}
      */
     public boolean finished() {
-        return last != null && last.progress() >= tracker.reference().length() - FINISH_TOLERANCE;
+        return finished(FINISH_TOLERANCE);
+    }
+
+    /**
+     * 按自定义弧长余量查询参考是否已经跑完。
+     *
+     * <p>多段停靠与换向点收尾（末端已带低速/零速剖面）可使用更小的余量，减少低速提前刹停留下的位置残差。</p>
+     *
+     * @param tolerance 距参考终点的弧长余量（m），非负
+     * @return 投影弧长进入最后 {@code tolerance} 米以内时为 {@code true}；还没跑过第一拍时为 {@code false}
+     */
+    public boolean finished(double tolerance) {
+        return last != null && last.progress() >= tracker.reference().length() - Math.max(tolerance, 0.0);
     }
 
     /**

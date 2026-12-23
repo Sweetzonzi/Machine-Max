@@ -11,15 +11,18 @@ import net.minecraft.world.phys.Vec3;
  * 快车受侧向附着限制，与跟踪器共用同一份 {@link SpeedEnvelope} 的实现）、转向执行器（按斜坡逼近指令）、
  * 纵向（油门给动力、制动给制动力，再减阻力）与采样（控制器 20 Hz，积分 10 ms 子步）。</p>
  *
- * <p>纵向只建模前进方向：车速夹在 0 以上，倒车驱动（{@code throttle < 0}）不建模。
- * 台架的工况都不要求倒车，跟踪器也不产生负油门——P3 的倒车动作属实机验收。</p>
+ * <p>纵向同时建模前进与倒车，并与车控的无人驾驶输入契约对齐：{@code |speed| >= 0.5} 时反向油门被裁为 0，
+ * 制动与滚动阻力始终与运动方向相反且不把车速反向拖过零。前进且非负油门时数值与 P0 单向模型完全一致。</p>
  *
  * <p>低附着工况换一份侧向加速度更低的包络构造本模型，跟踪器仍用标定值：
  * 车比标定滑，是打滑与崎岖地形的最低成本近似。</p>
  *
  * <p>线程：单线程使用，非线程安全。</p>
  */
-final class BicyclePlant {
+public final class BicyclePlant {
+
+    /** 反向油门裁剪门限（m/s），与车控 {@code ShiftDirection} 的无人驾驶契约一致。 */
+    private static final double REVERSE_CLIP_SPEED = 0.5;
 
     /** 积分子步（s），与“主线程 20 tps、物理 100 Hz”对齐。 */
     private static final double SUBSTEP = 0.01;
@@ -56,7 +59,7 @@ final class BicyclePlant {
      * @param heading 航向（rad），从 +X 轴转向 +Z 轴为正
      * @param speed 车速（m/s），非负
      */
-    BicyclePlant(SpeedEnvelope envelope, double x, double z, double heading, double speed) {
+    public BicyclePlant(SpeedEnvelope envelope, double x, double z, double heading, double speed) {
         this.envelope = envelope;
         this.x = x;
         this.z = z;
@@ -71,7 +74,7 @@ final class BicyclePlant {
      * @param command 本拍驾驶输入
      * @param period 控制周期（s），须为正数且是 {@value #SUBSTEP} 的整数倍
      */
-    void advance(DriveCommand command, double period) {
+    public void advance(DriveCommand command, double period) {
         int steps = Math.max(1, (int) Math.round(period / SUBSTEP));
         double h = period / steps;
         for (int i = 0; i < steps; i++) {
@@ -83,13 +86,25 @@ final class BicyclePlant {
         double steerDelta = Math.max(-STEER_RATE * h, Math.min(STEER_RATE * h, command.steer() - steer));
         steer += steerDelta;
         double pedal = command.throttle();
-        // 油门只取正半轴给动力，制动单独加：跟踪器拆这两轴时不变量保证二者不同时非零
-        double acceleration = Math.max(pedal, 0.0) * ACCELERATION
-                - command.brake() * BRAKING
-                - ROLLING_RESISTANCE
-                - DRAG * speed;
-        speed = Math.max(0.0, speed + acceleration * h);
-        double curvature = steer / envelope.radiusAtSpeed(speed);
+        if ((speed >= REVERSE_CLIP_SPEED && pedal < 0.0) || (speed <= -REVERSE_CLIP_SPEED && pedal > 0.0)) {
+            pedal = 0.0;
+        }
+        double driveAccel = pedal * ACCELERATION;
+        double resistAccel = command.brake() * BRAKING + ROLLING_RESISTANCE;
+        if (speed > 0.0) {
+            double next = speed + (driveAccel - resistAccel - DRAG * speed) * h;
+            speed = pedal < 0.0 ? next : Math.max(0.0, next);
+        } else if (speed < 0.0) {
+            double next = speed + (driveAccel + resistAccel - DRAG * speed) * h;
+            speed = pedal > 0.0 ? next : Math.min(0.0, next);
+        } else {
+            if (Math.abs(driveAccel) <= resistAccel) {
+                speed = 0.0;
+            } else {
+                speed = (driveAccel - Math.signum(driveAccel) * resistAccel) * h;
+            }
+        }
+        double curvature = steer / envelope.radiusAtSpeed(Math.abs(speed));
         double headingDelta = speed * curvature * h;
         double midHeading = heading + headingDelta * 0.5;
         x += speed * Math.cos(midHeading) * h;
@@ -102,7 +117,7 @@ final class BicyclePlant {
      *
      * @return 位置（格）
      */
-    Vec3 position() {
+    public Vec3 position() {
         return new Vec3(x, 0.0, z);
     }
 
@@ -111,16 +126,16 @@ final class BicyclePlant {
      *
      * @return 航向（rad）
      */
-    double heading() {
+    public double heading() {
         return heading;
     }
 
     /**
-     * 当前车速。
+     * 当前车速（前进为正，倒车为负）。
      *
      * @return 车速（m/s）
      */
-    double speed() {
+    public double speed() {
         return speed;
     }
 }
