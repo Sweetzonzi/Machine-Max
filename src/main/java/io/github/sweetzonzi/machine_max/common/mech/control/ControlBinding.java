@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 按键绑定，定义从玩家按键事件到信号频道输出的映射。<br>
+ * 按键绑定，定义从玩家按键事件到 {@code (channel, pin)} 信号输出的映射。<br>
  * TOGGLE 模式的运行时状态保存在自身。
  */
 public class ControlBinding {
@@ -24,6 +24,9 @@ public class ControlBinding {
     /** 输出频道名，信号将被发送到此频道 */
     public final String channel;
 
+    /** 目标功能引脚标识（如 "armed"、"detonate"、"power"），空字符串表示未指定 */
+    public final String pin;
+
     /** 信号目标名列表，默认 ["global"] 走总线广播；可指定具体接收者走路由 */
     public final List<String> targets;
 
@@ -31,9 +34,14 @@ public class ControlBinding {
     private boolean toggleState = false;
 
     public ControlBinding(String trigger, BindingAction action, String channel, List<String> targets) {
+        this(trigger, action, channel, "", targets);
+    }
+
+    public ControlBinding(String trigger, BindingAction action, String channel, String pin, List<String> targets) {
         this.trigger = trigger;
         this.action = action != null ? action : BindingAction.PRESS;
         this.channel = channel != null ? channel : "";
+        this.pin = pin != null ? pin : "";
         this.targets = (targets != null && !targets.isEmpty()) ? List.copyOf(targets) : List.of("global");
     }
 
@@ -57,6 +65,7 @@ public class ControlBinding {
             Codec.STRING.fieldOf("trigger").forGetter(b -> b.trigger),
             BindingAction.CODEC.fieldOf("action").forGetter(b -> b.action),
             Codec.STRING.fieldOf("channel").forGetter(b -> b.channel),
+            Codec.STRING.optionalFieldOf("pin", "").forGetter(b -> b.pin),
             Codec.STRING.listOf().optionalFieldOf("targets", List.of("global")).forGetter(b -> b.targets)
     ).apply(instance, ControlBinding::new));
 
@@ -84,10 +93,11 @@ public class ControlBinding {
             ByteBufCodecs.STRING_UTF8, b -> b.trigger,
             BindingAction.STREAM_CODEC, b -> b.action,
             ByteBufCodecs.STRING_UTF8, b -> b.channel,
+            ByteBufCodecs.STRING_UTF8, b -> b.pin,
             TARGETS_STREAM_CODEC, b -> b.targets,
             ByteBufCodecs.BOOL, b -> b.toggleState,
-            (trigger, action, channel, targets, toggleState) -> {
-                ControlBinding binding = new ControlBinding(trigger, action, channel, targets);
+            (trigger, action, channel, pin, targets, toggleState) -> {
+                ControlBinding binding = new ControlBinding(trigger, action, channel, pin, targets);
                 binding.toggleState = toggleState;
                 return binding;
             }

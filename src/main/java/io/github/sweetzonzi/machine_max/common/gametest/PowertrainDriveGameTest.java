@@ -14,6 +14,7 @@ import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.TrackControlSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.WheelControlSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
@@ -179,7 +180,7 @@ public final class PowertrainDriveGameTest {
             host.body.setAngularVelocity(Vector3f.ZERO);
             wheel.body.setAngularVelocity(joint.getAxis(0, null).mult(direction * 4f));
             near(helper, driver.getRollingSpeed(), direction * 4f, "轮速按真实关节轴读取而非车身 X 分量");
-            driver.getSignalChannel("car_control").put(driver, new WheelControlSignal(0f, 0f));
+            driver.getSignalChannel("car_control", SignalPins.WHEEL_CONTROL).put(driver, new WheelControlSignal(0f, 0f));
             driver.onMechPowerReceived("source", new MechPower(1000f, direction * 2f));
             driver.onPrePhysicsTick();
             float biasedTarget = -motor.get(MotorParam.TargetVelocity);
@@ -207,7 +208,7 @@ public final class PowertrainDriveGameTest {
             driver.onPrePhysicsTick();
             near(helper, motor.get(MotorParam.TargetVelocity), 0f, "反拖制动目标停在零速");
 
-            track.getSignalChannel("car_control").put(track, new TrackControlSignal(0f, 0f, true));
+            track.getSignalChannel("car_control", SignalPins.TRACK_CONTROL).put(track, new TrackControlSignal(0f, 0f, true));
             track.onMechPowerReceived("source", new MechPower(1000f, direction * 2f));
             track.onPrePhysicsTick();
             helper.assertTrue(-motor.get(MotorParam.TargetVelocity) * direction > 2f,
@@ -217,12 +218,12 @@ public final class PowertrainDriveGameTest {
             track.onPrePhysicsTick();
             helper.assertTrue(-motor.get(MotorParam.TargetVelocity) * direction > 6f,
                     "履带牵引以输入轴速为基点");
-            track.getSignalChannel("car_control").put(track,
+            track.getSignalChannel("car_control", SignalPins.TRACK_CONTROL).put(track,
                     new TrackControlSignal(0f, 0f, true, direction * 5f * track.radius()));
             track.onPrePhysicsTick();
             helper.assertTrue(-motor.get(MotorParam.TargetVelocity) * direction <= 5f,
                     "牵引补偿不能越过履带转向限速");
-            track.getSignalChannel("car_control").put(track,
+            track.getSignalChannel("car_control", SignalPins.TRACK_CONTROL).put(track,
                     new TrackControlSignal(0f, 0f, true, direction * 3f * track.radius()));
             track.onPrePhysicsTick();
             near(helper, -motor.get(MotorParam.TargetVelocity), direction * 3f, "履带转向超速追随限速目标");

@@ -9,8 +9,9 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
-import io.github.sweetzonzi.machine_max.common.mech.signal.RegularInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr.HandBrakeSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
@@ -33,8 +34,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 地面载具控制器的共享部分。
@@ -47,9 +50,30 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Getter
 public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
 
+    private static final List<SignalPin<?>> SIGNAL_PINS = List.of(
+            SignalPins.MOVE,
+            SignalPins.CLUTCH,
+            SignalPins.HAND_BRAKE,
+            SignalPins.TOGGLE_HAND_BRAKE,
+            SignalPins.SHIFT_UP,
+            SignalPins.SHIFT_DOWN,
+            SignalPins.TOGGLE_ENGINE
+    );
+
+    /** 当前由 MOVE 引脚裁决出的唯一驾驶归属者与越级量。 */
+    private record DriveOwner(ISignalSender sender, int priority) {
+    }
+
+    /** MOVE 引脚三键选主结果。 */
+    private record MoveSelection(ISignalSender sender, int priority, MoveInputSignal signal) {
+    }
+
     /** 当前采纳的移动信号所对应的实体：座位乘员、无人驾驶的载具代理，或没有可用实体时的空值。 */
     @Nullable
     public volatile LivingEntity controller;
+    /** 当前 MOVE 归属者快照；无有效移动发送者时为 {@code null}。 */
+    @Nullable
+    private volatile DriveOwner currentOwner;
     public byte[] moveInput;
     public byte[] moveInputConflict;
     /**
@@ -59,7 +83,14 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
      */
     public volatile float speed = 0.0f;
 
+    /** 有效手刹状态（{@code heldHandBrake || latchedHandBrake}）。 */
     public boolean handBrake = false;
+    /** 按住型手刹（{@link SignalPins#HAND_BRAKE}）的当前状态；仅物理线程写。 */
+    private boolean heldHandBrake = false;
+    /** 驻车/切换型手刹（{@link SignalPins#TOGGLE_HAND_BRAKE} 与自动手刹）的当前状态；仅物理线程写。 */
+    private boolean latchedHandBrake = false;
+    /** 离合踏板按住状态，用于精确捕获松开边沿恢复接合而不永久阻塞自动换挡。 */
+    private boolean clutchPedalHeld = false;
     public volatile float actualThrottle = 0f;
     public volatile float actualBrake = 0f;
     public volatile float actualHandBrake = 0f;
@@ -131,8 +162,10 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     protected volatile Map<EngineSubsystem, String> engines = Map.of();
     protected volatile Map<MotorSubsystem, String> motors = Map.of();
     protected volatile Map<GearboxSubsystem, String> gearboxes = Map.of();
-    /** 物理线程只投递一次性请求，SynchedEntityData 与生命周期回调留在主线程处理。 */
+    /** 物理线程/主线程事件投递的一次性请求，引擎启停留在主线程处理，换挡与驻车手刹切回物理步消费。 */
     private final AtomicBoolean engineTogglePending = new AtomicBoolean();
+    private final AtomicInteger pendingHandBrakeToggles = new AtomicInteger();
+    private final ConcurrentLinkedQueue<Boolean> pendingShifts = new ConcurrentLinkedQueue<>();
 
     protected float avgEngineMaxSpeed = 0f;
     protected float avgEngineMinSpeed = 0f;
@@ -241,7 +274,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         for (Map.Entry<String, List<String>> entry : getSpeedOutputTargets().entrySet()) {
             String signalChannel = entry.getKey();
             for (String targetName : entry.getValue()) {
-                sendSignalToTarget(signalChannel, targetName, this.speed);
+                sendSignalToTarget(signalChannel, SignalPins.STORAGE, targetName, this.speed);
             }
         }
         updateMoveInputs();
@@ -293,25 +326,25 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         for (Map.Entry<String, List<String>> entry : getThrottleOutputTargets().entrySet()) {
             String signalChannel = entry.getKey();
             for (String targetName : entry.getValue()) {
-                sendSignalToTarget(signalChannel, targetName, throttleFeedback);
+                sendSignalToTarget(signalChannel, SignalPins.STORAGE, targetName, throttleFeedback);
             }
         }
         for (Map.Entry<String, List<String>> entry : getSteeringOutputTargets().entrySet()) {
             String signalChannel = entry.getKey();
             for (String targetName : entry.getValue()) {
-                sendSignalToTarget(signalChannel, targetName, steeringFeedback);
+                sendSignalToTarget(signalChannel, SignalPins.STORAGE, targetName, steeringFeedback);
             }
         }
         for (Map.Entry<String, List<String>> entry : getBrakeOutputTargets().entrySet()) {
             String signalChannel = entry.getKey();
             for (String targetName : entry.getValue()) {
-                sendSignalToTarget(signalChannel, targetName, actualBrake);
+                sendSignalToTarget(signalChannel, SignalPins.STORAGE, targetName, actualBrake);
             }
         }
         for (Map.Entry<String, List<String>> entry : getHandbrakeOutputTargets().entrySet()) {
             String signalChannel = entry.getKey();
             for (String targetName : entry.getValue()) {
-                sendSignalToTarget(signalChannel, targetName, actualHandBrake);
+                sendSignalToTarget(signalChannel, SignalPins.STORAGE, targetName, actualHandBrake);
             }
         }
     }
@@ -417,6 +450,12 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     @Override
     public void onDetach() {
         controller = null;
+        currentOwner = null;
+        pendingHandBrakeToggles.set(0);
+        pendingShifts.clear();
+        engineTogglePending.set(false);
+        heldHandBrake = false;
+        clutchPedalHeld = false;
         super.onDetach();
         stopTelemetry();
     }
@@ -645,6 +684,10 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     public void onVehicleStructurePreChanged() {
         super.onVehicleStructurePreChanged();
         controller = null;
+        currentOwner = null;
+        pendingHandBrakeToggles.set(0);
+        pendingShifts.clear();
+        engineTogglePending.set(false);
     }
 
     @Override
@@ -794,117 +837,180 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         return current != null && current.isAlive() && isActive() && !getSubPart().isRemoved ? current : null;
     }
 
-    /** 按现有顺序采纳移动信号并刷新操作者；输入归零不代表交出控制权。 */
+    /**
+     * 按三键排序（越级量降序 → 频道档位降序 → 发送者稳定身份升序）采纳 {@link SignalPins#MOVE}，
+     * 刷新唯一驾驶归属者与操作者实体；输入归零不代表交出控制权。
+     */
     protected void updateMoveInputs() {
-        byte[] moveInput = null;
-        byte[] moveInputConflict = null;
-        ISignalSender moveSender = null;
-        for (String inputKey : getControlInputKeys()) {
-            SignalChannel signalChannel = getSignalChannel(inputKey);
-            for (Map.Entry<ISignalSender, Object> entry : signalChannel.entrySet()) {
-                Object signal = entry.getValue();
-                if (signal instanceof MoveInputSignal moveInputSignal) {
-                    moveInput = moveInputSignal.getMoveInput();
-                    moveInputConflict = moveInputSignal.getMoveInputConflict();
-                    moveSender = entry.getKey();
-                    break;
-                }
-            }
-            if (moveSender != null) break;
-        }
+        MoveSelection best = selectMoveInput();
+        byte[] moveInput = best != null ? best.signal().getMoveInput() : null;
+        byte[] moveInputConflict = best != null ? best.signal().getMoveInputConflict() : null;
+        ISignalSender moveSender = best != null ? best.sender() : null;
         this.moveInput = moveInput;
         this.moveInputConflict = moveInputConflict;
+        this.currentOwner = best != null ? new DriveOwner(best.sender(), best.priority()) : null;
 
         LivingEntity operator = null;
         if (moveSender != null && isActive()) {
             IPartAssembly assembly = getSubPart().part.assembly;
-            if (moveSender instanceof SeatSubsystem seat) {
-                SubPart seatHost = seat.getSubPart();
-                if (seatHost != null && !seatHost.isRemoved && seatHost.part.assembly == assembly && seat.isActive()) {
-                    operator = seat.getPassenger();
+            boolean validSameAssembly = !(moveSender instanceof AbstractSubsystem sub)
+                    || (sub.getSubPart() != null && !sub.getSubPart().isRemoved
+                    && sub.getSubPart().part.assembly == assembly && sub.isActive());
+            if (validSameAssembly) {
+                operator = moveSender.getSignalOperator();
+                if (operator == null && !(moveSender instanceof AbstractControllableSubsystem)
+                        && assembly instanceof VehicleCore vehicle) {
+                    operator = vehicle.getActorEntity();
                 }
-            } else if (assembly instanceof VehicleCore vehicle) {
-                operator = vehicle.getActorEntity();
             }
         }
         if (operator != null && !operator.isAlive()) operator = null;
         if (controller != operator) controller = operator;
     }
 
-    /**
-     * 按 controlInputKeys 优先级解析常规输入信号（离合/手刹/换挡）。
-     */
-    protected void updateRegularInputs() {
-        RegularInputSignal activeRegular = null;
-        SignalChannel activeChannel = null;
-        ISignalSender activeSender = null;
-        for (String inputKey : getControlInputKeys()) {
-            SignalChannel channel = getSignalChannel(inputKey);
-            for (Map.Entry<ISignalSender, Object> entry : channel.entrySet()) {
-                if (entry.getValue() instanceof RegularInputSignal ris) {
-                    activeRegular = ris;
-                    activeChannel = channel;
-                    activeSender = entry.getKey();
-                    break;
+    /** 扫描全部控制输入频道的 MOVE 引脚，按三键排序选出唯一胜出发送者。 */
+    @Nullable
+    private MoveSelection selectMoveInput() {
+        List<String> keys = getControlInputKeys();
+        MoveSelection best = null;
+        int bestTier = Integer.MIN_VALUE;
+        for (int i = 0; i < keys.size(); i++) {
+            SignalChannel signalChannel = getSignalInputChannels().get(SignalPins.MOVE.slotKey(keys.get(i)));
+            if (signalChannel == null || signalChannel.isEmpty()) continue;
+            int tier = keys.size() - i;
+            for (Map.Entry<ISignalSender, Object> entry : signalChannel.entrySet()) {
+                ISignalSender sender = entry.getKey();
+                if (!isSenderUsable(sender) || !(entry.getValue() instanceof MoveInputSignal moveSignal)) continue;
+                int prio = signalChannel.priorityOf(sender);
+                if (best == null
+                        || prio > best.priority()
+                        || prio == best.priority() && tier > bestTier
+                        || prio == best.priority() && tier == bestTier
+                                && ISignalSender.compareSenders(sender, best.sender()) < 0) {
+                    best = new MoveSelection(sender, prio, moveSignal);
+                    bestTier = tier;
                 }
             }
-            if (activeRegular != null) break;
         }
+        return best;
+    }
 
-        if (activeRegular != null) {
-            int tickCount = activeRegular.getInputTickCount();
-            switch (activeRegular.getInputType()) {
-                case CLUTCH:
-                    for (ISignalReceiver gearbox : gearboxes.keySet()) {
-                        overrideCountDown.put(gearbox, 1f);
-                    }
-                    for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-                        gearbox.setClutched(tickCount != 0);
-                    }
-                    break;
-                case UP_SHIFT:
-                    if (tickCount == 0) {
-                        for (ISignalReceiver gearbox : gearboxes.keySet()) {
-                            overrideCountDown.put(gearbox, 3f);
-                        }
-                        for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-                            gearbox.upShift();
-                        }
-                    }
-                    activeChannel.put(activeSender, EmptySignal.INSTANCE);
-                    break;
-                case DOWN_SHIFT:
-                    if (tickCount == 0) {
-                        for (ISignalReceiver gearbox : gearboxes.keySet()) {
-                            overrideCountDown.put(gearbox, 3f);
-                        }
-                        for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-                            gearbox.downShift();
-                        }
-                    }
-                    activeChannel.put(activeSender, EmptySignal.INSTANCE);
-                    break;
-                case HAND_BRAKE:
-                    handBrake = tickCount == 0;
-                    overrideCountDown.put(this, tickCount == 0 ? 100f : 0f);
-                    break;
-                case TOGGLE_HAND_BRAKE:
-                    if (tickCount == 0) {
-                        handBrake = !handBrake;
-                        overrideCountDown.put(this, 1f);
-                    }
-                    activeChannel.put(activeSender, EmptySignal.INSTANCE);
-                    break;
-                case TOGGLE_ENGINE:
-                    if (tickCount == 0) {
-                        engineTogglePending.set(true);
-                    }
-                    activeChannel.put(activeSender, EmptySignal.INSTANCE);
-                    break;
-                default:
-                    break;
+    /** 实时求当前有效驾驶归属者（先读实时 MOVE 槽，避免同 tick 尚未 onTick 时的 1 tick 延迟）。 */
+    @Nullable
+    private DriveOwner resolveLiveOwner() {
+        MoveSelection live = selectMoveInput();
+        return live != null ? new DriveOwner(live.sender(), live.priority()) : null;
+    }
+
+    private boolean isAuthorizedForAuxiliary(ISignalSender sender, int priority) {
+        if (!isSenderUsable(sender)) return false;
+        DriveOwner owner = resolveLiveOwner();
+        return owner == null || sender == owner.sender() || priority > owner.priority();
+    }
+
+    private static boolean isSenderUsable(ISignalSender sender) {
+        return !(sender instanceof AbstractSubsystem source
+                && (!source.isActive() || source.isDestroyed() || source.getSubPart().isRemoved));
+    }
+
+    /**
+     * 事件车道：接收驻车手刹切换、手动换挡与引擎启停事件。
+     * 经当前 {@code MOVE} 归属门控校验后入队，避免同槽覆写持续型输入或低档位乘员越权干预。
+     */
+    @Override
+    public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
+                              @Nullable Object payload, int priority) {
+        if (!isActive() || !getControlInputKeys().contains(channelName)) return;
+        if (!isAuthorizedForAuxiliary(sender, priority)) return;
+        if (pin == SignalPins.TOGGLE_HAND_BRAKE) {
+            pendingHandBrakeToggles.incrementAndGet();
+        } else if (pin == SignalPins.SHIFT_UP) {
+            pendingShifts.add(Boolean.TRUE);
+        } else if (pin == SignalPins.SHIFT_DOWN) {
+            pendingShifts.add(Boolean.FALSE);
+        } else if (pin == SignalPins.TOGGLE_ENGINE) {
+            engineTogglePending.set(true);
+        }
+    }
+
+    /**
+     * 物理线程：消费已入队的换挡与驻车手刹切换事件，并按归属门控分别读取 {@link SignalPins#CLUTCH}
+     * 与 {@link SignalPins#HAND_BRAKE} 两个独立值引脚（互不覆写）。
+     */
+    protected void updateRegularInputs() {
+        DriveOwner owner = resolveLiveOwner();
+
+        // 1. 消费换挡事件
+        Boolean shiftUp;
+        while ((shiftUp = pendingShifts.poll()) != null) {
+            for (ISignalReceiver gearbox : gearboxes.keySet()) {
+                overrideCountDown.put(gearbox, 3f);
+            }
+            for (GearboxSubsystem gearbox : gearboxes.keySet()) {
+                if (shiftUp) gearbox.upShift();
+                else gearbox.downShift();
             }
         }
+
+        // 2. 消费驻车手刹切换事件
+        int handBrakeToggles = pendingHandBrakeToggles.getAndSet(0);
+        if ((handBrakeToggles & 1) != 0) {
+            latchedHandBrake = !latchedHandBrake;
+            overrideCountDown.put(this, 1f);
+        }
+
+        // 3. 读取离合按住引脚（Boolean.TRUE = 踩下分离，Boolean.FALSE / 空 = 松开接合）
+        Boolean clutchValue = readAuthorizedBooleanPin(SignalPins.CLUTCH, owner);
+        if (Boolean.TRUE.equals(clutchValue)) {
+            clutchPedalHeld = true;
+            for (ISignalReceiver gearbox : gearboxes.keySet()) {
+                overrideCountDown.put(gearbox, Math.max(overrideCountDown.getOrDefault(gearbox, 0f), 1f));
+            }
+            for (GearboxSubsystem gearbox : gearboxes.keySet()) {
+                gearbox.setClutched(false);
+            }
+        } else if (clutchPedalHeld) {
+            clutchPedalHeld = false;
+            for (GearboxSubsystem gearbox : gearboxes.keySet()) {
+                gearbox.setClutched(true);
+            }
+        }
+
+        // 4. 读取手刹按住引脚，并与驻车手刹取或合成有效手刹
+        Boolean heldValue = readAuthorizedBooleanPin(SignalPins.HAND_BRAKE, owner);
+        heldHandBrake = Boolean.TRUE.equals(heldValue);
+        handBrake = heldHandBrake || latchedHandBrake;
+    }
+
+    @Nullable
+    private Boolean readAuthorizedBooleanPin(SignalPin<Boolean> pin, @Nullable DriveOwner owner) {
+        List<String> keys = getControlInputKeys();
+        Boolean bestValue = null;
+        int bestPriority = Integer.MIN_VALUE;
+        int bestTier = Integer.MIN_VALUE;
+        ISignalSender bestSender = null;
+        for (int i = 0; i < keys.size(); i++) {
+            SignalChannel channel = getSignalInputChannels().get(pin.slotKey(keys.get(i)));
+            if (channel == null || channel.isEmpty()) continue;
+            int tier = keys.size() - i;
+            for (Map.Entry<ISignalSender, Object> entry : channel.entrySet()) {
+                ISignalSender sender = entry.getKey();
+                if (!isSenderUsable(sender) || !(entry.getValue() instanceof Boolean value)) continue;
+                int prio = channel.priorityOf(sender);
+                if (owner != null && sender != owner.sender() && prio <= owner.priority()) continue;
+                if (bestSender == null
+                        || prio > bestPriority
+                        || prio == bestPriority && tier > bestTier
+                        || prio == bestPriority && tier == bestTier
+                                && ISignalSender.compareSenders(sender, bestSender) < 0) {
+                    bestValue = value;
+                    bestPriority = prio;
+                    bestTier = tier;
+                    bestSender = sender;
+                }
+            }
+        }
+        return bestValue;
     }
 
     /** 主线程：按组切换当前可工作的发动机。 */
@@ -988,10 +1094,10 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
             // 动力源两路都要撤。只有发动机那一路时，纯电车型（没有发动机、只有电机）的最后一份油门
             // 会一直留在电机槽里：输入来源已经消失，车却按那一份功率继续爬，读数看起来像“指令没重设”。
             for (Map.Entry<EngineSubsystem, String> entry : engines.entrySet()) {
-                sendSignalToTarget(entry.getValue(), entry.getKey(), EmptySignal.INSTANCE);
+                sendSignalToTarget(entry.getValue(), SignalPins.THROTTLE, entry.getKey(), EmptySignal.INSTANCE);
             }
             for (Map.Entry<MotorSubsystem, String> entry : motors.entrySet()) {
-                sendSignalToTarget(entry.getValue(), entry.getKey(), EmptySignal.INSTANCE);
+                sendSignalToTarget(entry.getValue(), SignalPins.THROTTLE, entry.getKey(), EmptySignal.INSTANCE);
             }
             actualBrake = actualBrake * 0.8f;
             // 制动按踏板处理：抬脚就回位。转向不这样——方向盘没有回位弹簧，松手之后轮子停在原处，
@@ -999,8 +1105,9 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
             // 轮胎驱动的伺服在收不到信号时也是闩存 `ServoTarget`，两边是同一个语义。
             // 来源消失不等于停稳：交还输入的那一刻车可能还在跑。车速没到停车线时不许拉手刹，
             // 否则后轮当场抱死、车身被拖着横滑；滑动中轮速为零，手刹也就松不掉了。
-            if (ControlPreference.shouldAutoHandBrake(this) && !handBrake
+            if (ControlPreference.shouldAutoHandBrake(this) && !latchedHandBrake
                     && Math.abs(speed) < HAND_BRAKE_ENGAGE_SPEED) {
+                latchedHandBrake = true;
                 handBrake = true;
                 actualHandBrake = 1f;
                 overrideCountDown.put(this, HAND_BRAKE_ENGAGE_COOLDOWN);
@@ -1010,33 +1117,25 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 物理线程：按本拍的踏板量与车速推进自动手刹。
-     *
-     * <p>两种字节形状共用这一份判定。拉起与松开只取决于“踏板抬到零且车停住”“油门踩下去”两件事，
-     * 与纵向输入是分离踏板还是方向意图无关；写成两份时两路的压制窗口与阈值会各自演化，同一台车
-     * 换个驾驶者就对同一个手刹状态给出不同结果。</p>
-     *
-     * <p>手动拨过手刹后的压制窗口内不动状态：那段时间是驾驶者自己的决定。来源消失的那一路不走这里，
-     * 见 {@link #distributeControlSignals()}——那里没有踏板可读，只剩车速一个判据。</p>
-     *
-     * @param throttle 本拍油门，范围 [-1, 1]，负值表示倒车
-     * @param brake 本拍行车制动量，范围 [0, 1]
+     * 物理线程：按本拍的踏板量与车速推进自动驻车手刹（作用于 {@link #latchedHandBrake}，不覆盖按住手刹）。
      */
     private void applyAutoHandBrake(float throttle, float brake) {
         if (!ControlPreference.shouldAutoHandBrake(this)) return;
+        if (heldHandBrake) return;
         if (overrideCountDown.getOrDefault(this, 0f) > 0f) return;
         if (Math.abs(throttle) > HAND_BRAKE_RELEASE_THROTTLE) {
-            if (handBrake) {
-                handBrake = false;
+            if (latchedHandBrake) {
+                latchedHandBrake = false;
                 overrideCountDown.put(this, HAND_BRAKE_RELEASE_COOLDOWN);
             }
         } else if (Math.abs(throttle) < HAND_BRAKE_ENGAGE_THROTTLE
                 && Math.abs(brake) < HAND_BRAKE_ENGAGE_BRAKE
                 && Math.abs(speed) < HAND_BRAKE_ENGAGE_SPEED
-                && !handBrake) {
-            handBrake = true;
+                && !latchedHandBrake) {
+            latchedHandBrake = true;
             overrideCountDown.put(this, HAND_BRAKE_ENGAGE_COOLDOWN);
         }
+        handBrake = heldHandBrake || latchedHandBrake;
     }
 
     /**
@@ -1078,7 +1177,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         int activeMotorCount = 0;
         for (Map.Entry<EngineSubsystem, String> entry : engines.entrySet()) {
             // 发动机不能反转，方向交给变速箱的负比率；这里送负值只会被夹成怠速。
-            sendSignalToTarget(entry.getValue(), entry.getKey(), Math.abs(actualThrottle));
+            sendSignalToTarget(entry.getValue(), SignalPins.THROTTLE, entry.getKey(), Math.abs(actualThrottle));
             if (entry.getKey().isActive()) {
                 avgEngineSpeed += (float) entry.getKey().getRotSpeed();
                 activeEngineCount++;
@@ -1086,7 +1185,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         }
         for (Map.Entry<MotorSubsystem, String> entry : motors.entrySet()) {
             // 电动机反转即是倒车，符号必须原样送到；没有倒挡位的电车只有这一条路。
-            sendSignalToTarget(entry.getValue(), entry.getKey(), actualThrottle);
+            sendSignalToTarget(entry.getValue(), SignalPins.THROTTLE, entry.getKey(), actualThrottle);
             if (entry.getKey().isActive()) {
                 avgEngineSpeed += entry.getKey().getRotSpeed();
                 activeMotorCount++;
@@ -1216,6 +1315,11 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     @Override
     public List<String> getAcceptedChannels() {
         return getControlInputKeys();
+    }
+
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return SIGNAL_PINS;
     }
 
     @Override

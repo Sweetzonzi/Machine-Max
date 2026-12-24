@@ -19,6 +19,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConne
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.ConnectorAlignmentHelper;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.SimpleConnector;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.ConnectionData;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.ConnectorAttachPayload;
 import io.github.sweetzonzi.machine_max.util.MMMath;
@@ -201,7 +202,7 @@ public class CouplerSubsystem extends BasicSubsystem {
         // 两端都发——客户端的交互区门控与动画条件读的是同一份值，而 connected 是同步值。
         float latched = isConnected() ? 1f : 0f;
         for (String channel : attr.stateOutputs.keySet()) {
-            sendSignalToAllTargets(channel, latched);
+            sendSignalToAllTargets(channel, SignalPins.STORAGE, latched);
         }
         if (getLevel().isClientSide()) {
             tickClientSounds();

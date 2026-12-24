@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerProducer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.GearboxSubsystemAttr;
 import lombok.Getter;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -71,13 +72,13 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
         for (Map.Entry<String, List<String>> entry : attr.gearOutputTargets.entrySet()) {
             String signalChannel = entry.getKey();
             List<String> targets = entry.getValue();
-            for (String targetName : targets) sendSignalToTarget(signalChannel, targetName, gear);
+            for (String targetName : targets) sendSignalToTarget(signalChannel, SignalPins.STORAGE, targetName, gear);
         }
         // 反馈与 local.subsystem_value 的 clutch 同口径：1 表示离合器接合（动力连通），0 表示分离。
         // 分离包含换挡窗口与自动换挡——那时动力源与下游之间是断开的，踏板在不在无关。
         float clutchEngagement = isClutched() ? 1f : 0f;
         for (var entry : attr.clutchOutputTargets.entrySet()) {
-            for (String targetName : entry.getValue()) sendSignalToTarget(entry.getKey(), targetName, clutchEngagement);
+            for (String targetName : entry.getValue()) sendSignalToTarget(entry.getKey(), SignalPins.STORAGE, targetName, clutchEngagement);
         }
     }
 

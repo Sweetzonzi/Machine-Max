@@ -5,13 +5,24 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.control.BindingAction;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlBinding;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlMode;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiActionType;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiPulseAction;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiToggleAction;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
+import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubModule;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WarheadSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
@@ -22,12 +33,15 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -328,10 +342,8 @@ public final class WarheadImpactGameTest {
     }
 
     /**
-     * 手动起爆频道：只认声明过的名字，且消费一次之后把槽位清空。
-     *
-     * <p>槽位清空是这条频道的全部意义——它承载"点火"这一条一次性指令，不清的话发送方下一次写
-     * 同一个值不会产生变化边沿，第二次点火永远来不了。事件车道同理，重复到达由已锁存挡住。</p>
+     * T06：同频道双引脚（{@link SignalPins#ARMED} 布尔保险 + {@link SignalPins#DETONATE} 起爆事件）。
+     * 未声明频道与无关引脚一律忽略；上保险拦截引爆；解保险后事件直接锁存且无需清槽；倒计时期间重新上保险不取消倒计时。
      */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
     public static void signalIgnitesWarheadOnce(GameTestHelper helper) {
@@ -342,24 +354,220 @@ public final class WarheadImpactGameTest {
             StubSender sender = new StubSender();
 
             // 未声明的频道一律不响应：弹头的 control_inputs 没有宽接收的退路
-            helper.assertTrue(warhead.onSignalUpdated("car_control", sender) == SignalResult.PASS,
-                    "未声明的频道不应被消费");
+            sender.sendSignalToTarget("car_control", SignalPins.ARMED, warhead, Boolean.FALSE);
+            helper.assertTrue(warhead.isArmed(), "未声明的频道不得改写保险状态");
+            sender.emitSignal("car_control", SignalPins.DETONATE, warhead, null);
             helper.assertFalse(warhead.isLatched(), "未声明的频道不应锁存起爆");
 
-            warhead.getSignalChannel(IGNITE_CHANNEL).put(sender, "ignite");
-            helper.assertTrue(warhead.onSignalUpdated(IGNITE_CHANNEL, sender) == SignalResult.CONSUME,
-                    "声明过的频道应消费这次点火");
-            helper.assertTrue(warhead.isLatched(), "点火之后应进入倒计时");
+            // 声明过的频道上发送无关引脚（MOVE / POWER）既不改保险也不误触发引爆
+            warhead.setArmed(false);
+            sender.sendSignalToTarget(IGNITE_CHANNEL, SignalPins.MOVE, warhead,
+                    new MoveInputSignal(new byte[6], new byte[6]));
+            sender.sendSignalToTarget(IGNITE_CHANNEL, SignalPins.POWER, warhead, Boolean.TRUE);
+            helper.assertFalse(warhead.isArmed(), "同频道无关引脚不得改动保险");
+            helper.assertFalse(warhead.isLatched(), "同频道无关引脚不得触发起爆");
+
+            // 保险关闭时发 DETONATE 被拦截
+            sender.emitSignal(IGNITE_CHANNEL, SignalPins.DETONATE, warhead, null);
+            helper.assertFalse(warhead.isLatched(), "上保险状态下 DETONATE 事件必须被拦截");
+            helper.assertTrue(warhead.getPresentationValue("armed") == 0.0
+                            && warhead.getPresentationValue("latched") == 0.0,
+                    "MoLang armed/latched 读数应与保险和锁存状态一致");
+
+            // 同频道写 ARMED = true 解保险，再发 DETONATE 事件立即锁存且保留 ARMED 槽位不清空
+            sender.sendSignalToTarget(IGNITE_CHANNEL, SignalPins.ARMED, warhead, Boolean.TRUE);
+            helper.assertTrue(warhead.isArmed() && warhead.isInteractable()
+                            && warhead.getPresentationValue("armed") == 1.0,
+                    "ARMED = true 应解开保险并点亮交互与 MoLang 读数");
+
+            sender.emitSignal(IGNITE_CHANNEL, SignalPins.DETONATE, warhead, null);
+            helper.assertTrue(warhead.isLatched(), "解保险后 DETONATE 应立即进入倒计时");
+            helper.assertTrue(warhead.getPresentationValue("latched") == 1.0, "锁存后 latched 读数应为 1");
             helper.assertTrue(warhead.getDurability() > 0f,
                     "延期引信不应在点火当刻起爆，实际耐久 " + warhead.getDurability());
-            helper.assertTrue(warhead.getSignalValueFrom(IGNITE_CHANNEL, sender) instanceof EmptySignal,
-                    "一次性指令消费后应把槽位清成空信号");
+            helper.assertTrue(Boolean.TRUE.equals(warhead.getSignalValueFrom(IGNITE_CHANNEL, SignalPins.ARMED, sender)),
+                    "事件起爆不得清空同频道的 ARMED 值槽");
 
-            warhead.onSignalEvent(IGNITE_CHANNEL, sender, null);
+            // 倒计时期间重新写 ARMED = false 仅切保险位，不取消已经锁存的倒计时
+            sender.sendSignalToTarget(IGNITE_CHANNEL, SignalPins.ARMED, warhead, Boolean.FALSE);
+            helper.assertFalse(warhead.isArmed(), "倒计时中保险位仍可被写入为 false");
+            helper.assertTrue(warhead.isLatched(), "已锁存的倒计时不得因重新上保险而取消");
+
+            sender.emitSignal(IGNITE_CHANNEL, SignalPins.DETONATE, warhead, null);
             helper.assertTrue(warhead.isLatched(), "已锁存的弹头不应被重复点火改变状态");
             helper.succeed();
         } finally {
             part.discardUnattached();
+        }
+    }
+
+    /**
+     * T05：弹头保险关闭时同步状态、交互拦截、存档持久化与撞击拦截契约。
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = IMPACT_TIMEOUT_TICKS)
+    public static void warheadSafeBlocksAllTriggersSyncsAndPersists(GameTestHelper helper) {
+        Level level = helper.getLevel();
+        RegularPart part = createPiece(level, VARIANT);
+        RegularPart mirrorPart = createPiece(level, VARIANT);
+        RegularPart reloadPart = createPiece(level, VARIANT);
+        WarheadSubsystem warhead = warhead(part);
+        try {
+            warhead.setArmed(false);
+            helper.assertFalse(warhead.isArmed(), "setArmed(false) 应立即落盘为上保险");
+            helper.assertFalse(warhead.isInteractable(), "上保险后 isInteractable() 必须为 false");
+            helper.assertTrue(warhead.getPresentationValue("armed") == 0.0
+                            && warhead.getPresentationValue("latched") == 0.0,
+                    "上保险后 MoLang armed/latched 均为 0");
+
+            // 同步数据打包至镜像实例（模拟客户端收到 DATA_ARMED_ID 同步）
+            WarheadSubsystem mirror = warhead(mirrorPart);
+            var synced = new ArrayList<SynchedEntityData.DataValue<?>>();
+            warhead.forEachSyncedValue(synced::add);
+            mirror.getSynchedData().assignValues(synced);
+            helper.assertFalse(mirror.isArmed(), "客户端同步镜像应读到 isArmed() == false");
+            helper.assertFalse(mirror.isInteractable(), "客户端同步镜像应对上保险弹头隐藏交互提示");
+            helper.assertTrue(mirror.getPresentationValue("armed") == 0.0, "同步镜像 MoLang armed 读数为 0");
+
+            // 存档往返保留保险关闭（覆盖 default_armed = true）
+            CompoundTag saved = warhead.saveData(new CompoundTag());
+            WarheadSubsystem reloaded = warhead(reloadPart);
+            helper.assertTrue(reloaded.isArmed(), "默认变体新实例 default_armed 应为 true");
+            reloaded.loadData(saved);
+            helper.assertFalse(reloaded.isArmed(), "存档重载后必须保持 isArmed() == false");
+
+            // 交互区点击被拦截
+            Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+            helper.assertTrue(warhead.onInteract(player) == SignalResult.PASS
+                            && !warhead.isLatched() && warhead.getDurability() > 0f,
+                    "上保险时交互区点击不得锁存或起爆");
+        } finally {
+            mirrorPart.discardUnattached();
+            reloadPart.discardUnattached();
+        }
+
+        // 物理撞击测试：以超过 min_impact_speed(4 m/s) 的速度撞地，上保险不得起爆
+        BlockPos start = helper.absolutePos(new BlockPos(2, 8, 2));
+        part.setTransform(new Transform().setTranslation(
+                new Vector3f(start.getX() + .5f, start.getY(), start.getZ() + .5f)));
+        VehicleCore vehicle = new VehicleCore(level, part);
+        ObjectManager.addVehicle(vehicle);
+        helper.runAtTickTime(IMPACT_TIMEOUT_TICKS, () -> {
+            if (!vehicle.isRemoved) ObjectManager.removeVehicle(vehicle);
+        });
+
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(part.rootSubPart.body.isInWorld()
+                                && part.rootSubPart.body.getLinearFactor(new Vector3f()).lengthSquared() > 0f,
+                        "部件应已进入物理世界并解除地形等待；当前 " + diagnostics(part, warhead)))
+                .thenExecute(() -> part.rootSubPart.getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
+                    part.rootSubPart.body.setLinearVelocity(new Vector3f(0f, -6f, 0f));
+                    part.rootSubPart.body.activate(true);
+                    return null;
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(
+                        part.rootSubPart.getPosition().y < start.getY() - 1.5f
+                                && Math.abs(part.rootSubPart.getLinearVelocity().y) < 1.0f,
+                        "等待上保险弹头落到模板地板并停稳；当前 " + diagnostics(part, warhead)))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    helper.assertFalse(warhead.isArmed(), "撞击不得改变保险状态");
+                    helper.assertFalse(warhead.isLatched(), "上保险弹头撞地不得锁存");
+                    helper.assertTrue(!warhead.isDestroyed() && warhead.getDurability() > 0f
+                                    && part.rootSubPart.getDurability() > 0f,
+                            "上保险弹头撞地不得自毁；当前 " + diagnostics(part, warhead));
+                    if (!vehicle.isRemoved) ObjectManager.removeVehicle(vehicle);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T07：通过座位 {@link ControlBinding} 与 {@link GuiToggleAction}/{@link GuiPulseAction}
+     * 操控弹头双引脚：正确归属乘客，且离座清频（{@code EmptySignal}）后保持当前保险状态不突变。
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
+    public static void warheadControlBindingGuiActionAndDismountHold(GameTestHelper helper) {
+        Level level = helper.getLevel();
+        RegularPartType seatPartType = PartDefinitions.regular(false)
+                .get(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "ae86_seat"));
+        RegularPart seatSource = PartFactory.createRegular(seatPartType,
+                seatPartType.variants.keySet().iterator().next(), level);
+        SeatSubsystem templateSeat = seatSource.getAllSubsystems().stream()
+                .filter(SeatSubsystem.class::isInstance)
+                .map(SeatSubsystem.class::cast)
+                .findFirst()
+                .orElseThrow();
+        var seatAttr = templateSeat.getAttr();
+        seatSource.discardUnattached();
+
+        RegularPart part1 = createPiece(level, VARIANT_DELAYED);
+        RegularPart part2 = createPiece(level, VARIANT_DELAYED);
+        SeatSubsystem seat1 = new SeatSubsystem(part1.rootSubPart, "probe_warhead_seat_1", seatAttr);
+        SeatSubsystem seat2 = new SeatSubsystem(part2.rootSubPart, "probe_warhead_seat_2", seatAttr);
+        part1.rootSubPart.installSubsystem(seat1.getName(), seat1);
+        part2.rootSubPart.installSubsystem(seat2.getName(), seat2);
+        VehicleCore vehicle1 = new VehicleCore(level, part1);
+        VehicleCore vehicle2 = new VehicleCore(level, part2);
+        try {
+            WarheadSubsystem warhead1 = warhead(part1);
+            WarheadSubsystem warhead2 = warhead(part2);
+
+            ControlBinding toggleArmed = new ControlBinding("key.b", BindingAction.TOGGLE,
+                    IGNITE_CHANNEL, "armed", List.of("global"));
+            ControlBinding pressDetonate = new ControlBinding("key.n", BindingAction.PRESS,
+                    IGNITE_CHANNEL, "detonate", List.of("global"));
+            GuiToggleAction guiArmed = new GuiToggleAction("Safety", IGNITE_CHANNEL, "armed", List.of("global"));
+            GuiPulseAction guiDetonate = new GuiPulseAction("Detonate", IGNITE_CHANNEL, "detonate", List.of("global"));
+            ControlGroup base = new ControlGroup("base", ControlMode.INHERIT,
+                    Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of(toggleArmed, pressDetonate));
+            seat1.setControlGroupSet(new ControlGroupSet(base, List.of(), List.of(guiArmed, guiDetonate), -1));
+
+            Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+            seat1.attachForSwitch(player);
+
+            // 1. Binding TOGGLE 解保险 → 离座清频写入 EmptySignal 后保持 isArmed() == true
+            warhead1.setArmed(false);
+            seat1.sendBindingSignal(0, 0);
+            helper.assertTrue(warhead1.isArmed(), "ControlBinding(TOGGLE -> armed) 应将弹头解保险");
+            seat1.detachForSwitch(player);
+            helper.assertTrue(warhead1.getSignalChannel(IGNITE_CHANNEL, SignalPins.ARMED).get(seat1)
+                            == EmptySignal.INSTANCE,
+                    "离座应将绑定频道上的 ARMED 槽位清为 EmptySignal");
+            helper.assertTrue(warhead1.isArmed(), "全部来源释放为 EmptySignal 后必须保持当前保险状态不突变");
+
+            // 2. 重新入座，GUI TOGGLE 关保险 → 再次离座仍保持 false → Binding PRESS 被拦
+            seat1.attachForSwitch(player);
+            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 0f), "GUI TOGGLE 首次翻转为 true");
+            helper.assertTrue(warhead1.isArmed(), "GUI TOGGLE 首次翻转后应保持解保险");
+            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 0f), "GUI TOGGLE 再次翻转为 false");
+            helper.assertFalse(warhead1.isArmed(), "GuiToggleAction 应能重新上保险");
+            seat1.sendBindingSignal(1, 0);
+            helper.assertFalse(warhead1.isLatched(), "上保险后 Binding PRESS(detonate) 必须被拦截");
+
+            // 3. 重新解保险后经 ControlBinding(PRESS -> detonate) 触发，正确归属乘客
+            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 0f), "重新解保险");
+            helper.assertTrue(warhead1.isArmed(), "重新解保险后 isArmed 应为 true");
+            seat1.sendBindingSignal(1, 0);
+            helper.assertTrue(warhead1.isLatched(), "解保险后 Binding PRESS(detonate) 应锁存起爆");
+            helper.assertTrue(warhead1.getPendingOwner() == player,
+                    "经座位按键触发的起爆必须归属当前乘客");
+
+            // 4. 经 GuiPulseAction(detonate) 触发同样正确归属乘客
+            GuiToggleAction guiArmed2 = new GuiToggleAction("Safety", IGNITE_CHANNEL, "armed", List.of("global"));
+            GuiPulseAction guiDetonate2 = new GuiPulseAction("Detonate", IGNITE_CHANNEL, "detonate", List.of("global"));
+            ControlGroup emptyBase = new ControlGroup("base", ControlMode.INHERIT,
+                    Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
+            seat2.setControlGroupSet(new ControlGroupSet(emptyBase, List.of(), List.of(guiArmed2, guiDetonate2), -1));
+            seat2.attachForSwitch(player);
+            warhead2.setArmed(false);
+            helper.assertTrue(seat2.executeGuiAction(0, GuiActionType.TOGGLE, 0f) && warhead2.isArmed(),
+                    "GuiToggleAction 解保险");
+            helper.assertTrue(seat2.executeGuiAction(1, GuiActionType.PULSE, 0f), "GuiPulseAction 发 detonate 事件");
+            helper.assertTrue(warhead2.isLatched() && warhead2.getPendingOwner() == player,
+                    "经 GUI 脉冲触发的起爆必须锁存并归属当前乘客");
+            helper.succeed();
+        } finally {
+            vehicle1.onRemoveFromLevel();
+            vehicle2.onRemoveFromLevel();
         }
     }
 

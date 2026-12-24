@@ -87,7 +87,7 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
             clearChannelWeights();
         }
         for (String target : attr.rpmOutputTargets.keySet()) {
-            sendSignalToAllTargets(target, getRotSpeed());
+            sendSignalToAllTargets(target, SignalPins.STORAGE, getRotSpeed());
         }
     }
 
@@ -318,12 +318,14 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
     private void updateThrottleInput() {
         double powerControlInput = 0;
         for (String inputKey : attr.staticAttribute.throttleInputKeys) {
-            SignalChannel signalChannel = getSignalChannel(inputKey);
-            if (signalChannel.getFirstSignal() instanceof Float) {
-                powerControlInput = (float) signalChannel.getFirstSignal();
+            SignalChannel throttleChannel = getSignalInputChannels().get(SignalPins.THROTTLE.slotKey(inputKey));
+            if (throttleChannel != null && throttleChannel.getFirstSignal() instanceof Float throttle) {
+                powerControlInput = throttle;
                 break;
-            } else if (signalChannel.getFirstSignal() instanceof MoveInputSignal) {
-                powerControlInput = ((MoveInputSignal) signalChannel.getFirstSignal()).getMoveInput()[2] / 100f;
+            }
+            SignalChannel moveChannel = getSignalInputChannels().get(SignalPins.MOVE.slotKey(inputKey));
+            if (moveChannel != null && moveChannel.getFirstSignal() instanceof MoveInputSignal move) {
+                powerControlInput = move.getMoveInput()[2] / 100f;
                 break;
             }
         }
@@ -381,6 +383,11 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
     @Override
     public List<String> getAcceptedChannels() {
         return attr.staticAttribute.getThrottleInputKeys();
+    }
+
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return List.of(SignalPins.THROTTLE, SignalPins.MOVE);
     }
 
     @Override

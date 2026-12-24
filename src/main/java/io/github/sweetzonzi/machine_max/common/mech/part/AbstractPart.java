@@ -35,7 +35,10 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.connector.ConnectorAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitBoxAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.SubPartAttr;
@@ -140,7 +143,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     private boolean stalenessDirty;
     /** 部件级信号存储，同时作为 Molang 变量表（{@link #getVariables()}） */
     public final ConcurrentMap<String, Object> signalStorage = new ConcurrentHashMap<>();
-    public final ConcurrentMap<String, SignalChannel> signalInputChannels = new ConcurrentHashMap<>();
+    public final ConcurrentMap<SignalSlotKey, SignalChannel> signalInputChannels = new ConcurrentHashMap<>();
     /** 本部件的 local 总线订阅集合；构造期登记、子零件销毁期移除，与物理归属相互独立 */
     private final Set<ISignalReceiver> localSubscribers = ConcurrentHashMap.newKeySet();
     // 子零件、连接器与子系统索引
@@ -1472,34 +1475,34 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     }
 
     /**
-     * 本部件作为 {@code local} 目标收到信号时，更新部件级键值存储并把该频道内各来源的当前值
-     * 广播给订阅者。
-     * <p>遍历频道内的来源槽而不是回调入参的 {@code sender}：端口转译送达时入参是转发前的原始发送者，
-     * 而槽键已经按来源分开，逐槽广播才能保留每个来源的身份。广播在调用方线程上执行——主线程与物理步
-     * 都会走到这里，因此实现只做槽写入与通知，不安排主线程专属操作。</p>
+     * 本部件作为 {@code local} 目标收到值车道信号时：
+     * {@link SignalPins#STORAGE} 仅写入部件级 MoLang 存储表，不向业务子系统广播；
+     * 其余业务引脚仅向声明接受该 {@code (频道, 引脚)} 的订阅者广播，不写入 {@code signalStorage}。
      */
     @Override
-    public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
-        SignalChannel channel = signalInputChannels.get(channelName);
+    public SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
+        SignalChannel channel = signalInputChannels.get(pin.slotKey(channelName));
         if (channel == null) return SignalResult.PASS;
-        for (Map.Entry<ISignalSender, Object> entry : channel.entrySet()) {
-            signalStorage.put(channelName, entry.getValue());
-            broadcast(channelName, entry.getValue(), entry.getKey());
+        Object value = channel.get(sender);
+        if (value == null) return SignalResult.PASS;
+        if (pin == SignalPins.STORAGE) {
+            signalStorage.put(channelName, value);
+            return SignalResult.PASS;
         }
+        broadcast(channelName, pin, value, sender, channel.priorityOf(sender));
         return SignalResult.PASS;
     }
 
     /**
-     * 本部件作为 {@code local} 目标收到事件时，把到达频道作为一次性动画事件交给本件的状态机。
-     * <p>事件名就是频道名，内容里的控制器按 {@code event.<频道>} 声明转移；没有对应转移的控制器
-     * 忽略未知事件。不写输入槽、不写存储表，因此不影响 {@code local.get}。总线分发给订阅者由
-     * {@link #broadcastEvent(String, ISignalSender, Object)} 完成，这里只负责本件自身的动作。</p>
-     * <p><b>调用线程：</b>发送方线程。按名投递在主线程（交互点击、机构通知），物理步只按实例投递给
-     * 不触碰状态机的接收者。</p>
+     * 本部件作为 {@code local} 目标收到事件时：只有 {@link SignalPins#ANIM_EVENT} 触发部件动画状态机事件；
+     * 业务事件不触碰动画状态机，仅由 {@link ISignalBus#broadcastEvent} 分发给匹配订阅者。
      */
     @Override
-    public void onSignalEvent(String channelName, ISignalSender sender, Object payload) {
-        triggerInteractionEvent(channelName);
+    public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
+                              @Nullable Object payload, int priority) {
+        if (pin == SignalPins.ANIM_EVENT) {
+            triggerInteractionEvent(channelName);
+        }
     }
 
     /**

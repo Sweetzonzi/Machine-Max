@@ -18,7 +18,11 @@ public class GuiToggleAction extends AbstractGuiAction {
     private boolean active = false;
 
     public GuiToggleAction(String label, String channel, List<String> targets) {
-        super(label, channel, targets);
+        this(label, channel, "", targets);
+    }
+
+    public GuiToggleAction(String label, String channel, String pin, List<String> targets) {
+        super(label, channel, pin, targets);
     }
 
     @NotNull @Override public GuiActionType type() { return GuiActionType.TOGGLE; }
@@ -30,10 +34,11 @@ public class GuiToggleAction extends AbstractGuiAction {
     public static final MapCodec<GuiToggleAction> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             Codec.STRING.fieldOf("label").forGetter(a -> a.label),
             Codec.STRING.fieldOf("channel").forGetter(a -> a.channel),
+            Codec.STRING.optionalFieldOf("pin", "").forGetter(a -> a.pin),
             Codec.STRING.listOf().optionalFieldOf("targets", List.of("global")).forGetter(a -> a.targets),
             Codec.BOOL.optionalFieldOf("active", false).forGetter(a -> a.active)
-    ).apply(instance, (label, channel, targets, active) -> {
-        var a = new GuiToggleAction(label, channel, targets);
+    ).apply(instance, (label, channel, pin, targets, active) -> {
+        var a = new GuiToggleAction(label, channel, pin, targets);
         a.active = active;
         return a;
     }));
@@ -41,10 +46,11 @@ public class GuiToggleAction extends AbstractGuiAction {
     public static final StreamCodec<ByteBuf, GuiToggleAction> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.STRING_UTF8, a -> a.label,
             ByteBufCodecs.STRING_UTF8, a -> a.channel,
+            ByteBufCodecs.STRING_UTF8, a -> a.pin,
             TARGETS_STREAM_CODEC, a -> a.targets,
             ByteBufCodecs.BOOL, a -> a.active,
-            (label, channel, targets, active) -> {
-                var a = new GuiToggleAction(label, channel, targets);
+            (label, channel, pin, targets, active) -> {
+                var a = new GuiToggleAction(label, channel, pin, targets);
                 a.active = active;
                 return a;
             }

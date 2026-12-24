@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.signal;
 
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
@@ -9,79 +10,104 @@ public interface ISignalReceiver {
     /**
      * 返回此接收者在信号路由中的寻址名（目标名）。
      * <p>与身份名区分：身份名仅用于日志 / 翻译，不参与任何路由；路由一律使用本方法。
-     * 保留地址：{@code "local"}（RegularPart）、{@code "global"}（装配体）。</p>
+     * 保留地址：{@code "local"}（AbstractPart）、{@code "global"}（装配体）。</p>
      */
     String getSignalAddress();
 
-    ConcurrentMap<String, SignalChannel> getSignalInputChannels();
+    ConcurrentMap<SignalSlotKey, SignalChannel> getSignalInputChannels();
+
+    /**
+     * 声明本接收者支持的功能引脚列表。
+     * <p>默认返回空列表（只参与频道发现、不消费任何功能引脚）。总线与端口等透明传输节点覆写
+     * {@link #acceptsPin(SignalPin)} 返回 {@code true}。</p>
+     */
+    default List<SignalPin<?>> getSignalPins() {
+        return List.of();
+    }
+
+    /**
+     * 判断本接收者是否接受指定引脚。
+     */
+    default boolean acceptsPin(SignalPin<?> pin) {
+        if (pin == null) return false;
+        for (SignalPin<?> supported : getSignalPins()) {
+            if (supported == pin || supported.id().equals(pin.id())) return true;
+        }
+        return false;
+    }
 
     /**
      * 返回此接收者的信号存储表，供 Molang 的 {@code get / get_str} 查询。
-     * <p>无存储的接收者返回 {@code null}，发送端只做一次判空。</p>
+     * <p>无存储的接收者返回 {@code null}。</p>
      */
+    @Nullable
     default Map<String, Object> getSignalStorage() {
         return null;
     }
 
-    default SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
+    default SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
         return SignalResult.PASS;
     }
 
     /**
-     * 事件到达。与 {@link #onSignalUpdated} 并列：一个说"这个来源的值变了"，一个说"刚刚发生了一次"。
+     * 事件到达。与 {@link #onSignalUpdated(String, SignalPin, ISignalSender)} 并列：
+     * 一个表示某来源在某引脚上的持续值变化，一个表示某引脚上刚刚发生了一次瞬时事件。
      * <p>
-     * 不写输入槽、不写存储表、没有返回值——事件没有消费语义，也没有排序与释放。同一条频道重复
-     * 投递相同负载时每次都到达，去重只发生在投递会话的重访判定（{@code (接收者, 到达频道)}）上，
-     * 与值无关。
+     * 不写输入槽、不写存储表、没有返回值。同一频道同一引脚重复投递时每次都到达，
+     * 去重只发生在投递会话的重访判定（{@code (接收者, 到达频道, 引脚)}）上。
      * <p>
-     * <b>调用线程：</b>发送方的线程。本方法不做线程切换，需要主线程的实现由调用方保证；
-     * 按名投递限主线程，物理步只按实例投递给不触碰动画状态机的接收者。
+     * <b>调用线程：</b>发送方的线程。本方法不做线程切换；按名投递限主线程，
+     * 物理步只按实例投递给不触碰动画状态机的接收者。
      *
-     * @param channelName 到达频道，同时也是动画状态机的事件名（总线实现按此转交给控制器）
+     * @param channelName 到达频道（{@link SignalPins#ANIM_EVENT} 时也是动画状态机事件名）
+     * @param pin         事件引脚
      * @param sender      原始发送者
-     * @param payload     负载；纯触发传 {@code null}
+     * @param payload     负载；无负载脉冲传 {@code null}
+     * @param priority    发送方出口处的频道越级量（0 表示未越级）
      */
-    default void onSignalEvent(String channelName, ISignalSender sender, Object payload) {
+    default void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
+                               @Nullable Object payload, int priority) {
     }
 
-    default SignalChannel getSignalChannel(String channelName) {
-        return getSignalInputChannels().computeIfAbsent(channelName, k -> new SignalChannel());
+    default SignalChannel getSignalChannel(String channelName, SignalPin<?> pin) {
+        SignalChannel channel = getSignalInputChannels().computeIfAbsent(pin.slotKey(channelName),
+                k -> new SignalChannel(pin));
+        if (channel.getPin() == null) channel.setPin(pin);
+        return channel;
     }
 
-    default Object getSignalValueFrom(String channelName, ISignalSender sender) {
-        return getSignalChannel(channelName).get(sender);
+    /**
+     * 读取指定发送者在 {@code (channelName, pin)} 槽位上的有效值；槽位不存在、已释放（{@link EmptySignal}）
+     * 或值不满足引脚类型时返回 {@code null}，不创建空槽。
+     */
+    @Nullable
+    default <T> T getSignalValueFrom(String channelName, SignalPin<T> pin, ISignalSender sender) {
+        SignalChannel channel = getSignalInputChannels().get(pin.slotKey(channelName));
+        if (channel == null) return null;
+        Object value = channel.get(sender);
+        if (value == null || value == EmptySignal.INSTANCE) return null;
+        return pin.valueType().isInstance(value) ? pin.valueType().cast(value) : null;
     }
 
     /**
      * 返回此接收者接受处理的全部信号频道列表。
-     * 同时涵盖来自现有信号路由（连接器转发）和来自总线广播的信号。
-     * <p>
-     * 用途：
-     *   1. 总线自动读取此列表，broadcast() 时只转发给声明了该频道的接收者。
-     *   2. SignalPort 转发时可检查此列表，实现"接收者声明"维度的过滤。
-     *   3. 子系统内部通过 onSignalUpdated(channelName, sender) 中 switch 频道名进行精细分流。
-     * <p>
-     * 列表顺序表示优先级（靠前的频道优先处理），这也是为何采用 {@link List} 而非 {@link java.util.Set}。
-     * 默认返回空列表，表示不接受任何频道。
+     * 列表顺序表示档位优先级（靠前的频道档位高）。默认返回空列表。
      */
     default List<String> getAcceptedChannels() {
         return List.of();
     }
 
     /**
-     * 是否接受所有经过连接器路由输入的信号。
-     * true = 跳过 getAcceptedChannels() 检查，所有路由信号都写入此接收者的 input channel。
+     * 是否接受所有经过连接器路由输入的频道（引脚仍需通过 {@link #acceptsPin(SignalPin)} 校验）。
      */
     default boolean acceptAllRoutingInput() {
         return false;
     }
 
     /**
-     * 是否接受所有总线广播输入的信号。
-     * true = 跳过订阅表检查，每次 broadcast() 都转发给此接收者。
+     * 是否接受所有总线广播输入的频道（引脚仍需通过 {@link #acceptsPin(SignalPin)} 校验）。
      */
     default boolean acceptAllBroadcastInput() {
         return false;
     }
-
 }

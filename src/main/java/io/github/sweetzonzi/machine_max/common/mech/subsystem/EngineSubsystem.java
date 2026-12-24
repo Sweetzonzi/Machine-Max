@@ -111,7 +111,7 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
             getSynchedData().set(SOUND_THROTTLE_ID, soundThrottle);
         }
         for (String target : attr.rpmOutputTargets.keySet()) {
-            sendSignalToAllTargets(target, getRotSpeed());
+            sendSignalToAllTargets(target, SignalPins.STORAGE, getRotSpeed());
         }
     }
 
@@ -457,13 +457,14 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     private void updateThrottleInput() {
         double powerControlInput = -1;
         for (String inputKey : attr.staticAttribute.throttleInputKeys) {
-            SignalChannel signalChannel = getSignalChannel(inputKey);
-            Object signal = signalChannel.getFirstSignal();
-            if (signal instanceof Float) {
-                powerControlInput = (float) signalChannel.getFirstSignal();
+            SignalChannel throttleChannel = getSignalInputChannels().get(SignalPins.THROTTLE.slotKey(inputKey));
+            if (throttleChannel != null && throttleChannel.getFirstSignal() instanceof Float throttle) {
+                powerControlInput = throttle;
                 break;
-            } else if (signal instanceof MoveInputSignal) {
-                powerControlInput = Math.abs(((MoveInputSignal) signalChannel.getFirstSignal()).getMoveInput()[2] / 100f);
+            }
+            SignalChannel moveChannel = getSignalInputChannels().get(SignalPins.MOVE.slotKey(inputKey));
+            if (moveChannel != null && moveChannel.getFirstSignal() instanceof MoveInputSignal move) {
+                powerControlInput = Math.abs(move.getMoveInput()[2] / 100f);
                 break;
             }
         }
@@ -544,6 +545,11 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     @Override
     public List<String> getAcceptedChannels() {
         return attr.staticAttribute.getThrottleInputKeys();
+    }
+
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return List.of(SignalPins.THROTTLE, SignalPins.MOVE);
     }
 
     @Override

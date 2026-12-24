@@ -16,6 +16,8 @@ import io.github.sweetzonzi.machine_max.common.mech.FmodSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TurretDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TurretDriverSubsystemStaticAttr;
@@ -183,9 +185,11 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
     }
 
     @Override
-    public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
-        SignalResult result = super.onSignalUpdated(channelName, sender);
-        if (getAcceptedChannels().contains(channelName) && SubsystemController.isPrePhysicsTick(getLevel())) {
+    public SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
+        SignalResult result = super.onSignalUpdated(channelName, pin, sender);
+        if (pin == SignalPins.TARGET_ROTATION
+                && getAcceptedChannels().contains(channelName)
+                && SubsystemController.isPrePhysicsTick(getLevel())) {
             applyServoTarget();
         }
         return result;
@@ -467,7 +471,7 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
     @Nullable
     private Map.Entry<ISignalSender, Object> winningAimSlot() {
         for (String channel : attr.staticAttribute.getControlInputs()) {
-            SignalChannel values = getSignalInputChannels().get(channel);
+            SignalChannel values = getSignalInputChannels().get(SignalPins.TARGET_ROTATION.slotKey(channel));
             if (values == null) continue;
             for (var entry : values.entrySet()) {
                 if (entry.getValue() instanceof RotationSignal) return entry;
@@ -659,6 +663,11 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
     @Override
     public List<String> getAcceptedChannels() {
         return attr.staticAttribute.getControlInputs();
+    }
+
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return List.of(SignalPins.TARGET_ROTATION);
     }
 
     @Override

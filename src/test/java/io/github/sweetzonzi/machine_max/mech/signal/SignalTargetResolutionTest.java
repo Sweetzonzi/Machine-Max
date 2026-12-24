@@ -4,7 +4,10 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -35,17 +38,23 @@ class SignalTargetResolutionTest {
         private final String address;
         private final List<String> accepted;
         private final boolean acceptAllBroadcast;
-        private final ConcurrentMap<String, SignalChannel> channels = new ConcurrentHashMap<>();
+        private final List<SignalPin<?>> pins;
+        private final ConcurrentMap<SignalSlotKey, SignalChannel> channels = new ConcurrentHashMap<>();
         private int updates;
 
         private TestReceiver(String address, List<String> accepted) {
-            this(address, accepted, false);
+            this(address, accepted, false, List.of(SignalPins.THROTTLE));
         }
 
         private TestReceiver(String address, List<String> accepted, boolean acceptAllBroadcast) {
+            this(address, accepted, acceptAllBroadcast, List.of(SignalPins.THROTTLE));
+        }
+
+        private TestReceiver(String address, List<String> accepted, boolean acceptAllBroadcast, List<SignalPin<?>> pins) {
             this.address = address;
             this.accepted = accepted;
             this.acceptAllBroadcast = acceptAllBroadcast;
+            this.pins = pins;
         }
 
         @Override
@@ -54,7 +63,7 @@ class SignalTargetResolutionTest {
         }
 
         @Override
-        public ConcurrentMap<String, SignalChannel> getSignalInputChannels() {
+        public ConcurrentMap<SignalSlotKey, SignalChannel> getSignalInputChannels() {
             return channels;
         }
 
@@ -64,12 +73,17 @@ class SignalTargetResolutionTest {
         }
 
         @Override
+        public List<SignalPin<?>> getSignalPins() {
+            return pins;
+        }
+
+        @Override
         public boolean acceptAllBroadcastInput() {
             return acceptAllBroadcast;
         }
 
         @Override
-        public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
+        public SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
             updates++;
             return SignalResult.PASS;
         }
@@ -100,7 +114,7 @@ class SignalTargetResolutionTest {
     /** 订阅集合故意用插入顺序无关的语义，查询必须自行固定候选顺序。 */
     private static final class TestBus implements ISignalBus {
         private final Set<ISignalReceiver> subscribers = new LinkedHashSet<>();
-        private final ConcurrentMap<String, SignalChannel> channels = new ConcurrentHashMap<>();
+        private final ConcurrentMap<SignalSlotKey, SignalChannel> channels = new ConcurrentHashMap<>();
         private final String address;
 
         private TestBus() {
@@ -127,7 +141,7 @@ class SignalTargetResolutionTest {
         }
 
         @Override
-        public ConcurrentMap<String, SignalChannel> getSignalInputChannels() {
+        public ConcurrentMap<SignalSlotKey, SignalChannel> getSignalInputChannels() {
             return channels;
         }
 
@@ -212,13 +226,36 @@ class SignalTargetResolutionTest {
         TestSender sender = new TestSender();
         TestReceiver actuator = new TestReceiver("actuator", List.of());
 
-        SignalResult result = sender.sendSignalToTarget("control", actuator, 2f);
+        SignalResult result = sender.sendSignalToTarget("control", SignalPins.THROTTLE, actuator, 2f);
 
         assertEquals(SignalResult.PASS, result);
         assertEquals(1, actuator.updates, "实例直送同步触发接收者处理");
-        assertEquals((Object) 2f, actuator.getSignalInputChannels().get("control").get(sender),
-                "信号按发送者身份写入目标输入槽");
+        assertEquals((Object) 2f,
+                actuator.getSignalInputChannels().get(SignalPins.THROTTLE.slotKey("control")).get(sender),
+                "信号按发送者身份写入目标引脚输入槽");
         assertTrue(sender.getTargets().isEmpty(), "实例直送不查、也不改首跳表");
+    }
+
+    @Test
+    void pinFilteredResolveNarrowsToMatchingReceiversWithoutMutatingSlots() {
+        TestSender sender = new TestSender();
+        TestBus bus = new TestBus("global");
+        TestReceiver warhead = new TestReceiver("warhead", List.of("shared"), false,
+                List.of(SignalPins.ARMED, SignalPins.DETONATE));
+        TestReceiver light = new TestReceiver("light", List.of("shared"), false,
+                List.of(SignalPins.POWER));
+        sender.target("shared", bus);
+        bus.subscribe(warhead);
+        bus.subscribe(light);
+
+        assertEquals(Map.of("shared", List.of(warhead)),
+                sender.resolveTargets("shared", SignalPins.ARMED),
+                "按 ARMED 引脚发现应只返回声明该引脚的接收者");
+        assertEquals(Map.of("shared", List.of(light)),
+                sender.resolveTargets("shared", SignalPins.POWER),
+                "按 POWER 引脚发现应只返回声明该引脚的接收者");
+        assertTrue(warhead.getSignalInputChannels().isEmpty());
+        assertTrue(light.getSignalInputChannels().isEmpty());
     }
 
     @Test

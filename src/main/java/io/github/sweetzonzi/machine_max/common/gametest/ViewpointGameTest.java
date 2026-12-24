@@ -23,6 +23,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CameraSubsystemAttr;
@@ -175,7 +176,7 @@ public final class ViewpointGameTest {
         helper.assertTrue(signal.target == lock && signal.value == point && signal.viewOnly().target == lock
                 && !signal.viewOnly().firing && !signal.viewOnly().origin.fireControl(), "复制输入必须保持锁定与只瞄限制");
         for (var wc : List.of(automatic, manual)) {
-            wc.getSignalChannel("crew_gunner_control").put(automatic, signal);
+            wc.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(automatic, signal);
             wc.onPostTick();
         }
         Vec3 sampled = lock.point(1);
@@ -192,7 +193,7 @@ public final class ViewpointGameTest {
             automatic.onPostTick();
             manual.onPostTick();
             // 主线程已完成本刻发布。新的松开边沿必须及时终止连射，另一台控制器不受影响。
-            manual.getSignalChannel("crew_gunner_control").put(automatic, signal.withFiring(false));
+            manual.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(automatic, signal.withFiring(false));
             return physics(automatic, () -> {
                 automatic.onPrePhysicsTick();
                 manual.onPrePhysicsTick();
@@ -203,7 +204,7 @@ public final class ViewpointGameTest {
         }, server).thenComposeAsync(done -> {
             entity.discard();
             automatic.onPostTick();
-            manual.getSignalChannel("crew_gunner_control").put(automatic, EmptySignal.INSTANCE);
+            manual.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(automatic, EmptySignal.INSTANCE);
             manual.onPostTick();
             return physics(automatic, () -> {
                 automatic.onPrePhysicsTick();
@@ -303,7 +304,7 @@ public final class ViewpointGameTest {
         var target = EntityTarget.of(entity);
         var input = new AimInputSignal(muzzle.add(hit.subtract(muzzle).scale(50)), Vec2.ZERO,
                 AimTargetState.Mode.WORLD, false, 0, target);
-        controller.getSignalChannel("crew_gunner_control").put(controller, input);
+        controller.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(controller, input);
         controller.onPostTick();
         var previous = level.getBlockState(wall);
         level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
@@ -372,7 +373,7 @@ public final class ViewpointGameTest {
         Vec3 point = new Vec3(50, 30, -100);
         Vec2 relative = new Vec2(.1f, .2f);
         // 主炮只认岗位频道，这里用默认操作者的那条驱动第一段。
-        controller.getSignalChannel("crew_gunner_control").put(controller,
+        controller.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(controller,
                 new AimInputSignal(point, relative, AimTargetState.Mode.RELATIVE));
         controller.onPostTick();
         CompletableFuture<Void> result = physics(controller, () -> {
@@ -414,7 +415,7 @@ public final class ViewpointGameTest {
             entity.setPos(point);
             var target = EntityTarget.of(entity);
             Vec3 sampled = target.point(1);
-            controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
+            controller.getSignalChannel("crew_commander_control", SignalPins.AIM_FIRE).put(drivers.getFirst(),
                     new AimInputSignal(Vec3.ZERO, relative, AimTargetState.Mode.WORLD, false, 1, target));
             controller.onPostTick();
             entity.setPos(point.add(30, 0, 0));
@@ -436,7 +437,7 @@ public final class ViewpointGameTest {
             }, server);
         }, server).thenComposeAsync(ignored -> {
             // 接管来源排在同一列表的第二档，压过第一档只能靠越级量。
-            controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
+            controller.getSignalChannel("crew_commander_control", SignalPins.AIM_FIRE).put(drivers.getFirst(),
                     new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD, 1));
             controller.onPostTick();
             return physics(controller, () -> {
@@ -446,17 +447,17 @@ public final class ViewpointGameTest {
                 }
             });
         }, server).thenComposeAsync(ignored -> {
-            controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
+            controller.getSignalChannel("crew_commander_control", SignalPins.AIM_FIRE).put(drivers.getFirst(),
                     new AimInputSignal(point, relative, AimTargetState.Mode.PITCH_STABLE, 1));
             controller.onPostTick();
             return physics(controller, () -> verifyMixedAxes(helper, subsystems, drivers, point, relative, false));
         }, server).thenComposeAsync(ignored -> {
-            controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(),
+            controller.getSignalChannel("crew_commander_control", SignalPins.AIM_FIRE).put(drivers.getFirst(),
                     new AimInputSignal(point, relative, AimTargetState.Mode.YAW_STABLE, 1));
             controller.onPostTick();
             return physics(controller, () -> verifyMixedAxes(helper, subsystems, drivers, point, relative, true));
         }, server).thenComposeAsync(ignored -> {
-            controller.getSignalChannel("crew_commander_control").put(drivers.getFirst(), EmptySignal.INSTANCE);
+            controller.getSignalChannel("crew_commander_control", SignalPins.AIM_FIRE).put(drivers.getFirst(), EmptySignal.INSTANCE);
             controller.onPostTick();
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
@@ -466,7 +467,7 @@ public final class ViewpointGameTest {
                 }
             });
         }, server).thenComposeAsync(ignored -> {
-            controller.getSignalChannel("crew_gunner_control").put(controller, EmptySignal.INSTANCE);
+            controller.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(controller, EmptySignal.INSTANCE);
             controller.onPostTick();
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
@@ -477,7 +478,7 @@ public final class ViewpointGameTest {
         }, server).thenComposeAsync(ignored -> {
             var driver = drivers.getFirst();
             var command = new RotationSignal(.35f, .45f, 0);
-            controller.sendSignalToTarget(controller.getTurrets().get(driver), driver, command);
+            controller.sendSignalToTarget(controller.getTurrets().get(driver), SignalPins.TARGET_ROTATION, driver, command);
             return physics(controller, () -> {
                 verifyServo(helper, driver, driver.getRelativeAngle());
                 driver.onPrePhysicsTick();
@@ -487,7 +488,7 @@ public final class ViewpointGameTest {
             // 从零角预测下一步。稳像以步首为基准，单步 ERP 修正应完整产生指令角位移。
             var motion = new RotationSignal(new Vector3f(), 0.01f, -0.02f);
             for (var driver : drivers) {
-                controller.sendSignalToTarget(controller.getTurrets().get(driver), driver, motion);
+                controller.sendSignalToTarget(controller.getTurrets().get(driver), SignalPins.TARGET_ROTATION, driver, motion);
             }
             return physics(controller, () -> {
                 var level = controller.getPhysicsLevel();

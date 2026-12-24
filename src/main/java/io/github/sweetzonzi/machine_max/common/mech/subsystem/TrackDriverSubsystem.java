@@ -10,6 +10,8 @@ import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.TrackControlSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -277,7 +279,8 @@ public class TrackDriverSubsystem extends BasicSubsystem implements IMechPowerCo
 
     private TrackControlSignal getControlInput() {
         for (String signalKey : attr.staticAttribute.controlInputKeys) {
-            SignalChannel channel = getSignalChannel(signalKey);
+            SignalChannel channel = getSignalInputChannels().get(SignalPins.TRACK_CONTROL.slotKey(signalKey));
+            if (channel == null) continue;
             Object signal = channel.getFirstSignal();
             if (signal == null || signal instanceof EmptySignal) continue;
             if (signal instanceof TrackControlSignal control) {
@@ -299,6 +302,11 @@ public class TrackDriverSubsystem extends BasicSubsystem implements IMechPowerCo
     @Override
     public List<String> getAcceptedChannels() {
         return attr.staticAttribute.getControlInputKeys();
+    }
+
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return List.of(SignalPins.TRACK_CONTROL);
     }
 
     @Override

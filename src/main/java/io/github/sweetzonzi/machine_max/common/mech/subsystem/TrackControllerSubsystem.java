@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.TrackControlSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr.HandBrakeSoundAttr;
@@ -199,7 +200,7 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
             }
             brakes[i] = brake;
             clutches[i] = clutch;
-            sendSignalToTarget(binding.channel(), binding.drive(),
+            sendSignalToTarget(binding.channel(), SignalPins.TRACK_CONTROL, binding.drive(),
                     new TrackControlSignal(brake, actualHandBrake, clutch, Float.NaN));
         }
         trackBrakes = brakes;

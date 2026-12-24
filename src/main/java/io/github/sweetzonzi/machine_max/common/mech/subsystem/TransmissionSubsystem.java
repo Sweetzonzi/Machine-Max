@@ -81,7 +81,8 @@ public class TransmissionSubsystem extends BasicSubsystem implements IMechPowerC
             Boolean targetDiffLockStatus = null;
             if (!attr.staticAttribute.manualDiffLockInputChannels.isEmpty()) {
                 for (String channelName : attr.staticAttribute.manualDiffLockInputChannels) {
-                    SignalChannel channel = getSignalChannel(channelName);
+                    SignalChannel channel = getSignalInputChannels().get(SignalPins.DIFF_LOCK.slotKey(channelName));
+                    if (channel == null) continue;
                     for (Object value : channel.values()) {
                         if (value instanceof Boolean b) {
                             targetDiffLockStatus = b;
@@ -280,6 +281,11 @@ public class TransmissionSubsystem extends BasicSubsystem implements IMechPowerC
     @Override
     public List<String> getAcceptedChannels() {
         return attr.staticAttribute.getManualDiffLockInputChannels();
+    }
+
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return List.of(SignalPins.DIFF_LOCK);
     }
 
     @Override

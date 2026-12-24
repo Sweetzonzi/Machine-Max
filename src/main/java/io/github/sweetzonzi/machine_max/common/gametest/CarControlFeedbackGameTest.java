@@ -7,6 +7,9 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreferenceAttachment;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlMode;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.molang.MechMolangContext;
@@ -14,7 +17,12 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
+import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
+import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
@@ -314,16 +322,16 @@ public final class CarControlFeedbackGameTest {
             engine.onPrePhysicsTick();
             helper.assertTrue(engine.getPresentationValue("load") == 0.0,
                     "没有油门信号时负载应为 0；实际 " + engine.getPresentationValue("load"));
-            engine.getSignalChannel("car_control").put(engine, 1f);
+            engine.getSignalChannel("car_control", SignalPins.THROTTLE).put(engine, 1f);
             engine.onPrePhysicsTick();
             helper.assertTrue(Math.abs(engine.getPresentationValue("load") - 1.0) < 1e-9,
                     "满油门时负载应为 1；实际 " + engine.getPresentationValue("load"));
-            engine.getSignalChannel("car_control").put(engine, 0f);
+            engine.getSignalChannel("car_control", SignalPins.THROTTLE).put(engine, 0f);
             engine.onPrePhysicsTick();
             helper.assertTrue(engine.getPresentationValue("load") == 0.0,
                     "松开油门后负载应为 0；实际 " + engine.getPresentationValue("load"));
             engine.setActive(false);
-            engine.getSignalChannel("car_control").put(engine, 1f);
+            engine.getSignalChannel("car_control", SignalPins.THROTTLE).put(engine, 1f);
             engine.onPrePhysicsTick();
             helper.assertTrue(engine.getPresentationValue("load") == 0.0,
                     "失效的动力源不报负载；实际 " + engine.getPresentationValue("load"));
@@ -456,7 +464,7 @@ public final class CarControlFeedbackGameTest {
                 new byte[]{0, 0, 100, 0, 0, 0},
                 new byte[]{0, 0, 100, 0, 0, 0}
         );
-        controller.getSignalChannel(inputChannel).put(clientSeat, fullThrottleIntent);
+        controller.getSignalChannel(inputChannel, SignalPins.MOVE).put(clientSeat, fullThrottleIntent);
         controller.onTick();
 
         helper.assertTrue(controller.getController() == player,
@@ -507,6 +515,200 @@ public final class CarControlFeedbackGameTest {
                     seatVehicle.onRemoveFromLevel();
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * T08：同频道（{@code crew_driver_regular}）上按住 {@link SignalPins#CLUTCH} 同时触发
+     * {@link SignalPins#SHIFT_UP} 事件，两者互不覆写：换挡生效且离合保持分离直至松开；
+     * 同时验证按住型 {@link SignalPins#HAND_BRAKE} 与切换型 {@link SignalPins#TOGGLE_HAND_BRAKE} 独立。
+     */
+    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
+    public static void clutchAndShiftUpOnSameChannelDoNotOverwrite(GameTestHelper helper) {
+        RegularPart chassis = createPart(helper, "ae86_chassis");
+        RegularPart seatSource = createPart(helper, "ae86_seat");
+        var seatAttr = findSubsystem(seatSource, SeatSubsystem.class).getAttr();
+        seatSource.discardUnattached();
+
+        SeatSubsystem driver = new SeatSubsystem(chassis.rootSubPart, "probe_t08_driver", seatAttr);
+        chassis.rootSubPart.installSubsystem(driver.getName(), driver);
+        VehicleCore vehicle = new VehicleCore(helper.getLevel(), chassis);
+        CarControllerSubsystem controller = findSubsystem(chassis, CarControllerSubsystem.class);
+        GearboxSubsystem gearbox = findSubsystem(chassis, GearboxSubsystem.class);
+        helper.assertTrue(controller != null && gearbox != null, "ae86 车架应装有车控与变速箱");
+
+        ControlGroup driverGroup = new ControlGroup("base", ControlMode.INHERIT,
+                Map.of("crew_driver_move", List.of("global")),
+                Map.of(),
+                Map.of("crew_driver_regular", List.of("global")),
+                Map.of(), Map.of(), List.of());
+        driver.setControlGroupSet(new ControlGroupSet(driverGroup, List.of(), List.of(), -1));
+
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setData(MMAttachments.getCONTROL_PREFERENCE(), new ControlPreferenceAttachment(
+                ControlPreference.ALWAYS_DISABLED, ControlPreference.ALWAYS_DISABLED, ControlPreference.FOLLOW_VEHICLE, true, false));
+        driver.attachForSwitch(player);
+        driver.setMoveInputSignal(new byte[6], new byte[6]);
+        controller.onTick();
+
+        var done = new CompletableFuture<Void>();
+        submitControlSteps(chassis, () -> {
+            for (int i = 0; i < 200 && gearbox.isShifting(); i++) gearbox.onPrePhysicsTick();
+            int startGear = gearbox.minPositiveGear;
+            gearbox.setCurrentGear(startGear);
+            gearbox.setClutched(true);
+
+            // 按住离合，再在同一频道发升挡事件
+            driver.setRegularInputSignal(KeyInputMapping.CLUTCH, 0);
+            driver.setRegularInputSignal(KeyInputMapping.UP_SHIFT, 0);
+            helper.assertTrue(Boolean.TRUE.equals(
+                            controller.getSignalValueFrom("crew_driver_regular", SignalPins.CLUTCH, driver)),
+                    "同频道 SHIFT_UP 事件不得覆写按住的 CLUTCH 值槽");
+
+            controller.onPrePhysicsTick();
+            helper.assertTrue(gearbox.getCurrentGear() == startGear + 1,
+                    "按住离合同时发 SHIFT_UP 应完成升挡，实际挡位 " + gearbox.getCurrentGear());
+            helper.assertFalse(gearbox.isClutched(),
+                    "升挡后离合踏板仍处于按住状态，变速箱应保持分离");
+
+            // 松开离合踏板后恢复接合
+            driver.setRegularInputSignal(KeyInputMapping.CLUTCH, 1);
+            controller.onPrePhysicsTick();
+            helper.assertTrue(gearbox.isClutched(), "松开离合踏板后变速箱应恢复接合");
+
+            // 按住型 HAND_BRAKE 与驻车切换型 TOGGLE_HAND_BRAKE 各自独立
+            helper.assertFalse(controller.handBrake, "初始手刹应关闭");
+            driver.setRegularInputSignal(KeyInputMapping.HAND_BRAKE, 0);
+            controller.onPrePhysicsTick();
+            helper.assertTrue(controller.handBrake, "按住 HAND_BRAKE 应拉起手刹");
+
+            driver.setRegularInputSignal(KeyInputMapping.TOGGLE_HAND_BRAKE, 0);
+            controller.onPrePhysicsTick();
+            helper.assertTrue(controller.handBrake, "按住期间切换驻车手刹应保持拉起");
+
+            driver.setRegularInputSignal(KeyInputMapping.HAND_BRAKE, 1);
+            controller.onPrePhysicsTick();
+            helper.assertTrue(controller.handBrake, "松开按住型手刹后，已切换拉起的驻车手刹应继续保持");
+
+            driver.setRegularInputSignal(KeyInputMapping.TOGGLE_HAND_BRAKE, 0);
+            controller.onPrePhysicsTick();
+            helper.assertFalse(controller.handBrake, "再次切换驻车手刹后手刹应完全释放");
+        }, done);
+
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(done.isDone(), "等待 T08 物理步验证完成");
+                    join(done, helper);
+                })
+                .thenExecute(vehicle::onRemoveFromLevel)
+                .thenSucceed();
+    }
+
+    /**
+     * T09（车控侧）：由 {@link SignalPins#MOVE} 定唯一驾驶归属者；驾驶员在位时低档位车长发送的
+     * {@code HAND_BRAKE} / {@code TOGGLE_HAND_BRAKE} / {@code SHIFT_UP} / {@code TOGGLE_ENGINE} 均被拒；
+     * 车长越级（{@code priority = 1}）或驾驶员离座释放 {@code MOVE} 后立即生效。
+     */
+    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
+    public static void groundControllerOwnerGatingBlocksLowPriorityCommander(GameTestHelper helper) {
+        RegularPart chassis = createPart(helper, "ae86_chassis");
+        VehicleCore vehicle = new VehicleCore(helper.getLevel(), chassis);
+        CarControllerSubsystem controller = findSubsystem(chassis, CarControllerSubsystem.class);
+        GearboxSubsystem gearbox = findSubsystem(chassis, GearboxSubsystem.class);
+        EngineSubsystem engine = findSubsystem(chassis, EngineSubsystem.class);
+        helper.assertTrue(controller != null && gearbox != null && engine != null,
+                "ae86 车架应装有车控、变速箱与发动机");
+
+        Player driverPlayer = helper.makeMockPlayer(GameType.SURVIVAL);
+        driverPlayer.setData(MMAttachments.getCONTROL_PREFERENCE(), new ControlPreferenceAttachment(
+                ControlPreference.ALWAYS_DISABLED, ControlPreference.ALWAYS_DISABLED, ControlPreference.FOLLOW_VEHICLE, true, false));
+        ISignalSender driver = new StubSender(driverPlayer);
+        ISignalSender commander = new StubSender(null);
+
+        // 驾驶员占领 MOVE（priority = 0）
+        driver.sendSignalToTarget("crew_driver_move", SignalPins.MOVE, controller,
+                new MoveInputSignal(new byte[6], new byte[6]), 0);
+        controller.onTick();
+
+        // 主线程准备：确保引擎初始启用，车长同级发 TOGGLE_ENGINE 被拒
+        engine.setActive(true);
+        commander.emitSignal("crew_commander_regular", SignalPins.TOGGLE_ENGINE, controller, null, 0);
+        controller.onTick();
+        helper.assertTrue(engine.isActive(), "驾驶员在位时低档位车长发 TOGGLE_ENGINE 必须被拒");
+
+        var phase1 = new CompletableFuture<Void>();
+        submitControlSteps(chassis, () -> {
+            // 保持一定车速，避免无操作者阶段自动手刹自动拉起干扰断言
+            chassis.rootSubPart.setLinearVelocity(new Vector3f(0f, 0f, -5f));
+            for (int i = 0; i < 200 && gearbox.isShifting(); i++) gearbox.onPrePhysicsTick();
+            int startGear = gearbox.minPositiveGear;
+            gearbox.setCurrentGear(startGear);
+
+            // 车长 priority=0 发 HAND_BRAKE、TOGGLE_HAND_BRAKE、SHIFT_UP 均被拒
+            commander.sendSignalToTarget("crew_commander_regular", SignalPins.HAND_BRAKE, controller, Boolean.TRUE, 0);
+            commander.emitSignal("crew_commander_regular", SignalPins.TOGGLE_HAND_BRAKE, controller, null, 0);
+            commander.emitSignal("crew_commander_regular", SignalPins.SHIFT_UP, controller, null, 0);
+            controller.onPrePhysicsTick();
+            helper.assertFalse(controller.handBrake, "驾驶员在位时低档位车长发手刹与驻车切换均须被拒");
+            helper.assertTrue(gearbox.getCurrentGear() == startGear,
+                    "驾驶员在位时低档位车长发 SHIFT_UP 必须被拒，实际挡位 " + gearbox.getCurrentGear());
+
+            // 车长越级（priority=1）发 HAND_BRAKE 与 SHIFT_UP 立即生效
+            commander.sendSignalToTarget("crew_commander_regular", SignalPins.HAND_BRAKE, controller, Boolean.TRUE, 1);
+            commander.emitSignal("crew_commander_regular", SignalPins.SHIFT_UP, controller, null, 1);
+            controller.onPrePhysicsTick();
+            helper.assertTrue(controller.handBrake, "车长越级（priority=1）按住手刹应立即生效");
+            helper.assertTrue(gearbox.getCurrentGear() == startGear + 1,
+                    "车长越级（priority=1）升挡应立即生效，实际挡位 " + gearbox.getCurrentGear());
+
+            // 释放越级手刹后，驾驶员离座（释放 MOVE），车长普通优先级立即恢复可用
+            commander.sendSignalToTarget("crew_commander_regular", SignalPins.HAND_BRAKE, controller,
+                    EmptySignal.INSTANCE, 0);
+            driver.sendSignalToTarget("crew_driver_move", SignalPins.MOVE, controller, EmptySignal.INSTANCE, 0);
+            controller.onPrePhysicsTick();
+            helper.assertFalse(controller.handBrake, "释放按住型手刹后应恢复关闭");
+
+            commander.emitSignal("crew_commander_regular", SignalPins.TOGGLE_HAND_BRAKE, controller, null, 0);
+            controller.onPrePhysicsTick();
+            helper.assertTrue(controller.handBrake, "驾驶员释放 MOVE 后车长普通优先级驻车手刹应立即生效");
+        }, phase1);
+
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(phase1.isDone(), "等待 T09 车控物理步验证完成");
+                    join(phase1, helper);
+                })
+                .thenExecute(() -> {
+                    // 此时已无 MOVE 归属者：车长普通优先级 TOGGLE_ENGINE 生效，越级同理
+                    commander.emitSignal("crew_commander_regular", SignalPins.TOGGLE_ENGINE, controller, null, 0);
+                    controller.onTick();
+                    helper.assertFalse(engine.isActive(), "无 MOVE 归属者时车长普通优先级 TOGGLE_ENGINE 应生效");
+
+                    driver.sendSignalToTarget("crew_driver_move", SignalPins.MOVE, controller,
+                            new MoveInputSignal(new byte[6], new byte[6]), 0);
+                    commander.emitSignal("crew_commander_regular", SignalPins.TOGGLE_ENGINE, controller, null, 1);
+                    controller.onTick();
+                    helper.assertTrue(engine.isActive(), "驾驶员在位时车长越级（priority=1）TOGGLE_ENGINE 应生效");
+
+                    vehicle.onRemoveFromLevel();
+                })
+                .thenSucceed();
+    }
+
+    private record StubSender(@Nullable net.minecraft.world.entity.LivingEntity operator) implements ISignalSender {
+        @Override
+        public @Nullable net.minecraft.world.entity.LivingEntity getSignalOperator() {
+            return operator;
+        }
+
+        @Override
+        public Map<String, List<String>> getTargetNames() {
+            return Map.of();
+        }
+
+        @Override
+        public Map<String, Map<String, ISignalReceiver>> getTargets() {
+            return Map.of();
+        }
     }
 
     /** 仅用于测试客户端座位解析的最小宿主：把 {@link #getLevel()} 指到客户端视图，其余沿用真实子零件。 */

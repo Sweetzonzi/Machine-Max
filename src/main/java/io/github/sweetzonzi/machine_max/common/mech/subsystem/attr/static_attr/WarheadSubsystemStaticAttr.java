@@ -45,7 +45,10 @@ public class WarheadSubsystemStaticAttr extends BasicSubsystemStaticAttr {
                             .forGetter(WarheadSubsystemStaticAttr::getCharge),
                     Codec.STRING.listOf()
                             .optionalFieldOf("control_inputs", List.of())
-                            .forGetter(WarheadSubsystemStaticAttr::getControlInputs)
+                            .forGetter(WarheadSubsystemStaticAttr::getControlInputs),
+                    Codec.BOOL
+                            .optionalFieldOf("default_armed", true)
+                            .forGetter(WarheadSubsystemStaticAttr::isDefaultArmed)
             ).apply(instance, WarheadSubsystemStaticAttr::new));
 
     /**
@@ -64,18 +67,30 @@ public class WarheadSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     private final ChargeModuleAttr charge;
 
     /**
-     * 手动起爆频道表；空表表示本型号不接受信号起爆。
+     * 控制输入频道表；空表表示本型号不接受信号控制（保险与手动起爆）。
      */
     private final List<String> controlInputs;
+
+    /**
+     * 出厂默认保险状态：{@code true} 表示默认解保险，{@code false} 表示默认上保险。
+     */
+    private final boolean defaultArmed;
 
     public WarheadSubsystemStaticAttr(BasicAttr basicAttr, WarheadSoundAttr sounds,
                                       FuzeModuleAttr fuze, ChargeModuleAttr charge,
                                       List<String> controlInputs) {
+        this(basicAttr, sounds, fuze, charge, controlInputs, true);
+    }
+
+    public WarheadSubsystemStaticAttr(BasicAttr basicAttr, WarheadSoundAttr sounds,
+                                      FuzeModuleAttr fuze, ChargeModuleAttr charge,
+                                      List<String> controlInputs, boolean defaultArmed) {
         super(basicAttr, sounds.basicSounds());
         this.sounds = sounds;
         this.fuze = fuze;
         this.charge = charge;
         this.controlInputs = controlInputs;
+        this.defaultArmed = defaultArmed;
     }
 
     @Override

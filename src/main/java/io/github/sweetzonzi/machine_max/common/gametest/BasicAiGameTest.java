@@ -18,6 +18,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem.Settings;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsystem;
@@ -123,7 +124,7 @@ public final class BasicAiGameTest {
             assertAim(helper, fixture.weapon(), fixture.ai(), nearest, true, "应选中最近的合格生存玩家");
 
             AimInputSignal seatAim = new AimInputSignal(origin.add(0, 0, 3), Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0);
-            fixture.seat().sendSignalToTarget(CONTROL_CHANNEL, fixture.weapon(), seatAim);
+            fixture.seat().sendSignalToTarget(CONTROL_CHANNEL, SignalPins.AIM_FIRE, fixture.weapon(), seatAim);
             farther.moveTo(origin.x + 2, origin.y, origin.z, 0, 0);
             fixture.ai().onTick();
             assertAim(helper, fixture.weapon(), fixture.ai(), nearest, true, "当前目标有效时不因更近候选切换");
@@ -863,13 +864,14 @@ public final class BasicAiGameTest {
     }
 
     private static Object delivered(ISignalReceiver receiver, String channel, ISignalSender sender) {
-        SignalChannel slot = receiver.getSignalInputChannels().get(channel);
+        SignalChannel slot = receiver.getSignalInputChannels().get(SignalPins.AIM_FIRE.slotKey(channel));
         return slot == null ? null : slot.get(sender);
     }
 
     @Nullable
     private static MoveInputSignal driveCommand(ISignalReceiver controller, ISignalSender ai) {
-        SignalChannel slot = controller.getSignalInputChannels().get(CarControllerSubsystem.AUTOPILOT_MOVE);
+        SignalChannel slot = controller.getSignalInputChannels()
+                .get(SignalPins.MOVE.slotKey(CarControllerSubsystem.AUTOPILOT_MOVE));
         Object signal = slot == null ? null : slot.get(ai);
         return signal instanceof MoveInputSignal command ? command : null;
     }

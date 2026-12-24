@@ -6,8 +6,10 @@ import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPort;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ScriptableSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
@@ -20,6 +22,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentMap;
@@ -100,11 +103,16 @@ public class ScriptableSubsystem extends AbstractControllableSubsystem {
     }
 
     @Override
-    public ConcurrentMap<String, SignalChannel> getSignalInputChannels() {
+    public ConcurrentMap<SignalSlotKey, SignalChannel> getSignalInputChannels() {
         if (Hook.run(this) instanceof ConcurrentMap signalInputChannels) {
             return signalInputChannels;
         }
         return super.getSignalInputChannels();
+    }
+
+    @Override
+    public boolean acceptsPin(SignalPin<?> pin) {
+        return pin != null;
     }
 
     @Override
@@ -220,18 +228,25 @@ public class ScriptableSubsystem extends AbstractControllableSubsystem {
      * 代理覆写：先走默认的输入槽写入与处理，再触发脚本 Hook。
      */
     @Override
-    public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
-        SignalResult result = super.onSignalUpdated(channelName, sender);
-        Hook.run(this, channelName, sender);
+    public SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
+        SignalResult result = super.onSignalUpdated(channelName, pin, sender);
+        Hook.run(this, channelName, pin, sender);
         return result;
     }
 
     @Override
-    public SignalChannel getSignalChannel(String channelName) {
-        if (Hook.run(this, channelName) instanceof SignalChannel hooked) {
+    public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
+                              @Nullable Object payload, int priority) {
+        super.onSignalEvent(channelName, pin, sender, payload, priority);
+        Hook.run(this, channelName, pin, sender, payload, priority);
+    }
+
+    @Override
+    public SignalChannel getSignalChannel(String channelName, SignalPin<?> pin) {
+        if (Hook.run(this, channelName, pin) instanceof SignalChannel hooked) {
             return hooked;
         }
-        return super.getSignalChannel(channelName);
+        return super.getSignalChannel(channelName, pin);
     }
 
     @Override
@@ -241,15 +256,16 @@ public class ScriptableSubsystem extends AbstractControllableSubsystem {
     }
 
     @Override
-    public void sendSignalToAllTargets(String signalChannel, Object signalValue) {
-        super.sendSignalToAllTargets(signalChannel, signalValue);
-        Hook.run(this, signalChannel, signalValue);
+    public void sendSignalToAllTargets(String signalChannel, SignalPin<?> pin, Object signalValue, int priority) {
+        super.sendSignalToAllTargets(signalChannel, pin, signalValue, priority);
+        Hook.run(this, signalChannel, pin, signalValue, priority);
     }
 
     @Override
-    public SignalResult sendSignalToTarget(String signalChannel, String targetName, Object signalValue) {
-        SignalResult result = super.sendSignalToTarget(signalChannel, targetName, signalValue);
-        Hook.run(this, signalChannel, targetName, signalValue);
+    public SignalResult sendSignalToTarget(String signalChannel, SignalPin<?> pin, String targetName,
+                                           Object signalValue, int priority) {
+        SignalResult result = super.sendSignalToTarget(signalChannel, pin, targetName, signalValue, priority);
+        Hook.run(this, signalChannel, pin, targetName, signalValue, priority);
         return result;
     }
 

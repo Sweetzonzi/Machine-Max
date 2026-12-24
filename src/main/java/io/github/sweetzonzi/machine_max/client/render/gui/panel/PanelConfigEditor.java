@@ -115,13 +115,19 @@ public class PanelConfigEditor {
         String trigger;
         String action;              // "PRESS"/"HOLD"/"TOGGLE"
         String channel;
+        String pin;
         List<String> targets;
         boolean toggleState;
 
         BindingEditData(String trigger, String action, String channel, List<String> targets) {
+            this(trigger, action, channel, "", targets);
+        }
+
+        BindingEditData(String trigger, String action, String channel, String pin, List<String> targets) {
             this.trigger = trigger;
             this.action = action;
             this.channel = channel;
+            this.pin = pin != null ? pin : "";
             this.targets = new ArrayList<>(targets);
         }
     }
@@ -131,6 +137,7 @@ public class PanelConfigEditor {
         String type;                // "PULSE"/"TOGGLE"/"SLIDER"
         String label;
         String channel;
+        String pin;
         List<String> targets;
         boolean active;             // TOGGLE 专用
         float value;                // SLIDER 专用
@@ -139,9 +146,14 @@ public class PanelConfigEditor {
         float step;
 
         ActionEditData(String type, String label, String channel, List<String> targets) {
+            this(type, label, channel, "", targets);
+        }
+
+        ActionEditData(String type, String label, String channel, String pin, List<String> targets) {
             this.type = type;
             this.label = label;
             this.channel = channel;
+            this.pin = pin != null ? pin : "";
             this.targets = new ArrayList<>(targets);
         }
     }
@@ -171,9 +183,11 @@ public class PanelConfigEditor {
                 data.getBaseGroup().priorities
         );
         for (ControlBinding b : data.getBaseGroup().bindings) {
-            base.bindings.add(new BindingEditData(
-                    b.trigger, b.action.name(), b.channel, b.targets
-            ));
+            BindingEditData bed = new BindingEditData(
+                    b.trigger, b.action.name(), b.channel, b.pin, b.targets
+            );
+            bed.toggleState = b.getToggleState();
+            base.bindings.add(bed);
         }
         groupList.add(base);
 
@@ -185,9 +199,11 @@ public class PanelConfigEditor {
                     g.mainWeaponTargets, g.secondaryWeaponTargets, g.priorities
             );
             for (ControlBinding b : g.bindings) {
-                ged.bindings.add(new BindingEditData(
-                        b.trigger, b.action.name(), b.channel, b.targets
-                ));
+                BindingEditData bed = new BindingEditData(
+                        b.trigger, b.action.name(), b.channel, b.pin, b.targets
+                );
+                bed.toggleState = b.getToggleState();
+                ged.bindings.add(bed);
             }
             groupList.add(ged);
         }
@@ -195,7 +211,7 @@ public class PanelConfigEditor {
         // GUI actions
         for (AbstractGuiAction a : data.getGuiActions()) {
             ActionEditData aed = new ActionEditData(
-                    a.type().name(), a.label, a.channel, a.targets
+                    a.type().name(), a.label, a.channel, a.pin, a.targets
             );
             if (a instanceof GuiToggleAction ta) {
                 aed.active = ta.isActive();
@@ -1220,13 +1236,13 @@ public class PanelConfigEditor {
         List<AbstractGuiAction> guiActions = new ArrayList<>();
         for (ActionEditData a : actionList) {
             AbstractGuiAction action = switch (a.type) {
-                case "PULSE" -> new GuiPulseAction(a.label, a.channel, List.copyOf(a.targets));
+                case "PULSE" -> new GuiPulseAction(a.label, a.channel, a.pin, List.copyOf(a.targets));
                 case "TOGGLE" -> {
-                    GuiToggleAction ta = new GuiToggleAction(a.label, a.channel, List.copyOf(a.targets));
+                    GuiToggleAction ta = new GuiToggleAction(a.label, a.channel, a.pin, List.copyOf(a.targets));
                     ta.setActive(a.active);
                     yield ta;
                 }
-                case "SLIDER" -> new GuiSliderAction(a.label, a.channel, List.copyOf(a.targets),
+                case "SLIDER" -> new GuiSliderAction(a.label, a.channel, a.pin, List.copyOf(a.targets),
                         a.min, a.max, a.step, a.value);
                 default -> throw new IllegalArgumentException("Unknown action type: " + a.type);
             };
@@ -1243,7 +1259,7 @@ public class PanelConfigEditor {
         List<ControlBinding> result = new ArrayList<>();
         for (BindingEditData b : bindings) {
             ControlBinding cb = new ControlBinding(
-                    b.trigger, BindingAction.valueOf(b.action), b.channel, List.copyOf(b.targets)
+                    b.trigger, BindingAction.valueOf(b.action), b.channel, b.pin, List.copyOf(b.targets)
             );
             cb.setToggleState(b.toggleState);
             result.add(cb);

@@ -21,12 +21,20 @@ public abstract class AbstractGuiAction {
     /** 输出频道名 */
     public final String channel;
 
+    /** 目标功能引脚标识（如 "armed"、"detonate"、"power"），空字符串表示未指定 */
+    public final String pin;
+
     /** 信号目标名列表，默认 ["global"] */
     public final List<String> targets;
 
     protected AbstractGuiAction(String label, String channel, List<String> targets) {
+        this(label, channel, "", targets);
+    }
+
+    protected AbstractGuiAction(String label, String channel, String pin, List<String> targets) {
         this.label = label;
         this.channel = channel != null ? channel : "";
+        this.pin = pin != null ? pin : "";
         this.targets = (targets != null && !targets.isEmpty()) ? List.copyOf(targets) : List.of("global");
     }
 

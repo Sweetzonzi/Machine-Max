@@ -117,7 +117,8 @@ public class MMPayloadRegistry {
         // 33.0.0 客户端按视野申请跟踪，服务端按观察者发送整车坐标和运行状态。
         // 34.0.0 装配体成员携带连接点状态，根子零件携带部件做旧与制造状态。
         // 35.0.0 子零件命中特效标识射手反馈及仅回放批次。
-        final PayloadRegistrar sync = event.registrar("sync:35.0.0");
+        // 36.0.0 WarheadSubsystem 新增布尔保险同步字段 DATA_ARMED_ID。
+        final PayloadRegistrar sync = event.registrar("sync:36.0.0");
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditPayload::handle));
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
@@ -126,7 +127,8 @@ public class MMPayloadRegistry {
         // 4.0.0 与 sync 同因：蓝图取出 / 收纳的载具数据里也带 TrackLinkData。
         // RegularPartData 新增持久化陈旧度，misc 与 sync 协议组必须同步升级。
         // 6.0.0 与 sync 同因：VehicleData 新增分裂残件标记。
-        final PayloadRegistrar misc = event.registrar("misc:6.0.0");
+        // 7.0.0 ControlBinding 与 AbstractGuiAction 的线格式新增目标引脚字段（pin）。
+        final PayloadRegistrar misc = event.registrar("misc:7.0.0");
         final PayloadRegistrar pda = event.registrar("pda:1.0.0");
         // 菜单快照和上行编辑由 JSON 字节数组换成 AiOrient 的 StreamCodec。
         final PayloadRegistrar ai = event.registrar("ai_relations:4.0.0");

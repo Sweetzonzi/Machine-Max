@@ -14,12 +14,15 @@ import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
-import io.github.sweetzonzi.machine_max.common.mech.signal.RegularInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPort;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalTopology;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicSubsystem;
@@ -97,29 +100,55 @@ public final class PartSignalBusGameTest {
             first.subscribe(subsystem);
             helper.assertTrue(first.getAllSubscribers().contains(subsystem), "重复订退幂等");
 
-            // 跨部件隔离 + 跨 SubPart 广播 + 退订过滤
+            // 跨部件隔离 + 跨 SubPart 广播 + 退订过滤 + 总线 STORAGE/业务引脚隔离（T04）
             SubPart turretSub = first.subParts.get("sub_part.machine_max.main");
             SubPart gunSub = first.subParts.get("sub_part.t90a.gun");
-            ProbeEndpoint inTurret = new ProbeEndpoint("probe_turret", List.of(CHANNEL), turretSub);
-            ProbeEndpoint inGun = new ProbeEndpoint("probe_gun", List.of(CHANNEL), gunSub);
-            ProbeEndpoint otherPart = new ProbeEndpoint("probe_other_part", List.of(CHANNEL), null);
+            ProbeEndpoint inTurret = new ProbeEndpoint("probe_turret", List.of(CHANNEL), turretSub,
+                    List.of(SignalPins.THROTTLE, SignalPins.DETONATE));
+            ProbeEndpoint inGun = new ProbeEndpoint("probe_gun", List.of(CHANNEL), gunSub,
+                    List.of(SignalPins.THROTTLE, SignalPins.ANIM_EVENT));
+            ProbeEndpoint otherPart = new ProbeEndpoint("probe_other_part", List.of(CHANNEL), null,
+                    List.of(SignalPins.THROTTLE));
             ProbeEndpoint sender = new ProbeEndpoint("probe_sender", List.of(), null);
             first.subscribe(inTurret);
             first.subscribe(inGun);
             second.subscribe(otherPart);
 
-            sender.sendSignalToTarget(CHANNEL, first, 1f);
+            // STORAGE 只写总线 signalStorage，不广播给业务订阅者
+            sender.sendSignalToTarget(CHANNEL, SignalPins.STORAGE, first, 1f);
             helper.assertTrue(numberOf(first.getSignalStorage().get(CHANNEL)) == 1f
-                            && numberOf(inTurret.getSignalInputChannels().get(CHANNEL).get(sender)) == 1f
-                            && numberOf(inGun.getSignalInputChannels().get(CHANNEL).get(sender)) == 1f
+                            && inTurret.getSignalInputChannels().isEmpty()
+                            && inGun.getSignalInputChannels().isEmpty()
+                            && inTurret.updates == 0,
+                    "STORAGE 引脚只写总线键值存储，不得广播给业务订阅者");
+            first.getSignalStorage().clear();
+
+            // 业务 VALUE 引脚（THROTTLE）广播给接受 (channel, pin) 的订阅者，不污染总线 signalStorage
+            sender.sendSignalToTarget(CHANNEL, SignalPins.THROTTLE, first, 1f);
+            helper.assertTrue(first.getSignalStorage().isEmpty()
+                            && numberOf(delivered(inTurret, CHANNEL, SignalPins.THROTTLE, sender)) == 1f
+                            && numberOf(delivered(inGun, CHANNEL, SignalPins.THROTTLE, sender)) == 1f
                             && inTurret.lastSender == sender,
-                    "local 广播覆盖部件全部 SubPart 订阅者并保留原始发送者");
+                    "local 业务值引脚广播覆盖部件全部 SubPart 匹配订阅者、保留原始发送者且不污染 signalStorage");
             helper.assertTrue(otherPart.getSignalInputChannels().isEmpty() && second.getSignalStorage().isEmpty(),
                     "另一个部件的订阅者与键值存储不受影响");
 
+            // 业务事件（DETONATE）只投递给接受 DETONATE 的订阅者；ANIM_EVENT 只投递给接受 ANIM_EVENT 的订阅者
+            sender.emitSignal(CHANNEL, SignalPins.DETONATE, first, null);
+            helper.assertTrue(inTurret.eventChannels.equals(List.of(CHANNEL))
+                            && inTurret.eventPins.equals(List.of(SignalPins.DETONATE))
+                            && inGun.eventChannels.isEmpty()
+                            && first.getSignalStorage().isEmpty(),
+                    "业务事件引脚按引脚过滤分发，不触发只监听 ANIM_EVENT 的订阅者且不污染存储");
+            sender.emitSignal(CHANNEL, SignalPins.ANIM_EVENT, first, null);
+            helper.assertTrue(inGun.eventChannels.equals(List.of(CHANNEL))
+                            && inGun.eventPins.equals(List.of(SignalPins.ANIM_EVENT))
+                            && inTurret.eventChannels.size() == 1,
+                    "ANIM_EVENT 引脚独立分发，不串入业务事件订阅者");
+
             sender.getTargets().put(CHANNEL, Map.of("local", first));
             int updates = inTurret.updates;
-            List<ISignalReceiver> terminals = sender.resolveTargets(CHANNEL).get(CHANNEL);
+            List<ISignalReceiver> terminals = sender.resolveTargets(CHANNEL, SignalPins.THROTTLE).get(CHANNEL);
             helper.assertTrue(terminals.containsAll(List.of(inTurret, inGun))
                             && !terminals.contains(first) && !terminals.contains(otherPart)
                             && inTurret.updates == updates,
@@ -127,23 +156,30 @@ public final class PartSignalBusGameTest {
 
             first.unsubscribe(inGun);
             inGun.getSignalInputChannels().clear();
-            sender.sendSignalToTarget(CHANNEL, first, 2f);
+            sender.sendSignalToTarget(CHANNEL, SignalPins.THROTTLE, first, 2f);
             helper.assertTrue(inGun.getSignalInputChannels().isEmpty()
                             && !sender.resolveTargets(CHANNEL).getOrDefault(CHANNEL, List.of()).contains(inGun),
                     "退订后不再收到广播也不出现在只读发现中");
 
-            // 同一来源经 local 与 global 共用一个接收槽
-            ProbeEndpoint shared = new ProbeEndpoint("probe_shared", List.of(CHANNEL), null);
+            // 同一来源经 local 与 global 共用一个接收槽；STORAGE 在两条总线上各自独立
+            ProbeEndpoint shared = new ProbeEndpoint("probe_shared", List.of(CHANNEL), null,
+                    List.of(SignalPins.THROTTLE));
             first.subscribe(shared);
             vehicle.subSystemController.subscribe(shared);
-            sender.sendSignalToTarget(CHANNEL, first, 1f);
-            sender.sendSignalToTarget(CHANNEL, vehicle.subSystemController, 2f);
-            SignalChannel sharedSlot = shared.getSignalInputChannels().get(CHANNEL);
-            helper.assertTrue(sharedSlot.size() == 1 && numberOf(sharedSlot.get(sender)) == 2f
-                            && numberOf(first.getSignalStorage().get(CHANNEL)) == 1f
+            sender.sendSignalToTarget(CHANNEL, SignalPins.THROTTLE, first, 1f);
+            sender.sendSignalToTarget(CHANNEL, SignalPins.THROTTLE, vehicle.subSystemController, 2f);
+            SignalChannel sharedSlot = shared.getSignalInputChannels().get(SignalPins.THROTTLE.slotKey(CHANNEL));
+            helper.assertTrue(sharedSlot != null && sharedSlot.size() == 1 && numberOf(sharedSlot.get(sender)) == 2f
+                            && first.getSignalStorage().isEmpty()
+                            && vehicle.subSystemController.getSignalStorage().isEmpty()
+                            && shared.updates == 2,
+                    "业务值引脚经 local 与 global 投递在接收者侧按原始发送者共用一个槽且不写总线存储");
+            sender.sendSignalToTarget(CHANNEL, SignalPins.STORAGE, first, 1f);
+            sender.sendSignalToTarget(CHANNEL, SignalPins.STORAGE, vehicle.subSystemController, 2f);
+            helper.assertTrue(numberOf(first.getSignalStorage().get(CHANNEL)) == 1f
                             && numberOf(vehicle.subSystemController.getSignalStorage().get(CHANNEL)) == 2f
                             && shared.updates == 2,
-                    "local 与 global 各自写自己的键值存储，但在接收者侧按原始发送者共用一个槽");
+                    "STORAGE 引脚分别写入 local 与 global 的键值存储，不触发业务订阅者回调");
         } finally {
             vehicle.onRemoveFromLevel();
             second.discardUnattached();
@@ -160,7 +196,9 @@ public final class PartSignalBusGameTest {
 
         RegularPart aborted = turret(helper);
         aborted.subscribe(probe);
-        aborted.getSignalInputChannels().computeIfAbsent(CHANNEL, key -> new SignalChannel()).put(probe, 1f);
+        aborted.getSignalInputChannels()
+                .computeIfAbsent(SignalPins.THROTTLE.slotKey(CHANNEL), key -> new SignalChannel(SignalPins.THROTTLE))
+                .put(probe, 1f);
         aborted.getSignalStorage().put(CHANNEL, 1f);
         aborted.discardUnattached();
         helper.assertTrue(aborted.getAllSubscribers().isEmpty()
@@ -177,7 +215,8 @@ public final class PartSignalBusGameTest {
             helper.assertTrue(part.acceptAllRoutingInput() && !part.acceptAllBroadcastInput(),
                     "Part 允许经连接器到达 local，但不作为另一条总线的无条件接收者");
 
-            ProbeEndpoint subscriber = new ProbeEndpoint("probe_subscriber", List.of(CHANNEL), null);
+            ProbeEndpoint subscriber = new ProbeEndpoint("probe_subscriber", List.of(CHANNEL), null,
+                    List.of(SignalPins.THROTTLE));
             ProbeEndpoint sender = new ProbeEndpoint("probe_sender", List.of(), null);
             part.subscribe(subscriber);
 
@@ -188,12 +227,12 @@ public final class PartSignalBusGameTest {
             SignalPort source = near.signalPort;
             SignalPort far = near.attachedConnector.signalPort;
             far.getTargets().put(CHANNEL, Map.of("local", part));
-            source.getSignalInputChannels().computeIfAbsent(CHANNEL, key -> new SignalChannel()).put(sender, 3f);
-            helper.assertTrue(source.onSignalUpdated(CHANNEL, sender) == SignalResult.PASS
-                            && numberOf(part.getSignalStorage().get(CHANNEL)) == 3f
-                            && numberOf(subscriber.getSignalInputChannels().get(CHANNEL).get(sender)) == 3f
+            source.getSignalChannel(CHANNEL, SignalPins.THROTTLE).put(sender, 3f);
+            helper.assertTrue(source.onSignalUpdated(CHANNEL, SignalPins.THROTTLE, sender) == SignalResult.PASS
+                            && part.getSignalStorage().isEmpty()
+                            && numberOf(delivered(subscriber, CHANNEL, SignalPins.THROTTLE, sender)) == 3f
                             && subscriber.lastSender == sender,
-                    "端口转发到达 local 后更新存储并保留原始发送者");
+                    "端口转发到达 local 后原样透传引脚、广播给订阅者、保留原始发送者且不污染存储");
 
             sender.getTargets().put(CHANNEL, Map.of("near", source));
             List<ISignalReceiver> deliveryPoints = sender.resolveTargets(CHANNEL, true).getOrDefault(CHANNEL, List.of());
@@ -201,23 +240,29 @@ public final class PartSignalBusGameTest {
                             && deliveryPoints.stream().noneMatch(SignalPort.class::isInstance),
                     "投递点一档经端口把 local 记成终端且不包含端口本身");
 
-            // 事件经对侧转译与接受条件过滤，环路在会话里终止，且不污染持续信号槽/存储
+            // 事件经对侧转译频道且原样透传引脚，环路在会话里终止，且不污染持续信号槽/存储（T03）
             part.getSignalStorage().clear();
             String arrival = CHANNEL + "_arrival";
-            ProbeEndpoint accepted = new ProbeEndpoint("probe_event_accepted", List.of(arrival), null);
-            ProbeEndpoint ignored = new ProbeEndpoint("probe_event_ignored", List.of("other_channel"), null);
+            ProbeEndpoint accepted = new ProbeEndpoint("probe_event_accepted", List.of(arrival), null,
+                    List.of(SignalPins.DETONATE));
+            ProbeEndpoint wrongPin = new ProbeEndpoint("probe_event_wrong_pin", List.of(arrival), null,
+                    List.of(SignalPins.TOGGLE_HAND_BRAKE));
+            ProbeEndpoint ignored = new ProbeEndpoint("probe_event_ignored", List.of("other_channel"), null,
+                    List.of(SignalPins.DETONATE));
             part.subscribe(accepted);
+            part.subscribe(wrongPin);
             part.subscribe(ignored);
             far.addTranslation(CHANNEL, arrival);
             far.getTargets().put(arrival, Map.of("local", part, "back", source));
-            Object payload = new Object();
-            sender.emitSignal(CHANNEL, payload);
+            sender.emitSignal(CHANNEL, SignalPins.DETONATE, null, 2);
             helper.assertTrue(accepted.eventChannels.equals(List.of(arrival))
-                            && accepted.lastEventPayload == payload
+                            && accepted.eventPins.equals(List.of(SignalPins.DETONATE))
+                            && accepted.lastEventPriority == 2
+                            && wrongPin.eventChannels.isEmpty()
                             && ignored.eventChannels.isEmpty()
                             && accepted.getSignalInputChannels().isEmpty()
                             && part.getSignalStorage().isEmpty(),
-                    "事件按转译与接受条件投递、环路终止且不写持续槽或存储");
+                    "事件端口只转译频道、原样透传引脚与越级量、环路终止且不写持续槽或存储");
 
             // 跨 SubPart 具名目标解析与互不串台
             SubPart turretSub = part.getSubParts().get("sub_part.machine_max.main");
@@ -234,10 +279,10 @@ public final class PartSignalBusGameTest {
             secondSender.getTargetNames().put(CHANNEL, List.of(local.getName()));
             firstSender.setTargetFromNames();
             secondSender.setTargetFromNames();
-            firstSender.sendSignalToAllTargets(CHANNEL, 1f);
-            secondSender.sendSignalToAllTargets(CHANNEL, 2f);
-            SignalChannel remoteChannel = remote.getSignalInputChannels().get(CHANNEL);
-            SignalChannel localChannel = local.getSignalInputChannels().get(CHANNEL);
+            firstSender.sendSignalToAllTargets(CHANNEL, SignalPins.THROTTLE, 1f);
+            secondSender.sendSignalToAllTargets(CHANNEL, SignalPins.THROTTLE, 2f);
+            SignalChannel remoteChannel = remote.getSignalInputChannels().get(SignalPins.THROTTLE.slotKey(CHANNEL));
+            SignalChannel localChannel = local.getSignalInputChannels().get(SignalPins.THROTTLE.slotKey(CHANNEL));
             helper.assertTrue(remoteChannel != null && numberOf(remoteChannel.get(firstSender)) == 1f
                             && remoteChannel.get(secondSender) == null
                             && localChannel != null && numberOf(localChannel.get(secondSender)) == 2f
@@ -282,20 +327,20 @@ public final class PartSignalBusGameTest {
                 helper.assertTrue(sender.getTargets().getOrDefault(topoChannel, Map.of()).get(targetName) == oldTarget
                                 && oldTarget.changes == 1 && sender.changes == 1,
                         "具名目标应跨 SubPart 解析到旧实例并通知当前全部成员");
-                sender.sendSignalToTarget(topoChannel, targetName, 3f);
-                helper.assertTrue(numberOf(oldTarget.getSignalInputChannels().get(topoChannel).get(sender)) == 3f,
+                sender.sendSignalToTarget(topoChannel, SignalPins.THROTTLE, targetName, 3f);
+                helper.assertTrue(numberOf(delivered(oldTarget, topoChannel, SignalPins.THROTTLE, sender)) == 3f,
                         "按名直投应写入旧实例输入槽");
 
-                controller.getSignalInputChannels().computeIfAbsent("probe_bus_channel", k -> new SignalChannel()).put(sender, 1f);
+                controller.getSignalChannel("probe_bus_channel", SignalPins.THROTTLE).put(sender, 1f);
                 controller.getSignalStorage().put("probe_bus_store", 1f);
-                part.getSignalInputChannels().computeIfAbsent("probe_part_channel", k -> new SignalChannel()).put(sender, 1f);
+                part.getSignalChannel("probe_part_channel", SignalPins.THROTTLE).put(sender, 1f);
                 part.getSignalStorage().put("probe_part_store", 1f);
-                sender.getSignalInputChannels().computeIfAbsent("probe_sender_channel", k -> new SignalChannel()).put(oldTarget, 1f);
+                sender.getSignalChannel("probe_sender_channel", SignalPins.THROTTLE).put(oldTarget, 1f);
                 var port = part.allConnectors.values().iterator().next().signalPort;
-                port.getSignalInputChannels().computeIfAbsent("probe_port_channel", k -> new SignalChannel()).put(sender, 1f);
+                port.getSignalChannel("probe_port_channel", SignalPins.THROTTLE).put(sender, 1f);
 
                 vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
-                helper.assertTrue(controller.getSignalInputChannels().get("probe_bus_channel") == null
+                helper.assertTrue(controller.getSignalInputChannels().get(SignalPins.THROTTLE.slotKey("probe_bus_channel")) == null
                                 && controller.getSignalStorage().get("probe_bus_store") == null
                                 && part.getSignalInputChannels().isEmpty() && part.getSignalStorage().isEmpty()
                                 && oldTarget.getSignalInputChannels().isEmpty() && sender.getSignalInputChannels().isEmpty()
@@ -317,8 +362,8 @@ public final class PartSignalBusGameTest {
                                 && !sender.getTargets().get(topoChannel).containsValue(oldTarget)
                                 && newTarget.changes == 1 && oldTarget.changes == oldChanges,
                         "重建后首跳改指同名新实例且不再通知旧实例");
-                sender.sendSignalToTarget(topoChannel, targetName, 4f);
-                helper.assertTrue(numberOf(newTarget.getSignalInputChannels().get(topoChannel).get(sender)) == 4f
+                sender.sendSignalToTarget(topoChannel, SignalPins.THROTTLE, targetName, 4f);
+                helper.assertTrue(numberOf(delivered(newTarget, topoChannel, SignalPins.THROTTLE, sender)) == 4f
                                 && oldTarget.getSignalInputChannels().isEmpty(),
                         "重建后投递只写入新实例");
                 helper.succeed();
@@ -330,43 +375,67 @@ public final class PartSignalBusGameTest {
         }
     }
 
-    /** 4. 控制组编辑并集/按组投递隔离，以及切弹种专用频道不覆盖按住的扳机信号。 */
+    /** 4. 控制组编辑并集/按组投递隔离，切弹种走事件引脚且受归属门控保护（T09 武器站）。 */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
     public static void controlGroupRoutingAndDedicatedAmmoSwitchChannel(GameTestHelper helper) {
         RegularPart part = turret(helper);
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
         try {
+            vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
             var turret = part.subParts.get("sub_part.machine_max.main");
             var seat = (SeatSubsystem) turret.findOwnSubsystem("subsystem.machine_max.gunner_seat");
+            var commander = (SeatSubsystem) turret.findOwnSubsystem("subsystem.machine_max.commander_seat");
             var weapon = (WeaponControllerSubsystem) turret.findOwnSubsystem("subsystem.machine_max.main_controller");
             var azimuth = turret.findOwnSubsystem("subsystem.machine_max.azimuth_driver");
+            weapon.onTick();
 
-            // 切弹种走专用频道且不改写按住的主武器复合信号
+            // 切弹种走 SignalPins.AMMO_SELECT 事件车道：立即切弹、不写值槽、不改写按住的 AIM_FIRE 复合信号
             Set<String> fireChannels = seat.getControlGroupSet().getMergedMainWeaponTargets().keySet();
             helper.assertTrue(!fireChannels.isEmpty() && seat.getActiveMainWeaponControllers().contains(weapon),
                     "预设控制组应配好主武器频道并发现主火控");
+            helper.assertTrue(weapon.getAvailableBelts().size() >= 2,
+                    "T-90A 主炮应有至少两种可用弹链（AP / HE）");
+            var initialBelt = weapon.getSelectedBelt();
             helper.assertTrue(seat.setAimInputSignal(
                     new AimInputSignal(new Vec3(1, 2, 3), Vec2.ZERO, AimTargetState.Mode.WORLD), -1, ""), "座椅应可工作");
             seat.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 0);
             Map<String, Object> held = new LinkedHashMap<>();
             for (String channel : fireChannels) {
-                Object command = delivered(weapon, channel, seat);
+                Object command = delivered(weapon, channel, SignalPins.AIM_FIRE, seat);
                 helper.assertTrue(command instanceof AimInputSignal aim && aim.firing, "按下扳机应保留带扳机位的复合信号");
                 held.put(channel, command);
             }
             seat.setMainWeaponInputSignal(KeyInputMapping.NEXT_AMMO_TYPE, 0);
+            var afterGunnerSwitch = weapon.getSelectedBelt();
+            helper.assertTrue(afterGunnerSwitch != null && !afterGunnerSwitch.equals(initialBelt),
+                    "归属炮长发 AMMO_SELECT 事件应立即切换弹链");
             for (String channel : fireChannels) {
-                helper.assertTrue(delivered(weapon, channel, seat) == held.get(channel), "切弹种不得改写按住的复合信号");
+                helper.assertTrue(delivered(weapon, channel, SignalPins.AIM_FIRE, seat) == held.get(channel),
+                        "切弹事件不得改写按住的 AIM_FIRE 复合信号");
             }
-            helper.assertTrue(delivered(weapon, WeaponControllerSubsystem.AMMO_SWITCH_CHANNEL, seat)
-                            instanceof RegularInputSignal switched && switched.getInputType() == KeyInputMapping.NEXT_AMMO_TYPE,
-                    "切弹指令走控制器专用线");
-            weapon.onTick();
-            helper.assertTrue(delivered(weapon, WeaponControllerSubsystem.AMMO_SWITCH_CHANNEL, seat) == EmptySignal.INSTANCE,
-                    "切弹指令消费后置空");
-            for (String channel : fireChannels) {
-                helper.assertTrue(delivered(weapon, channel, seat) == held.get(channel), "tick 不得改写主武器复合信号");
-            }
+            helper.assertTrue(weapon.getSignalInputChannels().keySet().stream()
+                            .noneMatch(key -> SignalPins.AMMO_SELECT.id().equals(key.pinId())),
+                    "AMMO_SELECT 走事件车道，不得创建任何值槽");
+
+            // T09 武器站归属门控：炮长在位持有 AIM_FIRE（priority=0）时，低档位车长发 AMMO_SELECT 被拒；
+            // 车长越级（priority=1）或炮长离座释放 AIM_FIRE 后立即生效
+            commander.emitSignal("crew_commander_control", SignalPins.AMMO_SELECT, weapon,
+                    KeyInputMapping.NEXT_AMMO_TYPE, 0);
+            helper.assertTrue(weapon.getSelectedBelt().equals(afterGunnerSwitch),
+                    "炮长在位持有 AIM_FIRE 时，同级低档位车长发 AMMO_SELECT 必须被拒");
+
+            commander.emitSignal("crew_commander_control", SignalPins.AMMO_SELECT, weapon,
+                    KeyInputMapping.NEXT_AMMO_TYPE, 1);
+            var afterOverrideSwitch = weapon.getSelectedBelt();
+            helper.assertTrue(afterOverrideSwitch != null && !afterOverrideSwitch.equals(afterGunnerSwitch),
+                    "车长越级（priority=1）发 AMMO_SELECT 应立即生效");
+
+            seat.clearInputSignals();
+            weapon.onPostTick();
+            commander.emitSignal("crew_commander_control", SignalPins.AMMO_SELECT, weapon,
+                    KeyInputMapping.NEXT_AMMO_TYPE, 0);
+            helper.assertTrue(!weapon.getSelectedBelt().equals(afterOverrideSwitch),
+                    "炮长释放 AIM_FIRE 后，车长普通优先级 AMMO_SELECT 应立即生效");
 
             // 控制组编辑：同频道跨类别有序并集，删去频道退出首跳表
             helper.assertTrue(seat.getTargets().containsKey("crew_gunner_control"), "预设频道先在首跳表");
@@ -401,12 +470,13 @@ public final class PartSignalBusGameTest {
                     Map.of(aim, List.of("subsystem.machine_max.main_controller")), Map.of(), Map.of(), Map.of(), List.of());
             seat.setControlGroupSet(new ControlGroupSet(aimBase, List.of(aimSub), List.of(), -1));
             seat.setAimInputSignal(new AimInputSignal(new Vec3(1, 2, 3), Vec2.ZERO, AimTargetState.Mode.WORLD), -1, "");
-            helper.assertTrue(delivered(azimuth, aim, seat) instanceof AimInputSignal && delivered(weapon, aim, seat) == null,
+            helper.assertTrue(delivered(azimuth, aim, SignalPins.AIM_FIRE, seat) instanceof AimInputSignal
+                            && delivered(weapon, aim, SignalPins.AIM_FIRE, seat) == null,
                     "基础组视角目标只投递到基础组声明的接收者");
             seat.setControlGroupSet(new ControlGroupSet(aimBase, List.of(aimSub), List.of(), 0));
             seat.setAimInputSignal(new AimInputSignal(new Vec3(4, 5, 6), Vec2.ZERO, AimTargetState.Mode.WORLD), -1, "");
-            helper.assertTrue(delivered(weapon, aim, seat) instanceof AimInputSignal
-                            && delivered(azimuth, aim, seat) == EmptySignal.INSTANCE,
+            helper.assertTrue(delivered(weapon, aim, SignalPins.AIM_FIRE, seat) instanceof AimInputSignal
+                            && delivered(azimuth, aim, SignalPins.AIM_FIRE, seat) == EmptySignal.INSTANCE,
                     "切组后清空旧接收者并只投递到新组接收者");
             helper.succeed();
         } finally {
@@ -414,7 +484,7 @@ public final class PartSignalBusGameTest {
         }
     }
 
-    /** 5. 物理步只发布反馈样本、主线程 tick 才按配置线路投递到接收者（动态挑选任意带速度输出的履带驱动部件）。 */
+    /** 5. 物理步只发布反馈样本、主线程 tick 才经 STORAGE 引脚写入总线存储（不广播给业务订阅者）。 */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
     public static void feedbackIsPublishedInPhysicsAndDeliveredOnMainTick(GameTestHelper helper) {
         RegularPart part = partWithTrackSpeedOutput(helper);
@@ -427,16 +497,22 @@ public final class PartSignalBusGameTest {
                     .findFirst()
                     .orElseThrow();
             String channel = track.attr.speedOutputs.keySet().iterator().next();
-            ProbeEndpoint probe = new ProbeEndpoint("probe_feedback", List.of(channel), null);
+            ProbeEndpoint probe = new ProbeEndpoint("probe_feedback", List.of(channel), null,
+                    List.of(SignalPins.THROTTLE));
             vehicle.subSystemController.subscribe(probe);
+            part.subscribe(probe);
 
             track.onPostPhysicsTick();
-            helper.assertTrue(probe.getSignalInputChannels().get(channel) == null,
-                    "物理步只发布采样，不能直接写入接收者");
+            helper.assertTrue(part.getSignalStorage().get(channel) == null
+                            && vehicle.subSystemController.getSignalStorage().get(channel) == null
+                            && probe.getSignalInputChannels().isEmpty(),
+                    "物理步只发布采样，不能直接写入总线存储或接收者");
             track.onTick();
-            SignalChannel slot = probe.getSignalInputChannels().get(channel);
-            helper.assertTrue(slot != null && slot.get(track) instanceof Float,
-                    "主线程 tick 把发布值经配置线路投递到接收者");
+            boolean deliveredToStorage = part.getSignalStorage().get(channel) instanceof Float
+                    || vehicle.subSystemController.getSignalStorage().get(channel) instanceof Float;
+            helper.assertTrue(deliveredToStorage, "主线程 tick 把发布值经 STORAGE 引脚写入总线键值存储");
+            helper.assertTrue(probe.getSignalInputChannels().isEmpty() && probe.updates == 0,
+                    "STORAGE 反馈写入总线存储，不得广播给业务订阅者");
             helper.succeed();
         } finally {
             vehicle.onRemoveFromLevel();
@@ -466,8 +542,8 @@ public final class PartSignalBusGameTest {
     }
 
     @Nullable
-    private static Object delivered(ISignalReceiver receiver, String channel, ISignalSender sender) {
-        SignalChannel slot = receiver.getSignalInputChannels().get(channel);
+    private static Object delivered(ISignalReceiver receiver, String channel, SignalPin<?> pin, ISignalSender sender) {
+        SignalChannel slot = receiver.getSignalInputChannels().get(pin.slotKey(channel));
         return slot == null ? null : slot.get(sender);
     }
 
@@ -480,38 +556,48 @@ public final class PartSignalBusGameTest {
         private final String address;
         private final List<String> accepted;
         private final SubPart subPart;
-        private final ConcurrentMap<String, SignalChannel> channels = new ConcurrentHashMap<>();
+        private final List<SignalPin<?>> pins;
+        private final ConcurrentMap<SignalSlotKey, SignalChannel> channels = new ConcurrentHashMap<>();
         private final Map<String, List<String>> targetNames = new HashMap<>();
         private final Map<String, Map<String, ISignalReceiver>> targets = new HashMap<>();
         private final List<String> eventChannels = new ArrayList<>();
+        private final List<SignalPin<?>> eventPins = new ArrayList<>();
         private ISignalSender lastSender;
-        private Object lastEventPayload;
+        private int lastEventPriority;
         private int updates;
 
         private ProbeEndpoint(String address, List<String> accepted, SubPart subPart) {
+            this(address, accepted, subPart, List.of(SignalPins.THROTTLE));
+        }
+
+        private ProbeEndpoint(String address, List<String> accepted, SubPart subPart, List<SignalPin<?>> pins) {
             this.address = address;
             this.accepted = accepted;
             this.subPart = subPart;
+            this.pins = pins;
         }
 
         @Override public String getSignalAddress() { return address; }
-        @Override public ConcurrentMap<String, SignalChannel> getSignalInputChannels() { return channels; }
+        @Override public ConcurrentMap<SignalSlotKey, SignalChannel> getSignalInputChannels() { return channels; }
         @Override public List<String> getAcceptedChannels() { return accepted; }
+        @Override public List<SignalPin<?>> getSignalPins() { return pins; }
         @Override public SubPart getSubPart() { return subPart; }
         @Override public Map<String, List<String>> getTargetNames() { return targetNames; }
         @Override public Map<String, Map<String, ISignalReceiver>> getTargets() { return targets; }
 
         @Override
-        public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
+        public SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
             updates++;
             lastSender = sender;
             return SignalResult.PASS;
         }
 
         @Override
-        public void onSignalEvent(String channelName, ISignalSender sender, Object payload) {
+        public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
+                                  @Nullable Object payload, int priority) {
             eventChannels.add(channelName);
-            lastEventPayload = payload;
+            eventPins.add(pin);
+            lastEventPriority = priority;
         }
     }
 
@@ -524,6 +610,7 @@ public final class PartSignalBusGameTest {
             super(host, name, attr);
         }
 
+        @Override public List<SignalPin<?>> getSignalPins() { return List.of(SignalPins.THROTTLE); }
         @Override public Map<String, List<String>> getTargetNames() { return targetNames; }
         @Override public void onVehicleStructureChanged() { changes++; }
     }

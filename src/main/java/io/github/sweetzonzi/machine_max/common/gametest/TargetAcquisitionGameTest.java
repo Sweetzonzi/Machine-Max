@@ -17,6 +17,8 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CameraSubsystem;
@@ -137,10 +139,11 @@ public final class TargetAcquisitionGameTest {
          * @return 视点自身对信号的处理结果
          */
         @Override
-        public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
-            if (FIRE_CHANNEL.equals(channelName) && getSignalValueFrom(channelName, sender)
+        public SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
+            if (pin == SignalPins.AIM_FIRE && FIRE_CHANNEL.equals(channelName)
+                    && getSignalValueFrom(channelName, SignalPins.AIM_FIRE, sender)
                     instanceof AimInputSignal aim && aim.firing) firingCommands++;
-            return super.onSignalUpdated(channelName, sender);
+            return super.onSignalUpdated(channelName, pin, sender);
         }
     }
 
@@ -321,26 +324,26 @@ public final class TargetAcquisitionGameTest {
                     "手动瞄准应先建立合法的虚拟来源");
             fixture.seat.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 0);
             fixture.seat.lockTarget(target);
-            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
+            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, SignalPins.AIM_FIRE, fixture.seat)
                             instanceof AimInputSignal aim && aim.target == target && aim.firing
                             && aim.aimPoint.equals(manual) && aim.value.equals(manual),
                     "取得锁定应立即投递目标，同时保留手动点和扳机状态");
 
             Fixture.placeCenter(spawned(fixture, 0), target, anchor.add(6, 0, 2));
             fixture.seat.onTick();
-            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
+            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, SignalPins.AIM_FIRE, fixture.seat)
                             instanceof AimInputSignal aim && aim.target == target && aim.firing
                             && aim.aimPoint.equals(manual) && aim.target.point(1).distanceTo(anchor.add(6, 0, 2)) < 1e-5,
                     "没有新输入时同一目标仍能提供移动后的坐标，座椅不得替换手动点");
             fixture.seat.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 1);
             Fixture.placeCenter(spawned(fixture, 0), target, anchor.add(6, 0, 3));
             fixture.seat.onTick();
-            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
+            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, SignalPins.AIM_FIRE, fixture.seat)
                             instanceof AimInputSignal aim && aim.target == target && !aim.firing
                             && aim.aimPoint.equals(manual) && aim.target.point(1).distanceTo(anchor.add(6, 0, 3)) < 1e-5,
                     "松开扳机后仅跟踪目标，不得重发开火");
             fixture.seat.clearTargetLock();
-            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat)
+            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, SignalPins.AIM_FIRE, fixture.seat)
                             instanceof AimInputSignal aim && aim.target == null && !aim.firing && aim.aimPoint.equals(manual),
                     "主动清锁应立即回到操作者给定的世界点");
         } finally {
@@ -387,7 +390,8 @@ public final class TargetAcquisitionGameTest {
                     helper.assertTrue(firing > 0, "离座测试需要正在开火的来源");
                     fixture.seat.detachForSwitch(fixture.operator);
                     helper.assertTrue(fixture.seat.getTargetLock() == null
-                                    && fixture.camera.getSignalValueFrom(FIRE_CHANNEL, fixture.seat) == EmptySignal.INSTANCE
+                                    && fixture.camera.getSignalChannel(FIRE_CHANNEL, SignalPins.AIM_FIRE).get(fixture.seat)
+                                            == EmptySignal.INSTANCE
                                     && fixture.camera.firingCommands == firing,
                             "换座应直接撤销输出，不能因清锁短暂重发上一位乘员按住的扳机");
                 } finally {

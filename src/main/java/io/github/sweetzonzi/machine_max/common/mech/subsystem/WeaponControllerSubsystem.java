@@ -16,10 +16,12 @@ import io.github.sweetzonzi.machine_max.common.mech.ammo.AmmoBelt;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
-import io.github.sweetzonzi.machine_max.common.mech.signal.RegularInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
-import io.github.sweetzonzi.machine_max.common.mech.signal.Signal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
+import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
@@ -58,15 +60,10 @@ import java.util.function.Predicate;
 @Getter
 public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHost {
 
-    /**
-     * 座位 → 武器控制器的弹种切换线。<br>
-     * 切换是一条一次性指令，走这条专用频道而不借用控制频道的槽位：一条频道对每个发送者只有一格，
-     * 借走那一格会把同一发送者仍按着的扳机从"按下中"变成别的东西，开火要等下一次按键边沿才恢复。
-     */
-    public static final String AMMO_SWITCH_CHANNEL = "ammo_switch";
-
-    /** 弹种切换线的读取列表。只有一条，三键排序在这里退化成"取唯一那个有效槽位"。 */
-    private static final List<String> AMMO_SWITCH_CHANNELS = List.of(AMMO_SWITCH_CHANNEL);
+    private static final List<SignalPin<?>> SIGNAL_PINS = List.of(
+            SignalPins.AIM_FIRE,
+            SignalPins.AMMO_SELECT
+    );
 
     public final WeaponControllerSubsystemAttr attr;
 
@@ -218,9 +215,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * <p>
      * 值是交付规格（满额模板），不含余量：同一份规格的多个供给者共用一个键，余量在读取时现算。
      * <p>
-     * 写入点都在主线程：建池时的默认选中与改选、{@code ammo_switch} 频道、
-     * {@code NEXT_AMMO_TYPE} / {@code PREV_AMMO_TYPE} 指令（{@link #consumeAmmoSwitch()}）、
-     * {@link #cycleSelectedBelt(boolean)}；读取点也在主线程（路由与 HUD 刷新）。
+     * 写入点都在主线程：建池时的默认选中与改选、{@link SignalPins#AMMO_SELECT} 切弹事件
+     * （{@link #onSignalEvent}）、{@link #cycleSelectedBelt(boolean)}；读取点也在主线程（路由与 HUD 刷新）。
      */
     @Nullable
     private AmmoBelt selectedBelt = null;
@@ -335,9 +331,6 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         if (getLevel().isClientSide() && pendingSelectedBelt != null) {
             applySyncedBelt(pendingSelectedBelt);
         }
-
-        // 弹种切换是一次性指令。控制输入在本轮全部子系统更新后统一仲裁。
-        consumeAmmoSwitch();
 
         // 调试自动开火：周期性发射，由 debugTriggerInterval / debugFireDuration 控制。
         // 计数器在本方法推进，物理步只读结果，开火间隔因此仍以 tick 为单位。
@@ -946,7 +939,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         var computer = fireControl;
         var correction = computer == null ? null : computer.executing();
         for (Map.Entry<LauncherSubsystem, String> entry : launchers.entrySet()) {
-            sendSignalToTarget(entry.getValue(), entry.getKey(),
+            sendSignalToTarget(entry.getValue(), SignalPins.FIRE_COMMAND, entry.getKey(),
                     new LauncherSubsystem.FireCommand(target, firingLaunchers.contains(entry.getKey()),
                             shotOwner, aimPriority, correction));
         }
@@ -998,10 +991,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      */
     private void releaseAllControl() {
         for (Map.Entry<TurretDriverSubsystem, String> entry : turrets.entrySet()) {
-            sendSignalToTarget(entry.getValue(), entry.getKey(), EmptySignal.INSTANCE);
+            sendSignalToTarget(entry.getValue(), SignalPins.TARGET_ROTATION, entry.getKey(), EmptySignal.INSTANCE);
         }
         for (Map.Entry<LauncherSubsystem, String> entry : launchers.entrySet()) {
-            sendSignalToTarget(entry.getValue(), entry.getKey(), EmptySignal.INSTANCE);
+            sendSignalToTarget(entry.getValue(), SignalPins.FIRE_COMMAND, entry.getKey(), EmptySignal.INSTANCE);
         }
     }
 
@@ -1041,12 +1034,13 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         WeaponAim base = WeaponAim.resolve(aim, track ? lockPoint : null);
         var result = compute ? fireControl.tick(sender, aim, base, lockPoint) : null;
         LivingEntity shooter = base.firing() || debugAutoFire ? selectShotOwner(rankedInputs) : null;
-        return new ControlSlot(sender, best.channel, aim.origin.revision(), base, shooter, compute, result);
+        return new ControlSlot(sender, best.channel, best.priority, aim.origin.revision(), base, shooter, compute, result);
     }
 
     /** 本刻唯一胜出的输入。目标对象与观测设备均留在主线程。 */
-    private record ControlSlot(ISignalSender sender, String channel, long revision, WeaponAim aim, @Nullable LivingEntity shooter,
-                               boolean fireControl, @Nullable WeaponFireControl.Result result) {
+    private record ControlSlot(ISignalSender sender, String channel, int priority, long revision, WeaponAim aim,
+                               @Nullable LivingEntity shooter, boolean fireControl,
+                               @Nullable WeaponFireControl.Result result) {
     }
 
     /**
@@ -1059,9 +1053,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     private ControlSlot currentControl() {
         var slot = publishedControl;
         if (slot == null || !isSenderUsable(slot.sender)) return null;
-        Object live = getSignalValueFrom(slot.channel, slot.sender);
-        if (live instanceof AimInputSignal input) return slot.revision == input.origin.revision() ? slot : null;
-        return isAimInput(live) ? slot : null;
+        AimInputSignal live = getSignalValueFrom(slot.channel, SignalPins.AIM_FIRE, slot.sender);
+        return live != null && slot.revision == live.origin.revision() ? slot : null;
     }
 
     /**
@@ -1071,8 +1064,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * @return 最新手瞄点，单位为格，跟踪或无修正时直接使用本刻指向
      */
     private Vec3 liveManualPoint(ControlSlot slot) {
-        if (!slot.aim.tracking() && slot.result != null && slot.result.command() != null
-                && getSignalValueFrom(slot.channel, slot.sender) instanceof AimInputSignal input) return input.aimPoint;
+        if (!slot.aim.tracking() && slot.result != null && slot.result.command() != null) {
+            AimInputSignal input = getSignalValueFrom(slot.channel, SignalPins.AIM_FIRE, slot.sender);
+            if (input != null) return input.aimPoint;
+        }
         return slot.aim.aimPoint();
     }
 
@@ -1084,7 +1079,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      */
     private boolean triggerHeld(ISignalSender sender) {
         for (String channel : attr.staticAttribute.getControlInputs()) {
-            if (getSignalValueFrom(channel, sender) instanceof AimInputSignal aim && aim.firing) return true;
+            AimInputSignal aim = getSignalValueFrom(channel, SignalPins.AIM_FIRE, sender);
+            if (aim != null && aim.firing) return true;
         }
         return false;
     }
@@ -1114,33 +1110,19 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         return null;
     }
 
-    /**
-     * 在一批频道里选出唯一生效的输入槽：越级量降序 → 档位降序 → 发送者稳定身份升序。<br>
-     * 档位是频道在列表里的位置（{@code 列表长度 − 下标}），靠前的频道档位高；越级量取自频道值
-     * 自身（{@link Signal#priorityOf(Object)}），按键绑定与 GUI 动作投递的裸值按 0。必须扫完
-     * 全部频道：排在后面的频道可能带着更大的越级量。
-     *
-     * @param channels 接收者声明的频道列表，顺序即档位
-     * @param usable   频道值是否由本读取点消费
-     * @return 胜出的槽位；没有可用信号时为 {@code null}
-     */
-    @Nullable
-    private Map.Entry<ISignalSender, Object> selectInputSlot(List<String> channels, Predicate<Object> usable) {
-        List<RankedInputSlot> ranked = rankedInputSlots(channels, usable);
-        return ranked.isEmpty() ? null : ranked.getFirst().entry();
-    }
-
-    /** 按越级量降序、频道档位降序、发送者稳定身份升序排列全部有效信号。 */
+    /** 按越级量降序、频道档位降序、发送者稳定身份升序排列全部有效控制信号。 */
     private List<RankedInputSlot> rankedInputSlots(List<String> channels, Predicate<Object> usable) {
         List<RankedInputSlot> ranked = new ArrayList<>();
         for (int i = 0; i < channels.size(); i++) {
             int tier = channels.size() - i;
             String channel = channels.get(i);
-            for (Map.Entry<ISignalSender, Object> entry : getSignalChannel(channel).entrySet()) {
+            SignalChannel sigChannel = getSignalInputChannels().get(SignalPins.AIM_FIRE.slotKey(channel));
+            if (sigChannel == null || sigChannel.isEmpty()) continue;
+            for (Map.Entry<ISignalSender, Object> entry : sigChannel.entrySet()) {
                 if (!isSenderUsable(entry.getKey()) || !usable.test(entry.getValue())) {
                     continue;
                 }
-                ranked.add(new RankedInputSlot(channel, entry, Signal.priorityOf(entry.getValue()), tier));
+                ranked.add(new RankedInputSlot(channel, entry, sigChannel.priorityOf(entry.getKey()), tier));
             }
         }
         ranked.sort((left, right) -> {
@@ -1172,11 +1154,11 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         for (var entry : turrets.entrySet()) {
             TurretDriverSubsystem driver = entry.getKey();
             if (!driver.isActive() || driver.isDestroyed()) {
-                sendSignalToTarget(entry.getValue(), driver, EmptySignal.INSTANCE);
+                sendSignalToTarget(entry.getValue(), SignalPins.TARGET_ROTATION, driver, EmptySignal.INSTANCE);
                 continue;
             }
             RotationSignal command = driver.computeAimCommand(input, dt);
-            sendSignalToTarget(entry.getValue(), driver, command);
+            sendSignalToTarget(entry.getValue(), SignalPins.TARGET_ROTATION, driver, command);
             if (recorder != null) recorder.recordDemand(driver, command);
         }
     }
@@ -1271,26 +1253,38 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     }
 
     /**
-     * 消费弹种切换或直选指令：{@link #AMMO_SWITCH_CHANNEL} 上的一条按下就是一次操作。<br>
-     * 处理完把这个槽位清掉，下一次按下才是一份新指令——它是一条一次性事件，不是按住就重复的开关。
-     * 它不占用控制频道的槽位，因此按住扳机时切弹种不会把这一路控制信号顶掉。
+     * 事件车道接收 {@link SignalPins#AMMO_SELECT} 切弹指令，并受当前 {@link SignalPins#AIM_FIRE} 归属门控保护。
      */
-    private void consumeAmmoSwitch() {
-        Map.Entry<ISignalSender, Object> slot = selectInputSlot(AMMO_SWITCH_CHANNELS,
-                WeaponControllerSubsystem::isBeltSwitchCommand);
-        if (slot == null) return;
-        RegularInputSignal command = (RegularInputSignal) slot.getValue();
-        if (command.getInputTickCount() != 0) return;
-        switch (command.getInputType()) {
+    @Override
+    public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
+                              @Nullable Object payload, int priority) {
+        if (getLevel().isClientSide() || !isActive() || isDestroyed()) return;
+        if (pin != SignalPins.AMMO_SELECT) return;
+        if (!attr.staticAttribute.getControlInputs().contains(channelName)) return;
+        if (!(payload instanceof KeyInputMapping inputType)) return;
+        if (!isSenderUsable(sender)) return;
+        if (!isAuthorizedForAmmoSelect(sender, priority)) return;
+        switch (inputType) {
             case NEXT_AMMO_TYPE -> cycleSelectedBelt(false);
             case PREV_AMMO_TYPE -> cycleSelectedBelt(true);
             case SELECT_AMMO_TYPE_1 -> selectBeltAt(0);
             case SELECT_AMMO_TYPE_2 -> selectBeltAt(1);
             case SELECT_AMMO_TYPE_3 -> selectBeltAt(2);
             case SELECT_AMMO_TYPE_4 -> selectBeltAt(3);
-            default -> { }
+            default -> {
+            }
         }
-        slot.setValue(EmptySignal.INSTANCE);
+    }
+
+    private boolean isAuthorizedForAmmoSelect(ISignalSender sender, int priority) {
+        List<RankedInputSlot> ranked = rankedInputSlots(attr.staticAttribute.getControlInputs(),
+                WeaponControllerSubsystem::isAimInput);
+        if (!ranked.isEmpty()) {
+            RankedInputSlot owner = ranked.getFirst();
+            return owner.entry().getKey() == sender || priority > owner.priority();
+        }
+        ControlSlot slot = currentControl();
+        return slot == null || slot.sender == sender || priority > slot.priority;
     }
 
     /** 按可用弹链列表的稳定顺序直选；不存在对应条目时保留当前选择。 */
@@ -1299,16 +1293,6 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         if (index < 0 || index >= belts.size()) return;
         selectedBelt = belts.get(index);
         pushSyncedBelt();
-    }
-
-    /** 弹种循环与直选指令。 */
-    private static boolean isBeltSwitchCommand(Object value) {
-        if (!(value instanceof RegularInputSignal regular)) return false;
-        return switch (regular.getInputType()) {
-            case NEXT_AMMO_TYPE, PREV_AMMO_TYPE,
-                    SELECT_AMMO_TYPE_1, SELECT_AMMO_TYPE_2, SELECT_AMMO_TYPE_3, SELECT_AMMO_TYPE_4 -> true;
-            default -> false;
-        };
     }
 
     /**
@@ -1446,10 +1430,12 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
 
     @Override
     public List<String> getAcceptedChannels() {
-        var staticAttr = attr.staticAttribute;
-        List<String> channels = new ArrayList<>(staticAttr.getControlInputs());
-        channels.add(AMMO_SWITCH_CHANNEL);
-        return channels;
+        return attr.staticAttribute.getControlInputs();
+    }
+
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return SIGNAL_PINS;
     }
 
     /**

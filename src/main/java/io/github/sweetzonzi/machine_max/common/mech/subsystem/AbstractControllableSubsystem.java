@@ -1,16 +1,24 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.control.AbstractGuiAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlBinding;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiActionType;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiPulseAction;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiSliderAction;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiToggleAction;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
-import io.github.sweetzonzi.machine_max.common.mech.signal.RegularInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalLane;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -554,16 +562,26 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 按合并表声明的目标逐个投递：只有 base 与活动子组共同声明的接收者会拿到值。<br>
-     * 频道名取自合并表，接收者名逐条经首跳表换算成实例；声明了但解不出接收者的名字由
-     * {@link ISignalSender#sendSignalToTarget(String, String, Object)} 跳过。目标名与首跳表的键
-     * 同为接收者的寻址名（子系统名、{@code "local"}、{@code "global"}、交互区名、连接点名）。
+     * 按合并表声明的目标逐个投递值车道信号：只有 base 与活动子组共同声明的接收者会拿到值。
      */
-    private void sendPerTarget(Map<String, List<String>> targets, Function<String, Object> valueOf) {
+    private void sendPerTarget(Map<String, List<String>> targets, SignalPin<?> pin, Function<String, Object> valueOf) {
         for (Map.Entry<String, List<String>> entry : targets.entrySet()) {
             Object value = valueOf.apply(entry.getKey());
+            int priority = controlGroupSet.priorityOf(entry.getKey());
             for (String targetName : entry.getValue()) {
-                this.sendSignalToTarget(entry.getKey(), targetName, value);
+                this.sendSignalToTarget(entry.getKey(), pin, targetName, value, priority);
+            }
+        }
+    }
+
+    /**
+     * 按合并表声明的目标逐个投递事件车道信号，并携带对应频道的越级量。
+     */
+    private void emitPerTarget(Map<String, List<String>> targets, SignalPin<?> pin, @Nullable Object payload) {
+        for (Map.Entry<String, List<String>> entry : targets.entrySet()) {
+            int priority = controlGroupSet.priorityOf(entry.getKey());
+            for (String targetName : entry.getValue()) {
+                this.emitSignal(entry.getKey(), pin, targetName, payload, priority);
             }
         }
     }
@@ -591,61 +609,103 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         all.putAll(controlGroupSet.getAllRegularTargets());
         all.putAll(controlGroupSet.getAllMainWeaponTargets());
         all.putAll(controlGroupSet.getAllSecondaryWeaponTargets());
+        all.putAll(controlGroupSet.getAllBindingTargets());
         clearTargets(all);
     }
 
     /**
-     * 只清除视点输出（记录中的视点身份与视点频道）与已缓存的瞄准，保留移动、常规与武器频道。<br>
-     * 换视点、换主武器控制器时用这个：视点必须按新机构重新起算，但玩家手上的油门与扳机没有松开，
-     * 一并清掉只会让"按住"这件事在本端消失——服务端仍按它自己的频道继续开火，本端要等到下一次按键
-     * 边沿才恢复，中间那几发就成了"投射物飞出去了，本端这一发没有声音与炮口特效"。扳机状态因此保留，
-     * 只丢瞄准模板：新视点的第一帧瞄准会把它随那次投递一起带出。
-     * <p><b>调用线程：</b>客户端主线程（{@code CameraController} 换视点时）。
+     * 只清除视点输出（记录中的视点身份与视点频道的 {@link SignalPins#AIM_FIRE} 槽位）与已缓存的瞄准，
+     * 保留移动、常规与武器频道。
      */
     public void clearViewSignals() {
         aimSourceRevision++;
         viewSourcePart = -1;
         viewSourceName = "";
         lastAimInput = null;
-        clearTargets(controlGroupSet.getAllViewTargets());
+        for (String signalKey : controlGroupSet.getAllViewTargets().keySet()) {
+            if (WeaponTrace.isEnabled()) {
+                SignalChannel slot = getSignalInputChannels().get(SignalPins.AIM_FIRE.slotKey(signalKey));
+                if (slot != null && !slot.isEmpty()) {
+                    WeaponTrace.log(getLevel(), "input-clear subsystem={} channel={}", name, signalKey);
+                }
+            }
+            this.sendSignalToAllTargets(signalKey, SignalPins.AIM_FIRE, EmptySignal.INSTANCE);
+        }
     }
 
     /**
-     * 把一组频道置空，并记录实际被丢弃的非空信号。<br>
-     * 插桩只在打开的档位里多一次空表检查：它把"按键没丢、频道被清"与"输入包丢了"区分开——两者在开火侧
-     * 观察到的现象相同（本端不再有开火指令），只有知道是哪一端、清了哪条频道才分得清。
+     * 释放一组频道上本发送者已写入的全部值车道引脚槽位。
      */
     private void clearTargets(Map<String, List<String>> targets) {
         for (String signalKey : targets.keySet()) {
-            if (WeaponTrace.isEnabled() && !getSignalChannel(signalKey).isEmpty()) {
-                WeaponTrace.log(getLevel(), "input-clear subsystem={} channel={}", name, signalKey);
+            if (WeaponTrace.isEnabled()) {
+                SignalChannel slot = getSignalInputChannels().get(SignalPins.AIM_FIRE.slotKey(signalKey));
+                if (slot != null && !slot.isEmpty()) {
+                    WeaponTrace.log(getLevel(), "input-clear subsystem={} channel={}", name, signalKey);
+                }
             }
-            this.sendSignalToAllTargets(signalKey, EmptySignal.INSTANCE);
+            this.clearChannelOutputs(signalKey);
         }
     }
 
     public void setMoveInputSignal(byte[] inputs, byte[] conflicts) {
         Map<String, List<String>> targets = controlGroupSet.getMergedMoveTargets();
         if (!targets.isEmpty() && this.isActive()) {
-            sendPerTarget(targets, channel -> new MoveInputSignal(inputs, conflicts,
+            sendPerTarget(targets, SignalPins.MOVE, channel -> new MoveInputSignal(inputs, conflicts,
                     controlGroupSet.priorityOf(channel)));
             this.getOwner().getSubPart().part.assembly.activatePhysics();
         } else {
             for (String signalKey : targets.keySet()) {
-                this.sendSignalToAllTargets(signalKey, EmptySignal.INSTANCE);
+                this.sendSignalToAllTargets(signalKey, SignalPins.MOVE, EmptySignal.INSTANCE);
             }
         }
     }
 
     public void setRegularInputSignal(KeyInputMapping inputType, int tickCount) {
         Map<String, List<String>> targets = controlGroupSet.getMergedRegularTargets();
-        if (!targets.isEmpty() && this.isActive()) {
-            sendPerTarget(targets, channel -> new RegularInputSignal(inputType, tickCount,
-                    controlGroupSet.priorityOf(channel)));
-            this.getOwner().getSubPart().part.assembly.activatePhysics();
-        } else {
+        if (targets.isEmpty()) return;
+        if (!this.isActive()) {
             for (String signalKey : targets.keySet()) {
-                this.sendSignalToAllTargets(signalKey, EmptySignal.INSTANCE);
+                this.clearChannelOutputs(signalKey);
+            }
+            return;
+        }
+        switch (inputType) {
+            case CLUTCH -> {
+                Boolean pressed = tickCount == 0;
+                sendPerTarget(targets, SignalPins.CLUTCH, channel -> pressed);
+                this.getOwner().getSubPart().part.assembly.activatePhysics();
+            }
+            case HAND_BRAKE -> {
+                Boolean held = tickCount == 0;
+                sendPerTarget(targets, SignalPins.HAND_BRAKE, channel -> held);
+                this.getOwner().getSubPart().part.assembly.activatePhysics();
+            }
+            case TOGGLE_HAND_BRAKE -> {
+                if (tickCount == 0) {
+                    emitPerTarget(targets, SignalPins.TOGGLE_HAND_BRAKE, null);
+                    this.getOwner().getSubPart().part.assembly.activatePhysics();
+                }
+            }
+            case UP_SHIFT -> {
+                if (tickCount == 0) {
+                    emitPerTarget(targets, SignalPins.SHIFT_UP, null);
+                    this.getOwner().getSubPart().part.assembly.activatePhysics();
+                }
+            }
+            case DOWN_SHIFT -> {
+                if (tickCount == 0) {
+                    emitPerTarget(targets, SignalPins.SHIFT_DOWN, null);
+                    this.getOwner().getSubPart().part.assembly.activatePhysics();
+                }
+            }
+            case TOGGLE_ENGINE -> {
+                if (tickCount == 0) {
+                    emitPerTarget(targets, SignalPins.TOGGLE_ENGINE, null);
+                    this.getOwner().getSubPart().part.assembly.activatePhysics();
+                }
+            }
+            default -> {
             }
         }
     }
@@ -685,11 +745,11 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         AimInputSignal aim = lastAimInput;
         if (aim == null) return;
         AimInputSignal resolvedAim = resolveAimInput(aim);
-        sendPerTarget(controlGroupSet.getMergedViewTargets(),
+        sendPerTarget(controlGroupSet.getMergedViewTargets(), SignalPins.AIM_FIRE,
                 channel -> resolvedAim.viewOnly().withPriority(controlGroupSet.priorityOf(channel)));
-        sendPerTarget(controlGroupSet.getMergedMainWeaponTargets(),
+        sendPerTarget(controlGroupSet.getMergedMainWeaponTargets(), SignalPins.AIM_FIRE,
                 channel -> resolvedAim.withFiring(mainTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
-        sendPerTarget(controlGroupSet.getMergedSecondaryWeaponTargets(),
+        sendPerTarget(controlGroupSet.getMergedSecondaryWeaponTargets(), SignalPins.AIM_FIRE,
                 channel -> resolvedAim.withFiring(secondaryTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
     }
 
@@ -736,17 +796,35 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 把一次弹种循环或直选发送给本座位当前的主武器控制器。<br>
-     * 走控制器的专用线而不借用控制频道：每个发送者在每条频道只有一个槽位，若把切弹指令写进控制频道，
-     * 就会覆盖仍按住的扳机状态。控制器收到后在 {@code consumeAmmoSwitch} 里消费并清空该槽位，因此一次按键只操作一次。
+     * 把一次弹种循环或直选作为 {@link SignalPins#AMMO_SELECT} 事件发送给本座位当前的主武器控制器。
+     * 沿主武器输出表解析到达频道并按控制器实例去重，避免多条控制频道指向同一控制器时重复切弹。
      */
     private void sendAmmoSelection(KeyInputMapping inputType) {
         if (!isActive() || isDestroyed()) return;
-        List<WeaponControllerSubsystem> controllers = getActiveMainWeaponControllers();
-        if (controllers.isEmpty()) return;
-        RegularInputSignal command = new RegularInputSignal(inputType, 0);
-        for (WeaponControllerSubsystem controller : controllers) {
-            sendSignalToTarget(WeaponControllerSubsystem.AMMO_SWITCH_CHANNEL, controller, command);
+        Map<String, List<String>> mainTargets = controlGroupSet.getMergedMainWeaponTargets();
+        if (mainTargets.isEmpty()) return;
+        record Route(String arrivedChannel, int priority) {
+        }
+        Map<WeaponControllerSubsystem, Route> routes = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> entry : mainTargets.entrySet()) {
+            String outChannel = entry.getKey();
+            if (outChannel.isEmpty()) continue;
+            int priority = controlGroupSet.priorityOf(outChannel);
+            for (Map.Entry<String, List<ISignalReceiver>> arrival : resolveTargets(outChannel, entry.getValue()).entrySet()) {
+                String arrivedChannel = arrival.getKey();
+                for (ISignalReceiver receiver : arrival.getValue()) {
+                    if (receiver instanceof WeaponControllerSubsystem wc
+                            && wc.isActive() && !wc.isDestroyed() && !wc.getSubPart().isRemoved
+                            && wc.getOwner().getSubPart().getPart().assembly == this.getOwner().getSubPart().getPart().assembly) {
+                        routes.merge(wc, new Route(arrivedChannel, priority),
+                                (existing, incoming) -> incoming.priority() > existing.priority() ? incoming : existing);
+                    }
+                }
+            }
+        }
+        for (Map.Entry<WeaponControllerSubsystem, Route> entry : routes.entrySet()) {
+            emitSignal(entry.getValue().arrivedChannel(), SignalPins.AMMO_SELECT, entry.getKey(),
+                    inputType, entry.getValue().priority());
         }
     }
 
@@ -767,8 +845,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
 
     /**
      * 处理来自 ControlBinding 按键事件的信号发送。
-     * 根据 BindingAction 类型（PRESS/HOLD/TOGGLE）和按键事件类型（按下/松开），
-     * 将信号值发送到 binding 定义的目标频道与接收者。
+     * 按 {@link ControlBinding#pin} 解析目标引脚并严格按引脚车道与值类型投递。
      *
      * @param bindingIndex 合并绑定列表中的索引
      * @param eventType    0=按下, 1=松开
@@ -777,21 +854,132 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         ControlBinding binding = controlGroupSet.findBindingByIndex(bindingIndex);
         if (binding == null || !this.isActive()) return;
 
-        Object value = switch (binding.action) {
-            case PRESS  -> (eventType == 0) ? 1.0f : null;
-            case HOLD   -> (eventType == 0) ? 1.0f : EmptySignal.INSTANCE;
+        SignalPin<?> pin = SignalPins.byId(binding.pin);
+        if (pin == null) {
+            MachineMax.LOGGER.warn("按键绑定 '{}'（频道 '{}'）未配置有效引脚 '{}'",
+                    binding.trigger, binding.channel, binding.pin);
+            return;
+        }
+        int priority = controlGroupSet.priorityOf(binding.channel);
+        switch (binding.action) {
+            case PRESS -> {
+                if (eventType != 0) return;
+                if (pin.lane() != SignalLane.EVENT || !pin.acceptsValue(null)) {
+                    MachineMax.LOGGER.warn("按键绑定 '{}'（PRESS）需要无负载事件引脚，实际引脚 '{}'",
+                            binding.trigger, pin.id());
+                    return;
+                }
+                for (String targetName : binding.targets) {
+                    this.emitSignal(binding.channel, pin, targetName, null, priority);
+                }
+                this.getOwner().getSubPart().part.assembly.activatePhysics();
+            }
+            case HOLD -> {
+                if (pin.lane() != SignalLane.VALUE
+                        || (pin.valueType() != Boolean.class && pin.valueType() != Float.class)) {
+                    MachineMax.LOGGER.warn("按键绑定 '{}'（HOLD）需要布尔或浮点值引脚，实际引脚 '{}'",
+                            binding.trigger, pin.id());
+                    return;
+                }
+                Object value = (eventType == 0)
+                        ? (pin.valueType() == Boolean.class ? Boolean.TRUE : 1.0f)
+                        : EmptySignal.INSTANCE;
+                for (String targetName : binding.targets) {
+                    this.sendSignalToTarget(binding.channel, pin, targetName, value, priority);
+                }
+                this.getOwner().getSubPart().part.assembly.activatePhysics();
+            }
             case TOGGLE -> {
-                if (eventType != 0) yield null;
-                yield binding.flipToggleState() ? 1.0f : 0.0f;
+                if (eventType != 0) return;
+                if (pin.lane() != SignalLane.VALUE
+                        || (pin.valueType() != Boolean.class && pin.valueType() != Float.class)) {
+                    MachineMax.LOGGER.warn("按键绑定 '{}'（TOGGLE）需要布尔或浮点值引脚，实际引脚 '{}'",
+                            binding.trigger, pin.id());
+                    return;
+                }
+                boolean state = binding.flipToggleState();
+                Object value = pin.valueType() == Boolean.class ? state : (state ? 1.0f : 0.0f);
+                for (String targetName : binding.targets) {
+                    this.sendSignalToTarget(binding.channel, pin, targetName, value, priority);
+                }
+                this.getOwner().getSubPart().part.assembly.activatePhysics();
             }
-        };
+        }
+    }
 
-        if (value != null) {
-            for (String targetName : binding.targets) {
-                this.sendSignalToTarget(binding.channel, targetName, value);
+    /**
+     * 执行控制组集合中指定索引的 GUI 动作（脉冲事件、开关值或滑条值），严格按引脚车道与值类型投递。
+     *
+     * @param actionIndex GUI 动作索引
+     * @param actionType  客户端申报的动作类型（必须与目标动作类型一致）
+     * @param value       滑条目标值（脉冲/开关忽略）
+     * @return 是否成功投递
+     */
+    public boolean executeGuiAction(int actionIndex, GuiActionType actionType, float value) {
+        if (!this.isActive()) return false;
+        List<AbstractGuiAction> guiActions = controlGroupSet.getGuiActions();
+        if (actionIndex < 0 || actionIndex >= guiActions.size()) {
+            MachineMax.LOGGER.warn("收到 GUI 动作但 actionIndex {} 越界 (大小={})", actionIndex, guiActions.size());
+            return false;
+        }
+        AbstractGuiAction action = guiActions.get(actionIndex);
+        if (action.type() != actionType) {
+            MachineMax.LOGGER.warn("收到 GUI 动作但动作类型不匹配：期望 {}，实际 {}", action.type(), actionType);
+            return false;
+        }
+        SignalPin<?> pin = SignalPins.byId(action.pin);
+        if (pin == null) {
+            MachineMax.LOGGER.warn("GUI 动作 '{}'（频道 '{}'）未配置有效引脚 '{}'",
+                    action.label, action.channel, action.pin);
+            return false;
+        }
+        int priority = controlGroupSet.priorityOf(action.channel);
+        switch (actionType) {
+            case PULSE -> {
+                if (pin.lane() != SignalLane.EVENT || !pin.acceptsValue(null)) {
+                    MachineMax.LOGGER.warn("GUI 脉冲动作 '{}' 需要无负载事件引脚，实际引脚 '{}'",
+                            action.label, pin.id());
+                    return false;
+                }
+                GuiPulseAction pulse = (GuiPulseAction) action;
+                for (String targetName : pulse.targets) {
+                    this.emitSignal(pulse.channel, pin, targetName, null, priority);
+                }
             }
+            case TOGGLE -> {
+                if (pin.lane() != SignalLane.VALUE
+                        || (pin.valueType() != Boolean.class && pin.valueType() != Float.class)) {
+                    MachineMax.LOGGER.warn("GUI 开关动作 '{}' 需要布尔或浮点值引脚，实际引脚 '{}'",
+                            action.label, pin.id());
+                    return false;
+                }
+                GuiToggleAction toggle = (GuiToggleAction) action;
+                toggle.flip();
+                Object signalValue = pin.valueType() == Boolean.class
+                        ? toggle.isActive()
+                        : (toggle.isActive() ? 1.0f : 0.0f);
+                for (String targetName : toggle.targets) {
+                    this.sendSignalToTarget(toggle.channel, pin, targetName, signalValue, priority);
+                }
+            }
+            case SLIDER -> {
+                if (pin.lane() != SignalLane.VALUE || pin.valueType() != Float.class) {
+                    MachineMax.LOGGER.warn("GUI 滑条动作 '{}' 需要浮点值引脚，实际引脚 '{}'",
+                            action.label, pin.id());
+                    return false;
+                }
+                GuiSliderAction slider = (GuiSliderAction) action;
+                slider.setValue(value);
+                for (String targetName : slider.targets) {
+                    this.sendSignalToTarget(slider.channel, pin, targetName, slider.getValue(), priority);
+                }
+            }
+        }
+        if (this.getOwner() != null && this.getOwner().getSubPart() != null
+                && this.getOwner().getSubPart().part.assembly != null) {
             this.getOwner().getSubPart().part.assembly.activatePhysics();
         }
+        return true;
     }
 
     /**

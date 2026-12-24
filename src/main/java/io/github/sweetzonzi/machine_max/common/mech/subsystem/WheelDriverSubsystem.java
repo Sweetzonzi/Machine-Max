@@ -196,20 +196,20 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
     }
 
     private Signal<?> getControlInput() {
-        SignalChannel controlChannels = new SignalChannel();
-        //获取控制信号
         for (String signalKey : attr.staticAttribute.controlSignalKeys) {
-            controlChannels = getSignalChannel(signalKey);//获取目标速度信号(马达，仅控制速度)
-            if (!controlChannels.isEmpty() && !(controlChannels.getFirstSignal() instanceof EmptySignal)) break;
+            SignalChannel wheelChannel = getSignalInputChannels().get(SignalPins.WHEEL_CONTROL.slotKey(signalKey));
+            if (wheelChannel != null && wheelChannel.getFirstSignal() instanceof WheelControlSignal wheelControlSignal) {
+                return wheelControlSignal;
+            }
+            SignalChannel moveChannel = getSignalInputChannels().get(SignalPins.MOVE.slotKey(signalKey));
+            if (moveChannel != null && moveChannel.getFirstSignal() instanceof MoveInputSignal moveInputSignal) {
+                return new WheelControlSignal(
+                        moveInputSignal.getMoveInput()[2] / 100f,
+                        moveInputSignal.getMoveInput()[4]
+                );
+            }
         }
-        if (controlChannels.getFirstSignal() instanceof WheelControlSignal wheelControlSignal) {//若输入为原始移动输入信号
-            return wheelControlSignal;
-        } else if (controlChannels.getFirstSignal() instanceof MoveInputSignal moveInputSignal)
-            return new WheelControlSignal(
-                    moveInputSignal.getMoveInput()[2] / 100f,
-                    moveInputSignal.getMoveInput()[4]
-            );
-        else return EmptySignal.INSTANCE;//若为其他任何类型的信号则不对速度进行控制
+        return EmptySignal.INSTANCE;
     }
 
     public Vector3f getRelativeAngle() {
@@ -342,6 +342,11 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
     @Override
     public List<String> getAcceptedChannels() {
         return attr.staticAttribute.getControlSignalKeys();
+    }
+
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return List.of(SignalPins.WHEEL_CONTROL, SignalPins.MOVE);
     }
 
     @Override

@@ -1516,7 +1516,7 @@ tasks.register('checkContent') {
                 'machine_max:coupler'             : ['coupled'] as Set,
                 'machine_max:seat'                : ['occupied'] as Set,
                 'machine_max:launcher'            : ['ready'] as Set,
-                'machine_max:warhead'             : ['armed', 'fuse'] as Set,
+                'machine_max:warhead'             : ['armed', 'latched', 'fuse'] as Set,
                 'machine_max:regen_ammo_rack'     : ['ammo', 'regen_progress'] as Set,
                 'machine_max:light'               : ['brightness'] as Set,
         ]

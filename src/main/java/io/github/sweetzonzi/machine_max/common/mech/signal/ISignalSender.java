@@ -2,76 +2,64 @@ package io.github.sweetzonzi.machine_max.common.mech.signal;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.InteractBox;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
+import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 
 public interface ISignalSender {
     /**
-     * 在此填入各个信号名对应的接收者名列表，用于自动组织信号传输关系。<p>
-     * Return a map of signal names to a list of receiver names here, to automatically organize signal transfer.
+     * 在此填入各个信号名对应的接收者名列表，用于自动组织信号传输关系。
      *
-     * @return 信号频道->接收者名称列表 Map of signal channels to a list of receiver names.
+     * @return 信号频道->接收者名称列表
      */
     Map<String, List<String>> getTargetNames();
 
-    Map<String, Map<String, ISignalReceiver>> getTargets();//信号频道名称->接收者名称->接收者 Signal channel name -> receiver name -> receiver
+    Map<String, Map<String, ISignalReceiver>> getTargets();
 
     /**
-     * 解析本发送者在某个输出频道上可达的全部终端，按终端实际到达的频道分组。<br>
-     * 展开规则见 {@link #resolveTargets(String, List)}。
-     *
-     * @param outputChannel 发送者的输出频道
-     * @return 到达频道 → 终端列表；该频道没有首跳或线条全部断开时返回空映射
+     * 返回本发送者当前指认的操作者实体（如座位乘客、机娘玩家宿主）；无操作者时返回 {@code null}。
+     */
+    @Nullable
+    default LivingEntity getSignalOperator() {
+        return null;
+    }
+
+    /**
+     * 解析本发送者在某个输出频道上可达的全部终端，按终端实际到达的频道分组。
      */
     default Map<String, List<ISignalReceiver>> resolveTargets(String outputChannel) {
         return resolveTargets(outputChannel, false);
     }
 
     /**
-     * 同上，并决定总线实例本身算不算结果。<br>
-     * {@code false} 返回叶子接收者（执行者 / 发现目标），总线只作为分发点被穿过；{@code true} 返回线网上的
-     * <b>投递点</b>：叶子 + 途经的总线实例本身，端口永远不出现。两者的差集恰好是总线实例。
-     * <p>
-     * 投递点这一档用于事件车道与交互区的激活判据：一条频道只到达总线（例如 {@code local} / {@code global}）
-     * 时，事件在总线上就会产生动作（部件交给状态机、装配体广播全零件），所以总线本身就是终点。值车道
-     * 的执行器发现仍用 {@code false}：总线没有可执行的东西。
-     *
-     * @param outputChannel 发送者的输出频道
-     * @param includeBuses  是否把途经的总线实例也记为终端
-     * @return 到达频道 → 投递点列表；该频道没有首跳或线条全部断开时返回空映射
+     * 同上，并决定总线实例本身算不算结果。
      */
     default Map<String, List<ISignalReceiver>> resolveTargets(String outputChannel, boolean includeBuses) {
         if (outputChannel == null || outputChannel.isEmpty()) return Map.of();
-        return resolveFirstHop(getTargets().get(outputChannel), outputChannel, includeBuses);
+        return resolveFirstHop(getTargets().get(outputChannel), outputChannel, includeBuses, null);
     }
 
     /**
-     * 同上，但只沿 {@code firstHopNames} 列出的那几条首跳推进。<br>
-     * 用于同一个频道被不同控制组指向不同接收者时，按组查看各自的终端；名字按给定顺序保留，
-     * 目标表里不存在的名字直接跳过（建表期已记录）。空列表表示这条频道在本组不到达任何终端。
-     * <p>
-     * <b>只读：</b>只遍历目标表与连接状态，不写信号槽、不建频道、不写 MoLang 存储、不触发
-     * {@link ISignalReceiver#onSignalUpdated}，因此可以在建立绑定前反复调用。
-     *
-     * @param outputChannel 发送者的输出频道
-     * @param firstHopNames 本次要考虑的首跳目标名，不可为 {@code null}
-     * @return 到达频道 → 终端列表
+     * 解析本发送者在某个输出频道上可达、且接受 {@code pin} 的全部终端，按终端实际到达的频道分组。
+     */
+    default Map<String, List<ISignalReceiver>> resolveTargets(String outputChannel, SignalPin<?> pin) {
+        if (outputChannel == null || outputChannel.isEmpty() || pin == null) return Map.of();
+        return resolveFirstHop(getTargets().get(outputChannel), outputChannel, false, pin);
+    }
+
+    /**
+     * 只沿 {@code firstHopNames} 列出的首跳推进到终端。
      */
     default Map<String, List<ISignalReceiver>> resolveTargets(String outputChannel, List<String> firstHopNames) {
         return resolveTargets(outputChannel, firstHopNames, false);
     }
 
     /**
-     * 白名单与投递点两档的组合：只沿 {@code firstHopNames} 列出的首跳推进，并在结果里计入途经的总线实例。
-     *
-     * @param outputChannel 发送者的输出频道
-     * @param firstHopNames 本次要考虑的首跳目标名，不可为 {@code null}
-     * @param includeBuses  是否把途经的总线实例也记为终端，语义见 {@link #resolveTargets(String, boolean)}
-     * @return 到达频道 → 投递点列表
+     * 白名单与投递点两档的组合：只沿 {@code firstHopNames} 列出的首跳推进，并决定是否计入途经的总线实例。
      */
     default Map<String, List<ISignalReceiver>> resolveTargets(String outputChannel, List<String> firstHopNames,
                                                               boolean includeBuses) {
@@ -84,31 +72,18 @@ public interface ISignalSender {
             ISignalReceiver receiver = union.get(name);
             if (receiver != null) firstHop.put(name, receiver);
         }
-        return resolveFirstHop(firstHop, outputChannel, includeBuses);
+        return resolveFirstHop(firstHop, outputChannel, includeBuses, null);
     }
 
-    /**
-     * 从一组已解析的首跳推进到终端：遇到 {@link SignalPort} 时沿对侧端口继续，并用对侧端口的转译表得到
-     * 到达频道；遇到 {@link ISignalBus} 时按订阅者声明的接受条件展开 {@code global}。端口与总线转发按各自的
-     * 接受规则（{@link ISignalReceiver#acceptAllRoutingInput()}、{@link ISignalReceiver#acceptAllBroadcastInput()}
-     * 与 {@link ISignalReceiver#getAcceptedChannels()}）筛选，显式直连直接以配置的接收者为终端。
-     * <p>
-     * 同一对象在同一到达频道只出现一次，经不同到达频道可达时各保留一项；环路按「对象身份、频道」终止。
-     * 返回的映射与列表不可变，频道顺序与频道内的终端顺序均为首次出现顺序。
-     *
-     * @param firstHop      首跳实例，{@code null} 或空表示这条线路不存在
-     * @param outputChannel 首跳的到达频道
-     * @param includeBuses  是否把途经的总线实例也记为终端；总线先记自己，再展开订阅者
-     * @return 不可变的「到达频道 → 终端列表」
-     */
     private static Map<String, List<ISignalReceiver>> resolveFirstHop(
-            @Nullable Map<String, ISignalReceiver> firstHop, String outputChannel, boolean includeBuses) {
+            @Nullable Map<String, ISignalReceiver> firstHop, String outputChannel, boolean includeBuses,
+            @Nullable SignalPin<?> pinFilter) {
         if (firstHop == null || firstHop.isEmpty()) return Map.of();
 
         Map<String, List<ISignalReceiver>> terminals = new LinkedHashMap<>();
         Map<ISignalReceiver, Set<String>> visited = new IdentityHashMap<>();
         for (ISignalReceiver receiver : firstHop.values()) {
-            resolveSignalLine(receiver, outputChannel, terminals, visited, includeBuses);
+            resolveSignalLine(receiver, outputChannel, terminals, visited, includeBuses, pinFilter);
         }
         if (terminals.isEmpty()) return Map.of();
 
@@ -117,10 +92,10 @@ public interface ISignalSender {
         return Collections.unmodifiableMap(frozen);
     }
 
-    /** 从 {@code receiver} 开始沿一条线路推进；{@code channel} 是它实际收到的频道。 */
     private static void resolveSignalLine(ISignalReceiver receiver, String channel,
                                           Map<String, List<ISignalReceiver>> terminals,
-                                          Map<ISignalReceiver, Set<String>> visited, boolean includeBuses) {
+                                          Map<ISignalReceiver, Set<String>> visited, boolean includeBuses,
+                                          @Nullable SignalPin<?> pinFilter) {
         if (!visited.computeIfAbsent(receiver, k -> new HashSet<>(2)).add(channel)) return;
 
         if (receiver instanceof SignalPort port) {
@@ -130,26 +105,31 @@ public interface ISignalSender {
             Map<String, ISignalReceiver> nextHop = other.getTargets().get(translated);
             if (nextHop == null) return;
             for (ISignalReceiver next : nextHop.values()) {
-                if (next.acceptAllRoutingInput() || next.getAcceptedChannels().contains(translated)) {
-                    resolveSignalLine(next, translated, terminals, visited, includeBuses);
+                boolean acceptsChannel = next.acceptAllRoutingInput() || next.getAcceptedChannels().contains(translated);
+                boolean acceptsPin = pinFilter == null || next.acceptsPin(pinFilter);
+                if (acceptsChannel && acceptsPin) {
+                    resolveSignalLine(next, translated, terminals, visited, includeBuses, pinFilter);
                 }
             }
             return;
         }
         if (receiver instanceof ISignalBus bus) {
-            // 总线自身也是投递点：事件在这里就会产生动作（部件交给状态机、装配体广播全零件）。
             if (includeBuses) terminals.computeIfAbsent(channel, k -> new ArrayList<>()).add(bus);
-            // 订阅集合本身没有业务顺序，按部件 UUID、SubPart 名、接收者寻址名固定候选顺序。
             List<ISignalReceiver> subscribers = new ArrayList<>(bus.getAllSubscribers());
             subscribers.sort(ISignalSender::compareBusSubscribers);
             for (ISignalReceiver subscriber : subscribers) {
-                if (subscriber.acceptAllBroadcastInput() || subscriber.getAcceptedChannels().contains(channel)) {
-                    resolveSignalLine(subscriber, channel, terminals, visited, includeBuses);
+                boolean acceptsChannel = subscriber.acceptAllBroadcastInput()
+                        || subscriber.getAcceptedChannels().contains(channel);
+                boolean acceptsPin = pinFilter == null || subscriber.acceptsPin(pinFilter);
+                if (acceptsChannel && acceptsPin) {
+                    resolveSignalLine(subscriber, channel, terminals, visited, includeBuses, pinFilter);
                 }
             }
             return;
         }
-        terminals.computeIfAbsent(channel, k -> new ArrayList<>()).add(receiver);
+        if (pinFilter == null || receiver.acceptsPin(pinFilter)) {
+            terminals.computeIfAbsent(channel, k -> new ArrayList<>()).add(receiver);
+        }
     }
 
     /** 稳定身份比较：部件 UUID → SubPart 名 → 寻址名，与哈希顺序无关。用于总线订阅者。 */
@@ -189,142 +169,175 @@ public interface ISignalSender {
     }
 
     /**
-     * 将发送的信号输出类型全部重置为空信号
+     * 释放本发送者在 {@code signalChannel} 首跳目标上已写入的全部 {@link SignalLane#VALUE} 引脚槽位。
+     * 仅对实际存在非空值的槽位写入 {@link EmptySignal#INSTANCE} 并触发回调（端口与总线会继续向下传播）。
+     * <p><b>调用线程：</b>主线程。</p>
      */
-    default void resetSignalOutputs() {
-        if (this instanceof SignalPort) return;//信号端口只应转发信号，不应对其输出信号进行操作
-        for (Map.Entry<String, Map<String, ISignalReceiver>> entry : getTargets().entrySet()) {
-            entry.getValue().forEach((receiverName, signalReceiver) -> {
-                var emptySignal = EmptySignal.INSTANCE;
-                signalReceiver.getSignalInputChannels().computeIfAbsent(entry.getKey(), k -> new SignalChannel()).put(this, emptySignal);
-                signalReceiver.onSignalUpdated(entry.getKey(), this);
-            });
+    default void clearChannelOutputs(String signalChannel) {
+        if (this instanceof SignalPort || signalChannel == null || signalChannel.isEmpty()) return;
+        Map<String, ISignalReceiver> firstHop = getTargets().get(signalChannel);
+        if (firstHop == null || firstHop.isEmpty()) return;
+        for (ISignalReceiver target : firstHop.values()) {
+            if (target == null) continue;
+            List<SignalPin<?>> pinsToClear = null;
+            for (Map.Entry<SignalSlotKey, SignalChannel> slot : target.getSignalInputChannels().entrySet()) {
+                if (!signalChannel.equals(slot.getKey().channel())) continue;
+                SignalChannel sc = slot.getValue();
+                Object existing = sc.get(this);
+                if (existing == null || existing == EmptySignal.INSTANCE) continue;
+                SignalPin<?> pin = sc.getPin();
+                if (pin == null) pin = SignalPins.byId(slot.getKey().pinId());
+                if (pin != null && pin.lane() == SignalLane.VALUE) {
+                    if (pinsToClear == null) pinsToClear = new ArrayList<>(2);
+                    pinsToClear.add(pin);
+                }
+            }
+            if (pinsToClear != null) {
+                for (SignalPin<?> pin : pinsToClear) {
+                    deliverSignal(signalChannel, pin, target, EmptySignal.INSTANCE, 0);
+                }
+            }
         }
     }
 
     /**
-     * 将信号发送到所有接收此信号的目标，所有目标收到同名同数值的信号
-     *
-     * @param signalChannel 信号频道名称
-     * @param signalValue   信号值
+     * 将本发送者在首跳表全部频道上已写入的 {@link SignalLane#VALUE} 引脚槽位全部置为空信号。
+     * <p><b>调用线程：</b>主线程。</p>
      */
-    default void sendSignalToAllTargets(String signalChannel, Object signalValue) {
+    default void resetSignalOutputs() {
+        if (this instanceof SignalPort) return;
+        for (String signalChannel : getTargets().keySet()) {
+            clearChannelOutputs(signalChannel);
+        }
+    }
+
+    /** 将值车道信号发送到该频道的全部首跳目标。 */
+    default void sendSignalToAllTargets(String signalChannel, SignalPin<?> pin, Object signalValue) {
+        sendSignalToAllTargets(signalChannel, pin, signalValue, Signal.priorityOf(signalValue));
+    }
+
+    /** 将值车道信号携带越级量发送到该频道的全部首跳目标。 */
+    default void sendSignalToAllTargets(String signalChannel, SignalPin<?> pin, Object signalValue, int priority) {
         Map<String, ISignalReceiver> targets = getTargets().get(signalChannel);
         if (targets == null) return;
         for (ISignalReceiver target : targets.values()) {
-            sendSignalToTarget(signalChannel, target, signalValue);
+            deliverSignal(signalChannel, pin, target, signalValue, priority);
         }
     }
 
-    /**
-     * 将信号发送到已解析的接收者实例，用于发送者自己保存了执行器引用的场景。<br>
-     * 不查首跳表、不按名字重新寻址，直接写该实例的输入槽并同步处理。
-     * <p>
-     * <b>结构变化契约：</b>旧引用在同一轮结构变化后失效。发送者必须先在主线程重新
-     * {@link #resolveTargets(String) 解析}并保存接收者引用，再继续发送；物理线程只允许使用
-     * 当前已发布的绑定快照向执行器发送命令。
-     *
-     * @param signalChannel 接收者的输入频道（到达频道）
-     * @param target        已解析的接收者实例
-     * @param signalValue   信号值
-     * @return 接收者的处理结果
-     */
-    default SignalResult sendSignalToTarget(String signalChannel, ISignalReceiver target, Object signalValue) {
-        return deliverSignal(signalChannel, target, signalValue);
+    /** 将值车道信号直接发送到已解析的接收者实例（不查首跳表）。 */
+    default SignalResult sendSignalToTarget(String signalChannel, SignalPin<?> pin,
+                                            ISignalReceiver target, Object signalValue) {
+        return deliverSignal(signalChannel, pin, target, signalValue, Signal.priorityOf(signalValue));
     }
 
-    /**
-     * 将信号发送到指定接收者，可用于发送同名不同值信号给不同目标
-     *
-     * @param signalChannel 信号频道
-     * @param targetName    接收者名称
-     * @param signalValue   信号值
-     * @return 接收者的处理结果
-     */
-    default SignalResult sendSignalToTarget(String signalChannel, String targetName, Object signalValue) {
+    /** 将值车道信号携带越级量直接发送到已解析的接收者实例。 */
+    default SignalResult sendSignalToTarget(String signalChannel, SignalPin<?> pin,
+                                            ISignalReceiver target, Object signalValue, int priority) {
+        return deliverSignal(signalChannel, pin, target, signalValue, priority);
+    }
+
+    /** 将值车道信号发送到首跳表中的指定目标名。 */
+    default SignalResult sendSignalToTarget(String signalChannel, SignalPin<?> pin,
+                                            String targetName, Object signalValue) {
+        return sendSignalToTarget(signalChannel, pin, targetName, signalValue, Signal.priorityOf(signalValue));
+    }
+
+    /** 将值车道信号携带越级量发送到首跳表中的指定目标名。 */
+    default SignalResult sendSignalToTarget(String signalChannel, SignalPin<?> pin,
+                                            String targetName, Object signalValue, int priority) {
         Map<String, ISignalReceiver> targets = getTargets().get(signalChannel);
         if (targets == null) return SignalResult.PASS;
         ISignalReceiver signalReceiver = targets.get(targetName);
         if (signalReceiver == null) return SignalResult.PASS;
-        return deliverSignal(signalChannel, signalReceiver, signalValue);
+        return deliverSignal(signalChannel, pin, signalReceiver, signalValue, priority);
     }
 
-    /**
-     * 在频道 {@code signalChannel} 上投递一次事件：沿该频道的全部首跳推进，凡是接收者都收，
-     * 传输节点额外转发。投递不写任何输入槽、不写存储表、不参与 MoLang。
-     * <p>
-     * 与 {@link #sendSignalToAllTargets(String, Object)} 的区别是语义而不是目标：值车道的槽里只留
-     * "这个来源现在是多少"，相同值重复发送不产生投递；事件车道的每一次调用都是一次新事件，
-     * 同样的负载连发两次就到达两次。只读的终端发现仍然是 {@link #resolveTargets(String)}。
-     * <p>
-     * 一次顶层调用打开一个投递会话（见 {@code EventDispatch}），重访的 {@code (接收者, 到达频道)}
-     * 组合被抑制，因此环路与菱形接线都不会重复投递。负载原样交给接收者，纯触发传 {@code null}。
-     * <p>
-     * <b>线程：</b>首跳表由主线程整体替换，因此按名投递只在主线程调用；物理步只允许用
-     * {@link #emitSignal(String, ISignalReceiver, Object)} 按实例发给不触碰动画状态机的接收者。
-     *
-     * @param signalChannel 发送者的输出频道
-     * @param payload       事件负载，可为 {@code null}
-     */
-    default void emitSignal(String signalChannel, Object payload) {
+    /** 在频道与事件引脚上向全部首跳目标投递一次事件（越级量 0）。 */
+    default void emitSignal(String signalChannel, SignalPin<?> pin, @Nullable Object payload) {
+        emitSignal(signalChannel, pin, payload, 0);
+    }
+
+    /** 在频道与事件引脚上向全部首跳目标投递一次事件，携带越级量。 */
+    default void emitSignal(String signalChannel, SignalPin<?> pin, @Nullable Object payload, int priority) {
         if (signalChannel == null || signalChannel.isEmpty()) return;
+        if (!validateEventEmit(signalChannel, pin, payload)) return;
         Map<String, ISignalReceiver> firstHop = getTargets().get(signalChannel);
         if (firstHop == null || firstHop.isEmpty()) return;
+        int effectivePriority = Math.max(0, priority);
         EventDispatch session = EventDispatch.current();
         session.begin();
         try {
             for (ISignalReceiver target : firstHop.values()) {
-                EventDispatch.dispatch(target, signalChannel, this, payload);
+                EventDispatch.dispatch(target, signalChannel, pin, this, payload, effectivePriority);
             }
         } finally {
             session.end();
         }
     }
 
-    /**
-     * 同上，但只沿首跳表里的 {@code targetName} 这一条推进。表里没有该名字时静默返回。
-     *
-     * @param signalChannel 发送者的输出频道
-     * @param targetName    该频道某个首跳的目标名
-     * @param payload       事件负载，可为 {@code null}
-     */
-    default void emitSignal(String signalChannel, String targetName, Object payload) {
+    /** 沿首跳表中的 {@code targetName} 投递一次事件（越级量 0）。 */
+    default void emitSignal(String signalChannel, SignalPin<?> pin, String targetName, @Nullable Object payload) {
+        emitSignal(signalChannel, pin, targetName, payload, 0);
+    }
+
+    /** 沿首跳表中的 {@code targetName} 投递一次事件，携带越级量。 */
+    default void emitSignal(String signalChannel, SignalPin<?> pin, String targetName,
+                            @Nullable Object payload, int priority) {
         if (signalChannel == null || signalChannel.isEmpty() || targetName == null) return;
+        if (!validateEventEmit(signalChannel, pin, payload)) return;
         Map<String, ISignalReceiver> firstHop = getTargets().get(signalChannel);
         if (firstHop == null) return;
         ISignalReceiver target = firstHop.get(targetName);
         if (target == null) return;
-        emitSignal(signalChannel, target, payload);
+        emitSignal(signalChannel, pin, target, payload, priority);
     }
 
-    /**
-     * 向已解析的接收者实例投递一次事件，不查首跳表、不按名字重新寻址。
-     * <p>
-     * 接收者是总线时先收下再分发订阅者，是端口时按对侧表继续转发，是叶子时直接回调。物理步
-     * 向执行器投递反馈事件走这一档：实例引用在结构变化后失效，发送者须先在主线程重新解析并保存。
-     *
-     * @param signalChannel 接收者的到达频道
-     * @param target        已解析的接收者实例
-     * @param payload       事件负载，可为 {@code null}
-     */
-    default void emitSignal(String signalChannel, ISignalReceiver target, Object payload) {
+    /** 向已解析的接收者实例投递一次事件（越级量 0）。 */
+    default void emitSignal(String signalChannel, SignalPin<?> pin, ISignalReceiver target, @Nullable Object payload) {
+        emitSignal(signalChannel, pin, target, payload, 0);
+    }
+
+    /** 向已解析的接收者实例投递一次事件，携带越级量。 */
+    default void emitSignal(String signalChannel, SignalPin<?> pin, ISignalReceiver target,
+                            @Nullable Object payload, int priority) {
         if (signalChannel == null || signalChannel.isEmpty() || target == null) return;
+        if (!validateEventEmit(signalChannel, pin, payload)) return;
+        int effectivePriority = Math.max(0, priority);
         EventDispatch session = EventDispatch.current();
         session.begin();
         try {
-            EventDispatch.dispatch(target, signalChannel, this, payload);
+            EventDispatch.dispatch(target, signalChannel, pin, this, payload, effectivePriority);
         } finally {
             session.end();
         }
     }
 
-    /** 写接收者输入槽并同步触发接收者处理。 */
-    private SignalResult deliverSignal(String signalChannel, ISignalReceiver signalReceiver, Object signalValue) {
-        signalReceiver.getSignalInputChannels().computeIfAbsent(signalChannel, k -> new SignalChannel()).put(this, signalValue);
-        // 存储写入由接收者自述（RegularPart / SubsystemController 覆写 getSignalStorage）
-        Map<String, Object> storage = signalReceiver.getSignalStorage();
-        if (storage != null) storage.put(signalChannel, signalValue);
-        return signalReceiver.onSignalUpdated(signalChannel, this);
+    private boolean validateEventEmit(String signalChannel, @Nullable SignalPin<?> pin, @Nullable Object payload) {
+        if (pin != null && pin.lane() == SignalLane.EVENT && pin.acceptsValue(payload)) return true;
+        MachineMax.LOGGER.error("事件车道投递被拒：发送者 {}，频道 {}，引脚 {}，负载 {}",
+                this instanceof ISignalReceiver r ? r.getSignalAddress() : getClass().getSimpleName(),
+                signalChannel, pin, payload);
+        return false;
+    }
+
+    /** 校验引脚与值类型后写接收者输入槽，并同步触发接收者回调。 */
+    private SignalResult deliverSignal(String signalChannel, @Nullable SignalPin<?> pin,
+                                       @Nullable ISignalReceiver signalReceiver,
+                                       @Nullable Object signalValue, int priority) {
+        if (signalChannel == null || signalChannel.isEmpty() || signalReceiver == null) return SignalResult.PASS;
+        if (pin == null || pin.lane() != SignalLane.VALUE || !pin.acceptsValue(signalValue)) {
+            MachineMax.LOGGER.error("值车道信号发送被拒：发送者 {}，频道 {}，引脚 {}，值 {}",
+                    this instanceof ISignalReceiver r ? r.getSignalAddress() : getClass().getSimpleName(),
+                    signalChannel, pin, signalValue);
+            return SignalResult.PASS;
+        }
+        int effectivePriority = signalValue == EmptySignal.INSTANCE ? 0 : Math.max(0, priority);
+        Object normalized = signalValue instanceof Signal<?> sig && sig.priority != effectivePriority
+                ? sig.withPriority(effectivePriority) : signalValue;
+        SignalChannel channel = signalReceiver.getSignalChannel(signalChannel, pin);
+        channel.put(this, normalized, effectivePriority);
+        return signalReceiver.onSignalUpdated(signalChannel, pin, this);
     }
 
     /**
@@ -332,21 +345,12 @@ public interface ISignalSender {
      * 没有所属 SubPart 的发送者（如 {@link SubsystemController}）返回 null。
      */
     @Nullable
-    default SubPart getSubPart(){
+    default SubPart getSubPart() {
         return null;
     }
 
     /**
-     * 设置信号传输目标。
-     * <p>
-     * 名字的作用域是发送者所在的<b>部件（Part）</b>：子系统 / 交互区 / 连接点三类名字都在整部件内解析，
-     * 跨子零件的具名引用因此可达。名字在 Part 内唯一（解码期校验保证），三类名字共用一套命名空间。
-     * <p>
-     * 聚合一趟 {@code subParts} 现场得到三张表，不保留常驻索引：解析只在建首跳表时发生（attach、换组、
-     * 结构变化），不需要缓存，也没有需要在子零件销毁/重建时清理的清理点。
-     * <p>
-     * 先在局部表完成解析，再整体替换现有首跳表，配置里删掉的频道不会留在表中。目标表由主线程构建，
-     * 物理线程不读取首跳表（反馈与状态投递在主线程 {@code onTick} 完成）。
+     * 设置信号传输目标（整 Part 作用域按名解析，主线程整体替换首跳表）。
      */
     default void setTargetFromNames() {
         SubPart owner = getSubPart();
@@ -363,11 +367,10 @@ public interface ISignalSender {
         }
         Map<String, Map<String, ISignalReceiver>> rebuilt = new LinkedHashMap<>();
         for (Map.Entry<String, List<String>> entry : getTargetNames().entrySet()) {
-            // 保序：接收者列表的顺序就是 getTargetNames() 里声明的顺序。交互区按此顺序逐个尝试目标，
-            // 座位一类的多目标交互区（同一扇门通往多个座位）依赖它决定先坐哪一个。
             Map<String, ISignalReceiver> signalReceivers = new LinkedHashMap<>(2);
             if (entry.getKey().isEmpty()) continue;
-            getReceiversFromNames(entry.getValue(), owner, subSystems, interactBoxes, ports).forEach(receiver -> signalReceivers.put(receiver.getSignalAddress(), receiver));
+            getReceiversFromNames(entry.getValue(), owner, subSystems, interactBoxes, ports)
+                    .forEach(receiver -> signalReceivers.put(receiver.getSignalAddress(), receiver));
             rebuilt.put(entry.getKey(), signalReceivers);
         }
         getTargets().clear();
@@ -393,8 +396,6 @@ public interface ISignalSender {
                     targets.add(subSystem);
                 }
             } else if (interactBoxes.containsKey(targetName)) {
-                // 交互区只发不收：它是玩家点击的入口，点击由 InteractBox#interact 直接调子系统的 onInteract，
-                // 不经过信号槽。把它写成信号目标的内容需要改成指向真正的接收者。
                 MachineMax.LOGGER.error("目标 {} 是交互区，交互区只发不收（发送者 {}，所在 SubPart {}）",
                         targetName,
                         this instanceof AbstractSubsystem subsystem ? subsystem.getName() : getClass().getSimpleName(),

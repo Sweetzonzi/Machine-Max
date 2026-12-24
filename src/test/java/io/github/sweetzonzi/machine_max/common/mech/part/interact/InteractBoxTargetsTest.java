@@ -4,7 +4,11 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.InteractBoxAttr;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -36,8 +40,9 @@ class InteractBoxTargetsTest {
     private static final class RecordingBus implements ISignalBus {
         private final String address;
         private final Set<ISignalReceiver> subscribers = new LinkedHashSet<>();
-        private final ConcurrentMap<String, SignalChannel> channels = new ConcurrentHashMap<>();
+        private final ConcurrentMap<SignalSlotKey, SignalChannel> channels = new ConcurrentHashMap<>();
         final List<String> events = new ArrayList<>();
+        final List<SignalPin<?>> pins = new ArrayList<>();
         final List<Object> payloads = new ArrayList<>();
 
         RecordingBus(String address) {
@@ -60,7 +65,7 @@ class InteractBoxTargetsTest {
         }
 
         @Override
-        public ConcurrentMap<String, SignalChannel> getSignalInputChannels() {
+        public ConcurrentMap<SignalSlotKey, SignalChannel> getSignalInputChannels() {
             return channels;
         }
 
@@ -70,8 +75,10 @@ class InteractBoxTargetsTest {
         }
 
         @Override
-        public void onSignalEvent(String channelName, ISignalSender sender, Object payload) {
+        public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
+                                  @Nullable Object payload, int priority) {
             events.add(channelName);
+            pins.add(pin);
             payloads.add(payload);
         }
     }
@@ -79,7 +86,7 @@ class InteractBoxTargetsTest {
     /** 叶子接收者：不是子系统，也没有总线。只用来验证它不会被当成两档中的任何一档。 */
     private static final class Leaf implements ISignalReceiver {
         private final String address;
-        private final ConcurrentMap<String, SignalChannel> channels = new ConcurrentHashMap<>();
+        private final ConcurrentMap<SignalSlotKey, SignalChannel> channels = new ConcurrentHashMap<>();
         final List<String> events = new ArrayList<>();
 
         Leaf(String address) {
@@ -92,7 +99,7 @@ class InteractBoxTargetsTest {
         }
 
         @Override
-        public ConcurrentMap<String, SignalChannel> getSignalInputChannels() {
+        public ConcurrentMap<SignalSlotKey, SignalChannel> getSignalInputChannels() {
             return channels;
         }
 
@@ -102,12 +109,18 @@ class InteractBoxTargetsTest {
         }
 
         @Override
+        public java.util.List<SignalPin<?>> getSignalPins() {
+            return java.util.List.of(SignalPins.ANIM_EVENT);
+        }
+
+        @Override
         public boolean acceptAllBroadcastInput() {
             return true;
         }
 
         @Override
-        public void onSignalEvent(String channelName, ISignalSender sender, Object payload) {
+        public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
+                                  @Nullable Object payload, int priority) {
             events.add(channelName);
         }
     }
@@ -138,6 +151,7 @@ class InteractBoxTargetsTest {
         assertTrue(box.canInteract(), "只有事件线的交互区也应可用");
         box.interact(null);
         assertEquals(List.of("door_open"), bus.events, "点击把事件投递到总线");
+        assertEquals(List.of(SignalPins.ANIM_EVENT), bus.pins, "交互区事件线固定走 ANIM_EVENT 引脚");
         assertEquals(1, bus.payloads.size());
         assertEquals(null, bus.payloads.get(0), "纯触发的事件负载是 null");
         assertTrue(bus.getSignalInputChannels().isEmpty(), "事件不写总线输入槽");

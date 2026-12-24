@@ -6,6 +6,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -198,7 +199,7 @@ public class InteractBox implements ISignalSender {
      */
     public void interact(LivingEntity entity) {
         for (String channel : eventChannels) {
-            emitSignal(channel, null);
+            emitSignal(channel, SignalPins.ANIM_EVENT, null);
         }
         for (AbstractSubsystem target : interactTargets) {
             if (target.onInteract(entity) == SignalResult.CONSUME) return;

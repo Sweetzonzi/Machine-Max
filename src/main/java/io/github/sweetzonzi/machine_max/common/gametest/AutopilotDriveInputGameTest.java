@@ -6,6 +6,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
@@ -72,7 +73,7 @@ public final class AutopilotDriveInputGameTest {
                             + "，倒挡索引 " + gearbox.minNegativeGear);
             helper.assertTrue(controller.actualThrottle < -0.9f,
                     "负油门不应被裁掉；实际 " + controller.actualThrottle);
-            Object engineThrottle = engine.getSignalChannel("car_control").get(controller);
+            Object engineThrottle = engine.getSignalChannel("car_control", SignalPins.THROTTLE).get(controller);
             helper.assertTrue(engineThrottle instanceof Float value && Math.abs(value - 1f) < 0.01f,
                     "发动机应收到油门幅值而不是负值；实际 " + engineThrottle);
         }, done);
@@ -117,7 +118,7 @@ public final class AutopilotDriveInputGameTest {
             helper.assertTrue(gearbox.gearRatios[gearbox.getCurrentGear()] > 0,
                     "被裁掉的负油门不得把挡位带到倒挡；实际比率 "
                             + gearbox.gearRatios[gearbox.getCurrentGear()]);
-            Object engineThrottle = engine.getSignalChannel("car_control").get(controller);
+            Object engineThrottle = engine.getSignalChannel("car_control", SignalPins.THROTTLE).get(controller);
             helper.assertTrue(engineThrottle instanceof Float value && Math.abs(value) < 0.01f,
                     "发动机不应收到加速量；实际 " + engineThrottle);
         }, done);
@@ -154,7 +155,7 @@ public final class AutopilotDriveInputGameTest {
             controller.moveInputConflict = new byte[6];
             for (int i = 0; i < 10; i++) controller.onPrePhysicsTick();
             helper.assertTrue(controller.actualThrottle < -0.9f, "负油门不应被裁掉；实际 " + controller.actualThrottle);
-            Object motorThrottle = motor.getSignalChannel("car_control").get(controller);
+            Object motorThrottle = motor.getSignalChannel("car_control", SignalPins.THROTTLE).get(controller);
             helper.assertTrue(motorThrottle instanceof Float value && Math.abs(value + 1f) < 0.01f,
                     "电动机应收到带符号的油门，即 -1 而不是幅值；实际 " + motorThrottle);
         }, done);

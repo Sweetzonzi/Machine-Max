@@ -5,6 +5,8 @@ import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.control.aim.*;
 import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CameraSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CameraSubsystemStaticAttr;
@@ -260,13 +262,21 @@ public class CameraSubsystem extends AbstractViewpointSubsystem {
     private void readTrackingTarget() {
         CameraSubsystemStaticAttr sa = attr.staticAttribute;
         for (String channelName : sa.getTrackingTargetInputs()) {
-            SignalChannel channel = getSignalChannel(channelName);
-            Object val = channel.getFirstSignal();
-            if (val instanceof Vec3 vec) {
-                this.trackingTarget = vec;
-                this.isTracking = true;
-                return;
-            } else if (val instanceof AimInputSignal vis) {
+            SignalChannel trackingChannel = getSignalInputChannels().get(SignalPins.TRACKING_TARGET.slotKey(channelName));
+            if (trackingChannel != null) {
+                Object val = trackingChannel.getFirstSignal();
+                if (val instanceof Vec3 vec) {
+                    this.trackingTarget = vec;
+                    this.isTracking = true;
+                    return;
+                } else if (val instanceof AimInputSignal vis) {
+                    this.trackingTarget = vis.aimPoint;
+                    this.isTracking = true;
+                    return;
+                }
+            }
+            SignalChannel aimChannel = getSignalInputChannels().get(SignalPins.AIM_FIRE.slotKey(channelName));
+            if (aimChannel != null && aimChannel.getFirstSignal() instanceof AimInputSignal vis) {
                 this.trackingTarget = vis.aimPoint;
                 this.isTracking = true;
                 return;
@@ -282,6 +292,11 @@ public class CameraSubsystem extends AbstractViewpointSubsystem {
         channels.addAll(attr.staticAttribute.getTrackingTargetInputs());
         channels.addAll(attr.staticAttribute.getDiscoveryInputs());
         return channels;
+    }
+
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return List.of(SignalPins.TRACKING_TARGET, SignalPins.AIM_FIRE);
     }
 
 }

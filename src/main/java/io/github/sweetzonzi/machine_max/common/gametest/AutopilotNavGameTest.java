@@ -14,6 +14,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicAiSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.CarControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
@@ -93,7 +94,7 @@ public final class AutopilotNavGameTest {
 
             // 实瞄阶段：锁定目标并开火
             ai.onTick();
-            Object live = weapon.getSignalChannel(CONTROL_CHANNEL).get(ai);
+            Object live = weapon.getSignalChannel(CONTROL_CHANNEL, SignalPins.AIM_FIRE).get(ai);
             helper.assertTrue(live instanceof AimInputSignal aim && aim.firing && aim.target != null,
                     "目标可见时应正常锁定并开火");
             Vec3 frozenPoint = ((AimInputSignal) live).aimPoint;
@@ -108,7 +109,7 @@ public final class AutopilotNavGameTest {
 
             ai.onTick();
             helper.assertTrue(ai.isSuppressingMemory(), "仅视线被挡后应转入短时记忆压制态");
-            Object suppress = weapon.getSignalChannel(CONTROL_CHANNEL).get(ai);
+            Object suppress = weapon.getSignalChannel(CONTROL_CHANNEL, SignalPins.AIM_FIRE).get(ai);
             helper.assertTrue(suppress instanceof AimInputSignal aim
                             && aim.firing
                             && aim.target == null
@@ -120,7 +121,7 @@ public final class AutopilotNavGameTest {
                 ai.onTick();
             }
             helper.assertFalse(ai.isSuppressingMemory(), "记忆时长耗尽后应退出压制态");
-            helper.assertTrue(weapon.getSignalChannel(CONTROL_CHANNEL).get(ai) == EmptySignal.INSTANCE,
+            helper.assertTrue(weapon.getSignalChannel(CONTROL_CHANNEL, SignalPins.AIM_FIRE).get(ai) == EmptySignal.INSTANCE,
                     "记忆耗尽且无替代目标时应撤掉瞄准输入");
             helper.succeed();
         } finally {
@@ -252,7 +253,7 @@ public final class AutopilotNavGameTest {
         helper.startSequence()
                 .thenWaitUntil(() -> {
                     ai.onTick();
-                    Object signal = controller.getSignalChannel(CarControllerSubsystem.AUTOPILOT_MOVE).get(ai);
+                    Object signal = controller.getSignalChannel(CarControllerSubsystem.AUTOPILOT_MOVE, SignalPins.MOVE).get(ai);
                     boolean hasRoute = ai.autopilotRoute() != null && ai.autopilotRoute().length() > 14.0;
                     boolean hasMove = signal instanceof MoveInputSignal move && move.getMoveInput()[2] != 0;
                     helper.assertTrue(hasRoute && hasMove,

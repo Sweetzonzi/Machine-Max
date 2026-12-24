@@ -19,7 +19,10 @@ import io.github.sweetzonzi.machine_max.common.mech.energy.IEnergyProducer;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.event.subpart.SubPartDamageEvent;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
@@ -67,7 +70,7 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
 
     public final Map<String, Map<String, ISignalReceiver>> targets = new HashMap<>();//信号频道名->接收者名称->接收者
     public final Map<String, Set<ISignalReceiver>> callbackTargets = new HashMap<>();//信号频道名->回调接收者
-    public final ConcurrentMap<String, SignalChannel> signalInputChannels = new ConcurrentHashMap<>();
+    public final ConcurrentMap<SignalSlotKey, SignalChannel> signalInputChannels = new ConcurrentHashMap<>();
     public final ConcurrentMap<String, Float> resourceInputs = new ConcurrentHashMap<>();
     public final ConcurrentMap<String, Float> resourceOutputs = new ConcurrentHashMap<>();
     /**
@@ -183,10 +186,11 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
         publishedFeedback.put(channel, value);
     }
 
-    /** 主线程：把物理线程发布的最新反馈按配置线路投递。 */    protected void flushPublishedFeedback() {
+    /** 主线程：把物理线程发布的最新反馈按配置线路投递到总线存储引脚。 */
+    protected void flushPublishedFeedback() {
         if (publishedFeedback.isEmpty()) return;
         for (Map.Entry<String, Object> entry : publishedFeedback.entrySet()) {
-            sendSignalToAllTargets(entry.getKey(), entry.getValue());
+            sendSignalToAllTargets(entry.getKey(), SignalPins.STORAGE, entry.getValue());
         }
     }
 
@@ -633,8 +637,8 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     }
 
     @Override
-    public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
-        return ISignalReceiver.super.onSignalUpdated(channelName, sender);
+    public SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
+        return ISignalReceiver.super.onSignalUpdated(channelName, pin, sender);
     }
 
     /**

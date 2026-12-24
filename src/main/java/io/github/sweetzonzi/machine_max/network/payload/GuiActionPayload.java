@@ -3,11 +3,7 @@ package io.github.sweetzonzi.machine_max.network.payload;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
-import io.github.sweetzonzi.machine_max.common.mech.control.AbstractGuiAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.GuiActionType;
-import io.github.sweetzonzi.machine_max.common.mech.control.GuiPulseAction;
-import io.github.sweetzonzi.machine_max.common.mech.control.GuiSliderAction;
-import io.github.sweetzonzi.machine_max.common.mech.control.GuiToggleAction;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
@@ -18,8 +14,6 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.jetbrains.annotations.NotNull;
-
-import java.util.List;
 
 /**
  * GUI 控件操作包（客户端→服务端）。<br>
@@ -82,38 +76,9 @@ public record GuiActionPayload(
                 return;
             }
 
-            List<AbstractGuiAction> guiActions = controllable.getControlGroupSet().getGuiActions();
-            if (payload.actionIndex() < 0 || payload.actionIndex() >= guiActions.size()) {
-                MachineMax.LOGGER.warn("收到GuiActionPayload但 actionIndex {} 越界 (大小={})",
-                        payload.actionIndex(), guiActions.size());
-                return;
+            if (controllable.executeGuiAction(payload.actionIndex(), payload.actionType(), payload.value())) {
+                controllable.saveData(new CompoundTag());
             }
-
-            AbstractGuiAction action = guiActions.get(payload.actionIndex());
-            switch (payload.actionType()) {
-                case PULSE -> {
-                    GuiPulseAction pulse = (GuiPulseAction) action;
-                    for (String targetName : pulse.targets) {
-                        controllable.sendSignalToTarget(pulse.channel, targetName, 1.0f);
-                    }
-                }
-                case TOGGLE -> {
-                    GuiToggleAction toggle = (GuiToggleAction) action;
-                    toggle.flip();
-                    float signalValue = toggle.isActive() ? 1.0f : 0.0f;
-                    for (String targetName : toggle.targets) {
-                        controllable.sendSignalToTarget(toggle.channel, targetName, signalValue);
-                    }
-                }
-                case SLIDER -> {
-                    GuiSliderAction slider = (GuiSliderAction) action;
-                    slider.setValue(payload.value());
-                    for (String targetName : slider.targets) {
-                        controllable.sendSignalToTarget(slider.channel, targetName, slider.getValue());
-                    }
-                }
-            }
-            controllable.saveData(new CompoundTag());
         });
     }
 }

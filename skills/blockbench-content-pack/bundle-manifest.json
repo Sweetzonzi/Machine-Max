@@ -441,8 +441,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/warhead_static_attr.schema.json",
-        "bytes": 10670,
-        "sha256": "7425f4c032a94e33c1712d40fbaa324a8d3c6645a51b1d712935f7702ddf0b9e"
+        "bytes": 10790,
+        "sha256": "c55c3c90fc742b982397fe74bb8c5f4575f029af414dd009a4d2aa5a6733b92b"
       },
       {
         "path": "references/schemas/subsystem/static/weapon_controller_static_attr.schema.json",

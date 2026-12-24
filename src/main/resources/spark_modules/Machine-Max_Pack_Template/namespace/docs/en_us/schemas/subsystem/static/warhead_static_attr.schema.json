@@ -99,7 +99,12 @@
         "type": "string"
       },
       "default": [],
-      "description": "Manual detonation channel list. Empty means no signal can detonate this warhead, and channel names must be spelled out - detonation is a one-way consumption, so one stray driving-control channel would blow the vehicle up on the throttle, and this block deliberately offers no wide-accept fallback (the opposite of the launcher, where an empty list accepts every channel). The value lane detonates on the first non-empty value and clears that sender's slot, making it a one-shot command; the event lane tries to detonate on every arrival. Both lanes require the sender to actually reach this subsystem through connector tables or a bus. An interact zone wired straight to this subsystem's name also detonates it, and does not consult this list."
+      "description": "Control input channel list. Empty means no signal can control this warhead; channel names must be listed explicitly. Accepts the armed pin (Boolean value pin controlling the safety) and the detonate pin (event pin latching detonation while armed). Both require the sender to reach this subsystem through connector tables or a bus. An interact zone wired directly to this subsystem's name also detonates it while armed, without consulting this list."
+    },
+    "default_armed": {
+      "type": "boolean",
+      "default": true,
+      "description": "Initial safety state when created. true means armed by default (impact, detonate events and interaction can latch immediately); false means safe by default and requires the armed pin to arm before triggering."
     },
     "sounds": {
       "type": "object",

@@ -13,6 +13,7 @@ import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
@@ -201,7 +202,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         if (canHoldTargetLock() && synchedData.get(DATA_TARGET_LOCK_ID).isPresent()) republishControlSignals(false);
         // 乘员计数是状态型输出：结构变化清空信号槽后由本 tick 补回，不依赖上下车边沿。
         for (String channel : attr.passengerNumSignalTargets.keySet()) {
-            sendSignalToAllTargets(channel, isOccupied() ? 1f : 0f);
+            sendSignalToAllTargets(channel, SignalPins.STORAGE, isOccupied() ? 1f : 0f);
         }
         // 装填候选是人员条件的权威采样：上下座与个人能力变化都不触发结构变化，只能逐轮采样
         publishLoaderCandidate();
@@ -438,6 +439,14 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     private void clearClientPassengerBinding() {
         if (clientBoundPassenger != null) releaseClientPassengerBinding(clientBoundPassenger);
         unresolvedClientPassengerId = -1;
+    }
+
+    @Override
+    @Nullable
+    public LivingEntity getSignalOperator() {
+        if (!isActive() || isDestroyed() || getSubPart().isRemoved) return null;
+        LivingEntity op = getPassenger();
+        return op != null && op.isAlive() ? op : null;
     }
 
     /**

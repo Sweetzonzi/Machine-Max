@@ -4,6 +4,8 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.LightingSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.LightAnimation;
@@ -40,14 +42,17 @@ public class LightingSubsystem extends BasicSubsystem {
     }
 
     @Override
-    public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
-        SignalResult result = super.onSignalUpdated(channelName, sender);
-        if ("toggle_light".equals(channelName)) {
-            Object signal = getSignalValueFrom(channelName, sender);
-            if (signal instanceof Float f) {
-                setActive(f > 0);
-            } else if (signal instanceof Number n) {
-                setActive(n.floatValue() > 0);
+    public List<SignalPin<?>> getSignalPins() {
+        return List.of(SignalPins.POWER);
+    }
+
+    @Override
+    public SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
+        SignalResult result = super.onSignalUpdated(channelName, pin, sender);
+        if ("toggle_light".equals(channelName) && pin == SignalPins.POWER) {
+            Boolean power = getSignalValueFrom(channelName, SignalPins.POWER, sender);
+            if (power != null) {
+                setActive(power);
             }
             return SignalResult.CONSUME;
         }

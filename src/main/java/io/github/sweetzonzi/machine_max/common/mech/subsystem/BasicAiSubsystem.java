@@ -20,6 +20,7 @@ import io.github.sweetzonzi.machine_max.common.mech.nav.ChassisFootprintResolver
 import io.github.sweetzonzi.machine_max.common.mech.nav.RouteNavigator;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicAiSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
@@ -479,7 +480,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
             AimInputSignal aim = new AimInputSignal(
                     aimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0, target);
             for (String channel : aiAttr.getAimOutputs().keySet()) {
-                sendSignalToAllTargets(channel, aim);
+                sendSignalToAllTargets(channel, SignalPins.AIM_FIRE, aim);
             }
             hasPublishedControls = true;
             // 与座位一致：只要还在下指令就每 tick 唤醒刚体，休眠中的炮塔不会响应伺服。
@@ -495,7 +496,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
             AimInputSignal suppress = new AimInputSignal(
                     memoryAimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0, null);
             for (String channel : aiAttr.getAimOutputs().keySet()) {
-                sendSignalToAllTargets(channel, suppress);
+                sendSignalToAllTargets(channel, SignalPins.AIM_FIRE, suppress);
             }
             hasPublishedControls = true;
             getSubPart().getPart().assembly.activatePhysics();
@@ -1089,7 +1090,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     private void clearPublishedControls() {
         if (!hasPublishedControls) return;
         for (String channel : aiAttr.getAimOutputs().keySet()) {
-            sendSignalToAllTargets(channel, EmptySignal.INSTANCE);
+            sendSignalToAllTargets(channel, SignalPins.AIM_FIRE, EmptySignal.INSTANCE);
         }
         hasPublishedControls = false;
     }
@@ -1492,7 +1493,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      * @param command 本拍驾驶指令
      */
     private void publishDrive(CarControllerSubsystem controller, DriveCommand command) {
-        sendSignalToTarget(CarControllerSubsystem.AUTOPILOT_MOVE, controller, AutoDriver.signalOf(command));
+        sendSignalToTarget(CarControllerSubsystem.AUTOPILOT_MOVE, SignalPins.MOVE, controller, AutoDriver.signalOf(command));
         hasPublishedDrive = true;
     }
 
@@ -1505,7 +1506,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
      */
     private void releaseDrive() {
         if (hasPublishedDrive && driveController != null) {
-            sendSignalToTarget(CarControllerSubsystem.AUTOPILOT_MOVE, driveController, EmptySignal.INSTANCE);
+            sendSignalToTarget(CarControllerSubsystem.AUTOPILOT_MOVE, SignalPins.MOVE, driveController, EmptySignal.INSTANCE);
         }
         hasPublishedDrive = false;
         autopilotDriver = null;

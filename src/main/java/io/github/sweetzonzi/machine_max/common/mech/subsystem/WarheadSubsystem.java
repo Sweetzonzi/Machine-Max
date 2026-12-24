@@ -16,8 +16,10 @@ import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.CookoffComposition;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionManager;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.EffectContext;
-import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WarheadSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractModuleAttr;
@@ -71,9 +73,9 @@ import java.util.Set;
  *       装药耐久，但不起爆。资格判据复用碰撞侧已有的算术（2 mm 侵入深度、接近速度门），另加一条
  *       按自身重量倍数的压力门供碾压起爆。物理线程只提交一条去重主线程任务，锁存、置零、自毁与
  *       执行效果都在主线程完成。</li>
- *   <li><b>信号</b>：型号 JSON 的 {@code control_inputs} 里声明过的频道。值车道（{@code onSignalUpdated}）
- *       收到第一条非空值即锁存并把该来源的槽位清成 {@link EmptySignal}，事件车道（{@code onSignalEvent}）
- *       每次到达都尝试锁存——两条车道都只认自己声明过的频道，空表表示不接受任何信号起爆。</li>
+ *   <li><b>信号</b>：型号 JSON 的 {@code control_inputs} 里声明过的频道，提供 {@link SignalPins#ARMED}
+ *       （值车道布尔保险，全部来源释放为 {@code EmptySignal} 时保持当前状态）与 {@link SignalPins#DETONATE}
+ *       （事件车道手动引爆，仅在解保险时锁存）两个引脚——空表表示不接受任何信号控制。</li>
  *   <li><b>交互区直连</b>：交互区的 {@code signal_targets} 直接写本子系统名时，点击会调
  *       {@link #onInteract(LivingEntity)}，与频道无关（见该方法的说明）。</li>
  * </ul>
@@ -134,6 +136,14 @@ public class WarheadSubsystem extends ModularSubsystem {
     /** 存档里保存截止时间的键。 */
     private static final String TAG_DETONATE_AT = "detonate_at";
 
+    /** 存档里保存保险状态的键。 */
+    private static final String TAG_ARMED = "armed";
+
+    private static final List<SignalPin<?>> SIGNAL_PINS = List.of(
+            SignalPins.ARMED,
+            SignalPins.DETONATE
+    );
+
     /**
      * 锁存后的绝对起爆时刻（游戏时间），{@link #NO_COUNTDOWN} 表示没有倒计时。
      *
@@ -142,6 +152,13 @@ public class WarheadSubsystem extends ModularSubsystem {
      */
     private static final EntityDataAccessor<Long> DATA_DETONATE_AT_ID =
             SynchedEntityData.defineId(WarheadSubsystem.class, EntityDataSerializers.LONG);
+
+    /**
+     * 弹头保险状态：{@code true} 已解保险（允许触发），{@code false} 已上保险（拦截全部触发途径）。
+     * 同步给客户端用于交互提示与 MoLang {@code armed} 读数。
+     */
+    private static final EntityDataAccessor<Boolean> DATA_ARMED_ID =
+            SynchedEntityData.defineId(WarheadSubsystem.class, EntityDataSerializers.BOOLEAN);
 
     /** 本类型的安装属性；静态属性从中窄化后取出两个模块与手动起爆频道表。 */
     public final WarheadSubsystemAttr attr;
@@ -191,6 +208,7 @@ public class WarheadSubsystem extends ModularSubsystem {
         this.chargeAttr = staticAttr.getCharge();
         this.countdownBeep = staticAttr.getSounds().countdownBeep();
         this.controlInputs = List.copyOf(staticAttr.getControlInputs());
+        synchedData.set(DATA_ARMED_ID, staticAttr.isDefaultArmed());
     }
 
     // ==================== 模块声明 ====================
@@ -225,32 +243,28 @@ public class WarheadSubsystem extends ModularSubsystem {
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(DATA_DETONATE_AT_ID, NO_COUNTDOWN);
+        builder.define(DATA_ARMED_ID, true);
     }
 
     /**
-     * 保存倒计时截止时间。
-     *
-     * <p>它不能由耐久或模块状态推出：锁存之后、截止之前，弹头读起来就是一枚完好的弹头。
-     * 不存这一笔的话，世界重载会让一枚已经触发过的弹头永远停在"已锁存但不炸"。</p>
+     * 保存倒计时截止时间与保险状态。
      */
     @Override
     public CompoundTag saveData(CompoundTag data) {
         super.saveData(data);
         data.putLong(TAG_DETONATE_AT, detonateAt());
+        data.putBoolean(TAG_ARMED, isArmed());
         return data;
     }
 
     /**
-     * 恢复倒计时截止时间。旧存档没有这个键时按"没有倒计时"载入。
-     *
-     * <p>截止时间用的是绝对游戏时间，因此重载后剩余时间自然缩短。已经过去的截止时间会在
-     * 载入后的第一个 {@link #onTick()} 立刻结算——那是正确行为：这段时间里世界没在跑，
-     * 但弹头确实已经"该炸了"。</p>
+     * 恢复倒计时截止时间与保险状态。旧存档缺失对应键时分别回退为无倒计时与型号 {@code default_armed}。
      */
     @Override
     public void loadData(CompoundTag data) {
         super.loadData(data);
         setDetonateAt(data.contains(TAG_DETONATE_AT) ? data.getLong(TAG_DETONATE_AT) : NO_COUNTDOWN);
+        setArmed(data.contains(TAG_ARMED) ? data.getBoolean(TAG_ARMED) : attr.getStaticAttribute().isDefaultArmed());
     }
 
     // ==================== 生命周期 ====================
@@ -346,7 +360,7 @@ public class WarheadSubsystem extends ModularSubsystem {
     }
 
     /**
-     * 本次倒计时一共多少 tick，与 {@link #arm} 里把 {@code delay × 20} 取整到最近 tick 的口径一致。
+     * 本次倒计时一共多少 tick，与 {@link #latchDetonation} 里把 {@code delay × 20} 取整到最近 tick 的口径一致。
      * <p>取整只影响节拍的插值起点；起爆时刻仍由截止时间决定，两者不会因为四舍五入而错开。</p>
      */
     private int countdownTicks() {
@@ -505,7 +519,7 @@ public class WarheadSubsystem extends ModularSubsystem {
         Level level = getLevel();
         if (level.isClientSide()) return;
         SparkLevel.submitDeduplicatedTask(level, armTaskKey(), PPhase.PRE,
-                () -> arm(null, targetEntity, targetObject, targetBlockPos));
+                () -> latchDetonation(null, targetEntity, targetObject, targetBlockPos));
     }
 
     /** 去重键按弹头实例唯一：零件 UUID + 子零件名 + 子系统名。 */
@@ -535,16 +549,16 @@ public class WarheadSubsystem extends ModularSubsystem {
      * @param targetBlockPos  同一 tick 内起爆时要记下的撞击方块
      * @return 本次是否锁存成功；已锁存、已失效或保险未开时为 {@code false}
      */
-    private boolean arm(@Nullable Entity ownerEntity,
-                        @Nullable Entity targetEntity, @Nullable DestroyableObject targetObject,
-                        @Nullable BlockPos targetBlockPos) {
+    private boolean latchDetonation(@Nullable Entity ownerEntity,
+                                    @Nullable Entity targetEntity, @Nullable DestroyableObject targetObject,
+                                    @Nullable BlockPos targetBlockPos) {
         Level level = getLevel();
         if (level.isClientSide()) return false;
         SubPart host = getSubPart();
         if (host == null || host.isRemoved || host.isDestroyed()) return false;
         if (isLatched()) return false;
-        // 保险：被关掉的弹头不参与任何触发。已摧毁的状态由 isActive() 一并覆盖
-        if (!isActive()) return false;
+        // 停用、已摧毁或保险未解的弹头不接受任何触发。
+        if (!isActive() || !isArmed()) return false;
         if (!isChargeIntact()) return false;
 
         // 倒计时取整到最近的 tick：时间误差因此不超过半 tick，剩下的零头交给起爆点的速度外推
@@ -769,84 +783,98 @@ public class WarheadSubsystem extends ModularSubsystem {
         return controlInputs;
     }
 
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return SIGNAL_PINS;
+    }
+
     /**
-     * 值车道：收到一条非空值就锁存，并把该来源的槽位清成 {@link EmptySignal}。
-     *
-     * <p>清槽位是必要的：这条频道承载的是"点火"这一条一次性指令，不是按住就持续的开关。
-     * 不清的话，发送方下一次写同一个值不会产生变化边沿，第二次点火就永远来不了；
-     * 清成空值之后，下一次写入就是一次新的边沿。这条口径与武器控制器的
-     * {@code ammo_switch} 一致。</p>
-     *
-     * <p>归属取"发送者是座位就取它的乘客"，与载具控制器、武器控制器同一条口径。</p>
-     *
-     * <p><b>调用线程：</b>发送方的线程；按名投递限主线程。客户端直接放行。</p>
+     * 值车道：只消费 {@link SignalPins#ARMED} 布尔保险引脚。
+     * 所有来源均已释放（{@code EmptySignal}）时保持当前保险状态不变，不因离座或断连自动翻转。
      */
     @Override
-    public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
+    public SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
         if (getLevel().isClientSide()) return SignalResult.PASS;
-        if (!controlInputs.contains(channelName)) return SignalResult.PASS;
-        Object value = getSignalValueFrom(channelName, sender);
-        if (value == null || value instanceof EmptySignal) return SignalResult.PASS;
-        if (!arm(ownerOf(sender), null, null, null)) return SignalResult.PASS;
-        getSignalChannel(channelName).put(sender, EmptySignal.INSTANCE);
-        return SignalResult.CONSUME;
+        if (pin != SignalPins.ARMED || !controlInputs.contains(channelName)) return SignalResult.PASS;
+        Boolean targetArmed = resolveArmedSignal();
+        if (targetArmed != null) {
+            setArmed(targetArmed);
+            return SignalResult.CONSUME;
+        }
+        return SignalResult.PASS;
+    }
+
+    @Nullable
+    private Boolean resolveArmedSignal() {
+        Boolean bestValue = null;
+        int bestPriority = Integer.MIN_VALUE;
+        int bestTier = Integer.MIN_VALUE;
+        ISignalSender bestSender = null;
+        for (int i = 0; i < controlInputs.size(); i++) {
+            SignalChannel slot = getSignalInputChannels().get(SignalPins.ARMED.slotKey(controlInputs.get(i)));
+            if (slot == null || slot.isEmpty()) continue;
+            int tier = controlInputs.size() - i;
+            for (Map.Entry<ISignalSender, Object> entry : slot.entrySet()) {
+                if (!(entry.getValue() instanceof Boolean value)) continue;
+                ISignalSender sender = entry.getKey();
+                int prio = slot.priorityOf(sender);
+                if (bestSender == null
+                        || prio > bestPriority
+                        || prio == bestPriority && tier > bestTier
+                        || prio == bestPriority && tier == bestTier
+                                && ISignalSender.compareSenders(sender, bestSender) < 0) {
+                    bestValue = value;
+                    bestPriority = prio;
+                    bestTier = tier;
+                    bestSender = sender;
+                }
+            }
+        }
+        return bestValue;
     }
 
     /**
-     * 事件车道：每次到达都尝试锁存。
-     *
-     * <p>事件没有值，因此"到达"本身就是点火指令；重复到达由 {@link #isLatched()} 挡掉。
-     * 与值车道不同，这里没有槽位可清——事件不写输入槽。</p>
-     *
-     * <p><b>调用线程：</b>发送方的线程；按名投递限主线程。客户端直接放行。</p>
+     * 事件车道：只消费 {@link SignalPins#DETONATE} 手动引爆事件，仅在 {@link #isArmed()} 为真时锁存。
      */
     @Override
-    public void onSignalEvent(String channelName, ISignalSender sender, Object payload) {
+    public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
+                              @Nullable Object payload, int priority) {
         if (getLevel().isClientSide()) return;
-        if (!controlInputs.contains(channelName)) return;
-        arm(ownerOf(sender), null, null, null);
-    }
-
-    /** 从信号发送者解析点火者：只有座位能指认一个正在操控它的实体，其它发送者没有归属。 */
-    @Nullable
-    private static Entity ownerOf(ISignalSender sender) {
-        return sender instanceof SeatSubsystem seat ? seat.passenger : null;
+        if (pin != SignalPins.DETONATE || !controlInputs.contains(channelName)) return;
+        latchDetonation(sender.getSignalOperator(), null, null, null);
     }
 
     /**
-     * 交互区能否把本弹头列为可点击目标：启用中且还没有锁存。
-     *
-     * <p>与 {@code control_inputs} 无关——交互区直连是另一条途径，没有配置任何频道也能手点起爆。
-     * {@link #isActive()} 已经包含"未摧毁、宿主可工作"，因此这里不再重复判。</p>
-     *
-     * <p><b>双端都会被调用：</b>客户端每 tick 对指针下的交互区问一次，服务端收到请求时再问一次。
-     * 只读同步值（{@code active}、{@code destroyed}、截止时间），不做服务端独有的写操作。</p>
+     * 交互区能否把本弹头列为可点击目标：启用中、已解保险且尚未锁存。
+     * 双端均读同步值，因此上保险后客户端自动隐藏交互提示，服务端点击复核同步拒绝。
      */
     @Override
     public boolean isInteractable() {
-        return isActive() && !isLatched();
+        return isActive() && isArmed() && !isLatched();
     }
 
     /**
-     * 交互区直连起爆：把点它的玩家当成点火者。
-     *
-     * <p>这条途径<b>不看频道</b>：交互区的 {@code signal_targets} 直接写了本子系统的名字，解析结果
-     * 就是"点它等于点这颗弹头"。代价是它绕过了 {@code control_inputs} 的声明，因此接线表里写错一个
-     * 名字就可能在载具上多出一个"一碰就炸"的按钮；内容检查只能拦住解析不到的目标，拦不住"解到了但
-     * 不该接"的语义错误。</p>
-     *
-     * <p><b>调用线程：</b>主线程。</p>
-     *
-     * @param entity 点交互区的实体，作为本次起爆的归属者
-     * @return 锁存成功时 {@code CONSUME}（交互区不再试下一个目标），否则 {@code PASS}
+     * 交互区直连起爆：把点它的实体当成点火者；上保险时拒绝锁存。
      */
     @Override
     public SignalResult onInteract(LivingEntity entity) {
         if (getLevel().isClientSide()) return SignalResult.PASS;
-        return arm(entity, null, null, null) ? SignalResult.CONSUME : SignalResult.PASS;
+        return latchDetonation(entity, null, null, null) ? SignalResult.CONSUME : SignalResult.PASS;
     }
 
-    // ==================== 倒计时状态 ====================
+    // ==================== 保险与倒计时状态 ====================
+
+    /** 当前是否已解保险（允许碰撞、信号与交互触发）。双端可读同步值。 */
+    public boolean isArmed() {
+        return synchedData.get(DATA_ARMED_ID);
+    }
+
+    /** 服务端写入保险状态；客户端只读同步值。已锁存倒计时不会因重新上保险而取消。 */
+    public void setArmed(boolean armed) {
+        if (!getLevel().isClientSide()) {
+            synchedData.set(DATA_ARMED_ID, armed);
+        }
+    }
 
     /** 当前的绝对起爆时刻（游戏时间）；{@link #NO_COUNTDOWN} 表示没有倒计时。 */
     private long detonateAt() {
@@ -862,25 +890,24 @@ public class WarheadSubsystem extends ModularSubsystem {
         return detonateAt() != NO_COUNTDOWN;
     }
 
+    /** 本次锁存记录的点火归属实体（手动触发为操作者，碰撞触发或未锁存为 {@code null}）。 */
+    @Nullable
+    public Entity getPendingOwner() {
+        return pendingOwner;
+    }
+
     /**
-     * 公开起爆状态读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
-     * <p>
-     * 字段 {@code armed} 是锁存状态：{@code 1} 已触发（倒计时中或已到期）、{@code 0} 尚未触发。
-     * 锁存由碰撞、手动起爆或摧毁写入同步值，两端读同一个来源。
-     * <p>
-     * 字段 {@code fuse} 是距起爆还剩多少 tick（非负，按业务 tick 采样）。没有倒计时时它<b>没有读数</b>
-     * 而不是 0，{@code local.has_subsystem_value} 因此能区分"还没触发"与"只剩 0 tick"。
-     * 它与 {@code armed} 的采样相位差一个业务 tick：刚锁存的那一拍 {@code armed} 已经是 1，而
-     * {@code fuse} 可能还要等下一次采样才出现，这段时间里缺读数不表示没有倒计时。
-     * <p>
-     * <b>调用线程：</b>主线程或物理线程，只读同步值与 {@link #fuseRemainingTicks} 这一份快照。
-     *
-     * @param field 精确小写字段键：{@code armed}、{@code fuse}
-     * @return 锁存位或剩余 tick；不是这些字段、或没有倒计时时交给父类按无读数处理
+     * 公开弹头保险与引信状态读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
+     * <ul>
+     *   <li>{@code armed}：保险状态，{@code 1} 已解保险、{@code 0} 已上保险。</li>
+     *   <li>{@code latched}：引信锁存状态，{@code 1} 已触发（倒计时中或已到期）、{@code 0} 尚未触发。</li>
+     *   <li>{@code fuse}：距起爆剩余 tick（非负）；无倒计时时缺读数（{@link Double#NaN}）。</li>
+     * </ul>
      */
     @Override
     protected double readPresentationValue(String field) {
-        if ("armed".equals(field)) return isLatched() ? 1.0 : 0.0;
+        if ("armed".equals(field)) return isArmed() ? 1.0 : 0.0;
+        if ("latched".equals(field)) return isLatched() ? 1.0 : 0.0;
         if ("fuse".equals(field)) {
             int remaining = fuseRemainingTicks;
             return remaining < 0 ? Double.NaN : remaining;

@@ -11,6 +11,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
 import io.github.sweetzonzi.machine_max.common.control.AntiRollBar;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.WheelControlSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CarControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr.HandBrakeSoundAttr;
@@ -508,7 +509,7 @@ public class CarControllerSubsystem extends AbstractGroundControllerSubsystem {
                 float driftBrakeBias = calculateDriftBrakeBias(wheel, getWheelCarLocalPivot(wheel));
                 float effectiveBrake = calculateEffectiveBrake(wheel,
                         Math.clamp(actualBrake + driftBrakeBias, 0f, 1f));
-                sendSignalToTarget(channel, wheel,
+                sendSignalToTarget(channel, SignalPins.WHEEL_CONTROL, wheel,
                         new WheelControlSignal(effectiveBrake, actualHandBrake, steeringInput));
             }
         }

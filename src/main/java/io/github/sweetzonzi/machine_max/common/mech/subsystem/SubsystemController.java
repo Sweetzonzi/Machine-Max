@@ -12,7 +12,10 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyTopology;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
@@ -35,7 +38,7 @@ import java.util.concurrent.ConcurrentMap;
 public class SubsystemController implements ISignalBus {
     public final String name = "subsystemController";
     public final Level level;
-    public final ConcurrentMap<String, SignalChannel> channels = new ConcurrentHashMap<>();//可查可改
+    public final ConcurrentMap<SignalSlotKey, SignalChannel> channels = new ConcurrentHashMap<>();//可查可改
     public final ConcurrentMap<String, Object> signalStorage = new ConcurrentHashMap<>();//部件内供Molang查询的信号
     public final ConcurrentMap<String, Object> resources = new ConcurrentHashMap<>();//可查可改
     /**
@@ -444,7 +447,7 @@ public class SubsystemController implements ISignalBus {
     }
 
     @Override
-    public ConcurrentMap<String, SignalChannel> getSignalInputChannels() {
+    public ConcurrentMap<SignalSlotKey, SignalChannel> getSignalInputChannels() {
         return channels;
     }
 
@@ -460,32 +463,35 @@ public class SubsystemController implements ISignalBus {
     }
 
     /**
-     * 当总线自身作为路由目标收到信号时（"global" 目标名），
-     * 将信号转发给所有订阅了此频道的子系统，并写入 signalStorage。
+     * 装配体总线收到值车道信号时：
+     * {@link SignalPins#STORAGE} 仅写入 {@code signalStorage}，不向业务子系统广播；
+     * 其余业务引脚向声明接受该 {@code (频道, 引脚)} 的订阅者广播，不写入 {@code signalStorage}。
      */
     @Override
-    public SignalResult onSignalUpdated(String channelName, ISignalSender sender) {
-        SignalChannel sigChannel = channels.get(channelName);
-        if (sigChannel != null) {
-            for (Map.Entry<ISignalSender, Object> entry : sigChannel.entrySet()) {
-                signalStorage.put(channelName, entry.getValue());
-                broadcast(channelName, entry.getValue(), entry.getKey());
-            }
+    public SignalResult onSignalUpdated(String channelName, SignalPin<?> pin, ISignalSender sender) {
+        SignalChannel sigChannel = channels.get(pin.slotKey(channelName));
+        if (sigChannel == null) return SignalResult.PASS;
+        Object value = sigChannel.get(sender);
+        if (value == null) return SignalResult.PASS;
+        if (pin == SignalPins.STORAGE) {
+            signalStorage.put(channelName, value);
+            return SignalResult.PASS;
         }
+        broadcast(channelName, pin, value, sender, sigChannel.priorityOf(sender));
         return SignalResult.PASS;
     }
 
     /**
-     * 事件到达装配体总线（{@code global}）：交给所属装配体把事件广播给全部零件，各零件按自己的
-     * 控制器决定是否响应。订阅者的分发由 {@link ISignalBus#broadcastEvent} 在调用本方法之后完成。
-     * <p>装配体的零件扇出不经过线网，也不计入投递会话的重访判定；没有装配体的独立控制器只向
-     * 订阅者分发，不产生零件扇出。</p>
-     * <p><b>调用线程：</b>发送方线程；交互点击与机构通知都在主线程，动画状态机因此不会被物理步推进。</p>
+     * 事件到达装配体总线（{@code global}）：仅 {@link SignalPins#ANIM_EVENT} 扇出给装配体全部零件动画状态机；
+     * 业务事件不触碰动画状态机，仅由 {@link ISignalBus#broadcastEvent} 分发给匹配订阅者。
      */
     @Override
-    public void onSignalEvent(String channelName, ISignalSender sender, Object payload) {
-        IPartAssembly assembly = this.assembly;
-        if (assembly != null) assembly.broadcastInteractionEvent(channelName);
+    public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
+                              @Nullable Object payload, int priority) {
+        if (pin == SignalPins.ANIM_EVENT) {
+            IPartAssembly assembly = this.assembly;
+            if (assembly != null) assembly.broadcastInteractionEvent(channelName);
+        }
     }
 
     /**

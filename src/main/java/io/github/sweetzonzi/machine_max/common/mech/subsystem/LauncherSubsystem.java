@@ -33,6 +33,8 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.Signal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.registry.MMEntityDataSerializers;
 import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
@@ -2502,7 +2504,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         Map.Entry<ISignalSender, Object> winningSlot = null;
         int winnerTier = Integer.MIN_VALUE;
         for (int index = 0; index < channels.size(); index++) {
-            SignalChannel values = getSignalInputChannels().get(channels.get(index));
+            SignalChannel values = getSignalInputChannels().get(SignalPins.FIRE_COMMAND.slotKey(channels.get(index)));
             if (values == null) continue;
             int tier = channels.size() - index;
             for (Map.Entry<ISignalSender, Object> entry : values.entrySet()) {
@@ -3135,6 +3137,11 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     @Override
     public List<String> getAcceptedChannels() {
         return attr.staticAttribute.getControlInputs();
+    }
+
+    @Override
+    public List<SignalPin<?>> getSignalPins() {
+        return List.of(SignalPins.FIRE_COMMAND);
     }
 
     @Override

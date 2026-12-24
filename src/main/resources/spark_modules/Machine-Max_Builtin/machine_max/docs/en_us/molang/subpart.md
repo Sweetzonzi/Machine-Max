@@ -178,7 +178,8 @@ A missing instance, an unknown field, or a value this side cannot read yet all e
 | `coupler` | `coupled` | Latch state: `1` latched, `0` not latched |
 | `seat` | `occupied` | Seat occupancy: `1` taken, `0` empty. Reads the occupancy both sides share, not the server-only passenger reference |
 | `launcher` | `ready` | `1` when the next round can be fired right now (enabled, not destroyed, not swapping a whole belt, and either chambered or a recharging belt has rounds), otherwise `0` |
-| `warhead` | `armed` | Fuze latch: `1` triggered (counting down or already due), `0` not triggered yet |
+| `warhead` | `armed` | Safety state: `1` armed, `0` safe (same source as the synced safety state and `armed` signal pin) |
+| `warhead` | `latched` | Fuze latch: `1` triggered (counting down or already due), `0` not triggered yet |
 | `warhead` | `fuse` | Ticks left until detonation (non-negative); with no countdown it has **no reading** and `local.has_subsystem_value` is `0` |
 | `regen_ammo_rack` | `ammo` | Rounds left on the rack. Reads the authoritative synced stock, excluding local prediction |
 | `regen_ammo_rack` | `regen_progress` | Completion of the current regeneration, `[0, 1]`: the batch while refilling, the single round while regenerating, `0` when nothing is regenerating. Stock level is `ammo` |
