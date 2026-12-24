@@ -48,9 +48,9 @@ dependencies {
     // 不再单独声明；两份不同版本的接口会让动画状态机在运行时抛 AbstractMethodError。
     // 加速渲染
     implementation("curse.maven:accelerated-rendering-1314021:8366742")
-    // AUI渲染引擎（jarJar 内嵌进本模组 jar，玩家无需单独安装）
+    // AUI渲染引擎（开发期保留完整版以便使用 DevTools，发布 jar 通过 jarJar 内嵌 lite 精简版，玩家无需单独安装）
     implementation("com.sighs:ApricityUI-neoforge-1.21.1:${aui_version}")
-    jarJar("com.sighs:ApricityUI-neoforge-1.21.1:${aui_version}")
+    jarJar("com.sighs:ApricityUI-neoforge-1.21.1:${aui_version}:lite")
     // 机械动力
     implementation("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }
     implementation("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
