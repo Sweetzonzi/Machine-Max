@@ -415,8 +415,9 @@ def readJsonc = { File file ->
 def presetChannels = { Object group ->
     Set<String> channels = new LinkedHashSet<>()
     if (group instanceof Map) {
-        ['move_targets', 'view_targets', 'regular_targets', 'main_weapon_targets',
-         'secondary_weapon_targets'].each { String key ->
+        ['move_targets', 'view_targets', 'regular_targets',
+         'weapon_1_targets', 'weapon_2_targets', 'weapon_3_targets', 'weapon_4_targets',
+         'main_weapon_targets', 'secondary_weapon_targets'].each { String key ->
             Object targets = ((Map) group).get(key)
             if (targets instanceof Map) {
                 targets.keySet().each { channels.add(it.toString()) }

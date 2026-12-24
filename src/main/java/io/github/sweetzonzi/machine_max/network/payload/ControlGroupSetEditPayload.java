@@ -4,8 +4,8 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
+import io.github.sweetzonzi.machine_max.common.mech.control.IWeaponControlHost;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -58,9 +58,9 @@ public record ControlGroupSetEditPayload(
             if (!ObjectManager.canInteractWithObject(object)) return;
             if (object instanceof SubPart subPart) {
                 AbstractSubsystem subsystem = subPart.subsystemAt(payload.subsystemIndex());
-                if (subsystem instanceof AbstractControllableSubsystem controllable
-                        && ((io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin) context.player()).machine_Max$getControllingSubsystem() == controllable) {
-                    controllable.setControlGroupSet(payload.controlGroupSet());
+                if (subsystem instanceof IWeaponControlHost host
+                        && host.isWeaponControlAuthorized(context.player())) {
+                    host.setControlGroupSet(payload.controlGroupSet());
                 } else {
                     MachineMax.LOGGER.warn("收到ControlGroupSetEditPayload但 SubPart(id={}) 上序号为 {} 的子系统不存在",
                             payload.subPartId(), payload.subsystemIndex());

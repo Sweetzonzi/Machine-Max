@@ -35,6 +35,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.BasicSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IAmmoSupplier;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReactiveArmorSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -51,6 +52,7 @@ import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -294,13 +296,19 @@ public final class VehicleModelElement extends Element {
             state.applyAutoPreset(resolveAutoPreset(layout.bounds(), worldToReference, state, partialTick));
         }
 
+        long nowNs = System.nanoTime();
+        state.stepFrame(nowNs);
+        float openAlpha = state.openProgress(nowNs);
+        float hoverDim = state.hoverBlend();
+        float hoverLockT = state.hoverAnimProgress(nowNs);
+
         Matrix4f rotation = new Matrix4f()
-                .rotateX((float) Math.toRadians(state.pitch()))
-                .rotateY((float) Math.toRadians(state.yaw()));
-        // 留出 6px 内边距，确保 1px 屏幕空间外轮廓线与暗墨衬边不被离屏 FBO 边缘裁切
-        float pad = Math.min(6f, Math.min(width, height) * 0.04f);
-        float fitWidth = Math.max(1f, (width - pad * 2f) * state.zoom());
-        float fitHeight = Math.max(1f, (height - pad * 2f) * state.zoom());
+                .rotateX((float) Math.toRadians(state.renderPitch(nowNs)))
+                .rotateY((float) Math.toRadians(state.renderYaw(nowNs)));
+        // 留出 8px 内边距，确保加粗屏幕空间外轮廓线与暗墨衬边不被离屏 FBO 边缘裁切
+        float pad = Math.min(8f, Math.min(width, height) * 0.04f);
+        float fitWidth = Math.max(1f, (width - pad * 2f) * state.renderZoom(nowNs));
+        float fitHeight = Math.max(1f, (height - pad * 2f) * state.renderZoom(nowNs));
         Matrix4f projection = layout.bounds().projection(
                 worldToReference,
                 x + (width - fitWidth) * 0.5f,
@@ -314,34 +322,40 @@ public final class VehicleModelElement extends Element {
             return;
         }
 
-        boolean anyHovered = state.hoveredWeapon() != null;
-        // 第一层：轻透 X-ray 车体 + 仅勾外轮廓的 1px 屏幕空间描边（零车体内部杂线）
         int silhouetteRgb = scaleRgb(state.accentRgb(), 0.72f);
-        int silhouetteAlpha = anyHovered ? 0x13 : 0x1E;
+        int silhouetteAlpha = Math.clamp(Math.round(lerp(0x1E, 0x13, hoverDim) * openAlpha), 0, 255);
         int silhouetteColor = (silhouetteAlpha << 24) | silhouetteRgb;
+        Set<AbstractSubsystem> weaponSubsystems = collectWeaponSubsystems(state);
         List<WeaponSelectorGeometry.Point2f> projectedHovered = new ArrayList<>();
 
         Base.commitDraws();
         Mask.pushMask(pose, x, y, width, height, CLIP_RADII);
         try {
-            // 第一层：轻透 X-ray 车体（保持与 AUI 载具状态预览一致的内构透视）
+            // 第一层：纯单色轻透 X-ray 车体（Part 内部填充不染耐久色，避免与内部子系统色块混杂；耐久仅由 Part 轮廓表达）
             drawMonochromeXray(pose, layout, projection, partialTick, silhouetteColor);
-            // 第一点五层：Part 级 1px 轮廓（整体外轮廓 + Part 间分界线 + 外侧暗墨衬边，同一 Part 内部零杂线）
+            // 第一点五层：加粗 Part 级耐久着色轮廓（分辨率自适应 ~2px 逻辑线宽 + Part 间双侧本色分界 + 外侧暗墨衬边）
             drawPartSilhouetteOutlines(
                     pose, layout, projection, partialTick, state.accentRgb(),
-                    anyHovered ? 0.46f : 0.82f,
-                    anyHovered ? 0.26f : 0.50f,
-                    anyHovered ? 0.30f : 0.58f,
+                    lerp(0.88f, 0.44f, hoverDim) * openAlpha,
+                    lerp(0.56f, 0.28f, hoverDim) * openAlpha,
+                    lerp(0.58f, 0.34f, hoverDim) * openAlpha,
                     x, y, width, height,
                     getOwnerDocument().getViewport().renderScale() * (float) Minecraft.getInstance().getWindow().getGuiScale());
-            // 第二层：各候选武器发射器及关联弹药架的实心 HitBox 骨骼（按静暗异常健康色与 待命→激活→悬停 分级）
-            drawWeaponInternalBones(pose, state, projection, partialTick);
-            // 第三层：受击箱 1px 描边、发射点靶标、枪口朝向线、悬停弹药架微标与激活槽编号
-            drawWeaponMarkers(pose, state, projection, partialTick, x, y, width, height, projectedHovered);
+            // 第一点七五层：非武器子系统 HitBox 分级透显（完好极轻幽灵底色、受损/损毁按渐进耐久色自动浮出）
+            drawNonWeaponSubsystemBones(pose, layout, state, projection, partialTick, weaponSubsystems, hoverDim, openAlpha);
+            // 第二层：各候选武器发射器及关联弹药架的实心 HitBox 骨骼（按渐进耐久色与 待命→激活→悬停 分级）
+            drawWeaponInternalBones(pose, state, projection, partialTick, hoverDim, openAlpha);
+            // 第三层：重损/损毁非武器子系统描边、武器受击箱 1px 描边、发射点靶标、枪口朝向线、悬停弹药架微标与激活槽编号
+            drawWeaponMarkers(pose, layout, state, projection, partialTick, x, y, width, height,
+                    weaponSubsystems, hoverDim, openAlpha, hoverLockT, projectedHovered);
         } finally {
             Mask.popMask(pose, x, y, width, height, CLIP_RADII);
         }
         state.setProjectedHoveredMuzzles(projectedHovered);
+    }
+
+    private static float lerp(float from, float to, float t) {
+        return from + (to - from) * Math.clamp(t, 0f, 1f);
     }
 
     private static int scaleRgb(int rgb, float factor) {
@@ -381,9 +395,9 @@ public final class VehicleModelElement extends Element {
     }
 
     /**
-     * 将每个 {@link AbstractPart} 按唯一平面整数 ID 绘入带深度缓冲的离屏目标，再以
-     * {@link MMRenderTypes#xrayOutlineShader} 叠绘 1px 整体外轮廓、外侧暗墨衬边与 Part 间分界线；
-     * 同一 Part 内部全部像素 discard，底层 X-ray 透视完整保留且绝无立方体内部杂线。
+     * 将每个 {@link AbstractPart} 按唯一平面整数 ID（R/G）与所属子零件耐久字节（B）绘入带深度缓冲的离屏目标，
+     * 再以 {@link MMRenderTypes#xrayOutlineShader} 叠绘分辨率自适应加粗外轮廓、外侧暗墨衬边与各 Part 本色分界线；
+     * 同一 Part 内部像素 discard，底层 X-ray 透视完整保留且绝无立方体内部杂线。
      */
     private void drawPartSilhouetteOutlines(PoseStack pose, SeatMapLayout.Snapshot layout,
                                             Matrix4f projection, float partialTick,
@@ -438,6 +452,8 @@ public final class VehicleModelElement extends Element {
         if (partOutlineUniform != null) partOutlineUniform.set(r, g, b, partSeamAlpha);
         var haloUniform = shader.getUniform("HaloColor");
         if (haloUniform != null) haloUniform.set(0.067f, 0.078f, 0.071f, haloAlpha);
+        var strokeUniform = shader.getUniform("StrokeScale");
+        if (strokeUniform != null) strokeUniform.set(Math.clamp(pixelsPerUnit, 1.0f, 2.0f));
 
         try (var ignored = render.pushFilterRenderState()) {
             render.disableDepthTest();
@@ -477,7 +493,12 @@ public final class VehicleModelElement extends Element {
                     partIds.put(part, assigned);
                     nextId = nextId < 0xFFFE ? nextId + 1 : 1;
                 }
-                int idColor = (0xFF << 24) | ((assigned & 0xFF) << 16) | (((assigned >>> 8) & 0xFF) << 8) | 0xFF;
+                int healthByte = WeaponSelectorPreviewState.encodeHealthByte(
+                        WeaponSelectorPreviewState.subPartHealthRatio(sub));
+                int idColor = (0xFF << 24)
+                        | ((assigned & 0xFF) << 16)
+                        | (((assigned >>> 8) & 0xFF) << 8)
+                        | (healthByte & 0xFF);
                 pose.pushPose();
                 try {
                     pose.mulPose(transform);
@@ -495,7 +516,7 @@ public final class VehicleModelElement extends Element {
         }
     }
 
-    /** 按与 AUI 载具状态预览相同的 SOLID_XRAY 通道绘制单色透视轮廓（着色器不可用时的兜底路径）。 */
+    /** 按与 AUI 载具状态预览相同的 SOLID_XRAY 通道绘制纯单色轻透车体，避免 Part 填充色与子系统耐久色块混杂。 */
     private static void drawMonochromeXray(PoseStack pose, SeatMapLayout.Snapshot layout,
                                            Matrix4f projection, float partialTick, int argbColor) {
         var renderType = MMRenderTypes.solidXray();
@@ -541,14 +562,84 @@ public final class VehicleModelElement extends Element {
         }
     }
 
+    private static Set<AbstractSubsystem> collectWeaponSubsystems(WeaponSelectorPreviewState state) {
+        Set<AbstractSubsystem> set = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (WeaponControllerSubsystem wc : state.candidates()) {
+            set.addAll(wc.getAllBoundLaunchers());
+            set.addAll(wc.getAllBoundAmmoSuppliers());
+        }
+        return set;
+    }
+
+    /**
+     * 绘制非武器子系统（引擎、传动、炮塔驱动、装弹机、观瞄、座椅、机娘中枢、引爆爆反等）的 HitBox：
+     * 完好态仅作极轻幽灵底色不抢武器主次（完好爆反瓦跳过以免覆盖车体）；一旦受损/损毁按渐进耐久色自动提亮浮出。
+     */
+    private static void drawNonWeaponSubsystemBones(PoseStack pose, SeatMapLayout.Snapshot layout,
+                                                    WeaponSelectorPreviewState state, Matrix4f projection,
+                                                    float partialTick, Set<AbstractSubsystem> weaponSubsystems,
+                                                    float hoverDim, float openAlpha) {
+        List<AbstractSubsystem> healthy = new ArrayList<>();
+        List<AbstractSubsystem> damaged = new ArrayList<>();
+        Set<AbstractSubsystem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (SubPart sub : layout.subParts()) {
+            if (sub.isRemoved) continue;
+            for (AbstractSubsystem subsystem : sub.ownSubsystems()) {
+                if (weaponSubsystems.contains(subsystem) || !seen.add(subsystem)) continue;
+                if (subsystem instanceof BasicSubsystem basic && basic.isHidden()) continue;
+                if (sub.getPart().findHitBoxes(subsystem).isEmpty()) continue;
+                float health = WeaponSelectorPreviewState.subsystemHealthRatio(subsystem);
+                if (health >= WeaponSelectorPreviewState.INTACT_RATIO_THRESHOLD) {
+                    if (subsystem instanceof ReactiveArmorSubsystem) continue;
+                    healthy.add(subsystem);
+                } else {
+                    damaged.add(subsystem);
+                }
+            }
+        }
+        if (healthy.isEmpty() && damaged.isEmpty()) return;
+
+        var renderType = MMRenderTypes.solidXray();
+        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        VertexConsumer buffer = buffers.getBuffer(renderType);
+        try {
+            int ghostAlpha = Math.clamp(Math.round(lerp(0x1E, 0x0C, hoverDim) * openAlpha), 0, 255);
+            int ghostColor = (ghostAlpha << 24) | scaleRgb(state.accentRgb(), 0.56f);
+            for (AbstractSubsystem subsystem : healthy) {
+                emitSubsystemHitboxBones(pose, projection, subsystem, partialTick, ghostColor, buffer);
+            }
+            for (AbstractSubsystem subsystem : damaged) {
+                float health = WeaponSelectorPreviewState.subsystemHealthRatio(subsystem);
+                int fillColor = nonWeaponFaultFillColor(state.accentRgb(), health, hoverDim, openAlpha);
+                emitSubsystemHitboxBones(pose, projection, subsystem, partialTick, fillColor, buffer);
+            }
+        } finally {
+            buffers.endBatch(renderType);
+        }
+    }
+
+    private static int nonWeaponFaultFillColor(int accentRgb, float healthRatio, float hoverDim, float openAlpha) {
+        int rgb = WeaponSelectorPreviewState.durabilityRgb(healthRatio, accentRgb);
+        if (healthRatio <= 0f) {
+            int a = Math.clamp(Math.round(lerp(0x7A, 0x48, hoverDim) * openAlpha), 0, 255);
+            return (a << 24) | scaleRgb(rgb, 0.92f);
+        }
+        if (healthRatio < 0.50f) {
+            int a = Math.clamp(Math.round(lerp(0x64, 0x3A, hoverDim) * openAlpha), 0, 255);
+            return (a << 24) | scaleRgb(rgb, 0.86f);
+        }
+        int a = Math.clamp(Math.round(lerp(0x46, 0x24, hoverDim) * openAlpha), 0, 255);
+        return (a << 24) | scaleRgb(rgb, 0.80f);
+    }
+
     /**
      * 在轻透车体之上绘制各候选武器发射器与关联弹药架的实心 HitBox 骨骼。
      * 绘制顺序固定为「待命 → 激活 → 悬停」、每台武器内先画弹药架再画发射器，确保主次清晰且悬停目标永远压在最上层。
      */
     private static void drawWeaponInternalBones(PoseStack pose, WeaponSelectorPreviewState state,
-                                                Matrix4f projection, float partialTick) {
+                                                Matrix4f projection, float partialTick,
+                                                float hoverDim, float openAlpha) {
         WeaponControllerSubsystem hovered = state.hoveredWeapon();
-        boolean anyHovered = hovered != null;
         List<WeaponControllerSubsystem> ordered = orderedWeaponCandidates(state);
         if (ordered.isEmpty()) return;
 
@@ -564,17 +655,17 @@ public final class VehicleModelElement extends Element {
                 AmmoBelt effectiveBelt = state.effectiveBelt(wc);
                 boolean multiBelt = wc.getAvailableBelts().size() > 1 && effectiveBelt != null;
 
-                // 先画关联弹药架（略暗一档，多弹种时区分当前有效弹种架与备用弹种架；受损/损毁走静暗异常色）
+                // 先画关联弹药架（略暗一档，多弹种时区分当前有效弹种架与备用弹种架；受损/损毁走连续渐进耐久色）
                 for (AbstractSubsystem rack : wc.getAllBoundAmmoSuppliers()) {
-                    var rackSeverity = WeaponSelectorPreviewState.subsystemSeverity(rack);
+                    float rackHealth = WeaponSelectorPreviewState.subsystemHealthRatio(rack);
                     boolean beltPrimary = !multiBelt || isPrimaryBeltSupplier(rack, effectiveBelt);
-                    int rackColor = weaponRackFillColor(state.accentRgb(), rackSeverity, isHover, isActive, anyHovered, beltPrimary);
+                    int rackColor = weaponRackFillColor(state.accentRgb(), rackHealth, isHover, isActive, hoverDim, openAlpha, beltPrimary);
                     emitSubsystemHitboxBones(pose, projection, rack, partialTick, rackColor, buffer);
                 }
-                // 再画发射器本体（最亮最实，压在弹药架与车体之上；受损/损毁走静暗异常色）
+                // 再画发射器本体（最亮最实，压在弹药架与车体之上；受损/损毁走连续渐进耐久色）
                 for (LauncherSubsystem launcher : wc.getAllBoundLaunchers()) {
-                    var launcherSeverity = WeaponSelectorPreviewState.subsystemSeverity(launcher);
-                    int launcherColor = weaponLauncherFillColor(state.accentRgb(), launcherSeverity, isHover, isActive, anyHovered);
+                    float launcherHealth = WeaponSelectorPreviewState.subsystemHealthRatio(launcher);
+                    int launcherColor = weaponLauncherFillColor(state.accentRgb(), launcherHealth, isHover, isActive, hoverDim, openAlpha);
                     emitSubsystemHitboxBones(pose, projection, launcher, partialTick, launcherColor, buffer);
                 }
             }
@@ -608,33 +699,40 @@ public final class VehicleModelElement extends Element {
         return spec == null || spec.equals(selectedBelt);
     }
 
-    private static int weaponLauncherFillColor(int accentRgb, WeaponSelectorPreviewState.HealthSeverity severity,
-                                               boolean isHover, boolean isActive, boolean anyHovered) {
-        int rgb = WeaponSelectorPreviewState.severityRgb(severity, accentRgb);
-        boolean fault = severity != WeaponSelectorPreviewState.HealthSeverity.HEALTHY;
-        if (isHover) return (0xB8 << 24) | scaleRgb(rgb, fault ? 0.94f : 0.86f);
-        if (anyHovered) return ((fault ? 0x56 : (isActive ? 0x24 : 0x16)) << 24) | scaleRgb(rgb, fault ? 0.78f : 0.62f);
-        if (isActive) return (0x96 << 24) | scaleRgb(rgb, fault ? 0.92f : 0.82f);
-        return ((fault ? 0x86 : 0x38) << 24) | scaleRgb(rgb, fault ? 0.86f : 0.62f);
+    private static int weaponLauncherFillColor(int accentRgb, float healthRatio,
+                                               boolean isHover, boolean isActive,
+                                               float hoverDim, float openAlpha) {
+        int rgb = WeaponSelectorPreviewState.durabilityRgb(healthRatio, accentRgb);
+        boolean fault = healthRatio < WeaponSelectorPreviewState.INTACT_RATIO_THRESHOLD;
+        if (isHover) {
+            int a = Math.clamp(Math.round(0xB8 * openAlpha), 0, 255);
+            return (a << 24) | scaleRgb(rgb, fault ? 0.96f : 0.86f);
+        }
+        float baseAlpha = isActive ? 0x96 : (fault ? 0x86 : 0x38);
+        float dimAlpha = fault ? 0x56 : (isActive ? 0x24 : 0x16);
+        float baseScale = isActive ? (fault ? 0.94f : 0.82f) : (fault ? 0.88f : 0.62f);
+        float dimScale = fault ? 0.82f : 0.62f;
+        int a = Math.clamp(Math.round(lerp(baseAlpha, dimAlpha, hoverDim) * openAlpha), 0, 255);
+        return (a << 24) | scaleRgb(rgb, lerp(baseScale, dimScale, hoverDim));
     }
 
-    private static int weaponRackFillColor(int accentRgb, WeaponSelectorPreviewState.HealthSeverity severity,
+    private static int weaponRackFillColor(int accentRgb, float healthRatio,
                                            boolean isHover, boolean isActive,
-                                           boolean anyHovered, boolean beltPrimary) {
-        int rgb = WeaponSelectorPreviewState.severityRgb(severity, accentRgb);
-        boolean fault = severity != WeaponSelectorPreviewState.HealthSeverity.HEALTHY;
+                                           float hoverDim, float openAlpha, boolean beltPrimary) {
+        int rgb = WeaponSelectorPreviewState.durabilityRgb(healthRatio, accentRgb);
+        boolean fault = healthRatio < WeaponSelectorPreviewState.INTACT_RATIO_THRESHOLD;
         if (isHover) {
-            return (beltPrimary || fault)
-                    ? ((0x88 << 24) | scaleRgb(rgb, fault ? 0.82f : 0.62f))
-                    : ((0x4C << 24) | scaleRgb(rgb, 0.50f));
+            float alpha = (beltPrimary || fault) ? 0x88 : 0x4C;
+            float scale = (beltPrimary || fault) ? (fault ? 0.86f : 0.62f) : 0.50f;
+            int a = Math.clamp(Math.round(alpha * openAlpha), 0, 255);
+            return (a << 24) | scaleRgb(rgb, scale);
         }
-        if (anyHovered) return ((fault ? 0x42 : 0x14) << 24) | scaleRgb(rgb, fault ? 0.72f : 0.48f);
-        if (isActive) {
-            return (beltPrimary || fault)
-                    ? ((0x6C << 24) | scaleRgb(rgb, fault ? 0.80f : 0.58f))
-                    : ((0x34 << 24) | scaleRgb(rgb, 0.48f));
-        }
-        return ((fault ? 0x62 : 0x20) << 24) | scaleRgb(rgb, fault ? 0.76f : 0.50f);
+        float baseAlpha = isActive ? ((beltPrimary || fault) ? 0x6C : 0x34) : (fault ? 0x62 : 0x20);
+        float dimAlpha = fault ? 0x42 : 0x14;
+        float baseScale = isActive ? ((beltPrimary || fault) ? (fault ? 0.84f : 0.58f) : 0.48f) : (fault ? 0.80f : 0.50f);
+        float dimScale = fault ? 0.76f : 0.48f;
+        int a = Math.clamp(Math.round(lerp(baseAlpha, dimAlpha, hoverDim) * openAlpha), 0, 255);
+        return (a << 24) | scaleRgb(rgb, lerp(baseScale, dimScale, hoverDim));
     }
 
     private static void emitSubsystemHitboxBones(PoseStack pose, Matrix4f projection, AbstractSubsystem subsystem,
@@ -662,17 +760,20 @@ public final class VehicleModelElement extends Element {
         }
     }
 
-    private static void drawWeaponMarkers(PoseStack pose, WeaponSelectorPreviewState state,
+    private static void drawWeaponMarkers(PoseStack pose, SeatMapLayout.Snapshot layout,
+                                          WeaponSelectorPreviewState state,
                                           Matrix4f projection, float partialTick,
                                           float x, float y, float width, float height,
+                                          Set<AbstractSubsystem> weaponSubsystems,
+                                          float hoverDim, float openAlpha, float hoverLockT,
                                           List<WeaponSelectorGeometry.Point2f> projectedHovered) {
         WeaponControllerSubsystem hovered = state.hoveredWeapon();
-        boolean anyHovered = hovered != null;
         List<WeaponControllerSubsystem> ordered = orderedWeaponCandidates(state);
         Matrix4f gui = pose.last().pose();
         pose.pushPose();
         try {
             pose.translate(0f, 0f, 0.02f);
+            drawNonWeaponFaultOutlines(gui, layout, state, projection, partialTick, weaponSubsystems, hoverDim, openAlpha);
             Text badgeText = new Text();
             badgeText.fontSize = 11;
             badgeText.lineHeight = 12;
@@ -688,18 +789,22 @@ public final class VehicleModelElement extends Element {
                 boolean multiBelt = wc.getAvailableBelts().size() > 1 && effectiveBelt != null;
                 List<float[]> placedRackLabelRects = isHover ? new ArrayList<>() : null;
                 for (AbstractSubsystem rack : wc.getAllBoundAmmoSuppliers()) {
-                    var rackSeverity = WeaponSelectorPreviewState.subsystemSeverity(rack);
-                    boolean rackFault = rackSeverity != WeaponSelectorPreviewState.HealthSeverity.HEALTHY;
+                    float rackHealth = WeaponSelectorPreviewState.subsystemHealthRatio(rack);
+                    var rackSeverity = WeaponSelectorPreviewState.severityForRatio(rackHealth);
+                    boolean rackFault = rackHealth < WeaponSelectorPreviewState.INTACT_RATIO_THRESHOLD;
                     boolean beltPrimary = !multiBelt || isPrimaryBeltSupplier(rack, effectiveBelt);
-                    int rackRgb = WeaponSelectorPreviewState.severityRgb(rackSeverity, state.accentRgb());
-                    int rackOutline = 0;
+                    int rackRgb = WeaponSelectorPreviewState.durabilityRgb(rackHealth, state.accentRgb());
+                    float rackOutlineAlpha;
                     if (isHover) {
-                        rackOutline = WeaponSelectorPreviewState.argb(rackRgb, (beltPrimary || rackFault) ? 0.84f : 0.40f);
-                    } else if (!anyHovered && isActive) {
-                        rackOutline = (beltPrimary || rackFault) ? WeaponSelectorPreviewState.argb(rackRgb, rackFault ? 0.82f : 0.48f) : 0;
+                        rackOutlineAlpha = ((beltPrimary || rackFault) ? 0.84f : 0.40f) * openAlpha;
                     } else if (rackFault) {
-                        rackOutline = WeaponSelectorPreviewState.argb(rackRgb, anyHovered ? 0.45f : 0.72f);
+                        rackOutlineAlpha = lerp(isActive ? 0.82f : 0.72f, 0.45f, hoverDim) * openAlpha;
+                    } else if (isActive && beltPrimary) {
+                        rackOutlineAlpha = lerp(0.48f, 0f, hoverDim) * openAlpha;
+                    } else {
+                        rackOutlineAlpha = 0f;
                     }
+                    int rackOutline = rackOutlineAlpha > 0.01f ? WeaponSelectorPreviewState.argb(rackRgb, rackOutlineAlpha) : 0;
 
                     var part = rack.getSubPart().getPart();
                     List<HitBox> rackBoxes = part.findHitBoxes(rack);
@@ -720,30 +825,34 @@ public final class VehicleModelElement extends Element {
                             }
                         }
                     }
-                    if (isHover && anchorCount > 0) {
+                    if (isHover && anchorCount > 0 && hoverLockT > 0.05f) {
                         String microText = formatRackMicroLabel(rack, rackSeverity);
                         if (!microText.isEmpty()) {
                             drawRackMicroLabel(pose, gui, microText, sumX / anchorCount, sumY / anchorCount,
-                                    rackRgb, beltPrimary || rackFault, x, y, width, height, placedRackLabelRects);
+                                    rackRgb, beltPrimary || rackFault, hoverLockT * openAlpha,
+                                    x, y, width, height, placedRackLabelRects);
                         }
                     }
                 }
 
                 boolean badgeDrawn = false;
                 for (LauncherSubsystem launcher : wc.getAllBoundLaunchers()) {
-                    var launcherSeverity = WeaponSelectorPreviewState.subsystemSeverity(launcher);
-                    boolean launcherFault = launcherSeverity != WeaponSelectorPreviewState.HealthSeverity.HEALTHY;
-                    boolean launcherDestroyed = launcherSeverity == WeaponSelectorPreviewState.HealthSeverity.DESTROYED;
-                    int launcherRgb = WeaponSelectorPreviewState.severityRgb(launcherSeverity, state.accentRgb());
+                    float launcherHealth = WeaponSelectorPreviewState.subsystemHealthRatio(launcher);
+                    boolean launcherFault = launcherHealth < WeaponSelectorPreviewState.INTACT_RATIO_THRESHOLD;
+                    boolean launcherDestroyed = launcherHealth <= 0f;
+                    int launcherRgb = WeaponSelectorPreviewState.durabilityRgb(launcherHealth, state.accentRgb());
 
-                    float markerAlpha = isHover ? 1.0f : (anyHovered ? (launcherFault ? 0.56f : 0.28f) : (isActive || launcherFault ? 0.96f : 0.44f));
+                    float markerAlpha = (isHover
+                            ? 1.0f
+                            : lerp(isActive || launcherFault ? 0.96f : 0.44f, launcherFault ? 0.56f : 0.28f, hoverDim)) * openAlpha;
                     int markerColor = WeaponSelectorPreviewState.argb(launcherRgb, markerAlpha);
-                    int launcherOutlineColor = isHover
-                            ? WeaponSelectorPreviewState.argb(launcherRgb, 1.0f)
-                            : (!anyHovered && (isActive || launcherFault) ? WeaponSelectorPreviewState.argb(launcherRgb, 0.90f)
-                            : (anyHovered && launcherFault ? WeaponSelectorPreviewState.argb(launcherRgb, 0.52f)
-                            : (!anyHovered ? WeaponSelectorPreviewState.argb(launcherRgb, 0.32f) : 0)));
-                    int dirColor = WeaponSelectorPreviewState.argb(launcherRgb, isHover ? 0.90f : (anyHovered ? 0.20f : 0.60f));
+                    float outlineAlpha = (isHover
+                            ? 1.0f
+                            : lerp(isActive || launcherFault ? 0.90f : 0.32f, launcherFault ? 0.52f : 0f, hoverDim)) * openAlpha;
+                    int launcherOutlineColor = outlineAlpha > 0.01f
+                            ? WeaponSelectorPreviewState.argb(launcherRgb, outlineAlpha) : 0;
+                    int dirColor = WeaponSelectorPreviewState.argb(launcherRgb,
+                            (isHover ? 0.90f : lerp(0.60f, 0.20f, hoverDim)) * openAlpha);
 
                     if (launcherOutlineColor != 0) {
                         var part = launcher.getSubPart().getPart();
@@ -777,47 +886,83 @@ public final class VehicleModelElement extends Element {
                     if (launcherDestroyed) {
                         // 损毁发射器：双层暗墨衬底 + 警示红 ×，不再绘制可开火菱形靶标
                         float xr = isHover ? 6.5f : 5.2f;
-                        int darkCase = 0xCC111412;
+                        int darkCase = WeaponSelectorPreviewState.argb(0x111412, 0.80f * openAlpha);
                         MaintenanceModelAnnotations.line(gui, px - xr, py - xr, px + xr, py + xr, 1.5f, darkCase);
                         MaintenanceModelAnnotations.line(gui, px - xr, py + xr, px + xr, py - xr, 1.5f, darkCase);
                         MaintenanceModelAnnotations.line(gui, px - xr, py - xr, px + xr, py + xr, 0.75f, markerColor);
                         MaintenanceModelAnnotations.line(gui, px - xr, py + xr, px + xr, py - xr, 0.75f, markerColor);
                     } else {
                         float radius = isHover ? 7.0f : (isActive ? 5.5f : 4.2f);
-                        Graph.drawDiamond(gui, px, py, radius + 1.5f, WeaponSelectorPreviewState.DEFAULT_DARK_INK);
+                        int darkDiamond = WeaponSelectorPreviewState.argb(0x111412, openAlpha);
+                        Graph.drawDiamond(gui, px, py, radius + 1.5f, darkDiamond);
                         Graph.drawDiamond(gui, px, py, radius, markerColor);
                         if (!isActive && !isHover) {
-                            Graph.drawDiamond(gui, px, py, Math.max(1.8f, radius - 1.8f), WeaponSelectorPreviewState.DEFAULT_DARK_INK);
+                            Graph.drawDiamond(gui, px, py, Math.max(1.8f, radius - 1.8f), darkDiamond);
                         }
                     }
 
-                    if (isHover) {
-                        float b = 12.5f;
-                        float tick = 4.5f;
-                        MaintenanceModelAnnotations.line(gui, px - b, py - b, px - b + tick, py - b, markerColor);
-                        MaintenanceModelAnnotations.line(gui, px - b, py - b, px - b, py - b + tick, markerColor);
-                        MaintenanceModelAnnotations.line(gui, px + b - tick, py - b, px + b, py - b, markerColor);
-                        MaintenanceModelAnnotations.line(gui, px + b, py - b, px + b, py - b + tick, markerColor);
-                        MaintenanceModelAnnotations.line(gui, px - b, py + b, px - b + tick, py + b, markerColor);
-                        MaintenanceModelAnnotations.line(gui, px - b, py + b - tick, px - b, py + b, markerColor);
-                        MaintenanceModelAnnotations.line(gui, px + b - tick, py + b, px + b, py + b, markerColor);
-                        MaintenanceModelAnnotations.line(gui, px + b, py + b - tick, px + b, py + b, markerColor);
+                    if (isHover && hoverLockT > 0.02f) {
+                        // 125 ms 四角锁定收拢动效（20 px → 12.5 px）
+                        float b = 12.5f + 7.5f * (1f - hoverLockT);
+                        float tick = 3.5f + 1.0f * hoverLockT;
+                        int bracketColor = WeaponSelectorPreviewState.argb(launcherRgb,
+                                (0.25f + 0.75f * hoverLockT) * openAlpha);
+                        MaintenanceModelAnnotations.line(gui, px - b, py - b, px - b + tick, py - b, bracketColor);
+                        MaintenanceModelAnnotations.line(gui, px - b, py - b, px - b, py - b + tick, bracketColor);
+                        MaintenanceModelAnnotations.line(gui, px + b - tick, py - b, px + b, py - b, bracketColor);
+                        MaintenanceModelAnnotations.line(gui, px + b, py - b, px + b, py - b + tick, bracketColor);
+                        MaintenanceModelAnnotations.line(gui, px - b, py + b, px - b + tick, py + b, bracketColor);
+                        MaintenanceModelAnnotations.line(gui, px - b, py + b - tick, px - b, py + b, bracketColor);
+                        MaintenanceModelAnnotations.line(gui, px + b - tick, py + b, px + b, py + b, bracketColor);
+                        MaintenanceModelAnnotations.line(gui, px + b, py + b - tick, px + b, py + b, bracketColor);
                     }
 
-                    if (!launcherDestroyed && isActive && !anyHovered && !badgeDrawn) {
+                    float badgeAlpha = (1f - hoverDim) * openAlpha;
+                    if (!launcherDestroyed && isActive && badgeAlpha > 0.08f && !badgeDrawn) {
                         badgeDrawn = true;
                         badgeText.content = slotBadge;
+                        badgeText.color = new Color(WeaponSelectorPreviewState.argb(0x111412, badgeAlpha));
                         float tw = (float) Text.measureText(badgeText);
                         float bx = px + 9.0f;
                         float by = py - 14.0f;
-                        Graph.drawFillRect(gui, bx - 1f, by - 1f, bx + tw + 7f, by + 16f, WeaponSelectorPreviewState.DEFAULT_DARK_INK);
-                        Graph.drawFillRect(gui, bx, by, bx + tw + 6f, by + 15f, WeaponSelectorPreviewState.argb(launcherRgb, 0.96f));
+                        Graph.drawFillRect(gui, bx - 1f, by - 1f, bx + tw + 7f, by + 16f,
+                                WeaponSelectorPreviewState.argb(0x111412, badgeAlpha));
+                        Graph.drawFillRect(gui, bx, by, bx + tw + 6f, by + 15f,
+                                WeaponSelectorPreviewState.argb(launcherRgb, 0.96f * badgeAlpha));
                         FontDrawer.drawFont(pose, badgeText, new Position(bx + 3f, by + 2f));
                     }
                 }
             }
         } finally {
             pose.popPose();
+        }
+    }
+
+    private static void drawNonWeaponFaultOutlines(Matrix4f gui, SeatMapLayout.Snapshot layout,
+                                                   WeaponSelectorPreviewState state, Matrix4f projection,
+                                                   float partialTick, Set<AbstractSubsystem> weaponSubsystems,
+                                                   float hoverDim, float openAlpha) {
+        Set<AbstractSubsystem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (SubPart sub : layout.subParts()) {
+            if (sub.isRemoved) continue;
+            for (AbstractSubsystem subsystem : sub.ownSubsystems()) {
+                if (weaponSubsystems.contains(subsystem) || !seen.add(subsystem)) continue;
+                if (subsystem instanceof BasicSubsystem basic && basic.isHidden()) continue;
+                float health = WeaponSelectorPreviewState.subsystemHealthRatio(subsystem);
+                // 仅对重损（<50%）或损毁的非武器子系统加 1px 受击箱描边，轻损与完好保持零线框以免杂乱
+                if (health >= 0.50f) continue;
+                List<HitBox> boxes = sub.getPart().findHitBoxes(subsystem);
+                if (boxes.isEmpty()) continue;
+                int rgb = WeaponSelectorPreviewState.durabilityRgb(health, state.accentRgb());
+                float alpha = (health <= 0f
+                        ? lerp(0.78f, 0.42f, hoverDim)
+                        : lerp(0.58f, 0.30f, hoverDim)) * openAlpha;
+                int outlineColor = WeaponSelectorPreviewState.argb(rgb, alpha);
+                for (HitBox box : boxes) {
+                    MaintenanceModelAnnotations.drawHitboxOutline(
+                            gui, projection, box.getSubPart(), box, partialTick, outlineColor);
+                }
+            }
         }
     }
 
@@ -842,13 +987,14 @@ public final class VehicleModelElement extends Element {
 
     private static void drawRackMicroLabel(PoseStack pose, Matrix4f gui, String content,
                                            float anchorX, float anchorY, int rgb, boolean prominent,
+                                           float fadeAlpha,
                                            float areaX, float areaY, float areaW, float areaH,
                                            List<float[]> placedRects) {
         Text label = new Text();
         label.fontSize = 10;
         label.lineHeight = 11;
         label.content = content;
-        label.color = new Color(WeaponSelectorPreviewState.argb(rgb, prominent ? 0.98f : 0.72f));
+        label.color = new Color(WeaponSelectorPreviewState.argb(rgb, (prominent ? 0.98f : 0.72f) * fadeAlpha));
 
         float tw = (float) Text.measureText(label);
         float pillW = tw + 8f;
@@ -878,11 +1024,11 @@ public final class VehicleModelElement extends Element {
         float cy = ly + pillH * 0.5f;
         if (Math.hypot(cx - anchorX, cy - anchorY) > 10f) {
             MaintenanceModelAnnotations.line(gui, anchorX, anchorY, cx, cy,
-                    WeaponSelectorPreviewState.argb(rgb, prominent ? 0.55f : 0.30f));
+                    WeaponSelectorPreviewState.argb(rgb, (prominent ? 0.55f : 0.30f) * fadeAlpha));
         }
 
-        int borderColor = WeaponSelectorPreviewState.argb(rgb, prominent ? 0.85f : 0.42f);
-        int bgColor = prominent ? 0xD8111412 : 0xB8111412;
+        int borderColor = WeaponSelectorPreviewState.argb(rgb, (prominent ? 0.85f : 0.42f) * fadeAlpha);
+        int bgColor = WeaponSelectorPreviewState.argb(0x111412, (prominent ? 0.85f : 0.72f) * fadeAlpha);
         Graph.drawFillRect(gui, lx - 1f, ly - 1f, lx + pillW + 1f, ly + pillH + 1f, borderColor);
         Graph.drawFillRect(gui, lx, ly, lx + pillW, ly + pillH, bgColor);
         FontDrawer.drawFont(pose, label, new Position(lx + 4f, ly + 2f));

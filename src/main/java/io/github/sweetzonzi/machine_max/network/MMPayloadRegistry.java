@@ -49,7 +49,9 @@ public class MMPayloadRegistry {
         // 10.0.0 新增座位目标锁定上行载荷：锁定请求携带目标身份，清除请求无负载。
         // 11.0.0 锁定和清锁请求均以两个 VarInt 指定持锁宿主的子零件 ID 和子系统序号，只有锁定请求后接目标身份。
         // 12.0.0 新增 WeaponSelectionPayload：双向同步第二层运行期武器激活子集与切弹请求。
-        final PayloadRegistrar input = event.registrar("input:12.0.0");
+        // 13.0.0 将 ControlGroup 与 ActiveWeaponSelection.WireSnapshot 扩展为 4 路武器槽（weapon_1..4），
+        // 并经 IWeaponControlHost 统一支持载具座椅与 ARMS-Core 机娘中枢。
+        final PayloadRegistrar input = event.registrar("input:13.0.0");
         input.playToServer(MountEditRequest.TYPE, MountEditRequest.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditRequest::handle));
         // TrackLinkData#STREAM_CODEC 依次编码 clockwise 绕向、track_type 型号 id 与 link_count 节数，

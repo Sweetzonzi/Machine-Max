@@ -39,6 +39,8 @@ public final class WeaponSelectorClient {
     private static boolean armed;
     private static boolean openedOverlay;
     private static long pressStartNs;
+    /** 仅当叠层由本载具座椅状态机打开时为真，避免在未乘车时干扰 ARMS-Core 等外部宿主打开的快切叠层。 */
+    private static boolean ownsOverlay;
 
     private WeaponSelectorClient() {
     }
@@ -53,9 +55,10 @@ public final class WeaponSelectorClient {
                 && mc.isWindowActive();
 
         if (!eligible) {
-            if (WeaponSelectorOverlay.isOpen()) {
+            if (ownsOverlay && WeaponSelectorOverlay.isOpen()) {
                 WeaponSelectorOverlay.close(false);
             }
+            ownsOverlay = false;
             armed = false;
             openedOverlay = false;
             return;
@@ -63,6 +66,7 @@ public final class WeaponSelectorClient {
 
         if (WeaponSelectorOverlay.isOpen() && WeaponSelectorOverlay.activeSource() != controllable) {
             WeaponSelectorOverlay.close(false);
+            ownsOverlay = false;
             openedOverlay = false;
         }
 
@@ -73,27 +77,30 @@ public final class WeaponSelectorClient {
                 openedOverlay = false;
                 pressStartNs = now;
             } else if (!openedOverlay && now - pressStartNs >= HOLD_THRESHOLD_NS) {
-                if (canOpenSelector(controllable)) {
+                if (controllable.hasAnyCandidateWeapon()) {
                     releaseHeldTriggers();
-                    openedOverlay = WeaponSelectorOverlay.open(controllable);
                 }
+                openedOverlay = WeaponSelectorOverlay.open(controllable);
+                ownsOverlay = openedOverlay;
             }
-            if (WeaponSelectorOverlay.isOpen()) {
+            if (ownsOverlay && WeaponSelectorOverlay.isOpen()) {
                 WeaponSelectorOverlay.tickOpen();
             }
             return;
         }
 
         if (!armed) {
-            if (WeaponSelectorOverlay.isOpen()) {
+            if (ownsOverlay && WeaponSelectorOverlay.isOpen()) {
                 WeaponSelectorOverlay.close(true);
             }
+            ownsOverlay = false;
             return;
         }
 
         boolean wasOverlayOpen = openedOverlay;
         armed = false;
         openedOverlay = false;
+        ownsOverlay = false;
         if (wasOverlayOpen) {
             WeaponSelectorOverlay.close(true);
         } else {
@@ -107,7 +114,7 @@ public final class WeaponSelectorClient {
      */
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onMouseButtonFallback(InputEvent.MouseButton.Pre event) {
-        if (WeaponSelectorOverlay.isOpen()) {
+        if (WeaponSelectorOverlay.isOpen() && Minecraft.getInstance().screen == null) {
             event.setCanceled(true);
         }
     }
@@ -118,7 +125,7 @@ public final class WeaponSelectorClient {
      */
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onMouseScrollFallback(InputEvent.MouseScrollingEvent event) {
-        if (WeaponSelectorOverlay.isOpen()) {
+        if (WeaponSelectorOverlay.isOpen() && Minecraft.getInstance().screen == null) {
             event.setCanceled(true);
         }
     }
@@ -127,13 +134,6 @@ public final class WeaponSelectorClient {
     private static void releaseHeldTriggers() {
         PacketDistributor.sendToServer(new RegularInputPayload(KeyInputMapping.MAIN_FIRE.getValue(), 1));
         PacketDistributor.sendToServer(new RegularInputPayload(KeyInputMapping.SECONDARY_FIRE.getValue(), 1));
-    }
-
-    private static boolean canOpenSelector(AbstractControllableSubsystem controllable) {
-        ControlGroupSet cgs = controllable.getControlGroupSet();
-        if (cgs != null && !cgs.groups.isEmpty()) return true;
-        return !controllable.getCandidateMainWeaponControllers().isEmpty()
-                || !controllable.getCandidateSecondaryWeaponControllers().isEmpty();
     }
 
     private static void cycleControlGroup(AbstractControllableSubsystem sub) {

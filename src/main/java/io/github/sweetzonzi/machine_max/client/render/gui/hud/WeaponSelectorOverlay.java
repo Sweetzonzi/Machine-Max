@@ -17,10 +17,9 @@ import io.github.sweetzonzi.machine_max.client.render.gui.element.WeaponSelector
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.molang.HudWeaponSnapshot;
 import io.github.sweetzonzi.machine_max.common.mech.ammo.AmmoBelt;
 import io.github.sweetzonzi.machine_max.common.mech.control.ActiveWeaponSelection;
-import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
-import io.github.sweetzonzi.machine_max.common.mech.control.ControlMode;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.control.IWeaponControlHost;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.network.payload.ControlGroupSetEditPayload;
@@ -36,17 +35,20 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * 无边框单色 AUI 武器快切叠层控制器（纯 Java DOM API 驱动，零 JS / 零 Rhino）。
  *
- * <p>文档常驻复用，显隐仅在根元素切换 {@code mm-ws-hidden} 类；打开时释放原生鼠标指针并保持
- * {@code WASD} 机动不中断，松开 {@code Tab} 时按草稿差异一次性提交 {@link WeaponSelectionPayload}
+ * <p>打开时创建非模态 Overlay {@link Document}、释放原生鼠标指针并保持 {@code WASD} 机动不中断；
+ * 关闭时按草稿差异一次性提交 {@link WeaponSelectionPayload}，随即卸载文档并释放离屏 FBO，
+ * 确保关闭后不残留任何携带 {@code aui-mouse-events="intercept"} 的常驻文档干扰原版/模组 GUI 点击，
  * 并协同 AUI 的 {@link CursorReleaseController} 恢复指针锁定。</p>
  */
 @OnlyIn(Dist.CLIENT)
@@ -57,17 +59,33 @@ public final class WeaponSelectorOverlay {
     private static final String ACCENT_RGB_VAR = "--mm-accent-rgb";
 
     @Nullable private static Document overlayDocument;
-    @Nullable private static AbstractControllableSubsystem activeSource;
+    @Nullable private static IWeaponControlHost activeSource;
+    @Nullable private static Consumer<Boolean> closeCallback;
     private static boolean open;
     private static boolean restoreMouseGrab;
 
-    // 打开期间的本地编辑草稿（松开 Tab 时一次性提交）
-    private static final Set<WeaponControllerSubsystem> draftMain = new LinkedHashSet<>();
-    private static final Set<WeaponControllerSubsystem> draftSecondary = new LinkedHashSet<>();
-    private static boolean draftMainExplicitEmpty;
-    private static boolean draftSecondaryExplicitEmpty;
+    // 打开期间的本地编辑草稿（松开 Tab 时一次性提交），覆盖全部 4 路武器槽
+    private static final EnumMap<ActiveWeaponSelection.Slot, Set<WeaponControllerSubsystem>> draftSlots = createDraftMap();
+    private static final EnumMap<ActiveWeaponSelection.Slot, Boolean> draftExplicitEmpty = createEmptyFlagMap();
     private static final Map<WeaponControllerSubsystem, Integer> draftBelts = new IdentityHashMap<>();
     private static boolean dirty;
+
+    private static EnumMap<ActiveWeaponSelection.Slot, Set<WeaponControllerSubsystem>> createDraftMap() {
+        EnumMap<ActiveWeaponSelection.Slot, Set<WeaponControllerSubsystem>> map =
+                new EnumMap<>(ActiveWeaponSelection.Slot.class);
+        for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
+            map.put(slot, new LinkedHashSet<>());
+        }
+        return map;
+    }
+
+    private static EnumMap<ActiveWeaponSelection.Slot, Boolean> createEmptyFlagMap() {
+        EnumMap<ActiveWeaponSelection.Slot, Boolean> map = new EnumMap<>(ActiveWeaponSelection.Slot.class);
+        for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
+            map.put(slot, false);
+        }
+        return map;
+    }
 
     private static final WeaponSelectorPreviewState previewState = new WeaponSelectorPreviewState();
     @Nullable private static WeaponControllerSubsystem hoveredWeapon;
@@ -81,13 +99,23 @@ public final class WeaponSelectorOverlay {
     }
 
     @Nullable
-    public static AbstractControllableSubsystem activeSource() {
+    public static IWeaponControlHost activeSource() {
         return activeSource;
     }
 
     /** 打开快切叠层：初始化草稿、释放鼠标指针并绑定 3D 载体预览与折线元素。 */
-    public static boolean open(AbstractControllableSubsystem source) {
-        if (source == null || !source.isActive() || source.isDestroyed()) return false;
+    public static boolean open(IWeaponControlHost source) {
+        return open(source, null);
+    }
+
+    /**
+     * 打开快切叠层，并可选注册关闭回调（参数表示本次关闭是否实际提交了草稿变更，
+     * 供 ARMS-Core 在探索态长按选枪后自动切入战斗模式等联动使用）。
+     */
+    public static boolean open(IWeaponControlHost source, @Nullable Consumer<Boolean> onClosed) {
+        if (source == null) return false;
+        AbstractSubsystem sub = source.asSubsystem();
+        if (sub == null || !sub.isActive() || sub.isDestroyed()) return false;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.screen != null || !mc.isWindowActive()) return false;
 
@@ -95,11 +123,13 @@ public final class WeaponSelectorOverlay {
         if (doc == null || doc.isDisposed() || doc.body == null) return false;
 
         activeSource = source;
+        closeCallback = onClosed;
         open = true;
         dirty = false;
         hoveredWeapon = null;
         hoveredSlot = null;
         loadDraftFrom(source);
+        previewState.markOpened();
 
         if (mc.mouseHandler.isMouseGrabbed()) {
             restoreMouseGrab = true;
@@ -109,31 +139,37 @@ public final class WeaponSelectorOverlay {
         }
 
         setHidden(doc, false);
-        bindAndRender(doc);
+        bindAndRender(doc, true);
         return true;
     }
 
     /** 关闭快切叠层；{@code commit} 为真且草稿有变动时发送轻量同步载荷。 */
     public static void close(boolean commit) {
         if (!open) return;
-        AbstractControllableSubsystem source = activeSource;
-        if (commit && dirty && source != null && source.isActive() && !source.isDestroyed()) {
-            commitDraft(source);
+        IWeaponControlHost source = activeSource;
+        Consumer<Boolean> callback = closeCallback;
+        boolean committedChanges = false;
+        if (commit && dirty && source != null) {
+            AbstractSubsystem sub = source.asSubsystem();
+            if (sub != null && sub.isActive() && !sub.isDestroyed()) {
+                commitDraft(source);
+                committedChanges = true;
+            }
         }
         open = false;
         activeSource = null;
+        closeCallback = null;
         dirty = false;
         hoveredWeapon = null;
         hoveredSlot = null;
-        draftMain.clear();
-        draftSecondary.clear();
+        for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
+            draftSlots.get(slot).clear();
+            draftExplicitEmpty.put(slot, false);
+        }
         draftBelts.clear();
         previewState.clear();
 
-        if (overlayDocument != null && !overlayDocument.isDisposed()) {
-            detachPreviewElements(overlayDocument);
-            setHidden(overlayDocument, true);
-        }
+        releaseDocument();
 
         Minecraft mc = Minecraft.getInstance();
         boolean shouldRestore = restoreMouseGrab
@@ -147,14 +183,18 @@ public final class WeaponSelectorOverlay {
             Cursor.resetToDefault();
             mc.mouseHandler.grabMouse();
         }
+        if (callback != null) {
+            callback.accept(committedChanges);
+        }
     }
 
     /** 每客户端 tick 维护打开态：若主题色或视角标签变更则轻刷视图提示。 */
     public static void tickOpen() {
         if (!open) return;
         Document doc = overlayDocument;
-        AbstractControllableSubsystem source = activeSource;
-        if (doc == null || doc.isDisposed() || source == null || !source.isActive() || source.isDestroyed()) {
+        IWeaponControlHost source = activeSource;
+        AbstractSubsystem sub = source == null ? null : source.asSubsystem();
+        if (doc == null || doc.isDisposed() || sub == null || !sub.isActive() || sub.isDestroyed()) {
             close(false);
             return;
         }
@@ -162,15 +202,21 @@ public final class WeaponSelectorOverlay {
         updateViewHint(doc);
     }
 
-    /** 移除常驻文档（登出世界时调用）。 */
+    /** 移除叠层文档并释放离屏 FBO（关闭叠层或登出世界时调用）。 */
     public static void dispose() {
         close(false);
+        releaseDocument();
+    }
+
+    private static void releaseDocument() {
         if (overlayDocument != null) {
             if (!overlayDocument.isDisposed()) {
+                detachPreviewElements(overlayDocument);
                 Element modelEl = overlayDocument.getElementById("ws-model");
                 if (modelEl instanceof VehicleModelElement vehicleModel) {
                     vehicleModel.releaseWeaponSurface();
                 }
+                setHidden(overlayDocument, true);
                 overlayDocument.remove();
             }
             overlayDocument = null;
@@ -196,7 +242,7 @@ public final class WeaponSelectorOverlay {
         created.body.addEventListener("load", event -> {
             if (open && overlayDocument != null && !overlayDocument.isDisposed()) {
                 setHidden(overlayDocument, false);
-                bindAndRender(overlayDocument);
+                bindAndRender(overlayDocument, true);
             } else if (overlayDocument != null && !overlayDocument.isDisposed()) {
                 setHidden(overlayDocument, true);
             }
@@ -205,23 +251,25 @@ public final class WeaponSelectorOverlay {
         return created;
     }
 
-    private static void loadDraftFrom(AbstractControllableSubsystem source) {
-        draftMain.clear();
-        draftSecondary.clear();
+    private static void loadDraftFrom(IWeaponControlHost source) {
         draftBelts.clear();
-        draftMain.addAll(source.getActiveMainWeaponControllers());
-        draftSecondary.addAll(source.getActiveSecondaryWeaponControllers());
-        draftMainExplicitEmpty = source.isWeaponSlotExplicitEmpty(ActiveWeaponSelection.Slot.MAIN);
-        draftSecondaryExplicitEmpty = source.isWeaponSlotExplicitEmpty(ActiveWeaponSelection.Slot.SECONDARY);
+        for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
+            Set<WeaponControllerSubsystem> set = draftSlots.get(slot);
+            set.clear();
+            set.addAll(source.getActiveWeaponControllers(slot));
+            draftExplicitEmpty.put(slot, source.isWeaponSlotExplicitEmpty(slot));
+        }
     }
 
-    private static void commitDraft(AbstractControllableSubsystem source) {
-        List<ActiveWeaponSelection.TargetRef> mainRefs = draftMain.stream()
-                .filter(wc -> wc.isActive() && !wc.isDestroyed() && !wc.getSubPart().isRemoved)
-                .map(ActiveWeaponSelection.TargetRef::of).toList();
-        List<ActiveWeaponSelection.TargetRef> secRefs = draftSecondary.stream()
-                .filter(wc -> wc.isActive() && !wc.isDestroyed() && !wc.getSubPart().isRemoved)
-                .map(ActiveWeaponSelection.TargetRef::of).toList();
+    private static void commitDraft(IWeaponControlHost source) {
+        List<ActiveWeaponSelection.SlotSnapshot> slotSnaps = new ArrayList<>(ActiveWeaponSelection.Slot.COUNT);
+        for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
+            List<ActiveWeaponSelection.TargetRef> refs = draftSlots.get(slot).stream()
+                    .filter(wc -> wc.isActive() && !wc.isDestroyed() && !wc.getSubPart().isRemoved)
+                    .map(ActiveWeaponSelection.TargetRef::of).toList();
+            boolean explicitEmpty = Boolean.TRUE.equals(draftExplicitEmpty.get(slot)) && refs.isEmpty();
+            slotSnaps.add(new ActiveWeaponSelection.SlotSnapshot(refs, explicitEmpty));
+        }
         List<ActiveWeaponSelection.BeltSelection> belts = new ArrayList<>(draftBelts.size());
         for (Map.Entry<WeaponControllerSubsystem, Integer> entry : draftBelts.entrySet()) {
             WeaponControllerSubsystem wc = entry.getKey();
@@ -229,27 +277,23 @@ public final class WeaponSelectorOverlay {
                 belts.add(new ActiveWeaponSelection.BeltSelection(ActiveWeaponSelection.TargetRef.of(wc), entry.getValue()));
             }
         }
-        ActiveWeaponSelection.WireSnapshot snapshot = new ActiveWeaponSelection.WireSnapshot(
-                mainRefs, draftMainExplicitEmpty && mainRefs.isEmpty(),
-                secRefs, draftSecondaryExplicitEmpty && secRefs.isEmpty(),
-                belts
-        );
+        ActiveWeaponSelection.WireSnapshot snapshot = new ActiveWeaponSelection.WireSnapshot(slotSnaps, belts);
         // 本地即时应用以零延迟刷新 HUD，同时上行由服务端权威校验并回发确认
         source.applyWeaponSelection(snapshot, false);
         PacketDistributor.sendToServer(new WeaponSelectionPayload(
-                source.getSubPart().getId(),
-                source.getSubPart().subsystemIndex(source),
+                source.getWeaponHostSubPartId(),
+                source.getWeaponHostSubsystemIndex(),
                 snapshot
         ));
     }
 
-    private static void bindAndRender(Document doc) {
-        AbstractControllableSubsystem source = activeSource;
+    private static void bindAndRender(Document doc, boolean animateEntrance) {
+        IWeaponControlHost source = activeSource;
         if (source == null || doc.body == null) return;
         try (Document.ContextScope ignored = Document.withContext(doc)) {
             int accentRgb = applyAccentColor(doc);
             renderHeader(doc, source);
-            renderSlots(doc, source);
+            renderSlots(doc, source, animateEntrance);
             syncPreviewState(doc, source, accentRgb);
             updateViewHint(doc);
         }
@@ -272,10 +316,14 @@ public final class WeaponSelectorOverlay {
         return rgb;
     }
 
-    private static void renderHeader(Document doc, AbstractControllableSubsystem source) {
+    private static void renderHeader(Document doc, IWeaponControlHost source) {
         Element titleEl = doc.getElementById("ws-title");
         if (titleEl != null) {
-            titleEl.setTextContent(Component.translatable(source.getName()).getString());
+            titleEl.setTextContent(Component.translatable(source.asSubsystem().getName()).getString());
+        }
+        Element hintEl = doc.getElementById("ws-hint");
+        if (hintEl != null) {
+            hintEl.setTextContent(source.getWeaponSelectorHint());
         }
         Element groupsEl = doc.getElementById("ws-groups");
         if (groupsEl == null) return;
@@ -290,7 +338,7 @@ public final class WeaponSelectorOverlay {
         }
     }
 
-    private static void appendGroupTab(Document doc, Element container, AbstractControllableSubsystem source,
+    private static void appendGroupTab(Document doc, Element container, IWeaponControlHost source,
                                        ControlGroupSet cgs, int targetIndex, String groupNameKey) {
         // ApricityUI 的 appendChild 会对离树元素做重新包装并返回真正挂入文档的实例，
         // 必须先挂树再拿返回值绑定样式与事件监听。
@@ -308,14 +356,14 @@ public final class WeaponSelectorOverlay {
         });
     }
 
-    private static void switchControlGroup(AbstractControllableSubsystem source, int targetIndex) {
+    private static void switchControlGroup(IWeaponControlHost source, int targetIndex) {
         ControlGroupSet current = source.getControlGroupSet();
         if (current == null || current == ControlGroupSet.EMPTY || current.getActiveIndex() == targetIndex) return;
         ControlGroupSet modified = new ControlGroupSet(current.baseGroup, current.groups, current.getGuiActions(), targetIndex);
         source.setControlGroupSet(modified);
         PacketDistributor.sendToServer(new ControlGroupSetEditPayload(
-                source.getSubPart().getId(),
-                source.getSubPart().subsystemIndex(source),
+                source.getWeaponHostSubPartId(),
+                source.getWeaponHostSubsystemIndex(),
                 modified
         ));
         Minecraft mc = Minecraft.getInstance();
@@ -331,29 +379,51 @@ public final class WeaponSelectorOverlay {
         loadDraftFrom(source);
         dirty = false;
         if (overlayDocument != null && !overlayDocument.isDisposed()) {
-            bindAndRender(overlayDocument);
+            bindAndRender(overlayDocument, true);
         }
     }
 
-    private static void renderSlots(Document doc, AbstractControllableSubsystem source) {
+    private static void renderSlots(Document doc, IWeaponControlHost source, boolean animateEntrance) {
         Element slotsRoot = doc.getElementById("ws-slots");
         if (slotsRoot == null) return;
         clearChildren(slotsRoot);
 
-        List<WeaponControllerSubsystem> mainCandidates = source.getCandidateMainWeaponControllers();
-        List<WeaponControllerSubsystem> secondaryCandidates = source.getCandidateSecondaryWeaponControllers();
+        if (!source.isHumanoidWeaponPreview() && !source.hasAnyCandidateWeapon()) {
+            Element empty = slotsRoot.appendChild(doc.createElement("div"));
+            empty.getClassList().add("ws-empty");
+            if (animateEntrance) empty.getClassList().add("ws-slot-enter-0");
+            empty.setTextContent("— 当前席位无授权武器 —");
+            return;
+        }
 
-        renderSlotSection(doc, slotsRoot, ActiveWeaponSelection.Slot.MAIN, "1", "LMB", "主武器", mainCandidates, draftMain);
-        renderSlotSection(doc, slotsRoot, ActiveWeaponSelection.Slot.SECONDARY, "2", "RMB", "副武器", secondaryCandidates, draftSecondary);
+        int slotOrder = 0;
+        for (ActiveWeaponSelection.Slot slot : source.getVisibleWeaponSlots()) {
+            List<WeaponControllerSubsystem> candidates = source.getCandidateWeaponControllers(slot);
+            renderSlotSection(
+                    doc, slotsRoot, source, slot,
+                    slot.badge(),
+                    source.getWeaponSlotKeyLabel(slot),
+                    source.getWeaponSlotTitle(slot),
+                    candidates,
+                    draftSlots.get(slot),
+                    animateEntrance ? slotOrder : -1
+            );
+            slotOrder++;
+        }
     }
 
-    private static void renderSlotSection(Document doc, Element root, ActiveWeaponSelection.Slot slot,
+    private static void renderSlotSection(Document doc, Element root, IWeaponControlHost source,
+                                          ActiveWeaponSelection.Slot slot,
                                           String slotNumber, String keyLabel, String title,
                                           List<WeaponControllerSubsystem> candidates,
-                                          Set<WeaponControllerSubsystem> activeSet) {
+                                          Set<WeaponControllerSubsystem> activeSet,
+                                          int entranceOrder) {
         // 先自顶向下 appendChild 再持有已入树元素，避免监听闭包捕获离树副本导致 isConnected() 恒为假
         Element block = root.appendChild(doc.createElement("div"));
         block.getClassList().add("ws-slot");
+        if (entranceOrder >= 0) {
+            block.getClassList().add("ws-slot-enter-" + Math.min(entranceOrder, 3));
+        }
 
         Element head = block.appendChild(doc.createElement("div"));
         head.getClassList().add("ws-slot-head");
@@ -377,11 +447,12 @@ public final class WeaponSelectorOverlay {
             Element tag = head.appendChild(doc.createElement("span"));
             tag.getClassList().add("ws-slot-tag");
             tag.setTextContent("[×" + activeSet.size() + "]");
-        } else if (activeSet.isEmpty() && !candidates.isEmpty()) {
+        } else if (activeSet.isEmpty() && (!candidates.isEmpty()
+                || (source.isHumanoidWeaponPreview() && slot == ActiveWeaponSelection.Slot.WEAPON_2))) {
             Element tag = head.appendChild(doc.createElement("span"));
             tag.getClassList().add("ws-slot-tag");
             tag.getClassList().add("is-empty");
-            tag.setTextContent("[停用]");
+            tag.setTextContent(source.getWeaponSlotEmptyTag(slot));
         }
 
         if (candidates.isEmpty()) {
@@ -411,7 +482,9 @@ public final class WeaponSelectorOverlay {
         item.getClassList().add("ws-item");
         if (active) item.getClassList().add("is-active");
         if (severity == WeaponSelectorPreviewState.HealthSeverity.DESTROYED) item.getClassList().add("is-destroyed");
+        else if (severity == WeaponSelectorPreviewState.HealthSeverity.CRITICAL) item.getClassList().add("is-critical");
         else if (severity == WeaponSelectorPreviewState.HealthSeverity.DAMAGED) item.getClassList().add("is-damaged");
+        else if (severity == WeaponSelectorPreviewState.HealthSeverity.LIGHT) item.getClassList().add("is-light-damage");
         else if (dry) item.getClassList().add("is-dry");
         if (hoveredWeapon == wc && hoveredSlot == slot) {
             item.getClassList().add("is-hovered");
@@ -495,7 +568,7 @@ public final class WeaponSelectorOverlay {
     }
 
     private static void onWeaponClicked(ActiveWeaponSelection.Slot slot, WeaponControllerSubsystem wc, boolean rightClick) {
-        Set<WeaponControllerSubsystem> set = slot == ActiveWeaponSelection.Slot.MAIN ? draftMain : draftSecondary;
+        Set<WeaponControllerSubsystem> set = draftSlots.get(slot);
         if (!rightClick) {
             set.clear();
             set.add(wc);
@@ -511,14 +584,14 @@ public final class WeaponSelectorOverlay {
         }
         dirty = true;
         if (overlayDocument != null && !overlayDocument.isDisposed()) {
-            bindAndRender(overlayDocument);
+            bindAndRender(overlayDocument, false);
         }
     }
 
     private static void onBeltClicked(ActiveWeaponSelection.Slot slot, WeaponControllerSubsystem wc,
                                       int beltIndex, boolean rightClick) {
         draftBelts.put(wc, beltIndex);
-        Set<WeaponControllerSubsystem> set = slot == ActiveWeaponSelection.Slot.MAIN ? draftMain : draftSecondary;
+        Set<WeaponControllerSubsystem> set = draftSlots.get(slot);
         if (!set.contains(wc)) {
             if (!rightClick) set.clear();
             set.add(wc);
@@ -526,13 +599,12 @@ public final class WeaponSelectorOverlay {
         }
         dirty = true;
         if (overlayDocument != null && !overlayDocument.isDisposed()) {
-            bindAndRender(overlayDocument);
+            bindAndRender(overlayDocument, false);
         }
     }
 
     private static void setExplicitEmpty(ActiveWeaponSelection.Slot slot, boolean value) {
-        if (slot == ActiveWeaponSelection.Slot.MAIN) draftMainExplicitEmpty = value;
-        else draftSecondaryExplicitEmpty = value;
+        draftExplicitEmpty.put(slot, value);
     }
 
     private static int resolveSelectedBeltIndex(WeaponControllerSubsystem wc, List<AmmoBelt> belts) {
@@ -564,24 +636,29 @@ public final class WeaponSelectorOverlay {
         return Integer.toString(opt.reserveRemaining());
     }
 
-    private static void syncPreviewState(Document doc, AbstractControllableSubsystem source, int accentRgb) {
+    private static void syncPreviewState(Document doc, IWeaponControlHost source, int accentRgb) {
+        List<ActiveWeaponSelection.Slot> visibleSlots = source.getVisibleWeaponSlots();
         List<WeaponControllerSubsystem> candidates = new ArrayList<>();
         Set<WeaponControllerSubsystem> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        for (WeaponControllerSubsystem wc : source.getCandidateMainWeaponControllers()) {
-            if (seen.add(wc)) candidates.add(wc);
-        }
-        for (WeaponControllerSubsystem wc : source.getCandidateSecondaryWeaponControllers()) {
-            if (seen.add(wc)) candidates.add(wc);
+        for (ActiveWeaponSelection.Slot slot : visibleSlots) {
+            for (WeaponControllerSubsystem wc : source.getCandidateWeaponControllers(slot)) {
+                if (seen.add(wc)) candidates.add(wc);
+            }
         }
 
         Map<WeaponControllerSubsystem, String> badges = WeaponSelectorPreviewState.identityMap();
         Map<WeaponControllerSubsystem, AmmoBelt> selectedBelts = new IdentityHashMap<>();
         for (WeaponControllerSubsystem wc : candidates) {
-            boolean inMain = draftMain.contains(wc);
-            boolean inSec = draftSecondary.contains(wc);
-            if (inMain && inSec) badges.put(wc, "1/2");
-            else if (inMain) badges.put(wc, "1");
-            else if (inSec) badges.put(wc, "2");
+            StringBuilder badgeBuilder = new StringBuilder();
+            for (ActiveWeaponSelection.Slot slot : visibleSlots) {
+                if (draftSlots.get(slot).contains(wc)) {
+                    if (!badgeBuilder.isEmpty()) badgeBuilder.append('/');
+                    badgeBuilder.append(slot.badge());
+                }
+            }
+            if (!badgeBuilder.isEmpty()) {
+                badges.put(wc, badgeBuilder.toString());
+            }
 
             List<AmmoBelt> belts = wc.getAvailableBelts();
             int selIdx = resolveSelectedBeltIndex(wc, belts);
@@ -590,8 +667,8 @@ public final class WeaponSelectorOverlay {
             }
         }
 
-        boolean humanoid = source.getControlGroupSet().getEffectiveControlMode() == ControlMode.MECH;
-        var assembly = source.getSubPart().part.assembly;
+        boolean humanoid = source.isHumanoidWeaponPreview();
+        var assembly = source.asSubsystem().getSubPart().part.assembly;
         previewState.configure(assembly, humanoid, candidates, badges, selectedBelts, accentRgb);
 
         Element modelEl = doc.getElementById("ws-model");

@@ -167,32 +167,32 @@ public class ControlGroupSet {
         return result;
     }
 
-    /**
-     * 获取当前有效的主武器控制输出目标：以 baseGroup 为基准，激活子组同频道覆盖合并。
-     * 用于实际信号发送。
-     */
-    public Map<String, List<String>> getMergedMainWeaponTargets() {
+    /** 获取指定武器槽当前有效的控制输出目标：以 baseGroup 为基准，激活子组同频道覆盖合并。 */
+    public Map<String, List<String>> getMergedWeaponTargets(ActiveWeaponSelection.Slot slot) {
+        Map<String, List<String>> base = baseGroup.weaponTargets(slot);
         ControlGroup active = getActiveGroup();
-        if (active == null || active.mainWeaponTargets.isEmpty()) {
-            return baseGroup.mainWeaponTargets;
+        if (active == null || active.weaponTargets(slot).isEmpty()) {
+            return base;
         }
-        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.mainWeaponTargets);
-        result.putAll(active.mainWeaponTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(base);
+        result.putAll(active.weaponTargets(slot));
         return result;
     }
 
     /**
-     * 获取当前有效的副武器控制输出目标：以 baseGroup 为基准，激活子组同频道覆盖合并。
+     * 获取当前有效的主武器（1 号槽）控制输出目标：以 baseGroup 为基准，激活子组同频道覆盖合并。
+     * 用于实际信号发送。
+     */
+    public Map<String, List<String>> getMergedMainWeaponTargets() {
+        return getMergedWeaponTargets(ActiveWeaponSelection.Slot.WEAPON_1);
+    }
+
+    /**
+     * 获取当前有效的副武器（2 号槽）控制输出目标：以 baseGroup 为基准，激活子组同频道覆盖合并。
      * 用于实际信号发送。
      */
     public Map<String, List<String>> getMergedSecondaryWeaponTargets() {
-        ControlGroup active = getActiveGroup();
-        if (active == null || active.secondaryWeaponTargets.isEmpty()) {
-            return baseGroup.secondaryWeaponTargets;
-        }
-        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.secondaryWeaponTargets);
-        result.putAll(active.secondaryWeaponTargets);
-        return result;
+        return getMergedWeaponTargets(ActiveWeaponSelection.Slot.WEAPON_2);
     }
 
     /**
@@ -232,14 +232,28 @@ public class ControlGroupSet {
         return result;
     }
 
-    /**
-     * 获取所有控制组的主武器控制输出目标并集（baseGroup + 全部子组）。
-     * 用于注册和显示所有可能的目标名称，实际发送信号时应使用 getMergedMainWeaponTargets()。
-     */
-    public Map<String, List<String>> getAllMainWeaponTargets() {
-        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.mainWeaponTargets);
+    /** 获取所有控制组在指定武器槽的输出目标并集（baseGroup + 全部子组）。 */
+    public Map<String, List<String>> getAllWeaponTargets(ActiveWeaponSelection.Slot slot) {
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.weaponTargets(slot));
         for (ControlGroup group : groups) {
-            for (Map.Entry<String, List<String>> entry : group.mainWeaponTargets.entrySet()) {
+            for (Map.Entry<String, List<String>> entry : group.weaponTargets(slot).entrySet()) {
+                result.merge(entry.getKey(), entry.getValue(), (a, b) -> {
+                    List<String> merged = new ArrayList<>(a);
+                    for (String s : b) {
+                        if (!merged.contains(s)) merged.add(s);
+                    }
+                    return merged;
+                });
+            }
+        }
+        return result;
+    }
+
+    /** 获取所有控制组全部 4 个武器槽的输出目标有序并集。 */
+    public Map<String, List<String>> getAllWeaponTargetsUnion() {
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
+            for (Map.Entry<String, List<String>> entry : getAllWeaponTargets(slot).entrySet()) {
                 result.merge(entry.getKey(), entry.getValue(), (a, b) -> {
                     List<String> merged = new ArrayList<>(a);
                     for (String s : b) {
@@ -253,23 +267,19 @@ public class ControlGroupSet {
     }
 
     /**
-     * 获取所有控制组的副武器控制输出目标并集（baseGroup + 全部子组）。
+     * 获取所有控制组的主武器（1 号槽）控制输出目标并集（baseGroup + 全部子组）。
+     * 用于注册和显示所有可能的目标名称，实际发送信号时应使用 getMergedMainWeaponTargets()。
+     */
+    public Map<String, List<String>> getAllMainWeaponTargets() {
+        return getAllWeaponTargets(ActiveWeaponSelection.Slot.WEAPON_1);
+    }
+
+    /**
+     * 获取所有控制组的副武器（2 号槽）控制输出目标并集（baseGroup + 全部子组）。
      * 用于注册和显示所有可能的目标名称，实际发送信号时应使用 getMergedSecondaryWeaponTargets()。
      */
     public Map<String, List<String>> getAllSecondaryWeaponTargets() {
-        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.secondaryWeaponTargets);
-        for (ControlGroup group : groups) {
-            for (Map.Entry<String, List<String>> entry : group.secondaryWeaponTargets.entrySet()) {
-                result.merge(entry.getKey(), entry.getValue(), (a, b) -> {
-                    List<String> merged = new ArrayList<>(a);
-                    for (String s : b) {
-                        if (!merged.contains(s)) merged.add(s);
-                    }
-                    return merged;
-                });
-            }
-        }
-        return result;
+        return getAllWeaponTargets(ActiveWeaponSelection.Slot.WEAPON_2);
     }
 
     /**
@@ -364,13 +374,17 @@ public class ControlGroupSet {
      * 判断此控制组集合是否为空（baseGroup 无任何输出目标和绑定，且无子组）。
      */
     public boolean isEmpty() {
-        return groups.isEmpty()
-                && baseGroup.moveTargets.isEmpty()
-                && baseGroup.viewTargets.isEmpty()
-                && baseGroup.regularTargets.isEmpty()
-                && baseGroup.mainWeaponTargets.isEmpty()
-                && baseGroup.secondaryWeaponTargets.isEmpty()
-                && baseGroup.bindings.isEmpty();
+        if (!groups.isEmpty()
+                || !baseGroup.moveTargets.isEmpty()
+                || !baseGroup.viewTargets.isEmpty()
+                || !baseGroup.regularTargets.isEmpty()
+                || !baseGroup.bindings.isEmpty()) {
+            return false;
+        }
+        for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
+            if (!baseGroup.weaponTargets(slot).isEmpty()) return false;
+        }
+        return true;
     }
 
     public static final Codec<ControlGroupSet> CODEC = RecordCodecBuilder.create(instance -> instance.group(

@@ -12,8 +12,10 @@
     --ws-item-bg: rgba(10, 14, 16, 0.50);
     --ws-item-bg-active: rgba(10, 14, 16, 0.72);
     --ws-item-bg-hover: rgba(14, 18, 20, 0.80);
-    --ws-amber-rgb: 242, 166, 41;
-    --ws-red-rgb: 229, 72, 72;
+    --ws-yellow-rgb: 238, 216, 88;
+    --ws-orange-rgb: 232, 134, 46;
+    --ws-red-rgb: 220, 63, 58;
+    --ws-crimson-rgb: 158, 25, 40;
 }
 
 * {
@@ -26,6 +28,7 @@
 html {
     width: 100%;
     height: 100%;
+    pointer-events: none;
 }
 
 .mm-ws-hidden {
@@ -66,7 +69,46 @@ body {
     justify-content: center;
     gap: 14px;
     pointer-events: auto;
+    animation: ws-left-enter 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+@keyframes ws-left-enter {
+    0% {
+        opacity: 0;
+        transform: translateX(-16px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateX(0px);
+    }
+}
+
+@keyframes ws-slot-enter {
+    0% {
+        opacity: 0;
+        transform: translateX(-10px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateX(0px);
+    }
+}
+
+@keyframes ws-view-enter {
+    0% {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0px);
+    }
+}
+
+.ws-slot-enter-0 { animation: ws-slot-enter 135ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
+.ws-slot-enter-1 { animation: ws-slot-enter 135ms cubic-bezier(0.16, 1, 0.3, 1) 24ms both; }
+.ws-slot-enter-2 { animation: ws-slot-enter 135ms cubic-bezier(0.16, 1, 0.3, 1) 48ms both; }
+.ws-slot-enter-3 { animation: ws-slot-enter 135ms cubic-bezier(0.16, 1, 0.3, 1) 72ms both; }
 
 .ws-header {
     display: flex;
@@ -104,6 +146,7 @@ body {
     border: 1px solid rgba(var(--mm-accent-rgb), 0.36);
     color: rgba(var(--mm-accent-rgb), 0.78);
     cursor: pointer;
+    transition: background-color 90ms ease-out, border-top-color 90ms ease-out, border-right-color 90ms ease-out, border-bottom-color 90ms ease-out, border-left-color 90ms ease-out, color 90ms ease-out;
 }
 
 .ws-group-tab:hover {
@@ -194,7 +237,7 @@ body {
     border-left: 3px solid rgba(var(--mm-accent-rgb), 0.24);
 }
 
-/* 武器条目 */
+/* 武器条目（悬停仅微移 padding-left 而不位移盒子外缘，保持折线起点精确对齐右缘） */
 .ws-item {
     display: flex;
     flex-direction: column;
@@ -206,6 +249,7 @@ body {
     border-bottom: 1px solid rgba(var(--mm-accent-rgb), 0.16);
     border-right: 1px solid transparent;
     cursor: pointer;
+    transition: background-color 90ms ease-out, border-top-color 90ms ease-out, border-right-color 90ms ease-out, border-bottom-color 90ms ease-out, padding-left 100ms ease-out;
 }
 
 .ws-item.is-active {
@@ -217,6 +261,7 @@ body {
 
 .ws-item:hover,
 .ws-item.is-hovered {
+    padding-left: 14px;
     background-color: var(--ws-item-bg-hover);
     border-top-color: rgb(var(--mm-accent-rgb));
     border-bottom-color: rgb(var(--mm-accent-rgb));
@@ -283,48 +328,95 @@ body {
     font-weight: 700;
 }
 
-/* 静暗座舱异常着色：满血零彩色，仅受损转琥珀、损毁转红、耗尽降暗 */
-.ws-item.is-damaged {
-    border-left-color: rgb(var(--ws-amber-rgb));
+/* 渐进耐久着色：无损纯白单色 → 轻微淡黄/明黄(>=50%) → 中度橙黄(25–50%) → 重度鲜红(<25%) → 损毁深红 */
+.ws-item.is-light-damage {
+    border-left-color: rgb(var(--ws-yellow-rgb));
 }
 
-.ws-item.is-damaged .ws-pip {
-    border-color: rgb(var(--ws-amber-rgb));
+.ws-item.is-light-damage .ws-pip {
+    border-color: rgb(var(--ws-yellow-rgb));
 }
 
-.ws-item.is-damaged.is-active .ws-pip {
-    background-color: rgb(var(--ws-amber-rgb));
+.ws-item.is-light-damage.is-active .ws-pip {
+    background-color: rgb(var(--ws-yellow-rgb));
 }
 
-.ws-item.is-damaged .ws-ammo {
-    border-color: rgba(var(--ws-amber-rgb), 0.85);
-    color: rgb(var(--ws-amber-rgb));
+.ws-item.is-light-damage .ws-ammo {
+    border-color: rgba(var(--ws-yellow-rgb), 0.85);
+    color: rgb(var(--ws-yellow-rgb));
 }
 
-.ws-item.is-damaged.is-active .ws-ammo {
-    background-color: rgb(var(--ws-amber-rgb));
-    border-color: rgb(var(--ws-amber-rgb));
+.ws-item.is-light-damage.is-active .ws-ammo {
+    background-color: rgb(var(--ws-yellow-rgb));
+    border-color: rgb(var(--ws-yellow-rgb));
     color: var(--ws-ink-dark);
 }
 
-.ws-item.is-destroyed {
+.ws-item.is-damaged {
+    border-left-color: rgb(var(--ws-orange-rgb));
+}
+
+.ws-item.is-damaged .ws-pip {
+    border-color: rgb(var(--ws-orange-rgb));
+}
+
+.ws-item.is-damaged.is-active .ws-pip {
+    background-color: rgb(var(--ws-orange-rgb));
+}
+
+.ws-item.is-damaged .ws-ammo {
+    border-color: rgba(var(--ws-orange-rgb), 0.85);
+    color: rgb(var(--ws-orange-rgb));
+}
+
+.ws-item.is-damaged.is-active .ws-ammo {
+    background-color: rgb(var(--ws-orange-rgb));
+    border-color: rgb(var(--ws-orange-rgb));
+    color: var(--ws-ink-dark);
+}
+
+.ws-item.is-critical {
     border-left-color: rgb(var(--ws-red-rgb));
-    background-color: rgba(24, 10, 10, 0.66);
+    background-color: rgba(24, 10, 10, 0.58);
+}
+
+.ws-item.is-critical .ws-pip {
+    border-color: rgb(var(--ws-red-rgb));
+}
+
+.ws-item.is-critical.is-active .ws-pip {
+    background-color: rgb(var(--ws-red-rgb));
+}
+
+.ws-item.is-critical .ws-ammo {
+    border-color: rgba(var(--ws-red-rgb), 0.90);
+    color: rgb(var(--ws-red-rgb));
+}
+
+.ws-item.is-critical.is-active .ws-ammo {
+    background-color: rgb(var(--ws-red-rgb));
+    border-color: rgb(var(--ws-red-rgb));
+    color: rgb(var(--mm-accent-rgb));
+}
+
+.ws-item.is-destroyed {
+    border-left-color: rgb(var(--ws-crimson-rgb));
+    background-color: rgba(34, 8, 12, 0.76);
 }
 
 .ws-item.is-destroyed .ws-pip {
-    border-color: rgb(var(--ws-red-rgb));
-    background-color: rgba(var(--ws-red-rgb), 0.35);
+    border-color: rgb(var(--ws-crimson-rgb));
+    background-color: rgba(var(--ws-crimson-rgb), 0.55);
 }
 
 .ws-item.is-destroyed .ws-name {
-    color: rgba(var(--ws-red-rgb), 0.88);
+    color: #E06C75;
 }
 
 .ws-item.is-destroyed .ws-ammo {
-    background-color: rgba(var(--ws-red-rgb), 0.22);
-    border-color: rgb(var(--ws-red-rgb));
-    color: rgb(var(--ws-red-rgb));
+    background-color: rgb(var(--ws-crimson-rgb));
+    border-color: rgb(var(--ws-crimson-rgb));
+    color: rgb(var(--mm-accent-rgb));
     font-weight: 700;
 }
 
@@ -354,6 +446,7 @@ body {
     border: 1px solid rgba(var(--mm-accent-rgb), 0.40);
     color: rgba(var(--mm-accent-rgb), 0.80);
     cursor: pointer;
+    transition: background-color 90ms ease-out, border-top-color 90ms ease-out, border-right-color 90ms ease-out, border-bottom-color 90ms ease-out, border-left-color 90ms ease-out, color 90ms ease-out;
 }
 
 .ws-belt:hover {
@@ -406,6 +499,7 @@ body {
     background-color: rgba(10, 14, 12, 0.46);
     color: rgba(var(--mm-accent-rgb), 0.84);
     pointer-events: none;
+    animation: ws-view-enter 160ms ease-out both;
 }
 
 /* 全屏无阻挡 45° 绕中心折线层（紧跟 3D 载体元素之后同帧绘制） */

@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.control;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -9,9 +10,9 @@ import net.minecraft.network.codec.StreamCodec;
 import java.util.*;
 
 /**
- * 控制组，挂载在 AbstractControllableSubsystem 上。<br>
- * 每个座椅/遥控站持有两个级别：一个始终激活的 baseGroup，和一系列可切换的子控制组。<br>
- * 控制组负责将玩家输入（移动/视角/离散按键）翻译为对特定信号频道的输出。
+ * 控制组，挂载在载具座椅或机娘中枢等实现 {@link IWeaponControlHost} 的控制宿主体上。<br>
+ * 每个宿主持有两个级别：一个始终激活的 {@code baseGroup}，和一系列可切换的子控制组。<br>
+ * 控制组负责将玩家输入（移动/视角/常规/4 路武器槽/离散按键）翻译为对特定信号频道的输出。
  */
 public class ControlGroup {
 
@@ -30,10 +31,17 @@ public class ControlGroup {
     /** 常规按键输入输出映射 {频道名: [目标名称列表]}，如离合/换挡/灯光等 KeyInputMapping 事件 */
     public final Map<String, List<String>> regularTargets;
 
-    /** 主武器控制输出映射 {频道名: [目标名称列表]}，用于路由主武器开火/换弹等指令 */
+    /**
+     * 4 路武器控制输出映射，按 {@link ActiveWeaponSelection.Slot#index()}（0..3）索引。
+     * JSON 规范键名为 {@code weapon_1_targets}～{@code weapon_4_targets}；
+     * 1/2 号槽兼容读取 {@code main_weapon_targets} / {@code secondary_weapon_targets} 别名。
+     */
+    public final List<Map<String, List<String>>> weaponTargets;
+
+    /** 主武器（1 号槽）控制输出映射的快捷视图，与 {@code weaponTargets.get(0)} 指向同一实例。 */
     public final Map<String, List<String>> mainWeaponTargets;
 
-    /** 副武器控制输出映射 {频道名: [目标名称列表]}，用于路由副武器开火/换弹等指令 */
+    /** 副武器（2 号槽）控制输出映射的快捷视图，与 {@code weaponTargets.get(1)} 指向同一实例。 */
     public final Map<String, List<String>> secondaryWeaponTargets;
 
     /**
@@ -46,6 +54,34 @@ public class ControlGroup {
     /** 离散按键绑定列表 */
     public final List<ControlBinding> bindings;
 
+    /** 完整 4 路武器槽构造器。 */
+    public ControlGroup(String name, ControlMode controlMode,
+                        Map<String, List<String>> moveTargets,
+                        Map<String, List<String>> viewTargets,
+                        Map<String, List<String>> regularTargets,
+                        Map<String, List<String>> weapon1Targets,
+                        Map<String, List<String>> weapon2Targets,
+                        Map<String, List<String>> weapon3Targets,
+                        Map<String, List<String>> weapon4Targets,
+                        Map<String, Integer> priorities,
+                        List<ControlBinding> bindings) {
+        this.name = name;
+        this.controlMode = controlMode != null ? controlMode : ControlMode.INHERIT;
+        this.moveTargets = orderedCopy(moveTargets);
+        this.viewTargets = orderedCopy(viewTargets);
+        this.regularTargets = orderedCopy(regularTargets);
+        Map<String, List<String>> w1 = orderedCopy(weapon1Targets);
+        Map<String, List<String>> w2 = orderedCopy(weapon2Targets);
+        Map<String, List<String>> w3 = orderedCopy(weapon3Targets);
+        Map<String, List<String>> w4 = orderedCopy(weapon4Targets);
+        this.weaponTargets = List.of(w1, w2, w3, w4);
+        this.mainWeaponTargets = w1;
+        this.secondaryWeaponTargets = w2;
+        this.priorities = orderedCopy(priorities);
+        this.bindings = bindings != null ? List.copyOf(bindings) : Collections.emptyList();
+    }
+
+    /** 兼容旧两槽 + 越级量构造器（3/4 号武器槽为空）。 */
     public ControlGroup(String name, ControlMode controlMode,
                         Map<String, List<String>> moveTargets,
                         Map<String, List<String>> viewTargets,
@@ -54,23 +90,12 @@ public class ControlGroup {
                         Map<String, List<String>> secondaryWeaponTargets,
                         Map<String, Integer> priorities,
                         List<ControlBinding> bindings) {
-        this.name = name;
-        this.controlMode = controlMode != null ? controlMode : ControlMode.INHERIT;
-        this.moveTargets = orderedCopy(moveTargets);
-        this.viewTargets = orderedCopy(viewTargets);
-        this.regularTargets = orderedCopy(regularTargets);
-        this.mainWeaponTargets = orderedCopy(mainWeaponTargets);
-        this.secondaryWeaponTargets = orderedCopy(secondaryWeaponTargets);
-        this.priorities = orderedCopy(priorities);
-        this.bindings = bindings != null ? List.copyOf(bindings) : Collections.emptyList();
+        this(name, controlMode, moveTargets, viewTargets, regularTargets,
+                mainWeaponTargets, secondaryWeaponTargets, Collections.emptyMap(), Collections.emptyMap(),
+                priorities, bindings);
     }
 
-    private static <K, V> Map<K, V> orderedCopy(Map<K, V> source) {
-        if (source == null || source.isEmpty()) return Collections.emptyMap();
-        return Collections.unmodifiableMap(new LinkedHashMap<>(source));
-    }
-
-    /** 不带越级量的控制组。 */
+    /** 不带越级量的两槽控制组。 */
     public ControlGroup(String name, ControlMode controlMode,
                         Map<String, List<String>> moveTargets,
                         Map<String, List<String>> viewTargets,
@@ -78,8 +103,9 @@ public class ControlGroup {
                         Map<String, List<String>> mainWeaponTargets,
                         Map<String, List<String>> secondaryWeaponTargets,
                         List<ControlBinding> bindings) {
-        this(name, controlMode, moveTargets, viewTargets, regularTargets, mainWeaponTargets,
-                secondaryWeaponTargets, Collections.emptyMap(), bindings);
+        this(name, controlMode, moveTargets, viewTargets, regularTargets,
+                mainWeaponTargets, secondaryWeaponTargets, Collections.emptyMap(), Collections.emptyMap(),
+                Collections.emptyMap(), bindings);
     }
 
     /**
@@ -87,7 +113,18 @@ public class ControlGroup {
      */
     public ControlGroup(String name, ControlMode controlMode, List<ControlBinding> bindings) {
         this(name, controlMode, Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
-                Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), bindings);
+                Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
+                Collections.emptyMap(), bindings);
+    }
+
+    /** 按槽读取武器目标映射表（只读保序）。 */
+    public Map<String, List<String>> weaponTargets(ActiveWeaponSelection.Slot slot) {
+        return weaponTargets.get(slot.index());
+    }
+
+    private static <K, V> Map<K, V> orderedCopy(Map<K, V> source) {
+        if (source == null || source.isEmpty()) return Collections.emptyMap();
+        return Collections.unmodifiableMap(new LinkedHashMap<>(source));
     }
 
     private static final Codec<Map<String, List<String>>> TARGET_MAP_CODEC = Codec.unboundedMap(
@@ -101,17 +138,88 @@ public class ControlGroup {
             Codec.intRange(0, Integer.MAX_VALUE)
     );
 
-    public static final Codec<ControlGroup> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-            Codec.STRING.fieldOf("name").forGetter(g -> g.name),
-            ControlMode.CODEC.optionalFieldOf("control_mode", ControlMode.INHERIT).forGetter(g -> g.controlMode),
-            TARGET_MAP_CODEC.optionalFieldOf("move_targets", Collections.emptyMap()).forGetter(g -> g.moveTargets),
-            TARGET_MAP_CODEC.optionalFieldOf("view_targets", Collections.emptyMap()).forGetter(g -> g.viewTargets),
-            TARGET_MAP_CODEC.optionalFieldOf("regular_targets", Collections.emptyMap()).forGetter(g -> g.regularTargets),
-            TARGET_MAP_CODEC.optionalFieldOf("main_weapon_targets", Collections.emptyMap()).forGetter(g -> g.mainWeaponTargets),
-            TARGET_MAP_CODEC.optionalFieldOf("secondary_weapon_targets", Collections.emptyMap()).forGetter(g -> g.secondaryWeaponTargets),
-            PRIORITY_MAP_CODEC.optionalFieldOf("priorities", Collections.emptyMap()).forGetter(g -> g.priorities),
-            ControlBinding.CODEC.listOf().optionalFieldOf("bindings", Collections.emptyList()).forGetter(g -> g.bindings)
-    ).apply(instance, ControlGroup::new));
+    /**
+     * 解码兼容层：规范键名为 {@code weapon_1_targets}～{@code weapon_4_targets}，
+     * 同时接纳 {@code main_weapon_targets} / {@code secondary_weapon_targets} 别名并在同组混写时报错。
+     * 编码侧统一写出规范键名 {@code weapon_1_targets}～{@code weapon_4_targets}。
+     */
+    private record RawControlGroup(
+            String name,
+            ControlMode controlMode,
+            Map<String, List<String>> moveTargets,
+            Map<String, List<String>> viewTargets,
+            Map<String, List<String>> regularTargets,
+            Optional<Map<String, List<String>>> weapon1Targets,
+            Optional<Map<String, List<String>>> weapon2Targets,
+            Optional<Map<String, List<String>>> weapon3Targets,
+            Optional<Map<String, List<String>>> weapon4Targets,
+            Optional<Map<String, List<String>>> mainWeaponAlias,
+            Optional<Map<String, List<String>>> secondaryWeaponAlias,
+            Map<String, Integer> priorities,
+            List<ControlBinding> bindings
+    ) {
+        DataResult<ControlGroup> toControlGroup() {
+            if (weapon1Targets.isPresent() && mainWeaponAlias.isPresent()) {
+                return DataResult.error(() -> "控制组 '" + name
+                        + "' 不能同时声明 weapon_1_targets 与别名 main_weapon_targets");
+            }
+            if (weapon2Targets.isPresent() && secondaryWeaponAlias.isPresent()) {
+                return DataResult.error(() -> "控制组 '" + name
+                        + "' 不能同时声明 weapon_2_targets 与别名 secondary_weapon_targets");
+            }
+            Map<String, List<String>> w1 = weapon1Targets.or(() -> mainWeaponAlias).orElse(Collections.emptyMap());
+            Map<String, List<String>> w2 = weapon2Targets.or(() -> secondaryWeaponAlias).orElse(Collections.emptyMap());
+            Map<String, List<String>> w3 = weapon3Targets.orElse(Collections.emptyMap());
+            Map<String, List<String>> w4 = weapon4Targets.orElse(Collections.emptyMap());
+            return DataResult.success(new ControlGroup(
+                    name, controlMode, moveTargets, viewTargets, regularTargets,
+                    w1, w2, w3, w4, priorities, bindings
+            ));
+        }
+
+        static RawControlGroup fromControlGroup(ControlGroup g) {
+            return new RawControlGroup(
+                    g.name,
+                    g.controlMode,
+                    g.moveTargets,
+                    g.viewTargets,
+                    g.regularTargets,
+                    optionalNonEmpty(g.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_1)),
+                    optionalNonEmpty(g.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_2)),
+                    optionalNonEmpty(g.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_3)),
+                    optionalNonEmpty(g.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_4)),
+                    Optional.empty(),
+                    Optional.empty(),
+                    g.priorities,
+                    g.bindings
+            );
+        }
+
+        private static Optional<Map<String, List<String>>> optionalNonEmpty(Map<String, List<String>> map) {
+            return map.isEmpty() ? Optional.empty() : Optional.of(map);
+        }
+    }
+
+    private static final Codec<RawControlGroup> RAW_CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            Codec.STRING.fieldOf("name").forGetter(RawControlGroup::name),
+            ControlMode.CODEC.optionalFieldOf("control_mode", ControlMode.INHERIT).forGetter(RawControlGroup::controlMode),
+            TARGET_MAP_CODEC.optionalFieldOf("move_targets", Collections.emptyMap()).forGetter(RawControlGroup::moveTargets),
+            TARGET_MAP_CODEC.optionalFieldOf("view_targets", Collections.emptyMap()).forGetter(RawControlGroup::viewTargets),
+            TARGET_MAP_CODEC.optionalFieldOf("regular_targets", Collections.emptyMap()).forGetter(RawControlGroup::regularTargets),
+            TARGET_MAP_CODEC.optionalFieldOf("weapon_1_targets").forGetter(RawControlGroup::weapon1Targets),
+            TARGET_MAP_CODEC.optionalFieldOf("weapon_2_targets").forGetter(RawControlGroup::weapon2Targets),
+            TARGET_MAP_CODEC.optionalFieldOf("weapon_3_targets").forGetter(RawControlGroup::weapon3Targets),
+            TARGET_MAP_CODEC.optionalFieldOf("weapon_4_targets").forGetter(RawControlGroup::weapon4Targets),
+            TARGET_MAP_CODEC.optionalFieldOf("main_weapon_targets").forGetter(RawControlGroup::mainWeaponAlias),
+            TARGET_MAP_CODEC.optionalFieldOf("secondary_weapon_targets").forGetter(RawControlGroup::secondaryWeaponAlias),
+            PRIORITY_MAP_CODEC.optionalFieldOf("priorities", Collections.emptyMap()).forGetter(RawControlGroup::priorities),
+            ControlBinding.CODEC.listOf().optionalFieldOf("bindings", Collections.emptyList()).forGetter(RawControlGroup::bindings)
+    ).apply(instance, RawControlGroup::new));
+
+    public static final Codec<ControlGroup> CODEC = RAW_CODEC.flatXmap(
+            RawControlGroup::toControlGroup,
+            group -> DataResult.success(RawControlGroup.fromControlGroup(group))
+    );
 
     private static final StreamCodec<ByteBuf, Map<String, List<String>>> TARGET_MAP_STREAM_CODEC = new StreamCodec<>() {
         @Override
@@ -165,7 +273,7 @@ public class ControlGroup {
         }
     };
 
-    /** 手动实现 StreamCodec，因为 9 个字段超过 composite(Function6) 的参数上限 */
+    /** 手动实现 StreamCodec，按序编解码 4 路武器目标映射。 */
     public static final StreamCodec<ByteBuf, ControlGroup> STREAM_CODEC = new StreamCodec<>() {
         @Override
         public ControlGroup decode(ByteBuf buf) {
@@ -174,12 +282,14 @@ public class ControlGroup {
             Map<String, List<String>> moveTargets = TARGET_MAP_STREAM_CODEC.decode(buf);
             Map<String, List<String>> viewTargets = TARGET_MAP_STREAM_CODEC.decode(buf);
             Map<String, List<String>> regularTargets = TARGET_MAP_STREAM_CODEC.decode(buf);
-            Map<String, List<String>> mainWeaponTargets = TARGET_MAP_STREAM_CODEC.decode(buf);
-            Map<String, List<String>> secondaryWeaponTargets = TARGET_MAP_STREAM_CODEC.decode(buf);
+            Map<String, List<String>> w1 = TARGET_MAP_STREAM_CODEC.decode(buf);
+            Map<String, List<String>> w2 = TARGET_MAP_STREAM_CODEC.decode(buf);
+            Map<String, List<String>> w3 = TARGET_MAP_STREAM_CODEC.decode(buf);
+            Map<String, List<String>> w4 = TARGET_MAP_STREAM_CODEC.decode(buf);
             Map<String, Integer> priorities = PRIORITY_MAP_STREAM_CODEC.decode(buf);
             List<ControlBinding> bindings = ControlBinding.STREAM_CODEC.apply(ByteBufCodecs.list()).decode(buf);
             return new ControlGroup(name, controlMode, moveTargets, viewTargets, regularTargets,
-                    mainWeaponTargets, secondaryWeaponTargets, priorities, bindings);
+                    w1, w2, w3, w4, priorities, bindings);
         }
 
         @Override
@@ -189,8 +299,9 @@ public class ControlGroup {
             TARGET_MAP_STREAM_CODEC.encode(buf, g.moveTargets);
             TARGET_MAP_STREAM_CODEC.encode(buf, g.viewTargets);
             TARGET_MAP_STREAM_CODEC.encode(buf, g.regularTargets);
-            TARGET_MAP_STREAM_CODEC.encode(buf, g.mainWeaponTargets);
-            TARGET_MAP_STREAM_CODEC.encode(buf, g.secondaryWeaponTargets);
+            for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
+                TARGET_MAP_STREAM_CODEC.encode(buf, g.weaponTargets(slot));
+            }
             PRIORITY_MAP_STREAM_CODEC.encode(buf, g.priorities);
             ControlBinding.STREAM_CODEC.apply(ByteBufCodecs.list()).encode(buf, g.bindings);
         }

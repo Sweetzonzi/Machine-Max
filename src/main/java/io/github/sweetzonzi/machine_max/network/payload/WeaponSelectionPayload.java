@@ -4,8 +4,8 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.control.ActiveWeaponSelection;
+import io.github.sweetzonzi.machine_max.common.mech.control.IWeaponControlHost;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -65,11 +65,11 @@ public record WeaponSelectionPayload(
             if (!ObjectManager.canInteractWithObject(object)) return;
             if (!(object instanceof SubPart subPart)) return;
             AbstractSubsystem subsystem = subPart.subsystemAt(payload.subsystemIndex());
-            if (!(subsystem instanceof AbstractControllableSubsystem controllable)) return;
-            if (!AbstractControllableSubsystem.isControlledBy(controllable, player)) return;
+            if (!(subsystem instanceof IWeaponControlHost host)) return;
+            if (!host.isWeaponControlAuthorized(player)) return;
 
-            controllable.applyWeaponSelection(payload.snapshot(), true);
-            ActiveWeaponSelection.WireSnapshot authoritative = controllable.captureWeaponSelection();
+            host.applyWeaponSelection(payload.snapshot(), true);
+            ActiveWeaponSelection.WireSnapshot authoritative = host.captureWeaponSelection();
             PacketDistributor.sendToPlayer(player, new WeaponSelectionPayload(
                     payload.subPartId(), payload.subsystemIndex(), authoritative
             ));
@@ -82,8 +82,8 @@ public record WeaponSelectionPayload(
             DestroyableObject object = ObjectManager.getDestroyableObject(context.player().level(), payload.subPartId());
             if (!(object instanceof SubPart subPart)) return;
             AbstractSubsystem subsystem = subPart.subsystemAt(payload.subsystemIndex());
-            if (subsystem instanceof AbstractControllableSubsystem controllable) {
-                controllable.applyWeaponSelection(payload.snapshot(), false);
+            if (subsystem instanceof IWeaponControlHost host) {
+                host.applyWeaponSelection(payload.snapshot(), false);
             }
         });
     }

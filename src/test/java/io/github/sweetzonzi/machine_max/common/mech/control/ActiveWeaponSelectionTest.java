@@ -78,6 +78,90 @@ class ActiveWeaponSelectionTest {
     }
 
     @Test
+    void fourSlotWeaponTargetsDecodePreserveOrderAndRejectAliasCollision() {
+        String json = """
+                {
+                  "name": "controlGroup.test.mecha",
+                  "control_mode": "mech",
+                  "weapon_1_targets": { "hand_r_a": ["global"], "hand_r_b": ["global"] },
+                  "weapon_2_targets": { "hand_l": ["global"] },
+                  "weapon_3_targets": { "shoulder_l": ["global"] },
+                  "weapon_4_targets": { "shoulder_r": ["global"] }
+                }
+                """;
+        ControlGroup decoded = ControlGroup.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(json)).getOrThrow();
+        assertEquals(List.of("hand_r_a", "hand_r_b"),
+                new ArrayList<>(decoded.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_1).keySet()));
+        assertEquals(List.of("hand_l"),
+                new ArrayList<>(decoded.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_2).keySet()));
+        assertEquals(List.of("shoulder_l"),
+                new ArrayList<>(decoded.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_3).keySet()));
+        assertEquals(List.of("shoulder_r"),
+                new ArrayList<>(decoded.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_4).keySet()));
+        assertSame(decoded.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_1), decoded.mainWeaponTargets);
+        assertSame(decoded.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_2), decoded.secondaryWeaponTargets);
+
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            ControlGroup.STREAM_CODEC.encode(buf, decoded);
+            ControlGroup roundTrip = ControlGroup.STREAM_CODEC.decode(buf);
+            assertEquals(List.of("shoulder_l"),
+                    new ArrayList<>(roundTrip.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_3).keySet()));
+            assertEquals(List.of("shoulder_r"),
+                    new ArrayList<>(roundTrip.weaponTargets(ActiveWeaponSelection.Slot.WEAPON_4).keySet()));
+            assertFalse(buf.isReadable());
+        } finally {
+            buf.release();
+        }
+
+        String colliding = """
+                {
+                  "name": "controlGroup.test.bad",
+                  "weapon_1_targets": { "a": ["global"] },
+                  "main_weapon_targets": { "b": ["global"] }
+                }
+                """;
+        assertTrue(ControlGroup.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(colliding)).isError(),
+                "同一控制组混写 weapon_1_targets 与 main_weapon_targets 必须解码失败");
+
+        String colliding2 = """
+                {
+                  "name": "controlGroup.test.bad2",
+                  "weapon_2_targets": { "a": ["global"] },
+                  "secondary_weapon_targets": { "b": ["global"] }
+                }
+                """;
+        assertTrue(ControlGroup.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(colliding2)).isError(),
+                "同一控制组混写 weapon_2_targets 与 secondary_weapon_targets 必须解码失败");
+    }
+
+    @Test
+    void weaponSelectionPayloadRoundTripsAllFourSlots() {
+        var snapshot = new ActiveWeaponSelection.WireSnapshot(
+                List.of(
+                        new ActiveWeaponSelection.SlotSnapshot(List.of(new ActiveWeaponSelection.TargetRef(101, 2)), false),
+                        new ActiveWeaponSelection.SlotSnapshot(List.of(), true),
+                        new ActiveWeaponSelection.SlotSnapshot(List.of(new ActiveWeaponSelection.TargetRef(102, 1)), false),
+                        new ActiveWeaponSelection.SlotSnapshot(List.of(
+                                new ActiveWeaponSelection.TargetRef(103, 0),
+                                new ActiveWeaponSelection.TargetRef(104, 0)
+                        ), false)
+                ),
+                List.of(new ActiveWeaponSelection.BeltSelection(new ActiveWeaponSelection.TargetRef(101, 2), 1))
+        );
+        WeaponSelectionPayload payload = new WeaponSelectionPayload(77, 3, snapshot);
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            WeaponSelectionPayload.STREAM_CODEC.encode(buf, payload);
+            WeaponSelectionPayload decoded = WeaponSelectionPayload.STREAM_CODEC.decode(buf);
+            assertEquals(payload, decoded);
+            assertFalse(buf.isReadable());
+        } finally {
+            buf.release();
+        }
+    }
+
+    @Test
     void weaponSelectionPayloadRoundTripsEveryField() {
         var snapshot = new ActiveWeaponSelection.WireSnapshot(
                 List.of(new ActiveWeaponSelection.TargetRef(101, 2), new ActiveWeaponSelection.TargetRef(101, 5)),
