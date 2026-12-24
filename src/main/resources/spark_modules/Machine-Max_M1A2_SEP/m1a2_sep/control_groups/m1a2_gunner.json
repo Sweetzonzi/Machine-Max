@@ -1,6 +1,6 @@
 {
   "base_group": {
-    "name": "controlGroup.m1a2_sep.gunner_main_only",
+    "name": "controlGroup.machine_max.gunner",
     "control_mode": "ground",
     "move_targets": {},
     "regular_targets": {},
@@ -11,29 +11,15 @@
         "global"
       ]
     },
-    "secondary_weapon_targets": {}
-  },
-  "groups": [
-    {
-      "name": "controlGroup.m1a2_sep.gunner_coax",
-      "control_mode": "inherit",
-      "view_targets": {},
-      "secondary_weapon_targets": {
-        "crew_gunner_secondary_control_coax762": [
-          "global"
-        ]
-      }
-    },
-    {
-      "name": "controlGroup.m1a2_sep.gunner_antimateriel",
-      "control_mode": "inherit",
-      "view_targets": {},
-      "secondary_weapon_targets": {
-        "crew_gunner_secondary_control_csamm": [
-          "global"
-        ]
-      }
+    "secondary_weapon_targets": {
+      "crew_gunner_secondary_control_coax762": [
+        "global"
+      ],
+      "crew_gunner_secondary_control_csamm": [
+        "global"
+      ]
     }
-  ],
-  "active_index": 0
+  },
+  "groups": [],
+  "active_index": -1
 }

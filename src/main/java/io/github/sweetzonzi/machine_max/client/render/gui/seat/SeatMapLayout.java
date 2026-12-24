@@ -3,8 +3,10 @@ package io.github.sweetzonzi.machine_max.client.render.gui.seat;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.math.Quaternion;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -105,6 +107,20 @@ public final class SeatMapLayout {
     }
 
     /**
+     * 跨装配体通用快照入口：载具走 {@link #snapshot(VehicleCore)} 缓存，
+     * 外部装配体（如 ARMS-Core 机娘 {@code ArmsCore}）按同一几何口径现场构建快照。
+     */
+    public static Snapshot snapshot(IPartAssembly assembly) {
+        if (assembly instanceof VehicleCore vehicle) {
+            return snapshot(vehicle);
+        }
+        List<SubPart> subParts = collectSubParts(assembly);
+        SubPart reference = pickReference(subParts, assembly);
+        Bounds bounds = reference == null ? null : measure(subParts, reference);
+        return new Snapshot(reference, List.of(), List.copyOf(subParts), bounds);
+    }
+
+    /**
      * 结构快照：参考件只决定座位标记投影用的局部坐标系，不参与座次排序。
      * <p>座次取自 {@link VehicleCore#getAllSeats()}（部件 UUID 升序 → 子零件声明序 → 子系统声明序），
      * 与几何位姿、名字、会话计数器无关。</p>
@@ -117,12 +133,13 @@ public final class SeatMapLayout {
     }
 
     /** 按部件 UUID 升序枚举子零件，让参考件选择与会话无关。 */
-    private static List<SubPart> collectSubParts(VehicleCore vehicle) {
-        List<UUID> partIds = new ArrayList<>(vehicle.partMap.keySet());
+    private static List<SubPart> collectSubParts(IPartAssembly assembly) {
+        var partMap = assembly.getPartMap();
+        List<UUID> partIds = new ArrayList<>(partMap.keySet());
         Collections.sort(partIds);
         List<SubPart> subParts = new ArrayList<>();
         for (UUID partId : partIds) {
-            AbstractPart<?> part = vehicle.partMap.get(partId);
+            AbstractPart<?> part = partMap.get(partId);
             if (part == null) continue;
             subParts.addAll(part.subParts.values());
         }
@@ -139,16 +156,16 @@ public final class SeatMapLayout {
      * <p>簇表用 {@link LinkedHashMap}：并列时取先枚举者（枚举序由部件 UUID 决定），因此同一台车
      * 在同一次载入里结果稳定，不需要 {@code SubPart#id} 这类会话计数器做 tie-break。</p>
      */
-    private static SubPart pickReference(List<SubPart> subParts, VehicleCore vehicle) {
+    private static SubPart pickReference(List<SubPart> subParts, IPartAssembly assembly) {
         if (subParts.isEmpty()) return null;
         Map<SubPart, SubPart> parents = new IdentityHashMap<>();
         for (SubPart sub : subParts) parents.put(sub, sub);
 
-        for (var edge : vehicle.getTopology().joints().edges()) {
+        for (var edge : assembly.getTopology().joints().edges()) {
             var drive = edge.drive();
             if (drive == null || !drive.attr.getJointAttrs().isEmpty() || !edge.isPaired()) continue;
             var other = edge.b();
-            if (drive.subPart.part.assembly != vehicle || other.subPart.part.assembly != vehicle) continue;
+            if (drive.subPart.part.assembly != assembly || other.subPart.part.assembly != assembly) continue;
             if (!parents.containsKey(drive.subPart) || !parents.containsKey(other.subPart)) continue;
             union(parents, drive.subPart, other.subPart);
         }
@@ -247,6 +264,52 @@ public final class SeatMapLayout {
         float mass;
         boolean hasWheel;
         boolean hasDriverSeat;
+    }
+
+    @Nullable
+    public static Vector3f launcherMuzzleWorldPosition(LauncherSubsystem launcher, float partialTick) {
+        SubPart sub = launcher.getSubPart();
+        String locator = launcher.attr.locator;
+        if (locator != null && !locator.isEmpty()) {
+            var animated = sub.getAnimatedLocatorWorldTransform(locator, partialTick);
+            if (animated != null) {
+                Vector3f pos = SparkMathKt.toVector3f(animated.getTranslation());
+                if (pos.isFinite()) return pos;
+            }
+            var local = sub.getAttr().locatorTransforms.get(locator);
+            if (local != null) {
+                Vector3f pos = SparkMathKt.toVector3f(local.getTranslation());
+                if (pos.isFinite()) {
+                    sub.getWorldPositionMatrix(partialTick).transformPosition(pos);
+                    if (pos.isFinite()) return pos;
+                }
+            }
+        }
+        var fallback = launcher.getMuzzleWorldPosition();
+        Vector3f pos = new Vector3f((float) fallback.x, (float) fallback.y, (float) fallback.z);
+        return pos.isFinite() ? pos : null;
+    }
+
+    @Nullable
+    public static Vector3f launcherMuzzleWorldDirection(LauncherSubsystem launcher, float partialTick) {
+        SubPart sub = launcher.getSubPart();
+        String locator = launcher.attr.locator;
+        if (locator != null && !locator.isEmpty()) {
+            var animated = sub.getAnimatedLocatorWorldTransform(locator, partialTick);
+            if (animated != null) {
+                Vector3f dir = SparkMathKt.toQuaternionf(animated.getRotation()).transform(new Vector3f(0f, 0f, -1f));
+                if (dir.isFinite() && dir.lengthSquared() > 1e-8f) return dir.normalize();
+            }
+            var local = sub.getAttr().locatorTransforms.get(locator);
+            if (local != null) {
+                Vector3f dir = SparkMathKt.toQuaternionf(local.getRotation()).transform(new Vector3f(0f, 0f, -1f));
+                sub.getWorldPositionMatrix(partialTick).transformDirection(dir);
+                if (dir.isFinite() && dir.lengthSquared() > 1e-8f) return dir.normalize();
+            }
+        }
+        var fallback = launcher.getMuzzleDirection();
+        Vector3f dir = new Vector3f((float) fallback.x, (float) fallback.y, (float) fallback.z);
+        return dir.isFinite() && dir.lengthSquared() > 1e-8f ? dir.normalize() : null;
     }
 
     @Nullable

@@ -48,7 +48,8 @@ public class MMPayloadRegistry {
         // 7.0.0 将载具放置请求位置改为稳定的世界接地锚点。
         // 10.0.0 新增座位目标锁定上行载荷：锁定请求携带目标身份，清除请求无负载。
         // 11.0.0 锁定和清锁请求均以两个 VarInt 指定持锁宿主的子零件 ID 和子系统序号，只有锁定请求后接目标身份。
-        final PayloadRegistrar input = event.registrar("input:11.0.0");
+        // 12.0.0 新增 WeaponSelectionPayload：双向同步第二层运行期武器激活子集与切弹请求。
+        final PayloadRegistrar input = event.registrar("input:12.0.0");
         input.playToServer(MountEditRequest.TYPE, MountEditRequest.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditRequest::handle));
         // TrackLinkData#STREAM_CODEC 依次编码 clockwise 绕向、track_type 型号 id 与 link_count 节数，
@@ -148,6 +149,14 @@ public class MMPayloadRegistry {
                 new DirectionalPayloadHandler<>(
                         MovementInputPayload::clientHandler,
                         MovementInputPayload::serverHandler
+                )
+        );
+        input.playBidirectional(//运行期武器激活选择同步
+                WeaponSelectionPayload.TYPE,
+                WeaponSelectionPayload.STREAM_CODEC,
+                new DirectionalPayloadHandler<>(
+                        WeaponSelectionPayload::clientHandler,
+                        WeaponSelectionPayload::serverHandler
                 )
         );
         input.playBidirectional(//常规输入

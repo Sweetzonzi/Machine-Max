@@ -94,7 +94,7 @@ public class ControlGroupSet {
         if (active == null || active.moveTargets.isEmpty()) {
             return baseGroup.moveTargets;
         }
-        Map<String, List<String>> result = new HashMap<>(baseGroup.moveTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.moveTargets);
         result.putAll(active.moveTargets);
         return result;
     }
@@ -108,7 +108,7 @@ public class ControlGroupSet {
         if (active == null || active.viewTargets.isEmpty()) {
             return baseGroup.viewTargets;
         }
-        Map<String, List<String>> result = new HashMap<>(baseGroup.viewTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.viewTargets);
         result.putAll(active.viewTargets);
         return result;
     }
@@ -122,7 +122,7 @@ public class ControlGroupSet {
         if (active == null || active.regularTargets.isEmpty()) {
             return baseGroup.regularTargets;
         }
-        Map<String, List<String>> result = new HashMap<>(baseGroup.regularTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.regularTargets);
         result.putAll(active.regularTargets);
         return result;
     }
@@ -132,7 +132,7 @@ public class ControlGroupSet {
      * 用于注册和显示所有可能的目标名称，实际发送信号时应使用 getMergedMoveTargets()。
      */
     public Map<String, List<String>> getAllMoveTargets() {
-        Map<String, List<String>> result = new HashMap<>(baseGroup.moveTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.moveTargets);
         for (ControlGroup group : groups) {
             for (Map.Entry<String, List<String>> entry : group.moveTargets.entrySet()) {
                 result.merge(entry.getKey(), entry.getValue(), (a, b) -> {
@@ -152,7 +152,7 @@ public class ControlGroupSet {
      * 用于注册和显示所有可能的目标名称，实际发送信号时应使用 getMergedViewTargets()。
      */
     public Map<String, List<String>> getAllViewTargets() {
-        Map<String, List<String>> result = new HashMap<>(baseGroup.viewTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.viewTargets);
         for (ControlGroup group : groups) {
             for (Map.Entry<String, List<String>> entry : group.viewTargets.entrySet()) {
                 result.merge(entry.getKey(), entry.getValue(), (a, b) -> {
@@ -176,7 +176,7 @@ public class ControlGroupSet {
         if (active == null || active.mainWeaponTargets.isEmpty()) {
             return baseGroup.mainWeaponTargets;
         }
-        Map<String, List<String>> result = new HashMap<>(baseGroup.mainWeaponTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.mainWeaponTargets);
         result.putAll(active.mainWeaponTargets);
         return result;
     }
@@ -190,7 +190,7 @@ public class ControlGroupSet {
         if (active == null || active.secondaryWeaponTargets.isEmpty()) {
             return baseGroup.secondaryWeaponTargets;
         }
-        Map<String, List<String>> result = new HashMap<>(baseGroup.secondaryWeaponTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.secondaryWeaponTargets);
         result.putAll(active.secondaryWeaponTargets);
         return result;
     }
@@ -217,7 +217,7 @@ public class ControlGroupSet {
      * 用于注册和显示所有可能的目标名称，实际发送信号时应使用 getMergedRegularTargets()。
      */
     public Map<String, List<String>> getAllRegularTargets() {
-        Map<String, List<String>> result = new HashMap<>(baseGroup.regularTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.regularTargets);
         for (ControlGroup group : groups) {
             for (Map.Entry<String, List<String>> entry : group.regularTargets.entrySet()) {
                 result.merge(entry.getKey(), entry.getValue(), (a, b) -> {
@@ -237,7 +237,7 @@ public class ControlGroupSet {
      * 用于注册和显示所有可能的目标名称，实际发送信号时应使用 getMergedMainWeaponTargets()。
      */
     public Map<String, List<String>> getAllMainWeaponTargets() {
-        Map<String, List<String>> result = new HashMap<>(baseGroup.mainWeaponTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.mainWeaponTargets);
         for (ControlGroup group : groups) {
             for (Map.Entry<String, List<String>> entry : group.mainWeaponTargets.entrySet()) {
                 result.merge(entry.getKey(), entry.getValue(), (a, b) -> {
@@ -257,7 +257,7 @@ public class ControlGroupSet {
      * 用于注册和显示所有可能的目标名称，实际发送信号时应使用 getMergedSecondaryWeaponTargets()。
      */
     public Map<String, List<String>> getAllSecondaryWeaponTargets() {
-        Map<String, List<String>> result = new HashMap<>(baseGroup.secondaryWeaponTargets);
+        Map<String, List<String>> result = new LinkedHashMap<>(baseGroup.secondaryWeaponTargets);
         for (ControlGroup group : groups) {
             for (Map.Entry<String, List<String>> entry : group.secondaryWeaponTargets.entrySet()) {
                 result.merge(entry.getKey(), entry.getValue(), (a, b) -> {

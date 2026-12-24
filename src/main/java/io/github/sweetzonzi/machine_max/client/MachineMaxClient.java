@@ -6,6 +6,7 @@ import cn.solarmoon.spark_core.pack.diagnostic.event.PackAllFinishedEvent;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.render.MMRenderTypes;
 import io.github.sweetzonzi.machine_max.client.render.gui.element.PartModelElement;
+import io.github.sweetzonzi.machine_max.client.render.gui.element.WeaponCalloutElement;
 import io.github.sweetzonzi.machine_max.client.render.gui.element.VehicleModelElement;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.PdaScreen;
 import io.github.sweetzonzi.machine_max.client.render.post.MuzzleFlashLightState;
@@ -73,6 +74,8 @@ public class MachineMaxClient {
                 (document, tagName) -> new PartModelElement(document));
         Element.register(VehicleModelElement.TAG_NAME,
                 (document, tagName) -> new VehicleModelElement(document));
+        Element.register(WeaponCalloutElement.TAG_NAME,
+                (document, tagName) -> new WeaponCalloutElement(document));
     }
 
     /**
@@ -85,31 +88,27 @@ public class MachineMaxClient {
      * 使用 {@link DefaultVertexFormat#NEW_ENTITY}（含 UV0 属性用于纹理采样做 alpha 遮罩）。
      */
     private static void onRegisterShaders(RegisterShadersEvent event) {
+        registerCoreShader(event, "machine_max:rendertype_inspector", DefaultVertexFormat.NEW_ENTITY,
+                shader -> MMRenderTypes.inspectorShader = shader);
+        registerCoreShader(event, "machine_max:rendertype_anchor", DefaultVertexFormat.NEW_ENTITY,
+                shader -> MMRenderTypes.anchorShader = shader);
+        registerCoreShader(event, "machine_max:rendertype_xray_outline", DefaultVertexFormat.POSITION_TEX,
+                shader -> MMRenderTypes.xrayOutlineShader = shader);
+    }
+
+    private static void registerCoreShader(RegisterShadersEvent event, String shaderId,
+                                           com.mojang.blaze3d.vertex.VertexFormat format,
+                                           java.util.function.Consumer<ShaderInstance> onLoaded) {
         try {
             event.registerShader(
-                new ShaderInstance(
-                    event.getResourceProvider(),
-                    ResourceLocation.parse("machine_max:rendertype_inspector"),
-                    DefaultVertexFormat.NEW_ENTITY
-                ),
-                shader -> {
-                    MMRenderTypes.inspectorShader = shader;
-                    MachineMax.LOGGER.debug("rendertype_inspector 着色器注册成功");
-                }
-            );
-            event.registerShader(
-                new ShaderInstance(
-                    event.getResourceProvider(),
-                    ResourceLocation.parse("machine_max:rendertype_anchor"),
-                    DefaultVertexFormat.NEW_ENTITY
-                ),
-                shader -> {
-                    MMRenderTypes.anchorShader = shader;
-                    MachineMax.LOGGER.debug("rendertype_anchor 着色器注册成功");
-                }
+                    new ShaderInstance(event.getResourceProvider(), ResourceLocation.parse(shaderId), format),
+                    shader -> {
+                        onLoaded.accept(shader);
+                        MachineMax.LOGGER.debug("{} 着色器注册成功", shaderId);
+                    }
             );
         } catch (IOException e) {
-            MachineMax.LOGGER.error("无法加载自定义核心着色器", e);
+            MachineMax.LOGGER.error("无法加载自定义核心着色器 {}", shaderId, e);
         }
     }
 }

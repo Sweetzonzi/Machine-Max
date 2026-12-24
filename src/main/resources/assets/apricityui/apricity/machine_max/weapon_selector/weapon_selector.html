@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta name="aui-viewport" content="mode=browser,width=1280,user-scalable=false">
+  <meta name="aui-mouse-events" content="intercept">
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="weapon_selector.css">
+</head>
+<body>
+  <div id="ws-stage" class="ws-stage mm-ws-hidden">
+    <div id="ws-left" class="ws-left">
+      <div class="ws-header">
+        <span id="ws-title" class="ws-title"></span>
+        <div id="ws-groups" class="ws-groups"></div>
+      </div>
+      <div id="ws-slots" class="ws-slots"></div>
+      <div id="ws-hint" class="ws-hint">LMB 单选 · RMB 多选/取消 · TAB 短按切组</div>
+    </div>
+
+    <div id="ws-right" class="ws-right">
+      <machinemax-vehicle-model id="ws-model" class="ws-model"></machinemax-vehicle-model>
+      <div id="ws-view-hint" class="ws-view-hint"></div>
+    </div>
+
+    <machinemax-weapon-callout id="ws-callout" class="ws-callout"></machinemax-weapon-callout>
+  </div>
+</body>
+</html>

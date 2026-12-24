@@ -268,6 +268,9 @@ public class MMRenderTypes {
     /** 锚点公告板核心着色器实例，在 {@link RegisterShadersEvent} 中赋值 */
     public static volatile ShaderInstance anchorShader;
 
+    /** 武器快切 3D 载体 X-ray 纯外轮廓勾边核心着色器，在 {@link RegisterShadersEvent} 中赋值 */
+    public static volatile ShaderInstance xrayOutlineShader;
+
     public static RenderType anchorPoint(ResourceLocation texture) {
         return ANCHOR_POINT.apply(texture);
     }

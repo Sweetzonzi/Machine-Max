@@ -882,6 +882,101 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         return ammoPool.keySet().stream().sorted(BELT_ORDER).toList();
     }
 
+    /**
+     * 全部已绑定且所属子零件仍在装配体中的发射器列表（包含已损毁者，按稳定序排列，
+     * 供 3D 武器快切预览按静暗异常规则将损毁发射器标红而不是静默隐藏）。
+     */
+    public List<LauncherSubsystem> getAllBoundLaunchers() {
+        List<LauncherSubsystem> bound = new ArrayList<>();
+        for (LauncherSubsystem launcher : launchers.keySet()) {
+            if (launcher != null && !launcher.getSubPart().isRemoved) {
+                bound.add(launcher);
+            }
+        }
+        bound.sort(Comparator.comparing(LauncherSubsystem::getName)
+                .thenComparingInt(l -> l.getSubPart().getId())
+                .thenComparingInt(l -> l.getSubPart().subsystemIndex(l)));
+        return List.copyOf(bound);
+    }
+
+    /**
+     * 当前存活且启用的发射器列表（按稳定序排列，供 3D 载体定位预览与 HUD 使用）。
+     */
+    public List<LauncherSubsystem> getActiveLaunchers() {
+        List<LauncherSubsystem> active = new ArrayList<>();
+        for (LauncherSubsystem launcher : launchers.keySet()) {
+            if (launcher != null && launcher.isActive() && !launcher.isDestroyed() && !launcher.getSubPart().isRemoved) {
+                active.add(launcher);
+            }
+        }
+        active.sort(Comparator.comparing(LauncherSubsystem::getName)
+                .thenComparingInt(l -> l.getSubPart().getId())
+                .thenComparingInt(l -> l.getSubPart().subsystemIndex(l)));
+        return List.copyOf(active);
+    }
+
+    /**
+     * 全部已绑定发射器可达的供弹子系统列表（含已损毁弹药架，按稳定序去重，供 3D 预览呈现健康度与库存微标）。
+     */
+    public List<AbstractSubsystem> getAllBoundAmmoSuppliers() {
+        List<AbstractSubsystem> suppliers = new ArrayList<>();
+        Set<AbstractSubsystem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (LauncherSubsystem launcher : getAllBoundLaunchers()) {
+            for (AmmoPath route : launcher.getRoutes()) {
+                IAmmoSupplier provider = route.provider();
+                if (provider instanceof AbstractSubsystem sub
+                        && !sub.getSubPart().isRemoved
+                        && seen.add(sub)) {
+                    suppliers.add(sub);
+                }
+            }
+        }
+        suppliers.sort(Comparator.comparing(AbstractSubsystem::getName)
+                .thenComparingInt(s -> s.getSubPart().getId())
+                .thenComparingInt(s -> s.getSubPart().subsystemIndex(s)));
+        return List.copyOf(suppliers);
+    }
+
+    /**
+     * 当前存活发射器可达的供弹子系统列表（按稳定序去重，供 3D 载体预览高亮关联弹药架）。
+     */
+    public List<AbstractSubsystem> getActiveAmmoSuppliers() {
+        List<AbstractSubsystem> suppliers = new ArrayList<>();
+        Set<AbstractSubsystem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (LauncherSubsystem launcher : getActiveLaunchers()) {
+            for (AmmoPath route : launcher.getRoutes()) {
+                IAmmoSupplier provider = route.provider();
+                if (provider instanceof AbstractSubsystem sub
+                        && sub.isActive() && !sub.isDestroyed() && !sub.getSubPart().isRemoved
+                        && seen.add(sub)) {
+                    suppliers.add(sub);
+                }
+            }
+        }
+        suppliers.sort(Comparator.comparing(AbstractSubsystem::getName)
+                .thenComparingInt(s -> s.getSubPart().getId())
+                .thenComparingInt(s -> s.getSubPart().subsystemIndex(s)));
+        return List.copyOf(suppliers);
+    }
+
+    /**
+     * 服务端按可用弹链稳定下标直接切换弹链，与 {@link SignalPins#AMMO_SELECT} 共享同一归属门控。
+     *
+     * @param index    目标弹链在 {@link #getAvailableBelts()} 中的下标
+     * @param sender   请求切弹的发送者（如操作座位）
+     * @param priority 发送者在对应频道上的越级量
+     * @return 校验通过且下标合法时返回 true
+     */
+    public boolean selectBeltByIndex(int index, ISignalSender sender, int priority) {
+        if (getLevel() == null || getLevel().isClientSide() || !isActive() || isDestroyed()) return false;
+        if (!isSenderUsable(sender) || !isAuthorizedForAmmoSelect(sender, priority)) return false;
+        List<AmmoBelt> belts = getAvailableBelts();
+        if (index < 0 || index >= belts.size()) return false;
+        selectedBelt = belts.get(index);
+        pushSyncedBelt();
+        return true;
+    }
+
     // ==================== 齐射/轮射 ====================
 
     /**

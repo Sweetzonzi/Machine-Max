@@ -246,7 +246,7 @@ public class CustomHud implements LayeredDraw.Layer {
      */
     @Override
     public void render(@NotNull GuiGraphics guiGraphics, @NotNull DeltaTracker deltaTracker) {
-        if (Minecraft.getInstance().options.hideGui) return;
+        if (Minecraft.getInstance().options.hideGui || WeaponSelectorOverlay.isOpen()) return;
         var mc = Minecraft.getInstance();
         var renderCamera = mc.gameRenderer.getMainCamera();
         var position = renderCamera.getPosition();

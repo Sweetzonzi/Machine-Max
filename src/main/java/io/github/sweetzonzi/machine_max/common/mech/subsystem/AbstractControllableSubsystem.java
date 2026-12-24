@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.control.AbstractGuiAction;
+import io.github.sweetzonzi.machine_max.common.mech.control.ActiveWeaponSelection;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlBinding;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
@@ -70,6 +71,16 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     private boolean mainTriggerHeld;
     /** 副武器扳机此刻是否按住。 */
     private boolean secondaryTriggerHeld;
+    /** 第二层运行期武器激活选择状态（独立于第一层控制组候选池）。 */
+    protected final ActiveWeaponSelection weaponSelection = new ActiveWeaponSelection();
+    /** 上一轮由武器槽直达写入 AIM_FIRE 的 (接收者, 到达频道) 集合，用于退选与清空输入时精准清槽。 */
+    private final Set<WeaponDeliveryRoute> lastWeaponSignalRoutes = new LinkedHashSet<>();
+
+    private record WeaponDeliveryRoute(ISignalReceiver receiver, String arrivedChannel) {
+    }
+
+    private record PendingWeaponDelivery(boolean firing, int priority) {
+    }
 
 
     protected AbstractControllableSubsystem(ISubsystemHost owner, String name, BasicSubsystemDynamicAttr attr) {
@@ -194,7 +205,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
      * @return 不可变候选列表，没有可切换视点时为空列表
      */
     public List<ViewCandidate> getViewCandidates() {
-        List<WeaponControllerSubsystem> controllers = getActiveWeaponControllers();
+        List<WeaponControllerSubsystem> controllers = getCandidateWeaponControllers();
         Map<AbstractViewpointSubsystem, WeaponControllerSubsystem> discoveredBy = new IdentityHashMap<>();
         for (WeaponControllerSubsystem controller : controllers) {
             if (!isViewCandidateController(controller)) continue;
@@ -302,6 +313,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         for (ControlGroup group : controlGroupSet.groups) {
             resolveWeaponControllersForGroup(group.name, group);
         }
+        reconcileWeaponSelection();
     }
 
     /**
@@ -365,8 +377,8 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         return List.copyOf(result);
     }
 
-    /** 当前选中集合为 base 与当前子组的控制器并集。 */
-    public List<WeaponControllerSubsystem> getActiveWeaponControllers() {
+    /** 第一层候选：当前生效控制组（base 与当前子组）发现的全部武器控制器并集。 */
+    public List<WeaponControllerSubsystem> getCandidateWeaponControllers() {
         List<WeaponControllerSubsystem> base =
                 weaponControllersByGroup.getOrDefault("base", List.of());
         List<WeaponControllerSubsystem> result = new ArrayList<>(base);
@@ -382,45 +394,161 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         return result;
     }
 
+    /** 第一层候选：当前控制组主武器槽允许选用的全部有效武器控制器（按频道声明序）。 */
+    public List<WeaponControllerSubsystem> getCandidateMainWeaponControllers() {
+        return candidateWeaponControllersOn(controlGroupSet.getMergedMainWeaponTargets());
+    }
+
+    /** 第一层候选：当前控制组副武器槽允许选用的全部有效武器控制器（按频道声明序）。 */
+    public List<WeaponControllerSubsystem> getCandidateSecondaryWeaponControllers() {
+        return candidateWeaponControllersOn(controlGroupSet.getMergedSecondaryWeaponTargets());
+    }
+
     /**
-     * 主线程／渲染线程按当前主武器输出频道取得全部有效 WC。<br>
-     * 候选来自 {@link #getActiveWeaponControllers()}，以主武器开火频道区分主／副控制器，
-     * 保留发现顺序，同一控制器在 base 和当前子组中出现时只返回一次。
+     * 第二层激活并集：主槽激活控制器 ∪ 副槽激活控制器，保留稳定发现顺序。
+     * 供 HUD 可见态等需要区分「此刻处于激活态」的消费方读取。
+     */
+    public List<WeaponControllerSubsystem> getActiveWeaponControllers() {
+        List<WeaponControllerSubsystem> main = getActiveMainWeaponControllers();
+        List<WeaponControllerSubsystem> secondary = getActiveSecondaryWeaponControllers();
+        if (secondary.isEmpty()) return main;
+        if (main.isEmpty()) return secondary;
+        List<WeaponControllerSubsystem> result = new ArrayList<>(main.size() + secondary.size());
+        Set<WeaponControllerSubsystem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (WeaponControllerSubsystem wc : main) {
+            if (seen.add(wc)) result.add(wc);
+        }
+        for (WeaponControllerSubsystem wc : secondary) {
+            if (seen.add(wc)) result.add(wc);
+        }
+        return result;
+    }
+
+    /**
+     * 第二层激活：主武器槽当前处于激活态的有效武器控制器（默认单选首台候选）。
      */
     public List<WeaponControllerSubsystem> getActiveMainWeaponControllers() {
-        return activeWeaponControllersOn(controlGroupSet.getMergedMainWeaponTargets().keySet());
+        return weaponSelection.resolveActive(ActiveWeaponSelection.Slot.MAIN, getCandidateMainWeaponControllers());
     }
 
     /**
-     * 主线程：按当前副武器输出频道取得全部有效 WC。<br>
-     * 候选来自 {@link #getActiveWeaponControllers()}，以副武器开火频道区分主／副控制器，
-     * 保留发现顺序，同一控制器在 base 和当前子组中出现时只返回一次。
-     *
-     * @return 当前控制组副武器频道命中的有效武器控制器，没有时为空列表
+     * 第二层激活：副武器槽当前处于激活态的有效武器控制器（默认单选首台候选）。
      */
     public List<WeaponControllerSubsystem> getActiveSecondaryWeaponControllers() {
-        return activeWeaponControllersOn(controlGroupSet.getMergedSecondaryWeaponTargets().keySet());
+        return weaponSelection.resolveActive(ActiveWeaponSelection.Slot.SECONDARY, getCandidateSecondaryWeaponControllers());
     }
 
-    /**
-     * 在活动武器控制器中筛出能收到指定频道集合的控制器。<br>
-     * 控制器必须启用、未摧毁且宿主子零件未移除；结果保持活动集合的发现顺序。
-     *
-     * @param channels 当前控制组某一类武器输出频道的频道名集合
-     * @return 命中的有效武器控制器，没有时为空列表
-     */
-    private List<WeaponControllerSubsystem> activeWeaponControllersOn(Set<String> channels) {
+    /** 读取指定槽当前是否处于显式空选态。 */
+    public boolean isWeaponSlotExplicitEmpty(ActiveWeaponSelection.Slot slot) {
+        return weaponSelection.isExplicitEmpty(slot);
+    }
+
+    /** 在第一层候选武器控制器中按频道声明序筛出命中的有效控制器。 */
+    private List<WeaponControllerSubsystem> candidateWeaponControllersOn(Map<String, List<String>> slotTargets) {
+        if (slotTargets.isEmpty()) return List.of();
+        List<WeaponControllerSubsystem> candidates = getCandidateWeaponControllers();
+        if (candidates.isEmpty()) return List.of();
         List<WeaponControllerSubsystem> result = new ArrayList<>();
-        for (WeaponControllerSubsystem controller : getActiveWeaponControllers()) {
-            if (controller.isActive() && !controller.isDestroyed() && !controller.getSubPart().isRemoved
-                    && controller.attr.staticAttribute.getControlInputs().stream().anyMatch(channels::contains)) {
-                result.add(controller);
+        Set<WeaponControllerSubsystem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (String channel : slotTargets.keySet()) {
+            for (WeaponControllerSubsystem controller : candidates) {
+                if (controller.isActive() && !controller.isDestroyed() && !controller.getSubPart().isRemoved
+                        && controller.attr.staticAttribute.getControlInputs().contains(channel)
+                        && seen.add(controller)) {
+                    result.add(controller);
+                }
             }
         }
         return result;
     }
 
-    /** 主线程取发现顺序中的第一台有效主 WC，供炮镜选择机构参考；无匹配时返回 null。 */
+    /** 用当前第一层候选池裁剪第二层运行期激活状态。 */
+    public void reconcileWeaponSelection() {
+        weaponSelection.reconcile(getCandidateMainWeaponControllers(), getCandidateSecondaryWeaponControllers());
+    }
+
+    /** 重置第二层激活状态回默认单选首台（换人/复位预设时调用）。 */
+    public void resetWeaponSelection() {
+        weaponSelection.reset();
+        reconcileWeaponSelection();
+    }
+
+    /** 导出当前第二层激活选态快照。 */
+    public ActiveWeaponSelection.WireSnapshot captureWeaponSelection() {
+        return weaponSelection.captureSnapshot(getCandidateMainWeaponControllers(), getCandidateSecondaryWeaponControllers());
+    }
+
+    /**
+     * 应用客户端上行或服务端下行的第二层武器选择快照：
+     * 严格按第一层候选池校验过滤；若 {@code dispatchBelts} 为真（服务端侧），
+     * 同步向已授权的武器控制器下发目标弹链下标；随后刷新信号投递并释放退选控制器的操作权。
+     */
+    public void applyWeaponSelection(ActiveWeaponSelection.WireSnapshot snapshot, boolean dispatchBelts) {
+        if (snapshot == null) return;
+        List<WeaponControllerSubsystem> mainCandidates = getCandidateMainWeaponControllers();
+        List<WeaponControllerSubsystem> secondaryCandidates = getCandidateSecondaryWeaponControllers();
+        weaponSelection.applySnapshot(snapshot, mainCandidates, secondaryCandidates);
+        if (lastAimInput != null) {
+            republishControlSignals(false);
+        } else {
+            clearInactiveWeaponSignalRoutes();
+        }
+        if (dispatchBelts && getLevel() != null && !getLevel().isClientSide() && isActive() && !isDestroyed()) {
+            applyBeltSelections(snapshot.beltSelections());
+        }
+        if (getOwner() != null && getOwner().getSubPart() != null && getOwner().getSubPart().part.assembly != null) {
+            getOwner().getSubPart().part.assembly.activatePhysics();
+        }
+    }
+
+    private void applyBeltSelections(List<ActiveWeaponSelection.BeltSelection> selections) {
+        if (selections == null || selections.isEmpty()) return;
+        Map<WeaponControllerSubsystem, Integer> allowedPriority = new IdentityHashMap<>();
+        collectChannelMaxPriority(controlGroupSet.getMergedMainWeaponTargets(), allowedPriority);
+        collectChannelMaxPriority(controlGroupSet.getMergedSecondaryWeaponTargets(), allowedPriority);
+        List<WeaponControllerSubsystem> allCandidates = new ArrayList<>(allowedPriority.keySet());
+        for (ActiveWeaponSelection.BeltSelection entry : selections) {
+            WeaponControllerSubsystem target = ActiveWeaponSelection.resolveRef(allCandidates, entry.controller());
+            if (target == null) continue;
+            int priority = allowedPriority.getOrDefault(target, 0);
+            target.selectBeltByIndex(entry.beltIndex(), this, priority);
+        }
+    }
+
+    private void collectChannelMaxPriority(Map<String, List<String>> slotTargets,
+                                           Map<WeaponControllerSubsystem, Integer> into) {
+        for (Map.Entry<String, List<String>> entry : slotTargets.entrySet()) {
+            String outChannel = entry.getKey();
+            if (outChannel.isEmpty()) continue;
+            int priority = controlGroupSet.priorityOf(outChannel);
+            for (List<ISignalReceiver> receivers : resolveTargets(outChannel, entry.getValue()).values()) {
+                for (ISignalReceiver receiver : receivers) {
+                    if (receiver instanceof WeaponControllerSubsystem wc
+                            && wc.isActive() && !wc.isDestroyed() && !wc.getSubPart().isRemoved
+                            && wc.getOwner().getSubPart().getPart().assembly == this.getOwner().getSubPart().getPart().assembly) {
+                        into.merge(wc, priority, Math::max);
+                    }
+                }
+            }
+        }
+    }
+
+    private void clearInactiveWeaponSignalRoutes() {
+        if (lastWeaponSignalRoutes.isEmpty()) return;
+        Set<WeaponControllerSubsystem> active = Collections.newSetFromMap(new IdentityHashMap<>());
+        active.addAll(getActiveMainWeaponControllers());
+        active.addAll(getActiveSecondaryWeaponControllers());
+        var it = lastWeaponSignalRoutes.iterator();
+        while (it.hasNext()) {
+            WeaponDeliveryRoute route = it.next();
+            if (route.receiver() instanceof WeaponControllerSubsystem wc && !active.contains(wc)) {
+                sendSignalToTarget(route.arrivedChannel(), SignalPins.AIM_FIRE, wc, EmptySignal.INSTANCE, 0);
+                it.remove();
+            }
+        }
+    }
+
+    /** 主线程取当前激活顺序中的第一台有效主 WC，供炮镜选择机构参考；无匹配时返回 null。 */
     @Nullable
     public WeaponControllerSubsystem getActiveMainWeaponController() {
         List<WeaponControllerSubsystem> controllers = getActiveMainWeaponControllers();
@@ -428,11 +556,8 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 主线程：按当前控制组的武器归属查找炮镜。主武器控制器优先，其次副武器控制器；
-     * 每台控制器按自身发现顺序取第一台仍有效的视点。视点类型不限，{@code camera} 与
-     * {@code sight} 都算，过滤条件与 {@link #getViewCandidates()} 相同。
-     *
-     * @return 第一台可用武器视点及其发现控制器；当前控制组没有可用武器视点时返回 {@code null}
+     * 主线程：按当前激活武器归属查找炮镜。激活主武器优先，其次激活副武器；
+     * 两槽均显式空选时回退至第一层当前组候选武器控制器。
      */
     @Nullable
     public ViewCandidate findActiveWeaponViewpoint() {
@@ -441,6 +566,11 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
             if (candidate != null) return candidate;
         }
         for (WeaponControllerSubsystem controller : getActiveSecondaryWeaponControllers()) {
+            ViewCandidate candidate = firstActiveViewpoint(controller);
+            if (candidate != null) return candidate;
+        }
+        for (WeaponControllerSubsystem controller : getCandidateWeaponControllers()) {
+            if (!isViewCandidateController(controller)) continue;
             ViewCandidate candidate = firstActiveViewpoint(controller);
             if (candidate != null) return candidate;
         }
@@ -604,6 +734,11 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         clearViewSignals();
         mainTriggerHeld = false;
         secondaryTriggerHeld = false;
+        for (WeaponDeliveryRoute route : lastWeaponSignalRoutes) {
+            sendSignalToTarget(route.arrivedChannel(), SignalPins.AIM_FIRE,
+                    route.receiver(), EmptySignal.INSTANCE, 0);
+        }
+        lastWeaponSignalRoutes.clear();
         Map<String, List<String>> all = new HashMap<>();
         all.putAll(controlGroupSet.getAllMoveTargets());
         all.putAll(controlGroupSet.getAllRegularTargets());
@@ -745,12 +880,79 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         AimInputSignal aim = lastAimInput;
         if (aim == null) return;
         AimInputSignal resolvedAim = resolveAimInput(aim);
-        sendPerTarget(controlGroupSet.getMergedViewTargets(), SignalPins.AIM_FIRE,
-                channel -> resolvedAim.viewOnly().withPriority(controlGroupSet.priorityOf(channel)));
-        sendPerTarget(controlGroupSet.getMergedMainWeaponTargets(), SignalPins.AIM_FIRE,
-                channel -> resolvedAim.withFiring(mainTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
-        sendPerTarget(controlGroupSet.getMergedSecondaryWeaponTargets(), SignalPins.AIM_FIRE,
-                channel -> resolvedAim.withFiring(secondaryTriggerHeld).withPriority(controlGroupSet.priorityOf(channel)));
+
+        // 1. 常驻随动瞄准（view_targets）：恒为 firing=false，记录已覆盖的 (WC, 到达频道)
+        Set<WeaponDeliveryRoute> viewCovered = new LinkedHashSet<>();
+        Map<String, List<String>> viewTargets = controlGroupSet.getMergedViewTargets();
+        for (Map.Entry<String, List<String>> entry : viewTargets.entrySet()) {
+            String outChannel = entry.getKey();
+            if (outChannel.isEmpty()) continue;
+            int priority = controlGroupSet.priorityOf(outChannel);
+            AimInputSignal viewSignal = resolvedAim.viewOnly().withPriority(priority);
+            for (String targetName : entry.getValue()) {
+                this.sendSignalToTarget(outChannel, SignalPins.AIM_FIRE, targetName, viewSignal, priority);
+            }
+            for (Map.Entry<String, List<ISignalReceiver>> arrival : resolveTargets(outChannel, entry.getValue()).entrySet()) {
+                for (ISignalReceiver receiver : arrival.getValue()) {
+                    if (receiver instanceof WeaponControllerSubsystem wc) {
+                        viewCovered.add(new WeaponDeliveryRoute(wc, arrival.getKey()));
+                    }
+                }
+            }
+        }
+
+        // 2. 收集第二层激活的主/副武器控制器定向投递（同控制器同频道跨槽命中时合并扳机位与最高越级量）
+        Map<WeaponDeliveryRoute, PendingWeaponDelivery> activeDeliveries = new LinkedHashMap<>();
+        collectWeaponSlotDeliveries(controlGroupSet.getMergedMainWeaponTargets(),
+                getActiveMainWeaponControllers(), mainTriggerHeld, resolvedAim, activeDeliveries);
+        collectWeaponSlotDeliveries(controlGroupSet.getMergedSecondaryWeaponTargets(),
+                getActiveSecondaryWeaponControllers(), secondaryTriggerHeld, resolvedAim, activeDeliveries);
+
+        // 3. 对退选且不在 view_targets 命中的武器控制器显式写空信号，立即释放其操作权
+        for (WeaponDeliveryRoute previous : lastWeaponSignalRoutes) {
+            if (!activeDeliveries.containsKey(previous) && !viewCovered.contains(previous)) {
+                sendSignalToTarget(previous.arrivedChannel(), SignalPins.AIM_FIRE,
+                        previous.receiver(), EmptySignal.INSTANCE, 0);
+            }
+        }
+
+        // 4. 向第二层激活集合定向写入带扳机位的复合信号
+        lastWeaponSignalRoutes.clear();
+        for (Map.Entry<WeaponDeliveryRoute, PendingWeaponDelivery> entry : activeDeliveries.entrySet()) {
+            WeaponDeliveryRoute route = entry.getKey();
+            PendingWeaponDelivery delivery = entry.getValue();
+            sendSignalToTarget(route.arrivedChannel(), SignalPins.AIM_FIRE, route.receiver(),
+                    resolvedAim.withFiring(delivery.firing()).withPriority(delivery.priority()),
+                    delivery.priority());
+            lastWeaponSignalRoutes.add(route);
+        }
+    }
+
+    private void collectWeaponSlotDeliveries(Map<String, List<String>> slotTargets,
+                                             List<WeaponControllerSubsystem> activeControllers,
+                                             boolean triggerHeld,
+                                             AimInputSignal resolvedAim,
+                                             Map<WeaponDeliveryRoute, PendingWeaponDelivery> out) {
+        if (slotTargets.isEmpty()) return;
+        Set<WeaponControllerSubsystem> activeSet = Collections.newSetFromMap(new IdentityHashMap<>(activeControllers.size()));
+        activeSet.addAll(activeControllers);
+        for (Map.Entry<String, List<String>> entry : slotTargets.entrySet()) {
+            String outChannel = entry.getKey();
+            if (outChannel.isEmpty()) continue;
+            int priority = controlGroupSet.priorityOf(outChannel);
+            for (Map.Entry<String, List<ISignalReceiver>> arrival : resolveTargets(outChannel, entry.getValue()).entrySet()) {
+                String arrivedChannel = arrival.getKey();
+                for (ISignalReceiver receiver : arrival.getValue()) {
+                    if (receiver instanceof WeaponControllerSubsystem wc && !activeSet.contains(wc)) {
+                        continue;
+                    }
+                    WeaponDeliveryRoute route = new WeaponDeliveryRoute(receiver, arrivedChannel);
+                    out.merge(route, new PendingWeaponDelivery(triggerHeld, priority),
+                            (a, b) -> new PendingWeaponDelivery(a.firing() || b.firing(),
+                                    Math.max(a.priority(), b.priority())));
+                }
+            }
+        }
     }
 
     /** 子类在主线程补充本端确认的目标和操作者信息，保留手动世界点。 */
@@ -803,6 +1005,10 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         if (!isActive() || isDestroyed()) return;
         Map<String, List<String>> mainTargets = controlGroupSet.getMergedMainWeaponTargets();
         if (mainTargets.isEmpty()) return;
+        List<WeaponControllerSubsystem> activeMain = getActiveMainWeaponControllers();
+        if (activeMain.isEmpty()) return;
+        Set<WeaponControllerSubsystem> activeSet = Collections.newSetFromMap(new IdentityHashMap<>(activeMain.size()));
+        activeSet.addAll(activeMain);
         record Route(String arrivedChannel, int priority) {
         }
         Map<WeaponControllerSubsystem, Route> routes = new LinkedHashMap<>();
@@ -814,6 +1020,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
                 String arrivedChannel = arrival.getKey();
                 for (ISignalReceiver receiver : arrival.getValue()) {
                     if (receiver instanceof WeaponControllerSubsystem wc
+                            && activeSet.contains(wc)
                             && wc.isActive() && !wc.isDestroyed() && !wc.getSubPart().isRemoved
                             && wc.getOwner().getSubPart().getPart().assembly == this.getOwner().getSubPart().getPart().assembly) {
                         routes.merge(wc, new Route(arrivedChannel, priority),
@@ -991,6 +1198,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
         if (!rl.equals(AbstractSubsystemAttr.NO_CONTROL_GROUP_PRESET)) {
             ControlGroupSet preset = boundControlGroupPreset;
             if (preset != null) {
+                weaponSelection.reset();
                 setControlGroupSet(new ControlGroupSet(preset.baseGroup, preset.groups, preset.getGuiActions(), preset.getActiveIndex()));
             }
         }
@@ -1022,8 +1230,12 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem {
             if (preset != null) target = preset.getActiveIndex();
             else MachineMax.LOGGER.debug("控制组预设 {} 未找到，活动组复位为 -1", rl);
         }
-        if (current.getActiveIndex() == target) return target;
+        if (current.getActiveIndex() == target) {
+            resetWeaponSelection();
+            return target;
+        }
 
+        weaponSelection.reset();
         setControlGroupSet(new ControlGroupSet(current.baseGroup, current.groups, current.getGuiActions(), target));
         return target;
     }

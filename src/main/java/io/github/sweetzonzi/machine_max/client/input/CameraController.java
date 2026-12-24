@@ -10,6 +10,7 @@ import io.github.sweetzonzi.machine_max.common.control.aim.*;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.RotationDamper;
 import io.github.sweetzonzi.machine_max.client.event.ComputeCameraPosEvent;
+import io.github.sweetzonzi.machine_max.client.render.gui.hud.WeaponSelectorOverlay;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.molang.HudCameraEvents;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
@@ -325,7 +326,7 @@ public final class CameraController {
      * @param down 鼠标向下的原始输入量
      */
     public static void turnCamera(double right, double down) {
-        if (controllingSeat == null) {
+        if (controllingSeat == null || WeaponSelectorOverlay.isOpen()) {
             return;
         }
         // 上游已处理原版灵敏度与反转设置；按当前显示倍率补偿鼠标角增量。

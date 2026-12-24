@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.external.js.hook;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.client.render.gui.hud.WeaponSelectorOverlay;
 import io.github.sweetzonzi.machine_max.external.js.InputSignalProvider;
 import io.github.sweetzonzi.machine_max.external.js.JSUtils;
 import io.github.sweetzonzi.machine_max.util.MMJoystickHandler;
@@ -608,7 +609,7 @@ public class KeyHooks {
         if (action == GLFW.GLFW_RELEASE) {
             HOOK_SIGNAL_MAP.put(keyName, 0.0);
             HOOK_SIGNAL_MAP.put(keyName + INVERSE_NAME, 1.0);
-        } else if (action == GLFW.GLFW_PRESS) {
+        } else if (action == GLFW.GLFW_PRESS && !WeaponSelectorOverlay.isOpen()) {
             HOOK_SIGNAL_MAP.put(keyName, 1.0);
             HOOK_SIGNAL_MAP.put(keyName + INVERSE_NAME, 0.0);
         }

@@ -38,6 +38,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.sweetzonzi.machine_max.client.render.gui.hud.WeaponSelectorOverlay;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.VehicleControlScreen;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.BasicAiRelationsScreen;
 import org.lwjgl.glfw.GLFW;
@@ -260,7 +261,9 @@ public class RawInputHandler {
     public static void handleMouseInputs(ClientTickEvent.Pre event) {
         if (client == null) client = Minecraft.getInstance();
         if (client.player == null) return;
-        freeCam = KeyBinding.generalFreeCamKey.isDown() && !drillConsumes(KeyBinding.generalFreeCamKey);
+        freeCam = !WeaponSelectorOverlay.isOpen()
+                && KeyBinding.generalFreeCamKey.isDown()
+                && !drillConsumes(KeyBinding.generalFreeCamKey);
     }
 
     @SubscribeEvent
@@ -392,53 +395,9 @@ public class RawInputHandler {
             //        });
 
             /*
-              控制组轮换 — 按下后顺次激活下一个控制组，到末尾时回到 base（-1）。
-              base 控制组始终激活，不会因轮换被关闭。
+              控制组轮换（短按 Tab）与无边框 AUI 武器快切界面（长按 Tab）
              */
-            KeyHooks.EVENT(KeyBinding.generalCycleControlGroupKey)
-                    .OnKeyDown(() -> {
-                        if (!(((IEntityMixin) client.player).machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem sub))
-                            return;
-                        ControlGroupSet current = sub.getControlGroupSet();
-                        if (current == null || current == ControlGroupSet.EMPTY) return;
-
-                        int totalGroups = current.groups.size();
-                        if (totalGroups == 0) return; // 无子控制组可切换
-
-                        int currentIdx = current.getActiveIndex();
-                        int nextIdx;
-                        // 当前在末尾或 base（-1）时，从第一个子组开始；否则顺次 +1
-                        if (currentIdx >= totalGroups - 1) {
-                            nextIdx = -1; // 轮回到 base
-                        } else {
-                            nextIdx = currentIdx + 1;
-                        }
-
-                        // 构建更新后的 ControlGroupSet（activeIndex 变更）
-                        ControlGroupSet modified = new ControlGroupSet(
-                                current.baseGroup,
-                                current.groups,
-                                current.getGuiActions(),
-                                nextIdx
-                        );
-                        // 立即更新本地 + 发送网络包到服务端
-                        sub.setControlGroupSet(modified);
-                        PacketDistributor.sendToServer(new ControlGroupSetEditPayload(
-                                sub.getSubPart().getId(),
-                                sub.getSubPart().subsystemIndex(sub),
-                                modified
-                        ));
-
-                        // 提示当前激活的控制组
-                        String activeGroupName = nextIdx >= 0
-                                ? current.groups.get(nextIdx).name
-                                : current.baseGroup.name;
-                        client.player.displayClientMessage(
-                                Component.translatable(MMLanguageRegistry.MESSAGE_CONTROL_GROUP_SWITCHED.tag,
-                                        Component.translatable(activeGroupName)),
-                                true
-                        );
-                    });
+            WeaponSelectorClient.tick();
 
         /*
           地面载具
@@ -533,20 +492,25 @@ public class RawInputHandler {
             }
 
             KeyHooks.EVENT(KeyBinding.generalCameraZoomKey)
-                    .OnKeyDown(CameraController::toggleZoom);
+                    .OnKeyDown(() -> {
+                        if (!WeaponSelectorOverlay.isOpen()) CameraController.toggleZoom();
+                    });
 
             //连续变焦：每帧按住时调整
-            if (KeyBinding.generalCameraZoomInKey.isDown()) {
-                CameraController.adjustZoom(+0.02f);
-            }
-            if (KeyBinding.generalCameraZoomOutKey.isDown()) {
-                CameraController.adjustZoom(-0.02f);
+            if (!WeaponSelectorOverlay.isOpen()) {
+                if (KeyBinding.generalCameraZoomInKey.isDown()) {
+                    CameraController.adjustZoom(+0.02f);
+                }
+                if (KeyBinding.generalCameraZoomOutKey.isDown()) {
+                    CameraController.adjustZoom(-0.02f);
+                }
             }
 
             /*
               武器控制 — 标准化 RegularInputPayload 通道（与 ControlBinding 并存，AI 也能使用）
              */
-            if (((IEntityMixin) client.player).machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem) {
+            if (((IEntityMixin) client.player).machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem
+                    && !WeaponSelectorOverlay.isOpen()) {
                 // 主武器开火（hold 类型）
                 KeyHooks.EVENT(KeyBinding.generalMainWeaponFireKey)
                         .OnKeyDown(() -> PacketDistributor.sendToServer(
@@ -587,7 +551,8 @@ public class RawInputHandler {
              */
             if (((IEntityMixin) client.player).machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem sub
                     && !(client.screen instanceof VehicleControlScreen)
-                    && !(client.screen instanceof BasicAiRelationsScreen)) {
+                    && !(client.screen instanceof BasicAiRelationsScreen)
+                    && !WeaponSelectorOverlay.isOpen()) {
                 int subPartId = sub.getSubPart().getId();
                 int subSystemIndex = sub.getSubPart().subsystemIndex(sub);
                 List<ControlBinding> bindings = sub.getControlGroupSet().getMergedBindings();
@@ -616,7 +581,7 @@ public class RawInputHandler {
     }
 
     private static void sendAmmoSelection(KeyInputMapping input) {
-        if (client.screen != null || SeatSwitchClient.isChordArmed()) return;
+        if (client.screen != null || SeatSwitchClient.isChordArmed() || WeaponSelectorOverlay.isOpen()) return;
         PacketDistributor.sendToServer(new RegularInputPayload(input.getValue(), 0));
     }
 

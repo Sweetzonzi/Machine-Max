@@ -1,0 +1,419 @@
+/* ================================================================
+   Machine-Max — 无边框单色军工武器快切叠层（纯 Java DOM 驱动，零 JS）
+   ================================================================
+   - 严格 1280px 基准浏览器视口（与 GUI 缩放解耦），单色主色由 --mm-accent-rgb 驱动；
+   - 左区约 26% 贴左缘无外框悬空，中央约 38% 完全留空，右区约 36% 悬空投影 3D 载体；
+   - 无外层大矩形窗口、无弧线装饰、无标尺刻度、无模糊暗影。
+   ================================================================ */
+
+:root {
+    --mm-accent-rgb: 242, 244, 240;
+    --ws-ink-dark: #111412;
+    --ws-item-bg: rgba(10, 14, 16, 0.50);
+    --ws-item-bg-active: rgba(10, 14, 16, 0.72);
+    --ws-item-bg-hover: rgba(14, 18, 20, 0.80);
+    --ws-amber-rgb: 242, 166, 41;
+    --ws-red-rgb: 229, 72, 72;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    user-select: none;
+}
+
+html {
+    width: 100%;
+    height: 100%;
+}
+
+.mm-ws-hidden {
+    display: none;
+}
+
+body {
+    width: 100%;
+    height: 100%;
+    background-color: transparent;
+    color: rgb(var(--mm-accent-rgb));
+    font-family: unset;
+    font-size: 13px;
+    transform: translateZ(200px);
+    pointer-events: none;
+}
+
+.ws-stage {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+/* 左侧无外框武器槽位列表（垂直居中贴左缘，宽约 26%） */
+.ws-left {
+    position: fixed;
+    left: 32px;
+    top: 12%;
+    bottom: 12%;
+    width: 26%;
+    min-width: 260px;
+    max-width: 348px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
+    pointer-events: auto;
+}
+
+.ws-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid rgba(var(--mm-accent-rgb), 0.52);
+}
+
+.ws-title {
+    padding: 2px 7px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    background-color: rgba(10, 14, 12, 0.46);
+    color: rgb(var(--mm-accent-rgb));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ws-groups {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.ws-group-tab {
+    padding: 2px 8px;
+    font-size: 11px;
+    background-color: var(--ws-item-bg);
+    border: 1px solid rgba(var(--mm-accent-rgb), 0.36);
+    color: rgba(var(--mm-accent-rgb), 0.78);
+    cursor: pointer;
+}
+
+.ws-group-tab:hover {
+    border-color: rgb(var(--mm-accent-rgb));
+    color: rgb(var(--mm-accent-rgb));
+}
+
+.ws-group-tab.active {
+    background-color: rgb(var(--mm-accent-rgb));
+    border-color: rgb(var(--mm-accent-rgb));
+    color: var(--ws-ink-dark);
+    font-weight: 700;
+}
+
+.ws-slots {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.ws-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.ws-slot-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: rgba(var(--mm-accent-rgb), 0.88);
+}
+
+.ws-slot-num {
+    display: inline-block;
+    min-width: 18px;
+    padding: 1px 5px;
+    text-align: center;
+    background-color: rgb(var(--mm-accent-rgb));
+    color: var(--ws-ink-dark);
+    font-weight: 700;
+    font-size: 11px;
+    line-height: 15px;
+}
+
+.ws-slot-key {
+    display: inline-block;
+    padding: 0 6px;
+    border: 1px solid rgba(var(--mm-accent-rgb), 0.72);
+    background-color: var(--ws-item-bg);
+    color: rgb(var(--mm-accent-rgb));
+    font-weight: 700;
+    font-size: 11px;
+    line-height: 16px;
+}
+
+.ws-slot-label {
+    padding: 1px 6px;
+    font-size: 12px;
+    background-color: rgba(10, 14, 12, 0.44);
+    color: rgba(var(--mm-accent-rgb), 0.94);
+}
+
+.ws-slot-line {
+    flex: 1 1 auto;
+    height: 1px;
+    background-color: rgba(var(--mm-accent-rgb), 0.38);
+}
+
+.ws-slot-tag {
+    padding: 1px 6px;
+    font-size: 11px;
+    background-color: rgba(10, 14, 12, 0.48);
+    color: rgba(var(--mm-accent-rgb), 0.94);
+}
+
+.ws-slot-tag.is-empty {
+    color: rgba(var(--mm-accent-rgb), 0.60);
+}
+
+.ws-empty {
+    padding: 7px 10px;
+    font-size: 12px;
+    color: rgba(var(--mm-accent-rgb), 0.48);
+    background-color: var(--ws-item-bg);
+    border-left: 3px solid rgba(var(--mm-accent-rgb), 0.24);
+}
+
+/* 武器条目 */
+.ws-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px 8px 11px;
+    background-color: var(--ws-item-bg);
+    border-left: 3px solid rgba(var(--mm-accent-rgb), 0.28);
+    border-top: 1px solid rgba(var(--mm-accent-rgb), 0.16);
+    border-bottom: 1px solid rgba(var(--mm-accent-rgb), 0.16);
+    border-right: 1px solid transparent;
+    cursor: pointer;
+}
+
+.ws-item.is-active {
+    background-color: var(--ws-item-bg-active);
+    border-left-color: rgb(var(--mm-accent-rgb));
+    border-top-color: rgba(var(--mm-accent-rgb), 0.42);
+    border-bottom-color: rgba(var(--mm-accent-rgb), 0.42);
+}
+
+.ws-item:hover,
+.ws-item.is-hovered {
+    background-color: var(--ws-item-bg-hover);
+    border-top-color: rgb(var(--mm-accent-rgb));
+    border-bottom-color: rgb(var(--mm-accent-rgb));
+    border-right-color: rgb(var(--mm-accent-rgb));
+}
+
+.ws-item-top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ws-item-left {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.ws-pip {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border: 1px solid rgba(var(--mm-accent-rgb), 0.62);
+    background-color: transparent;
+    flex-shrink: 0;
+}
+
+.ws-item.is-active .ws-pip {
+    border-color: rgb(var(--mm-accent-rgb));
+    background-color: rgb(var(--mm-accent-rgb));
+}
+
+.ws-name {
+    font-size: 13px;
+    color: rgba(var(--mm-accent-rgb), 0.74);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ws-item.is-active .ws-name,
+.ws-item.is-hovered .ws-name {
+    color: rgb(var(--mm-accent-rgb));
+    font-weight: 700;
+}
+
+.ws-ammo {
+    padding: 1px 7px;
+    font-size: 11px;
+    border: 1px solid rgba(var(--mm-accent-rgb), 0.36);
+    color: rgba(var(--mm-accent-rgb), 0.78);
+    flex-shrink: 0;
+}
+
+.ws-item.is-active .ws-ammo {
+    background-color: rgb(var(--mm-accent-rgb));
+    border-color: rgb(var(--mm-accent-rgb));
+    color: var(--ws-ink-dark);
+    font-weight: 700;
+}
+
+/* 静暗座舱异常着色：满血零彩色，仅受损转琥珀、损毁转红、耗尽降暗 */
+.ws-item.is-damaged {
+    border-left-color: rgb(var(--ws-amber-rgb));
+}
+
+.ws-item.is-damaged .ws-pip {
+    border-color: rgb(var(--ws-amber-rgb));
+}
+
+.ws-item.is-damaged.is-active .ws-pip {
+    background-color: rgb(var(--ws-amber-rgb));
+}
+
+.ws-item.is-damaged .ws-ammo {
+    border-color: rgba(var(--ws-amber-rgb), 0.85);
+    color: rgb(var(--ws-amber-rgb));
+}
+
+.ws-item.is-damaged.is-active .ws-ammo {
+    background-color: rgb(var(--ws-amber-rgb));
+    border-color: rgb(var(--ws-amber-rgb));
+    color: var(--ws-ink-dark);
+}
+
+.ws-item.is-destroyed {
+    border-left-color: rgb(var(--ws-red-rgb));
+    background-color: rgba(24, 10, 10, 0.66);
+}
+
+.ws-item.is-destroyed .ws-pip {
+    border-color: rgb(var(--ws-red-rgb));
+    background-color: rgba(var(--ws-red-rgb), 0.35);
+}
+
+.ws-item.is-destroyed .ws-name {
+    color: rgba(var(--ws-red-rgb), 0.88);
+}
+
+.ws-item.is-destroyed .ws-ammo {
+    background-color: rgba(var(--ws-red-rgb), 0.22);
+    border-color: rgb(var(--ws-red-rgb));
+    color: rgb(var(--ws-red-rgb));
+    font-weight: 700;
+}
+
+.ws-item.is-dry .ws-ammo {
+    background-color: transparent;
+    border-color: rgba(var(--mm-accent-rgb), 0.36);
+    color: rgba(var(--mm-accent-rgb), 0.50);
+}
+
+/* 多弹种展开条 */
+.ws-belts {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding-left: 16px;
+}
+
+.ws-belt {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    font-size: 11px;
+    background-color: rgba(8, 12, 14, 0.56);
+    border: 1px solid rgba(var(--mm-accent-rgb), 0.40);
+    color: rgba(var(--mm-accent-rgb), 0.80);
+    cursor: pointer;
+}
+
+.ws-belt:hover {
+    border-color: rgb(var(--mm-accent-rgb));
+    color: rgb(var(--mm-accent-rgb));
+}
+
+.ws-belt.is-selected {
+    background-color: rgb(var(--mm-accent-rgb));
+    border-color: rgb(var(--mm-accent-rgb));
+    color: var(--ws-ink-dark);
+    font-weight: 700;
+}
+
+.ws-hint {
+    align-self: flex-start;
+    padding: 2px 7px;
+    font-size: 11px;
+    background-color: rgba(10, 14, 12, 0.46);
+    color: rgba(var(--mm-accent-rgb), 0.84);
+}
+
+/* 右侧无外框 3D 载体投影区（占右 36% 屏幕，全透明悬空） */
+.ws-right {
+    position: fixed;
+    right: 24px;
+    top: 7%;
+    bottom: 7%;
+    width: 36%;
+    min-width: 300px;
+    display: flex;
+    flex-direction: column;
+    pointer-events: auto;
+}
+
+.ws-model {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background-color: transparent;
+    cursor: pointer;
+}
+
+.ws-view-hint {
+    position: absolute;
+    right: 6px;
+    bottom: 4px;
+    padding: 2px 7px;
+    font-size: 11px;
+    background-color: rgba(10, 14, 12, 0.46);
+    color: rgba(var(--mm-accent-rgb), 0.84);
+    pointer-events: none;
+}
+
+/* 全屏无阻挡 45° 绕中心折线层（紧跟 3D 载体元素之后同帧绘制） */
+.ws-callout {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}

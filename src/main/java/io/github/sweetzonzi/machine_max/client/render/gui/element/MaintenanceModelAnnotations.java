@@ -116,6 +116,11 @@ final class MaintenanceModelAnnotations {
      * @param partialTick 当前帧在相邻客户端 tick 间的插值比例
      */
     private static void drawHitboxOutline(Matrix4f gui, Matrix4f projection, SubPart host, HitBox box, float partialTick) {
+        drawHitboxOutline(gui, projection, host, box, partialTick, 0xB0ABE1ED);
+    }
+
+    static void drawHitboxOutline(Matrix4f gui, Matrix4f projection, SubPart host, HitBox box,
+                                  float partialTick, int color) {
         var model = host.getPart().getModelController().getModel();
         var bone = host.getBones().get(box.getHitBoxKey());
         if (model == null || bone == null || bone.getCubes().isEmpty()) return;
@@ -139,7 +144,7 @@ final class MaintenanceModelAnnotations {
                     if ((i & axis) != 0) continue;
                     var a = points[i];
                     var b = points[i | axis];
-                    if (a.isFinite() && b.isFinite()) line(gui, a.x, a.y, b.x, b.y, 0xB0ABE1ED);
+                    if (a.isFinite() && b.isFinite()) line(gui, a.x, a.y, b.x, b.y, color);
                 }
             }
         }
@@ -220,12 +225,16 @@ final class MaintenanceModelAnnotations {
      * @param y1 终点纵坐标，单位为 AUI 布局像素
      * @param color 线段的 ARGB 颜色
      */
-    private static void line(Matrix4f gui, float x0, float y0, float x1, float y1, int color) {
+    static void line(Matrix4f gui, float x0, float y0, float x1, float y1, int color) {
+        line(gui, x0, y0, x1, y1, 0.5f, color);
+    }
+
+    static void line(Matrix4f gui, float x0, float y0, float x1, float y1, float halfWidth, int color) {
         float dx = x1 - x0;
         float dy = y1 - y0;
         float length = (float) Math.hypot(dx, dy);
         if (length < 0.5f) return;
         var aligned = new Matrix4f(gui).translate(x0, y0, 0f).rotateZ((float) Math.atan2(dy, dx));
-        Graph.drawFillRect(aligned, 0f, -0.5f, length, 0.5f, color);
+        Graph.drawFillRect(aligned, 0f, -halfWidth, length, halfWidth, color);
     }
 }

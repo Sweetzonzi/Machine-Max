@@ -2,32 +2,19 @@
   "base_group": {
     "name": "controlGroup.machine_max.base",
     "control_mode": "ground",
-    "view_targets": {}
-  },
-  "groups": [
-    {
-      "name": "controlGroup.k17.autocannon_control",
-      "control_mode": "inherit",
-      "main_weapon_targets": {
-        "crew_gunner_control": ["global"]
-      },
-      "secondary_weapon_targets": {
-        "crew_gunner_secondary_control": ["global"]
-      }
+    // 导弹管挂在炮塔的两条专用俯仰轴上：炮塔方位与三条高低机由主炮火控照常驱动，
+    // 因此基础组常驻把瞄准以只瞄（扳机位为假）投给主炮火控；单选反坦克导弹时炮塔仍持续随动。
+    "view_targets": {
+      "crew_gunner_control": ["global"]
     },
-    {
-      "name": "controlGroup.k17.atgm_control",
-      "control_mode": "inherit",
-      //导弹管挂在炮塔的两条专用俯仰轴上：炮塔方位与三条高低机由主炮火控照常驱动，
-      //因此这一组要再把瞄准以只瞄（扳机位为假）的形式投给它——否则切组后主炮火控收不到
-      //任何信号，会把四台炮塔驱动的输入槽置空，方向机与高低机锁在原地。
-      "view_targets": {
-        "crew_gunner_control": ["global"]
-      },
-      "main_weapon_targets": {
-        "crew_gunner_control_atgm": ["global"]
-      }
+    "main_weapon_targets": {
+      "crew_gunner_control": ["global"],
+      "crew_gunner_control_atgm": ["global"]
+    },
+    "secondary_weapon_targets": {
+      "crew_gunner_secondary_control": ["global"]
     }
-  ],
-  "active_index": 0
+  },
+  "groups": [],
+  "active_index": -1
 }

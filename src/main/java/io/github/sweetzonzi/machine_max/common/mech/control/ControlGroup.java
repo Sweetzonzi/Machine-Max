@@ -56,13 +56,18 @@ public class ControlGroup {
                         List<ControlBinding> bindings) {
         this.name = name;
         this.controlMode = controlMode != null ? controlMode : ControlMode.INHERIT;
-        this.moveTargets = moveTargets != null ? Map.copyOf(moveTargets) : Collections.emptyMap();
-        this.viewTargets = viewTargets != null ? Map.copyOf(viewTargets) : Collections.emptyMap();
-        this.regularTargets = regularTargets != null ? Map.copyOf(regularTargets) : Collections.emptyMap();
-        this.mainWeaponTargets = mainWeaponTargets != null ? Map.copyOf(mainWeaponTargets) : Collections.emptyMap();
-        this.secondaryWeaponTargets = secondaryWeaponTargets != null ? Map.copyOf(secondaryWeaponTargets) : Collections.emptyMap();
-        this.priorities = priorities != null ? Map.copyOf(priorities) : Collections.emptyMap();
+        this.moveTargets = orderedCopy(moveTargets);
+        this.viewTargets = orderedCopy(viewTargets);
+        this.regularTargets = orderedCopy(regularTargets);
+        this.mainWeaponTargets = orderedCopy(mainWeaponTargets);
+        this.secondaryWeaponTargets = orderedCopy(secondaryWeaponTargets);
+        this.priorities = orderedCopy(priorities);
         this.bindings = bindings != null ? List.copyOf(bindings) : Collections.emptyList();
+    }
+
+    private static <K, V> Map<K, V> orderedCopy(Map<K, V> source) {
+        if (source == null || source.isEmpty()) return Collections.emptyMap();
+        return Collections.unmodifiableMap(new LinkedHashMap<>(source));
     }
 
     /** 不带越级量的控制组。 */
@@ -112,7 +117,7 @@ public class ControlGroup {
         @Override
         public Map<String, List<String>> decode(ByteBuf buf) {
             int size = ByteBufCodecs.VAR_INT.decode(buf);
-            Map<String, List<String>> map = new HashMap<>();
+            Map<String, List<String>> map = new LinkedHashMap<>();
             for (int i = 0; i < size; i++) {
                 String key = ByteBufCodecs.STRING_UTF8.decode(buf);
                 int listSize = ByteBufCodecs.VAR_INT.decode(buf);
@@ -142,7 +147,7 @@ public class ControlGroup {
         @Override
         public Map<String, Integer> decode(ByteBuf buf) {
             int size = ByteBufCodecs.VAR_INT.decode(buf);
-            Map<String, Integer> map = new HashMap<>();
+            Map<String, Integer> map = new LinkedHashMap<>();
             for (int i = 0; i < size; i++) {
                 String key = ByteBufCodecs.STRING_UTF8.decode(buf);
                 map.put(key, ByteBufCodecs.VAR_INT.decode(buf));
