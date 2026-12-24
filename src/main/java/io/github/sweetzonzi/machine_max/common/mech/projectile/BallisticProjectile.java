@@ -6,7 +6,6 @@ import cn.solarmoon.spark_core.animation.model.ModelController;
 import cn.solarmoon.spark_core.animation.model.ModelIndex;
 import cn.solarmoon.spark_core.api.ParticleEffects;
 import cn.solarmoon.spark_core.api.SparkLevel;
-import cn.solarmoon.spark_core.api.terrain.VoxelCarveProfile;
 import cn.solarmoon.spark_core.physics.terrain.voxel.PhysicsTerrainVoxels;
 import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
@@ -29,10 +28,14 @@ import io.github.sweetzonzi.machine_max.common.entity.MMProjectileEntity;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.ExplosionWorldEffect;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.WorldEffect;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType.VulnerabilityProperties;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
+import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
+import io.github.sweetzonzi.voxel_carve.api.VoxelCarveProfile;
+import io.github.sweetzonzi.voxel_carve.api.VoxelRaySlice;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.DamageUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.KnockbackUtil;
@@ -1139,9 +1142,9 @@ public class BallisticProjectile extends DestroyableObject
 
         // 服务端按每个命中的方块材质耐久与有效破坏力分别雕刻（双轴解耦：穿深定深度、伤害×破坏倍率定孔径）
         if (canCarve) {
-            VoxelCarveProfile profile = VoxelCarveProfile.rough(TERRAIN_CARVE_ROUGHNESS, carveSeed);
             if (warheadBearing) {
-                // 战斗部撞击点留一处小撞击坑，主弹坑与边缘削切由起爆后的 ExplosionInstance 形成
+                // 战斗部撞击点留一处带焦黑与余热的小撞击坑，主弹坑与边缘削切由起爆后的 ExplosionInstance 形成
+                VoxelCarveProfile profile = buildTerrainCarveProfile(initialSpeed, true, carveSeed);
                 float impactR = Math.clamp(getProjectileType().getRadius() * 1.5f, 0.05f, 0.20f);
                 terrainVoxels.carveSphere(stopPoint, impactR, profile);
             } else if (blockSpans != null) {
@@ -1164,6 +1167,7 @@ public class BallisticProjectile extends DestroyableObject
                     float exitR = span.stoppedInside
                             ? entryR
                             : Math.min(TERRAIN_MAX_EXIT_RADIUS, entryR * TERRAIN_SPALL_EXIT_MULTIPLIER);
+                    VoxelCarveProfile profile = buildTerrainCarveProfile(span.entrySpeed, false, carveSeed);
 
                     Vec3 carveStart = segStart.add(dir.scale(span.entryDist));
                     Vec3 carveEnd = segStart.add(dir.scale(span.exitDist));
@@ -1200,7 +1204,7 @@ public class BallisticProjectile extends DestroyableObject
 
     private static void recordBlockSpans(
             @Nullable List<TraversedBlockSpan> spans,
-            cn.solarmoon.spark_core.api.terrain.VoxelRaySlice slice,
+            VoxelRaySlice slice,
             double startDist,
             double endDist,
             float entrySpeed,
@@ -1234,6 +1238,75 @@ public class BallisticProjectile extends DestroyableObject
         float caliberMm = getCaliber();
         if (caliberMm < 30f) return 0f;
         return Math.clamp(getProjectileType().getRadius() * 1.4f, 0.04f, 0.25f);
+    }
+
+    /**
+     * 按弹种类型、口径、瞬时穿行速度与战斗部属性构造微体素雕刻视觉轮廓（焦黑 {@code scorch} + 红热 {@code heat}）。
+     * <ul>
+     *   <li><b>战斗部/高爆/破甲/燃烧弹</b>：强焦黑（{@code 0.60~0.90}）与高余热（{@code 0.55~0.95}），
+     *       爆炸类随最大近场半径平滑增强，破甲/燃烧/反坦克导弹弹种附加高温射流余热；</li>
+     *   <li><b>高速大口径动能/穿甲弹</b>：轻武器（{@code <= 14mm}，如 7.62mm/12.7mm）与低速弹保持冷动能原材质断口；
+     *       20mm 及以上机炮与高初速穿甲弹（30mm AP、50~100mm APCBC、120/125mm APFSDS）按速度与口径
+     *       平滑映射摩擦焦痕（{@code 0.15~0.40}）与红热发光（{@code 0.45~0.85}）。</li>
+     * </ul>
+     */
+    private VoxelCarveProfile buildTerrainCarveProfile(float impactSpeed, boolean warheadBearing, int carveSeed) {
+        boolean isShapedOrIncendiary = hasProjectileTagPath("heat", "heatfs", "atgm", "incendiary", "thermobaric");
+        boolean isExplosive = warheadBearing
+                || MMDamageTypes.BLAST.equals(projectileType.getDamageType())
+                || hasProjectileTagPath("he", "hesh");
+
+        if (isExplosive || isShapedOrIncendiary) {
+            float maxNearRadius = 0f;
+            for (WorldEffect effect : projectileType.getWarheads()) {
+                if (effect instanceof ExplosionWorldEffect exp) {
+                    maxNearRadius = Math.max(maxNearRadius, exp.params().nearRadius());
+                }
+            }
+            float radiusNorm = Math.clamp((maxNearRadius - 1.0f) / 3.0f, 0f, 1f);
+            float scorch = isExplosive ? (0.75f + 0.15f * radiusNorm) : 0.60f;
+            float heat = isExplosive
+                    ? Math.min(0.95f, 0.55f + 0.20f * radiusNorm + (isShapedOrIncendiary ? 0.15f : 0f))
+                    : 0.85f;
+            return new VoxelCarveProfile(TERRAIN_CARVE_ROUGHNESS, carveSeed, scorch, heat);
+        }
+
+        // 动能穿甲路径：轻武器（<= 14mm）与低速弹（<= 450 m/s）保持冷动能断口
+        float caliberMm = getCaliber();
+        float caliberGate = Math.clamp((caliberMm - 14f) / 10f, 0f, 1f);
+        float speedGate = Math.clamp((impactSpeed - 450f) / 200f, 0f, 1f);
+        float gate = caliberGate * speedGate;
+        if (gate <= 0f) {
+            return VoxelCarveProfile.rough(TERRAIN_CARVE_ROUGHNESS, carveSeed);
+        }
+
+        float speedFactor = Math.clamp((impactSpeed - 600f) / 1000f, 0f, 1f);
+        float caliberFactor = Math.clamp((caliberMm - 20f) / 80f, 0f, 1f);
+        float intensity = 0.70f * speedFactor + 0.30f * caliberFactor;
+        if (hasProjectileTagPath("apfsds")) {
+            // 脱壳穿甲杆弹芯直径偏细但比动能极高，补偿摩擦热强度
+            intensity += 0.20f;
+        }
+        intensity = Math.clamp(intensity, 0f, 1f);
+
+        float scorch = Math.clamp(gate * (0.15f + 0.25f * intensity), 0f, 1f);
+        float heat = Math.clamp(gate * (0.45f + 0.40f * intensity), 0f, 1f);
+        return new VoxelCarveProfile(TERRAIN_CARVE_ROUGHNESS, carveSeed, scorch, heat);
+    }
+
+    /** 检查弹种标签路径是否以给定弹药分类名结尾（如 {@code ammo/apfsds}、{@code ammo/heat}）。 */
+    private boolean hasProjectileTagPath(String... names) {
+        List<ResourceLocation> tags = projectileType.getTags();
+        if (tags == null || tags.isEmpty()) return false;
+        for (ResourceLocation tag : tags) {
+            String path = tag.getPath();
+            for (String name : names) {
+                if (path.equals(name) || path.endsWith("/" + name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

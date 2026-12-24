@@ -4,6 +4,8 @@ def sparkGroup = 'io.github.solarmoonqaq'
 def sparkArtifact = "spark-core-${mod_loader}"
 def ballisticsGroup = 'io.github.sweetzonzi'
 def ballisticsArtifact = "ballistics_framework-${minecraft_version}-${mod_loader}"
+def voxelCarveGroup = 'io.github.sweetzonzi'
+def voxelCarveArtifact = "voxel_carve-${minecraft_version}-${mod_loader}"
 
 dependencies {
     // 物理库
@@ -16,6 +18,11 @@ dependencies {
             ? project(':BallisticsFramework') : "${ballisticsGroup}:${ballisticsArtifact}:${ballistics_framework_version}"
     implementation(ballisticsDependency)
     jarJar(ballisticsDependency)
+    // 微体素地形破坏库（独立纯 Java 库，Spark-Core 同步 jarJar，本模组显式声明保证二进制与复合构建均可编译）
+    def voxelCarveDependency = useUpstreamSources && project.findProject(':VoxelCarve') != null
+            ? project(':VoxelCarve') : "${voxelCarveGroup}:${voxelCarveArtifact}:${voxel_carve_version}"
+    implementation(voxelCarveDependency)
+    jarJar(voxelCarveDependency)
 
     if (!useUpstreamSources) {
         // Spark-Core 的发布 POM 不传递兼容模组；在默认二进制模式保留其开发运行依赖。

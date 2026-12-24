@@ -145,6 +145,7 @@ tasks.withType(ProcessResources).configureEach {
             kotlinforforge_version : kotlinforforge_version,
             spark_core_version     : spark_core_version,
             ballistics_framework_version: ballistics_framework_version,
+            voxel_carve_version    : voxel_carve_version,
             aui_version            : aui_version
     ]
     inputs.properties replaceProperties

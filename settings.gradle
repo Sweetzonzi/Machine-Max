@@ -47,3 +47,15 @@ if (ballisticsFrameworkDir.exists()) { // 首选同目录下弹道框架源码�
 } else { // 若不存在，则使用发布的/本地jar作为依赖
     println("[Machine-Max] BallisticsFramework not found, using published/local jar")
 }
+
+def voxelCarveDir = file("${voxel_carve_dir}") // 微体素地形破坏库源码目录
+if (voxelCarveDir.isDirectory()) {
+    includeBuild(voxelCarveDir) {
+        dependencySubstitution {
+            substitute(module("io.github.sweetzonzi:voxel_carve-${minecraft_version}-${mod_loader}"))
+                    .using(project(":"))
+        }
+    }
+} else {
+    println("[Machine-Max] VoxelCarve not found, using published/local jar")
+}

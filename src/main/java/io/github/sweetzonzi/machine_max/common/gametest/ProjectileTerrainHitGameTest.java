@@ -1,10 +1,11 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.api.SparkLevel;
-import cn.solarmoon.spark_core.api.terrain.TerrainVoxelDamage;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
-import cn.solarmoon.spark_core.physics.terrain.voxel.LevelVoxelDamageManager;
 import com.jme3.math.Vector3f;
+import io.github.sweetzonzi.voxel_carve.api.TerrainVoxelDamage;
+import io.github.sweetzonzi.voxel_carve.api.VoxelCarveProfile;
+import io.github.sweetzonzi.voxel_carve.api.async.VoxelCarveCollector;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionLightParams;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionManager;
@@ -218,7 +219,7 @@ public final class ProjectileTerrainHitGameTest {
                     "第二发应穿过第一发钻出的盲孔并击穿剩余 0.40m 石块，实际: " + r2);
 
             // 排空物理侧挖掘至主线程权威表，核实方块存在微体素损伤
-            LevelVoxelDamageManager.get(level).applyPendingPhysicsEdits();
+            VoxelCarveCollector.drainPending(level);
             helper.assertTrue(TerrainVoxelDamage.hasDamage(level, absPos),
                     "物理线程挖掘结果应排空同步至主线程微体素权威表");
             helper.assertTrue(TerrainVoxelDamage.getRemainingSolidRatio(level, absPos) < 1.0f,
@@ -328,7 +329,7 @@ public final class ProjectileTerrainHitGameTest {
             helper.assertTrue(fullRes.hitTerrain() && !fullRes.stopped(),
                     "100mm 全口径 AP 应直接击穿石块; res=" + fullRes);
 
-            LevelVoxelDamageManager.get(level).applyPendingPhysicsEdits();
+            VoxelCarveCollector.drainPending(level);
             helper.assertFalse(TerrainVoxelDamage.hasDamage(level, obsAbs),
                     "7.92mm 打黑曜石低于啃噬门槛，不得留下微体素损伤");
             helper.assertFalse(level.getBlockState(stoneDartAbs).isAir(),
@@ -365,7 +366,7 @@ public final class ProjectileTerrainHitGameTest {
         Vec3 holeStart = new Vec3(frontAbs.getX() + 0.5, frontAbs.getY() + 0.5, frontAbs.getZ());
         Vec3 holeEnd = new Vec3(frontAbs.getX() + 0.5, frontAbs.getY() + 0.5, frontAbs.getZ() + 1.0);
         TerrainVoxelDamage.carveTunnel(level, holeStart, holeEnd, 0.25f,
-                cn.solarmoon.spark_core.api.terrain.VoxelCarveProfile.CLEAN);
+                VoxelCarveProfile.CLEAN);
         helper.assertTrue(TerrainVoxelDamage.hasDamage(level, frontAbs), "前墙应存在微体素通孔损伤");
 
         Vec3 rayFrom = new Vec3(frontAbs.getX() + 0.5, frontAbs.getY() + 0.5, frontAbs.getZ() - 0.5);

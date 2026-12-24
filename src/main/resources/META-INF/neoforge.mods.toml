@@ -77,6 +77,13 @@ file="META-INF/accesstransformer.cfg"
     side="BOTH"
 
 [[dependencies.${mod_id}]]
+    modId="voxel_carve"
+    type="required"
+    versionRange="[${voxel_carve_version},)"
+    ordering="AFTER"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
     modId="apricityui"
     type="required"
     versionRange="[${aui_version},)"

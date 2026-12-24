@@ -1,8 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.explosion;
 
 import cn.solarmoon.spark_core.api.SparkLevel;
-import cn.solarmoon.spark_core.api.terrain.TerrainVoxelDamage;
-import cn.solarmoon.spark_core.api.terrain.VoxelCarveProfile;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
@@ -16,6 +14,8 @@ import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions;
 import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
+import io.github.sweetzonzi.voxel_carve.api.TerrainVoxelDamage;
+import io.github.sweetzonzi.voxel_carve.api.VoxelCarveProfile;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
@@ -743,10 +743,21 @@ public final class ExplosionInstance {
         if (!pendingShellCarves.isEmpty() && level instanceof ServerLevel serverLevel) {
             TerrainVoxelDamage.carveSpherePerBlock(
                     serverLevel, origin, pendingShellCarves,
-                    VoxelCarveProfile.rough(BLAST_SHELL_ROUGHNESS, (int) seed));
+                    buildBlastCarveProfile());
         }
         pendingDestroy.clear();
         pendingShellCarves.clear();
+    }
+
+    /**
+     * 构造本发爆炸薄壳的微体素雕刻轮廓：
+     * 以 {@link VoxelCarveProfile#blast}（{@code scorch = 0.85, heat = 0.45}）为基准，
+     * 按近场半径 {@code nearRadius} 在 {@code [1.5m, 4.5m]} 内将爆心余热平滑抬升至 {@code 0.65}。
+     */
+    private VoxelCarveProfile buildBlastCarveProfile() {
+        float radiusNorm = Math.clamp((params.nearRadius() - 1.5f) / 3.0f, 0f, 1f);
+        float heat = 0.45f + 0.20f * radiusNorm;
+        return VoxelCarveProfile.blast(BLAST_SHELL_ROUGHNESS, (int) seed).withHeat(heat);
     }
 
     // ==================== 内部结构 ====================
