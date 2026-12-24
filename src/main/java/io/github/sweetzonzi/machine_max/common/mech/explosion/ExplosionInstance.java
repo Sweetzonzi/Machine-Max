@@ -16,6 +16,10 @@ import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions;
 import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.voxel_carve.api.TerrainVoxelDamage;
 import io.github.sweetzonzi.voxel_carve.api.VoxelCarveProfile;
+import io.github.sweetzonzi.voxel_carve.api.VoxelFieldCarve;
+import io.github.sweetzonzi.voxel_carve.api.VoxelSurfaceStyle;
+import it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
@@ -30,11 +34,13 @@ import io.github.sweetzonzi.machine_max.util.mechanic.VoxelRayWalker;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -43,6 +49,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -85,11 +92,20 @@ public final class ExplosionInstance {
     /** 连续弹坑球壳的基准边沿破坏比：ratio == CRATER_EDGE_RATIO 时球壳正好穿过方块中心。 */
     private static final float CRATER_EDGE_RATIO = 0.85f;
 
-    /** 爆炸薄壳微体素噪波毛刺强度（配合双频 3D 连续噪声形成自然碎裂断口，避免椒盐孤点）。 */
-    private static final float BLAST_SHELL_ROUGHNESS = 0.65f;
+    /** 爆炸薄壳微体素噪波毛刺强度（配合 {@link VoxelFieldCarve} 共享角点与材质切面形成自然碎裂断口）。 */
+    private static final float BLAST_SHELL_ROUGHNESS = 0.58f;
 
     /** 球壳完全吞没整块的余量（m）：覆盖最大负向噪波摆幅，超过此值直接整块删成空气。 */
     private static final float BLAST_SHELL_FULL_SWALLOW_MARGIN = 0.28f;
+
+    /**
+     * 表皮块等待 26 邻块完成物理结算的波前余量（m，略大于体对角线 √3 ≈ 1.732）：
+     * 仅滞后 1–2 tick 即可让同一共享角点的 8 个相邻格全部定型，确保跨 tick 场雕刻无缝衔接。
+     */
+    private static final float SHELL_NEIGHBOR_SETTLE_MARGIN = 1.75f;
+
+    /** 共享角点采样时，未受损存活实心格（含掩体阴影与外圈完好地面）投出的负向收口余量（格）。 */
+    private static final float UNTOUCHED_SOLID_CORNER_VOTE = -0.25f;
 
     /** 单次爆炸允许雕刻的微体素薄壳方块预算上限（防超大当量航弹/核爆刷爆区块重建）。 */
     private static final int MAX_SHELL_CARVE_BLOCKS_PER_EXPLOSION = 384;
@@ -147,8 +163,17 @@ public final class ExplosionInstance {
     /** 本 tick 标记待摧毁的方块，execute 后清空。 */
     private final Set<BlockPos> pendingDestroy = new LinkedHashSet<>();
 
-    /** 本 tick 标记待以统一爆心连续球壳削切的薄壳方块（pos → shellRadius），execute 后清空。 */
-    private final Map<BlockPos, Float> pendingShellCarves = new LinkedHashMap<>();
+    /** 已完成波前结算、等待 26 邻块定型后提交共享角点场雕刻的表皮方块。 */
+    private final Map<BlockPos, PendingShellCarve> deferredShellCarves = new LinkedHashMap<>();
+
+    /** 本 tick 已满足邻块定型（或爆炸结束）、待提交 {@link VoxelFieldCarve} 的表皮方块（pos → shellRadius）。 */
+    private final Map<BlockPos, Float> readyShellCarves = new LinkedHashMap<>();
+
+    /** 本次爆炸全生命周期已定型的受损方块物理球壳半径（含深核与表皮，默认返回 {@code Float.NaN}）。 */
+    private final Long2FloatOpenHashMap evaluatedBlastRadii = new Long2FloatOpenHashMap();
+
+    /** 本次爆炸已判定整块摧毁的深核方块键集合，供共享角点采样识别空腔核心。 */
+    private final LongOpenHashSet destroyedBlockKeys = new LongOpenHashSet();
 
     /** 本次爆炸已消耗的薄壳微体素方块计数（用于超大当量预算兜底）。 */
     private int carvedShellBlocksTotal;
@@ -185,6 +210,7 @@ public final class ExplosionInstance {
         this.source = source;
         this.seed = seed;
         this.id = UUID.randomUUID();
+        this.evaluatedBlastRadii.defaultReturnValue(Float.NaN);
         this.rayCount = BlastRayGenerator.adaptiveRayCount(params.nearRadius());
         this.lambda = 1.0f / rayCount;
         this.rays = BlastRayGenerator.generate(seed, rayCount);
@@ -603,53 +629,71 @@ public final class ExplosionInstance {
     /**
      * 将波前已完全越过（{@code frontRadius >= dFar}）或爆炸已结束时的受爆方块一次性结算：
      * <ul>
-     *   <li>内圈深核（球壳完全吞没整块）：直接整块移除（0 微体素成本）；</li>
-     *   <li>表面薄壳（球壳切过该块）：以统一爆心 {@code origin} + 等效球壳半径 {@code dCenter * sqrt(ratio / CRATER_EDGE_RATIO)}
-     *       交 Spark-Core 批量确定性雕刻（每块仅 4 字节同步），既彻底消除 90° 方块规整硬边与外圈离散黑斑，
-     *       又 100% 保留车辆/墙体掩体遮挡与不同材质的剥落深度差异；</li>
+     *   <li>内圈深核（球壳完全吞没整块）：立即进入 {@link #pendingDestroy} 随波前摧毁，并记入
+     *       {@link #evaluatedBlastRadii} / {@link #destroyedBlockKeys} 供共享角点场与表面余温接力；</li>
+     *   <li>表面薄壳（球壳切过该块）：记入物理等效半径 {@code dCenter * sqrt(ratio / CRATER_EDGE_RATIO)}
+     *       并滞后 {@value #SHELL_NEIGHBOR_SETTLE_MARGIN}m 等待 26 邻块定型，随后统一交
+     *       {@link VoxelFieldCarve#fromCorners} 共享角点连续雕刻，彻底消除跨材质/掩体阴影垂直台阶；</li>
      *   <li>外圈未达球壳半径的方块：直接跳过不留损伤。</li>
      * </ul>
      */
     private void flushPassedBlocks() {
-        if (activeBlocks.isEmpty()) return;
-        float blockFactor = params.blockDamageFactor()
-                * MMServerConfig.explosionBlockDamageFactor()
-                * MMServerConfig.explosionTerrainDamageMultiplier();
-        if (blockFactor <= 0f) {
-            if (finished) activeBlocks.clear();
-            return;
-        }
         float waveRadius = frontRadius();
-        Iterator<Map.Entry<BlockPos, PendingBlockBlast>> it = activeBlocks.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<BlockPos, PendingBlockBlast> mapEntry = it.next();
-            PendingBlockBlast blast = mapEntry.getValue();
-            if (!finished && waveRadius < blast.dFar) continue;
-            it.remove();
+        if (!activeBlocks.isEmpty()) {
+            float blockFactor = params.blockDamageFactor()
+                    * MMServerConfig.explosionBlockDamageFactor()
+                    * MMServerConfig.explosionTerrainDamageMultiplier();
+            if (blockFactor <= 0f) {
+                if (finished) activeBlocks.clear();
+            } else {
+                Iterator<Map.Entry<BlockPos, PendingBlockBlast>> it = activeBlocks.entrySet().iterator();
+                while (it.hasNext()) {
+                    Map.Entry<BlockPos, PendingBlockBlast> mapEntry = it.next();
+                    PendingBlockBlast blast = mapEntry.getValue();
+                    if (!finished && waveRadius < blast.dFar) continue;
+                    it.remove();
 
-            BlockPos pos = mapEntry.getKey();
-            BlockState state = level.getBlockState(pos);
-            if (state.isAir()) continue;
+                    BlockPos pos = mapEntry.getKey();
+                    BlockState state = level.getBlockState(pos);
+                    if (state.isAir()) continue;
 
-            float damage = BlastField.damage(blast.cumulativeDeltaE, params, BLOCK_REFERENCE_AREA) * blockFactor;
-            if (damage <= 0f) continue;
+                    float damage = BlastField.damage(blast.cumulativeDeltaE, params, BLOCK_REFERENCE_AREA) * blockFactor;
+                    if (damage <= 0f) continue;
 
-            float threshold = DamageUtil.getMaxBlockDurability(level, state, pos);
-            if (!(threshold > 0f)) continue;
+                    float threshold = DamageUtil.getMaxBlockDurability(level, state, pos);
+                    if (!(threshold > 0f)) continue;
 
-            float ratio = damage / threshold;
-            if (ratio < PARTIAL_CARVE_THRESHOLD_RATIO) continue;
+                    float ratio = damage / threshold;
+                    if (ratio < PARTIAL_CARVE_THRESHOLD_RATIO) continue;
 
-            float shellRadius = (float) (blast.dCenter * Math.sqrt(ratio / CRATER_EDGE_RATIO));
-            if (shellRadius >= blast.dFar + BLAST_SHELL_FULL_SWALLOW_MARGIN) {
-                pendingDestroy.add(pos);
-            } else if (shellRadius > blast.dNear - BLAST_SHELL_FULL_SWALLOW_MARGIN) {
-                if (carvedShellBlocksTotal < MAX_SHELL_CARVE_BLOCKS_PER_EXPLOSION) {
-                    pendingShellCarves.put(pos, shellRadius);
-                    carvedShellBlocksTotal++;
-                } else if (ratio > 1.0f) {
-                    pendingDestroy.add(pos);
+                    float shellRadius = (float) (blast.dCenter * Math.sqrt(ratio / CRATER_EDGE_RATIO));
+                    long posKey = pos.asLong();
+                    if (shellRadius >= blast.dFar + BLAST_SHELL_FULL_SWALLOW_MARGIN) {
+                        evaluatedBlastRadii.put(posKey, shellRadius);
+                        destroyedBlockKeys.add(posKey);
+                        pendingDestroy.add(pos);
+                    } else if (shellRadius > blast.dNear - BLAST_SHELL_FULL_SWALLOW_MARGIN) {
+                        if (carvedShellBlocksTotal < MAX_SHELL_CARVE_BLOCKS_PER_EXPLOSION) {
+                            evaluatedBlastRadii.put(posKey, shellRadius);
+                            deferredShellCarves.put(pos, new PendingShellCarve(shellRadius, blast.dFar));
+                            carvedShellBlocksTotal++;
+                        } else if (ratio > 1.0f) {
+                            evaluatedBlastRadii.put(posKey, shellRadius);
+                            destroyedBlockKeys.add(posKey);
+                            pendingDestroy.add(pos);
+                        }
+                    }
                 }
+            }
+        }
+
+        if (!deferredShellCarves.isEmpty()) {
+            Iterator<Map.Entry<BlockPos, PendingShellCarve>> shellIt = deferredShellCarves.entrySet().iterator();
+            while (shellIt.hasNext()) {
+                Map.Entry<BlockPos, PendingShellCarve> entry = shellIt.next();
+                if (!finished && waveRadius < entry.getValue().dFar + SHELL_NEIGHBOR_SETTLE_MARGIN) continue;
+                shellIt.remove();
+                readyShellCarves.put(entry.getKey(), entry.getValue().shellRadius);
             }
         }
     }
@@ -723,12 +767,31 @@ public final class ExplosionInstance {
 
     // ==================== 执行期 ====================
 
-    /** 统一摧毁本 tick 标记的深核方块，并按统一爆心批量执行薄壳连续微体素雕刻（单条轻量原语同步）。 */
+    /**
+     * 先按共享角点有符号场（{@link VoxelFieldCarve}）批量雕刻已定型的薄壳表皮并向深核后方实心壁接力焦黑/红热，
+     * 再统一摧毁本 tick 标记的深核方块。
+     */
     void execute() {
-        if (pendingDestroy.isEmpty() && pendingShellCarves.isEmpty()) return;
-        boolean drop = params.dropItems();
+        if (pendingDestroy.isEmpty() && readyShellCarves.isEmpty()) {
+            if (finished) clearCarveScratch();
+            return;
+        }
+
+        List<BlockPos> confirmedDestroy = pendingDestroy.isEmpty() ? List.of() : new ArrayList<>(pendingDestroy.size());
         for (BlockPos pos : pendingDestroy) {
-            pendingShellCarves.remove(pos);
+            deferredShellCarves.remove(pos);
+            readyShellCarves.remove(pos);
+            if (!level.getBlockState(pos).isAir()) {
+                confirmedDestroy.add(pos);
+            }
+        }
+
+        if (!readyShellCarves.isEmpty() && level instanceof ServerLevel serverLevel) {
+            executeShellFieldCarve(serverLevel, confirmedDestroy);
+        }
+
+        boolean drop = params.dropItems();
+        for (BlockPos pos : confirmedDestroy) {
             BlockState state = level.getBlockState(pos);
             if (state.isAir()) continue;
             if (drop) {
@@ -740,24 +803,165 @@ public final class ExplosionInstance {
             // 大批量破坏时开销显著，且起爆音效与粒子已覆盖听感与观感。
             level.removeBlock(pos, false);
         }
-        if (!pendingShellCarves.isEmpty() && level instanceof ServerLevel serverLevel) {
-            TerrainVoxelDamage.carveSpherePerBlock(
-                    serverLevel, origin, pendingShellCarves,
-                    buildBlastCarveProfile());
-        }
+
         pendingDestroy.clear();
-        pendingShellCarves.clear();
+        readyShellCarves.clear();
+        if (finished) {
+            clearCarveScratch();
+        }
+    }
+
+    private void executeShellFieldCarve(ServerLevel serverLevel, List<BlockPos> confirmedDestroy) {
+        VoxelCarveProfile warmBase = buildBlastCarveProfile();
+        VoxelCarveProfile coldBase = VoxelCarveProfile.rough(BLAST_SHELL_ROUGHNESS, (int) seed);
+
+        // 孤立单块微擦伤（无深核空腔也无相邻表皮块可共享角点）走单块球切，避免四邻完好实心块将唯一角点全部拉负
+        if (readyShellCarves.size() == 1 && confirmedDestroy.isEmpty() && destroyedBlockKeys.isEmpty()) {
+            Map.Entry<BlockPos, Float> single = readyShellCarves.entrySet().iterator().next();
+            BlockPos pos = single.getKey();
+            BlockState state = serverLevel.getBlockState(pos);
+            if (!state.isAir()) {
+                VoxelCarveProfile profile = (isColdSurfaceBlock(state) ? coldBase : warmBase)
+                        .withSurface(resolveExplosionSurfaceStyle(state));
+                TerrainVoxelDamage.carveSphereInBlock(serverLevel, pos, origin, single.getValue(), profile);
+            }
+            return;
+        }
+
+        EnumMap<VoxelSurfaceStyle, List<BlockPos>> warmBuckets = new EnumMap<>(VoxelSurfaceStyle.class);
+        EnumMap<VoxelSurfaceStyle, List<BlockPos>> coldBuckets = new EnumMap<>(VoxelSurfaceStyle.class);
+        for (BlockPos pos : readyShellCarves.keySet()) {
+            BlockState state = serverLevel.getBlockState(pos);
+            if (state.isAir()) continue;
+            VoxelSurfaceStyle style = resolveExplosionSurfaceStyle(state);
+            EnumMap<VoxelSurfaceStyle, List<BlockPos>> map = isColdSurfaceBlock(state) ? coldBuckets : warmBuckets;
+            map.computeIfAbsent(style, k -> new ArrayList<>()).add(pos);
+        }
+        if (warmBuckets.isEmpty() && coldBuckets.isEmpty()) return;
+
+        VoxelFieldCarve.Builder sharedBuilder = VoxelFieldCarve.fromCorners(buildBlastFieldSampler(serverLevel))
+                .assumeEmpty(confirmedDestroy)
+                .origin(origin);
+
+        for (Map.Entry<VoxelSurfaceStyle, List<BlockPos>> entry : warmBuckets.entrySet()) {
+            VoxelFieldCarve field = sharedBuilder.targets(entry.getValue()).build();
+            TerrainVoxelDamage.carveField(serverLevel, field, warmBase.withSurface(entry.getKey()));
+        }
+        for (Map.Entry<VoxelSurfaceStyle, List<BlockPos>> entry : coldBuckets.entrySet()) {
+            VoxelFieldCarve field = sharedBuilder.targets(entry.getValue()).build();
+            TerrainVoxelDamage.carveField(serverLevel, field, coldBase.withSurface(entry.getKey()));
+        }
+    }
+
+    /**
+     * 构造 O(1) 物理共享角点采样器：
+     * <ul>
+     *   <li>对网格角点 {@code (gx, gy, gz)} 相邻的 8 格中所有已定型受损格求连续径向余量 {@code shellRadius - dCorner}；</li>
+     *   <li>未受损的存活实心格（含外圈完好地面、黑曜石、载具阴影遮挡块）投出 {@value #UNTOUCHED_SOLID_CORNER_VOTE}，
+     *       令表皮在掩体与完好地形边界自然斜切收口，消除 90° 硬台阶；</li>
+     *   <li>世界原有空气格不参与投票，避免薄墙背面被墙后空气反向误切。</li>
+     * </ul>
+     */
+    private VoxelFieldCarve.Sampler buildBlastFieldSampler(ServerLevel serverLevel) {
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        return (gx, gy, gz) -> {
+            double dx = gx - origin.x;
+            double dy = gy - origin.y;
+            double dz = gz - origin.z;
+            float dCorner = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+            float sum = 0f;
+            float weight = 0f;
+            for (int iz = 0; iz <= 1; iz++) {
+                int bz = gz - iz;
+                for (int iy = 0; iy <= 1; iy++) {
+                    int by = gy - iy;
+                    for (int ix = 0; ix <= 1; ix++) {
+                        int bx = gx - ix;
+                        long key = BlockPos.asLong(bx, by, bz);
+                        float r = evaluatedBlastRadii.get(key);
+                        if (!Float.isNaN(r)) {
+                            float margin = r - dCorner;
+                            float vote = destroyedBlockKeys.contains(key)
+                                    ? Math.clamp(margin, 0.35f, 1.50f)
+                                    : Math.clamp(margin, -0.85f, 1.25f);
+                            sum += vote;
+                            weight += 1.0f;
+                        } else {
+                            cursor.set(bx, by, bz);
+                            if (!serverLevel.getBlockState(cursor).isAir()) {
+                                sum += UNTOUCHED_SOLID_CORNER_VOTE;
+                                weight += 1.0f;
+                            }
+                        }
+                    }
+                }
+            }
+            return weight > 0f ? (sum / weight) : -0.5f;
+        };
+    }
+
+    private void clearCarveScratch() {
+        deferredShellCarves.clear();
+        evaluatedBlastRadii.clear();
+        destroyedBlockKeys.clear();
     }
 
     /**
      * 构造本发爆炸薄壳的微体素雕刻轮廓：
      * 以 {@link VoxelCarveProfile#blast}（{@code scorch = 0.85, heat = 0.45}）为基准，
-     * 按近场半径 {@code nearRadius} 在 {@code [1.5m, 4.5m]} 内将爆心余热平滑抬升至 {@code 0.65}。
+     * 按近场半径 {@code nearRadius} 在 {@code [1.5m, 4.5m]} 内将爆心余热平滑抬升至 {@code 0.85}。
      */
     private VoxelCarveProfile buildBlastCarveProfile() {
         float radiusNorm = Math.clamp((params.nearRadius() - 1.5f) / 3.0f, 0f, 1f);
-        float heat = 0.45f + 0.20f * radiusNorm;
+        float heat = 0.55f + 0.30f * radiusNorm;
         return VoxelCarveProfile.blast(BLAST_SHELL_ROUGHNESS, (int) seed).withHeat(heat);
+    }
+
+    /** 判断方块是否属于冰雪/树叶等不该产生焦黑与红热发光的冷材质表面。 */
+    public static boolean isColdSurfaceBlock(BlockState state) {
+        return state.is(BlockTags.ICE) || state.is(BlockTags.SNOW) || state.is(BlockTags.LEAVES);
+    }
+
+    /**
+     * 按方块物理材质解析爆炸坑壁切面风格：
+     * <ul>
+     *   <li>木材、泥土、沙砾、草皮、羊毛 → {@link VoxelSurfaceStyle#CHIPPED}（片状崩裂/撕裂）；</li>
+     *   <li>金属、铜、下界合金、铁砧、锁链 → {@link VoxelSurfaceStyle#STANDARD}（韧性撕扯/熔蚀）；</li>
+     *   <li>其余石材、砖块、混凝土等硬脆建材 → {@link VoxelSurfaceStyle#BLOCKY}（块状剥落）。</li>
+     * </ul>
+     */
+    public static VoxelSurfaceStyle resolveExplosionSurfaceStyle(BlockState state) {
+        if (state.is(BlockTags.BEACON_BASE_BLOCKS) || state.is(BlockTags.ANVIL)) {
+            return VoxelSurfaceStyle.STANDARD;
+        }
+        SoundType sound = state.getSoundType();
+        if (sound == SoundType.METAL
+                || sound == SoundType.COPPER
+                || sound == SoundType.NETHERITE_BLOCK
+                || sound == SoundType.ANVIL
+                || sound == SoundType.CHAIN) {
+            return VoxelSurfaceStyle.STANDARD;
+        }
+        if (state.is(BlockTags.LOGS) || state.is(BlockTags.PLANKS) || state.is(BlockTags.DIRT)
+                || state.is(BlockTags.SAND) || state.is(BlockTags.WOOL) || state.is(BlockTags.LEAVES)
+                || sound == SoundType.WOOD
+                || sound == SoundType.BAMBOO_WOOD
+                || sound == SoundType.CHERRY_WOOD
+                || sound == SoundType.NETHER_WOOD
+                || sound == SoundType.WOOL
+                || sound == SoundType.GRAVEL
+                || sound == SoundType.GRASS
+                || sound == SoundType.SAND
+                || sound == SoundType.MUD
+                || sound == SoundType.SOUL_SAND
+                || sound == SoundType.SOUL_SOIL) {
+            return VoxelSurfaceStyle.CHIPPED;
+        }
+        return VoxelSurfaceStyle.BLOCKY;
+    }
+
+    private record PendingShellCarve(float shellRadius, double dFar) {
     }
 
     // ==================== 内部结构 ====================

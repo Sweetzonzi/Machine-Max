@@ -36,6 +36,8 @@ import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.voxel_carve.api.VoxelCarveProfile;
 import io.github.sweetzonzi.voxel_carve.api.VoxelRaySlice;
+import io.github.sweetzonzi.voxel_carve.api.VoxelSurfaceStyle;
+import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionInstance;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.DamageUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.KnockbackUtil;
@@ -1144,7 +1146,10 @@ public class BallisticProjectile extends DestroyableObject
         if (canCarve) {
             if (warheadBearing) {
                 // 战斗部撞击点留一处带焦黑与余热的小撞击坑，主弹坑与边缘削切由起爆后的 ExplosionInstance 形成
-                VoxelCarveProfile profile = buildTerrainCarveProfile(initialSpeed, true, carveSeed);
+                BlockState stopState = (blockSpans != null && !blockSpans.isEmpty())
+                        ? blockSpans.getLast().state
+                        : null;
+                VoxelCarveProfile profile = buildTerrainCarveProfile(initialSpeed, true, carveSeed, stopState);
                 float impactR = Math.clamp(getProjectileType().getRadius() * 1.5f, 0.05f, 0.20f);
                 terrainVoxels.carveSphere(stopPoint, impactR, profile);
             } else if (blockSpans != null) {
@@ -1167,7 +1172,7 @@ public class BallisticProjectile extends DestroyableObject
                     float exitR = span.stoppedInside
                             ? entryR
                             : Math.min(TERRAIN_MAX_EXIT_RADIUS, entryR * TERRAIN_SPALL_EXIT_MULTIPLIER);
-                    VoxelCarveProfile profile = buildTerrainCarveProfile(span.entrySpeed, false, carveSeed);
+                    VoxelCarveProfile profile = buildTerrainCarveProfile(span.entrySpeed, false, carveSeed, span.state);
 
                     Vec3 carveStart = segStart.add(dir.scale(span.entryDist));
                     Vec3 carveEnd = segStart.add(dir.scale(span.exitDist));
@@ -1250,11 +1255,16 @@ public class BallisticProjectile extends DestroyableObject
      *       平滑映射摩擦焦痕（{@code 0.15~0.40}）与红热发光（{@code 0.45~0.85}）。</li>
      * </ul>
      */
-    private VoxelCarveProfile buildTerrainCarveProfile(float impactSpeed, boolean warheadBearing, int carveSeed) {
+    private VoxelCarveProfile buildTerrainCarveProfile(
+            float impactSpeed, boolean warheadBearing, int carveSeed, @Nullable BlockState hitState
+    ) {
+        boolean coldSurface = hitState != null && ExplosionInstance.isColdSurfaceBlock(hitState);
         boolean isShapedOrIncendiary = hasProjectileTagPath("heat", "heatfs", "atgm", "incendiary", "thermobaric");
         boolean isExplosive = warheadBearing
                 || MMDamageTypes.BLAST.equals(projectileType.getDamageType())
                 || hasProjectileTagPath("he", "hesh");
+        float caliberMm = getCaliber();
+        VoxelSurfaceStyle surface = resolveProjectileSurfaceStyle(hitState, caliberMm, isExplosive, isShapedOrIncendiary);
 
         if (isExplosive || isShapedOrIncendiary) {
             float maxNearRadius = 0f;
@@ -1264,20 +1274,19 @@ public class BallisticProjectile extends DestroyableObject
                 }
             }
             float radiusNorm = Math.clamp((maxNearRadius - 1.0f) / 3.0f, 0f, 1f);
-            float scorch = isExplosive ? (0.75f + 0.15f * radiusNorm) : 0.60f;
-            float heat = isExplosive
+            float scorch = coldSurface ? 0f : (isExplosive ? (0.75f + 0.15f * radiusNorm) : 0.60f);
+            float heat = coldSurface ? 0f : (isExplosive
                     ? Math.min(0.95f, 0.55f + 0.20f * radiusNorm + (isShapedOrIncendiary ? 0.15f : 0f))
-                    : 0.85f;
-            return new VoxelCarveProfile(TERRAIN_CARVE_ROUGHNESS, carveSeed, scorch, heat);
+                    : 0.85f);
+            return new VoxelCarveProfile(TERRAIN_CARVE_ROUGHNESS, carveSeed, scorch, heat, surface);
         }
 
         // 动能穿甲路径：轻武器（<= 14mm）与低速弹（<= 450 m/s）保持冷动能断口
-        float caliberMm = getCaliber();
         float caliberGate = Math.clamp((caliberMm - 14f) / 10f, 0f, 1f);
         float speedGate = Math.clamp((impactSpeed - 450f) / 200f, 0f, 1f);
         float gate = caliberGate * speedGate;
         if (gate <= 0f) {
-            return VoxelCarveProfile.rough(TERRAIN_CARVE_ROUGHNESS, carveSeed);
+            return VoxelCarveProfile.rough(TERRAIN_CARVE_ROUGHNESS, carveSeed).withSurface(surface);
         }
 
         float speedFactor = Math.clamp((impactSpeed - 600f) / 1000f, 0f, 1f);
@@ -1289,9 +1298,31 @@ public class BallisticProjectile extends DestroyableObject
         }
         intensity = Math.clamp(intensity, 0f, 1f);
 
-        float scorch = Math.clamp(gate * (0.15f + 0.25f * intensity), 0f, 1f);
-        float heat = Math.clamp(gate * (0.45f + 0.40f * intensity), 0f, 1f);
-        return new VoxelCarveProfile(TERRAIN_CARVE_ROUGHNESS, carveSeed, scorch, heat);
+        float scorch = coldSurface ? 0f : Math.clamp(gate * (0.15f + 0.25f * intensity), 0f, 1f);
+        float heat = coldSurface ? 0f : Math.clamp(gate * (0.45f + 0.40f * intensity), 0f, 1f);
+        return new VoxelCarveProfile(TERRAIN_CARVE_ROUGHNESS, carveSeed, scorch, heat, surface);
+    }
+
+    /**
+     * 按弹径、弹种与命中方块材质解析穿孔切面风格：
+     * 轻武器小口径（&lt;20mm）与金属目标保持紧致 {@link VoxelSurfaceStyle#STANDARD}，
+     * 中大口径爆炸弹打砖石取 {@link VoxelSurfaceStyle#BLOCKY}，中大口径穿甲弹打砖石/木土取 {@link VoxelSurfaceStyle#CHIPPED}。
+     */
+    private static VoxelSurfaceStyle resolveProjectileSurfaceStyle(
+            @Nullable BlockState hitState, float caliberMm, boolean isExplosive, boolean isShapedOrIncendiary
+    ) {
+        if (hitState == null) return VoxelSurfaceStyle.STANDARD;
+        if (caliberMm < 20f && !isExplosive && !isShapedOrIncendiary) {
+            return VoxelSurfaceStyle.STANDARD;
+        }
+        VoxelSurfaceStyle materialStyle = ExplosionInstance.resolveExplosionSurfaceStyle(hitState);
+        if (materialStyle == VoxelSurfaceStyle.STANDARD) {
+            return VoxelSurfaceStyle.STANDARD;
+        }
+        if (materialStyle == VoxelSurfaceStyle.BLOCKY && !isExplosive) {
+            return VoxelSurfaceStyle.CHIPPED;
+        }
+        return materialStyle;
     }
 
     /** 检查弹种标签路径是否以给定弹药分类名结尾（如 {@code ammo/apfsds}、{@code ammo/heat}）。 */

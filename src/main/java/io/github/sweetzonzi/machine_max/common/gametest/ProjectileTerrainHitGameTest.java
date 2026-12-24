@@ -5,8 +5,10 @@ import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.voxel_carve.api.TerrainVoxelDamage;
 import io.github.sweetzonzi.voxel_carve.api.VoxelCarveProfile;
+import io.github.sweetzonzi.voxel_carve.api.VoxelSurfaceStyle;
 import io.github.sweetzonzi.voxel_carve.api.async.VoxelCarveCollector;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionInstance;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionLightParams;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionManager;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionParams;
@@ -434,6 +436,70 @@ public final class ProjectileTerrainHitGameTest {
             helper.assertTrue(arrowZ > frontAbs.getZ() + 1.1,
                     "原版箭矢应顺利穿过微体素通孔（frontZ+1=" + (frontAbs.getZ() + 1.0)
                             + "），实际停在 z=" + arrowZ);
+            helper.succeed();
+        });
+    }
+
+    /**
+     * VoxelCarve 1.1.0 共享角点场与材质切面适配验证：
+     * 1) 校验爆炸材质切面分桶（金属 STANDARD / 木土 CHIPPED / 砖石 BLOCKY）与冷材质识别；
+     * 2) 混合材质墙（砖 + 土）在爆炸后由 VoxelFieldCarve 产生微体素削切，且黑曜石掩体后方的泥土受遮挡保持完好。
+     */
+    @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 80)
+    public static void explosionFieldCarvesMixedWallAndPreservesShieldedBlocks(GameTestHelper helper) {
+        helper.assertTrue(ExplosionInstance.resolveExplosionSurfaceStyle(Blocks.IRON_BLOCK.defaultBlockState())
+                == VoxelSurfaceStyle.STANDARD, "金属材质应走 STANDARD");
+        helper.assertTrue(ExplosionInstance.resolveExplosionSurfaceStyle(Blocks.OAK_PLANKS.defaultBlockState())
+                == VoxelSurfaceStyle.CHIPPED, "木材材质应走 CHIPPED");
+        helper.assertTrue(ExplosionInstance.resolveExplosionSurfaceStyle(Blocks.DIRT.defaultBlockState())
+                == VoxelSurfaceStyle.CHIPPED, "泥土材质应走 CHIPPED");
+        helper.assertTrue(ExplosionInstance.resolveExplosionSurfaceStyle(Blocks.BRICKS.defaultBlockState())
+                == VoxelSurfaceStyle.BLOCKY, "砖石材质应走 BLOCKY");
+        helper.assertTrue(ExplosionInstance.isColdSurfaceBlock(Blocks.ICE.defaultBlockState())
+                && ExplosionInstance.isColdSurfaceBlock(Blocks.SNOW_BLOCK.defaultBlockState())
+                && ExplosionInstance.isColdSurfaceBlock(Blocks.OAK_LEAVES.defaultBlockState()),
+                "冰雪与树叶应识别为冷材质表面");
+
+        var level = helper.getLevel();
+        // 混合墙（z = 3）：左侧砖块（x=1..2），右侧泥土（x=3）
+        for (int ry = 1; ry <= 3; ry++) {
+            helper.setBlock(new BlockPos(1, ry, 3), Blocks.BRICKS);
+            helper.setBlock(new BlockPos(2, ry, 3), Blocks.BRICKS);
+            helper.setBlock(new BlockPos(3, ry, 3), Blocks.DIRT);
+        }
+        // 在 x=3 前方放一块 1×3 黑曜石掩体（z = 2）与后方受庇护泥土（z = 4）
+        for (int ry = 1; ry <= 3; ry++) {
+            helper.setBlock(new BlockPos(3, ry, 2), Blocks.OBSIDIAN);
+            helper.setBlock(new BlockPos(3, ry, 4), Blocks.DIRT);
+        }
+
+        Vec3 origin = Vec3.atCenterOf(helper.absolutePos(new BlockPos(2, 2, 1)));
+        ExplosionParams params = new ExplosionParams(
+                45f, 18f, 220f,
+                1.6f, 5.0f, 40f,
+                true, 0.85f, 1.0f,
+                false, false, List.of(), 1.0f,
+                ExplosionParams.DEFAULT_DAMAGE_TYPE, ExplosionLightParams.DEFAULT
+        );
+        ExplosionManager.get(level).detonate(origin, params, 2027L);
+
+        helper.runAfterDelay(15, () -> {
+            int exposedDamaged = 0;
+            for (int rx = 1; rx <= 2; rx++) {
+                for (int ry = 1; ry <= 3; ry++) {
+                    BlockPos abs = helper.absolutePos(new BlockPos(rx, ry, 3));
+                    if (level.getBlockState(abs).isAir() || TerrainVoxelDamage.hasDamage(level, abs)) {
+                        exposedDamaged++;
+                    }
+                }
+            }
+            helper.assertTrue(exposedDamaged > 0, "暴露混合墙应受到爆炸场雕刻或摧毁");
+
+            BlockPos shieldedCenter = helper.absolutePos(new BlockPos(3, 2, 4));
+            helper.assertFalse(level.getBlockState(shieldedCenter).isAir(),
+                    "黑曜石掩体正后方的泥土不应被炸空");
+            helper.assertFalse(TerrainVoxelDamage.hasDamage(level, shieldedCenter),
+                    "黑曜石掩体正后方的泥土不应被场雕刻越界误伤");
             helper.succeed();
         });
     }
