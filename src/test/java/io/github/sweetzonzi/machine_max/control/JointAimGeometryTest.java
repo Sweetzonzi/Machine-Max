@@ -16,6 +16,7 @@ import io.github.sweetzonzi.machine_max.common.control.aim.AimGeometrySnapshot;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimAxisLimit;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import jme3utilities.math.MyMath;
+import jme3utilities.math.MyQuaternion;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
@@ -52,6 +53,84 @@ class JointAimGeometryTest {
                 flip.toRotationMatrix(), flip.toRotationMatrix(), RotationOrder.YXZ);
         assertEquals(-.2f, both.getAngles(null).x, 1e-5);
         assertEquals(-.4f, both.getAngles(null).y, 1e-5);
+    }
+
+    @Test
+    void mountedWorldTargetsMatchBulletForSplitAndIntegratedAxes() {
+        Quaternion flip = new Quaternion().fromAngles(0, (float) Math.PI, 0);
+        Transform turretFrame = new Transform(Vector3f.ZERO, flip);
+        for (Quaternion mount : new Quaternion[]{Quaternion.IDENTITY,
+                new Quaternion().fromAngles(0, 0, (float) Math.toRadians(-50)),
+                new Quaternion().fromAngles(0, 0, (float) Math.PI),
+                new Quaternion().fromAngles(.45f, -.62f, .83f)}) {
+            PhysicsRigidBody hull = body(), turret = body(), barrel = body();
+            Transform base = new Transform(new Vector3f(2, -3, 5), new Quaternion().fromAngles(.23f, .6f, -.31f));
+            Transform socket = new Transform(new Vector3f(1, .4f, -2), mount);
+            Transform pivot = MyMath.combine(socket, base, null);
+            Quaternion yaw = pivot.getRotation().mult(new Quaternion().fromAngles(0, -.42f, 0));
+            Quaternion aim = yaw.mult(new Quaternion().fromAngles(.27f, 0, 0));
+            hull.setPhysicsTransform(base);
+            turret.setPhysicsTransform(new Transform(pivot.getTranslation(), yaw));
+            barrel.setPhysicsTransform(new Transform(pivot.getTranslation(), aim));
+            Transform support = new Transform(socket.getTranslation(), mount.mult(flip));
+            New6Dof y = joint(turret, hull, turretFrame, support);
+            New6Dof p = joint(turret, barrel, turretFrame, turretFrame);
+            New6Dof both = joint(barrel, hull, turretFrame, support);
+            // 以炮管当前物理前向生成目标，独立读回 Bullet 两种结构的原生角。
+            Vec3 target = SparkMathKt.toVec3(MyMath.transform(barrel.getTransform(null),
+                    new Vector3f(0, 0, -20), null));
+            assertEquals(y.getAngles(null).y, JointAimGeometry.servoTarget(y, true, false, target, 0).y, 1e-5);
+            assertEquals(p.getAngles(null).x, JointAimGeometry.servoTarget(p, false, true, target, 0).x, 1e-5);
+            Vector3f command = JointAimGeometry.servoTarget(both, true, true, target, 0);
+            assertEquals(both.getAngles(null).y, command.y, 1e-5);
+            assertEquals(both.getAngles(null).x, command.x, 1e-5);
+            // 目标改为安装零位的正前方，排除把当前从动体姿态当成零位的实现。
+            Vec3 neutral = SparkMathKt.toVec3(MyMath.transform(pivot, new Vector3f(0, 0, -10), null));
+            assertEquals(0, JointAimGeometry.servoTarget(both, true, true, neutral, 0).length(), 1e-5);
+        }
+    }
+
+    @Test
+    void predictionMovesTheOffsetPivotWithTheSupportingBodyOnEitherEnd() {
+        Quaternion flip = new Quaternion().fromAngles(0, (float) Math.PI, 0);
+        Transform socket = new Transform(new Vector3f(1.5f, -.8f, .2f), new Quaternion().fromAngles(-.3f, .4f, -.9f));
+        Transform frame = new Transform(socket.getTranslation(), socket.getRotation().mult(flip));
+        Transform other = new Transform(Vector3f.ZERO, flip);
+        PhysicsRigidBody base = body(), driven = body();
+        Transform start = new Transform(new Vector3f(3, -1, 4), new Quaternion().fromAngles(.3f, -.4f, .13f));
+        base.setPhysicsTransform(start);
+        base.setLinearVelocity(new Vector3f(2, -1, 3));
+        base.setAngularVelocity(new Vector3f(0, 2, 0));
+        float dt = .05f;
+        Transform end = new Transform(start.getTranslation().add(.1f, -.05f, .15f),
+                new Quaternion().fromAngles(0, .1f, 0).mult(start.getRotation()));
+        Vec3 target = SparkMathKt.toVec3(MyMath.transform(MyMath.combine(socket, end, null),
+                new Vector3f(0, 0, -3), null));
+        New6Dof both = joint(driven, base, other, frame);
+        New6Dof pitch = joint(base, driven, frame, other);
+        assertTrue(JointAimGeometry.servoTarget(both, true, true, target, 0).length() > .01);
+        assertEquals(0, JointAimGeometry.servoTarget(both, true, true, target, dt).length(), 1e-5);
+        assertEquals(0, JointAimGeometry.servoTarget(pitch, false, true, target, dt).x, 1e-5);
+        assertEquals(start.getTranslation(), base.getPhysicsLocation(null));
+    }
+
+    @Test
+    void undefinedAxisKeepsItsMeasuredAngle() {
+        PhysicsRigidBody hull = body(), gun = body();
+        Quaternion mount = new Quaternion().fromAngles(.2f, -.5f, .7f);
+        Quaternion flip = new Quaternion().fromAngles(0, (float) Math.PI, 0);
+        gun.setPhysicsRotation(mount.mult(new Quaternion().fromAngles(0, .54f, 0))
+                .mult(new Quaternion().fromAngles(-.25f, 0, 0)));
+        New6Dof both = joint(gun, hull, new Transform(Vector3f.ZERO, flip),
+                new Transform(Vector3f.ZERO, mount.mult(flip)));
+        Vector3f actual = both.getAngles(null);
+        Vector3f coincident = JointAimGeometry.servoTarget(both, true, true, Vec3.ZERO, 0);
+        assertEquals(actual.x, coincident.x, 1e-5);
+        assertEquals(actual.y, coincident.y, 1e-5);
+        Vec3 above = SparkMathKt.toVec3(MyQuaternion.rotate(mount, Vector3f.UNIT_Y, null));
+        Vector3f vertical = JointAimGeometry.servoTarget(both, true, true, above, 0);
+        assertEquals(-Math.PI / 2, vertical.x, 1e-5);
+        assertEquals(actual.y, vertical.y, 1e-5);
     }
 
     @Test

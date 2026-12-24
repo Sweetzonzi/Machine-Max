@@ -4,14 +4,12 @@ import com.jme3.bullet.RotationOrder;
 import com.jme3.bullet.joints.New6Dof;
 import com.jme3.bullet.joints.motors.MotorParam;
 import com.jme3.bullet.joints.motors.RotationMotor;
-import com.jme3.bullet.objects.PhysicsRigidBody;
-import com.jme3.math.Quaternion;
-import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import cn.solarmoon.spark_core.sound.IMultiChannelSoundSpreader;
 import io.github.sweetzonzi.machine_max.MachineMax;
 
 import io.github.sweetzonzi.machine_max.common.control.ServoControl;
+import io.github.sweetzonzi.machine_max.common.control.aim.JointAimGeometry;
 import io.github.sweetzonzi.machine_max.common.mech.FmodSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
@@ -22,10 +20,8 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TurretDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TurretDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
-import jme3utilities.math.MyMath;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import jme3utilities.math.MyQuaternion;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec2;
@@ -50,15 +46,15 @@ import java.util.UUID;
  * 由此 bodyA = 炮塔刚体，bodyB = 对方刚体。<br>
  * <ul>
  *   <li><b>纯方向机</b>（仅偏航，hasYaw=true, hasPitch=false）：
- *       对方应为车体，bodyB=车体。偏航角在 bodyB 空间中计算。</li>
+ *       对方为基座，偏航角在 bodyB 端的安装坐标系中计算。</li>
  *   <li><b>纯高低机</b>（仅俯仰，hasPitch=true, hasYaw=false）：
- *       对方应为炮管，bodyB=炮管。俯仰角在 bodyA（炮塔）空间中计算，
+ *       对方应为炮管，bodyB=炮管。俯仰角在 bodyA（炮塔）端的安装坐标系中计算，
  *       因为炮塔是俯仰的不动参考体，炮管是绕炮塔旋转的从动体。</li>
  *   <li><b>双轴一体</b>（偏航+俯仰，hasYaw=true, hasPitch=true）：
- *       对方应为车体，bodyB=车体。偏航和俯仰均在 bodyB 空间中计算。
+ *       对方为基座，偏航和俯仰均在 bodyB 端的安装坐标系中计算。
  *       适用于航向机枪塔等不区分方向机/高低机两个独立关节的场景。</li>
  * </ul>
- * 遵守本约定可确保 {@link #computeAimAngles(Vec3)} 在各场景下均返回正确的绝对角度。
+ * 安装坐标系可随基座任意倾斜。零位时，机构前向应与安装坐标系的 −Z 对齐。
  * <br>
  * <b>双机运转音：</b><br>
  * 客户端每 tick 按两条轴各自的实际角速度（由关节角差分得到，按该轴的 {@code max_speed} 归一化）驱动声音。
@@ -322,27 +318,19 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
      * @return 本机原生 (pitch, yaw, roll) 目标，roll 固定为零
      */
     public Vector3f computeAimAngles(Vec2 relativeAim) {
-        return new Vector3f(hasYaw && hasPitch ? -relativeAim.x : relativeAim.x,
-                (float) Math.IEEEremainder(-relativeAim.y, 2 * Math.PI), 0);
+        return JointAimGeometry.servoTarget(relativeAim, hasYaw && hasPitch);
     }
 
     /**
-     * 根据目标世界坐标计算炮塔需要的偏航/俯仰角。<br>
-     * 计算步骤：<br>
-     * ① 获取关节枢轴（旋转中心）的世界位置；<br>
-     * ② 计算目标方向 = (targetWorldPos - pivotWorld).normalize()；<br>
-     * ③ 偏航角 yaw：始终在 bodyB 局部空间中计算（bodyB 是偏航的不动参考体）；<br>
-     * ④ 俯仰角 pitch：<br>
-     * &nbsp;&nbsp;- 纯高低机(hasPitch &amp;&amp; !hasYaw)：在 bodyA 局部空间中计算，
-     * 因为 bodyA(炮塔) 是俯仰的不动参考体，bodyB(炮管) 是被驱动的旋转体；<br>
-     * &nbsp;&nbsp;- 双轴一体或纯方向机：在 bodyB 局部空间中计算，因为 bodyB 是偏航/俯仰的不动参考体。<br>
-     * 返回 Vector3f(pitch, yaw, 0)，可直接用于构造 RotationSignal。
+     * 物理线程按关节支承端的当前安装姿态解算世界瞄准点。
      *
-     * @param targetWorldPos 目标世界坐标
-     * @return Vector3f(pitch, yaw, 0) 单位弧度
+     * @param targetWorldPos 目标世界坐标，单位为格
+     * @return 原生伺服目标角（弧度），无关节时返回零向量
      */
     public Vector3f computeAimAngles(Vec3 targetWorldPos) {
-        return computeAimAngles(targetWorldPos, 0f);
+        New6Dof joint = connector == null ? null : connector.joint;
+        return joint == null ? new Vector3f()
+                : JointAimGeometry.servoTarget(joint, hasYaw, hasPitch, targetWorldPos, 0f);
     }
 
     /**
@@ -357,107 +345,35 @@ public class TurretDriverSubsystem extends BasicSubsystem implements IMultiChann
      * @return 本机原生俯仰／偏航目标角及对应前馈角速度
      */
     RotationSignal computeAimCommand(WeaponAim input, float dt) {
-        if (input.tracking()) {
-            // 目标分支先解算目标真值点，再叠加操作者累计的角偏移。
-            // 前馈只跟随目标方向的变化，偏移本身是稳定角度状态。
-            Vector3f offset = computeAimAngles(input.relativeAim());
-            Vector3f current = computeAimAngles(input.aimPoint());
-            Vector3f next = computeAimAngles(input.aimPoint(), dt);
-            Vector3f angle = current.add(offset);
-            return new RotationSignal(angle, (next.x - current.x) / dt,
-                    (float) (Math.IEEEremainder(next.y - current.y, 2 * Math.PI) / dt));
-        }
-        boolean stabilizePitch = hasPitch && input.mode().pitchStable;
-        boolean stabilizeYaw = hasYaw && input.mode().yawStable;
+        boolean stabilizePitch = input.tracking() || (hasPitch && input.mode().pitchStable);
+        boolean stabilizeYaw = input.tracking() || (hasYaw && input.mode().yawStable);
         Vector3f angle = computeAimAngles(input.relativeAim());
         if (!stabilizePitch && !stabilizeYaw) return new RotationSignal(angle);
 
-        Vector3f current = computeAimAngles(input.aimPoint());
-        Vector3f next = computeAimAngles(input.aimPoint(), dt);
-        if (stabilizePitch) angle.x = current.x;
-        if (stabilizeYaw) angle.y = current.y;
+        // 主线程可解扣并重建关节，两次采样必须使用同一个关节的安装帧。
+        New6Dof joint = connector == null ? null : connector.joint;
+        if (joint == null) return new RotationSignal(angle);
+        Vector3f current = JointAimGeometry.servoTarget(joint, hasYaw, hasPitch, input.aimPoint(), 0f);
+        Vector3f next = JointAimGeometry.servoTarget(joint, hasYaw, hasPitch, input.aimPoint(), dt);
+        if (input.tracking()) {
+            angle.addLocal(current);
+        } else {
+            if (stabilizePitch) angle.x = current.x;
+            if (stabilizeYaw) angle.y = current.y;
+        }
         return new RotationSignal(angle, stabilizePitch ? (next.x - current.x) / dt : 0f,
                 stabilizeYaw ? (float) (Math.IEEEremainder(next.y - current.y, 2 * Math.PI) / dt) : 0f);
     }
 
-    private Vector3f computeAimAngles(Vec3 targetWorldPos, float predictionTime) {
-        if (connector == null || connector.joint == null) {
-            return new Vector3f();
-        }
-        var joint = connector.joint;
-        // ① 关节枢轴在 bodyA 局部空间的位置 → 转换到世界空间
-        Transform bodyATf = joint.getBodyA().getTransform(null);
-        Transform bodyBTf = joint.getBodyB().getTransform(null);
-        if (predictionTime > 0f) {
-            // 枢轴跟随 bodyA 的平移和旋转。独立高低机参考 A，其余轴参考 B。
-            predictPose(joint.getBodyA(), bodyATf, predictionTime);
-            if (hasYaw) predictPose(joint.getBodyB(), bodyBTf, predictionTime);
-        }
-        Vector3f pivotWorld = MyMath.transform(bodyATf, joint.getPivotA(null), null);
-
-        // ② 世界方向 = 目标 - 枢轴
-        Vector3f worldDir = new Vector3f(
-                (float) (targetWorldPos.x - pivotWorld.x),
-                (float) (targetWorldPos.y - pivotWorld.y),
-                (float) (targetWorldPos.z - pivotWorld.z)
-        ).normalize();
-
-        // ③ 转换到 bodyB 局部空间，用于偏航（yaw）计算
-        //    bodyB 在偏航轴上是不动参考体（车体），偏航角始终在 bodyB 空间中度量
-        Quaternion bodyBRot = bodyBTf.getRotation();
-        Vector3f localDirB = new Vector3f();
-        try {
-            MyQuaternion.rotate(bodyBRot.inverse(), worldDir, localDirB);
-        } catch (Exception e) {
-            MachineMax.LOGGER.error("炮塔驱动子系统 {} 无法计算目标方向，请检查输入信号 {}", name, attr.staticAttribute.getControlInputs());
-        }
-
-        // ④ 偏航角 yaw：始终在 bodyB 空间中计算（bodyB 是偏航不动的参考体）
-        float yaw = (float) (Math.atan2(localDirB.x, localDirB.z) + Math.PI);
-
-        // ⑤ 俯仰角 pitch
-        float pitch;
-        if (hasPitch && !hasYaw) {
-            // 纯高低机：bodyA(炮塔)是俯仰不动参考体，在 bodyA 空间计算绝对俯仰角
-            // 若在 bodyB(炮管)空间计算，会得到相对于当前炮管朝向的增量角，导致俯仰不足
-            Quaternion bodyARot = bodyATf.getRotation();
-            Vector3f localDirA = new Vector3f();
-            try {
-                MyQuaternion.rotate(bodyARot.inverse(), worldDir, localDirA);
-            } catch (Exception e) {
-                MachineMax.LOGGER.error("炮塔驱动子系统 {} 无法计算目标方向（bodyA空间），请检查输入信号 {}", name, attr.staticAttribute.getControlInputs());
-            }
-            pitch = (float) Math.asin(Math.clamp(localDirA.y, -1.0f, 1.0f));
-        } else {
-            // 双轴一体或纯方向机：bodyB 是不动参考体，在 bodyB 空间计算俯仰
-            pitch = (float) Math.asin(Math.clamp(localDirB.y, -1.0f, 1.0f));
-        }
-
-        return new Vector3f(pitch, yaw, 0f);
-    }
-
-    private static void predictPose(PhysicsRigidBody body, Transform pose, float dt) {
-        pose.getTranslation().addLocal(body.getLinearVelocity(null).multLocal(dt));
-        Vector3f omega = body.getAngularVelocity(null);
-        float speed = omega.length();
-        if (speed > 0f) {
-            // 刚体角速度在世界系，所以增量旋转从左侧乘到现有姿态。
-            Quaternion delta = new Quaternion().fromAngleNormalAxis(speed * dt, omega.multLocal(1f / speed));
-            pose.setRotation(delta.mult(pose.getRotation()));
-        }
-    }
-
     /**
-     * 获取关节枢轴（旋转中心）在世界空间中的位置。
+     * 物理线程读取瞄准解算采用的支承端枢轴。
+     *
+     * @return 枢轴世界坐标，单位为格，无关节时返回零向量
      */
     public Vec3 getJointPivotWorld() {
-        if (connector == null || connector.joint == null) {
-            return Vec3.ZERO;
-        }
-        Vector3f pivotLocal = new Vector3f();
-        connector.joint.getPivotA(pivotLocal);
-        Transform bodyATf = connector.joint.getBodyA().getTransform(null);
-        Vector3f world = MyMath.transform(bodyATf, pivotLocal, null);
+        New6Dof joint = connector == null ? null : connector.joint;
+        if (joint == null) return Vec3.ZERO;
+        Vector3f world = JointAimGeometry.supportFrame(joint, hasYaw, 0f).getTranslation();
         return new Vec3(world.x, world.y, world.z);
     }
 
