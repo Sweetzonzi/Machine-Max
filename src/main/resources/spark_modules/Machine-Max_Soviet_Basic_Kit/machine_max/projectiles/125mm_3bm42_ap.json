@@ -6,7 +6,7 @@
     "mass": 8,
     "gravity_factor": 1,
     "drag_factor": 0.0005,
-    "caliber": 125,
+    "caliber": 28,
     "base_velocity": 1200,
     "base_accuracy_mil": 1
   },

@@ -6,6 +6,8 @@ import cn.solarmoon.spark_core.animation.model.ModelController;
 import cn.solarmoon.spark_core.animation.model.ModelIndex;
 import cn.solarmoon.spark_core.api.ParticleEffects;
 import cn.solarmoon.spark_core.api.SparkLevel;
+import cn.solarmoon.spark_core.api.terrain.VoxelCarveProfile;
+import cn.solarmoon.spark_core.physics.terrain.voxel.PhysicsTerrainVoxels;
 import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
@@ -914,6 +916,349 @@ public class BallisticProjectile extends DestroyableObject
     }
 
     // ==================== 地形/实体/零件命中解析 ====================
+
+    /**
+     * 单段微体素地形穿行结算结果（物理线程）。
+     *
+     * @param hitTerrain      本段是否碰到了任何剩余实心微体素（false 表示全程空气或无损穿过已有孔洞）
+     * @param stopped         投射物是否在本段内停住（穿深耗尽、不可破坏方块或携带战斗部起爆）
+     * @param newVelocity     穿行后的新速度（m/s）；{@code stopped == true} 时为 {@link Vector3f#ZERO}
+     * @param firstEntryPoint 首次接触实心微体素的世界坐标（用于广播穿透特效）
+     * @param firstEntryNormal 首次接触面的法线
+     * @param firstBlockPos   首次接触的方块坐标
+     * @param stopPoint       停止点世界坐标（用于战斗部起爆与命中广播）
+     * @param stopBlockPos    停止点所在方块坐标
+     */
+    public record TerrainTraversalResult(
+            boolean hitTerrain,
+            boolean stopped,
+            Vector3f newVelocity,
+            @Nullable Vec3 firstEntryPoint,
+            @Nullable Vec3 firstEntryNormal,
+            @Nullable BlockPos firstBlockPos,
+            @Nullable Vec3 stopPoint,
+            @Nullable BlockPos stopBlockPos
+    ) {
+        public static final TerrainTraversalResult NO_HIT = new TerrainTraversalResult(
+                false, false, Vector3f.ZERO, null, null, null, null, null);
+    }
+
+    // ==================== 微体素地形破坏标定常量（集中收口，便于后续调优） ====================
+
+    /** 触发微体素雕刻的最小轴向钻入深度（m）：半个微体素，防低穿深弹丸打硬方块强行蹭掉 1 格 */
+    private static final double TERRAIN_MIN_DRILL_DEPTH = 0.03125;
+    /** 触发微体素雕刻的最小破坏比 R_d = (damage * blockDamageFactor) / blockDurability，低于此值视为啃不动 */
+    private static final float TERRAIN_MIN_CARVE_DAMAGE_RATIO = 0.015f;
+    /** R_d = 1.0 时的基准挖掘入口半径（m）：锚定在纯动能穿孔尺度 */
+    private static final float TERRAIN_DAMAGE_RADIUS_AT_UNIT = 0.18f;
+    /** R_d <= 1.0 段的半径幂指数（~0.5 对应截面积近似正比于破坏力/耐久） */
+    private static final double TERRAIN_DAMAGE_RADIUS_EXPONENT = 0.55;
+    /** R_d > 1.0 段的对数扩孔斜率（m） */
+    private static final float TERRAIN_DAMAGE_RADIUS_LOG_SCALE = 0.09f;
+    /** 挖掘半径相对真实弹体半径的上限斜率与最小基座（m），防止细长穿甲杆被高伤害吹成爆炸级大坑 */
+    private static final float TERRAIN_CALIBER_MAX_RADIUS_MULT = 4.5f;
+    private static final float TERRAIN_CALIBER_MAX_RADIUS_BASE = 0.020f;
+    /** 最小/最大挖掘半径钳制（m） */
+    private static final float TERRAIN_MIN_CARVE_RADIUS = 0.015f;
+    private static final float TERRAIN_MAX_ENTRY_RADIUS = 0.28f;
+    private static final float TERRAIN_MAX_EXIT_RADIUS = 0.38f;
+    /** 穿通方块时的背面崩落扩口倍率 */
+    private static final float TERRAIN_SPALL_EXIT_MULTIPLIER = 1.38f;
+    /** 地形弹孔边缘毛刺强度 */
+    private static final float TERRAIN_CARVE_ROUGHNESS = 0.35f;
+
+    /** 单次遍历中记录的逐方块轴向穿行段，供按方块材质耐久分别计算挖掘孔径。 */
+    private static final class TraversedBlockSpan {
+        final BlockPos pos;
+        final BlockState state;
+        final double entryDist;
+        final float entrySpeed;
+        double exitDist;
+        boolean stoppedInside;
+
+        TraversedBlockSpan(BlockPos pos, BlockState state, double entryDist, double exitDist, float entrySpeed) {
+            this.pos = pos;
+            this.state = state;
+            this.entryDist = entryDist;
+            this.exitDist = exitDist;
+            this.entrySpeed = entrySpeed;
+        }
+    }
+
+    /**
+     * 物理线程：沿线段 {@code segStart → segEnd} 执行 16³ 微体素切片穿透判定与双轴破坏挖掘。
+     * <p>
+     * 双轴正交分工：
+     * <ul>
+     *   <li><b>轴向深度（穿深轴）</b>：逐片按动能损耗率 {@code Δ(v²) = Δt · Σ f_i · v_th²(A_i)} 积分，
+     *       决定能否穿通或停在精确钻入深度 {@code stopDist}；已有孔洞无损跳过，大口径按截面体素占比折减阻力；</li>
+     *   <li><b>径向孔径与啃噬门控（伤害轴）</b>：按每个碰到的方块分别计算破坏比
+     *       {@code R_d = damage(v) × block_damage_factor / blockDurability}——啃不动（{@code R_d} 过低
+     *       或钻深不足半微体素）不留洞；中等 {@code R_d} 按口径与 {@code R_d} 平滑扩孔；高 {@code R_d}
+     *       挖出足以触发 Spark-Core 全局崩塌的大孔并自然撕裂邻块边缘。</li>
+     * </ul>
+     */
+    public TerrainTraversalResult traverseTerrainSegment(
+            Level level,
+            PhysicsTerrainVoxels terrainVoxels,
+            Vec3 segStart,
+            Vec3 segEnd,
+            Vector3f incomingVelocity,
+            int carveSeed
+    ) {
+        float initialSpeed = incomingVelocity.length();
+        if (!Float.isFinite(initialSpeed) || initialSpeed <= 1e-4f) {
+            return TerrainTraversalResult.NO_HIT;
+        }
+        Vec3 delta = segEnd.subtract(segStart);
+        double segLength = delta.length();
+        if (!Double.isFinite(segLength) || segLength <= 1e-7) {
+            return TerrainTraversalResult.NO_HIT;
+        }
+        Vec3 dir = delta.scale(1.0 / segLength);
+
+        float penCoeff = getPenetrationVelocityCoefficient();
+        float baseV = Math.max(getBaseVelocity(), 1e-6f);
+        float basePen = getBasePenetration();
+        double baseVSq = (double) baseV * baseV;
+        boolean velocityIndependent = Math.abs(penCoeff) < 1e-6f;
+        boolean warheadBearing = hasWarheads();
+        float probeRadius = getTerrainProbeRadius();
+        boolean canCarve = !level.isClientSide()
+                && MMServerConfig.projectileDestroyBlocks()
+                && getProjectileType().getBlockDamageFactor() > 0f;
+
+        double[] remainingVSq = {(double) initialSpeed * initialSpeed};
+        double[] remainingStaticPen = {basePen};
+        boolean[] hitAny = {false};
+        boolean[] stopped = {false};
+        double[] stopDist = {Double.NaN};
+        Vec3[] firstEntryPoint = {null};
+        Vec3[] firstEntryNormal = {null};
+        BlockPos[] firstBlockPos = {null};
+        BlockPos[] stopBlockPos = {null};
+        List<TraversedBlockSpan> blockSpans = canCarve && !warheadBearing ? new ArrayList<>(4) : null;
+
+        terrainVoxels.walkSolidSlices(segStart, segEnd, probeRadius, slice -> {
+            if (!hitAny[0]) {
+                hitAny[0] = true;
+                firstEntryPoint[0] = slice.entryPoint();
+                var f = slice.entryFace();
+                firstEntryNormal[0] = new Vec3(f.getStepX(), f.getStepY(), f.getStepZ());
+                firstBlockPos[0] = slice.blockPos(0).immutable();
+            }
+
+            // 携带战斗部：在首个实心微体素表面停弹并起爆（已有弹孔已在切片阶段自动跳过）
+            if (warheadBearing) {
+                stopped[0] = true;
+                stopDist[0] = slice.startDistance();
+                stopBlockPos[0] = slice.blockPos(0).immutable();
+                return false;
+            }
+
+            float sliceEntrySpeed = velocityIndependent
+                    ? initialSpeed
+                    : (float) Math.sqrt(Math.max(0.0, remainingVSq[0]));
+            double dt = slice.thickness();
+            double invK = 1.0 / Math.max(1, slice.footprintVoxelCount());
+            int entries = slice.entryCount();
+
+            if (velocityIndependent) {
+                double requiredPen = 0.0;
+                for (int idx = 0; idx < entries; idx++) {
+                    BlockPos bp = slice.blockPos(idx);
+                    float armor = ArmorUtil.getBlockArmor(level, slice.blockState(idx), bp);
+                    if (!Float.isFinite(armor) || armor >= 1.0e6f) {
+                        stopped[0] = true;
+                        stopDist[0] = slice.startDistance();
+                        stopBlockPos[0] = bp.immutable();
+                        return false;
+                    }
+                    double areaFrac = slice.solidVoxelCount(idx) * invK;
+                    requiredPen += armor * areaFrac * dt;
+                }
+                if (remainingStaticPen[0] > requiredPen) {
+                    remainingStaticPen[0] -= requiredPen;
+                    recordBlockSpans(blockSpans, slice, slice.startDistance(), slice.endDistance(), sliceEntrySpeed, false);
+                    return true;
+                }
+                double drilled = requiredPen > 1e-9 ? dt * (remainingStaticPen[0] / requiredPen) : 0.0;
+                double stopAt = slice.startDistance() + Math.clamp(drilled, 0.0, dt);
+                recordBlockSpans(blockSpans, slice, slice.startDistance(), stopAt, sliceEntrySpeed, true);
+                stopped[0] = true;
+                stopDist[0] = stopAt;
+                stopBlockPos[0] = slice.blockPos(0).immutable();
+                return false;
+            } else {
+                // 逐片动能损耗：Δ(v²) = Δt · Σ f_i · v_base² · (A_i / P_base)^(2/k)
+                // 与 full-block speedAfterPenetration 的 v² - v_th² 严格等价，且对切片划分不变
+                double sliceV2Cost = 0.0;
+                for (int idx = 0; idx < entries; idx++) {
+                    BlockPos bp = slice.blockPos(idx);
+                    float armor = ArmorUtil.getBlockArmor(level, slice.blockState(idx), bp);
+                    if (!Float.isFinite(armor) || armor >= 1.0e6f || basePen <= 1e-6f) {
+                        stopped[0] = true;
+                        stopDist[0] = slice.startDistance();
+                        stopBlockPos[0] = bp.immutable();
+                        return false;
+                    }
+                    if (armor <= 0f) continue;
+                    double ratio = (double) armor / basePen;
+                    double vThSq = baseVSq * Math.pow(ratio, 2.0 / penCoeff);
+                    if (!Double.isFinite(vThSq)) {
+                        stopped[0] = true;
+                        stopDist[0] = slice.startDistance();
+                        stopBlockPos[0] = bp.immutable();
+                        return false;
+                    }
+                    double areaFrac = slice.solidVoxelCount(idx) * invK;
+                    sliceV2Cost += dt * areaFrac * vThSq;
+                }
+
+                if (remainingVSq[0] > sliceV2Cost) {
+                    remainingVSq[0] -= sliceV2Cost;
+                    recordBlockSpans(blockSpans, slice, slice.startDistance(), slice.endDistance(), sliceEntrySpeed, false);
+                    return true;
+                }
+                double drilled = sliceV2Cost > 1e-9 ? dt * (remainingVSq[0] / sliceV2Cost) : 0.0;
+                double stopAt = slice.startDistance() + Math.clamp(drilled, 0.0, dt);
+                recordBlockSpans(blockSpans, slice, slice.startDistance(), stopAt, sliceEntrySpeed, true);
+                remainingVSq[0] = 0.0;
+                stopped[0] = true;
+                stopDist[0] = stopAt;
+                stopBlockPos[0] = slice.blockPos(0).immutable();
+                return false;
+            }
+        });
+
+        if (!hitAny[0]) {
+            return TerrainTraversalResult.NO_HIT;
+        }
+
+        Vec3 stopPoint = stopped[0] ? segStart.add(dir.scale(stopDist[0])) : null;
+
+        // 服务端按每个命中的方块材质耐久与有效破坏力分别雕刻（双轴解耦：穿深定深度、伤害×破坏倍率定孔径）
+        if (canCarve) {
+            VoxelCarveProfile profile = VoxelCarveProfile.rough(TERRAIN_CARVE_ROUGHNESS, carveSeed);
+            if (warheadBearing) {
+                // 战斗部撞击点留一处小撞击坑，主弹坑与边缘削切由起爆后的 ExplosionInstance 形成
+                float impactR = Math.clamp(getProjectileType().getRadius() * 1.5f, 0.05f, 0.20f);
+                terrainVoxels.carveSphere(stopPoint, impactR, profile);
+            } else if (blockSpans != null) {
+                float blockDamageFactor = getProjectileType().getBlockDamageFactor();
+                for (TraversedBlockSpan span : blockSpans) {
+                    double drilledDepth = span.exitDist - span.entryDist;
+                    // 轴向门控：钻入深度不足半个微体素（如低穿深弹丸打超硬方块）时不强行啃格
+                    if (drilledDepth < TERRAIN_MIN_DRILL_DEPTH) continue;
+
+                    float blockDurability = DamageUtil.getMaxBlockDurability(
+                            EmptyBlockGetter.INSTANCE, span.state, BlockPos.ZERO);
+                    if (blockDurability <= 0f) continue;
+
+                    float effectiveBlockDamage = damageAtSpeed(span.entrySpeed) * blockDamageFactor;
+                    float damageRatio = effectiveBlockDamage / blockDurability;
+                    // 径向门控：破坏比低于下限时视为啃不动该材质（如 5.56mm 打铁块/黑曜石）
+                    if (!Float.isFinite(damageRatio) || damageRatio < TERRAIN_MIN_CARVE_DAMAGE_RATIO) continue;
+
+                    float entryR = computeTerrainCarveEntryRadius(damageRatio);
+                    float exitR = span.stoppedInside
+                            ? entryR
+                            : Math.min(TERRAIN_MAX_EXIT_RADIUS, entryR * TERRAIN_SPALL_EXIT_MULTIPLIER);
+
+                    Vec3 carveStart = segStart.add(dir.scale(span.entryDist));
+                    Vec3 carveEnd = segStart.add(dir.scale(span.exitDist));
+                    if (carveStart.distanceToSqr(carveEnd) < 1e-6) {
+                        terrainVoxels.carveSphere(carveStart, entryR, profile);
+                    } else {
+                        terrainVoxels.carveCone(carveStart, carveEnd, entryR, exitR, profile);
+                    }
+                }
+            }
+        }
+
+        if (stopped[0]) {
+            return new TerrainTraversalResult(
+                    true, true, Vector3f.ZERO,
+                    firstEntryPoint[0], firstEntryNormal[0], firstBlockPos[0],
+                    stopPoint, stopBlockPos[0]);
+        }
+
+        float newSpeed = velocityIndependent ? initialSpeed : (float) Math.sqrt(Math.max(0.0, remainingVSq[0]));
+        if (!Float.isFinite(newSpeed) || newSpeed <= 1e-3f) {
+            return new TerrainTraversalResult(
+                    true, true, Vector3f.ZERO,
+                    firstEntryPoint[0], firstEntryNormal[0], firstBlockPos[0],
+                    segEnd, firstBlockPos[0]);
+        }
+        float retention = newSpeed / initialSpeed;
+        Vector3f newVel = new Vector3f(incomingVelocity).multLocal(retention);
+        return new TerrainTraversalResult(
+                true, false, newVel,
+                firstEntryPoint[0], firstEntryNormal[0], firstBlockPos[0],
+                null, null);
+    }
+
+    private static void recordBlockSpans(
+            @Nullable List<TraversedBlockSpan> spans,
+            cn.solarmoon.spark_core.api.terrain.VoxelRaySlice slice,
+            double startDist,
+            double endDist,
+            float entrySpeed,
+            boolean stoppedInside
+    ) {
+        if (spans == null || endDist <= startDist) return;
+        int entries = slice.entryCount();
+        for (int idx = 0; idx < entries; idx++) {
+            BlockPos bp = slice.blockPos(idx);
+            TraversedBlockSpan existing = null;
+            for (int j = spans.size() - 1; j >= 0; j--) {
+                if (spans.get(j).pos.equals(bp)) {
+                    existing = spans.get(j);
+                    break;
+                }
+            }
+            if (existing != null) {
+                if (endDist > existing.exitDist) existing.exitDist = endDist;
+                if (stoppedInside) existing.stoppedInside = true;
+            } else {
+                TraversedBlockSpan span = new TraversedBlockSpan(
+                        bp.immutable(), slice.blockState(idx), startDist, endDist, entrySpeed);
+                span.stoppedInside = stoppedInside;
+                spans.add(span);
+            }
+        }
+    }
+
+    /** 探测半径（米）：小口径（<30mm）用中心细线可钻小孔，中大口径按弹体半径感知孔壁阻力。 */
+    private float getTerrainProbeRadius() {
+        float caliberMm = getCaliber();
+        if (caliberMm < 30f) return 0f;
+        return Math.clamp(getProjectileType().getRadius() * 1.4f, 0.04f, 0.25f);
+    }
+
+    /**
+     * 根据单块破坏比 {@code R_d = damage(v) × block_damage_factor / blockDurability} 与弹体口径计算入口挖掘半径（米）。
+     * <ul>
+     *   <li>{@code R_d <= 1.0}：按 {@code R_d^0.55} 平滑增长（截面积近似正比于破坏力/耐久）；</li>
+     *   <li>{@code R_d > 1.0}：按对数继续扩孔，触发中心方块崩塌并自然撕裂邻块边缘；</li>
+     *   <li>下限不低于弹体口径，上限受口径倍率与全局上限双重约束。</li>
+     * </ul>
+     */
+    private float computeTerrainCarveEntryRadius(float damageRatio) {
+        float caliberRadius = getProjectileType().getRadius();
+        float damageRadius;
+        if (damageRatio <= 1.0f) {
+            damageRadius = (float) (TERRAIN_DAMAGE_RADIUS_AT_UNIT * Math.pow(damageRatio, TERRAIN_DAMAGE_RADIUS_EXPONENT));
+        } else {
+            damageRadius = TERRAIN_DAMAGE_RADIUS_AT_UNIT
+                    + TERRAIN_DAMAGE_RADIUS_LOG_SCALE * (float) Math.log1p(damageRatio - 1.0);
+        }
+        float maxByCaliber = Math.min(TERRAIN_MAX_ENTRY_RADIUS,
+                caliberRadius * TERRAIN_CALIBER_MAX_RADIUS_MULT + TERRAIN_CALIBER_MAX_RADIUS_BASE);
+        float minByCaliber = Math.max(TERRAIN_MIN_CARVE_RADIUS, caliberRadius * 1.15f);
+        float upper = Math.max(minByCaliber, maxByCaliber);
+        return Math.clamp(Math.max(minByCaliber, damageRadius), TERRAIN_MIN_CARVE_RADIUS, upper);
+    }
 
     /**
      * 处理地形命中。计算方块等效护甲，判定穿透/停住，可选方块破坏。

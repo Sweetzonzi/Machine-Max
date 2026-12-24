@@ -1,6 +1,8 @@
 package io.github.sweetzonzi.machine_max.common.mech.explosion;
 
 import cn.solarmoon.spark_core.api.SparkLevel;
+import cn.solarmoon.spark_core.api.terrain.TerrainVoxelDamage;
+import cn.solarmoon.spark_core.api.terrain.VoxelCarveProfile;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
@@ -27,6 +29,7 @@ import io.github.sweetzonzi.machine_max.util.mechanic.VoxelHit;
 import io.github.sweetzonzi.machine_max.util.mechanic.VoxelRayWalker;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
@@ -76,10 +79,28 @@ public final class ExplosionInstance {
     /** 快照射线只对部件和普通实体代理结算，不处理投射物触发体。 */
     private static final int BLAST_TARGET_GROUPS = CollisionGroups.PHYSICS_BODY | CollisionGroups.PAWN;
 
+    /** 弹坑外圈半损削切的下限比例（相对于整块销毁阈值）：低于此比例仅留掩体不削切。 */
+    private static final float PARTIAL_CARVE_THRESHOLD_RATIO = 0.25f;
+
+    /** 连续弹坑球壳的基准边沿破坏比：ratio == CRATER_EDGE_RATIO 时球壳正好穿过方块中心。 */
+    private static final float CRATER_EDGE_RATIO = 0.85f;
+
+    /** 爆炸薄壳微体素噪波毛刺强度（配合双频 3D 连续噪声形成自然碎裂断口，避免椒盐孤点）。 */
+    private static final float BLAST_SHELL_ROUGHNESS = 0.65f;
+
+    /** 球壳完全吞没整块的余量（m）：覆盖最大负向噪波摆幅，超过此值直接整块删成空气。 */
+    private static final float BLAST_SHELL_FULL_SWALLOW_MARGIN = 0.28f;
+
+    /** 单次爆炸允许雕刻的微体素薄壳方块预算上限（防超大当量航弹/核爆刷爆区块重建）。 */
+    private static final int MAX_SHELL_CARVE_BLOCKS_PER_EXPLOSION = 384;
+
     // ==================== 标识与年龄 ====================
 
     /** 实例标识 */
     public final UUID id;
+
+    /** 起爆随机种子（用于弹坑边缘微体素毛刺噪声） */
+    private final long seed;
 
     /** 不可变的双精度世界坐标。 */
     private final Vec3 origin;
@@ -119,8 +140,21 @@ public final class ExplosionInstance {
     /** 本 tick 的累积表，settle 后清空。用插入序容器保证确定性。 */
     private final Map<Object, BlastAccum> accum = new LinkedHashMap<>();
 
+    /** 跨传播 tick 累计的活跃方块受爆记录：等波前完全越过该块（frontRadius >= dFar）时一次性落盘，
+     * 既严格遵循传播速度与掩体遮挡，又避免同一方块跨 tick 重复发包与重复重建网格。 */
+    private final Map<BlockPos, PendingBlockBlast> activeBlocks = new LinkedHashMap<>();
+
     /** 本 tick 标记待摧毁的方块，execute 后清空。 */
     private final Set<BlockPos> pendingDestroy = new LinkedHashSet<>();
+
+    /** 本 tick 标记待以统一爆心连续球壳削切的薄壳方块（pos → shellRadius），execute 后清空。 */
+    private final Map<BlockPos, Float> pendingShellCarves = new LinkedHashMap<>();
+
+    /** 本次爆炸已消耗的薄壳微体素方块计数（用于超大当量预算兜底）。 */
+    private int carvedShellBlocksTotal;
+
+    /** walkVoxels 复用的单射线方块实心厚度归并缓冲。 */
+    private final List<BlockSliceSpan> rayBlockSpans = new ArrayList<>();
 
     // ==================== 只读依赖与复用缓冲 ====================
 
@@ -149,6 +183,7 @@ public final class ExplosionInstance {
         this.origin = origin;
         this.params = params;
         this.source = source;
+        this.seed = seed;
         this.id = UUID.randomUUID();
         this.rayCount = BlastRayGenerator.adaptiveRayCount(params.nearRadius());
         this.lambda = 1.0f / rayCount;
@@ -287,23 +322,47 @@ public final class ExplosionInstance {
     }
 
     /**
-     * 主线程：登记与快照查询共用的线段上的方块命中。
-     *
-     * @param ray 当前射线，提供遍历游标和方向
-     * @param from 线段起点（双精度世界坐标，单位为方块）
-     * @param to 线段终点（双精度世界坐标，单位为方块）
+     * 主线程：登记与快照查询共用的线段上的方块命中（支持 16³ 微体素穿孔与剩余厚度折减）。
+     * <p>
+     * 射线穿过已有弹孔时不产生命中，冲击波可直穿孔洞杀伤掩体后方目标；
+     * 穿过残缺方块时按本段实际穿过的实心厚度折算 {@code armorFactor}。
      */
     private void walkVoxels(BlastRay ray, Vec3d from, Vec3d to) {
-        blockHits.clear();
-        VoxelRayWalker.walk(level, from, to, ray.cursor(), blockHits);
-        for (VoxelHit vh : blockHits) {
-            double frac = vh.hitFraction();
-            double px = from.x + (to.x - from.x) * frac;
-            double py = from.y + (to.y - from.y) * frac;
-            double pz = from.z + (to.z - from.z) * frac;
-            // 方块法线取朝爆心方向（-射线方向）；方块不吃冲量，此处仅用于统一累积
-            hits.add(Hit.block(frac, vh.pos(), vh.state(),
-                    -ray.dirX(), -ray.dirY(), -ray.dirZ(), px, py, pz));
+        double dx = to.x - from.x;
+        double dy = to.y - from.y;
+        double dz = to.z - from.z;
+        double segLen = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (segLen <= 1e-9) return;
+        double invSegLen = 1.0 / segLen;
+
+        rayBlockSpans.clear();
+        Vec3 fromMc = new Vec3(from.x, from.y, from.z);
+        Vec3 toMc = new Vec3(to.x, to.y, to.z);
+        TerrainVoxelDamage.walkSolidSlices(level, fromMc, toMc, 0f, slice -> {
+            BlockPos bp = slice.blockPos(0);
+            double frac = Math.clamp(slice.startDistance() * invSegLen, 0.0, 1.0);
+            double solidThick = slice.thickness() * slice.solidFillRatio();
+            BlockSliceSpan last = rayBlockSpans.isEmpty() ? null : rayBlockSpans.getLast();
+            if (last != null && last.pos.equals(bp)) {
+                last.solidThickness += solidThick;
+            } else {
+                rayBlockSpans.add(new BlockSliceSpan(bp.immutable(), slice.blockState(0), frac, solidThick));
+            }
+            return true;
+        });
+
+        for (BlockSliceSpan span : rayBlockSpans) {
+            double frac = span.firstFrac;
+            double px = from.x + dx * frac;
+            double py = from.y + dy * frac;
+            double pz = from.z + dz * frac;
+            // 未受损方块恒为 1.0（不受波前分段边界截断影响，与既有爆炸护甲平衡严格一致）；
+            // 已有微体素损伤的方块：射线钻过空洞时已被 walkSolidSlices 跳过，撞上剩余实心体时按剩余实心比例折减护甲
+            float armorFactor = TerrainVoxelDamage.hasDamage(level, span.pos)
+                    ? Math.clamp(TerrainVoxelDamage.getRemainingSolidRatio(level, span.pos), 0.1f, 1.0f)
+                    : 1.0f;
+            hits.add(Hit.block(frac, span.pos, span.state,
+                    -ray.dirX(), -ray.dirY(), -ray.dirZ(), px, py, pz, armorFactor));
         }
     }
 
@@ -377,7 +436,8 @@ public final class ExplosionInstance {
                 // 生命周期级去重：同一方块在本射线生命周期内只判定一次
                 if (!ray.markStruck(hit.pos)) return;
                 float aBlock = MMServerConfig.explosionArmorK()
-                        * ArmorUtil.getBlockArmor(level, hit.state, hit.pos);
+                        * ArmorUtil.getBlockArmor(level, hit.state, hit.pos)
+                        * hit.armorFactor;
                 BlastAccum acc = accumFor(hit.pos);
                 acc.hitCount++;
                 acc.sumFootprintSqrtI += footprintSqrtI;
@@ -468,23 +528,25 @@ public final class ExplosionInstance {
 
     // ==================== 结算期与施加 ====================
 
-    /** 逐去重键结算并对外施加一次。 */
+    /** 逐去重键结算并对外施加一次；随后把波前已完全越过的方块一次性落盘为整碎或薄壳雕刻。 */
     void settle() {
-        if (accum.isEmpty()) return;
-        Iterator<Map.Entry<Object, BlastAccum>> it = accum.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<Object, BlastAccum> entry = it.next();
-            Object key = entry.getKey();
-            BlastAccum acc = entry.getValue();
-            if (key instanceof PenetrationKey) {
-                settleSubPart(acc);
-            } else if (key instanceof BlockPos pos) {
-                settleBlock(pos, acc);
-            } else if (key instanceof Entity entity) {
-                settleEntity(entity, acc);
+        if (!accum.isEmpty()) {
+            Iterator<Map.Entry<Object, BlastAccum>> it = accum.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<Object, BlastAccum> entry = it.next();
+                Object key = entry.getKey();
+                BlastAccum acc = entry.getValue();
+                if (key instanceof PenetrationKey) {
+                    settleSubPart(acc);
+                } else if (key instanceof BlockPos pos) {
+                    settleBlock(pos, acc);
+                } else if (key instanceof Entity entity) {
+                    settleEntity(entity, acc);
+                }
             }
+            accum.clear();
         }
-        accum.clear();
+        flushPassedBlocks();
     }
 
     /** 聚合后每个 HitBox 每 tick 只 hurt 一次；代表穿深取本键最大的 A_pen。 */
@@ -533,18 +595,62 @@ public final class ExplosionInstance {
         if (!params.destroyBlocks()) return;
         if (!MMServerConfig.explosionBlockDamage()) return;
 
-        // 三层倍率：本发（内容包） × 全局换算常数 × 全局地形档位。三者互不覆盖，各自可独立调
+        // 仅在射线真实穿过掩体并命中本方块时累计能量；等波前越过本块 dFar 时由 flushPassedBlocks 统一落盘
+        PendingBlockBlast entry = activeBlocks.computeIfAbsent(pos, p -> new PendingBlockBlast(origin, p));
+        entry.cumulativeDeltaE += acc.deltaE;
+    }
+
+    /**
+     * 将波前已完全越过（{@code frontRadius >= dFar}）或爆炸已结束时的受爆方块一次性结算：
+     * <ul>
+     *   <li>内圈深核（球壳完全吞没整块）：直接整块移除（0 微体素成本）；</li>
+     *   <li>表面薄壳（球壳切过该块）：以统一爆心 {@code origin} + 等效球壳半径 {@code dCenter * sqrt(ratio / CRATER_EDGE_RATIO)}
+     *       交 Spark-Core 批量确定性雕刻（每块仅 4 字节同步），既彻底消除 90° 方块规整硬边与外圈离散黑斑，
+     *       又 100% 保留车辆/墙体掩体遮挡与不同材质的剥落深度差异；</li>
+     *   <li>外圈未达球壳半径的方块：直接跳过不留损伤。</li>
+     * </ul>
+     */
+    private void flushPassedBlocks() {
+        if (activeBlocks.isEmpty()) return;
         float blockFactor = params.blockDamageFactor()
                 * MMServerConfig.explosionBlockDamageFactor()
                 * MMServerConfig.explosionTerrainDamageMultiplier();
-        float damage = BlastField.damage(acc.deltaE, params, BLOCK_REFERENCE_AREA) * blockFactor;
-        if (damage <= 0f) return;
+        if (blockFactor <= 0f) {
+            if (finished) activeBlocks.clear();
+            return;
+        }
+        float waveRadius = frontRadius();
+        Iterator<Map.Entry<BlockPos, PendingBlockBlast>> it = activeBlocks.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<BlockPos, PendingBlockBlast> mapEntry = it.next();
+            PendingBlockBlast blast = mapEntry.getValue();
+            if (!finished && waveRadius < blast.dFar) continue;
+            it.remove();
 
-        BlockState state = level.getBlockState(pos);
-        if (state.isAir()) return;
-        float threshold = DamageUtil.getMaxBlockDurability(level, state, pos);
-        if (damage > threshold) {
-            pendingDestroy.add(pos);
+            BlockPos pos = mapEntry.getKey();
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir()) continue;
+
+            float damage = BlastField.damage(blast.cumulativeDeltaE, params, BLOCK_REFERENCE_AREA) * blockFactor;
+            if (damage <= 0f) continue;
+
+            float threshold = DamageUtil.getMaxBlockDurability(level, state, pos);
+            if (!(threshold > 0f)) continue;
+
+            float ratio = damage / threshold;
+            if (ratio < PARTIAL_CARVE_THRESHOLD_RATIO) continue;
+
+            float shellRadius = (float) (blast.dCenter * Math.sqrt(ratio / CRATER_EDGE_RATIO));
+            if (shellRadius >= blast.dFar + BLAST_SHELL_FULL_SWALLOW_MARGIN) {
+                pendingDestroy.add(pos);
+            } else if (shellRadius > blast.dNear - BLAST_SHELL_FULL_SWALLOW_MARGIN) {
+                if (carvedShellBlocksTotal < MAX_SHELL_CARVE_BLOCKS_PER_EXPLOSION) {
+                    pendingShellCarves.put(pos, shellRadius);
+                    carvedShellBlocksTotal++;
+                } else if (ratio > 1.0f) {
+                    pendingDestroy.add(pos);
+                }
+            }
         }
     }
 
@@ -617,11 +723,12 @@ public final class ExplosionInstance {
 
     // ==================== 执行期 ====================
 
-    /** 统一摧毁本 tick 标记的方块，杜绝遍历顺序依赖。 */
+    /** 统一摧毁本 tick 标记的深核方块，并按统一爆心批量执行薄壳连续微体素雕刻（单条轻量原语同步）。 */
     void execute() {
-        if (pendingDestroy.isEmpty()) return;
+        if (pendingDestroy.isEmpty() && pendingShellCarves.isEmpty()) return;
         boolean drop = params.dropItems();
         for (BlockPos pos : pendingDestroy) {
+            pendingShellCarves.remove(pos);
             BlockState state = level.getBlockState(pos);
             if (state.isAir()) continue;
             if (drop) {
@@ -633,7 +740,13 @@ public final class ExplosionInstance {
             // 大批量破坏时开销显著，且起爆音效与粒子已覆盖听感与观感。
             level.removeBlock(pos, false);
         }
+        if (!pendingShellCarves.isEmpty() && level instanceof ServerLevel serverLevel) {
+            TerrainVoxelDamage.carveSpherePerBlock(
+                    serverLevel, origin, pendingShellCarves,
+                    VoxelCarveProfile.rough(BLAST_SHELL_ROUGHNESS, (int) seed));
+        }
         pendingDestroy.clear();
+        pendingShellCarves.clear();
     }
 
     // ==================== 内部结构 ====================
@@ -668,6 +781,53 @@ public final class ExplosionInstance {
         int hitCount;
     }
 
+    /** 单个受爆方块在波前扫过期间的跨 tick 累积状态及与爆心的几何距离边界。 */
+    private static final class PendingBlockBlast {
+        float cumulativeDeltaE;
+        final double dNear;
+        final double dCenter;
+        final double dFar;
+
+        PendingBlockBlast(Vec3 origin, BlockPos pos) {
+            double minX = pos.getX();
+            double minY = pos.getY();
+            double minZ = pos.getZ();
+            double maxX = minX + 1.0;
+            double maxY = minY + 1.0;
+            double maxZ = minZ + 1.0;
+
+            double nearX = Math.clamp(origin.x, minX, maxX) - origin.x;
+            double nearY = Math.clamp(origin.y, minY, maxY) - origin.y;
+            double nearZ = Math.clamp(origin.z, minZ, maxZ) - origin.z;
+            this.dNear = Math.sqrt(nearX * nearX + nearY * nearY + nearZ * nearZ);
+
+            double cx = minX + 0.5 - origin.x;
+            double cy = minY + 0.5 - origin.y;
+            double cz = minZ + 0.5 - origin.z;
+            this.dCenter = Math.sqrt(cx * cx + cy * cy + cz * cz);
+
+            double farX = Math.max(Math.abs(minX - origin.x), Math.abs(maxX - origin.x));
+            double farY = Math.max(Math.abs(minY - origin.y), Math.abs(maxY - origin.y));
+            double farZ = Math.max(Math.abs(minZ - origin.z), Math.abs(maxZ - origin.z));
+            this.dFar = Math.sqrt(farX * farX + farY * farY + farZ * farZ);
+        }
+    }
+
+    /** walkVoxels 内部使用的单方块实心厚度归并条。 */
+    private static final class BlockSliceSpan {
+        final BlockPos pos;
+        final BlockState state;
+        final double firstFrac;
+        double solidThickness;
+
+        BlockSliceSpan(BlockPos pos, BlockState state, double firstFrac, double solidThickness) {
+            this.pos = pos;
+            this.state = state;
+            this.firstFrac = firstFrac;
+            this.solidThickness = solidThickness;
+        }
+    }
+
     /** 合并序列中的一条原始命中（推进期只登记）。 */
     private static final class Hit {
         static final int KIND_BLOCK = 0;
@@ -680,6 +840,7 @@ public final class ExplosionInstance {
         // 方块
         BlockPos pos;
         BlockState state;
+        float armorFactor;
 
         // 刚体
         SubPart subPart;
@@ -694,12 +855,14 @@ public final class ExplosionInstance {
         double px, py, pz;
 
         static Hit block(double fraction, BlockPos pos, BlockState state,
-                         float nx, float ny, float nz, double px, double py, double pz) {
+                         float nx, float ny, float nz, double px, double py, double pz,
+                         float armorFactor) {
             Hit h = new Hit();
             h.kind = KIND_BLOCK;
             h.fraction = fraction;
             h.pos = pos;
             h.state = state;
+            h.armorFactor = armorFactor;
             h.nx = nx;
             h.ny = ny;
             h.nz = nz;

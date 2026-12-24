@@ -8,6 +8,7 @@ import cn.solarmoon.spark_core.physics.PhysicsHost;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkSection;
 import cn.solarmoon.spark_core.physics.terrain.SectionSnapshot;
+import cn.solarmoon.spark_core.physics.terrain.voxel.PhysicsTerrainVoxels;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
@@ -1589,8 +1590,9 @@ public class ProjectileManager {
             float dy = rayTo.y - rayFrom.y;
             float dz = rayTo.z - rayFrom.z;
 
-            // ===== 阶段1：收集所有命中条目到统一列表 =====
+            // ===== 阶段1：收集所有非地形命中条目到统一列表，并检测本步是否触及地形 =====
             List<HitEntry> allHits = new ArrayList<>();
+            boolean touchedTerrain = false;
 
             BallisticProjectileType type = types[typeIndex[i]];
             float stepLength = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -1602,108 +1604,55 @@ public class ProjectileManager {
                 for (PhysicsSweepTestResult result : world.sweepTest(
                         sweepShapeFor(type), sweepFrom, sweepTo, sweepResults, ALLOWED_CCD_PENETRATION)) {
                     result.getHitNormalLocal(hitNormalJme);
-                    collectHitEntry(i, allHits, result.getCollisionObject(),
+                    if (collectHitEntry(i, allHits, result.getCollisionObject(),
                             result.getHitFraction(), result.triangleIndex(),
-                            rayFrom, rayTo, dx, dy, dz);
+                            rayFrom, rayTo, dx, dy, dz)) {
+                        touchedTerrain = true;
+                    }
                 }
             } else {
                 for (PhysicsRayTestResult result : world.rayTest(rayFrom, rayTo)) {
                     result.getHitNormalLocal(hitNormalJme);
-                    collectHitEntry(i, allHits, result.getCollisionObject(),
+                    if (collectHitEntry(i, allHits, result.getCollisionObject(),
                             result.getHitFraction(), result.triangleIndex(),
-                            rayFrom, rayTo, dx, dy, dz);
-                }
-            }
-
-            // ===== 阶段1补充：若 rayFrom 在地形方块内部，rayTest 无法检测到地形命中 =====
-            // Bullet 的 GJK/SubSimplex 算法声明"起点不应在凸体内部，否则结果未定义"。
-            // 当投射物穿透方块后继续飞行，下一物理帧的 rayFrom 埋在地形内部，
-            // 尤其是水平射线 + 同 Y 层贪心合并大 BoxShape 场景下，rayTest 会完全 miss。
-            // 此时通过 DDA 直接遍历射线路径上的方块，手动构造 HitEntry 补充地形命中条目。
-            // 实体命中仍由上方 rayTest 正常检测，不受影响。
-            BlockPos fromBP = BlockPos.containing(prevPosX[i], prevPosY[i], prevPosZ[i]);
-            var terrainMgr = physicsLevel.getTerrainManager();
-            if (terrainMgr.getBlockSnapshotAt(fromBP) != null) {
-                // 射线起点在地形方块内部，获取起点所在 section 并做 DDA 遍历
-                PhysicsChunkSection startSection = terrainMgr.getSectionForBlockPos(fromBP);
-                if (startSection != null && !startSection.isEmpty()) {
-                    List<BlockHitEntry> ddaBlocks = walkBlocksAlongRay(rayFrom, rayTo, startSection);
-                    // 法线取射线反方向作为回退（DDA 步进面法线的近似）
-                    Vec3 ddaNormal = SparkMathKt.toVec3(rayTo.subtract(rayFrom).normalize());
-                    for (BlockHitEntry be : ddaBlocks) {
-                        PenetrationKey pk = new PenetrationKey(startSection, be.blockPos().toShortString());
-                        // 通过 hitFraction 线性插值计算射线进入该方块的精确命中点
-                        float t = be.hitFraction();
-                        Vec3 bp = new Vec3(rayFrom.x + dx * t, rayFrom.y + dy * t, rayFrom.z + dz * t);
-                        // 使用DDA中射线-包围盒求交得出的精确法线
-                        Vector3f bnJme = be.hitNormal();
-                        Vec3 bn = (bnJme.x == 0 && bnJme.y == 0 && bnJme.z == 0)
-                                ? ddaNormal  // 安全回退（理论上不会发生）
-                                : new Vec3(bnJme.x, bnJme.y, bnJme.z);
-                        allHits.add(new HitEntry(be.hitFraction(), -1, startSection,
-                                be.blockPos(), startSection, bp, bn, pk));
+                            rayFrom, rayTo, dx, dy, dz)) {
+                        touchedTerrain = true;
                     }
                 }
             }
 
-            // ===== 阶段2：按hitFraction升序排序，确保命中严格按射线方向处理 =====
+            // 若 rayFrom 埋在地形方块内部（如跨步穿墙续行），Bullet rayTest 可能漏报地形，
+            // 查起点快照兜底触发微体素切片遍历。
+            if (!touchedTerrain) {
+                BlockPos fromBP = BlockPos.containing(prevPosX[i], prevPosY[i], prevPosZ[i]);
+                if (physicsLevel.getTerrainManager().getBlockSnapshotAt(fromBP) != null) {
+                    touchedTerrain = true;
+                }
+            }
+
+            // ===== 阶段2：非地形命中按 hitFraction 升序排序 =====
             allHits.sort(Comparator.comparingDouble(HitEntry::hitFraction));
 
-            // ===== 阶段3：按序遍历处理所有命中 =====
+            // ===== 阶段3：将地形微体素切片段与非地形刚体命中按距离交错处理 =====
             boolean shouldRemove = false;
+            double terrainCursorFrac = 0.0;
             Vector3f refVel = new Vector3f(velX[i], velY[i], velZ[i]); // 参考速度，用于统一检测跳弹方向变化
             for (HitEntry entry : allHits) {
                 if (shouldRemove) break;
                 // 上轮命中若导致方向改变（跳弹），跳出循环，下个物理帧用新方向重做 rayTest
                 if (velocityDirectionChanged(refVel, velX[i], velY[i], velZ[i])) break;
 
-                if (entry.terrain() != null) {
-                    // ---- 地形方块命中 ----
-                    PhysicsChunkSection terrain = entry.terrain();
-                    BlockPos blockPos = entry.blockPos();
-
-                    if (!(destroyable instanceof BallisticProjectile proj)) {
-                        broadcastTerrainHit(i, entry.hitPoint(), entry.blockPos());
-                        alive[i] = false;
-                        projectileObjIds.remove(objId[i]);
+                // 先处理本非地形命中之前的地形段 [terrainCursorFrac, entry.hitFraction()]
+                if (touchedTerrain && entry.hitFraction() > terrainCursorFrac + 1e-6) {
+                    if (processTerrainSegment(i, destroyable, physicsLevel,
+                            rayFrom, dx, dy, dz, terrainCursorFrac, entry.hitFraction())) {
                         shouldRemove = true;
                         break;
                     }
+                    terrainCursorFrac = entry.hitFraction();
+                }
 
-                    // 逐方块穿透去重
-                    PenetrationKey pk = entry.penKey();
-                    if (pk != null) {
-                        Set<PenetrationKey> penetrated = penetratedKeys.get(objId[i]);
-                        if (penetrated != null && penetrated.contains(pk)) {
-                            continue; // 已穿透此方块，跳过
-                        }
-                    }
-
-                    SectionSnapshot.BlockSnapshot snap = terrain.getBlockSnapshot(blockPos);
-                    if (snap == null || terrain.isRemoved(blockPos)) continue;
-
-                    BlockState state = snap.getState();
-                    // Read again for each hit so the next block sees the previous block's speed loss.
-                    Vector3f hitVelocity = new Vector3f(velX[i], velY[i], velZ[i]);
-                    BallisticProjectile.AfterHitResult hitResult = proj.onTerrainHit(level, blockPos, state,
-                            hitVelocity);
-
-                    if (hitResult != null && !hitResult.destroyed()) {
-                        // 穿透：更新速度，记录穿透密钥，广播
-                        velX[i] = hitResult.newVelocity().x;
-                        velY[i] = hitResult.newVelocity().y;
-                        velZ[i] = hitResult.newVelocity().z;
-                        penetratedKeys.computeIfAbsent(objId[i], k -> new HashSet<>()).add(pk);
-                        broadcastHitSync(i, entry.hitPoint(), entry.hitNormal(), false, hitResult.newVelocity(), entry.blockPos());
-                    } else {
-                        // 无法击穿，停止（有战斗部时 onTerrainHit 直接返回 DESTROYED）
-                        enqueueWarheadDetonation(proj, entry.hitPoint());
-                        broadcastTerrainHit(i, entry.hitPoint(), entry.blockPos());
-                        alive[i] = false;
-                        projectileObjIds.remove(objId[i]);
-                        shouldRemove = true;
-                    }
-                } else if (entry.owner() == null) {
+                if (entry.owner() == null) {
                     // null owner：直接停止（无属主信息）
                     if (destroyable instanceof BallisticProjectile proj) {
                         enqueueWarheadDetonation(proj, entry.hitPoint());
@@ -1771,6 +1720,15 @@ public class ProjectileManager {
                 }
             }
 
+            // 尾段地形：所有非地形命中都穿透后，继续结算剩余地形段 [terrainCursorFrac, 1.0]
+            if (!shouldRemove && touchedTerrain && terrainCursorFrac < 1.0 - 1e-6
+                    && !velocityDirectionChanged(refVel, velX[i], velY[i], velZ[i])) {
+                if (processTerrainSegment(i, destroyable, physicsLevel,
+                        rayFrom, dx, dy, dz, terrainCursorFrac, 1.0)) {
+                    shouldRemove = true;
+                }
+            }
+
             if (shouldRemove) {
                 // 异步管线中等待主线程回调的投射物不要提前清理——下一 tick 的暂停恢复会处理
                 if (destroyable instanceof BallisticProjectile proj && proj.isHitPending()) {
@@ -1785,6 +1743,8 @@ public class ProjectileManager {
                     finalDestroyable.destroy();
                 }
                 swapRemove(i);
+                // 末尾弹丸换入下标 i 后须原地复检，否则会跳过本物理步命中判定并穿墙
+                i--;
             }
         }
     }
@@ -1813,26 +1773,83 @@ public class ProjectileManager {
     }
 
     /**
-     * 把一个命中查询结果归一化为 {@link HitEntry} 并加入收集列表。
-     * <p>
-     * {@link PhysicsRayTestResult} 与 {@link PhysicsSweepTestResult} 的字段逐项对应，
-     * 因此这里只接收已提取出的字段，不关心查询原语。命中法线由调用方写入
-     * {@link #hitNormalJme}。
+     * 物理线程：通过 Spark-Core 16³ 微体素切片穿行子段 {@code [fromFrac, toFrac]}。
      *
-     * @param i             SoA 索引（穿透去重按投射物分开）
-     * @param allHits       收集列表
-     * @param collObj       命中的碰撞对象
-     * @param hitFrac       命中比例
-     * @param triangleIndex 三角面 / 子形状索引（凸体未定义，约定 -1）
-     * @param rayFrom       本步线段起点
-     * @param rayTo         本步线段终点
-     * @param dx            线段分量 X
-     * @param dy            线段分量 Y
-     * @param dz            线段分量 Z
+     * @return {@code true} 表示投射物在本段地形内停止/销毁，调用方应中止后续命中结算
      */
-    private void collectHitEntry(int i, List<HitEntry> allHits, PhysicsCollisionObject collObj,
-                                 float hitFrac, int triangleIndex,
-                                 Vector3f rayFrom, Vector3f rayTo, float dx, float dy, float dz) {
+    private boolean processTerrainSegment(
+            int i,
+            @Nullable DestroyableObject destroyable,
+            PhysicsLevel physicsLevel,
+            Vector3f rayFrom,
+            float dx, float dy, float dz,
+            double fromFrac, double toFrac
+    ) {
+        Vec3 segStart = new Vec3(
+                rayFrom.x + dx * fromFrac,
+                rayFrom.y + dy * fromFrac,
+                rayFrom.z + dz * fromFrac);
+        Vec3 segEnd = new Vec3(
+                rayFrom.x + dx * toFrac,
+                rayFrom.y + dy * toFrac,
+                rayFrom.z + dz * toFrac);
+        PhysicsTerrainVoxels terrainVoxels = physicsLevel.getTerrainVoxels();
+
+        if (!(destroyable instanceof BallisticProjectile proj)) {
+            Vec3[] firstHit = {null};
+            BlockPos[] firstBlock = {null};
+            terrainVoxels.walkSolidSlices(segStart, segEnd, 0f, slice -> {
+                firstHit[0] = slice.entryPoint();
+                firstBlock[0] = slice.blockPos(0).immutable();
+                return false;
+            });
+            if (firstHit[0] != null) {
+                posX[i] = (float) firstHit[0].x;
+                posY[i] = (float) firstHit[0].y;
+                posZ[i] = (float) firstHit[0].z;
+                broadcastTerrainHit(i, firstHit[0], firstBlock[0]);
+                alive[i] = false;
+                projectileObjIds.remove(objId[i]);
+                return true;
+            }
+            return false;
+        }
+
+        Vector3f hitVelocity = new Vector3f(velX[i], velY[i], velZ[i]);
+        int seed = objId[i] ^ (physicsLevel.getTickCount() * 0x9E3779B9);
+        BallisticProjectile.TerrainTraversalResult result = proj.traverseTerrainSegment(
+                level, terrainVoxels, segStart, segEnd, hitVelocity, seed);
+        if (!result.hitTerrain()) {
+            return false;
+        }
+
+        if (result.stopped()) {
+            Vec3 stopPt = result.stopPoint() != null ? result.stopPoint() : segEnd;
+            posX[i] = (float) stopPt.x;
+            posY[i] = (float) stopPt.y;
+            posZ[i] = (float) stopPt.z;
+            enqueueWarheadDetonation(proj, stopPt);
+            broadcastTerrainHit(i, stopPt, result.stopBlockPos());
+            alive[i] = false;
+            projectileObjIds.remove(objId[i]);
+            return true;
+        }
+
+        velX[i] = result.newVelocity().x;
+        velY[i] = result.newVelocity().y;
+        velZ[i] = result.newVelocity().z;
+        broadcastHitSync(i, result.firstEntryPoint(), result.firstEntryNormal(),
+                false, result.newVelocity(), result.firstBlockPos());
+        return false;
+    }
+
+    /**
+     * 把一个命中查询结果归一化为 {@link HitEntry} 并加入收集列表。
+     * 命中地形时返回 {@code true}（由阶段 3 的微体素切片遍历统一处理，不再展开为旧方块列表）。
+     */
+    private boolean collectHitEntry(int i, List<HitEntry> allHits, PhysicsCollisionObject collObj,
+                                    float hitFrac, int triangleIndex,
+                                    Vector3f rayFrom, Vector3f rayTo, float dx, float dy, float dz) {
         // 命中查询不按碰撞掩码过滤，可见范围由这里的白名单决定。
         // PROJECTILE 是投射物的运动学触发体——可被拦截弹种在物理世界中的体积
         int group = collObj.getCollisionGroup();
@@ -1840,10 +1857,14 @@ public class ProjectileManager {
                 && group != CollisionGroups.TERRAIN
                 && group != CollisionGroups.PAWN
                 && group != CollisionGroups.PROJECTILE)
-            return;
-        if (!(collObj instanceof PhysicsRigidBody body)) return;
+            return false;
+        if (!(collObj instanceof PhysicsRigidBody body)) return false;
 
         Object owner = PhysicsBodyExtensionKt.getOwner(body);
+
+        if (owner instanceof PhysicsChunkSection) {
+            return true;
+        }
 
         hitPointJme.set(
                 rayFrom.x + (rayTo.x - rayFrom.x) * hitFrac,
@@ -1852,23 +1873,7 @@ public class ProjectileManager {
         Vec3 hitPointMc = new Vec3(hitPointJme.x, hitPointJme.y, hitPointJme.z);
         Vec3 hitNormalMc = new Vec3(hitNormalJme.x, hitNormalJme.y, hitNormalJme.z);
 
-        if (owner instanceof PhysicsChunkSection terrain) {
-            // 地形：DDA遍历展开为逐方块条目，每个方块携带独立的hitFraction和面法线
-            List<BlockHitEntry> blocks = walkBlocksAlongRay(rayFrom, rayTo, terrain);
-            for (BlockHitEntry be : blocks) {
-                PenetrationKey pk = new PenetrationKey(terrain, be.blockPos().toShortString());
-                // 通过 hitFraction 线性插值计算射线进入该方块的精确命中点
-                float t = be.hitFraction();
-                Vec3 bp = new Vec3(rayFrom.x + dx * t, rayFrom.y + dy * t, rayFrom.z + dz * t);
-                // 使用DDA中射线-包围盒求交得出的精确法线
-                Vector3f bnJme = be.hitNormal();
-                Vec3 bn = (bnJme.x == 0 && bnJme.y == 0 && bnJme.z == 0)
-                        ? hitNormalMc  // 安全回退（理论上不会发生）
-                        : new Vec3(bnJme.x, bnJme.y, bnJme.z);
-                allHits.add(new HitEntry(be.hitFraction(), triangleIndex, terrain,
-                        be.blockPos(), terrain, bp, bn, pk));
-            }
-        } else if (owner == null) {
+        if (owner == null) {
             // null owner：无属主命中，作为停止条目参与排序
             allHits.add(new HitEntry(hitFrac, triangleIndex, null,
                     null, null, hitPointMc, hitNormalMc, null));
@@ -1880,12 +1885,13 @@ public class ProjectileManager {
             if (pk != null) {
                 Set<PenetrationKey> penetrated = penetratedKeys.get(objId[i]);
                 if (penetrated != null && penetrated.contains(pk)) {
-                    return; // 已穿透，跳过此非地形命中
+                    return false; // 已穿透，跳过此非地形命中
                 }
             }
             allHits.add(new HitEntry(hitFrac, triangleIndex, owner,
                     null, null, hitPointMc, hitNormalMc, pk));
         }
+        return false;
     }
 
     /**
