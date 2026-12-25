@@ -13,10 +13,7 @@ import javax.annotation.Nullable;
  * 来源只允许读：不得保存其中的矩阵或向量引用，它们是同一实例的自有对象，下一帧会被覆写。
  * 矩阵在 {@link #update} 时复制进本实例，所以来源持有一帧也不会读到事件对象的复用内容。</p>
  *
- * <p>投影矩阵必须与光照链取的那份世界深度快照一致：它由同一个 {@code AFTER_LEVEL} 事件携带
- * （设计文档 §4.4）。</p>
- *
- * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §4.1、§4.4。</p>
+ * <p>投影矩阵必须与光照链取的那份世界深度快照一致：它由同一个 {@code AFTER_LEVEL} 事件携带。</p>
  */
 public final class LightFrameContext {
 

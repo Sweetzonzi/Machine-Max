@@ -216,8 +216,6 @@ class ChunkSeamBounceProbe {
      * 纯滚动只需 {@code −31 / 0.45 = −69}——本来就是边滚边滑。前面几张表把摩擦与自转都关掉了
      * （{@code setFriction(0)}、{@code setAngularFactor(0)}），只留下法线方向一条通道；这一档把它们
      * 打开，看「归轴」这条规则在高速下还剩多少。</p>
-     *
-     * @see <a href="docs/plan/进行中/碰撞系统-撞碎与压溃实现计划.md">碰撞系统计划 §2.3</a>
      */
     @Test
     void highSpeedWithFrictionAndSpin() {

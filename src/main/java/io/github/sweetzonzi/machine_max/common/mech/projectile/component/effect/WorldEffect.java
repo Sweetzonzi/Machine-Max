@@ -16,8 +16,6 @@ import java.util.function.Function;
  * 每个效果类型都是一个实现类，且通常只是其参数类型的薄包装
  * （如 {@link ExplosionWorldEffect} 包装 {@code ExplosionParams}），
  * 字段定义只在参数类型中给出，包装类不复制字段列表。
- * <p>
- * 设计出处：《武器系统-组件化投射物与类型体系设计》§4.4。
  */
 public interface WorldEffect {
 

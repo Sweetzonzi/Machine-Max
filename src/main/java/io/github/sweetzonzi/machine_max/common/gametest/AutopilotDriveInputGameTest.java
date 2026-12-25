@@ -23,7 +23,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 /**
- * 驾驶输入契约的 GameTest（计划文档 §2.2 与验收项 T11、T12）。
+ * 驾驶输入契约的 GameTest。
  *
  * <p>席位空着时车控按“能被驾驶”的形态工作：纵向两格直接是踏板，负油门是倒车请求，方向由车控自己推断；
  * 车型的 {@code manual_gear_shift} 不参与决定。这里用独立零件把这三条钉住——不放玩家、不装配体，

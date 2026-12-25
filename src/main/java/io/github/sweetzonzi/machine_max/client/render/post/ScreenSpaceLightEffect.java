@@ -40,8 +40,6 @@ import java.util.concurrent.CompletableFuture;
  *
  * <p>无候选光源的帧不加载链、不拷深度、不提交 pass，因此绝大多数帧（没有曳光在飞）零渲染开销，
  * 只有 CPU 侧的来源遍历发生。</p>
- *
- * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §4、§5、§7。</p>
  */
 public class ScreenSpaceLightEffect {
 

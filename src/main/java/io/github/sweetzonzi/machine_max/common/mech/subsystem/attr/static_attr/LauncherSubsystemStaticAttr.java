@@ -102,7 +102,7 @@ public class LauncherSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     /**
      * 完整人力装填流程的基准秒数：本型号直接从弹药架取弹、由乘员全程装填时使用；0 表示不支持该路径。<br>
      * 只有交付方本身没有人工段（库存持有者）时，本字段才生效——机构声明了人工段时由机构负责用人。
-     * 实际时长还要乘岗位倍率与乘员个人倍率（见装填计划 §2.2），换算由发射器在受理时做。
+     * 实际时长还要乘岗位倍率与乘员个人倍率，换算由发射器在受理时做。
      */
     private final float humanReloadTime;
     /** 出射方向相对炮轴允许偏离的最大角度（度）；0 表示不启用修正。 */

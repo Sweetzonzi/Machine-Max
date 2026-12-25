@@ -33,7 +33,7 @@ public final class ScreenSpaceLight {
      * 形状：球光按到光心的距离求辐照度；锥光再乘一个由照射方向与内外半角决定的角度窗。
      *
      * <p>三种形状都以起点和终点保存几何，光源表再编码为 GPU 所需的中心与方向。线光按到有限线段最近点的距离求辐照度；
-     * 角窗只乘表面项，光晕与星芒是光源自身的成像与散射，不随照射方向变窄（设计文档 §9.2）。</p>
+     * 角窗只乘表面项，光晕与星芒是光源自身的成像与散射，不随照射方向变窄。</p>
      */
     public enum Shape {
         POINT,
@@ -71,7 +71,7 @@ public final class ScreenSpaceLight {
     public static final float DEFAULT_NEAR_RADIUS_M = 0.5f;
 
     /**
-     * 光晕阈值半径的标定系数（m）：{@code Rg = GLOW_SCALE_M · sqrt(I_base) · k}（设计文档 §3.6）。
+     * 光晕阈值半径的标定系数（m）：{@code Rg = GLOW_SCALE_M · sqrt(I_base) · k}。
      *
      * <p>理想模型里散射光晕的阈值半径正比于光源强度；这条链的帧已经过色调映射，用 {@code sqrt}
      * 压缩后更接近观感。当前标定下 {@code I ∝ R²}，于是 {@code sqrt(I) ∝ R}：同一组锚点与光色下
@@ -293,7 +293,7 @@ public final class ScreenSpaceLight {
     }
 
     /**
-     * 写光晕参数：基础强度与逐来源倍率（设计文档 §3.6）。
+     * 写光晕参数：基础强度与逐来源倍率。
      *
      * <p>仅点光和锥光可用，线光不允许非零值。在 {@link #setPoint}/{@link #setSpot} 之后调用，二者会把光晕复位成"不发光晕"，
      * 载体逐盏复用，不复位就会把上一盏灯的倍率带过来。不调用即该光源没有光晕。</p>
@@ -323,7 +323,7 @@ public final class ScreenSpaceLight {
     }
 
     /**
-     * 写星芒（单轴镜头拉丝）的逐来源倍率（设计文档 §3.7）。
+     * 写星芒（单轴镜头拉丝）的逐来源倍率。
      *
      * <p>仅点光和锥光可用，线光不允许非零值。在 {@link #setPoint}/{@link #setSpot} 之后调用，二者会把倍率复位成 1，
      * 载体逐盏复用，不复位就会把上一盏灯的倍率带过来。不调用即按 1 处理；三个内置来源都在提交前

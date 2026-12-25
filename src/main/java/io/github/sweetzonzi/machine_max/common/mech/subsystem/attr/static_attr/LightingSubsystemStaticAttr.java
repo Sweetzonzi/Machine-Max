@@ -30,8 +30,6 @@ import java.util.List;
  *   <li>{@code light_animation}：可选发光包络块，整块缺省为常亮、无开关渐变。模式、周期、相位、
  *       亮度上下限、闪烁占空比与淡入淡出都在块内，字段口径见 {@link LightAnimation}。</li>
  * </ul>
- *
- * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §9。</p>
  */
 @Getter
 public class LightingSubsystemStaticAttr extends BasicSubsystemStaticAttr {

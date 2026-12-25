@@ -39,7 +39,7 @@ import org.jetbrains.annotations.Nullable;
  * {@link #resolveHit(Vec3, Vec3)}）。这条通路要求实体先能被投射物选中，
  * 因此 {@link #isPickable()} 返回 true。
  * <p>
- * 网络同步：见设计文档 §8.4.3。EntityTracker 周期性位置同步被
+ * 网络同步：EntityTracker 周期性位置同步被
  * {@code updateInterval(Int.MAX_VALUE)} 禁用，仅登场/退场/DataTracker。
  */
 public class MMProjectileEntity extends Projectile implements IEntityWithComplexSpawn, EntityPatch, BFHitResolver {

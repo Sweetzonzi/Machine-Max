@@ -21,8 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>坐标系：主动轮刚体局部系。局部 X 是滚动轴（与 {@code GearJoint} 的轴一致），
  * 所以履带平面是 YZ 平面；每个轮心取 {@code (localY, localZ)}，半径取
  * {@link SubPart#getMaxWheelRadius()} 减去履带几何厚度，表示履带内表面。
- * 传动与带速使用的碰撞半径保持原值。尺寸契约见
- * {@code docs/plan/进行中/履带系统-物理实现设计文档.md} §2.4。
+ * 传动与带速使用的碰撞半径保持原值。
  * 调用几何求解器时显式传入该有向平面的绕向，
  * 渲染时按 {@code (0, y, z)} 映射回三维。</p>
  *

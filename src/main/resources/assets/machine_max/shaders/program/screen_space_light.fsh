@@ -5,7 +5,7 @@
 // 每像素遍历光源数组：重建本像素的视空间表面点，按世界空间距离求辐照度，求和后**一次**映射回显示值；
 // 再叠加沿视线积分出的空气散射光晕。两项都是线性量，各自钳制后相加。
 //
-// 算子（设计文档 docs/plan/已实现/渲染-屏幕空间光照物理化设计.md §3）：
+// 算子：
 //   1. 逐光源  E_i = c_i · I_i · g_i · o_i · v_i · w(d) / max(d², d_min²)
 //      c_i 是线性光色（光源表提交时已从 sRGB 解码）、I_i 是光源在 1 m 处的辐照度，
 //      w(d) = (1 − (d/R)⁴)² 在 d = R 处值与一阶导同时为 0，包围剔除不会在边界留硬边；
@@ -24,7 +24,7 @@
 //   2. 求和得到逐通道响应 e = Σ E_i：先求和再合成，因此结果与光源遍历顺序无关。
 //   3. 表面光按画面颜色乘法增亮，RGB 共享暗部增益和高光压缩，见 lightSurface。
 //   4. 光晕：glow_i = Scatter · k_i · c_i · I_i · I0_i · win(b/Rg_i)，逐通道钳到 GLOW_MAX 后与
-//      C_out 线性相加。I0 是视线穿过阈值半径 Rg 的球时 ∫1/r² dt 的解析解（§3.6）：
+//      C_out 线性相加。I0 是视线穿过阈值半径 Rg 的球时 ∫1/r² dt 的解析解：
 //        b  = 相机视线到光心的垂距（被该光源的 d_min 截断，视线正穿光心时才有界）
 //        h  = sqrt(Rg² − b²)                     弦半长
 //        t0 = max(0, tc − h)，t1 = min(tc + h, t_hit)
@@ -108,7 +108,7 @@ uniform float CapturePixelBudget;
 uniform float CaptureSamples;       // >0：等距点覆盖完整屏幕线段；0：主轴像素 DDA
 uniform float CaptureThickness;
 uniform float CaptureOutput;        // >0：按光源聚合显示未命中的原因
-uniform float CaptureLegacy;        // >0：重放 §10 定义的 7 点、单边深度、命中平均基线
+uniform float CaptureLegacy;        // >0：重放旧版 7 点、单边深度、命中平均的遮挡基线
 uniform float CaptureTraversal;     // -1默认逐灯8至32点平均/渐进覆盖；0分层硬命中；1主轴像素DDA；2完整像素格
 uniform float CaptureNormalThickness; // 只用于完整像素参考：按局部法线厚度换算前向后界
 uniform float CaptureOcclusionOff;
@@ -136,7 +136,7 @@ const float DARK_GAIN = 4.0;        // 极暗处的最大增益，不给黑色�
 const float DARK_HALF_Y = 0.02;     // 线性亮度达到此值时，额外增益减半
 const float E_MAX      = 1024.0;    // 单光源辐照度上限：兜住异常内容，避免 inf/NaN 进入求和
 const float NEAR_RADIUS_FLOOR = 0.001; // 近场半径的下限（m）：r 配 0 且表面点正好落在光心时不留 0/0
-const float SCATTER    = 2.1e-4;    // 光晕整体强度：信号弹 30 m 处中心接近饱和的标定起点（§4.3）
+const float SCATTER    = 2.1e-4;    // 光晕整体强度：信号弹 30 m 处中心接近饱和的标定起点
 const float GLOW_MAX   = 4.0;       // 光晕与星芒的逐通道上限：兜异常内容与贴脸光源
 // 星芒的横向剖面：臂长与臂根亮度由光源表上传，这里只剩剖面形状。
 const float GLARE_SIGMA_REL = 0.0022;   // 亮芯的横向标准差 = 屏高 × 它（屏高 1080 时 2.4 px）：按屏高取，改分辨率不改观感
@@ -144,7 +144,7 @@ const float GLARE_TAPER = 0.55;     // 收窄系数：臂尖处横向标准差 =
 const float GLARE_SKIRT_REL = 2.6;  // 裙边标准差 / 亮芯标准差：亮芯之外的宽而弱的一层，压住"一根等宽线"的读感
 const float GLARE_SKIRT_GAIN = 0.25; // 裙边峰值权重：与亮芯权重之和为 1，根部峰值因此仍等于臂根亮度
 
-// S3 屏幕空间遮挡（docs/plan/已实现/渲染-屏幕空间遮挡S3设计.md §4）
+// S3 屏幕空间遮挡
 const int   OCCL_MAX_STEPS  = 256;   // 单条射线的层级/原始深度查询预算；耗尽后按未知放光，0 = 关闭 S3（A/B）
 const int   OCCL_PIXEL_STEPS = 256;  // 全部光源共用的每像素预算，按光源表顺序分配，限制重叠光源的总成本
 const float OCCL_START_M   = 0.05;  // 从受光点沿光线排除的长度（m）
@@ -486,7 +486,6 @@ int traceLightRay(vec3 P, vec3 C, float distancePC, vec3 receiverNormal, bool ha
 // 的距离小于 r 时整段都在光源自身的球里，按无遮挡返回；否则把终点收在 |X(t) − C| = r 处。
 // 屏幕参数 t 是 1/z 的线性混，米制距离换成 t 必须按两端的前向深度倒数求权重——写成 1 − r/d
 // 在斜视时会把排除长度低估到 1/2.5 以下，近场豁免等于没生效。
-// 推导见 docs/plan/进行中/渲染-屏幕空间遮挡逐光源近场豁免设计.md §2.2、§2.3。
 float progressiveCoverageVisibility(float coverage) {
     return 1.0 - smoothstep(2.0, 6.0, coverage);
 }

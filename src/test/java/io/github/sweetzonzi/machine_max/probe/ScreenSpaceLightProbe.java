@@ -637,7 +637,7 @@ class ScreenSpaceLightProbe {
     }
 
     /**
-     * @param nearRadius 逐盏近场半径（m）：传 0 即关闭近场豁免，0 以外按 §2.2 收窄采样区间
+     * @param nearRadius 逐盏近场半径（m）：传 0 即关闭近场豁免，非零时在光心一侧按近场半径收窄采样区间
      */
     private static float[] renderTraceDepth(int program, int w, int h, float receiverZ, float lightZ,
                                             float lightX, float lightY, float a, float b, float[] depth,

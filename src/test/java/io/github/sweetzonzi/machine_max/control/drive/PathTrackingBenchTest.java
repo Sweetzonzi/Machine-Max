@@ -11,10 +11,9 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * P0 台架判据 T1、T2、T3、T6：跟踪律在简化动力学上的闭环表现。
+ * 跟踪律在简化动力学上的闭环表现台架测试。
  *
- * <p>夹具与判据来自 {@code docs/plan/计划中/载具系统-横向跟踪与自动驾驶实施计划.md}。
- * 全部用例只构造跟踪器与运动学模型，不启动 Minecraft、不建物理世界。</p>
+ * <p>全部用例只构造跟踪器与运动学模型，不启动 Minecraft、不建物理世界。</p>
  */
 class PathTrackingBenchTest {
 

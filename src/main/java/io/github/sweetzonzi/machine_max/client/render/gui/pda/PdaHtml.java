@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
  * 蓝图终端界面的 HTML 片段渲染工具：已收纳条目行、背包蓝图行与快捷栏格位。
  *
  * <p>与项目其他 AUI 页面一致：Java 侧生成片段字符串，再由 {@code Element.setInnerHTML} 写入容器；
- * 行内可点击元素统一带 {@code data-act} 属性，取值域见接口设计文档 7.1。</p>
+ * 行内可点击元素统一带 {@code data-act} 属性，取值见本类 {@code ACT_*} 常量。</p>
  */
 public final class PdaHtml {
     /** 无限次数的展示符号。 */

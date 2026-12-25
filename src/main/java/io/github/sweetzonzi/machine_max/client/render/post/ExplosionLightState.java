@@ -34,8 +34,6 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>线程：起爆包由 {@code MainThreadPayloadHandler} 处理、渲染采集也在主线程，因此列表用
  * {@link ArrayList} 即可；维度表用并发映射，与 {@code ExplosionManager} 的按维度注册同构。</p>
- *
- * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §8.3。</p>
  */
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public final class ExplosionLightState {

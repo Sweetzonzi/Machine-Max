@@ -20,9 +20,6 @@ import net.minecraft.world.level.Level;
  * {@code CookoffComposition} 合成，不执行正常效果。
  * <p>
  * {@code apply} 调用返回时不代表伤害已经产生——起爆与结算之间是异步的。
- * <p>
- * 设计出处：《武器系统-组件化投射物与类型体系设计》§4.4、
- * 《武器系统-爆炸系统接口设计》§2.2。
  *
  * @param params  正常引爆的爆炸参数集（复用 {@link ExplosionParams}）
  * @param cookoff 该战斗部被诱爆时的一份贡献；JSON 字段 {@code cookoff}，整块可选，缺省零贡献

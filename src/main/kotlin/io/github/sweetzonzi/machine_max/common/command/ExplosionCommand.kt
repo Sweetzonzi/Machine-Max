@@ -22,7 +22,7 @@ private val COMMAND_DETONATION_PARTICLES =
 private const val COMMAND_DETONATION_PARTICLE_SCALE = 1.0f
 
 /**
- * 爆炸系统的"指令 / 脚本"调用方（爆炸系统设计文档 §14.1），用于调试与管理。
+ * 爆炸系统的"指令 / 脚本"调用方，用于调试与管理。
  *
  * 用法：`mm explosion here <nearRadius> <maxRadius> <basePenetration> <baseDamage> <baseImpulse>`
  * 在玩家脚下引爆一发参数给定的爆炸。

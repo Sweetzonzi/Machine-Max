@@ -13,23 +13,23 @@ import java.util.Map;
  *
  * <p>每帧的生命周期固定为 {@link #beginFrame} → 每个来源一组 {@link #beginSource} + {@link #submit}
  * → {@link #endFrame}。槽位选择规则是 {@code (来源优先级升序, 投影半径降序)}，同键先到先留；
- * 优先级不是保留名额，高优先级来源占满容量时低优先级来源会被全部排除（设计文档 §5.2）。</p>
+ * 优先级不是保留名额，高优先级来源占满容量时低优先级来源会被全部排除。</p>
  *
  * <p><b>公共剔除做数值校验与影响体剔除。</b>数值侧是有限性、非负、零半径/零强度；几何侧按光源的
  * <b>影响球</b>判定——几何中心距离超过渲染距离加包围半径、整个球位于近裁面之后、球与视锥不相交，三条之一
  * 成立才剔除。光心在相机背后或光心投影离屏本身都不构成剔除理由：球的一部分仍可能落在可见表面上，
  * 而这类光源（爆炸火光）正是曳光不需要处理的形态。据此本类不采用“背后光心即丢弃”这条不区分
- * 来源的规则（设计文档 §4.3）。</p>
+ * 来源的规则。</p>
  *
  * <p>来源特有的剔除留在来源里：{@link ProjectileTracerLightSource} 在光心位于相机背后、
- * 光心超出渲染距离或屏幕投影小于下限时排除曳光候选（设计文档 §4.3、§7）。</p>
+ * 光心超出渲染距离或屏幕投影小于下限时排除曳光候选。</p>
  *
  * <p>{@link ScreenSpaceLight} 对所有形状统一保存视空间起点与终点。提交时本类将点光编码为重合端点、
  * 锥光编码为轴向单位向量、线光编码为中点与半段向量，保持 GPU 槽位紧凑且避免来源理解打包约定。</p>
  *
  * <p><b>阶段能力在提交处显式报告</b>：着色器按形状位选择点光、锥光角窗或线段最近点；逐盏 S3 模式（{@link ScreenSpaceLight.OcclusionMode#SCREEN_RAY}）返回
  * {@link SubmitResult#UNSUPPORTED}，不会按 S2 悄悄渲染——表面项的 S3 由着色器统一执行，不经过
- * 这个模式（设计文档 §4.1、§9.2）。</p>
+ * 这个模式。</p>
  *
  * <p><b>提交到 GPU 的数值口径与派生量在这里统一一次</b>。颜色在写入槽位时由 sRGB 编码转成线性
  * 辐射度（内容包里的 {@code [0,255]} 颜色按显示值理解；直接当线性系数用会让暖色偏冷），强度在
@@ -39,8 +39,7 @@ import java.util.Map;
  * {@code color · I · o · v · w(d) / max(d², r²)} 求和后经合成曲线映射回显示值
  * （{@code o} 是由全局 {@code NormalWeight} 控制的朝向响应；{@code v} 是 S3 可见性，命中为 0，
  * 完整未命中和未知为 1）；空气散射光晕
- * {@code Scatter · k · color · I · ∫1/r² dt · w(b/Rg)} 求和后加在曲线之后
- * （设计文档 §3.2、§3.3、§3.5、§3.6、§4.1）。</p>
+ * {@code Scatter · k · color · I · ∫1/r² dt · w(b/Rg)} 求和后加在曲线之后。</p>
  *
  * <p><b>影响球取 {@code max(R, Rg)}</b>：光晕球可能比照明球大（内容把 {@code k} 写得较大、或
  * {@code I} 与 {@code R} 不成标定比例时），按照明半径剔除会把光晕一起丢掉。当前标定下
@@ -170,7 +169,7 @@ public final class ScreenSpaceLightBuffer {
     /**
      * @param capacity 槽位数，必须为正；数组长度按 {@code capacity * 4} 与 {@code capacity} 派生，
      *                 因此 Java 数组、程序 JSON 的 {@code count} 与 GLSL 展开后的标量数量
-     *                 必须与它一致（设计文档 §4.5）
+     *                 必须与它一致
      */
     public ScreenSpaceLightBuffer(int capacity) {
         if (capacity <= 0) throw new IllegalArgumentException("capacity 必须为正: " + capacity);
@@ -532,7 +531,7 @@ public final class ScreenSpaceLightBuffer {
     }
 
     /**
-     * 星芒（单轴镜头拉丝）的屏幕空间量：光心投影、臂长与臂根亮度（设计文档 §3.7）。
+     * 星芒（单轴镜头拉丝）的屏幕空间量：光心投影、臂长与臂根亮度。
      *
      * <p>推导链是 {@code L = I / max(|C|², r²)} 的相机处表观照度 → 饱和曲线
      * {@code s = L / (L + GLARE_HALF)} → 半角 {@code GLARE_MIN_DEG + (GLARE_MAX_DEG − GLARE_MIN_DEG)·s}
@@ -579,7 +578,7 @@ public final class ScreenSpaceLightBuffer {
     }
 
     /**
-     * 影响体剔除：距离、近裁面与视锥三条都按影响球判定（设计文档 §4.3）。
+     * 影响体剔除：距离、近裁面与视锥三条都按影响球判定。
      *
      * <p>三条的保守方向一致——只在“整个球都不可能贡献”时剔除，球的一部分仍可能照亮可见表面时保留。
      * 因此光心在相机背后、光心投影离屏都不是剔除理由：爆炸火光的位置经常正好落在这些区域。</p>

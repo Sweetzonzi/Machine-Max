@@ -28,8 +28,6 @@ import java.util.function.Function;
  * 可用过载包线、转率钳制与诱导阻力一律由 {@link #computeAcceleration} 按 {@link #limits()}
  * 施加，因此各律的自由参数互不相同（纯追踪要 {@code turn_gain}、PN 要导航增益 {@code N}），
  * 用枚举无法承载。
- * <p>
- * 设计出处：《武器系统-组件化投射物与类型体系设计》§4.2。
  */
 public interface GuidanceLaw {
 
@@ -81,7 +79,7 @@ public interface GuidanceLaw {
     /**
      * 一步制导解算：本律出无约束指令 → 三重限幅 → 附加诱导阻力。
      * <p>
-     * 顺序与公式（《武器系统-制导组件实现备忘》§七）：
+     * 顺序与公式：
      * <pre>
      * a_cmd    = computeCommandAcceleration(...)            // 无约束
      * n_avail  = min(n_struct, n_aero(v))                   // 过载包线

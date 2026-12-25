@@ -24,7 +24,7 @@ import org.joml.Vector3f;
  * {@code tracer_light_color}（缺省 = {@code tracer_color}）、{@code tracer_light_intensity}。
  * 因此同一个来源既能表达"曳光弹的小光斑"，也能表达照明弹那种几十米、只有光没有弹道线的光源。</p>
  *
- * <p><b>强度口径</b>：{@code tracer_light_intensity} 是光源在 1 m 处的辐照度（设计文档 §4.1），
+ * <p><b>强度口径</b>：{@code tracer_light_intensity} 是光源在 1 m 处的辐照度，
  * 不是叠加倍率；半径只决定“够得着多远”与窗宽，不参与亮度。提交前乘好的因子是类别倍率
  * （{@code MMClientConfig} 的曳光强度）、时间包络（剩余寿命淡出）与透明度因子（只在缺省门禁下
  * 参与，显式声明开关后光强完全由内容字段决定）；全局倍率由 {@link ScreenSpaceLightBuffer}
@@ -36,11 +36,7 @@ import org.joml.Vector3f;
  * S2 的绝对容差——投射物模型自己写深度缓冲，容差小于弹体在视线方向上的半长就会把光源自己剔掉。</p>
  *
  * <p>三条剔除留在本类，不进入光源表的公共剔除：光心在相机背后、光心距离超过渲染距离、
- * 屏幕投影半径小于下限。这样容量表里的候选与拆出通用通路之前的曳光链逐一对应
- * （设计文档 §4.3、§7）。</p>
- *
- * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §7；
- * 落地前的完整设计：{@code docs/plan/进行中/武器系统-投射物曳光光照设计.md}。</p>
+ * 屏幕投影半径小于下限。这样容量表里的候选与拆出通用通路之前的曳光链逐一对应。</p>
  */
 public class ProjectileTracerLightSource implements ScreenSpaceLightSource {
 

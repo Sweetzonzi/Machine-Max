@@ -6,8 +6,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 /**
  * 可用过载包线参数 — 跨制导律共享的整块限幅配置。
  * <p>
- * 设计文档 §4.2 原本只给一个常量上限 {@code max_lateral_acceleration}；
- * 本实现把它替换为<b>随速度与高度变化的可用过载包线</b>：
+ * 以<b>随速度与高度变化的可用过载包线</b>取代单一固定侧向过载上限：
  * <pre>
  * n_struct   = structural_limit_g                       // 结构上限，与速度无关
  * n_aero(v)  = ½·ρ(h)·v²·Cl_max·S / (m·g0)              // 气动上限，∝ v²
@@ -16,7 +15,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
  * 两条上限取小：低速段由气动主导（{@code n_aero → 0}），高速段由结构主导，
  * 交点即<b>角点速度</b>——以最少速度换最大过载的点。
  * <p>
- * 参数采用国际单位制（SI）。字段语义参见《武器系统-制导组件实现备忘》§七。
+ * 参数采用国际单位制（SI）。
  *
  * @param structuralLimitG        结构过载上限（g），与速度无关
  * @param liftCoefficientMax      最大升力系数（含舵面），决定气动上限的斜率

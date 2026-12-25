@@ -72,7 +72,7 @@ public record ExplosionLightParams(
     /**
      * 缺省火光：半径 8 m、近场半径 0.75 m、辐照度 166、光晕倍率 1、拉丝倍率 1、寿命 6 tick 的橙黄色闪光。
      *
-     * <p>166 来自“半径 8 m、参考距离 4 m 处把 0.10 的灰板抬到 0.45”这个锚点（物理化设计 §4.2），
+     * <p>166 来自“半径 8 m、参考距离 4 m 处把 0.10 的灰板抬到 0.45”这个标定锚点，
      * 是首轮标定起点，不是实测结论；内容包未写 {@code light}、或只写部分字段时逐字段回落到这里。</p>
      */
     public static final ExplosionLightParams DEFAULT =

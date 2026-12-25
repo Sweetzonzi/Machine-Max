@@ -49,7 +49,7 @@ import java.util.Set;
  *   <li>Processed 阶段通过 {@link #registerTerrainImpact} 登记已通过速度门的撞击组，
  *       单点即时破坏也由 {@link #resolveVanillaBlockPos} 定位同一个目标；</li>
  *   <li>{@link #settle} 在本子步 Post 的最前面只枚举一次全空间 manifold，逐点过滤并按方块、部件聚合；</li>
- *   <li>枚举结束后先按方块判定破坏，再按部件投递一次碰撞伤害（§8.1）；</li>
+ *   <li>枚举结束后先按方块判定破坏，再按部件投递一次碰撞伤害；</li>
  *   <li>本步候选在下一子步开始时清空，资格不跨子步保留。</li>
  * </ol>
  *
@@ -216,7 +216,7 @@ public final class CollisionPostSettlement {
         jniCalls += 2;
         if (!(partObject instanceof PhysicsRigidBody partBody) || terrainObject == null) return;
         PhysicsHost partOwner = PhysicsBodyExtensionKt.getOwner(partBody);
-        // 本期只结算地形接触；零件间与生物路径维持既有实现（§8.3）
+        // 当前只结算地形接触；零件间与生物路径维持既有实现
         if (!(partOwner instanceof SubPart part)) return;
         if (!(PhysicsBodyExtensionKt.getOwner(terrainObject) instanceof PhysicsChunkSection section)) return;
 
@@ -323,7 +323,7 @@ public final class CollisionPostSettlement {
     /** 按方块聚合判定破坏：先固定贡献，再每块最多一次破坏决策。 */
     private void decideBlockBreaks() {
         if (blocks.isEmpty()) return;
-        // 方块破坏受总开关约束；部件伤害不受它影响（§7）
+        // 方块破坏受总开关约束；部件伤害不受它影响
         if (!MMServerConfig.shouldDestroyBlocks()) return;
         float coefficient = MMServerConfig.collisionImpulsePerDurability();
         for (Map.Entry<TargetBlockKey, BlockTotal> entry : blocks.entrySet()) {

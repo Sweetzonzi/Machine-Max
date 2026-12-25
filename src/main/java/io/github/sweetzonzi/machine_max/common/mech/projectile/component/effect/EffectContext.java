@@ -23,8 +23,6 @@ import java.util.Set;
  *   <li>载具零件等 BF 对象命中 → {@link #targetObject()}</li>
  *   <li>地形命中 → {@link #targetBlockPos()}，由 {@code level + pos} 共同表示目标</li>
  * </ul>
- * <p>
- * 设计出处：《武器系统-组件化投射物与类型体系设计》§4.4。
  *
  * @param level              所在维度
  * @param origin             效果起点（世界坐标，如命中点 / 起爆点）

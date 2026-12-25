@@ -31,10 +31,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * 抓取会话管理器：每 Level 单例，持有抓取登记表，负责目标解析与每 tick 驱动，
  * 并且是释放的唯一执行者。
  * <p>
- * 分工纪律（接口设计文档 §1.4）：判据、玩家输入、玩家状态变化、目标失效四条来源都只是"请求结束"，
+ * 分工纪律：判据、玩家输入、玩家状态变化、目标失效四条来源都只是"请求结束"，
  * 任何其他路径都不得自行移除约束，否则会出现"约束已从世界移除但登记表仍有记录"这类不一致。
  * <p>
- * 线程分工（接口设计文档 §五）：
+ * 线程分工：
  * <ul>
  *   <li>主线程：目标解析、参数读取、眼位与视线快照、玩家状态判定；</li>
  *   <li>物理线程：{@link GrabConstraint#physicsStep()} 在物理步的步进前阶段评估判据并写零力点，
@@ -48,7 +48,7 @@ public class GrabManager {
     private static final Map<Level, GrabManager> INSTANCES = new ConcurrentHashMap<>();
 
     private final Level level;
-    /** 抓取登记表：按玩家 UUID 索引，每个玩家至多一条（详细设计文档 §6.4 的单槽状态机）。 */
+    /** 抓取登记表：按玩家 UUID 索引，每个玩家至多一条（单槽状态机）。 */
     private final ConcurrentHashMap<UUID, GrabConstraint> grabs = new ConcurrentHashMap<>();
 
     private GrabManager(Level level) {
@@ -94,7 +94,7 @@ public class GrabManager {
     /**
      * 物理步的步进前阶段：逐个评估释放判据并写零力点。
      * <p>
-     * 判据与刚体同线程，且每个物理步评估一次（详细设计文档 §6.2、§8.1）。
+     * 判据与刚体同线程，且每个物理步评估一次。
      */
     @SubscribeEvent
     public static void onPhysicsTickPre(PhysicsLevelTickEvent.Pre event) {
@@ -117,24 +117,24 @@ public class GrabManager {
      * 开始抓取（主线程，服务端）。
      * <p>
      * 载荷只表达"开始"这一意图，目标、抓取点、方向与全部受力参数都在这里用玩家真实的视线与属性
-     * 重算（详细设计文档 §8.5）。
+     * 重算。
      *
      * @param player 发起抓取的玩家
      */
     public void startGrab(ServerPlayer player) {
-        // 已有抓取则先释放（接口设计文档 §2.1）
+        // 已有抓取则先释放
         releaseGrab(player, GrabConstraint.ReleaseReason.INPUT);
         // 服务端复核形态门禁：徒手形态要求主手为空
         if (!player.getMainHandItem().isEmpty()) return;
         if (!player.hasData(MMAttachments.getENTITY_EYESIGHT())) return;
         LivingEntityEyesightAttachment eyesight = player.getData(MMAttachments.getENTITY_EYESIGHT());
-        // 目标解析：复用玩家身上的视线拾取结果，按 §3.7 的归属规则挑出零件自身刚体的那条命中，
+        // 目标解析：复用玩家身上的视线拾取结果，挑出零件自身刚体的那条命中，
         // 连接点判定体与交互框刚体（常态运动学模式）被跳过
         SubPart target = eyesight.getSubPart();
         if (!ObjectManager.canInteractWithObject(target)) return;
         PhysicsRayTestResult hit = eyesight.getTargetBodyCache().get(target.getBody());
         if (hit == null) return;
-        // 动力学断言：被抓刚体在抓取期间必须是动力学模式（详细设计文档 P3、§8.2）
+        // 动力学断言：被抓刚体在抓取期间必须是动力学模式
         if (!target.getBody().isDynamic()) return;
         float range = (float) player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
         if (range <= 0) return;
@@ -147,7 +147,7 @@ public class GrabManager {
         Vector3f anchorOrigin = forward.mult(range, null).addLocal(eye);
         float mass = target.getBody().getMass();
         double strength = GrabPhysics.grabStrength(player);
-        // 刚度与阻尼在抓取时写死，之后不再随力量变化（详细设计文档 §8.3）
+        // 刚度与阻尼在抓取时写死，之后不再随力量变化
         float stiffness = GrabPhysics.stiffness(mass, strength);
         float damping = GrabPhysics.damping(stiffness, mass);
         GrabConstraint constraint = new GrabConstraint(player, target, hitPoint, anchorOrigin,
@@ -159,7 +159,7 @@ public class GrabManager {
     }
 
     /**
-     * 释放抓取（主线程）。四条结束来源的统一执行入口（接口设计文档 §1.4）。
+     * 释放抓取（主线程）。四条结束来源的统一执行入口。
      *
      * @param player 归属玩家
      * @param reason 结束原因
@@ -180,7 +180,7 @@ public class GrabManager {
     }
 
     /**
-     * 丢出（主线程）。释放当前抓取，并在抓取点上施加冲量（详细设计文档 §7）。
+     * 丢出（主线程）。释放当前抓取，并在抓取点上施加冲量。
      *
      * @param player 归属玩家
      */
@@ -188,7 +188,7 @@ public class GrabManager {
         GrabConstraint constraint = grabs.remove(player.getUUID());
         if (constraint == null) return;
         SubPart target = constraint.getTarget();
-        // 有效质量取被抓装配体的总质量；未装配的零件即自身质量（详细设计文档 §7.1）
+        // 有效质量取被抓装配体的总质量；未装配的零件即自身质量
         IPartAssembly assembly = target.getPart().getAssembly();
         float effectiveMass = assembly != null ? assembly.getTotalMass() : target.getBody().getMass();
         double strength = GrabPhysics.grabStrength(player);
@@ -232,7 +232,7 @@ public class GrabManager {
             releaseGrab(player, GrabConstraint.ReleaseReason.TARGET_INVALID);
             return;
         }
-        // 覆写快照：眼位、视线与脱手阈值都由服务端用玩家真实状态算出（详细设计文档 §3.4）
+        // 覆写快照：眼位、视线与脱手阈值都由服务端用玩家真实状态算出
         float range = (float) player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE);
         constraint.updateSnapshot(PhysicsHelperKt.toBVector3f(player.getEyePosition()),
                 PhysicsHelperKt.toBVector3f(player.getForward()), range);

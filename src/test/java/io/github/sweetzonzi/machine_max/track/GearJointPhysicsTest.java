@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link GearJoint}。native 从 Spark-Core 的 {@code natives/bullet_dpmt/...} 资源手工加载，
  * 因此测试 JVM 不经过 FML，也不需要 {@code runGameTestServer}。</p>
  *
- * <p>覆盖计划 §9 阶段 1 的物理未知项：ratio 符号、轴 body-local、启停、长时间稳定性，
+ * <p>覆盖物理基础未知项：ratio 符号、轴 body-local、启停、长时间稳定性，
  * 以及「先摘约束再移刚体」的生命周期纪律。</p>
  */
 class GearJointPhysicsTest {

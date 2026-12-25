@@ -12,8 +12,6 @@ import net.minecraft.resources.ResourceLocation;
  * <p>来源实例由渲染线程独占：{@link #collect} 只在渲染线程被调用，提交的记录不得由物理线程写入。
  * 复用内部 scratch 与单个 {@link ScreenSpaceLight} 载体是预期写法——每盏灯新建记录会让
  * 采集路径产生与光源数成正比的分配。</p>
- *
- * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §4.1。</p>
  */
 public interface ScreenSpaceLightSource {
 

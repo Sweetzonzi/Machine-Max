@@ -10,7 +10,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 /**
  * 客户端 → 服务端：放下（松开抓取输入）。
  * <p>
- * 不携带任何字段。放下是显式事件，不需要靠超时推断（详细设计文档 §8.5）。
+ * 不携带任何字段。放下是显式事件，不需要靠超时推断。
  */
 public record GrabReleasePayload() implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<GrabReleasePayload> TYPE =

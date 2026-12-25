@@ -40,7 +40,6 @@ import java.util.Optional;
  * 由 {@link ProjectileType#CODEC} 按 JSON 的 {@code "type"} 字段分派到此类的 {@link #CODEC}。
  * <p>
  * 速度-伤害模型见 {@link BallisticProjectile} 中的幂函数实现。
- * 字段语义参见设计文档《武器系统-组件化投射物与类型体系设计》§三。
  */
 @Getter
 public class BallisticProjectileType extends ProjectileType {

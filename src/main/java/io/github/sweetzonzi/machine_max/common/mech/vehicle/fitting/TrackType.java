@@ -75,8 +75,7 @@ public class TrackType extends FittingType {
     /**
      * 最小重复单元的节数 K：{@link #linkBones()} 的长度，空列表为 1。
      *
-     * <p>闭环要求节数 N 是 K 的整数倍，见
-     * {@code docs/plan/进行中/履带系统-物理实现设计文档.md} §8.6。</p>
+     * <p>闭环要求节数 N 是 K 的整数倍。</p>
      */
     public int linkPeriod() {
         return Math.max(1, linkBones.size());

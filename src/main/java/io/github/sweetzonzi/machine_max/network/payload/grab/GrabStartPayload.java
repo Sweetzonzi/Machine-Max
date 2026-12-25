@@ -9,8 +9,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 /**
  * 客户端 → 服务端：开始抓取。
  * <p>
- * 不携带任何字段：目标、抓取点、方向、距离与全部受力参数由服务端用真实视线与属性重算
- * （详细设计文档 §8.5 的安全口径）。
+ * 不携带任何字段：目标、抓取点、方向、距离与全部受力参数由服务端用真实视线与属性重算，防止客户端伪造。
  */
 public record GrabStartPayload() implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<GrabStartPayload> TYPE =

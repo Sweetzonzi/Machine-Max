@@ -105,7 +105,7 @@ public class CollisionHandler {
      *
      * <p>改口径还不够：悬挂对轮子的下压加速度（K17 合计约 260 m/s²）在一个 10 ms 子步里就是 2.6 m/s，
      * 轮子丢掉一个子步支撑再回来时，刚体竖直分速本身就压着这个量级。所以轮胎材质的
-     * {@code impact_min_speed} 取 5.0 m/s，理由与实测见计划文档 §2.3。</p>
+     * {@code impact_min_speed} 取 5.0 m/s 以留出悬架瞬时下压余量。</p>
      *
      * <p>上限压到 18° 而不是 45°：30°–45° 的坡面按接触点速度判才对——车是斜着撞上去的，
      * 竖直分速本来就接近 0。</p>
@@ -415,7 +415,7 @@ public class CollisionHandler {
             BlockPos blockPos = BlockPos.containing(worldContactPoint.x, worldContactPoint.y, worldContactPoint.z);
             //已逻辑移除的方块：section 的碰撞形状要等异步重建才换新，这段时间里 Bullet 仍会为它
             //造新接触点并按满刚性求解。这里在落点真正侵入时不建这个点，免得它在本步被 Processed
-            //禁用之前先顶零件一次（§5.3）。未侵入的接触对求解器没有贡献，照常保留。
+            //禁用之前先顶零件一次。未侵入的接触对求解器没有贡献，照常保留。
             if (ManifoldPoints.getDistance1(manifoldPointId) < 0f && terrain.isRemoved(blockPos)) return false;
             //若该方块属于可爬平滑范围，使用高度场进行碰撞修正
             LocalHeightField groundField = subPart.groundHeightFieldFor(blockPos);
@@ -639,7 +639,7 @@ public class CollisionHandler {
             // 解析到的格子没有快照，有两种来源：接触点落在方块表面外侧，取整后落进相邻的空格；
             // 或者该方块已被本节逻辑移除，而 section 的碰撞形状还在等异步重建。前者只可能出现在
             // 未侵入的接触上——侵入意味着点在实心形状内部，取整仍落在同一个格子——对求解器没有
-            // 贡献，保留；后者正是要把零件按满刚性顶回去的那条接触，禁用掉（§5.3）。
+            // 贡献，保留；后者正是要把零件按满刚性顶回去的那条接触，禁用掉。
             if (ManifoldPoints.getDistance1(manifoldPointId) < 0f) disableContact(manifoldPointId);
             return;
         }
@@ -774,7 +774,7 @@ public class CollisionHandler {
         if (destructible) {
             float restitution = Math.clamp(subPart.body.getRestitution() * blockRestitution, 0f, 1f);
             ManifoldPoints.setCombinedRestitution(manifoldPointId, restitution);
-            //单点即时撞碎：预测足以破坏目标时本步禁用接触并让方块失效（§5.3）
+            //单点即时撞碎：预测足以破坏目标时本步禁用接触并让方块失效
             instantBroken = penetrating && tryInstantBreak(terrain, hitBox, hitBoxIndex, normalOnPart, worldContactPoint,
                     contactVel, restitution, manifoldPointId);
         }

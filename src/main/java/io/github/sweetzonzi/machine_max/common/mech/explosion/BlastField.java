@@ -64,8 +64,7 @@ public final class BlastField {
      * 因此 {@code ΔE/Φ₀ ∝ near_radius²/d²}，<b>平台对 ΔE 不起作用</b>：不加钳时包住爆点的靶取得
      * {@code ΔE→1}，即 {@code D = base_damage · 4π·near_radius²}（{@code near_radius=5} 时为 314 倍）。</p>
      *
-     * <p><b>钳在哪里。</b>{@code ΔE/Φ₀} 就是"该目标截获的迎流面积"（m²，见设计文档 §7.2 的
-     * {@code ΔE/Φ₀ = I·A}）。它的物理上界不可能超过目标自身的迎流面积 {@code A_ref}，
+     * <p><b>钳在哪里。</b>{@code ΔE/Φ₀} 就是"该目标截获的迎流面积"（m²，即 {@code ΔE/Φ₀ = I·A}）。它的物理上界不可能超过目标自身的迎流面积 {@code A_ref}，
      * 而近场的发散正是这条不变量被 {@code 1/d²} 采样打破的结果。因此在<b>目标尺度</b>上取
      * {@code min(ΔE/Φ₀, A_ref)} 等价于"把 I 钳到 1"：内半径以内伤害恒为 {@code base_damage × A_ref}，
      * 与 {@code d = near_radius} 处的标定点连续相接；{@code d ≥ near_radius} 时

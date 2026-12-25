@@ -10,7 +10,7 @@ import static io.github.sweetzonzi.machine_max.common.mech.subsystem.ShiftDirect
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * 自动换挡方向推断的契约（计划文档 §2.2 的两张表，验收项 T12 的一半）。
+ * 自动换挡方向推断的契约测试。
  *
  * <p>这张表有两个容易写错的点，用例按它们组织：一是行驶中方向只看车速，不看油门踩多深、也不看驾驶者身份；
  * 二是停下时身份决定语义——无人驾驶读油门符号，有人驾驶读挡位比率的符号，因此“手动挂倒挡 + 正油门”

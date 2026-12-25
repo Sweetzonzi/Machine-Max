@@ -20,14 +20,14 @@ import org.jetbrains.annotations.Nullable;
 /**
  * 一次抓取，聚合根：包装单端 {@link New6Dof}，持有该次抓取的抓取点、参数与判据状态。
  * <p>
- * 线程约定（接口设计文档 §五）：
+ * 线程约定：
  * <ul>
  *   <li>对象由主线程持有；{@link #updateSnapshot} 由主线程每 tick 覆写；</li>
  *   <li>约束的建立与移除、零力点写入、冲量施加都提交为物理任务；</li>
  *   <li>{@link #physicsStep} 在物理步的步进前阶段由物理线程调用，与刚体同线程。</li>
  * </ul>
  * 判据只回答"是否应当结束"（写入 {@link #pendingRelease}），释放的执行只有一处：
- * {@link GrabManager}（接口设计文档 §1.4）。
+ * {@link GrabManager}。
  *
  * @see GrabPhysics
  */
@@ -103,7 +103,7 @@ public class GrabConstraint {
     /**
      * 覆写玩家侧快照（眼位、视线与脱手阈值）。
      * <p>
-     * 主线程每 tick 调用一次：物理线程不读实体状态，只读这份快照（详细设计文档 §3.4）。
+     * 主线程每 tick 调用一次：物理线程不读实体状态，只读这份快照。
      *
      * @param eye            玩家眼位（世界坐标）
      * @param view           玩家视线方向的单位向量
@@ -116,7 +116,7 @@ public class GrabConstraint {
     }
 
     /**
-     * 提交约束建立任务（详细设计文档 §2.1、§3.2、§3.3、§3.7）。
+     * 提交约束建立任务。
      * <p>
      * 在物理步的步进前阶段完成：建立单端约束、配置自由度与弹簧、局部化抓取点、加入物理世界。
      * 抓取点的"世界命中点 → 刚体局部点"换算必须与约束创建处在同一个物理任务内，用同一时刻的
@@ -127,7 +127,7 @@ public class GrabConstraint {
         physicsLevel.submitImmediateTask(PPhase.PRE, () -> {
             PhysicsRigidBody body = target.getBody();
             if (removed || !body.isInWorld() || !ObjectManager.canInteractWithObject(target)) return null;
-            // 动力学断言：单端约束要求 B 端为动力学模式（详细设计文档 P3、§8.2）
+            // 动力学断言：单端约束要求 B 端为动力学模式
             if (!body.isDynamic()) {
                 pendingRelease = ReleaseReason.TARGET_INVALID;
                 return null;
@@ -138,12 +138,12 @@ public class GrabConstraint {
             if (assembly != null) assembly.activatePhysics();
             else body.activate(true);
             // frame A 姿态取世界单位阵 => 约束轴向就是世界轴；frame B 姿态取刚体姿态的逆，
-            // 使两端 frame 在创建瞬间重合（详细设计文档 §3.2）
+            // 使两端 frame 在创建瞬间重合
             Matrix3f rotB = body.getPhysicsRotation(null).inverse().toRotationMatrix();
             New6Dof constraint = new New6Dof(body, new Vector3f(grip), new Vector3f(anchorOrigin),
                     rotB, new Matrix3f(), RotationOrder.XYZ);
             // 平动轴出厂即为锁定（下限 == 上限），必须显式设成自由（下限 > 上限）才能解锁；
-            // 开关弹簧不会改变上下限，两件事必须分别设置（详细设计文档 §3.3、§8.3）
+            // 开关弹簧不会改变上下限，两件事必须分别设置
             for (int i = 0; i < 3; i++) {
                 constraint.set(MotorParam.LowerLimit, i, 1f);
                 constraint.set(MotorParam.UpperLimit, i, -1f);
@@ -166,7 +166,7 @@ public class GrabConstraint {
     /**
      * 物理步的步进前阶段调用（物理线程，与刚体同线程）。
      * <p>
-     * 先判据、后写零力点：对已经判定应当释放的抓取不再做一次写入（接口设计文档 §2.2）。
+     * 先判据、后写零力点：对已经判定应当释放的抓取不再做一次写入。
      */
     public void physicsStep() {
         if (!created || removed || pendingRelease != null) return;
@@ -180,8 +180,8 @@ public class GrabConstraint {
         Vector3f eye = eyeSnapshot;
         Vector3f view = viewSnapshot;
         if (eye == null || view == null) return;
-        // 脱手判据：手距（眼位到抓取点）超过触及距离。形变量是弹簧的输出量，不能用作判据
-        // （详细设计文档 §6.1）。稳态手距恒为命中距离 d，因此余量是固定的 D − d
+        // 脱手判据：手距（眼位到抓取点）超过触及距离。形变量是弹簧的输出量，不能用作判据。
+        // 稳态手距恒为命中距离 d，因此余量是固定的 D − d
         Vector3f gripWorld = MMMath.relPointWorldPos(gripLocal, body);
         if (eye.distance(gripWorld) > breakThreshold) {
             if (++breakCounter >= GrabPhysics.BREAK_DEBOUNCE_STEPS) {
@@ -192,7 +192,7 @@ public class GrabConstraint {
             breakCounter = 0;
         }
         // 目标抓取点 = 眼位 + 视线 × 命中距离；frame A 姿态是世界单位阵，因此零力点的三个分量
-        // 就是世界轴分量（详细设计文档 §3.4）
+        // 就是世界轴分量
         Vector3f targetPoint = view.mult(hitDistance, null).addLocal(eye);
         constraint.setEquilibriumPoint(0, targetPoint.x - anchorOrigin.x);
         constraint.setEquilibriumPoint(1, targetPoint.y - anchorOrigin.y);
@@ -200,7 +200,7 @@ public class GrabConstraint {
     }
 
     /**
-     * 释放：提交约束移除任务。释放即销毁，约束不跨抓取存活（详细设计文档 §3.6）。
+     * 释放：提交约束移除任务。释放即销毁，约束不跨抓取存活。
      */
     public void destroy() {
         if (removed) return;
@@ -220,8 +220,7 @@ public class GrabConstraint {
     /**
      * 抛掷：在同一个物理任务内先移除约束、再在抓取点施加冲量。
      * <p>
-     * 顺序不可颠倒：约束处于启用状态时会在冲量施加的同一物理步内反向拉扯，抵消掉大部分抛出速度
-     * （详细设计文档 §2.3、§7.3）。冲量施加在抓取点而不是质心上，因此偏移量取抓取点相对质心的
+     * 顺序不可颠倒：约束处于启用状态时会在冲量施加的同一物理步内反向拉扯，抵消掉大部分抛出速度。冲量施加在抓取点而不是质心上，因此偏移量取抓取点相对质心的
      * 世界系向量，抛掷时会自然产生翻滚。
      *
      * @param impulse   冲量大小（N·s）
@@ -253,7 +252,7 @@ public class GrabConstraint {
     /**
      * 目标是否已失效（被抓刚体被摧毁、脱落、转为运动学模式）。
      * <p>
-     * 每 tick 的有效性检查（接口设计文档 Q1 的取法）：主线程在驱动时读一次。
+     * 每 tick 的有效性检查：主线程在驱动时读一次。
      *
      * @return 目标是否已失效
      */

@@ -54,7 +54,7 @@ public class HitBox implements Target {
      * 经完整质心逆变换（含旋转）后缓存，构造时拷入本实例。起爆定位时按宿主发布位姿
      * {@code worldOrigin = hostPosition + hostRotation × localCenter} 转成世界坐标。
      * <p>
-     * 单 cube、多 cube 与旋转质心差异见设计文档 §4.1.2；同一 HitBox 的多个物理代理
+     * 单 cube 直接取中心、多 cube 按绝对体积加权并经质心逆变换；同一 HitBox 的多个物理代理
      * （{@code wheel} 的球体与圆柱体）只计一次。取不到几何来源时为零向量，此时定位应回退到宿主质心。
      * <p>
      * <b>只读：</b>本向量是本实例自己的副本，调用方不得修改。

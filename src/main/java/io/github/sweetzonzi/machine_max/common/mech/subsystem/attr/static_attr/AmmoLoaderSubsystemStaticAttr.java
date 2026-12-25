@@ -72,7 +72,7 @@ public class AmmoLoaderSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     /**
      * 人工准备的基准秒数；0 表示本型号没有人工段（全自动）。<br>
-     * 人工段在机械段之前执行，实际时长还要乘岗位倍率与乘员个人倍率（见装填计划 §2.2）。配了人工段而没有
+     * 人工段在机械段之前执行，实际时长还要乘岗位倍率与乘员个人倍率。配了人工段而没有
      * 座位接线到本机的装填发现频道时，这条流程永远等不到执行者——{@code AmmoLoaderSubsystem} 在发现阶段
      * 会就此告警一次。
      */

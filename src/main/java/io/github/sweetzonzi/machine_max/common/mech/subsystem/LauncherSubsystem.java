@@ -228,7 +228,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * （{@link #applySyncedRoute()}），因此两端的指认由服务端单方面决定：客户端的路由不参与决策，只跟随。
      * <p>
      * <b>两个字段是一对量：</b>{@link #ROUTE_PROVIDER_ID} 为 {@code NONE} 表示没有路由；单独一个先到不构成
-     * 一条路。客户端按整对解析与替换（§4.4），任一解析失败就保留上一帧的整对。
+     * 一条路。客户端按整对解析与替换，任一解析失败就保留上一帧的整对。
      * <p>
      * <b>初值来源是补推，不是变化推送：</b>指认是"服务端每 tick 现算、载入后往往不再变化"的值，
      * 载具在客户端建好那一刻由 {@code SubsystemController.pushAllTo(ServerPlayer)} 补一份全量快照。
@@ -724,7 +724,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * 会杀掉本端正在推进的预测，让本端在服务端那一发已经在飞的 tick 上膛内为空
      * （{@code fire-end … reason=no-round}）：服务端打出去了，本端这一发却没有声音与炮口特效。
      * 预测的终态只由它自己的交付、或权威关于同一轮次的结束结果给出；服务端最终没有受理的那一条最多
-     * 白预测一次（§7.4）。
+     * 白预测一次。
      */
     private void applySyncedJob() {
         applyJobResult();

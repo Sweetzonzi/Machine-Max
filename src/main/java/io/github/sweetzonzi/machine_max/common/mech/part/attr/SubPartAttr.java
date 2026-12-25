@@ -432,7 +432,7 @@ public class SubPartAttr {
     /**
      * 单个碰撞箱在 start_bone 空间中的几何代表中心：按模型 cube 的绝对体积加权。
      * <p>
-     * 计算约定见设计文档 §4.1.2：
+     * 计算约定：
      * <ul>
      *   <li>单个 cube 直接取其中心；多个 cube 按绝对体积加权；体积权重全为零时退回算术平均；</li>
      *   <li>同一 cube 派生的多个物理代理（{@code wheel} 的球体 + 圆柱体）只计一次：
@@ -601,7 +601,7 @@ public class SubPartAttr {
 
     /**
      * 本变体的等比缩放矩阵 {@code S}：把未缩放的模型长度换算成实际游戏长度。
-     * <p>它是 §3 坐标契约里唯一的一处缩放。作为右乘因子作用在「模型根 → start_bone」之后、
+     * <p>它是模型到物理坐标换算里唯一的一处缩放。作为右乘因子作用在「模型根 → start_bone」之后、
      * 质心逆变换之前，因此每段模型长度只缩一次，物理 {@code Transform} 里也不会出现缩放。</p>
      *
      * @return 新的 4×4 等比缩放矩阵（对角线 {@code (scale, scale, scale, 1)}）
@@ -654,7 +654,7 @@ public class SubPartAttr {
      * 质心取碰撞体构建时的结果，不重新读 locator；两个刚体共有的父链变换在换基时抵消。
      * 主线程构造或重建预览时调用。
      *
-     * <p>按 §3 的 {@code child → root = M0(root) · inverse(M0(child))} 求相对布放：两端的
+     * <p>按 {@code child → root = M0(root) · inverse(M0(child))} 求相对布放：两端的
      * {@code S} 与 {@code inverse(Cs)} 都参与，平移因此按实际尺寸给出，而旋转只是两个绑定
      * 父链的差、与倍率无关。不能只给未缩放的相对平移乘倍率——那在旋转父骨与非零质心下不等价。</p>
      *

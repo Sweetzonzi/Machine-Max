@@ -15,7 +15,7 @@ import java.util.Optional;
 /**
  * 履带属性：型号 JSON 顶层与几何 / 装甲 / 接触 / 音效有关的字段。
  *
- * <p>字段划分与单位见 {@code docs/plan/进行中/履带系统-数据模型设计.md} §3。材料在构造时
+ * <p>材料在构造时
  * 由 {@link HitBoxAttr#resolve} 解析成 {@link MaterialAttr} 并缓存：材料是型号的硬依赖，
  * 缺失时构造直接失败，由内容包加载器记为内容包错误。</p>
  *

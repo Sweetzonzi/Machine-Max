@@ -150,7 +150,7 @@ public class TrackLink {
         this.typeId = typeId;
         this.clockwise = clockwise;
         // 包络不可用时的相位方向：与创建时确定的铺设绕向相反。符号反了只会让损坏区朝反方向滚，
-        // 断带判定仍然成立，首轮实机仍需标定（设计 §7 #1）
+        // 断带判定仍然成立，实机仍需按模型方向核对符号
         this.sectorSign = clockwise ? -1f : 1f;
     }
 
@@ -236,7 +236,7 @@ public class TrackLink {
         link.members = List.copyOf(members);
         for (SubPart member : link.members) member.trackLink = link;
         link.rebuildTensionPairs();
-        // 手动铺设直接建成满带（§5.5）：先摆好满材料扇区，再让 refreshState 推出 N 与映射
+        // 手动铺设直接建成满带：先摆好满材料扇区，再让 refreshState 推出 N 与映射
         link.view = new SectorView(TrackLinkData.UNKNOWN_LINK_COUNT, TrackSectors.full(members.size()),
                 0f, link.members.toArray(new SubPart[0]), new float[0]);
         link.refreshState(TrackLinkData.UNKNOWN_LINK_COUNT);

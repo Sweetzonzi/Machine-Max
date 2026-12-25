@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * （零件耐久与轮座等连接点会同时显示为受损），陈旧度大于 0 时读到的是锈蚀外观。</p>
  *
  * <p>侵蚀属于生成时的抽样：结构车位在 {@code wear} 段声明 {@code staleness} 区间，抽样只发生在
- * 放置时，模板本身保持出厂值（见 {@code docs/plan/已实现/载具系统-结构生成载具磨损随机化实施计划.md}）。
+ * 放置时，模板本身保持出厂值。
  * 模板同时被创造栏条目、蓝图库与 {@code /mm vehicle summon} 共用，把抽样结果烘焙进模板等于让这些
  * 路径也带上旧痕，同一份模板每次放置还会得到完全相同的那一组数值。</p>
  *

@@ -17,8 +17,6 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
  * </pre>
  * 增益越大越贴视线。本律只给无约束指令，过载/转率限幅与诱导阻力由
  * {@link AuthorityLimits} 施加（见 {@link GuidanceLaw#computeAcceleration}）。
- * <p>
- * 设计出处：《武器系统-组件化投射物与类型体系设计》§4.2。
  *
  * @param turnGain 航向增益（1/s），默认 3.0
  * @param limits   可用过载包线等限幅参数，缺省 {@link AuthorityLimits#DEFAULT}

@@ -110,8 +110,6 @@ import java.util.Set;
  * <p>普通起爆时子系统耐久置 0（两个模块一起归零），宿主零件耐久同时置 0——自毁是一条独立规则，
  * 不指望爆炸射线来结算。殉爆只消耗装药，宿主零件存活。{@link #shouldRecover()} 恒为 {@code false}：
  * 弹头是消耗品，一旦归零就永久失效，修理只恢复零件与其它子系统。</p>
- *
- * <p>设计出处：《武器系统-零件内置碰炸弹头设计备忘》。</p>
  */
 public class WarheadSubsystem extends ModularSubsystem {
 

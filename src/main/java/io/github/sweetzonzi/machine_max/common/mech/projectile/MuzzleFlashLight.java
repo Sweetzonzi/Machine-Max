@@ -21,8 +21,6 @@ import net.minecraft.world.phys.Vec3;
  * <p><b>每 tick 至多登记一条。</b>同一 tick 的多发在同一点上视觉不可区分（与
  * {@code LauncherSubsystem#playFireAnimation} 同粒度），强度也不按发数累加——否则高射速武器的
  * 实际亮度会随射速漂移，把内容包的 {@code intensity} 变成一个无法调参的量。</p>
- *
- * <p>设计文档：{@code docs/plan/进行中/渲染-屏幕空间光照通用化设计.md} §2.4、§8.6。</p>
  */
 public final class MuzzleFlashLight {
 
