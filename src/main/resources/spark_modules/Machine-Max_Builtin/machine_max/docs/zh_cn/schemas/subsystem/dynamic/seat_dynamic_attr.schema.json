@@ -71,6 +71,27 @@
       "type": "boolean",
       "description": "乘员能否使用物品的安装级覆盖。省略表示沿用型号定义里的 allow_use_items。"
     },
+    "passenger_bone_prefix": {
+      "type": "string",
+      "default": "",
+      "description": "座椅模型中本座位乘员动画轨道的前缀；单 Part 多座时可配合后缀区分不同乘客轨道。"
+    },
+    "passenger_bone_suffix": {
+      "type": "string",
+      "default": "",
+      "description": "座椅模型中本座位乘员动画轨道的后缀；例如单 Part 双座可分别配置为空串与 \"_2\"（或 \"1\" 与 \"2\"）。"
+    },
+    "passenger_animation_enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "是否从座椅所在 Part 的动画控制器抽取并发布本座位的乘员规范骨骼姿态。"
+    },
+    "default_passenger_animation": {
+      "allOf": [
+        { "$ref": "../../base/resource_location.schema.json" }
+      ],
+      "description": "默认乘员兜底动画集（位于 animations/seat/<name>/）的安装级覆写。省略表示沿用型号定义的 default_passenger_animation；显式写 machine_max:empty 表示关闭本座位的兜底动画。优先级：Part 自身乘员轨道 > 本安装级覆写 > 座椅型号默认。"
+    },
     "targeting": {
       "type": "object",
       "description": "可选。按安装位覆盖座位虚拟观察者的目标获取能力；省略表示沿用型号定义里的 targeting。它不改变已选实体观瞄的能力；座位以虚拟观察者作为当前来源时按本块求值，固定座位锚点、360° 求值，没有光学放大。",

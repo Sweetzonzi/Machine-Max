@@ -57,6 +57,13 @@
       ],
       "description": "Scale of the passenger model."
     },
+    "default_passenger_animation": {
+      "allOf": [
+        { "$ref": "../../base/resource_location.schema.json" }
+      ],
+      "default": "machine_max:empty",
+      "description": "Default fallback passenger animation set key (under animations/seat/<name>/). Sampled only when the host Part provides no passenger bone tracks for this seat; machine_max:empty disables the fallback."
+    },
     "views": {
       "allOf": [
         { "$ref": "view_attr.schema.json" }

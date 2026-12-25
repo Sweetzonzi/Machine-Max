@@ -3,6 +3,7 @@
   "type": "machine_max:seat",
   "basic_durability": 20,
   "render_passenger": true,
+  "default_passenger_animation": "machine_max:seat_sit",
   "block_damage": false,
   "passenger_scale": [
     1,

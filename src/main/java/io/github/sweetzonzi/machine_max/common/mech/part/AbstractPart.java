@@ -130,6 +130,8 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     private final Map<String, AnimInstance> autoLoopInstances = new HashMap<>();
     /** {@link #autoLoopInstances} 建实例时所用的动画集；当前动画集与此不同即说明旧实例引用的片段已作废。 */
     private OAnimationSet autoLoopSet;
+    /** 本部件是否因为存在被占用座椅而临时置位了 {@code animController.requireFullPose}。 */
+    private boolean seatRequiredFullPose;
     /** 无约束子零件告警是否已发过；载具随区块反复入世时不重复刷日志。 */
     private boolean unconstrainedWarned;
     /** AbstractPart 级 Molang 求值上下文（同时供动画、HitBox 条件与 HUD 使用） */
@@ -652,7 +654,33 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
         }
         // 发布共享 pose（唯一 setChanged 调用点）
         animController.tick();
-        if (level.isClientSide()) autoPlayLoopAnimations();
+        boolean occupiedSeat = hasOccupiedSeat();
+        if (level.isClientSide() || occupiedSeat) {
+            autoPlayLoopAnimations();
+        } else if (!autoLoopInstances.isEmpty()) {
+            autoLoopInstances.values().forEach(AnimInstance::exit);
+            autoLoopInstances.clear();
+        }
+        if (occupiedSeat && !animController.getRequireFullPose()) {
+            animController.setRequireFullPose(true);
+            seatRequiredFullPose = true;
+        } else if (!occupiedSeat && seatRequiredFullPose) {
+            animController.setRequireFullPose(false);
+            seatRequiredFullPose = false;
+        }
+    }
+
+    /** 检查本部件任一子零件上是否存在被占用的座椅子系统。 */
+    private boolean hasOccupiedSeat() {
+        for (SubPart subPart : subParts.values()) {
+            for (var subsystem : subPart.ownSubsystems()) {
+                if (subsystem instanceof io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem seat
+                        && seat.isOccupied()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

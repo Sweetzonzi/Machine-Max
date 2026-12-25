@@ -20,7 +20,7 @@
 					"parent": "root",
 					"pivot": [0, -8, 0],
 					"locators": {
-						"sit_point": [0, 8.5, 0]
+						"sit_point": [0, 11.0, -5.5]
 					}
 				},
 				{

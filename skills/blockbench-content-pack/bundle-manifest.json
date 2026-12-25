@@ -1,9 +1,9 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-23",
+  "bundled_on": "2026-12-25",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "c080b78d5db05d0fed3507479516216000ae1438",
+    "revision": "6482824b6cf2c133bc57b8a2f90cc00a34373d5c",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -271,8 +271,8 @@
       },
       {
         "path": "references/schemas/subsystem/dynamic/seat_dynamic_attr.schema.json",
-        "bytes": 7146,
-        "sha256": "0d3efb7fc5230cdd71993a768849d3faa73b26466a4015d9782097920746c476"
+        "bytes": 8278,
+        "sha256": "24a8c3664bd72b4f82e269802965693498b04187c9e5f40b2f69a5fbbbee158a"
       },
       {
         "path": "references/schemas/subsystem/dynamic/sight_dynamic_attr.schema.json",
@@ -406,8 +406,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/seat_static_attr.schema.json",
-        "bytes": 8263,
-        "sha256": "2d511d1183e31ed0cb446764bf0c0579cd509eb2ecab5b243dbba476f5626740"
+        "bytes": 8653,
+        "sha256": "375ff822d78349f69e2f84636ef7a8860c3d83e0d22a9819c399ec858d5e59fe"
       },
       {
         "path": "references/schemas/subsystem/static/sight_static_attr.schema.json",
@@ -436,8 +436,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/view_attr.schema.json",
-        "bytes": 4102,
-        "sha256": "da2dc8429fde5f08ebb4cf97d8112c85a9fb6a28dbfa148eafc60823182e8ac0"
+        "bytes": 4356,
+        "sha256": "78997a5d3feca8679e2aa713ce4e8f6ab4a2a1838e5f193f290fa4716728ca71"
       },
       {
         "path": "references/schemas/subsystem/static/warhead_static_attr.schema.json",

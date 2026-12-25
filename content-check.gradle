@@ -372,6 +372,23 @@ walkSubsystemParticles = { Object node, Closure onSubsystemParticle ->
     }
 }
 
+// 收集座椅安装块的默认乘员兜底动画集引用：default_passenger_animation 由 SeatSubsystemAttr /
+// SeatSubsystemStaticAttr 声明，与 control_group_preset 同样按字段名扫描。
+def walkSeatPassengerAnims
+walkSeatPassengerAnims = { Object node, Closure onAnim ->
+    if (node instanceof Map) {
+        node.each { Object key, Object value ->
+            if (value instanceof Map && value.get('type')?.toString() == 'machine_max:seat'
+                    && value.get('default_passenger_animation') != null) {
+                onAnim(key.toString(), value.get('default_passenger_animation').toString())
+            }
+            walkSeatPassengerAnims(value, onAnim)
+        }
+    } else if (node instanceof List) {
+        node.each { walkSeatPassengerAnims(it, onAnim) }
+    }
+}
+
 // 收集座位安装块的控制组预设引用：control_group_preset 由 SeatSubsystemAttr 的 codec 声明，
 // 是唯一读取该字段的地方，所以按字段名扫即可、不必先认 type。键名取外层映射的键（即子系统
 // 名，如 subsystem.machine_max.commander_seat），报错时直接指得到 JSON 里的那一行。
@@ -756,6 +773,19 @@ tasks.register('checkContent') {
                                 ' 找不到控制组预设（control_groups/<名>.json）'
                         details.append('    缺预设  ').append(label).append(' → ')
                                 .append(subsystem).append(' = ').append(preset).append('\n')
+                    }
+                }
+                // 5b. 座位安装块的默认乘员兜底动画集（animations/seat/<name>/）
+                walkSeatPassengerAnims(data) { String subsystem, String animRef ->
+                    if (animRef.isEmpty() || animRef == 'machine_max:empty') {
+                        return
+                    }
+                    if (!animationSets.contains(contentSetId(animRef, 'seat'))) {
+                        String animName = animRef.contains(':') ? animRef.substring(animRef.indexOf(':') + 1) : animRef
+                        problems << label + '：子系统 ' + subsystem + ' 的 default_passenger_animation ' + animRef +
+                                ' 没有对应的座椅动画集（在 animations/seat/' + animName + '/ 下放动画文件）'
+                        details.append('    缺座椅动画  ').append(label).append(' → ')
+                                .append(subsystem).append(' = ').append(animRef).append('\n')
                     }
                 }
                 // 15. 音效事件引用（sound_id 指向已注册的事件，或它的 _interior 变体）
@@ -1275,6 +1305,17 @@ tasks.register('checkContent') {
                 Object parsed = readJsonc(file)
                 if (!(parsed instanceof Map) || ((Map) parsed).get('type')?.toString() != 'machine_max:seat') {
                     return
+                }
+                Object rawDefaultAnim = ((Map) parsed).get('default_passenger_animation')
+                if (rawDefaultAnim != null) {
+                    String animRef = rawDefaultAnim.toString()
+                    if (!animRef.isEmpty() && animRef != 'machine_max:empty'
+                            && !animationSets.contains(contentSetId(animRef, 'seat'))) {
+                        String animName = animRef.contains(':') ? animRef.substring(animRef.indexOf(':') + 1) : animRef
+                        problems << id + '：default_passenger_animation ' + animRef +
+                                ' 没有对应的座椅动画集（在 animations/seat/' + animName + '/ 下放动画文件）'
+                        details.append('    缺座椅动画  ').append(file).append(' → ').append(animRef).append('\n')
+                    }
                 }
                 Object rawViews = ((Map) parsed).get('views')
                 Map views = rawViews instanceof Map ? (Map) rawViews : [:]

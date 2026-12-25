@@ -1,0 +1,98 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "toilet": {
+      "loop": true,
+      "animation_length": 0.375,
+      "bones": {
+        "Root": {
+          "rotation": [0, 0, 0],
+          "position": [0, 0, 0],
+          "scale": 1
+        },
+        "AllBody": {
+          "rotation": [0, 0, 0],
+          "position": [0, 0, 3],
+          "scale": 1
+        },
+        "UpBody": {
+          "rotation": [2, 0, 0],
+          "position": [0, 0, 0]
+        },
+        "UpperBody": {
+          "rotation": [4, 0, 0],
+          "position": [0, 0, 0]
+        },
+        "AllHead": {
+          "rotation": [0, 0, 0],
+          "position": [0, 0, 0]
+        },
+        "Head": {
+          "rotation": [-6, 0, 0],
+          "position": [0, 0, 0]
+        },
+        "LeftArm": {
+          "rotation": [-22, 8, -8],
+          "position": [0, 0, 0]
+        },
+        "LeftForeArm": {
+          "rotation": [-48, 12, 8],
+          "position": [0, 0, 0]
+        },
+        "RightArm": {
+          "rotation": [-22, -8, 8],
+          "position": [0, 0, 0]
+        },
+        "RightForeArm": {
+          "rotation": [-48, -12, -8],
+          "position": [0, 0, 0]
+        },
+        "LeftLeg": {
+          "rotation": [-82.67316, -38.89629, 2.95966],
+          "position": [0, 0, 0]
+        },
+        "LeftLowerLeg": {
+          "rotation": [72.5, 0, 0],
+          "position": [0, 0, 0]
+        },
+        "LeftFoot": {
+          "rotation": [20, 0, 0],
+          "position": [0, 0, 0]
+        },
+        "RightLeg": {
+          "rotation": [-82.67316, 38.89629, -2.95966],
+          "position": [0, 0, 0]
+        },
+        "RightLowerLeg": {
+          "rotation": [72.5, 0, 0],
+          "position": [0, 0, 0]
+        },
+        "RightFoot": {
+          "rotation": [20, 0, 0],
+          "position": [0, 0, 0]
+        },
+        "root": {
+          "position": [0, -1.2, 3]
+        },
+        "body": {
+          "rotation": [4, 0, 0]
+        },
+        "head": {
+          "rotation": [0, 0, 0]
+        },
+        "left_arm": {
+          "rotation": [-42, 16, -6]
+        },
+        "right_arm": {
+          "rotation": [-42, -16, 6]
+        },
+        "left_leg": {
+          "rotation": [-68, -36, -4]
+        },
+        "right_leg": {
+          "rotation": [-68, 36, 4]
+        }
+      }
+    }
+  }
+}

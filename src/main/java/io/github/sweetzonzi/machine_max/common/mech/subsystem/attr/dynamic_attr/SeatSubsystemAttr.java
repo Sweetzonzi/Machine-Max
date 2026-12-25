@@ -54,11 +54,23 @@ public class SeatSubsystemAttr extends BasicSubsystemDynamicAttr {
     public final Optional<ResourceLocation> thirdHudLayoutOverride;
     /** 是否允许乘员使用物品的安装级覆盖；空表示沿用型号定义里的默认值 */
     public final Optional<Boolean> allowUseItemsOverride;
-    /**
-     * 座位虚拟观察者目标获取能力的安装级覆盖；空表示沿用型号定义。
+    /** 座位虚拟观察者目标获取能力的安装级覆盖；空表示沿用型号定义。
      * 同一座位型号用于不同岗位时，由安装位声明该岗位的获取能力。
      */
     public final Optional<ViewpointTargeting> targetingOverride;
+    /** 座椅模型中本座位乘员动画轨道的前缀（默认空串）。 */
+    public final String passengerBonePrefix;
+    /** 座椅模型中本座位乘员动画轨道的后缀（默认空串；单 Part 多座可用此区分）。 */
+    public final String passengerBoneSuffix;
+    /** 是否抽取并发布本座位的乘员动画轨道（默认 true）。 */
+    public final boolean passengerAnimationEnabled;
+    /**
+     * 默认乘员兜底动画集（位于 {@code animations/seat/<name>/}）的安装级覆写；
+     * 空表示沿用型号定义里的 {@code default_passenger_animation}；
+     * 显式写 {@link VariantAttr#EMPTY_ANIM} 表示关闭本座位的兜底动画。
+     * <p>优先级：宿主 Part 动画轨道 &gt; 本安装级覆写 &gt; 座椅型号默认。</p>
+     */
+    public final Optional<ResourceLocation> defaultPassengerAnimationOverride;
 
     public static final MapCodec<SeatSubsystemAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             ResourceLocation.CODEC.fieldOf("definition").forGetter(AbstractSubsystemAttr::getModelName),
@@ -74,7 +86,11 @@ public class SeatSubsystemAttr extends BasicSubsystemDynamicAttr {
             ResourceLocation.CODEC.optionalFieldOf("first_hud_layout").forGetter(SeatSubsystemAttr::getFirstHudLayoutOverride),
             ResourceLocation.CODEC.optionalFieldOf("third_hud_layout").forGetter(SeatSubsystemAttr::getThirdHudLayoutOverride),
             Codec.BOOL.optionalFieldOf("allow_use_items").forGetter(SeatSubsystemAttr::getAllowUseItemsOverride),
-            ViewpointTargeting.CODEC.optionalFieldOf("targeting").forGetter(SeatSubsystemAttr::getTargetingOverride)
+            ViewpointTargeting.CODEC.optionalFieldOf("targeting").forGetter(SeatSubsystemAttr::getTargetingOverride),
+            Codec.STRING.optionalFieldOf("passenger_bone_prefix", "").forGetter(SeatSubsystemAttr::getPassengerBonePrefix),
+            Codec.STRING.optionalFieldOf("passenger_bone_suffix", "").forGetter(SeatSubsystemAttr::getPassengerBoneSuffix),
+            Codec.BOOL.optionalFieldOf("passenger_animation_enabled", true).forGetter(SeatSubsystemAttr::isPassengerAnimationEnabled),
+            ResourceLocation.CODEC.optionalFieldOf("default_passenger_animation").forGetter(SeatSubsystemAttr::getDefaultPassengerAnimationOverride)
     ).apply(instance, SeatSubsystemAttr::new));
 
     public SeatSubsystemAttr(
@@ -90,6 +106,50 @@ public class SeatSubsystemAttr extends BasicSubsystemDynamicAttr {
             Optional<ResourceLocation> thirdHudLayoutOverride,
             Optional<Boolean> allowUseItemsOverride,
             Optional<ViewpointTargeting> targetingOverride) {
+        this(modelName, locator, controlGroupPreset, passengerNumSignalTargets, cameraDiscoveryTargets,
+                loaderDiscoveryInputs, interactInputs, dismountLocators, firstHudLayoutOverride,
+                thirdHudLayoutOverride, allowUseItemsOverride, targetingOverride, "", "", true, Optional.empty());
+    }
+
+    public SeatSubsystemAttr(
+            ResourceLocation modelName,
+            String locator,
+            ResourceLocation controlGroupPreset,
+            Map<String, List<String>> passengerNumSignalTargets,
+            Map<String, List<String>> cameraDiscoveryTargets,
+            List<String> loaderDiscoveryInputs,
+            List<String> interactInputs,
+            List<String> dismountLocators,
+            Optional<ResourceLocation> firstHudLayoutOverride,
+            Optional<ResourceLocation> thirdHudLayoutOverride,
+            Optional<Boolean> allowUseItemsOverride,
+            Optional<ViewpointTargeting> targetingOverride,
+            String passengerBonePrefix,
+            String passengerBoneSuffix,
+            boolean passengerAnimationEnabled) {
+        this(modelName, locator, controlGroupPreset, passengerNumSignalTargets, cameraDiscoveryTargets,
+                loaderDiscoveryInputs, interactInputs, dismountLocators, firstHudLayoutOverride,
+                thirdHudLayoutOverride, allowUseItemsOverride, targetingOverride,
+                passengerBonePrefix, passengerBoneSuffix, passengerAnimationEnabled, Optional.empty());
+    }
+
+    public SeatSubsystemAttr(
+            ResourceLocation modelName,
+            String locator,
+            ResourceLocation controlGroupPreset,
+            Map<String, List<String>> passengerNumSignalTargets,
+            Map<String, List<String>> cameraDiscoveryTargets,
+            List<String> loaderDiscoveryInputs,
+            List<String> interactInputs,
+            List<String> dismountLocators,
+            Optional<ResourceLocation> firstHudLayoutOverride,
+            Optional<ResourceLocation> thirdHudLayoutOverride,
+            Optional<Boolean> allowUseItemsOverride,
+            Optional<ViewpointTargeting> targetingOverride,
+            String passengerBonePrefix,
+            String passengerBoneSuffix,
+            boolean passengerAnimationEnabled,
+            Optional<ResourceLocation> defaultPassengerAnimationOverride) {
         super(modelName);
         this.staticAttribute = (SeatSubsystemStaticAttr) getStaticAttr();
         if (locator == null || locator.isEmpty())
@@ -105,6 +165,22 @@ public class SeatSubsystemAttr extends BasicSubsystemDynamicAttr {
         this.thirdHudLayoutOverride = thirdHudLayoutOverride;
         this.allowUseItemsOverride = allowUseItemsOverride;
         this.targetingOverride = targetingOverride;
+        this.passengerBonePrefix = passengerBonePrefix == null ? "" : passengerBonePrefix;
+        this.passengerBoneSuffix = passengerBoneSuffix == null ? "" : passengerBoneSuffix;
+        this.passengerAnimationEnabled = passengerAnimationEnabled;
+        this.defaultPassengerAnimationOverride = defaultPassengerAnimationOverride == null
+                ? Optional.empty() : defaultPassengerAnimationOverride;
+    }
+
+    /** 生效的默认乘员兜底动画集键：安装级覆写优先，缺省取型号定义。 */
+    public ResourceLocation getDefaultPassengerAnimation() {
+        return defaultPassengerAnimationOverride.orElse(staticAttribute.getDefaultPassengerAnimation());
+    }
+
+    /** 当前座位是否配置了有效的默认乘员兜底动画集（非 {@link VariantAttr#EMPTY_ANIM}）。 */
+    public boolean hasDefaultPassengerAnimation() {
+        ResourceLocation anim = getDefaultPassengerAnimation();
+        return anim != null && !VariantAttr.EMPTY_ANIM.equals(anim);
     }
 
     /** 该视角实际使用的 HUD 布局键：安装级覆盖优先，缺省取型号定义。 */

@@ -57,6 +57,13 @@
       ],
       "description": "乘客模型的缩放比例。"
     },
+    "default_passenger_animation": {
+      "allOf": [
+        { "$ref": "../../base/resource_location.schema.json" }
+      ],
+      "default": "machine_max:empty",
+      "description": "型号默认的乘员兜底动画集键（位于 animations/seat/<name>/）。仅当宿主 Part 动画未提供该座位的乘员骨骼轨道时采样；machine_max:empty 表示不提供兜底。"
+    },
     "views": {
       "allOf": [
         { "$ref": "view_attr.schema.json" }

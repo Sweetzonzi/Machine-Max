@@ -145,6 +145,7 @@
 | [载具系统-浮力盒与流体静力实施计划](进行中/载具系统-浮力盒与流体静力实施计划.md) | 已接入 `buoyancy_boxes`、独立条件、可配置最低点数、Spark-Core 分层采样和 `BuoyancyHandler` 施力。内置货箱与 MT-LB 已配置，分舱拆装、多车压测和多人实机验收待完成。 |
 | [武器系统-载具命中回放设计](进行中/武器系统-载具命中回放设计.md) | 射手复用 `SubPartHitEffectPayload`、弹道、战果和装配体同步。`HitReplayHud` 已接入连射、内构、破片及多车爆炸小窗，双客户端与持续负载验收待完成。 |
 | [碰撞系统-底盘地面模式连续倾斜参考面与惰性判定备忘](进行中/碰撞系统-底盘地面模式连续倾斜参考面与惰性判定备忘.md) | 代码与单测已按方案 A 落地：Spark-Core `2.0.1` 补齐 `LocalHeightField` 越界返回 `-Infinity`、`coversBlock` 与 `ClimbRange#climbableEndY` 并由 MM 切换依赖统一复用；MM 落地 `TerrainGeometry#bottomPlane`（含质心旋转校正、闭式上下界、翻车 $u_y < 0.2$ 停用、轮面标量退化）与 `LazyGroundCache`（零预扫、单步列缓存、2 槽懒分配高度场）；全量 887 项单测通过，待游戏内实机验收 |
+| [载具系统-座椅动画定位器与乘员动作接入计划](进行中/载具系统-座椅动画定位器与乘员动作接入计划.md) | P1–P3 代码、Schema（含 14 个内容包与 skills 快照）、四套内置共享兜底动画双词表（YSM 21 骨 + 原版 7 骨：`seat_drive` 汽车驾驶 / `seat_ride` 摩托跨骑 / `seat_sit` 乘客椅坐 / `seat_toilet` 黄金马桶彩蛋）与选项 A 三层优先级均已落地；已退役内置 `seat_steve`/`seat_alex` 替身渲染，改为 `SeatHumanoidPose` + `HumanoidModelMixin` 直驱原版 `HumanoidModel`/`PlayerModel`（显式原版骨优先、YSM 骨自动弦向角投影兜底、腰部枢轴联动位移），原生支持原版/模组盔甲、Curios 饰品与原版人形生物；待实机验收原版 `HumanoidModel` 四套坐姿与装备贴合、升降座椅/探头、`follow_seat_animation_rotation: false`、`render_passenger: false` 及 `ARMS-Core` 联调 |
 
 ## 计划中
 

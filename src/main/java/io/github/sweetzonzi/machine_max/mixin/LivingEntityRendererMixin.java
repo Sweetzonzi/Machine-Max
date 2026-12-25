@@ -8,6 +8,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,6 +32,10 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity> {
     /** 当前乘客本帧实际应用到 PoseStack 的座椅定位器旋转。 */
     @Unique
     private Quaternionf machine_Max$seatRenderRotation;
+
+    /** 当前乘客是否由座椅乘员动画锁定躯干朝向座椅局部前方（-Z）。 */
+    @Unique
+    private boolean machine_Max$lockBodyToSeat;
 
     /** 调用原版旋转流程，供下面的 @Redirect 在替换 yaw 后继续执行。 */
     @Shadow
@@ -60,8 +65,12 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity> {
                                                      PoseStack poseStack, float bob, float yBodyRot,
                                                      float partialTick, float scale) {
         float renderBodyYaw = yBodyRot;
-        if (entity == machine_Max$seatRenderEntity && machine_Max$seatRenderRotation != null) {
-            renderBodyYaw = machine_Max$toSeatLocalBodyYaw(yBodyRot, machine_Max$seatRenderRotation);
+        if (entity == machine_Max$seatRenderEntity) {
+            if (machine_Max$lockBodyToSeat) {
+                renderBodyYaw = 180.0F;
+            } else if (machine_Max$seatRenderRotation != null) {
+                renderBodyYaw = machine_Max$toSeatLocalBodyYaw(yBodyRot, machine_Max$seatRenderRotation);
+            }
         }
         setupRotations(entity, poseStack, bob, renderBodyYaw, partialTick, scale);
     }
@@ -101,22 +110,36 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity> {
         if (((IEntityMixin) entity).machine_Max$getControllingSubsystem() instanceof SeatSubsystem seatSubsystem) {
             // 保存当前变换状态（始终 push 2 次，与 TAIL 的 pop 2 次配对）
             poseStack.pushPose();
-            poseStack.translate(0, 0.5f, 0);// 移动旋转枢轴以避免大倾角时的错位
-            poseStack.pushPose();
             machine_Max$seatRenderEntity = entity;
             machine_Max$seatRenderRotation = null;
+            machine_Max$lockBodyToSeat = false;
 
             if (seatSubsystem.attr.staticAttribute.renderPassenger) {
-                // 正常渲染乘客：应用载具的旋转和缩放变换
-                var actualRot = seatSubsystem.getOwner().getSubPart().getLerpedLocatorWorldTransform(
-                        seatSubsystem.attr.locator, partialTicks).getRotation();
-                Quaternionf renderRotation = SparkMathKt.toQuaternionf(actualRot);
+                // 正常渲染乘客：应用动画座椅定位器的平滑平移、旋转与缩放
+                var subPart = seatSubsystem.getOwner().getSubPart();
+                var animated = subPart.getAnimatedLocatorWorldTransform(seatSubsystem.attr.locator, partialTicks);
+                var actualTransform = animated != null ? animated
+                        : subPart.getLerpedLocatorWorldTransform(seatSubsystem.attr.locator, partialTicks);
+                if (animated != null && entity.getVehicle() != null) {
+                    Vec3 renderSeat = SparkMathKt.toVec3(animated.getTranslation());
+                    Vec3 expectedPos = renderSeat.subtract(entity.getVehicleAttachmentPoint(entity.getVehicle()));
+                    Vec3 entityPos = entity.getPosition(partialTicks);
+                    poseStack.translate(expectedPos.x - entityPos.x, expectedPos.y - entityPos.y, expectedPos.z - entityPos.z);
+                }
+                machine_Max$lockBodyToSeat = seatSubsystem.getPassengerPose().hasAnyTracks();
+
+                poseStack.translate(0, 0.5f, 0);// 移动旋转枢轴以避免大倾角时的错位
+                poseStack.pushPose();
+
+                Quaternionf renderRotation = SparkMathKt.toQuaternionf(actualTransform.getRotation());
                 machine_Max$seatRenderRotation = new Quaternionf(renderRotation);
                 poseStack.mulPose(renderRotation);
 
                 Vector3f passengerScale = seatSubsystem.attr.staticAttribute.passengerScale.toVector3f();
                 poseStack.scale(passengerScale.x(), passengerScale.y(), passengerScale.z());
             } else {
+                poseStack.translate(0, 0.5f, 0);
+                poseStack.pushPose();
                 // 不渲染乘客：缩放为 0 使模型不可见，但方法体正常执行，确保所有 push/pop 配对
                 poseStack.scale(0, 0, 0);
             }
@@ -139,6 +162,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity> {
             if (machine_Max$seatRenderEntity == entity) {
                 machine_Max$seatRenderEntity = null;
                 machine_Max$seatRenderRotation = null;
+                machine_Max$lockBodyToSeat = false;
             }
         }
     }

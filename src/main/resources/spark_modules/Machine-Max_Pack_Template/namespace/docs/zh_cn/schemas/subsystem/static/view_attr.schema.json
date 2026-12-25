@@ -94,6 +94,11 @@
       "maximum": 360,
       "default": 90,
       "description": "偏航角限制（单位：度）。此值表示总角度范围，因此实际偏航角范围为[180 - yaw_limit/2, 180 + yaw_limit/2]。例如，yaw_limit=90表示水平方向±45度的移动范围。"
+    },
+    "follow_seat_animation_rotation": {
+      "type": "boolean",
+      "default": true,
+      "description": "视点是否跟随座椅动画产生的旋转变化。高频颠簸机构可设为 false，仅跟随动画位置抬升以减少眩晕。"
     }
   },
   "additionalProperties": false,

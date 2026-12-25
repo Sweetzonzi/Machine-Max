@@ -735,8 +735,17 @@ public final class CameraController {
     }
 
     private static AimPose seatMount(float partialTick) {
-        var mount = controllingSeat.getSubPart().getLerpedLocatorWorldTransform(controllingSeat.attr.locator, partialTick);
-        return new AimPose(SparkMathKt.toVec3(mount.getTranslation()), mount.getRotation());
+        var subPart = controllingSeat.getSubPart();
+        var animated = subPart.getAnimatedLocatorWorldTransform(controllingSeat.attr.locator, partialTick);
+        if (animated == null) {
+            var mount = subPart.getLerpedLocatorWorldTransform(controllingSeat.attr.locator, partialTick);
+            return new AimPose(SparkMathKt.toVec3(mount.getTranslation()), mount.getRotation());
+        }
+        if (!controllingSeat.attr.staticAttribute.views.followSeatAnimationRotation()) {
+            var rest = subPart.getLerpedLocatorWorldTransform(controllingSeat.attr.locator, partialTick);
+            return new AimPose(SparkMathKt.toVec3(animated.getTranslation()), rest.getRotation());
+        }
+        return new AimPose(SparkMathKt.toVec3(animated.getTranslation()), animated.getRotation());
     }
 
     private static float seatPitchBias() {

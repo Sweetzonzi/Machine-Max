@@ -4,6 +4,7 @@
   "basic_durability": 20,
   "block_damage": false,
   "render_passenger": true,
+  "default_passenger_animation": "machine_max:seat_sit",
   "passenger_scale": [
     1,
     1,

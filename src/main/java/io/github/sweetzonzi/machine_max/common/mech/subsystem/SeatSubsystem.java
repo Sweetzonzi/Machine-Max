@@ -1,9 +1,19 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import cn.solarmoon.spark_core.animation.AnimResourceKey;
+import cn.solarmoon.spark_core.animation.anim.AnimInstance;
+import cn.solarmoon.spark_core.animation.anim.AnimLayer;
+import cn.solarmoon.spark_core.animation.anim.origin.Loop;
+import cn.solarmoon.spark_core.animation.anim.origin.OAnimation;
+import cn.solarmoon.spark_core.animation.anim.origin.OAnimationSet;
+import cn.solarmoon.spark_core.animation.model.ModelInstance;
+import cn.solarmoon.spark_core.animation.model.origin.OBone;
+import cn.solarmoon.spark_core.animation.model.origin.OLocator;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import jme3utilities.math.MyMath;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.attachment.CrewReloadAttachment;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimMath;
@@ -110,6 +120,29 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
      */
     private final List<String> acceptedChannels;
 
+    /** 物理线程单点采样发布的动画座椅局部变换（相对宿主 SubPart 刚体）；无动画贡献时为 null。 */
+    @Getter(AccessLevel.NONE)
+    private volatile @Nullable Transform animatedSeatLocal;
+    /** 本步座椅挂点父骨链是否存在活跃动画变换贡献。 */
+    private volatile boolean animatedSeatActive;
+    /** 物理线程发布的只读乘员规范骨骼快照。 */
+    private volatile SeatPassengerPose passengerPose = SeatPassengerPose.EMPTY;
+    /** 物理线程私有缓存：上次解析到的座椅定位器与父骨链。 */
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private OLocator sampledSeatLocator;
+    @Getter(AccessLevel.NONE)
+    private List<OBone> sampledSeatBones = List.of();
+    /** 物理线程私有缓存：默认乘员兜底动画源片段、惰性求值上下文与累计采样时间（秒）。 */
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private OAnimation cachedFallbackOrigin;
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private AnimInstance cachedFallbackAnim;
+    @Getter(AccessLevel.NONE)
+    private float fallbackAnimTime;
+
     public SeatSubsystem(ISubsystemHost owner, String name, SeatSubsystemAttr attr) {
         super(owner, name, attr, resolveControlGroupPreset(attr));
         this.attr = attr;
@@ -160,6 +193,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     @Override
     public void onDestroyed() {
         super.onDestroyed();
+        clearAnimatedSeatState();
         if (getLevel().isClientSide()) targetLock.invalidateContacts();
         else targetLock.clear();
     }
@@ -167,6 +201,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     @Override
     public void onDetach() {
         super.onDetach();
+        clearAnimatedSeatState();
         clearClientPassengerBinding();
         removePassenger();
     }
@@ -175,9 +210,25 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     @Override
     public void onAssemblyDeactivating() {
         super.onAssemblyDeactivating();
+        clearAnimatedSeatState();
         clearClientPassengerBinding();
         removePassenger();
         publishLoaderCandidate();
+    }
+
+    private void clearAnimatedSeatState() {
+        animatedSeatLocal = null;
+        animatedSeatActive = false;
+        passengerPose = SeatPassengerPose.EMPTY;
+        sampledSeatLocator = null;
+        sampledSeatBones = List.of();
+        clearFallbackAnimCache();
+    }
+
+    private void clearFallbackAnimCache() {
+        cachedFallbackOrigin = null;
+        cachedFallbackAnim = null;
+        fallbackAnimTime = 0f;
     }
 
     @Override
@@ -206,6 +257,142 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         }
         // 装填候选是人员条件的权威采样：上下座与个人能力变化都不触发结构变化，只能逐轮采样
         publishLoaderCandidate();
+    }
+
+    /**
+     * 物理线程：在 {@code part.onPrePhysicsTick()} 之后单点采样动画座椅定位器与乘员规范骨骼快照，
+     * 供主线程、渲染线程及下游物理乘员只读消费。
+     */
+    @Override
+    public void onPostAnimationPhysicsTick() {
+        SubPart host = getSubPart();
+        if (host == null || host.isRemoved || !isActive()) {
+            animatedSeatLocal = null;
+            animatedSeatActive = false;
+            passengerPose = SeatPassengerPose.EMPTY;
+            clearFallbackAnimCache();
+            return;
+        }
+        sampleAnimatedSeatLocator(host);
+        if (attr.isPassengerAnimationEnabled() && isOccupied()) {
+            SeatPassengerPose partPose = SeatPassengerPose.sample(
+                    host.part.animController,
+                    attr.getPassengerBonePrefix(),
+                    attr.getPassengerBoneSuffix(),
+                    host.attr.getScale(),
+                    attr.staticAttribute.getPassengerScale()
+            );
+            if (partPose.hasAnyTracks()) {
+                passengerPose = partPose;
+                fallbackAnimTime = 0f;
+            } else {
+                passengerPose = sampleDefaultPassengerPose(host);
+            }
+        } else {
+            passengerPose = SeatPassengerPose.EMPTY;
+            clearFallbackAnimCache();
+        }
+    }
+
+    private SeatPassengerPose sampleDefaultPassengerPose(SubPart host) {
+        if (!attr.hasDefaultPassengerAnimation()) {
+            clearFallbackAnimCache();
+            return SeatPassengerPose.EMPTY;
+        }
+        OAnimationSet set = OAnimationSet.getOrNull(new AnimResourceKey("seat", attr.getDefaultPassengerAnimation()));
+        if (set == null || set.getAnimations().isEmpty()) {
+            clearFallbackAnimCache();
+            return SeatPassengerPose.EMPTY;
+        }
+        OAnimation origin = null;
+        for (OAnimation candidate : set.getAnimations().values()) {
+            if (origin == null) origin = candidate;
+            if (candidate.getLoop() == Loop.TRUE) {
+                origin = candidate;
+                break;
+            }
+        }
+        if (origin == null) {
+            clearFallbackAnimCache();
+            return SeatPassengerPose.EMPTY;
+        }
+        if (cachedFallbackOrigin != origin || cachedFallbackAnim == null || cachedFallbackAnim.getHolder() != host.part) {
+            cachedFallbackOrigin = origin;
+            // 仅作表达式求值上下文，严禁调用 enter() 以免污染宿主 Part 的 AnimController
+            cachedFallbackAnim = new AnimInstance(host.part, origin);
+            fallbackAnimTime = 0f;
+        }
+        SeatPassengerPose pose = SeatPassengerPose.sampleFromAnimation(
+                origin,
+                cachedFallbackAnim,
+                fallbackAnimTime,
+                host.attr.getScale(),
+                attr.staticAttribute.getPassengerScale()
+        );
+        int tps = cachedFallbackAnim.getTps();
+        fallbackAnimTime += 1.0f / (tps > 0 ? tps : 60);
+        return pose;
+    }
+
+    private void sampleAnimatedSeatLocator(SubPart host) {
+        ModelInstance model = host.part.modelController.getModel();
+        if (model == null) {
+            animatedSeatLocal = null;
+            animatedSeatActive = false;
+            return;
+        }
+        OLocator locator = model.getOrigin().getLocators().get(attr.locator);
+        if (locator == null) {
+            animatedSeatLocal = null;
+            animatedSeatActive = false;
+            return;
+        }
+        if (sampledSeatLocator != locator) {
+            sampledSeatLocator = locator;
+            sampledSeatBones = JointTargetSampler.locatorBoneChain(locator, host.attr.startBone);
+        }
+        if (sampledSeatBones.isEmpty() || !hasSeatBoneAnimation(host, sampledSeatBones)) {
+            animatedSeatLocal = null;
+            animatedSeatActive = false;
+            return;
+        }
+        animatedSeatLocal = JointTargetSampler.animatedLocator(
+                locator,
+                sampledSeatBones,
+                model.getPose()::getPhysicsLocalTransform,
+                host.attr.getScale(),
+                host.getLocalMassCenterTransform()
+        );
+        animatedSeatActive = true;
+    }
+
+    private static boolean hasSeatBoneAnimation(SubPart host, List<OBone> boneChain) {
+        for (AnimLayer layer : host.part.animController.getLayers().values()) {
+            for (AnimInstance animation : layer.getAnimations()) {
+                if (!JointTargetSampler.hasDriveTarget(animation.getOrigin().getLoop(), animation.getTime(),
+                        animation.getMaxLength(), animation.getCurrentWeight())) continue;
+                for (OBone bone : boneChain) {
+                    if (animation.getOrigin().hasTransform(bone.getName())) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 读取座椅局部变换拷贝：有动画贡献时返回动画采样结果，否则退回绑定姿态。 */
+    public Transform getAnimatedSeatLocalTransform() {
+        Transform animated = animatedSeatLocal;
+        if (animated != null) return animated.clone();
+        SubPart host = getSubPart();
+        return host == null ? new Transform() : host.getLocatorLocalTransform(attr.locator);
+    }
+
+    private void updatePassengerExtraMass(LivingEntity entity) {
+        if (entity instanceof IPhysicalSeatPassenger physical && physical.managesOwnSeatMass()) {
+            setExtraMass(0f);
+        } else {
+            setExtraMass((float) MassUtil.getEntityMass(entity));
+        }
     }
 
     /**
@@ -409,7 +596,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         mixin.machine_Max$setControllingSubsystem(this);
         clientBoundPassenger = livingEntity;
         unresolvedClientPassengerId = -1;
-        setExtraMass((float) MassUtil.getEntityMass(livingEntity));
+        updatePassengerExtraMass(livingEntity);
     }
 
     /**
@@ -439,6 +626,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     private void clearClientPassengerBinding() {
         if (clientBoundPassenger != null) releaseClientPassengerBinding(clientBoundPassenger);
         unresolvedClientPassengerId = -1;
+        clearAnimatedSeatState();
     }
 
     @Override
@@ -762,7 +950,11 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         }
         AimPose reference = null;
         if (offset && (angles.x != 0 || angles.y != 0)) {
-            Transform mount = getSubPart().getLerpedLocatorWorldTransform(attr.locator, 1);
+            SubPart host = getSubPart();
+            Transform mount = getLevel().isClientSide()
+                    ? host.getAnimatedLocatorWorldTransform(attr.locator, 1)
+                    : getSeatPointWorldTransform();
+            if (mount == null) mount = host.getLerpedLocatorWorldTransform(attr.locator, 1);
             reference = new AimPose(SparkMathKt.toVec3(mount.getTranslation()), mount.getRotation());
         }
         boolean authorized = canHoldTargetLock() && (getLevel().isClientSide()
@@ -873,7 +1065,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         if (passenger.getVehicle() != getVehicleActor()) return false;
         if (this.passenger == passenger) {
             ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(this);
-            setExtraMass((float) MassUtil.getEntityMass(passenger));
+            updatePassengerExtraMass(passenger);
             return true;
         }
         if (isOccupied()) return false;
@@ -882,7 +1074,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         this.passenger = passenger;
         setPassengerId(passenger.getId());
         ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(this);
-        setExtraMass((float) MassUtil.getEntityMass(passenger));
+        updatePassengerExtraMass(passenger);
         getOwner().getSubPart().getPart().assembly.activatePhysics();
         VehicleCore vehicle = getVehicleCore();
         if (vehicle != null) vehicle.recalculateCameraDistance();
@@ -911,7 +1103,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         this.passenger = passenger;
         setPassengerId(passenger.getId());
         ((IEntityMixin) passenger).machine_Max$setControllingSubsystem(this);
-        setExtraMass((float) MassUtil.getEntityMass(passenger));
+        updatePassengerExtraMass(passenger);
         getOwner().getSubPart().getPart().assembly.activatePhysics();
         if (getOwner().getSubPart().getPart().assembly instanceof VehicleCore vc) {
             vc.recalculateCameraDistance();
@@ -1072,13 +1264,16 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     }
 
     public Transform getSeatPointWorldTransform() {
-        String locatorName = attr.locator;
-        return getOwner().getSubPart().getLocatorWorldTransform(locatorName);
+        SubPart host = getOwner().getSubPart();
+        Transform animated = animatedSeatLocal;
+        if (animated != null && host != null && host.body != null) {
+            return MyMath.combine(animated, host.body.getTransform(null), null);
+        }
+        return host.getLocatorWorldTransform(attr.locator);
     }
 
     public Transform getSeatPointLocalTransform() {
-        String locatorName = attr.locator;
-        return getOwner().getSubPart().getLocatorLocalTransform(locatorName);
+        return getAnimatedSeatLocalTransform();
     }
 
     /**

@@ -71,6 +71,27 @@
       "type": "boolean",
       "description": "Per-installation override of whether the occupant may use items. Omit to keep the model definition's allow_use_items."
     },
+    "passenger_bone_prefix": {
+      "type": "string",
+      "default": "",
+      "description": "Optional prefix for this seat's passenger animation tracks in the seat part's animations; used to isolate multiple seats on one Part."
+    },
+    "passenger_bone_suffix": {
+      "type": "string",
+      "default": "",
+      "description": "Optional suffix for this seat's passenger animation tracks in the seat part's animations, e.g. \"\" and \"_2\" (or \"1\" and \"2\")."
+    },
+    "passenger_animation_enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether to sample and publish canonical YSM passenger bone poses for this seat from its Part's animation controller."
+    },
+    "default_passenger_animation": {
+      "allOf": [
+        { "$ref": "../../base/resource_location.schema.json" }
+      ],
+      "description": "Per-installation override of the default fallback passenger animation set (under animations/seat/<name>/). Omit to keep the model definition's default_passenger_animation; write machine_max:empty to disable the fallback. Priority: host Part passenger tracks > this override > seat definition default."
+    },
     "targeting": {
       "type": "object",
       "description": "Optional per-installation override of the seat virtual observer's target-acquisition capabilities; omit to keep the model definition's targeting. It does not change the capabilities of a selected entity optic. When the seat itself is the current source, evaluation uses the fixed seat anchor and 360 degrees with no optical magnification.",

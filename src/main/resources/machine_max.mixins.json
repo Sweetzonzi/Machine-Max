@@ -22,6 +22,7 @@
     "ClientLevelMixin",
     "ClientPacketListenerMixin",
     "GameRendererMixin",
+    "HumanoidModelMixin",
     "ItemRendererMixin",
     "LevelRendererMixin",
     "LivingEntityRendererMixin",

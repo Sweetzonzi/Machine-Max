@@ -4,6 +4,7 @@
   "block_damage": false, //(可选,默认false)是否无条件阻拦乘客受到伤害
   "render_passenger": true, //(可选,默认true)是否渲染乘客
   "passenger_scale": [1.0, 1.0, 1.0],//(可选,默认[1,1,1])乘客渲染时的缩放比例
+  "default_passenger_animation": "machine_max:seat_toilet", //(可选)Part无乘员轨道时的默认兜底动画集
   "views": {
     "enable_first_person": true, //(可选,默认true)是否启用第一人称视角
     "first_hud_layout": "machine_max:seat_dashboard",//(可选)第一人称视角使用的 HUD 布局，缺失表示不显示

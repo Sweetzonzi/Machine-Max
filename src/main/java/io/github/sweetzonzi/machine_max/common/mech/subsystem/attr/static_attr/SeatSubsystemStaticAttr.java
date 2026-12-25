@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.visual.HudLayout;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
@@ -33,6 +34,11 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      */
     @Nullable
     public final ViewpointTargeting targeting;
+    /**
+     * 型号默认乘员兜底动画集（位于 {@code animations/seat/<name>/}）；
+     * {@link VariantAttr#EMPTY_ANIM} 表示不提供兜底。仅当宿主 Part 未提供该座位的乘员轨道时采样。
+     */
+    public final ResourceLocation defaultPassengerAnimation;
 
     public static final MapCodec<SeatSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
@@ -52,14 +58,17 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
                     -70.0f,
                     45.0f,
                     15.0f,
-                    90.0f
+                    90.0f,
+                    true
             )).forGetter(SeatSubsystemStaticAttr::getViews),
             Codec.STRING.listOf().optionalFieldOf("view_inputs", List.of()).forGetter(SeatSubsystemStaticAttr::getViewInputs),
             Codec.BOOL.optionalFieldOf("allow_use_items", false).forGetter(SeatSubsystemStaticAttr::isAllowUseItems),
             Codec.STRING.listOf().optionalFieldOf("interact_inputs", List.of("interact")).forGetter(SeatSubsystemStaticAttr::getInteractInputs),
             ViewpointTargeting.CODEC.optionalFieldOf("targeting")
                     .forGetter(attr -> java.util.Optional.ofNullable(attr.getTargeting())),
-            BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr)
+            BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr),
+            ResourceLocation.CODEC.optionalFieldOf("default_passenger_animation", VariantAttr.EMPTY_ANIM)
+                    .forGetter(SeatSubsystemStaticAttr::getDefaultPassengerAnimation)
     ).apply(instance, SeatSubsystemStaticAttr::new));
 
     public SeatSubsystemStaticAttr(
@@ -73,6 +82,23 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             List<String> interactInputs,
             java.util.Optional<ViewpointTargeting> targeting,
             BasicSoundAttr sounds
+    ) {
+        this(basicAttr, blockDamage, renderPassenger, passengerScale, views, viewInputs,
+                allowUseItems, interactInputs, targeting, sounds, VariantAttr.EMPTY_ANIM);
+    }
+
+    public SeatSubsystemStaticAttr(
+            BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            boolean blockDamage,
+            boolean renderPassenger,
+            Vec3 passengerScale,
+            ViewAttr views,
+            List<String> viewInputs,
+            boolean allowUseItems,
+            List<String> interactInputs,
+            java.util.Optional<ViewpointTargeting> targeting,
+            BasicSoundAttr sounds,
+            ResourceLocation defaultPassengerAnimation
     ) {
         super(basicAttr, sounds);
         this.blockDamage = blockDamage;
@@ -89,6 +115,8 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         this.allowUseItems = allowUseItems;
         this.interactInputs = interactInputs;
         this.targeting = targeting.orElse(null);
+        this.defaultPassengerAnimation = defaultPassengerAnimation == null
+                ? VariantAttr.EMPTY_ANIM : defaultPassengerAnimation;
     }
 
     @Override
@@ -137,8 +165,33 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
              * 零位为座椅挂点的局部前方，实际范围为 [-yawLimit/2, yawLimit/2]
              * 例如：yawLimit=90表示水平方向±45度的移动范围
              */
-            float yawLimit
+            float yawLimit,
+            /**
+             * 视点是否跟随座椅动画带来的旋转变化。
+             * 高频颠簸机构（如步行外骨骼）可设为 false，仅跟随动画位置抬升以减少眩晕。
+             */
+            boolean followSeatAnimationRotation
     ) {
+        public ViewAttr(
+                boolean enableFirstPerson,
+                ResourceLocation firstHudLayout,
+                Vec3 firstPersonOffset,
+                boolean enableThirdPerson,
+                ResourceLocation thirdHudLayout,
+                Vec3 thirdPersonOffset,
+                boolean followVehicle,
+                boolean focusOnCenter,
+                float distanceScale,
+                float minPitch,
+                float maxPitch,
+                float thirdPersonPitchBias,
+                float yawLimit
+        ) {
+            this(enableFirstPerson, firstHudLayout, firstPersonOffset, enableThirdPerson, thirdHudLayout,
+                    thirdPersonOffset, followVehicle, focusOnCenter, distanceScale, minPitch, maxPitch,
+                    thirdPersonPitchBias, yawLimit, true);
+        }
+
         private static final Codec<Float> THIRD_PERSON_PITCH_BIAS_CODEC = Codec.FLOAT.validate(value -> {
             if (!Float.isFinite(value) || value < 0 || value > 20) {
                 return DataResult.error(() -> "third_person_pitch_bias must be a finite value in [0, 20], got " + value);
@@ -162,7 +215,9 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
                 Codec.FLOAT.optionalFieldOf("max_pitch", 45.0f).forGetter(ViewAttr::maxPitch),
                 THIRD_PERSON_PITCH_BIAS_CODEC.optionalFieldOf("third_person_pitch_bias", 15.0f)
                         .forGetter(ViewAttr::thirdPersonPitchBias),
-                Codec.FLOAT.optionalFieldOf("yaw_limit", 90.0f).forGetter(ViewAttr::yawLimit)
+                Codec.FLOAT.optionalFieldOf("yaw_limit", 90.0f).forGetter(ViewAttr::yawLimit),
+                Codec.BOOL.optionalFieldOf("follow_seat_animation_rotation", true)
+                        .forGetter(ViewAttr::followSeatAnimationRotation)
                 ).apply(instance, ViewAttr::new));
 
         public ViewAttr {
