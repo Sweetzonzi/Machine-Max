@@ -5,6 +5,7 @@ import com.sighs.apricityui.init.Element;
 import cn.solarmoon.spark_core.pack.diagnostic.event.PackAllFinishedEvent;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.render.MMRenderTypes;
+import io.github.sweetzonzi.machine_max.client.render.beam.ClientBeamManager;
 import io.github.sweetzonzi.machine_max.client.render.gui.element.PartModelElement;
 import io.github.sweetzonzi.machine_max.client.render.gui.element.WeaponCalloutElement;
 import io.github.sweetzonzi.machine_max.client.render.gui.element.VehicleModelElement;
@@ -14,6 +15,7 @@ import io.github.sweetzonzi.machine_max.client.render.renderer.TrackRenderer;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
 import io.github.sweetzonzi.machine_max.common.item.prop.PdaItem;
 import io.github.sweetzonzi.machine_max.common.item.prop.TargetDesignatorItem;
+import io.github.sweetzonzi.machine_max.common.mech.beam.BeamVisualEvent;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.MuzzleFlashLight;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
@@ -39,6 +41,8 @@ public class MachineMaxClient {
         TargetDesignatorItem.setUseHandler(TargetDesignatorHandler::onUse);
         // 共通开火流程的客户端枪口火光登记钩子
         MuzzleFlashLight.setSink(MuzzleFlashLightState::onMuzzleFlash);
+        // 服务端光束视觉事件的客户端表现接收钩子
+        BeamVisualEvent.setSink(ClientBeamManager.INSTANCE::record);
         // 配置菜单
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         bus.addListener(MMClientConfig::onChangeConfig);

@@ -9,6 +9,7 @@ import io.github.sweetzonzi.machine_max.common.item.prop.CrowbarItem
 import io.github.sweetzonzi.machine_max.common.item.prop.DrillItem
 import io.github.sweetzonzi.machine_max.common.item.prop.PuttyItem
 import io.github.sweetzonzi.machine_max.common.item.prop.EmptyBlueprintItem
+import io.github.sweetzonzi.machine_max.common.item.prop.BeamTestItem
 import io.github.sweetzonzi.machine_max.common.item.prop.ExplosionTestItem
 import io.github.sweetzonzi.machine_max.common.item.prop.FlareTestItem
 import io.github.sweetzonzi.machine_max.common.item.prop.EnderGkResinItem
@@ -167,6 +168,13 @@ object MMItems {
     val FLARE_TEST_ITEM = MachineMax.REGISTER.item{
         id="flare_test"
         factory = { FlareTestItem() }
+    }
+
+    //测试物品：光束实验品（脉冲 / 爆发 / 持续切割 / 波能脉冲），用于验收光束渲染、线光源与微体素烧蚀
+    @JvmStatic
+    val BEAM_TEST_ITEM = MachineMax.REGISTER.item{
+        id="beam_test"
+        factory = { BeamTestItem() }
     }
 
     //目标指示器：手持标注视野内可锁定的碰撞箱，右键建立或取消锁定（锁定留在客户端）

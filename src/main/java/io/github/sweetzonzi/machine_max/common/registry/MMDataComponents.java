@@ -135,6 +135,16 @@ public class MMDataComponents {
                     .build()
     );
 
+    /** 保存在光束测试物品上的当前预设序号 */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> BEAM_TEST_MODE = COMPONENTS.register(
+            "beam_test_mode",
+            () -> DataComponentType.<Integer>builder()
+                    .persistent(Codec.INT)
+                    .networkSynchronized(ByteBufCodecs.VAR_INT)
+                    .cacheEncoding()
+                    .build()
+    );
+
     /** 保存在蓝图终端（PDA）物品上的全部状态：收纳条目、格位绑定、当前格位与设计模式开关 */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<PdaData>> PDA_DATA = COMPONENTS.register(
             "pda_data",
@@ -159,6 +169,7 @@ public class MMDataComponents {
     public static DeferredHolder<DataComponentType<?>, DataComponentType<AssemblyData>> getASSEMBLY_DATA() { return ASSEMBLY_DATA; }
     @SuppressWarnings({ "rawtypes", "unchecked" })
     public static DeferredHolder<DataComponentType<?>, DataComponentType<HashMap<ItemDisplayContext, IAnimatable<?>>>> getCUSTOM_ITEM_MODEL() { return CUSTOM_ITEM_MODEL; }
+    public static DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> getBEAM_TEST_MODE() { return BEAM_TEST_MODE; }
     public static DeferredHolder<DataComponentType<?>, DataComponentType<PdaData>> getPDA_DATA() { return PDA_DATA; }
 
     /**

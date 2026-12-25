@@ -271,6 +271,33 @@ public class MMRenderTypes {
     /** 武器快切 3D 载体 X-ray 纯外轮廓勾边核心着色器，在 {@link RegisterShadersEvent} 中赋值 */
     public static volatile ShaderInstance xrayOutlineShader;
 
+    /**
+     * 武器光束渲染类型（自发光加法混合、不写深度）。
+     * <p>
+     * 必须使用 {@link #LIGHTNING_TRANSPARENCY}（{@code SRC_ALPHA, ONE}）而不是
+     * {@link #ADDITIVE_TRANSPARENCY}（{@code ONE, ONE}）：后者忽略源 alpha，外层辉光边缘
+     * {@code alpha → 0} 会变成硬边亮块。不写深度（只读深度），避免外层辉光遮掉内层亮芯。
+     */
+    public static final RenderType BEAM_GLOW = RenderType.create(
+            "machine_max_beam_glow",
+            DefaultVertexFormat.POSITION_COLOR,
+            VertexFormat.Mode.QUADS,
+            1536,
+            false,
+            true,
+            RenderType.CompositeState.builder()
+                    .setShaderState(RENDERTYPE_LIGHTNING_SHADER)
+                    .setTransparencyState(LIGHTNING_TRANSPARENCY)
+                    .setCullState(NO_CULL)
+                    .setDepthTestState(LEQUAL_DEPTH_TEST)
+                    .setWriteMaskState(COLOR_WRITE)
+                    .createCompositeState(false)
+    );
+
+    public static RenderType beamGlow() {
+        return BEAM_GLOW;
+    }
+
     public static RenderType anchorPoint(ResourceLocation texture) {
         return ANCHOR_POINT.apply(texture);
     }

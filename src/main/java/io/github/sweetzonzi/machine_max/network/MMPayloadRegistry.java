@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.network;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.network.handler.BeamVisualHandler;
 import io.github.sweetzonzi.machine_max.network.handler.ExplosionDetonateHandler;
 import io.github.sweetzonzi.machine_max.network.handler.SubPartHitEffectHandler;
 import io.github.sweetzonzi.machine_max.network.handler.pda.PdaPayloadHandler;
@@ -16,6 +17,7 @@ import io.github.sweetzonzi.machine_max.network.payload.fabrication.FabricationS
 import io.github.sweetzonzi.machine_max.network.payload.grab.*;
 import io.github.sweetzonzi.machine_max.network.payload.library.*;
 import io.github.sweetzonzi.machine_max.network.payload.physics_test.PhysicsTestRePlayPayload;
+import io.github.sweetzonzi.machine_max.network.payload.projectile.BeamVisualPayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesGuidedStatePayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesHitPayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesSpawnPayload;
@@ -124,6 +126,13 @@ public class MMPayloadRegistry {
         final PayloadRegistrar sync = event.registrar("sync:36.0.0");
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditPayload::handle));
+        // 1.0.0：光束视觉同步的独立通道，不影响 sync:36.0.0。
+        final PayloadRegistrar beam = event.registrar("beam:1.0.0");
+        beam.playToClient(
+                BeamVisualPayload.TYPE,
+                BeamVisualPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(BeamVisualHandler::handle)
+        );
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
         // 5.0.0：增加独立的子系统及履带命中奖励类型。
         final PayloadRegistrar research = event.registrar("research:5.0.0");

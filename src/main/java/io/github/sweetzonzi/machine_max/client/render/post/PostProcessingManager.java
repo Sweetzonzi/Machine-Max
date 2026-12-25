@@ -57,6 +57,7 @@ public class PostProcessingManager {
                     new VehicleLightSource(),
                     new ProjectileTracerLightSource(),
                     new ExplosionLightSource(),
+                    new BeamLightSource(),
                     new MuzzleFlashLightSource(),
                     ImpactLightSource.INSTANCE));
 
