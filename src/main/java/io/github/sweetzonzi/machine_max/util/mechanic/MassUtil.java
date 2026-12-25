@@ -2,19 +2,101 @@ package io.github.sweetzonzi.machine_max.util.mechanic;
 
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;
+import io.github.sweetzonzi.machine_max.common.entity.IPhysicalEntity;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
+import org.jetbrains.annotations.Nullable;
 
 public class MassUtil {
     private static final float EPSILON = 1e-6f;
+    /** 实体物理质量下界（kg），防止包围盒退化或覆写异常导致除零。 */
+    public static final double MIN_ENTITY_MASS = 1e-3;
+    private static final double BOUNDING_BOX_DENSITY = 92.6;
 
-    public static double getEntityMass(Entity entity){
-        AABB entitySize = entity.getBoundingBox();
-        return 92.6 * entitySize.getXsize() * entitySize.getYsize() * entitySize.getZsize();
+    /**
+     * 按包围盒体积估算实体质量（kg）。
+     *
+     * @param entitySize 包围盒；为 {@code null} 或体积非有限 / 过小时返回 {@link #MIN_ENTITY_MASS}
+     * @return 有限正质量（kg），不低于 {@link #MIN_ENTITY_MASS}
+     */
+    public static double estimateMassFromBounds(@Nullable AABB entitySize) {
+        if (entitySize == null) return MIN_ENTITY_MASS;
+        double volume = entitySize.getXsize() * entitySize.getYsize() * entitySize.getZsize();
+        double mass = BOUNDING_BOX_DENSITY * volume;
+        if (!Double.isFinite(mass) || mass < MIN_ENTITY_MASS) {
+            return MIN_ENTITY_MASS;
+        }
+        return mass;
+    }
+
+    /**
+     * 按实体当前包围盒体积估算质量（kg）。
+     *
+     * @param entity 目标实体；为 {@code null} 时返回 {@link #MIN_ENTITY_MASS}
+     * @return 有限正质量（kg），不低于 {@link #MIN_ENTITY_MASS}
+     */
+    public static double estimateMassFromBounds(@Nullable Entity entity) {
+        return entity == null ? MIN_ENTITY_MASS : estimateMassFromBounds(entity.getBoundingBox());
+    }
+
+    static double resolvePhysicalMass(double candidate, double fallbackMass) {
+        if (Double.isFinite(candidate) && candidate > 0.0) {
+            return Math.max(candidate, MIN_ENTITY_MASS);
+        }
+        if (Double.isFinite(fallbackMass) && fallbackMass > 0.0) {
+            return Math.max(fallbackMass, MIN_ENTITY_MASS);
+        }
+        return MIN_ENTITY_MASS;
+    }
+
+    static double resolveSeatExtraMass(double candidate, double fallbackMass) {
+        if (Double.isFinite(candidate) && candidate >= 0.0) {
+            return candidate;
+        }
+        if (Double.isFinite(fallbackMass) && fallbackMass >= 0.0) {
+            return fallbackMass;
+        }
+        return 0.0;
+    }
+
+    /**
+     * 获取实体参与碰撞与冲量结算的质量（kg）。
+     *
+     * <p>实现 {@link IPhysicalEntity} 的实体优先使用其覆写值；无效值（非有限或 {@code <= 0}）
+     * 回退到 {@link #estimateMassFromBounds(Entity)} 并钳制到 {@link #MIN_ENTITY_MASS}。</p>
+     *
+     * @param entity 目标实体；为 {@code null} 时返回 {@link #MIN_ENTITY_MASS}
+     * @return 有限正质量（kg），不低于 {@link #MIN_ENTITY_MASS}
+     */
+    public static double getEntityMass(@Nullable Entity entity) {
+        if (entity == null) return MIN_ENTITY_MASS;
+        double fallback = estimateMassFromBounds(entity);
+        if (entity instanceof IPhysicalEntity physical) {
+            return resolvePhysicalMass(physical.getPhysicalMass(), fallback);
+        }
+        return fallback;
+    }
+
+    /**
+     * 获取实体乘坐座椅时应附加到座椅宿主的额外质量（kg）。
+     *
+     * <p>实现 {@link IPhysicalEntity} 的实体可显式返回 {@code 0.0} 以避免刚体约束乘员质量双计；
+     * 无效值（非有限或负数）回退到 {@link #getEntityMass(Entity)}。</p>
+     *
+     * @param entity 目标实体；为 {@code null} 时返回 {@code 0.0}
+     * @return 有限非负质量（kg）
+     */
+    public static double getSeatExtraMass(@Nullable Entity entity) {
+        if (entity == null) return 0.0;
+        double fallback = getEntityMass(entity);
+        if (entity instanceof IPhysicalEntity physical) {
+            return resolveSeatExtraMass(physical.getSeatExtraMass(), fallback);
+        }
+        return fallback;
     }
 
     public static float getEquivalentMass(SubPart subPart) {

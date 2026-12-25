@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.util.mechanic;
 
+import io.github.sweetzonzi.machine_max.common.entity.IPhysicalEntity;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -36,24 +37,32 @@ public final class KnockbackUtil {
     /**
      * 把冲量 {@code J}（N·s）沿 {@code direction} 施加到实体上。
      *
-     * <p>质量由 {@link MassUtil#getEntityMass(Entity)} 从 AABB 体积折算，
+     * <p>若实体实现了 {@link IPhysicalEntity}，先在方向归一化后调用其
+     * {@link IPhysicalEntity#handlePhysicalImpulse(double, Vec3)}；返回 {@code true} 时直接跳过默认
+     * {@code deltaMovement} 修改。否则按 {@link MassUtil#getEntityMass(Entity)} 折算速度增量，
      * 并在此处应用生物的击退抗性折减，最后交给 {@link #applyVelocity} 做纯速度施加。</p>
      *
-     * @param entity    目标实体
-     * @param impulse   冲量大小（N·s），≤ 0 时不施加
-     * @param direction 施加方向，不必单位化；长度 ≈ 0 时不施加
+     * @param entity    目标实体；为 {@code null} 时不施加
+     * @param impulse   冲量大小（N·s），非有限或 ≤ 0 时不施加
+     * @param direction 施加方向，不必单位化；非有限或长度 ≈ 0 时不施加
      */
     public static void applyImpulse(Entity entity, double impulse, Vec3 direction) {
-        if (!(impulse > 0.0)) return;
+        if (entity == null || !Double.isFinite(impulse) || !(impulse > 0.0) || direction == null) return;
+        double lenSqr = direction.lengthSqr();
+        if (!Double.isFinite(lenSqr) || lenSqr < 1e-8) return;
+        Vec3 unitDir = direction.scale(1.0 / Math.sqrt(lenSqr));
+        if (entity instanceof IPhysicalEntity physical && physical.handlePhysicalImpulse(impulse, unitDir)) {
+            return;
+        }
         double mass = MassUtil.getEntityMass(entity);
-        if (!(mass > 0.0)) return;
+        if (!Double.isFinite(mass) || !(mass > 0.0)) return;
         // 物理速度增量 Δv = J / m（m/s），再折算为 delta-movement 的每 tick 增量
         double speed = impulse / mass * PER_TICK;
         // 原版 LivingEntity#knockback 的抗性折减：只有生物持有该属性
         if (entity instanceof LivingEntity living) {
             speed *= 1.0 - living.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
         }
-        applyVelocity(entity, speed, direction);
+        applyVelocity(entity, speed, unitDir);
     }
 
     /**

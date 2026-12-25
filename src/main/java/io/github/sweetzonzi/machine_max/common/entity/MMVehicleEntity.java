@@ -28,6 +28,7 @@ import io.github.sweetzonzi.machine_max.common.registry.MMEntities;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.mixin_interface.IProjectileMixin;
 import io.github.sweetzonzi.machine_max.util.MMMath;
+import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -69,7 +70,7 @@ import java.util.UUID;
  * 代理速度只是供原版读取的镜像（格/游戏 tick），第三方写入不会写回核心；要推动真实载具，应调用载具的
  * 物理力或冲量入口。
  */
-public final class MMVehicleEntity extends LivingEntity implements IEntityWithComplexSpawn, EntityPatch {
+public final class MMVehicleEntity extends LivingEntity implements IEntityWithComplexSpawn, EntityPatch, IPhysicalEntity {
     private record ResolvedSourceHit(SubPartRayHit hit, Vec3 direction) {
     }
 
@@ -90,7 +91,7 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
     @Nullable
     private UUID vehicleUuid;
     @Nullable
-    private VehicleCore vehicleCore;
+    private volatile VehicleCore vehicleCore;
     @Nullable
     private SeatSubsystem pendingMountSeat;
     @Nullable
@@ -892,6 +893,28 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
     @Override
     public @NotNull HumanoidArm getMainArm() {
         return HumanoidArm.RIGHT;
+    }
+
+    @Override
+    public double getPhysicalMass() {
+        VehicleCore core = this.vehicleCore;
+        if (core != null) {
+            float totalMass = core.getTotalMass();
+            if (Float.isFinite(totalMass) && totalMass > 0f) {
+                return totalMass;
+            }
+        }
+        return MassUtil.estimateMassFromBounds(this);
+    }
+
+    @Override
+    public double getSeatExtraMass() {
+        return 0.0;
+    }
+
+    @Override
+    public boolean handlePhysicalImpulse(double impulse, Vec3 direction) {
+        return true;
     }
 
     @Override

@@ -388,11 +388,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     }
 
     private void updatePassengerExtraMass(LivingEntity entity) {
-        if (entity instanceof IPhysicalSeatPassenger physical && physical.managesOwnSeatMass()) {
-            setExtraMass(0f);
-        } else {
-            setExtraMass((float) MassUtil.getEntityMass(entity));
-        }
+        setExtraMass((float) MassUtil.getSeatExtraMass(entity));
     }
 
     /**

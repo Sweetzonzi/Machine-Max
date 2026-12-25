@@ -7,6 +7,7 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.entity.IPhysicalEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
@@ -16,16 +17,24 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatPassengerPose;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.util.mechanic.KnockbackUtil;
+import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -248,6 +257,103 @@ public final class SeatAnimationGameTest {
                         "Part animation tracks should override default_passenger_animation"))
                 .thenExecute(() -> {
                     if (holder[0] != null) holder[0].exit();
+                    helper.assertTrue(ObjectManager.removeVehicle(vehicle, false), "Remove test vehicle");
+                })
+                .thenSucceed();
+    }
+
+    private static final class TestPhysicalZombie extends Zombie implements IPhysicalEntity {
+        double customMass = 250.0;
+        double customSeatExtraMass = 0.0;
+        boolean interceptImpulse = true;
+        double lastImpulse = 0.0;
+        Vec3 lastImpulseDir = Vec3.ZERO;
+
+        private TestPhysicalZombie(Level level) {
+            super(EntityType.ZOMBIE, level);
+            Objects.requireNonNull(getAttribute(Attributes.KNOCKBACK_RESISTANCE)).setBaseValue(0.0);
+        }
+
+        @Override
+        public double getPhysicalMass() {
+            return customMass;
+        }
+
+        @Override
+        public double getSeatExtraMass() {
+            return customSeatExtraMass;
+        }
+
+        @Override
+        public boolean handlePhysicalImpulse(double impulse, Vec3 direction) {
+            lastImpulse = impulse;
+            lastImpulseDir = direction;
+            return interceptImpulse;
+        }
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmSeatAnim", timeoutTicks = 120)
+    public static void physicalEntityOverridesMassSeatExtraMassAndImpulse(GameTestHelper helper) {
+        RegularPart part = createAe86Seat(helper);
+        var pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        part.setTransform(new Transform().setTranslation(new Vector3f(pos.getX() + 0.5f, pos.getY(), pos.getZ() + 0.5f)));
+        var vehicle = new VehicleCore(helper.getLevel(), part);
+        SeatSubsystem seat = vehicle.getAllSeats().getFirst();
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+
+        TestPhysicalZombie custom = new TestPhysicalZombie(helper.getLevel());
+        custom.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        helper.getLevel().addFreshEntity(custom);
+
+        helper.assertTrue(Math.abs(MassUtil.getEntityMass(custom) - 250.0) < 1e-6,
+                "Custom IPhysicalEntity mass should be 250.0 kg");
+        helper.assertTrue(MassUtil.getSeatExtraMass(custom) == 0.0,
+                "Custom IPhysicalEntity seat extra mass should stay 0.0 kg");
+
+        custom.setDeltaMovement(Vec3.ZERO);
+        custom.interceptImpulse = true;
+        KnockbackUtil.applyImpulse(custom, 100.0, new Vec3(3.0, 4.0, 0.0));
+        helper.assertTrue(Math.abs(custom.lastImpulse - 100.0) < 1e-6
+                        && custom.lastImpulseDir.distanceTo(new Vec3(0.6, 0.8, 0.0)) < 1e-6
+                        && custom.getDeltaMovement().lengthSqr() == 0.0,
+                "Intercepted impulse should pass unit direction and leave deltaMovement unchanged");
+
+        custom.interceptImpulse = false;
+        custom.setDeltaMovement(Vec3.ZERO);
+        KnockbackUtil.applyImpulse(custom, 500.0, new Vec3(1.0, 0.0, 0.0));
+        helper.assertTrue(Math.abs(custom.getDeltaMovement().x - 0.1) < 1e-6
+                        && Math.abs(custom.getDeltaMovement().y) < 1e-6
+                        && Math.abs(custom.getDeltaMovement().z) < 1e-6,
+                "Non-intercepted impulse should divide by custom mass (500 / 250 / 20 = 0.1)");
+
+        helper.assertTrue(ObjectManager.addVehicle(vehicle), "AE86 seat vehicle should register");
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle)
+                        && vehicle.getActorEntity() != null, "Wait for vehicle actor"))
+                .thenExecute(() -> {
+                    seat.setPassenger(custom);
+                    helper.assertTrue(seat.getExtraMass() == 0f,
+                            "Seat extra mass should be 0 for coupled IPhysicalEntity passenger");
+                    seat.removePassenger();
+
+                    seat.setPassenger(player);
+                    helper.assertTrue(seat.getExtraMass() > 50f,
+                            "Seat extra mass should match default player mass (> 50 kg)");
+                    seat.removePassenger();
+
+                    var actor = vehicle.getActorEntity();
+                    helper.assertTrue(actor != null, "Vehicle actor should exist");
+                    helper.assertTrue(vehicle.getTotalMass() > 0f
+                                    && Math.abs(MassUtil.getEntityMass(actor) - vehicle.getTotalMass()) < 1e-6
+                                    && MassUtil.getSeatExtraMass(actor) == 0.0,
+                            "MMVehicleEntity should expose VehicleCore total mass and 0 seat extra mass");
+                    Vec3 beforeVel = actor.getDeltaMovement();
+                    KnockbackUtil.applyImpulse(actor, 5000.0, new Vec3(1.0, 0.0, 0.0));
+                    helper.assertTrue(actor.getDeltaMovement().distanceTo(beforeVel) < 1e-6,
+                            "MMVehicleEntity should intercept KnockbackUtil impulse");
+
+                    custom.discard();
                     helper.assertTrue(ObjectManager.removeVehicle(vehicle, false), "Remove test vehicle");
                 })
                 .thenSucceed();
