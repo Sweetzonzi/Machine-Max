@@ -6,6 +6,7 @@ import cn.solarmoon.spark_core.animation.model.origin.OBone;
 import cn.solarmoon.spark_core.animation.renderer.ModelRenderHelperKt;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sweetzonzi.machine_max.common.entity.MMProjectileEntity;
+import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -18,6 +19,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 
 import java.awt.*;
 
@@ -64,6 +66,19 @@ public class ProjectileEntityRenderer extends EntityRenderer<MMProjectileEntity>
         poseStack.translate(-pos.x, -pos.y, -pos.z);
         poseStack.pushPose();
         poseStack.mulPose(worldMatrix);
+        if (projectile instanceof BallisticProjectile shot) {
+            float progress = shot.instabilityProgress();
+            if (progress > 0) {
+                // 只旋转模型。弹体局部 Z 轴仍是曳光和物理飞行的基准。
+                int hash = shot.getId() * 0x9E3779B9;
+                float axis = (hash & 65535) * (float) (Math.PI * 2 / 65536);
+                float phase = (hash >>> 16) * (float) (Math.PI * 2 / 65536);
+                float angle = phase + (entity.tickCount + partialTick) * 0.93f;
+                Quaternionf tumble = new Quaternionf().rotationAxis(angle,
+                        (float) Math.cos(axis), (float) Math.sin(axis), 0f);
+                poseStack.mulPose(new Quaternionf().slerp(tumble, progress));
+            }
+        }
 
         for (OBone bone : modelInstance.getOrigin().getBones().values()) {
             ModelRenderHelperKt.render(

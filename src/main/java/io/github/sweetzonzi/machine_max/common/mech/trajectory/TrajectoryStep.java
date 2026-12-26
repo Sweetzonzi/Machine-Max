@@ -113,4 +113,23 @@ public final class TrajectoryStep {
         out[OUT_PY] = py + out[OUT_VY] * dt;
         out[OUT_PZ] = pz + out[OUT_VZ] * dt;
     }
+
+    /**
+     * 物理线程和客户端外推共用的附加阻力。基础阻力由 step 处理，碰撞扫描后按实际空气路程
+     * 对额外部分积分。二次阻力在距离域中产生指数保速比，任意非负倍率都不会使速度反向。
+     *
+     * @param cfg 含交战尺度的飞行配置
+     * @param mass 当前质量，kg，正数
+     * @param density 归一化空气密度，非负
+     * @param multiplier 充分失稳的总阻力倍率，至少为 1
+     * @param exposure 失稳进度对实际空气路程的积分，m
+     * @return 额外空气阻力对应的速度保留比例，0 到 1
+     */
+    public static double extraDragRetention(BallisticConfig cfg, float mass, float density,
+                                            float multiplier, double exposure) {
+        if (!(exposure > 0 && multiplier > 1 && mass > 0 && density > 0
+                && cfg.dragCoefficient() > 1e-8f && cfg.crossSectionArea() > 0)) return 1;
+        double beta = 0.5 * density * cfg.dragCoefficient() * cfg.crossSectionArea() / mass;
+        return Math.exp(-beta * (multiplier - 1) * exposure);
+    }
 }

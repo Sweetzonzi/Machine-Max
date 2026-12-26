@@ -47,12 +47,13 @@ public record ProjectilesSpawnPayload(
      * @param velX     初速 X (m/s)
      * @param velY     初速 Y (m/s)
      * @param velZ     初速 Z (m/s)
+     * @param stability 出膛时的有符号稳定距离，mm
      */
     public record SpawnEntry(
             int objId,
             ResourceLocation typeKey,
             double posX, double posY, double posZ,
-            double velX, double velY, double velZ
+            double velX, double velY, double velZ, float stability
     ) {}
 
     public static final StreamCodec<RegistryFriendlyByteBuf, ProjectilesSpawnPayload> STREAM_CODEC =
@@ -66,7 +67,7 @@ public record ProjectilesSpawnPayload(
                                 buf.readVarInt(),
                                 ResourceLocation.STREAM_CODEC.decode(buf),
                                 buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                                buf.readDouble(), buf.readDouble(), buf.readDouble()
+                                buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat()
                         ));
                     }
                     return new ProjectilesSpawnPayload(entries);
@@ -84,6 +85,7 @@ public record ProjectilesSpawnPayload(
                         buf.writeDouble(e.velX);
                         buf.writeDouble(e.velY);
                         buf.writeDouble(e.velZ);
+                        buf.writeFloat(e.stability);
                     }
                 }
             };
@@ -129,7 +131,7 @@ public record ProjectilesSpawnPayload(
 
                 // createWithId → setId(服务端objId) → addToLevel：
                 // ObjectManager 注册 + SoA 写入使用服务端 ID，确保后续命中包可匹配
-                kineticType.createWithId(level, pos, vel, entry.objId);
+                kineticType.createWithId(level, pos, vel, entry.objId).setRemainingStableDistance(entry.stability);
                 if (level.isClientSide()) HitReplayHud.INSTANCE.spawn(entry);
             }
         });

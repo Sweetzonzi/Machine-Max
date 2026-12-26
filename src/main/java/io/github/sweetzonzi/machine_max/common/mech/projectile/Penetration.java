@@ -36,6 +36,23 @@ final class Penetration {
     }
 
     /**
+     * 任意线程将命中时的有效防护换算到基础余额。目标对穿深的独立修正仅作用于本层。
+     *
+     * @param available 当前基础余额，mm RHA
+     * @param incoming 本次命中初始基础穿深，mm RHA
+     * @param effective 计入失稳后的有效穿深，mm RHA
+     * @param modified 经目标修正的有效穿深，mm RHA
+     * @param armor 防护值，mm RHA
+     * @return 基础余额，耗尽为零
+     */
+    static float afterContact(float available, float incoming, float effective, float modified, float armor) {
+        if (!(effective > 0 && incoming > 0)) return 0;
+        double budget = available * ((double) modified / effective);
+        double cost = armor * ((double) incoming / effective);
+        return (float) Math.min(available, remaining(budget, cost));
+    }
+
+    /**
      * 任意线程由剩余穿深反推速率。同一接触的动量、动能与弹道均取此值。
      *
      * @param speed 入射速率，米每秒

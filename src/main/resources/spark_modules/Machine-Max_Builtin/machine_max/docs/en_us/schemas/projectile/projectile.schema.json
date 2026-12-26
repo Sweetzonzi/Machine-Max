@@ -121,14 +121,20 @@
           "type": "number",
           "minimum": 0,
           "default": 0,
-          "description": "Stable distance (mm): the longest path a warhead keeps oriented flight inside a material; 0 = unlimited stability (e.g. APFSDS long rod)."
+          "description": "Stability distance D in mm. Material and solid coverage weight the path through solids. After exhaustion, instability develops over another D mm of travel including gaps. Both distances use world geometry. Zero means unlimited stability."
         },
         "unstable_pen_factor": {
           "type": "number",
           "minimum": 0,
           "maximum": 1,
           "default": 0.1,
-          "description": "Retained penetration factor after instability (0~1); effective penetration after tumbling = current penetration times this factor."
+          "description": "Penetration efficiency at full instability. Efficiency falls linearly from 1 to this value. Zero prevents penetration at full instability."
+        },
+        "unstable_drag_multiplier": {
+          "type": "number",
+          "minimum": 1,
+          "default": 10,
+          "description": "Total air drag multiplier at full instability. It rises linearly from 1 to this value. Base drag comes from external.drag_factor and the engagement scale."
         },
         "damage_type": {
           "$ref": "../base/resource_location.schema.json",

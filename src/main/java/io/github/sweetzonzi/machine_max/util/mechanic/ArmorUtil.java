@@ -21,6 +21,9 @@ import static java.lang.Math.log10;
  */
 public class ArmorUtil {
 
+    /** 完整铁块的单位长度等效防护，mm RHA/m，也是方块稳定消耗倍率的基准。 */
+    private static final float IRON_BLOCK_RHA_PER_METER = 90f;
+
     // ==================== 跳弹与碾压常量 ====================
 
     /** 跳弹起始角（与法线夹角，度）—— 小于此角不可能跳弹 */
@@ -193,7 +196,7 @@ public class ArmorUtil {
         if (state.is(BlockTags.WOOL) || state.is(BlockTags.WOOL_CARPETS) || sound == SoundType.WOOL) return 5f;
         if (state.is(BlockTags.SNOW) || sound == SoundType.SNOW || sound == SoundType.POWDER_SNOW) return 3f;
         if (isProjectileMetal(state)) {
-            if (state.is(Tags.Blocks.STORAGE_BLOCKS_IRON)) return 90f;
+            if (state.is(Tags.Blocks.STORAGE_BLOCKS_IRON)) return IRON_BLOCK_RHA_PER_METER;
             if (state.is(Tags.Blocks.STORAGE_BLOCKS_COPPER) || sound == SoundType.COPPER
                     || sound == SoundType.COPPER_GRATE || sound == SoundType.COPPER_BULB) return 70f;
             return 1.5f * strength;
@@ -204,6 +207,16 @@ public class ArmorUtil {
         if (sound == SoundType.GRAVEL || sound == SoundType.MUD || sound == SoundType.ROOTED_DIRT
                 || state.is(BlockTags.MINEABLE_WITH_SHOVEL)) return Math.max(24f, strength);
         return strength;
+    }
+
+    /**
+     * 任意线程按单种方块的单位防护计算稳定消耗。混合切片先分别开方，再按实心占比加权。
+     *
+     * @param armorPerMeter 单种可穿行方块的非负等效防护，mm RHA/m，取自 {@link #getProjectileBlockArmor}
+     * @return 每毫米实距消耗的稳定距离，铁块为 1，高防护方块可大于 1
+     */
+    public static double projectileStabilityWeight(float armorPerMeter) {
+        return Math.sqrt((double) armorPerMeter / IRON_BLOCK_RHA_PER_METER);
     }
 
     /**

@@ -46,6 +46,8 @@ public record ProjectilesHitPayload(
      * <p>
      * {@code hitBlockPos} 标识地形命中，空值表示可以进入子零件或实体命中回放。
      * 方块与水面表现由 {@link ProjectileSurfacePayload} 独立分发。
+     * 存活弹丸同时携带校正位置的有符号稳定距离和已结算的前方装甲路程，两者单位均为毫米。
+     * 地形穿透条目的 travel 是从入口沿射线走到校正点的实距，单位为米。
      */
     public record HitEntry(
             int objId,
@@ -53,11 +55,13 @@ public record ProjectilesHitPayload(
             double normalX, double normalY, double normalZ,
             boolean destroyed,
             double newVelX, double newVelY, double newVelZ,
-            @Nullable Long hitBlockPos
+            @Nullable Long hitBlockPos, float stability, float covered, float travel
     ) {
         /** 命中几何与速度必须可安全写入 float32 弹道数组。 */
         public boolean isFinite() {
-            return Float.isFinite((float) hitX) && Float.isFinite((float) hitY) && Float.isFinite((float) hitZ)
+            return Float.isFinite(stability) && Float.isFinite(covered) && covered >= 0
+                    && Float.isFinite(travel) && travel >= 0
+                    && Float.isFinite((float) hitX) && Float.isFinite((float) hitY) && Float.isFinite((float) hitZ)
                     && Float.isFinite((float) normalX) && Float.isFinite((float) normalY) && Float.isFinite((float) normalZ)
                     && Float.isFinite((float) newVelX) && Float.isFinite((float) newVelY) && Float.isFinite((float) newVelZ);
         }
@@ -73,13 +77,15 @@ public record ProjectilesHitPayload(
                     int count = buf.readVarInt();
                     List<HitEntry> entries = new ArrayList<>(count);
                     for (int i = 0; i < count; i++) {
-                        entries.add(new HitEntry(
-                                buf.readVarInt(),
-                                buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                                buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                                buf.readBoolean(),
-                                buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                                buf.readBoolean() ? buf.readLong() : null));
+                        int id = buf.readVarInt();
+                        double x = buf.readDouble(), y = buf.readDouble(), z = buf.readDouble();
+                        double nx = buf.readDouble(), ny = buf.readDouble(), nz = buf.readDouble();
+                        boolean destroyed = buf.readBoolean();
+                        double vx = buf.readDouble(), vy = buf.readDouble(), vz = buf.readDouble();
+                        Long block = buf.readBoolean() ? buf.readLong() : null;
+                        entries.add(new HitEntry(id, x, y, z, nx, ny, nz, destroyed, vx, vy, vz, block,
+                                destroyed ? 0 : buf.readFloat(), destroyed ? 0 : buf.readFloat(),
+                                destroyed || block == null ? 0 : buf.readFloat()));
                     }
                     return new ProjectilesHitPayload(entries);
                 }
@@ -101,6 +107,11 @@ public record ProjectilesHitPayload(
                         buf.writeDouble(e.newVelZ);
                         buf.writeBoolean(e.hitBlockPos != null);
                         if (e.hitBlockPos != null) buf.writeLong(e.hitBlockPos);
+                        if (!e.destroyed) {
+                            buf.writeFloat(e.stability);
+                            buf.writeFloat(e.covered);
+                            if (e.hitBlockPos != null) buf.writeFloat(e.travel);
+                        }
                     }
                 }
             };
@@ -141,16 +152,19 @@ public record ProjectilesHitPayload(
                             () -> NonFiniteDiagnostics.world(level) + " rejectedHit=" + e);
                     continue;
                 }
-                // 更新 SoA 状态：所有命中统一修正位置到实际命中点，暂停一帧外推以绘制折角
+                // 命中反馈使用接触点，外推从结算完本段的位置开始。
                 int idx = pm.findIndexByObjId(e.objId);
                 if (level.isClientSide() && e.hitBlockPos == null) {
                     HitReplayHud.INSTANCE.impact(e, idx < 0 ? Vec3.ZERO
                             : new Vec3(pm.velX[idx], pm.velY[idx], pm.velZ[idx]));
                 }
                 if (idx >= 0) {
-                    pm.posX[idx] = (float) e.hitX;
-                    pm.posY[idx] = (float) e.hitY;
-                    pm.posZ[idx] = (float) e.hitZ;
+                    double speed = e.travel > 0 ? Math.sqrt(e.newVelX * e.newVelX
+                            + e.newVelY * e.newVelY + e.newVelZ * e.newVelZ) : 0;
+                    double dt = speed > 0 ? e.travel / speed : 0;
+                    pm.posX[idx] = (float) (e.hitX + dt * e.newVelX);
+                    pm.posY[idx] = (float) (e.hitY + dt * e.newVelY);
+                    pm.posZ[idx] = (float) (e.hitZ + dt * e.newVelZ);
                     pm.skipExtrapolate[idx] = true;
                     if (e.destroyed) {
                         pm.alive[idx] = false;
@@ -160,7 +174,10 @@ public record ProjectilesHitPayload(
                             proj.markHit();
                         }
                     } else {
-                        // 跳弹/穿透：同步修正速度
+                        if (pm.getProjectile(e.objId) instanceof BallisticProjectile projectile) {
+                            projectile.setRemainingStableDistance(e.stability);
+                            projectile.setCoveredDistance(e.covered);
+                        }
                         pm.velX[idx] = (float) e.newVelX;
                         pm.velY[idx] = (float) e.newVelY;
                         pm.velZ[idx] = (float) e.newVelZ;

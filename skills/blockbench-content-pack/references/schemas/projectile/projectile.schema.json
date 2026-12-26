@@ -121,14 +121,20 @@
           "type": "number",
           "minimum": 0,
           "default": 0,
-          "description": "稳定距离（mm），弹头在材料中保持定向飞行的最大距离；0 = 无限稳定（如 APFSDS 长杆弹）。"
+          "description": "稳定距离 D（mm）。穿过实体材料时按材质和实心占比消耗。耗尽后再行进 D 毫米达到充分失稳，空隙也计入发展路程。两段距离均按世界实距计算，0 表示无限稳定。"
         },
         "unstable_pen_factor": {
           "type": "number",
           "minimum": 0,
           "maximum": 1,
           "default": 0.1,
-          "description": "失稳后穿深保留因子（0~1），失稳后有效穿深 = 当前穿深 × 此因子。"
+          "description": "充分失稳时的穿深效率。效率从 1 线性降至该值，0 表示充分失稳时无法穿透。"
+        },
+        "unstable_drag_multiplier": {
+          "type": "number",
+          "minimum": 1,
+          "default": 10,
+          "description": "充分失稳时的总空气阻力倍率。倍率从 1 线性增至该值，基础空气阻力由 external.drag_factor 和交战尺度决定。"
         },
         "damage_type": {
           "$ref": "../base/resource_location.schema.json",

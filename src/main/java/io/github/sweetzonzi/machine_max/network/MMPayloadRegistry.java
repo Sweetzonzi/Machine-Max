@@ -129,7 +129,8 @@ public class MMPayloadRegistry {
         // 36.0.0 WarheadSubsystem 新增布尔保险同步字段 DATA_ARMED_ID。
         // 37.0.0 方块和水面事件通过 ProjectileSurfacePayload 按附近玩家分发。
         // 38.0.0 登录时冻结交战尺度，世界速度用于弹丸同步和客户端外推。
-        final PayloadRegistrar sync = event.registrar("sync:38.0.0");
+        // 39.0.0 创建、命中和制导快照携带投射物稳定距离与穿透校正状态。
+        final PayloadRegistrar sync = event.registrar("sync:39.0.0");
         sync.playToClient(SimulationScalePayload.TYPE, SimulationScalePayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>((packet, context) -> SimulationScale.install(packet.scale())));
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,

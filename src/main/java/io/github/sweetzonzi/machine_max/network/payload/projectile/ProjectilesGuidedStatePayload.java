@@ -55,12 +55,14 @@ public record ProjectilesGuidedStatePayload(
      * @param velY     速度 Y (m/s)
      * @param velZ     速度 Z (m/s)
      * @param lifetime 剩余存活 tick
+     * @param stability 有符号稳定距离，mm
+     * @param covered 已结算的前方装甲路程，mm
      */
     public record StateEntry(
             int objId,
             double posX, double posY, double posZ,
             double velX, double velY, double velZ,
-            int lifetime
+            int lifetime, float stability, float covered
     ) {}
 
     public static final StreamCodec<RegistryFriendlyByteBuf, ProjectilesGuidedStatePayload> STREAM_CODEC =
@@ -74,7 +76,7 @@ public record ProjectilesGuidedStatePayload(
                                 buf.readVarInt(),
                                 buf.readDouble(), buf.readDouble(), buf.readDouble(),
                                 buf.readDouble(), buf.readDouble(), buf.readDouble(),
-                                buf.readVarInt()
+                                buf.readVarInt(), buf.readFloat(), buf.readFloat()
                         ));
                     }
                     return new ProjectilesGuidedStatePayload(entries);
@@ -92,6 +94,8 @@ public record ProjectilesGuidedStatePayload(
                         buf.writeDouble(e.velY);
                         buf.writeDouble(e.velZ);
                         buf.writeVarInt(e.lifetime);
+                        buf.writeFloat(e.stability);
+                        buf.writeFloat(e.covered);
                     }
                 }
             };
@@ -133,7 +137,7 @@ public record ProjectilesGuidedStatePayload(
                         entry.objId,
                         new Vector3f((float) entry.posX, (float) entry.posY, (float) entry.posZ),
                         new Vector3f((float) entry.velX, (float) entry.velY, (float) entry.velZ),
-                        entry.lifetime);
+                        entry.lifetime, entry.stability, entry.covered);
             }
         });
     }

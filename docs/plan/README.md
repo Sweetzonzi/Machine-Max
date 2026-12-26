@@ -16,6 +16,7 @@
 
 | 文档 | 判定依据 |
 | --- | --- |
+| [投射物渐进失稳与阻力标定](已实现/物理-投射物渐进失稳与阻力标定.md) | `ProjectileStability` 按几何距离推进，`ProjectilePath` 在切片与间隙中结算穿深和阻力，14 种第一方动能弹启用失稳。 |
 | [交战尺度与弹道标定](已实现/物理-交战尺度与弹道标定.md) | `SimulationScale` 统一弹道与传播音速，零件按 K² 计算空气动压，第一方地面件完成系数标定和五车实测。 |
 | [武器系统-统一穿深残量与投射物地表命中计划](已实现/武器系统-统一穿深残量与投射物地表命中计划.md) | `Penetration` 统一穿深结算，`ArmorUtil` 推导掩体防护，`ProjectileSurfaceTrace` 与 `ProjectileSurfaceEffects` 处理地形和水面出入口。 |
 | [碰撞系统-载具地表扬尘一期计划](已实现/碰撞系统-载具地表扬尘一期计划.md) | `CollisionEffectManager` 汇总轮面接触，`VehicleDustEffects` 分配履带和车轮的粒子预算。沙地、土路、雪地、雨天与硬路实机验收完成。 |

@@ -14,7 +14,8 @@
     "base_penetration": 280,
     "base_damage": 1200,
     "penetration_velocity_coefficient": 1.2,
-    "damage_velocity_coefficient": 0.6
+    "damage_velocity_coefficient": 0.6,
+    "stable_distance": 1600
   },
   "cookoff": {
     "penetration": 9.0,

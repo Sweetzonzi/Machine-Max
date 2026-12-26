@@ -345,10 +345,24 @@ public class BallisticProjectileType extends ProjectileType {
      */
     public ResourceKey<DamageType> getDamageType() { return terminal.damageType(); }
 
-    /** 稳定距离（mm），0 = 无限稳定 */
+    /**
+     * 任意线程读取材料消耗与失稳发展各自的距离。
+     *
+     * @return 稳定距离，mm，零表示无限稳定
+     */
     public float getStableDistance() { return terminal.stableDistance(); }
-    /** 失稳后穿深保留因子（0~1） */
+    /**
+     * 任意线程读取充分失稳时的穿深效率。
+     *
+     * @return 保留比例，范围为 0 到 1
+     */
     public float getUnstablePenFactor() { return terminal.unstablePenFactor(); }
+    /**
+     * 任意线程读取充分失稳时的空气阻力倍率。
+     *
+     * @return 总倍率，至少为 1
+     */
+    public float getUnstableDragMultiplier() { return terminal.unstableDragMultiplier(); }
 
     // ==================== 工厂方法 ====================
 
@@ -713,16 +727,12 @@ public class BallisticProjectileType extends ProjectileType {
          * 0 = 永远不破坏方块（仅穿透）。默认值 1。
          */
         float blockDamageFactor,
-        /**
-         * 稳定距离（mm），弹头在材料中能够保持定向飞行的最大物理距离。
-         * 与穿深单位一致。0 = 无限稳定（如 APFSDS 长杆弹）。默认值 0。
-         */
+        /** 稳定阶段按材质加权的实距与耗尽后的发展实距，单位 mm，0 表示无限稳定。 */
         float stableDistance,
-        /**
-         * 失稳后穿深保留因子（0~1）。弹头翻滚后有效穿深 = 当前穿深 × 此因子。
-         * 0 = 失稳后无法继续穿透。默认值 0.1。
-         */
+        /** 充分失稳时的穿深效率，0 表示无法继续穿透。 */
         float unstablePenFactor,
+        /** 充分失稳时的总空气阻力倍率。 */
+        float unstableDragMultiplier,
         /**
          * 伤害类型（{@link DamageType} 资源键）。默认 {@link MMDamageTypes#PROJECTILE}。
          * <p>
@@ -742,10 +752,12 @@ public class BallisticProjectileType extends ProjectileType {
                 .forGetter(TerminalProperties::damageVelocityCoefficient),
             Codec.FLOAT.optionalFieldOf("block_damage_factor", 1.0f)
                 .forGetter(TerminalProperties::blockDamageFactor),
-            Codec.FLOAT.optionalFieldOf("stable_distance", 0f)
+            Codec.floatRange(0f, Float.MAX_VALUE).optionalFieldOf("stable_distance", 0f)
                 .forGetter(TerminalProperties::stableDistance),
-            Codec.FLOAT.optionalFieldOf("unstable_pen_factor", 0.1f)
+            Codec.floatRange(0f, 1f).optionalFieldOf("unstable_pen_factor", 0.1f)
                 .forGetter(TerminalProperties::unstablePenFactor),
+            Codec.floatRange(1f, Float.MAX_VALUE).optionalFieldOf("unstable_drag_multiplier", 10f)
+                .forGetter(TerminalProperties::unstableDragMultiplier),
             ResourceKey.codec(Registries.DAMAGE_TYPE).optionalFieldOf("damage_type", MMDamageTypes.PROJECTILE)
                 .forGetter(TerminalProperties::damageType)
         ).apply(instance, TerminalProperties::new));

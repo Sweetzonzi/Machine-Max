@@ -130,7 +130,7 @@ public class ProjectileManager {
      * 语义：{@code false} = 本次扫描仍保留，{@code true} = 下次扫描摘除。
      */
     public boolean[] deadRetained;
-    /** 剩余稳定距离（mm），&lt;=0 表示弹头已失稳。初始值来自 ProjectileType.stableDistance */
+    /** 稳定距离（mm），正值为加权余额，负值为已发展的实距取负，弹种配置为零时禁用。 */
     public float[] remainingStableDistance;
     /**
      * 制导目标点世界坐标（仅服务端有意义）。
@@ -509,7 +509,7 @@ public class ProjectileManager {
             pendingProjectiles.add(new PendingSpawn(id,
                     proj.getProjectileType().getRegistryKey(),
                     pos.clone(),   // ★ 必须 clone：Vector3f 会被后续物理积分修改
-                    vel.clone()));
+                    vel.clone(), remainingStableDistance[i]));
         }
     }
 
@@ -929,7 +929,7 @@ public class ProjectileManager {
                 Vector3f v = spawn.velocity();
                 entries.add(new ProjectilesSpawnPayload.SpawnEntry(
                         spawn.objId(), spawn.typeKey(),
-                        p.x, p.y, p.z, v.x, v.y, v.z));
+                        p.x, p.y, p.z, v.x, v.y, v.z, spawn.stability()));
             }
             ProjectilesSpawnPayload.broadcast(serverLevel, entries);
         }
@@ -968,7 +968,7 @@ public class ProjectileManager {
                     h.newVelocity() != null ? h.newVelocity().x : 0,
                     h.newVelocity() != null ? h.newVelocity().y : 0,
                     h.newVelocity() != null ? h.newVelocity().z : 0,
-                    hitBlockPosLong));
+                    hitBlockPosLong, h.stability(), h.covered(), h.travel()));
         }
         if (entries.isEmpty()) return;
 
@@ -1418,6 +1418,18 @@ public class ProjectileManager {
                         0f, 0f, 0f,
                         dt, stepOut);
                 burnTime[i] += dt;
+                if (type.getStableDistance() > 0 && remainingStableDistance[i] <= 0
+                        && getProjectile(objId[i]) instanceof BallisticProjectile projectile) {
+                    double dx = stepOut[TrajectoryStep.OUT_PX] - posX[i];
+                    double dy = stepOut[TrajectoryStep.OUT_PY] - posY[i];
+                    double dz = stepOut[TrajectoryStep.OUT_PZ] - posZ[i];
+                    float mass = type.getThrustProfile().massAt(burnTime[i], type.getMass());
+                    float retention = projectile.advanceAir(posX[i], posY[i], posZ[i],
+                            Math.sqrt(dx * dx + dy * dy + dz * dz), mass);
+                    stepOut[TrajectoryStep.OUT_VX] *= retention;
+                    stepOut[TrajectoryStep.OUT_VY] *= retention;
+                    stepOut[TrajectoryStep.OUT_VZ] *= retention;
+                }
                 posX[i] = stepOut[TrajectoryStep.OUT_PX];
                 posY[i] = stepOut[TrajectoryStep.OUT_PY];
                 posZ[i] = stepOut[TrajectoryStep.OUT_PZ];
@@ -1833,6 +1845,11 @@ public class ProjectileManager {
         BallisticProjectile.TerrainTraversalResult result = proj.traceFlightSegment(
                 physicsLevel, segStart, segEnd, hitVelocity, mass, seed, touchedTerrain, surfaceSink);
         if (!result.hitTerrain()) {
+            if (result != BallisticProjectile.TerrainTraversalResult.NO_HIT) {
+                velX[i] = result.newVelocity().x;
+                velY[i] = result.newVelocity().y;
+                velZ[i] = result.newVelocity().z;
+            }
             return false;
         }
 
@@ -1851,8 +1868,10 @@ public class ProjectileManager {
         velX[i] = result.newVelocity().x;
         velY[i] = result.newVelocity().y;
         velZ[i] = result.newVelocity().z;
-        broadcastHitSync(i, result.firstEntryPoint(), result.firstEntryNormal(),
-                false, result.newVelocity(), result.firstBlockPos());
+        // 入口保留给命中反馈，速度和稳定性属于已结算的段末，客户端从同一位置外推。
+        pendingHitSyncs.add(new PendingHitSync(objId[i], result.firstEntryPoint(), result.firstEntryNormal(),
+                false, result.newVelocity(), result.firstBlockPos(), remainingStableDistance[i],
+                proj.getCoveredDistance(), (float) result.firstEntryPoint().distanceTo(segEnd)));
         return false;
     }
 
@@ -2036,7 +2055,10 @@ public class ProjectileManager {
      */
     public void enqueueHitSync(int objId, Vec3 hitPoint, Vec3 hitNormal,
                                boolean destroyed, @Nullable Vector3f newVelocity, @Nullable BlockPos hitBlockPos) {
-        pendingHitSyncs.add(new PendingHitSync(objId, hitPoint, hitNormal, destroyed, newVelocity, hitBlockPos));
+        BallisticProjectile projectile = !destroyed && getProjectile(objId) instanceof BallisticProjectile p ? p : null;
+        pendingHitSyncs.add(new PendingHitSync(objId, hitPoint, hitNormal, destroyed, newVelocity, hitBlockPos,
+                projectile == null ? 0 : projectile.getRemainingStableDistance(),
+                projectile == null ? 0 : projectile.getCoveredDistance(), 0));
     }
 
     /**
@@ -2054,22 +2076,7 @@ public class ProjectileManager {
     private void broadcastHitSync(int i, Vec3 hitPoint, Vec3 hitNormal, @Nullable BlockPos hitBlockPos, @Nullable BallisticProjectile.AfterHitResult result) {
         boolean destroyed = result == null || result.destroyed();
         Vector3f newVel = destroyed ? new Vector3f() : result.newVelocity();
-        pendingHitSyncs.add(new PendingHitSync(objId[i], hitPoint, hitNormal, destroyed, newVel, hitBlockPos));
-    }
-
-    /**
-     * 物理线程按指定的销毁状态和速度将命中同步写入待发送队列。
-     * 用于 terrain 穿透/停止、suspend/resume 等已确定结果但无 HitResult 的场景。
-     *
-     * @param i 投射物在状态数组中的有效下标
-     * @param hitPoint 命中点世界坐标，单位为格
-     * @param hitNormal 命中面法线
-     * @param destroyed 投射物是否销毁
-     * @param newVel 命中后的世界速度，单位为格/秒，销毁时可为 null
-     * @param hitBlockPos 被命中的方块位置，无方块信息时为 null
-     */
-    private void broadcastHitSync(int i, Vec3 hitPoint, Vec3 hitNormal, boolean destroyed, @Nullable Vector3f newVel, @Nullable BlockPos hitBlockPos) {
-        pendingHitSyncs.add(new PendingHitSync(objId[i], hitPoint, hitNormal, destroyed, newVel, hitBlockPos));
+        enqueueHitSync(objId[i], hitPoint, hitNormal, destroyed, newVel, hitBlockPos);
     }
 
     /**
@@ -2080,7 +2087,7 @@ public class ProjectileManager {
      * @param hitBlockPos 被命中的方块位置，客户端据此查方块播特效；null 用于无方块信息场景（如 null owner）
      */
     private void broadcastTerrainHit(int i, Vec3 hitPoint, @Nullable BlockPos hitBlockPos) {
-        pendingHitSyncs.add(new PendingHitSync(objId[i], hitPoint, new Vec3(0, 1, 0), true, null, hitBlockPos));
+        enqueueHitSync(objId[i], hitPoint, new Vec3(0, 1, 0), true, null, hitBlockPos);
     }
 
     /**
@@ -2090,8 +2097,10 @@ public class ProjectileManager {
      * @param pos         位置
      * @param vel         速度
      * @param life        剩余寿命
+     * @param stability   有符号稳定距离，mm
+     * @param covered     已结算的前方装甲路程，mm
      */
-    public void syncProjectileState(int targetObjId, Vector3f pos, Vector3f vel, int life) {
+    public void syncProjectileState(int targetObjId, Vector3f pos, Vector3f vel, int life, float stability, float covered) {
         for (int i = 0; i < count; i++) {
             if (targetObjId == objId[i]) {
                 posX[i] = pos.x;
@@ -2101,6 +2110,10 @@ public class ProjectileManager {
                 velY[i] = vel.y;
                 velZ[i] = vel.z;
                 lifetime[i] = life;
+                if (getProjectile(targetObjId) instanceof BallisticProjectile projectile) {
+                    projectile.setRemainingStableDistance(stability);
+                    projectile.setCoveredDistance(covered);
+                }
                 return;
             }
         }
@@ -2160,7 +2173,8 @@ public class ProjectileManager {
                     objId[i],
                     posX[i], posY[i], posZ[i],
                     velX[i], velY[i], velZ[i],
-                    lifetime[i]));
+                    lifetime[i], remainingStableDistance[i],
+                    getProjectile(objId[i]) instanceof BallisticProjectile p ? p.getCoveredDistance() : 0));
         }
         if (entries.isEmpty()) return;
 
@@ -2262,7 +2276,10 @@ public class ProjectileManager {
      * @param hitNormal   命中面法线（MC Vec3，不可变值类型）
      * @param destroyed   投射物是否已销毁
      * @param newVelocity 穿透后剩余速度（destroyed=true 时为 null）
-     * @param hitBlockPos 地形命中时为对应方块位置（客户端据此查方块播特效），非地形命中为 null
+     * @param hitBlockPos 地形命中时为对应方块位置，非地形命中为 null
+     * @param stability   有符号稳定距离，mm
+     * @param covered     已结算的前方装甲路程，mm
+     * @param travel      地形入口至本段终点的射线路程，m
      */
     private record PendingHitSync(
             int objId,
@@ -2270,7 +2287,7 @@ public class ProjectileManager {
             Vec3 hitNormal,
             boolean destroyed,
             @Nullable Vector3f newVelocity,
-            @Nullable BlockPos hitBlockPos
+            @Nullable BlockPos hitBlockPos, float stability, float covered, float travel
     ) {}
 
     /**
@@ -2323,12 +2340,13 @@ public class ProjectileManager {
      * @param typeKey  投射物类型注册键
      * @param position 炮口世界坐标（JME Vector3f，已 clone 独立副本）
      * @param velocity 初速矢量（JME Vector3f，已 clone 独立副本）
+     * @param stability 出膛时的有符号稳定距离，mm
      */
     private record PendingSpawn(
             int objId,
             ResourceLocation typeKey,
             Vector3f position,
-            Vector3f velocity
+            Vector3f velocity, float stability
     ) {}
 
     /**

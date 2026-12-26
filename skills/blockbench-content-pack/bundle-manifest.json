@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-26",
+  "bundled_on": "2026-12-27",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
     "revision": "6482824b6cf2c133bc57b8a2f90cc00a34373d5c",
@@ -151,8 +151,8 @@
       },
       {
         "path": "references/schemas/projectile/projectile.schema.json",
-        "bytes": 20038,
-        "sha256": "364f2f1b99e67468a6bd1a6f9223826cde9898f456159e35d1f7fb95c7e17b81"
+        "bytes": 20444,
+        "sha256": "2d18d4471cee521cb7eb629433541f778010ea018fe604feb1c50809fb7e0fa9"
       },
       {
         "path": "references/schemas/recipe/blueprint_research_recipe.schema.json",

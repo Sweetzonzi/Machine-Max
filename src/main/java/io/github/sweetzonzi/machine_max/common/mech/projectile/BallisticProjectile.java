@@ -29,11 +29,13 @@ import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.entity.MMProjectileEntity;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.ExplosionWorldEffect;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.WorldEffect;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType.VulnerabilityProperties;
+import io.github.sweetzonzi.machine_max.common.mech.trajectory.TrajectoryStep;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.voxel_carve.api.VoxelCarveProfile;
@@ -194,6 +196,13 @@ public class BallisticProjectile extends DestroyableObject
     @Nullable private ProjectileSurfaceTrace surfaceTrace;
     // 常穿深弹的剩余额度独立于速度。物理线程和异步伤害回调在暂停边界交接。
     private volatile float staticPenetration;
+    /** 未登记的单发计算使用本地值。登记后按对象 ID 验证槽位，交换压缩时重新定位。 */
+    private float detachedStability;
+    private int stabilitySlot = -1;
+    /** 伤害回调随命中结果交给物理线程的视厚度，mm。 */
+    private float pendingThickness;
+    /** 离散装甲已结算、射线尚未走完的距离，mm。 */
+    private float coveredDistance;
 
     // ========== IAnimatable 实现 ==========
     // 模型/动画控制器使用懒加载，确保构造完成后再初始化
@@ -249,6 +258,7 @@ public class BallisticProjectile extends DestroyableObject
         super(level);
         this.projectileType = type;
         this.staticPenetration = type.getBasePenetration();
+        this.detachedStability = type.getStableDistance();
         this.owner = owner;
         setPosition(position);
         setLinearVelocity(velocity);
@@ -725,27 +735,88 @@ public class BallisticProjectile extends DestroyableObject
 
     // ========== 稳定性状态（SoA 数组支持） ==========
 
-    public float getRemainingStableDistance() {
-        ProjectileManager pm = ObjectManager.levelProjectileManagers.get(level);
-        if (pm == null) return 0;
-        int idx = pm.findIndexByObjId(getId());
-        return (idx >= 0) ? pm.remainingStableDistance[idx] : 0;
+    /**
+     * 物理线程或客户端主线程检查槽位归属。未加入世界的独立投射物直接使用构造时的稳定距离。
+     *
+     * @param pm 当前世界管理器
+     * @return 有效下标，未登记时为 -1
+     */
+    private int stabilityIndex(@Nullable ProjectileManager pm) {
+        if (pm == null) return -1;
+        int slot = stabilitySlot;
+        if (slot >= 0 && slot < pm.count && pm.objId[slot] == getId()) return slot;
+        return stabilitySlot = pm.findIndexByObjId(getId());
     }
 
-    public void setRemainingStableDistance(float v) {
+    /**
+     * 物理线程、命中回调或客户端读取有符号稳定距离。
+     *
+     * @return 剩余稳定距离，mm，负值的绝对值为失稳发展路程
+     */
+    public float getRemainingStableDistance() {
         ProjectileManager pm = ObjectManager.levelProjectileManagers.get(level);
-        if (pm == null) return;
-        int idx = pm.findIndexByObjId(getId());
-        if (idx >= 0) pm.remainingStableDistance[idx] = v;
+        int idx = stabilityIndex(pm);
+        return idx >= 0 ? pm.remainingStableDistance[idx] : detachedStability;
+    }
+
+    /**
+     * 物理线程或客户端主线程写入本弹的几何状态。
+     *
+     * @param v 有符号稳定距离，mm
+     */
+    public void setRemainingStableDistance(float v) {
+        float d = getStableDistance();
+        float value = Float.isFinite(v) ? Math.clamp(v, -d, d) : d;
+        ProjectileManager pm = ObjectManager.levelProjectileManagers.get(level);
+        int idx = stabilityIndex(pm);
+        if (idx >= 0) pm.remainingStableDistance[idx] = value;
+        else detachedStability = value;
+    }
+
+    /**
+     * 客户端渲染与命中线程读取失稳程度。
+     *
+     * @return 0 到 1 的进度
+     */
+    public float instabilityProgress() {
+        return (float) ProjectileStability.progress(getStableDistance(), getRemainingStableDistance());
+    }
+
+    /**
+     * 物理线程在命中快照中记录离散装甲和后续射线的重合长度。
+     *
+     * @return 尚待抵消的实距，mm
+     */
+    public float getCoveredDistance() {
+        return coveredDistance;
+    }
+
+    /**
+     * 客户端主线程恢复校正点对应的重合长度。
+     *
+     * @param mm 已结算的前方路程，mm
+     */
+    public void setCoveredDistance(float mm) {
+        coveredDistance = Float.isFinite(mm) ? Math.max(0, mm) : 0;
     }
 
     // ==================== 命中结果桥接（回调 ↔ Manager） ====================
 
-    /** 消费命中结果（物理线程调用，消费后清空） */
+    /**
+     * 物理线程在异步回调发布结果后统一提交穿过的实体厚度。
+     *
+     * @return 本次命中结果，尚未完成时为 null
+     */
     public @Nullable AfterHitResult consumePendingHitResult() {
         if (isHitPending() && !asyncHitComplete) return null;
         AfterHitResult r = getPendingHitResult();
         setPendingHitResult(null);
+        if (r != null && !r.destroyed() && pendingThickness > 0) {
+            setRemainingStableDistance((float) ProjectileStability.advance(getStableDistance(),
+                    getRemainingStableDistance(), pendingThickness, 1));
+            if (getRemainingStableDistance() <= 0) coveredDistance += pendingThickness;
+        }
+        pendingThickness = 0;
         return r;
     }
 
@@ -753,10 +824,25 @@ public class BallisticProjectile extends DestroyableObject
 
     private static final float RICOCHET_SPEED_RETENTION = 0.8f;
 
-    /** 在命中线程提交穿透后的速度与余额。 */
+    /**
+     * 同步或异步伤害回调记录本层穿透。扩展提供物理厚度时按入射角折算视厚度。
+     *
+     * @param target 命中目标
+     * @param ctx 本层命中上下文
+     */
     @Override
     public void onPenetrated(BFHurtTarget target, BFDamageContext ctx) {
-        decrementStableDistance(target, ctx);   // 穿透成功则递减稳定距离
+        if (getStableDistance() > 0) {
+            float thickness = ctx.extensions().get(MMDamageExtensions.HIT_PHYSICAL_THICKNESS);
+            double speed = ctx.hitVelocity().length();
+            if (isHitPending()) {
+                // 实体护甲和本体共享同一条包围盒弦，两个回调只登记一次几何厚度。
+                pendingThickness = thickness;
+            } else if (thickness > 0 && speed > 1e-6) {
+                double cosine = Math.abs(ctx.hitVelocity().dot(ctx.hitNormal())) / speed;
+                pendingThickness += (float) (thickness / Math.max(cosine, 0.01));
+            }
+        }
         finishPenetration(ctx);
     }
 
@@ -814,6 +900,7 @@ public class BallisticProjectile extends DestroyableObject
     @Override
     public void onNormalEntityHit(Entity entity, BFDamageContext ctx,
                              float baseDamage, boolean success) {
+        if (getStableDistance() > 0) pendingThickness = ctx.extensions().get(MMDamageExtensions.HIT_PHYSICAL_THICKNESS);
         finishPenetration(ctx);
     }
 
@@ -958,7 +1045,8 @@ public class BallisticProjectile extends DestroyableObject
             Vector3f incomingVelocity,
             int carveSeed
     ) {
-        return traverseTerrainSegment(level, terrainVoxels, segStart, segEnd, incomingVelocity, carveSeed, null);
+        var result = traverseTerrainSegment(level, terrainVoxels, segStart, segEnd, incomingVelocity, carveSeed, null, getMass());
+        return result.hitTerrain() ? result : freeFlight(segStart, segEnd, incomingVelocity, getMass());
     }
 
     /**
@@ -980,16 +1068,56 @@ public class BallisticProjectile extends DestroyableObject
         float speed = velocity.length();
         surfaceTrace.begin(physics, start, end, mass, speed, sink);
         var result = terrain ? traverseTerrainSegment(getLevel(), physics.getTerrainVoxels(), start, end,
-                velocity, seed, surfaceTrace) : TerrainTraversalResult.NO_HIT;
-        surfaceTrace.finish(end, result.stopped(), result.hitTerrain() && !result.stopped()
+                velocity, seed, surfaceTrace, mass) : TerrainTraversalResult.NO_HIT;
+        if (!result.hitTerrain()) result = freeFlight(start, end, velocity, mass);
+        surfaceTrace.finish(end, result.stopped(), result != TerrainTraversalResult.NO_HIT && !result.stopped()
                 ? result.newVelocity().length() : speed);
         return result;
+    }
+
+    /**
+     * 物理线程推进未接触实心体素的射线。
+     *
+     * @param start 段首世界坐标，m
+     * @param end 段末世界坐标，m
+     * @param velocity 基础积分后的速度，m/s
+     * @param mass 本步质量，kg
+     * @return 有额外减速时携带新速度的无碰撞结果
+     */
+    private TerrainTraversalResult freeFlight(Vec3 start, Vec3 end, Vector3f velocity, float mass) {
+        if (getStableDistance() <= 0 || getRemainingStableDistance() > 0) return TerrainTraversalResult.NO_HIT;
+        float ratio = advanceAir((float) start.x, (float) start.y, (float) start.z, start.distanceTo(end), mass);
+        if (ratio == 1) return TerrainTraversalResult.NO_HIT;
+        return new TerrainTraversalResult(false, false, velocity.mult(ratio), null, null, null, null, null);
+    }
+
+    /**
+     * 物理线程与客户端外推按实际位移更新失稳程度，基础空气阻力由飞行积分处理。
+     *
+     * @param x 段首 X，m
+     * @param y 段首 Y，m
+     * @param z 段首 Z，m
+     * @param distance 本段实际路程，m
+     * @param mass 本步质量，kg
+     * @return 本段附加空气阻力的速度保留比例
+     */
+    float advanceAir(float x, float y, float z, double distance, float mass) {
+        double mm = distance * 1000;
+        double overlap = Math.min(coveredDistance, mm);
+        coveredDistance -= (float) overlap;
+        mm -= overlap;
+        float d = getStableDistance(), state = getRemainingStableDistance();
+        if (!(d > 0 && state <= 0 && mm > 0)) return 1;
+        setRemainingStableDistance((float) ProjectileStability.advance(d, state, mm, 0));
+        return (float) TrajectoryStep.extraDragRetention(getProjectileType().getBallisticConfig(), mass,
+                TrajectoryStep.NORMALIZED_DENSITY.getDensity(x, y, z), getProjectileType().getUnstableDragMultiplier(),
+                ProjectileStability.airExposure(d, state, mm));
     }
 
     /** 物理线程单次遍历，同时结算穿深、累积雕刻跨度和可选的表面接触。 */
     private TerrainTraversalResult traverseTerrainSegment(Level level, PhysicsTerrainVoxels terrainVoxels,
             Vec3 segStart, Vec3 segEnd, Vector3f incomingVelocity, int carveSeed,
-            @Nullable ProjectileSurfaceTrace surfaces) {
+            @Nullable ProjectileSurfaceTrace surfaces, float mass) {
         float initialSpeed = incomingVelocity.length();
         if (!Float.isFinite(initialSpeed) || initialSpeed <= 1e-4f) {
             return TerrainTraversalResult.NO_HIT;
@@ -1009,8 +1137,9 @@ public class BallisticProjectile extends DestroyableObject
                 && MMServerConfig.projectileDestroyBlocks()
                 && getProjectileType().getBlockDamageFactor() > 0f;
 
-        double[] remaining = {incomingPen};
-        double[] spent = {0};
+        float density = TrajectoryStep.NORMALIZED_DENSITY.getDensity((float) segStart.x, (float) segStart.y, (float) segStart.z);
+        ProjectilePath path = new ProjectilePath(getProjectileType(), mass, density, initialSpeed, incomingPen,
+                getRemainingStableDistance(), coveredDistance);
         boolean[] hitAny = {false};
         boolean[] stopped = {false};
         double[] stopDist = {Double.NaN};
@@ -1022,6 +1151,7 @@ public class BallisticProjectile extends DestroyableObject
         List<TraversedBlockSpan> blockSpans = canCarve && !warheadBearing ? new ArrayList<>(4) : null;
 
         terrainVoxels.walkSolidSlices(segStart, segEnd, probeRadius, slice -> {
+            path.airTo(slice.startDistance());
             if (!hitAny[0]) {
                 hitAny[0] = true;
                 firstEntryPoint[0] = slice.entryPoint();
@@ -1040,36 +1170,37 @@ public class BallisticProjectile extends DestroyableObject
                 return false;
             }
 
-            float sliceEntrySpeed = Penetration.exitSpeed(initialSpeed, incomingPen, remaining[0], penCoeff);
-            double cost = 0;
+            float sliceEntrySpeed = path.speed();
+            double cost = 0, weight = 0;
             for (int idx = 0; idx < slice.entryCount(); idx++) {
                 BlockPos bp = slice.blockPos(idx);
                 float armor = ArmorUtil.getProjectileBlockArmor(level, slice.blockState(idx), bp);
-                if (!Float.isFinite(armor) || armor == Float.MAX_VALUE || incomingPen <= 0) {
+                if (!Float.isFinite(armor) || armor == Float.MAX_VALUE || path.remaining <= 0) {
                     if (surfaces != null) surfaces.solid(slice, incomingPen > 0 ? sliceEntrySpeed : initialSpeed,
-                            remaining[0], Double.POSITIVE_INFINITY);
+                            path.remaining, Double.POSITIVE_INFINITY);
                     stopped[0] = true;
                     stopDist[0] = slice.startDistance();
                     stopBlockPos[0] = bp.immutable();
                     return false;
                 }
-                cost += (double) armor * slice.solidVoxelCount(idx);
+                int count = slice.solidVoxelCount(idx);
+                cost += (double) armor * count;
+                if (path.state > 0) weight += ArmorUtil.projectileStabilityWeight(armor) * count;
             }
             cost /= slice.footprintVoxelCount();
-            if (surfaces != null) surfaces.solid(slice, sliceEntrySpeed, remaining[0], cost);
-            cost *= slice.thickness();
-            // 整段共用入射穿深的舍入容差，实心快进与逐片累计在等值边界一致。
-            spent[0] += cost;
-            double left = Penetration.remaining(incomingPen, spent[0]);
-            if (left > 0) {
-                remaining[0] = left;
+            weight /= slice.footprintVoxelCount();
+            double before = path.remaining;
+            double stopAt = path.solidTo(slice.endDistance(), cost, weight);
+            if (surfaces != null) {
+                double length = stopAt - slice.startDistance();
+                double rate = length > 0 ? (before - path.remaining) / length : Double.POSITIVE_INFINITY;
+                surfaces.solid(slice, sliceEntrySpeed, before, rate);
+            }
+            if (path.remaining > 0) {
                 recordBlockSpans(blockSpans, slice, slice.startDistance(), slice.endDistance(), sliceEntrySpeed, false);
                 return true;
             }
-            double fraction = cost > 0 ? Math.clamp(remaining[0] / cost, 0.0, 1.0) : 0;
-            double stopAt = slice.startDistance() + slice.thickness() * fraction;
             recordBlockSpans(blockSpans, slice, slice.startDistance(), stopAt, sliceEntrySpeed, true);
-            remaining[0] = 0;
             stopped[0] = true;
             stopDist[0] = stopAt;
             stopBlockPos[0] = slice.blockPos(0).immutable();
@@ -1080,7 +1211,10 @@ public class BallisticProjectile extends DestroyableObject
             return TerrainTraversalResult.NO_HIT;
         }
 
-        if (penCoeff == 0) staticPenetration = stopped[0] ? 0 : (float) remaining[0];
+        if (!stopped[0]) path.airTo(segLength);
+        setRemainingStableDistance((float) path.state);
+        coveredDistance = (float) path.covered;
+        if (penCoeff == 0) staticPenetration = stopped[0] ? 0 : (float) path.remaining;
         Vec3 stopPoint = stopped[0] ? segStart.add(dir.scale(stopDist[0])) : null;
 
         // 服务端按每个命中的方块材质耐久与有效破坏力分别雕刻（双轴解耦：穿深定深度、伤害×破坏倍率定孔径）
@@ -1131,7 +1265,7 @@ public class BallisticProjectile extends DestroyableObject
                     stopPoint, stopBlockPos[0]);
         }
 
-        float newSpeed = Penetration.exitSpeed(initialSpeed, incomingPen, remaining[0], penCoeff);
+        float newSpeed = path.speed();
         if (!Float.isFinite(newSpeed) || newSpeed <= 1e-3f) {
             return new TerrainTraversalResult(
                     true, true, Vector3f.ZERO,
@@ -1322,10 +1456,19 @@ public class BallisticProjectile extends DestroyableObject
     ) {
         // 获取方块等效护甲（mm RHA）
         float blockArmor = ArmorUtil.getProjectileBlockArmor(level, blockState, blockPos);
+        if (!Float.isFinite(blockArmor) || blockArmor == Float.MAX_VALUE) {
+            if (getPenetrationVelocityCoefficient() == 0) staticPenetration = 0;
+            return AfterHitResult.DESTROYED;
+        }
         float currentSpeed = hitVelocity.length();
         float currentPenetration = penetrationAtSpeed(currentSpeed);
 
-        double left = Penetration.remaining(currentPenetration, blockArmor);
+        ProjectilePath path = new ProjectilePath(getProjectileType(), getMass(), 0, currentSpeed,
+                currentPenetration, getRemainingStableDistance(), coveredDistance);
+        path.solidTo(1, blockArmor, path.state > 0 ? ArmorUtil.projectileStabilityWeight(blockArmor) : 0);
+        setRemainingStableDistance((float) path.state);
+        coveredDistance = (float) path.covered;
+        double left = path.remaining;
         float penCoeff = getPenetrationVelocityCoefficient();
         if (penCoeff == 0) staticPenetration = (float) left;
         if (left > 0) {
@@ -1373,8 +1516,10 @@ public class BallisticProjectile extends DestroyableObject
     ) {
         BFDamageExtensions exts = getProjectileType().getBaseExtensions();
 
-        if (hitBox != null) {
-            exts.set(MMDamageExtensions.HIT_BOX, hitBox);
+        if (hitBox != null) exts.set(MMDamageExtensions.HIT_BOX, hitBox);
+        if (target instanceof SubPart part) {
+            exts.set(MMDamageExtensions.HIT_PHYSICAL_THICKNESS, part.armorThicknessMm(hitBox));
+        } else if (hitBox != null) {
             exts.set(MMDamageExtensions.HIT_PHYSICAL_THICKNESS, hitBox.getAttr().getThickness());
         }
 
@@ -1432,6 +1577,7 @@ public class BallisticProjectile extends DestroyableObject
         }
 
         // 异步管线：捕获当前弹道参数，提交主线程构造上下文并执行伤害
+        float entityLos = getStableDistance() > 0 ? entityPathMm(entity, hitPoint, hitVel) : 0;
         asyncHitComplete = false;
         setHitPending(true);
         SparkLevel.submitImmediateTask(level, PPhase.POST,
@@ -1440,7 +1586,7 @@ public class BallisticProjectile extends DestroyableObject
                         livingEntity.invulnerableTime = 0;
 
                     BFDamageExtensions exts = getProjectileType().getBaseExtensions();
-                    exts.set(MMDamageExtensions.HIT_PHYSICAL_THICKNESS, entity.getBbWidth() * 1000f);
+                    exts.set(MMDamageExtensions.HIT_PHYSICAL_THICKNESS, entityLos);
                     BFDamageContext ctx = buildHurtContext(level, currentDamage,
                             hitVel, hitPoint, hitNormal, exts);
                     dealDamage(entity, ctx);
@@ -1531,14 +1677,14 @@ public class BallisticProjectile extends DestroyableObject
     /**
      * 计算当前速度下的有效穿深（mm RHA）。
      * <p>
-     * 公式：{@code effective = basePenetration × (speed / baseVelocity)^coefficient}
+     * 物理线程与主线程按当前速度求基础穿深，乘以路径对应的失稳效率。
      * <p>
      * 当 {@code penetrationVelocityCoefficient} 为 0 时读取弹体的独立余额。
      *
      * @return 有效穿深（mm RHA）
      */
     public float calculateCurrentPenetration() {
-        return penetrationAtSpeed(getSpeed());
+        return penetrationAtSpeed(getSpeed()) * penetrationEfficiency();
     }
 
     /**
@@ -1608,8 +1754,7 @@ public class BallisticProjectile extends DestroyableObject
     /**
      * 构造带 handler 的 {@link BFDamageContext}，内含稳定性判定与原始穿深保留。
      * <p>
-     * 穿深按本次命中的速度快照计算，
-     * 失稳时 ×unstablePenFactor 写入上下文，原始值存入扩展供残量换算使用。
+     * 命中线程按接触速度冻结基础余额，穿深判定采用本层入口的效率。
      * <p>
      * 伤害源按原版箭矢的两层口径构造：{@code directEntity} 是本弹的实体投影（可能尚未创建），
      * {@code causingEntity} 是 {@link #owner}。归属在这里落地——实体受伤的记功与仇恨、
@@ -1627,11 +1772,8 @@ public class BallisticProjectile extends DestroyableObject
     public BFDamageContext buildHurtContext(Level level, float damage,
                                              Vec3 hitVel, Vec3 hitPoint, Vec3 hitNormal,
                                              BFDamageExtensions exts) {
-        // 稳定性判定：失稳时上下文穿深打折，并保存原始穿深供残量换算
         float originalPen = penetrationAtSpeed((float) hitVel.length());
-        float effectivePen = isCurrentlyUnstable()
-                ? originalPen * getUnstablePenFactor()
-                : originalPen;
+        float effectivePen = originalPen * penetrationEfficiency();
         exts.set(MMDamageExtensions.ORIGINAL_PENETRATION, originalPen);
         exts.set(MMDamageExtensions.RESIDUAL_PENETRATION, originalPen);
 
@@ -1649,7 +1791,7 @@ public class BallisticProjectile extends DestroyableObject
 
     /**
      * 物理线程或主线程在承伤前冻结本层余额，避免承伤改变目标装甲和修正项。
-     * 稳定性折减只参与当前穿透判定，保留目标对穿深的修正比例。
+     * 目标修正作用于本层，按命中效率将防护换算为基础余额消耗。
      *
      * @param ctx 当前接触上下文
      * @param modified 目标修正后的穿深，mm RHA
@@ -1659,8 +1801,7 @@ public class BallisticProjectile extends DestroyableObject
         float incoming = ctx.extensions().get(MMDamageExtensions.ORIGINAL_PENETRATION);
         // BF 的穿戴护甲与本体可共享扩展表。每层从上层余额支出，整次冲量按首次入射速度计算。
         float available = ctx.extensions().get(MMDamageExtensions.RESIDUAL_PENETRATION);
-        float budget = ctx.penetration() > 0 ? available * (modified / ctx.penetration()) : 0;
-        float left = (float) Math.min(available, Penetration.remaining(budget, armor));
+        float left = Penetration.afterContact(available, incoming, ctx.penetration(), modified, armor);
         ctx.extensions().set(MMDamageExtensions.RESIDUAL_PENETRATION, left);
         float speed = (float) ctx.hitVelocity().length();
         float exit = Penetration.exitSpeed(speed, incoming, left, getPenetrationVelocityCoefficient());
@@ -1685,39 +1826,30 @@ public class BallisticProjectile extends DestroyableObject
     }
 
     /**
-     * 根据命中上下文递减弹头的剩余稳定距离。
-     * <p>
-     * 从上下文中读取物理厚度（{@link MMDamageExtensions#HIT_PHYSICAL_THICKNESS}），
-     * 若不可用则回退到 {@link BFHurtTarget#getRHA} 估算。
-     * 结合命中方向与法线计算视厚度（LOS = 物理厚度 / cosθ），
-     * 从剩余稳定距离中扣除。若稳定距离耗尽则弹头将在下一命中时以打折穿深判定。
-     * <p>
-     * 仅主穿透回调递减一次。
+     * 命中线程读取本次接触的效率。
      *
-     * @param target 命中目标（用于 RHA 回退）
-     * @param ctx    命中上下文（含命中方向与法线）
+     * @return 充分失稳保留比例到 1 之间的效率
      */
-    private void decrementStableDistance(BFHurtTarget target, BFDamageContext ctx) {
-        float remaining = getRemainingStableDistance();
-        if (remaining <= 0) return; // 已失稳，无需递减
+    private float penetrationEfficiency() {
+        return (float) ProjectileStability.efficiency(getStableDistance(), getRemainingStableDistance(), getUnstablePenFactor());
+    }
 
-        float physicalThickness = ctx.extensions().get(MMDamageExtensions.HIT_PHYSICAL_THICKNESS);
-        if (physicalThickness <= 0) {
-            // 回退：非 SubPart/Entity 的 BFHurtTarget 用 RHA 估算物理厚度
-            physicalThickness = target.getRHA(ctx);
-        }
-        if (physicalThickness <= 0) return;
-
-        // 计算视厚度（LOS）：物理厚度 / cos(入射角)
-        Vec3 hitVel = ctx.hitVelocity();
-        Vec3 hitNormal = ctx.hitNormal();
-        double speed = hitVel.length();
-        if (speed < 1e-6) return;
-        double cosTheta = Math.abs(hitVel.dot(hitNormal)) / speed;
-        float losThickness = (float)(physicalThickness / Math.max(cosTheta, 0.01));
-
-        remaining = Math.max(0, remaining - losThickness);
-        setRemainingStableDistance(remaining);
+    /**
+     * 物理线程在异步结算前冻结射线穿过实体包围盒的实际弦长。扫掠仅擦过边缘时取零。
+     *
+     * @param entity 受击实体
+     * @param point 弹道上的命中点，m
+     * @param velocity 入射速度，m/s
+     * @return 沿速度方向的厚度，mm
+     */
+    private static float entityPathMm(Entity entity, Vec3 point, Vec3 velocity) {
+        var box = entity.getBoundingBox();
+        double reach = box.getCenter().distanceTo(point) + box.getXsize() + box.getYsize() + box.getZsize();
+        Vec3 offset = velocity.normalize().scale(reach);
+        Vec3 a = point.subtract(offset), b = point.add(offset);
+        Vec3 entry = box.clip(a, b).orElse(null);
+        Vec3 exit = box.clip(b, a).orElse(null);
+        return entry == null || exit == null ? 0 : (float) (entry.distanceTo(exit) * 1000);
     }
 
     /**
