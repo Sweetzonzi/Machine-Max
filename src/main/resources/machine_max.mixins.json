@@ -12,7 +12,8 @@
     "ProjectileMixin",
     "ProjectileUtilMixin",
     "RepairItemRecipeMixin",
-    "ServerEntityMixin"
+    "ServerEntityMixin",
+    "ServerLevelRutMixin"
   ],
   "injectors": {
     "defaultRequire": 1

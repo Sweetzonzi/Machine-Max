@@ -16,7 +16,10 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehiclePlacementServ
 import io.github.sweetzonzi.machine_max.common.registry.MMTags;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.voxel_carve.api.TerrainVoxelDamage;
+import io.github.sweetzonzi.voxel_carve.api.VoxelMath;
+import io.github.sweetzonzi.voxel_carve.api.async.VoxelCarveCollector;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -25,10 +28,198 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class TerrainRutsGameTest {
     private static final int TIMEOUT = 400;
+
+    /**
+     * 服务端主线程布置横穿石砖带的 MT-LB 试车台。轮缘初速抵消整车平动，两侧必须各自压出周期横纹。
+     *
+     * @param helper 当前试车台的游戏测试上下文
+     */
+    @GameTest(template = "vehicle_platform", batch = "mmTerrainRuts", timeoutTicks = TIMEOUT, skyAccess = true)
+    public static void rollingTracksStampBothSidesAcrossStone(GameTestHelper helper) {
+        driveTracks(helper, false, false);
+    }
+
+    /**
+     * 服务端主线程把已承载整车的石面铺成沙地。区段保持加载，倒行时两侧应在砖带另一端压印。
+     *
+     * @param helper 当前试车台的游戏测试上下文
+     */
+    @GameTest(template = "vehicle_platform", batch = "mmTerrainRuts", timeoutTicks = TIMEOUT, skyAccess = true)
+    public static void reversingTracksStampReplacedGround(GameTestHelper helper) {
+        driveTracks(helper, false, true);
+    }
+
+    /**
+     * 服务端主线程验证两侧履带抱死时，承载区间都能在沙地上搓出连续的两层深沟。
+     *
+     * @param helper 当前试车台的游戏测试上下文
+     */
+    @GameTest(template = "vehicle_platform", batch = "mmTerrainRuts", timeoutTicks = TIMEOUT, skyAccess = true)
+    public static void lockedTracksSmearSoftGround(GameTestHelper helper) {
+        driveTracks(helper, true, false);
+    }
+
+    /**
+     * 服务端主线程布置试车台。物理线程按给定行程与轮速驱动台架，避免空座驻车制动和端墙碰撞。
+     * 两种工况的支撑冲量、滑速和地表痕迹都来自真实接触求解。
+     *
+     * @param helper 当前试车台的游戏测试上下文
+     * @param locked 两侧履带是否抱死
+     * @param reverse 是否在铺沙后倒行
+     */
+    private static void driveTracks(GameTestHelper helper, boolean locked, boolean reverse) {
+        var level = helper.getLevel();
+        int road = reverse ? 8 : 6;
+        var ground = reverse ? Blocks.STONE : locked ? Blocks.SAND : Blocks.DIRT;
+        for (int x = 0; x < 15; x++) for (int z = 0; z < 15; z++) {
+            helper.setBlock(x, 0, z, Blocks.STONE);
+            helper.setBlock(x, 1, z, z == road ? Blocks.STONE_BRICKS : ground);
+        }
+        var data = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("mtlb:mtlb"));
+        Vec3 anchor = Vec3.atLowerCornerOf(helper.absolutePos(new BlockPos(8, 2, reverse ? 4 : 10)));
+        var placement = new VehiclePlacementService(level, data);
+        var vehicle = placement.instantiateAndAdd(PartRestoreMode.FULL_STATE, anchor.add(0, .5, 0), new Quaternion(), true);
+        if (vehicle == null) { helper.fail("MT-LB placement failed"); return; }
+        helper.runAtTickTime(TIMEOUT, () -> { if (!vehicle.isRemoved) ObjectManager.removeVehicle(vehicle); });
+        helper.assertTrue(vehicle.trackLinks.size() == 2, "Expected both tracks");
+        var parts = vehicle.partMap.values().stream().flatMap(p -> p.subParts.values().stream()).toList();
+        // GameTest 随机坐标可达千万米。用模板局部位姿和双精度平移保留实际轮距。
+        var poses = new HashMap<Integer, Transform>();
+        placement.forEachPlacedSubPart(Vec3.ZERO, new Quaternion(), (pose, id) -> poses.put(id, pose));
+        var members = data.parts.values().iterator().next().subParts;
+        var rig = new LinkedHashMap<SubPart, Transform>();
+        for (var part : parts) rig.put(part, poses.get(members.get(part.name).id));
+        double bottom = parts.stream().filter(p -> p.trackLink != null)
+                .mapToDouble(p -> rig.get(p).getTranslation().y - p.getMaxWheelRadius()).min().orElseThrow();
+        // 模板保存了悬架的瞬时挠度。让两侧六对负重轮共面，主动轮和诱导轮保持离地。
+        rig.forEach((part, pose) -> {
+            if (part.name.contains("_road_wheel_")) pose.getTranslation().y = (float) bottom + part.getMaxWheelRadius();
+        });
+        var bench = new TrackBench(rig, anchor.add(0, -bottom - .002, 0), locked, reverse ? 10 : -10);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle)
+                        && !vehicle.isWaitingForTerrain(), "Waiting for MT-LB and terrain"))
+                .thenExecute(() -> parts.getFirst().getPhysicsLevel().submitImmediateTask(PPhase.PRE, bench::step))
+                .thenWaitUntil(() -> helper.assertTrue(vehicle.trackLinks.stream().allMatch(link ->
+                        link.members().stream().anyMatch(SubPart::isWheelSupported)), "Waiting for loaded tracks"))
+                .thenExecute(() -> {
+                    if (!reverse) return;
+                    for (int x = 0; x < 15; x++) for (int z = 0; z < 15; z++) {
+                        if (z != road) helper.setBlock(x, 1, z, Blocks.SAND);
+                    }
+                })
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    helper.assertTrue(changed(helper, 0, 15) == 0, "Vertical landing stamped a track");
+                    bench.moving = true;
+                })
+                .thenWaitUntil(() -> {
+                    boolean left = hasTrack(helper, 4, 8, locked, reverse);
+                    boolean right = hasTrack(helper, 8, 12, locked, reverse);
+                    helper.assertTrue(left && right, "Missing " + (locked ? "smear" : "plate pattern")
+                            + " left=" + left + " right=" + right + " changed=" + changed(helper, 0, 15));
+                })
+                .thenExecute(() -> {
+                    for (int x = 0; x < 15; x++) {
+                        var stone = helper.absolutePos(new BlockPos(x, 1, road));
+                        helper.assertTrue(!TerrainVoxelDamage.hasDamage(level, stone), "Track carved paving");
+                    }
+                    ObjectManager.removeVehicle(vehicle);
+                })
+                .thenSucceed();
+    }
+
+    /** 固定整车姿态的直线试车台。主线程只发布起步信号，刚体和行程由物理线程独占。 */
+    private static final class TrackBench {
+        private final LinkedHashMap<SubPart, Transform> rig;
+        private final Vec3 anchor;
+        private final boolean locked;
+        private final float speed;
+        private volatile boolean moving;
+        private double travel;
+
+        /**
+         * 主线程从 MT-LB 模板构建台架。
+         *
+         * @param rig 各子零件在台架上的局部位姿
+         * @param anchor 轮面压入试验面 2 mm 时的台架原点
+         * @param locked 是否抱死轮轴
+         * @param speed 沿 Z 的试验速度，单位 m/s
+         */
+        TrackBench(LinkedHashMap<SubPart, Transform> rig, Vec3 anchor, boolean locked, float speed) {
+            this.rig = rig;
+            this.anchor = anchor;
+            this.locked = locked;
+            this.speed = speed;
+        }
+
+        /**
+         * 物理线程在求解前设定滚动或抱死工况，行驶 5.5 m 后停住。碰撞检测和地压解算由 Bullet 执行。
+         *
+         * @return Spark 任务的空结果
+         */
+        kotlin.Unit step() {
+            var first = rig.firstEntry().getKey();
+            if (first.isRemoved) return null;
+            var physics = first.getPhysicsLevel();
+            float vz = moving && Math.abs(travel) < 5.5 ? speed : 0;
+            for (var entry : rig.entrySet()) {
+                var part = entry.getKey();
+                if (part.isRemoved) return null;
+                var pose = entry.getValue();
+                var offset = pose.getTranslation();
+                part.body.activate();
+                part.body.setPhysicsLocationDp(new Vec3d(anchor.x + offset.x, anchor.y + offset.y, anchor.z + travel + offset.z));
+                part.body.setPhysicsRotation(pose.getRotation());
+                part.body.setLinearVelocity(new Vector3f(0, -.1f, vz));
+                float angular = locked || part.trackLink == null ? 0 : vz / part.getMaxWheelRadius();
+                part.body.setAngularVelocity(new Vector3f(angular, 0, 0));
+            }
+            travel += vz / physics.getTps();
+            physics.submitDelayedTask(PPhase.PRE, 1, this::step);
+            return null;
+        }
+    }
+
+    /**
+     * 主线程在越过石砖带后的软地逐列读回体素。每个连续一米的窗口可跨方块边界，
+     * 常速压纹须出现至少四道独立切口，抱死须在第二层出现至少半米连续切口。
+     *
+     * @param helper 当前试车台的游戏测试上下文
+     * @param start 检查区域的起始相对 X，含该列
+     * @param end 检查区域的终止相对 X，不含该列
+     * @param locked 是否检查抱死切口
+     * @param reverse 倒行时查石砖带的正 Z 侧
+     * @return 任一有效纵列达到要求时为 true
+     */
+    private static boolean hasTrack(GameTestHelper helper, int start, int end, boolean locked, boolean reverse) {
+        for (int bx = start; bx < end; bx++) {
+            int[] columns = new int[16];
+            for (int bz = reverse ? 9 : 1; bz <= (reverse ? 13 : 5); bz++) {
+                BlockPos pos = helper.absolutePos(new BlockPos(bx, 1, bz));
+                if (!TerrainVoxelDamage.hasDamage(helper.getLevel(), pos)) {
+                    java.util.Arrays.fill(columns, 0);
+                    continue;
+                }
+                var section = VoxelCarveCollector.copySectionHoleMasks(helper.getLevel(), SectionPos.of(pos));
+                long[] holes = section == null ? null : section.get(VoxelMath.sectionLocalIndex(
+                        pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15));
+                for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
+                    boolean cut = VoxelMath.isBitSet(holes, VoxelMath.voxelIndex(x, locked ? 14 : 15, z));
+                    int bits = columns[x] = ((columns[x] << 1) | (cut ? 1 : 0)) & 0xffff;
+                    if (locked ? (bits & 255) == 255 : Integer.bitCount(bits & ~(bits << 1)) >= 4) return true;
+                }
+            }
+        }
+        return false;
+    }
 
     /**
      * 服务端主线程启动测试。真实车轮在半泥土、半石砖试车台上抱死。只给初速度，接触、求解和切削走游戏链路。

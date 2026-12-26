@@ -45,6 +45,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -100,6 +101,8 @@ public class TrackLink {
     private static final Set<String> WARNED_ENVELOPE_DRIFT = ConcurrentHashMap.newKeySet();
 
     private final VehicleCore vehicle;
+    /** 本次装带的运行时身份。物理线程冻结接地样本时使用，换带、读档后独立，不写入存档。 */
+    public final UUID runtimeId = UUID.randomUUID();
     private final TrackType type;
     private final ResourceLocation typeId;
 

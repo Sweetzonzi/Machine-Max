@@ -2,14 +2,19 @@ package io.github.sweetzonzi.machine_max.common.mech.part.collision;
 
 import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkSection;
 import com.jme3.bullet.collision.ManifoldPoints;
+import com.jme3.math.Vector3f;
 import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.damage.SubPartArmor;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
 import io.github.sweetzonzi.machine_max.common.registry.MMTags;
+import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.voxel_carve.api.TerrainVoxelDamage;
 import io.github.sweetzonzi.voxel_carve.api.VoxelCarveProfile;
 import io.github.sweetzonzi.voxel_carve.api.VoxelMath;
+import io.github.sweetzonzi.voxel_carve.api.VoxelTread;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -21,6 +26,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,9 +51,12 @@ final class TerrainRuts {
     private static final VoxelCarveProfile RUT_PROFILE = VoxelCarveProfile.rough(.75f, 0)
             .withScorch(4f / 15).withImpactEffects(VoxelCarveProfile.ImpactEffects.NONE);
 
-    private record Source(UUID assembly, UUID part, int subPart, String hitBox) {}
+    private record Source(UUID assembly, UUID part, int subPart, String hitBox, UUID track) {}
+    // 冻结履带相位所需的几何信息。主线程不访问成员轮的刚体或本步承载点。
+    private record Belt(float pitch, boolean forward, boolean loose, boolean canStamp,
+                        double tx, double tz, double rearX, double rearZ) {}
     private record Sample(Source source, int top16, double x, double z, float width, float slip,
-                          boolean wheel, double work, double reach, Map<BlockPos, BlockState> expected) {}
+                          boolean wheel, double work, double reach, Map<BlockPos, BlockState> expected, Belt belt) {}
     private record Frame(int step, List<Sample> samples) {}
 
     private final ConcurrentLinkedQueue<Frame> frames = new ConcurrentLinkedQueue<>();
@@ -57,10 +66,12 @@ final class TerrainRuts {
 
     // 物理线程
     private record Contact(SubPart part, PhysicsChunkSection section, int child, String hitBox, BlockPos pos,
-                           BlockState state, double x, double z, int top16, float width, float slip, float friction) {}
+                           BlockState state, double x, double z, int top16, float width, float slip, float friction,
+                           TrackLink track) {}
 
     private final Long2ObjectOpenHashMap<Contact> points = new Long2ObjectOpenHashMap<>();
     private final List<Patch> patches = new ArrayList<>();
+    private final Map<TrackLink, List<Patch>> belts = new IdentityHashMap<>();
     private boolean hadSamples;
 
     /**
@@ -69,6 +80,7 @@ final class TerrainRuts {
     void beginStep() {
         points.clear();
         patches.clear();
+        belts.clear();
     }
 
     /**
@@ -88,8 +100,15 @@ final class TerrainRuts {
      */
     boolean register(SubPart part, PhysicsChunkSection section, int child, String hitBox, BlockPos pos,
                      BlockState state, Vec3d ground, float slip, float width, long pointId) {
-        if (points.size() >= MAX_CONTACTS || (!hadSamples && slip < RutTrail.ENTER_SPEED)
-                || !TerrainVoxelDamage.isEnabled()) return false;
+        if (points.size() >= MAX_CONTACTS || !TerrainVoxelDamage.isEnabled()) return false;
+        TrackLink track = part.isTrackContact(child) ? part.trackLink : null;
+        if (track == null) {
+            if (slip < (hadSamples ? RutTrail.EXIT_SPEED : RutTrail.ENTER_SPEED)) return false;
+        } else if (slip < RutTrail.EXIT_SPEED) {
+            // 静止怠速不启动求解后遍历。原地打滑即使轮心不动也要结算。
+            var v = part.body.getLinearVelocity(null);
+            if (Math.hypot(v.x, v.z) < RutTrail.TRACK_MIN_SPEED) return false;
+        }
         BlockPos actual = BlockPos.containing(ground.x, ground.y - .01, ground.z);
         if (!actual.equals(pos)) {
             if (SectionPos.asLong(actual) != section.getSectionPos().asLong()) return false;
@@ -106,7 +125,7 @@ final class TerrainRuts {
         float mu = ManifoldPoints.getCombinedFriction(pointId);
         if (!Float.isFinite(mu) || mu <= 0) return false;
         points.put(pointId, new Contact(part, section, child, hitBox, pos.immutable(), state,
-                ground.x, ground.z, top, width, slip, mu));
+                ground.x, ground.z, top, width, slip, mu, track));
         return true;
     }
 
@@ -117,15 +136,15 @@ final class TerrainRuts {
      * @param part 参与求解的子零件
      * @param section 承载的地形区段
      * @param side 零件在原生流形中的序号，A 为 0，B 为 1
-     * @param impulse 法向冲量，单位 N·s
+     * @param impulse 法向冲量，单位 N·s。零值只允许贴地履带定位前缘
      */
     void solve(long pointId, SubPart part, PhysicsChunkSection section, int side, float impulse) {
         if (points.isEmpty()) return;
         Contact c = points.remove(pointId);
-        if (c == null || c.part != part || c.section != section
+        if (c == null || c.part != part || c.section != section || (impulse == 0 && c.track == null)
                 || c.child != (side == 0 ? ManifoldPoints.getIndex0(pointId) : ManifoldPoints.getIndex1(pointId))) return;
         double work = RutTrail.work(c.friction, impulse, c.slip);
-        if (work <= 0) return;
+        if (work <= 0 && c.track == null) return;
         for (Patch patch : patches) {
             if (patch.near(c)) {
                 patch.add(c, impulse, work);
@@ -139,7 +158,7 @@ final class TerrainRuts {
 
     private static final class Patch {
         final Contact first;
-        double x, z, load, joules;
+        double x, z, load, joules, along;
         float slip;
 
         /**
@@ -147,7 +166,12 @@ final class TerrainRuts {
          *
          * @param first 接触斑的来源和顶高基准
          */
-        Patch(Contact first) { this.first = first; }
+        Patch(Contact first) {
+            this.first = first;
+            x = first.x;
+            z = first.z;
+            slip = first.slip;
+        }
 
         /**
          * 物理线程分离同一命中箱上相距较远的承载点。
@@ -171,44 +195,107 @@ final class TerrainRuts {
          * @param work 本点滑动耗功，单位 J
          */
         void add(Contact c, float impulse, double work) {
+            if (impulse == 0) return;
             load += impulse;
             x += (c.x - x) * impulse / load;
             z += (c.z - z) * impulse / load;
             joules += work;
-            slip = Math.max(slip, c.slip);
+            if (c.track == null) slip = Math.max(slip, c.slip);
+            else slip += (float) ((c.slip - slip) * impulse / load);
         }
 
         /**
          * 物理线程将落点邻域复制为不可变快照，不跨线程保留刚体或地形引用。
          *
          * @param dt 物理步长，单位 s
+         * @param belt 履带接地带的冻结信息，独立轮胎与托底为 null
          * @return 可供提交的样本。来源失效或预期地表不符时返回 null
          */
-        Sample freeze(float dt) {
+        Sample freeze(float dt, Belt belt) {
             SubPart part = first.part;
             var assembly = part.part.assembly;
             if (assembly == null || part.isRemoved || first.section.isRemoved(first.pos)) return null;
-            Source source = new Source(assembly.getAssemblyId(), part.part.uuid, part.getId(), first.hitBox);
+            SubPart owner = belt == null ? part : first.track.sprocket();
+            if (owner == null || owner.isRemoved || owner.part.assembly != assembly) return null;
+            Source source = new Source(assembly.getAssemblyId(), owner.part.uuid, owner.getId(),
+                    belt == null ? first.hitBox : null, belt == null ? null : first.track.runtimeId);
             double reach = Math.clamp(part.body.getLinearVelocity(null).length() * dt * 1.5 + .25, .35, 4);
             if (!Double.isFinite(reach)) return null;
             // 收集接触斑附近的只读状态。两端快照共同覆盖子步间的扫掠带。
             var terrain = part.getPhysicsLevel().terrainManager;
-            double radius = first.width * .5 + reach * .5;
+            float width = belt != null && !belt.loose ? first.width * .9f : first.width;
+            double radius = width * .5 + reach * .5;
+            double rearX = belt == null ? x : belt.rearX, rearZ = belt == null ? z : belt.rearZ;
             Map<BlockPos, BlockState> expected = new HashMap<>();
-            for (int bx = (int) Math.floor(x - radius); bx <= Math.floor(x + radius); bx++) {
-                for (int bz = (int) Math.floor(z - radius); bz <= Math.floor(z + radius); bz++) {
+            for (int bx = (int) Math.floor(Math.min(x, rearX) - radius); bx <= Math.floor(Math.max(x, rearX) + radius); bx++) {
+                for (int bz = (int) Math.floor(Math.min(z, rearZ) - radius); bz <= Math.floor(Math.max(z, rearZ) + radius); bz++) {
                     BlockPos pos = new BlockPos(bx, first.pos.getY(), bz);
                     var block = terrain.getBlockSnapshotAt(pos);
                     if (block == null) continue;
                     BlockState state = block.getState();
-                    if (state.is(MMTags.RUTTABLE) && pos.getY() * 16 + VoxelMath.flatTop16(state) == first.top16)
+                    if (state.is(MMTags.RUTTABLE) && pos.getY() * 16 + VoxelMath.flatTop16(state) == first.top16
+                            && (belt == null || belt.loose == state.is(MMTags.LOOSE_RUTTABLE)))
                         expected.put(pos, state);
                 }
             }
             if (expected.get(first.pos) != first.state || !expected.containsKey(BlockPos.containing(x, first.pos.getY(), z)))
                 return null;
-            return new Sample(source, first.top16, x, z, first.width, slip, part.isWheelSurface(first.child),
-                    joules, reach, Map.copyOf(expected));
+            return new Sample(source, first.top16, x, z, width, slip, part.isWheelSurface(first.child),
+                    joules, reach, Map.copyOf(expected), belt);
+        }
+    }
+
+    /**
+     * 物理线程按主动轮轴在地面上的垂线排列承载点。正常行驶只交付新覆盖地面的前缘，
+     * 滑动时按承载区间汇总耗功，避免多个负重轮各自画出互相错位的板纹。
+     *
+     * @param link 本步履带，仅在物理线程内读取
+     * @param contacts 通过地压筛选的接触斑，按前缘到后缘就地排序
+     * @param dt 物理步长，单位 s
+     * @param samples 接收本步不可变样本
+     */
+    private static void freezeBelt(TrackLink link, List<Patch> contacts, float dt, List<Sample> samples) {
+        SubPart drive = link.sprocket();
+        if (drive == null || drive.isRemoved || !SubPartArmor.hasLiveTrack(link) || !drive.body.isInWorld()) return;
+        var axis = MMMath.localVectorToWorldVector(Vector3f.UNIT_X, drive.body);
+        var velocity = drive.body.getLinearVelocity(null);
+        double norm = Math.hypot(axis.x, axis.z);
+        if (!(norm > .5)) return;
+        double speed = (velocity.x * axis.z - velocity.z * axis.x) / norm;
+        if (!Double.isFinite(speed)) return;
+        double sign = Math.copySign(1 / norm, speed);
+        for (var p : contacts) p.along = (p.x * axis.z - p.z * axis.x) * sign;
+        contacts.sort((a, b) -> Double.compare(b.along, a.along));
+        float pitch = Math.clamp(link.attr().lengthPerLink(), .125f, 1f);
+        if (!Float.isFinite(pitch)) return;
+        for (int i = 0; i < contacts.size();) {
+            Patch head = contacts.get(i++), rear = head;
+            boolean loose = head.first.state.is(MMTags.LOOSE_RUTTABLE);
+            double load = head.load, slipLoad = head.slip * load, peak = load;
+            while (i < contacts.size()) {
+                Patch next = contacts.get(i);
+                // 轮距过大、悬空或软硬变化处不把首尾连成整带。
+                if (next.first.top16 != head.first.top16 || next.first.state.is(MMTags.LOOSE_RUTTABLE) != loose
+                        || Math.hypot(next.x - rear.x, next.z - rear.z) > 1.25
+                        || Math.hypot(next.x - head.x, next.z - head.z) > 7.99) break;
+                rear = next;
+                load += rear.load;
+                peak = Math.max(peak, rear.load);
+                slipLoad += rear.slip * rear.load;
+                head.joules += rear.joules;
+                i++;
+            }
+            // 至少一个负重轮实测地压达标。同一连续带面内的零冲量触点不贡献承载和摩擦功。
+            if (!RutTrail.loadedTrack(peak, dt, head.first.width, loose)) continue;
+            head.slip = (float) (slipLoad / load);
+            boolean canStamp = head == contacts.getFirst() && Math.abs(speed) >= RutTrail.TRACK_MIN_SPEED;
+            if (head.slip < RutTrail.EXIT_SPEED) {
+                if (!canStamp) continue;
+                rear = head;
+            }
+            var sample = head.freeze(dt, new Belt(pitch, speed >= 0, loose, canStamp,
+                    axis.z * sign, -axis.x * sign, rear.x, rear.z));
+            if (sample != null) samples.add(sample);
         }
     }
 
@@ -222,9 +309,18 @@ final class TerrainRuts {
         if (patches.isEmpty() && !hadSamples) return;
         List<Sample> samples = new ArrayList<>(patches.size());
         for (Patch patch : patches) {
-            Sample sample = patch.freeze(dt);
+            Contact c = patch.first;
+            if (c.track != null) {
+                if (c.track == c.part.trackLink && !c.part.isRemoved && !c.section.isRemoved(c.pos)
+                        && (patch.load > 0 || patch.slip < RutTrail.EXIT_SPEED)) {
+                    belts.computeIfAbsent(c.track, ignored -> new ArrayList<>()).add(patch);
+                }
+                continue;
+            }
+            Sample sample = patch.freeze(dt, null);
             if (sample != null) samples.add(sample);
         }
+        for (var entry : belts.entrySet()) freezeBelt(entry.getKey(), entry.getValue(), dt, samples);
         if (samples.isEmpty() && !hadSamples) return;
         // 首个空帧标记触地结束。过载时丢弃整帧，步号断点阻止跨缺口连线。
         int cost = 1 + samples.size();
@@ -247,6 +343,8 @@ final class TerrainRuts {
         Sample last;
         final RutTrail trail;
         int layers;
+        VoxelTread phase;
+        Stroke smear;
         final List<Stroke> strokes = new ArrayList<>();
 
         /**
@@ -265,12 +363,57 @@ final class TerrainRuts {
          */
         void accept(Sample next) {
             double distance = last == null ? 0 : Math.hypot(next.x - last.x, next.z - last.z);
+            if (next.belt != null) {
+                acceptBelt(next, distance);
+                return;
+            }
             int depth = trail.advance(distance, next.work, next.slip);
             boolean moved = last != null && !samePoint(last, next);
             if (depth > 0 && (moved || depth > layers)) {
                 Sample from = layers == 0 ? next : last;
                 if (moved || depth <= 2) append(from, next, Math.min(2, depth));
                 if (depth > 2) append(next, next, depth);
+            }
+            layers = depth;
+            last = next;
+        }
+
+        /**
+         * 主线程在连续承载区间内压纹。合段后的实际弦长决定下一段起相位。
+         * 强滑移时按本次承载带搓平横纹，一个提交窗口只保留最新的重叠带面。
+         *
+         * @param next 本步履带前缘与承载范围
+         * @param distance 前缘在两步之间移动的水平距离，单位 m
+         */
+        private void acceptBelt(Sample next, double distance) {
+            Belt belt = next.belt;
+            double length = Math.hypot(next.x - belt.rearX, next.z - belt.rearZ);
+            // 正常低速行驶按真实位移攒到半个微体素，避免原地抖动产生随机取向的横纹。
+            if (last != null && next.slip < RutTrail.EXIT_SPEED && distance < 1.0 / 32) return;
+            int depth = trail.advanceTrack(distance, next.work, length, next.slip, belt.loose);
+            if (depth == 0 && belt.canStamp) {
+                if (phase == null) phase = VoxelTread.of(belt.pitch, 0);
+                if (last != null && last.belt.canStamp && !samePoint(last, next)) {
+                    if (last.belt.forward != belt.forward) phase = phase.reversed();
+                    var segment = strokes.isEmpty() ? null : strokes.getLast();
+                    if (segment == null || segment.tread == null || !segment.extend(last, next, 1)) {
+                        segment = new Stroke(last, next, 1, phase);
+                        strokes.add(segment);
+                    }
+                    phase = segment.tread.advance(segment.startPoint(), segment.endPoint());
+                }
+            } else if (depth > 0) {
+                phase = null;
+                if (last != null && !samePoint(last, next)) append(last, next, Math.min(2, depth));
+                if (depth > layers || last == null || !samePoint(last, next)
+                        || last.belt.rearX != belt.rearX || last.belt.rearZ != belt.rearZ) {
+                    Sample rear = new Sample(next.source, next.top16, belt.rearX, belt.rearZ, next.width,
+                            next.slip, true, next.work, next.reach, next.expected, belt);
+                    smear = new Stroke(rear, next, depth, null);
+                }
+            } else {
+                // 只参与翻土的后段在耗功达标前不落笔，避免低速转向时各负重轮重复压纹。
+                phase = null;
             }
             layers = depth;
             last = next;
@@ -284,8 +427,8 @@ final class TerrainRuts {
          * @param depth 相对顶面的下切层数，范围 1～4
          */
         private void append(Sample from, Sample to, int depth) {
-            if (!strokes.isEmpty() && strokes.getLast().extend(from, to, depth)) return;
-            strokes.add(new Stroke(from, to, depth));
+            if (!strokes.isEmpty() && strokes.getLast().tread == null && strokes.getLast().extend(from, to, depth)) return;
+            strokes.add(new Stroke(from, to, depth, null));
         }
     }
 
@@ -305,6 +448,7 @@ final class TerrainRuts {
         final Sample start;
         Sample end;
         final int depth;
+        final VoxelTread tread;
         final Map<BlockPos, BlockState> expected = new HashMap<>();
 
         /**
@@ -313,13 +457,15 @@ final class TerrainRuts {
          * @param from 起点样本
          * @param to 终点样本
          * @param depth 相对顶面的下切层数，范围 1～4
+         * @param tread 起点节距与相位，连续浅槽为 null
          */
-        Stroke(Sample from, Sample to, int depth) {
+        Stroke(Sample from, Sample to, int depth, VoxelTread tread) {
             this.start = from;
             this.end = to;
             this.depth = depth;
+            this.tread = tread;
             include(from);
-            include(to);
+            if (from.expected != to.expected) include(to);
         }
 
         /**
@@ -357,16 +503,35 @@ final class TerrainRuts {
             return !samePoint(start, end);
         }
 
+        /** 主线程取扫掠起点。
+         * @return 原始顶面上的世界坐标，单位 m
+         */
+        Vec3 startPoint() {
+            return new Vec3(start.x, start.top16 / 16.0, start.z);
+        }
+
+        /** 主线程取扫掠终点。
+         * @return 原始顶面上的世界坐标，单位 m
+         */
+        Vec3 endPoint() {
+            return new Vec3(end.x, end.top16 / 16.0, end.z);
+        }
+
         /**
-         * 主线程按扫掠宽度和坐标量化误差裁剪候选表。
+         * 主线程按扫掠宽度和坐标量化误差裁剪候选表。斜行时沿带面法线再裁一次，
+         * 避免长对角线包围盒的两个空角占满库的 64 块预算。
          *
          * @param pos 预期目标方块
-         * @return 水平包围盒相交时为 true，精确切削由库计算
+         * @return 方块可能与带面相交时为 true，精确切削由库计算
          */
         private boolean covers(BlockPos pos) {
             double radius = start.width * .5 + 1.0 / 256;
-            return pos.getX() + 1 > Math.min(start.x, end.x) - radius && pos.getX() < Math.max(start.x, end.x) + radius
-                    && pos.getZ() + 1 > Math.min(start.z, end.z) - radius && pos.getZ() < Math.max(start.z, end.z) + radius;
+            if (pos.getX() + 1 <= Math.min(start.x, end.x) - radius || pos.getX() >= Math.max(start.x, end.x) + radius
+                    || pos.getZ() + 1 <= Math.min(start.z, end.z) - radius || pos.getZ() >= Math.max(start.z, end.z) + radius)
+                return false;
+            double dx = end.x - start.x, dz = end.z - start.z;
+            double cross = (pos.getX() + .5 - start.x) * dz - (pos.getZ() + .5 - start.z) * dx;
+            return Math.abs(cross) <= (Math.abs(dx) + Math.abs(dz)) * .5 + radius * Math.sqrt(dx * dx + dz * dz);
         }
 
         /**
@@ -396,9 +561,13 @@ final class TerrainRuts {
          * @param level 本队列所属服务端世界
          */
         void submit(ServerLevel level) {
-            double top = start.top16 / 16.0;
-            TerrainVoxelDamage.carveSurfaceStroke(level, new Vec3(start.x, top, start.z), new Vec3(end.x, top, end.z),
-                    start.width, depth / 16f, expected, RUT_PROFILE);
+            if (tread != null) {
+                TerrainVoxelDamage.carveTreadStroke(level, startPoint(), endPoint(), start.width,
+                        depth / 16f, expected, RUT_PROFILE, tread);
+            } else {
+                TerrainVoxelDamage.carveSurfaceStroke(level, startPoint(), endPoint(), start.width,
+                        depth / 16f, expected, RUT_PROFILE);
+            }
         }
     }
 
@@ -413,9 +582,33 @@ final class TerrainRuts {
         if (!(ObjectManager.getDestroyableObject(level, source.subPart) instanceof SubPart part)
                 || part.isRemoved || !source.part.equals(part.part.uuid)) return false;
         var assembly = part.part.assembly;
+        if (assembly == null || !source.assembly.equals(assembly.getAssemblyId())) return false;
+        if (source.track != null) {
+            var track = part.trackLink;
+            return SubPartArmor.hasLiveTrack(track) && source.track.equals(track.runtimeId) && track.sprocket() == part;
+        }
         var hitBox = part.hitBoxes.get(source.hitBox);
-        return assembly != null && source.assembly.equals(assembly.getAssemblyId())
-                && hitBox != null && hitBox.isActive();
+        return hitBox != null && hitBox.isActive();
+    }
+
+    /**
+     * 主线程保留连续承载时的压印前缘。前轮上硬路后，后轮会依次成为软地上的首个受力点，
+     * 不允许它们回到刚压过的位置重新起笔。失去接触、反向、跨材质或翻土时按普通匹配处理。
+     *
+     * @param prior 同一履带上一步未匹配的轨迹，可为 null
+     * @param s 本步接地点
+     * @return 可沿用且本步无需推进的轨迹，或 null
+     */
+    private static Path heldFront(List<Path> prior, Sample s) {
+        Belt belt = s.belt;
+        if (prior == null || belt == null || !belt.canStamp || s.slip >= RutTrail.EXIT_SPEED) return null;
+        for (Path path : prior) {
+            Sample at = path.last;
+            if (at.top16 == s.top16 && at.width == s.width && at.slip < RutTrail.EXIT_SPEED
+                    && at.belt.canStamp && at.belt.loose == belt.loose && at.belt.forward == belt.forward
+                    && RutTrail.behindFront(s.x - at.x, s.z - at.z, belt.tx, belt.tz, s.width)) return path;
+        }
+        return null;
     }
 
     /**
@@ -430,7 +623,7 @@ final class TerrainRuts {
         double limit = s.reach;
         if (prior != null) for (Path p : prior) {
             Sample at = p.last;
-            if (at.top16 != s.top16 || at.width != s.width) continue;
+            if (at.top16 != s.top16 || at.width != s.width || (s.belt != null && at.belt.loose != s.belt.loose)) continue;
             double d = Math.hypot(s.x - at.x, s.z - at.z);
             if (d <= limit) {
                 limit = d;
@@ -448,6 +641,10 @@ final class TerrainRuts {
      * @param tick 服务端世界时刻，单位 tick
      */
     private void queue(Path p, long tick) {
+        if (p.smear != null) {
+            p.strokes.add(p.smear);
+            p.smear = null;
+        }
         if (p.strokes.isEmpty()) return;
         var batch = ready.computeIfAbsent(p.last.source.assembly, ignored -> new ArrayDeque<>());
         for (Stroke stroke : p.strokes) {
@@ -476,9 +673,16 @@ final class TerrainRuts {
         lastStep = frame.step;
         Map<Source, List<Path>> next = new HashMap<>();
         for (Sample s : frame.samples) {
-            Path p = takeNearest(paths.get(s.source), s);
+            var prior = paths.get(s.source);
+            Path p = heldFront(prior, s);
+            if (p != null) {
+                prior.remove(p);
+                next.computeIfAbsent(s.source, ignored -> new ArrayList<>()).add(p);
+                continue;
+            }
+            p = takeNearest(prior, s);
             if (p == null) {
-                if (s.slip < RutTrail.ENTER_SPEED) continue;
+                if (s.belt == null && s.slip < RutTrail.ENTER_SPEED) continue;
                 p = new Path(s);
             }
             p.accept(s);

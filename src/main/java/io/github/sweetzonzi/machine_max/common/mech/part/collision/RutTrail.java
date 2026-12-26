@@ -6,6 +6,7 @@ import com.jme3.math.Vector3f;
 final class RutTrail {
     static final float EXIT_SPEED = 1f;
     static final float ENTER_SPEED = 2f;
+    static final double TRACK_MIN_SPEED = .25;
     private static final double FOOTPRINT = .16; // 等效接地长度，m
     // 单位接地面积耗功，J/m²。钢箱四角分摊载荷时，沙地每条划痕约 1100 J/m²。
     private static final double TIRE_ONE = 1_500;
@@ -62,6 +63,53 @@ final class RutTrail {
         if (!(friction > 0 && impulse > 0 && slip >= EXIT_SPEED)) return 0;
         double joules = (double) friction * impulse * slip;
         return Double.isFinite(joules) ? joules : 0;
+    }
+
+    /**
+     * 物理线程按单个承重轮的法向冲量估算地压。等效承载长度 0.6 m，松软地表需要 1.5 kPa，
+     * 普通土面需要 5 kPa。按步长折算压力，避免用一次碰撞的峰值速度决定正常压印。
+     *
+     * @param impulse 本步承重轮的总法向冲量，单位 N·s
+     * @param dt 物理步长，单位 s
+     * @param width 轮面全宽，单位 m
+     * @param loose 松软地表传 true
+     * @return 本步承载足以形成印迹时为 true
+     */
+    static boolean loadedTrack(double impulse, float dt, float width, boolean loose) {
+        return dt > 0 && width > 0 && Double.isFinite(impulse)
+                && impulse >= (loose ? 1_500 : 5_000) * width * .6 * dt;
+    }
+
+    /**
+     * 主线程判断新受力点是否落在刚压过的同一条带内。只有向后换轮且横移未出带宽才保留前缘。
+     *
+     * @param dx 相对压印前缘的世界 X 位移，单位 m
+     * @param dz 相对压印前缘的世界 Z 位移，单位 m
+     * @param tx 沿实际行驶方向的水平单位向量 X 分量
+     * @param tz 沿实际行驶方向的水平单位向量 Z 分量
+     * @param width 压印全宽，单位 m
+     * @return 位于前缘后方且在单次接地区间长度内时为 true
+     */
+    static boolean behindFront(double dx, double dz, double tx, double tz, double width) {
+        double along = dx * tx + dz * tz;
+        return along < 0 && along >= -7.99 && Math.abs(dx * tz - dz * tx) <= width * .5;
+    }
+
+    /**
+     * 主线程按承载带面积分摊摩擦功。压纹只累计行程，强滑移才计算连续沟的深度。
+     *
+     * @param distance 前缘移动距离，单位 m
+     * @param joules 全带本步滑动耗功，单位 J
+     * @param length 首尾承载点间距，单位 m
+     * @param slip 按法向冲量加权的滑速，单位 m/s
+     * @param loose 松软地表传 true
+     * @return 0 表示按节距压印，正值为连续沟的深度层数，普通土面上限 2，松软地表上限 4
+     */
+    int advanceTrack(double distance, double joules, double length, float slip, boolean loose) {
+        int depth = advance(distance, joules * FOOTPRINT / (FOOTPRINT + length), slip);
+        if (!entered) uncommittedTravel += distance;
+        if (depth == 0) return 0;
+        return loose ? Math.max(2, depth) : Math.min(2, depth);
     }
 
     /**

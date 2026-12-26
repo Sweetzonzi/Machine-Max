@@ -9,10 +9,13 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 
 public class MMTags {
-    /** 允许轮胎与托底接触在表面留下浅槽的方块。 */
+    /** 允许履带、轮胎与托底接触在表面留下浅槽的方块。 */
     public static final TagKey<Block> RUTTABLE = TagKey.create(
             Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "ruttable"));
 
+    /** 松软地表允许履带压出全宽印迹与深沟，授权同时要求 RUTTABLE。 */
+    public static final TagKey<Block> LOOSE_RUTTABLE = TagKey.create(
+            Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "loose_ruttable"));
 
     public static final TagKey<DamageType> HAS_PEN_DEPTH = TagKey.create(
             Registries.DAMAGE_TYPE,

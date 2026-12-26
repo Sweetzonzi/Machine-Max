@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:mud",
+    "minecraft:sand",
+    "minecraft:red_sand"
+  ]
+}

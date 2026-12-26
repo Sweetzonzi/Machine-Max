@@ -7,6 +7,49 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RutTrailTest {
     @Test
+    void rearRollersCannotRestartThePatternAtAPavedBoundary() {
+        assertTrue(RutTrail.behindFront(.02, .94, 0, -1, .4));
+        assertTrue(RutTrail.behindFront(-.8, -.6, .8, .6, .4));
+        assertFalse(RutTrail.behindFront(0, .94, 0, 1, .4));
+        assertFalse(RutTrail.behindFront(.25, .94, 0, -1, .4));
+        assertFalse(RutTrail.behindFront(0, 10, 0, -1, .4));
+    }
+
+    @Test
+    void normalTrackPressureScalesWithTimeAndWidth() {
+        for (int hz : new int[]{50, 100, 200}) {
+            float dt = 1f / hz;
+            assertFalse(RutTrail.loadedTrack(0, dt, .5f, true));
+            assertFalse(RutTrail.loadedTrack(Double.NaN, dt, .5f, true));
+            assertTrue(RutTrail.loadedTrack(900 * dt, dt, .5f, true));
+            assertFalse(RutTrail.loadedTrack(900 * dt, dt, .5f, false));
+            assertTrue(RutTrail.loadedTrack(2_000 * dt, dt, .5f, false));
+            assertFalse(RutTrail.loadedTrack(2_000 * dt, dt, 1f, false));
+        }
+    }
+
+    @Test
+    void trackPressureAndSlipHaveIndependentTravelAndDepthRules() {
+        var soft = new RutTrail(.5f, true);
+        var firm = new RutTrail(.5f, true);
+        soft.committed(20);
+        for (int i = 0; i < 4; i++) assertEquals(0, soft.advanceTrack(.125, 0, 0, 0, true));
+        assertTrue(soft.ready(21));
+        soft.committed(21);
+        assertFalse(soft.ready(22));
+        assertEquals(2, soft.advanceTrack(0, 2200, 1.84, 5, true));
+        assertEquals(1, firm.advanceTrack(0, 2200, 1.84, 5, false));
+        for (int i = 0; i < 4; i++) {
+            soft.advanceTrack(0, 25_000, 1.84, 5, true);
+            firm.advanceTrack(0, 25_000, 1.84, 5, false);
+        }
+        assertEquals(4, soft.advanceTrack(0, 25_000, 1.84, 5, true));
+        assertEquals(2, firm.advanceTrack(0, 25_000, 1.84, 5, false));
+        assertEquals(0, soft.advanceTrack(.25, 0, 0, .1f, true));
+        assertEquals(0, new RutTrail(.5f, true).advanceTrack(0, 2200, 4, 5, true));
+    }
+
+    @Test
     void measuresSlidingNotRotationOrApproach() {
         var forward = new Vector3f(0, 0, -10);
         var rolling = new Vector3f(0, 0, 10);

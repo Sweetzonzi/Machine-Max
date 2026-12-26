@@ -141,7 +141,7 @@ public final class CollisionPostSettlement {
     }
 
     /**
-     * 物理线程独立于撞击速度门登记滑动候选。只有通过筛选的刚体参与求解后遍历。
+     * 物理线程独立于撞击速度门登记履带承载或滑动候选。只有通过筛选的刚体参与求解后遍历。
      *
      * @param part 承载的子零件
      * @param terrain 静态地形区段
@@ -154,8 +154,8 @@ public final class CollisionPostSettlement {
      * @param width 切削全宽，单位 m，范围 (0, 2]
      * @param pointId 本子步的原生接触点标识
      */
-    void registerSlide(SubPart part, PhysicsChunkSection terrain, int child, String hitBox, BlockPos pos,
-                       BlockState state, Vec3d ground, float slip, float width, long pointId) {
+    void registerRut(SubPart part, PhysicsChunkSection terrain, int child, String hitBox, BlockPos pos,
+                     BlockState state, Vec3d ground, float slip, float width, long pointId) {
         if (ruts.register(part, terrain, child, hitBox, pos, state, ground, slip, width, pointId)) {
             candidateBodyIds.add(part.body.nativeId());
         }
@@ -270,6 +270,8 @@ public final class CollisionPostSettlement {
             float impulse = ManifoldPoints.getAppliedImpulse(pointId);
             jniCalls++;
             if (!CollisionImpactModel.isSolverImpulse(impulse)) {
+                // 连续接地的履带板由相邻负重轮轮流承重。零冲量贴地点只限定几何前缘。
+                if (impulse == 0 && distance <= 0) ruts.solve(pointId, part, section, partIndex, 0);
                 pointsSkippedImpulse++;
                 continue;
             }
