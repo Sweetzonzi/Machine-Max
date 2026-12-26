@@ -7,8 +7,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
 import jme3utilities.math.MyQuaternion;
-import net.minecraft.core.particles.BlockParticleOption;
-import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
@@ -23,6 +22,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 地形接触的粒子与 FMOD 持续音效。
@@ -69,6 +69,8 @@ public class CollisionEffectManager {
      * @param wheelRadius       轮胎面半径；普通接触面为 0
      * @param slipSpeed         接触点相对速度在接触平面内的长度
      * @param slipRatio         轮胎纵向滑移率
+     * @param impactSpeed       沿接触面法向的接近速度，米每秒，远离接触面时为零
+     * @param terrainPos        地形的世界格坐标，移动结构等非地形接触为 null
      */
     public record CollisionSnapshot(
             BlockState blockState,
@@ -78,8 +80,38 @@ public class CollisionEffectManager {
             float wheelAngularSpeed,
             float wheelRadius,
             float slipSpeed,
-            float slipRatio
+            float slipRatio,
+            float impactSpeed,
+            @Nullable BlockPos terrainPos
     ) {
+        /**
+         * 主线程或物理线程构造仅描述滑动与滚动的接触，法向撞击量默认为零。
+         *
+         * @param blockState 接触方块
+         * @param contactVel 相对速度，米每秒
+         * @param worldContactPoint 世界接触点，格
+         * @param sourceVelocity 子零件平动速度，米每秒
+         * @param wheelAngularSpeed 轮轴角速度绝对值，弧度每秒
+         * @param wheelRadius 轮面半径，米，普通接触为零
+         * @param slipSpeed 切向滑速，米每秒
+         * @param slipRatio 纵向滑移率
+         */
+        public CollisionSnapshot(BlockState blockState, Vec3 contactVel, Vec3 worldContactPoint,
+                                 Vec3 sourceVelocity, float wheelAngularSpeed, float wheelRadius,
+                                 float slipSpeed, float slipRatio) {
+            this(blockState, contactVel, worldContactPoint, sourceVelocity, wheelAngularSpeed, wheelRadius,
+                    slipSpeed, slipRatio, 0, null);
+        }
+
+        /**
+         * 主线程和物理线程比较滑动与撞击对地表的扰动。
+         *
+         * @return 切向滑速和法向撞速的较大值，米每秒
+         */
+        public float disturbance() {
+            return Math.max(slipSpeed, impactSpeed);
+        }
+
         /** 轮面绕轮轴旋转产生的线速度，普通接触面为 0。 */
         float rollingSpeed() {
             return wheelAngularSpeed * wheelRadius;
@@ -112,6 +144,11 @@ public class CollisionEffectManager {
     // 本步收集槽只由物理线程写；发布槽只在物理步完成时写，主线程不清空它们。
     private CollisionSnapshot wheelSnapshotThisStep;
     private CollisionSnapshot bodySnapshotThisStep;
+    // 物理步快于客户端逻辑帧，短促撞击可能只持续一个物理步。声音继续使用各步末次接触。
+    private int fallTicks;
+    private volatile float recentFall;
+    private CollisionSnapshot dustThisStep;
+    private final AtomicReference<CollisionSnapshot> pendingDust = new AtomicReference<>();
     private volatile CollisionSnapshot latestWheelSnapshot;
     private volatile CollisionSnapshot latestBodySnapshot;
     private CollisionSnapshot consumedWheelSnapshot;
@@ -121,16 +158,54 @@ public class CollisionEffectManager {
         this.subPart = subPart;
     }
 
-    /** 物理线程：开始收集本物理步的接触，不影响主线程可见的完成态。 */
+    /**
+     * 物理线程开始收集本步接触。已发布且待消费的撞击跨物理步保留。
+     */
     public void resetLatestStates() {
         wheelSnapshotThisStep = null;
         bodySnapshotThisStep = null;
+        dustThisStep = null;
     }
 
-    /** 物理线程：发布本步两类接触的完成态，空值表示本步没有这类接触。 */
+    /**
+     * 物理线程发布本步两类接触的完成态，空值表示本步没有这类接触。
+     * 普通刮擦与各类撞击按客户端两帧之间最强的一次接触结算。
+     */
     public void publishLatestStates() {
         latestWheelSnapshot = wheelSnapshotThisStep;
         latestBodySnapshot = bodySnapshotThisStep;
+        if (dustThisStep != null) {
+            pendingDust.accumulateAndGet(dustThisStep, CollisionEffectManager::strongerDisturbance);
+        }
+    }
+
+    /**
+     * 物理线程按接触速度选取撞击或拖行点，等速时取离当前时刻最近的接触。
+     *
+     * @param previous 当前待消费的接触，首次收集时为 null
+     * @param next 完成态中的新接触
+     * @return 两者中扰动速度较大的一项
+     */
+    static CollisionSnapshot strongerDisturbance(@Nullable CollisionSnapshot previous, CollisionSnapshot next) {
+        return previous == null || next.disturbance() >= previous.disturbance() ? next : previous;
+    }
+
+    /**
+     * 物理线程计算法向撞速。客户端可能先收到触地后的速度，再收到实际接触。
+     * 仅当接触面向上且刚体明显减速时，用最近四个逻辑刻内的下落速度弥补这段时间差。
+     *
+     * @param normalSpeed 接触点有符号法向速度，米每秒，负值为接近
+     * @param up 接触法线的竖直分量，范围 -1 到 1
+     * @param verticalSpeed 当前刚体竖直速度，米每秒
+     * @param recentFall 最近一次快速下落的速率，米每秒
+     * @return 非负的撞击速度，米每秒
+     */
+    static float impactSpeed(float normalSpeed, float up, double verticalSpeed, float recentFall) {
+        float approach = Math.max(0, -normalSpeed);
+        if (up > 0.6f && recentFall >= 3 && recentFall + verticalSpeed >= 2.5) {
+            return Math.max(approach, recentFall * up);
+        }
+        return approach;
     }
 
     /**
@@ -147,6 +222,23 @@ public class CollisionEffectManager {
     public void recordLatestEffect(int hitBoxIndex, BlockState blockState,
                                    Vector3f contactVel, Vector3f normal,
                                    Vector3f worldContactPoint, float slipRatio) {
+        recordLatestEffect(hitBoxIndex, blockState, contactVel, normal, worldContactPoint, slipRatio, null);
+    }
+
+    /**
+     * 物理线程在接触完成时冻结向量与地形格坐标。主线程据此读取当前可见的地表，
+     * 避免异步物理快照与世界方块存在时间差时生成错误材质的粒子。
+     *
+     * @param hitBoxIndex 子形状索引
+     * @param blockState 物理接触时的方块状态
+     * @param contactVel 相对接触速度，米每秒
+     * @param normal 地形指向刚体的单位法线
+     * @param worldContactPoint 世界接触点，格
+     * @param slipRatio 轮胎纵向滑移率
+     * @param terrainPos 地形实际接触格，移动结构为 null
+     */
+    void recordLatestEffect(int hitBoxIndex, BlockState blockState, Vector3f contactVel, Vector3f normal,
+                            Vector3f worldContactPoint, float slipRatio, @Nullable BlockPos terrainPos) {
         if (!subPart.getLevel().isClientSide()) return;
         boolean wheelSurface = subPart.isWheel(hitBoxIndex) && subPart.isWheelSurface(hitBoxIndex);
         float radius = wheelSurface ? subPart.getWheelRadius(hitBoxIndex) : 0f;
@@ -164,15 +256,20 @@ public class CollisionEffectManager {
         // 接触来自 native 边界，非有限值不能进入粒子或原生音频参数。
         if (!finite(velocity) || !finite(point) || !finite(sourceVelocity)
                 || !Float.isFinite(omega) || !Float.isFinite(radius) || !Float.isFinite(slipSpeed)) return;
+        float impact = impactSpeed(normalSpeed, normal.y, sourceVelocity.y, recentFall);
         var snapshot = new CollisionSnapshot(blockState, velocity, point, sourceVelocity,
-                omega, radius, slipSpeed, Float.isFinite(slipRatio) ? slipRatio : 0f);
+                omega, radius, slipSpeed, Float.isFinite(slipRatio) ? slipRatio : 0f, impact,
+                terrainPos == null ? null : terrainPos.immutable());
         if (wheelSurface) wheelSnapshotThisStep = snapshot;
         else bodySnapshotThisStep = snapshot;
+        if (impact >= 2 || (!wheelSurface && slipSpeed > 1)) {
+            dustThisStep = strongerDisturbance(dustThisStep, snapshot);
+        }
     }
 
     /**
      * 客户端主线程每轮只消费一次接触快照。轮面粒子按履带或车轮汇总，
-     * 普通接触面的刮擦粒子和各持续声源按子零件更新。
+     * 普通接触将最强扰动交给扬尘系统，各持续声源按子零件更新。
      */
     public void tick() {
         if (!subPart.getLevel().isClientSide()) return;
@@ -185,8 +282,29 @@ public class CollisionEffectManager {
         consumedBodySnapshot = body;
 
         boolean tracked = isTrackOwned();
-        if (freshWheel != null) VehicleDustEffects.report(subPart, tracked ? subPart.trackLink : null, freshWheel);
-        if (freshBody != null) spawnCollisionParticles(freshBody);
+        var peak = pendingDust.get() == null ? null : pendingDust.getAndSet(null);
+        float fall = subPart.isActive() ? Math.max(0f, -subPart.getLinearVelocity().y) : 0;
+        // 快速着地可能恰好落在两份同步位姿之间。需要同时等到物理包围盒与接地状态就绪。
+        boolean landed = peak != null && peak.impactSpeed() >= 2;
+        if (!landed && recentFall >= 4 && fall < recentFall * 0.35f) {
+            landed = VehicleDustEffects.reportLanding(subPart, tracked ? subPart.trackLink : null, recentFall);
+        }
+        if (!Float.isFinite(fall) || landed) {
+            recentFall = 0;
+            fallTicks = 0;
+        } else if (fall >= 3) {
+            recentFall = fall;
+            fallTicks = 4;
+        } else if (fallTicks > 0 && --fallTicks == 0) {
+            recentFall = 0;
+        }
+        // 撞击可发生在轮胎、履带和其他表面。轮面在落地帧只提交一次。
+        var rolling = freshWheel;
+        if (peak != null) {
+            if (peak.wheelRadius() > 0) rolling = peak;
+            else VehicleDustEffects.reportBody(subPart, peak);
+        }
+        if (rolling != null) VehicleDustEffects.report(subPart, tracked ? subPart.trackLink : null, rolling);
 
         if (tracked) {
             if (freshWheel != null) {
@@ -208,7 +326,9 @@ public class CollisionEffectManager {
         return track != null && !track.isDisposed() && track.isBuilt() && !track.isBroken();
     }
 
-    /** 主线程：销毁或卸载区块时立即释放接触声源，恢复 tick 后允许重新播放。 */
+    /**
+     * 客户端主线程在销毁或卸载区块时释放接触声源与积存的地表扰动。
+     */
     public void stopAll() {
         if (!subPart.getLevel().isClientSide()) return;
         wheelSound.stop();
@@ -216,6 +336,9 @@ public class CollisionEffectManager {
         slipSound.stop();
         consumedWheelSnapshot = latestWheelSnapshot;
         consumedBodySnapshot = latestBodySnapshot;
+        pendingDust.set(null);
+        recentFall = 0;
+        fallTicks = 0;
     }
 
     /**
@@ -330,22 +453,6 @@ public class CollisionEffectManager {
         @Override
         public boolean shouldApplyInteriorEffect(@Nullable Entity listener, boolean firstPerson) {
             return AbstractSubsystem.isInteriorListener(listener, firstPerson);
-        }
-    }
-
-    /** 主线程：在土、沙、雪接触处按相对速度生成方块碎屑。 */
-    private void spawnCollisionParticles(CollisionSnapshot snap) {
-        BlockState state = snap.blockState();
-        Vec3 velocity = snap.contactVel();
-        Vec3 position = snap.worldContactPoint();
-        double speed = velocity.length();
-        if ((speed > 10 || Math.random() < 1 - Math.exp(-0.5 * speed))
-                && (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.SNOW))) {
-            subPart.getLevel().addParticle(new BlockParticleOption(ParticleTypes.BLOCK, state),
-                    position.x, position.y + 0.01, position.z,
-                    velocity.x * (1f + 0.2f * (Math.random() - 0.5f)),
-                    velocity.y * (1f + 0.2f * (Math.random() - 0.5f)),
-                    velocity.z * (1f + 0.2f * (Math.random() - 0.5f)));
         }
     }
 

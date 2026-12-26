@@ -770,7 +770,7 @@ public class CollisionHandler {
                     worldContactPoint, impactAngle, hitBox, manifoldPointId);
             if (terrain.isRemoved(blockPos)) {
                 disableContact(manifoldPointId);
-                recordEffect(hitBoxIndex, blockState, contactVel, normal, worldContactPoint, slipRatio);
+                effectManager.recordLatestEffect(hitBoxIndex, blockState, contactVel, normal, worldContactPoint, slipRatio, blockPos);
                 return;
             }
         }
@@ -804,7 +804,7 @@ public class CollisionHandler {
                 contactVel, hitBoxIndex, manifoldPointId);
 
         //记录碰撞效果供主线程 EffectManager 消费
-        recordEffect(hitBoxIndex, blockState, contactVel, normal, worldContactPoint, slipRatio);
+        effectManager.recordLatestEffect(hitBoxIndex, blockState, contactVel, normal, worldContactPoint, slipRatio, blockPos);
     }
 
     /**
@@ -1336,7 +1336,7 @@ public class CollisionHandler {
         }
 
         //记录碰撞效果
-        recordEffect(hitBoxIndex, blockState, contactVel, normal, worldContactPoint, slipRatio);
+        effectManager.recordLatestEffect(hitBoxIndex, blockState, contactVel, normal, worldContactPoint, slipRatio);
     }
 
     // ==================== 零件间碰撞处理 ====================
@@ -1508,16 +1508,4 @@ public class CollisionHandler {
                 });
     }
 
-    // ==================== 效果记录 ====================
-
-    /**
-     * 将本次碰撞的效果数据记录到 CollisionEffectManager。
-     * 调用于物理线程末尾，EffectManager 在主线程 tick 中消费。
-     */
-    private void recordEffect(int hitBoxIndex, BlockState blockState,
-                              Vector3f contactVel, Vector3f normal,
-                              Vector3f worldContactPoint, float slipRatio) {
-        effectManager.recordLatestEffect(hitBoxIndex, blockState, contactVel,
-                normal, worldContactPoint, slipRatio);
-    }
 }
