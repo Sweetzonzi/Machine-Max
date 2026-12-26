@@ -6,8 +6,39 @@ import java.util.OptionalInt;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class RewardManagerTest {
+    /** 乘员回放地址必须有有效的宿主，且只允许附着在本维度实体上。 */
+    @Test
+    void rejectsInvalidSeatAndMissingTarget() {
+        assertThrows(IllegalArgumentException.class, () -> new EntityReward.CrewSeat(-1, 0));
+        assertThrows(IllegalArgumentException.class, () -> new EntityReward.CrewSeat(1, -2));
+        var seat = new EntityReward.CrewSeat(1, 0);
+        assertThrows(IllegalArgumentException.class, () -> new EntityHitReward(5, PlayerReward.NO_TARGET, seat));
+    }
+
+    /** 同一批次按生物分别合并，保留每名乘员的座位和独立击杀。 */
+    @Test
+    void keepsEachCrewMemberInTheBatch() {
+        var pending = new RewardManager.Pending();
+        var left = new EntityReward.CrewSeat(30, 0);
+        var right = new EntityReward.CrewSeat(30, 1);
+        pending.add(new EntityHitReward(10, 1, left));
+        pending.add(new EntityHitReward(22, 2, right));
+        pending.add(new EntityHitReward(35, 1, left));
+        pending.add(new EntityKillReward(100, 1, left));
+
+        var batch = pending.freeze(OptionalInt.empty()).entries();
+        assertEquals(3, batch.size());
+        assertEquals(2, batch.getFirst().count());
+        assertEquals(45, batch.getFirst().totalScore());
+        assertEquals(left, ((EntityHitReward) batch.getFirst().reward()).crew);
+        assertEquals(right, ((EntityHitReward) batch.get(1).reward()).crew);
+        assertEquals(22, batch.get(1).totalScore());
+        assertEquals(1, ((EntityKillReward) batch.getLast().reward()).entityId);
+    }
+
     @Test
     void mergesRoutineDamageBySeparateTypeAndKeepsLatestSubsystemAddress() {
         var pending = new RewardManager.Pending();

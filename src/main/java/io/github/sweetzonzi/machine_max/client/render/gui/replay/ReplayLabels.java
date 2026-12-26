@@ -2,7 +2,6 @@ package io.github.sweetzonzi.machine_max.client.render.gui.replay;
 
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import net.minecraft.client.gui.Font;
-import net.minecraft.locale.Language;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -12,14 +11,24 @@ final class ReplayLabels {
     final Slot[] slots = {new Slot(true, true), new Slot(false, true),
             new Slot(true, false), new Slot(false, false)};
     private final Vector3f point = new Vector3f();
-    String status;
+    /** 同帧位置不足时，优先保留击杀，其次为子系统瘫痪。 */
+    enum Kind { HIT, DISABLE, KILL }
 
-    /** 一条瘫痪提示的投影与排版，按帧复用。 */
+    /** 拥有独立寿命和显示名称的结果轨道。 */
+    sealed interface Subject permits ReplayDamage, ReplayCrew {
+        int tick();
+        Kind kind();
+        String name();
+    }
+
+    /** 一条战果提示的投影与排版，按帧复用。 */
     static final class Slot {
         final boolean left, top;
-        ReplayDamage module;
+        Subject subject;
+        Kind kind;
+        boolean fresh;
         float x, y, age;
-        String name, prefix, suffix;
+        String name, prefix, suffix, status;
         int desired, leftX, topY, width, height, statusX;
 
         /**
@@ -31,6 +40,24 @@ final class ReplayLabels {
         Slot(boolean left, boolean top) {
             this.left = left;
             this.top = top;
+        }
+
+        /** @return 锚点到本角落引线出口的估计距离 */
+        private float distance(float x, float y) {
+            float dx = x - ReplayRenderer.W * (left ? .25f : .75f);
+            float dy = y - ReplayRenderer.H * (top ? .16f : .81f);
+            return (float) Math.sqrt(dx * dx + dy * dy);
+        }
+
+        /** 渲染线程更新锚点。已显示的标注在目标移动或伤情变化时保持角落。 */
+        private void assign(Subject subject, float x, float y, float age) {
+            if (this.subject != subject) fresh = true;
+            if (this.subject != subject || kind != subject.kind()) name = null;
+            this.subject = subject;
+            kind = subject.kind();
+            this.x = x;
+            this.y = y;
+            this.age = age;
         }
 
         /**
@@ -75,12 +102,22 @@ final class ReplayLabels {
      */
     void update(ReplayScene scene, float time, Matrix4f view) {
         for (var slot : slots) {
-            if (slot.module == null) continue;
-            float age = scene.elapsed(time, slot.module.disabled);
-            if (age < 0 || age >= DURATION) slot.module = null;
+            if (slot.subject == null) continue;
+            float age = scene.elapsed(time, slot.subject.tick());
+            if (age < 0 || age >= DURATION || slot.subject instanceof ReplayCrew member && !member.visible(time)) {
+                slot.subject = null;
+                slot.fresh = false;
+            }
         }
         for (var target : scene.targets.values()) {
             if (time <= target.revealTick) continue;
+            for (var member : target.crew) {
+                if (!member.visible(time)) continue;
+                float age = scene.elapsed(time, member.tick());
+                if (age < 0 || age >= DURATION) continue;
+                member.pose.rotation.transform(member.model.center, point).add(member.pose.position).mulPosition(view);
+                place(member, point.x, point.y, age);
+            }
             for (var module : target.disabledModules) {
                 float age = scene.elapsed(time, module.disabled);
                 if (age < 0 || age >= DURATION) continue;
@@ -88,74 +125,104 @@ final class ReplayLabels {
                 place(module, point.x, point.y, age);
             }
         }
+        arrange();
     }
 
     /**
-     * 渲染线程保留同一模块已占用的角落，首次出现时选择靠近锚点的空位。
-     * 满员时由较新的事件接替最早一条，同一时刻按采集顺序稳定取舍。
+     * 渲染线程只对本帧首次出现的引线交换角落。两条线交叉时交换端点会缩短总长，
+     * 四个位置最多 24 种排列，每次交换都严格缩短，已显示的标注保持原位。
+     */
+    void arrange() {
+        boolean changed;
+        do {
+            changed = false;
+            for (int i = 0; i < slots.length; i++) {
+                Slot a = slots[i];
+                if (!a.fresh) continue;
+                for (int j = i + 1; j < slots.length; j++) {
+                    Slot b = slots[j];
+                    if (!b.fresh) continue;
+                    if (a.distance(b.x, b.y) + b.distance(a.x, a.y) >= a.distance(a.x, a.y) + b.distance(b.x, b.y)) continue;
+                    Subject first = a.subject;
+                    float x = a.x, y = a.y, age = a.age;
+                    a.assign(b.subject, b.x, b.y, b.age);
+                    b.assign(first, x, y, age);
+                    changed = true;
+                }
+            }
+        } while (changed);
+        for (var slot : slots) slot.fresh = false;
+    }
+
+    /**
+     * 渲染线程保留同一目标已占用的角落，首次出现时选择靠近锚点的空位。
+     * 满员时由较新的事件接替最早一条，同一时刻按结果优先级稳定取舍。
      *
-     * @param module 独立子系统轨道
+     * @param subject 受击乘员或瘫痪子系统
      * @param x 画布横坐标
      * @param y 画布纵坐标
-     * @param age 从瘫痪时刻起实际播放的 tick 数
+     * @param age 从结果生效时刻起实际播放的 tick 数
      */
-    void place(ReplayDamage module, float x, float y, float age) {
+    void place(Subject subject, float x, float y, float age) {
+        if (!Float.isFinite(x) || !Float.isFinite(y)) return;
         Slot best = null, oldest = null;
         float score = Float.POSITIVE_INFINITY;
         for (var slot : slots) {
-            if (slot.module == module) {
+            if (slot.subject == subject) {
                 best = slot;
                 break;
             }
-            if (slot.module != null) {
-                if (oldest == null || slot.module.disabled < oldest.module.disabled) oldest = slot;
+            if (slot.subject != null) {
+                if (oldest == null || priority(slot.subject, oldest.subject) < 0) oldest = slot;
                 continue;
             }
-            float dx = x - ReplayRenderer.W * (slot.left ? .25f : .75f);
-            float dy = y - ReplayRenderer.H * (slot.top ? .1f : .9f);
-            float distance = dx * dx + dy * dy;
-            if (distance < score) {
+            float distance = slot.distance(x, y);
+            if (best == null || distance < score) {
                 best = slot;
                 score = distance;
             }
         }
         if (best == null) {
-            if (module.disabled <= oldest.module.disabled) return;
+            if (priority(subject, oldest.subject) <= 0) return;
             best = oldest;
         }
-        if (best.module != module) best.name = null;
-        best.module = module;
-        best.x = x;
-        best.y = y;
-        best.age = age;
+        best.assign(subject, x, y, age);
+    }
+
+    /** 同一时刻、同级别的结果保持采集顺序。 */
+    private static int priority(Subject a, Subject b) {
+        int order = Integer.compare(a.tick(), b.tick());
+        return order == 0 ? a.kind().compareTo(b.kind()) : order;
     }
 
     /**
-     * 渲染线程按同一行的两个模块分配宽度，短名称让出空白，左右底板间隔至少四个单位。
+     * 渲染线程按同一行的两个标注分配宽度，短名称让出空白，左右底板间隔至少四个单位。
      *
      * @param font 游戏字体
+     * @return 本帧是否有可见标注
      */
-    void layout(Font font) {
-        int statusWidth = 0;
-        status = null;
+    boolean layout(Font font) {
+        boolean visible = false;
         for (Slot slot : slots) {
             slot.desired = 0;
-            if (slot.module == null) continue;
-            if (status == null) {
-                status = MMLanguageRegistry.GUI_REWARD_DISABLE.translated().getString();
-                statusWidth = font.width(status);
-            }
+            if (slot.subject == null) continue;
+            visible = true;
             if (slot.name == null) {
-                slot.name = Language.getInstance().getOrDefault(slot.module.nameKey,
-                        MMLanguageRegistry.GUI_REWARD_SCOPE_SUBSYSTEM.translated().getString());
+                slot.name = slot.subject.name();
+                slot.status = (switch (slot.kind) {
+                    case HIT -> MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_HIT;
+                    case DISABLE -> MMLanguageRegistry.GUI_REWARD_DISABLE;
+                    case KILL -> MMLanguageRegistry.GUI_REWARD_KILL;
+                }).translated().getString();
             }
-            slot.desired = font.width(slot.name) + 11 + statusWidth;
+            slot.desired = font.width(slot.name) + 11 + font.width(slot.status);
         }
         int rowWidth = ReplayRenderer.W - 14;
         for (int i = 0; i < slots.length; i++) {
-            if (slots[i].module == null) continue;
+            if (slots[i].subject == null) continue;
             int other = slots[i ^ 1].desired;
-            slots[i].layout(font, rowWidth - Math.min(rowWidth / 2, other), statusWidth);
+            slots[i].layout(font, rowWidth - Math.min(rowWidth / 2, other), font.width(slots[i].status));
         }
+        return visible;
     }
 }

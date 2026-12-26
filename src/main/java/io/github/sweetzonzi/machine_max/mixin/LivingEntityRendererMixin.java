@@ -2,11 +2,11 @@ package io.github.sweetzonzi.machine_max.mixin;
 
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatHumanoidPose;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
@@ -64,38 +64,10 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity> {
     private void machine_Max$redirectSetupRotations(LivingEntityRenderer<?, ?> renderer, T entity,
                                                      PoseStack poseStack, float bob, float yBodyRot,
                                                      float partialTick, float scale) {
-        float renderBodyYaw = yBodyRot;
-        if (entity == machine_Max$seatRenderEntity) {
-            if (machine_Max$lockBodyToSeat) {
-                renderBodyYaw = 180.0F;
-            } else if (machine_Max$seatRenderRotation != null) {
-                renderBodyYaw = machine_Max$toSeatLocalBodyYaw(yBodyRot, machine_Max$seatRenderRotation);
-            }
-        }
+        float renderBodyYaw = entity == machine_Max$seatRenderEntity
+                ? SeatHumanoidPose.renderBodyYaw(yBodyRot, machine_Max$seatRenderRotation, machine_Max$lockBodyToSeat)
+                : yBodyRot;
         setupRotations(entity, poseStack, bob, renderBodyYaw, partialTick, scale);
-    }
-
-    /**
-     * 将世界水平朝向投回座椅局部水平面，再解出原版旋转函数需要的局部 yaw。
-     * 定位器可以包含 pitch、roll 或倒置姿态，因此不能只用 locator 的 Y 角做相减。
-     * 若目标方向与座椅局部 up 轴平行，其水平投影退化且 yaw 无法表示，此时采用局部零角作为稳定回退。
-     *
-     * @param worldBodyYaw 插值后的世界身体偏航角，单位为度
-     * @param seatRotation 本次渲染实际应用的定位器世界旋转
-     * @return 座椅局部坐标系中的身体偏航角，单位为度
-     */
-    @Unique
-    private static float machine_Max$toSeatLocalBodyYaw(float worldBodyYaw, Quaternionf seatRotation) {
-        float yawRadians = (float) Math.toRadians(worldBodyYaw);
-        Vector3f localForward = new Vector3f(
-                -(float) Math.sin(yawRadians), 0.0F, (float) Math.cos(yawRadians));
-        new Quaternionf(seatRotation).invert().transform(localForward);
-
-        if (localForward.x * localForward.x + localForward.z * localForward.z < 1.0E-8F) {
-            // 目标方向与座椅局部 up 轴平行，单独的 yaw 无法表达该朝向。
-            return 0.0F;
-        }
-        return Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-localForward.x, localForward.z)));
     }
 
     /**

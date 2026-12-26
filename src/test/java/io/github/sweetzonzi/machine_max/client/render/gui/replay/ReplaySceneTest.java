@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.render.gui.replay;
 
+import io.github.sweetzonzi.machine_max.client.render.gui.XrayOutline;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.SubsystemDurabilityColors;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload.Entry;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload.Feedback;
@@ -14,21 +15,89 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 不依赖游戏世界、GPU 或客户端单例的时间线测试。 */
 class ReplaySceneTest {
+    /**
+     * 座椅和身体各转 90°，检查非等比缩放沿座椅轴生效，且与实体自身倍率相乘。
+     * 两倍大的实体，其 0.5 方块高的枢轴位于模型脚点上方 0.25 个模型单位。
+     */
+    @Test
+    void passengerScaleUsesSeatAxesAndKeepsRenderPivot() {
+        var pivot = new Vec3(3, 2, -4);
+        var seat = new Quaternionf().rotationY((float) Math.PI / 2);
+        var pose = ReplayCrewModel.modelPose(pivot, seat, new Vec3(.5, .75, 1.25), 90, 2).last().pose();
+        var center = new Vector3f(0, 1.501f - .25f, 0);
+        assertTrue(pose.transformPosition(center).equals(pivot.toVector3f(), 1e-5f));
+        assertTrue(pose.transformDirection(new Vector3f(1, 0, 0)).equals(new Vector3f(2.5f, 0, 0), 1e-5f));
+        assertTrue(pose.transformDirection(new Vector3f(0, 1, 0)).equals(new Vector3f(0, -1.5f, 0), 1e-5f));
+        assertTrue(pose.transformDirection(new Vector3f(0, 0, 1)).equals(new Vector3f(0, 0, -1), 1e-5f));
+    }
+
+    /** 同一乘员的伤情由游标推进，同帧多次结算只保留击杀。 */
+    @Test
+    void crewDoesNotPreviewKills() {
+        var member = new ReplayCrew(new ReplayTrack(), 0, 1, 8, null, "driver", "player");
+        assertFalse(member.hasResult());
+        member.strike(10, false);
+        member.strike(12, false);
+        member.strike(12, true);
+        member.strike(12, false);
+        assertTrue(member.hasResult());
+        member.sample(9);
+        assertTrue(member.tick() > 9);
+        member.sample(11.99f);
+        assertEquals(10, member.tick());
+        assertEquals(ReplayLabels.Kind.HIT, member.kind());
+        member.sample(12);
+        assertEquals(12, member.tick());
+        assertEquals(ReplayLabels.Kind.KILL, member.kind());
+        member.sample(40);
+        assertEquals(ReplayLabels.Kind.KILL, member.kind());
+    }
+
+    /** 连射间换座、换人都按战果时刻交接，其他刚体上相同序号的座位不受影响。 */
+    @Test
+    void seatChangesRetireOnlyThePreviousOccupant() {
+        var turret = new ReplayTrack();
+        var driver = new ReplayCrew(turret, 0, 1, 8, null, "driver", "player");
+        assertTrue(driver.match(turret, 0, 1, 10));
+        assertFalse(driver.match(new ReplayTrack(), 0, 2, 11));
+        assertFalse(driver.match(turret, 1, 1, 12));
+        assertTrue(driver.visible(11.99f));
+        assertFalse(driver.visible(12));
+        assertFalse(driver.match(turret, 0, 1, 14));
+        var gunner = new ReplayCrew(turret, 1, 1, 12, null, "gunner", "player");
+        assertFalse(gunner.visible(11));
+        assertTrue(gunner.visible(12));
+        assertFalse(gunner.match(turret, 1, 2, 15));
+        assertFalse(gunner.visible(15));
+    }
+
     /** 首击前固定，间隙保持末次样本，炮塔越过 ±180° 时沿短弧通过。 */
     @Test
     void frozenLeadInAndShortestArc() {
         var track = new ReplayTrack();
         var input = new Vector3f(4, 0, 0);
         var angle = new Quaternionf().rotationY((float) Math.toRadians(179));
-        track.put(10, input, angle);
-        track.put(12, input.set(8, 0, 0), angle.rotationY((float) Math.toRadians(-179)));
+        track.put(10, input, angle, 200);
+        track.put(12, input.set(8, 0, 0), angle.rotationY((float) Math.toRadians(-179)), 0);
         track.sample(7);
         assertEquals(4f, track.position.x);
+        assertEquals(255, track.healthByte);
         track.sample(11.5f);
         assertEquals(6f, track.position.x);
+        assertEquals(200, track.healthByte);
         assertEquals(-1f, track.rotation.transform(new Vector3f(0, 0, 1)).z, .0001);
         track.sample(50);
         assertEquals(8f, track.position.x);
+        assertEquals(0, track.healthByte);
+    }
+
+    /** 共享轮廓使用红绿两通道区分目标，蓝通道独立表示子零件耐久或乘员固定色。 */
+    @Test
+    void outlineIdsAndHealthOccupySeparateChannels() {
+        assertEquals(0xff3412ff, XrayOutline.idColor(0x1234, 255));
+        assertEquals(0xff341200, XrayOutline.idColor(0x1234, 0));
+        assertEquals(0xff000180, XrayOutline.idColor(256, 128));
+        assertNotEquals(XrayOutline.idColor(1, 255), XrayOutline.idColor(257, 255));
     }
 
     /** 连射期间反复覆盖已播数据，读端每次都取得相邻两帧。 */
@@ -39,11 +108,12 @@ class ReplaySceneTest {
         assertEquals(-3f, scene.cursor(0));
         assertEquals(0f, scene.cursor(3));
         for (int tick = 0; tick < 4000; ++tick) {
-            track.put(tick, new Vector3f(tick, 1, 5), new Quaternionf());
+            track.put(tick, new Vector3f(tick, 1, 5), new Quaternionf(), tick & 255);
             if (tick % 4 == 0) scene.last = tick;
             float time = scene.cursor(tick + .5f);
             track.sample(time);
             assertEquals(Math.max(0, time), track.position.x, .001);
+            assertEquals(time < 0 ? 255 : (int) time & 255, track.healthByte);
             assertTrue(tick - time <= 9);
         }
     }

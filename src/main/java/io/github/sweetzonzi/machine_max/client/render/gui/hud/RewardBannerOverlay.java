@@ -44,7 +44,8 @@ public final class RewardBannerOverlay {
             Map.entry("subsystem_hit", "subsystem-hit"), Map.entry("connector_detach", "connector-detach"),
             Map.entry("subsystem_disable", "subsystem-paralyzed"), Map.entry("part_destroy", "part-destroyed"),
             Map.entry("track_break", "track-broken"), Map.entry("vehicle_destroy", "vehicle-destroyed"),
-            Map.entry("repair", "repair"), Map.entry("experience", "exp"), Map.entry("kill", "kill"));
+            Map.entry("repair", "repair"), Map.entry("experience", "exp"), Map.entry("kill", "kill"),
+            Map.entry("entity_hit", "entity-hit"));
     private static ClientLevel level;
     private static Document document;
     private static RewardBannerView view;
@@ -66,6 +67,11 @@ public final class RewardBannerOverlay {
                 subsystemName(reward.subPartId, reward.subsystemIndex), MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_HIT.translated(), ""));
         registerPresentation(TrackHitReward.class, reward -> new Presentation("track_hit", trackName(),
                 MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_HIT.translated(), ""));
+        registerPresentation(EntityHitReward.class, reward -> {
+            var entity = level == null || reward.entityId < 0 ? null : level.getEntity(reward.entityId);
+            return new Presentation("entity_hit", entity == null ? "" : entity.getDisplayName().getString(),
+                    MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_HIT.translated(), "");
+        });
         registerPresentation(RepairReward.class, reward -> new Presentation("repair", partName(reward.subPartId),
                 MMLanguageRegistry.HUD_HINT_RP_ADD_REASON_REPAIR.translated(), ""));
         registerPresentation(ExperienceReward.class, reward -> new Presentation("experience", "",
@@ -128,7 +134,7 @@ public final class RewardBannerOverlay {
 
     record Badge(String style, String icon) {}
 
-    /** 图标按结果累计，部件、子系统及履带命中各占一行；两者都不改变服务端结算。 */
+    /** 图标按结果累计，部件、子系统、履带与生物命中各占一行。 */
     static final class BannerEntries {
         private static final int MAX_ROWS = 6;
         final LinkedHashMap<Badge, Long> badges = new LinkedHashMap<>();
@@ -151,12 +157,18 @@ public final class RewardBannerOverlay {
             Object key = switch (reward) {
                 case HitReward hit -> hit.outcome == HitReward.Outcome.TRACK_ABSORBED ? TrackHitReward.class : HitReward.class;
                 case SubsystemHitReward ignored -> SubsystemHitReward.class;
+                case EntityHitReward ignored -> EntityHitReward.class;
                 case TrackHitReward ignored -> TrackHitReward.class;
                 case RepairReward ignored -> RepairReward.class;
                 case ExperienceReward ignored -> ExperienceReward.class;
                 default -> sequence++;
             };
             Row previous = rows.get(key);
+            // 混合目标只显示动作和次数，避免把整行分数归给最近一名生物。
+            if (reward instanceof EntityHitReward && previous != null
+                    && !previous.presentation.target.equals(presentation.target)) {
+                presentation = new Presentation(presentation.style, "", presentation.label, presentation.icon);
+            }
             long hold = key instanceof Long ? RewardBannerMotion.EVENT_ROW_HOLD_MS : RewardBannerMotion.ROUTINE_ROW_HOLD_MS;
             // 查不到最新目标时不拿旧目标冒充；顶部各结果的计数独立于明细是否挤出。
             rows.put(key, new Row(key, presentation, sum(previous == null ? 0 : previous.count, count),
@@ -298,7 +310,7 @@ public final class RewardBannerOverlay {
             case "track_break", "connector_detach" -> 6;
             case "penetrated" -> 4;
             case "repair", "experience" -> 3;
-            case "subsystem_hit", "track_hit" -> 2;
+            case "subsystem_hit", "track_hit", "entity_hit" -> 2;
             case "blocked", "ricochet" -> 1;
             default -> 0;
         };

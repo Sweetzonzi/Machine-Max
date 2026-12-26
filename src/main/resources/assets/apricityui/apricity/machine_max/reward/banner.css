@@ -126,6 +126,7 @@ html, body { margin: 0; width: 100%; height: 100%; pointer-events: none; }
 .reward-scope-mark { flex: none; width: 6px; height: 6px; background-color: #b0c1c0; }
 .reward-row[data-scope="part"] .reward-scope-mark { background-color: var(--reward-part); }
 .reward-row[data-scope="subsystem"] .reward-scope-mark { background-color: #bb9afa; }
+.reward-row[data-reward="entity_hit"] .reward-scope-mark { background-color: #ffbd58; }
 .reward-row[data-scope="track"] .reward-scope-mark, .reward-row[data-scope="vehicle"] .reward-scope-mark { background-color: #ffd166; }
 .reward-row[data-reward="kill"] .reward-scope-mark { background-color: var(--reward-kill); }
 .reward-detail { font-weight: 700; }
@@ -139,6 +140,7 @@ html, body { margin: 0; width: 100%; height: 100%; pointer-events: none; }
 
 [data-reward="blocked"], [data-reward="ricochet"] { --reward-accent: #b4bec0; }
 [data-reward="track_hit"] { --reward-accent: #d8c36a; }
+[data-reward="entity_hit"] { --reward-accent: #ffbd58; }
 [data-reward="experience"] { --reward-accent: #f5d77e; }
 [data-reward="repair"] { --reward-accent: #8de4b3; }
 [data-reward="connector_detach"], [data-reward="track_break"] { --reward-accent: #ff9f43; }

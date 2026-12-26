@@ -214,7 +214,7 @@ public final class WeaponSelectorOverlay {
                 detachPreviewElements(overlayDocument);
                 Element modelEl = overlayDocument.getElementById("ws-model");
                 if (modelEl instanceof VehicleModelElement vehicleModel) {
-                    vehicleModel.releaseWeaponSurface();
+                    vehicleModel.releaseOutlineSurface();
                 }
                 setHidden(overlayDocument, true);
                 overlayDocument.remove();

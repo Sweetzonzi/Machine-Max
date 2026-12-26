@@ -124,6 +124,8 @@ public final class RewardManager {
         void add(PlayerReward reward) {
             Object key = switch (reward) {
                 case HitReward hit -> hit.outcome;
+                // 一批破片可能击中多名乘员，逐个保留座位地址。横幅在客户端汇总。
+                case EntityHitReward hit -> hit.entityId;
                 case SubsystemHitReward ignored -> SubsystemHitReward.class;
                 case TrackHitReward ignored -> TrackHitReward.class;
                 case RepairReward ignored -> RepairReward.class;

@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.client.render.gui.replay;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.score_reward.EntityReward;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload.Entry;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload.Feedback;
 import net.minecraft.resources.ResourceLocation;
@@ -29,6 +30,7 @@ final class ReplayScene {
     final ReplayLabels labels = new ReplayLabels();
     final ArrayDeque<Wave> waves = new ArrayDeque<>();
     final ArrayDeque<Fragment> fragments = new ArrayDeque<>();
+    Vec3 crewDirection = Vec3.ZERO;
     Vec3 direction = Vec3.ZERO;
     float scale;
     float offsetX, offsetY;
@@ -181,22 +183,14 @@ final class ReplayScene {
             if (waves.size() == 16) waves.removeFirst();
             waves.add(wave);
         }
-        var target = targets.get(vehicle.uuid);
-        if (target == null) {
-            boolean full = targets.size() >= MAX_TARGETS;
-            if (full && (entry.feedback() != Feedback.DISABLED || !makeRoomForDisable(vehicle.uuid))) {
-                if (extra.size() < 12) extra.put(vehicle.uuid, point);
-                return;
-            }
-            target = new ReplayTarget(vehicle, sub, origin, tick, entry.feedback() != Feedback.EXTERIOR);
-            if (full) targets.putFirst(vehicle.uuid, target);
-            else targets.put(vehicle.uuid, target);
-        }
+        var target = target(vehicle, sub, point, tick, entry.feedback() != Feedback.EXTERIOR,
+                entry.feedback() == Feedback.DISABLED);
+        if (target == null) return;
         var body = target.capture(sub, origin, tick);
         var box = sub.hitBoxes.get(entry.hitBoxKey());
         boolean subsystem = box != null && box.getSubsystem() != null;
         if (entry.feedback() == Feedback.EXTERIOR && subsystem) return;
-        target.contact(body, entry, subsystem, tick);
+        target.contact(sub, body, entry, subsystem, tick);
         if (hits.size() == MAX_HITS) hits.removeFirst();
         var hit = new Hit(tick, target, body, sub, entry, point);
         hit.fragment = spallIds.containsKey(entry.projectileId());
@@ -204,18 +198,62 @@ final class ReplayScene {
     }
 
     /**
-     * 客户端主线程让瘫痪目标优先于同一轮射击打落的单个刚体。仅将没有瘫痪记录的单刚体
+     * 客户端主线程处理独立的乘员命中。与车体接触共享一辆车和同一条时间线，
+     * 没有装甲交点时仅使用观察方向构图，不生成弹道、装甲标记或破片。
+     *
+     * @param vehicle 目标装配体
+     * @param sub 座位宿主
+     * @param reward 乘员战果
+     * @param point 宿主世界坐标
+     * @param direction 从射手看向目标的方向
+     * @param tick 记录时刻
+     */
+    void addCrew(VehicleCore vehicle, SubPart sub, EntityReward reward, Vec3 point, Vec3 direction, int tick) {
+        last = tick;
+        var target = target(vehicle, sub, point, tick, reward.crew.interior(), true);
+        if (target == null) return;
+        if (crewDirection.lengthSqr() < .5) crewDirection = direction;
+        target.crewContact(sub, target.capture(sub, origin, tick), reward, tick);
+    }
+
+    /**
+     * 客户端主线程为车体和乘员共用目标预算。超限的普通目标只保留位置提示。
+     *
+     * @param vehicle 目标装配体
+     * @param sub 首次接触的刚体
+     * @param point 世界位置
+     * @param tick 记录时刻
+     * @param interior 允许展开内构
+     * @param priority 乘员战果或子系统瘫痪，可优先占用名额
+     * @return 场景内的整车快照，超限时为空
+     */
+    private ReplayTarget target(VehicleCore vehicle, SubPart sub, Vec3 point, int tick, boolean interior, boolean priority) {
+        var target = targets.get(vehicle.uuid);
+        if (target != null) return target;
+        boolean full = targets.size() >= MAX_TARGETS;
+        if (full && (!priority || !makeRoom(vehicle.uuid))) {
+            if (extra.size() < 12) extra.put(vehicle.uuid, point);
+            return null;
+        }
+        target = new ReplayTarget(vehicle, sub, origin, tick, interior);
+        if (full) targets.putFirst(vehicle.uuid, target);
+        else targets.put(vehicle.uuid, target);
+        return target;
+    }
+
+    /**
+     * 客户端主线程让乘员或瘫痪目标优先于同一轮射击打落的单个刚体。仅将没有瘫痪记录的单刚体
      * 降为位置提示，同时释放对其几何和轨迹的引用。
      *
      * @param incoming 需要完整展示的目标
      * @return 是否腾出了完整目标名额
      */
-    private boolean makeRoomForDisable(UUID incoming) {
+    private boolean makeRoom(UUID incoming) {
         var iterator = targets.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
             var target = entry.getValue();
-            if (target.bodies.size() != 1 || !target.disabledModules.isEmpty()) continue;
+            if (target.bodies.size() != 1 || !target.disabledModules.isEmpty() || !target.crew.isEmpty()) continue;
             extra.remove(incoming);
             if (extra.size() < 12) {
                 for (var hit : hits) {
@@ -245,6 +283,10 @@ final class ReplayScene {
         if (time - last >= HOLD) return true;
         while (!hits.isEmpty() && time - hits.getFirst().tick > 16) hits.removeFirst();
         while (!fragments.isEmpty() && time - fragments.getFirst().tick() > 12) fragments.removeFirst();
+        for (var target : targets.values()) {
+            target.crew.removeIf(member -> time >= member.until);
+            for (var member : target.crew) member.sample(time);
+        }
         spallIds.values().removeIf(t -> now - t > 16);
         waves.removeIf(w -> (time - w.tick()) > w.radius() / w.speed() + 7);
         if (now - last <= HOLD) {

@@ -283,6 +283,7 @@ final class RewardBannerView {
                 case "subsystem_hit", "subsystem_disable" -> "subsystem";
                 case "track_hit", "track_break" -> "track";
                 case "vehicle_destroy" -> "vehicle";
+                case "entity_hit", "kill" -> "entity";
                 default -> "other";
             };
             Component scopeLabel = switch (scope) {
@@ -290,7 +291,8 @@ final class RewardBannerView {
                 case "subsystem" -> MMLanguageRegistry.GUI_REWARD_SCOPE_SUBSYSTEM.translated();
                 case "track" -> MMLanguageRegistry.GUI_PANEL_TRACKS.translated();
                 case "vehicle" -> MMLanguageRegistry.GUI_REWARD_SCOPE_VEHICLE.translated();
-                default -> Component.translatable(rewardStyle.equals("kill") ? "stat.mobsButton" : "stat.generalButton");
+                case "entity" -> Component.translatable("stat.mobsButton");
+                default -> Component.translatable("stat.generalButton");
             };
             visual.setAttribute("data-reward", rewardStyle);
             visual.setAttribute("data-scope", scope);

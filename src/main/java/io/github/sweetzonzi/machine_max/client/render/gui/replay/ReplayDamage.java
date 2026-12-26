@@ -1,13 +1,15 @@
 package io.github.sweetzonzi.machine_max.client.render.gui.replay;
 
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.SubsystemDurabilityColors;
+import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
+import net.minecraft.locale.Language;
 import org.joml.Vector3f;
 
 /**
  * 客户端单线程的子系统显色轨道。一组命中箱可共用同一轨道。
  * 保存已确认的损伤颜色和瘫痪标注所需的名称键、刚体轨道与局部中心，不持有游戏对象。
  */
-final class ReplayDamage {
+final class ReplayDamage implements ReplayLabels.Subject {
     static final int HEALTHY = SubsystemDurabilityColors.withAlpha(SubsystemDurabilityColors.colorFor(1, 1), 0x99);
     static final int DESTROYED = SubsystemDurabilityColors.withAlpha(SubsystemDurabilityColors.colorFor(0, 1), 0xe6);
     private int[] colors;
@@ -26,6 +28,14 @@ final class ReplayDamage {
      */
     ReplayDamage(String nameKey) {
         this.nameKey = nameKey;
+    }
+
+    @Override public int tick() { return disabled; }
+    @Override public ReplayLabels.Kind kind() { return ReplayLabels.Kind.DISABLE; }
+
+    @Override
+    public String name() {
+        return Language.getInstance().getOrDefault(nameKey, MMLanguageRegistry.GUI_REWARD_SCOPE_SUBSYSTEM.translated().getString());
     }
 
     /**

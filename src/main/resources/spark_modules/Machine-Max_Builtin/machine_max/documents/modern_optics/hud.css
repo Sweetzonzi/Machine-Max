@@ -52,6 +52,7 @@ i {
    ------------------------------------------------------------ */
 
 .mm-speed {
+  padding-left: var(--stack-left, 0px);
   display: flex;
   flex-direction: column;
   gap: 2px;

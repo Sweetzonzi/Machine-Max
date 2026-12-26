@@ -41,6 +41,7 @@ public record RewardType<T extends PlayerReward>(Class<T> rewardClass, StreamCod
         register.register(id("track_break"), new RewardType<>(TrackBreakReward.class, TrackBreakReward.STREAM_CODEC));
         register.register(id("subsystem_hit"), new RewardType<>(SubsystemHitReward.class, SubsystemHitReward.STREAM_CODEC));
         register.register(id("track_hit"), new RewardType<>(TrackHitReward.class, TrackHitReward.STREAM_CODEC));
+        register.register(id("entity_hit"), new RewardType<>(EntityHitReward.class, EntityHitReward.STREAM_CODEC));
     }
 
     /**

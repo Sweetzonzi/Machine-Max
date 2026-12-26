@@ -20,6 +20,7 @@ import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -296,6 +297,22 @@ class SeatPassengerPoseTest {
         assertEquals(0f, shoulder.x, 1e-4f);
         assertEquals(6f, Math.abs(shoulder.z), 1e-3f);
         assertTrue(shoulder.y > 0f, "Tilting torso forward lowers shoulder (+Y in vanilla ModelPart)");
+    }
+
+    /** 原版应用 180° 减身体偏航。锁定坐姿时模型鼻尖沿定位器 -Z，自由转身保留世界朝向。 */
+    @Test
+    void seatedBodyUsesNegativeZAndFreeBodyKeepsWorldHeading() {
+        var seat = new Quaternionf().rotationYXZ(.73f, -.21f, .17f);
+        var facing = new Vector3f(0, 0, -1);
+        float locked = SeatHumanoidPose.renderBodyYaw(30, seat, true);
+        var model = new Quaternionf(seat).rotateY((float) Math.toRadians(180 - locked));
+        assertTrue(model.transform(new Vector3f(facing)).equals(seat.transform(new Vector3f(facing)), 1e-5f));
+
+        var side = new Quaternionf().rotationY((float) Math.PI / 2);
+        float free = SeatHumanoidPose.renderBodyYaw(0, side, false);
+        var world = new Quaternionf(side).rotateY((float) Math.toRadians(180 - free));
+        assertTrue(world.transform(new Vector3f(facing)).equals(new Vector3f(0, 0, 1), 1e-5f));
+        assertEquals(0, SeatHumanoidPose.renderBodyYaw(0, new Quaternionf().rotationX((float) Math.PI / 2), false));
     }
 
     @Test

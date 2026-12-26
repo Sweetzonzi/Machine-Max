@@ -4,9 +4,13 @@ import cn.solarmoon.spark_core.animation.model.origin.OBone;
 import cn.solarmoon.spark_core.animation.model.origin.OCube;
 import cn.solarmoon.spark_core.animation.model.origin.OPolygon;
 import cn.solarmoon.spark_core.util.SparkMathKt;
+import io.github.sweetzonzi.machine_max.client.render.gui.XrayOutline;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.score_reward.EntityKillReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.EntityReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.PartDestroyReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.SubsystemDisableReward;
@@ -14,6 +18,8 @@ import io.github.sweetzonzi.machine_max.common.score_reward.VehicleDestroyReward
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload.Entry;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload.Feedback;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import net.minecraft.locale.Language;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -28,7 +34,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 客户端回放中的一辆载具。只持有外观和子系统骨骼的几何、寻址键和位姿样本，
+ * 客户端回放中的一辆载具。只持有外观、子系统和乘员的几何、寻址键和位姿样本，
  * 目标离开同步范围或解体后仍能播完。渲染与采样都在客户端主线程。
  */
 final class ReplayTarget {
@@ -39,6 +45,8 @@ final class ReplayTarget {
     private record Module(int owner, int index) {}
     private final Map<Module, ReplayDamage> modules = new LinkedHashMap<>();
     final List<ReplayDamage> disabledModules = new ArrayList<>();
+    final List<ReplayCrew> crew = new ArrayList<>();
+    private static final int MAX_CREW = 32;
     int destroyed = Integer.MAX_VALUE;
     static final int MAX_CUBES = 6144;
     static final int MAX_MODULE_CUBES = 4096;
@@ -154,14 +162,15 @@ final class ReplayTarget {
         }
 
         /**
-         * 客户端主线程只读同步位姿，避免接触物理线程的刚体。
+         * 客户端主线程同步采集刚体位姿与轮廓耐久，避免接触物理线程的刚体。
          *
          * @param sub 当前同步实例
          * @param origin 本段回放的世界原点
          * @param tick 采样时刻
          */
         void record(SubPart sub, Vec3 origin, int tick) {
-            track.put(tick, SparkMathKt.toVec3(sub.getPosition()).subtract(origin).toVector3f(), sub.getQuaternionf());
+            track.put(tick, SparkMathKt.toVec3(sub.getPosition()).subtract(origin).toVector3f(),
+                    sub.getQuaternionf(), XrayOutline.healthByte(sub));
         }
     }
 
@@ -317,14 +326,15 @@ final class ReplayTarget {
     /**
      * 客户端主线程记录本车首次有效穿透和各子系统结算时刻。连射中的未击穿接触保持已展开的状态。
      *
+     * @param sub 受击子零件
      * @param body 受击刚体
      * @param entry 射手结算条目
      * @param subsystem 命中箱是否绑定子系统
      * @param tick 命中时刻
      */
-    void contact(Body body, Entry entry, boolean subsystem, int tick) {
+    void contact(SubPart sub, Body body, Entry entry, boolean subsystem, int tick) {
         if (!interior) return;
-        if (reveals(entry, subsystem)) revealTick = Math.min(revealTick, tick);
+        if (reveals(entry, subsystem)) reveal(sub.level, tick);
         if (!subsystem) return;
         Feedback feedback = entry.feedback();
         for (var surface : body.surfaces) {
@@ -335,6 +345,76 @@ final class ReplayTarget {
                 disable(surface.module, tick);
             }
         }
+    }
+
+    /**
+     * 客户端主线程在首次展开该车时采集各座位的同步乘员，空座不产生模型。
+     *
+     * @param level 当前世界
+     * @param tick 首次获准展示的时刻
+     */
+    private void reveal(Level level, int tick) {
+        if (revealTick != Integer.MAX_VALUE) return;
+        revealTick = tick;
+        for (var body : bodies.values()) {
+            if (!(ObjectManager.getDestroyableObject(level, body.id) instanceof SubPart host)) continue;
+            for (var system : host.ownSubsystems()) {
+                if (crew.size() >= MAX_CREW) return;
+                if (system instanceof SeatSubsystem seat && seat.isOccupied()) {
+                    captureMember(body, seat, seat.getPassengerId(), tick);
+                }
+            }
+        }
+    }
+
+    /**
+     * 客户端主线程按战果中的座椅定位。已死亡、离座的乘员也能占用原来的位置。
+     * 只在内构模式接受座位序号，不能由座椅本身的耐久推断乘员结果。
+     *
+     * @param sub 战果指向的宿主
+     * @param body 已记录的宿主轨道
+     * @param reward 射手收到的乘员战果
+     * @param tick 记录时刻
+     */
+    void crewContact(SubPart sub, Body body, EntityReward reward, int tick) {
+        if (!interior || !reward.crew.interior()
+                || !(sub.subsystemAt(reward.crew.seatIndex()) instanceof SeatSubsystem seat)) return;
+        reveal(sub.level, tick);
+        boolean kill = reward instanceof EntityKillReward;
+        for (var member : crew) {
+            if (member.match(body.track, reward.crew.seatIndex(), reward.entityId, tick)) {
+                member.strike(tick, kill);
+                return;
+            }
+        }
+        if (crew.size() >= MAX_CREW) {
+            var expendable = crew.stream().filter(member -> !member.hasResult()).findFirst();
+            if (expendable.isEmpty()) return;
+            crew.remove(expendable.get());
+        }
+        var member = captureMember(body, seat, reward.entityId, tick);
+        if (member != null) member.strike(tick, kill);
+    }
+
+    /**
+     * 客户端主线程只保留乘员的静态模型与显示名，不持有实体引用。
+     *
+     * @param body 座位宿主
+     * @param seat 已解析的座位
+     * @param id 同维度实体编号
+     * @param tick 该次在座开始展示的时刻
+     * @return 乘员快照，缺少可用几何时为空
+     */
+    @Nullable
+    private ReplayCrew captureMember(Body body, SeatSubsystem seat, int id, int tick) {
+        var entity = seat.getLevel().getEntity(id) instanceof LivingEntity living ? living : null;
+        var model = ReplayCrewModel.capture(seat, entity);
+        if (model == null) return null;
+        String name = entity == null ? Language.getInstance().getOrDefault("subsystem.machine_max.seat")
+                : entity.getDisplayName().getString();
+        var member = new ReplayCrew(body.track, seat.getSubPart().subsystemIndex(seat), id, tick, model, seat.getName(), name);
+        crew.add(member);
+        return member;
     }
 
     /**

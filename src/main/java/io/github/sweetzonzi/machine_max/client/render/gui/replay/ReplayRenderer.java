@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.render.gui.replay;
 
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -9,7 +10,11 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.fbo.OffscreenFbo;
+import io.github.sweetzonzi.machine_max.client.render.MMRenderTypes;
+import io.github.sweetzonzi.machine_max.client.render.gui.XrayOutline;
+import io.github.sweetzonzi.machine_max.client.render.gui.hud.WeaponSelectorOverlay;
 import io.github.sweetzonzi.machine_max.util.Easing;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
@@ -25,10 +30,12 @@ import org.lwjgl.opengl.GL11;
  */
 final class ReplayRenderer implements AutoCloseable {
     static final int W = 192, H = 112;
+    private static final int PIXEL_W = W * 3, PIXEL_H = H * 3;
     private static final int LABEL_RED = 0xffff7466;
     private static final int WHITE = 0xfff4f4f2;
     private static final int INK = 0xff171717;
     private static final int OUTLINE = 0x1ff5f5f5;
+    private static final int CREW_EDGE = 0x8fe3f0;
     private static final int FRAME = 0xb8ffffff;
     private static final int AMBER = 0xffffbd58;
     private static final int RED = 0xffff5542;
@@ -38,6 +45,8 @@ final class ReplayRenderer implements AutoCloseable {
     private final Vector3f normal = new Vector3f(), edge = new Vector3f();
     private BufferBuilder batch;
     private OffscreenFbo fbo;
+    private OffscreenFbo outlineMask;
+    private final Int2IntOpenHashMap partIds = new Int2IntOpenHashMap();
 
     /**
      * 渲染线程绘制回放并恢复主目标及 GUI 变换。
@@ -49,7 +58,7 @@ final class ReplayRenderer implements AutoCloseable {
     void render(GuiGraphics gui, ReplayScene scene, float time) {
         gui.flush();
         if (fbo == null) fbo = OffscreenFbo.fixed(
-                ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "hit_replay"), W * 3, H * 3);
+                ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "hit_replay"), PIXEL_W, PIXEL_H);
         boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean mask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
         int depthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
@@ -62,18 +71,14 @@ final class ReplayRenderer implements AutoCloseable {
             compose(scene, time);
             int width = Math.min(W, Math.max(100, gui.guiWidth() * 3 / 10));
             int height = width * H / W;
-            float x = gui.guiWidth() - width - 9, y = 12;
+            // 快切的载具预览占据右侧，长炮管会延伸到右上角。
+            float x = WeaponSelectorOverlay.isOpen() ? (gui.guiWidth() - width) / 2 : gui.guiWidth() - width - 9;
+            float y = 12;
             float fade = Math.clamp((scene.last + ReplayScene.HOLD - time) / 5f, 0f, 1f);
             RenderSystem.setShaderColor(1, 1, 1, fade);
             RenderSystem.setShaderTexture(0, fbo.getColorTextureId());
             RenderSystem.setShader(GameRenderer::getPositionTexShader);
-            Matrix4f pose = gui.pose().last().pose();
-            var quad = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-            quad.addVertex(pose, x, y + height, 0).setUv(0, 0);
-            quad.addVertex(pose, x + width, y + height, 0).setUv(1, 0);
-            quad.addVertex(pose, x + width, y, 0).setUv(1, 1);
-            quad.addVertex(pose, x, y, 0).setUv(0, 1);
-            BufferUploader.drawWithShader(quad.buildOrThrow());
+            blit(gui.pose().last().pose(), x, y, width, height);
             drawLabelText(gui, scene.labels, x, y, width, height, fade);
         } finally {
             RenderSystem.setShaderTexture(0, texture);
@@ -85,6 +90,24 @@ final class ReplayRenderer implements AutoCloseable {
             if (cull) RenderSystem.enableCull(); else RenderSystem.disableCull();
             if (blend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
         }
+    }
+
+    /**
+     * 渲染线程把当前着色器绑定的离屏纹理贴到左上角为原点的矩形。
+     *
+     * @param pose 目标坐标变换
+     * @param x 左边界，单位为目标画布逻辑像素
+     * @param y 上边界，单位为目标画布逻辑像素
+     * @param width 矩形宽度，单位为逻辑像素
+     * @param height 矩形高度，单位为逻辑像素
+     */
+    private static void blit(Matrix4f pose, float x, float y, int width, int height) {
+        var quad = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+        quad.addVertex(pose, x, y + height, 0).setUv(0, 0);
+        quad.addVertex(pose, x + width, y + height, 0).setUv(1, 0);
+        quad.addVertex(pose, x + width, y, 0).setUv(1, 1);
+        quad.addVertex(pose, x, y, 0).setUv(0, 1);
+        BufferUploader.drawWithShader(quad.buildOrThrow());
     }
 
     /**
@@ -128,12 +151,14 @@ final class ReplayRenderer implements AutoCloseable {
                 fading |= exposure > 0 && exposure < 1;
             }
             if (cutaway) {
-                // 剖视层与载具状态图共用低透明度白色轮廓，单独突出受损模块。
+                // 车体分界线在内构下方，乘员描边在受伤填色上方，弹道和引线最后覆盖。
                 bodies(scene, time, Layer.SHELL);
                 RenderSystem.enableDepthTest();
+                outline(scene, time, false);
                 bodies(scene, time, Layer.SYSTEM);
                 RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
                 bodies(scene, time, Layer.DAMAGE);
+                if (crew(scene, time, false)) outline(scene, time, true);
             }
             if (cover) {
                 RenderSystem.enableDepthTest();
@@ -185,6 +210,9 @@ final class ReplayRenderer implements AutoCloseable {
                 scene.direction = scene.origin.subtract(scene.waves.getFirst().point()).normalize();
             }
         }
+        if (scene.direction.lengthSqr() < .5 && scene.crewDirection.lengthSqr() > .5) {
+            scene.direction = scene.crewDirection;
+        }
         Vec3 dir = scene.direction;
         float yaw = (float) Math.atan2(dir.x, -dir.z) + .66f;
         float pitch = (float) Math.clamp(.32 - Math.asin(Math.clamp(dir.y, -1, 1)) * .56, .12, 1.22);
@@ -195,6 +223,16 @@ final class ReplayRenderer implements AutoCloseable {
             if (body.surfaces.isEmpty()) continue;
             model.set(view).translate(body.track.position).rotate(body.track.rotation);
             model.transformAab(body.min, body.max, a, b);
+            left = Math.min(left, a.x);
+            right = Math.max(right, b.x);
+            bottom = Math.min(bottom, a.y);
+            top = Math.max(top, b.y);
+        }
+        for (var target : scene.targets.values()) for (var member : target.crew) {
+            if (!member.visible(time)) continue;
+            member.sample(time);
+            model.set(view).translate(member.pose.position).rotate(member.pose.rotation);
+            model.transformAab(member.model.min, member.model.max, a, b);
             left = Math.min(left, a.x);
             right = Math.max(right, b.x);
             bottom = Math.min(bottom, a.y);
@@ -211,6 +249,94 @@ final class ReplayRenderer implements AutoCloseable {
     }
 
     private enum Layer { SHELL, SYSTEM, DAMAGE, COVER }
+
+    /**
+     * 渲染线程在同一张带深度的编号纹理上依次生成车体和乘员轮廓。编号必须无混合、无光照，
+     * 合成时按着色器输出的预乘色混合，只写回放颜色。着色器不可用时保留纯色模型。
+     *
+     * @param scene 前景组
+     * @param time 当前回放时刻，单位为 tick
+     * @param passengers 为真时绘制固定浅青色乘员轮廓，否则绘制部件耐久轮廓
+     */
+    private void outline(ReplayScene scene, float time, boolean passengers) {
+        var shader = MMRenderTypes.xrayOutlineShader;
+        if (shader == null) return;
+        if (outlineMask == null) outlineMask = OffscreenFbo.fixed(
+                ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "hit_replay_mask"), PIXEL_W, PIXEL_H);
+        RenderSystem.colorMask(true, true, true, true);
+        RenderSystem.disableBlend();
+        try {
+            outlineMask.clearSingle();
+            outlineMask.bindWrite();
+            if (passengers) {
+                crew(scene, time, true);
+            } else {
+                partMask(scene, time);
+            }
+        } finally {
+            fbo.bindWrite();
+            RenderSystem.enableBlend();
+            RenderSystem.colorMask(true, true, true, false);
+        }
+        if (passengers) XrayOutline.configure(shader, PIXEL_W, PIXEL_H, 1f, CREW_EDGE, .97f, .88f, .28f);
+        else XrayOutline.configure(shader, PIXEL_W, PIXEL_H, 1f, WHITE, .48f, .26f, .18f);
+        int previousTexture = RenderSystem.getShaderTexture(0);
+        RenderSystem.disableDepthTest();
+        RenderSystem.depthMask(false);
+        try {
+            RenderSystem.setShaderTexture(0, outlineMask.getColorTextureId());
+            RenderSystem.setShader(() -> shader);
+            RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+            blit(RenderSystem.getModelViewStack(), 0, 0, W, H);
+        } finally {
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            RenderSystem.setShaderTexture(0, previousTexture);
+            RenderSystem.depthMask(true);
+            RenderSystem.enableDepthTest();
+        }
+    }
+
+    /**
+     * 只给剖视车体的可见表面分配紧凑编号。同一部件的多个刚体共用编号，
+     * 非共享耐久的子零件各自保留颜色。空白像素的编号为零。
+     *
+     * @param scene 前景组
+     * @param time 当前回放时刻，单位为 tick
+     */
+    private void partMask(ReplayScene scene, float time) {
+        partIds.clear();
+        begin();
+        for (var target : scene.targets.values()) {
+            if (scene.exposure(time, target.revealTick) <= 0) continue;
+            for (var body : target.bodies.values()) {
+                if (body.surfaces.isEmpty()) continue;
+                int id = partIds.get(body.partRoot);
+                if (id == 0) {
+                    id = partIds.size() + 1;
+                    partIds.put(body.partRoot, id);
+                }
+                int color = XrayOutline.idColor(id, time >= body.destroyed ? 0 : body.track.healthByte);
+                model.set(view).translate(body.track.position).rotate(body.track.rotation);
+                for (var surface : body.surfaces) {
+                    if (surface.module == null) drawId(surface.vertices, color);
+                }
+            }
+        }
+        flush();
+    }
+
+    /**
+     * 渲染线程向编号纹理提交几何，保持编号和耐久字节的精确值。
+     *
+     * @param vertices 刚体局部 XYZ 坐标，每四个顶点为一面
+     * @param color 由 {@link XrayOutline#idColor} 编码的不透明色
+     */
+    private void drawId(float[] vertices, int color) {
+        for (int i = 0; i < vertices.length; i += 3) {
+            batch.addVertex(model, vertices[i], vertices[i + 1], vertices[i + 2]).setColor(color);
+        }
+    }
 
     /**
      * 渲染线程使用同一时刻的所有子零件矩阵，内构与受损件分层进行深度测试。
@@ -244,23 +370,7 @@ final class ReplayRenderer implements AutoCloseable {
                             if (age < 5) color = Easing.lerpColor(0xffffc2a4, color, age / 5);
                         }
                     }
-                    var v = surface.vertices;
-                    for (int i = 0; i < v.length; i += 12) {
-                        model.transformPosition(v[i], v[i+1], v[i+2], a);
-                        model.transformPosition(v[i+3], v[i+4], v[i+5], b);
-                        model.transformPosition(v[i+6], v[i+7], v[i+8], c);
-                        model.transformPosition(v[i+9], v[i+10], v[i+11], d);
-                        b.sub(a, normal).cross(d.sub(a, edge));
-                        if (normal.lengthSquared() < 1e-10f) continue;
-                        normal.normalize();
-                        float light = .52f + .48f * Math.abs(normal.y * .81f + normal.x * .44f - normal.z * .38f);
-                        int shaded = (color & 0xff000000) | (int) (((color >> 16) & 255) * light) << 16
-                                | (int) (((color >> 8) & 255) * light) << 8 | (int) ((color & 255) * light);
-                        batch.addVertex(a).setColor(shaded);
-                        batch.addVertex(b).setColor(shaded);
-                        batch.addVertex(c).setColor(shaded);
-                        batch.addVertex(d).setColor(shaded);
-                    }
+                    drawQuads(surface.vertices, color);
                 }
             }
         }
@@ -288,7 +398,7 @@ final class ReplayRenderer implements AutoCloseable {
     }
 
     /**
-     * 渲染线程先画名义爆炸波，再画真实折点、破片与贴体标识。
+     * 渲染线程在车体与乘员上方绘制名义爆炸波、真实折点、破片与贴体标识。
      *
      * @param scene 前景组
      * @param time 当前播放时刻
@@ -363,16 +473,105 @@ final class ReplayRenderer implements AutoCloseable {
     }
 
     /**
-     * 渲染线程先画引线和模块中心的标记，最后画底板，避免引线穿过文字。
+     * 渲染线程按当前四边形的法线施加与车体一致的固定方向光。
+     *
+     * @param color ARGB 底色
+     * @return 着色结果，退化面返回零
+     */
+    private int shade(int color) {
+        b.sub(a, normal).cross(d.sub(a, edge));
+        if (normal.lengthSquared() < 1e-10f) return 0;
+        normal.normalize();
+        float light = .52f + .48f * Math.abs(normal.y * .81f + normal.x * .44f - normal.z * .38f);
+        return (color & 0xff000000) | (int) (((color >> 16) & 255) * light) << 16
+                | (int) (((color >> 8) & 255) * light) << 8 | (int) ((color & 255) * light);
+    }
+
+    /**
+     * 渲染线程按相同顺序绘制乘员填色和轮廓编号。两层各自测试深度，
+     * 防止座椅或其他乘员完全遮挡受伤目标。
+     *
+     * @param scene 前景组
+     * @param time 当前回放时刻，单位为 tick
+     * @param mask 为真时写编号纹理，否则绘制模型
+     * @return 两层中是否存在可见乘员，空场景跳过描边
+     */
+    private boolean crew(ReplayScene scene, float time, boolean mask) {
+        boolean healthy = crewLayer(scene, time, false, mask);
+        boolean hurt = crewLayer(scene, time, true, mask);
+        return healthy || hurt;
+    }
+
+    /**
+     * 仅提交指定伤情层，编号按整组分配，受击换层时保持唯一。
+     *
+     * @param scene 前景组
+     * @param time 当前回放时刻
+     * @param hurt 本层绘制受击乘员，为假时绘制其余乘员
+     * @param mask 为真时写编号纹理，否则按方向光和伤情填色
+     * @return 本层是否提交了可见乘员
+     */
+    private boolean crewLayer(ReplayScene scene, float time, boolean hurt, boolean mask) {
+        boolean started = false;
+        int id = 0;
+        for (var target : scene.targets.values()) {
+            float exposure = scene.exposure(time, target.revealTick);
+            if (exposure <= 0) continue;
+            for (var member : target.crew) {
+                ++id;
+                if (!member.visible(time) || (time >= member.tick()) != hurt) continue;
+                if (!started) {
+                    RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+                    begin();
+                    started = true;
+                }
+                model.set(view).translate(member.pose.position).rotate(member.pose.rotation);
+                if (mask) {
+                    drawId(member.model.vertices, XrayOutline.idColor(id, 255));
+                    continue;
+                }
+                boolean killed = member.kind() == ReplayLabels.Kind.KILL;
+                float flash = hurt ? Math.clamp(1 - scene.elapsed(time, member.tick()) / 5, 0f, 1f) : 0;
+                int tint = !hurt ? ReplayDamage.HEALTHY : killed ? Easing.lerpColor(RED, 0xffffa17c, flash)
+                        : Easing.lerpColor(AMBER, 0xffffefa3, flash);
+                drawQuads(member.model.vertices, alpha(tint, exposure));
+            }
+        }
+        if (started) flush();
+        return started;
+    }
+
+    /**
+     * 渲染线程使用当前模型变换和固定方向光，向同一批次提交车体、内构或乘员的纯色面。
+     *
+     * @param vertices 刚体局部 XYZ 坐标，每四个顶点为一面
+     * @param color 带透明度的底色
+     */
+    private void drawQuads(float[] vertices, int color) {
+        for (int i = 0; i < vertices.length; i += 12) {
+            model.transformPosition(vertices[i], vertices[i + 1], vertices[i + 2], a);
+            model.transformPosition(vertices[i + 3], vertices[i + 4], vertices[i + 5], b);
+            model.transformPosition(vertices[i + 6], vertices[i + 7], vertices[i + 8], c);
+            model.transformPosition(vertices[i + 9], vertices[i + 10], vertices[i + 11], d);
+            int shaded = shade(color);
+            if (shaded == 0) continue;
+            batch.addVertex(a).setColor(shaded);
+            batch.addVertex(b).setColor(shaded);
+            batch.addVertex(c).setColor(shaded);
+            batch.addVertex(d).setColor(shaded);
+        }
+    }
+
+    /**
+     * 渲染线程先画引线和标注中心的标记，最后画底板，避免引线穿过文字。
      *
      * @param labels 当前画面的四个标注位置
      */
     private void drawLeaders(ReplayLabels labels) {
-        labels.layout(Minecraft.getInstance().font);
-        if (labels.status == null) return;
+        if (!labels.layout(Minecraft.getInstance().font)) return;
         begin();
         for (var slot : labels.slots) {
-            if (slot.module == null) continue;
+            if (slot.subject == null) continue;
             float endX = Math.clamp(slot.x + (slot.left ? -14 : 14), slot.leftX + 5, slot.leftX + slot.width - 5);
             float endY = slot.top ? slot.topY + slot.height : slot.topY;
             float elbowY = endY + (slot.top ? 4 : -4);
@@ -385,14 +584,14 @@ final class ReplayRenderer implements AutoCloseable {
             }
             ring(slot.x, slot.y, 2.8f, 2.8f, 2.8f, alpha(INK, opacity));
             ring(slot.x, slot.y, 2.3f, 2.3f, .85f, alpha(WHITE, opacity));
-            rect(slot.x - 1.2f, slot.y - 1.2f, slot.x + 1.2f, slot.y + 1.2f, alpha(RED, opacity));
+            rect(slot.x - 1.2f, slot.y - 1.2f, slot.x + 1.2f, slot.y + 1.2f, alpha(slot.kind == ReplayLabels.Kind.HIT ? AMBER : RED, opacity));
         }
         for (var slot : labels.slots) {
-            if (slot.module == null) continue;
+            if (slot.subject == null) continue;
             int x = slot.leftX, y = slot.topY;
             rect(x, y, x + slot.width, y + slot.height, alpha(0xff0c0c0c, .95f * slot.opacity()));
             float accent = slot.left ? x : x + slot.width - 1;
-            rect(accent, y, accent + 1, y + slot.height, alpha(RED, slot.opacity()));
+            rect(accent, y, accent + 1, y + slot.height, alpha(slot.kind == ReplayLabels.Kind.HIT ? AMBER : RED, slot.opacity()));
         }
         flush();
     }
@@ -409,7 +608,6 @@ final class ReplayRenderer implements AutoCloseable {
      * @param fade 整窗透明度
      */
     private void drawLabelText(GuiGraphics gui, ReplayLabels labels, float x, float y, int width, int height, float fade) {
-        if (labels.status == null) return;
         var pose = gui.pose();
         var font = Minecraft.getInstance().font;
         RenderSystem.setShaderColor(1, 1, 1, 1);
@@ -418,7 +616,7 @@ final class ReplayRenderer implements AutoCloseable {
             pose.translate(x, y, 0);
             pose.scale((float) width / W, (float) height / H, 1);
             for (var slot : labels.slots) {
-                if (slot.module == null) continue;
+                if (slot.subject == null) continue;
                 float opacity = slot.opacity() * fade;
                 // 原版字体把接近零的 alpha 当成未传入透明度。
                 if (opacity < .02f) continue;
@@ -427,7 +625,8 @@ final class ReplayRenderer implements AutoCloseable {
                     gui.drawString(font, slot.prefix, textX, slot.topY + 3, alpha(WHITE, opacity), false);
                 }
                 gui.drawString(font, slot.suffix, textX, lastLine, alpha(WHITE, opacity), false);
-                gui.drawString(font, labels.status, slot.statusX, lastLine, alpha(LABEL_RED, opacity), false);
+                gui.drawString(font, slot.status, slot.statusX, lastLine,
+                        alpha(slot.kind == ReplayLabels.Kind.HIT ? AMBER : LABEL_RED, opacity), false);
             }
             gui.flush();
         } finally {
@@ -536,6 +735,8 @@ final class ReplayRenderer implements AutoCloseable {
     @Override
     public void close() {
         if (fbo != null) fbo.close();
+        if (outlineMask != null) outlineMask.close();
         fbo = null;
+        outlineMask = null;
     }
 }

@@ -21,9 +21,9 @@ class ReplayLabelsTest {
         labels.place(first, 23, 80, 0);
         labels.place(second, 159, 30, 0);
         labels.place(first, 165, 20, 2);
-        assertEquals(2, Arrays.stream(labels.slots).filter(s -> s.module != null).count());
-        assertSame(first, labels.slots[2].module);
-        assertSame(second, labels.slots[1].module);
+        assertEquals(2, Arrays.stream(labels.slots).filter(s -> s.subject != null).count());
+        assertSame(first, labels.slots[2].subject);
+        assertSame(second, labels.slots[1].subject);
         assertEquals(165f, labels.slots[2].x);
         assertEquals(20f, labels.slots[2].y);
     }
@@ -39,11 +39,60 @@ class ReplayLabelsTest {
             labels.place(module, 92, 53, 11 - module.disabled);
         }
         for (int i = 0; i < 4; i++) labels.place(modules[i], 92, 53, 11 - modules[i].disabled);
-        var visible = Arrays.stream(labels.slots).map(slot -> slot.module).toList();
+        var visible = Arrays.stream(labels.slots).map(slot -> slot.subject).toList();
         assertTrue(visible.contains(modules[5]));
         assertFalse(visible.contains(modules[4]));
         assertFalse(visible.contains(modules[0]));
         assertEquals(4, visible.stream().distinct().count());
+    }
+
+    /** 引线满员时同帧击杀优先，连续受伤、击杀共用同一位置。 */
+    @Test
+    void crewKillTakesPriorityAndHitUpgradesInPlace() {
+        var labels = new ReplayLabels();
+        var crew = new ReplayCrew(new ReplayTrack(), 0, 1, 8, null, "driver", "player");
+        crew.strike(8, false);
+        crew.sample(8);
+        labels.place(crew, 23, 80, 0);
+        assertEquals(ReplayLabels.Kind.HIT, labels.slots[2].kind);
+        crew.strike(9, true);
+        crew.sample(9);
+        labels.place(crew, 170, 23, 0);
+        assertSame(crew, labels.slots[2].subject);
+        assertEquals(ReplayLabels.Kind.KILL, labels.slots[2].kind);
+        for (int i = 0; i < 5; i++) {
+            var module = new ReplayDamage("engine");
+            module.disabled = 9;
+            labels.place(module, 50, 50, 0);
+        }
+        var second = new ReplayCrew(new ReplayTrack(), 1, 2, 9, null, "loader", "player");
+        second.strike(9, true);
+        second.sample(9);
+        labels.place(second, 170, 23, 0);
+        assertEquals(2, Arrays.stream(labels.slots).filter(slot -> slot.kind == ReplayLabels.Kind.KILL).count());
+        assertSame(crew, labels.slots[2].subject);
+    }
+
+    /** 三名乘员与发动机同帧结算时消去交叉引线，后续运动保持各自的角落。 */
+    @Test
+    void simultaneousLabelsUntangleBeforeFirstFrame() {
+        var labels = new ReplayLabels();
+        var middle = new ReplayDamage("middle");
+        var top = new ReplayDamage("top");
+        var right = new ReplayDamage("right");
+        var left = new ReplayDamage("left");
+        labels.place(middle, 95, 44, 0);
+        labels.place(top, 82, 37, 0);
+        labels.place(right, 109, 66, 0);
+        labels.place(left, 55, 58, 0);
+        labels.arrange();
+        assertSame(left, labels.slots[2].subject);
+        assertSame(top, labels.slots[0].subject);
+        assertSame(right, labels.slots[3].subject);
+        assertSame(middle, labels.slots[1].subject);
+        labels.place(left, 186, 8, 4);
+        labels.arrange();
+        assertSame(left, labels.slots[2].subject);
     }
 
     /** 半速片段中的标注和实时片段保持相同的实际显示时长。 */
@@ -58,7 +107,7 @@ class ReplayLabelsTest {
         labels.place(module, 10, 10, scene.elapsed(scene.cursor(34.5f), 10));
         assertEquals(.5f, labels.slots[0].opacity(), .001f);
         labels.update(scene, scene.cursor(37), new Matrix4f());
-        assertNull(labels.slots[0].module);
+        assertNull(labels.slots[0].subject);
         assertEquals(24f, scene.elapsed(scene.cursor(67), 34));
     }
 

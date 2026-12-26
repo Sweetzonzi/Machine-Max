@@ -21,7 +21,9 @@ import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.score_reward.ConnectorDetachReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.EntityHitReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.EntityKillReward;
+import io.github.sweetzonzi.machine_max.common.score_reward.EntityReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.HitReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.PartDestroyReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
@@ -45,6 +47,8 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.phys.Vec3;
@@ -92,6 +96,8 @@ public final class RewardBatchGameTest {
         helper.assertTrue(balanceOnly.equals(roundTrip(helper, balanceOnly)), "仅余额的包也应可往返");
 
         int detachScore = RewardScoring.connectorDetach();
+        var crew = new EntityReward.CrewSeat(305, 0);
+        var exterior = new EntityReward.CrewSeat(307, PlayerReward.NO_TARGET);
         var mixed = List.of(
                 new RewardBatchEntry(new ConnectorDetachReward(detachScore, 418, 3), 1, detachScore),
                 new RewardBatchEntry(new ConnectorDetachReward(detachScore, PlayerReward.NO_TARGET, PlayerReward.NO_TARGET), 1, detachScore),
@@ -102,7 +108,11 @@ public final class RewardBatchGameTest {
                 new RewardBatchEntry(new TrackBreakReward(100, 303), 1, 100),
                 new RewardBatchEntry(new SubsystemHitReward(12, 300, 4), 2, 32),
                 new RewardBatchEntry(new SubsystemHitReward(5, PlayerReward.NO_TARGET, PlayerReward.NO_TARGET), 1, 5),
-                new RewardBatchEntry(new TrackHitReward(15), 2, 25));
+                new RewardBatchEntry(new TrackHitReward(15), 2, 25),
+                new RewardBatchEntry(new EntityHitReward(15, PlayerReward.NO_TARGET, null), 1, 15),
+                new RewardBatchEntry(new EntityHitReward(20, 17, crew), 3, 47),
+                new RewardBatchEntry(new EntityKillReward(100, 17, crew), 1, 100),
+                new RewardBatchEntry(new EntityHitReward(10, 18, exterior), 1, 10));
         var decoded = roundTrip(helper, new PlayerRewardBatchPayload(OptionalInt.empty(), mixed)).entries();
         helper.assertTrue(decoded.get(0).reward() instanceof ConnectorDetachReward detach
                         && detach.subPartId == 418 && detach.connectorIndex == 3 && detach.score() == detachScore,
@@ -125,7 +135,49 @@ public final class RewardBatchGameTest {
                 "缺省子系统地址不影响后继条目");
         helper.assertTrue(decoded.get(9).reward() instanceof TrackHitReward trackHit && trackHit.score() == 15
                 && decoded.get(9).count() == 2 && decoded.get(9).totalScore() == 25, "履带命中只需分数");
+        helper.assertTrue(decoded.get(10).reward() instanceof EntityHitReward unknown
+                && unknown.entityId == PlayerReward.NO_TARGET && unknown.crew == null, "跨维度命中不带乘员位置");
+        helper.assertTrue(decoded.get(11).reward() instanceof EntityHitReward injured && injured.entityId == 17
+                && crew.equals(injured.crew) && decoded.get(11).count() == 3 && decoded.get(11).totalScore() == 47,
+                "乘员命中保留座位、次数与实扣分数");
+        helper.assertTrue(decoded.get(12).reward() instanceof EntityKillReward dead && dead.entityId == 17
+                && crew.equals(dead.crew), "乘员击杀保留死亡时的座位");
+        helper.assertTrue(decoded.get(13).reward() instanceof EntityHitReward shell
+                && exterior.equals(shell.crew) && !shell.crew.interior(), "仅外观模式只能定位车体");
         helper.succeed();
+    }
+
+    /**
+     * 服务端主线程验证生物命中只结算实扣生命，致命伤由独立的击杀奖励结算。
+     *
+     * @param helper 已加载的测试世界和断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmRewardBatch")
+    public static void entityHitCreditsOnlyHealthDamage(GameTestHelper helper) {
+        var target = helper.spawn(EntityType.COW, new BlockPos(1, 2, 1));
+        try (var shooter = new RewardTestPlayer(helper)) {
+            var source = helper.getLevel().damageSources().playerAttack(shooter.player);
+            int before = shooter.rp();
+            float health = target.getHealth();
+            target.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 200));
+            target.hurt(source, 2f);
+            helper.assertTrue(target.getHealth() == health && shooter.rp() == before, "吸收量完全挡住时没有命中分");
+            target.invulnerableTime = 0;
+            target.hurt(source, 5f);
+            int afterHit = before + RewardScoring.hit(3f) / RewardScoring.SCORE_PER_RP;
+            helper.assertTrue(target.getHealth() == health - 3f && shooter.rp() == afterHit, "只计算穿过吸收量的生命损失");
+            target.hurt(source, 1f);
+            helper.assertTrue(shooter.rp() == afterHit, "无敌帧拦截的攻击不计分");
+            shooter.player.hurt(source, 2f);
+            helper.assertTrue(shooter.rp() == afterHit, "自伤不计分");
+            target.invulnerableTime = 0;
+            target.hurt(source, 1000f);
+            helper.assertTrue(target.isDeadOrDying() && shooter.rp() == afterHit
+                    + RewardScoring.entityKill() / RewardScoring.SCORE_PER_RP, "击杀不叠加伤害分和过量伤害");
+            helper.succeed();
+        } finally {
+            target.discard();
+        }
     }
 
     /**
@@ -275,7 +327,7 @@ public final class RewardBatchGameTest {
     }
 
     /**
-     * 分裂残件被打到零耐久时不再发一份整车摧毁；同一入口对整车仍然计分（上一条用例）。
+     * 分裂残件的耐久归零只产生伤害分，整车摧毁奖励要求目标具有整车身份。
      *
      * @param helper 真服务端夹具与断言入口
      */

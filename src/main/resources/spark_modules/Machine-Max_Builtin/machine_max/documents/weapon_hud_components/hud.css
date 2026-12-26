@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: transparent; }
-body { display: inline-block; }
+body { display: inline-block; padding-left: var(--stack-left, 0px); }
 .weapon-component { display: inline-block; width: var(--panel-width, 430px); padding-bottom: var(--stack-bottom, 0px); }
 .hud-panel {
   --weapon-rgb: var(--mm-accent-rgb, 164, 255, 128);

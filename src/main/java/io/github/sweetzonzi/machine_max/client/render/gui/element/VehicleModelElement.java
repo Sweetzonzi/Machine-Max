@@ -25,6 +25,7 @@ import com.sighs.apricityui.style.Text;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
 import io.github.sweetzonzi.machine_max.client.render.MMRenderTypes;
+import io.github.sweetzonzi.machine_max.client.render.gui.XrayOutline;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.SubsystemDurabilityColors;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.molang.HudVehicleSnapshot;
 import io.github.sweetzonzi.machine_max.client.render.gui.seat.SeatMapLayout;
@@ -68,7 +69,6 @@ public final class VehicleModelElement extends Element {
     private static final int UNAVAILABLE = 0xFF808080;
     private static final int FAILED = 0xFFFF4040;
     private static final int MODEL_COLOR = 0x26AEB9C4;
-    private static final int MODEL_COLOR_DAMAGED_ALPHA = 0x5A;
     private static final int HITBOX_ALPHA = 0xE6;
     private static final int MAINTENANCE_PART = 0xFFB0C1C9;
     private static final int MAINTENANCE_MODEL = 0xFF84909B;
@@ -78,7 +78,7 @@ public final class VehicleModelElement extends Element {
     private float headingYaw;
     @Nullable private AbstractSubsystem maintenanceTarget;
     @Nullable private WeaponSelectorPreviewState weaponPreview;
-    @Nullable private FboHandle weaponXraySurface;
+    @Nullable private FboHandle outlineSurface;
     private final MaintenancePreview maintenance = new MaintenancePreview();
     private boolean orbitBound;
     private boolean orbitDragging;
@@ -119,11 +119,22 @@ public final class VehicleModelElement extends Element {
         maintenance.close();
     }
 
-    /** 在客户端渲染线程释放武器快切 3D 载体 X-ray 外轮廓离屏缓冲。 */
-    public void releaseWeaponSurface() {
-        if (weaponXraySurface == null) return;
-        AuiServices.render().destroyBackgroundTarget(weaponXraySurface);
-        weaponXraySurface = null;
+    /**
+     * 载具状态图、武器快切和维护页在文档关闭或元素脱离时释放各自的离屏缓冲。
+     * AUI 重载页面和动态替换模型标签也会走这个回调。
+     */
+    @Override
+    public void onDisconnectedFromDocument() {
+        super.onDisconnectedFromDocument();
+        releaseOutlineSurface();
+        releaseMaintenanceSurface();
+    }
+
+    /** 在客户端渲染线程释放本元素的部件轮廓缓冲，允许多次调用。 */
+    public void releaseOutlineSurface() {
+        if (outlineSurface == null) return;
+        AuiServices.render().destroyBackgroundTarget(outlineSurface);
+        outlineSurface = null;
     }
 
     /**
@@ -246,8 +257,18 @@ public final class VehicleModelElement extends Element {
         Mask.pushMask(pose, x, y, width, height, CLIP_RADII);
         try {
             boolean damage = Boolean.parseBoolean(getAttribute("damage")) && MMClientConfig.isSeatMapDamageLayerEnabled();
-            drawGeometry(pose, layout, projection, partialTick, damage, false, null);
-            if (damage) drawGeometry(pose, layout, projection, partialTick, true, true, null);
+            drawMonochromeXray(pose, layout, projection, partialTick, MODEL_COLOR);
+            if (damage) {
+                // 按 HUD 布局的实际缩放分配编号纹理，部件分界线位于子系统和座位标记下方。
+                var document = getOwnerDocument();
+                float pixelScale = (float) (Math.max(document.getViewportScaleX(), document.getViewportScaleY())
+                        * Minecraft.getInstance().getWindow().getGuiScale());
+                drawPartSilhouetteOutlines(pose, layout, projection, partialTick, MODEL_COLOR,
+                        .60f, .32f, .36f, x, y, width, height, pixelScale);
+                drawDetailGeometry(pose, layout, projection, partialTick, null);
+            } else {
+                releaseOutlineSurface();
+            }
             if (Boolean.parseBoolean(getAttribute("markers"))) {
                 drawMarkers(pose, layout, snapshot, projection, partialTick);
             }
@@ -416,13 +437,13 @@ public final class VehicleModelElement extends Element {
         float depth = Math.max(128f, 1.5f * depthScale * new Vector3f(bounds.halfX(), bounds.halfY(), bounds.halfZ()).length());
         var savedProjection = new Matrix4f(render.getProjectionMatrix());
         try (var ignored = render.pushBackgroundTarget(null)) {
-            if (weaponXraySurface == null || weaponXraySurface.width != pixelWidth || weaponXraySurface.height != pixelHeight) {
-                releaseWeaponSurface();
-                weaponXraySurface = render.createOffscreenTarget(pixelWidth, pixelHeight, true);
+            if (outlineSurface == null || outlineSurface.width != pixelWidth || outlineSurface.height != pixelHeight) {
+                releaseOutlineSurface();
+                outlineSurface = render.createOffscreenTarget(pixelWidth, pixelHeight, true);
             }
             render.setDepthMask(true);
-            render.clear(weaponXraySurface, 0f, 0f, 0f, 0f);
-            render.bindWrite(weaponXraySurface, true);
+            render.clear(outlineSurface, 0f, 0f, 0f, 0f);
+            render.bindWrite(outlineSurface, true);
             render.setProjectionMatrix(new Matrix4f().setOrtho(0f, width, 0f, height, 0.1f, 2f * depth));
             render.setModelViewMatrix(new Matrix4f().translation(0f, 0f, -depth));
             render.setShaderColor(1f, 1f, 1f, 1f);
@@ -441,24 +462,13 @@ public final class VehicleModelElement extends Element {
             render.setProjectionMatrix(savedProjection);
         }
 
-        float r = ((outlineRgb >>> 16) & 255) / 255f;
-        float g = ((outlineRgb >>> 8) & 255) / 255f;
-        float b = (outlineRgb & 255) / 255f;
-        var texelUniform = shader.getUniform("TexelSize");
-        if (texelUniform != null) texelUniform.set(1f / weaponXraySurface.width, 1f / weaponXraySurface.height);
-        var outlineUniform = shader.getUniform("OutlineColor");
-        if (outlineUniform != null) outlineUniform.set(r, g, b, outerAlpha);
-        var partOutlineUniform = shader.getUniform("PartOutlineColor");
-        if (partOutlineUniform != null) partOutlineUniform.set(r, g, b, partSeamAlpha);
-        var haloUniform = shader.getUniform("HaloColor");
-        if (haloUniform != null) haloUniform.set(0.067f, 0.078f, 0.071f, haloAlpha);
-        var strokeUniform = shader.getUniform("StrokeScale");
-        if (strokeUniform != null) strokeUniform.set(Math.clamp(pixelsPerUnit, 1.0f, 2.0f));
+        XrayOutline.configure(shader, outlineSurface.width, outlineSurface.height, pixelsPerUnit,
+                outlineRgb, outerAlpha, partSeamAlpha, haloAlpha);
 
         try (var ignored = render.pushFilterRenderState()) {
             render.disableDepthTest();
             render.setDepthMask(false);
-            render.bindColorTexture(weaponXraySurface, 0);
+            render.bindColorTexture(outlineSurface, 0);
             render.setShader(shader);
             render.enableBlend();
             render.setBlendFuncSeparate(
@@ -493,12 +503,7 @@ public final class VehicleModelElement extends Element {
                     partIds.put(part, assigned);
                     nextId = nextId < 0xFFFE ? nextId + 1 : 1;
                 }
-                int healthByte = WeaponSelectorPreviewState.encodeHealthByte(
-                        WeaponSelectorPreviewState.subPartHealthRatio(sub));
-                int idColor = (0xFF << 24)
-                        | ((assigned & 0xFF) << 16)
-                        | (((assigned >>> 8) & 0xFF) << 8)
-                        | (healthByte & 0xFF);
+                int idColor = XrayOutline.idColor(assigned, XrayOutline.healthByte(sub));
                 pose.pushPose();
                 try {
                     pose.mulPose(transform);
@@ -1074,53 +1079,21 @@ public final class VehicleModelElement extends Element {
     }
 
     /**
-     * 在客户端渲染线程绘制快照中的子零件，并在当前绘制目标上提交本次批次。
-     * HUD 可以透视车壳查看内构；维护预览只画车体，按深度遮挡并按面着色。
+     * 渲染线程将状态图的子系统填色或维护页的实体预览提交到当前目标。
+     * 子系统需要无 UV 的命中箱面，维护预览需要逐面法线，两者均直接写入本批次。
      *
      * @param pose 当前绘制位姿栈
      * @param layout 提供待绘子零件的快照
      * @param projection 从世界空间到当前绘制区域的投影矩阵
      * @param partialTick 当前帧在相邻客户端 tick 间的插值比例
-     * @param damage 是否为 HUD 的零件按耐久染色
-     * @param internal 是否只绘制 HUD 的子系统内构层
-     * @param target 维护页选中的子系统；为 {@code null} 时使用 HUD 绘制方式
+     * @param target 维护页选中的子系统，为空时只绘制 HUD 的内构
      */
-    static void drawGeometry(PoseStack pose, SeatMapLayout.Snapshot layout, Matrix4f projection,
-                             float partialTick, boolean damage, boolean internal, @Nullable AbstractSubsystem target) {
+    static void drawDetailGeometry(PoseStack pose, SeatMapLayout.Snapshot layout, Matrix4f projection,
+                                   float partialTick, @Nullable AbstractSubsystem target) {
         var renderType = target == null ? MMRenderTypes.solidXray() : MMRenderTypes.MAINTENANCE_SOLID;
-        // 车壳允许各零件的损伤色按骨骼批次混合。内构需要无 UV 的面，维护预览需要面法线。
-        boolean hasAR = ARCompat.INSTANCE.getIS_LOADED();
-        if (target == null && !internal && hasAR
-                && ARCompat.INSTANCE.tryDrawHudBones(renderType, buffer ->
-                        emitGeometry(pose, layout, projection, partialTick, damage, false, null, buffer, false))) return;
-
         var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
         VertexConsumer buffer = buffers.getBuffer(renderType);
-        try {
-            // AR 拒绝该批次时避免逐方块提交到其他阶段。单独安装 Sodium 时允许其快写。
-            emitGeometry(pose, layout, projection, partialTick, damage, internal, target,
-                    target == null ? buffer : new MaintenanceShading(buffer), target != null || hasAR);
-        } finally {
-            // 离屏目标必须在批次提交后才能还原，否则顶点会画到界面目标上。
-            buffers.endBatch(renderType);
-        }
-    }
-
-    /**
-     * 客户端渲染线程写入一层模型，批次由调用方提交。
-     * @param pose 元素的绘制位姿
-     * @param layout 待绘子零件快照
-     * @param projection 世界坐标到元素的变换
-     * @param partialTick 帧内插值比例
-     * @param damage 是否按耐久染色
-     * @param internal 是否只画内构
-     * @param target 维护预览选中的子系统，HUD 使用 null
-     * @param buffer 当前图层的顶点缓冲
-     * @param skipAcceleration 是否强制车壳逐顶点写入当前缓冲
-     */
-    private static void emitGeometry(PoseStack pose, SeatMapLayout.Snapshot layout, Matrix4f projection,
-                                     float partialTick, boolean damage, boolean internal,
-                                     @Nullable AbstractSubsystem target, VertexConsumer buffer, boolean skipAcceleration) {
+        if (target != null) buffer = new MaintenanceShading(buffer);
         pose.pushPose();
         try {
             pose.mulPose(projection);
@@ -1133,14 +1106,13 @@ public final class VehicleModelElement extends Element {
                 try {
                     pose.mulPose(transform);
                     var bones = sub.getBones();
-                    if (internal) {
+                    if (target == null) {
                         drawSubsystemBones(sub, bones, model.getPose(), pose, buffer, partialTick);
                     } else {
-                        int color = target != null ? (sub.getPart() == target.getSubPart().getPart() ? MAINTENANCE_PART : MAINTENANCE_MODEL)
-                                : damage ? modelColor(sub) : MODEL_COLOR;
+                        int color = sub.getPart() == target.getSubPart().getPart() ? MAINTENANCE_PART : MAINTENANCE_MODEL;
                         for (OBone bone : bones.values()) {
                             ModelRenderHelperKt.render(bone, model.getPose(), pose, buffer,
-                                    Brightness.FULL_BRIGHT.pack(), OverlayTexture.NO_OVERLAY, color, partialTick, false, skipAcceleration);
+                                    Brightness.FULL_BRIGHT.pack(), OverlayTexture.NO_OVERLAY, color, partialTick, false, true);
                         }
                     }
                 } finally {
@@ -1149,6 +1121,7 @@ public final class VehicleModelElement extends Element {
             }
         } finally {
             pose.popPose();
+            buffers.endBatch(renderType);
         }
     }
 
@@ -1244,19 +1217,6 @@ public final class VehicleModelElement extends Element {
             ModelRenderHelperKt.render(bone, modelPose, pose, buffer,
                     Brightness.FULL_BRIGHT.pack(), OverlayTexture.NO_OVERLAY, color, partialTick, true);
         }
-    }
-
-    /** 零件状态层：健康零件用剪影基色，低于 50% 或已毁坏时按色带偏红 */
-    private static int modelColor(SubPart sub) {
-        float max = sub.getMaxDurability();
-        if (max <= 0f) return MODEL_COLOR;
-        float ratio = Math.max(0f, Math.min(1f, sub.getDurability() / max));
-        if (ratio >= 0.5f && !sub.isDestroyed()) return MODEL_COLOR;
-        // 黄 → 橙 → 暗红 → 毁坏近黑
-        int rgb = ratio <= 0f ? 0x1A0000
-                : ratio < 0.25f ? tint(0x8B0000, 0xC03000, ratio / 0.25f)
-                : tint(0xC03000, 0xFFB020, (ratio - 0.25f) / 0.25f);
-        return (MODEL_COLOR_DAMAGED_ALPHA << 24) | rgb;
     }
 
     private static int tint(int from, int to, float t) {

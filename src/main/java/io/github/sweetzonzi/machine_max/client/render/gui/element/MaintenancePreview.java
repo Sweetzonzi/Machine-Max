@@ -99,8 +99,8 @@ public final class MaintenancePreview implements AutoCloseable {
             render.setProjectionMatrix(new Matrix4f().setOrtho(0f, width, 0f, height, 0.1f, 2f * depth));
             render.setModelViewMatrix(new Matrix4f().translation(0f, 0f, -depth));
             render.setShaderColor(1f, 1f, 1f, 1f);
-            VehicleModelElement.drawGeometry(new PoseStack(), layout, new Matrix4f().translation(-x, -y, 0f).mul(projection),
-                    partialTick, false, false, target);
+            VehicleModelElement.drawDetailGeometry(new PoseStack(), layout,
+                    new Matrix4f().translation(-x, -y, 0f).mul(projection), partialTick, target);
         } finally {
             render.setProjectionMatrix(savedProjection);
         }

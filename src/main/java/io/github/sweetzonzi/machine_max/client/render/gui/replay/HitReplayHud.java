@@ -5,6 +5,7 @@ import io.github.sweetzonzi.machine_max.client.MMClientConfig;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.score_reward.EntityReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.PartDestroyReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.PlayerReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.SubsystemDisableReward;
@@ -27,7 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 客户端主线程唯一的命中回放入口。只有射手标记能开启录制，维度广播只提供少量短时匹配数据。
+ * 客户端主线程唯一的命中回放入口。射手的车体接触或乘员战果能开启录制，维度广播只提供少量短时匹配数据。
  * 不向世界写入对象，也不调用音效或粒子入口。
  */
 public final class HitReplayHud implements LayeredDraw.Layer {
@@ -113,7 +114,7 @@ public final class HitReplayHud implements LayeredDraw.Layer {
     }
 
     /**
-     * 客户端主线程只缓存带有失效或摧毁地址的战果。战果不能单独开窗。
+     * 客户端主线程接收可独立开窗的乘员战果，以及为已有目标补全状态的失效和摧毁事件。
      *
      * @param payload 玩家战果批次
      */
@@ -121,7 +122,8 @@ public final class HitReplayHud implements LayeredDraw.Layer {
         if (!MMClientConfig.HIT_REPLAY.get()) return;
         for (var entry : payload.entries()) {
             var reward = entry.reward();
-            if (!(reward instanceof SubsystemDisableReward
+            if (!(reward instanceof EntityReward entity && entity.crew != null
+                    || reward instanceof SubsystemDisableReward
                     || reward instanceof PartDestroyReward
                     || reward instanceof VehicleDestroyReward)) continue;
             if (results.size() == 128) results.removeFirst();
@@ -165,9 +167,40 @@ public final class HitReplayHud implements LayeredDraw.Layer {
         Entry entry = contact.entry;
         Vec3 point = ReplayScene.point(sub, entry);
         var wave = entry.blast() ? matchWave(point, contact.tick) : null;
+        select(vehicle, point, entry.projectileId(), wave).add(vehicle, sub, entry, point, wave, now);
+        return true;
+    }
+
+    /**
+     * 客户端主线程解析服务端确认的座位宿主，允许车体结构晚于战果抵达。
+     *
+     * @param level 当前客户端世界
+     * @param reward 带有回放地址的乘员战果
+     * @return 已消费该次命中
+     */
+    private boolean attachCrew(Level level, EntityReward reward) {
+        if (!(ObjectManager.getDestroyableObject(level, reward.crew.subPartId()) instanceof SubPart sub)
+                || !(sub.part.assembly instanceof VehicleCore vehicle) || !ObjectManager.isVehicleActive(vehicle)) return false;
+        Vec3 point = SparkMathKt.toVec3(sub.getPosition());
+        var shooter = Minecraft.getInstance().player;
+        Vec3 direction = shooter == null ? Vec3.ZERO : point.subtract(shooter.getEyePosition()).normalize();
+        select(vehicle, point, 0, null).addCrew(vehicle, sub, reward, point, direction, now);
+        return true;
+    }
+
+    /**
+     * 客户端主线程选择同车或相邻场景，优先复用已经存在的整车轨道。
+     *
+     * @param vehicle 目标载具
+     * @param point 世界坐标
+     * @param projectile 弹丸编号，未知时为零
+     * @param wave 可选的起爆波前
+     * @return 调整至前景的回放段
+     */
+    private ReplayScene select(VehicleCore vehicle, Vec3 point, int projectile, ReplayScene.Wave wave) {
         ReplayScene selected = null;
         for (var scene : scenes) {
-            if (scene.accepts(vehicle.uuid, point, entry.projectileId(), wave, now)) {
+            if (scene.accepts(vehicle.uuid, point, projectile, wave, now)) {
                 if (scene.targets.containsKey(vehicle.uuid)) {
                     selected = scene;
                     break;
@@ -179,8 +212,7 @@ public final class HitReplayHud implements LayeredDraw.Layer {
         scenes.remove(selected);
         scenes.addFirst(selected);
         if (scenes.size() > 3) scenes.removeLast();
-        selected.add(vehicle, sub, entry, point, wave, now);
-        return true;
+        return selected;
     }
 
     /**
@@ -282,17 +314,21 @@ public final class HitReplayHud implements LayeredDraw.Layer {
         if (mc.isPaused()) return;
         pending.removeIf(contact -> attach(mc.level, contact));
         scenes.removeIf(scene -> scene.advance(mc.level, now));
+        results.removeIf(r -> now - r.tick > WAIT
+                || r.reward instanceof EntityReward entity && attachCrew(mc.level, entity));
         for (var scene : scenes) {
             matchShots(scene);
             matchFragments(mc.level, scene);
-            for (var result : results) for (var target : scene.targets.values()) {
-                target.reward(result.reward, Math.max(scene.start, result.tick));
+            for (var result : results) {
+                if (result.reward instanceof EntityReward) continue;
+                for (var target : scene.targets.values()) {
+                    target.reward(result.reward, Math.max(scene.start, result.tick));
+                }
             }
         }
         launches.values().removeIf(s -> now - s.tick > WAIT);
         impacts.values().removeIf(list -> list.isEmpty() || now - list.getLast().tick > WAIT);
         waves.removeIf(w -> now - w.tick() > Math.min(100, w.radius() / w.speed() + WAIT));
-        results.removeIf(r -> now - r.tick > WAIT);
         ++now;
     }
 

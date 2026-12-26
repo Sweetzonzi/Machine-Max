@@ -37,6 +37,25 @@ public record SeatHumanoidPose(
     private static final double MAX_HEAD_PITCH_RAD = Math.toRadians(45.0);
 
     /**
+     * 客户端主世界及回放共用的身体朝向。锁定姿态时模型面向座位局部 -Z。
+     * 自由转身时将世界水平朝向投到座椅局部水平面，兼容倾斜和倒置的座位。
+     *
+     * @param worldBodyYaw 实体世界身体偏航角，单位为度
+     * @param seatRotation 已应用到模型外层的座椅世界旋转，无定位器时为空
+     * @param locked 躯干是否面向座椅前方
+     * @return 交给原版模型旋转变换的局部偏航角，单位为度
+     */
+    public static float renderBodyYaw(float worldBodyYaw, @Nullable Quaternionf seatRotation, boolean locked) {
+        if (locked) return 180f;
+        if (seatRotation == null) return worldBodyYaw;
+        float yaw = (float) Math.toRadians(worldBodyYaw);
+        var forward = new Vector3f(-(float) Math.sin(yaw), 0, (float) Math.cos(yaw));
+        seatRotation.transformInverse(forward);
+        if (forward.x * forward.x + forward.z * forward.z < 1e-8f) return 0;
+        return Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-forward.x, forward.z)));
+    }
+
+    /**
      * 单个原版 {@code ModelPart} 相对初始位的附加像素平移与绝对目标弧度旋转。
      */
     public record PartTransform(float dx, float dy, float dz, float xRot, float yRot, float zRot) {

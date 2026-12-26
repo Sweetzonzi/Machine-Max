@@ -135,7 +135,9 @@ public class MMPayloadRegistry {
         );
         // 4.0.0：战果批次新增连接断开、子系统瘫痪、部件与整车摧毁、断带的注册项和解码器。
         // 5.0.0：增加独立的子系统及履带命中奖励类型。
-        final PayloadRegistrar research = event.registrar("research:5.0.0");
+        // 6.0.0：实体命中与击杀均可附带乘员回放包围盒。
+        // 7.0.0：乘员回放按宿主和座椅声明序号定位，外观模式仅携带宿主。
+        final PayloadRegistrar research = event.registrar("research:7.0.0");
         // 4.0.0 与 sync 同因：蓝图取出 / 收纳的载具数据里也带 TrackLinkData。
         // RegularPartData 新增持久化陈旧度，misc 与 sync 协议组必须同步升级。
         // 6.0.0 与 sync 同因：VehicleData 新增分裂残件标记。

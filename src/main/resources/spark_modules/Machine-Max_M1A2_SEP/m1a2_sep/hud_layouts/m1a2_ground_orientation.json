@@ -18,7 +18,7 @@
     "selection_visibility": "always"
   },
   {
-    "style": "machine_max:modern_optics_speed",
+    "style": "machine_max:modern_optics_speed_inset",
     "perspective": false,
     "scope_behavior": "screen_fixed",
     "ignore_zoom": true,

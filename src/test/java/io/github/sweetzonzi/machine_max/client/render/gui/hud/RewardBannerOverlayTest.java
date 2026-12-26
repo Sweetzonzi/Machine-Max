@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.render.gui.hud;
 
+import io.github.sweetzonzi.machine_max.common.score_reward.EntityHitReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.EntityKillReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.HitReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.SubsystemHitReward;
@@ -17,6 +18,30 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RewardBannerOverlayTest {
+    /** 生物命中按行汇总，独立于部件命中和逐人击杀。 */
+    @Test
+    void entityHitsShareOneRowAndTheirOwnBadge() {
+        var banner = new RewardBannerOverlay.BannerEntries();
+        banner.add(new HitReward(10, HitReward.Outcome.HIT, 1), presentation("hit"), 1, 10, 1);
+        banner.add(new EntityHitReward(12, 1, null),
+                new RewardBannerOverlay.Presentation("entity_hit", "A", Component.empty(), ""), 2, 32, 2);
+        banner.add(new EntityHitReward(18, 2, null),
+                new RewardBannerOverlay.Presentation("entity_hit", "B", Component.empty(), ""), 1, 18, 2);
+        banner.add(new EntityKillReward(100, 2), presentation("kill"), 1, 100, 3);
+
+        var rows = banner.visibleRows();
+        assertEquals(List.of("hit", "entity_hit", "kill"), rows.stream().map(row -> row.presentation().style()).toList());
+        assertEquals(3, rows.get(1).count());
+        assertEquals("", rows.get(1).presentation().target());
+        assertEquals(50, rows.get(1).score());
+        assertEquals(160, banner.score);
+        assertEquals("kill", banner.strongestBadge().style());
+        var badge = banner.badgeOrder().get(1);
+        assertEquals("entity_hit", badge.style());
+        assertNotEquals(banner.badgeOrder().getLast().icon(), badge.icon());
+        assertNotNull(getClass().getResource("/assets/apricityui/apricity" + badge.icon()));
+    }
+
     @Test
     void usesK17DefinitionTranslationWhenTemplateStillUsesOldNamespace() throws IOException {
         var translations = new HashMap<String, String>();
