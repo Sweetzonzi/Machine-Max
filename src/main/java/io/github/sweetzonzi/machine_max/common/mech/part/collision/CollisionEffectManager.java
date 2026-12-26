@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.part.collision;
 
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
 import com.jme3.math.Vector3f;
+import io.github.sweetzonzi.machine_max.client.render.VehicleDustEffects;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
@@ -67,7 +68,7 @@ public class CollisionEffectManager {
      * @param wheelAngularSpeed 轮轴角速度的绝对值；普通接触面为 0
      * @param wheelRadius       轮胎面半径；普通接触面为 0
      * @param slipSpeed         接触点相对速度在接触平面内的长度
-     * @param slipRatio         轮胎滑移率，用于漂移烟雾
+     * @param slipRatio         轮胎纵向滑移率
      */
     public record CollisionSnapshot(
             BlockState blockState,
@@ -169,7 +170,10 @@ public class CollisionEffectManager {
         else bodySnapshotThisStep = snapshot;
     }
 
-    /** 主线程：消费完成态、生成粒子并更新三个持续声源。 */
+    /**
+     * 客户端主线程每轮只消费一次接触快照。轮面粒子按履带或车轮汇总，
+     * 普通接触面的刮擦粒子和各持续声源按子零件更新。
+     */
     public void tick() {
         if (!subPart.getLevel().isClientSide()) return;
         CollisionSnapshot wheel = latestWheelSnapshot;
@@ -180,15 +184,11 @@ public class CollisionEffectManager {
         consumedWheelSnapshot = wheel;
         consumedBodySnapshot = body;
 
-        if (freshWheel != null) {
-            spawnCollisionParticles(freshWheel);
-            if (freshWheel.slipSpeed() >= CONTACT_FLOOR && freshWheel.slipRatio() > 0.4f) {
-                spawnDriftSmoke(freshWheel);
-            }
-        }
+        boolean tracked = isTrackOwned();
+        if (freshWheel != null) VehicleDustEffects.report(subPart, tracked ? subPart.trackLink : null, freshWheel);
         if (freshBody != null) spawnCollisionParticles(freshBody);
 
-        if (isTrackOwned()) {
+        if (tracked) {
             if (freshWheel != null) {
                 Vec3 velocity = freshWheel.sourceVelocity();
                 subPart.trackLink.reportWheelContact((float) velocity.horizontalDistance(), toVector(freshWheel.worldContactPoint()));
@@ -330,23 +330,6 @@ public class CollisionEffectManager {
         @Override
         public boolean shouldApplyInteriorEffect(@Nullable Entity listener, boolean firstPerson) {
             return AbstractSubsystem.isInteriorListener(listener, firstPerson);
-        }
-    }
-
-    /** 主线程：根据实际滑移生成轮胎漂移烟雾，每 tick 最多四个粒子。 */
-    private void spawnDriftSmoke(CollisionSnapshot snap) {
-        Vec3 position = snap.worldContactPoint();
-        Vec3 velocity = snap.contactVel();
-        float normalizedSlip = Math.clamp((snap.slipRatio() - 0.4f) / 0.6f, 0f, 1f);
-        int count = Math.min((int) Math.ceil(velocity.length() * 0.3f * normalizedSlip), 4);
-        for (int i = 0; i < count; i++) {
-            subPart.getLevel().addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE,
-                    position.x + (Math.random() - 0.5) * 0.6,
-                    position.y + 0.05,
-                    position.z + (Math.random() - 0.5) * 0.6,
-                    velocity.x * 0.5 * (0.8 + 0.4 * Math.random()) * 0.05,
-                    0.1 * (0.8 + 0.4 * Math.random()) * 0.05,
-                    velocity.z * 0.5 * (0.8 + 0.4 * Math.random()) * 0.05);
         }
     }
 
