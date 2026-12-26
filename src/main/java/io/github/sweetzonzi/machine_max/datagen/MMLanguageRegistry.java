@@ -2182,6 +2182,22 @@ public enum MMLanguageRegistry {
             zh_cn, "后处理视觉特效设置",
             en_us, "Post-processing visual effects settings"
     )),
+    CONFIGURATION_RECOIL_CAMERA_FOLLOW_HORIZONTAL("machine_max.configuration.recoil_camera_follow_horizontal", ImmutableMap.of(
+            zh_cn, "水平后坐跟随 (%)",
+            en_us, "Horizontal Recoil Follow (%)"
+    )),
+    CONFIGURATION_RECOIL_CAMERA_FOLLOW_HORIZONTAL_TOOLTIP("machine_max.configuration.recoil_camera_follow_horizontal.tooltip", ImmutableMap.of(
+            zh_cn, "多武器后坐叠加。仅影响镜头，默认 25%。",
+            en_us, "Weapon recoil adds up. Camera only. Default 25%."
+    )),
+    CONFIGURATION_RECOIL_CAMERA_FOLLOW_VERTICAL("machine_max.configuration.recoil_camera_follow_vertical", ImmutableMap.of(
+            zh_cn, "垂直后坐跟随 (%)",
+            en_us, "Vertical Recoil Follow (%)"
+    )),
+    CONFIGURATION_RECOIL_CAMERA_FOLLOW_VERTICAL_TOOLTIP("machine_max.configuration.recoil_camera_follow_vertical.tooltip", ImmutableMap.of(
+            zh_cn, "多武器后坐叠加。仅影响镜头，默认 50%。",
+            en_us, "Weapon recoil adds up. Camera only. Default 50%."
+    )),
     CONFIGURATION_OVERLOAD_ENABLED("machine_max.configuration.overload_enabled", ImmutableMap.of(
             zh_cn, "过载效果",
             en_us, "Overload Effect"

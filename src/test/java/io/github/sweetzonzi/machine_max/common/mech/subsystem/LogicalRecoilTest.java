@@ -1,0 +1,241 @@
+package io.github.sweetzonzi.machine_max.common.mech.subsystem;
+
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.LauncherRecoilAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.LauncherSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr.Aim;
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.Test;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class LogicalRecoilTest {
+    private static final UUID PART = UUID.fromString("911fbf41-a2f7-47d3-9061-c01d6a678ba0");
+    private static final long INTERVAL = FirePhase.intervalUFor(550);
+    private static final Vec3 FRONT = new Vec3(0, 0, 100);
+    private static final Aim AIM = new Aim(180);
+
+    private static LauncherRecoil launcher(String fields) {
+        var profile = LauncherRecoilAttr.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(fields)).getOrThrow();
+        return new LauncherRecoil(profile, PART, "mount", "gun");
+    }
+
+    @Test
+    void contentShapeAndBounds() {
+        var codec = LauncherSubsystemStaticAttr.CODEC.codec();
+        var obj = JsonParser.parseString("""
+                {"fire_direction":"logical","recoil":{"vertical":[60,85],"horizontal":15}}
+                """).getAsJsonObject();
+        var config = codec.parse(JsonOps.INSTANCE, obj).getOrThrow();
+        var profile = config.getRecoil().orElseThrow();
+        assertEquals(2, profile.meanShotsPerDirection());
+        assertEquals(6, profile.shotsToFull());
+        assertEquals(15, profile.horizontal().at(.9));
+        assertEquals(72.5, profile.vertical().at(.5));
+        assertEquals(new LauncherRecoilAttr.RandomAmount(1, .1f), profile.randomAmount());
+        var encoded = LauncherRecoilAttr.CODEC.encodeStart(JsonOps.INSTANCE, profile).getOrThrow();
+        assertEquals(profile, LauncherRecoilAttr.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow());
+        assertEquals(AIM, Aim.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("{\"max_angular_velocity\":180}")).getOrThrow());
+        obj.remove("fire_direction");
+        assertTrue(codec.parse(JsonOps.INSTANCE, obj).isError());
+        obj.addProperty("fire_direction", "logical");
+        for (String bad : new String[]{"vertical:-1", "horizontal:[1,-2]", "horizontal:[1]", "vertical:[1,2,3]",
+                "random_amount:[0]", "random_amount:[1,1.2]", "horizontal_bias:1.1", "horizontal_bias:-1.1",
+                "shots_to_full:1", "mean_shots_per_direction:1", "mean_shots_per_direction:2.5", "shots_to_full:4294967299"}) {
+            obj.add("recoil", JsonParser.parseString("{" + bad + "}"));
+            assertTrue(codec.parse(JsonOps.INSTANCE, obj).isError(), bad);
+        }
+        for (float bad : new float[]{0, -1, Float.NaN, Float.POSITIVE_INFINITY}) {
+            for (String field : new String[]{"recoil_kick_half_life", "recoil_recovery_half_life"}) {
+                var aim = JsonParser.parseString("{max_angular_velocity:180}").getAsJsonObject();
+                aim.addProperty(field, bad);
+                assertTrue(Aim.CODEC.parse(JsonOps.INSTANCE, aim).isError(), field);
+            }
+            if (bad == 0) continue;
+            obj.getAsJsonObject("recoil").remove("shots_to_full");
+            obj.getAsJsonObject("recoil").addProperty("vertical", bad);
+            assertTrue(codec.parse(JsonOps.INSTANCE, obj).isError());
+        }
+    }
+
+    @Test
+    void uniformAtEachPhaseAndMeanSameDirectionLength() {
+        for (int mean : new int[]{2, 5, 6}) {
+            String fields = "{horizontal:1,vertical:1,random_amount:[1,1],mean_shots_per_direction:" + mean;
+            var gun = launcher(fields + "}");
+            var biased = launcher(fields + ",horizontal_bias:0.16666667}");
+            int samples = 80_000;
+            int[] right = new int[mean];
+            int[][] bins = new int[mean][10];
+            double last = 0, xy = 0;
+            int changes = 0;
+            for (int n = 1; n <= samples * mean; n++) {
+                var kick = gun.sample(n, 0);
+                double x = kick.right(), y = kick.up() - 1;
+                xy += x * y;
+                if (x * last < 0) changes++;
+                last = x;
+                bins[n % mean][(int) ((x + 1) * 5)]++;
+                if (biased.sample(n, 0).right() > 0) right[n % mean]++;
+            }
+            assertEquals(mean, (double) samples * mean / changes, .06);
+            assertEquals(0, xy / (samples * mean), .004);
+            for (int r = 0; r < mean; r++) {
+                assertEquals(.60, right[r] / (double) samples, .008);
+                for (int bin : bins[r]) assertEquals(.1, bin / (double) samples, .006);
+            }
+        }
+    }
+
+    @Test
+    void predictionConvergesOnlyAtRestWithoutReplayingHistory() {
+        String spec = "{horizontal:1,vertical:1,mean_shots_per_direction:6}";
+        var predicted = launcher(spec);
+        var authority = launcher(spec);
+        predicted.reconcile(100, true);
+        for (int i = 101; i <= 103; i++) assertEquals(authority.sample(i, 0), predicted.commit(INTERVAL));
+        for (int i = 0; i < 10; i++) predicted.reconcile(101, false);
+        assertEquals(103, predicted.shotIndex());
+        for (int i = 0; i < 3; i++) predicted.reconcile(102, true);
+        assertEquals(104, predicted.commit(INTERVAL).shotIndex());
+        for (int i = 0; i < 5; i++) predicted.reconcile(102, true);
+        assertEquals(authority.sample(103, 0), predicted.commit(INTERVAL));
+        long large = (1L << 54) + 85;
+        for (int i = 0; i < 4; i++) predicted.reconcile(large, false);
+        assertEquals(authority.sample(large + 1, 0), predicted.commit(INTERVAL));
+        assertNotEquals(authority.sample(large, 0).right(), authority.sample(large + 1, 0).right());
+    }
+
+    @Test
+    void authorityCanPrecedePredictedChamberConsumption() {
+        var client = launcher("{horizontal:10,vertical:20,mean_shots_per_direction:5}");
+        client.reconcile(0, true);
+        client.reconcile(1, true);
+        client.reconcile(1, true);
+        assertEquals(1, client.commit(INTERVAL).shotIndex());
+        client.reconcile(1, false);
+        client.reconcile(1, false);
+        assertEquals(1, client.shotIndex());
+        // 第二、三发合并抵达，客户端只模拟到第二发。第四发的确认不应延后第三发的对齐。
+        client.reconcile(3, false);
+        assertEquals(2, client.commit(INTERVAL).shotIndex());
+        client.reconcile(3, false);
+        client.reconcile(4, false);
+        client.reconcile(4, false);
+        assertEquals(3, client.shotIndex());
+        assertEquals(4, client.commit(INTERVAL).shotIndex());
+    }
+
+    @Test
+    void strengthUsesSuccessfulRoundsAndPausesOnlyAffectStrength() {
+        String spec = "{vertical:[60,85],horizontal:15,mean_shots_per_direction:5,random_amount:[1,0]}";
+        for (int rpm : new int[]{75, 550, 3600}) {
+            long interval = FirePhase.intervalUFor(rpm);
+            var gun = launcher(spec);
+            FirePhase phase = new FirePhase();
+            while (gun.shotIndex() < 10) {
+                gun.tick();
+                phase.tick(interval, true, () -> {
+                    var kick = gun.commit(interval);
+                    assertEquals(60 + 5 * Math.min(5, kick.shotIndex() - 1), kick.up(), 1e-6);
+                    return true;
+                });
+            }
+            for (int i = 0; i < Math.ceilDiv(interval, FirePhase.TICK_UNITS) + 3; i++) gun.tick();
+            var partial = gun.commit(interval);
+            assertEquals(72.5, partial.up(), 1e-6);
+            for (int i = 0; i < 30; i++) gun.tick();
+            assertEquals(launcher(spec).sample(partial.shotIndex() + 1, 0), gun.commit(interval));
+        }
+    }
+
+    private static double pitch(WeaponRecoil station) {
+        return Math.toDegrees(Math.asin(station.apply(Vec3.ZERO, FRONT).y / FRONT.z));
+    }
+
+    @Test
+    void presentationFollowsSnapshotsAndCannotAdvanceRecovery() {
+        var station = new WeaponRecoil();
+        station.capture();
+        station.queue(new LauncherRecoil.Kick(1, -30, 60));
+        station.finishStep();
+        station.advance(AIM, .05);
+        assertEquals(0, station.interpolate(1).lengthSquared());
+        station.capture();
+        double peak = Math.toDegrees(Math.acos(station.apply(Vec3.ZERO, FRONT).normalize().z));
+        var angle = station.interpolate(1);
+        assertEquals(peak, angle.length(), 1e-5);
+        assertEquals(-angle.y / 2, angle.x, 1e-6);
+        assertTrue(angle.y > 0);
+        assertEquals(0, station.interpolate(0).lengthSquared());
+        assertEquals(angle.y / 2, station.interpolate(.5f).y, 1e-6);
+        station.advance(AIM, .15);
+        assertEquals(angle.x, station.interpolate(1).x);
+        station.capture();
+        assertEquals(angle.y, station.interpolate(0).y);
+        assertTrue(station.interpolate(1).y < angle.y);
+        assertEquals(0, new WeaponRecoil().interpolate(1).lengthSquared());
+    }
+
+    @Test
+    void analyticResponseHasNoInstantJumpAndStableEqualRateLimit() {
+        for (int hz : new int[]{60, 100}) {
+            for (Aim aim : new Aim[]{AIM, new Aim(180, .12f, .12f), new Aim(180, .12f, Math.nextUp(.12f))}) {
+                var station = new WeaponRecoil();
+                station.queue(new LauncherRecoil.Kick(1, 0, 60));
+                station.finishStep();
+                assertSame(FRONT, station.apply(Vec3.ZERO, FRONT));
+                for (int i = 1; i <= hz; i++) {
+                    station.advance(aim, 1.0 / hz);
+                    if (i == hz / 20 && aim == AIM) assertEquals(.965, pitch(station), .001);
+                    if (i == hz / 10) {
+                        assertEquals(aim == AIM ? .818 : 6 * Math.pow(.5, .1 / .12), pitch(station), .001);
+                        station.queue(new LauncherRecoil.Kick(2, 0, 60));
+                        double before = pitch(station);
+                        station.finishStep();
+                        assertEquals(before, pitch(station));
+                    }
+                }
+                assertTrue(pitch(station) < .6);
+            }
+        }
+    }
+
+    @Test
+    void salvoOrderDoesNotChangeStepOrFeedBackIntoTracking() {
+        for (int hz : new int[]{60, 100}) {
+            var a = new WeaponRecoil();
+            var b = new WeaponRecoil();
+            var left = new LauncherRecoil.Kick(1, -40, 30);
+            var right = new LauncherRecoil.Kick(1, 80, 40);
+            a.queue(left);
+            a.advance(AIM, 1.0 / hz);
+            a.queue(right);
+            b.queue(right);
+            b.queue(left);
+            b.advance(AIM, 1.0 / hz);
+            assertSame(FRONT, a.apply(Vec3.ZERO, FRONT));
+            assertSame(FRONT, b.apply(Vec3.ZERO, FRONT));
+            a.finishStep();
+            b.finishStep();
+            var tracker = new WeaponAim.Tracker();
+            tracker.step(Vec3.ZERO, FRONT, 180, 1.0 / hz);
+            Vec3 target = new Vec3(100, 0, 100);
+            for (int step = 1; step <= hz / 4; step++) {
+                a.advance(AIM, 1.0 / hz);
+                b.advance(AIM, 1.0 / hz);
+                var followed = tracker.step(Vec3.ZERO, target, 180, 1.0 / hz);
+                assertEquals(180.0 * step / hz, Math.toDegrees(Math.atan2(followed.x, followed.z)), 1e-9);
+                if (step == hz / 4) assertTrue(followed.distanceTo(target) < 1e-9);
+                Vec3 q = a.apply(Vec3.ZERO, followed);
+                assertEquals(q, b.apply(Vec3.ZERO, followed));
+                assertEquals(target.length(), q.length(), 1e-9);
+                assertTrue(q.y > 0 && q.x < followed.x);
+                assertEquals(100, a.apply(Vec3.ZERO, new Vec3(0, 100, 0)).length(), 1e-9);
+            }
+        }
+    }
+}

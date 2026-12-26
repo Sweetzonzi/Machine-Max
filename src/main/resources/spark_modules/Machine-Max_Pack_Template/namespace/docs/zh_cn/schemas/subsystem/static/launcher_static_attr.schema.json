@@ -53,18 +53,65 @@
       "default": 0,
       "description": "本型号人力路的基准秒数（标准人力）：本型号可以从弹药架直接取弹、由乘员全程装填，这条路的机械段为零。省略或写 0 表示没有人力路——本管的弹药由机械运输者（自动装弹机）经自己的喂弹线取得；负值与非有限值是解码错误。实际时长还要乘岗位倍率与该乘员的个人倍率。两处配置失误各自在启动时告警一次：配了人工段却没有任何座位声明本管的装填人员频道（这条流程等不到执行者），以及没有发现到任何弹药架（人力路因此不存在）。"
     },
+    "fire_direction": {
+      "type": "string",
+      "enum": ["local", "logical"],
+      "default": "local",
+      "description": "local 沿定位器炮轴出射，允许局部修正。logical 从实时枪口指向武器站执行点，转速由站内 aim 控制，省略局部修正字段。"
+    },
+    "recoil": {
+      "type": "object",
+      "description": "仅 logical 使用。每整发出膛后向带 aim 的武器站施加角速度冲击，省略时无逻辑后坐。",
+      "properties": {
+        "vertical": {
+          "description": "向上冲击（度/秒），单值或 [首发, 持续]。",
+          "default": 0,
+          "oneOf": [
+            { "type": "number", "minimum": 0 },
+            { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0 } }
+          ]
+        },
+        "horizontal": {
+          "description": "水平冲击幅度（度/秒），单值或 [首发, 持续]。",
+          "default": 0,
+          "oneOf": [
+            { "type": "number", "minimum": 0 },
+            { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0 } }
+          ]
+        },
+        "horizontal_bias": {
+          "type": "number", "minimum": -1, "maximum": 1, "default": 0,
+          "description": "水平偏向，负值偏左，正值偏右。"
+        },
+        "mean_shots_per_direction": {
+          "type": "integer", "minimum": 2, "maximum": 2147483647, "default": 2,
+          "description": "无偏且有水平随机时，连续向同侧冲击的平均发数。2 表示逐发独立，越大越连贯。停火保留相关性。"
+        },
+        "random_amount": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": { "type": "number", "minimum": 0, "maximum": 1 },
+          "default": [1, 0.1],
+          "description": "随机程度 [水平, 垂直]。0 关闭对应轴的随机扰动。"
+        },
+        "shots_to_full": {
+          "type": "integer", "minimum": 2, "maximum": 2147483647, "default": 6,
+          "description": "连续射击时达到持续冲击值的发次，首发编号为 1。"
+        }
+      },
+      "additionalProperties": false
+    },
     "fire_correction_max_angle": {
       "type": "number",
       "minimum": 0,
       "maximum": 180,
       "default": 0,
-      "description": "出射方向相对炮轴允许偏离的最大角度，单位为度；设为 0 可关闭弹道修正。"
+      "description": "仅 local 使用。相对炮轴的最大偏角（度）。0 表示沿实时炮轴出射。"
     },
     "fire_correction_max_angular_velocity": {
       "type": "number",
       "minimum": 0,
       "default": 30,
-      "description": "修正方向允许变化的最大角速度，单位为度/秒；设为 0 时保持当前修正方向。"
+      "description": "仅 local 且修正角大于 0 时使用。局部修正速度（度/秒），0 表示保持当前局部角。"
     },
     "sounds": {
       "type": "object",
@@ -314,7 +361,19 @@
   },
   "required": ["type"],
   "additionalProperties": false,
+  "if": {
+    "properties": { "fire_direction": { "const": "logical" } },
+    "required": ["fire_direction"]
+  },
+  "then": {
+    "not": { "anyOf": [
+      { "required": ["fire_correction_max_angle"] },
+      { "required": ["fire_correction_max_angular_velocity"] }
+    ] }
+  },
+  "else": { "not": { "required": ["recoil"] } },
   "examples": [
+    { "type": "machine_max:launcher", "fire_direction": "logical", "recoil": { "vertical": [60, 85], "horizontal": [15, 25], "mean_shots_per_direction": 5 } },
     {
       "type": "machine_max:launcher",
       "description": "最简示例——仅必需字段，使用所有默认值"

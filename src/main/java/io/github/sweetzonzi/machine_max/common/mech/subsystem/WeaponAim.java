@@ -21,6 +21,54 @@ import java.util.function.BiPredicate;
  */
 record WeaponAim(Vec3 aimPoint, Vec2 relativeAim, AimTargetState.Mode mode, boolean tracking,
                  boolean firing, int priority) {
+    /** 武器站在物理线程持有的世界方向。只保存方向，稳定起点和距离随输入更新。 */
+    static final class Tracker {
+        @Nullable private Vec3 direction;
+
+        /** 装配重建或传送时重置，短暂无输入时保留进度。 */
+        void reset() {
+            direction = null;
+        }
+
+        /**
+         * 物理步按最短大圆弧转向，直达时返回原点以消除近距离重建误差。
+         *
+         * @param origin 稳定世界起点（格）
+         * @param target 含补偿的期望世界点（格）
+         * @param degreesPerSecond 最大转速（度/秒）
+         * @param dt 物理步长（秒）
+         * @return 本步执行点，缺少有效方向时为空
+         */
+        @Nullable
+        Vec3 step(@Nullable Vec3 origin, Vec3 target, float degreesPerSecond, double dt) {
+            if (origin == null) return null;
+            Vec3 offset = target.subtract(origin);
+            double distance = offset.length();
+            if (!(distance > 1e-6) || !Double.isFinite(distance)) return null;
+            Vec3 desired = offset.scale(1 / distance);
+            double step = Math.toRadians(degreesPerSecond) * dt;
+            if (direction == null) {
+                direction = desired;
+                return target;
+            }
+            double dot = Math.clamp(direction.dot(desired), -1, 1);
+            Vec3 tangent = desired.subtract(direction.scale(dot));
+            double length = tangent.length();
+            if (Math.atan2(length, dot) <= step) {
+                direction = desired;
+                return target;
+            }
+            // 恰好掉头时，选一条确定且与当前方向垂直的切线。
+            if (length < 1e-12) {
+                Vec3 axis = Math.abs(direction.y) < .9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
+                tangent = axis.cross(direction);
+                length = tangent.length();
+            }
+            direction = direction.scale(Math.cos(step)).add(tangent.scale(Math.sin(step) / length)).normalize();
+            return origin.add(direction.scale(distance));
+        }
+    }
+
     /**
      * 主线程按本机策略选择基础指向。手瞄的机构角不能用于另一台机构的跟踪微调。
      *

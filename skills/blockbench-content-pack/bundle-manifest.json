@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-25",
+  "bundled_on": "2026-12-26",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
     "revision": "6482824b6cf2c133bc57b8a2f90cc00a34373d5c",
@@ -326,8 +326,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/basic_ai_static_attr.schema.json",
-        "bytes": 22494,
-        "sha256": "e93c0853320fdbd7814e44f0c780e9a170b45237107ebbbe39891854e4c0dbe7"
+        "bytes": 23041,
+        "sha256": "f4d5146628499cced0d684657b46b66ff8dde7b8c900983bf6579d8cc94e8cae"
       },
       {
         "path": "references/schemas/subsystem/static/basic_static_attr.schema.json",
@@ -371,8 +371,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/launcher_static_attr.schema.json",
-        "bytes": 14251,
-        "sha256": "eb8c8da0f133f2a9780a47a661b477a6ae7850330c708c6e1c4c528428d37906"
+        "bytes": 16934,
+        "sha256": "98d2d9644f07f1269af87e00c047541463927163ba8396f142c028400ff1ef19"
       },
       {
         "path": "references/schemas/subsystem/static/light_static_attr.schema.json",
@@ -446,8 +446,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/weapon_controller_static_attr.schema.json",
-        "bytes": 6959,
-        "sha256": "22958abe3b9fc15dec09d46df7990f6fb06625a09794675a9d50abf353f6cc46"
+        "bytes": 7975,
+        "sha256": "9a520efb1a4a04eeaee1a11698395fd52c6355f7ef95e45e16e6d810387f115d"
       },
       {
         "path": "references/schemas/subsystem/static/wheel_driver_static_attr.schema.json",

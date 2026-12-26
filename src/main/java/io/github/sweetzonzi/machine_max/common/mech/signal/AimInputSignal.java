@@ -21,6 +21,11 @@ public final class AimInputSignal extends Signal<Vec3> {
     @Nullable public final Target target;
     public final boolean firing;
     public final Origin origin;
+    private final boolean viewOnly;
+    /** 与手瞄点同次采样的稳定世界起点（格），不能取自正在举起的枪口。 */
+    @Nullable public final Vec3 aimOrigin;
+    /** 本次扳机允许的总偏角（度），缺省沿用控制器的兼容阈值。 */
+    @Nullable public final Float aimToleranceDeg;
 
     /**
      * 发送端提供的本次操作条件。无需反查发送者的乘员、观察设备或控制组。
@@ -78,11 +83,42 @@ public final class AimInputSignal extends Signal<Vec3> {
      */
     public AimInputSignal(Vec3 point, Vec2 relativeAim, AimTargetState.Mode mode,
                           boolean firing, int priority, @Nullable Target target, Origin origin) {
+        this(point, relativeAim, mode, firing, priority, target, origin, null, null);
+    }
+
+    /**
+     * 主线程把来源、稳定起点和本次的扳机策略一并发布。
+     *
+     * @param point 手瞄世界点，单位为格
+     * @param relativeAim 机构角或微调，单位为弧度
+     * @param mode 稳定方式
+     * @param firing 本频道是否按下扳机
+     * @param priority 频道优先级
+     * @param target 本端锁定目标
+     * @param origin 来源快照
+     * @param aimOrigin 对应 point 的稳定世界起点，单位为格
+     * @param aimToleranceDeg 允许偏角，0 至 180 度，180 表示不限
+     */
+    public AimInputSignal(Vec3 point, Vec2 relativeAim, AimTargetState.Mode mode,
+                          boolean firing, int priority, @Nullable Target target, Origin origin,
+                          @Nullable Vec3 aimOrigin, @Nullable Float aimToleranceDeg) {
+        this(point, relativeAim, mode, firing, priority, target, origin, aimOrigin, aimToleranceDeg, false);
+    }
+
+    private AimInputSignal(Vec3 point, Vec2 relativeAim, AimTargetState.Mode mode, boolean firing, int priority,
+                           @Nullable Target target, Origin origin, @Nullable Vec3 aimOrigin,
+                           @Nullable Float aimToleranceDeg, boolean viewOnly) {
         super(point, priority);
+        this.viewOnly = viewOnly;
+        if (aimToleranceDeg != null && !(aimToleranceDeg >= 0 && aimToleranceDeg <= 180)) {
+            throw new IllegalArgumentException("aimToleranceDeg must be in [0, 180]");
+        }
+        this.aimOrigin = aimOrigin;
+        this.aimToleranceDeg = aimToleranceDeg;
         this.aimPoint = point;
         this.relativeAim = relativeAim;
         this.mode = mode;
-        this.firing = firing;
+        this.firing = firing && !viewOnly;
         this.target = target;
         this.origin = origin;
     }
@@ -94,18 +130,27 @@ public final class AimInputSignal extends Signal<Vec3> {
      */
     public AimInputSignal viewOnly() {
         return new AimInputSignal(aimPoint, relativeAim, mode, false, priority, target,
-                new Origin(origin.revision, origin.observer, origin.mount, false, origin.manualAxes));
+                new Origin(origin.revision, origin.observer, origin.mount, false, origin.manualAxes), aimOrigin, null, true);
     }
 
     @Override
     public AimInputSignal withPriority(int priority) {
         return priority == this.priority ? this
-                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, target, origin);
+                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, target, origin,
+                        aimOrigin, aimToleranceDeg, viewOnly);
+    }
+
+    /** 同一发令方分发到多根线时，只有意图完全相同的扳机才能合并。目标只比较引用。 */
+    public boolean sameIntent(AimInputSignal other) {
+        return viewOnly == other.viewOnly && origin.equals(other.origin) && target == other.target && mode == other.mode
+                && relativeAim.equals(other.relativeAim) && aimPoint.equals(other.aimPoint)
+                && java.util.Objects.equals(aimOrigin, other.aimOrigin);
     }
 
     /** 复制一份只换扳机位的信号；扳机位相同时返回自身。 */
     public AimInputSignal withFiring(boolean firing) {
-        return firing == this.firing ? this
-                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, target, origin);
+        return viewOnly || firing == this.firing ? this
+                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, target, origin,
+                        aimOrigin, aimToleranceDeg, viewOnly);
     }
 }

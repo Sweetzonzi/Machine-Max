@@ -246,6 +246,18 @@
     "decide": {
       "type": "object",
       "properties": {
+        "aim_tolerance_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180,
+          "description": "直接跟踪目标时的开火容差（度），省略时沿用武器站阈值。"
+        },
+        "suppression_tolerance_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180,
+          "description": "向最后已知位置压制时的开火容差（度），省略时沿用武器站阈值。"
+        },
         "engage_range": {
           "type": "number",
           "minimum": 0,
@@ -423,6 +435,8 @@
       },
       "decide": {
         "engage_range": 24,
+        "aim_tolerance_deg": 1,
+        "suppression_tolerance_deg": 6,
         "retarget_interval_ticks": 20,
         "target_scores": [
           { "type": "distance", "start_at": 32, "full_at": 8, "value": 12 }

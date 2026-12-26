@@ -48,11 +48,32 @@
       "default": 0.1,
       "description": "Interval between each fire in ripple mode (in seconds). Only applicable when fire_mode is RIPPLE."
     },
+    "aim": {
+      "type": "object",
+      "properties": {
+        "max_angular_velocity": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Maximum world-space tracking speed in degrees per second. At 180 degrees per second a 45-degree turn takes 0.25 seconds."
+        },
+        "recoil_kick_half_life": {
+          "type": "number", "exclusiveMinimum": 0, "default": 0.015,
+          "description": "Half-life of the recoil kick velocity in seconds."
+        },
+        "recoil_recovery_half_life": {
+          "type": "number", "exclusiveMinimum": 0, "default": 0.12,
+          "description": "Half-life of recoil angle recovery in seconds."
+        }
+      },
+      "required": ["max_angular_velocity"],
+      "additionalProperties": false,
+      "description": "Requires a stable aim origin from the sender. Omit to use the desired point directly, as is typical for mechanical turrets."
+    },
     "aim_tolerance_deg": {
       "type": "number",
       "minimum": 0,
       "default": 3.0,
-      "description": "Aim tolerance angle (degrees). A launcher is considered aimed if its direction is within this angle of the target. Set to >180 (e.g. 360) to disable tolerance checking."
+      "description": "HUD highlight threshold in degrees. Also the fallback firing tolerance when the sender omits one. Compares actual fire direction with the line from the muzzle to the desired point. Values of 180 or more allow any angle."
     },
     "track_locked_target": {
       "type": "boolean",
@@ -144,6 +165,7 @@
   "required": ["type"],
   "additionalProperties": false,
   "examples": [
+    { "type": "machine_max:weapon_controller", "aim": { "max_angular_velocity": 180 } },
     {
       "type": "machine_max:weapon_controller",
       "description": "Minimal example - required fields only"

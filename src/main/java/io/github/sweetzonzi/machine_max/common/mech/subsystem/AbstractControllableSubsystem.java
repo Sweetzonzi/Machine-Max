@@ -425,21 +425,6 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
         return getCandidateWeaponControllers(ActiveWeaponSelection.Slot.SECONDARY);
     }
 
-    /**
-     * 第二层激活并集：全部 4 个武器槽激活控制器之并，保留稳定发现顺序。
-     * 供 HUD 可见态等需要区分「此刻处于激活态」的消费方读取。
-     */
-    public List<WeaponControllerSubsystem> getActiveWeaponControllers() {
-        List<WeaponControllerSubsystem> result = new ArrayList<>();
-        Set<WeaponControllerSubsystem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
-            for (WeaponControllerSubsystem wc : getActiveWeaponControllers(slot)) {
-                if (seen.add(wc)) result.add(wc);
-            }
-        }
-        return result;
-    }
-
     /** 第二层激活：指定槽当前处于激活态的有效武器控制器（默认单选首台候选）。 */
     @Override
     public List<WeaponControllerSubsystem> getActiveWeaponControllers(ActiveWeaponSelection.Slot slot) {
@@ -1005,7 +990,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
         if (resetOffset && lastAimInput != null) {
             AimInputSignal aim = lastAimInput;
             lastAimInput = new AimInputSignal(aim.aimPoint, Vec2.ZERO, aim.mode,
-                    aim.firing, aim.priority, aim.target, aim.origin);
+                    aim.firing, aim.priority, aim.target, aim.origin, aim.aimOrigin, aim.aimToleranceDeg);
         }
         publishControlSignals();
     }

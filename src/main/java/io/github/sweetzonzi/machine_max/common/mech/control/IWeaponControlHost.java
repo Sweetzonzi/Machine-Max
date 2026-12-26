@@ -5,7 +5,10 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSu
 import net.minecraft.world.entity.player.Player;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 跨模组共用的武器控制宿主接口（Machine-Max 载具座椅与 ARMS-Core 机娘中枢共同实现）。
@@ -33,6 +36,22 @@ public interface IWeaponControlHost {
 
     /** 读取指定槽的第二层当前激活武器控制器列表（按候选发现序）。 */
     List<WeaponControllerSubsystem> getActiveWeaponControllers(ActiveWeaponSelection.Slot slot);
+
+    /**
+     * 主线程汇总各槽当前激活的武器站。一个站可以响应多个扳机，镜头和 HUD 按站实例计一次。
+     *
+     * @return 按槽位及槽内发现顺序去重的列表，所有槽均未选中时为空
+     */
+    default List<WeaponControllerSubsystem> getActiveWeaponControllers() {
+        List<WeaponControllerSubsystem> result = new ArrayList<>();
+        Set<WeaponControllerSubsystem> seen = Collections.newSetFromMap(new IdentityHashMap<>(ActiveWeaponSelection.Slot.COUNT));
+        for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
+            for (WeaponControllerSubsystem wc : getActiveWeaponControllers(slot)) {
+                if (seen.add(wc)) result.add(wc);
+            }
+        }
+        return result;
+    }
 
     /** 指定槽是否处于显式全取消空选态。 */
     boolean isWeaponSlotExplicitEmpty(ActiveWeaponSelection.Slot slot);

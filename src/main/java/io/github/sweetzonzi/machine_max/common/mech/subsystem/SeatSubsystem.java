@@ -959,7 +959,8 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
                 authorized, !offset && input.mode != AimTargetState.Mode.WORLD);
         // 跟踪炮镜的角度是微调。同一信号中的手瞄机构只用原始世界点，不能把微调当作关节角。
         return new AimInputSignal(input.aimPoint, angles, offset ? AimTargetState.Mode.WORLD : input.mode,
-                input.firing, input.priority, target, origin);
+                input.firing, input.priority, target, origin,
+                origin.observer() == null ? null : origin.observer().getEyePosition(), null);
     }
 
     /** 服务端唯一写入口：同步乘员 id；客户端不接受本地写入。 */

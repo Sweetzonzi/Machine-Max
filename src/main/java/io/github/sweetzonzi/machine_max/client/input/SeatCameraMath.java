@@ -8,7 +8,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 /** 座椅相机的显示姿态计算，不改写武器瞄准或独立镜头状态。 */
-final class SeatCameraMath {
+public final class SeatCameraMath {
     /** 显示用俯仰在竖直前保留半度余量；不限制逻辑观察角。 */
     private static final float PITCH_LIMIT = (float) Math.toRadians(89.5);
     /** 进入竖直上下各 1° 的范围后，世界焦点的水平投影不再提供偏航。 */
@@ -113,6 +113,24 @@ final class SeatCameraMath {
     }
 
     /**
+     * 客户端主线程在本帧相机平面内缩放后坐，绕合成偏移的法线旋转一次。
+     * 局部前方为 -Z，水平右偏绕 -Y 旋转，垂直上扬绕 +X 旋转。
+     *
+     * @param base 未叠加武器后坐的相机旋转，只读
+     * @param recoil 受控武器站偏角之和，向右、向上为正，单位为度
+     * @param horizontal 水平跟随比例，范围 [0, 1]
+     * @param vertical 垂直跟随比例，范围 [0, 1]
+     * @return 偏转后的显示姿态，无偏转时返回输入姿态
+     */
+    static Quaternionf withRecoil(Quaternionf base, Vec2 recoil, float horizontal, float vertical) {
+        float right = recoil.x * horizontal;
+        float up = recoil.y * vertical;
+        float angle = (float) Math.hypot(right, up);
+        if (angle == 0) return base;
+        return new Quaternionf(base).rotateAxis((float) Math.toRadians(angle), up / angle, -right / angle, 0);
+    }
+
+    /**
      * 将显示姿态换算为 NeoForge 相机事件需要的 YXZ 角度。
      * 用光轴的水平投影计算俯仰；正对世界竖直方向时，合并偏航和滚转以保留完整姿态。
      */
@@ -138,5 +156,5 @@ final class SeatCameraMath {
     }
 
     /** 按原版相机事件符号约定表示的偏航、俯仰和滚转，单位为度。 */
-    record Angles(float yaw, float pitch, float roll) {}
+    public record Angles(float yaw, float pitch, float roll) {}
 }

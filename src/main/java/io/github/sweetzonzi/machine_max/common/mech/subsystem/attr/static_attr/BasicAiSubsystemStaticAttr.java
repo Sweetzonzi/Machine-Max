@@ -272,9 +272,22 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      *                             {@code -1} 表示不做周期复评，{@code 1..1200} 表示定时复评
      * @param targetScores 目标评分表；空表表示只按瞄准点距离择近
      * @param fireAllocation 火力分配项，缺省时各项取 0
+     * @param aimToleranceDeg 直接瞄准时允许的偏角（度），缺省由控制器决定
+     * @param suppressionToleranceDeg 记忆压制时允许的偏角（度），缺省由控制器决定
      */
     public record DecideAttr(float engageRange, int retargetIntervalTicks, TargetScoreTable targetScores,
-                             FireAllocationAttr fireAllocation) {
+                             FireAllocationAttr fireAllocation, Optional<Float> aimToleranceDeg,
+                             Optional<Float> suppressionToleranceDeg) {
+
+        private static final MapCodec<Optional<Float>> DIRECT =
+                Codec.floatRange(0, 180).optionalFieldOf("aim_tolerance_deg");
+        private static final MapCodec<Optional<Float>> SUPPRESSION =
+                Codec.floatRange(0, 180).optionalFieldOf("suppression_tolerance_deg");
+
+        public DecideAttr(float engageRange, int retargetIntervalTicks, TargetScoreTable targetScores,
+                          FireAllocationAttr fireAllocation) {
+            this(engageRange, retargetIntervalTicks, targetScores, fireAllocation, Optional.empty(), Optional.empty());
+        }
 
         public static final DecideAttr DEFAULT = new DecideAttr(0.0f, FireAllocationAttr.DEFAULT);
         /** 关闭周期复评的哨兵值。 */
@@ -310,13 +323,16 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             @Override
             public <T> DataResult<DecideAttr> decode(DynamicOps<T> ops, MapLike<T> input) {
                 return decodeEngage(ops, input).flatMap(engage -> decodeRetarget(ops, input).flatMap(interval ->
-                        decodeScores(ops, input).flatMap(scores -> decodeFire(ops, input).map(fire ->
-                                new DecideAttr(engage, interval, scores, fire)))));
+                        decodeScores(ops, input).flatMap(scores -> decodeFire(ops, input).flatMap(fire ->
+                                DIRECT.decode(ops, input).apply2((direct, suppression) ->
+                                                new DecideAttr(engage, interval, scores, fire, direct, suppression),
+                                        SUPPRESSION.decode(ops, input))))));
             }
 
             @Override
             public <T> RecordBuilder<T> encode(DecideAttr attr, DynamicOps<T> ops, RecordBuilder<T> prefix) {
-                RecordBuilder<T> builder = prefix;
+                RecordBuilder<T> builder = DIRECT.encode(attr.aimToleranceDeg, ops, prefix);
+                builder = SUPPRESSION.encode(attr.suppressionToleranceDeg, ops, builder);
                 if (attr.engageRange != 0.0f) {
                     builder = builder.add("engage_range", ops.createFloat(attr.engageRange));
                 }
@@ -341,7 +357,8 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             @Override
             public <T> Stream<T> keys(DynamicOps<T> ops) {
                 return Stream.of(ops.createString("engage_range"), ops.createString("retarget_interval_ticks"),
-                        ops.createString("target_scores"), ops.createString("fire_allocation"));
+                        ops.createString("target_scores"), ops.createString("fire_allocation"),
+                        ops.createString("aim_tolerance_deg"), ops.createString("suppression_tolerance_deg"));
             }
         };
 

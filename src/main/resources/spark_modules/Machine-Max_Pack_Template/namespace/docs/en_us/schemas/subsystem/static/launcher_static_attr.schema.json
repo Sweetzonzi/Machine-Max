@@ -53,18 +53,65 @@
       "default": 0,
       "description": "Base duration of the complete manual loading flow in seconds (standard crew): the model takes rounds straight from the ammo rack and crew do the whole load, so the mechanical stage is zero. Omit or write 0 to disable that path, in which case the weapon loads only through an autoloader; negative and non-finite values are decoding errors. When the delivery target declares a human stage of its own, it owns the crew and this field does not apply. The actual duration is multiplied by the post multiplier and the occupant's personal multiplier. A model that configures a human stage while no seat declares its crew channel waits for an operator forever and logs a warning at startup."
     },
+    "fire_direction": {
+      "type": "string",
+      "enum": ["local", "logical"],
+      "default": "local",
+      "description": "local follows the locator axis with optional local correction. logical aims from the live muzzle at the station execution point. Use the controller aim setting for speed and omit local correction fields."
+    },
+    "recoil": {
+      "type": "object",
+      "description": "Only for logical launchers. A whole round kicks the station after discharge. Requires station aim. Omit for no logical kick.",
+      "properties": {
+        "vertical": {
+          "description": "Upward kick in degrees/s, constant or [first, sustained].",
+          "default": 0,
+          "oneOf": [
+            { "type": "number", "minimum": 0 },
+            { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0 } }
+          ]
+        },
+        "horizontal": {
+          "description": "Horizontal kick amplitude in degrees/s, constant or [first, sustained].",
+          "default": 0,
+          "oneOf": [
+            { "type": "number", "minimum": 0 },
+            { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0 } }
+          ]
+        },
+        "horizontal_bias": {
+          "type": "number", "minimum": -1, "maximum": 1, "default": 0,
+          "description": "Horizontal bias. Negative favors left, positive favors right."
+        },
+        "mean_shots_per_direction": {
+          "type": "integer", "minimum": 2, "maximum": 2147483647, "default": 2,
+          "description": "Mean length of a same-side run of unbiased random horizontal kicks. 2 gives independent shots. Correlation persists across pauses."
+        },
+        "random_amount": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": { "type": "number", "minimum": 0, "maximum": 1 },
+          "default": [1, 0.1],
+          "description": "Randomness [horizontal, vertical]. Zero disables variation on that axis."
+        },
+        "shots_to_full": {
+          "type": "integer", "minimum": 2, "maximum": 2147483647, "default": 6,
+          "description": "Shot reaching sustained strength during continuous fire, counting from 1."
+        }
+      },
+      "additionalProperties": false
+    },
     "fire_correction_max_angle": {
       "type": "number",
       "minimum": 0,
       "maximum": 180,
       "default": 0,
-      "description": "Maximum angle between the corrected firing direction and the barrel axis, in degrees. Set to 0 to disable correction."
+      "description": "For local only. Maximum deviation from the barrel axis in degrees. Zero follows the live axis."
     },
     "fire_correction_max_angular_velocity": {
       "type": "number",
       "minimum": 0,
       "default": 30,
-      "description": "Maximum angular velocity of the corrected firing direction, in degrees per second. Set to 0 to hold the current correction direction."
+      "description": "Local correction speed in degrees per second for a positive correction angle. Zero holds the current local angle."
     },
     "sounds": {
       "type": "object",
@@ -314,7 +361,19 @@
   },
   "required": ["type"],
   "additionalProperties": false,
+  "if": {
+    "properties": { "fire_direction": { "const": "logical" } },
+    "required": ["fire_direction"]
+  },
+  "then": {
+    "not": { "anyOf": [
+      { "required": ["fire_correction_max_angle"] },
+      { "required": ["fire_correction_max_angular_velocity"] }
+    ] }
+  },
+  "else": { "not": { "required": ["recoil"] } },
   "examples": [
+    { "type": "machine_max:launcher", "fire_direction": "logical", "recoil": { "vertical": [60, 85], "horizontal": [15, 25], "mean_shots_per_direction": 5 } },
     {
       "type": "machine_max:launcher",
       "description": "Minimal example - required fields only, uses all defaults"

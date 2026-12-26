@@ -118,7 +118,11 @@ final class WeaponFireControl {
         if (ripple && held != null && aimed.contains(held) && held.isFireReady()) return held;
         List<LauncherSubsystem> candidates = ripple ? aimed : launchers;
         int index = WeaponControllerSubsystem.readyIndex(candidates, ripple ? cursor : 0);
-        return index < 0 ? null : candidates.get(index);
+        if (index >= 0) return candidates.get(index);
+        // 未对准时也要保持预测采样，不能借参考管推进轮射游标。
+        if (!ripple) return null;
+        int reference = WeaponControllerSubsystem.readyIndex(launchers, cursor);
+        return reference < 0 ? null : launchers.get(reference);
     }
 
     /**
@@ -130,8 +134,7 @@ final class WeaponFireControl {
     private boolean hasAuthority(LauncherSubsystem launcher) {
         if (launchers.size() != 1 || !launcher.controlledBy(controller)) return false;
         var turrets = controller.getTurrets();
-        if (turrets.isEmpty()) return launcher.attr.staticAttribute.getFireCorrectionMaxAngle() > 0
-                && launcher.attr.staticAttribute.getFireCorrectionMaxAngularVelocity() > 0;
+        if (turrets.isEmpty()) return launcher.attr.staticAttribute.canSteer();
         for (var turret : turrets.keySet()) {
             if (!turret.controlledBy(controller)) return false;
         }

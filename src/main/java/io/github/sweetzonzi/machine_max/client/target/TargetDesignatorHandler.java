@@ -1,6 +1,5 @@
 package io.github.sweetzonzi.machine_max.client.target;
 
-import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.input.CameraController;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
@@ -238,7 +237,7 @@ public final class TargetDesignatorHandler {
             var camera = mc.gameRenderer.getMainCamera();
             Vec3 position = camera.getPosition();
             Vec3 aimPoint = host instanceof SeatSubsystem ? CameraController.getRenderedAimIntentPointWorld() : null;
-            Vec3 direction = aimPoint == null ? SparkMathKt.toVec3(camera.getLookVector()) : aimPoint.subtract(position);
+            Vec3 direction = aimPoint == null ? CameraController.getLookBeforeRecoil() : aimPoint.subtract(position);
             host.targetLock().updateContacts(position, direction);
             return;
         }

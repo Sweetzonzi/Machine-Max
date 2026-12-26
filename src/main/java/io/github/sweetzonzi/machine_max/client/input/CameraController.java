@@ -6,6 +6,7 @@ import com.jme3.math.Quaternion;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.client.MMClientConfig;
 import io.github.sweetzonzi.machine_max.common.control.aim.*;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.RotationDamper;
@@ -49,6 +50,8 @@ import java.util.Objects;
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public final class CameraController {
     private static final Minecraft CLIENT = Minecraft.getInstance();
+    /** 主相机本帧叠加武器后坐前的光轴。没有显示偏移时直接使用相机光轴。 */
+    @Nullable private static Vec3 lookBeforeRecoil;
 
     /** 座椅正常观察与临时自由观察各自保存状态，临时观察不改写武器目标。 */
     private static final ThirdPersonViewpoint SEAT_VIEW = new ThirdPersonViewpoint();
@@ -985,6 +988,7 @@ public final class CameraController {
         }
         controllingSeat = null;
         activeCamera = null;
+        lookBeforeRecoil = null;
         aimTarget = null;
         targetAimIdentity = null;
         manualBeforeFollow = null;
@@ -1006,7 +1010,56 @@ public final class CameraController {
         CameraShakeController.onLeaveVehicle();
     }
 
-    /** 渲染阶段应用本帧已采样的显示位置，显示位置抖动不写回逻辑目标。 */
+    /**
+     * 客户端主线程读取手瞄与锁定排序所用的主相机方向，避免把显示偏角反馈给武器。
+     *
+     * @return 叠加武器后坐前的世界单位方向
+     */
+    public static Vec3 getLookBeforeRecoil() {
+        return lookBeforeRecoil != null ? lookBeforeRecoil : new Vec3(CLIENT.gameRenderer.getMainCamera().getLookVector());
+    }
+
+    /**
+     * 客户端主线程在机位确定后叠加本地宿主控制的各站后坐，按轴缩放并旋转一次。
+     * 松开扳机后各站独立回正。仅记录本帧取瞄光轴，不修改轨道或玩家角度。
+     *
+     * @param event 本次相机定位事件，包含接管机位的武器宿主
+     * @return 应用于主相机的绝对显示角（度），无偏转或非本地操作视角时为空
+     */
+    @Nullable
+    public static SeatCameraMath.Angles recoilAngles(ComputeCameraPosEvent event) {
+        var camera = event.getCamera();
+        if (camera != CLIENT.gameRenderer.getMainCamera()) return null;
+        lookBeforeRecoil = null;
+        var host = event.getRecoilHost();
+        var player = CLIENT.player;
+        if (host == null || player == null || camera.getEntity() != player || player.isSpectator()
+                || player.isSleeping() || CLIENT.options.getCameraType() == CameraType.THIRD_PERSON_FRONT
+                || !host.isWeaponControlAuthorized(player)) return null;
+        float horizontal = MMClientConfig.getRecoilCameraFollowHorizontal();
+        float vertical = MMClientConfig.getRecoilCameraFollowVertical();
+        if (horizontal == 0 && vertical == 0) return null;
+        var source = host.asSubsystem();
+        float partialTick = (float) event.getPartialTick();
+        float right = 0, up = 0;
+        for (var station : host.getActiveWeaponControllers()) {
+            Vec2 recoil = station.getInterpolatedRecoil(source, partialTick);
+            right += recoil.x;
+            up += recoil.y;
+        }
+        if (right == 0 && up == 0) return null;
+        Quaternionf base = camera.rotation();
+        Quaternionf displayed = SeatCameraMath.withRecoil(base, new Vec2(right, up), horizontal, vertical);
+        if (displayed == base) return null;
+        lookBeforeRecoil = new Vec3(camera.getLookVector());
+        return SeatCameraMath.eventAngles(displayed);
+    }
+
+    /**
+     * 客户端主线程应用本帧已采样的显示位置，显示位置抖动不写回逻辑目标。
+     *
+     * @param event 原版定位后、第三人称后退前的相机状态
+     */
     @SubscribeEvent
     public static void updateCameraPos(ComputeCameraPosEvent event) {
         Vec3 shake = isOnBoard() ? Vec3.ZERO : CameraShakeController.getPositionOffset()
@@ -1021,6 +1074,7 @@ public final class CameraController {
         Vec3 position = renderPose.position();
         if (activeCamera == null) {
             position = position.add(shake);
+            if (!wasFreeLook && !SEAT_VIEW.isReturning()) event.setRecoilHost(controllingSeat);
         }
         event.setCameraPos(position);
     }

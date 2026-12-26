@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.gametest;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.control.ActiveWeaponSelection;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
@@ -114,6 +115,8 @@ public final class WeaponSelectionGameTest {
             gunner.applyWeaponSelection(selectBoth, true);
             helper.assertTrue(gunner.getActiveMainWeaponControllers().equals(List.of(autocannon, atgm)),
                     "多选后主槽应按声明序同时激活 [30mm, ATGM]");
+            helper.assertTrue(gunner.getActiveWeaponControllers().equals(List.of(autocannon, atgm, coax)),
+                    "全槽汇总应包含主槽多选和副槽的全部激活站");
             helper.assertTrue(delivered(autocannon, "crew_gunner_control", SignalPins.AIM_FIRE, gunner)
                             instanceof AimInputSignal cBoth && cBoth.firing
                             && delivered(atgm, "crew_gunner_control_atgm", SignalPins.AIM_FIRE, gunner)
@@ -143,6 +146,19 @@ public final class WeaponSelectionGameTest {
             gunner.applyWeaponSelection(forged, true);
             helper.assertTrue(gunner.getActiveMainWeaponControllers().equals(List.of(autocannon)),
                     "越权目标全部被剔除且未标记显式空选时，应回退默认首台主武器");
+
+            // 7. 主槽空选，副槽和第四槽共用同轴机枪，第三槽单独控制机炮。
+            var base = gunner.getControlGroupSet().baseGroup;
+            var shared = new ControlGroup(base.name, base.controlMode, base.moveTargets, base.viewTargets,
+                    base.regularTargets, base.mainWeaponTargets, base.secondaryWeaponTargets,
+                    base.mainWeaponTargets, base.secondaryWeaponTargets, base.priorities, base.bindings);
+            gunner.setControlGroupSet(new ControlGroupSet(shared, List.of(), List.of(), -1));
+            gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(
+                    List.of(), true, List.of(ActiveWeaponSelection.TargetRef.of(coax)), false, List.of()), false);
+            helper.assertTrue(gunner.getActiveMainWeaponControllers().isEmpty()
+                            && gunner.getActiveWeaponControllers(ActiveWeaponSelection.Slot.WEAPON_4).equals(List.of(coax))
+                            && gunner.getActiveWeaponControllers().equals(List.of(coax, autocannon)),
+                    "主槽空选时也要汇总其他槽，同一台站跨槽只能计一次");
 
             helper.succeed();
         } finally {
@@ -262,6 +278,56 @@ public final class WeaponSelectionGameTest {
             helper.assertTrue(targetBelt.equals(mainGun.getSelectedBelt()),
                     "快照内携带的授权主炮弹链下标切换应在服务端生效");
 
+            helper.succeed();
+        } finally {
+            vehicle.onRemoveFromLevel();
+        }
+    }
+
+    /** 同一根管按发令方的总偏角决定是否开火，松开宽松通道不必等下一次主线程采样。 */
+    @GameTest(template = "part_foundation", batch = BATCH)
+    public static void onlyMatchingPressedChannelsMayRelaxTolerance(GameTestHelper helper) {
+        VehicleData template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("k17:k17"));
+        var vehicle = new VehicleCore(helper.getLevel(), template, PartRestoreMode.FULL_STATE);
+        try {
+            vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
+            var wc = findWeapon(vehicle, "subsystem.machine_max.main_controller");
+            var sender = findSeatByPreset(vehicle, "k17:k17_gunner");
+            wc.onTick();
+            var barrel = wc.getLaunchers().entrySet().iterator().next();
+            var launcher = barrel.getKey();
+            launcher.onPrePhysicsTick();
+            Vec3 f = launcher.getEffectiveFireDirection();
+            Vec3 side = f.cross(new Vec3(0, 1, 0)).normalize();
+            Vec3 muzzle = launcher.getMuzzleWorldPosition();
+            Vec3 p = muzzle.add(f.scale(100)).add(side.scale(100 * Math.tan(Math.toRadians(4))));
+            var source = new AimInputSignal.Origin(1, null, null, false, false);
+            var precise = new AimInputSignal(p, Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0, null, source, muzzle, 1f);
+            var suppress = new AimInputSignal(p, Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0, null, source, muzzle, 6f);
+            var channels = wc.attr.staticAttribute.getControlInputs();
+            var first = wc.getSignalChannel(channels.getFirst(), SignalPins.AIM_FIRE);
+            var second = wc.getSignalChannel(channels.getLast(), SignalPins.AIM_FIRE);
+            first.put(sender, precise);
+            second.put(sender, suppress);
+            wc.onPostTick();
+            wc.onPrePhysicsTick();
+            helper.assertTrue(launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc).firing(),
+                    "4 度偏角在压制许可内");
+            second.put(sender, suppress.withFiring(false));
+            wc.onPrePhysicsTick();
+            helper.assertTrue(!launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc).firing(),
+                    "压制扳机释放后只剩精确请求");
+            second.put(sender, new AimInputSignal(p.add(1, 0, 0), Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0,
+                    null, source, muzzle, 180f));
+            wc.onPostTick();
+            wc.onPrePhysicsTick();
+            helper.assertTrue(!launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc).firing()
+                    && p.equals(wc.getExecutionTarget()), "异目标许可不能拼接，无限速时应继续指向期望点");
+            first.put(sender, precise.viewOnly());
+            wc.onPostTick();
+            wc.onPrePhysicsTick();
+            helper.assertTrue(!launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc).firing(),
+                    "只瞄路线不能提供扳机");
             helper.succeed();
         } finally {
             vehicle.onRemoveFromLevel();

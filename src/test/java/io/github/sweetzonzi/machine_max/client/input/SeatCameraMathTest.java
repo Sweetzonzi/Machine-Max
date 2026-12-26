@@ -19,6 +19,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** 回归覆盖座椅显示限位、轨道连续性和 NeoForge 相机事件的角度往返。 */
 class SeatCameraMathTest {
     @Test
+    void recoilFollowsCameraAxesIndependentlyWithoutChangingInput() {
+        var camera = new TestCamera();
+        var kick = new Vec2(-8, 6);
+        for (float pitch : new float[]{0, -89.5f, 80}) {
+            var base = camera.apply(new SeatCameraMath.Angles(71, pitch, 14));
+            var original = new Quaternionf(base);
+            for (float[] weights : new float[][]{{0, 0}, {0, 1}, {1, 0}, {1, 1}, {.25f, .5f}}) {
+                var rotation = SeatCameraMath.withRecoil(base, kick, weights[0], weights[1]);
+                var displayed = camera.apply(SeatCameraMath.eventAngles(rotation));
+                var ray = original.transformInverse(displayed.transform(new Vector3f(0, 0, -1)));
+                double right = Math.toRadians(kick.x * weights[0]);
+                double up = Math.toRadians(kick.y * weights[1]);
+                double angle = Math.hypot(right, up);
+                double factor = angle == 0 ? 1 : Math.sin(angle) / angle;
+                assertEquals(right * factor, ray.x, 5e-4);
+                assertEquals(up * factor, ray.y, 5e-4);
+                assertEquals(-Math.cos(angle), ray.z, 5e-4);
+                assertRotation(original, base);
+            }
+        }
+    }
+
+    @Test
     void observationZoomDoublesTheScreenOffsetOfTheSameWorldPoint() {
         var camera = new TestCamera();
         camera.apply(new SeatCameraMath.Angles(0, 0, 0));

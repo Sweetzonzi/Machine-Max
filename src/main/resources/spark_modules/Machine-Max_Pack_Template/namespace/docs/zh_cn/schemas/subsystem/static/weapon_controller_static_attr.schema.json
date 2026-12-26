@@ -48,11 +48,32 @@
       "default": 0.1,
       "description": "轮射模式下每两次发射之间的间隔（秒）。仅在fire_mode为RIPPLE时生效。"
     },
+    "aim": {
+      "type": "object",
+      "properties": {
+        "max_angular_velocity": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "武器站在世界空间的最大跟瞄转速（度/秒）。180 度/秒时转过 45 度用时 0.25 秒。"
+        },
+        "recoil_kick_half_life": {
+          "type": "number", "exclusiveMinimum": 0, "default": 0.015,
+          "description": "后坐冲击角速度分量的半衰期（秒）。"
+        },
+        "recoil_recovery_half_life": {
+          "type": "number", "exclusiveMinimum": 0, "default": 0.12,
+          "description": "后坐偏角回正的半衰期（秒）。"
+        }
+      },
+      "required": ["max_angular_velocity"],
+      "additionalProperties": false,
+      "description": "发令方需提供稳定瞄准起点。省略 aim 时直接执行期望点，物理炮塔通常省略。"
+    },
     "aim_tolerance_deg": {
       "type": "number",
       "minimum": 0,
       "default": 3.0,
-      "description": "瞄准容差角度（度）。发射器指向与目标方向偏差小于此值时允许开火。设为大于180（如360）则禁用容差检查。"
+      "description": "小圈提亮阈值（度），也是发令方未指定开火容差时的默认值。比较实际出射方向与枪口到期望点的方向，180 及以上不限偏角。"
     },
     "track_locked_target": {
       "type": "boolean",
@@ -144,6 +165,7 @@
   "required": ["type"],
   "additionalProperties": false,
   "examples": [
+    { "type": "machine_max:weapon_controller", "aim": { "max_angular_velocity": 180 } },
     {
       "type": "machine_max:weapon_controller",
       "description": "最简示例 - 仅包含必须字段"

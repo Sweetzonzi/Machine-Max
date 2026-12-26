@@ -37,6 +37,8 @@ public class MMClientConfig {
     private static final ModConfigSpec.ConfigValue<String> HUD_ACCENT_COLOR;
 
     // ---- 视觉特效 ----
+    private static final ModConfigSpec.IntValue RECOIL_CAMERA_FOLLOW_HORIZONTAL;
+    private static final ModConfigSpec.IntValue RECOIL_CAMERA_FOLLOW_VERTICAL;
     private static final ModConfigSpec.BooleanValue OVERLOAD_ENABLED;
     private static final ModConfigSpec.BooleanValue SUPPRESSION_ENABLED;
     private static final ModConfigSpec.DoubleValue OVERLOAD_INTENSITY;
@@ -141,6 +143,13 @@ public class MMClientConfig {
         builder.pop();
 
         builder.push("visual_effects");
+
+        RECOIL_CAMERA_FOLLOW_HORIZONTAL = builder
+                .comment("Percentage of horizontal weapon recoil followed by the camera. View only. Default: 25")
+                .defineInRange("recoil_camera_follow_horizontal", 25, 0, 100);
+        RECOIL_CAMERA_FOLLOW_VERTICAL = builder
+                .comment("Percentage of vertical weapon recoil followed by the camera. View only. Default: 50")
+                .defineInRange("recoil_camera_follow_vertical", 50, 0, 100);
 
         OVERLOAD_ENABLED = builder
                 .comment("Enable overload blackout/redout post-processing effect.\nDefault: true")
@@ -589,6 +598,24 @@ public class MMClientConfig {
      */
     public static boolean isSuppressionEnabled() {
         return SUPPRESSION_ENABLED.get();
+    }
+
+    /**
+     * 客户端主线程读取镜头承担的水平后坐比例。
+     *
+     * @return [0, 1] 范围内的系数，0 固定该轴，1 跟随全部水平后坐
+     */
+    public static float getRecoilCameraFollowHorizontal() {
+        return RECOIL_CAMERA_FOLLOW_HORIZONTAL.getAsInt() / 100f;
+    }
+
+    /**
+     * 客户端主线程读取镜头承担的垂直后坐比例。
+     *
+     * @return [0, 1] 范围内的系数，0 固定该轴，1 跟随全部垂直后坐
+     */
+    public static float getRecoilCameraFollowVertical() {
+        return RECOIL_CAMERA_FOLLOW_VERTICAL.getAsInt() / 100f;
     }
 
     /**

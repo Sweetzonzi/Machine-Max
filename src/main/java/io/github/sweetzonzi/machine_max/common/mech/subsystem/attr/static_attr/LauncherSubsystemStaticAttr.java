@@ -90,6 +90,27 @@ public class LauncherSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         ).apply(instance, LauncherSoundAttr::new));
     }
 
+    /** 炮管相对安装座偏转，或从实时枪口直指武器站执行点。 */
+    public enum FireDirection {
+        LOCAL, LOGICAL;
+
+        public static final Codec<FireDirection> CODEC = Codec.STRING.comapFlatMap(value -> switch (value) {
+            case "local" -> DataResult.success(LOCAL);
+            case "logical" -> DataResult.success(LOGICAL);
+            default -> DataResult.error(() -> "fire_direction 必须为 local 或 logical");
+        }, mode -> mode == LOCAL ? "local" : "logical");
+    }
+
+    private final FireDirection fireDirection;
+    /** 每次提交整发时向所属武器站施加的逻辑冲击配置。 */
+    private final Optional<LauncherRecoilAttr> recoil;
+
+    /** 无炮塔时本管能否独立执行火控补偿。 */
+    public boolean canSteer() {
+        return fireDirection == FireDirection.LOGICAL
+                || fireCorrectionMaxAngle > 0 && fireCorrectionMaxAngularVelocity > 0;
+    }
+
     // ====== 子系统级字段 ======
 
     /** 开火信号输入频道列表，优先级从高到低 */
@@ -141,7 +162,10 @@ public class LauncherSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             BreechModuleAttr.CODEC.codec().optionalFieldOf("breech", BreechModuleAttr.DEFAULT)
                     .forGetter(LauncherSubsystemStaticAttr::getBreech),
             CapacitorModuleAttr.CODEC.codec().optionalFieldOf("capacitor")
-                    .forGetter(attr -> Optional.ofNullable(attr.getCapacitor()))
+                    .forGetter(attr -> Optional.ofNullable(attr.getCapacitor())),
+            FireDirection.CODEC.optionalFieldOf("fire_direction", FireDirection.LOCAL)
+                    .forGetter(LauncherSubsystemStaticAttr::getFireDirection),
+            LauncherRecoilAttr.CODEC.optionalFieldOf("recoil").forGetter(LauncherSubsystemStaticAttr::getRecoil)
     ).apply(instance, LauncherSubsystemStaticAttr::new))
             .validate(LauncherSubsystemStaticAttr::validate);
 
@@ -156,7 +180,19 @@ public class LauncherSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             BarrelModuleAttr barrel,
             BreechModuleAttr breech,
             Optional<CapacitorModuleAttr> capacitor) {
+        this(basicAttr, controlInputs, singleRoundLoading, humanReloadTime, fireCorrectionMaxAngle,
+                fireCorrectionMaxAngularVelocity, sounds, barrel, breech, capacitor, FireDirection.LOCAL, Optional.empty());
+    }
+
+    /** 内容加载时指定出射方式，局部修正只对局部模式生效。 */
+    private LauncherSubsystemStaticAttr(
+            BasicAttr basicAttr, List<String> controlInputs, boolean singleRoundLoading, float humanReloadTime,
+            float fireCorrectionMaxAngle, float fireCorrectionMaxAngularVelocity, LauncherSoundAttr sounds,
+            BarrelModuleAttr barrel, BreechModuleAttr breech, Optional<CapacitorModuleAttr> capacitor,
+            FireDirection fireDirection, Optional<LauncherRecoilAttr> recoil) {
         super(basicAttr, sounds.basicSounds());
+        this.fireDirection = fireDirection;
+        this.recoil = recoil;
         this.controlInputs = controlInputs;
         this.singleRoundLoading = singleRoundLoading;
         this.humanReloadTime = humanReloadTime;
@@ -187,6 +223,12 @@ public class LauncherSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         float correctionSpeed = attr.fireCorrectionMaxAngularVelocity;
         if (!Float.isFinite(correctionSpeed) || correctionSpeed < 0f) {
             return DataResult.error(() -> "fire_correction_max_angular_velocity 必须是有限非负数，实际为 " + correctionSpeed);
+        }
+        if (attr.fireDirection != FireDirection.LOGICAL && attr.recoil.isPresent()) {
+            return DataResult.error(() -> "recoil 需要 fire_direction=logical");
+        }
+        if (attr.fireDirection == FireDirection.LOGICAL && (correctionAngle != 0f || correctionSpeed != 30f)) {
+            return DataResult.error(() -> "fire_direction=logical 与局部修正参数冲突");
         }
         return DataResult.success(attr);
     }

@@ -12,14 +12,18 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import java.util.Map;
 
 /**
- * 客户端在物理快照刷新时推进发射器的出射方向插值样本。
- * 快照节拍与刚体位姿的上一/当前帧完全一致，避免 HUD 混用插值位姿与瞬时方向。
+ * 客户端在同一次物理快照中采集出射方向和武器站后坐角，使相机、小环与刚体位姿对齐。
  */
 @EventBusSubscriber(modid = MachineMax.MOD_ID)
 public final class LauncherFireDirectionSamples {
     private LauncherFireDirectionSamples() {
     }
 
+    /**
+     * 主线程在物理线程获准推进下一步前遍历本端子系统。
+     *
+     * @param event 当前维度已完成的物理快照
+     */
     @SubscribeEvent
     public static void onSnapshotReady(PhysicsSnapshotReadyEvent event) {
         Level level = event.getPhysicsLevel().getMcLevel();
@@ -31,6 +35,8 @@ public final class LauncherFireDirectionSamples {
             for (AbstractSubsystem subsystem : subPart.ownSubsystems()) {
                 if (subsystem instanceof LauncherSubsystem launcher) {
                     launcher.captureEffectiveFireDirectionSample();
+                } else if (subsystem instanceof WeaponControllerSubsystem controller) {
+                    controller.captureRecoilSample();
                 }
             }
         }

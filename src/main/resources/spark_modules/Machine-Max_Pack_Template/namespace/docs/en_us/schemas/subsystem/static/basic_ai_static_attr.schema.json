@@ -246,6 +246,18 @@
     "decide": {
       "type": "object",
       "properties": {
+        "aim_tolerance_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180,
+          "description": "Firing tolerance in degrees for a visible target. Defaults to the station threshold."
+        },
+        "suppression_tolerance_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180,
+          "description": "Firing tolerance in degrees for suppression at the last known position. Defaults to the station threshold."
+        },
         "engage_range": {
           "type": "number",
           "minimum": 0,
@@ -423,6 +435,8 @@
       },
       "decide": {
         "engage_range": 24,
+        "aim_tolerance_deg": 1,
+        "suppression_tolerance_deg": 6,
         "retarget_interval_ticks": 20,
         "target_scores": [
           { "type": "distance", "start_at": 32, "full_at": 8, "value": 12 }

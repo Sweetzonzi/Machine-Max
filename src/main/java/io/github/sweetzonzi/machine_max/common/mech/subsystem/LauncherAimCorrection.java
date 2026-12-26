@@ -3,6 +3,8 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import jme3utilities.math.MyQuaternion;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 /** 单发射器局部空间内的瞄准修正，限制最大偏角与最大转动角速度。 */
 final class LauncherAimCorrection {
@@ -36,6 +38,33 @@ final class LauncherAimCorrection {
         float maxStep = (float) Math.toRadians(Math.max(0f, maxSpeedDegPerSec) * Math.max(0f, dt));
         direction = rotateToward(direction, target, maxStep);
         return direction.clone();
+    }
+
+    /** 仅物理步读取已到达的局部方向，不推进伺服。 */
+    Vec3 localDirection() {
+        return new Vec3(direction.x, direction.y, direction.z);
+    }
+
+    /** 两线程共用的点到点射向。退化线段不能产生发射许可。 */
+    @Nullable
+    static Vec3 toward(Vec3 from, Vec3 point) {
+        Vec3 delta = point.subtract(from);
+        double length = delta.length();
+        return length > 1e-6 && Double.isFinite(length) ? delta.scale(1 / length) : null;
+    }
+
+    /**
+     * 按每根管的实际散布中心线判断总偏角，起点和终点须已通过硬约束。
+     *
+     * @param direction 实际出射方向
+     * @param desired 由枪口指向期望点的单位向量
+     * @param toleranceDeg 请求容差（度），180 及以上放开角度限制
+     * @return 两方向有效且偏角在请求许可内
+     */
+    static boolean within(@Nullable Vec3 direction, @Nullable Vec3 desired, float toleranceDeg) {
+        if (direction == null || desired == null || !(direction.lengthSqr() > 0)) return false;
+        return toleranceDeg >= 180 || Math.atan2(direction.cross(desired).length(), direction.dot(desired))
+                <= Math.toRadians(toleranceDeg);
     }
 
     /** 将期望方向投影到以炮轴为中心、半角不超过配置上限的圆锥边界。 */
