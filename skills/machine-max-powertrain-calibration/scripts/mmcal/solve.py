@@ -1,6 +1,6 @@
 """求解：由整车事实与传动参数算出档位表、极速与绑定约束。
 
-纯静态包线，不含动态项。所有输入都来自内容包，没有需要人填的量。
+按内容包参数和服务器交战尺度计算静态包线，未计入动态项。
 """
 
 from __future__ import annotations
@@ -8,8 +8,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .constants import BLOCK_FRICTION, BLOCK_ROLLING, G, KMH, RHO
-from .aero import DEFAULT_QUADRATIC, drag_area
+from .constants import BLOCK_FRICTION, BLOCK_ROLLING, G, KMH
+from .aero import DEFAULT_COMPRESSION, DEFAULT_QUADRATIC, aero, drag_area
 from .driveline import Material, Transmission
 from .geometry import hitbox_boxes, silhouette_area, sub_part_area
 from .source import PowerCurve
@@ -30,6 +30,7 @@ class Solution:
     area_sum: tuple
     cd_area: float
     aero_source: str
+    engagement_compression: float
     c_rr: float
     mu: float
     gears: list
@@ -47,7 +48,8 @@ class Solution:
 def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
           material: Material, area_override=None,
           transmission: Transmission | None = None, occupant_mass: float = 60.0,
-          cd_area_override: float | None = None) -> Solution:
+          cd_area_override: float | None = None,
+          engagement_compression: float = DEFAULT_COMPRESSION) -> Solution:
     mass = vehicle.mass + occupant_mass
     r = float(drive["radius"])
     notes = list(drive["notes"])
@@ -101,15 +103,15 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
     grip = mu * mass * G * n_driven / n_total
 
     # 气动：逐子零件按包内气动点求前向 Cd·A；未声明气动点的零件按默认系数 1.0 计入。
-    aero = drag_area(vehicle)
+    aero_info = drag_area(vehicle)
     if cd_area_override is not None:
         cd_area = float(cd_area_override)
         aero_source = "override"
     else:
-        cd_area = aero["total"]
+        cd_area = aero_info["total"]
         aero_source = "pack"
-    if aero["default"]:
-        notes.append(f"{aero['default']} 个子零件未声明 hydrodynamics，"
+    if aero_info["default"]:
+        notes.append(f"{aero_info['default']} 个子零件未声明 hydrodynamics，"
                      f"前向二阶系数按默认 {DEFAULT_QUADRATIC:g} 计入")
 
     forward = gearbox.forward()
@@ -155,7 +157,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
 
     def solve_top(drag: float) -> dict:
         def resistance(v: float) -> float:
-            return 0.5 * RHO * drag * v * v + c_rr * mass * G
+            return aero(drag, v, engagement_compression) + c_rr * mass * G
 
         def feasible(v: float, total_ratio: float) -> bool:
             return traction(v, total_ratio) >= resistance(v)
@@ -201,7 +203,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
             bound=bound,
             forces=dict(
                 traction=traction(v, total_ratio),
-                aero=0.5 * RHO * drag * v * v,
+                aero=aero(drag, v, engagement_compression),
                 rolling=c_rr * mass * G,
                 damping=source.damping_torque(rpm) * total_ratio / r,
             ))
@@ -224,6 +226,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
                     n_driven=n_driven, n_total=n_total, max_drive_torque=mdf_max,
                     area=area, area_sum=tuple(area_sum),
                     cd_area=cd_area, aero_source=aero_source,
+                    engagement_compression=engagement_compression,
                     c_rr=c_rr, mu=mu, gears=gears, top=top, top_upper=top_upper, launch=launch,
                     peak_power=peak, power_util=util, rated_power=rated,
                     transmission=transmission, transmission_ratio=trans_ratio, notes=notes)

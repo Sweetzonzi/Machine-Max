@@ -12,6 +12,13 @@
     ],
     "sub_parts": {
       "sub_part.machine_max.main": {
+        "hydrodynamics": {
+          "": {
+            "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+            "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+            "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+          }
+        },
         "start_bone": "PKTTurret",
         "end_bones": [
           "PKT_"
@@ -80,6 +87,13 @@
         }
       },
       "sub_part.mtlb.gun": {
+        "hydrodynamics": {
+          "": {
+            "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+            "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+            "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+          }
+        },
         "start_bone": "PKT_",
         "end_bones": [],
         "mass": 12,

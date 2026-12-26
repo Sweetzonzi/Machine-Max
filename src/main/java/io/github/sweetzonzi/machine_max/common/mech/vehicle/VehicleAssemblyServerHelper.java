@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
@@ -204,7 +206,8 @@ public final class VehicleAssemblyServerHelper {
         SoundEvent sound = SoundEvent.createFixedRangeEvent(
                 ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "item.part.placed"), 32f);
         SpreadingSoundHelper.playSpreadingSound(level, sound, SoundSource.PLAYERS, player.getPosition(1),
-                player.getDeltaMovement().scale(20), (float) (1f + 0.2f * (Math.random() - 0.5f)), 1.0f);
+                player.getDeltaMovement().scale(20), (float) (1f + 0.2f * (Math.random() - 0.5f)), 1.0f,
+                SimulationScale.current().soundSpeed());
     }
 
     /**

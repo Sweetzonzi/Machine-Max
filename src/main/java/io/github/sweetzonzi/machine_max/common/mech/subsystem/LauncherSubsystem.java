@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
 import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
@@ -2345,7 +2346,8 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         // ⑤ 后坐力——总弹丸动量 × 后坐力倍率（默认 1.5≈弹丸+火药燃气贡献）
         //    按实际出膛速率计入炮管耐久衰减。
         float totalMass = type.getMass() * projectiles.size();
-        float recoilImpulse = totalMass * finalSpeed * attr.staticAttribute.getBarrel().recoilMultiplier();
+        float recoilImpulse = SimulationScale.current().momentum(totalMass, finalSpeed)
+                * attr.staticAttribute.getBarrel().recoilMultiplier();
         if (recoilImpulse > 1e-6f) { // 穿墙边界可能前移弹丸，反冲作用点始终是真实枪口。
             Vector3f impulseWorld = muzzle.direction().mult(-recoilImpulse);
             var body = getSubPart().getBody();
@@ -2377,7 +2379,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * @return 不含平台运动与散布的出膛速率，单位为格每秒
      */
     float muzzleSpeed(BallisticProjectileType type, float multiplier) {
-        return type.getBaseVelocity() * multiplier + attr.staticAttribute.getBarrel().velocityBonus();
+        return type.muzzleSpeed(multiplier, attr.staticAttribute.getBarrel().velocityBonus());
     }
 
     /**

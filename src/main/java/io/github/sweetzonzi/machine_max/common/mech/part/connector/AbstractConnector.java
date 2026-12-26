@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.part.connector;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
@@ -202,7 +204,8 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
             SoundEvent sound = SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "part.torn_apart"), 64f);
             SpreadingSoundHelper.playSpreadingSound(subPart.level, sound, SoundSource.NEUTRAL, SparkMathKt.toVec3(subPart.getPosition()), Vec3.ZERO,
                     (float) ((2 - soundImpact / basic) * (1f + 0.2f * (Math.random() - 0.5f))),
-                    0.2f + 0.8f * soundImpact / basic);
+                    0.2f + 0.8f * soundImpact / basic,
+                    SimulationScale.current().soundSpeed());
         });
     }
 

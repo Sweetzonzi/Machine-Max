@@ -108,10 +108,10 @@ HydrodynamicAttr.MAP_CODEC.optionalFieldOf("hydrodynamics",
 
 ```
 F₁ = μ_air · c₀ · |v| · A_wet
-F₂ = 0.5 · ρ · c₁ · |v|² · A_axis
+F₂ = 0.5 · ρ · c₁ · (K·|v|)² · A_axis
 ```
 
-`ρ = 1.29 kg/m³`、`μ_air = 1.8e-5 Pa·s` 在 `SubPart` 中硬编码。空气的一阶项比二阶项小六个数量级，实际只用二阶项。
+`AerodynamicsHandler` 使用 `ρ = 1.29 kg/m³` 和 `μ_air = 1.8e-5 Pa·s`。K 为服务器交战尺度，默认 3。动压项包括六向二阶阻力和升力，均乘 K²。一阶项直接使用世界空速。第一方地面件的二阶阻力和简易升力系数通常取参考值的 1/3，Senna GTR 专属件的前向二阶阻力系数取参考值的 1/12，其余方向二阶阻力和简易升力系数取 1/9。脚本估算时忽略黏性项、遮挡和跨音速增益，服务端倍率由 `--engagement-compression` 指定。
 
 面积（`AbstractPart.java:728`）：`projected_area` 的任一分量为 `≤0` 时，按碰撞形状包围盒计算：
 
@@ -272,7 +272,7 @@ n_peak = clamp( (b − r·a) / (2(1 − r)),  a, b )
 
 `i_top` 与 `i_1` 都是「挡位传动比 × `final_ratio` × `power_outputs`」的乘积。传动箱减速比由子系统固定，缺口落在档位传动比与 `final_ratio` 上：给定额定功率的载具改不到极速时，先看是不是这两个值没有随传动箱一起调。
 
-`F_res(v) = ½·ρ·C_d·A·v² + C_rr·M·g + τ_res(ω_e)·i_top/r`，最后一项在极速处才会进入百分位量级。
+`F_res(v) = ½·ρ·C_d·A·(Kv)² + C_rr·M·g + τ_res(ω_e)·i_top/r`，最后一项在极速处才会进入百分位量级。
 
 **残差表**逐行算 `可用 − 需求`，在报告中列出；需要长期基线时可随卡片保存：
 

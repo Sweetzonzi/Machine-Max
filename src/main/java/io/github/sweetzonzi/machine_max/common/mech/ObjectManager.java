@@ -1,5 +1,8 @@
 package io.github.sweetzonzi.machine_max.common.mech;
 
+import io.github.sweetzonzi.machine_max.common.MMServerConfig;
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+import io.github.sweetzonzi.machine_max.network.payload.SimulationScalePayload;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.event.PhysicsLevelInitEvent;
@@ -890,7 +893,10 @@ public class ObjectManager {
 
     @SubscribeEvent
     public static void transmitVehicleData(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) sendLevelVehicles(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            PacketDistributor.sendToPlayer(player, new SimulationScalePayload(SimulationScale.current()));
+            sendLevelVehicles(player);
+        }
     }
 
     /**
@@ -946,6 +952,7 @@ public class ObjectManager {
 
     @SubscribeEvent
     public static void onServerStart(ServerAboutToStartEvent event) {
+        SimulationScale.install(MMServerConfig.simulationScale());
         loadedVehicleLevels.clear();
         serverAllVehicles.clear();
         serverVehiclesToAdd.clear();

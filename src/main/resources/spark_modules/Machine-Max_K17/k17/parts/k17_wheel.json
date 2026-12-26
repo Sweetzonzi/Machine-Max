@@ -17,6 +17,13 @@
       ],
       "sub_parts": {
         "sub_part.machine_max.main": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "LeftWheel_1",
           "end_bones": [],
           "durability": 80,
@@ -58,6 +65,13 @@
       ],
       "sub_parts": {
         "sub_part.machine_max.main": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "RightWheel_1",
           "end_bones": [],
           "durability": 80,

@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.physics_test.instance;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
@@ -123,7 +125,8 @@ public class PartSummonTest extends BaseJoinPositionPhysicsTest<VehicleCore> {
         SoundEvent sound = SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "item.part.placed"), 300f);
         SpreadingSoundHelper.playSpreadingSound(core.level, sound, SoundSource.NEUTRAL, core.getPosition(), core.getVelocity(),
                 (float) (1f + 0.1f * (Math.random() - 0.5f)),
-                0.4f);
+                0.4f,
+                SimulationScale.current().soundSpeed());
 
     }
 

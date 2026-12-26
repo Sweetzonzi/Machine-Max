@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
@@ -387,7 +389,8 @@ public class WarheadSubsystem extends ModularSubsystem {
         SpreadingSoundHelper.playSpreadingSound(
                 getLevel(), countdownBeep, SoundSource.NEUTRAL,
                 SparkMathKt.toVec3(host.getPosition()), SparkMathKt.toVec3(host.getLinearVelocity()),
-                pitch, 1.0f);
+                pitch, 1.0f,
+                SimulationScale.current().soundSpeed());
     }
 
     // ==================== 触发入口（物理线程） ====================

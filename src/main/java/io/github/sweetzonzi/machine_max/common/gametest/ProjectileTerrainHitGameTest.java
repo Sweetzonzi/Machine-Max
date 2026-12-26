@@ -131,10 +131,13 @@ public final class ProjectileTerrainHitGameTest {
         double exit = speed * Math.pow(0.5, 1.0 / type.getPenetrationVelocityCoefficient());
         helper.assertTrue(hit != null && !hit.destroyed() && Math.abs(hit.newVelocity().z - exit) < 0.01,
                 "协议穿透应扣掉一层防护");
-        double loss = 0.5 * type.getMass() * ((double) speed * speed - exit * exit);
+        // 飞行用世界速度。独立按内容包名义初速和剩余穿深推导应写入伤害扩展的物理量。
+        double nominal = type.getExternal().baseVelocity();
+        double nominalExit = nominal * Math.pow(0.5, 1.0 / type.getPenetrationVelocityCoefficient());
+        double loss = 0.5 * type.getMass() * (nominal * nominal - nominalExit * nominalExit);
         helper.assertTrue(Math.abs(extensions.get(MMDamageExtensions.IMPACT_ENERGY_LOSS) - loss) < loss * 1e-5
-                        && Math.abs(extensions.get(BFDamageExtensions.IMPULSE) - type.getMass() * (speed - exit)) < 0.01,
-                "冲量、动能损失与续飞速度应一致");
+                        && Math.abs(extensions.get(BFDamageExtensions.IMPULSE) - type.getMass() * (nominal - nominalExit)) < 0.01,
+                "等效冲量、动能损失与同一穿深残量下的名义速度应一致");
         var stopped = projectile.onPartHit(target, new Vec3(0, 0, hit.newVelocity().z), Vec3.ZERO, normal, null);
         helper.assertTrue(stopped != null && stopped.destroyed(), "第二层等值防护应耗尽余额");
         helper.succeed();

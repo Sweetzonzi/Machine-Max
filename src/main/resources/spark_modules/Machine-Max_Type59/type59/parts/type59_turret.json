@@ -18,6 +18,13 @@
       ],
       "sub_parts": {
         "sub_part.machine_max.main": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "PaoTa",
           "end_bones": [
             "bone",
@@ -946,6 +953,13 @@
           }
         },
         "sub_part.type59.gun": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "bone",
           "end_bones": [
             "MM_MainGunBarrel"
@@ -1149,6 +1163,13 @@
           }
         },
         "sub_part.type59.barrel": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "MM_MainGunBarrel",
           "end_bones": [],
           "durability": 55,
@@ -1206,6 +1227,13 @@
           }
         },
         "sub_part.type59.aa_azimuth": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "bone3",
           "end_bones": [
             "bone2"
@@ -1311,6 +1339,13 @@
           }
         },
         "sub_part.type59.aa_elevation": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "bone2",
           "end_bones": [],
           "durability": 45,

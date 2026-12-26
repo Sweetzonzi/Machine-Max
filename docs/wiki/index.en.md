@@ -27,6 +27,6 @@ In **MachineMax** the same vehicle can haul ore across the map or carry applique
 - **Chapter 2: [Items and Common Tasks](2-玩法与物品/2.1-核心物品一览.md)** — Find essential items, utility blocks, and common operations.
 - **Chapter 3: [Vehicle Systems](3-载具系统完全指南/3.1-载具概念与层级.md)** — Vehicle structure, assembly, repair, refits, blueprints, and storage.
 - **Chapter 4: [Subsystems](4-子系统详解/4.1-子系统概述.md)** — Power, transmission, mobility, control, signal, energy, and weapon systems.
-- **Chapter 5: [Physics and Combat](5-物理与战斗机制/5.1-摩擦与抓地力.md)** — Physics, armor, projectiles, damage, and collision mechanics.
+- **Chapter 5: [Physics and Combat](5-物理与战斗机制/5.1-摩擦与抓地力.md)** — Physics, armor, projectiles, damage, collision mechanics and [engagement scale](5-物理与战斗机制/5.9-交战尺度.md).
 - **Chapter 6: [Content Pack Guide](6-内容包制作教程/6.1-内容包总览.md)** — Configuration and authoring reference for content pack creators.
 - **Appendix: [Mod Configuration](附录/A.1-模组配置.md)** — Mod configuration, Create compatibility, and FAQ.

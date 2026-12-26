@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.item.prop;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
@@ -49,7 +51,8 @@ public class SprayCanItem extends CanModelItem {
                 PacketDistributor.sendToPlayersInDimension((ServerLevel) level,
                         new PartPaintPayload(part.getId(), textureName));
                 SoundEvent sound = SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "item.part.painted"), 32f);
-                SpreadingSoundHelper.playSpreadingSound(level, sound, SoundSource.PLAYERS, player.getPosition(1), player.getDeltaMovement().scale(20), (float) (1f + 0.2f * (Math.random() - 0.5f)), 1.0f);
+                SpreadingSoundHelper.playSpreadingSound(level, sound, SoundSource.PLAYERS, player.getPosition(1), player.getDeltaMovement().scale(20), (float) (1f + 0.2f * (Math.random() - 0.5f)), 1.0f,
+                        SimulationScale.current().soundSpeed());
                 return InteractionResultHolder.success(player.getItemInHand(usedHand));
             } else return InteractionResultHolder.pass(player.getItemInHand(usedHand));
         } else {

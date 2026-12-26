@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.projectile.type;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import com.jme3.math.Vector3f;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -93,13 +95,11 @@ public class BallisticProjectileType extends ProjectileType {
     /** 静态扩展数据缓存（口径、质量等不变信息），惰性初始化，命中时 copy 后追加动态值 */
     private volatile BFDamageExtensions baseExtensions;
 
-    /** 弹道参数缓存，见 {@link #getBallisticConfig()}；惰性初始化后不再变化 */
-    @Getter(AccessLevel.NONE)
-    private BallisticConfig ballisticConfig;
+    /** 一个弹种在同一会话下的自由飞行参数，原子发布给主线程和物理线程。 */
+    private record Flight(SimulationScale scale, BallisticConfig config, ThrustProfile thrust) {}
 
-    /** 推力剖面缓存，见 {@link #getThrustProfile()}；惰性初始化后不再变化 */
     @Getter(AccessLevel.NONE)
-    private ThrustProfile thrustProfile;
+    private volatile Flight flight;
 
     // ==================== CODEC（12 字段，远低于 16 上限） ====================
 
@@ -171,18 +171,13 @@ public class BallisticProjectileType extends ProjectileType {
     }
 
     /**
-     * 注册键落地时把段表折算成推力剖面。
-     * <p>
-     * 首次使用时才惰性折算也能跑，但<b>段窗口重叠</b>属于内容包错误，应当在加载期就点名弹种，
-     * 而不是等到第一次开火。折算失败时 {@link #buildThrustProfile} 记一条 error 并退化为
-     * {@link ThrustProfile#NONE}，注册本身不受影响。
+     * 加载线程按注册键检查推进段窗口，便于作者定位重叠配置。
+     * @param registryKey 弹种内容标识
      */
     @Override
     public void setRegistryKey(ResourceLocation registryKey) {
         super.setRegistryKey(registryKey);
-        if (thrustProfile == null) {
-            thrustProfile = buildThrustProfile(registryKey);
-        }
+        flight();
     }
 
     /**
@@ -207,12 +202,30 @@ public class BallisticProjectileType extends ProjectileType {
 
     public float getMass() { return external.mass(); }
     public float getGravityFactor() { return external.gravityFactor(); }
-    public float getDragFactor() { return external.dragFactor(); }
+    /**
+     * 主线程和物理线程读取每格自由飞行的阻力系数。
+     * @return 已计入交战距离倍率的 Cd
+     */
+    public float getDragFactor() { return getBallisticConfig().dragCoefficient(); }
     /** 口径（mm） */
     public float getCaliber() { return external.caliberMm(); }
     /** 碰撞半径（m），由口径换算 */
     public float getRadius() { return external.caliberMm() / 2000f; }
-    public float getBaseVelocity() { return external.baseVelocity(); }
+    /**
+     * 主线程与物理线程统一采用世界速率计算弹道、穿深与伤害的速度比例。
+     * @return 无炮管修正时的基准初速，格每秒
+     */
+    public float getBaseVelocity() { return muzzleSpeed(1f, 0f); }
+
+    /**
+     * 实弹、预载、火控和分划统一从炮管参数计算初速。平台运动在世界坐标系另行叠加。
+     * @param multiplier 炮管速度倍率，含本次发射的耐久修正
+     * @param bonus 内容包的固定速度加成，米每秒
+     * @return 相对炮口的世界速率，格每秒
+     */
+    public float muzzleSpeed(float multiplier, float bonus) {
+        return SimulationScale.current().muzzleSpeed(external.baseVelocity(), multiplier, bonus);
+    }
     public float getBaseAccuracyMil() { return external.baseAccuracyMil(); }
     /**
      * 推进段表（缺省空表，即无推力）。
@@ -233,69 +246,44 @@ public class BallisticProjectileType extends ProjectileType {
     }
 
     /**
-     * 此弹种的弹道解算参数，供 {@link TrajectoryStep#step} 使用。
-     * <p>
-     * 弹种字段在装配后不变，因此按弹种缓存一次，避免每发、每物理步重建记录。
-     * 惰性写竞争是良性的：两个线程各自构造出等值记录，读到的引用指向完整构造的对象
-     * （record 的字段全是 final，最终字段语义保证其可见性）。
-     * <p>
-     * {@code timeStep} 写死为 1 个游戏 tick（0.05 s），与物理线程的实际步长无关——
-     * {@code TrajectoryStep#step} 的步长由显式 {@code dt} 给出。这个字段只对
-     * {@code RealisticTrajectory#forwardSolve} 有意义；{@code maxSteps} 同理，
-     * 取弹种寿命的游戏 tick 数，与 0.05 s 的步长配合才等于实际飞行时长。
-     *
-     * @return 本弹种的弹道参数（同一实例）
+     * 主线程和物理线程共享的飞行参数。弹种可跨服保留，尺度变化时按整组重算，
+     * 同时构建出的等价快照都可安全发布。缓存命中时只读引用。
+     * @return 当前会话的阻力和推进剖面。重叠的推进窗口记入错误日志，按无推力处理
      */
-    public BallisticConfig getBallisticConfig() {
-        BallisticConfig cfg = ballisticConfig;
-        if (cfg == null) {
-            cfg = new BallisticConfig(
-                    getDragFactor(),                                          // Cd
-                    getMass(),                                                // 质量 kg
-                    (float) (Math.PI * getRadius() * getRadius()),             // A = π·r² (m²)
-                    getGravityFactor() * 9.81f,                               // 重力加速度 (m/s²)
-                    1f / 20f,                                                 // 1 个游戏 tick
-                    getMaxLifetimeTicks());
-            ballisticConfig = cfg;
-        }
-        return cfg;
-    }
-
-    /**
-     * 此弹种的推力剖面，时间窗用公制秒表达、自发射瞬间起算。
-     * <p>
-     * 段表逐项折算为 {@link ThrustProfile.Segment}（力、点火延迟、时长、段质量），整表一次构造，
-     * 因此多段点火、段间空隙与燃烧期质量流失都由剖面本身表达；无段时返回
-     * {@link ThrustProfile#NONE}。
-     *
-     * @return 本弹种的推力剖面（同一实例）
-     */
-    public ThrustProfile getThrustProfile() {
-        ThrustProfile profile = thrustProfile;
-        if (profile == null) {
-            profile = buildThrustProfile(null);
-            thrustProfile = profile;
-        }
-        return profile;
-    }
-
-    /**
-     * 把内容包段表折算成弹道库的剖面，并把折算失败收成一条日志。
-     * <p>
-     * 映射本身是 {@link ExternalProperties#toThrustProfile()} 的一行委托；这里只负责把
-     * {@link IllegalArgumentException}（段窗口重叠）转成点名弹种的 error 并退化为无推力——
-     * 它属于内容包错误，不该让服务端在开火瞬间抛异常。
-     *
-     * @param id 告警用的注册键，可为 {@code null}（注册前调用）
-     */
-    private ThrustProfile buildThrustProfile(@Nullable ResourceLocation id) {
+    private Flight flight() {
+        SimulationScale scale = SimulationScale.current();
+        Flight cached = flight;
+        if (cached != null && cached.scale() == scale) return cached;
+        float radius = getRadius();
+        var config = new BallisticConfig(external.dragFactor() * scale.compression(), getMass(),
+                (float) (Math.PI * radius * radius), getGravityFactor() * 9.81f, 1f / 20f, getMaxLifetimeTicks());
+        ThrustProfile thrust;
         try {
-            return external.toThrustProfile();
+            thrust = external.toThrustProfile(scale.compression());
         } catch (IllegalArgumentException e) {
             MachineMax.LOGGER.error("弹种 {} 的 external.thrust 段窗口重叠，已按无推力处理：{}",
-                    id == null ? "(未注册)" : id, e.getMessage());
-            return ThrustProfile.NONE;
+                    getRegistryKey(), e.getMessage());
+            thrust = ThrustProfile.NONE;
         }
+        var resolved = new Flight(scale, config, thrust);
+        flight = resolved;
+        return resolved;
+    }
+
+    /**
+     * 主线程和物理线程获取弹道库参数。默认步长为游戏 tick，实弹以物理步长积分。
+     * @return 当前交战尺度下的弹道参数，寿命按游戏 tick 计
+     */
+    public BallisticConfig getBallisticConfig() {
+        return flight().config();
+    }
+
+    /**
+     * 物理线程和火控使用相同的世界推力剖面，点火、燃烧窗口与装药质量按内容包取值。
+     * @return 推力剖面，无推进时为 {@link ThrustProfile#NONE}
+     */
+    public ThrustProfile getThrustProfile() {
+        return flight().thrust();
     }
 
     /**
@@ -437,7 +425,7 @@ public class BallisticProjectileType extends ProjectileType {
         Vector3f platformVelocity,
         @Nullable Entity shooter
     ) {
-        float finalSpeed = external.baseVelocity() * velocityMultiplier + velocityBonus;
+        float finalSpeed = muzzleSpeed(velocityMultiplier, velocityBonus);
         float hRad = external.baseAccuracyMil() * hAccuracyMul / 1000f;
         float vRad = external.baseAccuracyMil() * vAccuracyMul / 1000f;
 
@@ -646,13 +634,22 @@ public class BallisticProjectileType extends ProjectileType {
          * @throws IllegalArgumentException 段窗口重叠时由 {@link ThrustProfile} 的构造器抛出
          */
         public ThrustProfile toThrustProfile() {
+            return toThrustProfile(1f);
+        }
+
+        /**
+         * 构建会话推进剖面。相同燃烧时间内的速度增量与初速采用相同缩放。
+         * @param compression 交战距离压缩倍率，正数
+         * @return 供弹道库使用的世界推力剖面
+         */
+        private ThrustProfile toThrustProfile(float compression) {
             if (thrust.isEmpty()) {
                 return ThrustProfile.NONE;
             }
             List<ThrustProfile.Segment> table = new ArrayList<>(thrust.size());
             for (ThrustSegment segment : thrust) {
                 table.add(new ThrustProfile.Segment(
-                        segment.force(), segment.start(), segment.duration(), segment.propellantMass()));
+                        segment.force() / compression, segment.start(), segment.duration(), segment.propellantMass()));
             }
             return new ThrustProfile(table);
         }

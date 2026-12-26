@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.item.prop;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 
 import cn.solarmoon.spark_core.animation.IAnimatable;
@@ -305,16 +307,19 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
     }
 
     private void playWeldingStartSound(Level level, Player player) {
-        SpreadingSoundHelper.playSpreadingSound(level, WELDING_START_SOUND, SoundSource.PLAYERS, player.getPosition(1), player.getDeltaMovement().scale(20), (float) (1.0f + 0.2f * (Math.random() - 0.5f)), 1.0f);
+        SpreadingSoundHelper.playSpreadingSound(level, WELDING_START_SOUND, SoundSource.PLAYERS, player.getPosition(1), player.getDeltaMovement().scale(20), (float) (1.0f + 0.2f * (Math.random() - 0.5f)), 1.0f,
+                SimulationScale.current().soundSpeed());
     }
 
     private void playWeldingLoopSound(Level level, Player player, float pitch, float volume) {
         SoundEvent sound = SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "item.part.painted"), 32f);
-        SpreadingSoundHelper.playSpreadingSound(level, sound, SoundSource.PLAYERS, player.getPosition(1), player.getDeltaMovement().scale(20), (float) (pitch + 0.2f * (Math.random() - 0.5f)), volume);
+        SpreadingSoundHelper.playSpreadingSound(level, sound, SoundSource.PLAYERS, player.getPosition(1), player.getDeltaMovement().scale(20), (float) (pitch + 0.2f * (Math.random() - 0.5f)), volume,
+                SimulationScale.current().soundSpeed());
     }
 
     private void playWeldingEndSound(Level level, Player player) {
-        SpreadingSoundHelper.playSpreadingSound(level, WELDING_END_SOUND, SoundSource.PLAYERS, player.getPosition(1), player.getDeltaMovement().scale(20), (float) (1.0f + 0.2f * (Math.random() - 0.5f)), 1.0f);
+        SpreadingSoundHelper.playSpreadingSound(level, WELDING_END_SOUND, SoundSource.PLAYERS, player.getPosition(1), player.getDeltaMovement().scale(20), (float) (1.0f + 0.2f * (Math.random() - 0.5f)), 1.0f,
+                SimulationScale.current().soundSpeed());
     }
 
     @Override

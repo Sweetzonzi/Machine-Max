@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.network;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+import io.github.sweetzonzi.machine_max.network.payload.SimulationScalePayload;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.network.handler.BeamVisualHandler;
 import io.github.sweetzonzi.machine_max.network.handler.ExplosionDetonateHandler;
@@ -126,7 +128,10 @@ public class MMPayloadRegistry {
         // 35.0.0 子零件命中特效标识射手反馈及仅回放批次。
         // 36.0.0 WarheadSubsystem 新增布尔保险同步字段 DATA_ARMED_ID。
         // 37.0.0 方块和水面事件通过 ProjectileSurfacePayload 按附近玩家分发。
-        final PayloadRegistrar sync = event.registrar("sync:37.0.0");
+        // 38.0.0 登录时冻结交战尺度，世界速度用于弹丸同步和客户端外推。
+        final PayloadRegistrar sync = event.registrar("sync:38.0.0");
+        sync.playToClient(SimulationScalePayload.TYPE, SimulationScalePayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>((packet, context) -> SimulationScale.install(packet.scale())));
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditPayload::handle));
         // 1.0.0 光束视觉同步使用独立通道。

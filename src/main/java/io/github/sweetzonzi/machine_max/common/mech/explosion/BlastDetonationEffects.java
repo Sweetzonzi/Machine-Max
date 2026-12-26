@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.explosion;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import cn.solarmoon.spark_core.api.ParticleEffects;
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.util.SparkMathKt;
@@ -63,7 +65,7 @@ public final class BlastDetonationEffects {
     }
 
     /**
-     * 按爆炸范围分档播放传播音效。声速由 Spark-Core 内部给定（约 100 格/秒），
+     * 按爆炸范围分档播放传播音效。音速取本次会话的环境值，
      * 听者只有被波前扫到才会听到，因此远距离起爆天然带延迟。
      *
      * @param level     客户端 level
@@ -78,7 +80,8 @@ public final class BlastDetonationEffects {
         SpreadingSoundHelper.playSpreadingSound(
                 level, tier.soundEvent(), SoundSource.BLOCKS,
                 SparkMathKt.toVec3(origin), Vec3.ZERO,
-                tier.pitch() * jitter, 1.0f);
+                tier.pitch() * jitter, 1.0f,
+                SimulationScale.current().soundSpeed());
     }
 
     /**

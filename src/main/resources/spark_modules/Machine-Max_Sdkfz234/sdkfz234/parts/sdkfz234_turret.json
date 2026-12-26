@@ -17,6 +17,13 @@
       ],
       "sub_parts": {
         "sub_part.machine_max.main": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "AllTurret",
           "end_bones": [
             "AllGun",
@@ -272,6 +279,13 @@
           }
         },
         "sub_part.sdkfz234.barrel": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "AllGun",
           "end_bones": [],
           "durability": 15,
@@ -332,6 +346,13 @@
           }
         },
         "sub_part.sdkfz234.gun_shield": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "AllGunShield",
           "end_bones": [],
           "durability": 25,

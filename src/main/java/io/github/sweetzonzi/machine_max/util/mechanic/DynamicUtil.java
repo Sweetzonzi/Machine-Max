@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.util.mechanic;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.AdvancedAeroAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.HydrodynamicAttr;
@@ -208,7 +210,7 @@ public class DynamicUtil {
         float vel = (float) Math.sqrt(vel2);
 
         // 马赫数与跨音增益
-        float mach = vel / 340.29f;
+        float mach = vel / SimulationScale.current().soundSpeed();
         float transSonicAmplifier = calculateTransSonicAmplifier(attr.transSonicAmplifier(), mach);
 
         // 湿表面积（投影面积之和 * 2）

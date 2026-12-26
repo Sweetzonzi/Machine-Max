@@ -154,8 +154,10 @@
         "hydro_priority": 10,
         "hydrodynamics": {
           "": {
-            "front_drag": [0.0, 0.3],
-            "back_drag": [0.0, 0.5]
+            "left_drag": [0.0, 0.33333333], "right_drag": [0.0, 0.33333333],
+            "up_drag": [0.0, 0.33333333], "down_drag": [0.0, 0.33333333],
+            "front_drag": [0.0, 0.1],
+            "back_drag": [0.0, 0.16666667]
           }
         }
       }

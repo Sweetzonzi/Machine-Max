@@ -60,7 +60,7 @@ public final class HudBallisticTable {
                     || !snapshot.activeAmmoId().equals(type.getRegistryKey().toString())) continue;
             if (candidate.hasGuidance() || candidate.hasThrust()) return EMPTY;
             var barrel = tube.attr.staticAttribute.getBarrel();
-            speed = candidate.getBaseVelocity() * barrel.velocityMultiplier() + barrel.velocityBonus();
+            speed = candidate.muzzleSpeed(barrel.velocityMultiplier(), barrel.velocityBonus());
             ballistic = candidate;
             break;
         }
@@ -68,9 +68,9 @@ public final class HudBallisticTable {
         if (!Float.isFinite(speed) || speed <= 0 || !(ballistic.getMass() > 0)) return EMPTY;
         double maxDistance = Math.min(10000, speed * ballistic.getMaxLifetime());
         if (!(maxDistance > 0)) return EMPTY;
-        var config = new BallisticConfig(ballistic.getDragFactor(), ballistic.getMass(),
-                (float) (Math.PI * ballistic.getRadius() * ballistic.getRadius()),
-                ballistic.getGravityFactor() * 9.81f, 1f / 60,
+        var model = ballistic.getBallisticConfig();
+        var config = new BallisticConfig(model.dragCoefficient(), model.mass(), model.crossSectionArea(),
+                model.gravity(), 1f / 60,
                 Math.max(1, Math.min(36000, (int) (ballistic.getMaxLifetime() * 60))));
         var spec = new Spec(config, speed, maxDistance);
         synchronized (CACHE) {

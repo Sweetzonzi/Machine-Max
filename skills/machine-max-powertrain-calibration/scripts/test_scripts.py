@@ -14,6 +14,7 @@ import json
 import math
 import sys
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -118,15 +119,25 @@ class K17Test(unittest.TestCase):
     def test_top_speed(self):
         top = self.data["top_speed"]["top"]
         self.assertAlmostEqual(top["red_kmh"], 100.1, delta=0.2)
-        self.assertAlmostEqual(top["kmh"], 97.7, delta=0.2)
+        self.assertAlmostEqual(top["kmh"], 73.86, delta=0.2)
         self.assertEqual(top["bound"], "功率")
         self.assertEqual(top["gear"], 7)
 
     def test_aero_defaults_to_unit_coefficient(self):
-        # 军事包没有写 hydrodynamics，游戏按默认 [0.1, 1.0] 计，Cd·A 等于逐零件前向面积和
+        part = SimpleNamespace(hydro=None, projected_area=(2, 3, 4), hitboxes={},
+                               part_id="blank", name="root", mass=1)
+        result = mmcal.drag_area(SimpleNamespace(sub_parts=[part]))
+        self.assertEqual(result["default"], 1)
+        self.assertEqual(result["total"], 4)
+
+    def test_ground_pack_uses_tuned_coefficient(self):
         vehicle = self.data["vehicle"]
         self.assertEqual(vehicle["aero_source"], "pack")
-        self.assertAlmostEqual(vehicle["cd_area"], vehicle["area_sum"]["z"], places=2)
+        self.assertAlmostEqual(vehicle["cd_area"], vehicle["area_sum"]["z"] / 3, places=5)
+        self.assertEqual(vehicle["engagement_compression"], 3)
+        top = self.data["top_speed"]["top"]
+        expected = .5 * 1.29 * vehicle["cd_area"] * (3 * top["kmh"] / 3.6) ** 2
+        self.assertAlmostEqual(top["forces"]["aero"], expected, places=5)
 
     def test_empty_vehicle_uses_empty_mass_in_physics(self):
         empty = run_json(calibrate, ["--pack", "Machine-Max_K17",
@@ -182,7 +193,7 @@ class TransmissionTest(unittest.TestCase):
 
     def test_mini_ev_top_speed(self):
         top = self.mini["top_speed"]["top"]
-        self.assertAlmostEqual(top["kmh"], 80.8, delta=0.5)
+        self.assertAlmostEqual(top["kmh"], 57.23, delta=0.5)
         self.assertAlmostEqual(top["red_kmh"], 162.7, delta=0.5)
         self.assertEqual(top["bound"], "功率")
 
@@ -276,9 +287,26 @@ class DragTest(unittest.TestCase):
                                self.data["c_rr"] * self.data["operating_mass"] * mmcal.G)
 
     def test_areas(self):
-        # 未声明气动点时按默认系数 1.0，Cd·A 等于逐零件前向面积和
         self.assertAlmostEqual(self.data["front_area_sum"], 21.94, delta=0.2)
-        self.assertAlmostEqual(self.data["cd_area"], 21.94, delta=0.3)
+        self.assertAlmostEqual(self.data["cd_area"], 7.312, delta=0.001)
+
+    def test_compression_only_scales_dynamic_pressure(self):
+        for k in (1, 2.5, 3, 8):
+            row = run_json(drag, ["--pack", "Machine-Max_K17", "--speeds", "40",
+                                  "--engagement-compression", str(k), "--json",
+                                  "--pack-root", str(PACK_ROOT)])
+            self.assertEqual(row["engagement_compression"], k)
+            self.assertEqual(row["cd_area"], self.data["cd_area"])
+            self.assertEqual(row["rolling_force"], self.data["rolling_force"])
+            self.assertAlmostEqual(row["speeds"][0]["aero"],
+                                   self.data["speeds"][0]["aero"] * (k / 3) ** 2)
+
+    def test_reject_invalid_compression(self):
+        for entry in (drag, calibrate):
+            for value in ("nan", "inf", "0.5", "8.1"):
+                with self.assertRaises(SystemExit) as err:
+                    run_cli(entry, ["--engagement-compression", value, "--list"])
+                self.assertEqual(err.exception.code, 2)
 
     def test_parts_sum_to_total(self):
         self.assertAlmostEqual(sum(p["mass"] for p in self.data["parts"]),
@@ -385,28 +413,39 @@ class TrackTest(unittest.TestCase):
         """滚阻与摩擦读履带配件的 `track_steel`，不是轮面碰撞箱的 `off_road_tire`。"""
         for data in (self.two, self.mtlb):
             self.assertAlmostEqual(data["vehicle"]["c_rr"], 0.04, places=4)
-            self.assertAlmostEqual(data["vehicle"]["mu"], 0.9 * 0.7, places=4)
+            # track_steel 的前向摩擦取 friction[1] = 1.0，侧向 friction[0] = 0.9。
+            self.assertAlmostEqual(data["vehicle"]["mu"], 1.0 * 0.7, places=4)
 
     def test_mtlb_mass_and_top_speed(self):
         self.assertAlmostEqual(self.mtlb["vehicle"]["mass"], 11920.0, places=1)
         top = self.mtlb["top_speed"]["top"]
         self.assertAlmostEqual(top["red_kmh"], 61.5, delta=0.2)
+        self.assertAlmostEqual(top["kmh"], 55.30, delta=0.1)
+        self.assertEqual(top["bound"], "功率")
+        self.assertEqual(top["gear"], 6)
+        top = run_json(calibrate, ["--pack", "Machine-Max_MTLB", "--template", "mtlb",
+                                   "--pack-root", str(PACK_ROOT), "--json",
+                                   "--engagement-compression", "1"])["top_speed"]["top"]
+        self.assertAlmostEqual(top["kmh"], 61.5, delta=0.2)
         self.assertEqual(top["bound"], "红线")
         # 6 档能到红线：牵引力在低转速拉不动，零点有两个，必须取高的那个
         self.assertEqual(top["gear"], 6)
         self.assertAlmostEqual(top["rpm"], 2100.0, delta=1.0)
 
     def test_pkt_keeps_chassis_calibration(self):
-        """加装机枪塔只改质量与气动，动力链与极速不变。"""
+        """机枪塔增加质量和迎风面积，传动比保持相同。"""
         self.assertAlmostEqual(self.pkt["vehicle"]["mass"] - self.mtlb["vehicle"]["mass"], 102.0,
                                places=1)
         self.assertEqual([g["ratio"] for g in self.pkt["gearbox"]["gears"]],
                          [g["ratio"] for g in self.mtlb["gearbox"]["gears"]])
-        self.assertEqual([g["bound"] for g in self.pkt["gearbox"]["gears"]],
-                         [g["bound"] for g in self.mtlb["gearbox"]["gears"]])
-        self.assertAlmostEqual(self.pkt["top_speed"]["top"]["kmh"],
-                               self.mtlb["top_speed"]["top"]["kmh"], delta=0.1)
+        # 额外载荷使一档可用附着力跨过动力源上限。相同扭矩在更高档位均受动力源限制。
+        self.assertEqual([g["tau_w"] for g in self.pkt["gearbox"]["gears"]],
+                         [g["tau_w"] for g in self.mtlb["gearbox"]["gears"]])
+        self.assertEqual([g["bound"] for g in self.pkt["gearbox"]["gears"]], ["动力源"] * 6)
+        self.assertEqual([g["bound"] for g in self.mtlb["gearbox"]["gears"]], ["附着"] + ["动力源"] * 5)
         self.assertGreater(self.pkt["vehicle"]["cd_area"], self.mtlb["vehicle"]["cd_area"])
+        self.assertAlmostEqual(self.pkt["top_speed"]["top"]["kmh"], 54.82, delta=0.1)
+        self.assertLess(self.pkt["top_speed"]["top"]["kmh"], self.mtlb["top_speed"]["top"]["kmh"])
 
     def test_track_speed_cap_binds_before_red_line(self):
         """履带主动轮的角速度上限是一条独立的极速上限。"""
@@ -453,8 +492,14 @@ class SdkfzTest(unittest.TestCase):
         self.assertAlmostEqual(self.data["vehicle"]["c_rr"], 0.02, places=4)
         self.assertAlmostEqual(self.data["vehicle"]["mu"], 1.45 * 0.7, places=4)
 
-    def test_top_speed_is_red_line_bound(self):
+    def test_top_speed_is_red_line_bound_at_reference_scale(self):
         top = self.data["top_speed"]["top"]
+        self.assertAlmostEqual(top["kmh"], 68.13, delta=0.2)
+        self.assertEqual(top["bound"], "功率")
+        self.assertEqual(top["gear"], 7)
+        top = run_json(calibrate, ["--pack", "Machine-Max_Sdkfz234",
+                                   "--pack-root", str(PACK_ROOT), "--json",
+                                   "--engagement-compression", "1"])["top_speed"]["top"]
         self.assertAlmostEqual(top["red_kmh"], 80.0, delta=0.2)
         self.assertAlmostEqual(top["kmh"], 80.0, delta=0.2)
         self.assertEqual(top["bound"], "红线")

@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle.track;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import net.minecraft.resources.ResourceLocation;
@@ -193,6 +195,16 @@ public class TrackAudio implements ISoundSpreader {
     @Override
     public Vec3 getSpeed(UUID uuid) {
         return Vec3.ZERO;
+    }
+
+    /**
+     * 客户端在发射波面时读取会话音速。
+     * @param uuid 声音实例标识
+     * @return 声波传播速度，格每秒
+     */
+    @Override
+    public float getSoundSpeed(UUID uuid) {
+        return SimulationScale.current().soundSpeed();
     }
 
     @Override

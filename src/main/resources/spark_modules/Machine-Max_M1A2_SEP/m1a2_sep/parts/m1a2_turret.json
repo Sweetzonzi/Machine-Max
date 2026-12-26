@@ -20,6 +20,13 @@
       ],
       "sub_parts": {
         "sub_part.machine_max.main": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "PaoTa",
           "end_bones": [
             "HuoPao",
@@ -535,6 +542,13 @@
           }
         },
         "sub_part.m1a2_sep.gun": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "HuoPao",
           "end_bones": [
             "bone13"
@@ -623,6 +637,13 @@
           }
         },
         "sub_part.m1a2_sep.loader_mg_azimuth": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "MM_PortMG_Yaw",
           "end_bones": [
             "MM_PortMG_Pitch"
@@ -735,6 +756,13 @@
           }
         },
         "sub_part.m1a2_sep.loader_mg_elevation": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "MM_PortMG_Pitch",
           "end_bones": [],
           "mass": 40,
@@ -780,6 +808,13 @@
           }
         },
         "sub_part.m1a2_sep.aa_azimuth": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "bone8",
           "end_bones": [
             "MM_AftMG_Pitch"
@@ -922,6 +957,13 @@
           }
         },
         "sub_part.m1a2_sep.aa_elevation": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "MM_AftMG_Pitch",
           "end_bones": [],
           "mass": 40,
@@ -967,6 +1009,13 @@
           }
         },
         "sub_part.m1a2_sep.barrel": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "bone13",
           "end_bones": [],
           "durability": 55,
@@ -1024,6 +1073,13 @@
           }
         },
         "sub_part.m1a2_sep.citv_azimuth": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "MM_CITV_Yaw",
           "end_bones": [],
           "mass": 10,

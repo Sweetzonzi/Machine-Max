@@ -224,8 +224,10 @@
         "projected_area": [8.57, 8.57, 5.94],
         "hydrodynamics": {
           "": {
-            "front_drag": [0.1, 0.35],
-            "back_drag": [0.1, 0.7]
+            "left_drag": [0.0, 0.33333333], "right_drag": [0.0, 0.33333333],
+            "up_drag": [0.0, 0.33333333], "down_drag": [0.0, 0.33333333],
+            "front_drag": [0.1, 0.11666667],
+            "back_drag": [0.1, 0.23333333]
           }
         }
       }

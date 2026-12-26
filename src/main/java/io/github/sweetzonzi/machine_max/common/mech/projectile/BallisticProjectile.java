@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.projectile;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import cn.solarmoon.spark_core.animation.IAnimatable;
 import cn.solarmoon.spark_core.animation.anim.AnimController;
 import cn.solarmoon.spark_core.animation.model.ModelController;
@@ -829,7 +831,7 @@ public class BallisticProjectile extends DestroyableObject
     public void beforeBlocked(BFHurtTarget target, BFDamageContext ctx) {
         ctx.extensions().set(MMDamageExtensions.RESIDUAL_PENETRATION, 0f);
         ctx.extensions().set(BFDamageExtensions.IMPULSE,
-                getMass() * (float) ctx.hitVelocity().length());
+                SimulationScale.current().momentum(getMass(), (float) ctx.hitVelocity().length()));
         recordImpactEnergy(ctx, 0.0);
     }
 
@@ -837,7 +839,7 @@ public class BallisticProjectile extends DestroyableObject
     public void beforeRicochet(BFHurtTarget target, BFDamageContext ctx) {
         // 跳弹冲量：弹体以 0.8 倍速率反射，转移约 20% 动量
         ctx.extensions().set(BFDamageExtensions.IMPULSE,
-                getMass() * (float) ctx.hitVelocity().length() * 0.2f);
+                SimulationScale.current().momentum(getMass(), (float) ctx.hitVelocity().length()) * 0.2f);
         recordImpactEnergy(ctx, ctx.hitVelocity().length() * RICOCHET_SPEED_RETENTION);
     }
 
@@ -848,7 +850,8 @@ public class BallisticProjectile extends DestroyableObject
      * @param exitSpeed 弹体离开本接触层的估算速率（m/s，挡停为 0）
      */
     private void recordImpactEnergy(BFDamageContext ctx, double exitSpeed) {
-        double loss = 0.5 * getMass() * Math.max(0.0, ctx.hitVelocity().lengthSqr() - exitSpeed * exitSpeed);
+        double loss = SimulationScale.current().kineticEnergy(getMass(),
+                Math.max(0.0, ctx.hitVelocity().lengthSqr() - exitSpeed * exitSpeed));
         ctx.extensions().set(MMDamageExtensions.IMPACT_ENERGY_LOSS, loss);
     }
 
@@ -1220,14 +1223,15 @@ public class BallisticProjectile extends DestroyableObject
 
         // 动能穿甲路径：轻武器（<= 14mm）与低速弹（<= 450 m/s）保持冷动能断口
         float caliberGate = Math.clamp((caliberMm - 14f) / 10f, 0f, 1f);
-        float speedGate = Math.clamp((impactSpeed - 450f) / 200f, 0f, 1f);
+        float referenceSpeed = SimulationScale.current().referenceSpeed(impactSpeed);
+        float speedGate = Math.clamp((referenceSpeed - 450f) / 200f, 0f, 1f);
         float gate = caliberGate * speedGate;
         if (gate <= 0f) {
             return VoxelCarveProfile.rough(TERRAIN_CARVE_ROUGHNESS, carveSeed).withSurface(surface)
                     .withImpactEffects(VoxelCarveProfile.ImpactEffects.NONE);
         }
 
-        float speedFactor = Math.clamp((impactSpeed - 600f) / 1000f, 0f, 1f);
+        float speedFactor = Math.clamp((referenceSpeed - 600f) / 1000f, 0f, 1f);
         float caliberFactor = Math.clamp((caliberMm - 20f) / 80f, 0f, 1f);
         float intensity = 0.70f * speedFactor + 0.30f * caliberFactor;
         if (hasProjectileTagPath("apfsds")) {
@@ -1660,7 +1664,7 @@ public class BallisticProjectile extends DestroyableObject
         ctx.extensions().set(MMDamageExtensions.RESIDUAL_PENETRATION, left);
         float speed = (float) ctx.hitVelocity().length();
         float exit = Penetration.exitSpeed(speed, incoming, left, getPenetrationVelocityCoefficient());
-        ctx.extensions().set(BFDamageExtensions.IMPULSE, getMass() * (speed - exit));
+        ctx.extensions().set(BFDamageExtensions.IMPULSE, SimulationScale.current().momentum(getMass(), speed - exit));
         recordImpactEnergy(ctx, exit);
     }
 

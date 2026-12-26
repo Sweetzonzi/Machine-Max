@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.item.prop;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import com.jme3.math.Vector3f;
@@ -82,7 +84,8 @@ public class FlareTestItem extends Item {
         SpreadingSoundHelper.playSpreadingSound(
                 level, FIRE_SOUND, SoundSource.PLAYERS,
                 new Vec3(jmePos.x, jmePos.y, jmePos.z),
-                Vec3.ZERO, 1.0f, 1.0f);
+                Vec3.ZERO, 1.0f, 1.0f,
+                SimulationScale.current().soundSpeed());
 
         player.getCooldowns().addCooldown(this, COOLDOWN_TICKS);
         return InteractionResultHolder.success(stack);

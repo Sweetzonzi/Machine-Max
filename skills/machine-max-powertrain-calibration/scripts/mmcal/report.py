@@ -55,6 +55,7 @@ def report_text(vehicle, source, gearbox, material, sol, reqs) -> str:
              f"（I {sol.launch['inertia']:g} kg·m² × i₁²/r²） |")
     source_label = {"override": "`--cd-area` 指定",
                     "pack": "按各子零件气动点求和"}[sol.aero_source]
+    push(f"| 交战尺度 K | {sol.engagement_compression:g}（动压 ×{sol.engagement_compression ** 2:g}） |")
     push(f"| 前向气动面积 `Cd·A` | {sol.cd_area:.2f} m²（{source_label}） |")
     push(f"| 气动面积 X/Y/Z（包围盒并集） | {sol.area[0]:.2f} / {sol.area[1]:.2f} / "
          f"{sol.area[2]:.2f} m² |")
@@ -162,6 +163,7 @@ def report_json(vehicle, source, gearbox, material, sol, reqs) -> str:
                      area=dict(x=sol.area[0], y=sol.area[1], z=sol.area[2]),
                      area_sum=dict(x=sol.area_sum[0], y=sol.area_sum[1], z=sol.area_sum[2]),
                      cd_area=sol.cd_area, aero_source=sol.aero_source,
+                     engagement_compression=sol.engagement_compression,
                      c_rr=sol.c_rr, mu=sol.mu),
         power_source=dict(kind=source.kind, max_power=source.max_power,
                           max_torque=source.max_torque,

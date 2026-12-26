@@ -58,6 +58,8 @@ description: 标定 Machine-Max 内容包载具的动力源、传动、车轮、
 | `C_rr` | 轮胎材质的 `rolling_friction`；履带车读履带配件的材质 | 滚阻、滑行减速 |
 | `μ` | 轮胎材质 `friction` × 地面方块 `friction`；履带车同上换材质 | 附着上限 `μg` |
 
+用服务器 `[simulation].engagement_compression` 的生效值计算风阻。正面压差阻力为 `½ρ Cd·A (Kv)²`。第一方地面件的二阶系数通常取参考值的 1/3，Senna GTR 专属件的前向二阶阻力系数取参考值的 1/12，其余方向二阶阻力和简易升力系数取 1/9。脚本和 `--cd-area` 都直接使用包内系数对应的面积，只在计算气动力时应用 K²。低速黏性项、遮挡和跨音速额外增益由实车复核。
+
 `Cd·A` 不能只按模型量：每个子零件都有一个气动点，`hydrodynamics` 没写时按默认系数 `[0.1, 1.0]` 计，所以「车壳 + 轮子 + 车门各算一遍」才是游戏里的阻力口径。写了系数的零件按自己的值替换，遮挡会把实际阻力再压低一档，脚本不复现遮挡，给出的 `Cd·A` 因此是上界。
 
 `r` 没有对应的 JSON 字段，只能从模型读：轮子的碰撞球半径就是模型 cube 的 y 尺寸一半。轮子画大一圈，`i_top` 与 `max_drive_force` 的换算会一起变，所以改模型之后必须重算 `i_top`，并在报告中记录新的 `r`。
@@ -202,6 +204,7 @@ python scripts/calibrate.py --pack Machine-Max_K17 \
 | `--accel` | `50:3.0` 表示 0→50 km/h 用 3 秒 |
 | `--grade` / `--gears` | 最大爬坡度（度）、给定档位数 |
 | `--cd-area` | 直接指定前向 `Cd·A`（m²），覆盖包内气动点 |
+| `--engagement-compression` | `calibrate.py` 和 `drag.py` 使用的服务端交战尺度 K，1 到 8，默认 3 |
 | `--occupant-mass` | 单名乘员质量，默认 60 kg；空车用 0 |
 | `--json` / `--strict` | 输出 JSON；有残差为负时退出码 1（可进 CI） |
 

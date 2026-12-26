@@ -7,7 +7,7 @@
     "gravity_factor": 0.5,
     "drag_factor": 0.3,
     "caliber": 50.0,
-    "base_velocity": 21.0,
+    "base_velocity": 63,
     "base_accuracy_mil": 20.0
   },
   "terminal": {

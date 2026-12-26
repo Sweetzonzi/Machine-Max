@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.part.collision;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.client.render.VehicleDustEffects;
@@ -447,6 +449,16 @@ public class CollisionEffectManager {
         @Override
         public Vec3 getSpeed(UUID uuid) {
             return snapshot.sourceVelocity();
+        }
+
+        /**
+         * 客户端在发射波面时读取会话音速。
+         * @param uuid 声音实例标识
+         * @return 声波传播速度，格每秒
+         */
+        @Override
+        public float getSoundSpeed(UUID uuid) {
+            return SimulationScale.current().soundSpeed();
         }
 
         /** 客户端实时听者判定与发动机、发射器共用同一规则。 */

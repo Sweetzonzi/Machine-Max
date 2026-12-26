@@ -82,6 +82,7 @@ plugins:
             "1.5 官方内容包载具一览": "1.5 Official Vehicles"
             "5.6 地形平滑与攀爬辅助": "5.6 Terrain Smoothing and Climbing Assistance"
             "5.8 载具耐久与部件传导": "5.8 Vehicle Durability and Part Damage"
+            "5.9 交战尺度": "5.9 Engagement Scale"
             "6.7 模板、蓝图与装配体": "6.7 Templates, Blueprints, and Assemblies"
             "5.2 流体动力学与气动": "5.2 Fluid Dynamics and Aerodynamics"
             "6.11 配方设计方法论": "6.11 Recipe Design Methodology"
@@ -192,6 +193,7 @@ nav:
     - 5.6 地形平滑与攀爬辅助: 5-物理与战斗机制/5.6-地形平滑与攀爬辅助.md
     - 5.7 投射物: 5-物理与战斗机制/5.7-投射物.md
     - 5.8 载具耐久与部件传导: 5-物理与战斗机制/5.8-载具耐久与部件传导.md
+    - 5.9 交战尺度: 5-物理与战斗机制/5.9-交战尺度.md
 
   - 内容包教程:
     - 6.1 内容包总览: 6-内容包制作教程/6.1-内容包总览.md

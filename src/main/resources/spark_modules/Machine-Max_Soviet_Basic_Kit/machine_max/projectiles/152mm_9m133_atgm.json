@@ -5,13 +5,13 @@
   "external": {
     "mass": 26.0,
     "gravity_factor": 1.0,
-    "drag_factor": 0.0025,
+    "drag_factor": 0.25,
     "caliber": 152.0,
-    "base_velocity": 50,
+    "base_velocity": 180,
     "base_accuracy_mil": 8.0,
     "thrust": [
       {
-        "force": 620.0,
+        "force": 1800,
         "start": 0.1,
         "duration": 2.5
       }

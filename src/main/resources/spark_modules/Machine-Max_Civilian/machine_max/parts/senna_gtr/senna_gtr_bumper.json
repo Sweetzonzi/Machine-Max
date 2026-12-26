@@ -39,9 +39,11 @@
           "hydro_priority": 20,
           "hydrodynamics": {
             "": {
-              "front_drag": [0.1, 0.12],
-              "back_drag": [0.1, 0.12],
-              "y_lift": -0.4
+              "left_drag": [0.0, 0.11111111], "right_drag": [0.0, 0.11111111],
+              "up_drag": [0.0, 0.11111111], "down_drag": [0.0, 0.11111111],
+              "front_drag": [0.1, 0.01],
+              "back_drag": [0.1, 0.013333333],
+              "y_lift": -0.044444444
             }
           }
         }
@@ -80,9 +82,11 @@
           "hydro_priority": 20,
           "hydrodynamics": {
             "": {
-              "front_drag": [0.1, 0.12],
-              "back_drag": [0.1, 0.12],
-              "y_lift": -0.3
+              "left_drag": [0.0, 0.11111111], "right_drag": [0.0, 0.11111111],
+              "up_drag": [0.0, 0.11111111], "down_drag": [0.0, 0.11111111],
+              "front_drag": [0.1, 0.01],
+              "back_drag": [0.1, 0.013333333],
+              "y_lift": -0.033333333
             }
           }
         }

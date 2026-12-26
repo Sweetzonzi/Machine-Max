@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.projectile.component.guidance;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import com.jme3.math.Vector3f;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
@@ -82,18 +84,15 @@ public interface GuidanceLaw {
      * 顺序与公式：
      * <pre>
      * a_cmd    = computeCommandAcceleration(...)            // 无约束
-     * n_avail  = min(n_struct, n_aero(v))                   // 过载包线
-     * ω        = min(|a_cmd|/|v|, n_avail·g0/|v|, ω_max)     // 限幅（过载 + 转率）
-     * a        = 该 ω 对应的加速度（方向同 a_cmd）
-     * Cl       = n·m·g0 / (½·ρ·v²·S)                        // 限幅后的实际过载
-     * a_ind    = k·Cl²·½·ρ·v²·S / m   ，方向沿 −v̂
+     * u        = K · |v|                                  // 名义空速
+     * n_avail  = min(n_struct, n_aero(u))                  // 对应空速下的可用过载
+     * ω        = min(|a_cmd|/|v|, n_avail·g0/|v|, ω_max)   // 世界转率
+     * a        = 该 ω 对应的横向加速度（方向同 a_cmd）
+     * Cl       = n·m·g0 / (½·ρ·u²·S)
+     * a_ind    = k·Cl²·½·ρ·u²·S / (m·K)，方向沿 −v̂
      * </pre>
-     * 诱导阻力构成"越拉越拉不动"的能量陷阱：拉满过载 → Cl 升高 → 阻力增大 → 掉速 →
-     * {@code n_aero(v)} 进一步下降，是过载包线的动力学闭环。
-     * <p>
-     * 所有弹种共用本路径——新增制导律无需改动此处与调用方。
-     * <p>
-     * <b>调用线程：</b>物理线程。
+     * 物理线程按名义动压判断舵面升力，以世界速度限转。K 为交战压缩倍率。
+     * 诱导阻力和推进段同为纵向加速度，在换算为世界单位时除以 K。
      *
      * @param ctx 展平的每步上下文
      * @param out 输出缓冲（复用）；本步无有效指令时被置零
@@ -120,11 +119,13 @@ public interface GuidanceLaw {
         AuthorityLimits limits = limits();
         float mass = ctx.mass();
         float airDensity = ctx.airDensity();
+        SimulationScale scale = SimulationScale.current();
+        float referenceSpeed = scale.referenceSpeed(speed);
         float area = limits.resolveReferenceArea(ctx.radius());
 
         // ——— 三重限幅：过载包线（结构 ∩ 气动）与转率硬钳取小 ———
         float availableLoad = Math.min(limits.structuralLimitG(),
-                limits.aerodynamicLoadFactor(airDensity, speed, mass, area));
+                limits.aerodynamicLoadFactor(airDensity, referenceSpeed, mass, area));
         float maxOmegaByLoad = availableLoad * AuthorityLimits.G0 / speed;
         float maxOmegaByRate = (float) Math.toRadians(limits.maxTurnRateDps());
         float omega = Math.min(commandMag / speed, Math.min(maxOmegaByLoad, maxOmegaByRate));
@@ -134,11 +135,11 @@ public interface GuidanceLaw {
         // ——— 诱导阻力：Cd_i = k·Cl²，方向沿 −v̂ ———
         float k = limits.inducedDragCoefficient();
         if (k > 0f && mass > 0f && area > 0f && airDensity > 0f) {
-            float dynamicPressure = 0.5f * airDensity * speedSq * area;
+            float dynamicPressure = 0.5f * airDensity * referenceSpeed * referenceSpeed * area;
             if (dynamicPressure > MIN_DYNAMIC_PRESSURE) {
                 float loadFactor = accelMag / AuthorityLimits.G0;
                 float liftCoefficient = loadFactor * mass * AuthorityLimits.G0 / dynamicPressure;
-                float inducedDragAcc = k * liftCoefficient * liftCoefficient * dynamicPressure / mass;
+                float inducedDragAcc = k * liftCoefficient * liftCoefficient * dynamicPressure / (mass * scale.compression());
                 float invSpeed = 1f / speed;
                 out.x -= inducedDragAcc * vx * invSpeed;
                 out.y -= inducedDragAcc * vy * invSpeed;

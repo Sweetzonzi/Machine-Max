@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.projectile;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileSurfaceHit.Kind;
 import io.github.sweetzonzi.voxel_carve.api.VoxelMath;
@@ -118,7 +120,7 @@ final class ProjectileSurfaceTrace implements ProjectileWaterCrossings.Visitor {
     /** 物理线程生成独立于命中回放的表现数据。 */
     private void emit(Vec3 point, Vec3 normal, Vec3 travel, BlockState material, Kind kind,
                       double fraction, boolean water) {
-        double energy = 0.5 * mass * speed * speed;
+        double energy = SimulationScale.current().kineticEnergy(mass, (double) speed * speed);
         double strength = ProjectileSurfaceHit.intensity(energy, fraction, water,
                 !water && projectile.hasWarheads());
         if (strength <= 0) return;

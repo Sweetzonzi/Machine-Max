@@ -23,6 +23,13 @@
       ],
       "sub_parts": {
         "sub_part.machine_max.main": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "MM_turret_era_left",
           "end_bones": [],
           "durability": 85,
@@ -158,6 +165,13 @@
       ],
       "sub_parts": {
         "sub_part.machine_max.main": {
+          "hydrodynamics": {
+            "": {
+              "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+              "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+              "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+            }
+          },
           "start_bone": "MM_turret_era_right",
           "end_bones": [],
           "durability": 85,

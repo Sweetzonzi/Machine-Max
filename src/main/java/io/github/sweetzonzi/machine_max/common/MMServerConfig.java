@@ -1,9 +1,11 @@
 package io.github.sweetzonzi.machine_max.common;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 public class MMServerConfig {
     public static final ModConfigSpec SERVER_SPEC;
+    private static final ModConfigSpec.DoubleValue ENGAGEMENT_COMPRESSION;
     /** 0 关闭，1 只显示外形与接触，2 显示全部内构。 */
     public static final ModConfigSpec.IntValue HIT_REPLAY;
 
@@ -42,6 +44,13 @@ public class MMServerConfig {
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+        builder.push("simulation");
+        ENGAGEMENT_COMPRESSION = builder
+                .comment("每格对应的参考交战距离（米）。1 为参考尺度，3 表示 100 格对应 300 米。",
+                        "影响初速、弹道阻力、弹丸推力和音速。零部件空气动压乘倍率平方，加载世界后生效。")
+                .worldRestart()
+                .defineInRange("engagement_compression", (double) SimulationScale.DEFAULT, 1.0, (double) SimulationScale.MAX);
+        builder.pop();
         HIT_REPLAY = builder.comment("Hit replay: 0 disabled, 1 exterior only, 2 internal layout.")
                 .defineInRange("hit_replay", 2, 0, 2);
 
@@ -167,6 +176,14 @@ public class MMServerConfig {
                 .defineInRange("blast_max_speed", 25.0, 0.0, 1000.0);
 
         SERVER_SPEC = builder.build();
+    }
+
+    /**
+     * 服务端主线程在世界启动时读取一次。
+     * @return 本次会话共用的交战尺度
+     */
+    public static SimulationScale simulationScale() {
+        return new SimulationScale(ENGAGEMENT_COMPRESSION.get().floatValue());
     }
 
     public static boolean shouldDestroyBlocks() {

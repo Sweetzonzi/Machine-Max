@@ -4,7 +4,7 @@
   "external": {
     "mass": 0.004,
     "gravity_factor": 1.0,
-    "drag_factor": 0.004,
+    "drag_factor": 0.92,
     "caliber": 5.0,
     "base_velocity": 300,
     "base_accuracy_mil": 250

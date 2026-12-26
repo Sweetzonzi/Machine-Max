@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.item.prop;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import io.github.sweetzonzi.machine_max.common.mech.beam.BeamPreset;
 import io.github.sweetzonzi.machine_max.common.mech.beam.BeamSlotTable;
@@ -155,7 +157,8 @@ public class BeamTestItem extends Item {
         if ((serverLevel.getGameTime() & 3L) == 0L) {
             SpreadingSoundHelper.playSpreadingSound(
                     serverLevel, SoundEvents.BEACON_AMBIENT, SoundSource.PLAYERS,
-                    pose.visualOrigin(), Vec3.ZERO, 0.95f, 0.7f);
+                    pose.visualOrigin(), Vec3.ZERO, 0.95f, 0.7f,
+                    SimulationScale.current().soundSpeed());
         }
     }
 
@@ -205,21 +208,26 @@ public class BeamTestItem extends Item {
         switch (preset) {
             case PULSE -> SpreadingSoundHelper.playSpreadingSound(
                     level, SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.PLAYERS,
-                    pos, Vec3.ZERO, 1.0f, 1.75f);
+                    pos, Vec3.ZERO, 1.0f, 1.75f,
+                    SimulationScale.current().soundSpeed());
             case BURST -> SpreadingSoundHelper.playSpreadingSound(
                     level, SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS,
-                    pos, Vec3.ZERO, 1.1f, 1.55f);
+                    pos, Vec3.ZERO, 1.1f, 1.55f,
+                    SimulationScale.current().soundSpeed());
             case WAVE_PULSE -> {
                 SpreadingSoundHelper.playSpreadingSound(
                         level, SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS,
-                        pos, Vec3.ZERO, 1.2f, 1.35f);
+                        pos, Vec3.ZERO, 1.2f, 1.35f,
+                        SimulationScale.current().soundSpeed());
                 SpreadingSoundHelper.playSpreadingSound(
                         level, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS,
-                        pos, Vec3.ZERO, 0.9f, 1.6f);
+                        pos, Vec3.ZERO, 0.9f, 1.6f,
+                        SimulationScale.current().soundSpeed());
             }
             case CONTINUOUS -> SpreadingSoundHelper.playSpreadingSound(
                     level, SoundEvents.BEACON_AMBIENT, SoundSource.PLAYERS,
-                    pos, Vec3.ZERO, 0.95f, 0.7f);
+                    pos, Vec3.ZERO, 0.95f, 0.7f,
+                    SimulationScale.current().soundSpeed());
         }
     }
 }

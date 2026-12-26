@@ -15,6 +15,13 @@
     ],
     "sub_parts": {
       "sub_part.machine_max.main": {
+        "hydrodynamics": {
+          "": {
+            "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+            "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+            "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+          }
+        },
         "start_bone": "Turret",
         "end_bones": [
           "ElevationDriver"
@@ -96,6 +103,13 @@
         }
       },
       "sub_part.mute_steel.rws_elevation": {
+        "hydrodynamics": {
+          "": {
+            "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+            "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+            "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+          }
+        },
         "start_bone": "ElevationDriver",
         "end_bones": [
           "RocketLauncher"

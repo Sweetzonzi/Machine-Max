@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
@@ -916,6 +918,16 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     @Override
     public Vec3 getSpeed(UUID uuid) {
         return SparkMathKt.toVec3(getSubPart().getLinearVelocity());
+    }
+
+    /**
+     * 客户端在发射波面时读取会话音速。
+     * @param uuid 声音实例标识
+     * @return 声波传播速度，格每秒
+     */
+    @Override
+    public float getSoundSpeed(UUID uuid) {
+        return SimulationScale.current().soundSpeed();
     }
 
     /**

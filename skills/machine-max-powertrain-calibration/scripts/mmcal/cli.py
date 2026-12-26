@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from .aero import DEFAULT_COMPRESSION
 from .pack import Pack, Registry, default_pack_root
 
 
@@ -15,6 +16,17 @@ def add_common(parser):
     parser.add_argument("--pack-root", type=Path, help="内容包根目录（含各个 Machine-Max_* 包）")
     parser.add_argument("--pack", help="载具内容包目录名或包 id，如 Machine-Max_K17")
     parser.add_argument("--list", action="store_true", help="列出可用内容包与模板后退出")
+
+
+def add_engagement_compression(parser):
+    def parse(value):
+        k = float(value)
+        if not 1 <= k <= 8:
+            raise ValueError(value)
+        return k
+
+    parser.add_argument("--engagement-compression", type=parse, default=DEFAULT_COMPRESSION,
+                        help="服务端交战尺度 K，范围 1 到 8，默认 %(default)s")
 
 
 def print_packs(registry: Registry, root: Path):

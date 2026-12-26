@@ -39,12 +39,12 @@
           "projected_area": [0.66, 0.21, 0.21],
           "hydrodynamics": {
             "": {
-              "front_drag": [0.0, 0.35],
-              "back_drag": [0.0, 0.35],
-              "left_drag": [0.0, 0.35],
-              "right_drag": [0.0, 0.35],
-              "up_drag": [0.0, 0.35],
-              "down_drag": [0.0, 0.35]
+              "front_drag": [0.0, 0.11666667],
+              "back_drag": [0.0, 0.11666667],
+              "left_drag": [0.0, 0.11666667],
+              "right_drag": [0.0, 0.11666667],
+              "up_drag": [0.0, 0.11666667],
+              "down_drag": [0.0, 0.11666667]
             }
           }
         }
@@ -83,12 +83,12 @@
           "projected_area": [0.66, 0.21, 0.21],
           "hydrodynamics": {
             "": {
-              "front_drag": [0.0, 0.35],
-              "back_drag": [0.0, 0.35],
-              "left_drag": [0.0, 0.35],
-              "right_drag": [0.0, 0.35],
-              "up_drag": [0.0, 0.35],
-              "down_drag": [0.0, 0.35]
+              "front_drag": [0.0, 0.11666667],
+              "back_drag": [0.0, 0.11666667],
+              "left_drag": [0.0, 0.11666667],
+              "right_drag": [0.0, 0.11666667],
+              "up_drag": [0.0, 0.11666667],
+              "down_drag": [0.0, 0.11666667]
             }
           }
         }

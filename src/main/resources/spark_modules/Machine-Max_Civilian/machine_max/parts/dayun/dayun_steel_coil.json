@@ -11,6 +11,13 @@
     "animations": "machine_max:dayun", //(可选, 留空则不播放动画)动画路径
     "sub_parts": {
       "sub_part.machine_max.main": {
+        "hydrodynamics": {
+          "": {
+            "front_drag": [0.1, 0.33333333], "back_drag": [0.1, 0.33333333],
+            "left_drag": [0.1, 0.33333333], "right_drag": [0.1, 0.33333333],
+            "up_drag": [0.1, 0.33333333], "down_drag": [0.1, 0.33333333]
+          }
+        },
         "start_bone": "SteelCoil",
         "durability": 10000.0,
         "mass": 7500.0,
