@@ -23,4 +23,14 @@ public interface IProjectileMixin {
     SubPart machine_Max$getHitSubPart();
 
     void machine_Max$setHitSubPart(SubPart subPart);
+
+    /**
+     * 主线程在射线查询时排除本次飞行已经穿过的装甲区。普通投射物保留全部候选。
+     *
+     * @param box 精确命中的候选碰撞箱
+     * @return 仅在该区已被当前投射物击穿时返回 true
+     */
+    default boolean machine_Max$hasPierced(HitBox box) {
+        return false;
+    }
 }

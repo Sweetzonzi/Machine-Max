@@ -10,6 +10,7 @@ import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.mixin_interface.IProjectileMixin;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
@@ -220,7 +221,8 @@ public final class RayQueryContext {
     }
 
     /**
-     * 本次查询解析出的全部命中，按 fraction 升序。
+     * 主线程解析本次查询的全部命中，按 fraction 升序。投射物已穿过的区域在生成索引前排除，
+     * 使原版候选筛选、命中复核和补充查询都能选中同车的下一层。
      *
      * <p>首次调用时向只读物理快照发射一次射线、按需补一条方块命中并解析，之后返回同一结果。
      * 需要跳过自家几何、或按类型取第二条命中的调用方读这一份；只要「最先撞上什么」的调用方
@@ -234,6 +236,9 @@ public final class RayQueryContext {
         List<RayHit> resolved = resolveFromSnapshot(terrain ? BlockRayHit.clip(level, source, from, to) : null);
         if (filter != null || source != null) {
             resolved = resolved.stream().filter(hit -> {
+                if (hit instanceof SubPartRayHit partHit && source instanceof IProjectileMixin projectile) {
+                    return !projectile.machine_Max$hasPierced(partHit.hitBox());
+                }
                 if (!(hit instanceof EntityRayHit entityHit)) return true;
                 Entity entity = entityHit.entity();
                 return entity != source && !entity.isRemoved() && entity.isAlive()

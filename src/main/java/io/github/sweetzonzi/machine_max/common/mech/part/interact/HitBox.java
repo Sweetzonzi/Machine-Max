@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.part.interact;
 import cn.solarmoon.spark_core.molang.MolangContextRegistry;
 import cn.solarmoon.spark_core.molang.runtime.MolangExpression;
 import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
+import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.bullet.collision.shapes.infos.ChildCollisionShape;
@@ -107,6 +108,15 @@ public class HitBox implements Target {
         this.localSizeZ = localSize.z;
         alwaysActive = attr.condition.isEmpty() || attr.condition.equalsIgnoreCase("true");
         this.hitBoxCondition = alwaysActive ? null : MolangContextRegistry.compile(attr.condition, subPart.part.getSparkMolangContext());
+    }
+
+    /**
+     * 主线程从精确命中箱取得与物理线程碰撞检测相同的穿透分组。
+     *
+     * @return 由宿主子零件和区域 ID 组成的键，同一宿主内缺省 ID 的命中箱共享一组
+     */
+    public PenetrationKey penetrationKey() {
+        return new PenetrationKey(subPart, attr.id);
     }
 
     /**

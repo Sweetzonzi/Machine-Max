@@ -12,6 +12,8 @@ import com.jme3.bullet.collision.shapes.BoxCollisionShape;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
+import io.github.sweetzonzi.ballistics_framework.api.BFDamageHandler;
+import io.github.sweetzonzi.ballistics_framework.api.BFHurtTarget;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
@@ -45,6 +47,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -71,6 +74,8 @@ import java.util.UUID;
  * 物理力或冲量入口。
  */
 public final class MMVehicleEntity extends LivingEntity implements IEntityWithComplexSpawn, EntityPatch, IPhysicalEntity {
+    private static final float ARROW_PENETRATION_BONUS_PER_LEVEL = 0.15f;
+
     private record ResolvedSourceHit(SubPartRayHit hit, Vec3 direction) {
     }
 
@@ -592,7 +597,16 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         return context != null && BFDamageApi.hurt(subPart, context) > 0;
     }
 
-    /** 消费投射物碰撞阶段记录的精确 SubPart、HitBox 与命中几何。 */
+    /**
+     * 主线程消费碰撞阶段记录的精确命中几何。仅在从伤害推算穿深时应用箭矢穿透等级，
+     * 外部弹道上下文保留自身穿深。原版穿透箭只在装甲击穿且伤害被接受时继续飞行。
+     *
+     * @param vehicle 当前载具
+     * @param source 投射物伤害来源
+     * @param amount 原版伤害量，单位为生命值
+     * @param projectile 实际发起命中的投射物
+     * @return 几何失效或未造成伤害时返回 false，穿透箭被装甲阻挡或跳弹时也返回 false
+     */
     private boolean hurtProjectile(VehicleCore vehicle,
                                   DamageSource source,
                                   float amount,
@@ -614,8 +628,25 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
             Vec3 relativeVelocity = SparkMathKt.toVec3(
                     PhysicsHelperKt.toBVector3f(projectile.getDeltaMovement().scale(20))
                             .subtract(subPart.body.getLinearVelocity(null)));
-            context = createContext(source, amount, amount, relativeVelocity, point, normal);
+            int pierceLevel = projectile instanceof AbstractArrow arrow ? arrow.getPierceLevel() : 0;
+            // 每级线性增加本次基础穿深，伤害和冲量仍取原始伤害量。
+            float penetration = pierceLevel > 0
+                    ? amount * (1f + ARROW_PENETRATION_BONUS_PER_LEVEL * pierceLevel) : amount;
+            context = createContext(source, amount, penetration, relativeVelocity, point, normal);
             context.extensions().set(MMDamageExtensions.HIT_BOX, hitBox);
+            if (pierceLevel > 0) {
+                // 未击穿也可能造成钝伤。复用本次结算结果，避免重掷跳弹概率。
+                var impact = new BFDamageHandler() {
+                    boolean penetrated;
+
+                    /** {@inheritDoc} */
+                    @Override
+                    public void onPenetrated(BFHurtTarget target, BFDamageContext ctx) {
+                        penetrated = true;
+                    }
+                };
+                return BFDamageApi.hurt(subPart, context.withHandler(impact)) > 0 && impact.penetrated;
+            }
         }
         return BFDamageApi.hurt(subPart, context) > 0;
     }
