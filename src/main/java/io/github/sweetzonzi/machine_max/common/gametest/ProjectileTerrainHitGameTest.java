@@ -12,7 +12,10 @@ import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionInstance;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionLightParams;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionManager;
 import io.github.sweetzonzi.machine_max.common.mech.explosion.ExplosionParams;
+import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
+import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
+import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileSurfaceHit;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
@@ -31,6 +34,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.List;
 
 @GameTestHolder(MachineMax.MOD_ID)
@@ -39,7 +43,7 @@ public final class ProjectileTerrainHitGameTest {
     @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 40)
     public static void bedrockStopsProjectilesWithoutPoisoningVelocity(GameTestHelper helper) {
         BlockPos pos = helper.absolutePos(new BlockPos(1, 1, 1));
-        float armor = ArmorUtil.getBlockArmor(helper.getLevel(), Blocks.BEDROCK.defaultBlockState(), pos);
+        float armor = ArmorUtil.getProjectileBlockArmor(helper.getLevel(), Blocks.BEDROCK.defaultBlockState(), pos);
         helper.assertTrue(Float.isFinite(armor) && armor > 0f, "Bedrock armor must be positive and finite");
         for (String id : List.of("50mm_pzgr39_apcbc", "30mm_3ubr6_ap")) {
             var type = type(helper, id);
@@ -65,14 +69,14 @@ public final class ProjectileTerrainHitGameTest {
         var projectile = new BallisticProjectile(helper.getLevel(), type, new Vector3f(), velocity, null);
         for (var block : List.of(Blocks.GLASS, Blocks.DIRT, Blocks.STONE, Blocks.OBSIDIAN)) {
             var state = block.defaultBlockState();
-            float armor = ArmorUtil.getBlockArmor(helper.getLevel(), state, pos);
+            float armor = ArmorUtil.getProjectileBlockArmor(helper.getLevel(), state, pos);
             var result = projectile.onTerrainHit(helper.getLevel(), pos, state, velocity);
             if (penetration > armor) {
                 helper.assertTrue(!result.destroyed(), "Penetrable terrain must allow continued flight: " + block);
-                float expected = (float) (speed * Math.sqrt(1 - Math.pow(armor / penetration, 2.0 / coefficient)));
+                float expected = (float) (speed * Math.pow(1.0 - armor / penetration, 1.0 / coefficient));
                 helper.assertTrue(NonFiniteDiagnostics.finite(result.newVelocity())
                                 && Math.abs(result.newVelocity().length() - expected) < 0.01f,
-                        "Penetration must retain the finite energy-law speed");
+                        "穿透后应按剩余穿深反算速率");
             } else {
                 helper.assertTrue(result.destroyed(), "Insufficient penetration must stop the projectile");
             }
@@ -81,35 +85,121 @@ public final class ProjectileTerrainHitGameTest {
     }
 
     @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 40)
-    public static void consecutiveDirtHitsSpendTheSameVelocityBudget(GameTestHelper helper) {
+    public static void consecutiveDirtHitsSpendTheSamePenetrationBudget(GameTestHelper helper) {
         var level = helper.getLevel();
-        var type = type(helper, "7_62x51_m61_ap");
+        var type = type(helper, "30mm_3ubr6_ap");
         var dirt = Blocks.DIRT.defaultBlockState();
         var firstPos = helper.absolutePos(new BlockPos(1, 1, 1));
-        float speed = type.getBaseVelocity();
-        float dirtArmor = ArmorUtil.getBlockArmor(level, dirt, firstPos);
-        double threshold = speed * Math.pow(dirtArmor / type.getBasePenetration(),
-                1.0 / type.getPenetrationVelocityCoefficient());
-        double speedSquared = (double) speed * speed;
-        double loss = threshold * threshold;
-        int passCount = (int) Math.ceil(speedSquared / loss) - 1;
-        helper.assertTrue(passCount >= 2 && passCount <= 16, "Fixture must exercise several consecutive dirt hits");
-
-        // Leave the published velocity untouched, as it would be between hits in one physics step.
+        float armor = ArmorUtil.getProjectileBlockArmor(level, dirt, firstPos);
+        // 取能穿过两格半的初始速率，连续碰撞使用实际入射速度，不读取展示快照。
+        float k = type.getPenetrationVelocityCoefficient();
+        double pen = 2.5 * armor;
+        float speed = (float) (type.getBaseVelocity() * Math.pow(pen / type.getBasePenetration(), 1.0 / k));
+        int passCount = 2;
         var projectile = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(speed, 0, 0), null);
         var incoming = new Vector3f(0, 0, speed);
         for (int i = 0; i < passCount; i++) {
             var result = projectile.onTerrainHit(level, firstPos.offset(0, 0, i), dirt, incoming);
-            helper.assertTrue(!result.destroyed(), "Projectile must pass dirt block " + (i + 1));
-            speedSquared -= loss;
+            helper.assertTrue(!result.destroyed(), "未穿过第 " + (i + 1) + " 格泥土");
+            pen -= armor;
             var outgoing = result.newVelocity();
-            helper.assertTrue(Math.abs(outgoing.z - Math.sqrt(speedSquared)) < 0.01
-                            && outgoing.x == 0f && outgoing.y == 0f,
-                    "Block " + (i + 1) + " must subtract energy from the incoming velocity; actual " + outgoing);
+            double expected = type.getBaseVelocity() * Math.pow(pen / type.getBasePenetration(), 1.0 / k);
+            helper.assertTrue(Math.abs(outgoing.z - expected) < 0.01 && outgoing.x == 0f && outgoing.y == 0f,
+                    "余额反推的速度应与飞行方向一致，实际 " + outgoing);
             incoming = outgoing;
         }
         var stopped = projectile.onTerrainHit(level, firstPos.offset(0, 0, passCount), dirt, incoming);
-        helper.assertTrue(stopped.destroyed(), "The next dirt block must stop the projectile when energy runs out");
+        helper.assertTrue(stopped.destroyed(), "半格余额不足以再穿一格泥土");
+        helper.succeed();
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 40)
+    public static void protocolHitSpendsOneLayerAndPublishesItsEnergy(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var type = type(helper, "30mm_3ubr6_ap");
+        float speed = type.getBaseVelocity();
+        float armor = type.getBasePenetration() * 0.5f;
+        var projectile = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(0, 0, speed), null);
+        var target = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(), null) {
+            @Override public float getRHA(BFDamageContext ctx) { return armor; }
+        };
+        Vec3 normal = new Vec3(0, 0, -1);
+        var extensions = type.getBaseExtensions();
+        var ctx = projectile.buildHurtContext(level, 10f, new Vec3(0, 0, speed), Vec3.ZERO, normal, extensions);
+        projectile.dealDamage(target, ctx);
+        var hit = projectile.consumePendingHitResult();
+        double exit = speed * Math.pow(0.5, 1.0 / type.getPenetrationVelocityCoefficient());
+        helper.assertTrue(hit != null && !hit.destroyed() && Math.abs(hit.newVelocity().z - exit) < 0.01,
+                "协议穿透应扣掉一层防护");
+        double loss = 0.5 * type.getMass() * ((double) speed * speed - exit * exit);
+        helper.assertTrue(Math.abs(extensions.get(MMDamageExtensions.IMPACT_ENERGY_LOSS) - loss) < loss * 1e-5
+                        && Math.abs(extensions.get(BFDamageExtensions.IMPULSE) - type.getMass() * (speed - exit)) < 0.01,
+                "冲量、动能损失与续飞速度应一致");
+        var stopped = projectile.onPartHit(target, new Vec3(0, 0, hit.newVelocity().z), Vec3.ZERO, normal, null);
+        helper.assertTrue(stopped != null && stopped.destroyed(), "第二层等值防护应耗尽余额");
+        helper.succeed();
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 40)
+    public static void sharedHurtContextDebitsBothLayers(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var type = type(helper, "30mm_3ubr6_ap");
+        float speed = type.getBaseVelocity();
+        var projectile = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(0, 0, speed), null);
+        var layer = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(), null) {
+            @Override public float getRHA(BFDamageContext ctx) { return type.getBasePenetration() * 0.25f; }
+        };
+        var ctx = projectile.buildHurtContext(level, 10f, new Vec3(0, 0, speed), Vec3.ZERO,
+                new Vec3(0, 0, -1), type.getBaseExtensions());
+        projectile.beforePenetrated(layer, ctx);
+        projectile.onPenetrated(layer, ctx);
+        var body = ctx.childContext(5f, ctx.penetration());
+        projectile.beforePenetrated(layer, body);
+        projectile.onPenetrated(layer, body);
+        var hit = projectile.consumePendingHitResult();
+        double expected = speed * Math.pow(0.5, 1.0 / type.getPenetrationVelocityCoefficient());
+        helper.assertTrue(hit != null && !hit.destroyed() && Math.abs(hit.newVelocity().z - expected) < 0.01,
+                "护甲和本体共享扩展表时各支出一次");
+        helper.succeed();
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 40)
+    public static void asyncLivingHitPublishesFinalVelocity(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var type = type(helper, "30mm_3ubr6_ap");
+        float speed = type.getBaseVelocity();
+        var projectile = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(0, 0, speed), null);
+        var target = helper.spawn(net.minecraft.world.entity.EntityType.PIG, new BlockPos(2, 2, 2));
+        double left = 1 - target.getMaxHealth() / type.getBasePenetration();
+        double expected = speed * Math.pow(left, 1.0 / type.getPenetrationVelocityCoefficient());
+        var result = projectile.onEntityHit(level, target, new Vec3(0, 0, speed), target.position(), new Vec3(0, 0, -1));
+        helper.assertTrue(result == null && projectile.isHitPending(), "普通实体命中应等待主线程结算");
+        helper.succeedWhen(() -> {
+            var hit = projectile.consumePendingHitResult();
+            helper.assertTrue(hit != null && !hit.destroyed() && Math.abs(hit.newVelocity().z - expected) < 0.01,
+                    "普通实体穿透后应发布最终速度");
+            helper.assertTrue(projectile.consumePendingHitResult() == null, "结果只能消费一次");
+        });
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 40)
+    public static void constantPenetrationSharesBalanceAcrossBlockAndTarget(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var type = type(helper, "30mm_3ubr6_ap");
+        var velocity = new Vector3f(0, 0, type.getBaseVelocity());
+        var pos = helper.absolutePos(new BlockPos(1, 1, 1));
+        var state = Blocks.DIRT.defaultBlockState();
+        float left = type.getBasePenetration() - ArmorUtil.getProjectileBlockArmor(level, state, pos);
+        var projectile = new BallisticProjectile(level, type, new Vector3f(), velocity, null) {
+            @Override public float getPenetrationVelocityCoefficient() { return 0f; }
+        };
+        var target = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(), null) {
+            @Override public float getRHA(BFDamageContext ctx) { return left; }
+        };
+        var through = projectile.onTerrainHit(level, pos, state, velocity);
+        helper.assertTrue(!through.destroyed() && through.newVelocity().equals(velocity), "零指数在穿透时保速");
+        var stopped = projectile.onPartHit(target, new Vec3(0, 0, velocity.z), Vec3.ZERO, new Vec3(0, 0, -1), null);
+        helper.assertTrue(stopped != null && stopped.destroyed(), "跨目标续飞必须继承零指数余额");
         helper.succeed();
     }
 
@@ -182,6 +272,81 @@ public final class ProjectileTerrainHitGameTest {
      * 第二发同样穿深的弹丸借由已挖出的盲孔穿通剩余厚度，且物理侧挖掘成功排空回主线程权威表。
      */
     @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 60)
+    public static void contiguousWallHasOneEntryAndOneExitAcrossSteps(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var rel = new BlockPos(1, 2, 2);
+        var pos = helper.absolutePos(rel);
+        helper.setBlock(rel, Blocks.DIRT);
+        helper.setBlock(rel.east(), Blocks.STONE);
+        var physics = SparkLevel.getPhysicsLevel(level);
+        int sy = pos.getY() >> 4;
+        physics.getTerrainManager().scheduleTerrain(new ChunkPos(pos), new IntRange(sy - 1, sy + 1), 120);
+        physics.getTerrainManager().scheduleTerrain(new ChunkPos(pos.east()), new IntRange(sy - 1, sy + 1), 120);
+        helper.runAfterDelay(6, () -> {
+            var type = type(helper, "30mm_3ubr6_ap");
+            var start = Vec3.atCenterOf(pos).add(-1, 0, 0);
+            var boundary = start.add(1.5, 0, 0);
+            var back = boundary.add(1, 0, 0);
+            var velocity = new Vector3f(type.getBaseVelocity() * 2, 0, 0);
+            var shot = new BallisticProjectile(level, type, new Vector3f(), velocity, null);
+            List<ProjectileSurfaceHit> hits = new ArrayList<>();
+            var first = shot.traceFlightSegment(physics, start, boundary, velocity, type.getMass(), 7, true, hits::add);
+            helper.assertTrue(first.hitTerrain() && !first.stopped() && hits.size() == 1
+                            && hits.getFirst().kind() == ProjectileSurfaceHit.Kind.BLOCK_ENTRY
+                            && hits.getFirst().state().is(Blocks.DIRT) && hits.getFirst().normal().x == -1,
+                    "应只有泥土入口，实际 " + hits);
+            var second = shot.traceFlightSegment(physics, boundary, back, first.newVelocity(),
+                    type.getMass(), 8, true, hits::add);
+            helper.assertTrue(second.hitTerrain() && !second.stopped() && hits.size() == 1,
+                    "连续墙面没有内部出入口，实际 " + hits);
+            shot.traceFlightSegment(physics, back, back.add(0.5, 0, 0), second.newVelocity(),
+                    type.getMass(), 9, false, hits::add);
+            helper.assertTrue(hits.size() == 2 && hits.getLast().kind() == ProjectileSurfaceHit.Kind.BLOCK_EXIT
+                            && hits.getLast().normal().x == 1 && hits.getLast().state().is(Blocks.STONE)
+                            && hits.getLast().point().distanceTo(back) < 1e-5,
+                    "空中续段应确认石墙背面的唯一出口，实际 " + hits);
+            float k = type.getPenetrationVelocityCoefficient();
+            double cost = ArmorUtil.getProjectileBlockArmor(level, Blocks.DIRT.defaultBlockState(), pos)
+                    + ArmorUtil.getProjectileBlockArmor(level, Blocks.STONE.defaultBlockState(), pos.east());
+            double expected = type.getBasePenetration() * Math.pow(2, k) - cost;
+            double actual = type.getBasePenetration() * Math.pow(second.newVelocity().length() / type.getBaseVelocity(), k);
+            helper.assertTrue(Math.abs(expected - actual) < 0.001, "跨步应完整扣除两层，余额 " + actual);
+            hits.clear();
+            var follow = new BallisticProjectile(level, type, new Vector3f(), velocity, null);
+            var hole = follow.traceFlightSegment(physics, start, back.add(0.5, 0, 0), velocity,
+                    type.getMass(), 12, true, hits::add);
+            helper.assertTrue(!hole.hitTerrain() && hits.isEmpty(), "跨步接缝处不应残留实心体素 " + hits);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 60)
+    public static void grazingSlabUsesItsTopAndStopsBeforeWater(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var rel = new BlockPos(2, 2, 2);
+        var pos = helper.absolutePos(rel);
+        helper.setBlock(rel, Blocks.STONE_SLAB);
+        helper.setBlock(rel.east().below(), Blocks.WATER);
+        helper.setBlock(rel.east(2).below(), Blocks.WATER);
+        var physics = SparkLevel.getPhysicsLevel(level);
+        int sy = pos.getY() >> 4;
+        physics.getTerrainManager().scheduleTerrain(new ChunkPos(pos), new IntRange(sy - 1, sy + 1), 120);
+        helper.runAfterDelay(6, () -> {
+            var type = type(helper, "7_62x51_m61_ap");
+            var top = Vec3.atCenterOf(pos);
+            var velocity = new Vector3f(2, -1, 0).multLocal(type.getBaseVelocity() * 0.5f / (float) Math.sqrt(5));
+            var shot = new BallisticProjectile(level, type, new Vector3f(), velocity, null);
+            List<ProjectileSurfaceHit> hits = new ArrayList<>();
+            var result = shot.traceFlightSegment(physics, top.add(-0.4, 0.2, 0), top.add(2, -1, 0),
+                    velocity, type.getMass(), 10, true, hits::add);
+            helper.assertTrue(result.stopped() && hits.size() == 1 && hits.getFirst().normal().y == 1
+                            && hits.getFirst().point().distanceTo(top) < 0.08,
+                    "擦射半砖应在顶面溅射一次，实际 " + hits);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 60)
     public static void projectileDrillsBlindHoleThenSecondShotBreaksThrough(GameTestHelper helper) {
         var level = helper.getLevel();
         var relPos = new BlockPos(2, 2, 2);
@@ -194,31 +359,42 @@ public final class ProjectileTerrainHitGameTest {
 
         helper.runAfterDelay(6, () -> {
             var type = type(helper, "7_62x51_m61_ap");
-            float stoneArmor = ArmorUtil.getBlockArmor(level, Blocks.STONE.defaultBlockState(), absPos);
-            // 构造刚好够穿约 0.60m 石头的速度（v² = 0.60 * v_th²）
-            double vTh = type.getBaseVelocity() * Math.pow(
-                    stoneArmor / type.getBasePenetration(),
-                    1.0 / type.getPenetrationVelocityCoefficient());
-            float halfPenSpeed = (float) (vTh * Math.sqrt(0.60));
+            float stoneArmor = ArmorUtil.getProjectileBlockArmor(level, Blocks.STONE.defaultBlockState(), absPos);
+            // 穿深恰好对应 0.60 格无损石头。
+            float halfPenSpeed = (float) (type.getBaseVelocity() * Math.pow(
+                    0.60 * stoneArmor / type.getBasePenetration(),
+                    1.0 / type.getPenetrationVelocityCoefficient()));
 
             Vec3 start = new Vec3(absPos.getX() - 0.5, absPos.getY() + 0.53125, absPos.getZ() + 0.53125);
             Vec3 end = new Vec3(absPos.getX() + 1.5, absPos.getY() + 0.53125, absPos.getZ() + 0.53125);
             Vector3f vel = new Vector3f(halfPenSpeed, 0f, 0f);
 
             var p1 = new BallisticProjectile(level, type, new Vector3f(), vel, null);
-            var r1 = p1.traverseTerrainSegment(level, pl.getTerrainVoxels(), start, end, vel, 101);
+            List<ProjectileSurfaceHit> hits = new ArrayList<>();
+            var r1 = p1.traceFlightSegment(pl, start, end, vel, type.getMass(), 101, true, hits::add);
+            helper.assertTrue(hits.size() == 1 && hits.getFirst().kind() == ProjectileSurfaceHit.Kind.BLOCK_ENTRY,
+                    "盲孔只有入口");
             helper.assertTrue(r1.hitTerrain() && r1.stopped(),
                     "第一发半穿深弹丸应停在石块内部，实际: " + r1);
             helper.assertTrue(r1.stopPoint() != null
-                            && r1.stopPoint().x > absPos.getX() + 0.45
-                            && r1.stopPoint().x < absPos.getX() + 0.75,
+                            && r1.stopPoint().x > absPos.getX() + 0.59
+                            && r1.stopPoint().x < absPos.getX() + 0.61,
                     "第一发应精确停在约 0.60m 钻深处，实际: " + r1.stopPoint());
 
             // 立刻用第二发同样穿深的弹丸走同一弹道（验证同物理步 pendingPhysicsHoles 立即可见并穿通）
             var p2 = new BallisticProjectile(level, type, new Vector3f(), vel, null);
-            var r2 = p2.traverseTerrainSegment(level, pl.getTerrainVoxels(), start, end, vel, 102);
+            hits.clear();
+            var r2 = p2.traceFlightSegment(pl, start, end, vel, type.getMass(), 102, true, hits::add);
+            helper.assertTrue(hits.size() == 2 && hits.getFirst().point().x > absPos.getX() + 0.5
+                            && hits.getLast().kind() == ProjectileSurfaceHit.Kind.BLOCK_EXIT,
+                    "再次命中应从盲孔底部起算，实际 " + hits);
             helper.assertTrue(r2.hitTerrain() && !r2.stopped(),
                     "第二发应穿过第一发钻出的盲孔并击穿剩余 0.40m 石块，实际: " + r2);
+
+            hits.clear();
+            var p3 = new BallisticProjectile(level, type, new Vector3f(), vel, null);
+            var r3 = p3.traceFlightSegment(pl, start, end, vel, type.getMass(), 103, true, hits::add);
+            helper.assertTrue(!r3.hitTerrain() && hits.isEmpty(), "穿过现成通孔不产生扬尘");
 
             // 排空物理侧挖掘至主线程权威表，核实方块存在微体素损伤
             VoxelCarveCollector.drainPending(level);

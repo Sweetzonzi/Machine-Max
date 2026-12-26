@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.network;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.network.handler.BeamVisualHandler;
 import io.github.sweetzonzi.machine_max.network.handler.ExplosionDetonateHandler;
+import io.github.sweetzonzi.machine_max.network.handler.ProjectileSurfaceHandler;
 import io.github.sweetzonzi.machine_max.network.handler.SubPartHitEffectHandler;
 import io.github.sweetzonzi.machine_max.network.handler.pda.PdaPayloadHandler;
 import io.github.sweetzonzi.machine_max.network.handler.research.*;
@@ -18,6 +19,7 @@ import io.github.sweetzonzi.machine_max.network.payload.grab.*;
 import io.github.sweetzonzi.machine_max.network.payload.library.*;
 import io.github.sweetzonzi.machine_max.network.payload.physics_test.PhysicsTestRePlayPayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.BeamVisualPayload;
+import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectileSurfacePayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesGuidedStatePayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesHitPayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesSpawnPayload;
@@ -106,7 +108,7 @@ public class MMPayloadRegistry {
         // 旧存档不做迁移（缺 section_fill 按满载载入），但两端必须同版本。
         // 21.0.0 对应命中表现包的条目增加投射物身份：SubPartHitEffectPayload 的标志位多一位「后随 varint 投射物 id」，
         // 击穿装甲的条目因此带上打出这一击的那一发（客户端按 id 查弹种，再取 sounds.fmod.hit_armour）。
-        // 地面命中不新增字段：ProjectilesHitPayload 的条目本来就带 objId，客户端按同一个 id 查弹种。
+        // 地面材质与弹种声由 ProjectileSurfacePayload 的入口事件触发。
         // 22.0.0 按 SubPart ID 下发所属 Part 的连续陈旧度。
         // 24.0.0：basic_ai 增加实例规则覆盖的同步字段。
         // 25.0.0：储物菜单的打开数据改为行列与子系统定位。
@@ -123,10 +125,11 @@ public class MMPayloadRegistry {
         // 34.0.0 装配体成员携带连接点状态，根子零件携带部件做旧与制造状态。
         // 35.0.0 子零件命中特效标识射手反馈及仅回放批次。
         // 36.0.0 WarheadSubsystem 新增布尔保险同步字段 DATA_ARMED_ID。
-        final PayloadRegistrar sync = event.registrar("sync:36.0.0");
+        // 37.0.0 方块和水面事件通过 ProjectileSurfacePayload 按附近玩家分发。
+        final PayloadRegistrar sync = event.registrar("sync:37.0.0");
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditPayload::handle));
-        // 1.0.0：光束视觉同步的独立通道，不影响 sync:36.0.0。
+        // 1.0.0 光束视觉同步使用独立通道。
         final PayloadRegistrar beam = event.registrar("beam:1.0.0");
         beam.playToClient(
                 BeamVisualPayload.TYPE,
@@ -335,10 +338,15 @@ public class MMPayloadRegistry {
                 SubsystemSyncPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(SubsystemSyncPayload::handler)
         );
-        sync.playToClient(//投射物批量命中同步（服务端→客户端），替换旧单发包
+        sync.playToClient(//投射物批量命中校正
                 ProjectilesHitPayload.TYPE,
                 ProjectilesHitPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(ProjectilesHitPayload::handle)
+        );
+        sync.playToClient(
+                ProjectileSurfacePayload.TYPE,
+                ProjectileSurfacePayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(ProjectileSurfaceHandler::handle)
         );
         sync.playToClient(//投射物批量创建（服务端→客户端），替代单发包
                 ProjectilesSpawnPayload.TYPE,

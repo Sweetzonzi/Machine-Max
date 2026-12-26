@@ -6,20 +6,14 @@ import io.github.sweetzonzi.machine_max.client.input.CameraShakeController;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
-import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileHitSounds;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileManager;
 import io.github.sweetzonzi.machine_max.util.NonFiniteDiagnostics;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.BlockParticleOption;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.SoundType;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -50,8 +44,8 @@ public record ProjectilesHitPayload(
     /**
      * 单次命中条目。
      * <p>
-     * {@code hitBlockPos} 为非 null 时表示地形命中，客户端据此查方块类型播放对应粒子/音效。
-     * 为 null 时表示 SubPart/Entity 命中，命中包仅做弹道状态同步，特效由各自的自理包负责。
+     * {@code hitBlockPos} 标识地形命中，空值表示可以进入子零件或实体命中回放。
+     * 方块与水面表现由 {@link ProjectileSurfacePayload} 独立分发。
      */
     public record HitEntry(
             int objId,
@@ -130,13 +124,10 @@ public record ProjectilesHitPayload(
     }
 
     /**
-     * 客户端处理：逐条更新 SoA 状态并播放地形命中特效。
-     * <p>
-     * {@code hitBlockPos != null}：地形命中，客户端查方块类型播放原生粒子与方块命中音，命中音另外
-     * 叠一层弹种的 {@code sounds.fmod.hit_ground}。
-     * {@code hitBlockPos == null}：SubPart/Entity 命中，仅做弹道状态同步，特效自理。
-     * <p>
-     * <b>调用线程：</b>主线程（NeoForge 网络处理器）。
+     * 客户端主线程校正弹道位置和存活状态，向命中回放和镜头控制器转发对应事件。
+     *
+     * @param payload 本轮弹道校正事件
+     * @param context 接收端上下文
      */
     public static void handle(final ProjectilesHitPayload payload, final IPayloadContext context) {
         context.enqueueWork(() -> {
@@ -150,9 +141,6 @@ public record ProjectilesHitPayload(
                             () -> NonFiniteDiagnostics.world(level) + " rejectedHit=" + e);
                     continue;
                 }
-                Vec3 hitPoint = new Vec3(e.hitX, e.hitY, e.hitZ);
-                Vec3 hitNormal = new Vec3(e.normalX, e.normalY, e.normalZ);
-
                 // 更新 SoA 状态：所有命中统一修正位置到实际命中点，暂停一帧外推以绘制折角
                 int idx = pm.findIndexByObjId(e.objId);
                 if (level.isClientSide() && e.hitBlockPos == null) {
@@ -178,35 +166,6 @@ public record ProjectilesHitPayload(
                         pm.velZ[idx] = (float) e.newVelZ;
                     }
                 }
-
-                // 粒子特效与音效
-                // ============================================================
-                if (e.hitBlockPos != null) {
-                    // ── 地形命中：客户端根据 BlockPos 查方块，播放方块原生的粒子/音效 ──
-                    BlockPos bp = BlockPos.of(e.hitBlockPos);
-                    BlockState state = level.getBlockState(bp);
-                    if (!state.isAir()) {
-                        // 方块破坏粒子（泥土→土屑，石头→石屑，木头→木屑...）
-                        level.addAlwaysVisibleParticle(
-                                new BlockParticleOption(ParticleTypes.BLOCK, state),
-                                hitPoint.x, hitPoint.y, hitPoint.z,
-                                hitNormal.x, hitNormal.y, hitNormal.z);
-                        level.addAlwaysVisibleParticle(
-                                new BlockParticleOption(ParticleTypes.BLOCK, state),
-                                hitPoint.x, hitPoint.y, hitPoint.z,
-                                hitNormal.x, hitNormal.y, hitNormal.z);
-                        // 两个发声体各响一层：方块自己的命中音 + 弹种的 sounds.fmod.hit_ground。
-                        // 弹种这一层没配事件、bank 未加载或实例起不来时只剩方块音（规则见
-                        // ProjectileType.FmodSounds）
-                        ProjectileHitSounds.playGroundHit(level, e.objId, hitPoint);
-                        SoundType soundType = state.getSoundType();
-                        level.playLocalSound(hitPoint.x, hitPoint.y, hitPoint.z,
-                                soundType.getHitSound(), net.minecraft.sounds.SoundSource.BLOCKS,
-                                soundType.getVolume(), soundType.getPitch(), false);
-                    }
-                }
-                // 若 hitBlockPos == null：SubPart/Entity 命中，命中包仅做弹道状态同步
-                // 特效由 SubPartHitEffectPayload 等自理包负责
 
                 // ===== 镜头抖动 + 失色压制（System A + C） =====
                 // 复用已有 idx（SoA 索引），无需二次查找

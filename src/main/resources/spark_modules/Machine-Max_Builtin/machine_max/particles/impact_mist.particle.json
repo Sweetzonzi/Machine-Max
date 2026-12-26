@@ -1,0 +1,67 @@
+{
+  "format_version": "1.10.0",
+  "particle_effect": {
+    "description": {
+      "identifier": "machine_max:impact_mist",
+      "basic_render_parameters": {
+        "material": "particles_blend",
+        "texture": "machine_max:textures/particle/ground_dust"
+      }
+    },
+    "components": {
+      "minecraft:particle_appearance_lighting": {},
+      "minecraft:emitter_local_space": {
+        "position": false,
+        "rotation": false,
+        "velocity": true
+      },
+      "minecraft:emitter_rate_instant": {
+        "num_particles": "v.impact_count"
+      },
+      "minecraft:emitter_lifetime_once": {
+        "active_time": 0.05
+      },
+      "minecraft:emitter_shape_point": {
+        "offset": [
+          "math.cos(360 * v.particle_random_1) * (0.05 + 0.05 * v.impact_tier) * v.particle_random_2",
+          "math.sin(360 * v.particle_random_1) * (0.05 + 0.05 * v.impact_tier) * v.particle_random_2",
+          0
+        ],
+        "direction": [
+          "math.cos(360 * v.particle_random_1) * (2.7 - 0.5 * v.impact_exit)",
+          "math.sin(360 * v.particle_random_1) * (2.7 - 0.5 * v.impact_exit)",
+          1
+        ]
+      },
+      "minecraft:particle_lifetime_expression": {
+        "max_lifetime": "(0.47 + 0.32 * v.impact_tier) * (0.76 + 0.29 * v.particle_random_4)"
+      },
+      "minecraft:particle_initial_speed": "(1.8 + 1.24 * v.impact_tier) * (0.64 + 0.58 * v.particle_random_4)",
+      "minecraft:particle_motion_dynamic": {
+        "linear_acceleration": [0, -1.0, 0],
+        "linear_drag_coefficient": 2.6
+      },
+      "minecraft:particle_appearance_billboard": {
+        "size": [
+          "(0.48 + 0.72 * v.impact_tier) * (0.74 + 1.24 * v.particle_age / v.particle_lifetime)",
+          "(0.24 + 0.32 * v.impact_tier) * (0.79 + 0.89 * v.particle_age / v.particle_lifetime)"
+        ],
+        "facing_camera_mode": "rotate_xyz",
+        "uv": {
+          "texture_width": 64,
+          "texture_height": 32,
+          "uv": ["16 * math.min(3, math.floor(4 * v.particle_random_3))", 16],
+          "uv_size": [16, 8]
+        }
+      },
+      "minecraft:particle_appearance_tinting": {
+        "color": [
+          0.85,
+          0.965,
+          1,
+          "0.74 * math.clamp((v.particle_age - 0.04) * 6, 0, 1) * math.clamp((q.particle_distance_from_camera - 0.45) / 1.95, 0, 1) * math.max(0, 1 - v.particle_age / v.particle_lifetime)"
+        ]
+      }
+    }
+  }
+}

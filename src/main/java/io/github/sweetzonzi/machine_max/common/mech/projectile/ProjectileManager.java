@@ -47,6 +47,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.registry.MMEntities;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesGuidedStatePayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesHitPayload;
+import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectileSurfacePayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesSpawnPayload;
 import lombok.Getter;
 import net.minecraft.server.level.ServerLevel;
@@ -60,6 +61,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -290,6 +292,9 @@ public class ProjectileManager {
      * 代价是命中特效延迟最多 1 tick（50ms），换取严格保序（创建包→命中包）和带宽节约。
      */
     private final ConcurrentLinkedQueue<PendingHitSync> pendingHitSyncs = new ConcurrentLinkedQueue<>();
+    /** 物理线程只写，主线程按玩家距离分批发送。水花与固体出入口不驱动弹道同步。 */
+    private final ConcurrentLinkedQueue<ProjectileSurfaceHit> pendingSurfaces = new ConcurrentLinkedQueue<>();
+    private final Consumer<ProjectileSurfaceHit> surfaceSink = pendingSurfaces::add;
 
     /**
      * 待主线程执行的战斗部起爆请求队列。
@@ -943,6 +948,12 @@ public class ProjectileManager {
      * 客户端收到后会逐条更新 SoA 状态并播放粒子特效。
      */
     private void flushPendingHitSyncs() {
+        if (level instanceof ServerLevel server && !pendingSurfaces.isEmpty()) {
+            List<ProjectileSurfaceHit> surfaces = new ArrayList<>();
+            ProjectileSurfaceHit hit;
+            while ((hit = pendingSurfaces.poll()) != null) surfaces.add(hit);
+            ProjectileSurfacePayload.broadcast(server, surfaces);
+        }
         if (pendingHitSyncs.isEmpty()) return;
 
         List<ProjectilesHitPayload.HitEntry> entries = new ArrayList<>();
@@ -1431,7 +1442,7 @@ public class ProjectileManager {
      * </ol>
      * 趟三的命中处理为分层策略：
      * <ul>
-     *   <li>地形：永远停止（可穿透则按能量法衰减速度继续飞行）</li>
+     *   <li>地形按实心切片的穿深消耗判停，由余额反算续飞速度</li>
      *   <li>零件 / 投射物触发体 / 非实体 BFHurtTarget：经
      *       {@code BFDamageApi.resolveHitTarget} 解析出实际目标后同步调用 dealDamage，
      *       由 BallisticsFramework 管线完成穿透判定并回调写入
@@ -1643,8 +1654,8 @@ public class ProjectileManager {
                 if (velocityDirectionChanged(refVel, velX[i], velY[i], velZ[i])) break;
 
                 // 先处理本非地形命中之前的地形段 [terrainCursorFrac, entry.hitFraction()]
-                if (touchedTerrain && entry.hitFraction() > terrainCursorFrac + 1e-6) {
-                    if (processTerrainSegment(i, destroyable, physicsLevel,
+                if (entry.hitFraction() > terrainCursorFrac + 1e-6) {
+                    if (processTerrainSegment(i, destroyable, physicsLevel, touchedTerrain,
                             rayFrom, dx, dy, dz, terrainCursorFrac, entry.hitFraction())) {
                         shouldRemove = true;
                         break;
@@ -1721,9 +1732,9 @@ public class ProjectileManager {
             }
 
             // 尾段地形：所有非地形命中都穿透后，继续结算剩余地形段 [terrainCursorFrac, 1.0]
-            if (!shouldRemove && touchedTerrain && terrainCursorFrac < 1.0 - 1e-6
+            if (!shouldRemove && terrainCursorFrac < 1.0 - 1e-6
                     && !velocityDirectionChanged(refVel, velX[i], velY[i], velZ[i])) {
-                if (processTerrainSegment(i, destroyable, physicsLevel,
+                if (processTerrainSegment(i, destroyable, physicsLevel, touchedTerrain,
                         rayFrom, dx, dy, dz, terrainCursorFrac, 1.0)) {
                     shouldRemove = true;
                 }
@@ -1780,7 +1791,7 @@ public class ProjectileManager {
     private boolean processTerrainSegment(
             int i,
             @Nullable DestroyableObject destroyable,
-            PhysicsLevel physicsLevel,
+            PhysicsLevel physicsLevel, boolean touchedTerrain,
             Vector3f rayFrom,
             float dx, float dy, float dz,
             double fromFrac, double toFrac
@@ -1793,9 +1804,9 @@ public class ProjectileManager {
                 rayFrom.x + dx * toFrac,
                 rayFrom.y + dy * toFrac,
                 rayFrom.z + dz * toFrac);
-        PhysicsTerrainVoxels terrainVoxels = physicsLevel.getTerrainVoxels();
-
         if (!(destroyable instanceof BallisticProjectile proj)) {
+            if (!touchedTerrain) return false;
+            PhysicsTerrainVoxels terrainVoxels = physicsLevel.getTerrainVoxels();
             Vec3[] firstHit = {null};
             BlockPos[] firstBlock = {null};
             terrainVoxels.walkSolidSlices(segStart, segEnd, 0f, slice -> {
@@ -1817,8 +1828,10 @@ public class ProjectileManager {
 
         Vector3f hitVelocity = new Vector3f(velX[i], velY[i], velZ[i]);
         int seed = objId[i] ^ (physicsLevel.getTickCount() * 0x9E3779B9);
-        BallisticProjectile.TerrainTraversalResult result = proj.traverseTerrainSegment(
-                level, terrainVoxels, segStart, segEnd, hitVelocity, seed);
+        var type = proj.getProjectileType();
+        float mass = type.getThrustProfile().massAt(burnTime[i], type.getMass());
+        BallisticProjectile.TerrainTraversalResult result = proj.traceFlightSegment(
+                physicsLevel, segStart, segEnd, hitVelocity, mass, seed, touchedTerrain, surfaceSink);
         if (!result.hitTerrain()) {
             return false;
         }
@@ -1845,7 +1858,7 @@ public class ProjectileManager {
 
     /**
      * 把一个命中查询结果归一化为 {@link HitEntry} 并加入收集列表。
-     * 命中地形时返回 {@code true}（由阶段 3 的微体素切片遍历统一处理，不再展开为旧方块列表）。
+     * 命中地形时返回 {@code true}，交给阶段 3 按微体素切片统一处理。
      */
     private boolean collectHitEntry(int i, List<HitEntry> allHits, PhysicsCollisionObject collObj,
                                     float hitFrac, int triangleIndex,
@@ -1988,7 +2001,11 @@ public class ProjectileManager {
                 hitVelocity, hitPoint, hitNormal);
 
         if (result == null) {
-            // 异步路径：保存穿透密钥，投射物已由 onEntityHit 标记 hitPending
+            if (!projectile.isHitPending()) return false;
+            // 异步结算从实际接触点恢复，避免越过本物理步中尚未遍历的掩体。
+            posX[i] = (float) hitPoint.x;
+            posY[i] = (float) hitPoint.y;
+            posZ[i] = (float) hitPoint.z;
             if (penKey != null) pendingPenKeys.put(objId[i], penKey);
             return true;
         }

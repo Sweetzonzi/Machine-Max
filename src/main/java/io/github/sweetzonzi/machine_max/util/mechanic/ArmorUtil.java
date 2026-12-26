@@ -3,9 +3,13 @@ package io.github.sweetzonzi.machine_max.util.mechanic;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitBoxAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.Tags;
 
 import static java.lang.Math.cos;
 import static java.lang.Math.log10;
@@ -147,6 +151,74 @@ public class ArmorUtil {
             return Float.MAX_VALUE;
         }
         return (float) (100f * log10(resistance + 1.0) * log10(1.001 + hardness));
+    }
+
+    /**
+     * 物理线程或主线程查询投射物穿过一格完整材料消耗的穿深。只读给定状态及其通用标签，
+     * 实际路径长度和残余实体占比由微体素遍历计算。爆炸、碰撞与射线使用 {@link #getBlockArmor}。
+     *
+     * @param level 传给方块硬度查询的世界视图
+     * @param state 切片中的方块状态
+     * @param pos 状态所在的世界格坐标
+     * @return 每格材料的等效抗穿值，单位 mm RHA。空气为零，不可破坏或属性非法时返回有限挡停哨兵
+     */
+    public static float getProjectileBlockArmor(BlockGetter level, BlockState state, BlockPos pos) {
+        if (state.isAir()) return 0f;
+        float hardness = state.getDestroySpeed(level, pos);
+        float resistance = state.getBlock().getExplosionResistance();
+        if (!Float.isFinite(hardness) || hardness < 0f || !Float.isFinite(resistance) || resistance < 0f) {
+            return Float.MAX_VALUE;
+        }
+
+        // 常见地层直接取标定值，连续实心切片无需反复求对数。
+        if (state.is(Blocks.STONE)) return 40f;
+        if (state.is(BlockTags.DIRT) || state.is(Blocks.DIRT_PATH)) return 24f;
+        if (state.is(BlockTags.SAND) || state.is(Tags.Blocks.SANDS)) return 22f;
+        if (state.is(Tags.Blocks.GRAVELS)) return 26f;
+        if (state.is(BlockTags.LOGS)) return 16f;
+        if (state.is(BlockTags.PLANKS)) return 12f;
+        if (state.is(BlockTags.LEAVES)) return 0.5f;
+        if (state.is(Tags.Blocks.CONCRETES)) return 48f;
+        if (state.is(Tags.Blocks.OBSIDIANS)) return 200f;
+
+        // 极高抗爆性也可能仅为保护机器设置。通用强度封顶，特殊高强材料由两项属性共同确认。
+        if (hardness >= 50f && resistance >= 1000f) return 200f;
+        float strength = Math.min(60, Math.round(2.0 + (16.0 * Math.log1p(hardness)
+                + 6.0 * Math.log1p(Math.min(resistance, 12f))) / Math.log(2.0)));
+        SoundType sound = state.getSoundType();
+        if (state.is(BlockTags.ICE)) return strength;
+        if (state.is(Tags.Blocks.GLASS_BLOCKS) || state.is(Tags.Blocks.GLASS_PANES) || sound == SoundType.GLASS) {
+            return Math.max(2f, strength - 9f);
+        }
+        if (state.is(BlockTags.WOOL) || state.is(BlockTags.WOOL_CARPETS) || sound == SoundType.WOOL) return 5f;
+        if (state.is(BlockTags.SNOW) || sound == SoundType.SNOW || sound == SoundType.POWDER_SNOW) return 3f;
+        if (isProjectileMetal(state)) {
+            if (state.is(Tags.Blocks.STORAGE_BLOCKS_IRON)) return 90f;
+            if (state.is(Tags.Blocks.STORAGE_BLOCKS_COPPER) || sound == SoundType.COPPER
+                    || sound == SoundType.COPPER_GRATE || sound == SoundType.COPPER_BULB) return 70f;
+            return 1.5f * strength;
+        }
+        if (sound == SoundType.WOOD || sound == SoundType.NETHER_WOOD || sound == SoundType.BAMBOO_WOOD
+                || sound == SoundType.CHERRY_WOOD) return Math.clamp(Math.round(strength * 0.3f), 2, 16);
+        if (sound == SoundType.SAND || sound == SoundType.SOUL_SAND) return Math.max(22f, strength);
+        if (sound == SoundType.GRAVEL || sound == SoundType.MUD || sound == SoundType.ROOTED_DIRT
+                || state.is(BlockTags.MINEABLE_WITH_SHOVEL)) return Math.max(24f, strength);
+        return strength;
+    }
+
+    /**
+     * 物理线程和客户端主线程共用的金属判据，供抗穿强度推导和命中火星分派使用。
+     *
+     * @param state 命中时的地表状态
+     * @return 具有金属储存块标签或金属类声音时为真
+     */
+    public static boolean isProjectileMetal(BlockState state) {
+        SoundType sound = state.getSoundType();
+        return sound == SoundType.METAL || sound == SoundType.ANVIL || sound == SoundType.CHAIN
+                || sound == SoundType.NETHERITE_BLOCK || sound == SoundType.COPPER
+                || sound == SoundType.COPPER_GRATE || sound == SoundType.COPPER_BULB
+                || state.is(Tags.Blocks.STORAGE_BLOCKS_IRON) || state.is(Tags.Blocks.STORAGE_BLOCKS_COPPER)
+                || state.is(Tags.Blocks.STORAGE_BLOCKS_GOLD) || state.is(Tags.Blocks.STORAGE_BLOCKS_NETHERITE);
     }
 
     // ==================== 材质装甲系数 ====================

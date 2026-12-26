@@ -9,6 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,17 +37,41 @@ record DustTint(float red, float green, float blue) implements IEmitterComponent
      * @return 带有独立取色组件的定义，其他预编译组件与资源定义共享
      */
     static ParticleEffectDefinition apply(ParticleEffectDefinition base, BlockState state, float impact) {
-        var sprite = Minecraft.getInstance().getBlockRenderer().getBlockModelShaper().getParticleIcon(state);
-        var color = COLORS.computeIfAbsent(sprite, DustTint::sample);
+        var color = fromBlock(state);
         if (color == FALLBACK) return base;
-        var preset = base.getEmitterPreset();
-        var components = new ArrayList<>(Arrays.asList(preset.getAllComponents()));
-        components.add(color);
         // 单帧撞击在原发射器的首步额外扬起少量浮尘，持续接触由稳态出生率控制。
-        if (impact >= 2) {
-            int burst = Math.clamp((int) (impact * 0.55f), 1, 6);
-            components.add((buffer, dt, env) -> env.setVariable("ground_burst", burst));
-        }
+        int burst = Math.clamp((int) (impact * 0.55f), 1, 6);
+        return withParameters(base, color, impact >= 2
+                ? (buffer, dt, env) -> env.setVariable("ground_burst", burst) : null);
+    }
+
+    /**
+     * 客户端主线程按方块模型取色。车辆与投射物共用精灵缓存。
+     *
+     * @param state 接触发生时的方块状态
+     * @return 浅化后的颜色，精灵缺失或透明时返回使用粒子默认色的标记
+     */
+    static DustTint fromBlock(BlockState state) {
+        var sprite = Minecraft.getInstance().getBlockRenderer().getBlockModelShaper().getParticleIcon(state);
+        return COLORS.computeIfAbsent(sprite, DustTint::sample);
+    }
+
+    /**
+     * 客户端主线程给本次地表效果附加独立参数。
+     *
+     * @param base 已编译的粒子定义
+     * @param color 取样颜色，水花与火星等固定色效果传 null
+     * @param parameters 本次发射所需的 MoLang 参数，无额外参数时传 null
+     * @return 共享预编译表达式的粒子定义
+     */
+    static ParticleEffectDefinition withParameters(ParticleEffectDefinition base, @Nullable DustTint color,
+                                                   @Nullable IEmitterComponent parameters) {
+        var preset = base.getEmitterPreset();
+        // 形状组件在 onSpawn 中读取本次出生的参数，参数组件必须先执行。
+        var components = new ArrayList<IEmitterComponent>(preset.getAllComponents().length + 2);
+        if (parameters != null) components.add(parameters);
+        if (color != null && color != FALLBACK) components.add(color);
+        components.addAll(Arrays.asList(preset.getAllComponents()));
         var colored = new EmitterPreset(components, preset.getDefinitions(), preset.hasLocalPosition(),
                 preset.hasLocalRotation(), preset.hasLocalVelocity(), preset.getSpawnRateExpr(),
                 preset.getMaxParticlesExpr(), preset.getExpirationExpr(), preset.getActiveTimeExpr(),
