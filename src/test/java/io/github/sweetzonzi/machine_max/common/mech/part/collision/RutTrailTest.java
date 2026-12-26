@@ -1,0 +1,88 @@
+package io.github.sweetzonzi.machine_max.common.mech.part.collision;
+
+import com.jme3.math.Vector3f;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RutTrailTest {
+    @Test
+    void measuresSlidingNotRotationOrApproach() {
+        var forward = new Vector3f(0, 0, -10);
+        var rolling = new Vector3f(0, 0, 10);
+        assertEquals(0, RutTrail.slipSpeed(forward.add(rolling), Vector3f.UNIT_Y));
+        assertEquals(10, RutTrail.slipSpeed(forward, Vector3f.UNIT_Y));
+        assertEquals(4, RutTrail.slipSpeed(new Vector3f(4, -30, 0), Vector3f.UNIT_Y));
+        assertEquals(0, RutTrail.slipSpeed(new Vector3f(0, -30, 0), Vector3f.UNIT_Y));
+        assertEquals(0, RutTrail.work(.7f, 0, 12));
+        assertEquals(0, RutTrail.work(.7f, Float.POSITIVE_INFINITY, 12));
+        assertEquals(0, RutTrail.work(0, 200, 12));
+        assertEquals(0, RutTrail.work(.7f, 200, .8f));
+        assertEquals(120, RutTrail.work(.5f, 20, 12));
+    }
+
+    @Test
+    void briefLockupUsesWorkAndReleaseHasHysteresis() {
+        var t = new RutTrail(.35f, true);
+        assertEquals(0, t.advance(0, 2_000, 1.5f));
+        assertEquals(0, t.advance(0, .1, 12));
+        assertTrue(t.advance(.1, 200, 12) > 0);
+        assertTrue(t.advance(.05, 100, 1.5f) > 0);
+        assertEquals(0, t.advance(0, 100, .9f));
+        assertEquals(0, t.advance(0, 100, 1.5f));
+        assertEquals(0, t.advance(0, 1, 3));
+    }
+
+    @Test
+    void stationarySpinDeepensLocallyButNeverDragsThePit() {
+        RutTrail pit = new RutTrail(.35f, true);
+        int first = pit.advance(0, 120, 6);
+        assertEquals(1, first);
+        assertEquals(2, pit.advance(0, 800, 6));
+        assertEquals(3, pit.advance(0, 1500, 6));
+        assertEquals(4, pit.advance(0, 5000, 6));
+        assertEquals(4, pit.advance(0, 5000, 6));
+        assertTrue(pit.advance(.3, 3000, 6) <= 2);
+        assertTrue(new RutTrail(.15f, true).advance(0, 160, 6) > new RutTrail(.9f, true).advance(0, 160, 6));
+    }
+
+    @Test
+    void sharedLoadLeavesOnlyAShallowScrape() {
+        var steel = new RutTrail(.15f, false);
+        double work = RutTrail.work(.49f, 3.4f, 7.5f);
+        for (int i = 0; i < 25; i++) steel.advance(.075, work, 7.5f);
+        assertEquals(1, steel.advance(.075, work, 7.5f));
+        for (int i = 0; i < 5; i++) assertEquals(2, steel.advance(0, 5_000, 7.5f));
+        assertEquals(2, new RutTrail(.35f, true).advance(0, 10_000, 9));
+    }
+
+    @Test
+    void physicalSubstepsPreserveImpulseAndWorkDensity() {
+        for (int speed : new int[]{0, 5, 25}) {
+            var coarse = new RutTrail(.35f, true);
+            var fine = new RutTrail(.35f, true);
+            for (int i = 0; i < 30; i++) {
+                int depth = coarse.advance(speed / 60.0, RutTrail.work(.5f, 24, 8), 8);
+                fine.advance(speed / 120.0, RutTrail.work(.5f, 12, 8), 8);
+                assertEquals(depth, fine.advance(speed / 120.0, RutTrail.work(.5f, 12, 8), 8));
+            }
+        }
+    }
+
+    @Test
+    void timeOrTravelFlushesAndTurnsRemainSeparate() {
+        RutTrail trail = new RutTrail(.35f, true);
+        assertTrue(trail.ready(0));
+        trail.committed(0);
+        trail.advance(.1, 100, 10);
+        assertFalse(trail.ready(3));
+        assertTrue(trail.ready(4));
+        trail.committed(4);
+        trail.advance(.51, 200, 15);
+        assertTrue(trail.ready(5));
+        assertTrue(RutTrail.canMerge(0, 0, 1, 0, 2, 0));
+        assertFalse(RutTrail.canMerge(0, 0, 1, 0, 1, 1));
+        assertFalse(RutTrail.canMerge(0, 0, 1, 0, 0, 0));
+        assertFalse(RutTrail.canMerge(0, 0, 1, 0, 9, 0));
+    }
+}

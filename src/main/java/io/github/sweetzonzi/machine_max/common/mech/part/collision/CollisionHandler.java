@@ -16,11 +16,13 @@ import com.jme3.bullet.collision.*;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;
+import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.machine_max.compat.create.CreateCollisionResolver;
 import io.github.sweetzonzi.machine_max.compat.create.CreateCompat;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.registry.MMTags;
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -178,6 +180,7 @@ public class CollisionHandler {
 
     //方向向量缓存，避免每 tick 分配
     private final Vector3f tmpFront = new Vector3f();
+    private final Vec3d tmpGround = new Vec3d();
     private final Vector3f tmpSide = new Vector3f();
 
     public CollisionHandler(SubPart subPart) {
@@ -683,6 +686,12 @@ public class CollisionHandler {
             return;
         }
 
+        // 地形侧落点必须在高度场写入虚拟作用点前读取。纯滚动在求解前按切向滑速过滤。
+        Vec3d ground = !level.isClientSide() && isSupportingTerrainContact(rawNormal)
+                && blockState.is(MMTags.RUTTABLE) && MMServerConfig.shouldDestroyBlocks()
+                && !subPart.isTrackContact(hitBoxIndex) && contactBlockDamageFactor(hitBoxIndex, hitBox) > 0f
+                ? point2.getPositionWorldDp(tmpGround) : null;
+
         //攀爬辅助／底盘地面平滑处理
         LocalHeightField groundField = subPart.groundHeightFieldFor(blockPos);
         if (groundField != null) {
@@ -708,6 +717,8 @@ public class CollisionHandler {
             if (response == GroundResponse.SUPPORT) {
                 setupContactFriction(manifoldPointId, rawNormal, contactVel, localContactPoint,
                         hitBox, hitBoxIndex, blockFriction, blockRollingFriction, blockSlip);
+                if (ground != null) registerSlide(terrain, blockPos, blockState, ground, rawNormal, contactVel,
+                        hitBoxIndex, manifoldPointId);
                 return;
             }
             if (response == GroundResponse.HEIGHT_FIELD) {
@@ -721,6 +732,9 @@ public class CollisionHandler {
                 }
                 setupContactFriction(manifoldPointId, field.normal(), contactVel, localContactPoint,
                         hitBox, hitBoxIndex, blockFriction, blockRollingFriction, blockSlip);
+                if (ground != null) registerSlide(terrain, blockPos, blockState, ground, field.normal(),
+                        wheel ? contactVel : MMMath.worldPointWorldVel(actionPoint, subPart.body),
+                        hitBoxIndex, manifoldPointId);
                 return;
             }
             if (response == GroundResponse.PAD) {
@@ -784,8 +798,36 @@ public class CollisionHandler {
             registerTerrainImpact(other, terrain, hitBox, hitBoxIndex, normalOnPart, worldContactPoint, contactVel);
         }
 
+        if (ground != null && !instantBroken) registerSlide(terrain, blockPos, blockState, ground, normalOnPart,
+                contactVel, hitBoxIndex, manifoldPointId);
+
         //记录碰撞效果供主线程 EffectManager 消费
         recordEffect(hitBoxIndex, blockState, contactVel, normal, worldContactPoint, slipRatio);
+    }
+
+    /**
+     * 物理线程登记真实支撑点。滑速低于退出门槛时跳过，承载冲量由本子步 Post 读取。
+     *
+     * @param terrain 地形所在物理区段
+     * @param pos 接触方块位置
+     * @param state 物理快照中的预期状态
+     * @param ground 地形侧原始世界落点，单位 m，仅在本次回调有效
+     * @param normal 求解器采用的地面法线
+     * @param velocity 接触点相对速度，单位 m/s
+     * @param child 碰撞子形状索引
+     * @param pointId 本子步的原生接触点标识
+     */
+    private void registerSlide(PhysicsChunkSection terrain, BlockPos pos, BlockState state, Vec3d ground,
+                               Vector3f normal, Vector3f velocity, int child, long pointId) {
+        if (!isSupportingTerrainContact(normal)) return;
+        float slip = RutTrail.slipSpeed(velocity, normal);
+        if (slip < RutTrail.EXIT_SPEED) return;
+        var shape = subPart.attr.getContactShape(child);
+        if (shape == null || shape.name() == null || (shape.wheel() && !shape.surface())) return;
+        float width = shape.wheel() ? 2 * subPart.attr.getWheelHalfWidths().getOrDefault(shape.id(), 0f) : .15f;
+        if (!(width > 0) || !Float.isFinite(width)) return;
+        ObjectManager.collisionSettlement(subPart.getLevel()).registerSlide(
+                subPart, terrain, child, shape.name(), pos, state, ground, slip, Math.min(2f, width), pointId);
     }
 
     /**

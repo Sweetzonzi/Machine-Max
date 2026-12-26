@@ -64,7 +64,7 @@ public class ObjectManager {
     private static final Set<Level> closedLevels = Collections.newSetFromMap(Collections.synchronizedMap(new WeakHashMap<>()));
     public static final Map<Level, Map<Integer, DestroyableObject>> levelDestroyableObjects = new ConcurrentHashMap<>();
     public static final Map<Level, ProjectileManager> levelProjectileManagers = new ConcurrentHashMap<>();
-    /** 每 Level 的碰撞 Post 结算器；物理线程独占，主线程只在卸载时移除。 */
+    /** 每个 Level 的碰撞结算器。物理线程结算冲量，主线程消费车辙样本，维度卸载时释放。 */
     public static final Map<Level, CollisionPostSettlement> levelCollisionSettlements = new ConcurrentHashMap<>();
     /**
      * 每 Level 本轮零件结算累积的物理冲量命令。
@@ -737,6 +737,11 @@ public class ObjectManager {
         });
     }
 
+    /**
+     * 主线程完成本维度的载具结算，提交已验证的软地轨迹并更新投射物。
+     *
+     * @param event 逻辑世界本次 tick 的结束事件
+     */
     @SubscribeEvent(priority = EventPriority.NORMAL)
     public static void onPostTick(LevelTickEvent.Post event) {
         Level mcLevel = event.getLevel();
@@ -748,6 +753,8 @@ public class ObjectManager {
         });
         // 整车的伤害与结构变化均已结算。外部装配体在自己的宿主采样点收集子件。
         if (mcLevel instanceof ServerLevel serverLevel) {
+            var settlement = levelCollisionSettlements.get(serverLevel);
+            if (settlement != null) settlement.flushRuts(serverLevel);
             VehicleRoiManager.tick(serverLevel, runningVehicles(mcLevel));
         }
         // 投射物管理器生命周期 Post（含投射物 postTick + SoA → SynchedEntityData）

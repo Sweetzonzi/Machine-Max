@@ -15,11 +15,13 @@ import com.jme3.bullet.collision.PersistentManifolds;
 import com.jme3.bullet.collision.PhysicsCollisionObject;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Vector3f;
+import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
@@ -28,6 +30,7 @@ import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.DamageUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
@@ -41,7 +44,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 碰撞 Post 阶段结算器：每个 Level 一个，物理线程独占。
+ * 每个 Level 的碰撞结算器，物理子步内的累加数据由物理线程独占。
  *
  * <p>一次物理子步内的职责按固定顺序完成，全部集中在本类：</p>
  * <ol>
@@ -53,8 +56,7 @@ import java.util.Set;
  *   <li>本步候选在下一子步开始时清空，资格不跨子步保留。</li>
  * </ol>
  *
- * <p>线程：所有方法在物理线程调用；字段无锁，只在该 Level 的物理线程内读写。主线程只承接
- * 方块删除任务与地形快照补偿。</p>
+ * <p>物理线程结算撞击并投递滑动样本。主线程执行方块破坏、地形快照补偿与车辙提交。</p>
  */
 public final class CollisionPostSettlement {
 
@@ -65,6 +67,7 @@ public final class CollisionPostSettlement {
     private static final long LOG_INTERVAL_NS = 5_000_000_000L;
 
     private final Level level;
+    private final TerrainRuts ruts = new TerrainRuts();
 
     // 逐点复用的临时向量：每个结算器独占一份，避免跨 Level 共享静态缓冲
     private final Vector3f tmpPoint = new Vector3f();
@@ -138,6 +141,36 @@ public final class CollisionPostSettlement {
     }
 
     /**
+     * 物理线程独立于撞击速度门登记滑动候选。只有通过筛选的刚体参与求解后遍历。
+     *
+     * @param part 承载的子零件
+     * @param terrain 静态地形区段
+     * @param child 接触子形状索引
+     * @param hitBox 零件的命中箱名称
+     * @param pos 物理快照中的接触方块位置
+     * @param state 该位置的预期状态
+     * @param ground 地形侧原始世界落点，单位 m，仅在本次回调有效
+     * @param slip 相对切向滑速，单位 m/s
+     * @param width 切削全宽，单位 m，范围 (0, 2]
+     * @param pointId 本子步的原生接触点标识
+     */
+    void registerSlide(SubPart part, PhysicsChunkSection terrain, int child, String hitBox, BlockPos pos,
+                       BlockState state, Vec3d ground, float slip, float width, long pointId) {
+        if (ruts.register(part, terrain, child, hitBox, pos, state, ground, slip, width, pointId)) {
+            candidateBodyIds.add(part.body.nativeId());
+        }
+    }
+
+    /**
+     * 主线程在 VoxelCarve 的发送阶段前消费本维度冻结的滑动样本。
+     *
+     * @param server 本结算器所属服务端世界
+     */
+    public void flushRuts(ServerLevel server) {
+        ruts.flush(server);
+    }
+
+    /**
      * 结算本子步：只枚举一次全空间 manifold，逐点按方块与部件聚合，然后判定破坏并投递部件伤害。
      *
      * <p>候选为空时枚举次数为零。整个枚举阶段只读物理世界；破坏与伤害都在固定贡献之后发生。</p>
@@ -146,7 +179,10 @@ public final class CollisionPostSettlement {
      */
     public void settle(PhysicsSpace space) {
         if (level.isClientSide()) return;
-        if (terrainCandidates.isEmpty()) return;
+        if (candidateBodyIds.isEmpty()) {
+            ruts.finishStep(substep, dt);
+            return;
+        }
         long startNanos = System.nanoTime();
         for (long manifoldId : space.listManifoldIds()) {
             jniCalls++;
@@ -162,6 +198,7 @@ public final class CollisionPostSettlement {
         }
         settleNanos = System.nanoTime() - startNanos;
         decideBlockBreaks();
+        ruts.finishStep(substep, dt);
         deliverPartDamage();
         publishDiagnostics();
     }
@@ -236,7 +273,10 @@ public final class CollisionPostSettlement {
                 pointsSkippedImpulse++;
                 continue;
             }
-            collectTerrainPoint(pointId, part, partBody, partBodyId, terrainBodyId, partIndex, section, impulse);
+            ruts.solve(pointId, part, section, partIndex, impulse);
+            if (!terrainCandidates.isEmpty()) {
+                collectTerrainPoint(pointId, part, partBody, partBodyId, terrainBodyId, partIndex, section, impulse);
+            }
         }
     }
 
@@ -382,12 +422,15 @@ public final class CollisionPostSettlement {
      * 主线程按目标去重删除方块，并在目标变化或删除失败时补偿地形快照。
      *
      * <p>物理线程已经 {@link PhysicsChunkSection#markRemoved} 过的目标不会重复进入伤害统计；
-     * 这里的任务只负责落地。目标已被替换或删除失败时，用 Spark 的方块更新通道把该位置的
+     * 等待主线程执行的目标由车辙提交路径排除。目标已被替换或删除失败时，用 Spark 的方块更新通道把该位置的
      * 物理快照拉回现实状态，避免留下幽灵碰撞体。</p>
      */
     public static void scheduleBlockRemoval(Level level, BlockPos pos, BlockState expected, float dropChance) {
         if (level.isClientSide() || pos == null || expected == null) return;
+        var ruts = ObjectManager.collisionSettlement(level).ruts;
+        ruts.breaking.add(pos.immutable());
         SparkLevel.submitDeduplicatedTask(level, "mm_collision_break_" + pos.toShortString(), PPhase.PRE, () -> {
+            ruts.breaking.remove(pos);
             if (!level.hasChunkAt(pos) || level.getBlockState(pos).getBlock() != expected.getBlock()) {
                 resyncTerrain(level, pos);
                 return;
@@ -526,7 +569,11 @@ public final class CollisionPostSettlement {
                 parts.size(), partsDamaged, jniCalls, settleNanos / 1000L);
     }
 
+    /**
+     * 物理线程释放上个子步的接触引用，清空求解与统计缓冲。
+     */
     private void clearStep() {
+        ruts.beginStep();
         terrainCandidates.clear();
         candidateBodyIds.clear();
         blocks.clear();

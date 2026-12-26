@@ -6,8 +6,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
 
 public class MMTags {
+    /** 允许轮胎与托底接触在表面留下浅槽的方块。 */
+    public static final TagKey<Block> RUTTABLE = TagKey.create(
+            Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "ruttable"));
+
+
     public static final TagKey<DamageType> HAS_PEN_DEPTH = TagKey.create(
             Registries.DAMAGE_TYPE,
             ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "has_pen_depth")
