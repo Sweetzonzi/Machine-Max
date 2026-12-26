@@ -10,6 +10,7 @@ import com.jme3.bullet.collision.PhysicsSweepTestResult;
 import com.jme3.bullet.collision.shapes.CapsuleCollisionShape;
 import com.jme3.math.Transform;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
+import io.github.sweetzonzi.machine_max.common.entity.SeatedPassengerBounds;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ITargetLockHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
@@ -37,6 +38,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -62,6 +64,39 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
 
     @Shadow
     public abstract void setDeltaMovement(Vec3 deltaMovement);
+
+    @Shadow
+    protected abstract AABB makeBoundingBox();
+
+    @Shadow
+    public abstract void setBoundingBox(AABB bb);
+
+    @Unique
+    private boolean machine_Max$seatBoxActive;
+
+    /**
+     * 在座乘员按座椅锚点无状态派生坐姿碰撞箱；不修改 {@code Entity.dimensions} 或 {@code eyeHeight}。
+     */
+    @Inject(method = "makeBoundingBox", at = @At("HEAD"), cancellable = true)
+    private void machine_Max$useSeatedPassengerBounds(CallbackInfoReturnable<AABB> cir) {
+        AABB seatBox = SeatedPassengerBounds.computeWorldBox((Entity) (Object) this);
+        if (seatBox != null) {
+            machine_Max$seatBoxActive = true;
+            cir.setReturnValue(seatBox);
+        } else {
+            machine_Max$seatBoxActive = false;
+        }
+    }
+
+    /**
+     * 兜底自愈：若上次派生了坐姿盒而当前已不满足活态门控，至多 1 tick 内复位原版包围盒。
+     */
+    @Inject(method = "baseTick", at = @At("TAIL"))
+    private void machine_Max$healSeatBoundingBox(CallbackInfo ci) {
+        if (machine_Max$seatBoxActive && !SeatedPassengerBounds.isEligible((Entity) (Object) this)) {
+            this.setBoundingBox(this.makeBoundingBox());
+        }
+    }
 
     @Redirect(
             method = "getViewVector(F)Lnet/minecraft/world/phys/Vec3;",
@@ -315,10 +350,15 @@ abstract public class EntityMixin extends AttachmentHolder implements IEntityMix
      */
     @Override
     public void machine_Max$setControllingSubsystem(@Nullable AbstractControllableSubsystem subSystem) {
+        boolean involvedSeat = (this.machine_Max$controllingSubSystem instanceof SeatSubsystem)
+                || (subSystem instanceof SeatSubsystem);
         ITargetLockHost previous = machine_Max$getActiveLockHost();
         this.machine_Max$controllingSubSystem = subSystem;
         if ((Object) this instanceof Player player && player.isLocalPlayer()) {
             machine_Max$finishLockHostChange(previous);
+        }
+        if (involvedSeat && level() != null) {
+            this.setBoundingBox(this.makeBoundingBox());
         }
     }
 

@@ -725,15 +725,21 @@ public final class ExplosionInstance {
     }
 
     /**
-     * 一般实体的参考迎流面积（m²）：取 AABB 的迎流截面 {@code bbWidth × bbHeight}。
-     *
-     * <p>它与朝向无关，是"这个生物能挡住多大一片爆压"的量级估计：玩家 0.6×1.8 ≈ 1.08 m²、
-     * 小体型生物 0.3–0.5 m²、大型生物按体型自然放大。非有限或非正值退回 1 m² 标定面，
-     * 保证钳制永远有界。</p>
+     * 一般实体的参考迎流面积（m²）：优先取当前 {@code getBoundingBox()} 的迎流截面
+     * {@code max(xsize, zsize) × ysize}，使在座乘员按坐姿实际投影面积承受爆压，
+     * 站立实体与原 {@code bbWidth × bbHeight} 口径一致。非有限或非正值退回 {@code bbWidth × bbHeight}
+     * 再兜底 1 m² 标定面，保证钳制永远有界。
      */
     private static float entityReferenceArea(Entity entity) {
-        float area = (float) (entity.getBbWidth() * entity.getBbHeight());
-        return Float.isFinite(area) && area > 0f ? area : BLOCK_REFERENCE_AREA;
+        AABB bb = entity.getBoundingBox();
+        double w = Math.max(bb.getXsize(), bb.getZsize());
+        double h = bb.getYsize();
+        double area = w * h;
+        if (Double.isFinite(area) && area > 0.0) {
+            return (float) area;
+        }
+        float fallback = (float) (entity.getBbWidth() * entity.getBbHeight());
+        return Float.isFinite(fallback) && fallback > 0f ? fallback : BLOCK_REFERENCE_AREA;
     }
 
     /**

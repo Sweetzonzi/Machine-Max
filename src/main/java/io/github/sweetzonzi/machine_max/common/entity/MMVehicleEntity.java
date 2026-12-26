@@ -744,15 +744,84 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         return source.is(DamageTypes.EXPLOSION) || source.is(DamageTypes.PLAYER_EXPLOSION);
     }
 
-    /** 读取爆炸专用位置；普通 DamageSource 未显式携带位置时退回直接实体或来源实体位置。 */
+    /**
+     * 按规则一/二对非弹道协议（BF）来源的乘员伤害进行分流；返回 {@code true} 时调用方取消原版伤害事件。
+     *
+     * <ul>
+     *   <li>同车乘员互伤直接放行（返回 {@code false}）；</li>
+     *   <li>无方向来源（溺水、饥饿、效果跳伤、虚空、摔落、火焰等）不路由（返回 {@code false}）；</li>
+     *   <li>密闭座（{@code block_damage = true}）将整笔伤害无条件转嫁给座位所在子零件并返回 {@code true}；</li>
+     *   <li>敞篷座（{@code block_damage = false}）从来源位置向 {@link SeatedPassengerBounds#occlusionTargetPoint}
+     *       发射仅查物理刚体的射线，跳过非本车与绑定在本座位上的命中箱；首个挡路命中箱吃下伤害并返回 {@code true}，
+     *       否则返回 {@code false} 由乘员承受。</li>
+     * </ul>
+     *
+     * <p>转嫁是尽力而为，判定成立即返回 {@code true}（不读 {@code BFDamageApi#hurt} 返回值，避免把装甲全挡误判为未挡）。</p>
+     */
+    public boolean shieldPassenger(@NotNull LivingEntity passenger,
+                                   @Nullable SeatSubsystem seat,
+                                   @NotNull DamageSource source,
+                                   float amount) {
+        VehicleCore vehicle = vehicleCore;
+        if (vehicle == null || !ObjectManager.canInteractWithVehicle(vehicle)) return false;
+        SubPart seatSubPart = seat == null ? null : seat.getSubPart();
+        if (!belongsTo(vehicle, seatSubPart)) return false;
+        if (source.getEntity() != null && source.getEntity().getVehicle() == this) return false;
+
+        Vec3 origin = damageOrigin(source);
+        if (origin == null) return false;
+
+        if (seat.attr.staticAttribute.blockDamage) {
+            hurtWithoutRayTest(seatSubPart, source, amount);
+            return true;
+        }
+
+        Vec3 targetPoint = SeatedPassengerBounds.occlusionTargetPoint(passenger, seat);
+        if (targetPoint == null) targetPoint = passenger.getBoundingBox().getCenter();
+        if (origin.distanceToSqr(targetPoint) < 1.0e-8) return false;
+
+        RayQueryContext query = RayQueryContext.begin(level(), source.getDirectEntity(), origin, targetPoint, null);
+        SubPartRayHit blocker = null;
+        for (RayHit hit : query.hits()) {
+            if (hit instanceof SubPartRayHit partHit
+                    && belongsTo(vehicle, partHit.subPart())
+                    && partHit.hitBox().isActive()
+                    && partHit.hitBox().getSubsystem() != seat) {
+                blocker = partHit;
+                break;
+            }
+        }
+        if (blocker == null) return false;
+
+        Vec3 direction = targetPoint.subtract(origin).normalize();
+        Vec3 normal = blocker.normal();
+        if (normal.dot(direction) > 0) normal = normal.scale(-1);
+        BFDamageContext context = createContext(source, amount, amount, direction, blocker.point(), normal);
+        context.extensions().set(MMDamageExtensions.HIT_BOX, blocker.hitBox());
+        BFDamageApi.hurt(blocker.subPart(), context);
+        return true;
+    }
+
+    /** 读取伤害来源位置；未显式携带时按 directEntity → causingEntity 取位置（生物取眼位）。 */
     @Nullable
-    private Vec3 explosionOrigin(DamageSource source) {
+    private static Vec3 damageOrigin(DamageSource source) {
         Vec3 sourcePosition = source.getSourcePosition();
         if (sourcePosition != null) return sourcePosition;
         Entity directEntity = source.getDirectEntity();
-        if (directEntity != null) return directEntity.position();
+        if (directEntity != null) {
+            return directEntity instanceof LivingEntity living ? living.getEyePosition() : directEntity.position();
+        }
         Entity causingEntity = source.getEntity();
-        return causingEntity == null ? null : causingEntity.position();
+        if (causingEntity != null) {
+            return causingEntity instanceof LivingEntity living ? living.getEyePosition() : causingEntity.position();
+        }
+        return null;
+    }
+
+    /** 读取爆炸专用位置；普通 DamageSource 未显式携带位置时退回直接实体或来源实体位置。 */
+    @Nullable
+    private Vec3 explosionOrigin(DamageSource source) {
+        return damageOrigin(source);
     }
 
     /** 把可能为空的 JME 向量转换为 Minecraft 向量。 */

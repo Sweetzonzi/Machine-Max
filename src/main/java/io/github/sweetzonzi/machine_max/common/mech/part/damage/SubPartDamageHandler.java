@@ -107,17 +107,21 @@ public final class SubPartDamageHandler {
 
     /**
      * 主线程或物理线程为协议外伤害补齐穿深和入射方向。
+     * 缺少命中几何时将法线置零（而非沿用构造器默认的 {@code (0, 1, 0)}），
+     * 使入射角与跳弹判定按垂直入射处理，同时保留入射速度方向用于刚体冲量。
      *
      * @param source 原版伤害来源
      * @param amount 原始伤害量，数值同时用作穿深
      * @return 用于入口事件的命中上下文，缺少方向信息时命中速度为零
      */
     public BFDamageContext createContextFromVanilla(DamageSource source, float amount) {
-        // 原版伤害没有弹道上下文；补出方向，使刚体冲量与入射角不只对显式协议命中生效。
+        // 原版伤害没有命中几何；补出方向供刚体冲量使用，并将法线置零，
+        // 避免水平入射速度与 BFDamageContextBuilder 默认法线 (0, 1, 0) 算出 90° 掠射而误跳弹。
         return BFDamageContext.builder()
                 .source(source)
                 .baseDamage(amount)
                 .hitVelocity(vanillaHitVelocity(source))
+                .hitNormal(Vec3.ZERO)
                 .penetration(amount)
                 .build();
     }

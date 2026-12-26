@@ -74,6 +74,7 @@ VehicleCore (IPartAssembly)
   跨零件只在"想出提示的那个零件本身就是可拆的独立件、拆掉它就该没有提示"时才值得，典型是可卸下的车门零件。
 - **Molang 命名空间**：`local.*` = Part（耐久取 `rootSubPart`、按名寻址连接点/子系统），`global.*` = 装配体（HP/能源/信号存储）。
 - **涂装 Part 级统一**：`AbstractPart.applyTexture()` 只做本地状态变更，广播由调用方负责（`SprayCanItem` / `PartPaintPayload`）。
+- **乘员碰撞箱与车内伤害路由**：`common/entity/SeatedPassengerBounds.java` 按 `SeatSubsystem#getSeatPointWorldTransform()` 无状态派生坐姿外接 AABB 与敞篷遮挡终点（经 `EntityMixin` 的 `makeBoundingBox` 与 `baseTick` 兜底自愈）；`PartInteractHandler#hurt` 放行 `BFDamageApi.hasContextFor` 标记的本管线伤害，其余外部伤害委托 `MMVehicleEntity#shieldPassenger`（密闭座无条件吸收、敞篷座按零件射线跳过座位自身 `HitBox` 判遮挡）。
 
 ## 反模式
 

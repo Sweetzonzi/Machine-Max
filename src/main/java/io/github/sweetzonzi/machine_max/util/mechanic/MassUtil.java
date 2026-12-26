@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.util.mechanic;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.entity.IPhysicalEntity;
+import io.github.sweetzonzi.machine_max.common.entity.SeatedPassengerBounds;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -34,13 +35,24 @@ public class MassUtil {
     }
 
     /**
-     * 按实体当前包围盒体积估算质量（kg）。
+     * 按实体包围盒体积估算质量（kg）。在座乘员按完整 {@code bbWidth² × bbHeight} 估算躯体质量，
+     * 不因坐姿碰撞箱高度压缩而减重。
      *
      * @param entity 目标实体；为 {@code null} 时返回 {@link #MIN_ENTITY_MASS}
      * @return 有限正质量（kg），不低于 {@link #MIN_ENTITY_MASS}
      */
     public static double estimateMassFromBounds(@Nullable Entity entity) {
-        return entity == null ? MIN_ENTITY_MASS : estimateMassFromBounds(entity.getBoundingBox());
+        if (entity == null) return MIN_ENTITY_MASS;
+        if (SeatedPassengerBounds.isEligible(entity)) {
+            double width = entity.getBbWidth();
+            double height = entity.getBbHeight();
+            double mass = BOUNDING_BOX_DENSITY * width * width * height;
+            if (!Double.isFinite(mass) || mass < MIN_ENTITY_MASS) {
+                return MIN_ENTITY_MASS;
+            }
+            return mass;
+        }
+        return estimateMassFromBounds(entity.getBoundingBox());
     }
 
     static double resolvePhysicalMass(double candidate, double fallbackMass) {
