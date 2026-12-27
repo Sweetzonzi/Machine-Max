@@ -174,7 +174,7 @@
             },
             "penetration_modifiers": {
               "type": "array",
-              "description": "Penetration modifier list."
+              "description": "Replace the track material's penetration modifiers. Omit to inherit them or supply an empty array to clear them."
             },
             "damage_modifiers": {
               "type": "array",

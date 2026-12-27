@@ -21,8 +21,8 @@
       },
       {
         "path": "references/schemas/base/material_attr.schema.json",
-        "bytes": 10928,
-        "sha256": "44601c9169e446503260be0fb8e8a203ecc1d237fe76e69be4e152060be01157"
+        "bytes": 11017,
+        "sha256": "e3b85dde630ad877707bd35233a98e21cb9f97595f22578b7df7cffe70c76f31"
       },
       {
         "path": "references/schemas/base/material_fmod_sound.schema.json",
@@ -61,8 +61,8 @@
       },
       {
         "path": "references/schemas/fitting.schema.json",
-        "bytes": 13873,
-        "sha256": "5539fd46b1a3f038eab5a1c04fbf6dee69d6c12780e116c1e3cbd6d322901466"
+        "bytes": 13939,
+        "sha256": "f98bf0943bede90d1140aaa99ccb492b349f1f8ba374cd8dcdb7c4a15bdfcc31"
       },
       {
         "path": "references/schemas/hud/hud_element.schema.json",
@@ -96,8 +96,8 @@
       },
       {
         "path": "references/schemas/part/subpart/hit_box/hit_box_attr.schema.json",
-        "bytes": 15057,
-        "sha256": "8f52e6f4d8204b14c472b447f624884d2709514163428437cc8603592b6eb5f8"
+        "bytes": 15093,
+        "sha256": "0a9105f42a9db0af27931235a355b7a1f5a857004ef1db28239cc76e558e12c3"
       },
       {
         "path": "references/schemas/part/subpart/hit_box/modifier/condition/condition.schema.json",

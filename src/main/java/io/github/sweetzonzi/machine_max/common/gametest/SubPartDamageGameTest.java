@@ -1,7 +1,9 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.util.PPhase;
+import com.google.gson.JsonParser;
 import com.jme3.math.Vector3f;
+import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions;
@@ -11,6 +13,7 @@ import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.damage.HitImpulseModel;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import net.minecraft.gametest.framework.GameTest;
@@ -26,6 +29,33 @@ import java.util.concurrent.CompletableFuture;
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class SubPartDamageGameTest {
+    /**
+     * 主线程用实际伤害标签和材料解码器核对穿深。缺省、显式空表均透传输入，
+     * 显式规则只执行表内的运算并保持书写顺序。
+     *
+     * @param helper 服务端游戏测试环境
+     */
+    @GameTest(template = "part_foundation", batch = "mmSubPartDamage")
+    public static void materialPenetrationUsesOnlyDeclaredModifiers(GameTestHelper helper) {
+        var sources = helper.getLevel().damageSources();
+        for (var json : new String[]{"{}", "{\"armor\":{}}", "{\"armor\":{\"penetration_modifiers\":[]}}"}) {
+            var material = MaterialAttr.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(json)).getOrThrow();
+            var modifiers = material.armor().piercingModifiers();
+            helper.assertTrue(modifiers.apply(sources.generic(), 37f) == 37f
+                            && modifiers.apply(sources.cactus(), 37f) == 37f,
+                    "缺省或空表时两类伤害的穿深均应原样保留 " + json);
+        }
+        var custom = MaterialAttr.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"armor":{"penetration_modifiers":[
+                  {"operation":"add","value":-5,"condition":{"type":"always"}},
+                  {"operation":"multiply","value":0.5,"condition":{"type":"damage_tag","id":"minecraft:bypasses_armor"}}
+                ]}}
+                """)).getOrThrow().armor().piercingModifiers();
+        helper.assertTrue(custom.apply(sources.generic(), 37f) == 16f, "标签匹配时应先扣 5 再减半");
+        helper.assertTrue(custom.apply(sources.cactus(), 37f) == 32f, "无标签时只扣 5");
+        helper.succeed();
+    }
+
     /**
      * 物理线程沿三个正交方向发起未击穿的命中，主线程统一结算后再读刚体速度。
      * 显式零冲量、由伤害推导的冲量和指定冲量应各自生效，三次命中均不扣耐久。

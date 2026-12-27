@@ -30,6 +30,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.projectile.AbstractArrow;
@@ -52,7 +53,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** 原版箭矢与载具精确命中箱的服务端集成测试。 */
+/** 外部伤害、原版箭矢与 TaCZ 子弹对载具靶板的服务端集成测试。 */
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class VehicleArrowGameTest {
@@ -125,6 +126,100 @@ public final class VehicleArrowGameTest {
                     }
                 }))
                 .thenIdle(5);
+    }
+
+    /**
+     * 主线程向同一靶板投递等量的来源射线与无几何伤害，验证真实伤害标签和显式零穿深。
+     *
+     * @param helper 服务端游戏测试环境
+     */
+    @GameTest(template = "vehicle_platform", batch = "mmVehicleArrow", timeoutTicks = TIMEOUT, skyAccess = true)
+    public static void externalHitsUseDamageTagsUnlessPenetrationIsExplicit(GameTestHelper helper) {
+        var anchor = new BlockPos(7, 4, 7);
+        var plate = plateAt(helper, anchor);
+        var vehicle = spawnVehicle(helper, plate);
+        var attacker = helper.spawn(EntityType.COW, anchor.above(2));
+        attacker.setNoAi(true);
+        attacker.setNoGravity(true);
+        readyPlates(helper, vehicle).thenExecute(() -> {
+            try {
+                var host = plate.rootSubPart;
+                var actor = vehicle.getActorEntity();
+                var sources = helper.getLevel().damageSources();
+                attacker.setPos(host.getPresentationPosition().add(0, 2, 0));
+                attacker.setXRot(90);
+                var melee = sources.mobAttack(attacker);
+                actor.hurt(melee, 60f);
+                actor.hurt(sources.cactus(), 60f);
+                actor.hurt(sources.generic(), 60f);
+                var explicit = BFDamageContext.builder().source(sources.generic()).baseDamage(60f).penetration(0f).build();
+                BFDamageApi.hurt(actor, explicit);
+
+                var hits = host.getAccumulatedHits().stream().map(SubPartDamageEvent.Pre::getCtx).toList();
+                helper.assertTrue(hits.size() == 4, "四笔独立命中各结算一次，实际 " + hits.size());
+                helper.assertTrue(hits.getFirst().extensions().get(MMDamageExtensions.HIT_BOX) != null,
+                        "近战应取得精确命中框");
+                float[] expected = {23.653721f, 23.653721f, 47.666022f, 0f};
+                for (int i = 0; i < expected.length; i++) {
+                    var ctx = hits.get(i);
+                    helper.assertTrue(ctx.baseDamage() == 60f && Math.abs(ctx.penetration() - expected[i]) < 1e-4f,
+                            "第 " + (i + 1) + " 笔伤害与穿深实际为 " + ctx.baseDamage() + " / " + ctx.penetration());
+                }
+            } finally {
+                attacker.discard();
+                ObjectManager.removeVehicle(vehicle, false);
+            }
+        }).thenSucceed();
+    }
+
+    /**
+     * 主线程让两块并排靶板同时暴露在爆心下方，每框以分得的 60 点伤害独立折算穿深。
+     *
+     * @param helper 服务端游戏测试环境
+     */
+    @GameTest(template = "vehicle_platform", batch = "mmVehicleArrow", timeoutTicks = TIMEOUT, skyAccess = true)
+    public static void explosionEstimatesPenetrationAfterSharingDamage(GameTestHelper helper) {
+        var left = plateAt(helper, new BlockPos(5, 4, 7));
+        var right = plateAt(helper, new BlockPos(9, 4, 7));
+        var vehicle = spawnVehicle(helper, left, right);
+        readyPlates(helper, vehicle).thenExecute(() -> {
+            try {
+                var center = left.rootSubPart.getPresentationPosition()
+                        .lerp(right.rootSubPart.getPresentationPosition(), 0.5).add(0, 4, 0);
+                var type = helper.getLevel().damageSources().explosion(null, null).typeHolder();
+                var source = new DamageSource(type, center);
+                vehicle.getActorEntity().hurt(source, 120f);
+                for (var plate : List.of(left, right)) {
+                    var hits = plate.rootSubPart.getAccumulatedHits().stream()
+                            .map(SubPartDamageEvent.Pre::getCtx).filter(ctx -> ctx.source() == source).toList();
+                    helper.assertTrue(hits.size() == 1, "每块板应有一次爆炸命中，实际 " + hits.size());
+                    var ctx = hits.getFirst();
+                    helper.assertTrue(ctx.baseDamage() == 60f && Math.abs(ctx.penetration() - 23.653721f) < 1e-4f,
+                            "每框伤害与穿深实际为 " + ctx.baseDamage() + " / " + ctx.penetration());
+                }
+            } finally {
+                ObjectManager.removeVehicle(vehicle, false);
+            }
+        }).thenSucceed();
+    }
+
+    /**
+     * 主线程用独立命名空间运行 TaCZ 专项，靶板就绪后才加载引用可选依赖的测试弹。
+     *
+     * @param helper 服务端游戏测试环境
+     */
+    @GameTest(templateNamespace = "machine_max_tacz", template = "vehicle_platform",
+            batch = "mmTacz", timeoutTicks = TIMEOUT, skyAccess = true)
+    public static void taczDeliversOneVehicleHit(GameTestHelper helper) {
+        var plate = plateAt(helper, new BlockPos(7, 4, 7));
+        var vehicle = spawnVehicle(helper, plate);
+        readyPlates(helper, vehicle).thenExecute(() -> {
+            try {
+                TaczVehicleShot.verify(helper, vehicle.getActorEntity(), plate.rootSubPart);
+            } finally {
+                ObjectManager.removeVehicle(vehicle, false);
+            }
+        }).thenSucceed();
     }
 
     /**
@@ -274,7 +369,7 @@ public final class VehicleArrowGameTest {
 
     /**
      * 主线程用相同伤害的弩箭垂直射击水平靶板。每级增加基础穿深的 15%，
-     * 穿透 I 仍被挡住，穿透 II 起可击穿。额外测试穿透 V，覆盖高等级弩。
+     * 60 点伤害折算后，穿透 I 低于 30 mm，穿透 II 起可击穿。穿透 V 覆盖高等级弩。
      *
      * @param helper 服务端游戏测试环境
      */
@@ -282,7 +377,7 @@ public final class VehicleArrowGameTest {
     public static void piercingScalesPenetrationWithoutRaisingDamage(GameTestHelper helper) {
         var plate = plateAt(helper, new BlockPos(7, 4, 7));
         var vehicle = spawnVehicle(helper, plate);
-        float[] expectedMm = {24f, 27.6f, 31.2f, 34.8f, 38.4f, 42f};
+        float[] expectedMm = {23.653721f, 27.201779f, 30.749837f, 34.297895f, 37.845953f, 41.394011f};
         var shots = new ArrayList<Arrow>();
         var hits = new ArrayList<BFDamageContext>();
         Consumer<SubPartDamageEvent.Pre> listener = event -> {
@@ -293,8 +388,8 @@ public final class VehicleArrowGameTest {
                     var center = plate.rootSubPart.getPresentationPosition();
                     for (int rank = 0; rank < expectedMm.length; rank++) {
                         var arrow = piercingArrow(helper, rank);
-                        // 原版入射伤害 = 基础伤害 12 × 速度 2 格/tick，关闭暴击随机量。
-                        arrow.setBaseDamage(12);
+                        // 原版入射伤害 = 基础伤害 30 × 速度 2 格/tick，关闭暴击随机量。
+                        arrow.setBaseDamage(30);
                         arrow.setCritArrow(false);
                         arrow.setPos(center.add((rank - 2.5) * 0.2, 0.55, 0));
                         arrow.setDeltaMovement(0, -2, 0);
@@ -310,7 +405,7 @@ public final class VehicleArrowGameTest {
                             var contacts = hits.stream().filter(ctx -> ctx.source().getDirectEntity() == arrow).toList();
                             helper.assertTrue(contacts.size() == 1, "穿透等级 " + rank + " 应命中一次，实际 " + contacts.size());
                             var ctx = contacts.getFirst();
-                            helper.assertTrue(ctx.baseDamage() == 24f, "附魔不应增加原始伤害，实际 " + ctx.baseDamage());
+                            helper.assertTrue(ctx.baseDamage() == 60f, "附魔不应增加原始伤害，实际 " + ctx.baseDamage());
                             helper.assertTrue(Math.abs(ctx.penetration() - expectedMm[rank]) < 1e-4f,
                                     "穿透等级 " + rank + " 应有 " + expectedMm[rank] + " mm 穿深，实际 " + ctx.penetration());
                             var result = rank < 2 ? PenetrationResult.BLOCKED : PenetrationResult.PENETRATED;
@@ -465,7 +560,8 @@ public final class VehicleArrowGameTest {
             }
         };
         Consumer<Arrow> shoot = arrow -> {
-            arrow.setBaseDamage(20);
+            // 75 点直伤的穿透 I 对每层有 31.61 mm 穿深，足以通过两块独立的 30 mm 靶板。
+            arrow.setBaseDamage(25);
             arrow.setPos(front.rootSubPart.getPresentationPosition().add(0, 0.55, 0));
             arrow.setDeltaMovement(0, -3, 0);
             helper.assertTrue(helper.getLevel().addFreshEntity(arrow), "穿透箭应成功生成");
@@ -489,12 +585,12 @@ public final class VehicleArrowGameTest {
                             var layers = contacts.stream().map(SubPartDamageEvent.Pre::getSubPart).toList();
                             helper.assertTrue(layers.equals(List.of(front.rootSubPart, rear.rootSubPart)),
                                     "穿透箭应依次击穿同车两层，实际 " + layers);
-                            float expectedMm = arrow == first ? 69f : 78f;
+                            float expectedMm = arrow == first ? 31.612030f : 35.735339f;
                             for (var hit : contacts) {
                                 var ctx = hit.getCtx();
                                 helper.assertTrue(ctx.penetrationResult() == PenetrationResult.PENETRATED,
                                         "两层都应实际击穿");
-                                helper.assertTrue(ctx.baseDamage() == 60f && Math.abs(ctx.penetration() - expectedMm) < 1e-4f,
+                                helper.assertTrue(ctx.baseDamage() == 75f && Math.abs(ctx.penetration() - expectedMm) < 1e-4f,
                                         "两层穿深均应为 " + expectedMm + " mm，实际 " + ctx.penetration());
                             }
                         }

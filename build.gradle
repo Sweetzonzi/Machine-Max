@@ -27,6 +27,9 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+// TaCZ 的登录监听器要求真实 ServerPlayer，兼容用例与使用模拟玩家的常规套件分开跑。
+def taczGameTest = providers.gradleProperty('mmTaczGameTest').orNull?.toBoolean() ?: false
+
 neoForge {
     version = project.neo_version
 
@@ -52,7 +55,7 @@ neoForge {
 
         gameTestServer {
             type = "gameTestServer"
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'neoforge.enabledGameTestNamespaces', taczGameTest ? 'machine_max_tacz' : project.mod_id
         }
 
         data {
@@ -118,14 +121,19 @@ tasks.named('runClient').configure { runClient ->
     runClient.classpathProvider.from(clientOnlyMods)
 }
 
-// GameTest 环境不载入 TaCZ：它的 SyncBaseTimestamp.onPlayerJoinWorld 把 EntityJoinLevelEvent 的实体
-// 直接强转 ServerPlayer，而 GameTestHelper.makeMockPlayer 生成的是普通 Player，模拟玩家一入世就抛
-// ClassCastException，凡是造模拟玩家的用例当场失败（还会因为异常发生在 try 之外漏掉清理）。
-// TaCZ 是 runClient 的联调依赖，GameTest 不验证它的集成，所以只从这一个 run 的类路径里摘掉。
-tasks.named('runGameTestServer').configure { gameTestServer ->
-    gameTestServer.classpathProvider.setFrom(gameTestServer.classpathProvider.filter { file ->
-        !file.path.toLowerCase(Locale.ROOT).contains('timeless-and-classics-zero')
-    })
+if (taczGameTest) {
+    // NeoForge 按模板命名空间筛选用例，专项测试复用靶板平台。
+    tasks.named('processResources').configure {
+        from('src/main/resources/data/machine_max/structure/vehicle_platform.nbt') {
+            into 'data/machine_max_tacz/structure'
+        }
+    }
+} else {
+    tasks.named('runGameTestServer').configure { gameTestServer ->
+        gameTestServer.classpathProvider.setFrom(gameTestServer.classpathProvider.filter { file ->
+            !file.path.toLowerCase(Locale.ROOT).contains('timeless-and-classics-zero')
+        })
+    }
 }
 
 tasks.withType(ProcessResources).configureEach {
@@ -163,6 +171,7 @@ tasks.withType(JavaCompile).configureEach {
 //  - .bbmodel 是 Blockbench 工程源文件，游戏读的是它导出的 .geo.json，源工程留在仓库里供改模型时使用。
 tasks.withType(Jar).configureEach {
     exclude 'io/github/sweetzonzi/machine_max/common/gametest/**'
+    exclude 'data/machine_max_tacz/**'
     exclude '**/*.bbmodel'
 }
 

@@ -15,6 +15,7 @@ import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageHandler;
 import io.github.sweetzonzi.ballistics_framework.api.BFHurtTarget;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.ExternalPenetration;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSwitchHelper;
@@ -629,9 +630,9 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
                     PhysicsHelperKt.toBVector3f(projectile.getDeltaMovement().scale(20))
                             .subtract(subPart.body.getLinearVelocity(null)));
             int pierceLevel = projectile instanceof AbstractArrow arrow ? arrow.getPierceLevel() : 0;
-            // 每级线性增加本次基础穿深，伤害和冲量仍取原始伤害量。
-            float penetration = pierceLevel > 0
-                    ? amount * (1f + ARROW_PENETRATION_BONUS_PER_LEVEL * pierceLevel) : amount;
+            // 穿透附魔只放大本次折算的穿深，伤害和冲量取原始伤害量。
+            float penetration = ExternalPenetration.fromSource(source, amount);
+            if (pierceLevel > 0) penetration *= 1f + ARROW_PENETRATION_BONUS_PER_LEVEL * pierceLevel;
             context = createContext(source, amount, penetration, relativeVelocity, point, normal);
             context.extensions().set(MMDamageExtensions.HIT_BOX, hitBox);
             if (pierceLevel > 0) {
@@ -651,7 +652,15 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         return BFDamageApi.hurt(subPart, context) > 0;
     }
 
-    /** 对每个有效 HitBox 中心做带地形遮挡的射线，只保留直接命中的框，并均分本次伤害预算。 */
+    /**
+     * 主线程按对爆心可见的命中框均分原版爆炸伤害，再用每框的伤害份额折算穿深。
+     *
+     * @param vehicle 受击载具
+     * @param source 原版爆炸伤害来源
+     * @param amount 分配给整车的基础伤害，单位为生命值
+     * @param origin 爆心世界坐标，单位为格
+     * @return 至少一个命中框接受伤害时返回 true
+     */
     private boolean hurtExplosion(VehicleCore vehicle,
                                   DamageSource source,
                                   float amount,
@@ -677,13 +686,14 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         if (directHits.isEmpty()) return false;
 
         float perHitBoxDamage = amount / directHits.size();
+        float penetration = ExternalPenetration.fromSource(source, perHitBoxDamage);
         boolean damaged = false;
         for (SubPartRayHit hit : directHits) {
             if (!belongsTo(vehicle, hit.subPart())) continue;
             Vec3 direction = hit.point().subtract(origin).normalize();
             Vec3 normal = hit.normal();
             if (normal.dot(direction) > 0) normal = normal.scale(-1);
-            BFDamageContext hitContext = createContext(source, perHitBoxDamage, perHitBoxDamage,
+            BFDamageContext hitContext = createContext(source, perHitBoxDamage, penetration,
                     direction, hit.point(), normal);
             hitContext.extensions().set(MMDamageExtensions.HIT_BOX, hit.hitBox());
             damaged |= BFDamageApi.hurt(hit.subPart(), hitContext) > 0;
@@ -712,7 +722,15 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         return hit == null ? null : new ResolvedSourceHit(hit, end.subtract(start).normalize());
     }
 
-    /** 将已解析命中送入 BF 管线，并仅在外部上下文缺少命中框时补入精确结果。 */
+    /**
+     * 主线程将来源射线的命中送入 BF 管线。已有上下文只补齐缺少的命中框。
+     *
+     * @param source 本次伤害来源
+     * @param amount 外部命中的基础伤害，单位为生命值
+     * @param hit 射线命中的子零件及接触几何
+     * @param direction 从来源指向目标的单位向量
+     * @return 命中产生正伤害时返回 true
+     */
     private boolean hurtHit(DamageSource source, float amount, SubPartRayHit hit, Vec3 direction) {
         BFDamageContext context = BFDamageApi.getContextFor(this);
         if (context != null) {
@@ -720,7 +738,8 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
                 context.extensions().set(MMDamageExtensions.HIT_BOX, hit.hitBox());
             }
         } else {
-            context = createContext(source, amount, amount, direction, hit.point(), hit.normal());
+            context = createContext(source, amount, ExternalPenetration.fromSource(source, amount),
+                    direction, hit.point(), hit.normal());
             context.extensions().set(MMDamageExtensions.HIT_BOX, hit.hitBox());
         }
         return BFDamageApi.hurt(hit.subPart(), context) > 0;
@@ -776,7 +795,7 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
     }
 
     /**
-     * 按规则一/二对非弹道协议（BF）来源的乘员伤害进行分流；返回 {@code true} 时调用方取消原版伤害事件。
+     * 主线程分流缺少弹道上下文的乘员伤害。遮挡部件按本次转入的伤害和来源标签折算穿深。
      *
      * <ul>
      *   <li>同车乘员互伤直接放行（返回 {@code false}）；</li>
@@ -787,7 +806,11 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
      *       否则返回 {@code false} 由乘员承受。</li>
      * </ul>
      *
-     * <p>转嫁是尽力而为，判定成立即返回 {@code true}（不读 {@code BFDamageApi#hurt} 返回值，避免把装甲全挡误判为未挡）。</p>
+     * @param passenger 受击乘员
+     * @param seat 乘员所在座位，未找到时为 null
+     * @param source 外部伤害来源
+     * @param amount 乘员收到的基础伤害，单位为生命值
+     * @return 由本车遮挡时返回 true 并阻止乘员受伤，包括装甲完全挡住伤害的情况
      */
     public boolean shieldPassenger(@NotNull LivingEntity passenger,
                                    @Nullable SeatSubsystem seat,
@@ -827,7 +850,8 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
         Vec3 direction = targetPoint.subtract(origin).normalize();
         Vec3 normal = blocker.normal();
         if (normal.dot(direction) > 0) normal = normal.scale(-1);
-        BFDamageContext context = createContext(source, amount, amount, direction, blocker.point(), normal);
+        BFDamageContext context = createContext(source, amount, ExternalPenetration.fromSource(source, amount),
+                direction, blocker.point(), normal);
         context.extensions().set(MMDamageExtensions.HIT_BOX, blocker.hitBox());
         BFDamageApi.hurt(blocker.subPart(), context);
         return true;

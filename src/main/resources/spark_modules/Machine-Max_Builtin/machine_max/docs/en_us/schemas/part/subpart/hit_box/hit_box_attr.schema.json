@@ -228,7 +228,7 @@
               "allOf": [
                 { "$ref": "modifier/damage_modifier.schema.json" }
               ],
-              "description": "Penetration modifiers, adjusting penetration depth according to the received damage."
+              "description": "Replace the material's penetration modifiers. Omit to inherit them or supply an empty array to clear them."
             },
             "damage_modifiers": {
               "allOf": [

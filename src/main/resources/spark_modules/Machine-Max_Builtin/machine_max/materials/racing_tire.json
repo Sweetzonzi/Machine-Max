@@ -44,7 +44,6 @@
         }
       }
     ],
-    "penetration_modifiers": [],
     "damage_modifiers": [
       {
         "operation": "multiply",

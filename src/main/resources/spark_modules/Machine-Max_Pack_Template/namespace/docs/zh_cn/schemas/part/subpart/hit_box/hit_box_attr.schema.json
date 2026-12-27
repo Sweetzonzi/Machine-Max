@@ -228,7 +228,7 @@
               "allOf": [
                 { "$ref": "modifier/damage_modifier.schema.json" }
               ],
-              "description": "穿深修正，按受到的伤害调整穿深。"
+              "description": "覆盖材料的穿深修正列表。省略时继承材料，空数组清除修正。"
             },
             "damage_modifiers": {
               "allOf": [

@@ -7,6 +7,7 @@ import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions;
 import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
+import io.github.sweetzonzi.machine_max.common.mech.ExternalPenetration;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -111,7 +112,7 @@ public final class SubPartDamageHandler {
      * 使入射角与跳弹判定按垂直入射处理，同时保留入射速度方向用于刚体冲量。
      *
      * @param source 原版伤害来源
-     * @param amount 原始伤害量，数值同时用作穿深
+     * @param amount 本次命中的原始伤害量，单位为生命值
      * @return 用于入口事件的命中上下文，缺少方向信息时命中速度为零
      */
     public BFDamageContext createContextFromVanilla(DamageSource source, float amount) {
@@ -122,7 +123,7 @@ public final class SubPartDamageHandler {
                 .baseDamage(amount)
                 .hitVelocity(vanillaHitVelocity(source))
                 .hitNormal(Vec3.ZERO)
-                .penetration(amount)
+                .penetration(ExternalPenetration.fromSource(source, amount))
                 .build();
     }
 
@@ -176,7 +177,7 @@ public final class SubPartDamageHandler {
         List<SubPartHitDamage> hits = new ArrayList<>();
         List<SubPartHitEffectPayload.Entry> effects = new ArrayList<>();
         List<ServerPlayer> shooters = new ArrayList<>();
-        // TaCZ 等模组可以对同一交点分别结算普通伤害和穿甲伤害。只合并表现，耐久与战果逐笔结算。
+        // 外部投射物可对同一交点投递多笔伤害。只合并表现，耐久与战果逐笔结算。
         Map<Projectile, Integer> projectileEffects = new HashMap<>();
         SubPartDamageEvent.Pre event;
         while ((event = accumulatedHits.poll()) != null) {

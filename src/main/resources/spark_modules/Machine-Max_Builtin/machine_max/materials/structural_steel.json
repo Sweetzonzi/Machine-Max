@@ -17,7 +17,6 @@
     "angle_effect": true,
     "unpen_power": 0.0,
     "impact_modifiers": [],
-    "penetration_modifiers": [],
     "damage_modifiers": [
       {
         "operation": "add",

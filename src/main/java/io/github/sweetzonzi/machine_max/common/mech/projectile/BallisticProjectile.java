@@ -28,6 +28,7 @@ import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.entity.MMProjectileEntity;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
+import io.github.sweetzonzi.machine_max.common.mech.ExternalPenetration;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
@@ -714,13 +715,11 @@ public class BallisticProjectile extends DestroyableObject
     }
 
     /**
-     * 协议外伤害的上下文入口。
-     * <p>
-     * 原版与其他模组的伤害（箭矢、近战、爆炸）经 mixin 拦截后由此构造上下文，
-     * 返回 null 即视为"该目标不接受协议外伤害"而交回原版流程。
-     * <p>
-     * {@code penetration} 取 {@code amount}：协议外伤害没有弹道模型，伤害值同时充当穿深，
-     * 因此原版箭矢这类低伤害来源会被 {@link #getRHA} 挡在门外。
+     * 主线程或物理线程为打到本投射物上的外部伤害构造上下文，按标签和伤害估算入射穿深。
+     *
+     * @param source 命中本投射物的伤害来源
+     * @param amount 本次命中的基础伤害，单位为生命值
+     * @return 供防护判定使用的上下文，弹种未配置受击属性时返回 null
      */
     @Override
     @Nullable
@@ -729,7 +728,7 @@ public class BallisticProjectile extends DestroyableObject
         return BFDamageContext.builder()
                 .source(source)
                 .baseDamage(amount)
-                .penetration(amount)
+                .penetration(ExternalPenetration.fromSource(source, amount))
                 .build();
     }
 

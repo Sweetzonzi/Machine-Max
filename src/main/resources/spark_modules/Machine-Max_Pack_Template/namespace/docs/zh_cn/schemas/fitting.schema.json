@@ -174,7 +174,7 @@
             },
             "penetration_modifiers": {
               "type": "array",
-              "description": "穿深修正器列表。"
+              "description": "覆盖履带材料的穿深修正列表。省略时继承材料，空数组清除修正。"
             },
             "damage_modifiers": {
               "type": "array",

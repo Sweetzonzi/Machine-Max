@@ -110,7 +110,7 @@ public abstract class EntityUtilMixin {
      * <p>{@code Entity#isAlive()} 对 {@link net.minecraft.world.entity.LivingEntity} 是「未移除且血量 &gt; 0」，
      * 而代理的血量镜像载具核心的 HP：载具被摧毁时核心把 HP 置 0，于是整车连残骸一起不再是候选，
      * 子弹直接从残骸上飞过去。残骸期零件几何仍在场、零件耐久也没有被清零，因此它既能继续挡弹、
-     * 也仍应继续吃命中（{@code MMVehicleEntity#hurtProjectile} → {@code SubPart} 结算：耐久继续下降，
+     * 也能承受直击（载具代理按 BF 上下文将命中交给 {@code SubPart} 结算，耐久继续下降，
      * 部件级销毁倒计时按 {@code subPartDestroyAdvanceTicksPerDamage} 加速）。</p>
      *
      * <p>判据复用 {@link MMVehicleEntity#canBeHitByProjectile()}——它正是原版箭矢走

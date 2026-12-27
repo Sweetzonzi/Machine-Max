@@ -40,6 +40,29 @@ import java.util.List;
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ProjectileTerrainHitGameTest {
+    /**
+     * 主线程为靶弹单独设置 30 mm 防护。同为 60 点伤害，普通来源应被拦截，绕甲来源应击穿。
+     *
+     * @param helper 服务端游戏测试环境
+     */
+    @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 40)
+    public static void vulnerableProjectileEstimatesExternalPenetration(GameTestHelper helper) {
+        var source = type(helper, "30mm_3ubr6_ap");
+        var targetType = new BallisticProjectileType(source.getTags(), source.getMaxLifetime(), source.getBulletNum(),
+                source.getExternal(), source.getTerminal(), source.getCookoff(),
+                new BallisticProjectileType.VulnerabilityProperties(30f, 100f), source.getHitDetection(),
+                source.getGuidance(), source.getWarheads(), source.getVisual(), source.getSounds());
+        var target = new BallisticProjectile(helper.getLevel(), targetType, new Vector3f(), new Vector3f(), null);
+        var sources = helper.getLevel().damageSources();
+        var normal = target.createContextFromVanilla(sources.cactus(), 60f);
+        var piercing = target.createContextFromVanilla(sources.generic(), 60f);
+        helper.assertTrue(normal != null && normal.baseDamage() == 60f && !target.isArmorPenetrated(normal),
+                "普通来源约 23.65 mm，靶弹应挡住");
+        helper.assertTrue(piercing != null && piercing.baseDamage() == 60f && target.isArmorPenetrated(piercing),
+                "绕甲来源约 47.67 mm，应击穿靶弹");
+        helper.succeed();
+    }
+
     @GameTest(template = "part_foundation", batch = "mmProjectileTerrain", timeoutTicks = 40)
     public static void bedrockStopsProjectilesWithoutPoisoningVelocity(GameTestHelper helper) {
         BlockPos pos = helper.absolutePos(new BlockPos(1, 1, 1));

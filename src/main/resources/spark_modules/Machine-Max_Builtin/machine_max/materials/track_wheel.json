@@ -14,7 +14,6 @@
       { "operation": "multiply", "value": 0.1, "condition": { "type": "damage_tag", "id": "c:is_impact" } },
       { "operation": "add", "value": -2.0, "condition": { "type": "damage_tag", "id": "c:is_impact" } }
     ],
-    "penetration_modifiers": [],
     "damage_modifiers": [
       { "operation": "multiply", "value": 0.1, "condition": { "type": "damage_tag", "id": "c:is_impact" } },
       { "operation": "add", "value": -2.0, "condition": { "type": "damage_tag", "id": "c:is_impact" } },

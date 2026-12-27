@@ -90,7 +90,7 @@
         "decay_rha": { "type": "number", "minimum": 0.0, "default": 0.3, "description": "Residual RHA coefficient when durability reaches zero." },
         "decay_dmg_resist": { "type": "number", "minimum": 0.0, "default": 0.0, "description": "Residual linear reduction when durability reaches zero. Default 0.0 = completely gone." },
         "decay_dmg_mult": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0, "description": "Residual damage multiplier when durability reaches zero. Default 1.0 = fully ineffective." },
-        "decay_power": { "type": "number", "minimum": 0.0, "default": 1.5, "description": "Armor degradation curve exponent. >1 = degrades slowly at first, then rapidly near failure (brittle); =1 = linear." },
+        "decay_power": { "type": "number", "minimum": 0.0, "default": 1.5, "description": "Exponent applied to remaining durability fraction. 1 gives linear interpolation. Above 1, values change faster near full durability and slower near zero." },
         "unpen_power": { "type": "number", "minimum": 0.0, "default": 0.0, "description": "Damage exponent when attack fails to fully penetrate. Formula: dmg*(penetration/equivalent_armor)^unpen_power." },
         "impact_modifiers": {
           "allOf": [
@@ -102,7 +102,8 @@
           "allOf": [
             { "$ref": "../part/subpart/hit_box/modifier/damage_modifier.schema.json" }
           ],
-          "description": "Condition-driven penetration depth modifiers."
+          "default": [],
+          "description": "Modify incoming penetration in list order. Omitting the list or supplying an empty array preserves the input."
         },
         "damage_modifiers": {
           "allOf": [

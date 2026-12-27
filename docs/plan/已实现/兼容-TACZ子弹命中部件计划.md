@@ -1,6 +1,8 @@
 # 兼容-TACZ子弹命中部件计划
 
-**状态**：已实施。Gradle 依赖（`gradle.properties` 的 `tacz_version`、`repositories.gradle` 的 `implementation`）与命中路由都在树上：四个开发 run 会把 TaCZ 当普通 mod 载入，TaCZ 在场时子弹打到载具按部件结算。实机已确认打装甲掉耐久、命中反馈正常（第 6 节 T01），其余手测项未做。残骸准入（3.5 候选准入）、枪击击杀代发（3.5 击杀分流）与「TaCZ 缺席时只有判定类被加载」都做过编译与 `runGameTestServer` 验证（T07/T08），但没有实机手感验收。
+**状态** 已实现。本文记录 TaCZ 部件命中的初期设计，涵盖精确筛选、残骸准入与击杀归属。第 6 节 T01 实机确认装甲掉耐久和命中反馈。T07、T08 做过编译及服务端验证，其他手测项待验。
+
+**直击结算与测试环境** MM 在 TaCZ 拆分伤害前向载具投递一次弹道上下文，命中几何随本次上下文传递。常规 GameTest 不加载 TaCZ，枪击专项用 `-PmmTaczGameTest=true`。本文中关于写入 `IProjectileMixin`、分段投递及开发运行配置的段落记录初期方案，当前实现见 [TaCZ 直击穿深与材质修正](兼容-TaCZ直击穿深与材质修正.md)。
 
 **本文自包含**：不要求读者先读任何其它文档，也不要求了解本文的任何旧版本。引用本仓库源码时按 `路径#符号` 给出坐标，引用 TaCZ 时按 `类#方法` 给出坐标（TaCZ 源码可从 CurseMaven 坐标 `curse.maven:timeless-and-classics-zero-1028108:9454361` 的 jar 反查，或在 TACZ 仓库 `1.21.1` 分支对照）。
 
@@ -239,7 +241,7 @@ ARMS-Core 的装配体（`ArmsCore implements IPartAssembly`）不打载具代�
 
 | 项 | 结论 |
 | --- | --- |
-| 穿透语义 | `#hurtProjectile` 用 `createContext(source, amount, amount, ...)`，即每次 `hurt` 的 `penetration` 等于该次金额。TaCZ 的 AP 拆分因此变成「两笔各自按全额穿深」，非穿甲那一笔比 TaCZ 本意更能穿。量级上影响很小：穿深单位是 mm，30 伤害的子弹就是 30 mm，百毫米级装甲照常挡住，差异只在几毫米薄板与无装甲目标上 |
+| 穿透语义 | MM 载具在普通和穿甲伤害拆分前，按单颗完整直伤与 `armorIgnore` 计算一次[入射穿深](兼容-外部伤害穿深折算.md)。目标数量上限由 TaCZ 的 `pierce` 决定。 |
 | 命中距离 | TaCZ 的距离衰减表按 `hitVec` 到发射点的距离取值，`hitVec` 换成精确交点后，衰减档位按真实命中位置判定 |
 | 爆炸弹 | TaCZ 自带实现：`ProjectileExplosion extends Explosion` 由 `ExplodeUtil#createExplosion` 驱动，不经 `Level#explode`，但伤害源仍是原版的 `DamageTypes.EXPLOSION` / `PLAYER_EXPLOSION`，所以落到载具代理时走 `MMVehicleEntity#hurt` 既有的爆炸分支（`hurtExplosion`：从起爆点向每个 HitBox 中心打带地形遮挡的射线，伤害均分给直接命中的框），与本模组的 TNT / 火箭弹一致，兼容层不为它加任何东西。起爆点有三处：命中实体时取 `result.getLocation()`（即本方案改写后的精确交点）、命中方块时取方块命中点、延时装药在弹体当前位置。爆炸弹固定走单目标路径（`pierce <= 1 \|\| explosion`），不会进 `findEntitiesOnPath` |
 | 爆炸弹打空域 | 候选被判为未命中 → 不产生实体命中 → 不在包围盒上起爆；子弹继续飞，在后方方块处按 `onHitBlock` 起爆，或在延时引信耗尽时于弹体位置起爆 |
@@ -285,6 +287,6 @@ T01–T06、T09 与 T10 需要枪械与实机手感，只能手测：T01 已实�
 
 ## 7. 已定与后续
 
-1. **非穿甲那笔的穿深**：采用 `penetration = amount`（与既有投射物路径一致）。要把非穿甲那笔压到 0 就得按 TaCZ 的伤害类型 id 分支，要把两次 `hurt` 合成一笔就得靠金额比例反推私有的 `armorIgnore`；两者都比「几毫米薄板少穿一点」的误差更贵。
+1. **直击折算**使用 `EntityKineticBulletMixin` 读取本次 `armorIgnore`，载具命中按[TaCZ 直击穿深与材质修正](兼容-TaCZ直击穿深与材质修正.md)处理，其他目标由 TaCZ 投递伤害。
 2. **TaCZ 依赖声明**：`neoforge.mods.toml` 已声明 `tacz` 为 `type="optional"`、`ordering="AFTER"`、版本范围 `*`。混入在目标类首次加载时应用、与加载顺序无关，声明只表达「装了就先加载 TaCZ」；版本范围不收紧，免得 TaCZ 小版本变化把整个模组挡在门外。
 3. **ARMS-Core 的接入时间线**：见 3.8，等有实机测试条件后再开。
