@@ -10,7 +10,7 @@ import com.github.argon4w.acceleratedrendering.features.filter.FilterIMC;
 import com.github.argon4w.acceleratedrendering.features.filter.FilterType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
-/** 隔离可选的 Accelerated Rendering 依赖，仅处理主画面 AFTER_ENTITIES 的白名单误判。 */
+/** 隔离可选的 Accelerated Rendering 依赖，管理载具主画面和发光层的管线状态。 */
 final class VehicleArCompat {
     private VehicleArCompat() {}
 
@@ -44,5 +44,29 @@ final class VehicleArCompat {
      */
     static void end() {
         AcceleratedEntityRenderingFeature.resetPipeline();
+    }
+
+    /**
+     * 在客户端渲染线程让加色灯片与车壳进入同一条加速管线。
+     * AR 将 eyes 归为半透明材质。灯片单独回退到原版时，随后提交的 AR 车壳会覆盖它。
+     *
+     * @return 仅在临时开启半透明加速时返回 true，调用方须在 finally 中调用 {@link #endGlow()}
+     */
+    static boolean beginGlow() {
+        if (!CoreFeature.isLoaded() || !CoreFeature.isRenderingLevel()
+                || !AcceleratedEntityRenderingFeature.isEnabled()
+                || !AcceleratedEntityRenderingFeature.shouldUseAcceleratedPipeline()
+                || CoreFeature.shouldForceAccelerateTranslucent()) return false;
+
+        CoreFeature.forceEnableForceTranslucentAcceleration();
+        return true;
+    }
+
+    /**
+     * 客户端渲染线程在发光层提交结束时恢复外层半透明加速设置。
+     * 每次 {@link #beginGlow()} 返回 true 后只能调用一次。
+     */
+    static void endGlow() {
+        CoreFeature.resetForceTranslucentAcceleration();
     }
 }

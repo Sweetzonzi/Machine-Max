@@ -26,6 +26,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +35,7 @@ import java.util.Map;
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public final class VehicleWorldRenderer {
     private static final double DETAILED_DISTANCE_SQUARED = 256.0 * 256.0;
-    /** 只在实测会误判阶段白名单的版本中加载 VehicleArCompat，避免缺少可选模组时解析 AR 类。 */
+    /** 阶段白名单修正仅适用于实测存在误判的 AR 版本，发光层按当前管线独立判断。 */
     private static final boolean NEEDS_STAGE_WORKAROUND = ModList.get().getModContainerById(ARCompat.MOD_ID)
             .map(mod -> switch (mod.getModInfo().getVersion().toString()) {
                 case "1.0.11-1.21.1-alpha", "1.0.18-1.21.1-alpha" -> true;
@@ -106,7 +107,18 @@ public final class VehicleWorldRenderer {
                 event.getPoseStack(), event.getFrustum(), event.getBufferSource(), true);
     }
 
-    /** 从登记表筛出本地活跃车辆。分裂后按部件的当前归属提交，无须等待代理实体。 */
+    /**
+     * 客户端渲染线程按部件归属提交活跃车辆。主画面在所有可见车辆的本体和做旧层之后
+     * 统一提交发光层，队列只属于本次视图，阴影视图只接收投影几何。
+     *
+     * @param level 当前客户端世界
+     * @param cameraPosition 相机的世界坐标，单位为方块
+     * @param partialTick 当前帧的刻间插值系数，范围为 0 到 1
+     * @param poseStack 当前视图的姿态栈，返回时恢复到调用位置
+     * @param frustum 当前视图用于剔除子零件的视锥
+     * @param bufferSource 当前阶段的缓冲源，由外层管理批次
+     * @param shadow 是否为阴影阶段
+     */
     private static void renderVehicles(ClientLevel level, Vec3 cameraPosition, float partialTick,
                                        PoseStack poseStack, Frustum frustum, MultiBufferSource bufferSource,
                                        boolean shadow) {
@@ -114,6 +126,7 @@ public final class VehicleWorldRenderer {
         try {
             // 两个阶段已各自设置视图变换，只需去掉世界坐标中的相机平移。
             poseStack.translate(-cameraPosition.x, -cameraPosition.y, -cameraPosition.z);
+            List<Runnable> glowPass = shadow ? List.of() : new ArrayList<>();
             for (VehicleCore vehicle : ObjectManager.clientAllVehicles.values()) {
                 if (vehicle.level != level || vehicle.isRemoved || !ObjectManager.isVehicleActive(vehicle)) continue;
                 for (RegularPart part : vehicle.partMap.values()) {
@@ -132,9 +145,17 @@ public final class VehicleWorldRenderer {
                             BlockPos lightPosition = BlockPos.containing(position);
                             if (level.hasChunkAt(lightPosition)) light = LevelRenderer.getLightColor(level, lightPosition);
                         }
-                        SubPartRenderer.render(subPart, light, partialTick, poseStack, bufferSource, detailed, shadow);
+                        SubPartRenderer.render(subPart, light, partialTick, poseStack, bufferSource, detailed, shadow,
+                                glowPass);
                     }
                 }
+            }
+            if (glowPass.isEmpty()) return;
+            boolean pushed = ARCompat.INSTANCE.getIS_LOADED() && VehicleArCompat.beginGlow();
+            try {
+                glowPass.forEach(Runnable::run);
+            } finally {
+                if (pushed) VehicleArCompat.endGlow();
             }
         } finally {
             poseStack.popPose();

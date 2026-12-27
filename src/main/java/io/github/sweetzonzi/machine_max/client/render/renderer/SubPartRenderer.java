@@ -23,6 +23,7 @@ import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
 
 import java.awt.Color;
+import java.util.List;
 import java.util.Map;
 
 /** 从世界空间姿态栈提交 SubPart 模型与履带。 */
@@ -32,9 +33,20 @@ final class SubPartRenderer {
     private SubPartRenderer() {
     }
 
-    /** 在当前阶段提交零件和主动轮履带。远景省略高开销细节，阴影只提交可投影几何。 */
+    /**
+     * 客户端渲染线程提交零件和主动轮履带。阴影只提交可投影几何。
+     *
+     * @param subPart 通过视锥检查的子零件
+     * @param light 打包光照值
+     * @param partialTick 当前帧的刻间插值系数，范围为 0 到 1
+     * @param poseStack 世界空间姿态栈
+     * @param bufferSource 当前阶段的缓冲源
+     * @param detailed 是否绘制近景细节
+     * @param shadow 是否为阴影阶段
+     * @param glowPass 当前主画面的发光绘制队列，阴影阶段传入空表
+     */
     static void render(SubPart subPart, int light, float partialTick, PoseStack poseStack,
-                       MultiBufferSource bufferSource, boolean detailed, boolean shadow) {
+                       MultiBufferSource bufferSource, boolean detailed, boolean shadow, List<Runnable> glowPass) {
         ModelController modelController = subPart.part.getModelController();
         ModelInstance modelInstance = modelController.getModel();
         if (modelInstance == null) return;
@@ -51,7 +63,8 @@ final class SubPartRenderer {
         if (shadow && fadingIn) return;
         poseStack.pushPose();
         try {
-            poseStack.mulPose(subPart.getRenderWorldPositionMatrix(partialTick));
+            Matrix4f modelToWorld = subPart.getRenderWorldPositionMatrix(partialTick);
+            poseStack.mulPose(modelToWorld);
             int overlay = detailed && !shadow && MMClientConfig.getRenderHitWhitening() && subPart.hurtTime > 0
                     ? OverlayTexture.pack(Math.min(subPart.hurtTime, 15), 10) : OverlayTexture.NO_OVERLAY;
             if (fadingIn) {
@@ -59,18 +72,35 @@ final class SubPartRenderer {
                         LightTexture.block(light), LightTexture.sky(light), overlay, poseStack, bufferSource, partialTick);
             } else {
                 renderNormal(subPart, modelInstance, useWireframe, assemblingProgress,
-                        light, overlay, poseStack, bufferSource, partialTick, detailed, shadow);
+                        light, overlay, poseStack, bufferSource, partialTick, detailed, shadow, modelToWorld, glowPass);
             }
         } finally {
             poseStack.popPose();
         }
     }
 
-    /** 阴影忽略检查器透明度和材质叠层，只绘制已装配且未淡出的实体部分。 */
+    /**
+     * 客户端渲染线程选择线框、投影或贴图绘制路径。只有实体贴图路径会登记发光层。
+     *
+     * @param subPart 当前子零件
+     * @param modelInstance 当前部件的模型实例
+     * @param useWireframe 是否绘制装配线框
+     * @param assemblingProgress 装配进度，范围为 0 到 1
+     * @param light 打包光照值
+     * @param overlay 打包叠层坐标
+     * @param poseStack 已应用子零件世界变换的姿态栈
+     * @param bufferSource 当前阶段的缓冲源
+     * @param partialTick 当前帧的刻间插值系数，范围为 0 到 1
+     * @param detailed 是否绘制近景细节
+     * @param shadow 是否为阴影阶段
+     * @param modelToWorld 本帧子零件的模型到世界矩阵
+     * @param glowPass 本次主画面的发光绘制队列
+     */
     private static void renderNormal(SubPart subPart, ModelInstance modelInstance,
                                      boolean useWireframe, float assemblingProgress,
                                      int light, int overlay, PoseStack poseStack, MultiBufferSource bufferSource,
-                                     float partialTick, boolean detailed, boolean shadow) {
+                                     float partialTick, boolean detailed, boolean shadow,
+                                     Matrix4f modelToWorld, List<Runnable> glowPass) {
         boolean inspecting = !shadow && detailed && VehicleInspectorRenderer.inspecting && isPlayerRidingSubPart(subPart);
         int color = PartModelRenderer.color(subPart, inspecting, partialTick);
         if ((color >>> 24) == 0 || (shadow && PartModelRenderer.translucent(color))) return;
@@ -82,7 +112,7 @@ final class SubPartRenderer {
             PartModelRenderer.renderShadow(subPart, modelInstance.getPose(), light, poseStack, bufferSource, partialTick);
         } else {
             PartModelRenderer.renderTextured(subPart, modelInstance.getPose(), inspecting, light, overlay,
-                    color, poseStack, bufferSource, partialTick);
+                    color, poseStack, bufferSource, partialTick, modelToWorld, glowPass);
         }
     }
 
