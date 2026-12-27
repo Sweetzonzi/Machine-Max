@@ -1617,6 +1617,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      */
     public void stopClientActivity() {
         roiRadius = 0;
+        subSystemController.stopWeaponPresentation();
         stopClientSoundEffects();
         for (TrackLink link : trackLinks) link.stopClientActivity();
         for (RegularPart part : partMap.values()) for (SubPart subPart : part.subParts.values()) {

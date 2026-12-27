@@ -10,12 +10,9 @@ import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AmmoLoaderSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AmmoPath;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.AmmoRef;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.IAmmoSupplier;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.RegenAmmoRackSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJob;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJobKey;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJobProgress;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -78,24 +75,27 @@ public final class AmmoReloadGameTest {
             // A. 弹药架账本不变量（原 AmmoRackLedgerGameTest）
             AmmoBelt spec = rack.getDeliverySpec();
             int oneBelt = spec.length();
-            int subPartId = part.rootSubPart.getId();
-            ReloadJobKey ledgerKey = new ReloadJobKey(subPartId, 0, new AmmoRef(subPartId, 1), new AmmoRef(subPartId, 2));
-            helper.assertTrue(rack.getAmmoCount() == 0 && rack.reserve(ledgerKey) == null && rack.getReservedTotal() == 0,
+            var ledgerKey = new ReloadJob(route, spec.spec(), 1, ReloadJob.Stage.MACHINE, 1);
+            helper.assertTrue(rack.getAmmoCount() == 0 && rack.reserve(ledgerKey) == 0 && rack.getReservedTotal() == 0,
                     "空架不授出预留且不产生份额");
+            AmmoBelt other = new AmmoBelt(spec.spec().containerId(), spec.label(), spec.pattern(),
+                    oneBelt + 1, 1, spec.recharge());
+            helper.assertTrue(!rack.returnBelt(other) && rack.getAmmoCount() == 0,
+                    "同弹种不同长度的弹链不能按本架规格入账");
             helper.assertTrue(rack.returnBelt(spec.freshCopy(oneBelt)) && rack.getAmmoCount() == oneBelt,
                     "退货应整份计入库存");
-            IAmmoSupplier.Grant grant = rack.reserve(ledgerKey);
-            helper.assertTrue(grant != null && grant.reservedCount() == oneBelt
+            int grant = rack.reserve(ledgerKey);
+            helper.assertTrue(grant == oneBelt
                             && rack.getAmmoCount() == oneBelt && rack.getReservedTotal() == oneBelt
                             && rack.getAvailableCount() == 0 && rack.holdsReservation(ledgerKey, oneBelt)
-                            && rack.reserve(ledgerKey).reservedCount() == oneBelt,
+                            && rack.reserve(ledgerKey) == oneBelt,
                     "预留不扣实际库存、减少可分配量且同身份重复申请幂等");
-            AmmoBelt delivered = rack.deliverReserved(ledgerKey);
-            helper.assertTrue(delivered != null && delivered.remaining() == oneBelt
+            int delivered = rack.deliverReserved(ledgerKey);
+            helper.assertTrue(delivered == oneBelt
                             && rack.getAmmoCount() == 0 && rack.getReservedTotal() == 0
-                            && rack.deliverReserved(ledgerKey) == null && !rack.holdsReservation(ledgerKey, oneBelt),
+                            && rack.deliverReserved(ledgerKey) == 0 && !rack.holdsReservation(ledgerKey, oneBelt),
                     "兑现按份额扣一次库存、R 归零且同身份只兑现一次");
-            helper.assertTrue(rack.returnBelt(spec.freshCopy(oneBelt)) && rack.reserve(ledgerKey) != null,
+            helper.assertTrue(rack.returnBelt(spec.freshCopy(oneBelt)) && rack.reserve(ledgerKey) > 0,
                     "下一轮应能在同一键上重新受理");
             rack.releaseReservation(ledgerKey);
             helper.assertTrue(rack.getReservedTotal() == 0 && rack.getAmmoCount() == oneBelt,
@@ -103,8 +103,7 @@ public final class AmmoReloadGameTest {
 
             // B. 作业受理、独占机构、身份匹配释放与预留撤销终止
             int stock = rack.getAmmoCount();
-            launcher.setCurrentRoute(route);
-            launcher.onTick();
+            prepare(launcher);
             ReloadJob job = launcher.getReloadJob();
             helper.assertTrue(job != null && job.round() > 0 && job.elapsedTicks() == 1
                             && launcher.getCurrentRoute() == route
@@ -112,50 +111,47 @@ public final class AmmoReloadGameTest {
                             && autoloader.holdsCommitment(launcher)
                             && job.reservedCount() > 0 && rack.getReservedTotal() == job.reservedCount()
                             && rack.getAvailableCount() == stock - job.reservedCount() && rack.getAmmoCount() == stock
-                            && job.transporter().equals(AmmoRef.ofTransporter(autoloader))
-                            && job.provider().equals(AmmoRef.ofProvider(rack))
-                            && AmmoBelt.compareSpec(job.spec(), spec) == 0
-                            && rack.holdsReservation(job.key(), job.reservedCount()),
+                            && job.path().transporter() == autoloader
+                            && job.path().provider() == rack
+                            && job.spec().equals(spec.spec())
+                            && rack.holdsReservation(job, job.reservedCount()),
                     "有现货时应受理作业、占住独占机构并冻结来源预留");
 
             // C. tick 末尾下发进度基线且不逐 tick 重发
-            launcher.onPostTick();
+
             ReloadJobProgress sample = launcher.getReloadProgressSample().orElse(null);
             helper.assertTrue(sample != null && sample.round() == job.round()
                             && sample.elapsed() == 1 && sample.total() == job.totalTicks() && sample.stage() == job.stage(),
                     "tick 末尾基线必须等于本 tick 结束时的进度");
 
-            ReloadJobKey staleKey = new ReloadJobKey(job.key().subPartId(), job.key().launcherIndex(),
-                    new AmmoRef(9999, 9999), job.key().provider());
+            var staleKey = new ReloadJob(job.path(), job.spec(), job.round(), job.stage(), job.totalTicks());
             autoloader.releaseClaim(launcher, staleKey);
             helper.assertTrue(autoloader.isClaimedByOther(otherLauncher) && launcher.getReloadJob() == job,
                     "身份不匹配的释放不得摘掉占用");
-            launcher.onTick();
-            launcher.onPostTick();
+            prepare(launcher);
+
             helper.assertTrue(job.elapsedTicks() == 2
                             && launcher.getReloadProgressSample().orElseThrow().elapsed() == 1,
                     "普通推进不得重发进度基线样本");
 
-            rack.releaseReservation(job.key());
-            launcher.onTick();
-            helper.assertTrue(launcher.getReloadJob() == null && launcher.lastEndedRound() == job.round()
-                            && !launcher.lastEndWasDelivered() && rack.getReservedTotal() == 0
+            rack.releaseReservation(job);
+            prepare(launcher);
+            helper.assertTrue(launcher.getReloadJob() == null && rack.getReservedTotal() == 0
                             && !autoloader.isClaimedByOther(otherLauncher),
                     "预留撤销时应按未交付收尾并释放独占机构");
 
             // D. 完整交付进膛并扣减实际库存，随后空架不再建作业
-            launcher.onTick();
+            prepare(launcher);
             ReloadJob deliveryJob = launcher.getReloadJob();
-            helper.assertTrue(deliveryJob != null && !launcher.lastEndWasDelivered(), "新一轮应重新受理");
-            for (int i = 0; i < 200 && launcher.getReloadJob() != null; i++) launcher.onTick();
-            helper.assertTrue(launcher.getReloadJob() == null && launcher.lastEndedRound() == deliveryJob.round()
-                            && launcher.lastEndWasDelivered() && launcher.getChamberedType() != null
+            helper.assertTrue(deliveryJob != null && deliveryJob != job && deliveryJob.round() > job.round(), "新一轮应重新受理");
+            for (int i = 0; i < 200 && launcher.getReloadJob() != null; i++) prepare(launcher);
+            helper.assertTrue(launcher.getReloadJob() == null && launcher.getChamberedType() != null
                             && rack.getAmmoCount() == stock - deliveryJob.reservedCount()
                             && rack.getReservedTotal() == 0 && rack.getAvailableCount() == 0
                             && !autoloader.isClaimedByOther(otherLauncher),
                     "机械段走完应兑现进膛、扣一次库存并释放机构");
 
-            launcher.onTick();
+            prepare(launcher);
             helper.assertTrue(launcher.getReloadJob() == null && !autoloader.isClaimedByOther(otherLauncher),
                     "无库存时不得建作业或占机构");
             helper.succeed();
@@ -184,9 +180,8 @@ public final class AmmoReloadGameTest {
             helper.assertTrue(spec.hasRecharge() && rack.returnBelt(spec.freshCopy(spec.length()))
                     && !launcher.hasRoundToFire(), "夹具应为带回充规格的空膛发射器");
 
-            launcher.setCurrentRoute(route);
-            launcher.onTick();
-            for (int i = 0; i < 300 && launcher.getLoadedBelt() == null; i++) launcher.onTick();
+            prepare(launcher);
+            for (int i = 0; i < 300 && launcher.getLoadedBelt() == null; i++) prepare(launcher);
             AmmoBelt first = launcher.getLoadedBelt();
             helper.assertTrue(first != null && first.hasRecharge() && first.remaining() == spec.length(),
                     "首次装填应交付整份可回充弹链");
@@ -196,15 +191,14 @@ public final class AmmoReloadGameTest {
             int room = rack.getCapacity() - rack.getAmmoCount();
             helper.assertTrue(room > 0 && rack.returnBelt(spec.freshCopy(Math.min(room, spec.length()))),
                     "补回一份现货");
-            launcher.onTick();
+            prepare(launcher);
 
             ReloadJob job = launcher.getReloadJob();
-            helper.assertTrue(job != null && launcher.getLoadedBelt() == null,
-                    "打空的可回充弹链应立即受理换新并退回空链");
-            for (int i = 0; i < 300 && launcher.getReloadJob() != null; i++) launcher.onTick();
+            helper.assertTrue(job != null && launcher.getLoadedBelt() == first,
+                    "打空的可回充弹链应立即受理换新，成功后再替换空链");
+            for (int i = 0; i < 300 && launcher.getReloadJob() != null; i++) prepare(launcher);
             AmmoBelt replaced = launcher.getLoadedBelt();
-            helper.assertTrue(launcher.getReloadJob() == null && launcher.lastEndedRound() == job.round()
-                            && launcher.lastEndWasDelivered() && replaced != null && replaced != first
+            helper.assertTrue(launcher.getReloadJob() == null && replaced != null && replaced != first
                             && replaced.remaining() > 0,
                     "换新交付后应挂上带余量的新弹链");
             helper.succeed();
@@ -273,17 +267,15 @@ public final class AmmoReloadGameTest {
             AmmoPath manual = launcher.getRoutes().stream()
                     .filter(c -> c.transporter().isHuman()).findFirst().orElse(null);
             helper.assertTrue(manual != null && manual.provider() == rack, "应发现从弹药架直取的人力路");
-            launcher.setCurrentRoute(manual);
-            launcher.onTick();
+            prepare(launcher);
             ReloadJob job = launcher.getReloadJob();
-            helper.assertTrue(job != null && job.stage() == ReloadJob.Stage.HUMAN && job.transporter().isNone()
-                            && job.provider().equals(AmmoRef.ofProvider(rack))
+            helper.assertTrue(job != null && job.stage() == ReloadJob.Stage.HUMAN && job.path().transporter().isHuman()
+                            && job.path().provider() == rack
                             && job.totalTicks() == launcher.getHumanReloadTimeTicks()
                             && job.reservedCount() > 0 && rack.getAmmoCount() == stock,
                     "人力直取应从人工段开始、按基准时长计时且开工只预留不扣库存");
-            for (int i = 0; i < 300 && launcher.getReloadJob() != null; i++) launcher.onTick();
-            helper.assertTrue(launcher.getReloadJob() == null && launcher.lastEndedRound() == job.round()
-                            && launcher.lastEndWasDelivered() && launcher.getChamberedType() != null
+            for (int i = 0; i < 300 && launcher.getReloadJob() != null; i++) prepare(launcher);
+            helper.assertTrue(launcher.getReloadJob() == null && launcher.getChamberedType() != null
                             && rack.getAmmoCount() == stock - job.reservedCount() && rack.getReservedTotal() == 0,
                     "人力直取完成后应进膛并扣减一次库存");
 
@@ -335,5 +327,11 @@ public final class AmmoReloadGameTest {
 
     private static void assertNear(GameTestHelper helper, double actual, double expected, String message) {
         helper.assertTrue(Math.abs(actual - expected) < EPSILON, message + "：期望 " + expected + "，实际 " + actual);
+    }
+
+    private static void prepare(LauncherSubsystem tube) {
+        tube.onTick();
+        tube.prepareFeed();
+        tube.onPostTick();
     }
 }

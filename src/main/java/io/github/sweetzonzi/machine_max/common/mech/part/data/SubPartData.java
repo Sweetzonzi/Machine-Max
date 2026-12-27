@@ -143,6 +143,15 @@ public class SubPartData {
         this.subsystemData = subsystemData;
     }
 
+    /**
+     * 仅用于刚生成的网络创建快照。库存由子系统全量包给出，不能从组成 NBT 再传一遍弹种。
+     * @param data 新建的子系统标签，不得传入存档或蓝图持有的实例
+     */
+    public static void omitLauncherInventory(CompoundTag data) {
+        data.remove("loaded_belt");
+        data.remove("chambered_type");
+    }
+
     public SubPartData(SubPart subPart) {
         this.customConnectors = subPart.customConnectorData();
         Vector3f position = subPart.getPosition();

@@ -25,6 +25,7 @@ import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectileSur
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesGuidedStatePayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesHitPayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesSpawnPayload;
+import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectileTablePayload;
 import io.github.sweetzonzi.machine_max.network.payload.research.*;
 import io.github.sweetzonzi.machine_max.util.environment.EnvironmentSettings;
 import io.github.sweetzonzi.machine_max.util.environment.EnvironmentWrapper;
@@ -63,7 +64,7 @@ public class MMPayloadRegistry {
         // 12.0.0 新增 WeaponSelectionPayload：双向同步第二层运行期武器激活子集与切弹请求。
         // 13.0.0 将 ControlGroup 与 ActiveWeaponSelection.WireSnapshot 扩展为 4 路武器槽（weapon_1..4），
         // 并经 IWeaponControlHost 统一支持载具座椅与 ARMS-Core 机娘中枢。
-        final PayloadRegistrar input = event.registrar("input:13.0.0");
+        final PayloadRegistrar input = event.registrar("input:14.0.0");
         input.playToServer(MountEditRequest.TYPE, MountEditRequest.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditRequest::handle));
         // TrackLinkData#STREAM_CODEC 依次编码 clockwise 绕向、track_type 型号 id 与 link_count 节数，
@@ -136,7 +137,10 @@ public class MMPayloadRegistry {
         // 37.0.0 方块和水面事件通过 ProjectileSurfacePayload 按附近玩家分发。
         // 38.0.0 登录时冻结交战尺度，世界速度用于弹丸同步和客户端外推。
         // 39.0.0 创建、命中和制导快照携带投射物稳定距离与穿透校正状态。
-        final PayloadRegistrar sync = event.registrar("sync:39.0.0");
+        final PayloadRegistrar sync = event.registrar("sync:40.0.0");
+        // 40：弹种字典、逐管权威状态、按提交顺序的开火与装填声标。
+        sync.playToClient(ProjectileTablePayload.TYPE, ProjectileTablePayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>((packet, context) -> packet.install()));
         sync.playToClient(SimulationScalePayload.TYPE, SimulationScalePayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>((packet, context) -> SimulationScale.install(packet.scale())));
         sync.playToClient(MountEditPayload.TYPE, MountEditPayload.STREAM_CODEC,

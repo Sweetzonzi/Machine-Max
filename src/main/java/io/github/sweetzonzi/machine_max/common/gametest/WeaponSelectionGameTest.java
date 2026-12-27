@@ -271,13 +271,21 @@ public final class WeaponSelectionGameTest {
             gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(
                     List.of(ActiveWeaponSelection.TargetRef.of(mainGun)), false,
                     List.of(ActiveWeaponSelection.TargetRef.of(csamm127)), false,
-                    List.of(new ActiveWeaponSelection.BeltSelection(ActiveWeaponSelection.TargetRef.of(mainGun), 1))), true);
+                    List.of(new ActiveWeaponSelection.BeltSelection(ActiveWeaponSelection.TargetRef.of(mainGun), mainGun.representative(1)))), true);
             helper.assertTrue(delivered(coax762, "crew_gunner_secondary_control_coax762", SignalPins.AIM_FIRE, gunner)
                     == EmptySignal.INSTANCE, "单选切换后退选的 7.62 同轴机枪必须立即释放");
             helper.assertTrue(delivered(csamm127, "crew_gunner_secondary_control_csamm", SignalPins.AIM_FIRE, gunner)
                     instanceof AimInputSignal s2 && s2.firing, "保留选中的 12.7 反狙击机枪应继续开火");
+            vehicle.getSubsystemController().tick();
             helper.assertTrue(targetBelt.equals(mainGun.getSelectedBelt()),
-                    "快照内携带的授权主炮弹链下标切换应在服务端生效");
+                    "快照内的代表架应在本刻选弹裁决时决定主炮目标");
+            gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(
+                    List.of(ActiveWeaponSelection.TargetRef.of(mainGun)), false,
+                    List.of(ActiveWeaponSelection.TargetRef.of(csamm127)), false,
+                    List.of(new ActiveWeaponSelection.BeltSelection(ActiveWeaponSelection.TargetRef.of(mainGun),
+                            coax762.representative(0)))), true);
+            vehicle.getSubsystemController().tick();
+            helper.assertTrue(targetBelt.equals(mainGun.getSelectedBelt()), "主炮不能选用同车同轴机枪的代表架");
 
             helper.succeed();
         } finally {

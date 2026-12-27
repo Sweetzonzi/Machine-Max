@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.client.render.gui.hud;
 
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.AmmoRef;
+
 import com.sighs.apricityui.ApricityUI;
 import com.sighs.apricityui.client.CursorReleaseController;
 import com.sighs.apricityui.event.MouseEvent;
@@ -67,7 +69,7 @@ public final class WeaponSelectorOverlay {
     // 打开期间的本地编辑草稿（松开 Tab 时一次性提交），覆盖全部 4 路武器槽
     private static final EnumMap<ActiveWeaponSelection.Slot, Set<WeaponControllerSubsystem>> draftSlots = createDraftMap();
     private static final EnumMap<ActiveWeaponSelection.Slot, Boolean> draftExplicitEmpty = createEmptyFlagMap();
-    private static final Map<WeaponControllerSubsystem, Integer> draftBelts = new IdentityHashMap<>();
+    private static final Map<WeaponControllerSubsystem, AmmoRef> draftBelts = new IdentityHashMap<>();
     private static boolean dirty;
 
     private static EnumMap<ActiveWeaponSelection.Slot, Set<WeaponControllerSubsystem>> createDraftMap() {
@@ -271,7 +273,7 @@ public final class WeaponSelectorOverlay {
             slotSnaps.add(new ActiveWeaponSelection.SlotSnapshot(refs, explicitEmpty));
         }
         List<ActiveWeaponSelection.BeltSelection> belts = new ArrayList<>(draftBelts.size());
-        for (Map.Entry<WeaponControllerSubsystem, Integer> entry : draftBelts.entrySet()) {
+        for (Map.Entry<WeaponControllerSubsystem, AmmoRef> entry : draftBelts.entrySet()) {
             WeaponControllerSubsystem wc = entry.getKey();
             if (wc.isActive() && !wc.isDestroyed() && !wc.getSubPart().isRemoved) {
                 belts.add(new ActiveWeaponSelection.BeltSelection(ActiveWeaponSelection.TargetRef.of(wc), entry.getValue()));
@@ -590,7 +592,7 @@ public final class WeaponSelectorOverlay {
 
     private static void onBeltClicked(ActiveWeaponSelection.Slot slot, WeaponControllerSubsystem wc,
                                       int beltIndex, boolean rightClick) {
-        draftBelts.put(wc, beltIndex);
+        draftBelts.put(wc, wc.representative(beltIndex));
         Set<WeaponControllerSubsystem> set = draftSlots.get(slot);
         if (!set.contains(wc)) {
             if (!rightClick) set.clear();
@@ -608,14 +610,15 @@ public final class WeaponSelectorOverlay {
     }
 
     private static int resolveSelectedBeltIndex(WeaponControllerSubsystem wc, List<AmmoBelt> belts) {
-        Integer drafted = draftBelts.get(wc);
-        if (drafted != null && drafted >= 0 && drafted < belts.size()) return drafted;
+        var drafted = draftBelts.get(wc);
+        if (drafted != null) for (int i = 0; i < belts.size(); i++)
+            if (drafted.equals(wc.representative(i))) return i;
         AmmoBelt selected = wc.getSelectedBelt();
         if (selected != null) {
             int idx = belts.indexOf(selected);
             if (idx >= 0) return idx;
         }
-        return belts.isEmpty() ? -1 : 0;
+        return -1;
     }
 
     private static String formatAmmoBadge(HudWeaponSnapshot snap, List<AmmoBelt> belts, int selectedIdx) {

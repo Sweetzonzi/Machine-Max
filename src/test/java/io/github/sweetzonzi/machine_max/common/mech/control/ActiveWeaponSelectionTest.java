@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.control;
 
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.AmmoRef;
+
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.network.payload.WeaponSelectionPayload;
@@ -147,7 +149,7 @@ class ActiveWeaponSelectionTest {
                                 new ActiveWeaponSelection.TargetRef(104, 0)
                         ), false)
                 ),
-                List.of(new ActiveWeaponSelection.BeltSelection(new ActiveWeaponSelection.TargetRef(101, 2), 1))
+                List.of(new ActiveWeaponSelection.BeltSelection(new ActiveWeaponSelection.TargetRef(101, 2), new AmmoRef(102, 1)))
         );
         WeaponSelectionPayload payload = new WeaponSelectionPayload(77, 3, snapshot);
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
@@ -168,7 +170,7 @@ class ActiveWeaponSelectionTest {
                 false,
                 List.of(),
                 true,
-                List.of(new ActiveWeaponSelection.BeltSelection(new ActiveWeaponSelection.TargetRef(101, 2), 1))
+                List.of(new ActiveWeaponSelection.BeltSelection(new ActiveWeaponSelection.TargetRef(101, 2), new AmmoRef(102, 1)))
         );
         WeaponSelectionPayload payload = new WeaponSelectionPayload(77, 3, snapshot);
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());

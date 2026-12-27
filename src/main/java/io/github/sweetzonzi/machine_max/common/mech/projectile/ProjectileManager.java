@@ -9,7 +9,6 @@ import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkSection;
 import cn.solarmoon.spark_core.physics.terrain.SectionSnapshot;
 import cn.solarmoon.spark_core.physics.terrain.voxel.PhysicsTerrainVoxels;
-import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import io.github.sweetzonzi.ballistics_framework.api.trajectory.DensityFunction;
@@ -29,6 +28,8 @@ import io.github.sweetzonzi.machine_max.common.mech.trajectory.TrajectoryStep;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
+import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesSpawnPayload.SpawnEntry;
+import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectileTablePayload;
 import net.minecraft.world.phys.AABB;
 import com.jme3.bullet.collision.PhysicsCollisionObject;
 import com.jme3.bullet.collision.PhysicsRayTestResult;
@@ -277,7 +278,7 @@ public class ProjectileManager {
      * 投射物的 position/velocity，主线程 flush 时若读引用将得到已被积分的值，
      * 导致客户端接收到错误的生成位置（非炮口）。快照在构造瞬间凝固数据。
      */
-    private final ConcurrentLinkedQueue<PendingSpawn> pendingProjectiles = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<SpawnEntry> pendingProjectiles = new ConcurrentLinkedQueue<>();
 
     /**
      * 待主线程批量广播的命中同步事件队列。
@@ -501,24 +502,11 @@ public class ProjectileManager {
         // volatile write 必须在所有 SoA 数组写入与登记之后，确保主线程读取 count 时数据已完整
         count = i + 1;
 
-        // 服务端：入队快照（炮口位置和初速，cloned 防止后续物理积分覆盖）
-        // 由主线程 flushProjectileEntities 统一处理 Entity 创建和发包。
-        // 地形预载不在这里发起：从物理线程投递的即时任务最早只能被 LevelTickEvent.Post 取出，
-        // 那一 tick 的 requestStep 已经过去，比 LauncherSubsystem 在开火瞬间交出的首段晚整整一个 tick
+        // 生产端先提交不可变出生数据，本弹才可参与后续弹道步进。
         if (!level.isClientSide()) {
-            pendingProjectiles.add(new PendingSpawn(id,
-                    proj.getProjectileType().getRegistryKey(),
-                    pos.clone(),   // ★ 必须 clone：Vector3f 会被后续物理积分修改
-                    vel.clone(), remainingStableDistance[i]));
+            pendingProjectiles.add(new SpawnEntry(id, ProjectileTablePayload.id(proj.getProjectileType().getRegistryKey()),
+                    pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, remainingStableDistance[i]));
         }
-    }
-
-    /**
-     * 检查世界坐标位置的区块是否已加载（仅服务端）
-     */
-    private boolean isChunkLoadedAt(Vector3f pos) {
-        if (!(level instanceof ServerLevel serverLevel)) return false;
-        return serverLevel.isPositionEntityTicking(BlockPos.containing(pos.x, pos.y, pos.z));
     }
 
     /**
@@ -902,37 +890,26 @@ public class ProjectileManager {
         if (pendingProjectiles.isEmpty()) return;
 
         // ① 清空队列，收集本批所有快照（含已销毁的投射物——客户端需要生成视觉效果）
-        List<PendingSpawn> spawns = new ArrayList<>();
-        PendingSpawn s;
+        List<SpawnEntry> spawns = new ArrayList<>();
+        SpawnEntry s;
         while ((s = pendingProjectiles.poll()) != null) {
             spawns.add(s);
         }
         if (spawns.isEmpty()) return;
 
         // ② 逐个创建 Entity（仅存活 + 区块已加载的投射物）
-        for (PendingSpawn spawn : spawns) {
+        for (SpawnEntry spawn : spawns) {
             int idx = findIndexByObjId(spawn.objId());
             if (idx < 0) continue;
 
-            Vector3f pos = spawn.position();
-            if (isChunkLoadedAt(pos)) {
+            if (level instanceof ServerLevel server && server.isPositionEntityTicking(
+                    BlockPos.containing(spawn.posX(), spawn.posY(), spawn.posZ()))) {
                 createProjectileEntity(idx);
                 needsEntityRecreate[idx] = false;
             }
         }
 
-        // ③ 批量发包（从快照构造 SpawnEntry，初速/炮口位置精确）
-        if (level instanceof ServerLevel serverLevel) {
-            List<ProjectilesSpawnPayload.SpawnEntry> entries = new ArrayList<>(spawns.size());
-            for (PendingSpawn spawn : spawns) {
-                Vector3f p = spawn.position();
-                Vector3f v = spawn.velocity();
-                entries.add(new ProjectilesSpawnPayload.SpawnEntry(
-                        spawn.objId(), spawn.typeKey(),
-                        p.x, p.y, p.z, v.x, v.y, v.z, spawn.stability()));
-            }
-            ProjectilesSpawnPayload.broadcast(serverLevel, entries);
-        }
+        if (level instanceof ServerLevel serverLevel) ProjectilesSpawnPayload.broadcast(serverLevel, spawns);
     }
 
     /**
@@ -948,14 +925,17 @@ public class ProjectileManager {
      * 客户端收到后会逐条更新 SoA 状态并播放粒子特效。
      */
     private void flushPendingHitSyncs() {
-        if (level instanceof ServerLevel server && !pendingSurfaces.isEmpty()) {
-            List<ProjectileSurfaceHit> surfaces = new ArrayList<>();
+        // 先截取命中，再排空创建。排空期间发生的命中留在队列中，不能越过本弹创建包。
+        List<ProjectileSurfaceHit> surfaces = null;
+        if (!pendingSurfaces.isEmpty()) {
+            surfaces = new ArrayList<>();
             ProjectileSurfaceHit hit;
             while ((hit = pendingSurfaces.poll()) != null) surfaces.add(hit);
-            ProjectileSurfacePayload.broadcast(server, surfaces);
         }
-        if (pendingHitSyncs.isEmpty()) return;
-
+        if (pendingHitSyncs.isEmpty() && surfaces == null) {
+            flushProjectileEntities();
+            return;
+        }
         List<ProjectilesHitPayload.HitEntry> entries = new ArrayList<>();
         PendingHitSync h;
         while ((h = pendingHitSyncs.poll()) != null) {
@@ -970,6 +950,8 @@ public class ProjectileManager {
                     h.newVelocity() != null ? h.newVelocity().z : 0,
                     hitBlockPosLong, h.stability(), h.covered(), h.travel()));
         }
+        flushProjectileEntities();
+        if (surfaces != null && level instanceof ServerLevel server) ProjectileSurfacePayload.broadcast(server, surfaces);
         if (entries.isEmpty()) return;
 
         if (level instanceof ServerLevel serverLevel) {
@@ -1283,8 +1265,7 @@ public class ProjectileManager {
     public void postTick() {
         // ★ 物理线程延迟的代理实体清理（必须在 ChunkMap.tick() 之后执行）
         cleanOrphanedEntities();
-        flushProjectileEntities();   // ① 先发创建包，确保客户端 SoA 中有该投射物
-        flushPendingHitSyncs();      // ② 再发命中包，保证创建包严格先于命中包到达
+        flushPendingHitSyncs();      // 截取命中后先发创建包，再发命中包
         flushPendingDetonations();   // ③ 最后执行战斗部效果（主线程）
         flushAuthoritativeState();   // ④ 权威位姿快照（制导弹）
         postTickAndSync();
@@ -2327,26 +2308,6 @@ public class ProjectileManager {
             Vec3 origin,
             List<WorldEffect> warheads,
             @Nullable Entity attacker
-    ) {}
-
-    /**
-     * 物理线程捕获的投射物创建快照，等待主线程创建 Entity 并广播。
-     * <p>
-     * 物理线程创建投射物后立即捕获炮口位置、初速和类型键，
-     * 入队到 {@link #pendingProjectiles}。主线程 flush 时读取快照中的凝固数据，
-     * 而非从 {@link BallisticProjectile} 引用读取已被物理积分覆盖的当前值。
-     *
-     * @param objId    DestroyableObject ID
-     * @param typeKey  投射物类型注册键
-     * @param position 炮口世界坐标（JME Vector3f，已 clone 独立副本）
-     * @param velocity 初速矢量（JME Vector3f，已 clone 独立副本）
-     * @param stability 出膛时的有符号稳定距离，mm
-     */
-    private record PendingSpawn(
-            int objId,
-            ResourceLocation typeKey,
-            Vector3f position,
-            Vector3f velocity, float stability
     ) {}
 
     /**

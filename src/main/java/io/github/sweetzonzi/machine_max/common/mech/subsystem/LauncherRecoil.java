@@ -6,21 +6,13 @@ import java.util.UUID;
 
 /** 单管主线程按本轮发数取冲击强度，按跨轮累计序号取噪声样本。 */
 final class LauncherRecoil {
-    private static final int SETTLE_TICKS = 5;
     private static final long X = 0x3817c41f6b23ad95L;
     private static final long Y = 0xfbe53ead94ca8167L;
-
-    /** 扣弹时冻结，物理线程按整发消费。向右、向上为正，单位为度/秒。 */
-    record Kick(long shotIndex, double right, double up) {}
 
     private final LauncherRecoilAttr profile;
     private final long key;
     private long shotIndex;
-    // 客户端的弹膛可能还保有服务端刚扣掉的那一发。给本地预测三个业务 tick 追上同一批提交。
-    private final long[] confirmations = new long[3];
-    private int cursor;
-    private long authority = -1;
-    private int idleTicks;
+    double right, up;
 
     LauncherRecoil(LauncherRecoilAttr profile, UUID part, String subPart, String launcher) {
         this.profile = profile;
@@ -32,42 +24,26 @@ final class LauncherRecoil {
         return shotIndex;
     }
 
-    /**
-     * 主线程扣弹后按本轮发次冻结冲击，累计序号跨连射延续。
-     *
-     * @param roundsInBurst 本管在本轮连射中已提交的整发数，不含当前发
-     * @return 当前发的累计序号与两轴角速度增量（度/秒）
-     */
-    Kick commit(long roundsInBurst) {
+    /** 服务端仅在扣弹成功后推进。结果直接写入队列条目的两个标量。 */
+    LauncherRecoil commit(long roundsInBurst) {
+        return sample(shotIndex + 1, roundsInBurst);
+    }
+
+    void baseline(long index) {
+        shotIndex = index;
+    }
+
+    /** 第一个参数来自权威整发序号，第二个是本连发中此前已成功的发数。 */
+    LauncherRecoil sample(long n, long roundsInBurst) {
+        shotIndex = n;
         double progress = Math.min(1.0, (double) roundsInBurst / (profile.shotsToFull() - 1));
-        idleTicks = 0;
-        return sample(++shotIndex, progress);
-    }
-
-    /**
-     * 客户端每个业务收尾执行一次。全量基线立即生效。运行期按各批的到达时间推迟编号下限，
-     * 让先收到权威扣弹、后模拟出膛的同一发共用编号。漏预测只跳号，绝不补造冲击。
-     */
-    void reconcile(long confirmed, boolean idle) {
-        if (authority < 0) shotIndex = Math.max(shotIndex, confirmed);
-        if (confirmed > authority) {
-            authority = confirmed;
-            idleTicks = 0;
-        }
-        shotIndex = Math.max(shotIndex, confirmations[cursor]);
-        confirmations[cursor] = authority;
-        cursor = (cursor + 1) % confirmations.length;
-        if (!idle) idleTicks = 0;
-        else if (shotIndex > authority && ++idleTicks >= SETTLE_TICKS) shotIndex = authority;
-    }
-
-    Kick sample(long n, double progress) {
         double p = profile.horizontalBias();
         var random = profile.randomAmount();
         double x = horizontal(n, profile.meanShotsPerDirection());
         double y = signed(n, Y);
-        return new Kick(n, profile.horizontal().at(progress) * (p + (1 - Math.abs(p)) * random.horizontal() * x),
-                profile.vertical().at(progress) * (1 + random.vertical() * y));
+        right = profile.horizontal().at(progress) * (p + (1 - Math.abs(p)) * random.horizontal() * x);
+        up = profile.vertical().at(progress) * (1 + random.vertical() * y);
+        return this;
     }
 
     // 每 N 发两个区间。奇数 N 交替使用短段与长段，大序号只在求区间内相位时转浮点数。

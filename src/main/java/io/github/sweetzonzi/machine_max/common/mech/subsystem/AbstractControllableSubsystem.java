@@ -84,7 +84,6 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
     private record PendingWeaponDelivery(boolean firing, int priority) {
     }
 
-
     protected AbstractControllableSubsystem(ISubsystemHost owner, String name, BasicSubsystemDynamicAttr attr) {
         this(owner, name, attr, null);
     }
@@ -138,7 +137,6 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
         super.onVehicleStructurePreChanged();
         clearInputSignals();
     }
-
 
     // ===== 摄像机发现 =====
 
@@ -529,7 +527,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
             WeaponControllerSubsystem target = ActiveWeaponSelection.resolveRef(allCandidates, entry.controller());
             if (target == null) continue;
             int priority = allowedPriority.getOrDefault(target, 0);
-            target.selectBeltByIndex(entry.beltIndex(), this, priority);
+            target.selectBelt(entry.provider(), this, priority);
         }
     }
 

@@ -16,43 +16,14 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * 再生弹药架子系统。<br>
- * 只持有库存、自身再生与<b>弹药预留</b>：数字存量、再生进度、交付规格 {@code belt_definition}、
- * 各作业的预留量。它不做装填计时，也不向任何人推送进度——装填进度记在 {@link LauncherSubsystem} 的作业上。
- * <p>
- * <b>提供者角色：</b>本架只出库存，运输由别人完成——接了一台自动装弹机的管，由机械运输者沿自己的
- * 喂弹线来取弹；武器型号自己声明了人力路的管，由本管的人力运输者（{@link LoaderRoster}）在人工段里
- * 直接从本架取弹。两种路径的库存承诺是同一份预留表，受理与撤销口径不因运输者是谁而变；本架不知道
- * 接收者是谁，"哪根管占着这一份"只由作业身份表达。
- * <p>
- * <b>预留：</b>每条作业在受理时按整次作业取一份 {@code q}（{@link #reserve}），可分配库存随之减少，
- * 但实际库存 {@code N} 在交付那一刻才扣（{@link #deliverReserved}）。已取得预留的作业不受其他作业
- * 抢走可分配库存的影响；预留被撤销（来源失效、强制损失、作业终止）时只减少承诺，不补弹。
- * 任意时刻 {@code 0 ≤ R = Σq ≤ N}，{@link #trimReservationsToStock} 维护这条不变量。
- * <p>
- * <b>两端账本：</b>预留表、本端库存与三项累计量（产出／收回／交付）在两端都维护，因此受理、交付与
- * 退弹在客户端也是真实的状态变更，只是不产生物品、不扣真实能源。客户端收到权威样本时按
- * "权威库存 + 未确认产出 + 未确认收回 − 未确认交付"重算本端库存；库存代次变化（殉爆、强制损失）
- * 或投影越界即放弃本端尾部、整体改认权威值。需要付费的产出只由服务端完成，客户端等权威结果。
- * <p>
- * 交付单位是一份 {@link AmmoBelt}：每次兑现按模板给一份独立实例，发数是该作业的预留量；
- * 取走后按 {@code regen_delay} 暂停，再按 {@code regen_per_minute} 与 {@code regen_round_by_round}
- * 决定逐发产出还是整批回满。
- * <p>
- * 计时器一律记<b>已消耗量</b>并只在 {@link #onTick()} 里自增自减，不记"开始时刻"：开始时刻是本机
- * {@link #tickCount} 的读数，跨存档没有意义；而计数天然满足两条要求——停摆期间（未激活 /
- * 已摧毁，{@link #onTick()} 提前返回）计时不走，恢复后接着原进度；存档直接存那个计数本身。
- * <p>
- * 耐久是普通子系统的一份：归零由基类判毁，摧毁边沿触发自身库存殉爆，恢复门槛沿用基类的 30%。<br>
- * 能量消耗通过 {@link EnergyGrid#consumeEnergy(float)} 瞬时抽取，不实现 {@code IEnergyConsumer} 接口。
+ * 再生弹药架。服务端按作业对象预留，交付时才扣实际库存。可申请量扣除未交付的预留。
+ * 客户端只外推进度条，实际库存和可申请量由服务器在本刻末分别采样。
  */
 public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSupplier {
 
@@ -62,25 +33,8 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
     private static final EntityDataAccessor<Integer> AMMO_COUNT_ID =
             SynchedEntityData.defineId(RegenAmmoRackSubsystem.class, EntityDataSerializers.INT);
 
-    /** 累计成功产出（权威值；客户端本地另有一份，见 {@link #producedRounds}）。 */
-    private static final EntityDataAccessor<Long> PRODUCED_ROUNDS_ID =
-            SynchedEntityData.defineId(RegenAmmoRackSubsystem.class, EntityDataSerializers.LONG);
-
-    /** 累计收回（旧弹链退弹、整份换装返还）。 */
-    private static final EntityDataAccessor<Long> RETURNED_ROUNDS_ID =
-            SynchedEntityData.defineId(RegenAmmoRackSubsystem.class, EntityDataSerializers.LONG);
-
-    /** 累计已交付（兑现预留时扣掉的发数）。 */
-    private static final EntityDataAccessor<Long> DELIVERED_ROUNDS_ID =
-            SynchedEntityData.defineId(RegenAmmoRackSubsystem.class, EntityDataSerializers.LONG);
-
-    /**
-     * 库存代次：殉爆、强制损失这类<b>非预测业务</b>改变库存时由服务端递增。<br>
-     * 客户端收到新代次即放弃本地投影，直接改认权威库存与权威累计量。
-     */
-    private static final EntityDataAccessor<Integer> STOCK_EPOCH_ID =
+    private static final EntityDataAccessor<Integer> AVAILABLE_ID =
             SynchedEntityData.defineId(RegenAmmoRackSubsystem.class, EntityDataSerializers.INT);
-
     /** 免费再生进度（0~1），只在离散点与完整基线下发。 */
     private static final EntityDataAccessor<Float> REGEN_PROGRESS_ID =
             SynchedEntityData.defineId(RegenAmmoRackSubsystem.class, EntityDataSerializers.FLOAT);
@@ -97,33 +51,11 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
     private static final EntityDataAccessor<Integer> REGEN_DELAY_ID =
             SynchedEntityData.defineId(RegenAmmoRackSubsystem.class, EntityDataSerializers.INT);
 
-    /**
-     * 各作业的预留量 {@code q}：作业身份 → 份数。<br>
-     * <b>两端都维护</b>：受理时新增（{@link #reserve}），交付（{@link #deliverReserved}）与释放
-     * （{@link #releaseReservation}）时整笔删除，没有部分兑现。两端各按本端表求和得到 {@code R}，
-     * 不互相下发：客户端那一份随本地受理与交付增减，凡本端的条目都由本端按作业身份撤销（见
-     * {@link #getReservedTotal()}）。不入存档——读档后未完成的装填重新申请。
-     */
-    private final Map<ReloadJobKey, Integer> reservations = new LinkedHashMap<>();
+    /** 服务端每条在途作业一份，交付或取消时整笔移除。 */
+    private final Map<ReloadJob, Integer> reservations = new LinkedHashMap<>();
 
-    /**
-     * 本端运行态库存：{@link #getAmmoCount()} 的唯一来源。
-     * <p>服务端恒等于同步值；客户端是"权威库存 + 未确认本地产出 + 未确认本地收回 − 未确认本地交付"
-     * 的投影结果，因此在服务端确认之前就能给出本端受理与交付所需的数字。</p>
-     */
+    /** 服务端工作量，客户端取最近一次库存快照。 */
     private int runtimeAmmoCount;
-
-    /**
-     * 本端累计数量。服务端这三项是权威值并写进同步字段；客户端是本端累计值，包含尚未被权威确认的部分。
-     * 未确认量 = 本端累计 − 权威累计，按<b>数量</b>计，不按调用次数计。
-     */
-    private long producedRounds;
-    private long returnedRounds;
-    private long deliveredRounds;
-
-    /** 库存代次；服务端递增并下发，客户端跟随。 */
-    private int stockEpoch;
-
 
     /** 逐发再生的进度（0.0 ~ 1.0+，累积超过 1.0 时产出一发） */
     private float regenProgress = 0f;
@@ -150,10 +82,7 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(AMMO_COUNT_ID, 0);
-        builder.define(PRODUCED_ROUNDS_ID, 0L);
-        builder.define(RETURNED_ROUNDS_ID, 0L);
-        builder.define(DELIVERED_ROUNDS_ID, 0L);
-        builder.define(STOCK_EPOCH_ID, 0);
+        builder.define(AVAILABLE_ID, 0);
         builder.define(REGEN_PROGRESS_ID, 0f);
         builder.define(BATCH_ELAPSED_ID, 0);
         builder.define(BATCH_ACTIVE_ID, false);
@@ -162,44 +91,19 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
 
     // ==================== 库存 ====================
 
-    /**
-     * 本端运行态弹药计数。
-     *
-     * <p>两端都读这一份；服务端它与同步值恒等，客户端它是投影结果。库存对外只有一个读口，
-     * 因此"可分配多少、能不能交付、要不要再生"在两端用同一套判据。</p>
-     */
+    /** 架上实际库存，包含已预留的发数。 */
     public int getAmmoCount() {
         return runtimeAmmoCount;
     }
 
-    /**
-     * 服务端：写入权威库存并同步；客户端：只写本端运行态。
-     *
-     * <p>客户端不能把预测值写进同步字段——那是权威镜像，写进去会让后续投影以预测为基线。</p>
-     */
     private void setAmmoCount(int count) {
         int clamped = Math.clamp(count, 0, getCapacity());
         runtimeAmmoCount = clamped;
-        if (!getLevel().isClientSide()) getSynchedData().set(AMMO_COUNT_ID, clamped);
     }
 
-    /** 服务端：把三项累计量与库存代次写进同步字段。 */
-    private void publishLedger() {
-        if (getLevel().isClientSide()) return;
-        getSynchedData().set(PRODUCED_ROUNDS_ID, producedRounds);
-        getSynchedData().set(RETURNED_ROUNDS_ID, returnedRounds);
-        getSynchedData().set(DELIVERED_ROUNDS_ID, deliveredRounds);
-        getSynchedData().set(STOCK_EPOCH_ID, stockEpoch);
-    }
-
-    /**
-     * 已预留总量 {@code R}：各作业 {@code q} 之和，已包含本作业份额。
-     *
-     * <p>两端都按本端预留表求和：{@code R} 只表达"本端已经承诺出去的份数"，每个条目都由本端按作业身份
-     * 撤销，因此没有需要对齐的外部权威值。</p>
-     */
+    /** 客户端按同批库存差值显示，无须接收每条作业的预留明细。 */
     public int getReservedTotal() {
-        return localReservedTotal();
+        return getLevel().isClientSide() ? runtimeAmmoCount - getSynchedData().get(AVAILABLE_ID) : localReservedTotal();
     }
 
     /** 本端预留表的份额之和。 */
@@ -211,34 +115,17 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
 
     /** 可分配库存 {@code N - R}：可供尚未受理的作业申请的份数 */
     public int getAvailableCount() {
-        return Math.max(0, getAmmoCount() - getReservedTotal());
+        return getLevel().isClientSide() ? getSynchedData().get(AVAILABLE_ID)
+                : Math.max(0, getAmmoCount() - localReservedTotal());
     }
 
-    /**
-     * 该作业在本端的预留量。
-     *
-     * <p>两端都读自己的预留表：客户端受理时会真的写入这一份，因此承诺判据与服务端同一口径。</p>
-     *
-     * @param key 作业身份
-     * @return 该作业的 {@code q}；没有预留时为 0
-     */
-    public int reservedFor(ReloadJobKey key) {
+    public int reservedFor(ReloadJob key) {
         return reservations.getOrDefault(key, 0);
     }
 
-    /**
-     * 为一条作业预留弹药：可分配库存立即减少，实际库存不动。<br>
-     * 预留量取 {@code q = min(可分配库存, wanted)}，不足一份也能开工（交付时按 {@code q} 发）。
-     * 同一身份重复申请沿用原份额，不叠加；{@link ReloadJobKey#NONE} 不产生预留。
-     * <p>两端都只改本端预留表：跨端对齐靠"本端的条目由本端按作业身份撤销"，没有下发的总量。
-     * <p><b>调用线程：</b>主线程（受理点，两端通用）。
-     *
-     * @param key    作业身份
-     * @param wanted 本次最多想预留多少发（通常是交付规格的长度）
-     * @return 实际预留量 {@code q}；没有可分配库存时返回 0
-     */
-    private int reserveCount(ReloadJobKey key, int wanted) {
-        if (key.isNone() || wanted <= 0) return 0;
+    /** 重入时沿用已承诺的数量。 */
+    private int reserveCount(ReloadJob key, int wanted) {
+        if (key == null || wanted <= 0) return 0;
         int existing = reservedFor(key);
         if (existing > 0) return existing;
         int granted = Math.min(getAvailableCount(), wanted);
@@ -247,72 +134,25 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         return granted;
     }
 
-    /**
-     * 为一条作业取得整次作业的弹药预留：可分配库存立即减少，实际库存不动。<br>
-     * 份额取 {@code q = min(可分配库存, 规格长度)}；同一身份重复申请沿用原份额。
-     * <p><b>调用线程：</b>主线程（受理点，两端通用）。
-     */
     @Override
-    @Nullable
-    public IAmmoSupplier.Grant reserve(ReloadJobKey key) {
-        if (key.isNone() || !isOperational()) return null;
-        AmmoBelt spec = attr.beltDefinition;
-        int granted = reserveCount(key, spec.length());
-        if (granted <= 0) return null;
-        return new IAmmoSupplier.Grant(spec.freshCopy(), granted);
+    public int reserve(ReloadJob key) {
+        if (getLevel().isClientSide() || key == null || !isOperational()
+                || !key.spec.equals(attr.beltDefinition.spec())) return 0;
+        return reserveCount(key, key.spec.length());
     }
 
-    /**
-     * 按身份撤销一条作业的预留：只减少承诺，不改动实际库存、不补弹。<br>
-     * 重复撤销、撤销不存在的身份都是无操作。
-     * <p><b>调用线程：</b>主线程（两端通用）。
-     *
-     * @param key 作业身份
-     */
-    public void releaseReservation(ReloadJobKey key) {
-        if (key.isNone()) return;
+    public void releaseReservation(ReloadJob key) {
+        if (getLevel().isClientSide()) return;
         reservations.remove(key);
     }
 
-    /**
-     * 兑现一条作业的预留：按该身份扣减本端库存并生成交付实例。<br>
-     * 同一身份只兑现一次——预留在此处删除，重复调用返回 {@code null}，不会扣第二次。
-     * 客户端的兑现只改预测运行态与本地累计量，交付实例是独立 {@link AmmoBelt}，不产生真实物品。
-     * <p><b>调用线程：</b>主线程（交付点，两端通用）。
-     *
-     * @param key 作业身份
-     * @return 交付实例，发数等于该作业的预留量；没有预留时返回 {@code null}
-     */
-    @Nullable
-    public AmmoBelt deliverReserved(ReloadJobKey key) {
-        if (key.isNone()) return null;
+    public int deliverReserved(ReloadJob key) {
+        if (getLevel().isClientSide() || key == null) return 0;
         Integer granted = reservations.remove(key);
-        if (granted == null || granted <= 0) return null;
-        deliveredRounds += granted;
+        if (granted == null || granted <= 0) return 0;
         setAmmoCount(runtimeAmmoCount - granted);
         applyDeliveryDelay();
-        publishLedger();
-        return attr.beltDefinition.freshCopy(granted);
-    }
-
-    /**
-     * 维护 {@code R ≤ N}：实际库存因非交付原因减少后，按 {@link ReloadJobKey} 元组升序排列预留键，
-     * 从最大键起整笔撤销，直到剩余预留总量不超过新的实际库存。<br>
-     * 只在服务端做：库存的权威值在那边，客户端没有可裁的权威库存。客户端多出的条目随之失效——
-     * 被裁掉的那条作业在服务端按"预留不在了"收尾，结束结果到达时客户端按身份释放本端那一条。
-     * 保留的份额不被静默缩小。
-     * <p><b>调用线程：</b>主线程（服务端）。
-     */
-    private void trimReservationsToStock() {
-        if (getLevel().isClientSide()) return;
-        int total = getReservedTotal();
-        if (total <= getAmmoCount()) return;
-        List<ReloadJobKey> keys = new ArrayList<>(reservations.keySet());
-        keys.sort(Comparator.naturalOrder());
-        for (int i = keys.size() - 1; i >= 0 && total > getAmmoCount(); i--) {
-            Integer granted = reservations.remove(keys.get(i));
-            if (granted != null) total -= granted;
-        }
+        return granted;
     }
 
     /** 存量上限，来自型号的 {@code capacity} */
@@ -367,38 +207,23 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         regenDelayRemainingTicks = (int) (delay * 20f); // 秒 → tick
         // 延迟刷新时重置再生进度；库存已归零时保留已有进度（避免空仓丢进度）
         if (getAmmoCount() > 0) regenProgress = 0f;
-        publishRegenState();
     }
 
-    /**
-     * 接收一份退还的弹药。<br>
-     * 收下条件三条，都由本架自己判：① 本架可储存（未摧毁、非恢复锁存）；② 内容里的弹种都在本架允许范围内
-     * ——收进发不出去的弹种只会让计数与实际供给能力脱节；③ 剩余容量装得下这一份的余量。
-     * 三条都满足才按剩余发数计入库存，并丢弃弹序与容器信息（架只记数量）。
-     * <p>两端都收：退还属于免费业务，服务端写权威与累计量，客户端只改预测运行态。
-     *
-     * @param belt 退还的那一份弹药
-     * @return true 表示已收下并计入库存
-     */
     @Override
     public boolean returnBelt(AmmoBelt belt) {
-        if (!isOperational()) return false;
-        if (!allowsEveryAmmo(belt)) return false;
-        int amount = belt.remaining();
-        if (amount <= 0) return true;
-        if (getAmmoCount() + amount > getCapacity()) return false;
-        returnedRounds += amount;
-        setAmmoCount(runtimeAmmoCount + amount);
-        publishLedger();
-        return true;
+        return attr.beltDefinition.spec().equals(belt.spec()) && restore(belt.remaining());
     }
 
-    /** 该份内容的弹种是否都落在本架允许范围内（即交付模板里出现过的弹种）。 */
-    private boolean allowsEveryAmmo(AmmoBelt belt) {
-        List<ResourceLocation> allowed = attr.beltDefinition.ammoTypes();
-        for (ResourceLocation ammo : belt.ammoTypes()) {
-            if (!allowed.contains(ammo)) return false;
-        }
+    @Override
+    public boolean returnRound(ProjectileType round) {
+        return attr.beltDefinition.ammoTypes().contains(round.getRegistryKey()) && restore(1);
+    }
+
+    /** 直接退膛的一发没有容器。成链退回先校验完整规格，避免在不同弹序之间转换库存。 */
+    private boolean restore(int amount) {
+        if (getLevel().isClientSide() || !isOperational() || amount < 0 || amount > getCapacity() - runtimeAmmoCount)
+            return false;
+        setAmmoCount(runtimeAmmoCount + amount);
         return true;
     }
 
@@ -419,16 +244,9 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         return getAvailableCount();
     }
 
-    /**
-     * 该作业的预留是否还在。
-     *
-     * <p>两端读各自的预留表，判据相同：客户端受理时真的写下了一份，因此承诺消失能立刻发现，
-     * 不必靠"实际库存还够"这类保守近似。</p>
-     */
     @Override
-    public boolean holdsReservation(ReloadJobKey key, int reservedCount) {
-        if (key == null || key.isNone()) return false;
-        return reservedFor(key) > 0;
+    public boolean holdsReservation(ReloadJob key, int reservedCount) {
+        return reservedCount > 0 && reservedFor(key) == reservedCount;
     }
 
     /** 没有作业时本架在忙哪一段：再生／回充阶段直接透了给显示层。 */
@@ -491,27 +309,10 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         return (float) getAmmoCount() / cap;
     }
 
-    /**
-     * 公开库存与再生读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
-     * <p>
-     * 字段 {@code ammo} 是架上余量（发），取同步值：它就是权威值在客户端的那份镜像，而
-     * {@link #getAmmoCount()} 是叠加了本端预测的运行态，给显示用会让 HUD 与真实库存差一个单程。
-     * <p>
-     * 字段 {@code regen_progress} 是当前再生动作的完成比例 {@code [0,1]}：整批回充报这一批已经走过的
-     * 比例，逐发再生报这一发积累的比例，没有再生动作时为 {@code 0}。它与
-     * {@link #getRegenProgress()} 的区别正在空闲相位——那个读口在空闲时把"余量 / 容量"当储备水平报，
-     * 适合直接喂进度条；这里空闲就是 0，储备水平由 {@code ammo} 与型号容量表达，两者不重复。
-     * <p>
-     * 两个字段都只读同步值与本端型号参数，不读本端预测出来的运行态字段，物理线程因此也能读。
-     * <p>
-     * <b>调用线程：</b>主线程或物理线程，只读同步值。
-     *
-     * @param field 精确小写字段键：{@code ammo}、{@code regen_progress}
-     * @return 余量或再生进度；不是这些字段时交给父类按无读数处理
-     */
+    /** 动画查询与 HUD 共用实际库存及再生进度。 */
     @Override
     protected double readPresentationValue(String field) {
-        if ("ammo".equals(field)) return getSynchedData().get(AMMO_COUNT_ID);
+        if ("ammo".equals(field)) return getAmmoCount();
         if ("regen_progress".equals(field)) return regenerationProgress();
         return super.readPresentationValue(field);
     }
@@ -523,23 +324,9 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
      * 已消耗量与按型号现算的总时长，逐发用的是同步的这一发进度与同步库存。
      */
     private float regenerationProgress() {
-        int capacity = getCapacity();
-        if (capacity <= 0) return 0f;
-        if (getSynchedData().get(BATCH_ACTIVE_ID)) {
-            return progressOf(getSynchedData().get(BATCH_ELAPSED_ID), batchTotalTicks());
-        }
-        boolean roundByRound = attr.staticAttribute.isRegenRoundByRound()
-                && attr.staticAttribute.getRegenPerMinute() > 0f;
-        if (roundByRound && getSynchedData().get(AMMO_COUNT_ID) < capacity) {
-            return Math.clamp(getSynchedData().get(REGEN_PROGRESS_ID), 0f, 1f);
-        }
-        return 0f;
+        return isBatchReloading || isRegenerating() ? getRegenProgress() : 0f;
     }
 
-    /**
-     * 是否处于逐发再生中：逐发模式、速率大于零，且库存没满。<br>
-     * 不看进度是否已经涨过零：刚取走那一 tick 的零进度也是"再生中"。
-     */
     private boolean isRegenerating() {
         return attr.staticAttribute.isRegenRoundByRound()
                 && attr.staticAttribute.getRegenPerMinute() > 0f
@@ -605,11 +392,8 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         Entity attacker = getLastDamageAttacker();
         // 先消耗库存再交给普通爆炸服务：本次起爆后该单元不再有弹药可供
         setAmmoCount(0);
-        // 殉爆属于非预测业务：代次前进，让客户端放弃本地投影，直接改认权威库存
-        stockEpoch++;
         // 库存归零之后，架内已预留的份额也没有弹可兑现：按身份整笔撤销，不留 R > N
-        trimReservationsToStock();
-        publishLedger();
+        reservations.clear();
         ExplosionManager.get(getLevel()).detonate(
                 origin, composition.toExplosionParams(), getLevel().random.nextLong(), ignoredKeys, attacker);
     }
@@ -623,6 +407,13 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
 
         // ① 推进再生延迟计时器
         if (regenDelayRemainingTicks > 0) regenDelayRemainingTicks--;
+
+        if (getLevel().isClientSide()) {
+            if (regenDelayRemainingTicks > 0) return;
+            if (isBatchReloading) batchElapsedTicks = Math.min(batchTotalTicks(), batchElapsedTicks + 1);
+            else if (isRegenerating()) regenProgress = Math.min(1f, regenProgress + attr.staticAttribute.getRegenPerMinute() / 1200f);
+            return;
+        }
 
         // ② 弹药再生（延迟计时未结束时暂停再生）
         if (regenDelayRemainingTicks <= 0) {
@@ -646,15 +437,9 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         batchElapsedTicks = 0;
         isBatchReloading = false;
         regenDelayRemainingTicks = 0;
-        publishRegenState();
     }
 
-    /**
-     * 随打随产：每 tick 累积再生进度，达到 1.0 时产出一发。
-     *
-     * <p>免费再生两端都跑：没有能源支出的产出属于可预测业务，客户端各自推进同一套进度。
-     * 需要付费的产出只由服务端完成——客户端没有能源支出预测，等权威库存与累计量到达。</p>
-     */
+    /** 服务端按整发支付，缺电最多保留一发就绪进度。 */
     private void tickRegenRoundByRound() {
         float perMinute = attr.staticAttribute.getRegenPerMinute();
         if (perMinute <= 0f) return;
@@ -664,34 +449,25 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         regenProgress += perMinute / 1200f;
 
         while (regenProgress >= 1.0f && getAmmoCount() < getCapacity()) {
-            if (!canProduceLocally()) break;
+            if (!payForOneRound()) {
+                regenProgress = 1f;
+                break;
+            }
             produceRounds(1);
             regenProgress -= 1.0f;
         }
+        if (runtimeAmmoCount >= getCapacity()) regenProgress = 0f;
     }
 
-    /**
-     * 本次产出一发是否可以在本端完成：免费产出两端都行；需要付费的产出只有服务端能做。
-     *
-     * <p>服务端付费时从能源网瞬时抽取，抽不到就暂停这一批；客户端不扣真实能源，直接等权威产出。</p>
-     */
-    private boolean canProduceLocally() {
+    private boolean payForOneRound() {
         float energyCost = attr.staticAttribute.getEnergyCostPerRound();
         if (energyCost <= 0f) return true;
-        if (getLevel().isClientSide()) return false;
         return tryConsumeEnergy(energyCost);
     }
 
-    /**
-     * 记一次成功产出：推进本端累计量与本端库存；服务端同时写同步字段。
-     *
-     * @param rounds 本次产出数量
-     */
     private void produceRounds(int rounds) {
         if (rounds <= 0) return;
-        producedRounds += rounds;
         setAmmoCount(runtimeAmmoCount + rounds);
-        publishLedger();
     }
 
     /**
@@ -705,12 +481,7 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         return Math.max(1, (int) (getCapacity() / perMinute * 1200));
     }
 
-    /**
-     * 批量产出：打空后触发冷却，冷却结束后一次性回满。
-     *
-     * <p>整批产出同样按是否付费分流：免费批次两端都跑；付费批次只在服务端成立，客户端等权威
-     * 库存回来，不预支能源额度。</p>
-     */
+    /** 整批回充开始前一次性支付，进度结束后才入库。 */
     private void tickBatchReload() {
         if (getAmmoCount() == 0 && !isBatchReloading) {
             float perMinute = attr.staticAttribute.getRegenPerMinute();
@@ -719,7 +490,6 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
             // 扣除整批能量（客户端不扣，也不自建这一批）
             float totalEnergy = getCapacity() * attr.staticAttribute.getEnergyCostPerRound();
             if (totalEnergy > 0f) {
-                if (getLevel().isClientSide()) return;
                 if (!tryConsumeEnergy(totalEnergy)) return; // 能量不够整批，等下一 tick 再试
             }
 
@@ -727,7 +497,6 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
             // 本次 tick 随即计入一格，因此"触发那一 tick 本身算作冷却的第一 tick"
             batchElapsedTicks = 0;
             isBatchReloading = true;
-            publishRegenState();
         }
 
         if (isBatchReloading) {
@@ -736,7 +505,6 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
                 isBatchReloading = false;
                 batchElapsedTicks = 0;
                 produceRounds(getCapacity() - runtimeAmmoCount);
-                publishRegenState();
             }
         }
     }
@@ -750,8 +518,7 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
     private boolean tryConsumeEnergy(float amount) {
         EnergyGrid grid = getOwner().getEnergyGrid();
         if (grid == null) return false;
-        float consumed = grid.consumeEnergy(amount);
-        return consumed >= amount - 0.001f;
+        return grid.tryPay(amount);
     }
 
     // ==================== 发现 ====================
@@ -771,96 +538,65 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         return Map.of();
     }
 
-    // ==================== 双端账本投影 ====================
-
-    /** 服务端：把再生进度、整批状态与延迟写进同步字段（只在离散点调用）。 */
+    /** 发布离散边界。中间帧允许显示进度前进，发数和可分配量只能由服务端写入。 */
     private void publishRegenState() {
         if (getLevel().isClientSide()) return;
-        getSynchedData().set(REGEN_PROGRESS_ID, regenProgress);
-        getSynchedData().set(BATCH_ELAPSED_ID, batchElapsedTicks);
-        getSynchedData().set(BATCH_ACTIVE_ID, isBatchReloading);
-        getSynchedData().set(REGEN_DELAY_ID, regenDelayRemainingTicks);
+        var data = getSynchedData();
+        data.set(REGEN_PROGRESS_ID, regenProgress);
+        data.set(BATCH_ELAPSED_ID, batchElapsedTicks);
+        data.set(BATCH_ACTIVE_ID, isBatchReloading);
+        data.set(REGEN_DELAY_ID, regenDelayRemainingTicks);
     }
 
-    /**
-     * 全量补推之前把离散写过的值刷成当前值。
-     *
-     * <p>库存、累计量与再生状态平时只在变化点写；新加入的客户端必须拿到"现在"，
-     * 否则它会从一个空基线开始预测。预留表不在其中：它不跨端下发，两端的 {@code R} 各由本端表求和。
-     */
     @Override
-    public void refreshSyncBaseline() {
+    public void forEachSyncedValue(java.util.function.Consumer<SynchedEntityData.DataValue<?>> consumer) {
+        super.forEachSyncedValue(value -> {
+            int id = value.id();
+            if (id == AMMO_COUNT_ID.id()) consumer.accept(SynchedEntityData.DataValue.create(AMMO_COUNT_ID, runtimeAmmoCount));
+            else if (id == AVAILABLE_ID.id()) consumer.accept(SynchedEntityData.DataValue.create(AVAILABLE_ID, getAvailableCount()));
+            else if (id == REGEN_PROGRESS_ID.id()) consumer.accept(SynchedEntityData.DataValue.create(REGEN_PROGRESS_ID, regenProgress));
+            else if (id == BATCH_ELAPSED_ID.id()) consumer.accept(SynchedEntityData.DataValue.create(BATCH_ELAPSED_ID, batchElapsedTicks));
+            else if (id == BATCH_ACTIVE_ID.id()) consumer.accept(SynchedEntityData.DataValue.create(BATCH_ACTIVE_ID, isBatchReloading));
+            else if (id == REGEN_DELAY_ID.id()) consumer.accept(SynchedEntityData.DataValue.create(REGEN_DELAY_ID, regenDelayRemainingTicks));
+            else consumer.accept(value);
+        });
+    }
+
+    private boolean regenerating;
+
+    @Override
+    public void onPostTick() {
+        super.onPostTick();
         if (getLevel().isClientSide()) return;
-        getSynchedData().set(AMMO_COUNT_ID, runtimeAmmoCount);
-        publishLedger();
-        publishRegenState();
-    }
-
-    /**
-     * 一批权威值落地之后重算本端库存投影。
-     *
-     * <p>公式：{@code 预测 N = 权威 N + 未确认产出 + 未确认收回 − 未确认交付}，每一项都是
-     * "本端累计 − 权威累计"，按数量计。库存代次变化、投影越界（含 {@code R > N}）都表示本端
-     * 追不上权威，直接改认权威值与本端累计量。</p>
-     */
-    private void reconcileFromAuthority() {
-        int authorityCount = getSynchedData().get(AMMO_COUNT_ID);
-        long authorityProduced = getSynchedData().get(PRODUCED_ROUNDS_ID);
-        long authorityReturned = getSynchedData().get(RETURNED_ROUNDS_ID);
-        long authorityDelivered = getSynchedData().get(DELIVERED_ROUNDS_ID);
-        int authorityEpoch = getSynchedData().get(STOCK_EPOCH_ID);
-
-        boolean epochChanged = authorityEpoch != stockEpoch;
-        stockEpoch = authorityEpoch;
-        long predicted = (long) authorityCount
-                + Math.max(0L, producedRounds - authorityProduced)
-                + Math.max(0L, returnedRounds - authorityReturned)
-                - Math.max(0L, deliveredRounds - authorityDelivered);
-        if (epochChanged
-                || predicted < 0L
-                || predicted > getCapacity()
-                || predicted < localReservedTotal()) {
-            adoptAuthority(authorityCount, authorityProduced, authorityReturned, authorityDelivered);
-            return;
-        }
-        runtimeAmmoCount = (int) predicted;
-    }
-
-    /** 放弃本端尾部：库存与三项累计量整体改认权威值。 */
-    private void adoptAuthority(int count, long produced, long returned, long delivered) {
-        producedRounds = produced;
-        returnedRounds = returned;
-        deliveredRounds = delivered;
-        runtimeAmmoCount = Math.clamp(count, 0, getCapacity());
+        var data = getSynchedData();
+        boolean running = isActive() && !isDestroyed() && (isRegenerating() || isBatchReloading);
+        if (running != regenerating || runtimeAmmoCount != data.get(AMMO_COUNT_ID)
+                || isBatchReloading != data.get(BATCH_ACTIVE_ID)
+                || (regenDelayRemainingTicks > 0) != (data.get(REGEN_DELAY_ID) > 0)
+                || (regenProgress >= 1f) != (data.get(REGEN_PROGRESS_ID) >= 1f))
+            publishRegenState();
+        regenerating = running;
+        data.set(AMMO_COUNT_ID, runtimeAmmoCount);
+        data.set(AVAILABLE_ID, getAvailableCount());
     }
 
     @Override
     public void onSyncedDataUpdated(List<SynchedEntityData.DataValue<?>> values) {
+        super.onSyncedDataUpdated(values);
         if (!getLevel().isClientSide()) return;
-        reconcileFromAuthority();
-    }
-
-    /**
-     * 再生状态按字段逐个跟随权威值。
-     *
-     * <p>这些字段只在离散点下发，因此收到就等于"服务端在这一刻的采样"，直接落在本端同样的字段上。</p>
-     */
-    @Override
-    public void onSyncedDataUpdated(EntityDataAccessor<?> accessor) {
-        super.onSyncedDataUpdated(accessor);
-        if (!getLevel().isClientSide()) return;
-        if (accessor == REGEN_PROGRESS_ID) {
-            regenProgress = getSynchedData().get(REGEN_PROGRESS_ID);
-        } else if (accessor == BATCH_ELAPSED_ID) {
-            batchElapsedTicks = getSynchedData().get(BATCH_ELAPSED_ID);
-        } else if (accessor == BATCH_ACTIVE_ID) {
-            isBatchReloading = getSynchedData().get(BATCH_ACTIVE_ID);
-        } else if (accessor == REGEN_DELAY_ID) {
-            regenDelayRemainingTicks = getSynchedData().get(REGEN_DELAY_ID);
+        var data = getSynchedData();
+        for (var value : values) {
+            int id = value.id();
+            if (id != AMMO_COUNT_ID.id() && id != REGEN_PROGRESS_ID.id() && id != BATCH_ELAPSED_ID.id()
+                    && id != BATCH_ACTIVE_ID.id() && id != REGEN_DELAY_ID.id()) continue;
+            runtimeAmmoCount = data.get(AMMO_COUNT_ID);
+            regenProgress = data.get(REGEN_PROGRESS_ID);
+            batchElapsedTicks = data.get(BATCH_ELAPSED_ID);
+            isBatchReloading = data.get(BATCH_ACTIVE_ID);
+            regenDelayRemainingTicks = data.get(REGEN_DELAY_ID);
+            break;
         }
     }
-
-    // ==================== 持久化 ====================
 
     @Override
     public void loadData(net.minecraft.nbt.CompoundTag data) {
@@ -870,13 +606,8 @@ public class RegenAmmoRackSubsystem extends BasicSubsystem implements IAmmoSuppl
         if (data.contains("batch_elapsed")) batchElapsedTicks = data.getInt("batch_elapsed");
         if (data.contains("is_batch_reloading")) isBatchReloading = data.getBoolean("is_batch_reloading");
         if (data.contains("regen_delay_remaining")) regenDelayRemainingTicks = data.getInt("regen_delay_remaining");
-        // 预留与三项累计量不入存档：读档后未完成的装填重新申请，预测窗口从零开始，R 从 0 起
+        // 在途作业不入存档，读档后重新受理。
         reservations.clear();
-        producedRounds = 0L;
-        returnedRounds = 0L;
-        deliveredRounds = 0L;
-        stockEpoch = 0;
-        publishLedger();
         publishRegenState();
         // 恢复锁存下不把上一段生命周期的那批产出带进来：存档可能写在归零的同一 tick
         // （那时摧毁边沿还没走，onDestroyed 的清理来不及发生），读档也不会补发摧毁回调

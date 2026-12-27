@@ -2,8 +2,6 @@ package io.github.sweetzonzi.machine_max.client.render.gui.hud.molang;
 
 import io.github.sweetzonzi.ballistics_framework.api.trajectory.BallisticConfig;
 import io.github.sweetzonzi.ballistics_framework.api.trajectory.RealisticTrajectory;
-import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
-import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.TrajectoryStep;
@@ -46,25 +44,12 @@ public final class HudBallisticTable {
 
     public static HudBallisticTable resolve(WeaponControllerSubsystem controller, HudWeaponSnapshot snapshot) {
         if (snapshot.activeAmmoId().isEmpty()) return EMPTY;
-        var tubes = controller.getLaunchers().keySet().stream()
-                .filter(l -> l.isActive() && !l.isDestroyed())
-                .sorted(TUBE_ORDER).toList();
-        BallisticProjectileType ballistic = null;
-        float speed = 0;
-        for (var tube : tubes) {
-            ProjectileType type = tube.getChamberedType();
-            if (type == null && tube.getCurrentRoute() != null) {
-                type = tube.getCurrentRoute().provider().getSuppliedType();
-            }
-            if (!(type instanceof BallisticProjectileType candidate) || type.getRegistryKey() == null
-                    || !snapshot.activeAmmoId().equals(type.getRegistryKey().toString())) continue;
-            if (candidate.hasGuidance() || candidate.hasThrust()) return EMPTY;
-            var barrel = tube.attr.staticAttribute.getBarrel();
-            speed = candidate.muzzleSpeed(barrel.velocityMultiplier(), barrel.velocityBonus());
-            ballistic = candidate;
-            break;
-        }
-        if (ballistic == null) return EMPTY;
+        var tube = controller.referenceTube();
+        var ballistic = tube == null ? null : tube.readyRound();
+        if (ballistic == null || ballistic.hasGuidance() || ballistic.hasThrust()
+                || !snapshot.activeAmmoId().equals(ballistic.getRegistryKey().toString())) return EMPTY;
+        var barrel = tube.attr.staticAttribute.getBarrel();
+        float speed = ballistic.muzzleSpeed(barrel.velocityMultiplier(), barrel.velocityBonus());
         if (!Float.isFinite(speed) || speed <= 0 || !(ballistic.getMass() > 0)) return EMPTY;
         double maxDistance = Math.min(10000, speed * ballistic.getMaxLifetime());
         if (!(maxDistance > 0)) return EMPTY;

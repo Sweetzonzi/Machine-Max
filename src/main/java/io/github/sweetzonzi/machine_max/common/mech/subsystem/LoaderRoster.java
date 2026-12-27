@@ -2,16 +2,13 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.attachment.CrewReloadAttachment;
-import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * 一台装填需求方的"人工段用人"：查询到的座位，以及此刻在为哪条作业派谁。<br>
@@ -28,12 +25,7 @@ import java.util.UUID;
  * <b>倍率不是状态：</b>岗位倍率在发现时定到座位上（同一座位经多条线路可达时取其中最低的那条），有效时间倍率
  * 读人物，两者相乘即得，不在认领里再存一份副本——两份同义值迟早会走岔。认领因此只记"坐哪个座位、派的是
  * 谁"这一件事。读而不是存还让药水的进出立刻生效：效果一上，下一 tick 的重定时就按新倍率折剩余量。
- * <p>
- * <b>两端同源：</b>候选、代价与比较在两端用同一套代码；只有"认领记在哪里"这一处分端——服务端记在人物实体的
- * {@link CrewReloadAttachment} 上，客户端没有乘员实体，按人物 UUID 记在
- * {@link io.github.sweetzonzi.machine_max.common.mech.ObjectManager} 的客户端 Level 表里。候选身份因此来自
- * {@link SeatSubsystem#loaderCandidate()}，客户端不读 {@code passenger} 引用，也不会从"座位有人"推出一个倍率
- * 1.0 的装填手。
+ * 所有认领与估时都在服务端主线程完成。选人时直接读取座位和乘员，作业持有选中的座位及实际执行者。
  */
 final class LoaderRoster implements IAmmoTransporter {
 
@@ -53,10 +45,6 @@ final class LoaderRoster implements IAmmoTransporter {
      * 选人时每个座位只出一个候选。
      */
     private final Map<SeatSubsystem, Double> seats = new LinkedHashMap<>();
-
-    /** 当前认领；null = 没有认领。服务端字段 */
-    @Nullable
-    private Claim claim;
 
     /**
      * 本需求方人工段的基准时长（标准人力 tick）；0 表示它没有人工段，因此不作为人力运输者进入路由。<br>
@@ -176,55 +164,29 @@ final class LoaderRoster implements IAmmoTransporter {
      * @return true 表示此刻这条作业有人可干
      */
     @Override
-    public boolean claim(IAmmoConsumer consumer, ReloadJobKey key) {
+    public boolean claim(IAmmoConsumer consumer, ReloadJob key) {
         if (standardTicks <= 0) return false;
 
-        double remaining = remainingStandardTicks(consumer, standardTicks);
-        Candidate best = bestOperator(consumer, remaining);
-        if (claim != null) {
-            // 原来的人还在干活，并且没有明显更早收工的候选：不动
-            if (holds(consumer) && (best == null || best.estimateTicks() >= timeScale() * remaining)) return true;
+        SeatSubsystem best = bestOperator(consumer);
+        if (key.person != null) {
+            if (holds(consumer) && (best == key.seat || best == null || rate(best) >= timeScale(key))) return true;
             release(key);
         }
         if (best == null) return false;
-        if (!takeCrew(best, consumer, key)) return false;
-        claim = new Claim(best.seat(), best.crew().personId(), best.person());
+        LivingEntity person = best.getPassenger();
+        if (person == null || !CrewReloadAttachment.of(person).claim(consumer, key)) return false;
+        key.seat = best;
+        key.person = person;
         return true;
     }
 
-    /**
-     * 把这条作业的认领记到这个人身上。
-     *
-     * <p>这是唯一分端的一步：服务端写实体附件，客户端写客户端 Level 的 UUID 表。两边的受理判据相同，
-     * 因此"这个人已经被别人的作业占着"在两端给出同样的结论。</p>
-     */
-    private boolean takeCrew(Candidate best, IAmmoConsumer consumer, ReloadJobKey key) {
-        if (host.getLevel().isClientSide()) {
-            return ObjectManager.claimCrew(host.getLevel(), best.crew().personId(), consumer, key);
-        }
-        LivingEntity person = best.person();
-        return person != null && CrewReloadAttachment.of(person).claim(consumer, key);
-    }
-
-    /**
-     * 这条作业的人工段是否仍有可用执行者。<br>
-     * 乘员离座、死亡、实体移除、座位被摧毁、这条作业的座位已经不在本轮发现结果里，或者认领已经不在原作业上，
-     * 都算不可用；此时人工段不能空跑。两端都判，判据相同。
-     *
-     * @param consumer 询问的接收者
-     */
     boolean holds(IAmmoConsumer consumer) {
-        Claim current = claim;
-        if (current == null || !seats.containsKey(current.seat())) return false;
-        SeatSubsystem.LoaderCandidate crew = current.seat().loaderCandidate();
-        if (crew == null || !crew.usable() || !crew.personId().equals(current.personId())) return false;
-        if (current.seat().isDestroyed() || !current.seat().isActive()) return false;
-        if (host.getLevel().isClientSide()) {
-            return ObjectManager.crewHolds(host.getLevel(), current.personId(), consumer);
-        }
-        LivingEntity person = current.person();
-        if (person == null || person.isRemoved() || person.isDeadOrDying()) return false;
-        if (current.seat().getPassenger() != person) return false;
+        var job = consumer.getReloadJob();
+        if (job == null || job.seat == null || !seats.containsKey(job.seat)) return false;
+        var seat = job.seat;
+        var person = job.person;
+        if (person == null || person.isRemoved() || person.isDeadOrDying() || seat.getPassenger() != person
+                || seat.isDestroyed() || !seat.isActive()) return false;
         return CrewReloadAttachment.of(person).holdsClaim(consumer);
     }
 
@@ -261,22 +223,14 @@ final class LoaderRoster implements IAmmoTransporter {
      * @param key 这条作业的身份
      */
     @Override
-    public void releaseClaim(IAmmoConsumer consumer, ReloadJobKey key) {
+    public void releaseClaim(IAmmoConsumer consumer, ReloadJob key) {
         release(key);
     }
 
-    /**
-     * 已认领执行者的时间倍率（岗位倍率 {@code P} × 有效时间倍率 {@code A_eff}）。<br>
-     * 接收者每个装填 tick 拿它比对作业上记的倍率，换人与人物能力（属性或药水）变化都经
-     * {@link ReloadJob#retimeHuman(double)} 折算成新的剩余量。没有认领时按标准人力 1。
-     * <p>这里读而不是存：存一份副本的话，换人或人物的能力被改过，副本不会跟着变。{@code P} 是发现时定到
-     * 座位上的值，所以换座位会换倍率、换人只换 {@code A_eff}。
-     * <p>两端读同一个入口：座位的候选快照服务端由乘员现算、客户端随同步值更新，因此人的能力一变化，
-     * 两端下一 tick 都按同一条新倍率折剩余量。
-     */
+    /** 读当前执行者的实时倍率，效果变化在下一刻调整剩余工时。 */
     @Override
     public double getOperatorTimeScale(IAmmoConsumer consumer) {
-        return timeScale();
+        return timeScale(consumer.getReloadJob());
     }
 
     /**
@@ -287,52 +241,34 @@ final class LoaderRoster implements IAmmoTransporter {
     public int estimateTicks(IAmmoConsumer consumer, IAmmoSupplier provider) {
         if (provider == null || !provider.isSupplyOperational()) return Integer.MAX_VALUE;
         ReloadJob job = consumer.getReloadJob();
-        boolean onThisRoute = job != null
-                && job.transporter().isNone()
-                && job.provider().equals(AmmoRef.ofProvider(provider));
+        boolean onThisRoute = job != null && job.path.transporter() == this && job.path.provider() == provider;
         if (onThisRoute) return Math.max(0, job.remainingTicks());
         if (standardTicks <= 0) return Integer.MAX_VALUE;
         if (provider.getRemainingCount() == 0) return Integer.MAX_VALUE;
-        double rate = estimateRate(consumer, standardTicks);
+        double rate = estimateTimeScale(consumer);
         if (!Double.isFinite(rate) || rate <= 0) return Integer.MAX_VALUE;
         return humanStageTicks(standardTicks, rate);
     }
 
     // ==================== 内部 ====================
 
-    /**
-     * 按身份释放认领。两端都释放，且只清掉身份匹配的那一条。
-     *
-     * @param key 这条作业的身份
-     */
-    void release(ReloadJobKey key) {
-        Claim current = claim;
-        if (current == null) return;
-        if (host.getLevel().isClientSide()) {
-            if (ObjectManager.releaseCrewClaim(host.getLevel(), current.personId(), key)) claim = null;
-            return;
-        }
-        LivingEntity person = current.person();
-        if (person == null) {
-            claim = null;
-            return;
-        }
-        if (!CrewReloadAttachment.of(person).release(key)) return;
-        claim = null;
+    /** 只释放指定作业，允许重复清理。 */
+    void release(ReloadJob job) {
+        if (job.person != null) CrewReloadAttachment.of(job.person).release(job);
+        job.person = null;
+        job.seat = null;
     }
 
-    /** 已认领执行者的时间倍率（见 {@link #getOperatorTimeScale(IAmmoConsumer)}）。 */
-    double timeScale() {
-        Claim current = claim;
-        if (current == null) return 1.0;
-        Double standard = seats.get(current.seat());
-        if (standard == null) return 1.0;
-        SeatSubsystem.LoaderCandidate crew = current.seat().loaderCandidate();
-        double personal = crew != null && crew.personId().equals(current.personId())
-                ? crew.multiplier()
-                : CrewReloadAttachment.DEFAULT_MULTIPLIER;
-        double value = standard * personal;
-        return value > 0 && Double.isFinite(value) ? value : 1.0;
+    double timeScale(ReloadJob job) {
+        if (job == null || job.seat == null || !seats.containsKey(job.seat)) return 1;
+        return rate(job.seat);
+    }
+
+    private double rate(SeatSubsystem seat) {
+        LivingEntity person = seat.getPassenger();
+        if (person == null) return 1;
+        double value = seats.get(seat) * CrewReloadAttachment.of(person).effectiveMultiplier();
+        return value > 0 && Double.isFinite(value) ? value : 1;
     }
 
     /**
@@ -340,7 +276,8 @@ final class LoaderRoster implements IAmmoTransporter {
      * 不认领、不改预留；没有人可用且没有在位执行者时返回 {@code NaN}（调用方按不可达处理）。
      */
     double estimateTimeScale(IAmmoConsumer consumer) {
-        return estimateRate(consumer, standardTicks);
+        SeatSubsystem best = bestOperator(consumer);
+        return best == null ? Double.NaN : rate(best);
     }
 
     /** 某条发现关系上的岗位倍率；未声明时按标准 1.0。 */
@@ -349,94 +286,30 @@ final class LoaderRoster implements IAmmoTransporter {
         return value == null ? 1.0 : value;
     }
 
-    /**
-     * 只读地估一次"这段人工段由最合适的乘员来做要多久"的倍率。<br>
-     * 与 {@link #claim} 共用 {@link #bestOperator}，区别是这里不写认领；没人可换但当前执行者仍在位时按他的
-     * 倍率报，两条都没有时返回 {@code NaN}（调用方按不可达处理）。
-     */
-    private double estimateRate(IAmmoConsumer consumer, int standardTicks) {
-        double remaining = remainingStandardTicks(consumer, standardTicks);
-        if (remaining <= 0) return 1.0;
-        Candidate best = bestOperator(consumer, remaining);
-        if (best != null) {
-            double rate = best.estimateTicks() / remaining;
-            return rate > 0 && Double.isFinite(rate) ? rate : 1.0;
-        }
-        return claim != null && holds(consumer) ? timeScale() : Double.NaN;
-    }
-
-    /**
-     * 剩余人工段的<b>标准</b>人力 tick 数：作业上剩余的进度折算回未乘倍率的量。<br>
-     * 还没有作业（开工前的选人）时就是整段基准时长。
-     */
-    private static double remainingStandardTicks(IAmmoConsumer consumer, int standardTicks) {
-        ReloadJob job = consumer.getReloadJob();
-        if (job == null || job.stage() != ReloadJob.Stage.HUMAN) return standardTicks;
-        return Math.max(0.0, (job.totalTicks() - job.elapsedTicks()) * job.humanRate());
-    }
-
-    /**
-     * 挑出剩余人工段用时最短的候选。
-     *
-     * <p>候选身份取座位的装填候选快照（两端同源），代价与比较用同一套公式；只有"这个人是否正替别人的作业
-     * 干活"这一处分端——服务端问实体附件，客户端问本端 UUID 表。</p>
-     *
-     * @param remainingStandard 剩余标准人力 tick
-     * @return 最优候选；没有可用乘员时返回 null
-     */
+    /** 同一段的剩余标准工时相同，直接比较倍率。扫描时只保留最佳座位。 */
     @Nullable
-    private Candidate bestOperator(IAmmoConsumer consumer, double remainingStandard) {
-        List<ReloadCrewSelection.Candidate> keys = new ArrayList<>(seats.size());
-        List<Candidate> candidates = new ArrayList<>(seats.size());
-        for (Map.Entry<SeatSubsystem, Double> entry : seats.entrySet()) {
-            SeatSubsystem candidateSeat = entry.getKey();
-            if (candidateSeat.isDestroyed() || !candidateSeat.isActive()) continue;
-            SeatSubsystem.LoaderCandidate crew = candidateSeat.loaderCandidate();
-            if (crew == null || !crew.usable()) continue;
-            if (claimedByOther(candidateSeat, crew, consumer)) continue;
-            LivingEntity person = host.getLevel().isClientSide() ? null : candidateSeat.getPassenger();
-            double estimate = remainingStandard * entry.getValue() * crew.multiplier();
-            keys.add(new ReloadCrewSelection.Candidate(crew.personId(), candidateSeat.getSubPart().getId(),
-                    candidateSeat.name, estimate));
-            candidates.add(new Candidate(candidateSeat, crew, person, estimate));
+    private SeatSubsystem bestOperator(IAmmoConsumer consumer) {
+        SeatSubsystem best = null;
+        double bestRate = Double.POSITIVE_INFINITY;
+        for (SeatSubsystem seat : seats.keySet()) {
+            if (seat.isDestroyed() || !seat.isActive()) continue;
+            LivingEntity person = seat.getPassenger();
+            if (person == null || person.isRemoved() || person.isDeadOrDying()
+                    || CrewReloadAttachment.of(person).isClaimedByOther(consumer)) continue;
+            double rate = rate(seat);
+            if (best == null || rate < bestRate || (rate == bestRate && ReloadCrewSelection.precedes(
+                    seat.getSubPart().getId(), seat.name, person.getUUID(),
+                    best.getSubPart().getId(), best.name, best.getPassenger().getUUID()))) {
+                best = seat;
+                bestRate = rate;
+            }
         }
-        int index = ReloadCrewSelection.bestIndex(keys);
-        return index < 0 ? null : candidates.get(index);
-    }
-
-    /** 这个人是否正替别的作业干活：服务端问实体附件，客户端问本端预测表。 */
-    private boolean claimedByOther(SeatSubsystem seat, SeatSubsystem.LoaderCandidate crew, IAmmoConsumer consumer) {
-        if (host.getLevel().isClientSide()) {
-            return ObjectManager.crewClaimedByOther(host.getLevel(), crew.personId(), consumer);
-        }
-        LivingEntity person = seat.getPassenger();
-        return person != null && CrewReloadAttachment.of(person).isClaimedByOther(consumer);
+        return best;
     }
 
     /** 人工段实际时长：标准人力 tick 乘上岗位倍率与个人倍率。 */
     private static int humanStageTicks(int standardTicks, double rate) {
         double safe = rate > 0 && Double.isFinite(rate) ? rate : 1.0;
         return Math.max(1, (int) Math.round(standardTicks * safe));
-    }
-
-    /**
-     * 一个候选执行者：坐在哪、候选快照、实际乘员与预计用时。
-     *
-     * @param seat          候选座位
-     * @param crew          候选快照（人物 UUID、可用性、有效时间倍率）
-     * @param person        服务端解析到的乘员实体；客户端为 {@code null}
-     * @param estimateTicks 预计完成剩余人工段所需的 tick
-     */
-    private record Candidate(SeatSubsystem seat, SeatSubsystem.LoaderCandidate crew,
-                             @Nullable LivingEntity person, double estimateTicks) {
-    }
-
-    /**
-     * 一次认领：坐哪个座位、派的是谁。<br>
-     * 座位给出"人还在不在位"（候选快照每 tick 刷新，上下座不触发结构变化）与岗位倍率；人物 UUID 是两端
-     * 通用的身份，服务端的 {@code person} 额外用来读写实体附件上的认领（离座之后座位答不出他是谁，
-     * 释放只能靠这个引用），客户端没有实体因此只记 UUID。
-     */
-    private record Claim(SeatSubsystem seat, UUID personId, @Nullable LivingEntity person) {
     }
 }

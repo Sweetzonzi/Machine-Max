@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.control;
 
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.AmmoRef;
+
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
 import io.netty.buffer.ByteBuf;
@@ -81,11 +83,11 @@ public final class ActiveWeaponSelection {
         }
     }
 
-    /** 单台武器控制器的目标弹链下标（对应 {@link WeaponControllerSubsystem#getAvailableBelts()} 稳定序）。 */
-    public record BeltSelection(TargetRef controller, int beltIndex) {
+    /** 代表架只标识规格，不承诺最终由该架交付。 */
+    public record BeltSelection(TargetRef controller, AmmoRef provider) {
         public static final StreamCodec<ByteBuf, BeltSelection> STREAM_CODEC = StreamCodec.composite(
                 TargetRef.STREAM_CODEC, BeltSelection::controller,
-                ByteBufCodecs.VAR_INT, BeltSelection::beltIndex,
+                AmmoRef.STREAM_CODEC, BeltSelection::provider,
                 BeltSelection::new
         );
     }
@@ -198,6 +200,16 @@ public final class ActiveWeaponSelection {
             selectedBySlot.get(slot).clear();
             explicitEmptyBySlot.put(slot, false);
         }
+    }
+
+    /**
+     * 读取本轮已确定的选态。供输入发布之后的宿主查询，避免重新筛选候选或修改槽位。
+     * @param slot 查询的武器槽
+     * @param controller 本轮已发现的武器站
+     * @return 该站是否在此槽的激活集合内
+     */
+    public boolean isSelected(Slot slot, WeaponControllerSubsystem controller) {
+        return selectedBySlot.get(slot).contains(controller);
     }
 
     public boolean isExplicitEmpty(Slot slot) {

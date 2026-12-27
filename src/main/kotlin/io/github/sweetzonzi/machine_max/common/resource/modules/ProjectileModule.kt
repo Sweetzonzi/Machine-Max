@@ -66,6 +66,7 @@ class ProjectileModule : SparkPackModule {
         if (isClientSide) {
             MachineMax.LOGGER.info("已加载${MMDynamicRes.PROJECTILE_TYPES.size}个投射物定义")
         } else {
+            if (fromServer) io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectileTablePayload.rebuild(MMDynamicRes.SERVER_PROJECTILE_TYPES.keys)
             MachineMax.LOGGER.info("已加载${MMDynamicRes.SERVER_PROJECTILE_TYPES.size}个投射物定义")
         }
     }

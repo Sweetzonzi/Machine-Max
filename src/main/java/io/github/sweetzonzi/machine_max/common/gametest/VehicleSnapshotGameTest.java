@@ -19,7 +19,9 @@ import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.neoforge.common.util.NeoForgeExtraCodecs;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -284,7 +286,14 @@ public final class VehicleSnapshotGameTest {
                         helper.assertTrue(partCount(ObjectManager.snapshotVehicles(helper.getLevel()), vehicle) == 2,
                                 "载具数据必须按内存现状序列化，焊接的部件必须出现在其中");
                         helper.assertTrue(partCount(helper.getLevel().getData(MMAttachments.getLEVEL_VEHICLES()), vehicle) == 1,
-                                "存档快照只在上一次 saveVehicles 时重写，焊接不会刷新它");
+                                "显式更新的附件仍是焊接前的缓存");
+                        // 走真正的维度附件编码流程，断言写盘不滞后一轮，并且仍兼容旧存档的集合格式。
+                        var level = helper.getLevel();
+                        var tag = level.serializeAttachments(level.registryAccess());
+                        var ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+                        var disk = NeoForgeExtraCodecs.setOf(VehicleData.CODEC)
+                                .parse(ops, tag.get("machine_max:level_vehicles")).getOrThrow();
+                        helper.assertTrue(partCount(disk, vehicle) == 2, "落盘必须记录本次保存时的部件树");
                     } finally {
                         ObjectManager.removeVehicle(vehicle);
                     }

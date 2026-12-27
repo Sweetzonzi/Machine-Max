@@ -6,7 +6,6 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem.LaunchSample;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem.FireControlFrame;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr.FireMode;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControl;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControlConfig;
@@ -14,7 +13,6 @@ import io.github.sweetzonzi.machine_max.common.mech.trajectory.TargetMotionTrack
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -25,7 +23,6 @@ final class WeaponFireControl {
     private final WeaponControllerSubsystem controller;
     private final FireControlConfig config;
     private final List<LauncherSubsystem> launchers;
-    private final boolean ripple;
     private final TargetMotionTracker motion = new TargetMotionTracker();
     /** 主线程按本控制器的业务 tick 递增。客户端世界时钟会被服务端校正，不能用来判断采样连续性。 */
     private volatile long logicalTick;
@@ -55,13 +52,7 @@ final class WeaponFireControl {
     WeaponFireControl(WeaponControllerSubsystem controller, FireControlConfig config) {
         this.controller = controller;
         this.config = config;
-        ripple = controller.attr.staticAttribute.getDefaultFireMode() == FireMode.RIPPLE;
-        launchers = ripple ? List.copyOf(controller.getLaunchers().keySet())
-                : controller.getLaunchers().keySet().stream()
-                .sorted(Comparator.comparing(LauncherSubsystem::getName)
-                        .thenComparing(launcher -> new AmmoRef(launcher.getSubPart().getId(),
-                                launcher.getSubPart().subsystemIndex(launcher))))
-                .toList();
+        launchers = List.copyOf(controller.getLaunchers().keySet());
     }
 
     /**
@@ -93,30 +84,6 @@ final class WeaponFireControl {
         LaunchSample launch = pose == null || launcher == null ? null : launcher.sampleLaunch(pose);
         boolean authority = launch != null && config.compensates() && hasAuthority(launcher, hasAimOrigin);
         capture = new Capture(source, launcher, launch, authority, logicalTick);
-    }
-
-    /**
-     * 主线程只读挑选本刻参考管。轮射优先取本轮选中的管，齐射按稳定顺序取首管。
-     *
-     * @param aimed 本步满足开火容差的发射器
-     * @param held 当前轮射管，空值表示本轮没有持有者
-     * @param cursor 轮射下次挑管的起始下标
-     * @return 单管本身或多管中的就绪参考管，缺少候选时为空
-     */
-    @Nullable
-    LauncherSubsystem reference(List<LauncherSubsystem> aimed, @Nullable LauncherSubsystem held, int cursor) {
-        // 单管装填期间也可采样位姿，主线程可在装填完成的当刻直接配对。
-        if (launchers.size() == 1) return launchers.getFirst();
-        if (ripple && held != null && aimed.contains(held) && held.isFireReady()) return held;
-        // 轮射按整组装配顺序解释游标。候选增减不能改变下标的含义。
-        LauncherSubsystem fallback = null;
-        for (int offset = 0; offset < launchers.size(); offset++) {
-            var launcher = launchers.get(((ripple ? cursor : 0) + offset) % launchers.size());
-            if (!launcher.isFireReady()) continue;
-            if (!ripple || aimed.contains(launcher)) return launcher;
-            if (fallback == null) fallback = launcher;
-        }
-        return fallback;
     }
 
     /**

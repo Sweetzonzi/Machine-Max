@@ -17,6 +17,41 @@ import java.util.concurrent.CopyOnWriteArraySet;
 public class EnergyGrid {
 
     // ── 注册管理 ──
+    private final java.util.concurrent.locks.ReentrantLock storageWrites = new java.util.concurrent.locks.ReentrantLock();
+
+    /**
+     * 主线程的整笔即时支付。物理步正在结算时本刻不支付，下一业务刻再尝试。
+     * 在同一写入边界内先核实余额，避免部分扣电或两管同时花掉同一份电。
+     */
+    public boolean tryPay(float amount) {
+        if (amount == 0) return true;
+        if (!(amount > 0) || !Float.isFinite(amount) || !storageWrites.tryLock()) return false;
+        try {
+            var storages = new ArrayList<IEnergyStorage>();
+            double available = 0;
+            for (var consumer : consumers) {
+                if (consumer instanceof IEnergyStorage battery && battery.isElectricActive()) {
+                    float balance = battery.getStoredEnergy();
+                    if (!(balance > 0)) continue;
+                    storages.add(battery);
+                    available += balance;
+                    if (available >= amount) break;
+                }
+            }
+            if (available < amount) return false;
+            double remaining = amount;
+            for (var battery : storages) {
+                float debit = (float) Math.min(remaining, battery.getStoredEnergy());
+                battery.onEnergyStored(-debit);
+                remaining -= debit;
+                if (remaining <= 0) break;
+            }
+            return true;
+        } finally {
+            storageWrites.unlock();
+        }
+    }
+
     private final Set<IEnergyProducer> producers = new CopyOnWriteArraySet<>();
     private final Set<IEnergyConsumer> consumers = new CopyOnWriteArraySet<>();
 
@@ -123,6 +158,15 @@ public class EnergyGrid {
      * @return 实际消耗的能量 (J)，可能少于请求值（储能不足时）
      */
     public float consumeEnergy(float requested) {
+        storageWrites.lock();
+        try {
+            return consumeEnergyLocked(requested);
+        } finally {
+            storageWrites.unlock();
+        }
+    }
+
+    private float consumeEnergyLocked(float requested) {
         if (requested <= 0) return 0;
 
         // 收集所有激活且有储能的储存者
@@ -172,6 +216,15 @@ public class EnergyGrid {
      * @return 实际补充的能量 (J)，可能少于请求值（所有储存者都满时）
      */
     public float addEnergy(float energy) {
+        storageWrites.lock();
+        try {
+            return addEnergyLocked(energy);
+        } finally {
+            storageWrites.unlock();
+        }
+    }
+
+    private float addEnergyLocked(float energy) {
         if (energy <= 0) return 0;
 
         // 收集所有激活的储存者，计算剩余可充容量
@@ -220,6 +273,15 @@ public class EnergyGrid {
      * @param tps 每秒物理 tick 数
      */
     public void prePhysicsTick(float tps) {
+        storageWrites.lock();
+        try {
+            prePhysicsTickLocked(tps);
+        } finally {
+            storageWrites.unlock();
+        }
+    }
+
+    private void prePhysicsTickLocked(float tps) {
         if (tps <= 0) return;
 
         // 第一步：收集所有有效参与者的需求与产能

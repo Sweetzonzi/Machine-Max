@@ -63,7 +63,7 @@ public record AmmoRef(int subPartId, int subsystemIndex) implements Comparable<A
         return NONE;
     }
 
-    private static AmmoRef of(AbstractSubsystem subsystem) {
+    static AmmoRef of(AbstractSubsystem subsystem) {
         return new AmmoRef(subsystem.getSubPart().getId(), subsystem.getSubPart().subsystemIndex(subsystem));
     }
 

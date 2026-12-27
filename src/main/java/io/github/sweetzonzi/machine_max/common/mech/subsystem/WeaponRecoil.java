@@ -7,6 +7,13 @@ import net.minecraft.world.phys.Vec3;
 /** 物理线程积分站级后坐，客户端主线程仅在物理快照屏障处采集偏角。 */
 final class WeaponRecoil {
     private double pendingX, pendingY;
+    private double confirmedX, confirmedY;
+
+    /** 客户端收包只写主线程累加器。 */
+    void confirm(double right, double up) {
+        confirmedX += right;
+        confirmedY += up;
+    }
     private double vx, vy;
     private double x, y;
     private Vec2 previous = Vec2.ZERO, current = Vec2.ZERO;
@@ -16,6 +23,8 @@ final class WeaponRecoil {
      * 样本随本站的空间重置一起释放。
      */
     void capture() {
+        queue(confirmedX, confirmedY);
+        confirmedX = confirmedY = 0;
         previous = current;
         current = x == 0 && y == 0 ? Vec2.ZERO : new Vec2((float) x, (float) y);
     }
@@ -33,9 +42,9 @@ final class WeaponRecoil {
     }
 
     /** 各管出膛时累计本步冲击，不改变本步任何管的执行方向。 */
-    void queue(LauncherRecoil.Kick kick) {
-        pendingX += kick.right();
-        pendingY += kick.up();
+    void queue(double right, double up) {
+        pendingX += right;
+        pendingY += up;
     }
 
     /** 物理步结束，各管已完成出膛。偏角在冲击时刻连续。 */

@@ -7,7 +7,6 @@ import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesSp
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -25,7 +24,7 @@ class ProjectileHitStateTest {
         var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         try {
             var spawn = new ProjectilesSpawnPayload(List.of(new ProjectilesSpawnPayload.SpawnEntry(59,
-                    ResourceLocation.parse("example:test"), 1, 2, 3, 4, 5, 6, 320f)));
+                    128, 1, 2, 3, 4, 5, 6, 320f)));
             var terminal = new HitEntry(12, 1, 2, 3, 0, 1, 0, true, 0, 0, 0, null, 0, 0, 0);
             var vehicle = new HitEntry(20, 1, 2, 3, 0, 1, 0, false, 1, 2, 3, null, -10, 20, 0);
             var through = entry(new double[]{1, 2, 3, 0, 1, 0, 4, 5, 6});
@@ -68,6 +67,31 @@ class ProjectileHitStateTest {
                 values[component] = invalid;
                 assertFalse(entry(values).isFinite(), "component=" + component + " value=" + invalid);
             }
+        }
+    }
+
+    @Test
+    void highRateBatchesKeepExactOriginsAndOnlyShareEqualValues() {
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+            for (int mode = 0; mode < 3; ++mode) {
+                var rounds = new java.util.ArrayList<ProjectilesSpawnPayload.SpawnEntry>();
+                double origin = 20_000_000.01234567;
+                for (int i = 0; i < 5; ++i) {
+                    double x = mode == 2 ? origin + i * Math.ulp(origin) : origin;
+                    rounds.add(new ProjectilesSpawnPayload.SpawnEntry(1000 + i, 1 + i % 2, x, 120, -origin,
+                            12f + i, -0.5f, 700, mode == 0 ? 400f : (i % 2) * 400f));
+                }
+                var payload = new ProjectilesSpawnPayload(rounds);
+                ProjectilesSpawnPayload.STREAM_CODEC.encode(buffer, payload);
+                // 1 字节包头、2 字节对象号、1 字节弹种。位置段只共享逐位相同的原点。
+                assertEquals(switch (mode) { case 0 -> 105; case 1 -> 121; default -> 216; },
+                        buffer.readableBytes());
+                assertEquals(payload, ProjectilesSpawnPayload.STREAM_CODEC.decode(buffer));
+                assertFalse(buffer.isReadable());
+            }
+        } finally {
+            buffer.release();
         }
     }
 }

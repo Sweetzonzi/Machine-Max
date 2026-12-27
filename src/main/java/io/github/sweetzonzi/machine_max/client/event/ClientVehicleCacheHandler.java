@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.client.event;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectileTablePayload;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -24,6 +25,7 @@ public class ClientVehicleCacheHandler {
 
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        ProjectileTablePayload.disconnect();
         ObjectManager.clearClientVehicleCache();
     }
 }

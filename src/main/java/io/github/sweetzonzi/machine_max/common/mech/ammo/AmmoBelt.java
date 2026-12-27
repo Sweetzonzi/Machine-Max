@@ -5,13 +5,9 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
-import io.netty.buffer.ByteBuf;
-import io.netty.handler.codec.DecoderException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.codec.ByteBufCodecs;
-import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -33,7 +29,7 @@ import java.util.function.Predicate;
  * 弹序按 {@code (length - remaining) % patternTotal} 在模式展开序列上取：消耗一发只把
  * {@code remaining} 减一，剩余为零即耗尽，不因模式可循环而继续发射。
  * <p>
- * 编解码边界见 {@link #CODEC} 与 {@link #STREAM_CODEC}：模式计数必须为正、{@code 0 <= remaining <= length}、
+ * 编解码边界见 {@link #CODEC}：模式计数必须为正、{@code 0 <= remaining <= length}、
  * 模式总发数不得溢出、空模式只允许无回充且余量为零的实例。NBT 额外保存回充运行态（延迟与零碎进度），
  * JSON 与网络格式只表达内容与配置。
  */
@@ -68,27 +64,25 @@ public final class AmmoBelt {
     public static final int MAX_PATTERN_ENTRIES = 256;
 
     public static final Codec<AmmoBelt> CODEC = RecordCodecBuilder.<AmmoBelt>create(instance -> instance.group(
-            ResourceLocation.CODEC.optionalFieldOf("container_id").forGetter(b -> Optional.ofNullable(b.containerId)),
+            ResourceLocation.CODEC.optionalFieldOf("container_id").forGetter(b -> Optional.ofNullable(b.containerId())),
             Codec.STRING.optionalFieldOf("label", "").forGetter(AmmoBelt::label),
             PatternEntry.CODEC.listOf().fieldOf("pattern").forGetter(AmmoBelt::pattern),
             Codec.INT.fieldOf("length").forGetter(AmmoBelt::length),
             Codec.INT.optionalFieldOf("remaining").forGetter(b -> Optional.of(b.remaining)),
-            Recharge.CODEC.optionalFieldOf("recharge").forGetter(b -> Optional.ofNullable(b.recharge))
+            Recharge.CODEC.optionalFieldOf("recharge").forGetter(b -> Optional.ofNullable(b.recharge()))
     ).apply(instance, (containerId, label, pattern, length, remaining, recharge) -> new AmmoBelt(
             containerId.orElse(null), label, pattern, length, remaining.orElse(length), recharge.orElse(null))))
             .validate(AmmoBelt::validate);
 
-    public static final StreamCodec<ByteBuf, AmmoBelt> STREAM_CODEC =
-            StreamCodec.of(AmmoBelt::write, AmmoBelt::read);
-
-    @Nullable
-    private final ResourceLocation containerId;
-    private final String label;
-    private final List<PatternEntry> pattern;
-    private final int length;
+    private final AmmoBeltSpec spec;
     private int remaining;
-    @Nullable
-    private final Recharge recharge;
+
+    /** 客户端只移动进度条，达到 100% 后等待数量快照。 */
+    public void advanceRechargeDisplay() {
+        if (remaining >= length() || !hasRecharge()) return;
+        if (rechargeDelayTicks > 0) rechargeDelayTicks--;
+        else rechargeProgress = Math.min(1f, rechargeProgress + recharge().regenPerMinute() / 1200f);
+    }
 
     /** 回充延迟剩余 tick；每次成功射击重置为 {@code recharge.regenDelay} 秒。 */
     private int rechargeDelayTicks;
@@ -97,32 +91,44 @@ public final class AmmoBelt {
 
     public AmmoBelt(@Nullable ResourceLocation containerId, String label, List<PatternEntry> pattern,
                     int length, int remaining, @Nullable Recharge recharge) {
-        this.containerId = containerId;
-        this.label = label;
-        this.pattern = List.copyOf(pattern);
-        this.length = length;
+        this(new AmmoBeltSpec(containerId, label, pattern, length, recharge), remaining);
+    }
+
+    public AmmoBelt(AmmoBeltSpec spec, int remaining) {
+        this.spec = spec;
         this.remaining = remaining;
-        this.recharge = recharge;
+    }
+
+    public AmmoBeltSpec spec() {
+        return spec;
+    }
+
+    /** 客户端覆盖显示值，不能从前一帧推算弹序。 */
+    public void applySnapshot(int count, int delay, float progress) {
+        if (count < 0 || count > length()) throw new IllegalArgumentException("无效弹链余量");
+        remaining = count;
+        rechargeDelayTicks = delay;
+        rechargeProgress = progress;
     }
 
     // ==================== 内容与游标 ====================
 
     @Nullable
     public ResourceLocation containerId() {
-        return containerId;
+        return spec.containerId();
     }
 
     public String label() {
-        return label;
+        return spec.label();
     }
 
     public List<PatternEntry> pattern() {
-        return pattern;
+        return spec.pattern();
     }
 
     /** 这份 Belt 的容量（发），定值，不随消耗变化。 */
     public int length() {
-        return length;
+        return spec.length();
     }
 
     /** 剩余发数，唯一随消耗变化的计数。 */
@@ -132,11 +138,11 @@ public final class AmmoBelt {
 
     @Nullable
     public Recharge recharge() {
-        return recharge;
+        return spec.recharge();
     }
 
     public boolean hasRecharge() {
-        return recharge != null;
+        return spec.recharge() != null;
     }
 
     public int rechargeDelayTicks() {
@@ -149,7 +155,7 @@ public final class AmmoBelt {
 
     /** 模式展开后的总发数；空模式为零。 */
     public int patternTotal() {
-        return patternTotal(pattern);
+        return patternTotal(spec.pattern());
     }
 
     /** 模式展开后的总发数，超出 int 时钳到 {@link Integer#MAX_VALUE}（校验期已拒绝溢出）。 */
@@ -168,7 +174,7 @@ public final class AmmoBelt {
         if (remaining <= 0) return null;
         int total = patternTotal();
         if (total <= 0) return null;
-        return typeAt(pattern, Math.floorMod(length - remaining, total));
+        return typeAt(spec.pattern(), Math.floorMod(spec.length() - remaining, total));
     }
 
     /** 消耗一发并返回其弹种；余量为零时返回 null 且不改动游标。 */
@@ -182,7 +188,7 @@ public final class AmmoBelt {
     /** 模式内出现过的弹种（去重，按首次出现顺序）。 */
     public List<ResourceLocation> ammoTypes() {
         List<ResourceLocation> types = new ArrayList<>();
-        for (PatternEntry entry : pattern) {
+        for (PatternEntry entry : spec.pattern()) {
             if (!types.contains(entry.ammo())) types.add(entry.ammo());
         }
         return types;
@@ -194,7 +200,7 @@ public final class AmmoBelt {
      * 完整循环按模式计数直接乘算，只对不足一轮的尾段逐发取型；不为汇总生成逐发对象。
      */
     public Map<ResourceLocation, Integer> countRemaining() {
-        return countRounds(pattern, length - remaining, remaining);
+        return countRounds(spec.pattern(), spec.length() - remaining, remaining);
     }
 
     /**
@@ -242,8 +248,8 @@ public final class AmmoBelt {
      * @param payEnergy 取电回调：参数为这一发的能源费用，返回是否已付清
      */
     public void tickRecharge(Predicate<Float> payEnergy) {
-        if (recharge == null) return;
-        if (remaining >= length) {
+        if (spec.recharge() == null) return;
+        if (remaining >= spec.length()) {
             rechargeProgress = 0f;
             return;
         }
@@ -251,82 +257,61 @@ public final class AmmoBelt {
             rechargeDelayTicks--;
             return;
         }
-        float perMinute = recharge.regenPerMinute();
+        float perMinute = spec.recharge().regenPerMinute();
         if (perMinute <= 0f) return;
         rechargeProgress += perMinute / 1200f;
-        while (rechargeProgress >= 1f && remaining < length) {
-            float cost = recharge.energyCostPerRound();
-            if (cost > 0f && !payEnergy.test(cost)) break;
+        while (rechargeProgress >= 1f && remaining < spec.length()) {
+            float cost = spec.recharge().energyCostPerRound();
+            if (cost > 0f && !payEnergy.test(cost)) {
+                rechargeProgress = 1f;
+                break;
+            }
             remaining++;
             rechargeProgress -= 1f;
         }
-        if (remaining >= length) rechargeProgress = 0f;
+        if (remaining >= spec.length()) rechargeProgress = 0f;
     }
 
     /** 成功消费本 Belt 额度后重置回充延迟；未消费额度时不调用。 */
     public void onShot() {
-        if (recharge == null) return;
-        rechargeDelayTicks = (int) Math.ceil(recharge.regenDelay() * 20f);
+        if (spec.recharge() == null) return;
+        rechargeDelayTicks = (int) Math.ceil(spec.recharge().regenDelay() * 20f);
     }
 
     // ==================== 复制 ====================
 
     /** 满额模板副本：余量等于长度、回充运行态归零。 */
     public AmmoBelt freshCopy() {
-        return freshCopy(length);
+        return freshCopy(spec.length());
     }
 
     /**
      * 按指定余量取模板副本：内容与配置同本实例，回充运行态归零。
      * <p>
-     * 源持有不足一份库存时用它交付。交付实例的 {@link #length} 仍是模板长度——规格不变，
+     * 源持有不足一份库存时用它交付。交付实例的 {@link #length()} 仍是模板长度——规格不变，
      * 消费者才不会把一次缩水的交付判成换装；变化只在 {@link #remaining} 上，按"这条弹链已经打掉
-     * {@code length - remaining} 发"解释，取弹位置随之从模式中途开始。
+     * {@code spec.length() - remaining} 发"解释，取弹位置随之从模式中途开始。
      *
-     * @param remaining 交付后的余量，落在 {@code [0, length]} 内
+     * @param remaining 交付后的余量，落在 {@code [0, spec.length()]} 内
      */
     public AmmoBelt freshCopy(int remaining) {
-        return new AmmoBelt(containerId, label, pattern, length, remaining, recharge);
+        return new AmmoBelt(spec, remaining);
     }
 
     /** 当前状态副本，含回充运行态。 */
     public AmmoBelt copy() {
-        AmmoBelt copy = new AmmoBelt(containerId, label, pattern, length, remaining, recharge);
+        AmmoBelt copy = freshCopy(remaining);
         copy.rechargeDelayTicks = rechargeDelayTicks;
         copy.rechargeProgress = rechargeProgress;
         return copy;
     }
 
     /**
-     * 同步快照：回充零碎进度按 1/20 取整，避免进度每 tick 小幅变化都触发一次同步广播。
-     */
-    public AmmoBelt syncCopy() {
-        AmmoBelt copy = copy();
-        copy.rechargeProgress = Math.round(rechargeProgress * 20f) / 20f;
-        return copy;
-    }
-
-    /**
-     * 交付规格的全序：先比模式条目（弹种、数量），再比长度、标签与是否回充。<br>
+     * 交付规格的全序：先比模式条目（弹种、数量），再比长度、标签、容器和回充配置。<br>
      * 只读内容与配置，不含余量与回充运行态，因此同一份规格在满额模板上恒等。
      */
     public static int compareSpec(AmmoBelt left, AmmoBelt right) {
-        int shared = Math.min(left.pattern.size(), right.pattern.size());
-        for (int i = 0; i < shared; i++) {
-            PatternEntry a = left.pattern.get(i);
-            PatternEntry b = right.pattern.get(i);
-            int order = a.ammo().toString().compareTo(b.ammo().toString());
-            if (order != 0) return order;
-            order = Integer.compare(a.count(), b.count());
-            if (order != 0) return order;
-        }
-        int order = Integer.compare(left.pattern.size(), right.pattern.size());
-        if (order != 0) return order;
-        order = Integer.compare(left.length, right.length);
-        if (order != 0) return order;
-        order = left.label.compareTo(right.label);
-        if (order != 0) return order;
-        return Boolean.compare(left.recharge != null, right.recharge != null);
+        return left.spec.compareTo(right.spec);
     }
 
     /**
@@ -339,41 +324,7 @@ public final class AmmoBelt {
      * @return true 表示交付规格相同
      */
     public boolean sameDeliverySpec(@Nullable AmmoBelt other) {
-        if (this == other) return true;
-        if (other == null) return false;
-        return length == other.length
-                && java.util.Objects.equals(containerId, other.containerId)
-                && label.equals(other.label)
-                && pattern.equals(other.pattern)
-                && java.util.Objects.equals(recharge, other.recharge);
-    }
-
-    /**
-     * 权威样本能不能直接落地成本端副本。<br>
-     * 样本里的余量与本端副本的余量是同一串弹上的两个读数。差出来的那几发只在两种情况下存在：本端的
-     * 在途射击（权威先打掉了、本端还要再打）与权威独有的动作（付费回充、外部退弹回收、强制减少）。
-     * 前者照抄会把本端还要打的那几发一起抹掉——投射物飞出去了，本端这几发连声音与炮口特效都没有；
-     * 后者不落地，本端就会一直多打那几发。
-     * <p>
-     * 分界是本端在途射击最多能有几发，它有个上界：本端比权威晚一个单程，这段时间里最多打掉
-     * {@code shortfallBound} 发，因此差额超出这个上界就不可能是"本端还没打的那几发"，而是权威只做过
-     * 的减少。权威样本变空同理：只剩末几发才解释得成"本端还在打这条弹链"。
-     * <p>
-     * 余量变大不做这个判断——本端产不出来的加法只有权威有（付费回充一次一发，本端没有能源支出预测；
-     * 外部退弹回收也只有权威知道），而它的错判是自愈的：多出来的一发打掉之后，下一份样本就把差额收回。
-     *
-     * @param local          本端当前的副本，可为 null
-     * @param synced         权威样本，可为 null
-     * @param shortfallBound 本端在途射击最多可能有几发（调用方按射速把一个单程折成发数）
-     * @return true 表示按权威样本重建副本
-     */
-    public static boolean sampleOverrides(@Nullable AmmoBelt local, @Nullable AmmoBelt synced, int shortfallBound) {
-        if (local == null) return true;
-        int bound = Math.max(0, shortfallBound);
-        if (synced == null) return local.remaining > bound;
-        if (!local.sameDeliverySpec(synced)) return true;
-        if (synced.remaining > local.remaining) return true;
-        return local.remaining - synced.remaining > bound;
+        return other != null && spec.equals(other.spec);
     }
 
     /**
@@ -382,15 +333,15 @@ public final class AmmoBelt {
      * <b>仅在客户端调用</b>：内容包的翻译键只在客户端语言表里。
      */
     public String displayLabel() {
-        if (!label.isEmpty()) return label;
-        if (pattern.isEmpty()) return "---";
-        return Component.translatable(pattern.getFirst().ammo().toLanguageKey()).getString();
+        if (!spec.label().isEmpty()) return spec.label();
+        if (spec.pattern().isEmpty()) return "---";
+        return Component.translatable(spec.pattern().getFirst().ammo().toLanguageKey()).getString();
     }
 
     // ==================== 编解码边界 ====================
 
     /**
-     * 结构校验：字段位置写进错误说明，调用方（内容包加载、网络解码、存档恢复）据此定位。
+     * 结构校验：字段位置写进错误说明，调用方（内容包加载、存档恢复）据此定位。
      *
      * @return 合法时返回成功；否则返回带字段名的错误
      */
@@ -401,84 +352,38 @@ public final class AmmoBelt {
 
     @Nullable
     public static String check(AmmoBelt belt) {
-        if (belt.length < 0) return "length 必须非负，实际为 " + belt.length;
-        if (belt.remaining < 0 || belt.remaining > belt.length) {
-            return "remaining 必须落在 [0, " + belt.length + "] 内，实际为 " + belt.remaining;
+        if (belt.length() < 0) return "length 必须非负，实际为 " + belt.length();
+        if (belt.remaining < 0 || belt.remaining > belt.length()) {
+            return "remaining 必须落在 [0, " + belt.length() + "] 内，实际为 " + belt.remaining;
         }
-        if (belt.pattern.size() > MAX_PATTERN_ENTRIES) {
-            return "pattern 条目数不得超过 " + MAX_PATTERN_ENTRIES + "，实际为 " + belt.pattern.size();
+        if (belt.pattern().size() > MAX_PATTERN_ENTRIES) {
+            return "pattern 条目数不得超过 " + MAX_PATTERN_ENTRIES + "，实际为 " + belt.pattern().size();
         }
         long total = 0L;
-        for (int i = 0; i < belt.pattern.size(); i++) {
-            PatternEntry entry = belt.pattern.get(i);
+        for (int i = 0; i < belt.pattern().size(); i++) {
+            PatternEntry entry = belt.pattern().get(i);
             if (entry.count() <= 0) {
                 return "pattern[" + i + "].count 必须为正，实际为 " + entry.count();
             }
             total += entry.count();
-            if (total > Integer.MAX_VALUE) return "pattern 总发数溢出 int，模式项数 " + belt.pattern.size();
+            if (total > Integer.MAX_VALUE) return "pattern 总发数溢出 int，模式项数 " + belt.pattern().size();
         }
-        if (belt.pattern.isEmpty()) {
+        if (belt.pattern().isEmpty()) {
             if (belt.remaining != 0) return "空 pattern 只允许 remaining 为 0 的实例，实际为 " + belt.remaining;
-            if (belt.recharge != null) return "可回充实例必须带有效 pattern";
+            if (belt.recharge() != null) return "可回充实例必须带有效 pattern";
         }
-        if (belt.recharge != null) {
-            if (!Float.isFinite(belt.recharge.regenPerMinute()) || belt.recharge.regenPerMinute() < 0f) {
-                return "recharge.regen_per_minute 必须为非负有限数，实际为 " + belt.recharge.regenPerMinute();
+        if (belt.recharge() != null) {
+            if (!Float.isFinite(belt.recharge().regenPerMinute()) || belt.recharge().regenPerMinute() < 0f) {
+                return "recharge.regen_per_minute 必须为非负有限数，实际为 " + belt.recharge().regenPerMinute();
             }
-            if (!Float.isFinite(belt.recharge.regenDelay()) || belt.recharge.regenDelay() < 0f) {
-                return "recharge.regen_delay 必须为非负有限数，实际为 " + belt.recharge.regenDelay();
+            if (!Float.isFinite(belt.recharge().regenDelay()) || belt.recharge().regenDelay() < 0f) {
+                return "recharge.regen_delay 必须为非负有限数，实际为 " + belt.recharge().regenDelay();
             }
-            if (!Float.isFinite(belt.recharge.energyCostPerRound()) || belt.recharge.energyCostPerRound() < 0f) {
-                return "recharge.energy_cost_per_round 必须为非负有限数，实际为 " + belt.recharge.energyCostPerRound();
+            if (!Float.isFinite(belt.recharge().energyCostPerRound()) || belt.recharge().energyCostPerRound() < 0f) {
+                return "recharge.energy_cost_per_round 必须为非负有限数，实际为 " + belt.recharge().energyCostPerRound();
             }
         }
         return null;
-    }
-
-    private static void write(ByteBuf buf, AmmoBelt belt) {
-        buf.writeBoolean(belt.containerId != null);
-        if (belt.containerId != null) ResourceLocation.STREAM_CODEC.encode(buf, belt.containerId);
-        ByteBufCodecs.STRING_UTF8.encode(buf, belt.label);
-        ByteBufCodecs.VAR_INT.encode(buf, belt.pattern.size());
-        for (PatternEntry entry : belt.pattern) {
-            ResourceLocation.STREAM_CODEC.encode(buf, entry.ammo());
-            ByteBufCodecs.VAR_INT.encode(buf, entry.count());
-        }
-        ByteBufCodecs.VAR_INT.encode(buf, belt.length);
-        ByteBufCodecs.VAR_INT.encode(buf, belt.remaining);
-        buf.writeBoolean(belt.recharge != null);
-        if (belt.recharge != null) {
-            buf.writeFloat(belt.recharge.regenPerMinute());
-            buf.writeFloat(belt.recharge.regenDelay());
-            buf.writeFloat(belt.recharge.energyCostPerRound());
-        }
-        ByteBufCodecs.VAR_INT.encode(buf, belt.rechargeDelayTicks);
-        buf.writeFloat(belt.rechargeProgress);
-    }
-
-    private static AmmoBelt read(ByteBuf buf) {
-        ResourceLocation containerId = buf.readBoolean() ? ResourceLocation.STREAM_CODEC.decode(buf) : null;
-        String label = ByteBufCodecs.STRING_UTF8.decode(buf);
-        int size = ByteBufCodecs.VAR_INT.decode(buf);
-        if (size < 0 || size > MAX_PATTERN_ENTRIES) {
-            throw new DecoderException("AmmoBelt.pattern 条目数超出边界: " + size);
-        }
-        List<PatternEntry> pattern = new ArrayList<>(size);
-        for (int i = 0; i < size; i++) {
-            pattern.add(new PatternEntry(ResourceLocation.STREAM_CODEC.decode(buf), ByteBufCodecs.VAR_INT.decode(buf)));
-        }
-        int length = ByteBufCodecs.VAR_INT.decode(buf);
-        int remaining = ByteBufCodecs.VAR_INT.decode(buf);
-        Recharge recharge = null;
-        if (buf.readBoolean()) {
-            recharge = new Recharge(buf.readFloat(), buf.readFloat(), buf.readFloat());
-        }
-        AmmoBelt belt = new AmmoBelt(containerId, label, pattern, length, remaining, recharge);
-        belt.rechargeDelayTicks = ByteBufCodecs.VAR_INT.decode(buf);
-        belt.rechargeProgress = buf.readFloat();
-        String error = check(belt);
-        if (error != null) throw new DecoderException("AmmoBelt 解码失败: " + error);
-        return belt;
     }
 
     // ==================== NBT ====================
@@ -522,19 +427,19 @@ public final class AmmoBelt {
     public boolean equals(Object other) {
         if (this == other) return true;
         if (!(other instanceof AmmoBelt belt)) return false;
-        return length == belt.length
+        return spec.length() == belt.length()
                 && remaining == belt.remaining
                 && rechargeDelayTicks == belt.rechargeDelayTicks
                 && Float.compare(rechargeProgress, belt.rechargeProgress) == 0
-                && java.util.Objects.equals(containerId, belt.containerId)
-                && label.equals(belt.label)
-                && pattern.equals(belt.pattern)
-                && java.util.Objects.equals(recharge, belt.recharge);
+                && java.util.Objects.equals(spec.containerId(), belt.containerId())
+                && spec.label().equals(belt.label())
+                && spec.pattern().equals(belt.pattern())
+                && java.util.Objects.equals(spec.recharge(), belt.recharge());
     }
 
     @Override
     public int hashCode() {
-        int result = java.util.Objects.hash(containerId, label, pattern, length, remaining, recharge);
+        int result = java.util.Objects.hash(spec.containerId(), spec.label(), spec.pattern(), spec.length(), remaining, spec.recharge());
         result = 31 * result + rechargeDelayTicks;
         result = 31 * result + Float.hashCode(rechargeProgress);
         return result;
@@ -542,7 +447,7 @@ public final class AmmoBelt {
 
     @Override
     public String toString() {
-        return "AmmoBelt[" + (containerId == null ? "virtual" : containerId) + " '" + label + "' "
-                + remaining + "/" + length + " " + pattern + (recharge == null ? "" : " recharge") + "]";
+        return "AmmoBelt[" + (spec.containerId() == null ? "virtual" : spec.containerId()) + " '" + spec.label() + "' "
+                + remaining + "/" + spec.length() + " " + spec.pattern() + (spec.recharge() == null ? "" : " recharge") + "]";
     }
 }

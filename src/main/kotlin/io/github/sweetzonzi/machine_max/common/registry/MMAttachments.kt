@@ -5,6 +5,7 @@ import io.github.sweetzonzi.machine_max.common.attachment.BlueprintAttachment
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreferenceAttachment
 import io.github.sweetzonzi.machine_max.common.attachment.CrewReloadAttachment
 import io.github.sweetzonzi.machine_max.common.attachment.LivingEntityEyesightAttachment
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData
 import io.github.sweetzonzi.machine_max.common.worldgen.PendingVehicleSpawn
 import net.minecraft.world.entity.LivingEntity
@@ -53,7 +54,7 @@ object MMAttachments {
     val LEVEL_VEHICLES = MachineMax.REGISTER.attachment {
         id = "level_vehicles"
         factory = { _ -> mutableSetOf<VehicleData>() }
-        serializer = NeoForgeExtraCodecs.setOf(VehicleData.CODEC)
+        serializer = NeoForgeExtraCodecs.setOf(VehicleData.CODEC).xmap({ it }, ObjectManager::vehiclesForDisk)
     }
 
     // 结构放置写入的区块待办，由服务端生成载具后消费。

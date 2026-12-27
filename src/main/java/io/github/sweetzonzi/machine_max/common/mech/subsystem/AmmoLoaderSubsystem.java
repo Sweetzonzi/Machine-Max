@@ -1,64 +1,32 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
-import io.github.sweetzonzi.machine_max.common.mech.part.event.subpart.SubPartDamageEvent;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AmmoLoaderSubsystemAttr;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundSource;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 自动装弹机子系统：一条机械装填路的<b>运输者</b>。<br>
- * 它拥有本段的时间基准（{@link #getReloadTimeTicks()}）、执行资源（机械槽，或人工准备段的一名乘员）与
- * 本 tick 的推进量（{@link #getAdvanceTicks(IAmmoConsumer)}）；库存、预留与交付实例归上游弹药架
- * （{@link RegenAmmoRackSubsystem}），进度与阶段归接收者的 {@link ReloadJob}。本机不缓存 AmmoBelt 实例。
- * <p>
- * <b>两段流程：</b>型号可以配置一段人工准备（{@link #getHumanReloadTimeTicks()}）。有它时作业先走
- * {@link ReloadJob.Stage#HUMAN}，由本机发现的座位上的实际乘员推进；人工段完成后释放人员，再申请机械槽位进入
- * {@link ReloadJob.Stage#MACHINE}。所以人工段不占机械槽：{@link #claim} 在人工段里只认领乘员，
- * {@link #claimForMachineStage} 到机械段才登记槽位。整次作业的弹药预留由接收者向提供者取，本机不代办。
- * <p>
- * 上游来源由本机自己按 {@code ammo_discovery_targets} 查询，只接受库存持有者（弹药架）；机构之间不互认上游，
- * 机械链因此不会成环。下游按 {@code ammo_discovery_inputs} 在供弹频道上发现本机；人工段的乘员按
- * {@code loader_discovery_targets} 在装填人员频道上发现座位。
- * <p>
- * <b>受理是唯一写入点：</b>一次受理在本机写入机械槽（仅独占机构）或在人工段里认领乘员。没被受理的请求不写
- * 占用，也不开始计时；机构据此既不挡别人也不承诺自己没有的弹。占用表只记消费者引用与作业身份，来源绑定
- * 只有一份——它在来源架的预留表里，本机不另存"某作业用哪个上游"。
- * <p>
- * 并发产能沿用布尔语义：{@code can_supply_multiple=false} 的机构一次只为一条作业推进（独占且满速），
- * {@code true} 时不限槽位、各作业分别满速。两端都按本端占用表判定，客户端的受理因此也会失败。
- * <p>
- * 进度音效属于本机配置，但<b>触发源是接收者的作业进度</b>：接收者的每个客户端 tick 把当前进度交给
- * {@link #tickStageSounds(IAmmoConsumer, float)}。人工段的声音定位在发射器上（人把弹交到炮闩跟前），
- * 机械段定位在本机；已播游标按阶段分开记，阶段切换先把上一段剩下的标记补完再起新段。
+ * 服务端装弹机。人工准备阶段只认领乘员，进入机械阶段才按并发配置占槽。
+ * 进度与预留由接收者管理，客户端按确认的声音标记读取本机配置。
  */
 public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTransporter, ISoundSpreader {
 
     public final AmmoLoaderSubsystemAttr attr;
 
-    /**
-     * 已受理作业的占用表：消费者 → 该作业的身份。<br>
-     * <b>两端都维护</b>：只在受理点（{@link #claim}／{@link #claimForMachineStage}）写入，由接收者按身份释放，
-     * 旧作业的回调因此摘不掉新作业的占用。只记消费者引用与身份，不复制作业内容；不入存档。人工段不在这张表里
-     * ——那时还没有机械动作。客户端的这一份是预测运行态，是独占与并发判定的唯一依据。
-     */
-    private final Map<IAmmoConsumer, ReloadJobKey> claimedJobs = new LinkedHashMap<>();
+    /** 机械槽按作业实例释放，避免旧作业回调误删新占用。 */
+    private final Map<IAmmoConsumer, ReloadJob> claimedJobs = new LinkedHashMap<>();
 
-    /**
-     * 每个消费者在本阶段的音效游标：已播到的进度比例与它是哪一段。<br>
-     * 游标是各客户端自己的量：进度回退（作业重开、上行校准把进度往回拉）只把游标拉回去，
-     * 不重播已经越过的阈值；阶段切换时先把上一段剩下的标记补完，再为新段重建游标。
-     */
-    private final Map<IAmmoConsumer, SoundCursor> soundCursors = new LinkedHashMap<>();
+    private final List<Map.Entry<String, SoundEvent>> humanMarkers, machineMarkers;
+
+    List<Map.Entry<String, SoundEvent>> markers(ReloadJob.Stage stage) {
+        return stage == ReloadJob.Stage.HUMAN ? humanMarkers : machineMarkers;
+    }
 
     /**
      * 本机查询得到的上游弹药架，按到达顺序保存；结构变化时整体重建。<br>
@@ -78,6 +46,8 @@ public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTranspor
     public AmmoLoaderSubsystem(ISubsystemHost owner, String name, AmmoLoaderSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
+        humanMarkers = ReloadSoundMarkers.ordered(attr.staticAttribute.getHumanProgressSounds());
+        machineMarkers = ReloadSoundMarkers.ordered(attr.staticAttribute.getProgressSounds());
         this.loaders = new LoaderRoster(this, attr.loaderDiscoveryTargets,
                 attr.loaderTimeMultipliers);
     }
@@ -174,18 +144,9 @@ public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTranspor
         return feedSources;
     }
 
-    /**
-     * 为本阶段取得（或维持）执行资源。<br>
-     * 有人工段时认领一名乘员（每 tick 调用，因此换人与"还有没有人"是同一个入口）；没有人工段时取机械槽。
-     * 可重入且幂等：同一身份重复调用只补本阶段资源，不追加预留、不重置进度。
-     * <p>两端都走这里：客户端的独占槽与并发判定读本端占用表，因此受理在客户端也可以失败，
-     * 不是恒成功。
-     * <p><b>调用线程：</b>主线程（受理点，两端通用）。
-     */
+    /** 申请首段所需的资源。 */
     @Override
-    public boolean claim(IAmmoConsumer consumer, ReloadJobKey key) {
-        if (key.isNone()) return false;
-        sweepStaleClaims();
+    public boolean claim(IAmmoConsumer consumer, ReloadJob key) {
         if (!isOperational()) return false;
         if (getHumanReloadTimeTicks() > 0) {
             // 人工段：只占人、不占槽
@@ -199,35 +160,27 @@ public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTranspor
      * 槽位一时拿不到时返回 false，接收者让作业停在人工段末端等（原库存预留保持），由暂停上限兜底。
      */
     @Override
-    public boolean claimForMachineStage(IAmmoConsumer consumer, ReloadJobKey key) {
-        if (key.isNone()) return false;
-        sweepStaleClaims();
+    public boolean claimForMachineStage(IAmmoConsumer consumer, ReloadJob key) {
         if (!isOperational()) return false;
         loaders.release(key);
         return takeSlot(consumer, key);
     }
 
     /** 登记本机的机械槽（独占机构一次只接一条作业）。 */
-    private boolean takeSlot(IAmmoConsumer consumer, ReloadJobKey key) {
+    private boolean takeSlot(IAmmoConsumer consumer, ReloadJob key) {
         if (!canServeMultipleConsumers() && hasOtherClaim(consumer)) return false;
         claimedJobs.put(consumer, key);
         return true;
     }
 
-    /**
-     * 本 tick 能为该接收者的作业推进多少。<br>
-     * 人工段只看人还在不在：时长已经把倍率折进去，本机不再按秒数算推进量。机械段认两条：本机受理过这条作业
-     * 且槽位归它、该作业的提供者仍承认那份预留。两端读同一份本端占用表，因此客户端也会因"槽被别人占着"
-     * 或"预留不在了"而停推。
-     */
+    /** 乘员可用或机械槽仍在且预留有效时才能推进。 */
     @Override
     public int getAdvanceTicks(IAmmoConsumer consumer) {
         if (!isOperational()) return 0;
         ReloadJob job = consumer.getReloadJob();
         if (job == null) return 0;
         if (job.stage() == ReloadJob.Stage.HUMAN) return loaders.holds(consumer) ? 1 : 0;
-        sweepStaleClaims();
-        if (!ownsClaim(consumer, job.key())) return 0;
+        if (!ownsClaim(consumer, job)) return 0;
         return reservationStillThere(job) ? 1 : 0;
     }
 
@@ -236,8 +189,7 @@ public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTranspor
      * 只问作业指名的这一台，不退回"第一台可工作的架"：兜底会拿另一台架的库存回答本作业的份额。
      */
     private boolean reservationStillThere(ReloadJob job) {
-        IAmmoSupplier provider = findProvider(job.provider());
-        return provider != null && provider.holdsReservation(job.key(), job.reservedCount());
+        return job.path.provider().holdsReservation(job, job.reservedCount());
     }
 
     /**
@@ -250,14 +202,13 @@ public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTranspor
         ReloadJob job = consumer.getReloadJob();
         if (job == null) return false;
         if (job.stage() == ReloadJob.Stage.HUMAN) return true;
-        sweepStaleClaims();
-        return ownsClaim(consumer, job.key());
+        return ownsClaim(consumer, job);
     }
 
     /** 该消费者是否正持有本机这一条占用。 */
-    private boolean ownsClaim(IAmmoConsumer consumer, ReloadJobKey key) {
-        ReloadJobKey held = claimedJobs.get(consumer);
-        return held != null && held.equals(key);
+    private boolean ownsClaim(IAmmoConsumer consumer, ReloadJob key) {
+        ReloadJob held = claimedJobs.get(consumer);
+        return held == key;
     }
 
     /** 本机是否已被属于别人的作业占着。 */
@@ -271,18 +222,12 @@ public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTranspor
     @Override
     public boolean isClaimedByOther(IAmmoConsumer consumer) {
         if (canServeMultipleConsumers()) return false;
-        sweepStaleClaims();
         return hasOtherClaim(consumer);
     }
 
-    /**
-     * 按身份释放本机的执行资源：乘员认领与机械槽。<br>
-     * 不碰上游架的预留表——正常撤销归接收者；只有失效清理（{@link #sweepStaleClaims()}）会在消费者已无机会
-     * 收尾时代撤销。身份不匹配时无操作，旧作业的回调因此摘不掉新作业的占用。
-     */
     @Override
-    public void releaseClaim(IAmmoConsumer consumer, ReloadJobKey key) {
-        if (key == null || key.isNone()) return;
+    public void releaseClaim(IAmmoConsumer consumer, ReloadJob key) {
+        if (key == null) return;
         loaders.release(key);
         if (ownsClaim(consumer, key)) {
             claimedJobs.remove(consumer);
@@ -292,7 +237,7 @@ public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTranspor
     /** 已认领乘员的人工段时间倍率（岗位倍率 × 个人倍率）；没有人工段时按标准人力 1。 */
     @Override
     public double getOperatorTimeScale(IAmmoConsumer consumer) {
-        return loaders.timeScale();
+        return loaders.timeScale(consumer.getReloadJob());
     }
 
     /**
@@ -305,16 +250,14 @@ public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTranspor
         if (!isOperational()) return Integer.MAX_VALUE;
         if (provider == null || !provider.isSupplyOperational()) return Integer.MAX_VALUE;
         ReloadJob job = consumer.getReloadJob();
-        AmmoRef self = AmmoRef.ofTransporter(this);
-        boolean onThisRoute = job != null
-                && job.transporter().equals(self)
-                && job.provider().equals(AmmoRef.ofProvider(provider));
+        boolean onThisRoute = job != null && job.path.transporter() == this && job.path.provider() == provider;
         if (onThisRoute) {
             int remaining = job.remainingTicks();
             if (job.stage() == ReloadJob.Stage.HUMAN) remaining += getReloadTimeTicks();
             return remaining;
         }
-        if (provider.getRemainingCount() == 0) return Integer.MAX_VALUE;
+        if (provider.getRemainingCount() == 0 || getHumanReloadTimeTicks() == 0
+                && getReloadTimeTicks() > 0 && isClaimedByOther(consumer)) return Integer.MAX_VALUE;
         int human = getHumanReloadTimeTicks();
         if (human > 0) {
             double rate = loaders.estimateTimeScale(consumer);
@@ -322,143 +265,6 @@ public class AmmoLoaderSubsystem extends BasicSubsystem implements IAmmoTranspor
             human = Math.max(1, (int) Math.round(human * rate));
         }
         return human + getReloadTimeTicks();
-    }
-
-    // ==================== 占用清理 ====================
-
-    /**
-     * 剔除失效占用，按不存在处理。<br>
-     * 失效包括消费者已摧毁／失活、它的指认已不指向本机、它的当前作业缺失或身份对不上。合法的暂停
-     * （机构受阻、供能不足）不影响占用：作业还在，身份也还在。清理只删占用与预留，不改库存、不补弹。
-     * <p>同一轮按身份撤销该作业的预留，是本类唯一一处代撤销：消费者已经不会再走收尾，留着那份预留会永久
-     * 占住库存。
-     * <p><b>调用线程：</b>主线程（每次读取或受理前）。
-     */
-    private void sweepStaleClaims() {
-        Iterator<Map.Entry<IAmmoConsumer, ReloadJobKey>> it = claimedJobs.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<IAmmoConsumer, ReloadJobKey> entry = it.next();
-            if (isStaleClaim(entry.getKey(), entry.getValue())) {
-                releaseReservationEverywhere(entry.getValue());
-                it.remove();
-            }
-        }
-    }
-
-    /**
-     * 按身份在全部上游架上撤销预留。<br>
-     * 只服务失效清理（见 {@link #sweepStaleClaims()}）；正常收尾由接收者调用它指名的那一台提供者。
-     */
-    private void releaseReservationEverywhere(ReloadJobKey key) {
-        for (RegenAmmoRackSubsystem rack : upstreams) rack.releaseReservation(key);
-    }
-
-    /** 这条占用是否已经不能代表一条真正在推进的作业。 */
-    private boolean isStaleClaim(IAmmoConsumer consumer, ReloadJobKey key) {
-        if (!(consumer instanceof AbstractSubsystem sub)) return true;
-        if (sub.isDestroyed() || !sub.isActive()) return true;
-        AmmoPath route = consumer.getCurrentRoute();
-        if (route == null || route.transporter() != this) return true;
-        ReloadJob job = consumer.getReloadJob();
-        return job == null || !job.key().equals(key);
-    }
-
-    // ==================== 音效 ====================
-
-    /** 某消费者在本阶段的音效游标：阶段与已播到的进度比例 */
-    private record SoundCursor(ReloadJob.Stage stage, float progress) {
-    }
-
-    /** 该消费者是否已经不能再来取弹（被摧毁或失活）。 */
-    private static boolean isConsumerGone(IAmmoConsumer consumer) {
-        return consumer instanceof AbstractSubsystem sub && (sub.isDestroyed() || !sub.isActive());
-    }
-
-    /**
-     * 降低伤害入口：供给能力因本击失效时立刻清掉音效游标。<br>
-     * 比较投递前后的 {@link #isOperational()} 而不是只看耐久，是因为"失效"还包含上游架被摧毁的
-     * 情形，零耐久后的追加命中也不该重复触发清理。
-     * <p>
-     * <b>调用线程：</b>主线程（伤害在主线程结算）。
-     */
-    @Override
-    public void onHurt(SubPartDamageEvent.Pre event) {
-        boolean wasOperational = isOperational();
-        super.onHurt(event);
-        if (wasOperational && !isOperational()) {
-            soundCursors.clear();
-        }
-    }
-
-    /**
-     * 按接收者作业的当前进度处理本段的进度音效。<br>
-     * 阈值 0 是段开始音、1 是本段走完的音，两者都不进越过循环；一次推进跨过多个阈值时按升序逐个播放。
-     * 阶段切换先把上一段剩下的标记补完，再为新段重建游标；进度回退只把游标拉回当前进度，不重播。
-     * <p><b>调用线程：</b>主线程（客户端 tick，由 {@link LauncherSubsystem#onTick()} 驱动）。
-     *
-     * @param consumer 正在装填的接收者
-     * @param progress 该接收者当前作业的进度（0~1）
-     */
-    @Override
-    public void tickStageSounds(IAmmoConsumer consumer, float progress) {
-        if (!getLevel().isClientSide()) return;
-        ReloadJob job = consumer.getReloadJob();
-        if (job == null) return;
-        ReloadJob.Stage stage = job.stage();
-        float clamped = Math.clamp(progress, 0f, 1f);
-        SoundCursor cursor = soundCursors.get(consumer);
-
-        if (cursor != null && cursor.stage() != stage) {
-            // 阶段切换：上一段没播完的标记先补完，再起新段
-            playCrossed(consumer, cursor.stage(), cursor.progress(), 1f);
-            cursor = null;
-        }
-        if (cursor == null) {
-            // 本段第一次被观察到：只有正好落在段首时才播开始音，晚到的观察者只建立基线
-            if (job.elapsedTicks() <= 1) playMarker(consumer, stage, 0f);
-            cursor = new SoundCursor(stage, 0f);
-        }
-        if (clamped < cursor.progress()) {
-            // 作业重开或校准把进度往回拉：游标跟回去，已经播过的不重播
-            soundCursors.put(consumer, new SoundCursor(stage, clamped));
-            if (clamped <= 0f && job.elapsedTicks() <= 1) playMarker(consumer, stage, 0f);
-            return;
-        }
-        playCrossed(consumer, stage, cursor.progress(), clamped);
-        soundCursors.put(consumer, new SoundCursor(stage, clamped));
-        // 已退场的消费者不再需要游标
-        soundCursors.keySet().removeIf(AmmoLoaderSubsystem::isConsumerGone);
-    }
-
-    /** 把 {@code (from, to]} 区间里跨过的阈值按升序播一遍；阈值 0 属于段开始音，不在这个区间里。 */
-    private void playCrossed(IAmmoConsumer consumer, ReloadJob.Stage stage, float from, float to) {
-        for (SoundEvent sound : ReloadSoundMarkers.crossed(soundsOf(stage), from, to)) {
-            playAt(consumer, stage, sound);
-        }
-    }
-
-    /** 播放某个固定阈值的音效（0 = 段开始）；该段没有配置这个阈值时什么都不做。 */
-    private void playMarker(IAmmoConsumer consumer, ReloadJob.Stage stage, float threshold) {
-        playAt(consumer, stage, ReloadSoundMarkers.at(soundsOf(stage), threshold));
-    }
-
-    /** 该阶段的进度音效配置：人工段在发射器上，机械段在本机。 */
-    private Map<String, SoundEvent> soundsOf(ReloadJob.Stage stage) {
-        return stage == ReloadJob.Stage.HUMAN
-                ? attr.staticAttribute.getHumanProgressSounds()
-                : attr.staticAttribute.getProgressSounds();
-    }
-
-    /**
-     * 播放一处进度音效：人工段定位在发射器（人把弹交到炮闩跟前），机械段定位在本机。
-     */
-    private void playAt(IAmmoConsumer consumer, ReloadJob.Stage stage, @Nullable SoundEvent sound) {
-        if (sound == null) return;
-        if (stage == ReloadJob.Stage.HUMAN) {
-            if (consumer instanceof ISoundSpreader spreader) spreader.playSpreadingSound(sound, SoundSource.NEUTRAL);
-            return;
-        }
-        playSpreadingSound(sound, SoundSource.NEUTRAL);
     }
 
     // ==================== 信号 ====================

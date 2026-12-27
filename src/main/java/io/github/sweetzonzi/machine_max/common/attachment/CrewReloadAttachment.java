@@ -3,7 +3,7 @@ package io.github.sweetzonzi.machine_max.common.attachment;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IAmmoConsumer;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJob;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJobKey;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ReloadJob;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttributes;
 import net.minecraft.core.Holder;
@@ -54,9 +54,9 @@ public class CrewReloadAttachment {
 
     /** 正在推进的作业身份；null = 空闲 */
     @Nullable
-    private ReloadJobKey claimedKey;
+    private ReloadJob claimedJob;
 
-    /** 认领这条作业的消费者；与 {@link #claimedKey} 一起给出完整身份 */
+    /** 认领这条作业的消费者；与 {@link #claimedJob} 一起给出完整身份 */
     @Nullable
     private IAmmoConsumer claimedBy;
 
@@ -120,10 +120,10 @@ public class CrewReloadAttachment {
      * @param key      作业身份
      * @return true 表示此刻这条认领归给定作业所有
      */
-    public boolean claim(IAmmoConsumer consumer, ReloadJobKey key) {
-        if (key == null || key.isNone()) return false;
+    public boolean claim(IAmmoConsumer consumer, ReloadJob key) {
+        if (key == null) return false;
         if (isClaimAlive() && claimedBy != consumer) return false;
-        claimedKey = key;
+        claimedJob = key;
         claimedBy = consumer;
         return true;
     }
@@ -134,9 +134,9 @@ public class CrewReloadAttachment {
      * @param key 结束的那条作业的身份
      * @return true 表示这条认领确实因本次调用被清掉
      */
-    public boolean release(ReloadJobKey key) {
-        if (claimedKey == null || !claimedKey.equals(key)) return false;
-        claimedKey = null;
+    public boolean release(ReloadJob key) {
+        if (claimedJob == null || claimedJob != key) return false;
+        claimedJob = null;
         claimedBy = null;
         return true;
     }
@@ -147,10 +147,10 @@ public class CrewReloadAttachment {
      * 让别处可以重新认领这个人，不必等一次显式释放。
      */
     private boolean isClaimAlive() {
-        if (claimedKey == null || claimedBy == null) return false;
+        if (claimedJob == null || claimedBy == null) return false;
         if (claimedBy instanceof AbstractSubsystem sub && (sub.isDestroyed() || !sub.isActive())) return false;
         ReloadJob job = claimedBy.getReloadJob();
-        return job != null && job.key().equals(claimedKey);
+        return job == claimedJob;
     }
 
     /**

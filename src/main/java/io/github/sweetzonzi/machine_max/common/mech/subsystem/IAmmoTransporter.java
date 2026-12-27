@@ -1,31 +1,10 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
-import org.jetbrains.annotations.Nullable;
-
 import java.util.List;
 
 /**
- * 弹药运输者接口：把弹药从提供者搬到接收者的那一段。<br>
- * 它拥有<b>本段的时间基准</b>、<b>执行资源</b>（机械槽或一名乘员）与<b>本 tick 能推进多少</b>，
- * 不拥有库存、预留与交付实例——那些归提供者；进度与阶段归接收者的 {@link ReloadJob}。
- * <p>
- * <b>两个实现，两种形态：</b>{@link AmmoLoaderSubsystem} 是机械运输者（有机械段，可选一段人工准备），
- * {@link LoaderRoster} 是人力运输者（整条运输由乘员完成，没有机械段与喂弹线）。类型决定
- * {@link #isHuman()}，不由时长推断：
- *
- * <pre>
- * isHuman()  ⇒ getReloadTimeTicks() == 0 &amp;&amp; getFeedSources().isEmpty()
- * !isHuman() ⇒ getReloadTimeTicks() &gt; 0
- * </pre>
- * <p>
- * <b>受理分两步，都由接收者发起：</b>先 {@link #claim} 取执行资源，再向提供者取预留（提供者不在本接口的
- * 受理与推进签名里）。{@code claim} 可重入且幂等：同一身份重复调用只补齐本阶段的资源、并按当前候选换人，
- * 不追加预留、不重置进度。人工段每 tick 调它一次，因此"换不换人"与"还有没有人"是同一个入口。
- * 任一步失败时接收者撤销已取得的那一份（{@link #releaseClaim}），不建作业、不开始计时。
- * <p>
- * <b>撤销归接收者：</b>{@link #releaseClaim} 只释放本机资源，不碰提供者的预留表；正常收尾由接收者按身份
- * 撤销预留。唯一例外是失效清理——消费者已被摧毁或停用、再没有机会走收尾时，运输者在剔除自己的失效占用时
- * 按身份撤销对应预留，否则那份预留会永久占住库存。
+ * 服务端装填段的执行者。机械装弹机可先用人再占机械槽，直接人力路径全程只占用一名乘员。
+ * 接收者先申请执行资源，再向弹药架预留。人工段逐刻复核乘员，收尾由接收者统一释放资源与预留。
  */
 public interface IAmmoTransporter {
 
@@ -68,21 +47,6 @@ public interface IAmmoTransporter {
     List<IAmmoSupplier> getFeedSources();
 
     /**
-     * 在喂弹线里按身份找一台提供者。<br>
-     * 客户端判"这份预留还在"时只问作业上的那一台，不退回别的架。
-     *
-     * @param ref 提供者身份；{@link AmmoRef#NONE} 一律不匹配
-     * @return 对应实例；喂弹线里没有它时返回 {@code null}
-     */
-    default @Nullable IAmmoSupplier findProvider(AmmoRef ref) {
-        if (ref == null || ref.isNone()) return null;
-        for (IAmmoSupplier provider : getFeedSources()) {
-            if (AmmoRef.ofProvider(provider).equals(ref)) return provider;
-        }
-        return null;
-    }
-
-    /**
      * 为本阶段取得（或维持）执行资源。<br>
      * 人力运输者认领一名乘员；没有人工段的机械运输者取机械槽；有人工段的机械运输者在人工段里认领乘员。
      * 可重入且幂等：同一身份重复调用只补本阶段资源并按当前候选换人。
@@ -91,14 +55,14 @@ public interface IAmmoTransporter {
      * @param key      它即将写进作业的身份
      * @return true 表示此刻这条作业有可用的执行者；false 表示本 tick 接不了单
      */
-    boolean claim(IAmmoConsumer consumer, ReloadJobKey key);
+    boolean claim(IAmmoConsumer consumer, ReloadJob key);
 
     /**
      * 人工段结束时补齐机械槽（并把人工段的执行者认领交还）。<br>
      * 只有同时声明了人工段与机械段的机械运输者会收到它；人力运输者与全自动机构不会走到这里，
      * 默认实现恒为 {@code true}（没有槽位要补）。
      */
-    default boolean claimForMachineStage(IAmmoConsumer consumer, ReloadJobKey key) {
+    default boolean claimForMachineStage(IAmmoConsumer consumer, ReloadJob key) {
         return true;
     }
 
@@ -130,12 +94,8 @@ public interface IAmmoTransporter {
      */
     boolean isClaimedByOther(IAmmoConsumer consumer);
 
-    /**
-     * 按身份释放本机的执行资源（机械槽与乘员认领）。<br>
-     * 身份不匹配时无操作，旧作业的回调因此摘不掉新作业的占用。释放不改变提供者的预留表——撤销归接收者，
-     * 唯一例外是失效清理。
-     */
-    void releaseClaim(IAmmoConsumer consumer, ReloadJobKey key);
+    /** 仅释放指定作业的乘员或机械槽。重复调用和旧作业的回调不影响新作业。 */
+    void releaseClaim(IAmmoConsumer consumer, ReloadJob key);
 
     /**
      * 已认领执行者的人工段时间倍率（岗位倍率 {@code P} × 个人倍率 {@code A}）。<br>
@@ -164,16 +124,4 @@ public interface IAmmoTransporter {
      */
     int estimateTicks(IAmmoConsumer consumer, IAmmoSupplier provider);
 
-    /**
-     * 按接收者作业的当前进度播放本机负责的那一段装填音效。<br>
-     * 已播游标由运输者自己记录，同一段不重播；人工段的声音定位在接收者（人把弹交到炮闩跟前），机械段
-     * 定位在本机。默认空实现：没有进度音效的运输者不必覆写。
-     * <p>
-     * <b>仅在客户端调用</b>，每个客户端 tick 一次。
-     *
-     * @param consumer 正在装填的接收者
-     * @param progress 该作业当前进度（0~1）
-     */
-    default void tickStageSounds(IAmmoConsumer consumer, float progress) {
-    }
 }

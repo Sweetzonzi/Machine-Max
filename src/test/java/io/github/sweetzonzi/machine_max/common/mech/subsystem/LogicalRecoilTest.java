@@ -73,12 +73,12 @@ class LogicalRecoilTest {
             int changes = 0;
             for (int n = 1; n <= samples * mean; n++) {
                 var kick = gun.sample(n, 0);
-                double x = kick.right(), y = kick.up() - 1;
+                double x = kick.right, y = kick.up - 1;
                 xy += x * y;
                 if (x * last < 0) changes++;
                 last = x;
                 bins[n % mean][(int) ((x + 1) * 5)]++;
-                if (biased.sample(n, 0).right() > 0) right[n % mean]++;
+                if (biased.sample(n, 0).right > 0) right[n % mean]++;
             }
             assertEquals(mean, (double) samples * mean / changes, .06);
             assertEquals(0, xy / (samples * mean), .004);
@@ -90,42 +90,24 @@ class LogicalRecoilTest {
     }
 
     @Test
-    void predictionConvergesOnlyAtRestWithoutReplayingHistory() {
-        String spec = "{horizontal:1,vertical:1,mean_shots_per_direction:6}";
-        var predicted = launcher(spec);
-        var authority = launcher(spec);
-        predicted.reconcile(100, true);
-        for (int i = 101; i <= 103; i++) assertEquals(authority.sample(i, 0), predicted.commit(i - 101));
-        for (int i = 0; i < 10; i++) predicted.reconcile(101, false);
-        assertEquals(103, predicted.shotIndex());
-        for (int i = 0; i < 3; i++) predicted.reconcile(102, true);
-        assertEquals(104, predicted.commit(0).shotIndex());
-        for (int i = 0; i < 5; i++) predicted.reconcile(102, true);
-        assertEquals(authority.sample(103, 0), predicted.commit(0));
-        long large = (1L << 54) + 85;
-        for (int i = 0; i < 4; i++) predicted.reconcile(large, false);
-        assertEquals(authority.sample(large + 1, 0), predicted.commit(0));
-        assertNotEquals(authority.sample(large, 0).right(), authority.sample(large + 1, 0).right());
-    }
-
-    @Test
-    void authorityCanPrecedePredictedChamberConsumption() {
-        var client = launcher("{horizontal:10,vertical:20,mean_shots_per_direction:5}");
-        client.reconcile(0, true);
-        client.reconcile(1, true);
-        client.reconcile(1, true);
-        assertEquals(1, client.commit(0).shotIndex());
-        client.reconcile(1, false);
-        client.reconcile(1, false);
-        assertEquals(1, client.shotIndex());
-        // 第二、三发合并抵达，客户端只模拟到第二发。第四发的确认不应延后第三发的对齐。
-        client.reconcile(3, false);
-        assertEquals(2, client.commit(1).shotIndex());
-        client.reconcile(3, false);
-        client.reconcile(4, false);
-        client.reconcile(4, false);
-        assertEquals(3, client.shotIndex());
-        assertEquals(4, client.commit(2).shotIndex());
+    void confirmedBurstUsesExactAuthorityIncludingLateJoinAndLongSequenceNumbers() {
+        String spec = "{horizontal:[1,2],vertical:[1,8],mean_shots_per_direction:6}";
+        var client = launcher(spec);
+        var server = launcher(spec);
+        long start = (1L << 54) + 85;
+        server.baseline(start);
+        client.baseline(start);
+        assertEquals(0, client.up);
+        for (int i = 0; i < 10; ++i) {
+            server.commit(i);
+            client.sample(start + i + 1, i);
+            assertEquals(server.shotIndex(), client.shotIndex());
+            assertEquals(server.right, client.right);
+            assertEquals(server.up, client.up);
+        }
+        double last = client.right;
+        client.sample(server.shotIndex() + 1, 0);
+        assertNotEquals(last, client.right);
     }
 
     @Test
@@ -137,7 +119,7 @@ class LogicalRecoilTest {
             for (int tick = 0; tick < 160 && gun.shotIndex() < 10; tick++) {
                 phase.tick(interval, true, () -> {
                     var kick = gun.commit(phase.roundsInBurst());
-                    assertEquals(60 + 5 * Math.min(5, kick.shotIndex() - 1), kick.up(), 1e-6);
+                    assertEquals(60 + 5 * Math.min(5, kick.shotIndex() - 1), kick.up, 1e-6);
                     return true;
                 });
             }
@@ -162,7 +144,8 @@ class LogicalRecoilTest {
         assertEquals(0, phase.roundsInBurst());
         assertEquals(0, phase.tick(interval, true, () -> fail("冷却未满不得扣弹")));
         assertEquals(1, phase.tick(interval, true, () -> {
-            assertEquals(gun.sample(7, 0), gun.commit(phase.roundsInBurst()));
+        gun.commit(phase.roundsInBurst());
+        assertEquals(7, gun.shotIndex());
             return true;
         }));
     }
@@ -176,8 +159,8 @@ class LogicalRecoilTest {
         assertEquals(2, phase.tick(interval, true, () -> {
             if (gun.shotIndex() == 2) return false;
             var kick = gun.commit(phase.roundsInBurst());
-            assertEquals(10 * kick.shotIndex(), kick.right());
-            assertEquals(50 + 10 * kick.shotIndex(), kick.up());
+            assertEquals(10 * kick.shotIndex(), kick.right);
+            assertEquals(50 + 10 * kick.shotIndex(), kick.up);
             return true;
         }));
         for (int tick = 0; tick < 30; tick++) assertEquals(0, phase.tick(interval, true, () -> false));
@@ -187,8 +170,8 @@ class LogicalRecoilTest {
         assertEquals(2, gun.shotIndex());
         assertEquals(3, phase.tick(interval, true, () -> {
             var kick = gun.commit(phase.roundsInBurst());
-            assertEquals(30, kick.right());
-            assertEquals(80, kick.up());
+            assertEquals(30, kick.right);
+            assertEquals(80, kick.up);
             return true;
         }));
         assertEquals(5, phase.roundsInBurst());
@@ -203,7 +186,7 @@ class LogicalRecoilTest {
     void presentationFollowsSnapshotsAndCannotAdvanceRecovery() {
         var station = new WeaponRecoil();
         station.capture();
-        station.queue(new LauncherRecoil.Kick(1, -30, 60));
+        station.queue(-30, 60);
         station.finishStep();
         station.advance(AIM, .05);
         assertEquals(0, station.interpolate(1).lengthSquared());
@@ -228,7 +211,7 @@ class LogicalRecoilTest {
         for (int hz : new int[]{60, 100}) {
             for (Aim aim : new Aim[]{AIM, new Aim(180, .12f, .12f), new Aim(180, .12f, Math.nextUp(.12f))}) {
                 var station = new WeaponRecoil();
-                station.queue(new LauncherRecoil.Kick(1, 0, 60));
+                station.queue(0, 60);
                 station.finishStep();
                 assertSame(FRONT, station.apply(Vec3.ZERO, FRONT));
                 for (int i = 1; i <= hz; i++) {
@@ -236,7 +219,7 @@ class LogicalRecoilTest {
                     if (i == hz / 20 && aim == AIM) assertEquals(.965, pitch(station), .001);
                     if (i == hz / 10) {
                         assertEquals(aim == AIM ? .818 : 6 * Math.pow(.5, .1 / .12), pitch(station), .001);
-                        station.queue(new LauncherRecoil.Kick(2, 0, 60));
+                        station.queue(0, 60);
                         double before = pitch(station);
                         station.finishStep();
                         assertEquals(before, pitch(station));
@@ -252,13 +235,11 @@ class LogicalRecoilTest {
         for (int hz : new int[]{60, 100}) {
             var a = new WeaponRecoil();
             var b = new WeaponRecoil();
-            var left = new LauncherRecoil.Kick(1, -40, 30);
-            var right = new LauncherRecoil.Kick(1, 80, 40);
-            a.queue(left);
+            a.queue(-40, 30);
             a.advance(AIM, 1.0 / hz);
-            a.queue(right);
-            b.queue(right);
-            b.queue(left);
+            a.queue(80, 40);
+            b.queue(80, 40);
+            b.queue(-40, 30);
             b.advance(AIM, 1.0 / hz);
             assertSame(FRONT, a.apply(Vec3.ZERO, FRONT));
             assertSame(FRONT, b.apply(Vec3.ZERO, FRONT));

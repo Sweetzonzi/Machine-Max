@@ -18,6 +18,14 @@ final class ReloadSoundMarkers {
     /** 极小量：进度是浮点累计值，判定"正好落在阈值上"需要容差 */
     private static final float EPSILON = 1e-4f;
 
+    /** 内容发现时固定标记编号，数值相同按配置键排序。 */
+    static List<Map.Entry<String, SoundEvent>> ordered(Map<String, SoundEvent> sounds) {
+        if (sounds.isEmpty()) return List.of();
+        return sounds.entrySet().stream().filter(e -> Float.isFinite(thresholdOf(e.getKey())))
+                .sorted(java.util.Comparator.<Map.Entry<String, SoundEvent>>comparingDouble(e -> thresholdOf(e.getKey()))
+                        .thenComparing(Map.Entry::getKey)).toList();
+    }
+
     private ReloadSoundMarkers() {
     }
 

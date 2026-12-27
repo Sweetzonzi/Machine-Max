@@ -143,6 +143,10 @@ public class SubsystemController implements ISignalBus {
             }
         }
         // 全部输入、选弹与装填完成后，先让每个站声明本刻控制权，再统一选管和扣弹。
+        if (!level.isClientSide()) {
+            for (var station : weaponStations) station.submitBeltSelection();
+            for (var launcher : weaponTubes) launcher.prepareFeed();
+        }
         for (var station : weaponStations) station.prepareAim();
         for (var station : weaponStations) station.scheduleFire();
         for (var launcher : weaponTubes) launcher.tickFiring();
@@ -208,19 +212,86 @@ public class SubsystemController implements ISignalBus {
         }
     }
 
+    // 主线程追加。移交网络时直接交出列表，异步编码不与下一刻共享可写内容。
+    @Getter(lombok.AccessLevel.NONE)
+    private List<WeaponEvent> weaponEvents = List.of();
+
+    void recordEvent(WeaponEvent event) {
+        if (weaponEvents.isEmpty()) weaponEvents = new ArrayList<>();
+        weaponEvents.add(event);
+    }
+
+    /** 同管连续射击复用尾段。被声标分隔时必须开启下一段。 */
+    WeaponEvent.Fire fireSegment(LauncherSubsystem tube) {
+        var part = tube.getSubPart();
+        int index = part.subsystemIndex(tube);
+        if (!weaponEvents.isEmpty() && weaponEvents.getLast() instanceof WeaponEvent.Fire fire
+                && fire.part() == part.getId() && fire.index() == index) return fire;
+        var fire = new WeaponEvent.Fire(part.getId(), index);
+        recordEvent(fire);
+        return fire;
+    }
+
+    @Nullable
+    AbstractSubsystem resolve(int id, int index) {
+        var holder = ObjectManager.getDestroyableObject(level, id);
+        if (!(holder instanceof SubPart part) || part.part.assembly == null
+                || part.part.assembly.getSubsystemController() != this) return null;
+        return part.subsystemAt(index);
+    }
+
     /**
-     * 客户端：收下一轮权威批次，按字段并入待应用值表。
-     *
-     * <p>同步值是值表，不是事件流：同一字段在一轮里收到多次只有最后那次有意义，所以并入即可，
-     * 不需要保存批次顺序。服务端"采样与发送成对发生"、连接内有序，后到的批次一定采样更晚，因此
-     * 覆盖总是朝新值方向进行。合并后的条目数上界是本装配体已定义的同步字段总数。</p>
-     *
-     * <p><b>调用线程：</b>主线程（网络批次处理器）。</p>
-     *
-     * @param batch 收到的批次
+     * 客户端主线程先校验整批。全量单独落地，不能与后继增量合并为一次恢复。
+     * @param batch 同一装配体的状态与有序事件
      */
     public void mergeSyncBatch(SubsystemSyncPayload batch) {
+        for (var entry : batch.entries()) {
+            var target = resolve(entry.subPartId(), entry.subsystemIndex());
+            if (target == null) return;
+            var items = target.getSynchedData().itemsById;
+            for (var field : entry.values()) {
+                int i = field.id();
+                if (i < 0 || i >= items.length || items[i] == null
+                        || items[i].getAccessor().serializer() != field.serializer()) return;
+                if (target instanceof LauncherSubsystem tube && !tube.validField(field, this)) return;
+            }
+        }
+        if (!batch.events().isEmpty() && hasBaseline) {
+            int cycle = ++presentationCycle;
+            for (var event : batch.events()) {
+                if (event instanceof WeaponEvent.Fire fire) {
+                    if (!(resolve(fire.part(), fire.index()) instanceof LauncherSubsystem tube)
+                            || !tube.validateFire(fire, this, cycle)) return;
+                } else if (event instanceof WeaponEvent.Mark mark && !mark.apply(this, false)) return;
+            }
+        }
+        if (batch.full()) pendingValues.clear();
         pendingValues.merge(batch.entries());
+        if (batch.full()) {
+            applyPendingValues();
+            for (var tube : weaponTubes) tube.applyBaseline();
+            hasBaseline = true;
+        }
+        if (!hasBaseline) return;
+        for (var event : batch.events()) {
+            if (event instanceof WeaponEvent.Fire fire) {
+                var tube = (LauncherSubsystem) resolve(fire.part(), fire.index());
+                tube.playConfirmed(fire, this, presentationCycle);
+            } else if (event instanceof WeaponEvent.Mark mark) mark.apply(this, true);
+        }
+    }
+
+    @Getter(lombok.AccessLevel.NONE)
+    private int presentationCycle;
+    private boolean hasBaseline;
+
+    /** 客户端退出跟踪时清理全部待应用状态，不触发正常停火的尾音。 */
+    public void stopWeaponPresentation() {
+        if (!level.isClientSide()) return;
+        pendingValues.clear();
+        hasBaseline = false;
+        for (var tube : weaponTubes) tube.stopClientFmodFire();
+        for (var station : weaponStations) station.resetAim();
     }
 
     /**
@@ -245,12 +316,14 @@ public class SubsystemController implements ISignalBus {
             SubPart host = subsystem.getSubPart();
             entries.add(new SubsystemSyncPayload.Entry(host.getId(), host.subsystemIndex(subsystem), dirty));
         }
-        if (entries.isEmpty()) return;
-        VehicleRoiManager.sendRuntime((ServerLevel) level, assembly,
-                new SubsystemSyncPayload(assemblyId, entries));
+        if (entries.isEmpty() && weaponEvents.isEmpty()) return;
+        var batch = new SubsystemSyncPayload(assemblyId, entries, false, weaponEvents);
+        weaponEvents = List.of();
+        VehicleRoiManager.sendRuntime((ServerLevel) level, assembly, batch);
     }
 
-    /** 物理 tick 前调用所有子系统的 onPrePhysicsTick（物理引擎步进前更新控制量） */    public void prePhysicsTick() {
+    /** 物理 tick 前调用所有子系统的 onPrePhysicsTick（物理引擎步进前更新控制量） */
+    public void prePhysicsTick() {
         // 宿主可能因区块休眠跳过上一步的动画阶段。
         if (ik != null) ik.finish();
         Level previous = PRE_PHYSICS_LEVEL.get();
@@ -356,6 +429,7 @@ public class SubsystemController implements ISignalBus {
             }
         }
         if (drivers != null) drivers.replaceAll((socket, list) -> List.copyOf(list));
+        if (level.isClientSide()) pendingValues.clear();
         jointDrivers = drivers == null ? Map.of() : drivers;
         weaponStations = ordered.stream().filter(WeaponControllerSubsystem.class::isInstance)
                 .map(WeaponControllerSubsystem.class::cast).toList();
@@ -452,7 +526,7 @@ public class SubsystemController implements ISignalBus {
             SubPart host = subsystem.getSubPart();
             entries.add(new SubsystemSyncPayload.Entry(host.getId(), host.subsystemIndex(subsystem), values));
         }
-        return entries.isEmpty() ? null : new SubsystemSyncPayload(assemblyId, entries);
+        return entries.isEmpty() ? null : new SubsystemSyncPayload(assemblyId, entries, true, List.of());
     }
 
     public void rebuildAllEnergyPaths() {

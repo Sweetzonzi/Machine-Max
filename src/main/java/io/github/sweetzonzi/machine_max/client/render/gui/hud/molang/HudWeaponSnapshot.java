@@ -5,7 +5,6 @@ import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IAmmoSupplier.ReloadPhase;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -93,39 +92,33 @@ public record HudWeaponSnapshot(String name, String state,
         var pool = controller.getAmmoPool();
         List<AmmoOption> ammoOptions = new ArrayList<>();
         for (AmmoBelt belt : available) {
-            var entries = pool.getOrDefault(belt, List.of());
-            List<IAmmoSupplier> suppliers = entries.stream().map(WeaponControllerSubsystem.RouteEntry::provider).toList();
+            List<IAmmoSupplier> suppliers = pool.getOrDefault(belt.spec(), List.of());
             Totals total = totals(suppliers);
             ammoOptions.add(new AmmoOption(belt, belt.displayLabel(), total.remaining(), total.capacity(),
                     total.infinite(), belt.equals(selected)));
         }
         List<Tube> tubes = new ArrayList<>();
-        ProjectileType chambered = null;
         ProjectileType offBelt = null;
-        IAmmoSupplier firstSupplier = null;
         List<IAmmoSupplier> bound = new ArrayList<>();
         int chamberedCount = 0;
         int loadedBeltRounds = 0;
         for (var launcher : launchers) {
             ProjectileType round = launcher.getChamberedType();
-            AmmoPath route = launcher.getCurrentRoute();
-            IAmmoSupplier supplier = route == null ? null : route.provider();
+            IAmmoSupplier supplier = launcher.currentProvider();
             AmmoBelt belt = launcher.getLoadedBelt();
             boolean swapping = launcher.isSwapping();
-            if (chambered == null) chambered = round;
             // 只有选中弹链存在时才谈得上"膛内弹不在选中链上"；多管混装时取第一发对不上的
             if (offBelt == null && round != null && selected != null
                     && !selected.ammoTypes().contains(round.getRegistryKey())) {
                 offBelt = round;
             }
-            if (firstSupplier == null) firstSupplier = supplier;
             if (supplier != null) bound.add(supplier);
             if (round != null) chamberedCount++;
             if (belt != null) loadedBeltRounds += belt.remaining();
 
             // 状态描述这根管此刻能不能打：换装中一律不算就绪，哪怕膛内还压着一发
-            ReloadJob job = launcher.getReloadJob();
-            boolean canFire = launcher.hasRoundToFire();
+            var job = launcher.getReloadProgressSample().orElse(null);
+            boolean canFire = launcher.isFireReady();
             // 补给还指望得上：机构可工作，且已有一条作业在推进、有可分配的弹，或正在再生／回充。
             // 作业在推进就够——那份弹已按作业身份预留，可分配数量为 0 不代表这一份不会到
             ReloadPhase regenPhase = supplier == null ? ReloadPhase.IDLE : supplier.getRefillPhase();
@@ -137,8 +130,8 @@ public record HudWeaponSnapshot(String name, String state,
                     : canFire ? "ready"
                     : supplyComing ? "reloading" : "empty";
             String loadingPhase = job == null ? "idle" : job.stage().name().toLowerCase(Locale.ROOT);
-            double loadingProgress = job == null ? 0 : finiteProgress(job.progress());
-            int loadingTicks = job == null ? -1 : job.remainingTicks();
+            double loadingProgress = job == null || job.total() == 0 ? 0 : (double) job.elapsed() / job.total();
+            int loadingTicks = job == null ? -1 : job.total() - job.elapsed();
             double loadingTimeRemaining = loadingTicks >= 0 ? loadingTicks / 20.0 : -1;
             String loadingTimeText = timeText(loadingTimeRemaining);
             double regenProgress = regenerating ? finiteProgress(supplier.getRefillProgress()) : 0;
@@ -146,7 +139,8 @@ public record HudWeaponSnapshot(String name, String state,
             double regenTimeRemaining = regenTicks >= 0 ? regenTicks / 20.0 : -1;
             String regenTimeText = timeText(regenTimeRemaining);
             Totals reserve = supplier == null ? null : totals(List.of(supplier));
-            tubes.add(new Tube(key(launcher), round != null ? round.getDisplayLabel() : roundLabel(supplier),
+            var ready = launcher.readyRound();
+            tubes.add(new Tube(key(launcher), ready != null ? ready.getDisplayLabel() : "",
                     state, loadingPhase, loadingProgress, loadingTimeRemaining, loadingTimeText,
                     supplyRefillPhase(regenPhase), regenProgress, regenTimeRemaining, regenTimeText,
                     job != null ? beltLabel(supplier) : "",
@@ -158,13 +152,11 @@ public record HudWeaponSnapshot(String name, String state,
                             : new Reserve(reserve.remaining(), reserve.capacity(), reserve.infinite()),
                     aimPoint != null && launcher.isAimedAt(aimPoint, aimTolerance)));
         }
-        var entries = selected == null ? null : pool.get(selected);
-        Totals total = totals(entries == null ? bound
-                : entries.stream().map(WeaponControllerSubsystem.RouteEntry::provider).toList());
-        ProjectileType active = chambered != null ? chambered
-                : firstSupplier != null ? firstSupplier.getSuppliedType() : null;
-        ProjectileType labelRound = offBelt != null ? offBelt : chambered;
-        String label = labelRound != null ? labelRound.getDisplayLabel() : roundLabel(firstSupplier);
+        var entries = selected == null ? null : pool.get(selected.spec());
+        Totals total = totals(entries == null ? bound : entries);
+        var reference = controller.referenceTube();
+        ProjectileType active = reference == null ? null : reference.readyRound();
+        String label = active == null ? "" : active.getDisplayLabel();
         boolean anyReloading = tubes.stream().anyMatch(t -> t.state().equals("reloading"));
         boolean anyReady = tubes.stream().anyMatch(t -> t.state().equals("ready"));
         String state = tubes.isEmpty() ? "empty" : anyReady ? "ready" : anyReloading ? "reloading" : "empty";
@@ -221,10 +213,5 @@ public record HudWeaponSnapshot(String name, String state,
 
     private static String beltLabel(IAmmoSupplier supplier) {
         return supplier == null ? "" : supplier.getLabel();
-    }
-
-    private static String roundLabel(IAmmoSupplier supplier) {
-        ProjectileType supplied = supplier == null ? null : supplier.getSuppliedType();
-        return supplied != null ? supplied.getDisplayLabel() : "";
     }
 }

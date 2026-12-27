@@ -65,7 +65,7 @@ common/mech/
 - **机械功率流**：Engine/Motor → Gearbox → Transmission → WheelDriver/JointDriver，通过连接器上的 MechPowerPort 传递。
 - **公共动画体归属**：`AbstractPart<T> implements IAnimatable<AbstractPart<?>>`（共享 `ModelPose`），`SubPart` 只负责刚体与骨骼子树渲染；动画 tick 由 `VehicleCore` 驱动、双端且两侧同门控。
 - **信号寻址**：`ISignalReceiver.getSignalAddress()` 参与路由，保留地址 `"local"` = Part、`"global"` = 装配体；`getName()` 仅身份/日志。
-- **下发的载具数据取内存现状**：登录补发与客户端维度请求都调 `ObjectManager.snapshotVehicles(Level)`，按 `levelVehicles` 当场序列化；`levelVehicles` 与 `LEVEL_VEHICLES` 存的是同一个集合，但后者只在载具增删与世界存档时重写，焊接、拆件都不刷新，读它会把旧结构发给新加入的客户端。持久化与重启恢复仍用 `LEVEL_VEHICLES`。
+- **载具数据取内存现状**　登录补发和维度请求用 `ObjectManager.snapshotVehicles(Level)`。`LEVEL_VEHICLES` 中的缓存可能滞后于焊接、拆件和射击，附件编码时通过 `vehiclesForDisk` 从登记表现取。载具尚未完成加载时保留解码值。不能等到 `LevelEvent.Save` 再采样，届时本轮附件已写盘。网络创建副本才省略发射器库存，存档保留完整状态。
 - **活跃资格按本端 Level 管理**：双端的载具、子零件和客户端位姿推进都读本端活跃表。`VehicleCreatePayload` 只登记结构与 ID；`VehicleActivityPayload` 控制接收方副本的摘挂。服务端提交激活后先发运行时全值（包括默认值，不消费脏标记），再发挂入通知。
 
 ## 反模式

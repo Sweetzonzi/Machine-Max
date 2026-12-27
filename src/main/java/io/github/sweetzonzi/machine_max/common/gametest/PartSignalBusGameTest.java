@@ -11,10 +11,8 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
-import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
@@ -46,7 +44,6 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -388,6 +385,7 @@ public final class PartSignalBusGameTest {
             var weapon = (WeaponControllerSubsystem) turret.findOwnSubsystem("subsystem.machine_max.main_controller");
             var azimuth = turret.findOwnSubsystem("subsystem.machine_max.azimuth_driver");
             weapon.onTick();
+            vehicle.getSubsystemController().tick();
 
             // 切弹种走 SignalPins.AMMO_SELECT 事件车道：立即切弹、不写值槽、不改写按住的 AIM_FIRE 复合信号
             Set<String> fireChannels = seat.getControlGroupSet().getMergedMainWeaponTargets().keySet();
@@ -406,9 +404,10 @@ public final class PartSignalBusGameTest {
                 held.put(channel, command);
             }
             seat.setMainWeaponInputSignal(KeyInputMapping.NEXT_AMMO_TYPE, 0);
+            vehicle.getSubsystemController().tick();
             var afterGunnerSwitch = weapon.getSelectedBelt();
             helper.assertTrue(afterGunnerSwitch != null && !afterGunnerSwitch.equals(initialBelt),
-                    "归属炮长发 AMMO_SELECT 事件应立即切换弹链");
+                    "归属炮长发 AMMO_SELECT 事件应在统一裁决时切换弹链");
             for (String channel : fireChannels) {
                 helper.assertTrue(delivered(weapon, channel, SignalPins.AIM_FIRE, seat) == held.get(channel),
                         "切弹事件不得改写按住的 AIM_FIRE 复合信号");
@@ -421,21 +420,24 @@ public final class PartSignalBusGameTest {
             // 车长越级（priority=1）或炮长离座释放 AIM_FIRE 后立即生效
             commander.emitSignal("crew_commander_control", SignalPins.AMMO_SELECT, weapon,
                     KeyInputMapping.NEXT_AMMO_TYPE, 0);
+            vehicle.getSubsystemController().tick();
             helper.assertTrue(weapon.getSelectedBelt().equals(afterGunnerSwitch),
                     "炮长在位持有 AIM_FIRE 时，同级低档位车长发 AMMO_SELECT 必须被拒");
 
             commander.emitSignal("crew_commander_control", SignalPins.AMMO_SELECT, weapon,
                     KeyInputMapping.NEXT_AMMO_TYPE, 1);
+            vehicle.getSubsystemController().tick();
             var afterOverrideSwitch = weapon.getSelectedBelt();
             helper.assertTrue(afterOverrideSwitch != null && !afterOverrideSwitch.equals(afterGunnerSwitch),
-                    "车长越级（priority=1）发 AMMO_SELECT 应立即生效");
+                    "车长越级（priority=1）发 AMMO_SELECT 应在统一裁决时生效");
 
             seat.clearInputSignals();
             vehicle.getSubsystemController().tick();
             commander.emitSignal("crew_commander_control", SignalPins.AMMO_SELECT, weapon,
                     KeyInputMapping.NEXT_AMMO_TYPE, 0);
+            vehicle.getSubsystemController().tick();
             helper.assertTrue(!weapon.getSelectedBelt().equals(afterOverrideSwitch),
-                    "炮长释放 AIM_FIRE 后，车长普通优先级 AMMO_SELECT 应立即生效");
+                    "炮长释放 AIM_FIRE 后，车长普通优先级 AMMO_SELECT 应在统一裁决时生效");
 
             // 控制组编辑：同频道跨类别有序并集，删去频道退出首跳表
             helper.assertTrue(seat.getTargets().containsKey("crew_gunner_control"), "预设频道先在首跳表");
