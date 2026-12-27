@@ -26,7 +26,6 @@
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
       "shared_durability_ratio": 1,
-      "texture_name": "default",
       "sub_parts": {
         "sub_part.machine_max.main": {
           "id": 1,
@@ -531,7 +530,6 @@
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
       "shared_durability_ratio": 1,
-      "texture_name": "default",
       "sub_parts": {
         "sub_part.machine_max.main": {
           "id": 18,
@@ -572,7 +570,6 @@
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
       "shared_durability_ratio": 1,
-      "texture_name": "default",
       "sub_parts": {
         "sub_part.machine_max.main": {
           "id": 19,
@@ -613,7 +610,6 @@
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
       "shared_durability_ratio": 1,
-      "texture_name": "default",
       "sub_parts": {
         "sub_part.machine_max.main": {
           "id": 20,
@@ -654,7 +650,6 @@
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
       "shared_durability_ratio": 1,
-      "texture_name": "default",
       "sub_parts": {
         "sub_part.machine_max.main": {
           "id": 21,
@@ -811,7 +806,6 @@
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
       "shared_durability_ratio": 1,
-      "texture_name": "default",
       "sub_parts": {
         "sub_part.machine_max.main": {
           "id": 25,
@@ -852,7 +846,6 @@
       "assembling_progress": 1,
       "material_assembling_progress": 99999,
       "shared_durability_ratio": 1,
-      "texture_name": "default",
       "sub_parts": {
         "sub_part.machine_max.main": {
           "id": 26,

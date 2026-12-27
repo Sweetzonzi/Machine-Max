@@ -23,6 +23,10 @@ import com.sighs.apricityui.spi.MeshFormat;
 import com.sighs.apricityui.spi.MeshMode;
 import com.sighs.apricityui.style.Text;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.client.render.gui.screen.PaintDraft;
+import java.util.UUID;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.system.MemoryStack;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
 import io.github.sweetzonzi.machine_max.client.render.MMRenderTypes;
 import io.github.sweetzonzi.machine_max.client.render.gui.XrayOutline;
@@ -80,6 +84,14 @@ public final class VehicleModelElement extends Element {
     @Nullable private WeaponSelectorPreviewState weaponPreview;
     @Nullable private FboHandle outlineSurface;
     private final MaintenancePreview maintenance = new MaintenancePreview();
+    @Nullable private VehicleCore paintVehicle;
+    @Nullable private PaintDraft paint;
+    private Set<UUID> hoveredParts = Set.of();
+    @Nullable private String sample;
+    @Nullable private UUID picked;
+    private boolean moved;
+    private double startX, startY;
+    private double pickX = Double.NaN, pickY;
     private boolean orbitBound;
     private boolean orbitDragging;
     private double orbitX;
@@ -87,6 +99,39 @@ public final class VehicleModelElement extends Element {
 
     public VehicleModelElement(Document document) {
         super(document, TAG_NAME);
+    }
+
+    /**
+     * 客户端主线程将视口绑定到试涂草稿。候选缩略图复用离屏结果，鼠标交互由外层按钮处理。
+     * @param car 目标车辆
+     * @param draft 当前会话的试涂状态
+     * @param candidate 候选键，交互视口为空
+     */
+    public void setPaintPreview(VehicleCore car, PaintDraft draft, @Nullable String candidate) {
+        if (paintVehicle != car || paint != draft) maintenance.resetPaintView();
+        if (paintVehicle != car || paint != draft || !java.util.Objects.equals(sample, candidate)) maintenance.close();
+        paintVehicle = car;
+        paint = draft;
+        sample = candidate;
+        if (candidate == null && !orbitBound) bindOrbit();
+    }
+
+    /**
+     * 客户端主线程临时描出列表指向的实车部件，不改变编辑范围。
+     * @param parts 需要描边的部件，空集表示按当前单件选择绘制
+     */
+    public void highlightPaintParts(Set<UUID> parts) {
+        hoveredParts = Set.copyOf(parts);
+    }
+
+    /**
+     * 主线程消费一次点选结果，避免在 AUI 绘制中重建列表。
+     * @return 命中的部件实例，没有点击或点在空处时为空
+     */
+    @Nullable public UUID takePickedPart() {
+        UUID result = picked;
+        picked = null;
+        return result;
     }
 
     /**
@@ -140,17 +185,22 @@ public final class VehicleModelElement extends Element {
     /**
      * 在客户端主线程注册轨道预览的输入事件。
      * 左键拖动调整视角，双击复位，滚轮缩放并阻止宿主页面随之滚动。
+     * 涂装视口将小于两个界面像素的单击交给部件拾取，拖动结束时保持选中范围。
      */
     private void bindOrbit() {
         orbitBound = true;
         addEventListener("mousedown", event -> {
-            if ((maintenanceTarget == null && weaponPreview == null) || !(event instanceof MouseEvent mouse)
+            if ((maintenanceTarget == null && weaponPreview == null && paint == null) || !(event instanceof MouseEvent mouse)
                     || mouse.button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return;
             orbitDragging = true;
             orbitX = mouse.clientX;
             orbitY = mouse.clientY;
+            startX = orbitX;
+            startY = orbitY;
+            moved = mouse.clickCount == 2;
             if (mouse.clickCount == 2) {
-                if (maintenanceTarget != null) maintenance.resetView();
+                if (paint != null) maintenance.resetPaintView();
+                else if (maintenanceTarget != null) maintenance.resetView();
                 else if (weaponPreview != null) weaponPreview.resetView();
             }
             mouse.preventDefault();
@@ -159,19 +209,27 @@ public final class VehicleModelElement extends Element {
             if (!orbitDragging || !(event instanceof MouseEvent mouse)) return;
             double dx = mouse.clientX - orbitX;
             double dy = mouse.clientY - orbitY;
-            if (maintenanceTarget != null) maintenance.orbit(dx, dy);
+            if (paint != null && !moved && Math.hypot(mouse.clientX - startX, mouse.clientY - startY) < 2) return;
+            moved = true;
+            if (maintenanceTarget != null || paint != null) maintenance.orbit(dx, dy);
             else if (weaponPreview != null) weaponPreview.orbit(dx, dy);
             orbitX = mouse.clientX;
             orbitY = mouse.clientY;
         });
         addEventListener("mouseup", event -> {
-            if (event instanceof MouseEvent mouse && mouse.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) orbitDragging = false;
+            if (event instanceof MouseEvent mouse && mouse.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                if (paint != null && orbitDragging && !moved && Math.hypot(mouse.clientX - startX, mouse.clientY - startY) < 2) {
+                    pickX = mouse.clientX;
+                    pickY = mouse.clientY;
+                }
+                orbitDragging = false;
+            }
         });
         addEventListener("wheel", event -> {
-            if ((maintenanceTarget == null && weaponPreview == null) || !(event instanceof MouseEvent mouse)
+            if ((maintenanceTarget == null && weaponPreview == null && paint == null) || !(event instanceof MouseEvent mouse)
                     || mouse.deltaY == 0d) return;
             double steps = -mouse.deltaY / 36d;
-            if (maintenanceTarget != null) maintenance.zoom(steps);
+            if (maintenanceTarget != null || paint != null) maintenance.zoom(steps);
             else if (weaponPreview != null) weaponPreview.zoom(steps);
             mouse.preventDefault();
         });
@@ -179,7 +237,7 @@ public final class VehicleModelElement extends Element {
 
     /**
      * 在客户端渲染线程的 AUI 内容阶段绘制载具。
-     * 优先使用维护页目标，其次武器快切预览；HUD 快照只用于同一装配体，防止切换载具时画出上一台的标记。
+     * 优先绘制涂装或维护视口，其次绘制武器快切预览。HUD 快照只用于同一装配体。
      *
      * @param pose 当前 AUI 绘制位姿栈
      * @param phase AUI 当前绘制阶段；载具几何只在内容阶段提交
@@ -191,9 +249,9 @@ public final class VehicleModelElement extends Element {
         var target = maintenanceTarget;
         var preview = weaponPreview;
         var context = AuiHudAnimatable.vehicleModelContext(getOwnerDocument());
-        if (target == null && preview == null && context == null) return;
+        if (target == null && preview == null && context == null && paint == null) return;
         try {
-            if (target != null) {
+            if (target != null || paint != null) {
                 drawMaintenance(pose, target);
             } else if (preview != null && preview.assembly() != null) {
                 drawWeaponPreview(pose, preview);
@@ -205,7 +263,7 @@ public final class VehicleModelElement extends Element {
                 }
             }
         } catch (RuntimeException failure) {
-            String source = target != null ? "maintenance" : preview != null ? "weapon_selector"
+            String source = paint != null ? "paint" : target != null ? "maintenance" : preview != null ? "weapon_selector"
                     : context == null ? "vehicle_model" : context.styleId().toString();
             if (REPORTED_FAILURES.add(source + ":" + failure.getClass().getName())) {
                 MachineMax.LOGGER.warn("{} 的载具模型绘制失败", source, failure);
@@ -416,9 +474,22 @@ public final class VehicleModelElement extends Element {
     }
 
     /**
-     * 将每个 {@link AbstractPart} 按唯一平面整数 ID（R/G）与所属子零件耐久字节（B）绘入带深度缓冲的离屏目标，
-     * 再以 {@link MMRenderTypes#xrayOutlineShader} 叠绘分辨率自适应加粗外轮廓、外侧暗墨衬边与各 Part 本色分界线；
-     * 同一 Part 内部像素 discard，底层 X-ray 透视完整保留且绝无立方体内部杂线。
+     * 渲染线程通过独立深度缓冲确定可见表面，再用 {@link MMRenderTypes#xrayOutlineShader} 合成轮廓。
+     * 透视图按部件编号和子零件耐久区分边界。涂装界面按悬停或选中范围描边，点击帧只读回命中编号。
+     *
+     * @param pose AUI 合成使用的位姿栈
+     * @param layout 本帧载具部件和边界快照
+     * @param projection 与车模共用的世界到视口变换
+     * @param partialTick 刻间插值系数，范围为 0 到 1
+     * @param outlineRgb 轮廓的 24 位 RGB 颜色
+     * @param outerAlpha 外轮廓不透明度，范围为 0 到 1
+     * @param partSeamAlpha 部件分界线不透明度，范围为 0 到 1
+     * @param haloAlpha 外侧衬边不透明度，范围为 0 到 1
+     * @param x 视口左边界，单位为界面像素
+     * @param y 视口上边界，单位为界面像素
+     * @param width 视口宽度，单位为界面像素，须大于零
+     * @param height 视口高度，单位为界面像素，须大于零
+     * @param pixelScale 每个布局像素对应的离屏采样数，取正值
      */
     private void drawPartSilhouetteOutlines(PoseStack pose, SeatMapLayout.Snapshot layout,
                                             Matrix4f projection, float partialTick,
@@ -448,15 +519,22 @@ public final class VehicleModelElement extends Element {
             render.setModelViewMatrix(new Matrix4f().translation(0f, 0f, -depth));
             render.setShaderColor(1f, 1f, 1f, 1f);
 
-            var renderType = MMRenderTypes.MAINTENANCE_SOLID;
-            var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-            VertexConsumer buffer = buffers.getBuffer(renderType);
-            try {
-                emitPartIdGeometry(new PoseStack(), layout,
-                        new Matrix4f().translation(-x, -y, 0f).mul(projection),
-                        partialTick, buffer);
-            } finally {
-                buffers.endBatch(renderType);
+            if (paint != null) {
+                boolean picking = Double.isFinite(pickX);
+                drawPaintMask(layout, new Matrix4f().translation(-x, -y, 0f).mul(projection),
+                        partialTick, x, y, width, height);
+                if (picking) return;
+            } else {
+                var renderType = MMRenderTypes.MAINTENANCE_SOLID;
+                var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+                VertexConsumer buffer = buffers.getBuffer(renderType);
+                try {
+                    emitPartIdGeometry(new PoseStack(), layout,
+                            new Matrix4f().translation(-x, -y, 0f).mul(projection),
+                            partialTick, buffer);
+                } finally {
+                    buffers.endBatch(renderType);
+                }
             }
         } finally {
             render.setProjectionMatrix(savedProjection);
@@ -481,6 +559,67 @@ public final class VehicleModelElement extends Element {
             mesh.vertexUV(quadMat, width, 0f, 0f, 1f, 0f);
             mesh.vertexUV(quadMat, 0f, 0f, 0f, 0f, 0f);
             mesh.submit();
+        }
+    }
+
+    /**
+     * 渲染线程按实际底图的镂空区域绘制部件标识。常规帧只标记悬停或选中的部件，其他部件写零并参与遮挡。
+     * 点击时给每件分配临时编号，只读回一个像素。离屏目标按 GUI 坐标从纹理下边开始绘制。
+     * @param layout 本帧载具快照
+     * @param projection 世界到离屏目标的变换
+     * @param partialTick 帧插值
+     * @param x 左边界，界面像素
+     * @param y 上边界，界面像素
+     * @param width 正的视口宽度
+     * @param height 正的视口高度
+     */
+    private void drawPaintMask(SeatMapLayout.Snapshot layout, Matrix4f projection, float partialTick,
+                               float x, float y, float width, float height) {
+        boolean picking = Double.isFinite(pickX);
+        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        PoseStack stack = new PoseStack();
+        stack.mulPose(projection);
+        int index = 0;
+        try {
+            for (var sub : layout.subParts()) {
+                index++;
+                var part = sub.part;
+                var model = part.getModelController().getModel();
+                if (model == null) continue;
+                var transform = sub.getRenderWorldPositionMatrix(partialTick);
+                if (!transform.isFinite()) continue;
+                boolean highlight = hoveredParts.isEmpty() ? part.uuid.equals(paint.selected()) : hoveredParts.contains(part.uuid);
+                int id = picking ? index : highlight ? 1 : 0;
+                var key = paint.preview(part.uuid);
+                var texture = part.variant.getTexture(key == null ? part.textureName : key);
+                var buffer = buffers.getBuffer(MMRenderTypes.PAINT_MASK.apply(texture));
+                stack.pushPose();
+                stack.mulPose(transform);
+                for (OBone bone : sub.getBones().values()) {
+                    ModelRenderHelperKt.render(bone, model.getPose(), stack, buffer,
+                            Brightness.FULL_BRIGHT.pack(), OverlayTexture.NO_OVERLAY,
+                            XrayOutline.idColor(id, 255), partialTick, false, true);
+                }
+                stack.popPose();
+            }
+        } finally {
+            buffers.endBatch();
+        }
+        if (!picking) return;
+        // 按缓冲的实际尺寸换算点击位置，使拾取与缩放后的车模对齐。
+        int px = (int) Math.floor((pickX - x) / width * outlineSurface.width);
+        int py = (int) Math.floor((pickY - y) / height * outlineSurface.height);
+        pickX = Double.NaN;
+        if (px < 0 || py < 0 || px >= outlineSurface.width || py >= outlineSurface.height) return;
+        int read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        try (var memory = MemoryStack.stackPush()) {
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING));
+            var pixel = memory.malloc(4);
+            GL11.glReadPixels(px, py, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixel);
+            int id = Byte.toUnsignedInt(pixel.get(0)) | Byte.toUnsignedInt(pixel.get(1)) << 8;
+            if (id > 0 && id <= layout.subParts().size()) picked = layout.subParts().get(id - 1).part.uuid;
+        } finally {
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, read);
         }
     }
 
@@ -1040,11 +1179,11 @@ public final class VehicleModelElement extends Element {
     }
 
     /**
-     * 将共享预览裁剪在 AUI 元素的内容区内。
+     * 渲染线程把维护或涂装预览裁剪到 AUI 元素的内容区。主视口逐帧绘制，缩略图优先使用缓存。
      * @param pose 当前 AUI 绘制位姿栈
-     * @param target 维护页选中的子系统
+     * @param target 维护页选中的子系统，绘制涂装时为空
      */
-    private void drawMaintenance(PoseStack pose, AbstractSubsystem target) {
+    private void drawMaintenance(PoseStack pose, @Nullable AbstractSubsystem target) {
         Rect rect = Rect.of(this);
         Position position = rect.getContentPosition();
         var size = rect.box.innerSize();
@@ -1054,8 +1193,23 @@ public final class VehicleModelElement extends Element {
         Base.commitDraws();
         Mask.pushMask(pose, x, y, width, height, CLIP_RADII);
         try {
-            maintenance.draw(pose, target, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false),
-                    x, y, width, height, getOwnerDocument().getViewport().renderScale());
+            float tick = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+            // 按 GUI 逻辑像素采样。车模和描边随界面一起放大，保留像素风格。
+            float scale = getOwnerDocument().getViewport().renderScale();
+            if (paint != null && paintVehicle != null) {
+                if (sample != null && maintenance.drawCachedSample(pose, x, y, width, height, scale)) return;
+                var layout = SeatMapLayout.snapshot(paintVehicle);
+                if (layout.reference() == null || layout.bounds() == null) return;
+                var projection = maintenance.projection(layout, tick, x, y, width, height);
+                if (!projection.isFinite()) return;
+                maintenance.drawModel(pose, layout, projection, null, tick, x, y, width, height, scale, paint, sample);
+                if (sample == null && (paint.selected() != null || !hoveredParts.isEmpty() || Double.isFinite(pickX))) {
+                    drawPartSilhouetteOutlines(pose, layout, projection, tick, 0xffbf75,
+                            0.95f, 0f, 0f, x, y, width, height, scale);
+                }
+            } else if (target != null) {
+                maintenance.draw(pose, target, tick, x, y, width, height, scale);
+            }
         } finally {
             Mask.popMask(pose, x, y, width, height, CLIP_RADII);
         }

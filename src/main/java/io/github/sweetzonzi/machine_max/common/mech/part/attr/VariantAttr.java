@@ -10,6 +10,7 @@ import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
 import com.mojang.datafixers.util.Either;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.connector.ConnectorAttr;
@@ -56,6 +57,14 @@ public class VariantAttr {
     /** 信号保留地址（{@code "local"} = RegularPart、{@code "global"} = 装配体）：不得用作连接点 / 子系统 / 交互区名，可作为 signal_targets 的目标 */
     public static final Set<String> RESERVED_SIGNAL_NAMES = Set.of("local", "global");
 
+    /** 多贴图变体按完整键联动，命名空间可含连字符，末段只允许小写字母、数字与下划线。 */
+    private static final java.util.regex.Pattern PAINT_KEY = java.util.regex.Pattern.compile(
+            "paint[.][a-z0-9_-]+[.][a-z0-9_]+");
+
+    /**
+     * 变体贴图的资源编解码器。单个路径对应固定键 {@code default}。
+     * 多贴图按声明顺序展示，首项是初始色。完整键同时用于存档、翻译和网络提交。
+     */
     public static final Codec<Map<String, ResourceLocation>> TEXTURES_CODEC = Codec.either(
             ResourceLocation.CODEC,
             Codec.unboundedMap(Codec.STRING, ResourceLocation.CODEC)
@@ -71,7 +80,17 @@ public class VariantAttr {
                     return Either.right(map);
                 }
             }
-    );
+    ).validate(textures -> {
+        // 与涂装请求的字符串上限一致，保证内容包提供的每个可选键都能提交。
+        if (textures.size() > 1) {
+            for (String key : textures.keySet()) {
+                if (key.length() > 128 || !PAINT_KEY.matcher(key).matches()) {
+                    return DataResult.error(() -> "Expected paint.<namespace>.<name> (max 128): " + key);
+                }
+            }
+        }
+        return DataResult.success(textures);
+    });
 
     /**
      * 零件映射编解码器，支持两种格式：

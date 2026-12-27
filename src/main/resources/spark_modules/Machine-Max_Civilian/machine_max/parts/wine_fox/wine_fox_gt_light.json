@@ -8,8 +8,8 @@
   "variants": {//部件变体列表, 支持单值或多键值对
     "model": "machine_max:wine_fox.geo",
     "textures": {
-      "default": "machine_max:textures/part/wine_fox/wine_fox_2.png",
-      "old": "machine_max:textures/part/wine_fox/wine_fox.png"
+      "paint.machine_max.wine_fox_maroon": "machine_max:textures/part/wine_fox/wine_fox_2.png",
+      "paint.machine_max.wine_fox_gold": "machine_max:textures/part/wine_fox/wine_fox.png"
     },
     "animations": "machine_max:wine_fox",
     "tags": ["machine_max:type/land", "machine_max:category/decoration", "machine_max:series/wine_fox"], //(可选)部件标签列表

@@ -141,8 +141,8 @@
       },
       {
         "path": "references/schemas/part/variant_attr.schema.json",
-        "bytes": 5475,
-        "sha256": "9413aef82c8fe9a4a4db72298d1394da8c3e11229a9192b1197c08491ec0aad5"
+        "bytes": 5638,
+        "sha256": "19e2c3ee978d16d00c09fbb33d8ac0101869660994e2a239eb21aa0fc4412ef0"
       },
       {
         "path": "references/schemas/part_definition_schema.json",

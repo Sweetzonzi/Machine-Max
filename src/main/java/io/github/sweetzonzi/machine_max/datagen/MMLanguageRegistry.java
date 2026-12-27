@@ -732,9 +732,9 @@ public enum MMLanguageRegistry {
             zh_cn, "为你的载具换上新的涂装。",
             en_us, "Give your vehicle a new paint job."
     )),
-    GUIDE_CYCLE_PAINT("tooltip.machine_max.guide.cycle_paint", ImmutableMap.of(
-            zh_cn, "在该零部件可用的涂装之间循环切换。",
-            en_us, "Cycle through the available finishes for this part."
+    GUIDE_EDIT_PAINT("tooltip.machine_max.guide.edit_paint", ImmutableMap.of(
+            zh_cn, "右键载具，先试涂整车或单个部件，再应用。",
+            en_us, "Use on a vehicle to preview and apply paint to the whole vehicle or one part."
     )),
     GUIDE_PAINT_LIMIT("tooltip.machine_max.guide.paint_limit", ImmutableMap.of(
             zh_cn, "可用涂装取决于零部件的型号与变体。",
@@ -840,6 +840,27 @@ public enum MMLanguageRegistry {
             zh_cn, "%1$s无需修复或固定",
             en_us, "%1$s is no need to repair"
     )),
+    // 编辑器通用文案由主模组提供。各款涂装的名称从内容包的完整 paint 键读取。
+    PAINT_TITLE("gui.machine_max.paint.title", ImmutableMap.of(zh_cn, "载具外观", en_us, "Vehicle appearance")),
+    PAINT_FIXED("gui.machine_max.paint.fixed", ImmutableMap.of(zh_cn, "这辆载具没有可切换的涂装", en_us, "No alternate finishes on this vehicle")),
+    PAINT_OPEN("gui.machine_max.paint.open", ImmutableMap.of(zh_cn, "右键编辑整车涂装", en_us, "Use to edit vehicle paint")),
+    PAINT_SCOPE("gui.machine_max.paint.scope", ImmutableMap.of(zh_cn, "涂装范围", en_us, "Paint scope")),
+    PAINT_WHOLE("gui.machine_max.paint.whole", ImmutableMap.of(zh_cn, "整车", en_us, "Whole vehicle")),
+    PAINT_OPTIONS("gui.machine_max.paint.options", ImmutableMap.of(zh_cn, "可选涂装", en_us, "Finishes")),
+    PAINT_MIXED("gui.machine_max.paint.mixed", ImmutableMap.of(zh_cn, "混合涂装", en_us, "Mixed")),
+    PAINT_COVERS("gui.machine_max.paint.covers", ImmutableMap.of(zh_cn, "适用 %1$s / %2$s 件", en_us, "Fits %1$s / %2$s parts")),
+    PAINT_PENDING("gui.machine_max.paint.pending", ImmutableMap.of(zh_cn, "待应用 %s 件", en_us, "Pending changes: %s")),
+    PAINT_COMPARE("gui.machine_max.paint.compare", ImmutableMap.of(zh_cn, "按住对比", en_us, "Hold to compare")),
+    PAINT_DISCARD("gui.machine_max.paint.discard", ImmutableMap.of(zh_cn, "放弃试涂", en_us, "Discard")),
+    PAINT_APPLY("gui.machine_max.paint.apply", ImmutableMap.of(zh_cn, "应用", en_us, "Apply")),
+    PAINT_RESET("gui.machine_max.paint.reset", ImmutableMap.of(zh_cn, "恢复默认", en_us, "Reset to default")),
+    PAINT_VIEW("gui.machine_max.paint.view", ImmutableMap.of(zh_cn, "拖动旋转 · 滚轮缩放 · 双击复位", en_us, "Drag to rotate · Scroll to zoom · Double-click to reset")),
+    PAINT_WAITING("gui.machine_max.paint.waiting", ImmutableMap.of(zh_cn, "正在应用…", en_us, "Applying…")),
+    PAINT_LOADING("gui.machine_max.paint.loading", ImmutableMap.of(zh_cn, "正在读取载具…", en_us, "Loading vehicle…")),
+    PAINT_CONFLICT("gui.machine_max.paint.conflict", ImmutableMap.of(zh_cn, "涂装已变化，已刷新", en_us, "Paint changed. Preview refreshed.")),
+    PAINT_INVALID("gui.machine_max.paint.invalid", ImmutableMap.of(zh_cn, "涂装选择无效，已刷新", en_us, "Invalid finish. Preview refreshed.")),
+    PAINT_LIMIT("gui.machine_max.paint.limit", ImmutableMap.of(zh_cn, "每次最多修改 %s 件", en_us, "Change up to %s parts at a time")),
+    PAINT_ORIGINAL("gui.machine_max.paint.original", ImmutableMap.of(zh_cn, "已应用", en_us, "Applied")),
     TOOLTIP_SPRAY_CAN_INTERACT("tooltip.machine_max.spray_can.interact", ImmutableMap.of(
             zh_cn, "互动以喷涂：",
             en_us, "Interact to paint:"

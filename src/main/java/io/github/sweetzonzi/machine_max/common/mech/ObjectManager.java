@@ -892,6 +892,20 @@ public class ObjectManager {
         serverLevel.setData(MMAttachments.getLEVEL_VEHICLES(), snapshotVehicles(serverLevel));
     }
 
+    /**
+     * 服务端主线程在单车编辑提交后更新维度附件，保证紧接着的存盘能读到新值。
+     * 只重建目标车的数据，其他车辆沿用各自的快照。
+     * @param vehicle 已登记且允许交互的服务端载具
+     */
+    public static void saveVehicle(VehicleCore vehicle) {
+        if (!(vehicle.level instanceof ServerLevel level) || getVehicle(level, vehicle.uuid) != vehicle) return;
+        var attachment = MMAttachments.getLEVEL_VEHICLES();
+        var snapshot = new HashSet<>(level.getData(attachment));
+        snapshot.removeIf(data -> data.uuid.equals(vehicle.uuid));
+        snapshot.add(new VehicleData(vehicle));
+        level.setData(attachment, snapshot);
+    }
+
     @SubscribeEvent
     public static void transmitVehicleData(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {

@@ -41,6 +41,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.WeaponSelectorOverlay;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.VehicleControlScreen;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.BasicAiRelationsScreen;
+import io.github.sweetzonzi.machine_max.client.render.gui.screen.VehiclePaintScreen;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
@@ -309,6 +310,12 @@ public class RawInputHandler {
     }
 
 
+    /**
+     * 客户端主线程在每个游戏刻开始时处理通用按键和座椅控制组绑定。
+     * 打开载具控制、关系或涂装界面时，界面操作不触发座椅控制组的快捷键。
+     *
+     * @param event 客户端游戏刻开始事件
+     */
     @SubscribeEvent
     public static void handleNormalInputs(ClientTickEvent.Pre event) {
         if (client == null) client = Minecraft.getInstance();
@@ -552,6 +559,7 @@ public class RawInputHandler {
             if (((IEntityMixin) client.player).machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem sub
                     && !(client.screen instanceof VehicleControlScreen)
                     && !(client.screen instanceof BasicAiRelationsScreen)
+                    && !(client.screen instanceof VehiclePaintScreen)
                     && !WeaponSelectorOverlay.isOpen()) {
                 int subPartId = sub.getSubPart().getId();
                 int subSystemIndex = sub.getSubPart().subsystemIndex(sub);

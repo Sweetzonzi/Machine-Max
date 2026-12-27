@@ -21,7 +21,7 @@ import java.util.List;
 import static io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry.*;
 import static net.minecraft.ChatFormatting.*;
 
-/** 仅在客户端为工具追加可展开的原生提示，保留原有耐久、属性与模组信息。 */
+/** 客户端为工具追加可展开的原生提示，保留物品耐久、属性与模组信息。 */
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public final class ItemDescriptionTooltip {
     /** 空电提示和展开说明共用本地化的换电合成式。 */
@@ -31,7 +31,11 @@ public final class ItemDescriptionTooltip {
 
     private ItemDescriptionTooltip() {}
 
-    /** 只处理本模组有说明的工具，按键和语言均以本次悬停为准。 */
+    /**
+     * 客户端主线程为有操作说明的工具追加提示，按本次悬停时的按键和语言生成内容。
+     *
+     * @param event 携带目标物品和可追加提示行的物品悬停事件
+     */
     @SubscribeEvent
     public static void onTooltip(ItemTooltipEvent event) {
         var id = BuiltInRegistries.ITEM.getKey(event.getItemStack().getItem());
@@ -82,7 +86,7 @@ public final class ItemDescriptionTooltip {
                 section(lines, GUIDE_HOLD_SNEAK, GUIDE_SALVAGE);
             }
             case GUIDE_PAINT -> {
-                section(lines, GUIDE_USE, GUIDE_CYCLE_PAINT);
+                section(lines, GUIDE_USE, GUIDE_EDIT_PAINT);
                 line(lines, GUIDE_PAINT_LIMIT.component(), GRAY);
             }
             case GUIDE_BLUEPRINT -> {

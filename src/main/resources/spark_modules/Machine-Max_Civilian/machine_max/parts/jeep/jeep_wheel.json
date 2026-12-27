@@ -9,8 +9,8 @@
     "left": {
       "model": "machine_max:jeep_wheel_left.geo",
       "textures": {
-        "print.machine_max.yellow": "machine_max:textures/part/jeep/jeep1.png",
-        "print.machine_max.white": "machine_max:textures/part/jeep/jeep2.png"
+        "paint.machine_max.jeep_yellow": "machine_max:textures/part/jeep/jeep1.png",
+        "paint.machine_max.jeep_white": "machine_max:textures/part/jeep/jeep2.png"
       },
       "tags": ["machine_max:type/land", "machine_max:category/mobility", "machine_max:wheel", "machine_max:direction/left", "machine_max:series/jeep"],
       "sub_parts": {
@@ -48,8 +48,8 @@
     "right": {
       "model": "machine_max:jeep_wheel_right.geo",
       "textures": {
-        "print.machine_max.yellow": "machine_max:textures/part/jeep/jeep1.png",
-        "print.machine_max.white": "machine_max:textures/part/jeep/jeep2.png"
+        "paint.machine_max.jeep_yellow": "machine_max:textures/part/jeep/jeep1.png",
+        "paint.machine_max.jeep_white": "machine_max:textures/part/jeep/jeep2.png"
       },
       "tags": ["machine_max:type/land", "machine_max:category/mobility", "machine_max:wheel", "machine_max:direction/right", "machine_max:series/jeep"],
       "sub_parts": {

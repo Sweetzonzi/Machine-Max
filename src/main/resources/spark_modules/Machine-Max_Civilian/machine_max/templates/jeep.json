@@ -10,7 +10,6 @@
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.yellow",
           "connector_data": {
             "connector.machine_max.chassis_connection": {
               "integrity_ratio": 1.0
@@ -52,7 +51,6 @@
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.yellow",
           "connector_data": {
             "connector.machine_max.chassis_connection": {
               "integrity_ratio": 1.0
@@ -94,7 +92,6 @@
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.yellow",
           "connector_data": {
             "connector.machine_max.chassis_connection": {
               "integrity_ratio": 1.0
@@ -136,7 +133,6 @@
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.yellow",
           "connector_data": {
             "connector.machine_max.top_left_mount_02": {
               "integrity_ratio": 1.0
@@ -202,7 +198,6 @@
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.yellow",
           "connector_data": {
             "connector.machine_max.chassis_connection": {
               "integrity_ratio": 1.0
@@ -244,7 +239,6 @@
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.yellow",
           "connector_data": {
             "connector.machine_max.chassis_connection": {
               "integrity_ratio": 1.0
@@ -286,7 +280,6 @@
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.yellow",
           "connector_data": {
             "connector.machine_max.hull_left_front_wheel": {
               "integrity_ratio": 1.0

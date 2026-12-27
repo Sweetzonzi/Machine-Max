@@ -7,10 +7,10 @@
   "variants": {//部件变体列表, 可有多个变体名和模型路径的键值对
     "model": "machine_max:ae86_chassis_all_terrain.geo",//模型路径
     "textures": { //贴图路径列表
-      "print.machine_max.ae86at.1": "machine_max:textures/part/ae86/ae86_all_terrain_1.png",
-      "print.machine_max.ae86at.2": "machine_max:textures/part/ae86/ae86_all_terrain_2.png",
-      "print.machine_max.ae86at.3": "machine_max:textures/part/ae86/ae86_all_terrain_3.png",
-      "print.machine_max.ae86at.4": "machine_max:textures/part/ae86/ae86_all_terrain_4.png"
+      "paint.machine_max.ae86_at_gray": "machine_max:textures/part/ae86/ae86_all_terrain_1.png",
+      "paint.machine_max.ae86_at_silver": "machine_max:textures/part/ae86/ae86_all_terrain_2.png",
+      "paint.machine_max.ae86_at_cyan": "machine_max:textures/part/ae86/ae86_all_terrain_3.png",
+      "paint.machine_max.ae86_at_red": "machine_max:textures/part/ae86/ae86_all_terrain_4.png"
     },
     "animations": "machine_max:ae86", //(可选, 留空则不播放动画)动画路径
     "tags": ["machine_max:type/land", "machine_max:category/structural", "machine_max:chassis", "machine_max:series/ae86"], //(可选)部件标签列表

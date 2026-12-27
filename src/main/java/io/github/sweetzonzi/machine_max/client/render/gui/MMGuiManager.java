@@ -11,6 +11,7 @@ import io.github.sweetzonzi.machine_max.client.render.gui.hud3d.AssemblyHud3D;
 import io.github.sweetzonzi.machine_max.client.render.gui.seat.SeatMapLayout;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.FabricatingScreen;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.BasicAiRelationsScreen;
+import io.github.sweetzonzi.machine_max.client.render.gui.screen.VehiclePaintScreen;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.ItemStorageSubsystemScreen;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.VehicleNamingScreen;
 import io.github.sweetzonzi.machine_max.client.render.renderable.ITickableRenderable;
@@ -79,12 +80,19 @@ public class MMGuiManager {
         return ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, path);
     }
 
+    /**
+     * 客户端初始化线程将菜单类型与界面构造器关联。
+     * 涂装界面从服务端打开的菜单中读取载具标识，车外玩家也能使用。
+     *
+     * @param event NeoForge 提供的客户端菜单界面注册事件
+     */
     @SubscribeEvent
     private static void registerScreens(RegisterMenuScreensEvent event) {
         event.register(FABRICATING_MENU.get(), FabricatingScreen::new);
         event.register(VEHICLE_NAMING_MENU.get(), VehicleNamingScreen::new);
         event.register(ITEM_STORAGE_SUBSYSTEM_MENU.get(), ItemStorageSubsystemScreen::new);
         event.register(BASIC_AI_RELATIONS_MENU.get(), BasicAiRelationsScreen::new);
+        event.register(VEHICLE_PAINT_MENU.get(), VehiclePaintScreen::new);
     }
 
     /** 炮镜模式下需要隐藏的 HUD 图层（被这些遮挡瞄具视野） */

@@ -23,14 +23,30 @@ public final class PartWearRenderer {
     private PartWearRenderer() {
     }
 
-    /** 按部件陈旧度选择阶段贴图，并使用当前模型姿态绘制叠加层。 */
+    /**
+     * 渲染线程按实车陈旧度选择当前底图的阶段贴图。
+     * @param part 陈旧度来源
+     * @param bones 子件骨骼
+     * @param pose 动画姿态
+     * @param partialTick 帧插值，范围 0 到 1
+     * @param poseStack 当前子件的姿态栈
+     * @param bufferSource 当前批次缓冲
+     * @param packedLight 打包光照
+     * @param overlay 叠层坐标
+     * @param color 顶点颜色
+     * @param translucent 是否使用半透明材质
+     * @param baseTexture 本批次底图
+     * @param immediate 是否跳过延迟提交的加速管线
+     */
     public static void render(AbstractPart<?> part, Map<String, OBone> bones, ModelPose pose,
                               float partialTick, PoseStack poseStack, MultiBufferSource bufferSource,
-                              int packedLight, int overlay, int color, boolean translucent) {
+                              int packedLight, int overlay, int color, boolean translucent,
+                              ResourceLocation baseTexture, boolean immediate) {
         int stage = PartStaleness.stage(part.getStaleness());
         if (stage == 0) return;
 
-        ResourceLocation texture = getStageTexture(part.getModelController().getTextureLocation(), stage);
+        // 试涂可临时覆盖底图，做旧层要跟随本批次的图集，同时保持实车的陈旧度。
+        ResourceLocation texture = getStageTexture(baseTexture, stage);
         if (!textureExists(texture)) return;
 
         var renderType = translucent ? RenderType.entityTranslucent(texture) : RenderType.entityCutout(texture);
@@ -38,7 +54,7 @@ public final class PartWearRenderer {
         for (OBone bone : bones.values()) {
             if (bone.getShouldGlow()) continue;
             ModelRenderHelperKt.render(bone, pose, poseStack, consumer, packedLight,
-                    overlay, color, partialTick, false);
+                    overlay, color, partialTick, false, immediate);
         }
     }
 

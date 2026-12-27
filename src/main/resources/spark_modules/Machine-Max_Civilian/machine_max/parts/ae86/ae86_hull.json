@@ -7,15 +7,15 @@
   "variants": {
     "model": "machine_max:ae86_hull.geo",//模型路径
     "textures": { //贴图路径列表
-      "print.machine_max.ae86.1": "machine_max:textures/part/ae86/ae86_1.png",
-      "print.machine_max.ae86.2": "machine_max:textures/part/ae86/ae86_2.png",
-      "print.machine_max.ae86.3": "machine_max:textures/part/ae86/ae86_3.png",
-      "print.machine_max.ae86.4": "machine_max:textures/part/ae86/ae86_4.png",
-      "print.machine_max.ae86.5": "machine_max:textures/part/ae86/ae86_5.png",
-      "print.machine_max.ae86.6": "machine_max:textures/part/ae86/ae86_6.png",
-      "print.machine_max.ae86.7": "machine_max:textures/part/ae86/ae86_7.png",
-      "print.machine_max.ae86.8": "machine_max:textures/part/ae86/ae86_8.png",
-      "print.machine_max.ae86.9": "machine_max:textures/part/ae86/ae86_9.png"
+      "paint.machine_max.ae86_initial_d": "machine_max:textures/part/ae86/ae86_1.png",
+      "paint.machine_max.ae86_white_02": "machine_max:textures/part/ae86/ae86_2.png",
+      "paint.machine_max.ae86_white_03": "machine_max:textures/part/ae86/ae86_3.png",
+      "paint.machine_max.ae86_yellow": "machine_max:textures/part/ae86/ae86_4.png",
+      "paint.machine_max.ae86_purple": "machine_max:textures/part/ae86/ae86_5.png",
+      "paint.machine_max.ae86_green": "machine_max:textures/part/ae86/ae86_6.png",
+      "paint.machine_max.ae86_pink": "machine_max:textures/part/ae86/ae86_7.png",
+      "paint.machine_max.ae86_black": "machine_max:textures/part/ae86/ae86_8.png",
+      "paint.machine_max.ae86_gray": "machine_max:textures/part/ae86/ae86_9.png"
     },
     "animations": "machine_max:empty", //(可选, 留空则不播放动画)动画路径
     "tags": ["machine_max:type/land", "machine_max:category/structural", "machine_max:hull", "machine_max:storage", "machine_max:series/ae86"], //(可选, 默认[])部件标签列表

@@ -9,8 +9,8 @@
     "left": {//变体名称
       "model": "machine_max:ae86_wheel_all_terrain_left.geo", //模型路径
       "textures": { //贴图路径列表
-        "print.machine_max.red": "machine_max:textures/part/ae86/ae86_all_terrain_1.png",
-        "print.machine_max.gray": "machine_max:textures/part/ae86/ae86_all_terrain_2.png"
+        "paint.machine_max.ae86_at_gray": "machine_max:textures/part/ae86/ae86_all_terrain_1.png",
+        "paint.machine_max.ae86_at_silver": "machine_max:textures/part/ae86/ae86_all_terrain_2.png"
       },
       "animations": "machine_max:empty", //(可选, 留空则不播放动画)动画路径
       "tags": ["machine_max:type/land", "machine_max:category/mobility", "machine_max:wheel", "machine_max:direction/left", "machine_max:series/ae86"], //(可选)部件标签列表
@@ -50,8 +50,8 @@
       "icon": "machine_max:textures/icon/ae86/ae86_wheel_all_terrain_icon.png",//(可选, 留空会使用紫黑格子)部件图标路径
       "model": "machine_max:ae86_wheel_all_terrain_right.geo", //部件模型路径
       "textures": { //贴图路径列表
-          "print.machine_max.red": "machine_max:textures/part/ae86/ae86_all_terrain_1.png",
-          "print.machine_max.gray": "machine_max:textures/part/ae86/ae86_all_terrain_2.png"
+          "paint.machine_max.ae86_at_gray": "machine_max:textures/part/ae86/ae86_all_terrain_1.png",
+          "paint.machine_max.ae86_at_silver": "machine_max:textures/part/ae86/ae86_all_terrain_2.png"
       },
       "animations": "machine_max:empty",
       "tags": ["machine_max:type/land", "machine_max:category/mobility", "machine_max:wheel", "machine_max:direction/right", "machine_max:series/ae86"], //(可选)部件标签列表

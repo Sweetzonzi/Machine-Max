@@ -1,0 +1,30 @@
+<meta name="aui-viewport" content="mode=gui">
+<link rel="stylesheet" href="editor.css">
+<body>
+  <div class="editor">
+    <header><span id="title"></span><span id="vehicle"></span></header>
+    <div class="workbench">
+      <div class="sidebar">
+        <div id="scope" class="heading"></div>
+        <button id="whole" class="part selected"></button>
+        <div id="parts" class="scroll"></div>
+      </div>
+      <div class="stage">
+        <div id="caption"></div>
+        <machinemax-vehicle-model id="preview"></machinemax-vehicle-model>
+        <div id="hint"></div>
+      </div>
+      <div class="sidebar">
+        <div id="options" class="heading"></div>
+        <div id="finishes" class="scroll"></div>
+        <button id="reset"></button>
+      </div>
+    </div>
+    <footer>
+      <div id="status"></div>
+      <button id="compare"></button>
+      <button id="discard"></button>
+      <button id="apply"></button>
+    </footer>
+  </div>
+</body>

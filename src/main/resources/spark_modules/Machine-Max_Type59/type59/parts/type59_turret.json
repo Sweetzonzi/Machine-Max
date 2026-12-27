@@ -7,8 +7,8 @@
     "standard": {
       "model": "type59:type59.geo",
       "textures": {
-        "default": "type59:textures/part/type59.png",
-        "alternate": "type59:textures/part/type59_alt.png"
+        "paint.type59.green_01": "type59:textures/part/type59.png",
+        "paint.type59.green_02": "type59:textures/part/type59_alt.png"
       },
       "animations": "machine_max:empty",
       "tags": [

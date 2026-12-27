@@ -39,7 +39,11 @@
             "$ref": "../base/resource_location.schema.json"
           },
           "minProperties": 1,
-          "description": "Map of texture name to image path. The first entry is the texture the part starts with, by convention named \"default\"; another entry is selected by name, e.g. by a spray can."
+          "if": { "minProperties": 2 },
+          "then": {
+            "propertyNames": { "pattern": "^paint[.][a-z0-9_-]+[.][a-z0-9_]+$", "maxLength": 128 }
+          },
+          "description": "The first entry is the initial finish. Use paint.<namespace>.<name> for each finish in a multi-texture variant. Matching keys link parts across the vehicle. Prefer a path string for a fixed texture."
         }
       ],
       "default": {

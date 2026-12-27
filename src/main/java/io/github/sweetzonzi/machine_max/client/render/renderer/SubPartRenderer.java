@@ -111,8 +111,10 @@ final class SubPartRenderer {
         } else if (shadow) {
             PartModelRenderer.renderShadow(subPart, modelInstance.getPose(), light, poseStack, bufferSource, partialTick);
         } else {
+            // 世界渲染只读取模型控制器上已确认的底图，编辑器的本地草稿仅在离屏预览中生效。
             PartModelRenderer.renderTextured(subPart, modelInstance.getPose(), inspecting, light, overlay,
-                    color, poseStack, bufferSource, partialTick, modelToWorld, glowPass);
+                    color, poseStack, bufferSource, partialTick, modelToWorld, glowPass,
+                    subPart.part.getModelController().getTextureLocation(), false);
         }
     }
 

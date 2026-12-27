@@ -7,8 +7,8 @@
     "standard": {
       "model": "t90a:t90a.geo",
       "textures": {
-        "default": "t90a:textures/part/t90a.png",
-        "green": "t90a:textures/part/t90a_green.png"
+        "paint.t90a.olive": "t90a:textures/part/t90a.png",
+        "paint.t90a.green": "t90a:textures/part/t90a_green.png"
       },
       "animations": "machine_max:empty",
       "tags": [

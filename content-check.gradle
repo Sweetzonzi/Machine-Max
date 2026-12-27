@@ -53,7 +53,7 @@
 //     一个连接点的信号表是「到达频道 → 目标」的一张映射，两条线共用一个名字时对侧合流、分不出是谁点的。
 //     多个交互区共用一个连接点（多个交互区 → 一个中间件 → 对侧按名分发，如 AE86 车壳→车架）因此要给每个
 //     交互区各自的频道名；这条只拦重名，不拦共用连接点。
-// 12. 五类名字键（子零件 / 子系统 / 连接点 / 交互区 / 控制组）的构形与译文。名字就是完整翻译键，缺一条界面上就原样显示 connector.machine_max.axis；语言表按命名空间合并，所以 machine_max 命名空间的名字必须写进 builtin 那一份，车包私有命名空间的写自己那份。名字还要恰好三段：带点的名字（interact.machine_max.golden.seat）能翻得出来，但对不上「类别.命名空间.名字」这套规则，拼写检查与词表都会漏掉它。
+// 12. 六类名字键（子零件 / 子系统 / 连接点 / 交互区 / 控制组 / 涂装）的构形与译文。名字就是完整翻译键，缺一条界面上就原样显示 connector.machine_max.axis；语言表按命名空间合并，所以 machine_max 命名空间的名字必须写进 builtin 那一份，车包私有命名空间的写自己那份。名字还要恰好三段：带点的名字（interact.machine_max.golden.seat）能翻得出来，但对不上「类别.命名空间.名字」这套规则，拼写检查与词表都会漏掉它。
 // 13. 动画与模板里的名字引用。动画的 MoLang 用完整名字键查本部件，模板用完整名字键把两个零件的
 //     连接点配成一条线；名字改过而引用没跟随时查不到东西，表现是悬架不跟动、爆反挡板不缩、装配体
 //     少一组约束，全都没有日志。动画按引用它的变体们的名字并集核对，没有变体引用的动画（HUD）不查。
@@ -277,7 +277,7 @@ walkStrings = { Object node, Closure onString ->
     }
 }
 
-// 名字键（五类）的完整形态：<类别>.<命名空间>.<名字>。前面的断言排除
+// 信号与动画引用的五类名字键，涂装由模板逐变体核对。完整形态为 <类别>.<命名空间>.<名字>。前面的断言排除
 // `machine_max:subsystem.engine.i4_1000` 这类 id —— 音效 id 也占用 subsystem. 前缀空间
 // （见 sounds/*.json 与 subtitles），去掉前缀后与名字键同形。
 def nameKeyToken = ~/(?<![A-Za-z0-9_:.\/-])(sub_part|subsystem|connector|interact|controlGroup)\.[a-z0-9_]+\.[a-z0-9_]+\b/
@@ -1099,7 +1099,7 @@ tasks.register('checkContent') {
             // 投射物名）刻意保留英文，不在此列。
             Map zhValues = (Map) zhLanguageValues[packName]
             if (zhValues != null) {
-                def descriptiveKey = ~/^(subsystem|sub_part|connector|interact|controlGroup|title|description|notes|author|research)\./
+                def descriptiveKey = ~/^(subsystem|sub_part|connector|interact|controlGroup|paint|title|description|notes|author|research)\./
                 def hanPattern = ~/[\u4e00-\u9fff]/
                 zhValues.each { Object rawKey, Object rawValue ->
                     String key = rawKey == null ? '' : rawKey.toString()
@@ -1542,8 +1542,10 @@ tasks.register('checkContent') {
             }
             return cache[id]
         }
-        // 第 12 节用：五类名字键（子零件 / 子系统 / 连接点 / 交互区）的声明点，遍历 parts 时顺手收集。
+        // 第 12 节收集各变体的具名对象与涂装声明，控制组声明取自预设文件。
         Map<String, String> nameDeclarations = [:]
+        Map<String, Set<String>> paintKeys = [:]
+        Set<String> checkedPaintTextures = new HashSet<>()
         // 第 13 节用：每个变体的名字集合与它使用的动画名，同样在遍历 parts 时收集。
         List<Map> variantScopes = []
         // 第 19 节用：local.subsystem_value / local.has_subsystem_value 的字段词表与调用点统计。
@@ -1752,6 +1754,27 @@ tasks.register('checkContent') {
                     // 第 11 节跨零件事件线用：本变体每个连接点的两张信号表（对侧端口读的就是这两张），
                     // 以及交互区有多少条频道把目标写成连接点（= 事件要跨零件）。
                     String partId = pack.namespace + ':' + file.name.substring(0, file.name.length() - '.json'.length())
+                    // JsonSlurper 未承诺对象的键顺序。这里只验证集合，初始涂装由运行期编解码顺序决定。
+                    Object textureSpec = ((Map) variantRaw).get('textures')
+                    Map paints = textureSpec instanceof Map ? (Map) textureSpec : ['default': textureSpec]
+                    paintKeys[partId + '|' + variantName] = paints.keySet() as Set
+                    if (paints.isEmpty()) problems << declarationLabel + '：textures 不能为空'
+                    paints.each { String key, Object path ->
+                        if (paints.size() > 1) {
+                            if (key.length() > 128 || !(key ==~ /paint[.][a-z0-9_-]+[.][a-z0-9_]+/)) {
+                                problems << declarationLabel + '：非法涂装键 ' + key
+                            } else {
+                                nameDeclarations.putIfAbsent(key, declarationLabel)
+                            }
+                        }
+                        if (!(path instanceof String) || !path.endsWith('.png') || !checkedPaintTextures.add(path)) return
+                        String base = path.substring(0, path.length() - 4).replace(':' as char, '/' as char)
+                        List layers = (1..16).collect { base + '_wear_' + it.toString().padLeft(2, '0') + '.png' }
+                        List missing = layers.findAll { !resourceFiles.contains(it) }
+                        if (missing && missing.size() != layers.size()) {
+                            problems << declarationLabel + '：做旧图不齐，缺 ' + missing.join(', ')
+                        }
+                    }
                     Map<String, Map> connectorSignalTables = [:]
                     connectors.each { Object connectorName, Map connector ->
                         connectorSignalTables[connectorName.toString()] = [
@@ -2242,6 +2265,16 @@ tasks.register('checkContent') {
                 String partId = registryRaw.toString()
                 Object variantRaw = ((Map) templatePartRaw).get('variant')
                 String variantName = variantRaw == null ? 'default' : variantRaw.toString()
+                Map partData = (Map) templatePartRaw
+                String paintLabel = templateId + '：' + partId + ' / ' + variantName
+                if (partData.containsKey('texture_name') &&
+                        !paintKeys[partId + '|' + variantName]?.contains(partData.get('texture_name'))) {
+                    problems << paintLabel + ' 没有涂装 ' + partData.get('texture_name')
+                }
+                Object subData = partData.get('sub_parts')
+                if (subData instanceof Map && subData.values().any { it instanceof Map && it.containsKey('texture_name') }) {
+                    problems << paintLabel + ' 的 texture_name 应写在 Part 层'
+                }
                 Map scope = (Map) viewpointScopes[partId + '|' + variantName]
                 if (scope == null) {
                     // 单变体零件在文件里没有变体名，模板可能写成任意名字：按零件 id 取唯一那一份
@@ -2387,9 +2420,9 @@ tasks.register('checkContent') {
                     '模板的 advConnectorName / simplePointConnectorName 要写出这条边'
         }
 
-        // 12. 五类名字键的构形与译文
+        // 12. 六类名字键的构形与译文
         //
-        // 子零件 / 子系统 / 连接点 / 交互区 / 控制组的名字是**完整翻译键**，直接交给
+        // 子零件 / 子系统 / 连接点 / 交互区 / 控制组 / 涂装的名字是**完整翻译键**，直接交给
         // Component.translatable，没有别的回退：缺一条，界面上就原样显示 `connector.machine_max.axis`
         // （装配 HUD 的低完整度连接点提示、载具信息面板、交互提示都吃这几个键）。
         //
@@ -2452,7 +2485,7 @@ tasks.register('checkContent') {
             }
         }
 
-        def nameKeyPattern = ~/^(sub_part|subsystem|connector|interact|controlGroup)\.([^.]+)\.([^.]+)$/
+        def nameKeyPattern = ~/^(sub_part|subsystem|connector|interact|controlGroup|paint)\.([^.]+)\.([^.]+)$/
         int nameKeyCount = 0
         Set<String> nameTranslationGaps = new HashSet<>()
         nameDeclarations.sort { it.key }.each { String key, String where ->

@@ -10,8 +10,8 @@
     "left": {
       "model": "m1a2_sep:m1a2_sep.geo",
       "textures": {
-        "default": "m1a2_sep:textures/part/m1a2_sep.png",
-        "olive": "m1a2_sep:textures/part/m1a2_sep_olive.png"
+        "paint.m1a2_sep.desert": "m1a2_sep:textures/part/m1a2_sep.png",
+        "paint.m1a2_sep.olive": "m1a2_sep:textures/part/m1a2_sep_olive.png"
       },
       "animations": "machine_max:empty",
       "tags": [
@@ -68,8 +68,8 @@
     "right": {
       "model": "m1a2_sep:m1a2_sep.geo",
       "textures": {
-        "default": "m1a2_sep:textures/part/m1a2_sep.png",
-        "olive": "m1a2_sep:textures/part/m1a2_sep_olive.png"
+        "paint.m1a2_sep.desert": "m1a2_sep:textures/part/m1a2_sep.png",
+        "paint.m1a2_sep.olive": "m1a2_sep:textures/part/m1a2_sep_olive.png"
       },
       "animations": "machine_max:empty",
       "tags": [

@@ -138,7 +138,6 @@
       "material_assembling_progress": 13,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.white",
           "connector_data": {
             "connector.machine_max.hull_left_front_wheel": {
               "integrity_ratio": 1.0
@@ -314,7 +313,6 @@
       "material_assembling_progress": 14,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.ae86.1",
           "connector_data": {
             "connector.machine_max.front_engine": {
               "integrity_ratio": 1.0

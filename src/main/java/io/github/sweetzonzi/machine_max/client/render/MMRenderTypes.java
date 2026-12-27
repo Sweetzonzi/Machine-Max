@@ -13,6 +13,16 @@ import java.util.function.Function;
 import static net.minecraft.client.renderer.RenderStateShard.*;
 
 public class MMRenderTypes {
+    /** 涂装视口的部件标识。原版轮廓着色器按贴图透明度裁剪，写入当前离屏目标的深度和标识色。 */
+    public static final Function<ResourceLocation, RenderType> PAINT_MASK = Util.memoize(texture -> RenderType.create(
+            "machine_max_paint_mask", DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS, 1536,
+            RenderType.CompositeState.builder()
+                    .setShaderState(RENDERTYPE_OUTLINE_SHADER)
+                    .setTextureState(new TextureStateShard(texture, false, false))
+                    .setCullState(NO_CULL)
+                    .setDepthTestState(LEQUAL_DEPTH_TEST)
+                    .setWriteMaskState(COLOR_DEPTH_WRITE)
+                    .createCompositeState(false)));
 
     /**
      * 永远显示在最前的彩色线框（无深度测试）

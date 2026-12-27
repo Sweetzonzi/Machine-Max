@@ -38,6 +38,12 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 @EventBusSubscriber(modid = MachineMax.MOD_ID)
 public class MMPayloadRegistry {
+    /**
+     * 模组加载线程为双端登记载荷类型、编解码器与收发方向。
+     * 涂装提交和回执按会话配对，涉及载具和菜单的操作在接收端主线程执行。
+     *
+     * @param event NeoForge 提供的载荷处理器注册事件
+     */
     @SubscribeEvent
     public static void register(final RegisterPayloadHandlersEvent event) {
         // 解码在网络线程；PayloadRegistrar 默认把业务 handler 调度到接收端主线程。
@@ -153,7 +159,13 @@ public class MMPayloadRegistry {
         // 7.0.0 ControlBinding 与 AbstractGuiAction 的线格式新增目标引脚字段（pin）。
         final PayloadRegistrar misc = event.registrar("misc:7.0.0");
         final PayloadRegistrar pda = event.registrar("pda:1.0.0");
-        // 菜单快照和上行编辑由 JSON 字节数组换成 AiOrient 的 StreamCodec。
+        // 车辆涂装会话只传差异和回执。实车外观由 PartPaintPayload 发给同维度玩家。
+        final PayloadRegistrar paint = event.registrar("vehicle_paint:1.0.0");
+        paint.playToServer(VehiclePaintPayload.TYPE, VehiclePaintPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(VehiclePaintPayload::handle));
+        paint.playToClient(VehiclePaintPayload.Ack.TYPE, VehiclePaintPayload.Ack.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(VehiclePaintPayload.Ack::handle));
+        // AI 关系菜单快照和上行编辑使用 AiOrient 的 StreamCodec。
         final PayloadRegistrar ai = event.registrar("ai_relations:4.0.0");
         ai.playToServer(AiRelationsEditPayload.TYPE, AiRelationsEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(AiRelationsEditPayload::handle));

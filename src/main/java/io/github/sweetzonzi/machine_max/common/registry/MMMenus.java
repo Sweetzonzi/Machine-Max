@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.registry;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.menu.BasicAiRelationsMenu;
+import io.github.sweetzonzi.machine_max.common.menu.VehiclePaintMenu;
 import io.github.sweetzonzi.machine_max.common.menu.FabricatingMenu;
 import io.github.sweetzonzi.machine_max.common.menu.VehicleNamingMenu;
 import io.github.sweetzonzi.machine_max.common.menu.ItemStorageSubsystemMenu;
@@ -33,6 +34,10 @@ public class MMMenus {
 
     public static final Supplier<MenuType<BasicAiRelationsMenu>> BASIC_AI_RELATIONS_MENU = MENU_TYPES.register(
             "basic_ai_relations", () -> IMenuTypeExtension.create(BasicAiRelationsMenu::new));
+
+    /** 无槽位的涂装菜单，开屏数据携带本次会话和目标载具的标识。 */
+    public static final Supplier<MenuType<VehiclePaintMenu>> VEHICLE_PAINT_MENU = MENU_TYPES.register(
+            "vehicle_paint", () -> IMenuTypeExtension.create(VehiclePaintMenu::new));
 
     public static void register(IEventBus bus){
         MENU_TYPES.register(bus);

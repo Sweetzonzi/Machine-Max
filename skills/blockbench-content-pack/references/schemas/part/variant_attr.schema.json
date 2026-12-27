@@ -39,7 +39,11 @@
             "$ref": "../base/resource_location.schema.json"
           },
           "minProperties": 1,
-          "description": "名字到图像路径的映射。第一个条目是部件初始使用的纹理，按惯例命名为 \"default\"；其余条目可按名字切换，例如由喷罐涂装。"
+          "if": { "minProperties": 2 },
+          "then": {
+            "propertyNames": { "pattern": "^paint[.][a-z0-9_-]+[.][a-z0-9_]+$", "maxLength": 128 }
+          },
+          "description": "首项为初始涂装。多贴图时每项使用 paint.<命名空间>.<名称>，完整键相同的部件参与整车联动。单贴图推荐使用路径简写。"
         }
       ],
       "default": {

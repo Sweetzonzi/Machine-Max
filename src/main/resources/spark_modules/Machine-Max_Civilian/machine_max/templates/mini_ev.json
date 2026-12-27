@@ -51,7 +51,6 @@
       "material_assembling_progress": 14,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.white",
           "connector_data": {
             "connector.machine_max.hull_left_front_wheel": {
               "integrity_ratio": 1.0

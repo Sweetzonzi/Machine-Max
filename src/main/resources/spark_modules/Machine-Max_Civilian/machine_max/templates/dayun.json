@@ -133,7 +133,6 @@
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.dayun.1",
           "connector_data": {
             "connector.machine_max.chassis_axis": {
               "integrity_ratio": 1.0
@@ -230,7 +229,6 @@
       "material_assembling_progress": 2147483647,
       "sub_parts": {
         "sub_part.machine_max.main": {
-          "texture_name": "print.machine_max.dayun.1",
           "connector_data": {
             "connector.machine_max.hull_left_front_wheel": {
               "integrity_ratio": 1.0

@@ -7,12 +7,12 @@
   "variants": {
     "model": "machine_max:dayun.geo",
     "textures": { //贴图路径列表
-      "print.machine_max.dayun.1": "machine_max:textures/part/dayun/dayun.png",
-      "print.machine_max.dayun.2": "machine_max:textures/part/dayun/dayun2.png",
-      "print.machine_max.dayun.3": "machine_max:textures/part/dayun/dayun3.png",
-      "print.machine_max.dayun.4": "machine_max:textures/part/dayun/dayun4.png",
-      "print.machine_max.dayun.5": "machine_max:textures/part/dayun/dayun5.png",
-      "print.machine_max.dayun.6": "machine_max:textures/part/dayun/dayun6.png"
+      "paint.machine_max.dayun_gold_01": "machine_max:textures/part/dayun/dayun.png",
+      "paint.machine_max.dayun_red_01": "machine_max:textures/part/dayun/dayun2.png",
+      "paint.machine_max.dayun_red_02": "machine_max:textures/part/dayun/dayun3.png",
+      "paint.machine_max.dayun_ochre": "machine_max:textures/part/dayun/dayun4.png",
+      "paint.machine_max.dayun_gold_02": "machine_max:textures/part/dayun/dayun5.png",
+      "paint.machine_max.dayun_pink": "machine_max:textures/part/dayun/dayun6.png"
     },
     "animations": "machine_max:dayun", //(可选, 留空则不播放动画)动画路径
     "tags": ["machine_max:type/land", "machine_max:category/structural", "machine_max:hull", "machine_max:storage", "machine_max:series/dayun"], //(可选, 默认[])部件标签列表

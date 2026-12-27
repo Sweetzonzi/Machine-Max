@@ -6,8 +6,8 @@
     "sdkfz234_2": {
       "model": "sdkfz234:sdkfz234_2.geo",
       "textures": {
-        "default": "sdkfz234:textures/part/sdkfz234/puma_2.png",
-        "print.machine_max.dessert": "sdkfz234:textures/part/sdkfz234/puma_1.png"
+        "paint.sdkfz234.brown": "sdkfz234:textures/part/sdkfz234/puma_2.png",
+        "paint.sdkfz234.desert": "sdkfz234:textures/part/sdkfz234/puma_1.png"
       },
       "tags": [
         "machine_max:category/structural",
