@@ -681,8 +681,9 @@ public final class ProjectileTerrainHitGameTest {
         }
 
         Vec3 origin = Vec3.atCenterOf(helper.absolutePos(new BlockPos(2, 2, 1)));
+        // 让切削场稳定穿过迎爆砖面，同时保留部分砖体。擦边时能否切入取决于世界坐标上的表面噪声。
         ExplosionParams params = new ExplosionParams(
-                45f, 18f, 220f,
+                45f, 54f, 220f,
                 1.6f, 5.0f, 40f,
                 true, 0.85f, 1.0f,
                 false, false, List.of(), 1.0f,
@@ -691,16 +692,16 @@ public final class ProjectileTerrainHitGameTest {
         ExplosionManager.get(level).detonate(origin, params, 2027L);
 
         helper.runAfterDelay(15, () -> {
-            int exposedDamaged = 0;
+            int carvedBricks = 0;
             for (int rx = 1; rx <= 2; rx++) {
                 for (int ry = 1; ry <= 3; ry++) {
                     BlockPos abs = helper.absolutePos(new BlockPos(rx, ry, 3));
-                    if (level.getBlockState(abs).isAir() || TerrainVoxelDamage.hasDamage(level, abs)) {
-                        exposedDamaged++;
+                    if (level.getBlockState(abs).is(Blocks.BRICKS) && TerrainVoxelDamage.hasDamage(level, abs)) {
+                        carvedBricks++;
                     }
                 }
             }
-            helper.assertTrue(exposedDamaged > 0, "暴露混合墙应受到爆炸场雕刻或摧毁");
+            helper.assertTrue(carvedBricks > 0, "混合墙迎爆面应至少保留一块被微体素雕刻的砖块");
 
             BlockPos shieldedCenter = helper.absolutePos(new BlockPos(3, 2, 4));
             helper.assertFalse(level.getBlockState(shieldedCenter).isAir(),

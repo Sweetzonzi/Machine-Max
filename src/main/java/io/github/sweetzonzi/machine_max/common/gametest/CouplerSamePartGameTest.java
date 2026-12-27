@@ -268,39 +268,38 @@ public final class CouplerSamePartGameTest {
         }
 
         VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
-        vehicle.onAddToLevel();
+        // 锁扣需要装配体归属。这里只挂入部件，避免整车等待地形时把刚体的平动系数清零。
+        part.addToLevel();
         var inside = new CompletableFuture<Vector3f>();
         var outside = new CompletableFuture<Vector3f>();
+        var physics = coupler.getPhysicsLevel();
+        var movedOutside = inside.thenCompose(ignored -> physics.submitImmediateTaskFuture(PPhase.PRE, () -> {
+            for (var subPart : part.subParts.values()) {
+                subPart.body.setLinearVelocity(new Vector3f());
+                subPart.body.setAngularVelocity(new Vector3f());
+            }
+            shift(doorSub, 0.1f);
+            return null;
+        }));
         helper.startSequence()
-                .thenIdle(2)
+                .thenWaitUntil(() -> helper.assertTrue(hullSub.body.isInWorld() && doorSub.body.isInWorld(),
+                        "等待车体和门的刚体入世"))
                 .thenExecute(coupler::onTick)
                 .thenExecute(() -> applyAndRead(coupler, doorSub, inside))
-                .thenWaitUntil(() -> helper.assertTrue(inside.isDone(), "等待范围内施力采样"))
-                .thenExecute(() -> {
-                    Vector3f velocity = inside.join();
-                    helper.assertTrue(velocity.x < -0.005f,
-                            "捕获范围内的门应被拉向车体，实际速度 " + velocity);
-                    // 挪出捕获范围，清零后再次施力
-                    coupler.getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
-                        for (var subPart : part.subParts.values()) {
-                            subPart.body.setLinearVelocity(new Vector3f());
-                            subPart.body.setAngularVelocity(new Vector3f());
-                        }
-                        shift(doorSub, 0.1f);
-                        return null;
-                    });
-                })
-                .thenIdle(1)
+                .thenWaitUntil(() -> helper.assertTrue(movedOutside.isDone(), "等待范围内采样并将门移出捕获范围"))
+                .thenExecute(movedOutside::join)
                 .thenExecute(coupler::onTick)
                 .thenExecute(() -> applyAndRead(coupler, doorSub, outside))
                 .thenWaitUntil(() -> helper.assertTrue(outside.isDone(), "等待范围外采样"))
                 .thenExecute(() -> {
-                    Vector3f velocity = outside.join();
-                    helper.assertTrue(velocity.length() < 0.005f,
-                            "捕获范围外不得施力，实际速度 " + velocity);
+                    vehicle.onRemoveFromLevel(false);
+                    Vector3f pulled = inside.join();
+                    Vector3f released = outside.join();
+                    helper.assertTrue(pulled.x < -0.005f,
+                            "捕获范围内的门应被拉向车体，实际速度 " + pulled);
+                    helper.assertTrue(released.length() < 0.005f,
+                            "捕获范围外不得施力，实际速度 " + released);
                 })
-                .thenExecute(() -> io.github.sweetzonzi.machine_max.common.mech.ObjectManager
-                        .removeVehicle(vehicle))
                 .thenSucceed();
     }
 
