@@ -9,9 +9,10 @@
 
 ## 版本与源码联调
 
-- **只有用户明确要求时才调整模组或依赖版本号。** 联调和测试时保持 `gradle.properties#mod_version` 和 `../ARMS-Core/gradle.properties#machine_max_version` 不变。禁止为区分本地构建自行递增版本号或覆盖 Maven Local 中的同版本制品。
-- **MM 与 ARMS-Core 联调必须用源码模式。** 在 ARMS-Core 根目录运行 `.\gradlew --offline -ParmsUseUpstreamSources=true :Machine-Max:check check`。运行客户端或 GameTest 时使用相同开关，将任务换为 `runClient` 或 `runGameTestServer`。即使两个版本号相同，本机缓存的 JAR 也可能缺少工作树中的改动。
-- 从 MM 根目录联调 Spark-Core 和 BallisticsFramework 时用 `.\gradlew --offline -PmmUseUpstreamSources=true check`。
+- **日常并行开发默认使用固定版本的二进制依赖。** 各工作树独立使用自己的 `build/` 和 `run/`。即使同级源码目录齐全，也不要让 `runClient` 等日常任务自动启用源码联调。
+- **修改影响其他项目的代码或内容时，用源码联调。** 联调 MM 和 ARMS-Core 时，在 ARMS-Core 根目录运行 `.\gradlew --offline -ParmsUseUpstreamSources=true :Machine-Max:check check`。联调客户端或 GameTest 时保留该开关，任务换为 `runClient` 或 `runGameTestServer`。联调 Spark-Core、BallisticsFramework 时，在 MM 根目录运行 `.\gradlew --offline -PmmUseUpstreamSources=true check`。
+- **只有用户明确要求时才调整模组或依赖版本号。** 联调和更新本地制品时保持 `gradle.properties#mod_version` 和 `../ARMS-Core/gradle.properties#machine_max_version` 不变。不要为区分本地构建或刷新下游缓存自行升版。
+- **同版本覆盖仅限 Maven Local。** 目标版本尚未对外发布且用户明确允许覆盖时，可将联调验证通过的内容按原版本号覆盖发布到本机 Maven Local。仅写入 Maven Local 不算对外发布。已对外发布的版本不得用不同内容覆盖同一坐标。用户已授权的范围内无需重复确认，升版或远程发布需单独授权。
 
 ## 依赖项目
 
@@ -208,16 +209,17 @@ io.github.sweetzonzi.machine_max/
 
 多个 Machine-Max 工作树只改本项目时，可以各用自己的 `build/` 和 `run/`，共同读取 Maven Local 中固定版本的 Spark-Core、BallisticsFramework JAR。日常构建默认解析 `gradle.properties` 锁定的二进制版本，不需要额外参数；只有要和上游源码联调时才传 `-PmmUseUpstreamSources=true`。AUI 在两种模式下都通过 Maven 解析。
 
-首次准备本地固定版时，可从上游源码构建并发布到 Maven Local，供所有 MM 工作树共享：
+准备固定制品时，先核对上游源码版本与下游锁定版本一致。缺失的制品可按锁定版本补齐。已有制品按「版本与源码联调」中的授权条件处理。Maven Local 由各工作树共享，避免并发写入同一坐标。
+
+在 MM 根目录按需执行对应制品的发布命令。更新 MM 供 ARMS-Core 使用时只执行第一条。
 
 ```powershell
-.\gradlew --offline -PmmUseUpstreamSources=true :Spark-Core:publishToMavenLocal :BallisticsFramework:publishToMavenLocal
-# 仅供准备已确定的固定版本，联调直接使用源码模式。
+.\gradlew --offline publishToMavenLocal
+.\gradlew --offline -PmmUseUpstreamSources=true :Spark-Core:publishToMavenLocal
+.\gradlew --offline -PmmUseUpstreamSources=true :BallisticsFramework:publishToMavenLocal
 ```
 
-准备固定制品时，先核对上游源码与 MM 的 `gradle.properties` 锁定的版本一致。Maven Local 由各工作树共享，只发布缺失的固定制品，避免多个工作树同时写入同一版本。
-
-Maven Local 发布完成后，日常命令从任一工作树直接运行，不需要额外参数：
+发布后在下游根目录用默认二进制模式运行 `.\gradlew --offline check`。涉及客户端启动时再运行 `.\gradlew --offline runClient`，确认实际加载了 Maven Local 的 JAR。MM 各工作树的日常命令如下。
 
 ```powershell
 .\gradlew --offline build
