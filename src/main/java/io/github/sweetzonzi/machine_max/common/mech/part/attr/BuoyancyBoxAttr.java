@@ -17,20 +17,6 @@ public record BuoyancyBoxAttr(String condition, double sampleDensity, int minSam
                               double volumeRatio, Vec3 linearDamping) {
     public static final int MAX_POINTS = 1024;
     private static final Vec3 DEFAULT_DAMPING = new Vec3(3, 3, 3);
-
-    /**
-     * 内容加载时用单个系数构造各向同性浮力盒。
-     * @param condition 独立启用条件
-     * @param sampleDensity 每米每轴的采样密度
-     * @param minSamples 每个立方体的点数下限
-     * @param volumeRatio 有效排水体积占比
-     * @param linearDamping 三轴共用的非负阻尼，单位 s⁻¹
-     */
-    public BuoyancyBoxAttr(String condition, double sampleDensity, int minSamples,
-                           double volumeRatio, double linearDamping) {
-        this(condition, sampleDensity, minSamples, volumeRatio, new Vec3(linearDamping, linearDamping, linearDamping));
-    }
-
     // 写回时等值三轴折叠为标量，向量顺序始终是宿主刚体局部 X、Y、Z。
     private static final Codec<Vec3> DAMPING = Codec.either(Codec.DOUBLE, Vec3.CODEC)
             .xmap(value -> value.map(d -> new Vec3(d, d, d), v -> v),

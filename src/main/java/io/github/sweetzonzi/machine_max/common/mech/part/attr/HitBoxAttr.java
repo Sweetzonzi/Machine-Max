@@ -144,12 +144,6 @@ public class HitBoxAttr {
             Optional<MaterialAttr.MaterialVisualAttr> visual,
             Optional<MaterialAttr.MountAttr> mount
     ) {
-        /** 未指定安装属性的命中框完整继承材料设置。 */
-        public OverwriteAttr(Optional<PhysicsOverwriteAttr> physics, Optional<ArmorOverwriteAttr> armor,
-                             Optional<MaterialAttr.SoundOverwriteAttr> sounds, Optional<MaterialAttr.MaterialVisualAttr> visual) {
-            this(physics, armor, sounds, visual, Optional.empty());
-        }
-
         public static final Codec<OverwriteAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 PhysicsOverwriteAttr.CODEC.optionalFieldOf("physics").forGetter(OverwriteAttr::physics),
                 ArmorOverwriteAttr.CODEC.optionalFieldOf("armor").forGetter(OverwriteAttr::armor),

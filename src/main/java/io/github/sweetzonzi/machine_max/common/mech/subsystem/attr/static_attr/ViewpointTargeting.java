@@ -90,20 +90,6 @@ public record ViewpointTargeting(
     );
 
     /**
-     * 未指定参考投影面积时使用公共缺省值的便捷构造。
-     *
-     * @param searchRange   发现距离上限，必须有限且大于 {@code 0}
-     * @param identifyRange 识别距离上限；可为 {@code null}
-     * @param lockRange     锁定距离上限；可为 {@code null}
-     * @param nightVision   低光补偿比例，位于 {@code [0, 1]}
-     */
-    public ViewpointTargeting(float searchRange, @Nullable Float identifyRange,
-                              @Nullable Float lockRange, float nightVision) {
-        this(searchRange, identifyRange, lockRange, nightVision,
-                (float) TargetAcquisition.DEFAULT_REFERENCE_SILHOUETTE_AREA);
-    }
-
-    /**
      * 校验并建立不可变的视点目标获取能力配置。
      *
      * @throws IllegalArgumentException 任一字段非有限、越界，或识别／锁定距离超过发现距离时抛出

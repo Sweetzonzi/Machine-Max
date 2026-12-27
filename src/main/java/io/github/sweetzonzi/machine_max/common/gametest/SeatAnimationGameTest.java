@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.animation.anim.AnimInstance;
 import cn.solarmoon.spark_core.animation.anim.origin.OAnimation;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
@@ -32,10 +33,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * 座椅动画定位器与乘员规范骨骼总线的服务端集成验证。
@@ -151,23 +149,12 @@ public final class SeatAnimationGameTest {
         part.setTransform(new Transform().setTranslation(new Vector3f(pos.getX() + 0.5f, pos.getY(), pos.getZ() + 0.5f)));
         var subPart = part.subParts.values().iterator().next();
         SeatSubsystem base = (SeatSubsystem) subPart.findOwnSubsystem("subsystem.machine_max.seat");
-        SeatSubsystemAttr attr2 = new SeatSubsystemAttr(
-                base.attr.getModelName(),
-                base.attr.getLocator(),
-                base.attr.getControlGroupPreset(),
-                Map.of(),
-                Map.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                "",
-                "_2",
-                true
-        );
+        var config = new JsonObject();
+        config.addProperty("definition", base.attr.getModelName().toString());
+        config.addProperty("locator", base.attr.getLocator());
+        config.addProperty("control_group_preset", base.attr.getControlGroupPreset().toString());
+        config.addProperty("passenger_bone_suffix", "_2");
+        SeatSubsystemAttr attr2 = SeatSubsystemAttr.CODEC.codec().parse(JsonOps.INSTANCE, config).getOrThrow();
         SeatSubsystem seat2 = new SeatSubsystem(subPart, "subsystem.machine_max.seat_2", attr2);
         subPart.installSubsystem("subsystem.machine_max.seat_2", seat2);
         var vehicle = new VehicleCore(helper.getLevel(), part);

@@ -105,46 +105,6 @@ public class SeatSubsystemAttr extends BasicSubsystemDynamicAttr {
             Optional<ResourceLocation> firstHudLayoutOverride,
             Optional<ResourceLocation> thirdHudLayoutOverride,
             Optional<Boolean> allowUseItemsOverride,
-            Optional<ViewpointTargeting> targetingOverride) {
-        this(modelName, locator, controlGroupPreset, passengerNumSignalTargets, cameraDiscoveryTargets,
-                loaderDiscoveryInputs, interactInputs, dismountLocators, firstHudLayoutOverride,
-                thirdHudLayoutOverride, allowUseItemsOverride, targetingOverride, "", "", true, Optional.empty());
-    }
-
-    public SeatSubsystemAttr(
-            ResourceLocation modelName,
-            String locator,
-            ResourceLocation controlGroupPreset,
-            Map<String, List<String>> passengerNumSignalTargets,
-            Map<String, List<String>> cameraDiscoveryTargets,
-            List<String> loaderDiscoveryInputs,
-            List<String> interactInputs,
-            List<String> dismountLocators,
-            Optional<ResourceLocation> firstHudLayoutOverride,
-            Optional<ResourceLocation> thirdHudLayoutOverride,
-            Optional<Boolean> allowUseItemsOverride,
-            Optional<ViewpointTargeting> targetingOverride,
-            String passengerBonePrefix,
-            String passengerBoneSuffix,
-            boolean passengerAnimationEnabled) {
-        this(modelName, locator, controlGroupPreset, passengerNumSignalTargets, cameraDiscoveryTargets,
-                loaderDiscoveryInputs, interactInputs, dismountLocators, firstHudLayoutOverride,
-                thirdHudLayoutOverride, allowUseItemsOverride, targetingOverride,
-                passengerBonePrefix, passengerBoneSuffix, passengerAnimationEnabled, Optional.empty());
-    }
-
-    public SeatSubsystemAttr(
-            ResourceLocation modelName,
-            String locator,
-            ResourceLocation controlGroupPreset,
-            Map<String, List<String>> passengerNumSignalTargets,
-            Map<String, List<String>> cameraDiscoveryTargets,
-            List<String> loaderDiscoveryInputs,
-            List<String> interactInputs,
-            List<String> dismountLocators,
-            Optional<ResourceLocation> firstHudLayoutOverride,
-            Optional<ResourceLocation> thirdHudLayoutOverride,
-            Optional<Boolean> allowUseItemsOverride,
             Optional<ViewpointTargeting> targetingOverride,
             String passengerBonePrefix,
             String passengerBoneSuffix,

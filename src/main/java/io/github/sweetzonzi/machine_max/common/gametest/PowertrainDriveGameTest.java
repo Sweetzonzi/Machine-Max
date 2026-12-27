@@ -148,7 +148,7 @@ public final class PowertrainDriveGameTest {
             locked.onPrePhysicsTick();
             near(helper, left.last.power() + right.last.power(), -1000f, "锁止差速保留反拖预算");
         }
-        var gear = new GearboxSubsystem(host, "gear", new GearboxSubsystemAttr(GEAR, "left", Map.of()));
+        var gear = new GearboxSubsystem(host, "gear", new GearboxSubsystemAttr(GEAR, "left", Map.of(), Map.of()));
         gear.getMechPowerTargets().put("left", left);
         for (int tick = 0; tick <= Math.ceil(gear.attr.staticAttribute.switchTime * gear.getPhysicsLevel().getTps()); tick++) {
             gear.onPrePhysicsTick();

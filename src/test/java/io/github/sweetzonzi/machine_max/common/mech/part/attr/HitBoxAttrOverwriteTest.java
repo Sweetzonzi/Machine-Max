@@ -59,10 +59,12 @@ class HitBoxAttrOverwriteTest {
         var base = new MaterialAttr(MaterialAttr.PhysicsAttr.DEFAULT, MaterialAttr.ArmorAttr.DEFAULT,
                 MaterialAttr.MaterialSoundAttr.DEFAULT,
                 new MaterialAttr.MaterialVisualAttr(Map.of("hit_pen", spall, "hit_un_pen", deflect),
-                        Optional.of(new MaterialAttr.ImpactLightAttr(Optional.of(rgb), Optional.of(2f)))));
+                        Optional.of(new MaterialAttr.ImpactLightAttr(Optional.of(rgb), Optional.of(2f)))),
+                MaterialAttr.MountAttr.EMPTY);
         var override = new HitBoxAttr.OverwriteAttr(Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.of(new MaterialAttr.MaterialVisualAttr(Map.of("hit_pen", special),
-                        Optional.of(new MaterialAttr.ImpactLightAttr(Optional.empty(), Optional.of(0f))))));
+                        Optional.of(new MaterialAttr.ImpactLightAttr(Optional.empty(), Optional.of(0f))))),
+                Optional.empty());
 
         var visual = HitBoxAttr.mergeWithOverwrite(base, override).visual();
         assertEquals(special, visual.hitPen());

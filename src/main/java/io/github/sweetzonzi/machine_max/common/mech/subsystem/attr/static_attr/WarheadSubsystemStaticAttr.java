@@ -78,12 +78,6 @@ public class WarheadSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public WarheadSubsystemStaticAttr(BasicAttr basicAttr, WarheadSoundAttr sounds,
                                       FuzeModuleAttr fuze, ChargeModuleAttr charge,
-                                      List<String> controlInputs) {
-        this(basicAttr, sounds, fuze, charge, controlInputs, true);
-    }
-
-    public WarheadSubsystemStaticAttr(BasicAttr basicAttr, WarheadSoundAttr sounds,
-                                      FuzeModuleAttr fuze, ChargeModuleAttr charge,
                                       List<String> controlInputs, boolean defaultArmed) {
         super(basicAttr, sounds.basicSounds());
         this.sounds = sounds;

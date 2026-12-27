@@ -171,29 +171,6 @@ public class SubPartAttr {
             SubPartAttr.CODEC
     );
 
-    public SubPartAttr(
-            String startBone,
-            List<String> endBones,
-            float durability,
-            float mass,
-            String massCenterName,
-            Vec3 projectedArea,
-            String blockCollision,
-            float stepHeight,
-            boolean climbAssist,
-            boolean collideInAssembly,
-            Map<String, HitBoxAttr> hitBoxes,
-            Map<String, InteractBoxAttr> interactBoxes,
-            Map<String, ConnectorAttr> connectors,
-            Map<String, AbstractSubsystemAttr> subsystems,
-            int hydroPriority,
-            Map<String, HydrodynamicAttr> hydrodynamics
-    ) {
-        this(startBone, endBones, durability, mass, massCenterName, projectedArea, blockCollision, stepHeight,
-                climbAssist, collideInAssembly, hitBoxes, interactBoxes, connectors, subsystems,
-                Pair.of(hydroPriority, hydrodynamics), Map.of());
-    }
-
     private SubPartAttr(String startBone, List<String> endBones, float durability, float mass,
                         String massCenterName, Vec3 projectedArea, String blockCollision, float stepHeight,
                         boolean climbAssist, boolean collideInAssembly, Map<String, HitBoxAttr> hitBoxes,

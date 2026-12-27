@@ -4,6 +4,7 @@ import cn.solarmoon.spark_core.animation.anim.AnimInstance;
 import cn.solarmoon.spark_core.animation.anim.origin.OAnimation;
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.util.PPhase;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
@@ -48,9 +49,6 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -83,20 +81,10 @@ public final class PassengerDamageRoutingGameTest {
 
     private static SeatSubsystem installSeat(RegularPart part, String name, ResourceLocation definition, String locator) {
         SubPart subPart = part.subParts.values().iterator().next();
-        SeatSubsystemAttr attr = new SeatSubsystemAttr(
-                definition,
-                locator,
-                SeatSubsystemAttr.NO_CONTROL_GROUP_PRESET,
-                Map.of(),
-                Map.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty()
-        );
+        var config = new JsonObject();
+        config.addProperty("definition", definition.toString());
+        config.addProperty("locator", locator);
+        SeatSubsystemAttr attr = SeatSubsystemAttr.CODEC.codec().parse(JsonOps.INSTANCE, config).getOrThrow();
         SeatSubsystem seat = new SeatSubsystem(subPart, name, attr);
         subPart.installSubsystem(name, seat);
         return seat;

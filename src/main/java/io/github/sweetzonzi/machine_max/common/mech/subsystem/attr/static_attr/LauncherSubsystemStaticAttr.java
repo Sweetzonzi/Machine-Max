@@ -174,21 +174,6 @@ public class LauncherSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     ).apply(instance, LauncherSubsystemStaticAttr::new))
             .validate(LauncherSubsystemStaticAttr::validate);
 
-    public LauncherSubsystemStaticAttr(
-            BasicAttr basicAttr,
-            List<String> controlInputs,
-            boolean singleRoundLoading,
-            float humanReloadTime,
-            float fireCorrectionMaxAngle,
-            float fireCorrectionMaxAngularVelocity,
-            LauncherSoundAttr sounds,
-            BarrelModuleAttr barrel,
-            BreechModuleAttr breech,
-            Optional<CapacitorModuleAttr> capacitor) {
-        this(basicAttr, controlInputs, singleRoundLoading, humanReloadTime, fireCorrectionMaxAngle,
-                fireCorrectionMaxAngularVelocity, sounds, barrel, breech, capacitor, FireDirection.LOCAL, Optional.empty());
-    }
-
     /** 内容加载时指定出射方式，局部修正只对局部模式生效。 */
     private LauncherSubsystemStaticAttr(
             BasicAttr basicAttr, List<String> controlInputs, boolean singleRoundLoading, float humanReloadTime,

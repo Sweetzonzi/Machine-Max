@@ -36,16 +36,6 @@ public final class TrackAttr {
     /** 构造时由 {@link #materialId} + {@link #overwrite} 解析出的有效材料。 */
     private final MaterialAttr resolved;
 
-    public TrackAttr(float durabilityPerLink,
-                     float lengthPerLink,
-                     float thicknessMm,
-                     ResourceLocation materialId,
-                     Optional<HitBoxAttr.OverwriteAttr> overwrite,
-                     Tension tension,
-                     Optional<FmodSounds> fmod) {
-        this(durabilityPerLink, lengthPerLink, thicknessMm, materialId, overwrite, tension, fmod, Optional.empty());
-    }
-
     private TrackAttr(float durabilityPerLink, float lengthPerLink, float thicknessMm, ResourceLocation materialId,
                       Optional<HitBoxAttr.OverwriteAttr> overwrite, Tension tension, Optional<FmodSounds> fmod,
                       Optional<WaterPropulsion> waterPropulsion) {

@@ -36,6 +36,6 @@ class ViewpointTargetingTest {
         assertTrue(badIdentify.error().isPresent() && badIdentify.error().get().message().contains("identify_range"));
         var badLock = parse("{\"search_range\":100,\"lock_range\":101}");
         assertTrue(badLock.error().isPresent() && badLock.error().get().message().contains("lock_range"));
-        assertThrows(IllegalArgumentException.class, () -> new ViewpointTargeting(100f, 101f, null, 0f));
+        assertThrows(IllegalArgumentException.class, () -> new ViewpointTargeting(100f, 101f, null, 0f, 1f));
     }
 }

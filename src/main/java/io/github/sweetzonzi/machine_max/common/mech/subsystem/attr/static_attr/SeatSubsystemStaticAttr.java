@@ -81,22 +81,6 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             boolean allowUseItems,
             List<String> interactInputs,
             java.util.Optional<ViewpointTargeting> targeting,
-            BasicSoundAttr sounds
-    ) {
-        this(basicAttr, blockDamage, renderPassenger, passengerScale, views, viewInputs,
-                allowUseItems, interactInputs, targeting, sounds, VariantAttr.EMPTY_ANIM);
-    }
-
-    public SeatSubsystemStaticAttr(
-            BasicSubsystemStaticAttr.BasicAttr basicAttr,
-            boolean blockDamage,
-            boolean renderPassenger,
-            Vec3 passengerScale,
-            ViewAttr views,
-            List<String> viewInputs,
-            boolean allowUseItems,
-            List<String> interactInputs,
-            java.util.Optional<ViewpointTargeting> targeting,
             BasicSoundAttr sounds,
             ResourceLocation defaultPassengerAnimation
     ) {
@@ -172,26 +156,6 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
              */
             boolean followSeatAnimationRotation
     ) {
-        public ViewAttr(
-                boolean enableFirstPerson,
-                ResourceLocation firstHudLayout,
-                Vec3 firstPersonOffset,
-                boolean enableThirdPerson,
-                ResourceLocation thirdHudLayout,
-                Vec3 thirdPersonOffset,
-                boolean followVehicle,
-                boolean focusOnCenter,
-                float distanceScale,
-                float minPitch,
-                float maxPitch,
-                float thirdPersonPitchBias,
-                float yawLimit
-        ) {
-            this(enableFirstPerson, firstHudLayout, firstPersonOffset, enableThirdPerson, thirdHudLayout,
-                    thirdPersonOffset, followVehicle, focusOnCenter, distanceScale, minPitch, maxPitch,
-                    thirdPersonPitchBias, yawLimit, true);
-        }
-
         private static final Codec<Float> THIRD_PERSON_PITCH_BIAS_CODEC = Codec.FLOAT.validate(value -> {
             if (!Float.isFinite(value) || value < 0 || value > 20) {
                 return DataResult.error(() -> "third_person_pitch_bias must be a finite value in [0, 20], got " + value);

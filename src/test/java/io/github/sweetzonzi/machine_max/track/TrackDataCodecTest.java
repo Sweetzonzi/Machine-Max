@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -418,8 +417,9 @@ class TrackDataCodecTest {
     @Test
     void trackAttrConvertsThicknessAndScalesDurabilityByLinkCount() {
         registerMaterial("test:steel");
-        TrackAttr attr = new TrackAttr(17f, 0.25f, 45f, ResourceLocation.parse("test:steel"),
-                Optional.empty(), TrackAttr.Tension.DEFAULT, Optional.empty());
+        TrackAttr attr = TrackAttr.MAP_CODEC.codec().parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"material":"test:steel","durability_per_link":17,"length_per_link":0.25,"thickness_mm":45}
+                """)).getOrThrow();
 
         assertEquals(0.045f, attr.thicknessMeters(), 1.0e-6f);
         assertEquals(17f, attr.maxDurability(0), 1.0e-6f);
@@ -722,11 +722,6 @@ class TrackDataCodecTest {
     }
 
     private static void registerMaterial(String id) {
-        MMDynamicRes.MATERIALS.putIfAbsent(ResourceLocation.parse(id), new MaterialAttr(
-                MaterialAttr.PhysicsAttr.DEFAULT,
-                MaterialAttr.ArmorAttr.DEFAULT,
-                MaterialAttr.MaterialSoundAttr.DEFAULT,
-                MaterialAttr.MaterialVisualAttr.EMPTY
-        ));
+        MMDynamicRes.MATERIALS.putIfAbsent(ResourceLocation.parse(id), MaterialAttr.DEFAULT);
     }
 }

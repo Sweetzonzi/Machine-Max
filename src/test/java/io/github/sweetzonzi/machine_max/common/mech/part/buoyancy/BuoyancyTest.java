@@ -22,8 +22,8 @@ class BuoyancyTest {
     void defaultsRoundTripAndInvalidCountsFail() {
         var codec = BuoyancyBoxAttr.CODEC;
         var empty = codec.parse(JsonOps.INSTANCE, JsonParser.parseString("{}")).getOrThrow();
-        assertEquals(new BuoyancyBoxAttr("true", 1, 4, 1, 3), empty);
-        var custom = new BuoyancyBoxAttr("local.get('sealed')", 2.5, 7, 0.45, 0);
+        assertEquals(new BuoyancyBoxAttr("true", 1, 4, 1, new Vec3(3, 3, 3)), empty);
+        var custom = new BuoyancyBoxAttr("local.get('sealed')", 2.5, 7, 0.45, Vec3.ZERO);
         var json = codec.encodeStart(JsonOps.INSTANCE, custom).getOrThrow();
         assertEquals(custom, codec.parse(JsonOps.INSTANCE, json).getOrThrow());
         for (String invalid : List.of("\"min_samples\":0", "\"min_samples\":1.5", "\"min_samples\":1025",
@@ -65,7 +65,7 @@ class BuoyancyTest {
 
     private static List<BuoyancyGeometry.Point> grid(double x, double y, double z, double density, int min) {
         var result = new ArrayList<BuoyancyGeometry.Point>();
-        BuoyancyGeometry.appendCube(result, new BuoyancyBoxAttr("true", density, min, 1, 0),
+        BuoyancyGeometry.appendCube(result, new BuoyancyBoxAttr("true", density, min, 1, Vec3.ZERO),
                 x, y, z, Quaternion.IDENTITY, Vector3f.ZERO, Quaternion.IDENTITY, new Transform(), 0, 0);
         return result;
     }
@@ -95,7 +95,7 @@ class BuoyancyTest {
         var points = new ArrayList<BuoyancyGeometry.Point>();
         var q = new Quaternion(0.70710677f, 0, 0, 0.70710677f);
         var inv = new Transform(new Vector3f(1, 0, 0), new Quaternion(-q.getX(), 0, 0, q.getW()));
-        var attr = new BuoyancyBoxAttr("true", 1, 4, 0.5, 0);
+        var attr = new BuoyancyBoxAttr("true", 1, 4, 0.5, Vec3.ZERO);
         BuoyancyGeometry.appendCube(points, attr, 1, 1, 0.5, q, new Vector3f(0, 2, 0), q, inv, 0, 0);
         assertEquals(4, points.size());
         for (var p : points) {

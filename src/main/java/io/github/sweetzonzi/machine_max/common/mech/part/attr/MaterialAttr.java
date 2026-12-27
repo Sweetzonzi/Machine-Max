@@ -28,11 +28,6 @@ public record MaterialAttr(
         MaterialVisualAttr visual,
         MountAttr mount
 ) {
-    /** 缺省材料没有可供打孔的安装面。 */
-    public MaterialAttr(PhysicsAttr physics, ArmorAttr armor, MaterialSoundAttr sounds, MaterialVisualAttr visual) {
-        this(physics, armor, sounds, visual, MountAttr.EMPTY);
-    }
-
     /** 材料与命中框共用的字段级覆写。空值表示继承，显式 false 可以禁用材料上的孔位。 */
     public record MountAttr(Optional<Boolean> drillable, Optional<ResourceLocation> connector) {
         public static final MountAttr EMPTY = new MountAttr(Optional.empty(), Optional.empty());
@@ -53,7 +48,8 @@ public record MaterialAttr(
             PhysicsAttr.DEFAULT,
             ArmorAttr.DEFAULT,
             MaterialSoundAttr.DEFAULT,
-            MaterialVisualAttr.EMPTY
+            MaterialVisualAttr.EMPTY,
+            MountAttr.EMPTY
     );
 
     public static final Codec<MaterialAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(

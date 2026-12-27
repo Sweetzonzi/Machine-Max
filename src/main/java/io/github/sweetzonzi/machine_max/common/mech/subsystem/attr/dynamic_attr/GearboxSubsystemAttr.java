@@ -23,13 +23,6 @@ public class GearboxSubsystemAttr extends BasicSubsystemDynamicAttr {
     public GearboxSubsystemAttr(
             ResourceLocation modelName,
             String powerOutputTarget,
-            Map<String, List<String>> gearOutputTargets) {
-        this(modelName, powerOutputTarget, gearOutputTargets, Map.of());
-    }
-
-    public GearboxSubsystemAttr(
-            ResourceLocation modelName,
-            String powerOutputTarget,
             Map<String, List<String>> gearOutputTargets,
             Map<String, List<String>> clutchOutputTargets) {
         super(modelName);

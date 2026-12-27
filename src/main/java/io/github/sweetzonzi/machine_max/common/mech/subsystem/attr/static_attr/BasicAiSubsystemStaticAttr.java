@@ -284,27 +284,11 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         private static final MapCodec<Optional<Float>> SUPPRESSION =
                 Codec.floatRange(0, 180).optionalFieldOf("suppression_tolerance_deg");
 
-        public DecideAttr(float engageRange, int retargetIntervalTicks, TargetScoreTable targetScores,
-                          FireAllocationAttr fireAllocation) {
-            this(engageRange, retargetIntervalTicks, targetScores, fireAllocation, Optional.empty(), Optional.empty());
-        }
-
-        public static final DecideAttr DEFAULT = new DecideAttr(0.0f, FireAllocationAttr.DEFAULT);
         /** 关闭周期复评的哨兵值。 */
         public static final int NO_RETARGET = -1;
         public static final int MAX_RETARGET_INTERVAL_TICKS = 1200;
-
-        /**
-         * 不带评分表与周期复评的便捷构造：评分表为空、重选间隔为 {@code -1}。
-         * <p>
-         * 选靶在空表下走就近快路径，与只写 {@code observe} 与 {@code engage_range} 的型号行为一致。
-         *
-         * @param engageRange 请求开火的最大距离（格）
-         * @param fireAllocation 火力分配项
-         */
-        public DecideAttr(float engageRange, FireAllocationAttr fireAllocation) {
-            this(engageRange, NO_RETARGET, TargetScoreTable.EMPTY, fireAllocation);
-        }
+        public static final DecideAttr DEFAULT = new DecideAttr(0f, NO_RETARGET, TargetScoreTable.EMPTY,
+                FireAllocationAttr.DEFAULT, Optional.empty(), Optional.empty());
 
         public static final Codec<Float> ENGAGE_RANGE_CODEC = Codec.FLOAT.validate(value ->
                 Float.isFinite(value) && value >= 0.0f && value <= 4096.0f

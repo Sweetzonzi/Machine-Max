@@ -66,33 +66,6 @@ public record JointDriverAxisAttr(float maxForce, float maxSpeed, boolean spring
     }
 
     /**
-     * 资源加载线程构建未启用前馈的驱动轴。
-     *
-     * @param maxForce 伺服力或力矩上限（N 或 N·m），零表示关闭
-     * @param maxSpeed 伺服速度上限（m/s 或 °/s），与伺服上限同时为零或同时为正
-     * @param spring 弹簧平衡点是否跟随目标
-     * @param stiffness 动画刚度，缺省沿用连接点预设
-     * @param damping 动画阻尼，缺省沿用连接点预设
-     */
-    public JointDriverAxisAttr(float maxForce, float maxSpeed, boolean spring,
-                               Optional<Float> stiffness, Optional<Float> damping) {
-        this(maxForce, maxSpeed, spring, stiffness, damping, 0f);
-    }
-
-    /**
-     * 资源加载线程构建纯伺服轴。
-     *
-     * @param maxForce 正的最大力（N）或力矩（N·m）
-     * @param maxSpeed 正的最大速度（m/s 或 °/s）
-     */
-    public JointDriverAxisAttr(float maxForce, float maxSpeed) {
-        this(maxForce, maxSpeed, false, Optional.empty(), Optional.empty());
-        if (!Float.isFinite(maxForce) || !Float.isFinite(maxSpeed) || maxForce <= 0 || maxSpeed <= 0) {
-            throw new IllegalArgumentException("max_force and max_speed must be finite and positive");
-        }
-    }
-
-    /**
      * 资源加载线程校验前馈上限，显式弹簧系数启用动画平衡点驱动。
      *
      * @param maxForce 伺服上限（N 或 N·m），零关闭

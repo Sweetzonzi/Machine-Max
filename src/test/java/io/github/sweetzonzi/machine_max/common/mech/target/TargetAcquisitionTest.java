@@ -21,8 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class TargetAcquisitionTest {
     private static final double EPS = 1.0e-9;
-    private static final double DEFAULT_REFERENCE_EXTENT =
-            Math.sqrt(TargetAcquisition.DEFAULT_REFERENCE_SILHOUETTE_AREA);
+    private static final float DEFAULT_AREA = (float) TargetAcquisition.DEFAULT_REFERENCE_SILHOUETTE_AREA;
+    private static final double DEFAULT_REFERENCE_EXTENT = Math.sqrt(DEFAULT_AREA);
     private static final double TWENTY_BLOCK_REFERENCE_EXTENT = Math.sqrt(20.0);
 
     private static void assertNear(double expected, double actual) {
@@ -166,7 +166,7 @@ class TargetAcquisitionTest {
 
     @Test
     void zoomFactorScalesIdentifyAndLockButNeverSearch() {
-        ViewpointTargeting targeting = new ViewpointTargeting(800f, 640f, 480f, 0f);
+        ViewpointTargeting targeting = new ViewpointTargeting(800f, 640f, 480f, 0f, DEFAULT_AREA);
         AcquisitionRanges base = TargetAcquisition.ranges(targeting, 1.0, 1f, 8f, 1.0);
         AcquisitionRanges mid = TargetAcquisition.ranges(targeting, 1.0, 4f, 8f, 1.0);
         AcquisitionRanges max = TargetAcquisition.ranges(targeting, 1.0, 8f, 8f, 1.0);
@@ -195,7 +195,7 @@ class TargetAcquisitionTest {
         assertEquals(0.0, TargetAcquisition.zoomFactor(1f, 0f));
         assertEquals(0.0, TargetAcquisition.zoomFactor(1f, Float.POSITIVE_INFINITY));
 
-        ViewpointTargeting targeting = new ViewpointTargeting(800f, 640f, 480f, 0f);
+        ViewpointTargeting targeting = new ViewpointTargeting(800f, 640f, 480f, 0f, DEFAULT_AREA);
         AcquisitionRanges over = TargetAcquisition.ranges(targeting, 1.0, 16f, 8f, 1.0);
         assertEquals(640.0, over.identify());
         assertEquals(480.0, over.lock());
@@ -214,7 +214,7 @@ class TargetAcquisitionTest {
         assertNull(pure.lock());
 
         AcquisitionRanges searchOnly = TargetAcquisition.ranges(
-                new ViewpointTargeting(500f, null, null, 0f), 1.0, 4f, 8f, 1.0);
+                new ViewpointTargeting(500f, null, null, 0f, DEFAULT_AREA), 1.0, 4f, 8f, 1.0);
         assertEquals(500.0, searchOnly.search());
         assertNull(searchOnly.identify());
         assertNull(searchOnly.lock());
@@ -223,18 +223,18 @@ class TargetAcquisitionTest {
         assertFalse(searchOnly.canLock());
 
         AcquisitionRanges identifyOnly = TargetAcquisition.ranges(
-                new ViewpointTargeting(500f, 400f, null, 0f), 1.0, 4f, 8f, 1.0);
+                new ViewpointTargeting(500f, 400f, null, 0f, DEFAULT_AREA), 1.0, 4f, 8f, 1.0);
         assertEquals(200.0, identifyOnly.identify());
         assertNull(identifyOnly.lock());
         AcquisitionRanges lockOnly = TargetAcquisition.ranges(
-                new ViewpointTargeting(500f, null, 300f, 0f), 1.0, 4f, 8f, 1.0);
+                new ViewpointTargeting(500f, null, 300f, 0f, DEFAULT_AREA), 1.0, 4f, 8f, 1.0);
         assertNull(lockOnly.identify());
         assertEquals(150.0, lockOnly.lock());
     }
 
     @Test
     void sizeAndLightFactorsScaleAllPresentDistancesInTheSameDirection() {
-        ViewpointTargeting targeting = new ViewpointTargeting(800f, 640f, 480f, 0f);
+        ViewpointTargeting targeting = new ViewpointTargeting(800f, 640f, 480f, 0f, DEFAULT_AREA);
         AcquisitionRanges full = TargetAcquisition.ranges(targeting, 2.0, 8f, 8f, 1.0);
         assertEquals(1600.0, full.search());
         assertEquals(1280.0, full.identify());
@@ -255,7 +255,7 @@ class TargetAcquisitionTest {
 
     @Test
     void acquisitionDistancesClampSizeFactorToItsDeclaredRange() {
-        ViewpointTargeting targeting = new ViewpointTargeting(100f, 80f, 60f, 0f);
+        ViewpointTargeting targeting = new ViewpointTargeting(100f, 80f, 60f, 0f, DEFAULT_AREA);
         AcquisitionRanges largest = TargetAcquisition.ranges(
                 targeting, TargetAcquisition.SIGMA_MAX, 8f, 8f, 1.0);
         assertEquals(100.0 * TargetAcquisition.SIGMA_MAX, largest.search());
@@ -277,7 +277,7 @@ class TargetAcquisitionTest {
 
     @Test
     void lightFactorIsClampedToUnitIntervalSoNightVisionCannotOvercompensate() {
-        ViewpointTargeting targeting = new ViewpointTargeting(800f, 640f, 480f, 1f);
+        ViewpointTargeting targeting = new ViewpointTargeting(800f, 640f, 480f, 1f, DEFAULT_AREA);
         AcquisitionRanges bright = TargetAcquisition.ranges(targeting, 1.0, 8f, 8f, 1.0);
         AcquisitionRanges over = TargetAcquisition.ranges(targeting, 1.0, 8f, 8f, 4.0);
         AcquisitionRanges under = TargetAcquisition.ranges(targeting, 1.0, 8f, 8f, -4.0);
