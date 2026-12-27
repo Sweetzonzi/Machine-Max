@@ -31,12 +31,12 @@ final class WeaponFireControl {
     private volatile long logicalTick;
     @Nullable private Source tracked;
     @Nullable private volatile Capture capture;
-    /** 物理线程当前实际下发的解。每台控制器每次结算独有的引用，随发射命令送到炮口。 */
+    /** 主线程当前实际下发的解。每台控制器每次结算独有的引用，随发射命令送到炮口。 */
     @Nullable private Result executing;
 
-    private record Source(ISignalSender sender, long revision) {
-        boolean matches(ISignalSender current, long generation) {
-            return sender == current && revision == generation;
+    private record Source(ISignalSender sender, long revision, boolean hasAimOrigin) {
+        boolean matches(ISignalSender current, long generation, boolean originPresent) {
+            return sender == current && revision == generation && hasAimOrigin == originPresent;
         }
     }
 
@@ -56,7 +56,8 @@ final class WeaponFireControl {
         this.controller = controller;
         this.config = config;
         ripple = controller.attr.staticAttribute.getDefaultFireMode() == FireMode.RIPPLE;
-        launchers = controller.getLaunchers().keySet().stream()
+        launchers = ripple ? List.copyOf(controller.getLaunchers().keySet())
+                : controller.getLaunchers().keySet().stream()
                 .sorted(Comparator.comparing(LauncherSubsystem::getName)
                         .thenComparing(launcher -> new AmmoRef(launcher.getSubPart().getId(),
                                 launcher.getSubPart().subsystemIndex(launcher))))
@@ -69,11 +70,10 @@ final class WeaponFireControl {
      */
     void release() {
         capture = null;
-        executing = null;
     }
 
     /**
-     * 物理线程为本次发射请求附带实际执行的解，供排队射击核对所属控制器与弹种。
+     * 主线程为本次发射请求附带实际执行的解，供排队射击核对所属控制器与弹种。
      *
      * @return 与当前指向匹配的结算对象，基础指向时为空
      */
@@ -83,28 +83,20 @@ final class WeaponFireControl {
     }
 
     /**
-     * 物理线程在控制器下发本步指令后采样。装填期间也发布来源，允许主线程连续记录锁定运动。
-     *
-     * @param sender 主线程选出的发送者
-     * @param revision 原始信号的操作来源代次
-     * @param aimed 本步满足开火容差的发射器，按轮射顺序排列
-     * @param held 轮射期间持有扳机的发射器，没有时为空
-     * @param cursor 轮射下次挑管的起始下标，按候选数循环
+     * 物理步采集主线程选定的参考管。姿态与开火判定共用同一物理步读数。
      */
-    void capture(ISignalSender sender, long revision, List<LauncherSubsystem> aimed,
-                 @Nullable LauncherSubsystem held, int cursor) {
+    void capture(ISignalSender sender, long revision, boolean hasAimOrigin, @Nullable LauncherSubsystem launcher,
+                 @Nullable LauncherSubsystem.MuzzlePose pose) {
         Capture previous = capture;
-        Source source = previous != null && previous.source.matches(sender, revision)
-                ? previous.source : new Source(sender, revision);
-        LauncherSubsystem launcher = reference(aimed, held, cursor);
-        LaunchSample launch = launcher == null || !launcher.isActive() || launcher.isDestroyed()
-                || launcher.getSubPart().isRemoved ? null : launcher.sampleLaunch();
-        boolean authority = launch != null && config.compensates() && hasAuthority(launcher);
+        Source source = previous != null && previous.source.matches(sender, revision, hasAimOrigin)
+                ? previous.source : new Source(sender, revision, hasAimOrigin);
+        LaunchSample launch = pose == null || launcher == null ? null : launcher.sampleLaunch(pose);
+        boolean authority = launch != null && config.compensates() && hasAuthority(launcher, hasAimOrigin);
         capture = new Capture(source, launcher, launch, authority, logicalTick);
     }
 
     /**
-     * 物理线程只读挑选本步参考管。轮射优先取持续开火的管，齐射按稳定顺序取首管。
+     * 主线程只读挑选本刻参考管。轮射优先取本轮选中的管，齐射按稳定顺序取首管。
      *
      * @param aimed 本步满足开火容差的发射器
      * @param held 当前轮射管，空值表示本轮没有持有者
@@ -112,17 +104,19 @@ final class WeaponFireControl {
      * @return 单管本身或多管中的就绪参考管，缺少候选时为空
      */
     @Nullable
-    private LauncherSubsystem reference(List<LauncherSubsystem> aimed, @Nullable LauncherSubsystem held, int cursor) {
+    LauncherSubsystem reference(List<LauncherSubsystem> aimed, @Nullable LauncherSubsystem held, int cursor) {
         // 单管装填期间也可采样位姿，主线程可在装填完成的当刻直接配对。
         if (launchers.size() == 1) return launchers.getFirst();
         if (ripple && held != null && aimed.contains(held) && held.isFireReady()) return held;
-        List<LauncherSubsystem> candidates = ripple ? aimed : launchers;
-        int index = WeaponControllerSubsystem.readyIndex(candidates, ripple ? cursor : 0);
-        if (index >= 0) return candidates.get(index);
-        // 未对准时也要保持预测采样，不能借参考管推进轮射游标。
-        if (!ripple) return null;
-        int reference = WeaponControllerSubsystem.readyIndex(launchers, cursor);
-        return reference < 0 ? null : launchers.get(reference);
+        // 轮射按整组装配顺序解释游标。候选增减不能改变下标的含义。
+        LauncherSubsystem fallback = null;
+        for (int offset = 0; offset < launchers.size(); offset++) {
+            var launcher = launchers.get(((ripple ? cursor : 0) + offset) % launchers.size());
+            if (!launcher.isFireReady()) continue;
+            if (!ripple || aimed.contains(launcher)) return launcher;
+            if (fallback == null) fallback = launcher;
+        }
+        return fallback;
     }
 
     /**
@@ -131,10 +125,10 @@ final class WeaponFireControl {
      * @param launcher 当前参考管
      * @return 持有单管及对应炮塔轴，或持有可独立修正的单管时为真
      */
-    private boolean hasAuthority(LauncherSubsystem launcher) {
-        if (launchers.size() != 1 || !launcher.controlledBy(controller)) return false;
+    private boolean hasAuthority(LauncherSubsystem launcher, boolean hasAimOrigin) {
+        if (launchers.size() != 1 || !launcher.following(controller)) return false;
         var turrets = controller.getTurrets();
-        if (turrets.isEmpty()) return launcher.attr.staticAttribute.canSteer();
+        if (turrets.isEmpty()) return launcher.attr.staticAttribute.canSteer(hasAimOrigin);
         for (var turret : turrets.keySet()) {
             if (!turret.controlledBy(controller)) return false;
         }
@@ -155,7 +149,7 @@ final class WeaponFireControl {
     Result tick(ISignalSender sender, AimInputSignal signal, WeaponAim aim, @Nullable Vec3 lockPoint) {
         long now = ++logicalTick;
         Capture input = capture;
-        if (input == null || !fresh(input.tick, now) || !input.source.matches(sender, signal.origin.revision())) {
+        if (input == null || !fresh(input.tick, now) || !input.source.matches(sender, signal.origin.revision(), signal.aimOrigin != null)) {
             tracked = null;
             motion.clear();
             return null;
@@ -203,7 +197,7 @@ final class WeaponFireControl {
     }
 
     /**
-     * 两线程按本控制器的逻辑刻检查快照，允许主线程收尾前的物理步读到上次结算。
+     * 主线程按本控制器的逻辑刻检查快照，允许主线程收尾前的物理步读到上次结算。
      *
      * @param tick 快照采样时的本地逻辑刻
      * @param now 当前本地逻辑刻
@@ -214,7 +208,7 @@ final class WeaponFireControl {
     }
 
     /**
-     * 两线程复核发布结果的来源、炮管、弹种和采样时效。
+     * 主线程复核发布结果的来源、炮管、弹种和采样时效。
      *
      * @param value 主线程本次发布的火控结果，可能为空
      * @return 参考管与弹种仍可用于本次预测或修正时为真
@@ -229,7 +223,7 @@ final class WeaponFireControl {
     }
 
     /**
-     * 两线程校验手动测距解。目标跟踪无需从观察视线取距离。
+     * 主线程校验手动测距解。目标跟踪无需从观察视线取距离。
      *
      * @param value 本刻火控结算
      * @param aim 生成解时的基础指向
@@ -256,7 +250,7 @@ final class WeaponFireControl {
     }
 
     /**
-     * 物理线程只在控制权和参考管仍有效时应用主线程给出的修正。
+     * 主线程按控制权和参考管的有效性决定是否应用修正。
      *
      * @param value 当前控制来源的结算
      * @param aim 本刻基础指向
@@ -265,7 +259,7 @@ final class WeaponFireControl {
      */
     WeaponAim command(@Nullable Result value, WeaponAim aim, Vec3 manual) {
         executing = current(value) && value.command != null && matchesAim(value, aim, manual)
-                && hasAuthority(value.frame.launcher()) ? value : null;
+                && value.frame.launcher().following(controller) ? value : null;
         return executing == null ? aim : executing.command;
     }
 }

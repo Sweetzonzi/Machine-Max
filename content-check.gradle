@@ -1299,15 +1299,12 @@ tasks.register('checkContent') {
             }
         }
 
-        // Validate explicit launcher fields before decoding applies defaults. Also check seat pitch bounds.
+        // Logical recoil requires logical launchers. Also check seat pitch bounds.
         subsystemDefinitions.each { String id, File file ->
             try {
                 Object parsed = readJsonc(file)
-                if (parsed instanceof Map && parsed.type == 'machine_max:launcher' && parsed.fire_direction == 'logical') {
-                    ['fire_correction_max_angle', 'fire_correction_max_angular_velocity'].each { String key ->
-                        if (parsed.containsKey(key)) problems << id + '：fire_direction=logical 不使用 ' + key
-                    }
-                } else if (parsed instanceof Map && parsed.type == 'machine_max:launcher' && parsed.containsKey('recoil')) {
+                if (parsed instanceof Map && parsed.type == 'machine_max:launcher'
+                        && parsed.fire_direction != 'logical' && parsed.containsKey('recoil')) {
                     problems << id + '：recoil 需要 fire_direction=logical'
                 }
                 if (!(parsed instanceof Map) || ((Map) parsed).get('type')?.toString() != 'machine_max:seat') {

@@ -21,9 +21,24 @@ import java.util.function.BiPredicate;
  */
 record WeaponAim(Vec3 aimPoint, Vec2 relativeAim, AimTargetState.Mode mode, boolean tracking,
                  boolean firing, int priority) {
+    /** 主线程按本刻起点和距离重建执行点，不花费任何转向预算。 */
+    @Nullable
+    static Vec3 project(@Nullable Vec3 origin, Vec3 target, @Nullable Vec3 direction) {
+        if (origin == null) return null;
+        double distance = target.distanceTo(origin);
+        if (!(distance > 1e-6) || !Double.isFinite(distance)) return null;
+        return direction == null ? target : origin.add(direction.scale(distance));
+    }
+
     /** 武器站在物理线程持有的世界方向。只保存方向，稳定起点和距离随输入更新。 */
     static final class Tracker {
         @Nullable private Vec3 direction;
+
+        /** 物理步结束时取出跟随的世界单位向量，未建立方向时为空。 */
+        @Nullable
+        Vec3 direction() {
+            return direction;
+        }
 
         /** 装配重建或传送时重置，短暂无输入时保留进度。 */
         void reset() {
@@ -102,11 +117,11 @@ record WeaponAim(Vec3 aimPoint, Vec2 relativeAim, AimTargetState.Mode mode, bool
     }
 
     /**
-     * 主线程和物理线程核对手动瞄准方向。客户端在游戏 tick 末投递下一次观察输入，允许一毫弧度的采样差。
+     * 主线程在应用火控结果时核对手动瞄准方向。客户端在游戏 tick 末投递下一次观察输入，允许一毫弧度的采样差。
      *
      * @param origin 解算时的炮口位置
      * @param sampled 解算时的手动瞄准点，缺少测距来源时为空
-     * @param live 本步实际收到的瞄准点
+     * @param live 本刻实际收到的瞄准点
      * @return 两次方向近似重合时为真，视线突变或缺少采样时为假
      */
     static boolean sameDirection(Vec3 origin, @Nullable Vec3 sampled, Vec3 live) {

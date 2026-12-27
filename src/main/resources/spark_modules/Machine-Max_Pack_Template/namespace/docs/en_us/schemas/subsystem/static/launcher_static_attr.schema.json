@@ -57,7 +57,7 @@
       "type": "string",
       "enum": ["local", "logical"],
       "default": "local",
-      "description": "local follows the locator axis with optional local correction. logical aims from the live muzzle at the station execution point. Use the controller aim setting for speed and omit local correction fields."
+      "description": "local follows the locator axis with optional local correction. logical aims from the live muzzle at the station execution point. It ignores local correction angle and speed. Without an aim origin the launcher uses local mode."
     },
     "recoil": {
       "type": "object",
@@ -361,17 +361,11 @@
   },
   "required": ["type"],
   "additionalProperties": false,
-  "if": {
+  "if": { "required": ["recoil"] },
+  "then": {
     "properties": { "fire_direction": { "const": "logical" } },
     "required": ["fire_direction"]
   },
-  "then": {
-    "not": { "anyOf": [
-      { "required": ["fire_correction_max_angle"] },
-      { "required": ["fire_correction_max_angular_velocity"] }
-    ] }
-  },
-  "else": { "not": { "required": ["recoil"] } },
   "examples": [
     { "type": "machine_max:launcher", "fire_direction": "logical", "recoil": { "vertical": [60, 85], "horizontal": [15, 25], "mean_shots_per_direction": 5 } },
     {

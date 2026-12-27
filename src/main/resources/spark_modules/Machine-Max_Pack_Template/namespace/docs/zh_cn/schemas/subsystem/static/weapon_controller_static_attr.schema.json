@@ -67,7 +67,7 @@
       },
       "required": ["max_angular_velocity"],
       "additionalProperties": false,
-      "description": "发令方需提供稳定瞄准起点。省略 aim 时直接执行期望点，物理炮塔通常省略。"
+      "description": "有稳定瞄准起点时启用站级转向和逻辑后坐。缺少起点或省略 aim 时直接执行期望点。"
     },
     "aim_tolerance_deg": {
       "type": "number",

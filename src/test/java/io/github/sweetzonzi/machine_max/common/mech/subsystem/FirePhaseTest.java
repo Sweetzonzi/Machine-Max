@@ -87,6 +87,7 @@ class FirePhaseTest {
         for (int tick = 1; tick <= 9; tick++) {
             assertEquals(0, launcher.tick(120f, true, 0), "缺弹期间不该补齐历史欠发");
         }
+        assertEquals(0, launcher.phase.roundsInBurst());
         assertTrue(launcher.phase.starved(), "到发射点却没有可发射内容时必须记录缺弹");
 
         // 第 10 个业务 tick 拿到一发：此刻就该打出去，而不是再等一个完整间隔
@@ -133,6 +134,7 @@ class FirePhaseTest {
         launcher.tick(120f, false);                   // 松开一个 tick：相位归零，冷却递减一档
 
         assertFalse(launcher.phase.isBurstActive());
+        assertEquals(0, launcher.phase.roundsInBurst());
         assertTrue(launcher.phase.cooldownU() > 0L, "松键后防连点冷却仍在");
 
         // 立刻重按不会提前发射：从首发算起恰好再满一个间隔才打第二发
@@ -182,7 +184,10 @@ class FirePhaseTest {
     @Test
     void unusableIntervalBehavesLikeAnInactiveWeapon() {
         Launcher launcher = new Launcher();
+        assertEquals(1, launcher.tick(1200f, true));
+        assertEquals(1, launcher.phase.roundsInBurst());
         assertEquals(0, launcher.tick(0f, true));
+        assertEquals(0, launcher.phase.roundsInBurst());
         assertFalse(launcher.phase.isBurstActive());
         assertEquals(0L, launcher.phase.phaseU());
     }

@@ -9,14 +9,15 @@ import java.util.function.BooleanSupplier;
  * {@code intervalU = round(1200 × TICK_UNITS / RPM)}。全部算术在 {@code long} 里进行，
  * 因为 {@code fire_rate} 没有下界，极低射速的周期远超 int 范围。</p>
  *
- * <p>三个量各管一件事，不能互相顶替：{@link #phaseU()} 是本次连射累计的相对相位；
+ * <p>{@link #phaseU()} 是本次连射累计的相对相位。
  * {@link #cooldownU()} 是上一业务边界距下一发的剩余量，跨松键、失效与换装保留，用来约束
- * 连按；{@link #isBurstActive()} 表示是否处于一次连射中，决定下一次按下是否播种相位。</p>
+ * 连按。{@link #isBurstActive()} 决定下一次按下是否播种相位。{@link #roundsInBurst()}
+ * 记录本次连射成功提交的整发数，供每发后坐取样。</p>
  *
  * <p>没有绝对时刻：调度只依赖实际执行的业务 tick 调用次数，因此暂停、客户端晚创建与两端
  * {@code tickCount} 数值不同都不需要时钟原点换算。</p>
  *
- * <p><b>调用线程：</b>主线程（由 {@link LauncherSubsystem#onTick()} 每轮驱动一次）。</p>
+ * <p><b>调用线程：</b>主线程（由 {@link LauncherSubsystem#tickFiring()} 每轮驱动一次）。</p>
  */
 public final class FirePhase {
 
@@ -26,6 +27,7 @@ public final class FirePhase {
     private long phaseU;
     private long cooldownU;
     private boolean burstActive;
+    private long roundsInBurst;
     private int firedCount;
     private boolean starved;
 
@@ -86,13 +88,14 @@ public final class FirePhase {
             }
             phaseU -= intervalU;
             firedCount++;
+            roundsInBurst++;
         }
         cooldownU = intervalU - phaseU;
         return firedCount;
     }
 
     /**
-     * 结束本次连射：相位归零、连射标记清除，防连点冷却按一个业务 tick 递减。
+     * 主线程结束本次连射，清空相位、连射标记和本轮发数，防连点冷却按一个业务 tick 递减。
      * <p>
      * 冷却保留下界为 0，因此"松键后马上再按"能立刻发射的前提是冷却已经到期——
      * 低射速武器的间隔不会被连按重置成一个完整新间隔。
@@ -102,6 +105,7 @@ public final class FirePhase {
         starved = false;
         phaseU = 0L;
         burstActive = false;
+        roundsInBurst = 0L;
         cooldownU = Math.max(cooldownU - TICK_UNITS, 0L);
     }
 
@@ -118,6 +122,16 @@ public final class FirePhase {
     /** 是否处于一次连射中。 */
     public boolean isBurstActive() {
         return burstActive;
+    }
+
+    /**
+     * 主线程在逐发回调内读取本轮已成功提交的整发数。回调返回成功后才计入该发，
+     * 同刻多发逐发递增。缺弹或拒射保留计数，{@link #stop()} 清零。
+     *
+     * @return 从本轮连射开始到上一次成功提交的累计发数，首发取样时为零
+     */
+    long roundsInBurst() {
+        return roundsInBurst;
     }
 
     /** 最近一次 {@link #tick} 实际发射数。 */

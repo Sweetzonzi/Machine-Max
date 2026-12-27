@@ -3,9 +3,6 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
 import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
-import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
-import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkSection;
-import com.jme3.bullet.objects.PhysicsRigidBody;
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Quaternion;
@@ -24,7 +21,6 @@ import io.github.sweetzonzi.machine_max.common.mech.ammo.AmmoBelt;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.ray.ConnectorRayHit;
-import io.github.sweetzonzi.machine_max.common.mech.ray.EntityRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.InteractBoxRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
@@ -93,6 +89,15 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     /** 最近一次物理步发布的世界空间出射方向，供射线查询、落点判定与主线程取样。 */
     @Nullable
     private volatile MuzzlePose publishedPose;
+    /** 主线程完成各站仲裁后，一次发布连续跟瞄来源。外部直连只提供固定世界点。 */
+    private record AimSource(@Nullable WeaponControllerSubsystem station, @Nullable Vec3 direct, boolean logical) {
+        Vec3 point() {
+            return station == null ? direct : station.getExecutionTarget();
+        }
+    }
+
+    @Getter(lombok.AccessLevel.NONE)
+    private volatile AimSource aimSource;
     /** 客户端主线程按物理快照周期保存的上一/当前出射方向，仅用于渲染插值。 */
     @Nullable
     private volatile FireDirectionSample fireDirectionSample;
@@ -121,7 +126,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * 调度只依赖实际执行的业务 tick，不含绝对时刻；周期来自炮闩射速，随模块受损或升级按新周期
      * 结算当轮。相位、冷却与连射标记各自独立，见 {@link FirePhase}。
      * <p>
-     * <b>调用线程：</b>仅主线程（{@link #onTick()} 内部读写）。
+     * <b>调用线程：</b>仅主线程（{@link #tickFiring()} 内部推进）。
      */
     private final FirePhase firePhase = new FirePhase();
     @Nullable private final LauncherRecoil recoil;
@@ -134,7 +139,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     /**
      * 待物理线程发射的弹药类型队列。
      * <p>
-     * <b>生产者：</b>主线程 onTick（弹药消费循环）。<br>
+     * <b>生产者：</b>主线程 tickFiring（弹药消费循环）。<br>
      * <b>消费者：</b>物理线程 {@link #onPrePhysicsTick()}（{@link #fireSingle(PendingFire)}）。<br>
      * 使用 {@link ConcurrentLinkedQueue} 保证无锁安全。
      */
@@ -149,12 +154,12 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * 本发射器打出的制导弹 objId 列表。
      * <p>
      * <b>仅物理线程访问</b>：{@link #fireSingle} 登记，{@link #updateGuidedTargets()} 剔除消亡条目；
-     * 二者与武器控制器的目标推送同处物理线程 tick，故用普通 ArrayList 即可，无需加锁。
+     * 两处都在本管的物理步内执行，故用普通 ArrayList 即可，无需加锁。
      */
     private final List<Integer> guidedObjIds = new ArrayList<>();
 
     /**
-     * 当前制导目标点，由受控的武器控制器每物理步写入。
+     * 本管在物理步开始时从获得控制权的武器站读取制导目标。
      * <p>
      * 目标是一个<b>世界坐标点</b>而非实体，可能每物理步移动；{@code null} = 无目标，
      * 此时在飞制导弹交回纯弹道。volatile 保证跨线程可见性。
@@ -162,7 +167,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     @Nullable
     private volatile Vec3 guidanceTarget = null;
 
-    // ——— 音效状态（仅客户端有效，由 onTick 管理） ———
+    // ——— 音效状态（仅客户端有效，由 tickFiring 管理） ———
 
     /** 当前活跃的连射循环音效UUID */
     @Nullable
@@ -180,8 +185,8 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     @Nullable
     private String currentShellRateTierKey;
 
-    /** 本轮连射已打的弹数（用于检测首发射击） */
-    private int roundsFiredThisBurst = 0;
+    /** 客户端有待收尾的开火音。缺弹可单独收尾，连射发数由 FirePhase 维护。 */
+    private boolean fireSoundPending;
 
     /**
      * 开火音的 FMOD 配置；为空、bank 未加载或实例启动失败时开火音只走本型号的传播音效。
@@ -217,7 +222,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * 开火动画是否已被判定为不可用（零件动画集中不存在该名称）。
      * <p>首次解析失败时置 true 并告警一次，之后静默跳过——
      * 高射速武器若每发都告警会刷屏。</p>
-     * <p><b>调用线程：</b>仅客户端主线程（{@link #onTick()}）。</p>
+     * <p><b>调用线程：</b>仅客户端主线程（{@link #tickFiring()}）。</p>
      */
     private boolean fireAnimUnavailable = false;
 
@@ -240,7 +245,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
 
     /**
      * 主线程在本 tick 射击与装填结算后发布待发弹种，空值表示本管不能打。
-     * 物理线程按这一份快照轮射挑管、校验弹种，不接触可变弹链和装填作业。
+     * 轮射、预测与 HUD 通过这份读数取得弹种，避免访问可变弹链。
      */
     @Nullable
     private volatile BallisticProjectileType readyRound;
@@ -449,7 +454,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         }
 
         /**
-         * 物理线程创建带显式越级优先级的手动瞄准与开火请求。
+         * 创建带显式越级优先级的手动瞄准与开火请求。
          *
          * @param aimPoint 本步世界瞄准点，单位为格
          * @param firing 是否请求开火
@@ -461,7 +466,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         }
 
         /**
-         * 物理线程将本步执行的解与请求一同发送，发射器可按引用区分不同控制器的结算。
+         * 主线程将本刻执行的解与请求一同发送，发射器可按引用区分不同控制器的结算。
          *
          * @param aimPoint 本步实际执行点，单位为格
          * @param firing 是否请求开火
@@ -1130,6 +1135,8 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      */
     @Override
     public void onVehicleStructurePreChanged() {
+        aimSource = null;
+        publishedPose = null;
         transporters.clear();
         providers.clear();
     }
@@ -1340,7 +1347,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     }
 
     /**
-     * 主线程 tick：相位推进 + 弹药消费 + 入队 pendingFires + 客户端音效管理。
+     * 主线程先推进补给、装填与补膛，全部武器站调度后由 {@link #tickFiring()} 结算发射。
      * <p>
      * <b>调用线程：</b>主线程（20tps）。
      * <p>
@@ -1351,7 +1358,6 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     @Override
     public void onTick() {
         super.onTick();
-        if (recoil != null) recoil.tick();
         // 指认的种子：本机字段还空着时（刚载入、发现尚未完成）按同步值里的身份认一次。
         // 少了它，载入后头几个 tick 本管处于"无供给者"，膛内那发会在路由里被当作无主而退掉。
         if (currentRoute == null) resolveSyncedRoute();
@@ -1364,9 +1370,17 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         }
         if (isActive() && !isDestroyed() && !isSwapping()) refillChamberFromBelt();
 
-        // 原始扳机事实：本端武器可用、未换装锁定且确有开火指令。它与"处于一次连射中"是两件事，
-        // 因此不共用一个标记——前者每轮重算，后者只在相位推进里播种与清除。
-        FireCommand trigger = isActive() && !isDestroyed() && !isSwapping() ? getActiveFireCommand() : null;
+        publishReadyRound();
+    }
+
+    /** 主线程在所有站完成调度后统一结算。松开扳机只影响后续取弹，持续跟瞄独立发布。 */
+    void tickFiring() {
+        FireCommand winner = getWinningFireCommand();
+        aimSource = winner == null ? null : winner.request == null
+                ? new AimSource(null, winner.aimPoint(), false)
+                : new AimSource(winner.request.controller(), null, logical(winner.request));
+        FireCommand trigger = winner != null && winner.firing() && isActive() && !isDestroyed() && !isSwapping()
+                ? winner : null;
         if (trigger != null) {
             advanceFirePhase(trigger);
         } else {
@@ -1413,7 +1427,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     /** 是否还有本次连射未收尾的射击音效；服务端的三个标记恒为空，因此只对客户端有意义。 */
     private boolean hasLiveFireSound() {
         return currentAutoFireUuid != null || currentShellSoundUuid != null
-                || fmodFireVoice != null || roundsFiredThisBurst > 0;
+                || fmodFireVoice != null || fireSoundPending;
     }
 
     /**
@@ -1450,7 +1464,9 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
             if (!getLevel().isClientSide()) {
                 seedTrajectoryTerrain(round, approved);
             }
-            pendingFires.add(new PendingFire(round, trigger, approved, recoil == null ? null : recoil.commit(intervalU)));
+            var kick = recoil == null ? null : recoil.commit(firePhase.roundsInBurst());
+            pendingFires.add(new PendingFire(round, trigger, approved, kick));
+            if (trigger.request != null) trigger.request.committed(this);
             firedTypes.add(round);
 
             // 打出一发后立刻从已装 Belt 补膛：连射循环不必等下一 tick 才补弹。
@@ -1475,7 +1491,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
                 WeaponTrace.log(getLevel(), "fx-fire launcher={} n={} ammo={} muzzle={}", traceId(), firedCount,
                         firedTypes.get(0).getRegistryKey(), getMuzzleWorldPosition());
             }
-            handleFiringSounds(firedTypes, burstJustStarted);
+            handleFiringSounds(burstJustStarted);
             for (ProjectileType type : firedTypes) {
                 type.playFireEffect(getLevel(), this, attr.locator);
             }
@@ -1520,7 +1536,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     /**
      * 本管此刻能不能打出下一发——{@link #hasRoundToFire()} 再并上换装锁定，取
      * {@link #onTick()} 定下的那一份快照。<br>
-     * <b>供物理线程读</b>：火控轮射在物理步里挑"这一轮让哪根管打"，读的就是这一位。
+     * 主线程在全部管完成装填后按此值挑选轮射管。
      * 显示层要区分"换装中"与"没弹"时仍分开读 {@link #isSwapping()} 与 {@link #hasRoundToFire()}。
      *
      * @return 处于工作状态、没有换装锁定且存在待发弹时为真
@@ -2268,7 +2284,10 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         super.onPrePhysicsTick();
         if (getOwner() == null) return;
 
-        updateAimCorrection();
+        var source = aimSource;
+        setGuidanceTarget(source == null || source.station == null ? null : source.station.guidancePoint());
+        updateGuidedTargets();
+        updateAimCorrection(source);
         PendingFire pending;
         while ((pending = pendingFires.poll()) != null) {
             fireSingle(pending);
@@ -2299,7 +2318,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      */
     private void fireSingle(PendingFire pending) {
 
-        // ① 客户端：不创建投射物，音效已在 onTick() 中处理
+        // ① 客户端音效由主线程处理，弹丸由服务端创建
         if (getLevel().isClientSide()) {
             return;
         }
@@ -2348,11 +2367,11 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         float totalMass = type.getMass() * projectiles.size();
         float recoilImpulse = SimulationScale.current().momentum(totalMass, finalSpeed)
                 * attr.staticAttribute.getBarrel().recoilMultiplier();
-        if (recoilImpulse > 1e-6f) { // 穿墙边界可能前移弹丸，反冲作用点始终是真实枪口。
+        if (recoilImpulse > 1e-6f) {
             Vector3f impulseWorld = muzzle.direction().mult(-recoilImpulse);
             var body = getSubPart().getBody();
             Vector3f bodyWorldPos = body.getPhysicsLocation(new Vector3f());
-            body.applyImpulse(impulseWorld, getMuzzleWorldTransform().getTranslation().subtract(bodyWorldPos));
+            body.applyImpulse(impulseWorld, muzzle.position().subtract(bodyWorldPos));
         }
     }
 
@@ -2397,19 +2416,35 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      *
      * @return 本物理步的参考管采样，不查询弹药库存
      */
-    LaunchSample sampleLaunch() {
-        var command = getWinningFireCommand();
-        MuzzleState muzzle = computeMuzzleState(pose(getMuzzleWorldTransform(),
-                command == null ? null : command.aimPoint(), aimCorrection.localDirection()));
+    LaunchSample sampleLaunch(MuzzlePose pose) {
+        MuzzleState muzzle = computeMuzzleState(pose);
         return new LaunchSample(SparkMathKt.toVec3(muzzle.position), SparkMathKt.toVec3(muzzle.direction),
                 muzzle.velocityMultiplier, SparkMathKt.toVec3(getSubPart().getLinearVelocity()));
     }
 
-    /** 炮管本步可达到的姿态，跨线程只传不可变向量。 */
-    private record MuzzlePose(Vec3 position, Vec3 local, Vec3 direction) {}
+    /** 物理步末按刚体实际位置采集位姿，不推进局部修正。 */
+    MuzzlePose samplePose() {
+        var source = aimSource;
+        return pose(getMuzzleWorldTransform(), source != null && source.logical ? source.point() : null,
+                aimCorrection.localDirection());
+    }
 
-    private boolean logical() {
-        return attr.staticAttribute.getFireDirection() == LauncherSubsystemStaticAttr.FireDirection.LOGICAL;
+    /** 物理线程核对已发布的跟瞄归属，不扫描主线程正在结算的信号槽。 */
+    boolean following(WeaponControllerSubsystem station) {
+        var source = aimSource;
+        return source != null && source.station == station;
+    }
+
+    /** 同步保留局部机构的世界射向，输入切换到无起点的请求时可直接用它核对容差。 */
+    record MuzzlePose(Vec3 position, Vec3 local, Vec3 localWorld, Vec3 direction) {
+        MuzzlePose withDirection(Vec3 value) {
+            return direction == value ? this : new MuzzlePose(position, local, localWorld, value);
+        }
+    }
+
+    private boolean logical(@Nullable WeaponControllerSubsystem.ShotRequest request) {
+        return request != null && request.origin != null
+                && attr.staticAttribute.getFireDirection() == LauncherSubsystemStaticAttr.FireDirection.LOGICAL;
     }
 
     private static Vector3f vector(Vec3 v) {
@@ -2417,39 +2452,32 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     }
 
     /** 物理步从实时枪口重建方向。局部机构只映射已到达的局部角，逻辑管只做视差转换。 */
-    private MuzzlePose pose(Transform transform, @Nullable Vec3 execution, Vec3 local) {
+    private MuzzlePose pose(Transform transform, @Nullable Vec3 logicalPoint, Vec3 local) {
         Vec3 muzzle = SparkMathKt.toVec3(transform.getTranslation());
-        Vec3 direction = logical() && execution != null ? LauncherAimCorrection.toward(muzzle, execution) : null;
-        if (direction == null) {
-            direction = SparkMathKt.toVec3(MyQuaternion.rotate(transform.getRotation(), vector(local), null).normalize());
-        }
-        return new MuzzlePose(muzzle, local, direction);
+        Vec3 localWorld = SparkMathKt.toVec3(MyQuaternion.rotate(transform.getRotation(), vector(local), null).normalize());
+        Vec3 direction = logicalPoint == null ? null : LauncherAimCorrection.toward(muzzle, logicalPoint);
+        return new MuzzlePose(muzzle, local, localWorld, direction == null ? localWorld : direction);
     }
 
-    /** 物理步逐管试选，不能读取上一步 HUD 方向或在此推进局部伺服。 */
+    /** 主线程按同一步的采样试选。判定和扣弹均使用本刻请求绑定的位姿。 */
     boolean canAim(WeaponControllerSubsystem.ShotRequest request) {
-        // 抢占时先发布跟瞄请求，确认持有本管后才能消耗轮射机会。
-        var slot = winningFireSlot();
-        if (slot != null && slot.getKey() != request.controller()) return false;
-        var pose = pose(getMuzzleWorldTransform(), request.execution, aimCorrection.localDirection());
-        return permits(pose, request, request.tolerance);
+        var pose = request.pose(this);
+        return pose != null && controlledBy(request.controller()) && permits(pose, request, request.tolerance);
     }
 
     private boolean permits(MuzzlePose pose, WeaponControllerSubsystem.ShotRequest request, float tolerance) {
-        Vec3 toExecution = LauncherAimCorrection.toward(pose.position, request.execution);
-        if (toExecution == null || tolerance < 0) return false;
+        if (tolerance < 0) return false;
+        Vec3 actual = logical(request) ? LauncherAimCorrection.toward(pose.position, request.execution) : pose.localWorld;
         Vec3 desired = LauncherAimCorrection.toward(pose.position, request.target);
-        if (desired == null || logical() && (!(toExecution.dot(request.execution.subtract(request.origin)) > 0)
-                || !(desired.dot(request.target.subtract(request.origin)) > 0))) return false;
-        return LauncherAimCorrection.within(logical() ? toExecution : pose.direction, desired, tolerance);
+        return LauncherAimCorrection.within(actual, desired, tolerance);
     }
 
-    /** 主线程在扣弹前复核来源、总偏角与枪口遮挡。预约和排队共用这一份读数。 */
+    /** 主线程在扣弹前复核来源、总偏角与弹种。预约和排队共用这一份读数。 */
     @Nullable
     private MuzzlePose approve(FireCommand command) {
-        var pose = publishedPose;
-        if (pose == null) return null;
         var request = command.request;
+        var pose = request == null ? publishedPose : request.pose(this);
+        if (pose == null) return null;
         if (request != null) {
             if (!controlledBy(request.controller()) || !permits(pose, request, request.liveTolerance())) return null;
             var solution = request.correction;
@@ -2457,51 +2485,17 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
                 return null;
             }
         }
-        if (!logical()) return pose;
+        if (!logical(request)) return pose.withDirection(pose.localWorld);
         Vec3 direction = LauncherAimCorrection.toward(pose.position, command.aimPoint());
-        if (direction == null || request == null) return null;
-        if (!request.origin.equals(pose.position)) {
-            var ray = RayQueryContext.begin(getLevel(), null, request.origin, pose.position, null);
-            for (var hit : ray.withTerrain().hits()) {
-                if (hit instanceof InteractBoxRayHit) continue;
-                if (hit instanceof SubPartRayHit part && weaponPart(part.subPart(), request)) continue;
-                if (hit instanceof ConnectorRayHit joint && weaponPart(joint.connector().subPart, request)) continue;
-                if (hit instanceof EntityRayHit entity && entity.entity() == command.shooter()) continue;
-                return null;
-            }
-        }
-        return new MuzzlePose(pose.position, pose.local, direction);
+        return direction == null ? null : pose.withDirection(direction);
     }
 
-    /** 排除炮管及安装基座所属部件，装在同车的其他部件仍可挡住枪口。 */
-    private boolean weaponPart(SubPart part, WeaponControllerSubsystem.ShotRequest request) {
-        return part.part == getSubPart().part || part.part == request.controller().getSubPart().part;
-    }
-
-    /**
-     * 扣弹后若枪口跨过障碍，把弹丸放到首次接触面的近侧，交给正常弹道碰撞。
-     * 物理线程只查当前 Bullet 世界，不访问主线程方块或插值快照。
-     */
+    /** 物理步从真实枪口出膛。仅当枪口与执行点重合、方向无定义时，沿用扣弹时的方向。 */
     private MuzzlePose dischargePose(PendingFire pending) {
-        var pose = pose(getMuzzleWorldTransform(), pending.command.aimPoint(), pending.approved.local);
-        if (!logical()) return pose;
-        var request = pending.command.request;
-        Vec3 origin = request.origin;
-        if (origin.distanceToSqr(pose.position) > 1e-10) {
-            for (var hit : getPhysicsLevel().getWorld().rayTest(vector(origin), vector(pose.position))) {
-                if (!(hit.getCollisionObject() instanceof PhysicsRigidBody body)) continue;
-                var owner = PhysicsBodyExtensionKt.getOwner(body);
-                if (!(owner instanceof PhysicsChunkSection)
-                        && !(owner instanceof SubPart part && !weaponPart(part, request))) continue;
-                Vec3 path = pose.position.subtract(origin);
-                Vec3 near = origin.add(path.scale(Math.max(0, hit.getHitFraction() - .002 / path.length())));
-                return new MuzzlePose(near, pose.local, path.normalize());
-            }
-        }
-        // 目标在扣弹后被枪口越过时沿最后获准方向出膛，禁止反向射击。
-        return pose.direction.dot(request.execution.subtract(origin)) > 0
-                && request.execution.distanceToSqr(pose.position) > 1e-12
-                ? pose : new MuzzlePose(pose.position, pose.local, pending.approved.direction);
+        var current = pose(getMuzzleWorldTransform(), null, pending.approved.local);
+        if (!logical(pending.command.request)) return current;
+        Vec3 direction = LauncherAimCorrection.toward(current.position, pending.command.aimPoint());
+        return current.withDirection(direction == null ? pending.approved.direction : direction);
     }
 
     /** 两线程分别用扣弹快照和实时姿态计算同一发的出膛状态，不引入额外伺服步。 */
@@ -2528,7 +2522,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * 这里赶在同一个游戏 tick 的即时队列消费之前登记，比投射物自己的第一次 {@code preTick}
      * 早整整一个 tick。少了这一段，开火后第一个 tick 的飞段永远进不了预约。
      * <p>
-     * <b>调用线程：</b>主线程（{@link #onTick()} 的服务端分支）。
+     * <b>调用线程：</b>主线程（{@link #tickFiring()} 的服务端分支）。
      *
      * @param type 即将出膛的弹种
      * @param approved 扣弹时已复核的枪口位姿
@@ -2572,13 +2566,12 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         }
     }
 
-    // ——— 制导目标推送 API（由 WeaponController 每物理步调用） ———
+    // ——— 制导目标更新（本管每物理步调用） ———
 
     /**
      * 设置本发射器的制导目标点。
      * <p>
-     * <b>调用线程：</b>物理线程（{@code WeaponControllerSubsystem.onPrePhysicsTick}，
-     * 与 {@link #onPrePhysicsTick()} 同处物理线程 tick，因此目标推送无需队列）。
+     * <b>调用线程：</b>物理线程。{@link #onPrePhysicsTick()} 在更新在飞弹和处理待发弹前设置目标。
      *
      * @param target 目标世界坐标点，{@code null} 表示无目标
      */
@@ -2591,7 +2584,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * <p>
      * 无可推送目标时写入 {@code NaN}——制导弹本步交回纯弹道。
      * <p>
-     * <b>调用线程：</b>物理线程（由 {@code WeaponControllerSubsystem.onPrePhysicsTick} 调用）。
+     * <b>调用线程：</b>物理线程（由本管的 {@link #onPrePhysicsTick()} 调用）。
      */
     public void updateGuidedTargets() {
         if (guidedObjIds.isEmpty()) return;
@@ -2618,7 +2611,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * {@link io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal} 表示该来源已释放。
      * 结构变化后输入槽被清空，无需逐个来源调用释放。
      *
-     * @return 主线程与物理线程共用的胜出发送者及发射请求，没有有效请求时为空
+     * @return 主线程选出的发送者及发射请求，没有有效请求时为空
      */
     @Nullable
     private Map.Entry<ISignalSender, Object> winningFireSlot() {
@@ -2648,7 +2641,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     }
 
     /**
-     * 主线程取胜出请求推进射击相位，物理线程用同一判据取得修正和射手信息。
+     * 主线程取胜出请求推进射击相位，连续跟瞄只发布胜出的来源。
      *
      * @return 当前控制器的完整请求，没有胜出来源时为空
      */
@@ -2659,40 +2652,40 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     }
 
     /**
-     * 物理线程核对本步有效控制来源，避免其他控制器借用本管执行自动补偿。
+     * 主线程读取本管的胜出来源。跟瞄指令与开火指令使用同一仲裁结果。
+     *
+     * @return 当前胜出的发送者，无有效请求时为空，可区分指令空档与被其他来源接管
+     */
+    @Nullable
+    public ISignalSender fireCommandSource() {
+        var slot = winningFireSlot();
+        return slot == null ? null : slot.getKey();
+    }
+
+    /**
+     * 主线程在试选和扣弹前核对本管的控制来源。
      *
      * @param controller 申请执行自动补偿的控制器
      * @return 胜出请求来自该控制器时为真
      */
     boolean controlledBy(WeaponControllerSubsystem controller) {
-        var slot = winningFireSlot();
-        return slot != null && slot.getKey() == controller;
+        return controller != null && fireCommandSource() == controller;
     }
 
-    /** 仅当胜出请求仍要求开火时返回它；瞄准请求仍由 {@link #getWinningFireCommand()} 单独用于修正。 */
-    @Nullable
-    private FireCommand getActiveFireCommand() {
-        FireCommand winner = getWinningFireCommand();
-        return winner != null && winner.firing() ? winner : null;
-    }
-
-    /**
-     * 每个物理步选取胜出请求，在炮口局部空间限幅并推进角速度，再发布世界空间方向快照。
-     * 没有请求时以炮轴为目标，修正方向会按同一速度上限平顺回正。
-     */
-    private void updateAimCorrection() {
+    /** 物理步只消费主线程发布的连续来源，局部伺服每步推进一次。 */
+    private void updateAimCorrection(@Nullable AimSource source) {
         Transform muzzleTransform = getMuzzleWorldTransform();
-        Quaternion rotation = muzzleTransform.getRotation();
-        Vector3f desiredLocal = new Vector3f(0, 0, -1);
-        FireCommand request = getWinningFireCommand();
-        if (logical() || attr.staticAttribute.getFireCorrectionMaxAngle() == 0) {
-            publishedPose = pose(muzzleTransform, request == null ? null : request.aimPoint(),
-                    aimCorrection.localDirection());
+        Vec3 execution = source == null ? null : source.point();
+        boolean logical = source != null && source.logical;
+        if (logical || attr.staticAttribute.getFireCorrectionMaxAngle() == 0) {
+            publishedPose = pose(muzzleTransform, logical ? execution : null, aimCorrection.localDirection());
             return;
         }
-        if (request != null) {
+        Quaternion rotation = muzzleTransform.getRotation();
+        Vector3f desiredLocal = new Vector3f(0, 0, -1);
+        if (execution != null) {
             Vector3f muzzlePosition = muzzleTransform.getTranslation();
-            Vec3 target = request.aimPoint();
+            Vec3 target = execution;
             Vector3f desiredWorld = new Vector3f(
                     (float) target.x - muzzlePosition.x,
                     (float) target.y - muzzlePosition.y,
@@ -2721,7 +2714,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * <p><b>触发粒度：</b>每个 tick 至多触发一次。同一 tick 内的多发在视觉上无法区分，
      * 且 {@code enter()} 是异步提交到物理线程，重复调用会创建多个实例。</p>
      * <p><b>缺失处理：</b>动画集中不存在该名称时告警一次并永久禁用，避免高射速下刷屏。</p>
-     * <p><b>调用线程：</b>主线程（{@link #onTick()} 客户端分支）。</p>
+     * <p><b>调用线程：</b>主线程（{@link #tickFiring()} 客户端分支）。</p>
      */
     private void playFireAnimation() {
         if (fireAnimUnavailable) return;
@@ -2749,7 +2742,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
      * 服务端结算，也不经过网络。
      * <p>
      * <b>失败处理：</b>弹种未启用火光、强度为 0 或口径缺失时，{@code emit} 自行早退，本方法无分支。
-     * <p><b>调用线程：</b>主线程（{@link #onTick()} 客户端分支）。
+     * <p><b>调用线程：</b>主线程（{@link #tickFiring()} 客户端分支）。
      *
      * @param type 本 tick 发射的弹种（取首发：一 tick 内膛室只装一种弹）
      */
@@ -2763,7 +2756,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     /**
      * 处理停火：淡出循环音效，播放停火尾音，重置计数。
      * <p>
-     * <b>调用线程：</b>主线程（{@link #onTick()}）。
+     * <b>调用线程：</b>主线程（{@link #tickFiring()}）。
      * </p>
      */
     private void handleCeaseFire() {
@@ -2795,26 +2788,17 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         if (shellSound != null) {
             playSpreadingSound(shellSound, SoundSource.NEUTRAL);
         }
-
-        roundsFiredThisBurst = 0;
+        fireSoundPending = false;
     }
 
     /**
-     * 处理开火音效：一个业务 tick 内的所有发射共用这一次触发。
-     * <p>
-     * 本型号的开火音、弹壳音与连射档位都由发射器型号决定，与这一 tick 打出的是哪个弹种无关，
-     * 因此不按 {@code firedTypes} 逐项播放——一个 tick 打两种弹也只响一次。
-     * </p>
-     * <p>
-     * <b>调用线程：</b>主线程（{@link #onTick()}）。
-     * </p>
+     * 客户端主线程按发射器型号处理开火音效。同一业务刻的所有弹种与整发共用一次触发。
      *
-     * @param firedTypes      本 tick 发射的弹药类型快照，只用于统计发数
-     * @param burstJustStarted 是否为本 burst 首帧
+     * @param burstJustStarted 本刻是否刚进入连射相位
      */
-    private void handleFiringSounds(List<ProjectileType> firedTypes, boolean burstJustStarted) {
-        boolean isFirstRound = burstJustStarted && roundsFiredThisBurst == 0;
-        roundsFiredThisBurst += firedTypes.size();
+    private void handleFiringSounds(boolean burstJustStarted) {
+        boolean isFirstRound = burstJustStarted && !fireSoundPending;
+        fireSoundPending = true;
 
         // FMOD 按发射管绑定事件而非按弹种，一个 tick 里打出的所有弹共用这一次触发
         boolean fmodHandled = playFmodFireSound();
@@ -2992,7 +2976,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     /**
      * 尾音实例的收尾：已自行结束的实例由播放器释放，这里只清引用；超过兜底寿命仍未结束时强制停止。
      * <p>
-     * <b>调用线程：</b>客户端主线程（{@link #onTick()}）。
+     * <b>调用线程：</b>客户端主线程（{@link #tickFiring()}）。
      */
     private void tickFmodTail() {
         if (fmodTailVoice == null) return;

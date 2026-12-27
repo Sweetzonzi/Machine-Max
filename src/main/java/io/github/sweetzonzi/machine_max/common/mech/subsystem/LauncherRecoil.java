@@ -4,9 +4,8 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.L
 
 import java.util.UUID;
 
-/** 单管的主线程状态。连射强度随停火消退，水平噪声相位只随成功提交的整发推进。 */
+/** 单管主线程按本轮发数取冲击强度，按跨轮累计序号取噪声样本。 */
 final class LauncherRecoil {
-    private static final int FADE_TICKS = 6;
     private static final int SETTLE_TICKS = 5;
     private static final long X = 0x3817c41f6b23ad95L;
     private static final long Y = 0xfbe53ead94ca8167L;
@@ -22,9 +21,6 @@ final class LauncherRecoil {
     private int cursor;
     private long authority = -1;
     private int idleTicks;
-    private double burst;
-    private long holdUntil;
-    private long tick;
 
     LauncherRecoil(LauncherRecoilAttr profile, UUID part, String subPart, String launcher) {
         this.profile = profile;
@@ -36,17 +32,14 @@ final class LauncherRecoil {
         return shotIndex;
     }
 
-    /** 每业务 tick 执行一次，包括松手、失活和缺弹。 */
-    void tick() {
-        tick++;
-    }
-
-    /** 在一个完整射速间隔内容忍相位量化，超时后按剩余比例衰减。 */
-    Kick commit(long intervalU) {
-        double fade = Math.clamp((tick - holdUntil) / (double) FADE_TICKS, 0, 1);
-        double progress = burst * (1 - fade);
-        burst = Math.min(1, progress + 1.0 / (profile.shotsToFull() - 1));
-        holdUntil = tick + Math.ceilDiv(intervalU, FirePhase.TICK_UNITS);
+    /**
+     * 主线程扣弹后按本轮发次冻结冲击，累计序号跨连射延续。
+     *
+     * @param roundsInBurst 本管在本轮连射中已提交的整发数，不含当前发
+     * @return 当前发的累计序号与两轴角速度增量（度/秒）
+     */
+    Kick commit(long roundsInBurst) {
+        double progress = Math.min(1.0, (double) roundsInBurst / (profile.shotsToFull() - 1));
         idleTicks = 0;
         return sample(++shotIndex, progress);
     }

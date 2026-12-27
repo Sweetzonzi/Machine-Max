@@ -57,7 +57,7 @@
       "type": "string",
       "enum": ["local", "logical"],
       "default": "local",
-      "description": "local 沿定位器炮轴出射，允许局部修正。logical 从实时枪口指向武器站执行点，转速由站内 aim 控制，省略局部修正字段。"
+      "description": "local 沿定位器炮轴出射，允许局部修正。logical 从实时枪口指向武器站执行点，忽略局部修正角和角速度。输入缺少瞄准起点时按 local 执行。"
     },
     "recoil": {
       "type": "object",
@@ -361,17 +361,11 @@
   },
   "required": ["type"],
   "additionalProperties": false,
-  "if": {
+  "if": { "required": ["recoil"] },
+  "then": {
     "properties": { "fire_direction": { "const": "logical" } },
     "required": ["fire_direction"]
   },
-  "then": {
-    "not": { "anyOf": [
-      { "required": ["fire_correction_max_angle"] },
-      { "required": ["fire_correction_max_angular_velocity"] }
-    ] }
-  },
-  "else": { "not": { "required": ["recoil"] } },
   "examples": [
     { "type": "machine_max:launcher", "fire_direction": "logical", "recoil": { "vertical": [60, 85], "horizontal": [15, 25], "mean_shots_per_direction": 5 } },
     {

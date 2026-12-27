@@ -48,6 +48,11 @@ public class SubsystemController implements ISignalBus {
      * 也不会看到构建到一半的集合。顺序属于装配状态：成员追加不减既有位置，删除只移除目标本身。
      */
     private volatile Set<AbstractSubsystem> allSubsystems = Set.of();
+    /** 主线程在成员变化时按装配顺序建立两份列表，业务刻按阶段遍历。 */
+    @Getter(lombok.AccessLevel.NONE)
+    private List<WeaponControllerSubsystem> weaponStations = List.of();
+    @Getter(lombok.AccessLevel.NONE)
+    private List<LauncherSubsystem> weaponTubes = List.of();
     public final EnergyGrid energyGrid = new EnergyGrid();
     private static final ThreadLocal<Level> PRE_PHYSICS_LEVEL = new ThreadLocal<>();
 
@@ -137,6 +142,10 @@ public class SubsystemController implements ISignalBus {
                 subsystem.onTick();
             }
         }
+        // 全部输入、选弹与装填完成后，先让每个站声明本刻控制权，再统一选管和扣弹。
+        for (var station : weaponStations) station.prepareAim();
+        for (var station : weaponStations) station.scheduleFire();
+        for (var launcher : weaponTubes) launcher.tickFiring();
     }
 
     /**
@@ -248,8 +257,12 @@ public class SubsystemController implements ISignalBus {
         PRE_PHYSICS_LEVEL.set(level);
         try {
             Set<AbstractSubsystem> snapshot = allSubsystems;
+            // 站先推进跟瞄，炮塔、手臂和发射管才能消费同一步的执行点。
+            for (var subsystem : snapshot) {
+                if (subsystem instanceof WeaponControllerSubsystem station) station.onPrePhysicsTick();
+            }
             for (AbstractSubsystem subsystem : snapshot) {
-                if (subsystem != null) {
+                if (subsystem != null && !(subsystem instanceof WeaponControllerSubsystem)) {
                     subsystem.onPrePhysicsTick();
                 }
             }
@@ -344,6 +357,10 @@ public class SubsystemController implements ISignalBus {
         }
         if (drivers != null) drivers.replaceAll((socket, list) -> List.copyOf(list));
         jointDrivers = drivers == null ? Map.of() : drivers;
+        weaponStations = ordered.stream().filter(WeaponControllerSubsystem.class::isInstance)
+                .map(WeaponControllerSubsystem.class::cast).toList();
+        weaponTubes = ordered.stream().filter(LauncherSubsystem.class::isInstance)
+                .map(LauncherSubsystem.class::cast).toList();
         allSubsystems = Collections.unmodifiableSet(ordered);
         bindingRevision++;
     }

@@ -18,6 +18,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
@@ -284,7 +285,7 @@ public final class WeaponSelectionGameTest {
         }
     }
 
-    /** 同一根管按发令方的总偏角决定是否开火，松开宽松通道不必等下一次主线程采样。 */
+    /** 同一根管按发令方的总偏角决定是否开火，主线程收回松开的宽松许可。 */
     @GameTest(template = "part_foundation", batch = BATCH)
     public static void onlyMatchingPressedChannelsMayRelaxTolerance(GameTestHelper helper) {
         VehicleData template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("k17:k17"));
@@ -296,12 +297,15 @@ public final class WeaponSelectionGameTest {
             wc.onTick();
             var barrel = wc.getLaunchers().entrySet().iterator().next();
             var launcher = barrel.getKey();
-            launcher.onPrePhysicsTick();
+            var simulation = new SubsystemController(helper.getLevel());
+            simulation.addSubsystems(List.of(launcher, wc));
+            simulation.prePhysicsTick();
+            simulation.postPhysicsTick();
             Vec3 f = launcher.getEffectiveFireDirection();
             Vec3 side = f.cross(new Vec3(0, 1, 0)).normalize();
             Vec3 muzzle = launcher.getMuzzleWorldPosition();
             Vec3 p = muzzle.add(f.scale(100)).add(side.scale(100 * Math.tan(Math.toRadians(4))));
-            var source = new AimInputSignal.Origin(1, null, null, false, false);
+            var source = new AimInputSignal.Origin(1, null, null, true, false);
             var precise = new AimInputSignal(p, Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0, null, source, muzzle, 1f);
             var suppress = new AimInputSignal(p, Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0, null, source, muzzle, 6f);
             var channels = wc.attr.staticAttribute.getControlInputs();
@@ -309,23 +313,32 @@ public final class WeaponSelectionGameTest {
             var second = wc.getSignalChannel(channels.getLast(), SignalPins.AIM_FIRE);
             first.put(sender, precise);
             second.put(sender, suppress);
-            wc.onPostTick();
-            wc.onPrePhysicsTick();
+            simulation.tick();
             helper.assertTrue(launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc).firing(),
                     "4 度偏角在压制许可内");
+            // 刻间把宿主的输入槽暂时置为只瞄，物理步只能使用主线程已经发布的指向。
+            var committed = launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc);
+            first.put(sender, precise.viewOnly());
+            for (int i = 0; i < 5; i++) {
+                simulation.prePhysicsTick();
+                simulation.postPhysicsTick();
+                helper.assertTrue(p.equals(wc.getExecutionTarget())
+                                && launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc) == committed,
+                        "物理步不得因宿主中间值撤销跟瞄或覆盖主线程的发射请求");
+            }
+            first.put(sender, precise);
             second.put(sender, suppress.withFiring(false));
-            wc.onPrePhysicsTick();
+            simulation.tick();
             helper.assertTrue(!launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc).firing(),
                     "压制扳机释放后只剩精确请求");
             second.put(sender, new AimInputSignal(p.add(1, 0, 0), Vec2.ZERO, AimTargetState.Mode.WORLD, true, 0,
                     null, source, muzzle, 180f));
-            wc.onPostTick();
-            wc.onPrePhysicsTick();
+            simulation.tick();
             helper.assertTrue(!launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc).firing()
-                    && p.equals(wc.getExecutionTarget()), "异目标许可不能拼接，无限速时应继续指向期望点");
+                    && p.equals(launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc).aimPoint()),
+                    "异目标许可不能拼接，无限速时应继续指向期望点");
             first.put(sender, precise.viewOnly());
-            wc.onPostTick();
-            wc.onPrePhysicsTick();
+            simulation.tick();
             helper.assertTrue(!launcher.getSignalValueFrom(barrel.getValue(), SignalPins.FIRE_COMMAND, wc).firing(),
                     "只瞄路线不能提供扳机");
             helper.succeed();

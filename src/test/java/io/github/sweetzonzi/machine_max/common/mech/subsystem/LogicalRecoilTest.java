@@ -14,7 +14,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LogicalRecoilTest {
     private static final UUID PART = UUID.fromString("911fbf41-a2f7-47d3-9061-c01d6a678ba0");
-    private static final long INTERVAL = FirePhase.intervalUFor(550);
     private static final Vec3 FRONT = new Vec3(0, 0, 100);
     private static final Aim AIM = new Aim(180);
 
@@ -96,16 +95,16 @@ class LogicalRecoilTest {
         var predicted = launcher(spec);
         var authority = launcher(spec);
         predicted.reconcile(100, true);
-        for (int i = 101; i <= 103; i++) assertEquals(authority.sample(i, 0), predicted.commit(INTERVAL));
+        for (int i = 101; i <= 103; i++) assertEquals(authority.sample(i, 0), predicted.commit(i - 101));
         for (int i = 0; i < 10; i++) predicted.reconcile(101, false);
         assertEquals(103, predicted.shotIndex());
         for (int i = 0; i < 3; i++) predicted.reconcile(102, true);
-        assertEquals(104, predicted.commit(INTERVAL).shotIndex());
+        assertEquals(104, predicted.commit(0).shotIndex());
         for (int i = 0; i < 5; i++) predicted.reconcile(102, true);
-        assertEquals(authority.sample(103, 0), predicted.commit(INTERVAL));
+        assertEquals(authority.sample(103, 0), predicted.commit(0));
         long large = (1L << 54) + 85;
         for (int i = 0; i < 4; i++) predicted.reconcile(large, false);
-        assertEquals(authority.sample(large + 1, 0), predicted.commit(INTERVAL));
+        assertEquals(authority.sample(large + 1, 0), predicted.commit(0));
         assertNotEquals(authority.sample(large, 0).right(), authority.sample(large + 1, 0).right());
     }
 
@@ -115,41 +114,85 @@ class LogicalRecoilTest {
         client.reconcile(0, true);
         client.reconcile(1, true);
         client.reconcile(1, true);
-        assertEquals(1, client.commit(INTERVAL).shotIndex());
+        assertEquals(1, client.commit(0).shotIndex());
         client.reconcile(1, false);
         client.reconcile(1, false);
         assertEquals(1, client.shotIndex());
         // 第二、三发合并抵达，客户端只模拟到第二发。第四发的确认不应延后第三发的对齐。
         client.reconcile(3, false);
-        assertEquals(2, client.commit(INTERVAL).shotIndex());
+        assertEquals(2, client.commit(1).shotIndex());
         client.reconcile(3, false);
         client.reconcile(4, false);
         client.reconcile(4, false);
         assertEquals(3, client.shotIndex());
-        assertEquals(4, client.commit(INTERVAL).shotIndex());
+        assertEquals(4, client.commit(2).shotIndex());
     }
 
     @Test
-    void strengthUsesSuccessfulRoundsAndPausesOnlyAffectStrength() {
-        String spec = "{vertical:[60,85],horizontal:15,mean_shots_per_direction:5,random_amount:[1,0]}";
+    void strengthFollowsSuccessfulRoundsAtAllFireRates() {
         for (int rpm : new int[]{75, 550, 3600}) {
             long interval = FirePhase.intervalUFor(rpm);
-            var gun = launcher(spec);
-            FirePhase phase = new FirePhase();
-            while (gun.shotIndex() < 10) {
-                gun.tick();
+            var gun = launcher("{vertical:[60,85],random_amount:[0,0]}");
+            var phase = new FirePhase();
+            for (int tick = 0; tick < 160 && gun.shotIndex() < 10; tick++) {
                 phase.tick(interval, true, () -> {
-                    var kick = gun.commit(interval);
+                    var kick = gun.commit(phase.roundsInBurst());
                     assertEquals(60 + 5 * Math.min(5, kick.shotIndex() - 1), kick.up(), 1e-6);
                     return true;
                 });
             }
-            for (int i = 0; i < Math.ceilDiv(interval, FirePhase.TICK_UNITS) + 3; i++) gun.tick();
-            var partial = gun.commit(interval);
-            assertEquals(72.5, partial.up(), 1e-6);
-            for (int i = 0; i < 30; i++) gun.tick();
-            assertEquals(launcher(spec).sample(partial.shotIndex() + 1, 0), gun.commit(interval));
+            assertTrue(gun.shotIndex() >= 10);
+            assertEquals(gun.shotIndex(), phase.roundsInBurst());
         }
+    }
+
+    @Test
+    void oneTickReleaseRestartsStrengthButKeepsCooldownAndNoiseSequence() {
+        var gun = launcher("{vertical:[60,85],horizontal:15,mean_shots_per_direction:5,random_amount:[1,0]}");
+        var phase = new FirePhase();
+        long interval = FirePhase.intervalUFor(400);
+        for (int tick = 0; tick < 16; tick++) {
+            phase.tick(interval, true, () -> {
+                gun.commit(phase.roundsInBurst());
+                return true;
+            });
+        }
+        assertEquals(6, gun.shotIndex());
+        phase.stop();
+        assertEquals(0, phase.roundsInBurst());
+        assertEquals(0, phase.tick(interval, true, () -> fail("冷却未满不得扣弹")));
+        assertEquals(1, phase.tick(interval, true, () -> {
+            assertEquals(gun.sample(7, 0), gun.commit(phase.roundsInBurst()));
+            return true;
+        }));
+    }
+
+    @Test
+    void heldTriggerKeepsStrengthAcrossFailedAttemptsWithoutCountingThem() {
+        var gun = launcher("{horizontal:[10,30],vertical:[60,80],horizontal_bias:1,shots_to_full:3,random_amount:[0,0]}");
+        var phase = new FirePhase();
+        long interval = FirePhase.intervalUFor(3000);
+        // 同一刻的第三次尝试失败。继续持有开火请求时只保留前两发的进度。
+        assertEquals(2, phase.tick(interval, true, () -> {
+            if (gun.shotIndex() == 2) return false;
+            var kick = gun.commit(phase.roundsInBurst());
+            assertEquals(10 * kick.shotIndex(), kick.right());
+            assertEquals(50 + 10 * kick.shotIndex(), kick.up());
+            return true;
+        }));
+        for (int tick = 0; tick < 30; tick++) assertEquals(0, phase.tick(interval, true, () -> false));
+        assertTrue(phase.starved());
+        assertTrue(phase.isBurstActive());
+        assertEquals(2, phase.roundsInBurst());
+        assertEquals(2, gun.shotIndex());
+        assertEquals(3, phase.tick(interval, true, () -> {
+            var kick = gun.commit(phase.roundsInBurst());
+            assertEquals(30, kick.right());
+            assertEquals(80, kick.up());
+            return true;
+        }));
+        assertEquals(5, phase.roundsInBurst());
+        assertEquals(5, gun.shotIndex());
     }
 
     private static double pitch(WeaponRecoil station) {

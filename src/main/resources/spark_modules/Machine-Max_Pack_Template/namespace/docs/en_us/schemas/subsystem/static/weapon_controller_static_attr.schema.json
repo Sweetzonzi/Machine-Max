@@ -67,7 +67,7 @@
       },
       "required": ["max_angular_velocity"],
       "additionalProperties": false,
-      "description": "Requires a stable aim origin from the sender. Omit to use the desired point directly, as is typical for mechanical turrets."
+      "description": "Station tracking and logical recoil use a stable aim origin. Without an origin or this setting the controller uses the desired point directly."
     },
     "aim_tolerance_deg": {
       "type": "number",

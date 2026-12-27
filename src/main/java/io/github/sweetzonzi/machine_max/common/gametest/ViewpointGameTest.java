@@ -177,8 +177,10 @@ public final class ViewpointGameTest {
                 && !signal.viewOnly().firing && !signal.viewOnly().origin.fireControl(), "复制输入必须保持锁定与只瞄限制");
         for (var wc : List.of(automatic, manual)) {
             wc.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(automatic, signal);
-            wc.onPostTick();
         }
+        var simulation = new SubsystemController(helper.getLevel());
+        simulation.addSubsystems(List.of(automatic, manual));
+        simulation.tick();
         Vec3 sampled = lock.point(1);
         var server = helper.getLevel().getServer();
         var result = physics(automatic, () -> {
@@ -190,10 +192,9 @@ public final class ViewpointGameTest {
         }).thenComposeAsync(done -> {
             entity.setPos(35, 12, 26);
             Vec3 moved = lock.point(1);
-            automatic.onPostTick();
-            manual.onPostTick();
-            // 主线程已完成本刻发布。新的松开边沿必须及时终止连射，另一台控制器不受影响。
             manual.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(automatic, signal.withFiring(false));
+            simulation.tick();
+            helper.assertTrue(!manual.isFiring() && automatic.isFiring(), "松开扳机在本游戏刻生效，无需物理确认");
             return physics(automatic, () -> {
                 automatic.onPrePhysicsTick();
                 manual.onPrePhysicsTick();
@@ -203,9 +204,8 @@ public final class ViewpointGameTest {
             });
         }, server).thenComposeAsync(done -> {
             entity.discard();
-            automatic.onPostTick();
             manual.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(automatic, EmptySignal.INSTANCE);
-            manual.onPostTick();
+            simulation.tick();
             return physics(automatic, () -> {
                 automatic.onPrePhysicsTick();
                 manual.onPrePhysicsTick();
@@ -305,11 +305,16 @@ public final class ViewpointGameTest {
         var input = new AimInputSignal(muzzle.add(hit.subtract(muzzle).scale(50)), Vec2.ZERO,
                 AimTargetState.Mode.WORLD, false, 0, target);
         controller.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(controller, input);
-        controller.onPostTick();
+        var simulation = new SubsystemController(level);
+        simulation.addSubsystems(List.of(launcher, controller));
+        simulation.tick();
         var previous = level.getBlockState(wall);
         level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
-        var result = physics(controller, controller::onPrePhysicsTick).thenApplyAsync(ignored -> {
-            controller.onPostTick();
+        var result = physics(controller, () -> {
+            simulation.prePhysicsTick();
+            simulation.postPhysicsTick();
+        }).thenApplyAsync(ignored -> {
+            simulation.tick();
             return controller.fireControlFrame(controller);
         }, level.getServer());
         helper.succeedWhen(() -> {
@@ -349,7 +354,7 @@ public final class ViewpointGameTest {
         controller.onAttach();
         helper.assertTrue(controller.getTurrets().size() == drivers.size() && drivers.size() >= 4,
                 "单个 WC 必须握手发现全部方向机和多个高低机");
-        // 驱动器先执行常规物理回调，随后火控发布的目标也应在同一步写入电机。
+        // 驱动器先登记，同步下发的目标也应在同一步写入电机。
         var subsystems = new SubsystemController(helper.getLevel());
         subsystems.addSubsystems(new ArrayList<>(drivers));
         subsystems.addSubsystems(List.of(controller));
@@ -375,7 +380,7 @@ public final class ViewpointGameTest {
         // 主炮只认岗位频道，这里用默认操作者的那条驱动第一段。
         controller.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(controller,
                 new AimInputSignal(point, relative, AimTargetState.Mode.RELATIVE));
-        controller.onPostTick();
+        subsystems.tick();
         CompletableFuture<Void> result = physics(controller, () -> {
             for (var driver : drivers) {
                 if (driver.connector.joint != null) {
@@ -417,7 +422,7 @@ public final class ViewpointGameTest {
             Vec3 sampled = target.point(1);
             controller.getSignalChannel("crew_commander_control", SignalPins.AIM_FIRE).put(drivers.getFirst(),
                     new AimInputSignal(Vec3.ZERO, relative, AimTargetState.Mode.WORLD, false, 1, target));
-            controller.onPostTick();
+            subsystems.tick();
             entity.setPos(point.add(30, 0, 0));
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
@@ -428,7 +433,7 @@ public final class ViewpointGameTest {
                 }
             }).thenComposeAsync(done -> {
                 Vec3 moved = target.point(1);
-                controller.onPostTick();
+                subsystems.tick();
                 return physics(controller, () -> {
                     subsystems.prePhysicsTick();
                     helper.assertTrue(!moved.equals(sampled) && moved.equals(controller.getTargetPosition()),
@@ -439,7 +444,7 @@ public final class ViewpointGameTest {
             // 接管来源排在同一列表的第二档，压过第一档只能靠越级量。
             controller.getSignalChannel("crew_commander_control", SignalPins.AIM_FIRE).put(drivers.getFirst(),
                     new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD, 1));
-            controller.onPostTick();
+            subsystems.tick();
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
                 for (var driver : drivers) {
@@ -449,16 +454,16 @@ public final class ViewpointGameTest {
         }, server).thenComposeAsync(ignored -> {
             controller.getSignalChannel("crew_commander_control", SignalPins.AIM_FIRE).put(drivers.getFirst(),
                     new AimInputSignal(point, relative, AimTargetState.Mode.PITCH_STABLE, 1));
-            controller.onPostTick();
+            subsystems.tick();
             return physics(controller, () -> verifyMixedAxes(helper, subsystems, drivers, point, relative, false));
         }, server).thenComposeAsync(ignored -> {
             controller.getSignalChannel("crew_commander_control", SignalPins.AIM_FIRE).put(drivers.getFirst(),
                     new AimInputSignal(point, relative, AimTargetState.Mode.YAW_STABLE, 1));
-            controller.onPostTick();
+            subsystems.tick();
             return physics(controller, () -> verifyMixedAxes(helper, subsystems, drivers, point, relative, true));
         }, server).thenComposeAsync(ignored -> {
             controller.getSignalChannel("crew_commander_control", SignalPins.AIM_FIRE).put(drivers.getFirst(), EmptySignal.INSTANCE);
-            controller.onPostTick();
+            subsystems.tick();
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
                 for (var driver : drivers) {
@@ -468,7 +473,7 @@ public final class ViewpointGameTest {
             });
         }, server).thenComposeAsync(ignored -> {
             controller.getSignalChannel("crew_gunner_control", SignalPins.AIM_FIRE).put(controller, EmptySignal.INSTANCE);
-            controller.onPostTick();
+            subsystems.tick();
             return physics(controller, () -> {
                 subsystems.prePhysicsTick();
                 for (var driver : drivers) {

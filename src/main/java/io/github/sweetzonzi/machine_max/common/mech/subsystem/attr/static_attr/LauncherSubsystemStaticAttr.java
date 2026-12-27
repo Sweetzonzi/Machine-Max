@@ -107,7 +107,12 @@ public class LauncherSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     /** 无炮塔时本管能否独立执行火控补偿。 */
     public boolean canSteer() {
-        return fireDirection == FireDirection.LOGICAL
+        return canSteer(true);
+    }
+
+    /** 缺少瞄准起点时，所有型号都只能靠局部机构独立偏转。 */
+    public boolean canSteer(boolean hasAimOrigin) {
+        return hasAimOrigin && fireDirection == FireDirection.LOGICAL
                 || fireCorrectionMaxAngle > 0 && fireCorrectionMaxAngularVelocity > 0;
     }
 
@@ -226,9 +231,6 @@ public class LauncherSubsystemStaticAttr extends BasicSubsystemStaticAttr {
         }
         if (attr.fireDirection != FireDirection.LOGICAL && attr.recoil.isPresent()) {
             return DataResult.error(() -> "recoil 需要 fire_direction=logical");
-        }
-        if (attr.fireDirection == FireDirection.LOGICAL && (correctionAngle != 0f || correctionSpeed != 30f)) {
-            return DataResult.error(() -> "fire_direction=logical 与局部修正参数冲突");
         }
         return DataResult.success(attr);
     }

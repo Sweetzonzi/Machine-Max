@@ -884,10 +884,8 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
     }
 
     /**
-     * 按三张表各发一轮复合信号。<br>
-     * 扳机位由表决定：只瞄表恒为 {@code false}（CITV 一类只瞄设备据此永不发火），主武器表取主扳机，
-     * 副武器表取副扳机。越级量逐频道取。同一条频道被多张表声明时按视点、主武器、副武器的顺序
-     * 后写覆盖前写——一条频道对一个发送者只有一格。
+     * 主线程按接收者和到达频道合并只瞄与各武器槽。激活武器优先于只瞄，
+     * 同一路只写一次最终值，退选后按只瞄声明保留跟随或释放。
      * <p>
      * 还没有瞄准信号时什么都不发：扳机状态只记在本地，等第一帧瞄准随那次投递带出。
      */
@@ -896,27 +894,19 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
         if (aim == null) return;
         AimInputSignal resolvedAim = resolveAimInput(aim);
 
-        // 1. 常驻随动瞄准（view_targets）：恒为 firing=false，记录已覆盖的 (WC, 到达频道)
-        Set<WeaponDeliveryRoute> viewCovered = new LinkedHashSet<>();
-        Map<String, List<String>> viewTargets = controlGroupSet.getMergedViewTargets();
-        for (Map.Entry<String, List<String>> entry : viewTargets.entrySet()) {
-            String outChannel = entry.getKey();
-            if (outChannel.isEmpty()) continue;
-            int priority = controlGroupSet.priorityOf(outChannel);
-            AimInputSignal viewSignal = resolvedAim.viewOnly().withPriority(priority);
-            for (String targetName : entry.getValue()) {
-                this.sendSignalToTarget(outChannel, SignalPins.AIM_FIRE, targetName, viewSignal, priority);
-            }
-            for (Map.Entry<String, List<ISignalReceiver>> arrival : resolveTargets(outChannel, entry.getValue()).entrySet()) {
-                for (ISignalReceiver receiver : arrival.getValue()) {
-                    if (receiver instanceof WeaponControllerSubsystem wc) {
-                        viewCovered.add(new WeaponDeliveryRoute(wc, arrival.getKey()));
-                    }
+        Map<WeaponDeliveryRoute, Integer> views = new LinkedHashMap<>();
+        for (var entry : controlGroupSet.getMergedViewTargets().entrySet()) {
+            String out = entry.getKey();
+            if (out.isEmpty()) continue;
+            int priority = controlGroupSet.priorityOf(out);
+            resolveTargets(out, entry.getValue()).forEach((channel, receivers) -> {
+                for (var receiver : receivers) {
+                    views.merge(new WeaponDeliveryRoute(receiver, channel), priority, Math::max);
                 }
-            }
+            });
         }
 
-        // 2. 收集第二层激活的 4 路武器控制器定向投递（同控制器同频道跨槽命中时合并扳机位与最高越级量）
+        // 收集第二层激活的 4 路武器控制器定向投递（同控制器同频道跨槽命中时合并扳机位与最高越级量）
         Map<WeaponDeliveryRoute, PendingWeaponDelivery> activeDeliveries = new LinkedHashMap<>();
         for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
             boolean triggerHeld = switch (slot) {
@@ -925,18 +915,24 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
                 case WEAPON_3, WEAPON_4 -> false;
             };
             collectWeaponSlotDeliveries(controlGroupSet.getMergedWeaponTargets(slot),
-                    getActiveWeaponControllers(slot), triggerHeld, resolvedAim, activeDeliveries);
+                    getActiveWeaponControllers(slot), triggerHeld, activeDeliveries);
         }
 
-        // 3. 对退选且不在 view_targets 命中的武器控制器显式写空信号，立即释放其操作权
+        // 对退选且不在 view_targets 命中的武器控制器显式写空信号，立即释放其操作权
         for (WeaponDeliveryRoute previous : lastWeaponSignalRoutes) {
-            if (!activeDeliveries.containsKey(previous) && !viewCovered.contains(previous)) {
+            if (!activeDeliveries.containsKey(previous) && !views.containsKey(previous)) {
                 sendSignalToTarget(previous.arrivedChannel(), SignalPins.AIM_FIRE,
                         previous.receiver(), EmptySignal.INSTANCE, 0);
             }
         }
 
-        // 4. 向第二层激活集合定向写入带扳机位的复合信号
+        views.forEach((route, priority) -> {
+            if (!activeDeliveries.containsKey(route)) {
+                sendSignalToTarget(route.arrivedChannel(), SignalPins.AIM_FIRE, route.receiver(),
+                        resolvedAim.viewOnly().withPriority(priority), priority);
+            }
+        });
+        // 激活集合每路只投递一次完整指令。
         lastWeaponSignalRoutes.clear();
         for (Map.Entry<WeaponDeliveryRoute, PendingWeaponDelivery> entry : activeDeliveries.entrySet()) {
             WeaponDeliveryRoute route = entry.getKey();
@@ -951,7 +947,6 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
     private void collectWeaponSlotDeliveries(Map<String, List<String>> slotTargets,
                                              List<WeaponControllerSubsystem> activeControllers,
                                              boolean triggerHeld,
-                                             AimInputSignal resolvedAim,
                                              Map<WeaponDeliveryRoute, PendingWeaponDelivery> out) {
         if (slotTargets.isEmpty()) return;
         Set<WeaponControllerSubsystem> activeSet = Collections.newSetFromMap(new IdentityHashMap<>(activeControllers.size()));
@@ -1261,19 +1256,19 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
     }
 
     /**
-     * 输入来源校验：该玩家此刻是否仍“在这个子系统上”。
+     * 两端主线程校验输入和本地武器反馈的控制关系。客户端按同步乘员 id 解析玩家，
+     * 服务端读取权威乘员。换座期间控制关系与实际骑乘必须同时指向同一座位及载具。
      *
-     * <p>换座请求发出到结果包到达之间，客户端仍按旧座位注册着按键；服务端处理完换座之后
-     * 才收到这些包时，会把刚清掉的信号重新写回旧座位。判据与 {@code ViewInputPayload}
-     * 的来源校验一致：控制关系指向本子系统，且（对座位而言）乘客、可骑乘实体、实际载具三者
-     * 都必须仍然成立。</p>
+     * @param subsystem 接收操作的子系统
+     * @param player 发出指令或查看本地武器反馈的玩家
+     * @return 控制关系有效且座位乘员与骑乘实体匹配时为真，缺少任一对象时为假
      */
     public static boolean isControlledBy(AbstractControllableSubsystem subsystem, Player player) {
         if (subsystem == null || player == null) return false;
         if (!subsystem.isActive() || subsystem.isDestroyed()) return false;
         if (((IEntityMixin) player).machine_Max$getControllingSubsystem() != subsystem) return false;
         if (subsystem instanceof SeatSubsystem seat) {
-            if (seat.passenger != player) return false;
+            if (seat.getPassenger() != player) return false;
             if (!seat.isActive() || seat.isDestroyed() || seat.getSubPart() == null
                     || seat.getSubPart().isDestroyed()) return false;
             VehicleCore vehicle = seat.getVehicleCore();

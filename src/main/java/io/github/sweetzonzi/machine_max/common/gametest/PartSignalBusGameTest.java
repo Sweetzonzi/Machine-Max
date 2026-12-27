@@ -431,7 +431,7 @@ public final class PartSignalBusGameTest {
                     "车长越级（priority=1）发 AMMO_SELECT 应立即生效");
 
             seat.clearInputSignals();
-            weapon.onPostTick();
+            vehicle.getSubsystemController().tick();
             commander.emitSignal("crew_commander_control", SignalPins.AMMO_SELECT, weapon,
                     KeyInputMapping.NEXT_AMMO_TYPE, 0);
             helper.assertTrue(!weapon.getSelectedBelt().equals(afterOverrideSwitch),

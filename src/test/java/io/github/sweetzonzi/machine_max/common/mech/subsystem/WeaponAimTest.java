@@ -21,6 +21,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 只用世界坐标和瞄准输入验证物理线程的执行指向与主线程的测距边界。 */
 class WeaponAimTest {
+    /** 主线程只重建世界点。一次游戏刻内反复判定不会消耗转向预算。 */
+    @Test
+    void projectUsesNewRangeAndSampledWorldDirectionWithoutStepping() {
+        var tracker = new WeaponAim.Tracker();
+        Vec3 eye = new Vec3(5, 2, 3);
+        Vec3 target = eye.add(30, 0, 0);
+        assertEquals(target, WeaponAim.project(eye, target, tracker.direction()));
+        tracker.step(Vec3.ZERO, new Vec3(0, 0, 1), 90, .01);
+        for (int i = 0; i < 100; i++) {
+            assertEquals(eye.add(0, 0, 30), WeaponAim.project(eye, target, tracker.direction()));
+        }
+        assertEquals(eye.add(0, 0, 5), WeaponAim.project(eye, eye.add(3, 4, 0), tracker.direction()));
+        assertNull(WeaponAim.project(eye, eye, tracker.direction()));
+        assertNull(WeaponAim.project(null, target, tracker.direction()));
+    }
+
     /** 型号缺省必须保持刚性炮管和无站级限速的组合，逻辑管独立支持反解。 */
     @Test
     void codecsDistinguishRigidServoAndLogicalAuthority() {
@@ -35,7 +51,9 @@ class WeaponAimTest {
         legacy.addProperty("fire_correction_max_angular_velocity", 0);
         assertFalse(launcher.parse(JsonOps.INSTANCE, legacy).getOrThrow().canSteer());
         legacy.addProperty("fire_direction", "logical");
-        assertTrue(launcher.parse(JsonOps.INSTANCE, legacy).isError());
+        var logical = launcher.parse(JsonOps.INSTANCE, legacy).getOrThrow();
+        assertTrue(logical.canSteer());
+        assertFalse(logical.canSteer(false));
         var mode = JsonParser.parseString("{\"fire_direction\":\"logical\"}").getAsJsonObject();
         assertTrue(launcher.parse(JsonOps.INSTANCE, mode).getOrThrow().canSteer());
         mode.addProperty("fire_direction", "bore");
@@ -49,6 +67,29 @@ class WeaponAimTest {
             spec.getAsJsonObject("aim").addProperty("max_angular_velocity", bad);
             assertTrue(controller.parse(JsonOps.INSTANCE, spec).isError());
         }
+    }
+
+    @Test
+    void logicalLauncherPreservesLocalCorrectionForModeSwitches() {
+        var codec = LauncherSubsystemStaticAttr.CODEC.codec();
+        var config = JsonParser.parseString("""
+                {"fire_direction":"logical","fire_correction_max_angle":5,"fire_correction_max_angular_velocity":60}
+                """).getAsJsonObject();
+        var logical = codec.parse(JsonOps.INSTANCE, config).getOrThrow();
+        assertEquals(LauncherSubsystemStaticAttr.FireDirection.LOGICAL, logical.getFireDirection());
+        assertTrue(logical.canSteer(false));
+        var encoded = codec.encodeStart(JsonOps.INSTANCE, logical).getOrThrow().getAsJsonObject();
+        encoded.addProperty("fire_direction", "local");
+        var local = codec.parse(JsonOps.INSTANCE, encoded).getOrThrow();
+        assertEquals(5, local.getFireCorrectionMaxAngle());
+        assertEquals(60, local.getFireCorrectionMaxAngularVelocity());
+        assertTrue(local.canSteer());
+
+        config.addProperty("fire_correction_max_angle", 181);
+        assertTrue(codec.parse(JsonOps.INSTANCE, config).isError());
+        config.addProperty("fire_correction_max_angle", 5);
+        config.addProperty("fire_correction_max_angular_velocity", -1);
+        assertTrue(codec.parse(JsonOps.INSTANCE, config).isError());
     }
 
     @Test

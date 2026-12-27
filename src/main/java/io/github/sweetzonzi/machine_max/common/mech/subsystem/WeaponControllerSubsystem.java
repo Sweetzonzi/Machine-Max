@@ -24,6 +24,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControl;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
@@ -118,9 +119,9 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     }
 
     /**
-     * 主线程与渲染线程读取最近物理步用于判定总偏角的期望点。
+     * 主线程与渲染线程读取本游戏刻用于判定总偏角的期望点 P。
      *
-     * @return 含已执行补偿及微调的世界点，单位为格，未执行或控制器不可用时为空
+     * @return 含已采用的补偿及微调的世界点，单位为格，无有效目标或控制器不可用时为空
      */
     @Nullable
     public Vec3 getTargetPosition() {
@@ -133,13 +134,27 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      */
     private volatile List<AbstractViewpointSubsystem> discoveredViewpoints = List.of();
 
-    /** 最近物理步的期望点 P，供 HUD 判断跟随误差。 */
+    /** 本游戏刻的期望点 P，供 HUD 判断跟随误差。 */
     private volatile Vec3 targetPosition;
     @Getter(AccessLevel.NONE)
     private final WeaponAim.Tracker tracker = new WeaponAim.Tracker();
     @Getter(AccessLevel.NONE)
     private volatile WeaponRecoil recoil = new WeaponRecoil();
     private volatile Vec3 executionTarget;
+
+    /** 物理步末发布只读采样。station 同时标识本次空间绑定。 */
+    private record PhysicalState(WeaponRecoil station, @Nullable Vec3 direction,
+                                 Map<LauncherSubsystem, LauncherSubsystem.MuzzlePose> poses) {}
+    /** 物理线程只消费跟瞄几何。参考管与来源身份用于标记下一次火控采样。 */
+    private record Motion(WeaponAim aim, @Nullable Vec3 origin, Vec3 guidance,
+                          @Nullable WeaponFireControl computer, @Nullable LauncherSubsystem reference,
+                          @Nullable ISignalSender sender, long revision) {}
+    @Getter(AccessLevel.NONE) private volatile PhysicalState physical;
+    @Getter(AccessLevel.NONE) private volatile Motion motion;
+    @Getter(AccessLevel.NONE) private Motion stepOrder;
+    @Getter(AccessLevel.NONE) private WeaponRecoil stepStation;
+    @Getter(AccessLevel.NONE) private Vec3 guidance;
+    @Getter(AccessLevel.NONE) private ShotRequest pendingRequest;
 
     /** 渲染及物理线程只读执行点 Q，手臂 IK、炮塔和各管共用。 */
     @Nullable
@@ -156,6 +171,18 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     }
 
     /**
+     * 主线程核对本站当前接受的操作来源。只瞄准、松开扳机和装填均保留控制权。
+     *
+     * @param source 武器宿主发送瞄准信号的子系统
+     * @return 本站可用且胜出输入来自该宿主时为真，调试自动射击不属于宿主控制
+     */
+    public boolean controlledBy(ISignalSender source) {
+        if (!isActive() || isDestroyed() || getSubPart().isRemoved || debugAutoFire) return false;
+        ControlSlot slot = currentControl();
+        return slot != null && slot.sender == source;
+    }
+
+    /**
      * 客户端主线程按当前获准的信号源读取后坐角。松开扳机后也呈现本站的回正过程。
      *
      * @param source 当前观察者操控的武器宿主子系统
@@ -163,14 +190,19 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * @return 水平向右、垂直向上为正的角度（度），无控制权或无逻辑后坐时为零
      */
     public Vec2 getInterpolatedRecoil(ISignalSender source, float partialTick) {
-        if (attr.staticAttribute.getAim().isEmpty() || !isActive() || isDestroyed() || debugAutoFire) return Vec2.ZERO;
-        ControlSlot slot = currentControl();
-        return slot != null && slot.sender == source ? recoil.interpolate(partialTick) : Vec2.ZERO;
+        if (attr.staticAttribute.getAim().isEmpty() || !controlledBy(source)) return Vec2.ZERO;
+        var slot = publishedControl;
+        return slot != null && slot.input.aimOrigin != null ? recoil.interpolate(partialTick) : Vec2.ZERO;
     }
 
     /** 装配或世界位姿发生跳变时撤销旧请求。普通换人、切锁和松开扳机不调用。 */
     public void resetAim() {
         publishedControl = null;
+        pendingRequest = null;
+        physical = null;
+        motion = null;
+        firing = false;
+        shotOwner = null;
         targetPosition = executionTarget = null;
         tracker.reset();
         // 旧空间的在途出膛请求只持有该空间的后坐状态。
@@ -179,20 +211,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     /** 操作者的基础目标供制导、调试和存档使用，禁止将反解的虚拟指向写回这些渠道。 */
     @Getter(AccessLevel.NONE)
     private volatile Vec3 baseTarget;
-    /**
-     * 当前是否有开火指令。<br>
-     * 写点与读点都在 {@link #onPrePhysicsTick()}。主线程确定本刻扳机，物理步核对松开后立即下发，
-     * 两者同线程，不需要跨线程可见性修饰。
-     */
-    private boolean firing = false;
-
-    /**
-     * 当前开火的攻击来源取胜出信号的射手，缺失时取载具代理。
-     * 客户端恒为 {@code null}，无载具代理时也为 {@code null}。本字段<b>有读点</b>——
-     * 开火时它随 {@link LauncherSubsystem.FireCommand} 下发给发射器，成为每发弹丸的 owner。
-     * <p>
-     * 写点与读点都在物理线程（{@link #onPrePhysicsTick()}），结果冻结到本步发射命令中。
-     */
+    /** 主线程本刻的扳机与射手。 */
+    private volatile boolean firing;
     @Nullable
     private LivingEntity shotOwner;
 
@@ -216,33 +236,22 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      */
     private int debugFireTickCounter = 0;
     /**
-     * 调试自动开火在本 tick 的扳机位：主线程按计数器写入，物理步读取。<br>
+     * 主线程在本刻结算时使用的调试扳机。<br>
      * 计数器留在主线程，是因为开火间隔以 tick 为单位；若改到物理步推进，同一份 20 tick 的间隔
      * 会按 tps/20 倍加速。
      */
     private volatile boolean debugFiring = false;
 
-    /**
-     * 轮射模式下的轮转位置：下一次从 {@code aimedLaunchers} 的这一个下标开始找能打的管。
-     * <p>
-     * 它是"位置"而不是"当前管"：每次选中一根管后移到它的下一根，一根都选不中时原地不动，
-     * 因此装填中的管只让位一次，不会把轮转推回队首。
-     */
-    private int rippleIndex = 0;
-    /**
-     * 轮射模式下的物理子步计时器：{@code > 0} 时持续更新瞄准点并维持当前轮的开火标记，
-     * 到 0 才选下一根管。
-     */
-    private int rippleTickCounter = 0;
-    /** 轮射当前持有扳机的发射器；间隔期间持续更新其目标点。 */
-    @Nullable
-    private LauncherSubsystem rippleFiringLauncher;
+    @Getter(AccessLevel.NONE)
+    private final RippleSequence ripple = new RippleSequence();
+    @Getter(AccessLevel.NONE)
+    private List<LauncherSubsystem> orderedTubes = List.of();
 
     /**
      * 插桩用：上一次记录的开火门状态。{@code 0} 无开火指令，{@code 1} 有指令且至少一根管已瞄准，
      * {@code 2} 有指令但没有可开火的管。<br>
      * 只在状态变化时写一条记录，日志因此能直接读出"扳机按下／松开"与"瞄准门拦下了开火"。
-     * <p><b>调用线程：</b>仅物理线程（{@link #onPrePhysicsTick()}）。
+     * <p><b>调用线程：</b>仅主线程的武器调度阶段。
      */
     private int traceFireState;
 
@@ -374,7 +383,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
 
         // 调试自动开火：周期性发射，由 debugTriggerInterval / debugFireDuration 控制。
-        // 计数器在本方法推进，物理步只读结果，开火间隔因此仍以 tick 为单位。
+        // 调试扳机与射速均按游戏刻推进。
         if (debugAutoFire) {
             this.debugFiring = debugFireTickCounter < debugFireDuration;
             debugFireTickCounter++;
@@ -400,124 +409,103 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
     }
 
-    /**
-     * 主线程在弹药路由、取弹和目标保持完成后解算本游戏刻。
-     * 执行只取决于控制权和型号能力，与 HUD 的显示状态无关。
-     */
-    @Override
-    public void onPostTick() {
-        super.onPostTick();
-        publishedControl = isActive() && !isDestroyed() ? selectControlInput(rankedInputSlots(
+    /** 主线程取得同一物理步的方向与全部枪口，按本刻输入重建执行点。 */
+    void prepareAim() {
+        ripple.tick();
+        ControlSlot slot = isActive() && !isDestroyed() ? selectControlInput(rankedInputSlots(
                 attr.staticAttribute.getControlInputs(), WeaponControllerSubsystem::isAimInput)) : null;
+        publishedControl = slot;
+        WeaponAim input = slot == null ? null : slot.aim;
+        if (input != null) baseTarget = input.aimPoint();
+        else if (!debugAutoFire) baseTarget = null;
+        var computer = fireControl;
+        boolean compute = computer != null && slot != null && slot.fireControl && !debugAutoFire;
+        WeaponAim command = compute ? computer.command(slot.result, input, liveManualPoint(slot)) : input;
+        if (command == null && debugAutoFire && baseTarget != null && isActive() && !isDestroyed()) {
+            command = new WeaponAim(baseTarget, Vec2.ZERO, AimTargetState.Mode.WORLD, false, false, 0);
+        }
+        var state = physical;
+        if (state != null && state.station != recoil) state = null;
+        Vec3 origin = slot == null ? null : slot.input.aimOrigin;
+        Vec3 target = command == null ? null : command.aimPoint();
+        Vec3 execution = null;
+        if (target != null && TargetLockSensor.finite(target)) {
+            execution = origin == null || attr.staticAttribute.getAim().isEmpty() ? target
+                    : WeaponAim.project(origin, target, state == null ? null : state.direction);
+        }
+        float allowed = debugAutoFire ? (debugFiring ? attr.staticAttribute.getAimToleranceDeg() : -1)
+                : triggerTolerance(slot);
+        targetPosition = execution == null ? null : target;
+        firing = execution != null && allowed >= 0;
+        shotOwner = !firing ? null : slot != null ? slot.shooter : vehicleActor();
+        pendingRequest = execution == null ? null : new ShotRequest(slot, command, execution, origin,
+                firing ? allowed : attr.staticAttribute.getAimToleranceDeg(), state);
+        // 主线程先为所有站声明控制权。只有调度结束后的胜者才向物理步发布跟瞄来源。
+        for (var entry : launchers.entrySet()) {
+            if (pendingRequest == null) {
+                sendSignalToTarget(entry.getValue(), SignalPins.FIRE_COMMAND, entry.getKey(), EmptySignal.INSTANCE);
+            } else {
+                sendSignalToTarget(entry.getValue(), SignalPins.FIRE_COMMAND, entry.getKey(),
+                        new LauncherSubsystem.FireCommand(execution, false, null, command.priority(), pendingRequest));
+            }
+        }
     }
 
-    /**
-     * 物理线程按胜出来源生成本步执行指向，并据此驱动炮塔、检查容差和下发发射请求。
-     * 扳机及在飞制导目标始终来自基础输入，反解只影响本步的武器指向。
-     */
+    /** 每步读取一次完整指向。跟瞄、后坐与关节伺服独立于本刻是否射击。 */
     @Override
     public void onPrePhysicsTick() {
         super.onPrePhysicsTick();
-
-        // 物理步只读取主线程发布的指令，不解析目标或访问发送者的观测设备。
-        ControlSlot control = currentControl();
-        WeaponAim input = control == null ? null : control.aim;
-        Vec3 guidance = input == null ? (debugAutoFire ? baseTarget : null) : input.aimPoint();
-        baseTarget = guidance;
-        WeaponFireControl computer = fireControl;
-        boolean useComputer = computer != null && control != null && control.fireControl && !debugAutoFire;
-        WeaponAim command = useComputer ? computer.command(control.result, input, liveManualPoint(control)) : input;
-        Vec3 target = command == null ? guidance : command.aimPoint();
-        var staticAttr = attr.staticAttribute;
-        float allowed = debugAutoFire ? (debugFiring ? staticAttr.getAimToleranceDeg() : -1) : triggerTolerance(control);
-        this.firing = allowed >= 0;
-        this.shotOwner = firing ? (control != null ? control.shooter : vehicleActor()) : null;
-        AimTelemetry recorder = aimTelemetry;
-        if (recorder != null) {
-            var physics = getPhysicsLevel();
-            recorder.beginStep(physics.getTickCount(), physics.getTps(), input, target);
+        Motion order = isActive() && !isDestroyed() ? motion : null;
+        stepOrder = order;
+        stepStation = recoil;
+        var input = order == null ? null : order.aim;
+        guidance = order == null ? null : order.guidance;
+        Vec3 target = input == null ? null : input.aimPoint();
+        var recorder = aimTelemetry;
+        var level = getPhysicsLevel();
+        if (recorder != null) recorder.beginStep(level.getTickCount(), level.getTps(), input, target);
+        var aim = attr.staticAttribute.getAim().orElse(null);
+        double dt = 1.0 / level.getTps();
+        if (aim != null) stepStation.advance(aim, dt);
+        Vec3 execution = target;
+        if (aim != null && order != null && order.origin != null) {
+            execution = tracker.step(order.origin, target, aim.maxAngularVelocity(), dt);
+            if (execution != null) execution = stepStation.apply(order.origin, execution);
         }
-        var aim = staticAttr.getAim().orElse(null);
-        WeaponRecoil station = aim == null ? null : recoil;
-        double dt = 1.0 / getPhysicsLevel().getTps();
-        if (station != null) station.advance(aim, dt);
-        Vec3 execution = null;
-        if (isActive() && !isDestroyed() && target != null && TargetLockSensor.finite(target)) {
-            Vec3 origin = control == null ? null : control.input.aimOrigin;
-            execution = aim == null ? target : tracker.step(origin, target, aim.maxAngularVelocity(), dt);
-            if (station != null && execution != null) execution = station.apply(origin, execution);
-        }
+        executionTarget = execution;
         if (execution == null) {
-            targetPosition = executionTarget = null;
-            firing = false;
-            shotOwner = null;
-            if (computer != null) computer.release();
-            pushGuidanceTargets(null);
-            releaseAllControl();
-            rippleFiringLauncher = null;
+            releaseTurrets();
             return;
         }
-        if (computer != null && !useComputer) computer.release();
-        int aimPriority = input == null ? 0 : input.priority();
-        var request = new ShotRequest(control, target, execution, firing ? allowed : staticAttr.getAimToleranceDeg(), station);
-        WeaponAim drive = command == null
-                ? new WeaponAim(execution, Vec2.ZERO, AimTargetState.Mode.WORLD, false, firing, 0)
-                : execution == target ? command : new WeaponAim(execution, command.relativeAim(), command.mode(),
-                        command.tracking(), command.firing(), command.priority());
-        driveAim(drive, recorder);
-
-        // ② 筛选瞄准目标的发射器
-        List<LauncherSubsystem> aimedLaunchers = new ArrayList<>();
-        for (LauncherSubsystem launcher : launchers.keySet()) {
-            if (launcher.isDestroyed() || !launcher.isActive()) continue;
-            if (launcher.canAim(request)) {
-                aimedLaunchers.add(launcher);
-            }
-        }
-
-        // ③ 按射击模式开火
-        int traceState = !firing ? 0 : (aimedLaunchers.isEmpty() ? 2 : 1);
-        if (traceState != traceFireState) {
-            String event = traceState == 0 ? "trigger-up"
-                    : traceFireState == 0 ? "trigger-down"
-                    : traceState == 1 ? "trigger-aim"
-                    : "trigger-noaim";
-            WeaponTrace.log(getLevel(), "{} controller={} aimed={} target={}", event, name,
-                    aimedLaunchers.size(), target);
-            traceFireState = traceState;
-        }
-        if (firing && !aimedLaunchers.isEmpty()) {
-            switch (staticAttr.getDefaultFireMode()) {
-                case SALVO -> fireSalvo(aimedLaunchers, request, aimPriority);
-                case RIPPLE -> fireRipple(aimedLaunchers, request, aimPriority);
-            }
-        } else {
-            // 目标继续下发以供发射器渐进瞄准；仅撤销开火意图。
-            publishLauncherCommands(request, aimPriority, List.of());
-            if (!firing) {
-                rippleTickCounter = 0;
-                rippleIndex = 0;
-            } else if (rippleTickCounter > 0) {
-                rippleTickCounter--;
-            }
-            rippleFiringLauncher = null;
-        }
-
-        // ④ 向受控发射器推送制导目标（瞄准点）——在飞制导弹据此持续修正
-        pushGuidanceTargets(guidance);
-        targetPosition = target;
-        executionTarget = execution;
-        if (useComputer) computer.capture(control.sender, control.revision, aimedLaunchers, rippleFiringLauncher, rippleIndex);
+        driveAim(execution == target ? input : new WeaponAim(execution, input.relativeAim(), input.mode(),
+                input.tracking(), false, input.priority()), recorder);
     }
 
+    /** 物理步末一次发布完整采样，扣弹和判定共用同一份位置与局部角。 */
     @Override
     public void onPostPhysicsTick() {
         super.onPostPhysicsTick();
-        recoil.finishStep();
-        AimTelemetry recorder = aimTelemetry;
-        if (recorder != null) {
-            recorder.sampleStep(getPhysicsLevel().getTickCount(), this, turrets.keySet(), launchers.keySet());
+        var station = stepStation;
+        if (station == null || station != recoil) return;
+        station.finishStep();
+        var controller = fireControl;
+        Motion order = stepOrder;
+        var poses = new IdentityHashMap<LauncherSubsystem, LauncherSubsystem.MuzzlePose>(launchers.size());
+        for (var launcher : launchers.keySet()) {
+            if (!launcher.getSubPart().isRemoved && launcher.isActive() && !launcher.isDestroyed()) {
+                poses.put(launcher, launcher.samplePose());
+            }
         }
+        Vec3 direction = tracker.direction();
+        if (direction != null) direction = station.apply(Vec3.ZERO, direction);
+        physical = new PhysicalState(station, direction, poses);
+        if (controller != null) {
+            if (order != null && order.computer == controller) {
+                controller.capture(order.sender, order.revision, order.origin != null, order.reference, poses.get(order.reference));
+            } else controller.release();
+        }
+        AimTelemetry recorder = aimTelemetry;
+        if (recorder != null) recorder.sampleStep(getPhysicsLevel().getTickCount(), this, turrets.keySet(), launchers.keySet());
     }
 
     /** 主线程为本武器控制器开启服务端瞄准录制。 */
@@ -561,23 +549,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         stopAimTelemetry();
     }
 
-    /**
-     * 向所有受控发射器推送制导目标点，并让其转发给本发射器打出的在飞制导弹。
-     * <p>
-     * 目标点是<b>世界坐标</b>（不一定是实体），可能每物理步变化；{@code null} 表示无目标，
-     * 此时在飞制导弹交回纯弹道。首期同一发射器打出的所有制导弹共享同一瞄准点。
-     * <p>
-     * <b>调用线程：</b>物理线程（{@link #onPrePhysicsTick()}）——与
-     * {@code LauncherSubsystem.onPrePhysicsTick()} 同处物理线程 tick，
-     * 因此目标推送是对投射物 SoA 的物理线程直写，无需队列。
-     *
-     * @param target 瞄准点世界坐标，{@code null} = 无目标
-     */
-    private void pushGuidanceTargets(@Nullable Vec3 target) {
-        for (LauncherSubsystem launcher : launchers.keySet()) {
-            launcher.setGuidanceTarget(target);
-            launcher.updateGuidedTargets();
-        }
+    /** 当前物理步采纳的基础目标，供持有本控制器的制导管使用。 */
+    @Nullable
+    Vec3 guidancePoint() {
+        return guidance;
     }
 
     // ==================== 弹药管理（弹链模式） ====================
@@ -1041,7 +1016,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     }
 
     /**
-     * 同一步向各管发布的指向和授权。扣弹前可收紧或撤销授权，扣弹后只读本发已绑定的数据。
+     * 同一游戏刻向各管发布的指向和授权。扣弹前可收紧或撤销授权，扣弹后只读本发已绑定的数据。
      * 由所属控制器创建，避免混用别的控制器的射手或扳机。
      */
     final class ShotRequest {
@@ -1049,25 +1024,39 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         private final boolean debug;
         final Vec3 target;
         final Vec3 execution;
-        final Vec3 origin;
+        @Nullable final Vec3 origin;
+        final WeaponAim drive;
+        final PhysicalState state;
         final float tolerance;
         @Nullable final WeaponFireControl.Result correction;
         /** 物理线程只向这次授权绑定的站施加冲击。 */
         @Nullable final WeaponRecoil station;
 
-        private ShotRequest(@Nullable ControlSlot slot, Vec3 target, Vec3 execution, float tolerance,
-                            @Nullable WeaponRecoil station) {
-            this.station = station;
+        private ShotRequest(@Nullable ControlSlot slot, WeaponAim drive, Vec3 execution, @Nullable Vec3 origin,
+                            float tolerance, PhysicalState state) {
+            this.station = origin != null && attr.staticAttribute.getAim().isPresent() ? recoil : null;
             this.slot = slot;
             this.debug = debugAutoFire;
-            this.target = target;
+            this.drive = drive;
+            this.target = drive.aimPoint();
             this.execution = execution;
-            // 无站级限速的旧输入可缺少眼位，逻辑管此时从控制器安装基座检查穿墙。
-            this.origin = slot != null && slot.input.aimOrigin != null ? slot.input.aimOrigin
-                    : SparkMathKt.toVec3(getSubPart().getBody().getPhysicsLocation(new Vector3f()));
+            this.origin = origin;
             this.tolerance = tolerance;
+            this.state = state;
             var computer = fireControl;
-            this.correction = computer == null ? null : computer.executing();
+            this.correction = computer == null || slot == null || !slot.fireControl || debug ? null : computer.executing();
+        }
+
+        @Nullable
+        LauncherSubsystem.MuzzlePose pose(LauncherSubsystem launcher) {
+            return state == null ? null : state.poses.get(launcher);
+        }
+
+        /** 只有已提交的轮射弹才能消耗这一轮机会。 */
+        void committed(LauncherSubsystem launcher) {
+            if (attr.staticAttribute.getDefaultFireMode() == WeaponControllerSubsystemStaticAttr.FireMode.RIPPLE) {
+                ripple.commit(orderedTubes.indexOf(launcher), orderedTubes.size(), attr.staticAttribute.getRippleInterval());
+            }
         }
 
         WeaponControllerSubsystem controller() {
@@ -1083,119 +1072,67 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
     }
 
-    // ==================== 齐射/轮射 ====================
-
-    /**
-     * 齐射：所有已瞄准的发射器同时开火。<br>
-     * 每根发射器都会收到同一瞄准点；只有通过瞄准门的发射器收到开火标记。
-     */
-    private void fireSalvo(List<LauncherSubsystem> aimedLaunchers, ShotRequest request, int aimPriority) {
-        rippleFiringLauncher = null;
-        publishLauncherCommands(request, aimPriority, aimedLaunchers);
-    }
-
-    /**
-     * 轮射：每一轮只让一根管持有开火标记，两次之间隔 {@code ripple_interval}。<br>
-     * 每轮从轮转位置起沿序列找<b>第一根此刻能打的管</b>：装填中、膛内空或换装锁定的管只让位一轮，
-     * 这一次发火的机会给后面那根；一根都不能打时本步只更新瞄准点、不标记开火，轮转位置原地不动，
-     * 下一物理步再试。一根管的装填因此只影响它自己的那一轮。
-     * <p>
-     * 能打的判据是 {@link LauncherSubsystem#isFireReady()}——"膛内或可回充弹链有弹，且不在换装中"的
-     * 主线程快照，与 HUD 的就绪口径一致。两端各跑一份同条件的选择，客户端的炮口特效因此仍落在本端
-     * 选中的那根管上。
-     * <p><b>调用线程：</b>物理线程（{@link #onPrePhysicsTick()}）。
-     */
-    private void fireRipple(List<LauncherSubsystem> aimedLaunchers, ShotRequest request, int aimPriority) {
-        if (aimedLaunchers.isEmpty()) return;
-        if (rippleTickCounter > 0) {
-            rippleTickCounter--;
-            List<LauncherSubsystem> firingLaunchers = rippleFiringLauncher != null
-                    && aimedLaunchers.contains(rippleFiringLauncher)
-                    ? List.of(rippleFiringLauncher)
-                    : List.of();
-            publishLauncherCommands(request, aimPriority, firingLaunchers);
+    /** 所有站声明完毕后，主线程按各管的实际胜者判断总偏角。 */
+    void scheduleFire() {
+        ShotRequest request = pendingRequest;
+        List<LauncherSubsystem> aimed = new ArrayList<>();
+        if (request != null) {
+            for (var launcher : launchers.keySet()) {
+                if (launcher.isActive() && !launcher.isDestroyed() && launcher.canAim(request)) aimed.add(launcher);
+            }
+        }
+        int state = !firing ? 0 : aimed.isEmpty() ? 2 : 1;
+        if (state != traceFireState) {
+            String event = state == 0 ? "trigger-up" : traceFireState == 0 ? "trigger-down"
+                    : state == 1 ? "trigger-aim" : "trigger-noaim";
+            WeaponTrace.log(getLevel(), "{} controller={} aimed={} target={}", event, name, aimed.size(), targetPosition);
+            traceFireState = state;
+        }
+        if (request == null) {
+            motion = null;
             return;
         }
-
-        LauncherSubsystem launcher = nextReadyLauncher(aimedLaunchers);
-        rippleFiringLauncher = launcher;
-        publishLauncherCommands(request, aimPriority,
-                launcher == null ? List.of() : List.of(launcher));
-        if (launcher == null) return; // 全都在装填：不占轮转位置，下一物理步再试
-        // 计数单位是物理子步（onPrePhysicsTick 每子步跑一次），而一游戏 tick 跑 tps/20 个子步：
-        // 服务端 100 Hz、客户端 60 Hz，按"每 tick 一步"折算会让同一份 ripple_interval 差出 3～5 倍。
-        rippleTickCounter = Math.round(attr.staticAttribute.getRippleInterval() * getPhysicsLevel().getTps());
-    }
-
-    /**
-     * 物理线程为每根发射器发布包含同一目标点的请求，并用 firing 集合区分持续开火与仅瞄准。
-     * 每个发射器都保留本控制器独立的信号槽，轮射切换时不会覆盖其他控制器的请求。
-     *
-     * @param request 本步期望点、执行点及授权条件
-     * @param aimPriority 胜出瞄准来源的频道优先级
-     * @param firingLaunchers 本步要求开火的发射器，其余发射器只接收瞄准请求
-     */
-    private void publishLauncherCommands(ShotRequest request, int aimPriority,
-                                         Collection<LauncherSubsystem> firingLaunchers) {
-        for (Map.Entry<LauncherSubsystem, String> entry : launchers.entrySet()) {
-            sendSignalToTarget(entry.getValue(), SignalPins.FIRE_COMMAND, entry.getKey(),
-                    new LauncherSubsystem.FireCommand(request.execution, firingLaunchers.contains(entry.getKey()),
-                            shotOwner, aimPriority, request));
+        LauncherSubsystem selected = null;
+        if (firing && !aimed.isEmpty()) {
+            switch (attr.staticAttribute.getDefaultFireMode()) {
+                case SALVO -> aimed.forEach(launcher -> publishFire(launcher, request));
+                case RIPPLE -> {
+                    if (ripple.ready()) {
+                        int index = ripple.select(orderedTubes.size(), i -> {
+                            var launcher = orderedTubes.get(i);
+                            return aimed.contains(launcher) && launcher.isFireReady();
+                        });
+                        if (index >= 0) {
+                            selected = orderedTubes.get(index);
+                            publishFire(selected, request);
+                        }
+                    }
+                }
+            }
         }
+        // 只把跟瞄和采样所需的数据交给物理步，射手、容差和扳机留在主线程。
+        var slot = request.slot;
+        var computer = slot != null && slot.fireControl && !request.debug ? fireControl : null;
+        var reference = computer == null ? null : computer.reference(aimed, selected, ripple.cursor());
+        var aim = request.drive;
+        motion = new Motion(new WeaponAim(aim.aimPoint(), aim.relativeAim(), aim.mode(), aim.tracking(), false,
+                aim.priority()), request.origin, baseTarget, computer, reference, slot == null ? null : slot.sender,
+                slot == null ? 0 : slot.revision);
     }
 
-    /**
-     * 从轮转位置开始沿序列找第一根此刻能开火的管，并把轮转位置移到它的下一根。
-     * <p>
-     * 就绪判据读 {@link LauncherSubsystem#isFireReady()}：它是发射器在主线程定值、物理线程只读的
-     * 快照（未摧毁、已启用、不在换装中、膛内或可回充弹链有弹），物理步因此不碰发射器那份可变弹药状态。
-     * <p>
-     * 一根都不能开火时轮转位置不动并返回 {@code null}——下一次尝试仍从同一根开始，
-     * 顺序不会因为一段装填而整体错位。
-     *
-     * @param aimedLaunchers 本物理步满足瞄准容差的发射器，按射击顺序排列
-     * @return 本轮选中的发射器，全部未就绪时为空
-     */
-    @Nullable
-    private LauncherSubsystem nextReadyLauncher(List<LauncherSubsystem> aimedLaunchers) {
-        int index = readyIndex(aimedLaunchers, rippleIndex);
-        if (index < 0) return null;
-        rippleIndex = (index + 1) % aimedLaunchers.size();
-        return aimedLaunchers.get(index);
+    private void publishFire(LauncherSubsystem launcher, ShotRequest request) {
+        int priority = request.drive.priority();
+        sendSignalToTarget(launchers.get(launcher), SignalPins.FIRE_COMMAND, launcher,
+                new LauncherSubsystem.FireCommand(request.execution, true, shotOwner, priority, request));
     }
 
-    /**
-     * 物理线程为轮射与预览只读选管。只有实际下发开火请求时由调用方推进轮转位置。
-     *
-     * @param launchers 本次可选的发射器，按射击顺序排列
-     * @param cursor 下次挑管的起始下标，按候选数循环
-     * @return 首根就绪管的下标，空列表或全部未就绪时返回 -1
-     */
-    static int readyIndex(List<LauncherSubsystem> launchers, int cursor) {
-        int size = launchers.size();
-        if (size == 0) return -1;
-        int start = Math.floorMod(cursor, size);
-        for (int offset = 0; offset < size; offset++) {
-            int index = (start + offset) % size;
-            if (launchers.get(index).isFireReady()) return index;
-        }
-        return -1;
-    }
-
-    /**
-     * 释放对所有已绑定执行器的控制权。<br>
-     * 向各执行器实例的到达频道发送 {@link EmptySignal}，执行器按自己的频道优先级判定为无请求。<br>
-     * <b>调用线程：</b>可能从主线程（onTick releaseAllControl）或物理线程（onPrePhysicsTick）调用。
-     * 执行器侧输入槽为并发 Map，线程安全。
-     */
-    private void releaseAllControl() {
-        for (Map.Entry<TurretDriverSubsystem, String> entry : turrets.entrySet()) {
+    /** 物理步失去指向，仅释放本控制器的炮塔轴。发射管的归属在主线程结算。 */
+    private void releaseTurrets() {
+        for (var entry : turrets.entrySet()) {
             sendSignalToTarget(entry.getValue(), SignalPins.TARGET_ROTATION, entry.getKey(), EmptySignal.INSTANCE);
         }
-        for (Map.Entry<LauncherSubsystem, String> entry : launchers.entrySet()) {
-            sendSignalToTarget(entry.getValue(), SignalPins.FIRE_COMMAND, entry.getKey(), EmptySignal.INSTANCE);
-        }
     }
+
 
     /**
      * 主线程选出生效的控制来源，每刻对胜出信号采样一次，独立决定是否跟踪。<br>
@@ -1205,7 +1142,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * 只合并同一发送者、代次和瞄准意图的有效扳机。记录每一路按下时的许可，以便即时收回。
      *
      * @param rankedInputs 本次所有有效频道，按越级量、档位和发送者排序
-     * @return 可供物理线程消费的控制快照，无输入时为空
+     * @return 主线程本次仲裁的控制快照，无输入时为空
      */
     @Nullable
     private ControlSlot selectControlInput(List<RankedInputSlot> rankedInputs) {
@@ -1238,7 +1175,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
                 aim, Map.copyOf(triggers));
     }
 
-    /** 本刻唯一胜出的输入。物理步只核对目标身份，目标采样留在主线程。 */
+    /** 本刻唯一胜出的输入。目标采样、扳机合并和撤权复核都由主线程完成。 */
     private record ControlSlot(ISignalSender sender, String channel, int priority, long revision, WeaponAim aim,
                                @Nullable LivingEntity shooter, boolean fireControl,
                                @Nullable WeaponFireControl.Result result, AimInputSignal input,
@@ -1246,7 +1183,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     }
 
     /**
-     * 两线程只核对获准的槽位。撤回输入、换组或换锁可立即作废旧指令，
+     * 扣弹与显示前只核对获准的槽位。撤回输入、换组或换锁可立即作废旧指令，
      * 新来源和新目标必须等待主线程仲裁。
      *
      * @return 仍可执行的指令，无输入或已撤回时为空
@@ -1260,7 +1197,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     }
 
     /**
-     * 两线程只校验手动测距解与最新视线是否匹配，不读取目标对象。
+     * 主线程校验手动测距解与最新视线是否匹配。
      *
      * @param slot 主线程发布的胜出指令
      * @return 最新手瞄点，单位为格，跟踪或无修正时直接使用本刻指向
@@ -1614,6 +1551,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
         this.turrets = Collections.unmodifiableMap(foundTurrets);
         this.launchers = Collections.unmodifiableMap(foundLaunchers);
+        orderedTubes = List.copyOf(foundLaunchers.keySet());
+        ripple.reset();
         var config = attr.staticAttribute.getFireControl();
         this.fireControl = !foundLaunchers.isEmpty() && (config.compensates() || getLevel().isClientSide() && config.predicts())
                 ? new WeaponFireControl(this, config) : null;
