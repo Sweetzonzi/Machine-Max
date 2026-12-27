@@ -54,7 +54,11 @@
         "max_angular_velocity": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "武器站在世界空间的最大跟瞄转速（度/秒）。180 度/秒时转过 45 度用时 0.25 秒。"
+          "description": "武器站基础方向在世界空间的最大跟瞄转速（度/秒）。180 度/秒时基础方向转过 45 度用时 0.25 秒。"
+        },
+        "free_aim_angle": {
+          "type": "number", "minimum": 0, "maximum": 180, "default": 2,
+          "description": "以基础跟瞄方向为轴的自由瞄准半角（度）。锥内立即对准，锥外指向最近的锥边。修正不累积，逻辑后坐在修正后叠加。设为 0 关闭自由瞄准。"
         },
         "recoil_kick_half_life": {
           "type": "number", "exclusiveMinimum": 0, "default": 0.015,

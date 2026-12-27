@@ -54,7 +54,11 @@
         "max_angular_velocity": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "Maximum world-space tracking speed in degrees per second. At 180 degrees per second a 45-degree turn takes 0.25 seconds."
+          "description": "Maximum world-space turn rate of the station's base aim direction in degrees per second. At 180 degrees per second the base turns 45 degrees in 0.25 seconds."
+        },
+        "free_aim_angle": {
+          "type": "number", "minimum": 0, "maximum": 180, "default": 2,
+          "description": "Half-angle in degrees of the free aim cone around the base direction. Aim follows the target instantly inside the cone and stops at its nearest edge outside it. The offset does not accumulate. Logical recoil applies afterward. Set to 0 to disable free aim."
         },
         "recoil_kick_half_life": {
           "type": "number", "exclusiveMinimum": 0, "default": 0.015,

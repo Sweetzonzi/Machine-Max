@@ -86,6 +86,23 @@ final class WeaponRingLayer {
     }
 
     /**
+     * 客户端主线程按横线中轴上的采样点为指向环留白。多槽时留白半径包含短刻。
+     *
+     * @param x 采样点距画面左侧的 GUI 像素数
+     * @param y 采样点距画面上侧的 GUI 像素数
+     * @return 采样点是否位于任一可见环的留白区内
+     */
+    boolean coversBar(float x, float y) {
+        float radius = Integer.bitCount(activeSlots) > 1 ? EXTENT : TUBE_SIZE * .5f;
+        for (int i = 0; i < rings.size(); i++) {
+            Ring ring = rings.get(i);
+            float dx = ring.x - x, dy = ring.y - y;
+            if (dx * dx + dy * dy < radius * radius) return true;
+        }
+        return false;
+    }
+
+    /**
      * 客户端主线程绘制普通层及对准层。单管、严格同心或彼此分离时直接画到 GUI。
      * 轮廓可能相交时只处理覆盖到的小块，跨块图元按同一物理像素网格裁剪。
      *

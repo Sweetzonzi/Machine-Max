@@ -1,32 +1,38 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr.Aim;
-import net.minecraft.world.phys.Vec2;
+import io.github.sweetzonzi.machine_max.util.geometry.Vec2;
 import net.minecraft.world.phys.Vec3;
 
 /** 物理线程积分站级后坐，客户端主线程仅在物理快照屏障处采集偏角。 */
 final class WeaponRecoil {
-    private double pendingX, pendingY;
-    private double confirmedX, confirmedY;
-
-    /** 客户端收包只写主线程累加器。 */
-    void confirm(double right, double up) {
-        confirmedX += right;
-        confirmedY += up;
-    }
-    private double vx, vy;
-    private double x, y;
+    // 两轴分别向右、向上为正。冲击和角速度用度/秒，偏角和快照用度。
+    private Vec2 pending = Vec2.ZERO;
+    private Vec2 confirmed = Vec2.ZERO;
+    private Vec2 velocity = Vec2.ZERO;
+    private Vec2 offset = Vec2.ZERO;
     private Vec2 previous = Vec2.ZERO, current = Vec2.ZERO;
+
+    /**
+     * 客户端主线程收包时累加确认的冲击。
+     *
+     * @param kick 本发的角速度增量（度/秒）
+     */
+    void confirm(Vec2 kick) {
+        confirmed = confirmed == Vec2.ZERO ? kick : confirmed.add(kick);
+    }
 
     /**
      * 客户端主线程在物理步暂停的快照事件中保存两轴角度，与枪口小环共用插值区间。
      * 样本随本站的空间重置一起释放。
      */
     void capture() {
-        queue(confirmedX, confirmedY);
-        confirmedX = confirmedY = 0;
+        if (confirmed != Vec2.ZERO) {
+            queue(confirmed);
+            confirmed = Vec2.ZERO;
+        }
         previous = current;
-        current = x == 0 && y == 0 ? Vec2.ZERO : new Vec2((float) x, (float) y);
+        current = offset;
     }
 
     /**
@@ -36,56 +42,88 @@ final class WeaponRecoil {
      * @return 向右、向上为正的偏角（度），无后坐时返回零向量
      */
     Vec2 interpolate(float partialTick) {
-        if (previous == current) return current;
-        return new Vec2(previous.x + (current.x - previous.x) * partialTick,
-                previous.y + (current.y - previous.y) * partialTick);
+        if (previous == current || partialTick == 1) return current;
+        if (partialTick == 0) return previous;
+        return previous.add(current.sub(previous).mul(partialTick));
     }
 
-    /** 各管出膛时累计本步冲击，不改变本步任何管的执行方向。 */
-    void queue(double right, double up) {
-        pendingX += right;
-        pendingY += up;
+    /**
+     * 物理线程在出膛时、客户端主线程在快照屏障处累计本步冲击，步末统一生效。
+     *
+     * @param kick 角速度增量（度/秒）
+     */
+    void queue(Vec2 kick) {
+        pending = pending == Vec2.ZERO ? kick : pending.add(kick);
     }
 
     /** 物理步结束，各管已完成出膛。偏角在冲击时刻连续。 */
     void finishStep() {
-        vx += pendingX;
-        vy += pendingY;
-        pendingX = pendingY = 0;
+        if (pending == Vec2.ZERO) return;
+        velocity = velocity == Vec2.ZERO ? pending : velocity.add(pending);
+        pending = Vec2.ZERO;
     }
 
-    /** 每个物理步开始时解析积分，包括没有有效目标的时段。dt 以秒计。 */
+    /**
+     * 物理线程在每步开始时积分，没有有效目标时后坐也会回正。
+     *
+     * @param aim 武器站跟瞄与后坐配置
+     * @param dt 物理步长（秒，正数）
+     */
     void advance(Aim aim, double dt) {
-        if (vx == 0 && vy == 0 && x == 0 && y == 0) return;
+        if (velocity == Vec2.ZERO && offset == Vec2.ZERO) return;
         double a = Math.log(2) / aim.recoilKickHalfLife();
         double b = Math.log(2) / aim.recoilRecoveryHalfLife();
         double kick = Math.exp(-a * dt), recovery = Math.exp(-b * dt);
         double gap = Math.abs(a - b);
         double k = gap == 0 ? dt * kick : Math.max(kick, recovery) * -Math.expm1(-gap * dt) / gap;
-        x = recovery * x + k * vx;
-        y = recovery * y + k * vy;
-        vx *= kick;
-        vy *= kick;
-        if (Math.max(Math.abs(vx), Math.abs(vy)) < 1e-10 && Math.max(Math.abs(x), Math.abs(y)) < 1e-10) {
-            vx = vy = x = y = 0;
+        offset = offset.mul(recovery).add(velocity.mul(k));
+        velocity = velocity.mul(kick);
+        if (Math.max(Math.abs(velocity.x()), Math.abs(velocity.y())) < 1e-10
+                && Math.max(Math.abs(offset.x()), Math.abs(offset.y())) < 1e-10) {
+            velocity = offset = Vec2.ZERO;
         }
     }
 
     /**
-     * 将右、上两个切向分量合成一次大圆旋转，保持瞄准距离。竖直时以面向 +Z 的右轴为基准。
-     * 返回值只用于执行点，不写回基础跟随方向。
+     * 物理线程随跟瞄基础方向一起发布本步后坐，主线程可在新目标方向上应用同一份偏角。
+     *
+     * @return 不含待结算冲击的不可变偏角（度）
+     */
+    Vec2 offset() {
+        return offset;
+    }
+
+    /**
+     * 物理线程计算本步自由瞄准后的执行点。
+     *
+     * @param origin 稳定世界起点（格）
+     * @param followed 自由瞄准修正后的世界点（格）
+     * @return 叠加后坐偏角的等距世界点
      */
     Vec3 apply(Vec3 origin, Vec3 followed) {
-        if (x == 0 && y == 0) return followed;
+        return apply(origin, followed, offset);
+    }
+
+    /**
+     * 主线程和物理线程将两轴偏角合成一次大圆旋转。竖直时以面向 +Z 的右轴为基准。
+     *
+     * @param origin 稳定世界起点（格）
+     * @param followed 自由瞄准修正后的世界点（格），与起点不重合
+     * @param offset 右、上两轴的后坐偏角（度）
+     * @return 等距执行点，无后坐时直接返回输入点
+     */
+    static Vec3 apply(Vec3 origin, Vec3 followed, Vec2 offset) {
+        if (offset == Vec2.ZERO) return followed;
+        double angle = offset.length();
+        if (angle == 0) return followed;
         Vec3 delta = followed.subtract(origin);
         double distance = delta.length();
         Vec3 forward = delta.scale(1 / distance);
         double flat = forward.horizontalDistance();
         Vec3 right = flat > 1e-12 ? new Vec3(-forward.z / flat, 0, forward.x / flat) : new Vec3(-1, 0, 0);
         Vec3 up = right.cross(forward);
-        double angle = Math.hypot(x, y);
         double radians = Math.toRadians(angle);
-        Vec3 tangent = right.scale(x).add(up.scale(y));
+        Vec3 tangent = right.scale(offset.x()).add(up.scale(offset.y()));
         return origin.add(delta.scale(Math.cos(radians))).add(tangent.scale(distance * Math.sin(radians) / angle));
     }
 }

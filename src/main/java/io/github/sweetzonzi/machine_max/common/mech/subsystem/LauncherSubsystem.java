@@ -41,6 +41,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.m
 import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
 import io.github.sweetzonzi.machine_max.common.registry.MMEntityDataSerializers;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectileTablePayload;
+import io.github.sweetzonzi.machine_max.util.geometry.Vec2;
 import jme3utilities.math.MyQuaternion;
 import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
@@ -125,7 +126,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     private final ConcurrentLinkedQueue<PendingFire> pendingFires = new ConcurrentLinkedQueue<>();
     /** 仅保留物理步需要的引用。方向在逻辑模式是退化时的世界方向，否则是已到达的局部角。 */
     private record PendingFire(BallisticProjectileType round, Entity shooter, Vec3 target, Vec3 execution,
-                               Vec3 direction, boolean logical, @Nullable WeaponRecoil station, double right, double up) {}
+                               Vec3 direction, boolean logical, @Nullable WeaponRecoil station, Vec2 kick) {}
 
     // ——— 制导弹的目标推送（物理线程内闭环） ———
 
@@ -475,8 +476,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
             effects().fire(resolveRound(fire.type(i)), playedCycle != cycle);
             playedCycle = cycle;
             if (station != null && recoil != null) {
-                recoil.sample(fire.firstShot + i, fire.burst + i);
-                station.confirmedRecoil(recoil.right, recoil.up);
+                station.confirmedRecoil(recoil.sample(fire.firstShot + i, fire.burst + i));
             }
         }
         if (fire.count > 0 && WeaponTrace.isEnabled())
@@ -745,12 +745,11 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         var request = trigger.request;
         var station = request == null || recoil == null ? null : request.station;
         long burst = firePhase.roundsInBurst();
-        if (recoil != null) recoil.commit(burst);
+        Vec2 kick = recoil == null ? Vec2.ZERO : recoil.commit(burst);
         seedTrajectoryTerrain(round, approved);
         boolean logical = logical(request);
         pendingFires.add(new PendingFire(round, trigger.shooter(), request == null ? trigger.aimPoint() : request.target,
-                trigger.aimPoint(), logical ? approved.direction : approved.local, logical, station,
-                recoil == null ? 0 : recoil.right, recoil == null ? 0 : recoil.up));
+                trigger.aimPoint(), logical ? approved.direction : approved.local, logical, station, kick));
         if (request != null) request.committed(this);
         var segment = getSubPart().part.assembly.getSubsystemController().fireSegment(this);
         if (segment.count == 0 && station != null) {
@@ -816,7 +815,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         PendingFire pending;
         while ((pending = pendingFires.poll()) != null) {
             fireSingle(pending);
-            if (pending.station != null) pending.station.queue(pending.right, pending.up);
+            if (pending.station != null) pending.station.queue(pending.kick);
         }
     }
 

@@ -12,6 +12,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.LauncherSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr.Aim;
 import jme3utilities.math.MyQuaternion;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
@@ -21,20 +22,89 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 只用世界坐标和瞄准输入验证物理线程的执行指向与主线程的测距边界。 */
 class WeaponAimTest {
-    /** 主线程只重建世界点。一次游戏刻内反复判定不会消耗转向预算。 */
+    private static final Aim LIMITED = new Aim(180, .015f, .12f, 0);
+
+    /** 关闭自由瞄准时，主线程只重建世界点。一次游戏刻内反复判定不会消耗转向预算。 */
     @Test
     void projectUsesNewRangeAndSampledWorldDirectionWithoutStepping() {
         var tracker = new WeaponAim.Tracker();
         Vec3 eye = new Vec3(5, 2, 3);
         Vec3 target = eye.add(30, 0, 0);
-        assertEquals(target, WeaponAim.project(eye, target, tracker.direction()));
-        tracker.step(Vec3.ZERO, new Vec3(0, 0, 1), 90, .01);
+        assertEquals(target, WeaponAim.project(eye, target, tracker.direction(), 0));
+        tracker.step(Vec3.ZERO, new Vec3(0, 0, 1), LIMITED, .01);
         for (int i = 0; i < 100; i++) {
-            assertEquals(eye.add(0, 0, 30), WeaponAim.project(eye, target, tracker.direction()));
+            assertEquals(eye.add(0, 0, 30), WeaponAim.project(eye, target, tracker.direction(), 0));
         }
-        assertEquals(eye.add(0, 0, 5), WeaponAim.project(eye, eye.add(3, 4, 0), tracker.direction()));
-        assertNull(WeaponAim.project(eye, eye, tracker.direction()));
-        assertNull(WeaponAim.project(null, target, tracker.direction()));
+        assertEquals(eye.add(0, 0, 5), WeaponAim.project(eye, eye.add(3, 4, 0), tracker.direction(), 0));
+        assertNull(WeaponAim.project(eye, eye, tracker.direction(), 0));
+        assertNull(WeaponAim.project(null, target, tracker.direction(), 0));
+    }
+
+    /** 主线程与本次扳机一起收到的新目标可以用完整半角，斜向偏差也只有一个角度预算。 */
+    @Test
+    void freeAimUsesCurrentTargetWithinOneCone() {
+        var eye = new Vec3(5, 8, -7);
+        var front = new Vec3(0, 0, 1);
+        for (double degrees : new double[]{0, .5, 1, 1.999, 2, 2.001, 10, 90}) {
+            double angle = Math.toRadians(degrees);
+            double xy = 60 * Math.sin(angle) / Math.sqrt(2);
+            Vec3 target = eye.add(xy, xy, 60 * Math.cos(angle));
+            Vec3 point = WeaponAim.project(eye, target, front, 2);
+            Vec3 delta = point.subtract(eye);
+            assertEquals(60, delta.length(), 1e-9);
+            assertEquals(delta.x, delta.y, 1e-9);
+            double actual = Math.toDegrees(Math.atan2(Math.hypot(delta.x, delta.y), delta.z));
+            assertEquals(Math.min(2, degrees), actual, 1e-9);
+            if (degrees < 2) assertSame(target, point);
+        }
+        Vec3 back = eye.add(0, 0, -24);
+        assertSame(back, WeaponAim.project(eye, back, front, 180));
+        Vec3 edge = WeaponAim.project(eye, back, front, 2).subtract(eye);
+        assertEquals(2, Math.toDegrees(Math.acos(edge.normalize().z)), 1e-9);
+        assertEquals(24, edge.length(), 1e-9);
+    }
+
+    /** 两种物理频率下连续转向，反复重算执行点不能把自由偏角累加进基础方向。 */
+    @Test
+    void movingAimCannotAccumulateFreeAngle() {
+        var aim = new Aim(180, .015f, .12f, 2);
+        for (int hz : new int[]{60, 100}) {
+            var tracker = new WeaponAim.Tracker();
+            tracker.step(Vec3.ZERO, new Vec3(0, 0, 50), aim, 1.0 / hz);
+            for (int i = 1; i <= 20; i++) {
+                double angle = Math.toRadians(6 * i);
+                Vec3 target = new Vec3(Math.sin(angle), 0, Math.cos(angle)).scale(50);
+                Vec3 point = tracker.step(Vec3.ZERO, target, aim, 1.0 / hz);
+                Vec3 base = tracker.direction();
+                double limit = 180.0 * i / hz;
+                assertEquals(limit, Math.toDegrees(Math.atan2(base.x, base.z)), 1e-9);
+                assertEquals(limit + 2, Math.toDegrees(Math.atan2(point.x, point.z)), 1e-9);
+                for (int n = 0; n < 3; n++) {
+                    assertEquals(point, WeaponAim.project(Vec3.ZERO, target, base, 2));
+                }
+            }
+        }
+    }
+
+    /** 内容包加载时缺省半角为 2 度，端点可用，拒绝越界和非有限角度。 */
+    @Test
+    void freeAimAngleDefaultsAndBounds() {
+        var codec = Aim.CODEC;
+        var json = JsonParser.parseString("{\"max_angular_velocity\":180}").getAsJsonObject();
+        assertEquals(2f, codec.parse(JsonOps.INSTANCE, json).getOrThrow().freeAimAngle());
+        json.addProperty("recoil_kick_half_life", .03f);
+        json.addProperty("recoil_recovery_half_life", .1f);
+        assertEquals(new Aim(180, .03f, .1f, 2), codec.parse(JsonOps.INSTANCE, json).getOrThrow());
+        for (float angle : new float[]{0, .25f, 2, 180}) {
+            json.addProperty("free_aim_angle", angle);
+            var aim = codec.parse(JsonOps.INSTANCE, json).getOrThrow();
+            assertEquals(angle, aim.freeAimAngle());
+            assertEquals(aim, codec.parse(JsonOps.INSTANCE, codec.encodeStart(JsonOps.INSTANCE, aim).getOrThrow()).getOrThrow());
+        }
+        for (float bad : new float[]{-.01f, 180.01f, Float.NaN, Float.POSITIVE_INFINITY}) {
+            json.addProperty("free_aim_angle", bad);
+            assertTrue(codec.parse(JsonOps.INSTANCE, json).isError());
+        }
     }
 
     /** 型号缺省必须保持刚性炮管和无站级限速的组合，逻辑管独立支持反解。 */
@@ -60,9 +130,14 @@ class WeaponAimTest {
         assertTrue(launcher.parse(JsonOps.INSTANCE, mode).isError());
 
         var controller = WeaponControllerSubsystemStaticAttr.CODEC.codec();
-        assertTrue(controller.parse(JsonOps.INSTANCE, JsonParser.parseString("{}")).getOrThrow().getAim().isEmpty());
+        var direct = controller.parse(JsonOps.INSTANCE, JsonParser.parseString("{}")).getOrThrow();
+        assertTrue(direct.getAim().isEmpty());
+        assertFalse(controller.encodeStart(JsonOps.INSTANCE, direct).getOrThrow().getAsJsonObject().has("aim"));
         var spec = JsonParser.parseString("{\"aim\":{\"max_angular_velocity\":180}}").getAsJsonObject();
-        assertEquals(180, controller.parse(JsonOps.INSTANCE, spec).getOrThrow().getAim().orElseThrow().maxAngularVelocity());
+        var limited = controller.parse(JsonOps.INSTANCE, spec).getOrThrow();
+        assertEquals(new Aim(180, .015f, .12f, 2), limited.getAim().orElseThrow());
+        var encoded = controller.encodeStart(JsonOps.INSTANCE, limited).getOrThrow().getAsJsonObject();
+        assertEquals(spec.get("aim"), encoded.get("aim"));
         for (float bad : new float[]{0, -1, Float.NaN, Float.POSITIVE_INFINITY}) {
             spec.getAsJsonObject("aim").addProperty("max_angular_velocity", bad);
             assertTrue(controller.parse(JsonOps.INSTANCE, spec).isError());
@@ -110,13 +185,13 @@ class WeaponAimTest {
         for (int hz : new int[]{60, 100}) {
             var tracker = new WeaponAim.Tracker();
             var start = new Vec3(0, 0, 64);
-            assertNull(tracker.step(null, start, 180, 1.0 / hz));
-            assertNull(tracker.step(start, start, 180, 1.0 / hz));
-            assertSame(start, tracker.step(Vec3.ZERO, start, 180, 1.0 / hz));
+            assertNull(tracker.step(null, start, LIMITED, 1.0 / hz));
+            assertNull(tracker.step(start, start, LIMITED, 1.0 / hz));
+            assertSame(start, tracker.step(Vec3.ZERO, start, LIMITED, 1.0 / hz));
             for (int i = 1; i <= hz / 4; i++) {
                 var eye = new Vec3(.01 * i, 5, .1);
                 var point = eye.add(48, 0, 48);
-                var q = tracker.step(eye, point, 180, 1.0 / hz);
+                var q = tracker.step(eye, point, LIMITED, 1.0 / hz);
                 Vec3 line = q.subtract(eye);
                 assertEquals(180.0 * i / hz, Math.toDegrees(Math.atan2(line.x, line.z)), 1e-8);
                 assertEquals(eye.distanceTo(point), line.length(), 1e-8);
@@ -130,13 +205,13 @@ class WeaponAimTest {
         var tracker = new WeaponAim.Tracker();
         Vec3 front = new Vec3(0, 0, 30);
         Vec3 back = front.scale(-1);
-        tracker.step(Vec3.ZERO, front, 180, .01);
-        assertNull(tracker.step(Vec3.ZERO, new Vec3(Double.NaN, 0, 0), 180, .01));
-        Vec3 mid = tracker.step(Vec3.ZERO, back, 180, .5);
+        tracker.step(Vec3.ZERO, front, LIMITED, .01);
+        assertNull(tracker.step(Vec3.ZERO, new Vec3(Double.NaN, 0, 0), LIMITED, .01));
+        Vec3 mid = tracker.step(Vec3.ZERO, back, LIMITED, .5);
         assertEquals(0, mid.z, 1e-8);
         assertEquals(30, mid.length(), 1e-8);
         tracker.reset();
-        assertSame(back, tracker.step(Vec3.ZERO, back, 180, .01));
+        assertSame(back, tracker.step(Vec3.ZERO, back, LIMITED, .01));
     }
 
     @Test

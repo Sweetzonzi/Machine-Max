@@ -5,6 +5,7 @@ import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.LauncherRecoilAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.LauncherSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr.Aim;
+import io.github.sweetzonzi.machine_max.util.geometry.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -15,7 +16,32 @@ import static org.junit.jupiter.api.Assertions.*;
 class LogicalRecoilTest {
     private static final UUID PART = UUID.fromString("911fbf41-a2f7-47d3-9061-c01d6a678ba0");
     private static final Vec3 FRONT = new Vec3(0, 0, 100);
-    private static final Aim AIM = new Aim(180);
+    private static final Aim AIM = new Aim(180, .015f, .12f, 2);
+
+    /** 主线程据同一步的基础方向和后坐样本压枪，下一步回正不能修改已捕获的偏角。 */
+    @Test
+    void manualCorrectionPrecedesFrozenRecoil() {
+        var station = new WeaponRecoil();
+        station.queue(new Vec2(0, 180));
+        station.finishStep();
+        station.advance(AIM, .01);
+        var sampled = station.offset();
+        assertTrue(sampled.y() > 1 && sampled.y() < AIM.freeAimAngle());
+        Vec3 base = FRONT.normalize();
+        Vec3 straight = WeaponAim.project(Vec3.ZERO, FRONT, base, AIM.freeAimAngle());
+        assertEquals(sampled.y(), pitch(station), 1e-9);
+        assertEquals(station.apply(Vec3.ZERO, straight), WeaponRecoil.apply(Vec3.ZERO, straight, sampled));
+        station.advance(AIM, .01);
+        assertNotEquals(sampled, station.offset());
+        for (double down : new double[]{0, .5, sampled.y(), 5}) {
+            double angle = Math.toRadians(down);
+            Vec3 target = new Vec3(0, -Math.sin(angle), Math.cos(angle)).scale(100);
+            Vec3 followed = WeaponAim.project(Vec3.ZERO, target, base, AIM.freeAimAngle());
+            Vec3 shot = WeaponRecoil.apply(Vec3.ZERO, followed, sampled);
+            assertEquals(sampled.y() - Math.min(down, 2), Math.toDegrees(Math.atan2(shot.y, shot.z)), 1e-9);
+            assertEquals(100, shot.length(), 1e-9);
+        }
+    }
 
     private static LauncherRecoil launcher(String fields) {
         var profile = LauncherRecoilAttr.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(fields)).getOrThrow();
@@ -73,12 +99,12 @@ class LogicalRecoilTest {
             int changes = 0;
             for (int n = 1; n <= samples * mean; n++) {
                 var kick = gun.sample(n, 0);
-                double x = kick.right, y = kick.up - 1;
-                xy += x * y;
+                double x = kick.x();
+                xy += x * (kick.y() - 1);
                 if (x * last < 0) changes++;
                 last = x;
                 bins[n % mean][(int) ((x + 1) * 5)]++;
-                if (biased.sample(n, 0).right > 0) right[n % mean]++;
+                if (biased.sample(n, 0).x() > 0) right[n % mean]++;
             }
             assertEquals(mean, (double) samples * mean / changes, .06);
             assertEquals(0, xy / (samples * mean), .004);
@@ -97,17 +123,15 @@ class LogicalRecoilTest {
         long start = (1L << 54) + 85;
         server.baseline(start);
         client.baseline(start);
-        assertEquals(0, client.up);
+        assertEquals(start, client.shotIndex());
+        Vec2 last = Vec2.ZERO;
         for (int i = 0; i < 10; ++i) {
-            server.commit(i);
-            client.sample(start + i + 1, i);
+            var expected = server.commit(i);
+            last = client.sample(start + i + 1, i);
             assertEquals(server.shotIndex(), client.shotIndex());
-            assertEquals(server.right, client.right);
-            assertEquals(server.up, client.up);
+            assertEquals(expected, last);
         }
-        double last = client.right;
-        client.sample(server.shotIndex() + 1, 0);
-        assertNotEquals(last, client.right);
+        assertNotEquals(last.x(), client.sample(server.shotIndex() + 1, 0).x());
     }
 
     @Test
@@ -119,7 +143,7 @@ class LogicalRecoilTest {
             for (int tick = 0; tick < 160 && gun.shotIndex() < 10; tick++) {
                 phase.tick(interval, true, () -> {
                     var kick = gun.commit(phase.roundsInBurst());
-                    assertEquals(60 + 5 * Math.min(5, kick.shotIndex() - 1), kick.up, 1e-6);
+                    assertEquals(60 + 5 * Math.min(5, gun.shotIndex() - 1), kick.y(), 1e-6);
                     return true;
                 });
             }
@@ -159,8 +183,8 @@ class LogicalRecoilTest {
         assertEquals(2, phase.tick(interval, true, () -> {
             if (gun.shotIndex() == 2) return false;
             var kick = gun.commit(phase.roundsInBurst());
-            assertEquals(10 * kick.shotIndex(), kick.right);
-            assertEquals(50 + 10 * kick.shotIndex(), kick.up);
+            assertEquals(10 * gun.shotIndex(), kick.x());
+            assertEquals(50 + 10 * gun.shotIndex(), kick.y());
             return true;
         }));
         for (int tick = 0; tick < 30; tick++) assertEquals(0, phase.tick(interval, true, () -> false));
@@ -170,8 +194,8 @@ class LogicalRecoilTest {
         assertEquals(2, gun.shotIndex());
         assertEquals(3, phase.tick(interval, true, () -> {
             var kick = gun.commit(phase.roundsInBurst());
-            assertEquals(30, kick.right);
-            assertEquals(80, kick.up);
+            assertEquals(30, kick.x());
+            assertEquals(80, kick.y());
             return true;
         }));
         assertEquals(5, phase.roundsInBurst());
@@ -182,11 +206,34 @@ class LogicalRecoilTest {
         return Math.toDegrees(Math.asin(station.apply(Vec3.ZERO, FRONT).y / FRONT.z));
     }
 
+    /** 客户端收包时累计，快照处只消费一次，后续与服务端的同批出膛结果逐步一致。 */
+    @Test
+    void confirmedKicksMatchPhysicsQueueAcrossCaptures() {
+        var client = new WeaponRecoil();
+        var server = new WeaponRecoil();
+        for (var kick : new Vec2[]{new Vec2(-12.0000001, 47.25), new Vec2(12, 15)}) {
+            client.confirm(kick);
+            server.queue(kick);
+        }
+        client.capture();
+        assertEquals(Vec2.ZERO, client.offset());
+        for (int i = 0; i < 10; ++i) {
+            server.finishStep();
+            client.finishStep();
+            server.advance(AIM, .01);
+            client.advance(AIM, .01);
+            client.capture();
+            assertTrue(server.offset().x() < 0);
+            assertEquals(server.offset(), client.offset());
+            assertEquals(server.offset(), client.interpolate(1));
+        }
+    }
+
     @Test
     void presentationFollowsSnapshotsAndCannotAdvanceRecovery() {
         var station = new WeaponRecoil();
         station.capture();
-        station.queue(-30, 60);
+        station.queue(new Vec2(-30, 60));
         station.finishStep();
         station.advance(AIM, .05);
         assertEquals(0, station.interpolate(1).lengthSquared());
@@ -194,24 +241,25 @@ class LogicalRecoilTest {
         double peak = Math.toDegrees(Math.acos(station.apply(Vec3.ZERO, FRONT).normalize().z));
         var angle = station.interpolate(1);
         assertEquals(peak, angle.length(), 1e-5);
-        assertEquals(-angle.y / 2, angle.x, 1e-6);
-        assertTrue(angle.y > 0);
+        assertEquals(-angle.y() / 2, angle.x(), 1e-6);
+        assertTrue(angle.y() > 0);
         assertEquals(0, station.interpolate(0).lengthSquared());
-        assertEquals(angle.y / 2, station.interpolate(.5f).y, 1e-6);
+        assertEquals(angle.y() / 2, station.interpolate(.5f).y(), 1e-6);
         station.advance(AIM, .15);
-        assertEquals(angle.x, station.interpolate(1).x);
+        assertEquals(angle.x(), station.interpolate(1).x());
         station.capture();
-        assertEquals(angle.y, station.interpolate(0).y);
-        assertTrue(station.interpolate(1).y < angle.y);
+        assertEquals(angle.y(), station.interpolate(0).y());
+        assertTrue(station.interpolate(1).y() < angle.y());
         assertEquals(0, new WeaponRecoil().interpolate(1).lengthSquared());
     }
 
     @Test
     void analyticResponseHasNoInstantJumpAndStableEqualRateLimit() {
         for (int hz : new int[]{60, 100}) {
-            for (Aim aim : new Aim[]{AIM, new Aim(180, .12f, .12f), new Aim(180, .12f, Math.nextUp(.12f))}) {
+            for (Aim aim : new Aim[]{AIM, new Aim(180, .12f, .12f, 2),
+                    new Aim(180, .12f, Math.nextUp(.12f), 2)}) {
                 var station = new WeaponRecoil();
-                station.queue(0, 60);
+                station.queue(new Vec2(0, 60));
                 station.finishStep();
                 assertSame(FRONT, station.apply(Vec3.ZERO, FRONT));
                 for (int i = 1; i <= hz; i++) {
@@ -219,7 +267,7 @@ class LogicalRecoilTest {
                     if (i == hz / 20 && aim == AIM) assertEquals(.965, pitch(station), .001);
                     if (i == hz / 10) {
                         assertEquals(aim == AIM ? .818 : 6 * Math.pow(.5, .1 / .12), pitch(station), .001);
-                        station.queue(0, 60);
+                        station.queue(new Vec2(0, 60));
                         double before = pitch(station);
                         station.finishStep();
                         assertEquals(before, pitch(station));
@@ -235,24 +283,27 @@ class LogicalRecoilTest {
         for (int hz : new int[]{60, 100}) {
             var a = new WeaponRecoil();
             var b = new WeaponRecoil();
-            a.queue(-40, 30);
+            a.queue(new Vec2(-40, 30));
             a.advance(AIM, 1.0 / hz);
-            a.queue(80, 40);
-            b.queue(80, 40);
-            b.queue(-40, 30);
+            a.queue(new Vec2(80, 40));
+            b.queue(new Vec2(80, 40));
+            b.queue(new Vec2(-40, 30));
             b.advance(AIM, 1.0 / hz);
             assertSame(FRONT, a.apply(Vec3.ZERO, FRONT));
             assertSame(FRONT, b.apply(Vec3.ZERO, FRONT));
             a.finishStep();
             b.finishStep();
             var tracker = new WeaponAim.Tracker();
-            tracker.step(Vec3.ZERO, FRONT, 180, 1.0 / hz);
+            tracker.step(Vec3.ZERO, FRONT, AIM, 1.0 / hz);
             Vec3 target = new Vec3(100, 0, 100);
             for (int step = 1; step <= hz / 4; step++) {
                 a.advance(AIM, 1.0 / hz);
                 b.advance(AIM, 1.0 / hz);
-                var followed = tracker.step(Vec3.ZERO, target, 180, 1.0 / hz);
-                assertEquals(180.0 * step / hz, Math.toDegrees(Math.atan2(followed.x, followed.z)), 1e-9);
+                var followed = tracker.step(Vec3.ZERO, target, AIM, 1.0 / hz);
+                var base = tracker.direction();
+                assertEquals(180.0 * step / hz, Math.toDegrees(Math.atan2(base.x, base.z)), 1e-9);
+                assertEquals(Math.min(45, 180.0 * step / hz + AIM.freeAimAngle()),
+                        Math.toDegrees(Math.atan2(followed.x, followed.z)), 1e-9);
                 if (step == hz / 4) assertTrue(followed.distanceTo(target) < 1e-9);
                 Vec3 q = a.apply(Vec3.ZERO, followed);
                 assertEquals(q, b.apply(Vec3.ZERO, followed));

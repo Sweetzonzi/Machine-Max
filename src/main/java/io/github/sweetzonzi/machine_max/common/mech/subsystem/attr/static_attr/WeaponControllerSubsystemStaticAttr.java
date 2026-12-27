@@ -5,6 +5,7 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControlConfig;
 import lombok.Getter;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Optional;
@@ -32,27 +33,29 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
     );
 
     /**
-     * 武器站的转向和逻辑后坐。转速仅限制主动跟随，半衰期均为有限正数。
+     * 武器站的基础跟瞄、自由瞄准和逻辑后坐。转速仅限制基础方向，半衰期均为有限正数。
      *
      * @param maxAngularVelocity 每秒最大转角，单位为度
      * @param recoilKickHalfLife 冲击角速度分量的半衰期（秒）
      * @param recoilRecoveryHalfLife 后坐偏角的回正半衰期（秒）
+     * @param freeAimAngle 基础方向到后坐前指向的最大即时偏角（度，0 至 180），0 关闭自由瞄准
      */
-    public record Aim(float maxAngularVelocity, float recoilKickHalfLife, float recoilRecoveryHalfLife) {
+    public record Aim(float maxAngularVelocity, float recoilKickHalfLife, float recoilRecoveryHalfLife,
+                      float freeAimAngle) {
+        private static final float DEFAULT_FREE_AIM_ANGLE = 2f;
         private static final Codec<Float> POSITIVE = Codec.floatRange(Float.MIN_VALUE, Float.MAX_VALUE);
         public static final Codec<Aim> CODEC = RecordCodecBuilder.create(i -> i.group(
                 POSITIVE.fieldOf("max_angular_velocity").forGetter(Aim::maxAngularVelocity),
                 POSITIVE.optionalFieldOf("recoil_kick_half_life", .015f).forGetter(Aim::recoilKickHalfLife),
-                POSITIVE.optionalFieldOf("recoil_recovery_half_life", .12f).forGetter(Aim::recoilRecoveryHalfLife)
+                POSITIVE.optionalFieldOf("recoil_recovery_half_life", .12f).forGetter(Aim::recoilRecoveryHalfLife),
+                Codec.floatRange(0f, 180f).optionalFieldOf("free_aim_angle", DEFAULT_FREE_AIM_ANGLE)
+                        .forGetter(Aim::freeAimAngle)
         ).apply(i, Aim::new));
-
-        public Aim(float maxAngularVelocity) {
-            this(maxAngularVelocity, .015f, .12f);
-        }
     }
 
     /** 缺省时执行点直接取期望点。 */
-    private final Optional<Aim> aim;
+    @Nullable
+    private final Aim aim;
 
     /** 默认射击模式（齐射） */
     private final FireMode defaultFireMode;
@@ -81,10 +84,21 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
             FireControlConfig.FIELD.forGetter(WeaponControllerSubsystemStaticAttr::getFireControl),
             Codec.BOOL.optionalFieldOf("track_locked_target", false).forGetter(WeaponControllerSubsystemStaticAttr::isTrackLockedTarget),
             Aim.CODEC.optionalFieldOf("aim").forGetter(WeaponControllerSubsystemStaticAttr::getAim)
-    ).apply(instance, WeaponControllerSubsystemStaticAttr::new));
+    ).apply(instance, (basic, mode, interval, tolerance, inputs, sounds, fireControl, trackLockedTarget, aim) ->
+            new WeaponControllerSubsystemStaticAttr(basic, mode, interval, tolerance, inputs, sounds,
+                    fireControl, trackLockedTarget, aim.orElse(null))));
 
     /**
-     * 内容包加载时构造未启用火控的型号，主线程和物理线程只读。
+     * 供内容包编码和武器站初始化读取型号的瞄准配置，主线程与物理线程均可读取。
+     *
+     * @return 型号声明的跟瞄与后坐参数，省略 {@code aim} 时为空
+     */
+    public Optional<Aim> getAim() {
+        return Optional.ofNullable(aim);
+    }
+
+    /**
+     * 内容包加载时构造武器站的静态型号，主线程和物理线程只读。
      *
      * @param basicAttr 子系统通用属性
      * @param defaultFireMode 默认射击模式
@@ -92,63 +106,14 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
      * @param aimToleranceDeg 瞄准容差，单位为度，大于 180 时允许任意方向
      * @param controlInputs 按默认优先顺序排列的控制输入频道
      * @param sounds 子系统音效配置
-     */
-    public WeaponControllerSubsystemStaticAttr(
-            BasicAttr basicAttr,
-            FireMode defaultFireMode,
-            float rippleInterval,
-            float aimToleranceDeg,
-            List<String> controlInputs,
-            BasicSoundAttr sounds) {
-        this(basicAttr, defaultFireMode, rippleInterval, aimToleranceDeg, controlInputs, sounds, FireControlConfig.DISABLED);
-    }
-
-    /**
-     * 内容包加载时构造包含火控配置的型号，主线程和物理线程只读。
-     *
-     * @param basicAttr 子系统通用属性
-     * @param defaultFireMode 默认射击模式
-     * @param rippleInterval 轮射间隔，单位为秒
-     * @param aimToleranceDeg 瞄准容差，单位为度，大于 180 时允许任意方向
-     * @param controlInputs 按默认优先顺序排列的控制输入频道
-     * @param sounds 子系统音效配置
-     * @param fireControl 火控能力与共用距离上限，未启用时为 {@link FireControlConfig#DISABLED}
-     */
-    public WeaponControllerSubsystemStaticAttr(
-            BasicAttr basicAttr,
-            FireMode defaultFireMode,
-            float rippleInterval,
-            float aimToleranceDeg,
-            List<String> controlInputs,
-            BasicSoundAttr sounds,
-            FireControlConfig fireControl) {
-        this(basicAttr, defaultFireMode, rippleInterval, aimToleranceDeg, controlInputs, sounds, fireControl, false);
-    }
-
-    /**
-     * 内容加载时指定武器控制器的跟踪能力，独立于弹道预测与修正。
-     *
-     * @param basicAttr 子系统通用属性
-     * @param defaultFireMode 射击模式
-     * @param rippleInterval 轮射间隔，单位为秒
-     * @param aimToleranceDeg 瞄准容差，单位为度
-     * @param controlInputs 从高到低的输入频道
-     * @param sounds 音效配置
      * @param fireControl 火控能力与共用距离上限
      * @param trackLockedTarget 有效目标是否接管本机瞄准
+     * @param aim 站级跟瞄与后坐参数，为空时直接使用期望点
      */
-    public WeaponControllerSubsystemStaticAttr(
-            BasicAttr basicAttr, FireMode defaultFireMode, float rippleInterval, float aimToleranceDeg,
-            List<String> controlInputs, BasicSoundAttr sounds, FireControlConfig fireControl, boolean trackLockedTarget) {
-        this(basicAttr, defaultFireMode, rippleInterval, aimToleranceDeg, controlInputs, sounds, fireControl,
-                trackLockedTarget, Optional.empty());
-    }
-
-    /** 静态型号解码时保留可选的站级转向限制。 */
     private WeaponControllerSubsystemStaticAttr(
             BasicAttr basicAttr, FireMode defaultFireMode, float rippleInterval, float aimToleranceDeg,
             List<String> controlInputs, BasicSoundAttr sounds, FireControlConfig fireControl, boolean trackLockedTarget,
-            Optional<Aim> aim) {
+            @Nullable Aim aim) {
         super(basicAttr, sounds);
         this.aim = aim;
         this.defaultFireMode = defaultFireMode;

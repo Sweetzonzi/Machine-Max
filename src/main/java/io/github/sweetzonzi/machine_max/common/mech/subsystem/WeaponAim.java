@@ -7,6 +7,7 @@ import io.github.sweetzonzi.machine_max.common.mech.ray.InteractBoxRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr.Aim;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import net.minecraft.world.entity.Entity;
@@ -21,13 +22,62 @@ import java.util.function.BiPredicate;
  */
 record WeaponAim(Vec3 aimPoint, Vec2 relativeAim, AimTargetState.Mode mode, boolean tracking,
                  boolean firing, int priority) {
-    /** 主线程按本刻起点和距离重建执行点，不花费任何转向预算。 */
+    /**
+     * 主线程从物理快照的基础方向重新瞄向本刻目标，不推进跟瞄或消耗下一步的转角。
+     *
+     * @param origin 稳定世界起点（格）
+     * @param target 含火控补偿的期望世界点（格）
+     * @param direction 未叠加自由瞄准和后坐的世界单位向量，首次输入时可为空
+     * @param freeAimAngle 自由瞄准半角（度，0 至 180）
+     * @return 叠加后坐前的瞄准点，起点缺失或距离无效时为空
+     */
     @Nullable
-    static Vec3 project(@Nullable Vec3 origin, Vec3 target, @Nullable Vec3 direction) {
+    static Vec3 project(@Nullable Vec3 origin, Vec3 target, @Nullable Vec3 direction, float freeAimAngle) {
         if (origin == null) return null;
-        double distance = target.distanceTo(origin);
+        Vec3 offset = target.subtract(origin);
+        double distance = offset.length();
         if (!(distance > 1e-6) || !Double.isFinite(distance)) return null;
-        return direction == null ? target : origin.add(direction.scale(distance));
+        if (direction == null) return target;
+        return freeAim(origin, target, distance, direction, offset.scale(1 / distance), freeAimAngle);
+    }
+
+    /**
+     * 主线程和物理线程共用同一自由瞄准锥。修正只影响本次执行点，基础方向始终独立限速。
+     *
+     * @param origin 世界起点（格）
+     * @param target 期望世界点（格）
+     * @param distance 起点到期望点的距离（格，正数）
+     * @param base 基础跟瞄单位向量
+     * @param desired 期望单位向量
+     * @param angle 自由瞄准半角（度，0 至 180）
+     * @return 保持距离的修正点，锥内直接返回期望点以避免重建误差
+     */
+    private static Vec3 freeAim(Vec3 origin, Vec3 target, double distance, Vec3 base, Vec3 desired, float angle) {
+        if (base == desired) return target;
+        Vec3 corrected = angle == 0 ? base : turnToward(base, desired, Math.toRadians(angle));
+        return corrected == desired ? target : origin.add(corrected.scale(distance));
+    }
+
+    /**
+     * 沿最短大圆弧旋转。物理线程用于限速跟瞄，两端投影自由瞄准锥时沿用相同的掉头方向。
+     *
+     * @param from 起始世界单位向量
+     * @param to 目标世界单位向量
+     * @param limit 允许转角（弧度，非负）
+     * @return 转动后的单位向量，可直达时返回目标向量本身
+     */
+    private static Vec3 turnToward(Vec3 from, Vec3 to, double limit) {
+        double dot = Math.clamp(from.dot(to), -1, 1);
+        Vec3 tangent = to.subtract(from.scale(dot));
+        double length = tangent.length();
+        if (Math.atan2(length, dot) <= limit) return to;
+        // 恰好掉头时，选一条确定且与当前方向垂直的切线。
+        if (length < 1e-12) {
+            Vec3 axis = Math.abs(from.y) < .9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
+            tangent = axis.cross(from);
+            length = tangent.length();
+        }
+        return from.scale(Math.cos(limit)).add(tangent.scale(Math.sin(limit) / length)).normalize();
     }
 
     /** 武器站在物理线程持有的世界方向。只保存方向，稳定起点和距离随输入更新。 */
@@ -46,41 +96,24 @@ record WeaponAim(Vec3 aimPoint, Vec2 relativeAim, AimTargetState.Mode mode, bool
         }
 
         /**
-         * 物理步按最短大圆弧转向，直达时返回原点以消除近距离重建误差。
+         * 物理线程每步仅推进一次基础方向，再从该方向计算即时偏转。
          *
          * @param origin 稳定世界起点（格）
          * @param target 含补偿的期望世界点（格）
-         * @param degreesPerSecond 最大转速（度/秒）
+         * @param aim 本站的基础转速和自由瞄准半角配置
          * @param dt 物理步长（秒）
-         * @return 本步执行点，缺少有效方向时为空
+         * @return 叠加后坐前的瞄准点，缺少有效方向时为空
          */
         @Nullable
-        Vec3 step(@Nullable Vec3 origin, Vec3 target, float degreesPerSecond, double dt) {
+        Vec3 step(@Nullable Vec3 origin, Vec3 target, Aim aim, double dt) {
             if (origin == null) return null;
             Vec3 offset = target.subtract(origin);
             double distance = offset.length();
             if (!(distance > 1e-6) || !Double.isFinite(distance)) return null;
             Vec3 desired = offset.scale(1 / distance);
-            double step = Math.toRadians(degreesPerSecond) * dt;
-            if (direction == null) {
-                direction = desired;
-                return target;
-            }
-            double dot = Math.clamp(direction.dot(desired), -1, 1);
-            Vec3 tangent = desired.subtract(direction.scale(dot));
-            double length = tangent.length();
-            if (Math.atan2(length, dot) <= step) {
-                direction = desired;
-                return target;
-            }
-            // 恰好掉头时，选一条确定且与当前方向垂直的切线。
-            if (length < 1e-12) {
-                Vec3 axis = Math.abs(direction.y) < .9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
-                tangent = axis.cross(direction);
-                length = tangent.length();
-            }
-            direction = direction.scale(Math.cos(step)).add(tangent.scale(Math.sin(step) / length)).normalize();
-            return origin.add(direction.scale(distance));
+            double step = Math.toRadians(aim.maxAngularVelocity()) * dt;
+            direction = direction == null ? desired : turnToward(direction, desired, step);
+            return freeAim(origin, target, distance, direction, desired, aim.freeAimAngle());
         }
     }
 

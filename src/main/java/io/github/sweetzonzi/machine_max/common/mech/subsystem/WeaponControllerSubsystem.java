@@ -136,18 +136,28 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
 
     /** 本游戏刻的期望点 P，供 HUD 判断跟随误差。 */
     private volatile Vec3 targetPosition;
+    /** 与型号共享的只读配置，主线程和物理线程直接读取。为空时执行点等于期望点。 */
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private final WeaponControllerSubsystemStaticAttr.Aim aimConfig;
     @Getter(AccessLevel.NONE)
     private final WeaponAim.Tracker tracker = new WeaponAim.Tracker();
     @Getter(AccessLevel.NONE)
     private volatile WeaponRecoil recoil = new WeaponRecoil();
 
-    void confirmedRecoil(double right, double up) {
-        recoil.confirm(right, up);
+    /**
+     * 客户端主线程将发射确认交给当前武器站。
+     *
+     * @param kick 本发向右、向上的角速度增量（度/秒）
+     */
+    void confirmedRecoil(io.github.sweetzonzi.machine_max.util.geometry.Vec2 kick) {
+        recoil.confirm(kick);
     }
     private volatile Vec3 executionTarget;
 
-    /** 物理步末发布只读采样。station 同时标识本次空间绑定。 */
-    private record PhysicalState(WeaponRecoil station, @Nullable Vec3 direction,
+    /** 物理步末分别冻结基础方向和后坐，主线程可对同刻收到的瞄准和扳机使用新目标。station 标识空间绑定。 */
+    private record PhysicalState(WeaponRecoil station, @Nullable Vec3 baseDirection,
+                                 io.github.sweetzonzi.machine_max.util.geometry.Vec2 recoilOffset,
                                  Map<LauncherSubsystem, LauncherSubsystem.MuzzlePose> poses) {}
     /** 物理线程只消费跟瞄几何。参考管与来源身份用于标记下一次火控采样。 */
     private record Motion(WeaponAim aim, @Nullable Vec3 origin, Vec3 guidance,
@@ -171,7 +181,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * 每站每次快照采集一次，齐射与轮射共用同一对样本。
      */
     void captureRecoilSample() {
-        if (attr.staticAttribute.getAim().isPresent()) recoil.capture();
+        if (aimConfig != null) recoil.capture();
     }
 
     /**
@@ -194,9 +204,11 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * @return 水平向右、垂直向上为正的角度（度），无控制权或无逻辑后坐时为零
      */
     public Vec2 getInterpolatedRecoil(ISignalSender source, float partialTick) {
-        if (attr.staticAttribute.getAim().isEmpty() || !controlledBy(source)) return Vec2.ZERO;
+        if (aimConfig == null || !controlledBy(source)) return Vec2.ZERO;
         var slot = publishedControl;
-        return slot != null && slot.input.aimOrigin != null ? recoil.interpolate(partialTick) : Vec2.ZERO;
+        if (slot == null || slot.input.aimOrigin == null) return Vec2.ZERO;
+        var angle = recoil.interpolate(partialTick);
+        return angle.lengthSquared() == 0 ? Vec2.ZERO : new Vec2((float) angle.x(), (float) angle.y());
     }
 
     /** 装配或世界位姿发生跳变时撤销旧请求。普通换人、切锁和松开扳机不调用。 */
@@ -268,9 +280,18 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     private int selectionPriority;
     private static final EntityDataAccessor<AmmoRef> REFERENCE =
             SynchedEntityData.defineId(WeaponControllerSubsystem.class, MMEntityDataSerializers.getAMMO_REF());
+
+    /**
+     * 主线程装配武器站时解析一次型号的瞄准配置，供跟瞄、开火和后坐采样共用。
+     *
+     * @param owner 武器站所属的子系统宿主
+     * @param name 武器站在宿主内的名称
+     * @param attr 绑定静态型号的安装属性
+     */
     public WeaponControllerSubsystem(ISubsystemHost owner, String name, WeaponControllerSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
+        this.aimConfig = attr.staticAttribute.getAim().orElse(null);
     }
 
     // ==================== 同步数据 ====================
@@ -342,7 +363,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         return committedShotsThisTick;
     }
 
-    /** 主线程取得同一物理步的方向与全部枪口，按本刻输入重建执行点。 */
+    /**
+     * 主线程按本刻目标和同一物理步的基础方向、后坐与枪口重建执行点。
+     * 只瞄准和扣扳机共用修正结果，均不推进物理线程的跟瞄方向。
+     */
     void prepareAim() {
         committedShotsThisTick = 0;
         if (!getLevel().isClientSide()) ripple.tick();
@@ -364,8 +388,12 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         Vec3 target = command == null ? null : command.aimPoint();
         Vec3 execution = null;
         if (target != null && TargetLockSensor.finite(target)) {
-            execution = origin == null || attr.staticAttribute.getAim().isEmpty() ? target
-                    : WeaponAim.project(origin, target, state == null ? null : state.direction);
+            if (origin == null || aimConfig == null) {
+                execution = target;
+            } else {
+                execution = WeaponAim.project(origin, target, state == null ? null : state.baseDirection, aimConfig.freeAimAngle());
+                if (execution != null && state != null) execution = WeaponRecoil.apply(origin, execution, state.recoilOffset);
+            }
         }
         float allowed = debugAutoFire ? (debugFiring ? attr.staticAttribute.getAimToleranceDeg() : -1)
                 : triggerTolerance(slot);
@@ -385,7 +413,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
     }
 
-    /** 每步读取一次完整指向。跟瞄、后坐与关节伺服独立于本刻是否射击。 */
+    /**
+     * 物理线程先推进限速跟瞄，再叠加自由瞄准与后坐。
+     * 手臂、关节和发射器共用执行点，扳机状态不影响跟瞄。
+     */
     @Override
     public void onPrePhysicsTick() {
         super.onPrePhysicsTick();
@@ -398,12 +429,11 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         var recorder = aimTelemetry;
         var level = getPhysicsLevel();
         if (recorder != null) recorder.beginStep(level.getTickCount(), level.getTps(), input, target);
-        var aim = attr.staticAttribute.getAim().orElse(null);
         double dt = 1.0 / level.getTps();
-        if (aim != null) stepStation.advance(aim, dt);
+        if (aimConfig != null) stepStation.advance(aimConfig, dt);
         Vec3 execution = target;
-        if (aim != null && order != null && order.origin != null) {
-            execution = tracker.step(order.origin, target, aim.maxAngularVelocity(), dt);
+        if (aimConfig != null && order != null && order.origin != null) {
+            execution = tracker.step(order.origin, target, aimConfig, dt);
             if (execution != null) execution = stepStation.apply(order.origin, execution);
         }
         executionTarget = execution;
@@ -415,7 +445,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
                 input.tracking(), false, input.priority()), recorder);
     }
 
-    /** 物理步末一次发布完整采样，扣弹和判定共用同一份位置与局部角。 */
+    /**
+     * 物理线程在步末一次发布完整采样，扣弹和判定共用同一份位置与局部角。
+     * 基础方向不含自由瞄准或后坐，避免主线程重复修正。
+     */
     @Override
     public void onPostPhysicsTick() {
         super.onPostPhysicsTick();
@@ -430,9 +463,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
                 poses.put(launcher, launcher.samplePose());
             }
         }
-        Vec3 direction = tracker.direction();
-        if (direction != null) direction = station.apply(Vec3.ZERO, direction);
-        physical = new PhysicalState(station, direction, poses);
+        physical = new PhysicalState(station, tracker.direction(), station.offset(), poses);
         if (controller != null) {
             if (order != null && order.computer == controller) {
                 controller.capture(order.sender, order.revision, order.origin != null, order.reference, poses.get(order.reference));
@@ -678,7 +709,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
 
         private ShotRequest(@Nullable ControlSlot slot, WeaponAim drive, Vec3 execution, @Nullable Vec3 origin,
                             float tolerance, PhysicalState state) {
-            this.station = origin != null && attr.staticAttribute.getAim().isPresent() ? recoil : null;
+            this.station = origin != null && aimConfig != null ? recoil : null;
             this.slot = slot;
             this.debug = debugAutoFire;
             this.drive = drive;

@@ -3,11 +3,36 @@ package io.github.sweetzonzi.machine_max.client.render.gui.hud;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 无图形上下文的逐帧投影契约。掩码从低到高依次对应主手、副手、左肩和右肩。 */
 class WeaponRingLayerTest {
     private final WeaponRingLayer layer = new WeaponRingLayer();
+
+    /** 右侧横线仅在与环重叠的区间留白，远离中轴的环不遮挡左侧横线。 */
+    @Test
+    void barsYieldLocallyToVisibleRings() {
+        layer.add(1, false, new float[]{12, 0}, 200, 120);
+        layer.add(1, true, new float[]{-8, 4}, 200, 120);
+        assertFalse(layer.coversBar(107.75f, 60));
+        assertTrue(layer.coversBar(108.25f, 60));
+        assertFalse(layer.coversBar(92, 60));
+    }
+
+    /** 多槽的短刻需要更大间距。空帧和中心重合的环都放行完整横线。 */
+    @Test
+    void barClearanceTracksSlotTicksAndResetsEveryFrame() {
+        layer.add(1, true, new float[]{-12, 0}, 201, 121);
+        assertFalse(layer.coversBar(93, 60.5f));
+        layer.add(2, false, new float[]{-12, 0}, 201, 121);
+        assertTrue(layer.coversBar(93, 60.5f));
+        layer.clear();
+        assertFalse(layer.coversBar(93, 60.5f));
+        layer.add(3, true, new float[]{0, 0}, 201, 121);
+        assertFalse(layer.coversBar(94.5f, 60.5f));
+        assertFalse(layer.coversBar(106.5f, 60.5f));
+    }
 
     /** 单槽副手的两根管各自投影，亮度独立，无刻。 */
     @Test

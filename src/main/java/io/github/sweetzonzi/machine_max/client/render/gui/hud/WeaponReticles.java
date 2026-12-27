@@ -94,6 +94,7 @@ public final class WeaponReticles<H extends IWeaponControlHost & ITargetLockHost
      * @param host 本帧使用的宿主，与采样来源不一致时跳过武器指向环
      */
     public void render(GuiGraphics gui, H host) {
+        layer.clear();
         if (sampledHost != host || tubes.isEmpty()) return;
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
         float partialTick = camera.getPartialTickTime();
@@ -101,7 +102,6 @@ public final class WeaponReticles<H extends IWeaponControlHost & ITargetLockHost
         int width = gui.guiWidth();
         int height = gui.guiHeight();
         float fov = CameraController.getCurrentFov();
-        layer.clear();
         for (var entry : tubes.entrySet()) {
             var launcher = entry.getKey();
             TubeSight tube = entry.getValue();
@@ -118,6 +118,18 @@ public final class WeaponReticles<H extends IWeaponControlHost & ITargetLockHost
             layer.add(tube.slots, tube.aimed, offset, width, height);
         }
         layer.draw(gui);
+    }
+
+    /**
+     * 客户端主线程绘制发射管指向环和固定在画面中心的瞄准点。两侧横线为本帧可见的环和短刻留白。
+     * 没有受控发射管时也显示完整的中心标记。
+     *
+     * @param gui 本帧 GUI 绘制上下文
+     * @param host 本帧使用的操控宿主
+     */
+    public void renderWithCenterMark(GuiGraphics gui, H host) {
+        render(gui, host);
+        WeaponCenterMark.draw(gui, layer);
     }
 
     /**

@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.LauncherRecoilAttr;
+import io.github.sweetzonzi.machine_max.util.geometry.Vec2;
 
 import java.util.UUID;
 
@@ -12,7 +13,6 @@ final class LauncherRecoil {
     private final LauncherRecoilAttr profile;
     private final long key;
     private long shotIndex;
-    double right, up;
 
     LauncherRecoil(LauncherRecoilAttr profile, UUID part, String subPart, String launcher) {
         this.profile = profile;
@@ -24,8 +24,13 @@ final class LauncherRecoil {
         return shotIndex;
     }
 
-    /** 服务端仅在扣弹成功后推进。结果直接写入队列条目的两个标量。 */
-    LauncherRecoil commit(long roundsInBurst) {
+    /**
+     * 服务端主线程在扣弹成功后推进发射序号。
+     *
+     * @param roundsInBurst 本轮已成功发射的整发数
+     * @return 本发向右、向上的角速度增量（度/秒）
+     */
+    Vec2 commit(long roundsInBurst) {
         return sample(shotIndex + 1, roundsInBurst);
     }
 
@@ -33,17 +38,23 @@ final class LauncherRecoil {
         shotIndex = index;
     }
 
-    /** 第一个参数来自权威整发序号，第二个是本连发中此前已成功的发数。 */
-    LauncherRecoil sample(long n, long roundsInBurst) {
+    /**
+     * 双端主线程按相同的发射序号取样。
+     *
+     * @param n 服务端确认的累计整发序号
+     * @param roundsInBurst 本轮已成功发射的整发数
+     * @return 本发向右、向上的角速度增量（度/秒）
+     */
+    Vec2 sample(long n, long roundsInBurst) {
         shotIndex = n;
         double progress = Math.min(1.0, (double) roundsInBurst / (profile.shotsToFull() - 1));
         double p = profile.horizontalBias();
         var random = profile.randomAmount();
         double x = horizontal(n, profile.meanShotsPerDirection());
         double y = signed(n, Y);
-        right = profile.horizontal().at(progress) * (p + (1 - Math.abs(p)) * random.horizontal() * x);
-        up = profile.vertical().at(progress) * (1 + random.vertical() * y);
-        return this;
+        return new Vec2(
+                profile.horizontal().at(progress) * (p + (1 - Math.abs(p)) * random.horizontal() * x),
+                profile.vertical().at(progress) * (1 + random.vertical() * y));
     }
 
     // 每 N 发两个区间。奇数 N 交替使用短段与长段，大序号只在求区间内相位时转浮点数。
