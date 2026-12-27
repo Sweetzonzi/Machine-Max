@@ -41,6 +41,7 @@ import cn.solarmoon.spark_core.physics.terrain.climb.LocalHeightField;
 import jme3utilities.math.MyQuaternion;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
@@ -106,8 +107,8 @@ public class CollisionHandler {
      * 上面挂着的轮子刚体是平动的（竖直分速 0.00–0.02 m/s），但接触点速度的竖直分量有 1.5–2.5 m/s
      * ——全部由轮胎滚动 {@code ω × r} 贡献。按接触点速度判，这些点会被读成 2–3 m/s 的撞击；
      * 按刚体分速判则是 0。整车真落地的点刚体竖直分速在 4 m/s 以上，两种口径都给过门。
-     * 等高接缝上的斜法线已在进入本判据之前处置（见 {@link #resolveInternalEdge}），
-     * 真实棱边仍会以角平分线的形式到达。</p>
+     * 等高接缝上的斜法线在进入本判据前归轴（见 {@link #resolveInternalEdge}），
+     * 未被平滑面接管的真实棱边可能带有倾斜法线。</p>
      *
      * <p>改口径还不够：悬挂对轮子的下压加速度（K17 合计约 260 m/s²）在一个 10 ms 子步里就是 2.6 m/s，
      * 轮子丢掉一个子步支撑再回来时，刚体竖直分速本身就压着这个量级。所以轮胎材质的
@@ -131,7 +132,7 @@ public class CollisionHandler {
 
     /**
      * 内部棱判据：地形给的法线水平倾斜不小于该值时才处理。
-     * 更小的倾斜已经是竖直法线本身的分量，见 {@link #resolveInternalEdge}。
+     * 更小的倾斜视为竖直法线，见 {@link #resolveInternalEdge}。
      */
     private static final float EDGE_DIAGONAL_MIN = 0.02f;
 
@@ -145,6 +146,8 @@ public class CollisionHandler {
      * 内部棱判据的等高容差（米）：边界两侧柱顶高度差在这以内算同高。
      */
     private static final float EDGE_EQUAL_TOP_TOLERANCE = 1e-3f;
+    /** 两侧地表高差至多一个方块像素时，轮面可沿高度场法线承载。单位为米。 */
+    private static final float LOW_EDGE_HEIGHT = 1f / 16f;
 
     /**
      * 攀爬垫的固定侵入深度（米），也是可攀爬方块上任何一条接触的深度上限。
@@ -424,7 +427,7 @@ public class CollisionHandler {
             BlockPos blockPos = BlockPos.containing(worldContactPoint.x, worldContactPoint.y, worldContactPoint.z);
             //已逻辑移除的方块：section 的碰撞形状要等异步重建才换新，这段时间里 Bullet 仍会为它
             //造新接触点并按满刚性求解。这里在落点真正侵入时不建这个点，免得它在本步被 Processed
-            //禁用之前先顶零件一次。未侵入的接触对求解器没有贡献，照常保留。
+            //禁用前先顶零件一次。非负距离点可能落在空气格，留给地形接触回调判定支撑。
             if (ManifoldPoints.getDistance1(manifoldPointId) < 0f && terrain.isRemoved(blockPos)) return false;
             //若该方块属于可爬平滑范围，使用高度场进行碰撞修正
             LocalHeightField groundField = subPart.groundHeightFieldFor(blockPos);
@@ -447,7 +450,7 @@ public class CollisionHandler {
 
     /** 地形接触经过高度场与攀爬辅助判定后的处理路径。 */
     enum GroundResponse {
-        /** 接触点、法线和深度已改写为高度场表面。 */
+        /** 作用点和法线取自高度场，低棱支撑可保留真实接触距离。 */
         HEIGHT_FIELD,
         /** 接触法线和深度已改写为向上的固定抬升垫。 */
         PAD,
@@ -487,7 +490,9 @@ public class CollisionHandler {
 
     /**
      * 按高度场判定结果改写地形接触，并选择后续的碰撞处理路径。
-     * <p>轮面满足浅侵入和抬升速度条件时可提前交给攀爬辅助；写入 Bullet 的 {@code normalWorldOnB} 时，
+     * <p>浅侵入且抬升能跟上坡面时允许攀爬辅助接管。低棱的承载接触若比平滑面陡，
+     * 即使处于移交阶段或尚未压到平滑面，也沿平滑法线支撑，保留带符号的实际间距。
+     * 写入 Bullet 的 {@code normalWorldOnB} 时，
      * 会根据零件在接触对中的 A/B 顺序调整方向。</p>
      * <p>调用线程：物理线程。</p>
      *
@@ -496,6 +501,7 @@ public class CollisionHandler {
      * @param rawNormal Bullet 原始法线，方向为地形指向零件
      * @param field 高度场求得的接触点、法线及侵入深度
      * @param assist 是否启用攀爬辅助
+     * @param lowEdge 当前接触是否为已确认两侧地表高差不超过一个方块像素的非等高承载棱
      * @param center 轮面球心或非轮面接触参考点的世界坐标，单位为米
      * @param radius 轮面半径；非轮面接触传入 {@code 0}，单位为米
      * @param body 零件刚体，用于计算轮面接触点速度
@@ -503,20 +509,24 @@ public class CollisionHandler {
      * @return 描述接触是否由高度场、抬升垫或攀爬支撑接管，供调用方继续分派
      */
     static GroundResponse applyGroundContact(long id, boolean partIsA, Vector3f rawNormal,
-                                             LocalHeightField.ContactResult field, boolean assist,
+                                             LocalHeightField.ContactResult field, boolean assist, boolean lowEdge,
                                              Vector3f center, float radius, PhysicsRigidBody body, float erpRate) {
         boolean valid = Float.isFinite(field.penetration());
         boolean inField = valid && field.penetration() > 0f;
         float distance = ManifoldPoints.getDistance1(id);
         boolean handoff = inField && assist && radius > 0f && field.penetration() < WHEEL_HANDOFF_DEPTH
                 && canLiftWheel(field, rawNormal, distance, body, center, erpRate);
-        if (inField && !handoff) {
+        boolean useFieldDepth = inField && !handoff;
+        boolean smoothSupport = lowEdge && assist && radius > 0f && valid && field.normal().y > rawNormal.y;
+        if (useFieldDepth || smoothSupport) {
             // 换向后旧冲量失效，平地同向的点保留热启动。
             if (field.normal().y < 0.999f || rawNormal.y < 0f || Math.abs(rawNormal.x) + Math.abs(rawNormal.z) > 0.01f) {
                 clearGroundImpulses(id);
             }
             ManifoldPoints.setNormalWorldOnB(id, partIsA ? field.normal() : field.normal().negate());
-            ManifoldPoints.setDistance1(id, -Math.min(field.penetration(), CLIMB_LIFT_PENETRATION));
+            // 正间距在求解器中抵扣接近速度。平滑面的高度不能替代这段真实间距。
+            float signedDistance = useFieldDepth ? -field.penetration() : distance;
+            ManifoldPoints.setDistance1(id, Math.max(signedDistance, -CLIMB_LIFT_PENETRATION));
             // 地形采样点可能远高于深陷的轮心。作用点取球面沿法线的支撑点，使自转不贡献法向速度。
             Vector3f point = radius > 0f ? field.normal().mult(-radius).addLocal(center) : field.contact();
             ManifoldPoints.setPositionWorldOnA(id, point);
@@ -628,17 +638,31 @@ public class CollisionHandler {
 
         // 地形 → 零件的法线写回 Bullet 的 B → A 时，仅在零件为 B 时取反。
         boolean partIsA = point1.getIndex() == 0;
-        //内部棱处置：两侧等高的方块接缝在几何上不是棱边，法线本应竖直，Bullet 给的却是棱线指向
-        //球心的方向（判据与实测见 resolveInternalEdge）。放在最前面，是因为后面每一处读法线的地方
-        //——方块定位、承载判据、摩擦切平面、撞击口径、子系统回调——都该看到同一条竖直法线；
-        //真实棱边（另一侧不同高）不命中，攀爬分支的高度场接管时也会整条覆写。
-        if (resolveInternalEdge(point2, normal, manifoldPointId, hitBoxIndex)) {
+        // 等高接缝就是平面。所有后续判据都使用竖直法线，分离点的力臂也要消除自转分量。
+        float edgeHeight = resolveInternalEdge(point2, normal);
+        if (edgeHeight < EDGE_EQUAL_TOP_TOLERANCE) {
+            if (ManifoldPoints.getDistance1(manifoldPointId) >= 0f) {
+                Vector3f projected = subPart.terrainContactCenter(hitBoxIndex);
+                projected.y = (float) point2.getPositionWorldDp(tmpGround).y;
+                ManifoldPoints.setPositionWorldOnA(manifoldPointId, projected);
+                ManifoldPoints.setPositionWorldOnB(manifoldPointId, projected);
+            }
+            normal.set(Vector3f.UNIT_Y);
             ManifoldPoints.setNormalWorldOnB(manifoldPointId,
                     partIsA ? Vector3f.UNIT_Y : Vector3f.UNIT_Y.negate());
         }
 
         var hitBox = subPart.getHitBox(hitBoxIndex);
+        boolean lowEdge = edgeHeight >= EDGE_EQUAL_TOP_TOLERANCE && edgeHeight <= LOW_EDGE_HEIGHT
+                && subPart.attr.climbAssist && subPart.isWheelSurface(hitBoxIndex);
         BlockPos blockPos = resolveContactBlock(terrain, worldContactPoint, normal);
+        if (lowEdge && ManifoldPoints.getDistance1(manifoldPointId) >= 0f) {
+            // 分离时轮侧落点可能处在空气格。取地形侧的真实点并向实体内偏 1 mm，避开整格顶面的取整歧义。
+            Vec3d p = point2.getPositionWorldDp(tmpGround);
+            BlockPos solid = BlockPos.containing(p.x - normal.x * 0.001, p.y - normal.y * 0.001, p.z - normal.z * 0.001);
+            if (terrain.getSectionPos().equals(SectionPos.of(solid))
+                    && terrain.getBlockSnapshot(solid) != null) blockPos = solid;
+        }
         SectionSnapshot.BlockSnapshot block = blockPos == null ? null : terrain.getBlockSnapshot(blockPos);
         if (block == null) {
             // 本节内已侵入空格说明方块已移除、碰撞形状尚待重建。节外接触和表面外侧的点保留。
@@ -708,7 +732,7 @@ public class CollisionHandler {
             float erpRate = wheel && subPart.attr.climbAssist
                     ? physics.getWorld().getSolverInfo().contactErp() * physics.getTps() : 0f;
             GroundResponse response = applyGroundContact(manifoldPointId, partIsA, rawNormal, field,
-                    subPart.attr.climbAssist, center, radius, subPart.body, erpRate);
+                    subPart.attr.climbAssist, lowEdge, center, radius, subPart.body, erpRate);
             if (response == GroundResponse.IGNORE) return;
             // 接管的干燥履带接触不消费滑移率，湿滑倍率恒为 1。
             // 轮胎、湿滑面、客户端效果与普通撞击均走完整路径。
@@ -1191,7 +1215,7 @@ public class CollisionHandler {
     }
 
     /**
-     * 判这条接触是不是落在「内部棱」上，并按判据处置它：穿透点法线归轴，分离点挪到轮心正下方。
+     * 查询承载棱两侧地表的高差，供等高接缝归轴和低棱高度场支撑使用。
      *
      * <p>内部棱指两侧柱顶等高的方块接缝：地形 section 之间的拼接，以及同一平面上相邻的同高方块。
      * 这种接缝在几何上不是棱边——两侧是同一个平面，法线本应竖直。Bullet 把每个方块当成独立凸体，
@@ -1220,10 +1244,8 @@ public class CollisionHandler {
      *       力臂归零，{@code ω × r} 不再有竖直分量。</li>
      * </ul>
      *
-     * <p>真实棱边（台阶、悬崖、洞沿）两侧不同高，角平分线是对的——上台阶时正是它把轮子往斜上方
-     * 推。判据因此只比较边界两侧柱子在接触点附近的最高点：等高才处置，不等高保持原样。接触点的
-     * 高度只用来决定"附近"是哪三层，不参与比较。判据不需要知道方块属于哪个 section / chunk，
-     * 只看几何。</p>
+     * <p>非等高棱保留真实高差。只有两侧都有地表且高差不超过 {@link #LOW_EDGE_HEIGHT} 的轮面支撑，
+     * 才允许在攀爬移交或分离时用有效高度场校正陡斜法线。大台阶和缺少邻列的悬崖不参与这项校正。</p>
      *
      * <p>只处理朝上的承载面：地形指向零件的法线竖直分量不低于 {@link #CLIMB_SUPPORT_NORMAL_Y}，
      * 且水平倾斜不低于 {@link #EDGE_DIAGONAL_MIN}。判据带符号——天花板、洞顶的接触法线朝下，
@@ -1236,23 +1258,16 @@ public class CollisionHandler {
      * <p>调用线程：物理线程。</p>
      *
      * @param terrainPoint    地形侧的接触点
-     * @param normal          地形指向零件的法线，命中内部棱时被就地改成竖直方向
-     * @param manifoldPointId 接触点 ID，分离的内部棱用它改写作用点
-     * @param hitBoxIndex     零件侧的子形状索引，用于定位偏心轮的球心
-     * @return 是否命中内部棱（命中即已处置：归轴或挪点）
+     * @param normal          地形指向零件的世界单位法线
+     * @return 两侧柱顶高度差的绝对值（米），不在承载棱上或缺少任一地表时返回正无穷
      */
-    private boolean resolveInternalEdge(ManifoldPoint terrainPoint, Vector3f normal, long manifoldPointId,
-                                        int hitBoxIndex) {
+    private float resolveInternalEdge(ManifoldPoint terrainPoint, Vector3f normal) {
         //只处理朝上的承载面（地形指向零件的法线竖直向上）：天花板、洞顶的接触法线朝下，
         //归到 +Y 会把法线指反，判据必须是带符号的。
-        if (normal == null || normal.y < CLIMB_SUPPORT_NORMAL_Y) {
-            return false;
-        }
+        if (!isSupportingTerrainContact(normal)) return Float.POSITIVE_INFINITY;
         float horizontalX = Math.abs(normal.x);
         float horizontalZ = Math.abs(normal.z);
-        if (horizontalX + horizontalZ < EDGE_DIAGONAL_MIN) {
-            return false;
-        }
+        if (horizontalX + horizontalZ < EDGE_DIAGONAL_MIN) return Float.POSITIVE_INFINITY;
         Vector3f point = new Vector3f();
         terrainPoint.getPositionWorld(point);
         //倾斜的主轴决定接缝朝哪个方向：边界在接触点所在坐标的最近整数处，两侧各一格
@@ -1260,7 +1275,7 @@ public class CollisionHandler {
         float coordinate = xDominant ? point.x : point.z;
         int boundary = Math.round(coordinate);
         if (Math.abs(coordinate - boundary) > EDGE_BOUNDARY_TOLERANCE) {
-            return false;
+            return Float.POSITIVE_INFINITY;
         }
         int referenceY = (int) Math.floor(point.y);
         int planeX = (int) Math.floor(point.x);
@@ -1269,21 +1284,8 @@ public class CollisionHandler {
                 xDominant ? planeZ : boundary - 1);
         float upperTop = nearbyColumnTop(xDominant ? boundary : planeX, referenceY,
                 xDominant ? planeZ : boundary);
-        if (!Float.isFinite(lowerTop) || !Float.isFinite(upperTop)) {
-            return false;
-        }
-        if (Math.abs(lowerTop - upperTop) >= EDGE_EQUAL_TOP_TOLERANCE) {
-            return false;
-        }
-        //分离：两侧等高，这个点描述的就是脚下那张平面，把作用点挪到轮心正下方的竖轴上（见本方法说明）
-        if (ManifoldPoints.getDistance1(manifoldPointId) >= 0f) {
-            Vector3f centre = subPart.terrainContactCenter(hitBoxIndex);
-            Vector3f projected = new Vector3f(centre.x, point.y, centre.z);
-            ManifoldPoints.setPositionWorldOnA(manifoldPointId, projected);
-            ManifoldPoints.setPositionWorldOnB(manifoldPointId, projected);
-        }
-        normal.set(Vector3f.UNIT_Y);
-        return true;
+        if (!Float.isFinite(lowerTop) || !Float.isFinite(upperTop)) return Float.POSITIVE_INFINITY;
+        return Math.abs(lowerTop - upperTop);
     }
 
     /**

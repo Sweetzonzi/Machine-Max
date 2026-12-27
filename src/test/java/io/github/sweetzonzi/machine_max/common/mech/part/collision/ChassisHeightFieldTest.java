@@ -40,6 +40,13 @@ class ChassisHeightFieldTest {
         for (boolean assist : new boolean[]{false, true}) checkContact(step, assist, false);
     }
 
+    /**
+     * 测试线程构建底盘与台阶的真实接触，验证立面处理路径和求解器接触几何。
+     *
+     * @param step 台阶顶高（米），取半格或整格
+     * @param assist 是否启用攀爬辅助
+     * @param below 底盘接触点是否位于平滑面下方
+     */
     private static void checkContact(float step, boolean assist, boolean below) {
         var field = StepHeightField.atX3(step);
         float y = field.getHeight(3.01f, 3.5f);
@@ -61,7 +68,7 @@ class ChassisHeightFieldTest {
                 var point = partIsA ? e.getPositionWorldOnA(null) : e.getPositionWorldOnB(null);
                 var sample = field.solveContact(point, 0f, point);
                 assertEquals(below, sample.penetration() > 0f);
-                var response = CollisionHandler.applyGroundContact(e.nativeId(), partIsA, raw, sample, assist,
+                var response = CollisionHandler.applyGroundContact(e.nativeId(), partIsA, raw, sample, assist, false,
                         point, 0f, body, space.getSolverInfo().contactErp() * 100f);
                 var normal = e.getNormalWorldOnB(null);
                 if (!partIsA) normal.negateLocal();

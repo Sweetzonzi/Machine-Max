@@ -103,6 +103,63 @@ class WheelHandoffTest {
         }
     }
 
+    /**
+     * 在测试线程的 Bullet 流形中验证低棱的浅压移交和分离支撑。
+     * 正距离必须抵扣接近速度，负距离必须保留真实支撑，法向冲量须穿过轮心。
+     */
+    @Test
+    void lowEdgeKeepsSignedSupportDistanceAndUsesRadialSlopeNormal() {
+        try (var rig = new Rig(1f + R - 0.002f, 1f, Vector3f.UNIT_Y)) {
+            rig.wheel.setLinearVelocity(new Vector3f(0, 0, -40));
+            var raw = new Vector3f(0, 0.923f, 0.385f).normalize();
+            var slope = new Vector3f(0, 1f, 0.009f).normalize();
+            var c = rig.wheel.getPhysicsLocation(null);
+            var point = c.subtract(slope.mult(R));
+            assertTrue(rig.pairTest(rig.wheel, rig.box, e -> {
+                long id = e.nativeId();
+                for (boolean wheelIsA : new boolean[]{true, false}) {
+                    for (float d : new float[]{-0.031f, -0.005f, 0f, 0.01f}) {
+                        float depth = d < -0.01f ? 0.002f : -0.032f;
+                        var sample = new ContactResult(point.add(0, depth * slope.y, 0), slope, depth);
+                        ManifoldPoints.setDistance1(id, d);
+                        ManifoldPoints.setNormalWorldOnB(id, wheelIsA ? raw : raw.negate());
+                        var response = CollisionHandler.applyGroundContact(id, wheelIsA, raw, sample,
+                                true, true, c, R, rig.wheel, rig.getSolverInfo().contactErp() / DT);
+                        assertEquals(HEIGHT_FIELD, response);
+                        assertEquals(d, e.getDistance1(), 1e-6f);
+                        assertEquals(wheelIsA ? slope : slope.negate(), e.getNormalWorldOnB(null));
+                        assertEquals(point, e.getPositionWorldOnA(null));
+                        assertEquals(point, e.getPositionWorldOnB(null));
+                    }
+                }
+            }) > 0);
+        }
+    }
+
+    /**
+     * 在测试线程确认真实台阶和高度场缺样处保留方块棱的预测碰撞。
+     */
+    @Test
+    void separatedStepWithoutLowEdgeOrUsableFieldKeepsRealNormal() {
+        try (var rig = new Rig(1f + R - 0.002f, 1f, Vector3f.UNIT_Y)) {
+            var raw = new Vector3f(0.6f, 0.8f, 0);
+            assertTrue(rig.pairTest(rig.wheel, rig.box, e -> {
+                long id = e.nativeId();
+                for (boolean lowEdge : new boolean[]{true, false}) {
+                    var sample = new ContactResult(Vector3f.ZERO, Vector3f.UNIT_Y,
+                            lowEdge ? Float.NEGATIVE_INFINITY : -0.01f);
+                    ManifoldPoints.setDistance1(id, 0.01f);
+                    ManifoldPoints.setNormalWorldOnB(id, raw);
+                    var response = CollisionHandler.applyGroundContact(id, true, raw, sample, true, lowEdge,
+                            rig.wheel.getPhysicsLocation(null), R, rig.wheel, rig.getSolverInfo().contactErp() / DT);
+                    assertEquals(ORIGINAL, response);
+                    assertEquals(raw, e.getNormalWorldOnB(null));
+                    assertEquals(0.01f, e.getDistance1(), 1e-6f);
+                }
+            }) > 0);
+        }
+    }
+
     @Test
     void onlyPenetratingAssistedWheelsBelowOneCentimeterCanSwitchToPad() {
         try (var rig = new Rig(0.6f, 0.55f, SLOPE)) {
@@ -151,12 +208,29 @@ class WheelHandoffTest {
             addCollisionObject(wheel);
         }
 
+        /**
+         * 测试线程把接触作为台阶立面处理，观察有无攀爬辅助时的分派。
+         *
+         * @param id 本次回调的原生接触点标识
+         * @param wheelIsA 车轮是否为 A 侧
+         * @param sample 以米为单位的高度场样本
+         * @param assist 是否启用攀爬辅助
+         * @param center 轮心的世界坐标（米）
+         * @return 实际写入该接触点的处理路径
+         */
         CollisionHandler.GroundResponse apply(long id, boolean wheelIsA, ContactResult sample,
                                                boolean assist, Vector3f center) {
-            return CollisionHandler.applyGroundContact(id, wheelIsA, Vector3f.UNIT_X, sample, assist,
+            return CollisionHandler.applyGroundContact(id, wheelIsA, Vector3f.UNIT_X, sample, assist, false,
                     center, R, wheel, getSolverInfo().contactErp() / DT);
         }
 
+        /**
+         * 测试线程在物理步内按固定顶面样本处理车轮与大平板的接触。
+         *
+         * @param a 接触对的 A 侧
+         * @param b 接触对的 B 侧
+         * @param id 本次回调的原生接触点标识
+         */
         @Override
         public void onContactProcessed(PhysicsCollisionObject a, PhysicsCollisionObject b, long id) {
             boolean wheelIsA = a.nativeId() == wheel.nativeId();
@@ -167,7 +241,7 @@ class WheelHandoffTest {
             var p = c.subtract(normal.mult(R));
             p.y = height;
             var sample = new ContactResult(p, normal, R - (c.y - height) / normal.y);
-            response = CollisionHandler.applyGroundContact(id, wheelIsA, raw, sample, true,
+            response = CollisionHandler.applyGroundContact(id, wheelIsA, raw, sample, true, false,
                     c, R, wheel, getSolverInfo().contactErp() / DT);
         }
 

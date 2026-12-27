@@ -112,6 +112,13 @@ class ClimbSlabContactTest {
             addCollisionObject(wheel);
         }
 
+        /**
+         * 测试线程在物理步内处理台阶侵入点，记录轮面是否接触底面并写入抬升垫作用点。
+         *
+         * @param a 接触对的 A 侧
+         * @param b 接触对的 B 侧
+         * @param id 本次回调的原生接触点标识
+         */
         @Override
         public void onContactProcessed(PhysicsCollisionObject a, PhysicsCollisionObject b, long id) {
             boolean wheelIsA = a.nativeId() == wheel.nativeId();
@@ -124,7 +131,7 @@ class ClimbSlabContactTest {
             sawUnderside |= normal.y <= -0.7f;
         // 对照组只在判定时取法线分量的绝对值，仍保留原生法线，以模拟未修正时的行为。
             if (!redirectUnderside) normal.y = Math.abs(normal.y);
-            var response = CollisionHandler.applyGroundContact(id, wheelIsA, normal, NO_FIELD, true,
+            var response = CollisionHandler.applyGroundContact(id, wheelIsA, normal, NO_FIELD, true, false,
                     wheel.getPhysicsLocation(null), radius, wheel, getSolverInfo().contactErp() / DT);
             if (response != CollisionHandler.GroundResponse.PAD) return;
             Vector3f raw = new Vector3f();
