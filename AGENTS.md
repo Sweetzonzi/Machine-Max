@@ -1,11 +1,17 @@
 # Machine-Max — 智能体指南
 
-**生成日期:** 2026-06-08 · **分支:** 1.21.1 · **版本:** 1.0.1
+**生成日期:** 2026-06-08 · **分支:** 1.21.1 · **版本:** 1.0.4
 
 ## 概览
 
 基于 NeoForge 1.21.1 的 Minecraft 载具模组。Kotlin + Java 混合，Gradle 8.9（Groovy DSL），JDK 21。
 采用数据驱动的部件化载具组装、实时物理模拟（Bullet 物理引擎，通过 Spark-Core 集成）、25 种已开放子系统类型、内容包扩展机制。
+
+## 版本与源码联调
+
+- **只有用户明确要求时才调整模组或依赖版本号。** 联调和测试时保持 `gradle.properties#mod_version` 和 `../ARMS-Core/gradle.properties#machine_max_version` 不变。禁止为区分本地构建自行递增版本号或覆盖 Maven Local 中的同版本制品。
+- **MM 与 ARMS-Core 联调必须用源码模式。** 在 ARMS-Core 根目录运行 `.\gradlew --offline -ParmsUseUpstreamSources=true :Machine-Max:check check`。运行客户端或 GameTest 时使用相同开关，将任务换为 `runClient` 或 `runGameTestServer`。即使两个版本号相同，本机缓存的 JAR 也可能缺少工作树中的改动。
+- 从 MM 根目录联调 Spark-Core 和 BallisticsFramework 时用 `.\gradlew --offline -PmmUseUpstreamSources=true check`。
 
 ## 依赖项目
 
@@ -206,10 +212,10 @@ io.github.sweetzonzi.machine_max/
 
 ```powershell
 .\gradlew --offline -PmmUseUpstreamSources=true :Spark-Core:publishToMavenLocal :BallisticsFramework:publishToMavenLocal
-# 发布一次即可；版本升级时再重新发布，并同步更新 gradle.properties。
+# 仅供准备已确定的固定版本，联调直接使用源码模式。
 ```
 
-发布任务按当前 MM 的 `gradle.properties` 使用固定坐标，将制品放入 Maven Local；不要在多个工作树中同时发布同一版本。需要上游更新时再联调源码并更新版本号，既有版本不要被并行构建覆盖。
+准备固定制品时，先核对上游源码与 MM 的 `gradle.properties` 锁定的版本一致。Maven Local 由各工作树共享，只发布缺失的固定制品，避免多个工作树同时写入同一版本。
 
 Maven Local 发布完成后，日常命令从任一工作树直接运行，不需要额外参数：
 
