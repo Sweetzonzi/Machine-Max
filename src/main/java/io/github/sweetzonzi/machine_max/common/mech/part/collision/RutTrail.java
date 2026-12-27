@@ -7,8 +7,8 @@ final class RutTrail {
     static final float EXIT_SPEED = 1f;
     static final float ENTER_SPEED = 2f;
     static final double TRACK_MIN_SPEED = .25;
-    private static final double FOOTPRINT = .16; // 等效接地长度，m
-    // 单位接地面积耗功，J/m²。钢箱四角分摊载荷时，沙地每条划痕约 1100 J/m²。
+    static final double FOOTPRINT = .16; // 等效接地长度，m
+    // 单位接地面积耗功，J/m²。托底刮面按凸子形状汇总各点的功，再按横向宽度分摊。
     private static final double TIRE_ONE = 1_500;
     private static final double SCRAPE_ONE = 750;
     private static final double LAYER_TWO = 6_000;
@@ -96,17 +96,35 @@ final class RutTrail {
     }
 
     /**
-     * 主线程按承载带面积分摊摩擦功。压纹只累计行程，强滑移才计算连续沟的深度。
+     * 主线程估算接地矩形本步扫过的新面积。横向位移沿带长线性变化，
+     * 绕带内一点转动时按零点两侧分别积分，避免反向的首尾位移抵消。
      *
-     * @param distance 前缘移动距离，单位 m
+     * @param width 接地全宽，单位 m
+     * @param length 首尾承载点间距，单位 m
+     * @param along 带面中心纵向位移，单位 m
+     * @param front 前端有符号横向位移，单位 m
+     * @param rear 后端有符号横向位移，单位 m
+     * @return 扫过的面积，单位 m²
+     */
+    static double sweptArea(double width, double length, double along, double front, double rear) {
+        double side = front * rear < 0 ? (front * front + rear * rear) / (2 * Math.abs(front - rear))
+                : Math.abs(front + rear) * .5;
+        return width * Math.abs(along) + (length + FOOTPRINT) * side;
+    }
+
+    /**
+     * 主线程按整段接地面积分摊摩擦功，按新扫过的面积衰减。压纹只累计行程，强滑移才计算连续沟的深度。
+     *
+     * @param distance 两端最大移动距离，单位 m
      * @param joules 全带本步滑动耗功，单位 J
      * @param length 首尾承载点间距，单位 m
+     * @param swept 本步扫过的新面积，单位 m²，非负
      * @param slip 按法向冲量加权的滑速，单位 m/s
      * @param loose 松软地表传 true
      * @return 0 表示按节距压印，正值为连续沟的深度层数，普通土面上限 2，松软地表上限 4
      */
-    int advanceTrack(double distance, double joules, double length, float slip, boolean loose) {
-        int depth = advance(distance, joules * FOOTPRINT / (FOOTPRINT + length), slip);
+    int advanceTrack(double distance, double joules, double length, double swept, float slip, boolean loose) {
+        int depth = integrate(distance, joules, slip, width * (FOOTPRINT + length), swept);
         if (!entered) uncommittedTravel += distance;
         if (depth == 0) return 0;
         return loose ? Math.max(2, depth) : Math.min(2, depth);
@@ -121,15 +139,42 @@ final class RutTrail {
      * @return 绝对下切层数 0～4。输入无效或滑动结束时清空耗功并返回零
      */
     int advance(double distance, double joules, float slip) {
+        return advance(distance, joules, slip, width);
+    }
+
+    /**
+     * 主线程按本步投影横宽分摊摩擦功。转动或倾斜时，接地宽度随姿态变化。
+     * @param distance 接触斑移动距离，单位 m，非负
+     * @param joules 本步接触耗功，单位 J
+     * @param slip 最大切向滑速，单位 m/s
+     * @param width 投影接地宽度，单位 m，正有限值
+     * @return 绝对下切层数，范围 0～4
+     */
+    int advance(double distance, double joules, float slip, double width) {
+        return integrate(distance, joules, slip, width * FOOTPRINT, width * distance);
+    }
+
+    /**
+     * 主线程按接地斑被新地面替换的比例更新单位面积耗功。纯滑转时直接按面积积分。
+     *
+     * @param distance 本步行程，单位 m，非负
+     * @param joules 本步耗功，单位 J
+     * @param slip 切向滑速，单位 m/s
+     * @param area 实际接地面积，单位 m²，正有限值
+     * @param swept 本步扫过的新面积，单位 m²，非负
+     * @return 绝对下切层数 0～4，无效输入或脱离滑动时清零
+     */
+    private int integrate(double distance, double joules, float slip, double area, double swept) {
         if (!(slip >= (entered ? EXIT_SPEED : ENTER_SPEED)) || !(joules > 0) || !Double.isFinite(joules)
-                || !(distance >= 0) || !Double.isFinite(distance)) {
+                || !(distance >= 0) || !Double.isFinite(distance) || !(area > 0) || !Double.isFinite(area)
+                || !(swept >= 0) || !Double.isFinite(swept)) {
             entered = false;
             workDensity = pitDensity = pitTravel = 0;
             return 0;
         }
         // 接地斑随位移更新。均匀运动下按面积分摊本步功，细分物理步长保持同一积分结果。
-        double fraction = -Math.expm1(-distance / FOOTPRINT);
-        double increment = distance > 0 ? joules * fraction / (width * distance) : joules / (width * FOOTPRINT);
+        double fraction = -Math.expm1(-swept / area);
+        double increment = swept > 0 ? joules * fraction / swept : joules / area;
         workDensity = Math.min(2 * LAYER_TWO, workDensity * (1 - fraction) + increment);
         pitTravel += distance;
         // 只对轮面累计坑深。着地首步最多贡献两层，保留正常滑转的首步功，避免步长改变累计量。
@@ -137,7 +182,7 @@ final class RutTrail {
             pitTravel = 0;
             pitDensity = 0;
         } else {
-            double density = joules / (width * FOOTPRINT);
+            double density = joules / area;
             pitDensity += entered ? density : Math.min(LAYER_TWO, density);
         }
         entered = true;

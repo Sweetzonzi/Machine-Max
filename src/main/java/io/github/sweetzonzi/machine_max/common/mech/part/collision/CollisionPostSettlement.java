@@ -289,8 +289,9 @@ public final class CollisionPostSettlement {
             float impulse = ManifoldPoints.getAppliedImpulse(pointId);
             jniCalls++;
             if (!CollisionImpactModel.isSolverImpulse(impulse)) {
-                // 连续接地的履带板由相邻负重轮轮流承重。零冲量贴地点只限定几何前缘。
-                if (section != null && impulse == 0 && distance <= 0) ruts.solve(pointId, part, section, partIndex, 0);
+                // 跨区段时短暂失载的贴地点只提供几何。轮胎和履带由各自的接触判据筛选。
+                if (section != null && impulse == 0 && distance <= TerrainRuts.MAX_GAP_HEIGHT)
+                    ruts.solve(pointId, part, section, partIndex, 0, distance);
                 pointsSkippedImpulse++;
                 continue;
             }
@@ -301,7 +302,7 @@ public final class CollisionPostSettlement {
                 jniCalls += 2;
             }
             if (section == null) continue;
-            ruts.solve(pointId, part, section, partIndex, impulse);
+            ruts.solve(pointId, part, section, partIndex, impulse, distance);
             if (!terrainCandidates.isEmpty()) {
                 collectTerrainPoint(pointId, part, partBody, partBodyId, terrainBodyId, partIndex, section, impulse);
             }

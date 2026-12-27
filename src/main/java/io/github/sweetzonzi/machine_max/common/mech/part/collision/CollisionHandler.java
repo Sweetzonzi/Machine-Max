@@ -656,10 +656,13 @@ public class CollisionHandler {
         boolean lowEdge = edgeHeight >= EDGE_EQUAL_TOP_TOLERANCE && edgeHeight <= LOW_EDGE_HEIGHT
                 && subPart.attr.climbAssist && subPart.isWheelSurface(hitBoxIndex);
         BlockPos blockPos = resolveContactBlock(terrain, worldContactPoint, normal);
-        if (lowEdge && ManifoldPoints.getDistance1(manifoldPointId) >= 0f) {
-            // 分离时轮侧落点可能处在空气格。取地形侧的真实点并向实体内偏 1 mm，避开整格顶面的取整歧义。
+        if ((lowEdge && ManifoldPoints.getDistance1(manifoldPointId) >= 0f)
+                || (blockPos == null && isSupportingTerrainContact(normal))) {
+            // 分离时轮侧落点可能在空气格。远坐标处单精度也可能把一排接点舍入到相邻区段。
+            // 用地形侧双精度落点向内偏 1 mm，仅接受本区段内有快照的实块。
             Vec3d p = point2.getPositionWorldDp(tmpGround);
-            BlockPos solid = BlockPos.containing(p.x - normal.x * 0.001, p.y - normal.y * 0.001, p.z - normal.z * 0.001);
+            BlockPos solid = supportBlock(terrain.getSectionPos(),
+                    p.x - normal.x * 0.001, p.y - normal.y * 0.001, p.z - normal.z * 0.001);
             if (terrain.getSectionPos().equals(SectionPos.of(solid))
                     && terrain.getBlockSnapshot(solid) != null) blockPos = solid;
         }
@@ -1349,6 +1352,21 @@ public class CollisionHandler {
             }
         }
         return null;
+    }
+
+    /**
+     * 物理线程按提供碰撞面的区段确定地形侧支点归属。两个相邻面共用的上界恰落在下一格，
+     * 只对该边界取本区段内侧的格子。实际越界的点交由调用方拒绝。
+     *
+     * @param section 提供接触的地形区段
+     * @param x 双精度支点世界 X，单位 m
+     * @param y 略低于支撑面的世界 Y，单位 m
+     * @param z 双精度支点世界 Z，单位 m
+     * @return 支点所在的方块坐标
+     */
+    static BlockPos supportBlock(SectionPos section, double x, double y, double z) {
+        return BlockPos.containing(x == section.maxBlockX() + 1 ? Math.nextDown(x) : x, y,
+                z == section.maxBlockZ() + 1 ? Math.nextDown(z) : z);
     }
 
     /**

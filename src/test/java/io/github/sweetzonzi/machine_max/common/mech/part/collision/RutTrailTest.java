@@ -1,11 +1,25 @@
 package io.github.sweetzonzi.machine_max.common.mech.part.collision;
 
 import com.jme3.math.Vector3f;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class RutTrailTest {
+    /** 同一接缝上的两个支点各取本侧的快照。真正越界的坐标不能吸附回本节。 */
+    @Test
+    void supportAtSharedEdgeBelongsToTheContactSection() {
+        for (int edge : new int[]{-12_000_000, 0, 4_508_848}) {
+            var lower = new BlockPos(edge - 1, -59, edge - 1);
+            var upper = new BlockPos(edge, -59, edge);
+            assertEquals(lower, CollisionHandler.supportBlock(SectionPos.of(lower), edge, -58.001, edge));
+            assertEquals(upper, CollisionHandler.supportBlock(SectionPos.of(upper), edge, -58.001, edge));
+            assertEquals(upper, CollisionHandler.supportBlock(SectionPos.of(lower), edge + .001, -58.001, edge + .001));
+        }
+    }
+
     @Test
     void rearRollersCannotRestartThePatternAtAPavedBoundary() {
         assertTrue(RutTrail.behindFront(.02, .94, 0, -1, .4));
@@ -33,20 +47,41 @@ class RutTrailTest {
         var soft = new RutTrail(.5f, true);
         var firm = new RutTrail(.5f, true);
         soft.committed(20);
-        for (int i = 0; i < 4; i++) assertEquals(0, soft.advanceTrack(.125, 0, 0, 0, true));
+        for (int i = 0; i < 4; i++) assertEquals(0, soft.advanceTrack(.125, 0, 0, 0.0625, 0, true));
         assertTrue(soft.ready(21));
         soft.committed(21);
         assertFalse(soft.ready(22));
-        assertEquals(2, soft.advanceTrack(0, 2200, 1.84, 5, true));
-        assertEquals(1, firm.advanceTrack(0, 2200, 1.84, 5, false));
+        assertEquals(2, soft.advanceTrack(0, 2200, 1.84, 0, 5, true));
+        assertEquals(1, firm.advanceTrack(0, 2200, 1.84, 0, 5, false));
         for (int i = 0; i < 4; i++) {
-            soft.advanceTrack(0, 25_000, 1.84, 5, true);
-            firm.advanceTrack(0, 25_000, 1.84, 5, false);
+            soft.advanceTrack(0, 25_000, 1.84, 0, 5, true);
+            firm.advanceTrack(0, 25_000, 1.84, 0, 5, false);
         }
-        assertEquals(4, soft.advanceTrack(0, 25_000, 1.84, 5, true));
-        assertEquals(2, firm.advanceTrack(0, 25_000, 1.84, 5, false));
-        assertEquals(0, soft.advanceTrack(.25, 0, 0, .1f, true));
-        assertEquals(0, new RutTrail(.5f, true).advanceTrack(0, 2200, 4, 5, true));
+        assertEquals(4, soft.advanceTrack(0, 25_000, 1.84, 0, 5, true));
+        assertEquals(2, firm.advanceTrack(0, 25_000, 1.84, 0, 5, false));
+        assertEquals(0, soft.advanceTrack(.25, 0, 0, 0.125, .1f, true));
+        assertEquals(0, new RutTrail(.5f, true).advanceTrack(0, 2200, 4, 0, 5, true));
+    }
+
+    /**
+     * 横移时按承载带长度分摊新扫过的面积。两端反向移动时各贡献一侧的三角形。
+     */
+    @Test
+    void lateralSlideAndPivotRefreshTheWholeBelt() {
+        double w = .44, length = 4.68;
+        double sweep = RutTrail.sweptArea(w, length, 0, .2, .2);
+        assertEquals((length + RutTrail.FOOTPRINT) * .2, sweep, 1e-9);
+        assertEquals(sweep * .5, RutTrail.sweptArea(w, length, 0, .2, -.2), 1e-9);
+        assertEquals(w * .2, RutTrail.sweptArea(w, length, -.2, 0, 0), 1e-9);
+        var soft = new RutTrail((float) w, true);
+        var firm = new RutTrail((float) w, true);
+        for (int i = 0; i < 6; i++) {
+            soft.advanceTrack(.2, 2800, length, sweep, 20, true);
+            firm.advanceTrack(.2, 2800, length, sweep, 20, false);
+        }
+        assertEquals(2, soft.advanceTrack(.2, 2800, length, sweep, 20, true));
+        assertEquals(1, firm.advanceTrack(.2, 2800, length, sweep, 20, false));
+        assertEquals(0, new RutTrail((float) w, true).advanceTrack(.2, 0, length, sweep, 20, true));
     }
 
     @Test

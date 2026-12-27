@@ -35,6 +35,7 @@ import java.util.LinkedHashMap;
 @PrefixGameTestTemplate(false)
 public final class TerrainRutsGameTest {
     private static final int TIMEOUT = 400;
+    private enum TrackRun { ROLL, REVERSE, LOCKED, DRIFT }
 
     /**
      * 服务端主线程布置横穿石砖带的 MT-LB 试车台。轮缘初速抵消整车平动，两侧必须各自压出周期横纹。
@@ -43,7 +44,7 @@ public final class TerrainRutsGameTest {
      */
     @GameTest(template = "vehicle_platform", batch = "mmTerrainRuts", timeoutTicks = TIMEOUT, skyAccess = true)
     public static void rollingTracksStampBothSidesAcrossStone(GameTestHelper helper) {
-        driveTracks(helper, false, false);
+        driveTracks(helper, TrackRun.ROLL);
     }
 
     /**
@@ -53,7 +54,7 @@ public final class TerrainRutsGameTest {
      */
     @GameTest(template = "vehicle_platform", batch = "mmTerrainRuts", timeoutTicks = TIMEOUT, skyAccess = true)
     public static void reversingTracksStampReplacedGround(GameTestHelper helper) {
-        driveTracks(helper, false, true);
+        driveTracks(helper, TrackRun.REVERSE);
     }
 
     /**
@@ -63,27 +64,42 @@ public final class TerrainRutsGameTest {
      */
     @GameTest(template = "vehicle_platform", batch = "mmTerrainRuts", timeoutTicks = TIMEOUT, skyAccess = true)
     public static void lockedTracksSmearSoftGround(GameTestHelper helper) {
-        driveTracks(helper, true, false);
+        driveTracks(helper, TrackRun.LOCKED);
+    }
+
+    /**
+     * 服务端主线程验证整车横移时，两侧承载带首尾之间扫过的沙面均有连续切口。
+     *
+     * @param helper 当前试车台的游戏测试上下文
+     */
+    @GameTest(template = "vehicle_platform", batch = "mmTerrainRuts", timeoutTicks = TIMEOUT, skyAccess = true)
+    public static void driftingTracksSweepLoadedSpan(GameTestHelper helper) {
+        driveTracks(helper, TrackRun.DRIFT);
     }
 
     /**
      * 服务端主线程布置试车台。物理线程按给定行程与轮速驱动台架，避免空座驻车制动和端墙碰撞。
-     * 两种工况的支撑冲量、滑速和地表痕迹都来自真实接触求解。
+     * 各工况的支撑冲量、滑速和地表痕迹都来自真实接触求解。
      *
      * @param helper 当前试车台的游戏测试上下文
-     * @param locked 两侧履带是否抱死
-     * @param reverse 是否在铺沙后倒行
+     * @param run 正行、倒行、纵向抱死或横移
      */
-    private static void driveTracks(GameTestHelper helper, boolean locked, boolean reverse) {
+    private static void driveTracks(GameTestHelper helper, TrackRun run) {
         var level = helper.getLevel();
-        int road = reverse ? 8 : 6;
+        boolean reverse = run == TrackRun.REVERSE, drift = run == TrackRun.DRIFT;
+        boolean locked = run == TrackRun.LOCKED || drift;
+        int road = drift ? 13 : reverse ? 8 : 6;
         var ground = reverse ? Blocks.STONE : locked ? Blocks.SAND : Blocks.DIRT;
         for (int x = 0; x < 15; x++) for (int z = 0; z < 15; z++) {
             helper.setBlock(x, 0, z, Blocks.STONE);
             helper.setBlock(x, 1, z, z == road ? Blocks.STONE_BRICKS : ground);
         }
         var data = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("mtlb:mtlb"));
-        Vec3 anchor = Vec3.atLowerCornerOf(helper.absolutePos(new BlockPos(8, 2, reverse ? 4 : 10)));
+        // 台面横跨区段时，尽量让负重轮在起步阶段越过边界，检查远坐标的落点精度。
+        int seam = 16 - (helper.absolutePos(BlockPos.ZERO).getX() & 15);
+        int driftX = seam >= 2 && seam <= 5 ? seam + 1 : 4;
+        Vec3 anchor = Vec3.atLowerCornerOf(helper.absolutePos(drift ? new BlockPos(driftX, 2, 6)
+                : new BlockPos(8, 2, reverse ? 4 : 10)));
         var placement = new VehiclePlacementService(level, data);
         var vehicle = placement.instantiateAndAdd(PartRestoreMode.FULL_STATE, anchor.add(0, .5, 0), new Quaternion(), true);
         if (vehicle == null) { helper.fail("MT-LB placement failed"); return; }
@@ -102,7 +118,7 @@ public final class TerrainRutsGameTest {
         rig.forEach((part, pose) -> {
             if (part.name.contains("_road_wheel_")) pose.getTranslation().y = (float) bottom + part.getMaxWheelRadius();
         });
-        var bench = new TrackBench(rig, anchor.add(0, -bottom - .002, 0), locked, reverse ? 10 : -10);
+        var bench = new TrackBench(rig, anchor.add(0, -bottom - .002, 0), run);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle)
                         && !vehicle.isWaitingForTerrain(), "Waiting for MT-LB and terrain"))
@@ -121,6 +137,11 @@ public final class TerrainRutsGameTest {
                     bench.moving = true;
                 })
                 .thenWaitUntil(() -> {
+                    if (drift) {
+                        helper.assertTrue(bench.finished, "Waiting for lateral travel");
+                        bench.checkDrift(helper);
+                        return;
+                    }
                     boolean left = hasTrack(helper, 4, 8, locked, reverse);
                     boolean right = hasTrack(helper, 8, 12, locked, reverse);
                     helper.assertTrue(left && right, "Missing " + (locked ? "smear" : "plate pattern")
@@ -138,11 +159,12 @@ public final class TerrainRutsGameTest {
 
     /** 固定整车姿态的直线试车台。主线程只发布起步信号，刚体和行程由物理线程独占。 */
     private static final class TrackBench {
+        private static final double TRAVEL = 5.5;
         private final LinkedHashMap<SubPart, Transform> rig;
         private final Vec3 anchor;
-        private final boolean locked;
-        private final float speed;
+        private final TrackRun run;
         private volatile boolean moving;
+        private volatile boolean finished;
         private double travel;
 
         /**
@@ -150,18 +172,16 @@ public final class TerrainRutsGameTest {
          *
          * @param rig 各子零件在台架上的局部位姿
          * @param anchor 轮面压入试验面 2 mm 时的台架原点
-         * @param locked 是否抱死轮轴
-         * @param speed 沿 Z 的试验速度，单位 m/s
+         * @param run 行驶方向和轮轴状态
          */
-        TrackBench(LinkedHashMap<SubPart, Transform> rig, Vec3 anchor, boolean locked, float speed) {
+        TrackBench(LinkedHashMap<SubPart, Transform> rig, Vec3 anchor, TrackRun run) {
             this.rig = rig;
             this.anchor = anchor;
-            this.locked = locked;
-            this.speed = speed;
+            this.run = run;
         }
 
         /**
-         * 物理线程在求解前设定滚动或抱死工况，行驶 5.5 m 后停住。碰撞检测和地压解算由 Bullet 执行。
+         * 物理线程在求解前设定滚动、抱死或横移工况，行驶 5.5 m 后停住。碰撞检测和地压解算由 Bullet 执行。
          *
          * @return Spark 任务的空结果
          */
@@ -169,22 +189,66 @@ public final class TerrainRutsGameTest {
             var first = rig.firstEntry().getKey();
             if (first.isRemoved) return null;
             var physics = first.getPhysicsLevel();
-            float vz = moving && Math.abs(travel) < 5.5 ? speed : 0;
+            boolean drift = run == TrackRun.DRIFT;
+            finished = Math.abs(travel) >= TRAVEL;
+            float speed = moving && !finished ? (drift ? 20 : run == TrackRun.REVERSE ? 10 : -10) : 0;
+            float vz = drift ? 0 : speed;
             for (var entry : rig.entrySet()) {
                 var part = entry.getKey();
                 if (part.isRemoved) return null;
                 var pose = entry.getValue();
                 var offset = pose.getTranslation();
                 part.body.activate();
-                part.body.setPhysicsLocationDp(new Vec3d(anchor.x + offset.x, anchor.y + offset.y, anchor.z + travel + offset.z));
+                part.body.setPhysicsLocationDp(new Vec3d(anchor.x + offset.x + (drift ? travel : 0),
+                        anchor.y + offset.y, anchor.z + offset.z + (drift ? 0 : travel)));
                 part.body.setPhysicsRotation(pose.getRotation());
-                part.body.setLinearVelocity(new Vector3f(0, -.1f, vz));
-                float angular = locked || part.trackLink == null ? 0 : vz / part.getMaxWheelRadius();
+                part.body.setLinearVelocity(new Vector3f(drift ? speed : 0, -.1f, vz));
+                float angular = run == TrackRun.LOCKED || part.trackLink == null ? 0 : vz / part.getMaxWheelRadius();
                 part.body.setAngularVelocity(new Vector3f(angular, 0, 0));
             }
-            travel += vz / physics.getTps();
+            travel += speed / physics.getTps();
             physics.submitDelayedTask(PPhase.PRE, 1, this::step);
             return null;
+        }
+
+        /**
+         * 服务端主线程从模板轮位推导两侧履带各自的扫掠范围。避开起步和收尾各半米，
+         * 在前后轮心之间逐列检查沙地下第二层，单独的轮迹或间隔盖印均不能覆盖该区域。
+         *
+         * @param helper 当前试车台的游戏测试上下文
+         */
+        void checkDrift(GameTestHelper helper) {
+            var level = helper.getLevel();
+            int y = helper.absolutePos(new BlockPos(0, 1, 0)).getY();
+            for (int side : new int[]{-1, 1}) {
+                double x = 0, minZ = Double.POSITIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+                int count = 0;
+                for (var entry : rig.entrySet()) {
+                    var offset = entry.getValue().getTranslation();
+                    if (!entry.getKey().name.contains("_road_wheel_") || offset.x * side <= 0) continue;
+                    x += offset.x;
+                    count++;
+                    minZ = Math.min(minZ, offset.z);
+                    maxZ = Math.max(maxZ, offset.z);
+                }
+                helper.assertTrue(count > 1 && maxZ - minZ > 1, "Expected separated road wheels on both sides");
+                int x0 = (int) Math.ceil((anchor.x + x / count + .5) * 16);
+                int x1 = (int) Math.floor((anchor.x + x / count + TRAVEL - .5) * 16);
+                int z0 = (int) Math.ceil((anchor.z + minZ + .25) * 16);
+                int z1 = (int) Math.floor((anchor.z + maxZ - .25) * 16);
+                for (int bx = x0 >> 4; bx <= (x1 - 1) >> 4; bx++) for (int bz = z0 >> 4; bz <= (z1 - 1) >> 4; bz++) {
+                    var pos = new BlockPos(bx, y, bz);
+                    var section = VoxelCarveCollector.copySectionHoleMasks(level, SectionPos.of(pos));
+                    var holes = section == null ? null : section.get(VoxelMath.sectionLocalIndex(
+                            bx & 15, pos.getY() & 15, bz & 15));
+                    for (int i = Math.max(x0, bx * 16); i < Math.min(x1, bx * 16 + 16); i++) {
+                        for (int j = Math.max(z0, bz * 16); j < Math.min(z1, bz * 16 + 16); j++) {
+                            if (!VoxelMath.isBitSet(holes, VoxelMath.voxelIndex(i & 15, 14, j & 15)))
+                                helper.assertTrue(false, "Uncut track interior at " + i / 16. + ", " + j / 16.);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -337,7 +401,7 @@ public final class TerrainRutsGameTest {
     }
 
     /**
-     * 服务端主线程启动测试。整只钢货箱在沙地上拖行，验证非轮面支撑点。
+     * 服务端主线程启动测试。整只钢货箱在沙地上拖行，检查纵向连续性及两条角痕之间的刮面。
      *
      * @param helper 当前试车台的游戏测试上下文
      */
@@ -369,8 +433,35 @@ public final class TerrainRutsGameTest {
                     return null;
                 }))
                 .thenWaitUntil(() -> helper.assertTrue(hasTrail(helper, 3, 12), "No continuous steel cargo scrape"))
+                .thenWaitUntil(() -> helper.assertTrue(hasCargoFace(helper), "Cargo left isolated traces instead of a face"))
                 .thenExecute(() -> ObjectManager.removeVehicle(vehicle))
                 .thenSucceed();
+    }
+
+    /**
+     * 服务端主线程检查货箱中部 0.75 m 宽的区域。逐行读回顶层，要求连续 2 m 的矩形内没有断缝。
+     * @param helper 测试沙台上下文
+     * @return 至少 32 行连续覆盖中间 12 列时为真
+     */
+    private static boolean hasCargoFace(GameTestHelper helper) {
+        int length = 0;
+        for (int bz = 0; bz < 15; bz++) {
+            var pos = helper.absolutePos(new BlockPos(7, 1, bz));
+            if (!TerrainVoxelDamage.hasDamage(helper.getLevel(), pos)) {
+                length = 0;
+                continue;
+            }
+            var section = VoxelCarveCollector.copySectionHoleMasks(helper.getLevel(), SectionPos.of(pos));
+            var holes = section == null ? null : section.get(VoxelMath.sectionLocalIndex(
+                    pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15));
+            for (int z = 0; z < 16; z++) {
+                boolean full = true;
+                for (int x = 2; x < 14; x++) full &= VoxelMath.isBitSet(holes, VoxelMath.voxelIndex(x, 15, z));
+                length = full ? length + 1 : 0;
+                if (length >= 32) return true;
+            }
+        }
+        return false;
     }
 
     // 结构块位于台面下方，台面方块是测试坐标 y=1。连续三格能排除前后轮的两个孤立印点。
