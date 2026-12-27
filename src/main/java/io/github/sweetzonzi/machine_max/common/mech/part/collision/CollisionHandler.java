@@ -15,6 +15,7 @@ import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bullet.collision.*;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Matrix3f;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.machine_max.compat.create.CreateCollisionResolver;
@@ -37,6 +38,7 @@ import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.WheelContactMo
 import io.github.sweetzonzi.machine_max.util.mechanic.KnockbackUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
 import cn.solarmoon.spark_core.physics.terrain.climb.LocalHeightField;
+import jme3utilities.math.MyQuaternion;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
@@ -50,6 +52,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 
 import static io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.calculateLateralSlipScale;
@@ -69,6 +72,7 @@ public class CollisionHandler {
     private final SubPart subPart;
     public final CollisionEffectManager effectManager;
     private final Map<Long, WheelFrictionSample> wheelFrictionTelemetry = new HashMap<>();
+    private Map<HitBox, WheelGrip> grips;
     private boolean captureWheelFrictionTelemetry;
 
     /**
@@ -182,6 +186,8 @@ public class CollisionHandler {
     private final Vector3f tmpFront = new Vector3f();
     private final Vec3d tmpGround = new Vec3d();
     private final Vector3f tmpSide = new Vector3f();
+    private final Vector3f tmpTangent = new Vector3f();
+    private final Quaternion tmpWheelRotation = new Quaternion();
 
     public CollisionHandler(SubPart subPart) {
         this.subPart = subPart;
@@ -367,7 +373,7 @@ public class CollisionHandler {
     /**
      * 把接触材质对应的摩擦参数写进刚体。
      *
-     * @param anisotropic 是否借刚体的各向异性摩擦表达方向性。履带轮面与非轮胎部件走这条；
+     * @param anisotropic 自动选轴时是否使用刚体的各向异性。履带的地形接触显式写入双轴，绕过刚体缩放；
      *                    轮胎由摩擦椭圆表达方向，必须保持各向同性——逐分量缩放按部件局部轴计算，
      *                    轮子一转，缩放系数与摩擦方向都跟着变，见 {@link #setupFriction}
      */
@@ -633,17 +639,16 @@ public class CollisionHandler {
 
         var hitBox = subPart.getHitBox(hitBoxIndex);
         BlockPos blockPos = resolveContactBlock(terrain, worldContactPoint, normal);
-        if (blockPos == null) {
-            // 接触点落在 section 之外：保留接触，只跳过与方块有关的统计与破坏
-            return;
-        }
-        SectionSnapshot.BlockSnapshot block = terrain.getBlockSnapshot(blockPos);
+        SectionSnapshot.BlockSnapshot block = blockPos == null ? null : terrain.getBlockSnapshot(blockPos);
         if (block == null) {
-            // 解析到的格子没有快照，有两种来源：接触点落在方块表面外侧，取整后落进相邻的空格；
-            // 或者该方块已被本节逻辑移除，而 section 的碰撞形状还在等异步重建。前者只可能出现在
-            // 未侵入的接触上——侵入意味着点在实心形状内部，取整仍落在同一个格子——对求解器没有
-            // 贡献，保留；后者正是要把零件按满刚性顶回去的那条接触，禁用掉。
-            if (ManifoldPoints.getDistance1(manifoldPointId) < 0f) disableContact(manifoldPointId);
+            // 本节内已侵入空格说明方块已移除、碰撞形状尚待重建。节外接触和表面外侧的点保留。
+            // 正间距的点在本步内也可能承重。缺少方块材质时沿用地形刚体的摩擦系数，指定履带双轴。
+            if (blockPos != null && ManifoldPoints.getDistance1(manifoldPointId) < 0f) {
+                disableContact(manifoldPointId);
+            } else if (!level.isClientSide() && subPart.isTrackContact(hitBoxIndex)) {
+                writeTrackFriction(manifoldPointId, normal, subPart.body.getPhysicsRotation(tmpWheelRotation),
+                        subPart.trackLink.attr().physics(), other.getFriction(), 1f);
+            }
             return;
         }
         //获取方块物理属性
@@ -710,7 +715,9 @@ public class CollisionHandler {
             if ((response == GroundResponse.HEIGHT_FIELD || response == GroundResponse.SUPPORT)
                     && !level.isClientSide()
                     && blockSlip == 0f && subPart.isTrackContact(hitBoxIndex)) {
-                writeScalarFriction(manifoldPointId, blockFriction, 1f);
+                Vector3f planeNormal = response == GroundResponse.HEIGHT_FIELD ? field.normal() : rawNormal;
+                writeTrackFriction(manifoldPointId, planeNormal, subPart.body.getPhysicsRotation(tmpWheelRotation),
+                        subPart.trackLink.attr().physics(), blockFriction, 1f);
                 writeRollingFriction(manifoldPointId, blockRollingFriction, radius);
                 if (ground != null) registerRut(terrain, blockPos, blockState, ground, rawNormal,
                         contactVel, hitBoxIndex, manifoldPointId);
@@ -752,6 +759,8 @@ public class CollisionHandler {
                     point.z += (worldContactPoint.z - point.z) * CLIMB_LIFT_CONTACT_BLEND;
                     ManifoldPoints.setPositionWorldOnA(manifoldPointId, point);
                     ManifoldPoints.setPositionWorldOnB(manifoldPointId, point);
+                    localContactPoint = MMMath.worldPointLocalPos(point, subPart.body);
+                    contactVel = MMMath.relPointWorldVel(localContactPoint, subPart.body);
                 }
                 setupContactFriction(manifoldPointId, Vector3f.UNIT_Y, contactVel, localContactPoint,
                         hitBox, hitBoxIndex, blockFriction, blockRollingFriction, blockSlip);
@@ -833,20 +842,21 @@ public class CollisionHandler {
     }
 
     /**
-     * 按纵滑率和轮心侧偏角查轮胎曲线；按接触点的切向滑动方向取摩擦椭圆半径并设置求解方向。
+     * 按纵滑率和轮心侧偏角查轮胎曲线，用上一子步的合冲量与当前滑移选择两条切向约束。
      * <p>调用线程：物理线程。</p>
      *
      * @param hitBox 本接触点命中的轮胎碰撞箱，供读取材质曲线
      * @param slipAngleDeg 轮心相对路面的有符号侧偏角（度，范围 [−90, 90]）
      * @param slipRatio 纵向曲线使用的非负滑移率
      * @param slipVel 接触点在接触平面内的相对滑动速度（世界坐标，m/s）
+     * @param normal 指向轮面一侧的单位接触法线
      * @param manifoldPointId 原生接触点 ID，用于写入求解器并关联遥测
      * @param blockFriction 方块提供的摩擦系数
      * @param wetFactor 湿滑对摩擦系数的缩放值
      * @param motion 曲线使用的接触运动分速；无法定义轮轴时为 {@code null}
      */
     private void applyWheelFriction(HitBox hitBox, float slipAngleDeg, float slipRatio,
-                                    Vector3f slipVel,
+                                    Vector3f slipVel, Vector3f normal,
                                     long manifoldPointId, float blockFriction, float wetFactor,
                                     WheelContactMotion motion) {
         var slipCurve = hitBox.attr.getEffectiveMaterial().physics().slipCurve();
@@ -871,11 +881,23 @@ public class CollisionHandler {
                 lateralCurve.peakScale(),
                 lateralCurve.kineticScale()
         );
-        //摩擦椭圆：考虑双轴摩擦耦合，斜向滑移时总抓地力按椭圆半径衰减（漂移物理基础）
+        // 轮轴接近平行于法线时轮胎前向退化，交给求解器自动构造切平面。
+        if (tmpFront.lengthSquared() < 1e-8f || tmpSide.lengthSquared() < 1e-8f) {
+            writeScalarFriction(manifoldPointId, blockFriction * (float) Math.min(muFront, muSide), wetFactor);
+            return;
+        }
+        tmpFront.multLocal(1f / tmpFront.length());
+        tmpSide.multLocal(1f / tmpSide.length());
         var vz = slipVel.dot(tmpFront);
         var vx = slipVel.dot(tmpSide);
-        double theta = Math.atan2(vx, vz);
-        var muEff = (float) (muFront * muSide / Math.sqrt(muFront * muFront * Math.sin(theta) * Math.sin(theta) + muSide * muSide * Math.cos(theta) * Math.cos(theta)));
+        if (grips == null) grips = new IdentityHashMap<>();
+        var grip = grips.computeIfAbsent(hitBox, ignored -> new WheelGrip());
+        var settlement = ObjectManager.collisionSettlement(subPart.getLevel());
+        float scale = subPart.body.getFriction() * blockFriction * wetFactor;
+        boolean support = isSupportingTerrainContact(normal);
+        var contact = grip.resolve(support ? settlement.substep() : 0, vz, vx,
+                motion == null ? 0 : motion.centerForwardMps(), (float) muFront, (float) muSide, scale);
+        float muEff = contact.mu();
         if (captureWheelFrictionTelemetry) {
             wheelFrictionTelemetry.put(manifoldPointId, new WheelFrictionSample(
                     slipAngleDeg, Math.abs(slipRatio), slipVel.length(),
@@ -884,20 +906,71 @@ public class CollisionHandler {
                     motion == null ? Float.NaN : motion.centerForwardMps(),
                     motion == null ? Float.NaN : motion.rollingForwardMps()));
         }
-        //求解方向取切平面内归一化的接触点滑动方向；椭圆只决定该方向的摩擦上限。
-        //必须设置 LATERAL_FRICTION 标志，求解器（CacheDirection 模式）才会采用该方向
-        float slipLen = slipVel.length();
-        if (slipLen > 0.01f) {
-            ManifoldPoints.setLateralFrictionDir1(manifoldPointId, slipVel.mult(1f / slipLen));
-            ManifoldPoints.setFlags(manifoldPointId,
-                    ManifoldPoints.getFlags(manifoldPointId) | ContactPointFlag.LATERAL_FRICTION);
-        } else {
-            //无显著滑移（纯滚动）：清标志，让求解器回退 plane-space，避免退化方向抖动
-            ManifoldPoints.setFlags(manifoldPointId,
-                    ManifoldPoints.getFlags(manifoldPointId) & ~ContactPointFlag.LATERAL_FRICTION);
+        // 缓存路径直接使用两个向量。第二轴长度控制实际施加的冲量，零长度也必须显式写回。
+        tmpTangent.set(tmpFront).multLocal(contact.x()).addLocal(
+                tmpSide.x * contact.y(), tmpSide.y * contact.y(), tmpSide.z * contact.y());
+        ManifoldPoints.setLateralFrictionDir1(manifoldPointId, tmpTangent);
+        tmpTangent.set(tmpSide).multLocal(contact.x()).addLocal(
+                -tmpFront.x * contact.y(), -tmpFront.y * contact.y(), -tmpFront.z * contact.y());
+        ManifoldPoints.setLateralFrictionDir2(manifoldPointId, tmpTangent.multLocal(contact.secondary()));
+        ManifoldPoints.setFlags(manifoldPointId,
+                ManifoldPoints.getFlags(manifoldPointId) | ContactPointFlag.LATERAL_FRICTION);
+        ManifoldPoints.setCombinedFriction(manifoldPointId, Math.max(.001f, scale * muEff));
+        if (support) settlement.registerWheel(subPart.body.nativeId(), manifoldPointId, contact);
+    }
+
+    /**
+     * 将履带纵横摩擦上限编码为接触平面内的两条切向。Bullet 两行共用较大的摩擦系数，
+     * 第一轴为单位向量，第二轴的长度给出较小上限与较大上限之比。两轴由轮轴与法线确定，
+     * 零速、倒车和斜向滑动使用同一组方向。物理线程复用输出向量。
+     *
+     * @param normal 本接触点修正后的世界空间单位法线
+     * @param axle 当前轮轴在世界空间的单位方向
+     * @param longitudinal 履带材质的非负纵向摩擦倍率
+     * @param lateral 履带材质的非负侧向摩擦倍率
+     * @param first 较强方向的输出，倍率相等时写入纵向
+     * @param second 较弱方向的输出，不能与第一轴共用对象
+     * @return 两行共用的材质倍率；轮轴平行法线或无法构造切向时返回 0，调用方清除缓存方向
+     */
+    static float trackFrictionAxes(Vector3f normal, Vector3f axle, float longitudinal, float lateral,
+                                   Vector3f first, Vector3f second) {
+        float peak = Math.max(longitudinal, lateral);
+        if (!(peak > 0f) || !Float.isFinite(peak)) return 0f;
+        Vector3f front = longitudinal >= lateral ? first : second;
+        Vector3f side = longitudinal >= lateral ? second : first;
+        normal.cross(axle, front);
+        float lengthSquared = front.lengthSquared();
+        if (!(lengthSquared > 1e-8f) || !Float.isFinite(lengthSquared)) return 0f;
+        front.multLocal(1f / (float) Math.sqrt(lengthSquared));
+        front.cross(normal, side);
+        second.multLocal(Math.max(0f, Math.min(longitudinal, lateral)) / peak);
+        return peak;
+    }
+
+    /**
+     * 物理线程按当前轮轴和接触法线指定两条摩擦约束。干燥支撑面与完整碰撞路径共用。
+     *
+     * @param pointId 本次接触点标识
+     * @param normal 修正后的接触平面单位法线
+     * @param rotation 当前轮面刚体的世界旋转
+     * @param material 履带材质的物理参数
+     * @param blockFriction 地面摩擦系数
+     * @param wetFactor 湿滑倍率，干燥时为 1
+     */
+    private void writeTrackFriction(long pointId, Vector3f normal, Quaternion rotation,
+                                    MaterialAttr.PhysicsAttr material, float blockFriction, float wetFactor) {
+        var friction = material.friction();
+        MyQuaternion.rotate(rotation, Vector3f.UNIT_X, tmpTangent);
+        float peak = trackFrictionAxes(normal, tmpTangent,
+                (float) friction.y(), (float) friction.x(), tmpFront, tmpSide);
+        if (peak == 0f) {
+            writeScalarFriction(pointId, blockFriction, wetFactor);
+            return;
         }
-        ManifoldPoints.setCombinedFriction(manifoldPointId,
-                Math.max(0.001f, subPart.body.getFriction() * muEff * blockFriction * wetFactor));
+        ManifoldPoints.setLateralFrictionDir1(pointId, tmpFront);
+        ManifoldPoints.setLateralFrictionDir2(pointId, tmpSide);
+        ManifoldPoints.setFlags(pointId, ManifoldPoints.getFlags(pointId) | ContactPointFlag.LATERAL_FRICTION);
+        ManifoldPoints.setCombinedFriction(pointId, subPart.body.getFriction() * blockFriction * wetFactor * peak);
     }
 
     /**
@@ -956,16 +1029,14 @@ public class CollisionHandler {
                     subPart.contactMaterial(hitBoxIndex, hitBox).physics();
             float effectiveSlip = blockSlip * (1f - contactPhysics.slipAdaptation());
             float wetFactor = (1f - effectiveSlip) * (1f - effectiveSlip * Math.abs(slipRatio) * 0.7f);
-            if (trackContact) {
-                //履带：前向/侧向摩擦由 body 的各向异性摩擦承担，这里只写合成摩擦标量
-                writeScalarFriction(manifoldPointId, blockFriction, wetFactor);
-            } else if (tireContact) {
-                //侧偏曲线读实时轮轴与轮心的相对平动；椭圆及求解方向读接触点的切向滑动。
+            if (tireContact) {
+                // 侧偏曲线读实时轮轴与轮心的相对平动。求解方向结合接触点滑移与轮面冲量。
                 float slipAngleDeg = motion == null ? 0f : motion.slipAngleDegrees();
-                applyWheelFriction(hitBox, slipAngleDeg, slipRatio, slipVel,
+                applyWheelFriction(hitBox, slipAngleDeg, slipRatio, slipVel, normal,
                         manifoldPointId, blockFriction, wetFactor, motion);
+            } else if (trackContact) {
+                writeTrackFriction(manifoldPointId, normal, wheelRotation, contactPhysics, blockFriction, wetFactor);
             } else {
-                //非轮胎：各向同性，不设方向，清除可能残留的摩擦方向标志
                 writeScalarFriction(manifoldPointId, blockFriction, wetFactor);
             }
             writeRollingFriction(manifoldPointId, blockRollingFriction, rollingLever);
@@ -974,7 +1045,7 @@ public class CollisionHandler {
     }
 
     /**
-     * 物理线程写入履带和非轮胎接触的标量摩擦并清除轮胎方向标志。
+     * 物理线程写入普通接触或切向退化时的标量摩擦。清除方向缓存标志，使求解器自动选轴。
      *
      * @param manifoldPointId 本次接触点标识
      * @param blockFriction 方块摩擦系数

@@ -28,6 +28,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.DamageUtil;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.server.level.ServerLevel;
@@ -56,7 +57,7 @@ import java.util.Set;
  *   <li>本步候选在下一子步开始时清空，资格不跨子步保留。</li>
  * </ol>
  *
- * <p>物理线程结算撞击并投递滑动样本。主线程执行方块破坏、地形快照补偿与车辙提交。</p>
+ * <p>物理线程结算撞击、轮胎抓地反馈与滑动样本。主线程执行方块破坏、地形快照补偿与车辙提交。</p>
  */
 public final class CollisionPostSettlement {
 
@@ -82,6 +83,8 @@ public final class CollisionPostSettlement {
     private final Set<TerrainImpactKey> terrainCandidates = new HashSet<>();
     /** 候选零件刚体 native ID，用于把 manifold 先筛到相关集合。 */
     private final Set<Long> candidateBodyIds = new HashSet<>();
+    /** 原生接触点仅作本步查找键，求解后从有效流形取得点并读取冲量。 */
+    private final Long2ObjectOpenHashMap<WheelGrip.Contact> wheelContacts = new Long2ObjectOpenHashMap<>();
 
     /** 按方块聚合：方块侧冲量与背撑加权耐久。 */
     private final Map<TargetBlockKey, BlockTotal> blocks = new HashMap<>();
@@ -120,6 +123,18 @@ public final class CollisionPostSettlement {
         this.dt = Float.isFinite(dt) && dt > 0f ? dt : 0f;
         this.substep++;
         clearStep();
+    }
+
+    /**
+     * 物理线程登记参与本步反馈的轮胎支撑点，与撞击损伤和地表破坏相互独立。
+     *
+     * @param bodyId 轮胎刚体的原生标识
+     * @param pointId 当前流形内的接触点标识
+     * @param contact 求解前写入的轮胎方向和抓地上限
+     */
+    void registerWheel(long bodyId, long pointId, WheelGrip.Contact contact) {
+        candidateBodyIds.add(bodyId);
+        wheelContacts.put(pointId, contact);
     }
 
     /**
@@ -228,7 +243,7 @@ public final class CollisionPostSettlement {
         return dt;
     }
 
-    /** 本步序号，仅用于诊断。 */
+    /** 本步序号。轮胎只接受相邻子步的支撑反馈，车辙与诊断也以此为时序依据。 */
     public int substep() {
         return substep;
     }
@@ -253,13 +268,17 @@ public final class CollisionPostSettlement {
         jniCalls += 2;
         if (!(partObject instanceof PhysicsRigidBody partBody) || terrainObject == null) return;
         PhysicsHost partOwner = PhysicsBodyExtensionKt.getOwner(partBody);
-        // 当前只结算地形接触；零件间与生物路径维持既有实现
         if (!(partOwner instanceof SubPart part)) return;
-        if (!(PhysicsBodyExtensionKt.getOwner(terrainObject) instanceof PhysicsChunkSection section)) return;
+        var terrain = PhysicsBodyExtensionKt.getOwner(terrainObject);
+        // 轮胎也能在移动装置上承载。方块破坏与车辙只处理静态地形。
+        PhysicsChunkSection section = terrain instanceof PhysicsChunkSection chunk ? chunk : null;
+        if (section == null && wheelContacts.isEmpty()) return;
 
         for (int index = 0; index < count; index++) {
             long pointId = PersistentManifolds.getPointId(manifoldId, index);
             jniCalls++;
+            var wheel = wheelContacts.get(pointId);
+            if (section == null && wheel == null) continue;
             pointsVisited++;
             float distance = ManifoldPoints.getDistance1(pointId);
             jniCalls++;
@@ -271,10 +290,17 @@ public final class CollisionPostSettlement {
             jniCalls++;
             if (!CollisionImpactModel.isSolverImpulse(impulse)) {
                 // 连续接地的履带板由相邻负重轮轮流承重。零冲量贴地点只限定几何前缘。
-                if (impulse == 0 && distance <= 0) ruts.solve(pointId, part, section, partIndex, 0);
+                if (section != null && impulse == 0 && distance <= 0) ruts.solve(pointId, part, section, partIndex, 0);
                 pointsSkippedImpulse++;
                 continue;
             }
+            if (wheel != null && partBody.isActive()) {
+                float sign = partIsA ? 1f : -1f;
+                wheel.collect(substep, impulse, sign * ManifoldPoints.getAppliedImpulseLateral1(pointId),
+                        sign * ManifoldPoints.getAppliedImpulseLateral2(pointId));
+                jniCalls += 2;
+            }
+            if (section == null) continue;
             ruts.solve(pointId, part, section, partIndex, impulse);
             if (!terrainCandidates.isEmpty()) {
                 collectTerrainPoint(pointId, part, partBody, partBodyId, terrainBodyId, partIndex, section, impulse);
@@ -578,6 +604,7 @@ public final class CollisionPostSettlement {
         ruts.beginStep();
         terrainCandidates.clear();
         candidateBodyIds.clear();
+        wheelContacts.clear();
         blocks.clear();
         parts.clear();
         manifoldsEnumerated = 0;

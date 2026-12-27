@@ -2,7 +2,7 @@
   "$schema": "../docs/zh_cn/schemas/base/material_attr.schema.json",
   "physics": {
     "friction": [
-      0.9,
+      0.65,
       1.0,
       1.0
     ],

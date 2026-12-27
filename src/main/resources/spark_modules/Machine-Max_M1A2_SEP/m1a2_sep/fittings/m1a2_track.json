@@ -3,6 +3,11 @@
   "type": "track",
   "tags": ["machine_max:series/m1a2"],
   "material": "machine_max:track_steel",
+  "overwrite": {
+    "physics": {
+      "friction": [0.60, 1.0, 1.0]
+    }
+  },
   "thickness_mm": 63.26024379,
   "durability_per_link": 12,
   "length_per_link": 0.158150943,

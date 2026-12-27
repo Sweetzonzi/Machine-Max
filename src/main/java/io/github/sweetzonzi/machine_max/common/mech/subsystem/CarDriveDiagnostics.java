@@ -260,7 +260,14 @@ final class CarDriveDiagnostics {
             float tangent2 = twoDirections ? ManifoldPoints.getAppliedImpulseLateral2(point) : 0f;
             totals.normal += normal;
             totals.cap += normal * friction;
-            totals.tangent += Math.hypot(tangent1, tangent2);
+            // 缓存方向可能缩短。求解器回传的是行冲量，须乘实际方向向量后求合量。
+            ManifoldPoints.getLateralFrictionDir1(point, totals.impulse);
+            totals.impulse.multLocal(tangent1);
+            if (twoDirections) {
+                ManifoldPoints.getLateralFrictionDir2(point, totals.second);
+                totals.impulse.addLocal(totals.second.multLocal(tangent2));
+            }
+            totals.tangent += totals.impulse.length();
             totals.friction.add(totals.surface.collisionHandler.getWheelFrictionTelemetry(point), normal);
             // 双方向模式下 Bullet 分别约束各切向冲量；饱和度取较紧的一轴，不用两轴合量。
             if (friction > 0f) totals.usage = Math.max(totals.usage,
@@ -385,6 +392,7 @@ final class CarDriveDiagnostics {
     private static final class ContactTotals {
         private final SubPart surface;
         private final FrictionTotals friction = new FrictionTotals();
+        private final Vector3f impulse = new Vector3f(), second = new Vector3f();
         private int points;
         private double normal, tangent, cap, usage;
 

@@ -9,6 +9,7 @@ import cn.solarmoon.spark_core.event.PhysicsLevelInitEvent;
 import cn.solarmoon.spark_core.event.PhysicsLevelTickEvent;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.util.PPhase;
+import com.jme3.bullet.SolverMode;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileManager;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
@@ -982,14 +983,25 @@ public class ObjectManager {
         clearClientVehicleCache();
     }
 
-    @SubscribeEvent//加载服务端世界时加载载具核心数据
+    /**
+     * 世界初始化时在物理线程设置约束参数，并在服务端加载载具。
+     * 双向求解属于整个物理世界，轮胎接触点在缓存方向分支控制第二轴贡献。
+     *
+     * @param event 本次创建的物理世界及所属维度
+     */
+    @SubscribeEvent
     public static void loadVehicleData(PhysicsLevelInitEvent event) {
         Level level = event.getLevel().getMcLevel();
         PhysicsLevel physicsLevel = event.getLevel();
         SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
-            physicsLevel.getWorld().getSolverInfo().setGlobalCfm(1e-5f);
-            physicsLevel.getWorld().getSolverInfo().setNumIterations(50);
-            physicsLevel.getWorld().getSolverInfo().setSplitImpulseThreshold(-0.05f);
+            var solver = physicsLevel.getWorld().getSolverInfo();
+            // 只有服务端在碰撞回调中写入轮胎与履带方向。
+            if (!level.isClientSide()) {
+                solver.setMode(solver.mode() | SolverMode.Use2Directions | SolverMode.CacheDirection);
+            }
+            solver.setGlobalCfm(1e-5f);
+            solver.setNumIterations(50);
+            solver.setSplitImpulseThreshold(-0.05f);
 //            Plane plane = new Plane(Vector3f.UNIT_Y, -59.5f);//测试平面
 //            PlaneCollisionShape shape = new PlaneCollisionShape(plane);
 //            PhysicsRigidBody body = new PhysicsRigidBody(shape, 0);
