@@ -30,6 +30,14 @@ public final class VehicleRoiManager {
     private final Map<ServerPlayer, Observer> observers = new IdentityHashMap<>();
     private final Map<VehicleCore, Position> positions = new IdentityHashMap<>();
 
+    /**
+     * 主线程丢弃没有接收者的清理批次。下一次挂入会直接发送当前弹痕表。
+     * @param vehicle 当前无人跟踪的载具。
+     */
+    private static void discardClearedDecals(VehicleCore vehicle) {
+        for (var part : vehicle.partMap.values()) part.drainClearedDecals();
+    }
+
     private static final class Observer {
         List<UUID> requested = List.of();
         long leaseUntil;
@@ -163,6 +171,7 @@ public final class VehicleRoiManager {
     public static void tick(ServerLevel level, Map<UUID, VehicleCore> active) {
         if (level.players().isEmpty()) {
             LEVELS.remove(level);
+            for (var vehicle : active.values()) discardClearedDecals(vehicle);
             return;
         }
         var manager = LEVELS.computeIfAbsent(level, ignored -> new VehicleRoiManager());
@@ -176,11 +185,15 @@ public final class VehicleRoiManager {
             for (ServerPlayer player : level.players()) {
                 if (!tracking(player, vehicle)) continue;
                 if (delta == null) delta = VehicleAssemblySyncPayload.collectChanges(vehicle);
-                if (delta.common().repeatPose() || !delta.common().entries().isEmpty() || !delta.status().isEmpty()) {
+                if (delta.common().repeatPose() || !delta.common().entries().isEmpty() || !delta.status().isEmpty()
+                        || !delta.cleared().isEmpty()) {
                     PacketDistributor.sendToPlayer(player, delta);
                 }
             }
-            if (delta == null) vehicle.getSyncPoses().invalidate();
+            if (delta == null) {
+                vehicle.getSyncPoses().invalidate();
+                discardClearedDecals(vehicle);
+            }
             if (sample || !manager.positions.containsKey(vehicle)) {
                 var position = new Position(vehicle.uuid, vehicle.getPosition());
                 if (!position.equals(manager.positions.put(vehicle, position))) changed.put(vehicle, position);

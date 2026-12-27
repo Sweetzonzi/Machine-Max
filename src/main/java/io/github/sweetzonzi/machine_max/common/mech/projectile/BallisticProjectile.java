@@ -17,6 +17,8 @@ import cn.solarmoon.spark_core.util.PPhase;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
+import jme3utilities.math.MyQuaternion;
+import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.ballistics_framework.api.ArmorLevel;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
@@ -31,6 +33,8 @@ import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ExternalPenetration;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.ExplosionWorldEffect;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.WorldEffect;
@@ -116,8 +120,12 @@ public class BallisticProjectile extends DestroyableObject
      *
      * @param destroyed   投射物是否应销毁
      * @param newVelocity 若未销毁，命中后的新速度矢量（JME）
+     * @param impact 获准的直接装甲接触，其他碰撞为 null。
      */
-    public record AfterHitResult(boolean destroyed, Vector3f newVelocity) {
+    public record AfterHitResult(boolean destroyed, Vector3f newVelocity, @Nullable PartImpact impact) {
+        public AfterHitResult(boolean destroyed, Vector3f newVelocity) {
+            this(destroyed, newVelocity, null);
+        }
 
         /** 销毁 */
         public static final AfterHitResult DESTROYED = new AfterHitResult(true, Vector3f.ZERO);
@@ -146,6 +154,18 @@ public class BallisticProjectile extends DestroyableObject
     // ==================== 状态 ====================
 
     private final BallisticProjectileType projectileType;
+
+    /** 物理线程冻结的目标实例与本次接触数据，主线程发布前核对归属。 */
+    public record PartImpact(SubPart target, HitDecal decal) {}
+
+    private boolean armorSpall;
+
+    /**
+     * 物理线程在装甲背面生成破片时标记来源。内部射线没有对应的外壳入口，只参与弹道与伤害结算。
+     */
+    public void markArmorSpall() {
+        armorSpall = true;
+    }
 
     /**
      * 归属者（射手 / 操作者）：本弹命中与起爆的伤害归因都取自它，{@code null} = 无归属。
@@ -1526,8 +1546,22 @@ public class BallisticProjectile extends DestroyableObject
                 hitVel, hitPoint, hitNormal, exts);
         dealDamage(target, ctx);
         // 有战斗部 → 视作无穿透，动能判定完成后停止（起爆由 ProjectileManager 入队）
-        if (hasWarheads()) return AfterHitResult.DESTROYED;
-        return consumePendingHitResult();
+        var response = hasWarheads() ? AfterHitResult.DESTROYED : consumePendingHitResult();
+        var result = exts.get(MMDamageExtensions.DECAL_RESULT);
+        if (armorSpall || response == null || result == null || !(target instanceof SubPart sub) || !(sub.part instanceof RegularPart)
+                || hitBox == null || hitBox.subPart != sub || sub.level.isClientSide()) return response;
+
+        // 在当前物理步读取刚体。先用双精度扣除世界偏移，再旋转到质心系。hitVel 是响应前的值。
+        var center = new Vec3d();
+        sub.body.getPhysicsLocationDp(center);
+        var rotation = sub.body.getPhysicsRotation(null);
+        var offset = hitPoint.subtract(center.x, center.y, center.z);
+        var point = MyQuaternion.rotateInverse(rotation, PhysicsHelperKt.toBVector3f(offset), null);
+        var direction = MyQuaternion.rotateInverse(rotation, PhysicsHelperKt.toBVector3f(hitVel.normalize()), null);
+        var decal = new HitDecal(UUID.randomUUID(), sub.name, new Vec3(point.x, point.y, point.z),
+                new Vec3(direction.x, direction.y, direction.z), getCaliber(), result);
+        return decal.valid() ? new AfterHitResult(response.destroyed(), response.newVelocity(),
+                new PartImpact(sub, decal)) : response;
     }
 
     /**

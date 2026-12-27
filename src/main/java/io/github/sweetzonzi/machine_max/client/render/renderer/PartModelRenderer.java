@@ -1,24 +1,26 @@
 package io.github.sweetzonzi.machine_max.client.render.renderer;
 
 import cn.solarmoon.spark_core.animation.model.ModelPose;
+import cn.solarmoon.spark_core.animation.renderer.decal.ModelDecalRenderer;
 import cn.solarmoon.spark_core.animation.renderer.ModelRenderHelperKt;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
 import io.github.sweetzonzi.machine_max.client.render.gui.screen.PaintDraft;
 import io.github.sweetzonzi.machine_max.client.render.gui.seat.SeatMapLayout;
-import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
-import org.jetbrains.annotations.Nullable;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Brightness;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
-import java.util.List;
 import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 世界主画面、阴影和涂装预览共用的部件绘制逻辑。
@@ -129,6 +131,17 @@ public final class PartModelRenderer {
             }
             ModelRenderHelperKt.render(bone, pose, poseStack, base,
                     glow && !inspecting ? Brightness.FULL_BRIGHT.pack() : light, overlay, color, partialTick, false, immediate);
+        }
+        // 只有世界纹理分支有与底模一致的根矩阵。离屏试涂、阴影和线框均不提交世界贴花。
+        if (!immediate && base != null && subPart.part instanceof RegularPart part
+                && !(part.isAssembling() && part.getAssemblingProgress() < part.type.functionalThreshold)) {
+            var model = pose.getModel();
+            VehicleHitDecals.prepare(part, model, partialTick);
+            if (translucent) {
+                ModelDecalRenderer.renderInWorld(model, poseStack, light, overlay, color, partialTick, bones.values());
+            } else {
+                ModelDecalRenderer.renderInWorld(model, poseStack, base, light, overlay, color, partialTick, bones.values());
+            }
         }
         PartWearRenderer.render(subPart.part, bones, pose, partialTick, poseStack, bufferSource,
                 light, overlay, color, translucent, texture, immediate);

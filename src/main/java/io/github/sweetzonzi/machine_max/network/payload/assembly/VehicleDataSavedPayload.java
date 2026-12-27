@@ -26,6 +26,11 @@ public record VehicleDataSavedPayload(
         VehicleData vehicleData,
         BlueprintMeta meta
 ) implements CustomPacketPayload {
+    /** 蓝图库文件只接收剥离弹痕的副本，保留文件携带的元数据。 */
+    public VehicleDataSavedPayload {
+        vehicleData = vehicleData.withoutHitDecals();
+    }
+
     public static final CustomPacketPayload.Type<VehicleDataSavedPayload> TYPE = new CustomPacketPayload.Type<>(
             ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "vehicle_data_saved")
     );
@@ -45,7 +50,7 @@ public record VehicleDataSavedPayload(
                 saveDir.mkdirs();
             }
 
-            // 文件名与展示名解耦：每次写入生成新的随机 UUID，与 VehicleData.uuid 无关，不再静默覆盖
+            // 每次保存均以随机 UUID 命名文件，展示名和 VehicleData.uuid 相同的蓝图也能分别保留。
             var saveFile = new File(saveDir, UUID.randomUUID() + ".json");
             try (FileWriter writer = new FileWriter(saveFile)) {
                 writer.write(VehicleData.serializeToJsonString(packet.vehicleData().withMeta(packet.meta())));

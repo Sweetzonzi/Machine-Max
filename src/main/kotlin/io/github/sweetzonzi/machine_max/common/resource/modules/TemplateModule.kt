@@ -28,7 +28,7 @@ class TemplateModule : SparkPackModule {
     ) {
         if (!fromServer || !fileName.endsWith(".json")) return
         val id = ResourceLocation.fromNamespaceAndPath(namespace, fileName.removeSuffix(".json"))
-        val vehicle = PackCodec.read(VehicleData.CODEC, content)
+        val vehicle = PackCodec.read(VehicleData.CODEC, content).withoutHitDecals()
         MMDynamicRes.TEMPLATES[id] = vehicle
     }
 

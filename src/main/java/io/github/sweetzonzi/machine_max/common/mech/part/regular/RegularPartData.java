@@ -11,6 +11,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -24,6 +25,7 @@ import java.util.UUID;
  */
 @Getter
 public class RegularPartData extends AbstractPartData {
+    public final List<HitDecal> hitDecals;
     public final float assemblingProgress;//部件的组装进度
     public final int materialAssemblingProgress;//部件的材料供给进度
     public final boolean assembling;//部件是否仍处于组装形态（骨架）
@@ -47,7 +49,8 @@ public class RegularPartData extends AbstractPartData {
             Codec.INT.optionalFieldOf("destroy_time", 0).forGetter(RegularPartData::getDestroyTime),
             Codec.STRING.optionalFieldOf("texture_name", "default").forGetter(RegularPartData::getTextureName),
             SubPartData.MAP_CODEC.fieldOf("sub_parts").forGetter(RegularPartData::getSubParts),
-            Codec.floatRange(0f, 1f).optionalFieldOf("staleness", 0f).forGetter(RegularPartData::getStaleness)
+            Codec.floatRange(0f, 1f).optionalFieldOf("staleness", 0f).forGetter(RegularPartData::getStaleness),
+            HitDecal.LIST_CODEC.optionalFieldOf("hit_decals", List.of()).forGetter(RegularPartData::getHitDecals)
     ).apply(instance, RegularPartData::new));
 
     /**
@@ -81,7 +84,7 @@ public class RegularPartData extends AbstractPartData {
             var subParts = SubPartData.MAP_STREAM_CODEC.decode(buffer);
             float staleness = buffer.readFloat();
             return new RegularPartData(registryKey, name, uuid, variant, assemblingProgress, sharedDurabilityRatio,
-                    materialAssemblingProgress, assembling, destroyed, destroyTime, textureName, subParts, staleness);
+                    materialAssemblingProgress, assembling, destroyed, destroyTime, textureName, subParts, staleness, HitDecal.readList(buffer));
         }
 
         /**
@@ -102,6 +105,7 @@ public class RegularPartData extends AbstractPartData {
             buffer.writeUtf(value.textureName);
             SubPartData.MAP_STREAM_CODEC.encode(buffer, value.subParts);
             buffer.writeFloat(value.staleness);
+            HitDecal.writeList(buffer, value.hitDecals);
         }
     };
 
@@ -124,6 +128,15 @@ public class RegularPartData extends AbstractPartData {
             String textureName,
             Map<String, SubPartData> subParts,
             float staleness) {
+        this(registryKey, name, uuid, variant, assemblingProgress, sharedDurabilityRatio, materialAssemblingProgress,
+                assembling, destroyed, destroyTime, textureName, subParts, staleness, List.of());
+    }
+
+    /** 构造含实车战损的完整状态。子件名与本次快照核对，读档后再核对模型声明。 */
+    public RegularPartData(ResourceLocation registryKey, String name, String uuid, String variant,
+                           float assemblingProgress, float sharedDurabilityRatio, int materialAssemblingProgress,
+                           boolean assembling, boolean destroyed, int destroyTime, String textureName,
+                           Map<String, SubPartData> subParts, float staleness, List<HitDecal> hitDecals) {
         super(registryKey, name, uuid, variant, sharedDurabilityRatio, textureName, subParts,
                 PartStaleness.requireValid(staleness));
         this.assemblingProgress = assemblingProgress;
@@ -131,6 +144,7 @@ public class RegularPartData extends AbstractPartData {
         this.assembling = assembling;
         this.destroyed = destroyed;
         this.destroyTime = destroyTime;
+        this.hitDecals = HitDecal.validated(hitDecals, subParts.keySet());
     }
 
     /**
@@ -145,5 +159,6 @@ public class RegularPartData extends AbstractPartData {
         this.assembling = part.assembling;
         this.destroyed = part.isDestroyed();
         this.destroyTime = part.getDestroyTime();
+        this.hitDecals = part.getHitDecals();
     }
 }

@@ -42,6 +42,97 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     @Getter(AccessLevel.NONE)
     private boolean assemblyDirty;
 
+    // 主线程按命中顺序发布不可变快照，未中弹的部件共享空表。
+    private List<HitDecal> hitDecals = List.of();
+    @Getter(AccessLevel.NONE)
+    private List<UUID> clearedDecals = List.of();
+
+    /**
+     * 主线程登记一条弹痕。重复通知不改变顺序，满额时淘汰最早的接触。
+     * @param hit 本部件的刚体局部记录。
+     * @return 被淘汰的标识，没有淘汰时为 null。
+     */
+    public UUID addHitDecal(HitDecal hit) {
+        if (!hit.valid() || !subParts.containsKey(hit.subPart())) return null;
+        for (var item : hitDecals) if (item.id().equals(hit.id())) return null;
+        var next = new ArrayList<>(hitDecals);
+        UUID evicted = next.size() == HitDecal.LIMIT ? next.removeFirst().id() : null;
+        next.add(hit);
+        hitDecals = List.copyOf(next);
+        return evicted;
+    }
+
+    /**
+     * 客户端主线程应用挂入快照，空表表示清空。相同快照沿用当前列表和投影。
+     * @param hits 按服务器顺序传输的全部弹痕。
+     */
+    public void syncHitDecals(List<HitDecal> hits) {
+        if (!hitDecals.equals(hits)) hitDecals = HitDecal.validated(hits, subParts.keySet());
+    }
+
+    /**
+     * 客户端主线程按标识应用维修或淘汰，重复通知无副作用。
+     * @param ids 要清理的弹痕标识。
+     */
+    public void removeHitDecals(Collection<UUID> ids) {
+        if (hitDecals.isEmpty() || ids.isEmpty()) return;
+        var next = hitDecals.stream().filter(h -> !ids.contains(h.id())).toList();
+        if (next.size() != hitDecals.size()) hitDecals = next;
+    }
+
+    /**
+     * 服务端主线程消费一个同步周期的维修清单。挂入快照直接读取当前记录。
+     * @return 清理顺序排列的标识，无维修时共享空表。
+     */
+    public List<UUID> drainClearedDecals() {
+        var batch = clearedDecals;
+        clearedDecals = List.of();
+        return batch;
+    }
+
+    /**
+     * 判断指定耐久池是否存在可焊去的痕迹。
+     * @param target 焊接瞄准的本部件子件。
+     * @return 共享耐久时匹配全件，否则仅匹配参考子件。
+     */
+    public boolean hasHitDecals(SubPart target) {
+        for (var hit : hitDecals) if (type.shareDurability || target.name.equals(hit.subPart())) return true;
+        return false;
+    }
+
+    /**
+     * 服务端主线程在结构耐久实际写入后调用。达到设计满值时清空本耐久池的痕迹。
+     * @param target 获得维修的子件。
+     * @param before 本次维修前的结构耐久。
+     */
+    public void onStructureRepaired(SubPart target, float before) {
+        if (target.getDurability() > before) clearDamageMarks(target, target.getDurability() >= target.getMaxDurability());
+    }
+
+    /**
+     * 服务端主线程在普通焊接脉冲开始时清除一条满耐久表面的弹痕，不计入维修战果。
+     * @param target 本次瞄准的子件。
+     */
+    public void polish(SubPart target) {
+        if (permitsRepair() && target.getMaxDurability() > 0 && target.getDurability() >= target.getMaxDurability()) {
+            clearDamageMarks(target, false);
+        }
+    }
+
+    /**
+     * 以命中顺序清理，按标识向观察者同步，不影响模型实例上的装饰贴花。
+     * @param target 本次耐久池的参考子件。
+     * @param all 为真时清空范围，否则仅清最早一项。
+     */
+    private void clearDamageMarks(SubPart target, boolean all) {
+        if (level.isClientSide() || hitDecals.isEmpty()) return;
+        var removed = HitDecal.repairIds(hitDecals, target.name, type.shareDurability, all);
+        if (removed.isEmpty()) return;
+        removeHitDecals(removed);
+        if (clearedDecals.isEmpty()) clearedDecals = new ArrayList<>();
+        clearedDecals.addAll(removed);
+    }
+
     /**
      * 新建完整普通部件，生成随机 UUID 并按变体创建结构。
      * <p>构造阶段尚未入世；外部入口应优先经 {@link PartFactory#createRegular} 完成预检。</p>
@@ -75,6 +166,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
             // 摧毁状态只在完整恢复中生效；骨架恢复不读取，保持未摧毁
             if (mode == PartRestoreMode.FULL_STATE) {
                 applyRestoredDestroyState(data.destroyed, data.destroyTime);
+                hitDecals = HitDecal.validated(data.hitDecals, subParts.keySet());
             } else {
                 applyRestoredDestroyState(false, 0);
             }
@@ -290,12 +382,16 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     private void raiseDurabilityForAssembly(float deltaRatio) {
         if (deltaRatio <= 0f || level.isClientSide()) return;
         if (type.shareDurability) {
-            setSharedDurability(getSharedDurability() + deltaRatio * getSharedMaxDurability());
+            float before = getSharedDurability();
+            setSharedDurability(before + deltaRatio * getSharedMaxDurability());
+            onStructureRepaired(rootSubPart, before);
             return;
         }
         for (SubPart subPart : subParts.values()) {
             if (subPart.isDestroyed()) continue;
-            subPart.setRawDurability(subPart.getRawDurability() + deltaRatio * subPart.getMaxDurability());
+            float before = subPart.getRawDurability();
+            subPart.setRawDurability(before + deltaRatio * subPart.getMaxDurability());
+            onStructureRepaired(subPart, before);
         }
     }
 

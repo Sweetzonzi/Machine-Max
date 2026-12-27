@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.part.data;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensionKey;
+import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions;
 import net.minecraft.resources.ResourceLocation;
 
@@ -10,6 +11,11 @@ import net.minecraft.resources.ResourceLocation;
  * 注册 Machine-Max 在 BallisticsFramework 协议管线中使用的自定义扩展 key。
  */
 public final class MMDamageExtensions {
+    /** 本次直接命中获准且由装甲面接收后回填的本层穿甲判定。 */
+    public static final BFDamageExtensionKey<PenetrationResult> DECAL_RESULT =
+            BFDamageExtensions.register(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "decal_result"),
+                    PenetrationResult.class, () -> null);
+
 
     /** 命中的碰撞箱引用，SubPart 管线内据此获取 HitBox 属性。默认 null 表示无有效命中 */
     public static final BFDamageExtensionKey<HitBox> HIT_BOX =

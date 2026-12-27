@@ -251,6 +251,7 @@ public final class ArmorSpall {
         for (int i = 0; i < burst.count(); i++) {
             Vector3f aim = BallisticProjectileType.spreadDirection(direction, coneHalfAngle, coneHalfAngle);
             BallisticProjectile projectile = type.create(level, origin, aim.mult(burst.speed()), owner);
+            projectile.markArmorSpall();
             manager.markPenetrated(projectile.getId(), originKey);
         }
     }

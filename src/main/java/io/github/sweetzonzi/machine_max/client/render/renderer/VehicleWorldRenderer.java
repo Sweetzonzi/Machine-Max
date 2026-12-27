@@ -90,6 +90,7 @@ public final class VehicleWorldRenderer {
         if (client.level == null) return;
 
         // AR 在分发事件前选定管线，必须在获取载具顶点缓冲前处理白名单误判。
+        VehicleHitDecals.beginFrame();
         boolean pushed = NEEDS_STAGE_WORKAROUND && ARCompat.INSTANCE.getIS_LOADED() && VehicleArCompat.begin();
         try {
             renderVehicles(client.level, event.getCamera().getPosition(),

@@ -107,6 +107,7 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
                             || remainingUseDuration % WELDING_REPAIR_PULSE_TICKS != 0)
                         return;
                     if (!livingEntity.isCrouching() && !subPart.isDestroyed()) { // 一般状态下按「装配 → 轮子 → 履带 → 车体」串行焊接
+                        part.polish(subPart);
                         float repairStep = WELDING_REPAIR_PULSE_TICKS;
                         float assembleStep = 5;
                         boolean progressed = false;
@@ -287,7 +288,8 @@ public class WeldingTorchItem extends Item implements ICustomModelItem {
                 }
             }
         if (!shouldPlayEffect)
-            shouldPlayEffect = subPart.part instanceof RegularPart regular && regular.getAssemblingProgress() < 1;
+            shouldPlayEffect = subPart.part instanceof RegularPart regular && (regular.getAssemblingProgress() < 1
+                    || regular.hasHitDecals(subPart));
         // 履带要焊（未建造 / 断口 / 战损）就冒火花：判据是「未满」，缺料时照常冒火花——
         // 火花不能接在 repair(...) 的返回值上，缺料与整条已满这两种 false 的表现相反
         if (!shouldPlayEffect && subPart.trackLink != null && !subPart.trackLink.isDisposed()) {

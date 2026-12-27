@@ -27,6 +27,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemControlle
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.SubPartAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.buoyancy.BuoyancyHandler;
 import io.github.sweetzonzi.machine_max.common.mech.part.collision.CollisionHandler;
 import com.mojang.datafixers.util.Pair;
@@ -1289,6 +1290,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             float connectorsRepairAmount = Math.max(connectorAmount, 0);
             if (repairAmount > 0f) {
                 setDurability(currentDurability + repairAmount);
+                if (part instanceof RegularPart regular) regular.onStructureRepaired(this, durabilityBefore);
             }
             // 修理子系统（若实现 IModularSubsystem 则路由到模块，否则直接设置耐久度）
             for (AbstractSubsystem subsystem : ownSubsystems()) {

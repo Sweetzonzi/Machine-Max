@@ -168,7 +168,7 @@ public class VehicleData {
      * 网络编码：载具 UUID 以双 long 传输（16 字节），字段本身即为 UUID，无需字符串转换。
      * JSON 落盘/蓝图走 {@link #CODEC}，保持字符串 UUID 不变。
      *
-     * <p>{@code parts} 按数组布局传输：条目本身就是序列，顺序即安装序，键不再随线发送。</p>
+     * <p>{@code parts} 按数组布局传输：条目本身就是序列，顺序即安装序，映射键从条目的 uuid 派生。</p>
      */
     public static final StreamCodec<RegistryFriendlyByteBuf, VehicleData> STREAM_CODEC = new StreamCodec<>() {
         @Override
@@ -444,6 +444,15 @@ public class VehicleData {
      * @return 归一化坐标后的新实例，其余状态原样保留
      */
     public VehicleData rebased() {
+        return rebased(true);
+    }
+
+    /**
+     * 生成以载具中心为原点的放置副本，实车与蓝图各自选择弹痕策略。
+     * @param keepDecals 实车收纳为真，蓝图为假。
+     * @return 不修改源数据的放置快照。
+     */
+    private VehicleData rebased(boolean keepDecals) {
         Vector3f offset = PhysicsHelperKt.toBVector3f(pos);
         Map<String, RegularPartData> rebasedParts = LinkedHashMap.newLinkedHashMap(parts.size());
         for (Map.Entry<String, RegularPartData> entry : parts.entrySet()) {
@@ -480,7 +489,7 @@ public class VehicleData {
                     part.destroyTime,
                     part.textureName,
                     rebasedSubParts,
-                    part.staleness
+                    part.staleness, keepDecals ? part.hitDecals : List.of()
             ));
         }
         // 收纳 / 抄录出来的副本重新放置时一律是整车，不继承分裂残件身份
@@ -489,10 +498,10 @@ public class VehicleData {
     }
 
     /**
-     * 蓝图专用：在 {@link #rebased()} 基础上把血量比例归满，并清空履带的内容物状态。
+     * 生成蓝图放置快照，坐标归中、血量比例归满，清空弹痕和履带的内容物状态。
      *
      * <p>「骨架」语义由放置时的 {@code readAdditionalData=false} 保证（进度、材料进度、耐久比例与
-     * 连接器 / 子系统数据都不读），因此这里不再重复清零这些字段。</p>
+     * 连接器 / 子系统数据都不读），蓝图快照保留这些字段的原值。</p>
      *
      * <p>履带走 {@link TrackLinkData#asPlan()}：材料状态清空、相位归零，放出来是 0/N 的方案，
      * 装配完成后由焊枪扣 N 节建成。装配体物品（收纳）走 {@link #rebased()}，原样保留真实状态。</p>
@@ -500,7 +509,7 @@ public class VehicleData {
      * @return 归一化后的新实例
      */
     public VehicleData normalized() {
-        VehicleData rebased = rebased();
+        VehicleData rebased = rebased(false);
         List<TrackLinkData> plannedTracks = rebased.trackLinks.stream()
                 .map(TrackLinkData::asPlan)
                 .toList();
@@ -590,7 +599,7 @@ public class VehicleData {
         return new RegularPartData(part.registryKey, part.name, part.uuid, part.variant,
                 assemblingProgress, wearDurability ? durability : part.sharedDurabilityRatio,
                 materialProgress, part.assembling, part.destroyed, part.destroyTime,
-                part.textureName, subParts, staleness);
+                part.textureName, subParts, staleness, part.hitDecals);
     }
 
     /**
@@ -749,6 +758,20 @@ public class VehicleData {
     @Override
     public int hashCode() {
         return Objects.hash(name, uuid, pos, min, max, hpRatio, parts, connections);
+    }
+
+    /**
+     * 在模板与文件导入边界剥离实车弹痕，保留作者指定的坐标、初始耐久与履带内容。
+     * @return 无弹痕的快照，输入已无痕时直接复用。
+     */
+    public VehicleData withoutHitDecals() {
+        if (parts.values().stream().noneMatch(p -> !p.hitDecals.isEmpty())) return this;
+        Map<String, RegularPartData> clean = LinkedHashMap.newLinkedHashMap(parts.size());
+        parts.forEach((key, p) -> clean.put(key, p.hitDecals.isEmpty() ? p : new RegularPartData(
+                p.registryKey, p.name, p.uuid, p.variant, p.assemblingProgress, p.sharedDurabilityRatio,
+                p.materialAssemblingProgress, p.assembling, p.destroyed, p.destroyTime,
+                p.textureName, p.subParts, p.staleness)));
+        return new VehicleData(name, uuid, pos, min, max, hpRatio, clean, connections, trackLinks, meta, splitFragment);
     }
 
     public VehicleData withNewName(String name) {

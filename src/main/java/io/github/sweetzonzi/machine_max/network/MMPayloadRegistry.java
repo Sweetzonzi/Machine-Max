@@ -137,8 +137,9 @@ public class MMPayloadRegistry {
         // 37.0.0 方块和水面事件通过 ProjectileSurfacePayload 按附近玩家分发。
         // 38.0.0 登录时冻结交战尺度，世界速度用于弹丸同步和客户端外推。
         // 39.0.0 创建、命中和制导快照携带投射物稳定距离与穿透校正状态。
-        final PayloadRegistrar sync = event.registrar("sync:40.0.0");
-        // 40：弹种字典、逐管权威状态、按提交顺序的开火与装填声标。
+        // 40.0.0 弹种字典、逐管权威状态、按提交顺序的开火与装填声标。
+        // 41.0.0 普通部件携带弹痕，实时命中附带接触，车况包携带挂入快照或维修清单。
+        final PayloadRegistrar sync = event.registrar("sync:41.0.0");
         sync.playToClient(ProjectileTablePayload.TYPE, ProjectileTablePayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>((packet, context) -> packet.install()));
         sync.playToClient(SimulationScalePayload.TYPE, SimulationScalePayload.STREAM_CODEC,
@@ -161,7 +162,8 @@ public class MMPayloadRegistry {
         // RegularPartData 新增持久化陈旧度，misc 与 sync 协议组必须同步升级。
         // 6.0.0 与 sync 同因：VehicleData 新增分裂残件标记。
         // 7.0.0 ControlBinding 与 AbstractGuiAction 的线格式新增目标引脚字段（pin）。
-        final PayloadRegistrar misc = event.registrar("misc:7.0.0");
+        // 8.0.0 蓝图库传输的 VehicleData 使用带弹痕计数的普通部件布局，蓝图写零条。
+        final PayloadRegistrar misc = event.registrar("misc:8.0.0");
         final PayloadRegistrar pda = event.registrar("pda:1.0.0");
         // 车辆涂装会话只传差异和回执。实车外观由 PartPaintPayload 发给同维度玩家。
         final PayloadRegistrar paint = event.registrar("vehicle_paint:1.0.0");

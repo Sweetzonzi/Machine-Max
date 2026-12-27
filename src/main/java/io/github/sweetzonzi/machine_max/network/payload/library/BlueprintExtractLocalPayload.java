@@ -25,6 +25,11 @@ public record BlueprintExtractLocalPayload(
         VehicleData vehicleData,
         BlueprintMeta meta
 ) implements CustomPacketPayload {
+    /** 本地蓝图输入的线格式与实车共用，发送及服务端解码均排除弹痕。 */
+    public BlueprintExtractLocalPayload {
+        vehicleData = vehicleData.withoutHitDecals();
+    }
+
     public static final Type<BlueprintExtractLocalPayload> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "blueprint_extract_local")
     );

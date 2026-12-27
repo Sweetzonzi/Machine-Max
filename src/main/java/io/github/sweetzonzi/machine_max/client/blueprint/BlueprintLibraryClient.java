@@ -174,13 +174,13 @@ public final class BlueprintLibraryClient {
             String json = Files.readString(file.toPath(), StandardCharsets.UTF_8);
             Optional<VehicleData> parsed = VehicleData.parseFromJson(json);
             if (parsed.isEmpty()) return false;
-            String rewritten = VehicleData.serializeToJsonString(parsed.get().withNewName(newName));
+            String rewritten = VehicleData.serializeToJsonString(parsed.get().withoutHitDecals().withNewName(newName));
             Files.writeString(file.toPath(), rewritten, StandardCharsets.UTF_8);
             // 文件内容已变，清掉记忆化让下次扫描重新解析；同时就地更新内存条目以便立即生效
             cache.remove(cacheKey(file));
             for (int i = 0; i < valid.size(); i++) {
                 if (valid.get(i).fileName().equals(fileName)) {
-                    valid.set(i, new BlueprintLibraryEntry(fileName, parsed.get().withNewName(newName)));
+                    valid.set(i, new BlueprintLibraryEntry(fileName, parsed.get().withoutHitDecals().withNewName(newName)));
                     break;
                 }
             }
@@ -202,7 +202,7 @@ public final class BlueprintLibraryClient {
                 record(key, null, new BlueprintLibraryError(fileName, Reason.PARSE_ERROR, "JSON 解析失败"));
                 return;
             }
-            VehicleData data = parsed.get();
+            VehicleData data = parsed.get().withoutHitDecals();
             if (level != null) {
                 List<BlueprintProblem> problems = data.validate(level);
                 if (!problems.isEmpty()) {

@@ -99,6 +99,12 @@ public final class SubPartDamageHandler {
         accumulatedHits.add(event);
         if (event.isCanceled()) return false;
 
+        // 只回填本次命中上下文。挡停可以没有结构伤害，履带吸收也不能在轮面留痕。
+        var contact = ctx.extensions().get(MMDamageExtensions.HIT_BOX);
+        if (!trackAbsorbed && ctx.handler() instanceof BallisticProjectile && ctx.penetrationResult() != null
+                && contact != null && contact.subPart == owner) {
+            ctx.extensions().set(MMDamageExtensions.DECAL_RESULT, ctx.penetrationResult());
+        }
         ArmorSpall.judge(owner, ctx);
         if (trackAbsorbed) {
             track.damage(track.sectorOf(owner), amount, owner.getId(), RewardManager.damagePlayer(ctx));

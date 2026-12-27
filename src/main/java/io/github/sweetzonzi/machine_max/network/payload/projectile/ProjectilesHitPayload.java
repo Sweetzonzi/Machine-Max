@@ -1,37 +1,43 @@
 package io.github.sweetzonzi.machine_max.network.payload.projectile;
 
-import io.github.sweetzonzi.machine_max.client.render.gui.replay.HitReplayHud;
-import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.client.input.CameraShakeController;
+import io.github.sweetzonzi.machine_max.client.render.gui.replay.HitReplayHud;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileManager;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.util.NonFiniteDiagnostics;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 投射物批量命中同步包（服务端→客户端）。
  * <p>
- * 替代旧 {@code ProjectileHitSyncPayload} 的单发模式，将一帧内物理线程产生的
+ * 将一次主线程收集周期内物理线程产生的
  * 所有命中事件合并为一个包广播。与 {@link ProjectilesSpawnPayload} 配合，
  * 保证"创建包先到、命中包后到"的严格顺序，消除近距目标穿透 bug。
  * <p>
- * 单发命中包约 73 bytes，批量包每增一条命中仅增 57 bytes（varInt count 前缀）。
- * 霰弹 + 穿透场景下最多可省 23 个协议帧头（~92 bytes/帧）。
+ * 每条命中包含弹痕存在位，弹径由接收端按弹丸编号查表。
  * <p>
  * <b>调用线程：</b>主线程（由 {@link ProjectileManager#flushPendingHitSyncs()} 调用）。
  *
@@ -40,6 +46,46 @@ import java.util.List;
 public record ProjectilesHitPayload(
         List<HitEntry> entries
 ) implements CustomPacketPayload {
+
+    private static final int MAX_BATCH = 4096;
+
+    /** 直接命中的可选段，点和方向已变换到参考子件的刚体局部空间。 */
+    public record Decal(UUID id, int target, Vec3 point, Vec3 incoming, PenetrationResult result,
+                        @Nullable UUID evicted) {
+        /** 按实时条目的字段顺序写入，只发送本次淘汰的标识。 */
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(id);
+            buf.writeVarInt(target);
+            buf.writeVector3f(point.toVector3f());
+            buf.writeVector3f(incoming.toVector3f());
+            buf.writeEnum(result);
+            buf.writeBoolean(evicted != null);
+            if (evicted != null) buf.writeUUID(evicted);
+        }
+
+        /** 读取一条命中的可选段，局部几何在追加到部件时核验。 */
+        private static Decal read(RegistryFriendlyByteBuf buf) {
+            return new Decal(buf.readUUID(), buf.readVarInt(), new Vec3(buf.readVector3f()),
+                    new Vec3(buf.readVector3f()), buf.readEnum(PenetrationResult.class),
+                    buf.readBoolean() ? buf.readUUID() : null);
+        }
+
+        /**
+         * 客户端主线程先处理淘汰，再按仍可查询的弹种还原口径。缺失的接触由挂入快照补齐。
+         * @param level 客户端当前维度。
+         * @param pm 该维度的弹丸管理器，可为空。
+         * @param index 当前弹丸下标，负数表示本地缺失。
+         */
+        private void apply(Level level, @Nullable ProjectileManager pm, int index) {
+            if (!(ObjectManager.getDestroyableObject(level, target) instanceof SubPart sub) || sub.isRemoved
+                    || !(sub.part instanceof RegularPart part) || !(part.assembly instanceof VehicleCore vehicle)
+                    || vehicle.isRemoved || vehicle.partMap.get(part.uuid) != part || part.subParts.get(sub.name) != sub) return;
+            if (evicted != null) part.removeHitDecals(List.of(evicted));
+            if (pm == null || index < 0) return;
+            var type = pm.getProjectileTypeByIndex(index);
+            if (type != null) part.addHitDecal(new HitDecal(id, sub.name, point, incoming, type.getCaliber(), result));
+        }
+    }
 
     /**
      * 单次命中条目。
@@ -55,8 +101,18 @@ public record ProjectilesHitPayload(
             double normalX, double normalY, double normalZ,
             boolean destroyed,
             double newVelX, double newVelY, double newVelZ,
-            @Nullable Long hitBlockPos, float stability, float covered, float travel
+            @Nullable Long hitBlockPos, float stability, float covered, float travel,
+            @Nullable Decal decal
     ) {
+        /** 无装甲接触的基础命中和弹道校正。 */
+        public HitEntry(int objId, double hitX, double hitY, double hitZ,
+                        double normalX, double normalY, double normalZ, boolean destroyed,
+                        double newVelX, double newVelY, double newVelZ, @Nullable Long hitBlockPos,
+                        float stability, float covered, float travel) {
+            this(objId, hitX, hitY, hitZ, normalX, normalY, normalZ, destroyed,
+                    newVelX, newVelY, newVelZ, hitBlockPos, stability, covered, travel, null);
+        }
+
         /** 命中几何与速度必须可安全写入 float32 弹道数组。 */
         public boolean isFinite() {
             return Float.isFinite(stability) && Float.isFinite(covered) && covered >= 0
@@ -75,6 +131,9 @@ public record ProjectilesHitPayload(
                 @Override
                 public @NotNull ProjectilesHitPayload decode(RegistryFriendlyByteBuf buf) {
                     int count = buf.readVarInt();
+                    if (count < 0 || count > MAX_BATCH || count > buf.readableBytes() / 76) {
+                        throw new DecoderException("Invalid hit batch size " + count);
+                    }
                     List<HitEntry> entries = new ArrayList<>(count);
                     for (int i = 0; i < count; i++) {
                         int id = buf.readVarInt();
@@ -85,7 +144,7 @@ public record ProjectilesHitPayload(
                         Long block = buf.readBoolean() ? buf.readLong() : null;
                         entries.add(new HitEntry(id, x, y, z, nx, ny, nz, destroyed, vx, vy, vz, block,
                                 destroyed ? 0 : buf.readFloat(), destroyed ? 0 : buf.readFloat(),
-                                destroyed || block == null ? 0 : buf.readFloat()));
+                                destroyed || block == null ? 0 : buf.readFloat(), buf.readBoolean() ? Decal.read(buf) : null));
                     }
                     return new ProjectilesHitPayload(entries);
                 }
@@ -112,6 +171,8 @@ public record ProjectilesHitPayload(
                             buf.writeFloat(e.covered);
                             if (e.hitBlockPos != null) buf.writeFloat(e.travel);
                         }
+                        buf.writeBoolean(e.decal != null);
+                        if (e.decal != null) e.decal.write(buf);
                     }
                 }
             };
@@ -130,8 +191,10 @@ public record ProjectilesHitPayload(
      * @param entries     命中条目列表（已从物理线程缓冲的 PendingHitSync 转换而来）
      */
     public static void broadcast(ServerLevel serverLevel, List<HitEntry> entries) {
-        PacketDistributor.sendToPlayersInDimension(serverLevel,
-                new ProjectilesHitPayload(entries));
+        for (int start = 0; start < entries.size(); start += MAX_BATCH) {
+            var batch = entries.subList(start, Math.min(start + MAX_BATCH, entries.size()));
+            PacketDistributor.sendToPlayersInDimension(serverLevel, new ProjectilesHitPayload(batch));
+        }
     }
 
     /**
@@ -144,7 +207,6 @@ public record ProjectilesHitPayload(
         context.enqueueWork(() -> {
             Level level = context.player().level();
             ProjectileManager pm = ObjectManager.levelProjectileManagers.get(level);
-            if (pm == null) return;
 
             for (HitEntry e : payload.entries) {
                 if (!e.isFinite()) {
@@ -153,7 +215,9 @@ public record ProjectilesHitPayload(
                     continue;
                 }
                 // 命中反馈使用接触点，外推从结算完本段的位置开始。
-                int idx = pm.findIndexByObjId(e.objId);
+                int idx = pm == null ? -1 : pm.findIndexByObjId(e.objId);
+                if (e.decal != null) e.decal.apply(level, pm, idx);
+                if (pm == null) continue;
                 if (level.isClientSide() && e.hitBlockPos == null) {
                     HitReplayHud.INSTANCE.impact(e, idx < 0 ? Vec3.ZERO
                             : new Vec3(pm.velX[idx], pm.velY[idx], pm.velZ[idx]));

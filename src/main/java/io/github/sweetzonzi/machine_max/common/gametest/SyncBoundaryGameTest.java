@@ -80,7 +80,7 @@ public final class SyncBoundaryGameTest {
                 helper.assertTrue(still.common().repeatPose() && still.common().entries().isEmpty(),
                         "静止时只有重复标记");
                 VehicleAssemblySyncPayload.STREAM_CODEC.encode(bytes, still);
-                helper.assertTrue(bytes.readableBytes() == 18, "静止车辆只写 UUID、成员头与车况终结符");
+                helper.assertTrue(bytes.readableBytes() == 19, "静止车辆只写 UUID、成员头、车况终结符与空弹痕段头");
                 helper.assertTrue(still.equals(VehicleAssemblySyncPayload.STREAM_CODEC.decode(bytes)), "重复标记应完整往返");
             }
             var correction = VehicleAssemblySyncPayload.collectChanges(vehicle);

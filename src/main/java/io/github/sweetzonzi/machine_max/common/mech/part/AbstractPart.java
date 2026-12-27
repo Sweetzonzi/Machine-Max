@@ -1324,10 +1324,12 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
      * 该方法更新物理位姿及插值缓存，不负责改变线速度或角速度。</p>
      */
     public void setTransform(Transform transform) {
+        // 整车遍历会复用传入的姿态，排队的任务应持有本部件自己的快照。
+        Transform target = transform.clone();
         if (assembly == null || !assembly.isPhysicsAttached()) {
-            setTransformRaw(transform);
+            setTransformRaw(target);
         } else SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
-            setTransformRaw(transform);
+            setTransformRaw(target);
             return null;
         });
     }
@@ -1348,10 +1350,10 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
         rootSubPart.body.setPhysicsTransform(rootPhysics);
         PhysicsBodyExtensionKt.stateOf(rootSubPart.body).setTransform(rootPhysics);
         PhysicsBodyExtensionKt.stateOf(rootSubPart.body).setLastTransform(rootPhysics);
-        Transform subPartTransform = new Transform();
         for (SubPart subPart : subParts.values()) {
             if (subPart == rootSubPart) continue;
-            subPart.body.getTransform(subPartTransform);
+            // 位姿写入任务和物理插值缓存都会持有引用，每个子件需要独立的变换。
+            Transform subPartTransform = subPart.body.getTransform(null);
             MyMath.combine(subPartTransform, rootTransform, subPartTransform);
             MyMath.combine(subPartTransform, transform, subPartTransform);
             subPartTransform.setScale(Vector3f.UNIT_XYZ);

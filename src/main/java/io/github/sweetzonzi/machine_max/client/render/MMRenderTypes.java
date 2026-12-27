@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.client.render;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.Util;
 import net.minecraft.client.renderer.RenderType;
@@ -13,6 +14,25 @@ import java.util.function.Function;
 import static net.minecraft.client.renderer.RenderStateShard.*;
 
 public class MMRenderTypes {
+    // Spark 贴花使用 (-1, -10) 且只写颜色。做旧层保持相同斜率，实色处多偏移六个深度单位。
+    private static final LayeringStateShard WEAR_LAYER = new LayeringStateShard("machine_max_wear", () -> {
+        RenderSystem.polygonOffset(-1f, -16f);
+        RenderSystem.enablePolygonOffset();
+    }, () -> {
+        RenderSystem.polygonOffset(0f, 0f);
+        RenderSystem.disablePolygonOffset();
+    });
+
+    public static final Function<ResourceLocation, RenderType> WEAR_OVER_DECALS = Util.memoize(texture -> RenderType.create(
+            "machine_max_wear", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536,
+            RenderType.CompositeState.builder()
+                    .setShaderState(RENDERTYPE_ENTITY_CUTOUT_SHADER)
+                    .setTextureState(new TextureStateShard(texture, false, false))
+                    .setLightmapState(LIGHTMAP).setOverlayState(OVERLAY)
+                    .setLayeringState(WEAR_LAYER)
+                    .setDepthTestState(LEQUAL_DEPTH_TEST).setWriteMaskState(COLOR_DEPTH_WRITE)
+                    .createCompositeState(true)));
+
     /** 涂装视口的部件标识。原版轮廓着色器按贴图透明度裁剪，写入当前离屏目标的深度和标识色。 */
     public static final Function<ResourceLocation, RenderType> PAINT_MASK = Util.memoize(texture -> RenderType.create(
             "machine_max_paint_mask", DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS, 1536,

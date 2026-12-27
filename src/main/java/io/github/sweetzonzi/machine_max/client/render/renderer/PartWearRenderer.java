@@ -4,8 +4,10 @@ import cn.solarmoon.spark_core.animation.model.ModelPose;
 import cn.solarmoon.spark_core.animation.model.origin.OBone;
 import cn.solarmoon.spark_core.animation.renderer.ModelRenderHelperKt;
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.sweetzonzi.machine_max.client.render.MMRenderTypes;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartStaleness;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -50,6 +52,10 @@ public final class PartWearRenderer {
         if (!textureExists(texture)) return;
 
         var renderType = translucent ? RenderType.entityTranslucent(texture) : RenderType.entityCutout(texture);
+        // 弹痕有同帧延后提交路径。实色锈斑以更靠前的深度写入，透明像素经 cutout 丢弃。
+        if (!immediate && !translucent && part instanceof RegularPart regular && !regular.getHitDecals().isEmpty()) {
+            renderType = MMRenderTypes.WEAR_OVER_DECALS.apply(texture);
+        }
         var consumer = bufferSource.getBuffer(renderType);
         for (OBone bone : bones.values()) {
             if (bone.getShouldGlow()) continue;
