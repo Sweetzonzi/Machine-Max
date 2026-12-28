@@ -11,21 +11,28 @@ import java.util.Optional;
  * 伺服、弹簧和宿主提供的前馈各自出力，两个上限分别约束伺服和前馈。
  */
 public record JointDriverAxisAttr(float maxForce, float maxSpeed, boolean spring,
-                                  Optional<Float> stiffness, Optional<Float> damping, float maxFeedforward) {
+                                  Optional<Float> stiffness, Optional<Float> damping, float maxFeedforward,
+                                  boolean ik) {
+    public JointDriverAxisAttr(float maxForce, float maxSpeed, boolean spring,
+                               Optional<Float> stiffness, Optional<Float> damping, float maxFeedforward) {
+        this(maxForce, maxSpeed, spring, stiffness, damping, maxFeedforward, true);
+    }
+
     /** 加载时保留缺省和显式 false、0 的区别。默认组和单轴声明都允许只填写部分参数。 */
     record Fields(Optional<Float> maxForce, Optional<Float> maxSpeed, Optional<Boolean> spring,
-                  Optional<Float> stiffness, Optional<Float> damping, Optional<Float> maxFeedforward) {
+                  Optional<Float> stiffness, Optional<Float> damping, Optional<Float> maxFeedforward, Optional<Boolean> ik) {
         private static final Codec<Float> POSITIVE = Codec.floatRange(Float.MIN_VALUE, Float.MAX_VALUE);
         private static final Codec<Float> NON_NEGATIVE = Codec.floatRange(0f, Float.MAX_VALUE);
         static final Fields EMPTY = new Fields(Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty(), Optional.empty(), Optional.empty());
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
         static final Codec<Fields> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 POSITIVE.optionalFieldOf("max_force").forGetter(Fields::maxForce),
                 POSITIVE.optionalFieldOf("max_speed").forGetter(Fields::maxSpeed),
                 Codec.BOOL.optionalFieldOf("spring").forGetter(Fields::spring),
                 POSITIVE.optionalFieldOf("stiffness").forGetter(Fields::stiffness),
                 NON_NEGATIVE.optionalFieldOf("damping").forGetter(Fields::damping),
-                NON_NEGATIVE.optionalFieldOf("max_feedforward").forGetter(Fields::maxFeedforward)
+                NON_NEGATIVE.optionalFieldOf("max_feedforward").forGetter(Fields::maxFeedforward),
+                Codec.BOOL.optionalFieldOf("ik").forGetter(Fields::ik)
         ).apply(instance, Fields::new));
 
         /**
@@ -44,7 +51,8 @@ public record JointDriverAxisAttr(float maxForce, float maxSpeed, boolean spring
             var axis = new JointDriverAxisAttr(force, speed, spring.or(() -> defaults.spring).orElse(false),
                     inheritSpring ? stiffness.or(() -> defaults.stiffness) : stiffness,
                     inheritSpring ? damping.or(() -> defaults.damping) : damping,
-                    maxFeedforward.or(() -> defaults.maxFeedforward).orElse(0f));
+                    maxFeedforward.or(() -> defaults.maxFeedforward).orElse(0f),
+                    ik.or(() -> defaults.ik).orElse(true));
             if (!axis.spring && force == 0) return DataResult.error(() -> "Missing servo or spring drive");
             return DataResult.success(axis);
         }
@@ -62,7 +70,8 @@ public record JointDriverAxisAttr(float maxForce, float maxSpeed, boolean spring
         return new Fields(maxForce == 0 ? Optional.empty() : Optional.of(maxForce),
                 maxSpeed == 0 ? Optional.empty() : Optional.of(maxSpeed),
                 spring ? Optional.of(true) : Optional.empty(), stiffness, damping,
-                maxFeedforward == 0 ? Optional.empty() : Optional.of(maxFeedforward));
+                maxFeedforward == 0 ? Optional.empty() : Optional.of(maxFeedforward),
+                ik ? Optional.empty() : Optional.of(false));
     }
 
     /**
@@ -74,6 +83,7 @@ public record JointDriverAxisAttr(float maxForce, float maxSpeed, boolean spring
      * @param stiffness 正刚度（N/m 或 N·m/°），缺省沿用连接点
      * @param damping 非负阻尼（N·s/m 或 N·m·s/°），缺省沿用连接点
      * @param maxFeedforward 宿主可施加的前馈绝对值上限（N 或 N·m），零关闭
+     * @param ik 允许 IK 修改这一轴。关闭时仍采样并驱动基础动画，例如收放机构的滑轨
      */
     public JointDriverAxisAttr {
         if (!Float.isFinite(maxFeedforward) || maxFeedforward < 0f) {

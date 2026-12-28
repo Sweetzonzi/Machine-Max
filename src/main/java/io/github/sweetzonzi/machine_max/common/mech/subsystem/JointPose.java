@@ -41,7 +41,7 @@ final class JointPose {
             int id = frames.axis(i);
             float lower = joint.get(MotorParam.LowerLimit, id);
             float upper = joint.get(MotorParam.UpperLimit, id);
-            axes[i] = axis(id, lower, upper, driver != null && (driver.configuredAxes & (1 << id)) != 0);
+            axes[i] = axis(id, lower, upper, driver != null && (driver.ikAxes & (1 << id)) != 0);
         }
         definition = JointDefinition.of(axes);
     }
@@ -130,7 +130,7 @@ final class JointPose {
     }
 
     void solveTarget(SkeletonInstance rig) {
-        int contributed = rig.contributedAxes(node) & driver.configuredAxes;
+        int contributed = rig.contributedAxes(node) & driver.ikAxes;
         heldAxes = contributed & ~targetAxes;
         targetAxes |= contributed;
         // 只采样而跳过求解时，Spark 的结果姿态可能属于上一步。无 IK 贡献的节点直接取基础动画。

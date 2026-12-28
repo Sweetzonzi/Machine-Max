@@ -42,6 +42,7 @@ public class JointDriverSubsystem extends BasicSubsystem {
     private final MotorState[] previousMotorStates = new MotorState[6];
     private int drivenAxes;
     final int configuredAxes;
+    final int ikAxes;
     private final int servoAxes;
     @Nullable
     private final JointFeedforward feedforward;
@@ -63,15 +64,18 @@ public class JointDriverSubsystem extends BasicSubsystem {
         super(owner, name, attr);
         this.attr = attr;
         int mask = 0;
+        int writable = 0;
         int servos = 0;
         boolean hasFeedforward = false;
         for (var entry : attr.staticAttribute.axes.entrySet()) {
             int bit = 1 << entry.getKey().getValue();
             mask |= bit;
+            if (entry.getValue().ik()) writable |= bit;
             if (entry.getValue().maxForce() > 0f) servos |= bit;
             hasFeedforward |= entry.getValue().maxFeedforward() > 0f;
         }
         configuredAxes = mask;
+        ikAxes = writable;
         servoAxes = servos;
         feedforward = hasFeedforward ? new JointFeedforward(attr.staticAttribute.axes) : null;
         this.rotationOrder = attr.staticAttribute.axes.keySet().stream().anyMatch(Axis::isRotational)

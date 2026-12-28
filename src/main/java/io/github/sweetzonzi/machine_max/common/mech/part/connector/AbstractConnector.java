@@ -313,10 +313,11 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
         if (!(this instanceof AdvancedConnector)) return;
         attr.getJointAttrs().forEach((name, preset) -> {
             int axis = Axis.getValue(name);
-            // 安装帧绕 Y 半圈，Bullet 又反向读取转角。YR 取负时交换上下界。
+            // 安装帧绕 Y 半圈，Bullet 又反向读取转角。X、Z 平移和 YR 取负时都要交换上下界，
+            // 否则有行程的滑轨会被 Bullet 当作无约束轴。
             double scale = jointScale(axis);
-            Float lower = axis == 4 ? preset.upperLimit() : preset.lowerLimit();
-            Float upper = axis == 4 ? preset.lowerLimit() : preset.upperLimit();
+            Float lower = scale < 0 ? preset.upperLimit() : preset.lowerLimit();
+            Float upper = scale < 0 ? preset.lowerLimit() : preset.upperLimit();
             if (lower != null) joint.set(MotorParam.LowerLimit, axis, (float) (lower * scale));
             if (upper != null) joint.set(MotorParam.UpperLimit, axis, (float) (upper * scale));
             // CFM 只作用于电机和限位行，与 Spring2 的弹簧限幅独立。

@@ -23,6 +23,11 @@
           "default": 0,
           "description": "Per-axis limit on host-supplied feedforward force (N) or torque (N·m). Zero disables it. A limit alone applies no load."
         },
+        "ik": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow IK to adjust this axis. When disabled, animation still drives the axis, for example a retractable slide."
+        },
         "spring": {
           "type": "boolean",
           "default": false,

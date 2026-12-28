@@ -165,10 +165,10 @@ class SubsystemKindDispatchTest {
     void jointDriverMergesOnlyDeclaredAxesBeforeValidating() {
         var definition = assertInstanceOf(JointDriverSubsystemStaticAttr.class, parseStatic("""
                 {"type":"machine_max:joint_driver",
-                 "linear":{"max_force":1600,"max_feedforward":300},
+                 "linear":{"max_force":1600,"max_feedforward":300,"ik":false},
                  "angular":{"spring":true,"stiffness":0.8,"damping":0.066,
                             "max_force":8,"max_speed":900,"max_feedforward":15},
-                 "axes":{"X":{"max_speed":0.12},"Z":{"max_speed":0.8,"max_feedforward":0},
+                 "axes":{"X":{"max_speed":0.12},"Z":{"max_speed":0.8,"max_feedforward":0,"ik":true},
                          "XR":{},"YR":{"max_force":2,"damping":0,"max_feedforward":5},
                          "ZR":{"spring":false}}}
                 """));
@@ -177,6 +177,9 @@ class SubsystemKindDispatchTest {
         assertEquals(1600f, x.maxForce());
         assertEquals(0.12f, x.maxSpeed());
         assertFalse(x.spring());
+        assertFalse(x.ik());
+        assertTrue(definition.axes.get(Axis.Z).ik());
+        assertTrue(definition.axes.get(Axis.XR).ik());
         assertEquals(300f, x.maxFeedforward());
         assertEquals(0f, definition.axes.get(Axis.Z).maxFeedforward());
         var xr = definition.axes.get(Axis.XR);

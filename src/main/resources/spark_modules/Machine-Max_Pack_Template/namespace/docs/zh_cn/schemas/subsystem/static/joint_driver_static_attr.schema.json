@@ -23,6 +23,11 @@
           "default": 0,
           "description": "宿主提供的前馈力（N）或力矩（N·m）的逐轴上限。0 关闭此轴前馈。仅设置上限不会自行产生力。"
         },
+        "ik": {
+          "type": "boolean",
+          "default": true,
+          "description": "允许 IK 调整这一轴。关闭后仍按动画驱动，例如收放机构的滑轨。"
+        },
         "spring": {
           "type": "boolean",
           "default": false,
