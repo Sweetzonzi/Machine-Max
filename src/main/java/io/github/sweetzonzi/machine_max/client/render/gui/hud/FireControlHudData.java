@@ -195,7 +195,7 @@ public final class FireControlHudData {
             clear();
             return;
         }
-        Target lock = seat.getTargetLock();
+        Target lock = seat.isWeaponTrackingEnabled() ? seat.getTargetLock() : null;
         if (sample != null && sample.tick == tick && sample.seat == seat && sample.controller == controller
                 && sample.source == source && sample.lock == lock) return;
 
@@ -236,7 +236,7 @@ public final class FireControlHudData {
         if (s == null) return;
         Minecraft mc = Minecraft.getInstance();
         if (!active(mc, s.seat) || s.tick != mc.player.tickCount
-                || s.seat.getTargetLock() != s.lock || s.seat.getActiveMainWeaponController() != s.controller
+                || (s.seat.isWeaponTrackingEnabled() ? s.seat.getTargetLock() : null) != s.lock || s.seat.getActiveMainWeaponController() != s.controller
                 || s.controller.fireControlFrame(s.seat) != s.source) {
             clear();
             return;

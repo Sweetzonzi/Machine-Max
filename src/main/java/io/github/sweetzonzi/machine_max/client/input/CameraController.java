@@ -149,13 +149,16 @@ public final class CameraController {
     @Nullable
     public static Vec3 getExpectedAimPointWorld(@Nullable WeaponControllerSubsystem controller) {
         if (expectedPoint == null) return null;
-        Target target = controller != null && controller.attr.staticAttribute.isTrackLockedTarget() ? activeTargetLock() : null;
+        Target target = controllingSeat != null && controllingSeat.isWeaponTrackingEnabled()
+                && controller != null && controller.attr.staticAttribute.isTrackLockedTarget() ? activeTargetLock() : null;
         return target != null ? sampledTargetAimPoint(target, 1) : manualPoint();
     }
 
     /** 客户端主线程保留独立于跟踪镜头的原始世界点。 */
     private static Vec3 manualPoint() {
-        return manualBeforeFollow != null ? manualBeforeFollow : expectedPoint;
+        // 独立镜头跟踪时，关闭武器跟踪的玩家仍可沿当前观察点手瞄。
+        return manualBeforeFollow != null && controllingSeat != null && controllingSeat.isWeaponTrackingEnabled()
+                ? manualBeforeFollow : expectedPoint;
     }
 
     /**
@@ -219,14 +222,15 @@ public final class CameraController {
      * @return 本视点使用目标微调时为真
      */
     public static boolean isTargetModeActive() {
-        return activeTargetLock() != null && controllingSeat.usesTargetOffset(activeCamera);
+        return activeTargetLock() != null && controllingSeat.isWeaponTrackingEnabled()
+                && controllingSeat.usesTargetOffset(activeCamera);
     }
 
     /** 主线程按当前主武器能力选择切换视点和绘制补偿标记的参考。 */
     private static boolean tracksPrimaryTarget() {
         if (controllingSeat == null) return false;
         var controller = controllingSeat.getActiveMainWeaponController();
-        return controller != null && controller.attr.staticAttribute.isTrackLockedTarget();
+        return controllingSeat.isWeaponTrackingEnabled() && controller != null && controller.attr.staticAttribute.isTrackLockedTarget();
     }
 
     /** HUD 读取无稳轴累计偏差所对应的机构正解点；采样未就绪时不绘制目标圈。 */
@@ -523,7 +527,8 @@ public final class CameraController {
      * 客户端主线程每刻上报原始世界点与累计角。目标对象只由本端宿主提供。
      */
     private static void send() {
-        boolean targetMode = refreshLockedTarget() && controllingSeat.usesTargetOffset(activeCamera);
+        boolean targetMode = refreshLockedTarget() && controllingSeat.isWeaponTrackingEnabled()
+                && controllingSeat.usesTargetOffset(activeCamera);
         if (expectedPoint == null || (activeCamera == null && RawInputHandler.freeCam)
                 || (activeCamera instanceof SightSubsystem && aimTarget == null && !targetMode)) {
             return;
@@ -550,7 +555,8 @@ public final class CameraController {
     private static boolean refreshLockedTarget() {
         Target target = activeTargetLock();
         TargetIdentity next = target == null ? null : TargetIdentity.of(target);
-        if (!Objects.equals(targetAimIdentity, next)) {
+        if (!Objects.equals(targetAimIdentity, next)
+                || !targetFollowing && controllingSeat != null && !controllingSeat.isWeaponTrackingEnabled()) {
             targetAimIdentity = next;
             targetAimOffset = Vec2.ZERO;
         }
@@ -583,7 +589,7 @@ public final class CameraController {
             fixedSight = sight;
             fixedController = controller;
         }
-        boolean track = controller == null || controller.attr.staticAttribute.isTrackLockedTarget();
+        boolean track = controllingSeat.usesTargetOffset(sight);
         if (!track && targetFollowing) stopTargetFollow();
         if (refreshLockedTarget() && track) {
             // 目标模式绕过炮镜的相对轴状态，解锁时从实际光轴接续手动瞄准。

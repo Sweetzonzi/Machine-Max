@@ -31,6 +31,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.network.payload.TargetLockClearPayload;
 import io.github.sweetzonzi.machine_max.network.payload.TargetLockPayload;
+import io.github.sweetzonzi.machine_max.network.payload.WeaponTrackingPayload;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
@@ -110,6 +111,8 @@ public final class TargetLockGameTest {
 
         var request = new TargetLockPayload(16_384, 197, hitBoxId);
         var clear = new TargetLockClearPayload(request.subPartId(), request.subsystemIndex());
+        var acquire = new TargetLockPayload(request.subPartId(), request.subsystemIndex(), hitBoxId, true);
+        var tracking = new WeaponTrackingPayload(request.subPartId(), request.subsystemIndex());
         var payloadBuf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
         try {
             TargetLockPayload.STREAM_CODEC.encode(payloadBuf, request);
@@ -117,15 +120,20 @@ public final class TargetLockGameTest {
             helper.assertTrue(payloadBuf.readVarInt() == request.subPartId()
                             && payloadBuf.readVarInt() == request.subsystemIndex()
                             && hitBoxId.equals(TargetIdentity.STREAM_CODEC.decode(payloadBuf))
+                            && !payloadBuf.readBoolean()
                             && payloadBuf.readVarInt() == clear.subPartId()
                             && payloadBuf.readVarInt() == clear.subsystemIndex()
                             && !payloadBuf.isReadable(),
-                    "锁定与清锁请求共享两段可变长地址前缀，仅锁定末尾携带身份");
+                    "锁定与清锁请求共享两段可变长地址前缀，锁定请求额外携带身份与空锁条件");
+            TargetLockPayload.STREAM_CODEC.encode(payloadBuf, acquire);
+            WeaponTrackingPayload.STREAM_CODEC.encode(payloadBuf, tracking);
             payloadBuf.readerIndex(0);
             helper.assertTrue(request.equals(TargetLockPayload.STREAM_CODEC.decode(payloadBuf))
                             && clear.equals(TargetLockClearPayload.STREAM_CODEC.decode(payloadBuf))
+                            && acquire.equals(TargetLockPayload.STREAM_CODEC.decode(payloadBuf))
+                            && tracking.equals(WeaponTrackingPayload.STREAM_CODEC.decode(payloadBuf))
                             && !payloadBuf.isReadable(),
-                    "两个请求应能相邻编解码并各自恰好消费完整内容");
+                    "手选、清锁、自动获取和武器跟踪请求应能相邻编解码且各自消费完整内容");
         } finally {
             payloadBuf.release();
         }

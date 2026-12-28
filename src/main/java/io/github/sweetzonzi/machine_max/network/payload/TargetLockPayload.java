@@ -21,9 +21,15 @@ import org.jetbrains.annotations.Nullable;
  * @param subPartId 宿主所在子零件的运行时 ID
  * @param subsystemIndex 宿主在该子零件中的声明序号，从 0 起
  * @param targetIdentity 请求锁定的目标身份
+ * @param onlyIfEmpty 自动获取时为真，服务端已有锁则丢弃迟到的请求
  */
-public record TargetLockPayload(int subPartId, int subsystemIndex, TargetIdentity targetIdentity)
+public record TargetLockPayload(int subPartId, int subsystemIndex, TargetIdentity targetIdentity, boolean onlyIfEmpty)
         implements CustomPacketPayload {
+    /** 指定目标的手动请求允许切换当前锁定。 */
+    public TargetLockPayload(int subPartId, int subsystemIndex, TargetIdentity targetIdentity) {
+        this(subPartId, subsystemIndex, targetIdentity, false);
+    }
+
     public static final Type<TargetLockPayload> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "target_lock"));
 
@@ -31,6 +37,7 @@ public record TargetLockPayload(int subPartId, int subsystemIndex, TargetIdentit
             ByteBufCodecs.VAR_INT, TargetLockPayload::subPartId,
             ByteBufCodecs.VAR_INT, TargetLockPayload::subsystemIndex,
             TargetIdentity.STREAM_CODEC, TargetLockPayload::targetIdentity,
+            ByteBufCodecs.BOOL, TargetLockPayload::onlyIfEmpty,
             TargetLockPayload::new);
 
     @Override
@@ -46,7 +53,7 @@ public record TargetLockPayload(int subPartId, int subsystemIndex, TargetIdentit
      */
     public static void handle(TargetLockPayload payload, IPayloadContext context) {
         ITargetLockHost host = controlledHost(context, payload.subPartId, payload.subsystemIndex);
-        if (host != null) host.targetLock().lockTarget(payload.targetIdentity);
+        if (host != null) host.targetLock().lockTarget(payload.targetIdentity, payload.onlyIfEmpty);
     }
 
     /**

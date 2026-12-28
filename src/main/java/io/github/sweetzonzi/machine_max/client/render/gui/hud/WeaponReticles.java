@@ -59,7 +59,7 @@ public final class WeaponReticles<H extends IWeaponControlHost & ITargetLockHost
             return;
         }
         Map<LauncherSubsystem, TubeSight> measured = new IdentityHashMap<>();
-        boolean locked = host.targetLock().point(1f) != null;
+        boolean locked = host.isWeaponTrackingEnabled() && host.targetLock().point(1f) != null;
         var source = host.asSubsystem();
         Map<WeaponControllerSubsystem, Integer> stations = new IdentityHashMap<>();
         for (Slot slot : Slot.values()) {
@@ -98,7 +98,7 @@ public final class WeaponReticles<H extends IWeaponControlHost & ITargetLockHost
         if (sampledHost != host || tubes.isEmpty()) return;
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
         float partialTick = camera.getPartialTickTime();
-        Vec3 target = host.targetLock().point(partialTick);
+        Vec3 target = host.isWeaponTrackingEnabled() ? host.targetLock().point(partialTick) : null;
         int width = gui.guiWidth();
         int height = gui.guiHeight();
         float fov = CameraController.getCurrentFov();

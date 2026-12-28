@@ -200,6 +200,10 @@ public enum MMLanguageRegistry {
             zh_cn, "锁定目标",
             en_us, "Lock Target"
     )),
+    KEY_GENERAL_WEAPON_TRACKING("key.machine_max.general.weapon_tracking", ImmutableMap.of(
+            zh_cn, "武器跟踪",
+            en_us, "Weapon Tracking"
+    )),
     KEY_GENERAL_TARGET_FOLLOW("key.machine_max.general.target_follow", ImmutableMap.of(
             zh_cn, "跟踪锁定目标",
             en_us, "Track Locked Target"

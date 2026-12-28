@@ -1,9 +1,12 @@
 package io.github.sweetzonzi.machine_max.client.input;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.client.render.gui.hud.WeaponSelectorOverlay;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
+import io.github.sweetzonzi.machine_max.common.mech.control.IWeaponControlHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ITargetLockHost;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
+import io.github.sweetzonzi.machine_max.network.payload.WeaponTrackingPayload;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -14,6 +17,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
 /** 客户端主线程记录锁定键的物理边沿，按下与消费必须属于同一玩家、世界和宿主。 */
@@ -37,7 +41,8 @@ public final class TargetLockInputHandler {
      */
     @SubscribeEvent
     public static void onMouseButton(InputEvent.MouseButton.Pre event) {
-        if (KeyBinding.generalTargetLockKey.matchesMouse(event.getButton()) && recordEdge(event.getAction())) {
+        if ((KeyBinding.generalWeaponTrackingKey.matchesMouse(event.getButton()) && toggleTracking(event.getAction()))
+                || (KeyBinding.generalTargetLockKey.matchesMouse(event.getButton()) && recordEdge(event.getAction()))) {
             event.setCanceled(true);
         }
     }
@@ -49,9 +54,36 @@ public final class TargetLockInputHandler {
      */
     @SubscribeEvent
     public static void onKey(InputEvent.Key event) {
-        if (KeyBinding.generalTargetLockKey.matches(event.getKey(), event.getScanCode())) {
+        if (KeyBinding.generalWeaponTrackingKey.matches(event.getKey(), event.getScanCode())) {
+            toggleTracking(event.getAction());
+        } else if (KeyBinding.generalTargetLockKey.matches(event.getKey(), event.getScanCode())) {
             recordEdge(event.getAction());
         }
+    }
+
+    /**
+     * 客户端主线程按物理按下时的宿主立即寻址，不跨座位缓存按键或本地翻转同步值。
+     *
+     * @param action GLFW 输入动作，仅响应按下
+     * @return 已向当前武器宿主发送请求时为真
+     */
+    private static boolean toggleTracking(int action) {
+        Minecraft mc = Minecraft.getInstance();
+        if (action != GLFW.GLFW_PRESS || mc.screen != null || mc.getOverlay() != null
+                || WeaponSelectorOverlay.isOpen() || !KeyBinding.generalWeaponTrackingKey.isConflictContextAndModifierActive()
+                || !(TargetDesignatorHandler.getActiveLockHost() instanceof IWeaponControlHost host)
+                || !host.isWeaponControlAuthorized(mc.player)) return false;
+        PacketDistributor.sendToServer(new WeaponTrackingPayload(host.getWeaponHostSubPartId(), host.getWeaponHostSubsystemIndex()));
+        return true;
+    }
+
+    /**
+     * 客户端主线程判断是否存在尚未消费的选敌手势，自动获取应让出操作权。
+     *
+     * @return 锁定键按下至短按或长按判定完成期间为真
+     */
+    public static boolean isSelectingTarget() {
+        return pressedHost != null;
     }
 
     /**
@@ -70,7 +102,7 @@ public final class TargetLockInputHandler {
         if (action != GLFW.GLFW_PRESS || mc.screen != null
                 || !KeyBinding.generalTargetLockKey.isConflictContextAndModifierActive()) return false;
         ITargetLockHost host = TargetDesignatorHandler.getActiveLockHost();
-        if (host == null) return false;
+        if (host == null || !host.targetLock().canUseLockKey()) return false;
         pressedHost = host;
         pressedPlayer = mc.player;
         pressedRevision = ((IEntityMixin) pressedPlayer).machine_Max$getLockHostRevision();
@@ -100,6 +132,7 @@ public final class TargetLockInputHandler {
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen != null || !mc.isWindowActive() || mc.player != pressedPlayer
                 || pressedHost != TargetDesignatorHandler.getActiveLockHost()
+                || !pressedHost.targetLock().canUseLockKey()
                 || pressedRevision != ((IEntityMixin) pressedPlayer).machine_Max$getLockHostRevision()) {
             reset();
             return;

@@ -64,7 +64,8 @@ public class MMPayloadRegistry {
         // 12.0.0 新增 WeaponSelectionPayload：双向同步第二层运行期武器激活子集与切弹请求。
         // 13.0.0 将 ControlGroup 与 ActiveWeaponSelection.WireSnapshot 扩展为 4 路武器槽（weapon_1..4），
         // 并经 IWeaponControlHost 统一支持载具座椅与 ARMS-Core 机娘中枢。
-        final PayloadRegistrar input = event.registrar("input:14.0.0");
+        // 15.0.0 区分仅空锁可受理的自动获取，武器跟踪许可按当前宿主单独切换。
+        final PayloadRegistrar input = event.registrar("input:15.0.0");
         input.playToServer(MountEditRequest.TYPE, MountEditRequest.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(MountEditRequest::handle));
         // TrackLinkData#STREAM_CODEC 依次编码 clockwise 绕向、track_type 型号 id 与 link_count 节数，
@@ -139,7 +140,8 @@ public class MMPayloadRegistry {
         // 39.0.0 创建、命中和制导快照携带投射物稳定距离与穿透校正状态。
         // 40.0.0 弹种字典、逐管权威状态、按提交顺序的开火与装填声标。
         // 41.0.0 普通部件携带弹痕，实时命中附带接触，车况包携带挂入快照或维修清单。
-        final PayloadRegistrar sync = event.registrar("sync:41.0.0");
+        // 42.0.0 座椅同步操作者的武器跟踪许可。
+        final PayloadRegistrar sync = event.registrar("sync:42.0.0");
         sync.playToClient(ProjectileTablePayload.TYPE, ProjectileTablePayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>((packet, context) -> packet.install()));
         sync.playToClient(SimulationScalePayload.TYPE, SimulationScalePayload.STREAM_CODEC,
@@ -292,6 +294,11 @@ public class MMPayloadRegistry {
                 TargetLockPayload.TYPE,
                 TargetLockPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(TargetLockPayload::handle)
+        );
+        input.playToServer(
+                WeaponTrackingPayload.TYPE,
+                WeaponTrackingPayload.STREAM_CODEC,
+                new MainThreadPayloadHandler<>(WeaponTrackingPayload::handle)
         );
         input.playToServer(//清除指定宿主的锁，服务端复核操作权
                 TargetLockClearPayload.TYPE,

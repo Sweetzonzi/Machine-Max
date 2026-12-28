@@ -22,9 +22,13 @@ import java.util.Objects;
  */
 public final class TargetLock {
     private static final int REQUEST_INTERVAL_TICKS = 2;
+    private static final int AUTO_RETRY_TICKS = 10;
     private final ITargetLockHost host;
     private final TargetLockSensor sensor;
     private long lastRequestTick = Long.MIN_VALUE;
+    // 两端分别限频。手动选择不受尚在往返的自动请求阻塞。
+    private long lastAutoRequestTick = Long.MIN_VALUE;
+    private boolean manuallyCleared;
 
     @Nullable private TargetIdentity identity;
     @Nullable private Target target;
@@ -103,9 +107,21 @@ public final class TargetLock {
      * @param requested 需要在本端重新发现并通过锁定门的目标身份
      */
     public void lockTarget(TargetIdentity requested) {
-        if (host.getLevel().isClientSide() || !host.canHoldTargetLock() || !beginRequest()) return;
+        lockTarget(requested, false);
+    }
+
+    /**
+     * 服务端主线程在重新采样前检查空锁条件。自动请求不能替换玩家已指定的目标。
+     *
+     * @param requested 通过本端传感器复核的目标身份
+     * @param onlyIfEmpty 是否仅在当前无锁时获取
+     */
+    public void lockTarget(TargetIdentity requested, boolean onlyIfEmpty) {
+        if (host.getLevel().isClientSide() || !host.canHoldTargetLock()
+                || (onlyIfEmpty && identity != null) || !beginRequest(onlyIfEmpty)) return;
         TargetLockSensor.Candidate match = sensor.findLockCandidate(requested);
         if (match == null || !(match.holdRange() > 0.0) || !Double.isFinite(match.holdRange())) return;
+        if (onlyIfEmpty && !host.canAutoAcquireTarget(match.target())) return;
         target = match.target();
         owner = host.currentEntityViewpoint();
         holdRange = match.holdRange();
@@ -139,6 +155,7 @@ public final class TargetLock {
         // 身份可能在显示预览和短按释放之间同步。下次观测前不能擅自把请求转到另一候选。
         if (!Objects.equals(identity, synced)) preview = null;
         identity = synced;
+        if (synced != null) lastAutoRequestTick = Long.MIN_VALUE;
         target = null;
         tick();
     }
@@ -154,7 +171,11 @@ public final class TargetLock {
             target = resolved != null && resolved.isLockable() ? resolved : null;
             return;
         }
-        if (!host.canHoldTargetLock() || !host.isTargetLockOwnerValid(owner) || !withinHoldRange()) clear();
+        if (!host.canHoldTargetLock() || !host.isTargetLockOwnerValid(owner) || !withinHoldRange()) {
+            // 上一次获取已成功。连续击毁时，下一目标不必等上一份请求的重试间隔。
+            lastAutoRequestTick = Long.MIN_VALUE;
+            clear();
+        }
     }
 
     /**
@@ -178,12 +199,15 @@ public final class TargetLock {
     /**
      * 主线程记录本宿主最近一次上行或受理锁定请求的时刻。
      *
-     * @return 首次请求或距上次请求至少两个游戏刻时为真
+     * @param automatic 自动请求留出等待同步身份的时间，失败后允许重试
+     * @return 本次请求满足同类请求间隔时为真
      */
-    private boolean beginRequest() {
+    private boolean beginRequest(boolean automatic) {
         long now = host.getLevel().getGameTime();
-        if (lastRequestTick != Long.MIN_VALUE && now - lastRequestTick < REQUEST_INTERVAL_TICKS) return false;
-        lastRequestTick = now;
+        long last = automatic ? lastAutoRequestTick : lastRequestTick;
+        if (last != Long.MIN_VALUE && now - last < (automatic ? AUTO_RETRY_TICKS : REQUEST_INTERVAL_TICKS)) return false;
+        if (automatic) lastAutoRequestTick = now;
+        else lastRequestTick = now;
         return true;
     }
 
@@ -194,12 +218,56 @@ public final class TargetLock {
      * @return 请求成功发出时为真
      */
     public boolean requestTargetLock(@Nullable Target candidate) {
+        return requestTargetLock(candidate, false);
+    }
+
+    /**
+     * 客户端主线程判断锁定键是否有可用操作。纯观察时让出按键，已有锁时仍允许长按清除。
+     *
+     * @return 有可清除的锁定身份或当前观察源支持锁定时为真
+     */
+    public boolean canUseLockKey() {
+        if (identity != null) return true;
+        ViewpointTargeting targeting = host.currentTargeting();
+        return targeting != null && targeting.canLock();
+    }
+
+    /**
+     * 客户端主线程检查是否可以自动选敌。身份已同步但目标尚未在本地解析时仍视为持锁。
+     *
+     * @return 本地没有锁定身份且操作者没有主动清锁时为真
+     */
+    public boolean canAutoAcquire() {
+        return identity == null && !manuallyCleared;
+    }
+
+    /**
+     * 客户端主线程进入新的战斗操作周期时恢复自动获取，不影响已有目标。
+     */
+    public void resumeAutoAcquisition() {
+        manuallyCleared = false;
+        lastAutoRequestTick = Long.MIN_VALUE;
+    }
+
+    /**
+     * 客户端主线程提交本轮观测。手动指定目标恢复自动获取，自动请求只填补空锁。
+     *
+     * @param candidate 本轮可锁目标，空值不发送
+     * @param onlyIfEmpty 自动获取时为真
+     * @return 请求成功发出时为真
+     */
+    public boolean requestTargetLock(@Nullable Target candidate, boolean onlyIfEmpty) {
+        if (onlyIfEmpty && !canAutoAcquire()) return false;
         if (!host.getLevel().isClientSide() || candidate == null || !candidate.isLockable()
                 || !hasCurrentContacts() || !contains(lockView, candidate)) return false;
         SubPart part = host.getSubPart();
         int index = part.subsystemIndex((AbstractSubsystem) host);
-        if (index < 0 || !beginRequest()) return false;
-        PacketDistributor.sendToServer(new TargetLockPayload(part.getId(), index, TargetIdentity.of(candidate)));
+        if (index < 0 || !beginRequest(onlyIfEmpty)) return false;
+        if (!onlyIfEmpty) {
+            manuallyCleared = false;
+            lastAutoRequestTick = host.getLevel().getGameTime();
+        }
+        PacketDistributor.sendToServer(new TargetLockPayload(part.getId(), index, TargetIdentity.of(candidate), onlyIfEmpty));
         return true;
     }
 
@@ -210,7 +278,9 @@ public final class TargetLock {
         if (!host.getLevel().isClientSide() || !host.canHoldTargetLock()) return;
         SubPart part = host.getSubPart();
         int index = part.subsystemIndex((AbstractSubsystem) host);
-        if (index >= 0) PacketDistributor.sendToServer(new TargetLockClearPayload(part.getId(), index));
+        if (index < 0) return;
+        manuallyCleared = true;
+        PacketDistributor.sendToServer(new TargetLockClearPayload(part.getId(), index));
     }
 
     /**

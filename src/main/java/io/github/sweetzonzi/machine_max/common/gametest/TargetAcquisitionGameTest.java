@@ -328,6 +328,15 @@ public final class TargetAcquisitionGameTest {
                             instanceof AimInputSignal aim && aim.target == target && aim.firing
                             && aim.aimPoint.equals(manual) && aim.value.equals(manual),
                     "取得锁定应立即投递目标，同时保留手动点和扳机状态");
+            fixture.seat.setWeaponTrackingEnabled(false);
+            helper.assertTrue(fixture.seat.getTargetLock() == target
+                            && fixture.camera.getSignalValueFrom(FIRE_CHANNEL, SignalPins.AIM_FIRE, fixture.seat)
+                            instanceof AimInputSignal aim && aim.target == null && aim.firing && aim.aimPoint.equals(manual),
+                    "暂停武器跟踪时保留锁定身份，继续按手动点和已按住的扳机输出");
+            fixture.seat.setWeaponTrackingEnabled(true);
+            helper.assertTrue(fixture.camera.getSignalValueFrom(FIRE_CHANNEL, SignalPins.AIM_FIRE, fixture.seat)
+                            instanceof AimInputSignal aim && aim.target == target && aim.firing,
+                    "恢复跟踪后无需重新锁定或再次按下扳机");
 
             Fixture.placeCenter(spawned(fixture, 0), target, anchor.add(6, 0, 2));
             fixture.seat.onTick();
@@ -616,7 +625,8 @@ public final class TargetAcquisitionGameTest {
             helper.assertTrue(search.isEmpty() && lock.isEmpty() && identified.isEmpty(),
                     "没有自己 targeting 块的座位虚拟观察者不产生发现、识别或锁定候选");
             pureOnly.seat.lockTarget(front);
-            helper.assertTrue(pureOnly.seat.getTargetLock() == null, "纯观察座位不能建立新锁");
+            helper.assertTrue(pureOnly.seat.getTargetLock() == null && !pureOnly.seat.targetLock().canUseLockKey(),
+                    "纯观察座位不能建立新锁，空锁时不接管锁定键");
             pureOnly.cleanup();
 
             withDevice = fixture(helper, null, targeting(1.0, 40.0, 35.0, 25.0, 1.0));
@@ -631,8 +641,8 @@ public final class TargetAcquisitionGameTest {
                     "实体镜头不依赖座位自身块，仍按自己的能力锁定 " + describe(withDevice, frontByCamera));
             withDevice.useVirtualSource();
             withDevice.seat.onTick();
-            helper.assertTrue(withDevice.seat.getTargetLock() == frontByCamera,
-                    "切进纯观察虚拟来源不丢既有实体锁");
+            helper.assertTrue(withDevice.seat.getTargetLock() == frontByCamera && withDevice.seat.targetLock().canUseLockKey(),
+                    "切进纯观察虚拟来源时保留实体锁和长按清锁能力");
             withDevice.collect(search, lock, identified);
             helper.assertTrue(search.isEmpty() && lock.isEmpty(), "纯观察当前来源不控制新接触标记");
         } finally {

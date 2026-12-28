@@ -8,6 +8,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.client.input.CameraController;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
 import io.github.sweetzonzi.machine_max.client.target.TargetPresentation;
+import io.github.sweetzonzi.machine_max.common.mech.control.IWeaponControlHost;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.util.ScreenProjectionUtil;
@@ -211,15 +212,17 @@ public final class TargetDesignatorHud {
      * 在本帧任何 HUD 图层绘制前刷新全部标记的位置、文案与显隐。
      *
      * <p>AUI 在本方法之后（{@code RenderGuiEvent.Post}）绘制叠加层，因此本方法只改 DOM，
-     * 不直接提交任何绘制。打开界面、隐藏 GUI 或玩家/世界尚未就绪时不更新；普通 Overlay 在这些
-     * 情形下由 AUI 隐藏，下一次可绘制帧会重新写回位置。</p>
+     * 不直接提交任何绘制。界面打开时主动隐藏已有标记，避免旧位置的锁定框覆盖菜单。</p>
      *
      * @param event 本帧的 GUI 渲染前置事件；其插值时钟与 GUI 尺寸用于屏幕投影
      */
     @SubscribeEvent
     public static void onRenderGuiPre(RenderGuiEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || mc.options.hideGui || mc.screen != null) return;
+        if (mc.player == null || mc.level == null || mc.options.hideGui || mc.screen != null || mc.getOverlay() != null) {
+            hideMarkers();
+            return;
+        }
 
         List<Target> candidates = TargetDesignatorHandler.candidates();
         Target lock = TargetDesignatorHandler.displayedLock();
@@ -281,6 +284,8 @@ public final class TargetDesignatorHud {
                 style(lockMarker, "display", "block");
                 place(lockMarker, left, top);
                 String label = TargetPresentation.roleLabel(candidate, identified).getString();
+                if (TargetDesignatorHandler.getActiveLockHost() instanceof IWeaponControlHost host
+                        && !host.isWeaponTrackingEnabled()) label = "FREE · " + label;
                 if (!label.equals(lockLabel)) {
                     lockLabel = label;
                     lockName.setTextContent(label);
@@ -418,9 +423,10 @@ public final class TargetDesignatorHud {
     }
 
     /**
-     * 隐藏当前已写入 DOM 的全部标记；没有候选时调用，节点与池保持复用。
+     * 界面遮挡或没有候选时隐藏当前已写入 DOM 的标记，节点与池保持复用。
      */
     private static void hideMarkers() {
+        if (document == null || document.isDisposed()) return;
         if (nextMarker != null) style(nextMarker, "display", "none");
         if (lockMarker != null) style(lockMarker, "display", "none");
         for (int i = 0; i < foundShown && i < FOUND_MARKERS.size(); i++) {

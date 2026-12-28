@@ -90,6 +90,8 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     /** 座位当前锁定目标身份，目标对象在各端按本地 Level 解析。 */
     private static final EntityDataAccessor<Optional<TargetIdentity>> DATA_TARGET_LOCK_ID =
             SynchedEntityData.defineId(SeatSubsystem.class, MMEntityDataSerializers.getOPTIONAL_TARGET_IDENTITY());
+    private static final EntityDataAccessor<Boolean> DATA_WEAPON_TRACKING =
+            SynchedEntityData.defineId(SeatSubsystem.class, EntityDataSerializers.BOOLEAN);
 
     /**
      * 该座位的上车点，表达为所在 SubPart 刚体的局部坐标；null 表示本座位尚无车外登入记录。
@@ -426,6 +428,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         super.defineSynchedData(builder);
         builder.define(DATA_PASSENGER_ID, -1);
         builder.define(DATA_TARGET_LOCK_ID, Optional.empty());
+        builder.define(DATA_WEAPON_TRACKING, true);
     }
 
     /**
@@ -466,7 +469,13 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     @Override
     public void onSyncedDataUpdated(@NotNull EntityDataAccessor<?> accessor) {
         super.onSyncedDataUpdated(accessor);
-        if (accessor == DATA_PASSENGER_ID || accessor == DATA_TARGET_LOCK_ID) aimSourceRevision++;
+        if (accessor == DATA_PASSENGER_ID || accessor == DATA_TARGET_LOCK_ID || accessor == DATA_WEAPON_TRACKING) {
+            aimSourceRevision++;
+        }
+        if (accessor == DATA_WEAPON_TRACKING && canHoldTargetLock()) {
+            // 切换时丢弃目标微调，沿用最近的手瞄世界点和实际扳机。
+            republishControlSignals(true);
+        }
         if (accessor == DATA_PASSENGER_ID && getLevel().isClientSide()) {
             refreshClientPassengerBinding();
         }
@@ -607,6 +616,16 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     }
 
     /** {@inheritDoc} */
+    @Override
+    public boolean isWeaponTrackingEnabled() {
+        return synchedData.get(DATA_WEAPON_TRACKING);
+    }
+
+    @Override
+    public void setWeaponTrackingEnabled(boolean enabled) {
+        if (!getLevel().isClientSide()) synchedData.set(DATA_WEAPON_TRACKING, enabled);
+    }
+
     @Override
     public TargetLock targetLock() {
         return targetLock;
@@ -834,6 +853,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
      */
     public boolean usesTargetOffset(@Nullable AbstractViewpointSubsystem view) {
         if (!(view instanceof SightSubsystem)) return true;
+        if (!isWeaponTrackingEnabled()) return false;
         WeaponControllerSubsystem paired = getViewCandidateController(view);
         if (paired == null) paired = getActiveMainWeaponController();
         return paired == null || paired.attr.staticAttribute.isTrackLockedTarget();
@@ -874,7 +894,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
      */
     @Override
     protected AimInputSignal resolveAimInput(AimInputSignal input) {
-        Target target = targetLock.target();
+        Target target = isWeaponTrackingEnabled() ? targetLock.target() : null;
         boolean offset = target != null && usesTargetOffset(currentEntityViewpoint());
         Vec2 angles = input.relativeAim;
         if (offset) {
@@ -1165,6 +1185,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         resetSignalOutputs();
         clearInputSignals();
         targetLock.clear();
+        setWeaponTrackingEnabled(true);
     }
 
     @Override

@@ -25,6 +25,23 @@ public interface IWeaponControlHost {
     /** 校验该玩家此刻是否合法控制本宿主（服务端与客户端均应遵循严格归属判定）。 */
     boolean isWeaponControlAuthorized(Player player);
 
+    /**
+     * 主线程读取操作者对武器跟踪的许可。每台武器还须具备跟踪能力。
+     *
+     * @return 允许武器使用锁定目标时为真，未提供开关的宿主沿用型号行为
+     */
+    default boolean isWeaponTrackingEnabled() {
+        return true;
+    }
+
+    /**
+     * 服务端主线程更新本次操作关系的跟踪许可。无持锁能力的宿主忽略此操作。
+     *
+     * @param enabled 是否允许武器使用锁定目标，不影响目标身份、镜头和扳机
+     */
+    default void setWeaponTrackingEnabled(boolean enabled) {
+    }
+
     /** 第一层慢配置控制组集合（无控制组时返回 {@link ControlGroupSet#EMPTY}）。 */
     ControlGroupSet getControlGroupSet();
 

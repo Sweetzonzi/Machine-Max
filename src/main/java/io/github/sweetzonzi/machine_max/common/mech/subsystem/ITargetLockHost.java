@@ -67,6 +67,16 @@ public interface ITargetLockHost {
     boolean isOwnTarget(Target target);
 
     /**
+     * 主线程检查宿主是否允许自动获取这一个目标。仅在空锁时使用，手动选择仍走传感器规则。
+     *
+     * @param candidate 已通过传感器获取条件的本端目标
+     * @return 宿主明确允许自动获取时为真，默认仅接受手动锁定
+     */
+    default boolean canAutoAcquireTarget(Target candidate) {
+        return false;
+    }
+
+    /**
      * 按本端已确认的观察源读取能力。设备失效时不能借用虚拟观察者的配置。
      *
      * @return 当前来源的能力，来源无效或仅能观察时为空
