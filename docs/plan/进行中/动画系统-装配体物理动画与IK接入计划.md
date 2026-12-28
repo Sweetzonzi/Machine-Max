@@ -132,7 +132,7 @@ G_B = G_A · frameA · T(q0, q1, q2) · Rz(−q5) · Ry(−q4) · Rx(−q3) · i
     "sub_part": "chest",
     "connector": "right_shoulder_socket",
     "hand_bone": "RightHandLocator",
-    "muzzle_locator": "shotgun_aim",
+    "muzzle_locator": "shotgun_muzzle",
     "reach": 0.9
   }
 }
@@ -144,7 +144,7 @@ G_B = G_A · frameA · T(q0, q1, q2) · Rz(−q5) · Ry(−q4) · Rx(−q3) · i
 
 **瞄准点。** [MechaPicker](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/client/camera/MechaPicker.java) 已将第三人称相机的观察点换算成从玩家眼位出发的方向。上行包只带方向，命中距离留在客户端。战斗模式下，服务端主线程每游戏刻从有效控制者眼位沿上行的 `lookWorld` 经 [ArmAim.aimPoint](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/ArmAim.java) 查询一次：先以方块轮廓截断，再取沿途更近的可选实体；样例取首个命中位置为世界点 `T`，射线在 64 格内落空就用远端点。中枢的武器信号源用同一方法求 `AimInputSignal.aimPoint`。物理子步在 MM 处理完主武器指令后读取 `WeaponControllerSubsystem#getTargetPosition`，让右臂跟随控制器采纳的锁定目标和火控修正。缺少本臂主武器指令时回退到手瞄点。目标对象仅在主线程读取。联机时服务端取样与客户端准星圆环可能有时间差。
 
-**炮口与屈肘。** [ArmAimPose](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/ArmAimPose.java) 在胸部质心系求解，`bindPose` 的位置取肘枢轴，朝向取前臂上的 `shotgun_aim`。其局部 −Z 沿肘到手的方向，位置与发射器使用的 `shotgun` 重合。手骨枢轴用于测量前臂长度。根据 `reach` 和余弦定理计算偏好的屈肘角，固定此角时整臂绕肩转动。炮口射线与以肩为球心、肩到目标距离为半径的球相交，把交点转到目标点即可同时得到肘的位置与炮口朝向。肩后摆受限时减小屈肘角，无法配出肘点时只提交旋转。
+**炮口与屈肘。** [ArmAimPose](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/control/ArmAimPose.java) 在胸部质心系求解，`bindPose` 的位置取肘枢轴，朝向取前臂上的 `shotgun_muzzle`。其局部 −Z 沿肘到手的方向，与发射器共用同一个炮口定位器。手骨枢轴用于测量前臂长度。根据 `reach` 和余弦定理计算偏好的屈肘角，固定此角时整臂绕肩转动。炮口射线与以肩为球心、肩到目标距离为半径的球相交，把交点转到目标点即可同时得到肘的位置与炮口朝向。肩后摆受限时减小屈肘角，无法配出肘点时只提交旋转。
 
 验收从肩肘驱动目标还原炮口位置与肘到手的世界方向，测量它同炮口到目标向量的夹角。发射器修正、控制器瞄准容差、锁定点与射击行为独立于手臂姿态任务。
 

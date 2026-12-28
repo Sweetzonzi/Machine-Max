@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
+import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.MuzzleFlashLight;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
@@ -138,7 +139,8 @@ final class LauncherEffects {
      */
     private void playMuzzleFlash(ProjectileType type) {
         if (!(type instanceof BallisticProjectileType ballistic)) return;
-        MuzzleFlashLight.emit(tube.getLevel(), tube.getMuzzleWorldPosition(), ballistic);
+        MuzzleFlashLight.emit(tube.getLevel(),
+                SparkMathKt.toVec3(tube.getVisualMuzzleWorldTransform().getTranslation()), ballistic);
     }
 
     // ——— 音效管理（仅在客户端 onTick 中调用） ———

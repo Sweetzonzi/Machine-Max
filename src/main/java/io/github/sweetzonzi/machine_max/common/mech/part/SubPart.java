@@ -1694,9 +1694,14 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         Matrix4f world = getRenderWorldPositionMatrix(partialTick)
                 .mul(model.getPose().getSpaceBoneLocatorMatrix(locatorName, partialTick));
         org.joml.Vector3f translation = world.getTranslation(new org.joml.Vector3f());
+        // 渲染矩阵含变体倍率与骨骼缩放，先按列归一化再提取单位旋转，缩放塌缩为奇异矩阵时退回绑定旋转。
+        Quaternionf rotation = world.getUnnormalizedRotation(new Quaternionf());
+        Quaternion worldRotation = rotation.isFinite() && rotation.lengthSquared() > 1e-12f
+                ? SparkMathKt.toBQuaternion(rotation.normalize())
+                : getLerpedLocatorWorldTransform(locatorName, partialTick).getRotation();
         return new Transform(
                 PhysicsHelperKt.toBVector3f(translation),
-                SparkMathKt.toBQuaternion(world.getNormalizedRotation(new Quaternionf()))
+                worldRotation
         );
     }
 

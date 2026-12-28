@@ -1,5 +1,8 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import cn.solarmoon.spark_core.animation.model.ModelInstance;
+import cn.solarmoon.spark_core.animation.model.origin.OBone;
+import cn.solarmoon.spark_core.animation.model.origin.OLocator;
 import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
@@ -42,6 +45,7 @@ import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
 import io.github.sweetzonzi.machine_max.common.registry.MMEntityDataSerializers;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectileTablePayload;
 import io.github.sweetzonzi.machine_max.util.geometry.Vec2;
+import jme3utilities.math.MyMath;
 import jme3utilities.math.MyQuaternion;
 import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
@@ -65,6 +69,17 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
 
     /** 仅由物理线程维护、相对当前 locator 朝向记录的修正偏角。 */
     private final LauncherAimCorrection aimCorrection = new LauncherAimCorrection();
+
+    /** 物理线程在动画混合后单点采样的炮口局部位姿（相对宿主 SubPart 刚体）；后代无动画增量时为 null。 */
+    @Getter(lombok.AccessLevel.NONE)
+    @Nullable
+    private volatile Transform animatedMuzzleLocal;
+    /** 物理线程私有缓存：上次解析到的炮口定位器与从定位器到 start_bone 的骨骼链。 */
+    @Getter(lombok.AccessLevel.NONE)
+    @Nullable
+    private OLocator sampledMuzzleLocator;
+    @Getter(lombok.AccessLevel.NONE)
+    private List<OBone> sampledMuzzleBones = List.of();
 
     /** 最近一次物理步发布的世界空间出射方向，供射线查询、落点判定与主线程取样。 */
     @Nullable
@@ -532,6 +547,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     public void onVehicleStructurePreChanged() {
         aimSource = null;
         publishedPose = null;
+        clearAnimatedMuzzleState();
         dirtyDefinitions = true;
         feed.invalidate();
     }
@@ -1225,6 +1241,43 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         publishedPose = pose(muzzleTransform, null, SparkMathKt.toVec3(localDirection));
     }
 
+    @Override
+    public void onPostAnimationPhysicsTick() {
+        SubPart host = getSubPart();
+        if (host == null || host.isRemoved || attr.locator == null || attr.locator.isEmpty()) {
+            animatedMuzzleLocal = null;
+            return;
+        }
+        ModelInstance model = host.part.modelController.getModel();
+        if (model == null) {
+            animatedMuzzleLocal = null;
+            return;
+        }
+        OLocator locator = model.getOrigin().getLocators().get(attr.locator);
+        if (locator == null) {
+            animatedMuzzleLocal = null;
+            return;
+        }
+        if (sampledMuzzleLocator != locator) {
+            sampledMuzzleLocator = locator;
+            sampledMuzzleBones = JointTargetSampler.locatorBoneChain(locator, host.attr.startBone);
+        }
+        animatedMuzzleLocal = JointTargetSampler.animatedSubPartLocator(
+                locator,
+                sampledMuzzleBones,
+                host.attr.startBone,
+                model.getPose()::getPhysicsLocalTransform,
+                host.attr.getScale(),
+                host.getLocalMassCenterTransform()
+        );
+    }
+
+    private void clearAnimatedMuzzleState() {
+        animatedMuzzleLocal = null;
+        sampledMuzzleLocator = null;
+        sampledMuzzleBones = List.of();
+    }
+
     // ——— 开火动画（仅客户端 onTick 中调用） ———
 
     public void stopClientFmodFire() {
@@ -1235,6 +1288,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     public void onAssemblyDeactivating() {
         feed.finish();
         stopClientFmodFire();
+        clearAnimatedMuzzleState();
         super.onAssemblyDeactivating();
     }
 
@@ -1242,6 +1296,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     public void onDetach() {
         feed.finish();
         stopClientFmodFire();
+        clearAnimatedMuzzleState();
         super.onDetach();
     }
 
@@ -1250,7 +1305,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     @Override
     @NotNull
     public Vec3 getPosition(UUID uuid) {
-        return getMuzzleWorldPosition();
+        return SparkMathKt.toVec3(getVisualMuzzleWorldTransform().getTranslation());
     }
 
     @Override
@@ -1282,10 +1337,30 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     }
 
     /**
-     * 获取发射点在世界空间中的位姿。
+     * 获取发射点在世界空间中的实时物理位姿。
+     * <p>
+     * 若宿主子部件内存在后代骨骼动画增量，返回刚体实时位姿叠加本步采样的动画局部位姿；
+     * 否则返回静态绑定定位器的世界位姿。
      */
     public Transform getMuzzleWorldTransform() {
-        return getOwner().getSubPart().getLocatorWorldTransform(attr.locator);
+        SubPart host = getOwner().getSubPart();
+        Transform animated = animatedMuzzleLocal;
+        if (animated != null && host != null && host.body != null) {
+            return MyMath.combine(animated, host.body.getTransform(null), null);
+        }
+        return host.getLocatorWorldTransform(attr.locator);
+    }
+
+    /**
+     * 客户端表现层（粒子锚点、枪口火光、声音）使用的炮口世界位姿：优先读取呈现位姿叠当前骨骼动画，
+     * 使特效贴合画面枪口；服务端或模型尚未发布时回退到 {@link #getMuzzleWorldTransform()}。
+     */
+    Transform getVisualMuzzleWorldTransform() {
+        if (getLevel().isClientSide() && attr.locator != null && !attr.locator.isEmpty()) {
+            Transform animated = getOwner().getSubPart().getAnimatedLocatorWorldTransform(attr.locator, 1f);
+            if (animated != null) return animated;
+        }
+        return getMuzzleWorldTransform();
     }
 
     // ——— IParticleAnchor 实现 ———
@@ -1293,8 +1368,8 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     @Override
     @Nullable
     public Transform getLocatorTransform(@NotNull UUID instanceId, @NotNull String locatorName) {
-        // 自己的 locator 给炮口位姿，其余交给基类（保留名 hitbox_center 交出命中箱中心）
-        if (locatorName.equals(attr.locator)) return getMuzzleWorldTransform();
+        // 自己的 locator 给动画后的表现炮口位姿，其余交给基类（保留名 hitbox_center 交出命中箱中心）
+        if (locatorName.equals(attr.locator)) return getVisualMuzzleWorldTransform();
         return super.getLocatorTransform(instanceId, locatorName);
     }
 

@@ -71,6 +71,47 @@ final class JointTargetSampler {
         return MyMath.combine(transform, massCenter.invert(), transform);
     }
 
+    /**
+     * 计算子部件内定位器在刚体局部坐标系中的实时动画位姿。
+     * <p>
+     * 仅对严格位于 {@code startBone} 之下的后代骨骼叠加动画增量，{@code startBone} 本身只保留静态绑定旋转，
+     * 避免与刚体运动重复计算；{@code startBone} 为空时整条父链均参与动画。若所有参与动画的骨骼均无增量，
+     * 返回 {@code null} 以便调用方直接复用静态定位器缓存。
+     */
+    @Nullable
+    static Transform animatedSubPartLocator(OLocator locator, List<OBone> chain, String startBone,
+                                            Function<String, KeyAnimData> pose, float scale, Transform massCenter) {
+        if (chain.isEmpty()) return null;
+        boolean hasStartBone = startBone != null && !startBone.isEmpty();
+        boolean hasAnimation = false;
+        for (int i = 0; i < chain.size(); i++) {
+            String boneName = chain.get(i).getName();
+            if (hasStartBone && startBone.equals(boneName)) continue;
+            if (!isIdentityAnimation(pose.apply(boneName))) {
+                hasAnimation = true;
+                break;
+            }
+        }
+        if (!hasAnimation) return null;
+        return animatedLocator(
+                locator,
+                chain,
+                boneName -> hasStartBone && startBone.equals(boneName) ? null : pose.apply(boneName),
+                scale,
+                massCenter
+        );
+    }
+
+    private static boolean isIdentityAnimation(@Nullable KeyAnimData data) {
+        if (data == null) return true;
+        Vec3 pos = data.getPosition();
+        Vec3 rot = data.getRotation();
+        Vec3 scale = data.getScale();
+        return pos.x == 0.0 && pos.y == 0.0 && pos.z == 0.0
+                && rot.x == 0.0 && rot.y == 0.0 && rot.z == 0.0
+                && scale.x == 1.0 && scale.y == 1.0 && scale.z == 1.0;
+    }
+
     static Target sample(Transform restLocator, Transform animatedLocator,
                          Quaternion jointFrameRotation, @Nullable RotationOrder rotationOrder) {
         Vector3f translation = animatedLocator.getTranslation()

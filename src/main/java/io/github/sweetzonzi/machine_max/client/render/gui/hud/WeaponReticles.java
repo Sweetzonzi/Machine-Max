@@ -109,8 +109,9 @@ public final class WeaponReticles<H extends IWeaponControlHost & ITargetLockHost
             if (part.isRemoved || !launcher.isActive() || launcher.isDestroyed()
                     || !tube.station.controlledBy(host.asSubsystem())) continue;
             if (launcher.fireCommandSource() != tube.station || tube.station.getTargetPosition() == null) continue;
-            Vec3 from = SparkMathKt.toVec3(part.getLerpedLocatorWorldTransform(launcher.attr.locator, partialTick)
-                    .getTranslation());
+            var muzzle = part.getAnimatedLocatorWorldTransform(launcher.attr.locator, partialTick);
+            if (muzzle == null) muzzle = part.getLerpedLocatorWorldTransform(launcher.attr.locator, partialTick);
+            Vec3 from = SparkMathKt.toVec3(muzzle.getTranslation());
             double distance = target != null && tube.station.attr.staticAttribute.isTrackLockedTarget()
                     ? from.distanceTo(target) : tube.distance;
             Vec3 point = from.add(launcher.getInterpolatedEffectiveFireDirection(partialTick).scale(distance));

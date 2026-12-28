@@ -13,6 +13,8 @@ import com.jme3.math.Vector3f;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.util.data.Axis;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -21,6 +23,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JointTargetSamplerTest {
@@ -214,6 +218,71 @@ class JointTargetSamplerTest {
                 new JointTargetSampler.Target(Vector3f.ZERO, new Vector3f(0f, 0.2f, 0f)), Axis.YR));
         assertEquals(-0.1f, JointTargetSampler.servoTarget(target, Axis.XR));
         assertEquals(-0.3f, JointTargetSampler.servoTarget(target, Axis.ZR));
+    }
+
+    @Test
+    void subPartLocatorTracksDescendantAnimationAndIgnoresStartBoneAnimation() {
+        // 模拟 regular 前臂：start_bone 下挂可伸出并微转的枪身骨骼，定位器局部 -Z 沿 -Y 枪管方向。
+        OLocator muzzle = new OLocator(new Vec3(-0.2, 1.125, 0.1875), new Vec3(-Math.PI / 2, 0, 0));
+        var bones = new LinkedHashMap<String, OBone>();
+        bones.put("upper", new OBone("upper", null, new Vec3(0, 2, 0), new Vec3(0, 0, 0.2),
+                new LinkedHashMap<>(), List.of(), null));
+        bones.put("forearm", new OBone("forearm", "upper", new Vec3(-0.1875, 1.6, -0.015625),
+                new Vec3(0.1, -0.15, 0.05), new LinkedHashMap<>(), List.of(), null));
+        bones.put("gun", new OBone("gun", "forearm", new Vec3(-0.18, 1.55, 0.11), Vec3.ZERO,
+                new LinkedHashMap<>(Map.of("shotgun_muzzle", muzzle)), List.of(), null));
+        new OModel(16, 16, bones);
+
+        var chain = JointTargetSampler.locatorBoneChain(muzzle, "forearm");
+        Transform massCenter = new Transform(new Vector3f(-0.12f, 1.0f, 0.05f),
+                new Quaternion().fromAngles(0.05f, -0.1f, 0.08f));
+        float scale = 0.7f;
+
+        // 仅 start_bone 与上级骨骼有动画时，后代链无增量，返回 null 以便复用静态缓存。
+        var startOnly = Map.of(
+                "upper", new KeyAnimData(new Vec3(1, 2, 3), new Vec3(0.5, 0.2, -0.3), UNIT_SCALE),
+                "forearm", new KeyAnimData(new Vec3(0.4, -0.3, 0.2), new Vec3(0.3, -0.4, 0.1), UNIT_SCALE)
+        );
+        assertNull(JointTargetSampler.animatedSubPartLocator(muzzle, chain, "forearm", startOnly::get, scale, massCenter));
+
+        // 后代骨骼叠加展开平移与三轴旋转，结果必须与渲染换基公式（保留 start_bone 静态绑定角 + 后代动画）一致。
+        var gunAnim = new KeyAnimData(new Vec3(0.02, -0.789375, 0.000375),
+                new Vec3(Math.toRadians(6), Math.toRadians(-4), Math.toRadians(3)), UNIT_SCALE);
+        var combined = Map.of(
+                "upper", startOnly.get("upper"),
+                "forearm", startOnly.get("forearm"),
+                "gun", gunAnim
+        );
+        Transform actual = JointTargetSampler.animatedSubPartLocator(muzzle, chain, "forearm", combined::get, scale, massCenter);
+        assertNotNull(actual);
+
+        // 对照渲染侧换基：inverse(massCenter) * S * bind(forearm) * anim(gun) * T_locator
+        OBone forearm = bones.get("forearm");
+        OBone gun = bones.get("gun");
+        Matrix4f expectedMatrix = new Matrix4f(
+                cn.solarmoon.spark_core.util.SparkMathKt.toMatrix4f(massCenter.toTransformMatrix())).invert()
+                .mul(new Matrix4f().scaling(scale))
+                .mul(new Matrix4f()
+                        .translate(forearm.getPivot().toVector3f())
+                        .rotateZYX(forearm.getRotation().toVector3f())
+                        .translate(forearm.getPivot().toVector3f().negate()))
+                .mul(new Matrix4f()
+                        .translate(gun.getPivot().toVector3f())
+                        .translate(gunAnim.getPosition().toVector3f())
+                        .rotateZYX(gunAnim.getRotation().add(gun.getRotation()).toVector3f())
+                        .translate(gun.getPivot().toVector3f().negate()))
+                .translate(muzzle.getOffset().toVector3f())
+                .rotateZYX(muzzle.getRotation().toVector3f());
+        org.joml.Vector3f expectedPos = expectedMatrix.getTranslation(new org.joml.Vector3f());
+        Quaternionf expectedRot = expectedMatrix.getUnnormalizedRotation(new Quaternionf()).normalize();
+        assertVectorEquals(new Vector3f(expectedPos.x, expectedPos.y, expectedPos.z), actual.getTranslation());
+        org.joml.Vector3f expectedForward = expectedRot.transform(new org.joml.Vector3f(0, 0, -1));
+        Vector3f actualForward = actual.getRotation().toRotationMatrix().mult(new Vector3f(0, 0, -1), new Vector3f());
+        assertVectorEquals(new Vector3f(expectedForward.x, expectedForward.y, expectedForward.z), actualForward);
+
+        // startBone 为空时整条父链均参与动画。
+        var fullChain = JointTargetSampler.locatorBoneChain(muzzle, "");
+        assertNotNull(JointTargetSampler.animatedSubPartLocator(muzzle, fullChain, "", startOnly::get, scale, massCenter));
     }
 
     private static void assertVectorEquals(Vector3f expected, Vector3f actual) {
