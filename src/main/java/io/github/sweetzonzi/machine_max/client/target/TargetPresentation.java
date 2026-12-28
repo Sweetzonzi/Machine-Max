@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.client.target;
 
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -37,6 +38,11 @@ public final class TargetPresentation {
      */
     public static Component roleLabel(Target target, boolean identified) {
         return identified ? target.label() : Component.translatable(UNKNOWN_TARGET_KEY);
+    }
+
+    /** 超距短按时短暂替换名称，向上取整以免仍在范围外却显示零米。 */
+    public static Component shortfallLabel(double shortfall) {
+        return Component.translatable(MMLanguageRegistry.HUD_TARGET_SHORTFALL.tag, (long) Math.ceil(shortfall));
     }
 
     /**

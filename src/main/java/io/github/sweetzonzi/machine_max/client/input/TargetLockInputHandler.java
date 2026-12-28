@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.client.input;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.client.render.gui.hud.TargetDesignatorHud;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.WeaponSelectorOverlay;
 import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
 import io.github.sweetzonzi.machine_max.common.mech.control.IWeaponControlHost;
@@ -142,7 +143,12 @@ public final class TargetLockInputHandler {
         if ((released ? releasedAt : Util.getMillis()) - pressedAt >= LONG_PRESS_MILLIS) {
             pressedHost.targetLock().requestClear();
         } else if (released) {
-            TargetDesignatorHandler.requestNextLockCandidate();
+            var preview = pressedHost.targetLock().getNextPreview();
+            if (preview != null && preview.shortfall() > 0 && preview.target().isLockable()) {
+                TargetDesignatorHud.onOutOfRange(preview.target());
+            } else {
+                TargetDesignatorHandler.requestNextLockCandidate();
+            }
         } else {
             return;
         }

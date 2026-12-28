@@ -40,7 +40,8 @@ import java.util.Objects;
  * {@code machine_max/lock_hud/lock_hud.html} 及同目录样式表定义：</p>
  * <ul>
  *   <li>发现：冷白色半透明 ∨；已识别时右侧显示名称，未识别时不写文案；</li>
- *   <li>下一个：琥珀色上下 ∧∨，右侧两行 NEXT（超出锁定距离时为 TOO FAR）与名称；未识别时名称为“未知”；</li>
+ *   <li>下一个：琥珀色上下 ∧∨ 随有效距离聚拢，右侧为 NEXT 或 TOO FAR 与名称。
+ *   超距短按时两翼弹开闪亮，名称暂时替换为距离差；未识别时不暴露名称；</li>
  *   <li>锁定：红色左右 ›› / ‹‹，右侧引线上方名称、下方相机到目标的距离；未识别时名称为“未知”。</li>
  * </ul>
  *
@@ -105,13 +106,21 @@ public final class TargetDesignatorHud {
                     + "<span class=\"lk-found-name\"></span>"
                     + "</div>";
 
-    /** 下一个态标记：上下两枚尖括号的全部描边先画，亮线后画。 */
+    /** 上下两翼各有闭合尖角和超距时的分离笔画，文字不跟着两翼运动。 */
     private static final String NEXT_MARKER_HTML =
             "<div class=\"lk lk--next\">"
+                    + "<div class=\"lk-next-brackets\">"
+                    + "<div class=\"lk-next-wing lk-next-top\">"
                     + "<i class=\"lk-ink lk-ink--down\"></i>"
-                    + "<i class=\"lk-ink lk-ink--up\"></i>"
                     + "<i class=\"lk-line lk-line--down\"></i>"
+                    + "<i class=\"lk-arm lk-arm-left\"></i><i class=\"lk-arm lk-arm-right\"></i>"
+                    + "</div>"
+                    + "<div class=\"lk-next-wing lk-next-bottom\">"
+                    + "<i class=\"lk-ink lk-ink--up\"></i>"
                     + "<i class=\"lk-line lk-line--up\"></i>"
+                    + "<i class=\"lk-arm lk-arm-left\"></i><i class=\"lk-arm lk-arm-right\"></i>"
+                    + "</div>"
+                    + "</div>"
                     + "<div class=\"lk-next-text\">"
                     + "<span class=\"lk-next-tag\">NEXT</span>"
                     + "<span class=\"lk-next-name\"></span>"
@@ -150,6 +159,12 @@ public final class TargetDesignatorHud {
     /** 唯一的「下一个」标记节点。 */
     @Nullable
     private static Element nextMarker;
+    @Nullable private static Element nextBrackets;
+    @Nullable private static Element nextText;
+    private static double nextTextScale;
+    @Nullable private static Element nextTop;
+    @Nullable private static Element nextBottom;
+    private static final TargetRangeMotion NEXT_RANGE = new TargetRangeMotion();
     /** 「下一个」标记右侧的名称节点。 */
     @Nullable
     private static Element nextName;
@@ -226,7 +241,9 @@ public final class TargetDesignatorHud {
 
         List<Target> candidates = TargetDesignatorHandler.candidates();
         Target lock = TargetDesignatorHandler.displayedLock();
-        Target nextLock = TargetDesignatorHandler.nextLockCandidate();
+        var activeHost = TargetDesignatorHandler.getActiveLockHost();
+        var preview = activeHost == null ? null : activeHost.targetLock().getNextPreview();
+        Target nextLock = preview == null ? null : preview.target();
         if (candidates.isEmpty() && lock == null) {
             hideMarkers();
             return;
@@ -243,10 +260,14 @@ public final class TargetDesignatorHud {
         int width = guiGraphics.guiWidth();
         int height = guiGraphics.guiHeight();
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        // 文档 CSS 像素到 Minecraft GUI 像素的比例；browser 视口下它使标记按屏幕物理像素呈现。
+        // browser 视口会随窗口等比缩小，预览文字与分离笔画至少保留设计尺寸的物理像素数。
         double cssToGui = doc.getViewportScaleX();
+        double nextScale = Math.max(1.0, 1.0 / (cssToGui * mc.getWindow().getGuiScale()));
         long nowNanos = System.nanoTime();
         updateRoleMotionTargets(lock, nextLock);
+        if (preview != null) {
+            NEXT_RANGE.update(preview.shortfall(), preview.searchRange() - preview.lockRange(), nowNanos);
+        }
         long frame = ++foundMotionFrame;
 
         boolean nextVisible = false;
@@ -268,9 +289,10 @@ public final class TargetDesignatorHud {
             boolean next = !locked && nextLock != null && sameTarget(candidate, nextLock);
             double half = locked ? LOCK_HALF : next ? NEXT_HALF : FOUND_HALF;
             // 定位盒整体完全在窗口外才剔除；名称与引线仍允许按原型规则探出屏幕边缘。
-            double halfGui = half * cssToGui;
+            double halfGui = half * cssToGui * (next ? nextScale : 1.0);
+            double halfHeightGui = next ? halfGui + Math.max(0, NEXT_RANGE.spread()) * cssToGui * nextScale : halfGui;
             if (centerX + halfGui < 0f || centerX - halfGui > width
-                    || centerY + halfGui < 0f || centerY - halfGui > height) {
+                    || centerY + halfHeightGui < 0f || centerY - halfHeightGui > height) {
                 continue;
             }
 
@@ -284,7 +306,7 @@ public final class TargetDesignatorHud {
                 style(lockMarker, "display", "block");
                 place(lockMarker, left, top);
                 String label = TargetPresentation.roleLabel(candidate, identified).getString();
-                if (TargetDesignatorHandler.getActiveLockHost() instanceof IWeaponControlHost host
+                if (activeHost instanceof IWeaponControlHost host
                         && !host.isWeaponTrackingEnabled()) label = "FREE · " + label;
                 if (!label.equals(lockLabel)) {
                     lockLabel = label;
@@ -297,16 +319,20 @@ public final class TargetDesignatorHud {
                 }
                 if (lockMotionStartNanos < 0L) lockMotionStartNanos = nowNanos;
                 applyLockMotion(nowNanos);
-            } else if (next) {
+            } else if (next && preview != null) {
                 nextVisible = true;
                 style(nextMarker, "display", "block");
                 place(nextMarker, left, top);
-                String tag = TargetPresentation.nextTag(TargetDesignatorHandler.isOutOfLockRange(candidate));
+                boolean tooFar = preview.shortfall() > 0;
+                applyRangeMotion(tooFar, nextScale);
+                String tag = TargetPresentation.nextTag(tooFar);
                 if (!tag.equals(nextTagLabel)) {
                     nextTagLabel = tag;
                     nextTag.setTextContent(tag);
                 }
-                String label = TargetPresentation.roleLabel(candidate, identified).getString();
+                String label = NEXT_RANGE.showShortfall()
+                        ? TargetPresentation.shortfallLabel(preview.shortfall()).getString()
+                        : TargetPresentation.roleLabel(candidate, identified).getString();
                 if (!label.equals(nextLabel)) {
                     nextLabel = label;
                     nextName.setTextContent(label);
@@ -392,6 +418,10 @@ public final class TargetDesignatorHud {
         boundRoot = root;
 
         nextMarker = doc.createHTML(NEXT_MARKER_HTML);
+        nextBrackets = nextMarker.querySelector(".lk-next-brackets");
+        nextText = nextMarker.querySelector(".lk-next-text");
+        nextTop = nextMarker.querySelector(".lk-next-top");
+        nextBottom = nextMarker.querySelector(".lk-next-bottom");
         nextName = nextMarker.querySelector(".lk-next-name");
         nextTag = nextMarker.querySelector(".lk-next-tag");
         root.appendChild(nextMarker);
@@ -452,6 +482,11 @@ public final class TargetDesignatorHud {
     private static void clearBindings() {
         boundRoot = null;
         nextMarker = null;
+        nextBrackets = null;
+        nextText = null;
+        nextTextScale = 0;
+        nextTop = null;
+        nextBottom = null;
         nextName = null;
         nextLabel = "";
         nextTag = null;
@@ -484,11 +519,52 @@ public final class TargetDesignatorHud {
             lockMotionTarget = lockIdentity;
             lockMotionStartNanos = -1L;
         }
+        selectPreview(nextLock);
+    }
+
+    /**
+     * 客户端主线程在锁定键短按释放时给该候选一次超距反馈。换目标后不继承反馈。
+     *
+     * @param candidate 本次按键对应的超距预览目标
+     */
+    public static void onOutOfRange(Target candidate) {
+        selectPreview(candidate);
+        NEXT_RANGE.reject(System.nanoTime());
+    }
+
+    private static void selectPreview(@Nullable Target nextLock) {
         TargetIdentity nextIdentity = nextLock == null ? null : TargetIdentity.of(nextLock);
         if (!Objects.equals(nextMotionTarget, nextIdentity)) {
             nextMotionTarget = nextIdentity;
             nextMotionStartNanos = -1L;
+            NEXT_RANGE.reset();
         }
+    }
+
+    /** 将两翼等距推离投影点，保留父节点的入场动画和文本位置。 */
+    private static void applyRangeMotion(boolean tooFar, double scale) {
+        String classes = NEXT_RANGE.flashing() ? "lk lk--next lk--far lk--flash"
+                : NEXT_RANGE.showShortfall() ? "lk lk--next lk--far lk--shortfall"
+                : tooFar ? "lk lk--next lk--far" : "lk lk--next";
+        if (!classes.equals(nextMarker.getClassName())) nextMarker.setClassName(classes);
+        if (nextTextScale != scale) {
+            // 字形按目标字号直接栅格化，避免小窗口下放大整块文字纹理导致模糊。
+            nextTextScale = scale;
+            style(nextText, "left", pixels(NEXT_HALF + 14 * scale));
+            style(nextText, "top", pixels(NEXT_HALF - 13 * scale));
+            style(nextText, "text-shadow", pixels(scale) + " " + pixels(scale) + " 0 rgba(9,18,7,0.95)");
+            for (Element line : List.of(nextTag, nextName)) {
+                style(line, "font-size", pixels(11 * scale));
+                style(line, "line-height", pixels(13 * scale));
+            }
+        }
+        style(nextBrackets, "transform", "scale(" + number(scale * NEXT_RANGE.strokeScale()) + ")");
+        double spread = NEXT_RANGE.spread();
+        String opacity = number(NEXT_RANGE.opacity());
+        style(nextTop, "transform", translateY(-spread));
+        style(nextBottom, "transform", translateY(spread));
+        style(nextTop, "opacity", opacity);
+        style(nextBottom, "opacity", opacity);
     }
 
     /**
@@ -500,6 +576,7 @@ public final class TargetDesignatorHud {
         FOUND_MOTIONS.clear();
         nextMotionTarget = null;
         nextMotionStartNanos = -1L;
+        NEXT_RANGE.reset();
         lockMotionTarget = null;
         lockMotionStartNanos = -1L;
     }

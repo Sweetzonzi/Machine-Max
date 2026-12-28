@@ -47,9 +47,13 @@ final class TargetLockSensor {
      * @param searchOutput        发现接触输出，先清空
      * @param lockOutput          锁定候选输出，先清空
      * @param identifiableOutput  此刻满足识别门的接触输出，先清空；调用方只用于当 tick 呈现
+     * @param locked              当前锁定身份，预览时跳过
+     * @return 可锁定设备的首个未持锁接触，保留本次距离采样，即使超距也可预览
      */
-    void collect(@Nullable Vec3 observationPosition, @Nullable Vec3 observationForward,
-                 List<Target> searchOutput, List<Target> lockOutput, List<Target> identifiableOutput) {
+    @Nullable
+    Candidate collect(@Nullable Vec3 observationPosition, @Nullable Vec3 observationForward,
+                      List<Target> searchOutput, List<Target> lockOutput, List<Target> identifiableOutput,
+                      @Nullable TargetIdentity locked) {
         Objects.requireNonNull(searchOutput, "searchOutput");
         Objects.requireNonNull(lockOutput, "lockOutput");
         Objects.requireNonNull(identifiableOutput, "identifiableOutput");
@@ -57,12 +61,18 @@ final class TargetLockSensor {
         lockOutput.clear();
         identifiableOutput.clear();
         collectCandidates(observationPosition, observationForward, null);
+        Candidate preview = null;
         for (Candidate candidate : candidates) {
             searchOutput.add(candidate.target());
+            if (preview == null && candidate.ranges().canLock()
+                    && (locked == null || !locked.equals(TargetIdentity.of(candidate.target())))) {
+                preview = candidate;
+            }
             if (candidate.holdRange() > 0.0) lockOutput.add(candidate.target());
             if (candidate.identifiable()) identifiableOutput.add(candidate.target());
         }
         candidates.clear();
+        return preview;
     }
 
     /**
@@ -168,7 +178,8 @@ final class TargetLockSensor {
                 angleError = virtual ? 0.0 : 1.0 - alignment;
             }
             double holdRange = lockable ? targeting.lockRange() * sigma : 0.0;
-            addCandidate(target, angleError, priorityDistanceSquared, holdRange, identifiable);
+            addCandidate(new Candidate(target, angleError, priorityDistanceSquared, holdRange, identifiable,
+                    distance, ranges));
         });
         if (requested == null) candidates.sort(ORDER);
     }
@@ -195,24 +206,16 @@ final class TargetLockSensor {
     /**
      * 主线程按目标实例去重。重合候选只保留观察方向最接近、距离最近的一项。
      *
-     * @param target 当前接触
-     * @param angleError 排序方向与目标方向夹角的余弦距
-     * @param distanceSqr 排序距离的平方，单位为格²
-     * @param holdRange 可锁定时的保持距离，单位为格，仅发现时为零
-     * @param identifiable 此轮是否识别出名称
+     * @param candidate 本次采样的接触
      */
-    private void addCandidate(Target target, double angleError, double distanceSqr,
-                              double holdRange, boolean identifiable) {
+    private void addCandidate(Candidate candidate) {
         for (int i = 0; i < candidates.size(); i++) {
             Candidate existing = candidates.get(i);
-            if (existing.target() != target) continue;
-            if (angleError < existing.angleError()
-                    || (angleError == existing.angleError() && distanceSqr < existing.distanceSqr())) {
-                candidates.set(i, new Candidate(target, angleError, distanceSqr, holdRange, identifiable));
-            }
+            if (existing.target() != candidate.target()) continue;
+            if (ORDER.compare(candidate, existing) < 0) candidates.set(i, candidate);
             return;
         }
-        candidates.add(new Candidate(target, angleError, distanceSqr, holdRange, identifiable));
+        candidates.add(candidate);
     }
 
     /**
@@ -225,8 +228,11 @@ final class TargetLockSensor {
         return vector != null && Double.isFinite(vector.x) && Double.isFinite(vector.y) && Double.isFinite(vector.z);
     }
 
-    /** 单次观测的候选，携带同一采样算出的保持距离，避免提交锁定时再取一次投影。 */
-    record Candidate(Target target, double angleError, double distanceSqr,
-                     double holdRange, boolean identifiable) {
+    /**
+     * 单次观测的候选。distanceSqr 用于相机排序，distance 是观察源到目标的实际距离。
+     * ranges 包含本轮光照修正，holdRange 则用于成功获取后的保持判定。
+     */
+    record Candidate(Target target, double angleError, double distanceSqr, double holdRange,
+                     boolean identifiable, double distance, TargetAcquisition.AcquisitionRanges ranges) {
     }
 }

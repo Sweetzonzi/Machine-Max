@@ -24,6 +24,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.B
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetAcquisition;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetType;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetTypes;
@@ -191,14 +192,28 @@ public final class TargetLockGameTest {
                             && lock.getNextCandidate() == target && !lock.isOutOfLockRange(target),
                     "虚拟来源应能发现、识别和预览准星上的有效候选");
             other.targeting = new ViewpointTargeting(40f, 1f, 2f, 1f, 1f);
-            other.lock.updateContacts(eye, direction);
+            // 排序相机离牛仅一格，传感器仍在玩家眼睛处。
+            other.lock.updateContacts(target.point(1).subtract(direction.normalize()), direction);
+            TargetLock.Preview preview = other.lock.getNextPreview();
+            double sigma = TargetAcquisition.visualSigma(target.visualExtent(direction.reverse()), 1.0);
+            helper.assertTrue(preview != null && preview.target() == target
+                            && Math.abs(preview.distance() - direction.length()) < 1e-6
+                            && Math.abs(preview.searchRange() - 40 * sigma) < 1e-6
+                            && Math.abs(preview.lockRange() - 2 * sigma) < 1e-6
+                            && Math.abs(preview.shortfall() - (direction.length() - 2 * sigma)) < 1e-6,
+                    "预览距离应取观察源到目标的距离，发现和锁定距离都应包含投影修正");
             helper.assertTrue(other.lock.getNextCandidate() == target && other.lock.isOutOfLockRange(target)
                             && !other.lock.isIdentified(target) && !other.lock.getLockCandidates().contains(target)
                             && lock.isIdentified(target) && !lock.isOutOfLockRange(target),
                     "同一目标在两个宿主上的识别和锁定距离判定应独立，超距预览不能跳过首选");
+            other.targeting = new ViewpointTargeting(40f, 1f, null, 1f, 1f);
+            helper.assertTrue(!other.lock.hasCurrentContacts() && other.lock.getNextPreview() == null,
+                    "观察能力改变后不能消费先前的预览");
+            other.lock.updateContacts(eye, direction);
+            helper.assertTrue(other.lock.getContacts().contains(target) && other.lock.getNextPreview() == null,
+                    "仅发现的观察源不能产生距离提示");
             other.companion = cow;
             other.targeting = host.targeting;
-            helper.assertTrue(!other.lock.hasCurrentContacts(), "观察能力改变后不能消费先前的预览");
             other.lock.updateContacts(eye, direction);
             other.lock.lockTarget(identity);
             helper.assertTrue(!other.lock.getContacts().contains(target) && other.lock.target() == null,
@@ -207,7 +222,7 @@ public final class TargetLockGameTest {
             lock.invalidateContacts();
             helper.assertTrue(!lock.hasCurrentContacts() && lock.getContacts().isEmpty()
                             && lock.getLockCandidates().isEmpty() && !lock.isIdentified(target)
-                            && lock.getNextCandidate() == null,
+                            && lock.getNextCandidate() == null && lock.getNextPreview() == null,
                     "撤销观测后不能读取失效候选或识别结果");
             lock.lockTarget(identity);
             helper.assertTrue(lock.target() == target && lock.getOwner() == null

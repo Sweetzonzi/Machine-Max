@@ -4,7 +4,7 @@
  * 三态统一用 45° 尖括号：
  *   .lk--found  发现：目标上方一个 ∨，右侧小字标名称
  *   .lk--next   下一个：上下各一个尖括号（∨ / ∧），右侧两行文字 NEXT + 名称；
- *               超出锁定距离时顶部标签替换为 TOO FAR
+ *               超出锁定距离时两翼分离，顶部标签替换为 TOO FAR；短按时弹开并提示剩余距离
  *   .lk--lock   锁定：左右各一对尖括号（›› / ‹‹），右侧引线，线上方名称、线下方距离
  *
  * 发现态使用冷白色 rgb(232,244,255)，透明度同原型的 .55；下一个为琥珀色，锁定为红色。
@@ -14,12 +14,12 @@
  *   - AUI 的 calc() 只支持加减，尺寸全部按原型的固定像素值直接写出；
  *   - 深色描边垫在亮线下方：每个尖括号由 .lk-ink（外扩 1px、线宽 +2px）和 .lk-line 两层组成，
  *     同一翼内全部描边先于亮线绘制，避免后画的深色盖住相邻亮线；
- *   - 不依赖伪元素、flex 或负 margin。原型里「两邻边描边的小方盒转 45°」的几何逐项保留。
+ *   - 亮线由转过 45° 的方盒绘制，超距时每个尖角改为两段断开的斜线。
  *
  * 入场动效由 TargetDesignatorHud 按目标身份逐帧写内联 opacity / transform：
  *   - 发现与下一个：整棵标记淡入并从上方 8px 处落回当前投影位置；
  *   - 锁定：.lk-lock-wing 左右两翼各自从外侧 20px 处向内夹紧并轻微回弹，标注块随后淡入右移。
- * 坐标仍由 Java 每帧更新，动画偏移相对当前目标点，不改变下面的稳态几何与尺寸。
+ * 坐标仍由 Java 每帧更新，动画偏移相对当前目标点。
  */
 
 @font-face {
@@ -127,6 +127,51 @@ body {
   color: rgb(255, 210, 63);
 }
 
+/* 两翼以目标为中心分别上下平移。超距时尖角断开，缩小间距并增亮后才闭合。 */
+.lk-next-brackets,
+.lk-next-wing {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 28px;
+  height: 28px;
+}
+
+.lk-arm {
+  position: absolute;
+  display: none;
+  width: 9px;
+  height: 4px;
+  border: 1px solid rgba(9, 18, 7, 0.7);
+  background-color: rgb(255, 210, 63);
+}
+
+.lk--far .lk-ink,
+.lk--far .lk-line {
+  display: none;
+}
+
+.lk--far .lk-arm {
+  display: block;
+}
+
+.lk-next-top .lk-arm { top: 4px; }
+.lk-next-bottom .lk-arm { top: 20px; }
+.lk-arm-left { left: 5px; }
+.lk-arm-right { left: 14px; }
+.lk-next-top .lk-arm-left,
+.lk-next-bottom .lk-arm-right { transform: rotate(45deg); }
+.lk-next-top .lk-arm-right,
+.lk-next-bottom .lk-arm-left { transform: rotate(-45deg); }
+
+.lk--flash .lk-arm {
+  background-color: rgb(255, 255, 225);
+}
+
+.lk--flash .lk-next-tag {
+  color: rgb(255, 255, 225);
+}
+
 /* ∨：8px 方盒，中心 (14, 4) */
 .lk--next .lk-line--down {
   left: 10px;
@@ -166,28 +211,28 @@ body {
   border-left: 4px solid rgba(9, 18, 7, 0.6);
 }
 
+/* Java 按视口换算偏移、字号和行高，文字与括号分开缩放。 */
 .lk-next-text {
   position: absolute;
-  left: 23px;
-  top: 6px;
   display: flex;
   flex-direction: column;
   color: rgb(255, 210, 63);
-  text-shadow: 1px 1px 0 rgba(9, 18, 7, 0.9);
 }
 
 .lk-next-tag {
   display: block;
-  font-size: 5px;
-  line-height: 6px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
 }
 
 .lk-next-name {
   display: block;
-  font-size: 8px;
-  line-height: 10px;
-  opacity: 0.8;
+  opacity: 0.9;
+}
+
+.lk--flash .lk-next-name,
+.lk--shortfall .lk-next-name {
+  color: rgb(255, 250, 220);
+  opacity: 1;
 }
 
 /* ---------------------------------------------------------------- 锁定（红） */

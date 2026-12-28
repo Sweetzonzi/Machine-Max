@@ -39,7 +39,7 @@ public final class TargetLock {
     // 只给实际参与本地观测的宿主分配列表。渲染和按键共享只读视图，不能跨轮保存。
     @Nullable private ViewpointTargeting observedTargeting;
     @Nullable private AbstractViewpointSubsystem observedSource;
-    @Nullable private Target preview;
+    @Nullable private Preview preview;
     private List<Target> contacts;
     private List<Target> lockCandidates;
     private List<Target> identified;
@@ -304,12 +304,9 @@ public final class TargetLock {
         }
         observedTargeting = null;
         observedSource = host.currentEntityViewpoint();
-        sensor.collect(position, direction, contacts, lockCandidates, identified);
-        preview = null;
-        if (targeting.canLock() && !contacts.isEmpty()) {
-            int index = identity != null && identity.equals(TargetIdentity.of(contacts.getFirst())) ? 1 : 0;
-            if (index < contacts.size()) preview = contacts.get(index);
-        }
+        var next = sensor.collect(position, direction, contacts, lockCandidates, identified, identity);
+        preview = next == null ? null : new Preview(next.target(), next.distance(),
+                next.ranges().search(), next.ranges().lock());
         observedTargeting = targeting;
     }
 
@@ -373,7 +370,21 @@ public final class TargetLock {
      */
     @Nullable
     public Target getNextCandidate() {
-        return preview;
+        return preview == null ? null : preview.target();
+    }
+
+    /** @return 主线程当前预览及同一轮观测的有效距离，来源失效时为空 */
+    @Nullable
+    public Preview getNextPreview() {
+        return hasCurrentContacts() ? preview : null;
+    }
+
+    /** 观察源到目标的实际距离及有效发现、锁定距离，单位为格。 */
+    public record Preview(Target target, double distance, double searchRange, double lockRange) {
+        /** @return 在本轮投影和光照下还需接近的距离，已可锁定时为零 */
+        public double shortfall() {
+            return Math.max(0, distance - lockRange);
+        }
     }
 
     /**
@@ -414,6 +425,6 @@ public final class TargetLock {
      */
     void collect(@Nullable Vec3 position, @Nullable Vec3 direction, List<Target> search,
                  List<Target> lock, List<Target> recognizable) {
-        sensor.collect(position, direction, search, lock, recognizable);
+        sensor.collect(position, direction, search, lock, recognizable, null);
     }
 }
