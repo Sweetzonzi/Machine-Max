@@ -46,6 +46,20 @@ class HudMolangContextTest {
                         "AP belt", 12, 30, false, true)));
     }
 
+    @Test void hudSamplingUsesThePublishedGameTickThroughoutAPinnedFrame() {
+        var runtime = new WeaponHudElement(null, element());
+        runtime.publish(new HudPartSnapshot(Map.of(), Map.of(), 41), HudWeaponSnapshot.EMPTY, false);
+        try (var ignored = runtime.pinFrame()) {
+            runtime.publish(new HudPartSnapshot(Map.of(), Map.of(), 42), HudWeaponSnapshot.EMPTY, false);
+            var context = runtime.getMolangContext();
+            assertEquals(41, context.frame.part().gameTime());
+            assertEquals(0, number("local.connector_offset('absent', 1)", context));
+            assertEquals(0, number("local.connector_rotation('absent', 2)", context));
+            assertEquals(0, number("local.has_connector('absent')", context));
+        }
+        assertEquals(42, runtime.getMolangContext().frame.part().gameTime());
+    }
+
     @Test void compiledQueriesShareCodeButKeepElementAndObserverValuesSeparate() {
         var first = new WeaponHudElement(null, element());
         var second = new WeaponHudElement(null, element());

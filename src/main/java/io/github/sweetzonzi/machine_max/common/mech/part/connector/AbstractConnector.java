@@ -42,6 +42,7 @@ import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.data.Axis;
 import jme3utilities.math.MyMath;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.nbt.CompoundTag;
@@ -71,6 +72,11 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
     public final boolean internal;//是否为内部连接点
     public final ConnectorAttr attr;//连接点属性
     public volatile New6Dof joint;//主线程发布和解扣，物理线程按单次操作捕获共享关节
+    // HUD 动画与部件动画可能交替在同一物理线程上执行，各自保留最近一次采样。
+    @Getter(AccessLevel.NONE)
+    private final ThreadLocal<PivotSample> animationPivot = ThreadLocal.withInitial(PivotSample::new);
+    @Getter(AccessLevel.NONE)
+    private final ThreadLocal<PivotSample> hudPivot = ThreadLocal.withInitial(PivotSample::new);
     public final SignalPort signalPort;//连接点资源/信号传输端口
     public final MechPowerPort mechanicalEnergyPort;//连接点机械能传输端口
     protected static final EntityDataAccessor<Float> DATA_INTEGRITY_ID = SynchedEntityData.defineId(AbstractConnector.class, EntityDataSerializers.FLOAT);
@@ -564,6 +570,34 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
         Transform result = subPart.body.getTransform(null);
         MyMath.combine(this.offsetFromMassCenter, result, result);
         return MyMath.combine(transform, result, result);
+    }
+
+    /**
+     * 部件动画和交互条件在各自线程内按物理步复用枢轴读数。
+     *
+     * @param axis 轴号，XYZ 分别为 0～2
+     * @param rotation 为 true 时读取旋转角，否则读取位移
+     * @param physicsTick 所属物理世界的子步计数
+     * @return 角度（度）或位移（米），未连接或轴号无效时返回零
+     */
+    public float sampleAnimationPivot(int axis, boolean rotation, int physicsTick) {
+        New6Dof current = joint;
+        if (axis < 0 || axis > 2 || current == null || attachedConnector == null) return 0f;
+        return animationPivot.get().read(current, axis, rotation, physicsTick);
+    }
+
+    /**
+     * HUD 主线程及其动画求值线程按发布时的游戏刻复用枢轴读数。
+     *
+     * @param axis 轴号，XYZ 分别为 0～2
+     * @param rotation 为 true 时读取旋转角，否则读取位移
+     * @param gameTime 客户端主线程发布的游戏刻
+     * @return 角度（度）或位移（米），未连接或轴号无效时返回零
+     */
+    public float sampleHudPivot(int axis, boolean rotation, long gameTime) {
+        New6Dof current = joint;
+        if (axis < 0 || axis > 2 || current == null || attachedConnector == null) return 0f;
+        return hudPivot.get().read(current, axis, rotation, gameTime);
     }
 
     /**

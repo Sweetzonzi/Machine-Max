@@ -9,6 +9,7 @@ import cn.solarmoon.spark_core.molang.runtime.value.Value;
 import com.mojang.datafixers.util.Pair;
 import io.github.sweetzonzi.machine_max.client.input.SeatSwitchClient;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import net.minecraft.network.chat.Component;
 
@@ -365,9 +366,27 @@ public class HudMolangContext extends SparkMolangContext<HudRuntimeElement> {
         return frame.part().number("local.is_destroyed");
     }
 
+    /**
+     * HUD 求值线程按名查找宿主的预设连接点或自定义孔。
+     *
+     * @param name 本件连接点名
+     * @return 当前连接点，缺少宿主或连接点时返回 null
+     */
+    private AbstractConnector connector(String name) {
+        AbstractPart<?> part = part();
+        return part == null ? null : part.findConnector(name);
+    }
+
+    /**
+     * HUD 求值线程读取连接状态。
+     *
+     * @param name 本件连接点名
+     * @return 已连接返回 1，否则返回 0
+     */
     @QueryBinding(value = "has_connector", namespace = "local")
     public double local_has_connector(String name) {
-        return frame.part().number("local.has_connector:" + name);
+        AbstractConnector c = connector(name);
+        return c != null && c.hasPart() ? 1.0 : 0.0;
     }
 
     @QueryBinding(value = "has_subsystem", namespace = "local")
@@ -436,14 +455,30 @@ public class HudMolangContext extends SparkMolangContext<HudRuntimeElement> {
         return sub != null && sub.hasPresentationValue(field) ? 1.0 : 0.0;
     }
 
+    /**
+     * HUD 求值线程按主线程发布的游戏刻读取位移。
+     *
+     * @param name 本件连接点名
+     * @param axis XYZ 轴号 0～2
+     * @return 位移（米），无法读取时返回零
+     */
     @QueryBinding(value = "connector_offset", namespace = "local")
     public double local_connector_offset(String name, int axis) {
-        return frame.part().number("local.connector_offset:" + name + ":" + axis);
+        AbstractConnector c = connector(name);
+        return c == null ? 0.0 : c.sampleHudPivot(axis, false, frame.part().gameTime());
     }
 
+    /**
+     * HUD 求值线程按主线程发布的游戏刻读取旋转。
+     *
+     * @param name 本件连接点名
+     * @param axis XYZ 轴号 0～2
+     * @return 旋转角（度），无法读取时返回零
+     */
     @QueryBinding(value = "connector_rotation", namespace = "local")
     public double local_connector_rotation(String name, int axis) {
-        return frame.part().number("local.connector_rotation:" + name + ":" + axis);
+        AbstractConnector c = connector(name);
+        return c == null ? 0.0 : c.sampleHudPivot(axis, true, frame.part().gameTime());
     }
 
     @QueryBinding(value = "hp", namespace = "global")

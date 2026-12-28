@@ -107,20 +107,42 @@ public class MechMolangContext extends SparkMolangContext<IAnimatable<AbstractPa
         return c != null && c.hasPart() ? 1.0 : 0.0;
     }
 
+    /**
+     * 部件动画及条件表达式按物理子步读取连接点位移。
+     *
+     * @param name 本件连接点名
+     * @param axis XYZ 轴号 0～2
+     * @return 位移（米），无法读取时返回零
+     */
     @QueryBinding(value = "connector_offset", namespace = "local")
     public double localConnectorOffset(String name, int axis) {
-        if (axis < 0 || axis > 2) return 0.0;
-        AbstractPart<?> p = part(); if (p == null) return 0.0;
-        AbstractConnector c = p.findConnector(name);
-        return c != null ? c.getPivotOffset().get(axis) : 0.0;
+        return connectorPivot(name, axis, false);
     }
 
+    /**
+     * 部件动画及条件表达式按物理子步读取连接点旋转。
+     *
+     * @param name 本件连接点名
+     * @param axis XYZ 轴号 0～2
+     * @return 旋转角（度），无法读取时返回零
+     */
     @QueryBinding(value = "connector_rotation", namespace = "local")
     public double localConnectorRotation(String name, int axis) {
-        if (axis < 0 || axis > 2) return 0.0;
-        AbstractPart<?> p = part(); if (p == null) return 0.0;
-        AbstractConnector c = p.findConnector(name);
-        return c != null ? c.getPivotRotation().get(axis) : 0.0;
+        return connectorPivot(name, axis, true);
+    }
+
+    /**
+     * 物理线程和主线程的部件表达式共用物理时钟。
+     *
+     * @param name 本件连接点名
+     * @param axis XYZ 轴号 0～2
+     * @param rotation 是否读取旋转角
+     * @return 位移（米）或旋转角（度），无法读取时返回零
+     */
+    private double connectorPivot(String name, int axis, boolean rotation) {
+        AbstractPart<?> p = part();
+        AbstractConnector c = p == null ? null : p.findConnector(name);
+        return c == null ? 0.0 : c.sampleAnimationPivot(axis, rotation, c.getPhysicsLevel().getTickCount());
     }
 
     @QueryBinding(value = "has_subsystem", namespace = "local")
