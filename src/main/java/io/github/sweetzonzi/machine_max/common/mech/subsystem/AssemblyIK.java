@@ -8,7 +8,6 @@ import cn.solarmoon.spark_core.animation.skeleton.SkeletonAnchor;
 import cn.solarmoon.spark_core.animation.skeleton.SkeletonInstance;
 import cn.solarmoon.spark_core.animation.skeleton.SkeletonNode;
 import cn.solarmoon.spark_core.animation.skeleton.ik.IKChain;
-import cn.solarmoon.spark_core.animation.skeleton.ik.IKTarget;
 import com.jme3.bullet.joints.New6Dof;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.JointGraph;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
@@ -96,7 +95,7 @@ public final class AssemblyIK {
      * @param root 最高驱动连接点
      * @param end 末端刚体
      * @param tip 末端局部挂点（米），空值取末关节的子侧枢轴
-     * @param orientation 局部单位四元数，空值表示只追踪位置
+     * @param orientation 局部单位四元数，空值使用单位旋转
      * @param live 是否要求关节已入场且驱动器有效
      * @return 可用的路径，校验失败时返回空
      */
@@ -137,12 +136,12 @@ public final class AssemblyIK {
         private final SubPart end;
         private final ModelInstance[] models;
         private final Matrix4f anchor;
-        private final boolean positionOnly;
         private final Vector3f origin;
         private final float length;
         private final float[] sampleAxes = new float[6];
         private IKChain binding;
-        private IKTarget target;
+        private final Vector3f target = new Vector3f();
+        private boolean hasTarget;
         private boolean requested;
 
         /**
@@ -153,7 +152,7 @@ public final class AssemblyIK {
          * @param path 从根到末端的非空驱动路径
          * @param end 末端刚体
          * @param tip 末端局部挂点（米）
-         * @param orientation 局部单位四元数，空值表示只追踪位置
+         * @param orientation 局部单位四元数，空值使用单位旋转
          */
         private Chain(long revision, JointGraph graph, JointPose[] path, SubPart end, Vector3fc tip,
                       @Nullable Quaternionfc orientation) {
@@ -162,7 +161,6 @@ public final class AssemblyIK {
             this.path = path;
             this.end = end;
             anchor = new Matrix4f().translation(tip);
-            positionOnly = orientation == null;
             if (orientation != null) anchor.rotate(orientation);
             origin = path[0].frames.a.getTranslation(new Vector3f());
             models = new ModelInstance[path.length + 1];
@@ -215,10 +213,11 @@ public final class AssemblyIK {
             return true;
         }
 
-        /** 已知目标时可在混合前直接登记。目标向量须保持有效至采样，优先于采样后提交的任务。 */
-        public void submit(IKTarget goal) {
+        /** 混合前登记骨架空间点目标，立即复制。采样后仍可覆盖。 */
+        public void submitPosition(Vector3fc goal) {
             requestPose();
-            target = goal;
+            target.set(goal);
+            hasTarget = true;
         }
 
         /** 混合前声明需要完整动画的路径。本步可以只读基础姿态，不提交目标。 */
@@ -245,6 +244,15 @@ public final class AssemblyIK {
         /** 从链首按零起算的关节序号。被动关节也占一个位置。 */
         public boolean driven(int index) {
             return index >= 0 && index < path.length && path[index].driver != null;
+        }
+
+        /** 第 index 个路径关节是否有允许 IK 调整的旋转轴，加载期也可查询。 */
+        public boolean canRotate(int index) {
+            if (index < 0 || index >= path.length) return false;
+            for (var axis : path[index].definition.getAxes()) {
+                if (axis.getWritable() && axis.getRotation()) return true;
+            }
+            return false;
         }
 
         /** 将关节的 Bullet 轴号映射到 Spark 姿态的 coordinates 数组下标，旋转顺序取自绑定。 */
@@ -307,7 +315,7 @@ public final class AssemblyIK {
         rig = new SkeletonInstance(new Skeleton(nodes));
         for (var chain : pending) {
             var anchor = new SkeletonAnchor(indices.get(chain.end), chain.anchor);
-            chain.binding = rig.bind(anchor, indices.get(chain.path[0].socket.attachedConnector.subPart), chain.positionOnly);
+            chain.binding = rig.bind(anchor, indices.get(chain.path[0].socket.attachedConnector.subPart));
             bound.add(chain);
         }
     }
@@ -332,7 +340,7 @@ public final class AssemblyIK {
             var chain = pending.get(i);
             if (!chain.isValid() || !compatible(chain, i)) {
                 pending.remove(i);
-                chain.target = null;
+                chain.hasTarget = false;
                 chain.requested = false;
                 chain.clearHistory();
             } else i++;
@@ -344,7 +352,7 @@ public final class AssemblyIK {
         for (int i = 0; i < joints.size(); i++) joints.get(i).sample(rig);
         for (int i = 0; i < pending.size(); i++) {
             var chain = pending.get(i);
-            if (chain.target != null) rig.submit(chain.binding, chain.target);
+            if (chain.hasTarget) rig.submitPosition(chain.binding, chain.target);
         }
         return rig;
     }
@@ -371,7 +379,7 @@ public final class AssemblyIK {
         if (pending.isEmpty() && fullPose.isEmpty()) return;
         for (int i = 0; i < pending.size(); i++) {
             var chain = pending.get(i);
-            chain.target = null;
+            chain.hasTarget = false;
             chain.requested = false;
         }
         pending.clear();

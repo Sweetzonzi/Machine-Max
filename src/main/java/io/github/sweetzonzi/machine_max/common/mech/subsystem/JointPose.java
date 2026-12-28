@@ -25,7 +25,7 @@ final class JointPose {
     final float[] targets = new float[6];
     int targetAxes;
     int node;
-    private final JointDefinition definition;
+    final JointDefinition definition;
     private final Vector3f angles = new Vector3f();
     private final Vector3f offset = new Vector3f();
     private final float[] held = new float[6];

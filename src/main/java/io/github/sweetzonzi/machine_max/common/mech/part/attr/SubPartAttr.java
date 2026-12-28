@@ -85,6 +85,8 @@ public class SubPartAttr {
     public final ConcurrentMap<Long, String> interactBoxNames = new ConcurrentHashMap<>();
     public final ConcurrentMap<Long, String> hitBoxNames = new ConcurrentHashMap<>();
     public final ConcurrentMap<Long, Float> wheelHalfWidths = new ConcurrentHashMap<>();
+    /** 地形球 ID 对应同一模型立方体的轮轴，方向在子零件质心系内。 */
+    public final ConcurrentMap<Long, org.joml.Vector3fc> wheelAxes = new ConcurrentHashMap<>();
     public final ConcurrentMap<Long, Float> wheelRadius = new ConcurrentHashMap<>();
     public final ConcurrentMap<Long, Boolean> isWheelSurface = new ConcurrentHashMap<>();
     /**
@@ -296,6 +298,8 @@ public class SubPartAttr {
                                 hitBoxNames.put(ballShape.nativeId(), hitBoxName);
                                 wheelHalfWidths.put(ballShape.nativeId(), halfWidth);
                                 wheelRadius.put(ballShape.nativeId(), radius);
+                                wheelAxes.put(ballShape.nativeId(), cube.getTransformedRotation(pose)
+                                        .transform(new org.joml.Vector3f(1, 0, 0)).normalize());
                                 isWheelSurface.put(ballShape.nativeId(), true);
                                 shape.addChildShape(
                                         ballShape,
