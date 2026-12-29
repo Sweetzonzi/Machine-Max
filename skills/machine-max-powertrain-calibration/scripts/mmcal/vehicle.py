@@ -137,10 +137,16 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
     分摊的轮位数：轮式取整车全部轮子（含备胎、随动轮），履带取驱动端数——履带把
     车重摊在整条履带接地上，没有"只有两个轮子吃力"这回事。
 
-    履带的半径取主动轮，不取最大轮面：`TrackDriverSubsystem.radius()` 读的是被驱动
-    那个子零件的碰撞球，负重轮半径再大也不参与车速换算。主动轮在模板里没有显式
+    履带的半径取主动轮，负重轮半径不参与车速换算。主动轮在模板里没有显式
     指向，按 `track_driver`（遗留别名 `track_drive` 同样识别）的 `connector` 名去掉前缀后与子零件名精确匹配。
     """
+    notes = []
+    sources = sum(1 for kind in (":engine", ":motor") for _ in vehicle.subsystem_refs(kind))
+    boxes = sum(1 for _ in vehicle.subsystem_refs(":gearbox"))
+    transfers = sum(1 for _ in vehicle.subsystem_refs(":transmission"))
+    if sources > 1 or boxes > 1 or transfers > 1:
+        notes.append(f"检测到 {sources} 个动力源、{boxes} 个变速箱、{transfers} 个传动箱。"
+                     "报告只按单源、单变速箱、单传动箱估算，不能据此验收整车性能。")
     wheel_refs = list(vehicle.subsystem_refs(":wheel_driver"))
     if wheel_refs:
         ends = []
@@ -157,13 +163,13 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
             raise SystemExit("整车没有任何 type=wheel 的碰撞箱，无法取轮半径")
         radii = sorted({round(r, 5) for sp in wheel_subs for r in wheel_radii(sp)})
         return dict(kind="wheel", ends=ends, radius=radii[-1], radii=radii,
-                    total=len(wheel_subs), notes=[])
+                    total=len(wheel_subs), notes=notes)
 
     track_refs = (list(vehicle.subsystem_refs(":track_driver"))
                   or list(vehicle.subsystem_refs(":track_drive")))
     if not track_refs:
         raise SystemExit("整车没有 machine_max:wheel_driver、machine_max:track_driver 或遗留 machine_max:track_drive 子系统")
-    ends, notes, radii = [], [], []
+    ends, radii = [], []
     for sub_part, name, ref in track_refs:
         definition = ref.get("definition")
         if not definition:
@@ -184,10 +190,7 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
 def contact_material(vehicle: Vehicle, registry: Registry, drive: dict):
     """接地材质：轮式取轮面碰撞箱，履带取履带配件的材质。
 
-    `CollisionHandler.setupFriction` 对履带成员（主动轮、负重轮、诱导轮，**无论有没有
-    轮驱子系统**）统一换成 track 配件的材质，滚阻与摩擦都来自它；轮面碰撞箱上写的
-    `off_road_tire` 只在断带后或非履带覆盖的接触上用。所以履带车的 `C_rr` 与 `μ` 必须
-    读 `track_type` → 配件 `material`，不能读轮子。
+    对履带成员按 `track_type` → 配件 `material` 取滚阻和附着系数。
     """
     if drive["kind"] == "track":
         ids = {mat for mat in (registry.need("fittings", fitting, "履带配件").data.get("material")

@@ -98,7 +98,7 @@ def report_text(vehicle, material, speeds, cd_override, occupant_mass=60.0,
         push(f"| {kmh:g} | {f_aero / 1000:.2f} kN | {f_roll / 1000:.2f} kN | "
              f"{total / 1000:.2f} kN | {total * v / 1000:.1f} kW |")
     push("")
-    push("轮端功率是匀速维持该车速所需的功率；折算成曲轴功率要除以传动效率。")
+    push("轮端功率用于克服气动和滚阻。核对动力源时还需计入对应转速下的内阻损耗。")
     return "\n".join(lines), dict(
         vehicle=vehicle.name, mass=vehicle.mass, operating_mass=mass,
         occupant_mass=occupant_mass, c_rr=c_rr, rolling_force=f_roll,

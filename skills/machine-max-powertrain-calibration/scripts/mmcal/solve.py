@@ -63,17 +63,17 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
     n_driven = len(driven)
     n_total = max(int(drive["total"]), len(ends), n_driven)
     drive_limits = [e.max_drive_torque for e in driven]
-    mdf_max = max(drive_limits)
+    limit_per_end = min(drive_limits)
     if len({round(x, 3) for x in drive_limits}) > 1:
         notes.append(f"驱动端力矩上限不一致 {sorted({round(x, 1) for x in drive_limits})}，"
-                     f"按各自上限夹紧")
+                     f"按等比开放差速器估算，每端取最小上限")
     if n_driven < n_total:
         notes.append(f"{n_total} 个车轮里 {n_driven} 个被驱动，"
                      f"附着上限按驱动轮占比 {n_driven / n_total:.2f} 折算")
 
-    # 最高档能跑多快还有一条独立上限：履带主动轮的角速度上限。
-    speed_caps = [e.max_speed * r for e in driven if e.max_speed is not None]
-    v_cap = min(speed_caps) if speed_caps else None
+    # 最高档能跑多快还有一条独立上限：驱动轮的角速度上限。
+    speed_caps = [(e.max_speed * r, e.kind) for e in driven if e.max_speed is not None]
+    v_cap, cap_kind = min(speed_caps) if speed_caps else (None, None)
 
     # 挡位之后的固定减速：变速箱终传比 × 传动箱减速比。
     trans_ratio = transmission.driven_ratio({e.name for e in driven}, notes) \
@@ -120,7 +120,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
         total_ratio = ratio * stage_ratio
         tau_w = source.max_torque * total_ratio / n_driven
         source_force = source.max_torque * total_ratio / r
-        motor_force = sum(min(tau_w, limit) for limit in drive_limits) / r
+        motor_force = min(tau_w, limit_per_end) * n_driven / r
         force = min(motor_force, grip)
         if grip < motor_force:
             bound = "附着"
@@ -153,7 +153,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
         if tau <= 0:
             return 0.0
         tau_w = tau * total_ratio / n_driven
-        return sum(min(tau_w, limit) for limit in drive_limits) / r
+        return min(tau_w, limit_per_end) * n_driven / r
 
     def solve_top(drag: float) -> dict:
         def resistance(v: float) -> float:
@@ -170,6 +170,8 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
         for index, ratio in enumerate(forward, start=1):
             total_ratio = ratio * stage_ratio
             v_red = source.red_line_rpm * math.pi / 30 * r / total_ratio
+            if v_cap is not None:
+                v_red = min(v_red, v_cap)
             v = 0.0
             for i in range(steps, -1, -1):
                 x = v_red * i / steps
@@ -195,7 +197,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
         red_top = source.red_line_rpm * math.pi / 30 * r / total_ratio
         bound = "红线" if abs(v - red_top) < 0.05 else "功率"
         if v_cap is not None and v >= v_cap - 1e-6:
-            v, bound = v_cap, "履带转速"
+            v, bound = v_cap, "履带转速" if cap_kind == "track" else "车轮转速"
             rpm = v * total_ratio / r * 30 / math.pi
         return dict(
             kmh=v * KMH, gear=gear, rpm=rpm,
@@ -223,7 +225,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
 
     return Solution(curb_mass=vehicle.mass, occupant_mass=occupant_mass, mass=mass,
                     r=r, drive_kind=drive["kind"],
-                    n_driven=n_driven, n_total=n_total, max_drive_torque=mdf_max,
+                    n_driven=n_driven, n_total=n_total, max_drive_torque=limit_per_end,
                     area=area, area_sum=tuple(area_sum),
                     cd_area=cd_area, aero_source=aero_source,
                     engagement_compression=engagement_compression,

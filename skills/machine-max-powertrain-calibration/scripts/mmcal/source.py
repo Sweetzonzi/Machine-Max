@@ -1,7 +1,7 @@
 """动力源曲线：内燃机与电机。
 
 两种曲线的形状不同，但对外接口一致：`torque(rpm)` / `net_torque(rpm)` /
-`curve_power(rpm)` / `peak_power()`。求解器只依赖这组接口，所以换动力源不换公式。
+`curve_power(rpm)` / `peak_power()`。
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ class PowerCurve:
 
 
 class Engine(PowerCurve):
-    """与 `EngineSubsystem.getTorqueAtSpeed` 同口径的四段折线 + 功率上限。"""
+    """发动机扭矩曲线与功率上限。"""
 
     kind = "内燃机"
     inertia = DEFAULT_ENGINE["inertia"]
@@ -119,7 +119,7 @@ class Engine(PowerCurve):
         return 0.0
 
     def torque(self, rpm: float) -> float:
-        """折线扭矩与功率上限取小，与 `EngineSubsystem.getTorqueAtSpeed` 同口径。"""
+        """折线扭矩与功率上限对应的扭矩取小。"""
         raw = self.raw_torque(rpm)
         if raw <= 0:
             return 0.0
@@ -147,7 +147,7 @@ class Engine(PowerCurve):
 
 
 class Motor(PowerCurve):
-    """与 `MotorSubsystem.getTorqueAtSpeed` 同口径：基速以下恒扭矩，以上按功率衰减。"""
+    """电机在基速以下恒扭矩，以上按功率曲线换算。"""
 
     kind = "电机"
     inertia = DEFAULT_MOTOR["inertia"]
@@ -196,7 +196,7 @@ class Motor(PowerCurve):
                 * 0.5 ** ((w - red_speed) / (red_speed * 0.1)))
 
     def damping_torque(self, rpm: float) -> float:
-        # 报表取阻力矩幅值。与 MotorSubsystem 一样在 0 到 200 rpm 平滑引入阻力。
+        # 报表取阻力矩幅值。电机在 0 到 200 rpm 平滑引入阻力。
         w = abs(rpm) * math.pi / 30
         return min(1.0, abs(rpm) / 200.0) * sum(c * w ** i for i, c in enumerate(self.damping))
 

@@ -451,6 +451,38 @@ class TrackTest(unittest.TestCase):
         self.assertAlmostEqual(self.pkt["top_speed"]["top"]["kmh"], 54.82, delta=0.1)
         self.assertLess(self.pkt["top_speed"]["top"]["kmh"], self.mtlb["top_speed"]["top"]["kmh"])
 
+    def test_multiple_sources_flag_estimate_in_report(self):
+        registry = mmcal.Registry()
+        registry.load_root(PACK_ROOT)
+        vehicle = mmcal.resolve_vehicle(registry, registry.packs["machine_max:civilian"], "ae86")
+        part, _, ref = next(vehicle.subsystem_refs(":engine"))
+        part.subsystems["second_engine"] = dict(ref)
+        drive = mmcal.drive_system(vehicle, registry)
+        self.assertTrue(any("2 个动力源" in note and "验收" in note for note in drive["notes"]))
+
+    def test_wheel_rpm_and_shared_limit(self):
+        registry = mmcal.Registry()
+        registry.load_root(PACK_ROOT)
+        vehicle = mmcal.resolve_vehicle(registry, registry.packs["machine_max:civilian"], "ae86")
+        def definition(kind, name):
+            return registry.need(kind, "machine_max:" + name, "test")
+        source = mmcal.Engine.from_entry(definition("subsystems", "ae86_engine"))
+        box = mmcal.Gearbox.from_entry(definition("subsystems", "ae86_gearbox"))
+        material = mmcal.Material.from_entry(definition("materials", "off_road_tire"))
+        drive = mmcal.drive_system(vehicle, registry)
+        driven = [e for e in drive["ends"] if e.max_drive_torque > 0]
+        self.assertEqual(len(driven), 2)
+        self.assertAlmostEqual(driven[0].max_speed, 30000 * math.pi / 30)
+        entry = SimpleNamespace(data={"roll": {"max_rpm": 600}},
+                                pack=SimpleNamespace(namespace="test"), path=Path("slow.json"))
+        self.assertAlmostEqual(mmcal.DriveEnd.from_wheel_entry(entry, "wheel").max_speed, 20 * math.pi)
+        driven[0].max_speed = 20
+        driven[0].max_drive_torque = 500
+        sol = mmcal.solve(vehicle, source, box, drive, material)
+        self.assertEqual(sol.top["bound"], "车轮转速")
+        self.assertAlmostEqual(sol.top["kmh"], 20 * sol.r * mmcal.KMH)
+        self.assertAlmostEqual(sol.top["forces"]["traction"], 1000 / sol.r)
+
     def test_track_speed_cap_binds_before_red_line(self):
         """履带主动轮的角速度上限是一条独立的极速上限。"""
         registry = mmcal.Registry()
@@ -617,7 +649,7 @@ class SuspensionTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_clamp_limits_match_adjust_joint(self):
-        """同 `AbstractConnector.adjustJoint`：0.95·(4−s)/2·m·tps，s = k/(tps²·m)。"""
+        """装配时的阻尼上限为 0.95·(4−s)/2·m·tps，s = k/(tps²·m)。"""
         mass, tps, stiffness = 50.0, 100.0, 120000.0
         _, c_max = mmcal.clamp_limits(stiffness, mass, tps)
         s = stiffness / (tps * tps * mass)

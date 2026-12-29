@@ -1,6 +1,6 @@
 """气动：按内容包声明的气动点求前向 `Cd·A`。
 
-游戏内的阻力口径（`AerodynamicsHandler` → `DynamicUtil.aeroDynamicForce`）：
+按内容包参数估算行驶阻力。
 
 - 每个子零件至少有一个气动点。`hydrodynamics` 缺省时按
   `Map.of("", HydrodynamicAttr.DEFAULT)` 处理，即键为空串、力作用在子零件原点，
