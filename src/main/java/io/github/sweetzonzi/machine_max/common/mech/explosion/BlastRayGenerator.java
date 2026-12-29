@@ -38,7 +38,7 @@ public final class BlastRayGenerator {
      *
      * @param seed     起爆种子（双端一致，决定抖动）
      * @param rayCount 射线数
-     * @return 射线组，每个射线带自己的 DDA 游标与去重集
+     * @return 射线组，每条射线独立记录能量与命中键
      */
     public static BlastRay[] generate(long seed, int rayCount) {
         BlastRay[] rays = new BlastRay[rayCount];
