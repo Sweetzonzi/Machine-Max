@@ -33,7 +33,6 @@ public class MachineMax {
     //TODO:载具触发压力板
     //TODO:把拼好的载具保存为微缩模型，分不同可选比例
     //TODO:使用蓝图快速重新组装部分零件缺失的载具，需要图匹配算法
-    //TODO:显示内含物品的fast_item_storage子系统，容量为1，互动立刻和手中物品交换，无GUI
     //TODO:改装件，改变部件或子系统属性
     //TODO:molang驱动的实时属性？护甲水平，摩擦等（性能问题？）
     public static final String MOD_ID = "machine_max";

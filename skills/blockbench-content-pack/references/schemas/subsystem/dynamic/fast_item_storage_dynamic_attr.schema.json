@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/fast_item_storage_dynamic_attr.json",
+  "title": "快捷物品储存子系统安装属性",
+  "description": "通过定位器在宿主模型上展示一个物品堆叠。",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "machine_max:fast_item_storage",
+      "description": "子系统类型，必须为'machine_max:fast_item_storage'。"
+    },
+    "definition": {
+      "type": "string",
+      "description": "子系统型号的资源地址，指向对应的子系统静态属性定义文件。"
+    },
+    "locator": {
+      "type": "string",
+      "minLength": 1,
+      "description": "当前子零件内的展示定位器，决定中心和朝向。"
+    },
+    "scale": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1,
+      "description": "展示倍率，仅影响物品渲染。"
+    }
+  },
+  "required": [
+    "type",
+    "definition",
+    "locator"
+  ],
+  "examples": [
+    {
+      "type": "machine_max:fast_item_storage",
+      "definition": "machine_max:equipment_rack",
+      "locator": "display",
+      "scale": 0.75
+    }
+  ],
+  "additionalProperties": false
+}
