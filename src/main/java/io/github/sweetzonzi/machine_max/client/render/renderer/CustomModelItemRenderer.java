@@ -124,7 +124,8 @@ public class CustomModelItemRenderer extends BlockEntityWithoutLevelRenderer imp
                 animatable.getModelController().getOriginModel(),
                 modelInstance.getPose(),
                 poseStack,
-                buffer.getBuffer(RenderType.entityCutout(animatable.getModelController().getTextureLocation())),
+                buffer.getBuffer(ItemDisplayPreview.entityRenderType(
+                        buffer, animatable.getModelController().getTextureLocation())),
                 packedLight,
                 packedOverlay,
                 customModelItem.getColor(stack, level, displayContext).getRGB(),
@@ -173,8 +174,8 @@ public class CustomModelItemRenderer extends BlockEntityWithoutLevelRenderer imp
                         bone,
                         subPart.getModelController().getModel().getPose(),
                         poseStack,
-                        buffer.getBuffer(RenderType.entityCutout(
-                                subPart.getModelController().getTextureLocation())),
+                        buffer.getBuffer(ItemDisplayPreview.entityRenderType(
+                                buffer, subPart.getModelController().getTextureLocation())),
                         packedLight,
                         packedOverlay,
                         customModelItem.getColor(stack, Minecraft.getInstance().level, displayContext).getRGB(),
@@ -271,8 +272,8 @@ public class CustomModelItemRenderer extends BlockEntityWithoutLevelRenderer imp
                         bone,
                         subPart.getModelController().getModel().getPose(),
                         poseStack,
-                        buffer.getBuffer(RenderType.entityCutout(
-                                subPart.getModelController().getTextureLocation())),
+                        buffer.getBuffer(ItemDisplayPreview.entityRenderType(
+                                buffer, subPart.getModelController().getTextureLocation())),
                         packedLight,
                         packedOverlay,
                         customModelItem.getColor(stack, Minecraft.getInstance().level, displayContext).getRGB(),

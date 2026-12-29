@@ -118,12 +118,18 @@ class SubsystemKindDispatchTest {
         assertEquals(List.of("stow"), display.getStaticAttribute().interactInputs);
         assertEquals("hook", display.locator);
         assertEquals(1f, display.scale);
+        assertFalse(display.glowing);
 
         var data = AbstractSubsystemAttr.CODEC.encodeStart(JsonOps.INSTANCE, display).getOrThrow().getAsJsonObject();
         assertEquals("machine_max:item_display", data.get("type").getAsString());
         data.addProperty("scale", 0.75f);
+        data.addProperty("glowing", true);
         var scaled = assertInstanceOf(ItemDisplaySubsystemAttr.class, parseInstall(data.toString()));
         assertEquals(0.75f, scaled.scale);
+        assertTrue(scaled.glowing);
+        data.addProperty("glowing", "yes");
+        assertTrue(AbstractSubsystemAttr.CODEC.parse(JsonOps.INSTANCE, data).isError());
+        data.remove("glowing");
         for (float invalid : List.of(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
             data.addProperty("scale", invalid);
             assertTrue(AbstractSubsystemAttr.CODEC.parse(JsonOps.INSTANCE, data).isError());

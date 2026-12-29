@@ -77,6 +77,25 @@ public final class ItemDisplaySubsystem extends BasicSubsystem {
     }
 
     /**
+     * 两端主线程或客户端渲染线程检查当前空展示位是否满足放置交互的全部前提。
+     * 与 {@link #onInteract} 共用同一套可用性、挂载与距离判据，不修改任何状态。
+     *
+     * @param player 当前瞄准交互区的本地玩家
+     * @return 展示位为空且玩家此刻交互能够放入主手物品时为真
+     */
+    public boolean canPreviewPlacement(Player player) {
+        return getDisplayedItem().isEmpty()
+                && isInteractable()
+                && isAttached()
+                && player.isAlive()
+                && !player.isSpectator()
+                && player.level() == getLevel()
+                && SeatSubsystem.canUseItems(player)
+                && ObjectManager.canInteractWithObject(getSubPart())
+                && isWithinReach(player);
+    }
+
+    /**
      * 服务端主线程处理通用交互键。玩家主手和单槽整叠互换，副手与背包其他槽保持原状。
      * 客户端收到的交互回放只消费事件，手持和展示位由各自的权威同步更新。
      *
@@ -89,11 +108,9 @@ public final class ItemDisplaySubsystem extends BasicSubsystem {
         if (!isInteractable() || !player.isAlive() || player.isSpectator() || player.level() != getLevel()
                 || !SeatSubsystem.canUseItems(player)) return SignalResult.FAIL;
         if (getLevel().isClientSide()) return SignalResult.CONSUME;
-        if (!isAttached() || !ObjectManager.canInteractWithObject(getSubPart())) return SignalResult.FAIL;
-
-        var bounds = getSubPart().getPhysicsBoundingBox();
-        double reach = player.entityInteractionRange();
-        if (bounds == null || bounds.distanceToSqr(player.getEyePosition()) > reach * reach) return SignalResult.FAIL;
+        if (!isAttached() || !ObjectManager.canInteractWithObject(getSubPart()) || !isWithinReach(player)) {
+            return SignalResult.FAIL;
+        }
 
         if (player.isUsingItem() && player.getUsedItemHand() == InteractionHand.MAIN_HAND) player.stopUsingItem();
         ItemStack held = player.getMainHandItem();
@@ -104,6 +121,13 @@ public final class ItemDisplaySubsystem extends BasicSubsystem {
         player.getInventory().setChanged();
         player.containerMenu.broadcastChanges();
         return SignalResult.CONSUME;
+    }
+
+    /** 检查玩家眼位到宿主物理包围盒的距离是否不超过交互距离上限。 */
+    private boolean isWithinReach(Player player) {
+        var bounds = getSubPart().getPhysicsBoundingBox();
+        double reach = player.entityInteractionRange();
+        return bounds != null && bounds.distanceToSqr(player.getEyePosition()) <= reach * reach;
     }
 
     /**

@@ -134,16 +134,20 @@ public final class ItemDisplayGameTest {
             stack.set(DataComponents.CUSTOM_NAME, Component.literal("Field kit"));
             player.setItemInHand(InteractionHand.MAIN_HAND, stack.copy());
             player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TORCH, 4));
+            helper.assertTrue(slot.canPreviewPlacement(player), "空槽在交互距离内应允许显示放置预览");
             slot.setActive(false);
+            helper.assertTrue(!slot.canPreviewPlacement(player), "停用时不应显示放置预览");
             box.interact(player);
             helper.assertTrue(slot.getDisplayedItem().isEmpty() && !box.canInteract(), "停用时不能放上物品");
             slot.setActive(true);
             var near = player.position();
             player.setPos(near.add(32, 0, 0));
+            helper.assertTrue(!slot.canPreviewPlacement(player), "超出交互距离时不应显示放置预览");
             box.interact(player);
             helper.assertTrue(slot.getDisplayedItem().isEmpty(), "拒绝远处的过期交互");
             player.setPos(near);
             box.interact(player);
+            helper.assertTrue(!slot.canPreviewPlacement(player), "槽位已占用时不应再显示放置预览");
             helper.assertTrue(player.getMainHandItem().isEmpty() && ItemStack.matches(slot.getDisplayedItem(), stack),
                     "整叠放上应保留数量和组件");
 

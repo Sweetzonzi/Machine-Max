@@ -7,6 +7,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ItemDisplaySubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
 import net.minecraft.client.Minecraft;
@@ -110,7 +111,7 @@ public final class VehicleWorldRenderer {
 
     /**
      * 客户端渲染线程按部件归属提交活跃车辆。主画面在所有可见车辆的本体和做旧层之后
-     * 统一提交发光层，队列只属于本次视图，阴影视图只接收投影几何。
+     * 依次提交发光层与空展示位的半透明放置预览，队列只属于本次视图，阴影视图只接收投影几何。
      *
      * @param level 当前客户端世界
      * @param cameraPosition 相机的世界坐标，单位为方块
@@ -128,6 +129,8 @@ public final class VehicleWorldRenderer {
             // 两个阶段已各自设置视图变换，只需去掉世界坐标中的相机平移。
             poseStack.translate(-cameraPosition.x, -cameraPosition.y, -cameraPosition.z);
             List<Runnable> glowPass = shadow ? List.of() : new ArrayList<>();
+            ItemDisplaySubsystem previewDisplay = shadow ? null : ItemDisplayPreview.resolve(Minecraft.getInstance());
+            if (!shadow) ItemDisplayPreview.clearPending();
             for (VehicleCore vehicle : ObjectManager.clientAllVehicles.values()) {
                 if (vehicle.level != level || vehicle.isRemoved || !ObjectManager.isVehicleActive(vehicle)) continue;
                 for (RegularPart part : vehicle.partMap.values()) {
@@ -147,18 +150,23 @@ public final class VehicleWorldRenderer {
                             if (level.hasChunkAt(lightPosition)) light = LevelRenderer.getLightColor(level, lightPosition);
                         }
                         SubPartRenderer.render(subPart, light, partialTick, poseStack, bufferSource, detailed, shadow,
-                                glowPass);
+                                glowPass, previewDisplay);
                     }
                 }
             }
-            if (glowPass.isEmpty()) return;
-            boolean pushed = ARCompat.INSTANCE.getIS_LOADED() && VehicleArCompat.beginGlow();
-            try {
-                glowPass.forEach(Runnable::run);
-            } finally {
-                if (pushed) VehicleArCompat.endGlow();
+            if (!glowPass.isEmpty()) {
+                boolean pushed = ARCompat.INSTANCE.getIS_LOADED() && VehicleArCompat.beginGlow();
+                try {
+                    glowPass.forEach(Runnable::run);
+                } finally {
+                    if (pushed) VehicleArCompat.endGlow();
+                }
+            }
+            if (!shadow) {
+                ItemDisplayPreview.renderPending(poseStack, bufferSource);
             }
         } finally {
+            if (!shadow) ItemDisplayPreview.clearPending();
             poseStack.popPose();
         }
     }

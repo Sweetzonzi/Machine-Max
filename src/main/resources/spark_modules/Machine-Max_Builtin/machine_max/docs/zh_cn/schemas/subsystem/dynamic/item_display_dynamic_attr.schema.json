@@ -23,6 +23,11 @@
       "exclusiveMinimum": 0,
       "default": 1,
       "description": "展示倍率，仅影响物品渲染。"
+    },
+    "glowing": {
+      "type": "boolean",
+      "default": false,
+      "description": "是否以满亮度渲染展示物品与空槽位放置预览，适用于昏暗车内。"
     }
   },
   "required": [

@@ -22,6 +22,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemDisplayContext;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 import java.awt.Color;
@@ -46,9 +47,11 @@ final class SubPartRenderer {
      * @param detailed 是否绘制近景细节
      * @param shadow 是否为阴影阶段
      * @param glowPass 当前主画面的发光绘制队列，阴影阶段传入空表
+     * @param previewDisplay 本帧本地玩家瞄准的空展示位，无预览或阴影阶段为 {@code null}
      */
     static void render(SubPart subPart, int light, float partialTick, PoseStack poseStack,
-                       MultiBufferSource bufferSource, boolean detailed, boolean shadow, List<Runnable> glowPass) {
+                       MultiBufferSource bufferSource, boolean detailed, boolean shadow, List<Runnable> glowPass,
+                       @Nullable ItemDisplaySubsystem previewDisplay) {
         ModelController modelController = subPart.part.getModelController();
         ModelInstance modelInstance = modelController.getModel();
         if (modelInstance == null) return;
@@ -74,7 +77,8 @@ final class SubPartRenderer {
                         LightTexture.block(light), LightTexture.sky(light), overlay, poseStack, bufferSource, partialTick);
             } else {
                 renderNormal(subPart, modelInstance, useWireframe, assemblingProgress,
-                        light, overlay, poseStack, bufferSource, partialTick, detailed, shadow, modelToWorld, glowPass);
+                        light, overlay, poseStack, bufferSource, partialTick, detailed, shadow, modelToWorld, glowPass,
+                        previewDisplay);
             }
         } finally {
             poseStack.popPose();
@@ -97,12 +101,14 @@ final class SubPartRenderer {
      * @param shadow 是否为阴影阶段
      * @param modelToWorld 本帧子零件的模型到世界矩阵
      * @param glowPass 本次主画面的发光绘制队列
+     * @param previewDisplay 本帧空展示位预览目标，可为 {@code null}
      */
     private static void renderNormal(SubPart subPart, ModelInstance modelInstance,
                                      boolean useWireframe, float assemblingProgress,
                                      int light, int overlay, PoseStack poseStack, MultiBufferSource bufferSource,
                                      float partialTick, boolean detailed, boolean shadow,
-                                     Matrix4f modelToWorld, List<Runnable> glowPass) {
+                                     Matrix4f modelToWorld, List<Runnable> glowPass,
+                                     @Nullable ItemDisplaySubsystem previewDisplay) {
         boolean inspecting = !shadow && detailed && VehicleInspectorRenderer.inspecting && isPlayerRidingSubPart(subPart);
         int color = PartModelRenderer.color(subPart, inspecting, partialTick);
         if ((color >>> 24) == 0 || (shadow && PartModelRenderer.translucent(color))) return;
@@ -117,13 +123,14 @@ final class SubPartRenderer {
             PartModelRenderer.renderTextured(subPart, modelInstance.getPose(), inspecting, light, overlay,
                     color, poseStack, bufferSource, partialTick, modelToWorld, glowPass,
                     subPart.part.getModelController().getTextureLocation(), false);
-            renderDisplayedItems(subPart, modelInstance.getPose(), partialTick, light, poseStack, bufferSource);
+            renderDisplayedItems(subPart, modelInstance.getPose(), partialTick, light, poseStack, bufferSource,
+                    modelToWorld, previewDisplay);
         }
     }
 
     /**
-     * 客户端渲染线程在宿主的模型空间绘制展示物品。定位器矩阵包含父骨骼动画，
-     * 姿态栈已经应用子零件到世界的变换。
+     * 客户端渲染线程在宿主的模型空间绘制展示物品，并在命中空展示位预览时写入本帧待绘预览槽。
+     * 定位器矩阵包含父骨骼动画，姿态栈已经应用子零件到世界的变换。
      *
      * @param subPart 当前子零件，只绘制它自己持有的槽位
      * @param pose 当前模型姿态
@@ -131,22 +138,31 @@ final class SubPartRenderer {
      * @param light 宿主的打包光照值
      * @param poseStack 当前子零件的模型空间姿态栈
      * @param bufferSource 主画面的缓冲源
+     * @param modelToWorld 本帧该子零件的模型到世界矩阵，供延迟预览复用
+     * @param previewDisplay 本帧选中的空展示位预览目标，可为 {@code null}
      */
     private static void renderDisplayedItems(SubPart subPart, ModelPose pose, float partialTick, int light,
-                                             PoseStack poseStack, MultiBufferSource bufferSource) {
+                                             PoseStack poseStack, MultiBufferSource bufferSource,
+                                             Matrix4f modelToWorld, @Nullable ItemDisplaySubsystem previewDisplay) {
         for (var subsystem : subPart.ownSubsystems()) {
             if (!(subsystem instanceof ItemDisplaySubsystem display)) continue;
             var stack = display.getDisplayedItem();
-            if (stack.isEmpty()) continue;
-            poseStack.pushPose();
-            try {
-                poseStack.mulPose(pose.getSpaceBoneLocatorMatrix(display.attr.locator, partialTick));
-                float scale = display.attr.scale;
-                poseStack.scale(scale, scale, scale);
-                Minecraft.getInstance().getItemRenderer().renderStatic(stack, ItemDisplayContext.FIXED, light,
-                        OverlayTexture.NO_OVERLAY, poseStack, bufferSource, subPart.getLevel(), subPart.getId());
-            } finally {
-                poseStack.popPose();
+            int itemLight = ItemDisplayPreview.effectiveLight(display.attr.glowing, light);
+            if (!stack.isEmpty()) {
+                poseStack.pushPose();
+                try {
+                    poseStack.mulPose(pose.getSpaceBoneLocatorMatrix(display.attr.locator, partialTick));
+                    float scale = display.attr.scale;
+                    poseStack.scale(scale, scale, scale);
+                    Minecraft.getInstance().getItemRenderer().renderStatic(stack, ItemDisplayContext.FIXED, itemLight,
+                            OverlayTexture.NO_OVERLAY, poseStack, bufferSource, subPart.getLevel(), subPart.getId());
+                } finally {
+                    poseStack.popPose();
+                }
+            } else if (display == previewDisplay) {
+                ItemDisplayPreview.queue(subPart, modelToWorld,
+                        pose.getSpaceBoneLocatorMatrix(display.attr.locator, partialTick),
+                        display.attr.scale, itemLight);
             }
         }
     }

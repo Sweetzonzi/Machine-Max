@@ -23,6 +23,11 @@
       "exclusiveMinimum": 0,
       "default": 1,
       "description": "Scale applied to the item model only."
+    },
+    "glowing": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the displayed item and empty-slot placement preview render at full brightness."
     }
   },
   "required": [

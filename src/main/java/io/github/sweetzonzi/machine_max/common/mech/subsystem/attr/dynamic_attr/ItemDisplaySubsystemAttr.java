@@ -14,11 +14,13 @@ public final class ItemDisplaySubsystemAttr extends BasicSubsystemDynamicAttr {
     public static final MapCodec<ItemDisplaySubsystemAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             ResourceLocation.CODEC.fieldOf("definition").forGetter(AbstractSubsystemAttr::getModelName),
             Codec.STRING.fieldOf("locator").forGetter(attr -> attr.locator),
-            Codec.floatRange(Float.MIN_VALUE, Float.MAX_VALUE).optionalFieldOf("scale", 1f).forGetter(attr -> attr.scale)
+            Codec.floatRange(Float.MIN_VALUE, Float.MAX_VALUE).optionalFieldOf("scale", 1f).forGetter(attr -> attr.scale),
+            Codec.BOOL.optionalFieldOf("glowing", false).forGetter(attr -> attr.glowing)
     ).apply(instance, ItemDisplaySubsystemAttr::new));
 
     public final String locator;
     public final float scale;
+    public final boolean glowing;
 
     /**
      * 内容包加载时绑定型号及模型中的挂点。
@@ -26,11 +28,13 @@ public final class ItemDisplaySubsystemAttr extends BasicSubsystemDynamicAttr {
      * @param modelName 物品展示型号
      * @param locator 宿主子零件的定位器名称
      * @param scale 物品展示倍率，必须为有限正数
+     * @param glowing 展示物与放置预览是否以满亮度渲染，缺省为否
      */
-    private ItemDisplaySubsystemAttr(ResourceLocation modelName, String locator, float scale) {
+    private ItemDisplaySubsystemAttr(ResourceLocation modelName, String locator, float scale, boolean glowing) {
         super(modelName);
         this.locator = locator;
         this.scale = scale;
+        this.glowing = glowing;
     }
 
     /**
