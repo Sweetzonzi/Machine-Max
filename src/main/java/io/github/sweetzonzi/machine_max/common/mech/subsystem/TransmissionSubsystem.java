@@ -28,8 +28,7 @@ public class TransmissionSubsystem extends BasicSubsystem {
      */
     public double lockFraction(double mean, double spread) {
         if (attr.staticAttribute.diffLock == TransmissionSubsystemStaticAttr.diffLockMode.AUTO) {
-            double threshold = Math.max(.1, Math.abs(mean) * attr.staticAttribute.autoDiffLockThreshold / 100);
-            diffLock = spread > threshold;
+            diffLock = automaticLock(mean, spread);
         } else if (attr.staticAttribute.diffLock == TransmissionSubsystemStaticAttr.diffLockMode.MANUAL) {
             for (int i = 0; i < lockInputs.length; i++) {
                 SignalChannel channel = getSignalInputChannels().get(lockInputs[i]);
@@ -40,6 +39,18 @@ public class TransmissionSubsystem extends BasicSubsystem {
             }
         }
         return diffLock ? Math.clamp(attr.staticAttribute.diffLockSensitivity, 0, 1) : 0;
+    }
+
+    private boolean automaticLock(double mean, double spread) {
+        double threshold = Math.max(.1, Math.abs(mean) * attr.staticAttribute.autoDiffLockThreshold / 100);
+        return spread > threshold;
+    }
+
+    /** 手动锁读取实际提交的开关，自动锁按候选端速判断。 */
+    public double previewLockFraction(double mean, double spread) {
+        boolean engaged = attr.staticAttribute.diffLock == TransmissionSubsystemStaticAttr.diffLockMode.AUTO
+                ? automaticLock(mean, spread) : diffLock;
+        return engaged ? Math.clamp(attr.staticAttribute.diffLockSensitivity, 0, 1) : 0;
     }
 
     @Override

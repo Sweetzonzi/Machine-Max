@@ -34,7 +34,11 @@ public final class SourceShaft {
      * @return 应从驱动矩中扣除的有符号阻力矩，单位 N·m
      */
     public double limitDrag(double drag, double dt) {
-        double omega = speed;
+        return limitDrag(speed, drag, dt);
+    }
+
+    /** 指定试算轴速，阻力在一个子步内最多将该转子减至静止。 */
+    public double limitDrag(double omega, double drag, double dt) {
         return Math.copySign(Math.min(Math.abs(drag), Math.abs(omega) * inertia / dt), omega);
     }
 

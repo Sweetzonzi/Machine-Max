@@ -26,6 +26,10 @@ public final class Shaft {
     final Kind kind;
     List<Output> outputs;
     private final Outlet[] outlets;
+    final State[] edges;
+    int portIndex = -1;
+    double startSpeed, request;
+    double opening, energy, priorSpeed;
     final Actuator control;
 
     // 几何安装与当前输出路径分别判断。断路的源仍能保留独立转子。
@@ -57,7 +61,7 @@ public final class Shaft {
     /** @return 物理线程本步源端实际离合上限，N·m。 */
     public double clutchLimit() { requireReading(); return clutchLimit; }
 
-    double requestedClutch() { return clutchLimit; }
+    double requestedClutch() { return request; }
 
     void capDrive(double capacity) {
         clutchLimit = controlRow < 0 ? 0 : capacity;
@@ -87,12 +91,15 @@ public final class Shaft {
         return changed;
     }
 
+    boolean released(int slot) { return released != null && released[slot]; }
+
     Shaft(Key key, Kind kind, List<Output> outputs) {
         this.key = key;
         this.kind = kind;
         this.outputs = List.copyOf(outputs);
         this.control = new Actuator(key, "");
         outlets = new Outlet[outputs.size()];
+        edges = new State[outlets.length];
         for (int i = 0; i < outlets.length; ++i) outlets[i] = new Outlet(key, outputs.get(i).slot);
     }
 
@@ -128,14 +135,22 @@ public final class Shaft {
 
     void refresh(PhysicsSpace space, Set<Outlet> cuts, Vector3f factor) {
         valid = false;
-        driveTorque = clutchLimit = 0;
+        driveTorque = clutchLimit = request = 0;
+        opening = energy = 0;
+        priorSpeed = omega;
         var oldJoint = joint;
         double oldRatio = ratio;
         State oldAvailability = available, oldConnection = connection;
         available = sample(space, factor);
+        startSpeed = kind == Kind.SOURCE && source != null ? source.speed() : Double.NaN;
         connection = isCut(cuts) ? State.BROKEN : State.READY;
-        for (int i = 0; i < outlets.length && available == State.READY && connection == State.READY; ++i)
-            connection = mount.outputs.get(i).check(space);
+        for (int i = 0; i < outlets.length; ++i) {
+            State state = !cuts.isEmpty() && cuts.contains(outlets[i]) ? State.BROKEN
+                    : mount.outputs.get(i).check(space);
+            edges[i] = state == State.READY && released != null && released[i] ? State.OPEN : state;
+            if (available == State.READY && connection == State.READY)
+                connection = state;
+        }
         dirty = oldAvailability != available || oldConnection != connection || oldJoint != joint
                 || Double.compare(oldRatio, ratio) != 0;
     }
@@ -219,11 +234,18 @@ public final class Shaft {
      * @param torque 净源矩，N·m
      * @param capacity 源端离合限矩，N·m
      */
+    public void drive(double torque, double capacity, double opening, double energy) {
+        this.opening = opening;
+        this.energy = energy;
+        drive(torque, capacity);
+    }
+
     public void drive(double torque, double capacity) {
         if (kind != Kind.SOURCE) throw new IllegalArgumentException("Expected source");
         if (graph == null) return;
         if (!graph.accepting) throw new IllegalStateException("No prepared substep");
         driveTorque = torque;
+        request = capacity;
         capDrive(capacity);
         graph.solver.torque(port, torque);
     }

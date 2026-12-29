@@ -9,6 +9,34 @@ import java.util.Arrays;
  * 每一根被消去的轴都必须满足净角冲量为零。
  */
 public final class ShaftReduction {
+    /**
+     * 对已缩放的轴方程原地作主元消元。试算只带轮轴列，完整编译还带行冲量的反算列。
+     * @return 第一个不可解的中间轴，成功为 -1
+     */
+    public static int eliminate(double[][] work, int ports, int junctions, int rigidRows) {
+        for (int j = 0; j < junctions; j++) {
+            int col = ports + j;
+            int pivot = j;
+            for (int r = j + 1; r < rigidRows; r++)
+                if (Math.abs(work[r][col]) > Math.abs(work[pivot][col])) pivot = r;
+            if (Math.abs(work[pivot][col]) <= RANK_TOLERANCE)
+                return j;
+            double[] row = work[pivot];
+            work[pivot] = work[j];
+            work[j] = row;
+            double value = row[col];
+            for (int c = 0; c < row.length; c++) row[c] /= value;
+            row[col] = 1;
+            for (int r = 0; r < work.length; r++) {
+                if (r == j || work[r][col] == 0) continue;
+                double factor = work[r][col];
+                for (int c = 0; c < row.length; c++) work[r][c] -= factor * row[c];
+                work[r][col] = 0;
+            }
+        }
+        return -1;
+    }
+
     private static final double RANK_TOLERANCE = 1e-12;
 
     private final int ports;
@@ -46,26 +74,8 @@ public final class ShaftReduction {
             for (int c = 0; c < width; c++) work[r][c] = rows[r][c] / divisor;
             work[r][width + r] = 1 / divisor;
         }
-        for (int j = 0; j < junctions; j++) {
-            int col = ports + j;
-            int pivot = j;
-            for (int r = j + 1; r < rigidRows; r++)
-                if (Math.abs(work[r][col]) > Math.abs(work[pivot][col])) pivot = r;
-            if (Math.abs(work[pivot][col]) <= RANK_TOLERANCE)
-                throw new IllegalArgumentException("Undetermined massless shaft " + j);
-            double[] row = work[pivot];
-            work[pivot] = work[j];
-            work[j] = row;
-            double value = row[col];
-            for (int c = 0; c < row.length; c++) row[c] /= value;
-            row[col] = 1;
-            for (int r = 0; r < rows.length; r++) {
-                if (r == j || work[r][col] == 0) continue;
-                double factor = work[r][col];
-                for (int c = 0; c < row.length; c++) work[r][c] -= factor * row[c];
-                work[r][col] = 0;
-            }
-        }
+        int failure = eliminate(work, ports, junctions, rigidRows);
+        if (failure >= 0) throw new IllegalArgumentException("Undetermined massless shaft " + failure);
         for (double[] row : work) for (double v : row)
             if (!Double.isFinite(v)) throw new IllegalArgumentException("Unrepresentable shaft reduction");
 

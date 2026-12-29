@@ -73,6 +73,15 @@ public final class PowertrainGraphGameTest {
             var wheel = host.findOwnSubsystem("subsystem.machine_max.back_wheel_driver");
             var entries = vehicle.getSubsystemController().powertrain().mounts();
             check(entries.size() == 4, "R700 应发布发动机、变速箱和两个轮端");
+            var wiring = vehicle.getSubsystemController().powertrain();
+            var drive = (IDriveAxle) wheel;
+            var sources = wiring.sourcesOf(drive);
+            check(sources.size() == 1 && sources.getFirst() == engine && sources == wiring.sourcesOf(drive),
+                    "轮端反查应复用实际安装的发动机列表");
+            check(wiring.gearboxesUpstreamOf(drive).equals(List.of(box))
+                    && wiring.axlesOf((ITorqueProvider) engine).equals(List.of(drive)), "R700 正反向查轴");
+            var foreign = new EngineSubsystem(host, engine.name, ((EngineSubsystem) engine).attr);
+            check(wiring.axlesOf(foreign).isEmpty(), "同槽新实例不能命中安装快照");
             check(target(entries, engine).equals(key(box)), "原装发动机接线错误");
             check(target(entries, box).equals(key(wheel)), "原装变速箱接线错误");
         } finally {
@@ -109,6 +118,10 @@ public final class PowertrainGraphGameTest {
                     check(wheel.hub != null && (electric ? wheel.system instanceof WheelDriverSubsystem
                             : wheel.system instanceof TrackDriverSubsystem), "实际轮端类型或连接器错误");
                     driven.add(wheel.key);
+                    var wiring = vehicle.getSubsystemController().powertrain();
+                    var axle = (IDriveAxle) wheel.system;
+                    check(wiring.axleAt(wheel.hub) == axle && wiring.sourcesOf(axle).equals(List.of(source.system))
+                            && wiring.axlesOf((ITorqueProvider) source.system).contains(axle), "轮履对象查询不对称");
                 }
                 check(driven.size() == 2, "左右驱动端未独立寻址");
             } finally {
@@ -228,12 +241,16 @@ public final class PowertrainGraphGameTest {
         final List<Pair<AdvancedConnector, SimpleConnector>> joints = new ArrayList<>();
         final VehicleCore vehicle;
         final EngineSubsystem engine;
+        final MotorSubsystem assist;
+        final GearboxSubsystem auxiliary;
         final GearboxSubsystem gear;
         final TransmissionSubsystem transfer, bridge;
         final WheelDriverSubsystem left, right;
         final Pair<AdvancedConnector, SimpleConnector> split, leftHub;
 
-        Rig(GameTestHelper helper) {
+        Rig(GameTestHelper helper) { this(helper, false); }
+
+        Rig(GameTestHelper helper, boolean hybrid) {
             MMDynamicRes.CONNECTORS.put(SOCKET, ConnectorStaticAttr.CODEC.parse(JsonOps.INSTANCE,
                     JsonParser.parseString("{\"type\":\"advanced\",\"direction\":\"xp\"}")).getOrThrow());
             MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(OPEN, TransmissionSubsystemStaticAttr.CODEC.codec()
@@ -253,6 +270,16 @@ public final class PowertrainGraphGameTest {
             wire(5, "hub", 7, "");
             engine = install(new EngineSubsystem(host(0), "source",
                     new EngineSubsystemAttr(id("r700_engine"), "out", Map.of())));
+            if (hybrid) {
+                assist = install(new MotorSubsystem(host(0), "assist",
+                        new MotorSubsystemAttr(id("small_motor"), "aux", Map.of())));
+                auxiliary = install(new GearboxSubsystem(host(0), "aux",
+                        new GearboxSubsystemAttr(id("r700_gearbox"), "out", Map.of(), Map.of())));
+                auxiliary.setClutched(true);
+            } else {
+                assist = null;
+                auxiliary = null;
+            }
             gear = install(new GearboxSubsystem(host(1), "box",
                     new GearboxSubsystemAttr(id("r700_gearbox"), "out", Map.of(), Map.of())));
             gear.setClutched(true);
@@ -268,7 +295,7 @@ public final class PowertrainGraphGameTest {
                     "挂接失败 " + pair.getFirst().name);
             vehicle.getSubsystemController().onVehicleStructureChanged();
             var entries = vehicle.getSubsystemController().powertrain().mounts();
-            check(entries.size() == 6 && target(entries, engine).equals(key(gear))
+            check(entries.size() == (hybrid ? 8 : 6) && target(entries, engine).equals(key(gear))
                     && target(entries, gear).equals(key(transfer)) && target(entries, transfer).equals(key(bridge)),
                     "跨部件动力路径错误");
             var outputs = entries.stream().filter(e -> e.system == bridge).findFirst().orElseThrow().outputs;
@@ -329,7 +356,16 @@ public final class PowertrainGraphGameTest {
 
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
     public static void brokenRepairedAndUnboundShaft(GameTestHelper helper) {
-        var rig = new Rig(helper);
+        runRig(helper, false);
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmPowertrainHybrid", timeoutTicks = 160)
+    public static void mergedSourcesShareBoxAndWheelLimits(GameTestHelper helper) {
+        runRig(helper, true);
+    }
+
+    private static void runRig(GameTestHelper helper, boolean hybrid) {
+        var rig = new Rig(helper, hybrid);
         var result = new CompletableFuture<Void>();
         rig.host(0).getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
             var previous = CollisionSpace.getCollisionSpace();
@@ -342,8 +378,11 @@ public final class PowertrainGraphGameTest {
                     for (var pair : rig.joints) space.addJoint(pair.getFirst().joint);
                     for (var driver : List.of(rig.left, rig.right)) freeAxle(driver);
                     try (var world = new PowertrainWorld(space)) {
-                        exercise(rig, space, world);
-                        measureSteadyState(rig, space, world);
+                        if (hybrid) exerciseHybrid(rig, space, world);
+                        else {
+                            exercise(rig, space, world);
+                            measureSteadyState(rig, space, world);
+                        }
                     }
                 } finally {
                     space.destroy();
@@ -372,6 +411,62 @@ public final class PowertrainGraphGameTest {
                 rig.shutdown();
             }
         }).thenSucceed();
+    }
+
+    private static void exerciseHybrid(Rig rig, PhysicsSpace space, PowertrainWorld world) {
+        var owner = rig.vehicle.getSubsystemController();
+        var wiring = owner.powertrain();
+        var owners = List.of(owner);
+        var sources = wiring.sourcesOf(rig.left);
+        check(sources.size() == 2 && sources.contains(rig.engine) && sources.contains(rig.assist)
+                && wiring.sourcesOf(rig.gear).equals(sources), "共箱两源查询");
+        check(wiring.sourcesOf(rig.auxiliary).equals(List.of(rig.assist))
+                && wiring.affectedSources(rig.auxiliary).equals(sources), "副箱上游与关联源混淆");
+        check(wiring.gearboxesUpstreamOf(rig.right).size() == 2, "轮端应可见主副箱");
+        for (var box : List.of(rig.gear, rig.auxiliary)) {
+            for (int i = 0; i < 500 && box.isShifting(); i++) box.onPrePhysicsTick();
+            check(box.engagedRatio() != 0, "主副箱未接合");
+        }
+        double direct = rig.gear.engagedRatio() * .5;
+        double viaAux = direct * rig.auxiliary.engagedRatio();
+        world.prepare(owners, Set.of());
+        world.drive(key(rig.engine), 120, 45);
+        world.drive(key(rig.assist), -70, 20);
+        step(space, world);
+        var frame = world.lastSolved(owner);
+        near(frame.gain(rig.engine, rig.left), direct, "主箱源增益");
+        near(frame.gain(rig.assist, rig.left), viaAux, "副箱源增益");
+        for (var axle : List.of(rig.left, rig.right)) {
+            double a = frame.driveImpulseFrom(rig.engine, axle);
+            double b = frame.driveImpulseFrom(rig.assist, axle);
+            check(a * b < 0, "相向驱动必须保留符号");
+            near(a, -direct * world.reading(key(rig.engine)).impulse(), "主源反力");
+            near(b, -viaAux * world.reading(key(rig.assist)).impulse(), "副源反力");
+            near(a + b + frame.lockTransfer(axle) - frame.brakeImpulse(axle),
+                    world.reading(key(axle)).impulse(), "轮端净实交冲量分解");
+        }
+
+        world.setShiftPreviewEnabled(true);
+        for (int i = 0; i < 10; i++) {
+            world.submitVehicles(owners, .01f);
+            step(space, world);
+            var preview = frame.preview(rig.assist);
+            check(preview != null && preview == frame.preview(rig.gear) && preview == frame.preview(rig.left)
+                    && preview.reason() == ShiftPreview.Reason.NO_DRIVE, "共箱现挡旁路应完成重算后等待驾驶员");
+            near(preview.maxGainError(), 0, "共箱增益复算");
+            near(preview.maxTorqueError(), 0, "共箱两源源矩复算");
+            near(preview.maxCapacityError(), 0, "共箱轮端限矩复算");
+        }
+
+        rig.auxiliary.setClutched(false);
+        world.prepare(owners, Set.of());
+        world.drive(key(rig.engine), 80, 20);
+        world.drive(key(rig.assist), 80, 20);
+        step(space, world);
+        check(frame.preview(rig.assist) == null && frame.coupled(rig.engine, rig.left)
+                && !frame.coupled(rig.assist, rig.left), "副箱分离不应切断并联动力");
+        near(frame.driveImpulseFrom(rig.assist, rig.left), 0, "副箱分离仍在传力");
+        near(frame.gain(rig.engine, rig.left), direct, "主箱独立传力");
     }
 
     // 夹具在独立世界中执行，线程计数按提交、Bullet 步进和读回分别采集。
@@ -439,6 +534,7 @@ public final class PowertrainGraphGameTest {
         for (var wheel : List.of(rig.left, rig.right))
             wheel.getSignalChannel(wheel.getAcceptedChannels().getFirst(), SignalPins.WHEEL_CONTROL)
                     .put(rig.engine, new WheelControlSignal(.1f, 0, 0));
+        world.setShiftPreviewEnabled(true);
         for (int i = -1024; i < 1024; ++i) {
             long start = meter.getCurrentThreadAllocatedBytes();
             world.submitVehicles(owners, .01f);
@@ -454,6 +550,9 @@ public final class PowertrainGraphGameTest {
             clean = start == sent && end == stepped ? clean + 1 : 0;
             longest = Math.max(longest, clean);
             check(engine.valid() && axle.valid() && axle.generation() == generation, "实际子系统提交时出现重挂");
+            var preview = world.lastSolved(owners.getFirst()).preview(rig.engine);
+            check(preview != null && preview.reason() != ShiftPreview.Reason.REPLAY_MISMATCH,
+                    "旁路现挡重算与实际提交不一致");
         }
         MachineMax.LOGGER.info("P4 allocation steps=1024 submit={} step={} read={} bytes cleanRun={}",
                 submit, solve, read, longest);
@@ -494,6 +593,14 @@ public final class PowertrainGraphGameTest {
         near(momentum(rig.engine) - free, 80 * (double) .01f, "空挡下转子应自由升速");
         near(world.reading(left).impulse(), 0, "空挡左轮收到驱动冲量");
         near(world.reading(right).impulse(), 0, "空挡右轮收到驱动冲量");
+        ITorqueProvider provider = rig.engine;
+        var freeFrame = world.lastSolved(owner);
+        check(freeFrame.valid(provider) && freeFrame.state(provider) == State.OPEN
+                && Double.isNaN(freeFrame.sourceSlip(provider)) && !freeFrame.coupled(provider, rig.left),
+                "空挡转子和滑差有效性");
+        near(freeFrame.boxOutputOmega(rig.gear), world.reading(diff).omega(), "空挡仍可查询下游轴速");
+        near(freeFrame.driveImpulseFrom(provider, rig.left), 0, "空挡传递项");
+        long freeStep = freeFrame.worldStep();
 
         rig.gear.gearRatios[index] = ratio;
         world.prepare(owners, Set.of());
@@ -504,12 +611,26 @@ public final class PowertrainGraphGameTest {
         check(Math.abs(delivered) > 1e-7, "无地面接触的轮端仍须获得冲量");
         near(delivered, world.reading(right).impulse(), "开差等扭矩");
         near(delivered * 2, world.reading(diff).impulse(), "差速器输入冲量");
+        var frame = world.lastSolved(owner);
+        check(frame.worldStep() == freeStep + 1 && frame.coupled(provider, rig.left)
+                && frame.transmitting(provider, rig.left, 1e-8), "源必须接通并传力");
+        near(frame.gain(provider, rig.left), ratio / 2, "开差源轮增益");
+        near(frame.sourceSyncOmega(provider), frame.boxInputOmega(rig.gear), "源同步端速");
+        near(frame.sourceSlip(rig.engine), frame.sourceOmega(provider)
+                - ratio * (frame.axleOmega(rig.left) + frame.axleOmega(rig.right)) * .5, "源离合滑差");
+        near(frame.driveImpulseFrom(provider, rig.left), delivered, "直接冲量");
+        near(frame.clutchImpulse(provider), -world.reading(source).impulse(), "源离合正号约定");
+        near(frame.driveImpulse(rig.left), frame.driveImpulseFrom(provider, rig.left)
+                + frame.lockTransfer(rig.left), "驱动冲量分解");
+        near(frame.clutchLimit(rig.engine), 50, "源离合容量");
+        near(frame.lockImpulse(rig.bridge, "right"), 0, "开放差速器限滑行");
         near(world.impulse(new Actuator(source, "")) * rig.gear.gearRatios[rig.gear.getCurrentGear()],
                 delivered * 2, "变速箱反算");
         double before = momentum(rig.engine);
         rig.host(0).body.setAngularFactor(new Vector3f());
         world.prepare(owners, Set.of());
         check(world.states().get(source) == State.WAITING, "地形钉住期间应暂停源绑定");
+        near(world.lastSolved(owner).driveImpulseFrom(provider, rig.left), delivered, "prepare 清空了冻结读数");
         world.drive(source, 80, 50);
         step(space, world);
         check(world.reading(source) == null, "冻结源不能读出本步有效结果");
@@ -521,6 +642,10 @@ public final class PowertrainGraphGameTest {
         world.limit(new Actuator(left, ""), 10);
         step(space, world);
         near(0, world.reading(right).impulse(), "断轴后开差另一端仍有驱动");
+        check(frame.edgeState(rig.bridge, "left") == State.BROKEN
+                && frame.edgeState(rig.bridge, "right") == State.READY, "断轴槽位");
+        near(frame.driveImpulse(rig.left), 0, "制动误计驱动");
+        near(frame.netImpulse(rig.left), -frame.brakeImpulse(rig.left), "制动行符号");
         check(Math.abs(world.reading(left).impulse()) > 1e-8, "断轴后制动行丢失");
         near(before + 80 * (double) .01f, momentum(rig.engine), "断轴时转子丢失或重复施力");
         long freeGeneration = world.reading(source).generation();
@@ -560,6 +685,8 @@ public final class PowertrainGraphGameTest {
         world.prepare(List.of(), Set.of());
         step(space, world);
         check(world.states().isEmpty() && world.reading(source) == null && !rotor.valid(), "卸载后仍然绑定");
+        check(world.lastSolved(owner) == null && !frame.valid(provider)
+                && Double.isNaN(frame.gain(provider, rig.left)), "卸载后快照失效");
         world.prepare(owners, Set.of());
         step(space, world);
         near(before, momentum(rig.engine), "卸载重挂时转子重置");

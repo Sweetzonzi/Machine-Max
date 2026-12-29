@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 /** 履带主动轮提供滚动关节和制动输入，动力图结算后发布实测轮速和驱动力。 */
-public class TrackDriverSubsystem extends BasicSubsystem {
+public class TrackDriverSubsystem extends BasicSubsystem implements IDriveAxle {
     private final RollingAxis rolling = new RollingAxis();
     private final SignalSlotKey[] controls;
     @Getter
@@ -114,7 +114,7 @@ public class TrackDriverSubsystem extends BasicSubsystem {
             return false;
         }
         SubPart driven = drivenSubPart();
-        return driven != null && !driven.isDestroyed() && Float.isFinite(radius()) && radius() > 0f;
+        return driven != null && !driven.isDestroyed() && radius() > 0f;
     }
 
     /**
@@ -126,6 +126,15 @@ public class TrackDriverSubsystem extends BasicSubsystem {
         if (other == null || other == connector.subPart) return null;
         return other;
     }
+
+    @Override
+    public double maxDriveTorque() { return attr.staticAttribute.maxDriveTorque; }
+
+    @Override
+    public double maxDriveSpeed() { return attr.staticAttribute.maxSpeed; }
+
+    @Override
+    public float getRollingRadius() { return radius(); }
 
     public float radius() {
         SubPart driven = drivenSubPart();
@@ -163,6 +172,7 @@ public class TrackDriverSubsystem extends BasicSubsystem {
      * 物理线程按真实关节轴读取两端相对转速。
      * @return 前进为正的滚动角速度，单位 rad/s，脱开时返回零
      */
+    @Override
     public float getRollingSpeed() {
         return rolling.speed(connector == null ? null : connector.joint);
     }

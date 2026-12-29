@@ -146,6 +146,22 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
+     * 物理线程旁路采样。滚动轴和两个临时向量归调用方所有，取静态路面纵向滑移。
+     * 移动支承需同时掌握对方速度，不用车体速度猜测。
+     */
+    public double wheelSlip(Vector3f axle, Vector3f forward, Vector3f scratch) {
+        var contact = completedWheelContact;
+        if (contact == null || !contact.roadBody().isStatic() || !Float.isFinite(wheelSupportContactDistance()))
+            return Double.NaN;
+        contact.normal().cross(axle, forward);
+        if (forward.lengthSquared() < 1e-8f) return Double.NaN;
+        forward.multLocal(1f / (float) Math.sqrt(forward.lengthSquared()));
+        float center = body.getLinearVelocity(scratch).dot(forward);
+        float rolling = -body.getAngularVelocity(scratch).cross(contact.wheelArmWorld(), scratch).dot(forward);
+        return Math.min(1, Math.abs(rolling - center) / Math.max(.1f, Math.max(Math.abs(rolling), Math.abs(center))));
+    }
+
+    /**
      * 读取物理快照中的世界空间刚体包围盒，供载具包络等物理查询使用。
      *
      * @return 当前快照的世界空间包围盒；物理快照尚未生成时返回 null
@@ -1542,11 +1558,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      * @return 最大轮半径；没有轮面时为 0
      */
     public float getMaxWheelRadius() {
-        float max = 0f;
-        for (float radius : attr.getWheelRadius().values()) {
-            if (radius > max) max = radius;
-        }
-        return max;
+        return wheelRadius(false);
     }
 
     /**
@@ -1554,15 +1566,19 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
      * HitBox 条件由 {@link #prePhysicsTick()} 更新；判毁本身保留碰撞，因此这里按碰撞箱激活状态筛选。
      */
     public float getMaxActiveWheelRadius() {
-        if (isRemoved) return 0f;
+        return isRemoved ? 0f : wheelRadius(true);
+    }
+
+    // 接触形状与模型共享，按子形状下标读取，省去每次查轮径遍历 Map 的迭代器。
+    private float wheelRadius(boolean activeOnly) {
         float max = 0f;
-        for (var entry : attr.getWheelRadius().entrySet()) {
-            float radius = entry.getValue();
-            if (Float.isFinite(radius) && radius > max && getHitBox(entry.getKey()).isActive()) {
+        for (int i = 0; ; i++) {
+            var shape = attr.getContactShape(i);
+            if (shape == null) return max;
+            float radius = shape.radius();
+            if (radius > max && Float.isFinite(radius) && (!activeOnly || getHitBox(shape).isActive()))
                 max = radius;
-            }
         }
-        return max;
     }
 
     /**

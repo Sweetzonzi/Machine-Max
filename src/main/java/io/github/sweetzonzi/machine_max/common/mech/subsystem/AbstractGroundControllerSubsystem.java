@@ -91,6 +91,28 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     private boolean latchedHandBrake = false;
     /** 离合踏板按住状态，用于精确捕获松开边沿恢复接合而不永久阻塞自动换挡。 */
     private boolean clutchPedalHeld = false;
+    private byte requestedDirection;
+    private boolean autoShiftAllowed;
+
+    /** 最近一次驾驶输入的车体方向，供物理线程旁路评估。 */
+    public byte requestedDirection() { return requestedDirection; }
+
+    public boolean controlsSource(ITorqueProvider source) {
+        return engines.containsKey(source) || motors.containsKey(source);
+    }
+
+    public boolean permitsShift(GearboxSubsystem box) {
+        Float manual = overrideCountDown.get(box);
+        return !clutchPedalHeld && gearboxes.containsKey(box)
+                && (manual == null || manual <= 0) && autoShiftAllowed;
+    }
+
+    /** 只在原选挡点读取驾驶偏好，旁路沿用本步的决定。 */
+    protected final boolean sampleAutoShiftPermission() {
+        autoShiftAllowed = ControlPreference.shouldAutoSwitchGear(this);
+        return autoShiftAllowed;
+    }
+
     public volatile float actualThrottle = 0f;
     public volatile float actualBrake = 0f;
     public volatile float actualHandBrake = 0f;
@@ -1033,6 +1055,8 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     // ===== 控制量分配 =====
 
     protected void distributeControlSignals() {
+        requestedDirection = 0;
+        autoShiftAllowed = false;
         if (this.moveInput != null && moveInputConflict != null) {
             byte[] moveInput = this.moveInput;
             byte[] moveInputConflict = this.moveInputConflict;
@@ -1153,6 +1177,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
      * @param targetThrottle 本拍油门，范围 [-1, 1]；取绝对值判断有没有踩下去
      */
     private void autoShiftAll(float avgEngineSpeed, byte direction, float targetThrottle) {
+        requestedDirection = Math.abs(targetThrottle) > 0.01f ? direction : 0;
         boolean wantsLaunch = Math.abs(speed) <= 1f && Math.abs(targetThrottle) > 0.01f;
         for (GearboxSubsystem gearbox : gearboxes.keySet()) {
             if (overrideCountDown.getOrDefault(gearbox, 0f) > 0) continue;
@@ -1228,7 +1253,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
      */
     protected int autoGearShift(GearboxSubsystem gearbox, float engineSpeed, byte direction) {
         int currentGear = gearbox.getCurrentGear();
-        if (!ControlPreference.shouldAutoSwitchGear(this)) {
+        if (!sampleAutoShiftPermission()) {
             return currentGear;
         }
 

@@ -5,6 +5,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IEnergyStorage;
 import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.PowertrainWiring;
+import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.ShiftPreview;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
@@ -133,6 +134,8 @@ public final class PowertrainRoadGameTest {
         volatile boolean stopped, powered, braking, service;
         volatile Throwable error;
         volatile String status;
+        int previews, compared, searched, propelling, mismatches;
+        double gainError, torqueError, capacityError;
         volatile int solved, driven, delay = -1, engaged, turned, stops, footStops;
         volatile double peakImpulse, peakBrake, peakForward, work, endSpeed, height;
         double launchSpeed;
@@ -207,6 +210,30 @@ public final class PowertrainRoadGameTest {
 
         void observe(double dt) {
             var graph = Objects.requireNonNull(ObjectManager.powertrain(vehicle.level));
+            var frame = graph.lastSolved(vehicle.getSubsystemController());
+            if (frame != null) {
+                frame.requestPreview();
+                var preview = frame.preview((ITorqueProvider) source.system);
+                if (preview != null && preview.worldStep() == frame.worldStep()) {
+                    if (preview.reason() == ShiftPreview.Reason.REPLAY_MISMATCH) mismatches++;
+                    if (Double.isFinite(preview.maxCapacityError())) {
+                        previews++;
+                        gainError = Math.max(gainError, preview.maxGainError());
+                        torqueError = Math.max(torqueError, preview.maxTorqueError());
+                        capacityError = Math.max(capacityError, preview.maxCapacityError());
+                        if (preview.evaluated() > 0) compared++;
+                        if (preview.evaluated() > 1) searched++;
+                        if (preview.predictedImpulse() > 0 && Double.isFinite(preview.predictedImpulse())
+                                && (preview.reason() == ShiftPreview.Reason.HOLD
+                                || preview.reason() == ShiftPreview.Reason.IMPROVEMENT
+                                || preview.reason() == ShiftPreview.Reason.PROTECTION)) {
+                            propelling++;
+                            if (source.system instanceof MotorSubsystem motor && !(preview.suggestedOpening(motor) > 0))
+                                throw new AssertionError("直驱电车前进建议方向错误");
+                        }
+                    }
+                }
+            }
             var rotor = graph.reading(source.key);
             height = controller.getSubPart().body.getPhysicsLocation(null).y - roadHeight;
             if (solved % 50 == 0) status = graph.states().get(source.key) + "/" + graph.status(source.key)
@@ -270,6 +297,8 @@ public final class PowertrainRoadGameTest {
         }
 
         void report() {
+            MachineMax.LOGGER.info("P6a road {} samples={} scored={} searched={} propelling={} mismatch={} K={} torque={} capacity={}",
+                    name, previews, compared, searched, propelling, mismatches, gainError, torqueError, capacityError);
             if (battery != null) MachineMax.LOGGER.info("P4 battery debit={} J drive={} J overrun={} J credit={} J peak={} W steps={}",
                     consumption, cellWork, generating, recovered, peakWatts, supplied);
             MachineMax.LOGGER.info("P4 road {} solved={} engaged={} driven={} delay={} peak={} brake={} service={} turn={} motorWork={} residual={} launch={} forward={} end={} y={} {}",
@@ -292,6 +321,10 @@ public final class PowertrainRoadGameTest {
                 helper.assertTrue(Math.abs(consumption - (cellWork - recovered)) < .03,
                         "电网与电磁功及限流回充不符 " + consumption + "/" + cellWork + "/" + recovered);
             }
+            helper.assertTrue(previews > 0 && mismatches == 0, name + " 现挡重算错误 " + mismatches + "/" + previews);
+            helper.assertTrue(compared > 0 || tracked, name + " 无有效选挡试算");
+            helper.assertTrue(propelling > 0, name + " 未得到有效的正向牵引建议");
+            if (name.endsWith("ae86")) helper.assertTrue(searched > 0, name + " 未评估过候选挡位");
             helper.assertTrue(driven > 0 && delay == 0, name + " 接合后应在首个油门子步传力 " + status);
             helper.assertTrue(residual < 1e-5, name + " 转子角动量不平衡 " + residual);
             helper.assertTrue(footStops > 0, name + " 松开手刹后应能独立施加行车制动");

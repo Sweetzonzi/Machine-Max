@@ -244,8 +244,13 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     public void driveShaft(Shaft port, double dt, boolean shifting) {
         boolean active = isActive();
         double torque = netTorque(active, shifting, dt);
-        double reserve = attr.staticAttribute.inertia * (shaft.speed() - IDLE_SPEED) / Math.max(.15, dt);
-        port.drive(torque, active ? Math.clamp(torque + reserve, 0, 1.5 * MAX_TORQUE) : 0);
+        port.drive(torque, clutchCapacity(shaft.speed(), torque, dt), presentationLoad, 0);
+    }
+
+    /** 指定工作点的源离合请求，轮端容量缩放另计。 */
+    public double clutchCapacity(double speed, double torque, double dt) {
+        double reserve = attr.staticAttribute.inertia * (speed - IDLE_SPEED) / Math.max(.15, dt);
+        return isActive() ? Math.clamp(torque + reserve, 0, 1.5 * MAX_TORQUE) : 0;
     }
 
     /**
@@ -270,8 +275,12 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     private double netTorque(boolean active, boolean shifting, double dt) {
         double opening = active && !shifting ? throttle.read(this, false) : 0;
         presentationLoad = opening;
-        double speed = shaft.speed();
-        double damping = shaft.limitDrag(getDampingTorque(speed), dt);
+        return torqueAt(shaft.speed(), opening, dt, active);
+    }
+
+    /** 按指定轴速和已采样开度计算净矩，仅读曲线和耐久。 */
+    public double torqueAt(double speed, double opening, double dt, boolean active) {
+        double damping = shaft.limitDrag(speed, getDampingTorque(speed), dt);
         double burn = opening * getTorqueAtSpeed(speed);
         if (active && speed < IDLE_SPEED * 1.05) {
             double idle = damping + (IDLE_SPEED - speed) * attr.staticAttribute.inertia / Math.max(.1, dt);

@@ -153,18 +153,30 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
             available -= paid;
             debt -= paid;
         }
-        double drive = throttleInput * getTorqueAtSpeed(speed);
-        double inertia = attr.staticAttribute.inertia;
-        double clutch = isActive() ? 1.5 * attr.staticAttribute.maxTorque : 0;
+        double clutch = clutchCapacity();
         double drag = shaft.limitDrag(getDampingTorque(speed), dt);
+        electromagneticTorque = driveTorque(speed, throttleInput, dt, available, clutch, drag);
+        port.drive(electromagneticTorque - drag, clutch, throttleInput, available);
+    }
+
+    public double clutchCapacity() { return isActive() ? 1.5 * attr.staticAttribute.maxTorque : 0; }
+
+    /** 在本机扣除欠账后的供电份额内试算，不触碰电网和本步功记录。 */
+    public double torqueAt(double speed, double opening, double dt, double available) {
+        double drag = shaft.limitDrag(speed, getDampingTorque(speed), dt);
+        return driveTorque(speed, opening, dt, available, clutchCapacity(), drag) - drag;
+    }
+
+    private double driveTorque(double speed, double opening, double dt, double available, double clutch, double drag) {
+        double drive = opening * getTorqueAtSpeed(speed);
+        double inertia = attr.staticAttribute.inertia;
         // 轴速投到电磁矩方向。反拖时只有跨零后的正功需要供电，微小的反向滚动也允许正常起步。
         double direction = Math.signum(drive);
         double speedBound = speed * direction + .5 * dt * (Math.abs(drive) + clutch - drag * direction) / inertia;
         if (speedBound > 0) {
             drive = Math.copySign(Math.min(Math.abs(drive), available / (dt * speedBound)), drive);
         }
-        electromagneticTorque = drive;
-        port.drive(drive - drag, clutch);
+        return drive;
     }
 
     /**

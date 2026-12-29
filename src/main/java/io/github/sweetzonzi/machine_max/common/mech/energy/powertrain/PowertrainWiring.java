@@ -16,7 +16,7 @@ import static io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.Sha
  * 不遍历会被拆装改写的子零件表。接线本身不持有关节，重建关节后可原地恢复。
  */
 public final class PowertrainWiring {
-    public static final PowertrainWiring EMPTY = new PowertrainWiring(List.of());
+    public static final PowertrainWiring EMPTY = new PowertrainWiring(List.of(), List.of());
 
     /** 一个输出槽。target 是最终消费者，route 按跨接顺序成对保存插座及其对端。 */
     public static final class Output {
@@ -24,6 +24,7 @@ public final class PowertrainWiring {
         public final @Nullable Key target;
         public final double ratio;
         public final State state;
+        Mount destination;
         private final AbstractConnector[] route;
 
         Output(String slot, @Nullable Key target, double ratio, State state, List<AbstractConnector> route) {
@@ -51,7 +52,15 @@ public final class PowertrainWiring {
         public final @Nullable AbstractConnector hub;
         final @Nullable AbstractConnector peer;
 
-        private Mount(AbstractSubsystem system, Kind kind, List<Output> outputs, @Nullable AbstractConnector hub) {
+        // 仅在构建快照时写入。下标不跨接线代次，子系统上不保存图节点。
+        final int index;
+        private List<ITorqueProvider> sources = List.of();
+        private List<GearboxSubsystem> gearboxes = List.of();
+        private List<IDriveAxle> axles = List.of();
+        List<ITorqueProvider> affected = List.of();
+
+        private Mount(int index, AbstractSubsystem system, Kind kind, List<Output> outputs, @Nullable AbstractConnector hub) {
+            this.index = index;
             this.key = key(system);
             this.system = system;
             this.kind = kind;
@@ -77,7 +86,110 @@ public final class PowertrainWiring {
 
     private final List<Mount> mounts;
 
-    private PowertrainWiring(List<Mount> mounts) { this.mounts = List.copyOf(mounts); }
+    private final IdentityHashMap<AbstractSubsystem, Mount> bySystem = new IdentityHashMap<>();
+    private final IdentityHashMap<AbstractConnector, IDriveAxle> hubs = new IdentityHashMap<>();
+    final List<List<Mount>> groups = new ArrayList<>();
+    final AbstractGroundControllerSubsystem[] drivers;
+
+    private PowertrainWiring(List<Mount> mounts, List<AbstractGroundControllerSubsystem> drivers) {
+        this.drivers = drivers.toArray(AbstractGroundControllerSubsystem[]::new);
+        this.mounts = List.copyOf(mounts);
+        Map<Key, Mount> keys = new HashMap<>();
+        List<List<Mount>> parents = new ArrayList<>(mounts.size());
+        for (Mount m : mounts) {
+            bySystem.put(m.system, m);
+            keys.put(m.key, m);
+            parents.add(new ArrayList<>());
+            if (m.system instanceof IDriveAxle axle) {
+                indexHub(m.hub, axle);
+                indexHub(m.peer, axle);
+            }
+        }
+        for (Mount m : mounts) for (Output output : m.outputs) {
+            Mount child = output.destination = keys.get(output.target);
+            if (child != null) parents.get(child.index).add(m);
+        }
+
+        // 结构可达性忽略暂时的换挡断流。每次只沿一个方向走，合流处不串到另一台源。
+        BitSet seen = new BitSet(mounts.size()), grouped = new BitSet(mounts.size());
+        ArrayDeque<Mount> queue = new ArrayDeque<>();
+        for (Mount m : mounts) {
+            if (m.kind != Kind.SOURCE) {
+                collect(m, parents, true, false, seen, queue);
+                m.sources = ordered(seen, ITorqueProvider.class);
+                m.gearboxes = ordered(seen, GearboxSubsystem.class);
+            }
+            if (m.kind != Kind.AXLE) {
+                collect(m, parents, false, true, seen, queue);
+                m.axles = ordered(seen, IDriveAxle.class);
+            }
+            if (grouped.get(m.index)) continue;
+            collect(m, parents, true, true, seen, queue);
+            grouped.or(seen);
+            var sources = ordered(seen, ITorqueProvider.class);
+            List<Mount> group = new ArrayList<>();
+            for (int i = seen.nextSetBit(0); i >= 0; i = seen.nextSetBit(i + 1)) {
+                Mount member = mounts.get(i);
+                member.affected = sources;
+                group.add(member);
+            }
+            groups.add(List.copyOf(group));
+        }
+    }
+
+    private void indexHub(AbstractConnector connector, IDriveAxle axle) {
+        if (connector != null) hubs.put(connector, hubs.containsKey(connector) ? null : axle);
+    }
+
+    private static void collect(Mount root, List<List<Mount>> parents, boolean up, boolean down,
+                                BitSet seen, ArrayDeque<Mount> queue) {
+        seen.clear();
+        queue.add(root);
+        while (!queue.isEmpty()) {
+            Mount m = queue.remove();
+            if (seen.get(m.index)) continue;
+            seen.set(m.index);
+            if (up) queue.addAll(parents.get(m.index));
+            if (down) for (Output out : m.outputs) if (out.destination != null) queue.add(out.destination);
+        }
+        if (up != down) seen.clear(root.index);
+    }
+
+    private <T> List<T> ordered(BitSet seen, Class<T> type) {
+        List<T> result = new ArrayList<>();
+        for (int i = seen.nextSetBit(0); i >= 0; i = seen.nextSetBit(i + 1)) {
+            var system = mounts.get(i).system;
+            if (type.isInstance(system)) result.add(type.cast(system));
+        }
+        return List.copyOf(result);
+    }
+
+    @Nullable Mount mount(Object system) { return bySystem.get(system); }
+
+    /** 连接器或其对端对应的唯一轮轴。未安装或重复占用返回空。 */
+    public @Nullable IDriveAxle axleAt(AbstractConnector connector) { return hubs.get(connector); }
+
+    /** 结构上游，按安装序去重，含临时分离的支路。 */
+    public List<ITorqueProvider> sourcesOf(IDriveAxle axle) { return sources(mount(axle)); }
+    public List<ITorqueProvider> sourcesOf(GearboxSubsystem box) { return sources(mount(box)); }
+    public List<ITorqueProvider> sourcesOf(TransmissionSubsystem box) { return sources(mount(box)); }
+    private static List<ITorqueProvider> sources(Mount m) { return m == null ? List.of() : m.sources; }
+
+    public List<GearboxSubsystem> gearboxesUpstreamOf(IDriveAxle axle) {
+        Mount m = mount(axle);
+        return m == null ? List.of() : m.gearboxes;
+    }
+
+    public List<IDriveAxle> axlesOf(ITorqueProvider source) { return axles(mount(source)); }
+    public List<IDriveAxle> axlesOf(GearboxSubsystem box) { return axles(mount(box)); }
+    public List<IDriveAxle> axlesOf(TransmissionSubsystem box) { return axles(mount(box)); }
+    private static List<IDriveAxle> axles(Mount m) { return m == null ? List.of() : m.axles; }
+
+    /** 整个机械分量内需要复核的源，包含共轴限矩的并联支路。 */
+    public List<ITorqueProvider> affectedSources(GearboxSubsystem box) {
+        Mount m = mount(box);
+        return m == null ? List.of() : m.affected;
+    }
 
     /** @return 按部件安装序和子系统声明序展开的只读安装列表 */
     public List<Mount> mounts() { return mounts; }
@@ -98,7 +210,12 @@ public final class PowertrainWiring {
      */
     public static PowertrainWiring capture(Set<AbstractSubsystem> members) {
         List<Mount> mounts = new ArrayList<>();
+        List<AbstractGroundControllerSubsystem> drivers = new ArrayList<>();
         for (AbstractSubsystem s : members) {
+            if (s instanceof AbstractGroundControllerSubsystem driver) {
+                drivers.add(driver);
+                continue;
+            }
             List<Output> outputs = new ArrayList<>();
             Kind kind;
             AbstractConnector hub = null;
@@ -131,9 +248,9 @@ public final class PowertrainWiring {
                 }
                 default -> { continue; }
             }
-            mounts.add(new Mount(s, kind, outputs, hub));
+            mounts.add(new Mount(mounts.size(), s, kind, outputs, hub));
         }
-        return new PowertrainWiring(mounts);
+        return new PowertrainWiring(mounts, drivers);
     }
 
     private static Output resolve(SubPart host, String slot, double ratio, Set<AbstractSubsystem> members) {

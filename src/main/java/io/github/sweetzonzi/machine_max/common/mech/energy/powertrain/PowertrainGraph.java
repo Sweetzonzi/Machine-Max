@@ -44,12 +44,9 @@ final class PowertrainGraph {
         maxSpeed = new double[ports.length];
         for (int i = 0; i < ports.length; i++) {
             Shaft shaft = transmission.ports[i];
-            if (shaft.system() instanceof WheelDriverSubsystem wheel) {
-                maxTorque[i] = wheel.attr.staticAttribute.rollingAxis.maxForce();
-                maxSpeed[i] = wheel.attr.staticAttribute.rollingAxis.maxRpm() * Math.PI / 30;
-            } else if (shaft.system() instanceof TrackDriverSubsystem track) {
-                maxTorque[i] = track.attr.staticAttribute.maxDriveTorque;
-                maxSpeed[i] = track.attr.staticAttribute.maxSpeed;
+            if (shaft.system() instanceof IDriveAxle axle) {
+                maxTorque[i] = axle.maxDriveTorque();
+                maxSpeed[i] = axle.maxDriveSpeed();
             }
             ports[i] = shaft.joint == null ? builder.absoluteRotor(shaft.source.rotor(), shaft.body)
                     : builder.axle(shaft.joint, 0, 1);
@@ -97,17 +94,22 @@ final class PowertrainGraph {
         for (int i = 0; i < ports.length; ++i) {
             Shaft wheel = transmission.ports[i];
             if (wheel.kind != Kind.AXLE) continue;
-            double demand = 0;
-            for (int r = 0; r < rows.length; ++r) demand += leverage[r][i] * capacities[r];
             double budget = Math.abs(wheel.lastSpeed()) < maxSpeed[i] ? maxTorque[i] : 0;
-            if (demand <= budget) continue;
-            for (int r = 0; r < rows.length; ++r)
-                if (leverage[r][i] > 0) capacities[r] *= budget / demand;
+            limitWheel(leverage, capacities, i, budget);
         }
         for (int r = 0; r < rows.length; ++r) {
             if (rowOwners[r].kind == Kind.SOURCE) rowOwners[r].capDrive(capacities[r]);
             if (rowOwners[r].kind == Kind.DIFFERENTIAL) limit(r, capacities[r]);
         }
+    }
+
+    /** 生产与试算按同一轮端顺序缩放整行容量。反向贡献也占用预算。 */
+    static void limitWheel(double[][] gains, double[] capacity, int axle, double budget) {
+        double demand = 0;
+        for (int r = 0; r < capacity.length; r++) demand += Math.abs(gains[r][axle]) * capacity[r];
+        if (demand <= budget) return;
+        for (int r = 0; r < capacity.length; r++)
+            if (gains[r][axle] != 0) capacity[r] *= budget / demand;
     }
 
     boolean matches(List<Shaft> group) {
@@ -124,6 +126,7 @@ final class PowertrainGraph {
         for (int i = 0; i < ports.length; i++) {
             Shaft shaft = transmission.ports[i];
             shaft.port = ports[i];
+            shaft.portIndex = i;
             shaft.controlRow = rowIndices.getOrDefault(shaft.control, -1);
         }
     }
@@ -145,7 +148,12 @@ final class PowertrainGraph {
 
     void limit(Actuator control, double nm) {
         Integer row = rowIndices.get(control);
-        if (row != null) limit(row, nm);
+        if (row != null) {
+            if (rowOwners[row].kind == Kind.SOURCE) {
+                rowOwners[row].request = nm;
+                rowOwners[row].capDrive(nm);
+            } else limit(row, nm);
+        }
     }
 
     void limit(int row, double nm) {
@@ -155,8 +163,34 @@ final class PowertrainGraph {
 
     double impulse(Actuator control) {
         Integer row = rowIndices.get(control);
-        return valid && row != null ? transmission.reduced.impulse(transmission.shafts.length + row, multipliers)
+        return row == null ? Double.NaN : impulse(row);
+    }
+
+    double impulse(int row) {
+        return valid && row >= 0 ? transmission.reduced.impulse(transmission.shafts.length + row, multipliers)
                 : Double.NaN;
+    }
+
+    // 以下两个查询只依赖编译时数据，跨子步可随冻结的端口号读取。
+    double gain(int sourceRow, int rotor, int axle) {
+        return -transmission.reduced.coefficient(sourceRow, axle)
+                / transmission.reduced.coefficient(sourceRow, rotor);
+    }
+
+    int lockRow(Shaft owner, String slot) {
+        for (int r = 0; r < rows.length; r++)
+            if (rowOwners[r] == owner && transmission.limits[r].slot().equals(slot)) return r;
+        return -1;
+    }
+
+    double driveLimit(int row) { return capacities[row]; }
+
+    double lockTransfer(int axle) {
+        double impulse = 0;
+        for (int r = 0; r < rows.length; ++r)
+            if (rowOwners[r].kind == Kind.DIFFERENTIAL)
+                impulse -= transmission.reduced.coefficient(r, axle) * multipliers[r];
+        return impulse;
     }
 
     void finish() {

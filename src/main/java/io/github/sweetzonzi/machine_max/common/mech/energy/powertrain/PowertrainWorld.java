@@ -26,6 +26,14 @@ public final class PowertrainWorld implements AutoCloseable {
     private Map<Key, State> states = Map.of();
     private final Set<Key> duplicates = new HashSet<>();
     private long generation;
+    private long worldStep;
+    private boolean previewEnabled;
+
+    /** 物理线程可独立启用只读试算，不开启日志。 */
+    public void setShiftPreviewEnabled(boolean enabled) { previewEnabled = enabled; }
+
+    private final IdentityHashMap<SubsystemController, PowertrainFrame> byOwner = new IdentityHashMap<>();
+    private PowertrainFrame[] frames = {};
     private boolean prepared;
     private boolean wiringChanged;
     private boolean vehicles;
@@ -157,6 +165,17 @@ public final class PowertrainWorld implements AutoCloseable {
             }
         }
         index = next;
+        frames = new PowertrainFrame[controllers.length];
+        for (int i = 0; i < controllers.length; i++) {
+            var previous = byOwner.get(controllers[i]);
+            if (previous != null && previous.matches(snapshots[i], index)) {
+                frames[i] = previous;
+                byOwner.remove(controllers[i]);
+            } else frames[i] = new PowertrainFrame(controllers[i], snapshots[i], index);
+        }
+        for (var stale : byOwner.values()) stale.invalidate();
+        byOwner.clear();
+        for (int i = 0; i < controllers.length; i++) byOwner.put(controllers[i], frames[i]);
         shafts = next.values().toArray(Shaft[]::new);
         wiringChanged = true;
     }
@@ -205,6 +224,12 @@ public final class PowertrainWorld implements AutoCloseable {
         wiringChanged = false;
     }
 
+    /** 物理线程借用最近完成的子步，换宿主或接线失效时返回空。 */
+    public @Nullable PowertrainFrame lastSolved(SubsystemController owner) {
+        var frame = byOwner.get(owner);
+        return frame != null && frame.current() ? frame : null;
+    }
+
     /** @return 包含断路和等待原因的当前接线状态 */
     public Map<Key, State> states() { return states; }
 
@@ -247,7 +272,12 @@ public final class PowertrainWorld implements AutoCloseable {
         if (!prepared) throw new IllegalStateException("No prepared substep");
         prepared = false;
         for (var graph : active) graph.finish();
-        if (!vehicles) return;
+        worldStep++;
+        for (var frame : frames) frame.capture(worldStep, vehicles ? dt : Double.NaN, states);
+        if (!vehicles) {
+            for (var frame : frames) frame.observe(false);
+            return;
+        }
         vehicles = false;
         for (var shaft : shafts) {
             // 已求解但途中换车的转子也要向预留它的电网结算，业务读数只发布给有效代次。
@@ -265,6 +295,8 @@ public final class PowertrainWorld implements AutoCloseable {
             }
         }
         for (var owner : controllers) owner.energyGrid.settleTraction(dt);
+        boolean observe = previewEnabled || PowertrainTrace.isEnabled();
+        for (var frame : frames) frame.observe(observe);
     }
 
     /** @return 物理线程可读的轴，读数只在本步有效，未求解或失效时返回空 */
@@ -286,6 +318,9 @@ public final class PowertrainWorld implements AutoCloseable {
         for (var graph : active) graph.detach();
         active = new PowertrainGraph[0];
         controllers = new SubsystemController[0];
+        for (var frame : frames) frame.invalidate();
+        frames = new PowertrainFrame[0];
+        byOwner.clear();
         snapshots = new PowertrainWiring[0];
         shafts = new Shaft[0];
         index = Map.of();

@@ -1,0 +1,645 @@
+package io.github.sweetzonzi.machine_max.common.mech.energy.powertrain;
+
+import com.jme3.bullet.joints.New6Dof;
+import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.damage.SubPartArmor;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
+import jme3utilities.math.MyQuaternion;
+
+import java.util.*;
+
+import static io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.PowertrainWiring.Mount;
+import static io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.ShaftCircuit.*;
+
+/**
+ * 一个潜在机械分量的旁路选挡，包含暂时被空挡隔开的轴。物理线程在 finish 后采样。
+ * 只保留最近一轮比较结果，所有候选共用同一份工作区。没有提交控制的入口。
+ */
+public final class ShiftPreview {
+    public enum Reason {
+        WAITING, REPLAY_MISMATCH, UNAVAILABLE, CONFLICT, PEDAL_OR_SHIFT, BRAKING, NO_DRIVE,
+        UNSTABLE_CONTACT, TURNING, DIRECTION_UNAVAILABLE, PROTECTION, HOLD, IMPROVEMENT
+    }
+    private static final int BUDGET = 128;
+    private final PowertrainFrame frame;
+    private final PowertrainFrame.Reading[] nodes;
+    private final AbstractGroundControllerSubsystem[] controllers;
+    private final int[] sources, axles, boxes;
+    private final GearProjection model;
+    private final Quaternion orientation = new Quaternion();
+    private final Vector3f right = new Vector3f(), axis = new Vector3f();
+    private final Vector3f forward = new Vector3f(), velocity = new Vector3f();
+    private final WheelBoundary[] boundaries;
+
+    // 只在接线或真实关节发生变化时找胎面。半径取当前激活形状，不能固定在初次采样值。
+    private static final class WheelBoundary {
+        final New6Dof joint;
+        final SubPart[] tires;
+        final SubPart sprocket;
+        final double trackRadius;
+        SubPart contact;
+
+        WheelBoundary(Shaft shaft) {
+            joint = shaft.joint;
+            if (shaft.system() instanceof TrackDriverSubsystem track) {
+                sprocket = track.drivenSubPart();
+                trackRadius = track.getRollingRadius();
+                tires = new SubPart[0];
+            } else {
+                sprocket = null;
+                trackRadius = 0;
+                var parts = new ArrayList<SubPart>();
+                ((WheelDriverSubsystem) shaft.system()).forEachWheelCandidate(parts::add);
+                tires = parts.toArray(SubPart[]::new);
+            }
+        }
+
+        double sampleRadius() {
+            if (sprocket != null) return trackRadius;
+            double radius = 0;
+            float nearest = Float.POSITIVE_INFINITY;
+            contact = null;
+            for (var tire : tires) {
+                float r = tire.getMaxActiveWheelRadius();
+                if (!(r > 0)) continue;
+                radius = Math.max(radius, r);
+                float distance = tire.wheelSupportContactDistance();
+                if (distance < nearest) {
+                    nearest = distance;
+                    contact = tire;
+                }
+            }
+            return radius;
+        }
+
+        boolean trackSupported() {
+            var link = sprocket.trackLink;
+            if (!SubPartArmor.hasLiveTrack(link)) return false;
+            var members = link.members();
+            for (int i = 0; i < members.size(); i++) if (members.get(i).isWheelSupported()) return true;
+            return false;
+        }
+    }
+
+    private final double[] wheels, perMeter, maxTorque, maxSpeed, budget;
+    private final double[] net, steady, rotor, capacity, sustained, opening, recommendedOpening;
+    private final double[][] rows;
+    private final double[] actualLocks;
+    private final int[] current, trial, best;
+    private final int[][] options;
+    private final int[] count, cursor;
+    private final double[] shiftDuration, starts, ends, freeTime;
+    private final ShiftScore hold = new ShiftScore(), score = new ShiftScore(), winner = new ShiftScore();
+    private AbstractGroundControllerSubsystem driver;
+    private Reason reason = Reason.WAITING;
+    private int direction, stages, candidates, firstBox;
+    private long step;
+    private boolean bounded;
+    private double dt, horizon, floor, stableSeconds;
+    private double gainError, torqueError, capacityError;
+    private final double[] bestStarts;
+
+    ShiftPreview(PowertrainFrame frame, List<Mount> group, AbstractGroundControllerSubsystem[] controllers) {
+        this.frame = frame;
+        this.controllers = controllers;
+        int n = group.size();
+        nodes = new PowertrainFrame.Reading[n];
+        int locks = 0;
+        Map<Mount, Integer> local = new IdentityHashMap<>();
+        for (int i = 0; i < n; i++) {
+            Mount m = group.get(i);
+            local.put(m, i);
+            nodes[i] = frame.readings[m.index];
+            if (m.kind == Kind.DIFFERENTIAL) locks += Math.max(0, m.outputs.size() - 1);
+        }
+        int[][] targets = new int[n][];
+        double[][] ratios = new double[n][];
+        for (int i = 0; i < n; i++) {
+            var outputs = group.get(i).outputs;
+            targets[i] = new int[outputs.size()];
+            ratios[i] = new double[outputs.size()];
+            for (int j = 0; j < outputs.size(); j++) {
+                var edge = outputs.get(j);
+                targets[i][j] = local.getOrDefault(edge.destination, -1);
+                ratios[i][j] = edge.ratio;
+            }
+        }
+        sources = indices(Kind.SOURCE);
+        axles = indices(Kind.AXLE);
+        boxes = indices(Kind.GEAR);
+        model = new GearProjection(targets, ratios, axles);
+        int a = axles.length, s = sources.length, b = boxes.length;
+        wheels = new double[a];
+        boundaries = new WheelBoundary[a];
+        perMeter = new double[a];
+        maxTorque = new double[a];
+        maxSpeed = new double[a];
+        budget = new double[a];
+        for (int i = 0; i < a; i++) {
+            var axle = (IDriveAxle) nodes[axles[i]].mount.system;
+            maxTorque[i] = axle.maxDriveTorque();
+            maxSpeed[i] = axle.maxDriveSpeed();
+        }
+        net = new double[s];
+        steady = new double[s];
+        rotor = new double[s];
+        opening = new double[s];
+        recommendedOpening = new double[s];
+        freeTime = new double[s];
+        rows = new double[s + locks][a];
+        actualLocks = new double[locks];
+        capacity = new double[rows.length];
+        sustained = new double[rows.length];
+        current = new int[b];
+        trial = new int[b];
+        best = new int[b];
+        options = new int[b][];
+        for (int i = 0; i < b; i++) options[i] = new int[box(i).gearRatios.length + 1];
+        count = new int[b];
+        cursor = new int[b];
+        shiftDuration = new double[b];
+        starts = new double[b];
+        ends = new double[b];
+        bestStarts = new double[b];
+    }
+
+    private int[] indices(Kind kind) {
+        int size = 0;
+        for (var r : nodes) if (r.mount.kind == kind) size++;
+        int[] result = new int[size];
+        for (int i = 0, j = 0; i < nodes.length; i++) if (nodes[i].mount.kind == kind) result[j++] = i;
+        return result;
+    }
+
+    boolean contains(Object system) {
+        for (var node : nodes) if (node.mount.system == system) return true;
+        return false;
+    }
+
+    private GearboxSubsystem box(int i) { return (GearboxSubsystem) nodes[boxes[i]].mount.system; }
+    void restart() { stableSeconds = 0; }
+    public Reason reason() { return frame.observing() ? reason : Reason.WAITING; }
+    public long worldStep() { return step; }
+    public int evaluated() { return candidates; }
+    public int stages() { return stages; }
+    public boolean bounded() { return bounded; }
+    public double maxGainError() { return gainError; }
+    public double maxTorqueError() { return torqueError; }
+    public double maxCapacityError() { return capacityError; }
+    public double holdImpulse() { return hold.impulse; }
+    public double predictedImpulse() { return winner.impulse; }
+    public double slipHeat() { return winner.heat; }
+    public boolean divergingSlip() { return winner.diverging; }
+    public double impulseUncertainty() { return winner.uncertainty; }
+    public double predictedOutage() { return winner.outage; }
+
+    /** 挡位表下标。非本组或读数失效返回 -1。 */
+    public int suggestedGear(GearboxSubsystem gearbox) {
+        if (frame.observing()) for (int i = 0; i < boxes.length; i++) if (box(i) == gearbox) return best[i];
+        return -1;
+    }
+
+    public double shiftStart(GearboxSubsystem gearbox) {
+        if (frame.observing()) for (int i = 0; i < boxes.length; i++)
+            if (box(i) == gearbox && best[i] != current[i]) return bestStarts[i];
+        return Double.NaN;
+    }
+
+    /** 建议的电机轴向开度，未能验证方向时不可用。 */
+    public double suggestedOpening(MotorSubsystem motor) {
+        if (frame.observing()) for (int i = 0; i < sources.length; i++)
+            if (nodes[sources[i]].mount.system == motor) return recommendedOpening[i];
+        return Double.NaN;
+    }
+
+    private void remember() {
+        winner.copy(score);
+        System.arraycopy(trial, 0, best, 0, boxes.length);
+        System.arraycopy(starts, 0, bestStarts, 0, boxes.length);
+        System.arraycopy(opening, 0, recommendedOpening, 0, opening.length);
+    }
+
+    private boolean project(boolean replay, double time) {
+        for (int i = 0; i < nodes.length; i++) {
+            var node = nodes[i];
+            var shaft = node.shaft;
+            boolean gear = node.mount.kind == Kind.GEAR;
+            boolean usable = shaft != null && !shaft.conflict && shaft.connection == State.READY
+                    && (shaft.available == State.READY || gear && shaft.available == State.OPEN
+                    && shaft.system().isActive() && node.edges.length == 1 && node.edges[0] == State.READY);
+            model.gear[i] = usable ? 1 : 0;
+            if (usable) for (int j = 0; j < model.released[i].length; j++)
+                model.released[i][j] = shaft.released(j);
+        }
+        for (int i = 0; i < boxes.length; i++) {
+            int node = boxes[i];
+            if (model.gear[node] == 0) continue;
+            if (replay || trial[i] == current[i]) model.gear[node] = nodes[node].shaft.ratio;
+            else if (time < starts[i]) model.gear[node] = nodes[node].shaft.ratio;
+            else model.gear[node] = time < ends[i] ? 0 : box(i).gearRatios[trial[i]];
+        }
+        for (int i = 0; i < axles.length; i++) {
+            var a = nodes[axles[i]];
+            wheels[i] = replay ? a.shaft.priorSpeed : a.speed;
+            budget[i] = Math.abs(wheels[i]) < maxSpeed[i] ? maxTorque[i] : 0;
+        }
+        return model.solve(wheels);
+    }
+
+    // 限滑的首出口随转向离合释放而变化。实际提交按上次轴速采样，候选按新机构折算。
+    private boolean locks(boolean replay) {
+        int row = sources.length;
+        Arrays.fill(capacity, row, capacity.length, 0);
+        if (replay) Arrays.fill(actualLocks, 0);
+        for (int i = 0; i < nodes.length; i++) {
+            if (!(nodes[i].mount.system instanceof TransmissionSubsystem diff) || !model.connected[i]) continue;
+            double mean = replay ? nodes[i].shaft.priorSpeed : model.speed[i];
+            int first = -1;
+            double spread = 0;
+            for (int j = 0; j < model.targets[i].length; j++) {
+                if (model.released[i][j]) continue;
+                if (first < 0) first = j;
+                int target = model.targets[i][j];
+                double speed = replay ? nodes[target].shaft.priorSpeed : model.speed[target];
+                spread = Math.max(spread, Math.abs(speed * model.ratios[i][j] - mean));
+            }
+            if (first < 0) continue;
+            double fraction = diff.previewLockFraction(mean, spread);
+            for (int j = first + 1; j < model.targets[i].length; j++) {
+                if (model.released[i][j]) continue;
+                int left = model.targets[i][first], right = model.targets[i][j];
+                double limit = Double.POSITIVE_INFINITY;
+                for (int w = 0; w < wheels.length; w++) {
+                    double gain = model.ratios[i][first] * model.gains[left][w]
+                            - model.ratios[i][j] * model.gains[right][w];
+                    rows[row][w] = gain;
+                    if (gain != 0) limit = Math.min(limit, maxTorque[w] / Math.abs(gain));
+                }
+                if (!Double.isFinite(limit)) return false;
+                if (replay) {
+                    var r = nodes[i];
+                    if (!r.valid) return false;
+                    int lock = r.graph.lockRow(r.shaft, r.mount.outputs.get(j).slot);
+                    if (lock < 0) return false;
+                    actualLocks[row - sources.length] = r.graph.driveLimit(lock);
+                }
+                capacity[row++] = limit * fraction;
+            }
+        }
+        return true;
+    }
+
+    private double torque(int i, double speed, double command) {
+        var s = nodes[sources[i]].shaft;
+        if (s.system() instanceof EngineSubsystem engine)
+            return engine.torqueAt(speed, command, dt, engine.isActive());
+        return ((MotorSubsystem) s.system()).torqueAt(speed, command, dt, s.energy);
+    }
+
+    private double clutch(int i, double speed, double torque) {
+        var system = nodes[sources[i]].mount.system;
+        return system instanceof EngineSubsystem e ? e.clutchCapacity(speed, torque, dt)
+                : ((MotorSubsystem) system).clutchCapacity();
+    }
+
+    private void limit(double[] capacities) {
+        for (int w = 0; w < wheels.length; w++) PowertrainGraph.limitWheel(rows, capacities, w, budget[w]);
+    }
+
+    private boolean replay() {
+        gainError = torqueError = capacityError = 0;
+        if (!project(true, 0) || !locks(true)) return false;
+        for (int i = 0; i < sources.length; i++) {
+            int node = sources[i];
+            var r = nodes[node];
+            var source = (ITorqueProvider) r.mount.system;
+            double torque = torque(i, r.start, r.shaft.opening);
+            double request = clutch(i, r.start, torque);
+            torqueError = Math.max(torqueError, Math.abs(torque - r.torque));
+            capacityError = Math.max(capacityError, Math.abs(request - r.request));
+            rows[i] = model.gains[node];
+            capacity[i] = model.connected[node] ? request : 0;
+            if (model.connected[node] != (r.row >= 0)) return false;
+            for (int w = 0; w < wheels.length; w++) {
+                double gain = frame.gain(source, (IDriveAxle) nodes[axles[w]].mount.system);
+                gainError = Math.max(gainError, Math.abs(gain - rows[i][w]));
+            }
+        }
+        limit(capacity);
+        for (int i = 0; i < sources.length; i++)
+            capacityError = Math.max(capacityError, Math.abs(capacity[i] - nodes[sources[i]].capacity));
+        for (int i = 0; i < actualLocks.length; i++)
+            capacityError = Math.max(capacityError, Math.abs(capacity[sources.length + i] - actualLocks[i]));
+        return gainError <= 1e-8 && torqueError <= 1e-6 && capacityError <= 1e-6;
+    }
+
+    private double projection(double[] row) {
+        double sum = 0;
+        for (int w = 0; w < wheels.length; w++) sum += row[w] * perMeter[w];
+        return direction * sum;
+    }
+
+    /** 评估一个接通状态。轮速固定，不模拟车辆、接触或电网的演化。 */
+    private boolean stage(double time, double duration, boolean last) {
+        if (stages >= BUDGET) {
+            bounded = true;
+            return false;
+        }
+        stages++;
+        if (!project(false, time) || !locks(false)) return false;
+        System.arraycopy(capacity, sources.length, sustained, sources.length, capacity.length - sources.length);
+        for (int i = 0; i < sources.length; i++) {
+            int node = sources[i];
+            var r = nodes[node];
+            var system = r.mount.system;
+            var engine = system instanceof EngineSubsystem e ? e : null;
+            double inertia = engine != null ? engine.attr.staticAttribute.inertia
+                    : ((MotorSubsystem) system).attr.staticAttribute.inertia;
+            double sync = model.speed[node];
+            rows[i] = model.gains[node];
+            double cmd = r.shaft.opening;
+            boolean controlled = driver != null && driver.controlsSource((ITorqueProvider) system);
+            if (!model.connected[node]) {
+                freeTime[i] += duration;
+                opening[i] = capacity[i] = sustained[i] = 0;
+                // 不能把断轴、奇异支路或共箱断流当成永久摘除一个负载的手段。
+                if (last && r.row >= 0) return false;
+                continue;
+            }
+            if (system.isActive()) {
+                double red = engine != null ? engine.RED_LINE_SPEED : ((MotorSubsystem) system).RED_LINE_SPEED;
+                if (Math.abs(sync) > red || engine != null && sync < -2) return false;
+                if (controlled && cmd != 0) {
+                    cmd = ShiftScore.driveOpening(rows[i], perMeter, direction, engine == null, cmd);
+                    if (!Double.isFinite(cmd)) return false;
+                }
+            }
+            opening[i] = cmd;
+            double speed = r.speed;
+            if (freeTime[i] > 0) {
+                double coast = torque(i, speed, 0) * freeTime[i] / inertia;
+                speed += Math.copySign(Math.min(Math.abs(coast), Math.abs(speed)), coast);
+            }
+            rotor[i] = speed;
+            net[i] = torque(i, speed, cmd);
+            steady[i] = torque(i, sync, cmd);
+            capacity[i] = clutch(i, speed, net[i]);
+            sustained[i] = clutch(i, sync, steady[i]);
+            if (!Double.isFinite(capacity[i]) || !Double.isFinite(sustained[i])) return false;
+        }
+        limit(capacity);
+        limit(sustained);
+        boolean drives = false;
+        for (int i = 0; i < sources.length; i++)
+            drives |= projection(rows[i]) * opening[i] > 0 && capacity[i] > 0;
+        if (!drives) score.outage += duration;
+        if (last && !drives) return false;
+        for (int i = 0; i < sources.length; i++) {
+            if (!model.connected[sources[i]]) continue;
+            var system = nodes[sources[i]].mount.system;
+            double inertia = system instanceof EngineSubsystem e ? e.attr.staticAttribute.inertia
+                    : ((MotorSubsystem) system).attr.staticAttribute.inertia;
+            score.addSource(projection(rows[i]), rotor[i], model.speed[sources[i]], inertia, net[i],
+                    capacity[i], steady[i], sustained[i], duration);
+        }
+        for (int i = sources.length; i < rows.length; i++)
+            score.uncertainty += Math.abs(projection(rows[i])) * Math.max(capacity[i], sustained[i]) * duration;
+        return Double.isFinite(score.impulse) && Double.isFinite(score.heat);
+    }
+
+    private boolean evaluate(int delayed, double delay) {
+        score.reset();
+        Arrays.fill(freeTime, 0);
+        for (int i = 0; i < boxes.length; i++) {
+            starts[i] = i == delayed ? delay : 0;
+            ends[i] = starts[i] + (trial[i] == current[i] ? 0 : shiftDuration[i]);
+        }
+        double t = 0;
+        while (t < horizon) {
+            double end = horizon;
+            for (double e : ends) if (e > t) end = Math.min(end, e);
+            boolean last = end == horizon;
+            if (last) for (double e : ends) if (e >= horizon) return false;
+            if (!stage(t, end - t, last)) return false;
+            t = end;
+        }
+        return true;
+    }
+
+    private void compare(int delayed, double delay, boolean holdFeasible) {
+        if (!evaluate(delayed, delay)) return;
+        if (holdFeasible && !score.beats(hold, floor)) return;
+        double difference = score.impulse - score.uncertainty - (winner.impulse - winner.uncertainty);
+        if (difference > 1e-8 || Math.abs(difference) <= 1e-8
+                && (score.heat < winner.heat || score.heat == winner.heat && score.outage < winner.outage)) {
+            remember();
+            reason = holdFeasible ? Reason.IMPROVEMENT : Reason.PROTECTION;
+        }
+    }
+
+    private void testCandidate(boolean holdFeasible) {
+        candidates++;
+        compare(-1, 0, holdFeasible);
+        int first = -1, second = -1;
+        for (int i = 0; i < trial.length; i++) if (trial[i] != current[i]) {
+            if (first < 0) first = i;
+            else if (second < 0) second = i;
+            else return;
+        }
+        if (second >= 0) {
+            compare(second, shiftDuration[first], holdFeasible);
+            compare(first, shiftDuration[second], holdFeasible);
+        }
+    }
+
+    private void search(boolean holdFeasible) {
+        // 保挡已评。先覆盖单箱，再枚举成对及多箱联动。大组按组内顺序轮换起点。
+        for (int delta = 1; delta <= 2; delta++) {
+            for (int k = 0; k < boxes.length; k++) {
+                int i = (firstBox + k) % boxes.length;
+                for (int a = 1; a < count[i]; a++) {
+                    trial[i] = options[i][a];
+                    if (delta == 1) testCandidate(holdFeasible);
+                    else for (int l = k + 1; l < boxes.length; l++) {
+                        int j = (firstBox + l) % boxes.length;
+                        for (int b = 1; b < count[j]; b++) {
+                            trial[j] = options[j][b];
+                            testCandidate(holdFeasible);
+                            if (bounded) return;
+                        }
+                        trial[j] = current[j];
+                    }
+                    if (bounded) return;
+                }
+                trial[i] = current[i];
+            }
+        }
+        if (boxes.length < 3) return;
+        Arrays.fill(cursor, 0);
+        while (!bounded) {
+            int at = 0;
+            while (at < boxes.length && ++cursor[at] == count[at]) cursor[at++] = 0;
+            if (at == boxes.length) break;
+            int changed = 0;
+            for (int i = 0; i < boxes.length; i++) {
+                trial[i] = options[i][cursor[i]];
+                if (cursor[i] != 0) changed++;
+            }
+            if (changed >= 3) testCandidate(holdFeasible);
+        }
+    }
+
+    private void choices(int i, boolean allowAll) {
+        var box = box(i);
+        count[i] = 1;
+        options[i][0] = current[i];
+        if (driver == null || !driver.permitsShift(box) || !box.isActive()) return;
+        double[] ratios = box.gearRatios;
+        double now = ratios[current[i]];
+        int higher = -1, lower = -1;
+        for (int g = 0; g < ratios.length; g++) {
+            double ratio = ratios[g];
+            if (g == current[i] || ratio == 0 || !Double.isFinite(ratio)) continue;
+            if (allowAll || now == 0) options[i][count[i]++] = g;
+            else if (ratio * now > 0) {
+                if (Math.abs(ratio) < Math.abs(now)
+                        && (higher < 0 || Math.abs(ratio) > Math.abs(ratios[higher]))) higher = g;
+                if (Math.abs(ratio) > Math.abs(now)
+                        && (lower < 0 || Math.abs(ratio) < Math.abs(ratios[lower]))) lower = g;
+            }
+        }
+        if (higher >= 0) options[i][count[i]++] = higher;
+        if (lower >= 0) options[i][count[i]++] = lower;
+    }
+
+    private Reason assess(double elapsed) {
+        if (!frame.current()) return Reason.WAITING;
+        for (var r : nodes) {
+            if (r.shaft == null || r.shaft.conflict || r.state == State.INVALID || r.state == State.CYCLE)
+                return Reason.UNAVAILABLE;
+            if (!r.valid && (r.mount.kind == Kind.AXLE || r.mount.kind == Kind.SOURCE)) return Reason.WAITING;
+        }
+        if (!replay()) return Reason.REPLAY_MISMATCH;
+        for (int i = 0; i < boxes.length; i++)
+            if (current[i] < 0 || current[i] >= box(i).gearRatios.length) return Reason.UNAVAILABLE;
+        driver = null;
+        for (var ctrl : controllers) {
+            if (!ctrl.isActive()) continue;
+            for (int source : sources) if (ctrl.controlsSource((ITorqueProvider) nodes[source].mount.system)) {
+                if (driver != null && driver != ctrl) return Reason.CONFLICT;
+                driver = ctrl;
+            }
+        }
+        if (driver == null) {
+            stableSeconds = 0;
+            return Reason.NO_DRIVE;
+        }
+        direction = driver.requestedDirection();
+        double speed = driver.speed;
+        driver.getSubPart().body.getPhysicsRotation(orientation);
+        MyQuaternion.rotate(orientation, Vector3f.UNIT_X, right);
+        boolean stable = true, launch = Math.abs(speed) < .5;
+        floor = 0;
+        for (int i = 0; i < wheels.length; i++) {
+            var node = nodes[axles[i]];
+            var boundary = boundaries[i];
+            if (boundary == null || boundary.joint != node.shaft.joint) {
+                boundary = boundaries[i] = new WheelBoundary(node.shaft);
+                stableSeconds = 0;
+            }
+            double radius = boundary.sampleRadius();
+            if (!(radius > 0) || !Double.isFinite(radius)) return Reason.UNAVAILABLE;
+            boundary.joint.getAxis(0, axis);
+            // 车头为局部 -Z。轴沿 -X 正转时，轮底线速度为 +Z，纯滚动车速指向 -Z。
+            double alignment = -right.dot(axis);
+            if (!Double.isFinite(alignment) || Math.abs(alignment) < .1) return Reason.UNAVAILABLE;
+            perMeter[i] = alignment / radius;
+            floor += maxTorque[i] * Math.abs(perMeter[i]);
+            double rolling = node.speed * radius;
+            launch &= Math.abs(rolling) < 1;
+            if (boundary.sprocket == null) {
+                stable &= boundary.contact != null && boundary.contact.wheelSlip(axis, forward, velocity) < .25;
+            } else {
+                stable &= boundary.trackSupported()
+                        && Math.abs(rolling * alignment - speed) < Math.max(.5, .25 * Math.abs(speed));
+            }
+        }
+        stableSeconds = stable ? stableSeconds + elapsed : 0;
+        if (direction == 0) return Reason.NO_DRIVE;
+        if (driver.actualBrake > .01 || driver.actualHandBrake > .01
+                || !launch && speed * direction < 0) return Reason.BRAKING;
+        if (Math.abs(driver.actualSteering) > .15) return Reason.TURNING;
+        horizon = 1;
+        for (int i = 0; i < boxes.length; i++) {
+            var box = box(i);
+            if (box.isShifting() || !box.isClutched()) return Reason.PEDAL_OR_SHIFT;
+            shiftDuration[i] = Math.ceil(box.attr.staticAttribute.switchTime / dt - 1e-6) * dt;
+            horizon = Math.max(horizon, shiftDuration[i] + .5);
+            choices(i, launch);
+        }
+        floor *= horizon * .01;
+        candidates++;
+        boolean feasible = evaluate(-1, 0);
+        if (feasible) {
+            hold.copy(score);
+            remember();
+        } else winner.impulse = Double.NEGATIVE_INFINITY;
+        // 不可信支承只展示现挡，不根据空转轮速建议升挡。
+        if (!stable || stableSeconds < .15) return Reason.UNSTABLE_CONTACT;
+        reason = feasible ? Reason.HOLD : Reason.DIRECTION_UNAVAILABLE;
+        search(feasible);
+        if (bounded && boxes.length > 0) firstBox = (firstBox + 1) % boxes.length;
+        if (!Double.isFinite(winner.impulse)) winner.impulse = Double.NaN;
+        return reason;
+    }
+
+    void sample(double elapsed) {
+        step = frame.worldStep();
+        dt = frame.stepSeconds();
+        stages = candidates = 0;
+        bounded = false;
+        hold.reset();
+        winner.reset();
+        hold.impulse = winner.impulse = gainError = torqueError = capacityError = Double.NaN;
+        Arrays.fill(recommendedOpening, Double.NaN);
+        Arrays.fill(bestStarts, Double.NaN);
+        for (int i = 0; i < boxes.length; i++) current[i] = best[i] = trial[i] = box(i).getCurrentGear();
+        reason = assess(elapsed);
+        if (reason != Reason.HOLD && reason != Reason.IMPROVEMENT && reason != Reason.PROTECTION
+                && !Double.isFinite(winner.impulse)) winner.impulse = Double.NaN;
+        if (reason == Reason.UNAVAILABLE || reason == Reason.WAITING || reason == Reason.REPLAY_MISMATCH)
+            stableSeconds = 0;
+        if (PowertrainTrace.isEnabled()) log();
+    }
+
+    private void log() {
+        var system = nodes[sources[0]].mount.system;
+        for (int i = 0; i < boxes.length; i++)
+            PowertrainTrace.log(system.getLevel(), system.physicsTickCount, 1, "shift-box",
+                    "{} worldStep={} box={} actual={} suggested={} startS={} state={} in={} out={}",
+                    nodes[boxes[i]].mount.key, step, i, current[i], best[i], shiftStart(box(i)),
+                    frame.state(box(i)), frame.boxInputOmega(box(i)), frame.boxOutputOmega(box(i)));
+        for (int a : axles) {
+            var axle = (IDriveAxle) nodes[a].mount.system;
+            PowertrainTrace.log(system.getLevel(), system.physicsTickCount, 1, "shift-axle",
+                    "{} worldStep={} state={} drive={} lock={} brake={} net={}",
+                    nodes[a].mount.key, step, frame.state(axle), frame.driveImpulse(axle), frame.lockTransfer(axle),
+                    frame.brakeImpulse(axle), frame.netImpulse(axle));
+            for (int i = 0; i < sources.length; i++) {
+                var source = (ITorqueProvider) nodes[sources[i]].mount.system;
+                PowertrainTrace.log(system.getLevel(), system.physicsTickCount, 1, "shift-path",
+                        "{} to={} worldStep={} source={} gain={} direct={} slip={} limit={} clutch={}",
+                        nodes[sources[i]].mount.key, nodes[a].mount.key, step, i, frame.gain(source, axle),
+                        frame.driveImpulseFrom(source, axle), frame.sourceSlip(source), frame.clutchLimit(source),
+                        frame.clutchImpulse(source));
+            }
+        }
+        PowertrainTrace.log(system.getLevel(), system.physicsTickCount, 1, "shift-preview",
+                "{} worldStep={} reason={} actual={} suggested={} starts={} motorOrEngine={} holdNs={} predictedNs={} heatJ={} diverging={} uncertaintyNs={} outageS={} tried={} stages={} bounded={} errorK={} errorTorque={} errorLimit={}",
+                nodes[sources[0]].mount.key, step, reason, Arrays.toString(current), Arrays.toString(best),
+                Arrays.toString(bestStarts), Arrays.toString(recommendedOpening), hold.impulse, winner.impulse,
+                winner.heat, winner.diverging, winner.uncertainty, winner.outage, candidates, stages, bounded, gainError, torqueError, capacityError);
+    }
+}

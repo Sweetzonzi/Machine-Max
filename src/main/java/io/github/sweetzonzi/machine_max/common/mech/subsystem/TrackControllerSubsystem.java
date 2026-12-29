@@ -1,7 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import com.jme3.math.Vector3f;
-import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.TrackControlSignal;
@@ -62,8 +61,9 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
     @Override
     public boolean isActive() {
         if (!super.isActive()) return false;
-        for (TrackBinding binding : trackBindings) {
-            if (binding.drive().isDriveUsable()) return true;
+        List<TrackBinding> bindings = trackBindings;
+        for (int i = 0; i < bindings.size(); i++) {
+            if (bindings.get(i).drive().isDriveUsable()) return true;
         }
         return false;
     }
@@ -266,7 +266,7 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
      */
     @Override
     protected int autoGearShift(GearboxSubsystem gearbox, float engineSpeed, byte direction) {
-        if (!ControlPreference.shouldAutoSwitchGear(this)) {
+        if (!sampleAutoShiftPermission()) {
             return super.autoGearShift(gearbox, engineSpeed, direction);
         }
 

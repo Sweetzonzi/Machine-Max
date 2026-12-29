@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-public class WheelDriverSubsystem extends BasicSubsystem {
+public class WheelDriverSubsystem extends BasicSubsystem implements IDriveAxle {
     private final RollingAxis rolling = new RollingAxis();
     private final SignalSlotKey[] controls, moves;
     @Getter
@@ -165,9 +165,16 @@ public class WheelDriverSubsystem extends BasicSubsystem {
      * 物理线程按真实关节轴读取两端相对转速。
      * @return 前进为正的滚动角速度，单位 rad/s，脱开时返回零
      */
+    @Override
     public float getRollingSpeed() {
         return rolling.speed(connector == null ? null : connector.joint);
     }
+
+    @Override
+    public double maxDriveTorque() { return attr.staticAttribute.rollingAxis.maxForce(); }
+
+    @Override
+    public double maxDriveSpeed() { return attr.staticAttribute.rollingAxis.maxRpm() * Math.PI / 30; }
 
     /**
      * 物理线程：轮毂自身及一跳胎面的最大激活半径（m），无轮面时为 0。
@@ -176,6 +183,7 @@ public class WheelDriverSubsystem extends BasicSubsystem {
      *
      * @return 所有候选有效轮面的最大激活半径（m），无有效驱动连接或轮面时返回 0
      */
+    @Override
     public float getRollingRadius() {
         SubPart driven = drivenWheel();
         if (driven == null) return 0f;
@@ -236,13 +244,7 @@ public class WheelDriverSubsystem extends BasicSubsystem {
      * @param sink 接收候选胎面的回调，在调用线程同步执行；回调不得修改连接拓扑
      */
     void forEachWheelSurfaceBody(Consumer<SubPart> sink) {
-        SubPart driven = drivenWheel();
-        if (driven == null) return;
-        if (driven.getMaxActiveWheelRadius() > 0f) sink.accept(driven);
-        for (var link : driven.orderedConnectors()) {
-            SubPart coupled = coupledWheel(link);
-            if (coupled != null && !coupled.isRemoved && coupled.getMaxActiveWheelRadius() > 0f) sink.accept(coupled);
-        }
+        forEachWheelCandidate(sink, true);
     }
 
     /**
@@ -256,6 +258,22 @@ public class WheelDriverSubsystem extends BasicSubsystem {
         var drivenConnector = connector.attachedConnector;
         if (drivenConnector == null || drivenConnector.attachedConnector != connector) return null;
         return drivenConnector.subPart.isRemoved ? null : drivenConnector.subPart;
+    }
+
+    /** 在试算组建立时枚举可能的胎面。条件开关由试算按步读取。 */
+    public void forEachWheelCandidate(Consumer<SubPart> sink) {
+        forEachWheelCandidate(sink, false);
+    }
+
+    private void forEachWheelCandidate(Consumer<SubPart> sink, boolean activeOnly) {
+        var driven = drivenWheel();
+        if (driven == null) return;
+        if (!activeOnly || driven.getMaxActiveWheelRadius() > 0f) sink.accept(driven);
+        for (var link : driven.orderedConnectors()) {
+            SubPart coupled = coupledWheel(link);
+            if (coupled != null && !coupled.isRemoved && (!activeOnly || coupled.getMaxActiveWheelRadius() > 0f))
+                sink.accept(coupled);
+        }
     }
 
     /**
