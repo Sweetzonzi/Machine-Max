@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Machine-Max · 武器快切与射击模式</title>
+  <style>
+    :root { color-scheme: light dark; background: #10191e; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
+    #mm-quick-fire { width: min(100vw, 177.778vh, 1440px); }
+    svg { display: block; }
+  </style>
+</head>
+<body>
+<div id="mm-quick-fire" lang="zh-CN" aria-label="长按 Tab 武器快切试装">
+  <div class="mq-game mq-side" aria-label="悬停武器显示发射点，悬停模式展开选档"></div>
+  <template id="mq-frame">
+    <div class="mq-world" aria-hidden="true">
+      <svg class="mq-land" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges">
+        <path fill="var(--cloud)" opacity=".55" d="M0 60H230V78H347V110H137V125H0ZM502 120H582V97H779V124H868V140H652V151H502ZM943 36H1160V49H1280V98H1030V74H943Z"/>
+        <path fill="var(--cloud)" opacity=".32" d="M84 145H248V160H290V176H84ZM350 33H520V57H350ZM778 172H968V188H778Z"/>
+        <g class="mq-hills"></g>
+        <path fill="var(--earth)" d="M0 419H1280V720H0Z"/>
+        <g class="mq-grass"></g>
+        <path fill="var(--far-road)" d="M534 414H563V422H637V437H699V454H782V473H811V497H780V515H734V551H690V588H665V636H702V681H772V720H344V657H405V615H447V570H492V543H550V514H592V496H636V477H666V462H643V448H610V438H568V425H534Z"/>
+        <path fill="var(--sun-road)" d="M574 545H717V559H574ZM488 595H548V608H488ZM608 457H673V465H608ZM628 507H766V513H628ZM464 640H642V668H464Z"/>
+        <g class="mq-trees"></g>
+      </svg>
+      <div class="mq-fade"></div>
+      <svg class="mq-sight" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M4 22H14M30 22H40M22 4V14M22 30V40M20 22H24"/>
+      </svg>
+      <div class="mq-limit" hidden></div>
+      <div class="mq-replay" hidden><span>命中回放</span><svg viewBox="0 0 160 52" fill="none" stroke="currentColor"><path d="M31 41V25L43 19H49L56 11H87L95 17H111L130 25V41ZM50 21L71 26H119M72 26V41M63 11V7H80V11"/><path d="M0 9L102 35" stroke-width="2" stroke-dasharray="5 2"/><circle cx="95" cy="33" r="5"/></svg></div>
+    </div>
+    <div class="mq-projection" aria-label="机体正视图与武器挂点">
+      <svg viewBox="0 0 372 476" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="bevel" aria-hidden="true">
+        <g opacity=".66" fill="var(--shell)">
+          <path d="M164 100V75L171 65H201L208 75V100L196 111H176ZM171 65L156 42V75L164 84M201 65L216 42V75L208 84"/>
+          <path d="M164 79L180 83H192L208 79L203 92L194 95L186 105L178 95L169 92Z"/>
+          <path d="M174 85H198L193 90H179Z" fill="currentColor"/>
+          <path d="M170 106H202L226 120L253 115L260 141L234 159L214 195V213L205 222H167L158 213V195L138 159L112 141L119 115L146 120Z"/>
+          <path d="M117 125L135 146L158 147L170 169H202L214 147L237 146L255 125M139 117L164 136L170 152H202L208 136L233 117M167 115H205L198 136H174ZM165 181H207V212H165ZM171 187H201M171 196H201M171 205H201"/>
+          <path d="M154 213L143 228L151 252L176 265H196L221 252L229 228L218 213L204 224H168Z"/>
+          <path d="M160 222L170 250L186 258L202 250L212 222M175 229H197V242H175Z"/>
+          <g class="mq-half">
+            <path d="M122 117L111 89H72L56 106L46 145L86 155L117 145Z"/>
+            <path d="M54 134L67 105H104L115 126L93 137ZM73 158L67 192L86 205L105 192L107 157ZM77 166H100V187H77Z"/>
+            <path d="M76 193L54 208L47 242L61 269H86L102 213L90 195ZM70 210L57 241L69 260H80L90 218Z"/>
+            <path d="M58 265L50 280L60 297H81L89 279L84 265ZM58 282L79 283M64 272L65 293M72 272L74 293"/>
+            <path d="M151 223L122 235L112 275L140 293L157 274L173 253ZM129 242L121 271L138 282L147 250Z"/>
+            <path d="M144 282L117 276L108 318L121 335L149 338L160 302L156 278ZM116 298L138 306L147 293M110 309L141 317"/>
+            <path d="M111 319L101 342L89 393L95 414L111 424H134L147 397L148 336L134 325Z"/>
+            <path d="M110 322L130 333L145 358L139 392L119 412L105 402L99 382ZM109 353L131 361L127 398L109 390ZM144 365L152 356V392L145 397M104 338L95 350L84 394L92 404"/>
+            <path d="M97 410L80 431L77 449H128L141 435L133 416L111 423ZM81 433L107 434L113 444H133M111 423L107 434Z"/>
+            <path stroke-width="3" d="M155 169L166 178M128 328L122 345M113 285L108 303M85 171V182M73 105H84"/>
+            <path d="M117 124H106V141M124 127L141 114L150 133M175 173L155 175L147 165M104 362H99M103 373H97M102 384H93"/>
+          </g>
+        </g>
+        <g data-part="pod" fill="var(--shell)">
+          <path d="M77 102V36L86 23H137L147 32V91L130 108H90Z"/>
+          <path d="M79 38H133L146 32M133 38V101M78 91H133L147 80M86 23L91 38M90 108L93 91"/>
+          <path d="M83 43H128V86H83Z" fill="var(--aperture)"/>
+          <path stroke-width="2" d="M88 48H123V60H88ZM88 69H123V81H88ZM105 48V60M105 69V81"/>
+          <path stroke-width="3" d="M138 45V75M91 99H118"/>
+        </g>
+        <g data-part="rocket" fill="var(--shell)">
+          <path d="M231 107L221 95V54L230 39H285L300 52V98L289 107Z"/>
+          <path d="M222 54H283L298 52M282 54V104M222 92H282L300 88M230 39L240 54"/>
+          <path d="M230 61H274V85H230Z" fill="var(--aperture)"/>
+          <path stroke-width="3" d="M237 66V80M247 66V80M257 66V80M267 66V80M290 59V82"/>
+        </g>
+        <g data-part="gun" fill="var(--shell)">
+          <path d="M44 202L29 220V291L38 305H58L66 294V215L57 202Z"/>
+          <path d="M37 222H57V286H37ZM37 236H57M37 265H57M30 282L22 275V241L29 231M38 305V326H56V305M41 326V374H53V326M38 371V391H56V371Z"/>
+          <path stroke-width="3" d="M46 246V262M48 327V369"/>
+        </g>
+        <g data-part="coax" fill="var(--shell)">
+          <path d="M69 242H88V286H69ZM73 286V324H83V286ZM71 324H85V336H71ZM71 251H86M79 257V279"/>
+        </g>
+      </svg>
+      <span class="mq-pin" data-pin="pod">4</span><span class="mq-pin" data-pin="rocket">3</span>
+      <span class="mq-pin" data-pin="gun">1</span><span class="mq-pin" data-pin="coax">1</span>
+    </div>
+    <svg class="mq-link" aria-hidden="true" fill="none" stroke-linejoin="round" stroke-linecap="round"></svg>
+    <div class="mq-list">
+      <div class="mq-name"><span>武器快切</span><small>战斗组　/　试装</small></div>
+      <div class="mq-slots"></div>
+    </div>
+    <div class="mq-editor" id="mq-mode-editor" role="group" aria-label="当前武器调档" hidden>
+      <div class="mq-options"></div>
+    </div>
+    <div class="mq-keys"><span><b>左键</b> 单选</span><span><b>右键</b> 加选</span><span><b>滚轮</b> 切档</span></div>
+    <div class="mq-actions"><button type="button" class="mq-undo"><b>Esc</b> 取消</button><button type="button" class="mq-done"><b>松开 Tab</b> 应用</button></div>
+    <div class="mq-closed" hidden><span aria-live="polite"></span><button type="button" class="mq-again"><b>长按 Tab</b> 武器快切</button></div>
+  </template>
+</div>
+<style>
+#mm-quick-fire .mq-game{
+  --sky:light-dark(#769eb1,#456281);--haze:light-dark(#e2e7d7,#abbfbf);--cloud:light-dark(#f1f5ef,#c9d6dc);
+  --ridge:light-dark(#a3b5b1,#748c96);--ridge2:light-dark(#819b93,#526b72);--ridge3:light-dark(#617c6e,#3d5755);
+  --bark:light-dark(#5c533d,#403c35);--pine:light-dark(#344f40,#223b35);--needles:light-dark(#536c46,#395045);
+  --earth:light-dark(#788755,#525f46);--turf:light-dark(#919d69,#667452);--moss:light-dark(#5b724e,#3e5745);
+  --far-road:light-dark(#a19a79,#757767);--sun-road:light-dark(#b4ac88,#83836d);
+  --ink:light-dark(#f6f7ef,#e6ede8);--dim:light-dark(#e2e8e2,#d8e4e4);--belt:light-dark(#142022,#0e151a);--picked:light-dark(#172324,#10191e);
+  --density:68%;--strip:color-mix(in srgb,var(--picked) var(--density),transparent);--sheet:color-mix(in srgb,var(--belt) calc(var(--density) + 6%),transparent);
+  --mark:color-mix(in srgb,var(--ink) 90%,transparent);--row-height:clamp(31px,3.65cqw,39px);
+  --chip:light-dark(#3d4947,#323f43);--line:light-dark(#62706b,#586665);--shell:light-dark(#d8e6e82e,#cdedf32e);--aperture:light-dark(#17232eaa,#101922bb);
+  --edge:light-dark(#151f21a6,#0b1116be);--slope:light-dark(#2635392b,#07101835);
+  --gutter:clamp(14px,1.9cqw,22px);
+  position:relative;isolation:isolate;container-type:inline-size;width:100%;aspect-ratio:16/9;min-height:455px;overflow:hidden;
+  color:var(--ink);background:var(--ridge);font:500 14px/1.35 "Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif;
+  font-variant-numeric:tabular-nums;user-select:none;
+}
+#mm-quick-fire .mq-game *{box-sizing:border-box}
+#mm-quick-fire .mq-game [hidden]{display:none!important}
+#mm-quick-fire .mq-world,#mm-quick-fire .mq-fade,#mm-quick-fire .mq-land{position:absolute;inset:0;width:100%;height:100%}
+#mm-quick-fire .mq-world{background:linear-gradient(var(--sky),var(--haze) 54%);pointer-events:none}
+#mm-quick-fire .mq-fade{background:linear-gradient(90deg,var(--edge),transparent 40%,transparent 56%,var(--edge) 80%),linear-gradient(0deg,var(--edge),var(--slope) 60%,transparent)}
+#mm-quick-fire .mq-sight{position:absolute;top:50%;left:50%;width:3.4%;min-width:23px;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 2px var(--belt))}
+#mm-quick-fire .mq-limit{position:absolute;inset:21% 35% 33%;border:1px dashed var(--ink);background:var(--shell)}
+#mm-quick-fire .mq-replay{position:absolute;left:39%;top:2%;width:22%;background:var(--belt);font-size:11px;padding:3px 6px}
+#mm-quick-fire .mq-replay svg{display:block;width:100%}
+#mm-quick-fire .mq-projection{position:absolute;left:64.5%;width:34.5%;top:50%;transform:translateY(-50%);aspect-ratio:372/476;pointer-events:none}
+#mm-quick-fire .mq-projection svg{width:100%;display:block;filter:drop-shadow(0 0 3px var(--edge))}
+#mm-quick-fire .mq-projection [data-part]{opacity:.3}
+#mm-quick-fire .mq-projection [data-part].mq-armed{opacity:.86}
+#mm-quick-fire .mq-projection [data-part].mq-lit{opacity:1;fill:var(--ink);fill-opacity:.64;stroke-width:2.2}
+#mm-quick-fire .mq-pin{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);font:700 clamp(11px,1.3cqw,14px)/1 Consolas,monospace;width:1.6em;aspect-ratio:1;background:var(--belt);opacity:.66}
+#mm-quick-fire .mq-pin.mq-lit{background:var(--ink);color:var(--belt);opacity:1}
+#mm-quick-fire .mq-pin:after{content:"";position:absolute;width:1.4em;top:50%;left:100%;border-top:1px solid var(--ink)}
+#mm-quick-fire [data-pin="pod"]{left:10%;top:12%}
+#mm-quick-fire [data-pin="rocket"]{left:90%;top:16%}
+#mm-quick-fire [data-pin="gun"]{left:0%;top:56%}
+#mm-quick-fire [data-pin="coax"]{left:35%;top:66%}
+#mm-quick-fire [data-pin="coax"]:after,#mm-quick-fire [data-pin="rocket"]:after{left:auto;right:100%}
+#mm-quick-fire .mq-link{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:2}
+#mm-quick-fire .mq-link .mq-back{stroke:var(--belt);stroke-width:3;stroke-opacity:.78}
+#mm-quick-fire .mq-link .mq-shine{stroke:var(--ink);stroke-width:1.25}
+#mm-quick-fire .mq-link .mq-end{fill:var(--belt);stroke:var(--ink);stroke-width:1.25}
+#mm-quick-fire .mq-link .mq-source{fill:var(--ink);stroke:var(--belt);stroke-width:1.2}
+#mm-quick-fire .mq-link .mq-target{fill:none;stroke:var(--ink);stroke-width:1.4}
+#mm-quick-fire .mq-link .mq-trace{stroke-dasharray:1 1;animation:mq-draw 103ms ease-out both}
+#mm-quick-fire .mq-link .mq-fan{stroke-dasharray:1 1;animation:mq-draw 35ms 95ms ease-out both}
+#mm-quick-fire .mq-link .mq-arrive{animation:mq-arrive 60ms 92ms ease-out both;transform-box:fill-box;transform-origin:center}
+@keyframes mq-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes mq-arrive{from{opacity:0;transform:scale(1.25)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){
+  #mm-quick-fire .mq-link .mq-trace,#mm-quick-fire .mq-link .mq-fan,#mm-quick-fire .mq-link .mq-arrive{animation:none}
+}
+#mm-quick-fire .mq-game button{appearance:none;user-select:none;background:none;border:0;padding:0;color:inherit;line-height:inherit;font:inherit;white-space:nowrap}
+#mm-quick-fire .mq-game button:enabled{cursor:pointer}
+#mm-quick-fire .mq-game button:enabled:hover{background:var(--chip);color:var(--ink)}
+#mm-quick-fire .mq-list,#mm-quick-fire .mq-editor,#mm-quick-fire .mq-keys,#mm-quick-fire .mq-actions,#mm-quick-fire .mq-closed{position:absolute;font-size:clamp(12px,1.36cqw,15px)}
+#mm-quick-fire .mq-list{left:2.4%;width:27.8%;top:47%;transform:translateY(-50%)}
+#mm-quick-fire .mq-name,#mm-quick-fire .mq-label,#mm-quick-fire .mq-keys,#mm-quick-fire .mq-actions,#mm-quick-fire .mq-mode,#mm-quick-fire .mq-belt{display:flex;align-items:center}
+#mm-quick-fire .mq-name{justify-content:space-between;gap:6px;letter-spacing:.06em;padding:5px 0;border-bottom:2px solid var(--ink);text-shadow:1px 1px 2px var(--belt);font-weight:700;font-size:1.25em}
+#mm-quick-fire .mq-name small{font-size:.71em;letter-spacing:0;font-weight:500}
+#mm-quick-fire .mq-group{margin-top:clamp(7px,1.35cqw,16px)}
+#mm-quick-fire .mq-label{width:fit-content;gap:6px;margin-bottom:3px;padding-right:7px;background:var(--edge);font-weight:600;font-size:clamp(11px,1.18cqw,13px)}
+#mm-quick-fire .mq-label b{background:var(--mark);color:var(--belt);padding:2px 6px;text-align:center;font:bold 1em/1.2 Consolas,monospace}
+#mm-quick-fire .mq-label small{font:inherit;font-weight:400;color:var(--dim)}
+#mm-quick-fire .mq-row{margin-top:2px;background:var(--strip);border-left:3px solid transparent}
+#mm-quick-fire .mq-row.mq-on{border-left-color:var(--ink)}
+#mm-quick-fire .mq-main{display:flex;align-items:stretch;height:var(--row-height)}
+#mm-quick-fire .mq-main .mq-dot{display:grid;place-items:center;width:1.8em}
+#mm-quick-fire .mq-dot:before{content:"";border:1.5px solid var(--ink);border-radius:50%;height:.58em;width:.58em}
+#mm-quick-fire .mq-on .mq-dot:before{background:var(--ink)}
+#mm-quick-fire .mq-main .mq-title{flex:1;text-align:left;font-weight:600}
+#mm-quick-fire .mq-main .mq-mode{gap:.45em;justify-content:space-between;flex:0 0 7.1em;min-width:0;border-left:1px solid var(--line);padding:2px .7em;color:var(--dim);font-size:clamp(11px,1.23cqw,14px)}
+#mm-quick-fire .mq-row[data-station=gun] .mq-mode{flex-basis:9.15em}
+#mm-quick-fire .mq-mode span,#mm-quick-fire .mq-choice span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mm-quick-fire .mq-mode:after{content:"";border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);width:.46em;height:.46em}
+#mm-quick-fire .mq-game .mq-mode[aria-expanded=true]{background:var(--shell);box-shadow:inset -2px 0 var(--ink);color:var(--ink)}
+#mm-quick-fire .mq-game .mq-mode[aria-expanded=true]:hover{background:color-mix(in srgb,var(--ink) 23%,transparent)}
+#mm-quick-fire .mq-game .mq-mode[aria-expanded=true]:after{transform:translateX(1px) rotate(45deg)}
+#mm-quick-fire .mq-game .mq-choice[aria-pressed=true],#mm-quick-fire .mq-game .mq-ammo[aria-pressed=true]{background:var(--mark);color:var(--belt);font-weight:700}
+#mm-quick-fire .mq-mode small{font-size:.92em}
+#mm-quick-fire .mq-row.mq-dirty .mq-title:after{content:" *";font-weight:bold}
+#mm-quick-fire .mq-belt{border-top:1px solid var(--shell);padding:4px 6px 4px 1.85em;gap:4px;font-size:clamp(11px,1.1cqw,13px);color:var(--dim)}
+#mm-quick-fire .mq-belt .mq-ammo{padding:3px 9px;background:var(--shell)}
+#mm-quick-fire .mq-belt span{margin-right:auto}
+#mm-quick-fire .mq-editor{left:calc(30.2% + var(--gutter));width:clamp(96px,11.7cqw,148px)}
+#mm-quick-fire .mq-editor[data-for=gun]{width:clamp(100px,14.1cqw,174px)}
+#mm-quick-fire .mq-choices{display:grid;gap:2px}
+#mm-quick-fire .mq-choices .mq-choice{display:flex;align-items:center;height:var(--row-height);background:var(--sheet);padding:0 .9em;flex:1 1 auto;font-size:clamp(12px,1.32cqw,14px);white-space:nowrap}
+#mm-quick-fire .mq-choices .mq-choice[aria-pressed=false]:enabled:hover{background:color-mix(in srgb,var(--chip) 87%,transparent);box-shadow:inset 2px 0 var(--ink)}
+#mm-quick-fire .mq-game .mq-choice[aria-pressed=true]:enabled:hover{background:var(--ink);color:var(--belt)}
+#mm-quick-fire .mq-choice[aria-pressed=true]:after{content:"✓";margin-left:auto}
+#mm-quick-fire .mq-choices.mq-rpm{margin-top:4px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#mm-quick-fire .mq-rpm .mq-choice{justify-content:center;padding:0}
+#mm-quick-fire .mq-rpm .mq-choice:after{content:none}
+#mm-quick-fire .mq-keys,#mm-quick-fire .mq-actions,#mm-quick-fire .mq-closed{font-size:clamp(11px,1.16cqw,13px);bottom:3.6%;color:var(--dim);background:var(--strip);gap:1em}
+#mm-quick-fire .mq-keys{left:2.4%;padding:.55em .7em}
+#mm-quick-fire .mq-actions{right:2.4%;gap:2px}
+#mm-quick-fire .mq-actions button,#mm-quick-fire .mq-closed button{padding:.55em .7em}
+#mm-quick-fire .mq-keys b,#mm-quick-fire .mq-actions b,#mm-quick-fire .mq-closed b{color:var(--ink);font-weight:600}
+#mm-quick-fire .mq-actions .mq-done.mq-pending{background:var(--ink);color:var(--belt)}
+#mm-quick-fire .mq-actions .mq-done.mq-pending b{color:inherit}
+#mm-quick-fire .mq-closed{display:flex;align-items:center;left:50%;transform:translateX(-50%);padding-left:1em;white-space:nowrap}
+#mm-quick-fire .mq-closed .mq-again{border-left:1px solid var(--line)}
+#mm-quick-fire .mq-min>.mq-projection,#mm-quick-fire .mq-min>.mq-list,#mm-quick-fire .mq-min>.mq-keys,#mm-quick-fire .mq-min>.mq-actions,#mm-quick-fire .mq-min>.mq-editor{display:none}
+@container (width < 890px){
+  #mm-quick-fire .mq-list{left:1.8%;width:28.8%}
+  #mm-quick-fire .mq-keys{left:1.8%;gap:.55em;padding:.55em}
+  #mm-quick-fire .mq-editor{left:calc(30.6% + var(--gutter))}
+  #mm-quick-fire .mq-row[data-station=gun] .mq-mode{flex-basis:7.1em}
+  #mm-quick-fire .mq-mode small{display:none}
+  #mm-quick-fire .mq-actions{right:1.8%}
+}
+@container (width < 685px){
+  #mm-quick-fire .mq-list{width:185px}
+  #mm-quick-fire .mq-editor{left:calc(1.8% + 185px + var(--gutter))}
+}
+@media(max-width:681px),(pointer:coarse){
+  #mm-quick-fire .mq-game{aspect-ratio:auto;height:540px}
+}
+@container (width < 650px){
+  #mm-quick-fire .mq-list{width:45%;left:3%;top:5%;transform:none}
+  #mm-quick-fire .mq-projection{left:51%;width:46%;top:33%}
+  #mm-quick-fire .mq-pin{display:none}
+  #mm-quick-fire .mq-limit{inset:60% 35% 29%}
+  #mm-quick-fire .mq-side .mq-editor{left:3%;width:94%;top:73%!important}
+  #mm-quick-fire .mq-side .mq-choices{display:flex}
+  #mm-quick-fire .mq-side .mq-choices .mq-choice{justify-content:center;padding:.1em .2em}
+  #mm-quick-fire .mq-side .mq-choice[aria-pressed=true]:after{content:none}
+  #mm-quick-fire .mq-keys,#mm-quick-fire .mq-actions{bottom:3%}
+  #mm-quick-fire .mq-sight{left:50%;top:65%}
+}
+@media(max-width:465px){
+  #mm-quick-fire .mq-game{height:560px}
+}
+@container (width < 466px){
+  #mm-quick-fire .mq-list{width:59%;top:3%}
+  #mm-quick-fire .mq-projection{left:66%;width:34%;top:29%}
+  #mm-quick-fire .mq-sight{left:50%;top:62%}
+  #mm-quick-fire .mq-keys{bottom:8%;left:3%}
+  #mm-quick-fire .mq-actions{bottom:2.1%;left:3%;right:auto}
+  #mm-quick-fire .mq-side .mq-editor{top:69%!important}
+  #mm-quick-fire .mq-name{font-size:1.1em}
+  #mm-quick-fire .mq-main .mq-mode{padding:2px .5em}
+  #mm-quick-fire .mq-main .mq-dot{width:1.6em}
+  #mm-quick-fire .mq-pin:after{width:.4em}
+}
+@media(pointer:coarse){
+  #mm-quick-fire .mq-game{min-height:712px;--row-height:44px}
+  #mm-quick-fire .mq-pin{display:none}
+  #mm-quick-fire .mq-limit{inset:58% 35% 34%}
+  #mm-quick-fire .mq-game button,#mm-quick-fire .mq-game .mq-choice{min-height:44px;min-width:44px}
+  #mm-quick-fire .mq-list{width:max(63%,202px);top:2%;transform:none}
+  #mm-quick-fire .mq-projection{left:max(69%,222px);width:min(30%,calc(100% - 224px));top:29%}
+  #mm-quick-fire .mq-pin{font-size:10px}
+  #mm-quick-fire .mq-side .mq-editor{left:3%;width:94%;top:68%!important}
+  #mm-quick-fire .mq-side .mq-choices{display:flex}
+  #mm-quick-fire .mq-side .mq-choices .mq-choice{justify-content:center;padding:.1em .2em}
+  #mm-quick-fire .mq-side .mq-choice[aria-pressed=true]:after{content:none}
+  #mm-quick-fire .mq-sight{top:62%}
+}
+</style>
+<script>
+(() => {
+  const root = document.getElementById('mm-quick-fire');
+  const lang={
+    'fire_mode.machine_max.single':'单发','fire_mode.machine_max.burst_3':'三连发',
+    'fire_mode.machine_max.auto_burst':'连续点射','fire_mode.machine_max.auto':'全自动',
+    'fire_mode.arms_core.ripple_3':'三发轮射','fire_mode.arms_core.multi_lock':'多锁轮射',
+    'fire_mode.arms_core.salvo':'全管齐射'
+  };
+  const stations = {
+    gun:{name:'30 mm 机炮',slot:1,modes:['fire_mode.machine_max.single','fire_mode.machine_max.burst_3','fire_mode.machine_max.auto_burst','fire_mode.machine_max.auto']},
+    coax:{name:'并列机枪',slot:1},
+    rocket:{name:'左肩火箭巢',slot:3,modes:['fire_mode.machine_max.single','fire_mode.arms_core.ripple_3']},
+    pod:{name:'右肩导弹巢',slot:4,modes:['fire_mode.machine_max.single','fire_mode.arms_core.multi_lock','fire_mode.arms_core.salvo']}
+  };
+  const label=id=>lang[id]||id;
+  const ids = Object.keys(stations);
+  const groups = [['主手','LMB'],['副手','RMB'],['左肩','Q'],['右肩','E']];
+  const rates = [200,400,550], ammo = ['穿甲弹','榴弹'];
+  const first = {armed:ids.slice(),gun:1,rocket:0,pod:1,rate:2,ammo:0};
+  const valid = (v,n,def) => Number.isInteger(v) && v>=0 && v<n?v:def;
+  function data(a) {
+    return {armed:Array.isArray(a?.armed)?ids.filter(k=>a.armed.includes(k)):ids.slice(),gun:valid(a?.gun,4,3),rocket:valid(a?.rocket,2,0),pod:valid(a?.pod,3,0),rate:valid(a?.rate,3,2),ammo:valid(a?.ammo,2,0)};
+  }
+  let draft,saved,focus,closed;
+  const views = [];
+  function scenery(game){
+    let seed=357;
+    const prng=()=>{seed=seed*16807%2147483647;return seed/2147483647};
+    const block=(x,y,w,h,c)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="var(--'+c+')"/>';
+    let far='',ground='',trees='';
+    for(let layer=0;layer<3;layer++){
+      const step=[18,16,12][layer],tone=['ridge','ridge2','ridge3'][layer];
+      for(let x=0;x<1280;x+=step){
+        const height=235+layer*52+Math.cos(x*.017+layer*3)*19+Math.sin(x*.029+layer)*11+prng()*14
+          +102*Math.exp(-Math.pow((x-590)/145,2))-70*Math.exp(-Math.pow((x-830)/120,2));
+        const y=Math.min(421,Math.round(height/step)*step);
+        far+=block(x,y,step,448-y,tone);
+      }
+    }
+    for(let i=0;i<230;i++){
+      const y=420+Math.floor(prng()*300),s=1+Math.floor((y-420)/35);
+      ground+=block(Math.floor(prng()*1280),y,(3+Math.floor(prng()*17))*s,s*2,prng()>.54?'moss':'turf');
+    }
+    for(let i=0;i<185;i++){
+      let x=Math.floor(prng()*1280),y=Math.floor(424+i*.55),s=2+Math.floor(prng()*(4+i*.04));
+      if(x>475&&x<740)continue;
+      if(x>410&&x<770)s=Math.min(s,4);
+      trees+=block(x,y-14*s,2*s,14*s,'bark');
+      for(const [l,w,h] of [[4,5,4],[8,4,4],[12,3,4],[16,1,3]]){
+        trees+=block(x+(1-w)*s,y-(l+h)*s,w*2*s,h*s,'pine')+block(x+(1-w)*s,y-(l+h)*s,w*s,s,'needles');
+      }
+    }
+    game.querySelector('.mq-hills').innerHTML=far;
+    game.querySelector('.mq-grass').innerHTML=ground;
+    game.querySelector('.mq-trees').innerHTML=trees;
+    const half=game.querySelector('.mq-half'),other=half.cloneNode(true);
+    other.setAttribute('transform','translate(372 0) scale(-1 1)');
+    half.after(other);
+  }
+  function options(k){
+    const line=(values,field,name)=>'<div class="mq-choices '+(field==='rate'?'mq-rpm':'')+'" role="group" aria-label="'+name+'" data-field="'+field+'">'+values.map((label,i)=>'<button type="button" class="mq-choice" data-index="'+i+'" aria-pressed="false"><span>'+label+'</span></button>').join('')+'</div>';
+    return line(stations[k].modes.map(label),k,'射击模式')+(k==='gun'?line(rates,'rate','目标射速 RPM'):'');
+  }
+  function makeRows(game){
+    game.querySelector('.mq-slots').innerHTML=groups.map(([name,key],i)=>{
+      const rows=ids.filter(k=>stations[k].slot===i+1).map(k=>{
+        const w=stations[k];
+        return '<div class="mq-row" data-station="'+k+'"><div class="mq-main">'+
+          '<button type="button" class="mq-dot" aria-label="加选或取消'+w.name+'"></button>'+
+          '<button type="button" class="mq-title">'+w.name+'</button>'+
+          (w.modes?'<button type="button" class="mq-mode" aria-live="polite" aria-controls="mq-mode-editor"></button>':'')+'</div>'+
+          (k==='gun'?'<div class="mq-belt"><span>弹链</span>'+ammo.map((a,i)=>'<button type="button" class="mq-ammo" data-index="'+i+'">'+a+'</button>').join('')+'</div>':'')+'</div>';
+      }).join('');
+      return '<div class="mq-group"><div class="mq-label"><b>'+(i+1)+'</b>'+name+'　'+key+'<small></small></div>'+rows+'</div>';
+    }).join('');
+  }
+  const ports={
+    gun:[[47,391]],coax:[[78,336]],
+    pod:[[96,54],[114,54],[96,75],[114,75]],
+    rocket:[[237,73],[247,73],[257,73],[267,73]]
+  };
+  function link(v,key){
+    const svg=v.link;
+    if(!key||!v.game.offsetWidth||closed){
+      svg.replaceChildren();delete svg.dataset.key;v.route=null;return;
+    }
+    const view=v.game.getBoundingClientRect(),W=view.width,H=view.height;
+    const rect=el=>{
+      const r=el.getBoundingClientRect();
+      return {x:r.left-view.left,y:r.top-view.top,r:r.right-view.left,b:r.bottom-view.top,w:r.width,h:r.height};
+    };
+    const main=rect(v.rows[key].querySelector('.mq-main')),body=rect(v.game.querySelector('.mq-projection svg'));
+    const panel=v.edit.hidden?null:rect(v.edit),replay=v.game.querySelector('.mq-replay');
+    const compact=W<650||matchMedia('(pointer:coarse)').matches;
+    const signature=[key,W,H,main.r,main.y,main.h,body.x,body.y,body.w,panel?.x,panel?.y,panel?.b,replay.hidden].join('/');
+    if(v.route===signature)return;
+    const changed=svg.dataset.key!==key;
+    v.route=signature;svg.dataset.key=key;
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);
+    const s=body.w/372,px=x=>body.x+x*s,py=y=>body.y+y*s;
+    const tips=ports[key].map(([x,y])=>[px(x),py(y)]);
+    const multi=tips.length>1;
+    const sx=main.r,sy=main.y+main.h/2;
+    const space=compact?body.x-sx:panel?panel.x-sx:Math.min(22,Math.max(14,W*.019));
+    const rail=sx+space*.5;
+    const hubX=tips.reduce((a,p)=>a+p[0],0)/tips.length;
+    const hubY=multi?tips[0][1]-Math.max(10,s*25):tips[0][1];
+    const margin=Math.min(18,Math.max(10,W*.014));
+    let lane;
+    if(multi){
+      lane=Math.min(body.y+13*s,hubY-5,compact?H:H*.21-margin);
+      if(!replay.hidden&&!compact)lane=Math.min(lane,rect(replay).y-5);
+      lane=Math.max(4,lane);
+    }else if(compact){
+      lane=py(391)+Math.max(6,s*10);
+    }else{
+      lane=key==='coax'?Math.max(H*.67+margin,py(391)+12):Math.max(H*.67+margin,hubY-40*s);
+      if(panel&&lane>=panel.y-8&&lane<=panel.b+8){
+        lane=panel.y-9>H*.67+5?panel.y-9:panel.b+10;
+      }
+    }
+    const sign=Math.sign(lane-sy),dy=Math.abs(lane-sy);
+    const cut=Math.min(space*.3,dy*.25,6),exit=Math.min(dy*.55,margin*1.1,Math.max(2,(hubX-rail)/4));
+    const points=[[sx,sy]];
+    if(dy>1){
+      points.push([rail-cut,sy],[rail,sy+sign*cut],[rail,lane-sign*exit],[rail+exit,lane]);
+    }
+    const turn=Math.min(Math.abs(hubY-lane),Math.max(0,hubX-(compact?rail+exit+2:W*.65+6)),multi?32:35);
+    points.push([hubX-turn,lane],[hubX,lane+Math.sign(hubY-lane)*turn],[hubX,hubY]);
+    const round=x=>Number(x.toFixed(2));
+    const path=pts=>pts.map(([x,y],i)=>(i?'L':'M')+round(x)+' '+round(y)).join(' ');
+    const trunk=path(points),forks=[];
+    if(multi){
+      for(const [i,[x,y]] of tips.entries()){
+        const dx=key==='pod'&&i>1?(i===2?-10:10)*s:0;
+        const bx=x+dx,step=Math.min(Math.abs(bx-hubX),Math.abs(hubY-y)*.66);
+        forks.push(path([[hubX,hubY],[bx,hubY+step],[bx,y-Math.abs(dx)],[x,y]]));
+      }
+    }
+    const trace=changed?' mq-trace':'',fan=changed?' mq-fan':'',arrival=changed?' mq-arrive':'';
+    const ink=kind=>'<path class="'+kind+trace+'" pathLength="1" d="'+trunk+'"/>'+forks.map(d=>'<path class="'+kind+fan+'" pathLength="1" d="'+d+'"/>').join('');
+    const diamond='<path class="mq-source" d="'+path([[sx,sy-4],[sx+4,sy],[sx,sy+4],[sx-4,sy]])+'Z"/>';
+    const hub=multi?'<rect class="mq-end" x="'+(hubX-3)+'" y="'+(hubY-3)+'" width="6" height="6"/>':'';
+    const radius=multi?Math.max(1.05,Math.min(2.65,2.8*s)):3.3;
+    const circles=tips.map(([x,y])=>'<circle class="mq-end" cx="'+x+'" cy="'+y+'" r="'+radius+'"/>').join('');
+    const x0=Math.min(...tips.map(t=>t[0]))-Math.max(6,8*s);
+    const x1=Math.max(...tips.map(t=>t[0]))+Math.max(6,8*s);
+    const y0=Math.min(...tips.map(t=>t[1]))-Math.max(6,8*s);
+    const y1=Math.max(...tips.map(t=>t[1]))+Math.max(6,8*s);
+    const corner=Math.max(3,Math.min(6,6*s));
+    const brackets=[[x0,y0,1,1],[x1,y0,-1,1],[x0,y1,1,-1],[x1,y1,-1,-1]].map(([x,y,i,j])=>path([[x+i*corner,y],[x,y],[x,y+j*corner]])).join('');
+    svg.innerHTML=ink('mq-back')+ink('mq-shine')+diamond+'<g class="'+arrival+'">'+hub+circles+'<path class="mq-back" d="'+brackets+'"/><path class="mq-target" d="'+brackets+'"/></g>';
+  }
+  function highlight(v){
+    const target=!closed&&(v.over||focus);
+    for(const k of ids){
+      v.parts[k].classList.toggle('mq-armed',draft.armed.includes(k));
+      v.parts[k].classList.toggle('mq-lit',target===k);
+      v.pins[k].classList.toggle('mq-lit',target===k);
+    }
+    link(v,target);
+  }
+  function align(v){
+    if(!focus||closed||!v.game.offsetWidth)return;
+    const box=v.game.getBoundingClientRect(),row=v.rows[focus].getBoundingClientRect();
+    const top=Math.min(box.height*.98-v.edit.offsetHeight,Math.max(box.height*.05,row.top-box.top));
+    v.edit.style.top=top+'px';
+  }
+  function paint(){
+    for(const v of views){
+      const {game,edit}=v;
+      game.classList.toggle('mq-min',!!closed);
+      game.querySelector('.mq-closed').hidden=!closed;
+      game.querySelector('.mq-closed span').textContent=closed==='applied'?'已应用':'已取消';
+      game.querySelector('.mq-done').classList.toggle('mq-pending',JSON.stringify(draft)!==JSON.stringify(saved));
+      game.querySelectorAll('.mq-group').forEach((g,i)=>{
+        const n=draft.armed.filter(k=>stations[k].slot===i+1).length;
+        g.querySelector('small').textContent=n>1?'[×'+n+']':n===0?i===1?'[精瞄]':'[停用]':'';
+      });
+      for(const k of ids){
+        const row=v.rows[k],on=draft.armed.includes(k),w=stations[k],button=row.querySelector('.mq-mode');
+        row.classList.toggle('mq-on',on);
+        row.classList.toggle('mq-dirty',on&&(draft[k]!==saved[k]||k==='gun'&&(draft.rate!==saved.rate||draft.ammo!==saved.ammo)));
+        row.querySelector('.mq-dot').setAttribute('aria-pressed',String(on));
+        row.querySelector('.mq-title').setAttribute('aria-pressed',String(on));
+        if(button){
+          button.hidden=!on;
+          button.setAttribute('aria-expanded',String(focus===k));
+          const modeName=label(w.modes[draft[k]]);
+          const hasRate=k==='gun'&&draft.gun!==0, rpm=draft.gun===2?550:rates[draft.rate];
+          button.setAttribute('aria-label',w.name+'，'+modeName+(hasRate?'，'+rpm+' RPM':''));
+          const text='<span>'+modeName+'</span>'+(hasRate?'<small>'+rpm+'</small>':'');
+          if(button.innerHTML!==text)button.innerHTML=text;
+        }
+      }
+      game.querySelector('.mq-belt').hidden=!draft.armed.includes('gun');
+      game.querySelectorAll('.mq-ammo').forEach(btn=>btn.setAttribute('aria-pressed',String(+btn.dataset.index===draft.ammo)));
+      edit.hidden=!focus;
+      if(focus){
+        const w=stations[focus];
+        edit.setAttribute('aria-label',w.name+'选档');
+        if(edit.dataset.for!==focus){
+          edit.querySelector('.mq-options').innerHTML=options(focus);
+          edit.dataset.for=focus;
+        }
+        edit.querySelectorAll('.mq-choices').forEach(g=>{
+          const field=g.dataset.field;
+          g.hidden=field==='rate'&&(draft.gun===2||draft.gun===0);
+          for(const b of g.children)b.setAttribute('aria-pressed',String(draft[field]===+b.dataset.index));
+        });
+      }
+      align(v);highlight(v);
+    }
+  }
+  function change(){paint()}
+  function select(k,add){
+    const currently=draft.armed.includes(k);
+    draft.armed=ids.filter(id=>{
+      if(k===id)return add?!currently:true;
+      return draft.armed.includes(id)&&(add||stations[id].slot!==stations[k].slot);
+    });
+    if(!draft.armed.includes(focus))focus=null;
+    change();
+  }
+  function finish(ok){
+    if(ok){
+      const before=saved;
+      saved=data(draft);
+      for(const k of ids)if(!draft.armed.includes(k)){
+        if(stations[k].modes)saved[k]=before[k];
+        if(k==='gun'){saved.rate=before.rate;saved.ammo=before.ammo}
+      }
+    }
+    draft=data(saved);focus=null;closed=ok?'applied':'cancelled';change();
+  }
+  function cycle(field,n,step){
+    if(field!=='rate')focus=field;
+    draft[field]=(draft[field]+n+step)%n;
+    change();
+  }
+  function addModeHover(v){
+    let anchor=null,waiting=null,timer=0;
+    const clear=()=>{
+      clearTimeout(timer);
+      waiting=null;
+    };
+    v.stopHover=()=>{clear();anchor=null};
+    function open(k,x,y){
+      clear();
+      if(closed||!draft.armed.includes(k)||!stations[k].modes)return;
+      anchor={k,x,y,time:performance.now()};
+      if(focus!==k){focus=k;paint()}
+    }
+    function towardMenu(x,y){
+      if(!focus||!anchor||anchor.k!==focus||performance.now()-anchor.time>600||v.edit.hidden)return false;
+      const rect=v.edit.getBoundingClientRect(),dx=x-anchor.x,dy=y-anchor.y;
+      if(rect.left>anchor.x){
+        if(dx<=2||x>rect.left)return false;
+        const atEdge=anchor.y+dy*(rect.left-anchor.x)/dx;
+        return atEdge>=rect.top-8&&atEdge<=rect.bottom+8;
+      }
+      if(dy<=2||rect.top<=anchor.y||y>rect.top)return false;
+      const atEdge=anchor.x+dx*(rect.top-anchor.y)/dy;
+      return atEdge>=rect.left-6&&atEdge<=rect.right+6;
+    }
+    function hover(e){
+      if(closed||e.pointerType==='touch'||e.buttons!==0||!e.isPrimary)return;
+      const trigger=e.target.closest('.mq-mode');
+      const row=e.target.closest('.mq-row');
+      const preview=!trigger&&row&&!towardMenu(e.clientX,e.clientY)?row.dataset.station:null;
+      if(preview!==v.over){v.over=preview;highlight(v)}
+      if(!trigger||trigger.hidden){
+        clear();
+        if(v.edit.contains(e.target))anchor=null;
+        return;
+      }
+      const k=trigger.closest('.mq-row').dataset.station,x=e.clientX,y=e.clientY;
+      if(focus===k||!towardMenu(x,y)){open(k,x,y);return}
+      if(waiting===trigger&&Math.abs(x-waitingX)<2&&Math.abs(y-waitingY)<2)return;
+      clear();waiting=trigger;waitingX=x;waitingY=y;
+      timer=setTimeout(()=>{
+        if(waiting===trigger&&trigger.matches(':hover')&&!trigger.hidden)open(k,x,y);
+        else clear();
+      },150);
+    }
+    let waitingX=0,waitingY=0;
+    v.game.addEventListener('pointerover',hover);
+    v.game.addEventListener('pointermove',hover);
+    for(const event of ['pointerleave','pointercancel','pointerdown','wheel'])v.game.addEventListener(event,v.stopHover,{passive:true});
+    window.addEventListener('blur',v.stopHover);
+  }
+  for(const game of root.querySelectorAll('.mq-game')){
+    game.append(root.querySelector('#mq-frame').content.cloneNode(true));
+    scenery(game);makeRows(game);
+    const v={game,edit:game.querySelector('.mq-editor'),link:game.querySelector('.mq-link'),rows:{},pins:{},parts:{},over:null};
+    views.push(v);
+    for(const k of ids){
+      v.rows[k]=game.querySelector('[data-station="'+k+'"]');
+      v.parts[k]=game.querySelector('[data-part="'+k+'"]');
+      v.pins[k]=game.querySelector('[data-pin="'+k+'"]');
+    }
+    game.addEventListener('pointerleave',()=>{v.over=null;highlight(v)});
+    addModeHover(v);
+    game.addEventListener('contextmenu',e=>{
+      const row=e.target.closest('.mq-main');
+      if(!row)return;
+      e.preventDefault();select(row.parentElement.dataset.station,true);
+    });
+    game.addEventListener('click',e=>{
+      const b=e.target.closest('button'),k=b?.closest('.mq-row')?.dataset.station;
+      if(!b){if(focus&&!e.target.closest('.mq-editor')){focus=null;paint()}return}
+      if(b.matches('.mq-title,.mq-dot')){select(k,b.matches('.mq-dot'));return}
+      if(b.matches('.mq-mode')){
+        const toggle=e.pointerType==='touch'||e.detail===0;
+        focus=toggle&&focus===k?null:k;paint();return;
+      }
+      if(b.matches('.mq-choice'))draft[b.parentElement.dataset.field]=+b.dataset.index;
+      if(b.matches('.mq-ammo'))draft.ammo=+b.dataset.index;
+      if(b.matches('.mq-done,.mq-undo')){finish(b.matches('.mq-done'));return}
+      if(b.matches('.mq-again'))closed=null;
+      change();
+    });
+    let last=0;
+    game.addEventListener('wheel',e=>{
+      const el=e.target.closest('.mq-mode,.mq-choices');
+      if(!el||!e.deltaY||e.ctrlKey||e.metaKey)return;
+      e.preventDefault();
+      if(performance.now()-last<105)return;
+      last=performance.now();
+      const field=el.dataset.field||el.closest('.mq-row').dataset.station;
+      cycle(field,field==='rate'?rates.length:stations[field].modes.length,Math.sign(e.deltaY));
+    },{passive:false});
+    game.addEventListener('keydown',e=>{
+      v.stopHover();
+      if(e.key==='Escape'&&!closed){e.preventDefault();finish(false)}
+      if(e.target.matches('.mq-mode')&&e.key==='ArrowRight'){
+        e.preventDefault();
+        focus=e.target.closest('.mq-row').dataset.station;paint();
+        v.edit.querySelector('.mq-choice[aria-pressed=true]').focus();
+        return;
+      }
+      if(e.target.matches('.mq-choice')&&e.key==='ArrowLeft'&&e.target.parentElement.dataset.field!=='rate'){
+        e.preventDefault();
+        const owner=v.rows[focus].querySelector('.mq-mode');
+        focus=null;paint();owner.focus();return;
+      }
+      if(e.target.matches('.mq-mode,.mq-choice')&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){
+        const el=e.target.closest('.mq-mode,.mq-choices'),field=el.dataset.field||el.closest('.mq-row').dataset.station;
+        e.preventDefault();
+        cycle(field,field==='rate'?rates.length:stations[field].modes.length,['ArrowUp','ArrowLeft'].includes(e.key)?-1:1);
+        if(el.matches('.mq-choices'))el.children[draft[field]].focus();
+      }
+    });
+    new ResizeObserver(()=>{align(v);highlight(v)}).observe(game);
+  }
+  draft=data(first);saved=data(first);focus='pod';closed=null;
+  paint();
+})();
+</script>
+</body>
+</html>
