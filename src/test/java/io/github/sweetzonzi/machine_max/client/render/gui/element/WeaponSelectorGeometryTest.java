@@ -120,6 +120,24 @@ class WeaponSelectorGeometryTest {
     }
 
     @Test
+    void menuLeavesRoomForTheFirstTurnAtDifferentHeights() {
+        for (int height : new int[]{540, 720, 960}) {
+            var center = WeaponSelectorGeometry.KeepOutRect.forViewport(1280, height);
+            for (float y : new float[]{height * .16f, height * .48f, height * .73f}) {
+                var menu = new WeaponSelectorGeometry.KeepOutRect(389, y - 19, 521, y + 19);
+                var obstacle = center.withMenu(menu.x1(), menu.y1(), 132, 38);
+                var targets = List.of(new WeaponSelectorGeometry.Point2f(950, y),
+                        new WeaponSelectorGeometry.Point2f(1000, y + 15));
+                var route = WeaponSelectorGeometry.routeCallout(365, y, targets, obstacle);
+                assertEquals(new WeaponSelectorGeometry.Point2f(365, y), route.trunk().getFirst());
+                assertPolylineAvoidsRect(route.trunk(), menu, "射速菜单");
+                assertPolylineAvoidsRect(route.trunk(), center, "观测区");
+                assertEquals(2, route.branches().size());
+            }
+        }
+    }
+
+    @Test
     void calloutSelectsShorterUpperOrLowerCorridor() {
         var keepOut = WeaponSelectorGeometry.KeepOutRect.forViewport(1280f, 720f);
         var upper = WeaponSelectorGeometry.routeCallout(

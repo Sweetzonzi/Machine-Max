@@ -85,6 +85,22 @@ public final class WeaponSelectionGameTest {
                     "默认必须单选首台副武器（同轴机枪）");
 
             helper.assertTrue(gunner.setAimInputSignal(AIM_SAMPLE, -1, "seat"), "炮手座应接受瞄准输入");
+            var cannonRef = ActiveWeaponSelection.TargetRef.of(autocannon);
+            var rates = autocannon.attr.staticAttribute.getFireRates();
+            helper.assertTrue(rates.size() >= 2 && autocannon.getSelectedFireRate() == rates.getFirst(),
+                    "机炮初始射速应取站内首档");
+            var active = gunner.captureWeaponSelection();
+            var slower = new ActiveWeaponSelection.WireSnapshot(active.slots(), List.of(),
+                    java.util.Map.of(cannonRef, rates.getLast()));
+            gunner.applyWeaponSelection(slower, false);
+            helper.assertTrue(autocannon.getSelectedFireRate() == rates.getFirst(), "选态回放不能代替调档请求");
+            gunner.applyWeaponSelection(slower, true);
+            helper.assertTrue(autocannon.getSelectedFireRate() == rates.getLast(), "炮手无需扣扳机即可调低机炮射速");
+            for (float invalid : new float[]{-1, Float.NaN, Float.POSITIVE_INFINITY, 123.456f}) {
+                gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(active.slots(), List.of(),
+                        java.util.Map.of(cannonRef, invalid)), true);
+                helper.assertTrue(autocannon.getSelectedFireRate() == rates.getLast(), "表外射速不能覆盖选态");
+            }
             gunner.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 0);
             Object cannonSig = delivered(autocannon, "crew_gunner_control", SignalPins.AIM_FIRE, gunner);
             Object atgmSig = delivered(atgm, "crew_gunner_control_atgm", SignalPins.AIM_FIRE, gunner);
@@ -98,7 +114,9 @@ public final class WeaponSelectionGameTest {
                     List.of(ActiveWeaponSelection.TargetRef.of(atgm)), false,
                     List.of(ActiveWeaponSelection.TargetRef.of(coax)), false,
                     List.of());
-            gunner.applyWeaponSelection(selectAtgm, true);
+            gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(selectAtgm.slots(), List.of(),
+                    java.util.Map.of(cannonRef, rates.getFirst())), true);
+            helper.assertTrue(autocannon.getSelectedFireRate() == rates.getLast(), "只瞄机炮不能同时改档");
             helper.assertTrue(gunner.getActiveMainWeaponControllers().equals(List.of(atgm)),
                     "单选切换后主槽激活控制器应为 ATGM");
             Object cannonAfterSwitch = delivered(autocannon, "crew_gunner_control", SignalPins.AIM_FIRE, gunner);
@@ -188,6 +206,27 @@ public final class WeaponSelectionGameTest {
 
             // 切入备用火控（index 0）并选中 ATGM
             commander.setControlGroupSet(new ControlGroupSet(baseSet.baseGroup, baseSet.groups, baseSet.getGuiActions(), 0));
+            SeatSubsystem gunner = findSeatByPreset(vehicle, "k17:k17_gunner");
+            autocannon.onTick();
+            var rates = autocannon.attr.staticAttribute.getFireRates();
+            var cannonRef = ActiveWeaponSelection.TargetRef.of(autocannon);
+            var backup = new ActiveWeaponSelection.WireSnapshot(commander.captureWeaponSelection().slots(), List.of(),
+                    java.util.Map.of(cannonRef, rates.getLast()));
+            commander.setAimInputSignal(AIM_SAMPLE, -1, "seat");
+            commander.applyWeaponSelection(backup, true);
+            helper.assertTrue(autocannon.getSelectedFireRate() == rates.getLast(), "炮手缺位时备用火控可调档");
+            gunner.setAimInputSignal(AIM_SAMPLE, -1, "seat");
+            gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(gunner.captureWeaponSelection().slots(),
+                    List.of(), java.util.Map.of(cannonRef, rates.getFirst())), true);
+            commander.applyWeaponSelection(backup, true);
+            helper.assertTrue(autocannon.getSelectedFireRate() == rates.getFirst(), "备用火控不得覆盖在位炮手选档");
+            commander.setControlGroupSet(new ControlGroupSet(baseSet.baseGroup, baseSet.groups, baseSet.getGuiActions(), 1));
+            commander.setAimInputSignal(AIM_SAMPLE, -1, "seat");
+            helper.assertTrue(autocannon.getSelectedFireRate() == rates.getFirst(), "超控接手时应继承机炮档位");
+            commander.applyWeaponSelection(backup, true);
+            helper.assertTrue(autocannon.getSelectedFireRate() == rates.getLast(), "车长超控获权后可以调档");
+            commander.setControlGroupSet(new ControlGroupSet(baseSet.baseGroup, baseSet.groups, baseSet.getGuiActions(), 0));
+            helper.assertTrue(autocannon.getSelectedFireRate() == rates.getLast(), "交还炮手后射速随站保留");
             helper.assertTrue(commander.getCandidateMainWeaponControllers().equals(List.of(autocannon, atgm)),
                     "车长备用火控应同时授权机炮与 ATGM 候选");
             commander.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(

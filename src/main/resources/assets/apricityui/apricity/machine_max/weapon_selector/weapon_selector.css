@@ -270,6 +270,7 @@ body {
 
 .ws-item-top {
     display: flex;
+    height: 21px;
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
@@ -319,6 +320,60 @@ body {
     border: 1px solid rgba(var(--mm-accent-rgb), 0.36);
     color: rgba(var(--mm-accent-rgb), 0.78);
     flex-shrink: 0;
+}
+
+.ws-rate {
+    flex-shrink: 0;
+    padding: 2px 5px;
+    border: 1px solid rgba(var(--mm-accent-rgb), 0.42);
+    color: rgb(var(--mm-accent-rgb));
+    font-size: 11px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.ws-rate:hover,
+.ws-rate.is-open {
+    background-color: rgba(var(--mm-accent-rgb), 0.18);
+    border-color: rgb(var(--mm-accent-rgb));
+}
+
+.ws-rates {
+    position: fixed;
+    display: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 5px;
+    background-color: rgba(10, 14, 16, 0.78);
+    border: 1px solid rgba(var(--mm-accent-rgb), 0.52);
+    pointer-events: auto;
+}
+
+.ws-rates.is-open {
+    display: flex;
+}
+
+.ws-rate-option {
+    width: 58px;
+    height: 26px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background-color: rgba(var(--mm-accent-rgb), 0.09);
+    color: rgb(var(--mm-accent-rgb));
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.ws-rate-option:hover {
+    background-color: rgba(var(--mm-accent-rgb), 0.25);
+}
+
+.ws-rate-option.is-selected {
+    background-color: rgb(var(--mm-accent-rgb));
+    color: var(--ws-ink-dark);
 }
 
 .ws-item.is-active .ws-ammo {

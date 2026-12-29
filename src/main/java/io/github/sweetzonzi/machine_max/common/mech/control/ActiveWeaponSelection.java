@@ -12,6 +12,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -107,12 +108,15 @@ public final class ActiveWeaponSelection {
         );
     }
 
-    /** 轻量线格式快照，携带全部 4 个武器槽的第二层激活子集、显式空选标志与可选弹种切选指令。 */
+    /** 四槽激活子集与显式空选标志。弹链、目标 RPM 是按站提交的一次性请求。 */
     public record WireSnapshot(
             List<SlotSnapshot> slots,
-            List<BeltSelection> beltSelections
+            List<BeltSelection> beltSelections,
+            Map<TargetRef, Float> fireRates
     ) {
         public static final int MAX_WIRE_ENTRIES = 64;
+        private static final StreamCodec<ByteBuf, Map<TargetRef, Float>> RATES = ByteBufCodecs.map(
+                HashMap::new, TargetRef.STREAM_CODEC, ByteBufCodecs.FLOAT, MAX_WIRE_ENTRIES);
         public static final WireSnapshot EMPTY = new WireSnapshot(
                 List.of(SlotSnapshot.EMPTY, SlotSnapshot.EMPTY, SlotSnapshot.EMPTY, SlotSnapshot.EMPTY),
                 List.of()
@@ -127,6 +131,11 @@ public final class ActiveWeaponSelection {
             }
             slots = List.copyOf(padded);
             beltSelections = beltSelections == null ? List.of() : List.copyOf(beltSelections);
+            fireRates = Map.copyOf(fireRates);
+        }
+
+        public WireSnapshot(List<SlotSnapshot> slots, List<BeltSelection> beltSelections) {
+            this(slots, beltSelections, Map.of());
         }
 
         /** 兼容两槽调用方的便捷构造（3/4 号槽自动置空）。 */
@@ -170,7 +179,7 @@ public final class ActiveWeaponSelection {
                 }
                 List<BeltSelection> belts = BeltSelection.STREAM_CODEC
                         .apply(ByteBufCodecs.list(MAX_WIRE_ENTRIES)).decode(buf);
-                return new WireSnapshot(decodedSlots, belts);
+                return new WireSnapshot(decodedSlots, belts, RATES.decode(buf));
             }
 
             @Override
@@ -180,6 +189,7 @@ public final class ActiveWeaponSelection {
                 }
                 BeltSelection.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_WIRE_ENTRIES))
                         .encode(buf, value.beltSelections);
+                RATES.encode(buf, value.fireRates);
             }
         };
     }

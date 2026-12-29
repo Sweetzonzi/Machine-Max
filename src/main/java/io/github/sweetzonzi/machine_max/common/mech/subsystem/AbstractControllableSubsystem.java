@@ -496,11 +496,10 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
 
     /**
      * 应用客户端上行或服务端下行的第二层武器选择快照：
-     * 严格按第一层候选池校验过滤；若 {@code dispatchBelts} 为真（服务端侧），
-     * 同步向已授权的武器控制器下发目标弹链下标；随后刷新信号投递并释放退选控制器的操作权。
+     * 按候选池裁剪并刷新信号投递后，服务端才允许获权站响应选弹与射速请求。
      */
     @Override
-    public void applyWeaponSelection(ActiveWeaponSelection.WireSnapshot snapshot, boolean dispatchBelts) {
+    public void applyWeaponSelection(ActiveWeaponSelection.WireSnapshot snapshot, boolean dispatchOptions) {
         if (snapshot == null) return;
         weaponSelection.applySnapshot(snapshot, allSlotCandidates());
         if (lastAimInput != null) {
@@ -508,12 +507,22 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
         } else {
             clearInactiveWeaponSignalRoutes();
         }
-        if (dispatchBelts && getLevel() != null && !getLevel().isClientSide() && isActive() && !isDestroyed()) {
+        if (dispatchOptions && getLevel() != null && !getLevel().isClientSide() && isActive() && !isDestroyed()) {
             applyBeltSelections(snapshot.beltSelections());
+            if (!snapshot.fireRates().isEmpty()) {
+                for (var station : getActiveWeaponControllers()) {
+                    Float rpm = snapshot.fireRates().get(ActiveWeaponSelection.TargetRef.of(station));
+                    if (rpm != null) station.selectFireRate(this, rpm);
+                }
+            }
         }
         if (getOwner() != null && getOwner().getSubPart() != null && getOwner().getSubPart().part.assembly != null) {
             getOwner().getSubPart().part.assembly.activatePhysics();
         }
+    }
+
+    boolean hasActiveWeaponRoute(WeaponControllerSubsystem station, String channel) {
+        return lastWeaponSignalRoutes.contains(new WeaponDeliveryRoute(station, channel));
     }
 
     private void applyBeltSelections(List<ActiveWeaponSelection.BeltSelection> selections) {

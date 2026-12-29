@@ -73,8 +73,8 @@ public interface IWeaponControlHost {
     /** 指定槽是否处于显式全取消空选态。 */
     boolean isWeaponSlotExplicitEmpty(ActiveWeaponSelection.Slot slot);
 
-    /** 应用第二层线格式快照；{@code executeBeltSelection} 为真时服务端按归属门控执行切弹。 */
-    void applyWeaponSelection(ActiveWeaponSelection.WireSnapshot snapshot, boolean executeBeltSelection);
+    /** 应用四槽激活集合。仅服务端传入 {@code dispatchOptions=true}，按权限处理切弹与调速请求。 */
+    void applyWeaponSelection(ActiveWeaponSelection.WireSnapshot snapshot, boolean dispatchOptions);
 
     /** 导出当前各槽第二层权威快照。 */
     ActiveWeaponSelection.WireSnapshot captureWeaponSelection();

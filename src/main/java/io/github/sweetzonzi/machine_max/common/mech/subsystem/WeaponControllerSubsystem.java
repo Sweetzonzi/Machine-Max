@@ -40,6 +40,7 @@ import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
 import io.github.sweetzonzi.machine_max.common.registry.MMEntityDataSerializers;
 import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
@@ -280,6 +281,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     private int selectionPriority;
     private static final EntityDataAccessor<AmmoRef> REFERENCE =
             SynchedEntityData.defineId(WeaponControllerSubsystem.class, MMEntityDataSerializers.getAMMO_REF());
+    private static final EntityDataAccessor<Float> FIRE_RATE =
+            SynchedEntityData.defineId(WeaponControllerSubsystem.class, EntityDataSerializers.FLOAT);
 
     /**
      * 主线程装配武器站时解析一次型号的瞄准配置，供跟瞄、开火和后坐采样共用。
@@ -292,6 +295,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         super(owner, name, attr);
         this.attr = attr;
         this.aimConfig = attr.staticAttribute.getAim().orElse(null);
+        var rates = attr.staticAttribute.getFireRates();
+        if (!rates.isEmpty()) getSynchedData().set(FIRE_RATE, rates.getFirst());
     }
 
     // ==================== 同步数据 ====================
@@ -300,6 +305,23 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(REFERENCE, AmmoRef.NONE);
+        builder.define(FIRE_RATE, 0f);
+    }
+
+    /** 站内选中的单管目标 RPM。零表示没有选档，各管按自身额定值执行。 */
+    public float getSelectedFireRate() {
+        return getSynchedData().get(FIRE_RATE);
+    }
+
+    /** 快切已刷新激活路线，但本刻可能还未执行 prepareAim，须按实时输入重新核对胜者。 */
+    void selectFireRate(AbstractControllableSubsystem source, float rpm) {
+        if (!isActive() || isDestroyed() || getSubPart().isRemoved || debugAutoFire) return;
+        var ranked = rankedInputSlots(attr.staticAttribute.getControlInputs(), WeaponControllerSubsystem::isAimInput);
+        if (ranked.isEmpty()) return;
+        var best = ranked.getFirst();
+        if (best.entry().getKey() != source || !source.hasActiveWeaponRoute(this, best.channel())) return;
+        if (toAimInput(best.entry().getValue()) == null) return;
+        if (attr.staticAttribute.getFireRates().contains(rpm)) getSynchedData().set(FIRE_RATE, rpm);
     }
 
     /** 预览、HUD 和补偿共用服务端实际选出的参考管。 */
@@ -695,6 +717,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * 由所属控制器创建，避免混用别的控制器的射手或扳机。
      */
     final class ShotRequest {
+        final float targetRpm = getSelectedFireRate();
         @Nullable private final ControlSlot slot;
         private final boolean debug;
         final Vec3 target;
@@ -845,8 +868,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         if (rankedInputs.isEmpty()) return null;
         RankedInputSlot best = rankedInputs.getFirst();
         AimInputSignal aim = toAimInput(best.entry.getValue());
-        if (aim == null || !TargetLockSensor.finite(aim.aimPoint)
-                || (aim.aimOrigin != null && !TargetLockSensor.finite(aim.aimOrigin))) return null;
+        if (aim == null) return null;
         ISignalSender sender = best.entry.getKey();
         Map<String, Float> triggers = new HashMap<>();
         for (var slot : rankedInputs) {
@@ -943,16 +965,19 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * 把频道值读成一次决策；裸世界点按"只瞄不开火"处理。
      *
      * @param value 频道里的信号值
-     * @return 该值对应的决策；不是控制输入时为 {@code null}
+     * @return 有效决策。类型不匹配或坐标非有限时为 {@code null}
      */
     @Nullable
     private static AimInputSignal toAimInput(@Nullable Object value) {
-        if (value instanceof AimInputSignal aim) return aim;
-        if (value instanceof Vec3 point) return new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD);
-        if (value instanceof Vector3f point) {
-            return new AimInputSignal(new Vec3(point.x, point.y, point.z), Vec2.ZERO, AimTargetState.Mode.WORLD);
-        }
-        return null;
+        AimInputSignal aim = switch (value) {
+            case AimInputSignal signal -> signal;
+            case Vec3 point -> new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD);
+            case Vector3f point -> new AimInputSignal(new Vec3(point.x, point.y, point.z), Vec2.ZERO, AimTargetState.Mode.WORLD);
+            case null, default -> null;
+        };
+        if (aim == null || !TargetLockSensor.finite(aim.aimPoint)
+                || (aim.aimOrigin != null && !TargetLockSensor.finite(aim.aimOrigin))) return null;
+        return aim;
     }
 
     /** 按越级量降序、频道档位降序、发送者稳定身份升序排列全部有效控制信号。 */

@@ -169,16 +169,58 @@ class FirePhaseTest {
     }
 
     @Test
-    void shrinkingIntervalClampsTheOldCooldown() {
+    void shrinkingIntervalPreservesProgressWithoutCreditingExtraShots() {
         Launcher launcher = new Launcher();
         // 先在低射速下打出一发，产生一个大于新周期的冷却
         launcher.tick(6f, true);
         assertTrue(launcher.phase.cooldownU() > FirePhase.intervalUFor(600f));
 
-        // 换成高射速：播种夹紧到 [0, intervalU]，不会得到负相位
-        launcher.tick(600f, true);
+        assertEquals(0, launcher.tick(600f, true));
+        assertEquals(990_000, launcher.phase.cooldownU());
         assertTrue(launcher.phase.phaseU() >= 0L);
         assertTrue(launcher.phase.phaseU() <= FirePhase.intervalUFor(600f));
+    }
+
+    @Test
+    void rateChangesPreserveFractionAcrossContinuousAndInterruptedBursts() {
+        Launcher launcher = new Launcher();
+        for (int i = 0; i < 5; i++) launcher.tick(200, true);
+        assertEquals(1, launcher.shots);
+        assertEquals(1, launcher.tick(550, true));
+        assertEquals(2, launcher.phase.roundsInBurst());
+        assertEquals(363_636 + FirePhase.intervalUFor(550) - U, launcher.phase.cooldownU());
+
+        Launcher ready = new Launcher();
+        for (int i = 0; i < 4; i++) ready.tick(300, true);
+        assertEquals(1, ready.shots);
+        assertEquals(1, ready.tick(1200, true));
+
+        Launcher slower = new Launcher();
+        assertEquals(1, slower.tick(600, true));
+        assertEquals(0, slower.tick(150, true));
+        assertEquals(3 * U, slower.phase.cooldownU());
+        slower.tick(300, false);
+        assertEquals(U / 2, slower.phase.cooldownU());
+        assertEquals(1, slower.tick(300, true));
+        assertEquals(1, slower.phase.roundsInBurst());
+        slower.tick(300, true, 0);
+        for (int i = 0; i < 10; i++) slower.tick(300, true, 0);
+        assertEquals(1, slower.tick(1200, true));
+    }
+
+    @Test
+    void switchingRatesNeverCreatesBacklogOrOverflowsTheCycle() {
+        var random = new java.util.Random(421);
+        float[] rates = {200, 550, 900, 1200, 4000, 6000, 1e-9f};
+        Launcher launcher = new Launcher();
+        for (int i = 0; i < 100_000; i++) {
+            float rpm = rates[random.nextInt(rates.length)];
+            long interval = FirePhase.intervalUFor(rpm);
+            int shots = launcher.tick(rpm, true);
+            assertTrue(shots >= 0 && shots <= 1 + (U - 1) / interval);
+            assertTrue(launcher.phase.phaseU() >= 0 && launcher.phase.cooldownU() >= 0);
+            assertEquals(interval, launcher.phase.phaseU() + launcher.phase.cooldownU());
+        }
     }
 
     @Test

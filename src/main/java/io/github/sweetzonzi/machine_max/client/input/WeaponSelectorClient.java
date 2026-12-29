@@ -19,6 +19,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * {@code Tab} 键的短按/长按分流状态机与武器快切叠层打开期间的输入兜底拦截。
@@ -115,6 +116,7 @@ public final class WeaponSelectorClient {
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onMouseButtonFallback(InputEvent.MouseButton.Pre event) {
         if (WeaponSelectorOverlay.isOpen() && Minecraft.getInstance().screen == null) {
+            if (event.getAction() == GLFW.GLFW_PRESS) WeaponSelectorOverlay.collapseRates();
             event.setCanceled(true);
         }
     }

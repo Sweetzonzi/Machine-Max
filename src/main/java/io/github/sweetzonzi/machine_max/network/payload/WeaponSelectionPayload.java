@@ -19,12 +19,12 @@ import org.jetbrains.annotations.NotNull;
 /**
  * 运行期武器激活选择同步包（双向）。
  *
- * <p>客户端松开快切键时上行提交第二层激活子集与可选切弹指令（不重传 {@link ControlGroupSetEditPayload}）；
- * 服务端按第一层候选权限校验落态并执行切弹，随后向请求玩家回发权威选态，确保双端 HUD 与视点一致。</p>
+ * <p>松开快切键时提交四槽激活集合，附带本次改动的弹链和射速请求。
+ * 服务端按候选池确定激活集合，校验各站权限后回发激活集合。射速档由武器站同步给所有跟踪者。</p>
  *
  * @param subPartId      受控子系统所属子零件全局 ID
- * @param subsystemIndex 受控子系统声明序序号
- * @param snapshot       运行期武器激活选择与切弹快照
+ * @param subsystemIndex 受控子系统声明序号
+ * @param snapshot       运行期武器激活选择与按站请求
  */
 public record WeaponSelectionPayload(
         int subPartId,

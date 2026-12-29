@@ -39,6 +39,7 @@ final class LauncherEffects {
 
     /** 客户端有待收尾的开火音。缺弹可单独收尾，连射发数由 FirePhase 维护。 */
     private boolean fireSoundPending;
+    private float confirmedRpm;
 
     /**
      * 开火音的 FMOD 配置；为空、bank 未加载或实例启动失败时开火音只走本型号的传播音效。
@@ -84,8 +85,9 @@ final class LauncherEffects {
         this.fmodFire = attr.getStaticAttribute().getLauncherSounds().fmod().orElse(null);
     }
 
-    void fire(ProjectileType type, boolean firstInBatch) {
+    void fire(ProjectileType type, boolean firstInBatch, float rpm) {
         if (firstInBatch) {
+            confirmedRpm = rpm;
             handleFiringSounds(!fireSoundPending);
             playFireAnimation();
             playMuzzleFlash(type);
@@ -94,9 +96,10 @@ final class LauncherEffects {
     }
 
     /** 全量只恢复持续声，不能重放历史单发或尾音。 */
-    void restore(int phase) {
-        if (phase != 0 && fireSoundPending) return;
+    void restore(int phase, float rpm) {
+        if (phase != 0 && fireSoundPending && confirmedRpm == rpm) return;
         stop();
+        confirmedRpm = rpm;
         fireSoundPending = phase != 0;
         if (phase == 0) return;
         if (fmodFire != null && tube.isFmodBankLoaded(fmodFire.bank()))
@@ -155,33 +158,38 @@ final class LauncherEffects {
         if (!fireSoundPending) return;
         if (!tube.getLevel().isClientSide()) return;
 
-        // 淡出连射循环音效
+        stopFireLoop();
+        stopShellLoop();
+
+        // FMOD 开火音：持续事件交回 firing=0 由工程播尾音，单发事件没有活动实例需要收尾
+        ceaseFmodFire();
+        attr.staticAttribute.getCeaseFireSound()
+                .ifPresent(sound -> tube.playSpreadingSound(sound, SoundSource.NEUTRAL));
+
+        // 降速回退时弹壳已经逐发播放，收尾不能再补一枚。
+        var shells = attr.staticAttribute.getShellSounds();
+        SoundEvent shellSound = shells.get("0.0");
+        if (shellSound != null && (confirmedRpm == attr.staticAttribute.getBreech().fireRate()
+                || !"0.0".equals(findBestFireSoundKey(shells)))) {
+            tube.playSpreadingSound(shellSound, SoundSource.NEUTRAL);
+        }
+        fireSoundPending = false;
+    }
+
+    private void stopFireLoop() {
         if (currentAutoFireUuid != null) {
             tube.fadeSound(currentAutoFireUuid);
             currentAutoFireUuid = null;
             currentFireRateTierKey = null;
         }
+    }
 
-        // 弹壳循环音效
+    private void stopShellLoop() {
         if (currentShellSoundUuid != null) {
             tube.fadeSound(currentShellSoundUuid);
             currentShellSoundUuid = null;
             currentShellRateTierKey = null;
         }
-
-        // FMOD 开火音：持续事件交回 firing=0 由工程播尾音，单发事件没有活动实例需要收尾
-        ceaseFmodFire();
-
-        // 播放停火尾音
-        attr.staticAttribute.getCeaseFireSound()
-                .ifPresent(sound -> tube.playSpreadingSound(sound, SoundSource.NEUTRAL));
-
-        // 停火时播放最后一枚弹壳音效（单发）
-        SoundEvent shellSound = attr.staticAttribute.getShellSounds().get("0.0");
-        if (shellSound != null) {
-            tube.playSpreadingSound(shellSound, SoundSource.NEUTRAL);
-        }
-        fireSoundPending = false;
     }
 
     /**
@@ -212,10 +220,9 @@ final class LauncherEffects {
         Map<String, SoundEvent> fireSounds = attr.staticAttribute.getFireSounds();
         if (fireSounds.isEmpty()) return;
 
-        // 检查是否有非0.0的循环音效key
-        boolean hasAutoKeys = fireSounds.keySet().stream().anyMatch(k -> !"0.0".equals(k));
-
-        if (isFirstRound || !hasAutoKeys) {
+        String tierKey = isFirstRound ? "0.0" : findBestFireSoundKey(fireSounds);
+        if ("0.0".equals(tierKey)) {
+            stopFireLoop();
             if (restoring) return;
             // ★ 首发射击 或 无循环音效配置 → 逐发播放单发音效
             SoundEvent singleSound = fireSounds.get("0.0");
@@ -224,8 +231,6 @@ final class LauncherEffects {
             }
         } else {
             // ★ 连射 → 循环音效（通过 ISoundSpreader 追踪枪口位置/速度）
-            String tierKey = findBestFireSoundKey(fireSounds);
-            if (restoring && "0.0".equals(tierKey)) return;
             SoundEvent autoSound = fireSounds.get(tierKey);
             if (autoSound == null) return;
 
@@ -249,17 +254,15 @@ final class LauncherEffects {
         Map<String, SoundEvent> shellSounds = attr.staticAttribute.getShellSounds();
         if (shellSounds.isEmpty()) return;
 
-        boolean hasAutoKeys = shellSounds.keySet().stream().anyMatch(k -> !"0.0".equals(k));
-
-        if (isFirstRound || !hasAutoKeys) {
+        String tierKey = isFirstRound ? "0.0" : findBestFireSoundKey(shellSounds);
+        if ("0.0".equals(tierKey)) {
+            stopShellLoop();
             if (restoring) return;
             SoundEvent singleSound = shellSounds.get("0.0");
             if (singleSound != null) {
                 tube.playSpreadingSound(singleSound, SoundSource.NEUTRAL);
             }
         } else {
-            String tierKey = findBestFireSoundKey(shellSounds);
-            if (restoring && "0.0".equals(tierKey)) return;
             SoundEvent autoSound = shellSounds.get(tierKey);
             if (autoSound == null) return;
 
@@ -285,14 +288,17 @@ final class LauncherEffects {
      * @return 最佳匹配的档位key
      */
     private String findBestFireSoundKey(Map<String, SoundEvent> sounds) {
-        float rpm = attr.staticAttribute.getBreech().fireRate();
-        return sounds.keySet().stream()
-            .filter(k -> !"0.0".equals(k))
-            .map(k -> new AbstractMap.SimpleEntry<>(k, parseRpm(k)))
-            .filter(e -> !Float.isNaN(e.getValue()) && e.getValue() <= rpm)
-            .max(Map.Entry.comparingByValue())
-            .map(Map.Entry::getKey)
-            .orElse("0.0");
+        String tier = "0.0";
+        float best = 0;
+        for (String key : sounds.keySet()) {
+            if ("0.0".equals(key)) continue;
+            float rpm = parseRpm(key);
+            if (rpm > best && rpm <= confirmedRpm) {
+                best = rpm;
+                tier = key;
+            }
+        }
+        return tier;
     }
 
     /** 安全解析RPM字符串 */
@@ -391,10 +397,8 @@ final class LauncherEffects {
      */
     void stop() {
         fireSoundPending = false;
-        if (currentAutoFireUuid != null) tube.fadeSound(currentAutoFireUuid);
-        if (currentShellSoundUuid != null) tube.fadeSound(currentShellSoundUuid);
-        currentAutoFireUuid = currentShellSoundUuid = null;
-        currentFireRateTierKey = currentShellRateTierKey = null;
+        stopFireLoop();
+        stopShellLoop();
         if (!tube.getLevel().isClientSide()) return;
         if (fmodFireVoice != null) tube.stopFmodSound(fmodFireVoice);
         if (fmodTailVoice != null) tube.stopFmodSound(fmodTailVoice);
@@ -412,8 +416,7 @@ final class LauncherEffects {
         if (tierKey != null) {
             float designRPM = parseRpm(tierKey);
             if (!Float.isNaN(designRPM) && designRPM > 0) {
-                float actualRPM = attr.staticAttribute.getBreech().fireRate();
-                return Math.clamp(actualRPM / designRPM, 0.5f, 2.0f);
+                return Math.clamp(confirmedRpm / designRPM, 0.5f, 2.0f);
             }
         }
         return 1.0f;

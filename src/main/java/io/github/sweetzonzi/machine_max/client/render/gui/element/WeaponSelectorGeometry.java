@@ -44,6 +44,12 @@ public final class WeaponSelectorGeometry {
         public static KeepOutRect forViewport(float width, float height) {
             return new KeepOutRect(width * 0.35f, height * 0.21f, width * 0.65f, height * 0.67f);
         }
+
+        /** 留出描边余量，在菜单左侧与列表之间的窄缝内完成折转。 */
+        public KeepOutRect withMenu(float x, float y, float width, float height) {
+            return new KeepOutRect(Math.min(x1, x - 5), Math.min(y1, y - 5),
+                    Math.max(x2, x + width + 5), Math.max(y2, y + height + 5));
+        }
     }
 
     public record CalloutRoute(List<Point2f> trunk, List<List<Point2f>> branches, float hubX, float hubY) {
@@ -154,7 +160,7 @@ public final class WeaponSelectorGeometry {
         float leadX = sx + 10f;
         float dy1 = Math.abs(corridorY - sy);
         // 必须在进入中心避让区左边界前完成折转
-        float maxStep1 = Math.max(8f, keepOut.x1() - leadX);
+        float maxStep1 = Math.max(0f, keepOut.x1() - leadX);
         float step1 = Math.min(dy1, maxStep1);
         float enterX = leadX + step1;
         float hubX = Math.max(enterX + 16f, Math.min(keepOut.x2() + 10f, minTx - 20f));
@@ -162,12 +168,13 @@ public final class WeaponSelectorGeometry {
             hubX = Math.max(hubX, keepOut.x2() + 4f);
         }
 
-        List<Point2f> trunk = new ArrayList<>(4);
+        List<Point2f> trunk = new ArrayList<>(5);
         trunk.add(new Point2f(sx, sy));
         if (dy1 < 1.5f) {
             trunk.add(new Point2f(hubX, corridorY));
         } else {
             trunk.add(new Point2f(leadX, sy));
+            if (dy1 > step1) trunk.add(new Point2f(enterX, sy + Math.copySign(step1, corridorY - sy)));
             trunk.add(new Point2f(enterX, corridorY));
             trunk.add(new Point2f(hubX, corridorY));
         }

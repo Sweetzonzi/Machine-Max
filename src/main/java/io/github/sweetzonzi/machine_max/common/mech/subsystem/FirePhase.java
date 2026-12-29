@@ -6,8 +6,8 @@ import java.util.function.BooleanSupplier;
  * 发射器的射速相位：把"每 tick 该打几发"表达成整数相位与冷却两个有界相对量。
  *
  * <p>单位与周期：每业务 tick 记 {@link #TICK_UNITS} 个相位单位，
- * {@code intervalU = round(1200 × TICK_UNITS / RPM)}。全部算术在 {@code long} 里进行，
- * 因为 {@code fire_rate} 没有下界，极低射速的周期远超 int 范围。</p>
+ * {@code intervalU = round(1200 × TICK_UNITS / RPM)}。固定周期用 long 累加，
+ * 仅在周期变化时按剩余比例换算冷却。</p>
  *
  * <p>{@link #phaseU()} 是本次连射累计的相对相位。
  * {@link #cooldownU()} 是上一业务边界距下一发的剩余量，跨松键、失效与换装保留，用来约束
@@ -26,6 +26,7 @@ public final class FirePhase {
 
     private long phaseU;
     private long cooldownU;
+    private long previousIntervalU;
     private boolean burstActive;
     private long roundsInBurst;
     private int firedCount;
@@ -69,14 +70,20 @@ public final class FirePhase {
     public int tick(long intervalU, boolean triggerHeld, BooleanSupplier shot) {
         firedCount = 0;
         starved = false;
+        if (intervalU > 0 && previousIntervalU != intervalU) {
+            // 只换算一次。剩余比例先做除法，避免两个极长周期相乘溢出。
+            if (cooldownU > 0) {
+                cooldownU = Math.min(intervalU, Math.round((double) cooldownU / previousIntervalU * intervalU));
+            }
+            if (burstActive) phaseU = intervalU - cooldownU;
+            previousIntervalU = intervalU;
+        }
         if (!triggerHeld || intervalU < 1L) {
             stop();
             return 0;
         }
-        // 周期可能随模块受损或升级改变：先按新周期夹住冷却，播种才不会得到负相位
-        cooldownU = Math.clamp(cooldownU, 0L, intervalU);
         if (!burstActive) {
-            phaseU = Math.clamp(intervalU - cooldownU, 0L, intervalU);
+            phaseU = intervalU - cooldownU;
             burstActive = true;
         }
         phaseU += TICK_UNITS;

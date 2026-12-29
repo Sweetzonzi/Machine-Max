@@ -58,6 +58,15 @@ public final class WeaponCalloutElement extends Element {
         if (!Float.isFinite(sx) || !Float.isFinite(sy)) return;
 
         WeaponSelectorGeometry.KeepOutRect keepOut = WeaponSelectorGeometry.KeepOutRect.forViewport(viewW, viewH);
+        Element menu = state.rateMenu();
+        if (menu != null && menu.isConnected()) {
+            Rect rect = Rect.of(menu);
+            var pos = rect.getBodyRectPosition();
+            var size = rect.getBodyRectSize();
+            if (size.width() > 0 && size.height() > 0) {
+                keepOut = keepOut.withMenu((float) pos.x, (float) pos.y, (float) size.width(), (float) size.height());
+            }
+        }
         WeaponSelectorGeometry.CalloutRoute route = WeaponSelectorGeometry.routeCallout(sx, sy, targets, keepOut);
 
         long nowNs = System.nanoTime();

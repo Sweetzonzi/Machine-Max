@@ -167,6 +167,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     private volatile BallisticProjectileType readyRound;
     private LauncherEffects effects;
     private int soundPhase, validatedCycle, validatedShots, playedCycle;
+    private float soundRpm;
     private boolean clientLocked;
     private int progressTick;
     private boolean charging;
@@ -192,6 +193,8 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
             SynchedEntityData.defineId(LauncherSubsystem.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Long> SHOT_INDEX =
             SynchedEntityData.defineId(LauncherSubsystem.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Float> SOUND_RPM =
+            SynchedEntityData.defineId(LauncherSubsystem.class, EntityDataSerializers.FLOAT);
 
     // ——— 信号化瞄准与开火控制 ———
 
@@ -312,6 +315,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         builder.define(CHARGE_DELAY, 0);
         builder.define(SOUND, 0);
         builder.define(SHOT_INDEX, 0L);
+        builder.define(SOUND_RPM, 0f);
     }
 
     private static int typeId(@Nullable ProjectileType type) {
@@ -434,6 +438,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
             else if (value.id() == PROVIDER.id()) consumer.accept(SynchedEntityData.DataValue.create(PROVIDER,
                     AmmoRef.ofProvider(currentProvider())));
             else if (value.id() == SOUND.id()) consumer.accept(SynchedEntityData.DataValue.create(SOUND, soundPhase));
+            else if (value.id() == SOUND_RPM.id()) consumer.accept(SynchedEntityData.DataValue.create(SOUND_RPM, soundRpm));
             else if (value.id() == SHOT_INDEX.id()) consumer.accept(SynchedEntityData.DataValue.create(SHOT_INDEX, getShotIndex()));
             else if (value.id() == PROGRESS.id()) consumer.accept(SynchedEntityData.DataValue.create(PROGRESS,
                     feed.job == null ? Optional.empty() : Optional.of(ReloadJobProgress.of(feed.job))));
@@ -465,7 +470,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     void applyBaseline() {
         if (recoil != null) recoil.baseline(getSynchedData().get(SHOT_INDEX));
         int phase = getSynchedData().get(SOUND);
-        if (phase != 0 || effects != null) effects().restore(phase);
+        if (phase != 0 || effects != null) effects().restore(phase, getSynchedData().get(SOUND_RPM));
     }
 
     private LauncherEffects effects() {
@@ -488,7 +493,8 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         var station = fire.stationPart < 0 ? null :
                 (WeaponControllerSubsystem) controller.resolve(fire.stationPart, fire.stationIndex);
         for (int i = 0; i < fire.count; i++) {
-            effects().fire(resolveRound(fire.type(i)), playedCycle != cycle);
+            effects().fire(resolveRound(fire.type(i)), playedCycle != cycle,
+                    fire.rpm == 0 ? attr.staticAttribute.getBreech().fireRate() : fire.rpm);
             playedCycle = cycle;
             if (station != null && recoil != null) {
                 station.confirmedRecoil(recoil.sample(fire.firstShot + i, fire.burst + i));
@@ -735,16 +741,22 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
                     && isActive() && !isDestroyed()) belt.advanceRechargeDisplay();
             return;
         }
-        long interval = FirePhase.intervalUFor(attr.staticAttribute.getBreech().fireRate());
+        float rated = attr.staticAttribute.getBreech().fireRate();
+        float target = winner == null || winner.request == null ? 0 : winner.request.targetRpm;
+        float rpm = target == 0 ? rated : Math.min(rated, target);
+        // 没有胜出请求时只递减冷却，避免松手或失权时暂时套用另一档周期。
+        long interval = winner == null ? 0 : FirePhase.intervalUFor(rpm);
         boolean firing = winner != null && winner.firing() && isActive() && !isDestroyed() && !isSwapping();
-        int fired = firePhase.tick(interval, firing, () -> commitShot(winner));
+        int fired = firePhase.tick(interval, firing, () -> commitShot(winner, rpm == rated ? 0 : rpm));
         if (fired > 0) {
+            soundRpm = rpm;
             soundPhase = Math.min(2, soundPhase + 1);
             if (WeaponTrace.isEnabled()) WeaponTrace.log(getLevel(), "fire-shot launcher={} n={} intervalU={}",
                     traceId(), fired, interval);
         }
         if (soundPhase != 0 && (!firePhase.isBurstActive() || firePhase.starved() || isSwapping())) {
             soundPhase = 0;
+            soundRpm = 0;
             getSubPart().part.assembly.getSubsystemController().fireSegment(this).stop = true;
             WeaponTrace.log(getLevel(), "fire-end launcher={}", traceId());
         }
@@ -752,7 +764,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     }
 
     /** 一个成功回调恰好对应一份库存、一项物理工作和一次确认。 */
-    private boolean commitShot(FireCommand trigger) {
+    private boolean commitShot(FireCommand trigger, float rpmOverride) {
         if (isSwapping()) return false;
         MuzzlePose approved = approve(trigger);
         if (approved == null) return false;
@@ -768,6 +780,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
                 trigger.aimPoint(), logical ? approved.direction : approved.local, logical, station, kick));
         if (request != null) request.committed(this);
         var segment = getSubPart().part.assembly.getSubsystemController().fireSegment(this);
+        segment.rpm = rpmOverride;
         if (segment.count == 0 && station != null) {
             var owner = request.controller();
             segment.stationPart = owner.getSubPart().getId();

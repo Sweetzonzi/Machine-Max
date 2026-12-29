@@ -149,7 +149,8 @@ class ActiveWeaponSelectionTest {
                                 new ActiveWeaponSelection.TargetRef(104, 0)
                         ), false)
                 ),
-                List.of(new ActiveWeaponSelection.BeltSelection(new ActiveWeaponSelection.TargetRef(101, 2), new AmmoRef(102, 1)))
+                List.of(new ActiveWeaponSelection.BeltSelection(new ActiveWeaponSelection.TargetRef(101, 2), new AmmoRef(102, 1))),
+                Map.of(new ActiveWeaponSelection.TargetRef(101, 2), 300.5f, new ActiveWeaponSelection.TargetRef(104, 0), 250f)
         );
         WeaponSelectionPayload payload = new WeaponSelectionPayload(77, 3, snapshot);
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());

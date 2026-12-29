@@ -19,6 +19,8 @@ public sealed interface WeaponEvent {
     final class Fire implements WeaponEvent {
         private final int part, index;
         int count, firstType;
+        /** 零表示本管额定射速，只有降速段需要额外传值。 */
+        float rpm;
         private int[] types;
         boolean stop;
         int stationPart = -1, stationIndex;
@@ -51,9 +53,11 @@ public sealed interface WeaponEvent {
         public void write(FriendlyByteBuf buf) {
             buf.writeVarInt(part);
             buf.writeVarInt(index);
-            buf.writeByte((count > 0 && types == null ? 1 : 0) | (stop ? 2 : 0) | (stationPart >= 0 ? 4 : 0));
+            buf.writeByte((count > 0 && types == null ? 1 : 0) | (stop ? 2 : 0)
+                    | (stationPart >= 0 ? 4 : 0) | (rpm != 0 ? 8 : 0));
             buf.writeVarInt(count);
             if (count == 0) return;
+            if (rpm != 0) buf.writeFloat(rpm);
             if (types == null) buf.writeVarInt(firstType);
             else for (int i = 0; i < count; i++) buf.writeVarInt(types[i]);
             if (stationPart >= 0) {
@@ -65,7 +69,9 @@ public sealed interface WeaponEvent {
         }
 
         boolean valid(LauncherSubsystem tube, SubsystemController controller, int previous) {
-            long interval = FirePhase.intervalUFor(tube.attr.staticAttribute.getBreech().fireRate());
+            float rated = tube.attr.staticAttribute.getBreech().fireRate();
+            if (rpm > rated) return false;
+            long interval = FirePhase.intervalUFor(rated);
             if (previous < 0 || (count > 0 && (interval <= 0
                     || (long) previous + count > 1 + (FirePhase.TICK_UNITS - 1) / interval))) return false;
             if (stationPart >= 0 && (!tube.hasRecoil()
@@ -121,10 +127,14 @@ public sealed interface WeaponEvent {
         }
         Fire fire = new Fire(part, index);
         int n = fire.count = buf.readVarInt();
-        if (flags > 7 || n < 0 || n > FirePhase.TICK_UNITS || n == 0 && flags != 2)
+        if (flags > 15 || n < 0 || n > FirePhase.TICK_UNITS || n == 0 && flags != 2)
             throw new IllegalArgumentException("开火段标志或发数无效");
         fire.stop = (flags & 2) != 0;
         if (n == 0) return fire;
+        if ((flags & 8) != 0) {
+            fire.rpm = buf.readFloat();
+            if (FirePhase.intervalUFor(fire.rpm) == 0) throw new IllegalArgumentException("无效开火射速");
+        }
         if ((flags & 1) != 0) {
             fire.firstType = buf.readVarInt();
             if (fire.firstType <= 0) throw new IllegalArgumentException("空弹种");

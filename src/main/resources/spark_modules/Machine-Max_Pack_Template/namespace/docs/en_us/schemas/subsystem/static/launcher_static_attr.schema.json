@@ -163,7 +163,7 @@
         },
         "fire": {
           "type": "object",
-          "description": "Firing sound map: keys are RPM threshold strings. '0.0' is the single shot, played per shot for the first round of a burst and whenever no burst tier applies; every other key is a burst loop tier. At runtime the highest tier not above breech.fire_rate wins, falling back to '0.0', and a tier change cross-fades. The whole block may be omitted; the default is one sound per shot.",
+          "description": "Select firing sounds by effective RPM. Play '0.0' for the first shot and each shot without a matching loop. Use the highest positive loop tier at or below the actual RPM and cross-fade between loops. Omit for the default single-shot sound.",
           "additionalProperties": { "allOf": [{ "$ref": "../../base/sound_event.schema.json" }] }
         },
         "cease_fire": {
@@ -287,7 +287,7 @@
         "fire_rate": {
           "type": "number",
           "minimum": 0,
-          "description": "Fire rate (RPM)."
+          "description": "Maximum rated RPM of this barrel. Used when the controller specifies no target RPM. Zero disables firing."
         },
         "required_tags": {
           "type": "array",

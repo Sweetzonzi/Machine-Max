@@ -42,6 +42,13 @@
       "default": "SALVO",
       "description": "射击模式：SALVO(齐射) — 所有已瞄准的发射器同时开火；RIPPLE(轮射) — 发射器按顺序依次开火。"
     },
+    "fire_rates": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "number", "exclusiveMinimum": 0 },
+      "description": "单管目标射速档（RPM）。每项必须能换算为有效周期，首项为默认档，快切按声明顺序循环。仅一档时固定使用该值。省略时各管使用额定射速，实际射速受各管 breech.fire_rate 限制。"
+    },
     "ripple_interval": {
       "type": "number",
       "minimum": 0,

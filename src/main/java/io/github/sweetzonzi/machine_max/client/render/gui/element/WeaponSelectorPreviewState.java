@@ -54,6 +54,7 @@ public final class WeaponSelectorPreviewState {
     private Map<WeaponControllerSubsystem, AmmoBelt> selectedBelts = Collections.emptyMap();
     @Nullable private WeaponControllerSubsystem hoveredWeapon;
     @Nullable private Element hoveredRowElement;
+    @Nullable private Element rateMenu;
     @Nullable private AmmoBelt hoveredBelt;
     private int accentRgb = DEFAULT_ACCENT_RGB;
 
@@ -155,6 +156,7 @@ public final class WeaponSelectorPreviewState {
         selectedBelts = Collections.emptyMap();
         hoveredWeapon = null;
         hoveredRowElement = null;
+        rateMenu = null;
         hoveredBelt = null;
         hoveredProjectedMuzzles.clear();
         autoPresetInitialized = false;
@@ -301,6 +303,8 @@ public final class WeaponSelectorPreviewState {
     }
     @Nullable public WeaponControllerSubsystem hoveredWeapon() { return hoveredWeapon; }
     @Nullable public Element hoveredRowElement() { return hoveredRowElement; }
+    @Nullable public Element rateMenu() { return rateMenu; }
+    public void setRateMenu(@Nullable Element menu) { rateMenu = menu; }
     public int accentRgb() { return accentRgb; }
     public boolean isAutoPresetInitialized() { return autoPresetInitialized; }
     public WeaponSelectorGeometry.ViewPreset autoPreset() { return autoPreset; }

@@ -163,7 +163,7 @@
         },
         "fire": {
           "type": "object",
-          "description": "开火音效映射：键是 RPM 阈值字符串。'0.0' 是单发，本 burst 的第一发与没有连射档位时都逐发播放它；其余键是连射循环档位，运行时按 breech.fire_rate 取不超过它的最大一档，取不到就退回 '0.0'，跨档位时交叉淡入。整块可省略，缺省是一发一响的单发音效。",
+          "description": "开火音效按实际 RPM 选择。首发和没有匹配循环档时逐发播放 '0.0'。连射取不超过实际射速的最大正值档，循环档之间交叉淡入。省略时使用默认单发音效。",
           "additionalProperties": { "allOf": [{ "$ref": "../../base/sound_event.schema.json" }] }
         },
         "cease_fire": {
@@ -287,7 +287,7 @@
         "fire_rate": {
           "type": "number",
           "minimum": 0,
-          "description": "射速 (RPM)。"
+          "description": "单管额定射速上限（RPM）。控制器未指定目标射速时按此值工作，0 禁止击发。"
         },
         "required_tags": {
           "type": "array",

@@ -57,6 +57,23 @@ class LauncherAmmoTest {
     }
 
     @Test
+    void invalidRateCannotEnterTheConfirmedSoundStream() {
+        var net = new net.minecraft.network.FriendlyByteBuf(Unpooled.buffer());
+        try {
+            for (float rpm : new float[]{-1, Float.NaN, Float.POSITIVE_INFINITY, Float.MAX_VALUE}) {
+                var fire = new WeaponEvent.Fire(1, 3);
+                fire.append(1);
+                fire.rpm = rpm;
+                fire.write(net);
+                assertThrows(IllegalArgumentException.class, () -> WeaponEvent.read(net));
+                net.clear();
+            }
+        } finally {
+            net.release();
+        }
+    }
+
+    @Test
     void confirmedMixedRoundsAndStopRoundTripWithoutKeys() {
         var buf = Unpooled.buffer();
         try {
@@ -67,10 +84,12 @@ class LauncherAmmoTest {
             assertEquals(6, buf.readableBytes());
             assertEquals(5, ((WeaponEvent.Fire) WeaponEvent.read(net)).count);
             fire.append(2);
+            fire.rpm = 375.5f;
             fire.stop = true;
             fire.write(net);
             var mixed = (WeaponEvent.Fire) WeaponEvent.read(net);
             assertEquals(6, mixed.count);
+            assertEquals(375.5f, mixed.rpm);
             assertTrue(mixed.stop);
             assertEquals(128, mixed.type(4));
             assertEquals(2, mixed.type(5));

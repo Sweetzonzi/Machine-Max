@@ -8,6 +8,7 @@ import com.sighs.apricityui.event.MouseEvent;
 import com.sighs.apricityui.init.Document;
 import com.sighs.apricityui.init.Element;
 import com.sighs.apricityui.parser.Color;
+import com.sighs.apricityui.render.Rect;
 import com.sighs.apricityui.style.Cursor;
 import org.lwjgl.glfw.GLFW;
 import io.github.sweetzonzi.machine_max.MachineMax;
@@ -38,6 +39,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -70,6 +72,11 @@ public final class WeaponSelectorOverlay {
     private static final EnumMap<ActiveWeaponSelection.Slot, Set<WeaponControllerSubsystem>> draftSlots = createDraftMap();
     private static final EnumMap<ActiveWeaponSelection.Slot, Boolean> draftExplicitEmpty = createEmptyFlagMap();
     private static final Map<WeaponControllerSubsystem, AmmoRef> draftBelts = new IdentityHashMap<>();
+    private static final Map<WeaponControllerSubsystem, Float> draftRates = new IdentityHashMap<>();
+    private static final List<RatePicker> ratePickers = new ArrayList<>();
+    @Nullable private static RatePicker expandedRate;
+    @Nullable private static RatePicker pendingRate;
+    private static long expandAfterNs;
     private static boolean dirty;
 
     private static EnumMap<ActiveWeaponSelection.Slot, Set<WeaponControllerSubsystem>> createDraftMap() {
@@ -151,11 +158,10 @@ public final class WeaponSelectorOverlay {
         IWeaponControlHost source = activeSource;
         Consumer<Boolean> callback = closeCallback;
         boolean committedChanges = false;
-        if (commit && dirty && source != null) {
+        if (commit && (dirty || !draftRates.isEmpty()) && source != null) {
             AbstractSubsystem sub = source.asSubsystem();
             if (sub != null && sub.isActive() && !sub.isDestroyed()) {
-                commitDraft(source);
-                committedChanges = true;
+                committedChanges = commitDraft(source);
             }
         }
         open = false;
@@ -169,6 +175,8 @@ public final class WeaponSelectorOverlay {
             draftExplicitEmpty.put(slot, false);
         }
         draftBelts.clear();
+        draftRates.clear();
+        clearRatePickers();
         previewState.clear();
 
         releaseDocument();
@@ -202,6 +210,9 @@ public final class WeaponSelectorOverlay {
         }
         applyAccentColor(doc);
         updateViewHint(doc);
+        if (pendingRate != null && System.nanoTime() >= expandAfterNs) pendingRate.expand();
+        for (RatePicker picker : ratePickers) picker.refresh();
+        if (expandedRate != null) expandedRate.position();
     }
 
     /** 移除叠层文档并释放离屏 FBO（关闭叠层或登出世界时调用）。 */
@@ -241,6 +252,16 @@ public final class WeaponSelectorOverlay {
             return null;
         }
         overlayDocument = created;
+        created.body.addEventListener("mousedown", event -> {
+            if (expandedRate != null && event.target instanceof Element target
+                    && !expandedRate.menu.contains(target)) collapseRates();
+        });
+        created.body.addEventListener("wheel", event -> {
+            if (expandedRate != null && event instanceof MouseEvent mouse
+                    && event.target instanceof Element target && expandedRate.menu.contains(target)) {
+                expandedRate.scroll(mouse);
+            }
+        });
         created.body.addEventListener("load", event -> {
             if (open && overlayDocument != null && !overlayDocument.isDisposed()) {
                 setHidden(overlayDocument, false);
@@ -255,6 +276,7 @@ public final class WeaponSelectorOverlay {
 
     private static void loadDraftFrom(IWeaponControlHost source) {
         draftBelts.clear();
+        draftRates.clear();
         for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
             Set<WeaponControllerSubsystem> set = draftSlots.get(slot);
             set.clear();
@@ -263,12 +285,18 @@ public final class WeaponSelectorOverlay {
         }
     }
 
-    private static void commitDraft(IWeaponControlHost source) {
+    private static boolean commitDraft(IWeaponControlHost source) {
         List<ActiveWeaponSelection.SlotSnapshot> slotSnaps = new ArrayList<>(ActiveWeaponSelection.Slot.COUNT);
+        Map<ActiveWeaponSelection.TargetRef, Float> rates = new HashMap<>();
         for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
-            List<ActiveWeaponSelection.TargetRef> refs = draftSlots.get(slot).stream()
-                    .filter(wc -> wc.isActive() && !wc.isDestroyed() && !wc.getSubPart().isRemoved)
-                    .map(ActiveWeaponSelection.TargetRef::of).toList();
+            List<ActiveWeaponSelection.TargetRef> refs = new ArrayList<>();
+            for (var station : draftSlots.get(slot)) {
+                if (!station.isActive() || station.isDestroyed() || station.getSubPart().isRemoved) continue;
+                var ref = ActiveWeaponSelection.TargetRef.of(station);
+                refs.add(ref);
+                Float rpm = draftRates.get(station);
+                if (rpm != null && rpm != station.getSelectedFireRate()) rates.put(ref, rpm);
+            }
             boolean explicitEmpty = Boolean.TRUE.equals(draftExplicitEmpty.get(slot)) && refs.isEmpty();
             slotSnaps.add(new ActiveWeaponSelection.SlotSnapshot(refs, explicitEmpty));
         }
@@ -279,7 +307,8 @@ public final class WeaponSelectorOverlay {
                 belts.add(new ActiveWeaponSelection.BeltSelection(ActiveWeaponSelection.TargetRef.of(wc), entry.getValue()));
             }
         }
-        ActiveWeaponSelection.WireSnapshot snapshot = new ActiveWeaponSelection.WireSnapshot(slotSnaps, belts);
+        if (!dirty && rates.isEmpty()) return false;
+        ActiveWeaponSelection.WireSnapshot snapshot = new ActiveWeaponSelection.WireSnapshot(slotSnaps, belts, rates);
         // 本地即时应用以零延迟刷新 HUD，同时上行由服务端权威校验并回发确认
         source.applyWeaponSelection(snapshot, false);
         PacketDistributor.sendToServer(new WeaponSelectionPayload(
@@ -287,6 +316,7 @@ public final class WeaponSelectorOverlay {
                 source.getWeaponHostSubsystemIndex(),
                 snapshot
         ));
+        return true;
     }
 
     private static void bindAndRender(Document doc, boolean animateEntrance) {
@@ -388,6 +418,7 @@ public final class WeaponSelectorOverlay {
     private static void renderSlots(Document doc, IWeaponControlHost source, boolean animateEntrance) {
         Element slotsRoot = doc.getElementById("ws-slots");
         if (slotsRoot == null) return;
+        clearRatePickers();
         clearChildren(slotsRoot);
 
         if (!source.isHumanoidWeaponPreview() && !source.hasAnyCandidateWeapon()) {
@@ -510,6 +541,10 @@ public final class WeaponSelectorOverlay {
                 ? "损毁"
                 : formatAmmoBadge(snap, belts, selectedBeltIdx));
 
+        if (active && wc.attr.staticAttribute.getFireRates().size() > 1) {
+            ratePickers.add(new RatePicker(doc, slot, wc, item, top));
+        }
+
         if (multiBelt) {
             Element strip = item.appendChild(doc.createElement("div"));
             strip.getClassList().add("ws-belts");
@@ -554,19 +589,161 @@ public final class WeaponSelectorOverlay {
             onWeaponClicked(slot, wc, mouse.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT);
         });
         item.addEventListener("mouseenter", event -> {
-            hoveredWeapon = wc;
-            hoveredSlot = slot;
-            item.getClassList().add("is-hovered");
-            previewState.setHovered(wc, item);
+            preview(slot, wc, item);
         });
         item.addEventListener("mouseleave", event -> {
-            item.getClassList().remove("is-hovered");
             if (hoveredWeapon == wc && hoveredSlot == slot) {
-                hoveredWeapon = null;
-                hoveredSlot = null;
-                previewState.setHovered(null, null);
+                if (expandedRate != null) expandedRate.previewRow();
+                else preview(null, null, null);
             }
         });
+    }
+
+    private static void preview(@Nullable ActiveWeaponSelection.Slot slot, @Nullable WeaponControllerSubsystem wc,
+                                @Nullable Element row) {
+        Element previous = previewState.hoveredRowElement();
+        if (previous != null && previous != row) previous.getClassList().remove("is-hovered");
+        if (row != null) row.getClassList().add("is-hovered");
+        hoveredSlot = slot;
+        hoveredWeapon = wc;
+        previewState.setHovered(wc, row);
+    }
+
+    /** 原版输入兜底收到中央空白处的点击时只收起菜单，保留草稿。 */
+    public static void collapseRates() {
+        pendingRate = null;
+        if (expandedRate == null) return;
+        expandedRate.button.getClassList().remove("is-open");
+        expandedRate.menu.getClassList().remove("is-open");
+        clearChildren(expandedRate.menu);
+        previewState.setRateMenu(null);
+        if (previewState.hoveredRowElement() == expandedRate.item) preview(null, null, null);
+        expandedRate = null;
+    }
+
+    private static void clearRatePickers() {
+        collapseRates();
+        ratePickers.clear();
+    }
+
+    /** 行尾入口各自定位，共用一个贴行菜单和按站保存的草稿。 */
+    private static final class RatePicker {
+        private final Document doc;
+        private final ActiveWeaponSelection.Slot slot;
+        private final WeaponControllerSubsystem station;
+        private final Element item, button, menu;
+        private final List<Float> rates;
+        private float displayed;
+        private int left = -1, top = -1;
+
+        RatePicker(Document doc, ActiveWeaponSelection.Slot slot, WeaponControllerSubsystem station,
+                   Element item, Element header) {
+            this.doc = doc;
+            this.slot = slot;
+            this.station = station;
+            this.item = item;
+            rates = station.attr.staticAttribute.getFireRates();
+            menu = doc.getElementById("ws-rates");
+            button = header.appendChild(doc.createElement("span"));
+            button.getClassList().add("ws-rate");
+            refresh();
+            button.addEventListener("mouseenter", event -> {
+                // 斜向进入已展开菜单时允许短暂掠过另一行。直接上下移到行尾立即换站。
+                if (expandedRate != null && expandedRate != this && event instanceof MouseEvent mouse
+                        && mouse.movementX > 0 && mouse.movementY != 0) {
+                    pendingRate = this;
+                    expandAfterNs = System.nanoTime() + 150_000_000L;
+                    expandedRate.previewRow();
+                } else expand();
+            });
+            button.addEventListener("mouseleave", event -> {
+                if (pendingRate == this) pendingRate = null;
+            });
+            button.addEventListener("mousedown", event -> {
+                event.preventDefault();
+                event.stopPropagation();
+                expand();
+            });
+            button.addEventListener("wheel", event -> {
+                if (event instanceof MouseEvent mouse) scroll(mouse);
+            });
+        }
+
+        private void previewRow() {
+            preview(slot, station, item);
+        }
+
+        private void expand() {
+            pendingRate = null;
+            if (expandedRate == this) return;
+            collapseRates();
+            expandedRate = this;
+            previewRow();
+            button.getClassList().add("is-open");
+            int columns = Math.min(4, rates.size());
+            menu.setInlineStyleProperty("width", (columns * 62 + 8) + "px");
+            left = top = -1;
+            position();
+            for (float rpm : rates) {
+                Element option = menu.appendChild(doc.createElement("span"));
+                option.getClassList().add("ws-rate-option");
+                option.setTextContent(label(rpm));
+                if (rpm == displayed) option.getClassList().add("is-selected");
+                option.addEventListener("mouseenter", event -> previewRow());
+                option.addEventListener("mousedown", event -> {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (event instanceof MouseEvent mouse && mouse.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) select(rpm);
+                });
+            }
+            menu.getClassList().add("is-open");
+            previewState.setRateMenu(menu);
+        }
+
+        private void position() {
+            Rect rect = Rect.of(item);
+            var pos = rect.getBodyRectPosition();
+            int x = (int) Math.round(pos.x + rect.getBodyRectSize().width()) + 24;
+            int y = (int) Math.round(pos.y);
+            if (x != left) menu.setInlineStyleProperty("left", x + "px");
+            if (y != top) menu.setInlineStyleProperty("top", y + "px");
+            left = x;
+            top = y;
+        }
+
+        private void scroll(MouseEvent mouse) {
+            mouse.preventDefault();
+            mouse.stopPropagation();
+            if (mouse.deltaY == 0) return;
+            expand();
+            int next = rates.indexOf(displayed) + (mouse.deltaY > 0 ? 1 : -1);
+            select(rates.get(Math.floorMod(next, rates.size())));
+        }
+
+        private void select(float rpm) {
+            if (rpm == station.getSelectedFireRate()) draftRates.remove(station);
+            else draftRates.put(station, rpm);
+            for (RatePicker picker : ratePickers) if (picker.station == station) picker.refresh();
+        }
+
+        private void refresh() {
+            float rpm = draftRates.getOrDefault(station, station.getSelectedFireRate());
+            if (rpm == displayed) return;
+            displayed = rpm;
+            button.setTextContent(label(rpm) + " RPM ›");
+            if (expandedRate == this) {
+                for (int i = 0; i < rates.size(); i++) {
+                    var classes = menu.children.get(i).getClassList();
+                    if (rates.get(i) == rpm) classes.add("is-selected");
+                    else classes.remove("is-selected");
+                }
+            }
+        }
+
+        private static String label(float rpm) {
+            String value = Float.toString(rpm);
+            return value.endsWith(".0") ? value.substring(0, value.length() - 2) : value;
+        }
     }
 
     private static void onWeaponClicked(ActiveWeaponSelection.Slot slot, WeaponControllerSubsystem wc, boolean rightClick) {

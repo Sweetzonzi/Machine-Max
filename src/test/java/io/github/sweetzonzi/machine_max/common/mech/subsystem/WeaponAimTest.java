@@ -145,6 +145,22 @@ class WeaponAimTest {
     }
 
     @Test
+    void stationRatesAreOptionalOrderedAndRepresentable() {
+        var codec = WeaponControllerSubsystemStaticAttr.CODEC.codec();
+        for (String input : new String[]{"{}", "{\"fire_rates\":[350]}", "{\"fire_rates\":[725.5,300,400]}"}) {
+            var json = JsonParser.parseString(input).getAsJsonObject();
+            var station = codec.parse(JsonOps.INSTANCE, json).getOrThrow();
+            var encoded = codec.encodeStart(JsonOps.INSTANCE, station).getOrThrow().getAsJsonObject();
+            assertEquals(json.get("fire_rates"), encoded.get("fire_rates"));
+            assertEquals(station.getFireRates(), codec.parse(JsonOps.INSTANCE, encoded).getOrThrow().getFireRates());
+        }
+        for (String invalid : new String[]{"[]", "[100,100.0]", "[0]", "[-1]", "[1e-17]", "[1e30]", "[1e60]", "10"}) {
+            var json = JsonParser.parseString("{\"fire_rates\":" + invalid + "}");
+            assertTrue(codec.parse(JsonOps.INSTANCE, json).isError(), invalid);
+        }
+    }
+
+    @Test
     void logicalLauncherPreservesLocalCorrectionForModeSwitches() {
         var codec = LauncherSubsystemStaticAttr.CODEC.codec();
         var config = JsonParser.parseString("""
