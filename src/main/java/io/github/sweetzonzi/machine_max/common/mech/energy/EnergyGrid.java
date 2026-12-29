@@ -27,29 +27,52 @@ public class EnergyGrid {
         if (amount == 0) return true;
         if (!(amount > 0) || !Float.isFinite(amount) || !storageWrites.tryLock()) return false;
         try {
-            var storages = new ArrayList<IEnergyStorage>();
-            double available = 0;
-            for (var consumer : consumers) {
-                if (consumer instanceof IEnergyStorage battery && battery.isElectricActive()) {
-                    float balance = battery.getStoredEnergy();
-                    if (!(balance > 0)) continue;
-                    storages.add(battery);
-                    available += balance;
-                    if (available >= amount) break;
-                }
-            }
-            if (available < amount) return false;
-            double remaining = amount;
-            for (var battery : storages) {
-                float debit = (float) Math.min(remaining, battery.getStoredEnergy());
-                battery.onEnergyStored(-debit);
-                remaining -= debit;
-                if (remaining <= 0) break;
-            }
-            return true;
+            return payLocked(amount);
         } finally {
             storageWrites.unlock();
         }
+    }
+
+    /**
+     * 权威物理线程在连续负载结算前预付一次固定出力。等待正在进行的写入完成后按余额判定。
+     *
+     * @param amount 预付能量，J。零能耗无须储能器
+     * @return 整笔成功时为真，失败时不改变任何余额
+     */
+    public boolean tryPayPhysics(float amount) {
+        if (amount == 0) return true;
+        if (!(amount > 0) || !Float.isFinite(amount)) return false;
+        storageWrites.lock();
+        try {
+            return payLocked(amount);
+        } finally {
+            storageWrites.unlock();
+        }
+    }
+
+    /**
+     * 两端共用储能写锁。先在同一份储能器名单上列出扣款，余额充足才提交，避免二次查询时状态漂移。
+     *
+     * @param amount 有限正能量，J
+     * @return 所有扣款均已完成时为真
+     */
+    private boolean payLocked(float amount) {
+        Banks banks = installed;
+        double remaining = amount;
+        int count = 0;
+        while (count < banks.cells.length && remaining > 0) {
+            IEnergyStorage cell = banks.cells[count];
+            float balance = cell.isElectricActive() ? cell.getStoredEnergy() : 0;
+            float debit = balance > 0 && Float.isFinite(balance) ? (float) Math.min(remaining, balance) : 0;
+            banks.debits[count++] = debit;
+            if (balance >= remaining && debit > 0) remaining = 0;
+            else remaining -= debit;
+        }
+        if (remaining > 0) return false;
+        for (int i = 0; i < count; i++) {
+            if (banks.debits[i] > 0) banks.cells[i].onEnergyStored(-banks.debits[i]);
+        }
+        return true;
     }
 
     private final Set<IEnergyProducer> producers = new CopyOnWriteArraySet<>();
@@ -72,8 +95,10 @@ public class EnergyGrid {
     private static final class Banks {
         final IEnergyStorage[] cells;
         final double[] drawn, charged, held;
+        final float[] debits;
         Banks(Set<IEnergyConsumer> members) {
             cells = members.stream().filter(IEnergyStorage.class::isInstance).toArray(IEnergyStorage[]::new);
+            debits = new float[cells.length];
             drawn = new double[cells.length];
             charged = new double[cells.length];
             held = new double[cells.length];
@@ -401,7 +426,7 @@ public class EnergyGrid {
     }
 
     private void prePhysicsTickLocked(float tps) {
-        if (tps <= 0) return;
+        if (!(tps > 0) || !Float.isFinite(tps)) return;
 
         // 第一步：收集所有有效参与者的需求与产能
         List<IEnergyConsumer> activeConsumers = new ArrayList<>();
@@ -430,9 +455,9 @@ public class EnergyGrid {
                         totalChargeDemand += chargeCapacity;
                     }
                 }
-                // 放电能力始终可用
-                float dischargeRate = storage.getMaxDischargeRate();
-                if (dischargeRate > 0 && storage.getStoredEnergy() > 0) {
+                // 本步实际可供功率同时受余额和额定放电速率限制。
+                float dischargeRate = Math.min(storage.getMaxDischargeRate(), storage.getStoredEnergy() * tps);
+                if (dischargeRate > 0 && Float.isFinite(dischargeRate)) {
                     dischargingStorages.add(storage);
                     totalDischargeCapacity += dischargeRate;
                 }
@@ -564,8 +589,9 @@ public class EnergyGrid {
             IEnergyStorage s = storages.get(i);
             float rate = Math.min(s.getMaxDischargeRate(), s.getStoredEnergy() * tps);
             if (rate <= 0) continue;
-            float ratio = totalCapacity > 0 ? rate / totalCapacity : 0;
-            float actual = Math.min(rate, remaining * ratio);
+            // 每份比例都以原请求为基数，末台吸收舍入误差。
+            float share = i == storages.size() - 1 ? remaining : requested * (rate / totalCapacity);
+            float actual = Math.min(rate, Math.min(remaining, share));
             float deltaEnergy = -actual / tps;
             if (-deltaEnergy > s.getStoredEnergy()) {
                 deltaEnergy = -s.getStoredEnergy();
