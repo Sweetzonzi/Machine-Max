@@ -1,0 +1,52 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",
+  "icon": "machine_max:textures/icon/equipment_rack.png",
+  "vehicle_durability_rate": 0.02,
+  "vehicle_damage_rate": 0.05,
+  "max_stack_size": 4,
+  "variants": {
+    "model": "machine_max:equipment_rack.geo",
+    "textures": "machine_max:textures/part/equipment_rack.png",
+    "tags": ["machine_max:type/land", "machine_max:category/misc", "machine_max:storage"],
+    "sub_parts": {
+      "sub_part.machine_max.main": {
+        "durability": 100,
+        "mass": 12,
+        "hit_boxes": {
+          "Frame": {
+            "type": "box",
+            "material": "machine_max:structural_steel",
+            "subsystem": "subsystem.machine_max.equipment_rack"
+          }
+        },
+        "interact_boxes": {
+          "interact.machine_max.equipment_rack": {
+            "bone": "Interact",
+            "interact_mode": "accurate",
+            "signal_targets": {
+              "interact": ["subsystem.machine_max.equipment_rack"]
+            }
+          }
+        },
+        "subsystems": {
+          "subsystem.machine_max.equipment_rack": {
+            "type": "machine_max:fast_item_storage",
+            "definition": "machine_max:equipment_rack",
+            "locator": "display",
+            "scale": 0.75
+          }
+        },
+        "connectors": {
+          "connector.machine_max.back": {
+            "locator": "back",
+            "definition": "machine_max:fixed_back"
+          },
+          "connector.machine_max.bottom": {
+            "locator": "down",
+            "definition": "machine_max:fixed_down"
+          }
+        }
+      }
+    }
+  }
+}

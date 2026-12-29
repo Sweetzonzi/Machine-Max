@@ -1,0 +1,54 @@
+// 只在带 -I 的 GameTest 进程中编译台架。独立源集不会进入 MM 的发布 jar。
+allprojects { p ->
+    if (p.name != 'Machine-Max') return
+    p.afterEvaluate {
+        def baseline = 'c788beb619fc4dec90a15468e70e56dd8bd240d0'
+        def sources = [
+                'common/mech/explosion/ExplosionInstance',
+                'common/mech/explosion/BlastRay',
+                'common/mech/explosion/BlastRayGenerator',
+                'util/mechanic/DamageUtil'
+        ]
+        def generated = p.layout.buildDirectory.dir('generated/blastBaseline')
+        def prepare = p.tasks.register('prepareBlastBaseline') {
+            inputs.property('revision', baseline)
+            outputs.dir(generated)
+            doLast {
+                // 只改类名，两个版本在同一服务端进程内交替运行。缺少基线提交时由 git 报错。
+                sources.each { path ->
+                    def src = "src/main/java/io/github/sweetzonzi/machine_max/${path}.java"
+                    def text = p.providers.exec {
+                        commandLine 'git', 'show', "${baseline}:${src}"
+                    }.standardOutput.asBytes.get()
+                    def target = new File(generated.get().asFile, 'Baseline' + new File(src).name)
+                    target.setText(new String(text, 'UTF-8').replaceAll(
+                            /\b(ExplosionInstance|BlastRayGenerator|BlastRay|DamageUtil)\b/, 'Baseline$1'), 'UTF-8')
+                }
+            }
+        }
+        def probe = p.sourceSets.create('blastBenchmark') {
+            java.srcDir('tools/blast-benchmark/java')
+            java.srcDir(prepare)
+            compileClasspath += p.sourceSets.main.output + p.sourceSets.main.compileClasspath
+            runtimeClasspath += p.sourceSets.main.runtimeClasspath
+        }
+        p.configurations.blastBenchmarkAnnotationProcessor.extendsFrom(p.configurations.annotationProcessor)
+        p.tasks.named(probe.processResourcesTaskName).configure {
+            from('src/main/resources/data/machine_max/structure/part_foundation.nbt') {
+                into 'data/mm_blast_bench/structure'
+            }
+        }
+        p.neoForge.mods.named(p.mod_id) { sourceSet(probe) }
+        p.neoForge.runs.named('gameTestServer') {
+            gameDirectory = p.layout.buildDirectory.dir('blastGame')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'mm_blast_bench'
+            systemProperty 'blast.output', p.layout.buildDirectory.dir('reports/blast').get().asFile.absolutePath
+            systemProperty 'blast.repeats', p.findProperty('blastRepeats') ?: '20'
+            systemProperty 'blast.warmup', p.findProperty('blastWarmup') ?: '10'
+            if (p.findProperty('blastJfr') == 'true') {
+                jvmArgument '-XX:FlightRecorderOptions=stackdepth=160'
+                jvmArgument '-XX:StartFlightRecording=settings=profile,dumponexit=true,filename=blast.jfr,jdk.ExecutionSample#period=1ms'
+            }
+        }
+    }
+}

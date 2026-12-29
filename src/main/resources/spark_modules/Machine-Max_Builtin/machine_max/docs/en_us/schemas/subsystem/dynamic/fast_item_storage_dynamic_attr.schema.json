@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/fast_item_storage_dynamic_attr.json",
+  "title": "Quick Item Storage Installation",
+  "description": "Use a locator on this sub-part to display one stored stack.",
+  "properties": {
+    "type": {
+      "type": "string",
+      "const": "machine_max:fast_item_storage",
+      "description": "Subsystem type, must be 'machine_max:fast_item_storage'."
+    },
+    "definition": {
+      "type": "string",
+      "description": "Resource location of the subsystem model, pointing to the corresponding subsystem static attribute definition file."
+    },
+    "locator": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The locator on this sub-part determines the item’s center and orientation."
+    },
+    "scale": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1,
+      "description": "Scale applied to the item model only."
+    }
+  },
+  "required": [
+    "type",
+    "definition",
+    "locator"
+  ],
+  "examples": [
+    {
+      "type": "machine_max:fast_item_storage",
+      "definition": "machine_max:equipment_rack",
+      "locator": "display",
+      "scale": 0.75
+    }
+  ],
+  "additionalProperties": false
+}

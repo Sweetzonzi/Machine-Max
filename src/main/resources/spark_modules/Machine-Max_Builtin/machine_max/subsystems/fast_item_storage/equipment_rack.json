@@ -1,0 +1,6 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:fast_item_storage",
+  "basic_durability": 60,
+  "interact_inputs": ["interact"]
+}

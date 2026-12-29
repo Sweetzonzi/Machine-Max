@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.explosion;
 
-import io.github.sweetzonzi.machine_max.util.mechanic.VoxelCursor;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import net.minecraft.core.BlockPos;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -23,20 +24,15 @@ public final class BlastRay {
     /** 单位方向（构造后不变） */
     private final float dx, dy, dz;
 
-    /** DDA 游标：跨 tick 复用，保存"起始体素是否已判定"等遍历状态 */
-    private final VoxelCursor cursor = new VoxelCursor();
-
     // ===== 交互 =====
     /** false = E_r 低于 interactionCutoff，只推进、不再判定 */
     private boolean interacting = true;
     /** false = 越界或已被拦下，彻底结束 */
     private boolean alive = true;
 
-    /**
-     * 生命周期级去重集合（不清空）：键为 {@code PenetrationKey} / {@code BlockPos} / {@code Entity} 三类之一。
-     * 同一去重键在射线整个生命周期内只判定一次。
-     */
-    private final Set<Object> struck = new HashSet<>();
+    /** 生命周期级去重。方块保存打包坐标，避免持有遍历器复用的可变位置。两张表按首次命中分配。 */
+    private LongOpenHashSet struckBlocks;
+    private Set<Object> struck;
 
     /**
      * 主线程：构造一条方向固定的射线。
@@ -77,10 +73,6 @@ public final class BlastRay {
         return dz;
     }
 
-    VoxelCursor cursor() {
-        return cursor;
-    }
-
     // ===== 状态变更（仅由 ExplosionInstance 在推进/结算中调用）=====
 
     /** 终止本射线（被拦下或越界）。 */
@@ -103,17 +95,22 @@ public final class BlastRay {
     }
 
     /**
-     * 生命周期级去重：首次登记该键返回 true，重复返回 false。
+     * 主线程按射线生命周期去重。方块只记录坐标值，调用方可以在返回后复用可变位置。
      *
      * @param key {@code PenetrationKey} / {@code BlockPos} / {@code Entity} 三类之一
      * @return true 表示这是本射线第一次遇到该键，应当继续判定
      */
     public boolean markStruck(Object key) {
+        if (key instanceof BlockPos pos) {
+            if (struckBlocks == null) struckBlocks = new LongOpenHashSet(8);
+            return struckBlocks.add(pos.asLong());
+        }
+        if (struck == null) struck = new HashSet<>();
         return struck.add(key);
     }
 
     /**
-     * 预置一个"视同已判定"的去重键，使该键在射线整个生命周期内不被判定。
+     * 主线程预置一个"视同已判定"的去重键，使该键在射线整个生命周期内不被判定。
      *
      * <p>与 {@link #markStruck(Object)} 共用同一集合，因此效果是<b>视同已穿透</b>：
      * 命中该键时不结算穿透、不折减能量、不登记累积。用于殉爆这类"起爆点位于自身几何内部"
@@ -123,6 +120,6 @@ public final class BlastRay {
      * @param key {@code PenetrationKey} / {@code BlockPos} / {@code Entity} 三类之一
      */
     public void ignoreKey(Object key) {
-        struck.add(key);
+        markStruck(key);
     }
 }

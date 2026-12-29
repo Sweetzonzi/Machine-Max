@@ -12,6 +12,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CarControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CouplerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.EngineSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.FastItemStorageSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.GearboxSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ItemStorageSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.JointDriverSubsystemAttr;
@@ -39,6 +40,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.C
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CouplerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.EngineSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.FastItemStorageSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.GearboxSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ItemStorageSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverSubsystemStaticAttr;
@@ -71,7 +73,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@code type} 分派到安装属性，子系统型号 JSON 的 {@code type} 分派到静态属性，两侧因此
  * 不可能出现"安装侧叫 A、静态侧叫 B"的错配。</p>
  *
- * <p>内建 26 条规范登记在静态初始化里完成；{@code machine_max:track_drive} 是只用于解码的
+ * <p>内建类型的规范登记在静态初始化里完成；{@code machine_max:track_drive} 是只用于解码的
  * 遗留别名，指向 {@code machine_max:track_driver} 的同一登记。另有两个仍在开发中的类型
  * （{@code scriptable}、{@code battery}）的登记被注释掉，内容包无法引用它们，见静态初始化的说明。
  * 下游在自己的模组初始化阶段调用 {@link #register(ResourceLocation, Kind)}，必须早于内容包装载；
@@ -129,6 +131,7 @@ public final class SubsystemKinds {
         register("basic_ai", BasicAiSubsystemAttr.CODEC, BasicAiSubsystemStaticAttr.CODEC);
         register("seat", SeatSubsystemAttr.CODEC, SeatSubsystemStaticAttr.CODEC);
         register("item_storage", ItemStorageSubsystemAttr.CODEC, ItemStorageSubsystemStaticAttr.CODEC);
+        register("fast_item_storage", FastItemStorageSubsystemAttr.CODEC, FastItemStorageSubsystemStaticAttr.CODEC);
         register("engine", EngineSubsystemAttr.CODEC, EngineSubsystemStaticAttr.CODEC);
         register("motor", MotorSubsystemAttr.CODEC, MotorSubsystemStaticAttr.CODEC);
         register("car_controller", CarControllerSubsystemAttr.CODEC, CarControllerSubsystemStaticAttr.CODEC);
