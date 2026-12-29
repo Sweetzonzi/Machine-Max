@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class HitDecalTest {
     private static HitDecal mark(int index) {
         return new HitDecal(new UUID(21, index), "main", new Vec3(.25, 2, -1), new Vec3(1, 0, 0),
-                28, PenetrationResult.values()[index % 3]);
+                28, PenetrationResult.values()[index % 3], index % 2 == 0 ? "装甲_" + index : "");
     }
 
     private static RegularPartData saved(List<HitDecal> hits) {
@@ -31,6 +31,21 @@ class HitDecalTest {
         return new RegularPartData(p.registryKey, p.name, p.uuid, p.variant, p.assemblingProgress,
                 p.sharedDurabilityRatio, p.materialAssemblingProgress, p.assembling, p.destroyed, p.destroyTime,
                 p.textureName, p.subParts, p.staleness, hits);
+    }
+
+    /**
+     * 测试线程模拟内容包关闭某种弹痕。被过滤的项不应挤掉有效项，或占用相同的记录标识。
+     */
+    @Test
+    void hiddenContactsDoNotReserveSlotsOrRepairOrder() {
+        var hits = IntStream.range(0, HitDecal.LIMIT).mapToObj(HitDecalTest::mark).toList();
+        var records = new ArrayList<>(hits);
+        var h = hits.getFirst();
+        records.addFirst(new HitDecal(h.id(), h.subPart(), h.pointLocal(), h.incomingLocal(),
+                h.caliberMm(), h.result(), "hidden"));
+        records.add(new HitDecal(UUID.randomUUID(), h.subPart(), h.pointLocal(), h.incomingLocal(),
+                h.caliberMm(), h.result(), "hidden"));
+        assertEquals(hits, HitDecal.validated(records, Set.of("main"), hit -> !hit.hitBoxKey().equals("hidden")));
     }
 
     @Test
@@ -62,6 +77,13 @@ class HitDecalTest {
         duplicate.addProperty("caliber_mm", 12);
         array.add(duplicate);
         array.add("bad");
+        assertFalse(first.has("hit_box"));
+        for (var invalid : List.of("  ", "x".repeat(HitDecal.NAME_LIMIT + 1))) {
+            var broken = first.deepCopy();
+            broken.addProperty("id", UUID.randomUUID().toString());
+            broken.addProperty("hit_box", invalid);
+            array.add(broken);
+        }
         for (String field : List.of("sub_part", "id", "incoming_local", "caliber_mm", "result")) {
             var broken = first.deepCopy();
             broken.addProperty("id", UUID.randomUUID().toString());
@@ -107,7 +129,7 @@ class HitDecalTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new VehicleAssemblySyncPayload(common, List.of(), snapshot.decals(), delta.cleared()));
         var h = hits.getLast();
-        var segment = new ProjectilesHitPayload.Decal(h.id(), 8, h.pointLocal(), h.incomingLocal(), h.result(), mark(1).id());
+        var segment = new ProjectilesHitPayload.Decal(h.id(), 8, h.pointLocal(), h.incomingLocal(), h.result(), "风挡左", mark(1).id());
         var impact = new ProjectilesHitPayload(List.of(
                 new ProjectilesHitPayload.HitEntry(23, 2, 3, 4, 1, 0, 0, true, 0, 0, 0, null, 0, 0, 0, segment),
                 new ProjectilesHitPayload.HitEntry(24, 3, 4, 5, 0, 1, 0, false, 3, 4, 5, null, 1, 2, 0)));

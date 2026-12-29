@@ -3,12 +3,10 @@ package io.github.sweetzonzi.machine_max.client.render.renderer;
 import cn.solarmoon.spark_core.animation.model.ModelInstance;
 import cn.solarmoon.spark_core.animation.model.origin.ODecal;
 import cn.solarmoon.spark_core.animation.model.surface.*;
-import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4d;
@@ -24,10 +22,6 @@ public final class VehicleHitDecals {
     private static final int PER_FRAME = 8;
     private static final int PER_MARK_TRIANGLES = 512;
     private static final int PER_PART_TRIANGLES = 4096;
-    private static final ResourceLocation SMALL_HOLE = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "textures/decals/penetration_8.png");
-    private static final ResourceLocation LARGE_HOLE = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "textures/decals/penetration_16.png");
-    private static final ResourceLocation SMALL_SCUFF = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "textures/decals/impact_8.png");
-    private static final ResourceLocation LARGE_SCUFF = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "textures/decals/impact_16.png");
     private static final Map<RegularPart, VehicleHitDecals> ACTIVE = new WeakHashMap<>();
     private static int remaining;
     private static boolean warned;
@@ -38,17 +32,6 @@ public final class VehicleHitDecals {
     private int triangles;
 
     private VehicleHitDecals() {}
-
-    /**
-     * 渲染线程按投影短边选择 Builtin 的弹痕，跳弹沿长边拉伸并与挡停共用白痕。
-     * @param result 服务端的穿甲判定。
-     * @param width 投影短边，单位为方块。
-     * @return 短边达到 0.25 方块时使用 16 像素图案，否则使用 8 像素图案。
-     */
-    static ResourceLocation textureFor(PenetrationResult result, double width) {
-        if (result == PenetrationResult.PENETRATED) return width < .25 ? SMALL_HOLE : LARGE_HOLE;
-        return width < .25 ? SMALL_SCUFF : LARGE_SCUFF;
-    }
 
     /** 主画面开始时重置投影预算，阴影与离屏绘制不消费预算。 */
     static void beginFrame() {
@@ -139,6 +122,8 @@ public final class VehicleHitDecals {
     public static @Nullable ModelDecal project(RegularPart part, ModelInstance model, HitDecal hit, float partialTick) {
         var reference = part.subParts.get(hit.subPart());
         if (reference == null || reference.isRemoved || !hit.valid()) return null;
+        var style = hit.style(reference.attr);
+        if (!style.visible()) return null;
         var worldToBody = new Matrix4d(reference.getWorldPositionMatrix(partialTick)).invertAffine();
         if (!worldToBody.isFinite()) return null;
 
@@ -179,9 +164,9 @@ public final class VehicleHitDecals {
         var normal = closest.getGeometricNormalR();
         var tangent = d.subtract(normal.scale(d.dot(normal)));
         double tilt = Math.min(1, tangent.length());
-        double width = Math.clamp(hit.caliberMm() * .004, .09, .52);
-        double ratio = hit.result() == PenetrationResult.RICOCHET ? 2.2 + 1.6 * tilt : 1 + 1.2 * tilt * tilt;
-        var origin = new ODecal(textureFor(hit.result(), width), width, Math.min(1.25, width * ratio), .04);
+        double width = style.width(hit.caliberMm());
+        var origin = new ODecal(style.textureFor(hit.result(), width), width,
+                style.height(hit.result(), width, tilt), .04, .1, style.tintRgba());
         var projector = ModelDecalProjection.projectorAtHit(closest);
         if (tilt < .01) {
             projector.rotateZ(hit.id().hashCode() * (Math.PI / Integer.MAX_VALUE));

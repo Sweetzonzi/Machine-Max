@@ -48,12 +48,23 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     private List<UUID> clearedDecals = List.of();
 
     /**
+     * 主线程按当前部件的命中箱定义检查留痕资格。材料关闭的记录不参与容量淘汰和维修排序。
+     *
+     * @param hit 字段已通过校验的接触
+     * @return 参考子件存在且材料允许留痕时为真
+     */
+    private boolean acceptsDecal(HitDecal hit) {
+        var sub = subParts.get(hit.subPart());
+        return sub != null && hit.style(sub.attr).visible();
+    }
+
+    /**
      * 主线程登记一条弹痕。重复通知不改变顺序，满额时淘汰最早的接触。
      * @param hit 本部件的刚体局部记录。
      * @return 被淘汰的标识，没有淘汰时为 null。
      */
     public UUID addHitDecal(HitDecal hit) {
-        if (!hit.valid() || !subParts.containsKey(hit.subPart())) return null;
+        if (!hit.valid() || !acceptsDecal(hit)) return null;
         for (var item : hitDecals) if (item.id().equals(hit.id())) return null;
         var next = new ArrayList<>(hitDecals);
         UUID evicted = next.size() == HitDecal.LIMIT ? next.removeFirst().id() : null;
@@ -67,7 +78,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
      * @param hits 按服务器顺序传输的全部弹痕。
      */
     public void syncHitDecals(List<HitDecal> hits) {
-        if (!hitDecals.equals(hits)) hitDecals = HitDecal.validated(hits, subParts.keySet());
+        if (!hitDecals.equals(hits)) hitDecals = HitDecal.validated(hits, subParts.keySet(), this::acceptsDecal);
     }
 
     /**
@@ -166,7 +177,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
             // 摧毁状态只在完整恢复中生效；骨架恢复不读取，保持未摧毁
             if (mode == PartRestoreMode.FULL_STATE) {
                 applyRestoredDestroyState(data.destroyed, data.destroyTime);
-                hitDecals = HitDecal.validated(data.hitDecals, subParts.keySet());
+                hitDecals = HitDecal.validated(data.hitDecals, subParts.keySet(), this::acceptsDecal);
             } else {
                 applyRestoredDestroyState(false, 0);
             }

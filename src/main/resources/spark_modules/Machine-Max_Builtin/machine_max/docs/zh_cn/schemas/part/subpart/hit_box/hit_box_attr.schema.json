@@ -276,7 +276,7 @@
         },
         "visual": {
           "allOf": [{ "$ref": "../../../base/material_visual_attr.schema.json" }],
-          "description": "按粒子用途和命中光字段覆写；未写的值继承材料。"
+          "description": "粒子按用途、命中光按字段、弹痕按穿甲结果整项覆写。省略的结果继承材料。"
         }
       },
       "additionalProperties": false

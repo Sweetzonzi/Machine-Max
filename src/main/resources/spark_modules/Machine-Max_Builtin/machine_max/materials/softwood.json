@@ -66,6 +66,27 @@
     "decay_dmg_resist": 0.0,
     "decay_dmg_mult": 1.0
   },
+  "visual": {
+    "hit_decals": {
+      "penetrated": {
+        "texture": "machine_max:textures/decals/wood_pierce_8.png",
+        "large_texture": "machine_max:textures/decals/wood_pierce_16.png",
+        "scale": 1.4,
+        "stretch": 0.7
+      },
+      "blocked": {
+        "texture": "machine_max:textures/decals/wood_chip_8.png",
+        "large_texture": "machine_max:textures/decals/wood_chip_16.png",
+        "scale": 1.25,
+        "stretch": 0.55
+      },
+      "ricochet": {
+        "texture": "machine_max:textures/decals/wood_gouge_16.png",
+        "scale": 1.15,
+        "stretch": 0.95
+      }
+    }
+  },
   "sounds": {
     "hit_un_pen": {
       "sound_id": "minecraft:block.wood.step",

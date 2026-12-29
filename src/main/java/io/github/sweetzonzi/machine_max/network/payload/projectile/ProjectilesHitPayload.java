@@ -34,7 +34,7 @@ import java.util.UUID;
  * 投射物批量命中同步包（服务端→客户端）。
  * <p>
  * 将一次主线程收集周期内物理线程产生的
- * 所有命中事件合并为一个包广播。与 {@link ProjectilesSpawnPayload} 配合，
+ * 命中事件按条数和字节预算分包广播。与 {@link ProjectilesSpawnPayload} 配合，
  * 保证"创建包先到、命中包后到"的严格顺序，消除近距目标穿透 bug。
  * <p>
  * 每条命中包含弹痕存在位，弹径由接收端按弹丸编号查表。
@@ -48,26 +48,38 @@ public record ProjectilesHitPayload(
 ) implements CustomPacketPayload {
 
     private static final int MAX_BATCH = 4096;
+    // 下行自定义载荷按 1 MiB 控制，保留包头、类型和计数空间。
+    private static final int BATCH_BYTES = (1 << 20) - 64;
 
     /** 直接命中的可选段，点和方向已变换到参考子件的刚体局部空间。 */
     public record Decal(UUID id, int target, Vec3 point, Vec3 incoming, PenetrationResult result,
-                        @Nullable UUID evicted) {
-        /** 按实时条目的字段顺序写入，只发送本次淘汰的标识。 */
+                        String hitBoxKey, @Nullable UUID evicted) {
+        /**
+         * 网络编码线程写入一次接触的局部几何、命中箱名和可选淘汰标识。
+         *
+         * @param buf 当前命中批次的目标缓冲区
+         */
         private void write(RegistryFriendlyByteBuf buf) {
             buf.writeUUID(id);
             buf.writeVarInt(target);
             buf.writeVector3f(point.toVector3f());
             buf.writeVector3f(incoming.toVector3f());
             buf.writeEnum(result);
+            buf.writeUtf(hitBoxKey, HitDecal.NAME_LIMIT);
             buf.writeBoolean(evicted != null);
             if (evicted != null) buf.writeUUID(evicted);
         }
 
-        /** 读取一条命中的可选段，局部几何在追加到部件时核验。 */
+        /**
+         * 网络解码线程读取一次接触，局部几何在客户端主线程追加到部件时核验。
+         *
+         * @param buf 当前命中批次的源缓冲区
+         * @return 具有有界命中箱名的接触记录
+         */
         private static Decal read(RegistryFriendlyByteBuf buf) {
             return new Decal(buf.readUUID(), buf.readVarInt(), new Vec3(buf.readVector3f()),
                     new Vec3(buf.readVector3f()), buf.readEnum(PenetrationResult.class),
-                    buf.readBoolean() ? buf.readUUID() : null);
+                    HitDecal.readHitBoxKey(buf), buf.readBoolean() ? buf.readUUID() : null);
         }
 
         /**
@@ -83,7 +95,7 @@ public record ProjectilesHitPayload(
             if (evicted != null) part.removeHitDecals(List.of(evicted));
             if (pm == null || index < 0) return;
             var type = pm.getProjectileTypeByIndex(index);
-            if (type != null) part.addHitDecal(new HitDecal(id, sub.name, point, incoming, type.getCaliber(), result));
+            if (type != null) part.addHitDecal(new HitDecal(id, sub.name, point, incoming, type.getCaliber(), result, hitBoxKey));
         }
     }
 
@@ -151,6 +163,9 @@ public record ProjectilesHitPayload(
 
                 @Override
                 public void encode(@NotNull RegistryFriendlyByteBuf buf, ProjectilesHitPayload pkt) {
+                    if (batchEnd(pkt.entries, 0) != pkt.entries.size()) {
+                        throw new IllegalArgumentException("Oversized projectile hit batch");
+                    }
                     buf.writeVarInt(pkt.entries.size());
                     for (HitEntry e : pkt.entries) {
                         buf.writeVarInt(e.objId);
@@ -191,10 +206,34 @@ public record ProjectilesHitPayload(
      * @param entries     命中条目列表（已从物理线程缓冲的 PendingHitSync 转换而来）
      */
     public static void broadcast(ServerLevel serverLevel, List<HitEntry> entries) {
-        for (int start = 0; start < entries.size(); start += MAX_BATCH) {
-            var batch = entries.subList(start, Math.min(start + MAX_BATCH, entries.size()));
-            PacketDistributor.sendToPlayersInDimension(serverLevel, new ProjectilesHitPayload(batch));
+        for (int start = 0; start < entries.size(); ) {
+            int end = batchEnd(entries, start);
+            PacketDistributor.sendToPlayersInDimension(serverLevel, new ProjectilesHitPayload(entries.subList(start, end)));
+            start = end;
         }
+    }
+
+    /**
+     * 主线程在广播前按顺序切分变长条目。基础段最多 100 字节，弹痕段最多 65 字节加命中箱名。
+     * 每个 UTF-16 代码单元至多编码为三个 UTF-8 字节，预估长度无需创建临时缓冲。
+     *
+     * @param entries 待发送的有序命中列表
+     * @param start 首条未发送条目的下标
+     * @return 满足条目数和字节预算的区间右端点，不含该项
+     */
+    static int batchEnd(List<HitEntry> entries, int start) {
+        int bytes = 0;
+        int end = start;
+        while (end < entries.size() && end - start < MAX_BATCH) {
+            Decal mark = entries.get(end).decal;
+            if (mark != null && !HitDecal.validHitBoxKey(mark.hitBoxKey)) {
+                throw new IllegalArgumentException("Invalid decal hit box key");
+            }
+            bytes += 100 + (mark == null ? 0 : 65 + 3 * mark.hitBoxKey.length());
+            if (bytes > BATCH_BYTES) break;
+            end++;
+        }
+        return end;
     }
 
     /**

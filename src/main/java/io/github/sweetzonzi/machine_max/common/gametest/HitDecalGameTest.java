@@ -1,6 +1,9 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
+import com.google.gson.JsonParser;
+import com.jme3.math.Vector3f;
+import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
@@ -8,8 +11,14 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitBoxAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitDecalStyle;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
+import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
+import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleAssemblySyncPayload;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -26,6 +35,75 @@ import java.util.UUID;
 @PrefixGameTestTemplate(false)
 public final class HitDecalGameTest {
     private HitDecalGameTest() {}
+
+    /**
+     * 服务端主线程以独立弹丸正射测试部件。部件仅登记结构，刚体未挂入活动物理场景。
+     *
+     * @param helper 服务端测试上下文
+     * @param box 在同一子件上指定的真实或测试碰撞箱
+     * @return 含弹道响应和可选弹痕的直接命中结果
+     */
+    private static BallisticProjectile.AfterHitResult strike(GameTestHelper helper, HitBox box) {
+        var type = (BallisticProjectileType) MMDynamicRes.SERVER_PROJECTILE_TYPES.get(
+                ResourceLocation.parse("machine_max:30mm_3ubr6_ap"));
+        float speed = type.getBaseVelocity();
+        var shot = new BallisticProjectile(helper.getLevel(), type, new Vector3f(), new Vector3f(0, 0, speed), null);
+        return shot.onPartHit(box.subPart, new Vec3(0, 0, speed), Vec3.ZERO, new Vec3(0, 0, -1), box);
+    }
+
+    /**
+     * 服务端主线程验证共用穿透分组的车门和后视镜按各自材料留痕。快照和存档必须保留真实命中箱。
+     *
+     * @param helper 服务端测试上下文
+     */
+    @GameTest(template = "part_foundation", batch = "mmHitDecal", timeoutTicks = 100)
+    public static void sameSubPartUsesContactMaterial(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var type = PartDefinitions.regular(false).get(ResourceLocation.parse("machine_max:van_door"));
+        var part = PartFactory.createRegular(type, "left_door", level);
+        var vehicle = new VehicleCore(level, part);
+        helper.assertTrue(ObjectManager.registerVehicle(vehicle), "车门测试载具必须成功登记");
+        try {
+            var sub = part.rootSubPart;
+            var door = sub.hitBoxes.get("collision_left_door");
+            var mirror = sub.hitBoxes.get("collision_left_mirror");
+            helper.assertTrue(door.penetrationKey().equals(mirror.penetrationKey()), "车门和后视镜应共用穿透分组");
+            var metal = strike(helper, door).impact().decal();
+            var glass = strike(helper, mirror).impact().decal();
+            helper.assertTrue(metal.result() == PenetrationResult.PENETRATED && glass.result() == metal.result(),
+                    "相同正射弹丸应击穿两种材料");
+            helper.assertTrue(metal.hitBoxKey().equals(door.getHitBoxKey()) && glass.hitBoxKey().equals(mirror.getHitBoxKey()),
+                    "接触记录必须区分同一子件上的不同骨骼");
+            var first = metal.style(sub.attr);
+            var second = glass.style(sub.attr);
+            helper.assertTrue(!first.textureFor(metal.result(), first.width(metal.caliberMm()))
+                    .equals(second.textureFor(glass.result(), second.width(glass.caliberMm()))), "玻璃和金属应使用不同图案");
+            part.addHitDecal(metal);
+            part.addHitDecal(glass);
+            var joined = VehicleAssemblySyncPayload.snapshot(vehicle).decals().get(sub.getId());
+            helper.assertTrue(joined.equals(List.of(metal, glass)), "挂入快照必须保留命中顺序和身份");
+            var copy = PartFactory.restoreRegular(part.save(), level, PartRestoreMode.FULL_STATE);
+            try {
+                helper.assertTrue(copy.getHitDecals().equals(joined)
+                        && copy.getHitDecals().getLast().style(copy.rootSubPart.attr).equals(second), "恢复部件时命中箱样式必须一致");
+            } finally {
+                copy.discardUnattached();
+            }
+            var missing = new HitDecal(UUID.randomUUID(), sub.name, glass.pointLocal(), glass.incomingLocal(),
+                    glass.caliberMm(), glass.result(), "missing_hit_box");
+            helper.assertTrue(missing.style(sub.attr).equals(HitDecalStyle.DEFAULT), "找不到命中箱时使用通用图案");
+            var hidden = HitBoxAttr.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                    {"type":"box","material":"machine_max:glass",
+                     "overwrite":{"visual":{"hit_decals":{"penetrated":{"enabled":false}}}}}
+                    """)).getOrThrow();
+            var response = strike(helper, new HitBox(sub, hidden, mirror.getHitBoxKey(), null));
+            helper.assertTrue(response != null && !response.destroyed() && response.impact() == null,
+                    "命中箱关闭击穿弹痕时，弹丸应正常穿出且不产生接触记录");
+        } finally {
+            ObjectManager.removeVehicle(vehicle, false);
+        }
+        helper.succeed();
+    }
 
     /** 构造本子件上的零伤害挡停记录。 */
     private static HitDecal blocked(SubPart sub) {

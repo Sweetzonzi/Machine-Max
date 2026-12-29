@@ -2077,9 +2077,11 @@ public class ProjectileManager {
                 || !(sub.part instanceof RegularPart part) || part.subParts.get(hit.subPart()) != sub
                 || !(part.assembly instanceof VehicleCore vehicle) || vehicle.isRemoved
                 || !ObjectManager.isVehicleRegistered(vehicle) || vehicle.partMap.get(part.uuid) != part) return null;
+        var before = part.getHitDecals();
         UUID evicted = part.addHitDecal(hit);
+        if (part.getHitDecals() == before) return null;
         return new ProjectilesHitPayload.Decal(hit.id(), sub.getId(), hit.pointLocal(), hit.incomingLocal(),
-                hit.result(), evicted);
+                hit.result(), hit.hitBoxKey(), evicted);
     }
 
     /** 物理线程同时冻结弹道校正与可选的装甲接触，主线程按队列顺序取出。 */

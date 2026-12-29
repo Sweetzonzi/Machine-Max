@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.part.attr;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.DamageModifier;
 import net.minecraft.core.Vec3i;
@@ -342,23 +343,14 @@ public record MaterialAttr(
         }
     }
 
-    // ==================== 粒子属性 ====================
+    // ==================== 材料视觉属性 ====================
 
     /**
-     * 材质的命中粒子和命中光。粒子按用途选取；缺少命中光配置表示不发光。
-     *
-     * <p>键说的是<b>表现用途</b>，不是材质本身：同一块装甲板被击穿与被打飞是两簇不同的火花，
-     * 履带痕、烧胎印这类以后也各占一个键。新增用途只需在材质里多写一个键，读取方按
-     * {@link #HIT_PEN} 这样的常量取，不必再往材质或碰撞箱上加字段。</p>
-     *
-     * <p>当前被引擎读取的键：
-     * <ul>
-     *   <li>{@link #HIT_PEN} — 击穿时的命中火花</li>
-     *   <li>{@link #HIT_UN_PEN} — 未击穿（含跳弹）时的命中火花</li>
-     * </ul>
-     * 缺少某个键表示该材质在这种表现下不出粒子；写了引擎不认识的键不会有任何作用。</p>
+     * 材料的命中表现。粒子与贴花分别按用途和穿甲结果合并，点光按字段继承。
+     * 瞬间的火花、点光与持久贴花独立配置。
      */
-    public record MaterialVisualAttr(Map<String, ResourceLocation> particles, Optional<ImpactLightAttr> impactLight) {
+    public record MaterialVisualAttr(Map<String, ResourceLocation> particles, Optional<ImpactLightAttr> impactLight,
+                                     Map<PenetrationResult, HitDecalStyle> hitDecals) {
         /** 击穿时的命中火花。 */
         public static final String HIT_PEN = "hit_pen";
         /** 未击穿（含跳弹）时的命中火花。 */
@@ -369,11 +361,35 @@ public record MaterialAttr(
         public static final Codec<MaterialVisualAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.unboundedMap(Codec.STRING, ResourceLocation.CODEC)
                         .optionalFieldOf("particles", Map.of()).forGetter(MaterialVisualAttr::particles),
-                ImpactLightAttr.CODEC.optionalFieldOf("impact_light").forGetter(MaterialVisualAttr::impactLight)
+                ImpactLightAttr.CODEC.optionalFieldOf("impact_light").forGetter(MaterialVisualAttr::impactLight),
+                HitDecalStyle.BY_RESULT.optionalFieldOf("hit_decals", Map.of()).forGetter(MaterialVisualAttr::hitDecals)
         ).apply(instance, MaterialVisualAttr::new));
 
         public MaterialVisualAttr {
             particles = Map.copyOf(particles);
+            hitDecals = Map.copyOf(hitDecals);
+        }
+
+        /**
+         * 内容加载时为仅声明火花和点光的材料构造公共表现。
+         *
+         * @param particles 按用途指定的粒子
+         * @param impactLight 可选命中点光
+         */
+        public MaterialVisualAttr(Map<String, ResourceLocation> particles, Optional<ImpactLightAttr> impactLight) {
+            this(particles, impactLight, Map.of());
+        }
+
+        /**
+         * 物理线程和客户端按同一规则解析贴花。跳弹缺省时使用挡停样式，长轴计算仍取跳弹角度。
+         *
+         * @param result 本次穿甲判定
+         * @return 有效配置或缺省金属样式，显式关闭的样式也原样返回
+         */
+        public HitDecalStyle hitDecal(PenetrationResult result) {
+            HitDecalStyle rule = hitDecals.get(result);
+            if (rule == null && result == PenetrationResult.RICOCHET) rule = hitDecals.get(PenetrationResult.BLOCKED);
+            return rule == null ? HitDecalStyle.DEFAULT : rule;
         }
 
         /** 击穿时的命中火花效果 id；{@code null} 表示不出火花。 */
@@ -389,17 +405,19 @@ public record MaterialAttr(
         }
 
         /**
-         * 合并命中箱覆写：粒子按用途合并，命中光按字段合并。
+         * 内容加载时合并命中箱覆写。粒子按用途、贴花按结果整项覆盖，点光按字段合并。
          *
          * @param override 命中箱的视觉配置
-         * @return 未覆写的粒子与光照字段继承本材质的有效配置
+         * @return 包含材料与碰撞箱配置的不可变视觉属性
          */
         MaterialVisualAttr withOverride(MaterialVisualAttr override) {
             Map<String, ResourceLocation> merged = new HashMap<>(particles);
             merged.putAll(override.particles);
             Optional<ImpactLightAttr> light = override.impactLight
                     .map(value -> impactLight.map(value::inherit).orElse(value)).or(() -> impactLight);
-            return new MaterialVisualAttr(merged, light);
+            var decals = new HashMap<>(hitDecals);
+            decals.putAll(override.hitDecals);
+            return new MaterialVisualAttr(merged, light, decals);
         }
     }
 

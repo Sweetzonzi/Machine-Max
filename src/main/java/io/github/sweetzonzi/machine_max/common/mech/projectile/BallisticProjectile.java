@@ -1604,7 +1604,8 @@ public class BallisticProjectile extends DestroyableObject
         var response = hasWarheads() ? AfterHitResult.DESTROYED : consumePendingHitResult();
         var result = exts.get(MMDamageExtensions.DECAL_RESULT);
         if (armorSpall || response == null || result == null || !(target instanceof SubPart sub) || !(sub.part instanceof RegularPart)
-                || hitBox == null || hitBox.subPart != sub || sub.level.isClientSide()) return response;
+                || hitBox == null || hitBox.subPart != sub || sub.level.isClientSide()
+                || !hitBox.attr.hitDecal(result).visible()) return response;
 
         // 在当前物理步读取刚体。先用双精度扣除世界偏移，再旋转到质心系。hitVel 是响应前的值。
         var center = new Vec3d();
@@ -1614,7 +1615,7 @@ public class BallisticProjectile extends DestroyableObject
         var point = MyQuaternion.rotateInverse(rotation, PhysicsHelperKt.toBVector3f(offset), null);
         var direction = MyQuaternion.rotateInverse(rotation, PhysicsHelperKt.toBVector3f(hitVel.normalize()), null);
         var decal = new HitDecal(UUID.randomUUID(), sub.name, new Vec3(point.x, point.y, point.z),
-                new Vec3(direction.x, direction.y, direction.z), getCaliber(), result);
+                new Vec3(direction.x, direction.y, direction.z), getCaliber(), result, hitBox.getHitBoxKey());
         return decal.valid() ? new AfterHitResult(response.destroyed(), response.newVelocity(),
                 new PartImpact(sub, decal)) : response;
     }

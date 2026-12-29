@@ -276,7 +276,7 @@
         },
         "visual": {
           "allOf": [{ "$ref": "../../../base/material_visual_attr.schema.json" }],
-          "description": "Overrides particle uses and impact light fields individually. Omitted values inherit from the material."
+          "description": "Override particles by purpose, lights by field and whole decal rules by penetration outcome. Unspecified outcomes inherit from the material."
         }
       },
       "additionalProperties": false

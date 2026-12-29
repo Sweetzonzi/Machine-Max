@@ -145,7 +145,8 @@ public class MMPayloadRegistry {
         // 42.0.0 座椅同步操作者的武器跟踪许可。
         // 43.0.0 武器站同步射速档，开火段与全量声音状态携带实际 RPM。
         // 44.0.0 武器站同步射击模式键。
-        final PayloadRegistrar sync = event.registrar("sync:44.0.0");
+        // 46.0.0 命中包、部件登记与挂入快照的弹痕记录携带命中箱骨骼名。
+        final PayloadRegistrar sync = event.registrar("sync:46.0.0");
         sync.playToClient(ProjectileTablePayload.TYPE, ProjectileTablePayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>((packet, context) -> packet.install()));
         sync.playToClient(SimulationScalePayload.TYPE, SimulationScalePayload.STREAM_CODEC,
@@ -169,7 +170,8 @@ public class MMPayloadRegistry {
         // 6.0.0 与 sync 同因：VehicleData 新增分裂残件标记。
         // 7.0.0 ControlBinding 与 AbstractGuiAction 的线格式新增目标引脚字段（pin）。
         // 8.0.0 蓝图库传输的 VehicleData 使用带弹痕计数的普通部件布局，蓝图写零条。
-        final PayloadRegistrar misc = event.registrar("misc:8.0.0");
+        // 9.0.0 载具数据使用带命中箱骨骼名的弹痕列表，蓝图继续写零条。
+        final PayloadRegistrar misc = event.registrar("misc:9.0.0");
         final PayloadRegistrar pda = event.registrar("pda:1.0.0");
         // 车辆涂装会话只传差异和回执。实车外观由 PartPaintPayload 发给同维度玩家。
         final PayloadRegistrar paint = event.registrar("vehicle_paint:1.0.0");
