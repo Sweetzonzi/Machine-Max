@@ -349,20 +349,17 @@ walkProjectileParticles = { Object node, Closure onProjectileParticle ->
     }
 }
 
-// 收集子系统型号声明的被毁粒子：型号 JSON 顶层的 particles.on_destroyed 是一串粒子 id，
-// 只由 BasicParticleAttr 读取。键名固定，因此不必先认外层是哪个子系统类型；材质那边的
-// visual.particles 是「用途 → 粒子 id」的字符串表，没有 on_destroyed 键，不会被这里命中。
+// 各型号的通用摧毁粒子和推进器专属时机使用同一资源索引。
 def walkSubsystemParticles
 walkSubsystemParticles = { Object node, Closure onSubsystemParticle ->
     if (node instanceof Map) {
         def particles = node.get('particles')
         if (particles instanceof Map) {
-            def onDestroyed = particles.get('on_destroyed')
-            if (onDestroyed instanceof List) {
-                onDestroyed.each { Object particle ->
-                    if (particle != null) {
-                        onSubsystemParticle('on_destroyed', particle.toString())
-                    }
+            def fields = node.type == 'machine_max:thruster' ? ['on_destroyed', 'on_ignite', 'working'] : ['on_destroyed']
+            fields.each { field ->
+                def ids = particles.get(field)
+                if (ids instanceof List) ids.each { id ->
+                    if (id != null) onSubsystemParticle(field, id.toString())
                 }
             }
         }
@@ -463,7 +460,76 @@ if (sparkModulesDir.isDirectory()) {
 }
 packs.sort { [it.name, it.namespace] }
 
+// 仅对安装推进器的变体读取骨架。沿父链向上查找，先遇到其他子零件的起点或本件终点即越界。
+def thrusterLocatorProblems = { List bones, Map subParts, Map host, Map install ->
+    Map parents = [:]
+    Map owners = [:]
+    bones.each { bone ->
+        if (!(bone instanceof Map) || !bone.name) return
+        parents[bone.name] = bone.parent
+        if (bone.locators instanceof Map) bone.locators.keySet().each { name -> owners[name] = bone.name }
+    }
+    String root = host.start_bone ?: ''
+    Set exclusions = new HashSet(host.end_bones instanceof List ? host.end_bones : [])
+    subParts.values().each { other ->
+        if (other instanceof Map && !other.is(host) && other.start_bone) exclusions.add(other.start_bone)
+    }
+    def belongs = { String locator ->
+        def current = owners[locator]
+        if (current == null) return false
+        Set visited = [] as Set
+        while (current != null) {
+            if (!visited.add(current) || exclusions.contains(current)) return false
+            if (current == root) return true
+            current = parents[current]
+        }
+        return root.isEmpty()
+    }
+    List errors = []
+    Set names = [] as Set
+    def check = { String field, Object name ->
+        if (!(name instanceof String) || name.isBlank() || !names.add(name) || !belongs(name)) {
+            errors << field + ' = ' + name + ' 缺失、重复或不属于本子零件'
+        }
+    }
+    check('locator', install.locator)
+    if (install.containsKey('extra_locators')) {
+        if (!(install.extra_locators instanceof List)) errors << 'extra_locators 必须是数组'
+        else install.extra_locators.eachWithIndex { name, i -> check('extra_locators[' + i + ']', name) }
+    }
+    errors
+}
+
+// 负例与真实包共用遍历器。夹具只存在于任务内，避免让错误内容进入资源包。
+tasks.register('checkThrusterFixtures') {
+    group = 'verification'
+    description = '验证推进器挂点范围、专属声音与粒子引用的负例'
+    doLast {
+        def bones = [[name: 'root', locators: [main: [0, 0, 0]]],
+                     [name: 'aux', parent: 'root', locators: [valid: [1, 0, 0]]],
+                     [name: 'tip', parent: 'aux', locators: [outside: [2, 0, 0]]],
+                     [name: 'door', parent: 'root', locators: [foreign: [3, 0, 0]]]]
+        def frame = [start_bone: 'root', end_bones: ['tip']]
+        def subParts = [frame: frame, other: [start_bone: 'door']]
+        def verify = { install -> thrusterLocatorProblems(bones, subParts, frame, install) }
+        assert verify([locator: 'main', extra_locators: ['valid']]).empty
+        assert verify([locator: 'absent']).size() == 1
+        assert verify([locator: 'foreign']).size() == 1
+        assert verify([locator: 'main', extra_locators: ['outside', 'foreign', 'main', 'valid', 'valid']]).size() == 4
+        def definition = [type: 'machine_max:thruster',
+                particles: [on_destroyed: ['probe:smoke'], on_ignite: ['probe:bad_flash'], working: ['probe:bad_plume']],
+                sounds: [on_ignite: [sound_id: 'probe:bad_start'], working: [sound_id: 'probe:bad_loop']]]
+        def missing = []
+        walkSubsystemParticles(definition) { field, value -> if (value != 'probe:smoke') missing << field }
+        assert missing == ['on_ignite', 'working']
+        missing.clear()
+        walkSoundRefs(definition) { id -> missing << id }
+        assert missing.toSet() == ['probe:bad_start', 'probe:bad_loop'] as Set
+    }
+}
+
 tasks.register('checkContent') {
+    dependsOn tasks.named('checkThrusterFixtures')
     group = 'content'
     description = '校验装配体 / 载具蓝图与模板对齐，资源引用、座位瞄准偏置与俯仰范围、信号与视点接线、语言键、转向轮布局及履带临时配方'
     doLast {
@@ -752,7 +818,7 @@ tasks.register('checkContent') {
                                 .append('visual.').append(field).append(' = ').append(value).append('\n')
                     }
                 }
-                // 4d. 子系统型号的被毁粒子（particles.on_destroyed）
+                // 4d. 型号通用摧毁效果和推进器点火、工作粒子
                 walkSubsystemParticles(data) { String field, String value ->
                     subsystemParticleCount++
                     if (!particleIds.contains(value)) {
@@ -1386,6 +1452,7 @@ tasks.register('checkContent') {
                                                      install: [interact_inputs: [], loader_discovery_inputs: []]],
                 'machine_max:item_storage'        : [static : [interact_inputs: ['interact']], install: [:]],
                 'machine_max:fast_item_storage'   : [static : [interact_inputs: ['interact']], install: [:]],
+                'machine_max:thruster'            : [static : [control_inputs: ['thruster_control']], install: [:]],
                 'machine_max:engine'              : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:motor'               : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:gearbox'             : [static : [control_inputs: ['car_control']], install: [:]],
@@ -1493,6 +1560,7 @@ tasks.register('checkContent') {
         }
 
         // 第 14 节用：模型里的定位器位置。只在「轮驱动全是转向轮」的变体上真的读模型。
+        Map<String, List> thrusterBones = [:]
         Map<String, File> modelFiles = [:]
         packs.each { pack ->
             File dir = new File(pack.dir, 'models')
@@ -1572,6 +1640,7 @@ tasks.register('checkContent') {
                 'machine_max:coupler'             : ['coupled'] as Set,
                 'machine_max:seat'                : ['occupied'] as Set,
                 'machine_max:launcher'            : ['ready'] as Set,
+                'machine_max:thruster'            : ['thrust', 'load', 'igniting'] as Set,
                 'machine_max:warhead'             : ['armed', 'latched', 'fuse'] as Set,
                 'machine_max:regen_ammo_rack'     : ['ammo', 'regen_progress'] as Set,
                 'machine_max:light'               : ['brightness'] as Set,
@@ -1666,6 +1735,27 @@ tasks.register('checkContent') {
                             ((Map) subsRaw).each { Object name, Object block ->
                                 if (block instanceof Map) {
                                     subsystems[name.toString()] = (Map) block
+                                    if (block.type == 'machine_max:thruster') {
+                                        String label = relative + ' 变体 ' + variantName + ' ' + subPartName + ' ' + name
+                                        String id = ((Map) variantRaw).get('model')?.toString()
+                                        File geometry = modelFiles[id]
+                                        if (geometry == null) {
+                                            problems << label + ' 找不到喷口模型 ' + id
+                                            return
+                                        }
+                                        if (!thrusterBones.containsKey(id)) {
+                                            try {
+                                                def shapes = readJsonc(geometry).get('minecraft:geometry')
+                                                thrusterBones[id] = shapes ? (shapes.first().bones ?: []) : []
+                                            } catch (Exception error) {
+                                                problems << label + ' 读取模型骨骼失败 ' + error.message
+                                                thrusterBones[id] = []
+                                            }
+                                        }
+                                        thrusterLocatorProblems(thrusterBones[id], subPartEntries, subPartRaw, block).each {
+                                            problems << label + '.' + it
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2954,7 +3044,7 @@ tasks.register('checkContent') {
                 particleReferenceCount + ' 处材质粒子引用，' + childParticleCount + ' 处子效果引用，' +
                 particleColorCount + ' 个粒子颜色字面量，' +
                 projectileParticleCount + ' 处弹种粒子引用，' +
-                subsystemParticleCount + ' 处子系统被毁粒子引用，' +
+                subsystemParticleCount + ' 处子系统粒子引用，' +
                 soundReferenceCount + ' 处音效事件引用（' + soundEvents.size() + ' 个已注册事件），' +
                 presetReferenceCount + ' 处座位控制组引用（' + controlGroupPresets.size() + ' 份预设），' +
                 priorityKeyCount + ' 条越级量键，' + nameKeyCount + ' 个名字键（' +
