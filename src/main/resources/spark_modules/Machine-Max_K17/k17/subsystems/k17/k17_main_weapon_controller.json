@@ -3,7 +3,12 @@
   "type": "machine_max:weapon_controller",
   "basic_durability": 20,
   "pass_damage": false,
-  "fire_mode": "SALVO",
+  "fire_modes": {
+    "fire_mode.machine_max.single": { "trigger_mode": "PRESS", "target_fire_rate": 550, "input_buffer": 1 },
+    "fire_mode.machine_max.burst_3": { "trigger_mode": "PRESS", "burst_count": 3, "input_buffer": 3 },
+    "fire_mode.machine_max.auto": { "trigger_mode": "HOLD" }
+  },
+  "default_fire_mode": "fire_mode.machine_max.auto",
   "fire_rates": [550, 200],
   "control_inputs": ["crew_gunner_control", "crew_commander_control"],
   "aim_tolerance_deg": 60.0,

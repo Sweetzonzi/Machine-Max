@@ -123,6 +123,8 @@ public final class AimInputSignal extends Signal<Vec3> {
         this.origin = origin;
     }
 
+    public boolean isViewOnly() { return viewOnly; }
+
     /**
      * 主线程为观察联动频道保留瞄准输入，同时禁止扳机与本机弹种的弹道补偿。
      *

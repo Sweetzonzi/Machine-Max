@@ -6,12 +6,11 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.FirePhase;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControlConfig;
+import lombok.AccessLevel;
 import lombok.Getter;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashSet;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 /**
  * 武器控制器子系统静态属性。<br>
@@ -30,10 +29,7 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
         RIPPLE
     }
 
-    public static final Codec<FireMode> FIRE_MODE_CODEC = Codec.STRING.xmap(
-            s -> FireMode.valueOf(s.toUpperCase()),
-            FireMode::name
-    );
+    public static final Codec<FireMode> FIRE_MODE_CODEC = WeaponFireMode.enumCodec(FireMode.class);
 
     /**
      * 武器站的基础跟瞄、自由瞄准和逻辑后坐。转速仅限制基础方向，半衰期均为有限正数。
@@ -60,12 +56,22 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
     @Nullable
     private final Aim aim;
 
-    /** 默认射击模式（齐射） */
-    private final FireMode defaultFireMode;
+    public static final String DEFAULT_MODE_ID = "fire_mode.machine_max.default";
+    private final SequencedMap<String, WeaponFireMode> fireModes;
+    private final String defaultFireModeId;
+    @Getter(AccessLevel.NONE) private final boolean explicitModes;
+    @Getter(AccessLevel.NONE) private final boolean mixedFields;
+
+    public FireMode getDefaultFireMode() {
+        return fireModes.get(defaultFireModeId).pattern();
+    }
+
+    public float getRippleInterval() {
+        var mode = fireModes.get(defaultFireModeId);
+        return mode.pattern() == FireMode.RIPPLE ? mode.rippleInterval() : .1f;
+    }
     /** 单管目标 RPM，按声明顺序切换。缺省时由各管使用自己的额定值。 */
     private final List<Float> fireRates;
-    /** 轮射模式下每两次发射之间的间隔（秒） */
-    private final float rippleInterval;
     /** 对准提示阈值（度），也供没有指定容差的扳机请求使用。<br>
      * 设为大于 180 的值（如 360）等效于禁用容差检查。 */
     private final float aimToleranceDeg;
@@ -90,20 +96,30 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
         return DataResult.success(rates);
     });
 
-    public static final MapCodec<WeaponControllerSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+    private static final Codec<Map<String, WeaponFireMode>> MODES = Codec.unboundedMap(
+            Codec.STRING.validate(id -> id.isBlank() ? DataResult.error(() -> "Blank fire mode id") : DataResult.success(id)),
+            WeaponFireMode.CODEC).validate(modes -> modes.isEmpty()
+            ? DataResult.error(() -> "fire_modes must not be empty") : DataResult.success(modes));
+
+    public static final MapCodec<WeaponControllerSubsystemStaticAttr> CODEC = RecordCodecBuilder.<WeaponControllerSubsystemStaticAttr>mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
-            FIRE_MODE_CODEC.optionalFieldOf("fire_mode", FireMode.SALVO).forGetter(WeaponControllerSubsystemStaticAttr::getDefaultFireMode),
+            FIRE_MODE_CODEC.optionalFieldOf("fire_mode").forGetter(a -> a.explicitModes ? Optional.empty() : Optional.of(a.getDefaultFireMode())),
+            MODES.optionalFieldOf("fire_modes").forGetter(a -> a.explicitModes ? Optional.of(a.fireModes) : Optional.empty()),
+            Codec.STRING.optionalFieldOf("default_fire_mode").forGetter(a -> a.explicitModes
+                    ? Optional.of(a.defaultFireModeId) : Optional.empty()),
             FIRE_RATES.optionalFieldOf("fire_rates", List.of()).forGetter(WeaponControllerSubsystemStaticAttr::getFireRates),
-            Codec.FLOAT.optionalFieldOf("ripple_interval", 0.1f).forGetter(WeaponControllerSubsystemStaticAttr::getRippleInterval),
+            Codec.FLOAT.optionalFieldOf("ripple_interval").forGetter(a -> a.explicitModes ? Optional.empty() : Optional.of(a.getRippleInterval())),
             Codec.floatRange(0, Float.MAX_VALUE).optionalFieldOf("aim_tolerance_deg", 3.0f).forGetter(WeaponControllerSubsystemStaticAttr::getAimToleranceDeg),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("crew_gunner_control", "crew_commander_control", "crew_any_control")).forGetter(WeaponControllerSubsystemStaticAttr::getControlInputs),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr),
             FireControlConfig.FIELD.forGetter(WeaponControllerSubsystemStaticAttr::getFireControl),
             Codec.BOOL.optionalFieldOf("track_locked_target", false).forGetter(WeaponControllerSubsystemStaticAttr::isTrackLockedTarget),
             Aim.CODEC.optionalFieldOf("aim").forGetter(WeaponControllerSubsystemStaticAttr::getAim)
-    ).apply(instance, (basic, mode, rates, interval, tolerance, inputs, sounds, fireControl, trackLockedTarget, aim) ->
-            new WeaponControllerSubsystemStaticAttr(basic, mode, rates, interval, tolerance, inputs, sounds,
-                    fireControl, trackLockedTarget, aim.orElse(null))));
+    ).apply(instance, (basic, pattern, modes, id, rates, interval, tolerance, inputs, sounds, fireControl, trackLockedTarget, aim) ->
+            new WeaponControllerSubsystemStaticAttr(basic, pattern, modes, id, rates, interval, tolerance, inputs, sounds,
+                    fireControl, trackLockedTarget, aim.orElse(null))))
+            .validate(a -> a.mixedFields ? DataResult.error(() -> "fire_modes conflicts with top-level fire_mode or ripple_interval")
+                    : DataResult.success(a));
 
     /**
      * 供内容包编码和武器站初始化读取型号的瞄准配置，主线程与物理线程均可读取。
@@ -118,7 +134,9 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
      * 内容包加载时构造武器站的静态型号，主线程和物理线程只读。
      *
      * @param basicAttr 子系统通用属性
-     * @param defaultFireMode 默认射击模式
+     * @param pattern 单模式型号的选管方式
+     * @param modes 按声明顺序读取的模式表
+     * @param id 默认模式翻译键
      * @param fireRates 单管射速档，首项为初始档
      * @param rippleInterval 轮射间隔，单位为秒
      * @param aimToleranceDeg 瞄准容差，单位为度，大于 180 时允许任意方向
@@ -129,14 +147,23 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
      * @param aim 站级跟瞄与后坐参数，为空时直接使用期望点
      */
     private WeaponControllerSubsystemStaticAttr(
-            BasicAttr basicAttr, FireMode defaultFireMode, List<Float> fireRates, float rippleInterval, float aimToleranceDeg,
+            BasicAttr basicAttr, Optional<FireMode> pattern, Optional<Map<String, WeaponFireMode>> modes,
+            Optional<String> id, List<Float> fireRates, Optional<Float> rippleInterval, float aimToleranceDeg,
             List<String> controlInputs, BasicSoundAttr sounds, FireControlConfig fireControl, boolean trackLockedTarget,
             @Nullable Aim aim) {
         super(basicAttr, sounds);
         this.aim = aim;
-        this.defaultFireMode = defaultFireMode;
+        this.explicitModes = modes.isPresent();
+        this.mixedFields = explicitModes && (pattern.isPresent() || rippleInterval.isPresent());
+        this.fireModes = Collections.unmodifiableSequencedMap(new LinkedHashMap<>(modes.orElseGet(() ->
+                Map.of(DEFAULT_MODE_ID, WeaponFireMode.continuous(pattern.orElse(FireMode.SALVO), rippleInterval.orElse(.1f))))));
+        String first = fireModes.firstEntry().getKey();
+        this.defaultFireModeId = id.filter(fireModes::containsKey).orElse(first);
+        if (id.isPresent() && !id.get().equals(defaultFireModeId)) {
+            io.github.sweetzonzi.machine_max.MachineMax.LOGGER.warn(
+                    "weapon_controller {} 的 default_fire_mode '{}' 无效，采用首项 '{}'", controlInputs, id.get(), first);
+        }
         this.fireRates = List.copyOf(fireRates);
-        this.rippleInterval = rippleInterval;
         this.aimToleranceDeg = aimToleranceDeg;
         this.controlInputs = controlInputs;
         this.trackLockedTarget = trackLockedTarget;

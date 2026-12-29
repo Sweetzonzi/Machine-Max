@@ -16,6 +16,7 @@ body { display: inline-block; padding-left: var(--stack-left, 0px); }
   text-shadow: 1px 1px 0 #091207;
 }
 .identity { display: var(--identity-display, flex); align-items: center; gap: 10px; margin-bottom: 8px; }
+.fire-mode { max-width: 104px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 400; }
 .identity b { font-size: 24px; line-height: 28px; font-weight: 400; }
 .level { border: 1px solid var(--mm-accent, #a4ff80); padding: 1px 3px; font-size: 12px; }
 .is-unselected .identity, .is-unselected .compact-head > span { color: rgba(var(--weapon-rgb), .65); text-shadow: 1px 1px 0 #091207a6; }

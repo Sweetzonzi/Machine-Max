@@ -729,6 +729,11 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     }
 
     /** 所有站完成调度后，由服务端结算。客户端保留连续瞄准。 */
+    boolean readyThisTick(float targetRpm) {
+        float rated = attr.staticAttribute.getBreech().fireRate();
+        return firePhase.readyThisTick(FirePhase.intervalUFor(targetRpm == 0 ? rated : Math.min(rated, targetRpm)));
+    }
+
     void tickFiring() {
         FireCommand winner = getWinningFireCommand();
         aimSource = winner == null ? null : winner.request == null
@@ -747,7 +752,8 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         // 没有胜出请求时只递减冷却，避免松手或失权时暂时套用另一档周期。
         long interval = winner == null ? 0 : FirePhase.intervalUFor(rpm);
         boolean firing = winner != null && winner.firing() && isActive() && !isDestroyed() && !isSwapping();
-        int fired = firePhase.tick(interval, firing, () -> commitShot(winner, rpm == rated ? 0 : rpm));
+        int limit = firing && winner.request != null ? winner.request.limit(this) : Integer.MAX_VALUE;
+        int fired = firePhase.tick(interval, firing, limit, () -> commitShot(winner, rpm == rated ? 0 : rpm));
         if (fired > 0) {
             soundRpm = rpm;
             soundPhase = Math.min(2, soundPhase + 1);

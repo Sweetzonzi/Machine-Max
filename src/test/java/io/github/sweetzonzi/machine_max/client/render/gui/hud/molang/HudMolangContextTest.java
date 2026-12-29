@@ -37,7 +37,7 @@ class HudMolangContextTest {
     }
 
     static HudWeaponSnapshot snapshot(List<HudWeaponSnapshot.Tube> tubes) {
-        return new HudWeaponSnapshot("gun", "reloading", 12, 30, false, "12/30",
+        return new HudWeaponSnapshot("gun", "Single", "reloading", 12, 30, false, "12/30",
                 tubes.stream().mapToInt(t -> t.belt().remaining()).sum(),
                 (int) tubes.stream().filter(t -> t.chamber().loaded()).count(),
                 "AP", true, "RELOADING", "test:ap", tubes,
@@ -113,7 +113,7 @@ class HudMolangContextTest {
         var infiniteBelt = new AmmoBelt(null, "", List.of(
                 new AmmoBelt.PatternEntry(ResourceLocation.parse("test:he"), 1)), 1, 1, null);
         var infinite = new HudWeaponSnapshot.AmmoOption(infiniteBelt, "HE belt", 80, -1, true, false);
-        var data = new HudWeaponSnapshot("gun", "ready", 12, 30, false, "12/30",
+        var data = new HudWeaponSnapshot("gun", "Single", "ready", 12, 30, false, "12/30",
                 0, 0, "", false, "READY", "", List.of(), List.of(finite, infinite));
         var element = new WeaponHudElement(null, element());
         element.publish(HudPartSnapshot.EMPTY, data, true);
@@ -239,9 +239,10 @@ class HudMolangContextTest {
                 new HudWeaponSnapshot.Chamber(true, "AP"),
                 new HudWeaponSnapshot.LoadedBelt(true, "AP belt", 8, 150),
                 new HudWeaponSnapshot.Reserve(200, 300, false), false);
-        element.publish(HudPartSnapshot.EMPTY, new HudWeaponSnapshot("gun", "reloading", 200, 600, false, "200/600",
+        element.publish(HudPartSnapshot.EMPTY, new HudWeaponSnapshot("gun", "Single", "reloading", 200, 600, false, "200/600",
                 25, 2, "AP", false, "RELOADING", "test:ap", List.of(loaded, swapping), List.of()), true);
         var context = (WeaponHudMolangContext) element.getMolangContext();
+        assertEquals("Single", context.weapon_fire_mode());
         assertEquals(27, number("weapon.loaded_rounds", context), "待发 = 膛内 2 + 弹链 25");
         assertEquals(200, number("weapon.reserve_remaining", context));
         assertEquals(18, number("weapon.tube_loaded_rounds(0)", context));

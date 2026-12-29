@@ -96,6 +96,28 @@ public final class WeaponSelectionGameTest {
             helper.assertTrue(autocannon.getSelectedFireRate() == rates.getFirst(), "选态回放不能代替调档请求");
             gunner.applyWeaponSelection(slower, true);
             helper.assertTrue(autocannon.getSelectedFireRate() == rates.getLast(), "炮手无需扣扳机即可调低机炮射速");
+            var auto = autocannon.getSelectedFireModeId();
+            var single = autocannon.attr.staticAttribute.getFireModes().sequencedEntrySet().stream()
+                    .filter(e -> e.getValue().fixedRate()).findFirst().orElseThrow().getKey();
+            var coaxRef = ActiveWeaponSelection.TargetRef.of(coax);
+            var shortBurst = coax.attr.staticAttribute.getFireModes().lastEntry().getKey();
+            var change = new ActiveWeaponSelection.WireSnapshot(active.slots(), List.of(), java.util.Map.of(),
+                    java.util.Map.of(cannonRef, single, coaxRef, shortBurst));
+            gunner.applyWeaponSelection(change, false);
+            helper.assertTrue(autocannon.getSelectedFireModeId().equals(auto), "选态回放不能切换模式");
+            gunner.applyWeaponSelection(change, true);
+            helper.assertTrue(autocannon.getSelectedFireModeId().equals(single)
+                    && coax.getSelectedFireModeId().equals(shortBurst), "同一快照可设置两个不同武器站的模式");
+            gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(active.slots(), List.of(),
+                    java.util.Map.of(cannonRef, rates.getFirst())), true);
+            helper.assertTrue(autocannon.getSelectedFireRate() == rates.getLast(), "固定射速模式应保留独立档");
+            gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(active.slots(), List.of(),
+                    java.util.Map.of(), java.util.Map.of(cannonRef, "fire_mode.test.missing")), true);
+            helper.assertTrue(autocannon.getSelectedFireModeId().equals(single), "表外模式不得生效");
+            gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(active.slots(), List.of(),
+                    java.util.Map.of(), java.util.Map.of(cannonRef, auto)), true);
+            helper.assertTrue(autocannon.getSelectedFireModeId().equals(auto)
+                    && autocannon.getSelectedFireRate() == rates.getLast(), "返回全自动应恢复独立射速档");
             for (float invalid : new float[]{-1, Float.NaN, Float.POSITIVE_INFINITY, 123.456f}) {
                 gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(active.slots(), List.of(),
                         java.util.Map.of(cannonRef, invalid)), true);
@@ -117,6 +139,9 @@ public final class WeaponSelectionGameTest {
             gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(selectAtgm.slots(), List.of(),
                     java.util.Map.of(cannonRef, rates.getFirst())), true);
             helper.assertTrue(autocannon.getSelectedFireRate() == rates.getLast(), "只瞄机炮不能同时改档");
+            gunner.applyWeaponSelection(new ActiveWeaponSelection.WireSnapshot(selectAtgm.slots(), List.of(),
+                    java.util.Map.of(), java.util.Map.of(cannonRef, single)), true);
+            helper.assertTrue(autocannon.getSelectedFireModeId().equals(auto), "只瞄机炮不能切换模式");
             helper.assertTrue(gunner.getActiveMainWeaponControllers().equals(List.of(atgm)),
                     "单选切换后主槽激活控制器应为 ATGM");
             Object cannonAfterSwitch = delivered(autocannon, "crew_gunner_control", SignalPins.AIM_FIRE, gunner);
@@ -326,6 +351,56 @@ public final class WeaponSelectionGameTest {
             vehicle.getSubsystemController().tick();
             helper.assertTrue(targetBelt.equals(mainGun.getSelectedBelt()), "主炮不能选用同车同轴机枪的代表架");
 
+            helper.succeed();
+        } finally {
+            vehicle.onRemoveFromLevel();
+        }
+    }
+
+    /** 按下与松开同刻抵达，装填在下一刻完成。单发只允许在这一刻补发一次。 */
+    @GameTest(template = "part_foundation", batch = BATCH)
+    public static void k17BufferedClickWaitsForChamberAndHonorsAbort(GameTestHelper helper) {
+        var template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("k17:k17"));
+        var vehicle = new VehicleCore(helper.getLevel(), template, PartRestoreMode.FULL_STATE);
+        try {
+            vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
+            var station = findWeapon(vehicle, "subsystem.machine_max.main_controller");
+            var gunner = findSeatByPreset(vehicle, "k17:k17_gunner");
+            station.onTick();
+            var tube = station.getLaunchers().keySet().iterator().next();
+            var simulation = new SubsystemController(helper.getLevel());
+            simulation.addSubsystems(List.of(tube, station));
+            simulation.prePhysicsTick();
+            simulation.postPhysicsTick();
+            var point = tube.getMuzzleWorldPosition().add(tube.getEffectiveFireDirection().scale(100));
+            gunner.setAimInputSignal(new AimInputSignal(point, Vec2.ZERO, AimTargetState.Mode.WORLD), -1, "seat");
+            var ref = ActiveWeaponSelection.TargetRef.of(station);
+            var selection = new ActiveWeaponSelection.WireSnapshot(gunner.captureWeaponSelection().slots(),
+                    List.of(), java.util.Map.of(), java.util.Map.of(ref, "fire_mode.machine_max.single"));
+            gunner.applyWeaponSelection(selection, true);
+            helper.assertTrue(station.getSelectedFireMode().inputBuffer() == 1, "单发应允许预输入一刻");
+            var round = tube.ejectRound();
+            helper.assertTrue(round != null && !tube.hasRoundToFire(), "先退出模板预装的膛内弹");
+            Runnable tap = () -> {
+                gunner.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 0);
+                gunner.setMainWeaponInputSignal(KeyInputMapping.MAIN_FIRE, 1);
+            };
+            tap.run();
+            simulation.tick();
+            helper.assertTrue(station.getCommittedShotsThisTick() == 0 && tube.loadRound(round), "空膛不计发，下一刻装填");
+            gunner.abortWeaponInput();
+            simulation.tick();
+            helper.assertTrue(station.getCommittedShotsThisTick() == 0 && tube.ejectRound() == round, "中止后装填不得击发");
+            tap.run();
+            simulation.tick();
+            helper.assertTrue(station.getCommittedShotsThisTick() == 0 && tube.loadRound(round), "短按应保留到装填完成");
+            simulation.tick();
+            helper.assertTrue(station.getCommittedShotsThisTick() == 1 && !tube.hasRoundToFire(), "装填完成当刻应扣弹并击发");
+            helper.assertTrue(tube.loadRound(round), "可给空膛再次装填");
+            for (int i = 0; i < 5; i++) {
+                simulation.tick();
+                helper.assertTrue(station.getCommittedShotsThisTick() == 0, "已消费的按下不能再次击发");
+            }
             helper.succeed();
         } finally {
             vehicle.onRemoveFromLevel();

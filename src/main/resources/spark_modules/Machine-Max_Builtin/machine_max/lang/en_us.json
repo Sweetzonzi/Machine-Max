@@ -1,4 +1,9 @@
 {
+  "fire_mode.machine_max.default": "Default",
+  "fire_mode.machine_max.single": "Single",
+  "fire_mode.machine_max.burst_3": "3-round",
+  "fire_mode.machine_max.auto": "Auto",
+  "fire_mode.machine_max.auto_burst": "Auto burst",
   "machine_max.ammo.ap": "AP",
   "machine_max.ammo.apfsds": "APFSDS",
   "machine_max.ammo.he": "HE",

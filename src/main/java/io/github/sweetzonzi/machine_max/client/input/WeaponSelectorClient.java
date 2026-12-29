@@ -42,6 +42,7 @@ public final class WeaponSelectorClient {
     private static long pressStartNs;
     /** 仅当叠层由本载具座椅状态机打开时为真，避免在未乘车时干扰 ARMS-Core 等外部宿主打开的快切叠层。 */
     private static boolean ownsOverlay;
+    private static AbstractControllableSubsystem triggerHost;
 
     private WeaponSelectorClient() {
     }
@@ -55,6 +56,10 @@ public final class WeaponSelectorClient {
                 && mc.getOverlay() == null
                 && mc.isWindowActive();
 
+        if (triggerHost != null && (!eligible || triggerHost != controllable || WeaponSelectorOverlay.isOpen())) {
+            if (triggerHost == controllable) abortTriggers();
+            triggerHost = null;
+        }
         if (!eligible) {
             if (ownsOverlay && WeaponSelectorOverlay.isOpen()) {
                 WeaponSelectorOverlay.close(false);
@@ -79,7 +84,7 @@ public final class WeaponSelectorClient {
                 pressStartNs = now;
             } else if (!openedOverlay && now - pressStartNs >= HOLD_THRESHOLD_NS) {
                 if (controllable.hasAnyCandidateWeapon()) {
-                    releaseHeldTriggers();
+                    abortTriggers();
                 }
                 openedOverlay = WeaponSelectorOverlay.open(controllable);
                 ownsOverlay = openedOverlay;
@@ -109,10 +114,34 @@ public final class WeaponSelectorClient {
         }
     }
 
-    /**
-     * 叠层打开期间在 AUI（NORMAL 优先级）之后拦截未命中左右交互区（点到中心空白）的裸鼠标点击，
-     * 防止点击透传给原版攻击/交互。
-     */
+    /** 直接转发有序边沿，避免短按在两次客户端 tick 之间被松开覆盖。 */
+    @SubscribeEvent
+    public static void onKey(InputEvent.Key event) {
+        sendTrigger(event.getAction(), KeyBinding.generalMainWeaponFireKey.matches(event.getKey(), event.getScanCode()),
+                KeyBinding.generalSecondaryWeaponFireKey.matches(event.getKey(), event.getScanCode()));
+    }
+
+    @SubscribeEvent
+    public static void onMouseTrigger(InputEvent.MouseButton.Pre event) {
+        sendTrigger(event.getAction(), KeyBinding.generalMainWeaponFireKey.matchesMouse(event.getButton()),
+                KeyBinding.generalSecondaryWeaponFireKey.matchesMouse(event.getButton()));
+    }
+
+    private static void sendTrigger(int action, boolean main, boolean secondary) {
+        if ((!main && !secondary) || action != GLFW.GLFW_PRESS && action != GLFW.GLFW_RELEASE) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen != null || mc.getOverlay() != null || !mc.isWindowActive() || WeaponSelectorOverlay.isOpen()) return;
+        var source = activeControllable(mc);
+        if (source == null || !source.isWeaponControlAuthorized(mc.player)) return;
+        int edge = action == GLFW.GLFW_PRESS ? 0 : 1;
+        triggerHost = source;
+        if (main && (edge == 1 || KeyBinding.generalMainWeaponFireKey.isConflictContextAndModifierActive()))
+            PacketDistributor.sendToServer(new RegularInputPayload(KeyInputMapping.MAIN_FIRE.getValue(), edge));
+        if (secondary && (edge == 1 || KeyBinding.generalSecondaryWeaponFireKey.isConflictContextAndModifierActive()))
+            PacketDistributor.sendToServer(new RegularInputPayload(KeyInputMapping.SECONDARY_FIRE.getValue(), edge));
+    }
+
+    /** 在 AUI 处理后拦截中央空白处的点击，防止穿透到原版攻击或交互。 */
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onMouseButtonFallback(InputEvent.MouseButton.Pre event) {
         if (WeaponSelectorOverlay.isOpen() && Minecraft.getInstance().screen == null) {
@@ -133,9 +162,9 @@ public final class WeaponSelectorClient {
     }
 
     /** 打开快切叠层瞬间主动向服务端补发一次主/副扳机松手包，避免带扳机入场导致卡死连射。 */
-    private static void releaseHeldTriggers() {
-        PacketDistributor.sendToServer(new RegularInputPayload(KeyInputMapping.MAIN_FIRE.getValue(), 1));
-        PacketDistributor.sendToServer(new RegularInputPayload(KeyInputMapping.SECONDARY_FIRE.getValue(), 1));
+    private static void abortTriggers() {
+        triggerHost = null;
+        PacketDistributor.sendToServer(new RegularInputPayload(KeyInputMapping.MAIN_FIRE.getValue(), RegularInputPayload.ABORT_WEAPONS));
     }
 
     private static void cycleControlGroup(AbstractControllableSubsystem sub) {

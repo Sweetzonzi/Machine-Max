@@ -108,15 +108,18 @@ public final class ActiveWeaponSelection {
         );
     }
 
-    /** 四槽激活子集与显式空选标志。弹链、目标 RPM 是按站提交的一次性请求。 */
+    /** 四槽激活子集与显式空选标志。弹链、射击模式和目标 RPM 是按站提交的一次性请求。 */
     public record WireSnapshot(
             List<SlotSnapshot> slots,
             List<BeltSelection> beltSelections,
-            Map<TargetRef, Float> fireRates
+            Map<TargetRef, Float> fireRates,
+            Map<TargetRef, String> fireModes
     ) {
         public static final int MAX_WIRE_ENTRIES = 64;
         private static final StreamCodec<ByteBuf, Map<TargetRef, Float>> RATES = ByteBufCodecs.map(
                 HashMap::new, TargetRef.STREAM_CODEC, ByteBufCodecs.FLOAT, MAX_WIRE_ENTRIES);
+        private static final StreamCodec<ByteBuf, Map<TargetRef, String>> MODES = ByteBufCodecs.map(
+                HashMap::new, TargetRef.STREAM_CODEC, ByteBufCodecs.STRING_UTF8, MAX_WIRE_ENTRIES);
         public static final WireSnapshot EMPTY = new WireSnapshot(
                 List.of(SlotSnapshot.EMPTY, SlotSnapshot.EMPTY, SlotSnapshot.EMPTY, SlotSnapshot.EMPTY),
                 List.of()
@@ -132,6 +135,11 @@ public final class ActiveWeaponSelection {
             slots = List.copyOf(padded);
             beltSelections = beltSelections == null ? List.of() : List.copyOf(beltSelections);
             fireRates = Map.copyOf(fireRates);
+            fireModes = Map.copyOf(fireModes);
+        }
+
+        public WireSnapshot(List<SlotSnapshot> slots, List<BeltSelection> belts, Map<TargetRef, Float> rates) {
+            this(slots, belts, rates, Map.of());
         }
 
         public WireSnapshot(List<SlotSnapshot> slots, List<BeltSelection> beltSelections) {
@@ -179,7 +187,7 @@ public final class ActiveWeaponSelection {
                 }
                 List<BeltSelection> belts = BeltSelection.STREAM_CODEC
                         .apply(ByteBufCodecs.list(MAX_WIRE_ENTRIES)).decode(buf);
-                return new WireSnapshot(decodedSlots, belts, RATES.decode(buf));
+                return new WireSnapshot(decodedSlots, belts, RATES.decode(buf), MODES.decode(buf));
             }
 
             @Override
@@ -190,6 +198,7 @@ public final class ActiveWeaponSelection {
                 BeltSelection.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_WIRE_ENTRIES))
                         .encode(buf, value.beltSelections);
                 RATES.encode(buf, value.fireRates);
+                MODES.encode(buf, value.fireModes);
             }
         };
     }

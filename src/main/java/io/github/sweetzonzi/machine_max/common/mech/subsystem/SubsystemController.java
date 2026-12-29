@@ -150,6 +150,7 @@ public class SubsystemController implements ISignalBus {
         for (var station : weaponStations) station.prepareAim();
         for (var station : weaponStations) station.scheduleFire();
         for (var launcher : weaponTubes) launcher.tickFiring();
+        if (!level.isClientSide()) for (var station : weaponStations) station.finishFire();
     }
 
     /**

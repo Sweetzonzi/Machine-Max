@@ -173,6 +173,7 @@ Weapon queries read the weapon controller (WC) attached to the HUD element. `dat
 | Query | Type and meaning |
 | --- | --- |
 | `weapon.name` | String, weapon-controller name. |
+| `weapon.fire_mode` | Localized name of the selected fire mode. Empty for a single-mode station. |
 | `weapon.selected`, `weapon.aimed` | Numeric booleans: whether the current observer selected the weapon; whether every active tube meets its aim threshold. |
 | `weapon.state`, `weapon.state_text` | String: machine state `ready` / `reloading` / `empty` and its localized display text. |
 | `weapon.loaded_rounds` | Numeric, total immediately available rounds = chambered rounds + remaining rounds in loaded belts across tubes. |

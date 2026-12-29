@@ -36,6 +36,33 @@
       "default": false,
       "description": "是否隐藏子系统在HUD等处的显示，常用于纯粹提供模型部位损坏差分的无功能子系统"
     },
+    "fire_modes": {
+      "type": "object",
+      "description": "按声明顺序排列的模式表，键为中英文语言表中的完整翻译键。与顶层 fire_mode、ripple_interval 互斥。",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^fire_mode\\.[^.]+\\.[^.]+$" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "trigger_mode": { "enum": ["HOLD", "PRESS", "REPEAT"], "default": "HOLD", "description": "HOLD 按住持续或限次，松手即停。PRESS 每次按下一轮。REPEAT 按住自动续轮。后两者松开可打完本轮。" },
+          "input_buffer": { "type": "integer", "minimum": 0, "maximum": 2147483647, "default": 0, "description": "按下当刻以外允许等待首发的业务刻数。每站最多缓存一次请求，0 表示仅当刻。" },
+          "fire_pattern": { "enum": ["SALVO", "RIPPLE"], "default": "SALVO" },
+          "burst_count": { "type": "integer", "minimum": 1, "maximum": 2147483647, "description": "齐射按参与管分别限发，轮射按全站合计。缺省 HOLD 不限，PRESS 与 REPEAT 各一发。" },
+          "burst_interval": { "type": "number", "minimum": 0, "default": 0, "description": "REPEAT 的末发至下一轮首发最短间隔，单位秒。" },
+          "ripple_interval": { "type": "number", "minimum": 0, "default": 0.1, "description": "轮射间隔，单位秒。" },
+          "target_fire_rate": { "type": "number", "exclusiveMinimum": 0, "description": "固定目标 RPM，隐藏手动射速组，按每管额定上限限幅。" }
+        },
+        "dependencies": {
+          "burst_interval": { "required": ["trigger_mode"], "properties": { "trigger_mode": { "const": "REPEAT" } } },
+          "ripple_interval": { "required": ["fire_pattern"], "properties": { "fire_pattern": { "const": "RIPPLE" } } }
+        },
+        "additionalProperties": false
+      }
+    },
+    "default_fire_mode": {
+      "type": "string",
+      "description": "默认模式完整翻译键。省略时取首项，指定键不存在时告警并取首项。"
+    },
     "fire_mode": {
       "type": "string",
       "enum": ["SALVO", "RIPPLE"],
@@ -174,6 +201,7 @@
     }
   },
   "required": ["type"],
+  "dependencies": { "fire_modes": { "not": { "anyOf": [{ "required": ["fire_mode"] }, { "required": ["ripple_interval"] }] } } },
   "additionalProperties": false,
   "examples": [
     { "type": "machine_max:weapon_controller", "aim": { "max_angular_velocity": 180 } },

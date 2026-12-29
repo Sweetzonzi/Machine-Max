@@ -30,6 +30,8 @@ import org.jetbrains.annotations.NotNull;
 @Accessors(chain=true)
 @Data
 public class RegularInputPayload implements CustomPacketPayload {
+    /** 主副武器同时中止，区别于正常松开后允许打完本轮。 */
+    public static final int ABORT_WEAPONS = -1;
     Integer executingPlayerId = null;
     final int key;
     final int tick_count;
@@ -68,7 +70,7 @@ public class RegularInputPayload implements CustomPacketPayload {
      * @param context 网络上下文
      */
     public static void serverHandler(final RegularInputPayload payload, final IPayloadContext context) {
-        if (!handle(payload, context)) return;
+        if (payload.getExecutingPlayerId() != null || !handle(payload, context)) return;
         //将玩家输入转发给其他玩家，以在其他玩家客户端模拟自己的操作 TODO: 这可行吗？
         Player player = context.player();
         PacketDistributor.sendToPlayersInDimension((ServerLevel) player.level(), payload.setExecutingPlayerId(player.getId()));
@@ -159,8 +161,11 @@ public class RegularInputPayload implements CustomPacketPayload {
     /** 将武器控制按键路由到控制组的主武器或副武器目标频道 */
     private static void handleWeaponInputForSeatSubsystem(Player player, KeyInputMapping key, int tickCount, boolean isMain) {
         AbstractControllableSubsystem subsystem = ((IEntityMixin) player).machine_Max$getControllingSubsystem();
-        if (subsystem != null) {
-            if (isMain) {
+        if (AbstractControllableSubsystem.isControlledBy(subsystem, player)) {
+            if ((key == KeyInputMapping.MAIN_FIRE || key == KeyInputMapping.SECONDARY_FIRE)
+                    && tickCount == ABORT_WEAPONS) {
+                subsystem.abortWeaponInput();
+            } else if (isMain) {
                 subsystem.setMainWeaponInputSignal(key, tickCount);
             } else {
                 subsystem.setSecondaryWeaponInputSignal(key, tickCount);

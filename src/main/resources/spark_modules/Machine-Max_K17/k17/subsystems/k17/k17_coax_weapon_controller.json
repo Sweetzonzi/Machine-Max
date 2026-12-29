@@ -1,0 +1,12 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:weapon_controller",
+  "basic_durability": 20,
+  "pass_damage": false,
+  "fire_modes": {
+    "fire_mode.machine_max.auto": { "trigger_mode": "HOLD" },
+    "fire_mode.machine_max.auto_burst": { "trigger_mode": "REPEAT", "burst_count": 4, "burst_interval": 0.5, "input_buffer": 2 }
+  },
+  "control_inputs": ["crew_gunner_secondary_control", "crew_commander_secondary_control", "crew_any_secondary_control"],
+  "aim_tolerance_deg": 60.0
+}

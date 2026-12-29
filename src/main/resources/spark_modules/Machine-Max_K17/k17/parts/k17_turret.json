@@ -149,7 +149,7 @@
           },
           "subsystem.machine_max.coax_controller": {
             "type": "machine_max:weapon_controller",
-            "definition": "machine_max:secondary_weapon_controller",
+            "definition": "k17:k17_coax_weapon_controller",
             "control_outputs": {
               "weapon.mg": [
                 "global"

@@ -1299,10 +1299,19 @@ tasks.register('checkContent') {
             }
         }
 
+        // 第 12 节统一检查模式、部件、涂装与控制组的名字及双语译文。
+        Map<String, String> nameDeclarations = [:]
         // Logical recoil requires logical launchers. Also check seat pitch bounds.
         subsystemDefinitions.each { String id, File file ->
             try {
                 Object parsed = readJsonc(file)
+                if (parsed instanceof Map && parsed.type == 'machine_max:weapon_controller'
+                        && parsed.fire_modes instanceof Map) {
+                    parsed.fire_modes.keySet().each { String key ->
+                        if (!key.startsWith('fire_mode.')) problems << id + '：射击模式键必须以 fire_mode. 开头：' + key
+                        nameDeclarations.putIfAbsent(key, '武器控制器 ' + id)
+                    }
+                }
                 if (parsed instanceof Map && parsed.type == 'machine_max:launcher'
                         && parsed.fire_direction != 'logical' && parsed.containsKey('recoil')) {
                     problems << id + '：recoil 需要 fire_direction=logical'
@@ -1542,8 +1551,6 @@ tasks.register('checkContent') {
             }
             return cache[id]
         }
-        // 第 12 节收集各变体的具名对象与涂装声明，控制组声明取自预设文件。
-        Map<String, String> nameDeclarations = [:]
         Map<String, Set<String>> paintKeys = [:]
         Set<String> checkedPaintTextures = new HashSet<>()
         // 第 13 节用：每个变体的名字集合与它使用的动画名，同样在遍历 parts 时收集。
@@ -2485,7 +2492,7 @@ tasks.register('checkContent') {
             }
         }
 
-        def nameKeyPattern = ~/^(sub_part|subsystem|connector|interact|controlGroup|paint)\.([^.]+)\.([^.]+)$/
+        def nameKeyPattern = ~/^(sub_part|subsystem|connector|interact|controlGroup|paint|fire_mode)\.([^.]+)\.([^.]+)$/
         int nameKeyCount = 0
         Set<String> nameTranslationGaps = new HashSet<>()
         nameDeclarations.sort { it.key }.each { String key, String where ->

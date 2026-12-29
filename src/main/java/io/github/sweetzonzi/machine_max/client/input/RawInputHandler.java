@@ -518,20 +518,7 @@ public class RawInputHandler {
              */
             if (((IEntityMixin) client.player).machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem
                     && !WeaponSelectorOverlay.isOpen()) {
-                // 主武器开火（hold 类型）
-                KeyHooks.EVENT(KeyBinding.generalMainWeaponFireKey)
-                        .OnKeyDown(() -> PacketDistributor.sendToServer(
-                                new RegularInputPayload(KeyInputMapping.MAIN_FIRE.getValue(), 0)))
-                        .OnKeyUp(() -> PacketDistributor.sendToServer(
-                                new RegularInputPayload(KeyInputMapping.MAIN_FIRE.getValue(), 1)));
-
-                // 副武器开火（hold 类型）
-                KeyHooks.EVENT(KeyBinding.generalSecondaryWeaponFireKey)
-                        .OnKeyDown(() -> PacketDistributor.sendToServer(
-                                new RegularInputPayload(KeyInputMapping.SECONDARY_FIRE.getValue(), 0)))
-                        .OnKeyUp(() -> PacketDistributor.sendToServer(
-                                new RegularInputPayload(KeyInputMapping.SECONDARY_FIRE.getValue(), 1)));
-
+                // 扳机按下与松开由 WeaponSelectorClient 在原始输入事件中投递。
                 // 下一个弹种（单次触发）
                 KeyHooks.EVENT(KeyBinding.generalNextAmmoTypeKey)
                         .OnKeyDown(() -> PacketDistributor.sendToServer(

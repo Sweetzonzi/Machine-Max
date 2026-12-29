@@ -324,6 +324,9 @@ body {
 
 .ws-rate {
     flex-shrink: 0;
+    max-width: 155px;
+    overflow: hidden;
+    text-overflow: ellipsis;
     padding: 2px 5px;
     border: 1px solid rgba(var(--mm-accent-rgb), 0.42);
     color: rgb(var(--mm-accent-rgb));
@@ -367,6 +370,11 @@ body {
     cursor: pointer;
 }
 
+.ws-mode-option {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .ws-rate-option:hover {
     background-color: rgba(var(--mm-accent-rgb), 0.25);
 }

@@ -1,4 +1,9 @@
 {
+  "fire_mode.machine_max.default": "默认",
+  "fire_mode.machine_max.single": "单发",
+  "fire_mode.machine_max.burst_3": "三连发",
+  "fire_mode.machine_max.auto": "全自动",
+  "fire_mode.machine_max.auto_burst": "连续点射",
   "machine_max.ammo.ap": "AP",
   "machine_max.ammo.apfsds": "APFSDS",
   "machine_max.ammo.he": "HE",

@@ -68,17 +68,29 @@ public final class FirePhase {
      * @return 本轮实际发射数
      */
     public int tick(long intervalU, boolean triggerHeld, BooleanSupplier shot) {
+        return tick(intervalU, triggerHeld, Integer.MAX_VALUE, shot);
+    }
+
+    private long scaledCooldown(long intervalU) {
+        if (cooldownU == 0 || previousIntervalU == intervalU) return cooldownU;
+        return Math.min(intervalU, Math.round((double) cooldownU / previousIntervalU * intervalU));
+    }
+
+    boolean readyThisTick(long intervalU) {
+        return intervalU > 0 && scaledCooldown(intervalU) < TICK_UNITS;
+    }
+
+    /** 额度耗尽属于正常收尾。只保留下一发的冷却，绝不调用一次失败的取弹来试探上限。 */
+    int tick(long intervalU, boolean triggerHeld, int limit, BooleanSupplier shot) {
         firedCount = 0;
         starved = false;
         if (intervalU > 0 && previousIntervalU != intervalU) {
             // 只换算一次。剩余比例先做除法，避免两个极长周期相乘溢出。
-            if (cooldownU > 0) {
-                cooldownU = Math.min(intervalU, Math.round((double) cooldownU / previousIntervalU * intervalU));
-            }
+            cooldownU = scaledCooldown(intervalU);
             if (burstActive) phaseU = intervalU - cooldownU;
             previousIntervalU = intervalU;
         }
-        if (!triggerHeld || intervalU < 1L) {
+        if (!triggerHeld || intervalU < 1L || limit <= 0) {
             stop();
             return 0;
         }
@@ -96,6 +108,13 @@ public final class FirePhase {
             phaseU -= intervalU;
             firedCount++;
             roundsInBurst++;
+            if (firedCount == limit) {
+                cooldownU = Math.max(0, intervalU - phaseU);
+                phaseU = 0;
+                burstActive = false;
+                roundsInBurst = 0;
+                return firedCount;
+            }
         }
         cooldownU = intervalU - phaseU;
         return firedCount;

@@ -509,10 +509,12 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
         }
         if (dispatchOptions && getLevel() != null && !getLevel().isClientSide() && isActive() && !isDestroyed()) {
             applyBeltSelections(snapshot.beltSelections());
-            if (!snapshot.fireRates().isEmpty()) {
+            if (!snapshot.fireRates().isEmpty() || !snapshot.fireModes().isEmpty()) {
                 for (var station : getActiveWeaponControllers()) {
-                    Float rpm = snapshot.fireRates().get(ActiveWeaponSelection.TargetRef.of(station));
-                    if (rpm != null) station.selectFireRate(this, rpm);
+                    var ref = ActiveWeaponSelection.TargetRef.of(station);
+                    String mode = snapshot.fireModes().get(ref);
+                    Float rpm = snapshot.fireRates().get(ref);
+                    if (mode != null || rpm != null) station.selectFireOptions(this, mode, rpm);
                 }
             }
         }
@@ -755,6 +757,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
      */
     public void clearInputSignals() {
         clearViewSignals();
+        cancelStationRequests();
         mainTriggerHeld = false;
         secondaryTriggerHeld = false;
         for (WeaponDeliveryRoute route : lastWeaponSignalRoutes) {
@@ -803,6 +806,19 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
             }
             this.clearChannelOutputs(signalKey);
         }
+    }
+
+    private void cancelStationRequests() {
+        for (var route : lastWeaponSignalRoutes) {
+            if (route.receiver() instanceof WeaponControllerSubsystem station) station.abortTrigger(this);
+        }
+    }
+
+    /** 屏幕接管或失焦时只中止武器，保留驾驶和瞄准输入。 */
+    public void abortWeaponInput() {
+        mainTriggerHeld = secondaryTriggerHeld = false;
+        cancelStationRequests();
+        publishControlSignals();
     }
 
     public void setMoveInputSignal(byte[] inputs, byte[] conflicts) {

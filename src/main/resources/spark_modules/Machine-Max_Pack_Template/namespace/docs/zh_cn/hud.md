@@ -137,6 +137,7 @@ AUI HUD 不向页面转发鼠标输入。透视模式支持页面的几何、文
 | 查询 | 类型与含义 |
 | --- | --- |
 | `weapon.name` | 字符串，武器控制器名称。 |
+| `weapon.fire_mode` | 字符串，当前射击模式的本地化名称。只有单一模式时为空。 |
 | `weapon.selected`、`weapon.aimed` | 数值布尔：当前观察者是否选中该武器；全部有效管是否满足瞄准门限。 |
 | `weapon.state`、`weapon.state_text` | 字符串：`ready` / `reloading` / `empty` 的机器状态及本地化显示文字。 |
 | `weapon.loaded_rounds` | 数值，待发总数 = 膛内发数 + 所有管已装弹链余量。 |

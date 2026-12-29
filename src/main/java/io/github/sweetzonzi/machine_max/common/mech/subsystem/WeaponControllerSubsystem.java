@@ -21,6 +21,8 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.RotationSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponFireMode;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 
@@ -216,6 +218,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     public void resetAim() {
         publishedControl = null;
         pendingRequest = null;
+        sequence.cancel();
+        presses.clear();
+        down.clear();
+        blocked = null;
         physical = null;
         motion = null;
         firing = false;
@@ -261,6 +267,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
 
     @Getter(AccessLevel.NONE)
     private final RippleSequence ripple = new RippleSequence();
+    @Getter(AccessLevel.NONE) private final FireSequence<LauncherSubsystem> sequence = new FireSequence<>();
+    @Getter(AccessLevel.NONE) private final Map<ISignalSender, String> presses = new IdentityHashMap<>();
+    @Getter(AccessLevel.NONE) private final Set<ISignalSender> down = Collections.newSetFromMap(new IdentityHashMap<>());
+    @Getter(AccessLevel.NONE) private ISignalSender blocked;
     @Getter(AccessLevel.NONE)
     private List<LauncherSubsystem> orderedTubes = List.of();
 
@@ -281,6 +291,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     private int selectionPriority;
     private static final EntityDataAccessor<AmmoRef> REFERENCE =
             SynchedEntityData.defineId(WeaponControllerSubsystem.class, MMEntityDataSerializers.getAMMO_REF());
+    private static final EntityDataAccessor<String> FIRE_MODE =
+            SynchedEntityData.defineId(WeaponControllerSubsystem.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Float> FIRE_RATE =
             SynchedEntityData.defineId(WeaponControllerSubsystem.class, EntityDataSerializers.FLOAT);
 
@@ -295,6 +307,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         super(owner, name, attr);
         this.attr = attr;
         this.aimConfig = attr.staticAttribute.getAim().orElse(null);
+        getSynchedData().set(FIRE_MODE, attr.staticAttribute.getDefaultFireModeId());
         var rates = attr.staticAttribute.getFireRates();
         if (!rates.isEmpty()) getSynchedData().set(FIRE_RATE, rates.getFirst());
     }
@@ -305,6 +318,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(REFERENCE, AmmoRef.NONE);
+        builder.define(FIRE_MODE, WeaponControllerSubsystemStaticAttr.DEFAULT_MODE_ID);
         builder.define(FIRE_RATE, 0f);
     }
 
@@ -313,15 +327,33 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         return getSynchedData().get(FIRE_RATE);
     }
 
+    public String getSelectedFireModeId() {
+        String id = getSynchedData().get(FIRE_MODE);
+        return attr.staticAttribute.getFireModes().containsKey(id) ? id : attr.staticAttribute.getDefaultFireModeId();
+    }
+
+    public WeaponFireMode getSelectedFireMode() {
+        return attr.staticAttribute.getFireModes().get(getSelectedFireModeId());
+    }
+
     /** 快切已刷新激活路线，但本刻可能还未执行 prepareAim，须按实时输入重新核对胜者。 */
-    void selectFireRate(AbstractControllableSubsystem source, float rpm) {
+    void selectFireOptions(AbstractControllableSubsystem source, @Nullable String modeId, @Nullable Float rpm) {
         if (!isActive() || isDestroyed() || getSubPart().isRemoved || debugAutoFire) return;
         var ranked = rankedInputSlots(attr.staticAttribute.getControlInputs(), WeaponControllerSubsystem::isAimInput);
         if (ranked.isEmpty()) return;
         var best = ranked.getFirst();
         if (best.entry().getKey() != source || !source.hasActiveWeaponRoute(this, best.channel())) return;
-        if (toAimInput(best.entry().getValue()) == null) return;
-        if (attr.staticAttribute.getFireRates().contains(rpm)) getSynchedData().set(FIRE_RATE, rpm);
+        var input = toAimInput(best.entry().getValue());
+        if (input == null || input.isViewOnly()) return;
+        var mode = modeId == null ? getSelectedFireMode() : attr.staticAttribute.getFireModes().get(modeId);
+        if (mode == null || rpm != null && (mode.fixedRate() || !attr.staticAttribute.getFireRates().contains(rpm))) return;
+        if (modeId != null && !modeId.equals(getSelectedFireModeId())) {
+            sequence.cancel();
+            presses.clear();
+            blocked = down.contains(source) ? source : null;
+            getSynchedData().set(FIRE_MODE, modeId);
+        }
+        if (rpm != null) getSynchedData().set(FIRE_RATE, rpm);
     }
 
     /** 预览、HUD 和补偿共用服务端实际选出的参考管。 */
@@ -394,6 +426,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         if (!getLevel().isClientSide()) ripple.tick();
         ControlSlot slot = isActive() && !isDestroyed() ? selectControlInput(rankedInputSlots(
                 attr.staticAttribute.getControlInputs(), WeaponControllerSubsystem::isAimInput)) : null;
+        ControlSlot previous = publishedControl;
         publishedControl = slot;
         WeaponAim input = slot == null ? null : slot.aim;
         if (input != null) baseTarget = input.aimPoint();
@@ -417,11 +450,11 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
                 if (execution != null && state != null) execution = WeaponRecoil.apply(origin, execution, state.recoilOffset);
             }
         }
-        float allowed = debugAutoFire ? (debugFiring ? attr.staticAttribute.getAimToleranceDeg() : -1)
-                : triggerTolerance(slot);
+        float allowed = getLevel().isClientSide() ? triggerTolerance(slot) : beginFire(previous, slot);
+        if (debugAutoFire) allowed = debugFiring ? attr.staticAttribute.getAimToleranceDeg() : -1;
         targetPosition = execution == null ? null : target;
         firing = execution != null && allowed >= 0;
-        shotOwner = !firing ? null : slot != null ? slot.shooter : vehicleActor();
+        shotOwner = !firing ? null : slot != null ? selectShotOwner(slot.input) : vehicleActor();
         pendingRequest = execution == null ? null : new ShotRequest(slot, command, execution, origin,
                 firing ? allowed : attr.staticAttribute.getAimToleranceDeg(), state);
         // 主线程先为所有站声明控制权。只有调度结束后的胜者才向物理步发布跟瞄来源。
@@ -717,7 +750,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
      * 由所属控制器创建，避免混用别的控制器的射手或扳机。
      */
     final class ShotRequest {
-        final float targetRpm = getSelectedFireRate();
+        final WeaponFireMode mode = getSelectedFireMode();
+        final float targetRpm = mode.fixedRate() ? mode.targetFireRate() : getSelectedFireRate();
         @Nullable private final ControlSlot slot;
         private final boolean debug;
         final Vec3 target;
@@ -751,10 +785,15 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
 
         /** 只有已提交的轮射弹才能消耗这一轮机会。 */
+        int limit(LauncherSubsystem launcher) {
+            return debug ? Integer.MAX_VALUE : sequence.limit(launcher);
+        }
+
         void committed(LauncherSubsystem launcher) {
             committedShotsThisTick++;
-            if (attr.staticAttribute.getDefaultFireMode() == WeaponControllerSubsystemStaticAttr.FireMode.RIPPLE) {
-                ripple.commit(orderedTubes.indexOf(launcher), orderedTubes.size(), attr.staticAttribute.getRippleInterval());
+            if (!debug) sequence.committed(launcher);
+            if (mode.pattern() == WeaponControllerSubsystemStaticAttr.FireMode.RIPPLE) {
+                ripple.commit(orderedTubes.indexOf(launcher), orderedTubes.size(), mode.rippleInterval());
             }
         }
 
@@ -766,8 +805,10 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         float liveTolerance() {
             if (!isActive() || isDestroyed()) return -1;
             if (debug) return debugAutoFire && debugFiring ? tolerance : -1;
-            if (slot == null || currentControl() != slot) return -1;
-            return Math.min(tolerance, triggerTolerance(slot));
+            if (slot == null || currentControl() != slot || getSelectedFireMode() != mode) return -1;
+            var live = getSignalValueFrom(slot.channel, SignalPins.AIM_FIRE, slot.sender);
+            if (live == null || live.isViewOnly()) return -1;
+            return Math.min(tolerance, slot.triggers.isEmpty() ? tolerance(live) : triggerTolerance(slot));
         }
     }
 
@@ -787,6 +828,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
             WeaponTrace.log(getLevel(), "{} controller={} aimed={} target={}", event, name, aimed.size(), targetPosition);
             traceFireState = state;
         }
+        if (!getLevel().isClientSide() && !debugAutoFire) sequence.retain(aimed, LauncherSubsystem::isFireReady);
         if (request == null) {
             if (!getLevel().isClientSide()) publishReference(chooseReference(aimed, null));
             motion = null;
@@ -794,13 +836,18 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
         LauncherSubsystem selected = null;
         if (!getLevel().isClientSide() && firing && !aimed.isEmpty()) {
-            switch (attr.staticAttribute.getDefaultFireMode()) {
-                case SALVO -> aimed.forEach(launcher -> publishFire(launcher, request));
+            switch (request.mode.pattern()) {
+                case SALVO -> {
+                    for (var launcher : aimed) {
+                        if (request.limit(launcher) > 0) publishFire(launcher, request);
+                    }
+                }
                 case RIPPLE -> {
                     if (ripple.ready()) {
                         int index = ripple.select(orderedTubes.size(), i -> {
                             var launcher = orderedTubes.get(i);
-                            return aimed.contains(launcher) && launcher.isFireReady();
+                            return aimed.contains(launcher) && launcher.isFireReady() && request.limit(launcher) > 0
+                                    && (request.mode.burstCount() == 0 || launcher.readyThisTick(request.targetRpm));
                         });
                         if (index >= 0) {
                             selected = orderedTubes.get(index);
@@ -824,7 +871,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     @Nullable
     private LauncherSubsystem chooseReference(List<LauncherSubsystem> aimed, @Nullable LauncherSubsystem held) {
         var launchers = orderedTubes;
-        boolean ripple = attr.staticAttribute.getDefaultFireMode() == WeaponControllerSubsystemStaticAttr.FireMode.RIPPLE;
+        boolean ripple = getSelectedFireMode().pattern() == WeaponControllerSubsystemStaticAttr.FireMode.RIPPLE;
         int cursor = this.ripple.cursor();
         // 单管装填期间也可采样位姿，主线程可在装填完成的当刻直接配对。
         if (launchers.size() == 1) return launchers.getFirst();
@@ -888,14 +935,13 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         }
         WeaponAim base = WeaponAim.resolve(aim, track ? lockPoint : null);
         var result = compute ? fireControl.tick(sender, aim, base, lockPoint) : null;
-        LivingEntity shooter = base.firing() || debugAutoFire ? selectShotOwner(aim) : null;
-        return new ControlSlot(sender, best.channel, best.priority, aim.origin.revision(), base, shooter, compute, result,
+        return new ControlSlot(sender, best.channel, best.priority, aim.origin.revision(), base, compute, result,
                 aim, Map.copyOf(triggers));
     }
 
     /** 本刻唯一胜出的输入。目标采样、扳机合并和撤权复核都由主线程完成。 */
     private record ControlSlot(ISignalSender sender, String channel, int priority, long revision, WeaponAim aim,
-                               @Nullable LivingEntity shooter, boolean fireControl,
+                               boolean fireControl,
                                @Nullable WeaponFireControl.Result result, AimInputSignal input,
                                Map<String, Float> triggers) {
     }
@@ -1119,9 +1165,65 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         return null;
     }
 
-    /**
-     * 事件车道接收 {@link SignalPins#AMMO_SELECT} 切弹指令，并受当前 {@link SignalPins#AIM_FIRE} 归属门控保护。
-     */
+    /** 每次投递时捕获按下沿。瞄准重发、同站跨槽与同刻松开不能重复或吞掉一次按下。 */
+    @Override
+    public SignalResult onSignalUpdated(String channel, SignalPin<?> pin, ISignalSender sender) {
+        if (pin == SignalPins.AIM_FIRE && !getLevel().isClientSide()
+                && attr.staticAttribute.getControlInputs().contains(channel)) {
+            AimInputSignal live = getSignalValueFrom(channel, SignalPins.AIM_FIRE, sender);
+            if (live != null && live.firing) {
+                if (down.add(sender)) presses.putIfAbsent(sender, channel);
+            } else if (down.contains(sender) || live == null || live.isViewOnly()) {
+                boolean authorized = live != null && !live.isViewOnly();
+                boolean held = false;
+                for (String other : attr.staticAttribute.getControlInputs()) {
+                    if (channel.equals(other)) continue;
+                    var input = getSignalValueFrom(other, SignalPins.AIM_FIRE, sender);
+                    if (input != null && !input.isViewOnly()) {
+                        authorized = true;
+                        held |= input.firing;
+                    }
+                }
+                if (!held) {
+                    down.remove(sender);
+                    if (blocked == sender) blocked = null;
+                }
+                if (!authorized) abortTrigger(sender);
+            }
+        }
+        return super.onSignalUpdated(channel, pin, sender);
+    }
+
+    void abortTrigger(ISignalSender source) {
+        presses.remove(source);
+        if (publishedControl != null && publishedControl.sender == source) sequence.cancel();
+        if (down.contains(source)) blocked = source;
+    }
+
+    /** 主线程仲裁后只消费胜者的输入。已受理的点射在松开后沿用当前获权瞄准，逐发再核对。 */
+    private float beginFire(@Nullable ControlSlot previous, @Nullable ControlSlot slot) {
+        if (slot == null || slot.input.isViewOnly() || debugAutoFire) {
+            sequence.cancel();
+            presses.clear();
+            return -1;
+        }
+        if (previous == null || previous.sender != slot.sender || previous.revision != slot.revision
+                || previous.input.origin.observer() != slot.input.origin.observer()) sequence.cancel();
+        String channel = presses.get(slot.sender);
+        presses.clear();
+        if (blocked == slot.sender) return -1;
+        var press = channel == null ? null : getSignalValueFrom(channel, SignalPins.AIM_FIRE, slot.sender);
+        boolean pressed = press != null && !press.isViewOnly() && slot.input.sameIntent(press);
+        float held = triggerTolerance(slot);
+        if (!sequence.begin(getSelectedFireMode(), held >= 0, pressed)) return -1;
+        return held >= 0 ? held : tolerance(slot.input);
+    }
+
+    void finishFire() {
+        sequence.finishTick();
+    }
+
+    /** 事件车道接收 {@link SignalPins#AMMO_SELECT} 切弹指令，按当前 {@link SignalPins#AIM_FIRE} 归属授权。 */
     @Override
     public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
                               @Nullable Object payload, int priority) {
@@ -1272,7 +1374,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         this.turrets = Collections.unmodifiableMap(foundTurrets);
         this.launchers = Collections.unmodifiableMap(foundLaunchers);
         pendingSelection = null;
-        orderedTubes = attr.staticAttribute.getDefaultFireMode() == WeaponControllerSubsystemStaticAttr.FireMode.RIPPLE
+        orderedTubes = attr.staticAttribute.getFireModes().values().stream()
+                .anyMatch(m -> m.pattern() == WeaponControllerSubsystemStaticAttr.FireMode.RIPPLE)
                 ? List.copyOf(foundLaunchers.keySet()) : getAllBoundLaunchers();
         ripple.reset();
         var config = attr.staticAttribute.getFireControl();

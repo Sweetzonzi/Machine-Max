@@ -19,12 +19,12 @@ import java.util.*;
  * {@link Tube#aimed()} 使用观察者的瞄准参考点。持有有效自动修正解的操作者
  * 按物理步执行点判断对准，其他观察者按各自的瞄准点判断。
  */
-public record HudWeaponSnapshot(String name, String state,
+public record HudWeaponSnapshot(String name, String fireMode, String state,
                                 int reserveRemaining, int reserveCapacity, boolean reserveInfinite, String reserveText,
                                 int loadedBeltRounds, int chamberedCount,
                                 String roundLabel, boolean chamberedRoundMismatch, String stateText, String activeAmmoId,
                                 List<Tube> tubes, List<AmmoOption> ammoOptions) {
-    public static final HudWeaponSnapshot EMPTY = new HudWeaponSnapshot("", "empty", 0, 0, false, "0/0",
+    public static final HudWeaponSnapshot EMPTY = new HudWeaponSnapshot("", "", "empty", 0, 0, false, "0/0",
             0, 0, "", false, "", "", List.of(), List.of());
 
     public HudWeaponSnapshot {
@@ -161,7 +161,9 @@ public record HudWeaponSnapshot(String name, String state,
         boolean anyReady = tubes.stream().anyMatch(t -> t.state().equals("ready"));
         String state = tubes.isEmpty() ? "empty" : anyReady ? "ready" : anyReloading ? "reloading" : "empty";
         String stateText = Component.translatable("gui.machine_max.weapon_hud." + state).getString();
-        return new HudWeaponSnapshot(Component.translatable(controller.getName()).getString(), state,
+        String mode = controller.attr.staticAttribute.getFireModes().size() > 1
+                ? Component.translatable(controller.getSelectedFireModeId()).getString() : "";
+        return new HudWeaponSnapshot(Component.translatable(controller.getName()).getString(), mode, state,
                 total.remaining(), total.capacity(), total.infinite(),
                 total.infinite() ? "∞" : total.remaining() + "/" + total.capacity(),
                 loadedBeltRounds, chamberedCount,

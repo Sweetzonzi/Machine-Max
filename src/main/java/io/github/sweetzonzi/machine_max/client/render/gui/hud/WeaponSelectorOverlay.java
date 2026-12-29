@@ -73,9 +73,10 @@ public final class WeaponSelectorOverlay {
     private static final EnumMap<ActiveWeaponSelection.Slot, Boolean> draftExplicitEmpty = createEmptyFlagMap();
     private static final Map<WeaponControllerSubsystem, AmmoRef> draftBelts = new IdentityHashMap<>();
     private static final Map<WeaponControllerSubsystem, Float> draftRates = new IdentityHashMap<>();
-    private static final List<RatePicker> ratePickers = new ArrayList<>();
-    @Nullable private static RatePicker expandedRate;
-    @Nullable private static RatePicker pendingRate;
+    private static final Map<WeaponControllerSubsystem, String> draftModes = new IdentityHashMap<>();
+    private static final List<ModePicker> modePickers = new ArrayList<>();
+    @Nullable private static ModePicker expandedPicker;
+    @Nullable private static ModePicker pendingPicker;
     private static long expandAfterNs;
     private static boolean dirty;
 
@@ -158,7 +159,7 @@ public final class WeaponSelectorOverlay {
         IWeaponControlHost source = activeSource;
         Consumer<Boolean> callback = closeCallback;
         boolean committedChanges = false;
-        if (commit && (dirty || !draftRates.isEmpty()) && source != null) {
+        if (commit && (dirty || !draftRates.isEmpty() || !draftModes.isEmpty()) && source != null) {
             AbstractSubsystem sub = source.asSubsystem();
             if (sub != null && sub.isActive() && !sub.isDestroyed()) {
                 committedChanges = commitDraft(source);
@@ -176,7 +177,8 @@ public final class WeaponSelectorOverlay {
         }
         draftBelts.clear();
         draftRates.clear();
-        clearRatePickers();
+        draftModes.clear();
+        clearModePickers();
         previewState.clear();
 
         releaseDocument();
@@ -210,9 +212,9 @@ public final class WeaponSelectorOverlay {
         }
         applyAccentColor(doc);
         updateViewHint(doc);
-        if (pendingRate != null && System.nanoTime() >= expandAfterNs) pendingRate.expand();
-        for (RatePicker picker : ratePickers) picker.refresh();
-        if (expandedRate != null) expandedRate.position();
+        if (pendingPicker != null && System.nanoTime() >= expandAfterNs) pendingPicker.expand();
+        for (ModePicker picker : modePickers) picker.refresh();
+        if (expandedPicker != null) expandedPicker.position();
     }
 
     /** 移除叠层文档并释放离屏 FBO（关闭叠层或登出世界时调用）。 */
@@ -253,13 +255,13 @@ public final class WeaponSelectorOverlay {
         }
         overlayDocument = created;
         created.body.addEventListener("mousedown", event -> {
-            if (expandedRate != null && event.target instanceof Element target
-                    && !expandedRate.menu.contains(target)) collapseRates();
+            if (expandedPicker != null && event.target instanceof Element target
+                    && !expandedPicker.menu.contains(target)) collapseRates();
         });
         created.body.addEventListener("wheel", event -> {
-            if (expandedRate != null && event instanceof MouseEvent mouse
-                    && event.target instanceof Element target && expandedRate.menu.contains(target)) {
-                expandedRate.scroll(mouse);
+            if (expandedPicker != null && event instanceof MouseEvent mouse
+                    && event.target instanceof Element target && expandedPicker.menu.contains(target)) {
+                expandedPicker.scroll(mouse);
             }
         });
         created.body.addEventListener("load", event -> {
@@ -277,6 +279,7 @@ public final class WeaponSelectorOverlay {
     private static void loadDraftFrom(IWeaponControlHost source) {
         draftBelts.clear();
         draftRates.clear();
+        draftModes.clear();
         for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
             Set<WeaponControllerSubsystem> set = draftSlots.get(slot);
             set.clear();
@@ -288,14 +291,18 @@ public final class WeaponSelectorOverlay {
     private static boolean commitDraft(IWeaponControlHost source) {
         List<ActiveWeaponSelection.SlotSnapshot> slotSnaps = new ArrayList<>(ActiveWeaponSelection.Slot.COUNT);
         Map<ActiveWeaponSelection.TargetRef, Float> rates = new HashMap<>();
+        Map<ActiveWeaponSelection.TargetRef, String> modes = new HashMap<>();
         for (ActiveWeaponSelection.Slot slot : ActiveWeaponSelection.Slot.values()) {
             List<ActiveWeaponSelection.TargetRef> refs = new ArrayList<>();
             for (var station : draftSlots.get(slot)) {
                 if (!station.isActive() || station.isDestroyed() || station.getSubPart().isRemoved) continue;
                 var ref = ActiveWeaponSelection.TargetRef.of(station);
                 refs.add(ref);
+                String mode = draftModes.getOrDefault(station, station.getSelectedFireModeId());
+                if (!mode.equals(station.getSelectedFireModeId())) modes.put(ref, mode);
                 Float rpm = draftRates.get(station);
-                if (rpm != null && rpm != station.getSelectedFireRate()) rates.put(ref, rpm);
+                if (rpm != null && rpm != station.getSelectedFireRate()
+                        && !station.attr.staticAttribute.getFireModes().get(mode).fixedRate()) rates.put(ref, rpm);
             }
             boolean explicitEmpty = Boolean.TRUE.equals(draftExplicitEmpty.get(slot)) && refs.isEmpty();
             slotSnaps.add(new ActiveWeaponSelection.SlotSnapshot(refs, explicitEmpty));
@@ -307,8 +314,8 @@ public final class WeaponSelectorOverlay {
                 belts.add(new ActiveWeaponSelection.BeltSelection(ActiveWeaponSelection.TargetRef.of(wc), entry.getValue()));
             }
         }
-        if (!dirty && rates.isEmpty()) return false;
-        ActiveWeaponSelection.WireSnapshot snapshot = new ActiveWeaponSelection.WireSnapshot(slotSnaps, belts, rates);
+        if (!dirty && rates.isEmpty() && modes.isEmpty()) return false;
+        ActiveWeaponSelection.WireSnapshot snapshot = new ActiveWeaponSelection.WireSnapshot(slotSnaps, belts, rates, modes);
         // 本地即时应用以零延迟刷新 HUD，同时上行由服务端权威校验并回发确认
         source.applyWeaponSelection(snapshot, false);
         PacketDistributor.sendToServer(new WeaponSelectionPayload(
@@ -418,7 +425,7 @@ public final class WeaponSelectorOverlay {
     private static void renderSlots(Document doc, IWeaponControlHost source, boolean animateEntrance) {
         Element slotsRoot = doc.getElementById("ws-slots");
         if (slotsRoot == null) return;
-        clearRatePickers();
+        clearModePickers();
         clearChildren(slotsRoot);
 
         if (!source.isHumanoidWeaponPreview() && !source.hasAnyCandidateWeapon()) {
@@ -541,8 +548,9 @@ public final class WeaponSelectorOverlay {
                 ? "损毁"
                 : formatAmmoBadge(snap, belts, selectedBeltIdx));
 
-        if (active && wc.attr.staticAttribute.getFireRates().size() > 1) {
-            ratePickers.add(new RatePicker(doc, slot, wc, item, top));
+        if (active && (wc.attr.staticAttribute.getFireModes().size() > 1
+                || wc.attr.staticAttribute.getFireRates().size() > 1 && !wc.getSelectedFireMode().fixedRate())) {
+            modePickers.add(new ModePicker(doc, slot, wc, item, top));
         }
 
         if (multiBelt) {
@@ -593,7 +601,7 @@ public final class WeaponSelectorOverlay {
         });
         item.addEventListener("mouseleave", event -> {
             if (hoveredWeapon == wc && hoveredSlot == slot) {
-                if (expandedRate != null) expandedRate.previewRow();
+                if (expandedPicker != null) expandedPicker.previewRow();
                 else preview(null, null, null);
             }
         });
@@ -611,53 +619,56 @@ public final class WeaponSelectorOverlay {
 
     /** 原版输入兜底收到中央空白处的点击时只收起菜单，保留草稿。 */
     public static void collapseRates() {
-        pendingRate = null;
-        if (expandedRate == null) return;
-        expandedRate.button.getClassList().remove("is-open");
-        expandedRate.menu.getClassList().remove("is-open");
-        clearChildren(expandedRate.menu);
+        pendingPicker = null;
+        if (expandedPicker == null) return;
+        expandedPicker.button.getClassList().remove("is-open");
+        expandedPicker.menu.getClassList().remove("is-open");
+        clearChildren(expandedPicker.menu);
         previewState.setRateMenu(null);
-        if (previewState.hoveredRowElement() == expandedRate.item) preview(null, null, null);
-        expandedRate = null;
+        if (previewState.hoveredRowElement() == expandedPicker.item) preview(null, null, null);
+        expandedPicker = null;
     }
 
-    private static void clearRatePickers() {
+    private static void clearModePickers() {
         collapseRates();
-        ratePickers.clear();
+        modePickers.clear();
     }
 
     /** 行尾入口各自定位，共用一个贴行菜单和按站保存的草稿。 */
-    private static final class RatePicker {
+    private static final class ModePicker {
         private final Document doc;
         private final ActiveWeaponSelection.Slot slot;
         private final WeaponControllerSubsystem station;
         private final Element item, button, menu;
         private final List<Float> rates;
+        private final List<String> modes;
+        private String displayedMode;
         private float displayed;
         private int left = -1, top = -1;
 
-        RatePicker(Document doc, ActiveWeaponSelection.Slot slot, WeaponControllerSubsystem station,
+        ModePicker(Document doc, ActiveWeaponSelection.Slot slot, WeaponControllerSubsystem station,
                    Element item, Element header) {
             this.doc = doc;
             this.slot = slot;
             this.station = station;
             this.item = item;
             rates = station.attr.staticAttribute.getFireRates();
+            modes = List.copyOf(station.attr.staticAttribute.getFireModes().keySet());
             menu = doc.getElementById("ws-rates");
             button = header.appendChild(doc.createElement("span"));
             button.getClassList().add("ws-rate");
             refresh();
             button.addEventListener("mouseenter", event -> {
                 // 斜向进入已展开菜单时允许短暂掠过另一行。直接上下移到行尾立即换站。
-                if (expandedRate != null && expandedRate != this && event instanceof MouseEvent mouse
+                if (expandedPicker != null && expandedPicker != this && event instanceof MouseEvent mouse
                         && mouse.movementX > 0 && mouse.movementY != 0) {
-                    pendingRate = this;
+                    pendingPicker = this;
                     expandAfterNs = System.nanoTime() + 150_000_000L;
-                    expandedRate.previewRow();
+                    expandedPicker.previewRow();
                 } else expand();
             });
             button.addEventListener("mouseleave", event -> {
-                if (pendingRate == this) pendingRate = null;
+                if (pendingPicker == this) pendingPicker = null;
             });
             button.addEventListener("mousedown", event -> {
                 event.preventDefault();
@@ -674,30 +685,52 @@ public final class WeaponSelectorOverlay {
         }
 
         private void expand() {
-            pendingRate = null;
-            if (expandedRate == this) return;
+            pendingPicker = null;
+            if (expandedPicker == this) return;
             collapseRates();
-            expandedRate = this;
+            expandedPicker = this;
             previewRow();
             button.getClassList().add("is-open");
-            int columns = Math.min(4, rates.size());
-            menu.setInlineStyleProperty("width", (columns * 62 + 8) + "px");
+            renderOptions();
             left = top = -1;
             position();
-            for (float rpm : rates) {
-                Element option = menu.appendChild(doc.createElement("span"));
-                option.getClassList().add("ws-rate-option");
-                option.setTextContent(label(rpm));
-                if (rpm == displayed) option.getClassList().add("is-selected");
-                option.addEventListener("mouseenter", event -> previewRow());
-                option.addEventListener("mousedown", event -> {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    if (event instanceof MouseEvent mouse && mouse.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) select(rpm);
-                });
-            }
             menu.getClassList().add("is-open");
             previewState.setRateMenu(menu);
+        }
+
+        private boolean adjustable() {
+            return rates.size() > 1 && !station.attr.staticAttribute.getFireModes().get(displayedMode).fixedRate();
+        }
+
+        private void renderOptions() {
+            clearChildren(menu);
+            int columns = Math.min(4, rates.size());
+            int width = Math.max(modes.size() > 1 ? 120 : 0, columns * 62 - 4);
+            menu.setInlineStyleProperty("width", (width + 12) + "px");
+            if (modes.size() > 1) {
+                for (var id : modes) {
+                    var option = option(Component.translatable(id).getString(), id.equals(displayedMode), () -> selectMode(id));
+                    option.getClassList().add("ws-mode-option");
+                    option.setInlineStyleProperty("width", width + "px");
+                }
+            }
+            if (adjustable()) {
+                for (float rpm : rates) option(label(rpm), rpm == displayed, () -> select(rpm));
+            }
+        }
+
+        private Element option(String label, boolean selected, Runnable choose) {
+            Element option = menu.appendChild(doc.createElement("span"));
+            option.getClassList().add("ws-rate-option");
+            option.setTextContent(label);
+            if (selected) option.getClassList().add("is-selected");
+            option.addEventListener("mouseenter", event -> previewRow());
+            option.addEventListener("mousedown", event -> {
+                event.preventDefault();
+                event.stopPropagation();
+                if (event instanceof MouseEvent mouse && mouse.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) choose.run();
+            });
+            return option;
         }
 
         private void position() {
@@ -716,28 +749,37 @@ public final class WeaponSelectorOverlay {
             mouse.stopPropagation();
             if (mouse.deltaY == 0) return;
             expand();
-            int next = rates.indexOf(displayed) + (mouse.deltaY > 0 ? 1 : -1);
-            select(rates.get(Math.floorMod(next, rates.size())));
+            int step = mouse.deltaY > 0 ? 1 : -1;
+            int index = menu.children.indexOf(mouse.target);
+            if (modes.size() > 1 && index < modes.size()) {
+                selectMode(modes.get(Math.floorMod(modes.indexOf(displayedMode) + step, modes.size())));
+            } else if (adjustable()) {
+                select(rates.get(Math.floorMod(rates.indexOf(displayed) + step, rates.size())));
+            }
+        }
+
+        private void selectMode(String id) {
+            if (id.equals(station.getSelectedFireModeId())) draftModes.remove(station);
+            else draftModes.put(station, id);
+            for (ModePicker picker : modePickers) if (picker.station == station) picker.refresh();
         }
 
         private void select(float rpm) {
             if (rpm == station.getSelectedFireRate()) draftRates.remove(station);
             else draftRates.put(station, rpm);
-            for (RatePicker picker : ratePickers) if (picker.station == station) picker.refresh();
+            for (ModePicker picker : modePickers) if (picker.station == station) picker.refresh();
         }
 
         private void refresh() {
             float rpm = draftRates.getOrDefault(station, station.getSelectedFireRate());
-            if (rpm == displayed) return;
+            String id = draftModes.getOrDefault(station, station.getSelectedFireModeId());
+            if (rpm == displayed && id.equals(displayedMode)) return;
             displayed = rpm;
-            button.setTextContent(label(rpm) + " RPM ›");
-            if (expandedRate == this) {
-                for (int i = 0; i < rates.size(); i++) {
-                    var classes = menu.children.get(i).getClassList();
-                    if (rates.get(i) == rpm) classes.add("is-selected");
-                    else classes.remove("is-selected");
-                }
-            }
+            displayedMode = id;
+            String title = modes.size() > 1 ? Component.translatable(id).getString() : "";
+            if (adjustable()) title = (title.isEmpty() ? "" : title + "  ") + label(rpm) + " RPM";
+            button.setTextContent(title + " ›");
+            if (expandedPicker == this) renderOptions();
         }
 
         private static String label(float rpm) {

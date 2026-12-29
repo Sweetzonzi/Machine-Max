@@ -289,6 +289,8 @@ public class WeaponHudMolangContext extends HudMolangContext {
 
     @StringQueryBinding(value = "name", namespace = "weapon")
     public String weapon_name() { return weapon().name(); }
+    @StringQueryBinding(value = "fire_mode", namespace = "weapon")
+    public String weapon_fire_mode() { return weapon().fireMode(); }
     @StringQueryBinding(value = "state", namespace = "weapon")
     public String weapon_state() { return weapon().state(); }
     @StringQueryBinding(value = "state_text", namespace = "weapon")

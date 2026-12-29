@@ -158,6 +158,7 @@ final class LauncherEffects {
         if (!fireSoundPending) return;
         if (!tube.getLevel().isClientSide()) return;
 
+        boolean hadShellLoop = currentShellSoundUuid != null;
         stopFireLoop();
         stopShellLoop();
 
@@ -166,11 +167,9 @@ final class LauncherEffects {
         attr.staticAttribute.getCeaseFireSound()
                 .ifPresent(sound -> tube.playSpreadingSound(sound, SoundSource.NEUTRAL));
 
-        // 降速回退时弹壳已经逐发播放，收尾不能再补一枚。
-        var shells = attr.staticAttribute.getShellSounds();
-        SoundEvent shellSound = shells.get("0.0");
-        if (shellSound != null && (confirmedRpm == attr.staticAttribute.getBreech().fireRate()
-                || !"0.0".equals(findBestFireSoundKey(shells)))) {
+        // 只有实际启动过的抛壳循环需要收尾。单发和低速逐发音已经包含最后一枚。
+        SoundEvent shellSound = attr.staticAttribute.getShellSounds().get("0.0");
+        if (hadShellLoop && shellSound != null) {
             tube.playSpreadingSound(shellSound, SoundSource.NEUTRAL);
         }
         fireSoundPending = false;
