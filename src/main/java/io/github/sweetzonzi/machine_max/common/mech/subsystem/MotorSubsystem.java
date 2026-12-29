@@ -4,6 +4,8 @@ import cn.solarmoon.spark_core.sound.IMultiChannelSoundSpreader;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerProducer;
+import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.SourceShaft;
+import net.minecraft.nbt.CompoundTag;
 import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.signal.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.WorkingState;
@@ -25,6 +27,19 @@ import java.util.*;
 public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSoundSpreader, IMechPowerProducer, ITorqueProvider {
     public final double RED_LINE_SPEED;//红线转速(rad/s)
     public final MotorSubsystemAttr attr;
+    public final SourceShaft shaft = new SourceShaft();
+
+    @Override
+    public void loadData(CompoundTag data) {
+        super.loadData(data);
+        shaft.load(data);
+    }
+
+    @Override
+    public CompoundTag saveData(CompoundTag data) {
+        shaft.save(data);
+        return super.saveData(data);
+    }
     protected static final EntityDataAccessor<Float> ROT_SPEED_ID = SynchedEntityData.defineId(MotorSubsystem.class, EntityDataSerializers.FLOAT);
     public double throttleInput;//当前电门输入（-1~1）
     /**

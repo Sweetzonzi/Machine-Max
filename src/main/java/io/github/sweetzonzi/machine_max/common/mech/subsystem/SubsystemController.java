@@ -8,6 +8,7 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManage
 import io.github.sweetzonzi.machine_max.common.mech.energy.EnergyGrid;
 import com.jme3.bullet.joints.New6Dof;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerProducer;
+import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.PowertrainWiring;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
@@ -48,6 +49,12 @@ public class SubsystemController implements ISignalBus {
      * 也不会看到构建到一半的集合。顺序属于装配状态：成员追加不减既有位置，删除只移除目标本身。
      */
     private volatile Set<AbstractSubsystem> allSubsystems = Set.of();
+    private volatile PowertrainWiring powertrain = PowertrainWiring.EMPTY;
+
+    /** @return 最近一次完成结构握手的接线快照。物理线程可用引用相等校验代次。 */
+    public PowertrainWiring powertrain() {
+        return powertrain;
+    }
     /** 主线程在成员变化时按装配顺序建立两份列表，业务刻按阶段遍历。 */
     @Getter(lombok.AccessLevel.NONE)
     private List<WeaponControllerSubsystem> weaponStations = List.of();
@@ -420,6 +427,7 @@ public class SubsystemController implements ISignalBus {
 
     /** 主线程：以新成员序一次替换整份快照；发布后的集合只读，遍历方各自持有自己捕获的那一份。 */
     private void publishMembers(Collection<AbstractSubsystem> members) {
+        powertrain = PowertrainWiring.EMPTY;
         LinkedHashSet<AbstractSubsystem> ordered = LinkedHashSet.newLinkedHashSet(members.size());
         Map<AdvancedConnector, List<JointDriverSubsystem>> drivers = null;
         for (AbstractSubsystem member : members) {
@@ -468,6 +476,7 @@ public class SubsystemController implements ISignalBus {
     }
 
     public void onVehicleStructureChanged() {
+        powertrain = PowertrainWiring.EMPTY;
         bindingRevision++;
         // 重建总线订阅
         rebuildSubscriptions();
@@ -536,6 +545,7 @@ public class SubsystemController implements ISignalBus {
                 producer.rebuildMechPowerTargets();
             }
         }
+        if (!level.isClientSide()) powertrain = PowertrainWiring.capture(allSubsystems);
     }
 
     @Override

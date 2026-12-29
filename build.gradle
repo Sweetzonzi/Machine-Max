@@ -237,6 +237,38 @@ tasks.register('probeTest', Test) {
 sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
 sourceSets.test.runtimeClasspath += sourceSets.main.runtimeClasspath
 
+// 联合求解 API 随 Spark-Core 源码联调。日常固定版本构建只编译独立的轴系消元单测。
+if (providers.gradleProperty('mmUseUpstreamSources').map { it.toBoolean() }.getOrElse(false)) {
+    sourceSets.test.java.srcDir 'src/rotaryTest/java'
+    tasks.register('rotaryTerrainTest', Test) {
+        group = 'verification'
+        description = '用四轮台架检查动力图的同子步响应、传动级数与接触冲击'
+        useJUnitPlatform()
+        dependsOn 'testClasses'
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+        include '**/probe/RotaryTerrainTest.class'
+        testLogging.events 'failed', 'standardOut'
+    }
+}
+
+// 仅本实验读取单行马达的有符号冲量。Spark 2.1.7 的 Constraint#getAppliedImpulse 断言返回值非负。
+tasks.register('axleImpulseProbe', JavaExec) {
+    group = 'verification'
+    description = '核对 Bullet 驱动行的实交角冲量与动力图步后结算'
+    dependsOn 'testClasses'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.github.sweetzonzi.machine_max.probe.AxleImpulseProbe'
+    jvmArgs '-ea', '-da:com.jme3.bullet.joints.Constraint'
+    def direct = providers.gradleProperty('mmAxleDirect').orNull == 'true'
+    if (direct || providers.gradleProperty('mmAxleRows').orNull == 'true') {
+        def library = System.mapLibraryName('axle-probe')
+        environment 'MM_NATIVE_PATH', layout.buildDirectory.file("axle-native/$library").get().asFile.absolutePath
+        systemProperty 'mm.axle.rows', 'true'
+        systemProperty 'mm.axle.direct', direct
+    }
+}
+
 apply from: file('tools/shader-diagnostics/diagnostics.gradle')
 
 kotlin {

@@ -14,3 +14,7 @@ src/main/resources/spark_modules/**/docs/*/molang/** text eol=lf
 # AutoJS 技能文档逐字节取自发布 jar，字节数与 sha256 记在 skills/autojs/SOURCE.md。
 # 行尾统一 LF：core.autocrlf 检出成 CRLF 时，那个哈希在克隆出来的树上就不再成立。
 skills/autojs/** text eol=lf
+
+# Shared native experiment inputs are also read from Windows checkouts by WSL.
+tools/powertrain-impulse/*.sh text eol=lf
+tools/powertrain-impulse/*.patch text eol=lf

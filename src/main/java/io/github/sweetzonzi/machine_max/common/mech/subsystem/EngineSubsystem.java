@@ -5,6 +5,8 @@ import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.common.mech.FmodSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerProducer;
+import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.SourceShaft;
+import net.minecraft.nbt.CompoundTag;
 import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.signal.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.WorkingState;
@@ -24,6 +26,19 @@ import java.util.*;
 
 public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoundSpreader, IMechPowerProducer, ITorqueProvider {
     public final EngineSubsystemAttr attr;
+    public final SourceShaft shaft = new SourceShaft();
+
+    @Override
+    public void loadData(CompoundTag data) {
+        super.loadData(data);
+        shaft.load(data);
+    }
+
+    @Override
+    public CompoundTag saveData(CompoundTag data) {
+        shaft.save(data);
+        return super.saveData(data);
+    }
     public final double RED_LINE_SPEED;//红线转速(rad/s)
     public final double MAX_TORQUE_SPEED;//最大扭矩转速(rad/s)
     public final double IDLE_SPEED;//怠速转速(rad/s)

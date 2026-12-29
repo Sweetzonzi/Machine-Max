@@ -1077,7 +1077,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 return false;
             }
             VehicleCore donorVehicle = advVeh == this ? simpVeh : advVeh;
-            MachineMax.LOGGER.warn("尝试跨载具合并（暂不支持），保留载具 {}，被吸收载具 {}", uuid, donorVehicle.uuid);
+            MachineMax.LOGGER.debug("尝试跨载具合并，保留载具 {}，被吸收载具 {}", uuid, donorVehicle.uuid);
             return attachConnectorAcrossVehicles(advancedConnector, simpleConnector, donorVehicle);
         }
     }

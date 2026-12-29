@@ -1,0 +1,66 @@
+--- a/src/main/native/bullet3/BulletDynamics/ConstraintSolver/btGeneric6DofSpring2Constraint.cpp
++++ b/src/main/native/bullet3/BulletDynamics/ConstraintSolver/btGeneric6DofSpring2Constraint.cpp
+@@ -1,3 +1,4 @@
++// Altered for the Machine-Max single-thread axle probe.
+ /*
+ Bullet Continuous Collision Detection and Physics Library
+ Copyright (c) 2003-2006 Erwin Coumans  https://bulletphysics.org
+@@ -741,7 +742,11 @@
+ 	if (limot->m_enableMotor && !limot->m_servoMotor)
+ 	{
+ 		calculateJacobi(limot, transA, transB, info, srow, ax1, rotational, rotAllowed);
+-		btScalar tag_vel = rotational ? limot->m_targetVelocity : -limot->m_targetVelocity;
++		if (rotational && limot == &m_angularLimits[0]) {
++			extern void markDriveRow(const void*, const void*);
++			markDriveRow(this, &info->m_J1angularAxis[srow]);
++		}
++		btScalar tag_vel = rotational ? limot->m_targetVelocity : -limot->m_targetVelocity;
+ 		btScalar mot_fact = getMotorFactor(limot->m_currentPosition,
+ 										   limot->m_loLimit,
+ 										   limot->m_hiLimit,
+--- a/src/main/native/bullet3/BulletDynamics/ConstraintSolver/btSequentialImpulseConstraintSolver.cpp
++++ b/src/main/native/bullet3/BulletDynamics/ConstraintSolver/btSequentialImpulseConstraintSolver.cpp
+@@ -1,3 +1,4 @@
++// Altered for the Machine-Max single-thread axle probe.
+ /*
+ Bullet Continuous Collision Detection and Physics Library
+ Copyright (c) 2003-2006 Erwin Coumans  https://bulletphysics.org
+@@ -21,6 +22,7 @@
+ //It is not necessary (redundant) to refresh contact manifolds, this refresh has been moved to the collision algorithms.
+ 
+ #include "btSequentialImpulseConstraintSolver.h"
++#include "AxleRows.inl"
+ #include "BulletCollision/NarrowPhaseCollision/btPersistentManifold.h"
+ 
+ #include "LinearMath/btIDebugDraw.h"
+@@ -1566,11 +1568,19 @@
+ 		}
+ 	}
+ 
+-	///solve all joint constraints
++	bool handledAxle = false;
+ 	for (int j = 0; j < m_tmpSolverNonContactConstraintPool.size(); j++)
+ 	{
+ 		btSolverConstraint& constraint = m_tmpSolverNonContactConstraintPool[m_orderNonContactConstraintPool[j]];
+-		if (iteration < constraint.m_overrideNumSolverIterations)
++		if (axle.mode && portOf(constraint) >= 0) {
++			if (!handledAxle) {
++				double norm = coupledRows(m_tmpSolverNonContactConstraintPool, m_tmpSolverBodyPool);
++				leastSquaresResidual = btMax(leastSquaresResidual, static_cast<btScalar>(norm));
++				handledAxle = true;
++			}
++			continue;
++		}
++		if (iteration < constraint.m_overrideNumSolverIterations)
+ 		{
+ 			btScalar residual = resolveSingleConstraintRowGeneric(m_tmpSolverBodyPool[constraint.m_solverBodyIdA], m_tmpSolverBodyPool[constraint.m_solverBodyIdB], constraint);
+ 			leastSquaresResidual = btMax(leastSquaresResidual, residual * residual);
+@@ -1797,7 +1807,7 @@
+ 			fb->m_appliedTorqueBodyB += solverConstr.m_relpos2CrossNormal * constr->getRigidBodyB().getAngularFactor() * solverConstr.m_appliedImpulse / infoGlobal.m_timeStep; /*RGM ???? */
+ 		}
+ 
+-		constr->internalSetAppliedImpulse(solverConstr.m_appliedImpulse);
++		recordDrive(solverConstr); constr->internalSetAppliedImpulse(solverConstr.m_appliedImpulse);
+ 		if (btFabs(solverConstr.m_appliedImpulse) >= constr->getBreakingImpulseThreshold())
+ 		{
+ 			constr->setEnabled(false);
