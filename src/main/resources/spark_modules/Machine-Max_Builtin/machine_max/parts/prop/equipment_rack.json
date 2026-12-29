@@ -7,7 +7,7 @@
   "variants": {
     "model": "machine_max:equipment_rack.geo",
     "textures": "machine_max:textures/part/equipment_rack.png",
-    "tags": ["machine_max:type/land", "machine_max:category/misc", "machine_max:storage"],
+    "tags": ["machine_max:type/land", "machine_max:category/misc"],
     "sub_parts": {
       "sub_part.machine_max.main": {
         "durability": 100,
@@ -16,7 +16,7 @@
           "Frame": {
             "type": "box",
             "material": "machine_max:structural_steel",
-            "subsystem": "subsystem.machine_max.equipment_rack"
+            "subsystem": "subsystem.machine_max.item_display"
           }
         },
         "interact_boxes": {
@@ -24,13 +24,13 @@
             "bone": "Interact",
             "interact_mode": "accurate",
             "signal_targets": {
-              "interact": ["subsystem.machine_max.equipment_rack"]
+              "interact": ["subsystem.machine_max.item_display"]
             }
           }
         },
         "subsystems": {
-          "subsystem.machine_max.equipment_rack": {
-            "type": "machine_max:fast_item_storage",
+          "subsystem.machine_max.item_display": {
+            "type": "machine_max:item_display",
             "definition": "machine_max:equipment_rack",
             "locator": "display",
             "scale": 0.75

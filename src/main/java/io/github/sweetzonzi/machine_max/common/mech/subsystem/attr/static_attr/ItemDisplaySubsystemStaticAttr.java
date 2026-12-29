@@ -6,13 +6,13 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import java.util.List;
 
-/** 快捷储物架型号。容量固定为一槽，展示位由部件的安装属性指定。 */
-public final class FastItemStorageSubsystemStaticAttr extends BasicSubsystemStaticAttr {
-    public static final MapCodec<FastItemStorageSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+/** 物品展示型号。只有一个展示位，展示点和倍率由部件的安装属性指定。 */
+public final class ItemDisplaySubsystemStaticAttr extends BasicSubsystemStaticAttr {
+    public static final MapCodec<ItemDisplaySubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
             Codec.STRING.listOf().optionalFieldOf("interact_inputs", List.of("interact")).forGetter(attr -> attr.interactInputs),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr)
-    ).apply(instance, FastItemStorageSubsystemStaticAttr::new));
+    ).apply(instance, ItemDisplaySubsystemStaticAttr::new));
 
     public final List<String> interactInputs;
 
@@ -23,7 +23,7 @@ public final class FastItemStorageSubsystemStaticAttr extends BasicSubsystemStat
      * @param interactInputs 接受的交互频道，缺省为 interact
      * @param sounds 启用、停用和摧毁音效
      */
-    private FastItemStorageSubsystemStaticAttr(BasicAttr basicAttr, List<String> interactInputs, BasicSoundAttr sounds) {
+    private ItemDisplaySubsystemStaticAttr(BasicAttr basicAttr, List<String> interactInputs, BasicSoundAttr sounds) {
         super(basicAttr, sounds);
         this.interactInputs = List.copyOf(interactInputs);
     }
@@ -31,10 +31,10 @@ public final class FastItemStorageSubsystemStaticAttr extends BasicSubsystemStat
     /**
      * 内容包编解码时提供登记表使用的型号标识。
      *
-     * @return 快捷储物型号的共享编解码器
+     * @return 物品展示型号的共享编解码器
      */
     @Override
-    public MapCodec<FastItemStorageSubsystemStaticAttr> codec() {
+    public MapCodec<ItemDisplaySubsystemStaticAttr> codec() {
         return CODEC;
     }
 }

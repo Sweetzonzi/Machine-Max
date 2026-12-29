@@ -3,7 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.FastItemStorageSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ItemDisplaySubsystemAttr;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -16,28 +16,28 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 
-/** 无菜单的一槽储物架。服务端只用同步字段持有整叠物品，客户端读取挂架快照。 */
-public final class FastItemStorageSubsystem extends BasicSubsystem {
+/** 无菜单的单槽物品展示。服务端只用同步字段持有展示的整叠物品，客户端读取展示位快照。 */
+public final class ItemDisplaySubsystem extends BasicSubsystem {
     private static final String TAG_ITEM = "Item";
     private static final EntityDataAccessor<ItemStack> ITEM =
-            SynchedEntityData.defineId(FastItemStorageSubsystem.class, EntityDataSerializers.ITEM_STACK);
+            SynchedEntityData.defineId(ItemDisplaySubsystem.class, EntityDataSerializers.ITEM_STACK);
 
-    public final FastItemStorageSubsystemAttr attr;
+    public final ItemDisplaySubsystemAttr attr;
 
     /**
-     * 主线程按安装项创建空架，存档内容由 {@link #loadData} 恢复。
+     * 主线程按安装项创建空展示位，存档内容由 {@link #loadData} 恢复。
      *
      * @param owner 宿主子零件
      * @param name 子系统实例名
      * @param attr 模型挂点和型号配置
      */
-    public FastItemStorageSubsystem(ISubsystemHost owner, String name, FastItemStorageSubsystemAttr attr) {
+    public ItemDisplaySubsystem(ISubsystemHost owner, String name, ItemDisplaySubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
     }
 
     /**
-     * 主线程登记唯一的物品槽。全量同步和变化包使用同一份物品数据。
+     * 主线程登记唯一的展示物品槽。全量同步和变化包使用同一份物品数据。
      *
      * @param builder 本实例的同步字段构造器
      */
@@ -52,7 +52,7 @@ public final class FastItemStorageSubsystem extends BasicSubsystem {
      *
      * @return 当前展示的物品，空槽为 {@link ItemStack#EMPTY}
      */
-    public ItemStack getStoredItem() {
+    public ItemStack getDisplayedItem() {
         return synchedData.get(ITEM);
     }
 
@@ -69,7 +69,7 @@ public final class FastItemStorageSubsystem extends BasicSubsystem {
     /**
      * 两端主线程据此选择交互目标，实际取放由服务端复核玩家和距离。
      *
-     * @return 挂架处于工作状态时为真
+     * @return 展示位处于工作状态时为真
      */
     @Override
     public boolean isInteractable() {
@@ -78,7 +78,7 @@ public final class FastItemStorageSubsystem extends BasicSubsystem {
 
     /**
      * 服务端主线程处理通用交互键。玩家主手和单槽整叠互换，副手与背包其他槽保持原状。
-     * 客户端收到的交互回放只消费事件，手持和挂架由各自的权威同步更新。
+     * 客户端收到的交互回放只消费事件，手持和展示位由各自的权威同步更新。
      *
      * @param entity 交互区选中的操作者
      * @return 非玩家或双方皆空时放行，资格失效时拒绝，交换成功时消费本次交互
@@ -97,22 +97,22 @@ public final class FastItemStorageSubsystem extends BasicSubsystem {
 
         if (player.isUsingItem() && player.getUsedItemHand() == InteractionHand.MAIN_HAND) player.stopUsingItem();
         ItemStack held = player.getMainHandItem();
-        ItemStack stored = getStoredItem();
-        if (held.isEmpty() && stored.isEmpty()) return SignalResult.PASS;
+        ItemStack displayed = getDisplayedItem();
+        if (held.isEmpty() && displayed.isEmpty()) return SignalResult.PASS;
         synchedData.set(ITEM, held.copy());
-        player.setItemInHand(InteractionHand.MAIN_HAND, stored);
+        player.setItemInHand(InteractionHand.MAIN_HAND, displayed);
         player.getInventory().setChanged();
         player.containerMenu.broadcastChanges();
         return SignalResult.CONSUME;
     }
 
     /**
-     * 主线程响应耐久耗尽。服务端将槽内物品交给世界，修复后从空槽开始。
+     * 主线程响应耐久耗尽。服务端将展示位上的物品交给世界，修复后从空展示位开始。
      */
     @Override
     public void onDestroyed() {
         super.onDestroyed();
-        dropStoredItem();
+        dropDisplayedItem();
     }
 
     /**
@@ -121,22 +121,22 @@ public final class FastItemStorageSubsystem extends BasicSubsystem {
     @Override
     public void onDetach() {
         super.onDetach();
-        dropStoredItem();
+        dropDisplayedItem();
     }
 
-    /** 主线程，整车收纳已将库存写入快照，清空现场副本以免拆离时重复掉落。 */
-    void discardStoredItems() {
+    /** 主线程，整车收纳已将展示物品写入快照，清空现场副本以免拆离时重复掉落。 */
+    void discardDisplayedItem() {
         synchedData.set(ITEM, ItemStack.EMPTY);
     }
 
-    /** 服务端主线程先清空槽位再生成掉落实体，保证摧毁与拆离连续发生时只掉落一次。 */
-    private void dropStoredItem() {
+    /** 服务端主线程先清空展示位再生成掉落实体，保证摧毁与拆离连续发生时只掉落一次。 */
+    private void dropDisplayedItem() {
         if (getLevel().isClientSide()) return;
-        ItemStack stored = getStoredItem();
-        if (stored.isEmpty()) return;
-        discardStoredItems();
+        ItemStack displayed = getDisplayedItem();
+        if (displayed.isEmpty()) return;
+        discardDisplayedItem();
         var pos = SparkMathKt.toVec3(getSubPart().getPosition());
-        getLevel().addFreshEntity(new ItemEntity(getLevel(), pos.x, pos.y, pos.z, stored));
+        getLevel().addFreshEntity(new ItemEntity(getLevel(), pos.x, pos.y, pos.z, displayed));
     }
 
     /**
@@ -159,7 +159,7 @@ public final class FastItemStorageSubsystem extends BasicSubsystem {
     @Override
     public CompoundTag saveData(CompoundTag data) {
         super.saveData(data);
-        data.put(TAG_ITEM, getStoredItem().saveOptional(getLevel().registryAccess()));
+        data.put(TAG_ITEM, getDisplayedItem().saveOptional(getLevel().registryAccess()));
         return data;
     }
 }

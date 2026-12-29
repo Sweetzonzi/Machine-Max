@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-29",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "654cab064f2c2b488b4c3ee5668f21a5898bd114",
+    "revision": "c676dbbacfa86b89cf00a56152b6b3f07c358592",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -225,14 +225,14 @@
         "sha256": "6d441c312d73505d207728df56b600f3a037d70af7b0f57d4f0624abd9e62f1a"
       },
       {
-        "path": "references/schemas/subsystem/dynamic/fast_item_storage_dynamic_attr.schema.json",
-        "bytes": 1241,
-        "sha256": "fcd0af474cac57b79ef1fdb1b85fbd045d6e32bdbf3bc7294e42fabab5da157f"
-      },
-      {
         "path": "references/schemas/subsystem/dynamic/gearbox_dynamic_attr.schema.json",
         "bytes": 1713,
         "sha256": "8f37b364dadf689f393ed68ded963608ca84507b6b1120f26575f137acddf28d"
+      },
+      {
+        "path": "references/schemas/subsystem/dynamic/item_display_dynamic_attr.schema.json",
+        "bytes": 1215,
+        "sha256": "6f8291258aaf7665abee11a7b7456108a56c290bcf5b5878e9203a4dea95f037"
       },
       {
         "path": "references/schemas/subsystem/dynamic/item_storage_dynamic_attr.schema.json",
@@ -360,14 +360,14 @@
         "sha256": "5a9c8957e277db5c3c882d9f1068649b6df6a49939c47fcb4f04cc6fee6bdab7"
       },
       {
-        "path": "references/schemas/subsystem/static/fast_item_storage_static_attr.schema.json",
-        "bytes": 3241,
-        "sha256": "786a526d2fd108008acf9b0039e4e783f8d44450583d14cdb2f4340a6229619e"
-      },
-      {
         "path": "references/schemas/subsystem/static/gearbox_static_attr.schema.json",
         "bytes": 6186,
         "sha256": "6f7efa0570855be8f33d00ad71e1d10a51a5fbd2cd56983da18679283cbb50e0"
+      },
+      {
+        "path": "references/schemas/subsystem/static/item_display_static_attr.schema.json",
+        "bytes": 3224,
+        "sha256": "ea57a92bcbbb0b60a23147a7ce857a063eb16ab971ff4d2bfe480a71f8f88fc0"
       },
       {
         "path": "references/schemas/subsystem/static/item_storage_static_attr.schema.json",
@@ -466,13 +466,13 @@
       },
       {
         "path": "references/schemas/subsystem/subsystem_dynamic_attr.schema.json",
-        "bytes": 9090,
-        "sha256": "851c28f2ba128eb4086ac42bcc0583f8aa9852578fa7082ac62bc627f2ae69b7"
+        "bytes": 9075,
+        "sha256": "fb7809fceb68bc80efbb0d00c7787bf9f01e1ae44d27f81c1e5a4a839b9730cf"
       },
       {
         "path": "references/schemas/subsystem/subsystem_static_attr.schema.json",
-        "bytes": 8836,
-        "sha256": "f041039576e2c2682a77cfe610deddb27525d92f1e3645a51cf0e40dd8516987"
+        "bytes": 8821,
+        "sha256": "939f32c89fb0792167fb432bd4636de768c41446e6517c57e4846db15111e7ac"
       }
     ]
   },

@@ -1385,7 +1385,7 @@ tasks.register('checkContent') {
                 'machine_max:seat'                : [static : [interact_inputs: ['interact']],
                                                      install: [interact_inputs: [], loader_discovery_inputs: []]],
                 'machine_max:item_storage'        : [static : [interact_inputs: ['interact']], install: [:]],
-                'machine_max:fast_item_storage'   : [static : [interact_inputs: ['interact']], install: [:]],
+                'machine_max:item_display'   : [static : [interact_inputs: ['interact']], install: [:]],
                 'machine_max:engine'              : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:motor'               : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:gearbox'             : [static : [control_inputs: ['car_control']], install: [:]],

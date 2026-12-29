@@ -7,7 +7,7 @@ import io.github.sweetzonzi.machine_max.client.render.renderer.VehicleInspectorR
 import io.github.sweetzonzi.machine_max.common.mech.control.BindingAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlBinding;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.FastItemStorageSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ItemDisplaySubsystem;
 import io.github.sweetzonzi.machine_max.common.item.prop.DrillItem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -627,7 +627,7 @@ public class RawInputHandler {
         if (box == null) return;
         for (var target : box.getInteractTargets()) {
             if (!target.isInteractable()) continue;
-            if (target instanceof FastItemStorageSubsystem) swap.consumeClick();
+            if (target instanceof ItemDisplaySubsystem) swap.consumeClick();
             break;
         }
     }

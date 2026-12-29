@@ -13,8 +13,8 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartData;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.FastItemStorageSubsystem;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.FastItemStorageSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ItemDisplaySubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ItemDisplaySubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload;
 import io.netty.buffer.Unpooled;
@@ -37,10 +37,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.List;
 import java.util.function.BiConsumer;
 
-/** 通过内置快捷装备架验证交互、联网、恢复和终止清理。 */
+/** 通过内置快捷装备架验证物品展示的交互、联网、恢复和终止清理。 */
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
-public final class FastItemStorageGameTest {
+public final class ItemDisplayGameTest {
     /**
      * 服务端主线程等待真实物理包围盒和挂接完成，确保交互资格与玩家使用时一致。
      *
@@ -68,23 +68,23 @@ public final class FastItemStorageGameTest {
     }
 
     /**
-     * 主线程查找示例部件的快捷储物实例。
+     * 主线程查找示例部件的物品展示实例。
      *
      * @param part 内置装备架
-     * @return 对应的储物子系统，缺失即测试失败
+     * @return 对应的物品展示子系统，缺失即测试失败
      */
-    private static FastItemStorageSubsystem rack(RegularPart part) {
-        return part.getAllSubsystems().stream().filter(FastItemStorageSubsystem.class::isInstance)
-                .map(FastItemStorageSubsystem.class::cast).findFirst().orElseThrow();
+    private static ItemDisplaySubsystem rack(RegularPart part) {
+        return part.getAllSubsystems().stream().filter(ItemDisplaySubsystem.class::isInstance)
+                .map(ItemDisplaySubsystem.class::cast).findFirst().orElseThrow();
     }
 
     /**
      * 主线程按实际协议往返一批值并交给独立副本。
      *
      * @param source 服务端同步批次
-     * @param target 接收本次同步的空架副本
+     * @param target 接收本次同步的空展示位副本
      */
-    private static void deliver(SubsystemSyncPayload source, FastItemStorageSubsystem target) {
+    private static void deliver(SubsystemSyncPayload source, ItemDisplaySubsystem target) {
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), target.getLevel().registryAccess());
         try {
             SubsystemSyncPayload.STREAM_CODEC.encode(buf, source);
@@ -100,16 +100,16 @@ public final class FastItemStorageGameTest {
      *
      * @param helper 测试世界
      */
-    @GameTest(template = "part_foundation", batch = "mmQuickStorage")
+    @GameTest(template = "part_foundation", batch = "mmItemDisplay")
     public static void unknownDisplayLocatorIsRejected(GameTestHelper helper) {
         var type = PartDefinitions.regular(false).get(ResourceLocation.parse("machine_max:equipment_rack"));
         var variant = type.variants.values().iterator().next();
-        var attr = FastItemStorageSubsystemAttr.CODEC.codec().parse(JsonOps.INSTANCE, JsonParser.parseString("""
+        var attr = ItemDisplaySubsystemAttr.CODEC.codec().parse(JsonOps.INSTANCE, JsonParser.parseString("""
                 {"definition":"machine_max:equipment_rack","locator":"missing_shown_item"}
                 """)).getOrThrow();
         try {
-            attr.validate(variant, "sub_part.machine_max.main", "subsystem.machine_max.equipment_rack");
-            helper.fail("挂架不能使用宿主不存在的展示定位器");
+            attr.validate(variant, "sub_part.machine_max.main", "subsystem.machine_max.item_display");
+            helper.fail("物品展示不能使用宿主不存在的展示定位器");
         } catch (PackContentException expected) {
             helper.succeed();
         }
@@ -120,7 +120,7 @@ public final class FastItemStorageGameTest {
      *
      * @param helper 提供测试世界和断言
      */
-    @GameTest(template = "part_foundation", batch = "mmQuickStorage", timeoutTicks = 150)
+    @GameTest(template = "part_foundation", batch = "mmItemDisplay", timeoutTicks = 150)
     public static void swapAndRestore(GameTestHelper helper) {
         withRack(helper, (vehicle, player) -> {
             var part = vehicle.partMap.values().iterator().next();
@@ -136,16 +136,16 @@ public final class FastItemStorageGameTest {
             player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TORCH, 4));
             slot.setActive(false);
             box.interact(player);
-            helper.assertTrue(slot.getStoredItem().isEmpty() && !box.canInteract(), "停用时不能存入");
+            helper.assertTrue(slot.getDisplayedItem().isEmpty() && !box.canInteract(), "停用时不能放上物品");
             slot.setActive(true);
             var near = player.position();
             player.setPos(near.add(32, 0, 0));
             box.interact(player);
-            helper.assertTrue(slot.getStoredItem().isEmpty(), "拒绝远处的过期交互");
+            helper.assertTrue(slot.getDisplayedItem().isEmpty(), "拒绝远处的过期交互");
             player.setPos(near);
             box.interact(player);
-            helper.assertTrue(player.getMainHandItem().isEmpty() && ItemStack.matches(slot.getStoredItem(), stack),
-                    "整叠存入应保留数量和组件");
+            helper.assertTrue(player.getMainHandItem().isEmpty() && ItemStack.matches(slot.getDisplayedItem(), stack),
+                    "整叠放上应保留数量和组件");
 
             var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
             RegularPartData saved;
@@ -159,28 +159,28 @@ public final class FastItemStorageGameTest {
             var skeleton = PartFactory.restoreRegular(saved, helper.getLevel(), PartRestoreMode.STRUCTURE_ONLY);
             try {
                 var peer = rack(skeleton);
-                helper.assertTrue(ItemStack.matches(stack, rack(full).getStoredItem()), "完整恢复应保留物品组件");
-                helper.assertTrue(peer.getStoredItem().isEmpty(), "蓝图不能复制库存");
+                helper.assertTrue(ItemStack.matches(stack, rack(full).getDisplayedItem()), "完整恢复应保留物品组件");
+                helper.assertTrue(peer.getDisplayedItem().isEmpty(), "蓝图不能复制库存");
                 slot.packDirtyValues();
                 deliver(vehicle.getSubsystemController().snapshotSyncedValues(vehicle.uuid), peer);
-                helper.assertTrue(ItemStack.matches(stack, peer.getStoredItem()) && slot.packDirtyValues().isEmpty(),
+                helper.assertTrue(ItemStack.matches(stack, peer.getDisplayedItem()) && slot.packDirtyValues().isEmpty(),
                         "挂入时全量补发库存且不产生变化包");
 
                 player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
                 box.interact(player);
                 helper.assertTrue(ItemStack.matches(stack, player.getMainHandItem())
-                        && slot.getStoredItem().is(Items.DIAMOND_PICKAXE), "双方有物时交换");
+                        && slot.getDisplayedItem().is(Items.DIAMOND_PICKAXE), "双方有物时交换");
                 var subPart = slot.getSubPart();
                 var entry = new SubsystemSyncPayload.Entry(subPart.getId(), subPart.subsystemIndex(slot), slot.packDirtyValues());
                 deliver(new SubsystemSyncPayload(vehicle.uuid, List.of(entry)), peer);
-                helper.assertTrue(peer.getStoredItem().is(Items.DIAMOND_PICKAXE), "交换后的变化包应更新展示物");
+                helper.assertTrue(peer.getDisplayedItem().is(Items.DIAMOND_PICKAXE), "交换后的变化包应更新展示物");
 
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                 box.interact(player);
                 helper.assertTrue(player.getMainHandItem().is(Items.DIAMOND_PICKAXE)
-                        && slot.getStoredItem().isEmpty(), "空手取出");
+                        && slot.getDisplayedItem().isEmpty(), "空手取出");
                 peer.getSynchedData().assignValues(slot.packDirtyValues());
-                helper.assertTrue(peer.getStoredItem().isEmpty(), "取出应同步空槽");
+                helper.assertTrue(peer.getDisplayedItem().isEmpty(), "取出应同步空槽");
                 helper.assertTrue(player.containerMenu == menu && player.getOffhandItem().is(Items.TORCH)
                         && player.getOffhandItem().getCount() == 4, "不打开菜单且不碰副手");
             } finally {
@@ -195,8 +195,8 @@ public final class FastItemStorageGameTest {
      *
      * @param helper 测试世界
      */
-    @GameTest(template = "part_foundation", batch = "mmQuickStorage", timeoutTicks = 150)
-    public static void onlyOnePlayerCanTakeTheStoredStack(GameTestHelper helper) {
+    @GameTest(template = "part_foundation", batch = "mmItemDisplay", timeoutTicks = 150)
+    public static void onlyOnePlayerCanTakeTheDisplayedStack(GameTestHelper helper) {
         withRack(helper, (vehicle, owner) -> {
             var slot = rack(vehicle.partMap.values().iterator().next());
             var other = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -210,12 +210,12 @@ public final class FastItemStorageGameTest {
                     && owner.getMainHandItem().isEmpty(), "放入时应终止主手使用，不留手持副本");
             var spectator = helper.makeMockPlayer(GameType.SPECTATOR);
             spectator.setPos(owner.position());
-            helper.assertTrue(slot.onInteract(spectator) == SignalResult.FAIL && ItemStack.matches(slot.getStoredItem(), bow),
-                    "旁观者不能取走挂架物品");
+            helper.assertTrue(slot.onInteract(spectator) == SignalResult.FAIL && ItemStack.matches(slot.getDisplayedItem(), bow),
+                    "旁观者不能取走展示物品");
             helper.assertTrue(slot.onInteract(other) == SignalResult.CONSUME
                     && slot.onInteract(owner) == SignalResult.PASS, "同一刻连续取出只允许一人成功");
             helper.assertTrue(ItemStack.matches(other.getMainHandItem(), bow) && owner.getMainHandItem().isEmpty()
-                    && slot.getStoredItem().isEmpty(), "只有成功的玩家持有保留耐久度的弓");
+                    && slot.getDisplayedItem().isEmpty(), "只有成功的玩家持有保留耐久度的弓");
         });
     }
 
@@ -237,11 +237,11 @@ public final class FastItemStorageGameTest {
                 slot.setDurability(0);
                 slot.onTick();
                 helper.assertTrue(slot.isDestroyed(), "耐久归零时应触发摧毁回调");
-                helper.assertTrue(slot.getStoredItem().isEmpty() && !slot.isInteractable(), "摧毁后立即清空并停用");
+                helper.assertTrue(slot.getDisplayedItem().isEmpty() && !slot.isInteractable(), "摧毁后立即清空并停用");
             }
             helper.assertTrue(ObjectManager.removeVehicle(vehicle, dropItems), "应能清理装备架");
             var drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, region, e -> e.getItem().is(Items.EMERALD));
-            helper.assertTrue(slot.getStoredItem().isEmpty() && (dropItems
+            helper.assertTrue(slot.getDisplayedItem().isEmpty() && (dropItems
                     ? drops.size() == 1 && ItemStack.matches(drops.getFirst().getItem(), held) : drops.isEmpty()),
                     "收纳清空现场副本，拆卸与摧毁只掉落一次");
             drops.forEach(ItemEntity::discard);
@@ -253,7 +253,7 @@ public final class FastItemStorageGameTest {
      *
      * @param helper 测试世界
      */
-    @GameTest(template = "part_foundation", batch = "mmQuickStorage", timeoutTicks = 150)
+    @GameTest(template = "part_foundation", batch = "mmItemDisplay", timeoutTicks = 150)
     public static void packWithoutDrops(GameTestHelper helper) {
         checkRemoval(helper, false, false);
     }
@@ -263,7 +263,7 @@ public final class FastItemStorageGameTest {
      *
      * @param helper 测试世界
      */
-    @GameTest(template = "part_foundation", batch = "mmQuickStorage", timeoutTicks = 150)
+    @GameTest(template = "part_foundation", batch = "mmItemDisplay", timeoutTicks = 150)
     public static void detachDropsStack(GameTestHelper helper) {
         checkRemoval(helper, false, true);
     }
@@ -273,7 +273,7 @@ public final class FastItemStorageGameTest {
      *
      * @param helper 测试世界
      */
-    @GameTest(template = "part_foundation", batch = "mmQuickStorage", timeoutTicks = 150)
+    @GameTest(template = "part_foundation", batch = "mmItemDisplay", timeoutTicks = 150)
     public static void destroyThenDetachDropsOnce(GameTestHelper helper) {
         checkRemoval(helper, true, true);
     }

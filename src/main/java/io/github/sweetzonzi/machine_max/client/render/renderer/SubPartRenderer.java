@@ -10,7 +10,7 @@ import cn.solarmoon.spark_core.util.RenderTypeUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.sweetzonzi.machine_max.client.MMClientConfig;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.FastItemStorageSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ItemDisplaySubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -117,12 +117,12 @@ final class SubPartRenderer {
             PartModelRenderer.renderTextured(subPart, modelInstance.getPose(), inspecting, light, overlay,
                     color, poseStack, bufferSource, partialTick, modelToWorld, glowPass,
                     subPart.part.getModelController().getTextureLocation(), false);
-            renderStoredItems(subPart, modelInstance.getPose(), partialTick, light, poseStack, bufferSource);
+            renderDisplayedItems(subPart, modelInstance.getPose(), partialTick, light, poseStack, bufferSource);
         }
     }
 
     /**
-     * 客户端渲染线程在宿主的模型空间绘制快取物品。定位器矩阵包含父骨骼动画，
+     * 客户端渲染线程在宿主的模型空间绘制展示物品。定位器矩阵包含父骨骼动画，
      * 姿态栈已经应用子零件到世界的变换。
      *
      * @param subPart 当前子零件，只绘制它自己持有的槽位
@@ -132,16 +132,16 @@ final class SubPartRenderer {
      * @param poseStack 当前子零件的模型空间姿态栈
      * @param bufferSource 主画面的缓冲源
      */
-    private static void renderStoredItems(SubPart subPart, ModelPose pose, float partialTick, int light,
-                                          PoseStack poseStack, MultiBufferSource bufferSource) {
+    private static void renderDisplayedItems(SubPart subPart, ModelPose pose, float partialTick, int light,
+                                             PoseStack poseStack, MultiBufferSource bufferSource) {
         for (var subsystem : subPart.ownSubsystems()) {
-            if (!(subsystem instanceof FastItemStorageSubsystem rack)) continue;
-            var stack = rack.getStoredItem();
+            if (!(subsystem instanceof ItemDisplaySubsystem display)) continue;
+            var stack = display.getDisplayedItem();
             if (stack.isEmpty()) continue;
             poseStack.pushPose();
             try {
-                poseStack.mulPose(pose.getSpaceBoneLocatorMatrix(rack.attr.locator, partialTick));
-                float scale = rack.attr.scale;
+                poseStack.mulPose(pose.getSpaceBoneLocatorMatrix(display.attr.locator, partialTick));
+                float scale = display.attr.scale;
                 poseStack.scale(scale, scale, scale);
                 Minecraft.getInstance().getItemRenderer().renderStatic(stack, ItemDisplayContext.FIXED, light,
                         OverlayTexture.NO_OVERLAY, poseStack, bufferSource, subPart.getLevel(), subPart.getId());

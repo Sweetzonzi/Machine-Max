@@ -12,7 +12,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CarControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CouplerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.EngineSubsystemAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.FastItemStorageSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ItemDisplaySubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.GearboxSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ItemStorageSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.JointDriverSubsystemAttr;
@@ -40,7 +40,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.C
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CouplerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.EngineSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.FastItemStorageSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ItemDisplaySubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.GearboxSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ItemStorageSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverSubsystemStaticAttr;
@@ -131,7 +131,7 @@ public final class SubsystemKinds {
         register("basic_ai", BasicAiSubsystemAttr.CODEC, BasicAiSubsystemStaticAttr.CODEC);
         register("seat", SeatSubsystemAttr.CODEC, SeatSubsystemStaticAttr.CODEC);
         register("item_storage", ItemStorageSubsystemAttr.CODEC, ItemStorageSubsystemStaticAttr.CODEC);
-        register("fast_item_storage", FastItemStorageSubsystemAttr.CODEC, FastItemStorageSubsystemStaticAttr.CODEC);
+        register("item_display", ItemDisplaySubsystemAttr.CODEC, ItemDisplaySubsystemStaticAttr.CODEC);
         register("engine", EngineSubsystemAttr.CODEC, EngineSubsystemStaticAttr.CODEC);
         register("motor", MotorSubsystemAttr.CODEC, MotorSubsystemStaticAttr.CODEC);
         register("car_controller", CarControllerSubsystemAttr.CODEC, CarControllerSubsystemStaticAttr.CODEC);
