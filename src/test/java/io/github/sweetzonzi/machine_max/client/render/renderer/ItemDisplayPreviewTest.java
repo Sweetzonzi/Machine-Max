@@ -7,6 +7,8 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -77,13 +79,20 @@ class ItemDisplayPreviewTest {
     }
 
     @Test
-    void scaleAlphaScalesAndClamps() {
-        assertEquals(166, ItemDisplayPreview.scaleAlpha(255, ItemDisplayPreview.PREVIEW_ALPHA));
-        assertEquals(83, ItemDisplayPreview.scaleAlpha(128, ItemDisplayPreview.PREVIEW_ALPHA));
-        assertEquals(0, ItemDisplayPreview.scaleAlpha(0, ItemDisplayPreview.PREVIEW_ALPHA));
+    void defaultPreviewIsVisibleAndTranslucent() {
+        int alpha = ItemDisplayPreview.scaleAlpha(255, ItemDisplayPreview.PREVIEW_ALPHA);
+        assertTrue(alpha > 0 && alpha < 255, "空展示位的预览应可见且半透明");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0.65, 166, 83", "0.40, 102, 51"})
+    void scaleAlphaScalesAndClamps(float scale, int opaque, int half) {
+        assertEquals(opaque, ItemDisplayPreview.scaleAlpha(255, scale));
+        assertEquals(half, ItemDisplayPreview.scaleAlpha(128, scale));
+        assertEquals(0, ItemDisplayPreview.scaleAlpha(0, scale));
         assertEquals(0, ItemDisplayPreview.scaleAlpha(255, 0f));
         assertEquals(255, ItemDisplayPreview.scaleAlpha(255, 2f));
-        assertEquals(0, ItemDisplayPreview.scaleAlpha(-10, 0.65f));
+        assertEquals(0, ItemDisplayPreview.scaleAlpha(-10, scale));
     }
 
     @Test
@@ -173,8 +182,9 @@ class ItemDisplayPreviewTest {
         assertFalse(ItemDisplayPreview.shouldWrapAsTranslucent("entity_glint_direct"));
     }
 
-    @Test
-    void translucentBufferRemapsRenderTypeAndWrapsConsumer() {
+    @ParameterizedTest
+    @CsvSource({"0.65, 166", "0.40, 102"})
+    void translucentBufferRemapsRenderTypeAndWrapsConsumer(float scale, int expectedAlpha) {
         var remapped = new AtomicBoolean(false);
         var delegated = new AtomicBoolean(false);
         var recorder = new RecordingVertexConsumer();
@@ -183,7 +193,7 @@ class ItemDisplayPreviewTest {
             return recorder;
         };
 
-        var proxy = ItemDisplayPreview.translucentBuffer(delegate, ItemDisplayPreview.PREVIEW_ALPHA, type -> {
+        var proxy = ItemDisplayPreview.translucentBuffer(delegate, scale, type -> {
             remapped.set(true);
             return type;
         });
@@ -194,6 +204,6 @@ class ItemDisplayPreviewTest {
 
         assertTrue(remapped.get());
         assertTrue(delegated.get());
-        assertEquals(List.of(new ColorSample(255, 255, 255, 166)), recorder.colors);
+        assertEquals(List.of(new ColorSample(255, 255, 255, expectedAlpha)), recorder.colors);
     }
 }
