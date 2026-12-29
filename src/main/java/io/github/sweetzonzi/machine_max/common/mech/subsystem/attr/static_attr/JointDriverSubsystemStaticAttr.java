@@ -60,6 +60,7 @@ public class JointDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<JointDriverSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.STRING.optionalFieldOf("rotation_order", "XYZ").forGetter(JointDriverSubsystemStaticAttr::getRotationOrder),
             AxisSettings.CODEC.flatXmap(AxisSettings::resolve, AxisSettings::expanded)
                     .forGetter(JointDriverSubsystemStaticAttr::getAxes),
@@ -68,10 +69,11 @@ public class JointDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public JointDriverSubsystemStaticAttr(
             BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             String rotationOrder,
             Map<Axis, JointDriverAxisAttr> axes,
             BasicSoundAttr sounds) {
-        super(basicAttr, sounds);
+        super(basicAttr, sounds, particleAttr);
         if (axes.isEmpty()) throw new IllegalArgumentException("axes must not be empty");
         if (axes.keySet().stream().anyMatch(axis -> axis.getValue() < 0 || axis.getValue() > 5)) {
             throw new IllegalArgumentException("axes must be one of X, Y, Z, XR, YR or ZR");

@@ -89,21 +89,23 @@ public class TurretDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<TurretDriverSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             TurretAxisAttr.CODEC.optionalFieldOf("yaw").forGetter(attr -> Optional.ofNullable(attr.yawAxis)),
             TurretAxisAttr.CODEC.optionalFieldOf("pitch").forGetter(attr -> Optional.ofNullable(attr.pitchAxis)),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("weapon_control")).forGetter(TurretDriverSubsystemStaticAttr::getControlInputs),
             TurretSoundAttr.CODEC.optionalFieldOf("sounds", TurretSoundAttr.DEFAULT).forGetter(TurretDriverSubsystemStaticAttr::getSounds)
-    ).apply(instance, (basic, yaw, pitch, controlInputs, sounds) ->
-            new TurretDriverSubsystemStaticAttr(basic, yaw.orElse(null), pitch.orElse(null), controlInputs, sounds)
+    ).apply(instance, (basic, particleAttr, yaw, pitch, controlInputs, sounds) ->
+            new TurretDriverSubsystemStaticAttr(basic, particleAttr, yaw.orElse(null), pitch.orElse(null), controlInputs, sounds)
     ));
 
     public TurretDriverSubsystemStaticAttr(
             BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             @Nullable TurretAxisAttr yawAxis,
             @Nullable TurretAxisAttr pitchAxis,
             List<String> controlInputs,
             TurretSoundAttr sounds) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.yawAxis = yawAxis;
         this.pitchAxis = pitchAxis;
         this.controlInputs = controlInputs;

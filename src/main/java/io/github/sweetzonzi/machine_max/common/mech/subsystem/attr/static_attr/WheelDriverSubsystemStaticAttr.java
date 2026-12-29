@@ -39,6 +39,7 @@ public class WheelDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<WheelDriverSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("car_control")).forGetter(WheelDriverSubsystemStaticAttr::getControlSignalKeys),
             StaticWheelRollingAxisAttr.CODEC.optionalFieldOf("roll", new StaticWheelRollingAxisAttr(
                     10000f,
@@ -58,13 +59,14 @@ public class WheelDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public WheelDriverSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             List<String> controlSignalKeys,
             StaticWheelRollingAxisAttr rollingAxis,
             StaticWheelSteeringAxisAttr steeringAxis,
             boolean absEnabled,
             float absTargetSlipRatio,
             BrakeSoundAttr sounds) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.controlSignalKeys = controlSignalKeys;
         this.rollingAxis = rollingAxis;
         this.steeringAxis = steeringAxis;

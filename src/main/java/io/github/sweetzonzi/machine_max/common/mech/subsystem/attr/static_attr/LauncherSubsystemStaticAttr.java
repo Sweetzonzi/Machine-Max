@@ -150,6 +150,7 @@ public class LauncherSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public static final MapCodec<LauncherSubsystemStaticAttr> CODEC =
             RecordCodecBuilder.<LauncherSubsystemStaticAttr>mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("weapon_control"))
                     .forGetter(LauncherSubsystemStaticAttr::getControlInputs),
             Codec.BOOL.optionalFieldOf("single_round_loading", false)
@@ -176,11 +177,11 @@ public class LauncherSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     /** 内容加载时指定出射方式，局部修正只对局部模式生效。 */
     private LauncherSubsystemStaticAttr(
-            BasicAttr basicAttr, List<String> controlInputs, boolean singleRoundLoading, float humanReloadTime,
+            BasicAttr basicAttr, BasicParticleAttr particleAttr, List<String> controlInputs, boolean singleRoundLoading, float humanReloadTime,
             float fireCorrectionMaxAngle, float fireCorrectionMaxAngularVelocity, LauncherSoundAttr sounds,
             BarrelModuleAttr barrel, BreechModuleAttr breech, Optional<CapacitorModuleAttr> capacitor,
             FireDirection fireDirection, Optional<LauncherRecoilAttr> recoil) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.fireDirection = fireDirection;
         this.recoil = recoil;
         this.controlInputs = controlInputs;

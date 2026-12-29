@@ -76,6 +76,7 @@ public class TrackControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr
 
     public static final MapCodec<TrackControllerSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             HandBrakeSoundAttr.CODEC.optionalFieldOf("sounds", HandBrakeSoundAttr.DEFAULT)
                     .forGetter(TrackControllerSubsystemStaticAttr::getSounds),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", DEFAULT_CONTROL_INPUTS)
@@ -106,6 +107,7 @@ public class TrackControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr
 
     public TrackControllerSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             HandBrakeSoundAttr sounds,
             List<String> controlInputKeys,
             TreeMap<Float, Float> maxYawRateMap,
@@ -119,7 +121,7 @@ public class TrackControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr
             boolean manualGearShift,
             float pivotYawRate,
             float pivotSpeedThreshold) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.sounds = sounds;
         this.controlInputKeys = controlInputKeys;
         this.maxYawRateMap = maxYawRateMap;

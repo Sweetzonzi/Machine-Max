@@ -20,17 +20,27 @@ public class BasicSubsystemStaticAttr extends AbstractSubsystemStaticAttr {
 
     protected final BasicAttr basicAttr;
     protected final BasicSoundAttr soundAttr;
+    protected final BasicParticleAttr particleAttr;
 
     public static final MapCodec<BasicSubsystemStaticAttr> CODEC =
             RecordCodecBuilder.mapCodec(instance -> instance.group(
                     BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
-                    BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr)
+                    BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr),
+                    BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr)
             ).apply(instance, BasicSubsystemStaticAttr::new));
 
-    public BasicSubsystemStaticAttr(BasicAttr basicAttr, BasicSoundAttr soundAttr) {
+    /**
+     * 资源加载时保存通用配置，专属型号各自传入声音与粒子的基础部分。
+     *
+     * @param basicAttr 耐久、传伤和显示配置
+     * @param soundAttr 通用音效
+     * @param particleAttr 通用粒子
+     */
+    public BasicSubsystemStaticAttr(BasicAttr basicAttr, BasicSoundAttr soundAttr, BasicParticleAttr particleAttr) {
         super(basicAttr.basicDurability());
         this.basicAttr = basicAttr;
         this.soundAttr = soundAttr;
+        this.particleAttr = particleAttr;
     }
 
     @Override
@@ -44,24 +54,19 @@ public class BasicSubsystemStaticAttr extends AbstractSubsystemStaticAttr {
      * @param passDamage 是否传递伤害至子系统持有者
      * @param limitDamage 是否限制伤害传递值至子系统剩余耐久度，例如40伤害，子系统剩余耐久度为20，则只会传递20伤害给持有者
      * @param hidden 是否隐藏子系统在HUD等处的显示，常用于纯粹提供模型部位损坏差分的无功能子系统
-     * @param particles 所有类型通用的粒子表现配置，见 {@link BasicParticleAttr}
      */
     public record BasicAttr(
             float basicDurability,
             boolean passDamage,
             boolean limitDamage,
-            boolean hidden,
-            BasicParticleAttr particles
+            boolean hidden
     ) {
         public static final MapCodec<BasicAttr> CODEC =
                 RecordCodecBuilder.mapCodec(instance -> instance.group(
                         Codec.FLOAT.optionalFieldOf("basic_durability", 20f).forGetter(BasicAttr::basicDurability),
                         Codec.BOOL.optionalFieldOf("pass_damage", true).forGetter(BasicAttr::passDamage),
                         Codec.BOOL.optionalFieldOf("limit_damage", false).forGetter(BasicAttr::limitDamage),
-                        Codec.BOOL.optionalFieldOf("hidden", false).forGetter(BasicAttr::hidden),
-                        BasicParticleAttr.CODEC.codec()
-                                .optionalFieldOf("particles", BasicParticleAttr.DEFAULT)
-                                .forGetter(BasicAttr::particles)
+                        Codec.BOOL.optionalFieldOf("hidden", false).forGetter(BasicAttr::hidden)
                 ).apply(instance, BasicAttr::new));
     }
 
@@ -99,7 +104,7 @@ public class BasicSubsystemStaticAttr extends AbstractSubsystemStaticAttr {
     /**
      * 基础粒子属性，所有子系统共有的粒子表现。
      *
-     * <p>解码结果挂在 {@link BasicAttr} 上，因此型号 JSON 里的 {@code particles} 是一个顶层对象，
+     * <p>型号 JSON 里的 {@code particles} 是一个顶层对象，
      * 与 {@link BasicSoundAttr} 的 {@code sounds} 同级。触发时机由子系统基类统一判定，
      * 内容只声明"喷什么"，不声明"喷多久"——持续时间由粒子定义自己的
      * {@code emitter_lifetime_once.active_time} 决定。</p>
@@ -120,6 +125,20 @@ public class BasicSubsystemStaticAttr extends AbstractSubsystemStaticAttr {
                         .optionalFieldOf("on_destroyed", DEFAULT.onDestroyed)
                         .forGetter(BasicParticleAttr::onDestroyed)
         ).apply(instance, BasicParticleAttr::new)).validate(BasicParticleAttr::validateOnDestroyed);
+
+        /** 普通型号在顶层绑定一次。专属型号使用自己的粒子字段并在其中平铺通用效果。 */
+        public static final MapCodec<BasicParticleAttr> FIELD = CODEC.codec().optionalFieldOf("particles", DEFAULT);
+
+        /**
+         * 资源编解码时把通用粒子键平铺到专属粒子对象。
+         *
+         * @param getter 从专属粒子属性取得通用字段
+         * @param <T> 专属粒子属性类型
+         * @return 不增加 JSON 层次的字段组
+         */
+        public static <T> RecordCodecBuilder<T, BasicParticleAttr> basicParticles(Function<T, BasicParticleAttr> getter) {
+            return RecordCodecBuilder.of(getter, CODEC);
+        }
 
         public BasicParticleAttr {
             onDestroyed = List.copyOf(onDestroyed);

@@ -103,6 +103,7 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
 
     public static final MapCodec<WeaponControllerSubsystemStaticAttr> CODEC = RecordCodecBuilder.<WeaponControllerSubsystemStaticAttr>mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             FIRE_MODE_CODEC.optionalFieldOf("fire_mode").forGetter(a -> a.explicitModes ? Optional.empty() : Optional.of(a.getDefaultFireMode())),
             MODES.optionalFieldOf("fire_modes").forGetter(a -> a.explicitModes ? Optional.of(a.fireModes) : Optional.empty()),
             Codec.STRING.optionalFieldOf("default_fire_mode").forGetter(a -> a.explicitModes
@@ -115,8 +116,8 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
             FireControlConfig.FIELD.forGetter(WeaponControllerSubsystemStaticAttr::getFireControl),
             Codec.BOOL.optionalFieldOf("track_locked_target", false).forGetter(WeaponControllerSubsystemStaticAttr::isTrackLockedTarget),
             Aim.CODEC.optionalFieldOf("aim").forGetter(WeaponControllerSubsystemStaticAttr::getAim)
-    ).apply(instance, (basic, pattern, modes, id, rates, interval, tolerance, inputs, sounds, fireControl, trackLockedTarget, aim) ->
-            new WeaponControllerSubsystemStaticAttr(basic, pattern, modes, id, rates, interval, tolerance, inputs, sounds,
+    ).apply(instance, (basic, particleAttr, pattern, modes, id, rates, interval, tolerance, inputs, sounds, fireControl, trackLockedTarget, aim) ->
+            new WeaponControllerSubsystemStaticAttr(basic, particleAttr, pattern, modes, id, rates, interval, tolerance, inputs, sounds,
                     fireControl, trackLockedTarget, aim.orElse(null))))
             .validate(a -> a.mixedFields ? DataResult.error(() -> "fire_modes conflicts with top-level fire_mode or ripple_interval")
                     : DataResult.success(a));
@@ -134,6 +135,7 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
      * 内容包加载时构造武器站的静态型号，主线程和物理线程只读。
      *
      * @param basicAttr 子系统通用属性
+     * @param particleAttr 通用粒子配置
      * @param pattern 单模式型号的选管方式
      * @param modes 按声明顺序读取的模式表
      * @param id 默认模式翻译键
@@ -147,11 +149,11 @@ public class WeaponControllerSubsystemStaticAttr extends BasicSubsystemStaticAtt
      * @param aim 站级跟瞄与后坐参数，为空时直接使用期望点
      */
     private WeaponControllerSubsystemStaticAttr(
-            BasicAttr basicAttr, Optional<FireMode> pattern, Optional<Map<String, WeaponFireMode>> modes,
+            BasicAttr basicAttr, BasicParticleAttr particleAttr, Optional<FireMode> pattern, Optional<Map<String, WeaponFireMode>> modes,
             Optional<String> id, List<Float> fireRates, Optional<Float> rippleInterval, float aimToleranceDeg,
             List<String> controlInputs, BasicSoundAttr sounds, FireControlConfig fireControl, boolean trackLockedTarget,
             @Nullable Aim aim) {
-        super(basicAttr, sounds);
+        super(basicAttr, sounds, particleAttr);
         this.aim = aim;
         this.explicitModes = modes.isPresent();
         this.mixedFields = explicitModes && (pattern.isPresent() || rippleInterval.isPresent());

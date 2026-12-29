@@ -131,7 +131,7 @@ abstract public class AbstractSubsystemAttr {
      */
     public List<ResourceLocation> getDestroyedParticles() {
         return getStaticAttr() instanceof BasicSubsystemStaticAttr basic
-                ? basic.getBasicAttr().particles().onDestroyed()
+                ? basic.getParticleAttr().onDestroyed()
                 : List.of();
     }
 

@@ -23,6 +23,7 @@ public class BatterySubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<BatterySubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.FLOAT.optionalFieldOf("max_stored_energy", 50000f).forGetter(BatterySubsystemStaticAttr::getMaxStoredEnergy),
             Codec.FLOAT.optionalFieldOf("max_charge_rate", 1000f).forGetter(BatterySubsystemStaticAttr::getMaxChargeRate),
             Codec.FLOAT.optionalFieldOf("max_discharge_rate", 2000f).forGetter(BatterySubsystemStaticAttr::getMaxDischargeRate),
@@ -31,11 +32,12 @@ public class BatterySubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     protected BatterySubsystemStaticAttr(
             BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             float maxStoredEnergy,
             float maxChargeRate,
             float maxDischargeRate,
             BasicSoundAttr sounds) {
-        super(basicAttr, sounds);
+        super(basicAttr, sounds, particleAttr);
         this.maxStoredEnergy = maxStoredEnergy;
         this.maxChargeRate = maxChargeRate;
         this.maxDischargeRate = maxDischargeRate;

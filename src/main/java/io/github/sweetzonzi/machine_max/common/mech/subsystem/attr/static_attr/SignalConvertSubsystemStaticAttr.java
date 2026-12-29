@@ -14,7 +14,7 @@ import org.jetbrains.annotations.ApiStatus;
 public class SignalConvertSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     protected SignalConvertSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr) {
-        super(basicAttr, BasicSoundAttr.DEFAULT);
+        super(basicAttr, BasicSoundAttr.DEFAULT, BasicParticleAttr.DEFAULT);
     }
 
     @Override
