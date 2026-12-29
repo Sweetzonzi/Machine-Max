@@ -1,13 +1,16 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
+import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.util.PPhase;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.jme3.math.Vector3f;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
+import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileManager;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
@@ -119,6 +122,75 @@ public final class IdealSeekerGameTest {
         json.add("tags", tags);
         for (var tag : source.getTags()) tags.add(tag.toString());
         return json;
+    }
+
+    /**
+     * 服务端主线程安排测试，物理线程让无重力弹竖直穿过空中固定点，检查回转后的实际速度。
+     * @param helper 当前测试世界及断言入口
+     */
+    @GameTest(template = "part_foundation", batch = BATCH)
+    public static void turnsBackAfterPassingFixedPoint(GameTestHelper helper) {
+        var source = (BallisticProjectileType) MMDynamicRes.SERVER_PROJECTILE_TYPES.get(
+                ResourceLocation.parse("machine_max:152mm_9m133_atgm"));
+        var json = cartridge(source);
+        json.getAsJsonObject("external").addProperty("drag_factor", 0);
+        json.add("seeker", JsonParser.parseString("{\"type\":\"machine_max:ideal\"}"));
+        json.getAsJsonObject("guidance").add("limits", JsonParser.parseString("""
+                {"reference_area":1,"induced_drag_coefficient":0,"max_turn_rate_dps":180}
+                """));
+        var type = BallisticProjectileType.CODEC.codec().parse(JsonOps.INSTANCE, json).getOrThrow();
+        type.setRegistryKey(source.getRegistryKey());
+        var level = helper.getLevel();
+        var physics = SparkLevel.getPhysicsLevel(level);
+        var point = Vec3.atCenterOf(helper.absolutePos(new BlockPos(3, 48, 3)));
+        var result = new CompletableFuture<String>();
+        physics.submitImmediateTask(PPhase.PRE, () -> {
+            var start = new Vector3f((float) point.x, (float) point.y - 2, (float) point.z);
+            var round = new BallisticProjectile(level, type, start, new Vector3f(0, 20, 0), null);
+            round.bindIdealSeeker(null, point, 0);
+            round.addToLevel();
+            var pm = ObjectManager.getOrCreateProjectileManager(level);
+            class Flight {
+                boolean crossed;
+                double lastDistanceSq;
+
+                /**
+                 * 物理线程逐步核对越过、掉头、距离缩短的顺序，允许不同世界坐标下的回转用时有差异。
+                 * @return Spark 任务的空结果
+                 */
+                kotlin.Unit sample() {
+                    int i = pm.findIndexByObjId(round.getId());
+                    if (i < 0) {
+                        result.complete("弹丸退场前未完成回转，是否越过目标 " + crossed);
+                        return null;
+                    }
+                    if (pm.targetX[i] != (float) point.x || pm.targetY[i] != (float) point.y
+                            || pm.targetZ[i] != (float) point.z) {
+                        result.complete("飞行中丢失了固定点 " + point);
+                    } else {
+                        double dx = pm.targetX[i] - pm.posX[i], dy = pm.targetY[i] - pm.posY[i];
+                        double dz = pm.targetZ[i] - pm.posZ[i];
+                        double distanceSq = dx * dx + dy * dy + dz * dz;
+                        if (dy < 0 && pm.velY[i] > 0) crossed = true;
+                        if (crossed && pm.velY[i] < 0 && distanceSq < lastDistanceSq
+                                && dx * pm.velX[i] + dy * pm.velY[i] + dz * pm.velZ[i] > 0) {
+                            result.complete(null);
+                        }
+                        lastDistanceSq = distanceSq;
+                    }
+                    if (result.isDone()) round.destroy();
+                    else physics.submitDelayedTask(PPhase.POST, 1, this::sample);
+                    return null;
+                }
+            }
+            physics.submitDelayedTask(PPhase.POST, 1, new Flight()::sample);
+            return null;
+        });
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(result.isDone(), "等待回转采样"))
+                .thenExecute(() -> {
+                    if (result.join() != null) helper.fail(result.join());
+                })
+                .thenSucceed();
     }
 
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 120)
@@ -243,7 +315,8 @@ public final class IdealSeekerGameTest {
             var tb = EntityTarget.of(b);
             shoot(ideal, ta, ta.point(1));
             shoot(ideal, tb, tb.point(1));
-            memory = muzzle.add(forward.scale(60)).add(0, 2, 0);
+            // 模拟向上离架后才转向地面。出膛速度与到固定点的方向夹角超过 90°。
+            memory = muzzle.add(side.scale(60)).subtract(forward.scale(10));
             shoot(ideal, new PositionTarget(memory), memory);
             command = muzzle.add(forward.scale(80));
             shoot(ideal, null, command);

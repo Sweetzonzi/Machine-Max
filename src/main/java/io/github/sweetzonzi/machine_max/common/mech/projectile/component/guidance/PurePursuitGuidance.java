@@ -23,7 +23,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
  */
 public record PurePursuitGuidance(float turnGain, AuthorityLimits limits) implements GuidanceLaw {
 
-    /** 几何退化阈值：视线长度、转弯轴幅值（即 sinθ）低于此值即不给指令 */
+    /** 视线长度或转弯轴幅值（sinθ）低于此值时按几何退化处理。 */
     private static final float GEOMETRY_EPS = 1e-5f;
 
     public static final MapCodec<PurePursuitGuidance> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
@@ -39,14 +39,11 @@ public record PurePursuitGuidance(float turnGain, AuthorityLimits limits) implem
     }
 
     /**
-     * 计算无约束指令加速度。
-     * <p>
-     * 守卫（任一命中即本步不给指令，交回弹道）：
-     * <ul>
-     *   <li>{@code |r| < ε} — 目标与弹重合，视为到达</li>
-     *   <li>{@code |v| < MIN_SPEED} — 低速下 a/v 发散</li>
-     *   <li>{@code |v̂ × r̂| < ε} — 已对准或完全反向，转弯轴退化</li>
-     * </ul>
+     * 物理线程计算无约束指令加速度。目标恰在正后方时转弯平面不唯一，
+     * 允许回转的弹种选定一个平面起转，视线偏离速度轴后按实际视线转弯。
+     * @param ctx 本步弹体、目标与回转许可
+     * @param out 指令加速度（米/秒²），重合、低速、已对准或无可用转弯轴时清零
+     * @return 本步是否产生有效转向指令
      */
     @Override
     public boolean computeCommandAcceleration(GuidanceContext ctx, Vector3f out) {
@@ -71,15 +68,27 @@ public record PurePursuitGuidance(float turnGain, AuthorityLimits limits) implem
         float axisX = vhatY * rhatZ - vhatZ * rhatY;
         float axisY = vhatZ * rhatX - vhatX * rhatZ;
         float axisZ = vhatX * rhatY - vhatY * rhatX;
-        float sinTheta = (float) Math.sqrt(axisX * axisX + axisY * axisY + axisZ * axisZ);
-        if (sinTheta < GEOMETRY_EPS) return false;
-
         float cosTheta = Math.clamp(vhatX * rhatX + vhatY * rhatY + vhatZ * rhatZ, -1.0f, 1.0f);
+        float axisSq = axisX * axisX + axisY * axisY + axisZ * axisZ;
+        if (axisSq < GEOMETRY_EPS * GEOMETRY_EPS) {
+            if (cosTheta >= 0f || !ctx.turnAtOpposition()) return false;
+            // 从世界 Y、X 轴中选与速度更垂直的一根做叉积，水平飞行优先向上，竖直飞行向 +X。
+            if (Math.abs(vhatY) <= Math.abs(vhatX)) {
+                axisX = -vhatZ;
+                axisY = 0f;
+                axisZ = vhatX;
+            } else {
+                axisX = 0f;
+                axisY = vhatZ;
+                axisZ = -vhatY;
+            }
+            axisSq = axisX * axisX + axisY * axisY + axisZ * axisZ;
+        }
         float theta = (float) Math.acos(cosTheta);
         float omega = turnGain * theta;
 
-        float invSin = 1f / sinTheta;
-        float normX = axisX * invSin, normY = axisY * invSin, normZ = axisZ * invSin;
+        float invAxisLength = 1f / (float) Math.sqrt(axisSq);
+        float normX = axisX * invAxisLength, normY = axisY * invAxisLength, normZ = axisZ * invAxisLength;
 
         // (n̂ · ω) × v
         out.set(

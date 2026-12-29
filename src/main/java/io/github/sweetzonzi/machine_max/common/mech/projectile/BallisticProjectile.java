@@ -161,6 +161,8 @@ public class BallisticProjectile extends DestroyableObject
     @Nullable private volatile Target trackedTarget;
     @Nullable private Vec3 initialTarget;
     private long committedBatch;
+    // 本弹是否曾向固定点接近，留给引信判定使用。接近记录不影响导引头取点。
+    private boolean approachedPoint;
 
     /**
      * 物理线程在出膛时接收主线程已确认的本发分配。固定点无活动引用。
@@ -172,10 +174,12 @@ public class BallisticProjectile extends DestroyableObject
         trackedTarget = point == null ? null : target;
         initialTarget = point;
         committedBatch = batch;
+        approachedPoint = false;
     }
 
     /**
-     * 物理线程在本弹积分前更新当前行。失锁时放弃实例并沿用最后有效点，飞过固定点后停止制导。
+     * 物理线程在本弹积分前更新当前行。失锁时释放实例并沿用最后有效点。
+     * 飞过固定点后继续提供同一坐标，允许制导律指挥回转。
      * @param manager 本世界投射物管理器
      * @param i 本次遍历的行号，不跨步保存
      * @param sample 本批共用的临时输出
@@ -198,14 +202,11 @@ public class BallisticProjectile extends DestroyableObject
             }
             trackedTarget = null;
         }
-        if (Float.isNaN(manager.targetX[i])) return;
+        if (approachedPoint || Float.isNaN(manager.targetX[i])) return;
         double dx = manager.targetX[i] - manager.posX[i];
         double dy = manager.targetY[i] - manager.posY[i];
         double dz = manager.targetZ[i] - manager.posZ[i];
-        if (dx * manager.velX[i] + dy * manager.velY[i] + dz * manager.velZ[i] < 0
-                || dx == 0 && dy == 0 && dz == 0) {
-            manager.targetX[i] = manager.targetY[i] = manager.targetZ[i] = Float.NaN;
-        }
+        approachedPoint = dx * manager.velX[i] + dy * manager.velY[i] + dz * manager.velZ[i] > 0;
     }
 
     /** 物理线程冻结的目标实例与本次接触数据，主线程发布前核对归属。 */

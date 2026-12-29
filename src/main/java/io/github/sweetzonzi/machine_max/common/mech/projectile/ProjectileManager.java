@@ -1555,8 +1555,8 @@ public class ProjectileManager {
             // ——— 制导项：在 Euler 积分前追加一个指令加速度，不改变既有积分结构 ———
             // 目标无效（NaN）→ 本步不给指令，交回纯弹道
             float guideAccX = 0f, guideAccY = 0f, guideAccZ = 0f;
-            if (type.getSeeker() == BallisticProjectileType.Seeker.IDEAL
-                    && destroyable instanceof BallisticProjectile guidedRound) {
+            boolean ideal = type.getSeeker() == BallisticProjectileType.Seeker.IDEAL;
+            if (ideal && destroyable instanceof BallisticProjectile guidedRound) {
                 guidedRound.updateIdealSeeker(this, i, targetSample);
             }
             if (type.hasGuidance() && !Float.isNaN(targetX[i])) {
@@ -1565,7 +1565,7 @@ public class ProjectileManager {
                         posX[i], posY[i], posZ[i],
                         velX[i], velY[i], velZ[i],
                         targetX[i], targetY[i], targetZ[i],
-                        mass, radius, rho);
+                        mass, radius, rho, ideal);
                 if (type.getGuidance().computeAcceleration(guidanceCtx, guidanceAccel)) {
                     guideAccX = guidanceAccel.x;
                     guideAccY = guidanceAccel.y;

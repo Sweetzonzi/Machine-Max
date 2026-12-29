@@ -22,10 +22,32 @@ package io.github.sweetzonzi.machine_max.common.mech.projectile.component.guidan
  * @param mass       质量（kg）
  * @param radius     弹体半径（m），用于解析缺省的参考面积
  * @param airDensity 当前位置的归一化空气密度 ρ(h)
+ * @param turnAtOpposition 目标恰在正后方时，是否允许制导律自行选择转弯平面
  */
 public record GuidanceContext(
     float posX, float posY, float posZ,
     float velX, float velY, float velZ,
     float targetX, float targetY, float targetZ,
-    float mass, float radius, float airDensity
-) {}
+    float mass, float radius, float airDensity,
+    boolean turnAtOpposition
+) {
+    /**
+     * 物理线程或离线解算使用指令制导的约定，目标正好在后方时不指定转弯平面。
+     * @param posX 当前位置 X（米）
+     * @param posY 当前位置 Y（米）
+     * @param posZ 当前位置 Z（米）
+     * @param velX 当前速度 X（米/秒）
+     * @param velY 当前速度 Y（米/秒）
+     * @param velZ 当前速度 Z（米/秒）
+     * @param targetX 目标位置 X（米）
+     * @param targetY 目标位置 Y（米）
+     * @param targetZ 目标位置 Z（米）
+     * @param mass 弹体质量（千克）
+     * @param radius 弹体半径（米）
+     * @param airDensity 当前位置的归一化空气密度
+     */
+    public GuidanceContext(float posX, float posY, float posZ, float velX, float velY, float velZ,
+                           float targetX, float targetY, float targetZ, float mass, float radius, float airDensity) {
+        this(posX, posY, posZ, velX, velY, velZ, targetX, targetY, targetZ, mass, radius, airDensity, false);
+    }
+}
