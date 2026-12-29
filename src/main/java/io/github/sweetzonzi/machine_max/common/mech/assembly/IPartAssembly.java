@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.assembly;
 
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPartType;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPartHitDamage;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
@@ -185,6 +186,17 @@ public interface IPartAssembly {
     // ========================================
     // 物理
     // ========================================
+
+    /**
+     * 权威物理线程借用来源所在的实际连通分量。仅在宿主的求解前作用域内有效。
+     *
+     * @param source 施力来源，必须为本装配体在世的动态子零件
+     * @return 本步共享的质量与施力接口，未挂入、冻结、来源失效或步外返回 null
+     */
+    @Nullable
+    default AssemblyDynamics dynamics(SubPart source) {
+        return source != null && source.part.assembly == this ? getSubsystemController().dynamics(source) : null;
+    }
 
     /** 请求唤醒装配体的刚体；不挂入物理空间，也不变更载具的活跃资格。 */
     void activatePhysics();

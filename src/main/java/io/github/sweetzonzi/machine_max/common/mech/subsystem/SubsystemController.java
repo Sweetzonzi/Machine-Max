@@ -16,6 +16,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyDynamics;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyTopology;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
@@ -327,6 +328,38 @@ public class SubsystemController implements ISignalBus {
         var batch = new SubsystemSyncPayload(assemblyId, entries, false, weaponEvents);
         weaponEvents = List.of();
         VehicleRoiManager.sendRuntime((ServerLevel) level, assembly, batch);
+    }
+
+    @Getter(lombok.AccessLevel.NONE)
+    private final AssemblyDynamics.Step physicsStep = new AssemblyDynamics.Step();
+
+    /**
+     * 宿主在求解前控制逻辑开始时调用。物理线程独占作用域，结束时须在 finally 中关闭。
+     *
+     * @param owner 持有本控制器的装配体
+     * @param dt 本步时长，s。无效值不提供施力接口
+     */
+    public void beginPhysicsStep(IPartAssembly owner, double dt) {
+        if (owner.getSubsystemController() != this || owner.getLevel() != level) {
+            throw new IllegalArgumentException("Wrong assembly physics owner");
+        }
+        physicsStep.begin(owner, dt);
+    }
+
+    /** 物理线程在宿主退出求解前回调时解除本步借用。 */
+    public void endPhysicsStep() {
+        physicsStep.end();
+    }
+
+    /**
+     * 物理线程查询来源对应的连通分量，供控制器、设备和外部宿主共同使用。
+     *
+     * @param source 本步施力来源
+     * @return 来源不可用或不在当前权威物理步时返回 null
+     */
+    @Nullable
+    public AssemblyDynamics dynamics(SubPart source) {
+        return physicsStep.dynamics(source);
     }
 
     /** 物理 tick 前调用所有子系统的 onPrePhysicsTick（物理引擎步进前更新控制量） */

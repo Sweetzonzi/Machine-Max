@@ -770,13 +770,14 @@ public class ObjectManager {
     public static void onPrePhysicsTick(PhysicsLevelTickEvent.Pre event) {
         Level mcLevel = event.getLevel().getMcLevel();
         // 碰撞结算器必须先开始新子步，再执行各载具的物理业务
-        collisionSettlement(mcLevel).beginStep(
-                event.getLevel().getTps() > 0 ? 1f / event.getLevel().getTps() : 0f);
+        int tps = event.getLevel().getTps();
+        double dt = tps > 0 ? 1d / tps : 0;
+        collisionSettlement(mcLevel).beginStep((float) dt);
         var drive = drives.get(mcLevel);
         if (drive != null) drive.owners.clear();
         for (var vehicle : runningVehicles(mcLevel).values()) {
             if (!isVehicleActive(vehicle)) continue;
-            vehicle.prePhysicsTick();
+            vehicle.prePhysicsTick(dt);
             if (drive != null) drive.owners.add(vehicle.getSubsystemController());
         }
         ProjectileManager pm = levelProjectileManagers.get(mcLevel);

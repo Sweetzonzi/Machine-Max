@@ -694,26 +694,43 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         tickCount++;
     }
 
+    /** 物理线程按当前物理世界的有效频率推进单次求解前逻辑。 */
     public void prePhysicsTick() {
-        // 诊断合计发布已完成的上一物理步：控制器在本步开头采样时读取上一物理步的完整合计，
-        // 不含采样点之后才施加的气动与张力
-        aeroForceLastStep.set(aeroForceStep);
-        aeroForceStep.set(0f, 0f, 0f);
-        trackTensionLastStep = trackTensionStep;
-        trackTensionStep = 0f;
-        subSystemController.prePhysicsTick();
-        // 动画物理刻与主线程 tick 必须同门控：否则物理线程持续写入共享 pose 而主线程不发布，导致渲染冻结
-        if (inLoadedChunk && !isRemoved) {
-            for (RegularPart part : topology.installedParts()) {
-                part.onPrePhysicsTick();
-            }
-            subSystemController.postAnimationPhysicsTick();
-            if (!level.isClientSide()) {
-                for (TrackLink link : trackLinks) {
-                    link.applyTension();
-                    link.applyWaterForces();
+        int tps = SparkLevel.getPhysicsLevel(level).getTps();
+        if (tps > 0) prePhysicsTick(1d / tps);
+    }
+
+    /**
+     * 物理线程在控制器和动画处理期间共享当前步长与质量属性，不跨步保留成员快照。
+     *
+     * @param dt 事件给出的本步时长，s。非正或非有限值跳过
+     */
+    public void prePhysicsTick(double dt) {
+        if (!(dt > 0) || !Double.isFinite(dt)) return;
+        subSystemController.beginPhysicsStep(this, dt);
+        try {
+            // 诊断合计发布已完成的上一物理步：控制器在本步开头采样时读取上一物理步的完整合计，
+            // 不含采样点之后才施加的气动与张力
+            aeroForceLastStep.set(aeroForceStep);
+            aeroForceStep.set(0f, 0f, 0f);
+            trackTensionLastStep = trackTensionStep;
+            trackTensionStep = 0f;
+            subSystemController.prePhysicsTick();
+            // 动画物理刻与主线程 tick 必须同门控：否则物理线程持续写入共享 pose 而主线程不发布，导致渲染冻结
+            if (inLoadedChunk && !isRemoved) {
+                for (RegularPart part : topology.installedParts()) {
+                    part.onPrePhysicsTick();
+                }
+                subSystemController.postAnimationPhysicsTick();
+                if (!level.isClientSide()) {
+                    for (TrackLink link : trackLinks) {
+                        link.applyTension();
+                        link.applyWaterForces();
+                    }
                 }
             }
+        } finally {
+            subSystemController.endPhysicsStep();
         }
     }
 
