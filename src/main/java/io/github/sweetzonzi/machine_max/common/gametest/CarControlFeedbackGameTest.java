@@ -544,23 +544,41 @@ public final class CarControlFeedbackGameTest {
             controller.onPrePhysicsTick();
             helper.assertTrue(gearbox.isClutched(), "松开离合踏板后变速箱应恢复接合");
 
-            // 按住型 HAND_BRAKE 与驻车切换型 TOGGLE_HAND_BRAKE 各自独立
+            // 按住型 HAND_BRAKE 与驻车切换型 TOGGLE_HAND_BRAKE 各自独立，且手刹制动量瞬时生效/释放
             helper.assertFalse(controller.handBrake, "初始手刹应关闭");
+            helper.assertTrue(controller.actualHandBrake == 0f, "初始手刹制动量应为 0");
             driver.setRegularInputSignal(KeyInputMapping.HAND_BRAKE, 0);
             controller.onPrePhysicsTick();
             helper.assertTrue(controller.handBrake, "按住 HAND_BRAKE 应拉起手刹");
+            helper.assertTrue(controller.actualHandBrake == 1f, "按住 HAND_BRAKE 同一步手刹制动量应立即达到 1");
 
             driver.setRegularInputSignal(KeyInputMapping.TOGGLE_HAND_BRAKE, 0);
             controller.onPrePhysicsTick();
             helper.assertTrue(controller.handBrake, "按住期间切换驻车手刹应保持拉起");
+            helper.assertTrue(controller.actualHandBrake == 1f, "驻车手刹接管期间制动量应保持 1");
 
             driver.setRegularInputSignal(KeyInputMapping.HAND_BRAKE, 1);
             controller.onPrePhysicsTick();
             helper.assertTrue(controller.handBrake, "松开按住型手刹后，已切换拉起的驻车手刹应继续保持");
+            helper.assertTrue(controller.actualHandBrake == 1f, "仅松开按住型手刹时驻车手刹制动量应保持 1");
 
             driver.setRegularInputSignal(KeyInputMapping.TOGGLE_HAND_BRAKE, 0);
             controller.onPrePhysicsTick();
             helper.assertFalse(controller.handBrake, "再次切换驻车手刹后手刹应完全释放");
+            helper.assertTrue(controller.actualHandBrake == 0f, "释放手刹同一步制动量应立即归零");
+
+            // 自动手刹起步松开同样在同一步清零 actualHandBrake，不拖尾
+            player.setData(MMAttachments.getCONTROL_PREFERENCE(), new ControlPreferenceAttachment(
+                    ControlPreference.ALWAYS_DISABLED, ControlPreference.ALWAYS_ENABLED, ControlPreference.FOLLOW_VEHICLE, true, false));
+            driver.setRegularInputSignal(KeyInputMapping.TOGGLE_HAND_BRAKE, 0);
+            controller.onPrePhysicsTick();
+            helper.assertTrue(controller.handBrake && controller.actualHandBrake == 1f, "重新拉起驻车手刹应立即生效");
+            controller.getOverrideCountDown().put(controller, 0f);
+            controller.moveInput = new byte[]{0, 0, 100, 0, 0, 0};
+            controller.moveInputConflict = new byte[]{0, 0, 100, 0, 0, 0};
+            controller.onPrePhysicsTick();
+            helper.assertFalse(controller.handBrake, "踩油门起步应自动解除驻车手刹");
+            helper.assertTrue(controller.actualHandBrake == 0f, "自动解除驻车手刹同一步制动量应立即归零");
         }, done);
 
         helper.startSequence()
