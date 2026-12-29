@@ -60,6 +60,10 @@ public class SubsystemController implements ISignalBus {
     private List<WeaponControllerSubsystem> weaponStations = List.of();
     @Getter(lombok.AccessLevel.NONE)
     private List<LauncherSubsystem> weaponTubes = List.of();
+    /** 按宿主安装顺序发布，外部控制器按实例选择设备，不同部件允许同名。 */
+    private volatile List<ThrusterSubsystem> thrusters = List.of();
+    @Getter(lombok.AccessLevel.NONE)
+    private final ThrusterForces thrust = new ThrusterForces();
     public final EnergyGrid energyGrid = new EnergyGrid();
     private static final ThreadLocal<Level> PRE_PHYSICS_LEVEL = new ThreadLocal<>();
 
@@ -344,11 +348,16 @@ public class SubsystemController implements ISignalBus {
             throw new IllegalArgumentException("Wrong assembly physics owner");
         }
         physicsStep.begin(owner, dt);
+        if (physicsStep.seconds() > 0 && !thrusters.isEmpty()) thrust.begin(thrusters, physicsStep);
     }
 
     /** 物理线程在宿主退出求解前回调时解除本步借用。 */
     public void endPhysicsStep() {
-        physicsStep.end();
+        try {
+            if (physicsStep.seconds() > 0) thrust.end();
+        } finally {
+            physicsStep.end();
+        }
     }
 
     /**
@@ -379,7 +388,10 @@ public class SubsystemController implements ISignalBus {
                     subsystem.onPrePhysicsTick();
                 }
             }
-            energyGrid.prePhysicsTick(getPhysicsTps());
+            double dt = physicsStep.seconds();
+            if (dt > 0) thrust.preparePower();
+            energyGrid.prePhysicsTick(dt > 0 ? (float) (1d / dt) : getPhysicsTps());
+            if (dt > 0) thrust.deliver();
         } finally {
             if (previous == null) PRE_PHYSICS_LEVEL.remove();
             else PRE_PHYSICS_LEVEL.set(previous);
@@ -476,6 +488,8 @@ public class SubsystemController implements ISignalBus {
                 .map(WeaponControllerSubsystem.class::cast).toList();
         weaponTubes = ordered.stream().filter(LauncherSubsystem.class::isInstance)
                 .map(LauncherSubsystem.class::cast).toList();
+        thrusters = ordered.stream().filter(ThrusterSubsystem.class::isInstance)
+                .map(ThrusterSubsystem.class::cast).toList();
         allSubsystems = Collections.unmodifiableSet(ordered);
         bindingRevision++;
     }
@@ -502,7 +516,10 @@ public class SubsystemController implements ISignalBus {
 
     /** 脱离生命周期；转移给其它装配体的实例保持订阅与 attach 状态，由接收方按新顺序注册。 */
     private void detachSubsystem(AbstractSubsystem subSystem, boolean transferToAnotherVehicle) {
-        if (transferToAnotherVehicle) return;
+        if (transferToAnotherVehicle) {
+            if (subSystem instanceof ThrusterSubsystem thruster) thruster.transferred();
+            return;
+        }
         subSystem.detachIfAttached();
         unsubscribe(subSystem);
     }

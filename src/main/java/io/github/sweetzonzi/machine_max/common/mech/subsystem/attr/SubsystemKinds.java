@@ -24,6 +24,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.RegenAmmoRackSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SightSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ThrusterSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TransmissionSubsystemAttr;
@@ -52,6 +53,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.R
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.RegenAmmoRackSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.SeatSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.SightSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ThrusterSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TrackControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TrackDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TransmissionSubsystemStaticAttr;
@@ -133,6 +135,7 @@ public final class SubsystemKinds {
         register("item_storage", ItemStorageSubsystemAttr.CODEC, ItemStorageSubsystemStaticAttr.CODEC);
         register("fast_item_storage", FastItemStorageSubsystemAttr.CODEC, FastItemStorageSubsystemStaticAttr.CODEC);
         register("engine", EngineSubsystemAttr.CODEC, EngineSubsystemStaticAttr.CODEC);
+        register("thruster", ThrusterSubsystemAttr.CODEC, ThrusterSubsystemStaticAttr.CODEC);
         register("motor", MotorSubsystemAttr.CODEC, MotorSubsystemStaticAttr.CODEC);
         register("car_controller", CarControllerSubsystemAttr.CODEC, CarControllerSubsystemStaticAttr.CODEC);
         register("motorbike_controller", MotorbikeControllerSubsystemAttr.CODEC, MotorbikeControllerSubsystemStaticAttr.CODEC);
