@@ -1,0 +1,165 @@
+package io.github.sweetzonzi.machine_max.common.mech.subsystem;
+
+import cn.solarmoon.spark_core.util.SparkMathKt;
+import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.FastItemStorageSubsystemAttr;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.List;
+
+/** 无菜单的一槽储物架。服务端只用同步字段持有整叠物品，客户端读取挂架快照。 */
+public final class FastItemStorageSubsystem extends BasicSubsystem {
+    private static final String TAG_ITEM = "Item";
+    private static final EntityDataAccessor<ItemStack> ITEM =
+            SynchedEntityData.defineId(FastItemStorageSubsystem.class, EntityDataSerializers.ITEM_STACK);
+
+    public final FastItemStorageSubsystemAttr attr;
+
+    /**
+     * 主线程按安装项创建空架，存档内容由 {@link #loadData} 恢复。
+     *
+     * @param owner 宿主子零件
+     * @param name 子系统实例名
+     * @param attr 模型挂点和型号配置
+     */
+    public FastItemStorageSubsystem(ISubsystemHost owner, String name, FastItemStorageSubsystemAttr attr) {
+        super(owner, name, attr);
+        this.attr = attr;
+    }
+
+    /**
+     * 主线程登记唯一的物品槽。全量同步和变化包使用同一份物品数据。
+     *
+     * @param builder 本实例的同步字段构造器
+     */
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(ITEM, ItemStack.EMPTY);
+    }
+
+    /**
+     * 主线程和渲染线程只读。整叠替换才能使同步字段标脏，调用方禁止原地修改。
+     *
+     * @return 当前展示的物品，空槽为 {@link ItemStack#EMPTY}
+     */
+    public ItemStack getStoredItem() {
+        return synchedData.get(ITEM);
+    }
+
+    /**
+     * 主线程构建交互连线时查询型号接受的频道。
+     *
+     * @return 只读的交互频道列表
+     */
+    @Override
+    public List<String> getAcceptedChannels() {
+        return attr.getStaticAttribute().interactInputs;
+    }
+
+    /**
+     * 两端主线程据此选择交互目标，实际取放由服务端复核玩家和距离。
+     *
+     * @return 挂架处于工作状态时为真
+     */
+    @Override
+    public boolean isInteractable() {
+        return isActive();
+    }
+
+    /**
+     * 服务端主线程处理通用交互键。玩家主手和单槽整叠互换，副手与背包其他槽保持原状。
+     * 客户端收到的交互回放只消费事件，手持和挂架由各自的权威同步更新。
+     *
+     * @param entity 交互区选中的操作者
+     * @return 非玩家或双方皆空时放行，资格失效时拒绝，交换成功时消费本次交互
+     */
+    @Override
+    public SignalResult onInteract(LivingEntity entity) {
+        if (!(entity instanceof Player player)) return SignalResult.PASS;
+        if (!isInteractable() || !player.isAlive() || player.isSpectator() || player.level() != getLevel()
+                || !SeatSubsystem.canUseItems(player)) return SignalResult.FAIL;
+        if (getLevel().isClientSide()) return SignalResult.CONSUME;
+        if (!isAttached() || !ObjectManager.canInteractWithObject(getSubPart())) return SignalResult.FAIL;
+
+        var bounds = getSubPart().getPhysicsBoundingBox();
+        double reach = player.entityInteractionRange();
+        if (bounds == null || bounds.distanceToSqr(player.getEyePosition()) > reach * reach) return SignalResult.FAIL;
+
+        if (player.isUsingItem() && player.getUsedItemHand() == InteractionHand.MAIN_HAND) player.stopUsingItem();
+        ItemStack held = player.getMainHandItem();
+        ItemStack stored = getStoredItem();
+        if (held.isEmpty() && stored.isEmpty()) return SignalResult.PASS;
+        synchedData.set(ITEM, held.copy());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stored);
+        player.getInventory().setChanged();
+        player.containerMenu.broadcastChanges();
+        return SignalResult.CONSUME;
+    }
+
+    /**
+     * 主线程响应耐久耗尽。服务端将槽内物品交给世界，修复后从空槽开始。
+     */
+    @Override
+    public void onDestroyed() {
+        super.onDestroyed();
+        dropStoredItem();
+    }
+
+    /**
+     * 主线程结束挂接。服务端只掉落尚未随整车快照收纳的物品。
+     */
+    @Override
+    public void onDetach() {
+        super.onDetach();
+        dropStoredItem();
+    }
+
+    /** 主线程，整车收纳已将库存写入快照，清空现场副本以免拆离时重复掉落。 */
+    void discardStoredItems() {
+        synchedData.set(ITEM, ItemStack.EMPTY);
+    }
+
+    /** 服务端主线程先清空槽位再生成掉落实体，保证摧毁与拆离连续发生时只掉落一次。 */
+    private void dropStoredItem() {
+        if (getLevel().isClientSide()) return;
+        ItemStack stored = getStoredItem();
+        if (stored.isEmpty()) return;
+        discardStoredItems();
+        var pos = SparkMathKt.toVec3(getSubPart().getPosition());
+        getLevel().addFreshEntity(new ItemEntity(getLevel(), pos.x, pos.y, pos.z, stored));
+    }
+
+    /**
+     * 主线程恢复完整物品组件，空标签对应空槽。
+     *
+     * @param data 子系统存档
+     */
+    @Override
+    public void loadData(CompoundTag data) {
+        super.loadData(data);
+        synchedData.set(ITEM, ItemStack.parseOptional(getLevel().registryAccess(), data.getCompound(TAG_ITEM)));
+    }
+
+    /**
+     * 主线程保存整叠物品及其组件，空槽写入空标签。
+     *
+     * @param data 子系统存档
+     * @return 填入当前状态的存档
+     */
+    @Override
+    public CompoundTag saveData(CompoundTag data) {
+        super.saveData(data);
+        data.put(TAG_ITEM, getStoredItem().saveOptional(getLevel().registryAccess()));
+        return data;
+    }
+}
