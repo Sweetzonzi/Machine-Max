@@ -246,7 +246,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     @Nullable
     public AABB getActorBounds() {
         AABB result = null;
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             for (SubPart subPart : part.subParts.values()) {
                 AABB subPartBounds = subPart.getPhysicsBoundingBox();
                 if (subPartBounds == null) continue;
@@ -346,7 +346,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         } catch (Exception e) {
             trackLinks.forEach(TrackLink::dispose);
             subSystemController.discardUninitialized();
-            for (RegularPart part : partMap.values()) {
+            for (RegularPart part : topology.installedParts()) {
                 part.assembly = null;
                 part.discardUnattached();
             }
@@ -451,7 +451,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 清空先于首跳表重建与发现，新绑定面对的是空槽；后续业务 tick、物理采样与主线程反馈重新填充。
      */
     public void clearSignalStorage() {
-        SignalTopology.clearSignalStorage(partMap.values(), subSystemController);
+        SignalTopology.clearSignalStorage(topology.installedParts(), subSystemController);
     }
 
     /**
@@ -466,7 +466,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 于是跨零件的交互区停在一个接线尚未完成的快照上。
      */
     public void rebuildSignalTargets() {
-        SignalTopology.rebuildSignalTargets(partMap.values());
+        SignalTopology.rebuildSignalTargets(topology.installedParts());
     }
 
     private static HpRecalcMode modeFor(VehicleStructureChangeEvent.Reason reason) {
@@ -528,11 +528,12 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
     private float calculateMaxHpFromParts() {
         float result = 0f;
-        for (RegularPart part : partMap.values()) {
+        var parts = topology.installedParts();
+        for (RegularPart part : parts) {
             result += Math.max(0f, part.getVehicleDurabilityContribution());
         }
-        if (result <= 0 && !partMap.isEmpty()) { // 回退取第一个部件的最大耐久度
-            result += partMap.values().stream().toList().getFirst().getSharedMaxDurability();
+        if (result <= 0 && !parts.isEmpty()) { // 回退取第一个部件的最大耐久度
+            result += parts.getFirst().getSharedMaxDurability();
         }
         return Math.max(0f, result);
     }
@@ -567,7 +568,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private void markDestroyed() {
         this.synchedData.set(DATA_DESTROYED_ID, true);
         setHp(0f);
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             for (SubPart subPart : part.subParts.values()) {
                 if (!subPart.isDestroyed()) {
                     subPart.setDestroyed();
@@ -636,7 +637,9 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         Vec3 newPos = new Vec3(0, 0, 0);
         Vec3 newVel = new Vec3(0, 0, 0);
         int count = 0;
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
+            // 前一个部件被移除时可能分车，跳过已随分量迁出的快照成员。
+            if (part.assembly != this) continue;
             // 摧毁状态只有服务端有权威：客户端通过子零件同步标志推导，移除统一由 PartRemovePayload 驱动
             if (!level.isClientSide()) {
                 part.tickDestroyState();
@@ -665,7 +668,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             }
             this.velocity = newVel.scale((double) 1 / count);//更新载具形心速度
         }
-        if (partMap.values().isEmpty() || this.position.y < -1024) {
+        if (partMap.isEmpty() || this.position.y < -1024) {
             ObjectManager.removeVehicle(this);//移除掉出世界的载具
             return;
         }
@@ -701,7 +704,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         subSystemController.prePhysicsTick();
         // 动画物理刻与主线程 tick 必须同门控：否则物理线程持续写入共享 pose 而主线程不发布，导致渲染冻结
         if (inLoadedChunk && !isRemoved) {
-            for (RegularPart part : partMap.values()) {
+            for (RegularPart part : topology.installedParts()) {
                 part.onPrePhysicsTick();
             }
             subSystemController.postAnimationPhysicsTick();
@@ -717,7 +720,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     public void postPhysicsTick() {
         if (!level.isClientSide && statusSyncCountDown > 0) statusSyncCountDown--;
         subSystemController.postPhysicsTick();
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             part.onPostPhysicsTick();
         }
     }
@@ -754,7 +757,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      */
     public void activate() {
         SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
-            for (RegularPart part : partMap.values()) part.subParts.values().forEach(subPart -> subPart.body.activate());
+            for (RegularPart part : topology.installedParts()) part.subParts.values().forEach(subPart -> subPart.body.activate());
             return null;
         });
     }
@@ -765,7 +768,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             if (physicsFrozen) return;
             physicsFrozen = true;
             SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
-                for (RegularPart part : partMap.values()) {
+                for (RegularPart part : topology.installedParts()) {
                     for (SubPart subPart : part.subParts.values()) {
                         var body = subPart.body;
                         if (!body.isInWorld()) continue;
@@ -782,7 +785,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         if (testInstance != null) {
             physicsFrozen = false;
             SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
-                for (RegularPart part : partMap.values()) {
+                for (RegularPart part : topology.installedParts()) {
                     for (SubPart subPart : part.subParts.values()) {
                         var body = subPart.body;
                         if (!body.isInWorld()) continue;
@@ -802,7 +805,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      */
     private void freezePhysicsForTerrainWaitNow() {
             Vector3f zero = new Vector3f(0f, 0f, 0f);
-            for (RegularPart part : partMap.values()) {
+            for (RegularPart part : topology.installedParts()) {
                 for (SubPart subPart : part.subParts.values()) {
                     PhysicsRigidBody body = subPart.body;
                     if (!body.isInWorld()) continue;
@@ -824,7 +827,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
             Vector3f unit = new Vector3f(1f, 1f, 1f);
             Vector3f zero = new Vector3f(0f, 0f, 0f);
-            for (RegularPart part : partMap.values()) {
+            for (RegularPart part : topology.installedParts()) {
                 for (SubPart subPart : part.subParts.values()) {
                     PhysicsRigidBody body = subPart.body;
                     if (!body.isInWorld()) continue;
@@ -931,7 +934,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
     public void updateTotalMass() {
         this.totalMass = 0;
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.nodes()) {
             this.totalMass += part.totalMass;
         }
     }
@@ -989,7 +992,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 PacketDistributor.sendToPlayersInDimension((ServerLevel) level, new PartRemovePayload(uuid, partUuid, splitIds));
             }
             boolean split = components.size() > 1;
-            if (partMap.values().isEmpty() && !level.isClientSide())
+            if (partMap.isEmpty() && !level.isClientSide())
                 ObjectManager.removeVehicle(this);//如果所有部件都被移除，则销毁载具
             else {
                 if (isPhysicsAttached()) this.activate();
@@ -1170,6 +1173,13 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private boolean attachConnectorAcrossVehicles(AbstractConnector advancedConnector, SimpleConnector simpleConnector, VehicleCore donorVehicle) {
         if (!level.isClientSide() && (!ObjectManager.canInteractWithVehicle(this)
                 || !ObjectManager.canInteractWithVehicle(donorVehicle))) return false;
+        // 在接合或转移首个部件之前拒绝旧存档中的重号，避免两车只完成部分合并。
+        for (UUID id : donorVehicle.partMap.keySet()) {
+            if (partMap.containsKey(id)) {
+                MachineMax.LOGGER.warn("载具 {} 与 {} 具有重复部件 {}，取消合并", uuid, donorVehicle.uuid, id);
+                return false;
+            }
+        }
         boolean attached = advancedConnector.attach(simpleConnector);
         if (!attached) return false;
 
@@ -1230,7 +1240,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             return;
         }
         float mergedHp = this.getHp() + donorVehicle.getHp();
-        var movedParts = List.copyOf(donorVehicle.partMap.values());
+        var movedParts = donorVehicle.topology.installedParts();
         this.absorbVehicle(donorVehicle);
         // 收到合并包时，被吸收载具可能已经登记，但物理挂入尚未完成。
         movedParts.forEach(RegularPart::addToLevel);
@@ -1510,7 +1520,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
     private void moveRelatively(Vector3f delta) {
         Transform transform = new Transform();
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             part.rootSubPart.body.getTransform(transform);
             transform.setTranslation(transform.getTranslation().add(delta));
             part.setTransform(transform);
@@ -1535,7 +1545,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private void applyTransform(Transform transform) {
         Transform inverse = null;
         Transform partWorld = new Transform();
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             part.rootSubPart.body.getTransform(partWorld);
             if (inverse == null) {
                 // 以第一个部件的根零件当前世界姿态作为整车参考姿态
@@ -1566,7 +1576,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             if (subsystem instanceof LauncherSubsystem launcher) launcher.stopClientFmodFire();
             if (subsystem instanceof TurretDriverSubsystem turret) turret.stopClientSound();
         }
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             for (SubPart subPart : part.subParts.values()) subPart.collisionHandler.effectManager.stopAll();
         }
     }
@@ -1574,7 +1584,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     public void onAddToLevel() {
         // 崩溃根因已实测确认为"两运动学体间的关节"（Bullet 不支持），与加入顺序无关。
         // 此处保持先刚体后关节的顺序作为工程惯例：连接器 addToLevel 内部经 submitImmediateTask 保证刚体入世界后再 addJoint
-        partMap.values().forEach(RegularPart::addToLevel);
+        topology.installedParts().forEach(RegularPart::addToLevel);
         trackLinks.forEach(TrackLink::onAddToLevel);
         // 装配完成后的第一次全量重建。模板与存档载具在构造期不在世界里，每次接线都会跳过
         // onStructureChanged（它同时负责发事件与发包），于是构造期按部件逐个建立的表就停在
@@ -1610,7 +1620,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         roiRadius = 0;
         rebuildSignalTargets();
         subSystemController.applyPendingValues();
-        partMap.values().forEach(part -> part.subParts.values().forEach(SubPart::snapPresentationPose));
+        topology.installedParts().forEach(part -> part.subParts.values().forEach(SubPart::snapPresentationPose));
         // 摘下期间车辆可能移动很远。首次渲染和本轮视锥判定都以新快照为准。
         position = oldPosition = presentationCenter();
     }
@@ -1623,7 +1633,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         subSystemController.stopWeaponPresentation();
         stopClientSoundEffects();
         for (TrackLink link : trackLinks) link.stopClientActivity();
-        for (RegularPart part : partMap.values()) for (SubPart subPart : part.subParts.values()) {
+        for (RegularPart part : topology.installedParts()) for (SubPart subPart : part.subParts.values()) {
             subPart.freezePresentationPose();
             subPart.orderedConnectors().forEach(VisualEffectHelper.attachPoints::remove);
         }
@@ -1631,7 +1641,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
     /** 物理线程：整体挂入已登记结构，保留对象身份，不登记 ID、不另行投递任务。 */
     public void attachToWorld() {
-        for (RegularPart part : partMap.values()) part.attachToWorld();
+        for (RegularPart part : topology.installedParts()) part.attachToWorld();
         if (!level.isClientSide()) for (TrackLink link : trackLinks) link.attachToWorld();
         if (!level.isClientSide() && !isVehicleTerrainReady()) {
             waitingForTerrain = true;
@@ -1644,8 +1654,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     /** 物理线程：先摘除所有约束，再摘刚体和触发体；保留结构、伤害队列和 ID。 */
     public void detachFromWorld() {
         for (TrackLink link : trackLinks) link.detachFromWorld();
-        for (RegularPart part : partMap.values()) part.subParts.values().forEach(SubPart::detachConnectorConstraints);
-        for (RegularPart part : partMap.values()) part.detachFromWorld();
+        for (RegularPart part : topology.installedParts()) part.subParts.values().forEach(SubPart::detachConnectorConstraints);
+        for (RegularPart part : topology.installedParts()) part.detachFromWorld();
         physicsAttached = false;
     }
 
@@ -1681,12 +1691,12 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         trackLinks.clear();
         subSystemController.destroy(dropItems);
         // 先收集全车的约束清理，再收集刚体清理。主线程可以随即释放结构表。
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             for (SubPart subPart : part.subParts.values()) {
                 for (AbstractConnector connector : subPart.orderedConnectors()) connector.destroyInBatch(cleanup);
             }
         }
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             part.destroyAfterConstraints(cleanup);
         }
         topology.clear();
@@ -1795,7 +1805,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         double zMax = -Float.MAX_VALUE;
         Vector3f min = new Vector3f();
         Vector3f max = new Vector3f();
-        for (RegularPart part : this.partMap.values()) {
+        for (RegularPart part : this.topology.installedParts()) {
             for (SubPart subPart : part.subParts.values()) {
                 var state = PhysicsBodyExtensionKt.stateOf(subPart.body);
                 state.getCachedBoundingBox().getMin(min);
@@ -1837,7 +1847,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private Vec3 presentationCenter() {
         if (partMap.isEmpty()) return position;
         Vec3 center = Vec3.ZERO;
-        for (var part : partMap.values()) center = center.add(part.rootSubPart.getPresentationPosition());
+        for (var part : topology.installedParts()) center = center.add(part.rootSubPart.getPresentationPosition());
         return center.scale(1.0 / partMap.size());
     }
 
@@ -1849,7 +1859,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      */
     private float presentationRadius(Vec3 center) {
         float maxDistance = 0f;
-        for (RegularPart part : this.partMap.values()) {
+        for (RegularPart part : this.topology.installedParts()) {
             for (SubPart subPart : part.subParts.values()) {
                 float distance = (float) center.distanceTo(subPart.getPresentationPosition());
                 float radius = subPart.collisionShape.maxRadius() + distance;
@@ -1963,7 +1973,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      */
     @Override
     public void broadcastInteractionEvent(String eventName) {
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             part.triggerInteractionEvent(eventName);
         }
     }
@@ -2034,8 +2044,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     /**
      * 按全车碰撞几何投影到参考根子零件的局部轴，再计算有向包围盒的特征尺寸。
      *
-     * <p>参考根取部件设计质量最大的普通部件的根子零件，质量相同时取部件 UUID 字符串序
-     * 最小者；选择不读取位姿，因此整车整体旋转时局部尺寸与观察方向分量保持同值。各子零件
+     * <p>参考根取部件设计质量最大的普通部件的根子零件，质量相同时取最早安装的部件。
+     * 选择不读取位姿，因此整车整体旋转时局部尺寸与观察方向分量保持同值。各子零件
      * 当前朝向参与求包络，炮塔转动会改变整车轮廓。只读取主线程当前物理同步位姿与已构建的
      * 物理碰撞形状，不读取客户端渲染剔除盒。</p>
      *
@@ -2057,7 +2067,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         double maxY = Double.NEGATIVE_INFINITY;
         double maxZ = Double.NEGATIVE_INFINITY;
         boolean found = false;
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             for (SubPart subPart : part.subParts.values()) {
                 if (subPart.isRemoved || subPart.collisionShape == null) continue;
                 Quaternion relativeBody = inverseReference.mult(
@@ -2103,12 +2113,10 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     @Nullable
     private SubPart findVisualReferenceSubPart() {
         RegularPart selected = null;
-        for (RegularPart part : partMap.values()) {
+        for (RegularPart part : topology.installedParts()) {
             SubPart root = part.rootSubPart;
             if (root == null || root.isRemoved) continue;
-            if (selected == null || part.totalMass > selected.totalMass
-                    || (part.totalMass == selected.totalMass
-                    && part.uuid.toString().compareTo(selected.uuid.toString()) < 0)) {
+            if (selected == null || part.totalMass > selected.totalMass) {
                 selected = part;
             }
         }
@@ -2134,18 +2142,12 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     /**
      * 获取载具上所有 {@link SeatSubsystem}（座位）。
      *
-     * <p>顺序只由结构决定：<b>部件 UUID 升序 → 子零件声明序 → 子系统声明序</b>。这个顺序不读位姿、
-     * 不读名字、不读会话计数器，因此炮塔转动、悬挂起伏都改变不了编号；存档恢复后 UUID 不变，
-     * 编号也不变。用同一份蓝图重新放置会生成新 UUID，编号可能变——编号只承诺“同一台载具在其
-     * 生命周期内稳定”。</p>
+     * <p>按部件安装序、子零件声明序、子系统声明序编号。同一模板的独立副本与存档恢复的
+     * 座位编号相同。拆分保留相对顺序，合并时供体座位追加到末尾。</p>
      */
     public List<SeatSubsystem> getAllSeats() {
-        List<UUID> partIds = new ArrayList<>(partMap.keySet());
-        Collections.sort(partIds);
         List<SeatSubsystem> seats = new ArrayList<>();
-        for (UUID partId : partIds) {
-            RegularPart part = partMap.get(partId);
-            if (part == null) continue;
+        for (RegularPart part : topology.installedParts()) {
             for (SubPart subPart : part.subParts.values()) {
                 for (AbstractSubsystem subsystem : subPart.ownSubsystems()) {
                     if (subsystem instanceof SeatSubsystem seat) seats.add(seat);

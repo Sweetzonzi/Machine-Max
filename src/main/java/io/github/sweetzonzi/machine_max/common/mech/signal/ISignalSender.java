@@ -132,7 +132,7 @@ public interface ISignalSender {
         }
     }
 
-    /** 稳定身份比较：部件 UUID → SubPart 名 → 寻址名，与哈希顺序无关。用于总线订阅者。 */
+    /** 总线订阅者与同级发送者均按安装序、子零件声明序、子系统声明序仲裁。 */
     public static int compareBusSubscribers(ISignalReceiver a, ISignalReceiver b) {
         return compareIdentity(a, b);
     }
@@ -143,21 +143,33 @@ public interface ISignalSender {
     }
 
     private static int compareIdentity(Object a, Object b) {
-        int result = ownerPartKey(a).compareTo(ownerPartKey(b));
-        if (result != 0) return result;
-        result = subPartName(a).compareTo(subPartName(b));
-        if (result != 0) return result;
+        if (a == b) return 0;
+        SubPart left = subPartOf(a);
+        SubPart right = subPartOf(b);
+        if (left != right) {
+            if (left == null) return -1;
+            if (right == null) return 1;
+            if (left.part != right.part) {
+                int order = Integer.compare(installationIndex(left), installationIndex(right));
+                if (order != 0) return order;
+            }
+            int order = Integer.compare(left.declarationIndex, right.declarationIndex);
+            if (order != 0) return order;
+        }
+        if (left != null && right != null) {
+            int order = Integer.compare(subsystemOrder(left, a), subsystemOrder(right, b));
+            if (order != 0) return order;
+        }
         return addressOf(a).compareTo(addressOf(b));
     }
 
-    private static String ownerPartKey(Object receiver) {
-        SubPart subPart = subPartOf(receiver);
-        return subPart == null ? "" : subPart.getPart().uuid.toString();
+    private static int installationIndex(SubPart subPart) {
+        var host = subPart.part.assembly;
+        return host == null ? -1 : host.getTopology().installedParts().indexOf(subPart.part);
     }
 
-    private static String subPartName(Object receiver) {
-        SubPart subPart = subPartOf(receiver);
-        return subPart == null ? "" : subPart.name;
+    private static int subsystemOrder(SubPart part, Object receiver) {
+        return receiver instanceof AbstractSubsystem subsystem ? part.subsystemIndex(subsystem) : Integer.MAX_VALUE;
     }
 
     private static SubPart subPartOf(Object receiver) {

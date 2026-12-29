@@ -27,6 +27,13 @@ public class GuiToggleAction extends AbstractGuiAction {
 
     @NotNull @Override public GuiActionType type() { return GuiActionType.TOGGLE; }
 
+    @Override
+    public GuiToggleAction instantiate() {
+        var copy = new GuiToggleAction(label, channel, pin, targets);
+        copy.active = active;
+        return copy;
+    }
+
     public boolean isActive() { return active; }
     public boolean flip() { this.active = !this.active; return this.active; }
     public void setActive(boolean active) { this.active = active; }

@@ -7,6 +7,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.util.data.PosRotVelVel;
 import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
@@ -16,8 +17,11 @@ import org.jetbrains.annotations.NotNull;
 import org.joml.Quaternionf;
 
 import java.util.HashMap;
-import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 @Getter
 public class SubPartData {
     public final int id;// 零件的ID
@@ -141,6 +145,22 @@ public class SubPartData {
         this.posRotVelVel = posRotVelVel;
         this.connectorData = connectorData;
         this.subsystemData = subsystemData;
+    }
+
+    /** 放置时按槽位复制并改写内部部件引用。未识别的槽和其它 NBT 原样深拷贝。 */
+    public SubPartData forPlacement(PosRotVelVel pose, Map<String, AbstractSubsystemAttr> slots, Map<UUID, UUID> partIds) {
+        var states = copyTags(subsystemData);
+        states.forEach((slot, state) -> {
+            var subsystem = slots.get(slot);
+            if (subsystem != null) subsystem.remapPartReferences(state, partIds);
+        });
+        return new SubPartData(id, durabilityRatio, pose, customConnectors, copyTags(connectorData), states);
+    }
+
+    private static Map<String, CompoundTag> copyTags(Map<String, CompoundTag> tags) {
+        Map<String, CompoundTag> copy = LinkedHashMap.newLinkedHashMap(tags.size());
+        tags.forEach((name, tag) -> copy.put(name, tag.copy()));
+        return copy;
     }
 
     /**

@@ -16,10 +16,12 @@ import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import lombok.AccessLevel;
 import lombok.Getter;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Getter
 abstract public class AbstractSubsystemAttr {
@@ -49,6 +51,13 @@ abstract public class AbstractSubsystemAttr {
     }
 
     public abstract AbstractSubsystem createSubsystem(ISubsystemHost owner, String name);
+
+    /**
+     * 从模板或物品生成副本时，在本子系统独有的 NBT 副本上更新内部部件引用。
+     * 只处理本类型声明的部件字段。映射覆盖整个装配体，包含尚未构造的后续部件。
+     * 玩家、外部实体、嵌套物品等独立身份保留原值。普通读档和网络恢复不调用此方法。
+     */
+    public void remapPartReferences(CompoundTag data, Map<UUID, UUID> partIds) {}
 
     public static final Codec<Map<String, List<String>>> SIGNAL_TARGETS_CODEC = Codec.unboundedMap(
             Codec.STRING,

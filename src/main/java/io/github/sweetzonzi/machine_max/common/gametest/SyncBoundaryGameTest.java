@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import com.jme3.math.Transform;
+import com.mojang.serialization.MapCodec;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
@@ -9,11 +10,16 @@ import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.CustomConnectorData;
+import io.github.sweetzonzi.machine_max.common.mech.part.data.SubPartData;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.ISubsystemHost;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartData;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackMemberRef;
+import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleActivityPayload;
@@ -23,6 +29,7 @@ import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -407,6 +414,92 @@ public final class SyncBoundaryGameTest {
         } finally {
             ObjectManager.removeVehicle(vehicle, false);
         }
+    }
+
+    /** 一份模板反复放置和收纳后重放，所有引用应只落在当前实例中。 */
+    @GameTest(template = "part_foundation", batch = BATCH)
+    public static void placementRemapsInstalledPartsAndTracks(GameTestHelper helper) {
+        var ids = new HashSet<UUID>();
+        int connections = 0, tracks = 0;
+        for (VehicleData template : MMDynamicRes.TEMPLATES.values()) {
+            // 载具原 UUID 可以与首个部件相同，两者独立分配。
+            var first = template.parts.values().iterator().next();
+            var original = template.withNewUUID(UUID.fromString(first.uuid));
+            for (int pass = 0; pass < 2; pass++) {
+                var copy = original.instantiate(helper.getLevel());
+                helper.assertTrue(!copy.uuid.equals(original.uuid) && ids.add(copy.uuid), "载具 UUID 未刷新");
+                helper.assertTrue(copy.parts.size() == original.parts.size(), "部件数量改变");
+                var remap = new LinkedHashMap<UUID, UUID>();
+                var parts = copy.parts.entrySet().iterator();
+                for (var old : original.parts.values()) {
+                    var entry = parts.next();
+                    var part = entry.getValue();
+                    var key = UUID.fromString(part.uuid);
+                    helper.assertTrue(entry.getKey().equals(part.uuid) && !part.uuid.equals(old.uuid) && ids.add(key),
+                            "新实例部件身份重复或索引与部件不一致");
+                    helper.assertTrue(part.registryKey.equals(old.registryKey) && part.variant.equals(old.variant),
+                            "安装序或变体改变");
+                    remap.put(UUID.fromString(old.uuid), key);
+                }
+                helper.assertTrue(copy.connections.size() == original.connections.size(), "连接丢失");
+                for (int i = 0; i < copy.connections.size(); i++) {
+                    var edge = copy.connections.get(i);
+                    var old = original.connections.get(i);
+                    helper.assertTrue(edge.partUuidA.equals(remap.get(old.partUuidA))
+                                    && edge.partUuidS.equals(remap.get(old.partUuidS))
+                                    && edge.subPartNameA.equals(old.subPartNameA)
+                                    && edge.subPartNameS.equals(old.subPartNameS)
+                                    && edge.advConnectorName.equals(old.advConnectorName)
+                                    && edge.simpleConnectorName.equals(old.simpleConnectorName), "连接端点串车");
+                    connections++;
+                }
+                helper.assertTrue(copy.trackLinks.size() == original.trackLinks.size(), "履带丢失");
+                for (int i = 0; i < copy.trackLinks.size(); i++) {
+                    var link = copy.trackLinks.get(i);
+                    var old = original.trackLinks.get(i);
+                    var members = old.members().stream().map(ref ->
+                            new TrackMemberRef(remap.get(ref.partUuid()), ref.subPartName())).toList();
+                    helper.assertTrue(link.sprocket().partUuid().equals(remap.get(old.sprocket().partUuid()))
+                                    && link.sprocket().subPartName().equals(old.sprocket().subPartName())
+                                    && link.members().equals(members) && link.torn().equals(old.torn())
+                                    && link.sectionFill().equals(old.sectionFill()), "主动轮、铺设序或履带状态改变");
+                    tracks++;
+                }
+                original = copy;
+            }
+        }
+        helper.assertTrue(connections > 0 && tracks > 0, "模板应覆盖多部件和履带");
+        helper.succeed();
+    }
+
+    /** 同一个 UUID 同时作为内部部件和外部所有者出现，只改写声明过的槽位和字段。 */
+    @GameTest(template = "part_foundation", batch = BATCH)
+    public static void onlyDeclaredPartReferencesAreRebound(GameTestHelper helper) {
+        var original = MMDynamicRes.TEMPLATES.values().iterator().next();
+        var part = original.parts.values().iterator().next();
+        var sub = part.subParts.values().iterator().next();
+        var old = UUID.fromString(part.uuid);
+        var placed = UUID.randomUUID();
+        var state = new CompoundTag();
+        state.putUUID("part", old);
+        state.putUUID("owner", old);
+        var attr = new AbstractSubsystemAttr(ResourceLocation.parse("machine_max:reference_test")) {
+            @Override public MapCodec<? extends AbstractSubsystemAttr> codec() { throw new AssertionError(); }
+            @Override public AbstractSubsystem createSubsystem(ISubsystemHost host, String name) { throw new AssertionError(); }
+            @Override public void remapPartReferences(CompoundTag data, Map<UUID, UUID> ids) {
+                data.putUUID("part", ids.get(data.getUUID("part")));
+            }
+        };
+        var data = new SubPartData(sub.id, sub.durabilityRatio, sub.posRotVelVel, sub.customConnectors,
+                Map.of("hole", state), Map.of("known", state, "other", state));
+        var copy = data.forPlacement(sub.posRotVelVel, Map.of("known", attr), Map.of(old, placed));
+        var known = copy.subsystemData.get("known");
+        helper.assertTrue(known.getUUID("part").equals(placed) && known.getUUID("owner").equals(old),
+                "内部部件引用必须随新实例更新，外部身份必须保留");
+        helper.assertTrue(state.getUUID("part").equals(old) && copy.subsystemData.get("other").equals(state)
+                        && copy.subsystemData.get("other") != state && copy.connectorData.get("hole") != state,
+                "放置不得修改源快照或共用其它槽的可变 NBT");
+        helper.succeed();
     }
 
     /**

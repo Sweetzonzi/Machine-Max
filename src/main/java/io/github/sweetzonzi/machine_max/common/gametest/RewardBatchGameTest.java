@@ -291,7 +291,7 @@ public final class RewardBatchGameTest {
     @GameTest(template = "part_foundation", batch = "mmRewardBatch")
     public static void trackAndVehicleCreditThresholdHits(GameTestHelper helper) {
         var data = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("type59:type59"));
-        var vehicle = new VehicleCore(helper.getLevel(), data, PartRestoreMode.FULL_STATE);
+        var vehicle = new VehicleCore(helper.getLevel(), data.instantiate(helper.getLevel()), PartRestoreMode.FULL_STATE);
         try (var first = new RewardTestPlayer(helper); var second = new RewardTestPlayer(helper)) {
             var track = vehicle.getTrackLinks().getFirst();
             helper.assertTrue(track.isBuilt() && !track.isBroken(), "夹具必须有完整履带");
@@ -333,7 +333,7 @@ public final class RewardBatchGameTest {
      */
     @GameTest(template = "part_foundation", batch = "mmRewardBatch")
     public static void splitFragmentDestroyDoesNotCreditVehicleKill(GameTestHelper helper) {
-        var template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("type59:type59"));
+        var template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("type59:type59")).instantiate(helper.getLevel());
         var fragmentData = new VehicleData(template.name, UUID.randomUUID(), template.pos, template.min,
                 template.max, template.hpRatio, template.parts, template.connections, template.trackLinks,
                 template.meta, true);

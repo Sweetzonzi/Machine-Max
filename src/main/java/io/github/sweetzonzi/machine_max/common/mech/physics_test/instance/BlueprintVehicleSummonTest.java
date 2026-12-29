@@ -22,7 +22,6 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -74,7 +73,7 @@ public class BlueprintVehicleSummonTest extends BaseJoinPositionPhysicsTest<Vehi
             return null;
         }
         // readAdditionalData=true：读取模板保存的组装进度/纹理/耐久等附加数据，否则部件会以未组装（线框无材质）状态出现
-        VehicleCore vehicle = new VehicleCore(level, vehicleData.withNewUUID(UUID.randomUUID()), PartRestoreMode.FULL_STATE);
+        VehicleCore vehicle = new VehicleCore(level, vehicleData.instantiate(level), PartRestoreMode.FULL_STATE);
         setVehicleState(vehicle);
         return vehicle;
     }

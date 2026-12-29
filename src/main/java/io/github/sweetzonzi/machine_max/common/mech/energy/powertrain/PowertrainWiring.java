@@ -79,7 +79,7 @@ public final class PowertrainWiring {
 
     private PowertrainWiring(List<Mount> mounts) { this.mounts = List.copyOf(mounts); }
 
-    /** @return 按稳定键排序的只读安装列表 */
+    /** @return 按部件安装序和子系统声明序展开的只读安装列表 */
     public List<Mount> mounts() { return mounts; }
 
     /**
@@ -133,7 +133,6 @@ public final class PowertrainWiring {
             }
             mounts.add(new Mount(s, kind, outputs, hub));
         }
-        mounts.sort(Comparator.comparing(m -> m.key));
         return new PowertrainWiring(mounts);
     }
 

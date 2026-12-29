@@ -9,6 +9,7 @@ import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
@@ -28,16 +29,14 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 座位枚举顺序、控制组复位与乘员实体名称读取检查。
  *
- * <p>座次只由结构决定：部件 UUID 升序 → 子零件声明序 → 子系统声明序，不读位姿、名字与
+ * <p>座次只由结构决定：部件安装序 → 子零件声明序 → 子系统声明序，不读位姿、名字与
  * {@code SubPart#id}。跨座位的客户端骑乘迁移放在实测验收；停用的服务端下车流程使用实际代理实体。
  * 本文件覆盖座位枚举与“下一个座位”的候选集、代理实体可用性、控制组复位，以及乘员改名、缺失和
  * 离座时的名称读数。</p>
@@ -171,13 +170,11 @@ public final class SeatSwitchGameTest {
                 .orElseThrow(() -> new IllegalStateException("内容包里没有恰好带一个预设座椅子系统的普通部件"));
     }
 
-    /** 期望的座次：部件 UUID 升序 → 子零件声明序 → 子系统声明序。 */
-    private static List<SeatSubsystem> expectedSeatOrder(VehicleCore vehicle) {
-        List<UUID> partIds = new ArrayList<>(vehicle.partMap.keySet());
-        Collections.sort(partIds);
+    /** 期望的座次：部件安装序 → 子零件声明序 → 子系统声明序。 */
+    private static List<SeatSubsystem> expectedSeatOrder(RegularPart... installed) {
         List<SeatSubsystem> expected = new ArrayList<>();
-        for (UUID partId : partIds) {
-            for (SubPart subPart : vehicle.partMap.get(partId).subParts.values()) {
+        for (RegularPart part : installed) {
+            for (SubPart subPart : part.subParts.values()) {
                 for (AbstractSubsystem subsystem : subPart.ownSubsystems()) {
                     if (subsystem instanceof SeatSubsystem seat) expected.add(seat);
                 }
@@ -206,7 +203,7 @@ public final class SeatSwitchGameTest {
         Level level = helper.getLevel();
         RegularPart partA = PartFactory.createRegular(firstSelection.type(), firstSelection.variant(), level);
         RegularPart partB = PartFactory.createRegular(secondSelection.type(), secondSelection.variant(), level);
-        // 故意按 UUID 降序插入装配体，保证枚举结果不是碰巧继承插入顺序。
+        // 故意让首个部件的 UUID 更大，检验安装顺序与身份无关。
         boolean aHigher = partA.getUuid().compareTo(partB.getUuid()) > 0;
         RegularPart high = aHigher ? partA : partB;
         RegularPart low = aHigher ? partB : partA;
@@ -218,10 +215,13 @@ public final class SeatSwitchGameTest {
 
             List<SeatSubsystem> seats = vehicle.getAllSeats();
             helper.assertTrue(seats.size() >= 2, "多部件夹具应至少包含 2 个座位，实际 " + seats.size());
-            List<SeatSubsystem> expected = expectedSeatOrder(vehicle);
-            helper.assertTrue(seats.equals(expected), "座位枚举必须按 部件 UUID 升序 → 子零件声明序 → 子系统声明序");
-            helper.assertTrue(seats.getFirst().getSubPart().part == low,
-                    "UUID 较小的部件虽然晚加入，其座位仍必须排在前面");
+            List<SeatSubsystem> expected = expectedSeatOrder(high, low);
+            helper.assertTrue(seats.equals(expected), "座位枚举必须按 部件安装序 → 子零件声明序 → 子系统声明序");
+            helper.assertTrue(seats.getFirst().getSubPart().part == high,
+                    "先安装的部件应排在前面");
+            helper.assertTrue(ISignalSender.compareSenders(seats.getFirst(), seats.getLast()) < 0
+                            && ISignalSender.compareSenders(seats.getLast(), seats.getFirst()) > 0,
+                    "同优先级、同频道的座位按安装序仲裁");
             helper.assertTrue(vehicle.getAllSeats().equals(seats), "同一台载具反复枚举得到同一顺序");
 
             SeatSubsystem seat = seats.getFirst();
@@ -262,7 +262,10 @@ public final class SeatSwitchGameTest {
             int expected = -1;
             if (!presetId.equals(AbstractSubsystemAttr.NO_CONTROL_GROUP_PRESET)) {
                 ControlGroupSet preset = MMDynamicRes.CONTROL_GROUP_PRESETS.get(presetId);
-                if (preset != null) expected = preset.getActiveIndex();
+                if (preset != null) {
+                    helper.assertTrue(afterFirst != preset, "座位不能直接持有注册表的可变控制组");
+                    expected = preset.getActiveIndex();
+                }
             }
             helper.assertTrue(first == expected,
                     "复位值取该座位预设的默认活动组，没有预设时为 -1");
@@ -275,7 +278,8 @@ public final class SeatSwitchGameTest {
                     MMDynamicRes.CONTROL_GROUP_PRESETS.put(presetId, replacement);
                     try {
                         seat.restoreControlGroupPreset();
-                        helper.assertTrue(seat.getControlGroupSet().baseGroup == originalPreset.baseGroup,
+                        helper.assertTrue(seat.getControlGroupSet() != originalPreset
+                                        && seat.getControlGroupSet().baseGroup.name.equals(originalPreset.baseGroup.name),
                                 "注册表替换后，现存座位仍从构造时绑定的预设恢复");
                     } finally {
                         MMDynamicRes.CONTROL_GROUP_PRESETS.put(presetId, originalPreset);

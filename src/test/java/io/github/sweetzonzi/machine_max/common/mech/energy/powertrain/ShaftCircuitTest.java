@@ -39,10 +39,12 @@ class ShaftCircuitTest {
 
     @Test
     void bothInputsReachSameOpenDiffWithOriginalSignsAndIndependentLimits() {
-        var parts = List.of(node(r, AXLE), source(b, diff), split(), node(l, AXLE), source(a, gear),
-                node(gear, GEAR, out("out", diff, -3)));
+        var parts = List.of(source(a, gear), source(b, diff), node(gear, GEAR, out("out", diff, -3)),
+                split(), node(l, AXLE), node(r, AXLE));
         var circuit = circuit(parts, Set.of());
-        assertEquals(circuit.components(), circuit(parts.reversed(), Set.of()).components());
+        assertEquals(parts, circuit.components().getFirst());
+        var reverse = circuit(parts.reversed(), Set.of());
+        assertEquals(parts.reversed(), reverse.components().getFirst());
         assertEquals(1, circuit.components().size());
         var eq = new Transmission(circuit.components().getFirst());
         assertEquals(List.of(a, b, l, r), keys(eq.ports));
@@ -62,13 +64,32 @@ class ShaftCircuitTest {
         assertEquals(2, m.impulse(0, lambda));
         assertEquals(-5, m.impulse(1, lambda));
         assertEquals(4, m.impulse(4, lambda));
+
+        // 改变安装序会改变行列顺序。按物理端和执行器身份对应后，两套方程应一致。
+        var reversed = new Transmission(reverse.components().getFirst());
+        for (int i = 0; i < eq.limits.length; i++) {
+            int row = List.of(reversed.limits).indexOf(eq.limits[i]);
+            for (int j = 0; j < eq.ports.length; j++) {
+                int column = List.of(reversed.ports).indexOf(eq.ports[j]);
+                assertEquals(portImpulse(eq, i, j), portImpulse(reversed, row, column), 1e-12);
+            }
+        }
+    }
+
+    // 行按首个非零系数归一化。用机构正向 1 N·m·s 的实交冲量比较端口反力，保留行的符号与倍率。
+    private static double portImpulse(Transmission eq, int row, int column) {
+        double[] solved = new double[eq.limits.length];
+        solved[row] = eq.reduced.capacity(row, 1);
+        double recovered = eq.reduced.impulse(eq.shafts.length + row, solved);
+        assertEquals(1, Math.abs(recovered), 1e-12);
+        return eq.reduced.coefficient(row, column) * Math.copySign(solved[row], recovered);
     }
 
     @Test
     void insertionOfIdealOneToOneChangesNoPhysicalRowEvenWithAxleSortedFirst() {
-        var direct = circuit(List.of(source(r, l), node(l, AXLE)), Set.of());
-        var extended = circuit(List.of(source(r, gear), node(gear, GEAR,
-                out("out", l, 1)), node(l, AXLE)), Set.of());
+        var direct = circuit(List.of(node(l, AXLE), source(r, l)), Set.of());
+        var extended = circuit(List.of(node(l, AXLE), node(gear, GEAR,
+                out("out", l, 1)), source(r, gear)), Set.of());
         var x = new Transmission(direct.components().getFirst());
         var y = new Transmission(extended.components().getFirst());
         assertEquals(keys(x.ports), keys(y.ports));
@@ -86,8 +107,8 @@ class ShaftCircuitTest {
         assertEquals(READY, cut.states().get(b));
         assertEquals(3, cut.components().size());
         assertEquals(List.of(), List.of(new Transmission(cut.components().get(0)).limits));
-        assertEquals(List.of(b, r), keys(new Transmission(cut.components().get(1)).ports));
-        assertEquals(List.of(new Actuator(l, "")), List.of(new Transmission(cut.components().get(2)).limits));
+        assertEquals(List.of(r, b), keys(new Transmission(cut.components().get(2)).ports));
+        assertEquals(List.of(new Actuator(l, "")), List.of(new Transmission(cut.components().get(1)).limits));
         assertEquals(1, circuit(parts, Set.of()).components().size());
     }
 

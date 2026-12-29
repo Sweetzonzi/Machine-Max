@@ -24,7 +24,7 @@ import java.util.List;
  * 算出（{@link SeatMapLayout#snapshot}），发出去的是具体座位，不是方向或序号——服务端不排序，只校验。
  * 算不出目标时本地提示，不发包。</p>
  *
- * <p>编号就是座位图标记上的数字（结构顺序：部件 UUID 升序 → 子零件声明序 → 子系统声明序，从 1 起）。数字键默认同时是热栏键：按住换座键期间按下的
+ * <p>编号就是座位图标记上的数字（结构顺序：部件安装序 → 子零件声明序 → 子系统声明序，从 1 起）。数字键默认同时是热栏键：按住换座键期间按下的
  * 数字归换座，{@link #chordNumber} 吞掉对应的热栏点击（{@code ClientTickEvent.Pre} 早于原版
  * {@code Minecraft#handleKeybinds}），槽位因此不切。</p>
  *

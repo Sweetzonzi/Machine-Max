@@ -43,6 +43,11 @@ public class GuiSliderAction extends AbstractGuiAction {
 
     @NotNull @Override public GuiActionType type() { return GuiActionType.SLIDER; }
 
+    @Override
+    public GuiSliderAction instantiate() {
+        return new GuiSliderAction(label, channel, pin, targets, min, max, step, currentValue);
+    }
+
     public float getValue() { return currentValue; }
 
     public void setValue(float value) {

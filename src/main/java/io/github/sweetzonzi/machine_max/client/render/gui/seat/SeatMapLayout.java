@@ -4,7 +4,6 @@ import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.math.Quaternion;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
-import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
@@ -19,14 +18,12 @@ import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** 客户端装配体结构缓存。参考件的世界位姿由各消费方按采样相位读取。 */
@@ -122,7 +119,7 @@ public final class SeatMapLayout {
 
     /**
      * 结构快照：参考件只决定座位标记投影用的局部坐标系，不参与座次排序。
-     * <p>座次取自 {@link VehicleCore#getAllSeats()}（部件 UUID 升序 → 子零件声明序 → 子系统声明序），
+     * <p>座次取自 {@link VehicleCore#getAllSeats()}（部件安装序 → 子零件声明序 → 子系统声明序），
      * 与几何位姿、名字、会话计数器无关。</p>
      */
     private static Snapshot build(VehicleCore vehicle) {
@@ -132,15 +129,10 @@ public final class SeatMapLayout {
         return new Snapshot(reference, List.copyOf(vehicle.getAllSeats()), List.copyOf(subParts), bounds);
     }
 
-    /** 按部件 UUID 升序枚举子零件，让参考件选择与会话无关。 */
+    /** 按部件安装序枚举子零件，让参考件选择与会话无关。 */
     private static List<SubPart> collectSubParts(IPartAssembly assembly) {
-        var partMap = assembly.getPartMap();
-        List<UUID> partIds = new ArrayList<>(partMap.keySet());
-        Collections.sort(partIds);
         List<SubPart> subParts = new ArrayList<>();
-        for (UUID partId : partIds) {
-            AbstractPart<?> part = partMap.get(partId);
-            if (part == null) continue;
+        for (var part : assembly.getTopology().installedParts()) {
             subParts.addAll(part.subParts.values());
         }
         return subParts;
@@ -153,7 +145,7 @@ public final class SeatMapLayout {
      *
      * <p>使用子零件图，使同一部件内永久连接的车身、炮塔和座椅也参与分簇。</p>
      *
-     * <p>簇表用 {@link LinkedHashMap}：并列时取先枚举者（枚举序由部件 UUID 决定），因此同一台车
+     * <p>簇表用 {@link LinkedHashMap}：并列时取先枚举者（按拓扑安装序和子零件声明序），因此同一台车
      * 在同一次载入里结果稳定，不需要 {@code SubPart#id} 这类会话计数器做 tie-break。</p>
      */
     private static SubPart pickReference(List<SubPart> subParts, IPartAssembly assembly) {

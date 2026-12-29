@@ -762,20 +762,18 @@ public final class MMVehicleEntity extends LivingEntity implements IEntityWithCo
                 .build();
     }
 
-    /** 获取按稳定身份排序的当前可交互子零件。 */
+    /** 按部件安装序和子零件声明序获取当前可交互子零件。 */
     private List<SubPart> orderedSubParts(VehicleCore vehicle) {
-        return vehicle.partMap.values().stream()
+        return vehicle.getTopology().installedParts().stream()
                 .flatMap(part -> part.subParts.values().stream())
                 .filter(ObjectManager::canInteractWithObject)
-                .sorted(Comparator.comparing((SubPart subPart) -> subPart.part.uuid)
-                        .thenComparing(subPart -> subPart.name))
                 .toList();
     }
 
     /** 取载具结构顺序中的首个可交互子零件，供无几何来源伤害使用。 */
     @Nullable
     private SubPart firstInteractableSubPart(VehicleCore vehicle) {
-        for (RegularPart part : vehicle.partMap.values()) {
+        for (RegularPart part : vehicle.getTopology().installedParts()) {
             for (SubPart subPart : part.subParts.values()) {
                 if (ObjectManager.canInteractWithObject(subPart)) return subPart;
             }

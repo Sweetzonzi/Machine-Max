@@ -1237,7 +1237,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
             ControlGroupSet preset = boundControlGroupPreset;
             if (preset != null) {
                 weaponSelection.reset();
-                setControlGroupSet(new ControlGroupSet(preset.baseGroup, preset.groups, preset.getGuiActions(), preset.getActiveIndex()));
+                setControlGroupSet(preset.instantiate());
             }
         }
     }

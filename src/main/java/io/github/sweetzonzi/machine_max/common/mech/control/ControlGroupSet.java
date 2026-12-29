@@ -37,6 +37,12 @@ public class ControlGroupSet {
         this.activeIndex = activeIndex;
     }
 
+    /** 从内容包预设创建独立的运行态。座位之间只共享只读配置。 */
+    public ControlGroupSet instantiate() {
+        return new ControlGroupSet(baseGroup.instantiate(), groups.stream().map(ControlGroup::instantiate).toList(),
+                guiActions.stream().map(AbstractGuiAction::instantiate).toList(), activeIndex);
+    }
+
     /**
      * 获取当前激活的子控制组（若存在）。
      */

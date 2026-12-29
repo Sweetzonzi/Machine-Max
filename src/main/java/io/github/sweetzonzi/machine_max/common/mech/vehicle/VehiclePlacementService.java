@@ -23,10 +23,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.UUID;
 import java.util.function.ObjIntConsumer;
 
 /** 一份载具数据的放置几何及入世入口。实例只在所属世界的主线程使用。 */
@@ -236,27 +232,12 @@ public final class VehiclePlacementService {
         Quaternion rotation = rootRotation.mult(sourceToRoot);
         Matrix3f axes = rotation.toRotationMatrix();
         Vec3 rootPosition = placedRootPosition(groundAnchor, rootRotation);
-        Map<String, RegularPartData> parts = LinkedHashMap.newLinkedHashMap(source.parts.size());
-        for (var partEntry : source.parts.entrySet()) {
-            RegularPartData part = partEntry.getValue();
-            Map<String, SubPartData> subParts = HashMap.newHashMap(part.subParts.size());
-            for (var subEntry : part.subParts.entrySet()) {
-                SubPartData subPart = subEntry.getValue();
-                PosRotVelVel pose = subPart.posRotVelVel;
-                Transform placed = placeSubPart(pose, rotation, axes, rootPosition);
-                // 姿态和速度使用同一次整体旋转；只有位置需要平移。
-                PosRotVelVel placedPose = new PosRotVelVel(placed.getTranslation(),
-                        SparkMathKt.toQuaternionf(placed.getRotation()),
-                        axes.mult(pose.linearVel(), null), axes.mult(pose.angularVel(), null));
-                subParts.put(subEntry.getKey(), new SubPartData(subPart.id, subPart.durabilityRatio, placedPose, subPart.customConnectors,
-                        new HashMap<>(subPart.connectorData), new HashMap<>(subPart.subsystemData)));
-            }
-            parts.put(partEntry.getKey(), new RegularPartData(part.registryKey, part.name, part.uuid, part.variant,
-                    part.assemblingProgress, part.sharedDurabilityRatio, part.materialAssemblingProgress,
-                    part.assembling, part.destroyed, part.destroyTime, part.textureName, subParts, part.staleness, part.hitDecals));
-        }
         Vec3 pos = SparkMathKt.toVec3(placePosition(PhysicsHelperKt.toBVector3f(source.pos), axes, rootPosition));
-        return new VehicleData(source.name, UUID.randomUUID(), pos, bounds.getMinPosition().subtract(pos),
-                bounds.getMaxPosition().subtract(pos), source.hpRatio, parts, source.connections, source.trackLinks, source.meta);
+        return source.instantiate(level, pos, bounds.getMinPosition().subtract(pos), bounds.getMaxPosition().subtract(pos),
+                pose -> {
+                    Transform placed = placeSubPart(pose, rotation, axes, rootPosition);
+                    return new PosRotVelVel(placed.getTranslation(), SparkMathKt.toQuaternionf(placed.getRotation()),
+                            axes.mult(pose.linearVel(), null), axes.mult(pose.angularVel(), null));
+                });
     }
 }

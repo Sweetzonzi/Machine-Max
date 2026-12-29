@@ -8,14 +8,7 @@ import java.util.*;
  */
 public final class ShaftCircuit {
     /** 身份随部件持久化，子系统槽在子零件内寻址。 */
-    public record Key(UUID part, String subPart, String slot) implements Comparable<Key> {
-        @Override
-        public int compareTo(Key other) {
-            int c = part.compareTo(other.part);
-            if (c == 0) c = subPart.compareTo(other.subPart);
-            return c == 0 ? slot.compareTo(other.slot) : c;
-        }
-    }
+    public record Key(UUID part, String subPart, String slot) {}
 
     /** 输出槽的身份与当前接到哪个部件无关。 */
     public record Outlet(Key owner, String slot) {}
@@ -35,7 +28,7 @@ public final class ShaftCircuit {
      * @param inputs 已冻结的一批装配体节点
      */
     ShaftCircuit(Collection<Shaft> inputs) {
-        Map<Key, Shaft> nodes = new TreeMap<>();
+        Map<Key, Shaft> nodes = LinkedHashMap.newLinkedHashMap(inputs.size());
         for (Shaft n : inputs) {
             if (nodes.put(n.key, n) != null) throw new IllegalArgumentException("Duplicate shaft " + n.key);
         }
@@ -84,7 +77,7 @@ public final class ShaftCircuit {
                 if (result.replace(owner, State.READY, State.CYCLE)) queue.add(owner);
             }
         }
-        Map<Key, List<Key>> adjacent = new TreeMap<>();
+        Map<Key, List<Key>> adjacent = new HashMap<>();
         for (Shaft n : nodes.values()) {
             State state = result.get(n.key);
             if (state != State.READY && n.kind != Kind.SOURCE) continue;
@@ -96,20 +89,25 @@ public final class ShaftCircuit {
             }
         }
         List<List<Shaft>> groups = new ArrayList<>();
-        Set<Key> seen = new HashSet<>();
-        for (Key start : adjacent.keySet()) {
-            if (!seen.add(start)) continue;
-            List<Shaft> group = new ArrayList<>();
+        // 搜索只标记分量。组件及组件内的轴都按已发布的安装序展开，避免邻接表顺序影响消元。
+        Map<Key, Integer> labels = new HashMap<>();
+        for (Key start : nodes.keySet()) {
+            if (!adjacent.containsKey(start) || labels.containsKey(start)) continue;
+            int id = groups.size();
+            groups.add(new ArrayList<>());
+            labels.put(start, id);
             queue.add(start);
             while (!queue.isEmpty()) {
-                Key key = queue.remove();
-                Shaft n = nodes.get(key);
-                group.add(n);
-                for (Key other : adjacent.get(key)) if (seen.add(other)) queue.add(other);
+                for (Key other : adjacent.get(queue.remove())) {
+                    if (labels.putIfAbsent(other, id) == null) queue.add(other);
+                }
             }
-            group.sort(Comparator.comparing(n -> n.key));
-            groups.add(List.copyOf(group));
         }
+        for (Shaft shaft : nodes.values()) {
+            Integer id = labels.get(shaft.key);
+            if (id != null) groups.get(id).add(shaft);
+        }
+        groups.replaceAll(List::copyOf);
         states = Map.copyOf(result);
         components = List.copyOf(groups);
     }

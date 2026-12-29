@@ -180,9 +180,12 @@ public final class PartFoundationGameTest {
                     io.github.sweetzonzi.machine_max.common.registry.MMItems.getASSEMBLY_ITEM().get()).createVehicle(level, vehicleData);
             skeletonVehicle = ((io.github.sweetzonzi.machine_max.common.item.prop.BaseVehicleItem)
                     io.github.sweetzonzi.machine_max.common.registry.MMItems.getVEHICLE_BLUEPRINT().get()).createVehicle(level, vehicleData);
-            full = fullVehicle.findPart(source.uuid);
-            skeleton = skeletonVehicle.findPart(source.uuid);
-            helper.assertTrue(full.uuid.equals(source.uuid) && skeleton.uuid.equals(source.uuid), "Both restoration modes preserve structural identity");
+            full = fullVehicle.getTopology().installedParts().getFirst();
+            skeleton = skeletonVehicle.getTopology().installedParts().getFirst();
+            helper.assertTrue(!full.uuid.equals(source.uuid) && !skeleton.uuid.equals(source.uuid)
+                            && !skeleton.uuid.equals(full.uuid), "Each placement owns independent part IDs");
+            helper.assertTrue(!fullVehicle.uuid.equals(vehicleData.uuid) && !skeletonVehicle.uuid.equals(vehicleData.uuid)
+                            && !fullVehicle.uuid.equals(skeletonVehicle.uuid), "Each placement owns an independent vehicle ID");
             helper.assertTrue(full.assemblingProgress == 0.6f && full.materialProgress == source.materialProgress, "Full state restores manufacturing progress");
             helper.assertTrue(full.textureName.equals(paint) && !full.assembling, "Full state restores paint and assembly state");
             helper.assertTrue(Math.abs(fullVehicle.getMaxHp() - full.getVehicleDurabilityContribution()) < 0.01f, "Regular HP contribution is preserved");

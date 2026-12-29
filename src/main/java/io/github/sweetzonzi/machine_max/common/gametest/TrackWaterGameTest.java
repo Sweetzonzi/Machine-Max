@@ -38,7 +38,7 @@ public final class TrackWaterGameTest {
         var level = helper.getLevel();
         var pos = helper.absolutePos(new BlockPos(2, 1, 2));
         var data = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("mtlb:mtlb"));
-        var vehicle = new VehicleCore(level, data, PartRestoreMode.FULL_STATE);
+        var vehicle = new VehicleCore(level, data.instantiate(level), PartRestoreMode.FULL_STATE);
         var contact = new VehicleWaterContact();
         try {
             var left = vehicle.trackLinks.getFirst();
@@ -99,7 +99,7 @@ public final class TrackWaterGameTest {
             helper.setBlock(2, y, 2, Blocks.WATER);
         }
         var data = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("mtlb:mtlb"));
-        var vehicle = new VehicleCore(level, data, PartRestoreMode.FULL_STATE);
+        var vehicle = new VehicleCore(level, data.instantiate(level), PartRestoreMode.FULL_STATE);
         var track = vehicle.getTrackLinks().getFirst();
         var broken = vehicle.getTrackLinks().getLast();
         var config = track.attr().waterPropulsion().orElseThrow();

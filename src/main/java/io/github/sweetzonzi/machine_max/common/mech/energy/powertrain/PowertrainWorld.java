@@ -139,7 +139,7 @@ public final class PowertrainWorld implements AutoCloseable {
     }
 
     private void refreshWiring() {
-        Map<Key, Shaft> next = new HashMap<>();
+        Map<Key, Shaft> next = new LinkedHashMap<>();
         duplicates.clear();
         for (int i = 0; i < controllers.length; ++i) {
             SubsystemController owner = controllers[i];

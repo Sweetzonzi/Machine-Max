@@ -216,6 +216,10 @@ Spark 的 `tools/native/RotaryGraphRepro.java` 和 [MM 四轮测试](../../../sr
 
 [PowertrainWiring](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/PowertrainWiring.java) 在服务端 `SubsystemController` 完成握手时捕获每个输出槽。先查本子零件的消费者，遇到连接器就跨到配对端，按对端的 `power_target` 在对端子零件继续寻址。快照保留经过的每一对连接器。轴的键由部件 UUID、子零件名、子系统安装槽组成。断轴用 `Outlet(轴键, 输出槽名)` 指定，随部件跨车迁移。当前由调用者提供断轴集合。
 
+[VehicleData.instantiate](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/data/VehicleData.java) 为每次独立放置分配新的载具 UUID 和部件 UUID。创造模式重复放置、收纳重放和蓝图放置都走同一入口。先为全部部件建表，再改写连接两端、履带主动轮及成员。子系统若持久化本车部件引用，应在安装属性的 `remapPartReferences` 中按字段更新。未声明的 NBT、玩家和外部实体身份保持原值。世界读档和网络恢复保留全部身份，跨车迁移保留部件身份。
+
+拓扑按安装序发布成员快照。同一部件内依次采用子零件、子系统声明序。动力图按该顺序展开分量、轴和执行器，UUID 只负责寻址。座位编号、信号同级仲裁和同质量参考根使用同一顺序。拆分保留每个分量的相对顺序，合并将供体按原序追加到末尾。旧的对象格式缺少安装序，解码时沿用原有的 UUID 字符串排序作为初始顺序。
+
 [ShaftCircuit](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/ShaftCircuit.java) 保留各动力源的独立离合行、各轮端的制动行和差速器的限滑行。挡位使用变速箱已经计入终传的实际速比。带物理出口的回路交给消元判秩，无出口的轴环、无效速比和无法唯一求解的机构隔离。不可解分量中的可用转子和轮端制动可独立工作。零附加惯量的开放差速器缺一侧反力时，输入路径空载，保留完好的轮轴。车轮离地时轴和惯量均在，接触负载交给 Bullet。
 
 [PowertrainWorld](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/PowertrainWorld.java) 按世界登记所有参与求解的控制器。在物理线程完成关节增删后调用 `prepare(controllers, broken)`，检查绑定、重复驱动、挡位、损坏和断轴。控制器集合固定时可以调用 `prepare(broken)`，无断轴时可用 `prepare()`。每种入口都检查接线代次，断轴集合可原地更新。子步完成后调用 `finish()`，世界销毁前调用 `close()`。
@@ -303,19 +307,20 @@ if (wheel != null && wheel.valid()) {
 
 ### 6.7 服务端实车验收与测量边界
 
-[PowertrainRoadGameTest](../../../src/main/java/io/github/sweetzonzi/machine_max/common/gametest/PowertrainRoadGameTest.java) 在 NeoForge 专用测试服的石质方块路面生成三台第一方模板车。测试向驾驶频道写入油门、转向、行车制动和手刹，读回 Bullet 的轴端冲量，并检查滚动轴速度电机处于关闭状态。测试服跑道从方块坐标 (128, 48, 128) 开始。用 Maven Local 的 Spark-Core 2.1.7 执行 `./gradlew --offline check runGameTestServer`。源码联调和独立地形台架使用 `./gradlew --offline -PmmUseUpstreamSources=true :Spark-Core:check :check :rotaryTerrainTest :runGameTestServer`。
+[PowertrainRoadGameTest](../../../src/main/java/io/github/sweetzonzi/machine_max/common/gametest/PowertrainRoadGameTest.java) 在 NeoForge 专用测试服的石质方块路面同时生成 Mini EV、MT-LB 和两辆来自同一模板的 AE86。测试向驾驶频道写入油门、转向、行车制动和手刹，读回 Bullet 的轴端冲量，并检查滚动轴速度电机处于关闭状态。测试服跑道从方块坐标 (128, 48, 128) 开始。用 Maven Local 的 Spark-Core 2.1.7 执行 `./gradlew --offline check runGameTestServer`。源码联调和独立地形台架使用 `./gradlew --offline -PmmUseUpstreamSources=true :Spark-Core:check :check :rotaryTerrainTest :runGameTestServer`。
 
 下表记录一次 Windows 双精度服务端验收，使用本机发布的 Spark-Core 2.1.7 和第 6.8 节的标定。每车采样 430 个已解子步。有效给油要求测试处于驱动阶段、动力源就绪、控制器的实际油门大于 0.1。传力要求同一子步的源轴冲量绝对值大于 10⁻⁶ N·m·s，且扣除制动后的各轮驱动冲量绝对值之和大于 10⁻⁵ N·m·s。延迟从首次有效给油算到首次传力，仅覆盖物理子步。角动量残差取源转子 `|L₀ + τ_net h + J_source − L₁|` 的最大值。
 
 | 模板 | 传力步数 / 有效给油步数 | 首次传力延迟（步） | 源转子角动量残差（N·m·s） |
 | --- | ---: | ---: | ---: |
-| Mini EV | 270 / 270 | 0 | 4.44 × 10⁻¹⁵ |
-| AE86 | 160 / 160 | 0 | 2.84 × 10⁻¹⁴ |
-| MT-LB | 155 / 155 | 0 | 1.14 × 10⁻¹³ |
+| Mini EV | 270 / 270 | 0 | 4.00 × 10⁻¹⁵ |
+| AE86 第一辆 | 160 / 160 | 0 | 3.20 × 10⁻¹⁴ |
+| MT-LB | 155 / 155 | 0 | 1.42 × 10⁻¹³ |
+| AE86 第二辆 | 160 / 160 | 0 | 3.55 × 10⁻¹⁴ |
 
-三车都测到了独立行车制动和手刹冲量。MT-LB 有 39 个子步在一侧履带分离时继续传力。Mini EV 在第二段给油时接入放电上限 100 W 的测试电池，110 步内电磁正功 54.28473 J，扣电 54.28491 J，峰值功率 50.51 W，回充为零。本项只核对电机和电网之间的收支。客户端输入延迟、整车机械能和接触耗散需要分别测量。
+四车都测到了独立行车制动和手刹冲量。MT-LB 有 39 个子步在一侧履带分离时继续传力。Mini EV 在第二段给油时接入放电上限 100 W 的测试电池，110 步内电磁正功 54.28255 J，扣电 54.28247 J，峰值功率 50.51 W，回充为零。本项只核对电机和电网之间的收支。客户端输入延迟、整车机械能和接触耗散需要分别测量。
 
-[八部件台架](../../../src/main/java/io/github/sweetzonzi/machine_max/common/gametest/PowertrainGraphGameTest.java) 保持拓扑稳定，使用实际子系统的油门和制动输入。预热后采样 1,024 步，服务端物理线程在提交、步进和读回阶段的 Java 分配总量依次为 48、0 和 0 B，最长连续零分配区间为 739 步。测量范围遵循第 6.5 节，未覆盖整车控制器调度或原生堆。
+[八部件台架](../../../src/main/java/io/github/sweetzonzi/machine_max/common/gametest/PowertrainGraphGameTest.java) 保持拓扑稳定，使用实际子系统的油门和制动输入。预热后采样 1,024 步，服务端物理线程在提交、步进和读回阶段的 Java 分配总量均为 0 B，连续 1,024 步无分配。测量范围遵循第 6.5 节，未覆盖整车控制器调度或原生堆。
 
 **远坐标待查**　一次测试结构位于 (−9 495 488, −60, 2 715 723) 附近，AE86 在 156 个有效给油子步都收到驱动冲量，车体峰值前向速度仅 0.00793 m/s，未达到该次试验设定的 0.05 m/s 前进阈值。固定跑道用于隔离场地位置对传力回归的影响。装配坐标的单精度转换和轮地接触都需要单独排查，现有数据无法确定根因。
 
@@ -338,4 +343,4 @@ if (wheel != null && wheel.valid()) {
 | MT-LB | 3.94 | 6.82 | 11.03 | 10.46 |
 | T-90A | 3.38 | 6.48 | 11.04 | 10.30 |
 
-同模板的实例分批测试。两辆 AE86 同时放置时，源端的部件 UUID、子零件及槽名都相同，世界索引将两者判为 `INVALID`。此问题独立于转子标定。
+上表的标定试验按模板分批进行。此前同一模板的两辆 AE86 会复用部件 UUID，导致源轴键冲突。放置时重建实例身份后，双车同时驱动已纳入第 6.7 节回归。

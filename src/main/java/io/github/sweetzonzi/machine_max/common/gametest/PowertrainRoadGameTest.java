@@ -32,7 +32,7 @@ import static io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.Sha
 public final class PowertrainRoadGameTest {
 
     /**
-     * 主线程构造三台第一方载具，在服务端物理世界观测油门、制动和转向的响应。
+     * 主线程构造四台第一方载具，其中两台使用同一模板，在服务端物理世界观测油门、制动和转向的响应。
      * @param helper 负责加载结构、推进测试并汇报断言的 GameTest 环境
      */
     @GameTest(template = "part_foundation", batch = "mmRoadDrive", timeoutTicks = 320)
@@ -55,7 +55,7 @@ public final class PowertrainRoadGameTest {
         };
         helper.runAtTickTime(310, cleanup);
         int center = 0;
-        for (String template : List.of("machine_max:mini_ev", "machine_max:ae86", "mtlb:mtlb")) {
+        for (String template : List.of("machine_max:mini_ev", "machine_max:ae86", "mtlb:mtlb", "machine_max:ae86")) {
             var origin = base.offset(center, 0, 0);
             if (isolated) {
                 for (int x = (origin.getX() - 8) >> 4; x <= (origin.getX() + 8) >> 4; ++x)
@@ -64,13 +64,22 @@ public final class PowertrainRoadGameTest {
             }
             for (int x = -8; x <= 8; ++x) for (int z = -9; z <= 9; ++z) {
                 var at = origin.offset(x, 0, z);
-                helper.assertTrue(helper.getLevel().isEmptyBlock(at), "测试路面上有障碍");
-                helper.getLevel().setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
+                helper.assertTrue(level.isEmptyBlock(at.above()), "测试路面上有障碍 " + at.above());
+                // 专用测试服可能在清理前保存了石质跑道。复用相同路面，只回收本轮铺设的方块。
+                if (isolated && level.getBlockState(at).is(Blocks.STONE)) continue;
+                helper.assertTrue(level.isEmptyBlock(at), "测试路面被其它方块占用 " + at);
+                level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
                 ground.add(at);
             }
             var run = new Drive(helper, template, origin);
             fleet.add(run);
             center += 20;
+        }
+        // 两台同模板车在同一物理世界同时驱动，覆盖整条接线在世界索引中的隔离。
+        Set<UUID> ids = new HashSet<>();
+        for (Drive drive : fleet) {
+            for (UUID part : drive.vehicle.partMap.keySet())
+                helper.assertTrue(ids.add(part), "重复放置的动力部件身份冲突 " + part);
         }
         helper.startSequence()
                 .thenWaitUntil(() -> {
@@ -136,7 +145,7 @@ public final class PowertrainRoadGameTest {
         Drive(GameTestHelper helper, String name, BlockPos origin) {
             this.name = name;
             var data = Objects.requireNonNull(MMDynamicRes.TEMPLATES.get(ResourceLocation.parse(name)), name);
-            vehicle = new VehicleCore(helper.getLevel(), data.withNewUUID(UUID.randomUUID()), PartRestoreMode.FULL_STATE);
+            vehicle = new VehicleCore(helper.getLevel(), data.instantiate(helper.getLevel()), PartRestoreMode.FULL_STATE);
             roadHeight = origin.getY() + 1;
             vehicle.setPos(Vec3.atCenterOf(origin).add(0, .75 - data.min.y, 0));
             var owner = vehicle.getSubsystemController();

@@ -41,6 +41,9 @@ public abstract class AbstractGuiAction {
     /** 交互元素类型 */
     @NotNull public abstract GuiActionType type();
 
+    /** 无状态的瞬时动作可共享。带运行态的动作须从预设复制初值。 */
+    public AbstractGuiAction instantiate() { return this; }
+
     public static final Codec<AbstractGuiAction> CODEC = GuiActionType.CODEC.dispatch(
             AbstractGuiAction::type,
             type -> switch (type) {

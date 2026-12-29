@@ -136,7 +136,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
                 attr.staticAttribute.getAcceptedChannels(), attr.getInteractInputs(), attr.getLoaderDiscoveryInputs());
         // 从动态属性加载摄像机发现目标
         this.cameraDiscoveryTargets = attr.getCameraDiscoveryTargets();
-        if (boundControlGroupPreset != null) setControlGroupSet(boundControlGroupPreset);
+        if (boundControlGroupPreset != null) setControlGroupSet(boundControlGroupPreset.instantiate());
         this.disableVanillaActions = !this.attr.isAllowUseItems();
     }
 

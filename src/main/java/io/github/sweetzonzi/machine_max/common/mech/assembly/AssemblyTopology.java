@@ -13,13 +13,14 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 主线程维护的装配关系。节点序为安装序，边是可持久化的连接点配对，允许平行边和同件动态自环。
  * 永久内部连接由部件自行建立，只在子零件图中展开。装配体负责实际接合、事件、成员归属和同步。
- * 物理线程只取 {@link #joints()} 的结构快照，不能遍历 Guava 的实时视图。
+ * 物理线程只取 {@link #installedParts()} 或 {@link #joints()} 的快照，不能遍历 Guava 的实时视图。
  */
 public final class AssemblyTopology<P extends AbstractPart<?>> {
     private final MutableNetwork<P, Pair<AbstractConnector, SimpleConnector>> partNet =
             NetworkBuilder.undirected().allowsParallelEdges(true).allowsSelfLoops(true).build();
     private final Map<UUID, P> index = new ConcurrentHashMap<>();
     private final Map<UUID, P> parts = Collections.unmodifiableMap(index);
+    private volatile List<P> installed = List.of();
     private volatile JointGraph joints;
     private long revision;
 
@@ -47,6 +48,16 @@ public final class AssemblyTopology<P extends AbstractPart<?>> {
     /** 主线程只读，按安装序迭代。 */
     public Set<P> nodes() { return partNet.nodes(); }
 
+    /** 按安装序发布的只读成员快照。物理线程与客户端枚举无需读取实时图。 */
+    public List<P> installedParts() {
+        var current = installed;
+        if (current != null) return current;
+        synchronized (partNet) {
+            if (installed == null) installed = List.copyOf(nodes());
+            return installed;
+        }
+    }
+
     /** 主线程只读，按接合序迭代，包含同件动态配对。 */
     public Set<Pair<AbstractConnector, SimpleConnector>> edges() { return partNet.edges(); }
 
@@ -61,6 +72,7 @@ public final class AssemblyTopology<P extends AbstractPart<?>> {
             if (existing == part) return;
             if (existing != null) throw new IllegalArgumentException("Duplicate part UUID: " + part.uuid);
             partNet.addNode(part);
+            installed = null;
             invalidate();
         }
     }
@@ -70,6 +82,7 @@ public final class AssemblyTopology<P extends AbstractPart<?>> {
         synchronized (partNet) {
             if (!partNet.removeNode(part)) return;
             index.remove(part.uuid, part);
+            installed = null;
             invalidate();
         }
     }
@@ -106,6 +119,7 @@ public final class AssemblyTopology<P extends AbstractPart<?>> {
             if (index.isEmpty()) return;
             for (P node : index.values()) partNet.removeNode(node);
             index.clear();
+            installed = List.of();
             invalidate();
         }
     }
@@ -136,7 +150,7 @@ public final class AssemblyTopology<P extends AbstractPart<?>> {
 
     /** 主线程在合并前捕获供体，保留所有分量。 */
     public Component<P> snapshot() {
-        return new Component<>(List.copyOf(nodes()), List.copyOf(edges()));
+        return new Component<>(installedParts(), List.copyOf(edges()));
     }
 
     /** 主线程查找连通分量。分量间按首个安装成员排序，分量内保留原图的节点和边顺序。 */

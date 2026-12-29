@@ -57,7 +57,7 @@ public final class WeaponSelectionGameTest {
     public static void k17GunnerTwoLayerSelectionAndViewKeepAlive(GameTestHelper helper) {
         VehicleData template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("k17:k17"));
         helper.assertTrue(template != null, "K17 载具模板必须已加载");
-        VehicleCore vehicle = new VehicleCore(helper.getLevel(), template, PartRestoreMode.FULL_STATE);
+        VehicleCore vehicle = new VehicleCore(helper.getLevel(), template.instantiate(helper.getLevel()), PartRestoreMode.FULL_STATE);
         try {
             vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
             SeatSubsystem gunner = findSeatByPreset(vehicle, "k17:k17_gunner");
@@ -214,7 +214,7 @@ public final class WeaponSelectionGameTest {
     public static void k17CommanderRoleGroupsPreserveLayer2AndElevatePriority(GameTestHelper helper) {
         VehicleData template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("k17:k17"));
         helper.assertTrue(template != null, "K17 载具模板必须已加载");
-        VehicleCore vehicle = new VehicleCore(helper.getLevel(), template, PartRestoreMode.FULL_STATE);
+        VehicleCore vehicle = new VehicleCore(helper.getLevel(), template.instantiate(helper.getLevel()), PartRestoreMode.FULL_STATE);
         try {
             vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
             SeatSubsystem commander = findSeatByPreset(vehicle, "k17:k17_commander");
@@ -361,7 +361,7 @@ public final class WeaponSelectionGameTest {
     @GameTest(template = "part_foundation", batch = BATCH)
     public static void k17BufferedClickWaitsForChamberAndHonorsAbort(GameTestHelper helper) {
         var template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("k17:k17"));
-        var vehicle = new VehicleCore(helper.getLevel(), template, PartRestoreMode.FULL_STATE);
+        var vehicle = new VehicleCore(helper.getLevel(), template.instantiate(helper.getLevel()), PartRestoreMode.FULL_STATE);
         try {
             vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
             var station = findWeapon(vehicle, "subsystem.machine_max.main_controller");
@@ -411,7 +411,7 @@ public final class WeaponSelectionGameTest {
     @GameTest(template = "part_foundation", batch = BATCH)
     public static void onlyMatchingPressedChannelsMayRelaxTolerance(GameTestHelper helper) {
         VehicleData template = MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("k17:k17"));
-        var vehicle = new VehicleCore(helper.getLevel(), template, PartRestoreMode.FULL_STATE);
+        var vehicle = new VehicleCore(helper.getLevel(), template.instantiate(helper.getLevel()), PartRestoreMode.FULL_STATE);
         try {
             vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
             var wc = findWeapon(vehicle, "subsystem.machine_max.main_controller");

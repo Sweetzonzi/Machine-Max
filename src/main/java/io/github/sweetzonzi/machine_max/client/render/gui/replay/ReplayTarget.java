@@ -186,9 +186,10 @@ final class ReplayTarget {
     ReplayTarget(VehicleCore vehicle, SubPart hit, Vec3 origin, int tick, boolean interior) {
         this.interior = interior;
         // 先统计整车实际需求。固定按部件遍历顺序耗尽外观额度会截掉后面的炮管和侧裙。
+        var installed = vehicle.getTopology().installedParts();
         var sizes = new IntArrayList();
         int moduleCubes = 0;
-        for (var part : vehicle.partMap.values()) for (var sub : part.subParts.values()) {
+        for (var part : installed) for (var sub : part.subParts.values()) {
             for (var bone : sub.getBones().values()) {
                 if (bone.getCubes().isEmpty()) continue;
                 String name = bone.getName();
@@ -210,11 +211,11 @@ final class ReplayTarget {
         }
         shellLimit = shellLimit(sizes, moduleCubes);
         var root = vehicle.partMap.get(vehicle.uuid);
-        if (root == null) root = vehicle.partMap.values().stream()
+        if (root == null) root = installed.stream()
                 .max(java.util.Comparator.comparingInt(part -> part.rootSubPart.hitBoxes.size())).orElse(null);
         anchor = capture(root == null ? hit.part.rootSubPart : root.rootSubPart, origin, tick);
         capture(hit, origin, tick);
-        for (var part : vehicle.partMap.values()) {
+        for (var part : installed) {
             for (var sub : part.subParts.values()) capture(sub, origin, tick);
         }
     }

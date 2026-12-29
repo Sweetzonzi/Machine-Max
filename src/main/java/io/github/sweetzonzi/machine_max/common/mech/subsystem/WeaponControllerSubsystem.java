@@ -59,7 +59,7 @@ import java.util.function.Predicate;
  * 武器控制器子系统。<br>
  * 从控制输入表读出瞄准与扳机决策，并按信号优先级扫描攻击来源，据此驱动炮塔指向目标，
  * 并在瞄准门通过后让发射器开火。<br>
- * 瞄准与扳机由三键排序后的首个有效信号决定：越级量降序 → 档位降序 → 发送者稳定身份升序；攻击来源
+ * 瞄准与扳机由三键排序后的首个有效信号决定：越级量降序 → 档位降序 → 发送者安装序；攻击来源
  * 则按同一顺序查找信号携带的首个有效射手，没有时回退到载具代理。扳机位合并该瞄准发送者所有被接受频道的请求。<br>
  * 弹药管理：按交付规格（一份 {@link AmmoBelt} 的内容与长度）分组、选择与路由供给者的决策。<br>
  * 通过只读终端查询发现并绑定同载具内的 TurretDriver 和 Launcher 子系统，绑定以不可变快照发布给物理线程。
@@ -1070,7 +1070,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         return aim;
     }
 
-    /** 按越级量降序、频道档位降序、发送者稳定身份升序排列全部有效控制信号。 */
+    /** 按越级量降序、频道档位降序、发送者安装序排列全部有效控制信号。 */
     private List<RankedInputSlot> rankedInputSlots(List<String> channels, Predicate<Object> usable) {
         List<RankedInputSlot> ranked = new ArrayList<>();
         for (int i = 0; i < channels.size(); i++) {

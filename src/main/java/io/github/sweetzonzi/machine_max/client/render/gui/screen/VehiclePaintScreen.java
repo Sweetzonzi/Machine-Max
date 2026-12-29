@@ -170,12 +170,11 @@ public final class VehiclePaintScreen extends ApricityScreen implements MenuAcce
     }
 
     /**
-     * 主线程按部件名、变体和实例标识排序。同名件按稳定顺序编号以便独立定位。
+     * 主线程按部件名和变体分组。同名同变体的部件保留安装序，便于逐件定位。
      */
     private void populate() {
-        List<RegularPart> parts = car.partMap.values().stream().filter(p -> p.variant.textures.size() > 1)
-                .sorted(Comparator.comparing((RegularPart p) -> p.name).thenComparing(p -> p.variantName)
-                        .thenComparing(p -> p.uuid)).toList();
+        List<RegularPart> parts = car.getTopology().installedParts().stream().filter(p -> p.variant.textures.size() > 1)
+                .sorted(Comparator.comparing((RegularPart p) -> p.name).thenComparing(p -> p.variantName)).toList();
         Map<String, Integer> counts = new HashMap<>();
         String vehicleName = Component.translatable(car.name).getString();
         for (var part : parts) {

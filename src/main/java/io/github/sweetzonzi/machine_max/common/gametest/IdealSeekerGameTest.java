@@ -31,8 +31,10 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec2;
@@ -40,6 +42,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
@@ -50,6 +53,9 @@ import static io.github.sweetzonzi.machine_max.common.mech.projectile.type.Balli
 @PrefixGameTestTemplate(false)
 public final class IdealSeekerGameTest {
     private static final String BATCH = "mmIdealSeeker";
+    // 票在测试提前中止时也会按超时自动释放。
+    private static final TicketType<ChunkPos> RANGE = TicketType.create("mm_ideal_seeker_test",
+            Comparator.comparingLong(ChunkPos::toLong), 120);
 
     @GameTest(template = "part_foundation", batch = BATCH)
     public static void seekerCodecAndLegacyCommand(GameTestHelper helper) {
@@ -198,7 +204,7 @@ public final class IdealSeekerGameTest {
         Rig rig = new Rig(helper);
         var sequence = helper.startSequence();
         rig.physics(sequence, PPhase.PRE, rig::step);
-        sequence.thenExecute(rig::fire);
+        sequence.thenExecute(rig::prepareRange).thenWaitUntil(rig::awaitRange).thenExecute(rig::fire);
         rig.physics(sequence, PPhase.PRE, rig::launch);
         rig.physics(sequence, PPhase.POST, rig::read);
         sequence.thenExecute(rig::switchAway);
@@ -216,6 +222,7 @@ public final class IdealSeekerGameTest {
             rig.verify(5, rig.manual);
             rig.verify(6, rig.submission);
             rig.b.discard();
+            for (var chunk : rig.range) helper.getLevel().getChunkSource().removeRegionTicket(RANGE, chunk, 2, chunk);
         });
         rig.physics(sequence, PPhase.PRE, rig::cleanup);
         sequence.thenSucceed();
@@ -232,13 +239,15 @@ public final class IdealSeekerGameTest {
         final int[] ids = new int[7];
         final Vec3[] points = new Vec3[ids.length];
         Mob a, b, c;
+        Vec3 first, second, replacement, temporary;
+        List<ChunkPos> range;
         Vec3 muzzle, forward, side, command, memory, lastA, manual, submission;
         double initialSpread, spread;
 
         Rig(GameTestHelper helper) {
             this.helper = helper;
             var level = helper.getLevel();
-            vehicle = new VehicleCore(level, MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("k17:k17")),
+            vehicle = new VehicleCore(level, MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("k17:k17")).instantiate(level),
                     PartRestoreMode.FULL_STATE);
             vehicle.setPos(Vec3.atCenterOf(helper.absolutePos(new BlockPos(3, 36, 3))));
             vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
@@ -276,7 +285,9 @@ public final class IdealSeekerGameTest {
             cow.setNoAi(true);
             cow.setNoGravity(true);
             cow.setPos(point);
-            helper.assertTrue(helper.getLevel().addFreshEntity(cow), "活动目标必须进入本世界");
+            var level = helper.getLevel();
+            helper.assertTrue(level.addFreshEntity(cow), "活动目标必须进入本世界");
+            helper.assertTrue(level.getEntity(cow.getId()) == cow, "扣弹前必须能按实体 ID 解析目标 " + point);
             return cow;
         }
 
@@ -296,12 +307,30 @@ public final class IdealSeekerGameTest {
             helper.assertTrue(station.getCommittedShotsThisTick() == 1, "应实际扣除一整发 " + round.getSeeker());
         }
 
-        void fire() {
+        // 目标散布在模板的强加载区外。必须先让区块进入实体跟踪，再测提交后移除时的目标记忆。
+        void prepareRange() {
             muzzle = tube.getMuzzleWorldPosition();
             forward = tube.getEffectiveFireDirection();
             side = forward.cross(new Vec3(0, 1, 0)).normalize();
-            a = spawn(muzzle.add(forward.scale(26)).add(side.scale(4)));
-            b = spawn(muzzle.add(forward.scale(24)).add(side.scale(-5)));
+            first = muzzle.add(forward.scale(26)).add(side.scale(4));
+            second = muzzle.add(forward.scale(24)).add(side.scale(-5));
+            replacement = muzzle.add(forward.scale(34)).add(0, 6, 0);
+            temporary = muzzle.add(forward.scale(40)).add(side.scale(6));
+            range = List.of(first, second, replacement, temporary).stream()
+                    .map(point -> new ChunkPos(BlockPos.containing(point))).distinct().toList();
+            for (var chunk : range) helper.getLevel().getChunkSource().addRegionTicket(RANGE, chunk, 2, chunk);
+        }
+
+        void awaitRange() {
+            for (var chunk : range) {
+                helper.assertTrue(helper.getLevel().isPositionEntityTicking(chunk.getWorldPosition()),
+                        "等待导引测试目标区块进入实体跟踪 " + chunk);
+            }
+        }
+
+        void fire() {
+            a = spawn(first);
+            b = spawn(second);
             var original = (BallisticProjectileType) tube.ejectRound();
             var json = cartridge(original);
             var codec = BallisticProjectileType.CODEC.codec();
@@ -333,7 +362,7 @@ public final class IdealSeekerGameTest {
                 level.setBlockAndUpdate(block, saved);
             }
             // 已扣弹但尚未出膛。首批缺席时必须保留提交点，不能回退到武器站的指向。
-            var gone = spawn(muzzle.add(forward.scale(40)).add(side.scale(6)));
+            var gone = spawn(temporary);
             submission = gone.getBoundingBox().getCenter();
             shoot(ideal, EntityTarget.of(gone), submission);
             gone.discard();
@@ -387,7 +416,7 @@ public final class IdealSeekerGameTest {
             verify(4, command);
             verify(5, manual);
             verify(6, submission);
-            c = spawn(muzzle.add(forward.scale(34)).add(0, 6, 0));
+            c = spawn(replacement);
             command = c.getBoundingBox().getCenter();
             aim(EntityTarget.of(c), command, false);
             a.setPos(a.position().add(side.scale(2)));

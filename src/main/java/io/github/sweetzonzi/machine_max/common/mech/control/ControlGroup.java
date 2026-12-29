@@ -67,17 +67,18 @@ public class ControlGroup {
                         List<ControlBinding> bindings) {
         this.name = name;
         this.controlMode = controlMode != null ? controlMode : ControlMode.INHERIT;
-        this.moveTargets = orderedCopy(moveTargets);
-        this.viewTargets = orderedCopy(viewTargets);
-        this.regularTargets = orderedCopy(regularTargets);
-        Map<String, List<String>> w1 = orderedCopy(weapon1Targets);
-        Map<String, List<String>> w2 = orderedCopy(weapon2Targets);
-        Map<String, List<String>> w3 = orderedCopy(weapon3Targets);
-        Map<String, List<String>> w4 = orderedCopy(weapon4Targets);
+        this.moveTargets = orderedTargets(moveTargets);
+        this.viewTargets = orderedTargets(viewTargets);
+        this.regularTargets = orderedTargets(regularTargets);
+        Map<String, List<String>> w1 = orderedTargets(weapon1Targets);
+        Map<String, List<String>> w2 = orderedTargets(weapon2Targets);
+        Map<String, List<String>> w3 = orderedTargets(weapon3Targets);
+        Map<String, List<String>> w4 = orderedTargets(weapon4Targets);
         this.weaponTargets = List.of(w1, w2, w3, w4);
         this.mainWeaponTargets = w1;
         this.secondaryWeaponTargets = w2;
-        this.priorities = orderedCopy(priorities);
+        this.priorities = priorities == null || priorities.isEmpty() ? Map.of()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(priorities));
         this.bindings = bindings != null ? List.copyOf(bindings) : Collections.emptyList();
     }
 
@@ -117,14 +118,24 @@ public class ControlGroup {
                 Collections.emptyMap(), bindings);
     }
 
+    ControlGroup instantiate() {
+        if (bindings.isEmpty()) return this;
+        return new ControlGroup(name, controlMode, moveTargets, viewTargets, regularTargets,
+                weaponTargets.get(0), weaponTargets.get(1), weaponTargets.get(2), weaponTargets.get(3),
+                priorities, bindings.stream().map(binding -> new ControlBinding(binding.trigger, binding.action,
+                        binding.channel, binding.pin, binding.targets)).toList());
+    }
+
     /** 按槽读取武器目标映射表（只读保序）。 */
     public Map<String, List<String>> weaponTargets(ActiveWeaponSelection.Slot slot) {
         return weaponTargets.get(slot.index());
     }
 
-    private static <K, V> Map<K, V> orderedCopy(Map<K, V> source) {
-        if (source == null || source.isEmpty()) return Collections.emptyMap();
-        return Collections.unmodifiableMap(new LinkedHashMap<>(source));
+    private static Map<String, List<String>> orderedTargets(Map<String, List<String>> source) {
+        if (source == null || source.isEmpty()) return Map.of();
+        var targets = new LinkedHashMap<>(source);
+        targets.replaceAll((channel, names) -> List.copyOf(names));
+        return Collections.unmodifiableMap(targets);
     }
 
     private static final Codec<Map<String, List<String>>> TARGET_MAP_CODEC = Codec.unboundedMap(

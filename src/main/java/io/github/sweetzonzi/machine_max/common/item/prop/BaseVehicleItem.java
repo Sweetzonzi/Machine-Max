@@ -102,7 +102,7 @@ public abstract class BaseVehicleItem extends Item implements ICustomModelItem {
     }
 
     public VehicleCore createVehicle(Level level, VehicleData vehicleData) {
-        return new VehicleCore(level, vehicleData, restoreMode());
+        return new VehicleCore(level, vehicleData.instantiate(level), restoreMode());
     }
 
     protected String getNameTranslationKey(ItemStack stack) {

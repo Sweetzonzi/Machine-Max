@@ -232,6 +232,8 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     @Nullable
     public volatile TrackLink trackLink;
     //游戏机制
+    /** 宿主按变体声明顺序逐个构造子零件，序号在运行期间固定。 */
+    public final int declarationIndex;
     public final AbstractPart<?> part;
     public String name;
     public final SubPartAttr attr;
@@ -383,6 +385,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     public SubPart(String name, AbstractPart<?> part, SubPartAttr attr) {
         super(part.level, attr.getCollisionShape(part.variant), attr.mass);
         this.part = part;
+        this.declarationIndex = part.subParts.size();
         this.name = name;
         this.attr = attr;
         this.terrainGeometry = attr.blockCollision.collidesWithTerrain() || !attr.wheelRadius.isEmpty()

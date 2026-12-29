@@ -28,6 +28,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.attr.SubPartAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLinkData;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackMemberRef;
 import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.util.data.PosRotVelVel;
@@ -43,6 +44,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
+import org.joml.Quaternionf;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -58,6 +60,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 @Getter
 public class VehicleData {
@@ -325,7 +328,7 @@ public class VehicleData {
     }
 
     /**
-     * 查找放置锚点与朝向的参考根子零件（主线程）。总质量相同时取 UUID 自然顺序最小的部件。
+     * 查找放置锚点与朝向的参考根子零件（主线程）。总质量相同时取最早安装的部件。
      *
      * @param level 用于解析部件类型、变体与子零件质量的世界
      * @return 最大质量部件的根子零件数据
@@ -341,8 +344,7 @@ public class VehicleData {
             if (variant == null) continue;
             float mass = 0f;
             for (SubPartAttr attr : variant.getSubParts().values()) mass += attr.getMass();
-            if (rootPart == null || mass > maxMass || (mass == maxMass
-                    && UUID.fromString(part.uuid).compareTo(UUID.fromString(rootPart.uuid)) < 0)) {
+            if (rootPart == null || mass > maxMass) {
                 maxMass = mass;
                 rootPart = part;
                 rootName = variant.getRootSubPartName();
@@ -779,6 +781,64 @@ public class VehicleData {
                 splitFragment);
     }
 
+    /**
+     * 为一次独立放置分配新的载具和部件身份，保留安装序及快照状态。
+     * 读档、网络同步和拆装沿用原部件身份，不经过此入口。
+     */
+    public VehicleData instantiate(Level level) {
+        return instantiate(level, pos, min, max, pose -> new PosRotVelVel(pose.position().clone(),
+                new Quaternionf(pose.rotation()), pose.linearVel().clone(), pose.angularVel().clone()));
+    }
+
+    /** 放置时在同一次复制中变换位姿。所有引用按 DTO 内的 UUID 解析，载具和部件各有自己的身份域。 */
+    public VehicleData instantiate(Level level, Vec3 position, Vec3 lower, Vec3 upper,
+                                   UnaryOperator<PosRotVelVel> transform) {
+        Map<UUID, UUID> ids = HashMap.newHashMap(parts.size());
+        for (RegularPartData part : parts.values()) {
+            UUID old = UUID.fromString(part.uuid);
+            if (ids.putIfAbsent(old, UUID.randomUUID()) != null)
+                throw new IllegalArgumentException("Duplicate part UUID: " + old);
+        }
+        Map<UUID, UUID> partIds = Map.copyOf(ids);
+        Map<String, RegularPartData> placed = LinkedHashMap.newLinkedHashMap(parts.size());
+        for (RegularPartData part : parts.values()) {
+            String id = partIds.get(UUID.fromString(part.uuid)).toString();
+            RegularPartType type = RegularPartType.get(level, part.registryKey);
+            VariantAttr variant = type == null ? null : type.getVariant(part.variant);
+            if (variant == null) throw new IllegalArgumentException("Unknown vehicle part: " + part.registryKey + "/" + part.variant);
+            Map<String, SubPartData> children = LinkedHashMap.newLinkedHashMap(part.subParts.size());
+            part.subParts.forEach((name, sub) -> {
+                SubPartAttr child = variant.subParts.get(name);
+                if (child == null) throw new IllegalArgumentException("Unknown SubPart: " + part.registryKey + "/" + name);
+                children.put(name, sub.forPlacement(transform.apply(sub.posRotVelVel), child.subsystems, partIds));
+            });
+            placed.put(id, new RegularPartData(part.registryKey, part.name, id, part.variant, part.assemblingProgress,
+                    part.sharedDurabilityRatio, part.materialAssemblingProgress, part.assembling, part.destroyed,
+                    part.destroyTime, part.textureName, children, part.staleness, part.hitDecals));
+        }
+
+        List<ConnectionData> edges = new ArrayList<>(connections.size());
+        for (ConnectionData edge : connections) {
+            edges.add(new ConnectionData(requirePart(partIds, edge.partUuidA), edge.subPartNameA, edge.advConnectorName, edge.posRotA,
+                    requirePart(partIds, edge.partUuidS), edge.subPartNameS, edge.simpleConnectorName, edge.posRotS));
+        }
+        UnaryOperator<TrackMemberRef> remap = ref ->
+                new TrackMemberRef(requirePart(partIds, ref.partUuid()), ref.subPartName());
+        List<TrackLinkData> tracks = new ArrayList<>(trackLinks.size());
+        for (TrackLinkData link : trackLinks) {
+            tracks.add(new TrackLinkData(remap.apply(link.sprocket()), link.members().stream().map(remap).toList(),
+                    link.sectionFill(), link.torn(), link.sectorPhase(), link.clockwise(), link.trackType(), link.linkCount()));
+        }
+        return new VehicleData(name, UUID.randomUUID(), position, lower, upper, hpRatio, placed, edges, tracks, meta, false);
+    }
+
+    private static UUID requirePart(Map<UUID, UUID> partIds, UUID original) {
+        UUID id = partIds.get(original);
+        if (id == null) throw new IllegalArgumentException("Missing referenced part: " + original);
+        return id;
+    }
+
+    /** 只替换宿主身份，保留部件身份。独立放置使用 {@link #instantiate(Level)}。 */
     public VehicleData withNewUUID(UUID uuid) {
         return new VehicleData(name, uuid, pos, min, max, hpRatio, parts, connections,
                 trackLinks, meta, splitFragment);
