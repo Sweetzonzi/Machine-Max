@@ -12,10 +12,10 @@
 
 ## 环境和复测入口
 
-- Minecraft 1.21.1、NeoForge 21.1.219、Java 21。MM `1.21.1` 分支基线 `30b8e0972`，推进器实现 `06084ca9c`，石墙测试夹具 `7a6d6d2b5`。双客户端采样对应 `5664d3346` 的输入与表现资源。网络使用 `sync:45.0.0`，联机两端需同协议。
-- Spark-Core `1e334e69`、BallisticsFramework `48dc16b3`、VoxelCarve 1.4.0。MM 版本与依赖版本保持工程配置。ARMS-Core `f08fa2ea` 配套本地接入补丁 `89be42e`，MM 无 ARMS 依赖。
-- Gradle 8.12 锁定二进制依赖与 Gradle 8.9 源码联调（`-PmmUseUpstreamSources=true`）均完成 `syncSchemas syncDocs check build runGameTestServer`。两条路径各通过 1 231 项 JUnit、7 项着色器诊断和 241 项 GameTest，其中推进器批次 9 项。三次分配、四种安装和八步供能共 15 行台架读数完全一致。另以 `-PmmTaczGameTest=true` 加载 TaCZ，兼容性专项 1 / 1 通过。
-- ARMS 源码联合检查通过，664 项 JUnit 成功。ARMS 专用服在原版及两次联调均为 64/68，失败明细见文末。
+- Minecraft 1.21.1、NeoForge 21.1.219、Java 21。MM `1.21.1` 起点 `30b8e0972`，推进器实现 `06084ca9c`，石墙测试夹具 `7a6d6d2b5`。送审基线 `731fe3dd7`，包含物品展示、手刹和驾驶配置。合并后的实现 `1b65ce013`，客户端入座交互修复 `9dc8cbf1d`。双客户端采样对应 `5664d3346` 的输入与表现资源。网络使用 `sync:45.0.0`，联机两端需同协议。
+- Spark-Core `1e334e69`、BallisticsFramework `48dc16b3`、VoxelCarve 1.4.0。MM 版本与依赖版本保持工程配置。ARMS-Core `f08fa2ea` 与 `daead01e` 共用同一份本地接入补丁，分别为 `89be42e` 和 `b37829b`。MM 无 ARMS 依赖。
+- Gradle 8.12 锁定二进制依赖与 Gradle 8.9 源码联调（`-PmmUseUpstreamSources=true`）均完成 `syncSchemas syncDocs check build runGameTestServer`。两条路径各通过 1 240 项 JUnit、7 项着色器诊断和 241 项 GameTest，其中推进器批次 9 项。本轮源码联调与锁定依赖的完整服务端用时分别为 35.17 s 和 34.40 s。这两次均在普通测试环境执行，没有计时插桩。在两种依赖环境中，三次分配、四种安装和八步供能共 15 行台架读数完全一致。另以 `-PmmTaczGameTest=true` 加载 TaCZ，兼容性专项 1 / 1 通过。
+- ARMS 源码联合检查通过，664 项 JUnit 成功。ARMS 专用服在原版及三次联调均为 64/68，失败明细见文末。
 
 下表在 MM 根目录执行。`check` 包括内容引用、测试夹具、schema、文档镜像、JUnit 和着色器诊断。启动两个客户端时用独立的游戏目录、玩家名和端口。服务端测装配与状态，守恒测试在 Bullet 求解前采样。
 
@@ -75,6 +75,8 @@ ARMS 在同级检出对应 MM 时使用 `.\gradlew --offline -ParmsUseUpstreamSo
 
 ## B、C 与 F　内容和数据
 
+物品展示 `machine_max:item_display` 的型号使用相同的三组公共属性。6 项装备架 GameTest 覆盖装载、整叠互换、双人竞争、收纳、拆卸与摧毁。预览渲染的 9 项单测覆盖亮度、目标选择、透明度及顶点写入。上游 [731fe3dd7 的构建](https://github.com/Sweetzonzi/Machine-Max/actions/runs/52559396133)中，预览倍率为 0.4，测试按 0.65 的输出值校验。将两组输入分别配对，255 / 128 的顶点 alpha 在 0.65 时为 166 / 83，在 0.4 时为 102 / 51。另测默认值的输出介于全透明与不透明之间。保留渲染参数。
+
 通用参数只含耐久、传伤、限制伤害和隐藏。声音、粒子与参数平级。缺省、只配声音、只配粒子、同时配置的往返各仅产生一个相应顶层键。摧毁粒子列表四项通过，五项拒绝。相机分组后外层 12 项，纯观察、独立外部跟踪以及本机锁定分别覆盖。
 
 `checkContent` 遍历 102 份部件定义、157 个变体、26 处子系统粒子引用、201 处音效引用和 22 处子系统读数调用。`checkThrusterFixtures` 覆盖骨骼分界、主挂点和附加挂点及资源引用负例。中、英两套 JSON Schema 各用完整滑橇、五个型号和四个安装正例及 14 个负例核对。技能快照共 95 个 JSON。发布包不含 GameTest 类。
@@ -100,9 +102,23 @@ ARMS 在同级检出对应 MM 时使用 `.\gradlew --offline -ParmsUseUpstreamSo
 
 两端的资源管理器均能解析 `machine_max:projectile.fire.mini` 和 `machine_max:subsystem.motor.elec_3000`，权重各为 1。测试客户端主音量为零，仅验证资源与触发路径，未做主观听感验收。
 
+### 交互键、展示位与存档
+
+同一世界放置一台滑橇和一个 [快捷装备架](../../../src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/parts/prop/equipment_rack.json)，开启默认的 `F` 交互和换手。下图由同一客户端在同一视角截取。
+
+| 空展示位，手持钻石镐瞄准 | 放上整件钻石镐 |
+|---|---|
+| ![半透明预览](rack-preview.png) | ![放入后的展示](rack-filled.png) |
+
+- **储物**　主手钻石镐的损耗值为 22，副手有 3 颗绿宝石。放入镐后，主手为空。手持 17 个木桶交换，取回的镐仍有 22 点损耗。空手再取便得到全部 17 个木桶。再放回木桶。上述每一步，客户端与集成服务端的主手、副手、展示位记录一致。
+- **共用键**　主手 5 个铁锭，副手 3 颗绿宝石。在 `3ce26c12a` 对准空座按 `F` 时，入座与换手同时发生。[输入处理](../../../src/main/java/io/github/sweetzonzi/machine_max/client/input/RawInputHandler.java)按交互区内首个可交互目标判断。若为展示位或空座，同键的换手点击由本次交互消耗。`9dc8cbf1d` 实测按 `F` 入座后两手物品位置和数量保持不变，离座对空按 `F` 可以换手。单独绑定 `G` 可以换手，`F` 可入座。将两项同时绑定到鼠标侧键，向客户端投递鼠标按下事件，成功入座且没有残余换手点击。测试后恢复默认键位。
+- **跨进程读档**　保存含有 17 个木桶的装备架和两台各已点火一次的滑橇。完整关闭客户端，在修复版重新进入该存档。两端都读到 17 个木桶、序号 1 / 1、推力 0 / 0。再次在一帧内按下并松开两侧点火键，两台的序号到达 2 / 2。满推时双侧各 1 000 N，客户端有三个持续发射器，松键后两端推力和客户端发射器数均为零。离座后交替交换 5 个铁锭与 17 个木桶，副手始终保留 3 颗绿宝石。
+
 ### 石墙削切与异步寻路回归
 
-源码联调的一轮 GameTest 通过 239 / 241 项。石墙用例没有观察到削切，绕墙用例超时时的状态为“规划中”。相同代码在新世界复跑通过 241 / 241 项。未调整寻路逻辑、超时或断言。
+源码联调的一次 GameTest 运行中有 239 / 241 项通过。石墙用例没有观察到削切，绕墙用例超时时的状态为“规划中”。相同代码在新世界复跑通过 241 / 241 项。
+
+[绕墙用例](../../../src/main/java/io/github/sweetzonzi/machine_max/common/gametest/AutopilotNavGameTest.java)的“规划中”在石墙校准后和上游合入后各出现过一次，两轮均为 240 / 241。绕墙代码、120 刻超时和断言保持不变。用独立源码副本和临时编译输入记录后台线程提交、开始、返回及主线程轮询时间。上游单跑导航 3 / 3，完整对照 232 / 232。推进器完整对照两轮均为 241 / 241，后台计算用时 22.10 和 22.26 ms，从提交到读到驾驶指令分别为 26.33 和 27.64 ms。带计时的四轮未复现超时，失败原因尚未确认。计时代码不进入提交或发布包。
 
 [石墙回归](../../../src/main/java/io/github/sweetzonzi/machine_max/common/gametest/ProjectileTerrainHitGameTest.java)的墙面位于模板 z = 3。爆心取整块中心时 z = 1.5，实际距离 1.5 m。边缘粗糙度随世界位置变化。用爆炸优化基线 `c788beb61` 和本分支在同一专用服交替计算，每次对比整块破坏数、部分削切数、完好石块数及剩余实心比例的总损失。128 个位置和 8 种距离共 1 024 对，1.5 m 处有 10 次未削切。再测 2 048 个位置和 3 种距离，共 6 144 对，每次起爆前断言 9 块石头均完好。1.2 m、1.1 m 和 1.0 m 分别有 8、0 和 0 次未削切，1.0 m 的最小损失约为 0.03076 块，1.1 m 约为 0.00464 块。两轮配对的四个指标均一致，均无整块破坏。
 
@@ -110,16 +126,18 @@ ARMS 在同级检出对应 MM 时使用 `.\gradlew --offline -ParmsUseUpstreamSo
 
 ## ARMS 联调边界与对照
 
-ARMS 使用 Gradle 8.8。原版组合为 MM `30b8e0972` 与 ARMS `f08fa2ea`。每轮使用独立世界、独立物理线程与每游戏刻等待完整物理轮的默认配置。联调保持各项断言和容差，验证中枢的声音、粒子、锁定参数往返。实体 `regular` 根刚体所在分量为 67 kg。两种零载荷入口都成功，回调结束后查询返回空。
+ARMS 使用 Gradle 8.8。原版组合为 MM `30b8e0972` 与 ARMS `f08fa2ea`。联调 A、B 对应该版本的 ARMS 与推进器实现，联调 C 对应合并后的 MM 与采用第二组标定的 ARMS `daead01e`。每轮使用独立世界、独立物理线程与每游戏刻等待完整物理轮的默认配置。联调保持各项断言和容差，验证中枢的声音、粒子、锁定参数往返。实体 `regular` 根刚体所在分量为 67 kg。两种零载荷入口都成功，回调结束后查询返回空。
 
-| 测试 | 原版 | 联调 A | 联调 B |
-|---|---|---|---|
-| 全部 GameTest | 64 / 68 | 64 / 68 | 64 / 68 |
-| `standAcrossSnow` | steady=0，both=0 | steady=0，both=0 | steady=0，both=0 |
-| `standAtSlabEdgeStraightensLegs` | phase=0，ground=0.42853 | phase=0，ground=0.44064 | phase=0，ground=0.42686 |
-| `walkAcrossSlabs` | Z=73.53879，rises=0 | Z=73.53894，rises=0 | Z=73.53735，rises=0 |
-| `walkCurvesSmoothlyWhileTurning` | minSwingSideLat=−0.010683 | −0.010742 | −0.010727 |
+| 测试 | 原版 | 联调 A | 联调 B | 联调 C |
+|---|---|---|---|---|
+| 全部 GameTest | 64 / 68 | 64 / 68 | 64 / 68 | 64 / 68 |
+| `standAcrossSnow` | steady=0，both=0 | steady=0，both=0 | steady=0，both=0 | steady=0，both=0 |
+| `standAtSlabEdgeStraightensLegs` | phase=0，ground=0.42853 | phase=0，ground=0.44064 | phase=0，ground=0.42686 | phase=0，ground=0.44003 |
+| `walkAcrossSlabs` | Z=73.53879，rises=0 | Z=73.53894，rises=0 | Z=73.53735，rises=0 | Z=73.50855，rises=0 |
+| `walkCurvesSmoothlyWhileTurning` | minSwingSideLat=−0.010683 | −0.010742 | −0.010727 | −0.010691 |
 
-上表四项在三轮中均失败，未出现额外失败。ARMS 的 `common/control/MechaCharacter.java` 在逐足支撑启用时走 `followSoles`，`rise` 为空。[半砖用例](../../../../ARMS-Core/src/main/java/io/github/sweetzonzi/arms_core/common/gametest/StepProfileGameTest.java)的 `rises == 1` 依赖 `rise` 非空时写入的上阶标记。其余三项保留观测值，未据此改动步态实现或阈值。
+上表四项在四轮中均失败，未出现额外失败。ARMS 的 `common/control/MechaCharacter.java` 在逐足支撑启用时走 `followSoles`，`rise` 为空。[半砖用例](https://github.com/Sweetzonzi/ARMS-Core/blob/f08fa2ea21d4128b6a50eb325bdf8485016fc78c/src/main/java/io/github/sweetzonzi/arms_core/common/gametest/StepProfileGameTest.java#L344)的 `rises == 1` 依赖 `rise` 非空时写入的上阶标记。其余三项保留观测值，未据此改动步态实现或阈值。
 
-M18 客户端联调使用 `arms_core:m18_exosuit`。五个部件、零台推进器。前进、冲刺、闪避、松开后，两端依次读到 `walk/jog → drive/sprint → walk/dodge → walk/idle`。离地时请求闪避，空中和落地后均未进入 `dodge`。100 Hz 物理线程对三组单次跳跃各采样 173 步。短按峰值 0.710–0.776 m，长按 0.898–0.904 m，每次只有一个连续助推区间，最后均回到起跳高度。
+M18 客户端联调在 `f08fa2ea` 上使用 `arms_core:m18_exosuit`。五个部件、零台推进器。前进、冲刺、闪避、松开后，两端依次读到 `walk/jog → drive/sprint → walk/dodge → walk/idle`。离地时请求闪避，空中和落地后均未进入 `dodge`。100 Hz 物理线程对三组单次跳跃各采样 173 步。短按峰值 0.710–0.776 m，长按 0.898–0.904 m，每次只有一个连续助推区间，最后均回到起跳高度。
+
+ARMS `daead01e` 将 M18 每条腿的水平冲量、起跳冲量和助推力分别设为 950 N·s、300 N·s 和 700 N。联调 C 使用相同的无喷口机体。两端均记录到 `walk/jog → drive/sprint → walk/dodge`，持续按前进时闪避结束后回到 `walk/jog`，松开后回到 `walk/idle`。在空中发起闪避，两端均未进入 `dodge`，落地后没有补发。为覆盖落地，每次跳跃记录 300 个物理步。三组交替短按与长按的峰值分别为 1.838–1.840 m 和 2.316–2.317 m，每次只有一个助推区间，最终回到起跳高度。
