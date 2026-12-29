@@ -1,7 +1,14 @@
 package io.github.sweetzonzi.machine_max.common.mech.part.attr;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import com.mojang.serialization.DynamicOps;
+import com.mojang.serialization.JsonOps;
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.MapDecoder;
+import com.mojang.serialization.MapLike;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.MachineMax;
@@ -11,6 +18,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * 材料的一种命中结果对应的静态贴花。内容加载时解析，物理线程只查询留痕资格，客户端在首次投影时采样尺寸。
@@ -47,7 +57,7 @@ public record HitDecalStyle(boolean enabled, Optional<ResourceLocation> texture,
     private static final Codec<Integer> TINT = CHANNEL.listOf(4, 4).xmap(
             c -> c.get(0) << 24 | c.get(1) << 16 | c.get(2) << 8 | c.get(3),
             c -> List.of(c >>> 24, c >>> 16 & 255, c >>> 8 & 255, c & 255));
-    private static final Codec<HitDecalStyle> CODEC = RecordCodecBuilder.create(i -> i.group(
+    private static final MapCodec<HitDecalStyle> RULE = RecordCodecBuilder.mapCodec(i -> i.group(
             Codec.BOOL.optionalFieldOf("enabled", true).forGetter(HitDecalStyle::enabled),
             TEXTURE.optionalFieldOf("texture").forGetter(HitDecalStyle::texture),
             TEXTURE.optionalFieldOf("large_texture").forGetter(HitDecalStyle::largeTexture),
@@ -60,7 +70,55 @@ public record HitDecalStyle(boolean enabled, Optional<ResourceLocation> texture,
                     .optionalFieldOf("stretch", 1.0).forGetter(HitDecalStyle::stretch),
             TINT.optionalFieldOf("tint", -1).forGetter(HitDecalStyle::tintRgba)
     ).apply(i, HitDecalStyle::new));
-    static final Codec<Map<PenetrationResult, HitDecalStyle>> BY_RESULT = Codec.unboundedMap(RESULT, CODEC);
+    private static final String KEY = "hit_decals";
+    private static final Set<String> FIELDS = RULE.keys(JsonOps.INSTANCE)
+            .map(JsonElement::getAsString).collect(Collectors.toUnmodifiableSet());
+    private static final MapCodec<Map<PenetrationResult, HitDecalStyle>> RULES =
+            Codec.unboundedMap(RESULT, RULE.codec()).optionalFieldOf(KEY, Map.of());
+
+    // JsonOps 按名读取时把显式 null 当成缺省，RecordCodecBuilder 会忽略拼错的字段。
+    // 先检查作者提供的原始键值，避免一处笔误让整条规则悄悄采用金属图案。
+    static final MapCodec<Map<PenetrationResult, HitDecalStyle>> FIELD = MapCodec.of(RULES, new MapDecoder.Implementation<>() {
+        /**
+         * 内容加载时检查弹痕规则的字段名及空值，数值范围和结果枚举交给对应的 Codec。
+         *
+         * @param ops 当前数据格式的读写操作
+         * @param input 材料或命中箱的视觉配置
+         * @param <T> 当前数据格式的值类型
+         * @return 按穿甲结果分组的规则，省略时为空表，非法字段报告所在路径
+         */
+        @Override
+        public <T> DataResult<Map<PenetrationResult, HitDecalStyle>> decode(DynamicOps<T> ops, MapLike<T> input) {
+            T raw = input.get(KEY);
+            if (raw == null && input.entries().anyMatch(e -> ops.createString(KEY).equals(e.getFirst()))) {
+                return DataResult.error(() -> KEY + " cannot be null");
+            }
+            if (raw instanceof JsonObject rules) {
+                for (var entry : rules.entrySet()) {
+                    if (!(entry.getValue() instanceof JsonObject rule)) continue;
+                    for (var field : rule.entrySet()) {
+                        if (!FIELDS.contains(field.getKey()) || field.getValue().isJsonNull()) {
+                            return DataResult.error(() -> "Invalid field or null value at " + KEY + "."
+                                    + entry.getKey() + "." + field.getKey());
+                        }
+                    }
+                }
+            }
+            return RULES.decode(ops, input);
+        }
+
+        /**
+         * 内容编解码时提供本组的顶层键，保持读写两侧的字段集一致。
+         *
+         * @param ops 当前数据格式的读写操作
+         * @param <T> 当前数据格式的值类型
+         * @return 弹痕规则的字段键流
+         */
+        @Override
+        public <T> Stream<T> keys(DynamicOps<T> ops) {
+            return RULES.keys(ops);
+        }
+    });
 
     /**
      * 类加载时建立缺省纹理引用，兼容没有碰撞箱身份的存档。

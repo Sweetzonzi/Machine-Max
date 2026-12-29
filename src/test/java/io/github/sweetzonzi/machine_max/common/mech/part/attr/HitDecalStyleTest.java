@@ -113,7 +113,10 @@ class HitDecalStyleTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {
-            "{\"bounced\":{}}", "{\"BLOCKED\":{}}", "{\"blocked\":42}",
+            "null", "{\"bounced\":{}}", "{\"BLOCKED\":{}}", "{\"blocked\":42}",
+            "{\"blocked\":{\"enabld\":false}}", "{\"blocked\":{\"texture\":null}}",
+            "{\"blocked\":{\"enabled\":0}}", "{\"ricochet\":{\"scale\":true}}",
+            "{\"penetrated\":null}", "{\"blocked\":{\"tint\":[true,22,44,255]}}",
             "{\"blocked\":{\"scale\":0}}", "{\"blocked\":{\"scale\":1e309}}",
             "{\"blocked\":{\"stretch\":-1}}", "{\"blocked\":{\"large_at\":1.26}}",
             "{\"blocked\":{\"large_at\":0}}", "{\"blocked\":{\"texture\":\"a:bad.png\"}}",
@@ -127,5 +130,7 @@ class HitDecalStyleTest {
         var json = JsonParser.parseString("{\"visual\":{\"hit_decals\":" + rules + "}}");
         var result = MaterialAttr.CODEC.parse(JsonOps.INSTANCE, json);
         assertTrue(result.error().isPresent(), () -> "应在装载期拒绝 " + rules);
+        var override = HitBoxAttr.OverwriteAttr.CODEC.parse(JsonOps.INSTANCE, json);
+        assertTrue(override.error().isPresent(), () -> "命中箱覆写应拒绝 " + rules);
     }
 }

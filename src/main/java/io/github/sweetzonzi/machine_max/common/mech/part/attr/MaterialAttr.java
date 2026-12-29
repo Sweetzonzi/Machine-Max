@@ -362,7 +362,7 @@ public record MaterialAttr(
                 Codec.unboundedMap(Codec.STRING, ResourceLocation.CODEC)
                         .optionalFieldOf("particles", Map.of()).forGetter(MaterialVisualAttr::particles),
                 ImpactLightAttr.CODEC.optionalFieldOf("impact_light").forGetter(MaterialVisualAttr::impactLight),
-                HitDecalStyle.BY_RESULT.optionalFieldOf("hit_decals", Map.of()).forGetter(MaterialVisualAttr::hitDecals)
+                HitDecalStyle.FIELD.forGetter(MaterialVisualAttr::hitDecals)
         ).apply(instance, MaterialVisualAttr::new));
 
         public MaterialVisualAttr {
