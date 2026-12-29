@@ -646,14 +646,14 @@ public class RawInputHandler {
         var eyesight = minecraft.player.getData(MMAttachments.getENTITY_EYESIGHT().get());
         if (action == GLFW.GLFW_PRESS) eyesight.clientInteract();
 
-        // 默认 F 同时绑定交互和换手。只为装备架消耗同键点击，保留空处和独立键位的换手操作。
+        // 默认 F 同时绑定交互和换手。进入空座或操作展示位时优先交互，空处和独立键位保留换手。
         KeyMapping swap = minecraft.options.keySwapOffhand;
         if (!swap.isActiveAndMatches(KeyBinding.generalInteractKey.getKey())) return;
         var box = eyesight.getPreferredInteractBox();
         if (box == null) return;
         for (var target : box.getInteractTargets()) {
             if (!target.isInteractable()) continue;
-            if (target instanceof ItemDisplaySubsystem) swap.consumeClick();
+            if (target instanceof ItemDisplaySubsystem || target instanceof SeatSubsystem) swap.consumeClick();
             break;
         }
     }
