@@ -62,8 +62,7 @@ public class InteractHud implements LayeredDraw.Layer {
             }
         }
         LivingEntityEyesightAttachment eyesight = localPlayer.getData(MMAttachments.getENTITY_EYESIGHT().get());
-        InteractBox interactBox = eyesight.getAccurateInteractBox();
-        if (interactBox == null) interactBox = eyesight.getFastInteractBox();
+        InteractBox interactBox = eyesight.getPreferredInteractBox();
         if (interactBox != null) {
             hints.add(Component.translatable(MMLanguageRegistry.MESSAGE_WATCH_INTERACT_BOX_INFO.tag,
                             KeyBinding.generalInteractKey.getTranslatedKeyMessage())

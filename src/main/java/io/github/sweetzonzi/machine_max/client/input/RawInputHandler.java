@@ -7,6 +7,7 @@ import io.github.sweetzonzi.machine_max.client.render.renderer.VehicleInspectorR
 import io.github.sweetzonzi.machine_max.common.mech.control.BindingAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlBinding;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.FastItemStorageSubsystem;
 import io.github.sweetzonzi.machine_max.common.item.prop.DrillItem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -309,7 +310,6 @@ public class RawInputHandler {
         return client.player != null && client.screen == null && SeatSubsystem.canUseItems(client.player);
     }
 
-
     /**
      * 客户端主线程在每个游戏刻开始时处理通用按键和座椅控制组绑定。
      * 打开载具控制、关系或涂装界面时，界面操作不触发座椅控制组的快捷键。
@@ -336,10 +336,6 @@ public class RawInputHandler {
         /*
           通用功能
          */
-
-            //载具交互
-            KeyHooks.EVENT(KeyBinding.generalInteractKey)
-                    .OnKeyDown(() -> client.player.getData(MMAttachments.getENTITY_EYESIGHT().get()).clientInteract());
 
             //离开载具
             KeyHooks.EVENT(KeyBinding.generalLeaveVehicleKey)
@@ -598,9 +594,55 @@ public class RawInputHandler {
         }
     }
 
+    /**
+     * 客户端主线程在原版登记鼠标点击后处理交互，键盘和鼠标使用同一套按下判定。
+     *
+     * @param event 未被其他界面拦截的鼠标事件
+     */
+    @SubscribeEvent
+    public static void handleInteractMouse(InputEvent.MouseButton.Post event) {
+        if (KeyBinding.generalInteractKey.matchesMouse(event.getButton())) {
+            handleInteraction(Minecraft.getInstance(), event.getAction());
+        }
+    }
+
+    /**
+     * 客户端主线程直接处理物理按下，避免同一刻内按下和松开丢失短按。长按重复只消耗重叠的换手点击。
+     *
+     * @param minecraft 当前客户端
+     * @param action GLFW 按键动作
+     */
+    private static void handleInteraction(Minecraft minecraft, int action) {
+        if (action == GLFW.GLFW_RELEASE || minecraft.player == null || minecraft.screen != null
+                || minecraft.getOverlay() != null || WeaponSelectorOverlay.isOpen()
+                || !KeyBinding.generalInteractKey.isConflictContextAndModifierActive()) return;
+
+        var eyesight = minecraft.player.getData(MMAttachments.getENTITY_EYESIGHT().get());
+        if (action == GLFW.GLFW_PRESS) eyesight.clientInteract();
+
+        // 默认 F 同时绑定交互和换手。只为装备架消耗同键点击，保留空处和独立键位的换手操作。
+        KeyMapping swap = minecraft.options.keySwapOffhand;
+        if (!swap.isActiveAndMatches(KeyBinding.generalInteractKey.getKey())) return;
+        var box = eyesight.getPreferredInteractBox();
+        if (box == null) return;
+        for (var target : box.getInteractTargets()) {
+            if (!target.isInteractable()) continue;
+            if (target instanceof FastItemStorageSubsystem) swap.consumeClick();
+            break;
+        }
+    }
+
+    /**
+     * 客户端主线程分派通用键盘交互并处理座椅与原版按键冲突。
+     *
+     * @param event 包含按键符号、扫描码和动作的键盘事件
+     */
     @SubscribeEvent
     public static void handleVanillaInputs(InputEvent.Key event) {
         Minecraft minecraft = Minecraft.getInstance();
+        if (KeyBinding.generalInteractKey.matches(event.getKey(), event.getScanCode())) {
+            handleInteraction(minecraft, event.getAction());
+        }
         // 乘坐载具时屏蔽部分原版按键功能 Disable some vanilla key function when on a vehicle
         LocalPlayer player = minecraft.player;
         if (player instanceof IEntityMixin passenger &&

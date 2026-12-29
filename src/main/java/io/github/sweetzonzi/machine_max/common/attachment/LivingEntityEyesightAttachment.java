@@ -348,11 +348,19 @@ public class LivingEntityEyesightAttachment implements PhysicsCollisionListener 
 
 
     /**
-     * 客户端尝试与交互判定区交互，先尝试精确交互，如果没有则尝试快速交互
+     * 主线程为提示、按键冲突处理和实际交互选取同一目标，优先使用准星指向的交互区。
+     *
+     * @return 可用的精确或快速交互区，两者均未命中时返回 null
      */
+    @Nullable
+    public InteractBox getPreferredInteractBox() {
+        InteractBox accurate = getAccurateInteractBox();
+        return accurate != null ? accurate : getFastInteractBox();
+    }
+
+    /** 客户端主线程向服务端请求与选定的交互区互动。 */
     public void clientInteract() {
-        InteractBox interactBox = getAccurateInteractBox();
-        if (interactBox == null) interactBox = getFastInteractBox();
+        InteractBox interactBox = getPreferredInteractBox();
         if (interactBox != null) {
             PacketDistributor.sendToServer(new SubsystemInteractPayload(interactBox.subPart.getId(), interactBox.name));
         }
