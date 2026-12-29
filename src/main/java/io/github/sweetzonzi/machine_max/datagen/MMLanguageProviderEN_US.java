@@ -317,7 +317,7 @@ public class MMLanguageProviderEN_US extends LanguageProvider {
         this.add("machine_max.configuration.ground_vehicle.button", "Ground Vehicle");
         this.add("machine_max.configuration.ground_vehicle.tooltip", "Ground vehicle control smoothness and behavior settings");
         this.add("machine_max.configuration.full_power_time", "Throttle Ramp-Up Time");
-        this.add("machine_max.configuration.full_power_time.tooltip", "Seconds to reach full throttle after pressing the key. Lower = faster response. Default: 1.5 (ground), 2.5 (plane). Range: 0.05 ~ 99999.0");
+        this.add("machine_max.configuration.full_power_time.tooltip", "Seconds to reach full throttle after pressing the key. Lower = faster response. Default: 0.05 (ground), 2.5 (plane). Range: 0.05 ~ 99999.0");
         this.add("machine_max.configuration.power_off_time", "Throttle Release Time");
         this.add("machine_max.configuration.power_off_time.tooltip", "Seconds to return throttle to 0 after releasing the key. Lower = faster throttle cut. Default: 2.0. Range: 0.05 ~ 99999.0");
         this.add("machine_max.configuration.full_brake_time", "Brake Ramp-Up Time");

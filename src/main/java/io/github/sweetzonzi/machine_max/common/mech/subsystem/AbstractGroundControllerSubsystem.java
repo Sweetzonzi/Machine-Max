@@ -361,7 +361,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
                 actualSteering = actualSteering * (1f - smoothing) + (moveInput[4] / 100f) * smoothing;
             }
             updateRegularInputs();
-            actualHandBrake = actualHandBrake * 0.9f + (handBrake ? 1 : 0) * 0.1f;
+            actualHandBrake = handBrake ? 1f : 0f;
             onGroundControlAfterInput();
             distributeControlSignals();
             if (PowertrainTrace.isEnabled()) {
@@ -1138,6 +1138,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
             overrideCountDown.put(this, HAND_BRAKE_ENGAGE_COOLDOWN);
         }
         handBrake = heldHandBrake || latchedHandBrake;
+        actualHandBrake = handBrake ? 1f : 0f;
     }
 
     /**

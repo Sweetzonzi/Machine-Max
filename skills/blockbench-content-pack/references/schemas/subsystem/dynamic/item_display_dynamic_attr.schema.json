@@ -1,13 +1,13 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://machine_max.io/schemas/subsystem/dynamic/fast_item_storage_dynamic_attr.json",
-  "title": "快捷物品储存子系统安装属性",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/item_display_dynamic_attr.json",
+  "title": "物品展示子系统安装属性",
   "description": "通过定位器在宿主模型上展示一个物品堆叠。",
   "properties": {
     "type": {
       "type": "string",
-      "const": "machine_max:fast_item_storage",
-      "description": "子系统类型，必须为'machine_max:fast_item_storage'。"
+      "const": "machine_max:item_display",
+      "description": "子系统类型，必须为'machine_max:item_display'。"
     },
     "definition": {
       "type": "string",
@@ -23,6 +23,11 @@
       "exclusiveMinimum": 0,
       "default": 1,
       "description": "展示倍率，仅影响物品渲染。"
+    },
+    "glowing": {
+      "type": "boolean",
+      "default": false,
+      "description": "是否以满亮度渲染展示物品与空槽位放置预览，适用于昏暗车内。"
     }
   },
   "required": [
@@ -32,7 +37,7 @@
   ],
   "examples": [
     {
-      "type": "machine_max:fast_item_storage",
+      "type": "machine_max:item_display",
       "definition": "machine_max:equipment_rack",
       "locator": "display",
       "scale": 0.75

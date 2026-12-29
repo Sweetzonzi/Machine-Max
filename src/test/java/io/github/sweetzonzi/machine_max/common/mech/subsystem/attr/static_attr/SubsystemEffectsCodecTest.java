@@ -30,7 +30,7 @@ class SubsystemEffectsCodecTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"basic", "basic_ai", "launcher", "camera", "sight", "fast_item_storage"})
+    @ValueSource(strings = {"basic", "basic_ai", "launcher", "camera", "sight", "item_display"})
     void independentEffectsWithSingleTopLevelKeys(String type) {
         for (int effects = 0; effects < 4; effects++) {
             boolean sound = (effects & 1) != 0;

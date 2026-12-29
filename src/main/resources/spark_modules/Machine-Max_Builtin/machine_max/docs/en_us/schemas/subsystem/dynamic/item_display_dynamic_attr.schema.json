@@ -1,13 +1,13 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://machine_max.io/schemas/subsystem/dynamic/fast_item_storage_dynamic_attr.json",
-  "title": "Quick Item Storage Installation",
-  "description": "Use a locator on this sub-part to display one stored stack.",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/item_display_dynamic_attr.json",
+  "title": "Item Display Installation",
+  "description": "Display one item stack at a locator on this sub-part.",
   "properties": {
     "type": {
       "type": "string",
-      "const": "machine_max:fast_item_storage",
-      "description": "Subsystem type, must be 'machine_max:fast_item_storage'."
+      "const": "machine_max:item_display",
+      "description": "Subsystem type, must be 'machine_max:item_display'."
     },
     "definition": {
       "type": "string",
@@ -23,6 +23,11 @@
       "exclusiveMinimum": 0,
       "default": 1,
       "description": "Scale applied to the item model only."
+    },
+    "glowing": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the displayed item and empty-slot placement preview render at full brightness."
     }
   },
   "required": [
@@ -32,7 +37,7 @@
   ],
   "examples": [
     {
-      "type": "machine_max:fast_item_storage",
+      "type": "machine_max:item_display",
       "definition": "machine_max:equipment_rack",
       "locator": "display",
       "scale": 0.75

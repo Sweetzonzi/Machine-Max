@@ -332,7 +332,7 @@ public class MMLanguageProviderZH_CN extends LanguageProvider {
         this.add("machine_max.configuration.ground_vehicle.button", "地面载具");
         this.add("machine_max.configuration.ground_vehicle.tooltip", "地面载具控制的平滑度与行为设置");
         this.add("machine_max.configuration.full_power_time", "油门建立时间");
-        this.add("machine_max.configuration.full_power_time.tooltip", "按下按键后达到满油门所需时间（秒）。越小响应越快。默认值：1.5（地面载具）、2.5（飞行器）。范围：0.05 ~ 99999.0");
+        this.add("machine_max.configuration.full_power_time.tooltip", "按下按键后达到满油门所需时间（秒）。越小响应越快。默认值：0.05（地面载具）、2.5（飞行器）。范围：0.05 ~ 99999.0");
         this.add("machine_max.configuration.power_off_time", "收油归零时间");
         this.add("machine_max.configuration.power_off_time.tooltip", "松开按键后油门回零所需时间（秒）。越小收油越快。默认值：2.0。范围：0.05 ~ 99999.0");
         this.add("machine_max.configuration.full_brake_time", "刹车建立时间");

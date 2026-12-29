@@ -730,7 +730,7 @@ public class SubsystemController implements ISignalBus {
         for (AbstractSubsystem subsystem : allSubsystems) {
             if (!dropItems) {
                 if (subsystem instanceof ItemStorageSubsystem storage) storage.discardStoredItems();
-                if (subsystem instanceof FastItemStorageSubsystem rack) rack.discardStoredItems();
+                if (subsystem instanceof ItemDisplaySubsystem display) display.discardDisplayedItem();
             }
             subsystem.detachIfAttached();
         }

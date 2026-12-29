@@ -534,7 +534,7 @@
   "machine_max.configuration.full_pitch_time": "俯仰建立时间",
   "machine_max.configuration.full_pitch_time.tooltip": "按下按键后达到满俯仰角所需时间（秒）。越小越快。默认值：0.25。范围：0.05 ~ 99999.0",
   "machine_max.configuration.full_power_time": "油门建立时间",
-  "machine_max.configuration.full_power_time.tooltip": "按下按键后达到满油门所需时间（秒）。越小响应越快。默认值：1.5（地面载具）、2.5（飞行器）。范围：0.05 ~ 99999.0",
+  "machine_max.configuration.full_power_time.tooltip": "按下按键后达到满油门所需时间（秒）。越小响应越快。默认值：0.05（地面载具）、2.5（飞行器）。范围：0.05 ~ 99999.0",
   "machine_max.configuration.full_roll_time": "滚转建立时间",
   "machine_max.configuration.full_roll_time.tooltip": "按下按键后达到满滚转角所需时间（秒）。越小越快。默认值：0.25。范围：0.05 ~ 99999.0",
   "machine_max.configuration.full_steering_time": "转向建立时间",

@@ -1,9 +1,9 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-29",
+  "bundled_on": "2026-12-30",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "0794a893a8743ef71c36bf89b9a337e4bab2d5a0",
+    "revision": "b0a7d8908bee38e6f2681567ba1f6d9c42abc5f9",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -225,14 +225,14 @@
         "sha256": "6d441c312d73505d207728df56b600f3a037d70af7b0f57d4f0624abd9e62f1a"
       },
       {
-        "path": "references/schemas/subsystem/dynamic/fast_item_storage_dynamic_attr.schema.json",
-        "bytes": 1241,
-        "sha256": "fcd0af474cac57b79ef1fdb1b85fbd045d6e32bdbf3bc7294e42fabab5da157f"
-      },
-      {
         "path": "references/schemas/subsystem/dynamic/gearbox_dynamic_attr.schema.json",
         "bytes": 1713,
         "sha256": "8f37b364dadf689f393ed68ded963608ca84507b6b1120f26575f137acddf28d"
+      },
+      {
+        "path": "references/schemas/subsystem/dynamic/item_display_dynamic_attr.schema.json",
+        "bytes": 1399,
+        "sha256": "40b5d5ad712817816d89f30a60140f1ae9c2837f46e9a559bb0876c3b8ed477b"
       },
       {
         "path": "references/schemas/subsystem/dynamic/item_storage_dynamic_attr.schema.json",
@@ -365,14 +365,14 @@
         "sha256": "5a9c8957e277db5c3c882d9f1068649b6df6a49939c47fcb4f04cc6fee6bdab7"
       },
       {
-        "path": "references/schemas/subsystem/static/fast_item_storage_static_attr.schema.json",
-        "bytes": 3241,
-        "sha256": "786a526d2fd108008acf9b0039e4e783f8d44450583d14cdb2f4340a6229619e"
-      },
-      {
         "path": "references/schemas/subsystem/static/gearbox_static_attr.schema.json",
         "bytes": 6186,
         "sha256": "6f7efa0570855be8f33d00ad71e1d10a51a5fbd2cd56983da18679283cbb50e0"
+      },
+      {
+        "path": "references/schemas/subsystem/static/item_display_static_attr.schema.json",
+        "bytes": 3224,
+        "sha256": "ea57a92bcbbb0b60a23147a7ce857a063eb16ab971ff4d2bfe480a71f8f88fc0"
       },
       {
         "path": "references/schemas/subsystem/static/item_storage_static_attr.schema.json",
@@ -476,24 +476,24 @@
       },
       {
         "path": "references/schemas/subsystem/subsystem_dynamic_attr.schema.json",
-        "bytes": 9354,
-        "sha256": "ab9371fa46edb0bbea9739bd4bb486c65aa0e1f35a73ad769b7aaf23ca4f0165"
+        "bytes": 9075,
+        "sha256": "fb7809fceb68bc80efbb0d00c7787bf9f01e1ae44d27f81c1e5a4a839b9730cf"
       },
       {
         "path": "references/schemas/subsystem/subsystem_static_attr.schema.json",
-        "bytes": 9098,
-        "sha256": "b50b9de40622b9c85971d4e2f2e48a8750ab9066f35103a54f57ef59f82f67c8"
+        "bytes": 8821,
+        "sha256": "939f32c89fb0792167fb432bd4636de768c41446e6517c57e4846db15111e7ac"
       }
     ]
   },
   "plugin": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max_BlockbenchPlugin",
-    "revision": "023c7458c92ecf44cb0c97b4c90723b29bf4b1f7",
+    "revision": "a1cd9b5001dd496179c42ac7a6284eefe6971d41",
     "source_path": "dist/machine_max_bb_plugin.js",
     "artifact_kind": "rebuilt with scripts/build.js from the working tree at this revision",
-    "version": "0.12.1",
+    "version": "0.13.0",
     "path": "assets/plugins/machine_max_bb_plugin.js",
-    "bytes": 2873247,
-    "sha256": "5c382526f6243bcb7a9be9020b603b486793dc7f08683fa8926d9787e86b15e2"
+    "bytes": 2926989,
+    "sha256": "51458e2fc1d76469c6aff184b288ce12d887d1589bed50bf0b38da5d2dea2537"
   }
 }

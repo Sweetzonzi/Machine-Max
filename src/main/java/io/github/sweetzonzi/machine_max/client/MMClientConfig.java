@@ -273,11 +273,11 @@ public class MMClientConfig {
         builder.push("ground_vehicle");
 
         GROUND_FULL_POWER_TIME = builder
-                .comment("Time to reach full throttle after pressing the key (seconds).\nLower = faster response. Default: 1.2. Range: 0.05 ~ 99999.0")
-                .defineInRange("full_power_time", 1.5, 0.05, 99999.0);
+                .comment("Time to reach full throttle after pressing the key (seconds).\nLower values give a faster response.")
+                .defineInRange("full_power_time", 0.05, 0.05, 99999.0);
 
         GROUND_POWER_OFF_TIME = builder
-                .comment("Time to release throttle to 0 after letting go of the key (seconds).\nLower = faster throttle cut. Default: 0.3. Range: 0.05 ~ 99999.0")
+                .comment("Time to release throttle to 0 after letting go of the key (seconds).\nLower values cut throttle faster.")
                 .defineInRange("power_off_time", 2.0, 0.05, 99999.0);
 
         GROUND_FULL_BRAKE_TIME = builder

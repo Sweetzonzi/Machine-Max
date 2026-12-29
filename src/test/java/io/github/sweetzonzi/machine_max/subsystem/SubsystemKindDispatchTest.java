@@ -6,7 +6,7 @@ import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.SubsystemKinds;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.FastItemStorageSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.ItemDisplaySubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.JointDriverAxisAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.JointDriverSubsystemAttr;
@@ -106,24 +106,30 @@ class SubsystemKindDispatchTest {
     }
 
     @Test
-    void quickRackBindsItsModelAndRequiresAValidDisplayScale() {
+    void itemDisplayBindsItsModelAndRequiresAValidScale() {
         var model = parseStatic("""
-                {"type":"machine_max:fast_item_storage","interact_inputs":["stow"]}
+                {"type":"machine_max:item_display","interact_inputs":["stow"]}
                 """);
         MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.put(PROBE_DEFINITION, model);
         String install = """
-                {"type":"machine_max:fast_item_storage","definition":"machine_max_test:probe","locator":"hook"}
+                {"type":"machine_max:item_display","definition":"machine_max_test:probe","locator":"hook"}
                 """;
-        var rack = assertInstanceOf(FastItemStorageSubsystemAttr.class, parseInstall(install));
-        assertEquals(List.of("stow"), rack.getStaticAttribute().interactInputs);
-        assertEquals("hook", rack.locator);
-        assertEquals(1f, rack.scale);
+        var display = assertInstanceOf(ItemDisplaySubsystemAttr.class, parseInstall(install));
+        assertEquals(List.of("stow"), display.getStaticAttribute().interactInputs);
+        assertEquals("hook", display.locator);
+        assertEquals(1f, display.scale);
+        assertFalse(display.glowing);
 
-        var data = AbstractSubsystemAttr.CODEC.encodeStart(JsonOps.INSTANCE, rack).getOrThrow().getAsJsonObject();
-        assertEquals("machine_max:fast_item_storage", data.get("type").getAsString());
+        var data = AbstractSubsystemAttr.CODEC.encodeStart(JsonOps.INSTANCE, display).getOrThrow().getAsJsonObject();
+        assertEquals("machine_max:item_display", data.get("type").getAsString());
         data.addProperty("scale", 0.75f);
-        var scaled = assertInstanceOf(FastItemStorageSubsystemAttr.class, parseInstall(data.toString()));
+        data.addProperty("glowing", true);
+        var scaled = assertInstanceOf(ItemDisplaySubsystemAttr.class, parseInstall(data.toString()));
         assertEquals(0.75f, scaled.scale);
+        assertTrue(scaled.glowing);
+        data.addProperty("glowing", "yes");
+        assertTrue(AbstractSubsystemAttr.CODEC.parse(JsonOps.INSTANCE, data).isError());
+        data.remove("glowing");
         for (float invalid : List.of(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
             data.addProperty("scale", invalid);
             assertTrue(AbstractSubsystemAttr.CODEC.parse(JsonOps.INSTANCE, data).isError());

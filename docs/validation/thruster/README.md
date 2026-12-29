@@ -22,7 +22,7 @@
 | 批次 | 可复测命令 | 覆盖 |
 |---|---|---|
 | A | `.\gradlew --offline test --tests '*AssemblyDynamicsTest'` | 单体、不等质量、纯力偶、偏心、锁轴、远坐标、无效输入 |
-| B | `.\gradlew --offline test --tests '*SubsystemEffectsCodecTest'` | 普通型号、全部第一方发动机、手写 AI、发射器、相机、固定瞄具、快捷储物 |
+| B | `.\gradlew --offline test --tests '*SubsystemEffectsCodecTest'` | 普通型号、全部第一方发动机、手写 AI、发射器、相机、固定瞄具、物品展示 |
 | C | `.\gradlew --offline test --tests '*ThrusterCodecTest'` | 型号、安装分派、方向归一化、输入优先级与负例 |
 | D | `.\gradlew --offline test --tests '*ThrusterCycleTest' --tests '*EnergyGridPaymentTest'` | 预付、斜坡积分、按实供降额、续燃与牵引预留 |
 | E | `.\gradlew --offline test --tests '*ThrusterSyncTest' --tests '*ThrusterParticleTest'` | 事件与基线、坏包、扬尘、弹着初值、共享模板与软停 |

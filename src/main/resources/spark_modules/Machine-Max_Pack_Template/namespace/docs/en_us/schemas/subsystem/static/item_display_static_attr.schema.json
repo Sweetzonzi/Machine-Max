@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://machine_max.io/schemas/subsystem/static/fast_item_storage_static_attr.json",
-  "title": "Quick Item Storage Model",
-  "description": "A single slot that exchanges whole stacks with the player’s main hand.",
+  "$id": "https://machine_max.io/schemas/subsystem/static/item_display_static_attr.json",
+  "title": "Item Display Model",
+  "description": "A single display slot that exchanges its whole stack with the player’s main hand.",
   "properties": {
     "particles": {
       "$ref": "particles.schema.json"
@@ -14,8 +14,8 @@
     },
     "type": {
       "type": "string",
-      "const": "machine_max:fast_item_storage",
-      "description": "Subsystem type, must be 'machine_max:fast_item_storage'."
+      "const": "machine_max:item_display",
+      "description": "Subsystem type, must be 'machine_max:item_display'."
     },
     "basic_durability": {
       "type": "number",
@@ -98,7 +98,7 @@
   "additionalProperties": false,
   "examples": [
     {
-      "type": "machine_max:fast_item_storage",
+      "type": "machine_max:item_display",
       "basic_durability": 60,
       "interact_inputs": [
         "interact"

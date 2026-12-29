@@ -14,7 +14,7 @@
           "machine_max:basic_ai",
           "machine_max:seat",
           "machine_max:item_storage",
-          "machine_max:fast_item_storage",
+          "machine_max:item_display",
           "machine_max:engine",
           "machine_max:thruster",
           "machine_max:motor",
@@ -106,12 +106,12 @@
       "if": {
         "properties": {
           "type": {
-            "const": "machine_max:fast_item_storage"
+            "const": "machine_max:item_display"
           }
         }
       },
       "then": {
-        "$ref": "dynamic/fast_item_storage_dynamic_attr.schema.json"
+        "$ref": "dynamic/item_display_dynamic_attr.schema.json"
       }
     },
     {
