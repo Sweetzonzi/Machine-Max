@@ -207,7 +207,8 @@ public class SubsystemController implements ISignalBus {
         pendingValues.clear();
         for (Map.Entry<Integer, Map<Integer, List<SynchedEntityData.DataValue<?>>>> byPart : grouped.entrySet()) {
             DestroyableObject holder = ObjectManager.getDestroyableObject(level, byPart.getKey());
-            if (!(holder instanceof SubPart subPart)) {
+            if (!(holder instanceof SubPart subPart) || subPart.part.assembly == null
+                    || subPart.part.assembly.getSubsystemController() != this) {
                 MachineMax.LOGGER.warn("丢弃子系统同步条目：维度{}没有子零件 id={}",
                         level.dimension().location(), byPart.getKey());
                 continue;
@@ -257,6 +258,7 @@ public class SubsystemController implements ISignalBus {
      * @param batch 同一装配体的状态与有序事件
      */
     public void mergeSyncBatch(SubsystemSyncPayload batch) {
+        if (assembly != null && !assembly.getAssemblyId().equals(batch.assemblyId())) return;
         for (var entry : batch.entries()) {
             var target = resolve(entry.subPartId(), entry.subsystemIndex());
             if (target == null) return;
@@ -266,6 +268,7 @@ public class SubsystemController implements ISignalBus {
                 if (i < 0 || i >= items.length || items[i] == null
                         || items[i].getAccessor().serializer() != field.serializer()) return;
                 if (target instanceof LauncherSubsystem tube && !tube.validField(field, this)) return;
+                if (target instanceof ThrusterSubsystem jet && !jet.validField(field)) return;
             }
         }
         if (!batch.events().isEmpty() && hasBaseline) {
@@ -275,6 +278,22 @@ public class SubsystemController implements ISignalBus {
                     if (!(resolve(fire.part(), fire.index()) instanceof LauncherSubsystem tube)
                             || !tube.validateFire(fire, this, cycle)) return;
                 } else if (event instanceof WeaponEvent.Mark mark && !mark.apply(this, false)) return;
+            }
+        }
+        // 先用到达前的设备基线消费有序事件。事件目标脱离、序号过期或类型变化时只丢弃该次点火。
+        if (hasBaseline) {
+            for (var event : batch.ignitions()) {
+                if (resolve(event.subPartId(), event.subsystemIndex()) instanceof ThrusterSubsystem jet
+                        && allSubsystems.contains(jet) && jet.getSubPart().part.assembly.getAssemblyId().equals(batch.assemblyId())) {
+                    jet.receiveIgnition(event);
+                }
+            }
+        }
+        if (!thrusters.isEmpty()) {
+            for (var entry : batch.entries()) {
+                if (resolve(entry.subPartId(), entry.subsystemIndex()) instanceof ThrusterSubsystem jet) {
+                    jet.mergeSequence(entry.values(), batch.full());
+                }
             }
         }
         if (batch.full()) pendingValues.clear();
@@ -303,6 +322,7 @@ public class SubsystemController implements ISignalBus {
         pendingValues.clear();
         hasBaseline = false;
         for (var tube : weaponTubes) tube.stopClientFmodFire();
+        for (var jet : thrusters) jet.stopPresentation();
         for (var station : weaponStations) station.resetAim();
     }
 
@@ -321,15 +341,21 @@ public class SubsystemController implements ISignalBus {
         if (level.isClientSide()) return;
         List<SubsystemSyncPayload.Entry> entries = new ArrayList<>();
         Set<AbstractSubsystem> snapshot = allSubsystems;
+        List<IgnitionEvent> ignitions = null;
         for (AbstractSubsystem subsystem : snapshot) {
             if (subsystem == null) continue;
+            if (subsystem instanceof ThrusterSubsystem jet) {
+                if (ignitions == null) ignitions = new ArrayList<>();
+                jet.collectSync(ignitions);
+            }
             List<SynchedEntityData.DataValue<?>> dirty = subsystem.packDirtyValues();
             if (dirty.isEmpty()) continue;
             SubPart host = subsystem.getSubPart();
             entries.add(new SubsystemSyncPayload.Entry(host.getId(), host.subsystemIndex(subsystem), dirty));
         }
-        if (entries.isEmpty() && weaponEvents.isEmpty()) return;
-        var batch = new SubsystemSyncPayload(assemblyId, entries, false, weaponEvents);
+        if (ignitions == null) ignitions = List.of();
+        if (entries.isEmpty() && weaponEvents.isEmpty() && ignitions.isEmpty()) return;
+        var batch = new SubsystemSyncPayload(assemblyId, entries, false, weaponEvents, ignitions);
         weaponEvents = List.of();
         VehicleRoiManager.sendRuntime((ServerLevel) level, assembly, batch);
     }
@@ -585,7 +611,7 @@ public class SubsystemController implements ISignalBus {
             SubPart host = subsystem.getSubPart();
             entries.add(new SubsystemSyncPayload.Entry(host.getId(), host.subsystemIndex(subsystem), values));
         }
-        return entries.isEmpty() ? null : new SubsystemSyncPayload(assemblyId, entries, true, List.of());
+        return entries.isEmpty() ? null : new SubsystemSyncPayload(assemblyId, entries, true, List.of(), List.of());
     }
 
     /**
