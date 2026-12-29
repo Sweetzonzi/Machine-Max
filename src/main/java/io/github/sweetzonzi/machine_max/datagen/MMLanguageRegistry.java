@@ -1967,8 +1967,8 @@ public enum MMLanguageRegistry {
             en_us, "Throttle Ramp-Up Time"
     )),
     CONFIGURATION_FULL_POWER_TIME_TOOLTIP("machine_max.configuration.full_power_time.tooltip", ImmutableMap.of(
-            zh_cn, "按下按键后达到满油门所需时间（秒）。越小响应越快。默认值：1.5（地面载具）、2.5（飞行器）。范围：0.05 ~ 99999.0",
-            en_us, "Seconds to reach full throttle after pressing the key. Lower = faster response. Default: 1.5 (ground), 2.5 (plane). Range: 0.05 ~ 99999.0"
+            zh_cn, "按下按键后达到满油门所需时间（秒）。越小响应越快。默认值：0.05（地面载具）、2.5（飞行器）。范围：0.05 ~ 99999.0",
+            en_us, "Seconds to reach full throttle after pressing the key. Lower = faster response. Default: 0.05 (ground), 2.5 (plane). Range: 0.05 ~ 99999.0"
     )),
     CONFIGURATION_POWER_OFF_TIME("machine_max.configuration.power_off_time", ImmutableMap.of(
             zh_cn, "收油归零时间",

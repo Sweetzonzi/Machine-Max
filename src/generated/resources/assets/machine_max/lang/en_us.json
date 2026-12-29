@@ -483,7 +483,7 @@
   "machine_max.configuration.full_pitch_time": "Pitch Ramp-Up Time",
   "machine_max.configuration.full_pitch_time.tooltip": "Seconds to reach full pitch after pressing the key. Lower = faster. Default: 0.25. Range: 0.05 ~ 99999.0",
   "machine_max.configuration.full_power_time": "Throttle Ramp-Up Time",
-  "machine_max.configuration.full_power_time.tooltip": "Seconds to reach full throttle after pressing the key. Lower = faster response. Default: 1.5 (ground), 2.5 (plane). Range: 0.05 ~ 99999.0",
+  "machine_max.configuration.full_power_time.tooltip": "Seconds to reach full throttle after pressing the key. Lower = faster response. Default: 0.05 (ground), 2.5 (plane). Range: 0.05 ~ 99999.0",
   "machine_max.configuration.full_roll_time": "Roll Ramp-Up Time",
   "machine_max.configuration.full_roll_time.tooltip": "Seconds to reach full roll after pressing the key. Lower = faster. Default: 0.25. Range: 0.05 ~ 99999.0",
   "machine_max.configuration.full_steering_time": "Steering Ramp-Up Time",
