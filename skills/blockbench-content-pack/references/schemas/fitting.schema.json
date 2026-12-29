@@ -193,7 +193,7 @@
         },
         "visual": {
           "allOf": [{ "$ref": "base/material_visual_attr.schema.json" }],
-          "description": "按粒子用途和命中光字段覆写；未写的值继承材料。"
+          "description": "粒子按用途、命中光按字段覆写。履带吸收的接触不会在轮面或履带上留下弹痕。"
         }
       },
       "additionalProperties": false
