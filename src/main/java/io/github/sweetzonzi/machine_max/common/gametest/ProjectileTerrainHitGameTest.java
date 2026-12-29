@@ -450,8 +450,8 @@ public final class ProjectileTerrainHitGameTest {
                 helper.setBlock(new BlockPos(rx, ry, 3), Blocks.STONE);
             }
         }
-        // 在墙前 1.2m 起爆一枚中等装药：使外圈石块落在 [0.25, 1.0] 半损带
-        Vec3 origin = Vec3.atCenterOf(helper.absolutePos(new BlockPos(2, 2, 1)));
+        // VoxelCarve 的边缘粗糙度随世界坐标变化。爆心距墙面 1 m，确保波前切入表层且保留半损石块。
+        Vec3 origin = helper.absoluteVec(new Vec3(2.5, 2.5, 2.0));
         ExplosionParams params = new ExplosionParams(
                 45f, 16f, 200f,
                 1.5f, 4.5f, 40f,
