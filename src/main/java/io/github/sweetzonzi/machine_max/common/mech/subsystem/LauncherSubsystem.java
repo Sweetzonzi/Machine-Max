@@ -25,6 +25,7 @@ import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjecti
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileManager;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
+import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.ray.ConnectorRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.InteractBoxRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
@@ -141,9 +142,10 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     private final ConcurrentLinkedQueue<PendingFire> pendingFires = new ConcurrentLinkedQueue<>();
     /** 仅保留物理步需要的引用。方向在逻辑模式是退化时的世界方向，否则是已到达的局部角。 */
     private record PendingFire(BallisticProjectileType round, Entity shooter, Vec3 target, Vec3 execution,
-                               Vec3 direction, boolean logical, @Nullable WeaponRecoil station, Vec2 kick) {}
+                               Vec3 direction, boolean logical, @Nullable WeaponRecoil station, Vec2 kick,
+                               @Nullable Target tracked, @Nullable Vec3 initialPoint, long targetBatch) {}
 
-    // ——— 制导弹的目标推送（物理线程内闭环） ———
+    // ——— 指令制导弹的目标推送（物理线程内闭环） ———
 
     /**
      * 本发射器打出的制导弹 objId 列表。
@@ -782,8 +784,13 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         Vec2 kick = recoil == null ? Vec2.ZERO : recoil.commit(burst);
         seedTrajectoryTerrain(round, approved);
         boolean logical = logical(request);
+        // 扣弹结果决定目标来源，跨线程队列只接收本发已经冻结的分配。
+        boolean assignIdealSeeker = round.getSeeker() == BallisticProjectileType.Seeker.IDEAL && request != null;
+        if (assignIdealSeeker) request.assignSeeker(this);
         pendingFires.add(new PendingFire(round, trigger.shooter(), request == null ? trigger.aimPoint() : request.target,
-                trigger.aimPoint(), logical ? approved.direction : approved.local, logical, station, kick));
+                trigger.aimPoint(), logical ? approved.direction : approved.local, logical, station, kick,
+                assignIdealSeeker ? request.seekerTarget() : null, assignIdealSeeker ? request.seekerPoint() : null,
+                assignIdealSeeker ? ObjectManager.getOrCreateProjectileManager(getLevel()).targetBatch() : 0));
         if (request != null) request.committed(this);
         var segment = getSubPart().part.assembly.getSubsystemController().fireSegment(this);
         segment.rpm = rpmOverride;
@@ -899,8 +906,12 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         WeaponTrace.log(getLevel(), "projectile launcher={} ammo={} n={} speed={} muzzle={}", traceId(),
                 type.getRegistryKey(), projectiles.size(), finalSpeed, muzzle.position());
 
-        // ③ 制导弹登记：记住 objId 以便后续每物理步推送目标，并装订初始目标
-        if (type.hasGuidance()) {
+        // ③ 自主弹各自接收本发目标。只有指令弹需要发射器持续推送。
+        if (type.getSeeker() == BallisticProjectileType.Seeker.IDEAL) {
+            for (BallisticProjectile p : projectiles) {
+                p.bindIdealSeeker(pending.tracked, pending.initialPoint, pending.targetBatch);
+            }
+        } else if (type.getSeeker() == BallisticProjectileType.Seeker.COMMAND) {
             ProjectileManager pm = ObjectManager.getOrCreateProjectileManager(getLevel());
             Vec3 target = this.guidanceTarget;
             boolean hasTarget = target != null;

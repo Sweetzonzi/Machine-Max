@@ -15,6 +15,8 @@ import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ITargetLockHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetManager;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
@@ -46,6 +48,31 @@ import java.util.List;
 
 @Mixin(Entity.class)
 abstract public class EntityMixin extends AttachmentHolder implements IEntityMixin, EntityTarget {
+    // 仅就绪事件写，整个物理批次内只读。移动和改速会换掉原版对象，不会改动这些引用。
+    @Unique private AABB machineMax$targetBounds;
+    @Unique private Vec3 machineMax$targetMovement;
+    @Unique private long machineMax$targetBatch;
+
+    /** {@inheritDoc} */
+    @Override
+    public void captureTargetSample(long previous, long batch) {
+        // 跨维度传送可复用同一玩家实例。原世界还在读时延迟交接，不阻塞主线程。
+        long last = machineMax$targetBatch;
+        if (last != 0 && last != previous && TargetManager.isBatchCurrent(last)) return;
+        Entity entity = (Entity) (Object) this;
+        boolean valid = isLockable();
+        machineMax$targetBounds = valid ? entity.getBoundingBox() : null;
+        machineMax$targetMovement = valid ? entity.getKnownMovement() : null;
+        machineMax$targetBatch = batch;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean samplePhysics(TargetSample out) {
+        return out.matches(machineMax$targetBatch) && machineMax$targetBounds != null
+                && out.entity(machineMax$targetBounds, machineMax$targetMovement);
+    }
+
     @Shadow
     public abstract Level level();
 

@@ -8,6 +8,7 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.mojang.datafixers.util.Pair;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
 import io.github.sweetzonzi.ballistics_framework.api.BFHurtTarget;
 import jme3utilities.math.MyQuaternion;
@@ -405,6 +406,18 @@ public abstract class DestroyableObject implements SyncedDataHolder, BFHurtTarge
 
     public Quaternionf getQuaternionf() {
         return getSyncedData().get(DATA_ROT_ID);
+    }
+
+    /**
+     * 主线程对刚体上的局部点取样，直接读取同步速度，避免为每个命中框转换两个向量。
+     * @param local 质心坐标系中的点，格
+     * @param partialTick 插值比例 0 至 1
+     * @param out 调用方的复用样本
+     * @return 世界点有效时为真
+     */
+    public boolean samplePoint(Vector3f local, float partialTick, TargetSample out) {
+        return out.presented(oldTransform, transform, partialTick, local,
+                syncedData.get(DATA_VEL_ID), syncedData.get(DATA_ANG_VEL_ID));
     }
 
     public Vector3f getLinearVelocity() {

@@ -14,6 +14,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.IModularSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubModule;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetAcquisition;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetType;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetTypes;
@@ -61,6 +62,28 @@ public class HitBox implements Target {
      * <b>只读：</b>本向量是本实例自己的副本，调用方不得修改。
      */
     private final Vector3f localCenter;
+    @Getter(AccessLevel.NONE) private long targetBatch;
+
+    /**
+     * 主线程就绪时复核模块和命中框条件。宿主刚体在子零件生存期内固定。
+     * @param batch 本世界此次刷新编号
+     */
+    public void captureTargetSample(long batch) {
+        targetBatch = isLockable() ? batch : 0;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean sample(float partialTick, TargetSample out) {
+        return subPart.samplePoint(localCenter, partialTick, out);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean samplePhysics(TargetSample out) {
+        return out.matches(targetBatch) && out.rigid(subPart.body, localCenter);
+    }
+
     /**
      * 本命中框全部物理子形状在宿主刚体局部轴上的包围尺寸，单位为格。
      * <p>构造期由所属子零件已换基到质心坐标系的碰撞形状量取一次；形状与变体倍率

@@ -113,6 +113,7 @@ public final class AutopilotNavGameTest {
             helper.assertTrue(suppress instanceof AimInputSignal aim
                             && aim.firing
                             && aim.target == null
+                            && aim.positionTarget != null && aim.positionTarget.position().equals(frozenPoint)
                             && aim.aimPoint.distanceTo(frozenPoint) < 1.0e-3,
                     "短时记忆期应朝冻结的最后已知坐标开火压制且不穿墙透视目标");
 

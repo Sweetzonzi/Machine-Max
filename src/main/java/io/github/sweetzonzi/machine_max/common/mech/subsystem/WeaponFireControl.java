@@ -7,6 +7,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem.LaunchSample;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem.FireControlFrame;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControl;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControlConfig;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.TargetMotionTracker;
@@ -110,10 +111,11 @@ final class WeaponFireControl {
      * @param signal 未替换世界点的输入
      * @param aim 本机选定的基础指向
      * @param lockPoint 主线程采样的锁定点，单位为格，无有效锁定时为空
+     * @param sample 本次锁定点的速度样本，锁定点为空时忽略
      * @return 同一来源和参考管的结算，交接、过期或无有效弹种时为空
      */
     @Nullable
-    Result tick(ISignalSender sender, AimInputSignal signal, WeaponAim aim, @Nullable Vec3 lockPoint) {
+    Result tick(ISignalSender sender, AimInputSignal signal, WeaponAim aim, @Nullable Vec3 lockPoint, TargetSample sample) {
         long now = ++logicalTick;
         Capture input = capture;
         if (input == null || !fresh(input.tick, now) || !input.source.matches(sender, signal.origin.revision(), signal.aimOrigin != null)) {
@@ -126,7 +128,8 @@ final class WeaponFireControl {
             motion.clear();
         }
         TargetIdentity id = lockPoint == null ? null : TargetIdentity.of(signal.target);
-        Vec3 velocity = motion.sample(id, lockPoint, now);
+        Vec3 velocity = lockPoint != null && sample.velocityKnown
+                ? new Vec3(sample.vx, sample.vy, sample.vz) : motion.sample(id, lockPoint, now);
         LaunchSample launch = input.launch;
         // 此刻装填与扣弹已结算，取当前弹种配对物理步的位姿。
         var type = input.launcher == null ? null : input.launcher.readyRound();

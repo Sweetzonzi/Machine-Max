@@ -22,6 +22,7 @@ import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.ExplosionWorldEffect;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.effect.WorldEffect;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.component.guidance.GuidanceContext;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.TerrainPreload;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.TrajectoryStep;
@@ -139,8 +140,8 @@ public class ProjectileManager {
      * 制导目标点世界坐标（仅服务端有意义）。
      * <p>
      * {@link Float#NaN} 表示"无目标"——用 NaN 作哨兵，避免再引入一个布尔数组。
-     * 由 {@code LauncherSubsystem} 在物理线程写入（发射时装订初值，此后每物理步覆盖），
-     * {@link #updateProjectiles} 在积分前读取。客户端不读。
+     * 指令弹由发射器推送。自主弹在物理线程积分前按当前行更新，失锁后保留最后有效点。
+     * 客户端不读。
      */
     public float[] targetX, targetY, targetZ;
     /**
@@ -336,6 +337,24 @@ public class ProjectileManager {
     private final Vector3f hitNormalJme = new Vector3f();
     /** 制导解算的输出缓冲（复用，避免热路径分配），仅物理线程使用 */
     private final Vector3f guidanceAccel = new Vector3f();
+    private final TargetSample targetSample = new TargetSample();
+
+    /**
+     * 主线程提交射击时记录已发布批次，防止出膛时用较早的样本回写。
+     * @return 本世界最近的采样批次，未采集为零
+     */
+    public long targetBatch() {
+        return targetSample.batch();
+    }
+
+    /**
+     * 主线程在 Spark 唤醒物理线程前发布本批编号。
+     * @param batch 当前目标快照批次
+     */
+    public void beginTargetBatch(long batch) {
+        targetSample.beginBatch(batch);
+    }
+
     /**
      * {@link TrajectoryStep#step} 的输出缓冲（复用，避免热路径分配）。
      * <p>
@@ -1536,6 +1555,10 @@ public class ProjectileManager {
             // ——— 制导项：在 Euler 积分前追加一个指令加速度，不改变既有积分结构 ———
             // 目标无效（NaN）→ 本步不给指令，交回纯弹道
             float guideAccX = 0f, guideAccY = 0f, guideAccZ = 0f;
+            if (type.getSeeker() == BallisticProjectileType.Seeker.IDEAL
+                    && destroyable instanceof BallisticProjectile guidedRound) {
+                guidedRound.updateIdealSeeker(this, i, targetSample);
+            }
             if (type.hasGuidance() && !Float.isNaN(targetX[i])) {
                 float rho = densityFunction.getDensity(posX[i], posY[i], posZ[i]);
                 GuidanceContext guidanceCtx = new GuidanceContext(
@@ -2138,11 +2161,12 @@ public class ProjectileManager {
      * @param x           目标点世界坐标 X（无目标传 {@link Float#NaN}）
      * @param y           目标点世界坐标 Y
      * @param z           目标点世界坐标 Z
-     * @return true 表示找到了该投射物
+     * @return 仅找到可接收发射器更新的指令弹时为真
      */
     public boolean setGuidanceTarget(int targetObjId, float x, float y, float z) {
         for (int i = 0; i < count; i++) {
             if (objId[i] == targetObjId) {
+                if (typeCache[typeIndex[i]].getSeeker() != BallisticProjectileType.Seeker.COMMAND) return false;
                 targetX[i] = x;
                 targetY[i] = y;
                 targetZ[i] = z;

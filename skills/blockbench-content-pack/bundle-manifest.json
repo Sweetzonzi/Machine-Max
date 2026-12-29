@@ -151,8 +151,8 @@
       },
       {
         "path": "references/schemas/projectile/projectile.schema.json",
-        "bytes": 20444,
-        "sha256": "2d18d4471cee521cb7eb629433541f778010ea018fe604feb1c50809fb7e0fa9"
+        "bytes": 21059,
+        "sha256": "d4f434dcc9fc5721d9cd7162ac386ab12eff7b2d3bc9c0c68b1f5a1bbf173ce5"
       },
       {
         "path": "references/schemas/recipe/blueprint_research_recipe.schema.json",

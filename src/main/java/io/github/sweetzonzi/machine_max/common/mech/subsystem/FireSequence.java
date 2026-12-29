@@ -19,6 +19,14 @@ final class FireSequence<T> {
     private int rippleLeft;
     private boolean continuing, started, held, spent, requesting;
 
+    /**
+     * 主线程在一刻收尾后判断是否保留有限轮次的目标。
+     * @return 下刻会继续同一轮射击时为真
+     */
+    boolean continuing() {
+        return continuing;
+    }
+
     void cancel() {
         remaining.clear();
         continuing = started = requesting = held = spent = false;

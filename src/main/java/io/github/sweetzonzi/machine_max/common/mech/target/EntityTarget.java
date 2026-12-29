@@ -48,6 +48,25 @@ public interface EntityTarget extends Target {
     }
 
     /**
+     * 主线程在 Spark 快照就绪时保留本批的包围盒与移动量。
+     * @param previous 本世界上批编号，首次为零
+     * @param batch 本批编号，跨世界唯一
+     */
+    void captureTargetSample(long previous, long batch);
+
+    /** {@inheritDoc} */
+    @Override
+    default boolean sample(float partialTick, TargetSample out) {
+        Entity e = entity();
+        if (!out.entity(e.getBoundingBox(), e.getKnownMovement())) return false;
+        if (partialTick == 1f) return true;
+        // 与 Entity.getPosition 一致，只给盒中心加插值位移。
+        double back = 1.0 - partialTick;
+        return out.position(out.x + (e.xo - e.getX()) * back, out.y + (e.yo - e.getY()) * back,
+                out.z + (e.zo - e.getZ()) * back);
+    }
+
+    /**
      * 读取实体的当前显示名称。
      *
      * @return 包含实体命名修饰的显示文本

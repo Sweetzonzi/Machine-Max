@@ -220,6 +220,15 @@
       "default": "ray",
       "description": "命中检测原语 — 本弹种作为攻击者时用哪种查询发现目标。ray = 质心射线（命中阈值只有目标半径）；sweep = 自身半径的凸体扫掠（阈值 = 攻击弹半径 + 目标半径）。"
     },
+    "seeker": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["machine_max:command", "machine_max:ideal"] }
+      },
+      "required": ["type"],
+      "additionalProperties": false,
+      "description": "目标来源。须同时配置 guidance。仅有 guidance 时按 machine_max:command 由发射方持续给点。理想导引头 machine_max:ideal 在发射时绑定单个目标或手瞄命中点，瞄空时沿弹道飞行。飞行中直接读取目标真值，不模拟视场、遮挡或干扰。两项都省略时为普通弹。"
+    },
     "guidance": {
       "type": "object",
       "properties": {
@@ -311,6 +320,7 @@
     }
   },
   "required": ["type", "external", "terminal"],
+  "dependencies": { "seeker": ["guidance"] },
   "additionalProperties": false,
   "examples": [
     {

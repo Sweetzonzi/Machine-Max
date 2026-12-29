@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.target;
 
+import cn.solarmoon.spark_core.event.PhysicsSnapshotReadyEvent;
+import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -9,16 +11,64 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * 双端共用的目标身份创建与主线程候选枚举入口。
+ * 双端共用的目标身份创建与主线程候选枚举入口，服务端在物理快照就绪时采集目标。
  * 管理器不持有锁定状态，也不缓存候选列表；调用方在查询回调中应用自己的规则并立即消费结果。
  */
+@EventBusSubscriber(modid = MachineMax.MOD_ID)
 public final class TargetManager {
+
+    // 仅服务端主线程分配。独立于各维度的时间和每批子步数。
+    private static long lastBatch;
+
+    /**
+     * 服务端主线程在 Spark 完成刷新且物理步尚未启动时采集。没有投射物管理器的世界
+     * 无消费方，首发提交时允许从零批次和提交点起飞。
+     * @param event 本次已完成的世界快照
+     */
+    @SubscribeEvent
+    public static void onSnapshotReady(PhysicsSnapshotReadyEvent event) {
+        var physics = event.getPhysicsLevel();
+        var level = physics.getMcLevel();
+        if (level.isClientSide()) return;
+        var manager = ObjectManager.levelProjectileManagers.get(level);
+        if (manager == null) return;
+        long previous = manager.targetBatch();
+        long batch = ++lastBatch;
+        for (Entity entity : physics.getEntities()) {
+            if (entity.level() == level) EntityTarget.of(entity).captureTargetSample(previous, batch);
+        }
+        ObjectManager.forEachRegisteredVehicle(level, vehicle -> vehicle.captureTargetSample(batch));
+        var objects = ObjectManager.levelDestroyableObjects.get(level);
+        if (objects != null) {
+            for (var object : objects.values()) {
+                if (!(object instanceof SubPart sub)) continue;
+                for (HitBox box : sub.hitBoxes.values()) {
+                    if (box.attr.lockable) box.captureTargetSample(batch);
+                }
+            }
+        }
+        manager.beginTargetBatch(batch);
+    }
+
+    /**
+     * 主线程只在实体间断出现或换维度时检查，防止覆盖另一维度在读的样本。
+     * @param batch 该实例上一次参与的非零批次
+     * @return 有世界尚未结束该批次时为真
+     */
+    public static boolean isBatchCurrent(long batch) {
+        for (var manager : ObjectManager.levelProjectileManagers.values()) {
+            if (manager.targetBatch() == batch) return true;
+        }
+        return false;
+    }
 
     private TargetManager() {
     }
@@ -38,8 +88,10 @@ public final class TargetManager {
         Objects.requireNonNull(consumer, "consumer");
         for (E entity : level.getEntitiesOfClass(entityClass, bounds,
                 candidate -> candidate instanceof EntityTarget && entityFilter.test(candidate))) {
-            EntityTarget target = EntityTarget.of(entity);
-            if (bounds.contains(target.point(1))) consumer.accept(target);
+            var box = entity.getBoundingBox();
+            if (bounds.contains((box.minX + box.maxX) * .5, (box.minY + box.maxY) * .5, (box.minZ + box.maxZ) * .5)) {
+                consumer.accept(EntityTarget.of(entity));
+            }
         }
     }
 

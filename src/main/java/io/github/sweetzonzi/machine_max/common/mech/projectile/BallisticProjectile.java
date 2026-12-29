@@ -12,6 +12,8 @@ import cn.solarmoon.spark_core.physics.terrain.voxel.PhysicsTerrainVoxels;
 import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
+import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.util.PPhase;
 import com.jme3.math.Quaternion;
@@ -154,6 +156,57 @@ public class BallisticProjectile extends DestroyableObject
     // ==================== 状态 ====================
 
     private final BallisticProjectileType projectileType;
+
+    // 物理线程跟踪，主线程也可在销毁时释放实例。最近有效点由本弹的 SoA 三列随行保存。
+    @Nullable private volatile Target trackedTarget;
+    @Nullable private Vec3 initialTarget;
+    private long committedBatch;
+
+    /**
+     * 物理线程在出膛时接收主线程已确认的本发分配。固定点无活动引用。
+     * @param target 本弹独立跟踪的实例，固定点或空瞄时为空
+     * @param point 本发初始世界点，空瞄时为空
+     * @param batch 扣弹时已经发布的批次号
+     */
+    public void bindIdealSeeker(@Nullable Target target, @Nullable Vec3 point, long batch) {
+        trackedTarget = point == null ? null : target;
+        initialTarget = point;
+        committedBatch = batch;
+    }
+
+    /**
+     * 物理线程在本弹积分前更新当前行。失锁时放弃实例并沿用最后有效点，飞过固定点后停止制导。
+     * @param manager 本世界投射物管理器
+     * @param i 本次遍历的行号，不跨步保存
+     * @param sample 本批共用的临时输出
+     */
+    void updateIdealSeeker(ProjectileManager manager, int i, TargetSample sample) {
+        if (initialTarget != null) {
+            manager.targetX[i] = (float) initialTarget.x;
+            manager.targetY[i] = (float) initialTarget.y;
+            manager.targetZ[i] = (float) initialTarget.z;
+            initialTarget = null;
+        }
+        var active = trackedTarget;
+        if (active != null) {
+            if (sample.batch() == committedBatch) return;
+            if (active.samplePhysics(sample)) {
+                manager.targetX[i] = (float) sample.x;
+                manager.targetY[i] = (float) sample.y;
+                manager.targetZ[i] = (float) sample.z;
+                return;
+            }
+            trackedTarget = null;
+        }
+        if (Float.isNaN(manager.targetX[i])) return;
+        double dx = manager.targetX[i] - manager.posX[i];
+        double dy = manager.targetY[i] - manager.posY[i];
+        double dz = manager.targetZ[i] - manager.posZ[i];
+        if (dx * manager.velX[i] + dy * manager.velY[i] + dz * manager.velZ[i] < 0
+                || dx == 0 && dy == 0 && dz == 0) {
+            manager.targetX[i] = manager.targetY[i] = manager.targetZ[i] = Float.NaN;
+        }
+    }
 
     /** 物理线程冻结的目标实例与本次接触数据，主线程发布前核对归属。 */
     public record PartImpact(SubPart target, HitDecal decal) {}
@@ -413,6 +466,7 @@ public class BallisticProjectile extends DestroyableObject
      */
     @Override
     public void destroy() {
+        trackedTarget = null;
         List<UUID> emitters = trailEmitters;
         if (emitters != null) {
             trailEmitters = null;

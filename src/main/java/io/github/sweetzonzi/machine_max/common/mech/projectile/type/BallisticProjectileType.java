@@ -5,7 +5,10 @@ import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
 import com.jme3.math.Vector3f;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.MapLike;
+import com.mojang.serialization.RecordBuilder;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageExtensions;
 import io.github.sweetzonzi.ballistics_framework.api.trajectory.BallisticConfig;
@@ -30,7 +33,9 @@ import net.minecraft.world.level.Level;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * 飞行弹丸类型（JSON {@code "type": "ballistic"}）。
@@ -65,6 +70,30 @@ public class BallisticProjectileType extends ProjectileType {
      */
     @Nullable
     private final GuidanceLaw guidance;
+
+    /** 目标来源。仅配置制导律的弹种服从发射方指令。 */
+    public enum Seeker {
+        /** 由发射器持续指定目标点。 */
+        COMMAND("machine_max:command"),
+        /** 理想导引头逐弹读取绑定目标的真值，飞行中不模拟视场、遮挡或干扰。 */
+        IDEAL("machine_max:ideal");
+
+        private final String id;
+
+        Seeker(String id) {
+            this.id = id;
+        }
+
+        static final Codec<Seeker> CODEC = Codec.unboundedMap(Codec.STRING, Codec.STRING).comapFlatMap(fields -> {
+            String type = fields.get("type");
+            if (fields.size() != 1 || type == null) return DataResult.error(() -> "seeker 只接受必填字段 type");
+            for (Seeker seeker : values()) if (seeker.id.equals(type)) return DataResult.success(seeker);
+            return DataResult.error(() -> "未知的 seeker.type " + type);
+        }, value -> Map.of("type", value.id));
+    }
+
+    @Nullable
+    private final Seeker seeker;
 
     /**
      * 战斗部效果列表 — 命中判定完成后依次执行的世界效果。
@@ -101,12 +130,12 @@ public class BallisticProjectileType extends ProjectileType {
     @Getter(AccessLevel.NONE)
     private volatile Flight flight;
 
-    // ==================== CODEC（12 字段，远低于 16 上限） ====================
+    // ==================== CODEC ====================
 
     /**
      * Mojang MapCodec：将 JSON 反序列化为 {@link BallisticProjectileType}。
      */
-    public static final MapCodec<BallisticProjectileType> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+    public static final MapCodec<BallisticProjectileType> CODEC = RecordCodecBuilder.<BallisticProjectileType>mapCodec(instance -> instance.group(
         ResourceLocation.CODEC.listOf().optionalFieldOf("tags", List.of())
             .forGetter(ProjectileType::getTags),
         Codec.FLOAT.optionalFieldOf("max_lifetime", 10.0f)
@@ -127,8 +156,10 @@ public class BallisticProjectileType extends ProjectileType {
         HitDetection.CODEC.optionalFieldOf("hit_detection", HitDetection.RAY)
             .forGetter(BallisticProjectileType::getHitDetection),
         // 可选制导配置（形状同 warheads：type 字段直接分派到律的 codec）
-        GuidanceLaw.CODEC.optionalFieldOf("guidance")
+        component("guidance", GuidanceLaw.CODEC)
             .forGetter(attr -> Optional.ofNullable(attr.guidance)),
+        component("seeker", Seeker.CODEC)
+            .forGetter(attr -> Optional.ofNullable(attr.seeker)),
         WorldEffect.CODEC.listOf().optionalFieldOf("warheads", List.of())
             .forGetter(BallisticProjectileType::getWarheads),
         VisualProperties.CODEC.optionalFieldOf("visual", VisualProperties.DEFAULT)
@@ -136,9 +167,41 @@ public class BallisticProjectileType extends ProjectileType {
         // 弹种侧音效（命中这一类）：整块可选，缺省没有任何弹种侧音效
         Sounds.CODEC.optionalFieldOf("sounds", Sounds.EMPTY)
             .forGetter(ProjectileType::getSounds)
-    ).apply(instance, (tags, maxLifetime, bulletNum, external, terminal, cookoff, vulnerability, hitDetection, guidance, warheads, visual, sounds) ->
+    ).apply(instance, (tags, maxLifetime, bulletNum, external, terminal, cookoff, vulnerability, hitDetection, guidance, seeker, warheads, visual, sounds) ->
         new BallisticProjectileType(tags, maxLifetime, bulletNum, external, terminal, cookoff,
-            vulnerability.orElse(null), hitDetection, guidance.orElse(null), warheads, visual, sounds)));
+            vulnerability.orElse(null), hitDetection, guidance.orElse(null), seeker.orElse(null), warheads, visual, sounds)))
+        .validate(type -> type.seeker != null && type.guidance == null
+            ? DataResult.error(() -> "seeker 需要同时配置 guidance") : DataResult.success(type));
+
+    /**
+     * 内容加载线程严格区分未声明的组件和显式 null。JsonOps 按键查找对二者均返回 null。
+     * @param name 弹种字段名
+     * @param codec 组件内容编解码器
+     * @param <A> 组件配置类型
+     * @return 允许省略、拒绝损坏内容并保留字段路径的可选组件
+     */
+    private static <A> MapCodec<Optional<A>> component(String name, Codec<A> codec) {
+        return new MapCodec<>() {
+            @Override
+            public <T> DataResult<Optional<A>> decode(DynamicOps<T> ops, MapLike<T> input) {
+                T key = ops.createString(name);
+                T raw = input.get(key);
+                if (raw != null) return codec.parse(ops, raw).map(Optional::of).mapError(msg -> name + " " + msg);
+                return input.entries().anyMatch(e -> key.equals(e.getFirst()))
+                        ? DataResult.error(() -> name + " 不能为 null") : DataResult.success(Optional.empty());
+            }
+
+            @Override
+            public <T> RecordBuilder<T> encode(Optional<A> value, DynamicOps<T> ops, RecordBuilder<T> prefix) {
+                return value.isEmpty() ? prefix : prefix.add(name, codec.encodeStart(ops, value.get()));
+            }
+
+            @Override
+            public <T> Stream<T> keys(DynamicOps<T> ops) {
+                return Stream.of(ops.createString(name));
+            }
+        };
+    }
 
     // ==================== 构造函数 ====================
 
@@ -156,12 +219,22 @@ public class BallisticProjectileType extends ProjectileType {
         VisualProperties visual,
         Sounds sounds
     ) {
+        this(tags, maxLifetime, bulletNum, external, terminal, cookoff, vulnerability, hitDetection,
+                guidance, null, warheads, visual, sounds);
+    }
+
+    private BallisticProjectileType(List<ResourceLocation> tags, float maxLifetime, int bulletNum,
+                                    ExternalProperties external, TerminalProperties terminal,
+                                    CookoffContribution cookoff, @Nullable VulnerabilityProperties vulnerability,
+                                    HitDetection hitDetection, @Nullable GuidanceLaw guidance, @Nullable Seeker seeker,
+                                    List<WorldEffect> warheads, VisualProperties visual, Sounds sounds) {
         super(tags, maxLifetime, bulletNum, visual, cookoff, sounds);
         this.external = external;
         this.terminal = terminal;
         this.vulnerability = vulnerability;
         this.hitDetection = hitDetection;
         this.guidance = guidance;
+        this.seeker = seeker == null && guidance != null ? Seeker.COMMAND : seeker;
         this.warheads = warheads;
     }
 

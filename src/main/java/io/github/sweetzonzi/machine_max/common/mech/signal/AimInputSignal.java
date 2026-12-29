@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.signal;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.PositionTarget;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
@@ -17,8 +18,10 @@ public final class AimInputSignal extends Signal<Vec3> {
     /** 俯仰、偏航，单位为弧度。手瞄时用于无稳轴，跟踪时表示相对目标的微调。 */
     public final Vec2 relativeAim;
     public final AimTargetState.Mode mode;
-    /** 本端确认的目标，仅主线程可访问。 */
+    /** 本端确认的活动目标，仅主线程可访问。 */
     @Nullable public final Target target;
+    /** 来源明确指定的固定点。记忆压制不持有活动目标，也不对遮挡物重新测距。 */
+    @Nullable public final PositionTarget positionTarget;
     public final boolean firing;
     public final Origin origin;
     private final boolean viewOnly;
@@ -119,11 +122,21 @@ public final class AimInputSignal extends Signal<Vec3> {
         this.relativeAim = relativeAim;
         this.mode = mode;
         this.firing = firing && !viewOnly;
-        this.target = target;
+        this.positionTarget = target instanceof PositionTarget fixed ? fixed : null;
+        this.target = positionTarget == null ? target : null;
         this.origin = origin;
     }
 
     public boolean isViewOnly() { return viewOnly; }
+
+    /**
+     * 主线程复制输入时保留指定的目标种类。普通手瞄只提供方向，须由服务端测距。
+     * @return 活动目标、明确指定的固定点或空
+     */
+    @Nullable
+    public Target designation() {
+        return positionTarget != null ? positionTarget : target;
+    }
 
     /**
      * 主线程为观察联动频道保留瞄准输入，同时禁止扳机与本机弹种的弹道补偿。
@@ -131,20 +144,21 @@ public final class AimInputSignal extends Signal<Vec3> {
      * @return 保留本次目标和来源的只瞄输入
      */
     public AimInputSignal viewOnly() {
-        return new AimInputSignal(aimPoint, relativeAim, mode, false, priority, target,
+        return new AimInputSignal(aimPoint, relativeAim, mode, false, priority, designation(),
                 new Origin(origin.revision, origin.observer, origin.mount, false, origin.manualAxes), aimOrigin, null, true);
     }
 
     @Override
     public AimInputSignal withPriority(int priority) {
         return priority == this.priority ? this
-                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, target, origin,
+                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, designation(), origin,
                         aimOrigin, aimToleranceDeg, viewOnly);
     }
 
     /** 同一发令方分发到多根线时，只有意图完全相同的扳机才能合并。目标只比较引用。 */
     public boolean sameIntent(AimInputSignal other) {
         return viewOnly == other.viewOnly && origin.equals(other.origin) && target == other.target && mode == other.mode
+                && java.util.Objects.equals(positionTarget, other.positionTarget)
                 && relativeAim.equals(other.relativeAim) && aimPoint.equals(other.aimPoint)
                 && java.util.Objects.equals(aimOrigin, other.aimOrigin);
     }
@@ -152,7 +166,7 @@ public final class AimInputSignal extends Signal<Vec3> {
     /** 复制一份只换扳机位的信号；扳机位相同时返回自身。 */
     public AimInputSignal withFiring(boolean firing) {
         return viewOnly || firing == this.firing ? this
-                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, target, origin,
+                : new AimInputSignal(aimPoint, relativeAim, mode, firing, priority, designation(), origin,
                         aimOrigin, aimToleranceDeg, viewOnly);
     }
 }

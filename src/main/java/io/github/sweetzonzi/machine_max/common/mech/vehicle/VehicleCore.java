@@ -27,6 +27,7 @@ import io.github.sweetzonzi.machine_max.common.mech.physics_test.PhysicsTest;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalTopology;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetAcquisition;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetType;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetTypes;
@@ -132,6 +133,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     @Setter @Nullable private Vec3 roiCenter;
     private double roiRadius;
     private Vec3 velocity = Vec3.ZERO;//速度
+    @Getter(lombok.AccessLevel.NONE) private long targetBatch;
+    @Getter(lombok.AccessLevel.NONE) private Vec3 targetCenter, targetVelocity;
     private Vec3 oldPosition = Vec3.ZERO;//上一帧位置
     private Vec3 oldVelocity = Vec3.ZERO;//上一帧速度
     @Nullable
@@ -1995,6 +1998,32 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         return partialTick.doubleValue() >= 1.0
                 ? position
                 : oldPosition.lerp(position, partialTick.doubleValue());
+    }
+
+    /**
+     * 主线程在就绪事件保留同一刻的形心和速度，物理步无需访问部件拓扑。
+     * @param batch 本世界此次刷新编号
+     */
+    public void captureTargetSample(long batch) {
+        targetBatch = isLockable() ? batch : 0;
+        targetCenter = position;
+        targetVelocity = velocity;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean sample(float partialTick, TargetSample out) {
+        Vec3 p = position, v = velocity, a = oldPosition;
+        if (partialTick >= 1) return out.set(p.x, p.y, p.z, v.x, v.y, v.z);
+        return out.set(a.x + (p.x - a.x) * partialTick, a.y + (p.y - a.y) * partialTick,
+                a.z + (p.z - a.z) * partialTick, v.x, v.y, v.z);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean samplePhysics(TargetSample out) {
+        return out.matches(targetBatch) && out.set(targetCenter.x, targetCenter.y, targetCenter.z,
+                targetVelocity.x, targetVelocity.y, targetVelocity.z);
     }
 
     @Override

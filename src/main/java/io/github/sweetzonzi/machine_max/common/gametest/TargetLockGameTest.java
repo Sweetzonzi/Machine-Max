@@ -23,6 +23,8 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
+import io.github.sweetzonzi.machine_max.common.mech.target.PositionTarget;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetAcquisition;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
@@ -76,14 +78,16 @@ public final class TargetLockGameTest {
     /** 1. 目标类型注册表、身份分派编解码（含未知编号拒绝）与锁定/清锁载荷前缀一致。 */
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void targetRegistryAndLockPayloadCodec(GameTestHelper helper) {
-        for (TargetType<?, ?> type : List.of(TargetTypes.ENTITY, TargetTypes.VEHICLE, TargetTypes.HIT_BOX)) {
+        for (TargetType<?, ?> type : List.of(TargetTypes.ENTITY, TargetTypes.VEHICLE, TargetTypes.HIT_BOX, TargetTypes.POSITION)) {
             helper.assertTrue(TargetTypes.get(type.id()) == type, "目标类型必须按资源 ID 注册：" + type.id());
         }
 
         var entityId = new TargetTypes.EntityIdentity(731);
         var vehicleId = new TargetTypes.VehicleIdentity(UUID.fromString("90a0a22b-1263-47e0-ae6a-75f275ec65d9"));
         var hitBoxId = new TargetTypes.HitBoxIdentity(19, "turret_front");
-        for (TargetIdentity identity : List.of(entityId, vehicleId, hitBoxId)) {
+        var fixed = new PositionTarget(new Vec3(123456.125, -12.5, .03125));
+        helper.assertTrue(fixed.equals(TargetIdentity.of(fixed).resolve(helper.getLevel())), "坐标身份应在本世界直接解析");
+        for (TargetIdentity identity : List.of(entityId, vehicleId, hitBoxId, fixed)) {
             ByteBuf raw = Unpooled.buffer();
             try {
                 var buffer = new RegistryFriendlyByteBuf(raw, helper.getLevel().registryAccess());
@@ -149,9 +153,18 @@ public final class TargetLockGameTest {
             helper.assertTrue(vehicle.isLockable(), "新建的载具本身可作为锁定目标");
             helper.assertTrue(vehicle.point(1).equals(vehicle.getPosition()),
                     "插值系数为 1 时载具真值点即当前形心");
+            var sample = new TargetSample();
+            sample.beginBatch(1);
+            vehicle.captureTargetSample(1);
+            helper.assertTrue(vehicle.samplePhysics(sample)
+                            && vehicle.getPosition().equals(new Vec3(sample.x, sample.y, sample.z)),
+                    "整车就绪样本应与形心一致");
 
             Probe probe = probe(vehicle, true);
             helper.assertTrue(probe.hitBox().isLockable(), "声明了 lockable 且子系统存活时可锁");
+            helper.assertTrue(probe.hitBox().sample(1, sample)
+                            && probe.hitBox().point(1).distanceToSqr(new Vec3(sample.x, sample.y, sample.z)) < 1e-8,
+                    "命中框采样点应与主线程锚点一致");
             helper.assertTrue(!probe.hitBox().label().getString().isEmpty(), "命中框标签非空");
             helper.assertTrue(Double.isFinite(probe.hitBox().point(1).x)
                     && Double.isFinite(probe.hitBox().point(1).y)
@@ -186,6 +199,8 @@ public final class TargetLockGameTest {
             ProbeHost host = install(part.rootSubPart, "probe_lock", player);
             ProbeHost other = install(part.rootSubPart, "probe_other", player);
             TargetLock lock = host.targetLock();
+            lock.lockTarget(new PositionTarget(eye.add(0, 0, 1)));
+            helper.assertTrue(lock.target() == null && host.publications == 0, "坐标身份不能绕过传感器成为主锁");
             lock.updateContacts(eye, direction);
             helper.assertTrue(lock.hasCurrentContacts() && lock.getContacts().contains(target)
                             && lock.getLockCandidates().contains(target) && lock.isIdentified(target)

@@ -4,6 +4,8 @@ import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
+import io.github.sweetzonzi.machine_max.common.mech.target.PositionTarget;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.network.payload.TargetLockClearPayload;
 import io.github.sweetzonzi.machine_max.network.payload.TargetLockPayload;
@@ -25,6 +27,7 @@ public final class TargetLock {
     private static final int AUTO_RETRY_TICKS = 10;
     private final ITargetLockHost host;
     private final TargetLockSensor sensor;
+    private final TargetSample sample = new TargetSample();
     private long lastRequestTick = Long.MIN_VALUE;
     // 两端分别限频。手动选择不受尚在往返的自动请求阻塞。
     private long lastAutoRequestTick = Long.MIN_VALUE;
@@ -76,9 +79,8 @@ public final class TargetLock {
     @Nullable
     public Vec3 point(float partialTick) {
         Target current = target();
-        if (current == null) return null;
-        Vec3 position = current.point(partialTick);
-        return TargetLockSensor.finite(position) ? position : null;
+        if (current == null || !current.sample(partialTick, sample)) return null;
+        return new Vec3(sample.x, sample.y, sample.z);
     }
 
     /**
@@ -117,7 +119,7 @@ public final class TargetLock {
      * @param onlyIfEmpty 是否仅在当前无锁时获取
      */
     public void lockTarget(TargetIdentity requested, boolean onlyIfEmpty) {
-        if (host.getLevel().isClientSide() || !host.canHoldTargetLock()
+        if (requested instanceof PositionTarget || host.getLevel().isClientSide() || !host.canHoldTargetLock()
                 || (onlyIfEmpty && identity != null) || !beginRequest(onlyIfEmpty)) return;
         TargetLockSensor.Candidate match = sensor.findLockCandidate(requested);
         if (match == null || !(match.holdRange() > 0.0) || !Double.isFinite(match.holdRange())) return;
@@ -171,7 +173,8 @@ public final class TargetLock {
             target = resolved != null && resolved.isLockable() ? resolved : null;
             return;
         }
-        if (!host.canHoldTargetLock() || !host.isTargetLockOwnerValid(owner) || !withinHoldRange()) {
+        if (!host.canHoldTargetLock() || !host.isTargetLockOwnerValid(owner)
+                || identity.resolve(host.getLevel()) != target || !withinHoldRange()) {
             // 上一次获取已成功。连续击毁时，下一目标不必等上一份请求的重试间隔。
             lastAutoRequestTick = Long.MIN_VALUE;
             clear();
@@ -184,8 +187,8 @@ public final class TargetLock {
      * @return 目标可用且位于冻结半径以内时为真
      */
     private boolean withinHoldRange() {
-        Vec3 position = point(1);
-        if (position == null) return false;
+        Target current = target();
+        if (current == null || !current.sample(1f, sample)) return false;
         Vec3 origin;
         if (owner == null) {
             origin = host.targetLockAnchor();
@@ -193,7 +196,7 @@ public final class TargetLock {
             AimPose pose = owner.samplePose(1);
             origin = pose == null ? null : pose.position();
         }
-        return TargetLockSensor.finite(origin) && origin.distanceToSqr(position) <= holdRange * holdRange;
+        return TargetLockSensor.finite(origin) && origin.distanceToSqr(sample.x, sample.y, sample.z) <= holdRange * holdRange;
     }
 
     /**

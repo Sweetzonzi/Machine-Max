@@ -220,6 +220,15 @@
       "default": "ray",
       "description": "Hit detection primitive — how this round finds targets as an attacker. ray = centroid ray (hit threshold is target radius only); sweep = convex sweep of its own radius (threshold = attacker radius + target radius)."
     },
+    "seeker": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["machine_max:command", "machine_max:ideal"] }
+      },
+      "required": ["type"],
+      "additionalProperties": false,
+      "description": "Requires guidance. Guidance alone selects machine_max:command and follows the launcher. The ideal seeker (machine_max:ideal) tracks one target or a confirmed aim hit after launch. It reads the target position directly, without modeling field of view, occlusion or interference. A miss gives no target. Omit both fields for unguided flight."
+    },
     "guidance": {
       "type": "object",
       "properties": {
@@ -311,6 +320,7 @@
     }
   },
   "required": ["type", "external", "terminal"],
+  "dependencies": { "seeker": ["guidance"] },
   "additionalProperties": false,
   "examples": [
     {

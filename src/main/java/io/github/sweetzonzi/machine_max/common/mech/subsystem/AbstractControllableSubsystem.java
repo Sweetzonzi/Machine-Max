@@ -1008,7 +1008,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
         if (resetOffset && lastAimInput != null) {
             AimInputSignal aim = lastAimInput;
             lastAimInput = new AimInputSignal(aim.aimPoint, Vec2.ZERO, aim.mode,
-                    aim.firing, aim.priority, aim.target, aim.origin, aim.aimOrigin, aim.aimToleranceDeg);
+                    aim.firing, aim.priority, aim.designation(), aim.origin, aim.aimOrigin, aim.aimToleranceDeg);
         }
         publishControlSignals();
     }

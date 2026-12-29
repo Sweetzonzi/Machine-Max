@@ -29,6 +29,9 @@ import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
+import io.github.sweetzonzi.machine_max.common.mech.target.Target;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
+import io.github.sweetzonzi.machine_max.common.mech.target.PositionTarget;
 import io.github.sweetzonzi.machine_max.common.mech.trajectory.FireControl;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -218,7 +221,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     public void resetAim() {
         publishedControl = null;
         pendingRequest = null;
-        sequence.cancel();
+        cancelSequence();
         presses.clear();
         down.clear();
         blocked = null;
@@ -268,6 +271,12 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     @Getter(AccessLevel.NONE)
     private final RippleSequence ripple = new RippleSequence();
     @Getter(AccessLevel.NONE) private final FireSequence<LauncherSubsystem> sequence = new FireSequence<>();
+    @Getter(AccessLevel.NONE) private final TargetSample lockSample = new TargetSample();
+    // 有限轮次在首发成功扣弹时确定分配。空瞄也是一种已确认的结果。
+    @Getter(AccessLevel.NONE) private boolean assigned;
+    @Getter(AccessLevel.NONE) @Nullable private Target assignedTarget;
+    @Getter(AccessLevel.NONE) @Nullable private TargetIdentity assignedIdentity;
+    @Getter(AccessLevel.NONE) @Nullable private Vec3 assignedPoint;
     @Getter(AccessLevel.NONE) private final Map<ISignalSender, String> presses = new IdentityHashMap<>();
     @Getter(AccessLevel.NONE) private final Set<ISignalSender> down = Collections.newSetFromMap(new IdentityHashMap<>());
     @Getter(AccessLevel.NONE) private ISignalSender blocked;
@@ -348,7 +357,7 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         var mode = modeId == null ? getSelectedFireMode() : attr.staticAttribute.getFireModes().get(modeId);
         if (mode == null || rpm != null && (mode.fixedRate() || !attr.staticAttribute.getFireRates().contains(rpm))) return;
         if (modeId != null && !modeId.equals(getSelectedFireModeId())) {
-            sequence.cancel();
+            cancelSequence();
             presses.clear();
             blocked = down.contains(source) ? source : null;
             getSynchedData().set(FIRE_MODE, modeId);
@@ -764,6 +773,41 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         /** 物理线程只向这次授权绑定的站施加冲击。 */
         @Nullable final WeaponRecoil station;
 
+        /**
+         * 服务端主线程为本次实际取出的自主弹确认单锁。跟瞄开关只管机构，
+         * 锁定许可取自本次获权输入。后坐、火控提前量和炮口指向不参与手瞄射线。
+         * @param launcher 实际成功取弹的管
+         */
+        void assignSeeker(LauncherSubsystem launcher) {
+            if (debug || slot == null || slot.input.isViewOnly()) {
+                clearAssignment();
+                return;
+            }
+            if (!assigned || mode.burstCount() == 0) {
+                clearAssignment();
+                assigned = true;
+                var input = slot.input;
+                if (input.positionTarget != null) {
+                    assignedTarget = input.positionTarget;
+                } else if (input.target != null && input.target.isLockable()) {
+                    assignedTarget = input.target;
+                    assignedIdentity = TargetIdentity.of(input.target);
+                } else if (input.aimOrigin != null) {
+                    double range = Math.min(input.aimOrigin.distanceTo(input.aimPoint),
+                            attr.staticAttribute.getFireControl().maxRange());
+                    Vec3 hit = WeaponAim.measureAim(launcher, input, input.aimOrigin, range);
+                    if (hit != null) assignedTarget = new PositionTarget(hit);
+                }
+                refreshAssignment();
+            }
+        }
+
+        /** 主线程入队时只转交活动实例，位置目标只需要坐标。 */
+        @Nullable Target seekerTarget() { return assignedTarget instanceof PositionTarget ? null : assignedTarget; }
+
+        /** 主线程入队时冻结的本发初值，空瞄时为空。 */
+        @Nullable Vec3 seekerPoint() { return assignedPoint; }
+
         private ShotRequest(@Nullable ControlSlot slot, WeaponAim drive, Vec3 execution, @Nullable Vec3 origin,
                             float tolerance, PhysicalState state) {
             this.station = origin != null && aimConfig != null ? recoil : null;
@@ -929,12 +973,11 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
         boolean compute = fireControl != null && !debugAutoFire && aim.origin.fireControl()
                 && (!(sender instanceof AbstractSubsystem source) || belongsToThisAssembly(source));
         Vec3 lockPoint = null;
-        if ((track || compute) && aim.target != null && aim.target.isLockable()) {
-            Vec3 point = aim.target.point(1);
-            if (TargetLockSensor.finite(point)) lockPoint = point;
+        if ((track || compute) && aim.target != null && aim.target.isLockable() && aim.target.sample(1f, lockSample)) {
+            lockPoint = new Vec3(lockSample.x, lockSample.y, lockSample.z);
         }
         WeaponAim base = WeaponAim.resolve(aim, track ? lockPoint : null);
-        var result = compute ? fireControl.tick(sender, aim, base, lockPoint) : null;
+        var result = compute ? fireControl.tick(sender, aim, base, lockPoint, lockSample) : null;
         return new ControlSlot(sender, best.channel, best.priority, aim.origin.revision(), base, compute, result,
                 aim, Map.copyOf(triggers));
     }
@@ -995,7 +1038,8 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
     /** 比较身份和代次，物理线程不解引用活动目标。 */
     private static boolean sameSource(ControlSlot slot, AimInputSignal live) {
         return slot.revision == live.origin.revision() && slot.input.origin.observer() == live.origin.observer()
-                && slot.input.target == live.target && slot.input.origin.fireControl() == live.origin.fireControl();
+                && slot.input.target == live.target && java.util.Objects.equals(slot.input.positionTarget, live.positionTarget)
+                && slot.input.origin.fireControl() == live.origin.fireControl();
     }
 
     /** 依既有三键顺序保存的一格有效控制信号。 */
@@ -1196,31 +1240,66 @@ public class WeaponControllerSubsystem extends BasicSubsystem implements IHudHos
 
     void abortTrigger(ISignalSender source) {
         presses.remove(source);
-        if (publishedControl != null && publishedControl.sender == source) sequence.cancel();
+        if (publishedControl != null && publishedControl.sender == source) cancelSequence();
         if (down.contains(source)) blocked = source;
     }
 
     /** 主线程仲裁后只消费胜者的输入。已受理的点射在松开后沿用当前获权瞄准，逐发再核对。 */
     private float beginFire(@Nullable ControlSlot previous, @Nullable ControlSlot slot) {
         if (slot == null || slot.input.isViewOnly() || debugAutoFire) {
-            sequence.cancel();
+            cancelSequence();
             presses.clear();
             return -1;
         }
         if (previous == null || previous.sender != slot.sender || previous.revision != slot.revision
-                || previous.input.origin.observer() != slot.input.origin.observer()) sequence.cancel();
+                || previous.input.origin.observer() != slot.input.origin.observer()) cancelSequence();
         String channel = presses.get(slot.sender);
         presses.clear();
         if (blocked == slot.sender) return -1;
         var press = channel == null ? null : getSignalValueFrom(channel, SignalPins.AIM_FIRE, slot.sender);
         boolean pressed = press != null && !press.isViewOnly() && slot.input.sameIntent(press);
         float held = triggerTolerance(slot);
-        if (!sequence.begin(getSelectedFireMode(), held >= 0, pressed)) return -1;
+        boolean requested = sequence.begin(getSelectedFireMode(), held >= 0, pressed);
+        if (!sequence.continuing()) clearAssignment();
+        else refreshAssignment();
+        if (!requested) return -1;
         return held >= 0 ? held : tolerance(slot.input);
+    }
+
+    /** 主线程在切换选态、失权或中止输入时同步释放射击额度和本轮目标。 */
+    private void cancelSequence() {
+        sequence.cancel();
+        clearAssignment();
+    }
+
+    /** 主线程释放尚未提交的单锁分配，已出膛的弹持有独立引用。 */
+    private void clearAssignment() {
+        assigned = false;
+        assignedPoint = null;
+        assignedTarget = null;
+        assignedIdentity = null;
+    }
+
+    /** 主线程逐刻更新本轮最后有效点，失效后只保留坐标。 */
+    private void refreshAssignment() {
+        if (assignedTarget == null) return;
+        if (assignedTarget instanceof PositionTarget fixed) {
+            assignedPoint = fixed.position();
+        } else if (assignedIdentity != null && assignedIdentity.resolve(getLevel()) == assignedTarget
+                && assignedTarget.isLockable() && assignedTarget.sample(1f, lockSample)) {
+            if (assignedPoint == null || assignedPoint.x != lockSample.x || assignedPoint.y != lockSample.y
+                    || assignedPoint.z != lockSample.z) {
+                assignedPoint = new Vec3(lockSample.x, lockSample.y, lockSample.z);
+            }
+        } else {
+            assignedTarget = null;
+            assignedIdentity = null;
+        }
     }
 
     void finishFire() {
         sequence.finishTick();
+        if (!sequence.continuing()) clearAssignment();
     }
 
     /** 事件车道接收 {@link SignalPins#AMMO_SELECT} 切弹指令，按当前 {@link SignalPins#AIM_FIRE} 归属授权。 */

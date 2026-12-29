@@ -7,6 +7,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.V
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetAcquisition;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetLighting;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetManager;
 import net.minecraft.world.entity.Entity;
@@ -33,6 +34,7 @@ final class TargetLockSensor {
                     .thenComparingDouble(Candidate::distanceSqr);
 
     private final ITargetLockHost host;
+    private final TargetSample sample = new TargetSample();
     private final List<Candidate> candidates = new ArrayList<>();
 
     TargetLockSensor(ITargetLockHost host) {
@@ -132,8 +134,8 @@ final class TargetLockSensor {
         TargetManager.forEachTarget(host.getLevel(), bounds, target -> {
             if (!target.isLockable() || host.isOwnTarget(target)) return;
             if (requested != null && !requested.equals(TargetIdentity.of(target))) return;
-            Vec3 point = target.point(1);
-            if (!finite(point)) return;
+            if (!target.sample(1f, sample)) return;
+            Vec3 point = new Vec3(sample.x, sample.y, sample.z);
             Vec3 offset = point.subtract(sourceOrigin);
             double distanceSquared = offset.lengthSqr();
             if (!(distanceSquared <= maxSearchRangeSquared) || !Double.isFinite(distanceSquared)) return;

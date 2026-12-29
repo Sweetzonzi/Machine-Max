@@ -35,6 +35,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.B
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetManager;
+import io.github.sweetzonzi.machine_max.common.mech.target.PositionTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetRelation;
 import io.github.sweetzonzi.machine_max.common.menu.BasicAiRelationsMenu;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -141,6 +142,9 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     /** 目标最后一次可见时的瞄准点：记忆期内压制射击与绕障追击只使用该冻结坐标，不穿墙透视。 */
     @Nullable
     private Vec3 memoryAimPoint;
+    /** 主线程在一次记忆压制期间共用同一个位置目标。 */
+    @Nullable
+    private PositionTarget suppressionTarget;
     /** 剩余短时记忆 tick；归零时彻底放弃目标。 */
     private int memoryRemainingTicks;
     private int ticksUntilScan;
@@ -478,7 +482,8 @@ public final class BasicAiSubsystem extends BasicSubsystem {
             // 一条信号同时给出瞄准点与扳机位：火控读到的归属者就是本 AI 自己，
             // 不存在"瞄着 A 点、扳机却来自另一个来源"的形态。
             AimInputSignal aim = new AimInputSignal(
-                    aimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0, target,
+                    aimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0,
+                    target.entity() instanceof MMVehicleEntity actor ? actor.getVehicleCore() : target,
                     new AimInputSignal.Origin(0, null, null, true, false), origin,
                     model.getDecide().aimToleranceDeg().orElse(null));
             for (String channel : aiAttr.getAimOutputs().keySet()) {
@@ -494,9 +499,13 @@ public final class BasicAiSubsystem extends BasicSubsystem {
         if (memoryTarget != null && memoryAimPoint != null && memoryRemainingTicks > 0) {
             memoryRemainingTicks--;
             boolean engaging = memoryAimPoint.distanceToSqr(origin) <= engageRangeSq;
-            // 短时记忆压制：传 null 目标身份，迫使火控只指向冻结的最后已知坐标而不透视穿墙
+            // 记忆点只供压制瞄准和逐弹装订，火控不能通过活动目标读到掩体后的移动。
+            if (suppressionTarget == null || suppressionTarget.position() != memoryAimPoint) {
+                suppressionTarget = new PositionTarget(memoryAimPoint);
+            }
             AimInputSignal suppress = new AimInputSignal(
-                    memoryAimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0, null,
+                    memoryAimPoint, Vec2.ZERO, AimTargetState.Mode.WORLD, engaging && advanceBurst(), 0,
+                    suppressionTarget,
                     new AimInputSignal.Origin(0, null, null, true, false), origin,
                     model.getDecide().suppressionToleranceDeg().orElse(null));
             for (String channel : aiAttr.getAimOutputs().keySet()) {
@@ -1074,6 +1083,7 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     private void clearMemory() {
         memoryTarget = null;
         memoryAimPoint = null;
+        suppressionTarget = null;
         memoryRemainingTicks = 0;
     }
 

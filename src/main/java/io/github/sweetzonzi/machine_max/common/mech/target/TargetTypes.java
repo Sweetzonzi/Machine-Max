@@ -24,6 +24,27 @@ import java.util.UUID;
  * 类型编号由同步注册表分配，身份字段由各 {@link TargetType} 自己的 StreamCodec 负责。
  */
 public final class TargetTypes {
+    public static final TargetType<PositionTarget, PositionTarget> POSITION = new TargetType<>(
+            id("position"), PositionTarget.class, StreamCodec.of(
+                    (buffer, point) -> buffer.writeVec3(point.position()),
+                    buffer -> {
+                        var point = buffer.readVec3();
+                        if (!Double.isFinite(point.x) || !Double.isFinite(point.y) || !Double.isFinite(point.z)) {
+                            throw new DecoderException("位置目标坐标无效");
+                        }
+                        return new PositionTarget(point);
+                    })) {
+        @Override
+        public PositionTarget identityOf(PositionTarget target) {
+            return target;
+        }
+
+        @Override
+        public PositionTarget resolve(Level level, PositionTarget identity) {
+            return identity;
+        }
+    };
+
     public static final TargetType<EntityTarget, EntityIdentity> ENTITY = new TargetType<>(
             id("entity"), EntityTarget.class, StreamCodec.of(
                     (buffer, identity) -> buffer.writeVarInt(identity.entityId()),
@@ -125,6 +146,7 @@ public final class TargetTypes {
         register(register, ENTITY);
         register(register, VEHICLE);
         register(register, HIT_BOX);
+        register(register, POSITION);
     }
 
     /**
