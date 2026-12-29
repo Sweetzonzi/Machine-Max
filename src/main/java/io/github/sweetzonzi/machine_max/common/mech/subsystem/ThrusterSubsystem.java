@@ -187,7 +187,7 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
     }
 
     @Override
-    public boolean isElectricActive() {
+    public boolean requiresPowerConnection() {
         return model.getMaxPower() > 0;
     }
 

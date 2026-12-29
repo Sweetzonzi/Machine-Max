@@ -258,7 +258,7 @@ public class SubsystemController implements ISignalBus {
      * @param batch 同一装配体的状态与有序事件
      */
     public void mergeSyncBatch(SubsystemSyncPayload batch) {
-        if (assembly != null && !assembly.getAssemblyId().equals(batch.assemblyId())) return;
+        if (!level.isClientSide() || assembly != null && !assembly.getAssemblyId().equals(batch.assemblyId())) return;
         for (var entry : batch.entries()) {
             var target = resolve(entry.subPartId(), entry.subsystemIndex());
             if (target == null) return;

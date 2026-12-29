@@ -619,8 +619,9 @@ public class RawInputHandler {
      */
     private static void pressBinding(Minecraft minecraft, InputConstants.Key key) {
         if (minecraft.player == null || minecraft.screen != null || minecraft.getOverlay() != null
-                || WeaponSelectorOverlay.isOpen() || !(((IEntityMixin) minecraft.player)
-                .machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem sub)) return;
+                || WeaponSelectorOverlay.isOpen()) return;
+        var controlled = ((IEntityMixin) minecraft.player).machine_Max$getControllingSubsystem();
+        if (!(controlled instanceof AbstractControllableSubsystem sub)) return;
         var bindings = sub.getControlGroupSet().getMergedBindings();
         for (int i = 0; i < bindings.size(); i++) {
             var binding = bindings.get(i);

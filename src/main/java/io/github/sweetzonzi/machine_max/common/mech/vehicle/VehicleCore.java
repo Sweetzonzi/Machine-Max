@@ -707,8 +707,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      */
     public void prePhysicsTick(double dt) {
         if (!(dt > 0) || !Double.isFinite(dt)) return;
-        subSystemController.beginPhysicsStep(this, dt);
         try {
+            subSystemController.beginPhysicsStep(this, dt);
             // 诊断合计发布已完成的上一物理步：控制器在本步开头采样时读取上一物理步的完整合计，
             // 不含采样点之后才施加的气动与张力
             aeroForceLastStep.set(aeroForceStep);

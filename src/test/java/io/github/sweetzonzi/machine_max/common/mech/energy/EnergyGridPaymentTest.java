@@ -24,6 +24,22 @@ class EnergyGridPaymentTest {
     }
 
     @Test
+    void pulseOnlyDevicesDoNotEnterContinuousSettlement() {
+        var grid = new EnergyGrid();
+        var cell = new Store(10);
+        grid.registerConsumer(cell);
+        grid.registerConsumer(new IEnergyConsumer() {
+            @Override public boolean requiresPowerConnection() { return false; }
+            @Override public float getPowerDemand() { throw new AssertionError("不应查询持续需求"); }
+            @Override public void onPowerSupplied(float watts) { fail("不应分配持续供电"); }
+        });
+        assertTrue(grid.tryPayPhysics(7));
+        grid.prePhysicsTick(100);
+        assertEquals(3, cell.balance);
+        assertFalse(grid.tryPayPhysics(4));
+    }
+
+    @Test
     void tractionSharesTheRemainingPowerAndReturnsUnusedEnergyToItsOriginalBattery() {
         var grid = new EnergyGrid();
         var cell = new Store(60) {

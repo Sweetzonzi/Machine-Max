@@ -131,6 +131,10 @@ public final class ThrusterSubsystemStaticAttr extends BasicSubsystemStaticAttr 
         }
         if (!validEffects(a.particles.onIgnite)) return invalid("particles.on_ignite", "最多四项且不能重复");
         if (!validEffects(a.particles.working)) return invalid("particles.working", "最多四项且不能重复");
+        BasicSoundAttr basic = a.sounds.basicSounds;
+        if (!nonnegative(basic.onActivated().getRange(1))) return invalid("sounds.on_activate.range", "必须是有限非负数");
+        if (!nonnegative(basic.onDeactivated().getRange(1))) return invalid("sounds.on_deactivate.range", "必须是有限非负数");
+        if (!nonnegative(basic.onDestroyed().getRange(1))) return invalid("sounds.on_destroyed.range", "必须是有限非负数");
         if (!nonnegative(a.sounds.onIgnite.getRange(1))) return invalid("sounds.on_ignite.range", "必须是有限非负数");
         if (!nonnegative(a.sounds.working.getRange(1))) return invalid("sounds.working.range", "必须是有限非负数");
         if (a.ignition.isEmpty()) {

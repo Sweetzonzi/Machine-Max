@@ -27,10 +27,15 @@ public final class ThrusterSubsystemAttr extends BasicSubsystemDynamicAttr {
         static final Codec<Axis> CODEC = Codec.DOUBLE.listOf().comapFlatMap(values -> {
             if (values.size() != 3) return DataResult.error(() -> "direction 须包含三个数");
             double x = values.get(0), y = values.get(1), z = values.get(2);
-            double length = Math.hypot(Math.hypot(x, y), z);
-            if (!(length > 0) || !Double.isFinite(length)) {
+            double scale = Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z)));
+            if (!(scale > 0) || !Double.isFinite(scale)) {
                 return DataResult.error(() -> "direction 必须是可归一化的有限非零向量");
             }
+            // 先缩放到最大分量为 1，避免极大向量溢出或次正规数的模长失真。
+            x /= scale;
+            y /= scale;
+            z /= scale;
+            double length = Math.sqrt(x * x + y * y + z * z);
             return DataResult.success(new Axis((float) (x / length), (float) (y / length), (float) (z / length)));
         }, axis -> List.of((double) axis.x, (double) axis.y, (double) axis.z));
 

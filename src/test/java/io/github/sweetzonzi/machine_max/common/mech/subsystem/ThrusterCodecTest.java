@@ -83,6 +83,11 @@ class ThrusterCodecTest {
             assertEquals(1f, right.getDirection().z());
             assertEquals(.6f, left.getDirection().y());
             assertEquals(.8f, left.getDirection().z());
+            for (String scale : List.of("5e-324", "1.7e308")) {
+                var axis = install("\"locator\":\"left\",\"direction\":[" + scale + "," + scale + ",0]").getDirection();
+                assertEquals(Math.sqrt(.5), axis.x(), 1e-6);
+                assertEquals(axis.x(), axis.y());
+            }
             assertEquals(List.of(ResourceLocation.parse("test:smoke")), left.getDestroyedParticles());
             var encoded = AbstractSubsystemAttr.CODEC.encodeStart(JsonOps.INSTANCE, left).getOrThrow();
             var decoded = (ThrusterSubsystemAttr) AbstractSubsystemAttr.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow();
@@ -132,6 +137,8 @@ class ThrusterCodecTest {
             "particles.on_ignite|'ignition':{'impulse':1},'particles':{'on_ignite':['a','b','c','d','e']}",
             "particles.working|'max_thrust':1,'particles':{'working':['a','a']}",
             "particles.on_ignite|'max_thrust':1,'particles':{'on_ignite':['test:flash']}",
+            "sounds.working.range|'max_thrust':1,'sounds':{'working':{'sound_id':'test:loop','range':-1}}",
+            "sounds.on_destroyed.range|'max_thrust':1,'sounds':{'on_destroyed':{'sound_id':'test:end','range':1e90}}",
             "sounds.on_ignite|'max_thrust':1,'sounds':{'on_ignite':{'sound_id':'test:bang'}}"
     })
     void rejectsInvalidDefinitionWithPath(String probe) {

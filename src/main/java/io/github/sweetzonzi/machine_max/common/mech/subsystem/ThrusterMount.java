@@ -40,10 +40,12 @@ final class ThrusterMount {
         var local = source.getLocatorLocalTransform(install.getLocator());
         PhysicsRigidBody target = source.body;
         target.getPhysicsRotation(rotation);
+        if (!valid(rotation) || !valid(local.getRotation()) || !Vector3f.isValidVector(local.getTranslation())) return false;
         MyQuaternion.rotate(local.getRotation(), install.getDirection().copyTo(scratch), axis);
         MyQuaternion.rotate(rotation, axis, scratch);
-        if (!Vector3f.isValidVector(scratch) || !(scratch.lengthSquared() > 0)) return false;
-        axis.set(scratch).multLocal(1f / scratch.length());
+        float length = scratch.length();
+        if (!(length > 0) || !Float.isFinite(length)) return false;
+        axis.set(scratch).multLocal(1f / length);
         boolean assembly = install.getApplyTo() == ThrusterSubsystemAttr.ApplyTo.ASSEMBLY;
         atLocator = install.getForceAt() == ThrusterSubsystemAttr.ForceAt.LOCATOR;
         if (atLocator) MyQuaternion.rotate(rotation, local.getTranslation(), offset);
@@ -68,6 +70,12 @@ final class ThrusterMount {
         group = assembly ? dynamics : null;
         body = target;
         return true;
+    }
+
+    /** @return 物理线程只使用可归一化的刚体与定位器旋转，异常姿态不能进入支付。 */
+    private static boolean valid(Quaternion rotation) {
+        float norm = rotation.norm();
+        return norm > 0 && Float.isFinite(norm);
     }
 
     /**

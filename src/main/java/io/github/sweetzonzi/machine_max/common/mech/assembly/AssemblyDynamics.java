@@ -285,7 +285,7 @@ public final class AssemblyDynamics {
                 for (int k = 0; k < edges.size(); k++) {
                     JointGraph.Edge edge = edges.get(k);
                     var joint = edge.joint();
-                    if (joint == null || joint.getPhysicsSpace() != space) continue;
+                    if (joint == null || joint.getPhysicsSpace() != space || !joint.isEnabled()) continue;
                     SubPart next = edge.a().subPart == node ? edge.b().subPart : edge.a().subPart;
                     if (components.containsKey(next) || !member(next, space.nativeId())) continue;
                     components.put(next, group);

@@ -208,6 +208,7 @@ public class EnergyGrid {
     }
 
     public void registerConsumer(IEnergyConsumer consumer) {
+        if (!(consumer instanceof IEnergyStorage) && !consumer.requiresPowerConnection()) return;
         if (consumers.add(consumer) && consumer instanceof IEnergyStorage) installed = new Banks(consumers);
     }
 
@@ -229,7 +230,8 @@ public class EnergyGrid {
             if (sub instanceof IEnergyProducer p && !(p instanceof IEnergyStorage) && p.isElectricActive()) {
                 producers.add(p);
             }
-            if (sub instanceof IEnergyConsumer c && (c instanceof IEnergyStorage || c.isElectricActive())) {
+            if (sub instanceof IEnergyConsumer c
+                    && (c instanceof IEnergyStorage || c.requiresPowerConnection() && c.isElectricActive())) {
                 consumers.add(c);
             }
         }

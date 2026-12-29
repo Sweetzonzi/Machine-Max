@@ -1,11 +1,11 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
+import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
 import cn.solarmoon.spark_core.util.PPhase;
 import com.google.gson.JsonParser;
 import com.jme3.bullet.PhysicsSpace;
 import com.jme3.bullet.joints.New6Dof;
 import com.jme3.math.Quaternion;
-import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
@@ -18,10 +18,12 @@ import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPartType;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.SimpleConnector;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartData;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
@@ -32,10 +34,12 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.A
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -49,7 +53,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** 整车测试运行真实的宿主回调。台架只在同一次物理 PRE 回调内挂入刚体、采样和摘除，排除重力与接触。 */
 @GameTestHolder(MachineMax.MOD_ID)
@@ -82,7 +88,6 @@ public final class ThrusterGameTest {
         return jet.saveData(new CompoundTag()).getCompound("thruster").getLong("sequence");
     }
 
-
     /** 实际安装序、同型号独立状态、等推直行、差动偏航和固定段占用均取自本步设备接口。 */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
     public static void twinNozzlesShareOnlyTheRigidBody(GameTestHelper helper) {
@@ -97,7 +102,7 @@ public final class ThrusterGameTest {
                 "同型号设备按安装身份分别寻址");
         helper.assertTrue(!left.tryIgnite() && rig.dynamics(sled.rootSubPart) == null, "物理步外拒绝请求");
         rig.run(helper, space -> {
-            var workspace = new WrenchAllocator.Workspace(2);
+            var allocator = new TwinAllocator(jets);
             var axis = new Vector3f();
             var arm = new Vector3f();
             rig.step(.2, () -> {
@@ -110,8 +115,10 @@ public final class ThrusterGameTest {
                 close(1, arm.x, "左侧力臂");
                 right.leverArm(arm);
                 close(-1, arm.x, "右侧力臂");
-                left.setThrottleForStep(1);
-                right.setThrottleForStep(1);
+                var straight = allocator.apply(.2, 2000, 1);
+                close(1, straight.control(0), "左侧满推");
+                close(1, straight.control(1), "右侧满推");
+                close(0, straight.residual(4), "对称推力的偏航残差");
             });
             close(3, body.getLinearVelocity(null).z, "双台从零起步，斜坡各交付 150 N·s");
             close(0, body.getAngularVelocity(null).length(), "左侧辅助挂点不能产生偏航");
@@ -134,7 +141,11 @@ public final class ThrusterGameTest {
                 close(800, left.knownImpulse(), "已知贡献");
                 close(800, left.knownImpulse(), "重复查询");
                 close(0, left.availableThrust(), "固定段占用整步");
-                allocate(workspace, jets, .15, 8000, .8);
+                var turn = allocator.apply(.15, 8000, .8);
+                close(0, turn.control(0), "整步固定列不可调");
+                close(.8, turn.control(1), "连续列受动作上限限制");
+                close(8000 - 800 / .15 - 800, turn.residual(2), "不可达推力保留残差");
+                close(800 / .15 - 800, turn.residual(4), "扣除固定与连续贡献后的偏航残差");
             });
             close(800, left.deliveredImpulse(), "固定通道恰好交付一次");
             close(800, left.getPresentationValue("thrust"), "步末瞬时推力");
@@ -143,7 +154,10 @@ public final class ThrusterGameTest {
             rig.step(.1, () -> {
                 close(40, left.knownImpulse(), "第二步固定贡献");
                 close(500, left.availableThrust(), "只有半步可调");
-                left.setThrottleForStep(1);
+                var tail = allocator.apply(.1, 1800, 1);
+                close(1, tail.control(0), "恢复上步禁用的列");
+                close(.9, tail.control(1), "右列补足对称目标");
+                close(1800, 400 + 500 * tail.control(0) + 1000 * tail.control(1), "按可控时间重新分配");
             });
             close(52.5, left.deliveredImpulse(), "末段接满油门");
             close(0, left.getPresentationValue("igniting"), "固定段结束");
@@ -151,31 +165,40 @@ public final class ThrusterGameTest {
         });
     }
 
-    /** 物理线程复用双列工作区。先扣除不可调贡献，再把解送回各台设备。 */
-    private static void allocate(WrenchAllocator.Workspace workspace, List<ThrusterSubsystem> jets,
-                                 double dt, double desired, double limit) {
-        workspace.target(0, 0, desired, 0, 0, 0);
-        Vector3f axis = new Vector3f(), r = new Vector3f(), moment = new Vector3f();
-        for (int i = 0; i < jets.size(); i++) {
-            var jet = jets.get(i);
-            jet.worldAxis(axis);
-            jet.leverArm(r);
-            double known = jet.knownImpulse() / dt;
-            r.cross(axis, moment);
-            workspace.subtractKnown(axis.x * known, axis.y * known, axis.z * known,
-                    moment.x * known, moment.y * known, moment.z * known);
-            double upper = jet.availableThrust();
-            workspace.forceAtOffset(i, axis.x * upper, axis.y * upper, axis.z * upper, r.x, r.y, r.z);
-            if (upper > 0) workspace.limits(i, 0, limit);
-            else workspace.disable(i);
+    /** 物理线程复用双列工作区。每步先扣不可调贡献，把解送回各台设备，保留不可达残差。 */
+    private static final class TwinAllocator {
+        private final List<ThrusterSubsystem> jets;
+        private final WrenchAllocator.Workspace workspace;
+        private final Vector3f axis = new Vector3f();
+        private final Vector3f r = new Vector3f();
+        private final Vector3f moment = new Vector3f();
+
+        TwinAllocator(List<ThrusterSubsystem> jets) {
+            this.jets = jets;
+            workspace = new WrenchAllocator.Workspace(jets.size());
         }
-        var solution = workspace.solve();
-        close(0, solution.control(0), "整步固定列不可调");
-        close(limit, solution.control(1), "连续列受动作上限限制");
-        require(Math.abs(solution.residual(2)) > 1000, "不可达推力应保留残差");
-        MachineMax.LOGGER.info("[ThrusterBench] target={}N controls=[{},{}] residual Fz={}N Ty={}Nm",
-                desired, solution.control(0), solution.control(1), solution.residual(2), solution.residual(4));
-        for (int i = 0; i < jets.size(); i++) jets.get(i).setThrottleForStep((float) solution.control(i));
+
+        WrenchAllocator.Solution apply(double dt, double desired, double limit) {
+            workspace.target(0, 0, desired, 0, 0, 0);
+            for (int i = 0; i < jets.size(); i++) {
+                var jet = jets.get(i);
+                jet.worldAxis(axis);
+                jet.leverArm(r);
+                double known = jet.knownImpulse() / dt;
+                r.cross(axis, moment);
+                workspace.subtractKnown(axis.x * known, axis.y * known, axis.z * known,
+                        moment.x * known, moment.y * known, moment.z * known);
+                double upper = jet.availableThrust();
+                workspace.forceAtOffset(i, axis.x * upper, axis.y * upper, axis.z * upper, r.x, r.y, r.z);
+                if (upper > 0) workspace.limits(i, 0, limit);
+                else workspace.disable(i);
+            }
+            var solution = workspace.solve();
+            MachineMax.LOGGER.info("[ThrusterBench] target={}N controls=[{},{}] residual Fz={}N Ty={}Nm",
+                    desired, solution.control(0), solution.control(1), solution.residual(2), solution.residual(4));
+            for (int i = 0; i < jets.size(); i++) jets.get(i).setThrottleForStep((float) solution.control(i));
+            return solution;
+        }
     }
 
     /** 物理线程验证单步直接指令优先、总线事件与直接请求合并、两次有效脉冲不合并。 */
@@ -214,64 +237,166 @@ public final class ThrusterGameTest {
         var stage = rig.measure(space -> {
             second.onSignalEvent("probe", SignalPins.IGNITE, first, null, 0);
             first.onSignalEvent("probe", SignalPins.IGNITE, second, null, 0);
-            rig.step(.15, () -> {});
+            rig.meteredLeftStep(first, 0, .15, () -> {});
             close(800, first.deliveredImpulse(), "按安装序整付");
             close(0, second.deliveredImpulse(), "余额不足一台不得分走部分电量");
             close(0, cell.balance, "整笔扣款");
         });
-        var resumed = new CompletableFuture<Void>();
-        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(stage.isDone(), "等待首次点火"))
-                .thenExecute(() -> {
-                    try {
-                        stage.join();
-                        var saved = first.saveData(new CompoundTag());
-                        helper.assertTrue(sequence(first) == 1 && sequence(second) == 0, "接受序号只属于支付成功的设备");
-                        first.setActive(false);
-                        first.loadData(saved);
-                        cell.balance = 1200;
-                        rig.measure(space -> {
-                            first.onSignalEvent("probe", SignalPins.IGNITE, second, null, 0);
-                            rig.step(.05, () -> require(!first.tryIgnite(), "续燃拒绝重入"));
-                            close(40, first.deliveredImpulse(), "存档仅续燃剩余段");
-                            close(1200, cell.balance, "恢复不重新扣电");
-                            rig.step(.05, () -> {});
-                            close(0, first.deliveredImpulse(), "忙时事件不能积压");
-                            cell.rate = 1000;
-                            rig.step(.2, () -> first.setThrottleForStep(1));
-                            close(100, first.deliveredImpulse(), "半功率供电");
-                            close(1000, cell.balance, "持续消耗 200 J");
-                            close(1.4, part.rootSubPart.body.getLinearVelocity(null).z, "续燃和半功率合计增速");
-                            cell.rate = 2000;
-                            first.getSignalChannel("probe", SignalPins.THROTTLE).put(second, .8f);
-                            rig.step(.1, () -> first.setThrottleForStep(0));
-                            close(0, first.deliveredImpulse(), "直接零优先于总线");
-                            rig.step(.1, () -> {});
-                            close(80, first.deliveredImpulse(), "下一步释放直接控制");
-                            first.getSignalChannel("probe", SignalPins.THROTTLE).remove(second);
-                            rig.step(.1, () -> {});
-                            close(0, first.deliveredImpulse(), "来源释放后停止");
-                            close(840, cell.balance, "不重复结算电网");
-                            first.onSignalEvent("probe", SignalPins.IGNITE, second, null, 0);
-                            second.onSignalEvent("probe", SignalPins.IGNITE, first, null, 0);
-                            rig.step(.1, () -> {});
-                            close(840, cell.balance, "不足一台时两台均拒绝");
-                            require(sequence(first) == 1 && sequence(second) == 0, "拒绝没有离散事件");
-                        }).whenComplete((unused, error) -> {
-                            if (error == null) resumed.complete(null);
-                            else resumed.completeExceptionally(error);
-                        });
-                    } catch (Throwable error) {
-                        resumed.completeExceptionally(error);
-                    }
-                })
-                .thenWaitUntil(() -> helper.assertTrue(resumed.isDone(), "等待恢复读数"))
-                .thenExecute(() -> {
-                    try {
-                        resumed.join();
-                    } finally {
-                        rig.closeRig();
-                    }
-                }).thenSucceed();
+        continueAfterStep(helper, stage, () -> {
+            var saved = first.saveData(new CompoundTag());
+            helper.assertTrue(sequence(first) == 1 && sequence(second) == 0, "接受序号只属于支付成功的设备");
+            first.setActive(false);
+            first.loadData(saved);
+            cell.balance = 1200;
+            return rig.measure(space -> {
+                first.onSignalEvent("probe", SignalPins.IGNITE, second, null, 0);
+                rig.meteredLeftStep(first, 0, .05, () -> require(!first.tryIgnite(), "续燃拒绝重入"));
+                close(40, first.deliveredImpulse(), "存档仅续燃剩余段");
+                close(1200, cell.balance, "恢复不重新扣电");
+                rig.meteredLeftStep(first, 0, .05, () -> {});
+                close(0, first.deliveredImpulse(), "忙时事件不能积压");
+                cell.rate = 1000;
+                rig.meteredLeftStep(first, 1, .2, () -> first.setThrottleForStep(1));
+                close(100, first.deliveredImpulse(), "半功率供电");
+                close(1000, cell.balance, "持续消耗 200 J");
+                close(1.4, part.rootSubPart.body.getLinearVelocity(null).z, "续燃和半功率合计增速");
+                cell.rate = 2000;
+                first.getSignalChannel("probe", SignalPins.THROTTLE).put(second, .8f);
+                rig.meteredLeftStep(first, 0, .1, () -> first.setThrottleForStep(0));
+                close(0, first.deliveredImpulse(), "直接零优先于总线");
+                rig.meteredLeftStep(first, .8, .1, () -> {});
+                close(80, first.deliveredImpulse(), "下一步释放直接控制");
+                first.getSignalChannel("probe", SignalPins.THROTTLE).remove(second);
+                rig.meteredLeftStep(first, 0, .1, () -> {});
+                close(0, first.deliveredImpulse(), "来源释放后停止");
+                close(840, cell.balance, "不重复结算电网");
+                first.onSignalEvent("probe", SignalPins.IGNITE, second, null, 0);
+                second.onSignalEvent("probe", SignalPins.IGNITE, first, null, 0);
+                rig.meteredLeftStep(first, 0, .1, () -> {});
+                close(840, cell.balance, "不足一台时两台均拒绝");
+                require(sequence(first) == 1 && sequence(second) == 0, "拒绝没有离散事件");
+            });
+        }, rig::closeRig);
+    }
+
+    /** 主线程走完整部件编解码与重建。实物续燃剩余段，蓝图没有付费进度或历史序号。 */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
+    public static void restorePartKeepsProgressButBlueprintStartsIdle(GameTestHelper helper) {
+        var sled = part(helper, SLED, "default");
+        var original = new Rig(helper, sled);
+        var restored = new Rig(helper);
+        var first = original.controller.getThrusters().getFirst();
+        var fired = original.measure(space -> {
+            original.step(.15, () -> require(first.tryIgnite(), "实物点火"));
+            close(800, first.deliveredImpulse(), "保存点前的冲量");
+        });
+        continueAfterStep(helper, fired, () -> {
+            var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+            RegularPartData data;
+            try {
+                RegularPartData.STREAM_CODEC.encode(buffer, sled.save());
+                data = RegularPartData.STREAM_CODEC.decode(buffer);
+                require(!buffer.isReadable(), "部件编码应恰好读完");
+            } finally {
+                buffer.release();
+            }
+            var skeleton = PartFactory.restoreRegular(data, helper.getLevel(), PartRestoreMode.STRUCTURE_ONLY);
+            try {
+                var empty = (ThrusterSubsystem) skeleton.rootSubPart.findOwnSubsystem(LEFT);
+                require(sequence(empty) == 0 && empty.saveData(new CompoundTag()).getCompound("thruster")
+                        .getInt("stage") == -1, "蓝图不能复制点火进度");
+            } finally {
+                skeleton.discardUnattached();
+            }
+            var full = PartFactory.restoreRegular(data, helper.getLevel(), PartRestoreMode.FULL_STATE);
+            restored.addPart(full);
+            restored.controller.onVehicleStructureChanged();
+            var jet = restored.controller.getThrusters().getFirst();
+            require(jet != first && sequence(jet) == 1, "复原独立设备并保留点火身份");
+            var baseline = restored.controller.snapshotSyncedValues(restored.id);
+            require(baseline != null && baseline.ignitions().isEmpty(), "恢复时没有历史点火事件");
+            return restored.measure(space -> {
+                restored.step(.05, () -> {
+                    close(40, jet.knownImpulse(), "新刚体只接收余段");
+                    require(!jet.tryIgnite(), "续燃不能叠加起步");
+                });
+                close(40, jet.deliveredImpulse(), "重新挂入后的交付");
+                close(.4, full.rootSubPart.body.getLinearVelocity(null).z, "实际续燃增速");
+                restored.step(.05, () -> {});
+                close(0, jet.deliveredImpulse(), "余段结束");
+                require(sequence(jet) == 1, "没有第二次起步");
+            });
+        }, () -> {
+            original.closeRig();
+            restored.closeRig();
+        });
+    }
+
+    /** 主线程把同一部件转给另一宿主。相同修订号的图要分别取样，续燃、脉冲和持续命令均不得跨装配体。 */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
+    public static void transferDiscardsCommandsAndBurn(GameTestHelper helper) {
+        var sled = part(helper, SLED, "default");
+        var from = new Rig(helper, sled);
+        var to = new Rig(helper);
+        var left = from.controller.getThrusters().getFirst();
+        var right = from.controller.getThrusters().getLast();
+        var graph = from.getTopology().joints();
+        var fired = from.measure(space -> {
+            from.step(.02, () -> require(left.tryIgnite(), "原宿主点火"));
+            close(632, left.deliveredImpulse(), "起步与首段");
+            right.onSignalEvent("jet", SignalPins.IGNITE, left, null, 0);
+            right.getSignalChannel("jet", SignalPins.THROTTLE).put(left, 1f);
+        });
+        continueAfterStep(helper, fired, () -> {
+            from.removePart(sled);
+            from.controller.onVehicleStructureChanged();
+            to.addPart(sled);
+            to.controller.onVehicleStructureChanged();
+            require(from.controller.getThrusters().isEmpty()
+                    && to.controller.getThrusters().equals(List.of(left, right)), "转移后安装身份唯一");
+            var received = to.getTopology().joints();
+            require(received != graph && received.revision() == graph.revision(), "不同图可有相同修订号");
+            return to.measure(space -> {
+                to.step(.1, () -> {
+                    require(from.dynamics(sled.rootSubPart) == null, "发送方无受力范围");
+                    close(100, to.dynamics(sled.rootSubPart).mass(), "接收方重建受力范围");
+                    close(0, left.knownImpulse(), "离开宿主终止固定段");
+                });
+                close(0, left.deliveredImpulse(), "接收方没有续燃");
+                close(0, right.deliveredImpulse(), "待点火和来源油门失效");
+                require(sequence(left) == 1 && sequence(right) == 0, "转移不能触发点火");
+                to.step(.02, () -> require(right.tryIgnite(), "接收方允许独立点火"));
+                close(632, right.deliveredImpulse(), "接收方独立施力");
+            });
+        }, () -> {
+            from.closeRig();
+            to.closeRig();
+        });
+    }
+
+    /** 装载时区分主定位器与各附加定位器的错误路径，使用第一方模型的真实定位器表。 */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 60)
+    public static void invalidNozzleReportsMountPath(GameTestHelper helper) {
+        var sled = part(helper, SLED, "default");
+        try {
+            for (var missing : List.of("locator", "extra_locators[1]")) {
+                var raw = JsonParser.parseString("""
+                        {"type":"machine_max:thruster","definition":"machine_max:main_jet",
+                         "locator":"%s","extra_locators":["jet_left_aux","missing_aux"]}
+                        """.formatted(missing.equals("locator") ? "missing_primary" : "jet_left"));
+                var install = AbstractSubsystemAttr.CODEC.parse(JsonOps.INSTANCE, raw).getOrThrow();
+                try {
+                    install.validate(sled.variant, "sub_part.machine_max.main", LEFT);
+                    helper.fail("缺少挂点时应报出 " + missing);
+                } catch (PackContentException expected) {
+                    helper.assertTrue(expected.getMessage().contains(LEFT + "." + missing),
+                            "错误字段应可定位，实测 " + expected.getMessage());
+                }
+            }
+        } finally {
+            sled.discardUnattached();
+        }
+        helper.succeed();
     }
 
     /** 同图移出关节、锁轴与分支断开都要在下一步重新判定，准备失败不能支付。 */
@@ -286,6 +411,9 @@ public final class ThrusterGameTest {
         rig.pair(2, "top", 0, "bottom");
         var root = a.rootSubPart;
         var branch = c.rootSubPart;
+        branch.setDurability(0);
+        branch.setDestroyed();
+        helper.assertTrue(branch.isDestroyed(), "损坏分支应进入摧毁状态");
         rig.run(helper, space -> {
             double mass = root.body.getMass();
             var graph = rig.getTopology().joints();
@@ -299,6 +427,10 @@ public final class ThrusterGameTest {
             });
             space.removeJoint(rig.joints.get(2));
             rig.step(.02, () -> close(mass * 3, rig.dynamics(root).mass(), "环断一边仍能沿另一支连通"));
+            rig.joints.get(1).setEnabled(false);
+            rig.step(.02, () -> close(mass * 2, rig.dynamics(root).mass(), "在世但禁用的约束不能搭桥"));
+            rig.joints.get(1).setEnabled(true);
+            rig.step(.02, () -> close(mass * 3, rig.dynamics(root).mass(), "启用后恢复损坏件质量"));
             space.removeJoint(rig.joints.get(1));
             branch.body.setLinearVelocity(new Vector3f());
             rig.step(.02, () -> {
@@ -330,7 +462,7 @@ public final class ThrusterGameTest {
         });
     }
 
-    /** 同一偏心位置覆盖 P−B、P−C、B−C 和零力臂。采样点在任何接触或关节求解之前。 */
+    /** 同一偏心位置覆盖 P−B、P−C、B−C 和零力臂。在接触与关节求解前采样。 */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
     public static void centerAndLocatorActOnTheSelectedScope(GameTestHelper helper) {
         var sled = part(helper, SLED, "default");
@@ -375,8 +507,10 @@ public final class ThrusterGameTest {
                     close(0, jb, "宿主以外的刚体不直接受力");
                     close(locator ? -100 : 0, la, "绕宿主质心的局部角冲量");
                 } else close(a.getAngularVelocity(null).y, b.getAngularVelocity(null).y, "整组角速度增量");
-                MachineMax.LOGGER.info("[ThrusterBench] {} throttle=1 seq={} stage=-1 supplied=2000W Jz={} Ly={} r={}",
-                        jet.name, sequence(jet), ja + jb, angular, arm);
+                var progress = jet.saveData(new CompoundTag()).getCompound("thruster");
+                MachineMax.LOGGER.info("[ThrusterBench] {} throttle=1 seq={} stage={} supplied={}W Jz={} Ly={} r={}",
+                        jet.name, progress.getLong("sequence"), progress.getInt("stage"),
+                        rig.controller.energyGrid.getTotalConsumption(), ja + jb, angular, arm);
             }
             close(1600, cell.balance, "每种模式只扣一次 200 J");
             b.setAngularFactor(new Vector3f(1, 0, 1));
@@ -397,7 +531,15 @@ public final class ThrusterGameTest {
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 220)
     public static void vehicleControlAndRecovery(GameTestHelper helper) {
         var sled = part(helper, SLED, "default");
-        var vehicle = new VehicleCore(helper.getLevel(), sled);
+        // 在真实载具已挂入后可控地延长地形等待，避免测试结果依赖本机区块构建速度。
+        var vehicle = new VehicleCore(helper.getLevel(), sled) {
+            volatile boolean holdTerrain;
+
+            @Override public boolean isWaitingForTerrain() {
+                return holdTerrain || super.isWaitingForTerrain();
+            }
+        };
+        var guarded = new CompletableFuture<Boolean>();
         vehicle.setPos(Vec3.atCenterOf(helper.absolutePos(new BlockPos(1, 14, 1))));
         helper.assertTrue(ObjectManager.addVehicle(vehicle), "滑橇应能入世");
         var jets = vehicle.getSubsystemController().getThrusters();
@@ -414,6 +556,19 @@ public final class ThrusterGameTest {
                 .thenWaitUntil(() -> helper.assertTrue(ObjectManager.canInteractWithVehicle(vehicle)
                         && vehicle.getActorEntity() != null && !vehicle.isWaitingForTerrain() && !vehicle.isPhysicsFrozen(), "等待滑橇的地形与物理挂入"))
                 .thenExecute(() -> {
+                    vehicle.holdTerrain = true;
+                    right.onSignalEvent("jet", SignalPins.IGNITE, left, null, 0);
+                    right.getSignalChannel("jet", SignalPins.THROTTLE).put(left, 1f);
+                    sled.rootSubPart.getPhysicsLevel().submitDelayedTask(PPhase.PRE, 2, () -> {
+                        guarded.complete(sequence(right) == 0 && right.deliveredImpulse() == 0);
+                        return null;
+                    });
+                })
+                .thenWaitUntil(() -> helper.assertTrue(guarded.isDone(), "等待地形门控时的物理读数"))
+                .thenExecute(() -> {
+                    helper.assertTrue(guarded.join(), "等待地形时不得接受点火或施力");
+                    right.getSignalChannel("jet", SignalPins.THROTTLE).remove(left);
+                    vehicle.holdTerrain = false;
                     seat.setPassenger(driver);
                     helper.assertTrue(driver.getVehicle() == vehicle.getActorEntity() && seat.isOccupied(), "真实乘员取得座位控制权");
                     seat.sendBindingSignal(0, 0);
@@ -423,7 +578,7 @@ public final class ThrusterGameTest {
                         "左侧点火并接续油门"))
                 .thenExecute(() -> {
                     helper.assertTrue(sequence(right) == 0 && right.getPresentationValue("thrust") == 0,
-                            "同型号右侧独立保持空闲");
+                            "同型号右侧保持空闲，等待地形期间的点火请求不能积压");
                     seat.sendBindingSignal(0, 1);
                     left.setDurability(0);
                 })
@@ -446,6 +601,29 @@ public final class ThrusterGameTest {
                         var snapshot = vehicle.getSubsystemController().snapshotSyncedValues(vehicle.getAssemblyId());
                         helper.assertTrue(snapshot != null && snapshot.full() && snapshot.ignitions().isEmpty(),
                                 "全量同步只发读数与序号基线");
+                    } finally {
+                        cleanup.run();
+                    }
+                }).thenSucceed();
+    }
+
+    /** 两段物理测量之间在主线程存读档或转移部件。无论哪一段失败，都在主线程回收夹具。 */
+    private static void continueAfterStep(GameTestHelper helper, CompletableFuture<Void> first,
+                                          Supplier<CompletableFuture<Void>> resume, Runnable cleanup) {
+        var next = new AtomicReference<CompletableFuture<Void>>();
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(first.isDone(), "等待首段施力"))
+                .thenExecute(() -> {
+                    try {
+                        first.join();
+                        next.set(resume.get());
+                    } catch (Throwable failure) {
+                        next.set(CompletableFuture.failedFuture(failure));
+                    }
+                })
+                .thenWaitUntil(() -> helper.assertTrue(next.get().isDone(), "等待恢复后的物理读数"))
+                .thenExecute(() -> {
+                    try {
+                        next.get().join();
                     } finally {
                         cleanup.run();
                     }
@@ -572,9 +750,25 @@ public final class ThrusterGameTest {
                     }).thenSucceed();
         }
 
+        /** 单刚体左台供能试验。逐步记录电表与已交付进度，独立用速度差核对线冲量及偏心角冲量。 */
+        void meteredLeftStep(ThrusterSubsystem jet, double target, double dt, Runnable control) {
+            var body = hosts.getFirst().body;
+            double vz = body.getLinearVelocity(null).z;
+            double wy = body.getAngularVelocity(null).y;
+            step(dt, control);
+            double j = (body.getLinearVelocity(null).z - vz) * body.getMass();
+            double l = (body.getAngularVelocity(null).y - wy) / body.getInverseInertiaLocal(new Vector3f()).y;
+            var progress = jet.saveData(new CompoundTag()).getCompound("thruster");
+            MachineMax.LOGGER.info("[ThrusterBench] {} dt={} throttle={} seq={} stage={} supplied={}W Jz={} Ly={}",
+                    jet.name, dt, target, progress.getLong("sequence"), progress.getInt("stage"),
+                    controller.energyGrid.getTotalConsumption(), j, l);
+            close(jet.deliveredImpulse(), j, "单刚体实际线冲量");
+            close(-jet.deliveredImpulse(), l, "左台一米力臂角冲量");
+        }
+
         void step(double dt, Runnable control) {
-            controller.beginPhysicsStep(this, dt);
             try {
+                controller.beginPhysicsStep(this, dt);
                 control.run();
                 controller.prePhysicsTick();
             } finally {
