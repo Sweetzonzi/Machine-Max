@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/part/subpart/hit_box/hit_box_attr.json",
   "title": "碰撞箱属性",
-  "description": "定义部件的单个碰撞箱：碰撞形状、护甲厚度、引用的碰撞箱材质，以及逐碰撞箱的材质覆写。覆写沿用材质定义的 mount / physics / armor / sounds 四组结构，每个覆写字段都是可选的，未填写的字段沿用材质值。",
+  "description": "部件的单个碰撞箱，定义碰撞形状、护甲厚度和材料。可在此覆写材料的 mount、physics、armor、sounds 和 visual 五组配置。未指定的组继承材料。",
   "type": "object",
   "properties": {
     "id": {
