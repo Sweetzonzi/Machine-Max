@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-29",
+  "bundled_on": "2026-12-30",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
     "revision": "b0a7d8908bee38e6f2681567ba1f6d9c42abc5f9",
@@ -478,12 +478,12 @@
   },
   "plugin": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max_BlockbenchPlugin",
-    "revision": "023c7458c92ecf44cb0c97b4c90723b29bf4b1f7",
+    "revision": "a1cd9b5001dd496179c42ac7a6284eefe6971d41",
     "source_path": "dist/machine_max_bb_plugin.js",
     "artifact_kind": "rebuilt with scripts/build.js from the working tree at this revision",
-    "version": "0.12.1",
+    "version": "0.13.0",
     "path": "assets/plugins/machine_max_bb_plugin.js",
-    "bytes": 2873247,
-    "sha256": "5c382526f6243bcb7a9be9020b603b486793dc7f08683fa8926d9787e86b15e2"
+    "bytes": 2926989,
+    "sha256": "51458e2fc1d76469c6aff184b288ce12d887d1589bed50bf0b38da5d2dea2537"
   }
 }
