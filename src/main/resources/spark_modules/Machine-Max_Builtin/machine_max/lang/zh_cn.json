@@ -432,6 +432,8 @@
   "machine_max.armor.hull_right_02": "车体右侧装甲 02",
   "machine_max.armor.hull_right_03": "车体右侧装甲 03",
   "machine_max.armor.hull_right_04": "车体右侧装甲 04",
+  "thruster_pulse": "短脉冲试验",
+  "interact.machine_max.thruster_pulse": "驾驶脉冲滑橇  [ ] 点火",
   "machine_max.thruster_sled": "双喷口试验滑橇",
   "interact.machine_max.thruster_sled": "驾驶滑橇  ← → 油门  [ ] 点火",
   "subsystem.machine_max.main_left": "左推进器",

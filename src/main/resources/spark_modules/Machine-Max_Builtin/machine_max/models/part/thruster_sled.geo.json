@@ -55,7 +55,7 @@
           "locators": {
             "mass_center": [0, 0, 0],
             "bottom": [0, -8, 0],
-            "pilot": [0, 2, -1]
+            "pilot": { "offset": [0, 2, -1], "rotation": [0, 180, 0] }
           }
         },
         {
