@@ -3,11 +3,11 @@
   "bundled_on": "2026-12-29",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "654cab064f2c2b488b4c3ee5668f21a5898bd114",
+    "revision": "0794a893a8743ef71c36bf89b9a337e4bab2d5a0",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
-    "file_count": 93,
+    "file_count": 95,
     "files": [
       {
         "path": "references/schemas/base/axis.schema.json",
@@ -285,6 +285,11 @@
         "sha256": "a6cdda44a8b729ae892c69fdf0f3d4e50b2452c8ac6b46d5fe65312f71558bb6"
       },
       {
+        "path": "references/schemas/subsystem/dynamic/thruster_dynamic_attr.schema.json",
+        "bytes": 2098,
+        "sha256": "a8e4603fc0569b40f40c32a9680c24afab6472b6ff25c2783183c6ca55276b33"
+      },
+      {
         "path": "references/schemas/subsystem/dynamic/track_controller_dynamic_attr.schema.json",
         "bytes": 1743,
         "sha256": "95bece4b7a20ba8660d0906610dc6401731c31ba2cd70176ec6208dac2d19d06"
@@ -425,6 +430,11 @@
         "sha256": "a914e3df35c41f93172b032314537c3c269bbbbfe500791b145c2cd18a01f6d7"
       },
       {
+        "path": "references/schemas/subsystem/static/thruster_static_attr.schema.json",
+        "bytes": 6565,
+        "sha256": "f8e9b656ad8bc97c394082cb1715b2758ae28595c8cbf9104819976618b74358"
+      },
+      {
         "path": "references/schemas/subsystem/static/track_controller_static_attr.schema.json",
         "bytes": 4175,
         "sha256": "3a98364b649c17b06b510a10936d6a4201eaab119b0591d790765cafa8335837"
@@ -466,13 +476,13 @@
       },
       {
         "path": "references/schemas/subsystem/subsystem_dynamic_attr.schema.json",
-        "bytes": 9090,
-        "sha256": "851c28f2ba128eb4086ac42bcc0583f8aa9852578fa7082ac62bc627f2ae69b7"
+        "bytes": 9354,
+        "sha256": "ab9371fa46edb0bbea9739bd4bb486c65aa0e1f35a73ad769b7aaf23ca4f0165"
       },
       {
         "path": "references/schemas/subsystem/subsystem_static_attr.schema.json",
-        "bytes": 8836,
-        "sha256": "f041039576e2c2682a77cfe610deddb27525d92f1e3645a51cf0e40dd8516987"
+        "bytes": 9098,
+        "sha256": "b50b9de40622b9c85971d4e2f2e48a8750ab9066f35103a54f57ef59f82f67c8"
       }
     ]
   },
