@@ -10,8 +10,6 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
-import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
@@ -26,6 +24,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConne
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -35,23 +34,32 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-/** 真子系统的动力预算、轴速目标与末端电机指令，原生读写均在物理线程执行。 */
+/** 在物理线程检查差速锁控制、关节轴速、制动以及履带离合。 */
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class PowertrainDriveGameTest {
     private static final ResourceLocation OPEN = id("gametest_drive_open");
     private static final ResourceLocation LOCK = id("gametest_drive_lock");
-    private static final ResourceLocation GEAR = id("gametest_drive_gear");
+    private static final ResourceLocation AUTO = id("gametest_drive_auto");
+    private static final ResourceLocation MANUAL = id("gametest_drive_manual");
     private static final ResourceLocation TRACK = id("gametest_drive_track");
 
+    /**
+     * 主线程准备临时子系统定义，等待物理线程完成各项控制检查后清理。
+     * @param helper 当前测试场景
+     */
     @GameTest(template = "part_foundation", batch = "mmPowertrainDrive", timeoutTicks = 160)
-    public static void budgetsAndShaftSpeedTargets(GameTestHelper helper) {
+    public static void differentialAndAxleControls(GameTestHelper helper) {
         MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(OPEN, TransmissionSubsystemStaticAttr.CODEC.codec()
                 .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"diff_lock\":\"false\"}")).getOrThrow());
         MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(LOCK, TransmissionSubsystemStaticAttr.CODEC.codec()
                 .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"diff_lock\":\"true\"}")).getOrThrow());
-        MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(GEAR, GearboxSubsystemStaticAttr.CODEC.codec()
-                .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"final_ratio\":1,\"ratios\":[1,-2]}")).getOrThrow());
+        MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(AUTO, TransmissionSubsystemStaticAttr.CODEC.codec()
+                .parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                        {"diff_lock":"auto","diff_lock_sensitivity":0.4,"auto_diff_lock_threshold":10}
+                        """)).getOrThrow());
+        MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(MANUAL, TransmissionSubsystemStaticAttr.CODEC.codec()
+                .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"diff_lock\":\"manual\"}")).getOrThrow());
         MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(TRACK, TrackDriverSubsystemStaticAttr.CODEC.codec()
                 .parse(JsonOps.INSTANCE, JsonParser.parseString("{}")).getOrThrow());
         RegularPart chassis = createPart(helper, "r700_chassis");
@@ -59,6 +67,7 @@ public final class PowertrainDriveGameTest {
         var result = new CompletableFuture<Void>();
         chassis.rootSubPart.getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
             try {
+                verifyDetachedMotor(helper, chassis.rootSubPart);
                 verifyTransmission(helper, chassis.rootSubPart);
                 verifyEndDrives(helper, chassis.rootSubPart, wheel.rootSubPart);
                 result.complete(null);
@@ -78,7 +87,7 @@ public final class PowertrainDriveGameTest {
             } finally {
                 chassis.discardUnattached();
                 wheel.discardUnattached();
-                for (var definition : List.of(OPEN, LOCK, GEAR, TRACK)) {
+                for (var definition : List.of(OPEN, LOCK, AUTO, MANUAL, TRACK)) {
                     MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.remove(definition);
                 }
             }
@@ -90,77 +99,54 @@ public final class PowertrainDriveGameTest {
         return PartFactory.createRegular(type, type.variants.keySet().iterator().next(), helper.getLevel());
     }
 
-    private static void verifyTransmission(GameTestHelper helper, SubPart host) {
-        var left = new Sink("left");
-        var right = new Sink("right");
-        var ignored = new Sink("ignored");
-        var open = new TransmissionSubsystem(host, "open", new TransmissionSubsystemAttr(OPEN,
-                Map.of("left", 2f, "right", -2f, "ignored", 0f)));
-        open.getMechPowerTargets().putAll(Map.of("left", left, "right", right, "ignored", ignored));
-        left.feedback = 3f;
-        right.feedback = -3f;
-        ignored.feedback = 500f;
-        open.onPostPhysicsTick();
-        near(helper, open.getFeedbackSpeed(), 6f, "零减速比端不拉低有效轴速反馈");
-        for (float power : new float[]{1000f, -1000f, 0f}) {
-            open.onMechPowerReceived("source", new MechPower(power, 10f));
-            open.onPrePhysicsTick();
-            near(helper, left.last.power() + right.last.power(), power, "开放差速预算守恒");
-            near(helper, left.last.speed(), 5f, "正减速比折算目标轴速");
-            near(helper, right.last.speed(), -5f, "负减速比只翻转轴向");
-            helper.assertTrue(ignored.last.isEmpty(), "零减速比端不参与分配");
-        }
-        // 转弯差速：内侧轮慢于均值、外侧轮快于均值，外侧目标轴速应随之抬升以免被速度电机回拖，同时扭矩相等、功率守恒
-        left.feedback = 4f;
-        right.feedback = -6f;
-        open.onMechPowerReceived("source", new MechPower(1000f, 10f));
-        open.onPrePhysicsTick();
-        near(helper, left.last.power() + right.last.power(), 1000f, "开放差速转弯预算守恒");
-        near(helper, left.last.speed(), 4f, "开放差速转弯内侧目标轴速下调");
-        near(helper, right.last.speed(), -6f, "开放差速转弯外侧目标轴速上调以防回拖");
-        near(helper, left.last.power() / Math.abs(left.last.speed()),
-                right.last.power() / Math.abs(right.last.speed()), "开放差速转弯两端扭矩相等");
-        helper.assertTrue(ignored.last.isEmpty(), "开放差速转弯零减速比端不参与分配");
-        open.onMechPowerReceived("source", new MechPower(-1000f, 10f));
-        open.onPrePhysicsTick();
-        near(helper, left.last.power() + right.last.power(), -1000f, "开放差速反拖预算守恒");
-        near(helper, left.last.power(), -500f, "开放差速反拖左端均分预算");
-        near(helper, right.last.power(), -500f, "开放差速反拖右端均分预算");
-        near(helper, left.last.speed(), 5f, "开放差速反拖保持输入折算轴速");
-        near(helper, right.last.speed(), -5f, "开放差速反拖保持输入折算轴速");
-        var locked = new TransmissionSubsystem(host, "locked",
-                new TransmissionSubsystemAttr(LOCK, Map.of("left", 1f, "right", 1f)));
-        locked.getMechPowerTargets().putAll(Map.of("left", left, "right", right));
-        for (float direction : new float[]{1f, -1f}) {
-            left.feedback = direction * 2f;
-            right.feedback = direction * 8f;
-            locked.onMechPowerReceived("source", new MechPower(1000f, direction));
-            locked.onPrePhysicsTick();
-            near(helper, left.last.power() + right.last.power(), 1000f, "锁止差速预算守恒");
-            helper.assertTrue(left.last.power() > right.last.power(), "正反向均将驱动预算转向慢端");
-            near(helper, left.last.speed(), direction, "慢端追随输入轴速");
-            near(helper, right.last.speed(), direction, "快端回拖到输入轴速");
-            left.feedback = right.feedback = direction * 4f;
-            locked.onPrePhysicsTick();
-            near(helper, left.last.speed(), direction, "同速超转的各端保留输入轴速目标");
-            near(helper, right.last.speed(), direction, "同速超转的各端都需要回拖");
-            locked.onMechPowerReceived("source", new MechPower(-1000f, direction));
-            locked.onPrePhysicsTick();
-            near(helper, left.last.power() + right.last.power(), -1000f, "锁止差速保留反拖预算");
-        }
-        var gear = new GearboxSubsystem(host, "gear", new GearboxSubsystemAttr(GEAR, "left", Map.of(), Map.of()));
-        gear.getMechPowerTargets().put("left", left);
-        for (int tick = 0; tick <= Math.ceil(gear.attr.staticAttribute.switchTime * gear.getPhysicsLevel().getTps()); tick++) {
-            gear.onPrePhysicsTick();
-        }
-        gear.setClutched(true);
-        gear.setCurrentGear(1);
-        gear.onMechPowerReceived("source", new MechPower(1000f, 10f));
-        gear.onPrePhysicsTick();
-        near(helper, left.last.power(), 1000f, "变速箱保留预算");
-        near(helper, left.last.speed(), -5f, "变速箱折算目标轴速");
+    /**
+     * 物理线程检查散件电机在有电门输入但没有车载供电时仅受机械内阻影响。
+     * @param helper 当前测试场景
+     * @param host 未安装到载具的子零件
+     */
+    private static void verifyDetachedMotor(GameTestHelper helper, SubPart host) {
+        var motor = new MotorSubsystem(host, "free_motor", new MotorSubsystemAttr(id("small_motor"), "out", Map.of()));
+        var tag = new CompoundTag();
+        tag.putDouble("shaft_omega", -Math.PI);
+        motor.loadData(tag);
+        motor.getSignalChannel("car_control", SignalPins.THROTTLE).put(motor, 1f);
+        motor.onPrePhysicsTick();
+        helper.assertTrue(motor.getRotSpeed() > -Math.PI && motor.getRotSpeed() < 0, "散件电机应保持旋向并减速");
+        helper.assertTrue(motor.shaftWork() == 0 && motor.getPresentationValue("load") == 0, "散件电机产生电磁功或负载");
     }
 
+    /**
+     * 物理线程检查四种差速锁模式在正转、倒转和近零转速下提交的容量比例。
+     * @param helper 当前测试场景
+     * @param host 测试传动装置的安装点
+     */
+    private static void verifyTransmission(GameTestHelper helper, SubPart host) {
+        var outputs = Map.of("left", 2f, "right", -2f);
+        var open = new TransmissionSubsystem(host, "open", new TransmissionSubsystemAttr(OPEN, outputs));
+        var locked = new TransmissionSubsystem(host, "locked", new TransmissionSubsystemAttr(LOCK, outputs));
+        var auto = new TransmissionSubsystem(host, "auto", new TransmissionSubsystemAttr(AUTO, outputs));
+        var manual = new TransmissionSubsystem(host, "manual", new TransmissionSubsystemAttr(MANUAL, outputs));
+        for (float mean : new float[]{10f, -10f}) {
+            near(helper, (float) open.lockFraction(mean, 5), 0, "开差不施加锁止扭矩");
+            near(helper, (float) locked.lockFraction(mean, 0), 1, "全锁保持接合");
+            near(helper, (float) auto.lockFraction(mean, 2), .4f, "转速差超过门槛应启用限滑");
+            near(helper, (float) auto.lockFraction(mean, .5), 0, "转速差回落应解除限滑");
+        }
+        near(helper, (float) auto.lockFraction(0, .05), 0, "静止时忽略微小速度差");
+        near(helper, (float) auto.lockFraction(0, .15), .4f, "两轮反转抵消均速时仍可限滑");
+        var channel = manual.getSignalChannel("car_control", SignalPins.DIFF_LOCK);
+        channel.put(manual, true);
+        near(helper, (float) manual.lockFraction(0, 0), 1, "手动锁止信号");
+        channel.put(manual, false);
+        near(helper, (float) manual.lockFraction(0, 10), 0, "手动解锁信号");
+    }
+
+    /**
+     * 物理线程挂接倾斜的滚动关节，核对轮端实测速率与独立制动。
+     * @param helper 当前测试场景
+     * @param host 带主动轮连接器的车体
+     * @param wheel 轮端子零件
+     */
     private static void verifyEndDrives(GameTestHelper helper, SubPart host, SubPart wheel) {
         var driver = (WheelDriverSubsystem) host.findOwnSubsystem("subsystem.machine_max.back_wheel_driver");
         AdvancedConnector connector = driver.connector;
@@ -176,59 +162,45 @@ public final class PowertrainDriveGameTest {
         var motor = joint.getRotationMotor(0);
         var track = new TrackDriverSubsystem(host, "track",
                 new TrackDriverSubsystemAttr(TRACK, connector.getName(), Map.of(), Map.of()));
+        var rolling = driver.attr.staticAttribute.rollingAxis;
+        var limits = track.attr.staticAttribute;
         for (float direction : new float[]{1f, -1f}) {
-            host.body.setAngularVelocity(Vector3f.ZERO);
-            wheel.body.setAngularVelocity(joint.getAxis(0, null).mult(direction * 4f));
-            near(helper, driver.getRollingSpeed(), direction * 4f, "轮速按真实关节轴读取而非车身 X 分量");
-            driver.getSignalChannel("car_control", SignalPins.WHEEL_CONTROL).put(driver, new WheelControlSignal(0f, 0f));
-            driver.onMechPowerReceived("source", new MechPower(1000f, direction * 2f));
+            Vector3f axis = joint.getAxis(0, null);
+            host.body.setAngularVelocity(axis.mult(direction * 3f));
+            wheel.body.setAngularVelocity(axis.mult(direction * 7f));
+            driver.getSignalChannel("car_control", SignalPins.WHEEL_CONTROL).put(driver,
+                    new WheelControlSignal(.5f, .25f, 0f));
+            motor.setMotorEnabled(true);
             driver.onPrePhysicsTick();
-            float biasedTarget = -motor.get(MotorParam.TargetVelocity);
-            helper.assertTrue(biasedTarget * direction > 2f, "正功率驱动保留输入轴速偏置");
-            near(helper, motor.get(MotorParam.MaxMotorForce), 500f, "扭矩按原始轴速还原");
-            for (float actual : new float[]{2f, 100f}) {
-                wheel.body.setAngularVelocity(joint.getAxis(0, null).mult(direction * actual));
-                driver.onPrePhysicsTick();
-                near(helper, -motor.get(MotorParam.TargetVelocity), biasedTarget, "达到输入轴速或超速不改变偏置");
-            }
-            helper.assertTrue(biasedTarget * direction < 100f, "严重超速时目标低于实测轴速，电机可回拖");
-            wheel.body.setAngularVelocity(joint.getAxis(0, null).mult(direction * 4f));
-            driver.onPostPhysicsTick();
-            near(helper, driver.getFeedbackSpeed(), direction * 4f, "动力反馈采用同一实测关节轴速");
-            driver.onMechPowerReceived("source", new MechPower(1000f, direction * 6f));
-            driver.onPrePhysicsTick();
-            helper.assertTrue(-motor.get(MotorParam.TargetVelocity) * direction > 6f,
-                    "落后时以输入目标轴速为基点补偿牵引");
-            near(helper, motor.get(MotorParam.MaxMotorForce), 1000f / 6f, "偏置不得进入扭矩分母");
-            driver.onMechPowerReceived("source", new MechPower(1000f, direction * 4f));
-            driver.onPrePhysicsTick();
-            helper.assertTrue(-motor.get(MotorParam.TargetVelocity) * direction > 4f,
-                    "达到输入轴速时保留完整牵引偏置");
-            driver.onMechPowerReceived("source", new MechPower(-1000f, direction * 2f));
-            driver.onPrePhysicsTick();
-            near(helper, motor.get(MotorParam.TargetVelocity), 0f, "反拖制动目标停在零速");
+            near(helper, (float) driver.updateSteeringAndBrakes(), .5f * rolling.maxBrakeForce()
+                    + .25f * rolling.maxHandBrakeForce(), "轮端制动扭矩");
+            helper.assertFalse(motor.isMotorEnabled(), "轮端速度电机会与动力图重复施力");
+            near(helper, driver.getRollingSpeed(), direction * 4f, "轮速应沿真实关节轴读取");
+            helper.assertTrue(joint.getRotationMotor(1).isMotorEnabled(), "转向伺服应保持工作");
 
-            track.getSignalChannel("car_control", SignalPins.TRACK_CONTROL).put(track, new TrackControlSignal(0f, 0f, true));
-            track.onMechPowerReceived("source", new MechPower(1000f, direction * 2f));
+            var channel = track.getSignalChannel("car_control", SignalPins.TRACK_CONTROL);
+            channel.put(track, new TrackControlSignal(.5f, .25f, true));
+            motor.setMotorEnabled(true);
             track.onPrePhysicsTick();
-            helper.assertTrue(-motor.get(MotorParam.TargetVelocity) * direction > 2f,
-                    "履带超速时保留基于输入轴速的偏置");
-            near(helper, track.getRollingSpeed(), direction * 4f, "履带使用真实关节轴速");
-            track.onMechPowerReceived("source", new MechPower(1000f, direction * 6f));
-            track.onPrePhysicsTick();
-            helper.assertTrue(-motor.get(MotorParam.TargetVelocity) * direction > 6f,
-                    "履带牵引以输入轴速为基点");
-            track.getSignalChannel("car_control", SignalPins.TRACK_CONTROL).put(track,
-                    new TrackControlSignal(0f, 0f, true, direction * 5f * track.radius()));
-            track.onPrePhysicsTick();
-            helper.assertTrue(-motor.get(MotorParam.TargetVelocity) * direction <= 5f,
-                    "牵引补偿不能越过履带转向限速");
-            track.getSignalChannel("car_control", SignalPins.TRACK_CONTROL).put(track,
-                    new TrackControlSignal(0f, 0f, true, direction * 3f * track.radius()));
-            track.onPrePhysicsTick();
-            near(helper, -motor.get(MotorParam.TargetVelocity), direction * 3f, "履带转向超速追随限速目标");
-            near(helper, track.getDriveTorque(), 0f, "转向超速只使用制动预算");
+            track.sampleDriveControl();
+            helper.assertTrue(track.steeringEngaged(), "履带离合应接合");
+            helper.assertFalse(motor.isMotorEnabled(), "履带主动轮速度电机会与动力图重复施力");
+            near(helper, (float) track.brakeDemand(), .5f * limits.maxBrakeTorque
+                    + .25f * limits.maxHandBrakeTorque, "履带制动扭矩");
+            track.reportDrive(direction * 50);
+            track.onPostPhysicsTick();
+            near(helper, track.getDriveTorque(), direction * 50, "履带应报告求解器交付的扭矩");
+            near(helper, track.inputSpeed(), direction * 4f, "履带轴速按关节轴投影");
+            channel.put(track, new TrackControlSignal(0f, 0f, false));
+            track.sampleDriveControl();
+            helper.assertFalse(track.steeringEngaged(), "履带离合应分离");
+            near(helper, track.inputSpeed(), 0, "离合分离时不能把主动轮转速当成输入轴速");
+            near(helper, track.linearSpeed(), direction * 4f * track.radius(), "离合分离时带速仍可测");
         }
+        connector.joint = other.joint = null;
+        track.onPostPhysicsTick();
+        near(helper, driver.getRollingSpeed(), 0, "拆轮后轮速应归零");
+        near(helper, track.linearSpeed(), 0, "拆轮后带速应归零");
     }
 
     private static ResourceLocation id(String name) { return ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, name); }
@@ -237,14 +209,4 @@ public final class PowertrainDriveGameTest {
         helper.assertTrue(Math.abs(actual - expected) < 1e-3f, message + ": " + actual + " != " + expected);
     }
 
-    private static final class Sink implements IMechPowerConsumer {
-        final String name;
-        float feedback;
-        MechPower last = MechPower.EMPTY;
-        Sink(String name) { this.name = name; }
-        @Override public String getName() { return name; }
-        @Override public void onMechPowerReceived(String producer, MechPower power) { last = power; }
-        @Override public float getFeedbackSpeed() { return feedback; }
-        @Override public void setFeedbackSpeed(float speed) { feedback = speed; }
-    }
 }

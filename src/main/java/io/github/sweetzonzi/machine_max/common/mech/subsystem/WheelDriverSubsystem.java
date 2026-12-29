@@ -1,19 +1,14 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
-import com.jme3.bullet.RotationOrder;
 import com.jme3.bullet.joints.New6Dof;
 import com.jme3.bullet.joints.motors.MotorParam;
-import com.jme3.bullet.joints.motors.RotationMotor;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
-import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.signal.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WheelDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
-import io.github.sweetzonzi.machine_max.common.control.RotationalMotorControl;
 import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil.WheelContactMotion;
 import lombok.Getter;
 import net.minecraft.sounds.SoundSource;
@@ -23,31 +18,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerConsumer {
+public class WheelDriverSubsystem extends BasicSubsystem {
+    private final RollingAxis rolling = new RollingAxis();
+    private final SignalSlotKey[] controls, moves;
     @Getter
     public final WheelDriverSubsystemAttr attr;
     @Getter
     public final AdvancedConnector connector;
-    private final float MAX_SPEED;
     private final float MAX_STEERING_SPEED;
-    private final float MAX_DRIVE_FORCE;
     private final float MAX_BRAKE_FORCE;
     private final float MAX_HAND_BRAKE_FORCE;
     private final float MAX_STEERING_FORCE;
-    /** 反推驱动扭矩时目标转速的分母下限(rad/s)，避免目标转速趋近 0 时扭矩被无限放大 */
-    private static final float MIN_SPEED_FOR_TORQUE = 0.25f;
     private volatile boolean isBraking = false;
     private boolean wasBraking = false;
-
-    private MechPower receivedPower = MechPower.ZERO;
-    private float feedbackSpeed = 0;
 
     public WheelDriverSubsystem(ISubsystemHost owner, String name, WheelDriverSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
-        MAX_SPEED = attr.staticAttribute.rollingAxis.maxRpm() * (float) Math.PI / 30f;
+        controls = SignalPins.WHEEL_CONTROL.slotKeys(attr.staticAttribute.controlSignalKeys);
+        moves = SignalPins.MOVE.slotKeys(attr.staticAttribute.controlSignalKeys);
         MAX_STEERING_SPEED = attr.staticAttribute.steeringAxis.maxSpeed() * (float) Math.PI / 180f;
-        MAX_DRIVE_FORCE = attr.staticAttribute.rollingAxis.maxForce();
         MAX_BRAKE_FORCE = attr.staticAttribute.rollingAxis.maxBrakeForce();
         MAX_HAND_BRAKE_FORCE = attr.staticAttribute.rollingAxis.maxHandBrakeForce();
         MAX_STEERING_FORCE = attr.staticAttribute.steeringAxis.maxForce();
@@ -63,13 +53,6 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
     @Override
     public void onTick() {
         super.onTick();
-        if (this.connector != null && this.connector.joint instanceof New6Dof joint) {
-            //检查并设置关节的旋转顺序 Check and set joint rotation order
-            if (RotationOrder.XZY != joint.getRotationOrder()) {
-                joint.setRotationOrder(RotationOrder.XZY);
-            }
-        }
-        // 播放音效
         if (getLevel().isClientSide()) {
             Vector3f pos = getSubPart().getPosition();
             if (isBraking && !wasBraking) {
@@ -96,135 +79,94 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IMechPowerCo
         }
     }
 
+    /**
+     * 物理线程把滚动轴交给动力图，客户端只更新转向和刹车音效所需的状态。
+     */
     @Override
     public void onPrePhysicsTick() {
         super.onPrePhysicsTick();
-        //计算收到的机械功率 Calculate received mechanical power
-        float totalPower = receivedPower.power();//下发的功率 = 期望驱动扭矩 × 目标转速，正功率代表加速，负功率代表减速
-        float speed = receivedPower.speed();//动力链下发的目标转速，正代表前进，负代表倒车
-        if (Float.isNaN(totalPower) || Float.isNaN(speed)) {
-            totalPower = 0f;
-            speed = 0f;
+        if (connector == null || !(connector.joint instanceof New6Dof joint)) {
+            isBraking = false;
+            return;
         }
-        if (this.connector != null && this.connector.joint instanceof New6Dof joint) {
-            Signal<?> controlSignal = getControlInput();
-            RotationMotor rollingMotor = joint.getRotationMotor(0);
-            RotationMotor steeringMotor = joint.getRotationMotor(1);
-
-            if (this.isActive() && !isDestroyed() && controlSignal instanceof WheelControlSignal wheelControlSignal) {
-                //处理轮胎旋转 Handle rolling
-                rollingMotor.setMotorEnabled(true);
-                float torque;
-                float brakeTorque = wheelControlSignal.getBrakeControl() * MAX_BRAKE_FORCE;
-                if (brakeTorque > 0.05 * MAX_BRAKE_FORCE && !isBraking) {
-                    isBraking = true;
-                } else if (brakeTorque < 0.05 * MAX_BRAKE_FORCE && isBraking) {
-                    isBraking = false;
-                }
-                float handBrakeTorque = wheelControlSignal.getHandBrakeControl() * MAX_HAND_BRAKE_FORCE;
-                //由下发功率与目标转速反推驱动扭矩：P = τ × |ω|，目标转速过小时按下限计算避免扭矩被放大
-                torque = totalPower / Math.max(Math.abs(speed), MIN_SPEED_FOR_TORQUE);//正扭矩代表加速，负扭矩代表减速
-                float rawTorque = torque;
-                torque = Math.clamp(torque, -MAX_DRIVE_FORCE, MAX_DRIVE_FORCE);//限制最大驱动力 Limit maximum drive force
-                float clampedTorque = torque;
-                torque -= brakeTorque + handBrakeTorque;//施加刹车力矩 Apply braking torque
-                PowertrainTrace.log(getLevel(), physicsTickCount, 5, "wheel",
-                        "{} sig={} active={} destroyed={} p={} w={} tq_raw={} tq_clamp={} brake={} hbrake={} tq_out={} roll={} support={} maxf={} maxw={}",
-                        getName(), controlSignal.getClass().getSimpleName(), isActive(), isDestroyed(),
-                        totalPower, speed, rawTorque, clampedTorque, brakeTorque, handBrakeTorque, torque,
-                        getRollingSpeed(), hasGroundSupport(), MAX_DRIVE_FORCE, MAX_SPEED);
-                rollingMotor.set(MotorParam.MaxMotorForce, Math.abs(torque));
-                if (torque > 0 && speed != 0f) {
-                    Vector3f axis = joint.getAxis(0, null);
-                    float inverseInertia = RotationalMotorControl.projectedInverseInertia(joint.getBodyA().getInverseInertiaWorld(null), axis)
-                            + RotationalMotorControl.projectedInverseInertia(joint.getBodyB().getInverseInertiaWorld(null), axis);
-                    float target = RotationalMotorControl.driveTarget(speed, torque,
-                            inverseInertia, 1f / getPhysicsLevel().getTps());
-                    PowertrainTrace.log(getLevel(), physicsTickCount, 5, "wheel",
-                            "{} drive inv_i={} target={} capped={}",
-                            getName(), inverseInertia, target, Math.clamp(target, -MAX_SPEED, MAX_SPEED));
-                    rollingMotor.set(MotorParam.TargetVelocity, -Math.clamp(target, -MAX_SPEED, MAX_SPEED));
-                } else {//减速过程 Decelerating
-                    rollingMotor.set(MotorParam.TargetVelocity, 0);
-                }
-                //处理转向 Handle steering
-                steeringMotor.setMotorEnabled(true);
-                steeringMotor.setServoEnabled(true);
-                steeringMotor.set(MotorParam.MaxMotorForce, MAX_STEERING_FORCE);
-                steeringMotor.set(MotorParam.ServoTarget, wheelControlSignal.getSteeringControl());
-                steeringMotor.set(MotorParam.TargetVelocity, MAX_STEERING_SPEED);
-            } else {
-                PowertrainTrace.log(getLevel(), physicsTickCount, 5, "wheel",
-                        "{} sig={} active={} destroyed={} p={} w={} motor=off",
-                        getName(), controlSignal == null ? "null" : controlSignal.getClass().getSimpleName(),
-                        isActive(), isDestroyed(), totalPower, speed);
-                rollingMotor.setMotorEnabled(false);
-                steeringMotor.setMotorEnabled(true);
-                steeringMotor.setServoEnabled(true);
-                steeringMotor.set(MotorParam.TargetVelocity, 0f);
-                rollingMotor.set(MotorParam.MaxMotorForce, MAX_STEERING_FORCE);
-            }
-        }
+        RollingAxis.prepare(joint);
+        if (getLevel().isClientSide()) updateSteeringAndBrakes();
     }
 
+    /**
+     * 物理线程在控制输入全部分发后更新转向伺服。滚动轴只向动力图申报制动容量。
+     * @return 行车制动和手刹的合计容量，N·m。关节脱离或失效时为零
+     */
+    public double updateSteeringAndBrakes() {
+        isBraking = false;
+        if (connector == null || !(connector.joint instanceof New6Dof joint)) return 0;
+        var steering = joint.getRotationMotor(1);
+        steering.setMotorEnabled(true);
+        steering.setServoEnabled(true);
+        steering.set(MotorParam.MaxMotorForce, MAX_STEERING_FORCE);
+        Signal<?> input = isActive() ? getControlInput() : EmptySignal.INSTANCE;
+        float brake, parking, angle;
+        if (input instanceof WheelControlSignal control) {
+            brake = control.getBrakeControl();
+            parking = control.getHandBrakeControl();
+            angle = control.getSteeringControl();
+        } else if (input instanceof MoveInputSignal movement) {
+            byte[] values = movement.getMoveInput();
+            brake = values[2] / 100f;
+            parking = 0;
+            angle = values[4];
+        } else {
+            steering.set(MotorParam.TargetVelocity, 0);
+            return 0;
+        }
+        steering.set(MotorParam.ServoTarget, angle);
+        steering.set(MotorParam.TargetVelocity, MAX_STEERING_SPEED);
+        float service = Math.clamp(brake, 0, 1) * MAX_BRAKE_FORCE;
+        isBraking = service > .05f * MAX_BRAKE_FORCE;
+        return service + Math.clamp(parking, 0, 1) * MAX_HAND_BRAKE_FORCE;
+    }
+
+    /**
+     * 物理线程采样已配置的轮速和转角频道。单次捕获关节，防止两项读数跨越拆装。
+     */
     @Override
     public void onPostPhysicsTick() {
         super.onPostPhysicsTick();
-        if (this.connector != null && this.connector.joint instanceof New6Dof) {
-            Vector3f relativeAngle = getRelativeAngle();
-            feedbackSpeed = getRollingSpeed();
-            for (String signalKey : attr.rollingSpeedOutputs.keySet())//转动速度信号
-                publishFeedback(signalKey, -feedbackSpeed);//信号沿关节旋转符号，动力反馈沿前进符号
-            for (String signalKey : attr.steeringAngleOutputs.keySet())//转向位置信号
-                publishFeedback(signalKey, relativeAngle.get(1));
+        New6Dof joint = connector == null ? null : connector.joint;
+        if (!attr.rollingSpeedOutputs.isEmpty()) {
+            float speed = -rolling.speed(joint); // 轮速信号沿内容包约定的正方向。
+            for (String key : attr.rollingSpeedOutputs.keySet()) publishFeedback(key, speed);
+        }
+        if (!attr.steeringAngleOutputs.isEmpty()) {
+            float angle = joint == null ? 0 : rolling.steeringAngle(joint);
+            for (String key : attr.steeringAngleOutputs.keySet()) publishFeedback(key, angle);
         }
     }
 
-    @Override
-    public void onMechPowerReceived(String producerName, MechPower power) {
-        this.receivedPower = power;
-    }
-
-    @Override
-    public float getFeedbackSpeed() {
-        return feedbackSpeed;
-    }
-
-    @Override
-    public void setFeedbackSpeed(float speed) {
-        this.feedbackSpeed = speed;
-    }
-
+    /**
+     * 物理线程依照配置顺序读取轮端信号，直接复用移动输入以避免构造中间指令。
+     * @return 首个轮控或移动输入，未收到指令时返回空信号
+     */
     private Signal<?> getControlInput() {
-        for (String signalKey : attr.staticAttribute.controlSignalKeys) {
-            SignalChannel wheelChannel = getSignalInputChannels().get(SignalPins.WHEEL_CONTROL.slotKey(signalKey));
+        for (int i = 0; i < controls.length; ++i) {
+            SignalChannel wheelChannel = getSignalInputChannels().get(controls[i]);
             if (wheelChannel != null && wheelChannel.getFirstSignal() instanceof WheelControlSignal wheelControlSignal) {
                 return wheelControlSignal;
             }
-            SignalChannel moveChannel = getSignalInputChannels().get(SignalPins.MOVE.slotKey(signalKey));
+            SignalChannel moveChannel = getSignalInputChannels().get(moves[i]);
             if (moveChannel != null && moveChannel.getFirstSignal() instanceof MoveInputSignal moveInputSignal) {
-                return new WheelControlSignal(
-                        moveInputSignal.getMoveInput()[2] / 100f,
-                        moveInputSignal.getMoveInput()[4]
-                );
+                return moveInputSignal;
             }
         }
         return EmptySignal.INSTANCE;
     }
 
-    public Vector3f getRelativeAngle() {
-        Vector3f result = new Vector3f();
-        connector.joint.getAngles(result);
-        return result;
-    }
-
-    /** 物理线程：按 Bullet 的关节轴读取前进为正的实测滚动速度。 */
+    /**
+     * 物理线程按真实关节轴读取两端相对转速。
+     * @return 前进为正的滚动角速度，单位 rad/s，脱开时返回零
+     */
     public float getRollingSpeed() {
-        if (connector == null || !(connector.joint instanceof New6Dof joint)) return 0f;
-        Vector3f axis = joint.getAxis(0, null);
-        Vector3f velocityA = joint.getBodyA().isDynamic() ? joint.getBodyA().getAngularVelocity(null) : Vector3f.ZERO;
-        Vector3f velocityB = joint.getBodyB().isDynamic() ? joint.getBodyB().getAngularVelocity(null) : Vector3f.ZERO;
-        return axis.dot(velocityB.subtract(velocityA));
+        return rolling.speed(connector == null ? null : connector.joint);
     }
 
     /**

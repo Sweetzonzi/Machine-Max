@@ -67,15 +67,15 @@
     },
     "inertia": {
       "type": "number",
-      "minimum": 0,
-      "default": 10.0,
-      "description": "电机系统转动惯量，单位千克·平方米(kg·m²)。"
+      "exclusiveMinimum": 0,
+      "default": 0.04,
+      "description": "电机转子在源轴上的合计转动惯量 (kg·m²)，不含下游齿轮、车轮或整车质量。"
     },
     "damping_factors": {
       "type": "array",
       "items": { "type": "number" },
-      "default": [10.0, 0.1, 0.00005],
-      "description": "电机系统各阶阻力系数，分别为常数项，一次项，二次项，…递增，单位N·m/(rad/s)^n。"
+      "default": [0.18, 0.00055, 0.0000003],
+      "description": "源轴内阻矩系数，按 |ω| 升幂排列。ω 取 rad/s，结果为 N·m，方向与转动相反。电机在 0 至 200 rpm 之间将阻力从零线性淡入。"
     },
     "generator_efficiency": {
       "type": "number",

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/transmission_dynamic_attr.json",
   "title": "传动系统子系统动态属性",
-  "description": "传动系统的动态属性，将接收到的功率分配至各个输出目标。",
+  "description": "传动装置的输出接线和各端传动比。",
   "properties": {
     "type": {
       "type": "string",

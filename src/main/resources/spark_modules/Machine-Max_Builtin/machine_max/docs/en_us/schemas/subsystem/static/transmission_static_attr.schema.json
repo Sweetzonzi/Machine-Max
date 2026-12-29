@@ -40,19 +40,19 @@
       "type": "string",
       "enum": ["true", "false", "auto", "manual"],
       "default": "auto",
-      "description": "Differential lock mode. true: always locked; false: never locked; auto: automatically locked; manual: manually controlled locking."
+      "description": "Use true to request locking continuously, false for an open differential, auto for speed-based locking or manual for signal control."
     },
     "diff_lock_sensitivity": {
       "type": "number",
       "minimum": 0,
       "default": 1.0,
-      "description": "Limited-slip strength. The speed loop clamps it to 0~1: higher values approach a rigid lock (1 pulls a slipping output back to the synchronous speed immediately), 0 applies no drag. The same value also acts as the coupling coefficient of differential lock torque transfer, where it is not clamped."
+      "description": "Fraction of available locking torque when engaged, clamped to [0, 1]. A value of 1 uses the entire capacity. A larger load can still cause slip."
     },
     "auto_diff_lock_threshold": {
       "type": "number",
       "minimum": 0,
       "default": 10.0,
-      "description": "Automatic differential lock threshold. When the deviation of an output end feedback speed from the average feedback speed exceeds this percentage and diff_lock is auto, the differential lock is enabled automatically."
+      "description": "In auto mode the largest deviation from the mean reflected speed must exceed both this percentage of the absolute mean and 0.1 rad/s to request locking."
     },
     "control_inputs": {
       "type": "array",

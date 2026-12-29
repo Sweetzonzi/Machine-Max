@@ -8,13 +8,13 @@ import lombok.Getter;
 import java.util.List;
 
 /**
- * 传动系统属性，将输入的动力按权重分流至各个输出端，再将各个输出端的运行速度反馈加权平均汇总至输入端。
+ * 传动装置的差速锁模式、限滑容量和控制频道。
  */
 @Getter
 public class TransmissionSubsystemStaticAttr extends BasicSubsystemStaticAttr {
-    public final diffLockMode diffLock;//是否启用差速锁，即强制限制输出端转速成固定比例，可选ture,false,auto,manual
-    public final float diffLockSensitivity;//限滑强度：速度环按0~1钳位使用，同时作为差速锁扭矩转移的耦合系数（不钳位）
-    public final float autoDiffLockThreshold;//自动差速锁阈值，当输出端反馈转速差距百分比超过该值且diff_lock为auto时，自动启用差速锁
+    public final diffLockMode diffLock; // 控制差速锁接合的方式。
+    public final float diffLockSensitivity;// 限滑行可用扭矩容量的比例，求解时限制在 [0, 1]。
+    public final float autoDiffLockThreshold; // 自动限滑触发阈值，折算轴速的最大偏差占均速绝对值的百分比。
     public final List<String> manualDiffLockInputChannels;//控制信号名，优先级递减，留空接收所有信号
 
     public enum diffLockMode {

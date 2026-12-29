@@ -25,7 +25,7 @@
 
 ## 一、驱动力链代数
 
-动力从发动机到接地点经过四级换算，每一级只改变扭矩与转速的分配，不改变功率。
+以下静态估算假定等比开差、各轮等速且附着相同、离合锁合、忽略传动损耗与各轴加速。`τ_e` 取动力源扣除机械内阻后的扭矩。
 
 ```
 ω_gb = ω_e / i_total
@@ -58,39 +58,21 @@ F_motor  = max_drive_force / r          // max_drive_force 单位是 N·m
 F_grip   = μ · N_wheel                  // 单轮法向载荷
 ```
 
-`F_total` 取三者中的最小值。某一档的绑定约束是哪一项，决定了该调哪个参数。
+单轮牵引力取三个上限的最小值。整车牵引力取各驱动轮之和。实际离合或限滑行饱和时还要看求解器交付的角冲量。
 
-> 传动在锁止分支下按输入转速换算扭矩，开放分支按传动比直接分发；两支共用 `τ_in / N` 作为基准，轮速不同的轮子不会互相偷扭矩。
+等比开差时两轮获得相等的驱动扭矩。接地差异会影响加速和转速分配。限滑行在容量内传递额外扭矩，不能套用等分式。
 
 履带车把 `wheel_driver` 换成 `track_driver`，左右两条各是一个驱动端：`N` 取驱动端数（通常是 2），`r_wheel` 换成主动轮半径，`max_drive_force` 换成 `max_drive_torque`。附着项不再按占比折算——两条履带都是驱动的，法向载荷摊在整条履带接地上，`F_grip = μ·M·g`。
 
 ## 二、轮端执行
 
-车轮子系统从动力链收到的是功率与目标转速，反推成轮端力矩：
+服务端需要旋转约束 ABI 2。动力源提交净矩和离合限矩，Bullet 在同一子步联合求解传动、制动和地面接触。轮端滚动速度电机关闭，转向伺服独立工作。
 
-```java
-// WheelDriverSubsystem.onPrePhysicsTick
-torque = totalPower / Math.max(Math.abs(speed), MIN_SPEED_FOR_TORQUE);  // MIN_SPEED_FOR_TORQUE = 0.25 rad/s
-torque = Math.clamp(torque, -MAX_DRIVE_FORCE, MAX_DRIVE_FORCE);
-torque -= brakeTorque + handBrakeTorque;
-rollingMotor.set(MotorParam.MaxMotorForce, Math.abs(torque));
-rollingMotor.set(MotorParam.TargetVelocity, torque > 0 ? -clamp(speed, ±MAX_SPEED) : 0);
-```
-
-- `MIN_SPEED_FOR_TORQUE = 0.25 rad/s` 是除法保护，决定了停车瞬间的扭矩上限；它同时是一个标定量，不能当实现细节。
-- 刹车不带宽矩上限之外的夹紧：制动扭矩在驱动夹紧之后相减，因此 `max_brake_force` 可以大于 `max_drive_force`。
-- 制动与驱动的伺服目标相反：驱动跟随动力链下发的转速，制动把目标转速压到 0。
-
-履带驱动走同一套算式，只是作用在主动轮的滚动轴上（`TrackDriverSubsystem.onPrePhysicsTick`）：
-
-```java
-torque = Σ TrackMath.torqueFromPower(power, speed, 0.25f);   // 多路功率汇合
-torque = clamp(torque, ±MAX_DRIVE_TORQUE) * clutchEngagement;
-targetOmega = control.targetSpeed() / radius();               // radius = 被驱动子零件的碰撞球半径
-TrackMath.singleFlowMotor(clamp(omega, ±MAX_SPEED), torque, ...);
-```
-
-因此 `max_speed` 是主动轮的角速度上限，折成车速要乘主动轮半径。它与红线车速是两条独立的上限，谁先到谁绑定极速；脚本把这一条单独标为「履带转速」绑定。
+- 轮端净角冲量为 `J_axle`，制动行在该轴的反向分量为 `−p_brake`，实际驱动矩取 `(J_axle + p_brake) / h`。算反拖时保留符号。
+- 行车制动与手刹按开度乘各自上限，相加得到制动容量。制动行可以独立于源离合工作。
+- 轮驱的 `max_drive_force` 和履带的 `max_drive_torque` 都是 N·m。涉及多条传动行时，把每条行的最大扭矩按绝对倍率折到该轴，超出上限时同比缩小这些行的容量。
+- 轮驱的 `max_rpm` 与履带的 `max_speed` 分别用 rpm 和 rad/s。轮速达到阈值时，动力图收紧驱动容量，车轮可被外力带到更高转速。脚本里的履带限速按主动轮半径换算为车速。
+- 离合、差速锁和制动的限矩只约束各自的行。测起步响应时按实际冲量判断传力，踏板、仪表和换挡窗口各自记录。
 
 ## 三、行驶阻力
 
@@ -166,10 +148,17 @@ a = C_rr · block_rolling · g
 引擎与电机用多项式声明各阶内阻，系数依次为常数项、一次项、二次项，单位 `N·m/(rad/s)ⁿ`：
 
 ```
-τ_res = c₀ + c₁·ω + c₂·ω²
+τ_res = sign(ω) · (c₀ + c₁·|ω| + c₂·|ω|² + …)
 ```
 
-内阻从曲轴扭矩中扣除，因此也降低可用功率。二次项在红线上才显著。
+转速取源轴的绝对角速度，`ω = rpm · π / 30`。内阻从驱动扭矩中扣除，静止时为零。电机内阻另乘 `min(1, |rpm| / 200)`，使近零阻力连续。联合求解还限制阻力单独作用时一步内最多把转子减到零。电网按电磁功结算，转子机械内阻消耗的能量不会回充电池。
+
+| 源轴 | 默认惯量 (kg·m²) | 默认内阻系数 |
+| --- | ---: | --- |
+| 曲轴和飞轮 | 0.2 | `[5, 0.011, 0.000007]` |
+| 电机转子 | 0.04 | `[0.18, 0.00055, 0.0000003]` |
+
+检查内阻时分别代入怠速、峰值扭矩转速和红线转速。高速端对二次项敏感。驱动峰值净功率与原曲线峰值功率的比值、空载升转时间和带挡滑行减速都应单独核对。
 
 ## 四、附着
 
@@ -221,7 +210,7 @@ n_τ < n ≤ n_red   τ = lerp(τ_max → τ_max·r_red)
 n > n_red         τ = 5^(−10(n−n_red)/n_red) · min(τ_max·r_red, P_max/ω)
 ```
 
-`getTorqueAtSpeed`（`EngineSubsystem.java:245`）对每一段都再执行一次 `τ ← min(τ, P_max/ω)`，随后乘以耐久折减 `0.3 + 0.7·√(hp/hp_max)`。满耐久标定时后者为 1。
+`getTorqueAtSpeed`（`EngineSubsystem`）对每一段都再执行一次 `τ ← min(τ, P_max/ω)`，随后乘以耐久折减 `0.3 + 0.7·√(hp/hp_max)`。满耐久标定时后者为 1。
 
 **未被 `max_power` 夹紧的功率峰值位置。** 令 `a = n_τ`、`b = n_red`、`r = r_red`，折线功率在 `[a, b]` 上是 `n·(c − k·n)` 型的二次式，极值在
 
@@ -238,7 +227,7 @@ n_peak = clamp( (b − r·a) / (2(1 − r)),  a, b )
 
 ### 6.2 电机
 
-`getTorqueAtSpeed`（`MotorSubsystem.java:260`）只有恒扭矩与恒功率两段，没有 `max_power` 那层额外夹紧：
+`getTorqueAtSpeed`（`MotorSubsystem`）只有恒扭矩与恒功率两段，没有 `max_power` 那层额外夹紧：
 
 ```
 ω_base = P_max / τ_max
@@ -249,7 +238,7 @@ n_peak = clamp( (b − r·a) / (2(1 − r)),  a, b )
 
 - 基速换算成 rpm 是 `P_max/τ_max · 30/π`。恒扭矩区越宽，起步越猛；功率越大、扭矩越小，基速越高。
 - `r_p = 1` 是理想恒功率，最高档与次高档的牵引力接近，换挡没有收益；`r_p` 越小，高转掉得越快。
-- 内阻阈值在代码里写成 `0.5 × 400 rpm ÷ π × 30`（≈1909 rad/s），实际转速够不到，**按 0 计**。
+- 内阻按第 3.3 节的转速多项式及低速系数计算。在 200 rpm（20.94 rad/s）及以上按全额扣除。
 - 没有变速箱时挡位传动比按 1.0，但传动箱减速比照常计入；把 `power_outputs` 也当成 1 会让单速电车的极速掉到真值的三分之一以下。
 
 ## 七、约束求解
@@ -306,14 +295,14 @@ n_peak = clamp( (b − r·a) / (2(1 − r)),  a, b )
 | 投影面积自动计算 | `common/mech/part/AbstractPart.java:728` |
 | 摩擦写入 | `common/mech/vehicle/collision/CollisionHandler.java` `applyFriction` |
 | 滚阻换算（`C_rr` → 角冲量上限） | `common/mech/vehicle/collision/CollisionHandler.java` `setupContactFriction` |
-| 轮端力矩与夹紧 | `common/mech/subsystem/WheelDriverSubsystem.java` `onPrePhysicsTick` |
+| 轮端驱动限矩 | `common/mech/energy/powertrain/PowertrainGraph.java` 的 `limitDrives` |
 | 扭矩曲线与功率上限 | `common/mech/subsystem/EngineSubsystem.java` `getTorqueAtSpeed` |
-| 挡位减速与断流 | `common/mech/subsystem/GearboxSubsystem.java` `distributePower` |
-| 传动分发 | `common/mech/subsystem/TransmissionSubsystem.java` `distributeOpenDiff` |
-| 关节刚度/阻尼钳位 | `common/mech/vehicle/connector/AbstractConnector.java` `adjustJoint` |
-| 轮端限扭矩速度电机（输入轴速加持续动态偏置） | `common/mech/subsystem/WheelDriverSubsystem.java` `onPrePhysicsTick` |
-| 履带速度伺服与功率反推扭矩 | `common/mech/subsystem/TrackDriverSubsystem.java` + `vehicle/track/TrackMath.java` `singleFlowMotor` |
-| 动力源转速积分（`inertia` 在这里） | `common/mech/subsystem/EngineSubsystem.java` `onPrePhysicsTick` |
+| 挡位减速与断流 | `common/mech/subsystem/GearboxSubsystem.java` 的 `engagedRatio` |
+| 差速与限滑 | `common/mech/energy/powertrain/Transmission.java` 和 `common/mech/subsystem/TransmissionSubsystem.java` 的 `lockFraction` |
+| 关节刚度/阻尼钳位 | `common/mech/part/connector/AbstractConnector.java` 的 `adjustJoint` |
+| 车轮和履带制动 | `common/mech/subsystem/WheelDriverSubsystem.java`、`TrackDriverSubsystem.java` 的 `brakeDemand` |
+| 履带实交驱动力矩 | `common/mech/energy/powertrain/PowertrainWorld.java` 的 `finish` |
+| 动力源净矩与联合求解 | `common/mech/subsystem/EngineSubsystem.java`、`MotorSubsystem.java` 的 `driveShaft`，`common/mech/energy/powertrain/Shaft.java` 的源转子绑定 |
 | 行车记录仪（服务端 CSV 采样） | `common/mech/subsystem/DriveTelemetry.java` + `AbstractGroundControllerSubsystem#sampleTelemetry` |
 
 ## 九、易错点
@@ -339,7 +328,7 @@ n_peak = clamp( (b − r·a) / (2(1 − r)),  a, b )
 8. **传动箱减速比是独立一段。** `power_outputs` 写在部件 JSON 的 `subsystem_data` 里：既不在变速箱的属性里，也不在传动箱的静态属性里。查总传动比时三段都要读到，否则单速电车会按 1:1 算成极速二三十 km/h。
 
 9. **钳位只在装配时算一次。** `adjustJoint()` 在 `attachJoint()` 里跑，之后改部件质量、换子系统都不会重算；改完质量要重新组装，否则关节还停在旧质量对应的上限上。
-10. **输入轴速是末端应追随的目标。** 末端围绕该目标持续施加动态牵引偏置，发动机 `inertia`、反馈与接触共同影响加速。理想刚性轴系的折算质量只作模型对照；动态起步需结合输入目标、实际电机冲量与接触观测，见 §十二。
+10. **核对力矩传递。** 按 §十二检查转子角动量收支和离合限矩，同时比较制动前后的轮端冲量。
 
 ## 十、实测口径
 
@@ -372,29 +361,21 @@ c_max = 0.95·(4 − k/(tps²·m_eff))/2·m_eff·tps
 
 装配后的静平衡位置是 `equilibrium + m_簧上·g/k`。越过 `lower_limit`/`upper_limit` 说明没有行程余量，整车压在关节限位上，弹簧不再承重。`equilibrium < 0` 是承重轮的固定写法：把平衡位置压到装配位以下，让车体被抬起来并留出压缩行程；不受车重的成员（如履带诱导轮）写 `0`。
 
-## 十二、起步：动态牵引与刚性轴系对照
+## 十二、起步时的源转子惯量
 
-`WheelDriverSubsystem` 与 `TrackDriverSubsystem` 先用 `P / max(abs(speed), 0.25)` 还原扭矩预算，再施加设备限扭。正功率以输入轴速加动态偏置为电机目标，实测轴速超过补偿后目标时由速度电机回拖；反拖和制动使用零速电机目标。输入轴速及功率预算不含末端牵引余量。
+联合求解时，发动机和电机的 `inertia` 参与真实的转子角速度更新。若转子净矩为 `τ`、传给离合下游的矩为 `τ_out`、物理步长为 `h`，则 `J·Δω_abs = (τ − τ_out)·h`。起步先看离合器何时同步，再看锁合后的加速。切勿将全油门的源轴净矩直接当作离合器的实交矩。
 
-对于自由滚动轴，Bullet 的速度电机按速度误差与约束行有效惯量求角冲量，并将角冲量限制到 `±τ_max·dt`。末端使用世界关节轴 `a`、两端刚体的世界逆惯量张量和本步时长，在输入目标 `ω_input` 上计算牵引补偿：
+### 实测轴速
 
-```
-K = aᵀ · (I_A⁻¹ + I_B⁻¹) · a
-Δω_margin = τ_budget · K · dt
-ω_motor = ω_input + sign(ω_input) · Δω_margin
-```
+发动机与电机读带符号的绝对角速度，轮驱、履带和 ABS 使用 `getRollingSpeed()` 把两端相对角速度投影到 Bullet 关节轴。联立检查时应计入传动比的符号，保留反转和反拖方向。
 
-`τ_budget` 是非负牵引扭矩预算。补偿量为一个物理步的自由升速量，由 `util.control.RotationalMotorControl` 计算。补偿幅度由扭矩、关节惯量与步长决定，不随目标误差衰减，也不因超速而关闭；电机在有限扭矩下收敛到补偿后目标。零速目标保持零速。设备转速上限与履带转向限速在补偿后裁剪；差速锁在 `MechPower.speed` 中给出同步后的轴速目标，载荷只有 `power` 和 `speed` 两项。关节原生目标的符号在末端统一转换。速度补偿不提供功率限幅：实际机械功率等于实际扭矩乘实测轴速，正向做功时可能超过载荷中的功率预算。
-
-轮驱、履带反馈及 ABS 使用 `getRollingSpeed()`，把两端相对角速度投影到 Bullet 实际关节轴，并统一为前进为正。发动机 JSON 的 `inertia` 参与源自身转速积分；源还受到轮速反馈、阻尼及怠速策略影响。当前模型没有把源转子的惯性反作用作为完整轴系动力学结算，不能把源转子的动能视为已经从轮端做功中扣除。
-
-静态脚本保留理想刚性轴系的两个对照量：
+### 静态报告中的折算值
 
 ```
 launch.equivalent_mass = I_source · i₁² / r²
 launch.accel = (τ_max / I_source) · r / i₁
 ```
 
-这些值的成立前提是源轴与轮轴刚性同步、源转子惯量实际折算到轮端。它们不表示末端动态牵引的起步加速上限。报告的相关行与提示明确标注这个假设。
+在固定壳体、离合锁合、两侧轮速相同和纯滚动时，第一项是源转子对车辆纵向惯性的贡献。第二项只取源转子自身的自由升速，省略了车身质量、轮组转动、行驶阻力和附着限制。两者都不适用于离合滑摩期的车辆加速度预测。
 
-验收动态出力应读滚动电机这一约束行的角冲量；整个 New6Dof 的总反馈还含其他轴及限位，不能直接当轮轴驱动扭矩。接触、其他关节与有限求解迭代会影响实际出力，起步时间和轮胎打滑需要游戏内测量。
+验收动态出力应读动力图的轴端与制动行角冲量。New6Dof 的总反馈还含其他轴及限位。接触、其他关节与有限求解迭代会影响实际出力，起步时间和轮胎打滑需要游戏内测量。

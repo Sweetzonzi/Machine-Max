@@ -3,7 +3,7 @@ package io.github.sweetzonzi.machine_max.common.control;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Vector3f;
 
-/** 限扭矩转动电机的目标计算，无可变状态。 */
+/** 测试台架的限扭矩速度伺服，用于与直接求解轴约束的结果对照。 */
 public final class RotationalMotorControl {
     private RotationalMotorControl() {
     }

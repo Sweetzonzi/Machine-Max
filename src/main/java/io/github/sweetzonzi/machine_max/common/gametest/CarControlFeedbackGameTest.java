@@ -10,8 +10,6 @@ import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlMode;
-import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
-import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.molang.MechMolangContext;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
@@ -78,7 +76,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.atomic.AtomicReference;
 
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -322,8 +319,11 @@ public final class CarControlFeedbackGameTest {
             engine.onPrePhysicsTick();
             helper.assertTrue(engine.getPresentationValue("load") == 0.0,
                     "没有油门信号时负载应为 0；实际 " + engine.getPresentationValue("load"));
+            helper.assertTrue(Math.abs(engine.getRotSpeed() - engine.IDLE_SPEED) < 1e-8, "无负载时应稳定在标定怠速");
+            double idle = engine.getRotSpeed();
             engine.getSignalChannel("car_control", SignalPins.THROTTLE).put(engine, 1f);
             engine.onPrePhysicsTick();
+            helper.assertTrue(engine.getRotSpeed() > idle, "散件发动机给油后应自由升速");
             helper.assertTrue(Math.abs(engine.getPresentationValue("load") - 1.0) < 1e-9,
                     "满油门时负载应为 1；实际 " + engine.getPresentationValue("load"));
             engine.getSignalChannel("car_control", SignalPins.THROTTLE).put(engine, 0f);
@@ -346,11 +346,8 @@ public final class CarControlFeedbackGameTest {
     }
 
     /**
-     * 空挡（传动比率 0）的契约：位置选得到，动力通路断开。
-     * <p>
-     * 固定三点：空挡时不向下游推送功率、动力源拿不到反馈（引擎因此自由升速）、挂回前进挡后两者
-     * 立刻恢复，且输出轴转速是输入转速除以该挡比率。第一方内容没有带 0 比率的型号，这里把一个
-     * 前进挡的比率改成 0 造出空挡位置；档位名与序号在构造期按原比率生成，本用例不核对读数。
+     * 主线程装配 AE86 车架，物理线程用一个前进挡模拟空挡并验证提交的传动比。
+     * @param helper 当前测试场景
      */
     @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
     public static void gearboxNeutralBreaksTheDriveline(GameTestHelper helper) {
@@ -360,27 +357,6 @@ public final class CarControlFeedbackGameTest {
         helper.assertTrue(gearbox != null, "ae86 车架应装有变速箱");
         if (gearbox == null) return;
         helper.assertTrue(gearbox.isActive(), "新造的车架必须让变速箱处于有效状态");
-        AtomicReference<MechPower> pushed = new AtomicReference<>(MechPower.ZERO);
-        gearbox.getMechPowerTargets().put("probe", new IMechPowerConsumer() {
-            @Override
-            public String getName() {
-                return "probe";
-            }
-
-            @Override
-            public void onMechPowerReceived(String producerName, MechPower power) {
-                pushed.set(power);
-            }
-
-            @Override
-            public float getFeedbackSpeed() {
-                return 0f;
-            }
-
-            @Override
-            public void setFeedbackSpeed(float speed) {
-            }
-        });
         int neutralIndex = gearbox.minPositiveGear;
         int engagedIndex = gearbox.minPositiveGear + 1;
         var done = new CompletableFuture<Void>();
@@ -391,19 +367,12 @@ public final class CarControlFeedbackGameTest {
             gearbox.gearRatios[neutralIndex] = 0;
             gearbox.setCurrentGear(neutralIndex);
             gearbox.setClutched(true);
-            gearbox.onMechPowerReceived("probe", new MechPower(1000f, 100f));
-            helper.assertFalse(gearbox.isPowerPathConnected("probe"), "空挡不得报告动力通路连通");
-            gearbox.onPrePhysicsTick();
-            helper.assertTrue(pushed.get().isEmpty(), "空挡必须推送空功率；实际 " + pushed.get());
-
+            helper.assertTrue(gearbox.engagedRatio() == 0, "空挡必须断开输入轴");
             gearbox.setCurrentGear(engagedIndex);
-            helper.assertTrue(gearbox.isPowerPathConnected("probe"), "挂回前进挡后动力通路应连通");
-            gearbox.onPrePhysicsTick();
-            MechPower engaged = pushed.get();
-            helper.assertFalse(engaged.isEmpty(), "挂上挡后必须推送实际功率");
-            float expectedSpeed = 100f / (float) gearbox.gearRatios[engagedIndex];
-            helper.assertTrue(Math.abs(engaged.speed() - expectedSpeed) < 1e-4,
-                    "输出轴转速应为输入转速除以比率；期望 " + expectedSpeed + "，实际 " + engaged.speed());
+            helper.assertTrue(gearbox.engagedRatio() == gearbox.gearRatios[engagedIndex]
+                    && gearbox.engagedRatio() > 0, "接合前进挡应提交该挡的传动比");
+            gearbox.setClutched(false);
+            helper.assertTrue(gearbox.engagedRatio() == 0, "离合分离时应断开输入轴");
         }, done);
         helper.startSequence()
                 .thenWaitUntil(() -> {

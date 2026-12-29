@@ -38,7 +38,7 @@ final class Transmission {
             rows.add(row);
         }
         for (Shaft s : members) {
-            // 单独的源是自由转子，保留惯量和壳体反力，离合行断开。
+            // 单独的源按自身惯量自由旋转，离合行断开。
             if (s.kind == Kind.AXLE || s.kind == Kind.SOURCE && members.size() > 1) {
                 double[] row = new double[members.size()];
                 row[column.get(s.key)] = 1;

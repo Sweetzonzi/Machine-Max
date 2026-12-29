@@ -1,7 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.energy;
 
 /**
- * 机械功率传递的载荷。
+ * 对照台架中逐级传递的机械功率与目标轴速。
  * <p>
  * 约定 {@code power = τ × |speed|}：接收端用 {@code power / |speed|} 还原出该级应施加的扭矩。
  * {@code speed} 是该级的转速(rad/s，有符号)：动力源给出自身实际转速，

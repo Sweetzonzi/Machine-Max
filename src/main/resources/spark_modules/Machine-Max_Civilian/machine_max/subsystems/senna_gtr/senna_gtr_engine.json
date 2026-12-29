@@ -10,9 +10,9 @@
   "max_torque_rpm": 7200,
   "red_line_rpm": 9000,
   "red_line_torque_ratio": 0.95,
-  "inertia": 20,
+  "inertia": 0.18,
   "cylinder": 8,
-  "damping_factors": [2.0, 0.001, 0.000001],
+  "damping_factors": [14, 0.033, 0.000018],
   "sounds": {
     "on_activate": {
       "sound_id": "machine_max:subsystem.engine.v8_start",

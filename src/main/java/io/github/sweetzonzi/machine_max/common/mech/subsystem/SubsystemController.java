@@ -7,7 +7,6 @@ import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.EnergyGrid;
 import com.jme3.bullet.joints.New6Dof;
-import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerProducer;
 import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.PowertrainWiring;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalBus;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
@@ -391,10 +390,10 @@ public class SubsystemController implements ISignalBus {
     }
 
     /**
-     * 初始化子系统，连接机械功传递链路，调用{@link AbstractSubsystem#onAttach}方法并注册总线订阅
+     * 初始化子系统，发布动力图接线，调用{@link AbstractSubsystem#onAttach}方法并注册总线订阅
      */
     public void initAllSubsystems() {
-        rebuildAllEnergyPaths();
+        publishPowertrainWiring();
         allSubsystems.forEach(this::subscribe);
         allSubsystems.forEach(this::attachSubsystem);
         initialized = true;
@@ -485,7 +484,7 @@ public class SubsystemController implements ISignalBus {
         // 合成一趟时遍历顺序决定成败——后清空的子系统会把先握手得到的结果抹掉。
         allSubsystems.forEach(AbstractSubsystem::onVehicleStructurePreChanged);
         allSubsystems.forEach(AbstractSubsystem::onVehicleStructureChanged);
-        rebuildAllEnergyPaths();
+        publishPowertrainWiring();
         energyGrid.rebuildFrom(allSubsystems);
     }
 
@@ -539,12 +538,10 @@ public class SubsystemController implements ISignalBus {
         return entries.isEmpty() ? null : new SubsystemSyncPayload(assemblyId, entries, true, List.of());
     }
 
-    public void rebuildAllEnergyPaths() {
-        for (AbstractSubsystem sub : allSubsystems) {
-            if (sub instanceof IMechPowerProducer producer) {
-                producer.rebuildMechPowerTargets();
-            }
-        }
+    /**
+     * 主线程在装配或接线变化后发布本车的动力端口快照，供物理线程按代次接管。
+     */
+    public void publishPowertrainWiring() {
         if (!level.isClientSide()) powertrain = PowertrainWiring.capture(allSubsystems);
     }
 

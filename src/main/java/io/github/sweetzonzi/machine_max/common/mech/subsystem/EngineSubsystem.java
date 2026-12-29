@@ -3,16 +3,15 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import cn.solarmoon.spark_core.sound.IMultiChannelSoundSpreader;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import io.github.sweetzonzi.machine_max.common.mech.FmodSoundAttr;
-import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
-import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerProducer;
+import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.Shaft;
 import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.SourceShaft;
-import net.minecraft.nbt.CompoundTag;
-import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
-import io.github.sweetzonzi.machine_max.common.mech.signal.*;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.WorkingState;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.EngineSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.EngineSubsystemStaticAttr;
-import io.github.sweetzonzi.machine_max.common.control.PDController;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -24,16 +23,27 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 
-public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoundSpreader, IMechPowerProducer, ITorqueProvider {
+public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoundSpreader, ITorqueProvider {
+    private final ThrottleInput throttle;
     public final EngineSubsystemAttr attr;
-    public final SourceShaft shaft = new SourceShaft();
+    public final SourceShaft shaft;
 
+    /**
+     * 主线程在装图前恢复轴速，向同步字段发布初始读数。
+     * @param data 本动力源的子系统数据
+     */
     @Override
     public void loadData(CompoundTag data) {
         super.loadData(data);
         shaft.load(data);
+        getSynchedData().set(ROT_SPEED_ID, (float) shaft.speed());
     }
 
+    /**
+     * 主线程保存动力源状态，轴速使用完整的物理精度。
+     * @param data 接收本次快照的子系统数据
+     * @return 写入状态后的数据
+     */
     @Override
     public CompoundTag saveData(CompoundTag data) {
         shaft.save(data);
@@ -43,26 +53,15 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     public final double MAX_TORQUE_SPEED;//最大扭矩转速(rad/s)
     public final double IDLE_SPEED;//怠速转速(rad/s)
     public final double MAX_TORQUE;//最大扭矩(N·m)
-    public final double MIN_IDLE_THROTTLE;//怠速转速下的最小油门
     protected static final EntityDataAccessor<Float> ROT_SPEED_ID = SynchedEntityData.defineId(EngineSubsystem.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> SOUND_THROTTLE_ID =
             SynchedEntityData.defineId(EngineSubsystem.class, EntityDataSerializers.FLOAT);
-    public double throttleInput;//当前油门输入（0~1）
-    /** 服务端物理线程发布已限幅的开度，主线程再同步给所有客户端。 */
-    private volatile float soundThrottle;
-    /**
-     * 物理线程发布的表现负载：本步实际施加到这台引擎上的油门开度，两端只读。
-     * <p>
-     * 与 FMOD 工况音的 {@code load} 参数同源（{@link #SOUND_THROTTLE_ID} 就是它的同步副本），
-     * 因此内容侧读到的"负载"与声音听到的负载是同一个量；{@link #throttleInput} 是物理线程的
-     * 可变字段，不能直接从主线程读，这里发布一份快照。
-     */
+    /** 物理线程发布的油门开度，供主线程同步到客户端音效和仪表。怠速补油不计入开度。 */
     private volatile double presentationLoad;
     private final @Nullable FmodSoundAttr fmodSound;
     private @Nullable UUID fmodVoice;
     private boolean fmodAttempted;
     private static final int RETRIGGER_TICKS = 20;
-    private static final double SHUTDOWN_STOP_SPEED = 5.0 * Math.PI / 30.0;
 
     /** 启停用的 FMOD 单次事件，未配置的用途为空。 */
     private final @Nullable FmodSoundAttr fmodStartSound;
@@ -81,15 +80,11 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
      */
     private final Map<String, WorkingState> channelStates = new LinkedHashMap<>();
 
-    private final PDController coupleTorquePD;
-
-    //能量输出目标：子系统名或连接点名 -> 消费者
-    private final Map<String, IMechPowerConsumer> energyTargets = new HashMap<>();
-
     //TODO: 引擎输出功率随曲轴转角周期性变化，气缸数越多输出扭矩越平稳
     public EngineSubsystem(ISubsystemHost owner, String name, EngineSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
+        throttle = new ThrottleInput(attr.staticAttribute.throttleInputKeys);
         var fmodSounds = attr.getStaticAttribute().getSounds().fmod();
         this.fmodSound = fmodSounds
                 .flatMap(sounds -> sounds.drive().map(path -> new FmodSoundAttr(sounds.bank(), path)))
@@ -104,14 +99,8 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         MAX_TORQUE_SPEED = attr.staticAttribute.maxTorqueRpm * Math.PI / 30.0;//最大扭矩转速(rad/s)
         IDLE_SPEED = attr.staticAttribute.idleRpm * Math.PI / 30.0;//怠速转速(rad/s)
         MAX_TORQUE = attr.staticAttribute.maxTorque;
-        setRotSpeed((float) (IDLE_SPEED + 1));
-        double minThrottle = 1.005 * getDampingTorque(IDLE_SPEED) / getTorqueAtSpeed(IDLE_SPEED);
-        MIN_IDLE_THROTTLE = Math.min(minThrottle, 1f);
-        coupleTorquePD = new PDController(
-                1.5 * attr.getStaticAttribute().getInertia(),
-                0.5 * attr.getStaticAttribute().getInertia(),
-                1.0 / getPhysicsLevel().getTps()
-        );
+        shaft = new SourceShaft(attr.staticAttribute.inertia, IDLE_SPEED);
+        getSynchedData().set(ROT_SPEED_ID, (float) shaft.speed());
         if (fmodSound == null && attr.getStaticAttribute().workingStates.isEmpty() && getLevel().isClientSide()) {
             attr.getStaticAttribute().createSounds();
         }
@@ -121,9 +110,11 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     public void onTick() {
         super.onTick();
         if (getLevel().isClientSide()) {
+            presentationLoad = getSynchedData().get(SOUND_THROTTLE_ID);
             tickClientSound();
-        } else if (fmodSound != null) {
-            getSynchedData().set(SOUND_THROTTLE_ID, soundThrottle);
+        } else {
+            getSynchedData().set(ROT_SPEED_ID, (float) shaft.speed());
+            getSynchedData().set(SOUND_THROTTLE_ID, (float) presentationLoad);
         }
         for (String target : attr.rpmOutputTargets.keySet()) {
             sendSignalToAllTargets(target, SignalPins.STORAGE, getRotSpeed());
@@ -195,7 +186,7 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         float soundRpm = (float) (100.0 * Math.clamp((rpm - staticAttr.idleRpm) / rpmSpan, 0.0, 1.0));
         float load = getSynchedData().get(SOUND_THROTTLE_ID);
 
-        // 一次激活只尝试启动一次。已结束或失效的实例直接交回原有工况音路径。
+        // 一次激活只尝试启动一次。实例结束或失效时由分段工况音接管。
         if (!fmodAttempted) {
             fmodAttempted = true;
             fmodVoice = tryPlayFmodSound(sound.bank(), sound.event(), SoundSource.PLAYERS,
@@ -222,7 +213,7 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     }
 
     /**
-     * 引擎的启停音由运行边沿播放，基类的 active 边沿不再出声。
+     * 引擎的启停音由运行边沿播放，基类的 active 回调保持静音。
      * <p>
      * 引擎默认就是 active，而 {@link BasicSubsystem} 只在 {@code setActive} 的边沿播放启停样本：
      * 组装进度跨过工作阈值时不会调用它，摧毁时又会在 {@code setActive(false)} 上放一次停机音，
@@ -243,105 +234,50 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         fmodAttempted = false;
     }
 
+    /**
+     * 物理线程提交本步源矩。离合容量由净扭矩与怠速以上的转子储能决定。
+     *
+     * @param port 本步已接入动力图的源轴
+     * @param dt 物理步长，单位 s，须为正
+     * @param shifting 输出端的变速箱是否处于换挡断油窗口
+     */
+    public void driveShaft(Shaft port, double dt, boolean shifting) {
+        boolean active = isActive();
+        double torque = netTorque(active, shifting, dt);
+        double reserve = attr.staticAttribute.inertia * (shaft.speed() - IDLE_SPEED) / Math.max(.15, dt);
+        port.drive(torque, active ? Math.clamp(torque + reserve, 0, 1.5 * MAX_TORQUE) : 0);
+    }
+
+    /**
+     * 物理线程只推进散件上的空载发动机。车上发动机在空挡或断轴时也由动力图推进。
+     */
     @Override
     public void onPrePhysicsTick() {
-        Map<String, Float> feedbacks = collectFeedbackSpeeds();
-        boolean engineActive = isActive();
-        // 油门按驾驶输入取：离合器分离时没有反馈，但油门照样有效，否则空挡轰不到转速。
-        updateThrottleInput();
-        if (!engineActive) {
-            throttleInput = 0;
-        } else if (throttleInput < 0) {
-            // 没有任何油门信号（没人驾驶、控制器没接管）时保持怠速
-            throttleInput = MIN_IDLE_THROTTLE;
-        } else if (isShifting()) {
-            // 换挡的无动力窗口里主动断油，与变速箱的 switch_time 对齐
-            throttleInput = MIN_IDLE_THROTTLE;
-        }
-        double rotSpeed = getRotSpeed();
-        if (engineActive) {
-            if (rotSpeed / IDLE_SPEED < 1.05) throttleInput = Math.clamp(throttleInput, MIN_IDLE_THROTTLE, 1);
-            else throttleInput = Math.clamp(throttleInput, 0, 1);
-        }
-        if (fmodSound != null && !getLevel().isClientSide()) {
-            soundThrottle = Double.isFinite(throttleInput) ? (float) throttleInput : 0f;
-        }
-        presentationLoad = Math.clamp(Math.abs(throttleInput), 0, 1);
-        double engineTorque = engineActive ? throttleInput * getTorqueAtSpeed(rotSpeed) : 0.0;
-        double dampingTorque = engineActive ? getDampingTorque(rotSpeed) : calculateDampingTorque(rotSpeed);
-        double netTorque = engineTorque - dampingTorque;
-        if (feedbacks.isEmpty()) {
-            PowertrainTrace.log(getLevel(), physicsTickCount, 1, "engine",
-                    "free rot={} thr={} tqmax={} tqeng={} damp={} net={} active={}",
-                    rotSpeed, throttleInput, getTorqueAtSpeed(rotSpeed), engineTorque, dampingTorque, netTorque, engineActive);
-            if (!getSubPart().level.isClientSide()) {
-                rotSpeed += netTorque / attr.staticAttribute.inertia / getPhysicsLevel().getTps();
-                if (engineActive) {
-                    rotSpeed = 0.995 * Math.clamp(rotSpeed, 0.5 * IDLE_SPEED, RED_LINE_SPEED * 1.05) + 0.005 * IDLE_SPEED;
-                } else {
-                    rotSpeed = clampShutdownSpeed(rotSpeed, RED_LINE_SPEED * 1.05);
-                }
-                setRotSpeed((float) rotSpeed);
-            }
-            pushMechPower(MechPower.ZERO);
-        } else {
-            float avgFeedback = 0;
-            int count = 0;
-            for (float speed : feedbacks.values()) {
-                avgFeedback += speed;
-                count++;
-            }
-            if (count > 0) avgFeedback /= count;
-            double speedDiff = rotSpeed - avgFeedback;
-            double coupleTorque = Math.abs(speedDiff) < 5 ? Math.clamp(
-                    engineActive ? this.coupleTorquePD.step(0, Math.abs(speedDiff) < 10 ? speedDiff * speedDiff / 10 : speedDiff) : 0,
-                    -0.25 * attr.getStaticAttribute().maxTorque,
-                    0.25 * attr.getStaticAttribute().maxTorque
-            ) : 0;
-            if (!getSubPart().level.isClientSide()) {
-                rotSpeed += (netTorque - coupleTorque) / attr.staticAttribute.inertia / getPhysicsLevel().getTps();
-                PowertrainTrace.log(getLevel(), physicsTickCount, 1, "engine",
-                        "load rot={} thr={} tqmax={} tqeng={} damp={} net={} fb={} nfb={} diff={} couple={} active={}",
-                        rotSpeed, throttleInput, getTorqueAtSpeed(rotSpeed), engineTorque, dampingTorque, netTorque,
-                        avgFeedback, count, speedDiff, coupleTorque, engineActive);
-                if (engineActive) {
-                    rotSpeed = Math.clamp(rotSpeed, 0.1 * IDLE_SPEED, RED_LINE_SPEED * 2);
-                    rotSpeed = 0.95 * Math.clamp(rotSpeed, 0.5 * IDLE_SPEED, RED_LINE_SPEED * 1.05) + 0.05 * avgFeedback;
-                } else {
-                    if (avgFeedback > 0) {
-                        rotSpeed = 0.95 * Math.clamp(rotSpeed, 0, RED_LINE_SPEED * 1.05) + 0.05 * avgFeedback;
-                    }
-                    rotSpeed = clampShutdownSpeed(rotSpeed, RED_LINE_SPEED * 2);
-                }
-                setRotSpeed((float) rotSpeed);
-            }
-            pushMechPower(new MechPower((float) ((netTorque + coupleTorque) * rotSpeed), (float) rotSpeed));
-        }
+        super.onPrePhysicsTick();
+        if (getLevel().isClientSide() || getSubPart().part.assembly instanceof VehicleCore) return;
+        double dt = 1.0 / getPhysicsLevel().getTps();
+        shaft.advanceFree(netTorque(isActive(), false, dt), dt);
     }
 
-    @Override
-    public Map<String, IMechPowerConsumer> getMechPowerTargets() {
-        return energyTargets;
-    }
-
-    @Override
-    public void rebuildMechPowerTargets() {
-        energyTargets.clear();
-        String target = attr.getPowerOutputTarget();
-        if (target == null || target.isEmpty()) return;
-        IMechPowerConsumer consumer = resolveEnergyTarget(target);
-        if (consumer != null) {
-            energyTargets.put(target, consumer);
+    /**
+     * 物理线程根据油门和轴速计算净扭矩。怠速调节提供有限的起动矩，仪表只显示驾驶输入。
+     *
+     * @param active 发动机是否允许运行
+     * @param shifting 是否因换挡切断驾驶油门
+     * @param dt 物理步长，单位 s，须为正
+     * @return 燃烧矩扣除内阻后的有符号扭矩，单位 N·m
+     */
+    private double netTorque(boolean active, boolean shifting, double dt) {
+        double opening = active && !shifting ? throttle.read(this, false) : 0;
+        presentationLoad = opening;
+        double speed = shaft.speed();
+        double damping = shaft.limitDrag(getDampingTorque(speed), dt);
+        double burn = opening * getTorqueAtSpeed(speed);
+        if (active && speed < IDLE_SPEED * 1.05) {
+            double idle = damping + (IDLE_SPEED - speed) * attr.staticAttribute.inertia / Math.max(.1, dt);
+            burn = Math.max(burn, Math.min(getTorqueAtSpeed(IDLE_SPEED), idle));
         }
-    }
-
-    private IMechPowerConsumer resolveEnergyTarget(String targetName) {
-        var sub = getOwner().findOwnSubsystem(targetName);
-        if (sub instanceof IMechPowerConsumer consumer) return consumer;
-        if (getSubPart().connectors.containsKey(targetName)) {
-            return getSubPart().connectors.get(targetName).mechanicalEnergyPort;
-        }
-        return null;
+        return burn - damping;
     }
 
     private void initSoundChannels() {
@@ -449,70 +385,20 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
      * @return 当前转速下的内部阻力矩(N · m)
      */
     public double getDampingTorque(double rotSpeed) {
-        if (Math.abs(rotSpeed) <= IDLE_SPEED) return 0;
-        return calculateDampingTorque(rotSpeed);
-    }
-
-    private double calculateDampingTorque(double rotSpeed) {
-        double result = 0;
-        for (int i = 0; i < attr.staticAttribute.dampingFactors.size(); i++) {
-            result += attr.staticAttribute.dampingFactors.get(i) * Math.pow(Math.abs(rotSpeed), i);
-        }
-        return Math.signum(rotSpeed) * result;
-    }
-
-    private double clampShutdownSpeed(double rotSpeed, double maxSpeed) {
-        double clampedSpeed = Math.clamp(rotSpeed, 0, maxSpeed);
-        return clampedSpeed <= SHUTDOWN_STOP_SPEED ? 0 : clampedSpeed;
+        return ITorqueProvider.dragTorque(attr.staticAttribute.dampingFactors, rotSpeed);
     }
 
     /**
-     * 获取油门信号，控制油门开度进而控制发动机输出功率
+     * 主线程或物理线程读取本端轴速。服务端读取物理快照，客户端读取同步值。
+     * @return 带符号的绝对角速度，单位 rad/s
      */
-    private void updateThrottleInput() {
-        double powerControlInput = -1;
-        for (String inputKey : attr.staticAttribute.throttleInputKeys) {
-            SignalChannel throttleChannel = getSignalInputChannels().get(SignalPins.THROTTLE.slotKey(inputKey));
-            if (throttleChannel != null && throttleChannel.getFirstSignal() instanceof Float throttle) {
-                powerControlInput = throttle;
-                break;
-            }
-            SignalChannel moveChannel = getSignalInputChannels().get(SignalPins.MOVE.slotKey(inputKey));
-            if (moveChannel != null && moveChannel.getFirstSignal() instanceof MoveInputSignal move) {
-                powerControlInput = Math.abs(move.getMoveInput()[2] / 100f);
-                break;
-            }
-        }
-        throttleInput = powerControlInput;
-    }
-
-    /**
-     * 相连的变速箱里是否有正在换挡的。
-     *
-     * <p>换挡窗口内动力链被主动断开、也没有反馈，油门应当切到怠速；司机自己踩下离合器
-     * 则不属于换挡，油门保持有效。</p>
-     */
-    private boolean isShifting() {
-        for (IMechPowerConsumer consumer : getMechPowerTargets().values()) {
-            if (consumer instanceof GearboxSubsystem gearbox && gearbox.isShifting()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     public double getRotSpeed() {
-        return getSynchedData().get(ROT_SPEED_ID);
+        return getLevel().isClientSide() ? getSynchedData().get(ROT_SPEED_ID) : shaft.speed();
     }
 
     /**
-     * 本端转速的仪表口径：每分钟转数，取绝对值。
-     * <p>
-     * 转速以 rad/s 存于同步值，而内容作者要的是转速表上的量，换算只在这里做一次。取绝对值是因为
-     * 被倒拖（车轮反过来带着曲轴转）时同步值为负，指针与音高仍按大小走；本端读到的就是本端已有的
-     * 同步值，服务端是物理步刚写入的，客户端是最近一次同步落地的，允许停机后继续滑转。
-     *
-     * @return 转速绝对值（rev/min），恒不小于 0
+     * 主线程和物理线程为仪表及音高换算轴速，反拖时指针按转速大小显示。
+     * @return 非负转速，单位 rev/min
      */
     private double rpm() {
         return Math.abs(30 * getRotSpeed() / Math.PI);
@@ -521,7 +407,7 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     /**
      * 公开引擎转速与负载读数，供 MoLang {@code local.subsystem_value} 按本件实例读取。
      * <p>
-     * 字段 {@code rpm} 是本端已有同步转速（{@link #getRotSpeed()}）换算出的每分钟转数绝对值，
+     * 字段 {@code rpm} 是本端轴速（{@link #getRotSpeed()}）换算出的每分钟转数绝对值，
      * 电动机公开同一个字段名与同一套口径，作者不必为两种动力源记两套字段名。
      * <p>
      * 字段 {@code load} 是本步施加到这台引擎上的油门开度（{@code [0, 1]}），与 FMOD 工况音的
@@ -544,10 +430,6 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
             case "load" -> presentationLoad;
             default -> super.readPresentationValue(field);
         };
-    }
-
-    public void setRotSpeed(float rotSpeed) {
-        getSynchedData().set(ROT_SPEED_ID, rotSpeed);
     }
 
     @Override
@@ -587,7 +469,7 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     @Override
     public float getMasterVolume(UUID uuid) {
         if (getSubPart().isRemoved() || !isActive()) return 0f;
-        return 0.5f + 0.5f * (float) Math.clamp(Math.abs(throttleInput), 0, 1);
+        return 0.5f + 0.5f * (float) presentationLoad;
     }
 
     @Override

@@ -10,8 +10,8 @@
   "max_torque_rpm": 3000,
   "red_line_rpm": 6000,
   "red_line_torque_ratio": 0.845281,
-  "inertia": 12,
-  "damping_factors": [0.2, 0.001, 0.0000002],
+  "inertia": 0.18,
+  "damping_factors": [3.6, 0.009, 0.000008],
   "sounds": {
     "fmod": {
       "bank": "machine_max:basic_vehicle_sounds",

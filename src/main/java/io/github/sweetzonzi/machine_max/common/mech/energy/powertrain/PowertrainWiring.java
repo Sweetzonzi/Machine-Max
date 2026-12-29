@@ -2,7 +2,6 @@ package io.github.sweetzonzi.machine_max.common.mech.energy.powertrain;
 
 import com.jme3.bullet.PhysicsSpace;
 import com.jme3.bullet.joints.New6Dof;
-import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
@@ -145,7 +144,8 @@ public final class PowertrainWiring {
         State reason = State.OPEN;
         while (name != null && !name.isEmpty()) {
             AbstractSubsystem local = host.findOwnSubsystem(name);
-            if (local instanceof IMechPowerConsumer) {
+            if (local instanceof GearboxSubsystem || local instanceof TransmissionSubsystem
+                    || local instanceof WheelDriverSubsystem || local instanceof TrackDriverSubsystem) {
                 if (members.contains(local)) return new Output(slot, key(local), ratio, State.READY, hops);
                 reason = State.INVALID;
                 break;

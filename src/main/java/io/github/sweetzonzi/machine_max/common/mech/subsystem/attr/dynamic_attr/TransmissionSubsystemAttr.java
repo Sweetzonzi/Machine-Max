@@ -13,12 +13,12 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.Map;
 
 /**
- * 传动系统属性，将输入的动力按权重分流至各个输出端，再将各个输出端的运行速度反馈加权平均汇总至输入端。
+ * 传动装置的输出接线。动力图将各端轴速乘以带符号的传动比，取算术平均作为输入轴速。
  */
 @Getter
 public class TransmissionSubsystemAttr extends BasicSubsystemDynamicAttr {
     public final TransmissionSubsystemStaticAttr staticAttribute;
-    public final Map<String, Float> powerOutputs;//功率输出目标，及输出功率减速比
+    public final Map<String, Float> powerOutputs; // 输出端名称与传动比，负值反向，传动比必须有限且非零。
     public static final Codec<Map<String, Float>> POWER_OUTPUTS_CODEC = Codec.unboundedMap(
             Codec.STRING,
             Codec.FLOAT

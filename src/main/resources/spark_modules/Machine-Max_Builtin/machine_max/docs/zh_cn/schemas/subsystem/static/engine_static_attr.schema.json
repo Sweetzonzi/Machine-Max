@@ -80,9 +80,9 @@
     },
     "inertia": {
       "type": "number",
-      "minimum": 0,
-      "default": 10.0,
-      "description": "发动机系统转动惯量，单位千克·平方米(kg·m²)。"
+      "exclusiveMinimum": 0,
+      "default": 0.2,
+      "description": "曲轴及飞轮在源轴上的合计转动惯量 (kg·m²)，不含下游齿轮、车轮或整车质量。"
     },
     "four_stroke": {
       "type": "boolean",
@@ -98,8 +98,8 @@
     "damping_factors": {
       "type": "array",
       "items": { "type": "number" },
-      "default": [20.0, 0.1, 0.00005],
-      "description": "发动机各阶阻力系数，分别为常数项，一次项，二次项，…递增，单位N·m/(rad/s)^n。"
+      "default": [5, 0.011, 0.000007],
+      "description": "源轴内阻矩系数，按 |ω| 升幂排列。ω 取 rad/s，结果为 N·m，方向与转动相反。"
     },
     "control_inputs": {
       "type": "array",
@@ -213,7 +213,7 @@
       "idle_rpm": 800.0,
       "max_torque_rpm": 4500.0,
       "red_line_rpm": 6500.0,
-      "inertia": 15.0
+      "inertia": 0.2
     }
   ]
 }

@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.energy.powertrain;
 
 import com.jme3.bullet.RotaryGraph;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 
 import java.util.*;
 
@@ -18,6 +19,10 @@ final class PowertrainGraph {
     private final RotaryGraph.Row[] rows;
     private final Map<Actuator, Integer> rowIndices = new HashMap<>();
     private final double[] speeds, multipliers;
+    private final Shaft[] rowOwners;
+    private final double[] capacities, lockMax;
+    private final double[][] leverage;
+    private final double[] maxTorque, maxSpeed;
     RotaryGraph solver;
     long generation;
     boolean accepting;
@@ -31,9 +36,22 @@ final class PowertrainGraph {
         rows = new RotaryGraph.Row[transmission.limits.length];
         speeds = new double[ports.length];
         multipliers = new double[rows.length];
+        rowOwners = new Shaft[rows.length];
+        capacities = new double[rows.length];
+        lockMax = new double[rows.length];
+        leverage = new double[rows.length][ports.length];
+        maxTorque = new double[ports.length];
+        maxSpeed = new double[ports.length];
         for (int i = 0; i < ports.length; i++) {
             Shaft shaft = transmission.ports[i];
-            ports[i] = shaft.joint == null ? builder.rotor(shaft.rotor, shaft.body, 1, 0, 0)
+            if (shaft.system() instanceof WheelDriverSubsystem wheel) {
+                maxTorque[i] = wheel.attr.staticAttribute.rollingAxis.maxForce();
+                maxSpeed[i] = wheel.attr.staticAttribute.rollingAxis.maxRpm() * Math.PI / 30;
+            } else if (shaft.system() instanceof TrackDriverSubsystem track) {
+                maxTorque[i] = track.attr.staticAttribute.maxDriveTorque;
+                maxSpeed[i] = track.attr.staticAttribute.maxSpeed;
+            }
+            ports[i] = shaft.joint == null ? builder.absoluteRotor(shaft.source.rotor(), shaft.body)
                     : builder.axle(shaft.joint, 0, 1);
         }
         for (int r = 0; r < rows.length; r++) {
@@ -44,6 +62,51 @@ final class PowertrainGraph {
             }
             rows[r] = builder.clutch(terms.toArray(RotaryGraph.Term[]::new));
             rowIndices.put(transmission.limits[r], r);
+            for (Shaft shaft : members)
+                if (shaft.key.equals(transmission.limits[r].key())) rowOwners[r] = shaft;
+            double limit = Double.POSITIVE_INFINITY;
+            for (int i = 0; i < ports.length; ++i) {
+                if (transmission.ports[i].kind != Kind.AXLE) continue;
+                double gain = Math.abs(transmission.reduced.coefficient(r, i)) * transmission.reduced.capacity(r, 1);
+                leverage[r][i] = gain;
+                if (gain > 0) limit = Math.min(limit, maxTorque[i] / gain);
+            }
+            if (Double.isFinite(limit)) lockMax[r] = limit;
+        }
+    }
+
+    /**
+     * 物理线程按消元后的力矩系数同时约束所有源和限滑行。最坏同向叠加不能超过轮端额定值。
+     * 行车制动、驻车制动使用独立的摩擦行，不占驱动预算。
+     * @param index 本步有效的安装索引
+     */
+    void limitDrives(Map<Key, Shaft> index) {
+        for (int r = 0; r < rows.length; ++r) {
+            Shaft owner = rowOwners[r];
+            if (owner.kind == Kind.SOURCE) {
+                capacities[r] = owner.requestedClutch();
+            } else if (owner.system() instanceof TransmissionSubsystem diff) {
+                double spread = 0;
+                for (int j = 0; j < owner.outputs.size(); ++j) {
+                    var out = owner.outputs.get(j);
+                    spread = Math.max(spread, Math.abs(index.get(out.target).lastSpeed() * out.ratio - owner.lastSpeed()));
+                }
+                capacities[r] = lockMax[r] * diff.lockFraction(owner.lastSpeed(), spread);
+            }
+        }
+        for (int i = 0; i < ports.length; ++i) {
+            Shaft wheel = transmission.ports[i];
+            if (wheel.kind != Kind.AXLE) continue;
+            double demand = 0;
+            for (int r = 0; r < rows.length; ++r) demand += leverage[r][i] * capacities[r];
+            double budget = Math.abs(wheel.lastSpeed()) < maxSpeed[i] ? maxTorque[i] : 0;
+            if (demand <= budget) continue;
+            for (int r = 0; r < rows.length; ++r)
+                if (leverage[r][i] > 0) capacities[r] *= budget / demand;
+        }
+        for (int r = 0; r < rows.length; ++r) {
+            if (rowOwners[r].kind == Kind.SOURCE) rowOwners[r].capDrive(capacities[r]);
+            if (rowOwners[r].kind == Kind.DIFFERENTIAL) limit(r, capacities[r]);
         }
     }
 
@@ -99,10 +162,13 @@ final class PowertrainGraph {
     void finish() {
         accepting = false;
         if (status() != RotaryGraph.Status.SOLVED) return;
-        for (Shaft shaft : transmission.ports) if (shaft.source != null) shaft.source.capture();
+        for (int i = 0; i < ports.length; ++i) {
+            Shaft shaft = transmission.ports[i];
+            speeds[i] = solver.omega(ports[i]);
+            if (shaft.source != null) shaft.source.capture();
+        }
         for (Shaft shaft : members) if (!shaft.current()) return;
         for (int i = 0; i < ports.length; ++i) {
-            speeds[i] = solver.omega(ports[i]);
             transmission.ports[i].publish(speeds[i], solver.impulse(ports[i]));
         }
         for (int r = 0; r < rows.length; ++r) multipliers[r] = solver.multiplier(rows[r]);

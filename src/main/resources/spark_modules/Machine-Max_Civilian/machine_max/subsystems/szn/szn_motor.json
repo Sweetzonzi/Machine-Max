@@ -4,6 +4,6 @@
   "basic_durability": 60,
   "max_power": 100000,
   "max_torque": 250,
-  "inertia": 5,
-  "damping_factors": [1.0, 0.05, 0.00005]
+  "inertia": 0.06,
+  "damping_factors": [0.55, 0.002, 0.000001]
 }

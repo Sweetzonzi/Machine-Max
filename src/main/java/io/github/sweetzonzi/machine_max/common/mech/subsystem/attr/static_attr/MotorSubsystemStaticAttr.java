@@ -71,8 +71,8 @@ public class MotorSubsystemStaticAttr extends BasicSubsystemStaticAttr implement
             Codec.FLOAT.optionalFieldOf("max_torque", 100f).forGetter(MotorSubsystemStaticAttr::getMaxTorque),
             Codec.FLOAT.optionalFieldOf("red_line_rpm", 10000f).forGetter(MotorSubsystemStaticAttr::getRedLineRpm),
             Codec.FLOAT.optionalFieldOf("red_line_power_ratio", 0.8f).forGetter(MotorSubsystemStaticAttr::getRedLinePowerRatio),
-            Codec.DOUBLE.optionalFieldOf("inertia", 10.0).forGetter(MotorSubsystemStaticAttr::getInertia),
-            Codec.DOUBLE.listOf().optionalFieldOf("damping_factors", List.of(10.0, 0.1, 0.00005)).forGetter(MotorSubsystemStaticAttr::getDampingFactors),
+            Codec.DOUBLE.optionalFieldOf("inertia", 0.04).forGetter(MotorSubsystemStaticAttr::getInertia),
+            Codec.DOUBLE.listOf().optionalFieldOf("damping_factors", List.of(0.18, 0.00055, 0.0000003)).forGetter(MotorSubsystemStaticAttr::getDampingFactors),
             Codec.FLOAT.optionalFieldOf("generator_efficiency", 0.85f).forGetter(MotorSubsystemStaticAttr::getGeneratorEfficiency),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("car_control")).forGetter(MotorSubsystemStaticAttr::getThrottleInputKeys),
             MotorSoundAttr.CODEC.optionalFieldOf("sounds", MotorSoundAttr.DEFAULT).forGetter(MotorSubsystemStaticAttr::getSounds)

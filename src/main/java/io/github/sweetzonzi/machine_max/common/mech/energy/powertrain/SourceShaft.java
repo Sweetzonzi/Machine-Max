@@ -1,46 +1,86 @@
 package io.github.sweetzonzi.machine_max.common.mech.energy.powertrain;
 
 import com.jme3.bullet.RotaryGraph;
-import com.jme3.bullet.objects.PhysicsRigidBody;
-import com.simsilica.mathd.Vec3d;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 
-/** 动力源的绝对自旋角动量随安装实例迁移。主线程只接触最近一次完整读回的标量。 */
+/** 随动力源实例迁移的轴速。物理线程独占转子，主线程只读最近一次发布的角速度。 */
 public final class SourceShaft {
-    private static final String MOMENTUM = "shaft_momentum";
-    private volatile double saved = Double.NaN;
+    private static final String OMEGA = "shaft_omega";
+    private final double inertia;
+    private volatile double speed;
     private RotaryGraph.Rotor rotor;
 
-    /** 主线程，构造后、首次装图前从该子系统的存档恢复。@param data 子系统数据 */
-    public void load(CompoundTag data) {
-        double value = data.contains(MOMENTUM, Tag.TAG_DOUBLE) ? data.getDouble(MOMENTUM) : Double.NaN;
-        saved = Double.isFinite(value) ? value : Double.NaN;
+    /**
+     * 主线程设置动力源的惯量与初速。物理线程装图时校验惯量，异常只影响所属分量。
+     * @param inertia 当前型号的转动惯量，单位 kg·m²，须为有限正数
+     * @param initialSpeed 有符号的绝对角速度，单位 rad/s，非有限值按静止处理
+     */
+    public SourceShaft(double inertia, double initialSpeed) {
+        this.inertia = inertia;
+        speed = Double.isFinite(initialSpeed) ? initialSpeed : 0;
     }
 
-    /** 主线程，未使用联合求解的旧车辆不写额外状态。@param data 子系统数据 */
-    public void save(CompoundTag data) {
-        double value = saved;
-        if (Double.isFinite(value)) data.putDouble(MOMENTUM, value);
+    /**
+     * 主线程和物理线程读取动力源状态。
+     * @return 带符号的绝对角速度，单位 rad/s，首次求解前为初值或存档值
+     */
+    public double speed() { return speed; }
+
+    /**
+     * 物理线程限制阻力矩，避免内阻在一个子步内把轴拉到反转。
+     * @param drag 当前转速对应的内阻，单位 N·m
+     * @param dt 正的物理步长，单位 s
+     * @return 应从驱动矩中扣除的有符号阻力矩，单位 N·m
+     */
+    public double limitDrag(double drag, double dt) {
+        double omega = speed;
+        return Math.copySign(Math.min(Math.abs(drag), Math.abs(omega) * inertia / dt), omega);
     }
 
-    /** @return 最近一次完成物理步的角动量，尚无状态时为 NaN */
-    public double momentum() { return saved; }
-
-    // 只有首次接管旧路径时才从相对转速和安装体角速度初始化。默认自旋轴为安装体局部 +X。
-    RotaryGraph.Rotor bind(PhysicsRigidBody host, double inertia, double relativeSpeed) {
-        if (rotor == null) {
-            double initial = saved;
-            if (!Double.isFinite(initial)) {
-                Vec3d axis = host.getPhysicsRotationDp(null).mult(new Vec3d(1, 0, 0));
-                initial = inertia * (relativeSpeed + axis.dot(host.getAngularVelocityDp(null)));
-            }
-            rotor = new RotaryGraph.Rotor(inertia, initial);
+    /**
+     * 物理线程推进无机械连接的散件。换装期间有图持有转子时只接受图的读回。
+     * @param torque 本步净扭矩，单位 N·m
+     * @param dt 正的物理步长，单位 s
+     */
+    public void advanceFree(double torque, double dt) {
+        if (rotor != null && rotor.isAttached()) return;
+        double next = speed + torque * dt / inertia;
+        if (dt > 0 && inertia > 0 && Double.isFinite(next)) {
+            speed = next;
+            rotor = null;
         }
+    }
+
+    /**
+     * 主线程在首次装图前恢复轴速。字段缺失或无效时保留构造初值。
+     * @param data 动力源子系统数据
+     */
+    public void load(CompoundTag data) {
+        if (!data.contains(OMEGA, Tag.TAG_DOUBLE) || rotor != null) return;
+        double value = data.getDouble(OMEGA);
+        if (Double.isFinite(value)) speed = value;
+    }
+
+    /**
+     * 主线程保存轴速，惯量由当前子系统属性提供。
+     * @param data 写入轴速的子系统数据
+     */
+    public void save(CompoundTag data) {
+        data.putDouble(OMEGA, speed);
+    }
+
+    /**
+     * 物理线程在首次装图时创建转子，换图时复用。
+     * @return 该动力源持有的转子，惯量无效时抛出参数异常
+     */
+    RotaryGraph.Rotor rotor() {
+        if (rotor == null) rotor = new RotaryGraph.Rotor(inertia, speed);
         return rotor;
     }
 
+    /** 物理线程在求解成功后发布轴速，包括本步中途拆下的动力源。 */
     void capture() {
-        saved = rotor.momentum();
+        speed = rotor.absoluteOmega();
     }
 }

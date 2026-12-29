@@ -40,19 +40,19 @@
       "type": "string",
       "enum": ["true", "false", "auto", "manual"],
       "default": "auto",
-      "description": "差速锁模式。true：始终锁定；false：从不锁定；auto：自动锁定；manual：手动控制锁定。"
+      "description": "差速锁模式。true 持续请求锁止，false 保持开放，auto 按速差请求锁止，manual 读取控制信号。"
     },
     "diff_lock_sensitivity": {
       "type": "number",
       "minimum": 0,
       "default": 1.0,
-      "description": "限滑强度。速度环按0~1钳位使用：越大越接近刚性锁止（1为立即把打滑轮拉回同步转速），0为完全不拖曳；同一数值也作为差速锁扭矩转移的耦合系数，不钳位。"
+      "description": "差速锁接合时可用限滑扭矩的比例，运行时限制在 0 至 1。取 1 使用全部容量，超出容量时仍会发生滑动。"
     },
     "auto_diff_lock_threshold": {
       "type": "number",
       "minimum": 0,
       "default": 10.0,
-      "description": "自动差速锁阈值，当输出端反馈转速相对平均反馈转速的偏差百分比超过该值且diff_lock为auto时，自动启用差速锁。"
+      "description": "自动模式取各端折算转速相对均速的最大绝对偏差。偏差超过均速绝对值的该百分比且超过 0.1 rad/s 时请求锁止。"
     },
     "control_inputs": {
       "type": "array",

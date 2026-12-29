@@ -58,7 +58,7 @@ class RotaryTerrainTest {
         assertEquals(1, c.rowCount());
         assertEquals(0, c.rigidCount());
         var b = new RotaryGraph.Builder();
-        var e = b.rotor(flywheel, r.chassis, 1, 0, 0);
+        var e = b.absoluteRotor(flywheel, r.chassis);
         var a = b.axle(r.wheels[RL.ordinal()].joint, 0, 1);
         var d = b.axle(r.wheels[RR.ordinal()].joint, 0, 1);
         var clutch = b.clutch(e.times(c.coefficient(0, 0)), a.times(c.coefficient(0, 1)), d.times(c.coefficient(0, 2)));
@@ -81,7 +81,7 @@ class RotaryTerrainTest {
             var w = r.wheels[RR.ordinal()];
             double initialY = t.s.position().y, peakRise = 0;
             double start = .5 * G * (l.rollingSpeed() + w.rollingSpeed());
-            var flywheel = new RotaryGraph.Rotor(INERTIA, INERTIA * (start + r.chassis.getAngularVelocityDp(null).x));
+            var flywheel = new RotaryGraph.Rotor(INERTIA, start);
             var binding = bind(r, flywheel, stages, null);
             try {
                 for (int i = 0; i < count; i++) {
@@ -118,6 +118,7 @@ class RotaryTerrainTest {
                     assertEquals(RotaryGraph.Status.SOLVED, g.status(), "step " + i);
                     assertEquals(.01, g.dt(), 1e-8);
                     engine[i] = g.omega(e);
+                    assertEquals(flywheel.absoluteOmega(), engine[i]);
                     left[i] = g.omega(a);
                     right[i] = g.omega(d);
                     checkWriteback(l.joint, leftAxis, left[i]);

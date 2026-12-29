@@ -26,7 +26,7 @@ import java.util.Map;
  *
  * <p>通过 {@code control_outputs} 发现发动机/电机/变速箱与 {@link TrackDriverSubsystem}。
  * A/D 是转向拉杆：A 始终制动左侧、D 始终制动右侧，按横向位置把基础制动偏置到该侧、释放另一侧；
- * 拉杆超过死区后该侧离合断开，让开放差速器把动力集中到另一侧。制动侧不随行进方向改变，
+ * 拉杆超过分离阈值时摘开该侧转向离合，动力图仅接入另一侧。制动侧不随行进方向改变，
  * 所以倒挡时车头偏航方向随带速一起反转：前进按 A 车头向左摆，倒车按 A 车头向右摆、车尾向左移动。
  * W/S 是纵向意图，负责加速或制动。意图模式的纯转向请求当前行进方向的动力，使车体绕制动侧附近转动。</p>
  *
@@ -201,7 +201,7 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
             brakes[i] = brake;
             clutches[i] = clutch;
             sendSignalToTarget(binding.channel(), SignalPins.TRACK_CONTROL, binding.drive(),
-                    new TrackControlSignal(brake, actualHandBrake, clutch, Float.NaN));
+                    new TrackControlSignal(brake, actualHandBrake, clutch));
         }
         trackBrakes = brakes;
         trackClutches = clutches;
@@ -222,13 +222,11 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
     }
 
     /**
-     * 追加单流基准、横摆估计与每条履带的六元组：本步下发的制动量与离合、动力链输入参考带速、
-     * 履带实际带速、下发给滚动轴电机的驱动扭矩预算、主动轮半径。
-     *
-     * <p>{@code _brk} 是拉杆偏置后真正下发的制动量；{@code _clu} 是下发的离合（0 断开、1 结合）；
-     * {@code _in} 是输入轴速乘主动轮半径，不含末端牵引补偿及电机限速裁剪；
-     * {@code _spd} 是实际带速。{@code _trq} 是驱动扭矩预算，实际电机出力须读滚动轴约束行的求解冲量。
-     * {@code _brk} 为 NaN 表示该侧不可用。</p>
+     * 物理线程记录单流基准、横摆估计与各履带的制动、速度、驱动扭矩、半径及离合状态。
+     * {@code _spd} 是主动轮圆周速度，{@code _in} 在离合接合时等于它，分离时为零。
+     * {@code _trq} 是最近一次求解的驱动冲量除以步长，扣除独立制动行，单位 N·m。
+     * 不可用的履带输出六个 NaN。
+     * @param row 接收本条遥测样本的缓冲区
      */
     @Override
     protected void appendTelemetrySample(StringBuilder row) {

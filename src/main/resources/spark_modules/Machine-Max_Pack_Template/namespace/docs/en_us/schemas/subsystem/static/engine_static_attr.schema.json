@@ -80,9 +80,9 @@
     },
     "inertia": {
       "type": "number",
-      "minimum": 0,
-      "default": 10.0,
-      "description": "Engine system moment of inertia, in kilogram-square meters (kg·m²)."
+      "exclusiveMinimum": 0,
+      "default": 0.2,
+      "description": "Combined inertia of the crankshaft and flywheel at the source shaft (kg·m²). Exclude downstream gears, wheels and vehicle mass."
     },
     "four_stroke": {
       "type": "boolean",
@@ -98,8 +98,8 @@
     "damping_factors": {
       "type": "array",
       "items": { "type": "number" },
-      "default": [20.0, 0.1, 0.00005],
-      "description": "Engine resistance coefficients at various orders, constant term, first order term, second order term, ... increasing, in N·m/(rad/s)^n."
+      "default": [5, 0.011, 0.000007],
+      "description": "Shaft drag coefficients in ascending powers of absolute angular speed (rad/s). Drag torque (N·m) opposes rotation."
     },
     "control_inputs": {
       "type": "array",
@@ -213,7 +213,7 @@
       "idle_rpm": 800.0,
       "max_torque_rpm": 4500.0,
       "red_line_rpm": 6500.0,
-      "inertia": 15.0
+      "inertia": 0.2
     }
   ]
 }

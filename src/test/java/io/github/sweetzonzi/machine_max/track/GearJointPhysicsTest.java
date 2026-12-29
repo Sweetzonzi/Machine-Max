@@ -13,7 +13,6 @@ import com.jme3.bullet.util.NativeLibrary;
 import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackMath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -235,9 +234,9 @@ class GearJointPhysicsTest {
     void singleFlowInnerTrackConvergesToHalfOuterSpeedInBothDirections() {
         for (float gearRatio : new float[]{2f, -2f}) {
             float sourceSpeed = 24f / gearRatio;
-            float sign = TrackMath.singleFlowDirection(sourceSpeed, 0f, 1f);
-            float yawRatio = TrackMath.singleFlowTurnRatio(1f, -1f) * sign;
-            float rightRatio = TrackMath.singleFlowSpeedRatio(1f, -1f, 1f, yawRatio, sign);
+            float sign = TrackServoReference.singleFlowDirection(sourceSpeed, 0f, 1f);
+            float yawRatio = TrackServoReference.singleFlowTurnRatio(1f, -1f) * sign;
+            float rightRatio = TrackServoReference.singleFlowSpeedRatio(1f, -1f, 1f, yawRatio, sign);
             assertEquals(.5f, rightRatio, 1e-5f);
             try (Harness h = new Harness()) {
                 PhysicsRigidBody chassis = h.body(0f, .5f, 0f);
@@ -249,10 +248,10 @@ class GearJointPhysicsTest {
                 h.space.addJoint(innerJoint);
                 inner.setAngularVelocity(new Vector3f(-8f * sign, 0f, 0f));
                 for (int i = 0; i < 300; i++) {
-                    applyTrackMotor(outerJoint, TrackMath.singleFlowMotor(sourceSpeed, 2000f,
+                    applyTrackMotor(outerJoint, TrackServoReference.singleFlowMotor(sourceSpeed, 2000f,
                             -outer.getAngularVelocity(null).x, Float.NaN, 0f, 200f));
                     float target = -rightRatio * outer.getAngularVelocity(null).x;
-                    applyTrackMotor(innerJoint, TrackMath.singleFlowMotor(sourceSpeed, 2000f,
+                    applyTrackMotor(innerJoint, TrackServoReference.singleFlowMotor(sourceSpeed, 2000f,
                             -inner.getAngularVelocity(null).x, target, 0f, 200f));
                     h.step(1);
                 }
@@ -274,7 +273,7 @@ class GearJointPhysicsTest {
                 h.space.addJoint(joint);
                 wheel.setAngularVelocity(new Vector3f(-8f * sign, 0f, 0f));
                 for (int i = 0; i < 300; i++) {
-                    applyTrackMotor(joint, TrackMath.singleFlowMotor(20f * sign, 100_000f,
+                    applyTrackMotor(joint, TrackServoReference.singleFlowMotor(20f * sign, 100_000f,
                             -wheel.getAngularVelocity(null).x, 0f, 0f, 200f));
                     h.step(1);
                 }
@@ -283,7 +282,7 @@ class GearJointPhysicsTest {
         }
     }
 
-    private static void applyTrackMotor(New6Dof joint, TrackMath.MotorCommand command) {
+    private static void applyTrackMotor(New6Dof joint, TrackServoReference.MotorCommand command) {
         var motor = joint.getRotationMotor(0);
         motor.setMotorEnabled(command.maxTorque() > 0f);
         motor.set(MotorParam.MaxMotorForce, command.maxTorque());

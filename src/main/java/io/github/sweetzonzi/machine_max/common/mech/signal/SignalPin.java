@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.signal;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -36,5 +37,16 @@ public record SignalPin<T>(
     /** 构造本引脚在指定到达频道上的槽位键。 */
     public SignalSlotKey slotKey(String channel) {
         return new SignalSlotKey(channel, id);
+    }
+
+    /**
+     * 安装时按配置顺序预制物理线程反复读取的槽键。频道内容和发送方仍由信号总线管理。
+     * @param channels 该引脚的有序输入频道
+     * @return 各频道的不可变键，按安装实例持有
+     */
+    public SignalSlotKey[] slotKeys(List<String> channels) {
+        SignalSlotKey[] keys = new SignalSlotKey[channels.size()];
+        for (int i = 0; i < keys.length; ++i) keys[i] = slotKey(channels.get(i));
+        return keys;
     }
 }

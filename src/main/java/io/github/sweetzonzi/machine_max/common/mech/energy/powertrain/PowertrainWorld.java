@@ -4,7 +4,7 @@ import com.jme3.bullet.PhysicsSpace;
 import com.jme3.bullet.RotaryGraph;
 import com.jme3.bullet.objects.PhysicsRigidBody;
 import com.jme3.math.Vector3f;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -28,10 +28,53 @@ public final class PowertrainWorld implements AutoCloseable {
     private long generation;
     private boolean prepared;
     private boolean wiringChanged;
+    private boolean vehicles;
+    private double dt;
+
+    /**
+     * 物理线程在 Spark 完成本步关节任务后采样指令。电池先按全车需求分配，再由各连通分量提交约束。
+     * @param owners 本步完成了控制器更新的载具
+     * @param stepSeconds Bullet 传入的子步时长，秒
+     */
+    public void submitVehicles(List<SubsystemController> owners, double stepSeconds) {
+        if (prepared) throw new IllegalStateException("Previous substep unfinished");
+        if (!(stepSeconds > 0) || !Double.isFinite(stepSeconds)) throw new IllegalArgumentException("Invalid substep");
+        vehicles = true;
+        dt = stepSeconds;
+        for (int i = 0; i < owners.size(); ++i) {
+            var mounts = owners.get(i).powertrain().mounts();
+            for (int j = 0; j < mounts.size(); ++j) {
+                if (mounts.get(j).system instanceof TrackDriverSubsystem track) track.sampleDriveControl();
+            }
+        }
+        prepare(owners, Set.of());
+        for (var shaft : shafts) {
+            if (shaft.graph != null && shaft.system() instanceof MotorSubsystem motor)
+                motor.requestTraction(shaft.grid());
+        }
+        for (var owner : controllers) owner.energyGrid.reserveTraction(dt);
+        for (var shaft : shafts) {
+            switch (shaft.system()) {
+                case EngineSubsystem engine when shaft.graph != null -> {
+                    var output = shaft.outputs.isEmpty() ? null : shaft.outputs.getFirst().target;
+                    var downstream = output == null ? null : index.get(output);
+                    boolean shifting = downstream != null && downstream.system() instanceof GearboxSubsystem gear
+                            && gear.isShifting();
+                    engine.driveShaft(shaft, dt, shifting);
+                }
+                case MotorSubsystem motor when shaft.graph != null -> motor.driveShaft(shaft, shaft.grid(), dt);
+                // 转向伺服独立于滚动轴。轮驱停用时也要清掉目标速度，未绑定的制动行由 brake 忽略。
+                case WheelDriverSubsystem wheel when shaft.current() -> shaft.brake(wheel.updateSteeringAndBrakes());
+                case TrackDriverSubsystem track when shaft.graph != null -> shaft.brake(track.brakeDemand());
+                default -> { }
+            }
+        }
+        for (var graph : active) graph.limitDrives(index);
+    }
 
     /** @param space 本物理线程拥有的双精度顺序冲量世界 */
     public PowertrainWorld(PhysicsSpace space) {
-        if (!RotaryGraph.isSupported(space)) throw new UnsupportedOperationException("Rotary ABI 1 required");
+        if (!RotaryGraph.isSupported(space)) throw new UnsupportedOperationException("Rotary ABI 2 required");
         this.space = space;
     }
 
@@ -61,7 +104,12 @@ public final class PowertrainWorld implements AutoCloseable {
         if (prepared) throw new IllegalStateException("Previous substep unfinished");
         if (wiringChanged || !current()) refreshWiring();
         boolean changed = wiringChanged;
-        for (Shaft shaft : shafts) changed |= shaft.refresh(space, broken, angularFactor);
+        for (Shaft shaft : shafts) {
+            boolean selection = vehicles && shaft.selectOutputs(index);
+            shaft.refresh(space, broken, angularFactor);
+            shaft.dirty |= selection;
+            changed |= shaft.dirty;
+        }
         // 主线程可能在读取两个控制器之间移交同一部件。此时只隔离发生变化的安装。
         if (!current()) {
             for (Shaft shaft : shafts) if (!shaft.current()) {
@@ -194,11 +242,29 @@ public final class PowertrainWorld implements AutoCloseable {
         if (shaft != null && shaft.graph != null) shaft.graph.limit(actuator, nm);
     }
 
-    /** 物理线程只发布本步有效结果。结构变化时保留已交付的转子动量，丢弃过期反馈。 */
+    /** 物理线程只发布本步有效结果。结构变化时保留求解后的转子角速度，丢弃过期反馈。 */
     public void finish() {
         if (!prepared) throw new IllegalStateException("No prepared substep");
         prepared = false;
         for (var graph : active) graph.finish();
+        if (!vehicles) return;
+        vehicles = false;
+        for (var shaft : shafts) {
+            // 已求解但途中换车的转子也要向预留它的电网结算，业务读数只发布给有效代次。
+            if (shaft.system() instanceof MotorSubsystem motor && shaft.graph != null
+                    && shaft.graph.status() == RotaryGraph.Status.SOLVED)
+                motor.settleTraction(shaft.grid(), dt);
+            if (!shaft.valid()) continue;
+            if (shaft.system() instanceof TrackDriverSubsystem track)
+                track.reportDrive((shaft.impulse() + shaft.graph.impulse(shaft.control)) / dt);
+            if (PowertrainTrace.isEnabled()) {
+                var system = shaft.system();
+                PowertrainTrace.log(system.getLevel(), system.physicsTickCount, 1, "shaft",
+                        "{} kind={} omega={} impulse={} torque={} clutch={}",
+                        shaft.key, shaft.kind, shaft.omega(), shaft.impulse(), shaft.appliedTorque(), shaft.clutchLimit());
+            }
+        }
+        for (var owner : controllers) owner.energyGrid.settleTraction(dt);
     }
 
     /** @return 物理线程可读的轴，读数只在本步有效，未求解或失效时返回空 */
@@ -225,6 +291,6 @@ public final class PowertrainWorld implements AutoCloseable {
         index = Map.of();
         states = Map.of();
         duplicates.clear();
-        prepared = wiringChanged = false;
+        prepared = vehicles = wiringChanged = false;
     }
 }

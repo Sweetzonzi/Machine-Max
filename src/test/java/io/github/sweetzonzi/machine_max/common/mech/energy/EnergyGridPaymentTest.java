@@ -24,6 +24,61 @@ class EnergyGridPaymentTest {
     }
 
     @Test
+    void tractionSharesTheRemainingPowerAndReturnsUnusedEnergyToItsOriginalBattery() {
+        var grid = new EnergyGrid();
+        var cell = new Store(60) {
+            public float getMaxDischargeRate() { return 300; }
+            public float getMaxChargeRate() { return 20; }
+        };
+        grid.registerConsumer(cell);
+        grid.registerConsumer(new IEnergyConsumer() {
+            public float getPowerDemand() { return 100; }
+            public void onPowerSupplied(float watts) { assertEquals(100, watts); }
+        });
+        grid.prePhysicsTick(10);
+        grid.requestTraction(100);
+        grid.requestTraction(300);
+        grid.reserveTraction(.1);
+        assertEquals(.5, grid.tractionRatio(), 1e-6);
+        assertFalse(grid.tryPay(31));
+        assertEquals(0, grid.useTraction(4));
+        assertEquals(0, grid.useTraction(10));
+        assertEquals(0, grid.useTraction(-12));
+        grid.unregisterConsumer(cell);
+        var later = new Store(50);
+        grid.registerConsumer(later);
+        grid.settleTraction(.1);
+        assertEquals(38, cell.balance, 1e-5); // 60 - 10 常规 - 14 牵引 + 2 限流回充
+        assertEquals(50, later.balance);
+    }
+
+    @Test
+    void abortedSolveRefundsAllAndInsufficientChargeIsReported() {
+        var grid = new EnergyGrid();
+        var cell = new Store(3) {
+            public float getMaxDischargeRate() { return 500; }
+        };
+        grid.registerConsumer(cell);
+        grid.prePhysicsTick(100);
+        grid.requestTraction(1000);
+        grid.reserveTraction(.01);
+        assertEquals(.3, grid.tractionRatio(), 1e-6);
+        grid.settleTraction(.01);
+        assertEquals(3, cell.balance);
+        grid.prePhysicsTick(100);
+        grid.requestTraction(1000);
+        grid.reserveTraction(.01);
+        assertEquals(2, grid.useTraction(5), 1e-6);
+        grid.settleTraction(.01);
+        assertEquals(0, cell.balance);
+        grid.prePhysicsTick(100);
+        grid.requestTraction(1000);
+        grid.reserveTraction(.01);
+        assertEquals(0, grid.tractionRatio());
+        grid.settleTraction(.01);
+    }
+
+    @Test
     void noPartialWithdrawalEvenWhenBalanceSpansTwoBatteries() {
         var grid = new EnergyGrid();
         grid.registerConsumer(new Store(4));

@@ -1,5 +1,11 @@
 package io.github.sweetzonzi.machine_max.common.mech;
 
+import com.jme3.bullet.RotaryGraph;
+import com.jme3.bullet.PhysicsTickListener;
+import com.jme3.bullet.PhysicsSpace;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.SubsystemController;
+import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.PowertrainWorld;
+
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
 import io.github.sweetzonzi.machine_max.network.payload.SimulationScalePayload;
@@ -55,6 +61,49 @@ import java.util.function.Consumer;
 
 @EventBusSubscriber(modid = MachineMax.MOD_ID)
 public class ObjectManager {
+    private static final Map<Level, VehicleDrives> drives = new ConcurrentHashMap<>();
+
+    /**
+     * 物理线程查询本维度的轴系和本步读数。服务端需要旋转约束扩展。
+     * @param level 游戏维度
+     * @return 服务端动力图，在客户端和无扩展的世界返回 null
+     */
+    public static PowertrainWorld powertrain(Level level) {
+        var drive = drives.get(level);
+        return drive == null ? null : drive.world;
+    }
+
+    // Spark 的 Pre 事件后还会执行拆装任务。排在 PhysicsLevel 后的监听器才能看到最终关节。
+    private static final class VehicleDrives implements PhysicsTickListener {
+        final PowertrainWorld world;
+        final ArrayList<SubsystemController> owners = new ArrayList<>();
+        boolean pending;
+
+        VehicleDrives(PhysicsSpace space) {
+            world = new PowertrainWorld(space);
+            space.addTickListener(this);
+        }
+
+        @Override
+        public void prePhysicsTick(PhysicsSpace space, float dt) {
+            world.submitVehicles(owners, dt);
+            pending = true;
+        }
+
+        void finish() {
+            if (pending) {
+                pending = false;
+                world.finish();
+            }
+        }
+
+        @Override
+        public void physicsTick(PhysicsSpace space, float dt) {
+            // 卸载与 Post 相交时，也要完成已预留电量的结算。
+            finish();
+        }
+    }
+
     private static final Map<Level, Map<UUID, VehicleCore>> levelVehicles = new ConcurrentHashMap<>();
     // 服务端主线程：区块待办必须等维度载具读档完成，空存档也算就绪。
     private static final Set<ServerLevel> loadedVehicleLevels = new HashSet<>();
@@ -723,9 +772,13 @@ public class ObjectManager {
         // 碰撞结算器必须先开始新子步，再执行各载具的物理业务
         collisionSettlement(mcLevel).beginStep(
                 event.getLevel().getTps() > 0 ? 1f / event.getLevel().getTps() : 0f);
-        runningVehicles(mcLevel).values().forEach(vehicle -> {
-            if (isVehicleActive(vehicle)) vehicle.prePhysicsTick();
-        });
+        var drive = drives.get(mcLevel);
+        if (drive != null) drive.owners.clear();
+        for (var vehicle : runningVehicles(mcLevel).values()) {
+            if (!isVehicleActive(vehicle)) continue;
+            vehicle.prePhysicsTick();
+            if (drive != null) drive.owners.add(vehicle.getSubsystemController());
+        }
         ProjectileManager pm = levelProjectileManagers.get(mcLevel);
         // 非投射物的 DestroyableObject prePhysicsTick（投射物已由 pm.prePhysicsTick 处理）
         levelDestroyableObjects.computeIfAbsent(mcLevel, k -> new ConcurrentHashMap<>()).values().forEach(obj -> {
@@ -741,7 +794,9 @@ public class ObjectManager {
     @SubscribeEvent
     public static void onPostPhysicsTick(PhysicsLevelTickEvent.Post event) {
         Level mcLevel = event.getLevel().getMcLevel();
-        // 先结算本子步碰撞，再让载具/子系统消费结果
+        // 先读轴系并结算本子步碰撞，再让载具和子系统消费结果
+        var drive = drives.get(mcLevel);
+        if (drive != null) drive.finish();
         collisionSettlement(mcLevel).settle(event.getLevel().getWorld());
         runningVehicles(mcLevel).values().forEach(vehicle -> {
             if (isVehicleActive(vehicle)) vehicle.postPhysicsTick();
@@ -959,6 +1014,13 @@ public class ObjectManager {
             var solver = physicsLevel.getWorld().getSolverInfo();
             // 只有服务端在碰撞回调中写入轮胎与履带方向。
             if (!level.isClientSide()) {
+                var space = physicsLevel.getWorld();
+                if (RotaryGraph.isSupported(space)) {
+                    drives.computeIfAbsent(level, ignored -> new VehicleDrives(space));
+                } else {
+                    MachineMax.LOGGER.error("{} 无法启用载具驱动和制动，服务端需要支持旋转约束 ABI 2 的双精度单线程 Bullet 库",
+                            level.dimension().location());
+                }
                 solver.setMode(solver.mode() | SolverMode.Use2Directions | SolverMode.CacheDirection);
             }
             solver.setGlobalCfm(1e-5f);
@@ -1026,6 +1088,8 @@ public class ObjectManager {
         }
         levelDestroyableObjects.remove(level);
         levelProjectileManagers.remove(level);
+        // 监听器和原生图的释放随 PhysicsSpace.destroy 在物理世界销毁时完成。
+        drives.remove(level);
         levelCollisionSettlements.remove(level);
         levelImpulses.remove(level);
         if (level.isClientSide()) {

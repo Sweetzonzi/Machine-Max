@@ -26,7 +26,6 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.mech.energy.MechPowerPort;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPort;
 
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -78,7 +77,6 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
     @Getter(AccessLevel.NONE)
     private final ThreadLocal<PivotSample> hudPivot = ThreadLocal.withInitial(PivotSample::new);
     public final SignalPort signalPort;//连接点资源/信号传输端口
-    public final MechPowerPort mechanicalEnergyPort;//连接点机械能传输端口
     protected static final EntityDataAccessor<Float> DATA_INTEGRITY_ID = SynchedEntityData.defineId(AbstractConnector.class, EntityDataSerializers.FLOAT);
     /**
      * 持久化的结构完整度比例键，取值 {@code [0, 1]}。
@@ -111,7 +109,6 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
         this.offsetFromMassCenter = offsetFromMassCenter;
         this.actualTransform = offsetFromMassCenter.clone();
         this.signalPort = new SignalPort(this, attr.getSignalTargets(), attr.getSignalTranslations());
-        this.mechanicalEnergyPort = new MechPowerPort(this, attr.getPowerTarget());
         this.internal = attr.isInternal();
         this.attr = attr;
         SynchedEntityData.Builder syncheddata$builder = new SynchedEntityData.Builder(this);
@@ -268,12 +265,6 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
                 this.attachedConnector = targetConnector;
                 targetConnector.attachedConnector = this;
                 this.attachJoint(targetConnector);
-                if (this.mechanicalEnergyPort != null) {
-                    this.mechanicalEnergyPort.onConnectorAttach();
-                }
-                if (targetConnector.mechanicalEnergyPort != null) {
-                    targetConnector.mechanicalEnergyPort.onConnectorAttach();
-                }
                 NeoForge.EVENT_BUS.post(new ConnectorAttachEvent.Post(this, targetConnector));
                 return true;
             } else return false;
@@ -418,12 +409,6 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
         SimpleConnector simpleConnector = this == advancedConnector ? (SimpleConnector) attachedConnector : (SimpleConnector) this;
         if (!destroy && NeoForge.EVENT_BUS.post(new ConnectorDetachEvent.Pre(advancedConnector, simpleConnector)).isCanceled()) {
             return false;
-        }
-        if (this.mechanicalEnergyPort != null) {
-            this.mechanicalEnergyPort.onConnectorDetach();
-        }
-        if (attachedConnector != null && attachedConnector.mechanicalEnergyPort != null) {
-            attachedConnector.mechanicalEnergyPort.onConnectorDetach();
         }
         detachJoint(cleanup);
         //重置安装姿态变换

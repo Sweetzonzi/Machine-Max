@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/transmission_dynamic_attr.json",
   "title": "Transmission System Subsystem Dynamic Attributes",
-  "description": "Dynamic attributes of the transmission system, distributing received power to various output targets.",
+  "description": "Output connections and gear ratios of a transmission.",
   "properties": {
     "type": {
       "type": "string",

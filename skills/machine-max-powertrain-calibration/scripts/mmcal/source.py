@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from .constants import DEFAULT_ENGINE
+from .constants import DEFAULT_ENGINE, DEFAULT_MOTOR
 from .pack import Entry
 
 
@@ -66,8 +66,7 @@ class Engine(PowerCurve):
     """与 `EngineSubsystem.getTorqueAtSpeed` 同口径的四段折线 + 功率上限。"""
 
     kind = "内燃机"
-    # JSON 的 inertia（kg·m²），由 from_entry 覆盖；用于理想刚性轴系对照，不代表末端起步上限。
-    inertia = 10.0
+    inertia = DEFAULT_ENGINE["inertia"]
 
     def __init__(self, max_power: float, max_torque: float, idle_rpm: float, idle_ratio: float,
                  max_torque_rpm: float, red_line_rpm: float, red_ratio: float,
@@ -98,7 +97,7 @@ class Engine(PowerCurve):
             float(data.get("red_line_torque_ratio", DEFAULT_ENGINE["red_line_torque_ratio"])),
             [float(x) for x in data.get("damping_factors", DEFAULT_ENGINE["damping_factors"])],
             f"{entry.pack.namespace}:{entry.path.stem}")
-        engine.inertia = float(data.get("inertia", DEFAULT_ENGINE.get("inertia", 10.0)) or 10.0)
+        engine.inertia = float(data.get("inertia", DEFAULT_ENGINE["inertia"]))
         return engine
 
     def raw_torque(self, rpm: float) -> float:
@@ -129,7 +128,7 @@ class Engine(PowerCurve):
 
     def damping_torque(self, rpm: float) -> float:
         w = rpm * math.pi / 30
-        if abs(w) <= self.idle_rpm * math.pi / 30:
+        if w == 0.0:
             return 0.0
         total = 0.0
         for order, coeff in enumerate(self.damping):
@@ -151,7 +150,7 @@ class Motor(PowerCurve):
     """与 `MotorSubsystem.getTorqueAtSpeed` 同口径：基速以下恒扭矩，以上按功率衰减。"""
 
     kind = "电机"
-    inertia = 10.0
+    inertia = DEFAULT_MOTOR["inertia"]
 
     def __init__(self, max_power: float, max_torque: float, red_line_rpm: float,
                  red_line_power_ratio: float, damping: list, source: str):
@@ -172,9 +171,9 @@ class Motor(PowerCurve):
             float(data.get("max_torque", 100.0)),
             float(data.get("red_line_rpm", 10000.0)),
             float(data.get("red_line_power_ratio", 0.8)),
-            [float(x) for x in data.get("damping_factors", [10.0, 0.1, 0.00005])],
+            [float(x) for x in data.get("damping_factors", DEFAULT_MOTOR["damping_factors"])],
             f"{entry.pack.namespace}:{entry.path.stem}")
-        motor.inertia = float(data.get("inertia", 10.0) or 10.0)
+        motor.inertia = float(data.get("inertia", DEFAULT_MOTOR["inertia"]))
         return motor
 
     @property
@@ -183,8 +182,7 @@ class Motor(PowerCurve):
         return self.max_power / max(self.max_torque, 0.01) * 30 / math.pi
 
     def torque(self, rpm: float) -> float:
-        if rpm <= 0:
-            return 0.0
+        rpm = abs(rpm)
         base_speed = self.max_power / max(self.max_torque, 0.01)
         red_speed = self.red_line_rpm * math.pi / 30
         w = rpm * math.pi / 30
@@ -198,11 +196,9 @@ class Motor(PowerCurve):
                 * 0.5 ** ((w - red_speed) / (red_speed * 0.1)))
 
     def damping_torque(self, rpm: float) -> float:
-        # 代码里低于 0.5 × 400 rpm 换算出的角速度时内阻为 0，实车转速够不到，等价于不计内阻
-        w = rpm * math.pi / 30
-        if abs(w) <= 0.5 * 400.0 / math.pi * 30:
-            return 0.0
-        return sum(coeff * abs(w) ** order for order, coeff in enumerate(self.damping))
+        # 报表取阻力矩幅值。与 MotorSubsystem 一样在 0 到 200 rpm 平滑引入阻力。
+        w = abs(rpm) * math.pi / 30
+        return min(1.0, abs(rpm) / 200.0) * sum(c * w ** i for i, c in enumerate(self.damping))
 
     def rows(self) -> list:
         return [

@@ -4,7 +4,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import net.minecraft.world.level.Level;
 
 /**
- * 动力链的逐物理步插桩：车控输入、电动机、传动与轮驱动各自交出的读数。
+ * 逐物理步记录车控输入和动力图解出的轴速、约束冲量、源矩与离合容量。
  * <p>
  * <b>默认关闭</b>，只在被显式打开时写日志，开关是进程内的一个静态量
  * （{@code /mm debug powertrainlog start|stop}）。同一个 JVM 里客户端与服务端共用这一份开关，
@@ -15,7 +15,7 @@ import net.minecraft.world.level.Level;
  * 不用日志时间戳，因为一秒内有上百步，时间戳分辨不出相邻步。
  * <p>
  * <b>只描述事实，不参与判定</b>：插桩点写"这一步算出了什么"，不读也不改任何状态；关闭时整条调用只是
- * 一次 volatile 读。高频节点用 {@code stride} 抽步，电动机这类每一步都要看的节点写 1。
+ * 一次 volatile 读。调用方先检查开关，再构造日志参数。动力图每步记录一次，车控按 {@code stride} 抽样。
  */
 public final class PowertrainTrace {
 
@@ -48,7 +48,7 @@ public final class PowertrainTrace {
      * @param level  事件所在的维度，用来区分端别
      * @param step   本步的物理步号（{@code physicsTickCount}）
      * @param stride 抽样步长，1 表示每步都记；必须为正
-     * @param node   节点名，如 {@code motor}／{@code transmission}／{@code wheel}
+     * @param node   节点名，车控为 {@code controller}，动力图为 {@code shaft}
      * @param format 事件文本，SLF4J 占位符
      * @param args   事件字段
      */

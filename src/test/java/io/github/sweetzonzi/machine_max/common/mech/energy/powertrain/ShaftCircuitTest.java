@@ -128,6 +128,16 @@ class ShaftCircuitTest {
         assertEquals(READY, isolated.states().get(l));
     }
 
+    /** 零传动比是变速箱的空挡语义。分动输出为零时，故障只能影响相连的通路。 */
+    @Test
+    void zeroRatioInvalidatesOnlyItsDifferential() {
+        var c = circuit(List.of(source(a, diff), node(diff, DIFFERENTIAL, out("left", l, 0)),
+                node(l, AXLE), source(b, r), node(r, AXLE)), Set.of());
+        assertEquals(INVALID, c.states().get(diff));
+        assertEquals(INVALID, c.states().get(a));
+        assertEquals(READY, c.states().get(b));
+    }
+
     @Test
     void badWiringNeverRecursesOrDisablesAnUnrelatedIsland() {
         var c = circuit(List.of(source(a, gear), node(gear, GEAR, out("out", diff, 1)),

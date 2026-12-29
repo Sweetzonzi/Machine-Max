@@ -104,7 +104,7 @@ class K17Test(unittest.TestCase):
         self.assertEqual(source["kind"], "内燃机")
         self.assertAlmostEqual(source["peak_power"], 551521.0, delta=200.0)
         self.assertAlmostEqual(source["peak_rpm"], 2401.0, places=0)
-        self.assertAlmostEqual(source["power_util"], 0.992, delta=0.01)
+        self.assertAlmostEqual(source["power_util"], 0.937, delta=0.005)
         # max_power 是硬上限，必须与曲线峰值一致（≤1%）
         self.assertLess(abs(source["max_power"] - source["peak_power"]) / source["max_power"], 0.01)
 
@@ -119,7 +119,7 @@ class K17Test(unittest.TestCase):
     def test_top_speed(self):
         top = self.data["top_speed"]["top"]
         self.assertAlmostEqual(top["red_kmh"], 100.1, delta=0.2)
-        self.assertAlmostEqual(top["kmh"], 73.86, delta=0.2)
+        self.assertAlmostEqual(top["kmh"], 72.19, delta=0.2)
         self.assertEqual(top["bound"], "功率")
         self.assertEqual(top["gear"], 7)
 
@@ -226,8 +226,12 @@ class MotorTest(unittest.TestCase):
         self.assertAlmostEqual(self.motor.curve_power(self.motor.base_rpm), 20000.0, delta=1.0)
         self.assertAlmostEqual(self.motor.curve_power(10000.0), 16000.0, delta=1.0)
 
-    def test_no_internal_damping_below_1909(self):
-        self.assertEqual(self.motor.damping_torque(5000.0), 0.0)
+    def test_motor_drag_uses_angular_speed_and_blends_at_low_rpm(self):
+        self.assertEqual(self.motor.torque(0.0), self.motor.max_torque)
+        for rpm in (0, 100, 200, 5000, -5000):
+            w = abs(rpm) * math.pi / 30
+            expected = min(1.0, abs(rpm) / 200) * (2 + 0.05 * w + 0.00005 * w ** 2)
+            self.assertAlmostEqual(self.motor.damping_torque(rpm), expected)
 
     def test_raw_torque_defaults_to_torque(self):
         self.assertAlmostEqual(self.motor.raw_torque(5000.0), self.motor.torque(5000.0))
@@ -494,7 +498,7 @@ class SdkfzTest(unittest.TestCase):
 
     def test_top_speed_is_red_line_bound_at_reference_scale(self):
         top = self.data["top_speed"]["top"]
-        self.assertAlmostEqual(top["kmh"], 68.13, delta=0.2)
+        self.assertAlmostEqual(top["kmh"], 66.82, delta=0.2)
         self.assertEqual(top["bound"], "功率")
         self.assertEqual(top["gear"], 7)
         top = run_json(calibrate, ["--pack", "Machine-Max_Sdkfz234",
@@ -560,8 +564,6 @@ class SuspensionTest(unittest.TestCase):
                                         "--pack-root", str(PACK_ROOT), "--json"])
         cls.mtlb = run_json(suspension, ["--pack", "Machine-Max_MTLB", "--template", "mtlb",
                                          "--pack-root", str(PACK_ROOT), "--json"])
-        cls.ae86 = run_json(suspension, ["--pack", "Machine-Max_Civilian", "--template", "ae86",
-                                         "--pack-root", str(PACK_ROOT), "--json"])
 
     def test_2s38_has_own_suspension(self):
         """2S38 负重轮走自己的连接点：120 kN/m、7.2 kN·s/m，钳位下限 41 kg。"""
@@ -590,9 +592,15 @@ class SuspensionTest(unittest.TestCase):
         self.assertGreater(row["margin"], 1.7)
         self.assertAlmostEqual(row["sag"], 0.183, delta=0.002)
 
-    def test_ae86_camber_spring_is_clamped(self):
-        """ae86 的外倾弹簧（zr）撑不住：刚度、阻尼都被钳，钳位下限 6.5 kg·m²。"""
-        zr = [r for r in self.ae86["rows"] if r["axis"] == "zr"]
+    def test_oversized_camber_spring_is_clamped(self):
+        """在内存中给 AE86 左前轮添加过硬的外倾弹簧，独立检验转动惯量钳位。"""
+        registry = mmcal.Registry()
+        registry.load_root(PACK_ROOT)
+        vehicle = mmcal.resolve_vehicle(registry, registry.packs["machine_max:civilian"], "ae86")
+        mount = registry.need("connectors", "machine_max:ae86_left_front_wheel", "test")
+        mount.data["joint_attrs"]["zr"] = {"stiffness": 4000, "damping": 15}
+        result = suspension.suspensions(registry, vehicle)
+        zr = [r.as_dict() for r in result["rows"] if r.axis == "zr"]
         self.assertTrue(zr)
         for row in zr:
             self.assertIn("刚度被钳", row["flags"])
@@ -600,8 +608,9 @@ class SuspensionTest(unittest.TestCase):
             self.assertLess(row["margin"], 0.25)
 
     def test_strict_exit_code(self):
+        # 降低物理频率触发钳位，不要求正常装车的悬挂超限。
         code, _ = run_cli(suspension, ["--pack", "Machine-Max_Civilian", "--template", "ae86",
-                                       "--pack-root", str(PACK_ROOT), "--strict"])
+                                       "--tps", "20", "--pack-root", str(PACK_ROOT), "--strict"])
         self.assertEqual(code, 1)
         code, _ = run_cli(suspension, ["--pack", "Machine-Max_2S38",
                                        "--pack-root", str(PACK_ROOT), "--strict"])
@@ -644,15 +653,52 @@ class LaunchInertiaTest(unittest.TestCase):
                                launch["equivalent_mass"] / self.two["vehicle"]["operating_mass"],
                                places=3)
 
-    def test_2s38_reports_launch_limit(self):
-        self.assertAlmostEqual(self.two["launch"]["multiple"], 6.3, delta=0.1)
-        self.assertAlmostEqual(self.two["launch"]["accel"], 1.29, delta=0.02)
-        self.assertTrue(any("折算惯量" in note for note in self.two["notes"]))
+    def test_2s38_locked_inertia_and_warning(self):
+        launch = self.two["launch"]
+        self.assertAlmostEqual(launch["inertia"], 1.5)
+        self.assertAlmostEqual(launch["multiple"], 0.947, delta=0.01)
+        self.assertAlmostEqual(launch["accel"], 1500 / 1.5 * 0.38378 / 44.77, delta=0.02)
+        self.assertFalse(any("折算惯量" in note for note in self.two["notes"]))
         self.assertIn("一挡折算惯量", self.text)
+
+        # 用人为超重的飞轮验证超限提示，避免依赖第一方车必须存在标定错误。
+        registry = mmcal.Registry()
+        registry.load_root(PACK_ROOT)
+        vehicle = mmcal.resolve_vehicle(registry, registry.packs["machine_max:2s38"], "2s38")
+        source = mmcal.Engine.from_entry(registry.need("subsystems", "2s38:2s38_engine", "test"))
+        source.inertia = 10
+        drive = mmcal.drive_system(vehicle, registry)
+        box = mmcal.Gearbox(1, [44.77], 0, "test")
+        sol = mmcal.solve(vehicle, source, box, drive, mmcal.contact_material(vehicle, registry, drive))
+        self.assertTrue(any("折算惯量" in note for note in sol.notes))
 
     def test_k17_stays_below_threshold(self):
         self.assertLess(self.k17["launch"]["multiple"], 3)
         self.assertFalse(any("折算惯量" in note for note in self.k17["notes"]))
+
+
+class PowerSourceCalibrationTest(unittest.TestCase):
+    """第一方源轴标定必须留有净扭矩和怠速恢复能力。"""
+
+    def test_all_sources(self):
+        need_packs(self)
+        registry = mmcal.Registry()
+        registry.load_root(PACK_ROOT)
+        for cid, entry in registry.entries["subsystems"].items():
+            model = {"machine_max:engine": mmcal.Engine, "machine_max:motor": mmcal.Motor}.get(
+                entry.data.get("type"))
+            if model is None:
+                continue
+            with self.subTest(source=cid):
+                source = model.from_entry(entry)
+                self.assertGreater(source.inertia, 0)
+                self.assertTrue(math.isfinite(source.inertia))
+                self.assertTrue(all(x >= 0 and math.isfinite(x) for x in source.damping))
+                self.assertGreater(source.damping_torque(source.red_line_rpm), 0)
+                self.assertGreater(source.net_torque(source.red_line_rpm), 0)
+                if model is mmcal.Engine:
+                    self.assertGreater(source.net_torque(source.idle_rpm), 0)
+                self.assertGreaterEqual(source.peak_net_power()[0] / source.peak_power()[0], 0.85)
 
 
 class CliTest(unittest.TestCase):

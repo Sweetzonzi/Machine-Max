@@ -9,7 +9,7 @@
   "max_torque_rpm": 4000, //(可选, 默认5200.0)达到最大扭矩的转速(RPM)
   "red_line_rpm": 6000, //(可选, 默认7500.0)红线转速(RPM)
   "red_line_torque_ratio": 0.65, //(可选, 默认0.9)红线转速时扭矩与最大扭矩比值
-  "inertia": 15, //(可选, 默认10.0)转动惯量(kg·m²)
+  "inertia": 0.28, // 源轴转动惯量 (kg·m²)，默认 0.2
   "cylinder": 6, //(可选, 默认4)气缸数, 影响发动机音效
   "sounds": {
     "fmod": {
@@ -19,5 +19,5 @@
       "stop": "event:/Default_Vehicles/Engine/Cars/car_stop_6c"
     }
   },
-  "damping_factors": [2.0, 0.03, 0.00002] //(可选, 默认[20.0, 0.1, 0.00005])发动机各阶阻力系数
+  "damping_factors": [8, 0.023, 0.000015] // 内阻矩系数，按 |ω| 升幂排列，ω 的单位为 rad/s
 }

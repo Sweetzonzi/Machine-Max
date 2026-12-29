@@ -1,7 +1,12 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
+import io.github.sweetzonzi.machine_max.common.mech.signal.WheelControlSignal;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
+
+
 import cn.solarmoon.spark_core.util.PPhase;
 import com.google.gson.JsonParser;
+import com.jme3.bullet.PhysicsTickListener;
 import com.jme3.bullet.CollisionSpace;
 import com.jme3.bullet.PhysicsSpace;
 import com.jme3.bullet.joints.motors.MotorParam;
@@ -28,6 +33,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -112,14 +118,63 @@ public final class PowertrainGraphGameTest {
         helper.succeed();
     }
 
+    /**
+     * 主线程检查存档单位、双精度和旋向。换用不同惯量时，按同一个角速度恢复。
+     * @param helper 当前测试场景
+     */
+    @GameTest(template = "part_foundation", batch = BATCH)
+    public static void signedShaftSpeedSurvivesReload(GameTestHelper helper) {
+        var chassis = part(helper, "r700_chassis");
+        try {
+            var host = chassis.rootSubPart;
+            var engine = (EngineSubsystem) host.findOwnSubsystem("subsystem.machine_max.engine");
+            var attr = new MotorSubsystemAttr(id("small_motor"), "out", Map.of());
+            check(engine.attr.staticAttribute.inertia != attr.staticAttribute.inertia, "夹具要求两种不同惯量");
+            double initial = engine.getRotSpeed();
+            var bad = new CompoundTag();
+            bad.putDouble("shaft_omega", Double.NaN);
+            engine.loadData(bad);
+            check(engine.getRotSpeed() == initial, "非有限角速度污染初速");
+            for (double omega : new double[]{-Math.PI, 0, 100 * Math.PI}) {
+                var tag = new CompoundTag();
+                tag.putDouble("shaft_omega", omega);
+                engine.loadData(tag);
+                var saved = engine.saveData(new CompoundTag());
+                check(saved.contains("shaft_omega", Tag.TAG_DOUBLE) && saved.getDouble("shaft_omega") == omega
+                        && engine.getRotSpeed() == omega, "发动机轴速精度或方向错误");
+                var motor = new MotorSubsystem(host, "test_motor", attr);
+                motor.loadData(saved);
+                var roundTrip = motor.saveData(new CompoundTag());
+                check(roundTrip.contains("shaft_omega", Tag.TAG_DOUBLE) && roundTrip.getDouble("shaft_omega") == omega
+                        && motor.getRotSpeed() == omega, "电机轴速随惯量变化");
+            }
+        } finally {
+            chassis.discardUnattached();
+        }
+        helper.succeed();
+    }
+
+    /**
+     * 主线程或物理线程独立核算源轴角动量。
+     * @param engine 夹具中的发动机
+     * @return 惯量和轴速的乘积，单位 N·m·s
+     */
+    private static double momentum(EngineSubsystem engine) {
+        return engine.attr.staticAttribute.inertia * engine.getRotSpeed();
+    }
+
     /** 用屏障确定性地在 Bullet 已求解、物理线程尚未回读的窗口内发布新接线。 */
-    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
+    // 并发握手要求主线程在隔离求解结束后立即发布，不能与占用服务端物理线程的万步测量同批。
+    @GameTest(template = "part_foundation", batch = "mmPowertrainHandshake", timeoutTicks = 160)
     public static void concurrentHandshakeDiscardsOldFeedback(GameTestHelper helper) {
         var chassis = part(helper, "r700_chassis");
         var vehicle = new VehicleCore(helper.getLevel(), chassis);
         var owner = vehicle.getSubsystemController();
         var engine = (EngineSubsystem) chassis.rootSubPart.findOwnSubsystem("subsystem.machine_max.engine");
-        engine.setRotSpeed(0);
+        var saved = new CompoundTag();
+        saved.putDouble("shaft_omega", -Math.PI);
+        engine.loadData(saved);
+        double initial = -Math.PI * engine.attr.staticAttribute.inertia;
         var solved = new CompletableFuture<Void>();
         var published = new CompletableFuture<Void>();
         var done = new CompletableFuture<Void>();
@@ -128,6 +183,7 @@ public final class PowertrainGraphGameTest {
                 var space = new PhysicsSpace(PhysicsSpace.BroadphaseType.DBVT);
                 try (var world = new PowertrainWorld(space)) {
                     space.addCollisionObject(chassis.rootSubPart.body);
+                    chassis.rootSubPart.body.setAngularVelocity(new Vector3f(1, 0, 0));
                     world.prepare(List.of(owner), Set.of());
                     world.drive(key(engine), 100, 0);
                     space.update(.01f, 0);
@@ -135,11 +191,12 @@ public final class PowertrainGraphGameTest {
                     published.orTimeout(5, TimeUnit.SECONDS).join();
                     world.finish();
                     check(world.reading(key(engine)) == null, "过期的图反馈泄漏到新代次");
-                    near(engine.shaft.momentum(), 1, "已交付的角冲量必须保留");
+                    near(momentum(engine) - initial, 1, "已交付的角冲量必须保留");
                     world.prepare(List.of(owner), Set.of());
                     step(space, world);
                     check(world.reading(key(engine)) != null, "下一物理步没有恢复");
-                    near(engine.shaft.momentum(), 1, "重复积分了上一代命令");
+                    near(world.reading(key(engine)).omega(), engine.getRotSpeed(), "车体自转混入源轴读数");
+                    near(momentum(engine) - initial, 1, "重复积分了上一代命令");
                 } finally {
                     space.destroy();
                     CollisionSpace.setLocalThreadPhysicsSpace(null);
@@ -152,7 +209,7 @@ public final class PowertrainGraphGameTest {
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(solved.isDone() || done.isDone(), "等待独立物理世界"))
                 .thenExecute(() -> {
-                    owner.rebuildAllEnergyPaths();
+                    owner.publishPowertrainWiring();
                     published.complete(null);
                 })
                 .thenWaitUntil(() -> helper.assertTrue(done.isDone(), "等待跨代读回"))
@@ -306,7 +363,8 @@ public final class PowertrainGraphGameTest {
                 var saved = rig.engine.saveData(new CompoundTag());
                 var restored = new EngineSubsystem(rig.host(0), "restored", rig.engine.attr);
                 restored.loadData(saved);
-                near(restored.shaft.momentum(), rig.engine.shaft.momentum(), "转子存卸载");
+                check(saved.contains("shaft_omega", Tag.TAG_DOUBLE)
+                        && restored.getRotSpeed() == rig.engine.getRotSpeed(), "转子存卸载");
             } catch (CompletionException error) {
                 MachineMax.LOGGER.error("动力图台架失败", error.getCause());
                 helper.fail(error.getCause().toString());
@@ -373,6 +431,33 @@ public final class PowertrainGraphGameTest {
             }
         }
         check(Double.isFinite(sum), "稳态轴速或冲量无效");
+        // 实车提交路径，包含信号读取、调速器、轮端限矩和制动控制。
+        submit = solve = read = 0;
+        clean = longest = 0;
+        rig.engine.getSignalChannel(rig.engine.getAcceptedChannels().getFirst(), SignalPins.THROTTLE)
+                .put(rig.engine, .25f);
+        for (var wheel : List.of(rig.left, rig.right))
+            wheel.getSignalChannel(wheel.getAcceptedChannels().getFirst(), SignalPins.WHEEL_CONTROL)
+                    .put(rig.engine, new WheelControlSignal(.1f, 0, 0));
+        for (int i = -1024; i < 1024; ++i) {
+            long start = meter.getCurrentThreadAllocatedBytes();
+            world.submitVehicles(owners, .01f);
+            long sent = meter.getCurrentThreadAllocatedBytes();
+            space.update(.01f, 0);
+            long stepped = meter.getCurrentThreadAllocatedBytes();
+            world.finish();
+            long end = meter.getCurrentThreadAllocatedBytes();
+            if (i < 0) continue;
+            submit += sent - start;
+            solve += stepped - sent;
+            read += end - stepped;
+            clean = start == sent && end == stepped ? clean + 1 : 0;
+            longest = Math.max(longest, clean);
+            check(engine.valid() && axle.valid() && axle.generation() == generation, "实际子系统提交时出现重挂");
+        }
+        MachineMax.LOGGER.info("P4 allocation steps=1024 submit={} step={} read={} bytes cleanRun={}",
+                submit, solve, read, longest);
+        check(longest >= 256, "实际驱动和制动信号下应连续 256 步零分配提交及读回");
     }
 
     private static void freeAxle(WheelDriverSubsystem driver) {
@@ -398,6 +483,19 @@ public final class PowertrainGraphGameTest {
             step(space, world);
             for (int i = 0; i < 500 && rig.gear.isShifting(); ++i) rig.gear.onPrePhysicsTick();
         }
+        int index = rig.gear.getCurrentGear();
+        double ratio = rig.gear.gearRatios[index];
+        rig.gear.gearRatios[index] = 0;
+        world.prepare(owners, Set.of());
+        check(world.states().get(source) == State.OPEN, "空挡应断开动力通路");
+        double free = momentum(rig.engine);
+        world.drive(source, 80, 50);
+        step(space, world);
+        near(momentum(rig.engine) - free, 80 * (double) .01f, "空挡下转子应自由升速");
+        near(world.reading(left).impulse(), 0, "空挡左轮收到驱动冲量");
+        near(world.reading(right).impulse(), 0, "空挡右轮收到驱动冲量");
+
+        rig.gear.gearRatios[index] = ratio;
         world.prepare(owners, Set.of());
         check(world.states().get(source) == State.READY, "完整传动不可用 " + world.states());
         world.drive(source, 80, 50);
@@ -408,14 +506,14 @@ public final class PowertrainGraphGameTest {
         near(delivered * 2, world.reading(diff).impulse(), "差速器输入冲量");
         near(world.impulse(new Actuator(source, "")) * rig.gear.gearRatios[rig.gear.getCurrentGear()],
                 delivered * 2, "变速箱反算");
-        double before = rig.engine.shaft.momentum();
+        double before = momentum(rig.engine);
         rig.host(0).body.setAngularFactor(new Vector3f());
         world.prepare(owners, Set.of());
         check(world.states().get(source) == State.WAITING, "地形钉住期间应暂停源绑定");
         world.drive(source, 80, 50);
         step(space, world);
         check(world.reading(source) == null, "冻结源不能读出本步有效结果");
-        near(before, rig.engine.shaft.momentum(), "冻结期间不应积累动力矩");
+        near(before, momentum(rig.engine), "冻结期间不应积累动力矩");
         rig.host(0).body.setAngularFactor(new Vector3f(1, 1, 1));
         world.prepare(owners, cut);
         check(world.states().get(source) == State.BROKEN && world.reading(left) == null, "断轴后残留绑定或读数");
@@ -424,7 +522,7 @@ public final class PowertrainGraphGameTest {
         step(space, world);
         near(0, world.reading(right).impulse(), "断轴后开差另一端仍有驱动");
         check(Math.abs(world.reading(left).impulse()) > 1e-8, "断轴后制动行丢失");
-        near(before + 80 * (double) .01f, rig.engine.shaft.momentum(), "断轴时转子丢失或重复施力");
+        near(before + 80 * (double) .01f, momentum(rig.engine), "断轴时转子丢失或重复施力");
         long freeGeneration = world.reading(source).generation();
         cut.clear();
         world.prepare(cut);
@@ -458,13 +556,26 @@ public final class PowertrainGraphGameTest {
         check(world.states().get(source) == State.OPEN, "离合器分离后仍传力");
         step(space, world);
         near(0, world.reading(right).impulse(), "离合打开后的轴冲量");
-        before = rig.engine.shaft.momentum();
+        before = momentum(rig.engine);
         world.prepare(List.of(), Set.of());
         step(space, world);
         check(world.states().isEmpty() && world.reading(source) == null && !rotor.valid(), "卸载后仍然绑定");
         world.prepare(owners, Set.of());
         step(space, world);
-        near(before, rig.engine.shaft.momentum(), "卸载重挂时转子重置");
+        near(before, momentum(rig.engine), "卸载重挂时转子重置");
+
+        var steering = rig.left.connector.joint.getRotationMotor(1);
+        steering.setMotorEnabled(true);
+        steering.set(MotorParam.TargetVelocity, 1f);
+        rig.left.setActive(false);
+        world.submitVehicles(owners, .01f);
+        step(space, world);
+        check(world.reading(left) == null, "停用轮驱时滚动轴应退出动力图");
+        near(steering.get(MotorParam.TargetVelocity), 0, "轮驱退出动力图时转向伺服残留了目标速度");
+        rig.left.setActive(true);
+        world.submitVehicles(owners, .01f);
+        step(space, world);
+        check(world.reading(left) != null, "重新启用轮驱后未重挂滚动轴");
     }
 
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 180)
@@ -472,6 +583,8 @@ public final class PowertrainGraphGameTest {
         var rig = new Rig(helper);
         rig.host(0).getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
             rig.disableContacts();
+            freeAxle(rig.left);
+            freeAxle(rig.right);
             return null;
         });
         helper.assertTrue(ObjectManager.addVehicle(rig.vehicle), "测试车登记失败");
@@ -511,6 +624,10 @@ public final class PowertrainGraphGameTest {
                     .thenWaitUntil(() -> live.await(helper, first + 2))
                     .thenExecute(() -> {
                         rig.rejoin(rig.leftHub, 6);
+                rig.host(0).getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
+                    freeAxle(rig.left);
+                    return null;
+                });
                         live.request = first + 3;
                     })
                     .thenWaitUntil(() -> live.await(helper, first + 3));
@@ -523,8 +640,8 @@ public final class PowertrainGraphGameTest {
                 }).thenSucceed();
     }
 
-    /** 只接管夹具的滚动轴，回调顺序与 Spark 的真实物理世界一致。 */
-    private static final class Live {
+    /** 复用世界唯一的图，最后一个监听器用已知净矩和离合容量覆盖夹具源指令，核对冲量守恒。 */
+    private static final class Live implements PhysicsTickListener {
         final Rig rig;
         final CompletableFuture<Void> closed = new CompletableFuture<>();
         volatile int request, observed = -1;
@@ -534,9 +651,9 @@ public final class PowertrainGraphGameTest {
         PowertrainWorld world;
         int phase;
         double previous;
+        boolean submitted;
         long lastGeneration;
 
-        final List<SubsystemController> owners = new ArrayList<>(2);
         final Key engineKey, leftKey, rightKey;
 
         Live(Rig rig) {
@@ -549,24 +666,37 @@ public final class PowertrainGraphGameTest {
         void start() {
             var physics = rig.host(0).getPhysicsLevel();
             physics.submitImmediateTask(PPhase.PRE, () -> {
-                if (stopping || error != null) return null;
-                try {
-                    if (world == null) world = new PowertrainWorld(physics.getWorld());
-                    prepare();
-                    physics.submitImmediateTask(PPhase.POST, () -> {
-                        try {
-                            finish(1f / physics.getTps());
-                            if (!stopping) start();
-                        } catch (Throwable failure) {
-                            error = failure;
-                        }
-                        return null;
-                    });
-                } catch (Throwable failure) {
-                    error = failure;
-                }
+                world = ObjectManager.powertrain(physics.getMcLevel());
+                if (world == null) error = new IllegalStateException("服务端未安装旋转图");
+                else if (!stopping) physics.getWorld().addTickListener(this);
                 return null;
             });
+        }
+
+        @Override
+        public void prePhysicsTick(PhysicsSpace space, float dt) {
+            if (stopping || error != null) return;
+            try {
+                phase = request;
+                previous = momentum(rig.engine);
+                world.drive(engineKey, 80, 30);
+                submitted = true;
+            } catch (Throwable failure) {
+                error = failure;
+            }
+        }
+
+        @Override
+        public void physicsTick(PhysicsSpace space, float dt) {
+            // Pre 途中注册的监听器可以先收到同一步的 Post。
+            if (!submitted) return;
+            submitted = false;
+            if (stopping || error != null) return;
+            try {
+                finish(dt);
+            } catch (Throwable failure) {
+                error = failure;
+            }
         }
 
         void stop() {
@@ -574,15 +704,8 @@ public final class PowertrainGraphGameTest {
             stopping = true;
             var physics = rig.host(0).getPhysicsLevel();
             physics.submitImmediateTask(PPhase.PRE, () -> {
-                try {
-                    if (world != null) {
-                        world.close();
-                        world = null;
-                    }
-                    closed.complete(null);
-                } catch (Throwable failure) {
-                    closed.completeExceptionally(failure);
-                }
+                physics.getWorld().removeTickListener(this);
+                closed.complete(null);
                 return null;
             });
         }
@@ -596,28 +719,13 @@ public final class PowertrainGraphGameTest {
             helper.assertTrue(observed == expected, "等待拆装物理步 " + expected + " " + detail);
         }
 
-        private void prepare() {
-            phase = request;
-            previous = rig.engine.shaft.momentum();
-            freeAxle(rig.left);
-            freeAxle(rig.right);
-            owners.clear();
-            for (int i = 0; i < rig.parts.size(); ++i) {
-                if (rig.parts.get(i).assembly instanceof VehicleCore v && !owners.contains(v.getSubsystemController()))
-                    owners.add(v.getSubsystemController());
-            }
-            world.prepare(owners, Set.of());
-            world.drive(engineKey, 80, 30);
-        }
-
         private void finish(float dt) {
-            world.finish();
             var source = world.reading(engineKey);
             var left = world.reading(leftKey);
             var right = world.reading(rightKey);
             var state = world.states().get(engineKey);
             if (source != null && Double.isFinite(previous))
-                near(previous + 80.0 * dt + source.impulse(), rig.engine.shaft.momentum(), "跨车迁移的角动量不连续");
+                near(previous + 80.0 * dt + source.impulse(), momentum(rig.engine), "跨车迁移的角动量不连续");
             if (source != null) check(Math.abs(source.impulse()) <= 30.0 * dt + 1e-7, "重接超过离合器限矩");
             if (phase <= observed) return;
             detail = state + " / " + world.status(engineKey) + " / " + source + " / " + left + " / " + right;

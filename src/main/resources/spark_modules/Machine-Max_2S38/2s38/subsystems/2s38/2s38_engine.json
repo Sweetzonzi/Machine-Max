@@ -10,13 +10,9 @@
   "max_torque_rpm": 1600,
   "red_line_rpm": 2600,
   "red_line_torque_ratio": 0.901,
-  "inertia": 10, // 500 hp 柴油机曲轴+飞轮实车 2~3 kg·m²；取 10 与 light_car_engine 同档
+  "inertia": 1.5, // 源轴转动惯量 (kg·m²)，默认 0.2
   "cylinder": 6,
-  "damping_factors": [
-    5,
-    0.05,
-    0.00001
-  ],
+  "damping_factors": [32, 0.17, 0.00042],
   "sounds": {
     "fmod": {
       "bank": "machine_max:basic_vehicle_sounds",

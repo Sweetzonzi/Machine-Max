@@ -68,18 +68,122 @@ public class EnergyGrid {
     // ── 各消费者满足率 ──
     private final ConcurrentMap<IEnergyConsumer, Float> supplyRatios = new ConcurrentHashMap<>();
 
+    // 主线程发布储能器名单。本步的预留和退回始终落在同一组实例上。
+    private static final class Banks {
+        final IEnergyStorage[] cells;
+        final double[] drawn, charged, held;
+        Banks(Set<IEnergyConsumer> members) {
+            cells = members.stream().filter(IEnergyStorage.class::isInstance).toArray(IEnergyStorage[]::new);
+            drawn = new double[cells.length];
+            charged = new double[cells.length];
+            held = new double[cells.length];
+        }
+    }
+
+    private volatile Banks installed = new Banks(consumers);
+    private Banks stepBanks;
+    private double requested, reserved, used, recovery;
+
+    /** @return 装配体是否安装了储能器，断电和停用的电池也计入。 */
+    public boolean hasStorage() { return installed.cells.length > 0; }
+
+    /**
+     * 物理线程汇总同一子步所有驱动器的功率请求。
+     * @param watts 有限非负功率，W
+     */
+    public void requestTraction(double watts) {
+        if (watts > 0 && Double.isFinite(watts)) requested += watts;
+    }
+
+    /**
+     * 物理线程在常规负载结算后锁定本步可用电量。锁只覆盖账务操作，求解期间可支付其他负载。
+     * @param dt 本步秒数
+     */
+    public void reserveTraction(double dt) {
+        if (requested <= 0) return;
+        storageWrites.lock();
+        try {
+            Banks b = stepBanks == null ? installed : stepBanks;
+            stepBanks = b;
+            requested *= dt;
+            for (int i = 0; i < b.cells.length; ++i) {
+                IEnergyStorage cell = b.cells[i];
+                b.held[i] = 0;
+                if (!cell.isElectricActive()) continue;
+                double budget = Math.min(requested - reserved, cell.getMaxDischargeRate() * dt - b.drawn[i]);
+                float draw = (float) Math.min(budget, cell.getStoredEnergy());
+                if (!(draw > 0)) continue;
+                cell.onEnergyStored(-draw);
+                b.held[i] = draw;
+                reserved += draw;
+            }
+        } finally {
+            storageWrites.unlock();
+        }
+    }
+
+    /** @return 物理线程本步各驱动器共用的供电比例，范围 0 到 1。 */
+    public double tractionRatio() { return requested > 0 ? Math.min(1, reserved / requested) : 0; }
+
+    /**
+     * 物理线程按实际转角记账。外部冲击造成的超额做功由电机带到下一步优先支付。
+     * @param joules 电机实际用电，负数表示已经扣除发电损耗的回充
+     * @return 超出预留电量的欠额，J
+     */
+    public double useTraction(double joules) {
+        if (joules < 0) {
+            recovery -= joules;
+            return 0;
+        }
+        double paid = Math.min(reserved - used, joules);
+        used += paid;
+        return joules - paid;
+    }
+
+    /**
+     * 物理线程退回未用预留并限功率回充，未求解的分量全额退款。
+     * @param dt 本步秒数
+     */
+    public void settleTraction(double dt) {
+        if (requested == 0 && recovery == 0) return;
+        storageWrites.lock();
+        try {
+            Banks b = stepBanks;
+            double keep = used;
+            double accepted = 0;
+            for (int i = 0; b != null && i < b.cells.length; ++i) {
+                IEnergyStorage cell = b.cells[i];
+                double debit = Math.min(b.held[i], keep);
+                keep -= debit;
+                double refund = b.held[i] - debit;
+                if (refund > 0) cell.onEnergyStored((float) refund);
+                if (!cell.isElectricActive()) continue;
+                double room = Math.min(cell.getMaxStoredEnergy() - cell.getStoredEnergy(),
+                        cell.getMaxChargeRate() * dt - b.charged[i]);
+                double regen = Math.min(room, recovery - accepted);
+                if (regen > 0) {
+                    cell.onEnergyStored((float) regen);
+                    accepted += regen;
+                }
+                b.held[i] = 0;
+            }
+            totalConsumption += (float) (used / dt);
+            totalProduction += (float) (accepted / dt);
+            updateStoredSnapshot();
+        } finally {
+            requested = reserved = used = recovery = 0;
+            storageWrites.unlock();
+        }
+    }
+
     // ── 注册与注销 ──
 
     public void registerProducer(IEnergyProducer producer) {
-        producers.add(producer);
+        if (!(producer instanceof IEnergyStorage)) producers.add(producer);
     }
 
     public void registerConsumer(IEnergyConsumer consumer) {
-        consumers.add(consumer);
-        if (consumer instanceof IEnergyStorage) {
-            // 储存者同时是生产者，但它通过在 demand/capacity 中体现充放电来参与电网
-            // 不另外注册 producer，避免重复
-        }
+        if (consumers.add(consumer) && consumer instanceof IEnergyStorage) installed = new Banks(consumers);
     }
 
     public void unregisterProducer(IEnergyProducer producer) {
@@ -87,7 +191,7 @@ public class EnergyGrid {
     }
 
     public void unregisterConsumer(IEnergyConsumer consumer) {
-        consumers.remove(consumer);
+        if (consumers.remove(consumer) && consumer instanceof IEnergyStorage) installed = new Banks(consumers);
         supplyRatios.remove(consumer);
     }
 
@@ -97,13 +201,14 @@ public class EnergyGrid {
         supplyRatios.clear();
 
         for (AbstractSubsystem sub : subsystems) {
-            if (sub instanceof IEnergyProducer p && p.isElectricActive()) {
+            if (sub instanceof IEnergyProducer p && !(p instanceof IEnergyStorage) && p.isElectricActive()) {
                 producers.add(p);
             }
-            if (sub instanceof IEnergyConsumer c && c.isElectricActive()) {
+            if (sub instanceof IEnergyConsumer c && (c instanceof IEnergyStorage || c.isElectricActive())) {
                 consumers.add(c);
             }
         }
+        installed = new Banks(consumers);
     }
 
     // ── 电网状态查询 ──
@@ -275,7 +380,21 @@ public class EnergyGrid {
     public void prePhysicsTick(float tps) {
         storageWrites.lock();
         try {
+            Banks b = stepBanks = installed;
+            if (consumers.size() == b.cells.length && producers.isEmpty()) {
+                // 纯储能母线只需更新电量。电驱预留在各电机申报需求后统一执行。
+                totalProduction = totalConsumption = 0;
+                for (int i = 0; i < b.cells.length; ++i) b.drawn[i] = b.charged[i] = 0;
+                updateStoredSnapshot();
+                return;
+            }
+            for (int i = 0; i < b.cells.length; ++i) b.drawn[i] = b.cells[i].getStoredEnergy();
             prePhysicsTickLocked(tps);
+            for (int i = 0; i < b.cells.length; ++i) {
+                double debit = b.drawn[i] - b.cells[i].getStoredEnergy();
+                b.drawn[i] = Math.max(0, debit);
+                b.charged[i] = Math.max(0, -debit);
+            }
         } finally {
             storageWrites.unlock();
         }
@@ -328,10 +447,6 @@ public class EnergyGrid {
 
         for (IEnergyProducer p : producers) {
             if (!p.isElectricActive()) continue;
-            if (p instanceof IEnergyStorage) {
-                // 储存者作为生产者的容量已在 dischargingStorages 中计算
-                continue;
-            }
             float capacity = p.getProductionCapacity();
             if (capacity > 0) {
                 activeProducers.add(p);
@@ -429,11 +544,9 @@ public class EnergyGrid {
     private void updateStoredSnapshot() {
         totalStoredEnergy = 0;
         maxStoredEnergy = 0;
-        for (IEnergyConsumer c : consumers) {
-            if (c instanceof IEnergyStorage s) {
-                totalStoredEnergy += s.getStoredEnergy();
-                maxStoredEnergy += s.getMaxStoredEnergy();
-            }
+        for (IEnergyStorage s : installed.cells) {
+            totalStoredEnergy += s.getStoredEnergy();
+            maxStoredEnergy += s.getMaxStoredEnergy();
         }
     }
 

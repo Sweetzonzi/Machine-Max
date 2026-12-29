@@ -7,6 +7,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SignalChannel extends ConcurrentHashMap<ISignalSender, Object> {
     private final ConcurrentHashMap<ISignalSender, Integer> priorities = new ConcurrentHashMap<>(2);
     @Nullable
+    private volatile ISignalSender lastSender;
+    @Nullable
     private volatile SignalPin<?> pin;
 
     public SignalChannel() {
@@ -26,6 +28,13 @@ public class SignalChannel extends ConcurrentHashMap<ISignalSender, Object> {
     }
 
     public Object getFirstSignal() {
+        // 单发送者频道直接读表。多发送者保留原生遍历顺序，移除、清空和并发写入均以表为准。
+        if (isEmpty()) return null;
+        var sender = lastSender;
+        if (sender != null && size() == 1) {
+            var value = get(sender);
+            if (value != null) return value;
+        }
         var it = values().iterator();
         return it.hasNext() ? it.next() : null;
     }
@@ -39,7 +48,9 @@ public class SignalChannel extends ConcurrentHashMap<ISignalSender, Object> {
         int effective = value == EmptySignal.INSTANCE ? 0 : Math.max(0, priority);
         if (effective > 0) priorities.put(key, effective);
         else priorities.remove(key);
-        return super.put(key, value);
+        Object previous = super.put(key, value);
+        if (lastSender != key) lastSender = key;
+        return previous;
     }
 
     public int priorityOf(ISignalSender sender) {
@@ -50,12 +61,14 @@ public class SignalChannel extends ConcurrentHashMap<ISignalSender, Object> {
 
     @Override
     public Object remove(Object key) {
+        if (lastSender == key) lastSender = null;
         priorities.remove(key);
         return super.remove(key);
     }
 
     @Override
     public void clear() {
+        lastSender = null;
         priorities.clear();
         super.clear();
     }

@@ -176,8 +176,8 @@
       },
       {
         "path": "references/schemas/subsystem/base/power_outputs.schema.json",
-        "bytes": 668,
-        "sha256": "b3de0f7e6b76241976aef2185d2a2e4878b93867851b4ff412f01c9ea9800108"
+        "bytes": 755,
+        "sha256": "8efee53cec711e680c81ee74502abd1ab34658bee68126404ba4142a05435edf"
       },
       {
         "path": "references/schemas/subsystem/base/signal_targets.json",
@@ -291,8 +291,8 @@
       },
       {
         "path": "references/schemas/subsystem/dynamic/transmission_dynamic_attr.schema.json",
-        "bytes": 1195,
-        "sha256": "8d327507383b782e658a04b550b29aa884469b1736c76fe0c1d74587ff7f3183"
+        "bytes": 1162,
+        "sha256": "5d21fde203e60c050995b981a840db4e96be24a79892fd8b6cbed429c4dc88d0"
       },
       {
         "path": "references/schemas/subsystem/dynamic/turret_driver_dynamic_attr.schema.json",
@@ -351,8 +351,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/engine_static_attr.schema.json",
-        "bytes": 7089,
-        "sha256": "ccdf2492e737e20f8461fe3f007d15802cb3797f4c152c32e47ffd9a96c50c71"
+        "bytes": 7131,
+        "sha256": "5a9c8957e277db5c3c882d9f1068649b6df6a49939c47fcb4f04cc6fee6bdab7"
       },
       {
         "path": "references/schemas/subsystem/static/gearbox_static_attr.schema.json",
@@ -381,8 +381,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/motor_static_attr.schema.json",
-        "bytes": 5807,
-        "sha256": "0f720a848e08e5607279562ef705c64b5c05c5326c60e28e9bdc0c90d17a0874"
+        "bytes": 5914,
+        "sha256": "543f2502b95e2749a713de4974e650d0a6cf7ad8467ce253dd715972a1264312"
       },
       {
         "path": "references/schemas/subsystem/static/motorbike_controller_static_attr.schema.json",
@@ -426,8 +426,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/transmission_static_attr.schema.json",
-        "bytes": 4124,
-        "sha256": "070fd3ad18dbe6dd31f825bf7215f99999332e19084a9ee83024493e0425b9e2"
+        "bytes": 4054,
+        "sha256": "722c2cf44d920e209f7b5c1527d920294b8494720f1beb6124c65d17d67b5cd9"
       },
       {
         "path": "references/schemas/subsystem/static/turret_driver_static_attr.schema.json",

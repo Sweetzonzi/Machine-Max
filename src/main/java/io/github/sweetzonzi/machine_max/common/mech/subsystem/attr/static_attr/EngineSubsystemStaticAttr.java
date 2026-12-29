@@ -69,16 +69,16 @@ public class EngineSubsystemStaticAttr extends BasicSubsystemStaticAttr implemen
     public static final MapCodec<EngineSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
             Codec.FLOAT.fieldOf("max_power").forGetter(EngineSubsystemStaticAttr::getMaxPower),
-            Codec.FLOAT.fieldOf("max_torque").forGetter(EngineSubsystemStaticAttr::getMaxTorqueRpm),
+            Codec.FLOAT.fieldOf("max_torque").forGetter(EngineSubsystemStaticAttr::getMaxTorque),
             Codec.FLOAT.optionalFieldOf("idle_rpm", 500f).forGetter(EngineSubsystemStaticAttr::getIdleRpm),
             Codec.FLOAT.optionalFieldOf("idle_rpm_torque_ratio", 0.333f).forGetter(EngineSubsystemStaticAttr::getIdleRpmTorqueRatio),
             Codec.FLOAT.optionalFieldOf("max_torque_rpm", 5200f).forGetter(EngineSubsystemStaticAttr::getMaxTorqueRpm),
             Codec.FLOAT.optionalFieldOf("red_line_rpm", 7500f).forGetter(EngineSubsystemStaticAttr::getRedLineRpm),
             Codec.FLOAT.optionalFieldOf("red_line_torque_ratio", 0.9f).forGetter(EngineSubsystemStaticAttr::getRedLineRpmTorqueRatio),
-            Codec.DOUBLE.optionalFieldOf("inertia", 10.0).forGetter(EngineSubsystemStaticAttr::getInertia),
+            Codec.DOUBLE.optionalFieldOf("inertia", 0.2).forGetter(EngineSubsystemStaticAttr::getInertia),
             Codec.BOOL.optionalFieldOf("four_stroke", true).forGetter(EngineSubsystemStaticAttr::isFourStroke),
             Codec.INT.optionalFieldOf("cylinder", 4).forGetter(EngineSubsystemStaticAttr::getCylinderCount),
-            Codec.DOUBLE.listOf().optionalFieldOf("damping_factors", List.of(20.0, 0.1, 0.00005)).forGetter(EngineSubsystemStaticAttr::getDampingFactors),
+            Codec.DOUBLE.listOf().optionalFieldOf("damping_factors", List.of(5.0, 0.011, 0.000007)).forGetter(EngineSubsystemStaticAttr::getDampingFactors),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("car_control")).forGetter(EngineSubsystemStaticAttr::getThrottleInputKeys),
             EngineSoundAttr.CODEC.optionalFieldOf("sounds", EngineSoundAttr.DEFAULT).forGetter(EngineSubsystemStaticAttr::getSounds)
     ).apply(instance, EngineSubsystemStaticAttr::new));

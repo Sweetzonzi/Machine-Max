@@ -131,7 +131,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
         gears.append(dict(gear=index, ratio=total_ratio, tau_w=tau_w,
                           force=force, accel=force / mass, bound=bound))
 
-    # 理想刚性轴系的源转子折算量，用于模型对照；末端动态牵引不以此限制起步加速。
+    # 源转子在离合器锁合、轮胎纯滚动时折算到车身纵向的质量。
     # 字段口径见 references/engineering-model.md §十二。
     launch = None
     inertia = float(getattr(source, "inertia", 0.0) or 0.0)
@@ -142,12 +142,12 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
                       accel=source.max_torque / inertia * r / gears[0]["ratio"])
         if equivalent > 3 * mass:
             notes.append(
-                f"刚性轴系假设：一挡折算惯量 {equivalent / 1000:,.0f} t = {equivalent / mass:.1f} 倍运行质量"
+                f"刚性轴系假设：一挡折算惯量 {equivalent:,.1f} kg = {equivalent / mass:.1f} 倍运行质量"
                 f"（I {inertia:g} kg·m² × i₁²/r²），对应参考加速度 {launch['accel']:.2f} m/s²；"
-                f"末端动态牵引不以此值作为起步加速上限")
+                f"检查离合锁合后源转子升速占用的扭矩")
 
     def traction(v: float, total_ratio: float) -> float:
-        # 红线以上不再给扭矩；求解只在 v ≤ v_red 取点，夹住转速只为消掉浮点边界
+        # 静态极速搜索限于红线内。夹住边界转速，消除浮点误差。
         rpm = min(v * total_ratio / r * 30 / math.pi, source.red_line_rpm)
         tau = source.net_torque(rpm)
         if tau <= 0:

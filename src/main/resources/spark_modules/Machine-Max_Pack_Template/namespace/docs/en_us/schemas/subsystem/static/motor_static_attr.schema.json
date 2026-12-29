@@ -67,15 +67,15 @@
     },
     "inertia": {
       "type": "number",
-      "minimum": 0,
-      "default": 10.0,
-      "description": "Motor system moment of inertia, in kilogram-square meters (kg·m²)."
+      "exclusiveMinimum": 0,
+      "default": 0.04,
+      "description": "Combined inertia of the motor rotor at the source shaft (kg·m²). Exclude downstream gears, wheels and vehicle mass."
     },
     "damping_factors": {
       "type": "array",
       "items": { "type": "number" },
-      "default": [10.0, 0.1, 0.00005],
-      "description": "Motor system resistance coefficients at various orders, constant term, first order term, second order term, ... increasing, in N·m/(rad/s)^n."
+      "default": [0.18, 0.00055, 0.0000003],
+      "description": "Shaft drag coefficients in ascending powers of absolute angular speed (rad/s). Drag torque (N·m) opposes rotation. Motor drag blends in linearly from 0 to 200 rpm."
     },
     "generator_efficiency": {
       "type": "number",

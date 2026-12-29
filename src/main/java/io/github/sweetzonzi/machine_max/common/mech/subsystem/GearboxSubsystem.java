@@ -1,8 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
-import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
-import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerProducer;
-import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.GearboxSubsystemAttr;
 import lombok.Getter;
@@ -15,7 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.*;
 
 @Getter
-public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsumer, IMechPowerProducer {
+public class GearboxSubsystem extends BasicSubsystem {
     public final GearboxSubsystemAttr attr;
     public final double[] gearRatios;//各级实际传动比率 Actual transmission ratio of each gear
     public final int minPositiveGear;
@@ -36,10 +33,6 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
     private boolean lastClutched;
     private long lastClientSoundTick = Long.MIN_VALUE;
     private float remainingSwitchTime = 0.0f;//剩余换挡无动力时间 Remaining no-power time caused by switching gears
-
-    private MechPower receivedPower = MechPower.ZERO;
-    private float feedbackSpeed = 0;
-    private final Map<String, IMechPowerConsumer> energyTargets = new HashMap<>();
 
     public GearboxSubsystem(ISubsystemHost owner, String name, GearboxSubsystemAttr attr) {
         super(owner, name, attr);
@@ -74,7 +67,7 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
             List<String> targets = entry.getValue();
             for (String targetName : targets) sendSignalToTarget(signalChannel, SignalPins.STORAGE, targetName, gear);
         }
-        // 反馈与 local.subsystem_value 的 clutch 同口径：1 表示离合器接合（动力连通），0 表示分离。
+        // 离合读数与 local.subsystem_value 的 clutch 一致。空挡下离合接合也无法传力。
         // 分离包含换挡窗口与自动换挡——那时动力源与下游之间是断开的，踏板在不在无关。
         float clutchEngagement = isClutched() ? 1f : 0f;
         for (var entry : attr.clutchOutputTargets.entrySet()) {
@@ -82,9 +75,13 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
         }
     }
 
+    /**
+     * 物理线程推进换挡计时，倒计时结束时接合离合器。
+     * 动力图在本步控制输入分发完成后采样有效传动比。
+     */
     @Override
     public void onPrePhysicsTick() {
-        distributePower();
+        super.onPrePhysicsTick();
         if (remainingSwitchTime > 0.0f) {
             remainingSwitchTime -= (float) 1 / getPhysicsLevel().getTps();
             if (remainingSwitchTime <= 0.0f) {
@@ -93,78 +90,13 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
         }
     }
 
-    @Override
-    public void onPostPhysicsTick() {
-        super.onPostPhysicsTick();
-        feedbackSpeed = calculateFeedbackSpeed();//更新反馈信号
-    }
-
-    private float calculateFeedbackSpeed() {
-        if (!isDrivelineEngaged()) return 0;
-        var feedbacks = collectFeedbackSpeeds();
-        if (feedbacks.isEmpty()) return 0;
-        float avg = 0;
-        for (float s : feedbacks.values()) avg += s;
-        avg /= feedbacks.size();
-        return (float) (avg * gearRatios[getCurrentGear()]); // 减速比
-    }
-
-    @Override
-    public void onMechPowerReceived(String producerName, MechPower power) {
-        this.receivedPower = power;
-    }
-
-    @Override
-    public float getFeedbackSpeed() {
-        return feedbackSpeed;
-    }
-
-    @Override
-    public void setFeedbackSpeed(float speed) {
-        this.feedbackSpeed = speed;
-    }
-
-    @Override
-    public boolean isPowerPathConnected(String producerName) {
-        return isDrivelineEngaged();
-    }
-
     /**
-     * 动力通路此刻是否真的把输入轴与输出轴连在一起。
-     * <p>
-     * 三个条件缺一不可：离合器接合、不在换挡的无动力窗口里、当前挡位的传动比率不为 0。比率为 0 的
-     * 挡位就是空挡——位置选得到、读数读得出，但两端没有机械联系：动力源据此拿不到反馈、按自由升速
-     * 处理，车轮的转速也传不回输入轴。
-     * <p>
-     * <b>调用线程：</b>物理线程。
+     * 物理线程读取本步接合的输入轴与输出轴速比。
      *
-     * @return 动力通路是否连通；空挡与踩下离合器、换挡窗口一样返回 {@code false}
+     * @return 倒挡为负，前进挡为正，空挡、离合分离和换挡窗口均为零
      */
-    private boolean isDrivelineEngaged() {
-        return isClutched() && remainingSwitchTime <= 0.0f && gearRatios[getCurrentGear()] != 0.0;
-    }
-
-    @Override
-    public Map<String, IMechPowerConsumer> getMechPowerTargets() {
-        return energyTargets;
-    }
-
-    @Override
-    public void rebuildMechPowerTargets() {
-        energyTargets.clear();
-        String target = attr.getPowerOutputTarget();
-        if (target == null || target.isEmpty()) return;
-        IMechPowerConsumer consumer = resolveEnergyTarget(target);
-        if (consumer != null) energyTargets.put(target, consumer);
-    }
-
-    private IMechPowerConsumer resolveEnergyTarget(String targetName) {
-        var sub = getSubPart().findOwnSubsystem(targetName);
-        if (sub instanceof IMechPowerConsumer consumer) return consumer;
-        if (getSubPart().connectors.containsKey(targetName)) {
-            return getSubPart().connectors.get(targetName).mechanicalEnergyPort;
-        }
-        return null;
+    public double engagedRatio() {
+        return isClutched() && !isShifting() ? gearRatios[getCurrentGear()] : 0;
     }
 
     public void switchGear(int gear) {
@@ -173,7 +105,7 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
             if (!getLevel().isClientSide()) { // 换挡逻辑
                 if (isClutched()) {
                     this.remainingSwitchTime = attr.staticAttribute.switchTime;//若未踩离合，开始换挡时间倒计时
-                    setClutched(false);
+                    setClutched(remainingSwitchTime <= 0);
                 }
                 setCurrentGear(gear);//更新当前挡位
             }
@@ -204,22 +136,6 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
      */
     public boolean isShifting() {
         return remainingSwitchTime > 0.0f;
-    }
-
-    private void distributePower() {
-        if (!isDrivelineEngaged()) {
-            pushMechPower(MechPower.EMPTY);
-            return;
-        }
-        float totalPower = receivedPower.power();
-        float avgSpeed = receivedPower.speed();
-        if (Float.isNaN(totalPower) || Float.isNaN(avgSpeed)) {
-            pushMechPower(MechPower.EMPTY);
-            return;
-        }
-        MechPower output = new MechPower(totalPower, avgSpeed / (float) gearRatios[getCurrentGear()]);
-        if (isActive()) pushMechPower(output);
-        else pushMechPower(MechPower.EMPTY);
     }
 
     @Override
@@ -298,9 +214,9 @@ public class GearboxSubsystem extends BasicSubsystem implements IMechPowerConsum
      * 型号的 {@code ratios} 里没有 0 时就没有空挡位置，读数不会出现 0——这一类变速箱只能在前进挡
      * 与倒挡之间切换。倒挡与空挡的数量都由 {@code ratios} 决定，多倒挡的车型最负的那一档是
      * {@code -2}、次之是 {@code -1}；比率 0 的位置是空挡，它同时断开动力通路（见
-     * {@link #isDrivelineEngaged()}），因此读数停在 0 时动力源空转、车轮不驱动。
+     * {@link #engagedRatio()}），此时该动力源只驱动自身转子。
      * <p>
-     * 字段 {@code clutch} 是离合器的接合量：{@code 1} 表示接合（动力连通），{@code 0} 表示分离。
+     * 字段 {@code clutch} 是离合器的接合量，{@code 1} 表示接合，{@code 0} 表示分离。
      * 分离不只在踩下踏板时成立——换挡窗口与自动换挡让 {@link #isClutched()} 为假时同样读到 0。
      * 它与 {@code clutch_outputs} 发出去的值同源同向，因此读频道与直读读数的内容表意一致。
      * 分离是合法的零读数：{@code has_subsystem_value} 仍为真，要区分「分离」与「读不到」看它。

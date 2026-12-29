@@ -1,21 +1,20 @@
 package io.github.sweetzonzi.machine_max.track;
 
 import io.github.sweetzonzi.machine_max.common.mech.signal.TrackControlSignal;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackMath;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 履带控制/驱动的纯数学验证，不触碰物理世界。
+ * 测试台架的单流伺服模型，单独核对多输入分摊与功率换算。
  */
 class TrackMathTest {
 
     @Test
     void singleInputFeedbackReturnsMeasuredSpeed() {
-        assertEquals(7.5f, TrackMath.feedbackForProducer(7.5f, 12f, 12f, 12f, 120f), 1e-5f);
-        assertEquals(-7.5f, TrackMath.feedbackForProducer(-7.5f, -12f, -12f, 12f, 120f), 1e-5f);
+        assertEquals(7.5f, TrackServoReference.feedbackForProducer(7.5f, 12f, 12f, 12f, 120f), 1e-5f);
+        assertEquals(-7.5f, TrackServoReference.feedbackForProducer(-7.5f, -12f, -12f, 12f, 120f), 1e-5f);
     }
 
     @Test
@@ -23,8 +22,8 @@ class TrackMathTest {
         float actual = 9f;
         float total = 6f + 3f;
         float absTotal = 9f;
-        float a = TrackMath.feedbackForProducer(actual, 6f, total, absTotal, 120f);
-        float b = TrackMath.feedbackForProducer(actual, 3f, total, absTotal, 120f);
+        float a = TrackServoReference.feedbackForProducer(actual, 6f, total, absTotal, 120f);
+        float b = TrackServoReference.feedbackForProducer(actual, 3f, total, absTotal, 120f);
         assertEquals(actual, a + b, 1e-5f);
         assertEquals(6f, a, 1e-5f);
         assertEquals(3f, b, 1e-5f);
@@ -32,8 +31,8 @@ class TrackMathTest {
 
     @Test
     void opposingInputsFallBackToCommandWithoutNaN() {
-        float a = TrackMath.feedbackForProducer(4f, 5f, 0f, 10f, 120f);
-        float b = TrackMath.feedbackForProducer(4f, -5f, 0f, 10f, 120f);
+        float a = TrackServoReference.feedbackForProducer(4f, 5f, 0f, 10f, 120f);
+        float b = TrackServoReference.feedbackForProducer(4f, -5f, 0f, 10f, 120f);
         assertEquals(5f, a, 1e-5f);
         assertEquals(-5f, b, 1e-5f);
         assertTrue(Float.isFinite(a) && Float.isFinite(b));
@@ -41,7 +40,7 @@ class TrackMathTest {
 
     @Test
     void feedbackIsClampedToMaxSpeed() {
-        float value = TrackMath.feedbackForProducer(1e6f, 1f, 1f, 1f, 120f);
+        float value = TrackServoReference.feedbackForProducer(1e6f, 1f, 1f, 1f, 120f);
         assertEquals(120f, value, 1e-5f);
     }
 

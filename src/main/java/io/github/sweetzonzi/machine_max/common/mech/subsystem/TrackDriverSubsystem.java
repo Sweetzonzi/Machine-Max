@@ -1,13 +1,8 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
-import com.jme3.bullet.RotationOrder;
 import com.jme3.bullet.joints.New6Dof;
-import com.jme3.bullet.joints.motors.MotorParam;
-import com.jme3.bullet.joints.motors.RotationMotor;
-import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.mech.energy.IMechPowerConsumer;
-import io.github.sweetzonzi.machine_max.common.mech.energy.MechPower;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
@@ -17,50 +12,35 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackMath;
-import io.github.sweetzonzi.machine_max.common.control.RotationalMotorControl;
 import lombok.Getter;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * 履带驱动子系统：只操作主动轮关节的滚动轴。
- *
- * <p>支持多路 {@link MechPower} 汇合（主传动 + 可选转向传动），反馈按各 producer 的
- * 最近一次输入转速比例分摊。本类不持有 {@code TrackLink}，不检查主动轮是否属于某条履带；
- * 只要求连接器已连接、被驱动轮有有限正半径。</p>
- */
-public class TrackDriverSubsystem extends BasicSubsystem implements IMechPowerConsumer {
+/** 履带主动轮提供滚动关节和制动输入，动力图结算后发布实测轮速和驱动力。 */
+public class TrackDriverSubsystem extends BasicSubsystem {
+    private final RollingAxis rolling = new RollingAxis();
+    private final SignalSlotKey[] controls;
     @Getter
     public final TrackDriverSubsystemAttr attr;
     @Getter
     public final AdvancedConnector connector;
-    private final float MAX_SPEED;
-    private final float MAX_DRIVE_TORQUE;
     private final float MAX_BRAKE_TORQUE;
     private final float MAX_HAND_BRAKE_TORQUE;
 
-    /** 目标转速趋近 0 时反推扭矩的分母下限，避免扭矩被无限放大。 */
-    private static final float MIN_SPEED_FOR_TORQUE = 0.25f;
     private static final TrackControlSignal FAIL_SAFE_CONTROL =
             new TrackControlSignal(1f, 0f, false);
 
-    /** producer 名 -> 最近一次收到的机械功率。物理线程写入/读取。 */
-    private final Map<String, MechPower> received = new ConcurrentHashMap<>();
-
-    private volatile float feedbackSpeed = 0f;
-    /** 上一物理步下发给滚动轴电机的驱动扭矩（N·m）；物理线程写，行车记录仪读。 */
+    private volatile float rollingSpeed = 0f;
+    /** 主动轮实际获得的驱动矩，单位 N·m，物理线程写入，行车记录仪读取。 */
     @Getter
     private volatile float driveTorque = 0f;
 
     public TrackDriverSubsystem(ISubsystemHost owner, String name, TrackDriverSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
-        this.MAX_SPEED = attr.staticAttribute.maxSpeed;
-        this.MAX_DRIVE_TORQUE = attr.staticAttribute.maxDriveTorque;
+        controls = SignalPins.TRACK_CONTROL.slotKeys(attr.staticAttribute.controlInputKeys);
         this.MAX_BRAKE_TORQUE = attr.staticAttribute.maxBrakeTorque;
         this.MAX_HAND_BRAKE_TORQUE = attr.staticAttribute.maxHandBrakeTorque;
 
@@ -73,155 +53,59 @@ public class TrackDriverSubsystem extends BasicSubsystem implements IMechPowerCo
         }
     }
 
-    @Override
-    public void onTick() {
-        super.onTick();
-        if (this.connector != null && this.connector.joint instanceof New6Dof joint) {
-            if (RotationOrder.XZY != joint.getRotationOrder()) {
-                joint.setRotationOrder(RotationOrder.XZY);
-            }
-        }
-    }
-
+    /** 物理线程按履带约定设置关节轴序，并让动力图独占滚动轴。 */
     @Override
     public void onPrePhysicsTick() {
         super.onPrePhysicsTick();
-        if (this.connector == null || !(this.connector.joint instanceof New6Dof joint)) {
-            this.driveTorque = 0f;
-            return;
-        }
-        if (this.connector.attachedConnector == null || !isDriveUsable()) {
-            joint.getRotationMotor(0).setMotorEnabled(false);
-            this.driveTorque = 0f;
-            return;
-        }
-
-        TrackControlSignal control = getControlInput();
-
-        RotationMotor rollingMotor = joint.getRotationMotor(0);
-        if (!isActive() || isDestroyed()) {
-            rollingMotor.setMotorEnabled(false);
-            this.driveTorque = 0f;
-            return;
-        }
-
-        float omega = inputSpeed();
-        float torque = 0f;
-        if (control.clutchEngaged()) {
-            for (Map.Entry<String, MechPower> entry : received.entrySet()) {
-                if (!isPowerPathConnected(entry.getKey())) continue;
-                MechPower power = entry.getValue();
-                if (power == null || power.isEmpty()) continue;
-                float speed = power.speed();
-                if (!Float.isFinite(speed)) continue;
-                torque += TrackMath.torqueFromPower(power.power(), speed, MIN_SPEED_FOR_TORQUE);
-            }
-            torque = Math.clamp(torque, -MAX_DRIVE_TORQUE, MAX_DRIVE_TORQUE);
-        }
-        float brakeTorque = control.brakeControl() > 0.01f ? control.brakeControl() * MAX_BRAKE_TORQUE : 0f;
-        float handBrakeTorque = control.handBrakeControl() > 0.01f
-                ? control.handBrakeControl() * MAX_HAND_BRAKE_TORQUE : 0f;
-        float targetOmega = Float.isFinite(control.targetSpeed()) ? control.targetSpeed() / radius() : Float.NaN;
-        Vector3f axis = joint.getAxis(0, null);
-        float actualSpeed = getRollingSpeed();
-        TrackMath.MotorCommand command = TrackMath.singleFlowMotor(
-                Math.clamp(omega, -MAX_SPEED, MAX_SPEED), torque, actualSpeed,
-                targetOmega, brakeTorque + handBrakeTorque, MAX_BRAKE_TORQUE);
-        float motorSpeed = command.speed();
-        if (command.driveTorque() != 0f) {
-            float inverseInertia = RotationalMotorControl.projectedInverseInertia(joint.getBodyA().getInverseInertiaWorld(null), axis)
-                    + RotationalMotorControl.projectedInverseInertia(joint.getBodyB().getInverseInertiaWorld(null), axis);
-            motorSpeed = RotationalMotorControl.driveTarget(command.speed(), command.maxTorque(),
-                    inverseInertia, 1f / getPhysicsLevel().getTps());
-            float direction = Math.signum(command.driveTorque());
-            if (Float.isFinite(targetOmega)) {
-                motorSpeed = direction * Math.min(motorSpeed * direction, targetOmega * direction);
-            }
-        }
-        this.driveTorque = command.driveTorque();
-        rollingMotor.setMotorEnabled(command.maxTorque() > 0f);
-        rollingMotor.set(MotorParam.MaxMotorForce, command.maxTorque());
-        rollingMotor.set(MotorParam.TargetVelocity, -Math.clamp(motorSpeed, -MAX_SPEED, MAX_SPEED));
+        driveTorque = 0;
+        if (connector == null || !(connector.joint instanceof New6Dof joint)) return;
+        RollingAxis.prepare(joint);
     }
 
+    private TrackControlSignal control = FAIL_SAFE_CONTROL;
+
+    /** 物理线程在地面控制器提交完两侧指令后采样一次，转向离合和制动共用这份输入。 */
+    public void sampleDriveControl() {
+        control = isActive() && isDriveUsable() ? getControlInput() : FAIL_SAFE_CONTROL;
+        driveTorque = 0;
+    }
+
+    /** @return 物理线程本步转向离合是否接合。 */
+    public boolean steeringEngaged() { return control.clutchEngaged(); }
+
+    /** @return 物理线程本步主动轮制动容量，N·m。内侧离合分离不影响制动。 */
+    public double brakeDemand() {
+        return isActive() ? Math.clamp(control.brakeControl(), 0, 1) * MAX_BRAKE_TORQUE
+                + Math.clamp(control.handBrakeControl(), 0, 1) * MAX_HAND_BRAKE_TORQUE : 0;
+    }
+
+    /**
+     * 物理线程在车端反馈发布前保存主动轮的实交驱动矩，扣除独立制动行。
+     * @param torque 有符号驱动力矩，N·m
+     */
+    public void reportDrive(double torque) { driveTorque = (float) torque; }
+
+    /**
+     * 物理线程在求解后发布带速和驱动力。离合分离时可测带速，关节脱开时两个频道都归零。
+     */
     @Override
     public void onPostPhysicsTick() {
         super.onPostPhysicsTick();
-        if (this.connector == null || !(this.connector.joint instanceof New6Dof)) {
-            this.feedbackSpeed = 0f;
-            this.driveTorque = 0f;
-            for (String signalKey : attr.speedOutputs.keySet()) {
-                publishFeedback(signalKey, 0f);
-            }
-            for (String signalKey : attr.forceOutputs.keySet()) {
-                publishFeedback(signalKey, 0f);
-            }
-            return;
-        }
-        this.feedbackSpeed = getRollingSpeed();
-
+        New6Dof joint = connector == null ? null : connector.joint;
+        rollingSpeed = rolling.speed(joint);
+        if (joint == null) driveTorque = 0;
+        if (attr.speedOutputs.isEmpty() && attr.forceOutputs.isEmpty()) return;
         float radius = radius();
-        for (String signalKey : attr.speedOutputs.keySet()) {
-            publishFeedback(signalKey, linearSpeed());
-        }
-        for (String signalKey : attr.forceOutputs.keySet()) {
-            publishFeedback(signalKey, radius > 0f ? driveTorque / radius : 0f);
-        }
+        for (String key : attr.speedOutputs.keySet()) publishFeedback(key, rollingSpeed * radius);
+        for (String key : attr.forceOutputs.keySet()) publishFeedback(key, radius > 0 ? driveTorque / radius : 0);
     }
 
     @Override
     public void onVehicleStructureChanged() {
         super.onVehicleStructureChanged();
-        received.clear();
-        feedbackSpeed = 0f;
+        control = FAIL_SAFE_CONTROL;
+        rollingSpeed = 0f;
         driveTorque = 0f;
-    }
-
-    @Override
-    public void onMechPowerReceived(String producerName, MechPower power) {
-        if (producerName == null) return;
-        if (power == null) {
-            received.remove(producerName);
-        } else {
-            received.put(producerName, power);
-        }
-    }
-
-    @Override
-    public float getFeedbackSpeed() {
-        return feedbackSpeed;
-    }
-
-    @Override
-    public float getFeedbackSpeed(String producerName) {
-        if (producerName == null) {
-            return feedbackSpeed;
-        }
-        float actual = feedbackSpeed;
-        float total = 0f;
-        float absTotal = 0f;
-        for (Map.Entry<String, MechPower> entry : received.entrySet()) {
-            if (!isPowerPathConnected(entry.getKey())) continue;
-            MechPower power = entry.getValue();
-            if (power == null || power.isEmpty() || !Float.isFinite(power.speed())) continue;
-            total += power.speed();
-            absTotal += Math.abs(power.speed());
-        }
-        MechPower own = received.get(producerName);
-        if (own == null || own.isEmpty() || !Float.isFinite(own.speed())) {
-            return 0f;
-        }
-        return TrackMath.feedbackForProducer(actual, own.speed(), total, absTotal, MAX_SPEED);
-    }
-
-    @Override
-    public void setFeedbackSpeed(float speed) {
-        this.feedbackSpeed = speed;
-    }
-
-    @Override
-    public boolean isPowerPathConnected(String producerName) {
-        return getControlInput().clutchEngaged() && isDriveUsable();
     }
 
     public boolean isDriveUsable() {
@@ -251,35 +135,20 @@ public class TrackDriverSubsystem extends BasicSubsystem implements IMechPowerCo
     }
 
     public float linearSpeed() {
-        return feedbackSpeed * radius();
+        return rollingSpeed * radius();
     }
 
-    /** 物理线程：动力链折算到主动轮的输入转速，符号包含倒挡。 */
+    /**
+     * 物理线程采集履带行车记录。
+     * @return 转向离合接合时的主动轮实测角速度，单位 rad/s，分离时为零
+     */
     public float inputSpeed() {
-        float speed = 0f;
-        for (Map.Entry<String, MechPower> entry : received.entrySet()) {
-            if (!isPowerPathConnected(entry.getKey())) continue;
-            MechPower power = entry.getValue();
-            if (power != null && !power.isEmpty() && Float.isFinite(power.speed())) speed += power.speed();
-        }
-        return speed;
-    }
-
-    public float linearMaxSpeed() {
-        return MAX_SPEED * radius();
-    }
-
-    public float linearMaxDriveForce() {
-        return radius() > 0f ? MAX_DRIVE_TORQUE / radius() : 0f;
-    }
-
-    public float linearMaxBrakeForce() {
-        return radius() > 0f ? MAX_BRAKE_TORQUE / radius() : 0f;
+        return steeringEngaged() ? rollingSpeed : 0;
     }
 
     private TrackControlSignal getControlInput() {
-        for (String signalKey : attr.staticAttribute.controlInputKeys) {
-            SignalChannel channel = getSignalInputChannels().get(SignalPins.TRACK_CONTROL.slotKey(signalKey));
+        for (int i = 0; i < controls.length; ++i) {
+            SignalChannel channel = getSignalInputChannels().get(controls[i]);
             if (channel == null) continue;
             Object signal = channel.getFirstSignal();
             if (signal == null || signal instanceof EmptySignal) continue;
@@ -290,13 +159,12 @@ public class TrackDriverSubsystem extends BasicSubsystem implements IMechPowerCo
         return FAIL_SAFE_CONTROL;
     }
 
-    /** 物理线程：按 Bullet 的关节轴读取前进为正的实测滚动速度。 */
+    /**
+     * 物理线程按真实关节轴读取两端相对转速。
+     * @return 前进为正的滚动角速度，单位 rad/s，脱开时返回零
+     */
     public float getRollingSpeed() {
-        if (connector == null || !(connector.joint instanceof New6Dof joint)) return 0f;
-        Vector3f axis = joint.getAxis(0, null);
-        Vector3f velocityA = joint.getBodyA().isDynamic() ? joint.getBodyA().getAngularVelocity(null) : Vector3f.ZERO;
-        Vector3f velocityB = joint.getBodyB().isDynamic() ? joint.getBodyB().getAngularVelocity(null) : Vector3f.ZERO;
-        return axis.dot(velocityB.subtract(velocityA));
+        return rolling.speed(connector == null ? null : connector.joint);
     }
 
     @Override
