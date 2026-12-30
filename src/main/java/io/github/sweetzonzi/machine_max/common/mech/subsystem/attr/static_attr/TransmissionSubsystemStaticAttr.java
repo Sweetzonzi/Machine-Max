@@ -26,6 +26,7 @@ public class TransmissionSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<TransmissionSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.STRING.optionalFieldOf("diff_lock", "auto").forGetter(TransmissionSubsystemStaticAttr::getDiffLock),
             Codec.FLOAT.optionalFieldOf("diff_lock_sensitivity", 1f).forGetter(TransmissionSubsystemStaticAttr::getDiffLockSensitivity),
             Codec.FLOAT.optionalFieldOf("auto_diff_lock_threshold", 10f).forGetter(TransmissionSubsystemStaticAttr::getAutoDiffLockThreshold),
@@ -35,13 +36,14 @@ public class TransmissionSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public TransmissionSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             String diffLock,
             float diffLockSensitivity,
             float autoDiffLockThreshold,
             List<String> manualDiffLockInputChannels,
             BasicSoundAttr sounds
     ) {
-        super(basicAttr, sounds);
+        super(basicAttr, sounds, particleAttr);
         this.diffLock = diffLockMode.valueOf(diffLock.toUpperCase());
         this.diffLockSensitivity = diffLockSensitivity;
         this.autoDiffLockThreshold = autoDiffLockThreshold;

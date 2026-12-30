@@ -35,6 +35,7 @@ public class WarheadSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public static final MapCodec<WarheadSubsystemStaticAttr> CODEC =
             RecordCodecBuilder.mapCodec(instance -> instance.group(
                     BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+                    BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
                     WarheadSoundAttr.CODEC.optionalFieldOf("sounds", WarheadSoundAttr.DEFAULT)
                             .forGetter(WarheadSubsystemStaticAttr::getSounds),
                     FuzeModuleAttr.CODEC.codec()
@@ -76,10 +77,10 @@ public class WarheadSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      */
     private final boolean defaultArmed;
 
-    public WarheadSubsystemStaticAttr(BasicAttr basicAttr, WarheadSoundAttr sounds,
+    public WarheadSubsystemStaticAttr(BasicAttr basicAttr, BasicParticleAttr particleAttr, WarheadSoundAttr sounds,
                                       FuzeModuleAttr fuze, ChargeModuleAttr charge,
                                       List<String> controlInputs, boolean defaultArmed) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.sounds = sounds;
         this.fuze = fuze;
         this.charge = charge;

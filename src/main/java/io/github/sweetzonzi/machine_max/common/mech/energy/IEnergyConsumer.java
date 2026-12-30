@@ -19,6 +19,14 @@ public interface IEnergyConsumer {
      */
     default float getPriority() { return 1.0f; }
 
+    /**
+     * 主线程在设备挂接与拓扑重建时读取型号能力，物理步内不得改变。
+     * 仅使用整笔支付的设备可以跳过持续供需登记。
+     *
+     * @return 需要参与电网周期结算时为真
+     */
+    default boolean requiresPowerConnection() { return true; }
+
     /** 是否在电网中处于激活状态 */
     default boolean isElectricActive() { return true; }
 }

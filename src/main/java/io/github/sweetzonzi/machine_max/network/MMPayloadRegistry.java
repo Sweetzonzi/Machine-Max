@@ -145,8 +145,10 @@ public class MMPayloadRegistry {
         // 42.0.0 座椅同步操作者的武器跟踪许可。
         // 43.0.0 武器站同步射速档，开火段与全量声音状态携带实际 RPM。
         // 44.0.0 武器站同步射击模式键。
+        // 45.0.0 子系统批次在武器事件之后携带推进器点火事件表。
         // 46.0.0 命中包、部件登记与挂入快照的弹痕记录携带命中箱骨骼名。
-        final PayloadRegistrar sync = event.registrar("sync:46.0.0");
+        // 47.0.0 同时包含推进器点火批次和材料弹痕字段。
+        final PayloadRegistrar sync = event.registrar("sync:47.0.0");
         sync.playToClient(ProjectileTablePayload.TYPE, ProjectileTablePayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>((packet, context) -> packet.install()));
         sync.playToClient(SimulationScalePayload.TYPE, SimulationScalePayload.STREAM_CODEC,

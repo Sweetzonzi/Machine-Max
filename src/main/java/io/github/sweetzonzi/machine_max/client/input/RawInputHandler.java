@@ -549,6 +549,8 @@ public class RawInputHandler {
                 List<ControlBinding> bindings = sub.getControlGroupSet().getMergedBindings();
                 for (int i = 0; i < bindings.size(); i++) {
                     ControlBinding binding = bindings.get(i);
+                    // PRESS 在物理按下边沿分派，同一刻内按下和松开时也只投递一次。
+                    if (binding.action == BindingAction.PRESS) continue;
                     int index = i;
                     InputConstants.Key inputKey = InputConstants.getKey(binding.trigger);
                     KeyHooks.EVENT(inputKey)
@@ -601,8 +603,32 @@ public class RawInputHandler {
      */
     @SubscribeEvent
     public static void handleInteractMouse(InputEvent.MouseButton.Post event) {
+        if (event.getAction() == GLFW.GLFW_PRESS) {
+            pressBinding(Minecraft.getInstance(), InputConstants.Type.MOUSE.getOrCreate(event.getButton()));
+        }
         if (KeyBinding.generalInteractKey.matchesMouse(event.getButton())) {
             handleInteraction(Minecraft.getInstance(), event.getAction());
+        }
+    }
+
+    /**
+     * 客户端主线程按当前座位和控制组分派一次性按键事件。只从真实按下边沿调用，忽略长按重复和界面输入。
+     *
+     * @param minecraft 当前客户端
+     * @param key 本次按下的键盘或鼠标键
+     */
+    private static void pressBinding(Minecraft minecraft, InputConstants.Key key) {
+        if (minecraft.player == null || minecraft.screen != null || minecraft.getOverlay() != null
+                || WeaponSelectorOverlay.isOpen()) return;
+        var controlled = ((IEntityMixin) minecraft.player).machine_Max$getControllingSubsystem();
+        if (!(controlled instanceof AbstractControllableSubsystem sub)) return;
+        var bindings = sub.getControlGroupSet().getMergedBindings();
+        for (int i = 0; i < bindings.size(); i++) {
+            var binding = bindings.get(i);
+            if (binding.action != BindingAction.PRESS || !binding.trigger.equals(key.getName())) continue;
+            var host = sub.getSubPart();
+            PacketDistributor.sendToServer(new ControlBindingPayload(host.getId(), host.subsystemIndex(sub), i, 0));
+            sub.sendBindingSignal(i, 0);
         }
     }
 
@@ -620,14 +646,14 @@ public class RawInputHandler {
         var eyesight = minecraft.player.getData(MMAttachments.getENTITY_EYESIGHT().get());
         if (action == GLFW.GLFW_PRESS) eyesight.clientInteract();
 
-        // 默认 F 同时绑定交互和换手。只为装备架消耗同键点击，保留空处和独立键位的换手操作。
+        // 默认 F 同时绑定交互和换手。进入空座或操作展示位时优先交互，空处和独立键位保留换手。
         KeyMapping swap = minecraft.options.keySwapOffhand;
         if (!swap.isActiveAndMatches(KeyBinding.generalInteractKey.getKey())) return;
         var box = eyesight.getPreferredInteractBox();
         if (box == null) return;
         for (var target : box.getInteractTargets()) {
             if (!target.isInteractable()) continue;
-            if (target instanceof ItemDisplaySubsystem) swap.consumeClick();
+            if (target instanceof ItemDisplaySubsystem || target instanceof SeatSubsystem) swap.consumeClick();
             break;
         }
     }
@@ -640,6 +666,9 @@ public class RawInputHandler {
     @SubscribeEvent
     public static void handleVanillaInputs(InputEvent.Key event) {
         Minecraft minecraft = Minecraft.getInstance();
+        if (event.getAction() == GLFW.GLFW_PRESS) {
+            pressBinding(minecraft, InputConstants.getKey(event.getKey(), event.getScanCode()));
+        }
         if (KeyBinding.generalInteractKey.matches(event.getKey(), event.getScanCode())) {
             handleInteraction(minecraft, event.getAction());
         }

@@ -16,6 +16,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyDynamics;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyTopology;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AdvancedConnector;
@@ -59,6 +60,10 @@ public class SubsystemController implements ISignalBus {
     private List<WeaponControllerSubsystem> weaponStations = List.of();
     @Getter(lombok.AccessLevel.NONE)
     private List<LauncherSubsystem> weaponTubes = List.of();
+    /** 按宿主安装顺序发布，外部控制器按实例选择设备，不同部件允许同名。 */
+    private volatile List<ThrusterSubsystem> thrusters = List.of();
+    @Getter(lombok.AccessLevel.NONE)
+    private final ThrusterForces thrust = new ThrusterForces();
     public final EnergyGrid energyGrid = new EnergyGrid();
     private static final ThreadLocal<Level> PRE_PHYSICS_LEVEL = new ThreadLocal<>();
 
@@ -202,7 +207,8 @@ public class SubsystemController implements ISignalBus {
         pendingValues.clear();
         for (Map.Entry<Integer, Map<Integer, List<SynchedEntityData.DataValue<?>>>> byPart : grouped.entrySet()) {
             DestroyableObject holder = ObjectManager.getDestroyableObject(level, byPart.getKey());
-            if (!(holder instanceof SubPart subPart)) {
+            if (!(holder instanceof SubPart subPart) || subPart.part.assembly == null
+                    || subPart.part.assembly.getSubsystemController() != this) {
                 MachineMax.LOGGER.warn("丢弃子系统同步条目：维度{}没有子零件 id={}",
                         level.dimension().location(), byPart.getKey());
                 continue;
@@ -252,6 +258,7 @@ public class SubsystemController implements ISignalBus {
      * @param batch 同一装配体的状态与有序事件
      */
     public void mergeSyncBatch(SubsystemSyncPayload batch) {
+        if (!level.isClientSide() || assembly != null && !assembly.getAssemblyId().equals(batch.assemblyId())) return;
         for (var entry : batch.entries()) {
             var target = resolve(entry.subPartId(), entry.subsystemIndex());
             if (target == null) return;
@@ -261,6 +268,7 @@ public class SubsystemController implements ISignalBus {
                 if (i < 0 || i >= items.length || items[i] == null
                         || items[i].getAccessor().serializer() != field.serializer()) return;
                 if (target instanceof LauncherSubsystem tube && !tube.validField(field, this)) return;
+                if (target instanceof ThrusterSubsystem jet && !jet.validField(field)) return;
             }
         }
         if (!batch.events().isEmpty() && hasBaseline) {
@@ -270,6 +278,22 @@ public class SubsystemController implements ISignalBus {
                     if (!(resolve(fire.part(), fire.index()) instanceof LauncherSubsystem tube)
                             || !tube.validateFire(fire, this, cycle)) return;
                 } else if (event instanceof WeaponEvent.Mark mark && !mark.apply(this, false)) return;
+            }
+        }
+        // 先用到达前的设备基线消费有序事件。事件目标脱离、序号过期或类型变化时只丢弃该次点火。
+        if (hasBaseline) {
+            for (var event : batch.ignitions()) {
+                if (resolve(event.subPartId(), event.subsystemIndex()) instanceof ThrusterSubsystem jet
+                        && allSubsystems.contains(jet) && jet.getSubPart().part.assembly.getAssemblyId().equals(batch.assemblyId())) {
+                    jet.receiveIgnition(event);
+                }
+            }
+        }
+        if (!thrusters.isEmpty()) {
+            for (var entry : batch.entries()) {
+                if (resolve(entry.subPartId(), entry.subsystemIndex()) instanceof ThrusterSubsystem jet) {
+                    jet.mergeSequence(entry.values(), batch.full());
+                }
             }
         }
         if (batch.full()) pendingValues.clear();
@@ -298,6 +322,7 @@ public class SubsystemController implements ISignalBus {
         pendingValues.clear();
         hasBaseline = false;
         for (var tube : weaponTubes) tube.stopClientFmodFire();
+        for (var jet : thrusters) jet.stopPresentation();
         for (var station : weaponStations) station.resetAim();
     }
 
@@ -316,17 +341,60 @@ public class SubsystemController implements ISignalBus {
         if (level.isClientSide()) return;
         List<SubsystemSyncPayload.Entry> entries = new ArrayList<>();
         Set<AbstractSubsystem> snapshot = allSubsystems;
+        List<IgnitionEvent> ignitions = null;
         for (AbstractSubsystem subsystem : snapshot) {
             if (subsystem == null) continue;
+            if (subsystem instanceof ThrusterSubsystem jet) {
+                if (ignitions == null) ignitions = new ArrayList<>();
+                jet.collectSync(ignitions);
+            }
             List<SynchedEntityData.DataValue<?>> dirty = subsystem.packDirtyValues();
             if (dirty.isEmpty()) continue;
             SubPart host = subsystem.getSubPart();
             entries.add(new SubsystemSyncPayload.Entry(host.getId(), host.subsystemIndex(subsystem), dirty));
         }
-        if (entries.isEmpty() && weaponEvents.isEmpty()) return;
-        var batch = new SubsystemSyncPayload(assemblyId, entries, false, weaponEvents);
+        if (ignitions == null) ignitions = List.of();
+        if (entries.isEmpty() && weaponEvents.isEmpty() && ignitions.isEmpty()) return;
+        var batch = new SubsystemSyncPayload(assemblyId, entries, false, weaponEvents, ignitions);
         weaponEvents = List.of();
         VehicleRoiManager.sendRuntime((ServerLevel) level, assembly, batch);
+    }
+
+    @Getter(lombok.AccessLevel.NONE)
+    private final AssemblyDynamics.Step physicsStep = new AssemblyDynamics.Step();
+
+    /**
+     * 宿主在求解前控制逻辑开始时调用。物理线程独占作用域，结束时须在 finally 中关闭。
+     *
+     * @param owner 持有本控制器的装配体
+     * @param dt 本步时长，s。无效值不提供施力接口
+     */
+    public void beginPhysicsStep(IPartAssembly owner, double dt) {
+        if (owner.getSubsystemController() != this || owner.getLevel() != level) {
+            throw new IllegalArgumentException("Wrong assembly physics owner");
+        }
+        physicsStep.begin(owner, dt);
+        if (physicsStep.seconds() > 0 && !thrusters.isEmpty()) thrust.begin(thrusters, physicsStep);
+    }
+
+    /** 物理线程在宿主退出求解前回调时解除本步借用。 */
+    public void endPhysicsStep() {
+        try {
+            if (physicsStep.seconds() > 0) thrust.end();
+        } finally {
+            physicsStep.end();
+        }
+    }
+
+    /**
+     * 物理线程查询来源对应的连通分量，供控制器、设备和外部宿主共同使用。
+     *
+     * @param source 本步施力来源
+     * @return 来源不可用或不在当前权威物理步时返回 null
+     */
+    @Nullable
+    public AssemblyDynamics dynamics(SubPart source) {
+        return physicsStep.dynamics(source);
     }
 
     /** 物理 tick 前调用所有子系统的 onPrePhysicsTick（物理引擎步进前更新控制量） */
@@ -346,7 +414,10 @@ public class SubsystemController implements ISignalBus {
                     subsystem.onPrePhysicsTick();
                 }
             }
-            energyGrid.prePhysicsTick(getPhysicsTps());
+            double dt = physicsStep.seconds();
+            if (dt > 0) thrust.preparePower();
+            energyGrid.prePhysicsTick(dt > 0 ? (float) (1d / dt) : getPhysicsTps());
+            if (dt > 0) thrust.deliver();
         } finally {
             if (previous == null) PRE_PHYSICS_LEVEL.remove();
             else PRE_PHYSICS_LEVEL.set(previous);
@@ -443,6 +514,8 @@ public class SubsystemController implements ISignalBus {
                 .map(WeaponControllerSubsystem.class::cast).toList();
         weaponTubes = ordered.stream().filter(LauncherSubsystem.class::isInstance)
                 .map(LauncherSubsystem.class::cast).toList();
+        thrusters = ordered.stream().filter(ThrusterSubsystem.class::isInstance)
+                .map(ThrusterSubsystem.class::cast).toList();
         allSubsystems = Collections.unmodifiableSet(ordered);
         bindingRevision++;
     }
@@ -469,7 +542,10 @@ public class SubsystemController implements ISignalBus {
 
     /** 脱离生命周期；转移给其它装配体的实例保持订阅与 attach 状态，由接收方按新顺序注册。 */
     private void detachSubsystem(AbstractSubsystem subSystem, boolean transferToAnotherVehicle) {
-        if (transferToAnotherVehicle) return;
+        if (transferToAnotherVehicle) {
+            if (subSystem instanceof ThrusterSubsystem thruster) thruster.transferred();
+            return;
+        }
         subSystem.detachIfAttached();
         unsubscribe(subSystem);
     }
@@ -535,7 +611,7 @@ public class SubsystemController implements ISignalBus {
             SubPart host = subsystem.getSubPart();
             entries.add(new SubsystemSyncPayload.Entry(host.getId(), host.subsystemIndex(subsystem), values));
         }
-        return entries.isEmpty() ? null : new SubsystemSyncPayload(assemblyId, entries, true, List.of());
+        return entries.isEmpty() ? null : new SubsystemSyncPayload(assemblyId, entries, true, List.of(), List.of());
     }
 
     /**

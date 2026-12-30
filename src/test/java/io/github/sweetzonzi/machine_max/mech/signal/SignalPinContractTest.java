@@ -287,6 +287,7 @@ class SignalPinContractTest {
     void builtInSignalPinRegistryIsCompleteAndConsistent() {
         assertSame(SignalPins.ARMED, SignalPins.byId("armed"));
         assertSame(SignalPins.DETONATE, SignalPins.byId("detonate"));
+        assertSame(SignalPins.IGNITE, SignalPins.byId("ignite"));
         assertSame(SignalPins.HAND_BRAKE, SignalPins.byId("hand_brake"));
         assertSame(SignalPins.TOGGLE_HAND_BRAKE, SignalPins.byId("toggle_hand_brake"));
         assertSame(SignalPins.AMMO_SELECT, SignalPins.byId("ammo_select"));
@@ -297,6 +298,7 @@ class SignalPinContractTest {
         assertTrue(SignalPins.DETONATE.playerControllable());
         assertFalse(SignalPins.STORAGE.playerControllable());
         assertFalse(SignalPins.ANIM_EVENT.playerControllable());
-        assertEquals(21, SignalPins.all().size());
+        assertTrue(SignalPins.IGNITE.playerControllable());
+        assertEquals(22, SignalPins.all().size());
     }
 }

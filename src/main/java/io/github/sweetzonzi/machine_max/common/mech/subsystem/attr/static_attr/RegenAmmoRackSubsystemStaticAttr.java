@@ -38,6 +38,7 @@ public class RegenAmmoRackSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public static final MapCodec<RegenAmmoRackSubsystemStaticAttr> CODEC =
             RecordCodecBuilder.<RegenAmmoRackSubsystemStaticAttr>mapCodec(instance -> instance.group(
                     BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+                    BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
                     Codec.INT.fieldOf("capacity")
                             .forGetter(RegenAmmoRackSubsystemStaticAttr::getCapacity),
                     Codec.FLOAT.optionalFieldOf("regen_per_minute", 0f)
@@ -55,13 +56,14 @@ public class RegenAmmoRackSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public RegenAmmoRackSubsystemStaticAttr(
             BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             int capacity,
             float regenPerMinute,
             boolean regenRoundByRound,
             float energyCostPerRound,
             float regenDelay,
             BasicSoundAttr sounds) {
-        super(basicAttr, sounds);
+        super(basicAttr, sounds, particleAttr);
         this.capacity = capacity;
         this.regenPerMinute = regenPerMinute;
         this.regenRoundByRound = regenRoundByRound;

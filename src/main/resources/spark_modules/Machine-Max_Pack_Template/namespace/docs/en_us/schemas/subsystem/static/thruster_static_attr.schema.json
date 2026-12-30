@@ -1,0 +1,253 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/static/thruster_static_attr.json",
+  "title": "Fixed-axis thruster model",
+  "description": "Each installation responds to its own throttle and ignition requests. Define continuous thrust, ignition, or both.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "const": "machine_max:thruster"
+    },
+    "basic_durability": {
+      "$ref": "basic_static_attr.schema.json#/properties/basic_durability"
+    },
+    "pass_damage": {
+      "$ref": "basic_static_attr.schema.json#/properties/pass_damage"
+    },
+    "limit_damage": {
+      "$ref": "basic_static_attr.schema.json#/properties/limit_damage"
+    },
+    "hidden": {
+      "$ref": "basic_static_attr.schema.json#/properties/hidden"
+    },
+    "max_thrust": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "description": "Continuous thrust at full throttle in N. Zero selects ignition only."
+    },
+    "response_time": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "description": "Seconds for a full linear throttle change in either direction. Zero gives immediate response."
+    },
+    "max_power": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "description": "Electrical power at full throttle in W. Delivered power limits continuous thrust."
+    },
+    "control_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "uniqueItems": true,
+      "default": ["thruster_control"],
+      "description": "Ordered throttle and ignite channels. Earlier channels win ties. An empty list allows direct host control only."
+    },
+    "ignition": {
+      "description": "Prepay once on acceptance, deliver the starting impulse once, then run each stage in order.",
+      "type": "object",
+      "properties": {
+        "impulse": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Starting impulse in N·s."
+        },
+        "energy": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Energy prepaid for this entire ignition in J."
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "thrust": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "Constant thrust in N."
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "Stage duration in seconds."
+              }
+            },
+            "required": [
+              "thrust",
+              "duration"
+            ],
+            "additionalProperties": false
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": ["impulse"],
+          "properties": {
+            "impulse": {
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        {
+          "required": ["stages"],
+          "properties": {
+            "stages": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "sounds": {
+      "type": "object",
+      "properties": {
+        "on_activate": {
+          "$ref": "../../base/sound_event.schema.json"
+        },
+        "on_deactivate": {
+          "$ref": "../../base/sound_event.schema.json"
+        },
+        "on_destroyed": {
+          "$ref": "../../base/sound_event.schema.json"
+        },
+        "on_ignite": {
+          "$ref": "../../base/sound_event.schema.json"
+        },
+        "working": {
+          "$ref": "../../base/sound_event.schema.json"
+        }
+      },
+      "additionalProperties": false
+    },
+    "particles": {
+      "type": "object",
+      "properties": {
+        "on_destroyed": {
+          "$ref": "particles.schema.json#/properties/on_destroyed"
+        },
+        "on_ignite": {
+          "type": "array",
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "../../base/resource_location.schema.json"
+          },
+          "default": [],
+          "description": "Play once at each nozzle per accepted ignition."
+        },
+        "working": {
+          "type": "array",
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "../../base/resource_location.schema.json"
+          },
+          "default": [],
+          "description": "Reuse one emitter per locator and effect while thrust is positive."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["type"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "required": ["max_thrust"],
+        "properties": {
+          "max_thrust": {
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "then": {},
+      "else": {
+        "required": ["ignition"],
+        "properties": {
+          "max_power": {
+            "const": 0
+          },
+          "response_time": {
+            "const": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": ["ignition"]
+        }
+      },
+      "then": {
+        "properties": {
+          "sounds": {
+            "properties": {
+              "on_ignite": false
+            }
+          },
+          "particles": {
+            "properties": {
+              "on_ignite": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "examples": [
+    {
+      "type": "machine_max:thruster",
+      "basic_durability": 60,
+      "max_thrust": 1000,
+      "response_time": 0.1,
+      "control_inputs": ["jet"],
+      "ignition": {
+        "impulse": 600,
+        "stages": [
+          {
+            "thrust": 1600,
+            "duration": 0.1
+          },
+          {
+            "thrust": 800,
+            "duration": 0.1
+          }
+        ]
+      },
+      "sounds": {
+        "on_ignite": {
+          "sound_id": "machine_max:projectile.fire.mini",
+          "range": 32
+        },
+        "working": {
+          "sound_id": "machine_max:subsystem.motor.elec_3000",
+          "range": 48
+        }
+      },
+      "particles": {
+        "on_ignite": ["machine_max:thruster_flash"],
+        "working": ["machine_max:thruster_plume"],
+        "on_destroyed": ["machine_max:burning_smoke"]
+      }
+    }
+  ]
+}

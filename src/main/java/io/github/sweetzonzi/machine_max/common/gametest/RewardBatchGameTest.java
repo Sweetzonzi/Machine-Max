@@ -192,9 +192,8 @@ public final class RewardBatchGameTest {
         var host = part.rootSubPart;
         var definition = ResourceLocation.parse("machine_max:gametest_critical_reward");
         MMDynamicRes.STATIC_SUBSYSTEM_ATTRS.put(definition, new BasicSubsystemStaticAttr(
-                new BasicSubsystemStaticAttr.BasicAttr(20f, false, false, true,
-                        BasicSubsystemStaticAttr.BasicParticleAttr.DEFAULT),
-                BasicSubsystemStaticAttr.BasicSoundAttr.DEFAULT));
+                new BasicSubsystemStaticAttr.BasicAttr(20f, false, false, true),
+                BasicSubsystemStaticAttr.BasicSoundAttr.DEFAULT, BasicSubsystemStaticAttr.BasicParticleAttr.DEFAULT));
         try (var first = new RewardTestPlayer(helper); var second = new RewardTestPlayer(helper)) {
             var subsystem = new ModularSubsystem(host, "reward_probe", new BasicSubsystemDynamicAttr(definition)) {
                 @Override

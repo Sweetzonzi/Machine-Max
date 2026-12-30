@@ -89,6 +89,7 @@ public class CouplerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<CouplerSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.FLOAT.fieldOf("capture_distance").forGetter(CouplerSubsystemStaticAttr::getCaptureDistance),
             Codec.FLOAT.fieldOf("lock_distance").forGetter(CouplerSubsystemStaticAttr::getLockDistance),
             Codec.FLOAT.optionalFieldOf("max_capture_force", 5f)
@@ -109,13 +110,14 @@ public class CouplerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
                     .forGetter(CouplerSubsystemStaticAttr::isSeparationApplyOnCenter),
             CouplerSoundAttr.CODEC.optionalFieldOf("sounds", CouplerSoundAttr.DEFAULT)
                     .forGetter(CouplerSubsystemStaticAttr::getSounds)
-    ).apply(instance, (basic, capture, lock, force, angle, speed, rearm, impulse, direction,
+    ).apply(instance, (basic, particleAttr, capture, lock, force, angle, speed, rearm, impulse, direction,
                        commandOnly, onCenter, sounds) ->
-            new CouplerSubsystemStaticAttr(basic, capture, lock, force, angle, speed, rearm,
+            new CouplerSubsystemStaticAttr(basic, particleAttr, capture, lock, force, angle, speed, rearm,
                     impulse, direction.orElse(null), commandOnly, onCenter, sounds)));
 
     public CouplerSubsystemStaticAttr(
             BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             float captureDistance,
             float lockDistance,
             float maxCaptureForce,
@@ -128,7 +130,7 @@ public class CouplerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             boolean separationApplyOnCenter,
             CouplerSoundAttr sounds
     ) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         requireFinite("capture_distance", captureDistance);
         requireFinite("lock_distance", lockDistance);
         requireFinite("max_capture_force", maxCaptureForce);

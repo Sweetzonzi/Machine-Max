@@ -25,14 +25,15 @@ public class ReactiveArmorSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public static final MapCodec<ReactiveArmorSubsystemStaticAttr> CODEC =
             RecordCodecBuilder.mapCodec(instance -> instance.group(
                     BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+                    BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
                     Codec.FLOAT.optionalFieldOf("trigger_penetration", 50f)
                             .forGetter(ReactiveArmorSubsystemStaticAttr::getTriggerPenetration),
                     BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT)
                             .forGetter(BasicSubsystemStaticAttr::getSoundAttr)
             ).apply(instance, ReactiveArmorSubsystemStaticAttr::new));
 
-    public ReactiveArmorSubsystemStaticAttr(BasicAttr basicAttr, float triggerPenetration, BasicSoundAttr soundAttr) {
-        super(basicAttr, soundAttr);
+    public ReactiveArmorSubsystemStaticAttr(BasicAttr basicAttr, BasicParticleAttr particleAttr, float triggerPenetration, BasicSoundAttr soundAttr) {
+        super(basicAttr, soundAttr, particleAttr);
         // 负阈值等于"任何命中都引爆"，与"低于阈值不引爆"的语义冲突，构造期钳到 0
         this.triggerPenetration = Math.max(0f, triggerPenetration);
     }

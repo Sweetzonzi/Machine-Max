@@ -10,6 +10,7 @@ import java.util.List;
 public final class ItemDisplaySubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public static final MapCodec<ItemDisplaySubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.STRING.listOf().optionalFieldOf("interact_inputs", List.of("interact")).forGetter(attr -> attr.interactInputs),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr)
     ).apply(instance, ItemDisplaySubsystemStaticAttr::new));
@@ -20,11 +21,13 @@ public final class ItemDisplaySubsystemStaticAttr extends BasicSubsystemStaticAt
      * 内容包加载时构造型号，固定交互区可投递的频道。
      *
      * @param basicAttr 耐久及伤害传递配置
+     * @param particleAttr 通用粒子配置
      * @param interactInputs 接受的交互频道，缺省为 interact
      * @param sounds 启用、停用和摧毁音效
      */
-    private ItemDisplaySubsystemStaticAttr(BasicAttr basicAttr, List<String> interactInputs, BasicSoundAttr sounds) {
-        super(basicAttr, sounds);
+    private ItemDisplaySubsystemStaticAttr(BasicAttr basicAttr, BasicParticleAttr particleAttr,
+                                           List<String> interactInputs, BasicSoundAttr sounds) {
+        super(basicAttr, sounds, particleAttr);
         this.interactInputs = List.copyOf(interactInputs);
     }
 

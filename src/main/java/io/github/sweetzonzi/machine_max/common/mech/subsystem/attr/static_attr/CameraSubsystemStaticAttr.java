@@ -3,12 +3,8 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import io.github.sweetzonzi.machine_max.common.visual.HudLayout;
 import lombok.Getter;
-import net.minecraft.resources.ResourceLocation;
-import org.jetbrains.annotations.Nullable;
 import java.util.List;
-import java.util.Optional;
 
 /** 可转摄像头配置；角度与行程使用度，转速使用度／秒，稳定标志控制镜头自身的观察目标。 */
 @Getter
@@ -34,18 +30,8 @@ public class CameraSubsystemStaticAttr extends AbstractViewpointSubsystemStaticA
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT)
                     .forGetter(BasicSubsystemStaticAttr::getSoundAttr),
-            Codec.FLOAT.optionalFieldOf("base_zoom", 1f)
-                    .forGetter(CameraSubsystemStaticAttr::getBaseZoom),
-            Codec.FLOAT.optionalFieldOf("max_zoom", 1f)
-                    .forGetter(CameraSubsystemStaticAttr::getMaxZoom),
-            ResourceLocation.CODEC.optionalFieldOf("scope_hud_layout", HudLayout.EMPTY)
-                    .forGetter(CameraSubsystemStaticAttr::getScopeHudLayout),
-            Codec.STRING.listOf().optionalFieldOf("discovery_inputs", List.of("camera_sight"))
-                    .forGetter(CameraSubsystemStaticAttr::getDiscoveryInputs),
-            Codec.BOOL.optionalFieldOf("allow_cycle", true)
-                    .forGetter(CameraSubsystemStaticAttr::isAllowCycle),
-            ViewpointTargeting.CODEC.optionalFieldOf("targeting")
-                    .forGetter(attr -> Optional.ofNullable(attr.getTargeting())),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
+            Viewpoint.CODEC.forGetter(AbstractViewpointSubsystemStaticAttr::viewpoint),
             Codec.BOOL.optionalFieldOf("vertical_stabilized", false)
                     .forGetter(CameraSubsystemStaticAttr::isVerticalStabilized),
             Codec.BOOL.optionalFieldOf("horizontal_stabilized", false)
@@ -62,21 +48,13 @@ public class CameraSubsystemStaticAttr extends AbstractViewpointSubsystemStaticA
                     .forGetter(CameraSubsystemStaticAttr::getYawSpeed),
             Codec.STRING.listOf().optionalFieldOf("tracking_target_inputs", List.of("tracking_target"))
                     .forGetter(CameraSubsystemStaticAttr::getTrackingTargetInputs)
-    ).apply(instance, (basic, sounds, baseZoom, maxZoom, hud, discovery, cycle, targeting,
-                       verticalStabilized, horizontalStabilized, minPitch, maxPitch, yawLimit,
-                       pitchSpeed, yawSpeed, trackingTargetInputs) ->
-            new CameraSubsystemStaticAttr(basic, sounds, baseZoom, maxZoom, hud, discovery, cycle,
-                    targeting.orElse(null), verticalStabilized, horizontalStabilized, minPitch, maxPitch,
-                    yawLimit, pitchSpeed, yawSpeed, trackingTargetInputs)));
+    ).apply(instance, CameraSubsystemStaticAttr::new));
 
-    public CameraSubsystemStaticAttr(BasicAttr basic, BasicSoundAttr sounds,
-                                      float baseZoom, float maxZoom, ResourceLocation hud,
-                                      List<String> discovery, boolean cycle,
-                                      @Nullable ViewpointTargeting targeting,
-                                      boolean verticalStabilized, boolean horizontalStabilized,
+    public CameraSubsystemStaticAttr(BasicAttr basic, BasicSoundAttr sounds, BasicParticleAttr particles,
+                                     Viewpoint viewpoint, boolean verticalStabilized, boolean horizontalStabilized,
                                       float minPitch, float maxPitch, float yawLimit,
                                       float pitchSpeed, float yawSpeed, List<String> trackingTargetInputs) {
-        super(basic, sounds, baseZoom, maxZoom, hud, discovery, cycle, targeting);
+        super(basic, sounds, particles, viewpoint);
         this.verticalStabilized = verticalStabilized;
         this.horizontalStabilized = horizontalStabilized;
         this.minPitch = minPitch;
@@ -84,7 +62,7 @@ public class CameraSubsystemStaticAttr extends AbstractViewpointSubsystemStaticA
         this.yawLimit = yawLimit;
         this.pitchSpeed = pitchSpeed;
         this.yawSpeed = yawSpeed;
-        this.trackingTargetInputs = trackingTargetInputs;
+        this.trackingTargetInputs = List.copyOf(trackingTargetInputs);
     }
 
     @Override

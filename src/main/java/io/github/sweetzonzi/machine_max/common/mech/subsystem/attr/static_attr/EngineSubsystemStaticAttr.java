@@ -68,6 +68,7 @@ public class EngineSubsystemStaticAttr extends BasicSubsystemStaticAttr implemen
 
     public static final MapCodec<EngineSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.FLOAT.fieldOf("max_power").forGetter(EngineSubsystemStaticAttr::getMaxPower),
             Codec.FLOAT.fieldOf("max_torque").forGetter(EngineSubsystemStaticAttr::getMaxTorque),
             Codec.FLOAT.optionalFieldOf("idle_rpm", 500f).forGetter(EngineSubsystemStaticAttr::getIdleRpm),
@@ -96,6 +97,7 @@ public class EngineSubsystemStaticAttr extends BasicSubsystemStaticAttr implemen
 
     public EngineSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             float maxPower,
             float maxTorque,
             float idleRpm,
@@ -109,7 +111,7 @@ public class EngineSubsystemStaticAttr extends BasicSubsystemStaticAttr implemen
             List<Double> dampingFactors,
             List<String> throttleInputKeys,
             EngineSoundAttr sounds) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.maxPower = maxPower;
         this.maxTorque = maxTorque;
         this.idleRpm = idleRpm;

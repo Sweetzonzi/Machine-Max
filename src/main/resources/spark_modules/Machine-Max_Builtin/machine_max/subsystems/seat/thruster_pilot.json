@@ -1,0 +1,14 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:seat",
+  "pass_damage": false,
+  "default_passenger_animation": "machine_max:seat_drive",
+  "views": {
+    "enable_first_person": false,
+    "enable_third_person": true,
+    "third_person_offset": [0, 0.9, 0],
+    "distance_scale": 1.18,
+    "third_person_pitch_bias": 14,
+    "yaw_limit": 360
+  }
+}

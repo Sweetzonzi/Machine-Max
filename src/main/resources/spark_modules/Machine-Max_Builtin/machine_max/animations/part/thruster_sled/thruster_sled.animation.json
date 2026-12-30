@@ -1,0 +1,39 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "thruster_load": {
+      "loop": true,
+      "animation_length": 1,
+      "bones": {
+        "NozzleL": {
+          "rotation": [
+            "-7 * local.subsystem_value('subsystem.machine_max.main_left', 'load')",
+            0,
+            0
+          ]
+        },
+        "FlagL": {
+          "rotation": [
+            0,
+            0,
+            "-55 * local.subsystem_value('subsystem.machine_max.main_left', 'load')"
+          ]
+        },
+        "NozzleR": {
+          "rotation": [
+            "-7 * local.subsystem_value('subsystem.machine_max.main_right', 'load')",
+            0,
+            0
+          ]
+        },
+        "FlagR": {
+          "rotation": [
+            0,
+            0,
+            "55 * local.subsystem_value('subsystem.machine_max.main_right', 'load')"
+          ]
+        }
+      }
+    }
+  }
+}

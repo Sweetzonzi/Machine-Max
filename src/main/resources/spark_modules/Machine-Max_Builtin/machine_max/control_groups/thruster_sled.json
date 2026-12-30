@@ -1,0 +1,37 @@
+{
+  "base_group": {
+    "name": "controlGroup.machine_max.base",
+    "control_mode": "ground",
+    "bindings": [
+      {
+        "trigger": "key.keyboard.left",
+        "action": "hold",
+        "channel": "jet",
+        "pin": "throttle",
+        "targets": ["subsystem.machine_max.main_left"]
+      },
+      {
+        "trigger": "key.keyboard.right",
+        "action": "hold",
+        "channel": "jet",
+        "pin": "throttle",
+        "targets": ["subsystem.machine_max.main_right"]
+      },
+      {
+        "trigger": "key.keyboard.left.bracket",
+        "action": "press",
+        "channel": "jet",
+        "pin": "ignite",
+        "targets": ["subsystem.machine_max.main_left"]
+      },
+      {
+        "trigger": "key.keyboard.right.bracket",
+        "action": "press",
+        "channel": "jet",
+        "pin": "ignite",
+        "targets": ["subsystem.machine_max.main_right"]
+      }
+    ]
+  },
+  "groups": []
+}

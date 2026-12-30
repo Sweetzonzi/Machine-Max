@@ -23,6 +23,7 @@ public class AmmoRackSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public static final MapCodec<AmmoRackSubsystemStaticAttr> CODEC =
             RecordCodecBuilder.mapCodec(instance -> instance.group(
                     BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+                    BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
                     Codec.INT.optionalFieldOf("magazine_capacity", 30)
                             .forGetter(AmmoRackSubsystemStaticAttr::getMagazineCapacity),
                     BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT)
@@ -31,9 +32,10 @@ public class AmmoRackSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public AmmoRackSubsystemStaticAttr(
             BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             int magazineCapacity,
             BasicSoundAttr sounds) {
-        super(basicAttr, sounds);
+        super(basicAttr, sounds, particleAttr);
         this.magazineCapacity = magazineCapacity;
     }
 

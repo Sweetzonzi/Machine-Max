@@ -24,6 +24,22 @@ class EnergyGridPaymentTest {
     }
 
     @Test
+    void pulseOnlyDevicesDoNotEnterContinuousSettlement() {
+        var grid = new EnergyGrid();
+        var cell = new Store(10);
+        grid.registerConsumer(cell);
+        grid.registerConsumer(new IEnergyConsumer() {
+            @Override public boolean requiresPowerConnection() { return false; }
+            @Override public float getPowerDemand() { throw new AssertionError("不应查询持续需求"); }
+            @Override public void onPowerSupplied(float watts) { fail("不应分配持续供电"); }
+        });
+        assertTrue(grid.tryPayPhysics(7));
+        grid.prePhysicsTick(100);
+        assertEquals(3, cell.balance);
+        assertFalse(grid.tryPayPhysics(4));
+    }
+
+    @Test
     void tractionSharesTheRemainingPowerAndReturnsUnusedEnergyToItsOriginalBattery() {
         var grid = new EnergyGrid();
         var cell = new Store(60) {
@@ -128,6 +144,69 @@ class EnergyGridPaymentTest {
             var b = pool.submit(() -> grid.tryPay(5));
             assertNotEquals(a.get(), b.get());
             assertEquals(0, grid.getAvailableEnergy());
+        }
+    }
+    @Test
+    void physicsPaymentWaitsForCurrentWriterAndChecksAllCells() throws Exception {
+        var grid = new EnergyGrid();
+        var entered = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        grid.registerConsumer(new Store(8) {
+            @Override
+            public void onEnergyStored(float delta) {
+                entered.countDown();
+                try {
+                    assertTrue(resume.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException ex) {
+                    throw new AssertionError(ex);
+                }
+                super.onEnergyStored(delta);
+            }
+        });
+        grid.registerConsumer(new Store(4));
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var main = pool.submit(() -> grid.tryPay(5));
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            var started = new CountDownLatch(1);
+            var physics = pool.submit(() -> {
+                started.countDown();
+                return grid.tryPayPhysics(7);
+            });
+            try {
+                assertTrue(started.await(5, TimeUnit.SECONDS));
+                assertThrows(java.util.concurrent.TimeoutException.class, () -> physics.get(100, TimeUnit.MILLISECONDS));
+            } finally {
+                resume.countDown();
+            }
+            assertTrue(main.get(5, TimeUnit.SECONDS));
+            assertTrue(physics.get(5, TimeUnit.SECONDS));
+            assertEquals(0, grid.getAvailableEnergy());
+            assertFalse(grid.tryPayPhysics(1));
+            assertTrue(grid.tryPayPhysics(0));
+            assertFalse(grid.tryPayPhysics(Float.NaN));
+        }
+    }
+
+    @Test
+    void continuousSupplyMatchesDebitsEvenWithAlmostEmptyCells() {
+        for (int expected : new int[]{50, 100}) {
+            var grid = new EnergyGrid();
+            var left = new Store(expected * .02f) {
+                public float getMaxDischargeRate() { return 200; }
+            };
+            var right = new Store(expected * .08f) {
+                public float getMaxDischargeRate() { return 200; }
+            };
+            grid.registerConsumer(left);
+            grid.registerConsumer(right);
+            grid.registerConsumer(new IEnergyConsumer() {
+                public float getPowerDemand() { return 100; }
+                public void onPowerSupplied(float watts) { assertEquals(expected, watts, 1e-5); }
+            });
+            grid.prePhysicsTick(10);
+            assertEquals(0, left.balance, 1e-5);
+            assertEquals(0, right.balance, 1e-5);
+            assertEquals(expected, grid.getTotalConsumption(), 1e-5);
         }
     }
 }
