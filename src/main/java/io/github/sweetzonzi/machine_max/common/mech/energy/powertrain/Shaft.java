@@ -35,7 +35,8 @@ public final class Shaft {
     // 几何安装与当前输出路径分别判断。断路的源仍能保留独立转子。
     State available = State.READY, connection = State.READY;
     double ratio = 1;
-    boolean conflict, dirty;
+    boolean conflict, dirty, gearReady, inhibit, cut;
+    float command;
     private Mount mount;
     private SubsystemController owner;
     private PowertrainWiring snapshot;
@@ -137,6 +138,9 @@ public final class Shaft {
         valid = false;
         driveTorque = clutchLimit = request = 0;
         opening = energy = 0;
+        gearReady = cut = false;
+        command = 0;
+        inhibit = mount.system instanceof GearboxSubsystem box && box.isProtectionOpen();
         priorSpeed = omega;
         var oldJoint = joint;
         double oldRatio = ratio;
@@ -153,6 +157,18 @@ public final class Shaft {
         }
         dirty = oldAvailability != available || oldConnection != connection || oldJoint != joint
                 || Double.compare(oldRatio, ratio) != 0;
+    }
+
+    /** 接线与关节已经采样，只更新本步实际接合的比率。 */
+    void commitGear(GearboxSubsystem gear, double dt) {
+        gear.commitDriveStep(dt, inhibit);
+        if (!gearReady) return;
+        double selected = gear.engagedRatio();
+        if (Double.compare(ratio, selected) == 0) return;
+        dirty = true;
+        ratio = selected;
+        available = ratio == 0 ? State.OPEN : State.READY;
+        if (edges.length == 1 && connection == State.READY && available == State.READY) connection = edges[0];
     }
 
     boolean isCut(Set<Outlet> cuts) {
@@ -192,6 +208,7 @@ public final class Shaft {
                 var gear = (GearboxSubsystem) s;
                 int i = gear.getCurrentGear();
                 if (i < 0 || i >= gear.gearRatios.length) return State.INVALID;
+                gearReady = true;
                 ratio = gear.engagedRatio();
                 if (ratio == 0) return State.OPEN;
             }

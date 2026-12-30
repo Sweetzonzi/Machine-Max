@@ -23,7 +23,7 @@ public final class PowertrainFrame {
         State state = State.INVALID;
         PowertrainGraph graph;
         int row, port;
-        double speed, impulse, torque, request, capacity, control, lock, start;
+        double speed, impulse, torque, request, capacity, control, lock, start, opening;
         boolean valid;
 
         Reading(Mount mount) {
@@ -49,6 +49,7 @@ public final class PowertrainFrame {
             speed = s.omega();
             impulse = s.impulse();
             torque = s.appliedTorque();
+            opening = s.opening;
             request = s.request;
             capacity = s.clutchLimit();
             control = graph.impulse(row);
@@ -62,7 +63,7 @@ public final class PowertrainFrame {
     private long step;
     private double seconds;
     private boolean published;
-    private ShiftPreview[] previews;
+    private DriveGroup[] groups;
     private double elapsed;
     private boolean observing;
     private boolean previewRequested;
@@ -96,29 +97,51 @@ public final class PowertrainFrame {
         published = owner.powertrain() == wiring;
     }
 
+    private void ensureGroups() {
+        if (groups != null) return;
+        var list = new ArrayList<DriveGroup>();
+        for (var group : wiring.groups) {
+            if (group.size() > 256 || group.getFirst().affected.isEmpty()) continue;
+            for (var m : group) if (m.kind == Kind.AXLE) {
+                list.add(new DriveGroup(new ShiftPreview(this, group, wiring.drivers)));
+                break;
+            }
+        }
+        groups = list.toArray(DriveGroup[]::new);
+    }
+
+    /** 同一车控的手动方向先汇总，再给固定传动和单箱组下发命令。 */
+    void control(double dt) {
+        if (owner.powertrain() != wiring) return;
+        ensureGroups();
+        for (var group : groups) group.prepareControl();
+        for (var group : groups) group.control(dt);
+        if (owner.powertrain() != wiring) return;
+        for (var r : readings) {
+            if (!(r.mount.system instanceof ITorqueProvider source)) continue;
+            for (var driver : wiring.drivers)
+                if (driver.hasDriveInput() && driver.controlsSource(source))
+                    driver.sendTraction(source, r.shaft == null ? 0 : r.shaft.command);
+        }
+    }
+
     void observe(boolean enabled) {
-        enabled |= previewRequested && seconds > 0;
+        if (seconds > 0) {
+            enabled |= previewRequested;
+            for (var driver : wiring.drivers) enabled |= driver.hasDriveInput();
+        }
         previewRequested = false;
         if (!enabled || !current()) {
             observing = false;
             elapsed = 0;
             return;
         }
-        if (previews == null) {
-            var list = new ArrayList<ShiftPreview>();
-            for (var group : wiring.groups) {
-                if (group.size() > 256 || group.getFirst().affected.isEmpty()) continue;
-                boolean driven = false;
-                for (var m : group) if (m.kind == Kind.AXLE) driven = true;
-                if (driven) list.add(new ShiftPreview(this, group, wiring.drivers));
-            }
-            previews = list.toArray(ShiftPreview[]::new);
-        }
-        if (!observing) for (var preview : previews) preview.restart();
+        ensureGroups();
+        if (!observing) for (var group : groups) group.preview.restart();
         elapsed += seconds;
         if (observing && elapsed < .05 - 1e-8) return;
         observing = true;
-        for (var preview : previews) preview.sample(elapsed);
+        for (var group : groups) group.preview.sample(elapsed);
         elapsed = 0;
     }
 
@@ -127,7 +150,7 @@ public final class PowertrainFrame {
     public @Nullable ShiftPreview preview(GearboxSubsystem box) { return previewOf(box); }
     public @Nullable ShiftPreview preview(IDriveAxle axle) { return previewOf(axle); }
     private @Nullable ShiftPreview previewOf(Object system) {
-        if (observing()) for (var preview : previews) if (preview.contains(system)) return preview;
+        if (observing()) for (var group : groups) if (group.preview.contains(system)) return group.preview;
         return null;
     }
 
@@ -198,6 +221,12 @@ public final class PowertrainFrame {
     public double sourceStartOmega(ITorqueProvider source) {
         Reading r = find(source);
         return solved(r) ? r.start : Double.NaN;
+    }
+
+    /** 信号仲裁和换挡断扭后的实际源轴油门。电机可为负，发动机怠速不计入油门。 */
+    public double sourceOpening(ITorqueProvider source) {
+        Reading r = find(source);
+        return solved(r) ? r.opening : Double.NaN;
     }
 
     public double sourceTorque(ITorqueProvider source) {

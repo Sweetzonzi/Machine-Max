@@ -119,6 +119,17 @@ class ShiftPreviewTest {
     }
 
     @Test
+    void redLineTapersInDriveDirectionButPreservesOpposingTorque() {
+        assertEquals(1, ShiftScore.limitOpening(1, 960, 1000));
+        assertEquals(.4, ShiftScore.limitOpening(.8, 985, 1000), 1e-12);
+        assertEquals(-.4, ShiftScore.limitOpening(-.8, -985, 1000), 1e-12);
+        assertEquals(0, ShiftScore.limitOpening(1, 1030, 1000));
+        assertEquals(-.8, ShiftScore.limitOpening(-.8, 1030, 1000));
+        assertEquals(.8, ShiftScore.limitOpening(.8, -1030, 1000));
+        assertEquals(0, ShiftScore.limitOpening(Double.NaN, 0, 1000));
+    }
+
+    @Test
     void reverseCommandUsesNetPathSignExactlyOnce() {
         double[] forward = {2, 2}, reverse = {-2, -2}, wheel = {3, 3};
         assertEquals(-.75, ShiftScore.driveOpening(forward, wheel, -1, true, .75));

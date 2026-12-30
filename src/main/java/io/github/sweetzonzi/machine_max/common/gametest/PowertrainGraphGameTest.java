@@ -382,6 +382,7 @@ public final class PowertrainGraphGameTest {
                         else {
                             exercise(rig, space, world);
                             measureSteadyState(rig, space, world);
+                        checkReengagement(rig, space, world);
                         }
                     }
                 } finally {
@@ -411,6 +412,43 @@ public final class PowertrainGraphGameTest {
                 rig.shutdown();
             }
         }).thenSucceed();
+    }
+
+    /** 在离合分开的最后一步外力拖快车轮，下一步必须重新检查同步转速。 */
+    private static void checkReengagement(Rig rig, PhysicsSpace space, PowertrainWorld world) {
+        var box = rig.gear;
+        var owners = List.of(rig.vehicle.getSubsystemController());
+        box.manualShift(true);
+        int selected = box.getCurrentGear();
+        int steps = (int) Math.ceil((box.attr.staticAttribute.switchTime - 1e-7) / .01);
+        for (int i = 0; i < steps; i++) {
+            world.submitVehicles(owners, .01f);
+            check(box.isShifting() && !box.isClutched(), "离合提前接合 " + i + "/" + steps);
+            step(space, world);
+        }
+        for (var wheel : List.of(rig.left, rig.right)) {
+            var joint = wheel.connector.joint;
+            joint.getBodyA().setAngularVelocity(new Vector3f());
+            joint.getBodyB().setAngularVelocity(joint.getAxis(0, new Vector3f()).multLocal(200));
+        }
+        world.submitVehicles(owners, .01f);
+        check(!box.isShifting() && box.isProtectionOpen() && !box.isClutched()
+                && box.getCurrentGear() == selected, "外力反拖超速时应阻止重新接合并保持手选挡");
+        step(space, world);
+        for (var part : rig.parts) part.rootSubPart.body.setAngularVelocity(new Vector3f());
+        world.submitVehicles(owners, .01f);
+        check(box.isClutched() && !box.isProtectionOpen() && !box.permitsAutomaticShift(), "反拖结束后应恢复手选挡");
+        step(space, world);
+        box.setClutched(false);
+        box.manualShift(false);
+        world.submitVehicles(owners, .01f);
+        check(!box.isShifting() && !box.isClutched() && box.getCurrentGear() == selected - 1, "踩离合换挡应立即选挡并保持分离");
+        step(space, world);
+        box.setClutched(true);
+        world.submitVehicles(owners, .01f);
+        check(box.isClutched(), "安全时松开踏板未恢复传动");
+        step(space, world);
+        MachineMax.LOGGER.info("P6a reengagement interrupted={} overspeedHeld=true restored=true", steps);
     }
 
     private static void exerciseHybrid(Rig rig, PhysicsSpace space, PowertrainWorld world) {
@@ -467,6 +505,22 @@ public final class PowertrainGraphGameTest {
                 && !frame.coupled(rig.assist, rig.left), "副箱分离不应切断并联动力");
         near(frame.driveImpulseFrom(rig.assist, rig.left), 0, "副箱分离仍在传力");
         near(frame.gain(rig.engine, rig.left), direct, "主箱独立传力");
+
+        rig.auxiliary.setClutched(true);
+        rig.engine.getSignalChannel(rig.engine.getAcceptedChannels().getFirst(), SignalPins.THROTTLE)
+                .put(rig.engine, .35f);
+        rig.assist.getSignalChannel(rig.assist.getAcceptedChannels().getFirst(), SignalPins.THROTTLE)
+                .put(rig.engine, .45f);
+        rig.auxiliary.manualShift(true);
+        world.submitVehicles(owners, .01f);
+        step(space, world);
+        near(frame.sourceOpening(rig.engine), .35, "独立分支换挡不得切断主源");
+        near(frame.sourceOpening(rig.assist), 0, "副箱换挡时电机未断矩");
+        rig.gear.manualShift(true);
+        world.submitVehicles(owners, .01f);
+        step(space, world);
+        near(frame.sourceOpening(rig.engine), 0, "共箱换挡时发动机未断油");
+        near(frame.sourceOpening(rig.assist), 0, "共箱换挡时电机未断矩");
     }
 
     // 夹具在独立世界中执行，线程计数按提交、Bullet 步进和读回分别采集。

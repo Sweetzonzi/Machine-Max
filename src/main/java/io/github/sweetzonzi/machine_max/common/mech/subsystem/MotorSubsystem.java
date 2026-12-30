@@ -129,8 +129,8 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
      * 物理线程采样电门并向本车直流母线申报功率。接过储能器的电机在电池脱落后保持限电。
      * @param grid 本步所属装配体的电网
      */
-    public void requestTraction(EnergyGrid grid) {
-        throttleInput = isActive() ? throttle.read(this, true) : 0;
+    public void requestTraction(EnergyGrid grid, boolean cut) {
+        throttleInput = isActive() && !cut ? throttle.read(this, true) : 0;
         presentationLoad = Math.abs(throttleInput);
         gridPowered |= grid.hasStorage();
         if (gridPowered && (throttleInput != 0 || debt > 0)) grid.requestTraction(attr.staticAttribute.maxPower);

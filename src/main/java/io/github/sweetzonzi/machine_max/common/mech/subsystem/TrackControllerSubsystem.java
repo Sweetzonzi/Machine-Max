@@ -150,7 +150,6 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
         if (moveInput == null || moveInputConflict == null) {
             actualThrottle = 0f;
             actualSteering = 0f;
-            calculateAvgSpeedAndControl();
         }
         super.distributeControlSignals();
     }
@@ -170,7 +169,7 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
         float width = bindingWidth(bindings);
         float steering = moveInput == null ? 0f : Math.clamp(actualSteering, -1f, 1f);
         float lever = TrackMath.leverBrake(steering);
-        float travel = TrackMath.travelDirection(actualThrottle, speed, lastTravelDirection);
+        float travel = TrackMath.travelDirection(requestedDirection() * Math.abs(actualThrottle), speed, lastTravelDirection);
         lastTravelDirection = travel;
         boolean innerLeft = TrackMath.leverBrakesLeft(steering);
 
@@ -257,40 +256,9 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
         return result;
     }
 
-    /**
-     * 低速转向时保持最低挡。
-     *
-     * <p>原地转向的中心车速很低，但被驱动侧履带可能已经被发动机拖到高速；基类只按发动机转速
-     * 预测各挡扭矩，会在 1 挡红区直接升 2 挡，换挡断扭矩后整车顿住。这里在转向且中心车速低于
-     * {@link TrackMath#LOW_SPEED_SHIFT_HOLD} 时锁住最低挡，松开转向或车速上来后交还给基类。</p>
-     */
-    @Override
-    protected int autoGearShift(GearboxSubsystem gearbox, float engineSpeed, byte direction) {
-        if (!sampleAutoShiftPermission()) {
-            return super.autoGearShift(gearbox, engineSpeed, direction);
-        }
-
-        float lever = TrackMath.leverBrake(actualSteering);
-        if (!TrackMath.holdLowGearForSteering(lever, speed)) {
-            return super.autoGearShift(gearbox, engineSpeed, direction);
-        }
-
-        byte shiftDirection = direction;
-        if (shiftDirection == 0 && Math.abs(speed) > 0.5f) {
-            shiftDirection = (byte) (speed >= 0f ? 1 : -1);
-        }
-        if (shiftDirection == 0) {
-            return super.autoGearShift(gearbox, engineSpeed, direction);
-        }
-
-        int lowGear = shiftDirection < 0 ? gearbox.minNegativeGear : gearbox.minPositiveGear;
-        if (gearbox.getCurrentGear() == lowGear) {
-            return lowGear;
-        }
-        if (Math.abs(speed) < 1f) {
-            return lowGear;
-        }
-        return super.autoGearShift(gearbox, engineSpeed, direction);
+    /** 原地转向需要持续驱动外侧履带。 */
+    public boolean holdLowGear() {
+        return TrackMath.holdLowGearForSteering(TrackMath.leverBrake(actualSteering), speed);
     }
 
     /** 有效绑定的横向宽度；不足两条时为 0。 */

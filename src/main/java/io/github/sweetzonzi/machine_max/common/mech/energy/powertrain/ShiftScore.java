@@ -40,6 +40,13 @@ final class ShiftScore {
         }
     }
 
+    /** 沿源轴当前旋转方向加速时，在红线前 3% 平滑收油。反向制动保持可用。 */
+    static double limitOpening(double command, double speed, double redLine) {
+        if (!Double.isFinite(speed) || !Double.isFinite(command) || !(redLine > 0)) return 0;
+        double load = Math.signum(command) * speed / redLine;
+        return command * Math.clamp((1 - load) / .03, 0, 1);
+    }
+
     /** 车体方向只换算一次。各轮对车体纵向的作用必须同向，内燃机只能正向驱动。 */
     static double driveOpening(double[] gains, double[] perMeter, int direction, boolean reversible, double pedal) {
         double sign = 0;

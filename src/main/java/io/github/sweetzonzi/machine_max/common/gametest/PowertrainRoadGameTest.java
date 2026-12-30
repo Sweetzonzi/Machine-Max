@@ -4,12 +4,15 @@ import cn.solarmoon.spark_core.util.PPhase;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IEnergyStorage;
+import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.PowertrainFrame;
 import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.PowertrainWiring;
 import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.ShiftPreview;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CarControllerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.MotorSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.core.BlockPos;
@@ -38,13 +41,30 @@ public final class PowertrainRoadGameTest {
      */
     @GameTest(template = "part_foundation", batch = "mmRoadDrive", timeoutTicks = 320)
     public static void productionVehicles(GameTestHelper helper) {
+        runRoad(helper, Mode.DRIVE);
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmRoadReverse", timeoutTicks = 320)
+    public static void reverseAndCoast(GameTestHelper helper) {
+        runRoad(helper, Mode.REVERSE);
+    }
+
+    @GameTest(template = "part_foundation", batch = "mmRoadShift", timeoutTicks = 320)
+    public static void fullThrottleShift(GameTestHelper helper) {
+        runRoad(helper, Mode.SHIFT);
+    }
+
+    private enum Mode { DRIVE, REVERSE, SHIFT }
+
+    private static void runRoad(GameTestHelper helper, Mode mode) {
+        boolean reverse = mode == Mode.REVERSE;
         var fleet = new ArrayList<Drive>();
         var ground = new ArrayList<BlockPos>();
         var forced = new HashSet<ChunkPos>();
         var level = helper.getLevel();
         // 专用测试服的随机出生点可达千万格。采用固定短跑道，以免 MM 的单精度装配坐标吞掉轮距。
         boolean isolated = level.getServer() instanceof GameTestServer;
-        BlockPos base = isolated ? new BlockPos(128, 48, 128) : helper.absolutePos(new BlockPos(0, 14, 1));
+        BlockPos base = isolated ? new BlockPos(384, 160, 256) : helper.absolutePos(new BlockPos(0, 14, 1));
         Runnable cleanup = () -> {
             for (Drive run : fleet) run.close();
             for (var block : ground) {
@@ -55,40 +75,90 @@ public final class PowertrainRoadGameTest {
             forced.clear();
         };
         helper.runAtTickTime(310, cleanup);
-        int center = 0;
-        for (String template : List.of("machine_max:mini_ev", "machine_max:ae86", "mtlb:mtlb", "machine_max:ae86")) {
-            var origin = base.offset(center, 0, 0);
-            if (isolated) {
-                for (int x = (origin.getX() - 8) >> 4; x <= (origin.getX() + 8) >> 4; ++x)
-                    for (int z = (origin.getZ() - 9) >> 4; z <= (origin.getZ() + 9) >> 4; ++z)
-                        if (level.setChunkForced(x, z, true)) forced.add(new ChunkPos(x, z));
+        var templates = switch (mode) {
+            case REVERSE -> List.of("machine_max:mini_ev", "machine_max:ae86", "machine_max:ae86");
+            case DRIVE -> List.of("machine_max:mini_ev", "machine_max:ae86", "mtlb:mtlb", "machine_max:ae86");
+            case SHIFT -> List.of("machine_max:ae86");
+        };
+        // AE86 模板的车头朝世界 -X。长直道沿车头延长，横向宽度覆盖悬架和制动偏移。
+        int length = mode == Mode.SHIFT ? 96 : 8;
+        try {
+            int center = 0;
+            for (String template : templates) {
+                var origin = base.offset(center, 0, 0);
+                if (isolated) {
+                    for (int x = (origin.getX() - length) >> 4; x <= (origin.getX() + 8) >> 4; ++x)
+                        for (int z = (origin.getZ() - 9) >> 4; z <= (origin.getZ() + 9) >> 4; ++z)
+                            if (level.setChunkForced(x, z, true)) forced.add(new ChunkPos(x, z));
+                }
+                for (int x = -length; x <= 8; ++x) for (int z = -9; z <= 9; ++z) {
+                    var at = origin.offset(x, 0, z);
+                    helper.assertTrue(level.isEmptyBlock(at.above()), "测试路面上有障碍 " + at.above());
+                    // 专用测试服可能在清理前保存了石质跑道。复用相同路面，只回收本轮铺设的方块。
+                    if (isolated && level.getBlockState(at).is(Blocks.STONE)) continue;
+                    helper.assertTrue(level.isEmptyBlock(at), "测试路面被其它方块占用 " + at);
+                    level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
+                    ground.add(at);
+                }
+                var run = new Drive(helper, template, origin, reverse, reverse && fleet.size() == 2);
+                fleet.add(run);
+                center += 20;
             }
-            for (int x = -8; x <= 8; ++x) for (int z = -9; z <= 9; ++z) {
-                var at = origin.offset(x, 0, z);
-                helper.assertTrue(level.isEmptyBlock(at.above()), "测试路面上有障碍 " + at.above());
-                // 专用测试服可能在清理前保存了石质跑道。复用相同路面，只回收本轮铺设的方块。
-                if (isolated && level.getBlockState(at).is(Blocks.STONE)) continue;
-                helper.assertTrue(level.isEmptyBlock(at), "测试路面被其它方块占用 " + at);
-                level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
-                ground.add(at);
+            // 两台同模板车在同一物理世界同时驱动，覆盖整条接线在世界索引中的隔离。
+            Set<UUID> ids = new HashSet<>();
+            for (Drive drive : fleet) {
+                for (UUID part : drive.vehicle.partMap.keySet())
+                    helper.assertTrue(ids.add(part), "重复放置的动力部件身份冲突 " + part);
             }
-            var run = new Drive(helper, template, origin);
-            fleet.add(run);
-            center += 20;
+        } catch (RuntimeException | Error failure) {
+            cleanup.run();
+            throw failure;
         }
-        // 两台同模板车在同一物理世界同时驱动，覆盖整条接线在世界索引中的隔离。
-        Set<UUID> ids = new HashSet<>();
-        for (Drive drive : fleet) {
-            for (UUID part : drive.vehicle.partMap.keySet())
-                helper.assertTrue(ids.add(part), "重复放置的动力部件身份冲突 " + part);
-        }
-        helper.startSequence()
+        var sequence = helper.startSequence()
                 .thenWaitUntil(() -> {
                     for (var run : fleet) helper.assertTrue(ObjectManager.canInteractWithVehicle(run.vehicle)
                             && !run.vehicle.isWaitingForTerrain(), "等待地形及载具 " + run.name);
                 })
                 .thenExecute(() -> fleet.forEach(Drive::start))
-                .thenIdle(16)
+                .thenIdle(16);
+        if (mode == Mode.SHIFT) {
+            Drive run = fleet.getFirst();
+            sequence.thenExecute(() -> run.input(100, 0, false))
+                    .thenIdle(105)
+                    .thenExecute(() -> {
+                        run.highest = run.gear.getCurrentGear();
+                        run.serviceBrake();
+                    })
+                    .thenWaitUntil(() -> helper.assertTrue(run.controller.speed < 4.5f, "等待高挡制动减速"))
+                    .thenExecute(() -> {
+                        run.reaccelerating = true;
+                        run.input(100, 0, false);
+                    })
+                    .thenIdle(24)
+                    .thenExecute(() -> {
+                        try {
+                            run.verifyShifts(helper);
+                        } finally {
+                            cleanup.run();
+                        }
+                    }).thenSucceed();
+            return;
+        }
+        if (reverse) {
+            sequence.thenExecute(() -> fleet.forEach(run -> run.input(-100, 0, false)))
+                    .thenIdle(20)
+                    .thenExecute(() -> fleet.forEach(run -> run.input(100, 0, false)))
+                    .thenIdle(5)
+                    .thenExecute(() -> {
+                        try {
+                            for (var run : fleet) run.verifyReverse(helper);
+                        } finally {
+                            cleanup.run();
+                        }
+                    }).thenSucceed();
+            return;
+        }
+        sequence
                 .thenExecute(() -> fleet.forEach(run -> run.input(100, 0, false)))
                 .thenIdle(24)
                 .thenExecute(() -> fleet.forEach(Drive::serviceBrake))
@@ -130,6 +200,17 @@ public final class PowertrainRoadGameTest {
         final List<PowertrainWiring.Mount> mounts;
         final PowertrainWiring.Mount source;
         final boolean tracked;
+        final boolean reverse;
+        final GearboxSubsystem gear;
+        final MotorSubsystem assist;
+        int interrupted, reversing, inhibited, expectedOpen;
+        int shifts, resumed, openSteps, peakGear, lastGear = -1;
+        volatile boolean reaccelerating;
+        int downshifts, recommendations, highest, target = -1;
+        double peakSync, peakRotor, lastSync;
+        double minHeight = Double.POSITIVE_INFINITY;
+        final List<Double> beforeShifts = new ArrayList<>();
+        double reverseSpeed, firstOpening, assistOpening;
         final double roadHeight;
         volatile boolean stopped, powered, braking, service;
         volatile Throwable error;
@@ -145,15 +226,46 @@ public final class PowertrainRoadGameTest {
         volatile int supplied;
         int started = -1;
 
-        Drive(GameTestHelper helper, String name, BlockPos origin) {
-            this.name = name;
+        Drive(GameTestHelper helper, String name, BlockPos origin, boolean reverse, boolean hybrid) {
+            this.name = hybrid ? name + "+motor" : name;
+            this.reverse = reverse;
             var data = Objects.requireNonNull(MMDynamicRes.TEMPLATES.get(ResourceLocation.parse(name)), name);
             vehicle = new VehicleCore(helper.getLevel(), data.instantiate(helper.getLevel()), PartRestoreMode.FULL_STATE);
             roadHeight = origin.getY() + 1;
             vehicle.setPos(Vec3.atCenterOf(origin).add(0, .75 - data.min.y, 0));
             var owner = vehicle.getSubsystemController();
-            controller = owner.getAllSubsystems().stream().filter(AbstractGroundControllerSubsystem.class::isInstance)
+            var original = owner.getAllSubsystems().stream().filter(AbstractGroundControllerSubsystem.class::isInstance)
                     .map(AbstractGroundControllerSubsystem.class::cast).findFirst().orElseThrow();
+            gear = owner.getAllSubsystems().stream().filter(GearboxSubsystem.class::isInstance)
+                    .map(GearboxSubsystem.class::cast).findFirst().orElse(null);
+            if (hybrid) {
+                // 只改本台样车的部件实例，保留同批原装车作对照。
+                var body = original.getSubPart();
+                assist = new MotorSubsystem(body, "assist", new MotorSubsystemAttr(
+                        ResourceLocation.parse("machine_max:small_motor"), Objects.requireNonNull(gear).name, Map.of()));
+                var a = ((CarControllerSubsystem) original).attr;
+                var outputs = new LinkedHashMap<String, List<String>>();
+                a.controlOutputTargets.forEach((channel, targets) -> {
+                    var copy = new ArrayList<>(targets);
+                    copy.add(assist.name);
+                    outputs.put(channel, copy);
+                });
+                controller = new CarControllerSubsystem(body, original.name, new CarControllerSubsystemAttr(
+                        a.modelName, outputs, a.speedOutputTargets, a.throttleOutputTargets, a.steeringOutputTargets,
+                        a.brakeOutputTargets, a.handbrakeOutputTargets));
+                owner.removeSubsystem(original, false);
+                body.part.unsubscribe(original);
+                body.installSubsystem(controller.name, controller);
+                body.installSubsystem(assist.name, assist);
+                owner.addSubsystems(List.of(controller, assist));
+                controller.setTargetFromNames();
+                assist.setTargetFromNames();
+                owner.onVehicleStructureChanged();
+                helper.assertTrue(controller.controlsSource(assist), "共箱电机没有接上驾驶频道");
+            } else {
+                controller = original;
+                assist = null;
+            }
             tracked = controller instanceof TrackControllerSubsystem;
             channel = controller.getAcceptedChannels().getFirst();
             mounts = owner.powertrain().mounts();
@@ -211,8 +323,12 @@ public final class PowertrainRoadGameTest {
         void observe(double dt) {
             var graph = Objects.requireNonNull(ObjectManager.powertrain(vehicle.level));
             var frame = graph.lastSolved(vehicle.getSubsystemController());
+            if (reverse) {
+                if (frame != null) observeReverse(frame, dt);
+                return;
+            }
+            if (frame != null && gear != null && !tracked) observeShift(frame);
             if (frame != null) {
-                frame.requestPreview();
                 var preview = frame.preview((ITorqueProvider) source.system);
                 if (preview != null && preview.worldStep() == frame.worldStep()) {
                     if (preview.reason() == ShiftPreview.Reason.REPLAY_MISMATCH) mismatches++;
@@ -236,6 +352,7 @@ public final class PowertrainRoadGameTest {
             }
             var rotor = graph.reading(source.key);
             height = controller.getSubPart().body.getPhysicsLocation(null).y - roadHeight;
+            minHeight = Math.min(minHeight, height);
             if (solved % 50 == 0) status = graph.states().get(source.key) + "/" + graph.status(source.key)
                     + " gas=" + controller.actualThrottle + " hand=" + controller.actualHandBrake;
             if (rotor == null) {
@@ -294,6 +411,94 @@ public final class PowertrainRoadGameTest {
                     if (clutched == 1) ++turned;
                 }
             }
+        }
+
+        void observeShift(PowertrainFrame frame) {
+            var engine = (EngineSubsystem) source.system;
+            int current = gear.getCurrentGear();
+            if (lastGear >= 0 && current != lastGear) {
+                if (current < lastGear) {
+                    if (!reaccelerating || target != current || recommendations < 2 || controller.actualBrake > .01)
+                        throw new AssertionError("未获连续两次建议即降挡 " + lastGear + " -> " + current);
+                    downshifts++;
+                }
+                beforeShifts.add(lastSync);
+                shifts++;
+            }
+            var trial = frame.preview(engine);
+            if (trial != null && trial.worldStep() == frame.worldStep()) {
+                int suggestion = trial.suggestedGear(gear);
+                if (suggestion != target) recommendations = 0;
+                target = suggestion;
+                recommendations = trial.reason() == ShiftPreview.Reason.IMPROVEMENT && target < current
+                        ? recommendations + 1 : 0;
+            }
+            lastGear = current;
+            if (gear.isShifting()) {
+                if (frame.sourceOpening(engine) != 0 || frame.state(engine) != State.OPEN)
+                    throw new AssertionError("换挡断流期间仍有动力");
+                openSteps++;
+            } else if (openSteps != 0) {
+                if (openSteps != gear.shiftSteps(frame.stepSeconds()) || !gear.isClutched()
+                        || frame.sourceOpening(engine) <= 0 || !Double.isFinite(frame.sourceSyncOmega(engine)))
+                    throw new AssertionError("升挡断流或恢复异常 " + openSteps);
+                openSteps = 0;
+                resumed++;
+            }
+            if (Double.isFinite(frame.sourceSyncOmega(engine))) {
+                lastSync = frame.sourceSyncOmega(engine) / engine.RED_LINE_SPEED;
+                peakSync = Math.max(peakSync, lastSync);
+            }
+            if (frame.valid(engine) && frame.sourceOmega(engine) / engine.RED_LINE_SPEED > peakRotor) {
+                peakRotor = frame.sourceOmega(engine) / engine.RED_LINE_SPEED;
+                peakGear = current;
+            }
+        }
+
+        void verifyShifts(GameTestHelper helper) {
+            MachineMax.LOGGER.info("P6a acceleration shifts={} resumed={} highest={} down={} sync={} rotor={} peakGear={} speed={} minHeight={} before={}",
+                    shifts, resumed, highest, downshifts, peakSync, peakRotor, peakGear, peakForward, minHeight, beforeShifts);
+            if (error != null) throw new IllegalStateException(name, error);
+            helper.assertTrue(minHeight > 0 && peakForward > 8, "加速和制动期间应留在路面上");
+            helper.assertTrue(resumed > downshifts && highest >= gear.minPositiveGear + 2, "持续油门下未完成两次升挡");
+            helper.assertTrue(downshifts > 0 && resumed >= highest - gear.minPositiveGear + 1,
+                    "高挡制动减速后重新加速未按建议完成降挡");
+            helper.assertTrue(peakRotor < 1 && mismatches == 0, "升挡后超速或现挡重算不符");
+        }
+
+        void observeReverse(PowertrainFrame frame, double dt) {
+            var main = (ITorqueProvider) source.system;
+            double throttle = frame.sourceOpening(main);
+            double boost = assist == null ? 0 : frame.sourceOpening(assist);
+            if (gear != null && gear.isShifting()) {
+                ++interrupted;
+                expectedOpen = (int) Math.ceil((gear.attr.staticAttribute.switchTime - 1e-7) / dt);
+                if (throttle != 0 || boost != 0 || gear.isClutched() || frame.state(main) != State.OPEN)
+                    throw new AssertionError(name + " 换向断流期间仍在驱动 " + throttle + "/" + boost);
+            } else if (controller.requestedDirection() < 0 && frame.state(main) == State.READY) {
+                if (gear != null && gear.engagedRatio() >= 0) throw new AssertionError(name + " 未挂入倒挡");
+                if (reversing++ == 0) {
+                    firstOpening = throttle;
+                    assistOpening = boost;
+                }
+                reverseSpeed = Math.min(reverseSpeed, controller.speed);
+                if (assist != null && (boost < 0 || frame.state(assist) != State.READY))
+                    throw new AssertionError("共箱电机反向抵消倒挡或断开");
+            } else if (controller.speed < -1 && controller.moveInput != null && controller.moveInput[2] > 0) {
+                if (throttle != 0 || boost != 0 || gear != null && gear.engagedRatio() >= 0)
+                    throw new AssertionError(name + " 高速反向给油应保持挡位并抑制驱动");
+                inhibited++;
+            }
+        }
+
+        void verifyReverse(GameTestHelper helper) {
+            MachineMax.LOGGER.info("P6a reverse {} interrupted={}/{} drive={} opening={} assist={} speed={} inhibit={}",
+                    name, interrupted, expectedOpen, reversing, firstOpening, assistOpening, reverseSpeed, inhibited);
+            if (error != null) throw new IllegalStateException(name, error);
+            helper.assertTrue(interrupted == expectedOpen && (gear == null || interrupted > 0), name + " 断流步数错误");
+            helper.assertTrue(reversing > 0 && (gear == null ? firstOpening < 0 : firstOpening > 0)
+                    && (assist == null || assistOpening > 0), name + " 首个接合子步驱动方向错误");
+            helper.assertTrue(reverseSpeed < -1 && inhibited > 0, name + " 未验证倒车后的高速换向抑制");
         }
 
         void report() {

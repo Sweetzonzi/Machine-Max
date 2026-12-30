@@ -29,7 +29,7 @@ public final class PowertrainWorld implements AutoCloseable {
     private long worldStep;
     private boolean previewEnabled;
 
-    /** 物理线程可独立启用只读试算，不开启日志。 */
+    /** 为没有驾驶输入的车辆也开启试算。此开关不影响驾驶权限。 */
     public void setShiftPreviewEnabled(boolean enabled) { previewEnabled = enabled; }
 
     private final IdentityHashMap<SubsystemController, PowertrainFrame> byOwner = new IdentityHashMap<>();
@@ -58,18 +58,12 @@ public final class PowertrainWorld implements AutoCloseable {
         prepare(owners, Set.of());
         for (var shaft : shafts) {
             if (shaft.graph != null && shaft.system() instanceof MotorSubsystem motor)
-                motor.requestTraction(shaft.grid());
+                motor.requestTraction(shaft.grid(), shaft.cut);
         }
         for (var owner : controllers) owner.energyGrid.reserveTraction(dt);
         for (var shaft : shafts) {
             switch (shaft.system()) {
-                case EngineSubsystem engine when shaft.graph != null -> {
-                    var output = shaft.outputs.isEmpty() ? null : shaft.outputs.getFirst().target;
-                    var downstream = output == null ? null : index.get(output);
-                    boolean shifting = downstream != null && downstream.system() instanceof GearboxSubsystem gear
-                            && gear.isShifting();
-                    engine.driveShaft(shaft, dt, shifting);
-                }
+                case EngineSubsystem engine when shaft.graph != null -> engine.driveShaft(shaft, dt, shaft.cut);
                 case MotorSubsystem motor when shaft.graph != null -> motor.driveShaft(shaft, shaft.grid(), dt);
                 // 转向伺服独立于滚动轴。轮驱停用时也要清掉目标速度，未绑定的制动行由 brake 忽略。
                 case WheelDriverSubsystem wheel when shaft.current() -> shaft.brake(wheel.updateSteeringAndBrakes());
@@ -119,6 +113,18 @@ public final class PowertrainWorld implements AutoCloseable {
             changed |= shaft.dirty;
         }
         // 主线程可能在读取两个控制器之间移交同一部件。此时只隔离发生变化的安装。
+        if (changed) checkConflicts();
+        if (vehicles && current()) {
+            for (var shaft : shafts)
+                if (shaft.system() instanceof GearboxSubsystem gear) gear.beginDriveStep();
+            for (var frame : frames) frame.control(dt);
+            for (var shaft : shafts) {
+                if (shaft.system() instanceof GearboxSubsystem gear && shaft.current()) {
+                    shaft.commitGear(gear, dt);
+                    changed |= shaft.dirty;
+                }
+            }
+        }
         if (!current()) {
             for (Shaft shaft : shafts) if (!shaft.current()) {
                 shaft.available = State.WAITING;
@@ -180,7 +186,7 @@ public final class PowertrainWorld implements AutoCloseable {
         wiringChanged = true;
     }
 
-    private void replace() {
+    private void checkConflicts() {
         Map<PhysicsRigidBody, Shaft> wheels = new IdentityHashMap<>();
         for (Shaft shaft : shafts) {
             shaft.conflict = duplicates.contains(shaft.key);
@@ -188,6 +194,9 @@ public final class PowertrainWorld implements AutoCloseable {
             var other = wheels.put(shaft.joint.getBodyB(), shaft);
             if (other != null) other.conflict = shaft.conflict = true;
         }
+    }
+
+    private void replace() {
         var circuit = new ShaftCircuit(index.values());
         Map<Key, State> status = new HashMap<>(circuit.states());
         List<PowertrainGraph> create = new ArrayList<>();

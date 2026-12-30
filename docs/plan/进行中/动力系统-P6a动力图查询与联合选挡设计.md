@@ -1,6 +1,6 @@
 # 动力系统 P6a · 动力图查询与联合选挡设计
 
-> **状态**　进行中。P6a.1 提供对象查询，P6a.2 在服务端按需比较候选。实际驾驶、换挡和电网结算走[服务端 P4 路径](动力系统-Bullet联合求解与动态拆装实施计划.md)。P6a.3 与 P6a.4 是执行层设计。接口和试算边界见第 2 节，实施与验证范围见第 8 节。
+> **状态**　进行中。服务端已接入 P6a.1 查询、P6a.2 试算和 P6a.3 固定传动与单箱控制。一个机械分量有多个可换挡箱时保留手动操作和组合试算，自动执行留给 P6a.4。实际传力与电网结算见[服务端物理步](动力系统-Bullet联合求解与动态拆装实施计划.md)。第 8 节列出当前实现边界。
 
 **决策单位是相互影响的一组变速箱，执行单位是具体的箱。** 以各真实轮端的角速度为边界，给整组箱代入一个候选挡位组合，求出每个动力源各自的同步转速。再以各源实速、离合限矩、各轮承载情况和换挡断流时间判断这组挡位能带来多少可用牵引力。保留现挡也要参加比较。
 
@@ -8,12 +8,12 @@ P6a 负责挡位、切换时序、受影响源的换挡断矩和牵引方向映�
 
 ## 1　先分清现有机构
 
-| 位置 | 基线行为 | 对决策的要求 |
+| 位置 | 运行行为 | 对决策的要求 |
 | --- | --- | --- |
-| [驾驶控制器](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/AbstractGroundControllerSubsystem.java) `calculateAvgSpeedAndControl / autoShiftAll / autoGearShift` | 同一控制器下各箱共用一个汇总转速。按该转速除以现挡速比推算输出转速，候选挡位累计所有活跃源的扭矩。一台发动机加一台电机时两者转速直接相加 | 把信号投递与机械关联分开。控制器发现的设备决定操作权限，机械接线决定某挡影响哪些轴 |
+| [驾驶控制器](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/AbstractGroundControllerSubsystem.java) | 从输入确定车体方向和幅值，按各源到轮端的总增益换算油门。每个源用自己的转速与红线 | 把信号投递与机械关联分开。控制器发现的设备决定操作权限，机械接线决定某挡影响哪些轴 |
 | [变速箱](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/GearboxSubsystem.java) | `gearRatios[i]` 已含 `finalRatio`。换挡、踏板分离或挡位比为零时 `engagedRatio()` 为零。换挡开始即更新挡位索引 | 分别记录已选挡、当前有效比、待接合挡和剩余断流时间。零速比没有输入输出速度约束 |
 | [动力图编译](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/Transmission.java) | 发动机、电机各有一个真实转子和独立源离合行。箱与差速器是无附加惯量的代数轴。轮端有独立制动行，差速器可带限滑摩擦行 | 滑差按源离合两侧求。箱的 `isClutched()` 是接合标记，无法单独证明源侧同步。串联三箱也只有实际装入的摩擦行能滑磨 |
-| [世界步进](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/PowertrainWorld.java) `submitVehicles` | 发动机断油只检查直接下游是否为换挡中的箱。电机单独申报电网功率 | 下游副箱换挡也要找出被断流的上游源。并联中保持接通的独立源可继续驱动 |
+| [世界步进](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/PowertrainWorld.java) `submitVehicles` | 对照换挡箱假定接通和实际断开的通路，按源切断驱动。电机在申报前应用断矩 | 下游副箱换挡也要找出被断流的上游源。并联中保持接通的独立源可继续驱动 |
 | [容量限制](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/PowertrainGraph.java) `limitDrives` | 每轮按各行力矩系数的绝对值和容量算最坏需求，超限时同比缩小相关容量。达到速度上限时该轮预算为零 | 试算共用这段算法，含限滑行及轮端遍历序。相反方向的两源即使净矩小，也会占用容量 |
 
 **可表达的并联。** 一个源或普通箱有一个输出，多个上游可以指向同一轴。多输出 `TransmissionSubsystem` 按各输出的有符号折算转速取均值，并可叠加有限的锁止摩擦。两条支路从这种节点分出再汇合，与两套独立源并入共同轴的运动学不同。刚性一进两出的双路齿轮箱、双离合预选、可连续调压的箱内离合，均需对应物理机构才能获得其行为。选挡器不能凭两条边推定这些机构存在。
@@ -93,7 +93,7 @@ double output = frame.boxOutputOmega(gearbox);                // 箱断开时下
 
 ### 2.4 读取旁路建议
 
-[PowertrainFrame](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/PowertrainFrame.java) 按物理子步覆写，[ShiftPreview](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/ShiftPreview.java) 按约 50 ms 一轮采样。默认只发布前者。物理线程可在每步末对本车请求下次观测，或用 `world.setShiftPreviewEnabled(true)` 开启该世界的持续观测。实际接线换代后重新获取对象。
+[PowertrainFrame](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/PowertrainFrame.java) 按物理子步覆写，[ShiftPreview](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/ShiftPreview.java) 按约 50 ms 一轮采样。有驾驶输入时自动采样。没有驾驶输入时，物理线程也可用下列方法请求观测，或用 `world.setShiftPreviewEnabled(true)` 持续观测整个世界。查询和日志开关不授予自动换挡权限。接线换代后重新获取对象。
 
 ~~~java
 var frame = world.lastSolved(controller);
@@ -109,7 +109,7 @@ double delta = trial.predictedImpulse() - trial.holdImpulse();
 
 - `suggestedGear` 是挡位表下标，非本组或失效时为 −1。`shiftStart` 是相对本次决策的建议时刻（秒），保挡时为 `NaN`。无箱电驱用 `frame.preview(motor)` 和 `suggestedOpening(motor)` 查询。
 - `predictedImpulse` 和 `holdImpulse` 是预测纵向冲量（N·s），与实交角冲量（N·m·s）分开读。不可比较时可为 `NaN`。`evaluated` 统计尝试的组合数，包括保挡。可行建议还要看 `reason`、数值有效性和 `bounded`。
-- `REPLAY_MISMATCH` 表示现挡自检失败。`UNSTABLE_CONTACT`、`TURNING`、`BRAKING`、`PEDAL_OR_SHIFT` 等原因会阻止换挡搜索。`HOLD`、`IMPROVEMENT` 与 `PROTECTION` 只记录比较结果，均无执行副作用。
+- `REPLAY_MISMATCH` 表示现挡自检失败。`UNSTABLE_CONTACT`、`TURNING`、`BRAKING`、`PEDAL_OR_SHIFT` 等原因会阻止换挡搜索。`HOLD`、`IMPROVEMENT` 与 `PROTECTION` 描述这一轮的比较结果。读取建议没有执行副作用。单箱控制器在下一物理步独立复核权限和安全条件。
 
 ## 3　用一套机构关系回答转速与传力
 
@@ -200,9 +200,9 @@ double delta = trial.predictedImpulse() - trial.holdImpulse();
 | 自动驾驶 | 有符号油门和独立制动请求 | 保留负油门的倒车意图。车速较高时抑制反向驱动，独立制动量由自动驾驶给出 |
 | 玩家分离踏板模式 | 驾驶者选择的 D/R | W 只给油，S 只刹车。明确选 R 再踩油门时，向全部纵向驱动组发出同一个倒车请求 |
 
-[RawInputHandler](../../../src/main/java/io/github/sweetzonzi/machine_max/client/input/RawInputHandler.java) 的分离踏板只产生两个非负量。[ShiftDirection.infer](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/ShiftDirection.java) 在玩家停车时读取车控给出的倒挡标记。`isReverseGearEngaged()` 只要发现任一箱选了负比就返回真。此规则无法表示无箱电车的倒车选择，也会误判两级负比串联。
+[RawInputHandler](../../../src/main/java/io/github/sweetzonzi/machine_max/client/input/RawInputHandler.java) 的分离踏板只产生两个非负量。[ShiftDirection.infer](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/subsystem/ShiftDirection.java) 在停车时按当前驾驶席的选择判定方向，行驶时抑制反向驱动。玩家手选机械挡位后，按假设接合时的完整路径判断方向，断流期间保持选择。若同一按键导致多组手选结果方向相反，暂停自动牵引，等待一致的选择。
 
-**建议的分离踏板交互。** 由当前驾驶席保存前进或倒车选择，允许用现有升降挡操作表达。真实手动选挡优先，手选 R 后踩正油门应倒车。判定手选方向用选定挡位接合后的完整传动比，换挡断流期间保持选择。对没有机械倒挡的可反转电驱，提议在停车、松油、已处于最低前进挡或固定比时，用降挡选 R、升挡回 D。每次按键只消费一次，已有的空挡和手动换挡序列保留。遇到多个手动组方向矛盾时，不让某个箱的符号代表整车，暂停相关自动牵引并提示冲突。驾驶权变化时清除前一操作者的待执行换向请求。按键映射属于交互提议，动力图只消费方向结果。
+**分离踏板的固定比电车。** 停车松油时降挡选 R、升挡回 D。纯电车只有前进挡且已在挡位表第一挡时也可这样操作。存在机械倒挡或空挡时保留真实挡位序列。换驾驶员时重置方向选择，丢弃属于前任的待执行换挡按键。
 
 **零个可换挡的箱也有一个候选。** 决策组由源和轮端的接线形成。没有变速箱、只有固定减速器、自动换挡被关闭或全部箱处于手动保护时，候选集合包含唯一的当前机械状态。跳过挡位搜索，照常进行方向换算、换向保护和信号投递。有箱时对每个可行挡位组合执行同一套换算。自动换挡权限只约束箱的动作。
 
@@ -323,17 +323,17 @@ P6a 使用各源在相应挡位下会收到的指令评价，保留满负荷能�
 ~~~text
 各驾驶控制器       解析输入、登记各源驱动请求和手动动作/踏板/自动意图
 世界提交入口       采样履带控制、接线与本步可用性，推进已有换挡计时
-每组决策           仲裁手动和自动权限，读上一步结果，复核正在进行的动作
-                   需要搜索时试算组合与时序，核对代次，统一写入首批命令
-实际传动           确定各源轴向符号与断矩集合，投递一次油门，prepare 一次
+每组决策           读上一步建议，按本步轮速复核权限、换向和接合安全
+实际传动           按最终挡位和中断通路确定各源轴向符号与断矩，投递一次油门
+                   提交离合状态，方程发生变化时更新实际动力图
                    电机申报、电网预留、源矩/制动、容量缩放，各执行一次
 Bullet             联合求解一个子步
-结果               finish、源与轮端读回、电网结算、发布本步观测和诊断
+结果               finish、源与轮端读回、电网结算、发布观测，到期时试算下一轮建议
 ~~~
 
-- `AbstractGroundControllerSubsystem.calculateAvgSpeedAndControl` 的油门发送职责独立出来，含履带输入缺失时的零油门发送。车控先登记本次要发的目标、通道和幅值，统一决策后只写一次实际信号。候选不写信号。其他发送者的输入沿用信号仲裁。`autoShiftAll / autoGearShift` 的逐箱决策迁至组级选挡器。油门平滑、手刹、自动驾驶、信号绑定及现有手动入口保持各自职责。平均转速可用于仪表。
+- 车控负责输入平滑、手刹、自动驾驶、信号绑定及手动操作。`requestTraction` 登记方向，`sendTraction` 按握手通道向本车受控源投递最终命令。失去输入时撤回车控信号。其他发送者参加信号仲裁。
 - `GearboxSubsystem` 负责索引、接合状态和每箱计时。将踏板按住、计时未到、计划等待和安全禁止接合分别存放。服务端载具只在统一阶段推进计时，避免成员遍历顺序影响时长。上一子步已断流的箱才扣除该步时长。恒定 `h` 下 `switchTime > 0` 从本步起断开 `ceil(switchTime/h)` 步，处理浮点边界，零时长同一步切换。踏板按住选挡保留现有手动语义。
-- `PowertrainWorld.submitVehicles` 中在 `prepare` 前增加决策入口。把当前 `Shaft.refresh / selectOutputs` 的可用性采样与候选接通判定分开。先取一次本步外部状态，再用最终挡位提交。提交前核对接线身份并在物理线程上整批写入，期间不运行图编译。并发拆装使受影响计划作废，真实路径继续做 `current()` 校验。
+- `PowertrainWorld.submitVehicles` 在 `prepare` 内分两段处理。先用 `Shaft.selectOutputs / refresh` 采样外部状态。决策后 `commitGear` 提交接合状态和比率，再按需编译。提交时核对接线身份，失效的端口不参与本步传力。
 - 按计划动作前后连接情况确定受换挡影响的源。可用“本段假设仅让正在换挡的箱全部接合”与本段实际通路对照，识别因换挡丢失全部负载的源。即使隔着数级固定传动也能断矩。发动机切驾驶油门、保留怠速与阻力，电机在申报前屏蔽驱动、保留欠账结算。仅踩踏板、空挡、外力反拖与损坏分别处理，保留手动轰油门能力。
 - 每种结构只建立一份稠密索引、可达集合和分组。候选用物理线程复用的挡位、状态、矩阵、工作队列和得分数组。无环图按拓扑顺序直接回代，含环分量复用消元工作区，和 `ShaftReduction` 做同输入对照。禁止为候选创建实际 `PowertrainGraph`、Bullet 行或临时集合。真实换挡触发的图重编译与稳定拓扑热路径分别计费。
 
@@ -402,7 +402,15 @@ python -X utf8 skills/machine-max-powertrain-calibration/scripts/gears.py --pack
 - [PowertrainWiring](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/PowertrainWiring.java) 在握手时按实例收集结构关系。[PowertrainWorld](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/PowertrainWorld.java) 在物理步末冻结读数，在实际电网结算后进行可选试算。断路、有读数但零贡献、没有有效读数分别报告。旁路使用本步电机已获的电量额度，不额外申请供电。
 - [GearProjection](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/GearProjection.java) 对无环接线按下游到上游回推，有出口的闭环使用生产消元。现挡复算检查传动系数、净源矩、离合请求和轮端缩放后的离合及限滑容量。候选阶段以步末轮速为固定边界，[ShiftScore](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/ShiftScore.java) 估算离合滑磨和纵向冲量。比较窗口内不推进地形、车身或电池状态。
 - 预览只覆盖含动力源和轮端、至多 256 个安装节点的机械分量。每组每轮上限为 128 次候选阶段计算。支持保挡、单箱、多箱组合及两箱同步或错峰。正常行驶检查同向相邻速比，低速起步允许跨挡。没有验证的机械方向、失去支承、转向、制动、控制冲突和换挡过程会限制建议。稳定接地观察窗取 0.15 s，轮地滑移初筛取 0.25。移动支承缺少相对速度时不推荐换挡。
-- [ShiftPreviewTest](../../../src/test/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/ShiftPreviewTest.java) 覆盖双源三箱随机速比、分流复汇、负比、断开、转向释放、闭环、容量、滑磨和方向。服务端台架验证两源共箱反向出力、分离副箱、源轮冲量分解以及代次失效。实车用 Mini EV、两辆 AE86 和 MT-LB 对照正常驾驶时的现挡读数。第 8.1 节中的换挡执行、复杂地形与驾驶权切换属于完整 P6a 的验收范围。
+- [ShiftPreviewTest](../../../src/test/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/ShiftPreviewTest.java) 覆盖双源三箱随机速比、分流复汇、负比、断开、转向释放、闭环、容量、滑磨和方向。服务端台架验证两源共箱反向出力、分离副箱、源轮冲量分解以及代次失效。实车用 Mini EV、两辆 AE86 和 MT-LB 对照正常驾驶时的现挡读数。
+
+**P6a.3 实际控制**
+
+- [DriveGroup](../../../src/main/java/io/github/sweetzonzi/machine_max/common/mech/energy/powertrain/DriveGroup.java) 按潜在机械分量执行，多个独立单箱组可各自选挡。机械分量、节点上限和投影工作区与试算共用。车控只向能确认方向的纵向通路给油。多个车控争用同一组时不执行自动选挡。没有受控驾驶输入的源保留外部信号。`frame.sourceOpening(source)` 可读本步仲裁、断矩后的源轴油门。
+- 起步和保护逐物理步运行。车速低于 0.5 m/s 且轮面速度绝对值低于 1 m/s 时选择方向可行的低挡。可反转电机优先保留现有机械方向。履带低速转向优先保持低挡。手动换挡保护 3 s，踏板持续分离时允许选挡和空载给油。
+- 单箱普通换挡需同一建议连续两轮胜出，动作开始后冷却至少 `max(0.2 s, switchTime + 0.5 s)`。保护以各源轮速折算的同步转速为依据，在最高占比达到红线的 95% 时寻找同向安全速比，目标上限取 92%。断流结束时轮速会被重新采样。超红线时保持分离，降到 92% 以内可恢复。源轴实速达到红线的 97% 时逐渐收油，反向制动不受此限。外力可以在一个子步内把已接合的转子拖过红线，控制器没有硬性截断角速度。
+- [实车回归](../../../src/main/java/io/github/sweetzonzi/machine_max/common/gametest/PowertrainRoadGameTest.java) 使用方块路面与真实输入频道。覆盖直驱电车反转、原装 AE86 与加装共箱电机的 AE86 挂倒挡、高速换向抑制、持续加速升挡、制动减速后按连续建议降挡、履带单侧分离与制动。自动决策无需手动请求预览。[独立台架](../../../src/main/java/io/github/sweetzonzi/machine_max/common/gametest/PowertrainGraphGameTest.java) 在换挡末端给轮端施加转速，验证超速阻止接合、降速恢复以及副箱分离时的独立供力。
+- 自动执行范围限于固定传动与单箱。多箱的顺序、错峰和异常恢复属于 P6a.4。复杂地形、移动支承及持续反拖的指标见第 8.1 节，平路与独立台架仅覆盖其中列出的工况。
 
 ### 8.1 必须跑的测试
 
@@ -429,4 +437,4 @@ python -X utf8 skills/machine-max-powertrain-calibration/scripts/gears.py --pack
 
 验收以响应、振荡、能量与控制正确性为主。单独记录输入到控制命令、命令到第一笔实交冲量、断流开始到恢复、恢复后滑差收敛四段延迟。对照 P4 统计稳定油门下反复升降挡次数、换挡期间纵向冲量缺口、轮矩跳变、超速持续时间、反拖方向、滑磨耗散和电网收支。地形与外力场景必须区分接触和外部做功，单靠动力图无法闭合整车能量账。车速和是否通过台阶只用于说明工况。
 
-**首个可合入单元**为只读查询和冲量分解。在玩家不换挡时也能用实车检验“哪台源在驱动哪只轮”。等现挡回算与生产求解在相同边界下吻合，再开放自动命令。P6a 不要求修改 Spark-Core、Bullet ABI 或第一方内容包。
+P6a 使用现有 Spark-Core、Bullet ABI 和第一方内容包。复杂接线可先通过查询对照每个源与轮端的实交冲量。

@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.GearboxSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import lombok.Getter;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -32,7 +33,12 @@ public class GearboxSubsystem extends BasicSubsystem {
     private int lastGear;
     private boolean lastClutched;
     private long lastClientSoundTick = Long.MIN_VALUE;
-    private float remainingSwitchTime = 0.0f;//剩余换挡无动力时间 Remaining no-power time caused by switching gears
+    private double remainingSwitchTime;
+    private double manualSeconds;
+    private double submittedSeconds;
+    private boolean clutchRequested = true;
+    private boolean protectionOpen;
+    private boolean checkEngagement;
 
     public GearboxSubsystem(ISubsystemHost owner, String name, GearboxSubsystemAttr attr) {
         super(owner, name, attr);
@@ -40,7 +46,6 @@ public class GearboxSubsystem extends BasicSubsystem {
         this.gearRatios = attr.staticAttribute.ratios.stream().mapToDouble(Float::floatValue).map(r -> r * attr.staticAttribute.finalRatio).toArray();
         gearNames = generateGears(this.gearRatios);
         this.gearPositions = gearNames.stream().mapToInt(GearboxSubsystem::gearPosition).toArray();
-        switchGear(0);
         int tempMinPositiveGear = this.gearRatios.length - 1;
         int tempMinNegativeGear = 0;
         for (int i = 0; i < this.gearRatios.length; i++) {
@@ -75,41 +80,78 @@ public class GearboxSubsystem extends BasicSubsystem {
         }
     }
 
-    /**
-     * 物理线程推进换挡计时，倒计时结束时接合离合器。
-     * 动力图在本步控制输入分发完成后采样有效传动比。
-     */
+    /** 散件独立计时。载具在世界提交阶段统一推进，避免受成员遍历顺序影响。 */
     @Override
     public void onPrePhysicsTick() {
         super.onPrePhysicsTick();
-        if (remainingSwitchTime > 0.0f) {
-            remainingSwitchTime -= (float) 1 / getPhysicsLevel().getTps();
-            if (remainingSwitchTime <= 0.0f) {
-                if (!isClutched()) setClutched(true);
-            }
+        if (!getLevel().isClientSide() && !(getSubPart().part.assembly instanceof VehicleCore)) {
+            advance(1.0 / getPhysicsLevel().getTps());
+            publishClutch();
         }
     }
 
-    /**
-     * 物理线程读取本步接合的输入轴与输出轴速比。
-     *
-     * @return 倒挡为负，前进挡为正，空挡、离合分离和换挡窗口均为零
-     */
+    /** 物理线程。只扣除上一个已经提交的步长，手动操作可能刚在本步开始。 */
+    public void beginDriveStep() {
+        advance(submittedSeconds);
+        submittedSeconds = 0;
+    }
+
+    private void advance(double seconds) {
+        remainingSwitchTime = countdown(remainingSwitchTime, seconds);
+        manualSeconds = countdown(manualSeconds, seconds);
+    }
+
+    /** 配置秒数和子步均可能来自单精度数据，整步边界与实际倒计时使用相同容差。 */
+    public int shiftSteps(double dt) {
+        return Math.max(0, (int) Math.ceil((attr.staticAttribute.switchTime - 1e-7) / dt));
+    }
+
+    private static double countdown(double left, double elapsed) {
+        double next = left - elapsed;
+        return next <= 1e-7 ? 0 : next;
+    }
+
+    /** 物理线程。完成安全复核后统一发布本次接合状态。 */
+    public void commitDriveStep(double seconds, boolean inhibit) {
+        protectionOpen = inhibit;
+        checkEngagement = false;
+        submittedSeconds = seconds;
+        publishClutch();
+    }
+
+    private void publishClutch() {
+        boolean engaged = clutchRequested && !isShifting() && !protectionOpen;
+        if (isClutched() != engaged) getSynchedData().set(CLUTCHED_ID, engaged);
+    }
+
+    public boolean needsEngagementCheck() {
+        return clutchRequested && (checkEngagement || !isClutched() || isShifting());
+    }
+
+    public boolean permitsAutomaticShift() {
+        return clutchRequested && manualSeconds <= 0;
+    }
+
+    /** 物理线程。空挡、离合分离和换挡窗口均不传力。 */
     public double engagedRatio() {
         return isClutched() && !isShifting() ? gearRatios[getCurrentGear()] : 0;
     }
 
     public void switchGear(int gear) {
-        if (getCurrentGear() == gear) return;//当前挡位与目标挡位相同，无需切换
-        if (gear >= 0 && gear < gearRatios.length) {//目标挡位有效
-            if (!getLevel().isClientSide()) { // 换挡逻辑
-                if (isClutched()) {
-                    this.remainingSwitchTime = attr.staticAttribute.switchTime;//若未踩离合，开始换挡时间倒计时
-                    setClutched(remainingSwitchTime <= 0);
-                }
-                setCurrentGear(gear);//更新当前挡位
-            }
-        }
+        if (gear < 0 || gear >= gearRatios.length || getCurrentGear() == gear || getLevel().isClientSide()) return;
+        checkEngagement = true;
+        remainingSwitchTime = clutchRequested ? Math.max(0, attr.staticAttribute.switchTime) : 0;
+        submittedSeconds = 0;
+        setCurrentGear(gear);
+        publishClutch();
+    }
+
+    /** 驾驶员按一次移动一格。已踩离合时允许直接选挡，松开踏板才传力。 */
+    public void manualShift(boolean up) {
+        manualSeconds = 3;
+        submittedSeconds = 0;
+        if (up) upShift();
+        else downShift();
     }
 
     public void upShift() {
@@ -125,7 +167,9 @@ public class GearboxSubsystem extends BasicSubsystem {
     }
 
     public void setClutched(boolean clutched) {
-        this.getSynchedData().set(CLUTCHED_ID, clutched);
+        if (clutched && !clutchRequested) checkEngagement = true;
+        clutchRequested = clutched;
+        publishClutch();
     }
 
     /**
@@ -141,7 +185,7 @@ public class GearboxSubsystem extends BasicSubsystem {
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(CURRENT_GEAR_ID, 1);
+        builder.define(CURRENT_GEAR_ID, 0);
         builder.define(CLUTCHED_ID, true);
     }
 

@@ -33,16 +33,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 地面载具控制器的共享部分。
  *
- * <p>承载驾驶输入、发动机/电动机/变速箱发现、自动换挡与共享输出；
+ * <p>负责驾驶输入、执行器发现、自动换挡权限和共享输出。
  * 轮式转向/漂移/ABS 留在 {@link CarControllerSubsystem}，履带的差速分配留在
  * {@code TrackControllerSubsystem}。本类不假设执行器与控制器位于同一个
  * {@code SubPart}：local 名、连接点端口和 {@code global} 广播都是合法目标。</p>
@@ -94,7 +92,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     private byte requestedDirection;
     private boolean autoShiftAllowed;
 
-    /** 最近一次驾驶输入的车体方向，供物理线程旁路评估。 */
+    /** 本子步请求的车体方向。零表示没有牵引请求。 */
     public byte requestedDirection() { return requestedDirection; }
 
     public boolean controlsSource(ITorqueProvider source) {
@@ -102,15 +100,26 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     }
 
     public boolean permitsShift(GearboxSubsystem box) {
-        Float manual = overrideCountDown.get(box);
-        return !clutchPedalHeld && gearboxes.containsKey(box)
-                && (manual == null || manual <= 0) && autoShiftAllowed;
+        return autoShiftAllowed && !clutchPedalHeld && gearboxes.containsKey(box) && box.permitsAutomaticShift();
     }
 
-    /** 只在原选挡点读取驾驶偏好，旁路沿用本步的决定。 */
-    protected final boolean sampleAutoShiftPermission() {
-        autoShiftAllowed = ControlPreference.shouldAutoSwitchGear(this);
-        return autoShiftAllowed;
+    private ISignalSender selectorOwner;
+    private LivingEntity selectorOperator;
+    private boolean directionReported;
+    private byte selectedDirection = 1;
+    private boolean splitPedals;
+    private boolean manualSelection;
+    private boolean driveInput;
+
+    public boolean hasDriveInput() { return driveInput && isActive(); }
+
+    /** 同一驾驶者的分离踏板保持上次明确选择的方向，空挡不改变选择。 */
+    public void acceptManualDirection(int direction) {
+        if (!splitPedals || !manualSelection || direction == 0) return;
+        // 同一按键控制的多个箱必须对车体方向达成一致。
+        selectedDirection = directionReported && selectedDirection != direction ? 0 : (byte) direction;
+        directionReported = true;
+        if (requestedDirection != 0) requestedDirection = selectedDirection;
     }
 
     public volatile float actualThrottle = 0f;
@@ -148,7 +157,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     private long lastHandBrakeSoundTick = Long.MIN_VALUE;
     private boolean lastHandBrakeSound;
 
-    protected final ConcurrentMap<ISignalReceiver, Float> overrideCountDown = new ConcurrentHashMap<>();
+    private volatile float handBrakeCooldown;
 
     /** 自动手刹拉起条件里的油门上限：抬到这个量以下才算“脚离开踏板”。 */
     private static final float HAND_BRAKE_ENGAGE_THROTTLE = 0.01f;
@@ -158,7 +167,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     private static final float HAND_BRAKE_ENGAGE_BRAKE = 0.01f;
     /** 自动手刹拉起条件里的车速上限（格/秒）：车还在爬的时候不拉起。 */
     private static final float HAND_BRAKE_ENGAGE_SPEED = 1f;
-    /** 自动拉起后压住再次切换的时长（秒），与 {@link #overrideCountDown} 每 tick 减 0.05 同尺。 */
+    /** 自动拉起后压住再次切换的时长（秒），与 {@link #handBrakeCooldown} 每 tick 减 0.05 同尺。 */
     private static final float HAND_BRAKE_ENGAGE_COOLDOWN = 0.5f;
     /** 自动松开后压住再次切换的时长（秒）：油门来回点动时手刹不跟着抖。 */
     private static final float HAND_BRAKE_RELEASE_COOLDOWN = 2f;
@@ -187,13 +196,9 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     /** 物理线程/主线程事件投递的一次性请求，引擎启停留在主线程处理，换挡与驻车手刹切回物理步消费。 */
     private final AtomicBoolean engineTogglePending = new AtomicBoolean();
     private final AtomicInteger pendingHandBrakeToggles = new AtomicInteger();
-    private final ConcurrentLinkedQueue<Boolean> pendingShifts = new ConcurrentLinkedQueue<>();
-
-    protected float avgEngineMaxSpeed = 0f;
-    protected float avgEngineMinSpeed = 0f;
-    protected float avgEngineMaxTorqueSpeed = 0f;
-    protected int engineCount = 0;
-    protected int motorCount = 0;
+    /** 主线程入队时记下驾驶者，物理线程消费前检查换座和交接。 */
+    private record ManualShift(boolean up, ISignalSender owner, LivingEntity operator) {}
+    private final ConcurrentLinkedQueue<ManualShift> pendingShifts = new ConcurrentLinkedQueue<>();
 
     protected AbstractGroundControllerSubsystem(ISubsystemHost owner, String name, BasicSubsystemDynamicAttr attr) {
         super(owner, name, attr);
@@ -240,7 +245,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
 
     /**
      * 把当前控制量分发给本类的执行器。
-     * 调用点在 {@link #onPrePhysicsTick()} 内，已经完成输入平滑、自动换挡与发动机/电机油门发送。
+     * 调用点在 {@link #onPrePhysicsTick()} 内，此时输入已经平滑。动力组在所有车控执行完毕后选挡并投递油门。
      */
     protected abstract void distributeDriveControl();
 
@@ -303,11 +308,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         if (isActive()) {
             outputsReset = false;
             sendControlOutputs();
-            for (Map.Entry<ISignalReceiver, Float> entry : overrideCountDown.entrySet()) {
-                if (entry.getValue() > 0) {
-                    entry.setValue(entry.getValue() - 0.05f);
-                }
-            }
+            if (handBrakeCooldown > 0) handBrakeCooldown -= .05f;
         } else if (!outputsReset) {
             outputsReset = true;
             resetSignalOutputs();
@@ -376,7 +377,9 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         super.onPrePhysicsTick();
         this.speed = -getOwner().getSubPart().getLinearVelocityLocal().z;
         onGroundControlBegin();
-
+        driveInput = false;
+        requestedDirection = 0;
+        autoShiftAllowed = false;
         if (isActive()) {
             if (this.moveInput != null) {
                 float smoothing = Math.clamp(getSteeringSmoothing(), 0f, 1f);
@@ -480,6 +483,10 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         engineTogglePending.set(false);
         heldHandBrake = false;
         clutchPedalHeld = false;
+        selectorOwner = null;
+        selectorOperator = null;
+        selectedDirection = 1;
+        driveInput = false;
         super.onDetach();
         stopTelemetry();
     }
@@ -545,8 +552,8 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     /**
      * 物理线程：在求解前把本步的控制量与反馈量合成一行，并提交到整车表队列。
      *
-     * <p>采样点在 {@code distributeControlSignals()} 之后，因此 {@code throttle}、挡位与履带指令
-     * 都是本步实际下发的那一份；{@code rpm} 是引擎上一物理步算出的转速，滞后一步。
+     * <p>在 {@code distributeControlSignals()} 之后采样平滑油门、履带指令与自动选挡前的挡位。
+     * {@code rpm} 取上一物理步的源转速。本步实际源轴油门可在物理步末查询 {@code PowertrainFrame.sourceOpening}。
      * {@code accel} 由相邻两步的车速差按名义步长 {@code 1/tps} 折算，与 {@code wall_ms} 一起
      * 可以区分"仿真里的加速度"和"真实时间的加速度"（物理掉步时两者不同）。</p>
      */
@@ -751,49 +758,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         this.engines = Collections.unmodifiableMap(foundEngines);
         this.motors = Collections.unmodifiableMap(foundMotors);
         this.gearboxes = Collections.unmodifiableMap(foundGearboxes);
-        for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-            overrideCountDown.put(gearbox, 0f);
-        }
-        recalculateEngineAverages();
-        recalculateMotorAverages();
-        warnOnMotorWithReverseGear();
         onHandShakeComplete();
-    }
-
-    /**
-     * 主线程：握手后检查“可反转的动力源与倒挡位同时存在”的配置，并按车控的符号口径打一条 WARN。
-     * <p>
-     * 车控按动力源的方向能力下发符号（见 {@link #calculateAvgSpeedAndControl()}）：发动机收幅值、
-     * 电动机收带符号的油门。同一条动力链上方向只能由一级承担，而车控看不到动力链的接法，只能按
-     * “本车既有电动机、又有带负比率的变速箱”判这个组合——真按它装出来时，变速箱会把电机的那次
-     * 反转再翻一次，按倒车键车往前开，且没有别的地方会报错。电传动车型的变速箱只应配前进挡比率。
-     */
-    private void warnOnMotorWithReverseGear() {
-        if (motors.isEmpty()) return;
-        for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-            if (!hasReverseRatio(gearbox.gearRatios)) continue;
-            MachineMax.LOGGER.warn(
-                    "车控 {} 上既有电动机又有带倒挡位的变速箱 {}：倒车会由电动机的反转与变速箱的负比率各反向一次，"
-                            + "按倒车键车会往前开。电传动车型的变速箱只应给前进挡比率，倒车交给电动机",
-                    getName(), gearbox.getName());
-            return;
-        }
-    }
-
-    /**
-     * 比率表里是否存在负比率，也就是是否存在倒挡位。
-     * <p>
-     * 不能拿 {@link GearboxSubsystem#minNegativeGear} 判断：它在没有负比率时停在初值 0，指向的是
-     * 首个前进挡，两种情形无法区分。
-     *
-     * @param ratios 变速箱的总传动比（型号的 {@code ratios} 乘过主减速比），按挡位排列
-     * @return 有任一负比率时返回 true
-     */
-    private static boolean hasReverseRatio(double[] ratios) {
-        for (double ratio : ratios) {
-            if (ratio < 0) return true;
-        }
-        return false;
     }
 
     /**
@@ -803,53 +768,12 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         this.engines = Map.of();
         this.motors = Map.of();
         this.gearboxes = Map.of();
-        overrideCountDown.clear();
+        handBrakeCooldown = 0;
     }
 
     private boolean belongsToSameAssembly(AbstractSubsystem subsystem) {
         return subsystem.getOwner().getSubPart().getPart().assembly
                 == this.getOwner().getSubPart().getPart().assembly;
-    }
-
-    private void recalculateEngineAverages() {
-        avgEngineMinSpeed = 0;
-        avgEngineMaxTorqueSpeed = 0;
-        avgEngineMaxSpeed = 0;
-        for (Map.Entry<EngineSubsystem, String> entry : engines.entrySet()) {
-            avgEngineMinSpeed += entry.getKey().attr.staticAttribute.idleRpm;
-            avgEngineMaxTorqueSpeed += entry.getKey().attr.staticAttribute.maxTorqueRpm;
-            avgEngineMaxSpeed += entry.getKey().attr.staticAttribute.redLineRpm;
-        }
-        engineCount = engines.size();
-        if (engineCount > 0) {
-            avgEngineMinSpeed = (float) (avgEngineMinSpeed * Math.PI / engineCount / 30f);
-            avgEngineMaxTorqueSpeed = (float) (avgEngineMaxTorqueSpeed * Math.PI / engineCount / 30f);
-            avgEngineMaxSpeed = (float) (avgEngineMaxSpeed * Math.PI / engineCount / 30f);
-        } else {
-            avgEngineMinSpeed = 0f;
-            avgEngineMaxTorqueSpeed = 0f;
-            avgEngineMaxSpeed = 0f;
-        }
-    }
-
-    private void recalculateMotorAverages() {
-        avgEngineMinSpeed = 0;
-        avgEngineMaxTorqueSpeed = 0;
-        avgEngineMaxSpeed = 0;
-        for (Map.Entry<MotorSubsystem, String> entry : motors.entrySet()) {
-            float maxTorqueMinRpm = (float) (entry.getKey().attr.staticAttribute.maxPower
-                    / entry.getKey().attr.staticAttribute.maxTorque * 30f / Math.PI);
-            avgEngineMaxTorqueSpeed += 0.9f * maxTorqueMinRpm + 0.1f * entry.getKey().attr.staticAttribute.redLineRpm;
-            avgEngineMaxSpeed += entry.getKey().attr.staticAttribute.redLineRpm;
-        }
-        motorCount = motors.size();
-        if (motorCount > 0) {
-            avgEngineMaxTorqueSpeed = (float) (avgEngineMaxTorqueSpeed * Math.PI / motorCount / 30f);
-            avgEngineMaxSpeed = (float) (avgEngineMaxSpeed * Math.PI / motorCount / 30f);
-        } else {
-            avgEngineMaxTorqueSpeed = 0f;
-            avgEngineMaxSpeed = 0f;
-        }
     }
 
     // ===== 输入 =====
@@ -926,12 +850,6 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
         return live != null ? new DriveOwner(live.sender(), live.priority()) : null;
     }
 
-    private boolean isAuthorizedForAuxiliary(ISignalSender sender, int priority) {
-        if (!isSenderUsable(sender)) return false;
-        DriveOwner owner = resolveLiveOwner();
-        return owner == null || sender == owner.sender() || priority > owner.priority();
-    }
-
     private static boolean isSenderUsable(ISignalSender sender) {
         return !(sender instanceof AbstractSubsystem source
                 && (!source.isActive() || source.isDestroyed() || source.getSubPart().isRemoved));
@@ -945,13 +863,15 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     public void onSignalEvent(String channelName, SignalPin<?> pin, ISignalSender sender,
                               @Nullable Object payload, int priority) {
         if (!isActive() || !getControlInputKeys().contains(channelName)) return;
-        if (!isAuthorizedForAuxiliary(sender, priority)) return;
+        if (!isSenderUsable(sender)) return;
+        DriveOwner owner = resolveLiveOwner();
+        if (owner != null && sender != owner.sender() && priority <= owner.priority()) return;
         if (pin == SignalPins.TOGGLE_HAND_BRAKE) {
             pendingHandBrakeToggles.incrementAndGet();
-        } else if (pin == SignalPins.SHIFT_UP) {
-            pendingShifts.add(Boolean.TRUE);
-        } else if (pin == SignalPins.SHIFT_DOWN) {
-            pendingShifts.add(Boolean.FALSE);
+        } else if (pin == SignalPins.SHIFT_UP || pin == SignalPins.SHIFT_DOWN) {
+            var driver = owner == null ? null : owner.sender();
+            pendingShifts.add(new ManualShift(pin == SignalPins.SHIFT_UP, driver,
+                    driver == null ? null : driver.getSignalOperator()));
         } else if (pin == SignalPins.TOGGLE_ENGINE) {
             engineTogglePending.set(true);
         }
@@ -964,43 +884,35 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     protected void updateRegularInputs() {
         DriveOwner owner = resolveLiveOwner();
 
-        // 1. 消费换挡事件
-        Boolean shiftUp;
-        while ((shiftUp = pendingShifts.poll()) != null) {
-            for (ISignalReceiver gearbox : gearboxes.keySet()) {
-                overrideCountDown.put(gearbox, 3f);
-            }
-            for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-                if (shiftUp) gearbox.upShift();
-                else gearbox.downShift();
-            }
+        ISignalSender sender = owner == null ? null : owner.sender();
+        LivingEntity operator = sender == null ? null : sender.getSignalOperator();
+        if (sender != selectorOwner || operator != selectorOperator) {
+            selectorOperator = operator;
+            selectorOwner = sender;
+            selectedDirection = 1;
+        }
+        splitPedals = ControlPreference.hasHumanDriver(this) && ControlPreference.shouldRawThrottleBrake(this);
+        boolean held = Boolean.TRUE.equals(readAuthorizedBooleanPin(SignalPins.CLUTCH, owner));
+        if (held || clutchPedalHeld) {
+            clutchPedalHeld = held;
+            for (GearboxSubsystem box : gearboxes.keySet())
+                if (box.isClutchRequested() == held) box.setClutched(!held);
+        }
+        manualSelection = false;
+        directionReported = false;
+        ManualShift shift;
+        while ((shift = pendingShifts.poll()) != null) {
+            if (shift.owner != sender || shift.operator != operator || selectElectricDirection(shift.up)) continue;
+            for (GearboxSubsystem box : gearboxes.keySet()) box.manualShift(shift.up);
+            manualSelection = true;
         }
 
-        // 2. 消费驻车手刹切换事件
         int handBrakeToggles = pendingHandBrakeToggles.getAndSet(0);
         if ((handBrakeToggles & 1) != 0) {
             latchedHandBrake = !latchedHandBrake;
-            overrideCountDown.put(this, 1f);
+            handBrakeCooldown = 1f;
         }
 
-        // 3. 读取离合按住引脚（Boolean.TRUE = 踩下分离，Boolean.FALSE / 空 = 松开接合）
-        Boolean clutchValue = readAuthorizedBooleanPin(SignalPins.CLUTCH, owner);
-        if (Boolean.TRUE.equals(clutchValue)) {
-            clutchPedalHeld = true;
-            for (ISignalReceiver gearbox : gearboxes.keySet()) {
-                overrideCountDown.put(gearbox, Math.max(overrideCountDown.getOrDefault(gearbox, 0f), 1f));
-            }
-            for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-                gearbox.setClutched(false);
-            }
-        } else if (clutchPedalHeld) {
-            clutchPedalHeld = false;
-            for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-                gearbox.setClutched(true);
-            }
-        }
-
-        // 4. 读取手刹按住引脚，并与驻车手刹取或合成有效手刹
         Boolean heldValue = readAuthorizedBooleanPin(SignalPins.HAND_BRAKE, owner);
         heldHandBrake = Boolean.TRUE.equals(heldValue);
         handBrake = heldHandBrake || latchedHandBrake;
@@ -1055,8 +967,6 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     // ===== 控制量分配 =====
 
     protected void distributeControlSignals() {
-        requestedDirection = 0;
-        autoShiftAllowed = false;
         if (this.moveInput != null && moveInputConflict != null) {
             byte[] moveInput = this.moveInput;
             byte[] moveInputConflict = this.moveInputConflict;
@@ -1067,7 +977,8 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
                 float targetThrottle = moveInput[2] / 100f;
                 // 制动格是踏板幅度，符号与行进方向无关；写负值也按踩下去处理。
                 float targetBrake = Math.abs(moveInputConflict[2] / 100f);
-                byte direction = inferDirectionForAutoShift(targetThrottle, autonomous);
+                byte direction = ShiftDirection.infer(speed, targetThrottle, autonomous, selectedDirection < 0);
+                if (!autonomous && direction != selectedDirection) direction = 0;
                 // 反向裁剪只对无人驾驶：油门在那里是方向请求，推断没批准方向就不给动力。
                 // 有人驾驶的油门是踏板幅度、方向由挡位持有，手动倒挡 + 正油门必须留得住。
                 if (autonomous && targetThrottle * direction < 0) {
@@ -1078,8 +989,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
                 float brakeSmoothing = Math.clamp(getBrakeSmoothing(), 0f, 1f);
                 actualBrake = actualBrake * (1f - brakeSmoothing) + targetBrake * brakeSmoothing;
 
-                float avgEngineSpeed = calculateAvgSpeedAndControl();
-                autoShiftAll(avgEngineSpeed, direction, targetThrottle);
+                requestTraction(direction, targetThrottle);
                 applyAutoHandBrake(targetThrottle, targetBrake);
                 distributeDriveControl();
             } else {
@@ -1111,8 +1021,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
                 actualThrottle = actualThrottle * 0.2f + targetThrottle * 0.8f;
                 float brakeSmoothing = Math.clamp(getBrakeSmoothing(), 0f, 1f);
                 actualBrake = actualBrake * (1f - brakeSmoothing) + targetBrake * brakeSmoothing;
-                float avgEngineSpeed = calculateAvgSpeedAndControl();
-                autoShiftAll(avgEngineSpeed, direction, targetThrottle);
+                requestTraction(direction, targetThrottle);
                 applyAutoHandBrake(targetThrottle, targetBrake);
                 distributeDriveControl();
             }
@@ -1136,7 +1045,7 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
                 latchedHandBrake = true;
                 handBrake = true;
                 actualHandBrake = 1f;
-                overrideCountDown.put(this, HAND_BRAKE_ENGAGE_COOLDOWN);
+                handBrakeCooldown = HAND_BRAKE_ENGAGE_COOLDOWN;
             }
             distributeDriveControl();
         }
@@ -1148,196 +1057,59 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     private void applyAutoHandBrake(float throttle, float brake) {
         if (!ControlPreference.shouldAutoHandBrake(this)) return;
         if (heldHandBrake) return;
-        if (overrideCountDown.getOrDefault(this, 0f) > 0f) return;
+        if (handBrakeCooldown > 0f) return;
         if (Math.abs(throttle) > HAND_BRAKE_RELEASE_THROTTLE) {
             if (latchedHandBrake) {
                 latchedHandBrake = false;
-                overrideCountDown.put(this, HAND_BRAKE_RELEASE_COOLDOWN);
+                handBrakeCooldown = HAND_BRAKE_RELEASE_COOLDOWN;
             }
         } else if (Math.abs(throttle) < HAND_BRAKE_ENGAGE_THROTTLE
                 && Math.abs(brake) < HAND_BRAKE_ENGAGE_BRAKE
                 && Math.abs(speed) < HAND_BRAKE_ENGAGE_SPEED
                 && !latchedHandBrake) {
             latchedHandBrake = true;
-            overrideCountDown.put(this, HAND_BRAKE_ENGAGE_COOLDOWN);
+            handBrakeCooldown = HAND_BRAKE_ENGAGE_COOLDOWN;
         }
         handBrake = heldHandBrake || latchedHandBrake;
         actualHandBrake = handBrake ? 1f : 0f;
     }
 
-    /**
-     * 按同一方向与同一转速基准给全部变速箱选挡，并在低速踩下油门时补接离合。
-     * <p>
-     * 离合短路解决的是起步：{@link GearboxSubsystem#switchGear} 把离合置回分离并开始换挡窗口，
-     * 窗口结束后停在原地只踩油门不会让车动起来。停车与爬行（车速 1 格/秒以内）有油门就当作要起步。
-     * 被手动换挡压住的变速箱（{@code overrideCountDown} 未到期）整条跳过，玩家选定的挡位与离合保持原样。
-     *
-     * @param avgEngineSpeed 引擎与电机的平均转速（rpm），供选挡推算输出轴转速
-     * @param direction      自动换挡方向，见 {@link ShiftDirection}
-     * @param targetThrottle 本拍油门，范围 [-1, 1]；取绝对值判断有没有踩下去
-     */
-    private void autoShiftAll(float avgEngineSpeed, byte direction, float targetThrottle) {
-        requestedDirection = Math.abs(targetThrottle) > 0.01f ? direction : 0;
-        boolean wantsLaunch = Math.abs(speed) <= 1f && Math.abs(targetThrottle) > 0.01f;
-        for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-            if (overrideCountDown.getOrDefault(gearbox, 0f) > 0) continue;
-            gearbox.switchGear(autoGearShift(gearbox, avgEngineSpeed, direction));
-            if (wantsLaunch) {
-                gearbox.setClutched(true);
-            }
+    private boolean selectElectricDirection(boolean up) {
+        if (!splitPedals || !engines.isEmpty() || motors.isEmpty() || Math.abs(speed) >= .5
+                || moveInput == null || moveInput[2] != 0 || up != (selectedDirection < 0)) return false;
+        for (GearboxSubsystem box : gearboxes.keySet()) {
+            if (box.getCurrentGear() != box.minPositiveGear || box.minPositiveGear != 0
+                    || box.gearRatios[box.minNegativeGear] < 0) return false;
         }
+        selectedDirection = up ? (byte) 1 : -1;
+        return true;
     }
 
-    /**
-     * 计算引擎/电动机平均转速，并向每个引擎/电动机单独发送油门控制信号。
-     * <p>
-     * 两种动力源的方向能力不同，下发的符号也不同。发动机只能正转——负油门在
-     * {@code EngineSubsystem#onPrePhysicsTick()} 里被夹成怠速、转速下限是 0——方向必须由变速箱的
-     * 负比率给出，所以收幅值；电动机可以反转，方向由它自己持有，所以收带符号的油门。纯电车型常常
-     * 没有倒挡位、甚至没有变速箱，符号是那条动力链上唯一能表达倒车的东西。
-     * <p>
-     * 同一条动力链上方向只能由一级承担：变速箱带可用倒挡位时倒车已由负比率给出，电机再反转就会
-     * 叠成两次反向。这个组合由 {@link #warnOnMotorWithReverseGear()} 在握手期提示。
-     */
-    protected float calculateAvgSpeedAndControl() {
-        float avgEngineSpeed = 0f;
-        int activeEngineCount = 0;
-        int activeMotorCount = 0;
-        for (Map.Entry<EngineSubsystem, String> entry : engines.entrySet()) {
-            // 发动机不能反转，方向交给变速箱的负比率；这里送负值只会被夹成怠速。
-            sendSignalToTarget(entry.getValue(), SignalPins.THROTTLE, entry.getKey(), Math.abs(actualThrottle));
-            if (entry.getKey().isActive()) {
-                avgEngineSpeed += (float) entry.getKey().getRotSpeed();
-                activeEngineCount++;
-            }
+    private void requestTraction(byte direction, float target) {
+        driveInput = true;
+        autoShiftAllowed = ControlPreference.shouldAutoSwitchGear(this);
+        requestedDirection = Math.abs(target) > .01f ? direction : 0;
+        if (getSubPart().part.assembly instanceof VehicleCore || getLevel().isClientSide()) return;
+
+        // 独立零件没有轮端接线，保留本地信号和停车选挡。
+        if (gearboxes.size() == 1 && Math.abs(speed) < .5 && requestedDirection != 0 && !engines.isEmpty()) {
+            GearboxSubsystem box = gearboxes.keySet().iterator().next();
+            int low = direction > 0 ? box.minPositiveGear : box.minNegativeGear;
+            if (permitsShift(box) && box.gearRatios[low] * direction > 0) box.switchGear(low);
         }
-        for (Map.Entry<MotorSubsystem, String> entry : motors.entrySet()) {
-            // 电动机反转即是倒车，符号必须原样送到；没有倒挡位的电车只有这一条路。
-            sendSignalToTarget(entry.getValue(), SignalPins.THROTTLE, entry.getKey(), actualThrottle);
-            if (entry.getKey().isActive()) {
-                avgEngineSpeed += entry.getKey().getRotSpeed();
-                activeMotorCount++;
-            }
-        }
-        if (activeEngineCount > 1) {
-            avgEngineSpeed /= activeEngineCount;
-        } else if (activeMotorCount > 1) {
-            avgEngineSpeed /= activeMotorCount;
-        }
-        return avgEngineSpeed;
+        for (EngineSubsystem engine : engines.keySet()) sendTraction(engine, Math.abs(actualThrottle));
+        for (MotorSubsystem motor : motors.keySet()) sendTraction(motor, direction * Math.abs(actualThrottle));
     }
 
-    /**
-     * 推断本拍自动换挡的方向，两张表见 {@link ShiftDirection}。
-     *
-     * @param targetThrottle 本拍油门，范围 [-1, 1]；无人驾驶停下时它的符号就是方向请求
-     * @param autonomous     本拍是否无人驾驶
-     * @return {@link ShiftDirection#FORWARD}、{@link ShiftDirection#REVERSE} 或 {@link ShiftDirection#HOLD}
-     */
-    private byte inferDirectionForAutoShift(float targetThrottle, boolean autonomous) {
-        return ShiftDirection.infer(speed, targetThrottle, autonomous, isReverseGearEngaged());
-    }
-
-    /** 任一变速箱的当前挡位是否挂在倒挡一侧（比率为负）。多箱的车由同一份方向驱动，正常同侧。 */
-    private boolean isReverseGearEngaged() {
-        for (GearboxSubsystem gearbox : gearboxes.keySet()) {
-            // 比率表由内容包给出，空表的型号没有挡位可挂，也就不存在倒挡一侧。
-            if (gearbox.gearRatios.length == 0) continue;
-            if (gearbox.gearRatios[gearbox.getCurrentGear()] < 0) return true;
+    /** 物理线程完成本组决策后，沿握手时确定的通道发送一次源轴油门。 */
+    public void sendTraction(ITorqueProvider source, float opening) {
+        if (source instanceof EngineSubsystem engine) {
+            String channel = engines.get(engine);
+            if (channel != null) sendSignalToTarget(channel, SignalPins.THROTTLE, engine, opening);
+        } else if (source instanceof MotorSubsystem motor) {
+            String channel = motors.get(motor);
+            if (channel != null) sendSignalToTarget(channel, SignalPins.THROTTLE, motor, opening);
         }
-        return false;
-    }
-
-    /**
-     * 基于最大输出轴扭矩的自动换挡。
-     */
-    protected int autoGearShift(GearboxSubsystem gearbox, float engineSpeed, byte direction) {
-        int currentGear = gearbox.getCurrentGear();
-        if (!sampleAutoShiftPermission()) {
-            return currentGear;
-        }
-
-        boolean hasActiveEngine = engines.keySet().stream().anyMatch(EngineSubsystem::isActive);
-        boolean hasActiveMotor = motors.keySet().stream().anyMatch(MotorSubsystem::isActive);
-        if (!hasActiveEngine && !hasActiveMotor) return currentGear;
-
-        byte actualDirection = direction;
-        if (actualDirection == 0 && Math.abs(speed) > 0.5f) {
-            actualDirection = (byte) (speed >= 0 ? 1 : -1);
-        }
-
-        if (Math.abs(speed) < 0.5f) {
-            if (actualDirection == 0) return currentGear;
-            return actualDirection > 0 ? gearbox.minPositiveGear : gearbox.minNegativeGear;
-        }
-
-        double currentRatio = gearbox.gearRatios[currentGear];
-        if (currentRatio == 0) {
-            // 空挡：输入轴与输出轴没有机械联系，由发动机转速推不出输出轴转速，按方向回到最低挡。
-            return actualDirection > 0 ? gearbox.minPositiveGear : gearbox.minNegativeGear;
-        }
-
-        double outputShaftSpeed = engineSpeed / currentRatio;
-
-        int bestGear = currentGear;
-        double bestOutputTorque = -1;
-
-        for (int i = 0; i < gearbox.gearRatios.length; i++) {
-            double ratio = gearbox.gearRatios[i];
-
-            boolean isPureElectric = !hasActiveEngine && hasActiveMotor;
-            if (!isPureElectric && ratio * actualDirection <= 0) continue;
-
-            double predictedSpeed = outputShaftSpeed * ratio;
-            if (Math.abs(predictedSpeed) < 0.1) continue;
-
-            double totalTorque = 0;
-            for (EngineSubsystem engine : engines.keySet()) {
-                if (!engine.isActive()) continue;
-                totalTorque += engine.getTorqueAtSpeed(predictedSpeed)
-                        - Math.abs(engine.getDampingTorque(predictedSpeed));
-            }
-            for (MotorSubsystem motor : motors.keySet()) {
-                if (!motor.isActive()) continue;
-                totalTorque += motor.getTorqueAtSpeed(predictedSpeed)
-                        - Math.abs(motor.getDampingTorque(predictedSpeed));
-            }
-
-            double outputTorque = totalTorque * Math.abs(ratio);
-            if (outputTorque > bestOutputTorque) {
-                bestOutputTorque = outputTorque;
-                bestGear = i;
-            }
-        }
-
-        double currentOutputTorque = 0;
-        double curPredictedSpeed = outputShaftSpeed * currentRatio;
-        if (Math.abs(curPredictedSpeed) >= 0.1) {
-            double curTotalTorque = 0;
-            for (EngineSubsystem engine : engines.keySet()) {
-                if (!engine.isActive()) continue;
-                curTotalTorque += engine.getTorqueAtSpeed(curPredictedSpeed)
-                        - Math.abs(engine.getDampingTorque(curPredictedSpeed));
-            }
-            for (MotorSubsystem motor : motors.keySet()) {
-                if (!motor.isActive()) continue;
-                curTotalTorque += motor.getTorqueAtSpeed(curPredictedSpeed)
-                        - Math.abs(motor.getDampingTorque(curPredictedSpeed));
-            }
-            currentOutputTorque = curTotalTorque * Math.abs(currentRatio);
-        }
-
-        if (bestGear != currentGear && bestOutputTorque < currentOutputTorque * 1.05) {
-            bestGear = currentGear;
-        }
-
-        if (bestGear > currentGear + 1) bestGear = currentGear + 1;
-        if (bestGear < currentGear - 1) bestGear = currentGear - 1;
-
-        if (bestGear != currentGear) {
-            overrideCountDown.put(gearbox, Math.max(0.2f, gearbox.attr.staticAttribute.switchTime + 0.5f));
-        }
-        return bestGear;
     }
 
     @Override

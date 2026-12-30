@@ -486,6 +486,58 @@ public final class CarControlFeedbackGameTest {
                 .thenSucceed();
     }
 
+    /** 分离踏板的固定电驱用升降挡选方向，停车换人时丢弃待消费的按键。 */
+    @GameTest(template = "part_foundation", batch = "mmCarControlFeedback", timeoutTicks = TIMEOUT)
+    public static void electricDirectionBelongsToDriver(GameTestHelper helper) {
+        RegularPart hull = createPart(helper, "mini_ev_hull");
+        VehicleCore vehicle = new VehicleCore(helper.getLevel(), hull);
+        var control = findSubsystem(hull, CarControllerSubsystem.class);
+        var first = helper.makeMockPlayer(GameType.SURVIVAL);
+        var second = helper.makeMockPlayer(GameType.SURVIVAL);
+        for (var player : List.of(first, second)) player.setData(MMAttachments.getCONTROL_PREFERENCE(),
+                new ControlPreferenceAttachment(ControlPreference.ALWAYS_DISABLED, ControlPreference.ALWAYS_DISABLED,
+                        ControlPreference.FOLLOW_VEHICLE, true, true));
+        var driver = new StubSender(first);
+        var next = new StubSender(second);
+        var released = new MoveInputSignal(new byte[6], new byte[6]);
+        var gas = new MoveInputSignal(new byte[]{0, 0, 100, 0, 0, 0}, new byte[6]);
+        driver.sendSignalToTarget("crew_driver_move", SignalPins.MOVE, control, released, 0);
+        control.onTick();
+        helper.assertTrue(control.getController() == first, "电车驾驶员未接管");
+        var done = new CompletableFuture<Void>();
+        submitControlSteps(hull, () -> {
+            driver.emitSignal("crew_driver_regular", SignalPins.SHIFT_DOWN, control, null, 0);
+            control.onPrePhysicsTick();
+            driver.sendSignalToTarget("crew_driver_move", SignalPins.MOVE, control, gas, 0);
+            control.onTick();
+            control.onPrePhysicsTick();
+            helper.assertTrue(control.requestedDirection() == -1, "无箱电车选 R 后正油门应请求倒车");
+            driver.sendSignalToTarget("crew_driver_move", SignalPins.MOVE, control, released, 0);
+            control.onTick();
+            driver.emitSignal("crew_driver_regular", SignalPins.SHIFT_UP, control, null, 0);
+            control.onPrePhysicsTick();
+            driver.sendSignalToTarget("crew_driver_move", SignalPins.MOVE, control, gas, 0);
+            control.onTick();
+            control.onPrePhysicsTick();
+            helper.assertTrue(control.requestedDirection() == 1, "停车升挡未恢复 D");
+            driver.sendSignalToTarget("crew_driver_move", SignalPins.MOVE, control, released, 0);
+            control.onTick();
+            driver.emitSignal("crew_driver_regular", SignalPins.SHIFT_DOWN, control, null, 0);
+            next.sendSignalToTarget("crew_driver_move", SignalPins.MOVE, control, released, 1);
+            control.onTick();
+            control.onPrePhysicsTick();
+            next.sendSignalToTarget("crew_driver_move", SignalPins.MOVE, control, gas, 1);
+            control.onTick();
+            control.onPrePhysicsTick();
+            helper.assertTrue(control.getController() == second && control.requestedDirection() == 1,
+                    "驾驶权转移后不得执行前任的待处理倒车请求");
+        }, done);
+        helper.startSequence().thenWaitUntil(() -> {
+            helper.assertTrue(done.isDone(), "等待电车换向");
+            join(done, helper);
+        }).thenExecute(vehicle::onRemoveFromLevel).thenSucceed();
+    }
+
     /**
      * T08：同频道（{@code crew_driver_regular}）上按住 {@link SignalPins#CLUTCH} 同时触发
      * {@link SignalPins#SHIFT_UP} 事件，两者互不覆写：换挡生效且离合保持分离直至松开；
@@ -573,7 +625,7 @@ public final class CarControlFeedbackGameTest {
             driver.setRegularInputSignal(KeyInputMapping.TOGGLE_HAND_BRAKE, 0);
             controller.onPrePhysicsTick();
             helper.assertTrue(controller.handBrake && controller.actualHandBrake == 1f, "重新拉起驻车手刹应立即生效");
-            controller.getOverrideCountDown().put(controller, 0f);
+            for (int tick = 0; tick < 21; tick++) controller.onTick();
             controller.moveInput = new byte[]{0, 0, 100, 0, 0, 0};
             controller.moveInputConflict = new byte[]{0, 0, 100, 0, 0, 0};
             controller.onPrePhysicsTick();

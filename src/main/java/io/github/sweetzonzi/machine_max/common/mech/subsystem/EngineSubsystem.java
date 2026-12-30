@@ -239,7 +239,7 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
      *
      * @param port 本步已接入动力图的源轴
      * @param dt 物理步长，单位 s，须为正
-     * @param shifting 输出端的变速箱是否处于换挡断油窗口
+     * @param shifting 换挡或禁止接合是否切断了这个源的全部负载通路
      */
     public void driveShaft(Shaft port, double dt, boolean shifting) {
         boolean active = isActive();

@@ -14,8 +14,8 @@ import static io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.Pow
 import static io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.ShaftCircuit.*;
 
 /**
- * 一个潜在机械分量的旁路选挡，包含暂时被空挡隔开的轴。物理线程在 finish 后采样。
- * 只保留最近一轮比较结果，所有候选共用同一份工作区。没有提交控制的入口。
+ * 一个机械分量的选挡试算，包含暂时被空挡隔开的轴。物理线程在 finish 后采样。
+ * 只保留最近一轮比较结果。实际控制与候选分时复用投影工作区，试算不修改实车。
  */
 public final class ShiftPreview {
     public enum Reason {
@@ -23,11 +23,11 @@ public final class ShiftPreview {
         UNSTABLE_CONTACT, TURNING, DIRECTION_UNAVAILABLE, PROTECTION, HOLD, IMPROVEMENT
     }
     private static final int BUDGET = 128;
-    private final PowertrainFrame frame;
-    private final PowertrainFrame.Reading[] nodes;
-    private final AbstractGroundControllerSubsystem[] controllers;
-    private final int[] sources, axles, boxes;
-    private final GearProjection model;
+    final PowertrainFrame frame;
+    final PowertrainFrame.Reading[] nodes;
+    final AbstractGroundControllerSubsystem[] controllers;
+    final int[] sources, axles, boxes;
+    final GearProjection model;
     private final Quaternion orientation = new Quaternion();
     private final Vector3f right = new Vector3f(), axis = new Vector3f();
     private final Vector3f forward = new Vector3f(), velocity = new Vector3f();
@@ -83,7 +83,8 @@ public final class ShiftPreview {
         }
     }
 
-    private final double[] wheels, perMeter, maxTorque, maxSpeed, budget;
+    final double[] wheels, perMeter;
+    private final double[] maxTorque, maxSpeed, budget;
     private final double[] net, steady, rotor, capacity, sustained, opening, recommendedOpening;
     private final double[][] rows;
     private final double[] actualLocks;
@@ -178,7 +179,7 @@ public final class ShiftPreview {
         return false;
     }
 
-    private GearboxSubsystem box(int i) { return (GearboxSubsystem) nodes[boxes[i]].mount.system; }
+    GearboxSubsystem box(int i) { return (GearboxSubsystem) nodes[boxes[i]].mount.system; }
     void restart() { stableSeconds = 0; }
     public Reason reason() { return frame.observing() ? reason : Reason.WAITING; }
     public long worldStep() { return step; }
@@ -221,18 +222,22 @@ public final class ShiftPreview {
         System.arraycopy(opening, 0, recommendedOpening, 0, opening.length);
     }
 
-    private boolean project(boolean replay, double time) {
+    void loadPaths() {
         for (int i = 0; i < nodes.length; i++) {
             var node = nodes[i];
             var shaft = node.shaft;
             boolean gear = node.mount.kind == Kind.GEAR;
             boolean usable = shaft != null && !shaft.conflict && shaft.connection == State.READY
-                    && (shaft.available == State.READY || gear && shaft.available == State.OPEN
-                    && shaft.system().isActive() && node.edges.length == 1 && node.edges[0] == State.READY);
+                    && (gear ? shaft.gearReady && shaft.edges.length == 1 && shaft.edges[0] == State.READY
+                    : shaft.available == State.READY);
             model.gear[i] = usable ? 1 : 0;
             if (usable) for (int j = 0; j < model.released[i].length; j++)
                 model.released[i][j] = shaft.released(j);
         }
+    }
+
+    private boolean project(boolean replay, double time) {
+        loadPaths();
         for (int i = 0; i < boxes.length; i++) {
             int node = boxes[i];
             if (model.gear[node] == 0) continue;
@@ -514,6 +519,33 @@ public final class ShiftPreview {
         if (lower >= 0) options[i][count[i]++] = lower;
     }
 
+    /** 只接收上一步同一驾驶者、方向和起始挡位的连续收益建议。 */
+    int proposal(AbstractGroundControllerSubsystem control, int gear) {
+        return frame.observing() && driver == control && current[0] == gear
+                && direction == control.requestedDirection() && reason == Reason.IMPROVEMENT ? best[0] : -1;
+    }
+
+    void orient(AbstractGroundControllerSubsystem control) {
+        control.getSubPart().body.getPhysicsRotation(orientation);
+        MyQuaternion.rotate(orientation, Vector3f.UNIT_X, right);
+    }
+
+    double radius(int i) {
+        var shaft = nodes[axles[i]].shaft;
+        var boundary = boundaries[i];
+        if (boundary == null || boundary.joint != shaft.joint) {
+            boundary = boundaries[i] = new WheelBoundary(shaft);
+            stableSeconds = 0;
+        }
+        double radius = boundary.sampleRadius();
+        if (!(radius > 0) || !Double.isFinite(radius)) return Double.NaN;
+        boundary.joint.getAxis(0, axis);
+        double alignment = -right.dot(axis);
+        if (!Double.isFinite(alignment) || Math.abs(alignment) < .1) return Double.NaN;
+        perMeter[i] = alignment / radius;
+        return radius;
+    }
+
     private Reason assess(double elapsed) {
         if (!frame.current()) return Reason.WAITING;
         for (var r : nodes) {
@@ -526,7 +558,7 @@ public final class ShiftPreview {
             if (current[i] < 0 || current[i] >= box(i).gearRatios.length) return Reason.UNAVAILABLE;
         driver = null;
         for (var ctrl : controllers) {
-            if (!ctrl.isActive()) continue;
+            if (!ctrl.hasDriveInput()) continue;
             for (int source : sources) if (ctrl.controlsSource((ITorqueProvider) nodes[source].mount.system)) {
                 if (driver != null && driver != ctrl) return Reason.CONFLICT;
                 driver = ctrl;
@@ -538,24 +570,15 @@ public final class ShiftPreview {
         }
         direction = driver.requestedDirection();
         double speed = driver.speed;
-        driver.getSubPart().body.getPhysicsRotation(orientation);
-        MyQuaternion.rotate(orientation, Vector3f.UNIT_X, right);
+        orient(driver);
         boolean stable = true, launch = Math.abs(speed) < .5;
         floor = 0;
         for (int i = 0; i < wheels.length; i++) {
             var node = nodes[axles[i]];
+            double radius = radius(i);
+            if (!Double.isFinite(radius)) return Reason.UNAVAILABLE;
             var boundary = boundaries[i];
-            if (boundary == null || boundary.joint != node.shaft.joint) {
-                boundary = boundaries[i] = new WheelBoundary(node.shaft);
-                stableSeconds = 0;
-            }
-            double radius = boundary.sampleRadius();
-            if (!(radius > 0) || !Double.isFinite(radius)) return Reason.UNAVAILABLE;
-            boundary.joint.getAxis(0, axis);
-            // 车头为局部 -Z。轴沿 -X 正转时，轮底线速度为 +Z，纯滚动车速指向 -Z。
-            double alignment = -right.dot(axis);
-            if (!Double.isFinite(alignment) || Math.abs(alignment) < .1) return Reason.UNAVAILABLE;
-            perMeter[i] = alignment / radius;
+            double alignment = perMeter[i] * radius;
             floor += maxTorque[i] * Math.abs(perMeter[i]);
             double rolling = node.speed * radius;
             launch &= Math.abs(rolling) < 1;
@@ -575,7 +598,7 @@ public final class ShiftPreview {
         for (int i = 0; i < boxes.length; i++) {
             var box = box(i);
             if (box.isShifting() || !box.isClutched()) return Reason.PEDAL_OR_SHIFT;
-            shiftDuration[i] = Math.ceil(box.attr.staticAttribute.switchTime / dt - 1e-6) * dt;
+            shiftDuration[i] = box.shiftSteps(dt) * dt;
             horizon = Math.max(horizon, shiftDuration[i] + .5);
             choices(i, launch);
         }
