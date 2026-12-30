@@ -28,6 +28,8 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.SubPartAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
+import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
 import io.github.sweetzonzi.machine_max.common.mech.part.buoyancy.BuoyancyHandler;
 import io.github.sweetzonzi.machine_max.common.mech.part.collision.CollisionHandler;
 import com.mojang.datafixers.util.Pair;
@@ -254,6 +256,57 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     public String name;
     public final SubPartAttr attr;
     public final ConcurrentHashMap<String, HitBox> hitBoxes = new ConcurrentHashMap<>();
+
+    /** 主线程写入、渲染线程读取。每个子件独立发布有界的只读列表。 */
+    private volatile List<HitDecal> hitDecals = List.of();
+
+    /** 主线程为一次接触保留一个名额，同位置重复命中分别计数。
+     * @param hit 已确定的位姿或等待弹种的接触
+     */
+    public void addHitDecal(HitDecal hit) {
+        var next = new ArrayList<HitDecal>(Math.min(hitDecals.size() + 1, HitDecal.LIMIT));
+        if (hitDecals.size() == HitDecal.LIMIT) next.addAll(hitDecals.subList(1, HitDecal.LIMIT));
+        else next.addAll(hitDecals);
+        next.add(hit);
+        hitDecals = Collections.unmodifiableList(next);
+    }
+
+    /**
+     * 客户端主线程在整批弹丸登记后就地回填等待项。每个子件每批至多复制一次队列。
+     * @return 有尚未登记的弹丸时为真，维修、淘汰或快照覆盖的记录不会重建
+     */
+    public boolean resolvePendingHitDecals() {
+        var hits = hitDecals;
+        List<HitDecal> resolved = null;
+        boolean waiting = false;
+        for (int i = 0; i < hits.size(); i++) {
+            if (!(hits.get(i) instanceof HitDecal.Pending p)) continue;
+            if (ObjectManager.getDestroyableObject(level, p.projectileId()) instanceof BallisticProjectile projectile) {
+                if (resolved == null) resolved = new ArrayList<>(hits);
+                resolved.set(i, p.contact().resolve(projectile.getCaliber(), p.result()));
+            } else {
+                waiting = true;
+            }
+        }
+        if (resolved != null) hitDecals = Collections.unmodifiableList(resolved);
+        return waiting;
+    }
+
+    /** 主线程按子件安装挂入或读档快照，空表清空该子件。
+     * @param hits 按时间排列的完整队列
+     */
+    public void syncHitDecals(List<HitDecal> hits) {
+        if (hits.size() > HitDecal.LIMIT) hits = hits.subList(hits.size() - HitDecal.LIMIT, hits.size());
+        if (!hitDecals.equals(hits)) hitDecals = List.copyOf(hits);
+    }
+
+    /** 主线程清理队首，满修时传入队列容量。
+     * @param count 清理数量，范围 1 到 64
+     */
+    public void removeHitDecals(int count) {
+        hitDecals = count >= hitDecals.size() ? List.of() : List.copyOf(hitDecals.subList(count, hitDecals.size()));
+    }
+
     public final InteractBoxes interactBoxes;//交互判定
     /**
      * 子系统表：迭代序 = 内容包声明序，构造期写定，此后不再增删。

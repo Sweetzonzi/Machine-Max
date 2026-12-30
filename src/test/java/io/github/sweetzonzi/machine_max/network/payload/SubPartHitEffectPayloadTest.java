@@ -4,6 +4,8 @@ import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import org.junit.jupiter.api.Test;
+import net.minecraft.world.phys.Vec3;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,17 +21,16 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class SubPartHitEffectPayloadTest {
 
-    private static SubPartHitEffectPayload.Entry entry(String hitBoxKey, boolean penetrated, float offset) {
-        return new SubPartHitEffectPayload.Entry(hitBoxKey,
-                offset, offset + 0.5f, offset - 0.5f,
-                0f, 0f, -1f, penetrated, false, 0, 0f);
+    private static SubPartHitEffectPayload.Entry entry(int hitBoxKey, boolean penetrated, float offset) {
+        return new SubPartHitEffectPayload.Entry(hitBoxKey, new Vec3(offset, offset + 0.5f, offset - 0.5f), new Vec3(0f, 0f, -1f),
+                penetrated, false, 0, 0f, SubPartHitEffectPayload.Feedback.NONE, false, false, null);
     }
 
     /** 构造 n 条互不相同的条目，模拟一次霰弹或一次殉爆在同一子部件上累积的命中点。 */
     private static List<SubPartHitEffectPayload.Entry> entries(int count) {
         List<SubPartHitEffectPayload.Entry> list = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            list.add(entry("HullPlate" + i, (i & 1) == 0, i));
+            list.add(entry(i, (i & 1) == 0, i));
         }
         return list;
     }
@@ -45,12 +46,12 @@ class SubPartHitEffectPayloadTest {
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
             SubPartHitEffectPayload payload = new SubPartHitEffectPayload(0x2A1,
-                    List.of(new SubPartHitEffectPayload.Entry("HullFrontUpperArmor",
-                                    1.25f, 1.75f, 0.75f, 0f, 0f, -1f, true, false, 0x5EC7, 0f),
-                            new SubPartHitEffectPayload.Entry("TrackLink",
-                                    -3f, 0f, 7.5f, 0f, 1f, 0f, false, true, 0, 0.375f),
+                    List.of(new SubPartHitEffectPayload.Entry(5, new Vec3(1.25f, 1.75f, 0.75f), new Vec3(0f, 0f, -1f),
+                true, false, 0x5EC7, 0f, SubPartHitEffectPayload.Feedback.NONE, false, false, null),
+                            new SubPartHitEffectPayload.Entry(6, new Vec3(-3f, 0f, 7.5f), new Vec3(0f, 1f, 0f),
+                false, true, 0, 0.375f, SubPartHitEffectPayload.Feedback.NONE, false, false, null),
                             // 击穿但没有投射物身份：没有可播的弹种命中音，客户端按材质取音
-                            entry("HullSide", true, 4f)));
+                            entry(9, true, 4f)));
             SubPartHitEffectPayload.STREAM_CODEC.encode(buffer, payload);
             assertEquals(payload, SubPartHitEffectPayload.STREAM_CODEC.decode(buffer));
             assertFalse(buffer.isReadable());
@@ -93,8 +94,8 @@ class SubPartHitEffectPayloadTest {
         var buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
             for (var feedback : SubPartHitEffectPayload.Feedback.values()) {
-                var contact = new SubPartHitEffectPayload.Entry("Track", 1, 2, 3, 0, 1, 0,
-                        false, true, 500, 0, feedback, true, true);
+                var contact = new SubPartHitEffectPayload.Entry(7, new Vec3(1, 2, 3), new Vec3(0, 1, 0),
+                false, true, 500, 0, feedback, true, true, null);
                 var direct = new SubPartHitEffectPayload(42, List.of(contact), true);
                 SubPartHitEffectPayload.STREAM_CODEC.encode(buffer, direct);
                 int length = buffer.readableBytes();
@@ -115,21 +116,21 @@ class SubPartHitEffectPayloadTest {
     /** 同弹同点的两次扣血只呈现一次，保留击穿来向、最强反馈和光照。 */
     @Test
     void splitProjectileContactsCombineOnlyAtTheSamePoint() {
-        var normal = new SubPartHitEffectPayload.Entry("plate", 0, .5f, -.5f, 0, 1, 0, false, false, 0, .5f,
-                SubPartHitEffectPayload.Feedback.DISABLED, false, true);
-        var through = new SubPartHitEffectPayload.Entry("plate", 0, .5f, -.5f, 8, -9, 0, true, false, 0, .2f,
-                SubPartHitEffectPayload.Feedback.DAMAGED, false, false);
+        var normal = new SubPartHitEffectPayload.Entry(1, new Vec3(0, .5f, -.5f), new Vec3(0, 1, 0),
+                false, false, 0, .5f, SubPartHitEffectPayload.Feedback.DISABLED, false, true, null);
+        var through = new SubPartHitEffectPayload.Entry(1, new Vec3(0, .5f, -.5f), new Vec3(8, -9, 0),
+                true, false, 0, .2f, SubPartHitEffectPayload.Feedback.DAMAGED, false, false, null);
         var combined = normal.combineContact(through);
         assertNotNull(combined);
         assertEquals(through.combineContact(normal), combined);
         assertEquals(SubPartHitEffectPayload.Feedback.DISABLED, combined.feedback());
-        assertEquals(8, combined.dirX());
-        assertEquals(-9, combined.dirY());
-        assertEquals(.5f, combined.flashStrength());
+        assertEquals(8, combined.spray().x);
+        assertEquals(-9, combined.spray().y);
+        assertEquals(64 / 127f, combined.flashStrength());
         assertTrue(combined.penetrated());
         assertFalse(combined.ricochet());
-        assertNull(normal.combineContact(entry("plate", false, .1f)));
-        assertNull(normal.combineContact(entry("engine", false, 0)));
+        assertNull(normal.combineContact(entry(1, false, .1f)));
+        assertNull(normal.combineContact(entry(2, false, 0)));
         var buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
             var payload = new SubPartHitEffectPayload(77, List.of(combined));
@@ -147,10 +148,10 @@ class SubPartHitEffectPayloadTest {
     @Test
     void mixedShootersOnlySeeTheirOwnResults() {
         Object a = new Object(), b = new Object(), observer = new Object();
-        var first = new SubPartHitEffectPayload.Entry("A", 0, 1, 2, 0, 1, 0, false, false, 77, 0,
-                SubPartHitEffectPayload.Feedback.CONTACT, false, true);
-        var second = new SubPartHitEffectPayload.Entry("B", 0, 1, 2, 0, 1, 0, true, false, 0, 0,
-                SubPartHitEffectPayload.Feedback.DISABLED, true, false);
+        var first = new SubPartHitEffectPayload.Entry(3, new Vec3(0, 1, 2), new Vec3(0, 1, 0),
+                false, false, 77, 0, SubPartHitEffectPayload.Feedback.CONTACT, false, true, null);
+        var second = new SubPartHitEffectPayload.Entry(4, new Vec3(0, 1, 2), new Vec3(0, 1, 0),
+                true, false, 0, 0, SubPartHitEffectPayload.Feedback.DISABLED, true, false, null);
         var entries = List.of(first, second, first);
         var owners = List.of(a, b, a);
         var shared = new SubPartHitEffectPayload(1, entries.stream().map(SubPartHitEffectPayload.Entry::publicEffect).toList());
@@ -164,5 +165,63 @@ class SubPartHitEffectPayloadTest {
         assertEquals(List.of(second), far.entries());
         assertSame(shared, shared.forRecipient(entries, owners, observer, true));
         assertNull(shared.forRecipient(entries, owners, observer, false));
+    }
+
+    /** 测试线程验证留痕和跳弹对观察者可见，常见短编号条目只写一次局部几何。 */
+    @Test
+    void compactLocalContactSurvivesPublicFilteringAndQuantization() {
+        var point = new Vec3(.12345, -2.333, 5.5);
+        var incoming = new Vec3(-3, .1, -5).normalize();
+        var normal = new Vec3(1, -.2, .1).normalize();
+        var local = HitDecal.Contact.freeze(point, incoming, normal);
+        assertTrue(point.distanceTo(local.pointLocal()) < .001);
+        assertTrue(incoming.distanceTo(local.direction()) < .0001);
+        assertTrue(normal.distanceTo(local.outward()) < .0001);
+        var shot = new SubPartHitEffectPayload.Entry(3, null, null, false, false, 201, .42f,
+                SubPartHitEffectPayload.Feedback.DAMAGED, false, true, local);
+        var shared = shot.publicEffect();
+        assertTrue(shared.ricochet());
+        assertEquals(shot.contact(), shared.contact());
+        assertEquals(SubPartHitEffectPayload.Feedback.NONE, shared.feedback());
+        assertNull(shot.combineContact(shot));
+        var buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            var payload = new SubPartHitEffectPayload(2, List.of(shared));
+            SubPartHitEffectPayload.STREAM_CODEC.encode(buf, payload);
+            assertEquals(2 + 19, buf.readableBytes());
+            var actual = SubPartHitEffectPayload.STREAM_CODEC.decode(buf);
+            assertEquals(payload, actual);
+            var e = actual.entries().getFirst();
+            assertEquals(local.resolve(30, shot.result()), e.contact().resolve(30, e.result()));
+            assertTrue(Math.abs(e.flashStrength() - .42) < 1d / 254);
+            assertFalse(buf.isReadable());
+        } finally {
+            buf.release();
+        }
+    }
+
+    /** 测试线程验证超出定点区间的命中不截断，穿透与跳弹互斥。 */
+    @Test
+    void positionsOutsideShortRangeAndPolesStayFinite() {
+        var buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            for (double x : new double[]{-80.4, -32, -31.999, 0, 31.999, 32, 90}) {
+                var p = new Vec3(x, 0, -1);
+                var contact = HitDecal.Contact.freeze(p, new Vec3(0, 0, -1), new Vec3(0, 0, 1));
+                contact.write(buf);
+                var actual = HitDecal.Contact.read(buf);
+                assertEquals(contact, actual);
+                assertTrue(actual.pointLocal().distanceTo(p) < .001);
+                assertEquals(-1d, actual.direction().z);
+                assertEquals(1d, actual.outward().z);
+                assertFalse(buf.isReadable());
+            }
+            buf.writeVarInt(1).writeVarInt(1).writeVarInt(0).writeByte(129);
+            buf.writeByte(0);
+            buf.writeZero(24);
+            assertThrows(DecoderException.class, () -> SubPartHitEffectPayload.STREAM_CODEC.decode(buf));
+        } finally {
+            buf.release();
+        }
     }
 }

@@ -5,10 +5,15 @@ import com.jme3.math.Vector3f;
 import com.mojang.authlib.GameProfile;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageApi;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
+import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
+import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
+import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
+import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -53,6 +58,8 @@ public final class VehicleRoiGameTest {
         final List<SubPartHitEffectPayload> impacts = new ArrayList<>();
         int creates, starts, stops, positions, poses, wear;
         boolean fullBeforeStart;
+        VehicleAssemblySyncPayload lastSnapshot;
+        int repairedBeforeImpacts;
         int watchedPart = -1;
         int watchedIndex;
         long ignitions;
@@ -86,6 +93,10 @@ public final class VehicleRoiGameTest {
             if (payload instanceof VehiclePositionsPayload batch
                     && batch.positions().stream().anyMatch(p -> id.equals(p.vehicle()))) positions++;
             if (payload instanceof VehicleAssemblySyncPayload pose && id.equals(pose.common().assemblyId())) {
+                if (!pose.decals().isEmpty()) lastSnapshot = pose;
+                pose.cleared().forEach((subId, count) -> {
+                    if (impacts.stream().noneMatch(p -> p.subPartId() == subId)) repairedBeforeImpacts += count;
+                });
                 if (starts == stops) fullBeforeStart = !pose.common().repeatPose()
                         && pose.common().entries().stream().anyMatch(e -> e.staleness() != null && e.progress() != null);
                 for (var entry : pose.common().entries()) {
@@ -158,7 +169,7 @@ public final class VehicleRoiGameTest {
     }
 
     /**
-     * 服务端主线程验证视觉申请、距离校验、撤回缓冲、近距接管、命中接管和完整基线。
+     * 服务端主线程验证视觉申请、距离校验、撤回缓冲、近距与命中接管、弹痕分片、维修次序和挂入快照。
      *
      * @param helper 隔离场地及测试时钟
      */
@@ -180,6 +191,8 @@ public final class VehicleRoiGameTest {
                     helper.assertTrue(a.creates > 0 && b.creates > 0 && a.positions > 0 && b.positions > 0,
                             "两名观察者都应取得登记及坐标");
                     helper.assertTrue(a.poses == 0 && b.poses == 0, "远车在申请前不得投递完整位姿");
+                    var mark = HitDecal.Contact.freeze(Vec3.ZERO, new Vec3(0, 0, 1), new Vec3(0, 0, -1));
+                    part.rootSubPart.addHitDecal(mark.resolve(30, PenetrationResult.BLOCKED));
                     VehicleRoiManager.request(a.player, ids);
                     VehicleRoiManager.request(b.player, ids);
                 })
@@ -187,12 +200,46 @@ public final class VehicleRoiGameTest {
                 .thenExecute(() -> {
                     helper.assertTrue(a.starts == 1 && a.fullBeforeStart && a.poses > 1, "先建立完整基线，再连续投递");
                     helper.assertTrue(b.starts == 0 && b.poses == 0, "超范围申请不能获得运行状态");
+                    // 同一子件 65 次获准接触，无责任玩家。远处观察者已经订阅，另一位在订阅范围外。
+                    var host = part.rootSubPart;
+                    helper.assertTrue(a.lastSnapshot != null && a.lastSnapshot.decals().get(host.getId()).size() == 1,
+                            "无人观察期间的弹痕应随首次挂入送达");
+                    part.polish(host);
+                    var box = host.hitBoxes.values().iterator().next();
+                    var type = MMDynamicRes.SERVER_PROJECTILE_TYPES.values().stream()
+                            .filter(BallisticProjectileType.class::isInstance).map(BallisticProjectileType.class::cast)
+                            .min(java.util.Comparator.comparingDouble(BallisticProjectileType::getCaliber)).orElseThrow();
+                    for (int i = 0; i < 65; i++) {
+                        var projectile = new BallisticProjectile(level, type, new Vector3f(), new Vector3f(-1, 0, 0), null);
+                        var direction = new Vec3(-1, 0, 0);
+                        var point = new Vec3(i / 256d, 0, 0);
+                        var ctx = BFDamageContext.builder().source(level.damageSources().generic())
+                                .hitPoint(host.getPresentationPosition().add(point)).hitVelocity(direction).hitNormal(direction.reverse())
+                                .baseDamage(0).penetration(0).build().withHandler(projectile);
+                        ctx.extensions().set(MMDamageExtensions.HIT_BOX, box);
+                        ctx.extensions().set(MMDamageExtensions.DECAL_CONTACT, HitDecal.Contact.freeze(point, direction, direction.reverse()));
+                        BFDamageApi.hurt(host, ctx);
+                    }
                     part.setStaleness(1);
                     helper.assertTrue(a.wear == 0 && b.wear == 0, "部件变化应等待装配体统一采样");
                 })
                 .thenIdle(2)
                 .thenExecute(() -> {
                     helper.assertTrue(a.wear == 1 && b.wear == 0, "部件增量应只发给订阅者一次");
+                    var host = part.rootSubPart;
+                    helper.assertTrue(a.repairedBeforeImpacts == 1 && b.repairedBeforeImpacts == 0,
+                            "只有订阅者收到维修，同拍的首片命中必须在维修之后送达");
+                    var packets = a.impacts.stream().filter(p -> p.subPartId() == host.getId()).toList();
+                    helper.assertTrue(packets.size() == 2 && packets.getFirst().entries().size() == 64
+                                    && packets.getLast().entries().size() == 1 && packets.stream().noneMatch(SubPartHitEffectPayload::replayOnly),
+                            "远处订阅者必须完整取得 64+1 条子件命中");
+                    helper.assertTrue(b.impacts.stream().noneMatch(p -> p.subPartId() == host.getId()), "非订阅旁观者不能收到接触");
+                    helper.assertTrue(packets.stream().flatMap(p -> p.entries().stream()).allMatch(e -> e.contact() != null),
+                            "无射手反馈的接触也传局部弹痕几何");
+                    var hits = host.getHitDecals();
+                    helper.assertTrue(hits.size() == 64 && ((HitDecal.Pose) hits.getFirst()).pointLocal().x == 1 / 256d
+                                    && ((HitDecal.Pose) hits.getLast()).pointLocal().x == 64 / 256d,
+                            "容量只作用于子件队列，保留末尾 64 项");
                     VehicleRoiManager.request(a.player, List.of());
                     b.player.setPos(pos.getX() + 10, pos.getY(), pos.getZ());
                     VehicleRoiManager.request(b.player, List.of());
@@ -200,6 +247,9 @@ public final class VehicleRoiGameTest {
                 .thenIdle(3)
                 .thenExecute(() -> helper.assertTrue(a.stops == 0 && b.starts == 1 && b.fullBeforeStart && b.wear == 1,
                         "近车无需申请，远车退出有滞回"))
+                .thenExecute(() -> helper.assertTrue(b.lastSnapshot != null
+                                && part.rootSubPart.getHitDecals().equals(b.lastSnapshot.decals().get(part.rootSubPart.getId())),
+                        "晚加入的观察者应只从挂入快照取得有序的 64 条历史记录"))
                 .thenIdle(VehicleInterest.HOLD_TICKS)
                 .thenExecute(() -> {
                     helper.assertTrue(a.stops == 1 && b.stops == 0 && ObjectManager.isVehicleActive(vehicle),

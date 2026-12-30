@@ -53,7 +53,7 @@ public final class PartWearRenderer {
 
         var renderType = translucent ? RenderType.entityTranslucent(texture) : RenderType.entityCutout(texture);
         // 弹痕有同帧延后提交路径。实色锈斑以更靠前的深度写入，透明像素经 cutout 丢弃。
-        if (!immediate && !translucent && part instanceof RegularPart regular && !regular.getHitDecals().isEmpty()) {
+        if (!immediate && !translucent && part instanceof RegularPart regular && regular.hasHitDecals()) {
             renderType = MMRenderTypes.WEAR_OVER_DECALS.apply(texture);
         }
         var consumer = bufferSource.getBuffer(renderType);

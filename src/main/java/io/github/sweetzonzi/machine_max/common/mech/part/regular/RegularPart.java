@@ -57,62 +57,42 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     @Getter(AccessLevel.NONE)
     private final List<AnimInstance> loops = new ArrayList<>();
 
-    // 主线程按命中顺序发布不可变快照，未中弹的部件共享空表。
-    private List<HitDecal> hitDecals = List.of();
+    /** 服务端主线程按实际受修子件累积出队数，满修传队列容量。 */
     @Getter(AccessLevel.NONE)
-    private List<UUID> clearedDecals = List.of();
+    private Map<Integer, Integer> clearedDecals = Map.of();
 
-    /**
-     * 主线程登记一条弹痕。重复通知不改变顺序，满额时淘汰最早的接触。
-     * @param hit 本部件的刚体局部记录。
-     * @return 被淘汰的标识，没有淘汰时为 null。
+    /** 主线程采集各子件的只读快照，空队列无需落盘。
+     * @return 以声明名寻址的非空队列
      */
-    public UUID addHitDecal(HitDecal hit) {
-        if (!hit.valid() || !subParts.containsKey(hit.subPart())) return null;
-        for (var item : hitDecals) if (item.id().equals(hit.id())) return null;
-        var next = new ArrayList<>(hitDecals);
-        UUID evicted = next.size() == HitDecal.LIMIT ? next.removeFirst().id() : null;
-        next.add(hit);
-        hitDecals = List.copyOf(next);
-        return evicted;
+    public Map<String, List<HitDecal>> getHitDecals() {
+        var groups = new LinkedHashMap<String, List<HitDecal>>();
+        for (var sub : subParts.values()) if (!sub.getHitDecals().isEmpty()) groups.put(sub.name, sub.getHitDecals());
+        return Map.copyOf(groups);
     }
 
-    /**
-     * 客户端主线程应用挂入快照，空表表示清空。相同快照沿用当前列表和投影。
-     * @param hits 按服务器顺序传输的全部弹痕。
+    /** 主线程或渲染线程判断本部件是否有弹痕。
+     * @return 任一子件有记录时为真
      */
-    public void syncHitDecals(List<HitDecal> hits) {
-        if (!hitDecals.equals(hits)) hitDecals = HitDecal.validated(hits, subParts.keySet());
+    public boolean hasHitDecals() {
+        for (var sub : subParts.values()) if (!sub.getHitDecals().isEmpty()) return true;
+        return false;
     }
 
-    /**
-     * 客户端主线程按标识应用维修或淘汰，重复通知无副作用。
-     * @param ids 要清理的弹痕标识。
+    /** 主线程取走维修增量，快照读取不消费此表。
+     * @return 各子件编号与清理队首的条数
      */
-    public void removeHitDecals(Collection<UUID> ids) {
-        if (hitDecals.isEmpty() || ids.isEmpty()) return;
-        var next = hitDecals.stream().filter(h -> !ids.contains(h.id())).toList();
-        if (next.size() != hitDecals.size()) hitDecals = next;
-    }
-
-    /**
-     * 服务端主线程消费一个同步周期的维修清单。挂入快照直接读取当前记录。
-     * @return 清理顺序排列的标识，无维修时共享空表。
-     */
-    public List<UUID> drainClearedDecals() {
+    public Map<Integer, Integer> drainClearedDecals() {
         var batch = clearedDecals;
-        clearedDecals = List.of();
+        clearedDecals = Map.of();
         return batch;
     }
 
-    /**
-     * 判断指定耐久池是否存在可焊去的痕迹。
-     * @param target 焊接瞄准的本部件子件。
-     * @return 共享耐久时匹配全件，否则仅匹配参考子件。
+    /** 主线程判断焊枪是否能清理目标耐久池。
+     * @param target 焊接瞄准的子件
+     * @return 共享耐久时查询整个部件，独立耐久仅检查目标
      */
     public boolean hasHitDecals(SubPart target) {
-        for (var hit : hitDecals) if (type.shareDurability || target.name.equals(hit.subPart())) return true;
-        return false;
+        return type.shareDurability ? hasHitDecals() : !target.getHitDecals().isEmpty();
     }
 
     /**
@@ -134,18 +114,32 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
         }
     }
 
-    /**
-     * 以命中顺序清理，按标识向观察者同步，不影响模型实例上的装饰贴花。
-     * @param target 本次耐久池的参考子件。
-     * @param all 为真时清空范围，否则仅清最早一项。
+    /** 服务端主线程清理受修子件，目标为空时共享池按子件名选择。
+     * @param target 焊接子件
+     * @param all 是否修至设计满耐久
      */
     private void clearDamageMarks(SubPart target, boolean all) {
-        if (level.isClientSide() || hitDecals.isEmpty()) return;
-        var removed = HitDecal.repairIds(hitDecals, target.name, type.shareDurability, all);
-        if (removed.isEmpty()) return;
-        removeHitDecals(removed);
-        if (clearedDecals.isEmpty()) clearedDecals = new ArrayList<>();
-        clearedDecals.addAll(removed);
+        if (level.isClientSide()) return;
+        if (all && type.shareDurability) {
+            for (var sub : subParts.values()) clearHead(sub, HitDecal.LIMIT);
+        } else {
+            if (type.shareDurability && target.getHitDecals().isEmpty()) {
+                target = subParts.values().stream().filter(s -> !s.getHitDecals().isEmpty())
+                        .min(Comparator.comparing(s -> s.name)).orElse(target);
+            }
+            clearHead(target, all ? HitDecal.LIMIT : 1);
+        }
+    }
+
+    /** 服务端主线程合并相邻维修脉冲，64 表示清空。
+     * @param sub 实际清理的子件
+     * @param count 清理数或容量
+     */
+    private void clearHead(SubPart sub, int count) {
+        if (sub.getHitDecals().isEmpty()) return;
+        sub.removeHitDecals(count);
+        if (clearedDecals.isEmpty()) clearedDecals = new LinkedHashMap<>();
+        clearedDecals.merge(sub.getId(), count, (a, b) -> Math.min(HitDecal.LIMIT, a + b));
     }
 
     /**
@@ -181,7 +175,7 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
             // 摧毁状态只在完整恢复中生效；骨架恢复不读取，保持未摧毁
             if (mode == PartRestoreMode.FULL_STATE) {
                 applyRestoredDestroyState(data.destroyed, data.destroyTime);
-                hitDecals = HitDecal.validated(data.hitDecals, subParts.keySet());
+                for (var sub : subParts.values()) sub.syncHitDecals(data.hitDecals.getOrDefault(sub.name, List.of()));
             } else {
                 applyRestoredDestroyState(false, 0);
             }

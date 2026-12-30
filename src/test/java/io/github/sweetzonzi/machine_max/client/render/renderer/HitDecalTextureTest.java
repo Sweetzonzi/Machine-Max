@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.util.Map;
 
 import static io.github.sweetzonzi.ballistics_framework.api.PenetrationResult.*;
-import static io.github.sweetzonzi.machine_max.client.render.renderer.VehicleHitDecals.textureFor;
+import static io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal.textureFor;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HitDecalTextureTest {

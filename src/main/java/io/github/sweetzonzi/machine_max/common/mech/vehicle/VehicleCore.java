@@ -1182,6 +1182,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                         newPart != null,
                         newPart == null ? null : new RegularPartData(newPart)
                 ));
+                if (newPart != null && newPart.hasHitDecals()) VehicleRoiManager.publishDecalBaseline(this);
             }
         }
         return true;
@@ -1220,6 +1221,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                     (ServerLevel) this.level,
                     new VehicleMergePayload(this.uuid, donorVehicle.uuid, newConnections)
             );
+            VehicleRoiManager.publishDecalBaseline(this);
         }
         return true;
     }
@@ -1652,6 +1654,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         for (TrackLink link : trackLinks) link.stopClientActivity();
         for (RegularPart part : topology.installedParts()) for (SubPart subPart : part.subParts.values()) {
             subPart.freezePresentationPose();
+            subPart.syncHitDecals(List.of());
             subPart.orderedConnectors().forEach(VisualEffectHelper.attachPoints::remove);
         }
     }

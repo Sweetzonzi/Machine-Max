@@ -47,6 +47,20 @@ public final class VehicleRoiManager {
 
     private VehicleRoiManager() {}
 
+    /** 服务端主线程在结构包之后为已跟踪的合并车或带战损的新部件建立统一快照。
+     * @param vehicle 已完成拓扑更新的载具
+     */
+    public static void publishDecalBaseline(VehicleCore vehicle) {
+        discardClearedDecals(vehicle);
+        var level = (ServerLevel) vehicle.level;
+        VehicleAssemblySyncPayload state = null;
+        for (ServerPlayer player : level.players()) {
+            if (!tracking(player, vehicle)) continue;
+            if (state == null) state = VehicleAssemblySyncPayload.snapshot(vehicle);
+            PacketDistributor.sendToPlayer(player, state);
+        }
+    }
+
     /**
      * 服务端主线程记录最新申请，每轮只裁决一次。同玩家的空集合可以撤回视觉申请。
      *

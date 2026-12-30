@@ -55,6 +55,8 @@ public class SubPartAttr {
     // 功能属性
     public final float durability;
     public final Map<String, HitBoxAttr> hitBoxes;
+    /** 两端按骨骼名自然序固定命中包的短索引。 */
+    public final List<String> hitBoxKeys;
     public final Map<String, InteractBoxAttr> interactBoxes;
     public final Map<String, ConnectorAttr> connectors;
     public final Map<String, AbstractSubsystemAttr> subsystems;
@@ -195,6 +197,7 @@ public class SubPartAttr {
         if (hitBoxes.isEmpty()) throw new PackContentException(Component.translatableWithFallback(
                 "error.machine_max.subpart.empty_hit_boxes", "Sub-part must have at least one hit-box"));
         this.hitBoxes = hitBoxes;
+        this.hitBoxKeys = hitBoxes.keySet().stream().sorted().toList();
         this.interactBoxes = interactBoxes;
         this.connectors = connectors;
         this.hydroPriority = aero.getFirst();

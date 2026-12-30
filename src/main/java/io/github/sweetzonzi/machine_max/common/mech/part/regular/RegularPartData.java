@@ -25,7 +25,7 @@ import java.util.UUID;
  */
 @Getter
 public class RegularPartData extends AbstractPartData {
-    public final List<HitDecal> hitDecals;
+    public final Map<String, List<HitDecal>> hitDecals;
     public final float assemblingProgress;//部件的组装进度
     public final int materialAssemblingProgress;//部件的材料供给进度
     public final boolean assembling;//部件是否仍处于组装形态（骨架）
@@ -50,7 +50,7 @@ public class RegularPartData extends AbstractPartData {
             Codec.STRING.optionalFieldOf("texture_name", "default").forGetter(RegularPartData::getTextureName),
             SubPartData.MAP_CODEC.fieldOf("sub_parts").forGetter(RegularPartData::getSubParts),
             Codec.floatRange(0f, 1f).optionalFieldOf("staleness", 0f).forGetter(RegularPartData::getStaleness),
-            HitDecal.LIST_CODEC.optionalFieldOf("hit_decals", List.of()).forGetter(RegularPartData::getHitDecals)
+            HitDecal.Palette.GROUPS.optionalFieldOf("hit_decals", Map.of()).forGetter(RegularPartData::getHitDecals)
     ).apply(instance, RegularPartData::new));
 
     /**
@@ -84,7 +84,7 @@ public class RegularPartData extends AbstractPartData {
             var subParts = SubPartData.MAP_STREAM_CODEC.decode(buffer);
             float staleness = buffer.readFloat();
             return new RegularPartData(registryKey, name, uuid, variant, assemblingProgress, sharedDurabilityRatio,
-                    materialAssemblingProgress, assembling, destroyed, destroyTime, textureName, subParts, staleness, HitDecal.readList(buffer));
+                    materialAssemblingProgress, assembling, destroyed, destroyTime, textureName, subParts, staleness);
         }
 
         /**
@@ -105,7 +105,7 @@ public class RegularPartData extends AbstractPartData {
             buffer.writeUtf(value.textureName);
             SubPartData.MAP_STREAM_CODEC.encode(buffer, value.subParts);
             buffer.writeFloat(value.staleness);
-            HitDecal.writeList(buffer, value.hitDecals);
+            // 结构登记和蓝图只传结构，战损由订阅快照发送。
         }
     };
 
@@ -129,14 +129,14 @@ public class RegularPartData extends AbstractPartData {
             Map<String, SubPartData> subParts,
             float staleness) {
         this(registryKey, name, uuid, variant, assemblingProgress, sharedDurabilityRatio, materialAssemblingProgress,
-                assembling, destroyed, destroyTime, textureName, subParts, staleness, List.of());
+                assembling, destroyed, destroyTime, textureName, subParts, staleness, Map.of());
     }
 
     /** 构造含实车战损的完整状态。子件名与本次快照核对，读档后再核对模型声明。 */
     public RegularPartData(ResourceLocation registryKey, String name, String uuid, String variant,
                            float assemblingProgress, float sharedDurabilityRatio, int materialAssemblingProgress,
                            boolean assembling, boolean destroyed, int destroyTime, String textureName,
-                           Map<String, SubPartData> subParts, float staleness, List<HitDecal> hitDecals) {
+                           Map<String, SubPartData> subParts, float staleness, Map<String, List<HitDecal>> hitDecals) {
         super(registryKey, name, uuid, variant, sharedDurabilityRatio, textureName, subParts,
                 PartStaleness.requireValid(staleness));
         this.assemblingProgress = assemblingProgress;
@@ -144,7 +144,13 @@ public class RegularPartData extends AbstractPartData {
         this.assembling = assembling;
         this.destroyed = destroyed;
         this.destroyTime = destroyTime;
-        this.hitDecals = HitDecal.validated(hitDecals, subParts.keySet());
+        var groups = new java.util.LinkedHashMap<String, List<HitDecal>>();
+        hitDecals.forEach((key, hits) -> {
+            if (!subParts.containsKey(key) || hits.isEmpty()) return;
+            int first = Math.max(0, hits.size() - HitDecal.LIMIT);
+            groups.put(key, List.copyOf(hits.subList(first, hits.size())));
+        });
+        this.hitDecals = Map.copyOf(groups);
     }
 
     /**

@@ -69,7 +69,7 @@ class RegularPartDataContractTest {
             assertEquals(original.subParts.get("main").subsystemData,
                     SubPartData.MAP_STREAM_CODEC.decode(buffer).get("main").subsystemData);
             assertEquals(original.staleness, buffer.readFloat());
-            assertEquals(0, buffer.readVarInt(), "无战损的普通部件写零条弹痕");
+            // 结构流以陈旧度收尾。战损只出现在订阅快照中。
             assertEquals(0, buffer.readableBytes());
             buffer.readerIndex(0);
             var binary = RegularPartData.STREAM_CODEC.decode(buffer);

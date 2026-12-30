@@ -45,8 +45,6 @@ import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
-import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
-import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.registry.MMEntities;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesGuidedStatePayload;
@@ -940,7 +938,7 @@ public class ProjectileManager {
      * {@link ProjectilesHitPayload.HitEntry} 列表，通过
      * {@link ProjectilesHitPayload#broadcast} 一次发包。
      * <p>
-     * <b>调用线程：</b>仅主线程。在 {@link #postTick()} 中收集命中并提交弹痕，
+     * <b>调用线程：</b>仅主线程。在 {@link #postTick()} 中收集弹道校正，
      * 广播前调用 {@link #flushProjectileEntities()}，保证创建包先于命中包到达客户端。
      * <p>
      * 客户端收到后会逐条更新 SoA 状态并播放粒子特效。
@@ -969,7 +967,7 @@ public class ProjectileManager {
                     h.newVelocity() != null ? h.newVelocity().x : 0,
                     h.newVelocity() != null ? h.newVelocity().y : 0,
                     h.newVelocity() != null ? h.newVelocity().z : 0,
-                    hitBlockPosLong, h.stability(), h.covered(), h.travel(), commitImpact(h.impact())));
+                    hitBlockPosLong, h.stability(), h.covered(), h.travel()));
         }
         flushProjectileEntities();
         if (surfaces != null && level instanceof ServerLevel server) ProjectileSurfacePayload.broadcast(server, surfaces);
@@ -1877,7 +1875,7 @@ public class ProjectileManager {
         // 入口保留给命中反馈，速度和稳定性属于已结算的段末，客户端从同一位置外推。
         pendingHitSyncs.add(new PendingHitSync(objId[i], result.firstEntryPoint(), result.firstEntryNormal(),
                 false, result.newVelocity(), result.firstBlockPos(), remainingStableDistance[i],
-                proj.getCoveredDistance(), (float) result.firstEntryPoint().distanceTo(segEnd), null));
+                proj.getCoveredDistance(), (float) result.firstEntryPoint().distanceTo(segEnd)));
         return false;
     }
 
@@ -2061,35 +2059,10 @@ public class ProjectileManager {
      */
     public void enqueueHitSync(int objId, Vec3 hitPoint, Vec3 hitNormal,
                                boolean destroyed, @Nullable Vector3f newVelocity, @Nullable BlockPos hitBlockPos) {
-        enqueueHitSync(objId, hitPoint, hitNormal, destroyed, newVelocity, hitBlockPos, null);
-    }
-
-    /**
-     * 主线程提交物理步冻结的接触，不依赖当前的弹丸寿命和观察者数量。
-     * @param impact 本次命中的可选装甲接触。
-     * @return 对应的实时弹痕段，目标失效或未受理时为空。
-     */
-    private @Nullable ProjectilesHitPayload.Decal commitImpact(@Nullable BallisticProjectile.PartImpact impact) {
-        if (impact == null) return null;
-        var sub = impact.target();
-        var hit = impact.decal();
-        if (sub.isRemoved || sub.level != level || ObjectManager.getDestroyableObject(level, sub.getId()) != sub
-                || !(sub.part instanceof RegularPart part) || part.subParts.get(hit.subPart()) != sub
-                || !(part.assembly instanceof VehicleCore vehicle) || vehicle.isRemoved
-                || !ObjectManager.isVehicleRegistered(vehicle) || vehicle.partMap.get(part.uuid) != part) return null;
-        UUID evicted = part.addHitDecal(hit);
-        return new ProjectilesHitPayload.Decal(hit.id(), sub.getId(), hit.pointLocal(), hit.incomingLocal(),
-                hit.result(), evicted);
-    }
-
-    /** 物理线程同时冻结弹道校正与可选的装甲接触，主线程按队列顺序取出。 */
-    private void enqueueHitSync(int objId, Vec3 hitPoint, Vec3 hitNormal, boolean destroyed,
-                                @Nullable Vector3f newVelocity, @Nullable BlockPos hitBlockPos,
-                                @Nullable BallisticProjectile.PartImpact impact) {
         BallisticProjectile projectile = !destroyed && getProjectile(objId) instanceof BallisticProjectile p ? p : null;
         pendingHitSyncs.add(new PendingHitSync(objId, hitPoint, hitNormal, destroyed, newVelocity, hitBlockPos,
                 projectile == null ? 0 : projectile.getRemainingStableDistance(),
-                projectile == null ? 0 : projectile.getCoveredDistance(), 0, impact));
+                projectile == null ? 0 : projectile.getCoveredDistance(), 0));
     }
 
     /**
@@ -2107,8 +2080,7 @@ public class ProjectileManager {
     private void broadcastHitSync(int i, Vec3 hitPoint, Vec3 hitNormal, @Nullable BlockPos hitBlockPos, @Nullable BallisticProjectile.AfterHitResult result) {
         boolean destroyed = result == null || result.destroyed();
         Vector3f newVel = destroyed ? new Vector3f() : result.newVelocity();
-        enqueueHitSync(objId[i], hitPoint, hitNormal, destroyed, newVel, hitBlockPos,
-                result == null ? null : result.impact());
+        enqueueHitSync(objId[i], hitPoint, hitNormal, destroyed, newVel, hitBlockPos);
     }
 
     /**
@@ -2320,8 +2292,7 @@ public class ProjectileManager {
             Vec3 hitNormal,
             boolean destroyed,
             @Nullable Vector3f newVelocity,
-            @Nullable BlockPos hitBlockPos, float stability, float covered, float travel,
-            @Nullable BallisticProjectile.PartImpact impact
+            @Nullable BlockPos hitBlockPos, float stability, float covered, float travel
     ) {}
 
     /**

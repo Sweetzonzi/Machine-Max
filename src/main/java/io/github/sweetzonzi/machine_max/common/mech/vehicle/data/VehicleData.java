@@ -491,7 +491,7 @@ public class VehicleData {
                     part.destroyTime,
                     part.textureName,
                     rebasedSubParts,
-                    part.staleness, keepDecals ? part.hitDecals : List.of()
+                    part.staleness, keepDecals ? part.hitDecals : Map.of()
             ));
         }
         // 收纳 / 抄录出来的副本重新放置时一律是整车，不继承分裂残件身份

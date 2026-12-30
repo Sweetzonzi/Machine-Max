@@ -339,7 +339,7 @@ final class ReplayTarget {
         if (!subsystem) return;
         Feedback feedback = entry.feedback();
         for (var surface : body.surfaces) {
-            if (surface.module == null || !surface.key.equals(entry.hitBoxKey())) continue;
+            if (surface.module == null || !surface.key.equals(entry.hitBoxKey(sub))) continue;
             if (feedback == Feedback.DAMAGED) surface.module.damaged = Math.min(surface.module.damaged, tick);
             if (feedback == Feedback.DISABLED) {
                 surface.module.locate(body.track, surface.vertices);

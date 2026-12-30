@@ -69,12 +69,14 @@ final class ReplayScene {
             this.body = body;
             this.entry = entry;
             this.point = point;
-            local = sub.getQuaternionf().transformInverse(new Vector3f(entry.offsetX(), entry.offsetY(), entry.offsetZ()));
-            var box = sub.hitBoxes.get(entry.hitBoxKey());
+            local = entry.contact() != null ? entry.contact().pointLocal().toVector3f()
+                    : sub.getQuaternionf().transformInverse(entry.offset().toVector3f());
+            var box = sub.hitBoxes.get(entry.hitBoxKey(sub));
             var material = box == null ? null : sub.armorMaterial(box).armor().spall();
             spall = material != null && material.usable() && entry.feedback() != Feedback.EXTERIOR
                     ? material.projectileId() : null;
-            incoming = approach(entry);
+            incoming = entry.contact() == null ? approach(entry)
+                    : new Vec3(sub.getQuaternionf().transform(entry.contact().direction().toVector3f()));
         }
 
         /**
@@ -86,7 +88,7 @@ final class ReplayScene {
          */
         static Vec3 approach(Entry entry) {
             if (!entry.penetrated() || entry.blast()) return Vec3.ZERO;
-            Vec3 velocity = new Vec3(entry.dirX(), entry.dirY(), entry.dirZ());
+            Vec3 velocity = entry.spray();
             if (entry.projectileId() == 0 && velocity.lengthSqr() <= 1.0001) return Vec3.ZERO;
             return velocity.normalize();
         }
@@ -187,7 +189,7 @@ final class ReplayScene {
                 entry.feedback() == Feedback.DISABLED);
         if (target == null) return;
         var body = target.capture(sub, origin, tick);
-        var box = sub.hitBoxes.get(entry.hitBoxKey());
+        var box = sub.hitBoxes.get(entry.hitBoxKey(sub));
         boolean subsystem = box != null && box.getSubsystem() != null;
         if (entry.feedback() == Feedback.EXTERIOR && subsystem) return;
         target.contact(sub, body, entry, subsystem, tick);
@@ -296,13 +298,15 @@ final class ReplayScene {
     }
 
     /**
-     * 客户端主线程从同步位置和世界轴偏移还原命中点。
+     * 客户端主线程从同步位置和刚体局部接触或世界偏移还原命中点。
      *
      * @param sub 目标子零件
      * @param entry 命中反馈
      * @return 世界坐标
      */
     static Vec3 point(SubPart sub, Entry entry) {
-        return SparkMathKt.toVec3(sub.getPosition()).add(entry.offsetX(), entry.offsetY(), entry.offsetZ());
+        Vec3 offset = entry.contact() == null ? entry.offset()
+                : new Vec3(sub.getQuaternionf().transform(entry.contact().pointLocal().toVector3f()));
+        return SparkMathKt.toVec3(sub.getPosition()).add(offset);
     }
 }

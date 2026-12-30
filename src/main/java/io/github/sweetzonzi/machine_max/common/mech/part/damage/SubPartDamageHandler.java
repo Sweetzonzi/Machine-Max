@@ -30,6 +30,8 @@ import io.github.sweetzonzi.machine_max.common.score_reward.RewardManager;
 import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
 import io.github.sweetzonzi.machine_max.common.score_reward.TrackHitReward;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload;
+import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleAssemblySyncPayload;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload.Feedback;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import lombok.Getter;
@@ -99,12 +101,6 @@ public final class SubPartDamageHandler {
         accumulatedHits.add(event);
         if (event.isCanceled()) return false;
 
-        // 只回填本次命中上下文。挡停可以没有结构伤害，履带吸收也不能在轮面留痕。
-        var contact = ctx.extensions().get(MMDamageExtensions.HIT_BOX);
-        if (!trackAbsorbed && ctx.handler() instanceof BallisticProjectile && ctx.penetrationResult() != null
-                && contact != null && contact.subPart == owner) {
-            ctx.extensions().set(MMDamageExtensions.DECAL_RESULT, ctx.penetrationResult());
-        }
         ArmorSpall.judge(owner, ctx);
         if (trackAbsorbed) {
             track.damage(track.sectorOf(owner), amount, owner.getId(), RewardManager.damagePlayer(ctx));
@@ -209,7 +205,7 @@ public final class SubPartDamageHandler {
                         && event.getDamageAmount() > 0f && startingDurability > drained;
                 collectHitEffect(ctx, hitBox, event, damaged, effects, shooters, projectileEffects);
             }
-            if (event.isCanceled()) continue; // 被子系统取消的命中不产生记录，也不扣耐久
+            if (event.isCanceled()) continue; // 子系统阻断传伤时保留接触表现，跳过车体伤害与耐久扣减
             if (entryDamage <= 0f) {
                 reportSettledHit(event, 0f);
                 continue;
@@ -242,9 +238,9 @@ public final class SubPartDamageHandler {
         if (!hits.isEmpty() && owner.part.assembly != null) {
             owner.part.assembly.onPartDamage(owner.part, List.copyOf(hits));
         }
-        // 附近表现与定向命中合并分发，同一个接收者只播放一次世界特效。
+        // 向订阅者分发本子件的全部命中。射手反馈合入同一批次。
         if (!effects.isEmpty() && owner.level instanceof ServerLevel serverLevel) {
-            SubPartHitEffectPayload.broadcast(serverLevel, owner.getPresentationPosition(), owner.getId(), effects, shooters);
+            SubPartHitEffectPayload.broadcast(serverLevel, owner, effects, shooters);
         }
         return fatalHit;
     }
@@ -314,16 +310,29 @@ public final class SubPartDamageHandler {
                     : (hitBox.getSubsystem() != null ? event.isSubsystemDamaged() : damaged)
                     ? Feedback.DAMAGED : Feedback.CONTACT;
         }
-        if (feedback == Feedback.NONE && effects.size() >= SubPartHitEffectPayload.MAX_ENTRIES) return;
+        int box = java.util.Collections.binarySearch(owner.attr.hitBoxKeys, hitBox.getHitBoxKey());
+        if (box < 0) return;
         boolean penetrated = ctx.penetrationResult() == null ? owner.isArmorPenetrated(ctx)
                 : ctx.penetrationResult() == PenetrationResult.PENETRATED;
-        Vec3 sprayDir = penetrated ? ctx.hitVelocity() : ctx.hitNormal();
-        Vec3 offset = ctx.hitPoint().subtract(owner.getPresentationPosition());
-        var effect = new SubPartHitEffectPayload.Entry(hitBox.getHitBoxKey(),
-                (float) offset.x, (float) offset.y, (float) offset.z,
-                (float) sprayDir.x, (float) sprayDir.y, (float) sprayDir.z,
+        var contact = ctx.extensions().get(MMDamageExtensions.DECAL_CONTACT);
+        if (contact != null && !event.isTrackAbsorbed() && ctx.penetrationResult() != null
+                && ctx.extensions().get(MMDamageExtensions.HIT_BOX) == hitBox && hitBox.subPart == owner
+                && ctx.handler() instanceof BallisticProjectile shot && projectileId > 0
+                && !owner.isRemoved && ObjectManager.getDestroyableObject(owner.level, owner.getId()) == owner
+                && owner.part instanceof RegularPart part && part.subParts.get(owner.name) == owner
+                && part.assembly instanceof VehicleCore vehicle && !vehicle.isRemoved
+                && ObjectManager.isVehicleRegistered(vehicle) && vehicle.partMap.get(part.uuid) == part) {
+            VehicleAssemblySyncPayload.flushRepairs(vehicle, part);
+            owner.addHitDecal(contact.resolve(shot.getCaliber(), ctx.penetrationResult()));
+        } else {
+            contact = null;
+        }
+        var effect = new SubPartHitEffectPayload.Entry(box,
+                contact == null ? ctx.hitPoint().subtract(owner.getPresentationPosition()) : null,
+                contact == null ? (penetrated ? ctx.hitVelocity() : ctx.hitNormal()) : null,
                 penetrated, event.isTrackAbsorbed(), projectileId, ImpactFlash.strength(ctx),
-                feedback, blast, ctx.penetrationResult() == PenetrationResult.RICOCHET);
+                feedback, blast, ctx.penetrationResult() == PenetrationResult.RICOCHET, contact);
+        if (!effect.isFinite()) return;
         if (feedback != Feedback.NONE && projectileId == 0 && !blast && ctx.source().getDirectEntity() instanceof Projectile projectile) {
             Integer previous = projectileEffects.get(projectile);
             if (previous != null && shooters.get(previous) == player) {

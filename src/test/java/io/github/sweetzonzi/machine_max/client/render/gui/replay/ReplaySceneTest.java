@@ -151,18 +151,24 @@ class ReplaySceneTest {
     /** 跳弹、履带截获、普通损伤和服务器仅外观都保留实心外壳，爆炸只在实际损坏模块时例外。 */
     @Test
     void penetrationOrBlastDamageRequiredForInterior() {
-        var contact = new Entry("plate", 1, 0, 0, 0, 1, 0, false, false, 0, 0, Feedback.DAMAGED, false, false);
-        var through = new Entry("plate", 1, 0, 0, 0, 30, 0, true, false, 0, 0, Feedback.CONTACT, false, false);
-        var track = new Entry("wheel", 1, 0, 0, 0, 30, 0, true, true, 7, 0, Feedback.CONTACT, false, false);
-        var bounce = new Entry("plate", 1, 0, 0, 0, 1, 0, false, false, 7, 0, Feedback.CONTACT, false, true);
-        var exterior = new Entry("plate", 1, 0, 0, 0, 30, 0, true, false, 7, 0, Feedback.EXTERIOR, false, false);
+        var contact = new Entry(1, new Vec3(1, 0, 0), new Vec3(0, 1, 0),
+                false, false, 0, 0, Feedback.DAMAGED, false, false, null);
+        var through = new Entry(1, new Vec3(1, 0, 0), new Vec3(0, 30, 0),
+                true, false, 0, 0, Feedback.CONTACT, false, false, null);
+        var track = new Entry(9, new Vec3(1, 0, 0), new Vec3(0, 30, 0),
+                true, true, 7, 0, Feedback.CONTACT, false, false, null);
+        var bounce = new Entry(1, new Vec3(1, 0, 0), new Vec3(0, 1, 0),
+                false, false, 7, 0, Feedback.CONTACT, false, true, null);
+        var exterior = new Entry(1, new Vec3(1, 0, 0), new Vec3(0, 30, 0),
+                true, false, 7, 0, Feedback.EXTERIOR, false, false, null);
         assertFalse(ReplayTarget.reveals(contact, true));
         assertTrue(ReplayTarget.reveals(through, false));
         assertFalse(ReplayTarget.reveals(track, true));
         assertFalse(ReplayTarget.reveals(bounce, false));
         assertFalse(ReplayTarget.reveals(exterior, true));
         for (Feedback feedback : Feedback.values()) {
-            var blast = new Entry("engine", 1, 0, 0, 0, 1, 0, false, false, 0, 0, feedback, true, false);
+            var blast = new Entry(2, new Vec3(1, 0, 0), new Vec3(0, 1, 0),
+                false, false, 0, 0, feedback, true, false, null);
             assertFalse(ReplayTarget.reveals(blast, false));
             assertEquals(feedback == Feedback.DAMAGED || feedback == Feedback.DISABLED, ReplayTarget.reveals(blast, true));
         }
@@ -171,11 +177,14 @@ class ReplaySceneTest {
     /** 近战视线、未击穿法线和爆炸均不生成来弹。外部弹丸的真实速度可以回推。 */
     @Test
     void approachRequiresProjectileVelocity() {
-        assertEquals(Vec3.ZERO, ReplayScene.Hit.approach(new Entry("box", 1, 0, 0, .6f, .8f, 0, true, false, 0, 0)));
-        assertEquals(Vec3.ZERO, ReplayScene.Hit.approach(new Entry("box", 1, 0, 0, 0, 1, 0, false, false, 10, 0)));
-        assertEquals(Vec3.ZERO, ReplayScene.Hit.approach(new Entry("box", 1, 0, 0, 30, 0, 0, true, false, 0, 0,
-                Feedback.CONTACT, true, false)));
-        assertEquals(new Vec3(1, 0, 0), ReplayScene.Hit.approach(new Entry("box", 1, 0, 0, 30, 0, 0, true, false, 0, 0)));
+        assertEquals(Vec3.ZERO, ReplayScene.Hit.approach(new Entry(8, new Vec3(1, 0, 0), new Vec3(.6f, .8f, 0),
+                true, false, 0, 0, Feedback.NONE, false, false, null)));
+        assertEquals(Vec3.ZERO, ReplayScene.Hit.approach(new Entry(8, new Vec3(1, 0, 0), new Vec3(0, 1, 0),
+                false, false, 10, 0, Feedback.NONE, false, false, null)));
+        assertEquals(Vec3.ZERO, ReplayScene.Hit.approach(new Entry(8, new Vec3(1, 0, 0), new Vec3(30, 0, 0),
+                true, false, 0, 0, Feedback.CONTACT, true, false, null)));
+        assertEquals(new Vec3(1, 0, 0), ReplayScene.Hit.approach(new Entry(8, new Vec3(1, 0, 0), new Vec3(30, 0, 0),
+                true, false, 0, 0, Feedback.NONE, false, false, null)));
     }
 
     /** 健康、不同程度损伤和失效各用其所在帧的颜色，对齐载具状态图的色带。 */

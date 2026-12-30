@@ -122,13 +122,8 @@ public class BallisticProjectile extends DestroyableObject
      *
      * @param destroyed   投射物是否应销毁
      * @param newVelocity 若未销毁，命中后的新速度矢量（JME）
-     * @param impact 获准的直接装甲接触，其他碰撞为 null。
      */
-    public record AfterHitResult(boolean destroyed, Vector3f newVelocity, @Nullable PartImpact impact) {
-        public AfterHitResult(boolean destroyed, Vector3f newVelocity) {
-            this(destroyed, newVelocity, null);
-        }
-
+    public record AfterHitResult(boolean destroyed, Vector3f newVelocity) {
         /** 销毁 */
         public static final AfterHitResult DESTROYED = new AfterHitResult(true, Vector3f.ZERO);
 
@@ -208,9 +203,6 @@ public class BallisticProjectile extends DestroyableObject
         double dz = manager.targetZ[i] - manager.posZ[i];
         approachedPoint = dx * manager.velX[i] + dy * manager.velY[i] + dz * manager.velZ[i] > 0;
     }
-
-    /** 物理线程冻结的目标实例与本次接触数据，主线程发布前核对归属。 */
-    public record PartImpact(SubPart target, HitDecal decal) {}
 
     private boolean armorSpall;
 
@@ -1572,7 +1564,7 @@ public class BallisticProjectile extends DestroyableObject
     }
 
     /**
-     * 处理零件或 BFHurtTarget（非 Entity）命中。同步执行 BFDamageApi 管线。
+     * 物理线程处理零件或 BFHurtTarget（非 Entity）命中。同步执行 BFDamageApi 管线。
      * <p>
      * 调用方负责在调用前过滤掉 {@code MMVehicleEntity} 和 {@code MMProjectileEntity}
      * （它们是实体身份代理，不应重复触发物理命中）。
@@ -1593,6 +1585,19 @@ public class BallisticProjectile extends DestroyableObject
         if (hitBox != null) exts.set(MMDamageExtensions.HIT_BOX, hitBox);
         if (target instanceof SubPart part) {
             exts.set(MMDamageExtensions.HIT_PHYSICAL_THICKNESS, part.armorThicknessMm(hitBox));
+            if (!armorSpall && hitBox != null && hitBox.subPart == part && part.part instanceof RegularPart
+                    && !part.level.isClientSide()) {
+                var center = new Vec3d();
+                part.body.getPhysicsLocationDp(center);
+                var rotation = part.body.getPhysicsRotation(null);
+                var offset = hitPoint.subtract(center.x, center.y, center.z);
+                var point = MyQuaternion.rotateInverse(rotation, PhysicsHelperKt.toBVector3f(offset), null);
+                var direction = MyQuaternion.rotateInverse(rotation, PhysicsHelperKt.toBVector3f(hitVel.normalize()), null);
+                var normal = MyQuaternion.rotateInverse(rotation, PhysicsHelperKt.toBVector3f(hitNormal), null);
+                var contact = HitDecal.Contact.freeze(new Vec3(point.x, point.y, point.z),
+                        new Vec3(direction.x, direction.y, direction.z), new Vec3(normal.x, normal.y, normal.z));
+                if (contact != null) exts.set(MMDamageExtensions.DECAL_CONTACT, contact);
+            }
         } else if (hitBox != null) {
             exts.set(MMDamageExtensions.HIT_PHYSICAL_THICKNESS, hitBox.getAttr().getThickness());
         }
@@ -1601,22 +1606,7 @@ public class BallisticProjectile extends DestroyableObject
                 hitVel, hitPoint, hitNormal, exts);
         dealDamage(target, ctx);
         // 有战斗部 → 视作无穿透，动能判定完成后停止（起爆由 ProjectileManager 入队）
-        var response = hasWarheads() ? AfterHitResult.DESTROYED : consumePendingHitResult();
-        var result = exts.get(MMDamageExtensions.DECAL_RESULT);
-        if (armorSpall || response == null || result == null || !(target instanceof SubPart sub) || !(sub.part instanceof RegularPart)
-                || hitBox == null || hitBox.subPart != sub || sub.level.isClientSide()) return response;
-
-        // 在当前物理步读取刚体。先用双精度扣除世界偏移，再旋转到质心系。hitVel 是响应前的值。
-        var center = new Vec3d();
-        sub.body.getPhysicsLocationDp(center);
-        var rotation = sub.body.getPhysicsRotation(null);
-        var offset = hitPoint.subtract(center.x, center.y, center.z);
-        var point = MyQuaternion.rotateInverse(rotation, PhysicsHelperKt.toBVector3f(offset), null);
-        var direction = MyQuaternion.rotateInverse(rotation, PhysicsHelperKt.toBVector3f(hitVel.normalize()), null);
-        var decal = new HitDecal(UUID.randomUUID(), sub.name, new Vec3(point.x, point.y, point.z),
-                new Vec3(direction.x, direction.y, direction.z), getCaliber(), result);
-        return decal.valid() ? new AfterHitResult(response.destroyed(), response.newVelocity(),
-                new PartImpact(sub, decal)) : response;
+        return hasWarheads() ? AfterHitResult.DESTROYED : consumePendingHitResult();
     }
 
     /**

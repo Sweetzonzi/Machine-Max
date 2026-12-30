@@ -1,6 +1,11 @@
 package io.github.sweetzonzi.machine_max.network.payload;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleRoiManager;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -17,12 +22,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 主线程按子零件合批。附近玩家取得世界特效，射手取得自己的回放标记。
- * 同一条目兼顾两种用途，远距离或超出特效预算的定向包只供回放。
- *
- * @param subPartId 当前维度中的子零件编号
- * @param entries 一批至多 64 次实际接触
- * @param replayOnly 是否跳过世界音效、粒子和闪光
+ * 主线程按子件分片。订阅者接收全部接触，未订阅的射手只接收自己的回放。
+ * @param subPartId 子件运行时编号
+ * @param entries 本片的有序接触，最多 64 条
+ * @param replayOnly 为真时只投递个人回放
  */
 public record SubPartHitEffectPayload(
         int subPartId,
@@ -33,7 +36,7 @@ public record SubPartHitEffectPayload(
     /** 只向实际射手下发结果。旁观者不依赖任何本地射手推断。 */
     public enum Feedback { NONE, EXTERIOR, CONTACT, DAMAGED, DISABLED }
 
-    /** 主线程构造普通的附近表现包。
+    /** 主线程构造允许更新世界表现与子件队列的命中包。
      * @param subPartId 子零件运行时编号
      * @param entries 有界的命中列表
      */
@@ -42,101 +45,84 @@ public record SubPartHitEffectPayload(
     }
 
     /**
-     * 单次命中表现条目。
-     *
-     * @param hitBoxKey      碰撞箱骨骼名，即 {@code SubPart#hitBoxes} 的键
-     * @param offsetX        命中点相对子部件呈现位置的偏移 X（世界轴）
-     * @param offsetY        命中点相对呈现位置的偏移 Y（世界轴）
-     * @param offsetZ        命中点相对呈现位置的偏移 Z（世界轴）
-     * @param dirX           喷射方向 X，击穿时取入射速度，未击穿时取表面法线
-     * @param dirY           喷射轴 Y
-     * @param dirZ           喷射轴 Z
-     * @param penetrated     是否击穿
-     * @param trackAbsorbed  是否被履带装甲层吸收（决定音效取履带型号而不是碰撞箱）
-     * @param projectileId MM 弹丸运行时编号，其他来源为零
-     * @param feedback 接收者本人的结算标记
-     * @param blast 是否来自爆炸，实际球面参数由起爆同步提供
-     * @param ricochet 是否发生跳弹
-     * @param flashStrength 本次命中的归一化光强 [0, 1]，0 表示不亮
+     * 主线程消费的命中。留痕接触携带冻结的刚体局部几何，其他接触保留世界轴偏移和喷射速度。
+     * @param hitBoxIndex 子件声明中按骨骼名排序的编号
+     * @param offset 世界轴偏移，格，局部接触时为空
+     * @param spray 世界轴喷射向量，局部接触时为空
+     * @param penetrated 是否击穿
+     * @param trackAbsorbed 是否被履带吸收
+     * @param projectileId 弹丸运行时编号，外部来源为零
+     * @param flashStrength 归一化闪光强度
+     * @param feedback 射手个人结果
+     * @param blast 是否爆炸
+     * @param ricochet 是否跳弹
+     * @param contact 服务端获准留痕时的命中几何，无弹痕时为空
      */
-    public record Entry(
-            String hitBoxKey,
-            float offsetX, float offsetY, float offsetZ,
-            float dirX, float dirY, float dirZ,
-            boolean penetrated,
-            boolean trackAbsorbed,
-            int projectileId,
-            float flashStrength,
-            Feedback feedback, boolean blast, boolean ricochet
-    ) {
-        /** 主线程构造没有个人回放结果的世界特效。
-         * @param key 命中箱键
-         * @param x 世界轴偏移 X，格
-         * @param y 世界轴偏移 Y，格
-         * @param z 世界轴偏移 Z，格
-         * @param dx 喷射方向 X
-         * @param dy 喷射方向 Y
-         * @param dz 喷射方向 Z
-         * @param penetrated 是否击穿
-         * @param track 是否履带吸收
-         * @param projectile 弹丸编号，非弹丸为零
-         * @param flash 归一化光强
-         */
-        public Entry(String key, float x, float y, float z, float dx, float dy, float dz,
-                     boolean penetrated, boolean track, int projectile, float flash) {
-            this(key, x, y, z, dx, dy, dz, penetrated, track, projectile, flash, Feedback.NONE, false, false);
+    public record Entry(int hitBoxIndex, @Nullable Vec3 offset, @Nullable Vec3 spray,
+                        boolean penetrated, boolean trackAbsorbed, int projectileId,
+                        float flashStrength, Feedback feedback, boolean blast, boolean ricochet,
+                        @Nullable HitDecal.Contact contact) {
+        /** 主线程和解码线程按线格式精度固定闪光值。 */
+        public Entry {
+            if (flashStrength >= 0 && flashStrength <= 1) flashStrength = Math.round(flashStrength * 127) / 127f;
         }
 
-        /** 主线程给非射手剥离个人反馈。
-         * @return 可共享给附近观察者的条目
+        /** 客户端主线程在当前子件的定义表查找碰撞箱。
+         * @param sub 目标子件
+         * @return 骨骼名，声明不匹配时为空字符串
+         */
+        public String hitBoxKey(SubPart sub) {
+            var keys = sub.attr.hitBoxKeys;
+            return hitBoxIndex >= 0 && hitBoxIndex < keys.size() ? keys.get(hitBoxIndex) : "";
+        }
+
+        /** 主线程读取本次接触的穿甲判定。
+         * @return 三种互斥的结果
+         */
+        public PenetrationResult result() {
+            return penetrated ? PenetrationResult.PENETRATED : ricochet ? PenetrationResult.RICOCHET : PenetrationResult.BLOCKED;
+        }
+
+        /** 主线程过滤个人反馈，跳弹和留痕对所有订阅者可见。
+         * @return 可共享的条目
          */
         Entry publicEffect() {
-            return feedback == Feedback.NONE && !blast && !ricochet ? this : new Entry(hitBoxKey, offsetX, offsetY, offsetZ,
-                    dirX, dirY, dirZ, penetrated, trackAbsorbed, projectileId, flashStrength);
+            return feedback == Feedback.NONE && !blast ? this : new Entry(hitBoxIndex, offset, spray,
+                    penetrated, trackAbsorbed, projectileId, flashStrength, Feedback.NONE, false, ricochet, contact);
         }
 
-        /**
-         * 服务端主线程合并同一外部投射物在同一子零件上的分段伤害表现。
-         * 击穿速度优先于未击穿法线，反馈保留该交点的最高损伤等级。
-         *
-         * @param other 同一投射物的后一笔结算
-         * @return 同一交点的联合表现，命中不同骨骼或位置时为空
+        /** 主线程只合并外部投射物在同一交点的多段表现。
+         * @param other 后一段接触
+         * @return 合并结果，须独立处理时为空
          */
         @Nullable
         public Entry combineContact(Entry other) {
-            if (!hitBoxKey.equals(other.hitBoxKey) || offsetX != other.offsetX
-                    || offsetY != other.offsetY || offsetZ != other.offsetZ) return null;
-            Entry direction = other.penetrated ? other : this;
+            if (contact != null || other.contact != null || hitBoxIndex != other.hitBoxIndex || !offset.equals(other.offset)) return null;
             boolean through = penetrated || other.penetrated;
-            return new Entry(hitBoxKey, offsetX, offsetY, offsetZ, direction.dirX, direction.dirY, direction.dirZ,
-                    through, trackAbsorbed || other.trackAbsorbed, 0, Math.max(flashStrength, other.flashStrength),
-                    feedback.compareTo(other.feedback) >= 0 ? feedback : other.feedback,
-                    false, !through && (ricochet || other.ricochet));
+            return new Entry(hitBoxIndex, offset, other.penetrated ? other.spray : spray, through,
+                    trackAbsorbed || other.trackAbsorbed, 0, Math.max(flashStrength, other.flashStrength),
+                    feedback.compareTo(other.feedback) >= 0 ? feedback : other.feedback, false,
+                    !through && (ricochet || other.ricochet), null);
         }
 
-        /** 偏移与轴向要能安全写进粒子发射器的位姿。 */
+        /** 网络线程核对数值、标志和接触数据的配对。
+         * @return 可供主线程消费时为真
+         */
         public boolean isFinite() {
-            return Float.isFinite(offsetX) && Float.isFinite(offsetY) && Float.isFinite(offsetZ)
-                    && Float.isFinite(dirX) && Float.isFinite(dirY) && Float.isFinite(dirZ)
-                    && Float.isFinite(flashStrength) && flashStrength >= 0f && flashStrength <= 1f;
+            if (hitBoxIndex < 0 || projectileId < 0 || penetrated && ricochet
+                    || !(flashStrength >= 0 && flashStrength <= 1)) return false;
+            if (contact != null) return projectileId > 0 && !trackAbsorbed && !blast && offset == null && spray == null;
+            return offset != null && spray != null && Float.isFinite((float) offset.lengthSqr()) && Float.isFinite((float) spray.lengthSqr());
         }
     }
-    // 低三位沿用世界特效，三位反馈等级和两个结果位共用一个字节。
+
     private static final int FLAG_BLAST = 1 << 6;
     private static final int FLAG_RICOCHET = 1 << 7;
     private static final Feedback[] FEEDBACK = Feedback.values();
     private static final int REPLAY_ONLY = 1 << 7;
-
-    /**
-     * 单包条目上限，同时是解码端的硬边界。
-     *
-     * <p>同一装甲板可以在一次霰弹或爆炸中产生多笔命中。每次接触独立成条，
-     * 首片兼作世界表现，超出部分按射手分片。</p>
-     */
+    /** 单包条数上限，与子件存储容量独立。 */
     public static final int MAX_ENTRIES = 64;
-
-    /** 表现广播半径（格）。按火花可见距离取，而不是按音效的 fixed range。 */
-    public static final double RADIUS = 96.0;
+    private static final int HAS_CONTACT = 1 << 7;
 
     /** 标志位：击穿。 */
     private static final int FLAG_PENETRATED = 1;
@@ -160,22 +146,20 @@ public record SubPartHitEffectPayload(
                     }
                     List<Entry> entries = new ArrayList<>(count);
                     for (int i = 0; i < count; i++) {
-                        String hitBoxKey = buf.readUtf();
-                        float ox = buf.readFloat();
-                        float oy = buf.readFloat();
-                        float oz = buf.readFloat();
-                        float dx = buf.readFloat();
-                        float dy = buf.readFloat();
-                        float dz = buf.readFloat();
+                        int box = buf.readVarInt();
                         int flags = buf.readUnsignedByte();
-                        int feedback = (flags >> 3) & 7;
+                        int feedback = flags >> 3 & 7;
                         if (feedback >= FEEDBACK.length) throw new DecoderException("Invalid hit feedback");
-                        entries.add(new Entry(hitBoxKey, ox, oy, oz, dx, dy, dz,
-                                (flags & FLAG_PENETRATED) != 0,
-                                (flags & FLAG_TRACK_ABSORBED) != 0,
-                                (flags & FLAG_PROJECTILE_ID) != 0 ? buf.readVarInt() : 0,
-                                buf.readFloat(), FEEDBACK[feedback],
-                                (flags & FLAG_BLAST) != 0, (flags & FLAG_RICOCHET) != 0));
+                        int id = (flags & FLAG_PROJECTILE_ID) != 0 ? buf.readVarInt() : 0;
+                        int light = buf.readUnsignedByte();
+                        boolean marked = (light & HAS_CONTACT) != 0;
+                        var entry = new Entry(box, marked ? null : new Vec3(buf.readVector3f()),
+                                marked ? null : new Vec3(buf.readVector3f()),
+                                (flags & FLAG_PENETRATED) != 0, (flags & FLAG_TRACK_ABSORBED) != 0, id,
+                                (light & 127) / 127f, FEEDBACK[feedback], (flags & FLAG_BLAST) != 0,
+                                (flags & FLAG_RICOCHET) != 0, marked ? HitDecal.Contact.read(buf) : null);
+                        if (!entry.isFinite()) throw new DecoderException("Invalid hit effect");
+                        entries.add(entry);
                     }
                     return new SubPartHitEffectPayload(subPartId, entries, (header & REPLAY_ONLY) != 0);
                 }
@@ -185,13 +169,7 @@ public record SubPartHitEffectPayload(
                     buf.writeVarInt(pkt.subPartId());
                     buf.writeVarInt(pkt.entries().size() | (pkt.replayOnly ? REPLAY_ONLY : 0));
                     for (Entry e : pkt.entries()) {
-                        buf.writeUtf(e.hitBoxKey());
-                        buf.writeFloat(e.offsetX());
-                        buf.writeFloat(e.offsetY());
-                        buf.writeFloat(e.offsetZ());
-                        buf.writeFloat(e.dirX());
-                        buf.writeFloat(e.dirY());
-                        buf.writeFloat(e.dirZ());
+                        buf.writeVarInt(e.hitBoxIndex);
                         int flags = (e.penetrated() ? FLAG_PENETRATED : 0)
                                 | (e.trackAbsorbed() ? FLAG_TRACK_ABSORBED : 0)
                                 | (e.projectileId() > 0 ? FLAG_PROJECTILE_ID : 0)
@@ -199,7 +177,12 @@ public record SubPartHitEffectPayload(
                                 | (e.blast ? FLAG_BLAST : 0) | (e.ricochet ? FLAG_RICOCHET : 0);
                         buf.writeByte(flags);
                         if (e.projectileId() > 0) buf.writeVarInt(e.projectileId());
-                        buf.writeFloat(e.flashStrength());
+                        buf.writeByte(Math.round(e.flashStrength * 127) | (e.contact != null ? HAS_CONTACT : 0));
+                        if (e.contact != null) e.contact.write(buf);
+                        else {
+                            buf.writeVector3f(e.offset.toVector3f());
+                            buf.writeVector3f(e.spray.toVector3f());
+                        }
                     }
                 }
             };
@@ -209,49 +192,46 @@ public record SubPartHitEffectPayload(
         return TYPE;
     }
 
-    /**
-     * 服务端主线程将世界特效与个人回放做一次收件人并集。
-     * 每个分片至多 64 条，只有首片进入附近广播，其余命中只发给射手。
-     *
+    /** 服务端主线程逐片合并订阅和个人回放。外部装配体沿用宿主的近距表现范围。
      * @param level 结算世界
-     * @param center 子零件当前位置
-     * @param subPartId 命中的子零件编号
-     * @param entries 按结算顺序排列的表现条目
-     * @param shooters 各条目的责任玩家，空元素表示仅附近可见
+     * @param sub 命中子件
+     * @param entries 按结算顺序排列的表现
+     * @param shooters 一一对应的反馈接收者，无个人反馈时为空元素
      */
-    public static void broadcast(ServerLevel level, Vec3 center, int subPartId,
-                                 List<Entry> entries, List<ServerPlayer> shooters) {
+    public static void broadcast(ServerLevel level, SubPart sub, List<Entry> entries, List<ServerPlayer> shooters) {
         for (int from = 0; from < entries.size(); from += MAX_ENTRIES) {
             int to = Math.min(entries.size(), from + MAX_ENTRIES);
             var chunk = entries.subList(from, to);
             var owners = shooters.subList(from, to);
-            var nearby = new SubPartHitEffectPayload(subPartId, chunk.stream().map(Entry::publicEffect).toList());
+            var shared = new SubPartHitEffectPayload(sub.getId(), chunk.stream().map(Entry::publicEffect).toList());
             for (ServerPlayer player : level.players()) {
-                boolean near = from == 0 && player.distanceToSqr(center) < RADIUS * RADIUS;
-                var packet = nearby.forRecipient(chunk, owners, player, near);
+                boolean watching = sub.part.assembly instanceof VehicleCore vehicle
+                        ? VehicleRoiManager.tracking(player, vehicle)
+                        : player.distanceToSqr(sub.getPresentationPosition()) < 96 * 96;
+                var packet = shared.forRecipient(chunk, owners, player, watching);
                 if (packet != null) PacketDistributor.sendToPlayer(player, packet);
             }
         }
     }
 
     /**
-     * 服务端主线程在本片公开条目上应用收件人的个人反馈，附近旁观者共享公开包。
+     * 服务端主线程在本片公开条目上应用收件人的个人反馈，订阅旁观者共享公开包。
      *
      * @param entries 带个人反馈的条目
      * @param owners 每条对应的射手
      * @param recipient 本次收件人
-     * @param near 此片参与附近世界表现
+     * @param watching 此片参与订阅者世界表现
      * @param <T> 按实例区分的接收者类型
      * @return 此人应收的唯一一份数据，空表示跳过
      */
     @Nullable
-    <T> SubPartHitEffectPayload forRecipient(List<Entry> entries, List<T> owners, T recipient, boolean near) {
-        if (!owners.contains(recipient)) return near ? this : null;
+    <T> SubPartHitEffectPayload forRecipient(List<Entry> entries, List<T> owners, T recipient, boolean watching) {
+        if (!owners.contains(recipient)) return watching ? this : null;
         var personal = new ArrayList<Entry>(entries.size());
         for (int i = 0; i < entries.size(); i++) {
             if (owners.get(i) == recipient) personal.add(entries.get(i));
-            else if (near) personal.add(this.entries.get(i));
+            else if (watching) personal.add(this.entries.get(i));
         }
-        return personal.isEmpty() ? null : new SubPartHitEffectPayload(subPartId, personal, !near);
+        return personal.isEmpty() ? null : new SubPartHitEffectPayload(subPartId, personal, !watching);
     }
 }

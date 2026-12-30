@@ -196,10 +196,10 @@ final class ReplayRenderer implements AutoCloseable {
             for (var hit : scene.hits) {
                 if (hit.fragment || hit.entry.blast()) continue;
                 Vec3 direction = hit.incoming;
-                if (direction.lengthSqr() < .5) {
+                if (direction.lengthSqr() < .5 && hit.entry.spray() != null) {
                     // 缺少速度时只用接触面朝向或近战视线构图，镜头保持到本段结束。
                     var entry = hit.entry;
-                    direction = new Vec3(entry.dirX(), entry.dirY(), entry.dirZ()).normalize();
+                    direction = entry.spray().normalize();
                     if (!entry.penetrated()) direction = direction.reverse();
                 }
                 if (direction.lengthSqr() < .5) continue;

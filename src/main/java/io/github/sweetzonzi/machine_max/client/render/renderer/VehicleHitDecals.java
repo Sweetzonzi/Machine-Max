@@ -3,13 +3,10 @@ package io.github.sweetzonzi.machine_max.client.render.renderer;
 import cn.solarmoon.spark_core.animation.model.ModelInstance;
 import cn.solarmoon.spark_core.animation.model.origin.ODecal;
 import cn.solarmoon.spark_core.animation.model.surface.*;
-import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4d;
 
@@ -24,31 +21,16 @@ public final class VehicleHitDecals {
     private static final int PER_FRAME = 8;
     private static final int PER_MARK_TRIANGLES = 512;
     private static final int PER_PART_TRIANGLES = 4096;
-    private static final ResourceLocation SMALL_HOLE = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "textures/decals/penetration_8.png");
-    private static final ResourceLocation LARGE_HOLE = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "textures/decals/penetration_16.png");
-    private static final ResourceLocation SMALL_SCUFF = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "textures/decals/impact_8.png");
-    private static final ResourceLocation LARGE_SCUFF = ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "textures/decals/impact_16.png");
-    private static final Map<RegularPart, VehicleHitDecals> ACTIVE = new WeakHashMap<>();
+    private static final Map<SubPart, VehicleHitDecals> ACTIVE = new WeakHashMap<>();
     private static int remaining;
     private static boolean warned;
 
     private WeakReference<ModelInstance> instance = new WeakReference<>(null);
     private List<HitDecal> records = List.of();
-    private int processed;
+    private final List<UUID> bindings = new ArrayList<>();
     private int triangles;
 
     private VehicleHitDecals() {}
-
-    /**
-     * 渲染线程按投影短边选择 Builtin 的弹痕，跳弹沿长边拉伸并与挡停共用白痕。
-     * @param result 服务端的穿甲判定。
-     * @param width 投影短边，单位为方块。
-     * @return 短边达到 0.25 方块时使用 16 像素图案，否则使用 8 像素图案。
-     */
-    static ResourceLocation textureFor(PenetrationResult result, double width) {
-        if (result == PenetrationResult.PENETRATED) return width < .25 ? SMALL_HOLE : LARGE_HOLE;
-        return width < .25 ? SMALL_SCUFF : LARGE_SCUFF;
-    }
 
     /** 主画面开始时重置投影预算，阴影与离屏绘制不消费预算。 */
     static void beginFrame() {
@@ -56,64 +38,76 @@ public final class VehicleHitDecals {
     }
 
     /**
-     * 在当前部件首次正常绘制前核对顺序，按剩余帧预算处理待投影记录。
+     * 渲染线程先核对各子件队列，再按整件剩余面数和本帧预算投影。
      * @param part 当前已挂入的实车部件。
      * @param model 正在提交的底模实例。
      * @param partialTick 与底模相同的插值时刻。
      */
     static void prepare(RegularPart part, ModelInstance model, float partialTick) {
-        var hits = part.getHitDecals();
-        var state = ACTIVE.get(part);
-        if (state == null) {
-            if (hits.isEmpty()) return;
-            state = new VehicleHitDecals();
-            ACTIVE.put(part, state);
+        int total = 0;
+        boolean pending = false;
+        for (var sub : part.subParts.values()) {
+            var hits = sub.getHitDecals();
+            var state = ACTIVE.get(sub);
+            if (state == null) {
+                if (hits.isEmpty()) continue;
+                state = new VehicleHitDecals();
+                ACTIVE.put(sub, state);
+            }
+            if (state.records != hits || state.instance.get() != model) state.reconcile(model, hits);
+            if (hits.isEmpty()) ACTIVE.remove(sub);
+            total += state.triangles;
+            pending |= state.bindings.size() < hits.size();
         }
-        if (state.records != hits || state.instance.get() != model) state.reconcile(model, hits);
-        if (hits.isEmpty()) {
-            ACTIVE.remove(part);
-            return;
-        }
-        if (state.processed >= hits.size() || remaining == 0 || model.getOrigin().getBones().isEmpty()) return;
-        while (state.processed < hits.size() && remaining > 0) {
-            var hit = hits.get(state.processed++);
-            remaining--;
-            try {
-                var decal = project(part, model, hit, partialTick);
-                if (decal == null) continue;
-                int count = triangleCount(decal);
-                if (count > PER_MARK_TRIANGLES || state.triangles + count > PER_PART_TRIANGLES) continue;
-                model.addDecal(hit.id(), decal);
-                state.triangles += count;
-            } catch (IllegalArgumentException ex) {
-                if (!warned) {
-                    warned = true;
-                    MachineMax.LOGGER.warn("跳过无效的载具弹痕投影 {}", hit.id(), ex);
+        if (!pending || remaining == 0 || total >= PER_PART_TRIANGLES || model.getOrigin().getBones().isEmpty()) return;
+        for (var sub : part.subParts.values()) {
+            var state = ACTIVE.get(sub);
+            if (state == null) continue;
+            while (state.bindings.size() < state.records.size()) {
+                if (remaining == 0 || total >= PER_PART_TRIANGLES) return;
+                var hit = state.records.get(state.bindings.size());
+                state.bindings.add(null);
+                if (!(hit instanceof HitDecal.Pose pose)) continue;
+                remaining--;
+                try {
+                    var decal = project(sub, model, pose, partialTick);
+                    if (decal == null) continue;
+                    int count = triangleCount(decal);
+                    if (count > PER_MARK_TRIANGLES || total + count > PER_PART_TRIANGLES) continue;
+                    UUID id = UUID.randomUUID();
+                    model.addDecal(id, decal);
+                    state.bindings.set(state.bindings.size() - 1, id);
+                    state.triangles += count;
+                    total += count;
+                } catch (IllegalArgumentException ex) {
+                    if (!warned) {
+                        warned = true;
+                        MachineMax.LOGGER.warn("跳过无效的载具弹痕投影 {}", sub.name, ex);
+                    }
                 }
             }
         }
     }
 
-    /**
-     * 复用顺序正确的已处理记录。中间缺项或重排时只重新投影受影响的后缀，装饰贴花独立保留。
-     * @param model 当前模型，资源重载时可能已携带重建后的骨骼网格。
-     * @param hits 部件发布的有序只读列表。
+    /** 渲染线程按记录实例保留队首出队后的绑定。迟到弹种填入中间位置时重投后缀以保持覆盖次序。
+     * @param model 当前模型，资源重载时可能带有重建后的网格
+     * @param hits 子件当前的不可变队列
      */
     private void reconcile(ModelInstance model, List<HitDecal> hits) {
         boolean same = instance.get() == model;
         int keep = 0;
         triangles = 0;
-        for (int i = 0; i < processed; i++) {
-            var previous = records.get(i);
-            var bound = model.getDecal(previous.id());
-            if (keep < hits.size() && previous.equals(hits.get(keep)) && (same || bound != null)) {
-                keep++;
+        for (int i = 0; i < bindings.size(); i++) {
+            var id = bindings.get(i);
+            var bound = id == null ? null : model.getDecal(id);
+            if (keep < hits.size() && records.get(i) == hits.get(keep) && (same || bound != null)) {
+                bindings.set(keep++, id);
                 if (bound != null) triangles += triangleCount(bound);
-            } else {
-                model.removeDecal(previous.id());
+            } else if (bound != null) {
+                model.removeDecal(id);
             }
         }
-        processed = keep;
+        bindings.subList(keep, bindings.size()).clear();
         records = hits;
         if (!same) instance = new WeakReference<>(model);
     }
@@ -128,17 +122,17 @@ public final class VehicleHitDecals {
     }
 
     /**
-     * 以参考刚体为公共空间，沿入射方向找本部件最先接触的可见正面。各子件使用各自绘制时的模型根，
+     * 渲染线程以参考刚体为公共空间，沿入射方向找本部件最先接触的可见正面。各子件使用各自绘制时的模型根，
      * 通过同一个投影盒裁剪，模型空隙不吸附到附近骨骼。此方法不登记实例或修改存档。
-     * @param part 命中部件。
+     * @param reference 持有弹痕的子件。
      * @param model 该部件的当前模型。
-     * @param hit 局部接触及口径。
+     * @param hit 相对参考刚体的局部位姿及尺寸。
      * @param partialTick 与绘制匹配的插值时刻。
      * @return 合并后的单张贴花，无有效接收面时返回 null。
      */
-    public static @Nullable ModelDecal project(RegularPart part, ModelInstance model, HitDecal hit, float partialTick) {
-        var reference = part.subParts.get(hit.subPart());
-        if (reference == null || reference.isRemoved || !hit.valid()) return null;
+    public static @Nullable ModelDecal project(SubPart reference, ModelInstance model, HitDecal.Pose hit, float partialTick) {
+        if (reference.isRemoved || !hit.valid()) return null;
+        var part = reference.part;
         var worldToBody = new Matrix4d(reference.getWorldPositionMatrix(partialTick)).invertAffine();
         if (!worldToBody.isFinite()) return null;
 
@@ -179,12 +173,10 @@ public final class VehicleHitDecals {
         var normal = closest.getGeometricNormalR();
         var tangent = d.subtract(normal.scale(d.dot(normal)));
         double tilt = Math.min(1, tangent.length());
-        double width = Math.clamp(hit.caliberMm() * .004, .09, .52);
-        double ratio = hit.result() == PenetrationResult.RICOCHET ? 2.2 + 1.6 * tilt : 1 + 1.2 * tilt * tilt;
-        var origin = new ODecal(textureFor(hit.result(), width), width, Math.min(1.25, width * ratio), .04);
+        var origin = new ODecal(hit.texture(), hit.width(), hit.height(), .04);
         var projector = ModelDecalProjection.projectorAtHit(closest);
         if (tilt < .01) {
-            projector.rotateZ(hit.id().hashCode() * (Math.PI / Integer.MAX_VALUE));
+            projector.rotateZ(hit.roll());
         } else {
             // 将贴图长轴 +Y 对齐表面切向，避免用相机方向决定跳弹划痕。
             var y = tangent.normalize();

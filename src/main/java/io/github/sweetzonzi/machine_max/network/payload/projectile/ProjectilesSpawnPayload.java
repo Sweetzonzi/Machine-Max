@@ -153,5 +153,6 @@ public record ProjectilesSpawnPayload(
             type.createWithId(level, pos, vel, entry.objId).setRemainingStableDistance(entry.stability);
             HitReplayHud.INSTANCE.spawn(entry);
         }
+        io.github.sweetzonzi.machine_max.client.network.ClientSubPartHits.spawned(level);
     }
 }
