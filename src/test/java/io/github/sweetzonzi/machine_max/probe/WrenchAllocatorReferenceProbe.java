@@ -26,7 +26,7 @@ public final class WrenchAllocatorReferenceProbe {
             return;
         }
         if (args.length == 1 && args[0].equals("--benchmark")) {
-            for (int count : new int[]{16, 32, 64}) {
+            for (int count : new int[]{16, 32, 42, 64, 128}) {
                 benchmark(count, false);
                 benchmark(count, true);
             }
@@ -39,6 +39,18 @@ public final class WrenchAllocatorReferenceProbe {
         emit("no_rows", simple(new double[][]{{}, {}}, new double[0]));
         for (int count : new int[]{16, 32, 64}) {
             for (int seed = 0; seed < 24; seed++) emit("n" + count + "_seed" + seed, layout(count, seed, seed % 4 == 0));
+            for (int seed = 0; seed < 24; seed++) {
+                var trim = layout(count, seed, seed % 4 == 0);
+                for (int i = 0; i < count; i++) {
+                    double now = Math.sin(i + seed);
+                    double step = i % 11 == 0 ? 0 : .06;
+                    trim.lowerBounds()[i] = now - step;
+                    trim.upperBounds()[i] = now + 2 * step;
+                    trim.preferredControls()[i] = .3 * Math.cos(i - seed);
+                }
+                if (seed % 3 == 0) Arrays.fill(trim.target(), 0);
+                emit("trim_n" + count + "_seed" + seed, trim);
+            }
             var zero = layout(count, 30, false);
             Arrays.fill(zero.target(), 0);
             emit("zero_target_" + count, zero);
@@ -97,6 +109,7 @@ public final class WrenchAllocatorReferenceProbe {
                 + ",\"scales\":" + Arrays.toString(problem.rowScales())
                 + ",\"costs\":" + Arrays.toString(problem.actuatorCosts())
                 + ",\"active\":" + Arrays.toString(problem.activeRows())
+                + ",\"preferred\":" + Arrays.toString(problem.preferredControls())
                 + ",\"controls\":" + Arrays.toString(result.controls())
                 + ",\"achieved\":" + Arrays.toString(result.achieved())
                 + ",\"residual\":" + Arrays.toString(result.residual())
@@ -108,26 +121,45 @@ public final class WrenchAllocatorReferenceProbe {
                 + ",\"status\":\"" + result.status() + "\"}");
     }
 
-    /** 复用工作区，包含输入校验与结果快照分配，分别记录典型和近共线布局。 */
+    /**
+     * 测量单线程物理步的借用输出路径。普通布局逐步覆盖输入，近共线布局压测六行饱和重算。
+     *
+     * @param count 正器件数
+     * @param nearlyCollinear 为真时复用近共线列，改变目标并求解
+     */
     private static void benchmark(int count, boolean nearlyCollinear) {
-        var problem = layout(count, 13, nearlyCollinear);
-        var workspace = new WrenchAllocator.Workspace();
-        var settings = WrenchAllocator.Settings.DEFAULT;
-        for (int i = 0; i < 5_000; i++) sink += WrenchAllocator.allocate(problem, settings, workspace).control(0);
-        long[] elapsed = new long[2_000];
+        var workspace = new WrenchAllocator.Workspace(count);
+        var problem = layout(count, 13, true);
+        for (int i = 0; i < count; i++) problem.preferredControls()[i] = i % 3 == 0 ? .6 : 0;
+        int warmup = 20_000;
+        long[] elapsed = new long[50_000];
         int decompositions = 0;
-        for (int i = 0; i < elapsed.length; i++) {
+        for (int i = -warmup; i < elapsed.length; i++) {
             long start = System.nanoTime();
-            var result = WrenchAllocator.allocate(problem, settings, workspace);
-            elapsed[i] = System.nanoTime() - start;
-            sink += result.control(0);
+            WrenchAllocator.Solution result;
+            if (nearlyCollinear) {
+                problem.target()[0] = (i & 1) == 0 ? 1 : -1;
+                result = WrenchAllocator.solve(problem, WrenchAllocator.Settings.DEFAULT, workspace);
+            } else {
+                fillInputs(workspace, i & 1);
+                result = workspace.solve();
+            }
+            long duration = System.nanoTime() - start;
+            sink += result.control(i < 0 ? 0 : i % count);
+            if (result.status() != WrenchAllocator.Status.SOLVED) throw new AssertionError(result.status());
+            if (i < 0) continue;
+            elapsed[i] = duration;
             decompositions += result.decompositions();
         }
         Arrays.sort(elapsed);
-        System.out.println("{\"actuators\":" + count + ",\"nearly_collinear\":" + nearlyCollinear
-                + ",\"warmup\":5000,\"samples\":2000,\"p50_ns\":" + elapsed[1000]
-                + ",\"p95_ns\":" + elapsed[1900] + ",\"p99_ns\":" + elapsed[1980]
-                + ",\"max_ns\":" + elapsed[1999] + ",\"average_decompositions\":" + decompositions / 2000.0
+        System.out.println("{\"actuators\":" + count + ",\"mode\":\""
+                + (nearlyCollinear ? "near_collinear_solve" : "fill_and_solve")
+                + "\",\"warmup\":" + warmup + ",\"samples\":" + elapsed.length
+                + ",\"p50_ns\":" + elapsed[elapsed.length / 2]
+                + ",\"p95_ns\":" + elapsed[elapsed.length * 95 / 100]
+                + ",\"p99_ns\":" + elapsed[elapsed.length * 99 / 100]
+                + ",\"max_ns\":" + elapsed[elapsed.length - 1]
+                + ",\"average_decompositions\":" + (double) decompositions / elapsed.length
                 + ",\"java\":\"" + Runtime.version() + "\",\"processors\":"
                 + Runtime.getRuntime().availableProcessors() + "}");
     }
@@ -140,7 +172,7 @@ public final class WrenchAllocatorReferenceProbe {
         }
         bean.setThreadAllocatedMemoryEnabled(true);
         long thread = Thread.currentThread().threadId();
-        for (int count : new int[]{16, 32, 64}) {
+        for (int count : new int[]{16, 32, 42, 64, 128}) {
             var problem = layout(count, 13, false);
             var workspace = new WrenchAllocator.Workspace();
             for (int i = 0; i < 10_000; i++) {
@@ -196,7 +228,8 @@ public final class WrenchAllocatorReferenceProbe {
         inputs.target(0, (100 + frame % 2) * y, (100 + frame % 2) * z, 0, 0, 0);
         for (int actuator = 0; actuator < inputs.actuatorCount(); actuator++) {
             inputs.forceAtOffset(actuator, 0, 20 * y, 20 * z, (actuator % 8 - 3.5) / 4,
-                    0, (actuator / 8 - 3.5) / 4);
+                    0, (actuator / 8 - 3.5) / 4)
+                    .limits(actuator, 0, .8).preferred(actuator, actuator % 4 == 0 ? .5 : 0);
         }
     }
 

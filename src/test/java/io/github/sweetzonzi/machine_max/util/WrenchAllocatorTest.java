@@ -233,7 +233,7 @@ class WrenchAllocatorTest {
         assertThrows(IllegalArgumentException.class, () -> new WrenchAllocator.Settings(-1, 1));
         assertThrows(IllegalArgumentException.class, () -> new WrenchAllocator.Settings(1, 0));
         assertThrows(IllegalArgumentException.class, () -> new WrenchAllocator.Settings(1, Double.MIN_VALUE));
-        assertThrows(IllegalArgumentException.class, () -> WrenchAllocator.allocate(problem(new double[][]{{1}}, new double[]{1}, .1, 1)));
+        assertThrows(IllegalArgumentException.class, () -> WrenchAllocator.allocate(problem(new double[][]{{1}}, new double[]{1}, 1, .1)));
         var malformed = problem(new double[][]{{1, 2}}, new double[]{1}, 0, 1);
         assertThrows(IllegalArgumentException.class, () -> WrenchAllocator.allocate(malformed));
         var nan = problem(new double[][]{{Double.NaN}}, new double[]{1}, 0, 1);
@@ -292,5 +292,118 @@ class WrenchAllocatorTest {
             }
         }
         return problem;
+    }
+
+    /** 界外配平点参与正则项，若提前压到区间端点会改变可行域内部的解析解。 */
+    @Test
+    void outOfRangeTrimAndCostEnterTheUnclippedObjective() {
+        var problem = problem(new double[][]{{2}}, new double[]{0}, .1, .8);
+        problem.preferredControls()[0] = 2;
+        problem.actuatorCosts()[0] = 4;
+        var result = WrenchAllocator.allocate(problem, new WrenchAllocator.Settings(0, .5),
+                new WrenchAllocator.Workspace());
+        assertEquals(.4, result.control(0), 1e-14);
+        assertEquals(.8, result.achieved(0), 1e-14);
+        assertEquals(-.8, result.residual(0), 1e-14);
+        assertEquals(2, problem.preferredControls()[0]);
+    }
+
+    /** 固定列与钉界列都只扣一次；自由列以自身参考量为中心处理剩余目标。 */
+    @Test
+    void lockedTrimAndSaturatedColumnLeaveARecenteredFreeProblem() {
+        var problem = problem(new double[][]{{4}, {1}, {1}}, new double[]{0}, -1, 1);
+        problem.lowerBounds()[0] = problem.upperBounds()[0] = .25;
+        problem.lowerBounds()[1] = -.2;
+        problem.upperBounds()[1] = -.1;
+        problem.preferredControls()[0] = -1;
+        problem.preferredControls()[1] = -.15;
+        problem.preferredControls()[2] = .1;
+        var result = WrenchAllocator.allocate(problem);
+        double expected = (-.8 + .1 * result.dampingSquared()) / (1 + result.dampingSquared());
+        assertEquals(2e-4, result.dampingSquared(), 1e-15);
+        assertArrayEquals(new double[]{.25, -.2, expected}, result.controls(), 1e-12);
+        assertEquals(1, result.clampRounds());
+        assertEquals(WrenchAllocator.BoundState.FIXED, result.boundState(0));
+        assertEquals(WrenchAllocator.BoundState.LOWER, result.boundState(1));
+        assertEquals(-.8 - expected, result.residual(0), 1e-12);
+    }
+
+    /** 配平、线性化基点和可达窗口独立。绝对舵量与相对基点的增量解应当一致。 */
+    @Test
+    void absoluteAndIncrementalCommandsAgreeAcrossMovingWindows() {
+        for (int seed = 0; seed < 60; seed++) {
+            var absolute = randomProblem(42, seed, seed % 5 == 0);
+            var delta = randomProblem(42, seed, seed % 5 == 0);
+            var base = new double[absolute.columns().length];
+            for (int i = 0; i < base.length; i++) {
+                base[i] = .4 * Math.sin(i + seed);
+                double actual = .6 * Math.cos(i - seed);
+                double rate = i % 7 == 0 ? 0 : .04;
+                absolute.lowerBounds()[i] = actual - rate;
+                absolute.upperBounds()[i] = actual + 2 * rate;
+                absolute.preferredControls()[i] = .1 * Math.sin(i);
+                delta.lowerBounds()[i] = absolute.lowerBounds()[i] - base[i];
+                delta.upperBounds()[i] = absolute.upperBounds()[i] - base[i];
+                delta.preferredControls()[i] = absolute.preferredControls()[i] - base[i];
+                for (int r = 0; r < delta.target().length; r++) {
+                    delta.target()[r] -= base[i] * delta.columns()[i][r];
+                }
+            }
+            var result = WrenchAllocator.allocate(absolute);
+            var shifted = WrenchAllocator.allocate(delta);
+            assertEquals(WrenchAllocator.Status.SOLVED, result.status());
+            assertEquals(result.status(), shifted.status());
+            assertArrayEquals(result.residual(), shifted.residual(), 1e-8);
+            for (int i = 0; i < base.length; i++) {
+                assertEquals(result.control(i), shifted.control(i) + base[i], 1e-8);
+                assertTrue(result.control(i) >= absolute.lowerBounds()[i]);
+                assertTrue(result.control(i) <= absolute.upperBounds()[i]);
+            }
+        }
+    }
+
+    /** 无活行和无权限时指令保持可达，激活行的预测包含锁定列贡献。 */
+    @Test
+    void degenerateProblemsRespectBothSignedBoundsAndFixedOutput() {
+        var problem = problem(new double[][]{{0}, {3}}, new double[]{1}, 1, 2);
+        problem.lowerBounds()[1] = problem.upperBounds()[1] = -.5;
+        problem.preferredControls()[0] = 4;
+        var locked = WrenchAllocator.allocate(problem);
+        assertEquals(WrenchAllocator.Status.NO_AUTHORITY, locked.status());
+        assertArrayEquals(new double[]{2, -.5}, locked.controls());
+        assertEquals(-1.5, locked.achieved(0));
+        assertEquals(2.5, locked.residual(0));
+        problem.activeRows()[0] = false;
+        var masked = WrenchAllocator.allocate(problem);
+        assertEquals(WrenchAllocator.Status.NO_ACTIVE_ROWS, masked.status());
+        assertArrayEquals(locked.controls(), masked.controls());
+        assertEquals(0, masked.residual(0));
+    }
+
+    /** 数值失败时非零锁定值和速率界必须生效，锁定列本身溢出也需有限返回。 */
+    @Test
+    void overflowKeepsClosestLegalNeutralEvenWhenPredictionOverflows() {
+        var problem = problem(new double[][]{{Double.MAX_VALUE}}, new double[]{1}, .25, 1);
+        var bounded = WrenchAllocator.allocate(problem);
+        assertEquals(WrenchAllocator.Status.NUMERICAL_FAILURE, bounded.status());
+        assertEquals(.25, bounded.control(0));
+        assertEquals(.25 * Double.MAX_VALUE, bounded.achieved(0));
+        problem.lowerBounds()[0] = problem.upperBounds()[0] = -2;
+        var locked = WrenchAllocator.allocate(problem);
+        assertEquals(WrenchAllocator.Status.NUMERICAL_FAILURE, locked.status());
+        assertEquals(-2, locked.control(0));
+        assertEquals(0, locked.achieved(0));
+        assertEquals(1, locked.residual(0));
+    }
+
+    /** 外部借用数组与逐项写入遵守相同的有限性和维度约束。 */
+    @Test
+    void invalidBorrowedPreferencesAreRejected() {
+        var p = problem(new double[][]{{2}}, new double[]{1}, 0, 1);
+        p.preferredControls()[0] = Double.NEGATIVE_INFINITY;
+        assertThrows(IllegalArgumentException.class, () -> WrenchAllocator.allocate(p));
+        var invalid = new WrenchAllocator.Problem(p.columns(), p.lowerBounds(), p.upperBounds(), p.target(),
+                p.rowScales(), p.actuatorCosts(), p.activeRows(), new double[0]);
+        assertThrows(IllegalArgumentException.class, () -> WrenchAllocator.allocate(invalid));
     }
 }

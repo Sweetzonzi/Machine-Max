@@ -385,8 +385,14 @@ public class SubsystemController implements ISignalBus {
         return step != null && step.mass() > 0 ? step : null;
     }
 
-    /** 物理 tick 前调用所有子系统的 onPrePhysicsTick（物理引擎步进前更新控制量） */
+    /** 物理线程按常规顺序更新子系统并结算动力。有支撑判定的宿主可分别调用两阶段各一次。 */
     public void prePhysicsTick() {
+        preparePhysicsInputs();
+        settlePhysicsPower();
+    }
+
+    /** 物理线程在动画采样前推进跟瞄、发射和控制信号，为宿主保留本步直接指令窗口。 */
+    public void preparePhysicsInputs() {
         // 宿主可能因区块休眠跳过上一步的动画阶段。
         if (ik != null) ik.finish();
         Level previous = PRE_PHYSICS_LEVEL.get();
@@ -402,14 +408,18 @@ public class SubsystemController implements ISignalBus {
                     subsystem.onPrePhysicsTick();
                 }
             }
-            double dt = physicsStep == null ? 0 : physicsStep.seconds();
-            if (dt > 0) thrust.preparePower();
-            energyGrid.prePhysicsTick(dt > 0 ? (float) (1d / dt) : getPhysicsTps());
-            if (dt > 0) thrust.deliver();
         } finally {
             if (previous == null) PRE_PHYSICS_LEVEL.remove();
             else PRE_PHYSICS_LEVEL.set(previous);
         }
+    }
+
+    /** 物理线程在本步直接指令确定后调用一次。冻结油门、统一结算电网并交付冲量，必须在 Bullet 步进前完成。 */
+    public void settlePhysicsPower() {
+        double dt = physicsStep == null ? 0 : physicsStep.seconds();
+        if (dt > 0) thrust.preparePower();
+        energyGrid.prePhysicsTick(dt > 0 ? (float) (1d / dt) : getPhysicsTps());
+        if (dt > 0) thrust.deliver();
     }
 
     /** 同步信号回调用此判据确认当前线程正在为该世界执行子系统的求解前更新。 */

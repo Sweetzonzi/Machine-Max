@@ -79,13 +79,19 @@ class WrenchWorkspaceTest {
         inputs.target(Double.MAX_VALUE, 2, 3, 4, 5, 6);
         assertThrows(IllegalArgumentException.class, () -> inputs.subtractKnown(-Double.MAX_VALUE, 0, 0, 0, 0, 0));
         assertEquals(Double.MAX_VALUE, inputs.problem().target()[0], 0);
-        assertThrows(IllegalArgumentException.class, () -> inputs.limits(0, 1, 2));
+        assertThrows(IllegalArgumentException.class, () -> inputs.limits(0, 2, 1));
+        assertThrows(IllegalArgumentException.class, () -> inputs.limits(0, 1, Double.POSITIVE_INFINITY));
+        assertThrows(IllegalArgumentException.class, () -> inputs.limits(0, Double.NaN, 1));
+        assertThrows(IllegalArgumentException.class, () -> inputs.preferred(0, Double.NaN));
+        assertEquals(0, inputs.problem().preferredControls()[0]);
+        assertEquals(0, inputs.problem().lowerBounds()[0]);
+        assertEquals(1, inputs.problem().upperBounds()[0]);
         assertThrows(IllegalArgumentException.class, () -> inputs.cost(0, 0));
         assertThrows(IllegalArgumentException.class, () -> inputs.rowScale(0, Double.NaN));
         assertThrows(IllegalArgumentException.class, () -> new WrenchAllocator.Workspace(-1));
     }
 
-    /** 下一物理步喷口从朝上改为朝前时，力与力矩整列都须重建，不能沿用旧分解。 */
+    /** 喷口在相邻物理步从朝上转到朝前时，力与力矩整列都须重建并重新分解。 */
     @Test
     void changedNozzleDirectionsReplaceForceAndTorqueOnTheNextSolve() {
         var workspace = new WrenchAllocator.Workspace(2)
@@ -142,5 +148,24 @@ class WrenchWorkspaceTest {
         var settings = new WrenchAllocator.Settings(0, .1);
         assertEquals(2 / 4.01, owned.solve(settings).control(0), 1e-12);
         assertEquals(.01, owned.solve(settings).dampingSquared(), 1e-15);
+    }
+
+    /** 放开推进轴时，主推保持参考量，横向对置器件只为消除侧滑而出力。 */
+    @Test
+    void freeLongitudinalThrustAndLateralCorrectionShareOneWorkspace() {
+        var w = new WrenchAllocator.Workspace(4).activeRow(2, false);
+        for (int i = 0; i < 2; i++) {
+            w.wrench(i, 0, 0, 10, 0, 0, 0).limits(i, 0, .8).preferred(i, .8);
+            w.wrench(i + 2, i == 0 ? 5 : -5, 0, .2, 0, 0, 0).limits(i + 2, 0, .5);
+        }
+        assertArrayEquals(new double[]{.8, .8, 0, 0}, w.solve().snapshot().controls());
+        var turn = w.target(2, 0, 0, 0, 0, 0).solve();
+        assertEquals(.4, turn.control(2), 1e-4);
+        assertEquals(0, turn.control(3));
+        assertEquals(.8, turn.control(0));
+        w.disable(0).preferred(1, .3).clearTarget();
+        assertArrayEquals(new double[]{0, .3, 0, 0}, w.solve().snapshot().controls());
+        w.limits(0, .1, .4).activeRow(2, true);
+        assertEquals(.1, w.solve().control(0), 1e-12);
     }
 }

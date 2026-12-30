@@ -27,7 +27,7 @@ public class EnergyGrid {
         if (amount == 0) return true;
         if (!(amount > 0) || !Float.isFinite(amount) || !storageWrites.tryLock()) return false;
         try {
-            return payLocked(amount, null);
+            return payLocked(amount, null, true);
         } finally {
             storageWrites.unlock();
         }
@@ -56,7 +56,24 @@ public class EnergyGrid {
         if (!(amount > 0) || !Float.isFinite(amount)) return false;
         storageWrites.lock();
         try {
-            return payLocked(amount, receipt);
+            return payLocked(amount, receipt, true);
+        } finally {
+            storageWrites.unlock();
+        }
+    }
+
+    /**
+     * 物理线程按即时支付的储能器顺序核对余额，不扣款或预留。其他设备可以在正式支付前消费余额。
+     *
+     * @param amount 单次用能，J，有限非负值
+     * @return 当前可以整付时为真，非法输入返回假
+     */
+    public boolean canPayPhysics(float amount) {
+        if (amount == 0) return true;
+        if (!(amount > 0) || !Float.isFinite(amount)) return false;
+        storageWrites.lock();
+        try {
+            return payLocked(amount, null, false);
         } finally {
             storageWrites.unlock();
         }
@@ -121,9 +138,10 @@ public class EnergyGrid {
      *
      * @param amount 有限正能量，J
      * @param receipt 物理线程的可撤销预付凭据，立即支付时为空
-     * @return 所有扣款均已完成时为真
+     * @param commit 为真时提交扣款，为假时只核对余额
+     * @return 余额足够整付时为真
      */
-    private boolean payLocked(float amount, Prepayment receipt) {
+    private boolean payLocked(float amount, Prepayment receipt, boolean commit) {
         Banks banks = installed;
         double remaining = amount;
         int count = 0;
@@ -131,11 +149,13 @@ public class EnergyGrid {
             IEnergyStorage cell = banks.cells[count];
             float balance = cell.isElectricActive() ? cell.getStoredEnergy() : 0;
             float debit = balance > 0 && Float.isFinite(balance) ? (float) Math.min(remaining, balance) : 0;
-            banks.debits[count++] = debit;
+            if (commit) banks.debits[count] = debit;
+            count++;
             if (balance >= remaining && debit > 0) remaining = 0;
             else remaining -= debit;
         }
         if (remaining > 0) return false;
+        if (!commit) return true;
         if (receipt != null) {
             if (receipt.debits.length < count) receipt.debits = new float[count];
             System.arraycopy(banks.debits, 0, receipt.debits, 0, count);

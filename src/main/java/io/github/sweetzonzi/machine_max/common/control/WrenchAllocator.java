@@ -23,17 +23,34 @@ public final class WrenchAllocator {
      * 一次分配的输入，所有数组均为调用方持有的借用数据。
      *
      * @param columns 按器件排列的列，每列长度等于目标行数；所有数据采用同一坐标系和参考质心
-     * @param lowerBounds 指令下界，须有限且不大于零
-     * @param upperBounds 指令上界，须有限且不小于零；上下界均为零表示关闭
+     * @param lowerBounds 指令下界，须有限且不大于对应上界
+     * @param upperBounds 有限指令上界；上下界相等表示锁定在该值
      * @param target 作动器需要提供的 wrench 增量，已知外力／气动基准由调用方预先扣除
      * @param rowScales 各行的正缩放，用于量纲归一化与软优先级
-     * @param actuatorCosts 各器件的正努力代价，组成对角矩阵 W
+     * @param actuatorCosts 各器件偏离参考量的正代价，组成对角矩阵 W
      * @param activeRows 有效行掩码；被关闭行的目标不参与求解和残差
+     * @param preferredControls 有限参考指令，与幅值界同单位，可在界外；求解时按偏差计费
      * @see Workspace 可直接持有并更新六维输入的求解上下文
      */
     public record Problem(double[][] columns, double[] lowerBounds, double[] upperBounds,
                           double[] target, double[] rowScales, double[] actuatorCosts,
-                          boolean[] activeRows) {
+                          boolean[] activeRows, double[] preferredControls) {
+        /**
+         * 物理线程构造零参考问题，正则项按指令本身计费。
+         *
+         * @param columns 按器件排列的效能列
+         * @param lowerBounds 有限指令下界
+         * @param upperBounds 不小于下界的有限指令上界
+         * @param target 需由器件承担的各行目标
+         * @param rowScales 各行正缩放
+         * @param actuatorCosts 各器件正代价
+         * @param activeRows 参与求解的行
+         */
+        public Problem(double[][] columns, double[] lowerBounds, double[] upperBounds,
+                       double[] target, double[] rowScales, double[] actuatorCosts, boolean[] activeRows) {
+            this(columns, lowerBounds, upperBounds, target, rowScales, actuatorCosts, activeRows,
+                    new double[columns.length]);
+        }
     }
 
     /**
@@ -61,7 +78,7 @@ public final class WrenchAllocator {
         SOLVED, NO_AUTHORITY, NO_ACTIVE_ROWS, NUMERICAL_FAILURE
     }
 
-    /** 指令在最终幅值区间中的位置；FIXED 表示器件被配置为零权限。 */
+    /** 指令在最终幅值区间中的位置；FIXED 表示上下界相等，指令可非零。 */
     public enum BoundState {
         FREE, LOWER, UPPER, FIXED
     }
@@ -95,7 +112,7 @@ public final class WrenchAllocator {
 
         /**
          * 为固定数量器件创建一体化上下文，分量顺序为 Fx、Fy、Fz、Tx、Ty、Tz。
-         * 初始列与目标为零，行全部启用，代价／缩放为一，幅值界为 [0,1]。
+         * 初始列、参考指令与目标为零，行全部启用，代价／缩放为一，幅值界为 [0,1]。
          * 数量改变时重建上下文；方向、作用点、推力与权限改变只需覆盖对应数据。
          *
          * @param actuatorCount 器件数量，允许零
@@ -148,7 +165,7 @@ public final class WrenchAllocator {
             return this;
         }
 
-        /** 清空目标供累积构造，不改变配装列、界、代价或行配置。 */
+        /** 清空目标供累积构造，保留效能列、参考指令、界、代价与行配置。 */
         public Workspace clearTarget() {
             Arrays.fill(problem().target(), 0);
             return this;
@@ -192,10 +209,16 @@ public final class WrenchAllocator {
             return wrench(actuator, 0, 0, 0, tx, ty, tz);
         }
 
-        /** 设置包含零的有限幅值界；正向推进器可设 [0,1]，双向器件可设 [-1,1]。 */
+        /**
+         * 物理线程设置本步可达区间。相等时固定指令，固定出力由求解器扣除。
+         *
+         * @param actuator 器件索引，从零开始
+         * @param lower 有限下界，单位同指令
+         * @param upper 有限上界，不小于下界
+         * @return 当前工作区，非法区间在写入前抛出异常
+         */
         public Workspace limits(int actuator, double lower, double upper) {
-            require(Double.isFinite(lower) && lower <= 0 && Double.isFinite(upper) && upper >= 0,
-                    "幅值界必须有限且包含零");
+            validateLimits(lower, upper);
             problem().lowerBounds()[actuator] = lower;
             problem().upperBounds()[actuator] = upper;
             return this;
@@ -204,7 +227,20 @@ public final class WrenchAllocator {
         /** 关闭指定器件，保留其列数据；恢复时显式调用 limits 设置正常权限。 */
         public Workspace disable(int actuator) { return limits(actuator, 0, 0); }
 
-        /** 设置一个器件的有限正努力代价，不改变它的物理能力。 */
+        /**
+         * 物理线程设置正则项中心，跨步保留。参考量不预裁剪，最终指令受本步上下界约束。
+         *
+         * @param actuator 器件索引，从零开始
+         * @param value 有限参考量，单位同指令，默认为零
+         * @return 当前工作区，非有限值在写入前抛出异常
+         */
+        public Workspace preferred(int actuator, double value) {
+            require(Double.isFinite(value), "参考指令必须有限");
+            problem().preferredControls()[actuator] = value;
+            return this;
+        }
+
+        /** 设置偏离器件参考指令的有限正代价，不改变它的物理能力。 */
         public Workspace cost(int actuator, double cost) {
             require(Double.isFinite(cost) && cost > 0, "器件代价必须有限且为正");
             problem().actuatorCosts()[actuator] = cost;
@@ -233,7 +269,11 @@ public final class WrenchAllocator {
                     && Double.isFinite(tx) && Double.isFinite(ty) && Double.isFinite(tz), "力与力矩分量必须有限");
         }
 
-        /** 按本次器件数量扩容，避免每轮钉界都建立新矩阵或临时列。 */
+        /**
+         * 物理线程确保列缓存有足够容量并重置自由集。指令在求解时由本步参考量与上下界初始化。
+         *
+         * @param count 本次非负器件数
+         */
         private void ensureCapacity(int count) {
             if (controls.length < count) {
                 controls = new double[count];
@@ -242,7 +282,6 @@ public final class WrenchAllocator {
                 inverseCosts = new double[count];
                 normalizedColumns = new double[Math.multiplyExact(count, MAX_ROWS)];
             }
-            Arrays.fill(controls, 0, count, 0);
             Arrays.fill(free, 0, count, false);
         }
     }
@@ -383,7 +422,7 @@ public final class WrenchAllocator {
     /**
      * 批量阻尼求解：一次固定所有越界项，随后对自由列重新分配剩余需求。
      * <p>不修改输入；最多进行器件数次钉界，分解维度不超过六。
-     * 数值失败时丢弃整组候选，返回零指令、完整有效行需求与明确失败状态。</p>
+     * 物理线程数值失败时丢弃整组候选，返回各区间内最接近零的指令与明确失败状态。</p>
      *
      * @param problem 借用输入，调用期间不得修改其数组
      * @param settings 正则配置
@@ -396,7 +435,7 @@ public final class WrenchAllocator {
 
     /**
      * 物理线程中的复用求解入口，容量稳定后的正常、无权限与数值失败路径均不分配堆对象。
-     * 数学流程与 allocate 相同，区别仅在输出的所有权和生命周期。
+     * 最小化跟踪误差平方与 λ² 倍的加权参考偏差平方。返回所选指令坐标中的完整结果。
      *
      * @param problem 借用输入，调用期间不得修改其数组
      * @param settings 可复用的正则配置
@@ -410,17 +449,23 @@ public final class WrenchAllocator {
         int count = problem.columns.length;
         workspace.ensureCapacity(count);
         int rowCount = 0;
-        boolean zeroTarget = true;
+        boolean zeroSolution = true;
         for (int row = 0; row < problem.target.length; row++) {
             if (problem.activeRows[row]) {
                 workspace.rows[rowCount++] = row;
-                zeroTarget &= problem.target[row] == 0;
+                zeroSolution &= problem.target[row] == 0;
             }
         }
+        // 无活行或零效能列的最优值是参考量在可达区间上的投影。该值也覆盖非零锁定列。
+        for (int i = 0; i < count; i++) {
+            workspace.controls[i] = Math.min(problem.upperBounds[i],
+                    Math.max(problem.lowerBounds[i], problem.preferredControls[i]));
+            zeroSolution &= workspace.controls[i] == 0;
+        }
         if (rowCount == 0) return finish(problem, workspace, Status.NO_ACTIVE_ROWS, 0, 0, 0);
-        if (zeroTarget) return finish(problem, workspace, Status.SOLVED, 0, 0, 0);
+        if (zeroSolution) return finish(problem, workspace, Status.SOLVED, 0, 0, 0);
 
-        // 只把活行带入小矩阵；关闭或完全无效的列保持零指令。
+        // 只把活行带入小矩阵，锁定列不参与阻尼尺度的计算。
         for (int row = 0; row < rowCount; row++) {
             int source = workspace.rows[row];
             double value = problem.target[source] * problem.rowScales[source];
@@ -430,8 +475,10 @@ public final class WrenchAllocator {
         double trace = 0;
         int freeCount = 0;
         for (int actuator = 0; actuator < count; actuator++) {
-            double inverseCost = 1 / problem.actuatorCosts[actuator];
-            if (!Double.isFinite(inverseCost) || inverseCost == 0) {
+            boolean fixed = problem.lowerBounds[actuator] == problem.upperBounds[actuator];
+            if (fixed && workspace.controls[actuator] == 0) continue;
+            double inverseCost = fixed ? 0 : 1 / problem.actuatorCosts[actuator];
+            if (!Double.isFinite(inverseCost)) {
                 return failure(problem, workspace, 0, 0, 0);
             }
             workspace.inverseCosts[actuator] = inverseCost;
@@ -445,7 +492,7 @@ public final class WrenchAllocator {
                 nonzero |= value != 0;
                 columnTrace += (value * inverseCost) * value;
             }
-            if (nonzero && problem.lowerBounds[actuator] != problem.upperBounds[actuator]) {
+            if (nonzero && !fixed) {
                 trace += columnTrace;
                 workspace.free[actuator] = true;
                 freeCount++;
@@ -461,24 +508,26 @@ public final class WrenchAllocator {
         int decompositions = 0;
         int clampRounds = 0;
         while (freeCount > 0) {
-            // 固定列只从目标扣一次，自由列组成 A W^-1 A^T；不构造 N×N 矩阵。
+            // 每轮从完整目标扣除锁定列实际指令及自由列参考量，行空间仅求自由列的偏差。
             Arrays.fill(workspace.matrix, 0);
             for (int row = 0; row < rowCount; row++) {
                 workspace.matrix[row * MAX_ROWS + row] = dampingSquared;
                 workspace.rightHand[row] = workspace.normalizedTarget[row];
             }
             for (int actuator = 0; actuator < count; actuator++) {
+                boolean free = workspace.free[actuator];
+                double base = free ? problem.preferredControls[actuator] : workspace.controls[actuator];
+                if (!free && base == 0) continue;
                 int offset = actuator * MAX_ROWS;
                 for (int row = 0; row < rowCount; row++) {
                     double a = workspace.normalizedColumns[offset + row];
-                    if (workspace.free[actuator]) {
+                    workspace.rightHand[row] -= a * base;
+                    if (free) {
                         for (int column = 0; column <= row; column++) {
                             workspace.matrix[row * MAX_ROWS + column] += a
                                     * workspace.inverseCosts[actuator]
                                     * workspace.normalizedColumns[offset + column];
                         }
-                    } else {
-                        workspace.rightHand[row] -= a * workspace.controls[actuator];
                     }
                 }
             }
@@ -496,7 +545,7 @@ public final class WrenchAllocator {
                     value += workspace.normalizedColumns[actuator * MAX_ROWS + row]
                             * workspace.solution[row];
                 }
-                value *= workspace.inverseCosts[actuator];
+                value = problem.preferredControls[actuator] + value * workspace.inverseCosts[actuator];
                 if (!Double.isFinite(value)) {
                     return failure(problem, workspace, dampingSquared, decompositions, clampRounds);
                 }
@@ -542,15 +591,36 @@ public final class WrenchAllocator {
         return true;
     }
 
-    /** 失败候选整组归零，保证调用方能按明确状态执行停机／滞后响应规则。 */
+    /**
+     * 物理线程在数值失败时取各区间内最接近零的指令，保留器件锁定与速率限制。
+     *
+     * @param problem 已校验的本步输入
+     * @param workspace 本线程独占的暂存区
+     * @param dampingSquared 本轮固定的非负阻尼平方，未计算时为零
+     * @param decompositions 已尝试的小矩阵分解次数
+     * @param clampRounds 已执行的钉界轮数
+     * @return 带数值失败状态的有界借用结果
+     */
     private static Solution failure(Problem problem, Workspace workspace, double dampingSquared,
                                   int decompositions, int clampRounds) {
-        Arrays.fill(workspace.controls, 0, problem.columns.length, 0);
+        for (int i = 0; i < problem.columns.length; i++) {
+            workspace.controls[i] = Math.min(problem.upperBounds[i], Math.max(problem.lowerBounds[i], 0));
+        }
         return finish(problem, workspace, Status.NUMERICAL_FAILURE,
                 dampingSquared, decompositions, clampRounds);
     }
 
-    /** 在原物理单位重算输出，不把缩放后的残差误传给施力或诊断层。 */
+    /**
+     * 物理线程用完整指令在原物理单位重算预测与残差，包含锁定列和参考偏置。
+     *
+     * @param problem 本步未缩放的目标与效能列
+     * @param workspace 本线程独占的暂存区
+     * @param status 本步求解状态
+     * @param dampingSquared 本次非负阻尼平方，未计算时为零
+     * @param decompositions 小矩阵分解尝试次数
+     * @param clampRounds 实际钉界轮数
+     * @return 借用结果；预测溢出时按数值失败处理，回退仍溢出的行报告完整目标
+     */
     private static Solution finish(Problem problem, Workspace workspace, Status status,
                                  double dampingSquared, int decompositions, int clampRounds) {
         int count = problem.columns.length;
@@ -567,7 +637,12 @@ public final class WrenchAllocator {
             }
             residual[row] = problem.target[row] - achieved[row];
             if (!Double.isFinite(achieved[row]) || !Double.isFinite(residual[row])) {
-                return failure(problem, workspace, dampingSquared, decompositions, clampRounds);
+                if (status != Status.NUMERICAL_FAILURE) {
+                    return failure(problem, workspace, dampingSquared, decompositions, clampRounds);
+                }
+                // 锁定列的预测也可能溢出。该行只报告完整需求，失败状态下禁止使用预测量施力。
+                achieved[row] = 0;
+                residual[row] = problem.target[row];
             }
         }
         for (int actuator = 0; actuator < count; actuator++) {
@@ -585,7 +660,11 @@ public final class WrenchAllocator {
         return output;
     }
 
-    /** 一次线性扫描校验输入，死行数据也要求有限，防止错误配置静默进入后续施力链。 */
+    /**
+     * 物理线程线性校验所有输入，死行数据也要求有限。非法配置抛出异常。
+     *
+     * @param problem 调用方提供的借用数组视图，至多六行
+     */
     private static void validate(Problem problem) {
         Objects.requireNonNull(problem, "分配问题");
         Objects.requireNonNull(problem.columns, "效能列");
@@ -594,26 +673,36 @@ public final class WrenchAllocator {
         Objects.requireNonNull(problem.upperBounds, "上界");
         Objects.requireNonNull(problem.rowScales, "行缩放");
         Objects.requireNonNull(problem.actuatorCosts, "器件代价");
+        Objects.requireNonNull(problem.preferredControls, "参考指令");
         Objects.requireNonNull(problem.activeRows, "行掩码");
         int rows = problem.target.length;
         int count = problem.columns.length;
         require(rows <= MAX_ROWS, "最多接受六个力／力矩分量");
         require(problem.rowScales.length == rows && problem.activeRows.length == rows, "行数据尺寸不一致");
         require(problem.lowerBounds.length == count && problem.upperBounds.length == count
-                && problem.actuatorCosts.length == count, "器件数据尺寸不一致");
+                && problem.actuatorCosts.length == count && problem.preferredControls.length == count, "器件数据尺寸不一致");
         for (int row = 0; row < rows; row++) {
             require(Double.isFinite(problem.target[row]), "目标必须有限");
             require(Double.isFinite(problem.rowScales[row]) && problem.rowScales[row] > 0, "行缩放必须有限且为正");
         }
         for (int actuator = 0; actuator < count; actuator++) {
             require(problem.columns[actuator] != null && problem.columns[actuator].length == rows, "效能列尺寸不一致");
-            require(Double.isFinite(problem.lowerBounds[actuator]) && problem.lowerBounds[actuator] <= 0
-                    && Double.isFinite(problem.upperBounds[actuator]) && problem.upperBounds[actuator] >= 0,
-                    "幅值界必须有限且包含零");
+            validateLimits(problem.lowerBounds[actuator], problem.upperBounds[actuator]);
+            require(Double.isFinite(problem.preferredControls[actuator]), "参考指令必须有限");
             require(Double.isFinite(problem.actuatorCosts[actuator]) && problem.actuatorCosts[actuator] > 0,
                     "器件代价必须有限且为正");
             for (double value : problem.columns[actuator]) require(Double.isFinite(value), "效能列必须有限");
         }
+    }
+
+    /**
+     * 物理线程校验器件可达区间，非法输入抛出异常。
+     *
+     * @param lower 指令下界，须有限
+     * @param upper 指令上界，须有限且不小于下界
+     */
+    private static void validateLimits(double lower, double upper) {
+        require(Double.isFinite(lower) && Double.isFinite(upper) && lower <= upper, "幅值界须有限且下界不大于上界");
     }
 
     /** 将配置错误与正常的能力不足分开，输入错误由调用方明确处理。 */

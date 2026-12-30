@@ -189,6 +189,7 @@ public final class ThrusterGameTest {
                 && left != right && left.installation().getStaticAttribute() == right.installation().getStaticAttribute(),
                 "同型号设备按安装身份分别寻址");
         helper.assertTrue(!left.tryIgnite() && rig.dynamics() == null, "物理步外拒绝请求");
+        helper.assertTrue(left.previewIgnition() == null, "物理步外没有点火预算");
         rig.run(helper, space -> {
             var allocator = new TwinAllocator(jets);
             var axis = new Vector3f();
@@ -223,7 +224,10 @@ public final class ThrusterGameTest {
             rig.step(.1, () -> right.setThrottleForStep(1));
             close(-2 * yaw, body.getAngularVelocity(null).y, "交换差动时偏航符号反转");
             rig.step(.15, () -> {
+                close(600, left.previewIgnition().impulse(), "预览只包含起步份额");
+                close(0, left.knownImpulse(), "预览不登记点火");
                 require(left.tryIgnite(), "带目标油门点火");
+                require(left.previewIgnition() == null, "已接受的起步不能重复参与选角");
                 require(!left.tryIgnite(), "直接请求重入");
                 left.onSignalEvent("jet", SignalPins.IGNITE, right, null, 0);
                 close(800, left.knownImpulse(), "已知贡献");
@@ -241,6 +245,7 @@ public final class ThrusterGameTest {
             close(1, left.getPresentationValue("igniting"), "固定段仍在执行");
             rig.step(.1, () -> {
                 close(40, left.knownImpulse(), "第二步固定贡献");
+                require(left.previewIgnition() == null, "续燃占用期间不能点火");
                 close(500, left.availableThrust(), "只有半步可调");
                 var tail = allocator.apply(.1, 1800, 1);
                 close(1, tail.control(0), "恢复上步禁用的列");
@@ -350,7 +355,10 @@ public final class ThrusterGameTest {
                 close(1.4, part.rootSubPart.body.getLinearVelocity(null).z, "续燃和半功率合计增速");
                 cell.rate = 2000;
                 first.getSignalChannel("probe", SignalPins.THROTTLE).put(second, .8f);
-                rig.meteredLeftStep(first, 0, .1, () -> first.setThrottleForStep(0));
+                rig.meteredLeftStep(first, 0, .1, () -> {
+                    require(first.previewIgnition() == null, "余额不足时不提供起步预算");
+                    first.setThrottleForStep(0);
+                });
                 close(0, first.deliveredImpulse(), "直接零优先于总线");
                 rig.meteredLeftStep(first, .8, .1, () -> {});
                 close(80, first.deliveredImpulse(), "下一步释放直接控制");
@@ -592,6 +600,9 @@ public final class ThrusterGameTest {
             var lock = new Vector3f(1, 0, 1);
             var free = new Vector3f(1, 1, 1);
             rig.step(.02, () -> {
+                close(600, whole.previewIgnition().impulse(), "可预览付费点火");
+                close(600, whole.previewIgnition().impulse(), "重复试算不占用通道");
+                close(2400, cell.balance, "预览不扣电");
                 require(whole.tryIgnite(), "锁轴前预付成功");
                 close(1200, cell.balance, "本步预扣");
                 require(sequence(whole) == 0, "未交付的预览不进入存档");
@@ -607,9 +618,13 @@ public final class ThrusterGameTest {
             close(632, local.deliveredImpulse(), "单体收到起步及首段");
             close(0, b.getLinearVelocity(null).z, "邻件不受单体冲量");
             b.setLinearFactor(free);
-            rig.step(.02, () -> close(0, whole.knownImpulse(), "未交付的曲线不得续燃"));
+            rig.step(.02, () -> {
+                close(0, whole.knownImpulse(), "未交付的曲线不得续燃");
+                require(whole.previewIgnition() != null, "退款后可重新试算");
+            });
             rig.step(.02, () -> require(whole.tryIgnite(), "解除锁轴后独立重试"));
             close(632, whole.deliveredImpulse(), "重试包含完整起步");
+            rig.step(.02, () -> require(whole.previewIgnition() == null, "续燃中禁止点火预览"));
             require(sequence(whole) == 1, "仅成功一次");
             close(0, cell.balance, "两台各支付一次");
         });

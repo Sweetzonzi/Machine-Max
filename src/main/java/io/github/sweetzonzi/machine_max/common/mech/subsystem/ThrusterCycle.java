@@ -53,6 +53,11 @@ final class ThrusterCycle {
     /** @return 物理步内固定曲线是否占用点火通道，含只有一次冲量的首步。 */
     boolean busy() { return accepted || current.get().stage >= 0; }
 
+    /** @return 物理线程本步可以发起点火的设备状态，不含宿主与电网判据。 */
+    boolean canIgnite() {
+        return ignition != null && !busy() && valid() && dt > 0 && start.sequence < Long.MAX_VALUE;
+    }
+
     /** @return 固定曲线与起步在本步的总冲量，N·s。 */
     double knownImpulse() { return fixed; }
 
@@ -98,7 +103,7 @@ final class ThrusterCycle {
      * @return 本步首次接受时为真
      */
     boolean tryIgnite(@Nullable EnergyGrid grid) {
-        if (ignition == null || busy() || !valid() || dt <= 0 || start.sequence == Long.MAX_VALUE) return false;
+        if (!canIgnite()) return false;
         if (ignition.energy() > 0 && (grid == null || !grid.tryPayPhysics(ignition.energy(), payment))) return false;
         accepted = true;
         preview();

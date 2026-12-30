@@ -227,4 +227,27 @@ class AssemblyDynamicsTest {
         assertTrue(linear <= epsilon * Math.max(1, targetJ.length()));
         assertTrue(angular <= epsilon * Math.max(1, targetL.length()));
     }
+
+    /** 物理线程校验非主轴上的角速度增量、任意轴长和本步资格。 */
+    @Test
+    void axialInertiaMatchesAngularImpulseResponse() {
+        var first = add(2, -1);
+        var second = add(1, 2);
+        var axis = new Vector3f(1, 2, 0).divideLocal((float) Math.sqrt(5));
+        assertTrue(prepare(space, .01, bodies));
+        // 主惯量为 (2, 8, 8)，沿正交轴混合方向施力时取逆张量的投影。
+        assertEquals(8, group.effectiveInertia(Vector3f.UNIT_Y), 1e-6);
+        double inertia = group.effectiveInertia(axis);
+        assertEquals(5, inertia, 1e-6);
+        assertEquals(inertia, group.effectiveInertia(axis.mult(-7)), 1e-6);
+        assertEquals(0, group.effectiveInertia(Vector3f.ZERO));
+        assertTrue(group.applyImpulse(Vector3f.ZERO, axis.mult((float) inertia)));
+        assertEquals(1, first.getAngularVelocity(null).dot(axis), 1e-6);
+        assertEquals(1, second.getAngularVelocity(null).dot(axis), 1e-6);
+        second.setAngularFactor(Vector3f.ZERO);
+        assertTrue(prepare(space, .01, bodies));
+        assertEquals(0, group.effectiveInertia(axis));
+        group.close();
+        assertEquals(0, group.effectiveInertia(axis));
+    }
 }

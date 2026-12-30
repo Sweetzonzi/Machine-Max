@@ -1,10 +1,10 @@
 # 控制分配：作动器 wrench 分配设计
 
-**状态**：进行中；批量阻尼伪逆与批量钉界基线、纯数学测试和裸 Bullet 力学验证已实现。完整闭环飞控、真实作动器响应、可选平衡辅助与游戏接线尚未完成，落地坐标与验证结果见 §11.5。
+**状态**：进行中；通用内核支持参考控制量、有限可达区间、批量钉界与活行筛选。ARMS 在[喷口调度](../../../../ARMS-Core/docs/运动控制-推进器调度与闪避设计备忘.md)中使用该内核。完整闭环飞控和真实舵面仍待验证，数学与裸 Bullet 验证见 §11.5。
 
-**归属**：Machine-Max 的通用工具包，内核为 `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#WrenchAllocator`；ARMS-Core 与载具控制器作为调用方。本文路径以 Machine-Max 仓库根目录为基准，`../ARMS-Core/` 指同级机娘仓库。
+**归属**：Machine-Max 的通用工具包，内核为 `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#WrenchAllocator`；ARMS-Core 与载具控制器作为调用方。本文路径以 Machine-Max 仓库根目录为基准，`../ARMS-Core/` 指同级机娘仓库。
 
-> **本文是什么**：把「这一步我想要这样一份合力与合力矩」翻译成「每个作动器出多少」的那套机制。它是一条**纯函数**：输入是各作动器的雅可比列与界、分配目标、权重与正则化系数，输出是归一化控制量 `u`（油门 / 偏角）。不碰 `PhysicsSpace`、不需要活着的世界、不依赖载具类型——机娘与固定翼共用同一份解。
+> **本文是什么**：把「这一步我想要这样一份合力与合力矩」翻译成「每个作动器出多少」的那套机制。它是一条**纯函数**：输入是各作动器的雅可比列、界与参考量、分配目标、权重与正则化系数，输出是同一指令坐标下的控制量 `u`（油门 / 偏角或相应增量）。不碰 `PhysicsSpace`、不需要活着的世界、不依赖载具类型——机娘与固定翼共用同一份解。
 >
 > **本文不是什么**：不写角色控制器的姿态自由度、落地处理、接触摩擦与速度语义（见 `../ARMS-Core/docs/角色控制器-刚体动力学方案.md` §4–§9）；不写气动模型本身（见该文 §10）；不写引擎允许什么（见 `../ARMS-Core/docs/角色控制器-刚体原型与引擎约束.md` §2–§12）。
 
@@ -61,9 +61,9 @@ w_known  = 一切不由本控制器作动器提供、但已知的 wrench
 | **舵面 / 减速板** | `u ∈ [−1, +1]`（偏角 / `δ_max`，双侧） | 形状配装期定死，模长随动压 `q` 缩放（§2.3） |
 | **接触型** | 不进分配器 | §1 |
 
-**两个端点都要给，而且不必对称。** 首版接受有限且满足 `u_min ≤ 0 ≤ u_max` 的静态幅值界，允许 `[0, 0]` 表示关闭的器件。`[0, 1]` 表示推进器只能推不能拉；零指令在界内，因此 `w_alloc = 0 ⟹ u_cmd = 0`（§7）。响应速度由分配之后的响应模型处理；若未来把速率限制折进本步界而使零不在界内，需要另行定义中立指令与零目标契约。
+**区间两端有限，且下界不大于上界。** 每步可以写全正、全负、跨零或退化区间。相等的端点锁定器件，固定贡献从活行目标扣一次，只有 `[0,0]` 会把命令固定为零。物理行程与速率可达窗的交集可直接作为本步界，例如 `[max(u_min, u_actual − r⁻ dt), min(u_max, u_actual + r⁺ dt)]`。同一速率限制只在求解或执行的一处推进，空交集须由器件处理。
 
-**界与雅可比列合起来才是能力。** 界说明「能推多远」，列说明「推一单位得到什么」。两者都按当前状态取，所以「舵面的能力随速度变」不需要任何特判——低速时它的列模长趋零，分配器自然不会用它（§3.1）。
+**界和列共同定义能力。** 低速下舵面列趋零，对跟踪的作用减弱。只在死行有出力的器件回到界内最接近参考量的值。调用方用 `u_ref` 表达配平或自由推进的意图，不能用裁剪可用区间代替偏好。
 
 ### 2.3 从零件到作动器数据
 
@@ -131,17 +131,17 @@ J_k = [ d ; (p − c) × d ] · F_max        d = 当前单位推力方向，F_ma
 
 方向 `d` 与力臂 `r = p − c` 必须在同一坐标系。刚性安装且用本体系表示时它们可以保持；喷口偏转、关节运动、机体构型变化或世界系下的整体转动，都可能要求按当前物理位姿更新。`F_max` 同样取当前值以体现推力包络、损伤和燃料。上下文支持每步覆盖整列或只更新变化列（§11.6），不能将配装时的方向当作所有工况的常数。
 
-**气动面的列只能数值求导，而它几乎免费。** 气动力函数的入参里**没有偏角**——偏角是通过定位点自身坐标系的旋转、改变局部来流角进入的（`src/main/java/io/github/sweetzonzi/machine_max/util/mechanic/DynamicUtil.java#advancedAeroForce`）。因此列这样取：
+**气动列由气动模型的局部导数或差分给出。** 以零位为基点、正向端点为另一个样本时，割线为
 
 ```
 J_k = ( w(u_k = u_max) − w(u_k = 0) ) / u_max
 ```
 
-**首版用正向界上的割线作单列近似。** 它在 `u = 0` 与正向 `u = u_max` 两点精确，不能据此推断负偏角端点也精确。`u_max = 0` 时不做除法：双向器件若只有负向权限，可取非零负端点建列；两端都为零时关闭该列。
+该割线在两个取样点精确。对本步仅能移动小角度的舵面，宜在可达区间内取两个不同的样本或在 `u_lin` 处求导。锁定器件可按已知力处理，或给出等界与相应列、截距；避免对零宽度求商。绝对量坐标的截距为 `w(u_lin) − J u_lin`。若解增量，目标扣除 `w(u_lin)`，两端和参考量都减去 `u_lin`，执行时把基点加回。见[固定翼飞控备忘](../计划中/飞控系统-分层控制与舵面作动器备忘.md)。
 
-**升力与阻力不能统一按偏角变号。** 例如增量力函数 `f(u) = (u, u²)`，正向割线是 `(1, 1)`，但负端点实际为 `(-1, 1)`，单列预测为 `(-1, -1)`。这说明模型误差可能包含方向错误，而不只是模长误差。首版允许采用这份近似，但正负偏角都须参加 §11 的力函数与闭环测试；实际施力必须用实际偏角代回原力函数（§7）。若表现不合格，再评估双侧近似或工作点差分，不以非线性最优求解作为前置条件。
+**升力与阻力不能统一按偏角变号。** 例如增量力函数 `f(u) = (u, u²)`，正向割线是 `(1, 1)`，但负端点实际为 `(-1, 1)`，单列预测为 `(-1, -1)`。这说明模型误差可能包含方向错误，而不只是模长误差。首版允许采用这份近似，但正负偏角都须参加 §11 的力函数与闭环测试；实际施力必须用实际偏角代回原力函数（§7）。
 
-**成本可以忽略，因为贵的那一步与偏角无关：**
+**一次物理步内可以复用不依赖偏角的采样。**
 
 | 步骤 | 成本 |
 | --- | --- |
@@ -153,7 +153,7 @@ J_k = ( w(u_k = u_max) − w(u_k = 0) ) / u_max
 
 ### 3.2 割线的实测精度
 
-**截距与斜率是每拍重取的，不是配装期标定值。** `w_aero(0)` 与 `J_k` 都与偏角无关，但与**当前工况**有关，因此同样每物理步现算：
+**截距与斜率按每步工况采样。** 零位割线使用 `w_aero(0)` 与采样端点。局部差分还取决于线性化基点和可达窗口。
 
 | 重算的输入 | 影响哪一部分 |
 | --- | --- |
@@ -162,9 +162,9 @@ J_k = ( w(u_k = u_max) − w(u_k = 0) ) / u_max
 | 当前遮挡因子 | 列的模长。它是个乘性因子，与偏角无关，所以求导时复用 |
 | 当前气动系数（损伤、构型） | 两者。翼面被打坏后 `cl` / `cd` 直接变，不需要另设「损伤模型」 |
 
-**三遍力函数共用同一套输入，因此「重算」不会让三份数据互相矛盾**：截距用 `u = 0` 那一遍，割线用 `u = 0` 与 `u = u_max` 两遍之差，复核用实际 `u` 那一遍（§7 的链条）。每列需要额外的端点求值；实际耗时与环境查询的复用情况按 §11.3 测量。
+取样、截距和代回复核需使用同一份来流与装配状态。求解器只读数值列；环境查询和力函数求值的实际开销按 §11.3 测量。
 
-**误差量级由该器件的力函数决定，只能实测。** 以气动面为例（系数取 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/vehicle/attr/AdvancedAeroAttr.java#DEFAULT`、`V = 25 m/s`、参考投影面积 1.0 m²、`δ_max` = 25°，列模长 1118 N）：
+**误差量级由该器件的力函数决定，只能实测。** 以气动面为例（系数取 `src/main/java/io/github/sweetzonzi/machine_max/common/mech/part/attr/AdvancedAeroAttr.java#DEFAULT`、`V = 25 m/s`、参考投影面积 1.0 m²、`δ_max` = 25°，列模长 1118 N）：
 
 | `δ` | 误差占列模长 | 误差绝对值 |
 | --- | --- | --- |
@@ -202,7 +202,7 @@ u_min ≤ u ≤ u_max  逐作动器的界（§2.2）
 
 **推进器与舵面可以共用一个分配问题。** 低速与悬停时气动列趋零，推进器承担需求；高速时舵面参与分担，其比例由当前列与 §5.2 的代价共同决定。分配器无需按器件类型另设切换速度；列变化、钉界与作动器响应带来的输出变化是否平顺，由 §11.2 的跨工况测试验证。
 
-**附带收益（一）：气动面的力变成已知量。** `u` 是分配的输出，因此该偏角下的气动力**是算出来的，不是预测的**——前馈一侧只需要承担 `u = 0` 的截距（`../ARMS-Core/docs/角色控制器-刚体动力学方案.md` §10.3）。
+**气动力在执行侧按实际舵量计算。** 需求侧使用线性近似并扣除相应截距，预测与实际的偏差留在诊断中。
 
 **附带收益（二）：控制量本身就是程序性动画要的那个量。** `u` 恰好是显示层的原始输入——推进器的 `u` 就是油门（尾焰大小、音效强度、粒子发射率），舵面的 `u` 乘以 `δ_max` 就是偏角（模型姿态）。三点具体好处：
 
@@ -219,16 +219,18 @@ u_min ≤ u ≤ u_max  逐作动器的界（§2.2）
 **首版采用阻尼最小二乘产生指令，再用 §5.1 的级联保证幅值边界。** 这是一种有界成本的近似分配，不承诺带界问题的全局最优。行缩放与作动器代价分别输入（§5.2）：
 
 ```
-min ‖S (J u − w_alloc)‖² + λ² · uᵀ W u
+min ‖S (J u − w_alloc)‖² + λ² · (u − u_ref)ᵀ W (u − u_ref)
 S：m×m 正对角行缩放，m 为活行数，最多 6
-W：N×N 正对角作动器代价，N 为作动器数
+W：N×N 正对角参考偏差代价，N 为作动器数
+u_ref：逐器件的有限参考控制量，默认为零，可在本步界外
 A = S J，b = S w_alloc
 ```
 
-无界子问题用行空间形式求解：
+把列分为自由集 F 与固定集 B。锁定、已钉界和零效能列的值已知。自由子问题用行空间形式求解：
 
 ```
-u = W⁻¹ Aᵀ (A W⁻¹ Aᵀ + λ² I)⁻¹ b
+d = b − A_B u_B − A_F u_ref,F
+u_F = u_ref,F + W_F⁻¹ A_Fᵀ (A_F W_F⁻¹ A_Fᵀ + λ² I)⁻¹ d
 ```
 
 **实现用 Cholesky 分解与前代／回代，不显式求逆。** 要分解的矩阵至多 6×6，全部用 `double`；首版不引入外置线性代数依赖。`W` 为正对角且 `λ > 0` 时该矩阵在实数运算下正定，数值实现仍须检查分解与结果的有限性。
@@ -236,7 +238,7 @@ u = W⁻¹ Aᵀ (A W⁻¹ Aᵀ + λ² I)⁻¹ b
 **正则项在归一化后取值，并在一次级联调用内固定。** 建议起点：
 
 ```
-λ² = max(λ_floor², ρ_reg · mean(diag(A W⁻¹ Aᵀ)))
+λ² = max(λ_floor², ρ_reg · mean(diag(A_F₀ W_F₀⁻¹ A_F₀ᵀ)))    F₀ 为初始自由集
 ρ_reg 从 1e-4 起调；λ_floor 为归一化空间内的有限正数
 ```
 
@@ -246,25 +248,25 @@ u = W⁻¹ Aᵀ (A W⁻¹ Aᵀ + λ² I)⁻¹ b
 
 | 情况 | 处理 |
 | --- | --- |
-| 无活行 | 返回零指令；有效行上的残差为空，外部目标的死行由 §8 处理 |
-| 无作动器、全部关闭或有效列全零 | 返回零指令，活行上的原始需求完整留在残差中，不做分解 |
-| 零列夹在正常列之间 | 零列指令取零，其余列参与分配 |
+| 无活行 | 参考量逐项投影到可达区间，状态为 `NO_ACTIVE_ROWS`，预测与残差均为零 |
+| 无作动器、全部锁定或有效列全零 | 取界内最接近参考的值，按完整指令重算活行残差，无需分解 |
+| 零列夹在正常列之间 | 零列取界内最接近参考量的值，其余列参与分配 |
 | 所有列都已钉界 | 用已固定的指令重算残差并结束，不分解空系统 |
 | 秩亏或列近乎重合 | 用固定正则项求解，指令须有限且在界内；不要求任意病态方向都能精确追踪 |
-| 非有限输入、尺寸错误、非正缩放／代价、界不含零 | 在纯函数边界明确拒绝；调用方记录诊断并按器件的停机／响应规则处理，不能把无效值写进刚体 |
-| 分解或结果出现数值失败 | 返回明确失败状态与有限零指令，报告相应未满足需求；调用方执行同一故障处理规则 |
+| 非有限输入、尺寸错误、非正缩放／代价、下界大于上界 | 在纯函数边界明确拒绝；调用方记录诊断并按器件的停机／响应规则处理，不能把无效值写进刚体 |
+| 数值失败 | `NUMERICAL_FAILURE`，指令逐项取界内最接近零的值。若回退预测仍溢出，该行预测置零、残差报完整需求。调用方检查状态并执行器件故障策略 |
 
 **核心契约表**用于纯数学 JUnit；场景质量与性能按 §11 单独验收：
 
 | 用例 | 验收内容 |
 | --- | --- |
-| 幅值与有限性 | 单侧、双侧、不对称及 `[0,0]` 界下，输出逐项合法、无 NaN／Inf |
-| 零分配目标 | `w_alloc = 0` 时 `u_cmd = 0`；悬停的 `w_alloc` 通常非零，不能把“玩家没输入”当成该条件 |
+| 幅值与有限性 | 单侧、双侧、不对称、同号及非零锁定界下，输出逐项合法、无 NaN／Inf |
+| 零分配目标 | 当参考量投影到可达区间后全零时直接交付零指令，否则仍须处理配平与固定贡献 |
 | 无权限与秩亏 | 覆盖上表的空集、零列、全零、近共线及固定列耗尽情形，出口与残差符合定义 |
-| 对称分担 | 两列、边界与代价相同时，指令在容差内相等；改变代价后只要求分担符合受控示例，不要求任意布局的逐项单调性 |
+| 对称分担 | 两列、参考量、边界与代价相同时，指令在容差内相等；改变代价后只要求分担符合受控示例，不要求任意布局的逐项单调性 |
 | 可控参考场景 | 正交、对称及选定冗余布局，在指定目标、正则强度与误差容限下达到预期，不断言所有可达目标都精确达成 |
 | 不可达目标 | 指令守界，输出 `r_alloc = w_alloc − J u_cmd`，不能用期望值冒充实现值 |
-| 行缩放与掩码 | 等价单位换算同时调整 `S` 后结果一致；相同有效行及固定 `λ` 下，删除死行与置零等价 |
+| 行缩放与掩码 | 等价单位换算同时调整 `S` 后结果一致；相同有效行及固定 `λ` 下，省略死行与置零等价 |
 | 耦合与已知量 | 同一 `u` 同时决定力与力矩；已知基准项只从需求扣一次，实际施力链不重复计数 |
 | 级联局限 | §5.1 的批量反例须完整报告损失；逐个钉界等候选若实施，再与同一例及数十器件布局对照，不能断言任意配装都精确达成 |
 | 确定性与预算 | 相同输入和列顺序得到相同输出；钉界轮数、分解次数及可选修正次数受显式预算约束 |
@@ -276,12 +278,12 @@ u = W⁻¹ Aᵀ (A W⁻¹ Aᵀ + λ² I)⁻¹ b
 ```
 ① 对自由列求阻尼解；初始自由集排除关闭与零权限列
 ② 找出所有越界指令，各自钉在对应下界或上界
-③ w_free = w_alloc − J_fixed u_fixed
+③ d = b − A_B u_B − A_F u_ref,F，按当前自由集从完整目标重算
 ④ 对剩余自由列重解；没有越界或自由列为空时结束
 ⑤ 用完整 J 与完整 u_cmd 重算预测出力、残差和撞界标记
 ```
 
-每轮继续迭代至少固定一列，后续轮次基于剩余目标重算，已固定项在本次分配内不释放。关闭或完全无效的列预先固定为零。至多 `N` 轮钉界、至多 `N+1` 次无界子问题求解，空自由集直接结束。**这个上界保证计算会停，不保证找到了最好的有界分配。** 固定变量会收缩可选指令集合，不能声称“去掉列后可行集变大”或残差必定单调下降。
+每轮继续迭代至少固定一列，后续轮次基于剩余目标重算，已固定项在本次分配内不释放。锁定和零效能列预先固定在区间内最接近参考量的值。至多 `N` 轮钉界、至多 `N` 次无界子问题求解，空自由集直接结束。**这个上界保证计算会停，不保证找到了最好的有界分配。** 固定变量会收缩可选指令集合，不能声称“去掉列后可行集变大”或残差必定单调下降。
 
 **已知可达反例必须纳入质量评估。** 三台单侧器件的二维列和目标为：
 
@@ -299,8 +301,8 @@ J = [ -2   2   1 ]       w_alloc = (-1.5, 0)
 **可选的一阶最优性诊断只用于解释结果。** 对本文带正则、带行缩放的目标，完整梯度的半值为：
 
 ```
-g = Aᵀ (A u_cmd − b) + λ² W u_cmd
-下界处 g_i ≥ 0，上界处 g_i ≤ 0，自由项 g_i ≈ 0（数值上用容差）
+g = Aᵀ (A u_cmd − b) + λ² W (u_cmd − u_ref)
+严格区间下界处 g_i ≥ 0，上界处 g_i ≤ 0，自由项 g_i ≈ 0；相等界不检查符号
 ```
 
 不满足符号条件表示仍有可改进方向，不等于实现必然有 bug，也不强制触发重解。诊断不能漏掉固定列贡献或正则项；`g` 与正则系数 `λ` 使用不同符号。
@@ -311,16 +313,17 @@ g = Aᵀ (A u_cmd − b) + λ² W u_cmd
 
 ### 5.2 行缩放 `S` 与作动器代价 `W`
 
-**两组参数分别表示“哪些误差更值得纠正”和“冗余时倾向使用谁”。** 首版都用对角数据，无需通用稠密权重矩阵：
+**目标误差、参考控制量和偏离参考的代价各有独立含义。**
 
 | 参数 | 数据与含义 | 游戏例子 |
 | --- | --- | --- |
 | `S` | 每个活行一个有限正缩放；把 N 与 N·m 的误差归一化，并表达软优先级 | 悬停优先保高度与姿态，横向加速可以让步 |
-| `W` | 每个作动器一个有限正代价；在冗余方案之间偏向较便宜的控制量 | 高速偏向舵面、减少喷口使用；或为表现效果偏向大喷口 |
+| `u_ref` | 各器件期望维持的控制量，单位同指令 | 巡航油门、舵面配平、自由推进的方向匹配值 |
+| `W` | 每个作动器一个有限正代价，惩罚偏离其参考的平方 | 参考为零时可提高昂贵喷口的努力代价 |
 
 可以用 `S_ii = priority_i / reference_i`，其中 `reference_i` 是该行的正参考力／力矩尺度；具体基准由调用方按质量、惯量、权限或容许误差选定（§10.1）。这是一组软权重，不承诺任何轴的严格词典序优先。正则系数在这份归一化之后确定（§5）。
 
-`W_i` 较大表示该器件的努力较贵；它影响指令分担，也可能影响谁先撞界。不能只凭器件的归一化 `u_max` 判断饱和次序，列大小、目标、权重与其它器件都参与决定。首版只要求受控场景符合预期与整体运动可用，不要求所有布局下代价变化产生逐项单调的指令变化。
+`W_i` 较大表示偏离该器件参考量的代价较高；它影响指令分担，也可能影响谁先撞界。不能只凭器件的归一化 `u_max` 判断饱和次序，列大小、目标、权重与其它器件都参与决定。首版只要求受控场景符合预期与整体运动可用，不要求所有布局下代价变化产生逐项单调的指令变化。
 
 “推进器贵、气动面便宜”可以表达燃料、发热或美术偏好，但不是唯一正确的配置。低速时气动列趋零，昂贵的推进器也可能是唯一有用的器件；高速的实际分担与过渡平顺性通过 §11.2 测量。无需为了最省能引入额外最优控制层。
 
@@ -330,17 +333,17 @@ g = Aᵀ (A u_cmd − b) + λ² W u_cmd
 
 #### 逐轴、逐侧的预算
 
-从已装的全部作动器（含 §2.4 的虚拟作动器）按当前有界线性列计算各轴边际权限，使用物理单位的 `J`，不乘行缩放 `S`：
+从已装的全部作动器（含 §2.4 的虚拟作动器）相对某个可达基点 `u_base` 按本步可用的增量界 `[u_min − u_base, u_max − u_base]`（下式记为 `[l, h]`）计算各轴边际权限，使用物理单位的 `J`，不乘行缩放 `S`：
 
 ```
-A⁺_i = Σ_k max(J_ik · u_min,k, J_ik · u_max,k)
-A⁻_i = Σ_k min(J_ik · u_min,k, J_ik · u_max,k)
+A⁺_i = Σ_k max(J_ik · l_k, J_ik · h_k)
+A⁻_i = Σ_k min(J_ik · l_k, J_ik · h_k)
 强 = max(A⁺, |A⁻|)          弱 = min(A⁺, |A⁻|)
 预算_弱侧 = k × (强 − 弱)     预算_强侧 = 0
 w_辅助_i = clamp(r_alloc,i, −预算_i⁻, +预算_i⁺)
 ```
 
-`u_min ≤ 0 ≤ u_max` 使每轴边际区间含零；上式覆盖单侧、双侧与关闭的器件。`预算_i⁺` 与 `预算_i⁻` 中只有弱侧非零，两侧相等时均为零。`k` 为抹平比例，默认 `0.5`，定义域 `[0,1]`；`k=0` 关闭辅助，`k=1` 使弱侧边际权限加预算等于强侧。超出对称预算的额外设备能力由 §2.4 的虚拟作动器表达。
+`l ≤ 0 ≤ h` 使每轴边际区间含零；上式覆盖单侧、双侧与关闭的器件。`预算_i⁺` 与 `预算_i⁻` 中只有弱侧非零，两侧相等时均为零。`k` 为抹平比例，默认 `0.5`，定义域 `[0,1]`；`k=0` 关闭辅助，`k=1` 使弱侧边际权限加预算等于强侧。超出对称预算的额外设备能力由 §2.4 的虚拟作动器表达。
 
 虚拟作动器必须参与预算锚定：给弱侧加设备会缩小强弱差；两侧等量增加的设备不改变该差。逐轴边际只用于定义预算，不能说明多轴需求能否同时实现，也不能仅靠 `k` 保证所有配装的控制质量。§6 讨论了把逐轴区间当作整体可达集的局限。
 
@@ -349,7 +352,7 @@ w_辅助_i = clamp(r_alloc,i, −预算_i⁻, +预算_i⁺)
 **强侧预算为零，只保证该轴强侧的残差分量不被辅助改动。** 弱侧也可能在某个目标下达到幅值极限，多轴耦合与级联损失又会混入残差；不能声称辅助只填几何缺口，或保留所有饱和缺口。
 
 ```
-u_cmd = 级联分配(J, 界, S, W, λ, w_alloc)   真作动器与虚拟作动器一起解
+u_cmd = 级联分配(J, 界, u_ref, S, W, λ, w_alloc)   真作动器与虚拟作动器一起解
 r_alloc = w_alloc − J u_cmd                  原始分配残差，始终保留
 w_辅助 = clamp(r_alloc, 逐轴逐侧预算)         单独记账的辅助供给
 r_预测剩余 = r_alloc − w_辅助                 模型预测的剩余需求
@@ -389,7 +392,7 @@ r_预测剩余 = r_alloc − w_辅助                 模型预测的剩余需�
 | 只有反向 | 全为负 | `[−a, 0]` | 上限为零 |
 | 没装 | 无项 | `[0, 0]` | 上限下限同时为零 |
 
-**下限为零的含义是「该轴没有反向驱动能力」，不是「出力关不掉」。** 区间以零为一个端点，恰好说明零出力永远可达（不点火）；推力不可反向的推进器**不会**表现为非零下限，它只往一侧贡献，另一侧的界就是 0。这条语义在分配器里以「`u = 0` 永远在界内、且 `w_alloc = 0 ⟹ u = 0`」的形式保留（§2.2、§7）。
+**单向推进器的物理行程可取 `[0,1]`。** 单向性说明它不能反推。受油门响应或持续点火限制时，本步可达下界可能大于零。两者在分配时由本步界统一表达（§2.2、§7）。
 
 **三处代价：**
 
@@ -407,7 +410,7 @@ r_预测剩余 = r_alloc − w_辅助                 模型预测的剩余需�
 
 单侧与双侧的界共存于同一个控制向量，钉界记录具体上下界。可选梯度诊断按 §5.1 的上下界条件判断，不按器件名称猜测符号。
 
-**零分配目标产生零指令。** 首版幅值界含零（§2.2），`W` 为正对角且 `λ>0`，因此 `w_alloc=0 ⟹ u_cmd=0`。它不保证有响应滞后的 `u_actual` 立即归零，也不表示悬停无需点火；重力等基准项使悬停的 `w_alloc` 通常非零。
+**零目标允许非零配平。** 若各参考量在本步区间上的投影均为零，且活行目标全零，内核直接交付零指令。其它情况仍需检查锁定贡献、参考量与可调权限。例如两台反向推进器可维持相同的非零参考，单台卡死的偏心推进器则可能需要另一台补偿。
 
 **分配输出是指令，实际施力取决于执行状态。** 完整链条为：
 
@@ -431,15 +434,15 @@ r_actual = w_alloc − w_actual_inc − w_辅助实际
 
 ## 8. 分配问题的维度
 
-**分配问题的行 = 引擎实际接受的 wrench 分量。** 引擎不接受的分量不该进目标。把它们留在问题里会让分配器把作动器权限花在无效方向上，而且残差会报出一个**并不存在的有效行需求缺口**——残差是 windup 保护的输入（§5.1），这个谎会被用上。角色控制器侧哪些分量不被接受、由什么门控，见 `../ARMS-Core/docs/角色控制器-刚体动力学方案.md` §8.3、§9.4。
+**活行是需要跟踪、且物理系统接受的 wrench 分量。** 引擎不接受的分量不该进目标。把它们留在问题里会让分配器把作动器权限花在无效方向上，而且残差会报出一个**并不存在的有效行需求缺口**——残差是 windup 保护的输入（§5.1），这个谎会被用上。角色控制器侧哪些分量不被接受、由什么门控，见 `../ARMS-Core/docs/角色控制器-刚体动力学方案.md` §8.3、§9.4。
 
-**行集合由调用方给出。** 分配器只收一个行掩码（或等价地，一张「力 3 行 + 若干力矩行」的表），它不知道掩码是怎么来的：
+**行集合由调用方给出。** 对自由加速的方向可关闭对应力行，同时保留其他轴与力矩。以意图方向为轴时，力、力臂和目标要一起换基。
 
 ```
-活行 = { 力 x, 力 y, 力 z } ∪ { 力矩 i | 掩码_i ≠ 0 }
+活行 = {当前需跟踪的力分量} ∪ {需跟踪且未锁定的力矩分量}
 ```
 
-**降维与置零掩码的等价以相同数值参数为前提。** 用 §5 的 `A=S J`、`b=S w_alloc` 表达，死行置零后只在 `A W⁻¹ Aᵀ + λ²I` 中留下 `λ²` 对角元，对应右端为零，不影响指令。直接删除死行可以减少分解维度，例如角色地面状态为 4 行（`../ARMS-Core/docs/角色控制器-刚体动力学方案.md` §9.4）。比较两种写法时必须使用同一有效行缩放和同一 `λ`；不能因补入死行改变 §5 正则项均值的分母。求解后残差只对活行有控制意义。
+**降维与置零掩码的等价以相同数值参数为前提。** 用 §5 的 `A=S J`、`b=S w_alloc` 表达，死行置零后只在 `A W⁻¹ Aᵀ + λ²I` 中留下 `λ²` 对角元，对应右端为零，不影响指令。直接省略死行可以减少分解维度，例如角色地面状态为 4 行（`../ARMS-Core/docs/角色控制器-刚体动力学方案.md` §9.4）。比较两种写法时必须使用同一有效行缩放和同一 `λ`；不能因补入死行改变 §5 正则项均值的分母。求解后残差只对活行有控制意义。
 
 死行上的需求不参与分配，权限用于活行。比如锁住 pitch 时，偏心推进器的 pitch 分量由调用方的自由度约束处理，分配器只追踪实际允许的行。
 
@@ -449,7 +452,7 @@ r_actual = w_alloc − w_actual_inc − w_辅助实际
 
 | 方向 | 后果 | 由什么吸收 |
 | --- | --- | --- |
-| **收行**（6 → 4） | 需求本来就在趋零 | 角色控制器的落地摆正已经把 pitch / roll 的力矩需求往零收敛，**「先摆正、后降维」是自然顺序，不需要额外过渡逻辑**（`../ARMS-Core/docs/角色控制器-刚体动力学方案.md` §5.1、§5.3） |
+| **收行**（6 → 4） | 需求随落地摆正趋零 | 角色控制器的落地摆正已经把 pitch / roll 的力矩需求往零收敛，**「先摆正、后降维」是自然顺序，不需要额外过渡逻辑**（`../ARMS-Core/docs/角色控制器-刚体动力学方案.md` §5.1、§5.3） |
 | **放行**（4 → 6） | 两行突然出现，分配器第一次能命令 pitch / roll 力矩 | 由调用方的飞行控制层吸收：PD 属它，角加速度必须限幅（`../ARMS-Core/docs/角色控制器-刚体原型与引擎约束.md` §7.2）。**但控制层必须知道当前行表**，否则它在什么维度上工作都是猜的 |
 
 **死行上出现非零分量有两种来源，处置完全不同**：
@@ -515,8 +518,8 @@ r_actual = w_alloc − w_actual_inc − w_辅助实际
 
 **式子定了，数值没定。** §2.4 只规定列的形状与界的形式，`F_max` / `τ_max` 取多大还没有依据。要定的是两件：
 
-1. **量级基准**：按机体的加速度给（"该轴权限 = `m × a_辅助`，`a_辅助` 是一个配置的加速度"），还是按真作动器权限的一个比例给。前者与机体尺度挂钩，后者与美术挂钩——按美术那一条会让"喷口强的机体辅助也强"，与 §5.3 的锚定同源。
-2. **代价挂在哪**：本节的设计不计工质也不计质量，因此虚拟作动器是**免费的权限**。若要它有代价，两个钩子的效果不同——`F_max` / `τ_max` 是配装期属性，改它改的是"能不能干"；§5.2 的作动器代价 `W_i` 改的是"谁来干"。选哪个取决于要的是平衡还是手感。
+1. **量级基准**：按机体的加速度给（"该轴权限 = `m × a_辅助`，`a_辅助` 是一个配置的加速度"），或按真作动器权限的一个比例给。前者与机体尺度挂钩，后者与美术挂钩——按美术那一条会让"喷口强的机体辅助也强"，与 §5.3 的锚定同源。
+2. **代价挂在哪**：本节的设计不计工质也不计质量，因此虚拟作动器是**免费的权限**。若要它有代价，两个钩子的效果不同——`F_max` / `τ_max` 是配装期属性，改它改的是"能不能干"；§5.2 的作动器代价 `W_i` 改的是"谁来干"。选择取决于游戏平衡与操控手感的优先级。
 
 **需要谁定**：与配装期数据一起定，量纲基准与 §10.1 的归一化基准是同一件事的两面。
 
@@ -526,7 +529,7 @@ r_actual = w_alloc − w_actual_inc − w_辅助实际
 
 **批量基线内核与基础力学验证已落地，完整控制链按阶段推进。** 当前代码与结果见 §11.5；真实机型、舵面与网络接入不因内核测试通过而自动视为完成。
 
-内核位于 `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#WrenchAllocator`。相关控制工具还包括 `src/main/java/io/github/sweetzonzi/machine_max/util/control/PDController.java#PDController` 与 `src/main/java/io/github/sweetzonzi/machine_max/util/control/PIDController.java#PIDController`。分配器不引用模组入口、世界、刚体或网络对象；调用方负责数据构造、响应与施力。依赖方向为 ARMS-Core → Machine-Max；角色接入阶段见 `../ARMS-Core/docs/角色控制器-刚体动力学方案.md` §11（P4）、§15。
+内核位于 `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#WrenchAllocator`。相关控制工具还包括 `src/main/java/io/github/sweetzonzi/machine_max/common/control/PDController.java#PDController` 与 `src/main/java/io/github/sweetzonzi/machine_max/common/control/PIDController.java#PIDController`。分配器不引用模组入口、世界、刚体或网络对象；调用方负责数据构造、响应与施力。依赖方向为 ARMS-Core → Machine-Max；角色接入阶段见 `../ARMS-Core/docs/角色控制器-刚体动力学方案.md` §11（P4）、§15。
 
 ### 11.1 纯数学内核
 
@@ -567,25 +570,25 @@ r_actual = w_alloc − w_actual_inc − w_辅助实际
 
 ### 11.5 基线落地与验证记录
 
-**实现范围**：`src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#WrenchAllocator` 提供批量阻尼伪逆、批量钉界、固定阻尼、活行筛选、退化与数值失败出口。每次钉界后重算自由列，但固定项在本次调用内不释放；没有实现逐个钉界、坐标下降、投影梯度或完整有界最优求解器。
+**实现范围**：`src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#WrenchAllocator` 提供批量阻尼伪逆、批量钉界、固定阻尼、活行筛选、退化与数值失败出口。每次钉界后重算自由列，但固定项在本次调用内不释放；没有实现逐个钉界、坐标下降、投影梯度或完整有界最优求解器。
 
 | 入口／数据 | 使用约定 |
 | --- | --- |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#Problem` | 数学记号 `J` 为“行×器件”，Java 输入 `columns[器件][分量]` 按列存放。最多六个分量，所有列与目标采用同一坐标和参考质心。输入数组借用，内核不修改、不保留，调用期间调用方不能修改 |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#Settings` | 默认 `ρ_reg=1e-4`、`λ_floor=1e-6`；配置与下限平方须有限合法，实际 λ² 在本次级联内固定 |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#Workspace` | 推荐用 `Workspace(器件数)` 一次创建输入、暂存与输出，按步更新后调用实例 `solve`；无参版本仅为外部 `Problem` 提供低层暂存。单线程独占，数值缓冲复用，不保存暖启动解 |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#allocate` | 快照入口，每次创建独立结果与数组；单参数版本还会创建工作区。调用方从实际器件状态构造列，并预先扣除 `w_known` |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#solve` | 高频物理线程入口，返回工作区上的借用 `Solution`；容量稳定后无按步对象分配，下一次求解会覆盖该对象。跨线程／历史保存前显式 `snapshot`，详见 §11.6 |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#Result` | 指令、预测出力、残差、边界状态和分解／钉界次数构成独立快照。标量访问无数组复制，数组访问返回副本；死行的预测出力与残差均为零，不表示真实器件没有该轴分量 |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#Status` | `SOLVED` 只表示正常结束，不能替代残差检查；无权限、无活行和数值失败各有状态。有限输入导致运算溢出时返回零指令与原始有效行需求，非法配置明确抛出异常 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#Problem` | 数学记号 `J` 为“行×器件”，Java 输入 `columns[器件][分量]` 按列存放。最多六个分量，所有列与目标采用同一坐标和参考质心。输入数组借用，内核不修改、不保留，调用期间调用方不能修改 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#Settings` | 默认 `ρ_reg=1e-4`、`λ_floor=1e-6`；配置与下限平方须有限合法，实际 λ² 在本次级联内固定 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#Workspace` | 推荐用 `Workspace(器件数)` 一次创建输入、暂存与输出，按步更新后调用实例 `solve`；无参版本仅为外部 `Problem` 提供低层暂存。单线程独占，数值缓冲复用，不保存暖启动解 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#allocate` | 快照入口，每次创建独立结果与数组；单参数版本还会创建工作区。调用方从实际器件状态构造列，并预先扣除 `w_known` |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#solve` | 高频物理线程入口，返回工作区上的借用 `Solution`；容量稳定后无按步对象分配，下一次求解会覆盖该对象。跨线程／历史保存前显式 `snapshot`，详见 §11.6 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#Result` | 指令、预测出力、残差、边界状态和分解／钉界次数构成独立快照。标量访问无数组复制，数组访问返回副本；死行的预测出力与残差均为零，不表示真实器件没有该轴分量 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#Status` | `SOLVED` 只表示正常结束，不能替代残差检查；无权限、无活行和数值失败各有状态。零目标且参考投影全零时直接成功，数值失败的区间内回退规则见 §5 |
 
-**验证记录（2026-10-27）**：
+**验证记录**
 
-- `src/test/java/io/github/sweetzonzi/machine_max/util/WrenchAllocatorTest.java#WrenchAllocatorTest`：14 项通过，覆盖解析阻尼解、权重分担、饱和重分配、批量反例、无权限、掩码、单位换算、16／32／64 器件的混合界与近共线、快照隔离与借用生命周期、非法输入与运算溢出。
-- `src/test/java/io/github/sweetzonzi/machine_max/util/WrenchWorkspaceTest.java#WrenchWorkspaceTest`：8 项通过，覆盖力臂叉积、目标覆盖、已知项扣除、权限保持、原始列对照、写入完整性、喷口方向跨步变化、局部列更新与上下文生命周期。
+- `src/test/java/io/github/sweetzonzi/machine_max/util/WrenchAllocatorTest.java#WrenchAllocatorTest`：20 项通过，覆盖非零固定界、界外配平、绝对与增量坐标互验、解析阻尼解、权重分担、饱和重分配、批量反例、无权限、掩码、单位换算、16／32／64 器件的混合界与近共线、快照隔离与借用生命周期、非法输入与运算溢出。
+- `src/test/java/io/github/sweetzonzi/machine_max/util/WrenchWorkspaceTest.java#WrenchWorkspaceTest`：9 项通过，覆盖自由推进与侧向纠偏、力臂叉积、目标覆盖、已知项扣除、权限保持、原始列对照、写入完整性、喷口方向跨步变化、局部列更新与上下文生命周期。
 - `src/test/java/io/github/sweetzonzi/machine_max/util/WrenchAllocatorPhysicsTest.java#WrenchAllocatorPhysicsTest`：4 项通过，按 100 Hz 推进裸 Bullet：对称推力平移、纯力偶角速度、64 喷口悬停／失效下落，以及同一上下文中的喷口转向与动量保留。采用即时线性器件，未覆盖完整闭环增益、响应滞后或真实舵面。
-- `tools/verify_wrench_allocator.py#reference` 与 `src/test/java/io/github/sweetzonzi/machine_max/probe/WrenchAllocatorReferenceProbe.java#WrenchAllocatorReferenceProbe`：86 组输入对照通过。Python 用 NumPy 增广最小二乘的 SVD 求解每轮自由问题，Java 用行空间 Cholesky，控制量／出力／残差等数值的最大绝对差约 `3.86e-11`。两端采用同一批量钉界规则，这是数值实现一致性验证，不是最优性证明。
-- `.\gradlew --offline test`：Machine-Max 全量 219 项测试通过，失败与跳过均为零。
+- `tools/verify_wrench_allocator.py#reference` 与 `src/test/java/io/github/sweetzonzi/machine_max/probe/WrenchAllocatorReferenceProbe.java#WrenchAllocatorReferenceProbe`：158 组输入对照通过。Python 用 NumPy 增广最小二乘的 SVD 求解每轮自由问题，Java 用行空间 Cholesky，控制量／出力／残差等数值的最大绝对差约 `3.86e-11`。两端采用同一批量钉界规则，这是数值实现一致性验证，不是最优性证明。
+- `.\gradlew --offline check` 验证 1300 项单测及 7 项着色器诊断，均通过。
 
 离线复现命令（Python 需要 NumPy，Java 仅需要 JDK 21；未增加 Java 数学库依赖）：
 
@@ -595,22 +598,22 @@ python tools/verify_wrench_allocator.py
 python tools/verify_wrench_allocator.py --benchmark
 ```
 
-**内核耗时样本**：上述探针在 Windows、JDK `21.0.8+9-b1140.54`、32 个逻辑处理器环境中，单线程复用工作区；每种固定布局预热 5000 次、采样 2000 次，包含校验与结果快照分配，不含力函数采样、JNI 或世界查询。实际物理步长和并行载具数不参与该微基准，不能据此直接认定多载具物理步预算达标。
+**内核耗时样本**。Windows、Ryzen 9 7940HX、JDK `21.0.8+9-b1140.54`，单线程复用输入和借用结果。每组预热 20000 次，采样 50000 次。更新并求解组覆盖目标、参考量、上下界和力臂列，近共线组在六行饱和布局交替目标并求解。两者均包含校验，不含真实安装点采样、JNI、能源或施力。
 
-| 器件数 | 布局 | 中位数（μs） | P95（μs） | 最大值（μs） | 平均分解次数 |
-| --- | --- | --- | --- | --- | --- |
-| 16 | 随机混合界 | 4.0 | 5.1 | 20.8 | 4 |
-| 16 | 近共线 | 2.9 | 3.8 | 69.8 | 2 |
-| 32 | 随机混合界 | 6.6 | 34.5 | 187.3 | 4 |
-| 32 | 近共线 | 2.0 | 2.9 | 5.1 | 2 |
-| 64 | 随机混合界 | 4.7 | 5.6 | 38.9 | 4 |
-| 64 | 近共线 | 3.5 | 4.6 | 31.4 | 2 |
+| 器件数 | 布局 | 中位数（μs） | P95（μs） | P99（μs） | 最大值（μs） | 平均分解次数 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 42 | 更新并求解 | 4.0 | 4.1 | 4.1 | 23.6 | 4 |
+| 42 | 近共线 | 1.9 | 2.0 | 2.0 | 9.2 | 2 |
+| 64 | 更新并求解 | 4.9 | 5.1 | 6.0 | 109.4 | 3 |
+| 64 | 近共线 | 2.9 | 3.0 | 5.0 | 12.1 | 2 |
+| 128 | 更新并求解 | 10.4 | 11.0 | 13.1 | 87.4 | 5 |
+| 128 | 近共线 | 5.3 | 5.4 | 6.9 | 14.0 | 2 |
 
 这些是一次运行的分布，布局间存在 JIT、GC 与调度条件差异，不能按器件数推断单调耗时，也不能用这两个固定种子的最大值代替算法最坏情形。多载具、响应与真实气动力链的质量／性能验收继续按 §11.2、§11.3 推进。
 
 ### 11.6 输入辅助、输出生命周期与 GC 预算
 
-**每台载具保留一个自带输入的 Workspace，物理步覆盖数值，发布时按需复制。** `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#Workspace` 的有参构造一次创建输入列、目标、幅值界、代价、行配置与求解缓冲；调用方直接更新上下文并调用实例 `solve`，不需要分别构造输入辅助和工作区。`Problem` 保留为低层借用视图，普通使用不必显式访问它。
+**每台载具保留一个自带输入的 Workspace，物理步覆盖数值，发布时按需复制。** `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#Workspace` 的有参构造一次创建输入列、目标、幅值界、代价、行配置与求解缓冲；调用方直接更新上下文并调用实例 `solve`，不需要分别构造输入辅助和工作区。`Problem` 保留为低层借用视图，普通使用不必显式访问它。
 
 **喷口朝向、力臂与满出力可以每步变化。** 用稳定器件索引覆盖对应效能列，未修改列及配置保持当前值。`forceAtOffset` 同时写入本步的力与 `r×F`，因此方向或作用点变化不会遗留旧的力矩分量。每次求解都依据当前列重建归一化与分解数据，临时指令和钉界标记从头开始；复用的是内存，不是上一拍的解或分解。
 
@@ -618,13 +621,14 @@ python tools/verify_wrench_allocator.py --benchmark
 
 | Workspace 更新方法 | 输入与作用 |
 | --- | --- |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#forceAtOffset` | 单位指令的力与相对质心位移，自动组装 `[F; r×F]`；采用原始数值参数，不创建临时向量。力与位移须在同一坐标系，位移不能直接传世界绝对位置 |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#wrench`、`src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#pureTorque` | 直接写割线／固有力矩列，或清零力分量写纯力矩列；幅值界单独配置 |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#target`、`src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#subtractKnown` | 每步先覆盖期望净 wrench，再扣已知项；已知项方法累积扣除，不能在未覆盖目标时跨帧重复调用 |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#limits`、`src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#disable`、`src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#cost` | 更新当前幅值权限与努力代价；更新安装几何不改变损坏／关闭状态，恢复权限须显式设置界 |
-| `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#rowScale`、`src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#activeRow` | 设置软权重和实际可用行，上下文不另建姿态门控表 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#forceAtOffset` | 单位指令的力与相对质心位移，自动组装 `[F; r×F]`；采用原始数值参数，不创建临时向量。力与位移须在同一坐标系，位移不能直接传世界绝对位置 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#wrench`、`src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#pureTorque` | 直接写割线／固有力矩列，或清零力分量写纯力矩列；幅值界单独配置 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#target`、`src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#subtractKnown` | 每步先覆盖期望净 wrench，再扣已知项；已知项方法累积扣除，不能在未覆盖目标时跨帧重复调用 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#limits`、`src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#disable`、`src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#cost` | 更新当前可达界与偏离参考量的代价；更新安装几何不改变损坏／关闭状态，恢复权限须显式设置界 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#preferred` | 写参考控制量，默认零，跨步保留。无需手动扣除参考出力或锁定列，切换动作时显式覆盖参考量 |
+| `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#rowScale`、`src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#activeRow` | 设置软权重和实际可用行，上下文不另建姿态门控表 |
 
-**`Solution` 是工作区借用对象，`Result` 是独立快照。** `src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java#Solution` 只能在下一次同工作区求解之前消费，不能直接发布到主线程或当历史值保存。标量访问和 `copyControlsTo` 不分配数组；`snapshot` 则显式复制为独立 `Result`。两个 `allocate` 入口都产生快照；因此复用 `Workspace` 并不等于调用 `allocate` 时没有分配。
+**`Solution` 是工作区借用对象，`Result` 是独立快照。** `src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java#Solution` 只能在同一工作区的下一次求解前消费，不能直接发布到主线程或当历史值保存。标量访问和 `copyControlsTo` 不分配数组；`snapshot` 则显式复制为独立 `Result`。两个 `allocate` 入口都产生快照；因此复用 `Workspace` 并不等于调用 `allocate` 时没有分配。
 
 `Result.controls()`、`achieved()`、`residual()` 每次还会返回数组副本。下表快照字节数只计创建 `Result`，不计这些后续副本；频繁消费控制量时使用标量访问，或由 `Solution.copyControlsTo` 写入调用方的预分配数组。
 
@@ -642,14 +646,16 @@ double leftCommand = output.control(0); // 当步交给响应／力函数。
 // 需要保存分配诊断时调用 output.snapshot()；动画实际油门来自响应后的状态。
 ```
 
-**分配字节测量（2026-10-27）**：使用与 §11.5 相同的 JVM，探针通过 JDK 的线程分配字节计数，在每种模式预热 10000 次后采样 20000 次。打印和一次性初始化在计数区间之外，重建模式则将整套上下文创建计入；结果对象通过 volatile 槽消费，减少优化掉输出的可能。复现：`python tools/verify_wrench_allocator.py --allocation`，入口为 `src/test/java/io/github/sweetzonzi/machine_max/probe/WrenchAllocatorReferenceProbe.java#measureAllocations`。
+**分配字节测量**：使用与 §11.5 相同的 JVM，探针通过 JDK 的线程分配字节计数，在每种模式预热 10000 次后采样 20000 次。打印和一次性初始化在计数区间之外，重建模式则将整套上下文创建计入；结果对象通过 volatile 槽消费，减少优化掉输出的可能。复现：`python tools/verify_wrench_allocator.py --allocation`，入口为 `src/test/java/io/github/sweetzonzi/machine_max/probe/WrenchAllocatorReferenceProbe.java#measureAllocations`。
 
-| 器件数 | 复用输入／工作区，每步独立 Result（B/步） | 复用一体化 Workspace，更新目标／方向／力臂并 solve（B/步） | 每步重建整个一体化上下文（B/步） |
+| 器件数 | 复用输入／工作区，每步独立 Result（B/步） | 复用一体化 Workspace，更新目标／参考量／界／方向／力臂并 solve（B/步） | 每步重建整个一体化上下文（B/步） |
 | --- | --- | --- | --- |
-| 16 | 400 | 0 | 3776 |
-| 32 | 592 | 0 | 6352 |
-| 64 | 976 | 0 | 11504 |
+| 16 | 400 | 0 | 3928 |
+| 32 | 592 | 0 | 6632 |
+| 42 | 712 | 0 | 8328 |
+| 64 | 976 | 0 | 12040 |
+| 128 | 1744 | 0 | 22856 |
 
-64 器件、100 Hz、100 台载具若每步创建分配快照，仅结果就约 `976×100×100=9.76 MB/s`；若每步重建整套一体化上下文，输入与暂存部分约 `115.04 MB/s`。采用复用上下文与借用 `solve`，本次测量的填充和求解为 `0 B/步`；需要时以 20 Hz 保存诊断快照，则同一假设下的结果分配约 `1.952 MB/s`。这些速率采用十进制 MB，仅描述本组件的对象分配，不预测整个游戏 JVM 的 GC 暂停。
+64 器件、100 Hz、100 台载具若每步创建分配快照，仅结果就约 `976×100×100=9.76 MB/s`；若每步重建整套一体化上下文，输入与暂存部分约 `120.4 MB/s`。采用复用上下文与借用 `solve`，本次测量的填充和求解为 `0 B/步`；需要时以 20 Hz 保存诊断快照，则同一假设下的结果分配约 `1.952 MB/s`。这些速率采用十进制 MB，仅描述本组件的对象分配，不预测整个游戏 JVM 的 GC 暂停。
 
 容量扩张、配装重建、显式快照和非法配置异常允许分配；气动采样、数学向量转换、网络与实际油门快照属于适配层，须单独计量。该测量不等同于游戏运行完全没有 GC，也不要求引入对象池、共享可变快照或跨线程复用工作区。

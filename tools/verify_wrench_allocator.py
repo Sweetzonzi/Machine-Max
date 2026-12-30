@@ -22,12 +22,13 @@ def reference(case):
     lower, upper = np.array(case["lower"]), np.array(case["upper"])
     costs, scales = np.array(case["costs"]), np.array(case["scales"])
     active = np.array(case["active"], dtype=bool)
-    controls = np.zeros(count)
+    preferred = np.array(case["preferred"])
+    controls = np.clip(preferred, lower, upper)
     damping = 0.0
     decompositions = clamp_rounds = 0
     if not active.any():
         status = "NO_ACTIVE_ROWS"
-    elif not target[active].any():
+    elif not target[active].any() and not controls.any():
         status = "SOLVED"
     else:
         a = (columns[:, active] * scales[active]).T
@@ -39,10 +40,11 @@ def reference(case):
             damping = max(case["floor"] ** 2,
                           case["ratio"] * np.sum(a[:, free] ** 2 / costs[free]) / active.sum())
             while free.any():
-                # 增广系统直接表达跟踪误差和器件努力，维度与 Java 的行空间系统不同。
+                # 增广系统直接表达跟踪误差和对参考量的偏差，维度与 Java 的行空间系统不同。
                 af = a[:, free]
-                augmented = np.vstack((af, np.diag(np.sqrt(damping * costs[free]))))
-                rhs = np.concatenate((b - a[:, ~free] @ controls[~free], np.zeros(free.sum())))
+                penalty = np.sqrt(damping * costs[free])
+                augmented = np.vstack((af, np.diag(penalty)))
+                rhs = np.concatenate((b - a[:, ~free] @ controls[~free], penalty * preferred[free]))
                 controls[free] = np.linalg.lstsq(augmented, rhs, rcond=None)[0]
                 decompositions += 1
                 bad = free & ((controls < lower) | (controls > upper))
@@ -73,7 +75,7 @@ def main():
     javac = str(Path(args.java_home) / "bin" / ("javac" + suffix)) if args.java_home else "javac"
     output = root / "build" / "wrench-reference"
     output.mkdir(parents=True, exist_ok=True)
-    sources = [root / "src/main/java/io/github/sweetzonzi/machine_max/util/WrenchAllocator.java",
+    sources = [root / "src/main/java/io/github/sweetzonzi/machine_max/common/control/WrenchAllocator.java",
                root / "src/test/java/io/github/sweetzonzi/machine_max/probe/WrenchAllocatorReferenceProbe.java"]
     subprocess.run([javac, "-encoding", "UTF-8", "-d", str(output), *map(str, sources)], check=True)
     command = [java, "-cp", str(output),

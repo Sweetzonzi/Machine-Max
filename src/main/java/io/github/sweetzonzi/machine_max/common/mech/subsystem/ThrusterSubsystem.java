@@ -132,17 +132,32 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
     }
 
     /**
+     * 权威物理线程读取本步可点火型号，不占用设备、不预留电量。其他请求可能影响随后提交的结果。
+     *
+     * @return 可点火时返回只读配置，impulse 为瞬时冲量（N·s），不含续燃。步外、忙碌、失效或余额不足时返回 null
+     */
+    @Nullable
+    public ThrusterSubsystemStaticAttr.Ignition previewIgnition() {
+        if (!cycle.canIgnite() || !ready()) return null;
+        var ignition = model.getIgnition().orElseThrow();
+        if (ignition.energy() == 0) return ignition;
+        var grid = owner.getEnergyGrid();
+        return grid != null && grid.canPayPhysics(ignition.energy()) ? ignition : null;
+    }
+
+    /**
      * 控制器在权威物理步内预检并一次性预付。直接请求优先，总线请求在申报功率前按安装序进入同一判定。
      *
      * @return 本台本步首次获准时为真，实际交付由宿主统一执行
      */
     public boolean tryIgnite() {
-        return model.getIgnition().isPresent() && !cycle.busy() && ready() && cycle.tryIgnite(owner.getEnergyGrid());
+        return cycle.canIgnite() && ready() && cycle.tryIgnite(owner.getEnergyGrid());
     }
 
-    /** @return 权威物理步内已知的沿轴冲量，N·s。重复读取不推进段进度。 */
+    /** @return 权威物理步内已知的沿轴冲量，N·s。重复读取不推进段进度，空闲时返回零且无需采样挂点。 */
     public double knownImpulse() {
-        return ready() ? cycle.knownImpulse() : 0;
+        double impulse = cycle.knownImpulse();
+        return impulse > 0 && ready() ? impulse : 0;
     }
 
     /** @return 权威物理步内按可控时长折算的连续满推上界，N。 */

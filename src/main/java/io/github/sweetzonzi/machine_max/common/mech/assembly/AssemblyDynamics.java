@@ -236,6 +236,23 @@ public final class AssemblyDynamics {
     }
 
     /**
+     * 物理线程读取沿给定轴施加角冲量时，该轴角速度分量对应的有效惯量。
+     * 取轴向逆惯量投影的倒数，与 {@link #applyImpulse} 共用本步的整机逆惯量张量。
+     *
+     * @param axis 非零世界系方向，长度任意
+     * @return 有效惯量，kg·m²。轴无效、步外或无法整机转动时为零
+     */
+    public double effectiveInertia(Vector3f axis) {
+        if (!Vector3f.isValidVector(axis) || !canRotate()) return 0;
+        double x = axis.x, y = axis.y, z = axis.z;
+        inverse.multiply(x, y, z, omega);
+        double projection = x * omega.x + y * omega.y + z * omega.z;
+        if (!(projection > 0)) return 0;
+        double inertia = (x * x + y * y + z * z) / projection;
+        return Double.isFinite(inertia) ? inertia : 0;
+    }
+
+    /**
      * 物理线程交付作用一整步的合力和合力矩。只有这个入口会乘步长。
      *
      * @param force 世界系合力，N
