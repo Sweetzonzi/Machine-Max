@@ -3,12 +3,14 @@
   "type": "machine_max:engine",
   "particles": { "on_destroyed": ["machine_max:burning_smoke"] },
   "basic_durability": 100,
-  "max_power": 260000,
-  "max_torque": 1800,
   "idle_rpm": 550,
-  "max_torque_rpm": 1500,
   "red_line_rpm": 2200,
-  "red_line_torque_ratio": 0.9,
+  "max_torque": 1800, // 满负荷曲轴峰值净扭矩 (N·m)
+  "max_torque_rpm": [1000, 1300],
+  "max_power": 260000, // 峰值净功率 (W)
+  "max_power_rpm": [1650, 1850],
+  "idle_rpm_torque_ratio": 0.5,
+  "red_line_power_ratio": 0.86,
   "inertia": 2,
   "cylinder": 12,
   "damping_factors": [36, 0.21, 0.0004],

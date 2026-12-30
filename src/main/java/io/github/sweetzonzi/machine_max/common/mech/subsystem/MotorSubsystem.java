@@ -81,7 +81,7 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
         this.attr = attr;
         shaft = new SourceShaft(attr.staticAttribute.inertia, 0);
         throttle = new ThrottleInput(attr.staticAttribute.throttleInputKeys);
-        RED_LINE_SPEED = attr.staticAttribute.redLineRpm * Math.PI / 30.0;//红线转速(rad/s)
+        RED_LINE_SPEED = attr.staticAttribute.curve.redLineRpm * TorqueCurve.RAD;//红线转速(rad/s)
         if (attr.getStaticAttribute().workingStates.isEmpty() && getLevel().isClientSide()) {
             attr.getStaticAttribute().createSounds();
         }
@@ -128,12 +128,13 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
     /**
      * 物理线程采样电门并向本车直流母线申报功率。接过储能器的电机在电池脱落后保持限电。
      * @param grid 本步所属装配体的电网
+     * @param cut 是否切断本步电门
      */
     public void requestTraction(EnergyGrid grid, boolean cut) {
         throttleInput = isActive() && !cut ? throttle.read(this, true) : 0;
         presentationLoad = Math.abs(throttleInput);
         gridPowered |= grid.hasStorage();
-        if (gridPowered && (throttleInput != 0 || debt > 0)) grid.requestTraction(attr.staticAttribute.maxPower);
+        if (gridPowered && (throttleInput != 0 || debt > 0)) grid.requestTraction(attr.staticAttribute.curve.maxPower);
     }
 
     /**
@@ -145,7 +146,7 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
     public void driveShaft(Shaft port, EnergyGrid grid, double dt) {
         double speed = startSpeed = shaft.speed();
         shaftWork = 0;
-        double available = attr.staticAttribute.maxPower * dt;
+        double available = attr.staticAttribute.curve.maxPower * dt;
         if (gridPowered) {
             available *= grid.tractionRatio();
             double paid = Math.min(available, debt);
@@ -159,7 +160,10 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
         port.drive(electromagneticTorque - drag, clutch, throttleInput, available);
     }
 
-    public double clutchCapacity() { return isActive() ? 1.5 * attr.staticAttribute.maxTorque : 0; }
+    /** 物理线程查询电机到传动轴的接合容量。
+     * @return 峰值电磁扭矩的 1.5 倍，N·m，停用时为零
+     */
+    public double clutchCapacity() { return isActive() ? 1.5 * attr.staticAttribute.curve.maxTorque : 0; }
 
     /** 在本机扣除欠账后的供电份额内试算，不触碰电网和本步功记录。 */
     public double torqueAt(double speed, double opening, double dt, double available) {
@@ -300,37 +304,14 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
     }
 
     /**
-     * 计算给定转速下的扭矩（基于红线功率比模型）。<p>
-     * 1. 恒扭矩区（|转速| ≤ 基速）：受电流限制，输出 maxTorque。<br>
-     * 2. 功率衰减区（基速 < |转速| ≤ 红线）：功率从 maxPower 线性衰减到
-     *    redLinePowerRatio × maxPower，扭矩 = P(ω) / ω。<br>
-     * 3. 红线外：扭矩快速衰减。<br>
-     * 功率衰减使变速箱在高转速区仍有效益。
-     *
-     * @param rotSpeed 转速(rad/s)
-     * @return 当前转速下的最大扭矩(N · m)
+     * 物理线程查询满电门电磁扭矩，实际驱动和选挡试算共用该上限。
+     * @param rotSpeed 有符号的转子角速度，rad/s
+     * @return 当前耐久允许的电磁扭矩幅值，N·m，停用时为零
      */
     public double getTorqueAtSpeed(double rotSpeed) {
-        double result = 0;
-        if (!isActive()) return result;
-        double absSpeed = Math.abs(rotSpeed);
-        // 基速：恒扭矩区到功率衰减区的转折点 (rad/s)，P = T × ω
-        double baseSpeed = attr.staticAttribute.maxPower / Math.max(attr.staticAttribute.maxTorque, 0.01f);
-        if (absSpeed <= baseSpeed) {
-            // 恒扭矩区
-            result = attr.staticAttribute.maxTorque;
-        } else if (absSpeed <= RED_LINE_SPEED) {
-            // 功率衰减区：功率从 maxPower 线性衰减到 redLinePowerRatio × maxPower
-            double k = (absSpeed - baseSpeed) / (RED_LINE_SPEED - baseSpeed);
-            double power = attr.staticAttribute.maxPower * (1 - k * (1 - attr.staticAttribute.redLinePowerRatio));
-            result = power / absSpeed;
-        } else {
-            // 红线外：功率指数级快速衰减
-            double redLinePower = attr.staticAttribute.maxPower * attr.staticAttribute.redLinePowerRatio;
-            result = redLinePower / absSpeed * Math.pow(0.5, (absSpeed - RED_LINE_SPEED) / (RED_LINE_SPEED * 0.1));
-        }
-        result *= 0.3 + 0.7 * Math.sqrt(getDurability() / getMaxDurability());
-        return result;
+        if (!isActive()) return 0;
+        double health = 0.3 + 0.7 * Math.sqrt(getDurability() / getMaxDurability());
+        return attr.staticAttribute.curve.torqueAt(rotSpeed) * health;
     }
 
     /**

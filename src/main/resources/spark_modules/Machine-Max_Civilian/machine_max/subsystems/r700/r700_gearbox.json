@@ -6,6 +6,6 @@
     "gear_down": { "sound_id": "machine_max:subsystem.gearbox.down.light", "range": 16 } //降挡音：轻型变速箱采样
   },
   "basic_durability": 40,
-  "final_ratio": 15.0,
+  "final_ratio": 14.0,
   "ratios": [-3.5, 3.5, 2.8, 2.0, 1.4]
 }

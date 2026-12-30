@@ -4,13 +4,14 @@
   "particles": { "on_destroyed": ["machine_max:burning_smoke"] },
   "basic_durability": 60,
   "pass_damage": false, //(可选, 默认true)是否将子系统受到的伤害传递给零件
-  "max_power": 551620,
-  "max_torque": 2560,
   "idle_rpm": 250,
-  "idle_rpm_torque_ratio": 0.8,
-  "max_torque_rpm": 2000,
   "red_line_rpm": 3000,
-  "red_line_torque_ratio": 0.643,
+  "max_torque": 2560, // 满负荷曲轴峰值净扭矩 (N·m)
+  "max_torque_rpm": 2000,
+  "max_power": 551620, // 峰值净功率 (W)
+  "max_power_rpm": [2401, 2700],
+  "idle_rpm_torque_ratio": 0.65,
+  "red_line_power_ratio": 0.91,
   "inertia": 2.4,
   "cylinder": 12,
   "sounds": {

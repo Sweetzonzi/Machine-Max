@@ -38,45 +38,86 @@
     },
     "max_power": {
       "type": "number",
-      "minimum": 0,
-      "description": "最大功率，单位瓦特(W)。"
+      "exclusiveMinimum": 0,
+      "description": "满负荷曲轴峰值净功率 (W)，规格模式必填。"
     },
     "max_torque": {
       "type": "number",
-      "minimum": 0,
-      "description": "最大扭矩，单位牛顿·米(N·m)。"
+      "exclusiveMinimum": 0,
+      "description": "满负荷曲轴峰值净扭矩 (N·m)，规格模式必填。"
     },
-    "idle_rpm": {
-      "type": "number",
-      "minimum": 0,
-      "default": 500.0,
-      "description": "怠速转速，单位转/分钟(RPM)。"
+    "max_torque_rpm": {
+      "description": "峰值扭矩转速，单值或平台 [起点, 终点]，单位 rpm。平台终点 ≤ 30 × max_power / (π × max_torque)。",
+      "oneOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      ]
+    },
+    "max_power_rpm": {
+      "description": "峰值功率转速，单值或平台 [起点, 终点]，单位 rpm。平台起点 ≥ 30 × max_power / (π × max_torque)。",
+      "oneOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      ]
     },
     "idle_rpm_torque_ratio": {
       "type": "number",
-      "minimum": 0,
+      "exclusiveMinimum": 0,
       "maximum": 1,
-      "default": 0.333,
-      "description": "怠速时扭矩与最大扭矩的比值。"
+      "default": 0.5,
+      "description": "规格模式下的怠速满开净扭矩与峰值净扭矩之比。"
     },
-    "max_torque_rpm": {
-      "type": "number",
-      "minimum": 0,
-      "default": 5200.0,
-      "description": "达到最大扭矩的转速，单位转/分钟(RPM)。"
-    },
-    "red_line_rpm": {
-      "type": "number",
-      "minimum": 0,
-      "default": 7500.0,
-      "description": "红线转速，超过此转速可能导致损坏，单位转/分钟(RPM)。"
-    },
-    "red_line_torque_ratio": {
+    "red_line_power_ratio": {
       "type": "number",
       "minimum": 0,
       "maximum": 1,
       "default": 0.9,
-      "description": "红线转速时扭矩与最大扭矩的比值。"
+      "description": "规格模式下的红线功率与峰值功率之比。峰值平台直达红线时取峰值。"
+    },
+    "torque_curve": {
+      "type": "object",
+      "minProperties": 2,
+      "propertyNames": {
+        "pattern": "^(?=[0-9.]*[1-9])[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$"
+      },
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      },
+      "description": "转速 (rpm) 到满负荷净扭矩 (N·m) 的映射。至少两个不同的正转速，键可含小数，按数值排序。怠速净扭矩须为正，相邻点间功率线性插值。"
+    },
+    "idle_rpm": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 500,
+      "description": "怠速转速 (rpm)。"
+    },
+    "red_line_rpm": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "断油红线 (rpm)。规格默认 7500，点表默认末点转速。末点至红线保持功率。"
     },
     "inertia": {
       "type": "number",
@@ -202,18 +243,45 @@
       "description": "子系统基本音效配置。"
     }
   },
-  "required": ["type", "max_power", "max_torque"],
+  "required": ["type"],
+  "oneOf": [
+    {
+      "required": ["max_power", "max_torque", "max_power_rpm", "max_torque_rpm"],
+      "not": { "required": ["torque_curve"] }
+    },
+    {
+      "required": ["torque_curve"],
+      "properties": {
+        "max_power": false,
+        "max_torque": false,
+        "max_power_rpm": false,
+        "max_torque_rpm": false,
+        "idle_rpm_torque_ratio": false,
+        "red_line_power_ratio": false
+      }
+    }
+  ],
   "additionalProperties": false,
   "examples": [
     {
       "type": "machine_max:engine",
-      "basic_durability": 80.0,
-      "max_power": 75000.0,
-      "max_torque": 130.0,
-      "idle_rpm": 800.0,
-      "max_torque_rpm": 4500.0,
-      "red_line_rpm": 6500.0,
-      "inertia": 0.2
+      "max_power": 75000,
+      "max_torque": 130,
+      "idle_rpm": 800,
+      "max_torque_rpm": [3500, 4500],
+      "max_power_rpm": 5800,
+      "red_line_rpm": 6500
+    },
+    {
+      "type": "machine_max:engine",
+      "idle_rpm": 800,
+      "torque_curve": {
+        "800": 65,
+        "3200": 126,
+        "4400": 130,
+        "5800": 123,
+        "6500": 98
+      }
     }
   ]
 }

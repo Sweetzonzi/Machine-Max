@@ -38,45 +38,86 @@
     },
     "max_power": {
       "type": "number",
-      "minimum": 0,
-      "description": "Maximum power, in watts (W)."
+      "exclusiveMinimum": 0,
+      "description": "Peak net crankshaft power at full load (W). Required for specifications."
     },
     "max_torque": {
       "type": "number",
-      "minimum": 0,
-      "description": "Maximum torque, in newton-meters (N·m)."
+      "exclusiveMinimum": 0,
+      "description": "Peak net crankshaft torque at full load (N·m). Required for specifications."
     },
-    "idle_rpm": {
-      "type": "number",
-      "minimum": 0,
-      "default": 500.0,
-      "description": "Idle speed, in revolutions per minute (RPM)."
+    "max_torque_rpm": {
+      "description": "Peak torque speed or plateau [start, end] in rpm. End ≤ 30 × max_power / (π × max_torque).",
+      "oneOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      ]
+    },
+    "max_power_rpm": {
+      "description": "Peak power speed or plateau [start, end] in rpm. Start ≥ 30 × max_power / (π × max_torque).",
+      "oneOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      ]
     },
     "idle_rpm_torque_ratio": {
       "type": "number",
-      "minimum": 0,
+      "exclusiveMinimum": 0,
       "maximum": 1,
-      "default": 0.333,
-      "description": "Ratio of idle torque to maximum torque."
+      "default": 0.5,
+      "description": "Full-load torque at idle divided by peak torque in specification mode."
     },
-    "max_torque_rpm": {
-      "type": "number",
-      "minimum": 0,
-      "default": 5200.0,
-      "description": "Speed at which maximum torque is achieved, in revolutions per minute (RPM)."
-    },
-    "red_line_rpm": {
-      "type": "number",
-      "minimum": 0,
-      "default": 7500.0,
-      "description": "Redline speed, exceeding which may cause damage, in revolutions per minute (RPM)."
-    },
-    "red_line_torque_ratio": {
+    "red_line_power_ratio": {
       "type": "number",
       "minimum": 0,
       "maximum": 1,
       "default": 0.9,
-      "description": "Ratio of torque at redline speed to maximum torque."
+      "description": "Redline power divided by peak power in specification mode. A plateau reaching redline retains peak power."
+    },
+    "torque_curve": {
+      "type": "object",
+      "minProperties": 2,
+      "propertyNames": {
+        "pattern": "^(?=[0-9.]*[1-9])[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$"
+      },
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      },
+      "description": "Map from speed in rpm to full-load net torque in N·m. Use at least two distinct positive speeds. Decimal keys are sorted numerically. Torque at idle must be positive. Power varies linearly between points."
+    },
+    "idle_rpm": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 500,
+      "description": "Idle speed (rpm)."
+    },
+    "red_line_rpm": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Fuel cutoff (rpm). Defaults to 7500 for specifications or the last point for a curve. Power stays constant from the last point to redline."
     },
     "inertia": {
       "type": "number",
@@ -202,18 +243,45 @@
       "description": "Basic sound configuration for the subsystem."
     }
   },
-  "required": ["type", "max_power", "max_torque"],
+  "required": ["type"],
+  "oneOf": [
+    {
+      "required": ["max_power", "max_torque", "max_power_rpm", "max_torque_rpm"],
+      "not": { "required": ["torque_curve"] }
+    },
+    {
+      "required": ["torque_curve"],
+      "properties": {
+        "max_power": false,
+        "max_torque": false,
+        "max_power_rpm": false,
+        "max_torque_rpm": false,
+        "idle_rpm_torque_ratio": false,
+        "red_line_power_ratio": false
+      }
+    }
+  ],
   "additionalProperties": false,
   "examples": [
     {
       "type": "machine_max:engine",
-      "basic_durability": 80.0,
-      "max_power": 75000.0,
-      "max_torque": 130.0,
-      "idle_rpm": 800.0,
-      "max_torque_rpm": 4500.0,
-      "red_line_rpm": 6500.0,
-      "inertia": 0.2
+      "max_power": 75000,
+      "max_torque": 130,
+      "idle_rpm": 800,
+      "max_torque_rpm": [3500, 4500],
+      "max_power_rpm": 5800,
+      "red_line_rpm": 6500
+    },
+    {
+      "type": "machine_max:engine",
+      "idle_rpm": 800,
+      "torque_curve": {
+        "800": 65,
+        "3200": 126,
+        "4400": 130,
+        "5800": 123,
+        "6500": 98
+      }
     }
   ]
 }

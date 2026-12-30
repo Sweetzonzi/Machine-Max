@@ -346,7 +346,13 @@ public final class ShiftPreview {
         return direction * sum;
     }
 
-    /** 评估一个接通状态。轮速固定，不模拟车辆、接触或电网的演化。 */
+    /**
+     * 物理线程评估一个接通状态，轮速保持固定。
+     * @param time 距试算起点的秒数
+     * @param duration 本阶段持续秒数
+     * @param last 是否为最后一段
+     * @return 候选通路可用且冲量、热量均有限时为真
+     */
     private boolean stage(double time, double duration, boolean last) {
         if (stages >= BUDGET) {
             bounded = true;
@@ -366,6 +372,8 @@ public final class ShiftPreview {
             rows[i] = model.gains[node];
             double cmd = r.shaft.opening;
             boolean controlled = driver != null && driver.controlsSource((ITorqueProvider) system);
+            if (controlled) cmd = driver.actualThrottle;
+            double red = engine != null ? engine.RED_LINE_SPEED : ((MotorSubsystem) system).RED_LINE_SPEED;
             if (!model.connected[node]) {
                 freeTime[i] += duration;
                 opening[i] = capacity[i] = sustained[i] = 0;
@@ -374,7 +382,6 @@ public final class ShiftPreview {
                 continue;
             }
             if (system.isActive()) {
-                double red = engine != null ? engine.RED_LINE_SPEED : ((MotorSubsystem) system).RED_LINE_SPEED;
                 if (Math.abs(sync) > red || engine != null && sync < -2) return false;
                 if (controlled && cmd != 0) {
                     cmd = ShiftScore.driveOpening(rows[i], perMeter, direction, engine == null, cmd);
@@ -388,8 +395,9 @@ public final class ShiftPreview {
                 speed += Math.copySign(Math.min(Math.abs(coast), Math.abs(speed)), coast);
             }
             rotor[i] = speed;
-            net[i] = torque(i, speed, cmd);
-            steady[i] = torque(i, sync, cmd);
+            // 候选挡位与实速分别限转。回放使用本步已执行的开度，避免重复限转。
+            net[i] = torque(i, speed, controlled ? ShiftScore.limitOpening(cmd, speed, red) : cmd);
+            steady[i] = torque(i, sync, controlled ? ShiftScore.limitOpening(cmd, sync, red) : cmd);
             capacity[i] = clutch(i, speed, net[i]);
             sustained[i] = clutch(i, sync, steady[i]);
             if (!Double.isFinite(capacity[i]) || !Double.isFinite(sustained[i])) return false;

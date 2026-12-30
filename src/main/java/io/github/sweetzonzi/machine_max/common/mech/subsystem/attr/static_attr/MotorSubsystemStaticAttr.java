@@ -5,8 +5,9 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.FmodSoundAttr;
-import io.github.sweetzonzi.machine_max.common.util.sound.MotorSoundSynthesizer;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.WorkingState;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.MotorCurve;
+import io.github.sweetzonzi.machine_max.common.util.sound.MotorSoundSynthesizer;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
@@ -27,17 +28,8 @@ public class MotorSubsystemStaticAttr extends BasicSubsystemStaticAttr implement
     }
 
     public final String particleLocator;
-    public final float maxPower;
-    public final float maxTorque;
+    public final MotorCurve curve;
     public final float redLineRpm;
-    /**
-     * 红线转速处的功率占峰值功率的比例（0~1）。<p>
-     * 控制电机在高转速区的功率衰减程度。<br>
-     * 值越小衰减越快，档位选择效益越明显；<br>
-     * 值越接近 1 越接近理想恒功率，换挡效果越弱。<br>
-     * 真实永磁同步电机通常约 0.7~0.85。
-     */
-    public final float redLinePowerRatio;
     public final double inertia;//电机系统转动惯量(kg·m²)
     public final List<Double> dampingFactors;//电机系统各阶阻力系数，分别为常数项，一次项，二次项，…递增(N·m/(rad/s)^n)
     public final float generatorEfficiency; // 发电效率（0-1）
@@ -68,10 +60,7 @@ public class MotorSubsystemStaticAttr extends BasicSubsystemStaticAttr implement
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
             BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.STRING.optionalFieldOf("particle_locator", "").forGetter(MotorSubsystemStaticAttr::getParticleLocator),
-            Codec.FLOAT.fieldOf("max_power").forGetter(MotorSubsystemStaticAttr::getMaxPower),
-            Codec.FLOAT.optionalFieldOf("max_torque", 100f).forGetter(MotorSubsystemStaticAttr::getMaxTorque),
-            Codec.FLOAT.optionalFieldOf("red_line_rpm", 10000f).forGetter(MotorSubsystemStaticAttr::getRedLineRpm),
-            Codec.FLOAT.optionalFieldOf("red_line_power_ratio", 0.8f).forGetter(MotorSubsystemStaticAttr::getRedLinePowerRatio),
+            MotorCurve.CODEC.forGetter(MotorSubsystemStaticAttr::getCurve),
             Codec.DOUBLE.optionalFieldOf("inertia", 0.04).forGetter(MotorSubsystemStaticAttr::getInertia),
             Codec.DOUBLE.listOf().optionalFieldOf("damping_factors", List.of(0.18, 0.00055, 0.0000003)).forGetter(MotorSubsystemStaticAttr::getDampingFactors),
             Codec.FLOAT.optionalFieldOf("generator_efficiency", 0.85f).forGetter(MotorSubsystemStaticAttr::getGeneratorEfficiency),
@@ -91,14 +80,22 @@ public class MotorSubsystemStaticAttr extends BasicSubsystemStaticAttr implement
     );
     public record RpmWorkingStates(WorkingState left, WorkingState center, WorkingState right) {}
 
+    /** 加载线程创建电机型号。
+     * @param basicAttr 基础属性
+     * @param particleAttr 粒子配置
+     * @param particleLocator 粒子定位点，空字符串表示默认位置
+     * @param curve 满电门电磁扭矩曲线
+     * @param inertia 源轴转动惯量，kg·m²，正数
+     * @param dampingFactors 阻力矩系数，按角速度幅值（rad/s）升幂排列
+     * @param generatorEfficiency 发电效率，0 到 1
+     * @param throttleInputKeys 按优先级排列的电门输入
+     * @param sounds 电机音效
+     */
     public MotorSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
             BasicParticleAttr particleAttr,
             String particleLocator,
-            float maxPower,
-            float maxTorque,
-            float redLineRpm,
-            float redLinePowerRatio,
+            MotorCurve curve,
             double inertia,
             List<Double> dampingFactors,
             float generatorEfficiency,
@@ -107,10 +104,8 @@ public class MotorSubsystemStaticAttr extends BasicSubsystemStaticAttr implement
     ) {
         super(basicAttr, sounds.basicSounds(), particleAttr);
         this.particleLocator = particleLocator;
-        this.maxPower = maxPower;
-        this.maxTorque = maxTorque;
-        this.redLineRpm = redLineRpm;
-        this.redLinePowerRatio = redLinePowerRatio;
+        this.curve = curve;
+        this.redLineRpm = (float) curve.redLineRpm;
         this.inertia = inertia;
         this.dampingFactors = dampingFactors;
         this.generatorEfficiency = generatorEfficiency;

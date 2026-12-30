@@ -43,27 +43,38 @@
     },
     "max_power": {
       "type": "number",
-      "minimum": 0,
-      "description": "Maximum power, in watts (W)."
+      "exclusiveMinimum": 0,
+      "description": "Peak electromagnetic power in W for a specification. The resulting base speed must not exceed redline."
     },
     "max_torque": {
       "type": "number",
-      "minimum": 0,
+      "exclusiveMinimum": 0,
       "default": 100.0,
-      "description": "Maximum torque, in newton-meters (N·m)."
+      "description": "Peak electromagnetic torque in N·m from standstill to base speed in specification mode."
     },
     "red_line_rpm": {
       "type": "number",
-      "minimum": 0,
-      "default": 10000.0,
-      "description": "Redline speed, in revolutions per minute (RPM)."
+      "exclusiveMinimum": 0,
+      "description": "Redline in rpm. Defaults to 10000 for a specification or the last speed for a map. Must cover all points."
     },
     "red_line_power_ratio": {
       "type": "number",
       "minimum": 0,
       "maximum": 1,
       "default": 0.8,
-      "description": "Ratio of power at redline to peak power (0~1). Controls power drop at high RPM. Lower values make gear selection more effective. Real PMSM motors are typically around 0.7~0.85."
+      "description": "Redline to peak power ratio for a specification. Power varies linearly above base speed. Use 1 for constant power."
+    },
+    "torque_curve": {
+      "type": "object",
+      "minProperties": 2,
+      "propertyNames": {
+        "pattern": "^[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$"
+      },
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      },
+      "description": "Map of speed in rpm to full-command electromagnetic torque in N·m. Use at least two distinct nonnegative speeds. Stall torque defaults to the first value. Interpolate torque from an explicit zero to the first positive speed, then interpolate power."
     },
     "inertia": {
       "type": "number",
@@ -159,7 +170,23 @@
       "description": "Lifecycle and operating sounds for the motor."
     }
   },
-  "required": ["type", "max_power"],
+  "required": ["type"],
+  "oneOf": [
+    {
+      "required": ["max_power"],
+      "not": { "required": ["torque_curve"] }
+    },
+    {
+      "required": ["torque_curve"],
+      "not": {
+        "anyOf": [
+          { "required": ["max_power"] },
+          { "required": ["max_torque"] },
+          { "required": ["red_line_power_ratio"] }
+        ]
+      }
+    }
+  ],
   "additionalProperties": false,
   "examples": [
     {
@@ -169,6 +196,15 @@
       "max_torque": 80.0,
       "red_line_rpm": 12000.0,
       "generator_efficiency": 0.9
+    },
+    {
+      "type": "machine_max:motor",
+      "torque_curve": {
+        "0": 180,
+        "3000": 180,
+        "6000": 90,
+        "9000": 48
+      }
     }
   ]
 }

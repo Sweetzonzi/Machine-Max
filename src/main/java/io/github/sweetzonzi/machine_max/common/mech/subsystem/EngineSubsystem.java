@@ -50,7 +50,6 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         return super.saveData(data);
     }
     public final double RED_LINE_SPEED;//红线转速(rad/s)
-    public final double MAX_TORQUE_SPEED;//最大扭矩转速(rad/s)
     public final double IDLE_SPEED;//怠速转速(rad/s)
     public final double MAX_TORQUE;//最大扭矩(N·m)
     protected static final EntityDataAccessor<Float> ROT_SPEED_ID = SynchedEntityData.defineId(EngineSubsystem.class, EntityDataSerializers.FLOAT);
@@ -80,7 +79,12 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
      */
     private final Map<String, WorkingState> channelStates = new LinkedHashMap<>();
 
-    //TODO: 引擎输出功率随曲轴转角周期性变化，气缸数越多输出扭矩越平稳
+    /**
+     * 装配线程按型号初始化发动机，转子初速取怠速。
+     * @param owner 子系统宿主
+     * @param name 安装名称
+     * @param attr 安装属性与共享型号
+     */
     public EngineSubsystem(ISubsystemHost owner, String name, EngineSubsystemAttr attr) {
         super(owner, name, attr);
         this.attr = attr;
@@ -95,10 +99,10 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         this.fmodStopSound = fmodSounds
                 .flatMap(sounds -> sounds.stop().map(path -> new FmodSoundAttr(sounds.bank(), path)))
                 .orElse(null);
-        RED_LINE_SPEED = attr.staticAttribute.redLineRpm * Math.PI / 30.0;//红线转速(rad/s)
-        MAX_TORQUE_SPEED = attr.staticAttribute.maxTorqueRpm * Math.PI / 30.0;//最大扭矩转速(rad/s)
-        IDLE_SPEED = attr.staticAttribute.idleRpm * Math.PI / 30.0;//怠速转速(rad/s)
-        MAX_TORQUE = attr.staticAttribute.maxTorque;
+        var curve = attr.staticAttribute.curve;
+        RED_LINE_SPEED = curve.redLineRpm * (Math.PI / 30);
+        IDLE_SPEED = curve.idleRpm * (Math.PI / 30);
+        MAX_TORQUE = curve.maxTorque;
         shaft = new SourceShaft(attr.staticAttribute.inertia, IDLE_SPEED);
         getSynchedData().set(ROT_SPEED_ID, (float) shaft.speed());
         if (fmodSound == null && attr.getStaticAttribute().workingStates.isEmpty() && getLevel().isClientSide()) {
@@ -278,15 +282,20 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         return torqueAt(shaft.speed(), opening, dt, active);
     }
 
-    /** 按指定轴速和已采样开度计算净矩，仅读曲线和耐久。 */
+    /**
+     * 物理线程供动力图和选挡试算共用。正转时燃烧矩包含克服自身内阻的部分，
+     * 满耐久满开得到标定净矩，零开度由内阻和有限怠速补油决定。
+     * @param speed 源轴角速度，rad/s
+     * @param opening 限转后的开度，0 到 1
+     * @param dt 正的物理步长，秒
+     * @param active 是否允许供油
+     * @return 有符号轴端净扭矩，N·m
+     */
     public double torqueAt(double speed, double opening, double dt, boolean active) {
         double damping = shaft.limitDrag(speed, getDampingTorque(speed), dt);
-        double burn = opening * getTorqueAtSpeed(speed);
-        if (active && speed < IDLE_SPEED * 1.05) {
-            double idle = damping + (IDLE_SPEED - speed) * attr.staticAttribute.inertia / Math.max(.1, dt);
-            burn = Math.max(burn, Math.min(getTorqueAtSpeed(IDLE_SPEED), idle));
-        }
-        return burn - damping;
+        if (!active || speed > RED_LINE_SPEED) return -damping;
+        double health = 0.3 + 0.7 * Math.sqrt(getDurability() / getMaxDurability());
+        return attr.staticAttribute.curve.netTorque(speed, opening, damping, health, attr.staticAttribute.inertia, dt);
     }
 
     private void initSoundChannels() {
@@ -361,30 +370,13 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     }
 
     /**
-     * 计算给定转速下的最大扭矩
-     *
-     * @param rotSpeed 转速(rad/s)
-     * @return 当前转速下的最大扭矩(N · m)
+     * 物理线程查询满耐久外特性。实际源矩由 {@link #torqueAt} 计算。
+     * @param rotSpeed 源轴角速度，rad/s
+     * @return 满开净扭矩，N·m，反转或超红线时为零
      */
+    @Override
     public double getTorqueAtSpeed(double rotSpeed) {
-        double result = 0;
-        if (rotSpeed <= 0) return result;
-        else if (rotSpeed <= IDLE_SPEED) {
-            result = rotSpeed / IDLE_SPEED * MAX_TORQUE * attr.getStaticAttribute().getIdleRpmTorqueRatio();
-        } else if (rotSpeed <= MAX_TORQUE_SPEED) {//线性上升段：怠速 -> 最大扭矩转速，在怠速扭矩和最大扭矩之间线性插值
-            double k = (rotSpeed - IDLE_SPEED) / (MAX_TORQUE_SPEED - IDLE_SPEED);
-            result = k * MAX_TORQUE + (1 - k) * MAX_TORQUE * attr.getStaticAttribute().getIdleRpmTorqueRatio();
-        } else if (rotSpeed <= RED_LINE_SPEED) {//平台段：最大扭矩转速 -> 红线转速，在最大扭矩和全功率扭矩之间线性插值
-            double k = (rotSpeed - MAX_TORQUE_SPEED) / (RED_LINE_SPEED - MAX_TORQUE_SPEED);
-            result = k * MAX_TORQUE * attr.getStaticAttribute().getRedLineRpmTorqueRatio() + (1 - k) * MAX_TORQUE;
-        } else { //超速时动力大幅衰减
-            result = Math.pow(5, -10 * (rotSpeed - RED_LINE_SPEED) / RED_LINE_SPEED)
-                    * Math.min(MAX_TORQUE * attr.getStaticAttribute().getRedLineRpmTorqueRatio(), attr.staticAttribute.maxPower / rotSpeed);
-        }
-        result = Math.min(result, attr.getStaticAttribute().getMaxPower() / rotSpeed);//限制最大输出功率
-        result *= 0.3 + 0.7 * Math.sqrt(getDurability() / getMaxDurability());//耐久度影响
-        //TODO:扭矩输出根据转速和气缸数周期性变化
-        return result;
+        return attr.staticAttribute.curve.torqueAt(rotSpeed);
     }
 
     /**

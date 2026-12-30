@@ -61,8 +61,8 @@
             "type": "machine_max:transmission",
             "definition": "machine_max:vn_transmission",
             "power_outputs": { //动力输出目标及减速比
-              "subsystem.machine_max.back_wheel_driver": 3,
-              "subsystem.machine_max.front_wheel_driver": 3
+              "subsystem.machine_max.back_wheel_driver": 6.65,
+              "subsystem.machine_max.front_wheel_driver": 6.65
             }
           },
           "subsystem.machine_max.front_wheel_driver": {
@@ -92,8 +92,8 @@
           "": {
             "left_drag": [0.0, 0.33333333], "right_drag": [0.0, 0.33333333],
             "up_drag": [0.0, 0.33333333], "down_drag": [0.0, 0.33333333],
-            "front_drag": [0.0, 0.033333333],
-            "back_drag": [0.0, 0.066666667]
+            "front_drag": [0.0, 0.17],
+            "back_drag": [0.0, 0.23]
           }
         }
       }

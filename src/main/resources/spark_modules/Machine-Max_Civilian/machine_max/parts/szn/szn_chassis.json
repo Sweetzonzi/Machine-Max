@@ -67,7 +67,7 @@
             }
           },
           "subsystem.machine_max.motor": {
-            "type": "machine_max:motor", //电动机子系统, 低速下恒扭矩, 高速下恒功率
+            "type": "machine_max:motor", //电动机子系统
             "definition": "machine_max:szn_motor",
             "power_output": "subsystem.machine_max.transmission", //功率输出目标, 可填写任意本部件内其他子系统名称、部件连接点名称, 或“part”, 或“global”
             "speed_outputs": { //(可选, 默认将引擎转速(rad/s)发至部件和载具的engine_speed频道)引擎转速信号输出频道及目标
@@ -78,10 +78,10 @@
             "type": "machine_max:transmission", //传动子系统, 将接收到的功率分配至各个输出目标
             "definition": "machine_max:szn_transmission", //子系统型号, 需要与子系统类型相匹配
             "power_outputs": { //动力输出目标及减速比
-              "subsystem.machine_max.left_back_wheel_driver": 10,
-              "subsystem.machine_max.right_back_wheel_driver": 10,
-              "subsystem.machine_max.left_front_wheel_driver": 10,
-              "subsystem.machine_max.right_front_wheel_driver": 10
+              "subsystem.machine_max.left_back_wheel_driver": 23,
+              "subsystem.machine_max.right_back_wheel_driver": 23,
+              "subsystem.machine_max.left_front_wheel_driver": 23,
+              "subsystem.machine_max.right_front_wheel_driver": 23
             }
           },
           "subsystem.machine_max.left_front_wheel_driver": {
@@ -128,8 +128,8 @@
           "": {
             "left_drag": [0.0, 0.33333333], "right_drag": [0.0, 0.33333333],
             "up_drag": [0.0, 0.33333333], "down_drag": [0.0, 0.33333333],
-            "front_drag": [0.1, 0.066666667],
-            "back_drag": [0.1, 0.13333333]
+            "front_drag": [0.1, 0.20],
+            "back_drag": [0.1, 0.26]
           }
         }
       }

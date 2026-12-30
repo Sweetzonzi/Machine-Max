@@ -1,9 +1,12 @@
 {
   "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
-  "type": "machine_max:motor", //电动机子系统, 低速下恒扭矩, 高速下恒功率
+  "type": "machine_max:motor", //电动机子系统
   "basic_durability": 60, //(可选, 默认20.0)子系统基础耐久度, 降至0时会瘫痪
-  "max_power": 100000, //最大功率(W)
-  "max_torque": 250, //(可选, 默认100)峰值扭矩(N·m), 实际输出扭矩(特别是转速较低时)
+  "torque_curve": {
+    "7600": 108,
+    "8640": 95,
+    "10000": 68
+  },
   "inertia": 0.06, // 源轴转动惯量 (kg·m²)，默认 0.04
   "damping_factors": [0.55, 0.002, 0.000001] // 内阻矩系数，按 |ω| 升幂排列，ω 的单位为 rad/s
 }

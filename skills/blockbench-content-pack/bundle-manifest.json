@@ -361,8 +361,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/engine_static_attr.schema.json",
-        "bytes": 7131,
-        "sha256": "5a9c8957e277db5c3c882d9f1068649b6df6a49939c47fcb4f04cc6fee6bdab7"
+        "bytes": 9124,
+        "sha256": "725564dd1999a44e1717fb3adcbe360a039fdb846ee55a310a828238c244579b"
       },
       {
         "path": "references/schemas/subsystem/static/gearbox_static_attr.schema.json",
@@ -396,8 +396,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/motor_static_attr.schema.json",
-        "bytes": 5914,
-        "sha256": "543f2502b95e2749a713de4974e650d0a6cf7ad8467ce253dd715972a1264312"
+        "bytes": 7013,
+        "sha256": "44f53c4a286cad24e4f33eb242914f22f9b77c27e14ae55569e3afc8014d171f"
       },
       {
         "path": "references/schemas/subsystem/static/motorbike_controller_static_attr.schema.json",

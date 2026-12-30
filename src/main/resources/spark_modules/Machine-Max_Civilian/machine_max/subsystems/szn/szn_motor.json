@@ -1,9 +1,10 @@
 {
   "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
-  "type": "machine_max:motor", //电动机子系统, 低速下恒扭矩, 高速下恒功率
+  "type": "machine_max:motor", //电动机子系统
   "basic_durability": 60,
-  "max_power": 100000,
-  "max_torque": 250,
+  "max_power": 50000,
+  "max_torque": 105,
+  "red_line_rpm": 10000,
   "inertia": 0.06,
   "damping_factors": [0.55, 0.002, 0.000001]
 }

@@ -10,6 +10,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.FmodSoundAttr;
 import io.github.sweetzonzi.machine_max.common.util.sound.PistonEngineSoundSynthesizer;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.WorkingState;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineCurve;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
@@ -21,13 +22,9 @@ import java.util.Optional;
 
 @Getter
 public class EngineSubsystemStaticAttr extends BasicSubsystemStaticAttr implements ICustomSoundSubsystemAttr {
-    public final float maxPower;
-    public final float maxTorque;
+    public final EngineCurve curve;
     public final float idleRpm;
-    public final float idleRpmTorqueRatio;
-    public final float maxTorqueRpm;
     public final float redLineRpm;
-    public final float redLineRpmTorqueRatio;
     public final double inertia; //发动机系统转动惯量(kg·m²)
     public final boolean fourStroke; //是否是四冲程，false则为二冲程
     public final int cylinderCount; // 气缸数
@@ -69,17 +66,16 @@ public class EngineSubsystemStaticAttr extends BasicSubsystemStaticAttr implemen
     public static final MapCodec<EngineSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
             BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
-            Codec.FLOAT.fieldOf("max_power").forGetter(EngineSubsystemStaticAttr::getMaxPower),
-            Codec.FLOAT.fieldOf("max_torque").forGetter(EngineSubsystemStaticAttr::getMaxTorque),
-            Codec.FLOAT.optionalFieldOf("idle_rpm", 500f).forGetter(EngineSubsystemStaticAttr::getIdleRpm),
-            Codec.FLOAT.optionalFieldOf("idle_rpm_torque_ratio", 0.333f).forGetter(EngineSubsystemStaticAttr::getIdleRpmTorqueRatio),
-            Codec.FLOAT.optionalFieldOf("max_torque_rpm", 5200f).forGetter(EngineSubsystemStaticAttr::getMaxTorqueRpm),
-            Codec.FLOAT.optionalFieldOf("red_line_rpm", 7500f).forGetter(EngineSubsystemStaticAttr::getRedLineRpm),
-            Codec.FLOAT.optionalFieldOf("red_line_torque_ratio", 0.9f).forGetter(EngineSubsystemStaticAttr::getRedLineRpmTorqueRatio),
-            Codec.DOUBLE.optionalFieldOf("inertia", 0.2).forGetter(EngineSubsystemStaticAttr::getInertia),
+            EngineCurve.CODEC.forGetter(EngineSubsystemStaticAttr::getCurve),
+            Codec.DOUBLE.validate(v -> v > 0 && Double.isFinite(v) ? DataResult.success(v)
+                    : DataResult.error(() -> "inertia must be positive and finite"))
+                    .optionalFieldOf("inertia", 0.2).forGetter(EngineSubsystemStaticAttr::getInertia),
             Codec.BOOL.optionalFieldOf("four_stroke", true).forGetter(EngineSubsystemStaticAttr::isFourStroke),
             Codec.INT.optionalFieldOf("cylinder", 4).forGetter(EngineSubsystemStaticAttr::getCylinderCount),
-            Codec.DOUBLE.listOf().optionalFieldOf("damping_factors", List.of(5.0, 0.011, 0.000007)).forGetter(EngineSubsystemStaticAttr::getDampingFactors),
+            Codec.DOUBLE.validate(v -> Double.isFinite(v) ? DataResult.success(v)
+                    : DataResult.error(() -> "damping_factors must be finite")).listOf()
+                    .optionalFieldOf("damping_factors", List.of(5.0, 0.011, 0.000007))
+                    .forGetter(EngineSubsystemStaticAttr::getDampingFactors),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("car_control")).forGetter(EngineSubsystemStaticAttr::getThrottleInputKeys),
             EngineSoundAttr.CODEC.optionalFieldOf("sounds", EngineSoundAttr.DEFAULT).forGetter(EngineSubsystemStaticAttr::getSounds)
     ).apply(instance, EngineSubsystemStaticAttr::new));
@@ -95,16 +91,22 @@ public class EngineSubsystemStaticAttr extends BasicSubsystemStaticAttr implemen
     );
     public record RpmWorkingStates(WorkingState left, WorkingState center, WorkingState right) {}
 
+    /**
+     * 加载线程构造共享型号。
+     * @param basicAttr 通用属性
+     * @param particleAttr 粒子配置
+     * @param curve 满负荷净矩曲线及怠速、红线
+     * @param inertia 源轴转动惯量，kg·m²，正数
+     * @param fourStroke 四冲程音效开关
+     * @param cylinderCount 气缸数
+     * @param dampingFactors 收油内阻系数，按 rad/s 的升幂排列
+     * @param throttleInputKeys 依优先级排列的油门输入
+     * @param sounds 工况音效配置
+     */
     public EngineSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
             BasicParticleAttr particleAttr,
-            float maxPower,
-            float maxTorque,
-            float idleRpm,
-            float idleRpmTorqueRatio,
-            float maxTorqueRpm,
-            float redLineRpm,
-            float redLineRpmTorqueRatio,
+            EngineCurve curve,
             double inertia,
             boolean fourStroke,
             int cylinderCount,
@@ -112,13 +114,9 @@ public class EngineSubsystemStaticAttr extends BasicSubsystemStaticAttr implemen
             List<String> throttleInputKeys,
             EngineSoundAttr sounds) {
         super(basicAttr, sounds.basicSounds(), particleAttr);
-        this.maxPower = maxPower;
-        this.maxTorque = maxTorque;
-        this.idleRpm = idleRpm;
-        this.idleRpmTorqueRatio = idleRpmTorqueRatio;
-        this.maxTorqueRpm = maxTorqueRpm;
-        this.redLineRpm = redLineRpm;
-        this.redLineRpmTorqueRatio = redLineRpmTorqueRatio;
+        this.curve = curve;
+        this.idleRpm = (float) curve.idleRpm;
+        this.redLineRpm = (float) curve.redLineRpm;
         this.inertia = inertia;
         this.fourStroke = fourStroke;
         this.cylinderCount = cylinderCount;
