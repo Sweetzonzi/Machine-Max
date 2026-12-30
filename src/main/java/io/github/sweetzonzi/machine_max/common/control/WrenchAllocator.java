@@ -4,9 +4,9 @@ import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * 与物理引擎无关的批量控制分配基线：阻尼伪逆、批量钉界、剩余列重算。
- * <p>每列表示一个器件单位指令的力／力矩增量，最多六行。一次同时固定所有越界指令，
- * 本次调用内不释放，因此结果有界但不保证所有可达目标均能达成。
+ * 与物理引擎无关的控制分配。阻尼伪逆与批量钉界确定可行指令，随后按列做一轮投影坐标下降。
+ * <p>每列表示一个器件单位指令的力／力矩增量，最多六行。修正时允许指令离开钉住的边界。
+ * 列顺序影响修正结果，指令有界但不保证所有可达目标均能达成。
  * 实际施力应由调用方将指令经过响应模型后代回器件力函数，不能直接施加期望 wrench。</p>
  * <p>本类无全局可变状态。静态求解入口借用外部输入，不修改、不保留；调用期间调用方不得修改。
  * Workspace(器件数) 则拥有一份输入，由调用方在两次求解之间通过其更新方法修改。
@@ -421,7 +421,7 @@ public final class WrenchAllocator {
 
     /**
      * 批量阻尼求解：一次固定所有越界项，随后对自由列重新分配剩余需求。
-     * <p>不修改输入；最多进行器件数次钉界，分解维度不超过六。
+     * <p>不修改输入；最多进行器件数次钉界，分解维度不超过六。发生钉界时追加一轮按列修正，不增加分解次数。
      * 物理线程数值失败时丢弃整组候选，返回各区间内最接近零的指令与明确失败状态。</p>
      *
      * @param problem 借用输入，调用期间不得修改其数组
@@ -536,7 +536,7 @@ public final class WrenchAllocator {
                 return failure(problem, workspace, dampingSquared, decompositions, clampRounds);
             }
 
-            // 先得到整批自由指令，再把所有越界项一起固定，本次调用内不释放。
+            // 先得到整批自由指令，再把所有越界项一起固定到级联结束。
             int newlyFixed = 0;
             for (int actuator = 0; actuator < count; actuator++) {
                 if (!workspace.free[actuator]) continue;
@@ -560,7 +560,56 @@ public final class WrenchAllocator {
             clampRounds++;
             freeCount -= newlyFixed;
         }
+        if (clampRounds > 0 && !refine(problem, workspace, rowCount, dampingSquared)) {
+            return failure(problem, workspace, dampingSquared, decompositions, clampRounds);
+        }
         return finish(problem, workspace, Status.SOLVED, dampingSquared, decompositions, clampRounds);
+    }
+
+    /**
+     * 物理线程按安装顺序做一轮投影坐标下降。每次只改变一列，沿该坐标最小化含参考量的
+     * 阻尼目标，增量更新缩放后的残差。上下界相等的列保持锁定，批量钉界的列可以回到区间内。
+     *
+     * @param problem 本步已校验的输入
+     * @param workspace 已保存级联结果的线程独占工作区，复用分解右端存放残差
+     * @param rowCount 参与求解的行数，范围 1 至 6
+     * @param dampingSquared 本步固定的正阻尼平方
+     * @return 完成一轮修正时为真，中间量非有限时为假
+     */
+    private static boolean refine(Problem problem, Workspace workspace, int rowCount, double dampingSquared) {
+        double[] residual = workspace.rightHand;
+        double[] columns = workspace.normalizedColumns;
+        double[] controls = workspace.controls;
+        int count = problem.columns.length;
+        System.arraycopy(workspace.normalizedTarget, 0, residual, 0, rowCount);
+        for (int i = 0; i < count; i++) {
+            double u = controls[i];
+            if (u == 0) continue;
+            int offset = i * MAX_ROWS;
+            for (int r = 0; r < rowCount; r++) residual[r] -= columns[offset + r] * u;
+        }
+        for (int i = 0; i < count; i++) {
+            double lower = problem.lowerBounds[i], upper = problem.upperBounds[i];
+            if (lower == upper) continue;
+            int offset = i * MAX_ROWS;
+            double u = controls[i];
+            double denominator = dampingSquared * problem.actuatorCosts[i];
+            double numerator = denominator * (problem.preferredControls[i] - u);
+            for (int r = 0; r < rowCount; r++) {
+                double a = columns[offset + r];
+                numerator += a * residual[r];
+                denominator += a * a;
+            }
+            if (!Double.isFinite(numerator) || !Double.isFinite(denominator)) return false;
+            if (numerator == 0 || numerator > 0 && u == upper || numerator < 0 && u == lower) continue;
+            double next = Math.clamp(u + numerator / denominator, lower, upper);
+            if (next == u) continue;
+            double step = next - u;
+            if (!Double.isFinite(step)) return false;
+            controls[i] = next;
+            for (int r = 0; r < rowCount; r++) residual[r] -= step * columns[offset + r];
+        }
+        return true;
     }
 
     /** 原地 Cholesky 分解下三角，再前代／回代；任何非有限值或非正主元均明确失败。 */

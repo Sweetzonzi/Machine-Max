@@ -69,19 +69,39 @@ class WrenchAllocatorTest {
         assertEquals(WrenchAllocator.Status.SOLVED, result.status());
     }
 
-    /** 固定保留批量钉界的已知反例，防止误把基线包装成可达即达成的求解器。 */
+    /** 一轮修正释放误钉在下界的 C。A 先于 C 处理，仍有可达但未消除的残差。 */
     @Test
-    void batchClampCounterexampleReportsItsKnownLoss() {
+    void projectedSweepReleasesTheThirdColumnWithoutAnotherDecomposition() {
         var problem = problem(new double[][]{{-2, -1}, {2, -1}, {1, 2}}, new double[]{-1.5, 0}, 0, 1);
         var result = WrenchAllocator.allocate(problem);
-        assertEquals(.6 / 1.00015, result.control(0), 1e-11);
+        double a = .6 / 1.00015;
+        double c = (4 * a - 1.5) / 5.00075;
+        assertEquals(a, result.control(0), 1e-11);
         assertEquals(0, result.control(1), 0);
-        assertEquals(0, result.control(2), 0);
-        assertEquals(Math.sqrt(.45), Math.hypot(result.residual(0), result.residual(1)), 1e-6);
+        assertEquals(c, result.control(2), 1e-11);
+        assertEquals(WrenchAllocator.BoundState.FREE, result.boundState(2));
+        assertEquals(WrenchAllocator.BoundState.LOWER, result.boundState(1));
+        assertArrayEquals(new double[]{-1.5 + 2 * a - c, a - 2 * c}, result.residual(), 1e-11);
+        assertTrue(Math.hypot(result.residual(0), result.residual(1)) < Math.sqrt(.45));
         assertEquals(2, result.decompositions());
         // 已知合法组合 A=1、C=0.5 能达成目标；测试明确记录算法损失而非硬件无权限。
         assertEquals(-1.5, -2 * 1 + 1 * .5, 0);
         assertEquals(0, -1 * 1 + 2 * .5, 0);
+    }
+
+    /** 以 1−C 表示第三台器件，验证上界释放和非零参考量遵守同一个阻尼目标。 */
+    @Test
+    void projectedSweepReleasesUpperBoundWithNonzeroReference() {
+        var problem = problem(new double[][]{{-2, -1}, {2, -1}, {-1, -2}}, new double[]{-2.5, -2}, 0, 1);
+        problem.preferredControls()[2] = 1;
+        var result = WrenchAllocator.allocate(problem);
+        double a = .6 / 1.00015;
+        double c = (4 * a - 1.5) / 5.00075;
+        assertEquals(a, result.control(0), 1e-11);
+        assertEquals(0, result.control(1));
+        assertEquals(1 - c, result.control(2), 1e-11);
+        assertEquals(WrenchAllocator.BoundState.FREE, result.boundState(2));
+        assertEquals(2, result.decompositions());
     }
 
     /** 零目标、无器件、全零列与关闭器件都是正常运行状态，不应产生无效数值。 */

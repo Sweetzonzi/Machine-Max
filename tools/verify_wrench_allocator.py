@@ -15,7 +15,7 @@ import numpy as np
 
 
 def reference(case):
-    """保持相同批量钉界规则，但用增广系统求最小二乘，不复刻 Java 的 Cholesky。"""
+    """用增广最小二乘核对批量钉界，逐列从完整目标独立计算有界修正。"""
     target = np.array(case["target"], dtype=float)
     count, rows = len(case["columns"]), len(target)
     columns = np.array(case["columns"], dtype=float).reshape(count, rows)
@@ -53,6 +53,14 @@ def reference(case):
                 controls[bad] = np.clip(controls[bad], lower[bad], upper[bad])
                 free[bad] = False
                 clamp_rounds += 1
+            if clamp_rounds:
+                for i in np.flatnonzero(lower != upper):
+                    column = a[:, i]
+                    other = controls.copy()
+                    other[i] = 0
+                    penalty = damping * costs[i]
+                    optimum = (column @ (b - a @ other) + penalty * preferred[i]) / (column @ column + penalty)
+                    controls[i] = np.clip(optimum, lower[i], upper[i])
             status = "SOLVED"
     achieved = columns.T @ controls
     achieved[~active] = 0
