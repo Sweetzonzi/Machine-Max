@@ -7,6 +7,7 @@ import re
 
 from .aero import aero
 from .constants import G, KMH, PS
+from .source import Motor
 
 
 def parse_power(text: str) -> float:
@@ -42,8 +43,9 @@ def requirements(args, source, gearbox, sol) -> list:
         target = args.top_speed / KMH
         top_ratio = sol.gears[-1]["ratio"]
         rpm = target * top_ratio / sol.r * 30 / math.pi
-        resistance = (aero(sol.cd_area, target, sol.engagement_compression) + sol.c_rr * sol.mass * G
-                      + source.damping_torque(rpm) * top_ratio / sol.r)
+        resistance = aero(sol.cd_area, target) + sol.c_rr * sol.mass * G
+        if isinstance(source, Motor):
+            resistance += source.damping_torque(rpm) * top_ratio / sol.r
         need = resistance * target / 0.85
         recommended = source.red_line_rpm * math.pi / 30 * sol.r / (target * 1.03)
         fixed = f"，其中传动箱固定 {sol.transmission_ratio:g}" \
@@ -54,10 +56,10 @@ def requirements(args, source, gearbox, sol) -> list:
                               f"{recommended:.2f}{fixed}"))
         if args.power:
             add("极速处功率", need, parse_power(args.power), "W",
-                f"{args.top_speed:.0f} km/h 处阻力需要 {need / 1000:.1f} kW 轮端功率（含 0.85 余量）")
+                f"{args.top_speed:.0f} km/h 处阻力需要 {need / 1000:.1f} kW 动力源功率（含 0.85 余量）")
         else:
             add("极速处功率", need, sol.rated_power, "W",
-                f"{args.top_speed:.0f} km/h 处阻力需要 {need / 1000:.1f} kW 轮端功率（含 0.85 余量）")
+                f"{args.top_speed:.0f} km/h 处阻力需要 {need / 1000:.1f} kW 动力源功率（含 0.85 余量）")
 
     if args.accel:
         v, seconds = parse_accel(args.accel)
@@ -70,6 +72,8 @@ def requirements(args, source, gearbox, sol) -> list:
         first = sol.gears[0]
         need = sol.mass * G * (math.sin(theta) + sol.c_rr * math.cos(theta))
         add(f"{args.grade:g}° 爬坡牵引力", need, first["force"], "N", "一档满扭矩牵引力")
+        if sol.launch and "stall_force" in sol.launch and sol.launch["stall_force"] < first["force"]:
+            add(f"{args.grade:g}° 坡道起步牵引力", need, sol.launch["stall_force"], "N", "一挡电机零速牵引力")
         driven_grip = (sol.mu * sol.mass * G * math.cos(theta)
                        * sol.n_driven / sol.n_total)
         add(f"{args.grade:g}° 坡面附着", need, driven_grip, "N",

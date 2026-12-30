@@ -1,6 +1,6 @@
 """求解：由整车事实与传动参数算出档位表、极速与绑定约束。
 
-按内容包参数和服务器交战尺度计算静态包线，未计入动态项。
+按内容包参数和世界空速计算静态包线，未计入动态项。
 """
 
 from __future__ import annotations
@@ -9,10 +9,10 @@ import math
 from dataclasses import dataclass, field
 
 from .constants import BLOCK_FRICTION, BLOCK_ROLLING, G, KMH
-from .aero import DEFAULT_COMPRESSION, DEFAULT_QUADRATIC, aero, drag_area
+from .aero import DEFAULT_QUADRATIC, aero, drag_area
 from .driveline import Material, Transmission
 from .geometry import hitbox_boxes, silhouette_area, sub_part_area
-from .source import PowerCurve
+from .source import Motor, PowerCurve
 from .vehicle import Vehicle
 
 
@@ -30,7 +30,6 @@ class Solution:
     area_sum: tuple
     cd_area: float
     aero_source: str
-    engagement_compression: float
     c_rr: float
     mu: float
     gears: list
@@ -48,8 +47,7 @@ class Solution:
 def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
           material: Material, area_override=None,
           transmission: Transmission | None = None, occupant_mass: float = 60.0,
-          cd_area_override: float | None = None,
-          engagement_compression: float = DEFAULT_COMPRESSION) -> Solution:
+          cd_area_override: float | None = None) -> Solution:
     mass = vehicle.mass + occupant_mass
     r = float(drive["radius"])
     notes = list(drive["notes"])
@@ -155,31 +153,40 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
         tau_w = tau * total_ratio / n_driven
         return min(tau_w, limit_per_end) * n_driven / r
 
+    if launch and isinstance(source, Motor):
+        launch["stall_force"] = min(grip, traction(0, gears[0]["ratio"]))
+        if source.torque(0) < source.max_torque:
+            notes.append(f"电机在静止时提供 {source.torque(0):g} N·m，低于峰值 {source.max_torque:g} N·m。"
+                         "坡道起步需按零速牵引力核对。")
+        if launch["stall_force"] <= c_rr * mass * G:
+            notes.append("零速牵引力未超过估算滚阻，静态极速不保证能从静止达到。")
+
     def solve_top(drag: float) -> dict:
         def resistance(v: float) -> float:
-            return aero(drag, v, engagement_compression) + c_rr * mass * G
+            return aero(drag, v) + c_rr * mass * G
 
         def feasible(v: float, total_ratio: float) -> bool:
             return traction(v, total_ratio) >= resistance(v)
 
-        # 牵引力随转速先升后降，阻力随车速单调升，所以 F−R 可能有两个零点：
-        # 高档位在低转速下拉不动（第一个零点以下跑不起来），真正要的是**最高**那个。
-        # 从红线往低扫，找到最高的可行采样点，再在它与上一个采样点之间二分。
+        # 任意点表可以有多个可行速度区间。检查所有节点与功率峰，避免漏掉窄峰。
         steps = 200
         best = (0.0, 0, 0.0)
         for index, ratio in enumerate(forward, start=1):
             total_ratio = ratio * stage_ratio
-            v_red = source.red_line_rpm * math.pi / 30 * r / total_ratio
+            speed_per_rpm = math.pi / 30 * r / total_ratio
+            v_red = source.red_line_rpm * speed_per_rpm
             if v_cap is not None:
                 v_red = min(v_red, v_cap)
-            v = 0.0
-            for i in range(steps, -1, -1):
-                x = v_red * i / steps
+            speeds = {v_red * (i / steps) for i in range(steps + 1)}
+            speeds.update(min(v_red, rpm * speed_per_rpm) for rpm in source.speeds)
+            speeds.add(min(v_red, source.max_power_rpm * speed_per_rpm))
+            v, hi = 0.0, v_red
+            for x in sorted(speeds, reverse=True):
                 if feasible(x, total_ratio):
-                    if i == steps:
+                    if x == v_red:
                         v = v_red
                         break
-                    lo, hi = x, v_red * (i + 1) / steps
+                    lo = x
                     for _ in range(60):
                         mid = (lo + hi) / 2
                         if feasible(mid, total_ratio):
@@ -188,6 +195,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
                             hi = mid
                     v = lo
                     break
+                hi = x
             if v > best[0]:
                 best = (v, index, v * total_ratio / r * 30 / math.pi)
 
@@ -205,7 +213,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
             bound=bound,
             forces=dict(
                 traction=traction(v, total_ratio),
-                aero=aero(drag, v, engagement_compression),
+                aero=aero(drag, v),
                 rolling=c_rr * mass * G,
                 damping=source.damping_torque(rpm) * total_ratio / r,
             ))
@@ -215,8 +223,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
 
     peak = source.peak_power()
     rated = peak[0]
-    net_peak = source.peak_net_power()[0]
-    util = net_peak / rated if rated else 0.0
+    util = source.power_utilization()
 
     if abs(rated - source.max_power) / source.max_power > 0.01:
         notes.append(
@@ -228,7 +235,6 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
                     n_driven=n_driven, n_total=n_total, max_drive_torque=limit_per_end,
                     area=area, area_sum=tuple(area_sum),
                     cd_area=cd_area, aero_source=aero_source,
-                    engagement_compression=engagement_compression,
                     c_rr=c_rr, mu=mu, gears=gears, top=top, top_upper=top_upper, launch=launch,
                     peak_power=peak, power_util=util, rated_power=rated,
                     transmission=transmission, transmission_ratio=trans_ratio, notes=notes)

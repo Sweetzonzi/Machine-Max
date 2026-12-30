@@ -11,8 +11,8 @@ BLOCK_ROLLING = 1.0      # 地面方块默认 rolling_friction
 PS = 735.49875    # 公制马力 W
 KMH = 3.6
 
-DEFAULT_ENGINE = dict(idle_rpm=500.0, idle_rpm_torque_ratio=0.333, max_torque_rpm=5200.0,
-                      red_line_rpm=7500.0, red_line_torque_ratio=0.9,
+DEFAULT_ENGINE = dict(idle_rpm=500.0, idle_rpm_torque_ratio=0.5,
+                      red_line_rpm=7500.0, red_line_power_ratio=0.9,
                       inertia=0.2, damping_factors=[5.0, 0.011, 0.000007])
 DEFAULT_MOTOR = dict(inertia=0.04, damping_factors=[0.18, 0.00055, 0.0000003])
 DEFAULT_GEARBOX = dict(final_ratio=10.0, ratios=[-3.5, 3.5, 2.5, 1.7, 1.4, 1.1], switch_time=0.3)

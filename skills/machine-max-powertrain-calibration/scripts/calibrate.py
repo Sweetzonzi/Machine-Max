@@ -23,13 +23,12 @@ from pathlib import Path
 
 from mmcal import (Engine, Gearbox, Motor, Transmission, contact_material, drive_system,
                    requirements, resolve_vehicle, solve)
-from mmcal.cli import add_common, add_engagement_compression, flush_warnings, load_pack, pick_template
+from mmcal.cli import add_common, flush_warnings, load_pack, pick_template
 from mmcal.report import report_json, report_text
 
 
 def add_arguments(parser):
     add_common(parser)
-    add_engagement_compression(parser)
     parser.add_argument("--template", help="模板 id 或文件名；包内有多个模板时必填")
     parser.add_argument("--json", action="store_true", help="输出 JSON 而不是 Markdown")
     parser.add_argument("--strict", action="store_true", help="有残差为负时以退出码 1 结束")
@@ -87,7 +86,7 @@ def main(argv=None):
         area_override = parts if len(parts) == 3 else [parts[0]] * 3
 
     sol = solve(vehicle, source, gearbox, drive, material, area_override,
-                transmission, args.occupant_mass, args.cd_area, args.engagement_compression)
+                transmission, args.occupant_mass, args.cd_area)
     reqs = requirements(args, source, gearbox, sol)
 
     print(report_json(vehicle, source, gearbox, material, sol, reqs) if args.json

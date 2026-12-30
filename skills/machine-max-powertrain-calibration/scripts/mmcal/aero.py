@@ -5,7 +5,7 @@
 - 每个子零件至少有一个气动点。`hydrodynamics` 缺省时按
   `Map.of("", HydrodynamicAttr.DEFAULT)` 处理，即键为空串、力作用在子零件原点，
   六向系数 `[0.1, 1.0]`，`scale = 1`。
-- 二阶（平方）阻力 = `0.5 × ρ × c₁ × (Kv)² × A_z × scale`，`c₁` 取 `front_drag` 的第二项，
+- 二阶（平方）阻力 = `0.5 × ρ × c₁ × v² × A_z × scale`，`c₁` 取 `front_drag` 的第二项，
   缺省为 1.0；`A_z` 是该子零件前向投影面积，显式 `projected_area` 优先，否则按碰撞箱包围盒。
 - 配置的键若是骨骼名，会展开成该骨骼下的全部定位器，每个定位器各施加一份力。
 - `hydro_priority` 只影响遮挡：沿来流方向被同装配体里优先级不低的子零件挡住时按命中比例折减。
@@ -21,12 +21,11 @@ from .geometry import bone_locator_count, sub_part_area
 
 # HydrodynamicAttr.DEFAULT 的 front_drag 第二项
 DEFAULT_QUADRATIC = 1.0
-DEFAULT_COMPRESSION = 3.0
 
 
-def aero(cd_area: float, speed: float, compression: float = DEFAULT_COMPRESSION) -> float:
+def aero(cd_area: float, speed: float) -> float:
     """无风、无遮挡、跨音速增益前的正面压差阻力（N）。速度取格/秒，Cd·A 取包内值。"""
-    return 0.5 * RHO * cd_area * (speed * compression) ** 2
+    return 0.5 * RHO * cd_area * speed ** 2
 
 
 def _front_coefficient(attr: dict) -> float:

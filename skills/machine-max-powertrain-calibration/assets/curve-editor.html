@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>动力曲线标定 · Machine Max</title>
+<style>
+:root{--ink:#142f3b;--sub:#607480;--line:#dde6e8;--teal:#007c70;--pale:#e5f5f1;
+  --gross:#c4641a;--base:#586d8b;--raw:#8954b7;--goal:#2470c8}
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f6;color:var(--ink);font:14px/1.45 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1432px;margin:auto;padding:20px clamp(14px,3vw,44px)}
+header,nav,.heading,.field,.row,.legend,.probe,.tool{display:flex;align-items:center}
+header,.heading,.field,.row{justify-content:space-between}
+header{margin-bottom:17px;gap:14px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}
+h1{font-size:21px;letter-spacing:.025em} h2{font-size:16px} h3{font-size:15px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand small{font:bold 10px/1.4 "Segoe UI",sans-serif;letter-spacing:.19em;color:var(--teal)}
+button,select{font:inherit;color:inherit;cursor:pointer;padding:8px 14px;border:1px solid #cbd8db;border-radius:8px;background:white}
+button:hover,select:hover{border-color:var(--teal)}
+button:disabled{opacity:.52;cursor:default}
+button.primary{color:white;border-color:var(--teal);background:var(--teal);font-weight:600}
+button.primary:enabled:hover{background:#006458}
+button.link{border:none;background:none;font-size:13px;color:var(--teal);padding:0}
+button.link:hover{text-decoration:underline}
+nav{gap:9px;flex-wrap:wrap} select{font-weight:600;max-width:320px}
+.layout{display:grid;grid-template-columns:clamp(325px,28vw,382px) minmax(0,1fr);gap:18px;align-items:start}
+aside,article{background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 4px #112d3c04;min-width:0}
+aside{padding:16px 20px 12px}
+.heading{padding-bottom:12px;border-bottom:1px solid var(--line)}
+#kind{color:#16695f;background:var(--pale);font-size:12px;border-radius:6px;font-weight:600;padding:3px 9px}
+#fields{margin:4px 0 8px}
+.control{padding:7px 0 0}
+.field{gap:6px;font-size:13px;cursor:pointer;font-weight:600}
+code{font:12px/1.25 Consolas,monospace;color:var(--sub);display:block;letter-spacing:-.12px}
+.field output{font:600 14px/1.5 "Segoe UI",sans-serif;padding:2px 7px;background:#f3f6f7;border-radius:5px;white-space:nowrap}
+.field .changed{background:var(--pale);color:var(--teal)}
+.field small,h3 small,.muted,footer,.caption{color:var(--sub);font-size:12px;font-weight:normal}
+input[type=range]{display:block;margin:0;padding:0;appearance:none;width:100%;height:18px;
+  background:linear-gradient(to right,var(--teal) var(--v),#dce6e8 var(--v)) no-repeat center/100% 4px;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{appearance:none;background:white;border:2.5px solid var(--teal);
+  height:14px;width:14px;border-radius:50%;box-shadow:0 1px 2px #002a2622}
+input[type=range]::-moz-range-thumb{background:white;border:2.5px solid var(--teal);height:10px;width:10px;border-radius:50%}
+input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #42a99c;outline-offset:2px}
+.divider{border-top:1px solid var(--line);margin-top:10px;padding-top:12px}
+article{padding:0 22px 16px}
+.metrics{display:grid;grid-template-columns:1fr 1fr 1fr;padding:19px 0 17px;border-bottom:1px solid var(--line)}
+.metric{border-left:1px solid var(--line);padding-left:clamp(10px,2vw,30px)}
+.metric:first-child{border:0;padding:0}
+.metric>span{font-size:13px;color:var(--sub)}
+.metric b{font-size:clamp(22px,2.1vw,31px);font-weight:600;letter-spacing:-.025em;line-height:1.4}
+.metric small{font-size:13px;color:var(--sub);margin-left:6px}
+.metric .caption{min-height:18px}
+.delta{font-weight:600;color:var(--teal)}
+.neg{color:#a74618}
+.legend{flex-wrap:wrap;gap:8px 22px;margin:15px 0 6px;font-size:13px}
+.legend label{display:flex;align-items:center;cursor:pointer;gap:6px}
+.legend label:has(input:checked){font-weight:600}
+.legend i{display:inline-block;border-top:3px solid currentColor;width:19px}
+.legend input{margin:0;color:inherit;accent-color:currentColor}
+.legend label:has(input:not(:checked)){opacity:.56}
+.row{margin:12px 0 1px;flex-wrap:wrap;gap:4px 8px}
+.reading{display:flex;align-items:baseline;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--sub)}
+.reading b{color:var(--teal);font-size:15px}
+svg.chart{display:block;width:100%;height:clamp(155px,20.5vh,228px);overflow:visible;touch-action:pan-y;cursor:crosshair}
+.probe{display:grid;grid-template-columns:1.6fr 1fr;gap:26px;border-top:1px solid var(--line);padding:12px 0}
+.tool{gap:11px;white-space:nowrap;font-size:13px}
+.tool>output{font-weight:600;min-width:64px;text-align:right}
+#loadText{min-width:35px}
+#hint{display:flex;align-items:flex-start;background:#eef7f6;border-radius:8px;color:#245852;padding:11px 14px;gap:9px;font-size:13px;line-height:1.6}
+#hint svg{flex:none;margin-top:2px}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px;margin:13px 2px}
+#goal{color:var(--goal);font-size:12px}
+@media(min-width:981px) and (max-height:815px){
+  main{padding-block:10px}header{margin-bottom:11px}aside{padding-block:12px 8px}
+  .control{padding-top:4px}.divider{margin-top:6px;padding-top:8px}.heading{padding-bottom:8px}
+  .metrics{padding:13px 0}.legend{margin-top:12px}.probe{padding:9px 0}
+  footer{margin-block:7px 0}
+}
+@media(max-width:980px){
+  main{padding:15px}.layout{gap:12px;grid-template-columns:290px minmax(0,1fr)}aside,article{padding-left:14px;padding-right:14px}
+  .probe{gap:12px;grid-template-columns:1fr}.legend{gap:7px 15px}.tool span{min-width:55px}
+  .metric small{font-size:11px}.metric .caption{font-size:11px}
+}
+@media(max-width:760px){
+  .layout{display:flex;flex-direction:column}main{padding:10px}aside,article{width:100%}article{order:-1}
+  header{margin:3px 0 12px}nav{width:100%;gap:5px}select{max-width:100%;min-width:0;flex:1}
+  button,select{font-size:12px;padding:7px 8px}.metric>span{font-size:11px}.metric b{font-size:20px}
+  .metric small{margin-left:3px}.reading{gap:6px;font-size:11px}.reading b{font-size:13px}
+  .metrics{padding:10px 0}.legend{font-size:12px;margin-top:10px}.row{margin:7px 0 0}
+  svg.chart{height:150px}#hint{font-size:12px}article{padding-bottom:10px}
+}
+@media(max-width:760px) and (min-height:600px){
+  article{position:sticky;top:-125px;z-index:1;box-shadow:0 4px 8px #142f3b0b}
+  svg.chart{height:clamp(105px,15vh,145px)}.probe{display:flex;gap:8px;padding-block:8px}
+  .tool{gap:6px;font-size:11px}.tool span{min-width:auto}#rpmText{min-width:50px}#loadText{min-width:28px}
+  .tool:first-child{width:58%}#hint{padding:7px 9px}
+  .reading .extra{display:none}
+}
+
+[hidden]{display:none!important}
+#modes{display:flex;margin:13px 0 3px;padding:3px;background:#edf2f5;border-radius:9px}
+#modes button{flex:1;font-size:13px;font-weight:600;color:#5c7180;background:none;border:0;padding:7px}
+#modes .active{color:#006b60;background:white;box-shadow:0 1px 3px #09253122}
+#fields select{flex:1;min-width:0;padding:8px 6px;font-size:13px}
+#fields .row button{font-size:13px;padding:8px}
+.field span{position:relative}.field .link{font-size:11px;position:absolute;top:0;left:90px;width:36px;line-height:17px;border-radius:4px;background:#edf7f5}
+details{font-size:13px;border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+summary{cursor:pointer;font-weight:600;color:#2b5c67}
+textarea{font:12px/1.45 Consolas,monospace;color:var(--ink);margin-top:8px;width:100%;resize:vertical;border:1px solid var(--line);padding:7px;border-radius:6px}
+#copied{font-size:12px;color:var(--teal)}
+#hint.invalid{background:#fff0e2;color:#9b410d}
+#combined{height:clamp(290px,43vh,480px)}
+#combinedText{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+#split{margin-left:auto}
+#legend.dual label{color:var(--ink)!important}
+#legend.dual label:nth-child(3) i{border-top-style:dotted}
+@media(min-width:761px){article{position:sticky;top:10px}}
+@media(max-width:760px){#combined{height:clamp(190px,33vh,350px)}.metric .caption{font-size:10px}#combinedText{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+    <rect width="42" height="42" rx="11" fill="#007c70"/>
+    <path d="M8 30V11M8 30H34" fill="none" stroke="#8bd6c7" stroke-width="1.6"/>
+    <path d="M11 25L18 16L23 13L32 17" fill="none" stroke="white" stroke-width="2.6" stroke-linejoin="round"/>
+    <circle cx="23" cy="13" r="3.2" fill="#ffd199"/></svg>
+    <div><small>MACHINE MAX</small><h1>动力曲线标定</h1></div>
+  </div>
+  <nav>
+    <select id="source" aria-label="选择动力源"></select>
+    <button id="reset">恢复基准</button>
+    <button id="pin" class="primary">设为基准</button>
+  </nav>
+</header>
+<div class="layout">
+  <aside>
+    <div class="heading"><h2>动力参数</h2><span id="kind"></span></div>
+    <div id="modes">
+      <button id="asSpec">峰值规格</button><button id="asPoints">扭矩点表</button>
+    </div>
+    <div id="fields"></div>
+    <details id="export">
+      <summary>导出曲线字段</summary>
+      <div class="row"><label><input type="checkbox" id="format">展开为扭矩点表</label><button class="link" id="copy">复制 JSON</button></div>
+      <span id="copied" role="status"></span>
+      <textarea id="json" readonly rows="9" aria-label="曲线字段 JSON"></textarea>
+    </details>
+    <div class="row divider"><span class="muted">选中滑条后可用方向键微调</span><button id="restart" class="link">载入初值</button></div>
+  </aside>
+  <article>
+    <div class="metrics">
+      <div class="metric"><span>满开净扭矩峰值</span><div><b id="t"></b><small>N·m</small></div><div class="caption" id="nt"></div></div>
+      <div class="metric"><span>满开净功率峰值</span><div><b id="p"></b><small>kW</small></div><div class="caption" id="np"></div></div>
+      <div class="metric"><span id="limitLabel"></span><div><b id="limit"></b><small id="limitUnit"></small></div><div class="caption" id="limitNote"></div></div>
+    </div>
+    <div id="charts">
+    <div class="row"><div id="combinedText"></div><button class="link" id="split">分图查看</button></div>
+    <div class="legend" id="legend"></div>
+    <div id="goal"></div>
+    <svg class="chart" id="combined" role="img" aria-label="横轴为转速，左轴为净扭矩，右轴为净功率"></svg>
+    <div id="separate" hidden>
+    <div class="row"><h3>扭矩 <small> / N·m</small></h3><div class="reading" id="torqueText"></div></div>
+    <svg class="chart" id="torque" role="img" aria-label="扭矩随转速变化"></svg>
+    <div class="row"><h3>功率 <small> / kW</small></h3><div class="reading" id="powerText"></div></div>
+    <svg class="chart" id="power" role="img" aria-label="功率随转速变化"></svg>
+    </div>
+    <div class="probe">
+      <label class="tool"><span>转速</span><input type="range" id="rpm" step="1"><output id="rpmText"></output></label>
+      <label class="tool"><span>开度</span><input type="range" id="load" min="0" max="100" value="100"><output id="loadText"></output></label>
+    </div>
+    </div>
+    <div id="hint" role="status"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+      <circle cx="10" cy="10" r="8"/><path d="M10 9v5M10 5.5v1.8"/></svg><span id="explain"></span></div>
+  </article>
+</div>
+<footer><span id="scope"></span><span>滑条只用于试算，内容包文件保持不变。</span></footer>
+</main>
+<script id="presets" type="application/json">[]</script>
+<script id="model">
+"use strict";
+const RAD = Math.PI / 30;
+const pair = x => Array.isArray(x) ? x : [x,x];
+// 编辑时使用按转速排序的行，便于拖动键和在相邻两点之间插点。
+function tableRows(table) {
+  return Object.entries(table).map(([key,t])=>{
+    if (!/^[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(key) || !Number.isFinite(t))
+      throw Error("无效的扭矩点 "+key);
+    if (Number(key)===0 && !/^0+(?:\.0+)?(?:[eE][+-]?[0-9]+)?$/.test(key)) throw Error("转速过小。");
+    return [Number(key),t];
+  }).sort((a,b)=>a[0]-b[0]);
+}
+function knots(c) {
+  const {idle_rpm:idle, red_line_rpm:end, max_power:p, max_torque:t} = c;
+  const motor=!("idle_rpm" in c);
+  const validRpm=n=>Math.fround(n)>0 && Number.isFinite(Math.fround(n*2));
+  if (!validRpm(end) || (!motor && !(validRpm(idle) && idle<end))) throw Error("请检查红线和怠速转速。");
+  if (c.rows || c.torque_curve) {
+    const rows=c.rows??tableRows(c.torque_curve);
+    if (rows.length<2 || rows.some(([n,t],i)=>!((validRpm(n) || (motor && n===0)) && n<=end &&
+        (!i || n*RAD>rows[i-1][0]*RAD) && t>=0 && Number.isFinite(n*t) && Number.isFinite(t*1.5))))
+      throw Error("至少需要两个不同的转速，扭矩非负，最大转速须在红线内。");
+    if (!motor && interpolate(rows,idle)<=0) throw Error("怠速点需要正扭矩。");
+    return rows;
+  }
+  if (motor) {
+    const base=p/(t*RAD), high=c.red_line_power_ratio??.8;
+    if (!(t>0 && p>0 && high>=0 && high<=1 && validRpm(base))) throw Error("请检查电磁扭矩、功率和红线功率比例。");
+    if (base>end*(1+1e-12)) throw Error("基速 "+Math.round(base)+" rpm 超出红线，峰值功率最多可填 "+Math.floor(t*end*RAD)+" W。");
+    return base*RAD<end*RAD ? [[0,t],[base,t],[end,high*p/(end*RAD)]] : [[0,t],[end,t]];
+  }
+  const [ta,tb] = pair(c.max_torque_rpm), [pa,pb] = pair(c.max_power_rpm);
+  const low = c.idle_rpm_torque_ratio ?? .5, high = c.red_line_power_ratio ?? .9;
+  if (!(idle<ta && ta<=tb && tb<=pa && pa<=pb && pb<=end))
+    throw Error("转速顺序应为怠速 < 扭矩平台 ≤ 功率平台 ≤ 红线。");
+  if (!(t>0 && p>0 && low>0 && low<=1 && high>=0 && high<=1)) throw Error("检查峰值和比例。");
+  if (p/(t*RAD)<tb*(1-1e-12) || p/(t*RAD)>pa*(1+1e-12))
+    throw Error("这组转速和扭矩对应的功率范围为 "+(t*tb*RAD/1000).toFixed(2)+"–"+(t*pa*RAD/1000).toFixed(2)+" kW。请调整峰值或平台端点。");
+  function sample(n) {
+    if (n<=ta) {
+      const u=(n-idle)/(ta-idle);
+      return t*(low+(1-low)*u*(1+u*(1-u)));
+    }
+    if (n<pa) {
+      const u=(n-tb)/(pa-tb), a=Math.max(0,p-t*tb*RAD)*(1-u), b=Math.max(0,t*pa*RAD-p)*u;
+      return (p-(a>0?a*(a/(a+b)):0))/(n*RAD);
+    }
+    const u=(n-pb)/(end-pb);
+    return p*(1-(1-high)*u*u)/(n*RAD);
+  }
+  const rows=[[idle,t*low]];
+  function append(n,value,depth=0) {
+    const [left,v]=rows.at(-1), mid=(left+n)*.5;
+    if (depth<10 && left<mid && mid<n) {
+      for (const u of [.25,.5,.75]) {
+        const at=left+(n-left)*u;
+        const diff=Math.abs(sample(at)-(v*left*(1-u)+n*value*u)/at);
+        if (diff>t*.001 || diff*at*RAD>p*.001) {
+          append(mid,sample(mid),depth+1);
+          append(n,value,depth+1);
+          return;
+        }
+      }
+    }
+    rows.push([n,value]);
+  }
+  append(ta,t);
+  if (tb>ta) rows.push([tb,t]);
+  if (pa>tb) append(pa,p/(pa*RAD));
+  if (pb>pa) rows.push([pb,p/(pb*RAD)]);
+  if (end>pb) append(end,p*high/(end*RAD));
+  return rows;
+}
+function interpolate(rows,n,motor=false) {
+  if (n<=rows[0][0]) return motor || n===rows[0][0] ? rows[0][1] : rows[0][1]*(n/rows[0][0]);
+  let a=0,b=rows.length;
+  while (a+1<b) {
+    const i=(a+b)>>1;
+    if (rows[i][0]<n) a=i; else b=i;
+  }
+  const [l,t]=rows[a];
+  if (b===rows.length) return t*(l/n);
+  const [r,v]=rows[b];
+  if (n===r) return v;
+  if (l===0) return t+(v-t)*(n/r);
+  return v+(v-t)*l/(r-l)*((n-r)/n);
+}
+function point(c,n,rows) {
+  const motor=!("idle_rpm" in c);
+  if (motor) n=Math.abs(n);
+  const w=n*RAD;
+  let drag=0;
+  for (let i=c.damping_factors.length-1;i>=0;--i) drag=drag*w+c.damping_factors[i];
+  drag*=motor?Math.min(n/200,1):Math.sign(n);
+  let torque=interpolate(rows??knots(c),n,motor);
+  if (motor && n>c.red_line_rpm) torque*=.5**((n-c.red_line_rpm)/(.1*c.red_line_rpm));
+  if (!motor) torque=(n>0 && n<=c.red_line_rpm ? torque : 0)+drag;
+  return {n,torque,drag};
+}
+function scan(c) {
+  const motor=!("idle_rpm" in c), rows=knots(c), end=c.red_line_rpm;
+  const start=motor ? 0 : Math.min(c.idle_rpm,rows[0][0]);
+  const anchors=motor && rows[0][0]>0 ? [[0,rows[0][1]],...rows] : rows;
+  const speeds=new Set([start,end,...anchors.map(([n])=>n)]);
+  const peak=(values,tail)=>{
+    const best=Math.max(...values), first=values.findIndex(v=>v>=best*(1-1e-9));
+    let last=first;
+    while (last+1<anchors.length && values[last+1]>=best*(1-1e-9)) ++last;
+    return [best,anchors[first][0],last===anchors.length-1 ? tail : anchors[last][0]];
+  };
+  let [t,nt,et]=peak(anchors.map(r=>r[1]),anchors.at(-1)[0]);
+  let [p,np,ep]=peak(anchors.map(([n,t])=>n*RAD*t/1000),end);
+  const [[,t0],[n1,t1]]=anchors;
+  if (motor && t1<.5*t0) {
+    const n=n1*(.5/(1-t1/t0)), apex=(.5*t0)*(n*RAD)/1000;
+    if (apex>=p) { p=apex; np=ep=n; }
+    speeds.add(n);
+  }
+  if (!(p>0 && Number.isFinite(p))) throw Error("曲线需要正的峰值功率。");
+  const cap={t,nt,et,p,np,ep};
+  if (motor) {
+    if (end>200) speeds.add(200);
+    t=p=-Infinity;
+    function sample(n) {
+      const r=point(c,n,rows), net=r.torque-r.drag;
+      if (net>t || (net===t && n<nt)) { t=net; nt=et=n; }
+      if (net*n*RAD/1000>p || (net*n*RAD/1000===p && n<np)) { p=net*n*RAD/1000; np=ep=n; }
+    }
+    speeds.forEach(sample);
+    const count=Math.min(Math.ceil(end),24000);
+    for (let i=1;i<count;i++) sample(end*(i/count));
+    speeds.add(nt).add(np);
+  }
+  for(let i=1;i<600;i++) speeds.add(start+(end-start)*i/600);
+  const points=[...speeds].sort((a,b)=>a-b).map(n=>point(c,n,rows));
+  return {start,end,points,rows,t,nt,et,p,np,ep,cap};
+}
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let presets = JSON.parse($("presets").textContent);
+if (!presets.length) presets = [
+  {name:"双平台示例", fields:{max_power:180000, max_torque:370, idle_rpm:800, idle_rpm_torque_ratio:.45,
+    max_torque_rpm:[1600,4300], max_power_rpm:[5000,6500], red_line_rpm:7000, red_line_power_ratio:.9, damping_factors:[8,.023,.000015]}},
+  {name:"AE86", fields:{idle_rpm:1200,red_line_rpm:7500,torque_curve:{"1200":55.5,"2000":78,"3000":109,"4000":135,"4800":148,"5200":150,"5800":148.9,"6300":145.8,"6600":140.260358,"7000":129,"7500":111.1},damping_factors:[5,.011,.000007]}},
+  {name:"Jeep", fields:{max_power:195000, max_torque:400, idle_rpm:750, idle_rpm_torque_ratio:.4,
+    max_torque_rpm:[3000,4200], max_power_rpm:5250, red_line_rpm:6000, red_line_power_ratio:.9, damping_factors:[9,.023,.000015]}},
+  {name:"mini EV", fields:{max_power:20000, max_torque:85, red_line_rpm:10000,
+    red_line_power_ratio:.8, damping_factors:[.12,.00036,.00000022]}},
+  {name:"SZN · 统领",fields:{max_power:50000,max_torque:105,red_line_rpm:10000,
+    red_line_power_ratio:.8,damping_factors:[.55,.002,.000001]}},
+  {name:"VN · 净化",fields:{red_line_rpm:10000,torque_curve:{"7600":108,"8640":95,"10000":68},
+    damping_factors:[.55,.002,.000001]}}
+];
+const copy = c => structuredClone(c);
+const fmt = (n, digits=1) => n.toFixed(digits);
+const rpmLabel = n => Math.round(n) + " rpm";
+const kind = c => "idle_rpm" in c ? "内燃机" : "电机";
+presets.forEach((p,i) => $("source").add(new Option(p.name + "  ·  " + kind(p.fields), i)));
+$("source").disabled = presets.length === 1;
+let source, c, baseline, current, reference, engine, dirty, sliders, series;
+let drawPending = false, fraction = 1;
+const plots = [$("torque"), $("power"), $("combined")];
+function fill(input) {
+  const pct = (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min));
+  input.style.setProperty("--v", (pct * 100 || 0) + "%");
+}
+function slider(key, label, min, max, step, unit="", index, column) {
+  const value = obj => column!==undefined ? obj[key]?.[index]?.[column] : index===undefined ? obj[key] : obj[key]?.[index];
+  const id = key+(index===undefined?"":"["+index+"]")+(column===undefined?"":"["+column+"]");
+  const box = document.createElement("div");
+  box.className = "control";
+  box.innerHTML = '<label class="field" for="'+id+'"><span>'+label+'<code>'+id+'</code></span>'+
+    '<output></output></label><input type="range" id="'+id+'">';
+  const input = box.querySelector("input"), output = box.querySelector("output");
+  input.step=step;
+  input.oninput=()=>{
+    if (column!==undefined) c[key][index][column]=input.valueAsNumber;
+    else if (index!==undefined) c[key][index]=input.valueAsNumber;
+    else c[key]=input.valueAsNumber;
+    update();
+    if(column!==undefined) { $("rpm").value=c[key][index][0]; syncPick(); }
+  };
+  $("fields").append(box);
+  sliders.push(()=>{
+    const v=value(c), initial=value(baseline);
+    if (column!==undefined) box.querySelector("code").textContent='torque_curve["'+c.rows[index][0]+'"]';
+    input.min=typeof min==="function"?min():min;
+    input.max=typeof max==="function"?max():max;
+    input.value=v;
+    fill(input);
+    output.textContent=Number(v.toPrecision(7))+(unit?" "+unit:"");
+    output.classList.toggle("changed",v!==initial);
+    input.title=typeof initial==="number" ? "基准 "+initial+" "+unit : label;
+  });
+}
+let selected=0, lastSpec;
+function syncPick() {
+  const pick=$("pick");
+  pick.replaceChildren();
+  c.rows.forEach(([n,t],i)=>pick.add(new Option((i+1)+"　"+Number(n.toFixed(3))+" rpm　"+Number(t.toFixed(3))+" N·m",i)));
+  pick.value=selected;
+  if (!engine) $("stall").hidden=c.rows[0][0]===0;
+}
+function controls() {
+  const host=$("fields");
+  host.replaceChildren();
+  sliders=[];
+  const top=Math.max(baseline.red_line_rpm,source.fields.red_line_rpm);
+  const table=c.rows;
+  $("format").parentElement.hidden=!!table;
+  $("asSpec").classList.toggle("active",!table);
+  $("asPoints").classList.toggle("active",!!table);
+  if (table) {
+    selected=Math.min(selected,table.length-1);
+    const bar=document.createElement("div");
+    bar.className="row";
+    bar.innerHTML='<select id="pick" aria-label="编辑控制点"></select><button id="insert">插点</button><button id="drop">删点</button>';
+    host.append(bar);
+    if (!engine) {
+      const stall=document.createElement("button");
+      stall.id="stall";
+      stall.className="link";
+      stall.textContent="＋ 插入零速点";
+      stall.onclick=()=>{table.unshift([0,table[0][1]]);choose(0);};
+      host.append(stall);
+    }
+    syncPick();
+    $("pick").onchange=()=>choose(Number($("pick").value));
+    $("drop").disabled=table.length<=2;
+    $("drop").onclick=()=>{table.splice(selected,1); choose(Math.min(selected,table.length-1));};
+    $("insert").onclick=()=>{
+      const i=selected===table.length-1?selected-1:selected;
+      const n=(table[i][0]+table[i+1][0])/2;
+      table.splice(i+1,0,[n,interpolate(table,n,!engine)]);
+      choose(i+1);
+    };
+    const high=Math.max(1,...table.map(r=>r[1]),reference.t);
+    slider("rows","点转速",selected===0 && !engine ? 0 : (table[selected-1]?.[0]??0)+.001,
+           ()=>table[selected+1]?table[selected+1][0]-.001:c.red_line_rpm,.001,"rpm",selected,0);
+    slider("rows",engine?"点净扭矩":"点电磁扭矩",0,Math.ceil(high*1.7),.01,"N·m",selected,1);
+  } else {
+    slider("max_torque",engine?"峰值扭矩":"峰值电磁扭矩",.1,Math.ceil(Math.max(reference.t,c.max_torque)*2),.1,"N·m");
+    slider("max_power",engine?"峰值功率":"峰值电磁功率",1,Math.ceil(Math.max(reference.p*1000,c.max_power)*2),1,"W");
+    if (engine) {
+      for(const [key,label] of [["max_torque_rpm","扭矩"],["max_power_rpm","功率"]]){
+        const span=Array.isArray(c[key]);
+        slider(key,label+(span?"平台起点":"峰值转速"),1,()=>c.red_line_rpm,1,"rpm",span?0:undefined);
+        const toggle=document.createElement("button");
+        toggle.className="link";
+        toggle.textContent=span?"单点":"平台";
+        toggle.onclick=()=>{c[key]=span?c[key][0]:pair(c[key]);controls();update();};
+        host.lastElementChild.querySelector("label span").append(toggle);
+        if (span) slider(key,label+"平台终点",()=>c[key][0],()=>c.red_line_rpm,1,"rpm",1);
+      }
+    }
+  }
+  if (engine) slider("idle_rpm","怠速转速",1,()=>c.red_line_rpm-1,1,"rpm");
+  slider("red_line_rpm","红线转速",()=>table ? Math.max(table.at(-1)[0],(c.idle_rpm??0)+1) : engine?c.idle_rpm+1:1,Math.ceil(top*2),1,"rpm");
+  if (engine && !table) slider("idle_rpm_torque_ratio","怠速扭矩比例",.001,1,.001);
+  if (!table) slider("red_line_power_ratio","红线功率比例",0,1,.001);
+  const details=document.createElement("details");
+  details.innerHTML="<summary>内阻系数 · 松油反拖</summary>";
+  host.append(details);
+  c.damping_factors.forEach((v,i)=>{
+    const span=3*(Math.abs(v)||.1**(3*i)), step=10**(Math.floor(Math.log10(span))-3);
+    slider("damping_factors",["恒定内阻","一次内阻","二次内阻"][i]??(i+" 次内阻"),Math.min(v,0),span,step,"",i);
+    details.append(host.lastElementChild);
+  });
+}
+function choose(i) {
+  selected=i;
+  controls();
+  update();
+  $("rpm").value=c.rows[i][0];
+}
+function asTable() {
+  const table={red_line_rpm:c.red_line_rpm,rows:copy(current.rows),damping_factors:[...c.damping_factors]};
+  if (engine) table.idle_rpm=c.idle_rpm;
+  return table;
+}
+$("asPoints").onclick=()=>{
+  if (c.rows) return;
+  lastSpec=copy(c);
+  c=asTable();
+  choose(c.rows.findIndex(([n])=>n===(engine?current.nt:current.cap.et)));
+};
+$("asSpec").onclick=()=>{
+  if (!c.rows) return;
+  const range=(a,b)=>a===b?a:[a,b];
+  if (engine && !lastSpec && current.nt<=c.idle_rpm) {
+    $("explain").textContent="扭矩峰值位于怠速或以下。请先调整点表或选择其他规格示例。";
+    return;
+  }
+  const {t,nt,et,p,np,ep}=current.cap;
+  const idle=c.idle_rpm, end=c.red_line_rpm;
+  const drag=c.damping_factors;
+  if (lastSpec) c=copy(lastSpec);
+  else {
+    c={red_line_rpm:end,max_torque:t,max_power:p*1000,damping_factors:drag,
+       red_line_power_ratio:Math.min(1,interpolate(current.rows,end,!engine)*end*RAD/(p*1000))};
+    if (engine) Object.assign(c,{idle_rpm:idle,max_torque_rpm:range(nt,et),max_power_rpm:range(np,ep),
+       idle_rpm_torque_ratio:Math.min(1,interpolate(current.rows,idle)/t)});
+  }
+  controls();
+  update();
+};
+function legend() {
+  const lines = [
+    ["net","当前净输出","teal","", r=>fraction*r.torque-r.drag],
+    ["base","基准净输出","base","6 4", r=>fraction*r.torque-r.drag],
+    ["gross",engine?"内阻前":"电磁输出","gross","2 4", r=>fraction*r.torque],
+  ];
+  if (source.trial) lines.push(["goal","试算净输出","goal","", r=>fraction*r.torque-(1-fraction)*r.drag]);
+  $("legend").replaceChildren();
+  series = lines.map(([id,label,color,dash,fn]) => {
+    const item = document.createElement("label"), ink = "var(--"+color+")";
+    item.style.color = ink;
+    item.innerHTML = '<input type="checkbox" checked><i></i>'+label;
+    if (dash) item.querySelector("i").style.borderTopStyle = id==="gross" ? "dotted" : "dashed";
+    const check = item.querySelector("input");
+    check.checked=!engine || id!=="gross";
+    check.onchange = draw;
+    $("legend").append(item);
+    return {id, ink, dash, fn, check};
+  });
+}
+function init() {
+  source = presets[$("source").selectedIndex];
+  engine = "idle_rpm" in source.fields;
+  c = copy(source.fields);
+  if (c.torque_curve) {
+    c.rows=tableRows(c.torque_curve);
+    delete c.torque_curve;
+  }
+  if (!engine && !c.rows) c.red_line_power_ratio??=.8;
+  if(engine && !c.rows) {
+    c.idle_rpm_torque_ratio??=.5;
+    c.red_line_power_ratio??=.9;
+  }
+  lastSpec=undefined;
+  selected=0;
+  $("kind").textContent = kind(c);
+  $("limitLabel").textContent = engine ? "扭矩控制点" : "峰值电磁功率";
+  $("scope").textContent = "静态轴端曲线，未计怠速调节、车控限转、传动损失" + (engine ? "。" : "与供电限制。");
+  const g = source.goal;
+  $("goal").textContent = g ? "固定试算参考　"+g[0]+" N·m @ "+rpmLabel(g[1])+"　/　"+g[2]+" kW @ "+rpmLabel(g[3]) : "";
+  $("load").value = 100;
+  fraction = 1;
+  legend();
+  pin();
+  $("rpm").value = current.np;
+}
+function pin() {
+  baseline = copy(c);
+  reference = scan(baseline);
+  controls();
+  update();
+}
+function delta(diff) {
+  if (Math.abs(diff) < .05) return "";
+  return '<span class="delta '+(diff<0?"neg":"")+'">'+(diff>0?"+":"")+fmt(diff)+'</span>';
+}
+function update() {
+  dirty=JSON.stringify(c)!==JSON.stringify(baseline);
+  sliders.forEach(sync=>sync());
+  $("reset").disabled=$("pin").disabled=!dirty;
+  $("hint").classList.remove("invalid");
+  $("asPoints").disabled=$("asSpec").disabled=false;
+  $("export").hidden=false;
+  $("asSpec").textContent=c.rows?(lastSpec?"返回规格":"按峰值拟合"):"峰值规格";
+  try {
+    current=dirty?scan(c):reference;
+  } catch (error) {
+    $("pin").disabled=$("asPoints").disabled=$("asSpec").disabled=$("export").hidden=true;
+    $("hint").classList.add("invalid");
+    $("explain").textContent=error.message+" 暂停绘图。";
+    $("charts").hidden=true;
+    $("t").textContent=$("p").textContent=$("limit").textContent="—";
+    $("nt").textContent=$("np").textContent=$("limitNote").textContent="";
+    return;
+  }
+  $("charts").hidden=false;
+  for (const key of ["t","p"]) {
+    $(key).textContent=fmt(current[key],current[key]<10?2:1);
+    const n=current["n"+key], end=current["e"+key];
+    $("n"+key).innerHTML=(end>n ? Math.round(n)+"–" : "")+rpmLabel(end??n)+(dirty?" "+delta(current[key]-reference[key]):"");
+  }
+  const cap=current.cap;
+  $("limit").textContent=engine?current.rows.length:fmt(cap.p,2);
+  $("limitUnit").textContent=engine?"点":"kW";
+  $("limitNote").textContent=engine?(c.rows?"由点表反算峰值":"由规格生成点表"):
+    (Math.round(cap.np)+(cap.ep>cap.np?"–"+Math.round(cap.ep):"")+" rpm");
+  $("explain").textContent=fraction===0?(engine?"零开度显示反拖阻力，曲线未包含怠速补油。":"零电门仅有机械内阻，反拖损耗不计入回充。"):
+    !engine?"峰值电磁扭矩 "+fmt(cap.t)+" N·m。"+(c.rows?
+      (c.rows[0][0]===0?"从静止到首个正转速点按扭矩插值。":"起步扭矩与首点相同。点「插入零速点」可单独调起步扭矩。")+"正转速点间按功率插值。":
+      "基速 "+rpmLabel(cap.et)+"，随后按功率插值。点「扭矩点表」可编辑起步和高转出力。"):
+    c.rows?"点击曲线上的点或用下拉框选点。相邻两点按功率线性插值，插点时保留当前曲线。":
+    "峰值均按满开净输出填写。选「平台」可单独调节起止转速。切换到扭矩点表可继续调整局部形状。";
+  const table=c.rows || $("format").checked;
+  const fields=table?{red_line_rpm:c.red_line_rpm,torque_curve:Object.fromEntries(current.rows),
+    damping_factors:c.damping_factors}:c;
+  if (table && engine) fields.idle_rpm=c.idle_rpm;
+  // 指定键顺序，避免序列化时整数转速全部排在小数转速前面。
+  const keys=table?[...Object.keys(fields),...current.rows.map(([n])=>String(n))]:null;
+  $("json").value=JSON.stringify(fields,keys,2)
+    .replace(/\[\s*([\d.e+-]+),\s*([\d.e+-]+)\s*\]/g,"[$1, $2]");
+  $("copied").textContent="";
+  const rpm=$("rpm");
+  rpm.min=current.start;
+  rpm.max=current.end;
+  draw();
+}
+$("format").onchange=update;
+$("copy").onclick=async()=>{
+  try {
+    await navigator.clipboard.writeText($("json").value);
+    $("copied").textContent="已复制";
+  } catch {
+    $("json").focus();$("json").select();
+    $("copied").textContent="请按 Ctrl / ⌘ + C";
+  }
+};
+// 各线共用转速和开度，基准按自己的怠速、红线截断。
+function stepFor(span, count) {
+  const d = span / count, unit = 10 ** Math.floor(Math.log10(d));
+  return unit * [1,1.5,2,2.5,4,5,8,10].find(x => x * unit >= d);
+}
+function plot(svg,panel) {
+  const dual=panel===2;
+  const width=svg.clientWidth, height=svg.clientHeight;
+  const left=width<500?40:54, right=width-(dual?left:24), top=dual?30:12, bottom=height-28;
+  const axes=dual?[0,1]:[panel], colors=["#00796e","#bb511a"];
+  const shown=series.filter(s=>s.check.checked && (s.id!=="base" || dirty));
+  let start=current.start,end=current.end;
+  const lines=[], high=[0,0],low=[0,0];
+  for (const s of shown) {
+    const points=s.id==="base"?reference.points:s.id==="goal"?source.trial.map(([n,torque,drag])=>({n,torque,drag:-drag})):current.points;
+    start=Math.min(start,points[0].n);
+    end=Math.max(end,points.at(-1).n);
+    for(const axis of axes) {
+      const xy=points.map(r=>{
+        const v=s.fn(r)*(axis?r.n*RAD/1000:1);
+        high[axis]=Math.max(high[axis],v);
+        low[axis]=Math.min(low[axis],v);
+        return [r.n,v];
+      });
+      const ink=dual?colors[axis]:s.ink;
+      lines.push({...s,xy,axis,ink});
+    }
+  }
+  const ticks=high.map((v,i)=>stepFor((v-low[i])||1,5));
+  const up=Math.max(...axes.map(i=>Math.ceil(high[i]/ticks[i]))), down=Math.min(...axes.map(i=>Math.floor(low[i]/ticks[i])));
+  const x=n=>left+(right-left)*(n-start)/(end-start);
+  const y=(v,i)=>bottom-(bottom-top)*(v/ticks[i]-down)/(up-down||1);
+  const line=(x1,y1,x2,y2,color,dash="")=>
+    '<path d="M'+x1+' '+y1+'L'+x2+' '+y2+'" stroke="'+color+'" stroke-dasharray="'+dash+'"/>';
+  const label=(x,y,text,anchor,color="#607480")=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+
+    '" font-size="11.5" fill="'+color+'">'+text+'</text>';
+  let content="";
+  if(dual) content+=label(left,15,"扭矩 / N·m","start",colors[0])+label(right,15,"功率 / kW","end",colors[1]);
+  for(let k=down;k<=up;++k) {
+    const row=y(k*ticks[0],0);
+    content+=line(left,row,right,row,k===0?"#aec3c7":"#e2e9eb");
+    for (const i of axes) {
+      const rhs=dual&&i;
+      content+=label(rhs?right+8:left-8,row+4,Number((k*ticks[i]).toPrecision(5)),rhs?"start":"end",dual?colors[i]:undefined);
+    }
+  }
+  const marks=[start,end], spacing=stepFor(end-start,Math.max(2,Math.min(8,(right-left)/78)));
+  for (let n=Math.ceil(start/spacing)*spacing;n<end;n+=spacing) {
+    if (x(n)-left>43 && right-x(n)>43) marks.push(n);
+  }
+  for(const n of marks) {
+    content+=line(x(n),top,x(n),bottom,"#e8edef")+label(x(n),bottom+19,Math.round(n),"middle");
+  }
+  let dots="";
+  for(const s of [...lines].reverse()) {
+    const i=s.axis;
+    const path=s.xy.map(([n,v])=>x(n).toFixed(2)+","+y(v,i).toFixed(2)).join(" ");
+    if (s.id==="net") {
+      if(!dual) content+='<polygon points="'+x(current.start)+','+y(0,i)+' '+path+' '+x(current.end)+','+y(0,i)+'" fill="var(--teal)" fill-opacity=".06"/>';
+      if (fraction===1) {
+        const n=i?current.np:current.nt, v=i?current.p:current.t;
+        dots+='<circle cx="'+x(n)+'" cy="'+y(v,i)+'" r="5" stroke="white" stroke-width="1.6" fill="'+s.ink+'"/>';
+      }
+    }
+    if (!i && c.rows && s.id===(!engine && shown.some(item=>item.id==="gross")?"gross":"net")) {
+      c.rows.forEach(([n],j)=>{
+        const v=s.fn(point(c,n,current.rows));
+        dots+='<circle data-index="'+j+'" cx="'+x(n)+'" cy="'+y(v,0)+'" r="'+(j===selected?6:3.7)+
+          '" fill="'+(j===selected?s.ink:"white")+'" stroke="'+s.ink+'" stroke-width="1.8" style="cursor:pointer"/>';
+      });
+    }
+    const dash=dual?({net:"",base:"6 4",gross:"2 4",goal:"9 3 2 3"})[s.id]:s.dash;
+    content+='<polyline data-line="'+s.id+'" points="'+path+'" stroke="'+s.ink+'" stroke-dasharray="'+dash+
+      '" stroke-opacity="'+(s.id==="net"?1:.7)+'" stroke-linejoin="round" stroke-width="'+(s.id==="net"?3:1.8)+'" fill="none"/>';
+  }
+  svg.innerHTML=content+dots+'<g class="cursor" style="pointer-events:none"></g>';
+  svg.onpointermove=e=>{
+    const px=e.clientX-svg.getBoundingClientRect().left;
+    $("rpm").value=start+(end-start)*(px-left)/(right-left);
+    cursor();
+  };
+  svg.onpointerdown=e=>{
+    if(e.target.hasAttribute("data-index")) choose(Number(e.target.dataset.index));
+    else svg.onpointermove(e);
+  };
+  svg.move=n=>{
+    let items=line(x(n),top,x(n),bottom,"#526a75","4 3");
+    for (const s of [...lines].reverse()) {
+      if (n<s.xy[0][0] || n>s.xy.at(-1)[0]) continue;
+      const i=s.xy.findIndex(row=>row[0]>=n), [b,v]=s.xy[i], [a,u]=s.xy[Math.max(0,i-1)];
+      const value=a===b?v:u+(v-u)*(n-a)/(b-a);
+      items+='<circle cx="'+x(n)+'" cy="'+y(value,s.axis)+'" r="3.8" fill="'+s.ink+'" stroke="white" stroke-width="1.2"/>';
+    }
+    svg.querySelector(".cursor").innerHTML=items;
+  };
+}
+function cursor() {
+  if ($("charts").hidden) return;
+  const rpm=$("rpm"), n=rpm.valueAsNumber;
+  fill(rpm);
+  $("rpmText").textContent=rpmLabel(n);
+  const here=point(c,n,current.rows);
+  const inRef=n>=reference.start && n<=reference.end;
+  const ref=inRef ? point(baseline,n,reference.rows) : here;
+  const v=fraction*here.torque-here.drag, base=fraction*ref.torque-ref.drag;
+  $("combinedText").innerHTML='<span style="color:#00796e">'+fmt(v)+' N·m</span>　<span style="color:#bb511a">'+fmt(v*n*RAD/1000)+' kW</span>'+
+    (!engine?'<span class="muted">　电磁 '+fmt(fraction*here.torque)+' / '+fmt(fraction*here.torque*n*RAD/1000)+'</span>':"")+
+    (dirty&&inRef?'　<span class="muted">基准 '+fmt(base)+' / '+fmt(base*n*RAD/1000)+'</span>':"");
+  plots.forEach((svg,i)=>{
+    if (dual!==(i===2)) return;
+    svg.move?.(n);
+    if(i<2) {
+      const k=i?n*RAD/1000:1;
+      $(svg.id+"Text").innerHTML='<span>'+rpmLabel(n)+'</span><b>净值 '+fmt(v*k)+'</b><span>基准 '+(inRef?fmt(base*k):"—")+'</span>'+(dirty&&inRef?delta((v-base)*k):"");
+    }
+  });
+}
+let dual=true;
+$("split").onclick=()=>{dual=!dual;draw();};
+function draw() {
+  if (drawPending) return;
+  drawPending = true;
+  requestAnimationFrame(()=>{
+    drawPending = false;
+    $("loadText").textContent = $("load").value+"%";
+    fill($("load"));
+    if ($("charts").hidden) return;
+    $("separate").hidden=dual;
+    $("combined").toggleAttribute("hidden",!dual);
+    $("combinedText").hidden=!dual;
+    $("legend").classList.toggle("dual",dual);
+    $("split").textContent=dual?"分图查看":"双轴合图";
+    if(dual) plot(plots[2],2);
+    else {plot(plots[0],0);plot(plots[1],1);}
+    cursor();
+  });
+}
+$("pin").onclick = pin;
+$("reset").onclick = () => { c = copy(baseline); lastSpec=undefined; controls(); update(); };
+$("restart").onclick = $("source").onchange = init;
+$("rpm").oninput = cursor;
+$("load").oninput = () => { fraction = $("load").valueAsNumber/100; update(); };
+new ResizeObserver(draw).observe($("charts"));
+init();
+</script>
+</body>
+</html>

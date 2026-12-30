@@ -1,6 +1,6 @@
 ---
 name: machine-max-powertrain-calibration
-description: 标定 Machine-Max 内容包载具的动力源、传动、车轮、悬挂和行驶阻力；从 JSON 估算极速、牵引力与悬挂钳位余量，检查给定的功率、加速、爬坡或极速目标，并定位参数瓶颈。适用于新载具配动力链、悬挂与性能回归；换挡顿挫、档位振荡及油门迟滞需另查控制逻辑。
+description: 标定 Machine-Max 内容包载具的动力源、传动、车轮、悬挂和行驶阻力。用离线滑条查看各参数对发动机与电机扭矩、功率曲线的影响，试算内燃机净输出目标。从 JSON 估算极速、牵引力与悬挂钳位余量，检查功率、加速、爬坡或极速目标。换挡顿挫、档位振荡及油门迟滞需另查控制逻辑。
 ---
 
 # Machine-Max 动力系统标定
@@ -16,6 +16,17 @@ description: 标定 Machine-Max 内容包载具的动力源、传动、车轮、
 - 内容包改动了 `*_engine.json`、`*_motor.json`、`*_gearbox.json`、`*_transmission.json`、`*_wheel_driver.json`、`*_track_driver.json`、部件质量、悬挂 `joint_attrs`（连接点 JSON）或轮胎材质之后。
 
 换挡顿挫、高低档来回跳和油门响应迟滞先查控制逻辑。松油门拖拽感还可能涉及动力源内阻参数，需结合滑行测试判断。
+
+## 用滑条看参数的影响
+
+直接用浏览器打开[动力曲线标定页](assets/curve-editor.html)，无需安装 Python。横轴是 rpm，左轴为扭矩 N·m，右轴为功率 kW。点「分图查看」可把两条曲线分开。JSON 功率使用 W。
+
+- 选双平台示例，拖动扭矩和功率平台的端点，观察两个峰值区间。点「单点」可以用一个转速表示峰值。若规格冲突，页面会提示可行功率区间。
+- 选 AE86，点击扭矩曲线上的点或用下拉框选点。拖动净扭矩和转速滑条，观察峰值如何移动。规格可展开为点表继续编辑。点「导出曲线字段」复制 JSON，把曲线字段作为一组写入发动机定义。点表拟合为规格时，只能保留两峰及端点信息，应先保存需要的局部形状。
+- 选 SZN，拖动峰值扭矩和功率，观察基速与红线的关系。点「扭矩点表」可以分段调整出力。
+- 选 VN，切换「电磁输出」查看电磁曲线与净输出的差距。点「插入零速点」调起步扭矩，把开度拖到零查看机械反拖。点「导出曲线字段」复制电机 JSON。
+
+双轴图用青绿色表示扭矩，橙色表示功率。实线是当前输出，虚线是同开度的基准，点线是内阻前输出，电机的点线表示电磁输出。点「设为基准」固定一组参数，「恢复基准」回到该组参数，「载入初值」回到示例。顶部峰值按满开计算，游标按所选开度读数。转动惯量影响升降转速度，稳态曲线与惯量无关。
 
 ## 先读一辆常规车
 
@@ -64,7 +75,7 @@ python scripts/calibrate.py --pack Machine-Max_Civilian --template ae86
 | `C_rr` | 轮胎材质的 `rolling_friction`；履带车读履带配件的材质 | 滚阻、滑行减速 |
 | `μ` | 轮胎或履带配件的纵向 `friction` × 地面方块 `friction` | 附着上限 `μg` |
 
-用服务器 `[simulation].engagement_compression` 的生效值计算风阻。正面压差阻力为 `½ρ Cd·A (Kv)²`。第一方地面件的二阶系数通常取参考值的 1/3，Senna GTR 专属件的前向二阶阻力系数取参考值的 1/12，其余方向二阶阻力和简易升力系数取 1/9。脚本和 `--cd-area` 都直接使用包内系数对应的面积，只在计算气动力时应用 K²。低速黏性项、遮挡和跨音速额外增益由实车复核。
+正面压差阻力为 `½ρ Cd·A v²`。`v` 取世界空速（格/秒），`Cd·A` 取包内气动点的阻力面积之和或 `--cd-area` 指定值。交战尺度只用于投射物。低速黏性项、遮挡和跨音速增益用实车复核。
 
 `Cd·A` 不能只按模型量：每个子零件都有一个气动点，`hydrodynamics` 没写时按默认系数 `[0.1, 1.0]` 计，所以「车壳 + 轮子 + 车门各算一遍」才是游戏里的阻力口径。写了系数的零件按自己的值替换，遮挡会把实际阻力再压低一档，脚本不复现遮挡，给出的 `Cd·A` 因此是上界。
 
@@ -81,8 +92,8 @@ python scripts/calibrate.py --pack Machine-Max_Civilian --template ae86
 ## 标定顺序
 
 1. **目标极速 → 最高档传动比**：让目标车速略低于红线，并计入挡位、终传比与传动箱输出端。纯诊断时跳过反推，直接读取当前传动比。
-2. **目标极速处的阻力 → 功率下界**：用气动、滚阻和内阻估算所需功率。0.85 是设计余量假设，并非脚本算出的传动效率。
-3. **给定功率与转速 → 动力源曲线**：检查峰值扭矩、峰值功率、转速区间与 `max_power` 是否相容。
+2. **目标车速下的功率需求**根据气动和滚阻计算。内燃机对照轴端净功率，电机按电磁功率口径另计内阻。0.85 为设计余量假设。
+3. **动力源曲线**按可用信息选规格或扭矩点表。内燃机填净扭矩，电机填电磁扭矩。核实峰值、平台端点和红线。
 4. **爬坡或附着目标 → 一档传动比**：按驱动轮载荷估算附着上限，再检查轮端力矩限幅；实际载荷分配需游戏内验证。
 5. **一档到最高档的跨度 → 档数**：相邻档传动比差可作初筛；换挡收益还须结合两档转速对应的扭矩曲线。
 6. **回填验算**：逐档标注动力源、轮端限幅或附着中先到的约束。档位表加速度尚未扣行驶阻力。
@@ -91,7 +102,8 @@ python scripts/calibrate.py --pack Machine-Max_Civilian --template ae86
 
 ## 参数与模型速查
 
-- 内燃机的 `max_power`（W）会限制实际扭矩；它应与限幅后曲线的峰值功率相符。电机的 `max_power`（W）与 `max_torque`（N·m）共同决定基速，`red_line_power_ratio` 决定高转功率衰减。曲线形状、端点与转速换算见[工程模型 §六](references/engineering-model.md)。
+- 内燃机填 `max_torque`、`max_torque_rpm`、`max_power`、`max_power_rpm`，或只用 `torque_curve` 指定满开净扭矩点表。点表用转速字符串作键、N·m 数值作值，例如 `{"800": 75, "3200.5": 145, "6000": 106}`。键按转速数值排序。两种写法互斥，内阻已计入内燃机满开净曲线。
+- 电机可填 `max_power`（W）、`max_torque`（N·m）、`red_line_rpm`，`red_line_power_ratio` 默认 0.8。也可用 `torque_curve` 填电磁扭矩点表，省略峰值和比例字段。省略零速点时起步扭矩取首点值。显式填写 `"0"` 时首段按扭矩线性插值，正转速点之间按功率插值。详见[工程模型 §六](references/engineering-model.md)。
 - `max_drive_force`、`max_brake_force` 是轮端力矩（N·m），牵引力还要除以模型轮半径。传动比包含挡位、终传比和传动箱输出端；两驱车的附着上限只计驱动轮载荷。完整驱动力链与单位表见[工程模型 §一、§二与单位速查](references/engineering-model.md)。
 - 履带车读的是 `max_drive_torque`、`max_brake_torque` 与 `max_speed`：前两者同样是轴端力矩，`max_speed` 是主动轮角速度上限（rad/s），乘主动轮半径后是一条独立的极速上限。两条履带都驱动，附着按全车重量计。
 - 气动、滚阻和动力源内阻分别建模；`Cd·A` 由各子零件的前向二阶系数与投影面积求和，未复现游戏内遮挡。阻力公式与默认值见[工程模型 §三](references/engineering-model.md)。
@@ -122,10 +134,10 @@ python scripts/calibrate.py --pack Machine-Max_Civilian --template ae86
 
 | 指标 | 阈值 | 不达标时的第一嫌疑 |
 |---|---|---|
-| 动力源净功率比 `P_net,peak / P_curve,peak` | ≥ 0.85（参考） | 动力源内阻过大；此项不含传动与轮端夹紧 |
+| 净功率峰值处的净功率 / 内阻前功率 | ≥ 0.85（参考） | 核对内阻和反拖，此项不含轮端与传动损失 |
 | 一档附着利用率 `F / F_grip,driven` | 0.85 ~ 0.95（参考） | 过低查一档传动比或扭矩；过高查打滑风险 |
 | 相邻档总传动比差 | ≥ 15%（参考） | 档位过密；实际换挡收益须按两档曲线另算 |
-| `max_power` 与曲线偏差 | ≤ 1% | 参数填错 |
+| 满开峰值与设计目标 | 以目标允差为准 | 核实单位、平台与点表 |
 | 驱动加速度 / 制动减速度的比值 | 0.7 ~ 1.0（参考） | 两者严重不对称时查轮端力矩限幅 |
 | 极速 | 相对目标 ±5% | 最高档总传动比，其次 `Cd·A` |
 | `0→x` 加速时间 | 相对目标 ±10% | 比功率不足，或一档之后的级比过大 |
@@ -151,7 +163,7 @@ python scripts/calibrate.py --pack Machine-Max_Civilian --template ae86
 - 每个上限都写清了它绑定在哪一档、哪个速度点。
 - 残差表没有负项；有负项时写明了放松的是哪条软约束。
 - 报告里的面积、整备质量、传动比与实际 JSON 一致；乘员质量假设单独列明。
-- 核对 `max_power` 与曲线峰值，标出限功率开始生效的转速。
+- 核对曲线峰值与标称值，记录峰值区间、红线净矩和开度为零时的反拖。
 - 结论中的阻力三项各自有来源，没有合并成单一系数。
 
 ## 脚本
@@ -163,7 +175,7 @@ python scripts/calibrate.py --pack Machine-Max_Civilian --template ae86
 | 入口 | 回答什么 | 什么时候用 |
 |---|---|---|
 | `calibrate.py` | 档位表、估算极速、动力源净功率比、约束残差 | 配动力链、检查给定需求 |
-| `curve.py` | 扭矩/功率曲线的形状：峰值落点、功率带宽度、`max_power` 削不削扭矩 | 只调引擎或电机，不看车 |
+| `curve.py` | 扭矩和功率图、峰值区间、功率带、规格转点表与净输出试算 | 按模板或单个动力源检查曲线 |
 | `drag.py` | 逐子零件前向面积、阻力系数与 `Cd·A`，各速度点的阻力与所需功率 | 极速不够、判断哪块最吃风 |
 | `gears.py` | 挡位 × 终传比 × 传动箱减速比，以及各档红线车速 | 只调传动，动力源还没定 |
 | `suspension.py` | 静挠度、行程占用、关节钳位下限与 ζ | 改悬挂、换轮子质量、车压得太低或过坎发跳 |
@@ -180,10 +192,29 @@ python scripts/suspension.py --pack Machine-Max_2S38          # 悬挂钳位与�
 
 Windows 上 `python` 有时是应用商店的占位程序（直接退出、无输出），改用 `py -3` 或 `python3`。
 
-`curve.py` 也能不经过整车，直接点名一个定义：`--subsystem machine_max:k17_engine`。它给出两个值得单看的形状指标：
+### 绘制扭矩和功率曲线
 
-- **功率带**：功率不低于峰值 90% 的转速区间。区间窄说明换挡落差不能过大，否则换完档可能掉出功率带。
-- **`max_power` 削扭矩起点**：功率上限真的开始压制折线扭矩的转速。有起点就说明高转段调 `max_torque` 已经无效，只有 `max_power` 管用。
+作者想试调时，优先提供滑条页。以指定动力源为初值时，在技能目录下运行以下命令。
+
+```bash
+python scripts/curve.py --pack Machine-Max_Civilian --template ae86 --plot ae86.svg
+python scripts/curve.py --pack Machine-Max_Civilian --template ae86 --plot ae86.html
+python scripts/curve.py --pack Machine-Max_Civilian --template ae86 --plot target.html --target 155 5200 101 6700
+python scripts/curve.py --pack Machine-Max_K17 --export-curve k17-points.json
+python scripts/curve.py --pack Machine-Max_Civilian --template szn --export-curve szn-points.json
+python scripts/curve.py --pack Machine-Max_Civilian --template vn --plot motor.html
+```
+
+`--plot` 输出 SVG 静态图或 HTML 离线滑条页，可配合控制台报告、`--json`、`--csv` 使用。`--export-curve` 在新文件中写出红线和扭矩点表，内燃机还包含怠速。将片段写入型号时去掉峰值与比例字段，保留型号的惯量、内阻和其他配置。图中假定满耐久，未计怠速调节、车控限转、换挡和电机供电限制。
+
+`--target` 为内燃机叠加固定试算参考，四个数依次是峰值净扭矩（N·m）、扭矩峰转速（rpm）、峰值净功率（kW）、功率峰转速（rpm）。参考线采用当前怠速扭矩比例和 0.9 的红线功率比例。目标只用于绘图，峰值需满足[工程模型 §6.1](references/engineering-model.md)的约束。
+
+`curve.py` 也能用 `--subsystem k17:k17_engine` 直接指定动力源。读图时再核对报告中的两项指标。
+
+- **功率带**取包含首个峰值、功率至少为峰值 90% 的连续区间。检查相邻挡升挡后能否落在这个区间。
+- **扭矩储备**取峰值扭矩与红线扭矩之比，内燃机按净扭矩、电机按电磁扭矩计算。另查怠速或目标起步转速的净矩，判断低挡牵引力是否充足。
+
+### 整车约束
 
 `calibrate.py` 带需求时追加参数，会多输出一张残差表：
 
@@ -201,13 +232,12 @@ python scripts/calibrate.py --pack Machine-Max_K17 \
 | `--accel` | `50:3.0` 表示 0→50 km/h 用 3 秒 |
 | `--grade` / `--gears` | 最大爬坡度（度）、给定档位数 |
 | `--cd-area` | 直接指定前向 `Cd·A`（m²），覆盖包内气动点 |
-| `--engagement-compression` | `calibrate.py` 和 `drag.py` 使用的服务端交战尺度 K，1 到 8，默认 3 |
 | `--occupant-mass` | 单名乘员质量，默认 60 kg；空车用 0 |
 | `--json` / `--strict` | 输出 JSON；有残差为负时退出码 1（可进 CI） |
 
-`drag.py` 与 `calibrate.py` 都认 `--cd-area`，`drag.py` 另有 `--speeds` 给速度点，`--occupant-mass` 与整车标定同口径；`curve.py` 的 `--points` 控制采样点数、`--step` 控制 CSV 的转速步长。`suspension.py` 的 `--load-members` 覆盖「承重成员数」的推断（缺省按 `equilibrium < 0` 的连接点计），`--strict` 在任一行被钳位、坐限位或余量不足时退出码 1。五个入口都认 `--json` 与 `--list`。
+`drag.py` 与 `calibrate.py` 都认 `--cd-area`，`drag.py` 另有 `--speeds` 给速度点，`--occupant-mass` 与整车标定同口径；`curve.py` 的 `--points` 控制采样点数、`--step` 控制 CSV 的转速步长。CSV 中 `torque_nm` 与 `power_w` 取内阻前的值，`net_torque_nm` 与 `net_power_w` 取轴端净值。`suspension.py` 的 `--load-members` 覆盖「承重成员数」的推断（缺省按 `equilibrium < 0` 的连接点计），`--strict` 在任一行被钳位、坐限位或余量不足时退出码 1。五个入口都认 `--json` 与 `--list`。
 
-JSON 的 `power_source.power_util` 是 `peak_net_power / peak_curve_power`，只衡量动力源内阻；它不代表轮端功率利用率或传动效率。
+JSON 的 `power_source.power_util` 在净功率峰值转速上计算 `P_net / (P_net + D·ω)`。它表示动力源克服内部阻力后的功率占比，与传动效率、轮端可用功率分别核算。
 
 脚本算与不算的边界：
 
@@ -217,7 +247,7 @@ JSON 的 `power_source.power_util` 是 `peak_net_power / peak_curve_power`，只
 | 前向 `Cd·A`（各子零件气动点求和）、逐零件分解 | 游戏内遮挡折减：求和结果不含遮蔽，是阻力的上界 |
 | 逐档 `τ_w`、牵引力、加速度、绑定约束 | 游戏内实测 |
 | 极速（红线、驱动端限速、功率平衡）、动力源净功率比 | 轮端峰值功率及真实传动效率 |
-| 单个内燃机或电机的曲线、功率带和削扭矩起点 | 多动力源联合出力、电池实时供电和回充 |
+| 单个内燃机或电机的曲线、峰值区间和功率带 | 多动力源联合出力、电池实时供电和回充 |
 | 轮式与履带两种驱动端：车轮按占比折附着，履带按全车重量 | 履带接地压力分布与滑转：牵引力按均分估算 |
 | 变速箱挡位 × 终传比 × 传动箱减速比，以及没有变速箱的单速车 | 各输出端减速比不一致时的转速/扭矩分化：按均值折算并点名 |
 | 悬挂静挠度、行程占用、钳位下限与 ζ | 游戏内实际车高，以及过坎、落地的动态行程 |

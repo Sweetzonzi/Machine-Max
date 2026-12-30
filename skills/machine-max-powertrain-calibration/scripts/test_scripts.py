@@ -13,7 +13,9 @@ import io
 import json
 import math
 import sys
+import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 from pathlib import Path
 
@@ -23,6 +25,7 @@ import curve  # noqa: E402
 import drag  # noqa: E402
 import gears  # noqa: E402
 import mmcal  # noqa: E402
+from mmcal.curve_plot import target_curve, write_plot  # noqa: E402
 import suspension  # noqa: E402
 
 PACK_ROOT = Path(__file__).resolve().parents[3] / "src/main/resources/spark_modules"
@@ -105,7 +108,7 @@ class K17Test(unittest.TestCase):
         self.assertAlmostEqual(source["peak_power"], 551521.0, delta=200.0)
         self.assertAlmostEqual(source["peak_rpm"], 2401.0, places=0)
         self.assertAlmostEqual(source["power_util"], 0.937, delta=0.005)
-        # max_power 是硬上限，必须与曲线峰值一致（≤1%）
+        # 满负荷曲线必须达到标称净功率（≤1%）
         self.assertLess(abs(source["max_power"] - source["peak_power"]) / source["max_power"], 0.01)
 
     def test_gears(self):
@@ -118,10 +121,30 @@ class K17Test(unittest.TestCase):
 
     def test_top_speed(self):
         top = self.data["top_speed"]["top"]
-        self.assertAlmostEqual(top["red_kmh"], 100.1, delta=0.2)
-        self.assertAlmostEqual(top["kmh"], 72.19, delta=0.2)
-        self.assertEqual(top["bound"], "功率")
-        self.assertEqual(top["gear"], 7)
+        vehicle = self.data["vehicle"]
+        gears = self.data["gearbox"]["gears"]
+        red = self.data["power_source"]["red_line_rpm"]
+        expected = red * math.pi / 30 * vehicle["radius"] / gears[-1]["ratio"] * mmcal.KMH
+        self.assertAlmostEqual(top["red_kmh"], expected)
+        self.assertAlmostEqual(top["kmh"], expected)
+        self.assertEqual(top["bound"], "红线")
+        self.assertEqual(top["gear"], len(gears))
+        self.assertGreater(top["forces"]["traction"], top["forces"]["aero"] + top["forces"]["rolling"])
+
+    def test_drag_area_can_limit_top_speed_before_redline(self):
+        """把红线车速处的压差阻力设为净牵引力的两倍，验证功率平衡根。"""
+        top = self.data["top_speed"]["top"]
+        area = 2 * top["forces"]["traction"] / (.5 * mmcal.RHO * (top["kmh"] / mmcal.KMH) ** 2)
+        args = ["--pack", "Machine-Max_K17", "--pack-root", str(PACK_ROOT),
+                "--cd-area", str(area), "--json"]
+        loaded = run_json(calibrate, args)["top_speed"]["top"]
+        empty = run_json(calibrate, args + ["--occupant-mass", "0"])["top_speed"]["top"]
+        self.assertLess(loaded["kmh"], empty["kmh"])
+        self.assertLess(empty["kmh"], top["kmh"])
+        for row in (loaded, empty):
+            self.assertEqual(row["bound"], "功率")
+            drag_n = .5 * mmcal.RHO * area * (row["kmh"] / mmcal.KMH) ** 2
+            self.assertAlmostEqual(row["forces"]["traction"], drag_n + row["forces"]["rolling"])
 
     def test_aero_defaults_to_unit_coefficient(self):
         part = SimpleNamespace(hydro=None, projected_area=(2, 3, 4), hitboxes={},
@@ -133,10 +156,9 @@ class K17Test(unittest.TestCase):
     def test_ground_pack_uses_tuned_coefficient(self):
         vehicle = self.data["vehicle"]
         self.assertEqual(vehicle["aero_source"], "pack")
-        self.assertAlmostEqual(vehicle["cd_area"], vehicle["area_sum"]["z"] / 3, places=5)
-        self.assertEqual(vehicle["engagement_compression"], 3)
+        self.assertNotIn("engagement_compression", vehicle)
         top = self.data["top_speed"]["top"]
-        expected = .5 * 1.29 * vehicle["cd_area"] * (3 * top["kmh"] / 3.6) ** 2
+        expected = .5 * mmcal.RHO * vehicle["cd_area"] * (top["kmh"] / mmcal.KMH) ** 2
         self.assertAlmostEqual(top["forces"]["aero"], expected, places=5)
 
     def test_empty_vehicle_uses_empty_mass_in_physics(self):
@@ -146,9 +168,11 @@ class K17Test(unittest.TestCase):
         self.assertEqual(empty["vehicle"]["operating_mass"], empty["vehicle"]["mass"])
         self.assertGreater(empty["gearbox"]["gears"][0]["accel"],
                            self.data["gearbox"]["gears"][0]["accel"])
-        # 质量只通过滚阻与加速影响极速，减重后极速略升
-        self.assertGreater(empty["top_speed"]["top"]["kmh"],
-                           self.data["top_speed"]["top"]["kmh"])
+        # 红线约束下，空车滚阻较小，同一传动比的红线车速相同。
+        light, loaded = empty["top_speed"]["top"], self.data["top_speed"]["top"]
+        self.assertEqual(light["kmh"], loaded["kmh"])
+        self.assertAlmostEqual(loaded["forces"]["rolling"] - light["forces"]["rolling"],
+                               self.data["vehicle"]["occupant_mass"] * mmcal.G * self.data["vehicle"]["c_rr"])
         self.assertIn("## 摘要", self.text)
 
     def test_wheel_torque_limit_caps_gear_force(self):
@@ -193,8 +217,14 @@ class TransmissionTest(unittest.TestCase):
 
     def test_mini_ev_top_speed(self):
         top = self.mini["top_speed"]["top"]
-        self.assertAlmostEqual(top["kmh"], 57.23, delta=0.5)
-        self.assertAlmostEqual(top["red_kmh"], 162.7, delta=0.5)
+        forces = top["forces"]
+        vehicle = self.mini["vehicle"]
+        expected = math.sqrt((forces["traction"] - forces["rolling"]) /
+                             (.5 * mmcal.RHO * vehicle["cd_area"]))
+        self.assertAlmostEqual(top["kmh"], expected * mmcal.KMH)
+        self.assertLess(top["kmh"], top["red_kmh"])
+        self.assertAlmostEqual(top["red_kmh"], self.mini["power_source"]["red_line_rpm"]
+                               * math.pi / 30 * vehicle["radius"] / self.mini["transmission"]["ratio"] * mmcal.KMH)
         self.assertEqual(top["bound"], "功率")
 
     def test_k17_ratio_is_one(self):
@@ -237,15 +267,243 @@ class MotorTest(unittest.TestCase):
         self.assertAlmostEqual(self.motor.raw_torque(5000.0), self.motor.torque(5000.0))
 
 
+    def test_motor_spec_and_map_share_the_same_curve(self):
+        spec = self.motor
+        fields = spec.fields(points=True)
+        self.assertEqual(set(fields), {"red_line_rpm", "torque_curve"})
+        self.assertEqual(len(fields["torque_curve"]), 2)
+        table = mmcal.Motor(**fields, damping=spec.damping)
+        for rpm in (0, 25, -500, -spec.base_rpm, spec.base_rpm, 6500, 10000, -11000):
+            self.assertAlmostEqual(table.torque(rpm), spec.torque(rpm))
+        self.assertEqual(table.max_torque_rpm, 0)
+        self.assertAlmostEqual(table.torque_end, spec.base_rpm)
+        self.assertEqual(table.fields(), fields)
+
+    def test_motor_stall_segment_reaches_peak_between_points(self):
+        motor = mmcal.Motor(torque_curve={"1000": 0, "0": 200}, damping=[1])
+        self.assertEqual(motor.max_power_rpm, 500)
+        self.assertAlmostEqual(motor.max_power, 50000 * math.pi / 30)
+        self.assertAlmostEqual(motor.torque(-250), 150)
+        self.assertEqual(motor.torque(1000), 0)
+        self.assertEqual(motor.net_torque(1000), -1)
+        lo, hi, peak, _ = curve.power_band(motor)
+        self.assertAlmostEqual(lo, 500 * (1 - math.sqrt(.1)))
+        self.assertAlmostEqual(hi, 500 * (1 + math.sqrt(.1)))
+        self.assertAlmostEqual(peak, motor.max_power)
+        self.assertEqual(curve.rows_csv(motor, 100)[0][:2], (0, 200))
+
+    def test_motor_power_band_and_decimal_keys(self):
+        motor = mmcal.Motor(torque_curve={"5000": 40, "2500": 0, "1000.5": 200, "2001": 100},
+                            red_line_rpm=6000)
+        lo, hi, _, at = curve.power_band(motor)
+        self.assertAlmostEqual(lo, .9 * 1000.5)
+        self.assertAlmostEqual(hi, 2001 + 499 * .1)
+        self.assertEqual(at, 1000.5)
+        self.assertEqual(motor.power_end, 2001)
+        self.assertAlmostEqual(motor.curve_power(6000), motor.curve_power(5000))
+        self.assertAlmostEqual(motor.curve_power(6600), motor.curve_power(5000) * .5)
+        self.assertIn("1000.5", motor.fields()["torque_curve"])
+        self.assertNotIn("0", motor.fields()["torque_curve"])
+        _, data = curve.report_text("motor", motor, 7)
+        self.assertEqual(data["mode"], "torque_curve")
+        self.assertEqual(data["power_peak_end_rpm"], 2001)
+
+    def test_motor_rejects_invalid_combinations(self):
+        points = {"0": 12, "400": 10}
+        for bad in ({"max_power": 1200}, {"max_torque": 100}, {"red_line_power_ratio": .8},
+                    {"red_line_rpm": 300}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                mmcal.Motor(torque_curve=points, **bad)
+        for bad in ({}, {"0": 100}, {"0": 5, "0.0": 4}, {"0": 10, "1e-999": 4},
+                    {"0": 0, "1": 0}, {"1": 10, "2": -1}, {"-1": 10, "2": 1}, {"0": math.inf, "1": 1}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                mmcal.Motor(torque_curve=bad)
+        with self.assertRaises(ValueError):
+            mmcal.Motor(1e6, 100, 2000)
+
+    def test_motor_table_editor_keeps_only_map_and_shared_fields(self):
+        motor = mmcal.Motor(torque_curve={"0": 170, "1250.25": 125, "5000": 45}, source="demo:motor")
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "motor.html"
+            write_plot(page, motor, "motor")
+            html = page.read_text(encoding="utf-8")
+            data = html.split('<script id="presets" type="application/json">')[1].split("</script>")[0]
+            preset, = json.loads(data)
+            self.assertEqual(preset["fields"], dict(motor.fields(), damping_factors=motor.damping))
+            self.assertNotIn("max_power", preset["fields"])
+            self.assertNotIn("idle_rpm", preset["fields"])
+
+
+class CurvePlotTest(unittest.TestCase):
+    """用构造的扭矩和功率目标检查试算曲线，独立于具体车包。"""
+
+    def setUp(self):
+        self.demo = dict(max_power=80000, max_torque=180, idle_rpm=800, idle_rpm_torque_ratio=.4,
+                         max_torque_rpm=3200, max_power_rpm=5500, red_line_rpm=7000,
+                         red_line_power_ratio=.6, damping_factors=[5, .01])
+        self.engine = mmcal.Engine(self.demo, "demo:a&b")
+
+    def test_table_peaks_are_exact_and_mixed_modes_fail(self):
+        rows = {"4000": 0, "3000": 120, "2001.5": 150, "800": 65, "2400": 150}
+        engine = mmcal.Engine(dict(torque_curve=rows), "demo:points")
+        self.assertEqual(engine.max_torque_rpm, 2001.5)
+        self.assertEqual(engine.torque_end, 2400)
+        self.assertEqual(engine.max_power_rpm, 2400)
+        self.assertEqual(engine.power_end, 3000)
+        self.assertAlmostEqual(engine.net_power(2630), 360000 * math.pi / 30)
+        self.assertEqual(engine.torque(4001), 0)
+        self.assertEqual(engine.fields()["torque_curve"], rows)
+        self.assertEqual(list(engine.fields()["torque_curve"]), ["800", "2001.5", "2400", "3000", "4000"])
+        self.assertEqual(engine.red_line_rpm, 4000)
+        for field in self.demo.keys() & set(mmcal.Engine.spec_fields):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                mmcal.Engine({"torque_curve": rows, field: self.demo[field]}, "demo:bad")
+
+    def test_fractional_rpm_export_round_trip(self):
+        engine = mmcal.Engine(dict(self.demo, max_torque_rpm=3210.125), "demo:decimal")
+        exported = json.loads(json.dumps(engine.fields(points=True)))
+        self.assertIn("3210.125", exported["torque_curve"])
+        self.assertEqual(mmcal.Engine(exported, "demo:expanded").points, engine.points)
+
+    def test_invalid_points_and_incompatible_ranges(self):
+        for bad in ({}, {"500": 1}, {"500": 1, "500.0": 2}, {"500": 0, "501": 2},
+                    {"500": 1, "700": -1}, {"300": 5, "700": float("inf")}, {"0": 1, "700": 2},
+                    {"rpm": 1, "700": 2}, {"1e999": 1, "700": 2}, [[500, 1], [700, 2]]):
+            with self.subTest(rows=bad), self.assertRaises(ValueError):
+                mmcal.Engine(dict(torque_curve=bad), "demo:bad")
+        for kwargs in (dict(max_power=50000), dict(max_torque_rpm=[3100, 3050]),
+                       dict(max_power_rpm=[3800, 5500]), dict(max_power_rpm=[5500, 7200])):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                mmcal.Engine(dict(self.demo, **kwargs), "demo:bad")
+
+    def test_expansion_preserves_power_and_high_drag_does_not_cut_full_load(self):
+        spec = dict(self.demo, max_torque_rpm=[2500, 3200], max_power_rpm=[5400, 6000])
+        engine = mmcal.Engine(spec, "demo:spec")
+        table = mmcal.Engine(dict(engine.fields(points=True), damping_factors=[100]), "demo:table")
+        self.assertEqual(table.max_torque_rpm, 2500)
+        self.assertEqual(table.torque_end, 3200)
+        self.assertEqual(table.max_power_rpm, 5400)
+        self.assertEqual(table.power_end, 6000)
+        self.assertAlmostEqual(table.max_power, spec["max_power"])
+        self.assertAlmostEqual(table.net_torque(3000), spec["max_torque"])
+        self.assertLess(table.power_utilization(), engine.power_utilization())
+        for rpm, gross, drag, net, power, net_power in curve.rows_csv(table, 125):
+            self.assertAlmostEqual(gross - drag, net)
+            self.assertAlmostEqual(net, engine.torque(rpm))
+            self.assertAlmostEqual(power - net_power, drag * rpm * math.pi / 30)
+        for n in range(0, 7100, 7):
+            self.assertEqual(table.net_torque(n), engine.net_torque(n))
+            self.assertLessEqual(table.net_power(n), spec["max_power"] + 1e-8)
+
+    def test_table_power_band_stops_at_first_valley(self):
+        engine = mmcal.Engine(dict(torque_curve={"500": 20, "2000": 200, "3000": 0, "4000": 100}),
+                              "demo:two")
+        lo, hi, peak, at = curve.power_band(engine)
+        self.assertEqual(at, 2000)
+        self.assertLess(lo, at)
+        self.assertAlmostEqual(hi, 2100)
+        self.assertAlmostEqual(engine.net_power(lo), .9 * peak)
+        self.assertAlmostEqual(engine.net_power(hi), .9 * peak)
+
+    def test_target_peaks_and_redline(self):
+        # 两峰之间的恒扭矩线和恒功率线交点分别靠近左端、居中、靠近右端。
+        for cross in (3300, 4500, 5700):
+            rated_kw = 175 * cross * math.pi / 30000
+            torque = target_curve(self.engine, 175, 3200, rated_kw, 5800)
+            self.assertAlmostEqual(torque(800), 175 * .4)
+            self.assertAlmostEqual(torque(3200), 175)
+            self.assertAlmostEqual(torque(5800) * 5800 * math.pi / 30000, rated_kw)
+            self.assertAlmostEqual(torque(7000) * 7000 * math.pi / 30000, .9 * rated_kw)
+            for rpm in range(801, 7001):
+                prev, now = torque(rpm - 1), torque(rpm)
+                self.assertGreater(now, 0)
+                self.assertEqual(now > prev, rpm <= 3200)
+                self.assertEqual(now * rpm > prev * (rpm - 1), rpm <= 5800)
+            # 两个指定峰值处，左右斜率都趋近于零。
+            for rpm, fn in ((3200, torque), (5800, lambda n: torque(n) * n * math.pi / 30000)):
+                for offset in (-.01, .01):
+                    self.assertAlmostEqual(fn(rpm + offset), fn(rpm), delta=1e-6)
+
+    def test_incompatible_targets(self):
+        for values in ((180, 3200, 55, 5800), (180, 3200, 120, 5800),
+                       (180, 3200, 80, 3200), (180, 300, 80, 5800), (180, 3200, 80, 7200),
+                       (float("nan"), 3200, 80, 5800), (180, 3200, 0, 5800)):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                target_curve(self.engine, *values)
+        motor = mmcal.Motor(12000, 60, 9000, .8, [.5], "demo:motor")
+        with self.assertRaisesRegex(ValueError, "内燃机"):
+            target_curve(motor, 180, 3200, 80, 5800)
+
+    def test_zero_redline_output_has_no_reserve_ratio(self):
+        self.engine = mmcal.Engine(dict(self.demo, red_line_power_ratio=0), "demo:cut")
+        motor = mmcal.Motor(12000, 60, 9000, 0, [.18], "demo:m")
+        for source in (self.engine, motor):
+            with self.subTest(source=source.source):
+                _, report = curve.report_text("demo", source, 3)
+                self.assertEqual(report["red_line_torque"], 0)
+                self.assertIsNone(report["reserve"])
+
+    def test_slider_presets_follow_fields_and_escape_names(self):
+        motor = mmcal.Motor(12000, 60, 9000, .78, [.18, .00055], "demo:</script><script>oops")
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "motor.html"
+            write_plot(page, motor, "motor")
+            html = page.read_text(encoding="utf-8")
+            self.assertNotIn(motor.source, html)
+            data = html.split('<script id="presets" type="application/json">')[1].split("</script>")[0]
+            preset, = json.loads(data)
+            self.assertEqual(preset["name"], motor.source)
+            self.assertEqual(preset["fields"], dict(max_power=12000, max_torque=60,
+                            red_line_rpm=9000, red_line_power_ratio=.78, damping_factors=[.18, .00055]))
+            self.assertNotIn("trial", preset)
+
+    def test_slider_trial_uses_initial_damping(self):
+        target = [175, 3200, 85, 5800]
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "engine.html"
+            write_plot(page, self.engine, "demo", target)
+            html = page.read_text(encoding="utf-8")
+            data = html.split('<script id="presets" type="application/json">')[1].split("</script>")[0]
+            preset, = json.loads(data)
+            self.assertEqual(preset["goal"], target)
+            self.assertEqual(preset["fields"]["idle_rpm_torque_ratio"], self.engine.idle_ratio)
+            self.assertEqual(preset["fields"], self.demo)
+            self.assertNotIn("red_line_torque_ratio", preset["fields"])
+            points = {n: (t, drag) for n, t, drag in preset["trial"]}
+            self.assertAlmostEqual(points[target[1]][0], target[0])
+            self.assertAlmostEqual(points[target[3]][0] * target[3] * math.pi / 30000, target[2])
+            for n, (_, drag) in points.items():
+                self.assertAlmostEqual(drag, -self.engine.damping_torque(n))
+
+    def test_svg_html_and_source_unchanged(self):
+        target = [175, 3200, 85, 5800]
+        before = self.engine.peak_net_power()
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "subdir" / "plot.svg"
+            write_plot(svg, self.engine, "<demo>", target)
+            root = ET.parse(svg).getroot()
+            self.assertIn("<demo>", root.find("{*}title").text)
+            self.assertEqual(len(root.findall(".//{*}polyline")), 6)
+            page = svg.with_suffix(".html")
+            write_plot(page, self.engine, "<demo>", target)
+            html = page.read_text(encoding="utf-8")
+            self.assertNotIn("<demo>", html)
+            self.assertIn('type="range"', html)
+            self.assertNotIn("<script src=", html)
+            with self.assertRaises(ValueError):
+                write_plot(svg.with_suffix(".json"), self.engine, "x")
+        self.assertEqual(self.engine.peak_net_power(), before)
+
+
 class CurveTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         need_packs(cls)
         cls.k17 = run_json(curve, ["--pack", "Machine-Max_K17",
                                    "--pack-root", str(PACK_ROOT), "--json"])
-        cls.ev = run_json(curve, ["--pack", "Machine-Max_Civilian",
-                                  "--subsystem", "machine_max:mini_ev_motor",
-                                  "--pack-root", str(PACK_ROOT), "--json"])
+        cls.ev_args = ["--pack", "Machine-Max_Civilian", "--subsystem", "machine_max:mini_ev_motor",
+                       "--pack-root", str(PACK_ROOT)]
+        cls.ev = run_json(curve, cls.ev_args + ["--json"])
 
     def test_engine_shape(self):
         self.assertAlmostEqual(self.k17["curve_peak"], 551520.9, delta=200.0)
@@ -254,7 +512,7 @@ class CurveTest(unittest.TestCase):
         self.assertIsNone(self.k17["cap_onset_rpm"])
 
     def test_max_power_deviation(self):
-        # max_power 与曲线峰值必须对上，硬上限才真正生效
+        # 满负荷净功率峰值应与标称值一致
         self.assertLess(abs(self.k17["max_power_deviation"]), 0.01)
 
     def test_power_band_covers_upper_rpm(self):
@@ -268,6 +526,14 @@ class CurveTest(unittest.TestCase):
         self.assertAlmostEqual(self.ev["torque_peak_rpm"], self.ev["curve_peak_rpm"] - 1, delta=2)
         self.assertGreater(self.ev["power_band"]["high"] - self.ev["power_band"]["low"], 3000.0)
 
+    def test_export_motor_points(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "points.json"
+            result = run_json(curve, self.ev_args + ["--json", "--export-curve", str(path)])
+            table = mmcal.Motor(**json.loads(path.read_text(encoding="utf-8")))
+            self.assertAlmostEqual(table.max_power, result["max_power"])
+            self.assertAlmostEqual(table.torque(0), result["torque_peak"])
+
     def test_csv_has_one_row_per_step(self):
         code, text = run_cli(curve, ["--pack", "Machine-Max_K17", "--csv", "--step", "500",
                                      "--pack-root", str(PACK_ROOT)])
@@ -275,6 +541,17 @@ class CurveTest(unittest.TestCase):
         lines = text.strip().splitlines()
         self.assertEqual(len(lines), 7)          # 表头 + 500…3000
         self.assertTrue(lines[1].startswith("500.0,"))
+
+    def test_plot_keeps_json_and_csv_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            svg = Path(tmp) / "motor.svg"
+            args = self.ev_args + ["--plot", str(svg)]
+            self.assertEqual(run_json(curve, args + ["--json"]), self.ev)
+            self.assertEqual(len(ET.parse(svg).findall(".//{*}polyline")), 4)
+            self.assertEqual(run_cli(curve, args + ["--csv"]), run_cli(curve, self.ev_args + ["--csv"]))
+            with self.assertRaises(SystemExit) as err:
+                run_cli(curve, self.ev_args + ["--target", "175", "3200", "85", "5800"])
+            self.assertEqual(err.exception.code, 2)
 
 
 class DragTest(unittest.TestCase):
@@ -294,20 +571,20 @@ class DragTest(unittest.TestCase):
         self.assertAlmostEqual(self.data["front_area_sum"], 21.94, delta=0.2)
         self.assertAlmostEqual(self.data["cd_area"], 7.312, delta=0.001)
 
-    def test_compression_only_scales_dynamic_pressure(self):
-        for k in (1, 2.5, 3, 8):
-            row = run_json(drag, ["--pack", "Machine-Max_K17", "--speeds", "40",
-                                  "--engagement-compression", str(k), "--json",
-                                  "--pack-root", str(PACK_ROOT)])
-            self.assertEqual(row["engagement_compression"], k)
-            self.assertEqual(row["cd_area"], self.data["cd_area"])
-            self.assertEqual(row["rolling_force"], self.data["rolling_force"])
-            self.assertAlmostEqual(row["speeds"][0]["aero"],
-                                   self.data["speeds"][0]["aero"] * (k / 3) ** 2)
+    def test_world_speed_sets_dynamic_pressure(self):
+        row = run_json(drag, ["--pack", "Machine-Max_K17", "--speeds", "0,36,72,108",
+                              "--json", "--pack-root", str(PACK_ROOT)])
+        self.assertNotIn("engagement_compression", row)
+        self.assertEqual(row["cd_area"], self.data["cd_area"])
+        self.assertEqual(row["rolling_force"], self.data["rolling_force"])
+        for speed, sample in zip((0, 10, 20, 30), row["speeds"], strict=True):
+            expected = .5 * mmcal.RHO * row["cd_area"] * speed ** 2
+            self.assertAlmostEqual(sample["aero"], expected)
+            self.assertAlmostEqual(sample["wheel_power"], (expected + row["rolling_force"]) * speed)
 
-    def test_reject_invalid_compression(self):
+    def test_vehicle_tools_reject_projectile_settings(self):
         for entry in (drag, calibrate):
-            for value in ("nan", "inf", "0.5", "8.1"):
+            for value in ("1", "3", "8", "nan", "inf", "0.5", "8.1"):
                 with self.assertRaises(SystemExit) as err:
                     run_cli(entry, ["--engagement-compression", value, "--list"])
                 self.assertEqual(err.exception.code, 2)
@@ -424,13 +701,7 @@ class TrackTest(unittest.TestCase):
         self.assertAlmostEqual(self.mtlb["vehicle"]["mass"], 11920.0, places=1)
         top = self.mtlb["top_speed"]["top"]
         self.assertAlmostEqual(top["red_kmh"], 61.5, delta=0.2)
-        self.assertAlmostEqual(top["kmh"], 55.30, delta=0.1)
-        self.assertEqual(top["bound"], "功率")
-        self.assertEqual(top["gear"], 6)
-        top = run_json(calibrate, ["--pack", "Machine-Max_MTLB", "--template", "mtlb",
-                                   "--pack-root", str(PACK_ROOT), "--json",
-                                   "--engagement-compression", "1"])["top_speed"]["top"]
-        self.assertAlmostEqual(top["kmh"], 61.5, delta=0.2)
+        self.assertAlmostEqual(top["kmh"], top["red_kmh"])
         self.assertEqual(top["bound"], "红线")
         # 6 档能到红线：牵引力在低转速拉不动，零点有两个，必须取高的那个
         self.assertEqual(top["gear"], 6)
@@ -448,8 +719,12 @@ class TrackTest(unittest.TestCase):
         self.assertEqual([g["bound"] for g in self.pkt["gearbox"]["gears"]], ["动力源"] * 6)
         self.assertEqual([g["bound"] for g in self.mtlb["gearbox"]["gears"]], ["附着"] + ["动力源"] * 5)
         self.assertGreater(self.pkt["vehicle"]["cd_area"], self.mtlb["vehicle"]["cd_area"])
-        self.assertAlmostEqual(self.pkt["top_speed"]["top"]["kmh"], 54.82, delta=0.1)
-        self.assertLess(self.pkt["top_speed"]["top"]["kmh"], self.mtlb["top_speed"]["top"]["kmh"])
+        bare = self.mtlb["top_speed"]["top"]
+        armed = self.pkt["top_speed"]["top"]
+        self.assertEqual(armed["bound"], "红线")
+        self.assertEqual(armed["kmh"], bare["kmh"])
+        for term in ("rolling", "aero"):
+            self.assertGreater(armed["forces"][term], bare["forces"][term])
 
     def test_multiple_sources_flag_estimate_in_report(self):
         registry = mmcal.Registry()
@@ -528,16 +803,13 @@ class SdkfzTest(unittest.TestCase):
         self.assertAlmostEqual(self.data["vehicle"]["c_rr"], 0.02, places=4)
         self.assertAlmostEqual(self.data["vehicle"]["mu"], 1.45 * 0.7, places=4)
 
-    def test_top_speed_is_red_line_bound_at_reference_scale(self):
+    def test_top_speed_is_red_line_bound(self):
         top = self.data["top_speed"]["top"]
-        self.assertAlmostEqual(top["kmh"], 66.82, delta=0.2)
-        self.assertEqual(top["bound"], "功率")
-        self.assertEqual(top["gear"], 7)
-        top = run_json(calibrate, ["--pack", "Machine-Max_Sdkfz234",
-                                   "--pack-root", str(PACK_ROOT), "--json",
-                                   "--engagement-compression", "1"])["top_speed"]["top"]
-        self.assertAlmostEqual(top["red_kmh"], 80.0, delta=0.2)
-        self.assertAlmostEqual(top["kmh"], 80.0, delta=0.2)
+        vehicle = self.data["vehicle"]
+        ratio = self.data["gearbox"]["gears"][-1]["ratio"]
+        expected = self.data["power_source"]["red_line_rpm"] * math.pi / 30 * vehicle["radius"] / ratio
+        self.assertAlmostEqual(top["red_kmh"], expected * mmcal.KMH)
+        self.assertAlmostEqual(top["kmh"], expected * mmcal.KMH)
         self.assertEqual(top["bound"], "红线")
         self.assertEqual(top["gear"], 7)
 
@@ -703,6 +975,20 @@ class LaunchInertiaTest(unittest.TestCase):
         box = mmcal.Gearbox(1, [44.77], 0, "test")
         sol = mmcal.solve(vehicle, source, box, drive, mmcal.contact_material(vehicle, registry, drive))
         self.assertTrue(any("折算惯量" in note for note in sol.notes))
+
+    def test_motor_launch_uses_stall_torque_and_top_speed_checks_narrow_knots(self):
+        registry = mmcal.Registry()
+        registry.load_root(PACK_ROOT)
+        vehicle = mmcal.resolve_vehicle(registry, registry.packs["machine_max:2s38"], "2s38")
+        drive = mmcal.drive_system(vehicle, registry)
+        material = mmcal.contact_material(vehicle, registry, drive)
+        motor = mmcal.Motor(torque_curve={"0": 0, "1523": 0, "1523.25": 2000, "1523.5": 0, "3000": 0})
+        sol = mmcal.solve(vehicle, motor, mmcal.Gearbox(1, [20], 0, "test"), drive, material)
+        self.assertEqual(sol.launch["stall_force"], 0)
+        self.assertGreater(sol.gears[0]["force"], 0)
+        self.assertGreaterEqual(sol.top["rpm"], 1523.25)
+        self.assertLess(sol.top["rpm"], 1523.5)
+        self.assertTrue(any("零速牵引力" in note for note in sol.notes))
 
     def test_k17_stays_below_threshold(self):
         self.assertLess(self.k17["launch"]["multiple"], 3)

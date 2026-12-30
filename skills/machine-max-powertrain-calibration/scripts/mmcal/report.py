@@ -53,9 +53,10 @@ def report_text(vehicle, source, gearbox, material, sol, reqs) -> str:
         push(f"| 一挡折算惯量（理想刚性轴系假设） | {sol.launch['equivalent_mass']:,.1f} kg = "
              f"{sol.launch['multiple']:.1f} 倍运行质量"
              f"（I {sol.launch['inertia']:g} kg·m² × i₁²/r²） |")
+        if "stall_force" in sol.launch:
+            push(f"| 电机零速牵引力上限 | {sol.launch['stall_force'] / 1000:.2f} kN（一挡，含附着和轮端限幅） |")
     source_label = {"override": "`--cd-area` 指定",
                     "pack": "按各子零件气动点求和"}[sol.aero_source]
-    push(f"| 交战尺度 K | {sol.engagement_compression:g}（动压 ×{sol.engagement_compression ** 2:g}） |")
     push(f"| 前向气动面积 `Cd·A` | {sol.cd_area:.2f} m²（{source_label}） |")
     push(f"| 气动面积 X/Y/Z（包围盒并集） | {sol.area[0]:.2f} / {sol.area[1]:.2f} / "
          f"{sol.area[2]:.2f} m² |")
@@ -71,7 +72,7 @@ def report_text(vehicle, source, gearbox, material, sol, reqs) -> str:
     for label, value in source.rows():
         push(f"| {label} | {value} |")
     push(f"| 曲线峰值功率 | {sol.peak_power[0] / 1000:.1f} kW @ {sol.peak_power[1]:.0f} rpm |")
-    push(f"| 动力源净功率比（不含传动损失） | {sol.power_util:.3f} |")
+    push(f"| 净功率峰值处的净功率 / 内阻前功率 | {sol.power_util:.3f} |")
     push("")
     push("## 传动")
     push("| 项 | 值 |")
@@ -123,8 +124,9 @@ def report_text(vehicle, source, gearbox, material, sol, reqs) -> str:
          f"（{sol.top['gear']} 档 {sol.top['rpm']:.0f} rpm，{sol.top['bound']}绑定） |")
     forces = sol.top["forces"]
     push(f"| 极速处牵引力 | {forces['traction'] / 1000:.2f} kN |")
-    push(f"| 极速处阻力 | 气动 {forces['aero'] / 1000:.2f} + 滚阻 "
-         f"{forces['rolling'] / 1000:.2f} + 内阻 {forces['damping'] / 1000:.2f} kN |")
+    push(f"| 极速处行驶阻力 | 气动 {forces['aero'] / 1000:.2f} + 滚阻 "
+         f"{forces['rolling'] / 1000:.2f} kN |")
+    push(f"| 同转速松油时的内阻折算 | {forces['damping'] / 1000:.2f} kN，净牵引力已计入内阻 |")
     push("")
     if sol.aero_source == "override":
         push(f"气动项用 `--cd-area` 指定的 `Cd·A` = {sol.cd_area:.2f} m²。")
@@ -163,7 +165,6 @@ def report_json(vehicle, source, gearbox, material, sol, reqs) -> str:
                      area=dict(x=sol.area[0], y=sol.area[1], z=sol.area[2]),
                      area_sum=dict(x=sol.area_sum[0], y=sol.area_sum[1], z=sol.area_sum[2]),
                      cd_area=sol.cd_area, aero_source=sol.aero_source,
-                     engagement_compression=sol.engagement_compression,
                      c_rr=sol.c_rr, mu=sol.mu),
         power_source=dict(kind=source.kind, max_power=source.max_power,
                           max_torque=source.max_torque,

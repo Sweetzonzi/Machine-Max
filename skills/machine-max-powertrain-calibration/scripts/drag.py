@@ -4,7 +4,7 @@
 回答的是「阻力花在哪」：哪块零件最吃风、它的前向二阶系数是多少、滚阻占多少、
 某个速度需要多少轮端功率。不涉及动力源与传动，所以任何整车都能跑。
 
-前向二阶阻力 = 0.5 × ρ × c₂ × (Kv)² × A_z。整车按气动点求和，包含缺省点，忽略遮挡和跨音速增益。
+前向二阶阻力 = 0.5 × ρ × c₂ × v² × A_z。整车按气动点求和，包含缺省点，忽略遮挡和跨音速增益。
 
 用法示例：
 
@@ -23,8 +23,8 @@ from pathlib import Path
 
 from mmcal import (BLOCK_ROLLING, G, KMH, contact_material, drag_area, drive_system,
                    resolve_vehicle)
-from mmcal.aero import DEFAULT_COMPRESSION, DEFAULT_QUADRATIC, aero
-from mmcal.cli import add_common, add_engagement_compression, flush_warnings, load_pack, pick_template
+from mmcal.aero import DEFAULT_QUADRATIC, aero
+from mmcal.cli import add_common, flush_warnings, load_pack, pick_template
 
 DEFAULT_SPEEDS = (20, 40, 60, 80, 100, 120)
 
@@ -45,8 +45,7 @@ def part_rows(vehicle) -> list:
     return sorted(rows, key=lambda r: r["cd_area"], reverse=True)
 
 
-def report_text(vehicle, material, speeds, cd_override, occupant_mass=60.0,
-                compression=DEFAULT_COMPRESSION):
+def report_text(vehicle, material, speeds, cd_override, occupant_mass=60.0):
     aero_info = drag_area(vehicle)
     parts = part_rows(vehicle)
     area_sum = sum(r["area"] for r in parts)
@@ -68,7 +67,6 @@ def report_text(vehicle, material, speeds, cd_override, occupant_mass=60.0,
     push(f"| {mass_label} | {mass:,.0f} kg（乘员 {occupant_mass:g} kg） |")
     push(f"| 接触材质 | `{material.source}`，`C_rr` {c_rr:.4f} |")
     push(f"| 滚阻 | {c_rr:.4f} × {mass:,.0f} × 9.81 = {f_roll / 1000:.2f} kN |")
-    push(f"| 交战尺度 K | {compression:g}（动压 ×{compression ** 2:g}） |")
     push(f"| 前向 `Cd·A` | {cd_declared:.2f} m² |")
     push(f"| 未声明气动系数的子零件 | {aero_info['default']} / {len(parts)}"
          f"（按默认 {DEFAULT_QUADRATIC:g} 计入） |")
@@ -79,9 +77,9 @@ def report_text(vehicle, material, speeds, cd_override, occupant_mass=60.0,
     push("|---|---|---|---|---|---|")
     for row in parts:
         push(f"| {row['name']} | {row['locators'] or '—'} | {row['area']:.2f} | "
-             f"{row['c2']:.3f} | {row['cd_area']:.2f} | {aero(row['cd_area'], 100 / KMH, compression):.0f} |")
+             f"{row['c2']:.3f} | {row['cd_area']:.2f} | {aero(row['cd_area'], 100 / KMH):.0f} |")
     push(f"| **合计** | — | {area_sum:.2f} | — | {cd_declared:.2f} | "
-         f"{aero(cd_declared, 100 / KMH, compression):.0f} |")
+         f"{aero(cd_declared, 100 / KMH):.0f} |")
     push("")
     push("> 「气动点」列是子零件声明的 `hydrodynamics` 键数；0（显示 `—`）表示没写，"
          "游戏按默认前向二阶系数 1、作用在子零件原点算一个点，「前向 c₂」列因此给 1.000。"
@@ -93,21 +91,21 @@ def report_text(vehicle, material, speeds, cd_override, occupant_mass=60.0,
     push("|---|---|---|---|---|")
     for kmh in speeds:
         v = kmh / KMH
-        f_aero = aero(cd_area, v, compression)
+        f_aero = aero(cd_area, v)
         total = f_aero + f_roll
         push(f"| {kmh:g} | {f_aero / 1000:.2f} kN | {f_roll / 1000:.2f} kN | "
              f"{total / 1000:.2f} kN | {total * v / 1000:.1f} kW |")
     push("")
-    push("轮端功率用于克服气动和滚阻。核对动力源时还需计入对应转速下的内阻损耗。")
+    push("轮端功率用于克服气动和滚阻。内燃机直接对照满开净功率，电机先扣除对应转速下的内阻损耗。")
     return "\n".join(lines), dict(
         vehicle=vehicle.name, mass=vehicle.mass, operating_mass=mass,
         occupant_mass=occupant_mass, c_rr=c_rr, rolling_force=f_roll,
-        cd_area=cd_area, cd_area_declared=cd_declared, engagement_compression=compression,
+        cd_area=cd_area, cd_area_declared=cd_declared,
         aero_parts_default=aero_info["default"], front_area_sum=area_sum,
         parts=parts,
-        speeds=[dict(kmh=kmh, aero=aero(cd_area, kmh / KMH, compression),
-                     rolling=f_roll, total=aero(cd_area, kmh / KMH, compression) + f_roll,
-                     wheel_power=(aero(cd_area, kmh / KMH, compression) + f_roll) * kmh / KMH)
+        speeds=[dict(kmh=kmh, aero=aero(cd_area, kmh / KMH),
+                     rolling=f_roll, total=aero(cd_area, kmh / KMH) + f_roll,
+                     wheel_power=(aero(cd_area, kmh / KMH) + f_roll) * kmh / KMH)
                 for kmh in speeds],
     )
 
@@ -115,7 +113,6 @@ def report_text(vehicle, material, speeds, cd_override, occupant_mass=60.0,
 def main(argv=None):
     parser = argparse.ArgumentParser(description="逐子零件气动面积与阻力分解")
     add_common(parser)
-    add_engagement_compression(parser)
     parser.add_argument("--template", help="模板名；包内有多个模板时必填")
     parser.add_argument("--speeds", default=",".join(str(s) for s in DEFAULT_SPEEDS),
                         help=f"速度点 km/h，逗号分隔，默认 {','.join(map(str, DEFAULT_SPEEDS))}")
@@ -144,8 +141,7 @@ def main(argv=None):
     except ValueError:
         raise SystemExit(f"无法解析 --speeds {args.speeds}（形如 30,60,90）")
 
-    text, data = report_text(vehicle, material, speeds, args.cd_area, args.occupant_mass,
-                             args.engagement_compression)
+    text, data = report_text(vehicle, material, speeds, args.cd_area, args.occupant_mass)
     print(json.dumps(data, ensure_ascii=False, indent=2) if args.json else text)
     flush_warnings(registry)
     return 0
