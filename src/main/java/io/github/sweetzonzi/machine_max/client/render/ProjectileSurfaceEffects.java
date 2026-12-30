@@ -1,11 +1,8 @@
 package io.github.sweetzonzi.machine_max.client.render;
 
-import cn.solarmoon.spark_core.particle.client.ParticleArray;
 import cn.solarmoon.spark_core.particle.client.ParticleDefinitionLoader;
 import cn.solarmoon.spark_core.particle.client.ParticleEmitterManager;
-import cn.solarmoon.spark_core.particle.client.ParticleMolangEnvironment;
 import cn.solarmoon.spark_core.particle.common.ParticleEmitterInstance;
-import cn.solarmoon.spark_core.particle.common.data.IEmitterComponent;
 import cn.solarmoon.spark_core.particle.common.data.ParticleEffectDefinition;
 import cn.solarmoon.spark_core.particle.common.data.ParticlePreset;
 import io.github.sweetzonzi.machine_max.MachineMax;
@@ -31,6 +28,7 @@ import org.joml.Quaternionf;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Map;
 
 /**
  * 客户端主线程在暴露表面播放瞬时粒子。单次命中共享外法线、切向速度、档位与距离衰减。
@@ -239,18 +237,23 @@ public final class ProjectileSurfaceEffects {
         var base = ParticleDefinitionLoader.getInstance().getDefinition(layer.id);
         if (base == null) return;
         int count = count(layer.counts[tier], amount);
-        var params = new Burst(count, tier, exit, row);
         var rotation = orientation;
         if ((layer == Layer.PLUME || layer == Layer.EJECTA) && tangent.lengthSqr() > 1e-6) {
             double lean = layer == Layer.PLUME ? (exit ? 0.38 : 0.19) : 0.31;
             var axis = normal.add(tangent.scale(lean)).normalize();
             rotation = new Quaternionf().rotationTo(0, 0, 1, (float) axis.x, (float) axis.y, (float) axis.z);
         }
-        var effect = DustTint.withParameters(base, color, params);
+        var effect = base;
         if (layer == Layer.PLUME || layer == Layer.DROP) {
             effect = withWaterSpread(effect, (float) (origin.y - SURFACE_OFFSET));
         }
         var emitter = new ParticleEmitterInstance(effect, level);
+        emitter.setVariables(Map.of(
+                "impact_count", count,
+                "impact_tier", tier,
+                "impact_exit", exit ? 1 : 0,
+                "impact_row", row));
+        if (color != null) color.applyTo(emitter);
         emitter.updateTransform(new Matrix4f().translation((float) origin.x, (float) origin.y, (float) origin.z)
                 .rotate(rotation).scale(scale));
         emitter.setVelocity(tangent.scale(drift * (0.8 + 0.35 * tier) * scale));
@@ -277,46 +280,4 @@ public final class ProjectileSurfaceEffects {
                 particles, effect.getCurves(), effect.getEvents());
     }
 
-    /** 发射器私有参数。每批的计数、档位和图集行独立，出生采样只供初始条件使用。 */
-    record Burst(int count, int tier, boolean exit, int row) implements IEmitterComponent {
-        /**
-         * 客户端主线程在瞬发计数求值前写入本层参数。
-         *
-         * @param env 发射器私有环境
-         */
-        @Override
-        public void onCreate(ParticleMolangEnvironment env) {
-            env.setVariable("impact_count", count);
-            env.setVariable("impact_tier", tier);
-            env.setVariable("impact_exit", exit ? 1 : 0);
-            env.setVariable("impact_row", row);
-        }
-
-        /**
-         * 客户端主线程在形状求值前把速度区间均分给本批粒子，第一颗占据最高速段。
-         * 方块碎屑按奇偶交替高抛、低抛。黄金角步进让小批量粒子也能向四周散开。
-         *
-         * @param buffer 本次瞬发的粒子数组
-         * @param index 本批从零开始的粒子序号
-         * @param env 本发射器的表达式环境
-         */
-        @Override
-        public void onSpawn(ParticleArray buffer, int index, ParticleMolangEnvironment env) {
-            // 预算只够一颗时，该颗粒标记峰高。
-            double sample = count == 1 ? 1 : 1 - (index + 0.2 + 0.6 * buffer.getRandom4(index)) / count;
-            env.setVariable("impact_sample", sample);
-            env.setVariable("impact_outer", index & 1);
-            env.setVariable("impact_azimuth", index * 137.507764);
-        }
-
-        /**
-         * 客户端主线程在出生后保持本层参数恒定。
-         *
-         * @param buffer 粒子数组
-         * @param dt 逻辑步长，秒
-         * @param env 发射器私有环境
-         */
-        @Override
-        public void tick(ParticleArray buffer, float dt, ParticleMolangEnvironment env) {}
-    }
 }

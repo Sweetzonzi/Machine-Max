@@ -1,45 +1,53 @@
 package io.github.sweetzonzi.machine_max.client.render;
 
-import cn.solarmoon.spark_core.particle.client.ParticleArray;
-import cn.solarmoon.spark_core.particle.client.ParticleMolangEnvironment;
-import cn.solarmoon.spark_core.particle.common.data.IEmitterComponent;
-import cn.solarmoon.spark_core.particle.common.data.ParticleEffectDefinition;
+import cn.solarmoon.spark_core.particle.common.ParticleEmitterInstance;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.world.level.block.state.BlockState;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
  * 客户端主线程从当前资源包的方块碎屑图取色。以图集精灵为弱键，资源重载时跟随精灵失效。
- * 同一份颜色可以被多台车使用，变量只写入各自的发射器环境。
+ * 同一份颜色可以被多台车使用，变量只写入各自的发射器实例。
  *
  * @param red 红分量，0 到 1
  * @param green 绿分量，0 到 1
  * @param blue 蓝分量，0 到 1
  */
-record DustTint(float red, float green, float blue) implements IEmitterComponent {
+record DustTint(float red, float green, float blue) {
     private static final Map<TextureAtlasSprite, DustTint> COLORS = new WeakHashMap<>();
     private static final DustTint FALLBACK = new DustTint(0, 0, 0);
 
     /**
-     * 客户端主线程在新发射器创建时附加取色组件。资源包缺图或全透明时保留粒子定义的配色。
+     * 客户端主线程在新发射器创建时写入方块取色，强撞击时再写入首步额外浮尘量。
+     * 资源包缺图或全透明时保留粒子定义的默认配色。
      *
-     * @param base 内容包粒子定义
+     * @param emitter 待加入管理器的发射器
      * @param state 接触方块
      * @param impact 法向撞速，米每秒，减少粒子档传零
-     * @return 带有独立取色组件的定义，其他预编译组件与资源定义共享
      */
-    static ParticleEffectDefinition apply(ParticleEffectDefinition base, BlockState state, float impact) {
+    static void apply(ParticleEmitterInstance emitter, BlockState state, float impact) {
         var color = fromBlock(state);
-        if (color == FALLBACK) return base;
-        // 单帧撞击在原发射器的首步额外扬起少量浮尘，持续接触由稳态出生率控制。
-        int burst = Math.clamp((int) (impact * 0.55f), 1, 6);
-        return withParameters(base, color, impact >= 2
-                ? (buffer, dt, env) -> env.setVariable("ground_burst", burst) : null);
+        if (color == FALLBACK) return;
+        color.applyTo(emitter);
+        if (impact >= 2) {
+            emitter.setVariable("ground_burst", Math.clamp((int) (impact * 0.55f), 1, 6));
+        }
+    }
+
+    /**
+     * 客户端主线程把本份取色写入发射器实例的 MoLang 变量。
+     *
+     * @param emitter 目标发射器
+     */
+    void applyTo(ParticleEmitterInstance emitter) {
+        emitter.setVariables(Map.of(
+                "ground_red", red,
+                "ground_green", green,
+                "ground_blue", blue));
     }
 
     /**
@@ -51,19 +59,6 @@ record DustTint(float red, float green, float blue) implements IEmitterComponent
     static DustTint fromBlock(BlockState state) {
         var sprite = Minecraft.getInstance().getBlockRenderer().getBlockModelShaper().getParticleIcon(state);
         return COLORS.computeIfAbsent(sprite, DustTint::sample);
-    }
-
-    /**
-     * 客户端主线程给本次地表效果附加独立参数。
-     *
-     * @param base 已编译的粒子定义
-     * @param color 取样颜色，水花与火星等固定色效果传 null
-     * @param parameters 本次发射所需的 MoLang 参数，无额外参数时传 null
-     * @return 共享预编译表达式的粒子定义
-     */
-    static ParticleEffectDefinition withParameters(ParticleEffectDefinition base, @Nullable DustTint color,
-                                                   @Nullable IEmitterComponent parameters) {
-        return EmitterInputs.prepend(base, parameters, color == FALLBACK ? null : color);
     }
 
     /**
@@ -95,35 +90,13 @@ record DustTint(float red, float green, float blue) implements IEmitterComponent
     /**
      * 客户端主线程将碎屑颜色向浅灰和白色混合，降低悬浮粉尘的饱和度。
      *
-     * @param r 原图红分量，0 到 1
-     * @param g 原图绿分量，0 到 1
-     * @param b 原图蓝分量，0 到 1
+     * @param r 红分量，0 到 1
+     * @param g 绿分量，0 到 1
+     * @param b 蓝分量，0 到 1
      * @return 保持色相顺序的浅色
      */
     static DustTint lighten(float r, float g, float b) {
         float neutral = 0.32f + 0.12f * (0.30f * r + 0.59f * g + 0.11f * b);
         return new DustTint(neutral + 0.56f * r, neutral + 0.56f * g, neutral + 0.56f * b);
     }
-
-    /**
-     * 客户端主线程在首个粒子出生前固定颜色，跨入另一种方块时旧尘团保持出生时的色调。
-     *
-     * @param env 当前发射器私有的 MoLang 环境
-     */
-    @Override
-    public void onCreate(ParticleMolangEnvironment env) {
-        env.setVariable("ground_red", red);
-        env.setVariable("ground_green", green);
-        env.setVariable("ground_blue", blue);
-    }
-
-    /**
-     * 客户端主线程的颜色初始化只执行一次，逐帧阶段无需写入。
-     *
-     * @param particles 当前粒子缓冲区
-     * @param delta 本次逻辑步长，秒
-     * @param env 当前发射器私有的 MoLang 环境
-     */
-    @Override
-    public void tick(ParticleArray particles, float delta, ParticleMolangEnvironment env) {}
 }

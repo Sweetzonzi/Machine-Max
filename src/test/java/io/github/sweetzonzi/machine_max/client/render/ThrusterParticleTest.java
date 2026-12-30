@@ -9,6 +9,7 @@ import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -46,14 +47,14 @@ class ThrusterParticleTest {
         var template = definition("""
                 "minecraft:emitter_rate_steady":{"spawn_rate":"80 * v.mm_load","max_particles":64}
                 """);
-        var left = new ThrusterParameters(false, 0, 250, .25f, false);
-        var right = new ThrusterParameters(false, 0, 750, .75f, true);
-        var a = start(EmitterInputs.prepend(template, left));
-        var b = start(EmitterInputs.prepend(template, right));
+        var a = start(template);
+        var b = start(template);
+        a.setVariable("mm_load", .25);
+        b.setVariable("mm_load", .75);
         assertEquals(1, tick(a));
         assertEquals(3, tick(b));
-        right.update(0, 0, false);
-        left.update(1000, 1, true);
+        b.setVariable("mm_load", 0);
+        a.setVariable("mm_load", 1);
         assertEquals(3, tick(b));
         assertEquals(5, tick(a));
         a.stopEmitting();
@@ -76,7 +77,12 @@ class ThrusterParticleTest {
                 "minecraft:emitter_rate_instant":{"num_particles":"8 * variable.mm_load"},
                 "minecraft:emitter_shape_point":{"offset":["v.mm_thrust","v.mm_igniting","v.mm_impulse"]}
                 """);
-        var emitter = start(EmitterInputs.prepend(base, new ThrusterParameters(true, 12, 750, .75f, true)));
+        var emitter = start(base);
+        emitter.setVariables(Map.of(
+                "mm_load", .75,
+                "mm_thrust", 750,
+                "mm_igniting", 1,
+                "mm_impulse", 12));
         assertEquals(6, tick(emitter));
         var particles = emitter.getDoubleBuffer().getRender();
         assertEquals(750, particles.getPosX(0), 1e-5);
@@ -90,7 +96,7 @@ class ThrusterParticleTest {
         var base = definition("""
                 "minecraft:emitter_rate_steady":{"spawn_rate":80,"max_particles":64}
                 """);
-        var flash = new ThrusterParameters(true, 15, 0, 1, true).create(base, null);
+        var flash = ThrusterParameters.create(true, base, null, 15, 0, 1, true);
         flash.setCollisionEnabled(false);
         assertEquals(4, tick(flash));
         assertTrue(flash.isEmitting());
@@ -105,7 +111,7 @@ class ThrusterParticleTest {
                 "minecraft:emitter_lifetime_looping":{"active_time":0.2,"sleep_time":0},
                 "minecraft:emitter_rate_steady":{"spawn_rate":80,"max_particles":64}
                 """);
-        var flash = new ThrusterParameters(true, 15, 0, 1, true).create(base, null);
+        var flash = ThrusterParameters.create(true, base, null, 15, 0, 1, true);
         flash.setCollisionEnabled(false);
         assertEquals(4, tick(flash));
         assertFalse(flash.isEmitting());
@@ -119,21 +125,27 @@ class ThrusterParticleTest {
         var base = ParticleEffectDeserializer.deserialize(ResourceLocation.parse("machine_max:dust_sand"),
                 ContentFiles.parse(ContentFiles.PACKS.resolve("Machine-Max_Builtin/machine_max/particles/dust_sand.particle.json")));
         var steady = start(base);
-        var burst = start(DustTint.withParameters(base, null, (buffer, dt, env) -> env.setVariable("ground_burst", 3)));
         assertEquals(1, tick(steady));
+        var burst = start(base);
+        burst.setVariable("ground_burst", 3);
         assertEquals(4, tick(burst));
         assertEquals(2, tick(steady));
         assertEquals(5, tick(burst));
+
         var impact = definition("""
                 "minecraft:emitter_rate_instant":{"num_particles":"v.impact_count"},
-                "minecraft:emitter_shape_point":{"offset":["v.impact_sample","v.impact_outer","v.impact_azimuth"]}
+                "minecraft:emitter_shape_point":{"offset":["v.impact_row","v.impact_exit","v.impact_tier"]}
                 """);
-        var emitter = start(DustTint.withParameters(impact, null, new ProjectileSurfaceEffects.Burst(2, 1, false, 0)));
+        var emitter = start(impact);
+        emitter.setVariables(Map.of(
+                "impact_count", 2,
+                "impact_row", 16,
+                "impact_exit", 1,
+                "impact_tier", 2));
         assertEquals(2, tick(emitter));
         var particles = emitter.getDoubleBuffer().getRender();
-        assertTrue(particles.getPosX(0) > .5 && particles.getPosX(1) < .5);
-        assertEquals(0, particles.getPosY(0), 1e-6);
-        assertEquals(1, particles.getPosY(1), 1e-6);
-        assertEquals(137.507764, particles.getPosZ(1), 1e-4);
+        assertEquals(16, particles.getPosX(0), 1e-5);
+        assertEquals(1, particles.getPosY(0), 1e-5);
+        assertEquals(2, particles.getPosZ(0), 1e-5);
     }
 }

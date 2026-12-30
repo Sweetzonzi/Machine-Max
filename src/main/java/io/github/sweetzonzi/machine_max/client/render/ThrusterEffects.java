@@ -53,7 +53,7 @@ public final class ThrusterEffects implements ThrusterPresentation {
         var model = install.getStaticAttribute();
         var ignition = model.getIgnition().orElse(null);
         if (ignition == null) return;
-        Transform main = transform(device, install.getLocator());
+        Transform main = transform(device, install.getLocator(), 1f);
         if (main == null || !visible(device, main)) return;
         var sound = model.getSounds().onIgnite();
         if (sound.getRange(1) > 0) {
@@ -67,7 +67,7 @@ public final class ThrusterEffects implements ThrusterPresentation {
         float load = ignition.impulse() > 0 ? 1 : model.load(thrust);
         flash(device, main, effects, ignition.impulse(), thrust, load);
         for (String extra : install.getExtraLocators()) {
-            var pose = transform(device, extra);
+            var pose = transform(device, extra, 1f);
             if (pose != null) flash(device, pose, effects, ignition.impulse(), thrust, load);
         }
     }
@@ -87,8 +87,8 @@ public final class ThrusterEffects implements ThrusterPresentation {
         for (var id : ids) {
             var base = ParticleDefinitionLoader.getInstance().getDefinition(id);
             if (base == null) continue;
-            var sample = new ThrusterParameters(true, impulse, thrust, load, true);
-            emit(device, pose, base, sample);
+            var instance = ThrusterParameters.create(true, base, device.getLevel(), impulse, thrust, load, true);
+            emit(device, pose, instance, null);
         }
     }
 
@@ -97,7 +97,7 @@ public final class ThrusterEffects implements ThrusterPresentation {
         var install = device.installation();
         var model = install.getStaticAttribute();
         if (model.getParticles().working().isEmpty() && model.getSounds().working().getRange(1) <= 0) return;
-        Transform main = transform(device, install.getLocator());
+        Transform main = transform(device, install.getLocator(), 1f);
         if (main == null || !visible(device, main)) {
             stop(device);
             return;
@@ -148,11 +148,11 @@ public final class ThrusterEffects implements ThrusterPresentation {
 
     /** 只旋转返回的画面姿态。粒子局部 −Z 是排气方向，物理始终从绑定姿态采样。 */
     @Nullable
-    private static Transform transform(ThrusterSubsystem device, String locator) {
+    private static Transform transform(ThrusterSubsystem device, String locator, float partialTick) {
         var part = device.getSubPart();
         if (part.isRemoved || !part.hasLocator(locator)) return null;
-        Transform pose = part.getAnimatedLocatorWorldTransform(locator, 1f);
-        if (pose == null) pose = part.getLerpedLocatorWorldTransform(locator, 1f);
+        Transform pose = part.getAnimatedLocatorWorldTransform(locator, partialTick);
+        if (pose == null) pose = part.getLerpedLocatorWorldTransform(locator, partialTick);
         var axis = device.installation().getDirection();
         if (axis.x() != 0 || axis.y() != 0 || axis.z() != 1) {
             var alignment = new Quaternionf().rotationTo(0, 0, 1, axis.x(), axis.y(), axis.z());
@@ -161,10 +161,23 @@ public final class ThrusterEffects implements ThrusterPresentation {
         return pose;
     }
 
+    /**
+     * 客户端主线程设置发射器初始位姿并加入管理器。
+     *
+     * @param device 本台推进器
+     * @param pose 当前 tick 的挂点位姿
+     * @param instance 已写入样本的发射器
+     * @param previous 上一 tick 的挂点位姿，用于局部空间粒子首帧插值；不需要时传 null
+     * @return 加入管理器后的实例
+     */
     private static ParticleEmitterInstance emit(ThrusterSubsystem device, Transform pose,
-                                                ParticleEffectDefinition base, ThrusterParameters sample) {
-        var instance = sample.create(base, device.getLevel());
-        instance.setTransform(SparkMathKt.toMatrix4f(pose));
+                                                ParticleEmitterInstance instance, @Nullable Transform previous) {
+        if (previous != null) {
+            instance.setTransform(SparkMathKt.toMatrix4f(previous));
+            instance.updateTransform(SparkMathKt.toMatrix4f(pose));
+        } else {
+            instance.setTransform(SparkMathKt.toMatrix4f(pose));
+        }
         instance.setVelocity(SparkMathKt.toVec3(device.getSubPart().getLinearVelocity()));
         ParticleEmitterManager.getInstance().add(instance);
         return instance;
@@ -176,7 +189,6 @@ public final class ThrusterEffects implements ThrusterPresentation {
         final ResourceLocation id;
         ParticleEffectDefinition template;
         ParticleEmitterInstance instance;
-        ThrusterParameters sample;
 
         Plume(String locator, ResourceLocation id) {
             this.locator = locator;
@@ -194,10 +206,12 @@ public final class ThrusterEffects implements ThrusterPresentation {
                     .getEmitter(instance.getInstanceId()) != instance) {
                 stop();
                 template = base;
-                sample = new ThrusterParameters(false, 0, thrust, load, igniting);
-                instance = emit(jet, pose, base, sample);
+                var created = ThrusterParameters.create(false, base, jet.getLevel(), 0, thrust, load, igniting);
+                var previous = base.getEmitterPreset().hasLocalPosition()
+                        ? transform(jet, locator, 0f) : null;
+                instance = emit(jet, pose, created, previous);
             } else {
-                sample.update(thrust, load, igniting);
+                ThrusterParameters.update(instance, thrust, load, igniting);
                 instance.setVelocity(SparkMathKt.toVec3(jet.getSubPart().getLinearVelocity()));
                 instance.updateTransform(SparkMathKt.toMatrix4f(pose));
             }
@@ -207,7 +221,6 @@ public final class ThrusterEffects implements ThrusterPresentation {
             if (instance != null) instance.stopEmitting();
             instance = null;
             template = null;
-            sample = null;
         }
     }
 
@@ -239,7 +252,7 @@ public final class ThrusterEffects implements ThrusterPresentation {
                 sound = playSpreadingSound(loop, SoundSource.NEUTRAL, 0, 0, true);
             }
             for (var plume : plumes) {
-                var pose = plume.locator.equals(install.getLocator()) ? main : transform(device, plume.locator);
+                var pose = plume.locator.equals(install.getLocator()) ? main : transform(device, plume.locator, 1f);
                 plume.update(device, pose, thrust, load, igniting);
             }
         }

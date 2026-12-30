@@ -23,14 +23,14 @@
       },
       "minecraft:emitter_shape_point": {
         "offset": [
-          "math.cos(360 * v.emitter_random_1 + v.impact_azimuth + 32 * v.particle_random_1) * (0.035 + 0.025 * v.impact_tier) * (1 - v.impact_sample)",
-          "math.sin(360 * v.emitter_random_1 + v.impact_azimuth + 32 * v.particle_random_1) * (0.035 + 0.025 * v.impact_tier) * (1 - v.impact_sample)",
+          "math.cos(360 * v.particle_random_1) * (0.035 + 0.025 * v.impact_tier) * v.particle_random_2",
+          "math.sin(360 * v.particle_random_1) * (0.035 + 0.025 * v.impact_tier) * v.particle_random_2",
           0
         ],
         "direction": [
-          "math.cos(360 * v.emitter_random_1 + v.impact_azimuth + 32 * v.particle_random_1) * (2.3 + 0.87 * v.impact_tier) * (1 - 0.99 * v.impact_sample) * (0.26 + 0.74 * v.particle_random_2) * (1 - 0.32 * v.impact_exit)",
-          "math.sin(360 * v.emitter_random_1 + v.impact_azimuth + 32 * v.particle_random_1) * (2.3 + 0.87 * v.impact_tier) * (1 - 0.99 * v.impact_sample) * (0.26 + 0.74 * v.particle_random_2) * (1 - 0.32 * v.impact_exit)",
-          "(10.62 + 4.03 * v.impact_tier) * (0.48 + 0.33 * v.impact_sample + 2 * math.max(0, v.impact_sample - 0.85))"
+          "math.cos(360 * v.particle_random_1) * (2.3 + 0.87 * v.impact_tier) * (0.01 + 0.99 * v.particle_random_2) * (0.26 + 0.74 * v.particle_random_2) * (1 - 0.32 * v.impact_exit)",
+          "math.sin(360 * v.particle_random_1) * (2.3 + 0.87 * v.impact_tier) * (0.01 + 0.99 * v.particle_random_2) * (0.26 + 0.74 * v.particle_random_2) * (1 - 0.32 * v.impact_exit)",
+          "(10.62 + 4.03 * v.impact_tier) * (0.48 + 0.33 * (1 - v.particle_random_2) + 2 * math.max(0, 0.15 - v.particle_random_2))"
         ]
       },
       "minecraft:particle_lifetime_expression": {

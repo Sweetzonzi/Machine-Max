@@ -18,11 +18,25 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** 用 Spark 运行时验证命中粒子在发射和每帧更新时消费的参数。 */
 class ProjectileSurfaceEffectsTest {
+    private record Burst(int count, int tier, boolean exit, int row) {}
+
+    private static ParticleEmitterInstance emitter(ParticleEffectDefinition effect, DustTint color, Burst burst) {
+        var emitter = new ParticleEmitterInstance(effect);
+        emitter.setVariables(Map.of(
+                "impact_count", burst.count(),
+                "impact_tier", burst.tier(),
+                "impact_exit", burst.exit() ? 1 : 0,
+                "impact_row", burst.row()));
+        if (color != null) color.applyTo(emitter);
+        return emitter;
+    }
+
     /**
      * 加载内置命中粒子，核对服务端事件对应的资源标识。
      *
@@ -52,11 +66,11 @@ class ProjectileSurfaceEffectsTest {
     void normalAndBudgetApplyToOneBurst(String name) throws IOException {
         var effect = load(name);
         boolean soil = name.equals("impact_ejecta");
-        var entry = new ProjectileSurfaceEffects.Burst(3, 0, false, soil ? 8 : 0);
-        var exit = new ProjectileSurfaceEffects.Burst(7, 2, true, 16);
-        for (var burst : new ProjectileSurfaceEffects.Burst[]{entry, exit}) {
+        var entry = new Burst(3, 0, false, soil ? 8 : 0);
+        var exit = new Burst(7, 2, true, 16);
+        for (var burst : new Burst[]{entry, exit}) {
             var color = name.equals("impact_dust") || soil ? DustTint.lighten(0.7f, 0.75f, 0.85f) : null;
-            var emitter = new ParticleEmitterInstance(DustTint.withParameters(effect, color, burst));
+            var emitter = emitter(effect, color, burst);
             emitter.updateTransform(new Matrix4f().translation(8, 0, 0).rotateX((float) (-Math.PI / 2)));
             emitter.tick(null, 0.05f);
             var buf = emitter.getDoubleBuffer().getRender();
@@ -101,15 +115,19 @@ class ProjectileSurfaceEffectsTest {
         var env = new ParticleMolangEnvironment();
         env.bindEmitter(0, 1, new double[4]);
         env.getContext().bindCamera(Vec3.ZERO, new Matrix4f().translation(8, 0, 0));
-        DustTint.lighten(0.5f, 0.3f, 0.2f).onCreate(env);
+        var tint = DustTint.lighten(0.5f, 0.3f, 0.2f);
+        env.setVariable("ground_red", tint.red());
+        env.setVariable("ground_green", tint.green());
+        env.setVariable("ground_blue", tint.blue());
         var particles = new ParticleArray(4);
         double[] spread = new double[4];
         double[] speed = new double[4];
         for (int i = 0; i < 4; i++) {
             particles.allocate();
-            var burst = new ProjectileSurfaceEffects.Burst(1, Math.min(i, 2), i == 3, 8);
-            burst.onCreate(env);
-            burst.onSpawn(particles, 0, env);
+            env.setVariable("impact_count", 1);
+            env.setVariable("impact_tier", Math.min(i, 2));
+            env.setVariable("impact_exit", i == 3 ? 1 : 0);
+            env.setVariable("impact_row", 8);
             env.bindParticle(0.08, 1, new double[]{0.15, 0.45, 0.6, 0.8});
             for (var component : effect.getEmitterPreset().getAllComponents()) {
                 component.onSpawn(particles, i, env);
@@ -157,10 +175,8 @@ class ProjectileSurfaceEffectsTest {
         float surface = -53.125f;
         var base = observedFrom(load(name), new Vec3(0, surface + 1, 0));
         for (int tier = 0; tier <= 2; tier++) {
-            var burst = new ProjectileSurfaceEffects.Burst(1, tier, false, water ? 0 : 8);
-            var effect = DustTint.withParameters(base, null, burst);
-            if (water) effect = ProjectileSurfaceEffects.withWaterSpread(effect, surface);
-            var emitter = new ParticleEmitterInstance(effect);
+            var effect = water ? ProjectileSurfaceEffects.withWaterSpread(base, surface) : base;
+            var emitter = emitter(effect, null, new Burst(1, tier, false, water ? 0 : 8));
             emitter.updateTransform(new Matrix4f().translation(8, surface + 0.04f, 0)
                     .rotateX((float) (-Math.PI / 2)));
             float peak = 0, width = 0, height = 0;
@@ -217,8 +233,8 @@ class ProjectileSurfaceEffectsTest {
     }
 
     /**
-     * 客户端模拟器按出生半径从内向外采样主柱和外围水花，包含两层的交界。
-     * 首刻插值的起点即出生位置，竖直速度取同一逻辑步末的世界分量。
+     * 客户端模拟器按随机半径与方位角采样主柱和外围水花：出生半径越大，轴向速度越低。
+     * 每颗粒子都沿各自的随机方位角向外展开。
      *
      * @throws IOException 资源读取失败
      */
@@ -227,25 +243,22 @@ class ProjectileSurfaceEffectsTest {
         var plume = load("impact_plume");
         var drop = load("impact_drop");
         for (int tier = 0; tier <= 2; tier++) {
-            var core = launch(plume, tier, 0);
-            var crown = launch(drop, tier, 0);
-            double radius = -1;
-            float verticalSpeed = Float.POSITIVE_INFINITY;
-            for (var layer : new ParticleArray[]{core, crown}) {
-                for (int i = 0; i < layer.getCount(); i++) {
+            for (var layer : new ParticleArray[]{launch(plume, tier, 0, 64), launch(drop, tier, 0, 64)}) {
+                int n = layer.getCount();
+                assertTrue(n > 8);
+                for (int i = 0; i < n; i++) {
                     float x = layer.getPrevPosX(i), z = layer.getPrevPosZ(i);
-                    double nextRadius = Math.hypot(x, z);
-                    assertTrue(nextRadius > radius, "水滴从轴心向外分层采样");
-                    assertTrue(layer.getVelY(i) < verticalSpeed, "轴向速度随出生半径递减");
-                    assertTrue(x * layer.getVelX(i) + z * layer.getVelZ(i) > 0, "水滴沿径向向外展开");
-                    radius = nextRadius;
-                    verticalSpeed = layer.getVelY(i);
+                    assertTrue(x * layer.getVelX(i) + z * layer.getVelZ(i) > 0, "水滴沿随机方位角径向向外展开");
+                    for (int j = i + 1; j < n; j++) {
+                        double ri = Math.hypot(x, z);
+                        double rj = Math.hypot(layer.getPrevPosX(j), layer.getPrevPosZ(j));
+                        if (Math.abs(ri - rj) < 0.02) continue;
+                        boolean lower = ri > rj ? layer.getVelY(i) < layer.getVelY(j)
+                                : layer.getVelY(i) > layer.getVelY(j);
+                        assertTrue(lower, "轴向速度随出生半径递减");
+                    }
                 }
             }
-            int quarter = core.getCount() / 4;
-            float tipGap = core.getVelY(0) - core.getVelY(quarter);
-            float shoulderGap = core.getVelY(quarter) - core.getVelY(quarter * 2);
-            assertTrue(tipGap > shoulderGap, "主柱内侧四分之一的速度降幅应超过相邻四分之一");
         }
     }
 
@@ -271,7 +284,7 @@ class ProjectileSurfaceEffectsTest {
         assertTrue(particles.getHeight(1) > particles.getHeight(0));
         assertEquals(particles.getHeight(1), particles.getHeight(2), "同速上升和下降拉伸一致");
         assertTrue(particles.getHeight(3) > particles.getHeight(1));
-        assertEquals(particles.getHeight(3), particles.getHeight(4), "高速拉伸有上限");
+        assertEquals(particles.getHeight(4), particles.getHeight(3), "高速拉伸有上限");
     }
 
     /**
@@ -306,7 +319,8 @@ class ProjectileSurfaceEffectsTest {
     }
 
     /**
-     * 模拟客户端主线程比较同档的两条抛射路径，核对水花与方块都有集中高抛和扩散低抛。
+     * 模拟客户端主线程比较同档的抛射分布：主柱比水花更竖直，方块碎屑按材质行递减，
+     * 外圈喷射比内芯更偏水平。
      *
      * @throws IOException 资源读取失败
      */
@@ -316,19 +330,23 @@ class ProjectileSurfaceEffectsTest {
         var drop = load("impact_drop");
         var debris = load("impact_ejecta");
         for (int tier = 0; tier <= 2; tier++) {
-            var core = launch(plume, tier, 0);
-            var crown = launch(drop, tier, 0);
-            assertTrue(core.getVelY(0) > crown.getVelY(0));
-            assertTrue(spread(core, 0) < spread(crown, 0));
-            var soil = launch(debris, tier, 8);
-            var mud = launch(debris, tier, 16);
-            var rock = launch(debris, tier, 24);
-            assertTrue(soil.getVelY(0) > mud.getVelY(0) && mud.getVelY(0) > rock.getVelY(0),
+            var core = launch(plume, tier, 0, 512);
+            var crown = launch(drop, tier, 0, 512);
+            assertTrue(meanVelY(core) > meanVelY(crown), "主柱比水花更竖直");
+            assertTrue(meanSpread(core) < meanSpread(crown), "主柱比水花更集中");
+            var soil = launch(debris, tier, 8, 512);
+            var mud = launch(debris, tier, 16, 512);
+            var rock = launch(debris, tier, 24, 512);
+            assertTrue(meanVelY(soil) > meanVelY(mud) && meanVelY(mud) > meanVelY(rock),
                     "同档高抛初速按干土、湿泥、硬质碎片递减");
-            for (var fragments : new ParticleArray[]{soil, mud, rock}) {
-                assertTrue(fragments.getVelY(0) > fragments.getVelY(1));
-                assertTrue(spread(fragments, 0) < spread(fragments, 1));
+            double outerMin = Double.POSITIVE_INFINITY;
+            double innerMax = 0;
+            for (int i = 0; i < soil.getCount(); i++) {
+                double value = spread(soil, i);
+                if (soil.getRandom2(i) > 0.5) outerMin = Math.min(outerMin, value);
+                else innerMax = Math.max(innerMax, value);
             }
+            assertTrue(outerMin > innerMax, "外圈喷射比内芯更偏水平");
         }
     }
 
@@ -339,9 +357,8 @@ class ProjectileSurfaceEffectsTest {
      */
     @Test
     void wallGravityIsIndependentOfTheLaunchAxis() throws IOException {
-        var burst = new ProjectileSurfaceEffects.Burst(12, 1, false, 24);
-        var effect = DustTint.withParameters(load("impact_ejecta"), null, burst);
-        var emitter = new ParticleEmitterInstance(effect);
+        var burst = new Burst(12, 1, false, 24);
+        var emitter = emitter(load("impact_ejecta"), null, burst);
         emitter.updateTransform(new Matrix4f().rotateY((float) (Math.PI / 2)));
         emitter.tick(null, 0.05f);
         var buf = emitter.getDoubleBuffer().getRender();
@@ -363,8 +380,20 @@ class ProjectileSurfaceEffectsTest {
      * @return 首刻完成后的渲染缓冲区
      */
     private static ParticleArray launch(ParticleEffectDefinition base, int tier, int row) {
-        var burst = new ProjectileSurfaceEffects.Burst(12, tier, false, row);
-        var emitter = new ParticleEmitterInstance(DustTint.withParameters(base, null, burst));
+        return launch(base, tier, row, 12);
+    }
+
+    /**
+     * 在无世界的客户端模拟器中发射指定数量的粒子，采集首刻的世界速度。
+     *
+     * @param base 共享粒子定义
+     * @param tier 动能档位，0 至 2
+     * @param row 材质图集的纵向像素偏移
+     * @param count 本次瞬发粒子数
+     * @return 首刻完成后的渲染缓冲区
+     */
+    private static ParticleArray launch(ParticleEffectDefinition base, int tier, int row, int count) {
+        var emitter = emitter(base, null, new Burst(count, tier, false, row));
         emitter.updateTransform(new Matrix4f().rotateX((float) (-Math.PI / 2)));
         emitter.tick(null, 0.05f);
         return emitter.getDoubleBuffer().getRender();
@@ -381,6 +410,18 @@ class ProjectileSurfaceEffectsTest {
         return Math.atan2(Math.hypot(buf.getVelX(index), buf.getVelZ(index)), buf.getVelY(index));
     }
 
+    private static double meanVelY(ParticleArray buf) {
+        double sum = 0;
+        for (int i = 0; i < buf.getCount(); i++) sum += buf.getVelY(i);
+        return sum / buf.getCount();
+    }
+
+    private static double meanSpread(ParticleArray buf) {
+        double sum = 0;
+        for (int i = 0; i < buf.getCount(); i++) sum += spread(buf, i);
+        return sum / buf.getCount();
+    }
+
     /**
      * 模拟客户端主线程把接近白色的砂粒送入最亮的随机分支。
      * 顶点颜色使用 8 位通道，超出单位区间的值会在写入顶点时回绕。
@@ -392,8 +433,14 @@ class ProjectileSurfaceEffectsTest {
         var preset = load("impact_ejecta").getParticlePreset();
         var env = new ParticleMolangEnvironment();
         env.bindEmitter(0, 1, new double[4]);
-        new ProjectileSurfaceEffects.Burst(1, 2, false, 8).onCreate(env);
-        DustTint.lighten(1, 0.95f, 0.85f).onCreate(env);
+        var tint = DustTint.lighten(1, 0.95f, 0.85f);
+        env.setVariable("impact_count", 1);
+        env.setVariable("impact_tier", 2);
+        env.setVariable("impact_exit", 0);
+        env.setVariable("impact_row", 8);
+        env.setVariable("ground_red", tint.red());
+        env.setVariable("ground_green", tint.green());
+        env.setVariable("ground_blue", tint.blue());
         env.bindParticle(0.1, 0.5, new double[]{0.3, 0.7, 0.999, 0.5});
         var particles = new ParticleArray(1);
         particles.allocate();

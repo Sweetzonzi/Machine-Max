@@ -291,9 +291,10 @@ public final class VehicleDustEffects {
             stop();
             template = definition;
             ground = state.getBlock();
-            var colored = surface == Surface.PAVEMENT ? definition
-                    : DustTint.apply(definition, state, reduced ? 0 : hit.impactSpeed());
-            emitter = new ParticleEmitterInstance(colored, level);
+            emitter = new ParticleEmitterInstance(definition, level);
+            if (surface != Surface.PAVEMENT) {
+                DustTint.apply(emitter, state, reduced ? 0 : hit.impactSpeed());
+            }
             manager.add(emitter);
         }
         emitter.setVelocity(outward);

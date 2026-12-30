@@ -59,7 +59,9 @@ class DustParticleResourceTest {
 
         var tint = DustTint.lighten(0.6f, 0.4f, 0.15f);
         assertTrue(tint.red() > 0.6 && tint.red() - tint.blue() < 0.45);
-        tint.onCreate(env);
+        env.setVariable("ground_red", tint.red());
+        env.setVariable("ground_green", tint.green());
+        env.setVariable("ground_blue", tint.blue());
         var particles = new ParticleArray(3);
         env.bindParticle(0.5, 2, new double[4]);
         for (float distance : new float[]{0.2f, 2, 8}) {
