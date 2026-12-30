@@ -10,6 +10,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitDecalStyle;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
@@ -192,7 +193,7 @@ public final class VehicleRoiGameTest {
                             "两名观察者都应取得登记及坐标");
                     helper.assertTrue(a.poses == 0 && b.poses == 0, "远车在申请前不得投递完整位姿");
                     var mark = HitDecal.Contact.freeze(Vec3.ZERO, new Vec3(0, 0, 1), new Vec3(0, 0, -1));
-                    part.rootSubPart.addHitDecal(mark.resolve(30, PenetrationResult.BLOCKED));
+                    part.rootSubPart.addHitDecal(mark.resolve(30, PenetrationResult.BLOCKED, HitDecalStyle.DEFAULT));
                     VehicleRoiManager.request(a.player, ids);
                     VehicleRoiManager.request(b.player, ids);
                 })

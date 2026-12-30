@@ -5,6 +5,7 @@ import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitDecalStyle;
 import io.netty.handler.codec.DecoderException;
 import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.network.FriendlyByteBuf;
@@ -17,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** 一个子件队列中的一次接触。服务端只保存位姿，客户端可在同一位置等待弹种。 */
 public sealed interface HitDecal {
     int LIMIT = 64;
-    int NAME_LIMIT = 256;
+    int NAME_LIMIT = HitDecalStyle.MAX_TEXTURE_LENGTH;
 
     /** 实车持久位姿。长度为方块，自旋为弧度，入射方向在刚体质心系内。 */
     record Pose(ResourceLocation texture, Vec3 pointLocal, Vec3 incomingLocal,
@@ -27,12 +28,12 @@ public sealed interface HitDecal {
         public boolean valid() {
             return texture != null && texture.toString().length() <= NAME_LIMIT
                     && Float.isFinite((float) pointLocal.lengthSqr()) && Math.abs(incomingLocal.lengthSqr() - 1) < 1e-4
-                    && Float.isFinite(roll) && width > 0 && width <= .52f && height >= width && height <= 1.25f;
+                    && Float.isFinite(roll) && width > 0 && height >= width && height <= HitDecalStyle.MAX_EXTENT;
         }
     }
 
-    /** 客户端主线程在创建包到达前占据一个名额，回填时保留队列位置。 */
-    record Pending(int projectileId, Contact contact, PenetrationResult result) implements HitDecal {}
+    /** 客户端主线程冻结命中时选取的样式，等待创建包提供弹径。该临时记录只占一个队列位置。 */
+    record Pending(int projectileId, Contact contact, PenetrationResult result, HitDecalStyle style) implements HitDecal {}
 
     /** 物理步冻结的几何与命中包共用同一种精度。两个单位向量分别以八面体坐标打包。 */
     record Contact(Vec3 pointLocal, int incoming, int normal) {
@@ -135,42 +136,34 @@ public sealed interface HitDecal {
         /** 两端主线程按相同的碰撞倾角计算实际尺寸，自旋只由位置和入射方向决定。
          * @param caliber 弹径，毫米
          * @param result 当层穿甲结果
+         * @param style 本次接触从有效材料选取的样式
          * @return 与相机和弹丸寿命无关的局部位姿
          */
-        public Pose resolve(float caliber, PenetrationResult result) {
+        public Pose resolve(float caliber, PenetrationResult result, HitDecalStyle style) {
             Vec3 d = direction(), n = outward();
             double tilt = Math.min(1, d.subtract(n.scale(d.dot(n))).length());
             int seed = 31 * pointLocal.hashCode() + incoming;
-            return create(pointLocal, d, caliber, result, tilt, (float) (HashCommon.mix(seed) * (Math.PI / Integer.MAX_VALUE)));
+            return create(pointLocal, d, caliber, result, style, tilt,
+                    (float) (HashCommon.mix(seed) * (Math.PI / Integer.MAX_VALUE)));
         }
     }
 
-    /** 主线程、存档线程共用内置弹痕尺寸。
+    /** 主线程或存档线程按短边选图，保存最终尺寸和资源名。
      * @param point 局部位置，方块
      * @param d 局部单位来向
      * @param caliber 弹径，毫米
      * @param result 当层穿甲结果
+     * @param style 命中样式，缺少材料信息的 P6 记录使用通用样式
      * @param tilt 入射切向长度，范围 0 到 1
      * @param roll 正射绕轴角，弧度
      * @return 投影参考位姿
      */
-    private static Pose create(Vec3 point, Vec3 d, float caliber, PenetrationResult result, double tilt, float roll) {
-        double width = Math.clamp(caliber * .004, .09, .52);
-        double ratio = result == PenetrationResult.RICOCHET ? 2.2 + 1.6 * tilt : 1 + 1.2 * tilt * tilt;
+    private static Pose create(Vec3 point, Vec3 d, float caliber, PenetrationResult result, HitDecalStyle style,
+                               double tilt, float roll) {
+        double width = style.width(caliber);
         // 与挂入快照共用单精度，斜向命中在重新订阅时也能逐项相等。
-        return new Pose(textureFor(result, width), point, new Vec3(d.toVector3f()), roll, (float) width,
-                (float) Math.min(1.25, width * ratio));
-    }
-
-    /** 主线程、存档线程按弹径和判定选择逻辑纹理。
-     * @param result 当层穿甲结果
-     * @param width 投影短边，方块
-     * @return 内置贴花纹理键
-     */
-    static ResourceLocation textureFor(PenetrationResult result, double width) {
-        String pattern = result == PenetrationResult.PENETRATED ? "penetration" : "impact";
-        return ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID,
-                "textures/decals/" + pattern + (width < .25 ? "_8.png" : "_16.png"));
+        return new Pose(style.textureFor(result, width), point, new Vec3(d.toVector3f()), roll, (float) width,
+                (float) style.height(result, width, tilt));
     }
 
     /** 存档和快照按子件建立资源表。相同图案可在有序队列中多次出现。 */
@@ -272,7 +265,7 @@ public sealed interface HitDecal {
                         return;
                     }
                     var pose = create(hit.point, hit.incoming, hit.caliber, PenetrationResult.valueOf(hit.result),
-                            0, (float) (id.hashCode() * (Math.PI / Integer.MAX_VALUE)));
+                            HitDecalStyle.DEFAULT, 0, (float) (id.hashCode() * (Math.PI / Integer.MAX_VALUE)));
                     if (!pose.valid() || !seen.add(id)) { invalid(); return; }
                     var hits = groups.computeIfAbsent(hit.sub, key -> new ArrayList<>());
                     if (hits.size() == LIMIT) hits.removeFirst();

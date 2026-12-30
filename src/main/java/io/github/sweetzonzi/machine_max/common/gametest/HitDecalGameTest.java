@@ -2,8 +2,10 @@ package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.util.PPhase;
+import com.google.gson.JsonParser;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.mojang.serialization.JsonOps;
 import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.MachineMax;
@@ -11,6 +13,9 @@ import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitBoxAttr;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitDecalStyle;
+import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.BallisticProjectile;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
@@ -26,6 +31,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** 验证服务端的部件归属、实车恢复、焊接顺序与跟踪快照，测试载具仅登记结构。 */
 @GameTestHolder(MachineMax.MOD_ID)
@@ -39,7 +45,7 @@ public final class HitDecalGameTest {
      */
     private static HitDecal.Pose blocked(int x) {
         return HitDecal.Contact.freeze(new Vec3(x, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1))
-                .resolve(30, PenetrationResult.BLOCKED);
+                .resolve(30, PenetrationResult.BLOCKED, HitDecalStyle.DEFAULT);
     }
 
     /**
@@ -72,6 +78,68 @@ public final class HitDecalGameTest {
             part.discardUnattached();
         }
         helper.succeed();
+    }
+
+    /**
+     * 物理线程分别命中同一穿透组的钢门、玻璃后视镜和禁用贴花的玻璃。
+     * 主线程核对三次穿透只占两个名额，储存结果只含选定的纹理与位姿。
+     * @param helper 服务端测试上下文
+     */
+    @GameTest(template = "part_foundation", batch = "mmHitDecal", timeoutTicks = 100)
+    public static void sameSubPartUsesContactMaterial(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var type = PartDefinitions.regular(false).get(ResourceLocation.parse("machine_max:van_door"));
+        var part = PartFactory.createRegular(type, "left_door", level);
+        var vehicle = new VehicleCore(level, part);
+        var host = part.rootSubPart;
+        var door = host.hitBoxes.get("collision_left_door");
+        var mirror = host.hitBoxes.get("collision_left_mirror");
+        helper.assertTrue(door.penetrationKey().equals(mirror.penetrationKey()), "车门和后视镜应共用穿透分组");
+        var hidden = HitBoxAttr.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"type":"box","material":"machine_max:glass",
+                 "overwrite":{"visual":{"hit_decals":{"penetrated":{"enabled":false}}}}}
+                """)).getOrThrow();
+        var silent = new HitBox(host, hidden, mirror.getHitBoxKey(), null);
+        var ammo = (BallisticProjectileType) MMDynamicRes.SERVER_PROJECTILE_TYPES.get(
+                ResourceLocation.parse("machine_max:30mm_3ubr6_ap"));
+        var first = blocked(10);
+        for (int i = 0; i < HitDecal.LIMIT - 2; i++) host.addHitDecal(first);
+        helper.assertTrue(ObjectManager.registerVehicle(vehicle), "车门测试载具必须成功登记");
+        var posted = host.getPhysicsLevel().submitImmediateTaskFuture(PPhase.PRE, () -> {
+            float speed = ammo.getBaseVelocity();
+            for (var box : List.of(door, mirror, silent)) {
+                var shot = new BallisticProjectile(level, ammo, new Vector3f(), new Vector3f(0, 0, speed), null);
+                var response = shot.onPartHit(host, new Vec3(0, 0, speed), Vec3.ZERO, new Vec3(0, 0, -1), box);
+                if (response == null || response.destroyed()) throw new AssertionError("贴花配置不能阻止弹丸穿出");
+            }
+            return null;
+        });
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(posted.isDone(), "等待车门和后视镜命中"))
+                .thenExecute(() -> {
+                    try {
+                        posted.join();
+                        host.postTick();
+                        var hits = host.getHitDecals();
+                        helper.assertTrue(hits.size() == HitDecal.LIMIT && hits.get(HitDecal.LIMIT - 3) == first,
+                                "禁用图案的接触不占用名额，也不能挤走队首");
+                        var metal = (HitDecal.Pose) hits.get(HitDecal.LIMIT - 2);
+                        var glass = (HitDecal.Pose) hits.getLast();
+                        var rule = mirror.getAttr().hitDecal(PenetrationResult.PENETRATED);
+                        helper.assertTrue(!metal.texture().equals(glass.texture())
+                                && glass.texture().equals(rule.textureFor(PenetrationResult.PENETRATED, rule.width(ammo.getCaliber()))),
+                                "同一子件的两层材料须按各自的碰撞箱选图");
+                        var joined = VehicleAssemblySyncPayload.snapshot(vehicle).decals().get(host.getId());
+                        helper.assertTrue(joined.equals(hits), "挂入快照保留选定的图案和次序");
+                        var copy = PartFactory.restoreRegular(part.save(), level, PartRestoreMode.FULL_STATE);
+                        try {
+                            helper.assertTrue(copy.rootSubPart.getHitDecals().equals(joined), "实车恢复保留各层材料的弹痕");
+                        } finally {
+                            copy.discardUnattached();
+                        }
+                    } finally {
+                        ObjectManager.removeVehicle(vehicle, false);
+                    }
+                }).thenSucceed();
     }
 
     /**
@@ -136,13 +204,15 @@ public final class HitDecalGameTest {
         try {
             var host = part.rootSubPart;
             var contact = HitDecal.Contact.freeze(Vec3.ZERO, new Vec3(0, 0, 1), new Vec3(0, 0, -1));
-            var pending = new HitDecal.Pending(shot.getId(), contact, PenetrationResult.PENETRATED);
+            var style = new HitDecalStyle(true, Optional.of(ResourceLocation.parse("test:textures/mark.png")),
+                    Optional.empty(), .25, 1.5, .5);
+            var pending = new HitDecal.Pending(shot.getId(), contact, PenetrationResult.PENETRATED, style);
             var ready = blocked(2);
             host.syncHitDecals(List.of(pending, pending, ready, pending));
             host.removeHitDecals(1);
             helper.assertTrue(host.resolvePendingHitDecals(), "弹种待定时应保留队列位置");
             ObjectManager.addDestroyableObject(shot);
-            var expected = contact.resolve(shot.getCaliber(), PenetrationResult.PENETRATED);
+            var expected = contact.resolve(shot.getCaliber(), PenetrationResult.PENETRATED, style);
             helper.assertTrue(!host.resolvePendingHitDecals() && host.getHitDecals().equals(List.of(expected, ready, expected)),
                     "只回填尚存接触，中间的记录保持位置，修掉的记录不能复现");
             host.addHitDecal(pending);

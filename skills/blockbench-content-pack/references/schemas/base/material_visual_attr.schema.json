@@ -63,7 +63,88 @@
         }
       },
       "additionalProperties": false
+    },
+    "hit_decals": {
+      "type": "object",
+      "description": "载具表面的持久弹痕。命中箱按穿甲结果整项覆写，未声明的结果继承材料。缺省使用金属图案。",
+      "properties": {
+        "penetrated": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/hit_decal"
+            }
+          ],
+          "description": "击穿。默认使用黑孔。"
+        },
+        "blocked": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/hit_decal"
+            }
+          ],
+          "description": "挡停。默认使用银色凹痕。"
+        },
+        "ricochet": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/hit_decal"
+            }
+          ],
+          "description": "跳弹。省略时复用挡停样式，沿入射切向拉伸。"
+        }
+      },
+      "additionalProperties": false
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "definitions": {
+    "hit_decal": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "设为 false 禁止本结果留痕，命中结算照常执行。"
+        },
+        "texture": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^[a-z0-9_.-]+:textures/(?:(?!\\.{1,2}/)[a-z0-9_.-]+/)*[a-z0-9_.-]+\\.png$",
+          "description": "完整 PNG 路径。省略时使用内置金属图案。",
+          "examples": [
+            "machine_max:textures/decals/glass_pierce_8.png"
+          ]
+        },
+        "large_texture": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^[a-z0-9_.-]+:textures/(?:(?!\\.{1,2}/)[a-z0-9_.-]+/)*[a-z0-9_.-]+\\.png$",
+          "description": "达到短边阈值时使用的 PNG。只配置主纹理时两档共用主纹理。",
+          "examples": [
+            "machine_max:textures/decals/glass_pierce_16.png"
+          ]
+        },
+        "large_at": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1.25,
+          "default": 0.25,
+          "description": "大图短边阈值，单位为方块，按缩放后的宽度比较。"
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1,
+          "description": "口径基准宽度的倍率。最终宽度限制为 1/1024 到 1.25 格。"
+        },
+        "stretch": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1,
+          "description": "切向额外延伸量的倍率。0 保持正方形，长边最大 1.25 格。"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

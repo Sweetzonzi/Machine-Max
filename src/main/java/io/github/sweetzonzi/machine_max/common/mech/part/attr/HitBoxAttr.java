@@ -4,6 +4,7 @@ import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
 import cn.solarmoon.spark_core.pack.diagnostic.SparkPackIssues;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
 import io.github.sweetzonzi.machine_max.common.mech.part.DamageModifier;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
@@ -131,10 +132,10 @@ public class HitBoxAttr {
     // ==================== 覆写属性 ====================
 
     /**
-     * HitBox 材质属性覆写，按 physics / armor / sounds / particles / mount 五组分别可选覆写。
+     * HitBox 材质属性覆写，按 physics / armor / sounds / visual / mount 五组分别可选覆写。
      * <p>
      * physics 和 armor 均为字段级 Optional 覆写（未提供则沿用基础材质值），
-     * sounds 为整体覆写，particles 按键叠加（碰撞箱只写它要换的那几个键）。
+     * visual 中粒子按用途、弹痕按穿甲结果合并，点光按字段合并。
      * </p>
      */
     public record OverwriteAttr(
@@ -457,5 +458,19 @@ public class HitBoxAttr {
     // -- MaterialSoundAttr 委托 --
 
     public MaterialAttr.MaterialSoundAttr sounds() { return effectiveMaterial.sounds(); }
+
+    /**
+     * 双端主线程按本次命中的有效材料取图案。缺省材料允许命中箱指定局部贴花。
+     *
+     * @param result 本次接触的穿甲判定
+     * @return 当前碰撞箱的弹痕样式
+     */
+    public HitDecalStyle hitDecal(PenetrationResult result) {
+        var visual = effectiveMaterial.visual();
+        if (effectiveMaterial == MaterialAttr.DEFAULT && overwrite != null) {
+            visual = overwrite.visual().orElse(visual);
+        }
+        return visual.hitDecal(result);
+    }
 
 }

@@ -59,6 +59,20 @@
     "decay_dmg_resist": 0.0,
     "decay_dmg_mult": 1.0
   },
+  "visual": {
+    "hit_decals": {
+      "penetrated": {
+        "texture": "machine_max:textures/decals/plastic_pierce_16.png",
+        "scale": 1.16,
+        "stretch": 0.4
+      },
+      "blocked": {
+        "texture": "machine_max:textures/decals/plastic_chip_16.png",
+        "scale": 1.05,
+        "stretch": 0.8
+      }
+    }
+  },
   "sounds": {
     "hit_un_pen": {
       "sound_id": "machine_max:hit_box.hit.up_pen.metal",

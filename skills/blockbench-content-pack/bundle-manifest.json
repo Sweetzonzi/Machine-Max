@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-30",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "1b65ce013e20d7085795656bc81b2fe217d6c6ef",
+    "revision": "545244a9e3799510b5a38409221dfbce54b46c8e",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
@@ -36,8 +36,8 @@
       },
       {
         "path": "references/schemas/base/material_visual_attr.schema.json",
-        "bytes": 1997,
-        "sha256": "6dcf63e20daecdba00434e63e0f7f2f037bd239f2980143c8edf0b3b9a5f3fbc"
+        "bytes": 4674,
+        "sha256": "6a227a6dae6bdeb324f15d73550ea5a030ffc97283f48d04311fee41b9610ef7"
       },
       {
         "path": "references/schemas/base/operation.schema.json",
@@ -61,8 +61,8 @@
       },
       {
         "path": "references/schemas/fitting.schema.json",
-        "bytes": 13939,
-        "sha256": "f98bf0943bede90d1140aaa99ccb492b349f1f8ba374cd8dcdb7c4a15bdfcc31"
+        "bytes": 13978,
+        "sha256": "ccae351136d0e7fc313ab70c91549d9a797cbc7506b937ea3a26cfe719cbdec1"
       },
       {
         "path": "references/schemas/hud/hud_element.schema.json",
@@ -96,8 +96,8 @@
       },
       {
         "path": "references/schemas/part/subpart/hit_box/hit_box_attr.schema.json",
-        "bytes": 15093,
-        "sha256": "0a9105f42a9db0af27931235a355b7a1f5a857004ef1db28239cc76e558e12c3"
+        "bytes": 15041,
+        "sha256": "500a0465ef4f6c1d0781780aca09be7a76df09177860d7af31ef4c20ba886820"
       },
       {
         "path": "references/schemas/part/subpart/hit_box/modifier/condition/condition.schema.json",

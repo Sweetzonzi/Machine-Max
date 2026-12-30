@@ -97,6 +97,8 @@ public record ProjectilesHitPayload(
 
                 @Override
                 public void encode(@NotNull RegistryFriendlyByteBuf buf, ProjectilesHitPayload pkt) {
+                    // 最长条目为 99 字节。4,096 条加包头也小于 1 MiB，材质与贴花不进入弹道包。
+                    if (pkt.entries.size() > MAX_BATCH) throw new IllegalArgumentException("Oversized projectile hit batch");
                     buf.writeVarInt(pkt.entries.size());
                     for (HitEntry e : pkt.entries) {
                         buf.writeVarInt(e.objId);

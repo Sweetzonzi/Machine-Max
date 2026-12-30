@@ -322,8 +322,14 @@ public final class SubPartDamageHandler {
                 && owner.part instanceof RegularPart part && part.subParts.get(owner.name) == owner
                 && part.assembly instanceof VehicleCore vehicle && !vehicle.isRemoved
                 && ObjectManager.isVehicleRegistered(vehicle) && vehicle.partMap.get(part.uuid) == part) {
-            VehicleAssemblySyncPayload.flushRepairs(vehicle, part);
-            owner.addHitDecal(contact.resolve(shot.getCaliber(), ctx.penetrationResult()));
+            var style = hitBox.getAttr().hitDecal(ctx.penetrationResult());
+            if (style.enabled()) {
+                VehicleAssemblySyncPayload.flushRepairs(vehicle, part);
+                owner.addHitDecal(contact.resolve(shot.getCaliber(), ctx.penetrationResult(), style));
+            } else {
+                // 禁用图案的接触仍走常规声光与个人回放，双方都不占队列名额。
+                contact = null;
+            }
         } else {
             contact = null;
         }

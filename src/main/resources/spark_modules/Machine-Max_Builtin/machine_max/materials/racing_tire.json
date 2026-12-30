@@ -96,5 +96,24 @@
     "decay_dmg_resist": 0.0,
     "decay_dmg_mult": 1.0
   },
+  "visual": {
+    "hit_decals": {
+      "penetrated": {
+        "texture": "machine_max:textures/decals/rubber_puncture_16.png",
+        "scale": 1.08,
+        "stretch": 0.4
+      },
+      "blocked": {
+        "texture": "machine_max:textures/decals/rubber_scuff_16.png",
+        "scale": 1.1,
+        "stretch": 0.7
+      },
+      "ricochet": {
+        "texture": "machine_max:textures/decals/rubber_rip_16.png",
+        "scale": 1.05,
+        "stretch": 0.88
+      }
+    }
+  },
   "sounds": {}
 }

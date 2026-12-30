@@ -283,7 +283,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
             if (!(hits.get(i) instanceof HitDecal.Pending p)) continue;
             if (ObjectManager.getDestroyableObject(level, p.projectileId()) instanceof BallisticProjectile projectile) {
                 if (resolved == null) resolved = new ArrayList<>(hits);
-                resolved.set(i, p.contact().resolve(projectile.getCaliber(), p.result()));
+                resolved.set(i, p.contact().resolve(projectile.getCaliber(), p.result(), p.style()));
             } else {
                 waiting = true;
             }

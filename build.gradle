@@ -86,8 +86,8 @@ sourceSets.create('decalFixture') {
     runtimeClasspath += sourceSets.main.runtimeClasspath
 }
 if (decalFixtureCase.isPresent()) {
-    if (!(decalFixtureCase.get() in ['overlap', 'delete', 'vehicle'])) {
-        throw new GradleException('mmDecalFixture 只接受 overlap、delete 或 vehicle')
+    if (!(decalFixtureCase.get() in ['overlap', 'delete', 'vehicle', 'materials'])) {
+        throw new GradleException('mmDecalFixture 只接受 overlap、delete、vehicle 或 materials')
     }
     // 模组扫描与开发资源加载都需要登记源集，发布 jar 不消费该源集。
     neoForge.mods.named(project.mod_id) { sourceSet(sourceSets.decalFixture) }

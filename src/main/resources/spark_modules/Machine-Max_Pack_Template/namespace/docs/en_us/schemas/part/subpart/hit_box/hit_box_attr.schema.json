@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/part/subpart/hit_box/hit_box_attr.json",
   "title": "Hit Box Attributes",
-  "description": "Defines one hit box of a sub-part: collision shape, armor thickness, the referenced hit box material and per-hit-box material overrides. Overrides use the same mount / physics / armor / sounds groups as the material definition; every override field is optional and an omitted field keeps the material value.",
+  "description": "One hit box of a subpart, including its collision shape, armor thickness and material. It can override mount, physics, armor, sounds and visual. Omitted groups inherit from the material.",
   "type": "object",
   "properties": {
     "id": {
@@ -276,7 +276,7 @@
         },
         "visual": {
           "allOf": [{ "$ref": "../../../base/material_visual_attr.schema.json" }],
-          "description": "Overrides particle uses and impact light fields individually. Omitted values inherit from the material."
+          "description": "Override particles by purpose, lights by field and whole decal rules by penetration outcome. Unspecified outcomes inherit from the material."
         }
       },
       "additionalProperties": false

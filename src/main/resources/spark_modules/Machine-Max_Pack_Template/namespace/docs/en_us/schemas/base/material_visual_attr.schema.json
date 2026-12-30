@@ -63,7 +63,88 @@
         }
       },
       "additionalProperties": false
+    },
+    "hit_decals": {
+      "type": "object",
+      "description": "Persistent marks on vehicle surfaces. Hit boxes replace entire rules per outcome and inherit the others. Metal marks are the default.",
+      "properties": {
+        "penetrated": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/hit_decal"
+            }
+          ],
+          "description": "Penetration. Defaults to a dark hole."
+        },
+        "blocked": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/hit_decal"
+            }
+          ],
+          "description": "Stopped round. Defaults to a silver dent."
+        },
+        "ricochet": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/hit_decal"
+            }
+          ],
+          "description": "Ricochet. Defaults to the effective blocked rule with tangential elongation."
+        }
+      },
+      "additionalProperties": false
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "definitions": {
+    "hit_decal": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Set to false to suppress this mark without changing hit resolution."
+        },
+        "texture": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^[a-z0-9_.-]+:textures/(?:(?!\\.{1,2}/)[a-z0-9_.-]+/)*[a-z0-9_.-]+\\.png$",
+          "description": "Full PNG resource path. Omit to use the built-in metal mark.",
+          "examples": [
+            "machine_max:textures/decals/glass_pierce_8.png"
+          ]
+        },
+        "large_texture": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^[a-z0-9_.-]+:textures/(?:(?!\\.{1,2}/)[a-z0-9_.-]+/)*[a-z0-9_.-]+\\.png$",
+          "description": "PNG selected at or above the width threshold. A single main texture serves both sizes.",
+          "examples": [
+            "machine_max:textures/decals/glass_pierce_16.png"
+          ]
+        },
+        "large_at": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1.25,
+          "default": 0.25,
+          "description": "Large texture threshold in blocks, measured after width scaling."
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1,
+          "description": "Multiplier for caliber-based width. Final width is clamped to 1/1024–1.25 blocks."
+        },
+        "stretch": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1,
+          "description": "Multiplier for extra tangential length. Zero keeps a square. Length is capped at 1.25 blocks."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

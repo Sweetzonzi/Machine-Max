@@ -146,7 +146,8 @@ public class MMPayloadRegistry {
         // 43.0.0 武器站同步射速档，开火段与全量声音状态携带实际 RPM。
         // 44.0.0 武器站同步射击模式键。
         // 45.0.0 子件命中承载局部投影，载具挂入时按子件传快照，维修按队首计数。
-        final PayloadRegistrar sync = event.registrar("sync:45.0.0");
+        // 48.0.0 子件命中按有效材料选图，挂入快照支持材料缩放后的短边，最大 1.25 格。
+        final PayloadRegistrar sync = event.registrar("sync:48.0.0");
         sync.playToClient(ProjectileTablePayload.TYPE, ProjectileTablePayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>((packet, context) -> packet.install()));
         sync.playToClient(SimulationScalePayload.TYPE, SimulationScalePayload.STREAM_CODEC,

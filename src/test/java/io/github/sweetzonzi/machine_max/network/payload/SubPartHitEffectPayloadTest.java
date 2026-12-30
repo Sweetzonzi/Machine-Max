@@ -5,6 +5,7 @@ import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import org.junit.jupiter.api.Test;
 import net.minecraft.world.phys.Vec3;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitDecalStyle;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
 
 import java.util.ArrayList;
@@ -192,7 +193,7 @@ class SubPartHitEffectPayloadTest {
             var actual = SubPartHitEffectPayload.STREAM_CODEC.decode(buf);
             assertEquals(payload, actual);
             var e = actual.entries().getFirst();
-            assertEquals(local.resolve(30, shot.result()), e.contact().resolve(30, e.result()));
+            assertEquals(local.resolve(30, shot.result(), HitDecalStyle.DEFAULT), e.contact().resolve(30, e.result(), HitDecalStyle.DEFAULT));
             assertTrue(Math.abs(e.flashStrength() - .42) < 1d / 254);
             assertFalse(buf.isReadable());
         } finally {

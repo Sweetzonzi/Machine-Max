@@ -2,6 +2,7 @@ package io.github.sweetzonzi.machine_max.common.mech.part.regular;
 
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.ballistics_framework.api.PenetrationResult;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitDecalStyle;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.BlueprintMeta;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.data.VehicleData;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.AssemblySync;
@@ -12,6 +13,7 @@ import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +29,7 @@ class HitDecalTest {
      */
     private static HitDecal mark(int index) {
         return HitDecal.Contact.freeze(new Vec3(index, 2, -1), new Vec3(1, 0, 0), new Vec3(-1, 0, 0))
-                .resolve(28, PenetrationResult.values()[index % 3]);
+                .resolve(28, PenetrationResult.values()[index % 3], HitDecalStyle.DEFAULT);
     }
 
     /** 测试线程将队列归入夹具的主子件。
@@ -126,6 +128,38 @@ class HitDecalTest {
         assertEquals(65, ((HitDecal.Pose) groups.get("main").getLast()).pointLocal().x);
     }
 
+    /** 测试线程验证材料倍率、分档、禁用拉伸以及同图不同尺寸的有序持久化。 */
+    @Test
+    void scaledMaterialPersistsOnlySelectedTextureAndPose() {
+        var small = ResourceLocation.parse("test:textures/decals/small.png");
+        var large = ResourceLocation.parse("test:textures/decals/large.png");
+        var style = new HitDecalStyle(true, Optional.of(small), Optional.of(large), .21, 1.75, 0);
+        var contact = HitDecal.Contact.freeze(Vec3.ZERO, new Vec3(1, 2, 3), new Vec3(0, 0, -1));
+        var a = contact.resolve(30, PenetrationResult.PENETRATED, style);
+        var b = contact.resolve(25, PenetrationResult.PENETRATED, style);
+        var c = contact.resolve(200, PenetrationResult.RICOCHET, style);
+        assertEquals(large, a.texture());
+        assertEquals(small, b.texture());
+        assertEquals(large, c.texture());
+        assertTrue(c.width() > .52 && c.valid());
+        assertEquals(c.width(), c.height());
+        List<HitDecal> hits = List.of(a, b, c);
+        var json = RegularPartData.CODEC.encodeStart(JsonOps.INSTANCE, saved(hits)).getOrThrow();
+        var group = json.getAsJsonObject().getAsJsonObject("hit_decals").getAsJsonObject("main");
+        assertEquals(2, group.getAsJsonArray("resources").size());
+        assertFalse(group.toString().contains("hit_box"));
+        assertFalse(group.toString().contains("tint"));
+        assertEquals(hits, RegularPartData.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow().hitDecals.get("main"));
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+            HitDecal.writeList(buf, hits);
+            assertEquals(hits, HitDecal.readList(buf));
+            assertFalse(buf.isReadable());
+        } finally {
+            buf.release();
+        }
+    }
+
     /** 测试线程对照负数舍入到零和斜向入射时的实时记录、落盘与挂入快照。 */
     @Test
     void obliqueHitResolvesIdenticallyFromEventSaveAndSnapshot() {
@@ -135,9 +169,9 @@ class HitDecalTest {
             var normal = new Vec3(1, -2, 5);
             for (double x : new double[] {-.0003, 32767 / 1024d, -32, 400.375}) {
                 var contact = HitDecal.Contact.freeze(new Vec3(x, -.00001, .23456), direction, normal);
-                var hit = contact.resolve(55, PenetrationResult.RICOCHET);
+                var hit = contact.resolve(55, PenetrationResult.RICOCHET, HitDecalStyle.DEFAULT);
                 contact.write(buf);
-                assertEquals(hit, HitDecal.Contact.read(buf).resolve(55, PenetrationResult.RICOCHET));
+                assertEquals(hit, HitDecal.Contact.read(buf).resolve(55, PenetrationResult.RICOCHET, HitDecalStyle.DEFAULT));
                 HitDecal.writeList(buf, List.of(hit));
                 assertEquals(List.of(hit), HitDecal.readList(buf));
                 var saved = saved(List.of(hit));

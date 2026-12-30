@@ -8,6 +8,7 @@ import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
 import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.attr.HitDecalStyle;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.MaterialAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
@@ -82,11 +83,14 @@ public final class ClientSubPartHits {
             Vec3 offset = entry.offset();
             Vec3 spray = entry.spray();
             var contact = entry.contact();
+            HitBox hitBox = subPart.hitBoxes.get(entry.hitBoxKey(subPart));
             if (contact != null) {
+                // 留痕资格以服务端为准。缺失命中箱时也要保持维修与淘汰顺序。
+                var style = hitBox == null ? HitDecalStyle.DEFAULT : hitBox.getAttr().hitDecal(entry.result());
                 if (ObjectManager.getDestroyableObject(level, entry.projectileId()) instanceof BallisticProjectile projectile) {
-                    subPart.addHitDecal(contact.resolve(projectile.getCaliber(), entry.result()));
+                    subPart.addHitDecal(contact.resolve(projectile.getCaliber(), entry.result(), style));
                 } else {
-                    subPart.addHitDecal(new HitDecal.Pending(entry.projectileId(), contact, entry.result()));
+                    subPart.addHitDecal(new HitDecal.Pending(entry.projectileId(), contact, entry.result(), style));
                     waiting.add(subPart);
                 }
                 var rotation = subPart.getPresentationRotation();
@@ -96,7 +100,6 @@ public final class ClientSubPartHits {
             Vec3 pos = subPart.getPresentationPosition().add(offset);
             double distance = camera.distanceToSqr(pos);
             if (distance >= 96 * 96) continue;
-            HitBox hitBox = subPart.hitBoxes.get(entry.hitBoxKey(subPart));
             if (hitBox != null) play(level, subPart, hitBox, entry, pos, spray, distance);
         }
     }

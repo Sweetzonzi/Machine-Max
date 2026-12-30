@@ -76,7 +76,10 @@ public final class VehicleDecalFixture {
                 var direction = point.subtract(new Vec3(localEye)).normalize();
                 var contact = HitDecal.Contact.freeze(point, direction, direction.reverse());
                 if (contact == null) continue;
-                var mark = contact.resolve(IDS.size() % 2 == 0 ? 88 : 48, kinds[IDS.size() % kinds.length]);
+                var result = kinds[IDS.size() % kinds.length];
+                var style = sub.attr.hitBoxes.get(key).hitDecal(result);
+                if (!style.enabled()) continue;
+                var mark = contact.resolve(IDS.size() % 2 == 0 ? 88 : 48, result, style);
                 var decal = VehicleHitDecals.project(sub, model, mark, 1f);
                 if (decal == null || decal.getBones().stream().noneMatch(b -> sub.getBones().containsKey(b.getBoneName()))) continue;
                 UUID id = UUID.randomUUID();
