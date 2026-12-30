@@ -1,8 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
-import cn.solarmoon.spark_core.animation.model.ModelInstance;
-import cn.solarmoon.spark_core.animation.model.origin.OBone;
-import cn.solarmoon.spark_core.animation.model.origin.OLocator;
 import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
@@ -75,12 +72,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     @Getter(lombok.AccessLevel.NONE)
     @Nullable
     private volatile Transform animatedMuzzleLocal;
-    /** 物理线程私有缓存：上次解析到的炮口定位器与从定位器到 start_bone 的骨骼链。 */
-    @Getter(lombok.AccessLevel.NONE)
-    @Nullable
-    private OLocator sampledMuzzleLocator;
-    @Getter(lombok.AccessLevel.NONE)
-    private List<OBone> sampledMuzzleBones = List.of();
+    private final PhysicsLocatorSampler muzzleSampler = new PhysicsLocatorSampler();
 
     /** 最近一次物理步发布的世界空间出射方向，供射线查询、落点判定与主线程取样。 */
     @Nullable
@@ -555,7 +547,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     public void onVehicleStructurePreChanged() {
         aimSource = null;
         publishedPose = null;
-        clearAnimatedMuzzleState();
+        animatedMuzzleLocal = null;
         dirtyDefinitions = true;
         feed.invalidate();
     }
@@ -1271,41 +1263,11 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         publishedPose = pose(muzzleTransform, null, SparkMathKt.toVec3(localDirection));
     }
 
+    /** 物理线程在动画混合后发布炮口局部位姿，读者取样时再叠加刚体实时变换。 */
     @Override
     public void onPostAnimationPhysicsTick() {
-        SubPart host = getSubPart();
-        if (host == null || host.isRemoved || attr.locator == null || attr.locator.isEmpty()) {
-            animatedMuzzleLocal = null;
-            return;
-        }
-        ModelInstance model = host.part.modelController.getModel();
-        if (model == null) {
-            animatedMuzzleLocal = null;
-            return;
-        }
-        OLocator locator = model.getOrigin().getLocators().get(attr.locator);
-        if (locator == null) {
-            animatedMuzzleLocal = null;
-            return;
-        }
-        if (sampledMuzzleLocator != locator) {
-            sampledMuzzleLocator = locator;
-            sampledMuzzleBones = JointTargetSampler.locatorBoneChain(locator, host.attr.startBone);
-        }
-        animatedMuzzleLocal = JointTargetSampler.animatedSubPartLocator(
-                locator,
-                sampledMuzzleBones,
-                host.attr.startBone,
-                model.getPose()::getPhysicsLocalTransform,
-                host.attr.getScale(),
-                host.getLocalMassCenterTransform()
-        );
-    }
-
-    private void clearAnimatedMuzzleState() {
-        animatedMuzzleLocal = null;
-        sampledMuzzleLocator = null;
-        sampledMuzzleBones = List.of();
+        super.onPostAnimationPhysicsTick();
+        animatedMuzzleLocal = muzzleSampler.sample(getSubPart(), attr.locator);
     }
 
     // ——— 开火动画（仅客户端 onTick 中调用） ———
@@ -1318,7 +1280,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     public void onAssemblyDeactivating() {
         feed.finish();
         stopClientFmodFire();
-        clearAnimatedMuzzleState();
+        animatedMuzzleLocal = null;
         super.onAssemblyDeactivating();
     }
 
@@ -1326,7 +1288,7 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     public void onDetach() {
         feed.finish();
         stopClientFmodFire();
-        clearAnimatedMuzzleState();
+        animatedMuzzleLocal = null;
         super.onDetach();
     }
 

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/thruster_dynamic_attr.json",
-  "title": "固定轴推进器安装",
+  "title": "推进器安装",
   "description": "每个安装位独立控制与损坏。所有挂点须位于本子零件的骨骼范围内。",
   "type": "object",
   "properties": {
@@ -18,7 +18,7 @@
     "locator": {
       "type": "string",
       "pattern": "\\S",
-      "description": "主挂点，同时确定绑定推力轴和可选的施力位置。"
+      "description": "主挂点。推力轴跟随服务端骨骼动画，force_at 为 locator 时施力位置也随之移动。"
     },
     "direction": {
       "type": "array",

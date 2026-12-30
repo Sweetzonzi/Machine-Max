@@ -22,7 +22,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * 一台独立寻址的固定轴推进器。信号线程只存请求，物理线程在宿主求解前统一支付、积分、施力。
+ * 一台独立寻址、推力轴随主定位器运动的推进器。信号线程只存请求，物理线程在宿主求解前统一支付、积分、施力。
  * 主线程从已交付的结果同步表现。生命周期与存档读取同一份不可变状态，跨线程点火由原子标志交接。
  */
 public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyConsumer {
@@ -151,7 +151,7 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
     }
 
     /**
-     * 控制器在权威物理步内读取绑定姿态推力轴。
+     * 控制器在权威物理线程读取本步挂点动画与刚体旋转共同确定的推力轴。
      *
      * @param out 写入世界系单位向量，不可用时写零
      */

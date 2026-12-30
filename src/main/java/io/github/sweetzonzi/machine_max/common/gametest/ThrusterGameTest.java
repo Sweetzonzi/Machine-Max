@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
+import cn.solarmoon.spark_core.animation.anim.KeyAnimData;
 import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
 import cn.solarmoon.spark_core.util.PPhase;
 import com.google.gson.JsonParser;
@@ -87,6 +88,92 @@ public final class ThrusterGameTest {
 
     private static long sequence(ThrusterSubsystem jet) {
         return jet.saveData(new CompoundTag()).getCompound("thruster").getLong("sequence");
+    }
+
+    /**
+     * 主线程装配台架，物理线程核对喷口偏转、刚体转动和偏心位移共同决定的分配输入与实际冲量。
+     *
+     * @param helper 服务端测试场景
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
+    public static void animatedNozzleControlsAxisAndMoment(GameTestHelper helper) {
+        var sled = part(helper, SLED, "default");
+        var centered = install(sled, "probe_center", "assembly", "center");
+        var rig = new Rig(helper, sled);
+        var left = rig.controller.getThrusters().getFirst();
+        var host = sled.rootSubPart;
+        var body = host.body;
+        var locator = left.installation().getLocator();
+        var bone = sled.modelController.getModel().getOrigin().getLocators().get(locator).getBone().getName();
+        var motion = new KeyAnimData(new Vec3(0.5, 0, 0), new Vec3(Math.PI / 2, 0, 0), new Vec3(1, 1, 1));
+        sled.animController.setPoseModifier(frame -> frame.set(bone, motion));
+        rig.run(helper, space -> {
+            var axis = new Vector3f();
+            var arm = new Vector3f();
+            float rest = host.getLocatorLocalTransform(locator).getTranslation().x;
+            float shifted = rest + 0.5f * host.attr.getScale();
+            sled.onPrePhysicsTick();
+            rig.controller.postAnimationPhysicsTick();
+            // 局部 +Z 绕 X 转到 −Y，再由本步刚体绕 Z 转到 +X。局部 X 偏移成为世界 Y 力臂。
+            body.setPhysicsRotation(new Quaternion().fromAngleNormalAxis((float) (Math.PI / 2), Vector3f.UNIT_Z));
+            rig.step(.02, () -> {
+                left.worldAxis(axis);
+                close(0, axis.distance(Vector3f.UNIT_X), "推力轴叠加喷口动画和当前刚体旋转");
+                left.leverArm(arm);
+                close(shifted, arm.y, "挂点位移进入整机力臂");
+                centered.worldAxis(axis);
+                close(0, axis.distance(Vector3f.UNIT_X), "中心施力也随喷口转向");
+                centered.leverArm(arm);
+                close(0, arm.length(), "中心施力不引入挂点力矩");
+                require(left.tryIgnite(), "偏转喷口可以点火");
+            });
+            double impulse = left.deliveredImpulse();
+            require(impulse > 0, "偏转喷口应交付冲量");
+            close(impulse, body.getMass() * body.getLinearVelocity(null).x, "沿查询轴交付冲量");
+            close(-shifted * impulse, body.getAngularVelocity(null).z / body.getInverseInertiaLocal(null).z,
+                    "按查询力臂交付角冲量");
+
+            sled.animController.setPoseModifier(null);
+            sled.onPrePhysicsTick();
+            rig.controller.postAnimationPhysicsTick();
+            rig.step(.02, () -> {
+                left.worldAxis(axis);
+                close(0, axis.distance(Vector3f.UNIT_Z), "动画归零后恢复绑定轴");
+                left.leverArm(arm);
+                close(rest, arm.y, "绑定偏移不受上步动画污染");
+            });
+            close(left.deliveredImpulse(), body.getMass() * body.getLinearVelocity(null).z, "续燃使用本步挂点");
+        });
+    }
+
+    /**
+     * 主线程启动无人滑橇的常驻片段，物理线程验证单侧负载能驱动下一步的喷口转向。
+     *
+     * @param helper 服务端测试场景
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
+    public static void unmannedThrusterFollowsLoopAnimation(GameTestHelper helper) {
+        var sled = part(helper, SLED, "default");
+        var rig = new Rig(helper, sled);
+        var left = rig.controller.getThrusters().getFirst();
+        var right = rig.controller.getThrusters().getLast();
+        sled.onTick();
+        rig.run(helper, space -> {
+            require(sled.animController.isPlayingAnim(), "无人部件应自动播放常驻喷口片段");
+            // 片段进入时从零权重起步，先完成空载混合，再施加单侧负载。
+            sled.onPrePhysicsTick();
+            rig.controller.postAnimationPhysicsTick();
+            rig.step(.2, () -> left.setThrottleForStep(1));
+            sled.onPrePhysicsTick();
+            rig.controller.postAnimationPhysicsTick();
+            rig.step(.02, () -> {
+                var axis = new Vector3f();
+                left.worldAxis(axis);
+                require(Math.abs(axis.y) > 1e-5f, "有负载的喷口应随常驻动画偏转");
+                right.worldAxis(axis);
+                close(0, axis.distance(Vector3f.UNIT_Z), "无负载的另一侧保持绑定方向");
+            });
+        });
     }
 
     /** 实际安装序、同型号独立状态、等推直行、差动偏航和固定段占用均取自本步设备接口。 */

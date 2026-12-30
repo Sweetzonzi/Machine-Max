@@ -42,7 +42,9 @@ Put the following entries under `subsystems` on one sub-part of your own part de
 }
 ```
 
-`direction` specifies **the direction of force on the vehicle** in the primary locator's bind pose. The loader normalizes it. The default is local +Z. The sample exhaust travels along local −Z. Animated locators move the flames while physics uses the bind pose. `extra_locators` duplicate particles only. Each device accounts for thrust, power and audio once.
+`direction` specifies **the direction of force on the vehicle** in the primary locator's local frame. The loader normalizes it. The default is local +Z. The sample exhaust travels along local −Z. `extra_locators` duplicate particles only. Each device accounts for thrust, power and audio once.
+
+**Moving nozzles.** Parent the primary locator to the nozzle pivot bone. Each physics step combines the latest completed server animation pose with the current body rotation. With `force_at: "locator"`, the point of application follows the animation too. With `"center"`, the force acts at the center of mass. Put the pivot below the sub-part's `start_bone` because the rigid body already carries that bone's motion. To animate only the flame, keep its bone outside the primary locator's parent chain.
 
 | `apply_to` | `force_at` | Result |
 |---|---|---|

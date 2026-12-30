@@ -1,5 +1,12 @@
 package io.github.sweetzonzi.machine_max.common.mech.part.regular;
 
+import cn.solarmoon.spark_core.animation.anim.AnimGroups;
+import cn.solarmoon.spark_core.animation.anim.AnimInstance;
+import cn.solarmoon.spark_core.animation.anim.AnimLayer;
+import cn.solarmoon.spark_core.animation.anim.BlendMode;
+import cn.solarmoon.spark_core.animation.anim.origin.Loop;
+import cn.solarmoon.spark_core.animation.anim.origin.OAnimation;
+import cn.solarmoon.spark_core.animation.anim.origin.OAnimationSet;
 import io.github.sweetzonzi.machine_max.common.mech.part.*;
 import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
@@ -41,6 +48,14 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     public boolean assembling = true;
     @Getter(AccessLevel.NONE)
     private boolean assemblyDirty;
+
+    /** 主线程按 Spark 的资源绑定管理常驻实例，控制器持有的片段由状态机独立管理。 */
+    @Getter(AccessLevel.NONE)
+    private OAnimationSet loopSet;
+    @Getter(AccessLevel.NONE)
+    private Set<String> controllerClips;
+    @Getter(AccessLevel.NONE)
+    private final List<AnimInstance> loops = new ArrayList<>();
 
     // 主线程按命中顺序发布不可变快照，未中弹的部件共享空表。
     private List<HitDecal> hitDecals = List.of();
@@ -261,12 +276,52 @@ public final class RegularPart extends AbstractPart<RegularPartType> {
     }
 
     /**
-     * 在主线程更新组装形态的自动关闭条件，再推进公共动画发布与存活检查。
+     * 双端主线程更新组装形态、发布姿态，并在动画集或控制器绑定变化时选播常驻片段。
      */
     @Override
     public void onTick() {
         if (assembling && getAssemblingProgress() > type.functionalThreshold) setAssembling(false);
         super.onTick();
+        if (getAnimationSetKey() != null) autoPlayLoopAnimations();
+    }
+
+    /** 主线程按名称前缀分层，同组按动画集声明顺序混合。前置层提供基础姿态，后置层叠加局部增量。 */
+    private void autoPlayLoopAnimations() {
+        var animations = animController.getOriginAnimations();
+        var controlled = animController.getControllerAnimations();
+        if (loopSet == animations && controllerClips == controlled) return;
+        loops.forEach(AnimInstance::exit);
+        loops.clear();
+        loopSet = animations;
+        controllerClips = controlled;
+        int before = -animations.getAnimations().size();
+        int after = AnimGroups.OVERRIDE + 1;
+        for (var entry : animations.getAnimations().entrySet()) {
+            String name = entry.getKey();
+            if (entry.getValue().getLoop() != Loop.TRUE || controlled.contains(name)) continue;
+            if (name.startsWith("pre_parallel")) {
+                startLoop(entry.getValue(), before++, BlendMode.OVERRIDE);
+            } else if (name.startsWith("parallel")) {
+                startLoop(entry.getValue(), after++, BlendMode.ADDITIVE);
+            }
+        }
+    }
+
+    /**
+     * 双端主线程仅启动未被控制器引用的循环片段，动画实例由 Spark 投递到物理线程。
+     *
+     * @param clip 当前动画集中的常驻片段
+     * @param group 该片段在混合序列中的独立层号
+     * @param mode 前置覆盖或后置叠加
+     */
+    private void startLoop(OAnimation clip, int group, BlendMode mode) {
+        animController.getLayers().computeIfAbsent(group, ignored -> new AnimLayer()).setBlendMode(mode);
+        var instance = new AnimInstance(this, clip);
+        instance.setGroup(group);
+        instance.setInTransitionTime(0f);
+        instance.setOutTransitionTime(0f);
+        loops.add(instance);
+        instance.enter();
     }
 
     /**

@@ -1,7 +1,7 @@
 {
   "format_version": "1.8.0",
   "animations": {
-    "thruster_load": {
+    "parallel_thruster_load": {
       "loop": true,
       "animation_length": 1,
       "bones": {

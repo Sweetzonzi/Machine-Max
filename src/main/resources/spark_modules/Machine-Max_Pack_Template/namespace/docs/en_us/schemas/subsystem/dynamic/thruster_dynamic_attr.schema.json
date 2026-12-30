@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/dynamic/thruster_dynamic_attr.json",
-  "title": "Fixed-axis thruster installation",
+  "title": "Thruster installation",
   "description": "Each installation has independent controls and damage. All locators must belong to this subpart.",
   "type": "object",
   "properties": {
@@ -18,7 +18,7 @@
     "locator": {
       "type": "string",
       "pattern": "\\S",
-      "description": "Main locator for the bound thrust axis and optional force application point."
+      "description": "Primary locator. The thrust axis follows the server animation pose. The force application point follows it when force_at is locator."
     },
     "direction": {
       "type": "array",

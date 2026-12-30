@@ -10,8 +10,9 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import jme3utilities.math.MyQuaternion;
 import org.jetbrains.annotations.Nullable;
 
-/** 一台推进器的物理步工作区。绑定姿态只读，分配器与交付阶段共用同一次旋转和质心采样。 */
+/** 一台推进器的物理步工作区。分配器和交付阶段共享同一次挂点、刚体旋转和质心采样。 */
 final class ThrusterMount {
+    private final PhysicsLocatorSampler sampler = new PhysicsLocatorSampler();
     final Vector3f axis = new Vector3f();
     private final Vector3f lever = new Vector3f();
     private final Vector3f offset = new Vector3f();
@@ -24,7 +25,8 @@ final class ThrusterMount {
     private boolean atLocator;
 
     /**
-     * 物理线程只在请求出力或控制器查询时准备。单体的实际交付偏移是 P−B，分配器始终使用相对 C 的力臂。
+     * 物理线程只在请求出力或控制器查询时准备。此时本步动画尚未混合，按最近完成的物理姿态取局部挂点，
+     * 再叠加本步刚体旋转。单体的实际交付偏移是 P−B，分配器始终使用相对 C 的力臂。
      *
      * @param source 当前安装的子零件
      * @param install 安装属性
@@ -37,7 +39,8 @@ final class ThrusterMount {
         if (!source.hasLocator(install.getLocator())) return false;
         assembly = install.getApplyTo() == ThrusterSubsystemAttr.ApplyTo.ASSEMBLY;
         if (assembly && !step.canTranslate()) return false;
-        var local = source.getLocatorLocalTransform(install.getLocator());
+        var local = sampler.sample(source, install.getLocator());
+        if (local == null) local = source.getLocatorLocalTransform(install.getLocator());
         PhysicsRigidBody target = source.body;
         target.getPhysicsRotation(rotation);
         if (!valid(rotation) || !valid(local.getRotation()) || !Vector3f.isValidVector(local.getTranslation())) return false;

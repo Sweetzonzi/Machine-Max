@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/thruster_static_attr.json",
-  "title": "固定轴推进器型号",
+  "title": "推进器型号",
   "description": "每台设备按自身油门或一次点火请求出力。额定持续推力与点火能力至少提供一项。",
   "type": "object",
   "properties": {

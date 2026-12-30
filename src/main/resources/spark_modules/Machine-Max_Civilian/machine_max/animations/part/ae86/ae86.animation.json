@@ -1,7 +1,7 @@
 {
 	"format_version": "1.8.0",
 	"animations": {
-		"animation.streetcar_gtr.new": {
+		"parallel_drive": {
 			"loop": true,
 			"bones": {
 				"Fire": {

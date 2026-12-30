@@ -10,7 +10,6 @@ import cn.solarmoon.spark_core.animation.anim.AnimController;
 import cn.solarmoon.spark_core.animation.anim.AnimGroups;
 import cn.solarmoon.spark_core.animation.anim.AnimLayer;
 import cn.solarmoon.spark_core.animation.anim.AnimInstance;
-import cn.solarmoon.spark_core.animation.anim.origin.Loop;
 import cn.solarmoon.spark_core.animation.anim.origin.OAnimation;
 import cn.solarmoon.spark_core.animation.anim.origin.OAnimationSet;
 import cn.solarmoon.spark_core.animation.model.ModelController;
@@ -122,14 +121,6 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     private final AnimResourceKey animationSetKey;
     /** 变体选定的控制器集键；两个键各自独立解析，控制器集不从动画集推导。 */
     private final AnimResourceKey controllerSetKey;
-    /**
-     * 客户端自动播放的常驻片段：片段名 → 本部件自己启动的实例。
-     * <p>本表是这些实例的唯一持有者，退出只经 {@link #autoPlayLoopAnimations()}；片段对象换了或
-     * 片段不再归本方法播放时才退出。</p>
-     */
-    private final Map<String, AnimInstance> autoLoopInstances = new HashMap<>();
-    /** {@link #autoLoopInstances} 建实例时所用的动画集；当前动画集与此不同即说明旧实例引用的片段已作废。 */
-    private OAnimationSet autoLoopSet;
     /** 本部件是否因为存在被占用座椅而临时置位了 {@code animController.requireFullPose}。 */
     private boolean seatRequiredFullPose;
     /** 无约束子零件告警是否已发过；载具随区块反复入世时不重复刷日志。 */
@@ -646,7 +637,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
 
     /**
      * 主线程每 tick 调用（由 VehicleCore 在区块加载时驱动）。
-     * <p>发布共享动画姿态（唯一发布者），并在客户端自动播放循环动画。</p>
+     * <p>发布共享动画姿态并维护乘员所需的完整骨骼更新。常驻片段由具体部件选播。</p>
      */
     public void onTick() {
         if (!level.isClientSide() && staleness < 1f) {
@@ -655,12 +646,6 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
         // 发布共享 pose（唯一 setChanged 调用点）
         animController.tick();
         boolean occupiedSeat = hasOccupiedSeat();
-        if (level.isClientSide() || occupiedSeat) {
-            autoPlayLoopAnimations();
-        } else if (!autoLoopInstances.isEmpty()) {
-            autoLoopInstances.values().forEach(AnimInstance::exit);
-            autoLoopInstances.clear();
-        }
         if (occupiedSeat && !animController.getRequireFullPose()) {
             animController.setRequireFullPose(true);
             seatRequiredFullPose = true;
@@ -692,51 +677,6 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     }
 
     /**
-     * 客户端自动播放常驻循环片段（{@code loop:true}）。
-     *
-     * <p><b>归属按片段名划分，与是否绑定控制器集无关：</b>被本部件控制器集任一状态的
-     * {@code animations} 引用的片段归控制器，由状态进入与退出启动和结束，本方法不碰；
-     * 其余 {@code loop:true} 片段一律由本方法持续播放。因此绑定了控制器集的部件照样能跑常驻片段——
-     * 例如桑塔纳的 {@code parallel0}（方向盘与踏板）与六台门/盖控制器各播各的，互不影响。
-     *
-     * <p><b>幂等：</b>按名字记住自己启动的实例，已在播就不再进入，不会每 tick 叠一层。
-     * 片段被删、改成非循环、或改由控制器引用时退出并移除；动画集整表替换（资源重载）后按新集合重建。
-     *
-     * <p>一次性动画由 {@link #playAnim(String)} 按名触发，不在本方法范围内。
-     */
-    private void autoPlayLoopAnimations() {
-        OAnimationSet animSet = animController.getOriginAnimations();
-        if (animSet != autoLoopSet) {
-            // 资源整表替换或改绑到别的集合：旧实例手里的片段对象已作废，先全部退出再按新集合重建
-            autoLoopSet = animSet;
-            autoLoopInstances.values().forEach(AnimInstance::exit);
-            autoLoopInstances.clear();
-        }
-        Map<String, OAnimation> animations = animSet.getAnimations();
-        Set<String> controllerAnimations = animController.getControllerAnimations();
-        // 回收不再归本方法播放的实例：片段被删、改成非循环、或改由控制器状态引用（含资源重载后同名换对象）
-        autoLoopInstances.entrySet().removeIf(tracked -> {
-            OAnimation target = animations.get(tracked.getKey());
-            boolean stillMine = target != null
-                    && target.getLoop() == Loop.TRUE
-                    && !controllerAnimations.contains(tracked.getKey());
-            if (!stillMine) tracked.getValue().exit();
-            return !stillMine;
-        });
-        // 补上还没在播的：同名的片段对象换了（重载前后各一份定义）也重建
-        for (Map.Entry<String, OAnimation> entry : animations.entrySet()) {
-            OAnimation target = entry.getValue();
-            if (target.getLoop() != Loop.TRUE || controllerAnimations.contains(entry.getKey())) continue;
-            AnimInstance current = autoLoopInstances.get(entry.getKey());
-            if (current != null && current.getOrigin() == target) continue;
-            if (current != null) current.exit();
-            AnimInstance instance = new AnimInstance(this, target);
-            autoLoopInstances.put(entry.getKey(), instance);
-            instance.enter();
-        }
-    }
-
-    /**
      * 播放指定名称的动画（仅客户端）。
      * <p>片段取自本部件当前绑定的动画集（{@link AnimController#getOriginAnimations()}），播放于
      * {@link AnimGroups#ACTION} 动作覆盖层。</p>
@@ -744,9 +684,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
      * 而非清空整层。这样同一零件上的多个事件动画（如一门机炮 + 一挺机枪共用同一 AbstractPart）
      * 只要动画名不同即可同时播放、互不打断；同名则从 0 重启。</p>
      * <p><b>用途是一次性动画</b>（开火、后座、命中反馈），片段不写 {@code loop} 即 ONCE，播完自停。
-     * 常驻片段不走这里：{@code loop:true} 且未被控制器状态引用的片段已由
-     * {@link #autoPlayLoopAnimations()} 常驻播放，在这里再触发一次只会在 ACTION 层多出一份；
-     * 被控制器状态引用的片段由状态进入与退出负责启停。</p>
+     * 常驻片段由部件选播，控制器片段由状态进入与退出负责启停。</p>
      *
      * @param animName 动画名（对应绑定动画集里的键）
      */
