@@ -29,6 +29,7 @@ public final class Shaft {
     final State[] edges;
     int portIndex = -1;
     double startSpeed, request;
+    double spinUpTorque;
     double opening, energy, priorSpeed;
     final Actuator control;
 
@@ -61,6 +62,9 @@ public final class Shaft {
     public double appliedTorque() { requireReading(); return driveTorque; }
     /** @return 物理线程本步源端实际离合上限，N·m。 */
     public double clutchLimit() { requireReading(); return clutchLimit; }
+
+    /** @return 物理线程为本子步降挡同步请求的转子净加速矩，单位 N·m，零表示按正常离合容量接合 */
+    public double spinUpTorque() { return spinUpTorque; }
 
     double requestedClutch() { return request; }
 
@@ -127,16 +131,23 @@ public final class Shaft {
 
     boolean current() { return owner.powertrain() == snapshot; }
 
-    // 等待地形时 VehicleCore 把转动系数归零，刚体仍然在世界里。原生图要求完整角响应。
+    // 等待地形时 VehicleCore 保留世界内的刚体并把转动系数归零。原生图要求完整角响应。
     private static boolean ready(PhysicsRigidBody body, PhysicsSpace space, Vector3f factor) {
         if (!body.hasAssignedNativeObject() || body.spaceId() != space.nativeId() || !body.isDynamic()) return false;
         body.getAngularFactor(factor);
         return factor.x == 1 && factor.y == 1 && factor.z == 1;
     }
 
+    /**
+     * 物理线程重置本步指令并采样挂载状态。
+     * @param space 当前物理世界
+     * @param cuts 本步断开的输出槽
+     * @param factor 读取刚体角因子的工作向量
+     */
     void refresh(PhysicsSpace space, Set<Outlet> cuts, Vector3f factor) {
         valid = false;
         driveTorque = clutchLimit = request = 0;
+        spinUpTorque = 0;
         opening = energy = 0;
         gearReady = cut = false;
         command = 0;

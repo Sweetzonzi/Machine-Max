@@ -2,6 +2,21 @@ package io.github.sweetzonzi.machine_max.common.mech.energy.powertrain;
 
 /** 固定轮速边界下单段的纵向冲量与离合滑磨。只做比较，不给物理端写入任何速度或扭矩。 */
 final class ShiftScore {
+    static final double SYNC_SECONDS = .3;
+
+    /**
+     * 物理线程由下游目标和转子实速计算降挡同步需求。剩余窗口设下限，避免临近截止时冲击。
+     * @param speed 实际轴速，rad/s
+     * @param sync 目标挡轮速折算的同步轴速，rad/s
+     * @param idle 怠速，rad/s
+     * @param inertia 转子惯量，kg·m²，正数
+     * @param remaining 本次接合剩余时间，s
+     * @return 目标净加速矩，N·m。同步轴速不足以稳定带起发动机时为零
+     */
+    static double spinUp(double speed, double sync, double idle, double inertia, double remaining) {
+        return sync > Math.max(speed, idle) + 2 ? inertia * (sync - speed) / Math.max(.045, remaining) : 0;
+    }
+
     double impulse, uncertainty, heat, outage;
     boolean diverging;
 

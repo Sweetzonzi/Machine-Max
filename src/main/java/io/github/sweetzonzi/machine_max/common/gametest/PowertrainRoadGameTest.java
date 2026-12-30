@@ -54,8 +54,22 @@ public final class PowertrainRoadGameTest {
         runRoad(helper, Mode.SHIFT);
     }
 
-    private enum Mode { DRIVE, REVERSE, SHIFT }
+    /**
+     * 主线程通过脚刹和自动驻车验证反拖降挡及停车预选。
+     * @param helper 负责道路、驾驶输入和断言的测试环境
+     */
+    @GameTest(template = "part_foundation", batch = "mmRoadBraking", timeoutTicks = 320)
+    public static void engineBrakingAndRestart(GameTestHelper helper) {
+        runRoad(helper, Mode.BRAKE);
+    }
 
+    private enum Mode { DRIVE, REVERSE, SHIFT, BRAKE }
+
+    /**
+     * 主线程在方块道路上投放模板并按工况发送信号。
+     * @param helper 负责调度和回收场地的测试环境
+     * @param mode 驾驶工况
+     */
     private static void runRoad(GameTestHelper helper, Mode mode) {
         boolean reverse = mode == Mode.REVERSE;
         var fleet = new ArrayList<Drive>();
@@ -78,10 +92,10 @@ public final class PowertrainRoadGameTest {
         var templates = switch (mode) {
             case REVERSE -> List.of("machine_max:mini_ev", "machine_max:ae86", "machine_max:ae86");
             case DRIVE -> List.of("machine_max:mini_ev", "machine_max:ae86", "mtlb:mtlb", "machine_max:ae86");
-            case SHIFT -> List.of("machine_max:ae86");
+            case SHIFT, BRAKE -> List.of("machine_max:ae86");
         };
         // AE86 模板的车头朝世界 -X。长直道沿车头延长，横向宽度覆盖悬架和制动偏移。
-        int length = mode == Mode.SHIFT ? 96 : 8;
+        int length = mode == Mode.BRAKE ? 224 : mode == Mode.SHIFT ? 96 : 8;
         try {
             int center = 0;
             for (String template : templates) {
@@ -121,11 +135,41 @@ public final class PowertrainRoadGameTest {
                 })
                 .thenExecute(() -> fleet.forEach(Drive::start))
                 .thenIdle(16);
-        if (mode == Mode.SHIFT) {
+        if (mode == Mode.SHIFT || mode == Mode.BRAKE) {
             Drive run = fleet.getFirst();
-            sequence.thenExecute(() -> run.input(100, 0, false))
-                    .thenIdle(105)
-                    .thenExecute(() -> {
+            sequence.thenExecute(() -> run.input(100, 0, false)).thenIdle(105);
+            if (mode == Mode.BRAKE) {
+                sequence.thenExecute(() -> {
+                            run.checkBraking = true;
+                            run.serviceBrake(20);
+                        })
+                        .thenWaitUntil(() -> helper.assertTrue(run.softEngagement || run.error != null,
+                                "缓刹期间未观察到降挡后的离合限矩与反拖"))
+                        .thenExecute(run::serviceBrake)
+                        .thenWaitUntil(() -> helper.assertTrue(Math.abs(run.controller.speed) < .1,
+                                "等待制动停车"))
+                        .thenIdle(12)
+                        .thenExecute(() -> {
+                            run.verifyParked(helper);
+                            run.input(0, 0, false);
+                        })
+                        .thenIdle(14)
+                        .thenExecute(() -> {
+                            run.verifyParked(helper);
+                            run.input(100, 0, false);
+                        })
+                        .thenIdle(6)
+                        .thenExecute(() -> {
+                            try {
+                                run.verifyParked(helper);
+                                helper.assertTrue(run.restarted, "再次给油未交付正向驱动力");
+                            } finally {
+                                cleanup.run();
+                            }
+                        }).thenSucceed();
+                return;
+            }
+            sequence.thenExecute(() -> {
                         run.highest = run.gear.getCurrentGear();
                         run.serviceBrake();
                     })
@@ -206,6 +250,8 @@ public final class PowertrainRoadGameTest {
         int interrupted, reversing, inhibited, expectedOpen;
         int shifts, resumed, openSteps, peakGear, lastGear = -1;
         volatile boolean reaccelerating;
+        volatile boolean checkBraking, softEngagement, restarted;
+        int rollingShifts, parkingShifts;
         int downshifts, recommendations, highest, target = -1;
         double peakSync, peakRotor, lastSync;
         double minHeight = Double.POSITIVE_INFINITY;
@@ -285,12 +331,21 @@ public final class PowertrainRoadGameTest {
             sample();
         }
 
+        /** 主线程拉满脚刹。 */
         void serviceBrake() {
+            serviceBrake(100);
+        }
+
+        /**
+         * 主线程松开油门并通过独立制动通道施加脚刹。
+         * @param percent 脚刹百分比，范围 0 到 100
+         */
+        void serviceBrake(int percent) {
             launchSpeed = endSpeed;
             powered = false;
             service = true;
             controller.getSignalChannel(channel, SignalPins.MOVE).put(controller,
-                    new MoveInputSignal(new byte[6], new byte[] {0, 0, -100, 0, 0, 0}), 100);
+                    new MoveInputSignal(new byte[6], new byte[] {0, 0, (byte) -percent, 0, 0, 0}), 100);
         }
 
         void input(int gas, int direction, boolean brake) {
@@ -413,7 +468,15 @@ public final class PowertrainRoadGameTest {
             }
         }
 
+        /**
+         * 物理线程分别校验持续给油及缓刹停车工况。
+         * @param frame 本子步已解动力图
+         */
         void observeShift(PowertrainFrame frame) {
+            if (checkBraking) {
+                observeBrake(frame);
+                return;
+            }
             var engine = (EngineSubsystem) source.system;
             int current = gear.getCurrentGear();
             if (lastGear >= 0 && current != lastGear) {
@@ -453,6 +516,61 @@ public final class PowertrainRoadGameTest {
                 peakRotor = frame.sourceOmega(engine) / engine.RED_LINE_SPEED;
                 peakGear = current;
             }
+        }
+
+        /**
+         * 物理线程核对缓刹建议、停车时机、离合容量与再起步首步。
+         * @param frame 本子步已解动力图
+         */
+        void observeBrake(PowertrainFrame frame) {
+            var engine = (EngineSubsystem) source.system;
+            int current = gear.getCurrentGear();
+            if (current != lastGear) {
+                if (gear.gearRatios[current] <= gear.gearRatios[lastGear] || gear.gearRatios[lastGear] <= 0)
+                    throw new AssertionError("减速期间出现升挡或换向");
+                if (Math.abs(controller.speed) < .5) {
+                    if (!service || current != gear.minPositiveGear)
+                        throw new AssertionError("停车预选应在踩住脚刹时完成");
+                    parkingShifts++;
+                } else {
+                    if (target != current || recommendations < 2 || controller.actualBrake <= .01)
+                        throw new AssertionError("缓刹降挡缺少连续反拖建议");
+                    rollingShifts++;
+                }
+            }
+            lastGear = current;
+            var trial = frame.preview(engine);
+            if (trial != null && trial.worldStep() == frame.worldStep()) {
+                int suggestion = trial.suggestedGear(gear);
+                if (target != suggestion) recommendations = 0;
+                target = suggestion;
+                recommendations = trial.reason() == ShiftPreview.Reason.ENGINE_BRAKE ? recommendations + 1 : 0;
+            }
+            if (frame.sourceOmega(engine) > engine.RED_LINE_SPEED || frame.sourceSyncOmega(engine) > engine.RED_LINE_SPEED)
+                throw new AssertionError("降挡超速");
+            if (controller.requestedDirection() != 0) {
+                if (gear.isShifting() || !gear.isClutched() || frame.sourceOpening(engine) <= 0)
+                    throw new AssertionError("停车后给油仍需等待换挡");
+                restarted |= frame.clutchImpulse(engine) > 0;
+            } else {
+                if (frame.sourceOpening(engine) != 0) throw new AssertionError("反拖期间意外给油");
+                double available = engine.clutchCapacity(frame.sourceStartOmega(engine), frame.sourceTorque(engine),
+                        frame.stepSeconds());
+                if (rollingShifts > 0 && frame.clutchImpulse(engine) < 0
+                        && frame.requestedClutchLimit(engine) < available) softEngagement = true;
+            }
+        }
+
+        /**
+         * 主线程核对停车预选和再次给油共用的起步挡。
+         * @param helper 断言所在的测试环境
+         */
+        void verifyParked(GameTestHelper helper) {
+            if (error != null) throw new IllegalStateException(name, error);
+            helper.assertTrue(softEngagement && rollingShifts > 0 && parkingShifts == 1 && mismatches == 0,
+                    "反拖、停车预选或现挡回放不符");
+            helper.assertTrue(gear.getCurrentGear() == gear.minPositiveGear && gear.isClutched(),
+                    "应在给油前完成起步挡接合");
         }
 
         void verifyShifts(GameTestHelper helper) {

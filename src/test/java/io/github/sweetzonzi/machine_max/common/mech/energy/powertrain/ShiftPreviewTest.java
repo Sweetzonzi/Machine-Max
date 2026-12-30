@@ -118,6 +118,22 @@ class ShiftPreviewTest {
         assertFalse(s.diverging);
     }
 
+    /** 测试线程验证反拖需求只用于向更高的同步轴速接合，并满足转子角冲量关系。 */
+    @Test
+    void downshiftCanPickUpIdleWithoutPullingTheRotorBelowIdle() {
+        double idle = 110, speed = 200, target = 320, inertia = .2, window = .25;
+        assertEquals(0, ShiftScore.spinUp(idle, 0, idle, inertia, window));
+        assertEquals(0, ShiftScore.spinUp(idle - 40, idle - 10, idle, inertia, window));
+        assertEquals(0, ShiftScore.spinUp(speed, speed - 20, idle, inertia, window));
+        assertEquals(0, ShiftScore.spinUp(speed, speed, idle, inertia, window));
+        assertEquals(inertia * (target - idle),
+                ShiftScore.spinUp(idle, target, idle, inertia, window) * window, 1e-10);
+        double torque = ShiftScore.spinUp(speed, target, idle, inertia, window);
+        assertEquals(inertia * (target - speed), torque * window, 1e-10);
+        assertEquals(torque, ShiftScore.spinUp((speed + target) / 2, target, idle, inertia, window / 2), 1e-10);
+        assertTrue(Double.isFinite(ShiftScore.spinUp(speed, target, idle, inertia, 0)));
+    }
+
     @Test
     void redLineTapersInDriveDirectionButPreservesOpposingTorque() {
         assertEquals(1, ShiftScore.limitOpening(1, 960, 1000));

@@ -20,7 +20,7 @@ import static io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.Sha
 public final class ShiftPreview {
     public enum Reason {
         WAITING, REPLAY_MISMATCH, UNAVAILABLE, CONFLICT, PEDAL_OR_SHIFT, BRAKING, NO_DRIVE,
-        UNSTABLE_CONTACT, TURNING, DIRECTION_UNAVAILABLE, PROTECTION, HOLD, IMPROVEMENT
+        UNSTABLE_CONTACT, TURNING, DIRECTION_UNAVAILABLE, PROTECTION, HOLD, IMPROVEMENT, ENGINE_BRAKE
     }
     private static final int BUDGET = 128;
     final PowertrainFrame frame;
@@ -303,9 +303,17 @@ public final class ShiftPreview {
         return ((MotorSubsystem) s.system()).torqueAt(speed, command, dt, s.energy);
     }
 
-    private double clutch(int i, double speed, double torque) {
+    /**
+     * 物理线程计算当前投影下的源端离合容量。
+     * @param i 组内动力源序号
+     * @param speed 实际轴速，rad/s
+     * @param torque 净源矩，N·m
+     * @param spinUpTorque 降挡同步净加速矩，N·m，零表示常规驱动
+     * @return 轮端缩放前的非负离合请求，N·m
+     */
+    private double clutch(int i, double speed, double torque, double spinUpTorque) {
         var system = nodes[sources[i]].mount.system;
-        return system instanceof EngineSubsystem e ? e.clutchCapacity(speed, torque, dt)
+        return system instanceof EngineSubsystem e ? e.clutchCapacity(speed, torque, dt, spinUpTorque)
                 : ((MotorSubsystem) system).clutchCapacity();
     }
 
@@ -313,6 +321,10 @@ public final class ShiftPreview {
         for (int w = 0; w < wheels.length; w++) PowertrainGraph.limitWheel(rows, capacities, w, budget[w]);
     }
 
+    /**
+     * 物理线程按本步的源矩、同步限矩及轮端预算重算现挡。
+     * @return 传动增益、扭矩和容量与实际提交相符时为真
+     */
     private boolean replay() {
         gainError = torqueError = capacityError = 0;
         if (!project(true, 0) || !locks(true)) return false;
@@ -321,7 +333,7 @@ public final class ShiftPreview {
             var r = nodes[node];
             var source = (ITorqueProvider) r.mount.system;
             double torque = torque(i, r.start, r.shaft.opening);
-            double request = clutch(i, r.start, torque);
+            double request = clutch(i, r.start, torque, r.shaft.spinUpTorque);
             torqueError = Math.max(torqueError, Math.abs(torque - r.torque));
             capacityError = Math.max(capacityError, Math.abs(request - r.request));
             rows[i] = model.gains[node];
@@ -360,6 +372,8 @@ public final class ShiftPreview {
         }
         stages++;
         if (!project(false, time) || !locks(false)) return false;
+        boolean downshift = boxes.length == 1 && last && current[0] != trial[0]
+                && Math.abs(box(0).gearRatios[trial[0]]) > Math.abs(box(0).gearRatios[current[0]]);
         System.arraycopy(capacity, sources.length, sustained, sources.length, capacity.length - sources.length);
         for (int i = 0; i < sources.length; i++) {
             int node = sources[i];
@@ -382,7 +396,7 @@ public final class ShiftPreview {
                 continue;
             }
             if (system.isActive()) {
-                if (Math.abs(sync) > red || engine != null && sync < -2) return false;
+                if (Math.abs(sync) > (downshift ? DriveGroup.RECOVER * red : red) || engine != null && sync < -2) return false;
                 if (controlled && cmd != 0) {
                     cmd = ShiftScore.driveOpening(rows[i], perMeter, direction, engine == null, cmd);
                     if (!Double.isFinite(cmd)) return false;
@@ -398,15 +412,18 @@ public final class ShiftPreview {
             // 候选挡位与实速分别限转。回放使用本步已执行的开度，避免重复限转。
             net[i] = torque(i, speed, controlled ? ShiftScore.limitOpening(cmd, speed, red) : cmd);
             steady[i] = torque(i, sync, controlled ? ShiftScore.limitOpening(cmd, sync, red) : cmd);
-            capacity[i] = clutch(i, speed, net[i]);
-            sustained[i] = clutch(i, sync, steady[i]);
+            double spinUp = downshift && controlled && engine != null
+                    ? ShiftScore.spinUp(speed, sync, engine.IDLE_SPEED, inertia, ShiftScore.SYNC_SECONDS) : 0;
+            capacity[i] = clutch(i, speed, net[i], spinUp);
+            sustained[i] = clutch(i, sync, steady[i], 0);
             if (!Double.isFinite(capacity[i]) || !Double.isFinite(sustained[i])) return false;
         }
         limit(capacity);
         limit(sustained);
         boolean drives = false;
         for (int i = 0; i < sources.length; i++)
-            drives |= projection(rows[i]) * opening[i] > 0 && capacity[i] > 0;
+            drives |= projection(rows[i]) * opening[i] > 0
+                    && (capacity[i] > 0 || downshift && net[i] > 0 && sustained[i] > 0);
         if (!drives) score.outage += duration;
         if (last && !drives) return false;
         for (int i = 0; i < sources.length; i++) {
@@ -504,6 +521,11 @@ public final class ShiftPreview {
         }
     }
 
+    /**
+     * 物理线程枚举可执行的挡位。单箱大油门允许同向跨挡降挡，仍需比较换挡断流和离合滑磨。
+     * @param i 组内变速箱下标
+     * @param allowAll 起步时允许选取任意方向
+     */
     private void choices(int i, boolean allowAll) {
         var box = box(i);
         count[i] = 1;
@@ -511,6 +533,7 @@ public final class ShiftPreview {
         if (driver == null || !driver.permitsShift(box) || !box.isActive()) return;
         double[] ratios = box.gearRatios;
         double now = ratios[current[i]];
+        boolean kickdown = boxes.length == 1 && Math.abs(driver.actualThrottle) >= .7;
         int higher = -1, lower = -1;
         for (int g = 0; g < ratios.length; g++) {
             double ratio = ratios[g];
@@ -519,18 +542,26 @@ public final class ShiftPreview {
             else if (ratio * now > 0) {
                 if (Math.abs(ratio) < Math.abs(now)
                         && (higher < 0 || Math.abs(ratio) > Math.abs(ratios[higher]))) higher = g;
-                if (Math.abs(ratio) > Math.abs(now)
-                        && (lower < 0 || Math.abs(ratio) < Math.abs(ratios[lower]))) lower = g;
+                if (Math.abs(ratio) > Math.abs(now)) {
+                    if (kickdown) options[i][count[i]++] = g;
+                    else if (lower < 0 || Math.abs(ratio) < Math.abs(ratios[lower])) lower = g;
+                }
             }
         }
         if (higher >= 0) options[i][count[i]++] = higher;
         if (lower >= 0) options[i][count[i]++] = lower;
     }
 
-    /** 只接收上一步同一驾驶者、方向和起始挡位的连续收益建议。 */
+    /**
+     * 物理线程读取同一驾驶者、方向和起始挡位的建议。
+     * @param control 当前驾驶控制器
+     * @param gear 当前单箱挡位表下标
+     * @return 牵引或反拖目标下标，条件失效时为 -1
+     */
     int proposal(AbstractGroundControllerSubsystem control, int gear) {
-        return frame.observing() && driver == control && current[0] == gear
-                && direction == control.requestedDirection() && reason == Reason.IMPROVEMENT ? best[0] : -1;
+        if (!frame.observing() || driver != control || current[0] != gear
+                || direction != control.requestedDirection()) return -1;
+        return reason == Reason.IMPROVEMENT || reason == Reason.ENGINE_BRAKE ? best[0] : -1;
     }
 
     void orient(AbstractGroundControllerSubsystem control) {
@@ -554,6 +585,91 @@ public final class ShiftPreview {
         return radius;
     }
 
+    /**
+     * 物理线程在停车预选前核实车体实速与轮端支承，避免侧滑或悬空锁轮触发换挡。
+     * @param control 负责当前动力组的车控
+     * @return 车体速度低于 0.5 m/s 且各驱动轮有支承时为真
+     */
+    boolean atRest(AbstractGroundControllerSubsystem control) {
+        if (!(control.getSubPart().body.getLinearVelocity(velocity).lengthSquared() < .25)) return false;
+        for (var b : boundaries)
+            if (b == null || (b.sprocket == null ? b.contact == null : !b.trackSupported())) return false;
+        return true;
+    }
+
+    /**
+     * 物理线程求所有受控内燃机中最高的同步转速占比，怠速为零、红线为一。
+     * @return 可用转速占比，低于怠速取零。无发动机反拖路径、反转或电机超速时返回正无穷
+     */
+    private double overrunSpeed() {
+        double highest = -1;
+        for (int s : sources) {
+            var system = nodes[s].mount.system;
+            if (!system.isActive() || !model.connected[s]) continue;
+            double speed = model.speed[s];
+            if (system instanceof EngineSubsystem engine) {
+                if (speed < 0 || !driver.controlsSource(engine)) return Double.POSITIVE_INFINITY;
+                highest = Math.max(highest, Math.max(0, (speed - engine.IDLE_SPEED)
+                        / (engine.RED_LINE_SPEED - engine.IDLE_SPEED)));
+            } else if (Math.abs(speed) > DriveGroup.RECOVER * ((MotorSubsystem) system).RED_LINE_SPEED) {
+                return Double.POSITIVE_INFINITY;
+            }
+        }
+        return highest < 0 ? Double.POSITIVE_INFINITY : highest;
+    }
+
+    /**
+     * 物理线程核对当前踏板与最近的支承观察窗，供反拖降挡与松刹后的离合恢复使用。
+     * @param control 本步有控制权的车控
+     * @return 同一驾驶者松油、未急刹且稳定直行时为真
+     */
+    boolean permitsOverrun(AbstractGroundControllerSubsystem control) {
+        return driver == control && control.requestedDirection() == 0 && control.actualHandBrake <= .01
+                && control.actualBrake < .65 && Math.abs(control.actualSteering) <= .15 && stableSeconds >= .15;
+    }
+
+    /**
+     * 物理线程在单箱滑行或缓刹时选同向低挡。按实测轮速投影全部动力源，预留重新接合余量。
+     * @return 有可执行的低挡时给出发动机制动建议，否则保持当前踏板状态
+     */
+    private Reason overrun() {
+        Reason holdReason = driver.actualBrake > .01 ? Reason.BRAKING : Reason.NO_DRIVE;
+        if (boxes.length != 1 || !permitsOverrun(driver)) return holdReason;
+        var box = box(0);
+        double now = box.gearRatios[current[0]];
+        if (now == 0 || !driver.permitsShift(box) || !box.isClutched() || box.isShifting()
+                || !model.connected[boxes[0]]) return holdReason;
+        // 松油时保留滑行距离，轻踩脚刹时提高目标转速。短时滑磨的实转速不参与选挡。
+        double threshold = .20 + .16 * Math.min(1, driver.actualBrake / .2);
+        for (int i = 0; i < axles.length; i++) wheels[i] = nodes[axles[i]].speed;
+        if (!model.solve(wheels)) return Reason.UNAVAILABLE;
+        double speed = overrunSpeed();
+        if (speed >= threshold) return holdReason;
+        double strongest = Math.abs(now);
+        for (int i = 0; i < box.gearRatios.length; i++) {
+            double ratio = box.gearRatios[i];
+            if (now * ratio <= 0 || Math.abs(ratio) <= strongest) continue;
+            if (candidates >= BUDGET) {
+                bounded = true;
+                break;
+            }
+            candidates++;
+            model.gear[boxes[0]] = ratio;
+            if (!model.solve(wheels)) continue;
+            double target = overrunSpeed();
+            if (!(target > speed && target <= threshold + .20)) continue;
+            strongest = Math.abs(ratio);
+            best[0] = i;
+            bestStarts[0] = 0;
+        }
+        return best[0] != current[0] ? Reason.ENGINE_BRAKE : holdReason;
+    }
+
+    /**
+     * 物理线程校验已解步并按踏板意图选择反拖或牵引候选。
+     * @param elapsed 距上次采样的秒数，正值
+     * @return 选挡建议或无法给出建议的原因
+     */
     private Reason assess(double elapsed) {
         if (!frame.current()) return Reason.WAITING;
         for (var r : nodes) {
@@ -598,7 +714,7 @@ public final class ShiftPreview {
             }
         }
         stableSeconds = stable ? stableSeconds + elapsed : 0;
-        if (direction == 0) return Reason.NO_DRIVE;
+        if (direction == 0) return launch ? Reason.NO_DRIVE : overrun();
         if (driver.actualBrake > .01 || driver.actualHandBrake > .01
                 || !launch && speed * direction < 0) return Reason.BRAKING;
         if (Math.abs(driver.actualSteering) > .15) return Reason.TURNING;

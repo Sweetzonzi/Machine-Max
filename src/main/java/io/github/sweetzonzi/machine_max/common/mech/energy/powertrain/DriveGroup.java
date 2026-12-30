@@ -9,7 +9,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 final class DriveGroup {
     // 轮速随接地、反拖快速变化。留出一个物理子步的裕量，恢复阈值更低，避免反复接合。
     private static final double PROTECT = .95;
-    private static final double RECOVER = .92;
+    static final double RECOVER = .92;
 
     final ShiftPreview preview;
     private final GearProjection model;
@@ -17,7 +17,7 @@ final class DriveGroup {
     private final int[] boxes, sources;
     private AbstractGroundControllerSubsystem driver;
     private boolean ready, stopped;
-    private double minRolling, maxRolling, cooldown;
+    private double minRolling, maxRolling, cooldown, syncRemaining;
     private int pending = -1;
     private int lastDirection;
 
@@ -29,6 +29,7 @@ final class DriveGroup {
         sources = preview.sources;
     }
 
+    /** 物理线程采样控制归属、已安装的速比、实时轮速和行驶方向。 */
     void prepareControl() {
         var previous = driver;
         driver = null;
@@ -41,7 +42,10 @@ final class DriveGroup {
             }
         }
         if (conflict) driver = null;
-        if (previous != driver || driver == null) pending = -1;
+        if (previous != driver || driver == null) {
+            pending = -1;
+            syncRemaining = 0;
+        }
         ready = false;
         if (driver == null) {
             boolean needsCheck = false;
@@ -121,24 +125,37 @@ final class DriveGroup {
         return model.solve(preview.wheels);
     }
 
-    /** 起步选可用的低挡。保护时只沿现有机械方向降低传动比。 */
+    /**
+     * 物理线程选择可用低挡。停车预选只在同方向挡位内搜索，保护时只减小速比。
+     * @param box 唯一受控变速箱
+     * @param direction 车体方向，正负一指前后，零指保持机械方向
+     * @param protection 是否因超速触发
+     * @return 安全目标下标，无解时返回现挡
+     */
     private int lowGear(GearboxSubsystem box, int direction, boolean protection) {
         int current = box.getCurrentGear(), best = current;
         double ratio = box.gearRatios[current], strongest = 0;
-        boolean keepSign = protection || ratio != 0 && canDrive(direction);
+        boolean keepSign = protection || direction == 0 || ratio != 0 && canDrive(direction);
+        if (direction == 0 && !protection) strongest = Math.abs(ratio);
         for (int i = 0; i < box.gearRatios.length; i++) {
             double candidate = box.gearRatios[i];
             if (Math.abs(candidate) <= strongest || !Double.isFinite(candidate)) continue;
             if (keepSign && ratio * candidate <= 0) continue;
             if (protection && Math.abs(candidate) >= Math.abs(ratio)) continue;
             if (!project(i) || !model.connected[boxes[0]] || peak() > RECOVER) continue;
-            if (!protection && !canDrive(direction)) continue;
+            if (!protection && direction != 0 && !canDrive(direction)) continue;
             strongest = Math.abs(candidate);
             best = i;
         }
         return best;
     }
 
+    /**
+     * 物理线程按保护、停车预选及行驶建议选挡。
+     * @param box 唯一受控变速箱
+     * @param direction 经反向运动保护的车体方向，取 -1、0 或 1
+     * @return 目标挡位表下标，不允许换挡时返回现挡
+     */
     private int choose(GearboxSubsystem box, int direction) {
         int gear = box.getCurrentGear();
         int previous = pending;
@@ -146,8 +163,14 @@ final class DriveGroup {
         if (driver == null || box.isShifting() || !driver.permitsShift(box)) return gear;
         boolean pivot = driver instanceof TrackControllerSubsystem track && track.holdLowGear();
         if (peak() >= PROTECT && !pivot) return lowGear(box, direction, true);
-        if (direction == 0 || driver.actualBrake > .01 || driver.actualHandBrake > .01) return gear;
-        if (stopped || (pivot && driver.speed * direction >= 0 && canDrive(direction)))
+        boolean braked = driver.actualBrake > .01 || driver.actualHandBrake > .01;
+        if (stopped) {
+            if (direction != 0 && !braked) return lowGear(box, direction, false);
+            return box.isClutched() && box.gearRatios[gear] != 0 && preview.atRest(driver)
+                    ? lowGear(box, 0, false) : gear;
+        }
+        if (direction == 0 ? !preview.permitsOverrun(driver) : braked) return gear;
+        if (pivot && direction != 0 && driver.speed * direction >= 0 && canDrive(direction))
             return lowGear(box, direction, false);
         if (cooldown > 0 || Math.abs(driver.actualSteering) > .15 || !box.isClutched()) return gear;
         if (preview.worldStep() != preview.frame.worldStep()) {
@@ -160,13 +183,37 @@ final class DriveGroup {
             pending = next;
             return gear;
         }
-        return project(next) && peak() <= RECOVER && canDrive(direction) ? next : gear;
+        int travel = direction != 0 ? direction : (int) Math.signum(driver.speed);
+        return project(next) && peak() <= RECOVER && canDrive(travel) ? next : gear;
     }
 
+    /**
+     * 物理线程按实时转速差分配接合矩。降挡和松刹后轮速恢复都能带起处于怠速的发动机。
+     * @param dt 物理步长，正数，单位 s
+     */
+    private void synchronizeEngines(double dt) {
+        double window = syncRemaining > 0 ? syncRemaining : ShiftScore.SYNC_SECONDS;
+        boolean slipping = false;
+        for (int s : sources) {
+            var node = nodes[s];
+            if (!model.connected[s] || !(node.mount.system instanceof EngineSubsystem engine)
+                    || !engine.isActive() || !driver.controlsSource(engine)) continue;
+            node.shaft.spinUpTorque = ShiftScore.spinUp(node.shaft.startSpeed, model.speed[s],
+                    engine.IDLE_SPEED, engine.attr.staticAttribute.inertia, window);
+            slipping |= node.shaft.spinUpTorque > 0;
+        }
+        syncRemaining = slipping ? Math.max(0, window - dt) : 0;
+    }
+
+    /**
+     * 物理线程按本步关节和踏板复核建议，更新离合与源轴控制。
+     * @param dt 物理步长，正数，单位 s
+     */
     void control(double dt) {
         cooldown = Math.max(0, cooldown - dt);
         if (!ready) {
             pending = -1;
+            syncRemaining = 0;
             if (boxes.length == 1 && nodes[boxes[0]].shaft != null && preview.box(0).needsEngagementCheck())
                 nodes[boxes[0]].shaft.inhibit = true;
             return;
@@ -185,14 +232,21 @@ final class DriveGroup {
                 int next = choose(gear, direction);
                 if (!project(next) || !shaft.current()) return;
                 if (next != gear.getCurrentGear()) {
+                    syncRemaining = !stopped
+                            && Math.abs(gear.gearRatios[next]) > Math.abs(gear.gearRatios[gear.getCurrentGear()])
+                            ? ShiftScore.SYNC_SECONDS : 0;
                     gear.switchGear(next);
                     cooldown = Math.max(.2, gear.attr.staticAttribute.switchTime + .5);
                 }
                 // 换挡期间外力可能拖快车轮。允许保留发动机制动，危险时禁止重新接合。
                 shaft.inhibit = gear.needsEngagementCheck() && gear.gearRatios[next] != 0
                         && (!model.connected[boxes[0]] || peak() > (gear.isProtectionOpen() ? RECOVER : 1));
+                if (driver == null || !driver.permitsShift(gear) || shaft.inhibit) syncRemaining = 0;
+                else if (!gear.isShifting() && (syncRemaining > 0
+                        || !stopped && gear.isClutched() && preview.permitsOverrun(driver))) synchronizeEngines(dt);
             } else {
                 pending = -1;
+                syncRemaining = 0;
                 shaft.inhibit = gear.needsEngagementCheck();
             }
         }
