@@ -42,7 +42,7 @@
         "sub_part"
       ],
       "default": "assembly",
-      "description": "对物理连通组或宿主刚体施力。"
+      "description": "对装配体中已安装且在当前物理空间内的动态刚体，或只对宿主刚体施力。"
     },
     "force_at": {
       "type": "string",

@@ -19,12 +19,11 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
  * 一台独立寻址的固定轴推进器。信号线程只存请求，物理线程在宿主求解前统一支付、积分、施力。
- * 主线程从已交付的结果同步表现。设备锁保护生命周期、跨线程点火请求与存档采样。
+ * 主线程从已交付的结果同步表现。生命周期与存档读取同一份不可变状态，跨线程点火由原子标志交接。
  */
 public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyConsumer {
     private static final List<SignalPin<?>> PINS = List.of(SignalPins.THROTTLE, SignalPins.IGNITE);
@@ -36,25 +35,18 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
             SynchedEntityData.defineId(ThrusterSubsystem.class, EntityDataSerializers.LONG);
     private static volatile ThrusterPresentation presentation;
 
-    private record Pulse(long sequence, float impulse, float thrust) {}
-    private List<Pulse> pulses = List.of();
-    private final IgnitionCursor cursor = new IgnitionCursor();
+    private boolean baseline;
     private final ThrusterSubsystemAttr install;
     private final ThrusterSubsystemStaticAttr model;
     private final ThrusterInputs inputs;
     private final ThrusterMount mount = new ThrusterMount();
     private final ThrusterCycle cycle;
-    private AssemblyDynamics.Step step;
+    private volatile AssemblyDynamics step;
     private boolean accepting;
     private boolean prepared;
     private boolean submitted;
     private float demand;
     private float supplied;
-    private double impulse;
-
-    /** 只发布已完成的物理步。控制器读取实际冲量，表现读取同一时刻的瞬时推力。 */
-    private record Sample(double impulse, float thrust, boolean igniting, long sequence) {}
-    private volatile Sample sample = new Sample(0, 0, false, 0);
 
     /**
      * 装配时为本安装位创建独立状态。方向、型号与频道配置保持只读。
@@ -86,16 +78,26 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
         return PINS;
     }
 
+    /**
+     * 主线程和物理线程只投递合法点火脉冲。跨线程脉冲在下一步开始时领取。
+     *
+     * @param channel 来源频道
+     * @param pin 事件引脚，设备只处理点火
+     * @param sender 信号源
+     * @param payload 点火脉冲必须为空
+     * @param priority 事件不按优先级叠加
+     */
     @Override
-    public synchronized void onSignalEvent(String channel, SignalPin<?> pin, ISignalSender sender,
-                                           @Nullable Object payload, int priority) {
+    public void onSignalEvent(String channel, SignalPin<?> pin, ISignalSender sender,
+                              @Nullable Object payload, int priority) {
         if (pin != SignalPins.IGNITE || payload != null || !getAcceptedChannels().contains(channel)
                 || model.getIgnition().isEmpty() || cycle.busy() || !isAttached() || getLevel().isClientSide()
                 || !isActive()) return;
         var assembly = getSubPart().part.assembly;
         if (assembly == null || !assembly.isPhysicsAttached() || assembly instanceof VehicleCore vehicle
                 && (!ObjectManager.isVehicleActive(vehicle) || vehicle.isWaitingForTerrain() || vehicle.isPhysicsFrozen())) return;
-        inputs.request(accepting && step != null && step.seconds() > 0);
+        var context = step;
+        inputs.request(context != null && context.seconds() > 0 && accepting);
     }
 
     /**
@@ -103,7 +105,7 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
      *
      * @param context 宿主的求解前作用域
      */
-    synchronized void beginStep(AssemblyDynamics.Step context) {
+    void beginStep(AssemblyDynamics context) {
         step = context;
         accepting = true;
         inputs.begin();
@@ -114,7 +116,7 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
 
     /** @return 物理线程在接受点火、申报用电和查询可用推力前共用的有效性检查。 */
     private boolean ready() {
-        return accepting && step != null && step.seconds() > 0 && isAttached() && isActive()
+        return step != null && step.seconds() > 0 && accepting && cycle.valid() && isAttached() && isActive()
                 && mount.prepare(getSubPart(), install, step);
     }
 
@@ -123,8 +125,8 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
      *
      * @param throttle 有限目标开度，钳制到 [0,1]
      */
-    public synchronized void setThrottleForStep(float throttle) {
-        if (accepting && step != null && step.seconds() > 0 && Float.isFinite(throttle)) {
+    public void setThrottleForStep(float throttle) {
+        if (step != null && step.seconds() > 0 && accepting && cycle.valid() && Float.isFinite(throttle)) {
             inputs.direct = Math.clamp(throttle, 0f, 1f);
         }
     }
@@ -134,17 +136,17 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
      *
      * @return 本台本步首次获准时为真，实际交付由宿主统一执行
      */
-    public synchronized boolean tryIgnite() {
+    public boolean tryIgnite() {
         return model.getIgnition().isPresent() && !cycle.busy() && ready() && cycle.tryIgnite(owner.getEnergyGrid());
     }
 
     /** @return 权威物理步内已知的沿轴冲量，N·s。重复读取不推进段进度。 */
-    public synchronized double knownImpulse() {
+    public double knownImpulse() {
         return ready() ? cycle.knownImpulse() : 0;
     }
 
     /** @return 权威物理步内按可控时长折算的连续满推上界，N。 */
-    public synchronized float availableThrust() {
+    public float availableThrust() {
         return ready() ? cycle.availableThrust() : 0;
     }
 
@@ -153,36 +155,38 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
      *
      * @param out 写入世界系单位向量，不可用时写零
      */
-    public synchronized void worldAxis(Vector3f out) {
+    public void worldAxis(Vector3f out) {
         if (ready()) out.set(mount.axis);
         else out.zero();
     }
 
     /**
-     * 控制器在权威物理步内读取有效施力点相对本组质心的偏移。
+     * 控制器在权威物理步内读取有效施力点相对整机质心的偏移。
      *
      * @param out 写入世界系力臂，m。整机中心施力或不可用时写零
      */
-    public synchronized void leverArm(Vector3f out) {
-        if (ready()) out.set(mount.lever);
+    public void leverArm(Vector3f out) {
+        if (ready()) mount.leverArm(step, out);
         else out.zero();
     }
 
     /** @return 控制器在交付后读取的实际沿轴冲量，N·s。 */
     public double deliveredImpulse() {
-        return sample.impulse;
+        return cycle.state().impulse();
     }
 
-    /** 物理线程在所有普通控制信号发布后冻结本步命令。空闲设备不查询刚体或组惯量。 */
-    synchronized void preparePower() {
+    /** 物理线程在所有普通控制信号发布后冻结本步命令。空闲设备不查询刚体或整机惯量。 */
+    void preparePower() {
         if (!accepting) return;
         if (inputs.requested) tryIgnite();
         float target = inputs.throttle(signalInputChannels);
-        if (!isActive()) cycle.stop();
-        else if ((cycle.busy() || cycle.opening() > 0 || target > 0) && ready()) {
+        if (!isActive()) {
+            if (cycle.busy() || cycle.opening() > 0) cycle.stop();
+        } else if ((cycle.busy() || cycle.opening() > 0 || target > 0) && ready()) {
             prepared = true;
             demand = cycle.requestPower(target);
         }
+        if (!prepared) cycle.reject();
         accepting = false;
     }
 
@@ -206,33 +210,24 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
      *
      * @param forces 宿主的本步整机冲量合计
      */
-    synchronized void submit(ThrusterForces forces) {
-        if (!prepared || !isAttached() || !isActive()) return;
-        impulse = cycle.commit(supplied);
-        submitted = mount.submit(forces, impulse);
+    void submit(ThrusterForces forces) {
+        if (!prepared || !cycle.valid() || !isAttached() || !isActive() || !step.accepts(getSubPart())) return;
+        submitted = mount.submit(forces, cycle.impulse(supplied));
     }
 
-    /** 物理线程只发布成功交付的瞬时读数，失效或停机显式发布零。 */
-    synchronized void publishStep() {
-        if (submitted && mount.delivered()) {
-            if (cycle.accepted()) {
-                var ignition = model.getIgnition().orElseThrow();
-                if (pulses.isEmpty()) pulses = new ArrayList<>(2);
-                pulses.add(new Pulse(cycle.sequence(), ignition.impulse(), firstThrust(ignition)));
-            }
-            publish(impulse, cycle.thrust(), cycle.stage() >= 0);
-        } else publish(0, 0, false);
+    /**
+     * 物理线程在交付确认后发布读数，单体请求独立确认。
+     *
+     * @param delivered 整机合计是否交付成功
+     */
+    void publishStep(boolean delivered) {
+        if (!prepared) return;
+        if (submitted && (!mount.usesAssembly() || delivered)) cycle.commit(supplied);
+        else cycle.reject();
     }
 
-    private void publish(double delivered, float thrust, boolean igniting) {
-        Sample old = sample;
-        if (old.impulse != delivered || old.thrust != thrust || old.igniting != igniting || old.sequence != cycle.sequence()) {
-            sample = new Sample(delivered, thrust, igniting, cycle.sequence());
-        }
-    }
-
-    /** 物理线程结束作用域，主线程停机时也可在设备锁内撤销未消费指令。 */
-    synchronized void endStep() {
+    /** 物理线程结束作用域，并撤销异常路径上未交付的预付。 */
+    void endStep() {
         step = null;
         accepting = prepared = submitted = false;
         demand = supplied = 0;
@@ -241,20 +236,17 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
     }
 
     /** 生命周期边界清理。正常休眠冻结付费进度，停用、拆离和损坏终止曲线。 */
-    private synchronized void stopOutput(boolean terminate) {
-        endStep();
+    private void stopOutput(boolean terminate) {
         inputs.clear();
         if (terminate) cycle.stop();
+        else cycle.pause();
         clearSignalStorage();
-        publish(0, 0, false);
         if (getLevel().isClientSide() && presentation != null) presentation.stop(this);
     }
 
     /** 主线程跨宿主转移时，保留已挂接身份并撤销本宿主的出力许可。 */
-    synchronized void transferred() {
+    void transferred() {
         stopOutput(true);
-        pulses = List.of();
-        if (getLevel().isClientSide()) stopPresentation();
     }
 
     @Override
@@ -270,7 +262,7 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
     }
 
     @Override
-    public synchronized void onDetach() {
+    public void onDetach() {
         transferred();
         super.onDetach();
     }
@@ -278,33 +270,43 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
     @Override
     public void onAssemblyDeactivating() {
         stopOutput(false);
-        if (getLevel().isClientSide()) stopPresentation();
         super.onAssemblyDeactivating();
     }
 
     @Override
-    public synchronized void onVehicleStructurePreChanged() {
+    public void onVehicleStructurePreChanged() {
         super.onVehicleStructurePreChanged();
         inputs.clear();
         clearSignalStorage();
     }
 
+    /**
+     * 主线程保存已交付的固定段、开度和成功次数。
+     *
+     * @param data 当前安装实例的存档标签
+     * @return 写入推进器进度后的标签
+     */
     @Override
-    public synchronized CompoundTag saveData(CompoundTag data) {
+    public CompoundTag saveData(CompoundTag data) {
         super.saveData(data);
         data.put("thruster", cycle.save());
         return data;
     }
 
+    /**
+     * 主线程恢复已付进度。客户端中途加装时以安装存档中的次数作为首个增量的起点。
+     *
+     * @param data 当前安装实例的存档标签，缺少推进器数据时空闲启动
+     */
     @Override
-    public synchronized void loadData(CompoundTag data) {
+    public void loadData(CompoundTag data) {
         super.loadData(data);
         transferred();
         if (!cycle.load(data.contains("thruster") ? data.getCompound("thruster") : null)) {
             MachineMax.LOGGER.warn("推进器 '{}' 型号 {} 的 thruster 进度无效，按空闲加载", name, install.getModelName());
         }
         if (!isActivationRequested() || isDestroyed()) cycle.stop();
-        publish(0, 0, false);
+        if (getLevel().isClientSide()) synchedData.set(SEQUENCE, cycle.sequence());
     }
 
     /**
@@ -326,41 +328,30 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
 
     @Override
     protected double readPresentationValue(String field) {
-        Sample current = sample;
+        var current = cycle.state();
         return switch (field) {
-            case "thrust" -> current.thrust;
-            case "load" -> model.load(current.thrust);
-            case "igniting" -> current.igniting ? 1 : 0;
+            case "thrust" -> current.thrust();
+            case "load" -> model.load(current.thrust());
+            case "igniting" -> current.igniting() ? 1 : 0;
             default -> super.readPresentationValue(field);
         };
     }
 
-    /** 服务端主线程刷新当前读数供全量或脏字段采集，保留尚未交给已有跟踪者的事件。 */
+    /** 服务端主线程刷新当前读数供全量或脏字段采集，全量采样不消费脏标记。 */
     @Override
     public void refreshSyncBaseline() {
         if (getLevel().isClientSide()) return;
-        Sample current = sample;
-        synchedData.set(THRUST, current.thrust);
-        synchedData.set(IGNITING, current.igniting);
-        synchedData.set(SEQUENCE, current.sequence);
+        var current = cycle.state();
+        synchedData.set(THRUST, current.thrust());
+        synchedData.set(IGNITING, current.igniting());
+        synchedData.set(SEQUENCE, current.sequence());
     }
 
-    /**
-     * 服务端主线程在同一设备锁内采样读数并取走截至此刻的全部点火。运行时地址只在主线程解析。
-     *
-     * @param events 本批按设备安装序、设备内按接受顺序排列的事件表
-     */
-    synchronized void collectSync(List<IgnitionEvent> events) {
+    /** 服务端主线程在装配体打包时刷新步末样本。 */
+    @Override
+    public List<SynchedEntityData.DataValue<?>> packDirtyValues() {
         refreshSyncBaseline();
-        if (pulses.isEmpty()) return;
-        var host = getSubPart();
-        int index = host.subsystemIndex(this);
-        if (index >= 0 && host.part.assembly != null) {
-            for (Pulse pulse : pulses) {
-                events.add(new IgnitionEvent(host.getId(), index, pulse.sequence, pulse.impulse, pulse.thrust));
-            }
-        }
-        pulses = List.of();
+        return super.packDirtyValues();
     }
 
     /** @return 客户端主线程检查专属读数的数值范围，字段类型已由批次入口校验。 */
@@ -370,31 +361,29 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
         return true;
     }
 
-    /** 客户端主线程在本批事件之后合入序号，防止批内末值遮住同一周期的多次点火。 */
-    void mergeSequence(List<SynchedEntityData.DataValue<?>> fields, boolean full) {
-        for (var field : fields) {
-            if (field.id() == SEQUENCE.id()) cursor.merge((Long) field.value(), full);
-        }
+    /**
+     * 客户端主线程在应用一组同步字段前标明快照类型。
+     *
+     * @param full 全量只恢复当前读数，增量按成功次数差播放点火
+     */
+    void setBaseline(boolean full) {
+        baseline = full;
     }
 
-    /** 客户端主线程仅消费当前安装实例、当前型号的未播放事件。 */
-    void receiveIgnition(IgnitionEvent event) {
-        var ignition = model.getIgnition().orElse(null);
-        if (ignition == null || ignition.impulse() != event.impulse()
-                || firstThrust(ignition) != event.thrust() || !cursor.accept(event.sequence())) return;
-        ThrusterPresentation sink = presentation;
-        if (sink != null) sink.ignite(this, event);
-    }
-
-    private static float firstThrust(ThrusterSubsystemStaticAttr.Ignition ignition) {
-        return ignition.stages().isEmpty() ? 0 : ignition.stages().getFirst().thrust();
-    }
-
+    /**
+     * 客户端主线程在同一批字段落地后读取最新推力与点火次数。
+     *
+     * @param values 已通过装配体寻址与类型校验的字段
+     */
     @Override
     public void onSyncedDataUpdated(@NotNull List<SynchedEntityData.DataValue<?>> values) {
         super.onSyncedDataUpdated(values);
-        if (getLevel().isClientSide()) {
-            sample = new Sample(0, synchedData.get(THRUST), synchedData.get(IGNITING), synchedData.get(SEQUENCE));
+        if (!getLevel().isClientSide()) return;
+        int flashes = cycle.receive(synchedData.get(SEQUENCE), synchedData.get(THRUST), synchedData.get(IGNITING), baseline);
+        baseline = false;
+        ThrusterPresentation sink = presentation;
+        if (sink != null && isAttached() && isActive()) {
+            for (int i = 0; i < flashes; i++) sink.ignite(this);
         }
     }
 
@@ -403,16 +392,15 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
         super.onPostTick();
         ThrusterPresentation sink = presentation;
         if (sink == null || !getLevel().isClientSide()) return;
-        Sample current = sample;
-        if (isAttached() && isActive() && current.thrust > 0) {
-            sink.update(this, current.thrust, model.load(current.thrust), current.igniting);
+        var current = cycle.state();
+        if (isAttached() && isActive() && current.thrust() > 0) {
+            sink.update(this, current.thrust(), model.load(current.thrust()), current.igniting());
         } else sink.stop(this);
     }
 
     /** 客户端主线程退出跟踪时断开工作声和粒子，等待当前安装的下一份全量。 */
     void stopPresentation() {
-        cursor.reset();
-        sample = new Sample(0, 0, false, 0);
+        cycle.pause();
         if (presentation != null) presentation.stop(this);
     }
 }

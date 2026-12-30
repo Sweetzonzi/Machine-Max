@@ -16,7 +16,7 @@
 
 | 文档 | 判定依据 |
 | --- | --- |
-| [子系统-推进器与喷口实施计划](已实现/子系统-推进器与喷口实施计划.md) | 物理连通组统一施力，固定轴推进器支持油门、点火、预付与独立表现。含[滑橇试驾](../../src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/推进器与喷口.md)和[双端验收](../validation/thruster/README.md)。 |
+| [子系统-推进器与喷口实施计划](已实现/子系统-推进器与喷口实施计划.md) | 按装配体安装归属统一施力，固定轴推进器支持油门、点火、预付与独立表现。含[滑橇试驾](../../src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/推进器与喷口.md)和[双端验收](../validation/thruster/README.md)。 |
 | [载具系统-整车涂装与外观编辑器实施计划](已实现/载具系统-整车涂装与外观编辑器实施计划.md) | 喷漆罐进入 VehiclePaintScreen，默认选中整车。支持按件预览、车模点选和整批提交。VehiclePaintGameTest 覆盖双玩家冲突、广播及保存。 |
 | [轮胎双向摩擦与抓地极限](已实现/轮式载具-轮胎双向摩擦与抓地极限.md) | 轮胎由 `WheelGrip` 反馈联合抓地。履带按接触面指定纵横双轴，含五款车与 Bullet 自动选轴的实机对照。 |
 | [投射物渐进失稳与阻力标定](已实现/物理-投射物渐进失稳与阻力标定.md) | `ProjectileStability` 按几何距离推进，`ProjectilePath` 在切片与间隙中结算穿深和阻力，14 种第一方动能弹启用失稳。 |

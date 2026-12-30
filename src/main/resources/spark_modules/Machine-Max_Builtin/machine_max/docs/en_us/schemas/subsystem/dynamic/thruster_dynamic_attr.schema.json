@@ -42,7 +42,7 @@
         "sub_part"
       ],
       "default": "assembly",
-      "description": "Apply to the connected assembly or to the host body."
+      "description": "Apply to installed dynamic bodies in the current physics space or just the host body."
     },
     "force_at": {
       "type": "string",

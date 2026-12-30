@@ -26,11 +26,11 @@ subsystem/
 ├── 动力与传动
 │   ├── EngineSubsystem.java            # 内燃机，RPM 扭矩曲线
 │   ├── MotorSubsystem.java             # 电动机（coupleTorque=0，暂禁用）
-│   ├── ThrusterSubsystem.java          # 单台固定轴推进器的控制、持久化与事件交接
+│   ├── ThrusterSubsystem.java          # 单台固定轴推进器的控制、持久化与表现读数
 │   ├── ThrusterCycle.java              # 固定曲线、开度积分与功率需求
 │   ├── ThrusterInputs.java             # 按来源和频道仲裁，直接命令只在本步有效
 │   ├── ThrusterMount.java              # 轴向、力臂与施力预检
-│   ├── ThrusterForces.java             # 按物理连通分量合并交付
+│   ├── ThrusterForces.java             # 按装配体合计线冲量和角冲量
 │   ├── GearboxSubsystem.java           # 多级变速箱
 │   ├── TransmissionSubsystem.java      # 分动箱/差速器
 │   └── BatterySubsystem.java           # 电池储能
@@ -132,7 +132,7 @@ subsystem/
 - **供弹显示**　LauncherAmmo.State 下发绝对余量、膛内和实际待发弹种，Display 只在规格或引用变化时刷新。HUD 用参考管 readyRound() 读实际弹种。ReloadJobProgress 是可空的进度样本，暂停冻结，显示到顶不交付。实存与可分配数都由服务端架采样，客户端不维护预留表或乘员认领。
 - **增量只发变化，挂入前补全量**：`packDirty()` 不会发出载入后从未变动的初值。`ObjectManager#sendClientActivation` 在发挂入通知前通过 `SubsystemController#snapshotSyncedValues` 采集全量值。客户端先登记载具和子零件 ID，再处理补发；重挂复用已登记副本。
 - **推进器**　权威宿主在控制器运行前调用 `beginPhysicsStep(owner, dt)`，在求解前回调的 finally 中调用 `endPhysicsStep()`。控制器按 `getThrusters()` 的安装序发令，`tryIgnite()` 预检整付，`setThrottleForStep` 的显式零也覆盖来源油门。普通设备发信号后统一报功率，电网结算一次，再交付冲量。动画只读取 `thrust`、`load`、`igniting`。
-- **批次**　SubsystemSyncPayload 在每次业务结算后发送变化值、有序的 WeaponEvent 和独立的 IgnitionEvent。点火按每台设备全量基线之后的序号消费，先处理事件再推进到本批末值。SyncValueBuffer 只合并状态末值，逐发与声音事件在整批校验后按序消费。全量标记单独落地并恢复持续声，不重放历史事件。
+- **批次**　`SubsystemSyncPayload` 携带变化字段和有序的 `WeaponEvent`。推进器用 `SynchedEntityData` 同步实际推力、固定段状态和成功点火次数。全量只恢复基线，增量以次数差触发首闪与声音。
 - **全量补推不得改动同步状态**：快照取自 `AbstractSubsystem.forEachSyncedValue()`（只读遍历 `SynchedEntityData.itemsById`，该字段由 `META-INF/accesstransformer.cfg` 放宽为 public），只给此次挂入的接收方发送（补发给单个玩家，或广播给同维度玩家）。不得改用 `SynchedEntityData.set(..., force=true)` 强制标脏：那会把脏标记留给下一次 `packDirty()`，让维度内其他玩家收到无谓的包。
 - **序列化器**　MMEntityDataSerializers 通过 NeoForge 注册，必须在 defineId 和注册时使用同一实例。弹链显示、弹药状态和装填样本分别使用 belt_display、ammo_state 和 optional_reload_job_progress。
 - **动力链插桩**：`PowertrainTrace` 默认关闭，`/mm debug powertrainlog start|stop`（权限级 4）切换，开关是进程内的静态量，单人游戏一条命令同时打开两端。记录形如 `[PDBG][S|C][step=<物理步>][<节点>] 字段=值`，节点是 `motor`／`transmission`／`wheel`；步号取各子系统自己的 `physicsTickCount`，同一端相邻节点的记录因此能按步号对齐（一秒内上百步，时间戳分辨不出来）。高频节点按 `stride` 抽步：电动机每步都记，传动与轮驱动每 5 步一条。只描述事实、不参与判定，关闭时整条调用只多一次 volatile 读。字段口径：电动机 `in rot/thr/tqmax/tqeng/damp/net` 与 `out rot/power`；传动 `in p/w/lock/nfb/ratios`、`push=lock|open n p_each w_out`，无输出时写 `push=empty reason=…`；轮驱动 `sig/p/w/tq_raw/tq_clamp/brake/hbrake/tq_out/roll/support/maxf/maxw`，能出力的那一档再记一条 `drive inv_i/target/capped`。判"轮上为什么没有力"看 `tq_out` 与 `roll` 两个数：扭矩被钳、刹车吃满、目标轴速为零分别落在不同的字段上。

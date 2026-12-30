@@ -6,6 +6,7 @@ import com.mojang.datafixers.util.Pair;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.SimpleConnector;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,6 +24,19 @@ public final class AssemblyTopology<P extends AbstractPart<?>> {
     private volatile List<P> installed = List.of();
     private volatile JointGraph joints;
     private long revision;
+    private final AssemblyDynamics dynamics = new AssemblyDynamics();
+
+    /**
+     * 权威物理线程绑定本步使用的拓扑实例，供宿主和各设备共享。质量与几何量按需读取。
+     *
+     * @param owner 持有本拓扑的装配体
+     * @param seconds 本步时长，s
+     * @return 本步动力学工作区，未挂入或步长无效时返回 null
+     */
+    @Nullable
+    public AssemblyDynamics beginPhysicsStep(IPartAssembly owner, double seconds) {
+        return dynamics.open(this, owner, seconds) ? dynamics : null;
+    }
 
     /** 为自管成员表的宿主一次性收录已配对的动态连接，忽略跨装配过渡态和未闭合配对。 */
     public static AssemblyTopology<AbstractPart<?>> fromParts(Collection<? extends AbstractPart<?>> parts) {

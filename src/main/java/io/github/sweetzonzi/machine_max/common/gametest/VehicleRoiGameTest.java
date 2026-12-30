@@ -9,6 +9,8 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
+import io.github.sweetzonzi.machine_max.network.payload.SubsystemSyncPayload;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.roi.VehicleInterest;
@@ -51,6 +53,9 @@ public final class VehicleRoiGameTest {
         final List<SubPartHitEffectPayload> impacts = new ArrayList<>();
         int creates, starts, stops, positions, poses, wear;
         boolean fullBeforeStart;
+        int watchedPart = -1;
+        int watchedIndex;
+        long ignitions;
 
         Observer(ServerLevel level, VehicleCore vehicle, String name, BlockPos pos) {
             super(PacketFlow.SERVERBOUND);
@@ -68,6 +73,14 @@ public final class VehicleRoiGameTest {
         public void send(Packet<?> packet, PacketSendListener callback, boolean flush) {
             if (!(packet instanceof ClientboundCustomPayloadPacket custom)) return;
             var payload = custom.payload();
+            if (watchedPart >= 0 && payload instanceof SubsystemSyncPayload sync && id.equals(sync.assemblyId())) {
+                for (var entry : sync.entries()) {
+                    if (entry.subPartId() != watchedPart || entry.subsystemIndex() != watchedIndex) continue;
+                    for (var value : entry.values()) {
+                        if (value.value() instanceof Long count) ignitions = count;
+                    }
+                }
+            }
             if (payload instanceof SubPartHitEffectPayload impact) impacts.add(impact);
             if (payload instanceof VehicleCreatePayload create && id.equals(create.vehicle().uuid)) creates++;
             if (payload instanceof VehiclePositionsPayload batch
@@ -94,6 +107,54 @@ public final class VehicleRoiGameTest {
             player.serverLevel().getServer().getPlayerList().remove(player);
             channel.finishAndReleaseAll();
         }
+    }
+
+    /**
+     * 服务端主线程在观察者已跟踪的装配体上加装脉冲喷口。纯冲量的步末推力为零，计数仍须独立送达。
+     *
+     * @param helper 隔离场地与测试时钟
+     */
+    @GameTest(template = "part_foundation", batch = "mmThrusterRoi", timeoutTicks = 240)
+    public static void mountedThrusterPublishesSuccessfulCounts(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(1, 14, 1));
+        var parts = PartDefinitions.regular(false);
+        var baseType = parts.get(ResourceLocation.parse("machine_max:container_16x16x8"));
+        var base = PartFactory.createRegular(baseType, baseType.variants.keySet().iterator().next(), level);
+        var sled = PartFactory.createRegular(parts.get(ResourceLocation.parse("machine_max:thruster_sled")),
+                "thruster_pulse", level);
+        var vehicle = new VehicleCore(level, base);
+        vehicle.setPos(Vec3.atCenterOf(pos));
+        var observer = new Observer(level, vehicle, "roi-thruster", pos.offset(10, 0, 0));
+        ObjectManager.addVehicle(vehicle);
+        Runnable cleanup = () -> {
+            if (ObjectManager.isVehicleRegistered(vehicle)) {
+                ObjectManager.removeVehicle(vehicle, false);
+                observer.close();
+            }
+        };
+        Runnable ignite = () -> {
+            var jets = vehicle.getSubsystemController().getThrusters();
+            jets.getFirst().onSignalEvent("jet", SignalPins.IGNITE, jets.getLast(), null, 0);
+        };
+        helper.runAtTickTime(230, cleanup);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(observer.starts > 0 && ObjectManager.canInteractWithVehicle(vehicle)
+                        && !vehicle.isWaitingForTerrain() && !vehicle.isPhysicsFrozen(), "等待载具可安装且已被跟踪"))
+                .thenExecute(() -> {
+                    var top = base.rootSubPart.getConnector("connector.machine_max.top");
+                    var bottom = sled.rootSubPart.getConnector("connector.machine_max.bottom");
+                    top.adjustTransform(bottom, 0);
+                    helper.assertTrue(vehicle.attachConnector(top, bottom, sled), "安装脉冲滑橇");
+                    observer.watchedPart = sled.rootSubPart.getId();
+                    observer.watchedIndex = sled.rootSubPart.subsystemIndex(vehicle.getSubsystemController().getThrusters().getFirst());
+                })
+                .thenIdle(6)
+                .thenExecute(ignite)
+                .thenWaitUntil(() -> helper.assertTrue(observer.ignitions == 1, "首次纯脉冲对应的同步计数"))
+                .thenExecute(ignite)
+                .thenWaitUntil(() -> helper.assertTrue(observer.ignitions == 2, "第二次纯脉冲对应的同步计数"))
+                .thenExecute(cleanup).thenSucceed();
     }
 
     /**

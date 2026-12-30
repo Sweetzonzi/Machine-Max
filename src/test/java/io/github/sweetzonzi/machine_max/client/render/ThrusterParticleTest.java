@@ -25,6 +25,8 @@ class ThrusterParticleTest {
                   %s
                 }}}
                 """.formatted(components));
+        var fields = json.getAsJsonObject().getAsJsonObject("particle_effect").getAsJsonObject("components");
+        if (fields.has("minecraft:emitter_lifetime_looping")) fields.remove("minecraft:emitter_lifetime_once");
         return ParticleEffectDeserializer.deserialize(id, json);
     }
 
@@ -81,6 +83,35 @@ class ThrusterParticleTest {
         assertEquals(1, particles.getPosY(0), 1e-5);
         assertEquals(12, particles.getPosZ(0), 1e-5);
         assertEquals(6, tick(emitter));
+    }
+
+    @Test
+    void finiteFlashRespectsAuthoredDuration() {
+        var base = definition("""
+                "minecraft:emitter_rate_steady":{"spawn_rate":80,"max_particles":64}
+                """);
+        var flash = new ThrusterParameters(true, 15, 0, 1, true).create(base, null);
+        flash.setCollisionEnabled(false);
+        assertEquals(4, tick(flash));
+        assertTrue(flash.isEmitting());
+        assertEquals(8, tick(flash));
+        for (int i = 0; i < 60; i++) tick(flash);
+        assertTrue(flash.isExpired());
+    }
+
+    @Test
+    void loopingFlashStopsAfterFirstBirthAndDrains() {
+        var base = definition("""
+                "minecraft:emitter_lifetime_looping":{"active_time":0.2,"sleep_time":0},
+                "minecraft:emitter_rate_steady":{"spawn_rate":80,"max_particles":64}
+                """);
+        var flash = new ThrusterParameters(true, 15, 0, 1, true).create(base, null);
+        flash.setCollisionEnabled(false);
+        assertEquals(4, tick(flash));
+        assertFalse(flash.isEmitting());
+        for (int i = 0; i < 20; i++) tick(flash);
+        assertTrue(flash.isExpired());
+        assertEquals(0, flash.getDoubleBuffer().getActiveCount());
     }
 
     @Test

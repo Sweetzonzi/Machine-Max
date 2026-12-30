@@ -198,6 +198,15 @@ public class SubsystemController implements ISignalBus {
      * 子系统。</p>
      */
     public void applyPendingValues() {
+        applyPendingValues(false);
+    }
+
+    /**
+     * 客户端主线程按批次应用字段。全量用于建立读数基线，增量允许触发点火反馈。
+     *
+     * @param full 是否为完整跟踪快照
+     */
+    private void applyPendingValues(boolean full) {
         if (!level.isClientSide() || pendingValues.isEmpty()) return;
         Map<Integer, Map<Integer, List<SynchedEntityData.DataValue<?>>>> grouped = new LinkedHashMap<>();
         pendingValues.forEach((key, value) -> grouped
@@ -220,6 +229,7 @@ public class SubsystemController implements ISignalBus {
                             byPart.getKey(), byIndex.getKey());
                     continue;
                 }
+                if (subsystem instanceof ThrusterSubsystem jet) jet.setBaseline(full);
                 subsystem.getSynchedData().assignValues(byIndex.getValue());
             }
         }
@@ -280,26 +290,10 @@ public class SubsystemController implements ISignalBus {
                 } else if (event instanceof WeaponEvent.Mark mark && !mark.apply(this, false)) return;
             }
         }
-        // 先用到达前的设备基线消费有序事件。事件目标脱离、序号过期或类型变化时只丢弃该次点火。
-        if (hasBaseline) {
-            for (var event : batch.ignitions()) {
-                if (resolve(event.subPartId(), event.subsystemIndex()) instanceof ThrusterSubsystem jet
-                        && allSubsystems.contains(jet) && jet.getSubPart().part.assembly.getAssemblyId().equals(batch.assemblyId())) {
-                    jet.receiveIgnition(event);
-                }
-            }
-        }
-        if (!thrusters.isEmpty()) {
-            for (var entry : batch.entries()) {
-                if (resolve(entry.subPartId(), entry.subsystemIndex()) instanceof ThrusterSubsystem jet) {
-                    jet.mergeSequence(entry.values(), batch.full());
-                }
-            }
-        }
         if (batch.full()) pendingValues.clear();
         pendingValues.merge(batch.entries());
         if (batch.full()) {
-            applyPendingValues();
+            applyPendingValues(true);
             for (var tube : weaponTubes) tube.applyBaseline();
             hasBaseline = true;
         }
@@ -341,27 +335,21 @@ public class SubsystemController implements ISignalBus {
         if (level.isClientSide()) return;
         List<SubsystemSyncPayload.Entry> entries = new ArrayList<>();
         Set<AbstractSubsystem> snapshot = allSubsystems;
-        List<IgnitionEvent> ignitions = null;
         for (AbstractSubsystem subsystem : snapshot) {
             if (subsystem == null) continue;
-            if (subsystem instanceof ThrusterSubsystem jet) {
-                if (ignitions == null) ignitions = new ArrayList<>();
-                jet.collectSync(ignitions);
-            }
             List<SynchedEntityData.DataValue<?>> dirty = subsystem.packDirtyValues();
             if (dirty.isEmpty()) continue;
             SubPart host = subsystem.getSubPart();
             entries.add(new SubsystemSyncPayload.Entry(host.getId(), host.subsystemIndex(subsystem), dirty));
         }
-        if (ignitions == null) ignitions = List.of();
-        if (entries.isEmpty() && weaponEvents.isEmpty() && ignitions.isEmpty()) return;
-        var batch = new SubsystemSyncPayload(assemblyId, entries, false, weaponEvents, ignitions);
+        if (entries.isEmpty() && weaponEvents.isEmpty()) return;
+        var batch = new SubsystemSyncPayload(assemblyId, entries, false, weaponEvents);
         weaponEvents = List.of();
         VehicleRoiManager.sendRuntime((ServerLevel) level, assembly, batch);
     }
 
     @Getter(lombok.AccessLevel.NONE)
-    private final AssemblyDynamics.Step physicsStep = new AssemblyDynamics.Step();
+    private AssemblyDynamics physicsStep;
 
     /**
      * 宿主在求解前控制逻辑开始时调用。物理线程独占作用域，结束时须在 finally 中关闭。
@@ -373,28 +361,28 @@ public class SubsystemController implements ISignalBus {
         if (owner.getSubsystemController() != this || owner.getLevel() != level) {
             throw new IllegalArgumentException("Wrong assembly physics owner");
         }
-        physicsStep.begin(owner, dt);
-        if (physicsStep.seconds() > 0 && !thrusters.isEmpty()) thrust.begin(thrusters, physicsStep);
+        if (physicsStep != null) throw new IllegalStateException("Assembly physics step already open");
+        if (level.isClientSide() || !(dt > 0) || !Double.isFinite(dt)) return;
+        physicsStep = owner.getTopology().beginPhysicsStep(owner, dt);
+        if (physicsStep != null && !thrusters.isEmpty()) thrust.begin(thrusters, physicsStep);
     }
 
     /** 物理线程在宿主退出求解前回调时解除本步借用。 */
     public void endPhysicsStep() {
+        if (physicsStep == null) return;
         try {
-            if (physicsStep.seconds() > 0) thrust.end();
+            thrust.end();
         } finally {
-            physicsStep.end();
+            physicsStep.close();
+            physicsStep = null;
         }
     }
 
-    /**
-     * 物理线程查询来源对应的连通分量，供控制器、设备和外部宿主共同使用。
-     *
-     * @param source 本步施力来源
-     * @return 来源不可用或不在当前权威物理步时返回 null
-     */
+    /** @return 权威物理线程本步共享的整机动力学，步外或没有动态成员时返回 null。 */
     @Nullable
-    public AssemblyDynamics dynamics(SubPart source) {
-        return physicsStep.dynamics(source);
+    public AssemblyDynamics dynamics() {
+        var step = physicsStep;
+        return step != null && step.mass() > 0 ? step : null;
     }
 
     /** 物理 tick 前调用所有子系统的 onPrePhysicsTick（物理引擎步进前更新控制量） */
@@ -414,7 +402,7 @@ public class SubsystemController implements ISignalBus {
                     subsystem.onPrePhysicsTick();
                 }
             }
-            double dt = physicsStep.seconds();
+            double dt = physicsStep == null ? 0 : physicsStep.seconds();
             if (dt > 0) thrust.preparePower();
             energyGrid.prePhysicsTick(dt > 0 ? (float) (1d / dt) : getPhysicsTps());
             if (dt > 0) thrust.deliver();
@@ -611,7 +599,7 @@ public class SubsystemController implements ISignalBus {
             SubPart host = subsystem.getSubPart();
             entries.add(new SubsystemSyncPayload.Entry(host.getId(), host.subsystemIndex(subsystem), values));
         }
-        return entries.isEmpty() ? null : new SubsystemSyncPayload(assemblyId, entries, true, List.of(), List.of());
+        return entries.isEmpty() ? null : new SubsystemSyncPayload(assemblyId, entries, true, List.of());
     }
 
     /**

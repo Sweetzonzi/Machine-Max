@@ -158,6 +158,62 @@ class ThrusterCycleTest {
     }
 
     @Test
+    void floatPhysicsIntervalEndsBothStagesOnTheirExactTicks() {
+        var grid = new EnergyGrid();
+        grid.registerConsumer(new Cell(2400));
+        var cycle = new ThrusterCycle(mixed);
+        double impulse = 0;
+        for (int i = 1; i <= 20; i++) {
+            cycle.begin(1f / 100);
+            if (i == 1) assertTrue(cycle.tryIgnite(grid));
+            impulse += cycle.commit(0);
+            if (i == 10) assertEquals(800, cycle.thrust());
+            cycle.end();
+        }
+        assertEquals(840, impulse, 1e-8);
+        assertEquals(-1, cycle.stage());
+        cycle.begin(1f / 100);
+        assertTrue(cycle.tryIgnite(grid));
+        cycle.end();
+    }
+
+    @Test
+    void rejectionRefundsOriginalCellsAndPreservesCommittedState() {
+        var grid = new EnergyGrid();
+        var a = new Cell(500);
+        var b = new Cell(700);
+        grid.registerConsumer(a);
+        grid.registerConsumer(b);
+        var cycle = new ThrusterCycle(mixed);
+        cycle.begin(.02);
+        assertTrue(cycle.tryIgnite(grid));
+        assertEquals(0, cycle.save().getLong("sequence"));
+        assertEquals(632, cycle.impulse(0));
+        grid.unregisterConsumer(a);
+        cycle.reject();
+        cycle.end();
+        assertEquals(500, a.charge);
+        assertEquals(700, b.charge);
+        assertEquals(-1, cycle.stage());
+        assertEquals(0, cycle.sequence());
+        grid.registerConsumer(a);
+        cycle.begin(.02);
+        assertTrue(cycle.tryIgnite(grid));
+        cycle.commit(0);
+        cycle.end();
+        var paid = cycle.save();
+        cycle.begin(.02);
+        assertEquals(32, cycle.impulse(0));
+        cycle.reject();
+        cycle.end();
+        assertEquals(paid, cycle.save());
+        cycle.begin(.02);
+        assertEquals(32, cycle.commit(0));
+        cycle.end();
+        assertEquals(0, a.charge + b.charge);
+    }
+
+    @Test
     void competitionHasAStableWinnerAndInvalidSavesAreIdle() {
         for (int i = 0; i < 32; i++) {
             var grid = new EnergyGrid();

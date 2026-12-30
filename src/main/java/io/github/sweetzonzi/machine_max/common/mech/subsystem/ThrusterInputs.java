@@ -6,11 +6,12 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalSlotKey;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-/** 设备锁内交接跨线程脉冲和本步命令，油门始终读取当前来源。 */
+/** 原子标志交接跨线程脉冲，物理线程独占本步命令，油门始终读取当前来源。 */
 final class ThrusterInputs {
     private final SignalSlotKey[] slots;
-    private boolean pending;
+    private final AtomicBoolean pending = new AtomicBoolean();
     boolean requested;
     float direct = Float.NaN;
 
@@ -21,18 +22,17 @@ final class ThrusterInputs {
     /** 当前物理线程在申报功率前发送的脉冲可参与本步，其余请求在下一步开始时收取。 */
     void request(boolean currentStep) {
         if (currentStep) requested = true;
-        else pending = true;
+        else pending.set(true);
     }
 
     void begin() {
-        requested = pending;
-        pending = false;
+        requested = pending.getAndSet(false);
         direct = Float.NaN;
     }
 
+    /** 主线程丢弃尚未被物理步接收的请求。直接指令与已收取请求仅在物理线程本步有效。 */
     void clear() {
-        pending = requested = false;
-        direct = Float.NaN;
+        pending.set(false);
     }
 
     float throttle(Map<SignalSlotKey, SignalChannel> channels) {

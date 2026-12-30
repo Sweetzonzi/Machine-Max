@@ -173,7 +173,7 @@ A missing instance, an unknown field, or a value this side cannot read yet all e
 | `car_controller`, `motorbike_controller` | `speed` | Body forward speed in blocks per second, positive forward and negative in reverse; same source and sign as the `vehicle_speed` channel, keeps decaying to a stop after leaving the seat |
 | `engine`, `motor` | `rpm` | This side's speed converted to revolutions per minute, absolute (overrun and reverse are both positive); keeps coasting after the machine stops |
 | `engine`, `motor` | `load` | Throttle opening actually applied to this power source this step, `[0, 1]`; `0` while fuel is cut, in a shift window, or when disabled |
-| `thruster` | `thrust` | Actual thrust in N at the end of the step. Starting impulse travels in the ignition event. |
+| `thruster` | `thrust` | Actual thrust in N at the end of the step. The starting impulse applies once. Successful ignition counts trigger flashes. |
 | `thruster` | `load` | Thrust divided by continuous rated thrust, clamped to `[0, 1]`. An ignition-only model uses the peak stage thrust. Impulse-only models return `0`. |
 | `thruster` | `igniting` | `1` during a fixed thrust stage and `0` otherwise. A short pulse can finish within one step. |
 | `gearbox` | `gear` | Gear position: negative for reverse (`-1` is the reverse nearest neutral), `0` for neutral, positive for forward gears. Not the index of `ratios`; a model whose `ratios` contain no `0` has no neutral position |

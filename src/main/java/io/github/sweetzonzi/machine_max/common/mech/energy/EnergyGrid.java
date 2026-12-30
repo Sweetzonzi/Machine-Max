@@ -27,7 +27,7 @@ public class EnergyGrid {
         if (amount == 0) return true;
         if (!(amount > 0) || !Float.isFinite(amount) || !storageWrites.tryLock()) return false;
         try {
-            return payLocked(amount);
+            return payLocked(amount, null);
         } finally {
             storageWrites.unlock();
         }
@@ -40,13 +40,79 @@ public class EnergyGrid {
      * @return 整笔成功时为真，失败时不改变任何余额
      */
     public boolean tryPayPhysics(float amount) {
+        return tryPayPhysics(amount, null);
+    }
+
+    /**
+     * 物理线程预扣一次点火所需的能量，记录各储能器的实际扣款，供交付失败时原路退回。
+     *
+     * @param amount 单次能量，J
+     * @param receipt 本设备独占的付款凭据，传 null 表示即时结清
+     * @return 已整付时为真，余额不足时零扣款
+     */
+    public boolean tryPayPhysics(float amount, Prepayment receipt) {
+        if (receipt != null && receipt.grid != null) throw new IllegalStateException("Unsettled prepayment");
         if (amount == 0) return true;
         if (!(amount > 0) || !Float.isFinite(amount)) return false;
         storageWrites.lock();
         try {
-            return payLocked(amount);
+            return payLocked(amount, receipt);
         } finally {
             storageWrites.unlock();
+        }
+    }
+
+    /** 储能写锁内只保留待确认的预付，防止同一步充电占用退款所需的容量。 */
+    private final List<Prepayment> pendingPayments = new ArrayList<>();
+
+    /**
+     * 主线程与物理线程在储能写锁内查询可充空间。
+     *
+     * @param cell 目标储能器
+     * @return 扣除待确认预付后，可用于充电的容量，J
+     */
+    private float chargeRoom(IEnergyStorage cell) {
+        float room = cell.getMaxStoredEnergy() - cell.getStoredEnergy();
+        for (int i = 0; i < pendingPayments.size(); i++) {
+            var payment = pendingPayments.get(i);
+            for (int k = 0; k < payment.count; k++) {
+                if (payment.banks.cells[k] == cell) {
+                    room -= payment.debits[k];
+                    break;
+                }
+            }
+        }
+        return Math.max(0, room);
+    }
+
+    /** 物理线程复用的本步预付明细。储能器即使在步中被拆下，退款也只交还实际付款者。 */
+    public static final class Prepayment {
+        private EnergyGrid grid;
+        private Banks banks;
+        private float[] debits = new float[0];
+        private int count;
+
+        /**
+         * 物理线程按实际交付结果结清一次付款，空凭据没有副作用。
+         *
+         * @param delivered 交付成功保留扣款，交付失败退回每个储能器的实扣电量
+         */
+        public void settle(boolean delivered) {
+            if (grid == null) return;
+            grid.storageWrites.lock();
+            try {
+                grid.pendingPayments.remove(this);
+                if (!delivered) {
+                    for (int i = 0; i < count; i++) {
+                        if (debits[i] > 0) banks.cells[i].onEnergyStored(debits[i]);
+                    }
+                    grid.updateStoredSnapshot();
+                }
+            } finally {
+                grid.storageWrites.unlock();
+                grid = null;
+                banks = null;
+            }
         }
     }
 
@@ -54,9 +120,10 @@ public class EnergyGrid {
      * 两端共用储能写锁。先在同一份储能器名单上列出扣款，余额充足才提交，避免二次查询时状态漂移。
      *
      * @param amount 有限正能量，J
+     * @param receipt 物理线程的可撤销预付凭据，立即支付时为空
      * @return 所有扣款均已完成时为真
      */
-    private boolean payLocked(float amount) {
+    private boolean payLocked(float amount, Prepayment receipt) {
         Banks banks = installed;
         double remaining = amount;
         int count = 0;
@@ -69,6 +136,14 @@ public class EnergyGrid {
             else remaining -= debit;
         }
         if (remaining > 0) return false;
+        if (receipt != null) {
+            if (receipt.debits.length < count) receipt.debits = new float[count];
+            System.arraycopy(banks.debits, 0, receipt.debits, 0, count);
+            receipt.grid = this;
+            receipt.banks = banks;
+            receipt.count = count;
+            pendingPayments.add(receipt);
+        }
         for (int i = 0; i < count; i++) {
             if (banks.debits[i] > 0) banks.cells[i].onEnergyStored(-banks.debits[i]);
         }
@@ -183,7 +258,7 @@ public class EnergyGrid {
                 double refund = b.held[i] - debit;
                 if (refund > 0) cell.onEnergyStored((float) refund);
                 if (!cell.isElectricActive()) continue;
-                double room = Math.min(cell.getMaxStoredEnergy() - cell.getStoredEnergy(),
+                double room = Math.min(chargeRoom(cell),
                         cell.getMaxChargeRate() * dt - b.charged[i]);
                 double regen = Math.min(room, recovery - accepted);
                 if (regen > 0) {
@@ -364,7 +439,7 @@ public class EnergyGrid {
         float totalRemainingCapacity = 0;
         for (IEnergyConsumer c : consumers) {
             if (c instanceof IEnergyStorage s && s.isElectricActive()) {
-                float remaining = s.getMaxStoredEnergy() - s.getStoredEnergy();
+                float remaining = chargeRoom(s);
                 if (remaining > 0) {
                     storages.add(s);
                     totalRemainingCapacity += remaining;
@@ -378,7 +453,7 @@ public class EnergyGrid {
         float added = 0;
         for (int i = 0; i < storages.size(); i++) {
             IEnergyStorage s = storages.get(i);
-            float capacityRemaining = s.getMaxStoredEnergy() - s.getStoredEnergy();
+            float capacityRemaining = chargeRoom(s);
             if (capacityRemaining <= 0) continue;
 
             float take;
@@ -451,7 +526,7 @@ public class EnergyGrid {
                 float ratio = storage.getStoredEnergy() / Math.max(storage.getMaxStoredEnergy(), 1f);
                 if (ratio < 0.99f) {
                     // 需要充电，作为消费者参与
-                    float chargeCapacity = storage.getMaxChargeRate();
+                    float chargeCapacity = Math.min(storage.getMaxChargeRate(), chargeRoom(storage) * tps);
                     if (chargeCapacity > 0) {
                         chargingStorages.add(storage);
                         totalChargeDemand += chargeCapacity;
@@ -621,7 +696,7 @@ public class EnergyGrid {
             float ratio = totalDemand > 0 ? wanted / totalDemand : 0;
             float actual = Math.min(wanted, remaining * ratio);
             float deltaEnergy = actual / tps;
-            float maxDelta = s.getMaxStoredEnergy() - s.getStoredEnergy();
+            float maxDelta = chargeRoom(s);
             deltaEnergy = Math.min(deltaEnergy, maxDelta);
             if (deltaEnergy > 0) {
                 s.onEnergyStored(deltaEnergy);

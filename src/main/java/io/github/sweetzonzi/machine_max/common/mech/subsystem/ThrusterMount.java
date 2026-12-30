@@ -13,15 +13,14 @@ import org.jetbrains.annotations.Nullable;
 /** 一台推进器的物理步工作区。绑定姿态只读，分配器与交付阶段共用同一次旋转和质心采样。 */
 final class ThrusterMount {
     final Vector3f axis = new Vector3f();
-    final Vector3f lever = new Vector3f();
+    private final Vector3f lever = new Vector3f();
     private final Vector3f offset = new Vector3f();
     private final Vector3f moment = new Vector3f();
     private final Vector3f scratch = new Vector3f();
     private final Vec3d center = new Vec3d();
     private final Quaternion rotation = new Quaternion();
     @Nullable private PhysicsRigidBody body;
-    @Nullable private AssemblyDynamics group;
-    @Nullable private ThrusterForces.Sum sum;
+    private boolean assembly;
     private boolean atLocator;
 
     /**
@@ -32,11 +31,12 @@ final class ThrusterMount {
      * @param step 本步有效装配体
      * @return 施力范围与力矩均可实现时为真
      */
-    boolean prepare(SubPart source, ThrusterSubsystemAttr install, AssemblyDynamics.Step step) {
-        if (body != null) return true;
+    boolean prepare(SubPart source, ThrusterSubsystemAttr install, AssemblyDynamics step) {
+        if (!step.accepts(source)) return false;
+        if (body != null) return body == source.body && (assembly || canApplyLocalMoment(body));
         if (!source.hasLocator(install.getLocator())) return false;
-        AssemblyDynamics dynamics = step.dynamics(source);
-        if (dynamics == null) return false;
+        assembly = install.getApplyTo() == ThrusterSubsystemAttr.ApplyTo.ASSEMBLY;
+        if (assembly && !step.canTranslate()) return false;
         var local = source.getLocatorLocalTransform(install.getLocator());
         PhysicsRigidBody target = source.body;
         target.getPhysicsRotation(rotation);
@@ -46,30 +46,53 @@ final class ThrusterMount {
         float length = scratch.length();
         if (!(length > 0) || !Float.isFinite(length)) return false;
         axis.set(scratch).multLocal(1f / length);
-        boolean assembly = install.getApplyTo() == ThrusterSubsystemAttr.ApplyTo.ASSEMBLY;
         atLocator = install.getForceAt() == ThrusterSubsystemAttr.ForceAt.LOCATOR;
         if (atLocator) MyQuaternion.rotate(rotation, local.getTranslation(), offset);
         else offset.zero();
-        if (assembly && !atLocator) lever.zero();
-        else {
-            dynamics.centerOffset(target.getPhysicsLocationDp(center), center);
-            lever.set((float) (offset.x - center.x), (float) (offset.y - center.y), (float) (offset.z - center.z));
-        }
+        lever.zero();
+        if (assembly && atLocator && !computeLever(step, target)) return false;
         (assembly ? lever : offset).cross(axis, moment);
         if (!Vector3f.isValidVector(offset) || !Vector3f.isValidVector(lever) || !Vector3f.isValidVector(moment)) return false;
-        if (moment.x != 0 || moment.y != 0 || moment.z != 0) {
-            if (assembly) {
-                if (!dynamics.canRotate()) return false;
-            } else {
-                target.getAngularFactor(scratch);
-                if (scratch.x != 1 || scratch.y != 1 || scratch.z != 1) return false;
-                target.getInverseInertiaLocal(scratch);
-                if (!Vector3f.isValidVector(scratch) || !(scratch.x > 0 && scratch.y > 0 && scratch.z > 0)) return false;
-            }
-        }
-        group = assembly ? dynamics : null;
+        if (assembly ? hasMoment() && !step.canRotate() : !canApplyLocalMoment(target)) return false;
         body = target;
         return true;
+    }
+
+    /** @return 物理线程判断本挂点是否向目标传递角冲量。 */
+    private boolean hasMoment() {
+        return moment.x != 0 || moment.y != 0 || moment.z != 0;
+    }
+
+    /**
+     * 物理线程在预检和实际交付时分别核对单体的转动资格。
+     *
+     * @param target 宿主动态刚体
+     * @return 无力矩或三个转轴均可响应时为真
+     */
+    private boolean canApplyLocalMoment(PhysicsRigidBody target) {
+        if (!hasMoment()) return true;
+        target.getAngularFactor(scratch);
+        if (scratch.x != 1 || scratch.y != 1 || scratch.z != 1) return false;
+        target.getInverseInertiaLocal(scratch);
+        return Vector3f.isValidVector(scratch) && scratch.x > 0 && scratch.y > 0 && scratch.z > 0;
+    }
+
+    /**
+     * 物理线程按需查询控制分配使用的整机力臂。单体施力只需要自身偏移。
+     *
+     * @param step 本步整机动力学
+     * @param out 有效作用点相对整机质心的世界系偏移，m，姿态失效时写零
+     */
+    void leverArm(AssemblyDynamics step, Vector3f out) {
+        if (assembly || computeLever(step, body)) out.set(lever);
+        else out.zero();
+    }
+
+    /** 物理线程按双精度位置差求施力点相对整机质心的力臂。 */
+    private boolean computeLever(AssemblyDynamics step, PhysicsRigidBody target) {
+        if (!step.centerOffset(target.getPhysicsLocationDp(center), center)) return false;
+        lever.set((float) (offset.x - center.x), (float) (offset.y - center.y), (float) (offset.z - center.z));
+        return Vector3f.isValidVector(lever);
     }
 
     /** @return 物理线程只使用可归一化的刚体与定位器旋转，异常姿态不能进入支付。 */
@@ -79,21 +102,20 @@ final class ThrusterMount {
     }
 
     /**
-     * 物理线程交付单体偏心冲量或计入对应分量。附加挂点不进入计算。
+     * 物理线程交付单体偏心冲量或计入整机合计。附加挂点不进入计算。
      *
      * @param forces 本步所有设备的合计工作区
      * @param magnitude 沿单位轴的实际冲量，N·s
-     * @return 输入有效且已计入本步时为真，整组的交付结果随后由 delivered 查询
+     * @return 输入有效且已计入本步时为真，整机交付结果在合计后确认
      */
     boolean submit(ThrusterForces forces, double magnitude) {
         if (body == null || !(magnitude >= 0 && magnitude <= Float.MAX_VALUE)) return false;
         if (magnitude == 0) return true;
-        if (group != null) {
-            sum = forces.sumFor(group);
-            sum.add(axis, moment, magnitude);
+        if (assembly) {
+            forces.add(axis, moment, magnitude);
         } else {
+            if (!canApplyLocalMoment(body)) return false;
             scratch.set(axis).multLocal((float) magnitude);
-            if (!body.isInWorld() || !body.isDynamic()) return false;
             if (!body.isActive()) body.activate();
             if (atLocator) body.applyImpulse(scratch, offset);
             else body.applyCentralImpulse(scratch);
@@ -101,15 +123,14 @@ final class ThrusterMount {
         return true;
     }
 
-    /** @return 物理线程在各组合并交付后读取本设备的最终结果。 */
-    boolean delivered() {
-        return sum == null || sum.delivered;
+    /** @return 物理线程判断本台是否等待整机合计的交付结果。 */
+    boolean usesAssembly() {
+        return assembly;
     }
 
     /** 物理线程归还本步引用。 */
     void clear() {
         body = null;
-        group = null;
-        sum = null;
+        assembly = false;
     }
 }

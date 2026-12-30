@@ -12,6 +12,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.control.WrenchAllocator;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyDynamics;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyTopology;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IEnergyStorage;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
@@ -100,14 +101,14 @@ public final class ThrusterGameTest {
         helper.assertTrue(jets.size() == 2 && left.name.equals(LEFT) && right.name.equals(RIGHT)
                 && left != right && left.installation().getStaticAttribute() == right.installation().getStaticAttribute(),
                 "同型号设备按安装身份分别寻址");
-        helper.assertTrue(!left.tryIgnite() && rig.dynamics(sled.rootSubPart) == null, "物理步外拒绝请求");
+        helper.assertTrue(!left.tryIgnite() && rig.dynamics() == null, "物理步外拒绝请求");
         rig.run(helper, space -> {
             var allocator = new TwinAllocator(jets);
             var axis = new Vector3f();
             var arm = new Vector3f();
             rig.step(.2, () -> {
-                var component = rig.dynamics(sled.rootSubPart);
-                require(component != null && component == rig.dynamics(sled.rootSubPart), "本步复用连通分量");
+                var component = rig.dynamics();
+                require(component != null && component == rig.dynamics(), "本步复用整机动力学");
                 close(100, component.mass(), "滑橇质量");
                 left.worldAxis(axis);
                 close(1, axis.z, "左主挂点 +Z");
@@ -314,7 +315,7 @@ public final class ThrusterGameTest {
             var jet = restored.controller.getThrusters().getFirst();
             require(jet != first && sequence(jet) == 1, "复原独立设备并保留点火身份");
             var baseline = restored.controller.snapshotSyncedValues(restored.id);
-            require(baseline != null && baseline.ignitions().isEmpty(), "恢复时没有历史点火事件");
+            require(baseline != null && baseline.full() && baseline.events().isEmpty() && !baseline.entries().isEmpty(), "恢复时没有历史点火事件");
             return restored.measure(space -> {
                 restored.step(.05, () -> {
                     close(40, jet.knownImpulse(), "新刚体只接收余段");
@@ -358,8 +359,8 @@ public final class ThrusterGameTest {
             require(received != graph && received.revision() == graph.revision(), "不同图可有相同修订号");
             return to.measure(space -> {
                 to.step(.1, () -> {
-                    require(from.dynamics(sled.rootSubPart) == null, "发送方无受力范围");
-                    close(100, to.dynamics(sled.rootSubPart).mass(), "接收方重建受力范围");
+                    require(from.dynamics() == null, "发送方无受力范围");
+                    close(100, to.dynamics().mass(), "接收方重建受力范围");
                     close(0, left.knownImpulse(), "离开宿主终止固定段");
                 });
                 close(0, left.deliveredImpulse(), "接收方没有续燃");
@@ -399,9 +400,9 @@ public final class ThrusterGameTest {
         helper.succeed();
     }
 
-    /** 同图移出关节、锁轴与分支断开都要在下一步重新判定，准备失败不能支付。 */
+    /** 已安装的损坏件保留质量，关节开关与临时离开空间不影响成员归属。 */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
-    public static void liveJointRingAndRetiredHost(GameTestHelper helper) {
+    public static void installedMembersSurviveJointChanges(GameTestHelper helper) {
         var a = part(helper, BOX, null);
         var b = part(helper, BOX, null);
         var c = part(helper, BOX, null);
@@ -418,47 +419,112 @@ public final class ThrusterGameTest {
             double mass = root.body.getMass();
             var graph = rig.getTopology().joints();
             rig.step(.02, () -> {
-                var group = rig.dynamics(root);
-                require(group == rig.dynamics(branch), "环上的设备共享分量");
+                var group = rig.dynamics();
+                require(group == rig.dynamics(), "所有查询共享同一步的动力学");
                 close(mass * 3, group.mass(), "环中质量按身份去重");
                 require(group.applyWrench(new Vector3f(), new Vector3f(0, -200, 0)), "整机纯力偶");
                 close(0, root.body.getLinearVelocity(null).z + b.rootSubPart.body.getLinearVelocity(null).z
                         + branch.body.getLinearVelocity(null).z, "纯力偶不改变总动量");
             });
             space.removeJoint(rig.joints.get(2));
-            rig.step(.02, () -> close(mass * 3, rig.dynamics(root).mass(), "环断一边仍能沿另一支连通"));
+            rig.step(.02, () -> close(mass * 3, rig.dynamics().mass(), "关节不影响安装序"));
             rig.joints.get(1).setEnabled(false);
-            rig.step(.02, () -> close(mass * 2, rig.dynamics(root).mass(), "在世但禁用的约束不能搭桥"));
+            rig.step(.02, () -> close(mass * 3, rig.dynamics().mass(), "禁用关节不拆分装配体"));
             rig.joints.get(1).setEnabled(true);
-            rig.step(.02, () -> close(mass * 3, rig.dynamics(root).mass(), "启用后恢复损坏件质量"));
             space.removeJoint(rig.joints.get(1));
             branch.body.setLinearVelocity(new Vector3f());
             rig.step(.02, () -> {
-                var group = rig.dynamics(root);
-                close(mass * 2, group.mass(), "断支质量");
-                require(group != rig.dynamics(branch), "断支单独成组");
-                require(group.applyImpulse(new Vector3f(0, 0, 8), Vector3f.ZERO), "连通支平移");
-                close(0, branch.body.getLinearVelocity(null).length(), "断支无冲量");
+                var whole = rig.dynamics();
+                close(mass * 3, whole.mass(), "未拆卸的损坏件保留质量");
+                require(whole.applyImpulse(new Vector3f(0, 0, 9), Vector3f.ZERO), "整机平移");
+                close(3, branch.body.getLinearVelocity(null).z * mass, "动态成员按质量分摊");
             });
+            space.removeCollisionObject(branch.body);
+            rig.step(.02, () -> close(mass * 2, rig.dynamics().mass(), "离开空间的刚体不承受冲量"));
+            space.addCollisionObject(branch.body);
             space.addJoint(rig.joints.get(1));
             require(graph == rig.getTopology().joints(), "关节离开物理空间不修改结构图");
-            rig.step(.02, () -> close(mass * 3, rig.dynamics(root).mass(), "重入空间后复用结构而重查关节"));
-            branch.body.setKinematic(true);
-            try {
-                rig.step(.02, () -> {
-                    require(rig.dynamics(branch) == null, "运动学来源无效");
-                    close(mass * 2, rig.dynamics(root).mass(), "代理不得参与动态质量");
-                });
-            } finally {
-                branch.body.setKinematic(false);
-            }
+            rig.step(.02, () -> close(mass * 3, rig.dynamics().mass(), "刚体重入后参与整机分配"));
             rig.attached = false;
             rig.controller.beginPhysicsStep(rig, .02);
             try {
-                require(rig.dynamics(root) == null, "无挂入资格时不得受力");
+                require(rig.dynamics() == null, "无挂入资格时不得受力");
             } finally {
                 rig.controller.endPhysicsStep();
             }
+        });
+    }
+
+    /** 物理线程核对同一步换图不会重定向喷口，运动学代理没有动态质量。 */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
+    public static void oneAssemblyUsesOneDistributionPerStep(GameTestHelper helper) {
+        var sled = part(helper, SLED, "default");
+        var other = part(helper, BOX, null);
+        var jet = install(sled, "probe_center", "assembly", "center");
+        var rig = new Rig(helper, sled, other);
+        rig.register(new Cell(2400));
+        var replacement = AssemblyTopology.fromParts(rig.parts.values());
+        rig.run(helper, space -> {
+            var a = sled.rootSubPart.body;
+            var b = other.rootSubPart.body;
+            rig.step(.02, () -> {
+                require(jet.tryIgnite(), "整机点火获准");
+                var first = rig.dynamics();
+                var topology = rig.getTopology();
+                rig.replacement = replacement;
+                require(topology != rig.getTopology(), "外部宿主提供另一拓扑实例");
+                require(first == rig.dynamics(), "步内复用同一质量参考");
+                close(a.getMass() + b.getMass(), first.mass(), "整机安装质量");
+            });
+            close(632 / (a.getMass() + b.getMass()), a.getLinearVelocity(null).z, "主件增速");
+            close(a.getLinearVelocity(null).z, b.getLinearVelocity(null).z, "装配成员共享增速");
+            b.setKinematic(true);
+            try {
+                rig.step(.02, () -> {
+                    require(!rig.dynamics().accepts(other.rootSubPart), "运动学来源无效");
+                    close(a.getMass(), rig.dynamics().mass(), "独立运动学代理不参与动态质量");
+                });
+            } finally {
+                b.setKinematic(false);
+            }
+        });
+    }
+
+    /** 物理线程检查局部锁轴范围、付款撤销、存档和下一步恢复。 */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
+    public static void failedDeliveryDoesNotStartPaidCurve(GameTestHelper helper) {
+        var sled = part(helper, SLED, "default");
+        var other = part(helper, BOX, null);
+        var local = install(sled, "probe_local", "sub_part", "center");
+        var whole = install(sled, "probe_whole", "assembly", "center");
+        var rig = new Rig(helper, sled, other);
+        var cell = new Cell(2400);
+        rig.register(cell);
+        rig.run(helper, space -> {
+            var b = other.rootSubPart.body;
+            var lock = new Vector3f(1, 0, 1);
+            var free = new Vector3f(1, 1, 1);
+            rig.step(.02, () -> {
+                require(whole.tryIgnite(), "锁轴前预付成功");
+                close(1200, cell.balance, "本步预扣");
+                require(sequence(whole) == 0, "未交付的预览不进入存档");
+                b.setLinearFactor(lock);
+            });
+            close(0, whole.deliveredImpulse(), "整机交付被拒绝");
+            close(2400, cell.balance, "未发出的首步退款");
+            require(sequence(whole) == 0, "交付失败不增加计数");
+            rig.step(.02, () -> {
+                close(1000, local.availableThrust(), "单体忽略邻件平移锁");
+                require(local.tryIgnite(), "单体点火成功");
+            });
+            close(632, local.deliveredImpulse(), "单体收到起步及首段");
+            close(0, b.getLinearVelocity(null).z, "邻件不受单体冲量");
+            b.setLinearFactor(free);
+            rig.step(.02, () -> close(0, whole.knownImpulse(), "未交付的曲线不得续燃"));
+            rig.step(.02, () -> require(whole.tryIgnite(), "解除锁轴后独立重试"));
+            close(632, whole.deliveredImpulse(), "重试包含完整起步");
+            require(sequence(whole) == 1, "仅成功一次");
+            close(0, cell.balance, "两台各支付一次");
         });
     }
 
@@ -599,7 +665,7 @@ public final class ThrusterGameTest {
                     try {
                         helper.assertTrue(sequence(left) == 1 && left.getPresentationValue("thrust") == 0, "修复后保持停喷");
                         var snapshot = vehicle.getSubsystemController().snapshotSyncedValues(vehicle.getAssemblyId());
-                        helper.assertTrue(snapshot != null && snapshot.full() && snapshot.ignitions().isEmpty(),
+                        helper.assertTrue(snapshot != null && snapshot.full() && snapshot.events().isEmpty() && !snapshot.entries().isEmpty(),
                                 "全量同步只发读数与序号基线");
                     } finally {
                         cleanup.run();
@@ -641,6 +707,12 @@ public final class ThrusterGameTest {
         final List<SubPart> hosts = new ArrayList<>();
         boolean attached;
         private Cell storage;
+        private AssemblyTopology<?> replacement;
+
+        /** 物理线程可在一步内切换到主线程预装的等价拓扑，模拟外部宿主重建绑定。 */
+        @Override public AssemblyTopology<?> getTopology() {
+            return replacement != null ? replacement : IPartAssembly.super.getTopology();
+        }
 
         Rig(GameTestHelper helper, RegularPart... members) {
             level = helper.getLevel();

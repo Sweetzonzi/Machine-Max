@@ -9,7 +9,6 @@ import cn.solarmoon.spark_core.sound.ISoundSpreader;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Transform;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.IgnitionEvent;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ThrusterSubsystem;
 import io.github.sweetzonzi.machine_max.common.visual.ThrusterPresentation;
 import net.minecraft.client.Minecraft;
@@ -43,10 +42,17 @@ public final class ThrusterEffects implements ThrusterPresentation {
 
     private ThrusterEffects() {}
 
+    /**
+     * 客户端主线程按当前型号播放一次点火，主挂点出声，所有喷口各产生一束闪焰。
+     *
+     * @param device 完成一次点火交付的安装实例
+     */
     @Override
-    public void ignite(ThrusterSubsystem device, IgnitionEvent event) {
+    public void ignite(ThrusterSubsystem device) {
         var install = device.installation();
         var model = install.getStaticAttribute();
+        var ignition = model.getIgnition().orElse(null);
+        if (ignition == null) return;
         Transform main = transform(device, install.getLocator());
         if (main == null || !visible(device, main)) return;
         var sound = model.getSounds().onIgnite();
@@ -57,20 +63,31 @@ public final class ThrusterEffects implements ThrusterPresentation {
         }
         var effects = model.getParticles().onIgnite();
         if (effects.isEmpty()) return;
-        float load = event.impulse() > 0 ? 1 : model.load(event.thrust());
-        flash(device, main, effects, event, load);
+        float thrust = ignition.stages().isEmpty() ? 0 : ignition.stages().getFirst().thrust();
+        float load = ignition.impulse() > 0 ? 1 : model.load(thrust);
+        flash(device, main, effects, ignition.impulse(), thrust, load);
         for (String extra : install.getExtraLocators()) {
             var pose = transform(device, extra);
-            if (pose != null) flash(device, pose, effects, event, load);
+            if (pose != null) flash(device, pose, effects, ignition.impulse(), thrust, load);
         }
     }
 
+    /**
+     * 客户端主线程在单个挂点创建点火发射器。
+     *
+     * @param device 本台推进器
+     * @param pose 挂点的动画世界位姿
+     * @param ids 点火效果资源
+     * @param impulse 起步冲量，N·s
+     * @param thrust 首段推力，N
+     * @param load 点火负载，范围 [0, 1]
+     */
     private static void flash(ThrusterSubsystem device, Transform pose, List<ResourceLocation> ids,
-                              IgnitionEvent event, float load) {
+                              float impulse, float thrust, float load) {
         for (var id : ids) {
             var base = ParticleDefinitionLoader.getInstance().getDefinition(id);
             if (base == null) continue;
-            var sample = new ThrusterParameters(true, event.impulse(), event.thrust(), load, true);
+            var sample = new ThrusterParameters(true, impulse, thrust, load, true);
             emit(device, pose, base, sample);
         }
     }
@@ -139,14 +156,14 @@ public final class ThrusterEffects implements ThrusterPresentation {
         var axis = device.installation().getDirection();
         if (axis.x() != 0 || axis.y() != 0 || axis.z() != 1) {
             var alignment = new Quaternionf().rotationTo(0, 0, 1, axis.x(), axis.y(), axis.z());
-            pose.getRotation().multLocal(alignment.x, alignment.y, alignment.z, alignment.w);
+            pose.getRotation().multLocal(SparkMathKt.toBQuaternion(alignment));
         }
         return pose;
     }
 
     private static ParticleEmitterInstance emit(ThrusterSubsystem device, Transform pose,
                                                 ParticleEffectDefinition base, ThrusterParameters sample) {
-        var instance = new ParticleEmitterInstance(EmitterInputs.prepend(base, sample), device.getLevel());
+        var instance = sample.create(base, device.getLevel());
         instance.setTransform(SparkMathKt.toMatrix4f(pose));
         instance.setVelocity(SparkMathKt.toVec3(device.getSubPart().getLinearVelocity()));
         ParticleEmitterManager.getInstance().add(instance);

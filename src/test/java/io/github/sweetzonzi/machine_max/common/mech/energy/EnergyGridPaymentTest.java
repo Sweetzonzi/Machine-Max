@@ -24,6 +24,33 @@ class EnergyGridPaymentTest {
     }
 
     @Test
+    void cancelledPrepaymentsKeepRefundSpaceUntilDelivery() {
+        var grid = new EnergyGrid();
+        var cell = new Store(80) {
+            @Override public float getMaxChargeRate() { return 10000; }
+        };
+        grid.registerConsumer(cell);
+        grid.registerProducer(new IEnergyProducer() {
+            public float getProductionCapacity() { return 10000; }
+            public void onPowerProduced(float watts) { assertEquals(1000, watts); }
+        });
+        var a = new EnergyGrid.Prepayment();
+        var b = new EnergyGrid.Prepayment();
+        assertTrue(grid.tryPayPhysics(30, a));
+        assertTrue(grid.tryPayPhysics(40, b));
+        assertEquals(10, grid.addEnergy(10));
+        grid.prePhysicsTick(100);
+        assertEquals(30, cell.balance);
+        a.settle(false);
+        a.settle(false);
+        assertEquals(60, cell.balance);
+        assertEquals(0, grid.addEnergy(100));
+        b.settle(true);
+        assertEquals(40, grid.addEnergy(100));
+        assertEquals(100, cell.balance);
+    }
+
+    @Test
     void pulseOnlyDevicesDoNotEnterContinuousSettlement() {
         var grid = new EnergyGrid();
         var cell = new Store(10);

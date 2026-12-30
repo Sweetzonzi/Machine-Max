@@ -2,7 +2,6 @@ package io.github.sweetzonzi.machine_max.network.payload;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.IgnitionEvent;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponEvent;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -20,17 +19,13 @@ import java.util.UUID;
 
 /** 装配体主线程一轮结算。字段可覆盖，事件按连接顺序消费一次。 */
 public record SubsystemSyncPayload(
-        UUID assemblyId, List<Entry> entries, boolean full, List<WeaponEvent> events, List<IgnitionEvent> ignitions
+        UUID assemblyId, List<Entry> entries, boolean full, List<WeaponEvent> events
 ) implements CustomPacketPayload {
 
     public SubsystemSyncPayload {
-        if (full && (!events.isEmpty() || !ignitions.isEmpty())) {
+        if (full && !events.isEmpty()) {
             throw new IllegalArgumentException("全量子系统快照不能携带事件");
         }
-    }
-
-    public SubsystemSyncPayload(UUID assemblyId, List<Entry> entries, boolean full, List<WeaponEvent> events) {
-        this(assemblyId, entries, full, events, List.of());
     }
 
     public SubsystemSyncPayload(UUID assemblyId, List<Entry> entries) {
@@ -79,13 +74,7 @@ public record SubsystemSyncPayload(
                 throw new IllegalArgumentException("装配体事件数越界");
             List<WeaponEvent> events = n == 0 ? List.of() : new ArrayList<>(n);
             for (int i = 0; i < n; ++i) events.add(WeaponEvent.read(buffer));
-            int m = buffer.readVarInt();
-            if (m < 0 || m > buffer.readableBytes() / IgnitionEvent.MIN_BYTES || full && m != 0) {
-                throw new IllegalArgumentException("推进器点火事件数越界");
-            }
-            List<IgnitionEvent> ignitions = m == 0 ? List.of() : new ArrayList<>(m);
-            for (int i = 0; i < m; ++i) ignitions.add(IgnitionEvent.read(buffer));
-            return new SubsystemSyncPayload(assemblyId, entries, full, events, ignitions);
+            return new SubsystemSyncPayload(assemblyId, entries, full, events);
         }
 
         @Override
@@ -95,8 +84,6 @@ public record SubsystemSyncPayload(
             for (Entry entry : value.entries) entry.write(buffer);
             buffer.writeVarInt(value.events.size());
             for (WeaponEvent event : value.events) event.write(buffer);
-            buffer.writeVarInt(value.ignitions.size());
-            for (IgnitionEvent ignition : value.ignitions) ignition.write(buffer);
         }
     };
 
@@ -106,7 +93,7 @@ public record SubsystemSyncPayload(
     }
 
 
-    /** 客户端主线程按三类条目查找首个仍归本装配体的宿主，空批或全部失效时忽略。 */
+    /** 客户端主线程按字段与武器事件查找首个仍归本装配体的宿主，空批或全部失效时忽略。 */
     public static void handler(final SubsystemSyncPayload payload, final IPayloadContext context) {
         Level level = context.player().level();
         for (Entry entry : payload.entries) {
@@ -114,9 +101,6 @@ public record SubsystemSyncPayload(
         }
         for (WeaponEvent event : payload.events) {
             if (payload.route(level, event.part(), event.index())) return;
-        }
-        for (IgnitionEvent ignition : payload.ignitions) {
-            if (payload.route(level, ignition.subPartId(), ignition.subsystemIndex())) return;
         }
     }
 

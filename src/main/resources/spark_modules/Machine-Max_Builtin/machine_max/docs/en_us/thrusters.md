@@ -46,22 +46,24 @@ Put the following entries under `subsystems` on one sub-part of your own part de
 
 | `apply_to` | `force_at` | Result |
 |---|---|---|
-| `assembly` | `center` | Default. Push the connected component through its center of mass with zero direct torque |
-| `assembly` | `locator` | Push the component at the primary locator for differential steering |
+| `assembly` | `center` | Default. Push the whole assembly through its center of mass with zero direct torque |
+| `assembly` | `locator` | Push the assembly at the primary locator for differential steering |
 | `sub_part` | `center` | Push the host body at its center. The force can create torque about the assembly center |
 | `sub_part` | `locator` | Push the host body off-center at the primary locator to induce local rotation |
+
+Assembly forces follow installed membership. Temporarily disabling a joint keeps its installed dynamic bodies in the distribution. Local forces check only the host body.
 
 ## Tune the model
 
 - Create a `machine_max:thruster` model under `subsystems/`. Supply positive `max_thrust` (N), a valid `ignition`, or both. `response_time` is the duration in seconds of a linear ramp from closed to full throttle. Zero means immediate response.
 - `ignition.impulse` is a one-time impulse in N·s. Each entry of `ignition.stages` supplies positive `thrust` (N) and `duration` (s). Supply a positive impulse or at least one stage. The target throttle can change while the curve runs. The opening resumes during the remaining fraction of the final step. Requests made while busy are discarded.
-- `max_power` is the demand at full continuous thrust in W. Limited supply scales thrust proportionally. `ignition.energy` is paid in full up front in J. Insufficient storage rejects the entire ignition. Both default to zero. The host needs an appropriate power source or storage if you enable power costs. Ignition-only models use zero `max_power` and `response_time`.
+- `max_power` is the demand at full continuous thrust in W. Limited supply scales thrust proportionally. `ignition.energy` is paid in full up front in J. Insufficient storage rejects the entire ignition. A failed first delivery refunds the prepayment. Both default to zero. The host needs an appropriate power source or storage if you enable power costs. Ignition-only models use zero `max_power` and `response_time`.
 - `control_inputs` defaults to `["thruster_control"]`. The sample uses `["jet"]`. Bind seat `targets` to full installation names. Use `hold` with the `throttle` value pin and `press` with the `ignite` event pin. Throttle is clamped to 0–1. Highest source priority wins, followed by channel order and the largest value in that slot. Releasing the last source resets the target to zero. Set `[]` for controller-only devices.
 
 ## Animate the outlets
 
 The [sled animation](../../animations/part/thruster_sled/thruster_sled.animation.json) reads `local.subsystem_value('subsystem.machine_max.main_left', 'load')`. Use the right installation name for the other bone. `thrust` reports actual end-of-step thrust. `igniting` indicates an active fixed stage. `load` divides thrust by the continuous rating and clamps to 0–1. Ignition-only models use peak stage thrust or zero when no stage exists.
 
-- `sounds.working` loops at the primary locator. `sounds.on_ignite` plays once per accepted event. Use `sound_id` and optional `range`. If one key drives both devices, check the `targets` of each binding.
+- `sounds.working` loops at the primary locator. `sounds.on_ignite` plays once per successful ignition. Use `sound_id` and optional `range`. If one key drives both devices, check the `targets` of each binding.
 - `particles.working`, `particles.on_ignite` and `particles.on_destroyed` each accept up to four effect IDs. Destruction smoke uses the hit box center. See the [plume](../../particles/thruster_plume.particle.json) and [flash](../../particles/thruster_flash.particle.json).
-- Continuous emitters receive `v.mm_thrust`, `v.mm_load`, `v.mm_igniting` and zero `v.mm_impulse`. Flash emitters receive first-stage thrust, ignition load, a fixed 1 and the starting impulse respectively. A positive starting impulse sets flash load to 1. Use `on_ignite` to show a pure impulse whose end-of-step thrust is zero.
+- Continuous emitters receive `v.mm_thrust`, `v.mm_load`, `v.mm_igniting` and zero `v.mm_impulse`. Flash emitters receive first-stage thrust, ignition load, a fixed 1 and the starting impulse respectively. A positive starting impulse sets flash load to 1. Use `on_ignite` to show a pure impulse whose end-of-step thrust is zero. Flashes respect the configured one-shot duration. Looping emitters and emitters without a one-shot duration stop after the first particle tick. Existing particles expire naturally.

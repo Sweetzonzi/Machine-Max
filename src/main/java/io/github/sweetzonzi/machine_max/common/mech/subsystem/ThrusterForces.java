@@ -4,30 +4,14 @@ import com.jme3.math.Vector3f;
 import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyDynamics;
 
-import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.List;
 
-/** 物理线程按发布的安装序结算。每个连通组使用一份双精度合计，离开求解前回调即归还全部引用。 */
+/** 物理线程按安装序结算。所有整机喷口共用一份双精度线冲量与角冲量。 */
 final class ThrusterForces {
-    static final class Sum {
-        private final Vec3d impulse = new Vec3d();
-        private final Vec3d angular = new Vec3d();
-        private AssemblyDynamics group;
-        boolean delivered;
-
-        void add(Vector3f axis, Vector3f moment, double amount) {
-            impulse.x += axis.x * amount;
-            impulse.y += axis.y * amount;
-            impulse.z += axis.z * amount;
-            angular.x += moment.x * amount;
-            angular.y += moment.y * amount;
-            angular.z += moment.z * amount;
-        }
-    }
-
-    private final IdentityHashMap<AssemblyDynamics, Sum> byGroup = new IdentityHashMap<>();
-    private final ArrayList<Sum> pool = new ArrayList<>();
+    private final Vec3d impulse = new Vec3d();
+    private final Vec3d angular = new Vec3d();
+    private AssemblyDynamics dynamics;
+    private boolean pending;
     private final Vector3f linear = new Vector3f();
     private final Vector3f spin = new Vector3f();
     private List<ThrusterSubsystem> devices = List.of();
@@ -38,8 +22,12 @@ final class ThrusterForces {
      * @param snapshot 绑定期发布的有序不可变设备列表
      * @param step 宿主本步作用域
      */
-    void begin(List<ThrusterSubsystem> snapshot, AssemblyDynamics.Step step) {
+    void begin(List<ThrusterSubsystem> snapshot, AssemblyDynamics step) {
         devices = snapshot;
+        dynamics = step;
+        impulse.set(0, 0, 0);
+        angular.set(0, 0, 0);
+        pending = false;
         for (int i = 0; i < devices.size(); i++) devices.get(i).beginStep(step);
     }
 
@@ -49,43 +37,38 @@ final class ThrusterForces {
     }
 
     /**
-     * 物理线程取得组的可复用合计。按首台设备的安装顺序交付，不依赖映射的迭代序。
+     * 物理线程将一台喷口的出力计入整机合计。
      *
-     * @param group 本步连通分量
-     * @return 线冲量和角冲量累加器
+     * @param axis 世界系单位轴
+     * @param moment 单位推力绕质心的力矩臂，m
+     * @param amount 沿轴冲量，N·s
      */
-    Sum sumFor(AssemblyDynamics group) {
-        Sum sum = byGroup.get(group);
-        if (sum == null) {
-            int index = byGroup.size();
-            if (index == pool.size()) pool.add(new Sum());
-            sum = pool.get(index);
-            sum.group = group;
-            sum.impulse.set(0, 0, 0);
-            sum.angular.set(0, 0, 0);
-            sum.delivered = false;
-            byGroup.put(group, sum);
-        }
-        return sum;
+    void add(Vector3f axis, Vector3f moment, double amount) {
+        impulse.x += axis.x * amount;
+        impulse.y += axis.y * amount;
+        impulse.z += axis.z * amount;
+        angular.x += moment.x * amount;
+        angular.y += moment.y * amount;
+        angular.z += moment.z * amount;
+        pending = true;
     }
 
-    /** 物理线程在电网结算后按实供积分，向 Bullet 每组交付一次，再发布设备反馈。 */
+    /** 物理线程在电网结算后按实供积分，整机只交付一次，单体设备独立确认。 */
     void deliver() {
         for (int i = 0; i < devices.size(); i++) devices.get(i).submit(this);
-        for (int i = 0; i < byGroup.size(); i++) {
-            Sum sum = pool.get(i);
-            linear.set((float) sum.impulse.x, (float) sum.impulse.y, (float) sum.impulse.z);
-            spin.set((float) sum.angular.x, (float) sum.angular.y, (float) sum.angular.z);
-            sum.delivered = sum.group.applyImpulse(linear, spin);
+        boolean delivered = true;
+        if (pending) {
+            linear.set((float) impulse.x, (float) impulse.y, (float) impulse.z);
+            spin.set((float) angular.x, (float) angular.y, (float) angular.z);
+            delivered = dynamics.applyImpulse(linear, spin);
         }
-        for (int i = 0; i < devices.size(); i++) devices.get(i).publishStep();
+        for (int i = 0; i < devices.size(); i++) devices.get(i).publishStep(delivered);
     }
 
-    /** 物理线程在 finally 中解除所有借用，异常路径同样丢弃未消费命令。 */
+    /** 物理线程在 finally 中解除所有借用，异常路径同样撤销未交付的预付。 */
     void end() {
         for (int i = 0; i < devices.size(); i++) devices.get(i).endStep();
         devices = List.of();
-        for (int i = 0; i < byGroup.size(); i++) pool.get(i).group = null;
-        if (!byGroup.isEmpty()) byGroup.clear();
+        dynamics = null;
     }
 }

@@ -286,8 +286,8 @@
       },
       {
         "path": "references/schemas/subsystem/dynamic/thruster_dynamic_attr.schema.json",
-        "bytes": 2098,
-        "sha256": "a8e4603fc0569b40f40c32a9680c24afab6472b6ff25c2783183c6ca55276b33"
+        "bytes": 2155,
+        "sha256": "bb177731e201d95bd0a570c924035dd59d3b31fe54348ec53a987e5d5d571e3c"
       },
       {
         "path": "references/schemas/subsystem/dynamic/track_controller_dynamic_attr.schema.json",

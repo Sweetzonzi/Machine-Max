@@ -25,6 +25,14 @@ class AssemblyDynamicsTest {
     private final AssemblyDynamics group = new AssemblyDynamics();
     private PhysicsSpace space;
 
+    /** 裸物理台架按装配序收录动态刚体，返回整机平移资格。 */
+    private boolean prepare(PhysicsSpace world, double seconds, List<PhysicsRigidBody> installed) {
+        group.close();
+        if (!group.begin(world, seconds)) return false;
+        installed.forEach(group::include);
+        return group.canTranslate();
+    }
+
     @BeforeAll
     static void loadNative() {
         NativeLibraryLoader.load();
@@ -64,7 +72,7 @@ class AssemblyDynamicsTest {
         var left = add(1, -1);
         var right = add(3, 1);
         left.setLinearVelocity(new Vector3f(2, 0, 0));
-        assertTrue(group.prepare(space, .02, bodies));
+        assertTrue(prepare(space, .02, bodies));
         assertEquals(4, group.mass());
         var center = new Vec3d(-1, 0, 0);
         group.centerOffset(center, center);
@@ -98,7 +106,7 @@ class AssemblyDynamicsTest {
         var left = add(1, -1);
         var right = add(1, 1);
         space.update(.001f, 0);
-        assertTrue(group.prepare(space, .02, bodies));
+        assertTrue(prepare(space, .02, bodies));
         var force = new Vector3f(0, 0, couple ? 0 : wrench ? 200 : 4);
         var torque = new Vector3f(0, wrench ? -200 : -4, 0);
         assertTrue(wrench ? group.applyWrench(force, torque) : group.applyImpulse(force, torque));
@@ -111,17 +119,17 @@ class AssemblyDynamicsTest {
 
     @Test
     void invalidGroupOrInputNeverChangesOnlyTheFirstMember() {
-        assertFalse(group.prepare(space, .01, List.of()));
+        assertFalse(prepare(space, .01, List.of()));
         var left = add(1, -1);
         var right = add(1, 1);
-        assertFalse(group.prepare(null, .01, bodies));
-        assertFalse(group.prepare(space, Double.NaN, bodies));
+        assertFalse(prepare(null, .01, bodies));
+        assertFalse(prepare(space, Double.NaN, bodies));
         right.setLinearFactor(new Vector3f(1, 0, 1));
-        assertFalse(group.prepare(space, .02, bodies));
+        assertFalse(prepare(space, .02, bodies));
         assertFalse(group.applyImpulse(Vector3f.UNIT_Z, Vector3f.ZERO));
         right.setLinearFactor(new Vector3f(1, 1, 1));
         right.setAngularFactor(new Vector3f(1, 0, 1));
-        assertTrue(group.prepare(space, .02, bodies));
+        assertTrue(prepare(space, .02, bodies));
         assertFalse(group.canRotate());
         assertFalse(group.applyImpulse(Vector3f.UNIT_Z, Vector3f.UNIT_Y));
         assertFalse(group.applyImpulse(new Vector3f(0, Float.NaN, 0), Vector3f.ZERO));
@@ -139,7 +147,7 @@ class AssemblyDynamicsTest {
     void singleBodyIntegratesConstantAndHalfPower() {
         var body = add(100, 0);
         for (int i = 0; i < 10; i++) {
-            assertTrue(group.prepare(space, .02, bodies));
+            assertTrue(prepare(space, .02, bodies));
             assertTrue(group.applyWrench(new Vector3f(0, 0, 1000), Vector3f.ZERO));
         }
         assertEquals(2, body.getLinearVelocity(null).z, 1e-5);
@@ -185,7 +193,7 @@ class AssemblyDynamicsTest {
             var one = add(1, new Vec3d(shift + 1.5, -.75, .375), q1, new Vector3f(2, .5f, .25f));
             var two = add(3, new Vec3d(shift - .5, .25, -.125), q2, new Vector3f(.5f, 1, 2));
             space.update(.001f, 0);
-            assertTrue(group.prepare(space, .01, bodies));
+            assertTrue(prepare(space, .01, bodies));
             var ref = new Vec3d(shift, 0, 0);
             var diff = new Vec3d();
             group.centerOffset(ref, diff);
