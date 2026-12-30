@@ -170,6 +170,48 @@ public final class VehicleRoiGameTest {
     }
 
     /**
+     * 服务端主线程验证无射手时的分段合并、不同交点顺序和缺失法线的过滤。
+     * @param helper 测试场地和结算时钟
+     */
+    @GameTest(template = "part_foundation", batch = "mmVehicleRoi", timeoutTicks = 100)
+    public static void unownedProjectileContacts(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        var part = PartFactory.createRegular(PartDefinitions.regular(false).get(ResourceLocation.parse("k17:k17_wheel")), "left", level);
+        part.setTransform(new Transform().setTranslation(new Vector3f(pos.getX() + .5f, pos.getY(), pos.getZ() + .5f)));
+        var vehicle = new VehicleCore(level, part);
+        var host = part.rootSubPart;
+        ObjectManager.addVehicle(vehicle);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(ObjectManager.isVehicleActive(vehicle), "测试车应已激活"))
+                .thenExecute(() -> {
+                    var arrow = EntityType.ARROW.create(level);
+                    var box = host.hitBoxes.values().iterator().next();
+                    for (double distance : new double[]{.25, .5, .25, .75}) {
+                        var ctx = BFDamageContext.builder().source(level.damageSources().arrow(arrow, null))
+                                .hitPoint(host.getPresentationPosition().add(distance, 0, 0))
+                                .hitVelocity(new Vec3(-30, 0, 0))
+                                .hitNormal(distance == .75 ? Vec3.ZERO : new Vec3(1, 0, 0))
+                                .baseDamage(0).penetration(0).build();
+                        ctx.extensions().set(MMDamageExtensions.HIT_BOX, box);
+                        BFDamageApi.hurt(host, ctx);
+                    }
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    try {
+                        var hits = host.getHitDecals();
+                        helper.assertTrue(hits.size() == 2
+                                        && Math.abs(((HitDecal.Pose) hits.getFirst()).pointLocal().length() - .25) < .001
+                                        && Math.abs(((HitDecal.Pose) hits.getLast()).pointLocal().length() - .5) < .001,
+                                "无射手的箭应按首次接触顺序各留一条弹痕，缺失法线时跳过");
+                    } finally {
+                        ObjectManager.removeVehicle(vehicle, false);
+                    }
+                }).thenSucceed();
+    }
+
+    /**
      * 服务端主线程验证视觉申请、距离校验、撤回缓冲、近距与命中接管、弹痕分片、维修次序和挂入快照。
      *
      * @param helper 隔离场地及测试时钟
@@ -303,6 +345,19 @@ public final class VehicleRoiGameTest {
                                         && near.entries().get(1).feedback() == SubPartHitEffectPayload.Feedback.CONTACT
                                         && near.entries().get(2).feedback() == SubPartHitEffectPayload.Feedback.NONE,
                                 "近处玩家应收到世界表现，仅真实近战交点带个人标记");
+                        var host = part.rootSubPart;
+                        var hits = host.getHitDecals();
+                        helper.assertTrue(hits.size() == HitDecal.LIMIT && ((HitDecal.Pose) hits.getFirst()).pointLocal().x == 3 / 256d
+                                        && near.entries().get(2).contact() == null,
+                                "同箭两段与一次近战共淘汰两条，缺失交点的伤害不能留痕");
+                        for (int i = 0; i < 2; i++) {
+                            var entry = near.entries().get(i);
+                            helper.assertTrue(entry.projectileId() == 0 && entry.contact() != null, "普通攻击携带无编号的局部接触");
+                            var style = host.hitBoxes.get(entry.hitBoxKey(host)).getAttr().hitDecal(entry.result());
+                            helper.assertTrue(hits.get(hits.size() - 2 + i).equals(entry.contact().resolve(0, entry.result(), style)),
+                                    "按材料与最小短边重建的位姿应与服务端一致");
+                        }
+                        helper.assertTrue(hits.equals(a.lastSnapshot.decals().get(host.getId())), "远处射手挂入快照应包含两条普通攻击弹痕");
                     } finally {
                         ObjectManager.removeVehicle(vehicle, false);
                         a.close();

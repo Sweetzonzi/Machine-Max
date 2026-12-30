@@ -111,7 +111,7 @@ public record SubPartHitEffectPayload(
         public boolean isFinite() {
             if (hitBoxIndex < 0 || projectileId < 0 || penetrated && ricochet
                     || !(flashStrength >= 0 && flashStrength <= 1)) return false;
-            if (contact != null) return projectileId > 0 && !trackAbsorbed && !blast && offset == null && spray == null;
+            if (contact != null) return !trackAbsorbed && !blast && offset == null && spray == null;
             return offset != null && spray != null && Float.isFinite((float) offset.lengthSqr()) && Float.isFinite((float) spray.lengthSqr());
         }
     }

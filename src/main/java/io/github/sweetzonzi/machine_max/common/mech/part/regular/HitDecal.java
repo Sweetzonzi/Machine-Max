@@ -17,6 +17,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** 一个子件队列中的一次接触。服务端只保存位姿，客户端可在同一位置等待弹种。 */
 public sealed interface HitDecal {
+    /** 普通攻击无弹径，按材料缩放前的最小短边 0.09 格计算。 */
+    float UNKNOWN_CALIBER = 0f;
     int LIMIT = 64;
     int NAME_LIMIT = HitDecalStyle.MAX_TEXTURE_LENGTH;
 
@@ -41,7 +43,7 @@ public sealed interface HitDecal {
         private static final int ESCAPE = Short.MIN_VALUE;
 
         /**
-         * 物理线程将局部几何量化一次。超出定点范围时三轴均使用单精度。
+         * 主线程或物理线程将局部几何量化一次。超出定点范围时三轴均使用单精度。
          * @param point 质心系位置，方块
          * @param direction 响应前入射方向
          * @param outward 外向法线
@@ -134,7 +136,7 @@ public sealed interface HitDecal {
         }
 
         /** 两端主线程按相同的碰撞倾角计算实际尺寸，自旋只由位置和入射方向决定。
-         * @param caliber 弹径，毫米
+         * @param caliber 弹径，毫米，普通攻击为零
          * @param result 当层穿甲结果
          * @param style 本次接触从有效材料选取的样式
          * @return 与相机和弹丸寿命无关的局部位姿

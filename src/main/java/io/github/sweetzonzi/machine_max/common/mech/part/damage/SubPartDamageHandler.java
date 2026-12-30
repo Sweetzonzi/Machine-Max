@@ -34,6 +34,7 @@ import io.github.sweetzonzi.machine_max.network.payload.assembly.VehicleAssembly
 import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPart;
 import io.github.sweetzonzi.machine_max.network.payload.SubPartHitEffectPayload.Feedback;
 import io.github.sweetzonzi.machine_max.util.MMMath;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
 import lombok.Getter;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -60,6 +61,9 @@ import java.util.function.Consumer;
  * 主线程与物理线程都可提交命中，只有服务端主线程消费队列。弹道上下文和事件始终以宿主为目标。
  */
 public final class SubPartDamageHandler {
+    /** 同一子件结算批内按投射物、命中箱和未量化交点识别一次外部接触。 */
+    private record ExternalContact(Entity projectile, int box, Vec3 point) {}
+
     private final SubPart owner;
     /** 主线程和物理线程直接提交入口事件，服务端主线程按入队次序结算。 */
     @Getter
@@ -72,6 +76,33 @@ public final class SubPartDamageHandler {
      */
     public SubPartDamageHandler(SubPart owner) {
         this.owner = owner;
+    }
+
+    /**
+     * 主线程或物理线程在命中时锁定质心系交点。MM 弹丸只采用碰撞步提供的几何。
+     * @param ctx 入口事件确认的伤害上下文
+     * @return 可留痕的直接接触，缺少判定、命中箱或可靠几何时为空
+     */
+    @Nullable
+    private HitDecal.Contact freezeContact(BFDamageContext ctx) {
+        var box = ctx.extensions().get(MMDamageExtensions.HIT_BOX);
+        if (box == null || box.subPart != owner || ctx.penetrationResult() == null) return null;
+        if (ctx.handler() instanceof BallisticProjectile shot) {
+            return shot.getId() > 0 ? ctx.extensions().get(MMDamageExtensions.DECAL_CONTACT) : null;
+        }
+        var source = ctx.source();
+        var direct = source.getDirectEntity();
+        if (ctx.hitPoint() == Vec3.ZERO || source.is(DamageTypeTags.IS_EXPLOSION) || source.is(DamageTypeTags.IS_FIRE)
+                || source.is(DamageTypes.FLY_INTO_WALL) || source.is(MMDamageTypes.PART_COLLISION)
+                || ctx.extensions().contains(MMDamageExtensions.COLLISION_IMPACT)
+                || ctx.extensions().contains(MMDamageExtensions.SPALL_PENETRATION_MULTIPLIER)
+                || !(direct instanceof Projectile || direct instanceof LivingEntity
+                || direct != null && source.is(DamageTypeTags.IS_PROJECTILE))) return null;
+        var rotation = owner.getPresentationRotation();
+        return HitDecal.Contact.freeze(
+                new Vec3(rotation.transformInverse(ctx.hitPoint().subtract(owner.getPresentationPosition()).toVector3f())),
+                new Vec3(rotation.transformInverse(ctx.hitVelocity().toVector3f())),
+                new Vec3(rotation.transformInverse(ctx.hitNormal().toVector3f())));
     }
 
     /**
@@ -95,6 +126,7 @@ public final class SubPartDamageHandler {
         TrackLink track = owner.trackLink;
         boolean trackAbsorbed = !event.isCanceled() && SubPartArmor.hasLiveTrack(track);
         event.setTrackAbsorbed(trackAbsorbed);
+        if (!event.isCanceled() && !trackAbsorbed) event.setDecalContact(freezeContact(ctx));
         if (!event.isCanceled() && !trackAbsorbed && amount > 0f) {
             owner.hurtTime = owner.hurtDuration;
         }
@@ -179,8 +211,9 @@ public final class SubPartDamageHandler {
         List<SubPartHitDamage> hits = new ArrayList<>();
         List<SubPartHitEffectPayload.Entry> effects = new ArrayList<>();
         List<ServerPlayer> shooters = new ArrayList<>();
+        List<SubPartDamageEvent.Pre> sources = new ArrayList<>();
         // 外部投射物可对同一交点投递多笔伤害。只合并表现，耐久与战果逐笔结算。
-        Map<Projectile, Integer> projectileEffects = new HashMap<>();
+        Map<ExternalContact, Integer> projectileEffects = new HashMap<>();
         SubPartDamageEvent.Pre event;
         while ((event = accumulatedHits.poll()) != null) {
             BFDamageContext ctx = event.getCtx();
@@ -189,7 +222,7 @@ public final class SubPartDamageHandler {
             HitBox hitBox = SubPartArmor.findHitBox(owner, ctx);
             if (event.isCanceled()) continue;
             if (event.isTrackAbsorbed()) {
-                if (hitBox != null) collectHitEffect(ctx, hitBox, event, false, effects, shooters, projectileEffects);
+                if (hitBox != null) collectHitEffect(ctx, hitBox, event, false, effects, shooters, sources, projectileEffects);
                 // 正伤害由履带结算并上报；零伤害没有入履带队列，在这里保留一次履带命中反馈。
                 if (event.getDamageAmount() <= 0f) {
                     var player = RewardManager.damagePlayer(ctx);
@@ -203,7 +236,7 @@ public final class SubPartDamageHandler {
             if (hitBox != null) {
                 boolean damaged = !event.isCanceled() && entryDamage > 0f
                         && event.getDamageAmount() > 0f && startingDurability > drained;
-                collectHitEffect(ctx, hitBox, event, damaged, effects, shooters, projectileEffects);
+                collectHitEffect(ctx, hitBox, event, damaged, effects, shooters, sources, projectileEffects);
             }
             if (event.isCanceled()) continue; // 子系统阻断传伤时保留接触表现，跳过车体伤害与耐久扣减
             if (entryDamage <= 0f) {
@@ -225,6 +258,7 @@ public final class SubPartDamageHandler {
                 hits.add(new SubPartHitDamage(effective, vehicleDamage, ctx, owner.part));
             }
         }
+        appendDecals(effects, sources);
         if (drained > 0f) {
             owner.setDurability(Math.clamp(owner.getDurability() - drained, 0, owner.getMaxDurability()));
             owner.part.onDurabilityChanged();
@@ -288,11 +322,12 @@ public final class SubPartDamageHandler {
      * @param damaged 本次命中实际扣减了宿主耐久
      * @param effects 本批世界特效和个人反馈
      * @param shooters 与条目逐一对应的可选射手
-     * @param projectileEffects 本批中各外部投射物最近的表现条目下标
+     * @param sources 各条目选用的命中事件
+     * @param projectileEffects 本批外部接触对应的表现条目下标
      */
     private void collectHitEffect(BFDamageContext ctx, HitBox hitBox, SubPartDamageEvent.Pre event, boolean damaged,
-                                  List<SubPartHitEffectPayload.Entry> effects, List<ServerPlayer> shooters,
-                                  Map<Projectile, Integer> projectileEffects) {
+                                  List<SubPartHitEffectPayload.Entry> effects, List<ServerPlayer> shooters, List<SubPartDamageEvent.Pre> sources,
+                                  Map<ExternalContact, Integer> projectileEffects) {
         int projectileId = ctx.handler() instanceof BallisticProjectile shot ? shot.getId() : 0;
         boolean blast = projectileId == 0 && (ctx.extensions().contains(MMDamageExtensions.SPALL_PENETRATION_MULTIPLIER)
                 || ctx.source().is(DamageTypeTags.IS_EXPLOSION));
@@ -314,44 +349,65 @@ public final class SubPartDamageHandler {
         if (box < 0) return;
         boolean penetrated = ctx.penetrationResult() == null ? owner.isArmorPenetrated(ctx)
                 : ctx.penetrationResult() == PenetrationResult.PENETRATED;
-        var contact = ctx.extensions().get(MMDamageExtensions.DECAL_CONTACT);
-        if (contact != null && !event.isTrackAbsorbed() && ctx.penetrationResult() != null
-                && ctx.extensions().get(MMDamageExtensions.HIT_BOX) == hitBox && hitBox.subPart == owner
-                && ctx.handler() instanceof BallisticProjectile shot && projectileId > 0
-                && !owner.isRemoved && ObjectManager.getDestroyableObject(owner.level, owner.getId()) == owner
-                && owner.part instanceof RegularPart part && part.subParts.get(owner.name) == owner
-                && part.assembly instanceof VehicleCore vehicle && !vehicle.isRemoved
-                && ObjectManager.isVehicleRegistered(vehicle) && vehicle.partMap.get(part.uuid) == part) {
-            var style = hitBox.getAttr().hitDecal(ctx.penetrationResult());
-            if (style.enabled()) {
-                VehicleAssemblySyncPayload.flushRepairs(vehicle, part);
-                owner.addHitDecal(contact.resolve(shot.getCaliber(), ctx.penetrationResult(), style));
-            } else {
-                // 禁用图案的接触仍走常规声光与个人回放，双方都不占队列名额。
-                contact = null;
-            }
-        } else {
-            contact = null;
-        }
-        var effect = new SubPartHitEffectPayload.Entry(box,
-                contact == null ? ctx.hitPoint().subtract(owner.getPresentationPosition()) : null,
-                contact == null ? (penetrated ? ctx.hitVelocity() : ctx.hitNormal()) : null,
+        var effect = new SubPartHitEffectPayload.Entry(box, ctx.hitPoint().subtract(owner.getPresentationPosition()),
+                penetrated ? ctx.hitVelocity() : ctx.hitNormal(),
                 penetrated, event.isTrackAbsorbed(), projectileId, ImpactFlash.strength(ctx),
-                feedback, blast, ctx.penetrationResult() == PenetrationResult.RICOCHET, contact);
+                feedback, blast, ctx.penetrationResult() == PenetrationResult.RICOCHET, null);
         if (!effect.isFinite()) return;
-        if (feedback != Feedback.NONE && projectileId == 0 && !blast && ctx.source().getDirectEntity() instanceof Projectile projectile) {
-            Integer previous = projectileEffects.get(projectile);
-            if (previous != null && shooters.get(previous) == player) {
+        ServerPlayer shooter = feedback == Feedback.NONE ? null : player;
+        var direct = ctx.source().getDirectEntity();
+        if (projectileId == 0 && !blast && (direct instanceof Projectile
+                || direct != null && ctx.source().is(DamageTypeTags.IS_PROJECTILE))) {
+            var key = new ExternalContact(direct, box, ctx.hitPoint());
+            Integer previous = projectileEffects.get(key);
+            if (previous != null && shooters.get(previous) == shooter) {
                 var combined = effects.get(previous).combineContact(effect);
                 if (combined != null) {
+                    if (combined.result() != effects.get(previous).result()
+                            || sources.get(previous).getDecalContact() == null && combined.result() == effect.result()) {
+                        sources.set(previous, event);
+                    }
                     effects.set(previous, combined);
                     return;
                 }
             }
-            projectileEffects.put(projectile, effects.size());
+            projectileEffects.put(key, effects.size());
         }
         effects.add(effect);
-        shooters.add(feedback == Feedback.NONE ? null : player);
+        shooters.add(shooter);
+        sources.add(event);
+    }
+
+    /**
+     * 主线程按合并后的表现顺序写入子件队列，用同一份局部几何替代包内的世界向量。
+     * @param effects 本批按接触顺序排列的表现
+     * @param sources 与表现对应的命中事件，提供冻结几何和材料
+     */
+    private void appendDecals(List<SubPartHitEffectPayload.Entry> effects, List<SubPartDamageEvent.Pre> sources) {
+        if (effects.isEmpty() || owner.isRemoved || ObjectManager.getDestroyableObject(owner.level, owner.getId()) != owner
+                || !(owner.part instanceof RegularPart part) || part.subParts.get(owner.name) != owner
+                || !(part.assembly instanceof VehicleCore vehicle) || vehicle.isRemoved
+                || !ObjectManager.isVehicleRegistered(vehicle) || vehicle.partMap.get(part.uuid) != part) return;
+        boolean flushed = false;
+        for (int i = 0; i < effects.size(); i++) {
+            var entry = effects.get(i);
+            var event = sources.get(i);
+            var contact = event.getDecalContact();
+            if (contact == null || entry.trackAbsorbed() || entry.blast()) continue;
+            var ctx = event.getCtx();
+            var hitBox = ctx.extensions().get(MMDamageExtensions.HIT_BOX);
+            if (hitBox == null || hitBox.subPart != owner || !entry.hitBoxKey(owner).equals(hitBox.getHitBoxKey())) continue;
+            var style = hitBox.getAttr().hitDecal(entry.result());
+            if (!style.enabled()) continue;
+            if (!flushed) {
+                VehicleAssemblySyncPayload.flushRepairs(vehicle, part);
+                flushed = true;
+            }
+            float caliber = ctx.handler() instanceof BallisticProjectile shot ? shot.getCaliber() : HitDecal.UNKNOWN_CALIBER;
+            owner.addHitDecal(contact.resolve(caliber, entry.result(), style));
+            effects.set(i, new SubPartHitEffectPayload.Entry(entry.hitBoxIndex(), null, null, entry.penetrated(),
+                    false, entry.projectileId(), entry.flashStrength(), entry.feedback(), false, entry.ricochet(), contact));
+        }
     }
 
     /**

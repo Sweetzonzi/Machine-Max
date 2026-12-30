@@ -126,7 +126,7 @@ public record HitDecalStyle(boolean enabled, Optional<ResourceLocation> texture,
     /**
      * 双端主线程对口径基准短边应用材料倍率。投影范围限制在 1/1024 到 1.25 格内。
      *
-     * @param caliberMm 投射物直径，单位为毫米，有限正数
+     * @param caliberMm 投射物直径，单位为毫米，普通攻击传零以取最小基础短边
      * @return 贴花短边，单位为方块
      */
     public double width(float caliberMm) {

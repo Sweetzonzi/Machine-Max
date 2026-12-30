@@ -147,7 +147,8 @@ public class MMPayloadRegistry {
         // 44.0.0 武器站同步射击模式键。
         // 45.0.0 子件命中承载局部投影，载具挂入时按子件传快照，维修按队首计数。
         // 48.0.0 子件命中按有效材料选图，挂入快照支持材料缩放后的短边，最大 1.25 格。
-        final PayloadRegistrar sync = event.registrar("sync:48.0.0");
+        // 49.0.0 普通攻击可携带无弹丸编号的局部留痕接触。
+        final PayloadRegistrar sync = event.registrar("sync:49.0.0");
         sync.playToClient(ProjectileTablePayload.TYPE, ProjectileTablePayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>((packet, context) -> packet.install()));
         sync.playToClient(SimulationScalePayload.TYPE, SimulationScalePayload.STREAM_CODEC,

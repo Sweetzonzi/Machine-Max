@@ -202,6 +202,28 @@ class SubPartHitEffectPayloadTest {
     }
 
     /** 测试线程验证超出定点区间的命中不截断，穿透与跳弹互斥。 */
+    /** 测试线程验证无弹径接触的编码长度与标志互斥关系。 */
+    @Test
+    void ordinaryContactOmitsProjectileId() {
+        var local = HitDecal.Contact.freeze(Vec3.ZERO, new Vec3(1, 0, 0), new Vec3(-1, 0, 0));
+        var hit = new SubPartHitEffectPayload.Entry(1, null, null, false, false, 0, 0,
+                SubPartHitEffectPayload.Feedback.NONE, false, false, local);
+        var buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            var payload = new SubPartHitEffectPayload(2, List.of(hit));
+            SubPartHitEffectPayload.STREAM_CODEC.encode(buf, payload);
+            assertEquals(2 + 17, buf.readableBytes());
+            assertEquals(payload, SubPartHitEffectPayload.STREAM_CODEC.decode(buf));
+            assertEquals(.09f, local.resolve(HitDecal.UNKNOWN_CALIBER, hit.result(), HitDecalStyle.DEFAULT).width());
+            assertFalse(new SubPartHitEffectPayload.Entry(1, null, null, false, true, 0, 0,
+                    hit.feedback(), false, false, local).isFinite());
+            assertFalse(new SubPartHitEffectPayload.Entry(1, null, null, false, false, 0, 0,
+                    hit.feedback(), true, false, local).isFinite());
+        } finally {
+            buf.release();
+        }
+    }
+
     @Test
     void positionsOutsideShortRangeAndPolesStayFinite() {
         var buf = new FriendlyByteBuf(Unpooled.buffer());

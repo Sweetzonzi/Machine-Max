@@ -87,7 +87,9 @@ public final class ClientSubPartHits {
             if (contact != null) {
                 // 留痕资格以服务端为准。缺失命中箱时也要保持维修与淘汰顺序。
                 var style = hitBox == null ? HitDecalStyle.DEFAULT : hitBox.getAttr().hitDecal(entry.result());
-                if (ObjectManager.getDestroyableObject(level, entry.projectileId()) instanceof BallisticProjectile projectile) {
+                if (entry.projectileId() == 0) {
+                    subPart.addHitDecal(contact.resolve(HitDecal.UNKNOWN_CALIBER, entry.result(), style));
+                } else if (ObjectManager.getDestroyableObject(level, entry.projectileId()) instanceof BallisticProjectile projectile) {
                     subPart.addHitDecal(contact.resolve(projectile.getCaliber(), entry.result(), style));
                 } else {
                     subPart.addHitDecal(new HitDecal.Pending(entry.projectileId(), contact, entry.result(), style));

@@ -2,7 +2,9 @@ package io.github.sweetzonzi.machine_max.common.mech.part.event.subpart;
 
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.ballistics_framework.api.BFDamageContext;
+import io.github.sweetzonzi.machine_max.common.mech.part.regular.HitDecal;
 import lombok.Getter;
+import lombok.Setter;
 import net.neoforged.bus.api.ICancellableEvent;
 
 @Getter
@@ -22,6 +24,9 @@ public abstract class SubPartDamageEvent extends SubPartEvent {
          * <p>只用于命中记录的跨线程传递，不表示事件取消；结构冲击与物理冲量仍按各自通道处理。</p>
          */
         private boolean trackAbsorbed;
+        /** 主线程或物理线程在入队前冻结的接触，随本笔伤害传递，缺少真实几何时为空。 */
+        @Getter @Setter
+        private HitDecal.Contact decalContact;
         @Getter
         private boolean subsystemDamaged;
         @Getter
