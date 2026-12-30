@@ -3,7 +3,7 @@
   "bundled_on": "2026-12-30",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
-    "revision": "1b65ce013e20d7085795656bc81b2fe217d6c6ef",
+    "revision": "545244a9e3799510b5a38409221dfbce54b46c8e",
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
