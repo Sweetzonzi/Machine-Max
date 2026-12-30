@@ -1,7 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.mech.physics_test.instance;
 
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
-
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
@@ -17,6 +15,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.regular.RegularPartType
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.util.MMMath;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -126,7 +125,7 @@ public class PartSummonTest extends BaseJoinPositionPhysicsTest<VehicleCore> {
         SpreadingSoundHelper.playSpreadingSound(core.level, sound, SoundSource.NEUTRAL, core.getPosition(), core.getVelocity(),
                 (float) (1f + 0.1f * (Math.random() - 0.5f)),
                 0.4f,
-                SimulationScale.current().soundSpeed());
+                DynamicUtil.SPEED_OF_SOUND);
 
     }
 

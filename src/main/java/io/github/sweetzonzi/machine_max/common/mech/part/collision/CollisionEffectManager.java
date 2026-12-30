@@ -1,13 +1,12 @@
 package io.github.sweetzonzi.machine_max.common.mech.part.collision;
 
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
-
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.client.render.VehicleDustEffects;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import jme3utilities.math.MyQuaternion;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -452,13 +451,13 @@ public class CollisionEffectManager {
         }
 
         /**
-         * 客户端在发射波面时读取会话音速。
+         * 客户端在发射波面时使用世界音速。
          * @param uuid 声音实例标识
          * @return 声波传播速度，格每秒
          */
         @Override
         public float getSoundSpeed(UUID uuid) {
-            return SimulationScale.current().soundSpeed();
+            return DynamicUtil.SPEED_OF_SOUND;
         }
 
         /** 客户端实时听者判定与发动机、发射器共用同一规则。 */

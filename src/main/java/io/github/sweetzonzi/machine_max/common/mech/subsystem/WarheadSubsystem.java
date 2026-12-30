@@ -1,7 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
-
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
@@ -32,6 +30,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.collision.CollisionImpactModel;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
 import io.github.sweetzonzi.machine_max.util.MMMath;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -86,7 +85,7 @@ import java.util.Set;
  * <p>触发只是<b>锁存</b>，起爆时间由 {@link FuzeModuleAttr#delay()} 决定：{@code delay = 0}
  * 时触发即炸，其余情况记一个绝对截止时间（{@code 触发时刻 + floor(delay × 20)}）交给
  * {@link #onTick()} 比较。<b>倒计时按主线程的游戏 tick 推进</b>，因此时间分辨率是 50 ms；
- * 不足一个 tick 的零头不做等待，改为按宿主当时的速度把起爆点沿速度方向外推那段零头
+ * 不足一个 tick 的剩余时间用于按宿主当时的速度外推起爆点
  * （{@code delay} 恰好落在整 tick 上时外推为零）。外推只修正位置，不修正时间。</p>
  *
  * <p>截止时间既同步给客户端（{@link #isLatched()} 靠它决定交互提示该不该亮），也写进存档：
@@ -106,7 +105,7 @@ import java.util.Set;
  *       归属与豁免沿用最近一次有效受击（{@link #getLastDamageAttacker()} /
  *       {@link #getCookoffIgnoredKeys()}）。</li>
  * </ul>
- * <p>未锁存的弹头保持原有语义：打引信是哑弹、打装药是失效，都不起爆。</p>
+ * <p>弹头未锁存时，击毁引信会产生哑弹，击毁装药会使弹头失效，两者均不起爆。</p>
  *
  * <h2>消耗</h2>
  * <p>普通起爆时子系统耐久置 0（两个模块一起归零），宿主零件耐久同时置 0——自毁是一条独立规则，
@@ -373,8 +372,8 @@ public class WarheadSubsystem extends ModularSubsystem {
      * <p>走 {@link SpreadingSoundHelper} 的定点重载而不是动态声源重载：一次性短音没有跟随的必要，
      * 动态声源实例还会在每次播放后留下需要显式停止的句柄。可闻半径由音效事件的 {@code range} 决定。</p>
      *
-     * <p>多普勒速度取宿主子零件的同步线速度：炸弹挂在飞行中的载具上、或正在坠落时，接近/远离
-     * 听者的那一段移位本来就该有，和按倒计时升高的音调叠起来仍是"越来越近"的同一种听感。
+     * <p>多普勒速度取宿主子零件的同步线速度。炸弹随载具飞行或坠落时，
+     * 它相对听者运动产生的频移与倒计时音调叠加。
      * 单位是<b>格/秒</b>（{@code getLinearVelocity()} 与 Spark-Core 的 {@code speed} 参数同单位）；
      * 走玩家位移那一路才需要 {@code × 20}。</p>
      *
@@ -390,7 +389,7 @@ public class WarheadSubsystem extends ModularSubsystem {
                 getLevel(), countdownBeep, SoundSource.NEUTRAL,
                 SparkMathKt.toVec3(host.getPosition()), SparkMathKt.toVec3(host.getLinearVelocity()),
                 pitch, 1.0f,
-                SimulationScale.current().soundSpeed());
+                DynamicUtil.SPEED_OF_SOUND);
     }
 
     // ==================== 触发入口（物理线程） ====================
@@ -718,7 +717,7 @@ public class WarheadSubsystem extends ModularSubsystem {
     // ==================== 倒计时期间的损坏 ====================
 
     /**
-     * 摧毁边沿：已锁存的弹头按损坏的模块分流，未锁存的弹头照旧沉默。
+     * 摧毁边沿：已锁存的弹头按损坏的模块分流，未锁存的弹头不起爆。
      *
      * <p>两种模块的物理结局不同，因此不能统一成"取消起爆"：</p>
      * <ul>

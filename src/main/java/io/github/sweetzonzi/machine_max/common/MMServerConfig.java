@@ -46,8 +46,8 @@ public class MMServerConfig {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.push("simulation");
         ENGAGEMENT_COMPRESSION = builder
-                .comment("每格对应的参考交战距离（米）。1 为参考尺度，3 表示 100 格对应 300 米。",
-                        "影响初速、弹道阻力、弹丸推力和音速。零部件空气动压乘倍率平方，加载世界后生效。")
+                .comment("投射物每格自由飞行对应的参考弹道距离（米）。3 表示 100 格对应 300 米。",
+                        "仅影响投射物及其配套解算。载具气动和声音传播使用世界单位。加载世界后生效。")
                 .worldRestart()
                 .defineInRange("engagement_compression", (double) SimulationScale.DEFAULT, 1.0, (double) SimulationScale.MAX);
         builder.pop();

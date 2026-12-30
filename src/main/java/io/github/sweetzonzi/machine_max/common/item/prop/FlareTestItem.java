@@ -1,7 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.item.prop;
 
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
-
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import com.jme3.math.Vector3f;
@@ -9,6 +7,7 @@ import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.MuzzleFlashLight;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.ProjectileType;
 import io.github.sweetzonzi.machine_max.common.mech.projectile.type.BallisticProjectileType;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
@@ -85,7 +84,7 @@ public class FlareTestItem extends Item {
                 level, FIRE_SOUND, SoundSource.PLAYERS,
                 new Vec3(jmePos.x, jmePos.y, jmePos.z),
                 Vec3.ZERO, 1.0f, 1.0f,
-                SimulationScale.current().soundSpeed());
+                DynamicUtil.SPEED_OF_SOUND);
 
         player.getCooldowns().addCooldown(this, COOLDOWN_TICKS);
         return InteractionResultHolder.success(stack);

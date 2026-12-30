@@ -7,7 +7,6 @@ import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.HydrodynamicAttr;
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import jme3utilities.math.MyQuaternion;
@@ -73,10 +72,8 @@ final class AerodynamicsHandler {
 
         float exposure = exposureAt(locator, rotation, attr.effectiveRange());
         if (exposure <= 0f) return;
-        // 只有动压项读取密度。点速保持世界单位，供遮挡、马赫数和一阶黏性项使用。
-        float pressureDensity = AIR_DENSITY * SimulationScale.current().dynamicPressureMultiplier();
         pointForce.set(DynamicUtil.aeroDynamicForce(
-                pressureDensity, AIR_VISCOSITY, owner.projectedArea, attr, pointVelocity
+                AIR_DENSITY, AIR_VISCOSITY, owner.projectedArea, attr, pointVelocity
         )).multLocal(exposure);
         MyQuaternion.rotateInverse(rotation, pointForce, bodyForce);
 

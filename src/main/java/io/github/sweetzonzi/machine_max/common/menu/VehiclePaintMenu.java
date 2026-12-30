@@ -7,7 +7,7 @@ import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.SeatSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import io.github.sweetzonzi.machine_max.common.registry.MMMenus;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartPaintPayload;
@@ -187,7 +187,7 @@ public final class VehiclePaintMenu extends AbstractContainerMenu {
                 ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "item.part.painted"), 32f);
         SpreadingSoundHelper.playSpreadingSound(player.level(), sound, SoundSource.PLAYERS,
                 player.getPosition(1), player.getDeltaMovement().scale(20),
-                0.9f + player.getRandom().nextFloat() * 0.2f, 1.0f, SimulationScale.current().soundSpeed());
+                0.9f + player.getRandom().nextFloat() * 0.2f, 1.0f, DynamicUtil.SPEED_OF_SOUND);
         return Result.APPLIED;
     }
 

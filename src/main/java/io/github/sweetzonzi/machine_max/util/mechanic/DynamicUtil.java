@@ -1,7 +1,5 @@
 package io.github.sweetzonzi.machine_max.util.mechanic;
 
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
-
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.AdvancedAeroAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.HydrodynamicAttr;
@@ -15,6 +13,9 @@ import java.util.List;
  * @author 甜粽子
  */
 public class DynamicUtil {
+
+    /** 世界中的空气音速，单位为格/秒。零件气动与传播音效共用。 */
+    public static final float SPEED_OF_SOUND = 340.29f;
 
     private static final float WHEEL_SLIP_FULL_ANGLE_SPEED_MPS = 0.5f;
     private static final float MIN_LONGITUDINAL_SLIP_SPEED_MPS = 0.1f;
@@ -180,14 +181,14 @@ public class DynamicUtil {
     }
 
     /**
-     * 根据给定部件的运动状态计算其受到的流体动力
+     * 物理线程按气动点的世界空速计算流体动力。
      *
-     * @param density       流体密度，仅用于阻力二阶项和升力计算
-     * @param viscosity     流体动力粘度，用于一阶阻力项
-     * @param projectedArea 三轴参考面积，通常为投影面积
+     * @param density       流体密度（kg/m³），仅用于阻力二阶项和升力计算
+     * @param viscosity     流体动力黏度（Pa·s），用于一阶阻力项
+     * @param projectedArea 三轴投影面积（m²）
      * @param attr          要计算受力的零部件的流体动力属性
-     * @param localVel      流体动力计算点本地坐标系下的速度
-     * @return 流体动力计算点本地坐标系下的受力向量
+     * @param localVel      气动点本地坐标系下的相对空速（格/秒）
+     * @return 本地受力向量（N），密度非正或速度为零时返回零向量
      */
     public static Vector3f aeroDynamicForce(
             float density,
@@ -210,7 +211,7 @@ public class DynamicUtil {
         float vel = (float) Math.sqrt(vel2);
 
         // 马赫数与跨音增益
-        float mach = vel / SimulationScale.current().soundSpeed();
+        float mach = vel / SPEED_OF_SOUND;
         float transSonicAmplifier = calculateTransSonicAmplifier(attr.transSonicAmplifier(), mach);
 
         // 湿表面积（投影面积之和 * 2）

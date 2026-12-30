@@ -1,7 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.mech.part.connector;
 
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
-
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
@@ -40,6 +38,7 @@ import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.common.visual.VisualEffectHelper;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.data.Axis;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import jme3utilities.math.MyMath;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -208,7 +207,7 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
             SpreadingSoundHelper.playSpreadingSound(subPart.level, sound, SoundSource.NEUTRAL, SparkMathKt.toVec3(subPart.getPosition()), Vec3.ZERO,
                     (float) ((2 - soundImpact / basic) * (1f + 0.2f * (Math.random() - 0.5f))),
                     0.2f + 0.8f * soundImpact / basic,
-                    SimulationScale.current().soundSpeed());
+                    DynamicUtil.SPEED_OF_SOUND);
         });
     }
 
@@ -777,8 +776,8 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
      * 本方法的调用点在 {@code SubPart#preTick()}（{@code LevelTickEvent.Pre} HIGHEST），
      * 早于 HIGH 的那次快照，同一 tick 就能被渲染读到。
      *
-     * <p>创建与移除仍留在物理线程（{@link #updateAttachPointBody()}）：那两步要动物理世界的
-     * 对象表，不属于主线程。这里只写已存在刚体的位姿，重复写同一个值是无害的。
+     * <p>{@link #updateAttachPointBody()} 在物理线程创建和移除刚体，以便更新物理世界的对象表。
+     * 这里只写已存在刚体的位姿，重复写同一个值是无害的。
      *
      * <p><b>调用线程：</b>主线程（服务端与客户端）。
      */

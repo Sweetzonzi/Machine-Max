@@ -1,8 +1,8 @@
 package io.github.sweetzonzi.machine_max.common.physics;
 
 /**
- * 一个游戏会话的交战距离压缩倍率。服务端启动和远端登录时各发布一次，
- * 主线程、物理线程和音效线程共享不可变值。自由飞行的世界速度统一以格每秒表示。
+ * 游戏会话内投射物的自由飞行距离压缩倍率。服务端启动和远端登录时各发布一次，
+ * 主线程与物理线程共用同一份弹道参数，速度以格每秒表示。
  *
  * @param compression 每格对应的参考自由飞行米数，有限且在 [1, 8] 内
  */
@@ -32,24 +32,6 @@ public record SimulationScale(float compression) {
      */
     public static void install(SimulationScale scale) {
         if (!active.equals(scale)) active = scale;
-    }
-
-    /**
-     * 物理线程和声音播放方使用相同的海平面音速。
-     * @return 传播速度，格每秒
-     */
-    public float soundSpeed() {
-        return 340.29f / compression;
-    }
-
-    /**
-     * 物理线程用世界空速计算零部件升阻力。参考空速为 K 倍世界空速，动压与空速平方成正比。
-     * 乘数只作用于空气的二次项，黏性阻力、浮力及弹道积分各自使用其独立参数。
-     *
-     * @return 无量纲动压倍率 K²
-     */
-    public float dynamicPressureMultiplier() {
-        return compression * compression;
     }
 
     /**

@@ -3,7 +3,6 @@ package io.github.sweetzonzi.machine_max.common.mech.projectile;
 import com.google.gson.JsonParser;
 import com.jme3.math.Vector3f;
 import com.mojang.serialization.JsonOps;
-import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.AdvancedAeroAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.HydrodynamicAttr;
@@ -48,27 +47,61 @@ class SimulationScaleTest {
         }
     }
 
+    /** 测试线程在同一世界空速下切换会话，分别验证线性黏性项、升阻力和跨音速增益。 */
     @Test
-    void airPressureScalesLiftAndDragButLeavesViscosityAlone() {
+    void vehicleAerodynamicsUseWorldAirspeedAtEveryEngagementScale() {
+        var previous = SimulationScale.current();
         var area = new Vec3(1, 2, 3);
-        var speed = new Vector3f(2, 1, -8);
         var pair = List.of(.1f, .4f);
-        for (boolean advanced : new boolean[]{false, true}) {
-            var point = new HydrodynamicAttr(1, 1, 1, pair, pair, pair, pair, pair, pair,
-                    0, .5f, 0, advanced, AdvancedAeroAttr.DEFAULT);
-            var reference = DynamicUtil.aeroDynamicForce(1, 0, area, point, speed);
-            assertTrue(Math.abs(reference.y) > 0.01);
-            // 有攻角时升力也有 z 分量，阻力沿速度的投影必须做负功。
-            assertTrue(reference.dot(speed) < 0);
-            for (float k : new float[]{1, 2.5f, 3}) {
-                float multiplier = new SimulationScale(k).dynamicPressureMultiplier();
-                var actual = DynamicUtil.aeroDynamicForce(multiplier, 1, area, point, speed);
-                // 湿表面积为 12，线性阻力为 -0.1 × 12 × v。
-                var expected = reference.mult(k * k).subtract(speed.mult(1.2f));
-                assertEquals(expected.x, actual.x, .0001);
-                assertEquals(expected.y, actual.y, .0001);
-                assertEquals(expected.z, actual.z, .0001);
+        try {
+            for (boolean advanced : new boolean[]{false, true}) {
+                var point = new HydrodynamicAttr(1, 1, 5, pair, pair, pair, pair, pair, pair,
+                        0, .5f, 0, advanced, AdvancedAeroAttr.DEFAULT);
+                var speed = new Vector3f(2, 1, -8);
+                // 150 格/秒低于世界跨音速区间，在 K=3 的弹道参考速度下则超过音速。
+                var fast = new Vector3f(2, 1, -150);
+                SimulationScale.install(new SimulationScale(1));
+                var highSpeedForce = DynamicUtil.aeroDynamicForce(1.29f, 1.8e-5f, area, point, fast);
+                var reference = DynamicUtil.aeroDynamicForce(1, 0, area, point, speed);
+                assertTrue(Math.abs(reference.y) > 0.01);
+                assertTrue(reference.dot(speed) < 0);
+                for (float k : new float[]{1, 2.5f, 3, 8}) {
+                    SimulationScale.install(new SimulationScale(k));
+                    assertEquals(highSpeedForce, DynamicUtil.aeroDynamicForce(1.29f, 1.8e-5f, area, point, fast));
+                    for (float density : new float[]{1, 2}) {
+                        var actual = DynamicUtil.aeroDynamicForce(density, 1, area, point, speed);
+                        // 湿表面积为 12，线性阻力为 -0.1 × 12 × v，独立于密度。
+                        var expected = reference.mult(density).subtract(speed.mult(1.2f));
+                        assertEquals(expected.x, actual.x, .0001);
+                        assertEquals(expected.y, actual.y, .0001);
+                        assertEquals(expected.z, actual.z, .0001);
+                    }
+                }
             }
+        } finally {
+            SimulationScale.install(previous);
+        }
+    }
+
+    /** 测试线程按世界音速检查跨音速区间两端和中点，阻力系数与迎风面积均为 1。 */
+    @Test
+    void transonicDragUsesTheSameWorldSpeedAsPropagatingSound() {
+        var previous = SimulationScale.current();
+        var pair = List.of(0f, 1f);
+        var point = new HydrodynamicAttr(1, 1, 5, pair, pair, pair, pair, pair, pair,
+                0, 0, 0, false, AdvancedAeroAttr.DEFAULT);
+        assertEquals(340.29f, DynamicUtil.SPEED_OF_SOUND);
+        try {
+            for (float k : new float[]{1, 3, 8}) {
+                SimulationScale.install(new SimulationScale(k));
+                for (float mach : new float[]{.8f, 1, 1.2f}) {
+                    float v = mach * 340.29f;
+                    var force = DynamicUtil.aeroDynamicForce(1, 0, new Vec3(1, 1, 1), point, new Vector3f(0, 0, -v));
+                    assertEquals(mach < 1 ? 1 : mach > 1 ? 5 : 3, force.z / (.5f * v * v), .00001);
+                }
+            }
+        } finally {
+            SimulationScale.install(previous);
         }
     }
 
@@ -77,9 +110,8 @@ class SimulationScaleTest {
         for (float k : new float[]{1, 2.5f, 3, 4}) {
             var scale = new SimulationScale(k);
             float muzzle = scale.muzzleSpeed(900, .9f, 90);
-            assertEquals(k * k, scale.dynamicPressureMultiplier());
             assertEquals(900f / k, muzzle, .0001);
-            assertEquals(900 / 340.29, muzzle / scale.soundSpeed(), .0001);
+            assertEquals(900 / 340.29, scale.referenceSpeed(muzzle) / DynamicUtil.SPEED_OF_SOUND, .0001);
             assertEquals(1800, scale.momentum(2, muzzle), .001);
             assertEquals(810000, scale.kineticEnergy(2, muzzle * muzzle), .1);
             assertEquals(607500, scale.kineticEnergy(2, .75 * muzzle * muzzle), .1);

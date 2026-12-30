@@ -1,7 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
-
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
@@ -35,6 +33,7 @@ import io.github.sweetzonzi.machine_max.common.score_reward.RewardScoring;
 import io.github.sweetzonzi.machine_max.common.score_reward.SubsystemDisableReward;
 import io.github.sweetzonzi.machine_max.common.score_reward.SubsystemHitReward;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import jme3utilities.math.MyQuaternion;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
@@ -801,7 +800,7 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
      * <ul>
      *   <li>耐久判定为摧毁（{@link #shouldDestroy()}）→ 一律恢复成摧毁，缺该键的旧存档也走这条</li>
      *   <li>耐久已经到恢复门槛（{@link #shouldRecover()}）→ 即便存档写着摧毁也算已恢复，
-     *       手改或旧版本写出的"满耐久 + 摧毁"不会留在存档里</li>
+     *       存档中的满耐久和摧毁标记冲突时以满耐久为准</li>
      * </ul>
      * 其余情况沿用存档值，因此 0%—30% 之间的恢复锁存能跨存档保留。
      */
@@ -921,13 +920,13 @@ abstract public class AbstractSubsystem implements ISignalReceiver, ISignalSende
     }
 
     /**
-     * 客户端在发射波面时读取会话音速。
+     * 客户端在发射波面时使用世界音速。
      * @param uuid 声音实例标识
      * @return 声波传播速度，格每秒
      */
     @Override
     public float getSoundSpeed(UUID uuid) {
-        return SimulationScale.current().soundSpeed();
+        return DynamicUtil.SPEED_OF_SOUND;
     }
 
     /**

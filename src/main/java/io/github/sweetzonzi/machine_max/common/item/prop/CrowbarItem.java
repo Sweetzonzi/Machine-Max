@@ -1,7 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.item.prop;
 
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
-
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 
 import cn.solarmoon.spark_core.animation.IAnimatable;
@@ -27,6 +25,7 @@ import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.fitting.FittingType;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.track.TrackLink;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -79,7 +78,7 @@ public class CrowbarItem extends Item implements ICustomModelItem {
                     track.dissolve(player, subPart.getPresentationPosition());
                     SoundEvent sound = SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "item.part.removed"), 32f);
                     SpreadingSoundHelper.playSpreadingSound(level, sound, SoundSource.PLAYERS, player.getPosition(1), player.getDeltaMovement().scale(20), (float) (1f + 0.2f * (Math.random() - 0.5f)), 1.0f,
-                            SimulationScale.current().soundSpeed());
+                            DynamicUtil.SPEED_OF_SOUND);
                     player.resetAttackStrengthTicker();
                     crowbar.hurtAndBreak(1, player, EquipmentSlot.MAINHAND);
                     return InteractionResultHolder.success(player.getItemInHand(usedHand));
@@ -145,7 +144,7 @@ public class CrowbarItem extends Item implements ICustomModelItem {
                     }
                     SoundEvent sound = SoundEvent.createFixedRangeEvent(ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "item.part.removed"), 32f);
                     SpreadingSoundHelper.playSpreadingSound(level, sound, SoundSource.PLAYERS, player.getPosition(1), player.getDeltaMovement().scale(20), (float) (1f + 0.2f * (Math.random() - 0.5f)), 1.0f,
-                            SimulationScale.current().soundSpeed());
+                            DynamicUtil.SPEED_OF_SOUND);
                 }
                 player.resetAttackStrengthTicker();
                 crowbar.hurtAndBreak(1, player, EquipmentSlot.MAINHAND);

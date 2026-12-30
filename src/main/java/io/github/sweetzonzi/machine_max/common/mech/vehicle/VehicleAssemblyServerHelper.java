@@ -1,7 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle;
 
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
-
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
@@ -24,6 +22,7 @@ import io.github.sweetzonzi.machine_max.common.mech.part.connector.SimpleConnect
 import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartAssemblyRequestPayload;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -207,11 +206,14 @@ public final class VehicleAssemblyServerHelper {
                 ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "item.part.placed"), 32f);
         SpreadingSoundHelper.playSpreadingSound(level, sound, SoundSource.PLAYERS, player.getPosition(1),
                 player.getDeltaMovement().scale(20), (float) (1f + 0.2f * (Math.random() - 0.5f)), 1.0f,
-                SimulationScale.current().soundSpeed());
+                DynamicUtil.SPEED_OF_SOUND);
     }
 
     /**
-     * 从物品耐久组件反推材料 / 装配进度（原 {@code PartItem.restoreAssemblyStateFromDamage}）。
+     * 主线程从物品剩余耐久恢复材料数量和装配进度。缺少有效耐久上限或手工装配材料时跳过。
+     *
+     * @param stack 提供耐久组件的零件物品
+     * @param part 接收装配进度的零件，其子零件耐久恢复至上限
      */
     public static void restoreAssemblyStateFromDamage(ItemStack stack, RegularPart part) {
         if (!stack.has(net.minecraft.core.component.DataComponents.MAX_DAMAGE)) return;

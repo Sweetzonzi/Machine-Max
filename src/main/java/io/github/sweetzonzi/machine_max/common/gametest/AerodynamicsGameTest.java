@@ -4,7 +4,6 @@ import cn.solarmoon.spark_core.util.PPhase;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
-import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -23,7 +22,7 @@ import java.util.concurrent.CompletableFuture;
 public final class AerodynamicsGameTest {
     /**
      * 主线程装配两个货箱，物理线程在同一积分步内测量无遮挡、近遮挡和远遮挡时的阻力。
-     * 同一位置的遮挡比例应与速度无关，范围外的箱体在高速下也不应影响阻力。
+     * 二阶阻力按世界空速计算，同一位置的遮挡比例与速度无关，范围外的箱体不应影响阻力。
      *
      * @param helper 服务端测试环境
      */
@@ -37,7 +36,6 @@ public final class AerodynamicsGameTest {
         vehicle.addPart(shield);
         var sample = cargo.rootSubPart;
         var blocker = shield.rootSubPart;
-        float k = MMServerConfig.simulationScale().compression();
         var done = new CompletableFuture<Void>();
         sample.getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
             try {
@@ -50,11 +48,11 @@ public final class AerodynamicsGameTest {
                 if (!(fast > slow && slow > 0)) throw new AssertionError("无遮挡阻力应随速度增大");
                 // 两次 F/v 相减消去黏性项。两个采样点均低于跨音速区间，无遮挡且无角速度。
                 var point = sample.attr.hydrodynamics.get("");
-                double expected = 0.5 * 1.29 * k * k * sample.projectedArea.x
+                double expected = 0.5 * 1.29 * sample.projectedArea.x
                         * point.leftward().get(1) * point.scale();
                 double measured = (fast / 8.0 - slow / 0.25) / (8.0 - 0.25);
                 if (Math.abs(measured - expected) > 1e-4 * expected) {
-                    throw new AssertionError("空气阻力二次项与交战尺度不符，期望 " + expected + "，实际 " + measured);
+                    throw new AssertionError("空气阻力二次项与气动点的世界空速不符，期望 " + expected + "，实际 " + measured);
                 }
 
                 // 让迎风面落在射程内，低速与高速分别用各自无遮挡时的阻力作基准。

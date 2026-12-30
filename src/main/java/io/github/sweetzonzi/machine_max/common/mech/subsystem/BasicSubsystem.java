@@ -1,13 +1,12 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
-import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
-
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.util.PPhase;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import cn.solarmoon.spark_core.util.TaskSubmitOffice;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.BasicSubsystemDynamicAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.event.subpart.SubPartDamageEvent;
+import io.github.sweetzonzi.machine_max.util.mechanic.DynamicUtil;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 
@@ -64,7 +63,7 @@ public class BasicSubsystem extends AbstractSubsystem {
                             SparkMathKt.toVec3(getSubPart().getLinearVelocity()),
                             (float) 1.0,
                             (float) 1.0,
-                            SimulationScale.current().soundSpeed()
+                            DynamicUtil.SPEED_OF_SOUND
                     );
                     return null;
                 }
