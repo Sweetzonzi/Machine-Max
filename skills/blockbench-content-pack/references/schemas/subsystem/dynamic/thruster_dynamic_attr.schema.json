@@ -1,0 +1,84 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/thruster_dynamic_attr.json",
+  "title": "固定轴推进器安装",
+  "description": "每个安装位独立控制与损坏。所有挂点须位于本子零件的骨骼范围内。",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "const": "machine_max:thruster"
+    },
+    "definition": {
+      "$ref": "../../base/resource_location.schema.json"
+    },
+    "locator": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "主挂点，同时确定绑定推力轴和可选的施力位置。"
+    },
+    "direction": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3,
+      "not": {
+        "items": {
+          "const": 0
+        }
+      },
+      "default": [0, 0, 1],
+      "description": "主挂点局部推力方向。解码时归一化，尾焰沿相反方向。"
+    },
+    "apply_to": {
+      "type": "string",
+      "enum": [
+        "assembly",
+        "sub_part"
+      ],
+      "default": "assembly",
+      "description": "对装配体中已安装且在当前物理空间内的动态刚体，或只对宿主刚体施力。"
+    },
+    "force_at": {
+      "type": "string",
+      "enum": [
+        "center",
+        "locator"
+      ],
+      "default": "center",
+      "description": "所选范围的质心或主定位器。"
+    },
+    "extra_locators": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "default": [],
+      "description": "附加挂点只复制粒子，不得包含主挂点。"
+    }
+  },
+  "required": [
+    "type",
+    "definition",
+    "locator"
+  ],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:thruster",
+      "definition": "machine_max:main_jet",
+      "apply_to": "assembly",
+      "force_at": "locator",
+      "locator": "jet_left",
+      "direction": [0, 0, 1],
+      "extra_locators": ["jet_left_aux"]
+    }
+  ]
+}

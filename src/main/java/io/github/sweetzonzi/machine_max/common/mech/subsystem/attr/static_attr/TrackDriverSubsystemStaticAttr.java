@@ -21,6 +21,7 @@ public class TrackDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<TrackDriverSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT)
                     .forGetter(BasicSubsystemStaticAttr::getSoundAttr),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("car_control"))
@@ -37,13 +38,14 @@ public class TrackDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public TrackDriverSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             BasicSubsystemStaticAttr.BasicSoundAttr soundAttr,
             List<String> controlInputKeys,
             float maxDriveTorque,
             float maxBrakeTorque,
             float maxHandBrakeTorque,
             float maxSpeed) {
-        super(basicAttr, soundAttr);
+        super(basicAttr, soundAttr, particleAttr);
         this.controlInputKeys = controlInputKeys;
         this.maxDriveTorque = maxDriveTorque;
         this.maxBrakeTorque = maxBrakeTorque;

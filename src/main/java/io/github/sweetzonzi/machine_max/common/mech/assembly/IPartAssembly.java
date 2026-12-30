@@ -47,7 +47,7 @@ public interface IPartAssembly {
     /** 所在世界 */
     Level getLevel();
 
-    /** 装配体宿主的原有挂入查询；不表示载具已登记或拥有运行资格。 */
+    /** 查询宿主是否挂入世界。载具的登记状态与运行资格由对象管理器判断。 */
     boolean isInLevel();
 
     /** 任意线程查询装配体物理挂入结果。外部宿主可沿用自己的挂入实现。 */
@@ -185,6 +185,16 @@ public interface IPartAssembly {
     // ========================================
     // 物理
     // ========================================
+
+    /**
+     * 权威物理线程借用本装配体的整机质量属性与施力接口。仅在宿主的求解前作用域内有效。
+     *
+     * @return 同一步共享一个实例，步外、冻结或没有可用动态成员时返回 null
+     */
+    @Nullable
+    default AssemblyDynamics dynamics() {
+        return getSubsystemController().dynamics();
+    }
 
     /** 请求唤醒装配体的刚体；不挂入物理空间，也不变更载具的活跃资格。 */
     void activatePhysics();

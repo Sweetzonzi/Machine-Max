@@ -90,6 +90,7 @@ public class AmmoLoaderSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     public static final MapCodec<AmmoLoaderSubsystemStaticAttr> CODEC =
             RecordCodecBuilder.<AmmoLoaderSubsystemStaticAttr>mapCodec(instance -> instance.group(
                     BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+                    BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
                     Codec.FLOAT.fieldOf("reload_time")
                             .forGetter(AmmoLoaderSubsystemStaticAttr::getReloadTime),
                     Codec.FLOAT.optionalFieldOf("human_reload_time", 0f)
@@ -103,11 +104,12 @@ public class AmmoLoaderSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public AmmoLoaderSubsystemStaticAttr(
             BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             float reloadTime,
             float humanReloadTime,
             boolean canSupplyMultiple,
             AmmoLoaderSoundAttr sounds) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.reloadTime = reloadTime;
         this.humanReloadTime = humanReloadTime;
         this.canSupplyMultiple = canSupplyMultiple;

@@ -49,11 +49,12 @@ network/
 
 ## 约定
 
-- **8 个协议组**：`input:14.0.0`（控制）、`sync:41.0.0`（世界状态）、`beam:1.0.0`（光束）、`research:7.0.0`（进度与战果）、`misc:8.0.0`（GUI/制造/蓝图）、`pda:1.0.0`（终端）、`vehicle_paint:1.0.0`（涂装）、`ai_relations:4.0.0`（目标关系编辑）。装配体同步通过头部低位区分全量和增量，按子零件 ID 与声明序定位子系统。`common/mech/subsystem/EngineSubsystem.java#SOUND_THROTTLE_ID` 经子系统同步向客户端提供 FMOD 工况音的油门开度。发射器状态复用子系统字段，装填进度使用可空的 `ReloadJobProgress`。作业、预留、人员与机械槽只在服务端维护。`common/mech/vehicle/track/TrackLinkData.java#STREAM_CODEC` 依次编码 clockwise 铺设绕向、`track_type` 型号 id 与 `link_count` 节数，载具同步与蓝图取出载荷均传输这三个字段。
+- **8 个协议组**：`input:14.0.0`（控制）、`sync:44.0.0`（世界状态）、`beam:1.0.0`（光束）、`research:7.0.0`（进度与战果）、`misc:8.0.0`（GUI/制造/蓝图）、`pda:1.0.0`（终端）、`vehicle_paint:1.0.0`（涂装）、`ai_relations:4.0.0`（目标关系编辑）。装配体同步通过头部低位区分全量和增量，按子零件 ID 与声明序定位子系统。`common/mech/subsystem/EngineSubsystem.java#SOUND_THROTTLE_ID` 经子系统同步向客户端提供 FMOD 工况音的油门开度。发射器状态复用子系统字段，装填进度使用可空的 `ReloadJobProgress`。作业、预留、人员与机械槽只在服务端维护。`common/mech/vehicle/track/TrackLinkData.java#STREAM_CODEC` 依次编码 clockwise 铺设绕向、`track_type` 型号 id 与 `link_count` 节数，载具同步与蓝图取出载荷均传输这三个字段。
 - **载具按观察者跟踪**。`VehicleInterestPayload` 提交本维度的视觉候选，`VehiclePositionsPayload` 只刷新视野判定中心。结构变动全维度广播，运行增量经 `VehicleRoiManager` 分发给已建立基线的玩家。首次跟踪先全量后挂入，客户端摘下时保留结构和 ID。外部宿主独立管理接收范围。
 - **锁定请求**。`TargetLockPayload` 和 `TargetLockClearPayload` 均以两个 VarInt 指定持锁子系统的 `subPartId` 和 `subsystemIndex`，只有锁定请求后接 `TargetIdentity`。服务端在发包者所在世界解析可交互的子零件，按声明序定位 `ITargetLockHost` 并调用 `isControlledBy(player)`。无效地址和越权请求直接丢弃。锁定由 `TargetLock` 按该宿主当前确认的观察源复核，清锁不检查获取能力或锁定间隔。座椅只用有效 `ViewInputPayload` 确认的设备或虚拟来源。下行由各宿主同步可空目标身份，座椅使用 `DATA_TARGET_LOCK_ID` 与 `optional_target_identity`。持锁来源与冻结距离仅在服务端，本地观测列表不传输。
 - **载具登记与挂入分开**：`VehicleCreatePayload` 逐车登记结构和 ID，`VehicleActivityPayload` 控制接收方的副本是否挂入。挂入前先补发已有运行时载荷；重挂不重发整车结构。
 - **结构序号寻址**。子系统和连接点都按所属子零件及序号定位。`SubPart#subsystemAt` 查询子系统声明序，`SubPart#getConnector(int)` 查询预设声明序后接动态孔创建序。填孔会压缩后续孔位序号，结构编辑须先于使用新顺序的状态到达。序号越界时整批拒收。交互区不序号化：`InteractBoxes` 由物理线程读（`LivingEntityEyesightAttachment` 的射线与碰撞回调）、主线程在销毁时清空，是并发容器且没有声明序；`SubsystemInteractPayload` 保持 `(子零件 ID, 交互区名)`。名字仍是存档键、翻译键与日志身份；弹药端的 `AmmoRef` 同样按结构序号编码（宿主 SubPart ID + 声明序序号），与子系统载荷同一口径。作业只在服务端按实例持有。
+- **推进器读数**　`SubsystemSyncPayload` 的字段表同步每台设备的步末推力、固定段状态和成功点火次数。全量建立基线，增量按次数差播放。中途安装时由部件存档提供初始计数。
 - **武器批次**　ProjectileTablePayload 在装配体和弹丸之前建立弹种编号。零号表示空值。SubsystemSyncPayload 的全量单独应用，增量只合并字段，FIRE 和 MARK 保持先后顺序。弹丸生成包按数字编号和三个 double 编码，只合并连续且位置完全相同的原点。
 - **业务处理在主线程**：由 `MainThreadPayloadHandler` 切换线程（`PayloadRegistrar` 的默认线程也是 `MAIN`）。解码和外层收包入口可以在网络线程；已由注册层调度的业务方法不必再 `enqueueWork`。无物理线程处理器。
 - **下行表现包与处理器分开**：载荷只定义数据、编解码和发送。双端注册绑定共通处理器，其签名和静态初始化不依赖客户端专属类型。爆炸与命中表现通过侧别判断后直接执行；需要独立客户端类时（如研究界面），只在客户端接收时转发，不在双端注册处绑定客户端类的方法引用。

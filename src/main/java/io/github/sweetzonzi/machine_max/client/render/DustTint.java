@@ -2,7 +2,6 @@ package io.github.sweetzonzi.machine_max.client.render;
 
 import cn.solarmoon.spark_core.particle.client.ParticleArray;
 import cn.solarmoon.spark_core.particle.client.ParticleMolangEnvironment;
-import cn.solarmoon.spark_core.particle.common.data.EmitterPreset;
 import cn.solarmoon.spark_core.particle.common.data.IEmitterComponent;
 import cn.solarmoon.spark_core.particle.common.data.ParticleEffectDefinition;
 import net.minecraft.client.Minecraft;
@@ -11,8 +10,6 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -66,18 +63,7 @@ record DustTint(float red, float green, float blue) implements IEmitterComponent
      */
     static ParticleEffectDefinition withParameters(ParticleEffectDefinition base, @Nullable DustTint color,
                                                    @Nullable IEmitterComponent parameters) {
-        var preset = base.getEmitterPreset();
-        // 形状组件在 onSpawn 中读取本次出生的参数，参数组件必须先执行。
-        var components = new ArrayList<IEmitterComponent>(preset.getAllComponents().length + 2);
-        if (parameters != null) components.add(parameters);
-        if (color != null && color != FALLBACK) components.add(color);
-        components.addAll(Arrays.asList(preset.getAllComponents()));
-        var colored = new EmitterPreset(components, preset.getDefinitions(), preset.hasLocalPosition(),
-                preset.hasLocalRotation(), preset.hasLocalVelocity(), preset.getSpawnRateExpr(),
-                preset.getMaxParticlesExpr(), preset.getExpirationExpr(), preset.getActiveTimeExpr(),
-                preset.getNumParticlesExpr());
-        return new ParticleEffectDefinition(base.getIdentifier(), base.getDescription(), colored,
-                base.getParticlePreset(), base.getCurves(), base.getEvents());
+        return EmitterInputs.prepend(base, parameters, color == FALLBACK ? null : color);
     }
 
     /**

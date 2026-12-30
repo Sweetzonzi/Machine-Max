@@ -58,12 +58,13 @@ public class GearboxSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public GearboxSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             float finalRatio,
             List<Float> ratios,
             float switchTime,
             List<String> ratioControlSignalKeys,
             GearBoxSoundAttr sounds) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.finalRatio = finalRatio;
         this.ratios = ratios;
         this.switchTime = switchTime;
@@ -73,6 +74,7 @@ public class GearboxSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<GearboxSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.FLOAT.optionalFieldOf("final_ratio", 10f).forGetter(GearboxSubsystemStaticAttr::getFinalRatio),
             Codec.list(Codec.FLOAT).optionalFieldOf("ratios", List.of(-3.5f, 3.5f, 2.5f, 1.7f, 1.4f, 1.1f)).forGetter(GearboxSubsystemStaticAttr::getRatios),
             Codec.FLOAT.optionalFieldOf("switch_time", 0.3f).forGetter(GearboxSubsystemStaticAttr::getSwitchTime),

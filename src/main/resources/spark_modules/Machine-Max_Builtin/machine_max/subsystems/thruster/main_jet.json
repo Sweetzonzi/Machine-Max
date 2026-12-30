@@ -1,0 +1,36 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:thruster",
+  "basic_durability": 60,
+  "max_thrust": 1000,
+  "response_time": 0.1,
+  "control_inputs": ["jet"],
+  "ignition": {
+    "impulse": 600,
+    "stages": [
+      {
+        "thrust": 1600,
+        "duration": 0.1
+      },
+      {
+        "thrust": 800,
+        "duration": 0.1
+      }
+    ]
+  },
+  "sounds": {
+    "on_ignite": {
+      "sound_id": "machine_max:projectile.fire.mini",
+      "range": 32
+    },
+    "working": {
+      "sound_id": "machine_max:subsystem.motor.elec_3000",
+      "range": 48
+    }
+  },
+  "particles": {
+    "on_ignite": ["machine_max:thruster_flash"],
+    "working": ["machine_max:thruster_plume"],
+    "on_destroyed": ["machine_max:burning_smoke"]
+  }
+}

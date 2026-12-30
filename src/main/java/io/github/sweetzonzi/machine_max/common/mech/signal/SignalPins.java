@@ -57,6 +57,9 @@ public final class SignalPins {
     /** 动力源油门开度。 */
     public static final SignalPin<Float> THROTTLE = register(
             new SignalPin<>("throttle", Float.class, SignalLane.VALUE, false));
+    /** 推进器的一次点火请求。可绑定玩家按键，发送方不负责施力。 */
+    public static final SignalPin<Void> IGNITE = register(
+            new SignalPin<>("ignite", Void.class, SignalLane.EVENT, true));
     /** 车轮驱动与转向控制。 */
     public static final SignalPin<WheelControlSignal> WHEEL_CONTROL = register(
             new SignalPin<>("wheel_control", WheelControlSignal.class, SignalLane.VALUE, false));

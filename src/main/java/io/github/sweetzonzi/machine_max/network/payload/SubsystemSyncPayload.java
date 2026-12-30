@@ -9,6 +9,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.jetbrains.annotations.NotNull;
 
@@ -21,6 +22,12 @@ public record SubsystemSyncPayload(
         UUID assemblyId, List<Entry> entries, boolean full, List<WeaponEvent> events
 ) implements CustomPacketPayload {
 
+    public SubsystemSyncPayload {
+        if (full && !events.isEmpty()) {
+            throw new IllegalArgumentException("全量子系统快照不能携带事件");
+        }
+    }
+
     public SubsystemSyncPayload(UUID assemblyId, List<Entry> entries) {
         this(assemblyId, entries, false, List.of());
     }
@@ -30,6 +37,7 @@ public record SubsystemSyncPayload(
         static Entry read(RegistryFriendlyByteBuf buffer) {
             int subPartId = buffer.readVarInt();
             int subsystemIndex = buffer.readVarInt();
+            if (subPartId < 0 || subsystemIndex < 0) throw new IllegalArgumentException("无效子系统地址");
             List<SynchedEntityData.DataValue<?>> values = new ArrayList<>();
             int id;
             while ((id = buffer.readUnsignedByte()) != 255) {
@@ -85,14 +93,23 @@ public record SubsystemSyncPayload(
     }
 
 
-    /** 客户端主线程。从值表或首个事件定位宿主，整批核验后才应用。 */
+    /** 客户端主线程按字段与武器事件查找首个仍归本装配体的宿主，空批或全部失效时忽略。 */
     public static void handler(final SubsystemSyncPayload payload, final IPayloadContext context) {
-        if (payload.entries.isEmpty() && payload.events.isEmpty()) return;
-        int start = payload.entries.isEmpty() ? payload.events.getFirst().part() : payload.entries.getFirst().subPartId();
-        var holder = ObjectManager.getDestroyableObject(context.player().level(), start);
-        if (holder instanceof SubPart subPart && subPart.part.assembly != null
-                && subPart.part.assembly.getAssemblyId().equals(payload.assemblyId())) {
-            subPart.part.assembly.getSubsystemController().mergeSyncBatch(payload);
+        Level level = context.player().level();
+        for (Entry entry : payload.entries) {
+            if (payload.route(level, entry.subPartId, entry.subsystemIndex)) return;
         }
+        for (WeaponEvent event : payload.events) {
+            if (payload.route(level, event.part(), event.index())) return;
+        }
+    }
+
+    private boolean route(Level level, int part, int index) {
+        var holder = ObjectManager.getDestroyableObject(level, part);
+        if (!(holder instanceof SubPart subPart) || subPart.subsystemAt(index) == null) return false;
+        var assembly = subPart.part.assembly;
+        if (assembly == null || !assembly.getAssemblyId().equals(assemblyId)) return false;
+        assembly.getSubsystemController().mergeSyncBatch(this);
+        return true;
     }
 }

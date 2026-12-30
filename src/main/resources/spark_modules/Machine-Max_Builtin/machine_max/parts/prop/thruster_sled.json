@@ -1,0 +1,163 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/part_definition_schema.json",
+  "icon": "machine_max:textures/icon/thruster_sled.png",
+  "max_stack_size": 1,
+  "variants": {
+    "default": {
+      "model": "machine_max:thruster_sled.geo",
+      "textures": "machine_max:textures/part/thruster_sled.png",
+      "animations": "machine_max:thruster_sled",
+      "controllers": "machine_max:empty",
+      "tags": [
+        "machine_max:type/land",
+        "machine_max:category/misc"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "durability": 1200,
+          "mass": 100,
+          "block_collision": "true",
+          "hit_boxes": {
+            "SledBody": {
+              "id": "frame",
+              "type": "box",
+              "material": "machine_max:structural_steel",
+              "thickness": 4
+            },
+            "LeftEngine": {
+              "id": "jet_left",
+              "type": "box",
+              "material": "machine_max:structural_steel",
+              "thickness": 4,
+              "subsystem": "subsystem.machine_max.main_left"
+            },
+            "RightEngine": {
+              "id": "jet_right",
+              "type": "box",
+              "material": "machine_max:structural_steel",
+              "thickness": 4,
+              "subsystem": "subsystem.machine_max.main_right"
+            }
+          },
+          "interact_boxes": {
+            "interact.machine_max.thruster_sled": {
+              "bone": "Board",
+              "signal_targets": {
+                "interact": ["subsystem.machine_max.seat"]
+              },
+              "interact_mode": "accurate"
+            }
+          },
+          "subsystems": {
+            "subsystem.machine_max.main_left": {
+              "type": "machine_max:thruster",
+              "definition": "machine_max:main_jet",
+              "apply_to": "assembly",
+              "force_at": "locator",
+              "locator": "jet_left",
+              "direction": [0, 0, 1],
+              "extra_locators": ["jet_left_aux"]
+            },
+            "subsystem.machine_max.main_right": {
+              "type": "machine_max:thruster",
+              "definition": "machine_max:main_jet",
+              "apply_to": "assembly",
+              "force_at": "locator",
+              "locator": "jet_right"
+            },
+            "subsystem.machine_max.seat": {
+              "type": "machine_max:seat",
+              "definition": "machine_max:thruster_pilot",
+              "locator": "pilot",
+              "control_group_preset": "machine_max:thruster_sled"
+            }
+          },
+          "connectors": {
+            "connector.machine_max.bottom": {
+              "locator": "bottom",
+              "definition": "machine_max:fixed_down"
+            }
+          }
+        }
+      }
+    },
+    "thruster_pulse": {
+      "model": "machine_max:thruster_sled.geo",
+      "textures": "machine_max:textures/part/thruster_sled.png",
+      "animations": "machine_max:thruster_sled",
+      "controllers": "machine_max:empty",
+      "tags": [
+        "machine_max:type/land",
+        "machine_max:category/misc"
+      ],
+      "sub_parts": {
+        "sub_part.machine_max.main": {
+          "durability": 1200,
+          "mass": 100,
+          "block_collision": "true",
+          "hit_boxes": {
+            "SledBody": {
+              "id": "frame",
+              "type": "box",
+              "material": "machine_max:structural_steel",
+              "thickness": 4
+            },
+            "LeftEngine": {
+              "id": "jet_left",
+              "type": "box",
+              "material": "machine_max:structural_steel",
+              "thickness": 4,
+              "subsystem": "subsystem.machine_max.main_left"
+            },
+            "RightEngine": {
+              "id": "jet_right",
+              "type": "box",
+              "material": "machine_max:structural_steel",
+              "thickness": 4,
+              "subsystem": "subsystem.machine_max.main_right"
+            }
+          },
+          "interact_boxes": {
+            "interact.machine_max.thruster_pulse": {
+              "bone": "Board",
+              "signal_targets": {
+                "interact": ["subsystem.machine_max.seat"]
+              },
+              "interact_mode": "accurate"
+            }
+          },
+          "subsystems": {
+            "subsystem.machine_max.main_left": {
+              "type": "machine_max:thruster",
+              "definition": "machine_max:pulse_jet",
+              "apply_to": "assembly",
+              "force_at": "locator",
+              "locator": "jet_left",
+              "direction": [0, 0, 1],
+              "extra_locators": ["jet_left_aux"]
+            },
+            "subsystem.machine_max.main_right": {
+              "type": "machine_max:thruster",
+              "definition": "machine_max:pulse_jet",
+              "apply_to": "assembly",
+              "force_at": "locator",
+              "locator": "jet_right"
+            },
+            "subsystem.machine_max.seat": {
+              "type": "machine_max:seat",
+              "definition": "machine_max:thruster_pilot",
+              "locator": "pilot",
+              "control_group_preset": "machine_max:thruster_sled"
+            }
+          },
+          "connectors": {
+            "connector.machine_max.bottom": {
+              "locator": "bottom",
+              "definition": "machine_max:fixed_down"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:thruster",
+  "basic_durability": 60,
+  "control_inputs": ["jet"],
+  "ignition": {
+    "impulse": 15
+  },
+  "sounds": {
+    "on_ignite": {
+      "sound_id": "machine_max:projectile.fire.mini",
+      "range": 32
+    }
+  },
+  "particles": {
+    "on_ignite": ["machine_max:thruster_flash"],
+    "on_destroyed": ["machine_max:burning_smoke"]
+  }
+}

@@ -65,6 +65,7 @@ public class LightingSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<LightingSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             LightType.CODEC.optionalFieldOf("light_type", LightType.BEAM).forGetter(LightingSubsystemStaticAttr::getLightType),
             Codec.FLOAT.optionalFieldOf("range", 16f).forGetter(LightingSubsystemStaticAttr::getRange),
             COLOR_CODEC.optionalFieldOf("color", Color.WHITE).forGetter(LightingSubsystemStaticAttr::getColor),
@@ -79,6 +80,7 @@ public class LightingSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public LightingSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             LightType lightType,
             float range,
             Color color,
@@ -90,7 +92,7 @@ public class LightingSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             LightAnimation animation,
             BasicSoundAttr sounds
     ) {
-        super(basicAttr, sounds);
+        super(basicAttr, sounds, particleAttr);
         this.lightType = lightType;
         this.range = Math.max(0f, range);
         this.color = color;

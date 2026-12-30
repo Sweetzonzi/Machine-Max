@@ -58,13 +58,13 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             return BASE_CODEC.decode(ops, input).flatMap(base ->
                     decodeOrient(ops, input).flatMap(orient ->
                             validateEngagement(new BasicAiSubsystemStaticAttr(
-                                    base.basicAttr(), base.observe(), base.decide(), orient, base.drive(), base.sounds()))));
+                                    base.basicAttr(), base.particleAttr(), base.observe(), base.decide(), orient, base.drive(), base.sounds()))));
         }
 
         @Override
         public <T> RecordBuilder<T> encode(BasicAiSubsystemStaticAttr attr, DynamicOps<T> ops, RecordBuilder<T> prefix) {
             RecordBuilder<T> builder = BASE_CODEC.encode(
-                    new Base(attr.getBasicAttr(), attr.observe, attr.decide, attr.drive, attr.sounds), ops, prefix);
+                    new Base(attr.getBasicAttr(), attr.getParticleAttr(), attr.observe, attr.decide, attr.drive, attr.sounds), ops, prefix);
             if (attr.orient.targetRelations().isEmpty()) return builder;
             DataResult<T> encoded = AiOrient.CODEC.encodeStart(ops, attr.orient);
             builder.withErrorsFrom(encoded);
@@ -81,6 +81,7 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     /** 型号里与 {@code orient} 无关的字段；只在解码/编码时成对搬运。 */
     private static final MapCodec<Base> BASE_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(Base::basicAttr),
+            BasicParticleAttr.FIELD.forGetter(Base::particleAttr),
             ObserveAttr.CODEC.fieldOf("observe").forGetter(Base::observe),
             DecideAttr.CODEC.codec().optionalFieldOf("decide", DecideAttr.DEFAULT).forGetter(Base::decide),
             DriveAttr.CODEC.optionalFieldOf("drive").forGetter(Base::drive),
@@ -91,15 +92,16 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      * 保存型号的基础属性、探测块、决策块、目标关系表与生命周期音效。内容值由编解码器校验。
      *
      * @param basicAttr 耐久与伤害传递等基础属性
+     * @param particleAttr 通用粒子配置
      * @param observe 探测块，给出扫描半径与重扫间隔
      * @param decide 决策块，缺省时按持续射击处理
      * @param orient 目标关系表；{@link AiOrient#EMPTY} 表示没有规则表
      * @param drive 驾驶块；为空表示这个型号不接管行驶
      * @param sounds 型号音效块：激活、停用、损毁等生命周期音效，以及锁定与脱锁提示音
      */
-    public BasicAiSubsystemStaticAttr(BasicAttr basicAttr, ObserveAttr observe, DecideAttr decide,
+    public BasicAiSubsystemStaticAttr(BasicAttr basicAttr, BasicParticleAttr particleAttr, ObserveAttr observe, DecideAttr decide,
                                       AiOrient orient, Optional<DriveAttr> drive, BasicAiSoundAttr sounds) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.observe = observe;
         this.decide = decide;
         this.orient = orient;
@@ -612,7 +614,7 @@ public final class BasicAiSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     }
 
     /** 型号里 {@code orient} 之外的字段，只在解码/编码时成对搬运。 */
-    private record Base(BasicAttr basicAttr, ObserveAttr observe, DecideAttr decide, Optional<DriveAttr> drive,
+    private record Base(BasicAttr basicAttr, BasicParticleAttr particleAttr, ObserveAttr observe, DecideAttr decide, Optional<DriveAttr> drive,
                         BasicAiSoundAttr sounds) {
     }
 

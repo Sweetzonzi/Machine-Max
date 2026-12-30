@@ -1,0 +1,84 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/thruster_dynamic_attr.json",
+  "title": "Fixed-axis thruster installation",
+  "description": "Each installation has independent controls and damage. All locators must belong to this subpart.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "const": "machine_max:thruster"
+    },
+    "definition": {
+      "$ref": "../../base/resource_location.schema.json"
+    },
+    "locator": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Main locator for the bound thrust axis and optional force application point."
+    },
+    "direction": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3,
+      "not": {
+        "items": {
+          "const": 0
+        }
+      },
+      "default": [0, 0, 1],
+      "description": "Local thrust direction at the main locator. Normalized on load. Exhaust points the opposite way."
+    },
+    "apply_to": {
+      "type": "string",
+      "enum": [
+        "assembly",
+        "sub_part"
+      ],
+      "default": "assembly",
+      "description": "Apply to installed dynamic bodies in the current physics space or just the host body."
+    },
+    "force_at": {
+      "type": "string",
+      "enum": [
+        "center",
+        "locator"
+      ],
+      "default": "center",
+      "description": "Center of mass of the selected target or the main locator."
+    },
+    "extra_locators": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "default": [],
+      "description": "Additional particle outlets. Exclude the main locator."
+    }
+  },
+  "required": [
+    "type",
+    "definition",
+    "locator"
+  ],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:thruster",
+      "definition": "machine_max:main_jet",
+      "apply_to": "assembly",
+      "force_at": "locator",
+      "locator": "jet_left",
+      "direction": [0, 0, 1],
+      "extra_locators": ["jet_left_aux"]
+    }
+  ]
+}

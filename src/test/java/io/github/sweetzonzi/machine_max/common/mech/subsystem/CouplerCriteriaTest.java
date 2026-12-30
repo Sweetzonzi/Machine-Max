@@ -78,17 +78,18 @@ class CouplerCriteriaTest {
     @Test
     void staticAttrEnforcesLockVsCaptureRearmDistanceAndDirectionalAxis() {
         BasicSubsystemStaticAttr.BasicAttr basic = new BasicSubsystemStaticAttr.BasicAttr(
-                20f, true, false, false, BasicSubsystemStaticAttr.BasicParticleAttr.DEFAULT);
+                20f, true, false, false);
+        var particles = BasicSubsystemStaticAttr.BasicParticleAttr.DEFAULT;
 
         // lock > capture 被拒绝
         assertThrows(IllegalArgumentException.class, () -> new CouplerSubsystemStaticAttr(
-                basic, 0.01f, 0.02f, 0f, 3f, 0.25f, 2f,
+                basic, particles, 0.01f, 0.02f, 0f, 3f, 0.25f, 2f,
                 CouplerSubsystemStaticAttr.DEFAULT_SEPARATION_IMPULSE, null, false, false,
                 CouplerSubsystemStaticAttr.CouplerSoundAttr.DEFAULT));
 
         // 旋转轴不可作分离方向
         assertThrows(IllegalArgumentException.class, () -> new CouplerSubsystemStaticAttr(
-                basic, 0.02f, 0.01f, 0f, 3f, 0.25f, 2f, 8f, Axis.XR, false, false,
+                basic, particles, 0.02f, 0.01f, 0f, 3f, 0.25f, 2f, 8f, Axis.XR, false, false,
                 CouplerSubsystemStaticAttr.CouplerSoundAttr.DEFAULT));
         assertThrows(IllegalArgumentException.class, () -> CouplerSubsystemStaticAttr.CODEC.codec().parse(
                 JsonOps.INSTANCE, JsonParser.parseString(
@@ -97,11 +98,11 @@ class CouplerCriteriaTest {
 
         // rearmDistance 取 capture 与 lock * rearmMultiplier 较大者
         CouplerSubsystemStaticAttr byLock = new CouplerSubsystemStaticAttr(
-                basic, 0.02f, 0.015f, 0f, 3f, 0.25f, 2f,
+                basic, particles, 0.02f, 0.015f, 0f, 3f, 0.25f, 2f,
                 CouplerSubsystemStaticAttr.DEFAULT_SEPARATION_IMPULSE, null, false, false,
                 CouplerSubsystemStaticAttr.CouplerSoundAttr.DEFAULT);
         CouplerSubsystemStaticAttr byCapture = new CouplerSubsystemStaticAttr(
-                basic, 0.04f, 0.01f, 0f, 3f, 0.25f, 2f,
+                basic, particles, 0.04f, 0.01f, 0f, 3f, 0.25f, 2f,
                 CouplerSubsystemStaticAttr.DEFAULT_SEPARATION_IMPULSE, null, false, false,
                 CouplerSubsystemStaticAttr.CouplerSoundAttr.DEFAULT);
         assertEquals(0.03f, byLock.rearmDistance(), 1e-6f);

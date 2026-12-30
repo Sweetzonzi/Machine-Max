@@ -16,6 +16,7 @@ public class MotorbikeControllerSubsystemStaticAttr extends CarControllerSubsyst
 
     public static final MapCodec<MotorbikeControllerSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.FLOAT.optionalFieldOf("min_steering_radius", 5.0f).forGetter(MotorbikeControllerSubsystemStaticAttr::getMinSteeringRadius),
             CarControllerSubsystemStaticAttr.STEERING_RADIUS_CODEC.optionalFieldOf("lateral_acceleration", CarControllerSubsystemStaticAttr.createDefaultLateralAccelerationMap()).forGetter(MotorbikeControllerSubsystemStaticAttr::getLateralAccelerationMap),
             CarControllerSubsystemStaticAttr.STEERING_RADIUS_CODEC.optionalFieldOf("max_drift_angular_velocity", CarControllerSubsystemStaticAttr.createDefaultMaxDriftAngularVelocityMap()).forGetter(MotorbikeControllerSubsystemStaticAttr::getMaxDriftAngularVelocityMap),
@@ -34,6 +35,7 @@ public class MotorbikeControllerSubsystemStaticAttr extends CarControllerSubsyst
      * <p>本方法仅保存静态配置，不访问物理世界。</p>
      *
      * @param basicAttr 子系统的通用静态属性
+     * @param particleAttr 通用粒子配置
      * @param minSteeringRadius 最小转向半径（m）
      * @param lateralAccelerationMap 车速（km/h）到期望侧向加速度（m/s²）的映射
      * @param maxDriftAngularVelocityMap 车速（km/h）到最大漂移角速度（°/s）的映射
@@ -47,6 +49,7 @@ public class MotorbikeControllerSubsystemStaticAttr extends CarControllerSubsyst
      */
     public MotorbikeControllerSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             float minSteeringRadius,
             TreeMap<Float, Float> lateralAccelerationMap,
             TreeMap<Float, Float> maxDriftAngularVelocityMap,
@@ -58,7 +61,7 @@ public class MotorbikeControllerSubsystemStaticAttr extends CarControllerSubsyst
             float correctionForceMultiplier,
             HandBrakeSoundAttr sounds
     ) {
-        super(basicAttr,
+        super(basicAttr, particleAttr,
                 minSteeringRadius,
                 lateralAccelerationMap,
                 maxDriftAngularVelocityMap,

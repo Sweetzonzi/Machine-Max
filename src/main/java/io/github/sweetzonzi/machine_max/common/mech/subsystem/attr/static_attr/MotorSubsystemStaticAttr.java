@@ -66,6 +66,7 @@ public class MotorSubsystemStaticAttr extends BasicSubsystemStaticAttr implement
 
     public static final MapCodec<MotorSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.STRING.optionalFieldOf("particle_locator", "").forGetter(MotorSubsystemStaticAttr::getParticleLocator),
             Codec.FLOAT.fieldOf("max_power").forGetter(MotorSubsystemStaticAttr::getMaxPower),
             Codec.FLOAT.optionalFieldOf("max_torque", 100f).forGetter(MotorSubsystemStaticAttr::getMaxTorque),
@@ -92,6 +93,7 @@ public class MotorSubsystemStaticAttr extends BasicSubsystemStaticAttr implement
 
     public MotorSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             String particleLocator,
             float maxPower,
             float maxTorque,
@@ -103,7 +105,7 @@ public class MotorSubsystemStaticAttr extends BasicSubsystemStaticAttr implement
             List<String> throttleInputKeys,
             MotorSoundAttr sounds
     ) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.particleLocator = particleLocator;
         this.maxPower = maxPower;
         this.maxTorque = maxTorque;

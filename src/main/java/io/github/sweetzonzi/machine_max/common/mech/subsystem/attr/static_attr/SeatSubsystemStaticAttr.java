@@ -42,6 +42,7 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<SeatSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.BOOL.optionalFieldOf("block_damage", false).forGetter(SeatSubsystemStaticAttr::isBlockDamage),
             Codec.BOOL.optionalFieldOf("render_passenger", true).forGetter(SeatSubsystemStaticAttr::isRenderPassenger),
             Vec3.CODEC.optionalFieldOf("passenger_scale", new Vec3(1, 1, 1)).forGetter(SeatSubsystemStaticAttr::getPassengerScale),
@@ -73,6 +74,7 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public SeatSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             boolean blockDamage,
             boolean renderPassenger,
             Vec3 passengerScale,
@@ -84,7 +86,7 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             BasicSoundAttr sounds,
             ResourceLocation defaultPassengerAnimation
     ) {
-        super(basicAttr, sounds);
+        super(basicAttr, sounds, particleAttr);
         this.blockDamage = blockDamage;
         //合法性检查
         if (!views.enableFirstPerson() && !views.enableThirdPerson())

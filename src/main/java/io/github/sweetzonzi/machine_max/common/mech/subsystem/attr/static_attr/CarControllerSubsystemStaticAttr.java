@@ -128,6 +128,7 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
 
     public static final MapCodec<CarControllerSubsystemStaticAttr> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
+            BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.FLOAT.optionalFieldOf("min_steering_radius", 5.0f).forGetter(CarControllerSubsystemStaticAttr::getMinSteeringRadius),
             STEERING_RADIUS_CODEC.optionalFieldOf("lateral_acceleration", createDefaultLateralAccelerationMap()).forGetter(CarControllerSubsystemStaticAttr::getLateralAccelerationMap),
             STEERING_RADIUS_CODEC.optionalFieldOf("max_drift_angular_velocity", createDefaultMaxDriftAngularVelocityMap()).forGetter(CarControllerSubsystemStaticAttr::getMaxDriftAngularVelocityMap),
@@ -163,6 +164,7 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      * <p>本方法直接保存配置，不访问物理世界，也不复制传入的映射与列表；调用方不应在发布后修改这些配置。</p>
      *
      * @param basicAttr 子系统的通用静态属性
+     * @param particleAttr 通用粒子配置
      * @param minSteeringRadius 最小转向半径（m）
      * @param lateralAccelerationMap 车速（km/h）到期望侧向加速度（m/s²）的映射
      * @param maxDriftAngularVelocityMap 车速（km/h）到最大漂移角速度（°/s）的映射
@@ -177,6 +179,7 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      */
     public CarControllerSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
+            BasicParticleAttr particleAttr,
             float minSteeringRadius,
             TreeMap<Float, Float> lateralAccelerationMap,
             TreeMap<Float, Float> maxDriftAngularVelocityMap,
@@ -190,7 +193,7 @@ public class CarControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             float antiRollDampingRatio,
             List<String> controlInputKeys,
             HandBrakeSoundAttr sounds) {
-        super(basicAttr, sounds.basicSounds());
+        super(basicAttr, sounds.basicSounds(), particleAttr);
         this.minSteeringRadius = minSteeringRadius;
         this.lateralAccelerationMap = lateralAccelerationMap;
         this.maxDriftAngularVelocityMap = maxDriftAngularVelocityMap;
