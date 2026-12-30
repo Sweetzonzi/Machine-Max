@@ -42,6 +42,12 @@
       "default": "auto",
       "description": "差速锁模式。true 持续请求锁止，false 保持开放，auto 按速差请求锁止，manual 读取控制信号。"
     },
+    "lock_torque": {
+      "type": "number",
+      "minimum": 0,
+      "default": 10000.0,
+      "description": "每个限滑摩擦副的额定扭矩（N·m），按传动箱输出端速比折算。"
+    },
     "diff_lock_sensitivity": {
       "type": "number",
       "minimum": 0,

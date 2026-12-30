@@ -47,14 +47,13 @@ def report_text(vehicle, source, gearbox, material, sol, reqs) -> str:
         push(f"| 驱动方式 | 履带 {sol.n_driven} 条（左右各一） |")
     else:
         push(f"| 驱动轮数 | {sol.n_driven} / {sol.n_total} |")
-    push(f"| 驱动端力矩上限 | {sol.max_drive_torque:,.0f} N·m |")
     push(f"| 驱动半径 | {sol.r:.5f} m（{'主动轮' if sol.drive_kind == 'track' else '轮面'}碰撞球） |")
     if sol.launch:
         push(f"| 一挡折算惯量（理想刚性轴系假设） | {sol.launch['equivalent_mass']:,.1f} kg = "
              f"{sol.launch['multiple']:.1f} 倍运行质量"
              f"（I {sol.launch['inertia']:g} kg·m² × i₁²/r²） |")
         if "stall_force" in sol.launch:
-            push(f"| 电机零速牵引力上限 | {sol.launch['stall_force'] / 1000:.2f} kN（一挡，含附着和轮端限幅） |")
+            push(f"| 电机零速牵引力上限 | {sol.launch['stall_force'] / 1000:.2f} kN（一挡，计入驱动轮附着） |")
     source_label = {"override": "`--cd-area` 指定",
                     "pack": "按各子零件气动点求和"}[sol.aero_source]
     push(f"| 前向气动面积 `Cd·A` | {sol.cd_area:.2f} m²（{source_label}） |")
@@ -95,7 +94,7 @@ def report_text(vehicle, source, gearbox, material, sol, reqs) -> str:
              f"{gearbox.final_ratio * sol.transmission_ratio:g} |")
     push("")
     push("## 档位")
-    push("| 档 | 总传动比 | 未夹紧 τ_w (N·m) | 可用 F_total (kN) | 牵引加速度上限 (m/s²) | 绑定约束 |")
+    push("| 档 | 总传动比 | 单端 τ_w (N·m) | 可用 F_total (kN) | 牵引加速度上限 (m/s²) | 绑定约束 |")
     push("|---|---|---|---|---|---|")
     for gear in sol.gears:
         push(f"| {gear['gear']} | {gear['ratio']:.2f} | {gear['tau_w']:.0f} | "
@@ -110,10 +109,10 @@ def report_text(vehicle, source, gearbox, material, sol, reqs) -> str:
         push(f"单档，总传动比 {ratios[0]:.2f}，无换挡损失")
     push("")
     if sol.drive_kind == "track":
-        push("档位表按峰值扭矩与左右履带平分估算，牵引力已受履带驱动力矩与附着上限约束；"
+        push("档位表按峰值扭矩与左右履带平分估算，牵引力按履带附着上限校核。"
              "加速度未扣行驶阻力。")
     else:
-        push("档位表按峰值扭矩和各轮均分载荷估算，牵引力已受轮端力矩与附着上限约束；"
+        push("档位表按峰值扭矩和各轮均分载荷估算，牵引力按驱动轮附着上限校核。"
              "加速度未扣行驶阻力。")
     push("")
     push("## 极速")
@@ -176,8 +175,7 @@ def report_json(vehicle, source, gearbox, material, sol, reqs) -> str:
         transmission=dict(source=sol.transmission.source if sol.transmission else None,
                           ratio=sol.transmission_ratio,
                           outputs=sol.transmission.ratios if sol.transmission else {}),
-        wheel=dict(kind=sol.drive_kind, max_drive_torque=sol.max_drive_torque,
-                   driven=sol.n_driven, total=sol.n_total, radius=sol.r),
+        wheel=dict(kind=sol.drive_kind, driven=sol.n_driven, total=sol.n_total, radius=sol.r),
         material=dict(source=material.source, c_rr=material.c_rr,
                       friction=list(material.friction_xy)),
         top_speed=dict(top=sol.top, upper=sol.top_upper),

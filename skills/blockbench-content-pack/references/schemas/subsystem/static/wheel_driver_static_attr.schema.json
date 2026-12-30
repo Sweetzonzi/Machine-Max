@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/wheel_driver_static_attr.json",
   "title": "轮驱动子系统静态属性",
-  "description": "轮驱动的静态属性，包括驱动力和转向特性。",
+  "description": "轮驱动的静态属性，包括制动与转向特性。",
   "definitions": {
     "StaticWheelRollingAxisAttr": {
       "type": "object",
@@ -12,29 +12,17 @@
           "description": "JSON Schema引用路径，用于编辑器智能提示和验证",
           "default": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json"
         },
-        "max_drive_force": {
-          "type": "number",
-          "minimum": 0,
-          "default": 10000.0,
-          "description": "最大驱动力，单位牛顿(N)。"
-        },
         "max_brake_force": {
           "type": "number",
           "minimum": 0,
           "default": 3500.0,
-          "description": "最大制动力，单位牛顿(N)。"
+          "description": "最大制动扭矩（N·m）。"
         },
         "max_hand_brake_force": {
           "type": "number",
           "minimum": 0,
           "default": 0.0,
-          "description": "最大手刹制动力，单位牛顿(N)。"
-        },
-        "max_rpm": {
-          "type": "number",
-          "minimum": 0,
-          "default": 30000.0,
-          "description": "最大转速，单位RPM。"
+          "description": "最大手刹扭矩（N·m）。"
         }
       },
       "additionalProperties": false
@@ -97,10 +85,8 @@
         { "$ref": "#/definitions/StaticWheelRollingAxisAttr" }
       ],
       "default": {
-        "max_drive_force": 10000.0,
         "max_brake_force": 3500.0,
-        "max_hand_brake_force": 0.0,
-        "max_rpm": 30000.0
+        "max_hand_brake_force": 0.0
       },
       "description": "滚动轴属性。"
     },
@@ -197,9 +183,7 @@
       "basic_durability": 40.0,
       "control_inputs": ["car_control"],
       "roll": {
-        "max_drive_force": 12000.0,
-        "max_brake_force": 4000.0,
-        "max_rpm": 2800.0
+        "max_brake_force": 4000.0
       },
       "steering": {
         "max_force": 3000.0,
@@ -211,9 +195,7 @@
       "basic_durability": 35.0,
       "control_inputs": ["car_control"],
       "roll": {
-        "max_drive_force": 10000.0,
-        "max_brake_force": 3500.0,
-        "max_rpm": 3000.0
+        "max_brake_force": 3500.0
       },
       "steering": {
         "max_force": 2500.0,

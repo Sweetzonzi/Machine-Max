@@ -71,7 +71,7 @@ public final class PowertrainWorld implements AutoCloseable {
                 default -> { }
             }
         }
-        for (var graph : active) graph.limitDrives(index);
+        for (var graph : active) graph.engage(index, dt);
     }
 
     /** @param space 本物理线程拥有的双精度顺序冲量世界 */
@@ -255,7 +255,7 @@ public final class PowertrainWorld implements AutoCloseable {
     }
 
     /**
-     * 物理线程施加本步源矩和离合容量。
+     * 物理线程施加本步源矩和折到源端的变速箱离合容量。
      * @param key 动力源
      * @param torque 净源矩，N·m
      * @param capacity 离合限矩，N·m

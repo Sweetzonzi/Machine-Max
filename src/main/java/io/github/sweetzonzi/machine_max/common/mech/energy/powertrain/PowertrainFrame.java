@@ -244,7 +244,7 @@ public final class PowertrainFrame {
         return solved(r) ? r.capacity : Double.NaN;
     }
 
-    /** 离合向下游交付的角冲量（N·m·s）。确认自由旋转时传递为零。 */
+    /** 源轴向下游交付的角冲量（N·m·s）。确认自由旋转时传递为零。 */
     public double clutchImpulse(ITorqueProvider source) {
         Reading r = find(source);
         return solved(r) ? (r.row < 0 ? 0 : r.control) : Double.NaN;
@@ -261,7 +261,7 @@ public final class PowertrainFrame {
     public boolean coupled(ITorqueProvider source, IDriveAxle axle) {
         Reading s = find(source);
         double k = gain(s, find(axle));
-        return Double.isFinite(k) && k != 0 && s.capacity > 0;
+        return Double.isFinite(k) && k != 0 && (s.shaft.inputClutch == null || s.capacity > 0);
     }
 
     public boolean transmitting(ITorqueProvider source, IDriveAxle axle, double tolerance) {

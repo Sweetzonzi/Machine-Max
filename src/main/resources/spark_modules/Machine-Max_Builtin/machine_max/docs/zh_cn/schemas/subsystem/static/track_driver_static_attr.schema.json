@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/track_driver_static_attr.json",
   "title": "履带驱动子系统静态属性",
-  "description": "履带驱动的静态属性：扭矩、制动与转速上限。",
+  "description": "履带驱动器的控制和制动属性。",
   "properties": {
     "particles": { "$ref": "particles.schema.json" },
     "$schema": {
@@ -47,12 +47,6 @@
       ],
       "description": "TrackControlSignal 输入频道，按优先级排列。"
     },
-    "max_drive_torque": {
-      "type": "number",
-      "minimum": 0,
-      "default": 30000.0,
-      "description": "滚动关节的最大驱动扭矩，单位 N·m。"
-    },
     "max_brake_torque": {
       "type": "number",
       "minimum": 0,
@@ -64,12 +58,6 @@
       "minimum": 0,
       "default": 20000.0,
       "description": "最大驻车制动扭矩，单位 N·m。"
-    },
-    "max_speed": {
-      "type": "number",
-      "minimum": 0,
-      "default": 120.0,
-      "description": "被驱动轮的最大角速度，单位 rad/s。"
     }
   },
   "required": [
@@ -80,10 +68,8 @@
     {
       "type": "machine_max:track_driver",
       "basic_durability": 40,
-      "max_drive_torque": 30000,
       "max_brake_torque": 20000,
-      "max_hand_brake_torque": 20000,
-      "max_speed": 120
+      "max_hand_brake_torque": 20000
     }
   ]
 }

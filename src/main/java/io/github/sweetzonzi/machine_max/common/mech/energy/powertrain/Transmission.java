@@ -31,6 +31,7 @@ final class Transmission {
 
         List<double[]> rows = new ArrayList<>();
         List<Actuator> controls = new ArrayList<>();
+        boolean drivesAxle = physical.stream().anyMatch(shaft -> shaft.kind == Kind.AXLE);
         for (Shaft s : shafts) {
             double[] row = new double[members.size()];
             row[column.get(s.key)] = 1;
@@ -38,8 +39,8 @@ final class Transmission {
             rows.add(row);
         }
         for (Shaft s : members) {
-            // 单独的源按自身惯量自由旋转，离合行断开。
-            if (s.kind == Kind.AXLE || s.kind == Kind.SOURCE && members.size() > 1) {
+            // 自由输入轴没有通向轮端的传力行，转子间的共轴约束由装图阶段提交。
+            if (s.kind == Kind.AXLE || s.kind == Kind.SOURCE && drivesAxle) {
                 double[] row = new double[members.size()];
                 row[column.get(s.key)] = 1;
                 if (s.kind == Kind.SOURCE) {

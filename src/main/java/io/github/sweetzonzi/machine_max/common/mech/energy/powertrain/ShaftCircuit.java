@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.energy.powertrain;
 
+import com.jme3.bullet.objects.PhysicsRigidBody;
+
 import java.util.*;
 
 /**
@@ -16,7 +18,7 @@ public final class ShaftCircuit {
     public enum Kind { SOURCE, GEAR, DIFFERENTIAL, AXLE }
     public enum State { READY, OPEN, BROKEN, WAITING, INVALID, CYCLE }
 
-    /** 空槽表示动力源离合或轮端制动。差速锁按相对于首输出的槽名寻址。 */
+    /** 空槽表示动力源传力行或轮端制动。差速锁按相对于首输出的槽名寻址。 */
     public record Actuator(Key key, String slot) {}
 
     private final List<List<Shaft>> components;
@@ -78,11 +80,34 @@ public final class ShaftCircuit {
             }
         }
         Map<Key, List<Key>> adjacent = new HashMap<>();
+        Map<PhysicsRigidBody, Key> hubs = new IdentityHashMap<>();
+        Map<Key, Key> freeInputs = new HashMap<>();
         for (Shaft n : nodes.values()) {
             State state = result.get(n.key);
             if (state != State.READY && n.kind != Kind.SOURCE) continue;
             if (n.kind == Kind.SOURCE && (n.available != State.READY || n.conflict)) continue;
             List<Key> links = adjacent.computeIfAbsent(n.key, k -> new ArrayList<>());
+            // 同一轮毂刚体上的制动反矩会改变所有轮轴的相对转速。把这些行放进同一求解块，
+            // 防止最后一次迭代中随动轮制动破坏驱动轮的刚接关系。传动系数仍只由输出槽决定。
+            if (n.kind == Kind.AXLE && n.body != null) {
+                Key first = hubs.putIfAbsent(n.body, n.key);
+                if (first != null) {
+                    links.add(first);
+                    adjacent.get(first).add(n.key);
+                }
+            }
+            // 换挡只分离箱内离合。同接该输入轴的转子在断流期间保持共轴。
+            if (n.kind == Kind.SOURCE && state != State.READY && n.connection == State.READY
+                    && n.outputs.size() == 1) {
+                Shaft next = nodes.get(n.outputs.getFirst().target);
+                if (next != null && next.kind == Kind.GEAR && next.gearReady) {
+                    Key first = freeInputs.putIfAbsent(next.key, n.key);
+                    if (first != null) {
+                        links.add(first);
+                        adjacent.get(first).add(n.key);
+                    }
+                }
+            }
             if (state == State.READY) for (var e : n.outputs) {
                 links.add(e.target);
                 adjacent.computeIfAbsent(e.target, k -> new ArrayList<>()).add(n.key);
@@ -123,6 +148,6 @@ public final class ShaftCircuit {
 
     /** @return 各节点到物理末端的状态，READY 不保证离合已施加扭矩 */
     public Map<Key, State> states() { return states; }
-    /** @return 彼此无传动关系的求解分量 */
+    /** @return 按传动接线与轮毂刚体耦合划分的求解分量 */
     List<List<Shaft>> components() { return components; }
 }

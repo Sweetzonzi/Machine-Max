@@ -20,9 +20,10 @@ final class PowertrainGraph {
     private final Map<Actuator, Integer> rowIndices = new HashMap<>();
     private final double[] speeds, multipliers;
     private final Shaft[] rowOwners;
-    private final double[] capacities, lockMax;
-    private final double[][] leverage;
-    private final double[] maxTorque, maxSpeed;
+    private final double[] capacities;
+    private final int[] commonInput;
+    private final double[] inputGain;
+    private final int[] sourceColumn;
     RotaryGraph solver;
     long generation;
     boolean accepting;
@@ -38,78 +39,84 @@ final class PowertrainGraph {
         multipliers = new double[rows.length];
         rowOwners = new Shaft[rows.length];
         capacities = new double[rows.length];
-        lockMax = new double[rows.length];
-        leverage = new double[rows.length][ports.length];
-        maxTorque = new double[ports.length];
-        maxSpeed = new double[ports.length];
+        commonInput = new int[rows.length];
+        inputGain = new double[rows.length];
+        sourceColumn = new int[rows.length];
+        Arrays.fill(sourceColumn, -1);
         for (int i = 0; i < ports.length; i++) {
             Shaft shaft = transmission.ports[i];
-            if (shaft.system() instanceof IDriveAxle axle) {
-                maxTorque[i] = axle.maxDriveTorque();
-                maxSpeed[i] = axle.maxDriveSpeed();
-            }
             ports[i] = shaft.joint == null ? builder.absoluteRotor(shaft.source.rotor(), shaft.body)
                     : builder.axle(shaft.joint, 0, 1);
         }
+        // 自由输入轴只有转子端口。刚接反力计入各自的转子冲量，下游传递量为零。
+        if (rows.length == 0) {
+            for (int i = 1; i < ports.length; i++) {
+                double gain = transmission.ports[i].outputs.getFirst().ratio
+                        / transmission.ports[0].outputs.getFirst().ratio;
+                builder.rigid(ports[i].times(1), ports[0].times(-gain));
+            }
+        }
+        Map<GearboxSubsystem, Integer> inputs = new IdentityHashMap<>();
         for (int r = 0; r < rows.length; r++) {
+            var actuator = transmission.limits[r];
+            rowIndices.put(actuator, r);
+            for (Shaft shaft : members)
+                if (shaft.key.equals(actuator.key())) rowOwners[r] = shaft;
+            Shaft owner = rowOwners[r];
+            commonInput[r] = r;
+            inputGain[r] = 1;
+            boolean source = owner.kind == Kind.SOURCE;
+            if (source) {
+                int column = 0;
+                while (transmission.ports[column] != owner) column++;
+                sourceColumn[r] = column;
+                // 共箱输入先刚性并轴，只有一条摩擦约束跨过离合。保持每个转子的独立惯量。
+                Integer lead = owner.inputClutch == null ? null : inputs.putIfAbsent(owner.inputClutch, r);
+                if (lead != null) {
+                    commonInput[r] = lead;
+                    inputGain[r] = owner.inputRatio / rowOwners[lead].inputRatio;
+                    rows[r] = builder.rigid(ports[column].times(1), ports[sourceColumn[lead]].times(-inputGain[r]));
+                    continue;
+                }
+            }
             List<RotaryGraph.Term> terms = new ArrayList<>();
             for (int i = 0; i < ports.length; i++) {
                 double c = transmission.reduced.coefficient(r, i);
                 if (c != 0) terms.add(ports[i].times(c));
             }
-            rows[r] = builder.clutch(terms.toArray(RotaryGraph.Term[]::new));
-            rowIndices.put(transmission.limits[r], r);
-            for (Shaft shaft : members)
-                if (shaft.key.equals(transmission.limits[r].key())) rowOwners[r] = shaft;
-            double limit = Double.POSITIVE_INFINITY;
-            for (int i = 0; i < ports.length; ++i) {
-                if (transmission.ports[i].kind != Kind.AXLE) continue;
-                double gain = Math.abs(transmission.reduced.coefficient(r, i)) * transmission.reduced.capacity(r, 1);
-                leverage[r][i] = gain;
-                if (gain > 0) limit = Math.min(limit, maxTorque[i] / gain);
-            }
-            if (Double.isFinite(limit)) lockMax[r] = limit;
+            var termsArray = terms.toArray(RotaryGraph.Term[]::new);
+            rows[r] = source && owner.inputClutch == null ? builder.rigid(termsArray) : builder.clutch(termsArray);
         }
     }
 
     /**
-     * 物理线程按消元后的力矩系数同时约束所有源和限滑行。最坏同向叠加不能超过轮端额定值。
-     * 行车制动、驻车制动使用独立的摩擦行，不占驱动预算。
-     * @param index 本步有效的安装索引
+     * 物理线程汇总同一变速箱输入侧的接合容量，独立提交各差速器的限滑摩擦矩。
+     * @param index 本步的安装索引
+     * @param dt 正的子步时长，s
      */
-    void limitDrives(Map<Key, Shaft> index) {
+    void engage(Map<Key, Shaft> index, double dt) {
+        Arrays.fill(capacities, 0);
         for (int r = 0; r < rows.length; ++r) {
             Shaft owner = rowOwners[r];
-            if (owner.kind == Kind.SOURCE) {
-                capacities[r] = owner.requestedClutch();
+            if (owner.inputClutch != null) {
+                owner.request = owner.clutchRequest(owner.startSpeed, owner.driveTorque, dt, owner.spinUpTorque);
+                capacities[commonInput[r]] += Math.abs(inputGain[r]) * owner.request;
             } else if (owner.system() instanceof TransmissionSubsystem diff) {
                 double spread = 0;
                 for (int j = 0; j < owner.outputs.size(); ++j) {
                     var out = owner.outputs.get(j);
                     spread = Math.max(spread, Math.abs(index.get(out.target).lastSpeed() * out.ratio - owner.lastSpeed()));
                 }
-                capacities[r] = lockMax[r] * diff.lockFraction(owner.lastSpeed(), spread);
+                capacities[r] = diff.attr.staticAttribute.lockTorque * diff.lockFraction(owner.lastSpeed(), spread);
+                limit(r, capacities[r]);
             }
         }
-        for (int i = 0; i < ports.length; ++i) {
-            Shaft wheel = transmission.ports[i];
-            if (wheel.kind != Kind.AXLE) continue;
-            double budget = Math.abs(wheel.lastSpeed()) < maxSpeed[i] ? maxTorque[i] : 0;
-            limitWheel(leverage, capacities, i, budget);
+        for (int r = 0; r < rows.length; r++) {
+            if (rowOwners[r].inputClutch == null) continue;
+            var owner = rowOwners[r];
+            owner.clutchLimit = capacities[commonInput[r]] / Math.abs(inputGain[r]);
+            if (commonInput[r] == r) limit(r, owner.clutchLimit);
         }
-        for (int r = 0; r < rows.length; ++r) {
-            if (rowOwners[r].kind == Kind.SOURCE) rowOwners[r].capDrive(capacities[r]);
-            if (rowOwners[r].kind == Kind.DIFFERENTIAL) limit(r, capacities[r]);
-        }
-    }
-
-    /** 生产与试算按同一轮端顺序缩放整行容量。反向贡献也占用预算。 */
-    static void limitWheel(double[][] gains, double[] capacity, int axle, double budget) {
-        double demand = 0;
-        for (int r = 0; r < capacity.length; r++) demand += Math.abs(gains[r][axle]) * capacity[r];
-        if (demand <= budget) return;
-        for (int r = 0; r < capacity.length; r++)
-            if (gains[r][axle] != 0) capacity[r] *= budget / demand;
     }
 
     boolean matches(List<Shaft> group) {
@@ -158,7 +165,9 @@ final class PowertrainGraph {
 
     void limit(int row, double nm) {
         if (!accepting) throw new IllegalStateException("No prepared substep");
-        solver.capacity(rows[row], transmission.reduced.capacity(row, nm));
+        if (sourceColumn[row] >= 0 && rowOwners[row].inputClutch == null) return;
+        int lead = commonInput[row];
+        solver.capacity(rows[lead], transmission.reduced.capacity(lead, nm * Math.abs(inputGain[row])));
     }
 
     double impulse(Actuator control) {
@@ -183,7 +192,12 @@ final class PowertrainGraph {
         return -1;
     }
 
-    double driveLimit(int row) { return capacities[row]; }
+    /**
+     * 物理线程读取本步限滑行提交值。
+     * @param row 差速器在本图中的有效约束行号
+     * @return 限滑容量，单位 N·m，开放时为零
+     */
+    double lockCapacity(int row) { return capacities[row]; }
 
     double lockTransfer(int axle) {
         double impulse = 0;
@@ -205,7 +219,12 @@ final class PowertrainGraph {
         for (int i = 0; i < ports.length; ++i) {
             transmission.ports[i].publish(speeds[i], solver.impulse(ports[i]));
         }
-        for (int r = 0; r < rows.length; ++r) multipliers[r] = solver.multiplier(rows[r]);
+        // 并轴约束重排了输入行。逐个转子用其真实反冲量还原消元前各条传力路径。
+        for (int r = 0; r < rows.length; ++r) {
+            int source = sourceColumn[r];
+            multipliers[r] = source < 0 ? solver.multiplier(rows[r])
+                    : -solver.impulse(ports[source]) / transmission.reduced.coefficient(r, source);
+        }
         for (int i = 0; i < transmission.shafts.length; ++i) {
             transmission.shafts[i].publish(transmission.reduced.speed(i, speeds),
                     transmission.reduced.impulse(i, multipliers));

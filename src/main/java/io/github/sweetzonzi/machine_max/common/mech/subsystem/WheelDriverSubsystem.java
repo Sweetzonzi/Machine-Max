@@ -170,12 +170,6 @@ public class WheelDriverSubsystem extends BasicSubsystem implements IDriveAxle {
         return rolling.speed(connector == null ? null : connector.joint);
     }
 
-    @Override
-    public double maxDriveTorque() { return attr.staticAttribute.rollingAxis.maxForce(); }
-
-    @Override
-    public double maxDriveSpeed() { return attr.staticAttribute.rollingAxis.maxRpm() * Math.PI / 30; }
-
     /**
      * 物理线程：轮毂自身及一跳胎面的最大激活半径（m），无轮面时为 0。
      * 胎面连接的 y/z 平移和 yr/zr 旋转须锁定；x/xr 可带自由度或弹簧阻尼。

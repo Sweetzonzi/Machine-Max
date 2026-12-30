@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/wheel_driver_static_attr.json",
   "title": "Wheel Driver Subsystem Static Attributes",
-  "description": "Static attributes of the wheel driver, including driving force and steering characteristics.",
+  "description": "Static attributes of the wheel driver, including braking and steering characteristics.",
   "definitions": {
     "StaticWheelRollingAxisAttr": {
       "type": "object",
@@ -12,29 +12,17 @@
           "description": "JSON Schema reference path, used for editor intelligent suggestions and validation",
           "default": "../../docs/en_us/schemas/subsystem/subsystem_static_attr.schema.json"
         },
-        "max_drive_force": {
-          "type": "number",
-          "minimum": 0,
-          "default": 10000.0,
-          "description": "Maximum driving force, in newtons (N)."
-        },
         "max_brake_force": {
           "type": "number",
           "minimum": 0,
           "default": 3500.0,
-          "description": "Maximum braking force, in newtons (N)."
+          "description": "Maximum braking torque (N·m)."
         },
         "max_hand_brake_force": {
           "type": "number",
           "minimum": 0,
           "default": 0.0,
-          "description": "Maximum handbrake force, in newtons (N)."
-        },
-        "max_rpm": {
-          "type": "number",
-          "minimum": 0,
-          "default": 30000.0,
-          "description": "Maximum rotational speed, in RPM."
+          "description": "Maximum parking brake torque (N·m)."
         }
       },
       "additionalProperties": false
@@ -97,10 +85,8 @@
         { "$ref": "#/definitions/StaticWheelRollingAxisAttr" }
       ],
       "default": {
-        "max_drive_force": 10000.0,
         "max_brake_force": 3500.0,
-        "max_hand_brake_force": 0.0,
-        "max_rpm": 30000.0
+        "max_hand_brake_force": 0.0
       },
       "description": "Rolling axis attributes."
     },
@@ -197,9 +183,7 @@
       "basic_durability": 40.0,
       "control_inputs": ["car_control"],
       "roll": {
-        "max_drive_force": 12000.0,
-        "max_brake_force": 4000.0,
-        "max_rpm": 2800.0
+        "max_brake_force": 4000.0
       },
       "steering": {
         "max_force": 3000.0,
@@ -211,9 +195,7 @@
       "basic_durability": 35.0,
       "control_inputs": ["car_control"],
       "roll": {
-        "max_drive_force": 10000.0,
-        "max_brake_force": 3500.0,
-        "max_rpm": 3000.0
+        "max_brake_force": 3500.0
       },
       "steering": {
         "max_force": 2500.0,

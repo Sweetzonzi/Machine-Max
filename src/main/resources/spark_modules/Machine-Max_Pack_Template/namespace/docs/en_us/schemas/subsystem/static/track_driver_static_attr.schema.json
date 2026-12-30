@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/static/track_driver_static_attr.json",
   "title": "Track Driver Subsystem Static Attributes",
-  "description": "Static attributes of the track driver: torque, brake and speed limits.",
+  "description": "Control and braking settings for the track driver.",
   "properties": {
     "particles": { "$ref": "particles.schema.json" },
     "$schema": {
@@ -47,12 +47,6 @@
       ],
       "description": "TrackControlSignal input channels, ordered by priority."
     },
-    "max_drive_torque": {
-      "type": "number",
-      "minimum": 0,
-      "default": 30000.0,
-      "description": "Maximum drive torque at the rolling joint, in N*m."
-    },
     "max_brake_torque": {
       "type": "number",
       "minimum": 0,
@@ -64,12 +58,6 @@
       "minimum": 0,
       "default": 20000.0,
       "description": "Maximum parking brake torque, in N*m."
-    },
-    "max_speed": {
-      "type": "number",
-      "minimum": 0,
-      "default": 120.0,
-      "description": "Maximum driven wheel angular speed, in rad/s."
     }
   },
   "required": [
@@ -80,10 +68,8 @@
     {
       "type": "machine_max:track_driver",
       "basic_durability": 40,
-      "max_drive_torque": 30000,
       "max_brake_torque": 20000,
-      "max_hand_brake_torque": 20000,
-      "max_speed": 120
+      "max_hand_brake_torque": 20000
     }
   ]
 }

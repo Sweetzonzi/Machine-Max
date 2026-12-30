@@ -3,10 +3,8 @@
   "type": "machine_max:wheel_driver",
   "basic_durability": 30,
   "roll": {
-    "max_drive_force": 1600.0,
     "max_brake_force": 1400.0,
-    "max_hand_brake_force": 0.0,
-    "max_rpm": 2500.0
+    "max_hand_brake_force": 0.0
   },
   "steering": {
     "max_force": 2000.0,

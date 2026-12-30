@@ -54,6 +54,8 @@ public final class PowertrainWiring {
 
         // 仅在构建快照时写入。下标不跨接线代次，子系统上不保存图节点。
         final int index;
+        GearboxSubsystem inputClutch;
+        double inputRatio = 1;
         private List<ITorqueProvider> sources = List.of();
         private List<GearboxSubsystem> gearboxes = List.of();
         private List<IDriveAxle> axles = List.of();
@@ -134,6 +136,29 @@ public final class PowertrainWiring {
                 group.add(member);
             }
             groups.add(List.copyOf(group));
+        }
+        // 同一箱前的动力源共用一根输入轴。只沿唯一输出穿过固定减速级，空挡不改接线。
+        Set<GearboxSubsystem> engineInputs = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Mount source : mounts) {
+            if (source.kind != Kind.SOURCE) continue;
+            Mount input = source;
+            double ratio = 1;
+            for (int i = 0; i < mounts.size() && input.outputs.size() == 1; i++) {
+                var out = input.outputs.getFirst();
+                ratio *= out.ratio;
+                input = out.destination;
+                if (input == null || input.kind == Kind.AXLE) break;
+                if (input.system instanceof GearboxSubsystem box) {
+                    source.inputClutch = box;
+                    source.inputRatio = ratio;
+                    if (source.system instanceof EngineSubsystem) engineInputs.add(box);
+                    break;
+                }
+            }
+        }
+        for (Mount source : mounts) {
+            if (source.inputClutch != null && !engineInputs.contains(source.inputClutch))
+                source.inputClutch = null;
         }
     }
 

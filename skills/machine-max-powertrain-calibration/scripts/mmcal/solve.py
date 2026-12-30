@@ -25,7 +25,6 @@ class Solution:
     drive_kind: str
     n_driven: int
     n_total: int
-    max_drive_torque: float
     area: tuple
     area_sum: tuple
     cd_area: float
@@ -55,23 +54,12 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
     if drive["kind"] == "wheel" and len(radii) > 1:
         notes.append(f"轮面半径不唯一 {radii}，按最大者 {r:.5f} 计算")
 
-    # 只有 max_drive_torque > 0 的驱动端被驱动；其余是随动轮，只分担质量。
-    ends = drive["ends"]
-    driven = [e for e in ends if e.max_drive_torque > 0] or ends
+    driven = drive["ends"]
     n_driven = len(driven)
-    n_total = max(int(drive["total"]), len(ends), n_driven)
-    drive_limits = [e.max_drive_torque for e in driven]
-    limit_per_end = min(drive_limits)
-    if len({round(x, 3) for x in drive_limits}) > 1:
-        notes.append(f"驱动端力矩上限不一致 {sorted({round(x, 1) for x in drive_limits})}，"
-                     f"按等比开放差速器估算，每端取最小上限")
+    n_total = max(int(drive["total"]), n_driven)
     if n_driven < n_total:
         notes.append(f"{n_total} 个车轮里 {n_driven} 个被驱动，"
                      f"附着上限按驱动轮占比 {n_driven / n_total:.2f} 折算")
-
-    # 最高档能跑多快还有一条独立上限：驱动轮的角速度上限。
-    speed_caps = [(e.max_speed * r, e.kind) for e in driven if e.max_speed is not None]
-    v_cap, cap_kind = min(speed_caps) if speed_caps else (None, None)
 
     # 挡位之后的固定减速：变速箱终传比 × 传动箱减速比。
     trans_ratio = transmission.driven_ratio({e.name for e in driven}, notes) \
@@ -118,14 +106,8 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
         total_ratio = ratio * stage_ratio
         tau_w = source.max_torque * total_ratio / n_driven
         source_force = source.max_torque * total_ratio / r
-        motor_force = min(tau_w, limit_per_end) * n_driven / r
-        force = min(motor_force, grip)
-        if grip < motor_force:
-            bound = "附着"
-        elif motor_force < source_force:
-            bound = "轮端夹紧"
-        else:
-            bound = "动力源"
+        force = min(source_force, grip)
+        bound = "附着" if grip < source_force else "动力源"
         gears.append(dict(gear=index, ratio=total_ratio, tau_w=tau_w,
                           force=force, accel=force / mass, bound=bound))
 
@@ -150,8 +132,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
         tau = source.net_torque(rpm)
         if tau <= 0:
             return 0.0
-        tau_w = tau * total_ratio / n_driven
-        return min(tau_w, limit_per_end) * n_driven / r
+        return tau * total_ratio / r
 
     if launch and isinstance(source, Motor):
         launch["stall_force"] = min(grip, traction(0, gears[0]["ratio"]))
@@ -175,8 +156,6 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
             total_ratio = ratio * stage_ratio
             speed_per_rpm = math.pi / 30 * r / total_ratio
             v_red = source.red_line_rpm * speed_per_rpm
-            if v_cap is not None:
-                v_red = min(v_red, v_cap)
             speeds = {v_red * (i / steps) for i in range(steps + 1)}
             speeds.update(min(v_red, rpm * speed_per_rpm) for rpm in source.speeds)
             speeds.add(min(v_red, source.max_power_rpm * speed_per_rpm))
@@ -204,9 +183,6 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
         total_ratio = gears[gear - 1]["ratio"]
         red_top = source.red_line_rpm * math.pi / 30 * r / total_ratio
         bound = "红线" if abs(v - red_top) < 0.05 else "功率"
-        if v_cap is not None and v >= v_cap - 1e-6:
-            v, bound = v_cap, "履带转速" if cap_kind == "track" else "车轮转速"
-            rpm = v * total_ratio / r * 30 / math.pi
         return dict(
             kmh=v * KMH, gear=gear, rpm=rpm,
             red_kmh=red_top * KMH,
@@ -232,7 +208,7 @@ def solve(vehicle: Vehicle, source: PowerCurve, gearbox, drive: dict,
 
     return Solution(curb_mass=vehicle.mass, occupant_mass=occupant_mass, mass=mass,
                     r=r, drive_kind=drive["kind"],
-                    n_driven=n_driven, n_total=n_total, max_drive_torque=limit_per_end,
+                    n_driven=n_driven, n_total=n_total,
                     area=area, area_sum=tuple(area_sum),
                     cd_area=cd_area, aero_source=aero_source,
                     c_rr=c_rr, mu=mu, gears=gears, top=top, top_upper=top_upper, launch=launch,

@@ -42,6 +42,12 @@
       "default": "auto",
       "description": "Use true to request locking continuously, false for an open differential, auto for speed-based locking or manual for signal control."
     },
+    "lock_torque": {
+      "type": "number",
+      "minimum": 0,
+      "default": 10000.0,
+      "description": "Rated torque per limited-slip clutch in N·m, referred to the geared output shafts."
+    },
     "diff_lock_sensitivity": {
       "type": "number",
       "minimum": 0,

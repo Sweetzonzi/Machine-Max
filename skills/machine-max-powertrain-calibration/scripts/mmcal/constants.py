@@ -16,6 +16,6 @@ DEFAULT_ENGINE = dict(idle_rpm=500.0, idle_rpm_torque_ratio=0.5,
                       inertia=0.2, damping_factors=[5.0, 0.011, 0.000007])
 DEFAULT_MOTOR = dict(inertia=0.04, damping_factors=[0.18, 0.00055, 0.0000003])
 DEFAULT_GEARBOX = dict(final_ratio=10.0, ratios=[-3.5, 3.5, 2.5, 1.7, 1.4, 1.1], switch_time=0.3)
-DEFAULT_WHEEL = dict(max_rpm=30000.0, max_drive_force=10000.0, max_brake_force=3500.0, max_hand_brake_force=0.0)
-DEFAULT_TRACK = dict(max_drive_torque=30000.0, max_brake_torque=20000.0,
-                     max_hand_brake_torque=20000.0, max_speed=120.0)
+DEFAULT_WHEEL = dict(max_brake_force=3500.0, max_hand_brake_force=0.0)
+DEFAULT_TRACK = dict(max_brake_torque=20000.0,
+                     max_hand_brake_torque=20000.0)

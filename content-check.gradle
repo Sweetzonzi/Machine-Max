@@ -2236,7 +2236,7 @@ tasks.register('checkContent') {
                                             '（车能开能刹，打方向没反应）；运行时的兜底是改用车控宿主子零件的' +
                                             '质心当转向中心并打一条 WARN，质心也落在这根轴上时照样打不动，' +
                                             '能退回来的代价是转弯半径翻倍；给不转向的车轮补 wheel_driver，' +
-                                            '型号的 max_drive_force 与 steering.max_force 写 0，只留制动力矩与手刹力矩'
+                                            '将 steering.max_force 设为 0。随动轮不接动力输出，按需填写脚刹和手刹力矩'
                                 }
                             }
                         }

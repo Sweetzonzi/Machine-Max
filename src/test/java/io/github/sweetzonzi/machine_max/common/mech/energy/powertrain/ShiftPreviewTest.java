@@ -89,15 +89,15 @@ class ShiftPreviewTest {
     }
 
     @Test
-    void opposingInputsAndLockShareWheelLimitInAxleOrder() {
-        double[][] gains = {{3, 1}, {-2, 0}, {1, -1}};
-        double[] capacity = {120, 100, 40};
-        PowertrainGraph.limitWheel(gains, capacity, 0, 450);
-        assertArrayEquals(new double[]{90, 75, 30}, capacity, 1e-10);
-        PowertrainGraph.limitWheel(gains, capacity, 1, 60);
-        assertArrayEquals(new double[]{45, 75, 15}, capacity, 1e-10);
-        PowertrainGraph.limitWheel(gains, capacity, 0, 0);
-        assertArrayEquals(new double[3], capacity);
+    void rigidSourcesTransmitFullTorqueAndAccountForSynchronizationInBothDirections() {
+        var score = new ShiftScore();
+        score.addRigid(3, 100, 100, .2, 120, 1);
+        score.addRigid(-2, 0, 0, .3, 100, 1);
+        assertEquals(160, score.impulse, 1e-10);
+        score.addRigid(-2, 0, -100, .3, -100, 1);
+        assertEquals(300, score.impulse, 1e-10);
+        assertEquals(0, score.heat);
+        assertFalse(score.diverging);
     }
 
     @Test

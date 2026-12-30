@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.util.PPhase;
+import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.IEnergyStorage;
@@ -12,7 +13,9 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CarControllerSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.EngineSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.MotorSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.core.BlockPos;
@@ -63,7 +66,17 @@ public final class PowertrainRoadGameTest {
         runRoad(helper, Mode.BRAKE);
     }
 
-    private enum Mode { DRIVE, REVERSE, SHIFT, BRAKE }
+    /**
+     * 主线程对照自动驻车开、关时的零油门起步，并验证固定速比直驱发动机能从零转速起步。
+     * @param helper 负责测试道路、输入与清理的环境
+     */
+    @GameTest(template = "part_foundation", batch = "mmRoadCreep", timeoutTicks = 320)
+    public static void idleCreep(GameTestHelper helper) {
+        runRoad(helper, Mode.CREEP);
+    }
+
+    private enum Mode { DRIVE, REVERSE, SHIFT, BRAKE, CREEP }
+    private enum Setup { STOCK, ASSIST, NO_PARK, DIRECT_ENGINE }
 
     /**
      * 主线程在方块道路上投放模板并按工况发送信号。
@@ -92,10 +105,11 @@ public final class PowertrainRoadGameTest {
         var templates = switch (mode) {
             case REVERSE -> List.of("machine_max:mini_ev", "machine_max:ae86", "machine_max:ae86");
             case DRIVE -> List.of("machine_max:mini_ev", "machine_max:ae86", "mtlb:mtlb", "machine_max:ae86");
+            case CREEP -> List.of("machine_max:ae86", "machine_max:ae86", "machine_max:mini_ev");
             case SHIFT, BRAKE -> List.of("machine_max:ae86");
         };
         // AE86 模板的车头朝世界 -X。长直道沿车头延长，横向宽度覆盖悬架和制动偏移。
-        int length = mode == Mode.BRAKE ? 224 : mode == Mode.SHIFT ? 96 : 8;
+        int length = mode == Mode.BRAKE ? 224 : mode == Mode.SHIFT ? 96 : mode == Mode.CREEP ? 72 : 8;
         try {
             int center = 0;
             for (String template : templates) {
@@ -114,9 +128,13 @@ public final class PowertrainRoadGameTest {
                     level.setBlockAndUpdate(at, Blocks.STONE.defaultBlockState());
                     ground.add(at);
                 }
-                var run = new Drive(helper, template, origin, reverse, reverse && fleet.size() == 2);
+                Setup setup = Setup.STOCK;
+                if (reverse && fleet.size() == 2) setup = Setup.ASSIST;
+                if (mode == Mode.CREEP && fleet.isEmpty()) setup = Setup.NO_PARK;
+                if (mode == Mode.CREEP && fleet.size() == 2) setup = Setup.DIRECT_ENGINE;
+                var run = new Drive(helper, template, origin, reverse, setup);
                 fleet.add(run);
-                center += 20;
+                center += mode == Mode.CREEP ? 84 : 20;
             }
             // 两台同模板车在同一物理世界同时驱动，覆盖整条接线在世界索引中的隔离。
             Set<UUID> ids = new HashSet<>();
@@ -135,6 +153,41 @@ public final class PowertrainRoadGameTest {
                 })
                 .thenExecute(() -> fleet.forEach(Drive::start))
                 .thenIdle(16);
+        if (mode == Mode.CREEP) {
+            helper.assertTrue(fleet.get(1).controller.isAutoHandBrakeEnabled(), "驻车对照车缺少自动驻车");
+            sequence.thenExecute(() -> fleet.forEach(Drive::serviceBrake))
+                    .thenIdle(20)
+                    .thenExecute(() -> {
+                        for (Drive run : fleet) {
+                            helper.assertTrue(Math.abs(run.endSpeed) < .1, "脚刹未保持静止");
+                            if (run.gear == null) {
+                                var engine = (EngineSubsystem) run.source.system;
+                                helper.assertTrue(Math.abs(engine.shaft.speed()) < 1 && engine.isActive(),
+                                        "脚刹未将启用中的直驱发动机压到静止");
+                            }
+                            run.input(0, 0, false);
+                            run.creeping = true;
+                        }
+                    })
+                    .thenIdle(160)
+                    .thenExecute(() -> {
+                        for (Drive run : fleet) {
+                            run.creeping = false;
+                            run.verifyCreep(helper);
+                            run.serviceBrake();
+                        }
+                    })
+                    .thenIdle(24)
+                    .thenExecute(() -> {
+                        try {
+                            for (Drive run : fleet)
+                                helper.assertTrue(Math.abs(run.endSpeed) < .1, "蠕行时脚刹未停车");
+                        } finally {
+                            cleanup.run();
+                        }
+                    }).thenSucceed();
+            return;
+        }
         if (mode == Mode.SHIFT || mode == Mode.BRAKE) {
             Drive run = fleet.getFirst();
             sequence.thenExecute(() -> run.input(100, 0, false)).thenIdle(105);
@@ -266,14 +319,31 @@ public final class PowertrainRoadGameTest {
         volatile int solved, driven, delay = -1, engaged, turned, stops, footStops;
         volatile double peakImpulse, peakBrake, peakForward, work, endSpeed, height;
         double launchSpeed;
+        volatile boolean creeping;
+        double creepTime, creepSpeed, idleRpm, creepImpulse, maxPedal, maxMotorSlip, creepSlip, maxAssistSlip;
+        double directSlip, directCapacity;
         double previous = Double.NaN, residual;
         volatile TestCell battery;
         double consumption, cellWork, peakWatts, recovered, generating;
         volatile int supplied;
         int started = -1;
 
-        Drive(GameTestHelper helper, String name, BlockPos origin, boolean reverse, boolean hybrid) {
-            this.name = hybrid ? name + "+motor" : name;
+        /**
+         * 主线程用真实装配体和控制输入创建样车。
+         * @param helper 测试环境
+         * @param name 载具模板
+         * @param origin 路面起点
+         * @param reverse 验证倒车
+         * @param setup 样车动力源与驻车设置，STOCK 使用模板的完整配置
+         */
+        Drive(GameTestHelper helper, String name, BlockPos origin, boolean reverse, Setup setup) {
+            boolean hybrid = setup == Setup.ASSIST;
+            boolean releaseBrake = setup == Setup.NO_PARK || setup == Setup.DIRECT_ENGINE;
+            this.name = switch (setup) {
+                case ASSIST -> name + "+motor";
+                case DIRECT_ENGINE -> name + "+direct_engine";
+                default -> name;
+            };
             this.reverse = reverse;
             var data = Objects.requireNonNull(MMDynamicRes.TEMPLATES.get(ResourceLocation.parse(name)), name);
             vehicle = new VehicleCore(helper.getLevel(), data.instantiate(helper.getLevel()), PartRestoreMode.FULL_STATE);
@@ -284,39 +354,89 @@ public final class PowertrainRoadGameTest {
                     .map(AbstractGroundControllerSubsystem.class::cast).findFirst().orElseThrow();
             gear = owner.getAllSubsystems().stream().filter(GearboxSubsystem.class::isInstance)
                     .map(GearboxSubsystem.class::cast).findFirst().orElse(null);
-            if (hybrid) {
+            if (setup == Setup.DIRECT_ENGINE) {
+                var motor = owner.getAllSubsystems().stream().filter(MotorSubsystem.class::isInstance)
+                        .map(MotorSubsystem.class::cast).findFirst().orElseThrow();
+                var housing = motor.getSubPart();
+                var direct = new EngineSubsystem(housing, motor.name, new EngineSubsystemAttr(
+                        ResourceLocation.parse("machine_max:ae86_engine"), motor.attr.powerOutputTarget, Map.of()));
+                owner.removeSubsystem(motor, false);
+                housing.part.unsubscribe(motor);
+                housing.installSubsystem(motor.name, direct);
+                owner.addSubsystems(List.of(direct));
+                helper.assertTrue(gear == null, "直驱样车含有变速箱");
+            }
+            if (hybrid || releaseBrake) {
                 // 只改本台样车的部件实例，保留同批原装车作对照。
                 var body = original.getSubPart();
-                assist = new MotorSubsystem(body, "assist", new MotorSubsystemAttr(
-                        ResourceLocation.parse("machine_max:small_motor"), Objects.requireNonNull(gear).name, Map.of()));
+                assist = hybrid ? new MotorSubsystem(body, "assist", new MotorSubsystemAttr(
+                        ResourceLocation.parse("machine_max:small_motor"), Objects.requireNonNull(gear).name, Map.of())) : null;
                 var a = ((CarControllerSubsystem) original).attr;
                 var outputs = new LinkedHashMap<String, List<String>>();
                 a.controlOutputTargets.forEach((channel, targets) -> {
                     var copy = new ArrayList<>(targets);
-                    copy.add(assist.name);
+                    if (assist != null) copy.add(assist.name);
                     outputs.put(channel, copy);
                 });
-                controller = new CarControllerSubsystem(body, original.name, new CarControllerSubsystemAttr(
-                        a.modelName, outputs, a.speedOutputTargets, a.throttleOutputTargets, a.steeringOutputTargets,
-                        a.brakeOutputTargets, a.handbrakeOutputTargets));
+                var model = a.modelName;
+                if (releaseBrake) {
+                    var codec = CarControllerSubsystemStaticAttr.CODEC.codec();
+                    var config = codec.encodeStart(JsonOps.INSTANCE, a.staticAttribute).getOrThrow().getAsJsonObject();
+                    config.addProperty("auto_hand_brake", false);
+                    model = ResourceLocation.fromNamespaceAndPath("machine_max", "gametest_creep_" + UUID.randomUUID());
+                    MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(model, codec.parse(JsonOps.INSTANCE, config).getOrThrow());
+                }
+                try {
+                    controller = new CarControllerSubsystem(body, original.name, new CarControllerSubsystemAttr(
+                            model, outputs, a.speedOutputTargets, a.throttleOutputTargets, a.steeringOutputTargets,
+                            a.brakeOutputTargets, a.handbrakeOutputTargets));
+                } finally {
+                    if (releaseBrake) MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.remove(model);
+                }
                 owner.removeSubsystem(original, false);
                 body.part.unsubscribe(original);
                 body.installSubsystem(controller.name, controller);
-                body.installSubsystem(assist.name, assist);
-                owner.addSubsystems(List.of(controller, assist));
+                if (assist != null) body.installSubsystem(assist.name, assist);
+                owner.addSubsystems(assist == null ? List.of(controller) : List.of(controller, assist));
                 controller.setTargetFromNames();
-                assist.setTargetFromNames();
+                if (assist != null) assist.setTargetFromNames();
                 owner.onVehicleStructureChanged();
-                helper.assertTrue(controller.controlsSource(assist), "共箱电机没有接上驾驶频道");
+                if (assist != null) helper.assertTrue(controller.controlsSource(assist), "共箱电机没有接上驾驶频道");
             } else {
                 controller = original;
                 assist = null;
             }
+            if (releaseBrake) helper.assertTrue(!controller.isAutoHandBrakeEnabled(), "蠕行样车仍启用自动驻车");
             tracked = controller instanceof TrackControllerSubsystem;
             channel = controller.getAcceptedChannels().getFirst();
             mounts = owner.powertrain().mounts();
             source = mounts.stream().filter(m -> m.kind == Kind.SOURCE).findFirst().orElseThrow();
             helper.assertTrue(ObjectManager.addVehicle(vehicle), "载具登记失败 " + name);
+        }
+
+        /**
+         * 主线程读取零油门、实交冲量与速度记录。
+         * @param helper 断言环境
+         */
+        void verifyCreep(GameTestHelper helper) {
+            if (error != null) throw new IllegalStateException(name, error);
+            boolean parked = controller.isAutoHandBrakeEnabled();
+            MachineMax.LOGGER.info("Idle road {} autoPark={} seconds={} speed={} km/h rpm={} gas={} impulse={} Nms hand={} slip={} rad/s directMax={} rad/s",
+                    name, parked, creepTime, creepSpeed * 3.6, idleRpm, maxPedal, creepImpulse, controller.actualHandBrake, creepSlip, directSlip);
+            helper.assertTrue(creepTime > 5 && maxPedal == 0 && idleRpm > 0 && mismatches == 0, "蠕行输入或回放异常");
+            if (parked) helper.assertTrue(Math.abs(creepSpeed) < .1 && controller.actualHandBrake > .5, "驻车未保持静止");
+            else {
+                var engine = (EngineSubsystem) source.system;
+                helper.assertTrue(creepSpeed > .5 && creepImpulse > 0 && controller.actualHandBrake == 0,
+                        "松刹后未建立怠速驱动");
+                if (gear == null) {
+                    helper.assertTrue(directCapacity == 0 && directSlip < 1e-6 && engine.isActive(),
+                            "直驱发动机发生限矩、滑差或停机 " + directCapacity + "/" + directSlip);
+                    return;
+                }
+                helper.assertTrue(Math.abs(idleRpm * Math.PI / 30 - engine.IDLE_SPEED) < .1 * engine.IDLE_SPEED
+                        && Math.abs(creepSlip) < .01 * engine.IDLE_SPEED, "蠕行未在怠速附近同步");
+            }
         }
 
         void installBattery() {
@@ -456,6 +576,20 @@ public final class PowertrainRoadGameTest {
                 }
             }
             endSpeed = -controller.getSubPart().getLinearVelocityLocal().z;
+            if (frame != null && creeping && source.system instanceof EngineSubsystem engine) {
+                creepTime += dt;
+                creepSpeed = endSpeed;
+                idleRpm = frame.sourceOmega(engine) * 30 / Math.PI;
+                creepSlip = frame.sourceSlip(engine);
+                if (gear == null) {
+                    directCapacity = Math.max(directCapacity, frame.clutchLimit(engine));
+                    directSlip = Math.max(directSlip, Math.abs(creepSlip));
+                }
+                maxPedal = Math.max(maxPedal, Math.abs(frame.sourceOpening(engine)));
+                creepImpulse += frame.clutchImpulse(engine);
+            }
+            if (frame != null && source.system instanceof MotorSubsystem motor && frame.state(motor) == State.READY)
+                maxMotorSlip = Math.max(maxMotorSlip, Math.abs(frame.sourceSlip(motor)));
             if (accelerating) {
                 ++engaged;
                 peakForward = Math.max(peakForward, endSpeed);
@@ -554,8 +688,8 @@ public final class PowertrainRoadGameTest {
                 restarted |= frame.clutchImpulse(engine) > 0;
             } else {
                 if (frame.sourceOpening(engine) != 0) throw new AssertionError("反拖期间意外给油");
-                double available = engine.clutchCapacity(frame.sourceStartOmega(engine), frame.sourceTorque(engine),
-                        frame.stepSeconds());
+                double available = gear.clutchCapacity(engine, frame.sourceStartOmega(engine), frame.sourceTorque(engine),
+                        frame.stepSeconds(), 0, false);
                 if (rollingShifts > 0 && frame.clutchImpulse(engine) < 0
                         && frame.requestedClutchLimit(engine) < available) softEngagement = true;
             }
@@ -588,6 +722,8 @@ public final class PowertrainRoadGameTest {
             var main = (ITorqueProvider) source.system;
             double throttle = frame.sourceOpening(main);
             double boost = assist == null ? 0 : frame.sourceOpening(assist);
+            if (assist != null)
+                maxAssistSlip = Math.max(maxAssistSlip, Math.abs(frame.sourceOmega(main) - frame.sourceOmega(assist)));
             if (gear != null && gear.isShifting()) {
                 ++interrupted;
                 expectedOpen = (int) Math.ceil((gear.attr.staticAttribute.switchTime - 1e-7) / dt);
@@ -610,9 +746,10 @@ public final class PowertrainRoadGameTest {
         }
 
         void verifyReverse(GameTestHelper helper) {
-            MachineMax.LOGGER.info("P6a reverse {} interrupted={}/{} drive={} opening={} assist={} speed={} inhibit={}",
-                    name, interrupted, expectedOpen, reversing, firstOpening, assistOpening, reverseSpeed, inhibited);
+            MachineMax.LOGGER.info("P6a reverse {} interrupted={}/{} drive={} opening={} assist={} speed={} inhibit={} shaftDelta={}",
+                    name, interrupted, expectedOpen, reversing, firstOpening, assistOpening, reverseSpeed, inhibited, maxAssistSlip);
             if (error != null) throw new IllegalStateException(name, error);
+            if (assist != null) helper.assertTrue(maxAssistSlip < 1e-6, "变速箱共轴转子不同步 " + maxAssistSlip);
             helper.assertTrue(interrupted == expectedOpen && (gear == null || interrupted > 0), name + " 断流步数错误");
             helper.assertTrue(reversing > 0 && (gear == null ? firstOpening < 0 : firstOpening > 0)
                     && (assist == null || assistOpening > 0), name + " 首个接合子步驱动方向错误");
@@ -632,6 +769,7 @@ public final class PowertrainRoadGameTest {
         void verify(GameTestHelper helper) {
             if (error != null) throw new IllegalStateException(name, error);
             if (source.system instanceof MotorSubsystem motor) {
+                helper.assertTrue(maxMotorSlip < 1e-6, "刚接电机存在滑差 " + maxMotorSlip);
                 double w = 200 * Math.PI / 30;
                 var a = motor.attr.staticAttribute.dampingFactors;
                 double expected = a.get(0) + a.get(1) * w + a.get(2) * w * w;

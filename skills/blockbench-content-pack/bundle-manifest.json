@@ -441,13 +441,13 @@
       },
       {
         "path": "references/schemas/subsystem/static/track_driver_static_attr.schema.json",
-        "bytes": 2419,
-        "sha256": "7dafbd5886ae6a9391e327ce6dcdc82689e0c629a2b6b7b5c909087d1633fa9c"
+        "bytes": 1998,
+        "sha256": "ef695d2f454ba294ca12bf6678471ed5eb5fff1cc511bb3f2bfb8a65ba0c5794"
       },
       {
         "path": "references/schemas/subsystem/static/transmission_static_attr.schema.json",
-        "bytes": 4054,
-        "sha256": "722c2cf44d920e209f7b5c1527d920294b8494720f1beb6124c65d17d67b5cd9"
+        "bytes": 4261,
+        "sha256": "35ddf454e251edd6595b749113e74c36fdc65ced68ed93bf85f2f1683f24c152"
       },
       {
         "path": "references/schemas/subsystem/static/turret_driver_static_attr.schema.json",
@@ -471,8 +471,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/wheel_driver_static_attr.schema.json",
-        "bytes": 6922,
-        "sha256": "b0bb14b98d9ea7c04da9791b65e80b406fa826e25740c98f8dccf7a468679ef8"
+        "bytes": 6358,
+        "sha256": "dcb16489f34b0e257d3bbe66fd194740e4af1413621f907ddc318d1160fcc0fb"
       },
       {
         "path": "references/schemas/subsystem/subsystem_dynamic_attr.schema.json",

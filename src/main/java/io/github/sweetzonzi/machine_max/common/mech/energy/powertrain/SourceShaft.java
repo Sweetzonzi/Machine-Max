@@ -10,6 +10,7 @@ public final class SourceShaft {
     private final double inertia;
     private volatile double speed;
     private RotaryGraph.Rotor rotor;
+    private boolean pristine = true;
 
     /**
      * 主线程设置动力源的惯量与初速。物理线程装图时校验惯量，异常只影响所属分量。
@@ -51,6 +52,7 @@ public final class SourceShaft {
         if (rotor != null && rotor.isAttached()) return;
         double next = speed + torque * dt / inertia;
         if (dt > 0 && inertia > 0 && Double.isFinite(next)) {
+            pristine = false;
             speed = next;
             rotor = null;
         }
@@ -63,7 +65,10 @@ public final class SourceShaft {
     public void load(CompoundTag data) {
         if (!data.contains(OMEGA, Tag.TAG_DOUBLE) || rotor != null) return;
         double value = data.getDouble(OMEGA);
-        if (Double.isFinite(value)) speed = value;
+        if (Double.isFinite(value)) {
+            speed = value;
+            pristine = false;
+        }
     }
 
     /**
@@ -72,6 +77,11 @@ public final class SourceShaft {
      */
     public void save(CompoundTag data) {
         data.putDouble(OMEGA, speed);
+    }
+
+    /** 物理线程首次创建直连轴时从静止起动。已恢复或已步进的转子保留实速。 */
+    void startAtRest() {
+        if (pristine && rotor == null) speed = 0;
     }
 
     /**
@@ -85,6 +95,7 @@ public final class SourceShaft {
 
     /** 物理线程在求解成功后发布轴速，包括本步中途拆下的动力源。 */
     void capture() {
+        pristine = false;
         speed = rotor.absoluteOmega();
     }
 }

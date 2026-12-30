@@ -137,6 +137,29 @@ public class GearboxSubsystem extends BasicSubsystem {
         return isClutched() && !isShifting() ? gearRatios[getCurrentGear()] : 0;
     }
 
+    /**
+     * 物理线程计算输入离合在曲轴端可承受的扭矩。允许蠕行时给调速器留出转速下垂量，
+     * 使怠速且零油门的发动机也能建立负载。反拖同步阶段只允许传递所需的加速矩。
+     * @param engine 接到本箱输入侧的发动机
+     * @param speed 曲轴角速度，rad/s
+     * @param net 曲轴净扭矩，N·m
+     * @param dt 正的子步时长，s
+     * @param spinUp 同步所需的净加速矩，N·m，零表示正常接合
+     * @param creep 驾驶员有控制权且松开制动时允许怠速起步
+     * @return 折到曲轴上的非负容量，N·m，停机时分离
+     */
+    public double clutchCapacity(EngineSubsystem engine, double speed, double net, double dt,
+                                 double spinUp, boolean creep) {
+        if (!engine.isActive()) return 0;
+        double reserve = engine.attr.staticAttribute.inertia * (speed - engine.IDLE_SPEED) / Math.max(.15, dt);
+        if (creep) {
+            double takeUp = engine.attr.staticAttribute.inertia * engine.IDLE_SPEED * .10 / Math.max(.15, dt);
+            reserve += Math.min(.15 * engine.MAX_TORQUE, takeUp);
+        }
+        double capacity = spinUp > 0 ? spinUp - net : net + reserve;
+        return Math.clamp(capacity, 0, 1.5 * engine.MAX_TORQUE);
+    }
+
     public void switchGear(int gear) {
         if (gear < 0 || gear >= gearRatios.length || getCurrentGear() == gear || getLevel().isClientSide()) return;
         checkEngagement = true;

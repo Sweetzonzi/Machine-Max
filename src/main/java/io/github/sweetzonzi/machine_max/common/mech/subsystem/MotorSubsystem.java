@@ -154,29 +154,24 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
             available -= paid;
             debt -= paid;
         }
-        double clutch = clutchCapacity();
         double drag = shaft.limitDrag(getDampingTorque(speed), dt);
-        electromagneticTorque = driveTorque(speed, throttleInput, dt, available, clutch, drag);
-        port.drive(electromagneticTorque - drag, clutch, throttleInput, available);
+        electromagneticTorque = driveTorque(speed, throttleInput, dt, available, drag);
+        port.apply(electromagneticTorque - drag, throttleInput, available);
     }
-
-    /** 物理线程查询电机到传动轴的接合容量。
-     * @return 峰值电磁扭矩的 1.5 倍，N·m，停用时为零
-     */
-    public double clutchCapacity() { return isActive() ? 1.5 * attr.staticAttribute.curve.maxTorque : 0; }
 
     /** 在本机扣除欠账后的供电份额内试算，不触碰电网和本步功记录。 */
     public double torqueAt(double speed, double opening, double dt, double available) {
         double drag = shaft.limitDrag(speed, getDampingTorque(speed), dt);
-        return driveTorque(speed, opening, dt, available, clutchCapacity(), drag) - drag;
+        return driveTorque(speed, opening, dt, available, drag) - drag;
     }
 
-    private double driveTorque(double speed, double opening, double dt, double available, double clutch, double drag) {
+    private double driveTorque(double speed, double opening, double dt, double available, double drag) {
         double drive = opening * getTorqueAtSpeed(speed);
         double inertia = attr.staticAttribute.inertia;
         // 轴速投到电磁矩方向。反拖时只有跨零后的正功需要供电，微小的反向滚动也允许正常起步。
         double direction = Math.signum(drive);
-        double speedBound = speed * direction + .5 * dt * (Math.abs(drive) + clutch - drag * direction) / inertia;
+        // 按自由转子的加速估计步内耗电，外力反拖产生的功差由实测转角结算。
+        double speedBound = speed * direction + .5 * dt * (Math.abs(drive) - drag * direction) / inertia;
         if (speedBound > 0) {
             drive = Math.copySign(Math.min(Math.abs(drive), available / (dt * speedBound)), drive);
         }
@@ -184,7 +179,7 @@ public class MotorSubsystem extends BasicSubsystem implements IMultiChannelSound
     }
 
     /**
-     * 物理线程按电磁矩与绝对角速度的步内均值结算。机械阻尼与离合滑磨不计作回充。
+     * 物理线程按电磁矩与绝对角速度的步内均值结算。机械阻尼不计作回充。
      * @param grid 本步预留电量的电网
      * @param dt 求解器实际步长，秒
      */

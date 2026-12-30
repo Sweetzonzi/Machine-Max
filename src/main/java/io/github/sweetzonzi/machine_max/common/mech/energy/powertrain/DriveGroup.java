@@ -273,11 +273,13 @@ final class DriveGroup {
             if (!model.solve(preview.wheels)) return;
             for (int s : sources) nodes[s].shaft.cut &= !model.connected[s];
         }
-        if (direction == 0) return;
+        boolean release = driver != null && driver.actualBrake <= .01f && driver.actualHandBrake <= .01f;
         for (int s : sources) {
             var shaft = nodes[s].shaft;
             var system = nodes[s].mount.system;
-            if (shaft.cut || !driver.controlsSource((ITorqueProvider) system)) continue;
+            if (driver == null || shaft.cut || !driver.controlsSource((ITorqueProvider) system)) continue;
+            shaft.creep = release && direction == 0 && model.connected[s];
+            if (direction == 0) continue;
             boolean motor = system instanceof MotorSubsystem;
             double sign = 0;
             if (model.connected[s]) sign = opening(s, direction, motor);

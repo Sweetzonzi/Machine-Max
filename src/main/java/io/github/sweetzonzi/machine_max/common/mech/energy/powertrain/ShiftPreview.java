@@ -84,7 +84,6 @@ public final class ShiftPreview {
     }
 
     final double[] wheels, perMeter;
-    private final double[] maxTorque, maxSpeed, budget;
     private final double[] net, steady, rotor, capacity, sustained, opening, recommendedOpening;
     private final double[][] rows;
     private final double[] actualLocks;
@@ -135,14 +134,6 @@ public final class ShiftPreview {
         wheels = new double[a];
         boundaries = new WheelBoundary[a];
         perMeter = new double[a];
-        maxTorque = new double[a];
-        maxSpeed = new double[a];
-        budget = new double[a];
-        for (int i = 0; i < a; i++) {
-            var axle = (IDriveAxle) nodes[axles[i]].mount.system;
-            maxTorque[i] = axle.maxDriveTorque();
-            maxSpeed[i] = axle.maxDriveSpeed();
-        }
         net = new double[s];
         steady = new double[s];
         rotor = new double[s];
@@ -248,7 +239,6 @@ public final class ShiftPreview {
         for (int i = 0; i < axles.length; i++) {
             var a = nodes[axles[i]];
             wheels[i] = replay ? a.shaft.priorSpeed : a.speed;
-            budget[i] = Math.abs(wheels[i]) < maxSpeed[i] ? maxTorque[i] : 0;
         }
         return model.solve(wheels);
     }
@@ -275,12 +265,11 @@ public final class ShiftPreview {
             for (int j = first + 1; j < model.targets[i].length; j++) {
                 if (model.released[i][j]) continue;
                 int left = model.targets[i][first], right = model.targets[i][j];
-                double limit = Double.POSITIVE_INFINITY;
+                double limit = diff.attr.staticAttribute.lockTorque;
                 for (int w = 0; w < wheels.length; w++) {
                     double gain = model.ratios[i][first] * model.gains[left][w]
                             - model.ratios[i][j] * model.gains[right][w];
                     rows[row][w] = gain;
-                    if (gain != 0) limit = Math.min(limit, maxTorque[w] / Math.abs(gain));
                 }
                 if (!Double.isFinite(limit)) return false;
                 if (replay) {
@@ -288,7 +277,7 @@ public final class ShiftPreview {
                     if (!r.valid) return false;
                     int lock = r.graph.lockRow(r.shaft, r.mount.outputs.get(j).slot);
                     if (lock < 0) return false;
-                    actualLocks[row - sources.length] = r.graph.driveLimit(lock);
+                    actualLocks[row - sources.length] = r.graph.lockCapacity(lock);
                 }
                 capacity[row++] = limit * fraction;
             }
@@ -303,27 +292,8 @@ public final class ShiftPreview {
         return ((MotorSubsystem) s.system()).torqueAt(speed, command, dt, s.energy);
     }
 
-    /**
-     * 物理线程计算当前投影下的源端离合容量。
-     * @param i 组内动力源序号
-     * @param speed 实际轴速，rad/s
-     * @param torque 净源矩，N·m
-     * @param spinUpTorque 降挡同步净加速矩，N·m，零表示常规驱动
-     * @return 轮端缩放前的非负离合请求，N·m
-     */
-    private double clutch(int i, double speed, double torque, double spinUpTorque) {
-        var system = nodes[sources[i]].mount.system;
-        return system instanceof EngineSubsystem e ? e.clutchCapacity(speed, torque, dt, spinUpTorque)
-                : ((MotorSubsystem) system).clutchCapacity();
-    }
-
-    private void limit(double[] capacities) {
-        for (int w = 0; w < wheels.length; w++) PowertrainGraph.limitWheel(rows, capacities, w, budget[w]);
-    }
-
-    /**
-     * 物理线程按本步的源矩、同步限矩及轮端预算重算现挡。
-     * @return 传动增益、扭矩和容量与实际提交相符时为真
+    /** 物理线程用同一份源矩和变速箱接合指令核对现挡。
+     * @return 增益、扭矩和摩擦容量均与实交相符时为真
      */
     private boolean replay() {
         gainError = torqueError = capacityError = 0;
@@ -333,7 +303,7 @@ public final class ShiftPreview {
             var r = nodes[node];
             var source = (ITorqueProvider) r.mount.system;
             double torque = torque(i, r.start, r.shaft.opening);
-            double request = clutch(i, r.start, torque, r.shaft.spinUpTorque);
+            double request = model.connected[node] ? r.shaft.clutchRequest(r.start, torque, dt, r.shaft.spinUpTorque) : 0;
             torqueError = Math.max(torqueError, Math.abs(torque - r.torque));
             capacityError = Math.max(capacityError, Math.abs(request - r.request));
             rows[i] = model.gains[node];
@@ -344,9 +314,18 @@ public final class ShiftPreview {
                 gainError = Math.max(gainError, Math.abs(gain - rows[i][w]));
             }
         }
-        limit(capacity);
-        for (int i = 0; i < sources.length; i++)
-            capacityError = Math.max(capacityError, Math.abs(capacity[i] - nodes[sources[i]].capacity));
+        for (int i = 0; i < sources.length; i++) {
+            var s = nodes[sources[i]].shaft;
+            double sum = 0;
+            if (model.connected[sources[i]] && s.inputClutch != null) {
+                for (int j = 0; j < sources.length; j++) {
+                    var other = nodes[sources[j]].shaft;
+                    if (other.inputClutch == s.inputClutch)
+                        sum += Math.abs(other.inputRatio / s.inputRatio) * capacity[j];
+                }
+            }
+            capacityError = Math.max(capacityError, Math.abs(sum - nodes[sources[i]].capacity));
+        }
         for (int i = 0; i < actualLocks.length; i++)
             capacityError = Math.max(capacityError, Math.abs(capacity[sources.length + i] - actualLocks[i]));
         return gainError <= 1e-8 && torqueError <= 1e-6 && capacityError <= 1e-6;
@@ -380,8 +359,7 @@ public final class ShiftPreview {
             var r = nodes[node];
             var system = r.mount.system;
             var engine = system instanceof EngineSubsystem e ? e : null;
-            double inertia = engine != null ? engine.attr.staticAttribute.inertia
-                    : ((MotorSubsystem) system).attr.staticAttribute.inertia;
+            double inertia = sourceInertia(i);
             double sync = model.speed[node];
             rows[i] = model.gains[node];
             double cmd = r.shaft.opening;
@@ -414,29 +392,64 @@ public final class ShiftPreview {
             steady[i] = torque(i, sync, controlled ? ShiftScore.limitOpening(cmd, sync, red) : cmd);
             double spinUp = downshift && controlled && engine != null
                     ? ShiftScore.spinUp(speed, sync, engine.IDLE_SPEED, inertia, ShiftScore.SYNC_SECONDS) : 0;
-            capacity[i] = clutch(i, speed, net[i], spinUp);
-            sustained[i] = clutch(i, sync, steady[i], 0);
+            capacity[i] = r.shaft.clutchRequest(speed, net[i], dt, spinUp);
+            sustained[i] = r.shaft.clutchRequest(sync, steady[i], dt, 0);
             if (!Double.isFinite(capacity[i]) || !Double.isFinite(sustained[i])) return false;
         }
-        limit(capacity);
-        limit(sustained);
         boolean drives = false;
         for (int i = 0; i < sources.length; i++)
             drives |= projection(rows[i]) * opening[i] > 0
-                    && (capacity[i] > 0 || downshift && net[i] > 0 && sustained[i] > 0);
+                    && (nodes[sources[i]].shaft.inputClutch == null || capacity[i] > 0
+                    || downshift && net[i] > 0 && sustained[i] > 0);
         if (!drives) score.outage += duration;
         if (last && !drives) return false;
         for (int i = 0; i < sources.length; i++) {
             if (!model.connected[sources[i]]) continue;
-            var system = nodes[sources[i]].mount.system;
-            double inertia = system instanceof EngineSubsystem e ? e.attr.staticAttribute.inertia
-                    : ((MotorSubsystem) system).attr.staticAttribute.inertia;
-            score.addSource(projection(rows[i]), rotor[i], model.speed[sources[i]], inertia, net[i],
-                    capacity[i], steady[i], sustained[i], duration);
+            var owner = nodes[sources[i]].shaft;
+            double inertia = sourceInertia(i);
+            double gain = projection(rows[i]);
+            double sync = model.speed[sources[i]];
+            if (owner.inputClutch == null) {
+                score.addRigid(gain, rotor[i], sync, inertia, steady[i], duration);
+                continue;
+            }
+            // 统一折到首个接通的输入轴。共轴转子只产生一次离合滑磨。
+            double momentum = inertia * rotor[i];
+            double torque = net[i], limit = capacity[i], held = steady[i], holdLimit = sustained[i];
+            boolean lead = true;
+            for (int j = 0; j < sources.length; j++) {
+                if (j == i || !model.connected[sources[j]]) continue;
+                var other = nodes[sources[j]].shaft;
+                if (other.inputClutch != owner.inputClutch) continue;
+                if (j < i) {
+                    lead = false;
+                    break;
+                }
+                double ratio = other.inputRatio / owner.inputRatio;
+                double reflected = sourceInertia(j) * ratio;
+                momentum += reflected * rotor[j];
+                inertia += reflected * ratio;
+                torque += ratio * net[j];
+                held += ratio * steady[j];
+                limit += Math.abs(ratio) * capacity[j];
+                holdLimit += Math.abs(ratio) * sustained[j];
+            }
+            if (lead) score.addSource(gain, momentum / inertia, sync, inertia, torque, limit, held, holdLimit, duration);
         }
         for (int i = sources.length; i < rows.length; i++)
             score.uncertainty += Math.abs(projection(rows[i])) * Math.max(capacity[i], sustained[i]) * duration;
         return Double.isFinite(score.impulse) && Double.isFinite(score.heat);
+    }
+
+    /**
+     * 物理线程读取候选挡使用的转子惯量。
+     * @param index 动力源序号，范围为本组动力源数组下标
+     * @return 当前动力源的转动惯量，kg·m²
+     */
+    private double sourceInertia(int index) {
+        var system = nodes[sources[index]].mount.system;
+        return system instanceof EngineSubsystem e ? e.attr.staticAttribute.inertia
+                : ((MotorSubsystem) system).attr.staticAttribute.inertia;
     }
 
     private boolean evaluate(int delayed, double delay) {
@@ -703,7 +716,6 @@ public final class ShiftPreview {
             if (!Double.isFinite(radius)) return Reason.UNAVAILABLE;
             var boundary = boundaries[i];
             double alignment = perMeter[i] * radius;
-            floor += maxTorque[i] * Math.abs(perMeter[i]);
             double rolling = node.speed * radius;
             launch &= Math.abs(rolling) < 1;
             if (boundary.sprocket == null) {
@@ -725,6 +737,12 @@ public final class ShiftPreview {
             shiftDuration[i] = box.shiftSteps(dt) * dt;
             horizon = Math.max(horizon, shiftDuration[i] + .5);
             choices(i, launch);
+        }
+        for (int i = 0; i < sources.length; i++) {
+            var system = nodes[sources[i]].mount.system;
+            double peak = system instanceof EngineSubsystem engine ? engine.MAX_TORQUE
+                    : ((MotorSubsystem) system).attr.staticAttribute.curve.maxTorque;
+            floor += peak * Math.abs(projection(model.gains[sources[i]]));
         }
         floor *= horizon * .01;
         candidates++;

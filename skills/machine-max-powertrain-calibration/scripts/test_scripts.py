@@ -175,7 +175,7 @@ class K17Test(unittest.TestCase):
                                self.data["vehicle"]["occupant_mass"] * mmcal.G * self.data["vehicle"]["c_rr"])
         self.assertIn("## 摘要", self.text)
 
-    def test_wheel_torque_limit_caps_gear_force(self):
+    def test_gear_force_limited_by_tire_grip_or_source(self):
         registry = mmcal.Registry()
         registry.load_root(PACK_ROOT)
         vehicle = mmcal.resolve_vehicle(registry, registry.packs["machine_max:k17"], "k17")
@@ -185,10 +185,12 @@ class K17Test(unittest.TestCase):
         material = mmcal.Material.from_entry(
             registry.need("materials", "machine_max:off_road_tire", "test"))
         drive = mmcal.drive_system(vehicle, registry)
-        drive["ends"] = [mmcal.DriveEnd(str(i), 100.0, 0.0, 0.0, "test") for i in range(8)]
         sol = mmcal.solve(vehicle, source, gearbox, drive, material)
-        self.assertEqual(sol.gears[0]["bound"], "轮端夹紧")
-        self.assertAlmostEqual(sol.gears[0]["force"], 800.0 / sol.r)
+        grip = sol.mu * sol.mass * mmcal.G * sol.n_driven / sol.n_total
+        for row in sol.gears:
+            force = source.max_torque * row["ratio"] / sol.r
+            self.assertAlmostEqual(row["force"], min(grip, force))
+            self.assertEqual(row["bound"], "附着" if grip < force else "动力源")
         self.assertAlmostEqual(sol.gears[0]["accel"], sol.gears[0]["force"] / sol.mass)
 
 
@@ -665,7 +667,7 @@ class TrackTest(unittest.TestCase):
         self.assertAlmostEqual(vehicle["mass"], 21500.0, places=1)
         # 主动轮 0.38378 m；车上最大的轮面是负重轮 0.34891 m，两者不能混
         self.assertAlmostEqual(vehicle["radius"], 0.38378, places=5)
-        self.assertAlmostEqual(self.two["wheel"]["max_drive_torque"], 28000.0, places=1)
+        self.assertEqual(self.two["wheel"]["driven"], self.two["wheel"]["total"])
 
     def test_drive_system_skips_roadwheels(self):
         registry = mmcal.Registry()
@@ -735,7 +737,7 @@ class TrackTest(unittest.TestCase):
         drive = mmcal.drive_system(vehicle, registry)
         self.assertTrue(any("2 个动力源" in note and "验收" in note for note in drive["notes"]))
 
-    def test_wheel_rpm_and_shared_limit(self):
+    def test_wheel_drive_follows_wiring_and_ignores_brake_rating(self):
         registry = mmcal.Registry()
         registry.load_root(PACK_ROOT)
         vehicle = mmcal.resolve_vehicle(registry, registry.packs["machine_max:civilian"], "ae86")
@@ -745,21 +747,24 @@ class TrackTest(unittest.TestCase):
         box = mmcal.Gearbox.from_entry(definition("subsystems", "ae86_gearbox"))
         material = mmcal.Material.from_entry(definition("materials", "off_road_tire"))
         drive = mmcal.drive_system(vehicle, registry)
-        driven = [e for e in drive["ends"] if e.max_drive_torque > 0]
-        self.assertEqual(len(driven), 2)
-        self.assertAlmostEqual(driven[0].max_speed, 30000 * math.pi / 30)
-        entry = SimpleNamespace(data={"roll": {"max_rpm": 600}},
-                                pack=SimpleNamespace(namespace="test"), path=Path("slow.json"))
-        self.assertAlmostEqual(mmcal.DriveEnd.from_wheel_entry(entry, "wheel").max_speed, 20 * math.pi)
-        driven[0].max_speed = 20
-        driven[0].max_drive_torque = 500
+        outputs = next(vehicle.subsystem_refs(":transmission"))[2]["power_outputs"]
+        self.assertEqual({e.name for e in drive["ends"]}, set(outputs))
+        self.assertEqual(len(drive["ends"]), 2)
+        for end in drive["ends"]:
+            end.max_brake_torque = 1.0
         sol = mmcal.solve(vehicle, source, box, drive, material)
-        self.assertEqual(sol.top["bound"], "车轮转速")
-        self.assertAlmostEqual(sol.top["kmh"], 20 * sol.r * mmcal.KMH)
-        self.assertAlmostEqual(sol.top["forces"]["traction"], 1000 / sol.r)
+        ratio = sol.gears[sol.top["gear"] - 1]["ratio"]
+        self.assertAlmostEqual(sol.top["forces"]["traction"],
+                               source.net_torque(sol.top["rpm"]) * ratio / sol.r)
+        outputs.pop(next(iter(outputs)))
+        partial = mmcal.drive_system(vehicle, registry)
+        self.assertEqual([e.name for e in partial["ends"]], list(outputs))
+        self.assertEqual(partial["total"], drive["total"])
+        outputs.clear()
+        with self.assertRaisesRegex(SystemExit, "接入动力链"):
+            mmcal.drive_system(vehicle, registry)
 
-    def test_track_speed_cap_binds_before_red_line(self):
-        """履带主动轮的角速度上限是一条独立的极速上限。"""
+    def test_track_speed_uses_sprocket_and_source_rpm(self):
         registry = mmcal.Registry()
         registry.load_root(PACK_ROOT)
         vehicle = mmcal.resolve_vehicle(registry, registry.packs["machine_max:mtlb"], "mtlb")
@@ -770,11 +775,10 @@ class TrackTest(unittest.TestCase):
         material = mmcal.Material.from_entry(
             registry.need("materials", "machine_max:off_road_tire", "test"))
         drive = mmcal.drive_system(vehicle, registry)
-        for end in drive["ends"]:
-            end.max_speed = 20.0
         sol = mmcal.solve(vehicle, source, gearbox, drive, material)
-        self.assertEqual(sol.top["bound"], "履带转速")
-        self.assertAlmostEqual(sol.top["kmh"], 20.0 * sol.r * mmcal.KMH, delta=0.05)
+        ratio = sol.gears[sol.top["gear"] - 1]["ratio"]
+        self.assertAlmostEqual(sol.top["kmh"], sol.top["rpm"] * math.pi / 30 * sol.r * mmcal.KMH / ratio)
+        self.assertLessEqual(sol.top["rpm"], source.red_line_rpm + 1e-6)
 
     def test_gears_accepts_track_vehicle(self):
         data = run_json(gears, ["--pack", "Machine-Max_MTLB", "--template", "mtlb",

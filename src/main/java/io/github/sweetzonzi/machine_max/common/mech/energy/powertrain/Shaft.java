@@ -30,6 +30,9 @@ public final class Shaft {
     int portIndex = -1;
     double startSpeed, request;
     double spinUpTorque;
+    boolean creep;
+    GearboxSubsystem inputClutch;
+    double inputRatio;
     double opening, energy, priorSpeed;
     final Actuator control;
 
@@ -52,7 +55,7 @@ public final class Shaft {
     private long generation, step;
     private boolean valid;
     private boolean[] released;
-    private double driveTorque, clutchLimit;
+    double driveTorque, clutchLimit;
 
     AbstractSubsystem system() { return mount.system; }
     EnergyGrid grid() { return owner.energyGrid; }
@@ -60,17 +63,27 @@ public final class Shaft {
 
     /** @return 物理线程本步转子净输入矩，N·m，不含传动反力。 */
     public double appliedTorque() { requireReading(); return driveTorque; }
-    /** @return 物理线程本步源端实际离合上限，N·m。 */
+    /** @return 物理线程本步变速箱离合上限，折到源端，单位 N·m。直连或断路返回零。 */
     public double clutchLimit() { requireReading(); return clutchLimit; }
 
-    /** @return 物理线程为本子步降挡同步请求的转子净加速矩，单位 N·m，零表示按正常离合容量接合 */
-    public double spinUpTorque() { return spinUpTorque; }
-
-    double requestedClutch() { return request; }
+    /** 物理线程试算和提交共用同一输入离合，直连源没有摩擦容量。
+     * @param speed 实际或候选转速，rad/s
+     * @param net 净源矩，N·m
+     * @param dt 正的物理步长，s
+     * @param sync 同步加速矩，N·m
+     * @return 归属于该输入的容量，N·m，刚接返回零
+     */
+    double clutchRequest(double speed, double net, double dt, double sync) {
+        if (inputClutch == null) return 0;
+        if (system() instanceof EngineSubsystem engine)
+            return inputClutch.clutchCapacity(engine, speed, net, dt, sync, creep);
+        // 共轴助力电机的净矩由同一副离合传递。
+        return Math.abs(net);
+    }
 
     void capDrive(double capacity) {
-        clutchLimit = controlRow < 0 ? 0 : capacity;
-        if (controlRow >= 0) graph.limit(controlRow, capacity);
+        clutchLimit = controlRow < 0 || inputClutch == null ? 0 : capacity;
+        if (controlRow >= 0 && inputClutch != null) graph.limit(controlRow, capacity);
     }
 
     // 履带转向离合分离时，分动机构仅驱动接合侧。断轴和失绑保留完整接线，由拓扑判定故障。
@@ -110,7 +123,8 @@ public final class Shaft {
 
     // 重新发布相同声明时保留轴对象及其求解器。跨接路径按最新快照验证。
     boolean matches(Mount next) {
-        if (mount.system != next.system || kind != next.kind || mount.outputs.size() != next.outputs.size()) return false;
+        if (mount.system != next.system || kind != next.kind || mount.outputs.size() != next.outputs.size()
+                || inputClutch != next.inputClutch || inputRatio != next.inputRatio) return false;
         for (int i = 0; i < mount.outputs.size(); ++i) {
             var a = mount.outputs.get(i);
             var b = next.outputs.get(i);
@@ -124,6 +138,8 @@ public final class Shaft {
         this.owner = owner;
         this.snapshot = snapshot;
         this.mount = mount;
+        inputClutch = mount.inputClutch;
+        inputRatio = mount.inputRatio;
         outputs = mount.outputs;
         released = null;
         body = mount.system.getSubPart().body;
@@ -149,7 +165,7 @@ public final class Shaft {
         driveTorque = clutchLimit = request = 0;
         spinUpTorque = 0;
         opening = energy = 0;
-        gearReady = cut = false;
+        gearReady = cut = creep = false;
         command = 0;
         inhibit = mount.system instanceof GearboxSubsystem box && box.isProtectionOpen();
         priorSpeed = omega;
@@ -210,6 +226,8 @@ public final class Shaft {
             case SOURCE -> {
                 source = s instanceof EngineSubsystem engine ? engine.shaft : ((MotorSubsystem) s).shaft;
                 try {
+                    if (s instanceof EngineSubsystem engine && inputClutch == null && !snapshot.axlesOf(engine).isEmpty())
+                        source.startAtRest();
                     source.rotor();
                 } catch (IllegalArgumentException invalidRotor) {
                     return State.INVALID;
@@ -260,22 +278,28 @@ public final class Shaft {
     /**
      * 物理线程在 prepare 后施加本步源矩，脱开时只驱动自由转子。
      * @param torque 净源矩，N·m
-     * @param capacity 源端离合限矩，N·m
+     * @param opening 有符号驾驶开度，范围 [-1, 1]
+     * @param energy 本步供电预算，J，内燃机为零
      */
-    public void drive(double torque, double capacity, double opening, double energy) {
-        this.opening = opening;
-        this.energy = energy;
-        drive(torque, capacity);
-    }
-
-    public void drive(double torque, double capacity) {
+    public void apply(double torque, double opening, double energy) {
         if (kind != Kind.SOURCE) throw new IllegalArgumentException("Expected source");
         if (graph == null) return;
         if (!graph.accepting) throw new IllegalStateException("No prepared substep");
+        this.opening = opening;
+        this.energy = energy;
         driveTorque = torque;
+        graph.solver.torque(port, torque);
+    }
+
+    /**
+     * 物理线程台架显式指定变速箱离合容量。直连轴只接受净源矩。
+     * @param torque 净源矩，N·m
+     * @param capacity 折到源轴的变速箱离合容量，N·m
+     */
+    public void drive(double torque, double capacity) {
+        apply(torque, 0, 0);
         request = capacity;
         capDrive(capacity);
-        graph.solver.torque(port, torque);
     }
 
     /**

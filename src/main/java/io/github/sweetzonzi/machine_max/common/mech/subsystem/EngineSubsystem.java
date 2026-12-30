@@ -239,42 +239,14 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
     }
 
     /**
-     * 物理线程提交本步源矩。离合器在正常驱动时保护怠速，降挡同步时按转速差限制反拖。
-     *
-     * @param port 本步已接入动力图的源轴
-     * @param dt 物理步长，单位 s，须为正
-     * @param shifting 换挡或禁止接合是否切断了这个源的全部负载通路
+     * 物理线程提交燃烧矩与内阻，轴端载荷由传动机构和接触共同决定。
+     * @param port 已安装的曲轴
+     * @param dt 物理步长，单位 s，正数
+     * @param shifting 换挡期间是否切断驾驶油门
      */
     public void driveShaft(Shaft port, double dt, boolean shifting) {
-        boolean active = isActive();
-        double torque = netTorque(active, shifting, dt);
-        port.drive(torque, clutchCapacity(shaft.speed(), torque, dt, port.spinUpTorque()), presentationLoad, 0);
-    }
-
-    /**
-     * 物理线程按转子储能计算常规离合请求，轮端容量缩放另计。
-     * @param speed 轴速，rad/s
-     * @param torque 含内阻的有符号源矩，N·m
-     * @param dt 正的物理步长，s
-     * @return 非负离合容量，N·m，发动机停用时为零
-     */
-    public double clutchCapacity(double speed, double torque, double dt) {
-        return clutchCapacity(speed, torque, dt, 0);
-    }
-
-    /**
-     * 物理线程在降挡同步时让较快的轮端带起转子。发动机自身供给的加速矩可抵消反拖需求。
-     * @param speed 轴速，rad/s
-     * @param torque 含内阻的有符号源矩，N·m
-     * @param dt 正的物理步长，s
-     * @param spinUpTorque 同步目标净加速矩，N·m，零表示正常驱动
-     * @return 非负离合容量，N·m，受额定上限及发动机启停状态约束
-     */
-    public double clutchCapacity(double speed, double torque, double dt, double spinUpTorque) {
-        if (!isActive()) return 0;
-        double capacity = spinUpTorque > 0 ? spinUpTorque - torque
-                : torque + attr.staticAttribute.inertia * (speed - IDLE_SPEED) / Math.max(.15, dt);
-        return Math.clamp(capacity, 0, 1.5 * MAX_TORQUE);
+        double torque = netTorque(isActive(), shifting, dt);
+        port.apply(torque, presentationLoad, 0);
     }
 
     /**

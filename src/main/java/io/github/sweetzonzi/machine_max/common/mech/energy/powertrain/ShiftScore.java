@@ -33,6 +33,19 @@ final class ShiftScore {
         diverging = other.diverging;
     }
 
+    /**
+     * 物理线程投影刚性连接。转子提速消耗的冲量计入换挡代价，降速时不把储能当成持续驱动力。
+     * @param gain 轴向纵向增益，1/m，含驾驶方向
+     * @param rotor 初始转速，rad/s
+     * @param sync 目标转速，rad/s
+     * @param inertia 转子惯量，kg·m²
+     * @param steady 同步时源矩，N·m
+     * @param duration 时间段，s
+     */
+    void addRigid(double gain, double rotor, double sync, double inertia, double steady, double duration) {
+        impulse += gain * steady * duration - Math.max(0, gain * inertia * (sync - rotor));
+    }
+
     /** gain 已含期望方向与轮径。正向释放的转子储能只计入滑磨，反拖计入全部负担。 */
     void addSource(double gain, double rotor, double sync, double inertia,
                    double net, double capacity, double steady, double steadyLimit, double duration) {

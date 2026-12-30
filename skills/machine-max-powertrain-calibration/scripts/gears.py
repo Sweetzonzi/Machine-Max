@@ -38,8 +38,7 @@ def collect_drive(vehicle, registry) -> dict:
         registry.warnings.append("整车没有 gearbox，挡位固定为 1.00")
     transmission = Transmission.from_ref(transmission_ref[2]) if transmission_ref else None
 
-    # 驱动端：力矩上限 > 0 的那几个；没有传动箱时无法从 power_outputs 区分
-    driven_names = [e.name for e in drive["ends"] if e.max_drive_torque > 0]
+    driven_names = [e.name for e in drive["ends"]]
     notes = list(drive["notes"])
     trans_ratio = transmission.driven_ratio(set(driven_names), notes) if transmission else 1.0
 

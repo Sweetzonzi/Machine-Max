@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 from .constants import DEFAULT_GEARBOX, DEFAULT_TRACK, DEFAULT_WHEEL
@@ -68,41 +67,32 @@ class Transmission:
 
 @dataclass
 class DriveEnd:
-    """一个驱动端：一个车轮，或一条履带的主动轮。
-
-    各端以 N·m 记录扭矩，以 rad/s 记录速度上限。车轮配置的 max_rpm 在读入时换算。
-    """
+    """接入动力链的车轮或履带主动轮，制动力矩单位为 N·m。"""
 
     name: str
-    max_drive_torque: float
     max_brake_torque: float
     max_hand_brake_torque: float
     source: str
     kind: str = "wheel"
-    max_speed: float | None = None
 
     @classmethod
     def from_wheel_entry(cls, entry: Entry, name: str) -> "DriveEnd":
-        """车轮驱动：力矩上限写在 `roll` 下，字段沿用 `*_force` 的名字。"""
+        """车轮制动力矩上限写在 `roll` 下，字段沿用 `*_force` 的名字。"""
         roll = entry.data.get("roll") or {}
         return cls(name,
-                   float(roll.get("max_drive_force", DEFAULT_WHEEL["max_drive_force"])),
                    float(roll.get("max_brake_force", DEFAULT_WHEEL["max_brake_force"])),
                    float(roll.get("max_hand_brake_force", DEFAULT_WHEEL["max_hand_brake_force"])),
-                   f"{entry.pack.namespace}:{entry.path.stem}",
-                   max_speed=float(roll.get("max_rpm", DEFAULT_WHEEL["max_rpm"])) * math.pi / 30)
+                   f"{entry.pack.namespace}:{entry.path.stem}")
 
     @classmethod
     def from_track_entry(cls, entry: Entry, name: str) -> "DriveEnd":
         data = entry.data
         return cls(name,
-                   float(data.get("max_drive_torque", DEFAULT_TRACK["max_drive_torque"])),
                    float(data.get("max_brake_torque", DEFAULT_TRACK["max_brake_torque"])),
                    float(data.get("max_hand_brake_torque",
                                   DEFAULT_TRACK["max_hand_brake_torque"])),
                    f"{entry.pack.namespace}:{entry.path.stem}",
-                   kind="track",
-                   max_speed=float(data.get("max_speed", DEFAULT_TRACK["max_speed"])))
+                   kind="track")
 
 
 @dataclass

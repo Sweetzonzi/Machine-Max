@@ -128,12 +128,6 @@ public class TrackDriverSubsystem extends BasicSubsystem implements IDriveAxle {
     }
 
     @Override
-    public double maxDriveTorque() { return attr.staticAttribute.maxDriveTorque; }
-
-    @Override
-    public double maxDriveSpeed() { return attr.staticAttribute.maxSpeed; }
-
-    @Override
     public float getRollingRadius() { return radius(); }
 
     public float radius() {

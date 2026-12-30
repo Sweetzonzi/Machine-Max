@@ -42,10 +42,8 @@ public class WheelDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             BasicParticleAttr.FIELD.forGetter(BasicSubsystemStaticAttr::getParticleAttr),
             Codec.STRING.listOf().optionalFieldOf("control_inputs", List.of("car_control")).forGetter(WheelDriverSubsystemStaticAttr::getControlSignalKeys),
             StaticWheelRollingAxisAttr.CODEC.optionalFieldOf("roll", new StaticWheelRollingAxisAttr(
-                    10000f,
                     3500f,
-                    0f,
-                    30000f
+                    0f
             )).forGetter(WheelDriverSubsystemStaticAttr::getRollingAxis),
             StaticWheelSteeringAxisAttr.CODEC.optionalFieldOf("steering", new StaticWheelSteeringAxisAttr(
                     2000f,
@@ -89,16 +87,12 @@ public class WheelDriverSubsystemStaticAttr extends BasicSubsystemStaticAttr {
     }
 
     public record StaticWheelRollingAxisAttr(
-            float maxForce,
             float maxBrakeForce,
-            float maxHandBrakeForce,
-            float maxRpm
+            float maxHandBrakeForce
     ) {
         public static final Codec<StaticWheelRollingAxisAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-                Codec.FLOAT.optionalFieldOf("max_drive_force", 10000f).forGetter(StaticWheelRollingAxisAttr::maxForce),
                 Codec.FLOAT.optionalFieldOf("max_brake_force", 3500f).forGetter(StaticWheelRollingAxisAttr::maxBrakeForce),
-                Codec.FLOAT.optionalFieldOf("max_hand_brake_force", 0f).forGetter(StaticWheelRollingAxisAttr::maxHandBrakeForce),
-                Codec.FLOAT.optionalFieldOf("max_rpm", 30000f).forGetter(StaticWheelRollingAxisAttr::maxRpm)
+                Codec.FLOAT.optionalFieldOf("max_hand_brake_force", 0f).forGetter(StaticWheelRollingAxisAttr::maxHandBrakeForce)
         ).apply(instance, StaticWheelRollingAxisAttr::new));
     }
 

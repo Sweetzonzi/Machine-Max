@@ -69,7 +69,7 @@ def resolve_vehicle(registry: Registry, pack: Pack, template_id: str) -> Vehicle
 def build_vehicle(registry: Registry, entry: Entry) -> Vehicle:
     data = entry.data
     raw_parts = data.get("parts") or []
-    # 数组是当前形状（位置即安装序）；历史对象形状仍然接受，键只是零件 uuid 的副本。
+    # 数组按下标确定安装顺序。对象按成员顺序读取，键为零件 UUID 的副本。
     if isinstance(raw_parts, dict):
         part_list = list(raw_parts.values())
     elif isinstance(raw_parts, list):
@@ -147,17 +147,37 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
     if sources > 1 or boxes > 1 or transfers > 1:
         notes.append(f"检测到 {sources} 个动力源、{boxes} 个变速箱、{transfers} 个传动箱。"
                      "报告只按单源、单变速箱、单传动箱估算，不能据此验收整车性能。")
+    # 常规车型通过同一部件内的子系统名接线。只把从动力源可达的端点计入驱动轴荷。
+    nodes = {(sp.part_id, name): ref for sp in vehicle.sub_parts
+             for name, ref in sp.subsystems.items()}
+    pending = [key for key, ref in nodes.items()
+               if str(ref.get("type", "")).endswith((":engine", ":motor"))]
+    driven = set()
+    while pending:
+        key = pending.pop()
+        if key in driven:
+            continue
+        ref = nodes.get(key)
+        if ref is None:
+            raise SystemExit(f"无法在 {key[0]} 解析动力输出 {key[1]}，静态标定仅支持部件内接线")
+        driven.add(key)
+        if ref.get("power_output"):
+            pending.append((key[0], ref["power_output"]))
+        pending.extend((key[0], name) for name in ref.get("power_outputs") or {})
+
     wheel_refs = list(vehicle.subsystem_refs(":wheel_driver"))
     if wheel_refs:
         ends = []
         for sub_part, name, ref in wheel_refs:
+            if (sub_part.part_id, name) not in driven:
+                continue
             definition = ref.get("definition")
             if not definition:
                 continue
             entry = registry.need("subsystems", definition, sub_part.part_id)
             ends.append(DriveEnd.from_wheel_entry(entry, name))
         if not ends:
-            raise SystemExit("车轮子系统都没有 definition")
+            raise SystemExit("找不到接入动力链且带有 definition 的车轮")
         wheel_subs = [sp for sp in vehicle.sub_parts if wheel_radii(sp)]
         if not wheel_subs:
             raise SystemExit("整车没有任何 type=wheel 的碰撞箱，无法取轮半径")
@@ -171,20 +191,24 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
         raise SystemExit("整车没有 machine_max:wheel_driver、machine_max:track_driver 或遗留 machine_max:track_drive 子系统")
     ends, radii = [], []
     for sub_part, name, ref in track_refs:
+        if (sub_part.part_id, name) not in driven:
+            continue
         definition = ref.get("definition")
         if not definition:
             raise SystemExit(f"履带子系统 {name} 没有 definition")
         ends.append(DriveEnd.from_track_entry(
             registry.need("subsystems", definition, sub_part.part_id), name))
-        driven = _driven_wheel(vehicle, str(ref.get("connector") or ""), name)
-        radii.append(round(max(wheel_radii(driven)), 5))
+        sprocket = _driven_wheel(vehicle, str(ref.get("connector") or ""), name)
+        radii.append(round(max(wheel_radii(sprocket)), 5))
+    if not ends:
+        raise SystemExit("找不到接入动力链的履带")
     radii = sorted(set(radii))
     if len(radii) > 1:
         notes.append(f"两条履带的主动轮半径不一致 {radii}，按最大者 {radii[-1]:.5f} 计算")
     notes.append(f"履带 {len(ends)} 条、成员轮 {len([sp for sp in vehicle.sub_parts if wheel_radii(sp)])} 个"
                  f"全部走履带材质的滚阻与摩擦，与轮面碰撞箱的材质无关")
     return dict(kind="track", ends=ends, radius=radii[-1], radii=radii,
-                total=len(ends), notes=notes)
+                total=len(track_refs), notes=notes)
 
 
 def contact_material(vehicle: Vehicle, registry: Registry, drive: dict):
