@@ -132,6 +132,14 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
     }
 
     /**
+     * 权威物理线程在机构收拢等连续推进失去许可时调用。仅本步有效，优先于直接油门和总线。
+     * 清零可调开度，已获准的点火与固定燃烧照常结算。正常减速用 {@link #setThrottleForStep(float)}。
+     */
+    public void cutThrottleForStep() {
+        if (accepting && cycle.valid()) inputs.cut = true;
+    }
+
+    /**
      * 权威物理线程读取本步可点火型号，不占用设备、不预留电量。其他请求可能影响随后提交的结果。
      *
      * @return 可点火时返回只读配置，impulse 为瞬时冲量（N·s），不含续燃。步外、忙碌、失效或余额不足时返回 null
@@ -194,12 +202,13 @@ public final class ThrusterSubsystem extends BasicSubsystem implements IEnergyCo
     void preparePower() {
         if (!accepting) return;
         if (inputs.requested) tryIgnite();
-        float target = inputs.throttle(signalInputChannels);
+        float target = inputs.cut ? 0 : inputs.throttle(signalInputChannels);
         if (!isActive()) {
             if (cycle.busy() || cycle.opening() > 0) cycle.stop();
         } else if ((cycle.busy() || cycle.opening() > 0 || target > 0) && ready()) {
             prepared = true;
-            demand = cycle.requestPower(target);
+            if (inputs.cut) cycle.cutThrottle();
+            else demand = cycle.requestPower(target);
         }
         if (!prepared) cycle.reject();
         accepting = false;

@@ -275,4 +275,39 @@ class ThrusterCycleTest {
         b.end();
         assertFalse(b.tryIgnite(null));
     }
+
+    /** 物理步中撤销连续许可时没有收油尾推，已付燃烧按时间交付，恢复许可后从零升推。 */
+    @Test
+    void cutoffResetsTheRampWithoutCancellingPaidBurn() {
+        var grid = new EnergyGrid();
+        grid.registerConsumer(new Cell(1200));
+        var cycle = new ThrusterCycle(mixed);
+        cycle.begin(.15);
+        cycle.commit(cycle.requestPower(1));
+        assertEquals(1, cycle.opening());
+        cycle.end();
+
+        cycle.begin(.15);
+        assertTrue(cycle.tryIgnite(grid));
+        cycle.cutThrottle();
+        assertEquals(800, cycle.commit(0), 1e-9);
+        assertEquals(0, cycle.opening());
+        assertEquals(800, cycle.thrust());
+        cycle.end();
+
+        cycle.begin(.1);
+        cycle.cutThrottle();
+        assertEquals(40, cycle.commit(0), 1e-9);
+        assertEquals(0, cycle.thrust());
+        cycle.end();
+
+        cycle.begin(.05);
+        assertEquals(12.5, cycle.commit(cycle.requestPower(1)), 1e-5);
+        cycle.end();
+        cycle.begin(.01);
+        cycle.cutThrottle();
+        assertEquals(0, cycle.commit(0));
+        assertEquals(0, cycle.opening());
+        cycle.end();
+    }
 }

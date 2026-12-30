@@ -13,6 +13,7 @@ final class ThrusterInputs {
     private final SignalSlotKey[] slots;
     private final AtomicBoolean pending = new AtomicBoolean();
     boolean requested;
+    boolean cut;
     float direct = Float.NaN;
 
     ThrusterInputs(List<String> channels) {
@@ -27,6 +28,7 @@ final class ThrusterInputs {
 
     void begin() {
         requested = pending.getAndSet(false);
+        cut = false;
         direct = Float.NaN;
     }
 

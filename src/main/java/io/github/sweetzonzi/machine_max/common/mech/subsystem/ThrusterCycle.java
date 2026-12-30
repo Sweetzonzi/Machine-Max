@@ -144,6 +144,13 @@ final class ThrusterCycle {
         }
     }
 
+    /** 物理线程在申报阶段切断连续通道，交付时将开度归零，保留点火冲量与已付固定段。 */
+    void cutThrottle() {
+        nextOpening = 0;
+        area = 0;
+        demand = 0;
+    }
+
     /**
      * 物理线程在可调时段上积分线性斜坡。固定段冻结开度，峰值功率按整步时间平均。
      *
