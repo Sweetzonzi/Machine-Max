@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.awt.Color;
 import java.util.List;
 import java.util.Map;
 
@@ -121,6 +122,67 @@ class ThrusterCodecTest {
         }
     }
 
+    @Test
+    void lightsRoundTripAndDefaults() {
+        var minimal = model("\"max_thrust\":1000,\"lights\":{}");
+        assertEquals(ThrusterSubsystemStaticAttr.ThrusterLightAttr.DEFAULT, minimal.getLights());
+        assertTrue(minimal.getLights().working().isEmpty());
+        assertTrue(minimal.getLights().onIgnite().isEmpty());
+
+        var defaultsOnly = model("""
+                "max_thrust":1000,"ignition":{"impulse":200},
+                "lights":{"working":{"intensity":18},"on_ignite":{"intensity":45}}
+                """);
+        var w = defaultsOnly.getLights().working().orElseThrow();
+        assertEquals(ThrusterSubsystemStaticAttr.LightType.POINT, w.lightType());
+        assertEquals(Color.WHITE, w.color());
+        assertEquals(18f, w.intensity());
+        assertEquals(ThrusterSubsystemStaticAttr.DEFAULT_WORKING_LIGHT_RANGE, w.range());
+        assertEquals(ThrusterSubsystemStaticAttr.DEFAULT_LIGHT_BEAM_ANGLE, w.beamAngle());
+        assertEquals(ThrusterSubsystemStaticAttr.DEFAULT_WORKING_NEAR_RADIUS, w.nearRadius());
+        assertEquals(0f, w.offset());
+        assertEquals(1.0f, w.glow());
+        assertEquals(0.5f, w.glare());
+
+        var f = defaultsOnly.getLights().onIgnite().orElseThrow();
+        assertEquals(ThrusterSubsystemStaticAttr.LightType.POINT, f.lightType());
+        assertEquals(Color.WHITE, f.color());
+        assertEquals(45f, f.intensity());
+        assertEquals(ThrusterSubsystemStaticAttr.DEFAULT_IGNITION_LIGHT_RANGE, f.range());
+        assertEquals(ThrusterSubsystemStaticAttr.DEFAULT_IGNITION_LIGHT_DURATION, f.duration());
+        assertEquals(ThrusterSubsystemStaticAttr.DEFAULT_IGNITION_NEAR_RADIUS, f.nearRadius());
+        assertEquals(0f, f.offset());
+        assertEquals(1.0f, f.glow());
+        assertEquals(1.0f, f.glare());
+
+        var input = definition("""
+                "max_thrust":1000,"ignition":{"impulse":600},
+                "lights":{
+                  "working":{"light_type":"spot","color":[80,190,255],"intensity":18,"range":10,
+                             "beam_angle":135,"near_radius":0.25,"offset":0.5,"glow":1.25,"glare":0.75},
+                  "on_ignite":{"light_type":"spot","color":[255,175,70],"intensity":45,"range":20,
+                               "beam_angle":110,"duration":0.25,"near_radius":0.5,"offset":0.25,"glow":1.5,"glare":0.75}
+                }
+                """);
+        var codec = AbstractSubsystemStaticAttr.CODEC;
+        var parsed = assertInstanceOf(ThrusterSubsystemStaticAttr.class, codec.parse(JsonOps.INSTANCE, input).getOrThrow());
+        var encoded = codec.encodeStart(JsonOps.INSTANCE, parsed).getOrThrow().getAsJsonObject();
+        assertEquals(input, encoded);
+        var reparsed = assertInstanceOf(ThrusterSubsystemStaticAttr.class, codec.parse(JsonOps.INSTANCE, encoded).getOrThrow());
+        assertEquals(parsed.getLights(), reparsed.getLights());
+
+        var decimal = model("""
+                "max_thrust":1000,"ignition":{"impulse":600},
+                "lights":{
+                  "working":{"color":[80,190,255],"intensity":18,"range":10,"near_radius":0.3,"offset":0.15,"glow":1.2,"glare":0.4},
+                  "on_ignite":{"color":[255,175,70],"intensity":45,"range":16,"duration":0.25,"near_radius":0.4,"offset":0.15,"glow":1.4,"glare":0.9}
+                }
+                """);
+        var decimalEncoded = codec.encodeStart(JsonOps.INSTANCE, decimal).getOrThrow();
+        var decimalReparsed = assertInstanceOf(ThrusterSubsystemStaticAttr.class, codec.parse(JsonOps.INSTANCE, decimalEncoded).getOrThrow());
+        assertEquals(decimal.getLights(), decimalReparsed.getLights());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "max_thrust|", "ignition|'ignition':{}", "ignition.energy|'ignition':{'energy':-1,'impulse':1}",
@@ -139,7 +201,24 @@ class ThrusterCodecTest {
             "particles.on_ignite|'max_thrust':1,'particles':{'on_ignite':['test:flash']}",
             "sounds.working.range|'max_thrust':1,'sounds':{'working':{'sound_id':'test:loop','range':-1}}",
             "sounds.on_destroyed.range|'max_thrust':1,'sounds':{'on_destroyed':{'sound_id':'test:end','range':1e90}}",
-            "sounds.on_ignite|'max_thrust':1,'sounds':{'on_ignite':{'sound_id':'test:bang'}}"
+            "sounds.on_ignite|'max_thrust':1,'sounds':{'on_ignite':{'sound_id':'test:bang'}}",
+            "lights.working.intensity|'max_thrust':1,'lights':{'working':{'intensity':0}}",
+            "lights.working.intensity|'max_thrust':1,'lights':{'working':{'intensity':5000}}",
+            "lights.working.range|'max_thrust':1,'lights':{'working':{'intensity':10,'range':0}}",
+            "lights.working.beam_angle|'max_thrust':1,'lights':{'working':{'intensity':10,'beam_angle':0.5}}",
+            "lights.working.beam_angle|'max_thrust':1,'lights':{'working':{'intensity':10,'beam_angle':180}}",
+            "lights.working.near_radius|'max_thrust':1,'lights':{'working':{'intensity':10,'near_radius':-0.1}}",
+            "lights.working.near_radius|'max_thrust':1,'lights':{'working':{'intensity':10,'near_radius':65}}",
+            "lights.working.offset|'max_thrust':1,'lights':{'working':{'intensity':10,'offset':-0.1}}",
+            "lights.working.offset|'max_thrust':1,'lights':{'working':{'intensity':10,'offset':17}}",
+            "lights.working.glow|'max_thrust':1,'lights':{'working':{'intensity':10,'glow':-1}}",
+            "lights.working.glare|'max_thrust':1,'lights':{'working':{'intensity':10,'glare':-1}}",
+            "color|'max_thrust':1,'lights':{'working':{'intensity':10,'color':[255,0]}}",
+            "color|'max_thrust':1,'lights':{'working':{'intensity':10,'color':[256,0,0]}}",
+            "light_type|'max_thrust':1,'lights':{'working':{'intensity':10,'light_type':'beam'}}",
+            "lights.on_ignite|'max_thrust':1,'lights':{'on_ignite':{'intensity':20}}",
+            "lights.on_ignite.duration|'ignition':{'impulse':1},'lights':{'on_ignite':{'intensity':20,'duration':0}}",
+            "lights.on_ignite.duration|'ignition':{'impulse':1},'lights':{'on_ignite':{'intensity':20,'duration':12}}"
     })
     void rejectsInvalidDefinitionWithPath(String probe) {
         var fields = probe.split("\\|", -1);

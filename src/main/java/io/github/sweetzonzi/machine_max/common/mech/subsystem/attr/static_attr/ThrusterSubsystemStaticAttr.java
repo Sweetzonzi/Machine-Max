@@ -8,8 +8,10 @@ import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 
+import java.awt.Color;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /** 固定轴推进器型号。资源加载时校验整条曲线，所有安装实例共享不可变的能力与表现配置。 */
@@ -64,6 +66,118 @@ public final class ThrusterSubsystemStaticAttr extends BasicSubsystemStaticAttr 
         }
     }
 
+    /** 推进器屏幕空间光形状：点光或沿排气方向发射的锥光。 */
+    public enum LightType {
+        POINT,
+        SPOT;
+
+        private static final Codec<LightType> CODEC = Codec.STRING.comapFlatMap(
+                value -> switch (value.toLowerCase(Locale.ROOT)) {
+                    case "point" -> DataResult.success(POINT);
+                    case "spot" -> DataResult.success(SPOT);
+                    default -> DataResult.error(() -> "light_type 必须是 point 或 spot，实际为 " + value);
+                },
+                value -> value.name().toLowerCase(Locale.ROOT)
+        );
+
+        private static final Codec<Color> COLOR_CODEC = Codec.INT.listOf().comapFlatMap(
+                values -> {
+                    if (values.size() != 3) {
+                        return DataResult.error(() -> "color 须包含三个 0-255 整数");
+                    }
+                    int r = values.get(0);
+                    int g = values.get(1);
+                    int b = values.get(2);
+                    if (r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
+                        return DataResult.error(() -> "color 通道须在 0-255 范围内");
+                    }
+                    return DataResult.success(new Color(r, g, b));
+                },
+                color -> List.of(color.getRed(), color.getGreen(), color.getBlue())
+        );
+    }
+
+    public static final float MAX_LIGHT_INTENSITY = 4096f;
+    public static final float DEFAULT_WORKING_LIGHT_RANGE = 12f;
+    public static final float DEFAULT_IGNITION_LIGHT_RANGE = 16f;
+    public static final float DEFAULT_LIGHT_BEAM_ANGLE = 120f;
+    public static final float DEFAULT_WORKING_NEAR_RADIUS = 0.35f;
+    public static final float DEFAULT_IGNITION_NEAR_RADIUS = 0.4f;
+    public static final float DEFAULT_IGNITION_LIGHT_DURATION = 0.2f;
+    public static final float MAX_IGNITION_LIGHT_DURATION = 10f;
+    public static final float MAX_LIGHT_OFFSET = 16f;
+    public static final float MAX_LIGHT_NEAR_RADIUS = 64f;
+
+    /**
+     * 推进器持续推力期间的屏幕空间光配置。
+     *
+     * <p>强度与有效范围随实时推力负载缩放，应用到主挂点及全部附加挂点。
+     * {@code spot} 沿对齐后的排气方向（局部 {@code -Z}）照射。</p>
+     */
+    public record WorkingLight(
+            LightType lightType,
+            Color color,
+            float intensity,
+            float range,
+            float beamAngle,
+            float nearRadius,
+            float offset,
+            float glow,
+            float glare
+    ) {
+        private static final Codec<WorkingLight> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                LightType.CODEC.optionalFieldOf("light_type", LightType.POINT).forGetter(WorkingLight::lightType),
+                LightType.COLOR_CODEC.optionalFieldOf("color", Color.WHITE).forGetter(WorkingLight::color),
+                Codec.FLOAT.fieldOf("intensity").forGetter(WorkingLight::intensity),
+                Codec.FLOAT.optionalFieldOf("range", DEFAULT_WORKING_LIGHT_RANGE).forGetter(WorkingLight::range),
+                Codec.FLOAT.optionalFieldOf("beam_angle", DEFAULT_LIGHT_BEAM_ANGLE).forGetter(WorkingLight::beamAngle),
+                Codec.FLOAT.optionalFieldOf("near_radius", DEFAULT_WORKING_NEAR_RADIUS).forGetter(WorkingLight::nearRadius),
+                Codec.FLOAT.optionalFieldOf("offset", 0f).forGetter(WorkingLight::offset),
+                Codec.FLOAT.optionalFieldOf("glow", 1.0f).forGetter(WorkingLight::glow),
+                Codec.FLOAT.optionalFieldOf("glare", 0.5f).forGetter(WorkingLight::glare)
+        ).apply(instance, WorkingLight::new));
+    }
+
+    /**
+     * 推进器单次成功点火的瞬态屏幕空间光配置。
+     *
+     * <p>每次成功点火在主挂点及全部附加挂点触发一次，强度在 {@code duration} 秒内按二次包络衰减至零。</p>
+     */
+    public record IgnitionLight(
+            LightType lightType,
+            Color color,
+            float intensity,
+            float range,
+            float beamAngle,
+            float duration,
+            float nearRadius,
+            float offset,
+            float glow,
+            float glare
+    ) {
+        private static final Codec<IgnitionLight> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                LightType.CODEC.optionalFieldOf("light_type", LightType.POINT).forGetter(IgnitionLight::lightType),
+                LightType.COLOR_CODEC.optionalFieldOf("color", Color.WHITE).forGetter(IgnitionLight::color),
+                Codec.FLOAT.fieldOf("intensity").forGetter(IgnitionLight::intensity),
+                Codec.FLOAT.optionalFieldOf("range", DEFAULT_IGNITION_LIGHT_RANGE).forGetter(IgnitionLight::range),
+                Codec.FLOAT.optionalFieldOf("beam_angle", DEFAULT_LIGHT_BEAM_ANGLE).forGetter(IgnitionLight::beamAngle),
+                Codec.FLOAT.optionalFieldOf("duration", DEFAULT_IGNITION_LIGHT_DURATION).forGetter(IgnitionLight::duration),
+                Codec.FLOAT.optionalFieldOf("near_radius", DEFAULT_IGNITION_NEAR_RADIUS).forGetter(IgnitionLight::nearRadius),
+                Codec.FLOAT.optionalFieldOf("offset", 0f).forGetter(IgnitionLight::offset),
+                Codec.FLOAT.optionalFieldOf("glow", 1.0f).forGetter(IgnitionLight::glow),
+                Codec.FLOAT.optionalFieldOf("glare", 1.0f).forGetter(IgnitionLight::glare)
+        ).apply(instance, IgnitionLight::new));
+    }
+
+    /** 推进器屏幕空间光配置；未配置对应子块时不产生对应光源。 */
+    public record ThrusterLightAttr(Optional<WorkingLight> working, Optional<IgnitionLight> onIgnite) {
+        public static final ThrusterLightAttr DEFAULT = new ThrusterLightAttr(Optional.empty(), Optional.empty());
+        private static final Codec<ThrusterLightAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                WorkingLight.CODEC.optionalFieldOf("working").forGetter(ThrusterLightAttr::working),
+                IgnitionLight.CODEC.optionalFieldOf("on_ignite").forGetter(ThrusterLightAttr::onIgnite)
+        ).apply(instance, ThrusterLightAttr::new));
+    }
+
     public static final MapCodec<ThrusterSubsystemStaticAttr> CODEC =
             RecordCodecBuilder.<ThrusterSubsystemStaticAttr>mapCodec(instance -> instance.group(
                     BasicAttr.CODEC.forGetter(BasicSubsystemStaticAttr::getBasicAttr),
@@ -76,7 +190,9 @@ public final class ThrusterSubsystemStaticAttr extends BasicSubsystemStaticAttr 
                     ThrusterSoundAttr.CODEC.optionalFieldOf("sounds", ThrusterSoundAttr.DEFAULT)
                             .forGetter(ThrusterSubsystemStaticAttr::getSounds),
                     ThrusterParticleAttr.CODEC.optionalFieldOf("particles", ThrusterParticleAttr.DEFAULT)
-                            .forGetter(ThrusterSubsystemStaticAttr::getParticles)
+                            .forGetter(ThrusterSubsystemStaticAttr::getParticles),
+                    ThrusterLightAttr.CODEC.optionalFieldOf("lights", ThrusterLightAttr.DEFAULT)
+                            .forGetter(ThrusterSubsystemStaticAttr::getLights)
             ).apply(instance, ThrusterSubsystemStaticAttr::new)).validate(ThrusterSubsystemStaticAttr::validate);
 
     private final float maxThrust;
@@ -86,12 +202,14 @@ public final class ThrusterSubsystemStaticAttr extends BasicSubsystemStaticAttr 
     private final Optional<Ignition> ignition;
     private final ThrusterSoundAttr sounds;
     private final ThrusterParticleAttr particles;
+    private final ThrusterLightAttr lights;
     /** 负载归一化参考，N。纯冲量型号没有持续读数。 */
     private final float referenceThrust;
 
     private ThrusterSubsystemStaticAttr(BasicAttr basic, float maxThrust, double responseTime, float maxPower,
                                        List<String> inputs, Optional<Ignition> ignition,
-                                       ThrusterSoundAttr sounds, ThrusterParticleAttr particles) {
+                                       ThrusterSoundAttr sounds, ThrusterParticleAttr particles,
+                                       ThrusterLightAttr lights) {
         super(basic, sounds.basicSounds(), particles.basicParticles());
         this.maxThrust = maxThrust;
         this.responseTime = responseTime;
@@ -100,6 +218,7 @@ public final class ThrusterSubsystemStaticAttr extends BasicSubsystemStaticAttr 
         this.ignition = ignition;
         this.sounds = sounds;
         this.particles = particles;
+        this.lights = lights;
         float peak = maxThrust;
         if (maxThrust == 0 && ignition.isPresent()) {
             for (Stage stage : ignition.get().stages()) peak = Math.max(peak, stage.thrust());
@@ -137,10 +256,26 @@ public final class ThrusterSubsystemStaticAttr extends BasicSubsystemStaticAttr 
         if (!nonnegative(basic.onDestroyed().getRange(1))) return invalid("sounds.on_destroyed.range", "必须是有限非负数");
         if (!nonnegative(a.sounds.onIgnite.getRange(1))) return invalid("sounds.on_ignite.range", "必须是有限非负数");
         if (!nonnegative(a.sounds.working.getRange(1))) return invalid("sounds.working.range", "必须是有限非负数");
+        if (a.lights.working.isPresent()) {
+            WorkingLight w = a.lights.working.get();
+            DataResult<ThrusterSubsystemStaticAttr> error = validateLightFields(
+                    "lights.working", w.intensity, w.range, w.beamAngle, w.nearRadius, w.offset, w.glow, w.glare);
+            if (error != null) return error;
+        }
+        if (a.lights.onIgnite.isPresent()) {
+            IgnitionLight f = a.lights.onIgnite.get();
+            DataResult<ThrusterSubsystemStaticAttr> error = validateLightFields(
+                    "lights.on_ignite", f.intensity, f.range, f.beamAngle, f.nearRadius, f.offset, f.glow, f.glare);
+            if (error != null) return error;
+            if (!Float.isFinite(f.duration) || !(f.duration > 0f) || f.duration > MAX_IGNITION_LIGHT_DURATION) {
+                return invalid("lights.on_ignite.duration", "必须是 (0, " + MAX_IGNITION_LIGHT_DURATION + "] 内的有限正数");
+            }
+        }
         if (a.ignition.isEmpty()) {
             if (a.maxThrust == 0) return invalid("max_thrust", "须提供正推力或有效 ignition");
             if (a.sounds.onIgnite != BasicSoundAttr.SILENT) return invalid("sounds.on_ignite", "需要 ignition");
             if (!a.particles.onIgnite.isEmpty()) return invalid("particles.on_ignite", "需要 ignition");
+            if (a.lights.onIgnite.isPresent()) return invalid("lights.on_ignite", "需要 ignition");
             return DataResult.success(a);
         }
         Ignition ignition = a.ignition.get();
@@ -176,6 +311,33 @@ public final class ThrusterSubsystemStaticAttr extends BasicSubsystemStaticAttr 
 
     private static boolean validEffects(List<ResourceLocation> ids) {
         return ids.size() <= BasicParticleAttr.MAX_ON_DESTROYED && new HashSet<>(ids).size() == ids.size();
+    }
+
+    private static DataResult<ThrusterSubsystemStaticAttr> validateLightFields(
+            String prefix, float intensity, float range, float beamAngle,
+            float nearRadius, float offset, float glow, float glare) {
+        if (!Float.isFinite(intensity) || !(intensity > 0f) || intensity > MAX_LIGHT_INTENSITY) {
+            return invalid(prefix + ".intensity", "必须是 (0, " + MAX_LIGHT_INTENSITY + "] 内的有限正数");
+        }
+        if (!Float.isFinite(range) || !(range > 0f)) {
+            return invalid(prefix + ".range", "必须是有限正数");
+        }
+        if (!Float.isFinite(beamAngle) || beamAngle < 1f || beamAngle > 179f) {
+            return invalid(prefix + ".beam_angle", "必须在 [1, 179] 范围内");
+        }
+        if (!Float.isFinite(nearRadius) || nearRadius < 0f || nearRadius > MAX_LIGHT_NEAR_RADIUS) {
+            return invalid(prefix + ".near_radius", "必须在 [0, " + MAX_LIGHT_NEAR_RADIUS + "] 范围内");
+        }
+        if (!Float.isFinite(offset) || offset < 0f || offset > MAX_LIGHT_OFFSET) {
+            return invalid(prefix + ".offset", "必须在 [0, " + MAX_LIGHT_OFFSET + "] 范围内");
+        }
+        if (!Float.isFinite(glow) || glow < 0f) {
+            return invalid(prefix + ".glow", "必须是有限非负数");
+        }
+        if (!Float.isFinite(glare) || glare < 0f) {
+            return invalid(prefix + ".glare", "必须是有限非负数");
+        }
+        return null;
     }
 
     private static DataResult<ThrusterSubsystemStaticAttr> invalid(String path, String reason) {

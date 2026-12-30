@@ -61,7 +61,7 @@
         "pattern": "\\S"
       },
       "default": [],
-      "description": "Additional particle outlets. Exclude the main locator."
+      "description": "Additional particle and screen-space light outlets. Exclude the main locator."
     }
   },
   "required": [

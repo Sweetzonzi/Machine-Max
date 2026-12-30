@@ -19,6 +19,7 @@
 | `ExplosionLightSource.java` / `ExplosionLightState.java` | 爆炸火光来源与按维度登记的客户端状态（年龄包络、`SOURCE_DEPTH` 容差 1.0 m，入口 `ExplosionDetonateHandler` → `onDetonate`）。 |
 | `MuzzleFlashLightSource.java` / `MuzzleFlashLightState.java` | 枪口火光来源与状态（`(1-u)²` 包络、`SOURCE_DEPTH` 容差 0.75 m，单维度上限 128 丢最旧，入口 `MuzzleFlashLight#setSink` → `onMuzzleFlash`）。 |
 | `VehicleLightSource.java` | 载具车灯来源：`point` 为球光、`beam` 为锥光（照射轴取定位器局部 `-Z`，内锥角 = `0.8 × beam_angle`，外锥角下限 1°，近场半径 `near_radius` 缺省 0.5 m，S2 容差 0.25 m）；位姿采样走 `client/render/VehicleLightSampling`。 |
+| `ThrusterLightSource.java` | 推进器光源来源：分点火瞬闪（`machine_max:thruster_ignition`，优先级 16，`(1-u)²` 包络）与持续尾焰（`machine_max:thruster_working`，优先级 18，强度/光晕按平滑负载缩放、有效范围按 `range·sqrt(load)` 缩放）两实例，支持 `point`/`spot`（沿排气 `-Z`）与轴向 `offset`，覆盖主挂点与全部 `extra_locators`，状态归口 `client/render/ThrusterEffects`。 |
 | `ImpactLightSource.java` | 命中光来源与状态：短时表面点光，换世界清理，每帧最多提交 4 盏。 |
 | `ScreenSpaceLightBuffer.java` | 光源表：数值校验、影响球剔除、`(优先级升序, 投影半径降序)` 容量选择、扁平数组打包与逐来源诊断计数（不含 GL 调用）。 |
 | `ScreenSpaceLight.java` / `ScreenSpaceLightPriority.java` / `LightFrameContext.java` | 复用提交载体（`setPoint` / `setSpot` / `setLine`）、优先级常量与每帧只读上下文。 |
@@ -48,7 +49,7 @@
 - **诊断分档计时与单帧截取**：
   - `visual_effects.screen_space_light_timing`（默认 false）：60 帧一档轮换容量（32/16/8/4）与 S3 开关，异步 `GL_TIME_ELAPSED` 输出 `[LightTiming]`。
   - `visual_effects.screen_space_light_capture_key`（默认关，键 F6）与 AutoJS 共用 `PostProcessingManager.requestScreenSpaceLightCapture()`（请求合并，最多等 5 s，不可阻塞渲染线程），输出至 `screenshots/mm-light-*/`，格式契约见 `tools/shader-diagnostics/README.md`。仅独立重放程序定义 `MM_LIGHT_CAPTURE` 与 11 个 `Capture*` 标量，生产以常量裁剪诊断分支。
-- **瞬态寿命与扩展**：爆炸/枪口/命中光年龄由关卡游戏时钟推导（暂停冻结，不受开关或容量影响）。新增光源只需实现 `ScreenSpaceLightSource` 并注册进 `PostProcessingManager`。
+- **瞬态寿命与扩展**：爆炸/枪口/推进器点火/命中光年龄由关卡游戏时钟推导（暂停冻结，不受开关或容量影响）。新增光源只需实现 `ScreenSpaceLightSource` 并注册进 `PostProcessingManager`。
 
 ## 三、主目标深度的帧内失效原因
 

@@ -61,7 +61,7 @@
         "pattern": "\\S"
       },
       "default": [],
-      "description": "附加挂点只复制粒子，不得包含主挂点。"
+      "description": "附加挂点复制粒子与屏幕空间光效，不得包含主挂点。"
     }
   },
   "required": [

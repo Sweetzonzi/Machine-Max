@@ -59,7 +59,9 @@ public class PostProcessingManager {
                     new ExplosionLightSource(),
                     new BeamLightSource(),
                     new MuzzleFlashLightSource(),
-                    ImpactLightSource.INSTANCE));
+                    ThrusterLightSource.ignition(),
+                    ImpactLightSource.INSTANCE,
+                    ThrusterLightSource.working()));
 
     private PostProcessingManager() {}
 

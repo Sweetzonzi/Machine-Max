@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "bundled_on": "2026-12-30",
+  "bundled_on": "2026-12-31",
   "schemas": {
     "repository": "https://github.com/Sweetzonzi/Machine-Max",
     "revision": "62bbcf34fcf1da1753fd326c4638d317de3f7aa1",
@@ -286,8 +286,8 @@
       },
       {
         "path": "references/schemas/subsystem/dynamic/thruster_dynamic_attr.schema.json",
-        "bytes": 2185,
-        "sha256": "561df277c69032cde703b9bcff3bb0be3585b2c280c4e5a1930ee315f6bebaa8"
+        "bytes": 2203,
+        "sha256": "2a7691cb2249789232782ed738f2351bb2ae4a71196540d38b85c686e71a5531"
       },
       {
         "path": "references/schemas/subsystem/dynamic/track_controller_dynamic_attr.schema.json",
@@ -431,8 +431,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/thruster_static_attr.schema.json",
-        "bytes": 6556,
-        "sha256": "55a340f284b182a8bff33e26bab3c8026db20a3bf6bdfa2d62e883fab3e64b00"
+        "bytes": 12921,
+        "sha256": "7a15b2d7955b2cbe863339d984a0251d9ccea14149bf0b3d3c84b609b1676613"
       },
       {
         "path": "references/schemas/subsystem/static/track_controller_static_attr.schema.json",

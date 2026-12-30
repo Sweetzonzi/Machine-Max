@@ -51,7 +51,7 @@ public class MMClientConfig {
     private static final ModConfigSpec.BooleanValue TRACER_LIGHT_ENABLED;
     /** 投射物曳光光照强度倍率 */
     private static final ModConfigSpec.DoubleValue TRACER_LIGHT_INTENSITY;
-    /** 屏幕空间表面光照总开关（曳光、爆炸火光、车灯共用一个开关） */
+    /** 屏幕空间表面光照总开关（曳光、爆炸火光、车灯、枪口焰、光束、推进器共用一个开关） */
     private static final ModConfigSpec.BooleanValue SCREEN_SPACE_LIGHT_ENABLED;
     /** 屏幕空间表面光照全局强度倍率，在各类别倍率之外再乘一次 */
     private static final ModConfigSpec.DoubleValue SCREEN_SPACE_LIGHT_INTENSITY;
@@ -67,6 +67,10 @@ public class MMClientConfig {
     private static final ModConfigSpec.BooleanValue VEHICLE_LIGHT_ENABLED;
     /** 载具车灯类别强度倍率 */
     private static final ModConfigSpec.DoubleValue VEHICLE_LIGHT_INTENSITY;
+    /** 推进器光效类别开关 */
+    private static final ModConfigSpec.BooleanValue THRUSTER_LIGHT_ENABLED;
+    /** 推进器光效类别强度倍率 */
+    private static final ModConfigSpec.DoubleValue THRUSTER_LIGHT_INTENSITY;
     /** 屏幕空间光照的朝向响应权重（S4）：0 不乘法线项，1 为完整 Lambert 项 */
     private static final ModConfigSpec.DoubleValue SCREEN_SPACE_LIGHT_NORMAL_WEIGHT;
     /** 受光点到光源的遮挡计算范围（米）；0关闭S3，最后25%平滑淡出阴影。 */
@@ -184,7 +188,7 @@ public class MMClientConfig {
                 .defineInRange("tracer_light_intensity", 1.0, 0.0, 2.0);
 
         SCREEN_SPACE_LIGHT_ENABLED = builder
-                .comment("Master switch for every screen-space surface light (tracer, explosion, vehicle).\nTurning it off skips all light collection and the lighting pass; transient light lifetimes still advance.\nDefault: true")
+                .comment("Master switch for every screen-space surface light (tracer, explosion, vehicle, muzzle flash, beam, thruster).\nTurning it off skips all light collection and the lighting pass; transient light lifetimes still advance.\nDefault: true")
                 .define("screen_space_light_enabled", true);
 
         SCREEN_SPACE_LIGHT_INTENSITY = builder
@@ -214,6 +218,14 @@ public class MMClientConfig {
         VEHICLE_LIGHT_INTENSITY = builder
                 .comment("Vehicle light intensity multiplier.\nRange: 0.0 ~ 2.0. Default: 1.0")
                 .defineInRange("vehicle_light_intensity", 1.0, 0.0, 2.0);
+
+        THRUSTER_LIGHT_ENABLED = builder
+                .comment("Enable thruster light effects in the screen-space lighting pass (continuous exhaust and ignition flash).\nDefault: true")
+                .define("thruster_light_enabled", true);
+
+        THRUSTER_LIGHT_INTENSITY = builder
+                .comment("Thruster light intensity multiplier.\nRange: 0.0 ~ 2.0. Default: 1.0")
+                .defineInRange("thruster_light_intensity", 1.0, 0.0, 2.0);
 
         SCREEN_SPACE_LIGHT_NORMAL_WEIGHT = builder
                 .comment("Surface orientation response (Lambert cos) weight for every screen-space light.\n"
@@ -744,6 +756,24 @@ public class MMClientConfig {
      */
     public static float getVehicleLightIntensity() {
         return VEHICLE_LIGHT_INTENSITY.get().floatValue();
+    }
+
+    /**
+     * 获取推进器屏幕空间光效类别开关状态。
+     *
+     * @return true 表示启用推进器持续尾焰光与点火瞬闪光
+     */
+    public static boolean isThrusterLightEnabled() {
+        return THRUSTER_LIGHT_ENABLED.get();
+    }
+
+    /**
+     * 获取推进器屏幕空间光效类别强度倍率。
+     *
+     * @return [0, 2] 范围内的倍率，1.0 为原始强度
+     */
+    public static float getThrusterLightIntensity() {
+        return THRUSTER_LIGHT_INTENSITY.get().floatValue();
     }
 
     /**

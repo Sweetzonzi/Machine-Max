@@ -162,6 +162,154 @@
         }
       },
       "additionalProperties": false
+    },
+    "lights": {
+      "type": "object",
+      "description": "Optional screen-space lighting configuration. Omitted by default (no light). Applies to the primary locator and every extra locator.",
+      "properties": {
+        "working": {
+          "type": "object",
+          "description": "Continuous thrust screen-space light. Intensity and glow base scale with live thrust load, and effective range scales by range * sqrt(load).",
+          "properties": {
+            "light_type": {
+              "type": "string",
+              "enum": ["point", "spot"],
+              "default": "point",
+              "description": "Light shape: point for omnidirectional sphere light, spot for cone light along the exhaust axis (aligned local -Z)."
+            },
+            "color": {
+              "type": "array",
+              "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+              "minItems": 3,
+              "maxItems": 3,
+              "default": [255, 255, 255],
+              "description": "sRGB color in [0, 255]."
+            },
+            "intensity": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 4096,
+              "description": "Peak irradiance at 1 m at full load, in (0, 4096]."
+            },
+            "range": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 12,
+              "description": "Maximum lighting range in meters at full load."
+            },
+            "beam_angle": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 179,
+              "default": 120,
+              "description": "Full outer cone angle in degrees for spot lights (inner cone is fixed at 0.8x outer). Ignored by point lights."
+            },
+            "near_radius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64,
+              "default": 0.35,
+              "description": "Near clamping radius in meters and S3 source-end occlusion exclusion length."
+            },
+            "offset": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 16,
+              "default": 0,
+              "description": "Offset distance along the exhaust axis in meters to keep the light origin outside the nozzle shell."
+            },
+            "glow": {
+              "type": "number",
+              "minimum": 0,
+              "default": 1.0,
+              "description": "Air-scatter glow multiplier; 0 disables glow."
+            },
+            "glare": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.5,
+              "description": "Anamorphic lens glare multiplier; 0 disables glare."
+            }
+          },
+          "required": ["intensity"],
+          "additionalProperties": false
+        },
+        "on_ignite": {
+          "type": "object",
+          "description": "Transient screen-space flash emitted at every locator on each accepted ignition, decaying by (1 - u)^2.",
+          "properties": {
+            "light_type": {
+              "type": "string",
+              "enum": ["point", "spot"],
+              "default": "point",
+              "description": "Light shape: point for omnidirectional sphere light, spot for cone light along the exhaust axis (aligned local -Z)."
+            },
+            "color": {
+              "type": "array",
+              "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+              "minItems": 3,
+              "maxItems": 3,
+              "default": [255, 255, 255],
+              "description": "sRGB color in [0, 255]."
+            },
+            "intensity": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 4096,
+              "description": "Peak irradiance at 1 m upon ignition, in (0, 4096]."
+            },
+            "range": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 16,
+              "description": "Maximum lighting range in meters."
+            },
+            "beam_angle": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 179,
+              "default": 120,
+              "description": "Full outer cone angle in degrees for spot lights (inner cone is fixed at 0.8x outer). Ignored by point lights."
+            },
+            "duration": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 10,
+              "default": 0.2,
+              "description": "Flash duration in seconds, in (0, 10]."
+            },
+            "near_radius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64,
+              "default": 0.4,
+              "description": "Near clamping radius in meters and S3 source-end occlusion exclusion length."
+            },
+            "offset": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 16,
+              "default": 0,
+              "description": "Offset distance along the exhaust axis in meters."
+            },
+            "glow": {
+              "type": "number",
+              "minimum": 0,
+              "default": 1.0,
+              "description": "Air-scatter glow multiplier; 0 disables glow."
+            },
+            "glare": {
+              "type": "number",
+              "minimum": 0,
+              "default": 1.0,
+              "description": "Anamorphic lens glare multiplier; 0 disables glare."
+            }
+          },
+          "required": ["intensity"],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": ["type"],
@@ -208,6 +356,11 @@
                 "maxItems": 0
               }
             }
+          },
+          "lights": {
+            "properties": {
+              "on_ignite": false
+            }
           }
         }
       }
@@ -247,6 +400,29 @@
         "on_ignite": ["machine_max:thruster_flash"],
         "working": ["machine_max:thruster_plume"],
         "on_destroyed": ["machine_max:burning_smoke"]
+      },
+      "lights": {
+        "working": {
+          "light_type": "point",
+          "color": [80, 190, 255],
+          "intensity": 18,
+          "range": 10,
+          "near_radius": 0.35,
+          "offset": 0.15,
+          "glow": 1.2,
+          "glare": 0.4
+        },
+        "on_ignite": {
+          "light_type": "point",
+          "color": [255, 175, 70],
+          "intensity": 45,
+          "range": 16,
+          "duration": 0.25,
+          "near_radius": 0.4,
+          "offset": 0.15,
+          "glow": 1.4,
+          "glare": 1.0
+        }
       }
     }
   ]

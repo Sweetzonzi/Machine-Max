@@ -162,6 +162,154 @@
         }
       },
       "additionalProperties": false
+    },
+    "lights": {
+      "type": "object",
+      "description": "可选屏幕空间光效配置，缺省不发光。配置后应用于主挂点与全部附加挂点。",
+      "properties": {
+        "working": {
+          "type": "object",
+          "description": "持续推力期间的屏幕空间光。强度与光晕基础强度按实时推力负载缩放，有效照射范围按 range × sqrt(load) 缩放。",
+          "properties": {
+            "light_type": {
+              "type": "string",
+              "enum": ["point", "spot"],
+              "default": "point",
+              "description": "光源形状：point 为全向球光，spot 为沿排气方向（对齐后局部 -Z）发射的锥光。"
+            },
+            "color": {
+              "type": "array",
+              "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+              "minItems": 3,
+              "maxItems": 3,
+              "default": [255, 255, 255],
+              "description": "sRGB 颜色，取值 0-255。"
+            },
+            "intensity": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 4096,
+              "description": "满负载时 1 米处辐照度峰值，取值 (0, 4096]。"
+            },
+            "range": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 12,
+              "description": "满负载时的最大照射范围（米）。"
+            },
+            "beam_angle": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 179,
+              "default": 120,
+              "description": "spot 完整外锥角（度），内锥角固定为外角的 0.8 倍；point 忽略该字段。"
+            },
+            "near_radius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64,
+              "default": 0.35,
+              "description": "近场半径（米），距离小于该值按 I / near_radius² 取平，同时作为 S3 光源端排除长度。"
+            },
+            "offset": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 16,
+              "default": 0,
+              "description": "沿排气方向推出光心的偏移距离（米），用于避免光心埋入喷口模型内部。"
+            },
+            "glow": {
+              "type": "number",
+              "minimum": 0,
+              "default": 1.0,
+              "description": "空气散射光晕倍率，0 关闭光晕。"
+            },
+            "glare": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0.5,
+              "description": "镜头星芒倍率，0 关闭星芒。"
+            }
+          },
+          "required": ["intensity"],
+          "additionalProperties": false
+        },
+        "on_ignite": {
+          "type": "object",
+          "description": "每次成功点火在主挂点及全部附加挂点触发的瞬态屏幕空间光，按 (1 - u)² 二次衰减。",
+          "properties": {
+            "light_type": {
+              "type": "string",
+              "enum": ["point", "spot"],
+              "default": "point",
+              "description": "光源形状：point 为全向球光，spot 为沿排气方向（对齐后局部 -Z）发射的锥光。"
+            },
+            "color": {
+              "type": "array",
+              "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+              "minItems": 3,
+              "maxItems": 3,
+              "default": [255, 255, 255],
+              "description": "sRGB 颜色，取值 0-255。"
+            },
+            "intensity": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 4096,
+              "description": "点火瞬间 1 米处辐照度峰值，取值 (0, 4096]。"
+            },
+            "range": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "default": 16,
+              "description": "最大照射范围（米）。"
+            },
+            "beam_angle": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 179,
+              "default": 120,
+              "description": "spot 完整外锥角（度），内锥角固定为外角的 0.8 倍；point 忽略该字段。"
+            },
+            "duration": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 10,
+              "default": 0.2,
+              "description": "瞬闪持续时长（秒），取值 (0, 10]。"
+            },
+            "near_radius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64,
+              "default": 0.4,
+              "description": "近场半径（米），同时作为 S3 光源端排除长度。"
+            },
+            "offset": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 16,
+              "default": 0,
+              "description": "沿排气方向推出光心的偏移距离（米）。"
+            },
+            "glow": {
+              "type": "number",
+              "minimum": 0,
+              "default": 1.0,
+              "description": "空气散射光晕倍率，0 关闭光晕。"
+            },
+            "glare": {
+              "type": "number",
+              "minimum": 0,
+              "default": 1.0,
+              "description": "镜头星芒倍率，0 关闭星芒。"
+            }
+          },
+          "required": ["intensity"],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": ["type"],
@@ -208,6 +356,11 @@
                 "maxItems": 0
               }
             }
+          },
+          "lights": {
+            "properties": {
+              "on_ignite": false
+            }
           }
         }
       }
@@ -247,6 +400,29 @@
         "on_ignite": ["machine_max:thruster_flash"],
         "working": ["machine_max:thruster_plume"],
         "on_destroyed": ["machine_max:burning_smoke"]
+      },
+      "lights": {
+        "working": {
+          "light_type": "point",
+          "color": [80, 190, 255],
+          "intensity": 18,
+          "range": 10,
+          "near_radius": 0.35,
+          "offset": 0.15,
+          "glow": 1.2,
+          "glare": 0.4
+        },
+        "on_ignite": {
+          "light_type": "point",
+          "color": [255, 175, 70],
+          "intensity": 45,
+          "range": 16,
+          "duration": 0.25,
+          "near_radius": 0.4,
+          "offset": 0.15,
+          "glow": 1.4,
+          "glare": 1.0
+        }
       }
     }
   ]

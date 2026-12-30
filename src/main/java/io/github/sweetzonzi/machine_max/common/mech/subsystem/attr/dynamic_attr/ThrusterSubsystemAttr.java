@@ -15,7 +15,7 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.HashSet;
 import java.util.List;
 
-/** 推进器安装几何。方向属于主定位器局部空间，附加挂点只供客户端复制粒子。 */
+/** 推进器安装几何。方向属于主定位器局部空间，附加挂点供客户端复制粒子与屏幕空间光效。 */
 @Getter
 public final class ThrusterSubsystemAttr extends BasicSubsystemDynamicAttr {
     public enum ApplyTo { ASSEMBLY, SUB_PART }

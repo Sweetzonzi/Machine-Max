@@ -15,5 +15,18 @@
   "particles": {
     "on_ignite": ["machine_max:thruster_flash"],
     "on_destroyed": ["machine_max:burning_smoke"]
+  },
+  "lights": {
+    "on_ignite": {
+      "light_type": "point",
+      "color": [255, 175, 70],
+      "intensity": 30,
+      "range": 12,
+      "duration": 0.2,
+      "near_radius": 0.35,
+      "offset": 0.12,
+      "glow": 1.2,
+      "glare": 0.8
+    }
   }
 }

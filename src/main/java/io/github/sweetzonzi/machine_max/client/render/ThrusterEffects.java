@@ -10,10 +10,13 @@ import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.math.Transform;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ThrusterSubsystem;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ThrusterSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.visual.ThrusterPresentation;
+import jme3utilities.math.MyQuaternion;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -25,6 +28,7 @@ import net.neoforged.neoforge.event.level.LevelEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -32,18 +36,37 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 客户端主线程独占。每个安装位持有一个工作声，每个挂点与效果组合持有独立发射器。
+ * 客户端主线程独占。每个安装位持有一个工作声，每个挂点与效果组合持有独立发射器，
+ * 并维护供屏幕空间光照读取的平滑负载与按挂点登记的瞬态点火闪光。
  * 瞬发样本不持有设备引用，持续效果退出时让在场粒子自然排空。
  */
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public final class ThrusterEffects implements ThrusterPresentation {
     public static final ThrusterEffects INSTANCE = new ThrusterEffects();
+    private static final int MAX_IGNITION_FLASHES = 128;
+    private static final com.jme3.math.Vector3f LOCAL_EXHAUST_AXIS = new com.jme3.math.Vector3f(0f, 0f, -1f);
+
     private final IdentityHashMap<ThrusterSubsystem, Source> active = new IdentityHashMap<>();
+    private final IdentityHashMap<Level, List<IgnitionFlash>> ignitionFlashes = new IdentityHashMap<>();
+    private final com.jme3.math.Vector3f exhaustJmeScratch = new com.jme3.math.Vector3f();
+    private final Vector3f exhaustJomlScratch = new Vector3f();
+
+    /** 持续尾焰屏幕空间光采集回调（每活跃喷口挂点一次）。 */
+    @FunctionalInterface
+    public interface WorkingLightConsumer {
+        void accept(Vec3 originWorld, Vector3f exhaustWorld, ThrusterSubsystemStaticAttr.WorkingLight config, float load);
+    }
+
+    /** 点火瞬闪屏幕空间光采集回调（每活跃闪光挂点一次）。 */
+    @FunctionalInterface
+    public interface IgnitionLightConsumer {
+        void accept(Vec3 originWorld, Vector3f exhaustWorld, ThrusterSubsystemStaticAttr.IgnitionLight config, float normalizedAge);
+    }
 
     private ThrusterEffects() {}
 
     /**
-     * 客户端主线程按当前型号播放一次点火，主挂点出声，所有喷口各产生一束闪焰。
+     * 客户端主线程按当前型号播放一次点火：主挂点出声，所有喷口挂点各产生一束闪焰与一次瞬态点火光。
      *
      * @param device 完成一次点火交付的安装实例
      */
@@ -61,15 +84,53 @@ public final class ThrusterEffects implements ThrusterPresentation {
                     SparkMathKt.toVec3(main.getTranslation()), SparkMathKt.toVec3(device.getSubPart().getLinearVelocity()),
                     1f, 1f, device.getSoundSpeed(null));
         }
+        var ignitionLight = model.getLights().onIgnite().orElse(null);
         var effects = model.getParticles().onIgnite();
-        if (effects.isEmpty()) return;
+        if (ignitionLight == null && effects.isEmpty()) return;
         float thrust = ignition.stages().isEmpty() ? 0 : ignition.stages().getFirst().thrust();
         float load = ignition.impulse() > 0 ? 1 : model.load(thrust);
-        flash(device, main, effects, ignition.impulse(), thrust, load);
+        if (ignitionLight != null) {
+            recordIgnitionFlash(device, install.getLocator(), main, ignitionLight);
+        }
+        if (!effects.isEmpty()) {
+            flash(device, main, effects, ignition.impulse(), thrust, load);
+        }
         for (String extra : install.getExtraLocators()) {
             var pose = transform(device, extra, 1f);
-            if (pose != null) flash(device, pose, effects, ignition.impulse(), thrust, load);
+            if (pose == null) continue;
+            if (ignitionLight != null) {
+                recordIgnitionFlash(device, extra, pose, ignitionLight);
+            }
+            if (!effects.isEmpty()) {
+                flash(device, pose, effects, ignition.impulse(), thrust, load);
+            }
         }
+    }
+
+    /**
+     * 在主线程为单个喷口挂点登记一条瞬态点火光；同一游戏刻内同一设备同一挂点只保留一条，防止合并脉冲叠加过曝。
+     */
+    private void recordIgnitionFlash(ThrusterSubsystem device, String locator, Transform pose,
+                                     ThrusterSubsystemStaticAttr.IgnitionLight config) {
+        Level level = device.getLevel();
+        if (level == null || !level.isClientSide()) return;
+        long now = level.getGameTime();
+        List<IgnitionFlash> list = ignitionFlashes.computeIfAbsent(level, key -> new ArrayList<>());
+        purgeFlashes(list, now);
+        Vec3 origin = SparkMathKt.toVec3(pose.getTranslation());
+        Vector3f exhaust = extractExhaustAxis(pose, new Vector3f());
+        for (int i = list.size() - 1; i >= 0; i--) {
+            IgnitionFlash existing = list.get(i);
+            if (existing.device == device && existing.locator.equals(locator) && existing.startGameTime == now) {
+                existing.fallbackOrigin = origin;
+                existing.fallbackExhaust.set(exhaust);
+                return;
+            }
+        }
+        if (list.size() >= MAX_IGNITION_FLASHES) {
+            list.remove(0);
+        }
+        list.add(new IgnitionFlash(device, locator, config, now, origin, exhaust));
     }
 
     /**
@@ -96,7 +157,9 @@ public final class ThrusterEffects implements ThrusterPresentation {
     public void update(ThrusterSubsystem device, float thrust, float load, boolean igniting) {
         var install = device.installation();
         var model = install.getStaticAttribute();
-        if (model.getParticles().working().isEmpty() && model.getSounds().working().getRange(1) <= 0) return;
+        if (model.getParticles().working().isEmpty()
+                && model.getSounds().working().getRange(1) <= 0
+                && model.getLights().working().isEmpty()) return;
         Transform main = transform(device, install.getLocator(), 1f);
         if (main == null || !visible(device, main)) {
             stop(device);
@@ -112,18 +175,104 @@ public final class ThrusterEffects implements ThrusterPresentation {
         if (source != null) source.stop();
     }
 
-    /** 客户端资源重载时断开所有工作状态，下一次可见样本从当前资源重新建立。 */
+    /** 客户端资源重载时断开所有工作状态与点火闪光，下一次可见样本从当前资源重新建立。 */
     public void clear() {
         for (var source : active.values()) source.stop();
         active.clear();
+        ignitionFlashes.clear();
     }
 
-    /** 客户端主线程在宿主退出模拟或世界切换时收回未再刷新的设备。 */
+    /**
+     * 客户端渲染线程遍历当前维度所有正在工作的推进器喷口光效（覆盖主挂点与全部附加挂点）。
+     *
+     * @param level       当前客户端维度
+     * @param partialTick 本帧插值系数
+     * @param consumer    每活跃喷口挂点的回调
+     */
+    public void forEachWorkingLight(Level level, float partialTick, WorkingLightConsumer consumer) {
+        if (level == null || active.isEmpty()) return;
+        for (Source source : active.values()) {
+            ThrusterSubsystem device = source.device;
+            if (device.getLevel() != level || device.isDestroyed()) continue;
+            var subPart = device.getSubPart();
+            if (subPart == null || subPart.isRemoved() || subPart.isDestroyed()
+                    || subPart.body == null || !subPart.body.isInWorld()
+                    || !subPart.part.permitsSubsystemWork()) {
+                continue;
+            }
+            var install = device.installation();
+            var workingLight = install.getStaticAttribute().getLights().working().orElse(null);
+            if (workingLight == null) continue;
+            float load = source.sampleLoad(partialTick);
+            if (!(load > 0f)) continue;
+            emitWorkingLocator(device, install.getLocator(), partialTick, workingLight, load, consumer);
+            for (String extra : install.getExtraLocators()) {
+                emitWorkingLocator(device, extra, partialTick, workingLight, load, consumer);
+            }
+        }
+    }
+
+    private void emitWorkingLocator(ThrusterSubsystem device, String locator, float partialTick,
+                                    ThrusterSubsystemStaticAttr.WorkingLight config, float load,
+                                    WorkingLightConsumer consumer) {
+        Transform pose = transform(device, locator, partialTick);
+        if (pose == null) return;
+        Vec3 origin = SparkMathKt.toVec3(pose.getTranslation());
+        Vector3f exhaust = extractExhaustAxis(pose, exhaustJomlScratch);
+        consumer.accept(origin, exhaust, config, load);
+    }
+
+    /**
+     * 客户端渲染线程遍历当前维度尚未燃尽的推进器点火瞬闪光（每个挂点独立条目）。
+     *
+     * @param level       当前客户端维度
+     * @param partialTick 本帧插值系数
+     * @param consumer    每条有效点火光的回调
+     */
+    public void forEachIgnitionLight(Level level, float partialTick, IgnitionLightConsumer consumer) {
+        if (level == null) return;
+        List<IgnitionFlash> list = ignitionFlashes.get(level);
+        if (list == null || list.isEmpty()) return;
+        long gameTime = level.getGameTime();
+        purgeFlashes(list, gameTime);
+        for (int i = 0; i < list.size(); i++) {
+            IgnitionFlash entry = list.get(i);
+            float durationTicks = entry.config.duration() * 20f;
+            float ageTicks = Math.max(0f, (gameTime - entry.startGameTime) + partialTick);
+            if (ageTicks >= durationTicks) continue;
+            Vec3 origin = entry.fallbackOrigin;
+            Vector3f exhaust = exhaustJomlScratch.set(entry.fallbackExhaust);
+            ThrusterSubsystem device = entry.device;
+            if (device.getLevel() == level && !device.isDestroyed()) {
+                var subPart = device.getSubPart();
+                if (subPart != null && !subPart.isRemoved() && !subPart.isDestroyed()
+                        && subPart.body != null && subPart.body.isInWorld()) {
+                    Transform pose = transform(device, entry.locator, partialTick);
+                    if (pose != null) {
+                        origin = SparkMathKt.toVec3(pose.getTranslation());
+                        exhaust = extractExhaustAxis(pose, exhaustJomlScratch);
+                        entry.fallbackOrigin = origin;
+                        entry.fallbackExhaust.set(exhaust);
+                    }
+                }
+            }
+            consumer.accept(origin, exhaust, entry.config, ageTicks / durationTicks);
+        }
+    }
+
+    /** 客户端主线程在宿主退出模拟或世界切换时收回未再刷新的设备并清理过期点火光。 */
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
-        if (INSTANCE.active.isEmpty()) return;
         var mc = Minecraft.getInstance();
         if (mc.isPaused()) return;
+        if (mc.level != null) {
+            List<IgnitionFlash> list = INSTANCE.ignitionFlashes.get(mc.level);
+            if (list != null) {
+                purgeFlashes(list, mc.level.getGameTime());
+                if (list.isEmpty()) INSTANCE.ignitionFlashes.remove(mc.level);
+            }
+        }
+        if (INSTANCE.active.isEmpty()) return;
         INSTANCE.active.values().removeIf(source -> {
             if (mc.level != null && source.getLevel() == mc.level && !source.device.getSubPart().isRemoved
                     && mc.level.getGameTime() - source.updated <= 2) return false;
@@ -132,7 +281,7 @@ public final class ThrusterEffects implements ThrusterPresentation {
         });
     }
 
-    /** 客户端主线程退出当前世界时停止该世界的声源与尾焰。 */
+    /** 客户端主线程退出当前世界时停止该世界的声源、尾焰与点火光。 */
     @SubscribeEvent
     public static void onUnload(LevelEvent.Unload event) {
         if (event.getLevel().isClientSide()) INSTANCE.clear();
@@ -146,9 +295,9 @@ public final class ThrusterEffects implements ThrusterPresentation {
         return mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(position.x, position.y, position.z) <= range * range;
     }
 
-    /** 只旋转返回的画面姿态。粒子局部 −Z 是排气方向，物理始终从绑定姿态采样。 */
+    /** 只旋转返回的画面姿态。对齐后局部 −Z 是排气方向，物理始终从绑定姿态采样。 */
     @Nullable
-    private static Transform transform(ThrusterSubsystem device, String locator, float partialTick) {
+    public static Transform transform(ThrusterSubsystem device, String locator, float partialTick) {
         var part = device.getSubPart();
         if (part.isRemoved || !part.hasLocator(locator)) return null;
         Transform pose = part.getAnimatedLocatorWorldTransform(locator, partialTick);
@@ -159,6 +308,41 @@ public final class ThrusterEffects implements ThrusterPresentation {
             pose.getRotation().multLocal(SparkMathKt.toBQuaternion(alignment));
         }
         return pose;
+    }
+
+    private Vector3f extractExhaustAxis(Transform pose, Vector3f out) {
+        MyQuaternion.rotate(pose.getRotation(), LOCAL_EXHAUST_AXIS, exhaustJmeScratch);
+        float len = exhaustJmeScratch.length();
+        if (len > 1e-6f && Float.isFinite(len)) {
+            out.set(exhaustJmeScratch.x / len, exhaustJmeScratch.y / len, exhaustJmeScratch.z / len);
+        } else {
+            out.set(0f, 0f, -1f);
+        }
+        return out;
+    }
+
+    private static void purgeFlashes(List<IgnitionFlash> list, long gameTime) {
+        list.removeIf(entry -> (gameTime - entry.startGameTime) >= entry.config.duration() * 20f);
+    }
+
+    /** 单个喷口挂点的瞬态点火光条目；设备仍在世时跟随挂点实时位姿，移除后在最后位姿自然燃尽。 */
+    private static final class IgnitionFlash {
+        final ThrusterSubsystem device;
+        final String locator;
+        final ThrusterSubsystemStaticAttr.IgnitionLight config;
+        final long startGameTime;
+        Vec3 fallbackOrigin;
+        final Vector3f fallbackExhaust;
+
+        IgnitionFlash(ThrusterSubsystem device, String locator, ThrusterSubsystemStaticAttr.IgnitionLight config,
+                      long startGameTime, Vec3 fallbackOrigin, Vector3f fallbackExhaust) {
+            this.device = device;
+            this.locator = locator;
+            this.config = config;
+            this.startGameTime = startGameTime;
+            this.fallbackOrigin = fallbackOrigin;
+            this.fallbackExhaust = fallbackExhaust;
+        }
     }
 
     /**
@@ -224,12 +408,15 @@ public final class ThrusterEffects implements ThrusterPresentation {
         }
     }
 
-    /** 主挂点唯一的循环声源。声音传播系统按客户端 tick 查询位置和实际负载。 */
+    /** 主挂点唯一的循环声源与整台推进器的平滑负载记录。声音传播系统按客户端 tick 查询位置和实际负载。 */
     private static final class Source implements ISoundSpreader {
         final ThrusterSubsystem device;
         final List<Plume> plumes = new ArrayList<>();
         Vec3 position = Vec3.ZERO;
         float volume;
+        float prevLoad;
+        float currentLoad;
+        long loadTick = Long.MIN_VALUE;
         UUID sound;
         long updated;
 
@@ -243,7 +430,19 @@ public final class ThrusterEffects implements ThrusterPresentation {
         }
 
         void update(Transform main, float thrust, float load, boolean igniting) {
-            updated = getLevel().getGameTime();
+            long now = getLevel().getGameTime();
+            updated = now;
+            if (loadTick == Long.MIN_VALUE) {
+                prevLoad = load;
+                currentLoad = load;
+                loadTick = now;
+            } else if (now != loadTick) {
+                prevLoad = currentLoad;
+                currentLoad = load;
+                loadTick = now;
+            } else {
+                currentLoad = load;
+            }
             volume = load;
             position = SparkMathKt.toVec3(main.getTranslation());
             var install = device.installation();
@@ -255,6 +454,11 @@ public final class ThrusterEffects implements ThrusterPresentation {
                 var pose = plume.locator.equals(install.getLocator()) ? main : transform(device, plume.locator, 1f);
                 plume.update(device, pose, thrust, load, igniting);
             }
+        }
+
+        /** 渲染线程按帧插值系数读取平滑负载，消除 20 Hz 同步步阶。 */
+        float sampleLoad(float partialTick) {
+            return Mth.lerp(Math.clamp(partialTick, 0f, 1f), prevLoad, currentLoad);
         }
 
         void stop() {
