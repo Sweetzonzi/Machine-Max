@@ -2,11 +2,13 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/base/power_outputs.json",
   "title": "功率输出映射",
-  "description": "输出端名称与带符号传动比的映射。动力图对各端折算到输入轴的转速取平均。",
+  "description": "动力目标。双流箱默认接行驶轴，转向轴写作 box#steering。",
   "type": "object",
   "additionalProperties": {
     "type": "number",
-    "not": { "const": 0 },
+    "not": {
+      "const": 0
+    },
     "description": "输出转速乘以该比值得到折算转速。1 表示同速同向，−1 表示同速反向。零比值会使此分动通路无效。"
   },
   "default": {},
@@ -17,5 +19,8 @@
       "left_back_wheel_driver": 1.0,
       "right_back_wheel_driver": 1.0
     }
-  ]
+  ],
+  "propertyNames": {
+    "pattern": "^[^#]+(#(drive|steering))?$"
+  }
 }

@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/cross_drive_dynamic_attr.json",
+  "title": "双流传动箱",
+  "description": "行驶和转向轴分别约束左右端的平均转速与半差速。正转向使右侧更快。",
+  "properties": {
+    "type": {
+      "const": "machine_max:cross_drive"
+    },
+    "definition": {
+      "type": "string",
+      "description": "子系统型号的资源地址，指向对应的子系统静态属性定义文件。"
+    },
+    "left_output": {
+      "type": "string",
+      "pattern": "^[^#]+(#(drive|steering))?$",
+      "description": "动力目标。双流箱默认接行驶轴，转向轴写作 box#steering。"
+    },
+    "right_output": {
+      "type": "string",
+      "pattern": "^[^#]+(#(drive|steering))?$",
+      "description": "动力目标。双流箱默认接行驶轴，转向轴写作 box#steering。"
+    }
+  },
+  "required": [
+    "type",
+    "definition",
+    "left_output",
+    "right_output"
+  ],
+  "examples": [
+    {
+      "type": "machine_max:cross_drive",
+      "definition": "example:cross",
+      "left_output": "left_track",
+      "right_output": "right_track"
+    }
+  ]
+}

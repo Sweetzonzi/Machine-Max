@@ -1,0 +1,127 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/static/cross_drive_static_attr.json",
+  "title": "双流传动箱",
+  "description": "行驶和转向轴分别约束左右端的平均转速与半差速。正转向使右侧更快。",
+  "properties": {
+    "particles": {
+      "$ref": "particles.schema.json"
+    },
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema引用路径，用于编辑器智能提示和验证",
+      "default": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json"
+    },
+    "type": {
+      "const": "machine_max:cross_drive"
+    },
+    "basic_durability": {
+      "type": "number",
+      "minimum": 0,
+      "default": 20.0,
+      "description": "子系统基础耐久度，降至0时会瘫痪，修复至30%耐久度时恢复功能。"
+    },
+    "pass_damage": {
+      "type": "boolean",
+      "default": true,
+      "description": "是否传递伤害至子系统持有者。若为true，子系统受到的伤害会传递给零件。"
+    },
+    "limit_damage": {
+      "type": "boolean",
+      "default": false,
+      "description": "是否限制伤害传递值至子系统剩余耐久度。例如40伤害，子系统剩余耐久度为20，则只会传递20伤害给持有者。"
+    },
+    "hidden": {
+      "type": "boolean",
+      "default": false,
+      "description": "是否隐藏子系统在HUD等处的显示，常用于纯粹提供模型部位损坏差分的无功能子系统"
+    },
+    "control_inputs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^#]+$"
+      },
+      "default": [
+        "cross_control"
+      ]
+    },
+    "sounds": {
+      "type": "object",
+      "properties": {
+        "on_deactivate": {
+          "allOf": [
+            {
+              "$ref": "../../base/sound_event.schema.json"
+            }
+          ],
+          "description": "子系统失活时的音效。",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 16
+          }
+        },
+        "on_destroyed": {
+          "allOf": [
+            {
+              "$ref": "../../base/sound_event.schema.json"
+            }
+          ],
+          "description": "子系统被摧毁时的音效事件。",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 16
+          }
+        },
+        "on_activate": {
+          "allOf": [
+            {
+              "$ref": "../../base/sound_event.schema.json"
+            }
+          ],
+          "description": "子系统被激活时的音效事件。",
+          "default": {
+            "sound_id": "machine_max:empty_sound",
+            "range": 16
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "子系统基本音效配置。"
+    },
+    "drive_ratio": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1
+    },
+    "drive_hold_torque": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "description": "输入轴保持制动容量，N·m。"
+    },
+    "steering_ratio": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1
+    },
+    "steering_hold_torque": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "description": "输入轴保持制动容量，N·m。"
+    }
+  },
+  "required": [
+    "type"
+  ],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "machine_max:cross_drive",
+      "drive_ratio": 4,
+      "steering_ratio": 2,
+      "steering_hold_torque": 300
+    }
+  ]
+}

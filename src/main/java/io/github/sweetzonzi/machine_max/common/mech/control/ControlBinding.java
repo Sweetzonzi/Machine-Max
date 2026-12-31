@@ -1,6 +1,10 @@
 package io.github.sweetzonzi.machine_max.common.mech.control;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.MapCodec;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalLane;
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -40,8 +44,11 @@ public class ControlBinding {
     public ControlBinding(String trigger, BindingAction action, String channel, String pin, List<String> targets) {
         this.trigger = trigger;
         this.action = action != null ? action : BindingAction.PRESS;
-        this.channel = channel != null ? channel : "";
-        this.pin = pin != null ? pin : "";
+        String name = channel == null ? "" : channel;
+        int mark = name.indexOf('#');
+        boolean shorthand = mark > 0 && mark < name.length() - 1 && (pin == null || pin.isEmpty());
+        this.channel = shorthand ? name.substring(0, mark) : name;
+        this.pin = shorthand ? name.substring(mark + 1) : pin == null ? "" : pin;
         this.targets = (targets != null && !targets.isEmpty()) ? List.copyOf(targets) : List.of("global");
     }
 
@@ -61,13 +68,41 @@ public class ControlBinding {
         this.toggleState = state;
     }
 
-    public static final Codec<ControlBinding> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+    // 省略字段时可从频道后缀取得引脚。显式空字符串须在构造动作前报错。
+    static final MapCodec<String> PIN = Codec.STRING.validate(pin -> pin.isBlank()
+            ? DataResult.error(() -> "Expected a non-empty pin") : DataResult.success(pin))
+            .optionalFieldOf("pin", "");
+
+    public static final Codec<ControlBinding> CODEC = RecordCodecBuilder.<ControlBinding>create(instance -> instance.group(
             Codec.STRING.fieldOf("trigger").forGetter(b -> b.trigger),
             BindingAction.CODEC.fieldOf("action").forGetter(b -> b.action),
             Codec.STRING.fieldOf("channel").forGetter(b -> b.channel),
-            Codec.STRING.optionalFieldOf("pin", "").forGetter(b -> b.pin),
+            PIN.forGetter(b -> b.pin),
             Codec.STRING.listOf().optionalFieldOf("targets", List.of("global")).forGetter(b -> b.targets)
-    ).apply(instance, ControlBinding::new));
+    ).apply(instance, ControlBinding::new)).validate(a ->
+            validate(a, a.channel, a.pin, a.targets, a.action == BindingAction.PRESS, false));
+
+    /**
+     * 资源加载线程校验动作，独立编解码允许未绑定项。
+     * @param action 动作
+     * @param channel 裸频道
+     * @param pin 引脚标识
+     * @param targets 接收地址
+     * @param pulse 是否发空载事件
+     * @param slider 是否只发浮点值
+     * @return 动作或错误原因
+     */
+    static <T> DataResult<T> validate(T action, String channel, String pin, List<String> targets,
+                                      boolean pulse, boolean slider) {
+        if (channel.isBlank() || channel.contains("#") || targets.stream().anyMatch(t -> t.contains("#")))
+            return DataResult.error(() -> "Expected channel#pin or channel and pin, plain targets: " + channel);
+        if (pin.isEmpty()) return DataResult.success(action);
+        var p = SignalPins.byId(pin);
+        if (p == null || !(pulse ? p.lane() == SignalLane.EVENT && p.acceptsValue(null)
+                : p.lane() == SignalLane.VALUE && (p.valueType() == Float.class || !slider && p.valueType() == Boolean.class)))
+            return DataResult.error(() -> "Unknown or incompatible signal pin: " + channel + "#" + pin);
+        return DataResult.success(action);
+    }
 
     private static final StreamCodec<ByteBuf, List<String>> TARGETS_STREAM_CODEC = new StreamCodec<>() {
         @Override

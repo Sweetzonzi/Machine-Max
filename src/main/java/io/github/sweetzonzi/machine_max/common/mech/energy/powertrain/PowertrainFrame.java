@@ -51,7 +51,7 @@ public final class PowertrainFrame {
             torque = s.appliedTorque();
             opening = s.opening;
             request = s.request;
-            capacity = s.clutchLimit();
+            capacity = mount.system instanceof CrossDriveSubsystem ? s.hold : s.clutchLimit();
             control = graph.impulse(row);
             lock = mount.kind == Kind.AXLE ? graph.lockTransfer(port) : 0;
         }
@@ -201,6 +201,73 @@ public final class PowertrainFrame {
     public double axleOmega(IDriveAxle axle) { return speed(find(axle)); }
     public double boxInputOmega(GearboxSubsystem box) { return speed(find(box)); }
     public double boxInputOmega(TransmissionSubsystem box) { return speed(find(box)); }
+
+    /** 物理线程按箱内轴定位读数。
+     * @param box 双流箱
+     * @param input 输入轴
+     * @return 本步数据，未绑定时为 null
+     */
+    private Reading find(CrossDriveSubsystem box, CrossDriveSubsystem.Input input) {
+        var m = wiring.mount(box, input);
+        return m == null || !current() ? null : readings[m.index];
+    }
+
+    /** 物理线程查询双流输入所在机构的有效状态。
+     * @param box 双流箱
+     * @param input 输入轴
+     * @return 机构状态，未绑定时为 INVALID
+     */
+    public State state(CrossDriveSubsystem box, CrossDriveSubsystem.Input input) {
+        return status(find(box, input));
+    }
+
+    /** 物理线程查询保持制动额定值与请求合成的实际容量。
+     * @param box 双流箱
+     * @param input 输入轴
+     * @return 本步 N·m，未求解时为 NaN
+     */
+    public double holdCapacity(CrossDriveSubsystem box, CrossDriveSubsystem.Input input) {
+        var r = find(box, input);
+        return solved(r) ? r.capacity : Double.NaN;
+    }
+
+    /** 物理线程查询输入端速度。
+     * @param box 双流箱
+     * @param input 输入轴
+     * @return 角速度 rad/s，无读数为 NaN
+     */
+    public double boxInputOmega(CrossDriveSubsystem box, CrossDriveSubsystem.Input input) {
+        return speed(find(box, input));
+    }
+
+    /** 物理线程查询和差机构的净传递量。
+     * @param box 双流箱
+     * @param input 输入轴
+     * @return 含保持反力的角冲量 N·m·s，无读数为 NaN
+     */
+    public double inputImpulse(CrossDriveSubsystem box, CrossDriveSubsystem.Input input) {
+        var r = find(box, input);
+        return solved(r) ? r.impulse : Double.NaN;
+    }
+
+    /** 物理线程查询施加于轴的保持反力。
+     * @param box 双流箱
+     * @param input 输入轴
+     * @return 有符号角冲量 N·m·s，无读数为 NaN
+     */
+    public double holdImpulse(CrossDriveSubsystem box, CrossDriveSubsystem.Input input) {
+        var r = find(box, input);
+        return solved(r) ? -r.control : Double.NaN;
+    }
+
+    /** 物理线程读取该箱向下游的交付。
+     * @param box 变速箱
+     * @return 输入端角冲量 N·m·s，空挡为零，失效为 NaN
+     */
+    public double inputImpulse(GearboxSubsystem box) {
+        var r = find(box);
+        return solved(r) ? r.impulse : status(r) == State.OPEN ? 0 : Double.NaN;
+    }
     public double boxOutputOmega(GearboxSubsystem box) { return downstream(find(box)); }
     private double downstream(Reading r) {
         if (edge(r) != State.READY) return Double.NaN;
@@ -247,12 +314,14 @@ public final class PowertrainFrame {
     /** 源轴向下游交付的角冲量（N·m·s）。确认自由旋转时传递为零。 */
     public double clutchImpulse(ITorqueProvider source) {
         Reading r = find(source);
-        return solved(r) ? (r.row < 0 ? 0 : r.control) : Double.NaN;
+        return solved(r) ? -r.impulse : Double.NaN;
     }
 
     private static double gain(Reading s, Reading a) {
         if (!solved(s) || !solved(a)) return Double.NaN;
-        if (s.graph != a.graph || s.row < 0) return 0;
+        if (s.graph != a.graph) return 0;
+        if (s.shaft.branched) return Double.NaN;
+        if (s.row < 0) return 0;
         return s.graph.gain(s.row, s.port, a.port);
     }
 

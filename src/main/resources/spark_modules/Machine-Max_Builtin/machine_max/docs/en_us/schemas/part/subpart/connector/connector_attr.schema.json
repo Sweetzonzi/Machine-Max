@@ -16,7 +16,8 @@
     },
     "power_target": {
       "type": "string",
-      "description": "Local target (subsystem or connector name) that receives mechanical energy from the opposite side's connector. When set, this connector acts as a mechanical energy transmission channel, forwarding incoming power to the specified local target. For example: \"subsystem.machine_max.engine\"."
+      "pattern": "^$|^[^#]+(#(drive|steering))?$",
+      "description": "Power target. A cross drive defaults to its drive shaft. Use box#steering for the steering shaft."
     },
     "overwrite": {
       "type": "object",

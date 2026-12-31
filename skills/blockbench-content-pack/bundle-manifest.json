@@ -7,7 +7,7 @@
     "source_directory": "src/main/resources/spark_modules/Machine-Max_Builtin/machine_max/docs/zh_cn/schemas",
     "locale": "zh_cn",
     "selection": "all JSON files, relative paths preserved, LF line endings",
-    "file_count": 95,
+    "file_count": 97,
     "files": [
       {
         "path": "references/schemas/base/axis.schema.json",
@@ -81,8 +81,8 @@
       },
       {
         "path": "references/schemas/part/subpart/connector/connector_attr.schema.json",
-        "bytes": 5550,
-        "sha256": "b7f2e82311fcdf72c475e26c33a00add99b1e22be19229f88700a2e0e8f49b6c"
+        "bytes": 5420,
+        "sha256": "f084f05443342fef5213560bf1e59be28ab79cab07ec0456b041525e22b13f7c"
       },
       {
         "path": "references/schemas/part/subpart/connector/connector_static_attr.schema.json",
@@ -176,8 +176,8 @@
       },
       {
         "path": "references/schemas/subsystem/base/power_outputs.schema.json",
-        "bytes": 755,
-        "sha256": "8efee53cec711e680c81ee74502abd1ab34658bee68126404ba4142a05435edf"
+        "bytes": 808,
+        "sha256": "9d4571e0b25cd0e83c1879ae668dde5ac78c2191a170c78480da2bed28bdcbe6"
       },
       {
         "path": "references/schemas/subsystem/base/signal_targets.json",
@@ -220,14 +220,19 @@
         "sha256": "6b641ec5bff687054cb433936d4c6b651dcb6bdfab2271f7d0b1a485ca7cb565"
       },
       {
+        "path": "references/schemas/subsystem/dynamic/cross_drive_dynamic_attr.schema.json",
+        "bytes": 1212,
+        "sha256": "442da51da9c6232ccd742bc86e76b8d01ee6eafed02a71a7ee109d47b84dd82b"
+      },
+      {
         "path": "references/schemas/subsystem/dynamic/engine_dynamic_attr.schema.json",
-        "bytes": 1358,
-        "sha256": "6d441c312d73505d207728df56b600f3a037d70af7b0f57d4f0624abd9e62f1a"
+        "bytes": 1360,
+        "sha256": "b121ef43dd919c6ffa51d3f0f46f811363d461c95bba538af91a3cd8cf9cb7b0"
       },
       {
         "path": "references/schemas/subsystem/dynamic/gearbox_dynamic_attr.schema.json",
-        "bytes": 1713,
-        "sha256": "8f37b364dadf689f393ed68ded963608ca84507b6b1120f26575f137acddf28d"
+        "bytes": 1786,
+        "sha256": "b624db10638e63f7a6f5d6cdbb9226fed451acbbc1b49e85d89c7350fc90f146"
       },
       {
         "path": "references/schemas/subsystem/dynamic/item_display_dynamic_attr.schema.json",
@@ -256,8 +261,8 @@
       },
       {
         "path": "references/schemas/subsystem/dynamic/motor_dynamic_attr.schema.json",
-        "bytes": 1358,
-        "sha256": "b1537579d69b18aca8f011f2062a485c86e15fda6d2684c9ffc3059782b227f7"
+        "bytes": 1360,
+        "sha256": "245e398b094484105571e27d2d27e6cf25a170a7d9e4f38310363124b4160133"
       },
       {
         "path": "references/schemas/subsystem/dynamic/motorbike_controller_dynamic_attr.schema.json",
@@ -360,6 +365,11 @@
         "sha256": "dd389d0c1800a0dd3fb18eb1f3f0934714f8cf1a7ce20d2d4d4fa875f8be36e2"
       },
       {
+        "path": "references/schemas/subsystem/static/cross_drive_static_attr.schema.json",
+        "bytes": 3632,
+        "sha256": "78ce17f2cfc24bc69cb7fe003464dbdc3e16a8ff740f6edfb4ca7758b2ed7aae"
+      },
+      {
         "path": "references/schemas/subsystem/static/engine_static_attr.schema.json",
         "bytes": 9124,
         "sha256": "725564dd1999a44e1717fb3adcbe360a039fdb846ee55a310a828238c244579b"
@@ -446,8 +456,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/transmission_static_attr.schema.json",
-        "bytes": 4261,
-        "sha256": "35ddf454e251edd6595b749113e74c36fdc65ced68ed93bf85f2f1683f24c152"
+        "bytes": 4809,
+        "sha256": "09b45e5238cf11bdc0094e96dcee26e87d31f170d75e1a1027e521cda2e4a3cb"
       },
       {
         "path": "references/schemas/subsystem/static/turret_driver_static_attr.schema.json",
@@ -476,13 +486,13 @@
       },
       {
         "path": "references/schemas/subsystem/subsystem_dynamic_attr.schema.json",
-        "bytes": 9339,
-        "sha256": "bf7b8d9c8d4e055fb83b7870e253c8650732928e0fcae4bdda5d54de4be51682"
+        "bytes": 9612,
+        "sha256": "7474990d8bff610ee6d2c1d6b4c864bb806bd60ed77ecc6ca717e6e8eb8464fa"
       },
       {
         "path": "references/schemas/subsystem/subsystem_static_attr.schema.json",
-        "bytes": 9083,
-        "sha256": "1525be8bbbe7e386684cd953a4663e3301f5684192f22c3dfa8adbcb3bf45a02"
+        "bytes": 9354,
+        "sha256": "d6cd6923a275540591c439fe799cdb0c7f65dadf422ba2c473ec6c3e8b60e35f"
       }
     ]
   },

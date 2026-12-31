@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.control;
 
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -139,13 +140,13 @@ public class ControlGroup {
     }
 
     private static final Codec<Map<String, List<String>>> TARGET_MAP_CODEC = Codec.unboundedMap(
-            Codec.STRING,
-            Codec.STRING.listOf()
+            SignalPins.PLAIN,
+            SignalPins.PLAIN.listOf()
     );
 
     /** 越级量表：值为非负整数，负值在解码期即判为错误。 */
     private static final Codec<Map<String, Integer>> PRIORITY_MAP_CODEC = Codec.unboundedMap(
-            Codec.STRING,
+            SignalPins.PLAIN,
             Codec.intRange(0, Integer.MAX_VALUE)
     );
 
@@ -224,7 +225,9 @@ public class ControlGroup {
             TARGET_MAP_CODEC.optionalFieldOf("main_weapon_targets").forGetter(RawControlGroup::mainWeaponAlias),
             TARGET_MAP_CODEC.optionalFieldOf("secondary_weapon_targets").forGetter(RawControlGroup::secondaryWeaponAlias),
             PRIORITY_MAP_CODEC.optionalFieldOf("priorities", Collections.emptyMap()).forGetter(RawControlGroup::priorities),
-            ControlBinding.CODEC.listOf().optionalFieldOf("bindings", Collections.emptyList()).forGetter(RawControlGroup::bindings)
+            ControlBinding.CODEC.validate(a -> a.pin.isEmpty()
+                    ? com.mojang.serialization.DataResult.error(() -> "Missing pin for " + a.channel)
+                    : com.mojang.serialization.DataResult.success(a)).listOf().optionalFieldOf("bindings", Collections.emptyList()).forGetter(RawControlGroup::bindings)
     ).apply(instance, RawControlGroup::new));
 
     public static final Codec<ControlGroup> CODEC = RAW_CODEC.flatXmap(

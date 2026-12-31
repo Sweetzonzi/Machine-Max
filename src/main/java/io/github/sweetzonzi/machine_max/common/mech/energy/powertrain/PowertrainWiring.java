@@ -24,6 +24,12 @@ public final class PowertrainWiring {
         public final @Nullable Key target;
         public final double ratio;
         public final State state;
+        private boolean conflict;
+
+        /** 主线程或物理线程读取冻结的端口占用。
+         * @return 同一插口有冲突接线时为真
+         */
+        public boolean conflict() { return conflict; }
         Mount destination;
         private final AbstractConnector[] route;
 
@@ -36,6 +42,7 @@ public final class PowertrainWiring {
         }
 
         State check(PhysicsSpace space) {
+            if (conflict) return State.INVALID;
             if (state != State.READY) return state;
             for (int i = 0; i < route.length; i += 2)
                 if (joint(space, route[i], route[i + 1]) == null) return State.WAITING;
@@ -54,6 +61,7 @@ public final class PowertrainWiring {
 
         // 仅在构建快照时写入。下标不跨接线代次，子系统上不保存图节点。
         final int index;
+        boolean branched;
         GearboxSubsystem inputClutch;
         double inputRatio = 1;
         private List<ITorqueProvider> sources = List.of();
@@ -63,7 +71,7 @@ public final class PowertrainWiring {
 
         private Mount(int index, AbstractSubsystem system, Kind kind, List<Output> outputs, @Nullable AbstractConnector hub) {
             this.index = index;
-            this.key = key(system);
+            this.key = kind == Kind.STEERING ? steeringKey(system) : key(system);
             this.system = system;
             this.kind = kind;
             this.outputs = List.copyOf(outputs);
@@ -99,7 +107,7 @@ public final class PowertrainWiring {
         Map<Key, Mount> keys = new HashMap<>();
         List<List<Mount>> parents = new ArrayList<>(mounts.size());
         for (Mount m : mounts) {
-            bySystem.put(m.system, m);
+            if (m.kind != Kind.STEERING) bySystem.put(m.system, m);
             keys.put(m.key, m);
             parents.add(new ArrayList<>());
             if (m.system instanceof IDriveAxle axle) {
@@ -107,8 +115,26 @@ public final class PowertrainWiring {
                 indexHub(m.peer, axle);
             }
         }
+        Map<Key, List<Mount>> occupants = new HashMap<>();
+        for (var m : mounts) if (m.kind != Kind.STEERING) {
+            for (var out : m.outputs) if (out.target != null)
+                occupants.computeIfAbsent(out.target, k -> new ArrayList<>()).add(m);
+        }
         for (Mount m : mounts) for (Output output : m.outputs) {
-            Mount child = output.destination = keys.get(output.target);
+            Mount child = keys.get(output.target);
+            if (child != null) {
+                var upstream = occupants.get(child.key);
+                boolean merge = child.system instanceof TransmissionSubsystem;
+                if (upstream.size() > 1 && (!merge || new HashSet<>(upstream).size() != upstream.size())) {
+                    output.conflict = true;
+                    if (m.kind != Kind.STEERING) io.github.sweetzonzi.machine_max.MachineMax.LOGGER.error(
+                            "Duplicate power input {} from {} via {} ({}).{}", child.key, m.key, output.slot,
+                            Arrays.stream(output.route).map(socket -> socket.name).toList(),
+                            child.kind == Kind.DRIVE ? " Check #steering." : " Merge sources through a transmission.");
+                    continue;
+                }
+            }
+            output.destination = child;
             if (child != null) parents.get(child.index).add(m);
         }
 
@@ -148,6 +174,7 @@ public final class PowertrainWiring {
                 ratio *= out.ratio;
                 input = out.destination;
                 if (input == null || input.kind == Kind.AXLE) break;
+                if (input.kind == Kind.RIGID && input.outputs.size() > 1) source.branched = true;
                 if (input.system instanceof GearboxSubsystem box) {
                     source.inputClutch = box;
                     source.inputRatio = ratio;
@@ -219,6 +246,34 @@ public final class PowertrainWiring {
     /** @return 按部件安装序和子系统声明序展开的只读安装列表 */
     public List<Mount> mounts() { return mounts; }
 
+    /** 主线程构造同一设备的独立转向轴身份。
+     * @param system 双流箱
+     * @return 转向轴键
+     */
+    private static Key steeringKey(AbstractSubsystem system) {
+        var host = system.getSubPart();
+        return new Key(host.part.uuid, host.name, system.name, true);
+    }
+
+    /** 主线程或物理线程查询轴。
+     * @param box 双流箱
+     * @param input 输入轴
+     * @return 安装点，未安装返回 null
+     */
+    Mount mount(CrossDriveSubsystem box, CrossDriveSubsystem.Input input) {
+        var drive = mount(box);
+        return drive == null || input == CrossDriveSubsystem.Input.DRIVE ? drive : mounts.get(drive.index + 1);
+    }
+
+    /** 主线程或物理线程按输入轴查询结构来源。
+     * @param box 双流箱
+     * @param input 输入轴
+     * @return 安装序排列的动力源，未接入返回空表
+     */
+    public List<ITorqueProvider> sourcesOf(CrossDriveSubsystem box, CrossDriveSubsystem.Input input) {
+        return sources(mount(box, input));
+    }
+
     /**
      * @param system 已安装的子系统
      * @return 随部件实例迁移的安装键
@@ -229,7 +284,7 @@ public final class PowertrainWiring {
     }
 
     /**
-     * 主线程，锁定在一次结构握手的成员范围内。支持多个源指向同一消费者。
+     * 主线程，锁定在一次结构握手的成员范围内。多个上游可共用分动箱输入。
      * @param members 当前装配体的全部成员
      * @return 新代次的可发布快照
      */
@@ -259,9 +314,20 @@ public final class PowertrainWiring {
                     outputs.add(resolve(host, gear.attr.powerOutputTarget, 1, members));
                 }
                 case TransmissionSubsystem box -> {
-                    kind = Kind.DIFFERENTIAL;
+                    kind = box.rigid() ? Kind.RIGID : Kind.DIFFERENTIAL;
                     new TreeMap<>(box.attr.powerOutputs).forEach((slot, ratio) ->
                             outputs.add(resolve(host, slot, ratio, members)));
+                }
+                case CrossDriveSubsystem cross -> {
+                    var a = cross.attr;
+                    var spec = a.staticAttribute;
+                    for (Kind axis : List.of(Kind.DRIVE, Kind.STEERING)) {
+                        double g = axis == Kind.DRIVE ? spec.driveRatio : spec.steeringRatio;
+                        var left = resolve(host, "left", a.leftOutput, axis == Kind.DRIVE ? g : -g, members);
+                        var right = resolve(host, "right", a.rightOutput, g, members);
+                        mounts.add(new Mount(mounts.size(), s, axis, List.of(left, right), null));
+                    }
+                    continue;
                 }
                 case WheelDriverSubsystem wheel -> {
                     kind = Kind.AXLE;
@@ -279,12 +345,32 @@ public final class PowertrainWiring {
     }
 
     private static Output resolve(SubPart host, String slot, double ratio, Set<AbstractSubsystem> members) {
-        String name = slot;
+        return resolve(host, slot, slot, ratio, members);
+    }
+
+    /**
+     * 主线程冻结每条接线。终端轴名和输出槽分别保留。
+     * @param host 发端所在子零件
+     * @param slot 输出槽
+     * @param name 本地目标或跨件连接点
+     * @param ratio 有符号速比
+     * @param members 本次装配快照
+     * @return 含终端及路径状态的接线
+     */
+    private static Output resolve(SubPart host, String slot, String name, double ratio, Set<AbstractSubsystem> members) {
         List<AbstractConnector> hops = new ArrayList<>();
         Set<AbstractConnector> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         State reason = State.OPEN;
         while (name != null && !name.isEmpty()) {
-            AbstractSubsystem local = host.findOwnSubsystem(name);
+            int mark = name.indexOf('#');
+            AbstractSubsystem local = host.findOwnSubsystem(mark < 0 ? name : name.substring(0, mark));
+            if (local instanceof CrossDriveSubsystem) {
+                String pin = mark < 0 ? "drive" : name.substring(mark + 1);
+                if (!members.contains(local) || !(pin.equals("drive") || pin.equals("steering")))
+                    return new Output(slot, null, ratio, State.INVALID, hops);
+                return new Output(slot, pin.equals("drive") ? key(local) : steeringKey(local), ratio, State.READY, hops);
+            }
+            if (mark >= 0) return new Output(slot, null, ratio, State.INVALID, hops);
             if (local instanceof GearboxSubsystem || local instanceof TransmissionSubsystem
                     || local instanceof WheelDriverSubsystem || local instanceof TrackDriverSubsystem) {
                 if (members.contains(local)) return new Output(slot, key(local), ratio, State.READY, hops);

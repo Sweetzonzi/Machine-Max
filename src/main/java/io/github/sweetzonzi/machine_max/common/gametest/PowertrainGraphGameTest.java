@@ -51,6 +51,8 @@ import static io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.Sha
 public final class PowertrainGraphGameTest {
     private static final String BATCH = "mmPowertrainGraph";
     private static final ResourceLocation SOCKET = id("gametest_shaft_socket");
+    private enum Layout { STANDARD, HYBRID, GEAR_CONFLICT, ELECTRIC, TWIN, SPLIT, CONFLICT }
+    private static final ResourceLocation CROSS = id("gametest_cross_drive");
     private static final ResourceLocation OPEN = id("gametest_shaft_diff");
 
     private static ResourceLocation id(String name) {
@@ -248,13 +250,27 @@ public final class PowertrainGraphGameTest {
         final WheelDriverSubsystem left, right;
         final Pair<AdvancedConnector, SimpleConnector> split, leftHub;
 
-        Rig(GameTestHelper helper) { this(helper, false); }
+        final CrossDriveSubsystem cross;
+        final EngineSubsystem secondary;
+        final Layout layout;
 
-        Rig(GameTestHelper helper, boolean hybrid) {
+        Rig(GameTestHelper helper) { this(helper, Layout.STANDARD); }
+
+        Rig(GameTestHelper helper, Layout layout) {
+            this.layout = layout;
+            boolean hybrid = layout == Layout.HYBRID;
+            boolean gearboxConflict = layout == Layout.GEAR_CONFLICT;
+            boolean dual = layout != Layout.STANDARD && !hybrid && !gearboxConflict;
+            boolean shared = layout == Layout.SPLIT;
+            MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(CROSS,
+                    io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CrossDriveSubsystemStaticAttr.CODEC
+                            .codec().parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                            {"drive_ratio":4,"steering_ratio":2,"drive_hold_torque":1200,"steering_hold_torque":300}
+                            """)).getOrThrow());
             MMDynamicRes.CONNECTORS.put(SOCKET, ConnectorStaticAttr.CODEC.parse(JsonOps.INSTANCE,
                     JsonParser.parseString("{\"type\":\"advanced\",\"direction\":\"xp\"}")).getOrThrow());
             MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(OPEN, TransmissionSubsystemStaticAttr.CODEC.codec()
-                    .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"diff_lock\":\"false\"}")).getOrThrow());
+                    .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"mode\":\"open\"}")).getOrThrow());
             BlockPos base = helper.absolutePos(new BlockPos(1, 12, 1));
             for (int i = 0; i < 8; i++) {
                 var p = part(helper, "r700_wheel");
@@ -263,29 +279,47 @@ public final class PowertrainGraphGameTest {
             }
             wire(0, "out", 1, "box");
             split = wire(1, "out", 2, "case");
-            wire(2, "out", 3, "diff");
+            wire(2, "out", 3, shared ? "" : dual ? "diff#drive" : "diff");
             wire(3, "left", 4, "drive");
             wire(3, "right", 5, "drive");
             leftHub = wire(4, "hub", 6, "");
             wire(5, "hub", 7, "");
-            engine = install(new EngineSubsystem(host(0), "source",
-                    new EngineSubsystemAttr(id("r700_engine"), "out", Map.of())));
-            if (hybrid) {
+            engine = install(new EngineSubsystem(host(shared ? 3 : 0), "source",
+                    new EngineSubsystemAttr(id("r700_engine"), shared ? "divider" : hybrid ? "merge" : "out", Map.of())));
+            if (shared) install(new TransmissionSubsystem(host(3), "divider", new TransmissionSubsystemAttr(
+                    id("locked_differential"), Map.of("box", 1f, "steer_box", 1f))));
+            secondary = layout == Layout.TWIN ? install(new EngineSubsystem(host(3), "secondary",
+                    new EngineSubsystemAttr(id("r700_engine"), "steer_box", Map.of()))) : null;
+            if (dual) {
+                assist = shared || secondary != null ? null : install(new MotorSubsystem(host(3), "assist",
+                        new MotorSubsystemAttr(id("small_motor"), layout == Layout.CONFLICT ? "diff" : "diff#steering", Map.of())));
+                auxiliary = assist != null ? null : install(new GearboxSubsystem(host(3), "steer_box",
+                        new GearboxSubsystemAttr(id("r700_gearbox"), "diff#steering", Map.of(), Map.of())));
+                if (auxiliary != null) auxiliary.setClutched(true);
+            } else if (gearboxConflict) {
+                assist = install(new MotorSubsystem(host(1), "assist",
+                        new MotorSubsystemAttr(id("small_motor"), "box", Map.of())));
+                auxiliary = null;
+            } else if (hybrid) {
+                install(new TransmissionSubsystem(host(0), "merge",
+                        new TransmissionSubsystemAttr(OPEN, Map.of("out", 1f))));
                 assist = install(new MotorSubsystem(host(0), "assist",
                         new MotorSubsystemAttr(id("small_motor"), "aux", Map.of())));
                 auxiliary = install(new GearboxSubsystem(host(0), "aux",
-                        new GearboxSubsystemAttr(id("r700_gearbox"), "out", Map.of(), Map.of())));
+                        new GearboxSubsystemAttr(id("r700_gearbox"), "merge", Map.of(), Map.of())));
                 auxiliary.setClutched(true);
             } else {
                 assist = null;
                 auxiliary = null;
             }
-            gear = install(new GearboxSubsystem(host(1), "box",
-                    new GearboxSubsystemAttr(id("r700_gearbox"), "out", Map.of(), Map.of())));
+            gear = install(new GearboxSubsystem(host(shared ? 3 : 1), "box",
+                    new GearboxSubsystemAttr(id("r700_gearbox"), shared ? "diff" : "out", Map.of(), Map.of())));
             gear.setClutched(true);
             transfer = install(new TransmissionSubsystem(host(2), "case",
                     new TransmissionSubsystemAttr(OPEN, Map.of("out", 1f))));
-            bridge = install(new TransmissionSubsystem(host(3), "diff",
+            cross = dual ? install(new CrossDriveSubsystem(host(3), "diff",
+                    new CrossDriveSubsystemAttr(CROSS, "left", "right"))) : null;
+            bridge = dual ? null : install(new TransmissionSubsystem(host(3), "diff",
                     new TransmissionSubsystemAttr(OPEN, Map.of("left", 1f, "right", 1f))));
             left = driver(4);
             right = driver(5);
@@ -295,7 +329,11 @@ public final class PowertrainGraphGameTest {
                     "挂接失败 " + pair.getFirst().name);
             vehicle.getSubsystemController().onVehicleStructureChanged();
             var entries = vehicle.getSubsystemController().powertrain().mounts();
-            check(entries.size() == (hybrid ? 8 : 6) && target(entries, engine).equals(key(gear))
+            if (dual || gearboxConflict) return;
+            var merge = hybrid ? host(0).findOwnSubsystem("merge") : null;
+            check(entries.size() == (hybrid ? 9 : 6)
+                    && target(entries, engine).equals(key(hybrid ? merge : gear))
+                    && (!hybrid || target(entries, merge).equals(key(gear)) && target(entries, auxiliary).equals(key(merge)))
                     && target(entries, gear).equals(key(transfer)) && target(entries, transfer).equals(key(bridge)),
                     "跨部件动力路径错误");
             var outputs = entries.stream().filter(e -> e.system == bridge).findFirst().orElseThrow().outputs;
@@ -340,6 +378,7 @@ public final class PowertrainGraphGameTest {
             }
             MMDynamicRes.CONNECTORS.remove(SOCKET);
             MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.remove(OPEN);
+            MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.remove(CROSS);
         }
 
         void detach(Pair<AdvancedConnector, SimpleConnector> pair) {
@@ -356,16 +395,35 @@ public final class PowertrainGraphGameTest {
 
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 160)
     public static void brokenRepairedAndUnboundShaft(GameTestHelper helper) {
-        runRig(helper, false);
+        runRig(helper, Layout.STANDARD);
     }
 
     @GameTest(template = "part_foundation", batch = "mmPowertrainHybrid", timeoutTicks = 160)
     public static void mergedSourcesShareBoxAndWheelLimits(GameTestHelper helper) {
-        runRig(helper, true);
+        runRig(helper, Layout.HYBRID);
     }
 
-    private static void runRig(GameTestHelper helper, boolean hybrid) {
-        var rig = new Rig(helper, hybrid);
+    /**
+     * 主线程搭建跨件发动机与本地电机直接争用同一变速箱的夹具，物理线程核对两条边。
+     * @param helper 当前测试场景
+     */
+    @GameTest(template = "part_foundation", batch = "mmGearConflict", timeoutTicks = 160)
+    public static void gearboxRejectsTwoDirectSources(GameTestHelper helper) { runRig(helper, Layout.GEAR_CONFLICT); }
+
+    @GameTest(template = "part_foundation", batch = "mmCrossMotor", timeoutTicks = 160)
+    public static void crossDriveWithMotor(GameTestHelper helper) { runRig(helper, Layout.ELECTRIC); }
+
+    @GameTest(template = "part_foundation", batch = "mmCrossTwin", timeoutTicks = 160)
+    public static void crossDriveWithTwoEngines(GameTestHelper helper) { runRig(helper, Layout.TWIN); }
+
+    @GameTest(template = "part_foundation", batch = "mmCrossSplit", timeoutTicks = 160)
+    public static void crossDriveWithSingleEngine(GameTestHelper helper) { runRig(helper, Layout.SPLIT); }
+
+    @GameTest(template = "part_foundation", batch = "mmCrossConflict", timeoutTicks = 160)
+    public static void crossDriveDetectsDefaultAliasConflict(GameTestHelper helper) { runRig(helper, Layout.CONFLICT); }
+
+    private static void runRig(GameTestHelper helper, Layout layout) {
+        var rig = new Rig(helper, layout);
         var result = new CompletableFuture<Void>();
         rig.host(0).getPhysicsLevel().submitImmediateTask(PPhase.PRE, () -> {
             var previous = CollisionSpace.getCollisionSpace();
@@ -378,7 +436,16 @@ public final class PowertrainGraphGameTest {
                     for (var pair : rig.joints) space.addJoint(pair.getFirst().joint);
                     for (var driver : List.of(rig.left, rig.right)) freeAxle(driver);
                     try (var world = new PowertrainWorld(space)) {
-                        if (hybrid) exerciseHybrid(rig, space, world);
+                        if (layout == Layout.GEAR_CONFLICT) {
+                            var owner = rig.vehicle.getSubsystemController();
+                            world.prepare(List.of(owner), Set.of());
+                            step(space, world);
+                            var frame = world.lastSolved(owner);
+                            check(frame.edgeState(rig.engine) == State.INVALID, "变速箱冲突时跨件输入未隔离");
+                            check(frame.edgeState(rig.assist) == State.INVALID, "变速箱冲突时本地输入未隔离");
+                            check(owner.powertrain().sourcesOf(rig.gear).isEmpty(), "冲突输入混入变速箱上游查询");
+                        } else if (rig.cross != null) exerciseCross(rig, space, world);
+                        else if (layout == Layout.HYBRID) exerciseHybrid(rig, space, world);
                         else {
                             exercise(rig, space, world);
                             measureSteadyState(rig, space, world);
@@ -449,6 +516,93 @@ public final class PowertrainGraphGameTest {
         check(box.isClutched(), "安全时松开踏板未恢复传动");
         step(space, world);
         MachineMax.LOGGER.info("P6a reengagement interrupted={} overspeedHeld=true restored=true", steps);
+    }
+
+    /** 物理线程对真实接线和滚动关节直接施加台架命令。
+     * @param rig 独立测试装配体
+     * @param space 双精度物理世界
+     * @param world 当前动力图
+     */
+    private static void exerciseCross(Rig rig, PhysicsSpace space, PowertrainWorld world) {
+        var owner = rig.vehicle.getSubsystemController();
+        var owners = List.of(owner);
+        var wiring = owner.powertrain();
+        var drive = CrossDriveSubsystem.Input.DRIVE;
+        var steer = CrossDriveSubsystem.Input.STEERING;
+        if (rig.layout == Layout.CONFLICT) {
+            world.prepare(owners, Set.of());
+            step(space, world);
+            var frame = world.lastSolved(owner);
+            check(frame.edgeState(rig.assist) == State.INVALID && frame.edgeState(rig.transfer, "out") == State.INVALID,
+                    "默认与显式行驶输入冲突时必须同时拒绝");
+            return;
+        }
+        check(wiring.sourcesOf(rig.cross, drive).equals(List.of(rig.engine)), "行驶轴来源错误");
+        check(wiring.sourcesOf(rig.cross, steer).equals(List.of(rig.assist != null ? rig.assist
+                : rig.secondary != null ? rig.secondary : rig.engine)), "转向轴来源错误");
+        for (var box : new GearboxSubsystem[]{rig.gear, rig.auxiliary}) if (box != null) {
+            for (int i = 0; i < 500 && box.isShifting(); i++) box.onPrePhysicsTick();
+            check(box.engagedRatio() != 0, "双流台架箱未接合");
+        }
+        boolean shared = rig.layout == Layout.SPLIT;
+        var engine = key(rig.engine);
+        var steering = new Key(key(rig.cross).part(), key(rig.cross).subPart(), rig.cross.name, true);
+        for (int i = 0; i < 12; i++) {
+            if (i == 5 && rig.auxiliary != null) rig.auxiliary.setClutched(false);
+            var cuts = i == 9 ? Set.of(new Outlet(key(rig.cross), "left")) : Set.<Outlet>of();
+            world.prepare(owners, cuts);
+            double before = momentum(rig.engine);
+            world.drive(engine, 120, 40);
+            if (rig.assist != null) world.drive(key(rig.assist), -25, 0);
+            if (rig.secondary != null) world.drive(key(rig.secondary), 60, 15);
+            if (shared) {
+                world.limit(new Actuator(key(rig.gear), ""), 40);
+                world.limit(new Actuator(key(rig.auxiliary), ""), 15);
+            }
+            if (i >= 5) world.limit(new Actuator(steering, ""), 300);
+            if (i == 7) rig.host(6).body.applyTorqueImpulse(new Vector3f(-8, 0, 0));
+            step(space, world);
+            var frame = world.lastSolved(owner);
+            near(momentum(rig.engine) - before, 1.2 - frame.clutchImpulse(rig.engine), "曲轴冲量收支");
+            double d = frame.inputImpulse(rig.cross, drive), s = frame.inputImpulse(rig.cross, steer);
+            if (i == 9) {
+                check(Double.isNaN(d) && Double.isNaN(s), "输出断轴后双流箱仍交付");
+                near(frame.driveImpulse(rig.right), 0, "断轴残留");
+                continue;
+            }
+            var l = frame.axleOmega(rig.left);
+            var r = frame.axleOmega(rig.right);
+            near(frame.boxInputOmega(rig.cross, drive), 2 * (l + r), "行驶轴速");
+            near(frame.boxInputOmega(rig.cross, steer), r - l, "转向轴速");
+            near(frame.driveImpulse(rig.left), 2 * d - s, "左侧转置交付");
+            near(frame.driveImpulse(rig.right), 2 * d + s, "右侧转置交付");
+            near(frame.holdCapacity(rig.cross, steer), i >= 5 ? 300 : 0, "转向保持容量");
+            double power = frame.boxInputOmega(rig.cross, drive) * d + frame.boxInputOmega(rig.cross, steer) * s;
+            near(power, l * frame.driveImpulse(rig.left) + r * frame.driveImpulse(rig.right), "双流端口功率方向");
+            if (i == 0) check(Math.abs(d) > 1e-6 && Math.abs(s) > 1e-6, "双轴应同时传递");
+            if (shared) near(frame.clutchImpulse(rig.engine),
+                    frame.inputImpulse(rig.gear) + frame.inputImpulse(rig.auxiliary), "单机双离合反力合计");
+            if (i >= 5 && rig.auxiliary != null) near(s, frame.holdImpulse(rig.cross, steer), "转向离合分离");
+            check(Math.abs(frame.holdImpulse(rig.cross, steer)) <= (i >= 5 ? 3.000001 : 0), "保持容量超限");
+        }
+        var brake = rig.cross.getSignalChannel("cross_control",
+                io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins.DRIVE_HOLD);
+        brake.put(rig.cross, true);
+        rig.gear.setClutched(false);
+        rig.host(6).body.applyTorqueImpulse(new Vector3f(20, 0, 0));
+        world.submitVehicles(owners, .01f);
+        step(space, world);
+        var frame = world.lastSolved(owner);
+        double hold = frame.holdImpulse(rig.cross, drive);
+        check(Math.abs(hold) > 1e-7 && Math.abs(hold) <= 12.000001, "行驶保持引脚未提交有效容量");
+        near(frame.inputImpulse(rig.cross, drive), hold, "行驶轴分离后只应接收保持反力");
+        brake.remove(rig.cross);
+        world.submitVehicles(owners, .01f);
+        step(space, world);
+        near(frame.holdImpulse(rig.cross, drive), 0, "保持请求释放后残留制动");
+        near(frame.holdCapacity(rig.cross, drive), 0, "行驶保持容量未清空");
+        if (rig.auxiliary != null) rig.auxiliary.setClutched(true);
+        measureSteadyState(rig, space, world);
     }
 
     private static void exerciseHybrid(Rig rig, PhysicsSpace space, PowertrainWorld world) {
@@ -531,7 +685,9 @@ public final class PowertrainGraphGameTest {
         var owners = List.of(rig.vehicle.getSubsystemController());
         Set<Outlet> cuts = Set.of();
         var source = key(rig.engine);
-        var clutch = new Actuator(source, "");
+        // 单机刚性分流有两副独立离合，选行驶支路的传力行采样。
+        boolean split = rig.layout == Layout.SPLIT;
+        var clutch = new Actuator(split ? key(rig.gear) : source, "");
         var left = key(rig.left);
         var brake = new Actuator(left, "");
         final int count = 4096;
@@ -555,6 +711,7 @@ public final class PowertrainGraphGameTest {
                 engine.drive(torque, 30);
                 axle.brake(2);
             }
+            if (split) world.limit(clutch, 30);
             long prepared = meter.getCurrentThreadAllocatedBytes();
             space.update(.01f, 0);
             long stepped = meter.getCurrentThreadAllocatedBytes();
@@ -571,8 +728,8 @@ public final class PowertrainGraphGameTest {
             clean = prepared == start && finished == stepped ? clean + 1 : 0;
             longest = Math.max(longest, clean);
             if (i == count - 1 || i == count * 2 - 1) {
-                MachineMax.LOGGER.info("P3 allocation mode={} steps={} prepare={} step={} read={} bytes cleanRun={}",
-                        i < count ? "key" : "shaft", count, submit, solve, read, longest);
+                MachineMax.LOGGER.info("P3 allocation mode={} steps={} prepare={} step={} read={} bytes cleanRun={} layout={}",
+                        i < count ? "key" : "shaft", count, submit, solve, read, longest, rig.layout);
                 // 要求存在连续的零分配区间，同时保留整个窗口的实测值以识别偶发分配。
                 check(longest >= 256, "稳态动力图无法连续 256 步无分配提交及读回");
                 submit = solve = read = 0;
@@ -580,7 +737,7 @@ public final class PowertrainGraphGameTest {
             }
         }
         check(Double.isFinite(sum), "稳态轴速或冲量无效");
-        // 实车提交路径，包含信号读取、调速器、轮端限矩和制动控制。
+        // 实车提交路径，包含信号读取、调速器、离合和轮端制动控制。
         submit = solve = read = 0;
         clean = longest = 0;
         rig.engine.getSignalChannel(rig.engine.getAcceptedChannels().getFirst(), SignalPins.THROTTLE)
@@ -608,8 +765,8 @@ public final class PowertrainGraphGameTest {
             check(preview != null && preview.reason() != ShiftPreview.Reason.REPLAY_MISMATCH,
                     "旁路现挡重算与实际提交不一致");
         }
-        MachineMax.LOGGER.info("P4 allocation steps=1024 submit={} step={} read={} bytes cleanRun={}",
-                submit, solve, read, longest);
+        MachineMax.LOGGER.info("P4 allocation steps=1024 submit={} step={} read={} bytes cleanRun={} layout={}",
+                submit, solve, read, longest, rig.layout);
         check(longest >= 256, "实际驱动和制动信号下应连续 256 步零分配提交及读回");
     }
 

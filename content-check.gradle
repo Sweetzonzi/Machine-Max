@@ -424,8 +424,7 @@ def readJsonc = { File file ->
     new JsonSlurper().parseText(stripJsonc(file.getText('UTF-8')))
 }
 
-// 控制组预设里一组会发出的频道：五张输出目标表的键。按键绑定与 GUI 动作投递的是裸值，
-// 出口处不带越级量，因此不算在越级量表的可选键里。
+// 控制组发送的信号以裸频道参与越级量仲裁。动作在解码时拆分频道和引脚。
 def presetChannels = { Object group ->
     Set<String> channels = new LinkedHashSet<>()
     if (group instanceof Map) {
@@ -439,6 +438,53 @@ def presetChannels = { Object group ->
         }
     }
     channels
+}
+
+// 内容加载前检查机械端口。跨件占用按实际装配体检查。
+def checkPowerWiring = { Map part, String label, Collection problems ->
+    Map subs = part.subsystems instanceof Map ? part.subsystems : [:]
+    Map sockets = part.connectors instanceof Map ? part.connectors : [:]
+    Map occupied = [:]
+    def resolve = { String from, Object raw, boolean socket ->
+        String address = raw == null ? '' : raw.toString()
+        String[] pair = address.split('#', -1)
+        String name = pair[0]
+        String type = subs[name]?.type
+        boolean cross = type == 'machine_max:cross_drive'
+        boolean qualified = pair.length == 2 && cross && pair[1] in ['drive', 'steering']
+        boolean terminal = cross || type in ['machine_max:transmission', 'machine_max:gearbox',
+                'machine_max:wheel_driver', 'machine_max:track_driver']
+        if (name.isBlank() || pair.length > 1 && !qualified || !terminal && !sockets.containsKey(name)) {
+            problems << label + '.' + from + ' 无效动力目标 ' + address
+        } else if (!socket && terminal) {
+            String key = cross && pair.length == 1 ? name + '#drive' : address
+            def prior = occupied.put(key, from)
+            if (prior != null && (type != 'machine_max:transmission' || prior == from))
+                problems << label + ' 动力入口 ' + key + ' 冲突 ' + prior + ' / ' + from
+        }
+    }
+    sockets.each { name, conn ->
+        if (conn.power_target) resolve(name, conn.power_target, true)
+        [conn.signal_targets, conn.signal_translations].each { table ->
+            if (table instanceof Map && table.any { k, v -> k.toString().contains('#') || v.toString().contains('#') })
+                problems << label + '.' + name + ' 信号路由使用裸频道与地址'
+        }
+    }
+    subs.each { name, ref ->
+        if (ref.type in ['machine_max:engine','machine_max:motor','machine_max:gearbox'])
+            resolve(name, ref.power_output, false)
+        if (ref.type == 'machine_max:cross_drive') {
+            resolve(name, ref.left_output, false)
+            resolve(name, ref.right_output, false)
+            if (ref.left_output == ref.right_output) problems << label + '.' + name + ' 需要独立左右输出'
+        }
+        if (ref.type == 'machine_max:transmission' && ref.power_outputs instanceof Map)
+            ref.power_outputs.each { target, ratio ->
+                if (!(ratio instanceof Number) || !Float.isFinite(ratio.floatValue()) || ratio.floatValue() == 0)
+                    problems << label + '.' + name + ' 无效速比 ' + ratio
+                resolve(name, target, false)
+            }
+    }
 }
 
 // 包目录 → 内容目录。包 id 只是包的身份，与内容命名空间无关：包内第一层子目录各自是一个
@@ -1187,9 +1233,7 @@ tasks.register('checkContent') {
 
         // 7. 控制组预设的越级量表键可达
         //
-        // 只算五张输出目标表：按键绑定与 GUI 动作投递的是裸值，出口处不带越级量，
-        // 把它们的频道写进 priorities 不会生效。子组可见的频道是基础组与它自己的并集
-        // （合并口径与 ControlGroupSet#getMergedViewTargets 一致）。
+        // 子组可使用基础组或自身动作实际发出的裸频道。
         int priorityKeyCount = 0
         controlGroupPresetFiles.keySet().sort().each { String presetId ->
             File presetFile = (File) controlGroupPresetFiles[presetId]
@@ -1198,7 +1242,26 @@ tasks.register('checkContent') {
                 return
             }
             Map data = (Map) raw
+            def actions = { Object list, boolean gui ->
+                Set<String> result = new LinkedHashSet<>()
+                if (!(list instanceof List)) return result
+                list.eachWithIndex { a, idx ->
+                    String[] parts = (a.channel ?: '').toString().split('#', -1)
+                    String pin = parts.length == 2 ? parts[1] : (a.pin ?: '')
+                    String kind = gui ? a.type : a.action
+                    def allowed = kind in ['press', 'pulse'] ? ['anim_event','detonate','toggle_hand_brake',
+                            'shift_up','shift_down','toggle_engine','ignite'] : kind == 'slider' ? ['throttle']
+                            : ['armed','clutch','hand_brake','throttle','diff_lock','power','drive_hold','steering_hold']
+                    if (parts[0].isBlank() || parts.length > 2 || parts.length == 2 && a.containsKey('pin')
+                            || !allowed.contains(pin) || a.targets?.any { it.toString().contains('#') })
+                        problems << presetId + ' 动作 ' + idx + ' 无效频道或引脚 ' + a.channel + ' / ' + pin
+                    result.add(parts[0])
+                }
+                result
+            }
             Set<String> baseChannels = presetChannels(data.get('base_group'))
+            baseChannels.addAll(actions(data.base_group?.bindings, false))
+            baseChannels.addAll(actions(data.gui_actions, true))
             def checkPriorities = { String groupLabel, Object group, Set<String> available ->
                 if (!(group instanceof Map)) {
                     return
@@ -1223,6 +1286,7 @@ tasks.register('checkContent') {
             groups.eachWithIndex { Object group, int index ->
                 Set<String> merged = new LinkedHashSet<>(baseChannels)
                 merged.addAll(presetChannels(group))
+                merged.addAll(actions(group.bindings, false))
                 checkPriorities('groups[' + index + ']', group, merged)
             }
         }
@@ -1350,6 +1414,29 @@ tasks.register('checkContent') {
                     }
                     String stem = file.name.substring(0, file.name.length() - '.json'.length())
                     subsystemDefinitions[pack.namespace + ':' + stem] = file
+                    def spec = readJsonc(file)
+                    if (spec instanceof Map && spec.type == 'machine_max:transmission') {
+                        def mode = spec.getOrDefault('mode', 'open')
+                        def base = spec.getOrDefault('limited_slip_torque', 0)
+                        def cap = spec.getOrDefault('lock_torque', 10000)
+                        if (!(mode in ['open','limited_slip','rigid'])
+                                || ['diff_lock','diff_lock_sensitivity','auto_diff_lock_threshold'].any { spec.containsKey(it) }
+                                || (mode == 'limited_slip') != spec.containsKey('limited_slip_torque')
+                                || !(base instanceof Number) || !Double.isFinite(base.doubleValue())
+                                || mode == 'limited_slip' && base <= 0
+                                || spec.lockable && (mode == 'rigid' || !(cap instanceof Number)
+                                    || !Double.isFinite(cap.doubleValue()) || cap <= 0 || cap < base)
+                                || !spec.lockable && spec.containsKey('lock_torque'))
+                            problems << file.name + ' 无效分动模式或限滑容量'
+                    }
+                    if (spec instanceof Map && spec.type == 'machine_max:cross_drive') {
+                        ['drive_ratio','steering_ratio','drive_hold_torque','steering_hold_torque'].each { key ->
+                            def value = spec.getOrDefault(key, 1)
+                            if (!(value instanceof Number) || !Double.isFinite(value.doubleValue())
+                                    || value < 0 || value == 0 && key.endsWith('_ratio'))
+                                problems << file.name + ' 无效双流参数 ' + key
+                        }
+                    }
                 }
             }
             File connectorsDir = new File(pack.dir, 'connectors')
@@ -1456,6 +1543,7 @@ tasks.register('checkContent') {
                 'machine_max:engine'              : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:motor'               : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:gearbox'             : [static : [control_inputs: ['car_control']], install: [:]],
+                'machine_max:cross_drive'         : [static : [control_inputs: ['cross_control']], install: [:]],
                 'machine_max:transmission'        : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:wheel_driver'        : [static : [control_inputs: ['car_control']], install: [:]],
                 'machine_max:track_driver'        : [static : [control_inputs: ['car_control']], install: [:]],
@@ -1730,6 +1818,7 @@ tasks.register('checkContent') {
                         if (!(subPartRaw instanceof Map)) {
                             return
                         }
+                        checkPowerWiring((Map) subPartRaw, relative + '.' + variantName + '.' + subPartName, problems)
                         Object subsRaw = ((Map) subPartRaw).get('subsystems')
                         if (subsRaw instanceof Map) {
                             ((Map) subsRaw).each { Object name, Object block ->

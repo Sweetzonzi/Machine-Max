@@ -19,7 +19,9 @@
 | `power_outputs` | 传动箱的部件 JSON | 无量纲 | 各输出端固定减速比 |
 | `max_brake_force` / `max_hand_brake_force` | 车轮 | N·m | 轮端行车制动与驻车制动的额定扭矩 |
 | `max_brake_torque` / `max_hand_brake_torque` | 履带驱动 | N·m | 主动轮行车制动与驻车制动的额定扭矩 |
-| `lock_torque` | 传动箱 | N·m | 每对限滑摩擦面的额定扭矩，默认 10000 |
+| `mode` | 传动箱 | 枚举 | `open` 开放差速、`limited_slip` 限滑、`rigid` 固定速比刚接 |
+| `limited_slip_torque` | 传动箱 | N·m | 限滑型号必填，每条摩擦行按折算轴计算 |
+| `lock_torque` | 传动箱 | N·m | `lockable` 为真且收到 `diff_lock` 请求时的总容量，默认 10000 |
 | `rolling_friction` | 轮胎材质 | 无量纲 | 滚阻系数 `C_rr` |
 | `friction` | 材质 | 无量纲三元组 | 各轴摩擦系数 |
 | `projected_area` | 部件 | m² | 非正值触发碰撞形状 AABB 自动计算 |

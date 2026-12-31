@@ -13,6 +13,23 @@ class ShiftPreviewTest {
     private static Key key(int i) { return new Key(new UUID(0, i), "root", "drive"); }
 
     @Test
+    void rigidBranchesAgreeOrRejectAndCrossDriveKeepsBothSigns() {
+        var p = new GearProjection(new int[][]{{2, 3}, {2, 3}, {}, {}},
+                new double[][]{{4, 4}, {-2, 2}, {}, {}}, new int[]{2, 3});
+        assertTrue(p.solve(new double[]{8, 12}));
+        assertEquals(40, p.speed[0]);
+        assertEquals(4, p.speed[1]);
+        p.rigid[0] = true;
+        assertFalse(p.solve(new double[]{8, 12}));
+        assertTrue(p.solve(new double[]{8, 8}));
+        assertEquals(32, p.speed[0]);
+        p.gear[2] = 0;
+        assertTrue(p.solve(new double[]{8, 12}));
+        assertEquals(48, p.speed[0]);
+        assertFalse(p.connected[1]);
+    }
+
+    @Test
     void twoSourcesWithSeparateBoxesAndOneSharedBoxReproduceProduction() {
         int[][] targets = {{2}, {3}, {4}, {4}, {5}, {6, 7}, {}, {}};
         double[][] ratios = {{1}, {1}, {1}, {1}, {1}, {2, -3}, {}, {}};

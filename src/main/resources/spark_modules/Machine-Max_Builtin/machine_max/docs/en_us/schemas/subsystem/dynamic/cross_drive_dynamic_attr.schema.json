@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://machine_max.io/schemas/subsystem/dynamic/cross_drive_dynamic_attr.json",
+  "title": "Cross drive",
+  "description": "The drive shaft controls mean speed. Positive steering makes the right output faster.",
+  "properties": {
+    "type": {
+      "const": "machine_max:cross_drive"
+    },
+    "definition": {
+      "type": "string",
+      "description": "Resource location of the subsystem model, pointing to the corresponding subsystem static attribute definition file."
+    },
+    "left_output": {
+      "type": "string",
+      "pattern": "^[^#]+(#(drive|steering))?$",
+      "description": "Power target. A cross drive defaults to its drive shaft. Use box#steering for the steering shaft."
+    },
+    "right_output": {
+      "type": "string",
+      "pattern": "^[^#]+(#(drive|steering))?$",
+      "description": "Power target. A cross drive defaults to its drive shaft. Use box#steering for the steering shaft."
+    }
+  },
+  "required": [
+    "type",
+    "definition",
+    "left_output",
+    "right_output"
+  ],
+  "examples": [
+    {
+      "type": "machine_max:cross_drive",
+      "definition": "example:cross",
+      "left_output": "left_track",
+      "right_output": "right_track"
+    }
+  ]
+}

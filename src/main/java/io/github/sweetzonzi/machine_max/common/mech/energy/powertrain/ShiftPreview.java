@@ -28,6 +28,7 @@ public final class ShiftPreview {
     final AbstractGroundControllerSubsystem[] controllers;
     final int[] sources, axles, boxes;
     final GearProjection model;
+    final boolean dual, split;
     private final Quaternion orientation = new Quaternion();
     private final Vector3f right = new Vector3f(), axis = new Vector3f();
     private final Vector3f forward = new Vector3f(), velocity = new Vector3f();
@@ -130,6 +131,9 @@ public final class ShiftPreview {
         axles = indices(Kind.AXLE);
         boxes = indices(Kind.GEAR);
         model = new GearProjection(targets, ratios, axles);
+        dual = group.stream().anyMatch(m -> m.kind == Kind.DRIVE);
+        split = group.stream().anyMatch(m -> m.kind == Kind.RIGID && m.outputs.size() > 1);
+        for (int i = 0; i < n; i++) model.rigid[i] = group.get(i).kind == Kind.RIGID;
         int a = axles.length, s = sources.length, b = boxes.length;
         wheels = new double[a];
         boundaries = new WheelBoundary[a];
@@ -223,7 +227,7 @@ public final class ShiftPreview {
                     : shaft.available == State.READY);
             model.gear[i] = usable ? 1 : 0;
             if (usable) for (int j = 0; j < model.released[i].length; j++)
-                model.released[i][j] = shaft.released(j);
+                model.released[i][j] = shaft.released(j) || model.rigid[i] && shaft.edges[j] != State.READY;
         }
     }
 
@@ -243,29 +247,20 @@ public final class ShiftPreview {
         return model.solve(wheels);
     }
 
-    // 限滑的首出口随转向离合释放而变化。实际提交按上次轴速采样，候选按新机构折算。
+    // 限滑的首出口随转向离合释放而变化。实交与候选共享本步锁止容量。
     private boolean locks(boolean replay) {
         int row = sources.length;
         Arrays.fill(capacity, row, capacity.length, 0);
         if (replay) Arrays.fill(actualLocks, 0);
         for (int i = 0; i < nodes.length; i++) {
             if (!(nodes[i].mount.system instanceof TransmissionSubsystem diff) || !model.connected[i]) continue;
-            double mean = replay ? nodes[i].shaft.priorSpeed : model.speed[i];
-            int first = -1;
-            double spread = 0;
-            for (int j = 0; j < model.targets[i].length; j++) {
-                if (model.released[i][j]) continue;
-                if (first < 0) first = j;
-                int target = model.targets[i][j];
-                double speed = replay ? nodes[target].shaft.priorSpeed : model.speed[target];
-                spread = Math.max(spread, Math.abs(speed * model.ratios[i][j] - mean));
-            }
-            if (first < 0) continue;
-            double fraction = diff.previewLockFraction(mean, spread);
+            if (diff.rigid()) continue;
+            int first = 0;
+            while (first < model.targets[i].length && model.released[i][first]) first++;
             for (int j = first + 1; j < model.targets[i].length; j++) {
                 if (model.released[i][j]) continue;
                 int left = model.targets[i][first], right = model.targets[i][j];
-                double limit = diff.attr.staticAttribute.lockTorque;
+                double limit = diff.lockCapacity();
                 for (int w = 0; w < wheels.length; w++) {
                     double gain = model.ratios[i][first] * model.gains[left][w]
                             - model.ratios[i][j] * model.gains[right][w];
@@ -279,7 +274,7 @@ public final class ShiftPreview {
                     if (lock < 0) return false;
                     actualLocks[row - sources.length] = r.graph.lockCapacity(lock);
                 }
-                capacity[row++] = limit * fraction;
+                capacity[row++] = limit;
             }
         }
         return true;
@@ -686,11 +681,13 @@ public final class ShiftPreview {
     private Reason assess(double elapsed) {
         if (!frame.current()) return Reason.WAITING;
         for (var r : nodes) {
-            if (r.shaft == null || r.shaft.conflict || r.state == State.INVALID || r.state == State.CYCLE)
+            if (r.shaft == null || r.shaft.freeEnd >= 0 || r.shaft.conflict || r.state == State.INVALID || r.state == State.CYCLE)
                 return Reason.UNAVAILABLE;
             if (!r.valid && (r.mount.kind == Kind.AXLE || r.mount.kind == Kind.SOURCE)) return Reason.WAITING;
         }
+        if (split) return Reason.UNAVAILABLE;
         if (!replay()) return Reason.REPLAY_MISMATCH;
+        if (dual) return Reason.TURNING;
         for (int i = 0; i < boxes.length; i++)
             if (current[i] < 0 || current[i] >= box(i).gearRatios.length) return Reason.UNAVAILABLE;
         driver = null;

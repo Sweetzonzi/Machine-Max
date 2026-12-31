@@ -25,6 +25,11 @@ public final class Shaft {
     final Key key;
     final Kind kind;
     List<Output> outputs;
+    List<Output> installed;
+    boolean branched, limited;
+    Shaft freeRoot;
+    int freeEnd = -1;
+    double hold;
     private final Outlet[] outlets;
     final State[] edges;
     int portIndex = -1;
@@ -88,7 +93,7 @@ public final class Shaft {
 
     // 履带转向离合分离时，分动机构仅驱动接合侧。断轴和失绑保留完整接线，由拓扑判定故障。
     boolean selectOutputs(Map<Key, Shaft> index) {
-        if (outlets.length == 0) return false;
+        if (outlets.length == 0 || kind == Kind.RIGID || kind == Kind.DRIVE || kind == Kind.STEERING) return false;
         boolean changed = false;
         for (int i = 0; i < outlets.length; ++i) {
             Key target = mount.outputs.get(i).target;
@@ -114,17 +119,18 @@ public final class Shaft {
     Shaft(Key key, Kind kind, List<Output> outputs) {
         this.key = key;
         this.kind = kind;
-        this.outputs = List.copyOf(outputs);
+        this.outputs = installed = List.copyOf(outputs);
         this.control = new Actuator(key, "");
         outlets = new Outlet[outputs.size()];
         edges = new State[outlets.length];
-        for (int i = 0; i < outlets.length; ++i) outlets[i] = new Outlet(key, outputs.get(i).slot);
+        Key owner = key.steering() ? new Key(key.part(), key.subPart(), key.slot()) : key;
+        for (int i = 0; i < outlets.length; ++i) outlets[i] = new Outlet(owner, outputs.get(i).slot);
     }
 
     // 重新发布相同声明时保留轴对象及其求解器。跨接路径按最新快照验证。
     boolean matches(Mount next) {
         if (mount.system != next.system || kind != next.kind || mount.outputs.size() != next.outputs.size()
-                || inputClutch != next.inputClutch || inputRatio != next.inputRatio) return false;
+                || branched != next.branched || inputClutch != next.inputClutch || inputRatio != next.inputRatio) return false;
         for (int i = 0; i < mount.outputs.size(); ++i) {
             var a = mount.outputs.get(i);
             var b = next.outputs.get(i);
@@ -140,7 +146,10 @@ public final class Shaft {
         this.mount = mount;
         inputClutch = mount.inputClutch;
         inputRatio = mount.inputRatio;
-        outputs = mount.outputs;
+        outputs = installed = mount.outputs;
+        branched = mount.branched;
+        limited = kind == Kind.DIFFERENTIAL && mount.system instanceof TransmissionSubsystem diff
+                && (diff.attr.staticAttribute.lockable || diff.attr.staticAttribute.limitedSlipTorque > 0);
         released = null;
         body = mount.system.getSubPart().body;
     }
@@ -162,7 +171,7 @@ public final class Shaft {
      */
     void refresh(PhysicsSpace space, Set<Outlet> cuts, Vector3f factor) {
         valid = false;
-        driveTorque = clutchLimit = request = 0;
+        driveTorque = clutchLimit = request = hold = 0;
         spinUpTorque = 0;
         opening = energy = 0;
         gearReady = cut = creep = false;
@@ -175,14 +184,18 @@ public final class Shaft {
         available = sample(space, factor);
         startSpeed = kind == Kind.SOURCE && source != null ? source.speed() : Double.NaN;
         connection = isCut(cuts) ? State.BROKEN : State.READY;
+        boolean edgeChanged = false;
         for (int i = 0; i < outlets.length; ++i) {
             State state = !cuts.isEmpty() && cuts.contains(outlets[i]) ? State.BROKEN
                     : mount.outputs.get(i).check(space);
-            edges[i] = state == State.READY && released != null && released[i] ? State.OPEN : state;
+            State effective = state == State.READY && released != null && released[i] ? State.OPEN : state;
+            edgeChanged |= effective != edges[i];
+            edges[i] = effective;
             if (available == State.READY && connection == State.READY)
                 connection = state;
         }
-        dirty = oldAvailability != available || oldConnection != connection || oldJoint != joint
+        if (kind == Kind.RIGID) connection = State.READY;
+        dirty = (kind == Kind.RIGID || limited) && edgeChanged || oldAvailability != available || oldConnection != connection || oldJoint != joint
                 || Double.compare(oldRatio, ratio) != 0;
     }
 
@@ -226,7 +239,7 @@ public final class Shaft {
             case SOURCE -> {
                 source = s instanceof EngineSubsystem engine ? engine.shaft : ((MotorSubsystem) s).shaft;
                 try {
-                    if (s instanceof EngineSubsystem engine && inputClutch == null && !snapshot.axlesOf(engine).isEmpty())
+                    if (s instanceof EngineSubsystem engine && inputClutch == null && !mount.branched && !snapshot.axlesOf(engine).isEmpty())
                         source.startAtRest();
                     source.rotor();
                 } catch (IllegalArgumentException invalidRotor) {

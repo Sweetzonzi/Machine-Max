@@ -31,6 +31,7 @@ final class DriveGroup {
 
     /** 物理线程采样控制归属、已安装的速比、实时轮速和行驶方向。 */
     void prepareControl() {
+        if (preview.dual) return;
         var previous = driver;
         driver = null;
         boolean conflict = false;
@@ -210,6 +211,7 @@ final class DriveGroup {
      * @param dt 物理步长，正数，单位 s
      */
     void control(double dt) {
+        if (preview.dual) return;
         cooldown = Math.max(0, cooldown - dt);
         if (!ready) {
             pending = -1;

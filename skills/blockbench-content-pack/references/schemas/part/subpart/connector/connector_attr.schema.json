@@ -16,7 +16,8 @@
     },
     "power_target": {
       "type": "string",
-      "description": "对侧连接器传入的机械能在本零件内的接收目标（子系统名或连接点名）。设置后该连接点可作为机械能传输通道，将对侧传入的机械能转发至本零件内的目标。例如：\"subsystem.machine_max.engine\"。"
+      "pattern": "^$|^[^#]+(#(drive|steering))?$",
+      "description": "动力目标。双流箱默认接行驶轴，转向轴写作 box#steering。"
     },
     "overwrite": {
       "type": "object",

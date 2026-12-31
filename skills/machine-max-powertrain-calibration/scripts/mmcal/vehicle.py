@@ -153,6 +153,8 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
     pending = [key for key, ref in nodes.items()
                if str(ref.get("type", "")).endswith((":engine", ":motor"))]
     driven = set()
+    occupied = {}
+    cross_inputs = set()
     while pending:
         key = pending.pop()
         if key in driven:
@@ -161,9 +163,40 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
         if ref is None:
             raise SystemExit(f"无法在 {key[0]} 解析动力输出 {key[1]}，静态标定仅支持部件内接线")
         driven.add(key)
+        addresses = list(ref.get("power_outputs") or {})
         if ref.get("power_output"):
-            pending.append((key[0], ref["power_output"]))
-        pending.extend((key[0], name) for name in ref.get("power_outputs") or {})
+            addresses.append(ref["power_output"])
+        if ref.get("type") == "machine_max:cross_drive":
+            addresses.extend([ref["left_output"], ref["right_output"]])
+        for address in addresses:
+            name, mark, pin = address.partition("#")
+            target = nodes.get((key[0], name), {})
+            cross = target.get("type") == "machine_max:cross_drive"
+            if mark and (not cross or pin not in ("drive", "steering")):
+                raise SystemExit(f"{key[1]} 的动力目标 {address} 引脚无效")
+            if cross:
+                pin = pin or "drive"
+                cross_inputs.add(f"{name}#{pin}")
+            slot = (key[0], name, pin)
+            prior = occupied.setdefault(slot, key)
+            if prior != key and target.get("type") != "machine_max:transmission":
+                raise SystemExit(f"{prior[1]} 和 {key[1]} 重复占用 {name}#{pin}，多源请先通过分动箱汇合")
+            pending.append((key[0], name))
+    if cross_inputs:
+        raise SystemExit(f"双流箱已接入 {sorted(cross_inputs)}。左右轴速还取决于转向输入与保持状态，无法静态折算极速")
+    if boxes > 1:
+        raise SystemExit("多个变速箱的接合状态和挡位组合无法用单箱标定表表达")
+    if transfers > 1:
+        terminal = []
+        for sp, name, ref in vehicle.subsystem_refs(":transmission"):
+            ratios = ref["power_outputs"]
+            if len(ratios) == 1 and next(iter(ratios.values())) == 1:
+                downstream = nodes.get((sp.part_id, next(iter(ratios))), {}).get("type")
+                if downstream in ("machine_max:gearbox", "machine_max:transmission"):
+                    continue
+            terminal.append(name)
+        if len(terminal) > 1:
+            raise SystemExit(f"分动支路 {terminal} 需要逐轴求解，无法静态折算极速")
 
     wheel_refs = list(vehicle.subsystem_refs(":wheel_driver"))
     if wheel_refs:

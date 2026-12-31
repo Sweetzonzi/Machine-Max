@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.energy.powertrain;
 
 import io.github.sweetzonzi.machine_max.common.mech.energy.ShaftReduction;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.EngineSubsystem;
 
 import java.util.*;
 
@@ -29,41 +30,104 @@ final class Transmission {
         for (Shaft s : ports) column.put(s.key, column.size());
         for (Shaft s : shafts) column.put(s.key, column.size());
 
-        List<double[]> rows = new ArrayList<>();
+        List<double[]> rows = new ArrayList<>(), extra = new ArrayList<>(), friction = new ArrayList<>();
         List<Actuator> controls = new ArrayList<>();
+        List<Actuator> fixed = new ArrayList<>();
         boolean drivesAxle = physical.stream().anyMatch(shaft -> shaft.kind == Kind.AXLE);
-        for (Shaft s : shafts) {
-            double[] row = new double[members.size()];
-            row[column.get(s.key)] = 1;
-            for (var out : s.outputs) row[column.get(out.target)] -= s.ratio * out.ratio / s.outputs.size();
-            rows.add(row);
+        // 分动器的输入由曲轴定速。用一条上游刚接关系作主元，每只支路箱拥有自己的离合。
+        Map<Shaft, Shaft> roots = new LinkedHashMap<>();
+        Map<Key, Shaft> index = new HashMap<>();
+        for (var shaft : members) index.put(shaft.key, shaft);
+        for (Shaft source : physical) if (drivesAxle && source.branched && source.system() instanceof EngineSubsystem) {
+            Shaft next = source;
+            for (int i = 0; i < members.size() && next.outputs.size() == 1; i++) {
+                next = index.get(next.outputs.getFirst().target);
+                if (next == null || next.kind == Kind.GEAR) break;
+                if (next.kind == Kind.RIGID && next.installed.size() > 1) {
+                    roots.putIfAbsent(next, source);
+                    break;
+                }
+            }
         }
+        for (Shaft s : shafts) {
+            if (s.freeRoot != null) {
+                roots.put(s, s.freeRoot);
+                rows.add(link(column, s.freeRoot, s.freeRoot.outputs.getFirst()));
+            } else if (s.kind == Kind.RIGID) {
+                var root = roots.get(s);
+                if (root != null) rows.add(link(column, root, root.outputs.getFirst()));
+                for (int j = 0; j < s.outputs.size(); j++) {
+                    var out = s.outputs.get(j);
+                    var child = index.get(out.target);
+                    double[] row = link(column, s, out);
+                    if (root != null && child.kind == Kind.GEAR) {
+                        friction.add(row);
+                        controls.add(child.control);
+                    } else if (root == null && j == 0) rows.add(row);
+                    else {
+                        extra.add(row);
+                        fixed.add(new Actuator(s.key, out.slot));
+                    }
+                }
+            } else {
+                double[] row = new double[members.size()];
+                row[column.get(s.key)] = 1;
+                for (var out : s.outputs) row[column.get(out.target)] -= s.ratio * out.ratio / s.outputs.size();
+                rows.add(row);
+            }
+        }
+        rows.addAll(extra);
         for (Shaft s : members) {
-            // 自由输入轴没有通向轮端的传力行，转子间的共轴约束由装图阶段提交。
-            if (s.kind == Kind.AXLE || s.kind == Kind.SOURCE && drivesAxle) {
+            if (s.kind == Kind.AXLE || s.kind == Kind.DRIVE || s.kind == Kind.STEERING
+                    || s.kind == Kind.SOURCE && drivesAxle && !roots.containsValue(s)) {
                 double[] row = new double[members.size()];
                 row[column.get(s.key)] = 1;
                 if (s.kind == Kind.SOURCE) {
                     var out = s.outputs.getFirst();
                     row[column.get(out.target)] -= out.ratio;
                 }
-                rows.add(row);
+                friction.add(row);
                 controls.add(s.control);
             }
-            if (s.kind == Kind.DIFFERENTIAL && s.outputs.size() > 1) {
-                var first = s.outputs.getFirst();
-                for (int i = 1; i < s.outputs.size(); i++) {
-                    var out = s.outputs.get(i);
+            if (s.kind == Kind.DIFFERENTIAL) {
+                var outputs = s.freeEnd < 0 ? s.outputs : s.installed;
+                for (int i = 1; i < outputs.size(); i++) {
+                    var out = outputs.get(i);
                     double[] row = new double[members.size()];
-                    row[column.get(first.target)] += first.ratio;
-                    row[column.get(out.target)] -= out.ratio;
-                    rows.add(row);
+                    for (int end : new int[]{0, i}) {
+                        double sign = end == 0 ? 1 : -1;
+                        if (end == s.freeEnd) {
+                            row[column.get(s.key)] += sign * outputs.size();
+                            for (var e : s.outputs) row[column.get(e.target)] -= sign * e.ratio;
+                        } else {
+                            var e = outputs.get(end);
+                            row[column.get(e.target)] += sign * e.ratio;
+                        }
+                    }
+                    friction.add(row);
                     controls.add(new Actuator(s.key, out.slot));
                 }
             }
         }
-        limits = controls.toArray(Actuator[]::new);
+        fixed.addAll(controls);
+        limits = fixed.toArray(Actuator[]::new);
         if (limits.length > 128) throw new IllegalArgumentException("Rotary row limit");
-        reduced = new ShaftReduction(ports.length, shafts.length, shafts.length, rows.toArray(double[][]::new));
+        int rigid = rows.size();
+        rows.addAll(friction);
+        reduced = new ShaftReduction(ports.length, shafts.length, rigid, rows.toArray(double[][]::new));
+    }
+
+    /**
+     * 物理线程生成单出口速度约束。
+     * @param column 端口与中间轴列号
+     * @param shaft 上游轴
+     * @param out 带符号速比的出口
+     * @return 上游转速减折算出口转速的系数
+     */
+    private static double[] link(Map<Key, Integer> column, Shaft shaft, PowertrainWiring.Output out) {
+        var row = new double[column.size()];
+        row[column.get(shaft.key)] = 1;
+        row[column.get(out.target)] -= out.ratio;
+        return row;
     }
 }

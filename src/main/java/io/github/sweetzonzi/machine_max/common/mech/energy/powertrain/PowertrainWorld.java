@@ -63,6 +63,7 @@ public final class PowertrainWorld implements AutoCloseable {
         for (var owner : controllers) owner.energyGrid.reserveTraction(dt);
         for (var shaft : shafts) {
             switch (shaft.system()) {
+                case TransmissionSubsystem diff -> diff.sampleLock();
                 case EngineSubsystem engine when shaft.graph != null -> engine.driveShaft(shaft, dt, shaft.cut);
                 case MotorSubsystem motor when shaft.graph != null -> motor.driveShaft(shaft, shaft.grid(), dt);
                 // 转向伺服独立于滚动轴。轮驱停用时也要清掉目标速度，未绑定的制动行由 brake 忽略。
@@ -71,7 +72,7 @@ public final class PowertrainWorld implements AutoCloseable {
                 default -> { }
             }
         }
-        for (var graph : active) graph.engage(index, dt);
+        for (var graph : active) graph.engage(dt);
     }
 
     /** @param space 本物理线程拥有的双精度顺序冲量世界 */
@@ -212,6 +213,8 @@ public final class PowertrainWorld implements AutoCloseable {
             try {
                 create.add(new PowertrainGraph(group));
             } catch (IllegalArgumentException malformed) {
+                io.github.sweetzonzi.machine_max.MachineMax.LOGGER.error(
+                        "Invalid rotary component {}: {}", group, malformed.getMessage());
                 // 退化或超限的传动关系不接入。真实转子和独立制动仍各自有效。
                 for (var shaft : group) {
                     status.put(shaft.key, State.INVALID);

@@ -15,7 +15,8 @@
     },
     "power_output": {
       "type": "string",
-      "description": "功率输出目标，子系统或部件接口名。"
+      "pattern": "^[^#]+(#(drive|steering))?$",
+      "description": "动力目标。双流箱默认接行驶轴，转向轴写作 box#steering。"
     },
     "gear_outputs": {
       "allOf": [

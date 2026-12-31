@@ -14,6 +14,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CarControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.EngineSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TransmissionSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.MotorSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CarControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -369,8 +370,22 @@ public final class PowertrainRoadGameTest {
             if (hybrid || releaseBrake) {
                 // 只改本台样车的部件实例，保留同批原装车作对照。
                 var body = original.getSubPart();
+                if (hybrid) {
+                    var engine = owner.getAllSubsystems().stream().filter(EngineSubsystem.class::isInstance)
+                            .map(EngineSubsystem.class::cast).findFirst().orElseThrow();
+                    var merged = new TransmissionSubsystem(body, "merge", new TransmissionSubsystemAttr(
+                            ResourceLocation.parse("machine_max:open_differential"), Map.of(Objects.requireNonNull(gear).name, 1f)));
+                    var primary = new EngineSubsystem(body, engine.name, new EngineSubsystemAttr(
+                            engine.attr.modelName, merged.name, engine.attr.rpmOutputTargets));
+                    owner.removeSubsystem(engine, false);
+                    body.part.unsubscribe(engine);
+                    body.installSubsystem(primary.name, primary);
+                    body.installSubsystem(merged.name, merged);
+                    owner.addSubsystems(List.of(primary, merged));
+                    primary.setTargetFromNames();
+                }
                 assist = hybrid ? new MotorSubsystem(body, "assist", new MotorSubsystemAttr(
-                        ResourceLocation.parse("machine_max:small_motor"), Objects.requireNonNull(gear).name, Map.of())) : null;
+                        ResourceLocation.parse("machine_max:small_motor"), "merge", Map.of())) : null;
                 var a = ((CarControllerSubsystem) original).attr;
                 var outputs = new LinkedHashMap<String, List<String>>();
                 a.controlOutputTargets.forEach((channel, targets) -> {

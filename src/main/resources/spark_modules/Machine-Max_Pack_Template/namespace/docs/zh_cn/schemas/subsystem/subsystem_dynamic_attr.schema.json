@@ -24,6 +24,7 @@
           "machine_max:track_driver",
           "machine_max:gearbox",
           "machine_max:transmission",
+          "machine_max:cross_drive",
           "machine_max:joint_driver",
           "machine_max:coupler",
           "machine_max:wheel_driver",
@@ -220,6 +221,18 @@
       },
       "then": {
         "$ref": "dynamic/transmission_dynamic_attr.schema.json"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "machine_max:cross_drive"
+          }
+        }
+      },
+      "then": {
+        "$ref": "dynamic/cross_drive_dynamic_attr.schema.json"
       }
     },
     {

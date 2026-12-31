@@ -40,7 +40,7 @@ import java.util.concurrent.CompletionException;
 public final class PowertrainDriveGameTest {
     private static final ResourceLocation OPEN = id("gametest_drive_open");
     private static final ResourceLocation LOCK = id("gametest_drive_lock");
-    private static final ResourceLocation AUTO = id("gametest_drive_auto");
+    private static final ResourceLocation LSD = id("gametest_drive_lsd");
     private static final ResourceLocation MANUAL = id("gametest_drive_manual");
     private static final ResourceLocation TRACK = id("gametest_drive_track");
 
@@ -50,16 +50,24 @@ public final class PowertrainDriveGameTest {
      */
     @GameTest(template = "part_foundation", batch = "mmPowertrainDrive", timeoutTicks = 160)
     public static void differentialAndAxleControls(GameTestHelper helper) {
+        for (String invalid : List.of("{\"diff_lock\":\"auto\"}", "{\"mode\":\"limited_slip\"}",
+                "{\"mode\":\"rigid\",\"lockable\":true}", "{\"lock_torque\":20}",
+                "{\"mode\":\"open\",\"limited_slip_torque\":2}",
+                "{\"mode\":\"limited_slip\",\"limited_slip_torque\":10,\"lockable\":true,\"lock_torque\":8}")) {
+            helper.assertTrue(TransmissionSubsystemStaticAttr.CODEC.codec()
+                    .parse(JsonOps.INSTANCE, JsonParser.parseString(invalid)).error().isPresent(),
+                    "非法分动参数应拒绝 " + invalid);
+        }
         MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(OPEN, TransmissionSubsystemStaticAttr.CODEC.codec()
-                .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"diff_lock\":\"false\"}")).getOrThrow());
+                .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"mode\":\"open\"}")).getOrThrow());
         MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(LOCK, TransmissionSubsystemStaticAttr.CODEC.codec()
-                .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"diff_lock\":\"true\"}")).getOrThrow());
-        MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(AUTO, TransmissionSubsystemStaticAttr.CODEC.codec()
+                .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"mode\":\"rigid\"}")).getOrThrow());
+        MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(LSD, TransmissionSubsystemStaticAttr.CODEC.codec()
                 .parse(JsonOps.INSTANCE, JsonParser.parseString("""
-                        {"diff_lock":"auto","diff_lock_sensitivity":0.4,"auto_diff_lock_threshold":10}
+                        {"mode":"limited_slip","limited_slip_torque":4000,"lockable":true}
                         """)).getOrThrow());
         MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(MANUAL, TransmissionSubsystemStaticAttr.CODEC.codec()
-                .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"diff_lock\":\"manual\"}")).getOrThrow());
+                .parse(JsonOps.INSTANCE, JsonParser.parseString("{\"lockable\":true}")).getOrThrow());
         MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.put(TRACK, TrackDriverSubsystemStaticAttr.CODEC.codec()
                 .parse(JsonOps.INSTANCE, JsonParser.parseString("{}")).getOrThrow());
         RegularPart chassis = createPart(helper, "r700_chassis");
@@ -87,7 +95,7 @@ public final class PowertrainDriveGameTest {
             } finally {
                 chassis.discardUnattached();
                 wheel.discardUnattached();
-                for (var definition : List.of(OPEN, LOCK, AUTO, MANUAL, TRACK)) {
+                for (var definition : List.of(OPEN, LOCK, LSD, MANUAL, TRACK)) {
                     MMDynamicRes.SERVER_STATIC_SUBSYSTEM_ATTRS.remove(definition);
                 }
             }
@@ -116,7 +124,7 @@ public final class PowertrainDriveGameTest {
     }
 
     /**
-     * 物理线程检查四种差速锁模式在正转、倒转和近零转速下提交的容量比例。
+     * 物理线程检查三种分动模式以及锁止与释放时的容量。
      * @param helper 当前测试场景
      * @param host 测试传动装置的安装点
      */
@@ -124,21 +132,28 @@ public final class PowertrainDriveGameTest {
         var outputs = Map.of("left", 2f, "right", -2f);
         var open = new TransmissionSubsystem(host, "open", new TransmissionSubsystemAttr(OPEN, outputs));
         var locked = new TransmissionSubsystem(host, "locked", new TransmissionSubsystemAttr(LOCK, outputs));
-        var auto = new TransmissionSubsystem(host, "auto", new TransmissionSubsystemAttr(AUTO, outputs));
+        var lsd = new TransmissionSubsystem(host, "lsd", new TransmissionSubsystemAttr(LSD, outputs));
         var manual = new TransmissionSubsystem(host, "manual", new TransmissionSubsystemAttr(MANUAL, outputs));
-        for (float mean : new float[]{10f, -10f}) {
-            near(helper, (float) open.lockFraction(mean, 5), 0, "开差不施加锁止扭矩");
-            near(helper, (float) locked.lockFraction(mean, 0), 1, "全锁保持接合");
-            near(helper, (float) auto.lockFraction(mean, 2), .4f, "转速差超过门槛应启用限滑");
-            near(helper, (float) auto.lockFraction(mean, .5), 0, "转速差回落应解除限滑");
-        }
-        near(helper, (float) auto.lockFraction(0, .05), 0, "静止时忽略微小速度差");
-        near(helper, (float) auto.lockFraction(0, .15), .4f, "两轮反转抵消均速时仍可限滑");
+        open.sampleLock();
+        helper.assertTrue(!open.rigid() && open.lockCapacity() == 0, "开差不施加锁止扭矩");
+        helper.assertTrue(locked.rigid(), "固定锁止需要刚性连接");
+        lsd.sampleLock();
+        near(helper, (float) lsd.lockCapacity(), 4000, "基础限滑容量");
         var channel = manual.getSignalChannel("car_control", SignalPins.DIFF_LOCK);
         channel.put(manual, true);
-        near(helper, (float) manual.lockFraction(0, 0), 1, "手动锁止信号");
+        manual.sampleLock();
+        near(helper, (float) manual.lockCapacity(), 10000, "手动锁止信号");
         channel.put(manual, false);
-        near(helper, (float) manual.lockFraction(0, 10), 0, "手动解锁信号");
+        manual.sampleLock();
+        near(helper, (float) manual.lockCapacity(), 0, "手动解锁信号");
+        var lock = lsd.getSignalChannel("car_control", SignalPins.DIFF_LOCK);
+        lock.put(manual, true, 10);
+        lock.put(lsd, false, 2);
+        lsd.sampleLock();
+        near(helper, (float) lsd.lockCapacity(), 10000, "锁止覆盖基础容量");
+        lock.remove(manual);
+        lsd.sampleLock();
+        near(helper, (float) lsd.lockCapacity(), 4000, "高优先级释放");
     }
 
     /**

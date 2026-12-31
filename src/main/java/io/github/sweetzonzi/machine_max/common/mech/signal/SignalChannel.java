@@ -8,6 +8,7 @@ public class SignalChannel extends ConcurrentHashMap<ISignalSender, Object> {
     private final ConcurrentHashMap<ISignalSender, Integer> priorities = new ConcurrentHashMap<>(2);
     @Nullable
     private volatile ISignalSender lastSender;
+    private volatile ISignalSender[] contenders;
     @Nullable
     private volatile SignalPin<?> pin;
 
@@ -25,6 +26,47 @@ public class SignalChannel extends ConcurrentHashMap<ISignalSender, Object> {
 
     public void setPin(@Nullable SignalPin<?> pin) {
         this.pin = pin;
+    }
+
+    /**
+     * 物理线程读取布尔值。越级量优先，其次是频道顺序和发送者安装序。
+     * @param receiver 接收者
+     * @param keys 按优先顺序冻结的槽位
+     * @return 获胜者的值，全部释放时为 false
+     */
+    public static boolean active(ISignalReceiver receiver, SignalSlotKey[] keys) {
+        int best = -1;
+        boolean value = false;
+        for (var key : keys) {
+            var c = receiver.getSignalInputChannels().get(key);
+            if (c == null || c.isEmpty()) continue;
+            var sender = c.lastSender;
+            if (sender != null && c.size() == 1) {
+                int p = c.priorityOf(sender);
+                if (p > best && c.get(sender) instanceof Boolean v) {
+                    best = p;
+                    value = v;
+                }
+                continue;
+            }
+            ISignalSender selected = null;
+            var senders = c.contenders;
+            if (senders == null || senders.length != c.size())
+                c.contenders = senders = c.keySet().toArray(ISignalSender[]::new);
+            for (var candidate : senders) {
+                var entry = c.get(candidate);
+                if (entry == null) c.contenders = null;
+                if (!(entry instanceof Boolean v)) continue;
+                int p = c.priorityOf(candidate);
+                if (p > best || p == best && selected != null
+                        && ISignalSender.compareSenders(candidate, selected) < 0) {
+                    selected = candidate;
+                    best = p;
+                    value = v;
+                }
+            }
+        }
+        return value;
     }
 
     public Object getFirstSignal() {
@@ -49,6 +91,7 @@ public class SignalChannel extends ConcurrentHashMap<ISignalSender, Object> {
         if (effective > 0) priorities.put(key, effective);
         else priorities.remove(key);
         Object previous = super.put(key, value);
+        if (previous == null) contenders = null;
         if (lastSender != key) lastSender = key;
         return previous;
     }
@@ -63,7 +106,9 @@ public class SignalChannel extends ConcurrentHashMap<ISignalSender, Object> {
     public Object remove(Object key) {
         if (lastSender == key) lastSender = null;
         priorities.remove(key);
-        return super.remove(key);
+        Object removed = super.remove(key);
+        contenders = null;
+        return removed;
     }
 
     @Override
@@ -71,5 +116,6 @@ public class SignalChannel extends ConcurrentHashMap<ISignalSender, Object> {
         lastSender = null;
         priorities.clear();
         super.clear();
+        contenders = null;
     }
 }

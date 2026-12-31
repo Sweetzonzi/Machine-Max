@@ -15,7 +15,8 @@
     },
     "power_output": {
       "type": "string",
-      "description": "Power output target, can be any other subsystem name within this part, part connection point name, or 'part', or 'global'."
+      "pattern": "^[^#]+(#(drive|steering))?$",
+      "description": "Power target. A cross drive defaults to its drive shaft. Use box#steering for the steering shaft."
     },
     "speed_outputs": {
       "allOf": [

@@ -41,7 +41,7 @@ public class GuiToggleAction extends AbstractGuiAction {
     public static final MapCodec<GuiToggleAction> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             Codec.STRING.fieldOf("label").forGetter(a -> a.label),
             Codec.STRING.fieldOf("channel").forGetter(a -> a.channel),
-            Codec.STRING.optionalFieldOf("pin", "").forGetter(a -> a.pin),
+            ControlBinding.PIN.forGetter(a -> a.pin),
             Codec.STRING.listOf().optionalFieldOf("targets", List.of("global")).forGetter(a -> a.targets),
             Codec.BOOL.optionalFieldOf("active", false).forGetter(a -> a.active)
     ).apply(instance, (label, channel, pin, targets, active) -> {

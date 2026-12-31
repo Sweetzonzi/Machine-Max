@@ -20,7 +20,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.connector.ConnectorAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.buoyancy.BuoyancyGeometry;
-import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.*;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import jme3utilities.math.MyMath;
 import jme3utilities.math.MyQuaternion;
@@ -702,6 +702,27 @@ public class SubPartAttr {
     }
 
     /**
+     * 资源加载线程检查终端类型，连接点仅按裸名寻址。
+     * @param address 动力目标
+     * @return 归一化的局部端口名，非法目标返回 null
+     */
+    public String powerInput(String address) {
+        if (address.isBlank()) return null;
+        int pos = address.indexOf('#');
+        String name = pos < 0 ? address : address.substring(0, pos);
+        var attr = subsystems.get(name);
+        if (attr instanceof CrossDriveSubsystemAttr) {
+            if (pos < 0) return name + "#drive";
+            String axis = address.substring(pos + 1);
+            return axis.equals("drive") || axis.equals("steering") ? address : null;
+        }
+        if (pos >= 0) return null;
+        return attr instanceof WheelDriverSubsystemAttr || attr instanceof TrackDriverSubsystemAttr
+                || attr instanceof TransmissionSubsystemAttr || attr instanceof GearboxSubsystemAttr
+                || connectors.containsKey(name) ? name : null;
+    }
+
+    /**
      * 装载期检查：本子部件内的连接点、命中框、交互框与子系统，以及流体动力计算点。
      *
      * <p>连接点的定位器必须落在本子部件区间内，命中框引用的子系统、交互框的骨骼同理；
@@ -732,8 +753,29 @@ public class SubPartAttr {
         for (Map.Entry<String, InteractBoxAttr> interactBoxEntry : interactBoxes.entrySet()) {
             interactBoxEntry.getValue().validate(variant, subPartName, interactBoxEntry.getKey());
         }
-        for (Map.Entry<String, AbstractSubsystemAttr> subsystemEntry : subsystems.entrySet()) {
-            subsystemEntry.getValue().validate(variant, subPartName, subsystemEntry.getKey());
+        Map<String, String> occupied = new HashMap<>();
+        for (var entry : subsystems.entrySet()) {
+            String name = entry.getKey();
+            var attr = entry.getValue();
+            attr.validate(variant, subPartName, name);
+            Collection<String> outputs = switch (attr) {
+                case EngineSubsystemAttr a -> List.of(a.powerOutputTarget);
+                case MotorSubsystemAttr a -> List.of(a.powerOutputTarget);
+                case GearboxSubsystemAttr a -> List.of(a.powerOutputTarget);
+                case TransmissionSubsystemAttr a -> a.powerOutputs.keySet();
+                case CrossDriveSubsystemAttr a -> List.of(a.leftOutput, a.rightOutput);
+                default -> List.of();
+            };
+            for (String target : outputs) {
+                String input = powerInput(target);
+                if (input == null) throw new PackContentException(Component.literal(
+                        variant.getModel() + "/" + subPartName + "/" + name + ": invalid power target " + target));
+                String previous = occupied.putIfAbsent(input, name);
+                if (previous != null && !(subsystems.get(input) instanceof TransmissionSubsystemAttr))
+                    throw new PackContentException(Component.literal(variant.getModel() + "/" + subPartName
+                            + ": duplicate power input " + input + " from " + previous + " and " + name
+                            + (input.endsWith("#drive") ? " (check #steering)" : "")));
+            }
         }
         if (hydrodynamics.isEmpty()) return;
         Map<String, OBone> bones = getBones(variant);

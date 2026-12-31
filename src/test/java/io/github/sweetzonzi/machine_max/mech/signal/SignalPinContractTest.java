@@ -284,6 +284,27 @@ class SignalPinContractTest {
     }
 
     @Test
+    void channelSuffixAndPinHaveOneMeaning() {
+        var key = ControlBinding.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"trigger":"key.l","action":"toggle","channel":"car#diff_lock"}
+                """)).getOrThrow();
+        assertEquals("car", key.channel);
+        assertEquals("diff_lock", key.pin);
+        var gui = AbstractGuiAction.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"type":"slider","label":"Power","channel":"jet#throttle","min":0,"max":1}
+                """)).getOrThrow().instantiate();
+        assertEquals("jet", gui.channel);
+        assertEquals("throttle", gui.pin);
+        assertTrue(AbstractGuiAction.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"type":"toggle","label":"Lock","channel":"car#diff_lock","pin":""}
+                """)).error().isPresent());
+        for (String bad : List.of("x#", "#diff_lock", "x#x#power", "x#unknown", "x#ignite", "x#power\",\"pin\":\"", "x#power\",\"pin\":\"power")) {
+            var data = JsonParser.parseString("{\"trigger\":\"k\",\"action\":\"hold\",\"channel\":\"" + bad + "\"}");
+            assertTrue(ControlBinding.CODEC.parse(JsonOps.INSTANCE, data).error().isPresent(), bad);
+        }
+    }
+
+    @Test
     void builtInSignalPinRegistryIsCompleteAndConsistent() {
         assertSame(SignalPins.ARMED, SignalPins.byId("armed"));
         assertSame(SignalPins.DETONATE, SignalPins.byId("detonate"));
@@ -299,6 +320,8 @@ class SignalPinContractTest {
         assertFalse(SignalPins.STORAGE.playerControllable());
         assertFalse(SignalPins.ANIM_EVENT.playerControllable());
         assertTrue(SignalPins.IGNITE.playerControllable());
-        assertEquals(22, SignalPins.all().size());
+        assertSame(SignalPins.DRIVE_HOLD, SignalPins.byId("drive_hold"));
+        assertSame(SignalPins.STEERING_HOLD, SignalPins.byId("steering_hold"));
+        assertEquals(24, SignalPins.all().size());
     }
 }

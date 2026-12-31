@@ -10,7 +10,7 @@ final class GearProjection {
     final double[][] ratios;
     final boolean[][] released;
     final double[] gear, speed;
-    final boolean[] connected;
+    final boolean[] connected, rigid;
     final double[][] gains;
     private final int[] column;
     private final int[] order;
@@ -29,6 +29,7 @@ final class GearProjection {
         gear = new double[n];
         Arrays.fill(gear, 1);
         connected = new boolean[n];
+        rigid = new boolean[n];
         reachesAxle = new boolean[n];
         speed = new double[n];
         gains = new double[n][axles.length];
@@ -67,6 +68,7 @@ final class GearProjection {
                 for (int j = 0; j < targets[i].length; j++) {
                     if (released[i][j]) continue;
                     int child = targets[i][j];
+                    if (rigid[i] && (child < 0 || !connected[child])) continue;
                     if (child < 0 || !connected[child] || ratios[i][j] == 0 || !Double.isFinite(ratios[i][j])) {
                         count = 0;
                         break;
@@ -74,9 +76,21 @@ final class GearProjection {
                     count++;
                 }
                 if (count == 0) continue;
+                // 刚接各支的折算转速必须一致。只用独立的一条速度关系，力矩分担由实交读回。
+                double reference = Double.NaN;
                 for (int j = 0; j < targets[i].length; j++) {
                     if (released[i][j]) continue;
-                    double scale = gear[i] * ratios[i][j] / count;
+                    if (rigid[i]) {
+                        int child = targets[i][j];
+                        if (child < 0 || !connected[child]) continue;
+                        double omega = ratios[i][j] * speed[child];
+                        if (Double.isFinite(reference)) {
+                            if (Math.abs(omega - reference) > 1e-6 * Math.max(1, Math.abs(reference))) return false;
+                            continue;
+                        }
+                        reference = omega;
+                    }
+                    double scale = gear[i] * ratios[i][j] / (rigid[i] ? 1 : count);
                     double[] downstream = gains[targets[i][j]];
                     for (int w = 0; w < wheels.length; w++) row[w] += scale * downstream[w];
                 }
@@ -136,6 +150,7 @@ final class GearProjection {
             }
             int count = 0;
             for (boolean open : released[i]) if (!open) count++;
+            if (rigid[i] && count > 1) return false;
             for (int j = 0; j < targets[i].length; j++) if (!released[i][j])
                 row[first + targets[i][j]] -= gear[i] * ratios[i][j] / count;
             double scale = 0;

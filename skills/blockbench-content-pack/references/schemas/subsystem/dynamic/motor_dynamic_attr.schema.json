@@ -15,7 +15,8 @@
     },
     "power_output": {
       "type": "string",
-      "description": "功率输出目标，可填写任意本部件内其他子系统名称、部件连接点名称，或'part'，或'global'。"
+      "pattern": "^[^#]+(#(drive|steering))?$",
+      "description": "动力目标。双流箱默认接行驶轴，转向轴写作 box#steering。"
     },
     "speed_outputs": {
       "allOf": [

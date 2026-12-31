@@ -4,7 +4,9 @@
   "title": "Transmission System Subsystem Static Attributes",
   "description": "Static attributes of the transmission system, responsible for distributing input power to various output ends.",
   "properties": {
-    "particles": { "$ref": "particles.schema.json" },
+    "particles": {
+      "$ref": "particles.schema.json"
+    },
     "$schema": {
       "type": "string",
       "description": "JSON Schema reference path, used for editor intelligent suggestions and validation",
@@ -36,42 +38,24 @@
       "default": false,
       "description": "Whether to hide the subsystem in HUD displays, commonly used for purely providing model part damage differentiation for non-functional subsystems"
     },
-    "diff_lock": {
-      "type": "string",
-      "enum": ["true", "false", "auto", "manual"],
-      "default": "auto",
-      "description": "Use true to request locking continuously, false for an open differential, auto for speed-based locking or manual for signal control."
-    },
-    "lock_torque": {
-      "type": "number",
-      "minimum": 0,
-      "default": 10000.0,
-      "description": "Rated torque per limited-slip clutch in N·m, referred to the geared output shafts."
-    },
-    "diff_lock_sensitivity": {
-      "type": "number",
-      "minimum": 0,
-      "default": 1.0,
-      "description": "Fraction of available locking torque when engaged, clamped to [0, 1]. A value of 1 uses the entire capacity. A larger load can still cause slip."
-    },
-    "auto_diff_lock_threshold": {
-      "type": "number",
-      "minimum": 0,
-      "default": 10.0,
-      "description": "In auto mode the largest deviation from the mean reflected speed must exceed both this percentage of the absolute mean and 0.1 rad/s to request locking."
-    },
     "control_inputs": {
       "type": "array",
-      "items": { "type": "string" },
-      "default": ["car_control"],
-      "description": "List of signal channel names for manual differential lock control, in descending priority. Read only when diff_lock is manual."
+      "items": {
+        "type": "string",
+        "pattern": "^[^#]+$"
+      },
+      "default": [
+        "car_control"
+      ]
     },
     "sounds": {
       "type": "object",
       "properties": {
         "on_deactivate": {
           "allOf": [
-            { "$ref": "../../base/sound_event.schema.json" }
+            {
+              "$ref": "../../base/sound_event.schema.json"
+            }
           ],
           "description": "Sound event when the subsystem is deactivated.",
           "default": {
@@ -81,7 +65,9 @@
         },
         "on_destroyed": {
           "allOf": [
-            { "$ref": "../../base/sound_event.schema.json" }
+            {
+              "$ref": "../../base/sound_event.schema.json"
+            }
           ],
           "description": "Sound event when the subsystem is destroyed.",
           "default": {
@@ -91,7 +77,9 @@
         },
         "on_activate": {
           "allOf": [
-            { "$ref": "../../base/sound_event.schema.json" }
+            {
+              "$ref": "../../base/sound_event.schema.json"
+            }
           ],
           "description": "Sound event when the subsystem is activated.",
           "default": {
@@ -102,17 +90,98 @@
       },
       "additionalProperties": false,
       "description": "Basic sound configuration for the subsystem."
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "open",
+        "limited_slip",
+        "rigid"
+      ],
+      "default": "open",
+      "description": "Open differential, limited slip or fixed ratio. All modes accept multiple sources on a common input shaft."
+    },
+    "limited_slip_torque": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Base torque per friction row in N·m."
+    },
+    "lockable": {
+      "type": "boolean",
+      "default": false,
+      "description": "Accept the diff_lock boolean pin."
+    },
+    "lock_torque": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 10000,
+      "description": "Locked capacity in N·m, at least the base torque."
     }
   },
-  "required": ["type"],
+  "required": [
+    "type"
+  ],
   "additionalProperties": false,
   "examples": [
     {
       "type": "machine_max:transmission",
-      "basic_durability": 70.0,
-      "diff_lock": "auto",
-      "auto_diff_lock_threshold": 15.0,
-      "diff_lock_sensitivity": 1.0
+      "mode": "limited_slip",
+      "limited_slip_torque": 75,
+      "lockable": true
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "const": "limited_slip"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "limited_slip_torque"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "limited_slip_torque"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "lockable"
+        ],
+        "properties": {
+          "lockable": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "mode": {
+            "not": {
+              "const": "rigid"
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "lock_torque"
+          ]
+        }
+      }
     }
   ]
 }

@@ -28,6 +28,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TrackDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TransmissionSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.CrossDriveSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.TurretDriverSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WeaponControllerSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.WarheadSubsystemAttr;
@@ -57,6 +58,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.T
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TrackControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TrackDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TransmissionSubsystemStaticAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CrossDriveSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TurretDriverSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WeaponControllerSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.WarheadSubsystemStaticAttr;
@@ -143,6 +145,7 @@ public final class SubsystemKinds {
         register("track_driver", TrackDriverSubsystemAttr.CODEC, TrackDriverSubsystemStaticAttr.CODEC);
         register("gearbox", GearboxSubsystemAttr.CODEC, GearboxSubsystemStaticAttr.CODEC);
         register("transmission", TransmissionSubsystemAttr.CODEC, TransmissionSubsystemStaticAttr.CODEC);
+        register("cross_drive", CrossDriveSubsystemAttr.CODEC, CrossDriveSubsystemStaticAttr.CODEC);
         register("joint_driver", JointDriverSubsystemAttr.CODEC, JointDriverSubsystemStaticAttr.CODEC);
         register("coupler", CouplerSubsystemAttr.CODEC, CouplerSubsystemStaticAttr.CODEC);
         register("wheel_driver", WheelDriverSubsystemAttr.CODEC, WheelDriverSubsystemStaticAttr.CODEC);

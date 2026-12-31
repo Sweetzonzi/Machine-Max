@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.part.attr.connector;
 
+import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import cn.solarmoon.spark_core.pack.diagnostic.PackContentException;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -92,8 +93,8 @@ public class ConnectorAttr {
     }
 
     public static final Codec<Map<String, List<String>>> SIGNAL_TARGETS_CODEC = Codec.unboundedMap(
-            Codec.STRING,
-            Codec.STRING.listOf()
+            SignalPins.PLAIN,
+            SignalPins.PLAIN.listOf()
     );
 
     public static final Codec<ConnectorAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -101,7 +102,7 @@ public class ConnectorAttr {
             ResourceLocation.CODEC.fieldOf("definition").forGetter(ConnectorAttr::getDefinition),
             OverwriteAttr.CODEC.optionalFieldOf("overwrite").forGetter(attr -> Optional.ofNullable(attr.getOverwrite())),
             Codec.STRING.optionalFieldOf("power_target", "").forGetter(ConnectorAttr::getPowerTarget),
-            Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("signal_translations", Map.of()).forGetter(ConnectorAttr::getSignalTranslations),
+            Codec.unboundedMap(SignalPins.PLAIN, SignalPins.PLAIN).optionalFieldOf("signal_translations", Map.of()).forGetter(ConnectorAttr::getSignalTranslations),
             SIGNAL_TARGETS_CODEC.optionalFieldOf("signal_targets", Map.of()).forGetter(ConnectorAttr::getSignalTargets),
             Codec.BOOL.optionalFieldOf("internal", false).forGetter(ConnectorAttr::isInternal)
     ).apply(instance, (
@@ -233,9 +234,7 @@ public class ConnectorAttr {
         }
         SubPartAttr subPart = variant.getSubParts().get(subPartName);
         if (subPart == null) return;
-        if (!powerTarget.isEmpty()
-                && !subPart.getSubsystems().containsKey(powerTarget)
-                && !subPart.getConnectors().containsKey(powerTarget)) {
+        if (!powerTarget.isEmpty() && subPart.powerInput(powerTarget) == null) {
             throw new PackContentException(
                     MMLanguageRegistry.ERROR_PART_CONNECTOR_POWER_TARGET_NOT_FOUND.component(
                             model, subPartName, connectorName, powerTarget));

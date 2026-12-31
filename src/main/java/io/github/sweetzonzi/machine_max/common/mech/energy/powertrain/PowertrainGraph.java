@@ -85,29 +85,37 @@ final class PowertrainGraph {
                 if (c != 0) terms.add(ports[i].times(c));
             }
             var termsArray = terms.toArray(RotaryGraph.Term[]::new);
-            rows[r] = source && owner.inputClutch == null ? builder.rigid(termsArray) : builder.clutch(termsArray);
+            rows[r] = r < transmission.reduced.rigidCount() || source && owner.inputClutch == null ? builder.rigid(termsArray) : builder.clutch(termsArray);
         }
     }
 
     /**
      * 物理线程汇总同一变速箱输入侧的接合容量，独立提交各差速器的限滑摩擦矩。
-     * @param index 本步的安装索引
      * @param dt 正的子步时长，s
      */
-    void engage(Map<Key, Shaft> index, double dt) {
+    void engage(double dt) {
         Arrays.fill(capacities, 0);
         for (int r = 0; r < rows.length; ++r) {
             Shaft owner = rowOwners[r];
             if (owner.inputClutch != null) {
                 owner.request = owner.clutchRequest(owner.startSpeed, owner.driveTorque, dt, owner.spinUpTorque);
                 capacities[commonInput[r]] += Math.abs(inputGain[r]) * owner.request;
-            } else if (owner.system() instanceof TransmissionSubsystem diff) {
-                double spread = 0;
-                for (int j = 0; j < owner.outputs.size(); ++j) {
-                    var out = owner.outputs.get(j);
-                    spread = Math.max(spread, Math.abs(index.get(out.target).lastSpeed() * out.ratio - owner.lastSpeed()));
+            } else if (owner.system() instanceof CrossDriveSubsystem cross) {
+                var input = owner.kind == Kind.DRIVE ? CrossDriveSubsystem.Input.DRIVE : CrossDriveSubsystem.Input.STEERING;
+                owner.hold = capacities[r] = cross.holdCapacity(input);
+                limit(r, capacities[r]);
+            } else if (owner.system() instanceof GearboxSubsystem box) {
+                for (int j = 0; j < ports.length; j++) {
+                    Shaft source = transmission.ports[j];
+                    if (!source.branched || !(source.system() instanceof EngineSubsystem engine)) continue;
+                    double factor = Math.abs(transmission.reduced.coefficient(r, j));
+                    if (factor == 0) continue;
+                    capacities[r] += box.clutchCapacity(engine, source.startSpeed, source.driveTorque,
+                            dt, source.spinUpTorque, source.creep) / factor;
                 }
-                capacities[r] = diff.attr.staticAttribute.lockTorque * diff.lockFraction(owner.lastSpeed(), spread);
+                solver.capacity(rows[r], capacities[r]);
+            } else if (owner.kind == Kind.DIFFERENTIAL && owner.system() instanceof TransmissionSubsystem diff) {
+                capacities[r] = diff.lockCapacity();
                 limit(r, capacities[r]);
             }
         }
@@ -129,12 +137,14 @@ final class PowertrainGraph {
     void attach(RotaryGraph solver, long generation) {
         this.solver = solver;
         this.generation = generation;
-        for (var shaft : members) shaft.graph = this;
+        for (Shaft shaft : members) {
+            shaft.graph = this;
+            shaft.controlRow = rowIndices.getOrDefault(shaft.control, -1);
+        }
         for (int i = 0; i < ports.length; i++) {
             Shaft shaft = transmission.ports[i];
             shaft.port = ports[i];
             shaft.portIndex = i;
-            shaft.controlRow = rowIndices.getOrDefault(shaft.control, -1);
         }
     }
 
@@ -165,7 +175,9 @@ final class PowertrainGraph {
 
     void limit(int row, double nm) {
         if (!accepting) throw new IllegalStateException("No prepared substep");
+        if (row < transmission.reduced.rigidCount()) return;
         if (sourceColumn[row] >= 0 && rowOwners[row].inputClutch == null) return;
+        if (rowOwners[row].system() instanceof CrossDriveSubsystem) rowOwners[row].hold = nm;
         int lead = commonInput[row];
         solver.capacity(rows[lead], transmission.reduced.capacity(lead, nm * Math.abs(inputGain[row])));
     }
@@ -221,9 +233,14 @@ final class PowertrainGraph {
         }
         // 并轴约束重排了输入行。逐个转子用其真实反冲量还原消元前各条传力路径。
         for (int r = 0; r < rows.length; ++r) {
-            int source = sourceColumn[r];
-            multipliers[r] = source < 0 ? solver.multiplier(rows[r])
-                    : -solver.impulse(ports[source]) / transmission.reduced.coefficient(r, source);
+            multipliers[r] = solver.multiplier(rows[r]);
+            // 并轴行在安装时表达为两转子之差。把乘子还原至各自通往共同下游的行。
+            int lead = commonInput[r];
+            if (lead != r) {
+                multipliers[lead] -= inputGain[r] * multipliers[r]
+                        / transmission.reduced.coefficient(lead, sourceColumn[lead]);
+                multipliers[r] /= transmission.reduced.coefficient(r, sourceColumn[r]);
+            }
         }
         for (int i = 0; i < transmission.shafts.length; ++i) {
             transmission.shafts[i].publish(transmission.reduced.speed(i, speeds),

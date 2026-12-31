@@ -92,7 +92,20 @@ public final class SignalPins {
     public static final SignalPin<Boolean> POWER = register(
             new SignalPin<>("power", Boolean.class, SignalLane.VALUE, true));
 
+    /** 双流箱行驶轴保持请求。 */
+    public static final SignalPin<Boolean> DRIVE_HOLD = register(
+            new SignalPin<>("drive_hold", Boolean.class, SignalLane.VALUE, true));
+    /** 双流箱转向轴保持请求。 */
+    public static final SignalPin<Boolean> STEERING_HOLD = register(
+            new SignalPin<>("steering_hold", Boolean.class, SignalLane.VALUE, true));
+
     private static final Map<String, SignalPin<?>> VIEW = Collections.unmodifiableMap(REGISTRY);
+
+    /** 内容解码时校验裸频道、输入槽和信号路由目标。 */
+    public static final com.mojang.serialization.Codec<String> PLAIN =
+            com.mojang.serialization.Codec.STRING.validate(s -> s.contains("#")
+                    ? com.mojang.serialization.DataResult.error(() -> "Expected plain signal address or channel: " + s)
+                    : com.mojang.serialization.DataResult.success(s));
 
     private SignalPins() {
     }

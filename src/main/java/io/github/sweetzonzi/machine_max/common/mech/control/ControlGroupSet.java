@@ -396,7 +396,9 @@ public class ControlGroupSet {
     public static final Codec<ControlGroupSet> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             ControlGroup.CODEC.fieldOf("base_group").forGetter(s -> s.baseGroup),
             ControlGroup.CODEC.listOf().optionalFieldOf("groups", Collections.emptyList()).forGetter(s -> s.groups),
-            AbstractGuiAction.CODEC.listOf().optionalFieldOf("gui_actions", Collections.emptyList()).forGetter(s -> s.guiActions),
+            AbstractGuiAction.CODEC.validate(a -> a.pin.isEmpty()
+                    ? com.mojang.serialization.DataResult.error(() -> "Missing pin for " + a.channel)
+                    : com.mojang.serialization.DataResult.success(a)).listOf().optionalFieldOf("gui_actions", Collections.emptyList()).forGetter(s -> s.guiActions),
             Codec.INT.optionalFieldOf("active_index", -1).forGetter(s -> s.activeIndex)
     ).apply(instance, ControlGroupSet::new));
 

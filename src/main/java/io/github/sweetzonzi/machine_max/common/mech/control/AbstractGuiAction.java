@@ -33,8 +33,11 @@ public abstract class AbstractGuiAction {
 
     protected AbstractGuiAction(String label, String channel, String pin, List<String> targets) {
         this.label = label;
-        this.channel = channel != null ? channel : "";
-        this.pin = pin != null ? pin : "";
+        String name = channel == null ? "" : channel;
+        int mark = name.indexOf('#');
+        boolean shorthand = mark > 0 && mark < name.length() - 1 && (pin == null || pin.isEmpty());
+        this.channel = shorthand ? name.substring(0, mark) : name;
+        this.pin = shorthand ? name.substring(mark + 1) : pin == null ? "" : pin;
         this.targets = (targets != null && !targets.isEmpty()) ? List.copyOf(targets) : List.of("global");
     }
 
@@ -44,14 +47,15 @@ public abstract class AbstractGuiAction {
     /** 无状态的瞬时动作可共享。带运行态的动作须从预设复制初值。 */
     public AbstractGuiAction instantiate() { return this; }
 
-    public static final Codec<AbstractGuiAction> CODEC = GuiActionType.CODEC.dispatch(
+    public static final Codec<AbstractGuiAction> CODEC = GuiActionType.CODEC.<AbstractGuiAction>dispatch(
             AbstractGuiAction::type,
             type -> switch (type) {
                 case TOGGLE -> GuiToggleAction.MAP_CODEC;
                 case PULSE  -> GuiPulseAction.MAP_CODEC;
                 case SLIDER -> GuiSliderAction.MAP_CODEC;
             }
-    );
+    ).validate(a -> ControlBinding.validate(a, a.channel, a.pin, a.targets,
+            a instanceof GuiPulseAction, a instanceof GuiSliderAction));
 
     public static final StreamCodec<ByteBuf, AbstractGuiAction> STREAM_CODEC = new StreamCodec<>() {
         @Override

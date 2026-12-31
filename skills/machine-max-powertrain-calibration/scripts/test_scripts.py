@@ -734,8 +734,26 @@ class TrackTest(unittest.TestCase):
         vehicle = mmcal.resolve_vehicle(registry, registry.packs["machine_max:civilian"], "ae86")
         part, _, ref = next(vehicle.subsystem_refs(":engine"))
         part.subsystems["second_engine"] = dict(ref)
+        with self.assertRaisesRegex(SystemExit, "重复占用"):
+            mmcal.drive_system(vehicle, registry)
+        part.subsystems["merge"] = {"type": "machine_max:transmission", "power_outputs": {ref["power_output"]: 1}}
+        part.subsystems["second_engine"]["power_output"] = ref["power_output"] = "merge"
         drive = mmcal.drive_system(vehicle, registry)
         self.assertTrue(any("2 个动力源" in note and "验收" in note for note in drive["notes"]))
+
+    def test_cross_drive_requires_both_axis_conditions(self):
+        registry = mmcal.Registry()
+        registry.load_root(PACK_ROOT)
+        vehicle = mmcal.resolve_vehicle(registry, registry.packs["machine_max:civilian"], "ae86")
+        part, name, ref = next(vehicle.subsystem_refs(":transmission"))
+        left, right = ref["power_outputs"]
+        part.subsystems[name] = dict(type="machine_max:cross_drive", left_output=left, right_output=right)
+        part.subsystems["turn"] = dict(type="machine_max:motor", power_output=name + "#steering")
+        with self.assertRaisesRegex(SystemExit, "双流箱.*#drive.*#steering"):
+            mmcal.drive_system(vehicle, registry)
+        part.subsystems["turn"]["power_output"] = name + "#drive"
+        with self.assertRaisesRegex(SystemExit, "重复占用"):
+            mmcal.drive_system(vehicle, registry)
 
     def test_wheel_drive_follows_wiring_and_ignores_brake_rating(self):
         registry = mmcal.Registry()

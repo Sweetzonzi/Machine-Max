@@ -2,11 +2,13 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://machine_max.io/schemas/subsystem/base/power_outputs.json",
   "title": "Power Output Mapping",
-  "description": "Maps each output name to its signed ratio. The input speed is the mean of output speeds reflected through these ratios.",
+  "description": "Power target. A cross drive defaults to its drive shaft. Use box#steering for the steering shaft.",
   "type": "object",
   "additionalProperties": {
     "type": "number",
-    "not": { "const": 0 },
+    "not": {
+      "const": 0
+    },
     "description": "Multiply output speed by this ratio to reflect it to the input. Use 1 for direct drive and -1 for reversed rotation. Zero invalidates the branch."
   },
   "default": {},
@@ -17,5 +19,8 @@
       "left_back_wheel_driver": 1.0,
       "right_back_wheel_driver": 1.0
     }
-  ]
+  ],
+  "propertyNames": {
+    "pattern": "^[^#]+(#(drive|steering))?$"
+  }
 }

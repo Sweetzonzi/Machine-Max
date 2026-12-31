@@ -1,6 +1,8 @@
 {
   "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
   "type": "machine_max:transmission",
-  "basic_durability": 40,
-  "auto_diff_lock_threshold": 5.0
+  "mode": "limited_slip",
+  "limited_slip_torque": 45,
+  "lockable": true,
+  "basic_durability": 40
 }

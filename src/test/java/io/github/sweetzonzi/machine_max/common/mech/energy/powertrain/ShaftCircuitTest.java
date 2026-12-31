@@ -38,6 +38,66 @@ class ShaftCircuitTest {
     }
 
     @Test
+    void crossDrivePreservesBothPowersAndHoldCapacities() {
+        var parts = List.of(source(a, gear), source(b, diff),
+                node(gear, DRIVE, out("left", l, 4), out("right", r, 4)),
+                node(diff, STEERING, out("left", l, -2), out("right", r, 2)),
+                node(l, AXLE), node(r, AXLE));
+        var eq = new Transmission(circuit(parts, Set.of()).components().getFirst());
+        var m = eq.reduced;
+        double[] omega = {40, 4, 8, 12};
+        assertEquals(40, m.speed(0, omega));
+        assertEquals(4, m.speed(1, omega));
+        for (double steer : new double[]{30, -30}) {
+            double left = -100 * m.coefficient(0, 2) - steer * m.coefficient(1, 2);
+            double right = -100 * m.coefficient(0, 3) - steer * m.coefficient(1, 3);
+            assertEquals(200 - steer, left);
+            assertEquals(200 + steer, right);
+            assertEquals(4000 + 4 * steer, 8 * left + 12 * right);
+        }
+        assertEquals(40, m.capacity(2, 20));
+        assertEquals(20, m.capacity(3, 20));
+        assertEquals(-1, m.coefficient(3, 3));
+        var broken = circuit(parts, Set.of(new Outlet(gear, "left")));
+        assertEquals(BROKEN, broken.states().get(a));
+        parts.get(4).available = OPEN;
+        var missing = circuit(parts, Set.of());
+        assertEquals(OPEN, missing.states().get(a));
+        assertEquals(OPEN, missing.states().get(b));
+    }
+
+    @Test
+    void limitedSlipKeepsFreeOutputAndNeverGroundsIt() {
+        for (int end : new int[]{0, 1}) {
+            var box = split();
+            box.limited = true;
+            box.edges[end] = BROKEN;
+            var eq = new Transmission(circuit(List.of(source(a, diff), box, node(l, AXLE), node(r, AXLE)),
+                    Set.of()).components().getFirst());
+            assertEquals(2, eq.ports.length);
+            assertEquals(12, eq.reduced.speed(0, new double[]{12, 5}));
+            assertEquals(20, eq.reduced.capacity(0, 10));
+            assertEquals(-2, eq.reduced.coefficient(0, 1));
+        }
+    }
+
+    @Test
+    void rigidSplitEnforcesEveryRatioAndSurvivesBranchLoss() {
+        var branch = node(diff, RIGID, out("left", l, 2), out("right", r, -4));
+        var wheel = node(r, AXLE);
+        var parts = List.of(source(a, diff), branch, node(l, AXLE), wheel);
+        var eq = new Transmission(circuit(parts, Set.of()).components().getFirst());
+        assertEquals(1, eq.reduced.rigidCount());
+        assertEquals(2, eq.reduced.coefficient(0, 2));
+        wheel.available = OPEN;
+        assertEquals(READY, circuit(parts, Set.of()).states().get(a));
+        assertEquals(1, branch.outputs.size());
+        wheel.available = READY;
+        assertEquals(READY, circuit(parts, Set.of()).states().get(a));
+        assertEquals(2, branch.outputs.size());
+    }
+
+    @Test
     void bothInputsReachSameOpenDiffWithOriginalSignsAndIndependentLimits() {
         var parts = List.of(source(a, gear), source(b, diff), node(gear, GEAR, out("out", diff, -3)),
                 split(), node(l, AXLE), node(r, AXLE));

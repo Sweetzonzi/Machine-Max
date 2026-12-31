@@ -67,8 +67,10 @@ def main(argv=None):
     source = (Engine if kind == "engine" else Motor).from_entry(entry)
 
     gearbox_ref = next(vehicle.subsystem_refs(":gearbox"), None)
-    transmission_ref = next(vehicle.subsystem_refs(":transmission"), None)
     drive = drive_system(vehicle, registry)
+    ends = {end.name for end in drive["ends"]}
+    transmission_ref = next((item for item in vehicle.subsystem_refs(":transmission")
+                             if ends.intersection(item[2]["power_outputs"])), None)
 
     if gearbox_ref:
         gearbox = Gearbox.from_entry(

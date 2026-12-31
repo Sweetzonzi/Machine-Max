@@ -57,7 +57,7 @@ public class GuiSliderAction extends AbstractGuiAction {
     public static final MapCodec<GuiSliderAction> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             Codec.STRING.fieldOf("label").forGetter(a -> a.label),
             Codec.STRING.fieldOf("channel").forGetter(a -> a.channel),
-            Codec.STRING.optionalFieldOf("pin", "").forGetter(a -> a.pin),
+            ControlBinding.PIN.forGetter(a -> a.pin),
             Codec.STRING.listOf().optionalFieldOf("targets", List.of("global")).forGetter(a -> a.targets),
             Codec.FLOAT.fieldOf("min").forGetter(a -> a.min),
             Codec.FLOAT.fieldOf("max").forGetter(a -> a.max),
