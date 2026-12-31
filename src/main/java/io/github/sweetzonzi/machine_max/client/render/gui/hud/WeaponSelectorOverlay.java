@@ -19,13 +19,16 @@ import io.github.sweetzonzi.machine_max.client.render.gui.element.WeaponSelector
 import io.github.sweetzonzi.machine_max.client.render.gui.element.WeaponSelectorPreviewState;
 import io.github.sweetzonzi.machine_max.client.render.gui.hud.molang.HudWeaponSnapshot;
 import io.github.sweetzonzi.machine_max.common.mech.ammo.AmmoBelt;
+import io.github.sweetzonzi.machine_max.common.mech.control.AbstractGuiAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.ActiveWeaponSelection;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiSliderAction;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiToggleAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.IWeaponControlHost;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.WeaponControllerSubsystem;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
-import io.github.sweetzonzi.machine_max.network.payload.ControlGroupSetEditPayload;
+import io.github.sweetzonzi.machine_max.client.render.gui.panel.ControlDataAccessor;
 import io.github.sweetzonzi.machine_max.network.payload.WeaponSelectionPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -75,6 +78,7 @@ public final class WeaponSelectorOverlay {
     private static final Map<WeaponControllerSubsystem, Float> draftRates = new IdentityHashMap<>();
     private static final Map<WeaponControllerSubsystem, String> draftModes = new IdentityHashMap<>();
     private static final List<ModePicker> modePickers = new ArrayList<>();
+    private static final List<Runnable> deviceViews = new ArrayList<>();
     @Nullable private static ModePicker expandedPicker;
     @Nullable private static ModePicker pendingPicker;
     private static long expandAfterNs;
@@ -179,6 +183,7 @@ public final class WeaponSelectorOverlay {
         draftRates.clear();
         draftModes.clear();
         clearModePickers();
+        deviceViews.clear();
         previewState.clear();
 
         releaseDocument();
@@ -200,7 +205,7 @@ public final class WeaponSelectorOverlay {
         }
     }
 
-    /** 每客户端 tick 维护打开态：若主题色或视角标签变更则轻刷视图提示。 */
+    /** 客户端主线程每 tick 刷新主题、视角提示、设备回执与武器选项。 */
     public static void tickOpen() {
         if (!open) return;
         Document doc = overlayDocument;
@@ -212,6 +217,7 @@ public final class WeaponSelectorOverlay {
         }
         applyAccentColor(doc);
         updateViewHint(doc);
+        for (Runnable refresh : deviceViews) refresh.run();
         if (pendingPicker != null && System.nanoTime() >= expandAfterNs) pendingPicker.expand();
         for (ModePicker picker : modePickers) picker.refresh();
         if (expandedPicker != null) expandedPicker.position();
@@ -395,16 +401,16 @@ public final class WeaponSelectorOverlay {
         });
     }
 
+    /**
+     * 客户端主线程切换控制组，按所选组刷新武器草稿。
+     *
+     * @param source 当前武器控制宿主
+     * @param targetIndex 子组索引，-1 表示基础组
+     */
     private static void switchControlGroup(IWeaponControlHost source, int targetIndex) {
         ControlGroupSet current = source.getControlGroupSet();
         if (current == null || current == ControlGroupSet.EMPTY || current.getActiveIndex() == targetIndex) return;
-        ControlGroupSet modified = new ControlGroupSet(current.baseGroup, current.groups, current.getGuiActions(), targetIndex);
-        source.setControlGroupSet(modified);
-        PacketDistributor.sendToServer(new ControlGroupSetEditPayload(
-                source.getWeaponHostSubPartId(),
-                source.getWeaponHostSubsystemIndex(),
-                modified
-        ));
+        if (!ControlDataAccessor.selectGroup(source, targetIndex)) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) {
             String activeName = targetIndex >= 0 ? current.groups.get(targetIndex).name : current.baseGroup.name;
@@ -422,13 +428,24 @@ public final class WeaponSelectorOverlay {
         }
     }
 
+    /**
+     * 客户端主线程按当前组构建武器槽，并展示整个控制组集合共用的设备。
+     *
+     * @param doc 快切文档
+     * @param source 当前控制宿主
+     * @param animateEntrance 是否播放入场动画
+     */
     private static void renderSlots(Document doc, IWeaponControlHost source, boolean animateEntrance) {
         Element slotsRoot = doc.getElementById("ws-slots");
         if (slotsRoot == null) return;
         clearModePickers();
+        deviceViews.clear();
         clearChildren(slotsRoot);
 
-        if (!source.isHumanoidWeaponPreview() && !source.hasAnyCandidateWeapon()) {
+        ControlGroupSet groups = source.getControlGroupSet();
+        List<AbstractGuiAction> actions = groups == null ? List.of() : groups.getGuiActions();
+        boolean showWeapons = source.isHumanoidWeaponPreview() || source.hasAnyCandidateWeapon();
+        if (!showWeapons && actions.isEmpty()) {
             Element empty = slotsRoot.appendChild(doc.createElement("div"));
             empty.getClassList().add("ws-empty");
             if (animateEntrance) empty.getClassList().add("ws-slot-enter-0");
@@ -436,8 +453,9 @@ public final class WeaponSelectorOverlay {
             return;
         }
 
+        List<ActiveWeaponSelection.Slot> visible = showWeapons ? source.getVisibleWeaponSlots() : List.of();
         int slotOrder = 0;
-        for (ActiveWeaponSelection.Slot slot : source.getVisibleWeaponSlots()) {
+        for (ActiveWeaponSelection.Slot slot : visible) {
             List<WeaponControllerSubsystem> candidates = source.getCandidateWeaponControllers(slot);
             renderSlotSection(
                     doc, slotsRoot, source, slot,
@@ -450,6 +468,105 @@ public final class WeaponSelectorOverlay {
             );
             slotOrder++;
         }
+        if (actions.isEmpty()) return;
+
+        Element devices = deviceNode(doc, slotsRoot, "div", "ws-slot");
+        if (animateEntrance) devices.getClassList().add("ws-slot-enter-" + Math.min(slotOrder, 3));
+        Element head = deviceNode(doc, devices, "div", "ws-slot-head");
+        deviceNode(doc, head, "span", "ws-slot-label")
+                .setTextContent(Component.translatable("gui.machine_max.device_controls").getString());
+        deviceNode(doc, head, "span", "ws-slot-line");
+        Element grid = deviceNode(doc, devices, "div", "ws-device-grid");
+        for (int index = 0; index < actions.size(); index++) {
+            renderDevice(doc, grid, actions.get(index), index);
+        }
+        for (Runnable refresh : deviceViews) refresh.run();
+    }
+
+    /**
+     * 客户端主线程向快切文档挂载设备节点。
+     *
+     * @param doc 快切文档
+     * @param parent 已挂载的父元素
+     * @param tag 元素标签
+     * @param style 样式类名
+     * @return 文档树内可绑定监听的节点
+     */
+    private static Element deviceNode(Document doc, Element parent, String tag, String style) {
+        Element element = parent.appendChild(doc.createElement(tag));
+        element.getClassList().add(style);
+        return element;
+    }
+
+    /**
+     * 客户端主线程绑定设备。点击和拖动直接提交座位动作，独立于武器选择草稿。
+     *
+     * @param doc 快切文档
+     * @param grid 设备容器
+     * @param action 当前座位的动作实例
+     * @param index 动作在集合中的索引
+     */
+    private static void renderDevice(Document doc, Element grid, AbstractGuiAction action, int index) {
+        Element item = deviceNode(doc, grid, "div", "ws-item");
+        item.getClassList().add("ws-device");
+        Element row = deviceNode(doc, item, "div", "ws-item-top");
+        Element left = deviceNode(doc, row, "div", "ws-item-left");
+        if (action instanceof GuiToggleAction toggle) {
+            Element pip = deviceNode(doc, left, "span", "ws-pip");
+            deviceViews.add(() -> {
+                if (item.getClassList().contains("is-active") == toggle.isActive()) return;
+                if (toggle.isActive()) {
+                    item.getClassList().add("is-active");
+                    pip.getClassList().add("is-on");
+                } else {
+                    item.getClassList().remove("is-active");
+                    pip.getClassList().remove("is-on");
+                }
+            });
+        }
+        deviceNode(doc, left, "span", "ws-name").setTextContent(Component.translatable(action.label).getString());
+        if (action instanceof GuiSliderAction slider) {
+            item.getClassList().add("ws-axis");
+            Element input = deviceNode(doc, row, "input", "ws-range");
+            input.setAttribute("type", "range");
+            input.setAttribute("min", Float.toString(slider.min));
+            input.setAttribute("max", Float.toString(slider.max));
+            input.setAttribute("step", Float.toString(slider.step));
+            Element value = deviceNode(doc, row, "span", "ws-ammo");
+            value.getClassList().add("ws-reading");
+            deviceViews.add(new Runnable() {
+                private float shown = Float.NaN;
+
+                /** 客户端主线程按本地目标或服务端回执刷新滑块和读数。 */
+                @Override
+                public void run() {
+                    if (shown == slider.getValue()) return;
+                    shown = slider.getValue();
+                    input.setValue(Float.toString(shown));
+                    value.setTextContent(slider.min == 0f && slider.max == 1f
+                            ? Math.round(shown * 100) + "%" : Float.toString(shown));
+                }
+            });
+            input.addEventListener("input", event -> {
+                float target = (float) input.getValueAsNumber();
+                if (!Float.isFinite(target) || slider.clampValue(target) == slider.getValue()) return;
+                slider.setValue(target);
+                ControlDataAccessor.sendGuiAction(Minecraft.getInstance(), index, slider);
+            });
+            return;
+        }
+        if (!(action instanceof GuiToggleAction)) {
+            item.getClassList().add("ws-pulse");
+            deviceNode(doc, row, "span", "ws-rate")
+                    .setTextContent(Component.translatable("gui.machine_max.execute").getString());
+        }
+        item.addEventListener("mousedown", event -> {
+            if (!(event instanceof MouseEvent mouse) || mouse.button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (action instanceof GuiToggleAction toggle) toggle.flip();
+            ControlDataAccessor.sendGuiAction(Minecraft.getInstance(), index, action);
+        });
     }
 
     private static void renderSlotSection(Document doc, Element root, IWeaponControlHost source,

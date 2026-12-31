@@ -1287,8 +1287,8 @@ tasks.register('checkContent') {
                     String pin = parts.length == 2 ? parts[1] : (a.pin ?: '')
                     String kind = gui ? a.type : a.action
                     def allowed = kind in ['press', 'pulse'] ? ['anim_event','detonate','toggle_hand_brake',
-                            'shift_up','shift_down','toggle_engine','ignite'] : kind == 'slider' ? ['throttle']
-                            : ['armed','clutch','hand_brake','throttle','diff_lock','power','drive_hold','steering_hold']
+                            'shift_up','shift_down','toggle_engine','ignite'] : kind == 'slider' ? ['throttle','brightness']
+                            : ['armed','clutch','hand_brake','throttle','brightness','diff_lock','power','drive_hold','steering_hold']
                     if (parts[0].isBlank() || parts.length > 2 || parts.length == 2 && a.containsKey('pin')
                             || !allowed.contains(pin) || a.targets?.any { it.toString().contains('#') })
                         problems << presetId + ' 动作 ' + idx + ' 无效频道或引脚 ' + a.channel + ' / ' + pin

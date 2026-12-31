@@ -1153,12 +1153,12 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
     }
 
     /**
-     * 执行控制组集合中指定索引的 GUI 动作（脉冲事件、开关值或滑条值），严格按引脚车道与值类型投递。
+     * 服务端主线程按控制组集合的动作声明投递事件或目标值。同一开关请求重复抵达时保持目标值。
      *
      * @param actionIndex GUI 动作索引
      * @param actionType  客户端申报的动作类型（必须与目标动作类型一致）
-     * @param value       滑条目标值（脉冲/开关忽略）
-     * @return 是否成功投递
+     * @param value       开关目标值（0 关、1 开）或滑条量程内的目标值，脉冲忽略
+     * @return 动作已受理时为真，不代表设备已执行到位
      */
     public boolean executeGuiAction(int actionIndex, GuiActionType actionType, float value) {
         if (!this.isActive()) return false;
@@ -1199,7 +1199,8 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
                     return false;
                 }
                 GuiToggleAction toggle = (GuiToggleAction) action;
-                toggle.flip();
+                if (value != 0f && value != 1f) return false;
+                toggle.setActive(value == 1f);
                 Object signalValue = pin.valueType() == Boolean.class
                         ? toggle.isActive()
                         : (toggle.isActive() ? 1.0f : 0.0f);
@@ -1214,6 +1215,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
                     return false;
                 }
                 GuiSliderAction slider = (GuiSliderAction) action;
+                if (!Float.isFinite(value)) return false;
                 slider.setValue(value);
                 for (String targetName : slider.targets) {
                     this.sendSignalToTarget(slider.channel, pin, targetName, slider.getValue(), priority);

@@ -7,10 +7,13 @@ import com.mojang.logging.LogUtils;
 import io.github.sweetzonzi.machine_max.common.mech.control.*;
 import io.github.sweetzonzi.machine_max.common.mech.control.AbstractGuiAction;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.slf4j.Logger;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -24,11 +27,12 @@ public class PanelDeviceControl {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     /** 滑条拖拽状态（静态字段，同一时间只能拖一个滑条） */
-    private static Element dragTrack;
+    private static GuiSliderAction dragSlider;
     private static Element dragFill;
     private static Element dragValue;
     private static double dragStartY;
-    private static int dragStartPct;
+    private static float dragStartValue;
+    private static float dragTarget;
     /** 当前拖拽的滑条对应的 GUI 操作索引，用于发送网络包 */
     private static int dragActionIndex = -1;
 
@@ -38,9 +42,23 @@ public class PanelDeviceControl {
     /** 全局已注册的事件守卫，避免重复绑定 body 级监听器 */
     private static boolean bodyListenersRegistered = false;
 
+    private static final List<Runnable> valueViews = new ArrayList<>();
+    private static float[] displayedValues;
+
+    /**
+     * 客户端主线程将面板绑定到当前席位的控制组集合。
+     *
+     * @param doc 面板文档
+     * @param data 当前控制配置与设备状态
+     */
     public static void render(Document doc, ControlGroupSet data) {
+        valueViews.clear();
+        dragSlider = null;
+        displayedValues = new float[data.getGuiActions().size()];
+        Arrays.fill(displayedValues, Float.NaN);
         GroupStripRenderer.render(doc, data, "group-strip-1", "#2E5A90");
         buildDeviceSections(doc, data);
+        refreshValues();
 
         // body 级拖拽事件只注册一次
         if (!bodyListenersRegistered && doc.body != null) {
@@ -48,6 +66,11 @@ public class PanelDeviceControl {
             doc.body.addEventListener("mouseup", PanelDeviceControl::onVSliderMouseUp);
             bodyListenersRegistered = true;
         }
+    }
+
+    /** 客户端主线程在面板打开期间只重绘发生变化的开关和滑条，拖动中的滑条显示本地预览。 */
+    public static void refreshValues() {
+        for (int i = 0; i < valueViews.size(); i++) valueViews.get(i).run();
     }
 
     private static void buildDeviceSections(Document doc, ControlGroupSet data) {
@@ -115,21 +138,24 @@ public class PanelDeviceControl {
     }
 
     /**
-     * 构建 PULSE 按钮。<br>
-     * 点击时短暂高亮（active class），松开后恢复。
-     * TODO: 发送网络包 GuiActionPayload 通知服务端执行脉冲操作
+     * 客户端主线程构建一次性事件按钮。
+     *
+     * @param doc 面板文档
+     * @param container 按钮容器
+     * @param action 事件动作
+     * @param index 集合内索引
      */
     private static void buildPulseButton(Document doc, Element container, GuiPulseAction action, int index) {
         Element btn = doc.createElement("div");
         btn.setAttribute("class", "btn-pulse");
-        btn.innerText = action.label;
+        btn.innerText = Component.translatable(action.label).getString();
 
         btn.addEventListener("mousedown", e -> {
             if (!(e instanceof MouseEvent me) || me.button != 0) return;
             btn.setAttribute("class", "btn-pulse active");
             LOGGER.debug("[DeviceControl] PULSE #{} '{}'", index, action.label);
             // 发送 PULSE 信号到服务端
-            ControlDataAccessor.sendGuiAction(Minecraft.getInstance(), index, GuiActionType.PULSE, 0f);
+            ControlDataAccessor.sendGuiAction(Minecraft.getInstance(), index, action);
         });
         btn.addEventListener("mouseup", e -> {
             btn.setAttribute("class", "btn-pulse");
@@ -143,13 +169,17 @@ public class PanelDeviceControl {
     }
 
     /**
-     * 构建 TOGGLE 开关。<br>
+     * 客户端主线程构建设备开关。<br>
      * 点击在 ON/OFF 间切换，通过内联 style 直接控制 knob 位置。
      * <p>
      * AUI 中修改父元素 class 不会自动触发子元素的 CSS 选择器重匹配，
      * 因此 knob 的 left/background 必须用内联 style 直接写入，不可依赖 CSS。
      * </p>
-     * TODO: 发送网络包 GuiActionPayload 同步开关状态
+     *
+     * @param doc 面板文档
+     * @param container 开关容器
+     * @param action 开关状态与投递目标
+     * @param index 集合内索引
      */
     private static void buildToggleSwitch(Document doc, Element container, GuiToggleAction action, int index) {
         Element wrapper = doc.createElement("div");
@@ -157,35 +187,29 @@ public class PanelDeviceControl {
 
         Element label = doc.createElement("span");
         label.setAttribute("class", "toggle-label");
-        label.innerText = action.label;
+        label.innerText = Component.translatable(action.label).getString();
 
-        boolean initiallyOn = action.isActive();
         Element toggle = doc.createElement("div");
         toggle.setAttribute("class", "toggle-switch");
-        // 底色由内联 style 控制（AUI class 变化不触发布局重算），配合 CSS transition 做动效
-        toggle.setAttribute("style", "background-color:" + (initiallyOn ? "#4A8FD0" : "#0A1424") + ";");
-
         Element knob = doc.createElement("div");
         knob.setAttribute("class", "knob");
-        // knob 位置也用内联 style，CSS transition 对其生效
-        knob.setAttribute("style", initiallyOn
-                ? "left:17px;background:#fff;"
-                : "left:3px;background:#ddd;");
         toggle.append(knob);
-
-        // 绑定在 wrapper 上，避免 knob 拦截点击
+        Runnable refresh = () -> {
+            boolean enabled = action.isActive();
+            float value = enabled ? 1f : 0f;
+            if (displayedValues[index] == value) return;
+            displayedValues[index] = value;
+            toggle.setAttribute("style", "background-color:" + (enabled ? "#4A8FD0" : "#0A1424") + ";");
+            knob.setAttribute("style", enabled
+                    ? "left:17px;background:#fff;"
+                    : "left:3px;background:#ddd;");
+        };
+        valueViews.add(refresh);
         wrapper.addEventListener("mousedown", e -> {
             if (!(e instanceof MouseEvent me) || me.button != 0) return;
-            String toggleStyle = toggle.getAttribute("style");
-            boolean wasOn = toggleStyle != null && toggleStyle.contains("#4A8FD0");
-            toggle.setAttribute("style", "background-color:" + (wasOn ? "#0A1424" : "#4A8FD0") + ";");
-            knob.setAttribute("style", wasOn
-                    ? "left:3px;background:#ddd;"
-                    : "left:17px;background:#fff;");
-            LOGGER.debug("[DeviceControl] TOGGLE #{} '{}' {} -> {}",
-                    index, action.label, wasOn ? "ON" : "OFF", wasOn ? "OFF" : "ON");
-            // 发送 TOGGLE 状态到服务端
-            ControlDataAccessor.sendGuiAction(Minecraft.getInstance(), index, GuiActionType.TOGGLE, wasOn ? 0f : 1f);
+            action.flip();
+            refresh.run();
+            ControlDataAccessor.sendGuiAction(Minecraft.getInstance(), index, action);
         });
 
         wrapper.append(label);
@@ -194,50 +218,44 @@ public class PanelDeviceControl {
     }
 
     /**
-     * 构建纵向 SLIDER 滑条。<br>
-     * 每个滑条占据等宽列，从底部向上填充。
-     * 使用 mousedown → body mousemove → body mouseup 三段式拖拽。
-     * TODO: 发送网络包 GuiActionPayload 同步滑条数值
+     * 客户端主线程构建纵向滑条。填充高度使用百分比，读数与网络包使用滑条实际单位。
+     *
+     * @param doc 面板文档
+     * @param container 滑条容器
+     * @param action 滑条量程与投递目标
+     * @param index 集合内索引
      */
     private static void buildVerticalSlider(Document doc, Element container, GuiSliderAction action, int index) {
-        float rawValue = action.getValue();
-        int pct = Math.round((rawValue - action.min) / (action.max - action.min) * 100);
-
         Element axis = doc.createElement("div");
         axis.setAttribute("class", "slider-axis");
 
         Element labelEl = doc.createElement("div");
         labelEl.setAttribute("class", "slider-axis-label");
-        labelEl.innerText = action.label;
+        labelEl.innerText = Component.translatable(action.label).getString();
 
         Element track = doc.createElement("div");
         track.setAttribute("class", "slider-track-v");
 
         Element fill = doc.createElement("div");
         fill.setAttribute("class", "slider-fill-v");
-        fill.setAttribute("style", "height:" + pct + "%");
         track.append(fill);
 
         Element valEl = doc.createElement("div");
         valEl.setAttribute("class", "slider-value-v");
-        valEl.innerText = String.valueOf(Math.round(rawValue));
+        valueViews.add(() -> {
+            float value = action.getValue();
+            if (dragSlider == action || displayedValues[index] == value) return;
+            displayedValues[index] = value;
+            showSliderValue(action, value, fill, valEl);
+        });
 
         track.addEventListener("mousedown", e -> {
             if (!(e instanceof MouseEvent me) || me.button != 0) return;
-            // 从 fill 当前 style 中读取起始百分比
-            String fillStyle = fill.getAttribute("style");
-            int currentPct = pct;
-            if (fillStyle != null && fillStyle.contains("height:")) {
-                try {
-                    String numStr = fillStyle.replaceAll("[^0-9]", "");
-                    if (!numStr.isEmpty()) currentPct = Integer.parseInt(numStr);
-                } catch (NumberFormatException ignored) {}
-            }
-            dragTrack = track;
+            dragSlider = action;
             dragFill = fill;
             dragValue = valEl;
             dragStartY = me.clientY;
-            dragStartPct = currentPct;
+            dragStartValue = dragTarget = action.getValue();
             dragActionIndex = index;
         });
 
@@ -248,55 +266,57 @@ public class PanelDeviceControl {
     }
 
     /**
-     * Body 级鼠标移动事件：更新滑条填充百分比。<br>
-     * 使用 VSLIDER_TRACK_HEIGHT 将像素偏移转化为百分比变化。
+     * 客户端主线程更新滑条刻度及读数。
+     *
+     * @param slider 滑条量程
+     * @param value 实际单位的显示值
+     * @param fill 填充元素
+     * @param label 读数元素
      */
-    private static void onVSliderMouseMove(com.sighs.apricityui.event.Event e) {
-        if (dragTrack == null) return;
-        MouseEvent me = (MouseEvent) e;
-        double delta = dragStartY - me.clientY;
-        int pct = (int) Math.round(dragStartPct + (delta / VSLIDER_TRACK_HEIGHT) * 100);
-        if (pct < 0) pct = 0;
-        if (pct > 100) pct = 100;
-        dragFill.setAttribute("style", "height:" + pct + "%");
-        if (dragValue != null) {
-            dragValue.innerText = String.valueOf(pct);
-        }
+    private static void showSliderValue(GuiSliderAction slider, float value, Element fill, Element label) {
+        int percent = slider.max == slider.min ? 0 : Math.round((value - slider.min) / (slider.max - slider.min) * 100);
+        fill.setAttribute("style", "height:" + percent + "%");
+        label.innerText = String.valueOf(value);
     }
 
     /**
-     * Body 级鼠标释放事件：结束滑条拖拽。<br>
-     * 将最终百分比值通过 GuiActionPayload 发送到服务端。
+     * 客户端主线程将拖拽距离换算成实际单位，在松手前只预览。
+     *
+     * @param e 文档鼠标移动事件
+     */
+    private static void onVSliderMouseMove(com.sighs.apricityui.event.Event e) {
+        if (dragSlider == null || !(e instanceof MouseEvent me)) return;
+        double fraction = (dragStartY - me.clientY) / VSLIDER_TRACK_HEIGHT;
+        dragTarget = dragSlider.clampValue((float) (dragStartValue + fraction * (dragSlider.max - dragSlider.min)));
+        showSliderValue(dragSlider, dragTarget, dragFill, dragValue);
+    }
+
+    /**
+     * 客户端主线程在左键松开时提交滑条实际目标。
+     *
+     * @param e 文档鼠标释放事件
      */
     private static void onVSliderMouseUp(com.sighs.apricityui.event.Event e) {
-        if (dragTrack != null && dragActionIndex >= 0) {
-            // 从 fill 读取最终百分比
-            String fillStyle = dragFill.getAttribute("style");
-            int finalPct = 50;
-            if (fillStyle != null && fillStyle.contains("height:")) {
-                try {
-                    String numStr = fillStyle.replaceAll("[^0-9]", "");
-                    if (!numStr.isEmpty()) finalPct = Integer.parseInt(numStr);
-                } catch (NumberFormatException ignored) {}
-            }
-            LOGGER.debug("[DeviceControl] SLIDER #{} finalPct={}", dragActionIndex, finalPct);
-            // 发送 SLIDER 最终值到服务端
-            ControlDataAccessor.sendGuiAction(Minecraft.getInstance(), dragActionIndex, GuiActionType.SLIDER, (float)finalPct);
-        }
-        dragTrack = null;
+        if (dragSlider == null || !(e instanceof MouseEvent me) || me.button != 0) return;
+        dragSlider.setValue(dragTarget);
+        displayedValues[dragActionIndex] = dragSlider.getValue();
+        ControlDataAccessor.sendGuiAction(Minecraft.getInstance(), dragActionIndex, dragSlider);
+        dragSlider = null;
         dragFill = null;
         dragValue = null;
         dragActionIndex = -1;
     }
 
     /**
-     * 重置静态状态，Screen 关闭时调用。<br>
+     * 客户端主线程在 Screen 关闭时重置状态。<br>
      * 清空拖拽状态和 body 事件注册标志，
      * 避免旧 Document 残留导致新 Document 中事件不触发或拖拽引用悬挂。
      */
     public static void reset() {
         bodyListenersRegistered = false;
-        dragTrack = null;
+        valueViews.clear();
+        displayedValues = null;
+        dragSlider = null;
         dragFill = null;
         dragValue = null;
         dragActionIndex = -1;

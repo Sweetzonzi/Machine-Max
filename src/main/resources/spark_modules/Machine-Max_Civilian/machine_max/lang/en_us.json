@@ -1,4 +1,9 @@
 {
+  "guiAction.machine_max.jeep.center_lock": "Center lock",
+  "guiAction.machine_max.jeep.rear_lock": "Rear lock",
+  "guiAction.machine_max.jeep.front_lock": "Front lock",
+  "guiAction.machine_max.jeep.lights": "Lights",
+  "guiAction.machine_max.jeep.brightness": "Brightness",
   "paint.machine_max.ae86_initial_d": "Initial D",
   "paint.machine_max.ae86_white_02": "White II",
   "paint.machine_max.ae86_white_03": "White III",

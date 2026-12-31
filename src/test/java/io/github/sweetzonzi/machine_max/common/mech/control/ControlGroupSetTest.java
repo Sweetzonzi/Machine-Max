@@ -1,5 +1,11 @@
 package io.github.sweetzonzi.machine_max.common.mech.control;
 
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+import io.github.sweetzonzi.machine_max.network.payload.ControlGroupSelectPayload;
+import io.github.sweetzonzi.machine_max.network.payload.GuiActionPayload;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -7,6 +13,99 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ControlGroupSetTest {
+    /** 资源加载线程用浮点引脚绑定亮度滑条，布尔电源引脚不能接收连续亮度。 */
+    @Test
+    void brightnessRequiresFloatPin() {
+        var json = JsonParser.parseString("""
+                {"type":"slider","label":"level","channel":"aux#brightness","targets":["local"],
+                 "min":0,"max":1,"step":0.1,"value":0.37}
+                """).getAsJsonObject();
+        var slider = assertInstanceOf(GuiSliderAction.class,
+                AbstractGuiAction.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow());
+        assertEquals("aux", slider.channel);
+        assertEquals("brightness", slider.pin);
+        assertEquals(0.4f, slider.getValue());
+        json.addProperty("channel", "aux#power");
+        assertTrue(AbstractGuiAction.CODEC.parse(JsonOps.INSTANCE, json).isError());
+    }
+
+    /** 主线程契约：控制组索引包只切换当前子组，同一席位的设备目标值保持不变。 */
+    @Test
+    void selectionLeavesSeatActionsIntact() {
+        var group = new ControlGroup("driver", ControlMode.INHERIT, List.of());
+        var toggle = new GuiToggleAction("diff", "lock#diff_lock", List.of("front"));
+        var slider = new GuiSliderAction("power", "aux#throttle", List.of("engine"), -2f, 4f, .5f, 0f);
+        var seat = new ControlGroupSet(group, List.of(group), List.of(toggle, slider), -1);
+        var buffer = Unpooled.buffer();
+        try {
+            for (int index : new int[]{0, -1}) {
+                var selection = new ControlGroupSelectPayload(7, 3, index);
+                ControlGroupSelectPayload.STREAM_CODEC.encode(buffer, selection);
+                toggle.setActive(true);
+                slider.setValue(1.4f);
+                var decoded = ControlGroupSelectPayload.STREAM_CODEC.decode(buffer);
+                assertEquals(selection, decoded);
+                var selected = seat.withActiveIndex(decoded.activeIndex());
+                assertNotEquals(seat.getActiveIndex(), selected.getActiveIndex());
+                assertEquals(index, selected.getActiveIndex());
+                assertSame(selected, selected.withActiveIndex(index));
+                assertSame(selected, selected.withActiveIndex(1));
+                seat = selected;
+                assertTrue(((GuiToggleAction) seat.getGuiActions().getFirst()).isActive());
+                assertEquals(1.5f, ((GuiSliderAction) seat.getGuiActions().getLast()).getValue());
+            }
+        } finally {
+            buffer.release();
+        }
+    }
+
+    /** 客户端主线程契约：各设备独立关联回执，接管快照可覆盖尚未确认的本地目标。 */
+    @Test
+    void delayedRepliesDoNotRevertLatestDeviceTarget() {
+        var front = new GuiToggleAction("front", "lock#diff_lock", List.of("front"));
+        var rear = new GuiToggleAction("rear", "lock#diff_lock", List.of("rear"));
+        front.setActive(true);
+        int first = front.beginRequest();
+        front.setActive(false);
+        int second = front.beginRequest();
+        int other = rear.beginRequest();
+        front.acceptTarget(first, 1f);
+        assertFalse(front.isActive());
+        rear.acceptTarget(other, 1f);
+        assertTrue(rear.isActive());
+        front.acceptTarget(second, 1f);
+        assertTrue(front.isActive());
+        int pending = front.beginRequest();
+        front.acceptTarget(0, 0f);
+        front.acceptTarget(pending, 1f);
+        assertFalse(front.isActive());
+        assertEquals(0, new GuiPulseAction("pulse", "one#detonate", List.of("global")).beginRequest());
+    }
+
+    /** 主线程契约：量程下限锚定步进，滑条实际读数及开关目标值能通过网络往返。 */
+    @Test
+    void guiActionsTransportTargetsInDeviceUnits() {
+        var slider = new GuiSliderAction("offset", "aux#throttle", List.of("engine"), -1.25f, 1f, .5f, 0f);
+        assertEquals(-1.25f, slider.clampValue(-2f));
+        assertEquals(1f, slider.clampValue(1f));
+        assertEquals(.25f, slider.clampValue(.3f));
+        slider.setValue(slider.clampValue(.3f));
+        assertEquals(.25f, slider.getValue());
+        var buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            for (var requested : List.of(
+                    new GuiActionPayload(7, 3, 0, GuiActionType.TOGGLE, 1f, 128),
+                    new GuiActionPayload(7, 3, 0, GuiActionType.TOGGLE, 0f, 129),
+                    new GuiActionPayload(7, 3, 1, GuiActionType.SLIDER, slider.getValue(), 1),
+                    new GuiActionPayload(7, 3, 2, GuiActionType.PULSE, 0f, 0))) {
+                GuiActionPayload.STREAM_CODEC.encode(buffer, requested);
+                assertEquals(requested, GuiActionPayload.STREAM_CODEC.decode(buffer));
+            }
+        } finally {
+            buffer.release();
+        }
+    }
+
     @Test
     void instancesKeepPresetDefaultsWithoutSharingSeatState() {
         var binding = new ControlBinding("button", BindingAction.TOGGLE, "lights", "pin", List.of("local"));

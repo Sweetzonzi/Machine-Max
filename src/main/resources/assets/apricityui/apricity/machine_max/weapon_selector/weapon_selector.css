@@ -295,6 +295,7 @@ body {
     flex-shrink: 0;
 }
 
+.ws-pip.is-on,
 .ws-item.is-active .ws-pip {
     border-color: rgb(var(--mm-accent-rgb));
     background-color: rgb(var(--mm-accent-rgb));
@@ -320,6 +321,50 @@ body {
     border: 1px solid rgba(var(--mm-accent-rgb), 0.36);
     color: rgba(var(--mm-accent-rgb), 0.78);
     flex-shrink: 0;
+}
+
+.ws-device-grid {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.ws-device {
+    flex: 1 1 32%;
+    min-width: 0;
+}
+
+.ws-item.ws-device,
+.ws-item.ws-device:hover {
+    padding: 8px 7px;
+}
+
+.ws-device .ws-item-left {
+    gap: 6px;
+}
+
+.ws-device.ws-pulse {
+    flex: 1 1 48%;
+}
+
+.ws-device.ws-axis {
+    flex: 0 0 100%;
+    cursor: default;
+}
+
+.ws-range {
+    flex-shrink: 0;
+    width: 50%;
+    height: 20px;
+    border: 0;
+    accent-color: rgb(var(--mm-accent-rgb));
+    cursor: pointer;
+}
+
+.ws-reading {
+    min-width: 48px;
+    text-align: right;
 }
 
 .ws-rate {

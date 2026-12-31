@@ -33,10 +33,13 @@ public class GroupStripRenderer {
     }
 
     /**
-     * 在指定容器中渲染控制组切换条（可指定主题色）。<br>
+     * 客户端主线程在指定容器中渲染控制组切换条（可指定主题色）。<br>
      * BASE 组始终为白底黑字，标记"始终激活"。<br>
      * 非基础组激活态使用 accent 颜色，未激活使用较深的 accent 颜色。
      *
+     * @param doc 面板文档
+     * @param data 当前控制组集合
+     * @param containerId 切换条容器 ID
      * @param accent 主题色（如 "#2E5A90"），null 则使用 CSS 默认值
      */
     public static void render(Document doc, ControlGroupSet data, String containerId, String accent) {
@@ -100,7 +103,12 @@ public class GroupStripRenderer {
                 int subIndex = i - 1;
                 card.addEventListener("mousedown", e -> {
                     // 同一子组再次点击 → 取消激活（-1）
-                    int newIndex = (data.getActiveIndex() == subIndex) ? -1 : subIndex;
+                    var host = ControlDataAccessor.getControllingSubsystem(Minecraft.getInstance());
+                    var current = host == null ? data : host.getControlGroupSet();
+                    if (current.baseGroup != data.baseGroup) return;
+                    int newIndex = (current.getActiveIndex() == subIndex) ? -1 : subIndex;
+                    if (host == null) data.activate(newIndex);
+                    else if (!ControlDataAccessor.selectGroup(host, newIndex)) return;
                     // 更新所有 strip 中卡片的激活态：外层 class + 内部状态文字 + data-status
                     for (String sid : STRIP_IDS) {
                         for (int j = 0; j < allGroups.size(); j++) {
@@ -145,10 +153,6 @@ public class GroupStripRenderer {
                             }
                         }
                     }
-                    // 更新数据模型的 activeIndex
-                    data.activate(newIndex);
-                    // 同步控制组切换状态到服务端
-                    ControlDataAccessor.saveControlSet(Minecraft.getInstance(), data);
                 });
             }
 

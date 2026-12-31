@@ -5,6 +5,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllab
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
 import io.github.sweetzonzi.machine_max.network.payload.ControlGroupSetEditPayload;
+import io.github.sweetzonzi.machine_max.network.payload.ControlGroupSelectPayload;
 import io.github.sweetzonzi.machine_max.network.payload.GuiActionPayload;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
@@ -146,10 +147,13 @@ public class ControlDataAccessor {
     }
 
     /**
-     * 当前受控子系统；玩家不在载具控制下时返回 {@code null}。
+     * 客户端主线程读取当前受控子系统。
+     *
+     * @param mc 客户端实例
+     * @return 受控子系统，玩家没有控制目标时返回 {@code null}
      */
     @Nullable
-    private static AbstractControllableSubsystem getControllingSubsystem(Minecraft mc) {
+    static AbstractControllableSubsystem getControllingSubsystem(Minecraft mc) {
         return mc.player instanceof IEntityMixin mixin
                 && mixin.machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem sub ? sub : null;
     }
@@ -177,13 +181,34 @@ public class ControlDataAccessor {
     }
 
     /**
-     * 发送 GUI 控件操作到服务端。<br>
-     * 如果玩家未在座椅中则不发送（静默丢弃）。
+     * 客户端主线程应用有效切组并向服务端提交索引，保留当前设备状态。
+     *
+     * @param host 当前控制宿主
+     * @param index 子组索引，-1 表示只使用基础组
+     * @return 已切换并提交时为真，重复或无效索引返回假
      */
-    public static void sendGuiAction(Minecraft mc, int actionIndex, GuiActionType type, float value) {
+    public static boolean selectGroup(IWeaponControlHost host, int index) {
+        ControlGroupSet current = host.getControlGroupSet();
+        ControlGroupSet selected = current.withActiveIndex(index);
+        if (selected == current) return false;
+        host.setControlGroupSet(selected);
+        PacketDistributor.sendToServer(new ControlGroupSelectPayload(
+                host.getWeaponHostSubPartId(), host.getWeaponHostSubsystemIndex(), index));
+        return true;
+    }
+
+    /**
+     * 客户端主线程提交当前动作的目标值，来源已失效的面板只保留本地预览。
+     *
+     * @param mc 客户端实例
+     * @param actionIndex 控制组集合中的动作索引
+     * @param action 面板绑定的动作实例
+     */
+    public static void sendGuiAction(Minecraft mc, int actionIndex, AbstractGuiAction action) {
         AbstractControllableSubsystem sub = getControllingSubsystem(mc);
         if (sub == null) return;
-        PacketDistributor.sendToServer(new GuiActionPayload(
-                sub.getSubPart().getId(), sub.getSubPart().subsystemIndex(sub), actionIndex, type, value));
+        var actions = sub.getControlGroupSet().getGuiActions();
+        if (actionIndex < 0 || actionIndex >= actions.size() || actions.get(actionIndex) != action) return;
+        PacketDistributor.sendToServer(new GuiActionPayload(sub, actionIndex, action, action.beginRequest()));
     }
 }

@@ -304,6 +304,7 @@ class SignalPinContractTest {
         }
     }
 
+    /** 资源加载线程校验内容包可引用的完整引脚标识和玩家绑定能力。 */
     @Test
     void builtInSignalPinRegistryIsCompleteAndConsistent() {
         assertSame(SignalPins.ARMED, SignalPins.byId("armed"));
@@ -322,6 +323,14 @@ class SignalPinContractTest {
         assertTrue(SignalPins.IGNITE.playerControllable());
         assertSame(SignalPins.DRIVE_HOLD, SignalPins.byId("drive_hold"));
         assertSame(SignalPins.STEERING_HOLD, SignalPins.byId("steering_hold"));
-        assertEquals(24, SignalPins.all().size());
+        assertSame(SignalPins.BRIGHTNESS, SignalPins.byId("brightness"));
+        assertTrue(SignalPins.BRIGHTNESS.playerControllable());
+        assertTrue(SignalPins.BRIGHTNESS.acceptsValue(.5f));
+        assertFalse(SignalPins.BRIGHTNESS.acceptsValue(true));
+        assertEquals(Set.of("storage", "anim_event", "armed", "detonate", "move", "clutch", "hand_brake",
+                "toggle_hand_brake", "shift_up", "shift_down", "toggle_engine", "throttle", "ignite",
+                "wheel_control", "track_control", "diff_lock", "aim_fire", "ammo_select", "target_rotation",
+                "fire_command", "tracking_target", "power", "brightness", "drive_hold", "steering_hold"),
+                SignalPins.all().keySet());
     }
 }

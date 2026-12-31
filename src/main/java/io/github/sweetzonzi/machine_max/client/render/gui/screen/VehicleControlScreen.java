@@ -59,6 +59,7 @@ public class VehicleControlScreen extends Screen {
         super(Component.literal("Vehicle Control"));
     }
 
+    /** 客户端主线程加载受控座位配置，绑定面板及配置编辑回调。 */
     @Override
     protected void init() {
         controlSet = ControlDataAccessor.getCurrentControlSet(Minecraft.getInstance());
@@ -71,10 +72,7 @@ public class VehicleControlScreen extends Screen {
             if (auiDocument == null) {
                 onClose();
             } else {
-                // 注册数据变更回调：编辑器保存后刷新本 Screen 的数据引用
-                PanelConfigEditor.setOnDataChange(updated -> {
-                    controlSet = updated;
-                });
+                PanelConfigEditor.setOnDataChange(this::refreshControls);
                 initPanels();
                 // 注册 body "load" 事件：热重载后 Document.refresh() 末尾会触发此事件。
                 // body 的 EventListener 列表会在 refresh() 中被保留并转移到新 body，
@@ -92,7 +90,7 @@ public class VehicleControlScreen extends Screen {
      * 先清理所有容器的旧内容，再注入新数据，确保热重载后不留残留元素。
      */
     private void initPanels() {
-        clearPanels();
+        clearPanels(true);
         recreateColContentWrappers();
         resolveActiveTabFromDom();
         PanelTabBar.init(auiDocument, this::switchTab);
@@ -121,11 +119,14 @@ public class VehicleControlScreen extends Screen {
     }
 
     /**
-     * 显式清理所有动态容器的子元素。作为安全网，确保每次注入前容器是干净的。
+     * 客户端主线程清空动态容器，保存配置时保留编辑中的表单。
+     *
+     * @param includeEditor 是否同时清空编辑区
      */
-    private void clearPanels() {
+    private void clearPanels(boolean includeEditor) {
         if (auiDocument == null) return;
         for (String id : PANEL_CONTAINER_IDS) {
+            if (!includeEditor && id.startsWith("config-")) continue;
             Element el = auiDocument.getElementById(id);
             if (el == null || el.children == null) continue;
             while (!el.children.isEmpty()) {
@@ -160,13 +161,34 @@ public class VehicleControlScreen extends Screen {
         }
     }
 
+    /**
+     * 客户端主线程在设备配置替换时重建概览和设备区，让操作回调绑定当前动作实例。
+     *
+     * @param updated 新的控制组配置
+     */
+    private void refreshControls(ControlGroupSet updated) {
+        controlSet = updated;
+        clearPanels(false);
+        recreateColContentWrappers();
+        PanelOverview.render(auiDocument, controlSet);
+        PanelDeviceControl.render(auiDocument, controlSet);
+    }
+
+    /** 客户端主线程核对控制关系并刷新服务端确认的设备状态。 */
     @Override
     public void tick() {
         super.tick();
         if (Minecraft.getInstance().player instanceof LocalPlayer player) {
-            if (!(((IEntityMixin)player).machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem)) {
-                this.onClose();
+            if (!(((IEntityMixin) player).machine_Max$getControllingSubsystem() instanceof AbstractControllableSubsystem host)) {
+                onClose();
+                return;
             }
+            var current = host.getControlGroupSet();
+            if (current != ControlGroupSet.EMPTY && current != controlSet) {
+                if (current.baseGroup == controlSet.baseGroup) controlSet = current;
+                else refreshControls(current);
+            }
+            PanelDeviceControl.refreshValues();
         }
     }
 

@@ -173,7 +173,8 @@ public class MMPayloadRegistry {
         // 7.0.0 ControlBinding 与 AbstractGuiAction 的线格式新增目标引脚字段（pin）。
         // 8.0.0 蓝图库传输的 VehicleData 使用带弹痕计数的普通部件布局，蓝图写零条。
         // 9.0.0 普通部件结构流截止到陈旧度。战损历史由订阅快照提供。
-        final PayloadRegistrar misc = event.registrar("misc:9.0.0");
+        // 10.0.0 切组传活动索引，设备开关和滑条双向传递目标值。
+        final PayloadRegistrar misc = event.registrar("misc:10.0.0");
         final PayloadRegistrar pda = event.registrar("pda:1.0.0");
         // 车辆涂装会话只传差异和回执。实车外观由 PartPaintPayload 发给同维度玩家。
         final PayloadRegistrar paint = event.registrar("vehicle_paint:1.0.0");
@@ -453,11 +454,10 @@ public class MMPayloadRegistry {
                 ControlGroupSetEditPayload.STREAM_CODEC,
                 new MainThreadPayloadHandler<>(ControlGroupSetEditPayload::serverHandler)
         );
-        misc.playToServer(//GUI控件操作（PULSE/TOGGLE/SLIDER）
-                GuiActionPayload.TYPE,
-                GuiActionPayload.STREAM_CODEC,
-                new MainThreadPayloadHandler<>(GuiActionPayload::serverHandler)
-        );
+        misc.playToServer(ControlGroupSelectPayload.TYPE, ControlGroupSelectPayload.STREAM_CODEC,
+                ControlGroupSelectPayload::serverHandler);
+        misc.playBidirectional(GuiActionPayload.TYPE, GuiActionPayload.STREAM_CODEC,
+                new DirectionalPayloadHandler<>(GuiActionPayload::clientHandler, GuiActionPayload::serverHandler));
         misc.playToServer(//制造机开始制造
                 FabricationStartPayload.TYPE,
                 FabricationStartPayload.STREAM_CODEC,

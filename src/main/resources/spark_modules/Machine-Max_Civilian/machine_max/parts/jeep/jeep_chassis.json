@@ -85,7 +85,7 @@
             "type": "machine_max:seat",
             "definition": "machine_max:default_seat",
             "locator": "seat_point_left",
-            "control_group_preset": "machine_max:civilian_driver"
+            "control_group_preset": "machine_max:jeep_driver"
           },
           "subsystem.machine_max.copilot_seat": {
             "type": "machine_max:seat",

@@ -1,0 +1,67 @@
+{
+    "base_group": {
+        "name": "controlGroup.machine_max.base",
+        "control_mode": "ground",
+        "move_targets": {
+            "crew_driver_move": ["global"]
+        },
+        "view_targets": {},
+        "regular_targets": {
+            "crew_driver_regular": ["global"]
+        },
+        "bindings": []
+    },
+    "groups": [
+        {
+            "name": "controlGroup.machine_max.weapon_control",
+            "control_mode": "inherit",
+            "view_targets": {},
+            "main_weapon_targets": {
+                "crew_any_control": ["global"]
+            },
+            "secondary_weapon_targets": {
+                "crew_any_secondary_control": ["global"]
+            },
+            "priorities": {
+                "crew_any_control": 1,
+                "crew_any_secondary_control": 1
+            }
+        }
+    ],
+    "gui_actions": [
+        {
+            "type": "toggle",
+            "label": "guiAction.machine_max.jeep.center_lock",
+            "channel": "jeep_preview_center_lock#diff_lock",
+            "targets": ["local"]
+        },
+        {
+            "type": "toggle",
+            "label": "guiAction.machine_max.jeep.rear_lock",
+            "channel": "jeep_preview_rear_lock#diff_lock",
+            "targets": ["local"]
+        },
+        {
+            "type": "toggle",
+            "label": "guiAction.machine_max.jeep.front_lock",
+            "channel": "jeep_preview_front_lock#diff_lock",
+            "targets": ["local"]
+        },
+        {
+            "type": "toggle",
+            "label": "guiAction.machine_max.jeep.lights",
+            "channel": "jeep_preview_lights#power",
+            "targets": ["local"]
+        },
+        {
+            "type": "slider",
+            "label": "guiAction.machine_max.jeep.brightness",
+            "channel": "jeep_preview_brightness#brightness",
+            "targets": ["local"],
+            "min": 0,
+            "max": 1,
+            "step": 0.05,
+            "value": 0.65
+        }
+    ]
+}

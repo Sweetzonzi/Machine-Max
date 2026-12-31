@@ -41,6 +41,33 @@ public abstract class AbstractGuiAction {
         this.targets = (targets != null && !targets.isEmpty()) ? List.copyOf(targets) : List.of("global");
     }
 
+    /** 客户端座位实例的请求序号，独立于预设、存档与动作配置。 */
+    private int latestRequest;
+
+    /**
+     * 客户端主线程为一次设备操作分配序号。切组时保留同一动作实例。
+     *
+     * @return 本动作的正序号，单向脉冲返回 0
+     */
+    public final int beginRequest() {
+        if (type() == GuiActionType.PULSE) return 0;
+        latestRequest = latestRequest == Integer.MAX_VALUE ? 1 : latestRequest + 1;
+        return latestRequest;
+    }
+
+    /**
+     * 客户端主线程接收目标值。快速连点时只采纳最近一次请求的回执，换乘快照建立本次基线。
+     *
+     * @param request 请求序号，0 表示接管座位时的快照
+     * @param value 开关的 0 或 1，或以滑条实际量程表示的读数
+     */
+    public final void acceptTarget(int request, float value) {
+        if (request != 0 && request != latestRequest) return;
+        latestRequest = request;
+        if (this instanceof GuiToggleAction toggle) toggle.setActive(value == 1f);
+        if (this instanceof GuiSliderAction slider) slider.setValue(value);
+    }
+
     /** 交互元素类型 */
     @NotNull public abstract GuiActionType type();
 

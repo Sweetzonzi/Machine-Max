@@ -67,6 +67,17 @@ public class ControlGroupSet {
     }
 
     /**
+     * 主线程为同一控制宿主切组，复用已实例化的绑定和设备动作。
+     *
+     * @param index 子组索引，-1 表示基础组
+     * @return 仅活动索引有变化的新集合，越界或重复请求返回当前集合
+     */
+    public ControlGroupSet withActiveIndex(int index) {
+        if (index < -1 || index >= groups.size() || index == activeIndex) return this;
+        return new ControlGroupSet(baseGroup, groups, guiActions, index);
+    }
+
+    /**
      * 切换到指定索引的子控制组。
      *
      * @param index 子控制组索引，-1 表示不激活任何子组

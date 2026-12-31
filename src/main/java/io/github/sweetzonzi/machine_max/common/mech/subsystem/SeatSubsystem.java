@@ -22,6 +22,7 @@ import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiActionType;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
@@ -42,6 +43,7 @@ import io.github.sweetzonzi.machine_max.common.visual.HudView;
 import io.github.sweetzonzi.machine_max.common.visual.IHudHost;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
+import io.github.sweetzonzi.machine_max.network.payload.GuiActionPayload;
 import io.github.sweetzonzi.machine_max.util.MMMath;
 import io.github.sweetzonzi.machine_max.util.mechanic.MassUtil;
 import lombok.AccessLevel;
@@ -49,12 +51,14 @@ import lombok.Getter;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -1017,6 +1021,22 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     }
 
     /**
+     * 服务端主线程在乘员接管时发送该座位的设备目标值，脉冲没有持有状态。
+     *
+     * @param passenger 接管座位的乘员，仅玩家接收
+     */
+    private void sendDeviceState(LivingEntity passenger) {
+        if (!(passenger instanceof ServerPlayer player)) return;
+        var actions = controlGroupSet.getGuiActions();
+        for (int i = 0; i < actions.size(); i++) {
+            var action = actions.get(i);
+            if (action.type() != GuiActionType.PULSE) {
+                PacketDistributor.sendToPlayer(player, new GuiActionPayload(this, i, action, 0));
+            }
+        }
+    }
+
+    /**
      * 服务端主线程在原版挂载成功后提交座位状态。
      *
      * @param passenger 已挂载到本车代理的乘员
@@ -1042,6 +1062,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         VehicleCore vehicle = getVehicleCore();
         if (vehicle != null) vehicle.recalculateCameraDistance();
         resetControlGroupToPreset();
+        sendDeviceState(passenger);
         return true;
     }
 
@@ -1057,8 +1078,9 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
     }
 
     /**
-     * 车内换座的新座位侧：与 {@link #setPassenger} 写同样的字段，但不重复移除旧座位、
-     * 也不调用 {@code startRiding}——同车的座位始终共用载具代理，骑乘关系无需改变。
+     * 服务端主线程在同车换座时接纳乘员，复用载具代理上的骑乘关系并同步设备目标值。
+     *
+     * @param passenger 接管座位的乘员
      */
     public void attachForSwitch(LivingEntity passenger) {
         if (getLevel().isClientSide()) return;
@@ -1072,6 +1094,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
             vc.recalculateCameraDistance();
         }
         resetControlGroupToPreset();
+        sendDeviceState(passenger);
     }
 
     /**

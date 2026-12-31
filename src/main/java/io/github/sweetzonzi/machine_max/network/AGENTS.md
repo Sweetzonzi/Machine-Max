@@ -14,7 +14,7 @@
 
 ## 核心约定
 
-- **8 个协议组**（以 `MMPayloadRegistry.java` 为准）：`input:14.0.0`（控制）、`sync:49.0.0`（世界状态）、`beam:1.0.0`（光束）、`research:7.0.0`（进度与战果）、`misc:9.0.0`（GUI/制造/蓝图）、`pda:1.0.0`（终端）、`vehicle_paint:1.0.0`（涂装）、`ai_relations:4.0.0`（目标关系编辑）。线格式或共享结构发生不兼容变化时同步升级受影响组版本号。
+- **8 个协议组**（以 `MMPayloadRegistry.java` 为准）：`input:17.0.0`（控制）、`sync:49.0.0`（世界状态）、`beam:1.0.0`（光束）、`research:7.0.0`（进度与战果）、`misc:10.0.0`（GUI/制造/蓝图）、`pda:1.0.0`（终端）、`vehicle_paint:1.0.0`（涂装）、`ai_relations:4.0.0`（目标关系编辑）。线格式或共享结构发生不兼容变化时同步升级受影响组版本号。
 - **登记、挂入与 ROI 分离**：`VehicleInterestPayload` / `VehiclePositionsPayload` 管理观察者关注范围；`VehicleCreatePayload` 登记结构与 ID，`VehicleActivityPayload` 控制客户端副本挂入/摘除（首次挂入前先补全量运行时状态，重挂复用副本不重发整车结构）。结构变动全维度广播，运行增量经 `VehicleRoiManager` 分发。
 - **结构序号寻址**：子系统与连接点网络载荷按 `(subPartId, 声明序序号)` 定位（`SubPart#subsystemAt`、`SubPart#getConnector(int)`，弹药端 `AmmoRef` 同口径）；填孔会压缩后续孔位序号，结构编辑必须先于依赖新序号的状态到达，越界整批拒收。`SubsystemInteractPayload` 保留 `(subPartId, 交互区名)`。
 - **推进器读数**　`SubsystemSyncPayload` 的字段表同步每台设备的步末推力、固定段状态和成功点火次数。全量建立基线，增量按次数差播放。中途安装时由部件存档提供初始计数。

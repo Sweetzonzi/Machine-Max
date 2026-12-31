@@ -102,6 +102,28 @@ class WeaponSelectorOverlayStyleTest {
                     assertEquals(expectedColors[i], Color.parse(resolved),
                             "耐久类 " + faultClasses[i] + " 应映射至对应渐进警示色");
                 }
+
+                Element grid = slots.appendChild(activeDoc.createElement("div"));
+                grid.setAttribute("class", "ws-device-grid");
+                Element[] toggles = new Element[4];
+                for (int i = 0; i < toggles.length; i++) {
+                    toggles[i] = grid.appendChild(activeDoc.createElement("div"));
+                    toggles[i].setAttribute("class", "ws-item ws-device");
+                }
+                Element axis = grid.appendChild(activeDoc.createElement("div"));
+                axis.setAttribute("class", "ws-item ws-device ws-axis");
+                for (boolean hover : new boolean[]{false, true, false}) {
+                    axis.setHover(hover);
+                    activeDoc.commitStyleRecalc();
+                    activeDoc.commitRenderState();
+                    var bounds = grid.getBoundingClientRect();
+                    assertTrue(bounds.width > 0);
+                    assertEquals(toggles[0].getBoundingClientRect().y, toggles[2].getBoundingClientRect().y,
+                            0.1, "三个紧凑开关应同排");
+                    assertTrue(toggles[3].getBoundingClientRect().y > toggles[2].getBoundingClientRect().y);
+                    assertTrue(axis.getBoundingClientRect().y > toggles[3].getBoundingClientRect().y);
+                    assertEquals(bounds.width, axis.getBoundingClientRect().width, 0.1, "滑条悬停前后均独占整行");
+                }
             });
         } finally {
             if (doc != null && !doc.isDisposed()) doc.remove();

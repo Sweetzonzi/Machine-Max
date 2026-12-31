@@ -6,7 +6,7 @@ import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import io.github.sweetzonzi.machine_max.datagen.MMLanguageRegistry;
 import io.github.sweetzonzi.machine_max.mixin_interface.IEntityMixin;
-import io.github.sweetzonzi.machine_max.network.payload.ControlGroupSetEditPayload;
+import io.github.sweetzonzi.machine_max.client.render.gui.panel.ControlDataAccessor;
 import io.github.sweetzonzi.machine_max.network.payload.RegularInputPayload;
 import io.github.sweetzonzi.machine_max.util.data.KeyInputMapping;
 import net.minecraft.client.Minecraft;
@@ -167,6 +167,11 @@ public final class WeaponSelectorClient {
         PacketDistributor.sendToServer(new RegularInputPayload(KeyInputMapping.MAIN_FIRE.getValue(), RegularInputPayload.ABORT_WEAPONS));
     }
 
+    /**
+     * 客户端主线程依次切换当前座位的基础组和子组。
+     *
+     * @param sub 当前控制的子系统
+     */
     private static void cycleControlGroup(AbstractControllableSubsystem sub) {
         Minecraft mc = Minecraft.getInstance();
         ControlGroupSet current = sub.getControlGroupSet();
@@ -174,18 +179,7 @@ public final class WeaponSelectorClient {
 
         int currentIdx = current.getActiveIndex();
         int nextIdx = currentIdx >= current.groups.size() - 1 ? -1 : currentIdx + 1;
-        ControlGroupSet modified = new ControlGroupSet(
-                current.baseGroup,
-                current.groups,
-                current.getGuiActions(),
-                nextIdx
-        );
-        sub.setControlGroupSet(modified);
-        PacketDistributor.sendToServer(new ControlGroupSetEditPayload(
-                sub.getSubPart().getId(),
-                sub.getSubPart().subsystemIndex(sub),
-                modified
-        ));
+        if (!ControlDataAccessor.selectGroup(sub, nextIdx)) return;
         if (mc.player != null) {
             String activeGroupName = nextIdx >= 0
                     ? current.groups.get(nextIdx).name

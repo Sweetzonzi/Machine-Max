@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>长按 Tab · 设备控制对照</title>
+  <link rel="stylesheet" href="../../src/main/resources/assets/apricityui/apricity/machine_max/weapon_selector/weapon_selector.css">
+  <link rel="stylesheet" href="preview.css">
+</head>
+<body>
+  <nav aria-label="浏览器预览选项">
+    <div id="scenes">
+      <button data-scene="jeep">Jeep 三把锁</button>
+      <button data-scene="mixed">Jeep 混合设备</button>
+      <button data-scene="gunner">K-17 炮手座</button>
+    </div>
+    <div id="compare">
+      <button data-layout="off">现有菜单</button>
+      <button data-layout="single">整行</button>
+      <button data-layout="compact">紧凑</button>
+    </div>
+    <span>按住空格查看现有菜单</span>
+    <button id="full">全屏</button>
+  </nav>
+  <main>
+  <section id="viewport">
+  <div id="ws-stage" class="ws-stage mm-ws-hidden">
+    <div id="ws-left" class="ws-left">
+      <div class="ws-header">
+        <span id="ws-title" class="ws-title"></span>
+        <div id="ws-groups" class="ws-groups"></div>
+      </div>
+      <div id="ws-slots" class="ws-slots"></div>
+      <div id="ws-hint" class="ws-hint">LMB 单选 · RMB 多选/取消 · TAB 短按切组</div>
+    </div>
+
+    <div id="ws-right" class="ws-right">
+      <machinemax-vehicle-model id="ws-model" class="ws-model"></machinemax-vehicle-model>
+      <div id="ws-view-hint" class="ws-view-hint"></div>
+    </div>
+
+    <div id="ws-rates" class="ws-rates"></div>
+    <machinemax-weapon-callout id="ws-callout" class="ws-callout"></machinemax-weapon-callout>
+  </div>
+  </section>
+  </main>
+  <script src="parts.js"></script>
+  <script src="model.js"></script>
+  <script src="preview.js"></script>
+  <script src="controls.js"></script>
+</body>
+</html>

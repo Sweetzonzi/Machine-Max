@@ -32,13 +32,25 @@ public class GuiSliderAction extends AbstractGuiAction {
         this(label, channel, "", targets, min, max, step, currentValue);
     }
 
+    /**
+     * 资源加载线程或主线程按量程创建滑条，初值与拖拽目标共用同一步进。
+     *
+     * @param label 显示标签
+     * @param channel 信号频道
+     * @param pin 值引脚
+     * @param targets 投递目标
+     * @param min 量程下限
+     * @param max 量程上限
+     * @param step 实际单位的步进，0 表示连续
+     * @param currentValue 实际单位的初值
+     */
     public GuiSliderAction(String label, String channel, String pin, List<String> targets,
                            float min, float max, float step, float currentValue) {
         super(label, channel, pin, targets);
         this.min = min;
         this.max = max;
         this.step = step;
-        this.currentValue = Math.clamp(currentValue, min, max);
+        this.currentValue = clampValue(currentValue);
     }
 
     @NotNull @Override public GuiActionType type() { return GuiActionType.SLIDER; }
@@ -50,8 +62,24 @@ public class GuiSliderAction extends AbstractGuiAction {
 
     public float getValue() { return currentValue; }
 
+    /**
+     * 主线程按量程下限对齐步进，两个端点均可达。
+     *
+     * @param value 以滑条实际单位表示的有限目标值
+     */
     public void setValue(float value) {
-        this.currentValue = Math.clamp(step > 0 ? Math.round(value / step) * step : value, min, max);
+        currentValue = clampValue(value);
+    }
+
+    /**
+     * 资源加载线程或主线程计算初值、拖拽预览与服务端接收时的实际目标。
+     *
+     * @param value 滑条实际单位的有限目标值
+     * @return 量程内对齐步进的值，连续滑条只限制范围
+     */
+    public final float clampValue(float value) {
+        if (value <= min || value >= max || step <= 0f) return Math.clamp(value, min, max);
+        return Math.clamp(min + Math.round(((double) value - min) / step) * step, min, max);
     }
 
     public static final MapCodec<GuiSliderAction> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(

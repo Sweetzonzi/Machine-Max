@@ -91,6 +91,9 @@ public final class SignalPins {
     /** 灯光电源开关。 */
     public static final SignalPin<Boolean> POWER = register(
             new SignalPin<>("power", Boolean.class, SignalLane.VALUE, true));
+    /** 灯光相对亮度，0 表示全暗，1 表示最大亮度。 */
+    public static final SignalPin<Float> BRIGHTNESS = register(
+            new SignalPin<>("brightness", Float.class, SignalLane.VALUE, true));
 
     /** 双流箱行驶轴保持请求。 */
     public static final SignalPin<Boolean> DRIVE_HOLD = register(
