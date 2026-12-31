@@ -1052,9 +1052,11 @@ public abstract class AbstractGroundControllerSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 物理线程：按本拍的踏板量与车速推进自动驻车手刹（作用于 {@link #latchedHandBrake}，不覆盖按住手刹）。
+     * 物理线程按本拍的踏板量与车速推进自动驻车，不覆盖按住手刹。
+     * @param throttle 驱动请求，−1 至 1
+     * @param brake 制动请求，0 至 1
      */
-    private void applyAutoHandBrake(float throttle, float brake) {
+    protected void applyAutoHandBrake(float throttle, float brake) {
         if (!ControlPreference.shouldAutoHandBrake(this)) return;
         if (heldHandBrake) return;
         if (handBrakeCooldown > 0f) return;

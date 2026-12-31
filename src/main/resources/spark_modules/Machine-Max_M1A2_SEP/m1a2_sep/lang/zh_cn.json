@@ -1,4 +1,6 @@
 {
+  "subsystem.m1a2_sep.steering_box": "转向变速箱",
+  "subsystem.m1a2_sep.cross_drive": "双流传动箱",
   "paint.m1a2_sep.desert": "沙漠色",
   "paint.m1a2_sep.olive": "橄榄绿",
   "m1a2_sep.m1a2_sep": "M1A2 SEP 艾布拉姆斯",

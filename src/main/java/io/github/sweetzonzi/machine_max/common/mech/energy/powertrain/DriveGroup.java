@@ -12,6 +12,7 @@ final class DriveGroup {
     static final double RECOVER = .92;
 
     final ShiftPreview preview;
+    private final CrossDriveControl cross;
     private final GearProjection model;
     private final PowertrainFrame.Reading[] nodes;
     private final int[] boxes, sources;
@@ -23,6 +24,7 @@ final class DriveGroup {
 
     DriveGroup(ShiftPreview preview) {
         this.preview = preview;
+        cross = CrossDriveControl.bind(preview);
         model = preview.model;
         nodes = preview.nodes;
         boxes = preview.boxes;
@@ -31,7 +33,10 @@ final class DriveGroup {
 
     /** 物理线程采样控制归属、已安装的速比、实时轮速和行驶方向。 */
     void prepareControl() {
-        if (preview.dual) return;
+        if (preview.dual) {
+            if (cross != null) cross.prepare();
+            return;
+        }
         var previous = driver;
         driver = null;
         boolean conflict = false;
@@ -211,7 +216,10 @@ final class DriveGroup {
      * @param dt 物理步长，正数，单位 s
      */
     void control(double dt) {
-        if (preview.dual) return;
+        if (preview.dual) {
+            if (cross != null) cross.control(dt);
+            return;
+        }
         cooldown = Math.max(0, cooldown - dt);
         if (!ready) {
             pending = -1;

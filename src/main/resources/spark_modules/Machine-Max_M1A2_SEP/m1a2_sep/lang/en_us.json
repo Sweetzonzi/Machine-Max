@@ -1,4 +1,6 @@
 {
+  "subsystem.m1a2_sep.steering_box": "Steering Gearbox",
+  "subsystem.m1a2_sep.cross_drive": "Cross-Drive Unit",
   "paint.m1a2_sep.desert": "Desert",
   "paint.m1a2_sep.olive": "Olive",
   "m1a2_sep.m1a2_sep": "M1A2 SEP Abrams",

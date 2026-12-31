@@ -14,9 +14,8 @@ import java.util.TreeMap;
 /**
  * 履带控制器静态属性。
  *
- * <p>当前单流实现是开环拉杆制动：只读取控制频道、转向/制动平滑和手刹/换挡开关。
- * 横摆角速度上限、最小转弯半径、侧向加速度、PD 与支点参数保留在 JSON 中供旧内容包
- * 和后续双流草案使用，开环拉杆控制不读取它们。</p>
+ * <p>单流使用拉杆制动。单机双流按最小半径和横向加速度选择转向挡，
+ * 近停时按原地转向速度门槛和参考角速度选挡。车体横摆由履带接地力决定。</p>
  */
 @Getter
 public class TrackControllerSubsystemStaticAttr extends BasicSubsystemStaticAttr {

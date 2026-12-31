@@ -170,25 +170,22 @@ public final class CrossDriveTerrainGameTest {
             var stock = installed.stream().filter(EngineSubsystem.class::isInstance)
                     .map(EngineSubsystem.class::cast).findFirst().orElseThrow();
             hull = stock.getSubPart();
-            main = installed.stream().filter(GearboxSubsystem.class::isInstance)
-                    .map(GearboxSubsystem.class::cast).findFirst().orElseThrow();
-            var diff = installed.stream().filter(TransmissionSubsystem.class::isInstance).findFirst().orElseThrow();
+            main = (GearboxSubsystem) hull.findOwnSubsystem("subsystem.machine_max.gearbox");
+            var auxiliary = (GearboxSubsystem) hull.findOwnSubsystem("subsystem.m1a2_sep.steering_box");
+            var diff = (CrossDriveSubsystem) hull.findOwnSubsystem("subsystem.m1a2_sep.cross_drive");
             var driver = installed.stream().filter(TrackControllerSubsystem.class::isInstance).findFirst().orElseThrow();
             left = (TrackDriverSubsystem) hull.findOwnSubsystem("subsystem.machine_max.left_track");
             right = (TrackDriverSubsystem) hull.findOwnSubsystem("subsystem.machine_max.right_track");
-            for (var old : List.of(stock, diff, driver)) {
+            for (var old : List.of(stock, diff, auxiliary, driver)) {
                 owner.removeSubsystem(old, false);
                 hull.part.unsubscribe(old);
             }
-            // 沿用控制器安装槽存放刚性分动器。两只箱的离合及油门由试验脚本直接给定。
-            var split = new TransmissionSubsystem(hull, driver.name, new TransmissionSubsystemAttr(
-                    ResourceLocation.parse("machine_max:locked_differential"), Map.of(main.name, 1f, "steer", 1f)));
-            engine = mode.engine(hull, stock.name, new EngineSubsystemAttr(
-                    stock.attr.modelName, split.name, stock.attr.rpmOutputTargets));
-            steer = new GearboxSubsystem(hull, "steer", new GearboxSubsystemAttr(
+            // 两支路使用同型号箱体以复现固定挡试验，分动器沿用模板接线。
+            engine = mode.engine(hull, stock.name, stock.attr);
+            steer = new GearboxSubsystem(hull, auxiliary.name, new GearboxSubsystemAttr(
                     main.attr.modelName, diff.name + "#steering", Map.of(), Map.of()));
             cross = new CrossDriveSubsystem(hull, diff.name, new CrossDriveSubsystemAttr(CROSS, left.name, right.name));
-            var added = List.<AbstractSubsystem>of(split, engine, steer, cross);
+            var added = List.<AbstractSubsystem>of(engine, steer, cross);
             for (var s : added) hull.installSubsystem(s.name, s);
             owner.addSubsystems(added);
             for (var s : added) s.setTargetFromNames();

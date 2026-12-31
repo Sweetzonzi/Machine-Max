@@ -21,13 +21,13 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 履带车辆控制器（单流开环拉杆制动）。
+ * 履带车辆控制器。单流用拉杆制动，双流用和差机构。
  *
  * <p>通过 {@code control_outputs} 发现发动机/电机/变速箱与 {@link TrackDriverSubsystem}。
- * A/D 是转向拉杆：A 始终制动左侧、D 始终制动右侧，按横向位置把基础制动偏置到该侧、释放另一侧；
+ * 绑定双流箱时两侧均接合，动力图根据挡位和转向输入调节差速。单流下 A/D 是转向拉杆：A 始终制动左侧、D 始终制动右侧，按横向位置把基础制动偏置到该侧、释放另一侧；
  * 拉杆超过分离阈值时摘开该侧转向离合，动力图仅接入另一侧。制动侧不随行进方向改变，
  * 所以倒挡时车头偏航方向随带速一起反转：前进按 A 车头向左摆，倒车按 A 车头向右摆、车尾向左移动。
- * W/S 是纵向意图，负责加速或制动。意图模式的纯转向请求当前行进方向的动力，使车体绕制动侧附近转动。</p>
+ * W/S 是纵向意图，负责加速或制动。单流意图模式的纯转向请求当前行进方向的动力，双流近停纯转向请求两侧反转。</p>
  *
  * <p>绑定表在主线程握手/结构变化时重建，物理线程只读取 volatile 快照。</p>
  */
@@ -44,6 +44,12 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
     private volatile float[] trackBrakes = new float[0];
     /** 上一物理步下发给各条履带的离合，下标与 {@link #trackBindings} 对齐。 */
     private volatile boolean[] trackClutches = new boolean[0];
+
+    private volatile CrossDriveSubsystem crossDrive;
+    private String crossChannel;
+    /** 物理线程采样的双流转向拉杆，范围 −1 到 1。选挡直接跟随拉杆，动力建立由离合负责。 */
+    private float crossSteering;
+    private boolean pivotRequested;
 
     private float yawRateCmd = 0f;
     private float baseSpeed = 0f;
@@ -68,17 +74,29 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
         return false;
     }
 
+    /**
+     * 主线程按到达频道发现履带和双流箱。
+     * @param sender 本装配体的执行器
+     * @param channel 控制频道
+     */
     @Override
     protected void onActuatorDiscovered(ISignalSender sender, String channel) {
         if (sender instanceof TrackDriverSubsystem track) {
             pendingTracks.put(track, channel);
+        } else if (sender instanceof CrossDriveSubsystem cross) {
+            crossChannel = channel;
+            crossDrive = cross;
         }
     }
 
+    /** 主线程在结构重建前释放履带与双流控制绑定。 */
     @Override
     protected void clearActuatorBindings() {
         super.clearActuatorBindings();
         pendingTracks.clear();
+        crossDrive = null;
+        crossSteering = 0;
+        pivotRequested = false;
         tracks = Map.of();
         trackBindings = List.of();
         trackBrakes = new float[0];
@@ -131,8 +149,49 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
         trackClutches = new boolean[centered.size()];
     }
 
+    /**
+     * 物理线程按车速和驾驶输入识别近停纯转向，行进中的转向允许松油滑行。
+     * @param throttle 当前纵向踏板，−1 至 1
+     * @param brake 当前行车制动，0 至 1
+     */
+    @Override
+    protected void applyAutoHandBrake(float throttle, float brake) {
+        var box = crossDrive;
+        crossSteering = box == null ? 0 : Math.clamp(moveInput[4] / 100f, -1f, 1f);
+        boolean steering = box != null && Math.abs(crossSteering) > .05f
+                && Math.abs(throttle) < .01 && brake < .01;
+        boolean nearStop = Math.abs(speed) < attr.staticAttribute.pivotSpeedThreshold;
+        pivotRequested = steering && nearStop && box.attr.staticAttribute.driveHoldTorque > 0;
+        // 驾驶员持续打方向时，自动驻车不能在滑行与原地转向之间插入一次手刹。
+        super.applyAutoHandBrake(steering && (!nearStop || pivotRequested) ? Math.abs(crossSteering) : throttle, brake);
+    }
+
+    /**
+     * 物理线程沿握手频道同时刷新两根输入轴的保持请求。
+     * @param box 本次接线绑定的双流箱
+     * @param drive 是否保持行驶轴
+     * @param steering 是否保持转向轴
+     */
+    public void setCrossHolds(CrossDriveSubsystem box, boolean drive, boolean steering) {
+        if (crossDrive != box) return;
+        sendSignalToTarget(crossChannel, SignalPins.DRIVE_HOLD, box, drive);
+        sendSignalToTarget(crossChannel, SignalPins.STEERING_HOLD, box, steering);
+    }
+
+    /**
+     * 物理线程读取两条履带的横向间距。
+     * @return 履带中心距，米，缺侧时为零
+     */
+    public float trackWidth() { return bindingWidth(trackBindings); }
+
+    /**
+     * 物理线程分配纵向输入。双流的转向动力由独立支路申请。
+     * @param longitudinalInput 驾驶意图，−1 至 1
+     * @return 同方向的油门请求，制动时为零
+     */
     @Override
     protected float resolveDriveIntent(float longitudinalInput) {
+        if (crossDrive != null) return TrackMath.accelerationIntent(longitudinalInput, 0, speed);
         List<TrackBinding> bindings = validBindings();
         if (bindings.size() < 2 || bindingWidth(bindings) < 0.1f) {
             return longitudinalInput;
@@ -154,6 +213,7 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
         super.distributeControlSignals();
     }
 
+    /** 物理线程分配行车制动与两侧履带离合，双流由转向输入轴建立带速差。 */
     @Override
     protected void distributeDriveControl() {
         List<TrackBinding> bindings = validBindings();
@@ -175,7 +235,7 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
 
         float vBase = computeBaseSpeed(bindings, travel);
         baseSpeed = vBase;
-        yawRateCmd = width < 0.1f ? 0f : steering * lever * vBase / width;
+        yawRateCmd = width < 0.1f || crossDrive != null ? 0f : steering * lever * vBase / width;
 
         List<TrackBinding> all = trackBindings;
         float[] brakes = new float[all.size()];
@@ -188,7 +248,7 @@ public class TrackControllerSubsystem extends AbstractGroundControllerSubsystem 
             }
             float brake = actualBrake;
             boolean clutch = true;
-            if (width >= 0.1f && lever > 0f) {
+            if (crossDrive == null && width >= 0.1f && lever > 0f) {
                 boolean inner = innerLeft ? binding.x() < 0f : binding.x() > 0f;
                 if (inner) {
                     brake = TrackMath.innerBrake(actualBrake, lever);
