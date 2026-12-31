@@ -306,7 +306,7 @@
             "subsystem.machine_max.engine": {
               "type": "machine_max:engine",
               "definition": "2s38:2s38_engine",
-              "power_output": "subsystem.machine_max.gearbox",
+              "power_output": "subsystem.machine_max.transmission",
               "speed_outputs": {
                 "engine_speed": [
                   "global",
@@ -317,7 +317,7 @@
             "subsystem.machine_max.gearbox": {
               "type": "machine_max:gearbox",
               "definition": "2s38:2s38_gearbox",
-              "power_output": "subsystem.machine_max.transmission",
+              "power_output": "subsystem.2s38.cross_drive#drive",
               "gear_outputs": {
                 "gear": [
                   "local",
@@ -329,9 +329,20 @@
               "type": "machine_max:transmission",
               "definition": "2s38:2s38_transmission",
               "power_outputs": {
-                "subsystem.machine_max.left_track": 1,
-                "subsystem.machine_max.right_track": 1
+                "subsystem.machine_max.gearbox": 1,
+                "subsystem.2s38.steering_box": 1
               }
+            },
+            "subsystem.2s38.steering_box": {
+              "type": "machine_max:gearbox",
+              "definition": "2s38:2s38_steering_box",
+              "power_output": "subsystem.2s38.cross_drive#steering"
+            },
+            "subsystem.2s38.cross_drive": {
+              "type": "machine_max:cross_drive",
+              "definition": "2s38:2s38_cross_drive",
+              "left_output": "subsystem.machine_max.left_track",
+              "right_output": "subsystem.machine_max.right_track"
             },
             "subsystem.machine_max.track_controller": {
               "type": "machine_max:track_controller",
@@ -342,6 +353,9 @@
                   "subsystem.machine_max.gearbox",
                   "subsystem.machine_max.left_track",
                   "subsystem.machine_max.right_track"
+                ],
+                "cross_control": [
+                  "subsystem.2s38.cross_drive"
                 ]
               },
               "speed_outputs": {

@@ -1,4 +1,4 @@
-"""汇总 M1A2 的正式车控试验。圆拟合取末 2.5 s 的世界坐标，速度和角速度另行测量。"""
+"""汇总单发动机双流履带车的正式车控试验。圆拟合取末 2.5 s 的世界坐标，速度和角速度另行测量。"""
 from pathlib import Path
 import argparse
 import numpy as np
@@ -97,7 +97,7 @@ def observe(folder, report):
     print(coasting.round(3).to_string())
     return readings, summary
 
-def plot(data, stats, report):
+def plot(data, stats, report, vehicle):
     """同程显示实际轨迹、横摆和离合窗口，弯中换挡以实测接合状态标记。"""
     import matplotlib
     matplotlib.use("Agg")
@@ -115,7 +115,8 @@ def plot(data, stats, report):
                          "axes.edgecolor": "#cfd9df", "text.color": ink, "xtick.color": ink, "ytick.color": ink})
     fig, axes = plt.subplots(2, 2, figsize=(13, 8.6))
     fig.subplots_adjust(top=.83, bottom=.113, wspace=.24, hspace=.42, left=.075, right=.976)
-    fig.text(.075, .94, "M1A2 SEP   /   单发动机双流转向实测", fontsize=19, weight="bold")
+    title = "M1A2 SEP" if vehicle == "m1" else vehicle.upper()
+    fig.text(.075, .94, f"{title}   /   单发动机双流转向实测", fontsize=19, weight="bold")
     fig.text(.075, .9, "正式控制器   ·   平地石块路面   ·   输入经驾驶频道送达   ·   位置、挡位、冲量按物理子步记录", fontsize=11)
     left, right, lower, spin = axes.flat
     for ax in axes.flat:
@@ -159,16 +160,19 @@ def plot(data, stats, report):
     for ax in (right, lower, spin):
         ax.legend(frameon=False, ncol=2, loc="best", fontsize=9)
     fig.text(.075, .031, "轨迹从入弯时的位置起算，虚线为倒车。半径按最后 2.5 秒的轨迹拟合。弯中加速组为满油门、55% 转向，蓝色阴影为主箱换挡，橙色为转向箱换挡。", fontsize=9)
-    fig.savefig(report / "m1-control.png", dpi=145)
+    fig.savefig(report / f"{vehicle}-control.png", dpi=145)
     plt.close(fig)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, nargs="?", default=ROOT / "run/logs/m1-control")
-    parser.add_argument("--out", type=Path, default=ROOT / "build/reports/m1-control")
+    parser.add_argument("--vehicle", choices=("m1", "2s38"), default="m1")
+    parser.add_argument("source", type=Path, nargs="?")
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--no-plot", action="store_true")
     args = parser.parse_args()
-    runs, summary = observe(args.source, args.out)
+    folder = f"{args.vehicle}-control"
+    report = args.out or ROOT / "build/reports" / folder
+    runs, summary = observe(args.source or ROOT / "run/logs" / folder, report)
     if not args.no_plot:
-        plot(runs, summary, args.out)
+        plot(runs, summary, report, args.vehicle)

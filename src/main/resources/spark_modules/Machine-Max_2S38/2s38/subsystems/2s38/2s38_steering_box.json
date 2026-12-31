@@ -1,0 +1,12 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:gearbox",
+  "basic_durability": 40,
+  "pass_damage": false,
+  "final_ratio": 1,
+  "ratios": [
+    -14, -17.5, -21.5, -26.5, -33, -41.5, -54, -65, -82, -103, -130, -165, -210, -270, -360, -480,
+    480, 360, 270, 210, 165, 130, 103, 82, 65, 54, 41.5, 33, 26.5, 21.5, 17.5, 14
+  ],
+  "switch_time": 0.08
+}

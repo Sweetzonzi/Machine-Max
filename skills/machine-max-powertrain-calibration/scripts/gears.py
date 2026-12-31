@@ -18,25 +18,16 @@ import math
 import sys
 from pathlib import Path
 
-from mmcal import (KMH, Engine, Gearbox, Motor, Transmission, drive_system,
+from mmcal import (KMH, Engine, Motor, drive_system,
                    resolve_vehicle)
+from mmcal.vehicle import longitudinal_gearing
 from mmcal.cli import add_common, flush_warnings, load_pack, pick_template
 
 
 def collect_drive(vehicle, registry) -> dict:
     """取传动三段与驱动半径；动力源缺失时 source 为 None。"""
-    gearbox_ref = next(vehicle.subsystem_refs(":gearbox"), None)
-    transmission_ref = next(vehicle.subsystem_refs(":transmission"), None)
     drive = drive_system(vehicle, registry)
-
-    if gearbox_ref:
-        gearbox = Gearbox.from_entry(
-            registry.need("subsystems", gearbox_ref[2]["definition"], gearbox_ref[0].part_id),
-            name=str(gearbox_ref[2]["definition"]))
-    else:
-        gearbox = Gearbox(1.0, [1.0], 0.0, "")
-        registry.warnings.append("整车没有 gearbox，挡位固定为 1.00")
-    transmission = Transmission.from_ref(transmission_ref[2]) if transmission_ref else None
+    gearbox, transmission = longitudinal_gearing(vehicle, registry, drive)
 
     driven_names = [e.name for e in drive["ends"]]
     notes = list(drive["notes"])

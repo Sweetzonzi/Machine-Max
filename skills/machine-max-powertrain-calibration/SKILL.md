@@ -157,7 +157,9 @@ python scripts/calibrate.py --pack Machine-Max_Civilian --template ae86
 - 用 `/mm debug telemetry start` 开录，完成工况后用 `/mm debug telemetry stop` 停止。按[行车记录仪](references/telemetry-recorder.md)核对 `t_s`、`speed_mps`、`throttle`、`rpm` 和 `gear`。
 - 油门平稳但车身抖动时，用 `b_vz` 随 `t_s` 的变化判断加速度，再对照 `aero_fwd`、`tension_n` 和 `pitch_rate`。
 
-遇到多源汇合、串并联变速箱、转向功率分流或严重打滑时，只给出能独立核对的部件参数，说明静态脚本适用范围。`calibrate.py` 和 `gears.py` 在检测到多动力源或多箱时会注明适用范围。整车表现以实测为准。
+单台内燃机经刚性分动箱驱动行驶箱和转向箱、双流箱直连两条履带且履带车控能保持转向轴时，`calibrate.py` 和 `gears.py` 按直行估算。总减速比取行驶支路分动比、主挡比、主箱尾牙、双流箱 `drive_ratio` 的乘积。转向箱按空挡处理。转弯、滑行补油、原地转向和保持力矩是否充足都要实测。
+
+多源汇合、其他串并联变速箱、独立转向动力源或严重打滑时，只给出能独立核对的部件参数，并注明脚本的适用范围。
 
 ## 完成后的自检
 

@@ -1,4 +1,6 @@
 {
+  "subsystem.2s38.steering_box": "转向变速箱",
+  "subsystem.2s38.cross_drive": "双流传动箱",
   "2s38.2s38_hull": "2S38 车体",
   "interact.2s38.driver_hatch": "进入驾驶座",
   "interact.2s38.gunner_hatch": "进入炮手座",

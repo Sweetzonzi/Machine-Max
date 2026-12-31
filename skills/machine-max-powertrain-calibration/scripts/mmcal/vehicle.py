@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from .driveline import DriveEnd, Material
+from .driveline import DriveEnd, Gearbox, Material, Transmission
 from .geometry import load_geo, wheel_material, wheel_radii
 from .pack import Entry, Pack, Registry, model_path
 
@@ -144,9 +144,6 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
     sources = sum(1 for kind in (":engine", ":motor") for _ in vehicle.subsystem_refs(kind))
     boxes = sum(1 for _ in vehicle.subsystem_refs(":gearbox"))
     transfers = sum(1 for _ in vehicle.subsystem_refs(":transmission"))
-    if sources > 1 or boxes > 1 or transfers > 1:
-        notes.append(f"检测到 {sources} 个动力源、{boxes} 个变速箱、{transfers} 个传动箱。"
-                     "报告只按单源、单变速箱、单传动箱估算，不能据此验收整车性能。")
     # 常规车型通过同一部件内的子系统名接线。只把从动力源可达的端点计入驱动轴荷。
     nodes = {(sp.part_id, name): ref for sp in vehicle.sub_parts
              for name, ref in sp.subsystems.items()}
@@ -182,10 +179,19 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
             if prior != key and target.get("type") != "machine_max:transmission":
                 raise SystemExit(f"{prior[1]} 和 {key[1]} 重复占用 {name}#{pin}，多源请先通过分动箱汇合")
             pending.append((key[0], name))
+    straight = None
     if cross_inputs:
-        raise SystemExit(f"双流箱已接入 {sorted(cross_inputs)}。左右轴速还取决于转向输入与保持状态，无法静态折算极速")
-    if boxes > 1:
+        if (sources, boxes, transfers) == (1, 2, 1):
+            straight = _straight_cross_drive(vehicle, registry, nodes, occupied)
+        if straight is None:
+            raise SystemExit(f"双流箱已接入 {sorted(cross_inputs)}。无法确定直行时的两轴状态，无法静态折算极速")
+        notes.append("单机双流按转向箱空挡、转向轴保持、两侧等速估算直行，固定减速比含分动和双流箱。"
+                     "转向、离合滑摩和保持力矩是否充足需整车实测。")
+    elif boxes > 1:
         raise SystemExit("多个变速箱的接合状态和挡位组合无法用单箱标定表表达")
+    elif sources > 1 or transfers > 1:
+        notes.append(f"检测到 {sources} 个动力源、{boxes} 个变速箱、{transfers} 个传动箱。"
+                     "报告只按单源、单变速箱、单传动箱估算，不能据此验收整车性能。")
     if transfers > 1:
         terminal = []
         for sp, name, ref in vehicle.subsystem_refs(":transmission"):
@@ -241,7 +247,61 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
     notes.append(f"履带 {len(ends)} 条、成员轮 {len([sp for sp in vehicle.sub_parts if wheel_radii(sp)])} 个"
                  f"全部走履带材质的滚阻与摩擦，与轮面碰撞箱的材质无关")
     return dict(kind="track", ends=ends, radius=radii[-1], radii=radii,
-                total=len(track_refs), notes=notes)
+                total=len(track_refs), notes=notes, straight=straight)
+
+
+def _straight_cross_drive(vehicle, registry, nodes, occupied):
+    """按引脚选择单机刚性分流的直行主箱，转向轴保持时将两段固定速比折算到履带端。"""
+    engine = next(vehicle.subsystem_refs(":engine"), None)
+    part, split_name, split = next(vehicle.subsystem_refs(":transmission"))
+    pid = part.part_id
+    if not engine or engine[0].part_id != pid or engine[2].get("power_output") != split_name:
+        return None
+    branches = split["power_outputs"]
+    boxes = {name: (sp, name, ref) for sp, name, ref in vehicle.subsystem_refs(":gearbox")
+             if sp.part_id == pid}
+    if len(branches) != 2 or branches.keys() != boxes.keys() or min(branches.values()) <= 0:
+        return None
+    for sp, name, cross in vehicle.subsystem_refs(":cross_drive"):
+        main = occupied.get((pid, name, "drive"))
+        aux = occupied.get((pid, name, "steering"))
+        if sp.part_id != pid or not main or not aux or {main[1], aux[1]} != boxes.keys():
+            continue
+        tracks = {cross["left_output"], cross["right_output"]}
+        if len(tracks) != 2 or any(nodes[pid, end]["type"] not in
+                                   ("machine_max:track_driver", "machine_max:track_drive") for end in tracks):
+            return None
+        controlled = tracks | {engine[1], main[1]}
+        controllers = (ref.get("control_outputs", {}) for owner, _, ref in vehicle.subsystem_refs(":track_controller")
+                       if owner.part_id == pid)
+        if not any(name in out.get("cross_control", ()) and controlled.issubset(out.get("car_control", ()))
+                   for out in controllers):
+            return None
+        splitter = registry.need("subsystems", split["definition"], pid).data
+        mixer = registry.need("subsystems", cross["definition"], pid).data
+        ratio = branches[main[1]] * mixer.get("drive_ratio", 1)
+        if splitter.get("mode") != "rigid" or mixer.get("steering_hold_torque", 0) <= 0 or ratio <= 0:
+            return None
+        return boxes[main[1]], Transmission(dict.fromkeys(sorted(tracks), ratio),
+                                            f"{split['definition']} × {cross['definition']}#drive")
+    return None
+
+
+def longitudinal_gearing(vehicle, registry, drive):
+    """根据驱动端解析直行变速箱与固定传动比，直驱时按单速计算。"""
+    if drive.get("straight"):
+        gearbox_ref, transmission = drive["straight"]
+    else:
+        gearbox_ref = next(vehicle.subsystem_refs(":gearbox"), None)
+        ends = {end.name for end in drive["ends"]}
+        transmission = next((Transmission.from_ref(ref) for _, _, ref in vehicle.subsystem_refs(":transmission")
+                             if ends.intersection(ref["power_outputs"])), None)
+    if not gearbox_ref:
+        registry.warnings.append("整车没有 gearbox，挡位固定为 1.00")
+        return Gearbox(1.0, [1.0], 0.0, ""), transmission
+    part, _, ref = gearbox_ref
+    entry = registry.need("subsystems", ref["definition"], part.part_id)
+    return Gearbox.from_entry(entry, name=ref["definition"]), transmission
 
 
 def contact_material(vehicle: Vehicle, registry: Registry, drive: dict):

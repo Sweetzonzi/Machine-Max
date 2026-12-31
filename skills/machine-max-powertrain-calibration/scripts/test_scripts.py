@@ -741,6 +741,40 @@ class TrackTest(unittest.TestCase):
         drive = mmcal.drive_system(vehicle, registry)
         self.assertTrue(any("2 个动力源" in note and "验收" in note for note in drive["notes"]))
 
+    def test_straight_cross_drive_follows_pins(self):
+        systems = {
+            "engine": dict(type="machine_max:engine", definition="engine", power_output="split"),
+            "split": dict(type="machine_max:transmission", definition="split", power_outputs={"aux": 4, "main": 2}),
+            "aux": dict(type="machine_max:gearbox", definition="aux", power_output="mix#steering"),
+            "main": dict(type="machine_max:gearbox", definition="main", power_output="mix#drive"),
+            "mix": dict(type="machine_max:cross_drive", definition="mix", left_output="left", right_output="right"),
+            "control": dict(type="machine_max:track_controller", control_outputs={
+                "car_control": ["engine", "main", "left", "right"], "cross_control": ["mix"]})
+        }
+        parts = [SimpleNamespace(part_id="hull", subsystems=systems, hitboxes={})]
+        for side in ("left", "right"):
+            systems[side] = dict(type="machine_max:track_driver", definition="track", connector="hull_" + side)
+            parts.append(SimpleNamespace(name=side, subsystems={}, hitboxes={"wheel": {"type": "wheel"}},
+                                         geo={"wheel": [{"size": [4, 16, 16]}]}))
+        vehicle = mmcal.Vehicle("fixture", Path("fixture.json"), parts)
+        definitions = {"engine": dict(idle_rpm=600, torque_curve={"600": 100, "3000": 100}),
+                       "split": dict(mode="rigid"), "main": dict(final_ratio=5, ratios=[0, 2]),
+                       "mix": dict(steering_hold_torque=100, drive_ratio=3), "track": {}}
+        registry = SimpleNamespace(need=lambda kind, key, part: SimpleNamespace(
+            data=definitions[key], pack=SimpleNamespace(namespace="fixture"), path=Path(key)))
+        drive = gears.collect_drive(vehicle, registry)
+        self.assertEqual(drive["gearbox"].source, "main")
+        self.assertEqual(drive["gearbox"].final_ratio, 5)
+        self.assertEqual(drive["trans_ratio"], 6)
+        self.assertEqual(drive["transmission"].ratios, {"left": 6, "right": 6})
+        for data, key, value in [(definitions["split"], "mode", "open"), (definitions["mix"], "steering_hold_torque", 0),
+                                 (systems["control"]["control_outputs"], "cross_control", [])]:
+            with self.subTest(key=key):
+                saved, data[key] = data[key], value
+                with self.assertRaisesRegex(SystemExit, "双流箱"):
+                    mmcal.drive_system(vehicle, registry)
+                data[key] = saved
+
     def test_cross_drive_requires_both_axis_conditions(self):
         registry = mmcal.Registry()
         registry.load_root(PACK_ROOT)

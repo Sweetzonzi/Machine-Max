@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.util.PPhase;
+import com.jme3.math.Quaternion;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.energy.powertrain.PowertrainFrame;
@@ -9,6 +10,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
+import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehiclePlacementService;
 import io.github.sweetzonzi.machine_max.external.MMDynamicRes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -70,16 +72,37 @@ public final class CrossDriveControlGameTest {
      */
     @GameTest(template = "part_foundation", batch = "mmCrossControl", timeoutTicks = 850)
     public static void singleEngineSteering(GameTestHelper helper) {
+        runTrials(helper, "m1a2_sep");
+    }
+
+    /**
+     * 主线程在独立批次用 2S38 的正式部件复跑相同驾驶输入。
+     * @param helper 测试场景与断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmCrossControl2S38", timeoutTicks = 850)
+    public static void steering2S38(GameTestHelper helper) {
+        runTrials(helper, "2s38");
+    }
+
+    /**
+     * 主线程为同一车型铺设平路，按驾驶场景分别采样并清理试车台。
+     * @param helper 测试场景与断言入口
+     * @param model 随包车型的命名空间与模板名
+     */
+    private static void runTrials(GameTestHelper helper, String model) {
         var level = helper.getLevel();
         boolean isolated = level.getServer() instanceof GameTestServer;
         BlockPos base = isolated ? new BlockPos(-640, 180, 704) : helper.absolutePos(new BlockPos(0, 22, 0));
+        var data = Objects.requireNonNull(MMDynamicRes.TEMPLATES.get(ResourceLocation.fromNamespaceAndPath(model, model)));
+        var placement = new VehiclePlacementService(level, data);
         var lanes = new ArrayList<Trial>();
+        var vehicles = new ArrayList<VehicleCore>();
         var forced = new HashSet<ChunkPos>();
         var laid = new ArrayList<BlockPos>();
         Runnable cleanup = () -> {
-            for (var t : lanes) {
-                t.done = true;
-                if (ObjectManager.isVehicleRegistered(t.vehicle)) ObjectManager.removeVehicle(t.vehicle, false);
+            for (var t : lanes) t.done = true;
+            for (var vehicle : vehicles) {
+                if (ObjectManager.isVehicleRegistered(vehicle)) ObjectManager.removeVehicle(vehicle, false);
             }
             for (var p : laid) if (level.getBlockState(p).is(Blocks.STONE)) level.removeBlock(p, false);
             laid.clear();
@@ -118,9 +141,12 @@ public final class CrossDriveControlGameTest {
                     level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState());
                     laid.add(p);
                 }
-                var trial = new Trial(helper, run, origin);
-                lanes.add(trial);
-                helper.assertTrue(ObjectManager.addVehicle(trial.vehicle), "试车登记失败 " + run);
+                // 对齐车体参考根，模板保存时的世界朝向不参与跑道布置。
+                var vehicle = placement.instantiateAndAdd(PartRestoreMode.FULL_STATE,
+                        Vec3.atCenterOf(origin).add(0, .75, 0), Quaternion.IDENTITY, true);
+                helper.assertTrue(vehicle != null, "试车登记失败 " + run);
+                vehicles.add(vehicle);
+                lanes.add(new Trial(vehicle, model, run, origin));
             }
             for (var trial : lanes) trial.start();
         } catch (RuntimeException | Error failure) {
@@ -140,6 +166,7 @@ public final class CrossDriveControlGameTest {
     }
 
     private static final class Trial {
+        final String model;
         final Run run;
         final VehicleCore vehicle;
         final BlockPos origin;
@@ -151,7 +178,7 @@ public final class CrossDriveControlGameTest {
                 "step,t,x,z,h,v,yaw,gas,steer,parking,rpm,opening,main,aux,md,ms,cd,cs,D,S,HD,HS,JD,JS,Jmain,Jsteer,omegaL,omegaR\n");
         volatile boolean done;
         Throwable failure;
-        double time, yaw, after, forward, lateral, worldForward, nextInput;
+        double time, yaw, after, forward, lateral, worldForward, nextInput, startX, startZ;
         boolean parked;
         double coastEntry, coastRise, firstYaw, releasedOpening;
         boolean assisted;
@@ -160,21 +187,27 @@ public final class CrossDriveControlGameTest {
         boolean switching;
         final boolean pivot;
 
-        Trial(GameTestHelper helper, Run run, BlockPos origin) {
+        /**
+         * 主线程从已登记的整车取得驾驶和采样对象。
+         * @param vehicle 按跑道朝向放置的载具
+         * @param model 随包车型的命名空间
+         * @param run 驾驶场景
+         * @param origin 跑道起点的路面方块坐标
+         */
+        Trial(VehicleCore vehicle, String model, Run run, BlockPos origin) {
+            this.model = model;
             this.origin = origin;
             this.run = run;
             pivot = run == Run.LEFT || run == Run.RIGHT;
-            var data = Objects.requireNonNull(MMDynamicRes.TEMPLATES.get(ResourceLocation.parse("m1a2_sep:m1a2_sep")));
-            vehicle = new VehicleCore(helper.getLevel(), data.instantiate(helper.getLevel()), PartRestoreMode.FULL_STATE);
-            vehicle.setPos(Vec3.atCenterOf(origin).add(0, .75 - data.min.y, 0));
+            this.vehicle = vehicle;
             controller = vehicle.getSubsystemController().getAllSubsystems().stream()
                     .filter(TrackControllerSubsystem.class::isInstance).map(TrackControllerSubsystem.class::cast)
                     .findFirst().orElseThrow();
             var hull = controller.getSubPart();
             main = (GearboxSubsystem) hull.findOwnSubsystem("subsystem.machine_max.gearbox");
-            steer = (GearboxSubsystem) hull.findOwnSubsystem("subsystem.m1a2_sep.steering_box");
+            steer = (GearboxSubsystem) hull.findOwnSubsystem("subsystem." + model + ".steering_box");
             engine = (EngineSubsystem) hull.findOwnSubsystem("subsystem.machine_max.engine");
-            cross = (CrossDriveSubsystem) hull.findOwnSubsystem("subsystem.m1a2_sep.cross_drive");
+            cross = (CrossDriveSubsystem) hull.findOwnSubsystem("subsystem." + model + ".cross_drive");
         }
 
         /** 主线程在试车入世后建立驾驶信号。 */
@@ -233,7 +266,13 @@ public final class CrossDriveControlGameTest {
             last = f.worldStep();
             var body = controller.getSubPart().body;
             var pos = body.getPhysicsLocationDp(null);
-            double x = pos.x - origin.getX() - .5, z = origin.getZ() + .5 - pos.z;
+            if (pos.y < origin.getY() + 1) throw new AssertionError(run + " 车体落到跑道以下 " + pos);
+            // 放置锚点是包围盒底心，位移以车体自身的起始位置为准。
+            if (time == 0) {
+                startX = pos.x;
+                startZ = pos.z;
+            }
+            double x = pos.x - startX, z = startZ - pos.z;
             double rate = body.getAngularVelocity(null).y;
             double d = f.boxInputOmega(cross, DRIVE), s = f.boxInputOmega(cross, STEERING);
             double hd = f.holdCapacity(cross, DRIVE), hs = f.holdCapacity(cross, STEERING);
@@ -296,10 +335,11 @@ public final class CrossDriveControlGameTest {
 
         /** 主线程保存轨迹与挡位时序。 */
         void report() {
-            MachineMax.LOGGER.info("M1Control {} t={} turn={} drive={} held={} shifts={} reverse={} gaps={} yaw={} x={} z={} error={}",
-                    run, time, turning, driven, held, shifts, reverseGears, gaps, yaw, lateral, worldForward, failure);
+            MachineMax.LOGGER.info("CrossControl {} {} t={} turn={} drive={} held={} shifts={} reverse={} gaps={} yaw={} x={} z={} error={}",
+                    model, run, time, turning, driven, held, shifts, reverseGears, gaps, yaw, lateral, worldForward, failure);
             try {
-                Files.writeString(Files.createDirectories(Path.of("logs/m1-control")).resolve(run + ".csv"), csv);
+                String folder = model.equals("m1a2_sep") ? "m1-control" : model + "-control";
+                Files.writeString(Files.createDirectories(Path.of("logs", folder)).resolve(run + ".csv"), csv);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -325,7 +365,10 @@ public final class CrossDriveControlGameTest {
                 helper.assertTrue(releasedOpening == 0, run + " 松舵后油门残留 " + releasedOpening);
             }
             if (run == Run.ACCEL) helper.assertTrue(shifts > 0, "未出现转向支路接合时的主箱换挡");
-            if (run == Run.REVERSE) helper.assertTrue(Integer.bitCount(reverseGears) > 1, "倒挡未升挡");
+            if (run == Run.REVERSE) {
+                helper.assertTrue(reverseGears != 0, "倒挡没有向履带传力");
+                if (model.equals("m1a2_sep")) helper.assertTrue(Integer.bitCount(reverseGears) > 1, "倒挡未升挡");
+            }
         }
     }
 }

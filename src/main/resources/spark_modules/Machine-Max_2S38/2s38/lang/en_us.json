@@ -1,4 +1,6 @@
 {
+  "subsystem.2s38.steering_box": "Steering Gearbox",
+  "subsystem.2s38.cross_drive": "Cross-Drive Unit",
   "2s38.2s38_hull": "2S38 Hull",
   "interact.2s38.driver_hatch": "Enter Driver Seat",
   "interact.2s38.gunner_hatch": "Enter Gunner Seat",
