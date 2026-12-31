@@ -21,6 +21,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -38,7 +39,7 @@ import java.util.UUID;
 /**
  * 客户端主线程独占。每个安装位持有一个工作声，每个挂点与效果组合持有独立发射器，
  * 并维护供屏幕空间光照读取的平滑负载与按挂点登记的瞬态点火闪光。
- * 瞬发样本不持有设备引用，持续效果退出时让在场粒子自然排空。
+ * 点火闪焰发射器在排空前持续跟随挂点，粒子所处空间由内容包模板决定；持续效果退出时让在场粒子自然排空。
  */
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public final class ThrusterEffects implements ThrusterPresentation {
@@ -48,6 +49,7 @@ public final class ThrusterEffects implements ThrusterPresentation {
 
     private final IdentityHashMap<ThrusterSubsystem, Source> active = new IdentityHashMap<>();
     private final IdentityHashMap<Level, List<IgnitionFlash>> ignitionFlashes = new IdentityHashMap<>();
+    private final List<IgnitionEmitter> ignitionEmitters = new ArrayList<>();
     private final com.jme3.math.Vector3f exhaustJmeScratch = new com.jme3.math.Vector3f();
     private final Vector3f exhaustJomlScratch = new Vector3f();
 
@@ -93,7 +95,7 @@ public final class ThrusterEffects implements ThrusterPresentation {
             recordIgnitionFlash(device, install.getLocator(), main, ignitionLight);
         }
         if (!effects.isEmpty()) {
-            flash(device, main, effects, ignition.impulse(), thrust, load);
+            flash(device, install.getLocator(), main, effects, ignition.impulse(), thrust, load);
         }
         for (String extra : install.getExtraLocators()) {
             var pose = transform(device, extra, 1f);
@@ -102,7 +104,7 @@ public final class ThrusterEffects implements ThrusterPresentation {
                 recordIgnitionFlash(device, extra, pose, ignitionLight);
             }
             if (!effects.isEmpty()) {
-                flash(device, pose, effects, ignition.impulse(), thrust, load);
+                flash(device, extra, pose, effects, ignition.impulse(), thrust, load);
             }
         }
     }
@@ -137,19 +139,22 @@ public final class ThrusterEffects implements ThrusterPresentation {
      * 客户端主线程在单个挂点创建点火发射器。
      *
      * @param device 本台推进器
+     * @param locator 喷口挂点名
      * @param pose 挂点的动画世界位姿
      * @param ids 点火效果资源
      * @param impulse 起步冲量，N·s
      * @param thrust 首段推力，N
      * @param load 点火负载，范围 [0, 1]
      */
-    private static void flash(ThrusterSubsystem device, Transform pose, List<ResourceLocation> ids,
-                              float impulse, float thrust, float load) {
+    private void flash(ThrusterSubsystem device, String locator, Transform pose, List<ResourceLocation> ids,
+                       float impulse, float thrust, float load) {
         for (var id : ids) {
             var base = ParticleDefinitionLoader.getInstance().getDefinition(id);
             if (base == null) continue;
             var instance = ThrusterParameters.create(true, base, device.getLevel(), impulse, thrust, load, true);
-            emit(device, pose, instance, null);
+            var previous = base.getEmitterPreset().hasLocalPosition() ? transform(device, locator, 0f) : null;
+            emit(device, pose, instance, previous);
+            ignitionEmitters.add(new IgnitionEmitter(device, locator, instance, device.getLevel().getGameTime()));
         }
     }
 
@@ -180,6 +185,7 @@ public final class ThrusterEffects implements ThrusterPresentation {
         for (var source : active.values()) source.stop();
         active.clear();
         ignitionFlashes.clear();
+        ignitionEmitters.clear();
     }
 
     /**
@@ -260,11 +266,15 @@ public final class ThrusterEffects implements ThrusterPresentation {
         }
     }
 
-    /** 客户端主线程在宿主退出模拟或世界切换时收回未再刷新的设备并清理过期点火光。 */
-    @SubscribeEvent
+    /**
+     * 客户端主线程在宿主退出模拟或世界切换时收回未再刷新的设备并清理过期点火光。
+     * 优先级高于默认订阅，保证点火闪焰在 Spark 粒子管理器 tick 发射前先更新到当前挂点位姿。
+     */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void tick(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
         if (mc.isPaused()) return;
+        INSTANCE.updateIgnitionEmitters(mc);
         if (mc.level != null) {
             List<IgnitionFlash> list = INSTANCE.ignitionFlashes.get(mc.level);
             if (list != null) {
@@ -279,6 +289,33 @@ public final class ThrusterEffects implements ThrusterPresentation {
             source.stop();
             return true;
         });
+    }
+
+    /**
+     * 客户端主线程按 tick 把仍在排空的点火闪焰发射器追到当前挂点位姿，与尾焰共用同一套帧间插值历史。
+     * 宿主离开、被摧毁或挂点消失时停在最后一次位姿继续燃尽；同一游戏刻只写入一次历史。
+     *
+     * @param mc 客户端实例，读取当前维度与游戏刻
+     */
+    private void updateIgnitionEmitters(Minecraft mc) {
+        if (ignitionEmitters.isEmpty() || mc.level == null) return;
+        Level level = mc.level;
+        long now = level.getGameTime();
+        for (int i = ignitionEmitters.size() - 1; i >= 0; i--) {
+            IgnitionEmitter entry = ignitionEmitters.get(i);
+            if (entry.instance.isExpired() || entry.level != level) {
+                ignitionEmitters.remove(i);
+                continue;
+            }
+            if (entry.updatedTick == now) continue;
+            entry.updatedTick = now;
+            if (entry.device.getLevel() != level || entry.device.isDestroyed()) continue;
+            Transform pose = transform(entry.device, entry.locator, 1f);
+            if (pose != null) {
+                entry.instance.updateTransform(SparkMathKt.toMatrix4f(pose));
+                entry.instance.setVelocity(SparkMathKt.toVec3(entry.device.getSubPart().getLinearVelocity()));
+            }
+        }
     }
 
     /** 客户端主线程退出当前世界时停止该世界的声源、尾焰与点火光。 */
@@ -342,6 +379,23 @@ public final class ThrusterEffects implements ThrusterPresentation {
             this.startGameTime = startGameTime;
             this.fallbackOrigin = fallbackOrigin;
             this.fallbackExhaust = fallbackExhaust;
+        }
+    }
+
+    /** 单束点火闪焰的在场发射器；记录所在维度与最近写入位姿的游戏刻，避免同一 tick 重复推进插值历史。 */
+    private static final class IgnitionEmitter {
+        final ThrusterSubsystem device;
+        final String locator;
+        final ParticleEmitterInstance instance;
+        final Level level;
+        long updatedTick;
+
+        IgnitionEmitter(ThrusterSubsystem device, String locator, ParticleEmitterInstance instance, long updatedTick) {
+            this.device = device;
+            this.locator = locator;
+            this.instance = instance;
+            this.level = device.getLevel();
+            this.updatedTick = updatedTick;
         }
     }
 
