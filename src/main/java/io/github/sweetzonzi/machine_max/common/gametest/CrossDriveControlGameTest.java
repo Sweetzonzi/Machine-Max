@@ -85,6 +85,24 @@ public final class CrossDriveControlGameTest {
     }
 
     /**
+     * 主线程以 MT-LB 正式底盘验证双流转向、滑行与原地转向。
+     * @param helper 测试场景与断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmCrossControlMTLB", timeoutTicks = 850)
+    public static void steeringMTLB(GameTestHelper helper) {
+        runTrials(helper, "mtlb");
+    }
+
+    /**
+     * 主线程以 T-90A 正式整车验证双流转向、滑行与原地转向。
+     * @param helper 测试场景与断言入口
+     */
+    @GameTest(template = "part_foundation", batch = "mmCrossControlT90A", timeoutTicks = 850)
+    public static void steeringT90A(GameTestHelper helper) {
+        runTrials(helper, "t90a");
+    }
+
+    /**
      * 主线程为同一车型铺设平路，按驾驶场景分别采样并清理试车台。
      * @param helper 测试场景与断言入口
      * @param model 随包车型的命名空间与模板名

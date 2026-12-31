@@ -1,4 +1,6 @@
 {
+  "subsystem.mtlb.steering_box": "Steering Gearbox",
+  "subsystem.mtlb.cross_drive": "Cross-Drive Unit",
   "subsystem.mtlb.main_launcher": "Machine Gun",
   "subsystem.mtlb.main_rack": "Machine Gun Ammo Rack",
   "subsystem.mtlb.main_loader": "Machine Gun Autoloader",

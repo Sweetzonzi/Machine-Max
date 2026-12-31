@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
+VEHICLES = {"m1": "M1A2 SEP", "2s38": "2S38", "mtlb": "MT-LB", "t90a": "T-90A"}
 RUNS = ("SLOW", "MEDIUM", "FAST", "SPRINT", "ACCEL", "REVERSE", "LEFT", "RIGHT")
 NAMES = ("低速", "中速", "高速", "冲刺", "弯中加速", "倒车", "原地左转", "原地右转")
 
@@ -115,7 +116,7 @@ def plot(data, stats, report, vehicle):
                          "axes.edgecolor": "#cfd9df", "text.color": ink, "xtick.color": ink, "ytick.color": ink})
     fig, axes = plt.subplots(2, 2, figsize=(13, 8.6))
     fig.subplots_adjust(top=.83, bottom=.113, wspace=.24, hspace=.42, left=.075, right=.976)
-    title = "M1A2 SEP" if vehicle == "m1" else vehicle.upper()
+    title = VEHICLES[vehicle]
     fig.text(.075, .94, f"{title}   /   单发动机双流转向实测", fontsize=19, weight="bold")
     fig.text(.075, .9, "正式控制器   ·   平地石块路面   ·   输入经驾驶频道送达   ·   位置、挡位、冲量按物理子步记录", fontsize=11)
     left, right, lower, spin = axes.flat
@@ -166,7 +167,7 @@ def plot(data, stats, report, vehicle):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--vehicle", choices=("m1", "2s38"), default="m1")
+    parser.add_argument("--vehicle", choices=VEHICLES, default="m1")
     parser.add_argument("source", type=Path, nargs="?")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--no-plot", action="store_true")

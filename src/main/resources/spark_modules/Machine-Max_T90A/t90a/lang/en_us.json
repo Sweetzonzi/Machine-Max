@@ -1,4 +1,6 @@
 {
+  "subsystem.t90a.steering_box": "Steering Gearbox",
+  "subsystem.t90a.cross_drive": "Cross-Drive Unit",
   "paint.t90a.olive": "Olive",
   "paint.t90a.green": "Military Green",
   "t90a.t90a": "T-90A Main Battle Tank",

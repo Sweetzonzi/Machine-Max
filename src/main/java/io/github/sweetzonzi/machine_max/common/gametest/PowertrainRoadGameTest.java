@@ -103,9 +103,10 @@ public final class PowertrainRoadGameTest {
             forced.clear();
         };
         helper.runAtTickTime(310, cleanup);
+        // DRIVE 用单流履带车验证转向时内侧分离、外侧传力，双流车型由 CrossDriveControlGameTest 覆盖。
         var templates = switch (mode) {
             case REVERSE -> List.of("machine_max:mini_ev", "machine_max:ae86", "machine_max:ae86");
-            case DRIVE -> List.of("machine_max:mini_ev", "machine_max:ae86", "mtlb:mtlb", "machine_max:ae86");
+            case DRIVE -> List.of("machine_max:mini_ev", "machine_max:ae86", "type59:type59", "machine_max:ae86");
             case CREEP -> List.of("machine_max:ae86", "machine_max:ae86", "machine_max:mini_ev");
             case SHIFT, BRAKE -> List.of("machine_max:ae86");
         };

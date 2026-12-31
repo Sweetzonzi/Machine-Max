@@ -1,0 +1,15 @@
+{
+  "$schema": "../../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
+  "type": "machine_max:track_controller",
+  "sounds": {
+    "fmod": {
+      "bank": "machine_max:basic_vehicle_sounds",
+      "handbrake": "event:/Default_Vehicles/Cabin_Movements/lever_pull"
+    }
+  },
+  "basic_durability": 20,
+  "pass_damage": false,
+  "min_turning_radius": 3.4,
+  "pivot_yaw_rate": 45,
+  "max_lateral_acceleration": 6.0
+}

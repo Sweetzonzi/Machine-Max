@@ -1,6 +1,6 @@
 {
   "$schema": "../docs/zh_cn/schemas/subsystem/subsystem_static_attr.schema.json",
   "type": "machine_max:transmission",
-  "mode": "open",
+  "mode": "rigid",
   "basic_durability": 80
 }

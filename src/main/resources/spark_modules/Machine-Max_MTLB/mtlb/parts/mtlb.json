@@ -916,7 +916,7 @@
           "subsystem.machine_max.engine": {
             "type": "machine_max:engine",
             "definition": "mtlb:mtlb_engine",
-            "power_output": "subsystem.machine_max.gearbox",
+            "power_output": "subsystem.machine_max.transmission",
             "speed_outputs": {
               "engine_speed": [
                 "global",
@@ -927,7 +927,7 @@
           "subsystem.machine_max.gearbox": {
             "type": "machine_max:gearbox",
             "definition": "mtlb:mtlb_gearbox",
-            "power_output": "subsystem.machine_max.transmission",
+            "power_output": "subsystem.mtlb.cross_drive#drive",
             "gear_outputs": {
               "gear": [
                 "local",
@@ -939,9 +939,20 @@
             "type": "machine_max:transmission",
             "definition": "mtlb:mtlb_transmission",
             "power_outputs": {
-              "subsystem.machine_max.left_track": 1,
-              "subsystem.machine_max.right_track": 1
+              "subsystem.machine_max.gearbox": 1,
+              "subsystem.mtlb.steering_box": 1
             }
+          },
+          "subsystem.mtlb.steering_box": {
+            "type": "machine_max:gearbox",
+            "definition": "mtlb:mtlb_steering_box",
+            "power_output": "subsystem.mtlb.cross_drive#steering"
+          },
+          "subsystem.mtlb.cross_drive": {
+            "type": "machine_max:cross_drive",
+            "definition": "mtlb:mtlb_cross_drive",
+            "left_output": "subsystem.machine_max.left_track",
+            "right_output": "subsystem.machine_max.right_track"
           },
           "subsystem.machine_max.driver_seat": {
             "type": "machine_max:seat",
@@ -1089,13 +1100,16 @@
           },
           "subsystem.machine_max.track_controller": {
             "type": "machine_max:track_controller",
-            "definition": "machine_max:track_controller_standard",
+            "definition": "mtlb:mtlb_track_controller",
             "control_outputs": {
               "car_control": [
                 "subsystem.machine_max.engine",
                 "subsystem.machine_max.gearbox",
                 "subsystem.machine_max.left_track",
                 "subsystem.machine_max.right_track"
+              ],
+              "cross_control": [
+                "subsystem.mtlb.cross_drive"
               ]
             },
             "speed_outputs": {

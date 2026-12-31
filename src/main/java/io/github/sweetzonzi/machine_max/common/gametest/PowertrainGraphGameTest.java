@@ -97,9 +97,13 @@ public final class PowertrainGraphGameTest {
                 .outputs.getFirst().target;
     }
 
+    /**
+     * 主线程核验直驱电动车与单流履带车的开放差速器、轮端连接及双向查询。
+     * @param helper 测试场景与断言入口
+     */
     @GameTest(template = "part_foundation", batch = BATCH)
     public static void stockElectricAndTrackedOutputs(GameTestHelper helper) {
-        for (String name : List.of("mini_ev_hull", "mtlb:mtlb")) {
+        for (String name : List.of("mini_ev_hull", "type59:type59_hull")) {
             boolean electric = name.equals("mini_ev_hull");
             var vehicle = new VehicleCore(helper.getLevel(), part(helper, name));
             try {
@@ -111,7 +115,7 @@ public final class PowertrainGraphGameTest {
                 else {
                     var gear = entries.stream().filter(e -> e.kind == Kind.GEAR).findFirst().orElseThrow();
                     check(target(entries, source.system).equals(gear.key)
-                            && target(entries, gear.system).equals(box.key), "MT-LB 传动链断开");
+                            && target(entries, gear.system).equals(box.key), "单流履带车传动链断开");
                 }
                 Set<Key> driven = new HashSet<>();
                 for (var edge : box.outputs) {

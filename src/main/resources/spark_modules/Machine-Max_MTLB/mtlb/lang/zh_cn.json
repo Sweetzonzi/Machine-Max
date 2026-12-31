@@ -1,4 +1,6 @@
 {
+  "subsystem.mtlb.steering_box": "转向变速箱",
+  "subsystem.mtlb.cross_drive": "双流传动箱",
   "subsystem.mtlb.main_launcher": "机枪",
   "subsystem.mtlb.main_rack": "机枪弹药架",
   "subsystem.mtlb.main_loader": "机枪自动装弹机",
