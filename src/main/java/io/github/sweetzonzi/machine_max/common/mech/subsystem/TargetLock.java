@@ -9,6 +9,8 @@ import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.network.payload.TargetLockClearPayload;
 import io.github.sweetzonzi.machine_max.network.payload.TargetLockPayload;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
@@ -17,12 +19,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * 一个子系统持有一份锁。服务端管理获取和保持，客户端按同步身份解析目标。
  * 只有本地操作的宿主需要发布观测。所有方法都在所属世界的主线程执行。
  */
 public final class TargetLock {
+    private static volatile Consumer<ResourceLocation> targetSoundPlayer;
     private static final int REQUEST_INTERVAL_TICKS = 2;
     private static final int AUTO_RETRY_TICKS = 10;
     private final ITargetLockHost host;
@@ -145,6 +149,30 @@ public final class TargetLock {
         holdRange = 0.0;
         if (host.getLevel().isClientSide()) invalidateContacts();
         else if (hadLock) host.onTargetLockChanged(null);
+    }
+
+    /**
+     * 客户端初始化时安装提示音播放器，播放请求由客户端主线程发出。
+     *
+     * @param playback 按事件资源 ID 播放无距离衰减的本地提示音
+     */
+    public static void installTargetSoundPlayer(Consumer<ResourceLocation> playback) {
+        targetSoundPlayer = playback;
+    }
+
+    /**
+     * 客户端主线程应用增量。同步回调更新锁定身份，整批写入前后均由本地玩家控制时才播放提示音。
+     *
+     * @param data 宿主的同步数据
+     * @param values 本轮合并并校验过的字段，乘员与锁定身份可按任意顺序到达
+     */
+    void applyClientDelta(SynchedEntityData data, List<SynchedEntityData.DataValue<?>> values) {
+        var sounds = host.localTargetSounds();
+        TargetIdentity before = identity;
+        data.assignValues(values);
+        if (sounds != null && host.localTargetSounds() != null) {
+            sounds.targetCue(before, identity).ifPresent(targetSoundPlayer);
+        }
     }
 
     /**

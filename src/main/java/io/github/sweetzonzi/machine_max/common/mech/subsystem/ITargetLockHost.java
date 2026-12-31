@@ -1,5 +1,6 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetLockSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
@@ -35,6 +36,15 @@ public interface ITargetLockHost {
      * @return 在子系统生命周期内唯一的锁定对象
      */
     TargetLock targetLock();
+
+    /**
+     * 客户端主线程在应用同步增量前后核对本地操作者。仅当前玩家实际控制的宿主提供提示音。
+     *
+     * @return 本地操作者的音效配置，未接管、失活或宿主不提供提示音时为空
+     */
+    default @Nullable TargetLockSoundAttr localTargetSounds() {
+        return null;
+    }
 
     /**
      * 判断本端宿主是否具有操作权并且能工作，独立于当前观察设备的获取能力。

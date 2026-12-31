@@ -202,7 +202,7 @@ public class SubsystemController implements ISignalBus {
     }
 
     /**
-     * 客户端主线程按批次应用字段。全量用于建立读数基线，增量可触发点火反馈和座位目标提示音。
+     * 客户端主线程按批次应用字段。全量用于建立读数基线，增量可触发点火反馈和本地目标提示音。
      *
      * @param full 是否为完整跟踪快照
      */
@@ -229,8 +229,8 @@ public class SubsystemController implements ISignalBus {
                             byPart.getKey(), byIndex.getKey());
                     continue;
                 }
-                if (subsystem instanceof SeatSubsystem seat && hasBaseline && !full) {
-                    seat.applyClientDelta(byIndex.getValue());
+                if (subsystem instanceof ITargetLockHost host && hasBaseline && !full) {
+                    host.targetLock().applyClientDelta(subsystem.getSynchedData(), byIndex.getValue());
                     continue;
                 }
                 if (subsystem instanceof ThrusterSubsystem jet) jet.setBaseline(full);

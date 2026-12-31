@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.util.HashSet;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -68,14 +67,13 @@ class SeatTargetSoundTest {
         var sounds = decode("""
                 {"sounds":{"target_locked":"probe:lock","target_lost":"probe:lost"}}
                 """).sounds;
-        Optional<TargetIdentity> none = Optional.empty();
-        Optional<TargetIdentity> first = Optional.of(new EntityIdentity(12));
-        Optional<TargetIdentity> second = Optional.of(new EntityIdentity(13));
-        assertTrue(sounds.targetCue(none, none).isEmpty());
-        assertEquals(ResourceLocation.parse("probe:lock"), sounds.targetCue(none, first).orElseThrow());
-        assertTrue(sounds.targetCue(first, Optional.of(new EntityIdentity(12))).isEmpty());
+        TargetIdentity first = new EntityIdentity(12);
+        TargetIdentity second = new EntityIdentity(13);
+        assertTrue(sounds.targetCue(null, null).isEmpty());
+        assertEquals(ResourceLocation.parse("probe:lock"), sounds.targetCue(null, first).orElseThrow());
+        assertTrue(sounds.targetCue(first, new EntityIdentity(12)).isEmpty());
         assertEquals(ResourceLocation.parse("probe:lock"), sounds.targetCue(first, second).orElseThrow());
-        assertEquals(ResourceLocation.parse("probe:lost"), sounds.targetCue(second, none).orElseThrow());
+        assertEquals(ResourceLocation.parse("probe:lost"), sounds.targetCue(second, null).orElseThrow());
     }
 
     /** 测试主线程验证目标提示音字段拒绝空间音效对象和非法资源位置。 */

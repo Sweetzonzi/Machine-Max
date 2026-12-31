@@ -27,6 +27,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalResult;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.AbstractSubsystemAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.dynamic_attr.SeatSubsystemAttr;
+import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetLockSoundAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
@@ -48,7 +49,6 @@ import lombok.Getter;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -64,11 +64,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 @Getter
 public class SeatSubsystem extends AbstractControllableSubsystem implements IHudHost, ITargetLockHost {
-    private static volatile Consumer<ResourceLocation> targetSoundPlayer;
     public final SeatSubsystemAttr attr;
     public boolean disableVanillaActions;
     /** 服务端维护的乘员实例；客户端始终通过 passenger id 解析，不把它当作同步事实。 */
@@ -164,15 +162,6 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
             return seat.attr.isAllowUseItems();
         }
         return true;
-    }
-
-    /**
-     * 客户端初始化时安装提示音播放器，播放请求由客户端主线程发出。
-     *
-     * @param playback 按事件资源 ID 播放无距离衰减的本地提示音
-     */
-    public static void installTargetSoundPlayer(Consumer<ResourceLocation> playback) {
-        targetSoundPlayer = playback;
     }
 
     /**
@@ -473,21 +462,12 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
                 CrewReloadAttachment.of(person).effectiveMultiplier());
     }
 
-    /**
-     * 客户端主线程应用座位增量，整批字段写入前后由同一本地乘员操控时才播放目标提示音。
-     * 乘员与锁定身份可在同一批内按任意顺序到达。
-     *
-     * @param values 本轮合并并校验过的同步字段，每个字段至多出现一次
-     */
-    void applyClientDelta(List<SynchedEntityData.DataValue<?>> values) {
-        LivingEntity listener = clientBoundPassenger;
-        var before = synchedData.get(DATA_TARGET_LOCK_ID);
-        synchedData.assignValues(values);
-
-        if (listener != clientBoundPassenger || !(listener instanceof Player player) || !player.isLocalPlayer()
-                || !player.isPassenger() || player.getVehicle() != getVehicleActor() || !canHoldTargetLock()) return;
-        attr.staticAttribute.sounds.targetCue(before, synchedData.get(DATA_TARGET_LOCK_ID))
-                .ifPresent(targetSoundPlayer);
+    /** {@inheritDoc} */
+    @Override
+    public @Nullable TargetLockSoundAttr localTargetSounds() {
+        return clientBoundPassenger instanceof Player player && player.isLocalPlayer()
+                && player.isPassenger() && player.getVehicle() == getVehicleActor() && canHoldTargetLock()
+                ? attr.staticAttribute.sounds : null;
     }
 
     /**
