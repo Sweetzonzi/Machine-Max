@@ -194,6 +194,40 @@ class K17Test(unittest.TestCase):
         self.assertAlmostEqual(sol.gears[0]["accel"], sol.gears[0]["force"] / sol.mass)
 
 
+class WheelTreeTest(unittest.TestCase):
+    def test_balanced_wheel_branches(self):
+        systems = {
+            "engine": dict(type="machine_max:engine", definition="engine", power_output="box"),
+            "box": dict(type="machine_max:gearbox", definition="box", power_output="center"),
+            "center": dict(type="machine_max:transmission", definition="transfer", power_outputs={"a": 2, "b": 3}),
+            "a": dict(type="machine_max:transmission", definition="diff", power_outputs={"fl": 3, "fr": 3}),
+            "b": dict(type="machine_max:transmission", definition="diff", power_outputs={"rl": 2, "rr": 2}),
+        }
+        parts = [SimpleNamespace(part_id="body", subsystems=systems, hitboxes={})]
+        for name in ("fl", "fr", "rl", "rr"):
+            systems[name] = dict(type="machine_max:wheel_driver", definition="wheel")
+            parts.append(SimpleNamespace(part_id=name, subsystems={}, hitboxes={"wheel": {"type": "wheel"}},
+                                         geo={"wheel": [{"size": [4, 16, 16]}]}))
+        vehicle = mmcal.Vehicle("fixture", Path("fixture.json"), parts)
+        definitions = {"engine": dict(idle_rpm=600, torque_curve={"600": 100, "3000": 100}),
+                       "box": dict(final_ratio=5, ratios=[0, 2]), "wheel": {}}
+        registry = SimpleNamespace(need=lambda kind, key, part: SimpleNamespace(
+            data=definitions[key], pack=SimpleNamespace(namespace="fixture"), path=Path(key)))
+        drive = gears.collect_drive(vehicle, registry)
+        self.assertEqual(drive["transmission"].ratios, dict.fromkeys(("fl", "fr", "rl", "rr"), 6))
+        self.assertEqual(drive["gearbox"].final_ratio, 5)
+        systems["b"]["power_outputs"]["rr"] = 1
+        with self.assertRaisesRegex(SystemExit, "逐轴求解"):
+            mmcal.drive_system(vehicle, registry)
+        del systems["b"]["power_outputs"]["rr"]
+        with self.assertRaisesRegex(SystemExit, "逐轴求解"):
+            mmcal.drive_system(vehicle, registry)
+        systems["b"]["power_outputs"]["rr"] = 2
+        systems["b"]["power_outputs"]["a"] = 1
+        with self.assertRaisesRegex(SystemExit, "汇合或回路"):
+            mmcal.drive_system(vehicle, registry)
+
+
 class TransmissionTest(unittest.TestCase):
     """传动箱 power_outputs 的减速比必须进总传动比。"""
 

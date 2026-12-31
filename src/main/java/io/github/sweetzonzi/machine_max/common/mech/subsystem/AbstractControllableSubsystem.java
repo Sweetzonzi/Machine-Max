@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.control.AbstractGuiAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.ActiveWeaponSelection;
+import io.github.sweetzonzi.machine_max.common.mech.control.BindingAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlBinding;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
@@ -17,7 +18,6 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
 import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
-import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalLane;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
@@ -37,7 +37,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -54,7 +53,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
     protected final ControlGroupSet boundControlGroupPreset;
     @Getter
     protected ControlGroupSet controlGroupSet = ControlGroupSet.EMPTY;
-    /** 主线程记录当前实体视点，-1 表示座椅虚拟视点；失效后释放全部控制组输出。 */
+    /** 主线程记录当前实体视点，-1 表示座椅虚拟视点；失效后释放操作者的直接输入。 */
     private int viewSourcePart = -1;
     private String viewSourceName = "";
     /** 主线程在换人、换视点、换锁和清空控制时递增，物理步据此作废来源不符的火控结果。 */
@@ -77,6 +76,23 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
     protected final ActiveWeaponSelection weaponSelection = new ActiveWeaponSelection();
     /** 上一轮由武器槽直达写入 AIM_FIRE 的 (接收者, 到达频道) 集合，用于退选与清空输入时精准清槽。 */
     private final Set<WeaponDeliveryRoute> lastWeaponSignalRoutes = new LinkedHashSet<>();
+    /** 主线程记录实际收到只瞄指令的终端及端口映射后的频道。 */
+    private Set<WeaponDeliveryRoute> lastViewSignalRoutes = Set.of();
+    /** 主线程按首跳地址保留开关和滑条的最后一次设定，接线刷新时重新解析接收者。 */
+    private final List<DeviceOutput> deviceOutputs = new ArrayList<>();
+
+    private record DeviceOutput(String channel, SignalPin<?> pin, String target, Object value, int priority) {
+        /**
+         * 主线程匹配同一发送者的一个设备出口。
+         * @param channel 裸频道
+         * @param pin 注册的值引脚
+         * @param target 首跳目标名
+         * @return 三项均匹配时为真
+         */
+        boolean matches(String channel, SignalPin<?> pin, String target) {
+            return this.pin == pin && this.channel.equals(channel) && this.target.equals(target);
+        }
+    }
 
     private record WeaponDeliveryRoute(ISignalReceiver receiver, String arrivedChannel) {
     }
@@ -102,28 +118,43 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
             clearInputSignals();
         }
     }
+    /** 主线程启用宿主时恢复设备设定，驾驶和扳机等待操作者输入。 */
     @Override
     public void onActive() {
         super.onActive();
         clearInputSignals();
+        publishDeviceOutputs();
     }
 
+    /** 服务端主线程在修复完成且宿主可工作时恢复设备设定。 */
+    @Override
+    protected void onRecovered() {
+        super.onRecovered();
+        publishDeviceOutputs();
+    }
+
+    /** 主线程停用宿主时释放直接输入与设备输出。 */
     @Override
     public void onDisabled() {
         super.onDisabled();
         clearInputSignals();
+        releaseDeviceOutputs();
     }
 
+    /** 主线程销毁宿主时释放直接输入与设备输出。 */
     @Override
     public void onDestroyed() {
         super.onDestroyed();
         clearInputSignals();
+        releaseDeviceOutputs();
     }
 
+    /** 主线程拆卸时向相连的设备释放本宿主的输出。 */
     @Override
     public void onDetach() {
         super.onDetach();
         clearInputSignals();
+        releaseDeviceOutputs();
     }
 
     /** 主线程：停用宿主时清空输入，不更改控制绑定方案或工作开关。 */
@@ -668,22 +699,42 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
     }
 
     /**
-     * 设置控制组集合<br>
-     * 切换前先清除当前控制组的输出信号，防止高优先级信号残留。控制组决定本子系统的输出频道，
-     * 因此同时重建首跳表与按组发现结果。
+     * 主线程切组只释放操作者输入。整套方案被替换时，先向原接收者释放设备输出，再装入新设定。
+     *
+     * @param cgs 控制组集合，空值表示无控制项
      */
     public void setControlGroupSet(ControlGroupSet cgs) {
-        // 先清除当前控制组所有频道的信号（使用旧 controlGroupSet 的频道列表）
-        if (this.controlGroupSet != ControlGroupSet.EMPTY) {
-            clearInputSignals();
+        ControlGroupSet next = cgs != null ? cgs : ControlGroupSet.EMPTY;
+        boolean replace = controlGroupSet.baseGroup != next.baseGroup
+                || !controlGroupSet.groups.equals(next.groups)
+                || !controlGroupSet.getGuiActions().equals(next.getGuiActions());
+        if (controlGroupSet != ControlGroupSet.EMPTY) clearInputSignals();
+        if (replace) {
+            releaseDeviceOutputs();
+            deviceOutputs.clear();
         }
-        this.controlGroupSet = cgs != null ? cgs : ControlGroupSet.EMPTY;
+        this.controlGroupSet = next;
         // 座位在构造器里就装载预设，此时同一 SubPart 中排在它后面的子系统还没建出来，
         // 按名解析只会落空。目标表以 attach 为界构建：构造期只记录配置，attach 之后
         // （含运行期换组与面板编辑）才重建首跳表与按组发现，onAttach 会再走一遍这里。
         if (!isAttached()) return;
         setTargetFromNames();
         resolveWeaponControllers();
+        if (replace) {
+            for (var action : next.getGuiActions()) {
+                if (action.type() == GuiActionType.PULSE) continue;
+                SignalPin<?> pin = SignalPins.byId(action.pin);
+                if (pin == null || pin.lane() != SignalLane.VALUE) continue;
+                Object value = action.targetValue();
+                if (action instanceof GuiToggleAction toggle && pin.valueType() == Boolean.class) {
+                    value = toggle.isActive();
+                }
+                if (pin.acceptsValue(value)) {
+                    rememberDeviceOutput(action.channel, pin, action.targets, value, next.priorityOf(action.channel));
+                }
+            }
+            publishDeviceOutputs();
+        }
     }
 
     /**
@@ -741,19 +792,18 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
         }
     }
 
+    /** 主线程在总线订阅及首跳表就绪后，向已接入的设备发布本宿主持有的值。 */
     @Override
     public void onVehicleStructureChanged() {
         super.onVehicleStructureChanged();
         resolveCameras();
         resolveWeaponControllers();
+        publishDeviceOutputs();
     }
 
     /**
-     * 清除当前控制组所有输出频道的信号，包括视点、移动与武器，并丢弃扳机状态。<br>
-     * 操作者离座、子系统失活、摧毁、装机变化、控制组切换与"视点设备已失效"时调用，防止上一组的高优先级
-     * 信号残留。丢弃扳机状态与置空频道是同一件事的两半：留下"按住"而频道已空，下一次投递会把刚清掉的
-     * 开路重新写回去，而上一位乘客的按键本不该归新乘客。只是换视点或换主武器控制器时不要用这个，
-     * 那会连玩家仍按着的油门与扳机一起清掉，见 {@link #clearViewSignals()}。
+     * 主线程释放本次操作的瞄准、扳机、行驶和按住类输入。开关与滑条属于设备设定。
+     * 离座、切组和宿主状态变化时，须在清除目标锁之前调用。
      */
     public void clearInputSignals() {
         clearViewSignals();
@@ -765,53 +815,115 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
                     route.receiver(), EmptySignal.INSTANCE, 0);
         }
         lastWeaponSignalRoutes.clear();
-        Map<String, List<String>> all = new HashMap<>();
-        all.putAll(controlGroupSet.getAllMoveTargets());
-        all.putAll(controlGroupSet.getAllRegularTargets());
-        all.putAll(controlGroupSet.getAllWeaponTargetsUnion());
-        all.putAll(controlGroupSet.getAllBindingTargets());
-        clearTargets(all);
+        releaseInputs(controlGroupSet.getMergedMoveTargets(), SignalPins.MOVE);
+        var regular = controlGroupSet.getMergedRegularTargets();
+        releaseInputs(regular, SignalPins.CLUTCH);
+        releaseInputs(regular, SignalPins.HAND_BRAKE);
+        for (ControlBinding binding : controlGroupSet.getMergedBindings()) {
+            if (binding.action != BindingAction.HOLD) continue;
+            SignalPin<?> pin = SignalPins.byId(binding.pin);
+            if (pin == null || pin.lane() != SignalLane.VALUE) continue;
+            for (String target : binding.targets) releaseInput(binding.channel, pin, target);
+        }
     }
 
-    /**
-     * 只清除视点输出（记录中的视点身份与视点频道的 {@link SignalPins#AIM_FIRE} 槽位）与已缓存的瞄准，
-     * 保留移动、常规与武器频道。
-     */
+    /** 主线程向实际收到视点指令的终端释放瞄准，保留扳机按下状态和驾驶输入。 */
     public void clearViewSignals() {
         aimSourceRevision++;
         viewSourcePart = -1;
         viewSourceName = "";
         lastAimInput = null;
-        for (String signalKey : controlGroupSet.getAllViewTargets().keySet()) {
-            if (WeaponTrace.isEnabled()) {
-                SignalChannel slot = getSignalInputChannels().get(SignalPins.AIM_FIRE.slotKey(signalKey));
-                if (slot != null && !slot.isEmpty()) {
-                    WeaponTrace.log(getLevel(), "input-clear subsystem={} channel={}", name, signalKey);
-                }
-            }
-            this.sendSignalToAllTargets(signalKey, SignalPins.AIM_FIRE, EmptySignal.INSTANCE);
+        for (WeaponDeliveryRoute route : lastViewSignalRoutes) {
+            sendSignalToTarget(route.arrivedChannel(), SignalPins.AIM_FIRE, route.receiver(), EmptySignal.INSTANCE, 0);
+        }
+        lastViewSignalRoutes = Set.of();
+    }
+
+    /**
+     * 主线程按控制组声明的首跳表释放直接操作。
+     * @param targets 合并后的频道及目标名
+     * @param pin 直接输入引脚
+     */
+    private void releaseInputs(Map<String, List<String>> targets, SignalPin<?> pin) {
+        for (var entry : targets.entrySet()) {
+            for (String target : entry.getValue()) releaseInput(entry.getKey(), pin, target);
         }
     }
 
     /**
-     * 释放一组频道上本发送者已写入的全部值车道引脚槽位。
+     * 主线程释放本宿主实际写入的输入。按住类输入临时占用设备出口时，松开即恢复设备设定。
+     * @param channel 裸频道
+     * @param pin 值引脚
+     * @param target 首跳目标名
      */
-    private void clearTargets(Map<String, List<String>> targets) {
-        for (String signalKey : targets.keySet()) {
-            if (WeaponTrace.isEnabled()) {
-                SignalChannel slot = getSignalInputChannels().get(SignalPins.AIM_FIRE.slotKey(signalKey));
-                if (slot != null && !slot.isEmpty()) {
-                    WeaponTrace.log(getLevel(), "input-clear subsystem={} channel={}", name, signalKey);
+    private void releaseInput(String channel, SignalPin<?> pin, String target) {
+        var receivers = getTargets().get(channel);
+        var receiver = receivers == null ? null : receivers.get(target);
+        if (receiver == null) return;
+        Object current = receiver.getSignalValueFrom(channel, pin, this);
+        if (current == null) return;
+        for (DeviceOutput output : deviceOutputs) {
+            if (output.matches(channel, pin, target) && isAttached() && isActive()) {
+                if (!output.value.equals(current) || receiver.getSignalChannel(channel, pin).priorityOf(this) != output.priority) {
+                    sendSignalToTarget(channel, pin, target, output.value, output.priority);
                 }
+                return;
             }
-            this.clearChannelOutputs(signalKey);
         }
+        sendSignalToTarget(channel, pin, target, EmptySignal.INSTANCE, 0);
     }
 
     private void cancelStationRequests() {
         for (var route : lastWeaponSignalRoutes) {
             if (route.receiver() instanceof WeaponControllerSubsystem station) station.abortTrigger(this);
         }
+    }
+
+    /**
+     * 主线程按设备出口保存最后一次生效的目标和越级量。同一出口由最后一次操作决定。
+     * @param channel 裸频道
+     * @param pin 布尔或浮点值引脚
+     * @param targets 首跳目标名列表
+     * @param value 布尔开关或量程内的浮点值
+     * @param priority 本次设定的越级量
+     */
+    private void rememberDeviceOutput(String channel, SignalPin<?> pin, List<String> targets, Object value, int priority) {
+        for (String target : targets) {
+            deviceOutputs.removeIf(output -> output.matches(channel, pin, target));
+            deviceOutputs.add(new DeviceOutput(channel, pin, target, value, priority));
+        }
+    }
+
+    /** 服务端主线程按当前接线恢复设备输出。按键开关仅在操作过后持有值，脉冲没有可恢复的值。 */
+    private void publishDeviceOutputs() {
+        if (deviceOutputs.isEmpty() || !isAttached() || getLevel().isClientSide() || !isActive()) return;
+        for (DeviceOutput output : deviceOutputs) {
+            sendSignalToTarget(output.channel, output.pin, output.target, output.value, output.priority);
+        }
+    }
+
+    /** 主线程在宿主失效或控制方案替换时释放已投递的设备输出，保留其他发送者的操作权。 */
+    private void releaseDeviceOutputs() {
+        for (DeviceOutput output : deviceOutputs) {
+            var receivers = getTargets().get(output.channel);
+            var receiver = receivers == null ? null : receivers.get(output.target);
+            if (receiver != null && receiver.getSignalValueFrom(output.channel, output.pin, this) != null) {
+                sendSignalToTarget(output.channel, output.pin, output.target, EmptySignal.INSTANCE, 0);
+            }
+        }
+    }
+
+    /**
+     * 主线程向设备投递并保留开关或滑条的设定。
+     * @param channel 裸频道
+     * @param pin 布尔或浮点值引脚
+     * @param targets 首跳目标名列表
+     * @param value 开关或滑条实际值
+     * @param priority 当前控制组的越级量
+     */
+    private void setDeviceOutput(String channel, SignalPin<?> pin, List<String> targets, Object value, int priority) {
+        rememberDeviceOutput(channel, pin, targets, value, priority);
+        for (String target : targets) sendSignalToTarget(channel, pin, target, value, priority);
     }
 
     /** 屏幕接管或失焦时只中止武器，保留驾驶和瞄准输入。 */
@@ -821,6 +933,11 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
         publishControlSignals();
     }
 
+    /**
+     * 主线程投递移动输入，宿主失活时释放对应移动引脚。
+     * @param inputs 各轴有符号输入百分比
+     * @param conflicts 各轴冲突输入
+     */
     public void setMoveInputSignal(byte[] inputs, byte[] conflicts) {
         Map<String, List<String>> targets = controlGroupSet.getMergedMoveTargets();
         if (!targets.isEmpty() && this.isActive()) {
@@ -828,21 +945,18 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
                     controlGroupSet.priorityOf(channel)));
             this.getOwner().getSubPart().part.assembly.activatePhysics();
         } else {
-            for (String signalKey : targets.keySet()) {
-                this.sendSignalToAllTargets(signalKey, SignalPins.MOVE, EmptySignal.INSTANCE);
-            }
+            releaseInputs(targets, SignalPins.MOVE);
         }
     }
 
+    /**
+     * 主线程处理离合、手刹与换挡等行驶操作。
+     * @param inputType 常规操作类型
+     * @param tickCount 0 表示按下，非零表示松开
+     */
     public void setRegularInputSignal(KeyInputMapping inputType, int tickCount) {
         Map<String, List<String>> targets = controlGroupSet.getMergedRegularTargets();
-        if (targets.isEmpty()) return;
-        if (!this.isActive()) {
-            for (String signalKey : targets.keySet()) {
-                this.clearChannelOutputs(signalKey);
-            }
-            return;
-        }
+        if (targets.isEmpty() || !isActive()) return;
         switch (inputType) {
             case CLUTCH -> {
                 Boolean pressed = tickCount == 0;
@@ -949,12 +1063,10 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
             }
         }
 
-        views.forEach((route, priority) -> {
-            if (!activeDeliveries.containsKey(route)) {
-                sendSignalToTarget(route.arrivedChannel(), SignalPins.AIM_FIRE, route.receiver(),
-                        resolvedAim.viewOnly().withPriority(priority), priority);
-            }
-        });
+        views.keySet().removeAll(activeDeliveries.keySet());
+        lastViewSignalRoutes = views.keySet();
+        views.forEach((route, priority) -> sendSignalToTarget(route.arrivedChannel(), SignalPins.AIM_FIRE,
+                route.receiver(), resolvedAim.viewOnly().withPriority(priority), priority));
         // 激活集合每路只投递一次完整指令。
         lastWeaponSignalRoutes.clear();
         for (Map.Entry<WeaponDeliveryRoute, PendingWeaponDelivery> entry : activeDeliveries.entrySet()) {
@@ -1089,7 +1201,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
     }
 
     /**
-     * 处理来自 ControlBinding 按键事件的信号发送。
+     * 主线程处理按键事件。按住类输入在松开时释放，开关值由设备出口持有。
      * 按 {@link ControlBinding#pin} 解析目标引脚并严格按引脚车道与值类型投递。
      *
      * @param bindingIndex 合并绑定列表中的索引
@@ -1126,11 +1238,11 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
                             binding.trigger, pin.id());
                     return;
                 }
-                Object value = (eventType == 0)
-                        ? (pin.valueType() == Boolean.class ? Boolean.TRUE : 1.0f)
-                        : EmptySignal.INSTANCE;
                 for (String targetName : binding.targets) {
-                    this.sendSignalToTarget(binding.channel, pin, targetName, value, priority);
+                    if (eventType == 0) {
+                        Object value = pin.valueType() == Boolean.class ? Boolean.TRUE : 1.0f;
+                        sendSignalToTarget(binding.channel, pin, targetName, value, priority);
+                    } else releaseInput(binding.channel, pin, targetName);
                 }
                 this.getOwner().getSubPart().part.assembly.activatePhysics();
             }
@@ -1142,11 +1254,17 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
                             binding.trigger, pin.id());
                     return;
                 }
-                boolean state = binding.flipToggleState();
-                Object value = pin.valueType() == Boolean.class ? state : (state ? 1.0f : 0.0f);
-                for (String targetName : binding.targets) {
-                    this.sendSignalToTarget(binding.channel, pin, targetName, value, priority);
+                boolean state = !binding.getToggleState();
+                for (var action : controlGroupSet.getGuiActions()) {
+                    if (action instanceof GuiToggleAction toggle && toggle.channel.equals(binding.channel)
+                            && toggle.pin.equals(binding.pin) && toggle.targets.equals(binding.targets)) {
+                        state = toggle.flip();
+                        break;
+                    }
                 }
+                binding.setToggleState(state);
+                Object value = pin.valueType() == Boolean.class ? state : (state ? 1.0f : 0.0f);
+                setDeviceOutput(binding.channel, pin, binding.targets, value, priority);
                 this.getOwner().getSubPart().part.assembly.activatePhysics();
             }
         }
@@ -1204,9 +1322,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
                 Object signalValue = pin.valueType() == Boolean.class
                         ? toggle.isActive()
                         : (toggle.isActive() ? 1.0f : 0.0f);
-                for (String targetName : toggle.targets) {
-                    this.sendSignalToTarget(toggle.channel, pin, targetName, signalValue, priority);
-                }
+                setDeviceOutput(toggle.channel, pin, toggle.targets, signalValue, priority);
             }
             case SLIDER -> {
                 if (pin.lane() != SignalLane.VALUE || pin.valueType() != Float.class) {
@@ -1217,9 +1333,7 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
                 GuiSliderAction slider = (GuiSliderAction) action;
                 if (!Float.isFinite(value)) return false;
                 slider.setValue(value);
-                for (String targetName : slider.targets) {
-                    this.sendSignalToTarget(slider.channel, pin, targetName, slider.getValue(), priority);
-                }
+                setDeviceOutput(slider.channel, pin, slider.targets, slider.getValue(), priority);
             }
         }
         if (this.getOwner() != null && this.getOwner().getSubPart() != null
@@ -1245,19 +1359,10 @@ abstract public class AbstractControllableSubsystem extends BasicSubsystem imple
     }
 
     /**
-     * 把活动子组复位到该子系统预设的默认值，返回复位后的索引。
+     * 主线程在乘员接管时恢复预设活动组和武器选择，保留各组绑定及设备实例。
+     * 已位于目标组时只复位武器选择。用户编辑后的组列表可能无法解析预设索引，此时使用基础组。
      *
-     * <p>目标值取预设自身的 {@code active_index}，与 {@link #restoreControlGroupPreset()} 同源：
-     * 内容包里的常量决定，两端读同一份数据，所以可以直接当作复位目标，不需要同步。
-     * 没有预设时目标为 {@code -1}（base 组，等价于“组列表为空”：{@code getActiveGroup()} 返回 null，
-     * {@code getMerged*} 回退 base 组）。</p>
-     *
-     * <p>用新实例而不是就地 {@code activate(target)}：构造器可能把注册表里的预设实例直接存进来，
-     * 就地改会波及共用同一预设的其它座位；{@code activate} 还会拒绝越界索引，
-     * 而玩家用面板编辑过的组列表可能比预设短。{@code setControlGroupSet} 会先用旧集合的
-     * 全部频道清一遍输入信号，正是“别留着上一位乘客的信号”。</p>
-     *
-     * <p>幂等：当前值已经等于目标时直接返回，不重建集合、不重复清信号。</p>
+     * @return 预设活动组索引，无预设时为 -1
      */
     public int resetControlGroupToPreset() {
         ControlGroupSet current = getControlGroupSet();

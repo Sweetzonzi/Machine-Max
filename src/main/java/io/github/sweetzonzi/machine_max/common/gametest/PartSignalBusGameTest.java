@@ -4,6 +4,11 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.control.aim.AimTargetState;
+import io.github.sweetzonzi.machine_max.common.mech.control.BindingAction;
+import io.github.sweetzonzi.machine_max.common.mech.control.ControlBinding;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiActionType;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiSliderAction;
+import io.github.sweetzonzi.machine_max.common.mech.control.GuiToggleAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroup;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlGroupSet;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlMode;
@@ -15,6 +20,7 @@ import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.EmptySignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalReceiver;
 import io.github.sweetzonzi.machine_max.common.mech.signal.ISignalSender;
+import io.github.sweetzonzi.machine_max.common.mech.signal.MoveInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalChannel;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPin;
 import io.github.sweetzonzi.machine_max.common.mech.signal.SignalPins;
@@ -480,6 +486,95 @@ public final class PartSignalBusGameTest {
             helper.assertTrue(delivered(weapon, aim, SignalPins.AIM_FIRE, seat) instanceof AimInputSignal
                             && delivered(azimuth, aim, SignalPins.AIM_FIRE, seat) == EmptySignal.INSTANCE,
                     "切组后清空旧接收者并只投递到新组接收者");
+            helper.succeed();
+        } finally {
+            vehicle.onRemoveFromLevel();
+        }
+    }
+
+    /**
+     * 服务端主线程验证共享频道上的直接操作、独立设备、切组、换人和接线刷新。
+     * @param helper 游戏测试场景与断言入口
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
+    public static void deviceStateOutlivesOperator(GameTestHelper helper) {
+        RegularPart part = turret(helper);
+        VehicleCore vehicle = new VehicleCore(helper.getLevel(), part);
+        try {
+            vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
+            var turret = part.subParts.get("sub_part.machine_max.main");
+            var seat = (SeatSubsystem) turret.findOwnSubsystem("subsystem.machine_max.gunner_seat");
+            var first = turret.findOwnSubsystem("subsystem.machine_max.azimuth_driver");
+            var second = turret.findOwnSubsystem("subsystem.machine_max.main_controller");
+            var a = List.of(first.getSignalAddress());
+            var b = List.of(second.getSignalAddress());
+            var hold = new ControlBinding("key.h", BindingAction.HOLD, CHANNEL, "diff_lock", b);
+            var toggle = new ControlBinding("key.t", BindingAction.TOGGLE, CHANNEL, "power", b);
+            var override = new ControlBinding("key.r", BindingAction.HOLD, CHANNEL, "diff_lock", a);
+            var lock = new GuiToggleAction("Lock", CHANNEL, "diff_lock", a);
+            var slider = new GuiSliderAction("Level", CHANNEL, "throttle", a, 0, 1, .1f, .3f);
+            var base = new ControlGroup("base", ControlMode.INHERIT, Map.of(CHANNEL, a), Map.of(),
+                    Map.of(CHANNEL, a), Map.of(), Map.of(), List.of());
+            var group = new ControlGroup("probe", ControlMode.INHERIT, Map.of(), Map.of(),
+                    Map.of(), Map.of(), Map.of(), Map.of(CHANNEL, 3), List.of(hold, toggle, override));
+            seat.setControlGroupSet(new ControlGroupSet(base, List.of(group), List.of(lock, slider), -1));
+            helper.assertTrue(Boolean.FALSE.equals(delivered(first, CHANNEL, SignalPins.DIFF_LOCK, seat))
+                            && numberOf(delivered(first, CHANNEL, SignalPins.THROTTLE, seat)) == .3f
+                            && delivered(second, CHANNEL, SignalPins.POWER, seat) == null,
+                    "空座初始化面板值，未操作的按键开关不占用槽位");
+            var driver = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+            seat.attachForSwitch(driver);
+            seat.applyControlGroupIndex(0);
+            seat.sendBindingSignal(2, 0);
+            helper.assertTrue(Boolean.TRUE.equals(delivered(first, CHANNEL, SignalPins.DIFF_LOCK, seat)),
+                    "按住时覆盖同一出口的面板目标");
+            seat.sendBindingSignal(2, 1);
+            helper.assertTrue(Boolean.FALSE.equals(delivered(first, CHANNEL, SignalPins.DIFF_LOCK, seat))
+                            && first.getSignalChannel(CHANNEL, SignalPins.DIFF_LOCK).priorityOf(seat) == 0,
+                    "松开按键后恢复明确的关闭值和该设定的越级量");
+            seat.executeGuiAction(0, GuiActionType.TOGGLE, 1f);
+            seat.executeGuiAction(1, GuiActionType.SLIDER, .7f);
+            seat.sendBindingSignal(0, 0);
+            seat.sendBindingSignal(1, 0);
+            seat.setMoveInputSignal(new byte[]{0, 0, 100, 0, 0, 0}, new byte[6]);
+            seat.setRegularInputSignal(KeyInputMapping.HAND_BRAKE, 0);
+            helper.assertTrue(Boolean.TRUE.equals(delivered(second, CHANNEL, SignalPins.DIFF_LOCK, seat))
+                            && Boolean.TRUE.equals(delivered(first, CHANNEL, SignalPins.HAND_BRAKE, seat))
+                            && delivered(first, CHANNEL, SignalPins.MOVE, seat) instanceof MoveInputSignal,
+                    "切组前各直接操作实际生效");
+            seat.applyControlGroupIndex(-1);
+            helper.assertTrue(delivered(first, CHANNEL, SignalPins.MOVE, seat) == EmptySignal.INSTANCE
+                            && delivered(first, CHANNEL, SignalPins.HAND_BRAKE, seat) == EmptySignal.INSTANCE
+                            && delivered(second, CHANNEL, SignalPins.DIFF_LOCK, seat) == EmptySignal.INSTANCE
+                            && Boolean.TRUE.equals(delivered(first, CHANNEL, SignalPins.DIFF_LOCK, seat)),
+                    "切组释放直接输入，同频道同引脚的另一个目标保留");
+            seat.setRegularInputSignal(KeyInputMapping.CLUTCH, 0);
+            seat.detachForSwitch(driver);
+            seat.onTick();
+            helper.assertTrue(delivered(first, CHANNEL, SignalPins.CLUTCH, seat) == EmptySignal.INSTANCE
+                            && Boolean.TRUE.equals(delivered(first, CHANNEL, SignalPins.DIFF_LOCK, seat))
+                            && Boolean.TRUE.equals(delivered(second, CHANNEL, SignalPins.POWER, seat))
+                            && Math.abs(numberOf(delivered(first, CHANNEL, SignalPins.THROTTLE, seat)) - .7f) < 1e-5f,
+                    "空座释放离合并保留子组按键开关与滑条");
+            vehicle.onStructureChanged(VehicleStructureChangeEvent.Reason.ATTACH);
+            helper.assertTrue(Boolean.TRUE.equals(delivered(first, CHANNEL, SignalPins.DIFF_LOCK, seat))
+                            && Boolean.TRUE.equals(delivered(second, CHANNEL, SignalPins.POWER, seat))
+                            && second.getSignalChannel(CHANNEL, SignalPins.POWER).priorityOf(seat) == 3
+                            && Math.abs(numberOf(delivered(first, CHANNEL, SignalPins.THROTTLE, seat)) - .7f) < 1e-5f,
+                    "空座接线刷新按操作时的越级量恢复设备");
+            seat.setDurability(0);
+            seat.onTick();
+            helper.assertTrue(seat.isDestroyed() && delivered(second, CHANNEL, SignalPins.POWER, seat) == EmptySignal.INSTANCE,
+                    "损毁释放按键开关");
+            seat.setDurability(seat.getMaxDurability());
+            seat.onTick();
+            helper.assertTrue(!seat.isDestroyed() && Boolean.TRUE.equals(delivered(second, CHANNEL, SignalPins.POWER, seat)),
+                    "空座修复恢复开关");
+            seat.setControlGroupSet(ControlGroupSet.EMPTY);
+            helper.assertTrue(delivered(first, CHANNEL, SignalPins.DIFF_LOCK, seat) == EmptySignal.INSTANCE
+                            && delivered(second, CHANNEL, SignalPins.POWER, seat) == EmptySignal.INSTANCE
+                            && delivered(first, CHANNEL, SignalPins.THROTTLE, seat) == EmptySignal.INSTANCE,
+                    "整套方案撤销时释放设备信号");
             helper.succeed();
         } finally {
             vehicle.onRemoveFromLevel();

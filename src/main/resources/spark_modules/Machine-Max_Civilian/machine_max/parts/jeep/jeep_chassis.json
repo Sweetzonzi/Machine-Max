@@ -145,19 +145,33 @@
           "subsystem.machine_max.gearbox": {
             "type": "machine_max:gearbox",
             "definition": "machine_max:jeep_gearbox",
-            "power_output": "subsystem.machine_max.transmission",
+            "power_output": "subsystem.machine_max.center_differential",
             "gear_outputs": {
               "gear": [
                 "global"
               ]
             }
           },
-          "subsystem.machine_max.transmission": {
+          "subsystem.machine_max.center_differential": {
+            "type": "machine_max:transmission",
+            "definition": "machine_max:jeep_transmission",
+            "power_outputs": {
+              "subsystem.machine_max.front_differential": 1.0,
+              "subsystem.machine_max.rear_differential": 1.0
+            }
+          },
+          "subsystem.machine_max.front_differential": {
             "type": "machine_max:transmission",
             "definition": "machine_max:jeep_transmission",
             "power_outputs": {
               "subsystem.machine_max.left_front_wheel_driver": 1.0,
-              "subsystem.machine_max.right_front_wheel_driver": 1.0,
+              "subsystem.machine_max.right_front_wheel_driver": 1.0
+            }
+          },
+          "subsystem.machine_max.rear_differential": {
+            "type": "machine_max:transmission",
+            "definition": "machine_max:jeep_transmission",
+            "power_outputs": {
               "subsystem.machine_max.left_back_wheel_driver": 1.0,
               "subsystem.machine_max.right_back_wheel_driver": 1.0
             }

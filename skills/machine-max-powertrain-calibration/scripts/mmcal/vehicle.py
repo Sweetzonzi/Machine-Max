@@ -189,10 +189,14 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
                      "转向、离合滑摩和保持力矩是否充足需整车实测。")
     elif boxes > 1:
         raise SystemExit("多个变速箱的接合状态和挡位组合无法用单箱标定表表达")
-    elif sources > 1 or transfers > 1:
+    elif sources == 1 and transfers > 1 and any(vehicle.subsystem_refs(":wheel_driver")):
+        straight = _straight_wheel_tree(vehicle, nodes, driven)
+    if straight and not cross_inputs:
+        notes.append("多级分动按各轮等速、均分驱动力估算直行。差速锁的扭矩转移和打滑需整车实测。")
+    elif not straight and (sources > 1 or transfers > 1):
         notes.append(f"检测到 {sources} 个动力源、{boxes} 个变速箱、{transfers} 个传动箱。"
                      "报告只按单源、单变速箱、单传动箱估算，不能据此验收整车性能。")
-    if transfers > 1:
+    if transfers > 1 and not straight:
         terminal = []
         for sp, name, ref in vehicle.subsystem_refs(":transmission"):
             ratios = ref["power_outputs"]
@@ -221,8 +225,10 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
         if not wheel_subs:
             raise SystemExit("整车没有任何 type=wheel 的碰撞箱，无法取轮半径")
         radii = sorted({round(r, 5) for sp in wheel_subs for r in wheel_radii(sp)})
+        if straight and not cross_inputs and (len(radii) != 1 or len(ends) != len(straight[1].ratios)):
+            raise SystemExit("多级分动直行估算需要轮端定义齐全且轮径一致")
         return dict(kind="wheel", ends=ends, radius=radii[-1], radii=radii,
-                    total=len(wheel_subs), notes=notes)
+                    total=len(wheel_subs), notes=notes, straight=straight)
 
     track_refs = (list(vehicle.subsystem_refs(":track_driver"))
                   or list(vehicle.subsystem_refs(":track_drive")))
@@ -248,6 +254,40 @@ def drive_system(vehicle: Vehicle, registry: Registry) -> dict:
                  f"全部走履带材质的滚阻与摩擦，与轮面碰撞箱的材质无关")
     return dict(kind="track", ends=ends, radius=radii[-1], radii=radii,
                 total=len(track_refs), notes=notes, straight=straight)
+
+
+def _straight_wheel_tree(vehicle, nodes, driven):
+    """单源直行时逐段乘固定减速比和分支数，仅接受到各车轮等比、等份的树。"""
+    source = next(key for key in driven if nodes[key]["type"].endswith((":engine", ":motor")))
+    pid = source[0]
+    gearbox = next(vehicle.subsystem_refs(":gearbox"), None)
+    root = nodes[source].get("power_output")
+    if gearbox:
+        if (gearbox[0].part_id, gearbox[1]) != (pid, root):
+            return None
+        root = gearbox[2].get("power_output")
+    pending = [(root, 1.0, 1)]
+    seen, outputs, models = set(), {}, []
+    while pending:
+        name, ratio, shares = pending.pop()
+        if name in seen:
+            raise SystemExit("多级分动存在汇合或回路，无法按独立轮端估算")
+        seen.add(name)
+        ref = nodes.get((pid, name), {})
+        if ref.get("type") == "machine_max:wheel_driver":
+            outputs[name] = (ratio, shares)
+            continue
+        if ref.get("type") != "machine_max:transmission" or not ref.get("power_outputs"):
+            return None
+        models.append(ref["definition"])
+        branches = ref["power_outputs"]
+        for target, reduction in branches.items():
+            pending.append((target, ratio * reduction, shares * len(branches)))
+    if len({round(r, 8) for r, _ in outputs.values()}) != 1 or any(
+            r <= 0 or n != len(outputs) for r, n in outputs.values()):
+        raise SystemExit("各轮固定减速比或分动份额不同，需逐轴求解")
+    return gearbox, Transmission({key: value[0] for key, value in outputs.items()},
+                                 " / ".join(dict.fromkeys(models)))
 
 
 def _straight_cross_drive(vehicle, registry, nodes, occupied):

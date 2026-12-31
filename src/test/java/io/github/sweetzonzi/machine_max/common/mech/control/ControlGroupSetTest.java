@@ -82,6 +82,21 @@ class ControlGroupSetTest {
         assertEquals(0, new GuiPulseAction("pulse", "one#detonate", List.of("global")).beginRequest());
     }
 
+    /** 主线程接管时读取座位自己的开关与滑条目标，脉冲没有可恢复的输出。 */
+    @Test
+    void seatTargetsReflectHeldValues() {
+        var toggle = new GuiToggleAction("front", "lock#diff_lock", List.of("front"));
+        var slider = new GuiSliderAction("offset", "aux#throttle", List.of("engine"), -1f, 1f, .25f, -.5f);
+        var pulse = new GuiPulseAction("pulse", "one#detonate", List.of("global"));
+        assertEquals(0f, toggle.targetValue());
+        assertEquals(-.5f, slider.targetValue());
+        toggle.setActive(true);
+        slider.setValue(.75f);
+        assertEquals(1f, toggle.targetValue());
+        assertEquals(.75f, slider.targetValue());
+        assertEquals(0f, pulse.targetValue());
+    }
+
     /** 主线程契约：量程下限锚定步进，滑条实际读数及开关目标值能通过网络往返。 */
     @Test
     void guiActionsTransportTargetsInDeviceUnits() {

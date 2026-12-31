@@ -481,8 +481,10 @@ public final class WarheadImpactGameTest {
     }
 
     /**
-     * T07：通过座位 {@link ControlBinding} 与 {@link GuiToggleAction}/{@link GuiPulseAction}
-     * 操控弹头双引脚：正确归属乘客，且离座清频（{@code EmptySignal}）后保持当前保险状态不突变。
+     * T07：服务端主线程通过座位 {@link ControlBinding} 与 {@link GuiToggleAction}/{@link GuiPulseAction}
+     * 操控弹头双引脚，检查离座保持、座位停用释放、重复设置保险以及起爆归属。
+     *
+     * @param helper 游戏测试场景与断言入口
      */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 100)
     public static void warheadControlBindingGuiActionAndDismountHold(GameTestHelper helper) {
@@ -524,27 +526,42 @@ public final class WarheadImpactGameTest {
             Player player = helper.makeMockPlayer(GameType.SURVIVAL);
             seat1.attachForSwitch(player);
 
-            // 1. Binding TOGGLE 解保险 → 离座清频写入 EmptySignal 后保持 isArmed() == true
+            // 开关随座位保持，停用座位才释放保险引脚。
             warhead1.setArmed(false);
             seat1.sendBindingSignal(0, 0);
             helper.assertTrue(warhead1.isArmed(), "ControlBinding(TOGGLE -> armed) 应将弹头解保险");
             seat1.detachForSwitch(player);
+            seat1.onTick();
+            helper.assertTrue(Boolean.TRUE.equals(warhead1.getSignalChannel(IGNITE_CHANNEL, SignalPins.ARMED).get(seat1))
+                            && guiArmed.isActive() && warhead1.isArmed() && !warhead1.isLatched(),
+                    "离座后按键设定须保持，面板与保险引脚一致且不得发出起爆脉冲");
+            seat1.setActive(false);
             helper.assertTrue(warhead1.getSignalChannel(IGNITE_CHANNEL, SignalPins.ARMED).get(seat1)
                             == EmptySignal.INSTANCE,
-                    "离座应将绑定频道上的 ARMED 槽位清为 EmptySignal");
+                    "停用座位应将绑定频道上的 ARMED 槽位清为 EmptySignal");
             helper.assertTrue(warhead1.isArmed(), "全部来源释放为 EmptySignal 后必须保持当前保险状态不突变");
+            seat1.setActive(true);
+            helper.assertTrue(Boolean.TRUE.equals(warhead1.getSignalChannel(IGNITE_CHANNEL, SignalPins.ARMED).get(seat1))
+                            && !warhead1.isLatched(), "无人座位重新启用时恢复开关且不得重放脉冲");
 
-            // 2. 重新入座，GUI TOGGLE 关保险 → 再次离座仍保持 false → Binding PRESS 被拦
+            // 乘员接管后通过面板上保险，按键起爆请求应被拦截。
             seat1.attachForSwitch(player);
-            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 0f), "GUI TOGGLE 首次翻转为 true");
-            helper.assertTrue(warhead1.isArmed(), "GUI TOGGLE 首次翻转后应保持解保险");
-            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 0f), "GUI TOGGLE 再次翻转为 false");
+            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 1f), "GUI 请求解保险");
+            helper.assertTrue(warhead1.isArmed(), "GUI 请求后应保持解保险");
+            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 1f) && warhead1.isArmed(),
+                    "重复的解保险请求应保持解保险");
+            helper.assertFalse(seat1.executeGuiAction(0, GuiActionType.TOGGLE, Float.NaN), "拒绝非数开关值");
+            helper.assertFalse(seat1.executeGuiAction(0, GuiActionType.TOGGLE, .5f), "拒绝非二值开关请求");
+            helper.assertTrue(guiArmed.isActive() && warhead1.isArmed(), "非法目标不得改变开关和设备状态");
+            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 0f), "GUI 请求上保险");
             helper.assertFalse(warhead1.isArmed(), "GuiToggleAction 应能重新上保险");
+            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 0f) && !warhead1.isArmed(),
+                    "重复的上保险请求应保持上保险");
             seat1.sendBindingSignal(1, 0);
             helper.assertFalse(warhead1.isLatched(), "上保险后 Binding PRESS(detonate) 必须被拦截");
 
             // 3. 重新解保险后经 ControlBinding(PRESS -> detonate) 触发，正确归属乘客
-            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 0f), "重新解保险");
+            helper.assertTrue(seat1.executeGuiAction(0, GuiActionType.TOGGLE, 1f), "重新解保险");
             helper.assertTrue(warhead1.isArmed(), "重新解保险后 isArmed 应为 true");
             seat1.sendBindingSignal(1, 0);
             helper.assertTrue(warhead1.isLatched(), "解保险后 Binding PRESS(detonate) 应锁存起爆");
@@ -556,11 +573,20 @@ public final class WarheadImpactGameTest {
             GuiPulseAction guiDetonate2 = new GuiPulseAction("Detonate", IGNITE_CHANNEL, "detonate", List.of("global"));
             ControlGroup emptyBase = new ControlGroup("base", ControlMode.INHERIT,
                     Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
-            seat2.setControlGroupSet(new ControlGroupSet(emptyBase, List.of(), List.of(guiArmed2, guiDetonate2), -1));
+            var secondary = new ControlGroup("secondary", ControlMode.INHERIT, List.of());
+            seat2.setControlGroupSet(new ControlGroupSet(emptyBase, List.of(secondary), List.of(guiArmed2, guiDetonate2), -1));
             seat2.attachForSwitch(player);
             warhead2.setArmed(false);
-            helper.assertTrue(seat2.executeGuiAction(0, GuiActionType.TOGGLE, 0f) && warhead2.isArmed(),
+            helper.assertTrue(seat2.executeGuiAction(0, GuiActionType.TOGGLE, 1f) && warhead2.isArmed(),
                     "GuiToggleAction 解保险");
+            seat2.setControlGroupSet(seat2.getControlGroupSet().withActiveIndex(0));
+            helper.assertTrue(Boolean.TRUE.equals(warhead2.getSignalChannel(IGNITE_CHANNEL, SignalPins.ARMED).get(seat2))
+                            && warhead2.isArmed() && !warhead2.isLatched(),
+                    "切组时设备保持解保险且脉冲没有触发");
+            helper.assertTrue(seat2.executeGuiAction(0, GuiActionType.TOGGLE, 0f) && !warhead2.isArmed(),
+                    "切组后仍可上保险");
+            helper.assertTrue(seat2.executeGuiAction(0, GuiActionType.TOGGLE, 1f) && warhead2.isArmed(),
+                    "切组后仍可解保险");
             helper.assertTrue(seat2.executeGuiAction(1, GuiActionType.PULSE, 0f), "GuiPulseAction 发 detonate 事件");
             helper.assertTrue(warhead2.isLatched() && warhead2.getPendingOwner() == player,
                     "经 GUI 脉冲触发的起爆必须锁存并归属当前乘客");

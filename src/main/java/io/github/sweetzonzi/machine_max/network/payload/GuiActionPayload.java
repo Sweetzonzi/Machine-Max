@@ -5,8 +5,6 @@ import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.control.AbstractGuiAction;
 import io.github.sweetzonzi.machine_max.common.mech.control.GuiActionType;
-import io.github.sweetzonzi.machine_max.common.mech.control.GuiSliderAction;
-import io.github.sweetzonzi.machine_max.common.mech.control.GuiToggleAction;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractControllableSubsystem;
 import net.minecraft.network.FriendlyByteBuf;
@@ -44,8 +42,7 @@ public record GuiActionPayload(
      */
     public GuiActionPayload(AbstractControllableSubsystem host, int index, AbstractGuiAction action, int request) {
         this(host.getWeaponHostSubPartId(), host.getWeaponHostSubsystemIndex(), index, action.type(),
-                action instanceof GuiToggleAction toggle ? (toggle.isActive() ? 1f : 0f)
-                        : action instanceof GuiSliderAction slider ? slider.getValue() : 0f, request);
+                action.targetValue(), request);
     }
 
     public static final CustomPacketPayload.Type<GuiActionPayload> TYPE = new CustomPacketPayload.Type<>(

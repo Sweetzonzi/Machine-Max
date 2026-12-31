@@ -43,7 +43,9 @@
   - `resolveTargets(outputChannel)`（默认 `includeBuses = false`）：仅叶子终端，供镜头/车控/火控发现。
   - `resolveTargets(outputChannel, true)`：叶子 + 途经总线实例（不含端口），供事件线与交互区激活判定。
   - `resolveTargets(outputChannel, firstHopNames)`：按白名单过滤首跳表（正交于 `includeBuses`），支持同名频道多控制组各自查询。
-- **控制组投递与两档清空**：控制组类目出口按「base 与活动子组合并表」逐目标 `sendSignalToTarget`，同名频道指向不同接收者时各发各的。`clearInputSignals` 按并集清空全部曾发频道（离座/切组/失活/摧毁/装机变化/视点失效）；`clearViewSignals` 仅清视点频道与缓存瞄准，保留按住的扳机与油门（换视点/换主武器控制器）。
+- **直接操作**　基础组与活动子组合并后按目标投递。离座、切组或视点失效时，`clearInputSignals` 释放移动、离合、手刹、瞄准、扳机和 `HOLD`。换视点或换主武器控制器时，`clearViewSignals` 只释放视点输出和缓存瞄准，保留按住的扳机与油门。
+- **设备设定**　`gui_actions` 的开关和滑条在接线就绪时发布初值，按键 `TOGGLE` 首次操作后持有输出。每个发送者按频道、引脚和首跳目标名保留最后一次设定及其越级量。离座和切组保持设定，空座的 `false` 也参与仲裁。乘员接管时同步面板。接线刷新、启用或修复后按当前目标表恢复设定。宿主停用、损毁、拆卸或整套方案替换时释放相应出口。保持范围限于运行中的实例。
+- **瞬时事件**　`PRESS` 和 `PULSE` 仅在操作时投递一次，接管与接线刷新均不触发。
 - **视点发现频道**：`camera_discovery_targets` 与视点 `discovery_inputs` 配对；禁止写默认频道 `camera_sight`。同 Part 直连子系统名不过滤频道，跨 Part 经连接点与 `global` 按接收侧声明筛选。
 - **目标名解析域与序号分工**：`setTargetFromNames` 现场遍历发送者所属整件 `Part` 的 `subParts`；子系统/连接点/交互区三类名字在 Part 内共用命名空间且唯一（`VariantAttr#validateUniqueNames` 校验）。单子零件查询用 `SubPart#findOwnSubsystem`，跨子零件用 `AbstractPart#findSubsystem` / `#findConnector` / `#findInteractBox`。网络载荷对子系统与连接点改走 `(subPartId, 声明序序号)`（见 `docs/plan/已实现/信号系统-Part级名字解析与子系统封装.md` §3.6），交互区保持交互区名。
 - **Part 订阅生命周期**：`AbstractPart` 构造时 `SubPart#installSubsystem` 订阅所属 Part，`SubPart#destroy` 退订；结构变化只清 `signalInputChannels` 与 `signalStorage`，不退订。

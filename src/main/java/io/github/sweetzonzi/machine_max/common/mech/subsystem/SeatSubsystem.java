@@ -168,9 +168,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         return true;
     }
 
-    /**
-     * 主线程先释放控制组输入，再撤销锁定，停用座位不能把按住的扳机发回频道。
-     */
+    /** 主线程在座位停用时释放控制输入、设备输出与目标锁定。 */
     @Override
     public void onDisabled() {
         super.onDisabled();
@@ -221,13 +219,12 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         fallbackAnimTime = 0f;
     }
 
+    /** 主线程维护乘员关系和人数输出，空座位保留设备设定。 */
     @Override
     public void onTick() {
         super.onTick();
         if (getLevel().isClientSide()) {
             tickClientPassengerBinding();
-            // 客户端没有服务端的 passenger 引用；有乘员时要保留座位输出供物理步读取。
-            if (!isOccupied()) resetSignalOutputs();
         } else if (passenger != null) {
             if (passenger.isRemoved() || passenger.isDeadOrDying()) {
                 removePassenger();
@@ -237,7 +234,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
                 rebindPassengerToActor();
                 passenger.resetFallDistance();//防止摔死
             }
-        } else resetSignalOutputs();
+        }
         targetLock.tick();
         // 客户端可能晚于锁定身份才解析到目标。持锁期间也要刷新微调参考系。
         if (canHoldTargetLock() && synchedData.get(DATA_TARGET_LOCK_ID).isPresent()) republishControlSignals(false);
@@ -574,7 +571,6 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
             // 换人时同步值可能直接从一个乘员 id 变为另一个，不一定经过空座。
             targetLock.invalidateContacts();
             clearInputSignals();
-            resetSignalOutputs();
         }
     }
 
@@ -1020,12 +1016,8 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         return vehicle == null ? null : vehicle.getActorEntity();
     }
 
-    /**
-     * 服务端主线程在乘员接管时发送该座位的设备目标值，脉冲没有持有状态。
-     *
-     * @param passenger 接管座位的乘员，仅玩家接收
-     */
-    private void sendDeviceState(LivingEntity passenger) {
+    /** 服务端主线程在玩家接管时同步面板目标。接管本身不触发设备动作。 */
+    private void sendDeviceState() {
         if (!(passenger instanceof ServerPlayer player)) return;
         var actions = controlGroupSet.getGuiActions();
         for (int i = 0; i < actions.size(); i++) {
@@ -1062,7 +1054,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         VehicleCore vehicle = getVehicleCore();
         if (vehicle != null) vehicle.recalculateCameraDistance();
         resetControlGroupToPreset();
-        sendDeviceState(passenger);
+        sendDeviceState();
         return true;
     }
 
@@ -1094,7 +1086,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
             vc.recalculateCameraDistance();
         }
         resetControlGroupToPreset();
-        sendDeviceState(passenger);
+        sendDeviceState();
     }
 
     /**
@@ -1203,7 +1195,7 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         }
     }
 
-    /** 座位侧的状态清理：乘客、占用、额外质量、乘客计数信号与输入信号 */
+    /** 服务端主线程离座时释放乘员与直接输入，设备设定随座位保留。 */
     private void clearSeatState() {
         LivingEntity currentPassenger = passenger;
         if (currentPassenger instanceof IEntityMixin mixin
@@ -1214,7 +1206,6 @@ public class SeatSubsystem extends AbstractControllableSubsystem implements IHud
         passenger = null;
         // 乘客离去，清除额外质量
         setExtraMass(0f);
-        resetSignalOutputs();
         clearInputSignals();
         targetLock.clear();
         setWeaponTrackingEnabled(true);

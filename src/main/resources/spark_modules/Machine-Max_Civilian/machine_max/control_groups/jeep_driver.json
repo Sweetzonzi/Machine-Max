@@ -32,36 +32,20 @@
         {
             "type": "toggle",
             "label": "guiAction.machine_max.jeep.center_lock",
-            "channel": "jeep_preview_center_lock#diff_lock",
-            "targets": ["local"]
+            "channel": "diff_lock_control#diff_lock",
+            "targets": ["subsystem.machine_max.center_differential"]
         },
         {
             "type": "toggle",
             "label": "guiAction.machine_max.jeep.rear_lock",
-            "channel": "jeep_preview_rear_lock#diff_lock",
-            "targets": ["local"]
+            "channel": "diff_lock_control#diff_lock",
+            "targets": ["subsystem.machine_max.rear_differential"]
         },
         {
             "type": "toggle",
             "label": "guiAction.machine_max.jeep.front_lock",
-            "channel": "jeep_preview_front_lock#diff_lock",
-            "targets": ["local"]
-        },
-        {
-            "type": "toggle",
-            "label": "guiAction.machine_max.jeep.lights",
-            "channel": "jeep_preview_lights#power",
-            "targets": ["local"]
-        },
-        {
-            "type": "slider",
-            "label": "guiAction.machine_max.jeep.brightness",
-            "channel": "jeep_preview_brightness#brightness",
-            "targets": ["local"],
-            "min": 0,
-            "max": 1,
-            "step": 0.05,
-            "value": 0.65
+            "channel": "diff_lock_control#diff_lock",
+            "targets": ["subsystem.machine_max.front_differential"]
         }
     ]
 }

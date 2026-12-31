@@ -329,7 +329,13 @@
             "subsystem.machine_max.copilot_seat": {
               "durability_ratio": 1.0
             },
-            "subsystem.machine_max.transmission": {
+            "subsystem.machine_max.center_differential": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.front_differential": {
+              "durability_ratio": 1.0
+            },
+            "subsystem.machine_max.rear_differential": {
               "durability_ratio": 1.0
             },
             "subsystem.machine_max.left_glove_box": {

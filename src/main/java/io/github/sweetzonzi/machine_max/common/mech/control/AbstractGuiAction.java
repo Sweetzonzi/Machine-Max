@@ -68,6 +68,17 @@ public abstract class AbstractGuiAction {
         if (this instanceof GuiSliderAction slider) slider.setValue(value);
     }
 
+    /**
+     * 主线程读取座位持有的设备目标，供接管时投递信号和构造网络快照。
+     *
+     * @return 开关为 0 或 1，滑条为实际量程内的值，脉冲没有持有状态，返回 0
+     */
+    public final float targetValue() {
+        if (this instanceof GuiToggleAction toggle) return toggle.isActive() ? 1f : 0f;
+        if (this instanceof GuiSliderAction slider) return slider.getValue();
+        return 0f;
+    }
+
     /** 交互元素类型 */
     @NotNull public abstract GuiActionType type();
 

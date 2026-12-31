@@ -23,7 +23,7 @@
 - **交互能力声明 `isInteractable()`**：默认 `false`，仅可直接交互的类型覆写（座位 `!occupied && isActive()`、储物/展示 `isActive()`、弹头 `isActive() && isArmed() && !isLatched()`）。实现**只许读双端同步值**（客户端每 tick 调用），不得做服务端写操作；点击最终裁决归 `onInteract` 返回的 `SignalResult`。
 - **命中钩子两级分派**：`SubPart#settleAccumulatedDamage` 先调 `onHit`（与伤害金额无关，供爆反阈值失效等判定），金额为正再调 `onHurt`；不要在 `onHit` 中扣耐久。
 - **结构变化两阶段**：`SubsystemController.onVehicleStructureChanged()` 先全体调用 `onVehicleStructurePreChanged()`（**清空拓扑缓存**），再全体调用 `onVehicleStructureChanged()`（**重新发现**），两者不得混在同一阶段。
-- **清输入分两档**：离座/切组/失活/摧毁/装机变化用 `clearInputSignals()`（全清）；换视点/换主武器控制器用 `clearViewSignals()`（保留按住的扳机与油门）。停用/离座/拆卸时**先清输入再清目标锁**。
+- **操作与设备**　换视点或换主武器控制器用 `clearViewSignals()`，保留按住的扳机与油门。离座、切组、失活、摧毁和装机变化用 `clearInputSignals()` 释放直接操作。停用、离座、拆卸时**先清输入再清目标锁**。开关与滑条随宿主持有，空座或切组保持，宿主停用、损毁、拆卸或替换方案时释放。恢复输出时只发设备值，禁止重放脉冲。
 - **增量同步与全量补推**：`packDirty()` 不发未变动的初值；挂入前 `ObjectManager#sendClientActivation` 经 `SubsystemController#snapshotSyncedValues` 补推全量。全量快照只读遍历 `AbstractSubsystem.forEachSyncedValue()`（`SynchedEntityData.itemsById` 经 AT 放宽），**严禁用 `SynchedEntityData.set(..., force=true)` 标脏**（会污染后续 `packDirty()`）。
 - **推进器**　权威宿主在控制器运行前调用 `beginPhysicsStep(owner, dt)`，在求解前回调的 finally 中调用 `endPhysicsStep()`。控制器按 `getThrusters()` 的安装序发令，`tryIgnite()` 预检整付，`setThrottleForStep` 的显式零也覆盖来源油门。普通设备发信号后统一报功率，电网结算一次，再交付冲量。动画只读取 `thrust`、`load`、`igniting`。
 - **批次**　`SubsystemSyncPayload` 携带变化字段和有序的 `WeaponEvent`。推进器用 `SynchedEntityData` 同步实际推力、固定段状态和成功点火次数。全量只恢复基线，增量以次数差触发首闪与声音。
