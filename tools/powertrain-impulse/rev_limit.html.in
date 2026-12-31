@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Machine Max · 红线外衰减</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f6f7;color:#172f41;font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;margin:0;font-variant-numeric:tabular-nums}
+main{max-width:1110px;padding:36px 24px;margin:auto}header small{color:#087463;letter-spacing:.12em;font-weight:bold}h1{font-weight:700;font-size:32px;margin:4px 0 8px}p{color:#486070;margin:4px 0 12px}section{background:white;border:1px solid #dce5e8;padding:20px 22px;border-radius:10px;margin:16px 0}h2{font-size:18px;margin:0 0 4px}
+.controls{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}label{flex:1;color:#476473;font-size:13px}select{display:block;margin-top:4px;width:100%;min-width:135px;padding:10px;border-radius:5px;border:1px solid #b6c7d1;color:#153a4d;background:white;font-size:15px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.cards>div{background:#eef6f4;border-radius:6px;padding:12px 14px;color:#44615c;font-size:13px}b{display:block;color:#086951;font-weight:650;font-size:26px}
+.scroll{overflow:auto}table{border-collapse:collapse;min-width:660px;width:100%;font-size:14px}td,th{border-bottom:1px solid #e4eaed;text-align:right;padding:7px}th{font-weight:500;color:#416171}th:first-child,td:first-child{text-align:left}tr.on{background:#e0f3ed;color:#00634c;font-weight:600}
+button{color:inherit;background:transparent;cursor:pointer;font:inherit;border:0;padding:1px 4px;text-align:left}button:hover{text-decoration:underline}
+svg{display:block;width:100%;max-height:255px}svg text{font:13px "Segoe UI","Microsoft YaHei",sans-serif;fill:#49616e}.key{font-size:13px;color:#0a745d}footer{font-size:13px;color:#4a6572}
+@media(max-width:650px){main{padding:15px 10px}section{padding:15px 12px}h1{font-size:25px}.cards{grid-template-columns:repeat(2,1fr)}b{font-size:22px}}
+</style>
+<main>
+<header><small>MACHINE MAX　 / 　POWERTRAIN</small><h1>红线外衰减试验</h1>
+<p>选一台发动机，观察相同衰减系数在不同载荷和步长下的表现。所有数值来自测试服本轮采样。</p></header>
+<section>
+<div class="controls">
+<label>发动机<select id="eng"></select></label>
+<label>衰减方式<select id="m"></select></label>
+<label>恒外载 / 红线净矩<select id="load"></select></label>
+<label>物理步长<select id="dt"></select></label>
+</div>
+<p id="spec"></p>
+<div class="cards" id="cards"></div>
+<h2 style="margin-top:20px">超过红线后保留的燃烧扭矩</h2>
+<div class="key" id="key"></div>
+<svg id="graph" viewBox="0 0 930 232" role="img" aria-label="横轴超转比例，纵轴燃烧扭矩保留百分比"></svg>
+<div class="scroll"><table><thead><tr><th>选取方案</th><th>末秒平均超转</th><th>全程超转峰值</th><th>末秒速差</th><th>末秒净矩峰峰值</th></tr></thead><tbody id="data"></tbody></table></div>
+<footer>独立转子从红线起步，满开度运行 8 s。速差为末秒最高与最低转速之差，净矩峰峰值按红线净矩归一化。固定 100 rpm 表示每多转 100 rpm 乘 1/e。目标 5% 按空载平衡反算系数。</footer>
+</section>
+<section><h2>M1A2 SEP　/　双流整车对照</h2>
+<p>以下固定为 M1A2，红线 2,200 rpm，10 ms 子步。选择上方的衰减方式可切换整车结果。</p>
+<div class="cards" id="roadCards"></div>
+<div class="key" style="margin-top:18px" id="roadKey"></div>
+<svg id="trace" viewBox="0 0 930 232" role="img" aria-label="M1A2 平路转向时逐步发动机净扭矩"></svg>
+<footer>平路组主箱 6 挡，第 6 秒接合转向箱 1 挡，显示末 3 秒统计与其中 0.5 秒的逐步时序。台阶组取全程峰值，包括外部反拖。落地组从 2 格高处释放。</footer></section>
+</main>
+<script>
+const [names,modes,bench,road]=DATA_PAYLOAD;
+const $=id=>document.getElementById(id);
+function add(id,values,labels){values.forEach((v,i)=>$(id).add(new Option(labels[i],v)));$(id).onchange=draw}
+const labels=modes.map(s=>s==="HARD"?"硬断油":s==="TARGET5"?"目标 5%":s==="RPM100"?"固定 100 rpm":"k = "+s.slice(1));
+add("eng",names.map((v,i)=>i),names.map(n=>n.split(":")[1].replace(/_engine$/,"")));$("eng").value=names.findIndex(n=>n.endsWith(":m1a2_engine"));
+add("m",modes.map((v,i)=>i),labels);$("m").value=modes.indexOf("K25");
+add("load",[0,50,80,90,95],["空载","50%","80%","90%","95%"]);
+add("dt",[5,10,20],["5 ms","10 ms","20 ms"]);$("dt").value=10;
+const fmt=(x,n=2)=>(Math.abs(x)<1e-6?0:x).toFixed(n);
+const card=(key,num)=>'<div>'+key+'<b>'+num+'</b></div>';
+function plot(id,series,x0,x1,y0,y1,unit,yUnit){
+ let x=t=>65+(t-x0)/(x1-x0)*825, y=v=>190-170*(v-y0)/(y1-y0), s="";
+ for(let i=0;i<=5;i++){
+  let v=y0+(y1-y0)*i/5, t=x0+(x1-x0)*i/5;
+  s+='<path stroke="#dae5e9" d="M65 '+y(v)+'H890"/><text text-anchor="end" x="56" y="'+(y(v)+4)+'">'+fmt(v,0)+yUnit+'</text><text x="'+x(t)+'" y="216" text-anchor="middle">'+fmt(t,x1-x0<1?2:0)+unit+'</text>';
+ }
+ for(const [values,c,d] of series) s+='<polyline fill="none" stroke="'+c+'" stroke-width="2.4" stroke-dasharray="'+d+'" points="'+values.map(([t,v])=>x(t)+','+y(v)).join(' ')+'"/>';
+ $(id).innerHTML=s
+}
+function draw(){
+ const idx=+$("m").value, rows=bench[$("eng").value+":"+ $("dt").value+":"+ $("load").value], [r,I,T,D,rate,av,peak,span,swing]=rows[idx], hard=modes[idx]==="HARD";
+ $("spec").textContent="红线 "+r+" rpm　·　转子惯量 "+I+" kg·m²　·　红线净矩 "+fmt(T)+" N·m　·　内阻 "+fmt(D)+" N·m";
+ $("cards").innerHTML=card("末秒平均转速",fmt(r*(1+av/100),0)+" rpm")+card("末秒平均超转",fmt(av)+"%")+card("峰值超转",fmt(peak)+"%")+card("末秒净矩峰峰值",fmt(swing)+"%");
+ const wave=(s,h)=>Array.from({length:301},(_,i)=>[i*.05,h&&i?0:100*Math.exp(-s*i*.0005)]);
+ $("key").textContent="绿色为所选方案，灰线为 k = 10。超过 5% 时保留 "+fmt(hard?0:100*Math.exp(-rate*.05))+"%"+(hard?"":"，等效 k = "+fmt(rate/Math.log(5)));
+ plot("graph",[[wave(10*Math.log(5),false),"#8b9da8","5 4"],[wave(rate,hard),"#037961","none"]],0,15,0,100,"%","%");
+ $("data").innerHTML=rows.map(([rpm,j,n,d,k,a,p,s,g],i)=>'<tr class="'+(i===idx?"on":"")+'"><td><button onclick="pick('+i+')">'+labels[i]+'</button></td><td>'+fmt(a)+'%</td><td>'+fmt(p)+'%</td><td>'+fmt(s*rpm/100,1)+' rpm</td><td>'+fmt(g)+'%</td></tr>').join("");
+ const [avg,std,step,drop,trace]=road[idx];
+ $("roadCards").innerHTML=card("平路末段平均转速",fmt(avg,0)+" rpm")+card("平路净矩标准差",fmt(std,1)+" N·m")+card("1 格台阶峰值超转",fmt(step)+"%")+card("落地接触前转速",fmt(drop,0)+" rpm");
+ $("roadKey").textContent="发动机净矩（N·m）　绿色为 "+labels[idx]+"，灰线为硬断油";
+ const line=values=>values.map((v,i)=>[6.04+i*.01,v]);
+ plot("trace",[[line(road[0][4]),"#8b9da8","4 3"],[line(trace),"#037961","none"]],6.04,6.54,-250,1750," s","");
+}
+function pick(i){$("m").value=i;draw()}
+draw();
+</script></html>
