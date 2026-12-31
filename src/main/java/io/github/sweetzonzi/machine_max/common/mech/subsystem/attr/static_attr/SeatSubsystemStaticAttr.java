@@ -4,7 +4,9 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.VariantAttr;
+import io.github.sweetzonzi.machine_max.common.mech.target.TargetIdentity;
 import io.github.sweetzonzi.machine_max.common.visual.HudLayout;
 import lombok.Getter;
 import net.minecraft.resources.ResourceLocation;
@@ -13,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 @Getter
@@ -34,6 +37,8 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      */
     @Nullable
     public final ViewpointTargeting targeting;
+    /** 座位生命周期音效及仅供本座乘员收听的目标提示音。 */
+    public final SeatSoundAttr sounds;
     /**
      * 型号默认乘员兜底动画集（位于 {@code animations/seat/<name>/}）；
      * {@link VariantAttr#EMPTY_ANIM} 表示不提供兜底。仅当宿主 Part 未提供该座位的乘员轨道时采样。
@@ -66,12 +71,28 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             Codec.BOOL.optionalFieldOf("allow_use_items", false).forGetter(SeatSubsystemStaticAttr::isAllowUseItems),
             Codec.STRING.listOf().optionalFieldOf("interact_inputs", List.of("interact")).forGetter(SeatSubsystemStaticAttr::getInteractInputs),
             ViewpointTargeting.CODEC.optionalFieldOf("targeting")
-                    .forGetter(attr -> java.util.Optional.ofNullable(attr.getTargeting())),
-            BasicSoundAttr.CODEC.codec().optionalFieldOf("sounds", BasicSoundAttr.DEFAULT).forGetter(BasicSubsystemStaticAttr::getSoundAttr),
+                    .forGetter(attr -> Optional.ofNullable(attr.getTargeting())),
+            SeatSoundAttr.CODEC.optionalFieldOf("sounds", SeatSoundAttr.DEFAULT).forGetter(SeatSubsystemStaticAttr::getSounds),
             ResourceLocation.CODEC.optionalFieldOf("default_passenger_animation", VariantAttr.EMPTY_ANIM)
                     .forGetter(SeatSubsystemStaticAttr::getDefaultPassengerAnimation)
     ).apply(instance, SeatSubsystemStaticAttr::new));
 
+    /**
+     * 主线程加载座位型号，校验视角开关与距离倍率。
+     *
+     * @param basicAttr 耐久与传伤配置
+     * @param particleAttr 生命周期粒子
+     * @param blockDamage 是否由部件承受乘员伤害
+     * @param renderPassenger 是否渲染乘员
+     * @param passengerScale 乘员模型的三轴缩放倍率
+     * @param views 第一、第三人称视角，至少启用一项，距离倍率非负
+     * @param viewInputs 视点输入频道
+     * @param allowUseItems 乘员能否使用物品
+     * @param interactInputs 交互输入频道
+     * @param targeting 虚拟观察者获取能力，空值表示仅观察
+     * @param sounds 生命周期与目标提示音配置
+     * @param defaultPassengerAnimation 乘员兜底动画集，空值表示未配置
+     */
     public SeatSubsystemStaticAttr(
             BasicSubsystemStaticAttr.BasicAttr basicAttr,
             BasicParticleAttr particleAttr,
@@ -82,11 +103,12 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
             List<String> viewInputs,
             boolean allowUseItems,
             List<String> interactInputs,
-            java.util.Optional<ViewpointTargeting> targeting,
-            BasicSoundAttr sounds,
+            Optional<ViewpointTargeting> targeting,
+            SeatSoundAttr sounds,
             ResourceLocation defaultPassengerAnimation
     ) {
-        super(basicAttr, sounds, particleAttr);
+        super(basicAttr, sounds.basicSounds(), particleAttr);
+        this.sounds = sounds;
         this.blockDamage = blockDamage;
         //合法性检查
         if (!views.enableFirstPerson() && !views.enableThirdPerson())
@@ -119,6 +141,38 @@ public class SeatSubsystemStaticAttr extends BasicSubsystemStaticAttr {
      */
     public List<String> getAcceptedChannels() {
         return interactInputs;
+    }
+
+    /**
+     * 座位音效。目标提示音按事件资源 ID 播放，各字段独立回落到内置提示音。
+     *
+     * @param basicSounds 激活、停用与损毁时的空间音效
+     * @param targetLocked 锁定或换目标时的乘员提示音
+     * @param targetLost 主动解锁或被动脱锁时的乘员提示音
+     */
+    public record SeatSoundAttr(BasicSoundAttr basicSounds, ResourceLocation targetLocked,
+                                ResourceLocation targetLost) {
+        private static final SeatSoundAttr DEFAULT = new SeatSoundAttr(
+                BasicSoundAttr.DEFAULT,
+                ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "subsystem.ai.target_locked"),
+                ResourceLocation.fromNamespaceAndPath(MachineMax.MOD_ID, "subsystem.ai.target_lost"));
+        private static final Codec<SeatSoundAttr> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                BasicSoundAttr.basicSounds(SeatSoundAttr::basicSounds),
+                ResourceLocation.CODEC.optionalFieldOf("target_locked", DEFAULT.targetLocked).forGetter(SeatSoundAttr::targetLocked),
+                ResourceLocation.CODEC.optionalFieldOf("target_lost", DEFAULT.targetLost).forGetter(SeatSoundAttr::targetLost)
+        ).apply(instance, SeatSoundAttr::new));
+
+        /**
+         * 客户端主线程按服务端确认的身份选择一次提示音，目标在本地是否可解析不影响结果。
+         *
+         * @param before 本批写入前的锁定身份，空值表示未锁定
+         * @param after 本批写入后的锁定身份，空值表示未锁定
+         * @return 身份相同时为空，其他情况返回对应提示音的事件 ID
+         */
+        public Optional<ResourceLocation> targetCue(Optional<TargetIdentity> before, Optional<TargetIdentity> after) {
+            if (before.equals(after)) return Optional.empty();
+            return Optional.of(after.isPresent() ? targetLocked : targetLost);
+        }
     }
 
     public record ViewAttr(

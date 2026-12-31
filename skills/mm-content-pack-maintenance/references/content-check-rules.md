@@ -9,7 +9,7 @@
 | 3 | 材质命中火花粒子 | 材质 `particles` 段（`hit_pen` / `hit_un_pen` 等）每项按 `<namespace>:<文件名>` 在 `particles/**/*.particle.json` 存在；缺失在客户端静默跳过。 |
 | 4 | 粒子间事件引用 | `.particle.json` 的 `events` 中 `particle_effect.effect` 须指向存在的粒子定义。 |
 | 5 | 粒子颜色字面量位数 | `.particle.json` 中 `#` 开头字符串须为 `#RGB`、`#RRGGBB` 或 `#AARRGGBB`（Alpha 在前）；位数非法时引擎只取前 6 位且 alpha=1。 |
-| 6 | 音效事件引用 | 所有内容命名空间的 `sound_id` 须在内容包 `sounds/sounds.json` 或 `assets/<ns>/sounds.json` 注册；仅注册 `<事件名>_interior` 为合法车内专用配置；`minecraft:` 与外部 mod 跳过。 |
+| 6 | 音效事件引用 | 内容命名空间的事件须在内容包 `sounds/sounds.json` 或 `assets/<ns>/sounds.json` 注册。空间音效 `sound_id` 可仅注册 `<事件名>_interior`。座位型号的 `sounds.target_locked` 与 `sounds.target_lost` 直接写资源 ID 字符串，须精确匹配事件名。跳过 `minecraft:` 与外部 mod 的注册检查。 |
 | 7 | 座位控制组预设 | `control_group_preset`（id 取 `control_groups/` 下文件名，不含子目录）须在合并索引中存在；保留值 `machine_max:empty`（不挂预设）豁免。 |
 | 8 | 连接点信号表 | 本变体内子系统目标须接受对应到达频道；`signal_translations` 每个目标频道须在同一张 `signal_targets` 中；内部连接点（`"internal": true`）禁止配这两张表（同 Part 直连写子系统名）。 |
 | 9 | 交互区目标 | `signal_targets` 须指向本变体子系统、连接点或 `local`/`global`（同频道不得同时写 `local` 与 `global`）；禁止指向交互区或不存在名；既无事件线又无可交互子系统判失败。 |

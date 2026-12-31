@@ -144,6 +144,20 @@
     "sounds": {
       "type": "object",
       "properties": {
+        "target_locked": {
+          "allOf": [
+            { "$ref": "../../base/resource_location.schema.json" }
+          ],
+          "default": "machine_max:subsystem.ai.target_locked",
+          "description": "锁定提示音的事件 ID。服务端确认锁定或切换到其他目标时播放一次。"
+        },
+        "target_lost": {
+          "allOf": [
+            { "$ref": "../../base/resource_location.schema.json" }
+          ],
+          "default": "machine_max:subsystem.ai.target_lost",
+          "description": "脱锁提示音的事件 ID。主动解除锁定或失去目标时播放一次。"
+        },
         "on_deactivate": {
           "allOf": [
             { "$ref": "../../base/sound_event.schema.json" }
@@ -176,7 +190,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "子系统基本音效配置。"
+      "description": "目标提示音默认启用，仅当前乘员可听，无距离衰减。各项可独立覆盖，填 minecraft:intentionally_empty 可静音。全量同步、换座和离座均静音。生命周期音效使用带 sound_id 的对象。"
     }
   },
   "required": [
@@ -186,6 +200,10 @@
   "examples": [
     {
       "type": "machine_max:seat",
+      "sounds": {
+        "target_locked": "machine_max:subsystem.ai.target_locked",
+        "target_lost": "machine_max:subsystem.ai.target_lost"
+      },
       "targeting": {
         "reference_silhouette_area": 2.0,
         "search_range": 64.0,

@@ -431,8 +431,8 @@
       },
       {
         "path": "references/schemas/subsystem/static/seat_static_attr.schema.json",
-        "bytes": 8653,
-        "sha256": "375ff822d78349f69e2f84636ef7a8860c3d83e0d22a9819c399ec858d5e59fe"
+        "bytes": 9642,
+        "sha256": "415a711a4d5f552e760f6d36057deb13ed68ef8ac85a4a8bae292931ae53033b"
       },
       {
         "path": "references/schemas/subsystem/static/sight_static_attr.schema.json",

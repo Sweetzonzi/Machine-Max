@@ -144,6 +144,20 @@
     "sounds": {
       "type": "object",
       "properties": {
+        "target_locked": {
+          "allOf": [
+            { "$ref": "../../base/resource_location.schema.json" }
+          ],
+          "default": "machine_max:subsystem.ai.target_locked",
+          "description": "Sound event ID played once when the server confirms a lock or switches the lock to a different target."
+        },
+        "target_lost": {
+          "allOf": [
+            { "$ref": "../../base/resource_location.schema.json" }
+          ],
+          "default": "machine_max:subsystem.ai.target_lost",
+          "description": "Sound event ID played once when the occupant clears the lock or the target is lost."
+        },
         "on_deactivate": {
           "allOf": [
             { "$ref": "../../base/sound_event.schema.json" }
@@ -176,7 +190,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "Basic sound configuration for the subsystem."
+      "description": "Target cues play by default for the occupant alone, without distance attenuation. Override each cue separately or use minecraft:intentionally_empty to mute it. Full sync, seat changes and dismounts are silent. Lifecycle sounds take objects with a sound_id."
     }
   },
   "required": [
@@ -186,6 +200,10 @@
   "examples": [
     {
       "type": "machine_max:seat",
+      "sounds": {
+        "target_locked": "machine_max:subsystem.ai.target_locked",
+        "target_lost": "machine_max:subsystem.ai.target_lost"
+      },
       "targeting": {
         "reference_silhouette_area": 2.0,
         "search_range": 64.0,

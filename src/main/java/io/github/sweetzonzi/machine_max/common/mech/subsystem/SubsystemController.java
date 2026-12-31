@@ -202,7 +202,7 @@ public class SubsystemController implements ISignalBus {
     }
 
     /**
-     * 客户端主线程按批次应用字段。全量用于建立读数基线，增量允许触发点火反馈。
+     * 客户端主线程按批次应用字段。全量用于建立读数基线，增量可触发点火反馈和座位目标提示音。
      *
      * @param full 是否为完整跟踪快照
      */
@@ -227,6 +227,10 @@ public class SubsystemController implements ISignalBus {
                 if (subsystem == null) {
                     MachineMax.LOGGER.warn("丢弃子系统同步条目：SubPart(id={}) 上没有序号为 {} 的子系统",
                             byPart.getKey(), byIndex.getKey());
+                    continue;
+                }
+                if (subsystem instanceof SeatSubsystem seat && hasBaseline && !full) {
+                    seat.applyClientDelta(byIndex.getValue());
                     continue;
                 }
                 if (subsystem instanceof ThrusterSubsystem jet) jet.setBaseline(full);
