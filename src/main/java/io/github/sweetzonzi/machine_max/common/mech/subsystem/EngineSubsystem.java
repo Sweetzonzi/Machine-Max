@@ -25,6 +25,7 @@ import java.util.*;
 
 public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoundSpreader, ITorqueProvider {
     private final ThrottleInput throttle;
+    private final double redLineDrag;
     public final EngineSubsystemAttr attr;
     public final SourceShaft shaft;
 
@@ -103,6 +104,7 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
         RED_LINE_SPEED = curve.redLineRpm * (Math.PI / 30);
         IDLE_SPEED = curve.idleRpm * (Math.PI / 30);
         MAX_TORQUE = curve.maxTorque;
+        redLineDrag = ITorqueProvider.dragTorque(attr.staticAttribute.dampingFactors, RED_LINE_SPEED);
         shaft = new SourceShaft(attr.staticAttribute.inertia, IDLE_SPEED);
         getSynchedData().set(ROT_SPEED_ID, (float) shaft.speed());
         if (fmodSound == null && attr.getStaticAttribute().workingStates.isEmpty() && getLevel().isClientSide()) {
@@ -276,18 +278,23 @@ public class EngineSubsystem extends BasicSubsystem implements IMultiChannelSoun
 
     /**
      * 物理线程供动力图和选挡试算共用。正转时燃烧矩包含克服自身内阻的部分，
-     * 满耐久满开得到标定净矩，零开度由内阻和有限怠速补油决定。
+     * 红线内满耐久满开得到标定净矩，超转时仅衰减燃烧矩，反拖时轴速由动力图决定。
      * @param speed 源轴角速度，rad/s
-     * @param opening 限转后的开度，0 到 1
+     * @param opening 车控和换挡处理后的开度，0 到 1
      * @param dt 正的物理步长，秒
      * @param active 是否允许供油
      * @return 有符号轴端净扭矩，N·m
      */
     public double torqueAt(double speed, double opening, double dt, boolean active) {
         double damping = shaft.limitDrag(speed, getDampingTorque(speed), dt);
-        if (!active || speed > RED_LINE_SPEED) return -damping;
+        if (!active) return -damping;
         double health = 0.3 + 0.7 * Math.sqrt(getDurability() / getMaxDurability());
-        return attr.staticAttribute.curve.netTorque(speed, opening, damping, health, attr.staticAttribute.inertia, dt);
+        var curve = attr.staticAttribute.curve;
+        if (speed > RED_LINE_SPEED) {
+            double redDrag = shaft.limitDrag(RED_LINE_SPEED, redLineDrag, dt);
+            return opening * health * curve.overspeedBurn(speed, redDrag) - damping;
+        }
+        return curve.netTorque(speed, opening, damping, health, attr.staticAttribute.inertia, dt);
     }
 
     private void initSoundChannels() {

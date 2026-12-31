@@ -101,6 +101,25 @@ class EngineCurveTest {
         assertEquals(0, c.netTorque(0, 0, 0, 0, .2, .01));
     }
 
+    /** 测试线程校验红线两侧连续性和无量纲衰减，覆盖规格、红线延拓和零净矩端点。 */
+    @Test void fadesRedlineCombustionByRelativeOverspeed() {
+        for (var curve : new EngineCurve[]{
+                read(SPEC),
+                read("""
+                        {"torque_curve":{"500":50,"1800":100},"red_line_rpm":2400}
+                        """),
+                read("""
+                        {"torque_curve":{"500":50,"3000":0}}
+                        """)}) {
+            double red = curve.redLineRpm * RAD;
+            double burn = curve.torqueAt(red) + 12;
+            assertEquals(burn, curve.overspeedBurn(Math.nextUp(red), 12), 1e-9);
+            assertEquals(burn / 5, curve.overspeedBurn(1.04 * red, 12), 1e-9);
+            assertEquals(burn / 25, curve.overspeedBurn(1.08 * red, 12), 1e-9);
+            assertEquals(0, curve.overspeedBurn(100 * red, 12), 1e-9);
+        }
+    }
+
     /** 测试线程验证两种配置的互斥性、物理可行性及坏点拒绝。 */
     @Test void rejectsAmbiguousOrImpossibleData() {
         for (String input : new String[]{"{}", SPEC.replace("100000", "70000"), SPEC.replace("100000", "130000"),

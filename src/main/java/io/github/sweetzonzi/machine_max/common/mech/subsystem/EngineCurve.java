@@ -16,6 +16,8 @@ import java.util.Optional;
  * 两点之间功率随转速线性变化，扭矩为 a + b/ω，两个量的极值都落在节点上。
  */
 public final class EngineCurve extends TorqueCurve {
+    /** 超转比例每增加 4 个百分点，燃烧矩乘以 1/5。 */
+    private static final double OVERSPEED_DECAY = 25 * Math.log(5);
     private static final Codec<List<Double>> PAIR = Codec.DOUBLE.listOf(2, 2);
     private static final Codec<List<Double>> RPM = Codec.either(Codec.DOUBLE, PAIR).xmap(
             v -> v.map(n -> List.of(n, n), List::copyOf),
@@ -142,6 +144,7 @@ public final class EngineCurve extends TorqueCurve {
     public static final MapCodec<EngineCurve> CODEC = Definition.CODEC.flatXmap(Definition::compile,
             curve -> DataResult.success(curve.definition));
     private final Definition definition;
+    private final double redLineTorque;
     public final double idleRpm;
 
     /** 加载线程编译有序点表。数组仅由型号内部持有。
@@ -153,6 +156,7 @@ public final class EngineCurve extends TorqueCurve {
         super(rows, end);
         this.definition = definition;
         idleRpm = definition.idle;
+        redLineTorque = torqueAt(end * RAD);
     }
 
     /**
@@ -166,7 +170,18 @@ public final class EngineCurve extends TorqueCurve {
     }
 
     /**
-     * 物理线程计算允许运行时的曲轴净矩。调速器仅提供受怠速点能力限制的补油。
+     * 物理线程按超转比例衰减满开燃烧矩。以红线处的燃烧矩为基准，轴端另扣实际轴速的内阻。
+     * @param speed 大于红线的轴速，rad/s
+     * @param redDrag 红线处受停转限制的内阻矩，N·m
+     * @return 满耐久满开燃烧矩，N·m，随超转趋于零
+     */
+    double overspeedBurn(double speed, double redDrag) {
+        double excess = speed / (redLineRpm * RAD) - 1;
+        return (redLineTorque + redDrag) * Math.exp(-OVERSPEED_DECAY * excess);
+    }
+
+    /**
+     * 物理线程计算红线以内允许运行时的曲轴净矩。调速器仅提供受怠速点能力限制的补油。
      * @param speed 有符号轴速，rad/s
      * @param opening 驾驶开度，0 到 1
      * @param drag 已受停转限制的有符号内阻矩，N·m
