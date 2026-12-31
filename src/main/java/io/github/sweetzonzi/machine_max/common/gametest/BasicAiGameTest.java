@@ -95,6 +95,8 @@ public final class BasicAiGameTest {
     @GameTest(template = TEMPLATE, batch = BATCH, timeoutTicks = 100)
     public static void targetSelectionHoldOcclusionAndVehicleProxy(GameTestHelper helper) {
         Fixture fixture = createFixture(helper);
+        // 代理包围盒中心偏离炮塔枢轴。把整条斜射线置于本场景上方，避免世界原点的地形介入。
+        fixture.vehicle().setPos(Vec3.atCenterOf(helper.absolutePos(new BlockPos(1, 12, 1))));
         Vec3 origin = position(fixture.host());
         clearCorridor(helper, origin);
         BlockPos obstruction = BlockPos.containing(origin.x + 4, origin.y, origin.z);
