@@ -31,7 +31,6 @@ import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
-import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.DamageUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.KnockbackUtil;
@@ -158,31 +157,18 @@ public final class ExplosionInstance {
 
     /** 部件与实体需要加权法线、冲量与命中点。方块只结算击穿能量，各自保留首次命中顺序。 */
     private final Map<Object, BlastAccum> accum = new LinkedHashMap<>();
-    private final Long2FloatLinkedOpenHashMap blockEnergy = new Long2FloatLinkedOpenHashMap();
 
-    /** 同一步内射线共享同一份只读地形。按世界坐标缓存含微体素损伤的护甲，推进结束即清空。 */
+    /** 同一步内射线共享同一份只读地形。按世界坐标或平台存储坐标缓存含微体素损伤的护甲，推进结束即清空。 */
     private final Long2FloatOpenHashMap stepArmor = new Long2FloatOpenHashMap();
 
-    /** 跨传播 tick 累计的活跃方块受爆记录：等波前完全越过该块（frontRadius >= dFar）时一次性落盘，
-     * 既严格遵循传播速度与掩体遮挡，又避免同一方块跨 tick 重复发包与重复重建网格。 */
-    private final Long2ObjectLinkedOpenHashMap<PendingBlockBlast> activeBlocks = new Long2ObjectLinkedOpenHashMap<>();
+    /** 普通世界方块的受爆与微体素薄壳雕刻状态。 */
+    private final CraterSpace worldCrater;
 
-    /** activeBlocks 每个键只结算一次，按其插入序收集并复用待摧毁列表。 */
-    private final List<BlockPos> pendingDestroy = new ArrayList<>();
+    /** 被本次爆炸命中的区块平台（Sable/VS）局部受爆与雕刻状态，按需延迟分配。 */
+    @Nullable
+    private Map<String, CraterSpace> platformCraters;
 
-    /** 已完成波前结算、等待 26 邻块定型后提交共享角点场雕刻的表皮方块。 */
-    private final Map<BlockPos, PendingShellCarve> deferredShellCarves = new LinkedHashMap<>();
-
-    /** 本 tick 已满足邻块定型（或爆炸结束）、待提交 {@link VoxelFieldCarve} 的表皮方块（pos → shellRadius）。 */
-    private final Map<BlockPos, Float> readyShellCarves = new LinkedHashMap<>();
-
-    /** 本次爆炸全生命周期已定型的受损方块物理球壳半径（含深核与表皮，默认返回 {@code Float.NaN}）。 */
-    private final Long2FloatOpenHashMap evaluatedBlastRadii = new Long2FloatOpenHashMap();
-
-    /** 本次爆炸已判定整块摧毁的深核方块键集合，供共享角点采样识别空腔核心。 */
-    private final LongOpenHashSet destroyedBlockKeys = new LongOpenHashSet();
-
-    /** 本次爆炸已消耗的薄壳微体素方块计数（用于超大当量预算兜底）。 */
+    /** 本次爆炸已消耗的薄壳微体素方块计数（世界与平台共享预算上限，防超大当量刷爆区块重建）。 */
     private int carvedShellBlocksTotal;
 
     // ==================== 只读依赖与复用缓冲 ====================
@@ -216,7 +202,7 @@ public final class ExplosionInstance {
         this.source = source;
         this.seed = seed;
         this.id = UUID.randomUUID();
-        this.evaluatedBlastRadii.defaultReturnValue(Float.NaN);
+        this.worldCrater = new CraterSpace(origin, null);
         this.stepArmor.defaultReturnValue(Float.NaN);
         this.rayCount = BlastRayGenerator.adaptiveRayCount(params.nearRadius());
         this.lambda = 1.0f / rayCount;
@@ -403,20 +389,47 @@ public final class ExplosionInstance {
     }
 
     /**
-     * 主线程：检测当前推进段上的移动平台方块，记录只读掩体与平台冲击几何。
+     * 主线程：检测当前推进段上的移动平台方块。
+     * 区块平台（Sable/VS）按 16³ 微体素切片穿孔遍历多格并保留存储坐标供后续破坏雕刻；
+     * Create 装置走只读单次遮挡与冲击查询。
      *
      * @param ray  当前推进的射线
      * @param from 线段起点（双精度世界坐标，单位为方块）
      * @param to   线段终点（双精度世界坐标，单位为方块）
      */
     private void rayTestPlatform(BlastRay ray, Vec3d from, Vec3d to) {
+        double dx = to.x - from.x;
+        double dy = to.y - from.y;
+        double dz = to.z - from.z;
+        double segLen = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (segLen <= 1e-9) return;
+        double invSegLen = 1.0 / segLen;
         Vec3 fromMc = new Vec3(from.x, from.y, from.z);
         Vec3 toMc = new Vec3(to.x, to.y, to.z);
-        PlatformRayHit platformHit = PlatformRayHit.clip(level, fromMc, toMc, false);
-        if (platformHit == null) return;
-        Vec3 point = platformHit.point();
-        hits.add(Hit.platform(platformHit.fraction(), platformHit.hit(),
-                -ray.dirX(), -ray.dirY(), -ray.dirZ(), point.x, point.y, point.z));
+
+        String[] lastPlatformId = {null};
+        long[] lastPosKey = {Long.MIN_VALUE};
+        MovingPlatforms.walkStorageSlices(level, fromMc, toMc, 0f, (frame, offset, localStart, localEnd, slice) -> {
+            BlockPos storagePos = slice.blockPos(0);
+            long posKey = storagePos.asLong();
+            String pid = frame.getId();
+            if (posKey == lastPosKey[0] && pid.equals(lastPlatformId[0])) return true;
+            lastPlatformId[0] = pid;
+            lastPosKey[0] = posKey;
+            double frac = Math.clamp((offset + slice.startDistance()) * invSegLen, 0.0, 1.0);
+            Vec3 worldPt = frame.toWorld(slice.entryPoint());
+            hits.add(Hit.storagePlatform(frac, frame, storagePos, slice.blockState(0),
+                    -ray.dirX(), -ray.dirY(), -ray.dirZ(), worldPt.x, worldPt.y, worldPt.z));
+            return true;
+        });
+
+        PlatformHit contraptionHit = MovingPlatforms.clipContraptions(level, fromMc, toMc);
+        if (contraptionHit != null) {
+            Vec3 point = contraptionHit.getLocation();
+            double frac = Math.clamp(fromMc.distanceTo(point) * invSegLen, 0.0, 1.0);
+            hits.add(Hit.platform(frac, contraptionHit,
+                    -ray.dirX(), -ray.dirY(), -ray.dirZ(), point.x, point.y, point.z));
+        }
     }
 
     /**
@@ -493,25 +506,23 @@ public final class ExplosionInstance {
         float w = e * lambda;
         if (hit.kind == Hit.KIND_BLOCK) {
             long posKey = hit.pos.asLong();
-            float aBlock = stepArmor.get(posKey);
-            if (Float.isNaN(aBlock)) {
-                float armorFactor = TerrainVoxelDamage.hasDamage(level, hit.pos)
-                        ? Math.clamp(TerrainVoxelDamage.getRemainingSolidRatio(level, hit.pos), 0.1f, 1.0f)
-                        : 1.0f;
-                aBlock = MMServerConfig.explosionArmorK()
-                        * ArmorUtil.getBlockArmor(level, hit.state, hit.pos) * armorFactor;
-                stepArmor.put(posKey, aBlock);
-            }
+            float aBlock = cachedBlockArmor(posKey, hit.pos, hit.state);
             boolean penetrated = aPen > aBlock;
             // 未击穿也占首命中顺序，保证同格其他射线击穿后，薄壳预算和掉落顺序确定。
-            if (params.destroyBlocks()) blockEnergy.addTo(posKey, penetrated ? w : 0f);
+            if (params.destroyBlocks()) worldCrater.blockEnergy.addTo(posKey, penetrated ? w : 0f);
             if (penetrated) ray.absorb(eta(aPen, aBlock));
             else ray.kill();
             return;
         }
         if (hit.kind == Hit.KIND_PLATFORM) {
-            float aBlock = MMServerConfig.explosionArmorK()
-                    * ArmorUtil.getBlockArmor(EmptyBlockGetter.INSTANCE, hit.state, BlockPos.ZERO);
+            boolean isStorage = hit.platformFrame.getEntityId() == null;
+            float aBlock;
+            if (isStorage) {
+                aBlock = cachedBlockArmor(hit.pos.asLong(), hit.pos, hit.state);
+            } else {
+                aBlock = MMServerConfig.explosionArmorK()
+                        * ArmorUtil.getBlockArmor(EmptyBlockGetter.INSTANCE, hit.state, BlockPos.ZERO);
+            }
             float footprintSqrtI = BlastField.footprint(d, params) * (float) Math.sqrt(intensity);
             BlastAccum acc = accumFor(hit.platformFrame.getId());
             acc.platformFrame = hit.platformFrame;
@@ -519,6 +530,9 @@ public final class ExplosionInstance {
             acc.sumFootprintSqrtI += footprintSqrtI;
             accumulateWeights(acc, w, hit);
             boolean penetrated = aPen > aBlock;
+            if (isStorage && params.destroyBlocks()) {
+                platformCraterFor(hit.platformFrame).blockEnergy.addTo(hit.pos.asLong(), penetrated ? w : 0f);
+            }
             if (penetrated) ray.absorb(eta(aPen, aBlock));
             else ray.kill();
             return;
@@ -588,6 +602,35 @@ public final class ExplosionInstance {
         acc.wPz += w * hit.pz;
     }
 
+    /** 主线程查询并缓存单步方块等效抗爆护甲（含微体素剩余占比折减）。 */
+    private float cachedBlockArmor(long posKey, BlockPos pos, BlockState state) {
+        float aBlock = stepArmor.get(posKey);
+        if (Float.isNaN(aBlock)) {
+            float armorFactor = TerrainVoxelDamage.hasDamage(level, pos)
+                    ? Math.clamp(TerrainVoxelDamage.getRemainingSolidRatio(level, pos), 0.1f, 1.0f)
+                    : 1.0f;
+            aBlock = MMServerConfig.explosionArmorK()
+                    * ArmorUtil.getBlockArmor(level, state, pos) * armorFactor;
+            stepArmor.put(posKey, aBlock);
+        }
+        return aBlock;
+    }
+
+    /** 主线程按区块平台标识延迟获取局部受爆雕刻状态，首次命中时锚定局部爆心。 */
+    private CraterSpace platformCraterFor(PlatformFrame frame) {
+        if (platformCraters == null) {
+            platformCraters = new LinkedHashMap<>(2);
+        }
+        CraterSpace space = platformCraters.get(frame.getId());
+        if (space == null) {
+            space = new CraterSpace(frame.toLocal(origin), frame);
+            platformCraters.put(frame.getId(), space);
+        } else {
+            space.platformFrame = frame;
+        }
+        return space;
+    }
+
     private BlastAccum accumFor(Object key) {
         return accum.computeIfAbsent(key, k -> new BlastAccum());
     }
@@ -624,17 +667,27 @@ public final class ExplosionInstance {
             }
             accum.clear();
         }
-        if (!blockEnergy.isEmpty()) {
+        settleCraterSpace(worldCrater);
+        if (platformCraters != null) {
+            for (CraterSpace space : platformCraters.values()) {
+                settleCraterSpace(space);
+            }
+        }
+    }
+
+    /** 主线程结算单个坐标空间（普通世界或某个区块平台）的本步能量并推进已越过波前的方块。 */
+    private void settleCraterSpace(CraterSpace space) {
+        if (!space.blockEnergy.isEmpty()) {
             if (MMServerConfig.explosionBlockDamage()) {
-                var blocks = blockEnergy.long2FloatEntrySet().fastIterator();
+                var blocks = space.blockEnergy.long2FloatEntrySet().fastIterator();
                 while (blocks.hasNext()) {
                     var entry = blocks.next();
-                    if (entry.getFloatValue() > 0f) settleBlock(entry.getLongKey(), entry.getFloatValue());
+                    if (entry.getFloatValue() > 0f) settleBlock(space, entry.getLongKey(), entry.getFloatValue());
                 }
             }
-            blockEnergy.clear();
+            space.blockEnergy.clear();
         }
-        flushPassedBlocks();
+        flushPassedBlocks(space);
     }
 
     /** 主线程向移动平台提交本步爆炸聚合冲量；Create 装置自动忽略，Sable/VS 船体按质心力臂受力。 */
@@ -673,18 +726,19 @@ public final class ExplosionInstance {
 
     /**
      * 主线程合并本步击穿能量，首次命中时记录方块的几何距离。
-     * 波前越过整格后，{@link #flushPassedBlocks()} 才按参考面积换算伤害，
+     * 波前越过整格后，{@link #flushPassedBlocks(CraterSpace)} 才按参考面积换算伤害，
      * 乘入本发倍率、服务端方块换算系数和地形倍率，再与实时耐久比较。
      *
-     * @param posKey 本步有击穿能量的打包世界方块坐标
+     * @param space  目标受爆坐标空间（世界或区块平台）
+     * @param posKey 本步有击穿能量的打包方块坐标
      * @param deltaE 本步所有击穿该格的射线能量份额之和
      */
-    private void settleBlock(long posKey, float deltaE) {
+    private void settleBlock(CraterSpace space, long posKey, float deltaE) {
         // 每步先求和，再跨步累加，保持浮点加法顺序。
-        PendingBlockBlast entry = activeBlocks.get(posKey);
+        PendingBlockBlast entry = space.activeBlocks.get(posKey);
         if (entry == null) {
-            entry = new PendingBlockBlast(origin, posKey);
-            activeBlocks.put(posKey, entry);
+            entry = new PendingBlockBlast(space.blastOrigin, posKey);
+            space.activeBlocks.put(posKey, entry);
         }
         entry.cumulativeDeltaE += deltaE;
     }
@@ -692,24 +746,24 @@ public final class ExplosionInstance {
     /**
      * 主线程将波前已完全越过（{@code frontRadius >= dFar}）或爆炸已结束时的受爆方块一次性结算：
      * <ul>
-     *   <li>内圈深核（球壳完全吞没整块）：立即进入 {@link #pendingDestroy} 随波前摧毁，并记入
-     *       {@link #evaluatedBlastRadii} / {@link #destroyedBlockKeys} 供共享角点场与表面余温接力；</li>
+     *   <li>内圈深核（球壳完全吞没整块）：立即进入 {@code space.pendingDestroy} 随波前摧毁，并记入
+     *       {@code evaluatedBlastRadii} / {@code destroyedBlockKeys} 供共享角点场与表面余温接力；</li>
      *   <li>表面薄壳（球壳切过该块）：记入物理等效半径 {@code dCenter * sqrt(ratio / CRATER_EDGE_RATIO)}
      *       并滞后 {@value #SHELL_NEIGHBOR_SETTLE_MARGIN}m 等待 26 邻块定型，随后统一交
      *       {@link VoxelFieldCarve#fromCorners} 共享角点连续雕刻，彻底消除跨材质/掩体阴影垂直台阶；</li>
      *   <li>外圈未达球壳半径的方块：直接跳过不留损伤。</li>
      * </ul>
      */
-    private void flushPassedBlocks() {
+    private void flushPassedBlocks(CraterSpace space) {
         float waveRadius = frontRadius();
-        if (!activeBlocks.isEmpty()) {
+        if (!space.activeBlocks.isEmpty()) {
             float blockFactor = params.blockDamageFactor()
                     * MMServerConfig.explosionBlockDamageFactor()
                     * MMServerConfig.explosionTerrainDamageMultiplier();
             if (blockFactor <= 0f) {
-                if (finished) activeBlocks.clear();
+                if (finished) space.activeBlocks.clear();
             } else {
-                var it = activeBlocks.long2ObjectEntrySet().fastIterator();
+                var it = space.activeBlocks.long2ObjectEntrySet().fastIterator();
                 while (it.hasNext()) {
                     var mapEntry = it.next();
                     PendingBlockBlast blast = mapEntry.getValue();
@@ -721,8 +775,10 @@ public final class ExplosionInstance {
                     if (damage <= 0f) continue;
 
                     BlockPos pos = BlockPos.of(posKey);
-                    BlockState state = level.getBlockState(pos);
-                    if (state.isAir()) continue;
+                    BlockState state = space.platformFrame != null
+                            ? space.platformFrame.stateAt(level, pos)
+                            : level.getBlockState(pos);
+                    if (state == null || state.isAir()) continue;
 
                     float threshold = DamageUtil.getMaxBlockDurability(level, state, pos);
                     if (!(threshold > 0f)) continue;
@@ -732,31 +788,31 @@ public final class ExplosionInstance {
 
                     float shellRadius = (float) (blast.dCenter * Math.sqrt(ratio / CRATER_EDGE_RATIO));
                     if (shellRadius >= blast.dFar + BLAST_SHELL_FULL_SWALLOW_MARGIN) {
-                        evaluatedBlastRadii.put(posKey, shellRadius);
-                        destroyedBlockKeys.add(posKey);
-                        pendingDestroy.add(pos);
+                        space.evaluatedBlastRadii.put(posKey, shellRadius);
+                        space.destroyedBlockKeys.add(posKey);
+                        space.pendingDestroy.add(pos);
                     } else if (shellRadius > blast.dNear - BLAST_SHELL_FULL_SWALLOW_MARGIN) {
                         if (carvedShellBlocksTotal < MAX_SHELL_CARVE_BLOCKS_PER_EXPLOSION) {
-                            evaluatedBlastRadii.put(posKey, shellRadius);
-                            deferredShellCarves.put(pos, new PendingShellCarve(shellRadius, blast.dFar));
+                            space.evaluatedBlastRadii.put(posKey, shellRadius);
+                            space.deferredShellCarves.put(pos, new PendingShellCarve(shellRadius, blast.dFar));
                             carvedShellBlocksTotal++;
                         } else if (ratio > 1.0f) {
-                            evaluatedBlastRadii.put(posKey, shellRadius);
-                            destroyedBlockKeys.add(posKey);
-                            pendingDestroy.add(pos);
+                            space.evaluatedBlastRadii.put(posKey, shellRadius);
+                            space.destroyedBlockKeys.add(posKey);
+                            space.pendingDestroy.add(pos);
                         }
                     }
                 }
             }
         }
 
-        if (!deferredShellCarves.isEmpty()) {
-            Iterator<Map.Entry<BlockPos, PendingShellCarve>> shellIt = deferredShellCarves.entrySet().iterator();
+        if (!space.deferredShellCarves.isEmpty()) {
+            Iterator<Map.Entry<BlockPos, PendingShellCarve>> shellIt = space.deferredShellCarves.entrySet().iterator();
             while (shellIt.hasNext()) {
                 Map.Entry<BlockPos, PendingShellCarve> entry = shellIt.next();
                 if (!finished && waveRadius < entry.getValue().dFar + SHELL_NEIGHBOR_SETTLE_MARGIN) continue;
                 shellIt.remove();
-                readyShellCarves.put(entry.getKey(), entry.getValue().shellRadius);
+                space.readyShellCarves.put(entry.getKey(), entry.getValue().shellRadius);
             }
         }
     }
@@ -838,31 +894,51 @@ public final class ExplosionInstance {
 
     /**
      * 主线程先按共享角点有符号场（{@link VoxelFieldCarve}）批量雕刻已定型的薄壳表皮并向深核后方实心壁接力焦黑/红热，
-     * 再统一摧毁本 tick 标记的深核方块。
+     * 再统一摧毁本 tick 标记的深核方块（含普通世界与被命中的区块平台）。
      */
     void execute() {
-        if (pendingDestroy.isEmpty() && readyShellCarves.isEmpty()) {
-            if (finished) clearCarveScratch();
+        executeSpace(worldCrater);
+        if (platformCraters != null) {
+            for (CraterSpace space : platformCraters.values()) {
+                executeSpace(space);
+            }
+            if (finished) {
+                platformCraters.clear();
+            }
+        }
+    }
+
+    /** 主线程在单个坐标空间（普通世界或指定区块平台）提交薄壳雕刻与深核整块移除。 */
+    private void executeSpace(CraterSpace space) {
+        if (space.pendingDestroy.isEmpty() && space.readyShellCarves.isEmpty()) {
+            if (finished) space.clearCarveScratch();
             return;
         }
 
-        if (!deferredShellCarves.isEmpty() || !readyShellCarves.isEmpty()) {
-            for (BlockPos pos : pendingDestroy) {
-                deferredShellCarves.remove(pos);
-                readyShellCarves.remove(pos);
+        if (!space.deferredShellCarves.isEmpty() || !space.readyShellCarves.isEmpty()) {
+            for (BlockPos pos : space.pendingDestroy) {
+                space.deferredShellCarves.remove(pos);
+                space.readyShellCarves.remove(pos);
             }
         }
-        if (!readyShellCarves.isEmpty() && level instanceof ServerLevel serverLevel) {
+        if (!space.readyShellCarves.isEmpty() && level instanceof ServerLevel serverLevel) {
             // 只有构造角点场才需要事先确认空腔。纯整块破坏直接进入逐格复核。
-            pendingDestroy.removeIf(pos -> level.getBlockState(pos).isAir());
-            executeShellFieldCarve(serverLevel, pendingDestroy);
+            space.pendingDestroy.removeIf(pos -> {
+                BlockState state = space.platformFrame != null
+                        ? space.platformFrame.stateAt(level, pos)
+                        : level.getBlockState(pos);
+                return state == null || state.isAir();
+            });
+            executeShellFieldCarve(serverLevel, space, space.pendingDestroy);
         }
 
         boolean drop = params.dropItems();
-        for (BlockPos pos : pendingDestroy) {
+        for (BlockPos pos : space.pendingDestroy) {
             // 雕刻或前一格的邻居更新可能已改变该格，掉落与移除必须使用此刻的状态。
-            BlockState state = level.getBlockState(pos);
-            if (state.isAir()) continue;
+            BlockState state = space.platformFrame != null
+                    ? space.platformFrame.stateAt(level, pos)
+                    : level.getBlockState(pos);
+            if (state == null || state.isAir()) continue;
             if (drop) {
                 BlockEntity blockEntity = state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
                 Block.dropResources(state, level, pos, blockEntity, null, ItemStack.EMPTY);
@@ -871,46 +947,53 @@ public final class ExplosionInstance {
             // 后者会逐方块发 levelEvent(2001)（N 次网络广播 + N 个客户端音效实例与方块粒子），
             // 大批量破坏时开销显著，且起爆音效与粒子已覆盖听感与观感。
             level.removeBlock(pos, false);
+            if (space.platformFrame != null && level instanceof ServerLevel serverLevel) {
+                MovingPlatforms.invalidate(serverLevel, pos);
+            }
         }
 
-        pendingDestroy.clear();
-        readyShellCarves.clear();
+        space.pendingDestroy.clear();
+        space.readyShellCarves.clear();
         if (finished) {
-            clearCarveScratch();
+            space.clearCarveScratch();
         }
     }
 
-    private void executeShellFieldCarve(ServerLevel serverLevel, List<BlockPos> confirmedDestroy) {
+    private void executeShellFieldCarve(ServerLevel serverLevel, CraterSpace space, List<BlockPos> confirmedDestroy) {
         VoxelCarveProfile warmBase = buildBlastCarveProfile();
         VoxelCarveProfile coldBase = VoxelCarveProfile.rough(BLAST_SHELL_ROUGHNESS, (int) seed);
 
         // 孤立单块微擦伤（无深核空腔也无相邻表皮块可共享角点）走单块球切，避免四邻完好实心块将唯一角点全部拉负
-        if (readyShellCarves.size() == 1 && confirmedDestroy.isEmpty() && destroyedBlockKeys.isEmpty()) {
-            Map.Entry<BlockPos, Float> single = readyShellCarves.entrySet().iterator().next();
+        if (space.readyShellCarves.size() == 1 && confirmedDestroy.isEmpty() && space.destroyedBlockKeys.isEmpty()) {
+            Map.Entry<BlockPos, Float> single = space.readyShellCarves.entrySet().iterator().next();
             BlockPos pos = single.getKey();
-            BlockState state = serverLevel.getBlockState(pos);
-            if (!state.isAir()) {
+            BlockState state = space.platformFrame != null
+                    ? space.platformFrame.stateAt(serverLevel, pos)
+                    : serverLevel.getBlockState(pos);
+            if (state != null && !state.isAir()) {
                 VoxelCarveProfile profile = (isColdSurfaceBlock(state) ? coldBase : warmBase)
                         .withSurface(resolveExplosionSurfaceStyle(state));
-                TerrainVoxelDamage.carveSphereInBlock(serverLevel, pos, origin, single.getValue(), profile);
+                TerrainVoxelDamage.carveSphereInBlock(serverLevel, pos, space.blastOrigin, single.getValue(), profile);
             }
             return;
         }
 
         EnumMap<VoxelSurfaceStyle, List<BlockPos>> warmBuckets = new EnumMap<>(VoxelSurfaceStyle.class);
         EnumMap<VoxelSurfaceStyle, List<BlockPos>> coldBuckets = new EnumMap<>(VoxelSurfaceStyle.class);
-        for (BlockPos pos : readyShellCarves.keySet()) {
-            BlockState state = serverLevel.getBlockState(pos);
-            if (state.isAir()) continue;
+        for (BlockPos pos : space.readyShellCarves.keySet()) {
+            BlockState state = space.platformFrame != null
+                    ? space.platformFrame.stateAt(serverLevel, pos)
+                    : serverLevel.getBlockState(pos);
+            if (state == null || state.isAir()) continue;
             VoxelSurfaceStyle style = resolveExplosionSurfaceStyle(state);
             EnumMap<VoxelSurfaceStyle, List<BlockPos>> map = isColdSurfaceBlock(state) ? coldBuckets : warmBuckets;
             map.computeIfAbsent(style, k -> new ArrayList<>()).add(pos);
         }
         if (warmBuckets.isEmpty() && coldBuckets.isEmpty()) return;
 
-        VoxelFieldCarve.Builder sharedBuilder = VoxelFieldCarve.fromCorners(buildBlastFieldSampler(serverLevel))
+        VoxelFieldCarve.Builder sharedBuilder = VoxelFieldCarve.fromCorners(buildBlastFieldSampler(serverLevel, space))
                 .assumeEmpty(confirmedDestroy)
-                .origin(origin);
+                .origin(space.blastOrigin);
 
         for (Map.Entry<VoxelSurfaceStyle, List<BlockPos>> entry : warmBuckets.entrySet()) {
             VoxelFieldCarve field = sharedBuilder.targets(entry.getValue()).build();
@@ -931,12 +1014,13 @@ public final class ExplosionInstance {
      *   <li>世界原有空气格不参与投票，避免薄墙背面被墙后空气反向误切。</li>
      * </ul>
      */
-    private VoxelFieldCarve.Sampler buildBlastFieldSampler(ServerLevel serverLevel) {
+    private VoxelFieldCarve.Sampler buildBlastFieldSampler(ServerLevel serverLevel, CraterSpace space) {
+        Vec3 blastOrigin = space.blastOrigin;
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         return (gx, gy, gz) -> {
-            double dx = gx - origin.x;
-            double dy = gy - origin.y;
-            double dz = gz - origin.z;
+            double dx = gx - blastOrigin.x;
+            double dy = gy - blastOrigin.y;
+            double dz = gz - blastOrigin.z;
             float dCorner = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
 
             float sum = 0f;
@@ -948,17 +1032,20 @@ public final class ExplosionInstance {
                     for (int ix = 0; ix <= 1; ix++) {
                         int bx = gx - ix;
                         long key = BlockPos.asLong(bx, by, bz);
-                        float r = evaluatedBlastRadii.get(key);
+                        float r = space.evaluatedBlastRadii.get(key);
                         if (!Float.isNaN(r)) {
                             float margin = r - dCorner;
-                            float vote = destroyedBlockKeys.contains(key)
+                            float vote = space.destroyedBlockKeys.contains(key)
                                     ? Math.clamp(margin, 0.35f, 1.50f)
                                     : Math.clamp(margin, -0.85f, 1.25f);
                             sum += vote;
                             weight += 1.0f;
                         } else {
                             cursor.set(bx, by, bz);
-                            if (!serverLevel.getBlockState(cursor).isAir()) {
+                            BlockState neighbor = space.platformFrame != null
+                                    ? space.platformFrame.stateAt(serverLevel, cursor)
+                                    : serverLevel.getBlockState(cursor);
+                            if (neighbor != null && !neighbor.isAir()) {
                                 sum += UNTOUCHED_SOLID_CORNER_VOTE;
                                 weight += 1.0f;
                             }
@@ -968,12 +1055,6 @@ public final class ExplosionInstance {
             }
             return weight > 0f ? (sum / weight) : -0.5f;
         };
-    }
-
-    private void clearCarveScratch() {
-        deferredShellCarves.clear();
-        evaluatedBlastRadii.clear();
-        destroyedBlockKeys.clear();
     }
 
     /**
@@ -1028,6 +1109,32 @@ public final class ExplosionInstance {
             return VoxelSurfaceStyle.CHIPPED;
         }
         return VoxelSurfaceStyle.BLOCKY;
+    }
+
+    /** 单个坐标空间（普通世界或指定区块平台）的跨 tick 弹坑结算与微体素薄壳雕刻状态。 */
+    private static final class CraterSpace {
+        final Vec3 blastOrigin;
+        @Nullable
+        PlatformFrame platformFrame;
+        final Long2FloatLinkedOpenHashMap blockEnergy = new Long2FloatLinkedOpenHashMap();
+        final Long2ObjectLinkedOpenHashMap<PendingBlockBlast> activeBlocks = new Long2ObjectLinkedOpenHashMap<>();
+        final List<BlockPos> pendingDestroy = new ArrayList<>();
+        final Map<BlockPos, PendingShellCarve> deferredShellCarves = new LinkedHashMap<>();
+        final Map<BlockPos, Float> readyShellCarves = new LinkedHashMap<>();
+        final Long2FloatOpenHashMap evaluatedBlastRadii = new Long2FloatOpenHashMap();
+        final LongOpenHashSet destroyedBlockKeys = new LongOpenHashSet();
+
+        CraterSpace(Vec3 blastOrigin, @Nullable PlatformFrame platformFrame) {
+            this.blastOrigin = blastOrigin;
+            this.platformFrame = platformFrame;
+            this.evaluatedBlastRadii.defaultReturnValue(Float.NaN);
+        }
+
+        void clearCarveScratch() {
+            deferredShellCarves.clear();
+            evaluatedBlastRadii.clear();
+            destroyedBlockKeys.clear();
+        }
     }
 
     private record PendingShellCarve(float shellRadius, double dFar) {
@@ -1172,6 +1279,23 @@ public final class ExplosionInstance {
             h.pos = platformHit.getLocalPos().mutable();
             h.state = platformHit.getState();
             h.platformFrame = platformHit.getFrame();
+            h.nx = nx;
+            h.ny = ny;
+            h.nz = nz;
+            h.px = px;
+            h.py = py;
+            h.pz = pz;
+            return h;
+        }
+
+        static Hit storagePlatform(double fraction, PlatformFrame frame, BlockPos storagePos, BlockState state,
+                                   float nx, float ny, float nz, double px, double py, double pz) {
+            Hit h = new Hit();
+            h.kind = KIND_PLATFORM;
+            h.fraction = fraction;
+            h.pos = storagePos.mutable();
+            h.state = state;
+            h.platformFrame = frame;
             h.nx = nx;
             h.ny = ny;
             h.nz = nz;

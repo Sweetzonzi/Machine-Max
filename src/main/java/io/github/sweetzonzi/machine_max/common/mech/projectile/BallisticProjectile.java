@@ -13,6 +13,7 @@ import cn.solarmoon.spark_core.particle.common.IParticleAnchor;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.physics.platform.PlatformFrame;
+import cn.solarmoon.spark_core.physics.platform.PlatformSection;
 import cn.solarmoon.spark_core.physics.platform.PlatformSurface;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetSample;
@@ -1351,27 +1352,33 @@ public class BallisticProjectile extends DestroyableObject
     }
 
     /**
-     * 物理线程：沿世界线段 {@code segStart → segEnd} 遍历移动平台局部方块，结算只读穿甲穿透与战斗部起爆。
+     * 物理线程：沿世界线段 {@code segStart → segEnd} 遍历移动平台局部方块，结算穿甲穿透、战斗部起爆
+     * 与区块平台（Sable/VS）微体素雕刻。
      *
-     * <p>通过 {@link PlatformSurface#stateAt(BlockPos)} 跨已挂载节读取方块快照，按扣除平台表面速度后的
-     * 相对速度与 {@link ProjectilePath} 扣减穿深与稳定度；不修改或雕刻平台方块。</p>
+     * <p>区块平台（{@link PlatformSection}）走 {@link PhysicsTerrainVoxels#walkPlatformSolidSlices}
+     * 16³ 微体素切片与物理线程预测雕刻（Create 装置保持只读整块遍历）；均按扣除平台表面速度后的
+     * 相对速度与 {@link ProjectilePath} 扣减穿深与稳定度。</p>
      *
+     * @param physicsLevel     当前物理维度
      * @param surface          命中的移动平台接触面
      * @param segStart         命中入口世界坐标（格）
      * @param segEnd           本物理子步终点世界坐标（格）
      * @param fallbackNormal   无法从局部碰撞盒解析面法线时的兜底世界法线
      * @param incomingVelocity 入射世界速度（m/s）
      * @param mass             本步投射物质量（kg）
+     * @param carveSeed        微体素毛刺随机种子
      * @param surfaceSink      表面命中表现接收器，可为 null
-     * @return 平台遍历结果；未命中任何实心方块时返回 {@link TerrainTraversalResult#NO_HIT}
+     * @return 平台遍历结果；未命中任何实心方块或穿孔通过时返回 {@link TerrainTraversalResult#NO_HIT}
      */
     public TerrainTraversalResult tracePlatformSegment(
+            PhysicsLevel physicsLevel,
             PlatformSurface surface,
             Vec3 segStart,
             Vec3 segEnd,
             Vec3 fallbackNormal,
             Vector3f incomingVelocity,
             float mass,
+            int carveSeed,
             @Nullable Consumer<ProjectileSurfaceHit> surfaceSink
     ) {
         Vec3 delta = segEnd.subtract(segStart);
@@ -1382,6 +1389,11 @@ public class BallisticProjectile extends DestroyableObject
         Vec3 relVel = worldVel.subtract(platformVel);
         float initialSpeed = (float) relVel.length();
         boolean warheadBearing = hasWarheads();
+        Level level = physicsLevel.getMcLevel();
+        boolean canCarve = surface instanceof PlatformSection
+                && !level.isClientSide()
+                && MMServerConfig.projectileDestroyBlocks()
+                && getProjectileType().getBlockDamageFactor() > 0f;
 
         // 步末恰好擦到平台表面时线段几乎为零长：查接触方块，带战斗部立即起爆，否则留给下子步穿过。
         if (!(segLength > 1e-6) || !Double.isFinite(segLength)) {
@@ -1391,6 +1403,11 @@ public class BallisticProjectile extends DestroyableObject
                     emitPlatformSurface(surfaceSink, segStart, fallbackNormal,
                             relVel.lengthSqr() > 1e-8 ? relVel.normalize() : new Vec3(0, -1, 0),
                             state, ProjectileSurfaceHit.Kind.BLOCK_ENTRY, mass, initialSpeed, 1.0);
+                    if (canCarve && surface instanceof PlatformSection section) {
+                        VoxelCarveProfile profile = buildTerrainCarveProfile(initialSpeed, true, carveSeed, state);
+                        float impactR = Math.clamp(getProjectileType().getRadius() * 1.5f, 0.05f, 0.20f);
+                        physicsLevel.getTerrainVoxels().carvePlatformSphere(section, frame.toLocal(segStart), impactR, profile);
+                    }
                     return new TerrainTraversalResult(true, true, Vector3f.ZERO,
                             segStart, fallbackNormal, null, segStart, null);
                 }
@@ -1408,6 +1425,12 @@ public class BallisticProjectile extends DestroyableObject
             if (state == null || state.isAir()) return TerrainTraversalResult.NO_HIT;
             return new TerrainTraversalResult(true, true, Vector3f.ZERO,
                     segStart, fallbackNormal, null, segStart, null);
+        }
+
+        if (surface instanceof PlatformSection section) {
+            return traceChunkPlatformSegment(physicsLevel.getTerrainVoxels(), section, frame,
+                    segStart, segEnd, segLength, worldDir, localStart, localEnd, localDelta,
+                    platformVel, relVel, initialSpeed, mass, carveSeed, warheadBearing, canCarve, surfaceSink);
         }
 
         float penCoeff = getPenetrationVelocityCoefficient();
@@ -1512,6 +1535,203 @@ public class BallisticProjectile extends DestroyableObject
         setRemainingStableDistance((float) path.state);
         coveredDistance = (float) path.covered;
         if (penCoeff == 0) staticPenetration = stopped[0] ? 0 : (float) path.remaining;
+
+        if (stopped[0]) {
+            Vec3 stopPoint = segStart.add(worldDir.scale(stopDist[0]));
+            return new TerrainTraversalResult(true, true, Vector3f.ZERO,
+                    firstEntryPoint[0], firstEntryNormal[0], null, stopPoint, null);
+        }
+
+        float newSpeed = path.speed();
+        if (!Float.isFinite(newSpeed) || newSpeed <= 1e-3f) {
+            return new TerrainTraversalResult(true, true, Vector3f.ZERO,
+                    firstEntryPoint[0], firstEntryNormal[0], null, segEnd, null);
+        }
+        double retention = newSpeed / initialSpeed;
+        Vec3 newWorldVel = platformVel.add(relVel.scale(retention));
+        return new TerrainTraversalResult(true, false,
+                new Vector3f((float) newWorldVel.x, (float) newWorldVel.y, (float) newWorldVel.z),
+                firstEntryPoint[0], firstEntryNormal[0], null, null, null);
+    }
+
+    /**
+     * 物理线程：区块平台（{@link PlatformSection}）16³ 微体素穿甲与预测雕刻。
+     * 局部坐标与世界坐标等距（刚体无缩放），切片穿深、双轴孔径门控及端口保留策略与普通地形保持一致。
+     */
+    private TerrainTraversalResult traceChunkPlatformSegment(
+            PhysicsTerrainVoxels terrainVoxels,
+            PlatformSection section,
+            PlatformFrame frame,
+            Vec3 segStart,
+            Vec3 segEnd,
+            double segLength,
+            Vec3 worldDir,
+            Vec3 localStart,
+            Vec3 localEnd,
+            Vec3 localDelta,
+            Vec3 platformVel,
+            Vec3 relVel,
+            float initialSpeed,
+            float mass,
+            int carveSeed,
+            boolean warheadBearing,
+            boolean canCarve,
+            @Nullable Consumer<ProjectileSurfaceHit> surfaceSink
+    ) {
+        Vec3 localDir = localDelta.scale(1.0 / segLength);
+        float penCoeff = getPenetrationVelocityCoefficient();
+        float incomingPen = penetrationAtSpeed(initialSpeed);
+        float probeRadius = getTerrainProbeRadius();
+        float density = TrajectoryStep.NORMALIZED_DENSITY.getDensity(
+                (float) segStart.x, (float) segStart.y, (float) segStart.z);
+        ProjectilePath path = new ProjectilePath(getProjectileType(), mass, density, initialSpeed, incomingPen,
+                getRemainingStableDistance(), coveredDistance);
+
+        boolean[] hitAny = {false};
+        boolean[] stopped = {false};
+        double[] stopDist = {Double.NaN};
+        double[] lastExitDist = {-1.0};
+        Vec3[] firstEntryPoint = {null};
+        Vec3[] firstEntryNormal = {null};
+        Vec3[] lastExitNormal = {null};
+        BlockState[] lastExitState = {null};
+        BlockState[] warheadSurface = {null};
+        float[] lastExitSpeed = {initialSpeed};
+        double[] lastExitLoss = {0.0};
+        List<TraversedBlockSpan> blockSpans = canCarve && !warheadBearing ? new ArrayList<>(4) : null;
+
+        terrainVoxels.walkPlatformSolidSlices(section, localStart, localEnd, probeRadius, slice -> {
+            double entryDist = slice.startDistance();
+            double exitDist = slice.endDistance();
+            BlockPos primaryPos = slice.blockPos(0);
+            BlockState primaryState = slice.blockState(0);
+            Vec3 entryPoint = frame.toWorld(slice.entryPoint());
+            Vec3 entryNormal = frame.toWorldDirection(
+                    ProjectileSurfaceTrace.normal(slice.entryPoint(), primaryPos, primaryState, localDir, true)).normalize();
+
+            if (!hitAny[0]) {
+                hitAny[0] = true;
+                firstEntryPoint[0] = entryPoint;
+                firstEntryNormal[0] = entryNormal;
+            }
+
+            if (warheadBearing) {
+                warheadSurface[0] = primaryState;
+                emitPlatformSurface(surfaceSink, entryPoint, entryNormal, worldDir, primaryState,
+                        ProjectileSurfaceHit.Kind.BLOCK_ENTRY, mass, initialSpeed, 1.0);
+                stopped[0] = true;
+                stopDist[0] = entryDist;
+                return false;
+            }
+
+            if (lastExitDist[0] >= 0.0 && entryDist > lastExitDist[0] + 1e-4) {
+                Vec3 prevExitPoint = segStart.add(worldDir.scale(lastExitDist[0]));
+                emitPlatformSurface(surfaceSink, prevExitPoint, lastExitNormal[0], worldDir, lastExitState[0],
+                        ProjectileSurfaceHit.Kind.BLOCK_EXIT, mass, lastExitSpeed[0], lastExitLoss[0]);
+            }
+
+            path.airTo(entryDist);
+            float sliceEntrySpeed = path.speed();
+            double cost = 0.0;
+            double weight = 0.0;
+            for (int idx = 0; idx < slice.entryCount(); idx++) {
+                float armor = ArmorUtil.getProjectileBlockArmor(EmptyBlockGetter.INSTANCE, slice.blockState(idx), BlockPos.ZERO);
+                if (!Float.isFinite(armor) || armor == Float.MAX_VALUE || path.remaining <= 0) {
+                    if (lastExitDist[0] < 0.0 || entryDist > lastExitDist[0] + 1e-4) {
+                        emitPlatformSurface(surfaceSink, entryPoint, entryNormal, worldDir, primaryState,
+                                ProjectileSurfaceHit.Kind.BLOCK_ENTRY, mass,
+                                incomingPen > 0 ? sliceEntrySpeed : initialSpeed, 1.0);
+                    }
+                    stopped[0] = true;
+                    stopDist[0] = entryDist;
+                    return false;
+                }
+                int count = slice.solidVoxelCount(idx);
+                cost += (double) armor * count;
+                if (path.state > 0) weight += ArmorUtil.projectileStabilityWeight(armor) * count;
+            }
+            cost /= slice.footprintVoxelCount();
+            weight /= slice.footprintVoxelCount();
+            double beforePen = path.remaining;
+            double stopAt = path.solidTo(exitDist, cost, weight);
+            double spanLen = stopAt - entryDist;
+            double rate = spanLen > 0 ? (beforePen - path.remaining) / spanLen : Double.POSITIVE_INFINITY;
+            double fraction = beforePen > 0 ? Math.min(1.0, 0.25 * rate / beforePen) : 1.0;
+            double loss = penCoeff > 0 ? 1.0 - Math.pow(1.0 - fraction, 2.0 / penCoeff) : fraction;
+
+            if (lastExitDist[0] < 0.0 || entryDist > lastExitDist[0] + 1e-4) {
+                emitPlatformSurface(surfaceSink, entryPoint, entryNormal, worldDir, primaryState,
+                        ProjectileSurfaceHit.Kind.BLOCK_ENTRY, mass, sliceEntrySpeed, loss);
+            }
+
+            if (path.remaining > 0) {
+                recordBlockSpans(blockSpans, slice, entryDist, exitDist, sliceEntrySpeed, false);
+                lastExitDist[0] = exitDist;
+                lastExitNormal[0] = frame.toWorldDirection(
+                        ProjectileSurfaceTrace.normal(localStart.add(localDir.scale(exitDist)),
+                                primaryPos, primaryState, localDir, false)).normalize();
+                lastExitState[0] = primaryState;
+                lastExitSpeed[0] = path.speed();
+                lastExitLoss[0] = loss;
+                return true;
+            }
+
+            recordBlockSpans(blockSpans, slice, entryDist, stopAt, sliceEntrySpeed, true);
+            stopped[0] = true;
+            stopDist[0] = stopAt;
+            return false;
+        });
+
+        if (!hitAny[0]) return TerrainTraversalResult.NO_HIT;
+
+        if (!stopped[0]) {
+            if (lastExitDist[0] >= 0.0 && lastExitDist[0] < segLength - 1e-4) {
+                Vec3 exitPoint = segStart.add(worldDir.scale(lastExitDist[0]));
+                emitPlatformSurface(surfaceSink, exitPoint, lastExitNormal[0], worldDir, lastExitState[0],
+                        ProjectileSurfaceHit.Kind.BLOCK_EXIT, mass, lastExitSpeed[0], lastExitLoss[0]);
+            }
+            path.airTo(segLength);
+        }
+
+        setRemainingStableDistance((float) path.state);
+        coveredDistance = (float) path.covered;
+        if (penCoeff == 0) staticPenetration = stopped[0] ? 0 : (float) path.remaining;
+
+        if (canCarve) {
+            if (warheadBearing) {
+                VoxelCarveProfile profile = buildTerrainCarveProfile(initialSpeed, true, carveSeed, warheadSurface[0]);
+                float impactR = Math.clamp(getProjectileType().getRadius() * 1.5f, 0.05f, 0.20f);
+                Vec3 localStop = localStart.add(localDir.scale(stopDist[0]));
+                terrainVoxels.carvePlatformSphere(section, localStop, impactR, profile);
+            } else if (blockSpans != null) {
+                float blockDamageFactor = getProjectileType().getBlockDamageFactor();
+                for (TraversedBlockSpan span : blockSpans) {
+                    double drilledDepth = span.exitDist - span.entryDist;
+                    if (drilledDepth < TERRAIN_MIN_DRILL_DEPTH) continue;
+
+                    float blockDurability = DamageUtil.getMaxBlockDurability(
+                            EmptyBlockGetter.INSTANCE, span.state, BlockPos.ZERO);
+                    if (blockDurability <= 0f) continue;
+
+                    float effectiveBlockDamage = damageAtSpeed(span.entrySpeed) * blockDamageFactor;
+                    float damageRatio = effectiveBlockDamage / blockDurability;
+                    if (!Float.isFinite(damageRatio) || damageRatio < TERRAIN_MIN_CARVE_DAMAGE_RATIO) continue;
+
+                    float entryR = computeTerrainCarveEntryRadius(damageRatio);
+                    float exitR = span.stoppedInside
+                            ? entryR
+                            : Math.min(TERRAIN_MAX_EXIT_RADIUS, entryR * TERRAIN_SPALL_EXIT_MULTIPLIER);
+                    VoxelCarveProfile profile = buildTerrainCarveProfile(span.entrySpeed, false, carveSeed, span.state);
+
+                    boolean openEnd = !stopped[0] && span.exitDist >= segLength - 1e-6;
+                    double carveTo = openEnd ? span.exitDist - 1.0 / 16 : span.exitDist;
+                    if (carveTo <= span.entryDist + 1e-6) continue;
+                    Vec3 carveStart = localStart.add(localDir.scale(span.entryDist));
+                    Vec3 carveEnd = localStart.add(localDir.scale(carveTo));
+                    terrainVoxels.carvePlatformCone(section, carveStart, carveEnd, entryR, exitR, profile);
+                }
+            }
+        }
 
         if (stopped[0]) {
             Vec3 stopPoint = segStart.add(worldDir.scale(stopDist[0]));

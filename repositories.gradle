@@ -57,6 +57,9 @@ dependencies {
     implementation("dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:${flywheel_version}")
     runtimeOnly("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
     implementation("com.tterrag.registrate:Registrate:${registrate_version}")
+    // 机械动力航空学（Create: Aeronautics + Sable 物理子世界）：仅开发期本地运行时载入，不写入发布 POM
+    localRuntime("curse.maven:sable-1312371:${sable_version}") { transitive = false }
+    localRuntime("maven.modrinth:create-aeronautics:${create_aeronautics_version}") { transitive = false }
     // KubeJS（编译 + 运行时依赖）
     implementation "maven.modrinth:kubejs:${kubejs_version}"
     // TaCZ（Timeless and Classics Zero）：开发期联调依赖，四个 run 都会把它当成普通 mod 载入，

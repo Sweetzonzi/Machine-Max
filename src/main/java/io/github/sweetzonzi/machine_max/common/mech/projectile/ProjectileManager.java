@@ -1744,7 +1744,7 @@ public class ProjectileManager {
                         String platformId = surface.getFrame().getId();
                         if (traversedPlatforms == null) traversedPlatforms = new HashSet<>(2);
                         if (!traversedPlatforms.add(platformId)) continue;
-                        if (processPlatformSegment(i, projectile, surface, hp,
+                        if (processPlatformSegment(i, projectile, physicsLevel, surface, hp,
                                 new Vec3(rayTo.x, rayTo.y, rayTo.z), hn)) {
                             shouldRemove = true;
                             break;
@@ -1923,32 +1923,35 @@ public class ProjectileManager {
     }
 
     /**
-     * 物理线程：结算投射物穿过移动平台局部方块段的只读穿甲、速度衰减、战斗部起爆与平台动量传递。
+     * 物理线程：结算投射物穿过移动平台局部方块段的穿甲、微体素雕刻（区块平台）、速度衰减、战斗部起爆与平台动量传递。
      *
-     * @param i          投射物 SoA 索引
-     * @param proj       投射物实例
-     * @param surface    命中的移动平台接触面
-     * @param segStart   平台入口世界坐标（格）
-     * @param segEnd     本物理子步终点世界坐标（格）
-     * @param hitNormal  入口兜底世界法线
+     * @param i            投射物 SoA 索引
+     * @param proj         投射物实例
+     * @param physicsLevel 当前物理维度
+     * @param surface      命中的移动平台接触面
+     * @param segStart     平台入口世界坐标（格）
+     * @param segEnd       本物理子步终点世界坐标（格）
+     * @param hitNormal    入口兜底世界法线
      * @return {@code true} 表示投射物在平台内停止/销毁
      */
     private boolean processPlatformSegment(
             int i,
             BallisticProjectile proj,
+            PhysicsLevel physicsLevel,
             PlatformSurface surface,
             Vec3 segStart,
             Vec3 segEnd,
             Vec3 hitNormal
     ) {
         Vector3f incomingVelocity = new Vector3f(velX[i], velY[i], velZ[i]);
+        int seed = objId[i] ^ (physicsLevel.getTickCount() * 0x9E3779B9);
         var type = proj.getProjectileType();
         float mass = type.getThrustProfile().massAt(burnTime[i], type.getMass());
         Vec3 platformVel = surface.getFrame().velocityAt(segStart);
         Vec3 relIncoming = new Vec3(incomingVelocity.x, incomingVelocity.y, incomingVelocity.z).subtract(platformVel);
 
         BallisticProjectile.TerrainTraversalResult result = proj.tracePlatformSegment(
-                surface, segStart, segEnd, hitNormal, incomingVelocity, mass, surfaceSink);
+                physicsLevel, surface, segStart, segEnd, hitNormal, incomingVelocity, mass, seed, surfaceSink);
         if (!result.hitTerrain()) {
             return false;
         }

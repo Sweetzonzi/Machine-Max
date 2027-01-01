@@ -1,20 +1,25 @@
 package io.github.sweetzonzi.machine_max.common.mech.beam;
 
+import cn.solarmoon.spark_core.physics.platform.MovingPlatforms;
+import cn.solarmoon.spark_core.physics.platform.PlatformHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.voxel_carve.api.TerrainVoxelDamage;
 import io.github.sweetzonzi.voxel_carve.api.VoxelCarveProfile;
 import io.github.sweetzonzi.voxel_carve.api.VoxelCarveResult;
+import io.github.sweetzonzi.voxel_carve.api.VoxelRaySlice;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.CollisionContext;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 光束对地形的微体素热熔烧蚀工具。
@@ -79,7 +84,17 @@ public final class BeamAblation {
     /**
      * 在服务端主线程沿 {@code origin → maxEnd} 执行微体素烧蚀并计算实际光束终点。
      *
-     * <p>VoxelCarve 被禁用或能量预算非正时，回退普通碰撞射线检测且不雕刻地形。</p>
+     * <p>VoxelCarve 被禁用或能量预算非正时，回退普通碰撞射线检测且不雕刻地形；Create 装置作为只读硬阻挡，
+     * 区块平台（Sable/VS）与世界地形按世界距离统一归并扣减能量并在各自坐标空间雕刻隧道。</p>
+     *
+     * @param level        服务端世界
+     * @param origin       光束世界起点（格）
+     * @param maxEnd       光束最大世界终点（格）
+     * @param beamRadius   光束半径（格）
+     * @param energyBudget 烧蚀能量预算
+     * @param roughness    烧蚀毛刺粗糙度 {@code [0, 1]}
+     * @param seed         随机种子
+     * @return 烧蚀终点、是否命中实体及雕刻统计
      */
     public static AblationResult ablate(
             ServerLevel level,
@@ -105,66 +120,106 @@ public final class BeamAblation {
         Vec3 dir = delta.scale(1.0 / totalLen);
         float carveRadius = (float) Math.clamp(beamRadius, MIN_CARVE_RADIUS, MAX_CARVE_RADIUS);
 
-        PlatformRayHit platformHit = PlatformRayHit.clip(level, origin, maxEnd, false);
-        Vec3 effectiveEnd = platformHit != null ? platformHit.point() : maxEnd;
-        double effectiveLen = platformHit != null ? origin.distanceTo(effectiveEnd) : totalLen;
+        // Create 装置保持只读硬阻挡，先截断有效射程；区块平台（Sable/VS）走下方微体素切片参与烧蚀。
+        PlatformHit contraptionHit = MovingPlatforms.clipContraptions(level, origin, maxEnd);
+        Vec3 effectiveEnd = contraptionHit != null ? contraptionHit.getLocation() : maxEnd;
+        double effectiveLen = contraptionHit != null ? origin.distanceTo(effectiveEnd) : totalLen;
+
+        // 收集区块平台切片；未命中任何区块平台时走零额外分配的世界单趟快路径。
+        Map<String, PlatformBeamTarget> platformTargets = null;
+        List<BeamSlice> mergedSlices = null;
+        if (MovingPlatforms.isAvailable()) {
+            Map<String, PlatformBeamTarget>[] targetsRef = new Map[]{null};
+            List<BeamSlice>[] slicesRef = new List[]{null};
+            MovingPlatforms.walkStorageSlices(level, origin, effectiveEnd, carveRadius,
+                    (frame, offset, localStart, localEnd, slice) -> {
+                        if (targetsRef[0] == null) {
+                            targetsRef[0] = new LinkedHashMap<>(2);
+                            slicesRef[0] = new ArrayList<>(16);
+                        }
+                        PlatformBeamTarget target = targetsRef[0].computeIfAbsent(frame.getId(), id -> {
+                            Vec3 lDelta = localEnd.subtract(localStart);
+                            double lLen = lDelta.length();
+                            Vec3 lDir = lLen > 1e-9 ? lDelta.scale(1.0 / lLen) : Vec3.ZERO;
+                            return new PlatformBeamTarget(offset, localStart, lDir, lLen);
+                        });
+                        double cost = evaluateSliceCost(level, slice);
+                        slicesRef[0].add(new BeamSlice(
+                                offset + slice.startDistance(),
+                                offset + slice.endDistance(),
+                                cost,
+                                target));
+                        return true;
+                    });
+            platformTargets = targetsRef[0];
+            mergedSlices = slicesRef[0];
+        }
 
         double[] remaining = {energyBudget};
         double[] stopDist = {effectiveLen};
-        boolean[] hitSolid = {platformHit != null};
-        List<Segment> segments = new ArrayList<>(4);
+        boolean[] hitSolid = {contraptionHit != null};
+        List<Segment> worldSegments = new ArrayList<>(4);
 
-        TerrainVoxelDamage.walkSolidSlices(level, origin, effectiveEnd, carveRadius, slice -> {
-            int entryCount = slice.entryCount();
-            double weightedSpeed = 0.0;
-            int totalSolid = 0;
-
-            for (int k = 0; k < entryCount; k++) {
-                BlockPos pos = slice.blockPos(k);
-                BlockState state = slice.blockState(k);
-                float destroySpeed = state.getDestroySpeed(level, pos);
-                if (destroySpeed < 0f || !TerrainVoxelDamage.isBlockCarvable(level, pos, state)) {
+        if (mergedSlices == null) {
+            TerrainVoxelDamage.walkSolidSlices(level, origin, effectiveEnd, carveRadius, slice -> {
+                double cost = evaluateSliceCost(level, slice);
+                if (!Double.isFinite(cost)) {
                     stopDist[0] = slice.startDistance();
                     hitSolid[0] = true;
                     return false;
                 }
-                int count = slice.solidVoxelCount(k);
-                weightedSpeed += (double) destroySpeed * count;
-                totalSolid += count;
-            }
-
-            float avgDestroySpeed = totalSolid > 0 ? (float) (weightedSpeed / totalSolid) : 0f;
-            double cost = sliceEnergyCost(avgDestroySpeed, slice.thickness(), slice.solidFillRatio());
-            if (!Double.isFinite(cost)) {
-                stopDist[0] = slice.startDistance();
+                if (cost <= remaining[0]) {
+                    remaining[0] -= cost;
+                    mergeSpan(worldSegments, slice.startDistance(), slice.endDistance(), DEFAULT_MERGE_GAP);
+                    return true;
+                }
+                double fraction = cost > 0.0 ? Math.clamp(remaining[0] / cost, 0.0, 1.0) : 0.0;
+                double endDist = slice.startDistance() + slice.thickness() * fraction;
+                mergeSpan(worldSegments, slice.startDistance(), endDist, DEFAULT_MERGE_GAP);
+                remaining[0] = 0.0;
+                stopDist[0] = endDist;
                 hitSolid[0] = true;
                 return false;
-            }
-
-            if (cost <= remaining[0]) {
-                remaining[0] -= cost;
-                mergeSpan(segments, slice.startDistance(), slice.endDistance(), DEFAULT_MERGE_GAP);
+            });
+        } else {
+            List<BeamSlice> allSlices = mergedSlices;
+            TerrainVoxelDamage.walkSolidSlices(level, origin, effectiveEnd, carveRadius, slice -> {
+                allSlices.add(new BeamSlice(slice.startDistance(), slice.endDistance(),
+                        evaluateSliceCost(level, slice), null));
                 return true;
+            });
+            allSlices.sort(Comparator.comparingDouble(BeamSlice::startDist));
+            for (BeamSlice slice : allSlices) {
+                if (!Double.isFinite(slice.cost())) {
+                    stopDist[0] = slice.startDist();
+                    hitSolid[0] = true;
+                    break;
+                }
+                List<Segment> targetSegments = slice.platform() != null ? slice.platform().segments : worldSegments;
+                if (slice.cost() <= remaining[0]) {
+                    remaining[0] -= slice.cost();
+                    mergeSpan(targetSegments, slice.startDist(), slice.endDist(), DEFAULT_MERGE_GAP);
+                } else {
+                    double thickness = Math.max(0.0, slice.endDist() - slice.startDist());
+                    double fraction = slice.cost() > 0.0 ? Math.clamp(remaining[0] / slice.cost(), 0.0, 1.0) : 0.0;
+                    double endDist = slice.startDist() + thickness * fraction;
+                    mergeSpan(targetSegments, slice.startDist(), endDist, DEFAULT_MERGE_GAP);
+                    remaining[0] = 0.0;
+                    stopDist[0] = endDist;
+                    hitSolid[0] = true;
+                    break;
+                }
             }
-
-            double fraction = cost > 0.0 ? Math.clamp(remaining[0] / cost, 0.0, 1.0) : 0.0;
-            double endDist = slice.startDistance() + slice.thickness() * fraction;
-            mergeSpan(segments, slice.startDistance(), endDist, DEFAULT_MERGE_GAP);
-            remaining[0] = 0.0;
-            stopDist[0] = endDist;
-            hitSolid[0] = true;
-            return false;
-        });
+        }
 
         int carvedVoxels = 0;
-        if (!segments.isEmpty()) {
-            VoxelCarveProfile profile = VoxelCarveProfile.thermal(roughness, seed);
-            for (Segment seg : segments) {
+        VoxelCarveProfile profile = null;
+        if (!worldSegments.isEmpty()) {
+            profile = VoxelCarveProfile.thermal(roughness, seed);
+            for (Segment seg : worldSegments) {
                 double s = Math.max(0.0, seg.start() - SEGMENT_PAD);
                 double e = Math.min(effectiveLen, seg.end() + SEGMENT_PAD);
-                if (e <= s + 1e-5) {
-                    continue;
-                }
+                if (e <= s + 1e-5) continue;
                 VoxelCarveResult res = TerrainVoxelDamage.carveTunnel(
                         level,
                         origin.add(dir.scale(s)),
@@ -175,8 +230,65 @@ public final class BeamAblation {
                 carvedVoxels += res.newlyCarvedVoxels();
             }
         }
+        if (platformTargets != null) {
+            for (PlatformBeamTarget target : platformTargets.values()) {
+                if (target.segments.isEmpty() || target.localLen <= 1e-6) continue;
+                if (profile == null) profile = VoxelCarveProfile.thermal(roughness, seed);
+                for (Segment seg : target.segments) {
+                    double s = Math.max(0.0, seg.start() - target.worldOffset - SEGMENT_PAD);
+                    double e = Math.min(target.localLen, seg.end() - target.worldOffset + SEGMENT_PAD);
+                    if (e <= s + 1e-5) continue;
+                    VoxelCarveResult res = TerrainVoxelDamage.carveTunnel(
+                            level,
+                            target.localStart.add(target.localDir.scale(s)),
+                            target.localStart.add(target.localDir.scale(e)),
+                            carveRadius,
+                            profile
+                    );
+                    carvedVoxels += res.newlyCarvedVoxels();
+                }
+            }
+        }
 
         Vec3 endPos = origin.add(dir.scale(stopDist[0]));
         return new AblationResult(endPos, hitSolid[0], carvedVoxels > 0, carvedVoxels);
+    }
+
+    /** 服务端主线程计算单张微体素切片的加权烧蚀能耗，遇不可破坏或禁止雕刻方块返回正无穷。 */
+    private static double evaluateSliceCost(ServerLevel level, VoxelRaySlice slice) {
+        int entryCount = slice.entryCount();
+        double weightedSpeed = 0.0;
+        int totalSolid = 0;
+        for (int k = 0; k < entryCount; k++) {
+            BlockPos pos = slice.blockPos(k);
+            BlockState state = slice.blockState(k);
+            float destroySpeed = state.getDestroySpeed(level, pos);
+            if (destroySpeed < 0f || !TerrainVoxelDamage.isBlockCarvable(level, pos, state)) {
+                return Double.POSITIVE_INFINITY;
+            }
+            int count = slice.solidVoxelCount(k);
+            weightedSpeed += (double) destroySpeed * count;
+            totalSolid += count;
+        }
+        float avgDestroySpeed = totalSolid > 0 ? (float) (weightedSpeed / totalSolid) : 0f;
+        return sliceEnergyCost(avgDestroySpeed, slice.thickness(), slice.solidFillRatio());
+    }
+
+    private static final class PlatformBeamTarget {
+        final double worldOffset;
+        final Vec3 localStart;
+        final Vec3 localDir;
+        final double localLen;
+        final List<Segment> segments = new ArrayList<>(4);
+
+        PlatformBeamTarget(double worldOffset, Vec3 localStart, Vec3 localDir, double localLen) {
+            this.worldOffset = worldOffset;
+            this.localStart = localStart;
+            this.localDir = localDir;
+            this.localLen = localLen;
+        }
+    }
+
+    private record BeamSlice(double startDist, double endDist, double cost, @Nullable PlatformBeamTarget platform) {
     }
 }

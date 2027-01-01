@@ -5,12 +5,18 @@ import io.github.sweetzonzi.ballistics_framework.api.trajectory.DensityFunction;
 import io.github.sweetzonzi.ballistics_framework.api.trajectory.ThrustProfile;
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
+import cn.solarmoon.spark_core.physics.platform.MovingPlatforms;
+import cn.solarmoon.spark_core.physics.platform.PlatformFrame;
+import cn.solarmoon.spark_core.physics.platform.PlatformTerrainTicket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -77,6 +83,12 @@ public final class TerrainPreload {
     /** 待就绪条目的容量上限：超过就整体丢弃，宁可少一个样本也不让表无界增长。 */
     private static final int PENDING_BUILD_LIMIT = 4096;
 
+    /** 单张移动平台预约盒的最大边长（Spark 契约上限为 256 格，留 6 格余量）。 */
+    private static final double MAX_PLATFORM_TICKET_SIDE = 250.0;
+
+    /** 移动平台预约盒的运动外扩余量（格），吸收提前期内船体平移/旋转并避免每刻重建预约。 */
+    private static final double PLATFORM_MOTION_PAD = 2.0;
+
     /** 一段航迹的接收者，由 {@link #walk} 逐段交出 */
     @FunctionalInterface
     public interface SegmentSink {
@@ -127,8 +139,35 @@ public final class TerrainPreload {
     /** 尚未就绪的区块：首次预约的物理步 + 该轮提交的 Y 窗口，用于量构建延迟 */
     private final Map<Long, PendingBuild> pendingBuild = new HashMap<>();
 
+    /** 当前活跃的移动平台地形预约（按平台标识去重续期，避免连射产生大量重叠票）。 */
+    private final Map<String, PlatformTicketEntry> platformTickets = new HashMap<>();
+
+    /** 单轮弹道段坐标复用缓冲（每段 7 个 float：ax, ay, az, bx, by, bz, lead），仅在存在移动平台时写入。 */
+    private final float[] platformSegBuf = new float[MAX_SAMPLES * 7];
+    private int platformSegCount;
+    private double trajMinX, trajMinY, trajMinZ, trajMaxX, trajMaxY, trajMaxZ;
+
     /** 惰性解析的物理世界（只用来读物理步计数） */
     private PhysicsLevel physicsLevel;
+
+    private record PlatformTicketEntry(AABB bounds, PlatformTerrainTicket ticket) {
+    }
+
+    private static final class PlatformBoxAccum {
+        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+        float maxLead = 0f;
+
+        void include(AABB box, float lead) {
+            if (box.minX < minX) minX = box.minX;
+            if (box.minY < minY) minY = box.minY;
+            if (box.minZ < minZ) minZ = box.minZ;
+            if (box.maxX > maxX) maxX = box.maxX;
+            if (box.maxY > maxY) maxY = box.maxY;
+            if (box.maxZ > maxZ) maxZ = box.maxZ;
+            if (lead > maxLead) maxLead = lead;
+        }
+    }
 
     /**
      * 一个等待构建完成的区块。
@@ -309,15 +348,143 @@ public final class TerrainPreload {
                     float vx, float vy, float vz, float burnTime) {
         windows.clear();
         ordered.clear();
+        platformSegCount = 0;
+        boolean trackPlatforms = level instanceof ServerLevel && MovingPlatforms.isAvailable();
+        if (trackPlatforms) {
+            trajMinX = trajMinY = trajMinZ = Double.POSITIVE_INFINITY;
+            trajMaxX = trajMaxY = trajMaxZ = Double.NEGATIVE_INFINITY;
+        }
         try {
             walk(cfg, thrust, density, px, py, pz, vx, vy, vz, burnTime, radius,
-                    (ax, ay, az, bx, by, bz, yLo, yHi, lead) ->
-                            submitSegment(radius, ax, az, bx, bz, yLo, yHi, lead));
+                    (ax, ay, az, bx, by, bz, yLo, yHi, lead) -> {
+                        submitSegment(radius, ax, az, bx, bz, yLo, yHi, lead);
+                        if (trackPlatforms && platformSegCount < MAX_SAMPLES) {
+                            int base = platformSegCount * 7;
+                            platformSegBuf[base] = ax;
+                            platformSegBuf[base + 1] = ay;
+                            platformSegBuf[base + 2] = az;
+                            platformSegBuf[base + 3] = bx;
+                            platformSegBuf[base + 4] = by;
+                            platformSegBuf[base + 5] = bz;
+                            platformSegBuf[base + 6] = lead;
+                            platformSegCount++;
+                            if (ax < trajMinX) trajMinX = ax;
+                            if (bx < trajMinX) trajMinX = bx;
+                            if (ax > trajMaxX) trajMaxX = ax;
+                            if (bx > trajMaxX) trajMaxX = bx;
+                            if (ay < trajMinY) trajMinY = ay;
+                            if (by < trajMinY) trajMinY = by;
+                            if (ay > trajMaxY) trajMaxY = ay;
+                            if (by > trajMaxY) trajMaxY = by;
+                            if (az < trajMinZ) trajMinZ = az;
+                            if (bz < trajMinZ) trajMinZ = bz;
+                            if (az > trajMaxZ) trajMaxZ = az;
+                            if (bz > trajMaxZ) trajMaxZ = bz;
+                        }
+                    });
+            if (trackPlatforms && platformSegCount > 0) {
+                reserveMovingPlatforms((ServerLevel) level, radius);
+            }
             return flush(tps);
         } finally {
             windows.clear();
             ordered.clear();
+            platformSegCount = 0;
         }
+    }
+
+    /**
+     * 主线程按本轮弹道视界预约相交的区块移动平台（Sable / VS2）物理地形，
+     * 避免远离载具刚体的船体/飞行器未挂载 {@code PlatformSection} 而被投射物射线穿空。
+     *
+     * @param serverLevel 服务端维度
+     * @param radius      弹道外扩半径（格）
+     */
+    private void reserveMovingPlatforms(ServerLevel serverLevel, float radius) {
+        if (!platformTickets.isEmpty()) {
+            platformTickets.values().removeIf(entry -> entry.ticket().isExpired());
+        }
+        double pad = Math.max(radius, 1.5);
+        AABB coarse = new AABB(
+                trajMinX - pad, trajMinY - pad, trajMinZ - pad,
+                trajMaxX + pad, trajMaxY + pad, trajMaxZ + pad);
+        if (!Double.isFinite(coarse.getSize())) return;
+
+        List<PlatformFrame> coarseHits = MovingPlatforms.intersecting(serverLevel, coarse);
+        boolean hasStoragePlatform = false;
+        for (int i = 0; i < coarseHits.size(); i++) {
+            if (coarseHits.get(i).getEntityId() == null) {
+                hasStoragePlatform = true;
+                break;
+            }
+        }
+        if (!hasStoragePlatform) return;
+
+        Map<String, PlatformBoxAccum> perPlatform = new LinkedHashMap<>(2);
+        for (int s = 0; s < platformSegCount; s++) {
+            int base = s * 7;
+            double ax = platformSegBuf[base], ay = platformSegBuf[base + 1], az = platformSegBuf[base + 2];
+            double bx = platformSegBuf[base + 3], by = platformSegBuf[base + 4], bz = platformSegBuf[base + 5];
+            float lead = platformSegBuf[base + 6];
+            AABB segBox = new AABB(
+                    Math.min(ax, bx) - pad, Math.min(ay, by) - pad, Math.min(az, bz) - pad,
+                    Math.max(ax, bx) + pad, Math.max(ay, by) + pad, Math.max(az, bz) + pad);
+            List<PlatformFrame> segHits = MovingPlatforms.intersecting(serverLevel, segBox);
+            for (int j = 0; j < segHits.size(); j++) {
+                PlatformFrame frame = segHits.get(j);
+                if (frame.getEntityId() != null) continue;
+                perPlatform.computeIfAbsent(frame.getId(), k -> new PlatformBoxAccum()).include(segBox, lead);
+            }
+        }
+
+        for (Map.Entry<String, PlatformBoxAccum> entry : perPlatform.entrySet()) {
+            String platformId = entry.getKey();
+            PlatformBoxAccum acc = entry.getValue();
+            AABB rawBox = clampTicketBounds(new AABB(
+                    acc.minX, acc.minY, acc.minZ,
+                    acc.maxX, acc.maxY, acc.maxZ));
+            if (rawBox == null) continue;
+
+            int holdTicks = Math.max(6, (int) Math.ceil((acc.maxLead + HOLD_MARGIN_SECONDS) * 20.0) + 2);
+            PlatformTicketEntry existing = platformTickets.get(platformId);
+            if (existing != null && !existing.ticket().isExpired() && containsBox(existing.bounds(), rawBox)) {
+                existing.ticket().renew(holdTicks);
+                continue;
+            }
+            AABB paddedBox = clampTicketBounds(rawBox.inflate(PLATFORM_MOTION_PAD));
+            if (paddedBox == null) continue;
+            AABB targetBox = paddedBox;
+            if (existing != null && !existing.ticket().isExpired()) {
+                AABB merged = existing.bounds().minmax(paddedBox);
+                if (merged.getXsize() <= MAX_PLATFORM_TICKET_SIDE
+                        && merged.getYsize() <= MAX_PLATFORM_TICKET_SIDE
+                        && merged.getZsize() <= MAX_PLATFORM_TICKET_SIDE) {
+                    targetBox = merged;
+                    existing.ticket().release();
+                }
+            }
+            PlatformTerrainTicket ticket = MovingPlatforms.prepareTerrain(serverLevel, targetBox, holdTicks);
+            platformTickets.put(platformId, new PlatformTicketEntry(targetBox, ticket));
+        }
+    }
+
+    private static boolean containsBox(AABB outer, AABB inner) {
+        return outer.minX <= inner.minX && outer.minY <= inner.minY && outer.minZ <= inner.minZ
+                && outer.maxX >= inner.maxX && outer.maxY >= inner.maxY && outer.maxZ >= inner.maxZ;
+    }
+
+    private static AABB clampTicketBounds(AABB box) {
+        if (!Double.isFinite(box.minX) || !Double.isFinite(box.minY) || !Double.isFinite(box.minZ)
+                || !Double.isFinite(box.maxX) || !Double.isFinite(box.maxY) || !Double.isFinite(box.maxZ)) {
+            return null;
+        }
+        double cx = (box.minX + box.maxX) * 0.5;
+        double cy = (box.minY + box.maxY) * 0.5;
+        double cz = (box.minZ + box.maxZ) * 0.5;
+        double hx = Math.clamp((box.maxX - box.minX) * 0.5, 0.25, MAX_PLATFORM_TICKET_SIDE * 0.5);
+        double hy = Math.clamp((box.maxY - box.minY) * 0.5, 0.25, MAX_PLATFORM_TICKET_SIDE * 0.5);
+        double hz = Math.clamp((box.maxZ - box.minZ) * 0.5, 0.25, MAX_PLATFORM_TICKET_SIDE * 0.5);
+        return new AABB(cx - hx, cy - hy, cz - hz, cx + hx, cy + hy, cz + hz);
     }
 
     /**
