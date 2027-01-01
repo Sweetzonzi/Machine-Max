@@ -139,7 +139,7 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         var contact = completedWheelContact;
         var rotation = body.getPhysicsRotation(null);
         Vector3f centerVelocity = body.getLinearVelocity(null);
-        if (!contact.roadBody().isStatic()) {
+        if (!contact.roadBody().isStatic() || contact.roadBody().isKinematic()) {
             centerVelocity.subtractLocal(MMMath.relPointWorldVel(contact.roadLocalPoint(), contact.roadBody()));
         }
         // 轮胎自转会更换接地的胎面材料点，不能用当前轮转角旋转上一接触的力臂。
@@ -149,12 +149,17 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
     }
 
     /**
-     * 物理线程旁路采样。滚动轴和两个临时向量归调用方所有，取静态路面纵向滑移。
-     * 移动支承需同时掌握对方速度，不用车体速度猜测。
+     * 物理线程旁路采样，取静态路面纵向滑移。
+     *
+     * @param axle 世界空间滚动轴
+     * @param forward 调用方提供的滚动方向缓冲
+     * @param scratch 调用方提供的速度缓冲
+     * @return 纵向滑移率，范围 0 到 1，移动支承、无接触或方向退化时返回 NaN
      */
     public double wheelSlip(Vector3f axle, Vector3f forward, Vector3f scratch) {
         var contact = completedWheelContact;
-        if (contact == null || !contact.roadBody().isStatic() || !Float.isFinite(wheelSupportContactDistance()))
+        if (contact == null || !contact.roadBody().isStatic() || contact.roadBody().isKinematic()
+                || !Float.isFinite(wheelSupportContactDistance()))
             return Double.NaN;
         contact.normal().cross(axle, forward);
         if (forward.lengthSquared() < 1e-8f) return Double.NaN;

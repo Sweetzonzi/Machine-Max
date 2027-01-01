@@ -7,6 +7,7 @@ import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.physics.body.CollisionObjectEntity;
 import cn.solarmoon.spark_core.physics.body.ManifoldPoint;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
+import cn.solarmoon.spark_core.physics.platform.PlatformSurface;
 import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkSection;
 import cn.solarmoon.spark_core.physics.terrain.SectionSnapshot;
 import cn.solarmoon.spark_core.util.BlockCollisionUtil;
@@ -18,8 +19,6 @@ import com.jme3.math.Matrix3f;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.simsilica.mathd.Vec3d;
-import io.github.sweetzonzi.machine_max.compat.create.CreateCollisionResolver;
-import io.github.sweetzonzi.machine_max.compat.create.CreateCompat;
 import io.github.sweetzonzi.machine_max.common.MMServerConfig;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
@@ -50,7 +49,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.ChunkAccess;
 
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -262,9 +260,7 @@ public class CollisionHandler {
                                   boolean previouslySupported) {
         if (other instanceof SubPart part) {
             if (subPart.part.assembly != null && subPart.part.assembly == part.part.assembly) return false;
-        } else if (!(other instanceof PhysicsChunkSection)
-                && !(other instanceof PhysicsHost host && CreateCompat.isLoaded()
-                && CreateCollisionResolver.isCreateOwner(host))) {
+        } else if (!(other instanceof PhysicsChunkSection) && !(other instanceof PlatformSurface)) {
             return false;
         }
         // 被碰撞处理丢弃的点带大正距离，同样被分离距离上限排除。
@@ -315,7 +311,7 @@ public class CollisionHandler {
                 subPart.body.getPhysicsRotation(null),
                 subPart.body.getLinearVelocity(null),
                 subPart.body.getAngularVelocity(null));
-        if (!other.isStatic()) {
+        if (!other.isStatic() || other.isKinematic()) {
             contactVel.subtractLocal(MMMath.relPointWorldVel(point2.getLocalPoint(new Vector3f()), other));
         }
 
@@ -443,8 +439,8 @@ public class CollisionHandler {
                 //把同一个台阶判成相反结论。
                 return !Float.isFinite(result.penetration()) || result.penetration() > 0;
             } else return true;
-        } else if (CreateCompat.isLoaded() && CreateCollisionResolver.isCreateOwner(otherOwner)) {
-            return true;
+        } else if (otherOwner instanceof PlatformSurface) {
+            return !subPart.isWheel(hitBoxIndex) || subPart.isWheelSurface(hitBoxIndex);
         } else return false;
     }
 
@@ -579,10 +575,10 @@ public class CollisionHandler {
         ManifoldPoints.setAppliedImpulseLateral2(id, 0f);
     }
 
-    // ==================== 方块碰撞处理（合并Terrain+CreateTerrain） ====================
+    // ==================== 方块碰撞处理 ====================
 
     /**
-     * 物理线程分派原版区块和 Create 装置碰撞。只有 Create 装置需要对方子形状索引来解析方块。
+     * 物理线程分派原版地形和移动平台碰撞。移动接触面提供方块快照，环境采样和子系统回调使用世界位置。
      *
      * @param other 对方刚体
      * @param otherOwner 对方刚体的物理宿主
@@ -604,9 +600,24 @@ public class CollisionHandler {
         if (otherOwner instanceof PhysicsChunkSection terrain) {
             handleTerrainCollision(other, terrain, normal, worldContactPoint, localContactPoint,
                     contactVel, hitBoxIndex, impactAngle, point1, point2, manifoldPointId);
-        } else if (CreateCompat.isLoaded() && CreateCollisionResolver.isCreateOwner(otherOwner)) {
-            handleCreateTerrainCollision(other, otherOwner, normal, worldContactPoint, localContactPoint,
-                    contactVel, hitBoxIndex, point2.getTriangleIndex(), impactAngle, manifoldPointId);
+        } else if (otherOwner instanceof PlatformSurface platform) {
+            var hitBox = subPart.getHitBox(hitBoxIndex);
+            var state = platform.stateAt(point2);
+            var material = state == null ? null : BlockCollisionUtil.getPhysicsData(state);
+            float friction = material == null ? other.getFriction() : material.getFriction();
+            float rolling = material == null ? 1f : material.getRollingFriction();
+            Vec3d p = point2.getPositionWorldDp(tmpGround);
+            BlockPos worldBlock = BlockPos.containing(p.x - normal.x * 0.001, p.y - normal.y * 0.001, p.z - normal.z * 0.001);
+            float blockSlip = material == null ? 0f : platform.slipAt(worldBlock, material);
+            float slip = setupContactFriction(manifoldPointId, normal, contactVel, localContactPoint,
+                    hitBox, hitBoxIndex, friction, rolling, blockSlip);
+            if (state != null) {
+                if (hitBox.subsystem != null) {
+                    hitBox.subsystem.onCollideWithBlock(subPart.body, other, worldBlock, state,
+                            contactVel, normal, worldContactPoint, impactAngle, hitBox, manifoldPointId);
+                }
+                effectManager.recordLatestEffect(hitBoxIndex, state, contactVel, normal, worldContactPoint, slip);
+            }
         }
     }
 
@@ -1002,7 +1013,7 @@ public class CollisionHandler {
 
     /**
      * 计算并写入某接触点的滑移摩擦与滚动摩擦（服务端执行）。
-     * <p>平地、高度场坡面、Create 地形三路共用：法线不同时传各自切平面法线
+     * <p>平地、高度场坡面和移动平台共用。法线不同时传各自切平面法线
      * （高度场路径传高度场法线，其余传接触法线），滑移/椭圆/方向均以该法线为准。</p>
      * <p>调用线程：物理线程。</p>
      *
@@ -1391,43 +1402,6 @@ public class CollisionHandler {
      */
     private static boolean isImpactContact(long manifoldPointId) {
         return CollisionImpactModel.reachesImpactDepth(ManifoldPoints.getDistance1(manifoldPointId));
-    }
-
-    /**
-     * Create 模组装置方块碰撞处理。
-     * 与原版方块碰撞的逻辑基本相同，但通过 CreateCollisionResolver 获取方块属性。
-     */
-    private void handleCreateTerrainCollision(PhysicsRigidBody other, PhysicsHost otherOwner,
-                                              Vector3f normal, Vector3f worldContactPoint,
-                                              Vector3f localContactPoint, Vector3f contactVel,
-                                              int hitBoxIndex, int otherHitBoxIndex, float impactAngle,
-                                              long manifoldPointId) {
-        Level level = subPart.getLevel();
-        var info = CreateCollisionResolver.resolve(otherOwner, otherHitBoxIndex);
-        BlockState blockState = info.blockState();
-        if (!info.create() || blockState == null) return;
-
-        other.shouldShowDebugBoxWhenNonColldeWith = true;
-        var hitBox = subPart.getHitBox(hitBoxIndex);
-        BlockPos worldBlockPos = BlockPos.containing(worldContactPoint.x, worldContactPoint.y, worldContactPoint.z);
-        float blockFriction = BlockCollisionUtil.getBlockFriction(blockState);
-        float blockRollingFriction = BlockCollisionUtil.getBlockRollingFriction(blockState);
-        ChunkAccess chunk = level.getChunkAt(worldBlockPos);
-        float blockSlip = BlockCollisionUtil.getSlip(chunk, blockState, worldBlockPos);
-
-        //摩擦计算（与 handleTerrainCollision 共用同一方法）
-        float slipRatio = setupContactFriction(manifoldPointId, normal, contactVel, localContactPoint,
-                hitBox, hitBoxIndex, blockFriction, blockRollingFriction, blockSlip);
-
-        //子系统碰撞回调
-        if (hitBox.subsystem != null) {
-            hitBox.subsystem.onCollideWithBlock(
-                    subPart.body, other, worldBlockPos, blockState, contactVel, normal,
-                    worldContactPoint, impactAngle, hitBox, manifoldPointId);
-        }
-
-        //记录碰撞效果
-        effectManager.recordLatestEffect(hitBoxIndex, blockState, contactVel, normal, worldContactPoint, slipRatio);
     }
 
     // ==================== 零件间碰撞处理 ====================

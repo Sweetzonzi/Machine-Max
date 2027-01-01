@@ -48,8 +48,7 @@
 ├── mixin/ & mixin_native/ & mixin_interface/
 ├── util/                            # MMMath、Easing、SpringDamper、terrain/
 ├── external/                        # MMDynamicRes、CommentRemover、js/（Rhino 桥接，整体注释停用）
-├── datagen/                         # MMLanguageRegistry — 见 datagen/AGENTS.md
-└── compat/create/                   # Create 兼容层
+└── datagen/                         # MMLanguageRegistry — 见 datagen/AGENTS.md
 ```
 
 ## 三、Kotlin 源码树（`src/main/kotlin/io/github/sweetzonzi/machine_max/`）
