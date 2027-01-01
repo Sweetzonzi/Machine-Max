@@ -68,7 +68,7 @@ public final class ThrusterEffects implements ThrusterPresentation {
     private ThrusterEffects() {}
 
     /**
-     * 客户端主线程按当前型号播放一次点火：主挂点出声，所有喷口挂点各产生一束闪焰与一次瞬态点火光。
+     * 客户端主线程在点火交付时播放声音与瞬态冲刷，各挂点按型号生成闪焰与点火光。
      *
      * @param device 完成一次点火交付的安装实例
      */
@@ -88,9 +88,13 @@ public final class ThrusterEffects implements ThrusterPresentation {
         }
         var ignitionLight = model.getLights().onIgnite().orElse(null);
         var effects = model.getParticles().onIgnite();
-        if (ignitionLight == null && effects.isEmpty()) return;
         float thrust = ignition.stages().isEmpty() ? 0 : ignition.stages().getFirst().thrust();
         float load = ignition.impulse() > 0 ? 1 : model.load(thrust);
+        // 按一刻折算点火冲量。多个挂点分摊同一台设备的瞬时效果。
+        double peak = Math.max(ignition.impulse() * 20.0, thrust);
+        double strength = drive(peak, load) / Math.sqrt(1 + install.getExtraLocators().size());
+        SurfaceWash.burst(device.getLevel(), SparkMathKt.toVec3(main.getTranslation()),
+                new Vec3(extractExhaustAxis(main, exhaustJomlScratch)), strength);
         if (ignitionLight != null) {
             recordIgnitionFlash(device, install.getLocator(), main, ignitionLight);
         }
@@ -100,6 +104,8 @@ public final class ThrusterEffects implements ThrusterPresentation {
         for (String extra : install.getExtraLocators()) {
             var pose = transform(device, extra, 1f);
             if (pose == null) continue;
+            SurfaceWash.burst(device.getLevel(), SparkMathKt.toVec3(pose.getTranslation()),
+                    new Vec3(extractExhaustAxis(pose, exhaustJomlScratch)), strength);
             if (ignitionLight != null) {
                 recordIgnitionFlash(device, extra, pose, ignitionLight);
             }
@@ -158,13 +164,17 @@ public final class ThrusterEffects implements ThrusterPresentation {
         }
     }
 
+    /**
+     * 客户端主线程接收正推力样本。没有尾焰、工作声或灯光的旋翼也参与地表采样。
+     *
+     * @param device 正在施力的推进器
+     * @param thrust 步末实际推力，牛顿
+     * @param load 型号归一化负载，范围 [0, 1]
+     * @param igniting 是否处在固定点火段
+     */
     @Override
     public void update(ThrusterSubsystem device, float thrust, float load, boolean igniting) {
         var install = device.installation();
-        var model = install.getStaticAttribute();
-        if (model.getParticles().working().isEmpty()
-                && model.getSounds().working().getRange(1) <= 0
-                && model.getLights().working().isEmpty()) return;
         Transform main = transform(device, install.getLocator(), 1f);
         if (main == null || !visible(device, main)) {
             stop(device);
@@ -200,15 +210,15 @@ public final class ThrusterEffects implements ThrusterPresentation {
         for (Source source : active.values()) {
             ThrusterSubsystem device = source.device;
             if (device.getLevel() != level || device.isDestroyed()) continue;
+            var install = device.installation();
+            var workingLight = install.getStaticAttribute().getLights().working().orElse(null);
+            if (workingLight == null) continue;
             var subPart = device.getSubPart();
             if (subPart == null || subPart.isRemoved() || subPart.isDestroyed()
                     || subPart.body == null || !subPart.body.isInWorld()
                     || !subPart.part.permitsSubsystemWork()) {
                 continue;
             }
-            var install = device.installation();
-            var workingLight = install.getStaticAttribute().getLights().working().orElse(null);
-            if (workingLight == null) continue;
             float load = source.sampleLoad(partialTick);
             if (!(load > 0f)) continue;
             emitWorkingLocator(device, install.getLocator(), partialTick, workingLight, load, consumer);
@@ -267,8 +277,9 @@ public final class ThrusterEffects implements ThrusterPresentation {
     }
 
     /**
-     * 客户端主线程在宿主退出模拟或世界切换时收回未再刷新的设备并清理过期点火光。
-     * 优先级高于默认订阅，保证点火闪焰在 Spark 粒子管理器 tick 发射前先更新到当前挂点位姿。
+     * 客户端主线程回收失活设备，在 Spark 粒子管理器发射前刷新闪焰与地表气流。
+     *
+     * @param event 客户端逻辑刻结束事件
      */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void tick(ClientTickEvent.Post event) {
@@ -289,6 +300,17 @@ public final class ThrusterEffects implements ThrusterPresentation {
             source.stop();
             return true;
         });
+    }
+
+    /**
+     * 客户端主线程折算近地气流。350 N 对应绝对推力项的半幅，负载控制同一型号的收放。
+     *
+     * @param thrust 工作推力或点火等效推力，牛顿，非负
+     * @param load 归一化负载，范围 [0, 1]
+     * @return 归一化气流强度，无负载时为零
+     */
+    private static double drive(double thrust, float load) {
+        return Math.sqrt(load * thrust / (thrust + 350.0));
     }
 
     /**
@@ -462,10 +484,12 @@ public final class ThrusterEffects implements ThrusterPresentation {
         }
     }
 
-    /** 主挂点唯一的循环声源与整台推进器的平滑负载记录。声音传播系统按客户端 tick 查询位置和实际负载。 */
-    private static final class Source implements ISoundSpreader {
+    /** 客户端主线程维护每台推进器的声源、平滑负载和轮流取样的地表气流。 */
+    private final class Source implements ISoundSpreader {
         final ThrusterSubsystem device;
         final List<Plume> plumes = new ArrayList<>();
+        final SurfaceWash wash = new SurfaceWash();
+        int nextOutlet;
         Vec3 position = Vec3.ZERO;
         float volume;
         float prevLoad;
@@ -483,6 +507,14 @@ public final class ThrusterEffects implements ThrusterPresentation {
             }
         }
 
+        /**
+         * 客户端主线程更新工作声与尾焰，每刻选取一个挂点提交地表采样。
+         *
+         * @param main 主挂点世界位姿
+         * @param thrust 实际推力，牛顿
+         * @param load 归一化负载，范围 [0, 1]
+         * @param igniting 是否处在固定点火段
+         */
         void update(Transform main, float thrust, float load, boolean igniting) {
             long now = getLevel().getGameTime();
             updated = now;
@@ -504,8 +536,17 @@ public final class ThrusterEffects implements ThrusterPresentation {
             if (sound == null && loop.getRange(1) > 0) {
                 sound = playSpreadingSound(loop, SoundSource.NEUTRAL, 0, 0, true);
             }
+            var extra = install.getExtraLocators();
+            String outlet = nextOutlet == 0 ? install.getLocator() : extra.get(nextOutlet - 1);
+            Transform nozzle = nextOutlet == 0 ? main : transform(device, outlet, 1f);
+            nextOutlet = (nextOutlet + 1) % (extra.size() + 1);
+            if (nozzle != null) {
+                wash.flow(getLevel(), nozzle == main ? position : SparkMathKt.toVec3(nozzle.getTranslation()),
+                        new Vec3(extractExhaustAxis(nozzle, exhaustJomlScratch)), drive(thrust, load), 0);
+            }
             for (var plume : plumes) {
-                var pose = plume.locator.equals(install.getLocator()) ? main : transform(device, plume.locator, 1f);
+                var pose = plume.locator.equals(install.getLocator()) ? main
+                        : plume.locator.equals(outlet) ? nozzle : transform(device, plume.locator, 1f);
                 plume.update(device, pose, thrust, load, igniting);
             }
         }
@@ -515,7 +556,9 @@ public final class ThrusterEffects implements ThrusterPresentation {
             return Mth.lerp(Math.clamp(partialTick, 0f, 1f), prevLoad, currentLoad);
         }
 
+        /** 客户端主线程停止本台设备的工作声和粒子，存量粒子按各自寿命消散。 */
         void stop() {
+            wash.stop();
             for (var plume : plumes) plume.stop();
             if (sound != null) stopSound(sound);
             sound = null;

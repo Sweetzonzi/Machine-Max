@@ -3,6 +3,7 @@ package io.github.sweetzonzi.machine_max.common.mech.grab;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
 
+import cn.solarmoon.spark_core.event.PhysicsInputEvent;
 import cn.solarmoon.spark_core.event.PhysicsLevelTickEvent;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import com.jme3.bullet.collision.PhysicsRayTestResult;
@@ -16,11 +17,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
-import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.level.LevelEvent;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
@@ -81,11 +80,10 @@ public class GrabManager {
     /**
      * 主线程每 tick 驱动：处理结束请求、按玩家状态判定释放、覆写物理线程要读的快照。
      * <p>
-     * 优先级取 HIGHEST，先于物理层的步进请求（{@code PhysicsLevelApplier} 用的 HIGH），
-     * 使本 tick 的快照与物理任务先就位。
+     * @param event Spark 交付本刻任务前同步派发的输入事件
      */
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onLevelTickPre(LevelTickEvent.Pre event) {
+    @SubscribeEvent
+    public static void onLevelTickPre(PhysicsInputEvent event) {
         if (event.getLevel().isClientSide()) return;
         GrabManager manager = getIfPresent(event.getLevel());
         if (manager != null) manager.tick();

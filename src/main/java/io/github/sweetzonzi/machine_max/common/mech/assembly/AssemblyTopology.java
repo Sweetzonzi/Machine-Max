@@ -4,12 +4,14 @@ import com.google.common.graph.MutableNetwork;
 import com.google.common.graph.NetworkBuilder;
 import com.mojang.datafixers.util.Pair;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
+import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.SimpleConnector;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
  * 主线程维护的装配关系。节点序为安装序，边是可持久化的连接点配对，允许平行边和同件动态自环。
@@ -25,6 +27,26 @@ public final class AssemblyTopology<P extends AbstractPart<?>> {
     private volatile JointGraph joints;
     private long revision;
     private final AssemblyDynamics dynamics = new AssemblyDynamics();
+    @Nullable private final AssemblyGeometry geometry;
+
+    /** 自管成员的宿主可在物理线程单独构造关节拓扑。 */
+    public AssemblyTopology() {
+        geometry = null;
+    }
+
+    /**
+     * 主线程为长期持有拓扑的宿主建立几何缓存。选根延迟到结构装配完成后。
+     * @param owner 所属装配体
+     * @param reference 主线程选取局部坐标系的参考子件，缺件时可返回空
+     */
+    public AssemblyTopology(IPartAssembly owner, Supplier<SubPart> reference) {
+        geometry = new AssemblyGeometry(owner, this, reference);
+    }
+
+    /** 主线程读取宿主的几何缓存。仅关节拓扑返回空。 */
+    public @Nullable AssemblyGeometry geometry() {
+        return geometry;
+    }
 
     /**
      * 权威物理线程绑定本步使用的拓扑实例，供宿主和各设备共享。质量与几何量按需读取。
@@ -141,6 +163,7 @@ public final class AssemblyTopology<P extends AbstractPart<?>> {
     private void invalidate() {
         revision++;
         joints = null;
+        if (geometry != null) geometry.invalidate();
     }
 
     /** 结构变更后首次查询构造。旧快照可供本步遍历，使用关节时另行核对配对和物理空间。 */

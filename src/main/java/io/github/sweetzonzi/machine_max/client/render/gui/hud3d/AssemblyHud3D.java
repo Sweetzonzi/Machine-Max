@@ -370,6 +370,16 @@ public class AssemblyHud3D implements IHud3DElement {
 
     /* ================== 绘制辅助方法 ================== */
 
+    /**
+     * 客户端渲染线程按子件局部碰撞盒布置模型和连接点标记。
+     * @param ctx 当前 HUD 渲染上下文
+     * @param subPart 展示的子零件
+     * @param x 区域左边界（界面像素）
+     * @param y 区域上边界（界面像素）
+     * @param width 区域宽度（界面像素）
+     * @param height 区域高度（界面像素）
+     * @param currentTime 当前 HUD 动画时间（秒）
+     */
     private void drawSubPartProjection(
             Hud3DContext ctx,
             SubPart subPart,
@@ -448,11 +458,8 @@ public class AssemblyHud3D implements IHud3DElement {
             }
         }
         ctx.poseStack.popPose();
-        float halfSize = subPart.getBody().getCollisionShape().boundingBoxWithoutRecalculate(
-                com.jme3.math.Vector3f.ZERO,
-                com.jme3.math.Matrix3f.IDENTITY,
-                null
-        ).getExtent(null).length() / 3 * 0.2f;
+        var box = subPart.attr.getLocalBounds();
+        float halfSize = Vector3f.length((float) box.getXsize(), (float) box.getYsize(), (float) box.getZsize()) / 30;
         halfSize = Math.max(0.01f, halfSize);
         float lineWidth = 2;
         float crossOffset = 0f;
@@ -737,24 +744,32 @@ public class AssemblyHud3D implements IHud3DElement {
         UP.mul(new Matrix3f(camPose), up);
     }
 
+    /**
+     * 客户端渲染线程确定视图中心。
+     * @param subPart 展示的子零件
+     * @return 质心系碰撞盒中心（格）
+     */
     private Vector3f resolveViewTranslation(SubPart subPart) {
-        var center = subPart.getBody().getCollisionShape().aabbCenter(null).mult(1);
-        return SparkMathKt.toVector3f(center);
+        return subPart.attr.getLocalBounds().getCenter().toVector3f();
     }
 
+    /**
+     * 客户端渲染线程按视向和局部盒全长计算缩放。
+     * @param subPart 展示的子零件
+     * @param width 视图宽度（界面像素）
+     * @param height 视图高度（界面像素）
+     * @param scale 界面基准缩放倍率，正数
+     * @return 能容纳选定投影面的等比缩放倍率
+     */
     private float resolveViewScale(SubPart subPart, float width, float height, float scale) {
         width /= scale;
         height /= scale;
         var facingDir = projectionResolver.resolveFacingWithHysteresis(forward);
         var upDir = projectionResolver.resolveUpDir(forward, up, facingDir);
-        var aabb = subPart.getBody().getCollisionShape().boundingBoxWithoutRecalculate(
-                com.jme3.math.Vector3f.ZERO,
-                com.jme3.math.Matrix3f.IDENTITY,
-                null
-        );
-        float x = 2 * aabb.getXExtent();
-        float y = 2 * aabb.getYExtent();
-        float z = 2 * aabb.getZExtent();
+        var aabb = subPart.attr.getLocalBounds();
+        float x = (float) aabb.getXsize();
+        float y = (float) aabb.getYsize();
+        float z = (float) aabb.getZsize();
         if (facingDir == ViewOrientationResolver.Facing.NEG_X || facingDir == ViewOrientationResolver.Facing.POS_X) {
             float yScale = height / y;
             float zScale = width / z;

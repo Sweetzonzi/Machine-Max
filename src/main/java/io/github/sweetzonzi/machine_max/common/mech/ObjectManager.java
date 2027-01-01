@@ -12,7 +12,9 @@ import io.github.sweetzonzi.machine_max.network.payload.SimulationScalePayload;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartRestoreMode;
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.event.PhysicsLevelInitEvent;
+import cn.solarmoon.spark_core.event.PhysicsInputEvent;
 import cn.solarmoon.spark_core.event.PhysicsLevelTickEvent;
+import cn.solarmoon.spark_core.event.PhysicsSnapshotReadyEvent;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
 import cn.solarmoon.spark_core.util.PPhase;
 import com.jme3.bullet.SolverMode;
@@ -453,6 +455,7 @@ public class ObjectManager {
         if (flush) vehicle.getSubsystemController().flushSync(vehicle.uuid);
         VehicleRoiManager.forget(vehicle, flush);
         removeActiveVehicle(vehicle);
+        vehicle.getAssemblyGeometry().invalidate();
     }
 
     /** 服务端主线程：旧结果或已卸载的 Level 不得重新入表；提交后才允许下一请求。 */
@@ -677,8 +680,12 @@ public class ObjectManager {
                 .forEach(object -> { if (canTickObject(object)) object.advancePresentationPose(); });
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onPreTick(LevelTickEvent.Pre event) {
+    /**
+     * 主线程在 Spark 交付 ALL/PRE 任务前准备投射物、载具及派生刚体。
+     * @param event 每个维度每游戏刻一次的输入阶段
+     */
+    @SubscribeEvent
+    public static void onPreTick(PhysicsInputEvent event) {
         Level mcLevel = event.getLevel();
         // 投射物管理器生命周期 Pre（含寿命递减 + 投射物 preTick）
         ProjectileManager pm = levelProjectileManagers.get(mcLevel);
@@ -697,6 +704,17 @@ public class ObjectManager {
             if (pm != null && pm.containsProjectile(obj.getId())) return;
             if (canTickObject(obj)) obj.preTick();
         });
+    }
+
+    /**
+     * 主线程在业务查询前通知本维度的活跃载具，子零件遍历留到首次查询。
+     * @param event 刚体和查询世界已同步的维度
+     */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onSnapshotReady(PhysicsSnapshotReadyEvent event) {
+        for (var vehicle : runningVehicles(event.getPhysicsLevel().getMcLevel()).values()) {
+            vehicle.getAssemblyGeometry().invalidatePhysics();
+        }
     }
 
     /**

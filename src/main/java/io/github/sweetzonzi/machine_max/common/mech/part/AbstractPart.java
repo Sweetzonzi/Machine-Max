@@ -21,8 +21,6 @@ import cn.solarmoon.spark_core.molang.SparkMolangContext;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.util.PPhase;
 import cn.solarmoon.spark_core.util.SparkMathKt;
-import com.jme3.bounding.BoundingBox;
-import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.mojang.datafixers.util.Pair;
@@ -346,8 +344,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
                 subPart.body.setPhysicsRotation(SparkMathKt.toBQuaternion(posRotVelVel.rotation()));
                 subPart.body.setLinearVelocity(posRotVelVel.linearVel());
                 subPart.body.setAngularVelocity(posRotVelVel.angularVel());
-                PhysicsBodyExtensionKt.stateOf(subPart.body).setTransform(posRotVelVel.toTransform());
-                PhysicsBodyExtensionKt.stateOf(subPart.body).setLastTransform(posRotVelVel.toTransform());
+                seedDetachedState(subPart);
             } else {
                 subPart.destroy();
             }
@@ -895,7 +892,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     }
 
     /**
-     * 计算子零件沿三轴的投影面积，供阻力等计算使用。
+     * 主线程在实例装配时计算子零件沿三轴的投影面积，供阻力等计算使用。
      *
      * <p>逐轴优先使用配置的正数面积；缺省轴由碰撞形状的轴对齐包围盒估算。</p>
      *
@@ -903,19 +900,11 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
      * @return X、Y、Z 三个方向的投影面积，单位为平方米
      */
     public Vec3 calculateProjectedArea(SubPart subPart) {
-        //计算零件三轴投影面积，用于阻力计算
-        BoundingBox boundingBox = subPart.collisionShape.boundingBox(new Vector3f(), Quaternion.IDENTITY, null);
-        double xArea, yArea, zArea;
-        if (subPart.attr.projectedArea.x <= 0)
-            xArea = 4 * boundingBox.getYExtent() * boundingBox.getZExtent();//半长相乘，还需乘4才能获得真正的面积
-        else xArea = subPart.attr.projectedArea.x;
-        if (subPart.attr.projectedArea.y <= 0)
-            yArea = 4 * boundingBox.getXExtent() * boundingBox.getZExtent();
-        else yArea = subPart.attr.projectedArea.y;
-        if (subPart.attr.projectedArea.z <= 0)
-            zArea = 4 * boundingBox.getXExtent() * boundingBox.getYExtent();
-        else zArea = subPart.attr.projectedArea.z;
-        return new Vec3(xArea, yArea, zArea);
+        var box = subPart.attr.getLocalBounds();
+        var area = subPart.attr.projectedArea;
+        return new Vec3(area.x > 0 ? area.x : box.getYsize() * box.getZsize(),
+                area.y > 0 ? area.y : box.getXsize() * box.getZsize(),
+                area.z > 0 ? area.z : box.getXsize() * box.getYsize());
     }
 
     /**
@@ -1084,7 +1073,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
 
             subPart.body.setMass(subPartAttr.mass > 0 ? subPartAttr.mass : 20);//设置质量
 
-            subPart.body.setCcdSweptSphereRadius(subPart.collisionShape.maxRadius());//设置CCD半径
+            subPart.body.setCcdSweptSphereRadius(subPart.attr.getShapeRadius());//设置CCD半径
             subPart.projectedArea = calculateProjectedArea(subPart);
             //创建零件连接点
             createConnectors(subPart, subPartAttr);
@@ -1257,26 +1246,41 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
     }
 
     /**
-     * 以目标根位姿整体移动部件，保留各子零件相对根的布局。
-     * <p>尚未归属装配体或装配体未入世时直接执行；入世后提交到 PRE 物理阶段。
-     * 该方法更新物理位姿及插值缓存，不负责改变线速度或角速度。</p>
+     * 主线程或物理线程以目标根位姿整体移动部件，保留各子零件相对根的布局。
+     * 挂入后提交到 PRE 物理阶段，主线程在下一次完整采样时看到新刚体状态。
+     * @param transform 根子件的世界位姿，平移单位为格
      */
     public void setTransform(Transform transform) {
         // 整车遍历会复用传入的姿态，排队的任务应持有本部件自己的快照。
         Transform target = transform.clone();
         if (assembly == null || !assembly.isPhysicsAttached()) {
-            setTransformRaw(target);
+            setTransformRaw(target, true);
         } else SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
-            setTransformRaw(target);
+            setTransformRaw(target, false);
             return null;
         });
     }
 
     /**
-     * 在独占构造期或物理线程应用根位姿，按根的相对变换更新其他子零件。
-     * <p>物理变换强制单位缩放，避免复合碰撞形状拒绝浮点运算产生的非单位比例。</p>
+     * 独占构造期设置入世范围。挂入后的物理线程只移动实时体，保留主线程已发布的位姿与盒。
+     * @param sub 尚未挂入世界、已应用目标变换的子件
      */
-    private void setTransformRaw(Transform transform) {
+    private static void seedDetachedState(SubPart sub) {
+        var state = sub.body.getBodyStateOrNull();
+        if (state == null) {
+            PhysicsBodyExtensionKt.stateOf(sub.body);
+        } else {
+            state.update();
+            state.setLastTransform(state.getTransform().clone());
+        }
+    }
+
+    /**
+     * 在独占构造期或物理线程按相对布局应用根位姿，复合碰撞形状使用单位缩放。
+     * @param transform 根子件的世界位姿，平移单位为格
+     * @param detached 是否在挂入前独占刚体，可同步更新单件初始化状态
+     */
+    private void setTransformRaw(Transform transform, boolean detached) {
         Transform rootTransform = rootSubPart.body.getTransform(null).invert();
         rootSubPart.setPosition(transform.getTranslation());
         rootSubPart.setRotation(transform.getRotation());
@@ -1286,8 +1290,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
         rootSubPart.transform = rootPhysics.clone();
         rootSubPart.oldTransform = rootPhysics.clone();
         rootSubPart.body.setPhysicsTransform(rootPhysics);
-        PhysicsBodyExtensionKt.stateOf(rootSubPart.body).setTransform(rootPhysics);
-        PhysicsBodyExtensionKt.stateOf(rootSubPart.body).setLastTransform(rootPhysics);
+        if (detached) seedDetachedState(rootSubPart);
         for (SubPart subPart : subParts.values()) {
             if (subPart == rootSubPart) continue;
             // 位姿写入任务和物理插值缓存都会持有引用，每个子件需要独立的变换。
@@ -1300,8 +1303,7 @@ public abstract class AbstractPart<T extends AbstractPartType> implements IAnima
             subPart.transform = subPartTransform.clone();
             subPart.oldTransform = subPartTransform.clone();
             subPart.body.setPhysicsTransform(subPartTransform);
-            PhysicsBodyExtensionKt.stateOf(subPart.body).setTransform(subPartTransform);
-            PhysicsBodyExtensionKt.stateOf(subPart.body).setLastTransform(subPartTransform);
+            if (detached) seedDetachedState(subPart);
         }
     }
 

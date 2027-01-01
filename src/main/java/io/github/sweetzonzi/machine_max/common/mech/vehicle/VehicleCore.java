@@ -1,11 +1,11 @@
 package io.github.sweetzonzi.machine_max.common.mech.vehicle;
 
+import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyGeometry;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyTopology;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.part.*;
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
-import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkManager;
 import cn.solarmoon.spark_core.util.PPhase;
 import cn.solarmoon.spark_core.util.SparkMathKt;
@@ -86,6 +86,7 @@ import org.joml.Quaternionf;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 @Getter
@@ -93,7 +94,23 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private static final float COMBO_ATTACH_MAX_POS_ERROR = ConnectorAlignmentHelper.DEFAULT_MAX_POS_ERROR;
     private static final float COMBO_ATTACH_MAX_DIRECTION_ERROR = ConnectorAlignmentHelper.DEFAULT_MAX_DIRECTION_ERROR;//约1e-4°以内视为方向对齐（locator 严格对齐场景）
 
-    private final AssemblyTopology<RegularPart> topology = new AssemblyTopology<>();
+    private final AssemblyTopology<RegularPart> topology = new AssemblyTopology<>(this, this::findVisualReferenceSubPart);
+
+    /** 主线程读取载具拓扑持有的几何缓存，参考系由设计质量最大的部件根确定。 */
+    @Override
+    public AssemblyGeometry getAssemblyGeometry() {
+        return topology.geometry();
+    }
+
+    private static volatile Consumer<VehicleCore> motionSink = vehicle -> {};
+
+    /**
+     * 客户端初始化线程安装整车运动接收端。主线程每刻在更新形心与速度后调用一次。
+     * @param sink 仅接收活动载具，位置单位格，世界速度单位格每秒
+     */
+    public static void installMotionSink(Consumer<VehicleCore> sink) {
+        motionSink = sink;
+    }
     /** 只读的实时 UUID 索引，物理线程也可遍历。装配顺序由拓扑维护。 */
     public final Map<UUID, RegularPart> partMap = topology.parts();
     /** 履带列表。履带是载具级关系 + 状态对象，没有独立刚体；列表项本身即身份。 */
@@ -155,14 +172,15 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private boolean splitFragment;
     /** 物理刚体是否已被冻结（测试用例专用） */
     private volatile boolean physicsFrozen = false;
-    /** 当前已保活的区块集合（服务端），用于对比并释放不再占用的区块（null = 尚未保活） */
+    /** 服务端主线程在投递挂入任务前完成保活，摘挂事务期间保持区块集合和高度范围稳定。 */
     @Nullable
-    private Set<ChunkPos> heldChunkPositions = null;
+    private volatile Set<ChunkPos> heldChunkPositions;
+    @Getter(lombok.AccessLevel.NONE) private volatile IntRange heldSections;
     /**
      * 服务端：召唤/加载后等待下方物理地形构建完成期间，以平动/转动系数归零把刚体原地钉住不坠落
      * （true = 等待中）。
      * <p>不使用运动学模式：关节一旦进入物理空间，把两端刚体切成运动学即构成 Bullet 不支持的
-     * 「两运动学体间关节」，见 {@link #freezePhysicsForTerrainWait()}。
+     * 「两运动学体间关节」，见 {@link #freezePhysicsForTerrainWaitNow()}。
      */
     private volatile boolean waitingForTerrain = false;
     /** 等待物理地形期间累计的 tick 数，超时强制解除钉住，防止地形异常导致永久悬停 */
@@ -242,21 +260,20 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         if (current != null && !current.isRemoved()) current.discard();
     }
 
-    /** 合并当前物理快照中的全部子零件包围盒；地图标记位置仍取载具核心形心。 */
+    /**
+     * 主线程读取代理实体碰撞范围。挂入期间允许仅覆盖已取得快照的子件。
+     * @return 世界坐标盒（格），没有任何可用子件时为空
+     */
     @Nullable
     public AABB getActorBounds() {
+        var sample = getPhysicsGeometry();
+        if (sample != null) return sample.worldBounds();
         AABB result = null;
         for (RegularPart part : topology.installedParts()) {
             for (SubPart subPart : part.subParts.values()) {
                 AABB subPartBounds = subPart.getPhysicsBoundingBox();
                 if (subPartBounds == null) continue;
-                result = result == null ? subPartBounds : new AABB(
-                        Math.min(result.minX, subPartBounds.minX),
-                        Math.min(result.minY, subPartBounds.minY),
-                        Math.min(result.minZ, subPartBounds.minZ),
-                        Math.max(result.maxX, subPartBounds.maxX),
-                        Math.max(result.maxY, subPartBounds.maxY),
-                        Math.max(result.maxZ, subPartBounds.maxZ));
+                result = result == null ? subPartBounds : result.minmax(subPartBounds);
             }
         }
         return result;
@@ -610,7 +627,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     /**
-     * 主线程tick，默认tps=20
+     * 主线程每游戏刻续期地形保活并推进载具和部件逻辑，默认每秒 20 刻。
      */
     public void preTick() {
 //        if (tickCount == 100)
@@ -618,12 +635,12 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
         // 仅在服务端维护载具占用区块的保活注册（客户端刚体为运动学模式，无需保活）
         if (!level.isClientSide() && !isRemoved) {
-            updateVehicleTerrainHold();
+            updateVehicleTerrain();
             // 等待地形就绪期间：每 tick 复查，就绪后解除刚体钉住恢复受力；
             // 超时兜底：长时间未就绪（地形构建异常）强制解除，避免载具永久悬停
             if (waitingForTerrain) {
                 terrainWaitTicks++;
-                if (isVehicleTerrainReady() || terrainWaitTicks > TERRAIN_WAIT_TIMEOUT_TICKS) {
+                if (isHeldTerrainReady() || terrainWaitTicks > TERRAIN_WAIT_TIMEOUT_TICKS) {
                     if (terrainWaitTicks > TERRAIN_WAIT_TIMEOUT_TICKS) {
                         MachineMax.LOGGER.warn("载具 {} 等待物理地形超时（{} tick），强制解除刚体钉住", uuid, terrainWaitTicks);
                     }
@@ -667,6 +684,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
                 recalculateCameraDistance();
             }
             this.velocity = newVel.scale((double) 1 / count);//更新载具形心速度
+            if (level.isClientSide() && inLoadedChunk && !isRemoved) motionSink.accept(this);
         }
         if (partMap.isEmpty() || this.position.y < -1024) {
             ObjectManager.removeVehicle(this);//移除掉出世界的载具
@@ -836,7 +854,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     /**
-     * 服务端：解除 {@link #freezePhysicsForTerrainWait()} 的钉住，恢复刚体受力。
+     * 服务端主线程投递物理任务，解除 {@link #freezePhysicsForTerrainWaitNow()} 的钉住，恢复刚体受力。
      * <p>恢复系数后立即清空速度，避免解除瞬间带着累积速度弹出，并激活刚体使其参与本 tick 求解。
      * <p><b>调用线程：</b>物理线程（任务提交，由物理线程执行）。
      */
@@ -861,16 +879,13 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     /**
-     * 更新载具占用区块的保活注册（仅服务端调用）。
-     * <p>
-     * 计算当前 AABB 覆盖的区块与 section Y 范围，通过 PhysicsChunkManager
-     * 将承载区块强制保持加载并激活（MC ticket），载具在哪地形就在哪，
-     * 不会因玩家离开导致区块卸载而失去支撑。
-     * 每 tick 调用会刷新 MC ticket 寿命；载具移动时自动释放不再占用的区块。
+     * 服务端主线程按装配体地形盒续期区块，覆盖浮力外延和下方一层支撑地面。
+     * 区块集合发布后只读，物理线程挂入和回滚时复用同一保活范围。
      */
-    private void updateVehicleTerrainHold() {
-        AABB aabb = getAABB(true);
-        // 无有效包围盒（如无部件）时释放全部保活并返回
+    private void updateVehicleTerrain() {
+        var sample = getPhysicsGeometry();
+        if (sample == null) return; // 新装件等待首次采样时，保留车体已占用的地形。
+        AABB aabb = sample.terrainBounds();
         if (aabb.getXsize() <= 0 || aabb.getYsize() <= 0 || aabb.getZsize() <= 0) {
             releaseVehicleHeldChunks();
             return;
@@ -879,58 +894,40 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         int xMax = SectionPos.blockToSectionCoord((int) Math.floor(aabb.maxX));
         int zMin = SectionPos.blockToSectionCoord((int) Math.floor(aabb.minZ));
         int zMax = SectionPos.blockToSectionCoord((int) Math.floor(aabb.maxZ));
-        // 相比 AABB 向下多保活一个 section，确保支撑载具的地面刚体也被激活，
-        // 与 isVehicleTerrainReady() 的检查范围保持一致，避免检查范围覆盖了未被激活的 section 导致永久等待
         int yMinSec = SectionPos.blockToSectionCoord((int) Math.floor(aabb.minY)) - 1;
         int yMaxSec = SectionPos.blockToSectionCoord((int) Math.floor(aabb.maxY));
-
-        Set<ChunkPos> newChunkPosSet = new HashSet<>();
+        PhysicsChunkManager mgr = SparkLevel.getPhysicsLevel(level).getTerrainManager();
+        Set<ChunkPos> occupied = new HashSet<>();
         for (int x = xMin; x <= xMax; x++) {
             for (int z = zMin; z <= zMax; z++) {
-                newChunkPosSet.add(new ChunkPos(x, z));
+                ChunkPos pos = new ChunkPos(x, z);
+                occupied.add(pos);
+                mgr.holdVehicleChunkTerrain(uuid, pos, yMinSec, yMaxSec);
             }
         }
-
-        // 释放不再被载具占用的区块
         if (heldChunkPositions != null) {
             for (ChunkPos cp : heldChunkPositions) {
-                if (!newChunkPosSet.contains(cp)) {
-                    SparkLevel.getPhysicsLevel(level).getTerrainManager().releaseVehicleHeldChunkTerrain(uuid, cp);
-                }
+                if (!occupied.contains(cp)) mgr.releaseVehicleHeldChunkTerrain(uuid, cp);
             }
         }
-
-        // 保活当前占用的区块（每 tick 调用即刷新 ticket 寿命）
-        PhysicsChunkManager mgr = SparkLevel.getPhysicsLevel(level).getTerrainManager();
-        for (ChunkPos chunkPos : newChunkPosSet) {
-            mgr.holdVehicleChunkTerrain(uuid, chunkPos, yMinSec, yMaxSec);
+        var sections = heldSections;
+        if (sections == null || sections.getFirst() != yMinSec || sections.getLast() != yMaxSec) {
+            heldSections = new IntRange(yMinSec, yMaxSec);
         }
-        this.heldChunkPositions = newChunkPosSet;
+        heldChunkPositions = occupied;
     }
 
     /**
-     * 检查载具 AABB 覆盖的物理地形是否已全部就绪（已加载 + 已构建 + 已激活）。
-     * 服务端召唤/加载载具后用于决定刚体能否恢复动态，避免地形未就绪时坠落穿透。
-     * 检查范围与保活范围一致（含 AABB 下方一个 section 的支撑地面）。
+     * 服务端物理线程在挂入后检查地形，等待期间由主线程逐刻复查。
+     * @return 已有保活范围且其中的地形均已就绪时为真
      */
-    private boolean isVehicleTerrainReady() {
-        AABB aabb = getAABB(true);
-        if (aabb.getXsize() <= 0 || aabb.getYsize() <= 0 || aabb.getZsize() <= 0) {
-            return false;
-        }
-        int xMin = SectionPos.blockToSectionCoord((int) Math.floor(aabb.minX));
-        int xMax = SectionPos.blockToSectionCoord((int) Math.floor(aabb.maxX));
-        int zMin = SectionPos.blockToSectionCoord((int) Math.floor(aabb.minZ));
-        int zMax = SectionPos.blockToSectionCoord((int) Math.floor(aabb.maxZ));
-        int yMinSec = SectionPos.blockToSectionCoord((int) Math.floor(aabb.minY)) - 1;
-        int yMaxSec = SectionPos.blockToSectionCoord((int) Math.floor(aabb.maxY));
-        PhysicsChunkManager mgr = SparkLevel.getPhysicsLevel(level).getTerrainManager();
-        for (int x = xMin; x <= xMax; x++) {
-            for (int z = zMin; z <= zMax; z++) {
-                if (!mgr.isTerrainReady(new ChunkPos(x, z), new IntRange(yMinSec, yMaxSec))) {
-                    return false;
-                }
-            }
+    private boolean isHeldTerrainReady() {
+        var chunks = heldChunkPositions;
+        if (chunks == null) return false;
+        var sections = heldSections;
+        var mgr = SparkLevel.getPhysicsLevel(level).getTerrainManager();
+        for (ChunkPos pos : chunks) {
+            if (!mgr.isTerrainReady(pos, sections)) return false;
         }
         return true;
     }
@@ -1527,7 +1524,12 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         }
     }
 
+    /**
+     * 主线程整体平移载具，客户端在瞬移后从新位置建立运动历史。
+     * @param pos 目标形心的世界位置（格）
+     */
     public void setPos(Vec3 pos) {
+        if (level.isClientSide() || !isPhysicsAttached()) getAssemblyGeometry().invalidate();
         Vector3f delta = PhysicsHelperKt.toBVector3f(pos.subtract(this.position));
         if (!isPhysicsAttached()) moveRelatively(delta);
         else SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
@@ -1550,8 +1552,10 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 主线程 Main thread
      * <p>设置整个载具的姿态（位置+旋转），所有部件保持相对位置与相对姿态不变。</p>
      * <p>载具由多个 RegularPart 组成，入点变换应作用于整车，不能逐个应用到每个部件，否则多部件会叠在同一姿态上。</p>
+     * @param transform 目标世界位姿，平移单位为格
      */
     public void setTransform(Transform transform) {
+        if (level.isClientSide() || !isPhysicsAttached()) getAssemblyGeometry().invalidate();
         if (!isPhysicsAttached()) applyTransform(transform);
         else SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
             applyTransform(transform);
@@ -1600,6 +1604,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         }
     }
 
+    /** 主线程登记部件和履带，服务端按装配体几何请求地形并检查就绪状态。 */
     public void onAddToLevel() {
         // 崩溃根因已实测确认为"两运动学体间的关节"（Bullet 不支持），与加入顺序无关。
         // 此处保持先刚体后关节的顺序作为工程惯例：连接器 addToLevel 内部经 submitImmediateTask 保证刚体入世界后再 addJoint
@@ -1612,8 +1617,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         rebuildSignalTargets();
         if (!level.isClientSide()) {
             // 服务端：召唤/加载后立即发起下方地形保活，避免地形异步构建期间载具坠落穿透
-            updateVehicleTerrainHold();
-            if (!isVehicleTerrainReady()) {
+            updateVehicleTerrain();
+            if (!isHeldTerrainReady()) {
                 // 地形未就绪：先钉住刚体（平动/转动系数归零）不坠地，等待 preTick 复查就绪后解除
                 waitingForTerrain = true;
                 SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
@@ -1625,16 +1630,17 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         this.physicsAttached = true;
     }
 
-    /** 主线程：结构登记完成后重建跨零件信号，并在挂入前请求承载地形。 */
+    /** 主线程重建跨零件信号，使用当前布放几何提前请求承载地形。 */
     public void preparePhysicsAttachment() {
         rebuildSignalTargets();
-        updateVehicleTerrainHold();
+        updateVehicleTerrain();
     }
 
     /**
      * 客户端主线程：在物理挂入前重建信号目标，应用已收到的子系统同步值，并重置子零件位姿插值。
      */
     public void prepareClientPhysicsAttachment() {
+        getAssemblyGeometry().invalidate();
         roiCenter = null;
         roiRadius = 0;
         rebuildSignalTargets();
@@ -1648,6 +1654,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
      * 客户端主线程：冻结末次呈现位姿，并停止载具音效、清理连接点提示。
      */
     public void stopClientActivity() {
+        getAssemblyGeometry().invalidate();
         roiRadius = 0;
         subSystemController.stopWeaponPresentation();
         stopClientSoundEffects();
@@ -1659,11 +1666,11 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         }
     }
 
-    /** 物理线程：整体挂入已登记结构，保留对象身份，不登记 ID、不另行投递任务。 */
+    /** 物理线程整体挂入已登记结构，服务端按主线程保活的区块和高度检查地形。 */
     public void attachToWorld() {
         for (RegularPart part : topology.installedParts()) part.attachToWorld();
         if (!level.isClientSide()) for (TrackLink link : trackLinks) link.attachToWorld();
-        if (!level.isClientSide() && !isVehicleTerrainReady()) {
+        if (!level.isClientSide() && !isHeldTerrainReady()) {
             waitingForTerrain = true;
             terrainWaitTicks = 0;
             freezePhysicsForTerrainWaitNow();
@@ -1811,45 +1818,13 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         return result;
     }
 
+    /**
+     * 主线程读取整车的碰撞世界盒，存档时以载具位置为基准记录两端。
+     * @return 碰撞范围（格），几何不完整时返回载具位置处的零尺寸盒
+     */
     public AABB getAABB() {
-        return getAABB(false);
-    }
-
-    /** 地形保活与入世等待还要覆盖独立浮力盒。碰撞、交互和视距沿用刚体边界。 */
-    private AABB getAABB(boolean includeBuoyancy) {
-        double xMin = Float.MAX_VALUE;
-        double yMin = Float.MAX_VALUE;
-        double zMin = Float.MAX_VALUE;
-        double xMax = -Float.MAX_VALUE;
-        double yMax = -Float.MAX_VALUE;
-        double zMax = -Float.MAX_VALUE;
-        Vector3f min = new Vector3f();
-        Vector3f max = new Vector3f();
-        for (RegularPart part : this.topology.installedParts()) {
-            for (SubPart subPart : part.subParts.values()) {
-                var state = PhysicsBodyExtensionKt.stateOf(subPart.body);
-                state.getCachedBoundingBox().getMin(min);
-                state.getCachedBoundingBox().getMax(max);
-                if (includeBuoyancy && subPart.getBuoyancyHandler() != null) {
-                    // 使用随碰撞包围盒采集的双精度位置。装配构造期可单独写入 transform。
-                    double reach = subPart.attr.getBuoyancyGeometry().reach();
-                    var p = state.getAbsoluteLocation();
-                    xMin = Math.min(xMin, p.x - reach);
-                    yMin = Math.min(yMin, p.y - reach);
-                    zMin = Math.min(zMin, p.z - reach);
-                    xMax = Math.max(xMax, p.x + reach);
-                    yMax = Math.max(yMax, p.y + reach);
-                    zMax = Math.max(zMax, p.z + reach);
-                }
-                if (min.x < xMin) xMin = min.x;
-                if (min.y < yMin) yMin = min.y;
-                if (min.z < zMin) zMin = min.z;
-                if (max.x > xMax) xMax = max.x;
-                if (max.y > yMax) yMax = max.y;
-                if (max.z > zMax) zMax = max.z;
-            }
-        }
-        return new AABB(xMin, yMin, zMin, xMax, yMax, zMax);
+        var sample = getPhysicsGeometry();
+        return sample == null ? new AABB(position, position) : sample.worldBounds();
     }
 
     /**
@@ -1882,7 +1857,7 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         for (RegularPart part : this.topology.installedParts()) {
             for (SubPart subPart : part.subParts.values()) {
                 float distance = (float) center.distanceTo(subPart.getPresentationPosition());
-                float radius = subPart.collisionShape.maxRadius() + distance;
+                float radius = subPart.attr.getShapeRadius() + distance;
                 if (radius > maxDistance) maxDistance = radius;
             }
         }

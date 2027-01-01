@@ -960,6 +960,17 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
     }
 
     /**
+     * 客户端主线程按确认弹种和本地同步的炮管状态估算单发总动能，供炮口表现使用。
+     *
+     * @param type 已确认发射的弹种，质量按单颗弹丸计
+     * @return 相对炮口的等效动能，焦耳，同一发的多颗弹丸合计，零速为零
+     */
+    double muzzleEnergy(BallisticProjectileType type) {
+        double speed = muzzleSpeed(type, barrelVelocityMultiplier(getModule("barrel")));
+        return SimulationScale.current().kineticEnergy(type.getMass() * type.getBulletNum(), speed * speed);
+    }
+
+    /**
      * 同一物理步的炮口与平台运动。弹种由主线程完成本轮扣弹后配对，交替弹链只共享炮口几何和倍率。
      *
      * @param origin 炮口世界位置，单位为格
@@ -1056,21 +1067,36 @@ public class LauncherSubsystem extends ModularSubsystem implements IAmmoConsumer
         return current.withDirection(direction == null ? pending.direction : direction);
     }
 
-    /** 两线程分别用扣弹快照和实时姿态计算同一发的出膛状态，不引入额外伺服步。 */
+    /**
+     * 主线程和物理线程按同一套炮管耐久曲线求初速倍率。
+     *
+     * @param barrel 当前炮管模块，缺失时为空
+     * @return 含耐久修正的倍率，无模块时取型号的额定倍率
+     */
+    private float barrelVelocityMultiplier(@Nullable SubModule barrel) {
+        float value = attr.staticAttribute.getBarrel().velocityMultiplier();
+        if (barrel == null) return value;
+        return value * ((BarrelModuleAttr) barrel.getAttr()).getMuzzleVelocityMultiplier(barrel.getDurabilityRatio());
+    }
+
+    /**
+     * 主线程和物理线程分别按扣弹快照和实时姿态计算同一发的出膛状态。
+     *
+     * @param pose 对应采样时刻的炮口位置和射向
+     * @return 当前炮管修正下的出膛状态，含初速和散布倍率
+     */
     private MuzzleState computeMuzzleState(MuzzlePose pose) {
         Vector3f jmePos = vector(pose.position);
         Vector3f direction = vector(pose.direction);
 
         float spreadMult = 1.0f;
-        float velMult = attr.staticAttribute.getBarrel().velocityMultiplier();
         SubModule barrelModule = getModule("barrel");
         if (barrelModule != null) {
             BarrelModuleAttr barrelAttr = (BarrelModuleAttr) barrelModule.getAttr();
             spreadMult = barrelAttr.getSpreadMultiplier(barrelModule.getDurabilityRatio());
-            velMult *= barrelAttr.getMuzzleVelocityMultiplier(barrelModule.getDurabilityRatio());
         }
 
-        return new MuzzleState(jmePos, direction, velMult, spreadMult);
+        return new MuzzleState(jmePos, direction, barrelVelocityMultiplier(barrelModule), spreadMult);
     }
 
     /**

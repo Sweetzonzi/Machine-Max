@@ -28,6 +28,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -83,6 +84,12 @@ public class SubPartAttr {
     @Getter(value = AccessLevel.PRIVATE)
     private List<String> autoEndBones = List.of();
     public CompoundCollisionShape hitBoxShape = null;
+    /** 变体装载时在刚体质心系量取的完整碰撞盒，单位为格。 */
+    private AABB localBounds;
+    /** 各碰撞子形状的体积之和（格³），重叠计入，轮胎只计轮面圆柱。 */
+    private double shapeVolume;
+    /** 刚体质心到形状最远处的距离上界，单位为格。 */
+    private float shapeRadius;
     public CompoundCollisionShape interactBoxShape = null;
     public final ConcurrentMap<Long, String> interactBoxNames = new ConcurrentHashMap<>();
     public final ConcurrentMap<Long, String> hitBoxNames = new ConcurrentHashMap<>();
@@ -388,15 +395,55 @@ public class SubPartAttr {
             buildHydrodynamicLocatorsCache(bones);
 
             ContactShape[] contacts = new ContactShape[children.length];
+            double volume = 0;
             for (int i = 0; i < children.length; i++) {
                 long id = children[i].getShape().nativeId();
+                volume += collisionVolume(children[i].getShape(), id);
                 contacts[i] = new ContactShape(id, hitBoxNames.get(id), isWheelSurface.containsKey(id),
                         wheelHalfWidths.containsKey(id), wheelRadius.getOrDefault(id, 0f));
             }
+            var bounds = shape.boundingBox(new Vector3f(), Quaternion.IDENTITY, null);
+            var center = SparkMathKt.toVec3(bounds.getCenter(null));
+            localBounds = AABB.ofSize(center, 2 * bounds.getXExtent(), 2 * bounds.getYExtent(), 2 * bounds.getZExtent());
+            shapeVolume = volume;
+            shapeRadius = shape.maxRadius();
             contactShapes = contacts;
             hitBoxShape = shape;
         }
         return hitBoxShape;
+    }
+
+    /**
+     * 变体装载线程按建模尺寸估算单个子形状的体积，缩放已计入尺寸。
+     * @param shape 已换基的碰撞子形状
+     * @param id 形状在轮面索引中的 native ID
+     * @return 体积估计（格³），轮胎的辅助圆柱贡献零
+     */
+    private double collisionVolume(CollisionShape shape, long id) {
+        if (Boolean.FALSE.equals(isWheelSurface.get(id))) return 0;
+        if (shape instanceof BoxCollisionShape box) {
+            var h = box.getHalfExtents(null);
+            return 8.0 * h.x * h.y * h.z;
+        }
+        if (shape instanceof CylinderCollisionShape cylinder) {
+            var h = cylinder.getHalfExtents(null);
+            int axis = cylinder.getAxis();
+            double r = h.get(axis == 0 ? 1 : 0);
+            return 2 * Math.PI * r * r * h.get(axis);
+        }
+        if (shape instanceof CapsuleCollisionShape capsule) {
+            double r = capsule.getRadius();
+            return Math.PI * r * r * (capsule.getHeight() + 4 * r / 3);
+        }
+        if (shape instanceof SphereCollisionShape wheel) {
+            double r = wheel.getRadius();
+            return 2 * Math.PI * r * r * wheelHalfWidths.get(id);
+        }
+        if (shape instanceof MultiSphere sphere && sphere.countSpheres() == 1) {
+            double r = sphere.getRadius(0);
+            return 4 * Math.PI * r * r * r / 3;
+        }
+        throw new IllegalArgumentException("未知碰撞形状 " + shape);
     }
 
     /**

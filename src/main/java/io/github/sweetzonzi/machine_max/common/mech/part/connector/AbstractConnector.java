@@ -773,8 +773,8 @@ public abstract class AbstractConnector implements PhysicsHost, SyncedDataHolder
      * <p><b>为什么不在物理线程的 {@link #updateAttachPointBody()} 里顺手写</b>：那一步发生在
      * {@code PhysicsLevel#requestStep} 的 {@code stateOf(...)} 快照之后，于是这个刚体的
      * Spark 状态永远比子零件的刚体晚一 tick——渲染出来的选取框（以及它的调试框）因此落后模型。
-     * 本方法的调用点在 {@code SubPart#preTick()}（{@code LevelTickEvent.Pre} HIGHEST），
-     * 早于 HIGH 的那次快照，同一 tick 就能被渲染读到。
+     * {@code SubPart#preTick()} 在 Spark 的 {@code PhysicsInputEvent} 内调用本方法，
+     * 使同一刻的刚体快照包含当前选取框位姿。
      *
      * <p>{@link #updateAttachPointBody()} 在物理线程创建和移除刚体，以便更新物理世界的对象表。
      * 这里只写已存在刚体的位姿，重复写同一个值是无害的。

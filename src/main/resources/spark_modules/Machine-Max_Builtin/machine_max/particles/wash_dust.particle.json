@@ -1,0 +1,56 @@
+{
+  "format_version": "1.10.0",
+  "particle_effect": {
+    "description": {
+      "identifier": "machine_max:wash_dust",
+      "basic_render_parameters": {
+        "material": "particles_blend",
+        "texture": "machine_max:textures/particle/ground_dust"
+      }
+    },
+    "components": {
+      "minecraft:particle_appearance_lighting": {},
+      "minecraft:emitter_rate_steady": {
+        "spawn_rate": "(54 + 108 * v.mm_flyby) * v.mm_wash * math.sqrt(math.max(1, v.mm_wash))",
+        "max_particles": 224
+      },
+      "minecraft:emitter_shape_point": {
+        "offset": ["0.6 * v.mm_flyby * (v.particle_random_1 - 0.5)", 0.04, 0],
+        "direction": [
+          "v.mm_flyby > 0 ? (v.particle_random_1 < 0.5 ? -1 : 1) * (2.1 + 2.4 * v.particle_random_3) : 1.5 * (v.particle_random_1 - 0.5) * math.max(1, v.mm_wash)",
+          "(0.12 + 0.32 * v.particle_random_2) * (1 + 2.3 * v.mm_flyby)",
+          1
+        ]
+      },
+      "minecraft:particle_initial_speed": "(4.8 + 3.8 * v.particle_random_4) * math.sqrt(math.max(1, v.mm_wash)) * (1 + 1.6 * v.mm_flyby)",
+      "minecraft:particle_lifetime_expression": {
+        "max_lifetime": "1.15 + 0.88 * v.particle_random_3"
+      },
+      "minecraft:particle_motion_dynamic": {
+        "linear_acceleration": [0, -0.18, 0],
+        "linear_drag_coefficient": 1.65
+      },
+      "minecraft:particle_appearance_billboard": {
+        "size": [
+          "(0.8 + 0.4 * v.particle_random_2) * (0.65 + 3.1 * math.pow(v.particle_age / v.particle_lifetime, 0.64))",
+          "(0.8 + 0.4 * v.particle_random_2) * (0.27 + 2.1 * math.pow(v.particle_age / v.particle_lifetime, 0.78))"
+        ],
+        "facing_camera_mode": "rotate_xyz",
+        "uv": {
+          "texture_width": 64,
+          "texture_height": 32,
+          "uv": ["16 * math.min(3, math.floor(4 * v.particle_random_3))", 0],
+          "uv_size": [16, 8]
+        }
+      },
+      "minecraft:particle_appearance_tinting": {
+        "color": [
+          "v.ground_red > 0 ? math.min(1, 1.05 * v.ground_red) : 0.83",
+          "v.ground_green > 0 ? v.ground_green : 0.79",
+          "v.ground_blue > 0 ? v.ground_blue : 0.72",
+          "0.86 * math.clamp((q.particle_distance_from_camera - 0.5) / 2.8, 0, 1) * math.min(1, v.particle_age * 10) * math.pow(math.max(0, 1 - v.particle_age / v.particle_lifetime), 1.15)"
+        ]
+      }
+    }
+  }
+}

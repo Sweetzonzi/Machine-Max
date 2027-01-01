@@ -17,6 +17,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -41,10 +42,10 @@ public final class VehicleWaterEffects {
     private VehicleWaterEffects() {}
 
     /**
-     * 在载具呈现位姿更新后查询，镜头外远车与暂离活跃集合的车不保留接水历史。
+     * 客户端主线程在呈现位姿更新后采集接水状态，远车的浮箱和履带隔刻查询。
      * @param event 客户端 tick 收尾事件
      */
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void tick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
@@ -73,6 +74,17 @@ public final class VehicleWaterEffects {
             state.update(level, vehicle, far);
         }
         ACTIVE.values().removeIf(state -> state.seen != frame);
+    }
+
+    /**
+     * 客户端主线程在掠地采样前判定浮箱是否已经产生船体水线。
+     *
+     * @param vehicle 当前载具
+     * @return 最近一次近场采样检测到水线时为真，未跟踪时为假
+     */
+    static boolean isWet(VehicleCore vehicle) {
+        var state = ACTIVE.get(vehicle);
+        return state != null && state.wet;
     }
 
     /**

@@ -235,7 +235,21 @@ public final class TargetLighting {
         if (!finite(center)) return evaluate(List.of(), List.of(), List.of(), viewerPosition, false, nightVision);
         Vec3 toViewer = viewerPosition != null && finite(viewerPosition)
                 ? viewerPosition.subtract(center) : Vec3.ZERO;
-        double extent = target.visualExtent(toViewer);
+        return sample(level, target, viewerPosition, nightVision, center, target.visualExtent(toViewer));
+    }
+
+    /**
+     * 主线程复用同一次观测的目标点和轮廓，采样可见光照。
+     * @param level 当前关卡
+     * @param target 已解析的观测目标
+     * @param viewerPosition 观察者世界位置（格），无方向时为空
+     * @param nightVision 低光补偿比例 [0, 1]
+     * @param center 本次观测的有效目标点（格）
+     * @param extent 沿目标到观察者方向求得的投影特征尺寸（格）
+     * @return 与搜索判定共用探针尺度的光照结果
+     */
+    public static Result sample(Level level, Target target, @Nullable Vec3 viewerPosition,
+                                double nightVision, Vec3 center, double extent) {
         double radius = TargetAcquisition.probeRadius(extent);
         int skyDarken = currentSkyDarken(level);
         List<Sample> samples = new ArrayList<>(7);

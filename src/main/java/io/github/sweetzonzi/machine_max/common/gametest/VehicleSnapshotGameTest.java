@@ -1,12 +1,15 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.api.SparkLevel;
+import cn.solarmoon.spark_core.event.PhysicsInputEvent;
+import cn.solarmoon.spark_core.event.PhysicsSnapshotReadyEvent;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import com.simsilica.mathd.Vec3d;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
+import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyGeometry;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartDefinitions;
 import io.github.sweetzonzi.machine_max.common.mech.part.PartFactory;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.ItemStorageSubsystem;
@@ -26,10 +29,13 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
@@ -37,6 +43,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 /**
  * 登录 / 换维度下发的载具数据取自服务端内存现状，不取 {@code LEVEL_VEHICLES} 里那份存档快照。
@@ -246,6 +253,119 @@ public final class VehicleSnapshotGameTest {
                 .thenSucceed();
     }
 
+    /**
+     * 主线程在物理缓存失效后的首个业务优先级比对刚体、世界查询与装配体几何，验证连续发布和同刻换件。
+     * @param helper 测试世界与阶段调度
+     */
+    @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 150)
+    public static void geometryFollowsPublicationAndMembership(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(2, 3, 2));
+        var part = wheel(helper, pos);
+        var root = part.rootSubPart;
+        var vehicle = new VehicleCore(level, part);
+        var physics = SparkLevel.getPhysicsLevel(level);
+        var placement = vehicle.getPhysicsGeometry();
+        helper.assertTrue(placement != null && placement.worldBounds() == vehicle.getAABB(),
+                "布放时应能读取并复用整车范围");
+        helper.assertTrue(ObjectManager.addVehicle(vehicle), "测试载具应成功登记");
+        var samples = new ArrayList<AssemblyGeometry.Sample>();
+        var errors = new ArrayList<String>();
+        Consumer<PhysicsInputEvent> input = event -> {
+            if (event.getLevel() == level && !samples.isEmpty() && vehicle.getPhysicsGeometry() != samples.getLast()) {
+                errors.add("下一次就绪通知前，输入阶段应复用最近发布的整车几何");
+            }
+        };
+        Consumer<PhysicsSnapshotReadyEvent> listener = event -> {
+            if (event.getPhysicsLevel() != physics || !ObjectManager.isVehicleActive(vehicle)) return;
+            var state = root.body.getBodyStateOrNull();
+            var sample = vehicle.getPhysicsGeometry();
+            if (state == null || sample == null || sample == placement) {
+                errors.add("就绪通知到达业务监听器时应已采样活跃载具的完整几何");
+                return;
+            }
+            if (sample != vehicle.getPhysicsGeometry() || vehicle.getActorBounds() != sample.worldBounds()
+                    || vehicle.getAABB() != sample.worldBounds() || !sample.worldBounds().equals(root.getPhysicsBoundingBox())
+                    || !sample.referencePosition().equals(state.getAbsoluteLocation()) || !(sample.shapeVolume() > 0)) {
+                errors.add("同批代理与存档应复用完整刚体盒，根位姿与形状体积应可用");
+            }
+            var p = sample.referencePosition();
+            var hits = physics.getWorld().getWorldSnapshot().rayTestDp(
+                    new Vec3d(p.x, p.y - 2, p.z), new Vec3d(p.x, p.y + 2, p.z), new ArrayList<>());
+            if (hits.stream().noneMatch(hit -> PhysicsBodyExtensionKt.getOwner(hit.getCollisionObject()) == root)) {
+                errors.add("就绪事件内的射线应在同一位置命中本轮参考根");
+            }
+            if (!samples.isEmpty() && samples.getLast() == sample) errors.add("不同发布应产生独立结果");
+            samples.add(sample);
+        };
+        NeoForge.EVENT_BUS.addListener(input);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, listener);
+        helper.runAfterDelay(30, () -> {
+            NeoForge.EVENT_BUS.unregister(input);
+            NeoForge.EVENT_BUS.unregister(listener);
+            try {
+                helper.assertTrue(errors.isEmpty(), errors.toString());
+                helper.assertTrue(samples.size() >= 2, "应观测到连续的完整发布");
+                var extra = wheel(helper, pos.offset(2, 0, 0));
+                vehicle.addPart(extra);
+                var combined = vehicle.getPhysicsGeometry();
+                var expected = root.getPhysicsBoundingBox().minmax(extra.rootSubPart.getPhysicsBoundingBox());
+                helper.assertTrue(combined != null && combined != samples.getLast()
+                                && combined.worldBounds().equals(expected) && combined.worldBounds() == vehicle.getAABB()
+                                && combined.shapeVolume() > samples.getLast().shapeVolume(),
+                        "装件后应立即合并已有刚体盒和新件布放盒，并重算体积");
+            } finally {
+                ObjectManager.removeVehicle(vehicle, false);
+            }
+            helper.succeed();
+        });
+    }
+
+    /**
+     * 主线程在挂入前移动已建立单件缓存的载具，检查保活与存档所用的初始范围。
+     * @param helper 测试世界和相对坐标
+     */
+    @GameTest(template = "part_foundation", batch = BATCH)
+    public static void detachedPlacementRefreshesTheWholeBodyState(GameTestHelper helper) {
+        var part = wheel(helper, helper.absolutePos(new BlockPos(1, 2, 1)));
+        var vehicle = new VehicleCore(helper.getLevel(), part);
+        try {
+            var sub = part.rootSubPart;
+            var before = vehicle.getPhysicsGeometry();
+            helper.assertTrue(before != null && vehicle.getAABB() == before.worldBounds(),
+                    "离线时整车范围应直接复用装配体几何");
+            var target = new Transform().setTranslation(sub.getPosition().add(4, 2, -4));
+            vehicle.setTransform(target);
+            var state = sub.body.getBodyStateOrNull();
+            var moved = vehicle.getPhysicsGeometry();
+            helper.assertTrue(state != null && moved != null && moved != before && moved == vehicle.getPhysicsGeometry()
+                            && moved.worldBounds().equals(sub.getPhysicsBoundingBox())
+                            && moved.referencePosition().equals(state.getAbsoluteLocation()),
+                    "移动后应按当前布放位姿重算并复用整车几何");
+            helper.assertTrue(state.getAbsoluteLocation().equals(new Vec3(target.getTranslation().x,
+                    target.getTranslation().y, target.getTranslation().z)), "初始双精度位置应跟随布放点");
+            helper.assertTrue(vehicle.getAABB().getCenter().distanceTo(before.worldBounds().getCenter().add(4, 2, -4)) < 1e-4,
+                    "初始范围应与位姿一起平移");
+            vehicle.setPos(vehicle.getPosition().add(2, 0, 0));
+            var adjusted = vehicle.getPhysicsGeometry();
+            helper.assertTrue(adjusted != null && adjusted != moved && adjusted.worldBounds() == vehicle.getActorBounds()
+                            && adjusted.worldBounds().equals(sub.getPhysicsBoundingBox())
+                            && adjusted.shapeVolume() == moved.shapeVolume(),
+                    "离线平移应刷新整车范围，形状体积保持一致");
+            vehicle.preparePhysicsAttachment();
+            var bounds = adjusted.terrainBounds();
+            var min = new ChunkPos(BlockPos.containing(bounds.getMinPosition()));
+            var max = new ChunkPos(BlockPos.containing(bounds.getMaxPosition()));
+            helper.assertTrue(vehicle.getPhysicsGeometry() == adjusted
+                            && vehicle.getHeldChunkPositions().equals(Set.copyOf(ChunkPos.rangeClosed(min, max).toList())),
+                    "挂入准备应复用布放几何，按地形盒保活全部覆盖区块");
+        } finally {
+            vehicle.releaseVehicleHeldChunks();
+            part.destroy();
+        }
+        helper.succeed();
+    }
+
     private static RegularPart wheel(GameTestHelper helper, BlockPos pos) {
         var type = PartDefinitions.regular(false).get(ResourceLocation.parse(WHEEL));
         RegularPart part = PartFactory.createRegular(type, "left", helper.getLevel());
@@ -381,7 +501,10 @@ public final class VehicleSnapshotGameTest {
                 .anyMatch(hit -> PhysicsBodyExtensionKt.getOwner(hit.getCollisionObject()) == part);
     }
 
-    /** 主线程：分别在完成挂入和摘除后注入异常，确认物理回滚先于表提交。 */
+    /**
+     * 主线程发起摘挂，在物理线程注入异常，验证回滚时刚体、活跃表与地形保活的归属。
+     * @param helper 测试世界与阶段调度
+     */
     @GameTest(template = "part_foundation", batch = BATCH, timeoutTicks = 150)
     public static void failedTransitionsRollBack(GameTestHelper helper) {
         var part = wheel(helper, helper.absolutePos(new BlockPos(2, 2, 2)));
@@ -417,6 +540,7 @@ public final class VehicleSnapshotGameTest {
                 .thenExecute(() -> {
                     helper.assertTrue(first.isCompletedExceptionally() && ObjectManager.isVehicleRegistered(vehicle)
                             && !ObjectManager.isVehicleActive(vehicle) && !body.isInWorld(), "挂入失败仅回滚物理，保留登记");
+                    helper.assertTrue(vehicle.getHeldChunkPositions() == null, "挂入失败应释放地形保活");
                     operation.set(ObjectManager.activateVehicle(vehicle).toCompletableFuture());
                 })
                 .thenWaitUntil(() -> helper.assertTrue(operation.get().isDone(), "等待重试挂入"))
@@ -428,6 +552,7 @@ public final class VehicleSnapshotGameTest {
                 .thenExecute(() -> {
                     helper.assertTrue(operation.get().isCompletedExceptionally() && ObjectManager.canInteractWithVehicle(vehicle)
                             && body.isInWorld(), "摘除失败重新挂入，恢复运行和交互");
+                    helper.assertTrue(vehicle.getHeldChunkPositions() != null, "摘除失败重新挂入时应保留地形保活");
                     helper.assertTrue(ObjectManager.removeVehicle(vehicle, false), "回滚后可正常注销");
                 })
                 .thenSucceed();

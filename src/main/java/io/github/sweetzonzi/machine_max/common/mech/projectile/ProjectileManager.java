@@ -75,7 +75,7 @@ import javax.annotation.Nullable;
  * <p>
  * <b>生命周期方法由 {@link ObjectManager} 统一调用：</b>
  * <ul>
- *   <li>{@link #preTick()}   — LevelTickEvent.Pre（主线程）</li>
+ *   <li>{@link #preTick()}   — PhysicsInputEvent（主线程）</li>
  *   <li>{@link #postTick()}  — LevelTickEvent.Post（主线程）</li>
  *   <li>{@link #prePhysicsTick(PhysicsLevel)} — PhysicsLevelTickEvent.Pre（物理线程）</li>
  *   <li>{@link #postPhysicsTick()} — PhysicsLevelTickEvent.Post（物理线程）</li>
@@ -1117,11 +1117,9 @@ public class ProjectileManager {
     /**
      * 主线程：按物理线程发布的快照走一遍弹道视界，把可能撞到的地形预约上来。
      * <p>
-     * 排在 {@link ObjectManager#onPreTick} 的链条里，比 Spark 的
-     * {@code PhysicsLevelApplier}（{@code LevelTickEvent.Pre} 的 {@code HIGH}）早一个优先级，
-     * 所以这里投递的即时任务会在同一个 tick 的 {@code processTasks(ALL)} 里被取出、
-     * 紧接着的 {@code requestStep} 就消费它——这是 {@code L} 的一部分，改动 handler 的优先级
-     * 等于改动 {@code L}。
+     * {@link ObjectManager#onPreTick} 在 Spark 的 {@code PhysicsInputEvent} 内调用本方法。
+     * 同一刻的 {@code processTasks(ALL)} 取出预载请求，随后 {@code requestStep} 消费。
+     * 这段调度延迟计入 {@code L}。
      * <p>
      * 只读快照表，不碰 SoA 数组：{@code swapRemove}、扩容与半写状态都与预载无关。
      * <p>
@@ -1245,7 +1243,7 @@ public class ProjectileManager {
      * @param vz   出膛速度 Z
      *             <p>
      *             <b>调用线程：</b>主线程（{@code LauncherSubsystem#onTick} 的服务端分支，
-     *             经 {@link ObjectManager#onPreTick} 的 {@code HIGHEST} 阶段）。
+     *             经 {@link ObjectManager#onPreTick} 在 {@code PhysicsInputEvent} 内调用）。
      */
     public void seedTerrainPreload(BallisticProjectileType type,
                                    float px, float py, float pz,

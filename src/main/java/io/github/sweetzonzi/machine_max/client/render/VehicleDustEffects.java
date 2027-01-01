@@ -232,9 +232,9 @@ public final class VehicleDustEffects {
      * 客户端主线程根据接地表面判断能否扬尘，材质选择独立于雕刻权限。
      *
      * @param state 接触方块
-     * @return 表面类型，未识别表面不产生轮面粒子
+     * @return 供接地扬尘与推进器气流共用的表面类型，未识别时返回 OTHER
      */
-    private static Surface classify(BlockState state) {
+    static Surface classify(BlockState state) {
         if (state.is(Blocks.RED_SAND)) return Surface.RED_SAND;
         if (state.is(BlockTags.SAND)) return Surface.SAND;
         if (state.is(BlockTags.SNOW) || state.is(Blocks.POWDER_SNOW)) return Surface.SNOW;

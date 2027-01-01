@@ -1,8 +1,6 @@
 package io.github.sweetzonzi.machine_max.client.render.gui.seat;
 
 import cn.solarmoon.spark_core.util.SparkMathKt;
-import com.jme3.bounding.BoundingBox;
-import com.jme3.math.Quaternion;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.AbstractSubsystem;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.LauncherSubsystem;
@@ -316,6 +314,12 @@ public final class SeatMapLayout {
         return position.isFinite() ? position : null;
     }
 
+    /**
+     * 客户端主线程在座位图参考系合并各件的变体局部盒。
+     * @param subParts 参与布局的子零件
+     * @param reference 座位图参考件
+     * @return 以格为单位的布局范围，无有效角点时为空
+     */
     @Nullable
     private static Bounds measure(List<SubPart> subParts, SubPart reference) {
         Matrix4f worldToReference = reference.getWorldPositionMatrix(1f).invert();
@@ -323,19 +327,12 @@ public final class SeatMapLayout {
         Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
         Vector3f corner = new Vector3f();
         for (SubPart sub : subParts) {
-            BoundingBox box;
-            try {
-                box = sub.collisionShape.boundingBox(new com.jme3.math.Vector3f(), Quaternion.IDENTITY, null);
-            } catch (RuntimeException e) {
-                continue;
-            }
-            if (box == null) continue;
-            Vector3f center = SparkMathKt.toVector3f(box.getCenter(null));
+            var box = sub.attr.getLocalBounds();
             Matrix4f toReference = new Matrix4f(worldToReference).mul(sub.getWorldPositionMatrix(1f));
             for (int i = 0; i < 8; i++) {
-                corner.set(center.x + ((i & 1) == 0 ? -box.getXExtent() : box.getXExtent()),
-                        center.y + ((i & 2) == 0 ? -box.getYExtent() : box.getYExtent()),
-                        center.z + ((i & 4) == 0 ? -box.getZExtent() : box.getZExtent()));
+                corner.set((float) ((i & 1) == 0 ? box.minX : box.maxX),
+                        (float) ((i & 2) == 0 ? box.minY : box.maxY),
+                        (float) ((i & 4) == 0 ? box.minZ : box.maxZ));
                 toReference.transformPosition(corner);
                 if (!corner.isFinite()) continue;
                 min.min(corner);

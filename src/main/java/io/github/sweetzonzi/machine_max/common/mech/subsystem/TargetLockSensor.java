@@ -155,7 +155,7 @@ final class TargetLockSensor {
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, observer));
             if (obstruction.getType() != BlockHitResult.Type.MISS) return;
             double lightFactor = TargetLighting.sample(host.getLevel(), target, sourceOrigin,
-                    targeting.nightVision()).lightFactor();
+                    targeting.nightVision(), point, extent).lightFactor();
             // 按观察源最大有效范围求值，虚拟观察者使用单位倍率。
             TargetAcquisition.AcquisitionRanges ranges = TargetAcquisition.rangesForExtent(
                     targeting, extent, 1.0f, 1.0f, lightFactor);

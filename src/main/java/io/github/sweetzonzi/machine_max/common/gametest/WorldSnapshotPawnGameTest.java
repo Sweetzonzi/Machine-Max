@@ -1,6 +1,8 @@
 package io.github.sweetzonzi.machine_max.common.gametest;
 
 import cn.solarmoon.spark_core.api.SparkLevel;
+import cn.solarmoon.spark_core.event.PhysicsInputEvent;
+import cn.solarmoon.spark_core.event.PhysicsSnapshotReadyEvent;
 import cn.solarmoon.spark_core.physics.PhysicsHost;
 import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
@@ -15,13 +17,76 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityType;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+import java.util.ArrayList;
+import java.util.function.Consumer;
 
 @GameTestHolder(MachineMax.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class WorldSnapshotPawnGameTest {
     private WorldSnapshotPawnGameTest() {
+    }
+
+    /**
+     * 主线程在准备输入时交替移动实体，首批就绪监听器应在新位置同时读到刚体盒与射线命中。
+     * @param helper 测试场地及事件观测窗口
+     */
+    @GameTest(template = "part_foundation", batch = "mmWorldSnapshotPawn", timeoutTicks = 80)
+    public static void movingPawnPublishesOneConsistentSnapshot(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var physics = SparkLevel.getPhysicsLevel(level);
+        var p = helper.absolutePos(new BlockPos(1, 2, 2));
+        var pig = EntityType.PIG.create(level);
+        pig.setNoAi(true);
+        pig.setNoGravity(true);
+        pig.moveTo(p.getX() + 0.5, p.getY(), p.getZ() + 0.5);
+        level.addFreshEntity(pig);
+        helper.runAfterDelay(5, () -> {
+            var body = (PhysicsRigidBody) ((PhysicsHost) (Object) pig).getPhysicsBody("body");
+            var inputs = new ArrayList<Long>();
+            var publications = new ArrayList<Integer>();
+            var failures = new ArrayList<String>();
+            Consumer<PhysicsInputEvent> input = event -> {
+                if (event.getLevel() != level) return;
+                inputs.add(level.getGameTime());
+                pig.moveTo(p.getX() + 0.5 + 2 * (inputs.size() % 2), p.getY(), p.getZ() + 0.5);
+            };
+            Consumer<PhysicsSnapshotReadyEvent> ready = event -> {
+                if (event.getPhysicsLevel() != physics) return;
+                publications.add(inputs.size());
+                var state = body.getBodyStateOrNull();
+                var center = pig.getBoundingBox().getCenter();
+                if (state == null
+                        || state.getAbsoluteLocation().distanceTo(center) > 1e-4
+                        || Math.abs(state.getTransform().getTranslation().x - center.x) > 1e-3
+                        || Math.abs(state.getCachedBoundingBox().getCenter(null).x - center.x) > 1e-3) {
+                    failures.add("刚体采样与输入不一致");
+                }
+                var hits = physics.getWorld().getWorldSnapshot().rayTestDp(
+                        new Vec3d(center.x, center.y - 2, center.z), new Vec3d(center.x, center.y + 2, center.z),
+                        new ArrayList<>());
+                if (hits.stream().noneMatch(hit -> PhysicsBodyExtensionKt.getOwner(hit.getCollisionObject()) == pig)) {
+                    failures.add("查询世界未跟随本刻实体");
+                }
+            };
+            NeoForge.EVENT_BUS.addListener(input);
+            NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ready);
+            helper.runAfterDelay(10, () -> {
+                NeoForge.EVENT_BUS.unregister(input);
+                NeoForge.EVENT_BUS.unregister(ready);
+                pig.discard();
+                helper.assertTrue(inputs.size() == 10 && inputs.stream().distinct().count() == 10,
+                        "每游戏刻应有一次准备输入 " + inputs);
+                helper.assertTrue(publications.size() >= 2 && publications.stream().distinct().count() == publications.size()
+                        && !publications.contains(0), "每次输入最多发布一份快照 " + publications);
+                helper.assertTrue(failures.isEmpty(), failures.toString());
+                helper.succeed();
+            });
+        });
     }
 
     @GameTest(template = "part_foundation", batch = "mmWorldSnapshotPawn", timeoutTicks = 80)

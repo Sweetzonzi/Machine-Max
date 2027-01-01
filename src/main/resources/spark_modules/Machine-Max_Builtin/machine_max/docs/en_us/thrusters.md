@@ -15,6 +15,16 @@ Use the following command in a test world with commands enabled. Leave plenty of
 3. Press `[` for left ignition or `]` for right ignition. Holding the key produces one request. Each hybrid jet delivers `600 + 1600 × 0.1 + 800 × 0.1 = 840 N·s` over 0.2 seconds before following the current throttle. Releasing throttle lets the ignition stages finish.
 4. The left jet has two outlets and the right jet has one. Damaging either device leaves the other operational. Repair does not trigger ignition. Hold `J` to exit. These are the default keys.
 
+## Watch the exhaust near the ground
+
+Park on a sandy bank with the outlets facing the water and hold an arrow key. The client samples a cone opposite the thrust direction. Sand kicks up dust, water throws spray, and stone produces a light haze. Both sides of the shoreline can respond at once. Downward jets spread particles radially. A horizontal jet can skim the ground along the lower edge of its cone.
+
+Actual thrust, load, distance and angle of incidence determine the strength. The primary and extra outlets take turns sampling. A rotor can produce downwash without a flame effect. Each successful ignition sends a short burst from every outlet, so even a pure impulse can kick up dust or spray.
+
+Foam spreads across the water, droplets arc upward and mist lingers above the surface. A fast low pass throws spray to both sides over water and raises twin dust trails over dry sand. The client uses the assembly’s horizontal speed, the footprint of its collision bounds and the clearance beneath it. A small loose part disturbs less surface area than a large aircraft at the same speed and height. The effect also works while gliding. Spray and dust fade independently as the assembly crosses a shoreline.
+
+Rain suppresses dust on exposed ground, and submerged outlets produce no surface spray. The Minimal particle setting disables surface wash and flyby trails.
+
 ## Share a model and wire each side separately
 
 See the [part](../../parts/prop/thruster_sled.json), [seat bindings](../../control_groups/thruster_sled.json), [hybrid model](../../subsystems/thruster/main_jet.json) and [pulse model](../../subsystems/thruster/pulse_jet.json). Both example models run without an energy source.
