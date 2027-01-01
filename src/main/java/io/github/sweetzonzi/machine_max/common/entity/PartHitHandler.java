@@ -3,7 +3,9 @@ package io.github.sweetzonzi.machine_max.common.entity;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.ProjectileHitCoverage;
+import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
 import io.github.sweetzonzi.machine_max.common.mech.ray.SubPartRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleCore;
@@ -82,10 +84,10 @@ public class PartHitHandler {
         Vec3 end = projectile.position();
         if (start.distanceToSqr(end) < 1e-8) return;
 
-        // 方块遮挡约束：被方块截短后的射线段才用于部件判定
-        HitResult blockHit = projectile.level().clip(new ClipContext(
-                start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, projectile));
-        if (blockHit.getType() == HitResult.Type.BLOCK) end = blockHit.getLocation();
+        // 方块与移动平台遮挡约束：被地形截短后的射线段才用于部件判定
+        RayHit terrainHit = PlatformRayHit.clipTerrain(projectile.level(), projectile, start, end,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, false);
+        if (terrainHit != null) end = terrainHit.point();
         if (start.distanceToSqr(end) < 1e-8) return;
 
         RayQueryContext context = RayQueryContext.begin(projectile.level(), projectile, start, end, null);

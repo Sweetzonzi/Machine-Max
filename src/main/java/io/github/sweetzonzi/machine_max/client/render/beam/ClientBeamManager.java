@@ -6,6 +6,8 @@ import io.github.sweetzonzi.machine_max.client.render.MMRenderTypes;
 import io.github.sweetzonzi.machine_max.client.render.post.IrisShaderPack;
 import io.github.sweetzonzi.machine_max.common.mech.beam.BeamPreset;
 import io.github.sweetzonzi.machine_max.common.mech.beam.BeamVisualEvent;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -357,10 +359,10 @@ public final class ClientBeamManager {
     private static double clipScatterRay(ClientLevel level, Vec3 camPos, Vec3 relOrigin, Vec3 rayDir, double maxLen) {
         Vec3 worldStart = camPos.add(relOrigin);
         Vec3 worldEnd = worldStart.add(rayDir.scale(maxLen));
-        HitResult hit = level.clip(new ClipContext(
-                worldStart, worldEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-        if (hit.getType() == HitResult.Type.BLOCK) {
-            return Math.min(maxLen, worldStart.distanceTo(hit.getLocation()));
+        RayHit hit = PlatformRayHit.clipTerrain(level, null, worldStart, worldEnd,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, false);
+        if (hit != null) {
+            return Math.min(maxLen, worldStart.distanceTo(hit.point()));
         }
         return maxLen;
     }

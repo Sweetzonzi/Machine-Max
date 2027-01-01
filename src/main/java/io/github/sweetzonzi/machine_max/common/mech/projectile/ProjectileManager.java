@@ -6,6 +6,8 @@ import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.physics.PhysicsHost;
 import cn.solarmoon.spark_core.physics.level.PhysicsLevel;
+import cn.solarmoon.spark_core.physics.platform.MovingPlatforms;
+import cn.solarmoon.spark_core.physics.platform.PlatformSurface;
 import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkSection;
 import cn.solarmoon.spark_core.physics.terrain.SectionSnapshot;
 import cn.solarmoon.spark_core.physics.terrain.voxel.PhysicsTerrainVoxels;
@@ -46,6 +48,7 @@ import io.github.sweetzonzi.machine_max.common.mech.DestroyableObject;
 import io.github.sweetzonzi.machine_max.common.mech.ObjectManager;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.physics.SimulationScale;
 import io.github.sweetzonzi.machine_max.common.registry.MMEntities;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesGuidedStatePayload;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.ProjectilesHitPayload;
@@ -297,6 +300,8 @@ public class ProjectileManager {
     /** 物理线程只写，主线程按玩家距离分批发送。水花与固体出入口不驱动弹道同步。 */
     private final ConcurrentLinkedQueue<ProjectileSurfaceHit> pendingSurfaces = new ConcurrentLinkedQueue<>();
     private final Consumer<ProjectileSurfaceHit> surfaceSink = pendingSurfaces::add;
+    /** 物理线程复用的移动平台起点包围盒查询缓冲，用于跨子步穿透厚平台。 */
+    private final List<PlatformSurface> platformStartBuffer = new ArrayList<>(2);
 
     /**
      * 待主线程执行的战斗部起爆请求队列。
@@ -1647,11 +1652,38 @@ public class ProjectileManager {
             }
 
             // 若 rayFrom 埋在地形方块内部（如跨步穿墙续行），Bullet rayTest 可能漏报地形，
-            // 查起点快照兜底触发微体素切片遍历。
+            // 查起点快照兜底触发微体素切片遍历；移动平台同理按起点包围盒补检已挂载接触面。
             if (!touchedTerrain) {
                 BlockPos fromBP = BlockPos.containing(prevPosX[i], prevPosY[i], prevPosZ[i]);
                 if (physicsLevel.getTerrainManager().getBlockSnapshotAt(fromBP) != null) {
                     touchedTerrain = true;
+                }
+            }
+            if (MovingPlatforms.isAvailable()) {
+                Vec3 startWorld = new Vec3(prevPosX[i], prevPosY[i], prevPosZ[i]);
+                AABB startBox = new AABB(startWorld.x - 0.05, startWorld.y - 0.05, startWorld.z - 0.05,
+                        startWorld.x + 0.05, startWorld.y + 0.05, startWorld.z + 0.05);
+                List<PlatformSurface> nearbyPlatforms = MovingPlatforms.surfacesIn(physicsLevel, startBox, platformStartBuffer);
+                for (int pIdx = 0; pIdx < nearbyPlatforms.size(); pIdx++) {
+                    PlatformSurface surface = nearbyPlatforms.get(pIdx);
+                    BlockPos local = BlockPos.containing(surface.getFrame().toLocal(startWorld));
+                    BlockState insideState = surface.stateAt(local);
+                    if (insideState == null || insideState.isAir()) continue;
+                    String platformId = surface.getFrame().getId();
+                    boolean listed = false;
+                    for (int hIdx = 0; hIdx < allHits.size(); hIdx++) {
+                        if (allHits.get(hIdx).owner() instanceof PlatformSurface existing
+                                && existing.getFrame().getId().equals(platformId)) {
+                            listed = true;
+                            break;
+                        }
+                    }
+                    if (!listed) {
+                        Vec3 fallbackNormal = stepLength > 1e-6f
+                                ? new Vec3(-dx / stepLength, -dy / stepLength, -dz / stepLength)
+                                : new Vec3(0, 1, 0);
+                        allHits.add(new HitEntry(0f, -1, surface, null, null, startWorld, fallbackNormal, null));
+                    }
                 }
             }
 
@@ -1662,6 +1694,7 @@ public class ProjectileManager {
             boolean shouldRemove = false;
             double terrainCursorFrac = 0.0;
             Vector3f refVel = new Vector3f(velX[i], velY[i], velZ[i]); // 参考速度，用于统一检测跳弹方向变化
+            Set<String> traversedPlatforms = null;
             for (HitEntry entry : allHits) {
                 if (shouldRemove) break;
                 // 上轮命中若导致方向改变（跳弹），跳出循环，下个物理帧用新方向重做 rayTest
@@ -1706,6 +1739,18 @@ public class ProjectileManager {
                     Vec3 hp = entry.hitPoint();
                     Vec3 hn = entry.hitNormal();
                     Object owner = entry.owner();
+
+                    if (owner instanceof PlatformSurface surface) {
+                        String platformId = surface.getFrame().getId();
+                        if (traversedPlatforms == null) traversedPlatforms = new HashSet<>(2);
+                        if (!traversedPlatforms.add(platformId)) continue;
+                        if (processPlatformSegment(i, projectile, surface, hp,
+                                new Vec3(rayTo.x, rayTo.y, rayTo.z), hn)) {
+                            shouldRemove = true;
+                            break;
+                        }
+                        continue;
+                    }
 
                     // 泛化解析：触发体→投射物、SubPart→零件、协议实体→其自身。
                     // 只对协议感知的属主发起——resolveHitTarget 对"两者都不是"的属主返回 null，
@@ -1878,6 +1923,78 @@ public class ProjectileManager {
     }
 
     /**
+     * 物理线程：结算投射物穿过移动平台局部方块段的只读穿甲、速度衰减、战斗部起爆与平台动量传递。
+     *
+     * @param i          投射物 SoA 索引
+     * @param proj       投射物实例
+     * @param surface    命中的移动平台接触面
+     * @param segStart   平台入口世界坐标（格）
+     * @param segEnd     本物理子步终点世界坐标（格）
+     * @param hitNormal  入口兜底世界法线
+     * @return {@code true} 表示投射物在平台内停止/销毁
+     */
+    private boolean processPlatformSegment(
+            int i,
+            BallisticProjectile proj,
+            PlatformSurface surface,
+            Vec3 segStart,
+            Vec3 segEnd,
+            Vec3 hitNormal
+    ) {
+        Vector3f incomingVelocity = new Vector3f(velX[i], velY[i], velZ[i]);
+        var type = proj.getProjectileType();
+        float mass = type.getThrustProfile().massAt(burnTime[i], type.getMass());
+        Vec3 platformVel = surface.getFrame().velocityAt(segStart);
+        Vec3 relIncoming = new Vec3(incomingVelocity.x, incomingVelocity.y, incomingVelocity.z).subtract(platformVel);
+
+        BallisticProjectile.TerrainTraversalResult result = proj.tracePlatformSegment(
+                surface, segStart, segEnd, hitNormal, incomingVelocity, mass, surfaceSink);
+        if (!result.hitTerrain()) {
+            return false;
+        }
+
+        if (level instanceof ServerLevel serverLevel) {
+            Vec3 deltaRel;
+            if (result.stopped()) {
+                deltaRel = relIncoming;
+            } else {
+                Vec3 relExit = new Vec3(result.newVelocity().x, result.newVelocity().y, result.newVelocity().z)
+                        .subtract(platformVel);
+                deltaRel = relIncoming.subtract(relExit);
+            }
+            double deltaSpeed = deltaRel.length();
+            if (deltaSpeed > 1e-4 && Double.isFinite(deltaSpeed)) {
+                float momentum = SimulationScale.current().momentum(mass, (float) deltaSpeed);
+                if (momentum > 0f && Float.isFinite(momentum)) {
+                    MovingPlatforms.submitImpulseAt(serverLevel, surface.getFrame(), segStart,
+                            deltaRel.scale(momentum / deltaSpeed));
+                }
+            }
+        }
+
+        if (result.stopped()) {
+            Vec3 stopPt = result.stopPoint() != null ? result.stopPoint() : segStart;
+            posX[i] = (float) stopPt.x;
+            posY[i] = (float) stopPt.y;
+            posZ[i] = (float) stopPt.z;
+            enqueueWarheadDetonation(proj, stopPt);
+            broadcastTerrainHit(i, stopPt, null);
+            alive[i] = false;
+            projectileObjIds.remove(objId[i]);
+            return true;
+        }
+
+        velX[i] = result.newVelocity().x;
+        velY[i] = result.newVelocity().y;
+        velZ[i] = result.newVelocity().z;
+        remainingStableDistance[i] = proj.getRemainingStableDistance();
+        pendingHitSyncs.add(new PendingHitSync(objId[i], result.firstEntryPoint(), result.firstEntryNormal(),
+                false, result.newVelocity(), null, remainingStableDistance[i],
+                proj.getCoveredDistance(), 0f));
+        return false;
+    }
+
+    /**
      * 把一个命中查询结果归一化为 {@link HitEntry} 并加入收集列表。
      * 命中地形时返回 {@code true}，交给阶段 3 按微体素切片统一处理。
      */
@@ -1913,6 +2030,10 @@ public class ProjectileManager {
                     null, null, hitPointMc, hitNormalMc, null));
         } else if (owner instanceof MMVehicleEntity || owner instanceof MMProjectileEntity) {
             // 渲染代理，跳过
+        } else if (owner instanceof PlatformSurface) {
+            // 移动平台跨子步/跨节穿透按平台 ID 与局部方块遍历结算，不绑定单个子形状穿透键
+            allHits.add(new HitEntry(hitFrac, triangleIndex, owner,
+                    null, null, hitPointMc, hitNormalMc, null));
         } else {
             // 非地形命中（实体/零件/投射物触发体）：收集阶段做穿透去重
             PenetrationKey pk = PenetrationKey.fromCollision(collObj, triangleIndex);

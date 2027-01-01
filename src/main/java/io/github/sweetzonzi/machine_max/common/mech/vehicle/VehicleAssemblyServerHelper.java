@@ -19,6 +19,8 @@ import io.github.sweetzonzi.machine_max.common.mech.part.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.connector.ConnectorAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.SimpleConnector;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.network.payload.assembly.PartAssemblyRequestPayload;
@@ -33,6 +35,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 
@@ -163,15 +166,16 @@ public final class VehicleAssemblyServerHelper {
     }
 
     /**
-     * 凭空放置悬浮零件：位置由服务端 {@link Level#clip} 在交互范围内计算，方向随安装角。
+     * 凭空放置悬浮零件：位置由服务端地形与移动平台射线在交互范围内计算，方向随安装角。
      */
     private static void placeInAir(Player player, Level level, ItemStack stack, RegularPart part, float attachRotation) {
         Quaternionf rotation = new Quaternionf().rotationY((float) Math.toRadians(attachRotation - player.getYRot()));
+        Vec3 eye = player.getEyePosition();
+        Vec3 end = eye.add(player.getViewVector(1).scale(player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE)));
+        RayHit terrainHit = PlatformRayHit.clipTerrain(level, player, eye, end,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, false);
         Transform transform = new Transform(
-                PhysicsHelperKt.toBVector3f(level.clip(new ClipContext(
-                        player.getEyePosition(),
-                        player.getEyePosition().add(player.getViewVector(1).scale(player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE))),
-                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).getLocation()),
+                PhysicsHelperKt.toBVector3f(terrainHit != null ? terrainHit.point() : end),
                 SparkMathKt.toBQuaternion(rotation)
         );
         part.setTransform(transform);

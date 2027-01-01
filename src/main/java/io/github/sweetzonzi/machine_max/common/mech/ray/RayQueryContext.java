@@ -34,9 +34,9 @@ import java.util.function.Predicate;
  * <p>解析结果包含 {@link RayHitResolver} 产出的全部命中类型；准星与投射物适配层只消费其中
  * 的 {@link SubPartRayHit}，其余类型留给调用方按需读取。</p>
  *
- * <p>物理快照覆盖载具刚体、投射物与普通实体代理，方块地形默认不在结果里；部件实体代理被
+ * <p>物理快照覆盖载具刚体、投射物与普通实体代理，方块地形与移动平台默认不在结果里；部件实体代理被
  * {@link RayHitResolver} 排除，避免与对应 {@link SubPart} 重复。需要地形遮挡的查询在首次解析前调用
- * {@link #withTerrain()}，由 {@link BlockRayHit#clip} 在主线程补上一条方块命中并与物理命中合并。</p>
+ * {@link #withTerrain()}，由 {@link PlatformRayHit#clipTerrain} 在主线程补上更近的原版方块或移动平台命中并与物理命中合并。</p>
  *
  * <p>返回给投射物的 {@link EntityHitResult} 通过 {@link #rememberResult} 与本上下文按实例身份
  * 关联，{@link io.github.sweetzonzi.machine_max.common.entity.PartHitHandler} 在实际命中事件中
@@ -94,13 +94,13 @@ public final class RayQueryContext {
     }
 
     /**
-     * 让本次查询同时覆盖方块地形。
+     * 让本次查询同时覆盖原版方块地形与移动平台。
      *
-     * <p>解析时会沿同一条线段调用 {@link BlockRayHit#clip}，把方块命中并入结果，因此
-     * {@link #nearestHit()} 会在一堵墙挡住目标时给出墙而不是墙后面的部件。</p>
+     * <p>解析时会沿同一条线段调用 {@link PlatformRayHit#clipTerrain}，把更近的静态方块或移动平台命中并入结果，因此
+     * {@link #nearestHit()} 会在墙体或平台甲板挡住目标时给出地形命中而不是后方的部件。</p>
      *
-     * <p>只能在本上下文首次解析之前调用；已经解析过的上下文忽略本次调用。地形来自
-     * {@code Level.clip}，要求解析发生在主线程。</p>
+     * <p>只能在本上下文首次解析之前调用；已经解析过的上下文忽略本次调用。地形来自主线程逻辑世界，
+     * 要求解析发生在主线程。</p>
      *
      * @return 本上下文，便于链式调用
      */
@@ -233,7 +233,7 @@ public final class RayQueryContext {
     public List<RayHit> hits() {
         List<RayHit> current = hits;
         if (current != null) return current;
-        List<RayHit> resolved = resolveFromSnapshot(terrain ? BlockRayHit.clip(level, source, from, to) : null);
+        List<RayHit> resolved = resolveFromSnapshot(terrain ? PlatformRayHit.clipTerrain(level, source, from, to) : null);
         if (filter != null || source != null) {
             resolved = resolved.stream().filter(hit -> {
                 if (hit instanceof SubPartRayHit partHit && source instanceof IProjectileMixin projectile) {
@@ -251,11 +251,11 @@ public final class RayQueryContext {
     }
 
     /**
-     * 向只读物理快照发射一次双精度端点射线，并与已得的方块命中合并。
+     * 向只读物理快照发射一次双精度端点射线，并与已得的地形命中（原版方块或移动平台）合并。
      *
-     * <p>物理世界不可用时只保留方块命中：地形不依赖物理世界，没有理由跟着一起失效。</p>
+     * <p>物理世界不可用时只保留地形命中：地形不依赖物理世界，没有理由跟着一起失效。</p>
      */
-    private List<RayHit> resolveFromSnapshot(@Nullable BlockRayHit blockHit) {
+    private List<RayHit> resolveFromSnapshot(@Nullable RayHit terrainHit) {
         List<PhysicsRayTestResult> raw;
         try {
             PhysicsLevel physicsLevel = SparkLevel.getPhysicsLevelOrNull(level);
@@ -273,7 +273,7 @@ public final class RayQueryContext {
             MachineMax.LOGGER.debug("物理快照射线查询不可用，本次不生成刚体命中: {}", e.getMessage());
             raw = List.of();
         }
-        return RayHitResolver.resolve(raw, from, to, blockHit);
+        return RayHitResolver.resolve(raw, from, to, terrainHit);
     }
 
     /**

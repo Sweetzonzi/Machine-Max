@@ -6,6 +6,8 @@ import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.part.*;
 import cn.solarmoon.spark_core.api.SparkLevel;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
+import cn.solarmoon.spark_core.physics.platform.MovingPlatforms;
+import cn.solarmoon.spark_core.physics.platform.PlatformTerrainTicket;
 import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkManager;
 import cn.solarmoon.spark_core.util.PPhase;
 import cn.solarmoon.spark_core.util.SparkMathKt;
@@ -171,6 +173,10 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     @Nullable
     private volatile Set<ChunkPos> heldChunkPositions;
     @Getter(lombok.AccessLevel.NONE) private volatile IntRange heldSections;
+    /** 服务端主线程入场/等待期持有的移动平台地形预约，严禁在物理线程访问。 */
+    @Getter(lombok.AccessLevel.NONE) @Nullable private PlatformTerrainTicket platformTerrainTicket;
+    /** 服务端主线程发布的移动平台地形就绪状态，供物理线程挂入检查只读。 */
+    @Getter(lombok.AccessLevel.NONE) private volatile boolean heldPlatformTerrainReady = true;
     /**
      * 服务端：召唤/加载后等待下方物理地形构建完成期间，以平动/转动系数归零把刚体原地钉住不坠落
      * （true = 等待中）。
@@ -182,6 +188,8 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     private int terrainWaitTicks = 0;
     /** 等待物理地形的最长 tick 数（100 tick = 5 秒），超时后强制解除钉住 */
     private static final int TERRAIN_WAIT_TIMEOUT_TICKS = 100;
+    /** 移动平台地形预约每次持有/续期的游戏刻数。 */
+    private static final int PLATFORM_TERRAIN_HOLD_TICKS = 10;
     //控制
     public SubsystemController subSystemController;
     private final AtomicInteger skillCount = new AtomicInteger();
@@ -631,17 +639,22 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         // 仅在服务端维护载具占用区块的保活注册（客户端刚体为运动学模式，无需保活）
         if (!level.isClientSide() && !isRemoved) {
             updateVehicleTerrain();
-            // 等待地形就绪期间：每 tick 复查，就绪后解除刚体钉住恢复受力；
+            // 等待地形就绪期间：每 tick 复查普通地形与移动平台，就绪后释放入场预约并解除刚体钉住；
             // 超时兜底：长时间未就绪（地形构建异常）强制解除，避免载具永久悬停
             if (waitingForTerrain) {
                 terrainWaitTicks++;
+                refreshPlatformTerrainReady();
                 if (isHeldTerrainReady() || terrainWaitTicks > TERRAIN_WAIT_TIMEOUT_TICKS) {
                     if (terrainWaitTicks > TERRAIN_WAIT_TIMEOUT_TICKS) {
                         MachineMax.LOGGER.warn("载具 {} 等待物理地形超时（{} tick），强制解除刚体钉住", uuid, terrainWaitTicks);
                     }
                     waitingForTerrain = false;
+                    releasePlatformTerrainTicket();
                     unfreezePhysicsForTerrainWait();
                 }
+            } else if (platformTerrainTicket != null && physicsAttached) {
+                // 刚体已入世且无需继续等待，交由 Spark 刚体扫掠接管移动平台碰撞体。
+                releasePlatformTerrainTicket();
             }
         }
 
@@ -914,9 +927,11 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
 
     /**
      * 服务端物理线程在挂入后检查地形，等待期间由主线程逐刻复查。
-     * @return 已有保活范围且其中的地形均已就绪时为真
+     * <p>移动平台就绪度由主线程经 {@link #heldPlatformTerrainReady} 发布，本方法不跨线程访问预约句柄。</p>
+     * @return 已有保活范围且其中的普通地形与移动平台均已就绪时为真
      */
     private boolean isHeldTerrainReady() {
+        if (!heldPlatformTerrainReady) return false;
         var chunks = heldChunkPositions;
         if (chunks == null) return false;
         var sections = heldSections;
@@ -928,9 +943,62 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     /**
-     * 在主线程释放本载具占用的全部区块保活，不影响同区块的其他持有者。
+     * 服务端主线程发起一次入场移动平台地形预约，并发布就绪状态供物理线程只读检查。
+     */
+    private void reservePlatformTerrain() {
+        releasePlatformTerrainTicket();
+        if (!(level instanceof ServerLevel serverLevel) || !MovingPlatforms.isAvailable()) {
+            heldPlatformTerrainReady = true;
+            return;
+        }
+        var sample = getPhysicsGeometry();
+        if (sample == null) {
+            heldPlatformTerrainReady = false;
+            return;
+        }
+        AABB bounds = sample.platformTerrainBounds();
+        if (bounds == null) {
+            heldPlatformTerrainReady = true;
+            return;
+        }
+        PlatformTerrainTicket ticket = MovingPlatforms.prepareTerrain(serverLevel, bounds, PLATFORM_TERRAIN_HOLD_TICKS);
+        platformTerrainTicket = ticket;
+        heldPlatformTerrainReady = ticket.isReady();
+    }
+
+    /**
+     * 服务端主线程在地形等待期间续期平台预约并刷新就绪状态；若预约已过期或尚未创建则重新发起。
+     */
+    private void refreshPlatformTerrainReady() {
+        if (!(level instanceof ServerLevel) || !MovingPlatforms.isAvailable()) {
+            releasePlatformTerrainTicket();
+            return;
+        }
+        PlatformTerrainTicket ticket = platformTerrainTicket;
+        if (ticket == null || !ticket.renew(PLATFORM_TERRAIN_HOLD_TICKS)) {
+            reservePlatformTerrain();
+            return;
+        }
+        heldPlatformTerrainReady = ticket.isReady();
+    }
+
+    /**
+     * 服务端主线程释放当前持有的移动平台地形预约并重置就绪标记。
+     */
+    private void releasePlatformTerrainTicket() {
+        PlatformTerrainTicket ticket = platformTerrainTicket;
+        if (ticket != null) {
+            platformTerrainTicket = null;
+            ticket.release();
+        }
+        heldPlatformTerrainReady = true;
+    }
+
+    /**
+     * 在主线程释放本载具占用的全部区块保活与移动平台入场预约，不影响同区块的其他持有者。
      */
     public void releaseVehicleHeldChunks() {
+        releasePlatformTerrainTicket();
         if (heldChunkPositions == null) return;
         if (SparkLevel.isSparkLevel(level)) {
             PhysicsChunkManager mgr = SparkLevel.getPhysicsLevel(level).getTerrainManager();
@@ -1611,11 +1679,13 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         // 直到下一次结构变化才恢复。入世是装配真正完成的时刻，在这里补一次重建。
         rebuildSignalTargets();
         if (!level.isClientSide()) {
-            // 服务端：召唤/加载后立即发起下方地形保活，避免地形异步构建期间载具坠落穿透
+            // 服务端：召唤/加载后立即发起下方普通地形与移动平台保活，避免构建期间载具坠落穿透
             updateVehicleTerrain();
+            reservePlatformTerrain();
             if (!isHeldTerrainReady()) {
                 // 地形未就绪：先钉住刚体（平动/转动系数归零）不坠地，等待 preTick 复查就绪后解除
                 waitingForTerrain = true;
+                terrainWaitTicks = 0;
                 SparkLevel.getPhysicsLevel(level).submitImmediateTask(PPhase.PRE, () -> {
                     freezePhysicsForTerrainWaitNow();
                     return null;
@@ -1625,10 +1695,11 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
         this.physicsAttached = true;
     }
 
-    /** 主线程重建跨零件信号，使用当前布放几何提前请求承载地形。 */
+    /** 主线程重建跨零件信号，使用当前布放几何提前请求承载地形与移动平台。 */
     public void preparePhysicsAttachment() {
         rebuildSignalTargets();
         updateVehicleTerrain();
+        reservePlatformTerrain();
     }
 
     /**

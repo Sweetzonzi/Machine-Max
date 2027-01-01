@@ -37,7 +37,7 @@ public record BlockRayHit(
         Vec3 point) implements RayHit {
 
     /** 命中点与终点的最小距离差（平方值）；小于它的命中视为落在终点上。 */
-    private static final double ENDPOINT_TOLERANCE_SQR = 1.0e-6;
+    static final double ENDPOINT_TOLERANCE_SQR = 1.0e-6;
 
     public BlockRayHit {
         Objects.requireNonNull(pos, "pos");
@@ -46,7 +46,7 @@ public record BlockRayHit(
     }
 
     /**
-     * 沿 {@code from → to} 打一条方块射线并解析。
+     * 沿 {@code from → to} 打一条原版方块射线并解析。
      *
      * <p>终点是查询目标本身（碰撞箱中心、瞄准点），因此落在终点上的命中不计入结果——
      * 否则所有贴地的目标都会被自己脚下的方块判成遮挡。</p>
@@ -65,11 +65,27 @@ public record BlockRayHit(
         CollisionContext collisionContext = source == null ? CollisionContext.empty() : CollisionContext.of(source);
         BlockHitResult result = level.clip(new ClipContext(from, to,
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, collisionContext));
+        return fromHitResult(result, from, lengthSqr, true);
+    }
+
+    /**
+     * 将原版 {@link BlockHitResult} 转换为 {@link BlockRayHit}。
+     *
+     * @param result          原版射线结果
+     * @param from            射线起点（世界坐标）
+     * @param lengthSqr       射线总长度平方（格²），须大于 0 且有限
+     * @param excludeEndpoint 为 true 时跳过距离终点不足 {@link #ENDPOINT_TOLERANCE_SQR} 的命中
+     * @return 有效方块命中；未命中或被终点容差排除时返回 null
+     */
+    @Nullable
+    static BlockRayHit fromHitResult(BlockHitResult result, Vec3 from, double lengthSqr, boolean excludeEndpoint) {
         if (result.getType() != HitResult.Type.BLOCK) return null;
         Vec3 point = result.getLocation();
         double hitSqr = point.distanceToSqr(from);
-        if (!(hitSqr < lengthSqr - ENDPOINT_TOLERANCE_SQR)) return null;
-        return new BlockRayHit(Math.sqrt(hitSqr / lengthSqr), result.getBlockPos(), result.getDirection(), point);
+        if (!Double.isFinite(hitSqr)) return null;
+        if (excludeEndpoint && !(hitSqr < lengthSqr - ENDPOINT_TOLERANCE_SQR)) return null;
+        double fraction = Math.min(1.0, Math.sqrt(hitSqr / lengthSqr));
+        return new BlockRayHit(fraction, result.getBlockPos(), result.getDirection(), point);
     }
 
     /**

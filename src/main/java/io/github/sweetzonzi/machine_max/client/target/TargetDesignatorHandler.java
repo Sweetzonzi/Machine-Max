@@ -5,7 +5,7 @@ import io.github.sweetzonzi.machine_max.client.input.CameraController;
 import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.item.prop.TargetDesignatorItem;
 import io.github.sweetzonzi.machine_max.common.mech.part.AbstractPart;
-import io.github.sweetzonzi.machine_max.common.mech.ray.BlockRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayQueryContext;
 import io.github.sweetzonzi.machine_max.common.mech.ray.SubPartRayHit;
@@ -308,11 +308,11 @@ public final class TargetDesignatorHandler {
             if (vehicle == riding) return false;
             Vec3 center = vehicle.point(1);
             return center.distanceToSqr(eye) <= rangeSqr
-                    && BlockRayHit.clip(mc.level, player, eye, center) == null;
+                    && PlatformRayHit.clipTerrain(mc.level, player, eye, center) == null;
         }, target -> {
             Vec3 point = target.point(1);
             if (point.distanceToSqr(eye) > rangeSqr) return;
-            if (BlockRayHit.clip(mc.level, player, eye, point) != null) return;
+            if (PlatformRayHit.clipTerrain(mc.level, player, eye, point) != null) return;
             HAND_CONTACTS.add(target);
         });
     }

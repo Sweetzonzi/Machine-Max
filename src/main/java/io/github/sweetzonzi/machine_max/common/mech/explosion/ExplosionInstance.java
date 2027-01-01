@@ -5,6 +5,9 @@ import cn.solarmoon.spark_core.physics.PenetrationKey;
 import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import cn.solarmoon.spark_core.physics.level.WorldSnapshot;
+import cn.solarmoon.spark_core.physics.platform.MovingPlatforms;
+import cn.solarmoon.spark_core.physics.platform.PlatformFrame;
+import cn.solarmoon.spark_core.physics.platform.PlatformHit;
 import com.jme3.bullet.collision.PhysicsCollisionObject;
 import com.jme3.bullet.collision.PhysicsRayTestResult;
 import com.jme3.bullet.objects.PhysicsRigidBody;
@@ -28,6 +31,7 @@ import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.DamageUtil;
 import io.github.sweetzonzi.machine_max.util.mechanic.KnockbackUtil;
@@ -38,6 +42,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -287,16 +292,30 @@ public final class ExplosionInstance {
         double endDistance = Math.min(tickCount * step, params.maxRadius());
         boolean lastStep = endDistance >= params.maxRadius();
         boolean hasSnapshotCandidates = hasSnapshotCandidates(endDistance);
+        boolean hasPlatformCandidates = hasPlatformCandidates(endDistance);
 
         boolean anyAlive = false;
         for (BlastRay ray : rays) {
             if (!ray.isAlive()) continue;
-            if (ray.isInteracting()) stepRay(ray, startDistance, endDistance, hasSnapshotCandidates);
+            if (ray.isInteracting()) stepRay(ray, startDistance, endDistance, hasSnapshotCandidates, hasPlatformCandidates);
             if (lastStep) ray.kill();
             anyAlive |= ray.isAlive();
         }
         stepArmor.clear();
         finished = !anyAlive;
+    }
+
+    /**
+     * 主线程：按本步结束波前半径粗筛是否存在移动平台，无平台时跳过逐射线平台检测。
+     *
+     * @param endDistance 本步结束时的波前半径（方块）
+     * @return 爆炸波前范围内至少有一个移动平台时返回 true
+     */
+    private boolean hasPlatformCandidates(double endDistance) {
+        if (!MovingPlatforms.isAvailable()) return false;
+        return !MovingPlatforms.intersecting(level,
+                new AABB(origin.x - endDistance, origin.y - endDistance, origin.z - endDistance,
+                        origin.x + endDistance, origin.y + endDistance, origin.z + endDistance)).isEmpty();
     }
 
     /**
@@ -323,7 +342,8 @@ public final class ExplosionInstance {
      * @param endDistance 段终点到爆心的距离（方块），不超过截断半径
      * @param hasSnapshotCandidates 本步的快照候选未能排除，仍需查询刚体与实体代理
      */
-    private void stepRay(BlastRay ray, double startDistance, double endDistance, boolean hasSnapshotCandidates) {
+    private void stepRay(BlastRay ray, double startDistance, double endDistance,
+                         boolean hasSnapshotCandidates, boolean hasPlatformCandidates) {
         rayStart.set(origin.x + ray.dirX() * startDistance,
                 origin.y + ray.dirY() * startDistance, origin.z + ray.dirZ() * startDistance);
         rayEnd.set(origin.x + ray.dirX() * endDistance,
@@ -331,12 +351,15 @@ public final class ExplosionInstance {
 
         hits.clear();
         walkVoxels(rayStart, rayEnd);
-        // 切片由近到远；仅快照追加了候选时需要稳定归并，同距离方块仍排在刚体前。
-        if (hasSnapshotCandidates) {
-            int blockCount = hits.size();
-            rayTestRigid(ray, rayStart, rayEnd);
-            if (hits.size() > blockCount && hits.size() > 1) hits.sort(BY_FRACTION);
+        int blockCount = hits.size();
+        if (hasPlatformCandidates) {
+            rayTestPlatform(ray, rayStart, rayEnd);
         }
+        // 切片由近到远；追加了平台或快照候选时需要稳定归并，同距离方块仍排在刚体前。
+        if (hasSnapshotCandidates) {
+            rayTestRigid(ray, rayStart, rayEnd);
+        }
+        if (hits.size() > blockCount && hits.size() > 1) hits.sort(BY_FRACTION);
         if (hits.isEmpty()) return;
 
         double segmentLength = endDistance - startDistance;
@@ -377,6 +400,23 @@ public final class ExplosionInstance {
             hits.add(hit);
             return true;
         });
+    }
+
+    /**
+     * 主线程：检测当前推进段上的移动平台方块，记录只读掩体与平台冲击几何。
+     *
+     * @param ray  当前推进的射线
+     * @param from 线段起点（双精度世界坐标，单位为方块）
+     * @param to   线段终点（双精度世界坐标，单位为方块）
+     */
+    private void rayTestPlatform(BlastRay ray, Vec3d from, Vec3d to) {
+        Vec3 fromMc = new Vec3(from.x, from.y, from.z);
+        Vec3 toMc = new Vec3(to.x, to.y, to.z);
+        PlatformRayHit platformHit = PlatformRayHit.clip(level, fromMc, toMc, false);
+        if (platformHit == null) return;
+        Vec3 point = platformHit.point();
+        hits.add(Hit.platform(platformHit.fraction(), platformHit.hit(),
+                -ray.dirX(), -ray.dirY(), -ray.dirZ(), point.x, point.y, point.z));
     }
 
     /**
@@ -440,6 +480,7 @@ public final class ExplosionInstance {
         // 先做射线生命周期去重，跨步重访同一掩体无需再次读损伤或计算场强。
         Object key = switch (hit.kind) {
             case Hit.KIND_BLOCK -> hit.pos;
+            case Hit.KIND_PLATFORM -> new PlatformBlockKey(hit.platformFrame.getId(), hit.pos.immutable());
             case Hit.KIND_RIGID -> hit.key;
             default -> hit.entity;
         };
@@ -464,6 +505,20 @@ public final class ExplosionInstance {
             boolean penetrated = aPen > aBlock;
             // 未击穿也占首命中顺序，保证同格其他射线击穿后，薄壳预算和掉落顺序确定。
             if (params.destroyBlocks()) blockEnergy.addTo(posKey, penetrated ? w : 0f);
+            if (penetrated) ray.absorb(eta(aPen, aBlock));
+            else ray.kill();
+            return;
+        }
+        if (hit.kind == Hit.KIND_PLATFORM) {
+            float aBlock = MMServerConfig.explosionArmorK()
+                    * ArmorUtil.getBlockArmor(EmptyBlockGetter.INSTANCE, hit.state, BlockPos.ZERO);
+            float footprintSqrtI = BlastField.footprint(d, params) * (float) Math.sqrt(intensity);
+            BlastAccum acc = accumFor(hit.platformFrame.getId());
+            acc.platformFrame = hit.platformFrame;
+            acc.hitCount++;
+            acc.sumFootprintSqrtI += footprintSqrtI;
+            accumulateWeights(acc, w, hit);
+            boolean penetrated = aPen > aBlock;
             if (penetrated) ray.absorb(eta(aPen, aBlock));
             else ray.kill();
             return;
@@ -563,6 +618,8 @@ public final class ExplosionInstance {
                     settleSubPart(acc);
                 } else if (key instanceof Entity entity) {
                     settleEntity(entity, acc);
+                } else if (key instanceof String && acc.platformFrame != null) {
+                    settlePlatform(acc);
                 }
             }
             accum.clear();
@@ -578,6 +635,16 @@ public final class ExplosionInstance {
             blockEnergy.clear();
         }
         flushPassedBlocks();
+    }
+
+    /** 主线程向移动平台提交本步爆炸聚合冲量；Create 装置自动忽略，Sable/VS 船体按质心力臂受力。 */
+    private void settlePlatform(BlastAccum acc) {
+        if (!(level instanceof ServerLevel serverLevel) || acc.platformFrame == null) return;
+        float impulse = BlastField.impulse(acc.sumFootprintSqrtI, params);
+        if (!(impulse > 0f) || !Float.isFinite(impulse)) return;
+        Vec3 normal = averagedNormal(acc);
+        Vec3 point = averagedPoint(acc);
+        MovingPlatforms.applyImpulseAt(serverLevel, acc.platformFrame, point, normal.scale(-impulse));
     }
 
     /** 聚合后每个 HitBox 每 tick 只 hurt 一次；代表穿深取本键最大的 A_pen。 */
@@ -994,9 +1061,14 @@ public final class ExplosionInstance {
         HitBox hitBox;
         /** 零件侧：本键对应的零件 */
         SubPart subPart;
+        /** 移动平台侧：本键对应的平台快照 */
+        PlatformFrame platformFrame;
         /** 本键命中的射线数，用于诊断 */
         int hitCount;
     }
+
+    /** 移动平台单格去重键，避免同一条爆炸射线跨步重复消耗同一平台方块。 */
+    private record PlatformBlockKey(String platformId, BlockPos localPos) {}
 
     /** 单个受爆方块在波前扫过期间的跨 tick 累积状态及与爆心的几何距离边界。 */
     private static final class PendingBlockBlast {
@@ -1041,13 +1113,15 @@ public final class ExplosionInstance {
         static final int KIND_BLOCK = 0;
         static final int KIND_RIGID = 1;
         static final int KIND_ENTITY = 2;
+        static final int KIND_PLATFORM = 3;
 
         int kind;
         double fraction;
 
-        // 方块
+        // 方块 / 移动平台局部方块
         BlockPos.MutableBlockPos pos;
         BlockState state;
+        PlatformFrame platformFrame;
 
         // 刚体
         SubPart subPart;
@@ -1081,6 +1155,23 @@ public final class ExplosionInstance {
             h.subPart = subPart;
             h.hitBox = hitBox;
             h.key = key;
+            h.nx = nx;
+            h.ny = ny;
+            h.nz = nz;
+            h.px = px;
+            h.py = py;
+            h.pz = pz;
+            return h;
+        }
+
+        static Hit platform(double fraction, PlatformHit platformHit,
+                            float nx, float ny, float nz, double px, double py, double pz) {
+            Hit h = new Hit();
+            h.kind = KIND_PLATFORM;
+            h.fraction = fraction;
+            h.pos = platformHit.getLocalPos().mutable();
+            h.state = platformHit.getState();
+            h.platformFrame = platformHit.getFrame();
             h.nx = nx;
             h.ny = ny;
             h.nz = nz;

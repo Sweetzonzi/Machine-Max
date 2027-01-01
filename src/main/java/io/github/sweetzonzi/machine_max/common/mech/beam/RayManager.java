@@ -20,6 +20,8 @@ import io.github.sweetzonzi.machine_max.common.entity.MMVehicleEntity;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
 import io.github.sweetzonzi.machine_max.common.mech.part.data.MMDamageExtensions;
 import io.github.sweetzonzi.machine_max.common.mech.part.interact.HitBox;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.registry.MMDamageTypes;
 import io.github.sweetzonzi.machine_max.network.payload.projectile.BeamVisualPayload;
 import io.github.sweetzonzi.machine_max.util.mechanic.ArmorUtil;
@@ -492,12 +494,19 @@ public final class RayManager {
                 ));
                 return true;
             });
+            PlatformRayHit platformHit = PlatformRayHit.clip(serverLevel, origin, maxEnd, false);
+            if (platformHit != null) {
+                double dist = origin.distanceTo(platformHit.point());
+                hits.add(HitEntry.terrain(dist, dist, platformHit.point(), platformHit.normal(),
+                        false, -1f, Float.MAX_VALUE, 1f));
+            }
         } else {
-            HitResult blockHit = serverLevel.clip(new ClipContext(
-                    origin, maxEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-            if (blockHit.getType() == HitResult.Type.BLOCK) {
-                double dist = origin.distanceTo(blockHit.getLocation());
-                hits.add(HitEntry.terrain(dist, dist, blockHit.getLocation(), invDir, false, -1f, Float.MAX_VALUE, 1f));
+            RayHit terrainHit = PlatformRayHit.clipTerrain(serverLevel, null, origin, maxEnd,
+                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, false);
+            if (terrainHit != null) {
+                double dist = origin.distanceTo(terrainHit.point());
+                hits.add(HitEntry.terrain(dist, dist, terrainHit.point(), terrainHit.normal(),
+                        false, -1f, Float.MAX_VALUE, 1f));
             }
         }
 
@@ -660,10 +669,10 @@ public final class RayManager {
     private static Vec3 resolveTerrainNormal(ServerLevel serverLevel, Vec3 origin, Vec3 dir, double hitDist) {
         Vec3 from = origin.add(dir.scale(Math.max(0.0, hitDist - 0.25)));
         Vec3 to = origin.add(dir.scale(hitDist + 0.35));
-        HitResult clip = serverLevel.clip(new ClipContext(
-                from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-        if (clip instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {
-            Vec3 faceNormal = Vec3.atLowerCornerOf(blockHit.getDirection().getNormal());
+        RayHit terrainHit = PlatformRayHit.clipTerrain(serverLevel, null, from, to,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, false);
+        if (terrainHit != null) {
+            Vec3 faceNormal = terrainHit.normal();
             if (faceNormal.dot(dir) < -1e-4) {
                 return faceNormal;
             }

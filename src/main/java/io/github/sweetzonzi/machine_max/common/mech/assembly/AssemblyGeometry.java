@@ -27,10 +27,65 @@ public final class AssemblyGeometry {
             referenceRotation = new Quaternionf(referenceRotation);
         }
 
+        /** Spark 移动平台地形预约单边允许的最大世界尺寸（格）。 */
+        public static final double MAX_PLATFORM_TERRAIN_SPAN = 256.0;
+
         /** 主线程读取参考根到世界的旋转副本，可由调用方修改。 */
         @Override
         public Quaternionf referenceRotation() {
             return new Quaternionf(referenceRotation);
+        }
+
+        /**
+         * 将本装配体地形盒整理为满足 Spark 移动平台预约约束的世界范围：向下外扩 1 格覆盖轮底支撑，
+         * 单边超过 {@link #MAX_PLATFORM_TERRAIN_SPAN} 时绕中心对称钳制。
+         *
+         * @return 合法预约范围；地形盒退化或含非有限坐标时返回 null
+         */
+        @Nullable
+        public AABB platformTerrainBounds() {
+            return clampPlatformTerrainBounds(terrainBounds);
+        }
+
+        /**
+         * 将世界地形盒下扩 1 格并按 {@link #MAX_PLATFORM_TERRAIN_SPAN} 绕中心对称钳制。
+         *
+         * @param terrainBounds 装配体地形包围盒（格）
+         * @return 合法预约范围；包围盒为空、退化或含非有限坐标时返回 null
+         */
+        @Nullable
+        public static AABB clampPlatformTerrainBounds(@Nullable AABB terrainBounds) {
+            if (terrainBounds == null) return null;
+            double minX = terrainBounds.minX;
+            double minY = terrainBounds.minY - 1.0;
+            double minZ = terrainBounds.minZ;
+            double maxX = terrainBounds.maxX;
+            double maxY = terrainBounds.maxY;
+            double maxZ = terrainBounds.maxZ;
+            if (!Double.isFinite(minX) || !Double.isFinite(minY) || !Double.isFinite(minZ)
+                    || !Double.isFinite(maxX) || !Double.isFinite(maxY) || !Double.isFinite(maxZ)) {
+                return null;
+            }
+            double sizeX = maxX - minX;
+            double sizeY = maxY - minY;
+            double sizeZ = maxZ - minZ;
+            if (!(sizeX > 0.0) || !(sizeY > 0.0) || !(sizeZ > 0.0)) return null;
+            if (sizeX > MAX_PLATFORM_TERRAIN_SPAN) {
+                double cx = (minX + maxX) * 0.5;
+                minX = cx - MAX_PLATFORM_TERRAIN_SPAN * 0.5;
+                maxX = cx + MAX_PLATFORM_TERRAIN_SPAN * 0.5;
+            }
+            if (sizeY > MAX_PLATFORM_TERRAIN_SPAN) {
+                double cy = (minY + maxY) * 0.5;
+                minY = cy - MAX_PLATFORM_TERRAIN_SPAN * 0.5;
+                maxY = cy + MAX_PLATFORM_TERRAIN_SPAN * 0.5;
+            }
+            if (sizeZ > MAX_PLATFORM_TERRAIN_SPAN) {
+                double cz = (minZ + maxZ) * 0.5;
+                minZ = cz - MAX_PLATFORM_TERRAIN_SPAN * 0.5;
+                maxZ = cz + MAX_PLATFORM_TERRAIN_SPAN * 0.5;
+            }
+            return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
         }
     }
 

@@ -32,6 +32,7 @@ import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.T
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetScoreRule;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.TargetScoreTable;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.BasicAiSubsystemStaticAttr.BasicAiSoundAttr;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.target.EntityTarget;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetManager;
@@ -988,17 +989,15 @@ public final class BasicAiSubsystem extends BasicSubsystem {
     }
 
     /**
-     * 在本端主线程检查从扫描原点到瞄准点的方块遮挡。
+     * 在本端主线程检查从扫描原点到瞄准点的静态方块与移动平台遮挡。
      *
      * @param level    本端世界
      * @param origin   扫描原点，世界坐标（格）
      * @param aimPoint 目标瞄准点，世界坐标（格）
-     * @return 射线未命中任何方块时为 {@code true}
+     * @return 射线未命中任何地形或移动平台方块时为 {@code true}
      */
     private static boolean hasLineOfSight(Level level, Vec3 origin, Vec3 aimPoint) {
-        BlockHitResult hit = level.clip(new ClipContext(
-                origin, aimPoint, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-        return hit.getType() == HitResult.Type.MISS;
+        return PlatformRayHit.clipTerrain(level, null, origin, aimPoint) == null;
     }
 
     /**

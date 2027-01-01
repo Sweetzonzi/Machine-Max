@@ -17,6 +17,8 @@ import io.github.sweetzonzi.machine_max.common.mech.vehicle.VehicleAssemblyHelpe
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.VariantAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.attr.connector.ConnectorAttr;
 import io.github.sweetzonzi.machine_max.common.mech.part.connector.AbstractConnector;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.recipe.PartFabricatingRecipe;
 import io.github.sweetzonzi.machine_max.common.registry.MMAttachments;
 import io.github.sweetzonzi.machine_max.common.visual.PartAnimatable;
@@ -194,9 +196,10 @@ public class VehicleAssemblyClientHelper {
         } else {
             var eye = player.getEyePosition();
             var end = eye.add(player.getViewVector(1).scale(player.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE)));
-            var hit = player.level().clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+            RayHit hit = PlatformRayHit.clipTerrain(player.level(), player, eye, end,
+                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, false);
             float yaw = (float) Math.toRadians(state.getAttachRotation() - player.getYRot());
-            preview.updateTransform(new Transform(PhysicsHelperKt.toBVector3f(hit.getLocation()),
+            preview.updateTransform(new Transform(PhysicsHelperKt.toBVector3f(hit != null ? hit.point() : end),
                     SparkMathKt.toBQuaternion(new Quaternionf().rotationY(yaw))));
             preview.setPlacementCheckEnabled(true);
             preview.updatePlacementValidity();

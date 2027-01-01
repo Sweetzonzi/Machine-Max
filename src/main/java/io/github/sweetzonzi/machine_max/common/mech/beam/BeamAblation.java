@@ -1,5 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.beam;
 
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.voxel_carve.api.TerrainVoxelDamage;
 import io.github.sweetzonzi.voxel_carve.api.VoxelCarveProfile;
 import io.github.sweetzonzi.voxel_carve.api.VoxelCarveResult;
@@ -95,20 +97,24 @@ public final class BeamAblation {
         }
 
         if (!TerrainVoxelDamage.isEnabled() || energyBudget <= 0.0) {
-            HitResult hit = level.clip(new ClipContext(
-                    origin, maxEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-            return new AblationResult(hit.getLocation(), hit.getType() == HitResult.Type.BLOCK, false, 0);
+            RayHit hit = PlatformRayHit.clipTerrain(level, null, origin, maxEnd,
+                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, false);
+            return new AblationResult(hit != null ? hit.point() : maxEnd, hit != null, false, 0);
         }
 
         Vec3 dir = delta.scale(1.0 / totalLen);
         float carveRadius = (float) Math.clamp(beamRadius, MIN_CARVE_RADIUS, MAX_CARVE_RADIUS);
 
+        PlatformRayHit platformHit = PlatformRayHit.clip(level, origin, maxEnd, false);
+        Vec3 effectiveEnd = platformHit != null ? platformHit.point() : maxEnd;
+        double effectiveLen = platformHit != null ? origin.distanceTo(effectiveEnd) : totalLen;
+
         double[] remaining = {energyBudget};
-        double[] stopDist = {totalLen};
-        boolean[] hitSolid = {false};
+        double[] stopDist = {effectiveLen};
+        boolean[] hitSolid = {platformHit != null};
         List<Segment> segments = new ArrayList<>(4);
 
-        TerrainVoxelDamage.walkSolidSlices(level, origin, maxEnd, carveRadius, slice -> {
+        TerrainVoxelDamage.walkSolidSlices(level, origin, effectiveEnd, carveRadius, slice -> {
             int entryCount = slice.entryCount();
             double weightedSpeed = 0.0;
             int totalSolid = 0;
@@ -155,7 +161,7 @@ public final class BeamAblation {
             VoxelCarveProfile profile = VoxelCarveProfile.thermal(roughness, seed);
             for (Segment seg : segments) {
                 double s = Math.max(0.0, seg.start() - SEGMENT_PAD);
-                double e = Math.min(totalLen, seg.end() + SEGMENT_PAD);
+                double e = Math.min(effectiveLen, seg.end() + SEGMENT_PAD);
                 if (e <= s + 1e-5) {
                     continue;
                 }

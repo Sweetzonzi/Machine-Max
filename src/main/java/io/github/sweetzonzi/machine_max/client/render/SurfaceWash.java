@@ -1,6 +1,9 @@
 package io.github.sweetzonzi.machine_max.client.render;
 
 import io.github.sweetzonzi.machine_max.MachineMax;
+import io.github.sweetzonzi.machine_max.common.mech.ray.BlockRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -305,7 +308,7 @@ public final class SurfaceWash {
     private void sampleBlast(double rate) {
         var below = surface(origin, DOWN);
         if (below == null) return;
-        double drop = origin.y - below.getLocation().y;
+        double drop = origin.y - below.point().y;
         int age = BURST_TICKS - remaining;
         double reach = 2 + 10 * strength;
         double radius = Math.sqrt(Math.max(0, reach * reach - drop * drop)) * (0.16 + 0.16 * age);
@@ -318,26 +321,33 @@ public final class SurfaceWash {
     }
 
     /**
-     * 客户端主线程在已加载区块内查找首个暴露顶面。
+     * 客户端主线程在已加载区块内查找首个暴露顶面（同时覆盖原版方块、水面与移动平台甲板）。
      *
      * @param start 世界空间采样起点，格
      * @param ray 朝下的单位射线
      * @return 首个可达顶面，浸没、侧面遮挡或射空时为空
      */
     @Nullable
-    private BlockHitResult surface(Vec3 start, Vec3 ray) {
+    private RayHit surface(Vec3 start, Vec3 ray) {
         Vec3 end = start.add(ray.scale(2 + 10 * strength));
         BlockPos from = BlockPos.containing(start), to = BlockPos.containing(end);
         if (!level.hasChunksAt(BlockPos.min(from, to), BlockPos.max(from, to))) return null;
         var sourceFluid = level.getFluidState(from);
         if (!sourceFluid.isEmpty() && start.y - from.getY() <= sourceFluid.getHeight(level, from)) return null;
-        var hit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER,
-                ClipContext.Fluid.ANY, CollisionContext.empty()));
-        return hit.getType() == HitResult.Type.BLOCK && !hit.isInside() && hit.getDirection() == Direction.UP ? hit : null;
+        RayHit hit = PlatformRayHit.clipTerrain(level, null, start, end,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, false);
+        if (hit == null || hit.point().distanceToSqr(start) <= 1e-10) return null;
+        if (hit instanceof BlockRayHit blockHit) {
+            return blockHit.direction() == Direction.UP ? blockHit : null;
+        }
+        if (hit instanceof PlatformRayHit platformHit) {
+            return platformHit.normal().y >= 0.5 ? platformHit : null;
+        }
+        return null;
     }
 
     /**
-     * 客户端主线程按命中高度区分含水方块的固体与液面，按受吹材质分配粒子。
+     * 客户端主线程按命中高度区分含水方块的固体与液面，按受吹材质分配粒子；移动平台直接读取命中方块快照。
      *
      * @param start 采样起点，世界坐标，格
      * @param ray 向下的单位采样方向
@@ -348,11 +358,27 @@ public final class SurfaceWash {
     private void trace(Vec3 start, Vec3 ray, double share, int sector, Vec3 last) {
         var hit = surface(start, ray);
         if (hit == null) return;
-        Vec3 point = hit.getLocation();
-        BlockPos pos = hit.getBlockPos();
-        var state = level.getBlockState(pos);
-        var fluid = state.getFluidState();
-        boolean liquid = !fluid.isEmpty() && point.y - pos.getY() <= fluid.getHeight(level, pos) + 1e-5;
+        Vec3 point = hit.point();
+        boolean onPlatform = hit instanceof PlatformRayHit;
+        net.minecraft.world.level.block.state.BlockState state;
+        net.minecraft.world.level.material.FluidState fluid;
+        boolean liquid;
+        BlockPos rainCheckPos;
+        BlockPos liquidCheckPos;
+        if (hit instanceof PlatformRayHit platformHit) {
+            state = platformHit.hit().getState();
+            fluid = state.getFluidState();
+            liquid = false;
+            rainCheckPos = BlockPos.containing(point.x, point.y + 0.05, point.z);
+            liquidCheckPos = rainCheckPos;
+        } else {
+            BlockPos pos = ((BlockRayHit) hit).pos();
+            state = level.getBlockState(pos);
+            fluid = state.getFluidState();
+            liquid = !fluid.isEmpty() && point.y - pos.getY() <= fluid.getHeight(level, pos) + 1e-5;
+            rainCheckPos = pos.above();
+            liquidCheckPos = pos.above();
+        }
         boolean flying = mode == Mode.FLYBY;
         double reach = 2 + 10 * strength;
         double ratioSq = start.distanceToSqr(point) / (reach * reach);
@@ -367,9 +393,9 @@ public final class SurfaceWash {
         }
         if (flying) amount *= Math.clamp((start.y - point.y - 0.4) / 0.8, 0, 1);
         if (liquid) {
-            if (!fluid.is(FluidTags.WATER) || !level.getFluidState(pos.above()).isEmpty()) return;
+            if (!fluid.is(FluidTags.WATER) || !level.getFluidState(liquidCheckPos).isEmpty()) return;
         } else {
-            if (level.isRainingAt(pos.above())) return;
+            if (level.isRainingAt(rainCheckPos)) return;
             var material = VehicleDustEffects.classify(state);
             if (flying && material == DustTrail.Surface.PAVEMENT) return;
             amount *= dustFactor(material);
@@ -378,7 +404,7 @@ public final class SurfaceWash {
         Block key = liquid ? Blocks.WATER : state.getBlock();
         while (sectors.size() <= sector) sectors.add(new IdentityHashMap<>(2));
         var patch = sectors.get(sector).computeIfAbsent(key, block -> new WashParticles(liquid, state));
-        boolean connected = last != null && key == previousSurface && continuousSurface(last, point, key);
+        boolean connected = !onPlatform && last != null && key == previousSurface && continuousSurface(last, point, key);
         if (flying) {
             previousPoint = point;
             previousSurface = key;

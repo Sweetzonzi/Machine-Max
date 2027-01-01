@@ -17,6 +17,8 @@ import io.github.sweetzonzi.machine_max.client.target.TargetDesignatorHandler;
 import io.github.sweetzonzi.machine_max.common.attachment.ControlPreference;
 import io.github.sweetzonzi.machine_max.common.mech.control.ControlMode;
 import io.github.sweetzonzi.machine_max.common.control.view.ViewMath;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.RayHit;
 import io.github.sweetzonzi.machine_max.common.mech.signal.AimInputSignal;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.*;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractViewpointSubsystemStaticAttr;
@@ -842,11 +844,11 @@ public final class CameraController {
         for (int i = 0; i < 8; i++) {
             Vec3 corner = new Vec3((i & 1) == 0 ? -.1 : .1, (i & 2) == 0 ? -.1 : .1, (i & 4) == 0 ? -.1 : .1);
             Vec3 from = start.add(corner);
-            BlockHitResult hit = CLIENT.level.clip(new ClipContext(from, destination.add(corner),
-                    ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, CLIENT.player));
-            if (hit.getType() != HitResult.Type.MISS) {
+            RayHit hit = PlatformRayHit.clipTerrain(CLIENT.level, CLIENT.player, from, destination.add(corner),
+                    ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, false);
+            if (hit != null) {
                 // 留一点余量，避免下一段裁剪从方块表面起步时被截在原地。
-                fraction = Math.min(fraction, Math.max(0, hit.getLocation().distanceTo(from) - .001) / distance);
+                fraction = Math.min(fraction, Math.max(0, hit.point().distanceTo(from) - .001) / distance);
             }
         }
         return start.add(displacement.scale(fraction));

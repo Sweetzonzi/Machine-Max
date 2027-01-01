@@ -1,6 +1,7 @@
 package io.github.sweetzonzi.machine_max.common.mech.subsystem;
 
 import io.github.sweetzonzi.machine_max.common.control.aim.AimPose;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.AbstractViewpointSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.CameraSubsystemStaticAttr;
 import io.github.sweetzonzi.machine_max.common.mech.subsystem.attr.static_attr.ViewpointTargeting;
@@ -151,9 +152,7 @@ final class TargetLockSensor {
                 alignment = sourceAxis.dot(offset.scale(1.0 / distance));
                 if (alignment < sourceCosHalfAngle) return;
             }
-            BlockHitResult obstruction = host.getLevel().clip(new ClipContext(sourceOrigin, point,
-                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, observer));
-            if (obstruction.getType() != BlockHitResult.Type.MISS) return;
+            if (PlatformRayHit.clipTerrain(host.getLevel(), observer, sourceOrigin, point) != null) return;
             double lightFactor = TargetLighting.sample(host.getLevel(), target, sourceOrigin,
                     targeting.nightVision(), point, extent).lightFactor();
             // 按观察源最大有效范围求值，虚拟观察者使用单位倍率。

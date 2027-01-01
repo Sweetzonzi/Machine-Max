@@ -6,6 +6,7 @@ import com.jme3.bullet.collision.PhysicsRayTestResult;
 import com.simsilica.mathd.Vec3d;
 import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.ray.EntityRayHit;
+import io.github.sweetzonzi.machine_max.common.mech.ray.PlatformRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.ray.RayHitResolver;
 import io.github.sweetzonzi.machine_max.common.mech.ray.SubPartRayHit;
 import io.github.sweetzonzi.machine_max.common.mech.target.Target;
@@ -75,6 +76,17 @@ final class FireControlScene implements FireControl.Scene {
         if (terrain == Hit.UNKNOWN) return Hit.UNKNOWN;
 
         Vec3 end = from.lerp(to, END_SCALE);
+        double terrainScale = terrain == null ? END_SCALE : Math.min(END_SCALE, terrain.obstacleFraction());
+        PlatformRayHit platformHit = PlatformRayHit.clip(level, from, from.lerp(to, terrainScale), false);
+        if (platformHit != null) {
+            double platformFraction = platformHit.fraction() * terrainScale;
+            if (platformFraction <= 1 + 1e-7) {
+                double clamped = Math.min(1, platformFraction);
+                if (terrain == null || clamped < terrain.obstacleFraction()) {
+                    terrain = new Hit(clamped, Double.POSITIVE_INFINITY);
+                }
+            }
+        }
         rayFrom.set(from.x, from.y, from.z);
         rayTo.set(end.x, end.y, end.z);
         hits.clear();
