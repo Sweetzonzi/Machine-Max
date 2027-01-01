@@ -1,0 +1,498 @@
+/* ================================================================
+   浏览器评审工作台壳体样式（仅用于原型展示，不属于游戏内 AUI 叠层）
+   ================================================================ */
+
+@font-face {
+    font-family: MMField;
+    src: url("../lock_hud/assets/mm-field.ttf");
+}
+
+:root {
+    --bench-accent-rgb: 242, 244, 240;
+}
+
+html, body {
+    width: 100%;
+    height: auto;
+    min-height: 100%;
+    background-color: #090c0b;
+    color: #e4eae5;
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    font-size: 13px;
+    transform: none;
+    pointer-events: auto;
+    overflow-x: hidden;
+}
+
+.bench {
+    width: min(1320px, 96vw);
+    margin: 0 auto;
+    padding: 16px 0 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.bench-head {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.bench-brand {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.bench-eyebrow {
+    font-family: MMField, Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 1.4px;
+    color: rgba(var(--bench-accent-rgb), 0.78);
+}
+
+.bench-eyebrow span {
+    color: #5b6962;
+    margin: 0 6px;
+}
+
+.bench-brand h1 {
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: #f0f4f1;
+}
+
+.bench-controls {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 9px 12px;
+    background: #101513;
+    border: 1px solid #26312d;
+}
+
+.ctrl-group {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+}
+
+.ctrl-label {
+    font-size: 11px;
+    color: #8c9d95;
+    white-space: nowrap;
+}
+
+.seg-group {
+    display: inline-flex;
+    flex-direction: row;
+    background: #1e2824;
+    border: 1px solid #313f39;
+    gap: 1px;
+}
+
+.seg-group button {
+    border: 0;
+    padding: 5px 10px;
+    background: #121816;
+    color: #b8c4be;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 100ms ease, color 100ms ease;
+}
+
+.seg-group button:hover {
+    background: #1d2823;
+    color: rgb(var(--bench-accent-rgb));
+}
+
+.seg-group button[aria-pressed="true"] {
+    background: rgb(var(--bench-accent-rgb));
+    color: #111412;
+    font-weight: 700;
+}
+
+/* ── 1280×720 等比缩放舞台壳体 ── */
+.viewport-shell {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border: 1px solid #2c3833;
+    background: #0d1210;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+}
+
+/* 关键：transform 使内部所有 position: fixed 元素锚定到 1280×720 基准视口 */
+.viewport-frame {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1280px;
+    height: 720px;
+    transform-origin: 0 0;
+    transform: scale(var(--stage-scale, 1));
+    overflow: hidden;
+    background-color: #101513;
+}
+
+.scene-bg {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center;
+    filter: brightness(0.92);
+}
+
+.viewport-frame.bg-night .scene-bg {
+    background-image: url("../lock_hud/assets/scene.png");
+    background-position: center 48%;
+}
+
+.viewport-frame.bg-day .scene-bg {
+    background-image: url("../subsystem-storage/assets/scene.webp");
+    background-position: 28% center;
+    filter: brightness(0.86) contrast(1.03);
+}
+
+.viewport-frame.bg-night .center-reticle {
+    display: none;
+}
+
+.viewport-frame.bg-dark .scene-bg {
+    background-image:
+        radial-gradient(circle at 68% 48%, rgba(56, 66, 62, 0.30), transparent 58%),
+        linear-gradient(180deg, #121715 0%, #0b0e0d 100%);
+}
+
+/* 中央模拟准星（证明长按 Tab 时中心观测区完全镂空不遮挡） */
+.center-reticle {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    opacity: 0.72;
+}
+
+.reticle-dot {
+    position: absolute;
+    left: -2px;
+    top: -2px;
+    width: 4px;
+    height: 4px;
+    background: rgba(var(--bench-accent-rgb), 0.90);
+    box-shadow: 0 0 0 1px rgba(17, 20, 18, 0.75);
+}
+
+.reticle-wing {
+    position: absolute;
+    top: -1px;
+    width: 14px;
+    height: 2px;
+    background: rgba(var(--bench-accent-rgb), 0.75);
+    box-shadow: 0 0 0 1px rgba(17, 20, 18, 0.65);
+}
+
+.reticle-left { right: 16px; }
+.reticle-right { left: 16px; }
+
+.keepout-guide {
+    display: none;
+    position: absolute;
+    left: 35%;
+    top: 21%;
+    width: 30%;
+    height: 46%;
+    border: 1px dashed rgba(var(--bench-accent-rgb), 0.50);
+    background: rgba(var(--bench-accent-rgb), 0.04);
+    pointer-events: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 6px;
+}
+
+.keepout-guide.is-visible {
+    display: flex;
+}
+
+.keepout-guide span {
+    padding: 2px 7px;
+    font-size: 11px;
+    background: rgba(14, 18, 16, 0.78);
+    color: rgba(var(--bench-accent-rgb), 0.90);
+}
+
+/* 覆盖运行时的 font-family: unset 以保证浏览器中清晰显示中文与数字 */
+.viewport-frame #ws-stage {
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+}
+
+/* ── 底部实时状态与仲裁诊断区 ── */
+.bench-inspector {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 14px;
+}
+
+.insp-col {
+    background: #101513;
+    border: 1px solid #25302c;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.insp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid #222e29;
+    padding-bottom: 8px;
+}
+
+.insp-head h2 {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: #dce4df;
+}
+
+.guide-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #93a59d;
+    cursor: pointer;
+}
+
+.guide-toggle input {
+    accent-color: rgb(var(--bench-accent-rgb));
+}
+
+.mini-btn {
+    padding: 3px 9px;
+    font: inherit;
+    font-size: 11px;
+    background: #17201d;
+    border: 1px solid #32423c;
+    color: #c8d4ce;
+    cursor: pointer;
+}
+
+.mini-btn:hover {
+    background: #23312c;
+    color: #fff;
+}
+
+.scene-desc {
+    font-size: 12px;
+    line-height: 1.55;
+    color: #99aba3;
+}
+
+.arb-table {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.arb-row {
+    display: grid;
+    grid-template-columns: 1.35fr 0.85fr 1.15fr 1.15fr;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px;
+    background: #0c100f;
+    border: 1px solid #1e2824;
+    font-size: 12px;
+}
+
+.arb-row.arb-head {
+    background: transparent;
+    border: 0;
+    padding: 2px 9px;
+    color: #74857e;
+    font-size: 11px;
+}
+
+.arb-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    font-size: 11px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+
+.arb-badge.st-manual {
+    background: rgb(var(--bench-accent-rgb));
+    border-color: rgb(var(--bench-accent-rgb));
+    color: #111412;
+    font-weight: 700;
+}
+
+.arb-badge.st-override {
+    background: rgba(var(--bench-accent-rgb), 0.16);
+    border-color: rgba(var(--bench-accent-rgb), 0.65);
+    color: rgb(var(--bench-accent-rgb));
+}
+
+.arb-badge.st-ai {
+    background: rgba(var(--bench-accent-rgb), 0.10);
+    border: 1px dashed rgba(var(--bench-accent-rgb), 0.78);
+    color: rgb(var(--bench-accent-rgb));
+}
+
+.arb-badge.st-hold {
+    background: rgba(238, 216, 88, 0.14);
+    border: 1px dashed rgba(238, 216, 88, 0.72);
+    color: #eed858;
+}
+
+.arb-badge.st-off {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #7f8e88;
+}
+
+.arb-badge.st-destroyed {
+    background: rgba(158, 25, 40, 0.35);
+    border-color: #9e1928;
+    color: #e06c75;
+}
+
+.handshake-bar {
+    padding: 7px 9px;
+    background: #0c100f;
+    border: 1px solid #24302b;
+    font-size: 11px;
+    line-height: 1.55;
+    color: #98a9a1;
+    font-family: Consolas, "Microsoft YaHei", monospace;
+}
+
+.handshake-bar b {
+    color: rgb(var(--bench-accent-rgb));
+    font-weight: 700;
+}
+
+.wire-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.wire-card {
+    padding: 8px 10px;
+    background: #0c100f;
+    border: 1px solid #222d29;
+    border-left: 3px solid rgb(var(--bench-accent-rgb));
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+}
+
+.wire-card.is-off {
+    border-left-color: #505e58;
+    opacity: 0.72;
+}
+
+.wire-card.is-destroyed {
+    border-left-color: #9e1928;
+}
+
+.wire-card.is-undiscovered {
+    border-left-color: #3f4844;
+    border-style: dashed;
+    opacity: 0.62;
+}
+
+.wire-tag-locked {
+    padding: 0 5px;
+    font-size: 10px;
+    background: rgba(232, 134, 46, 0.16);
+    border: 1px solid rgba(232, 134, 46, 0.55);
+    color: #e8862e;
+}
+
+.wire-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.wire-card-title {
+    font-weight: 700;
+    color: #e6ece9;
+}
+
+.wire-card-meta {
+    font-size: 11px;
+    color: rgba(var(--bench-accent-rgb), 0.86);
+    font-family: Consolas, monospace;
+}
+
+.wire-card-weapons {
+    font-size: 11px;
+    color: #95a79f;
+    font-family: Consolas, "Microsoft YaHei", monospace;
+    line-height: 1.5;
+}
+
+.wire-empty {
+    padding: 14px 10px;
+    text-align: center;
+    color: #74857e;
+    background: #0c100f;
+    border: 1px dashed #24302b;
+    font-size: 12px;
+}
+
+.legend-strip {
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid #202b27;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-size: 11px;
+    color: #8ea098;
+}
+
+.legend-strip span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.lg-pip {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border: 1px solid rgb(var(--bench-accent-rgb));
+}
+
+.lg-manual { background: rgb(var(--bench-accent-rgb)); }
+.lg-override { background: rgb(var(--bench-accent-rgb)); box-shadow: 0 0 0 1px rgba(var(--bench-accent-rgb), 0.45); }
+.lg-ai { background: rgb(var(--bench-accent-rgb)); transform: rotate(45deg); }
+.lg-fallback { background: rgba(var(--bench-accent-rgb), 0.22); border-style: dashed; transform: rotate(45deg); }
+.lg-off { background: transparent; border-color: #5b6a63; }
+
+@media (max-width: 960px) {
+    .bench-inspector {
+        grid-template-columns: 1fr;
+    }
+}

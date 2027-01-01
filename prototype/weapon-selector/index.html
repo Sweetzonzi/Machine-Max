@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Machine-Max · 武器快切 + AI 握手展开原型</title>
+  <!-- 直接复用当前最新运行时的真实样式（含 .ws-rate / .ws-rates / .ws-mode-option） -->
+  <link rel="stylesheet" href="../../src/main/resources/assets/apricityui/apricity/machine_max/weapon_selector/weapon_selector.css">
+  <!-- 按 AI 展开的增量样式提案（单主题色、严格遵守 ApricityUI CSS 能力子集，可直接合入 weapon_selector.css） -->
+  <link rel="stylesheet" href="ai-proposal.css">
+  <!-- 仅用于浏览器评审工作台的外框与诊断面板 -->
+  <link rel="stylesheet" href="preview.css">
+</head>
+<body>
+  <div class="bench">
+    <header class="bench-head">
+      <div class="bench-brand">
+        <div class="bench-eyebrow">MACHINE-MAX <span>/</span> WEAPON SELECTOR · CONTROL GROUP AI HANDSHAKE</div>
+        <h1>长按 TAB 武器快切 + 控制组信号握手按 AI 展开原型</h1>
+      </div>
+
+      <div class="bench-controls">
+        <div class="ctrl-group" role="group" aria-label="场景预设">
+          <span class="ctrl-label">场景</span>
+          <div id="preset-tabs" class="seg-group"></div>
+        </div>
+
+        <div class="ctrl-group" role="group" aria-label="HUD 主色">
+          <span class="ctrl-label">主色</span>
+          <div id="accent-tabs" class="seg-group">
+            <button type="button" data-accent="242, 244, 240" aria-pressed="true">象牙白</button>
+            <button type="button" data-accent="164, 255, 128" aria-pressed="false">荧光绿</button>
+            <button type="button" data-accent="245, 200, 108" aria-pressed="false">琥珀</button>
+          </div>
+        </div>
+
+        <div class="ctrl-group" role="group" aria-label="背景图">
+          <span class="ctrl-label">背景</span>
+          <div id="bg-tabs" class="seg-group">
+            <button type="button" data-bg="day" aria-pressed="true">实机草地</button>
+            <button type="button" data-bg="night" aria-pressed="false">夜间参考</button>
+            <button type="button" data-bg="dark" aria-pressed="false">纯暗底</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 1280×720 游戏内视口仿真框（position: fixed 锚定在此帧内） -->
+    <section class="viewport-shell" id="viewport-shell" aria-label="1280x720 游戏内 HUD 叠层预览">
+      <div class="viewport-frame bg-day" id="viewport-frame">
+        <div class="scene-bg" aria-hidden="true"></div>
+        <div class="center-reticle" aria-hidden="true">
+          <div class="reticle-dot"></div>
+          <div class="reticle-wing reticle-left"></div>
+          <div class="reticle-wing reticle-right"></div>
+        </div>
+        <div class="keepout-guide" id="keepout-guide" aria-hidden="true">
+          <span>中央观测避让区 (35%–65% × 21%–67%)</span>
+        </div>
+
+        <!-- ===== 与最新运行时 weapon_selector.html 1:1 对应的 DOM 骨架 ===== -->
+        <div id="ws-stage" class="ws-stage">
+          <div id="ws-left" class="ws-left">
+            <div class="ws-header">
+              <span id="ws-title" class="ws-title"></span>
+              <div id="ws-groups" class="ws-groups"></div>
+            </div>
+            <div id="ws-slots" class="ws-slots"></div>
+            <div id="ws-hint" class="ws-hint">LMB 单选 · RMB 多选/取消 · 滚轮调档 · TAB 短按切组</div>
+          </div>
+
+          <div id="ws-right" class="ws-right">
+            <canvas id="ws-model-canvas" class="ws-model"></canvas>
+            <div id="ws-view-hint" class="ws-view-hint"></div>
+          </div>
+
+          <!-- 与最新运行时一致的贴行侧滑调档菜单（24px 窄缝外展开，折线自动绕行） -->
+          <div id="ws-rates" class="ws-rates"></div>
+          <canvas id="ws-callout-canvas" class="ws-callout"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- 底部：控制组信号握手诊断 + 仲裁链 + AI 写回预览 -->
+    <section class="bench-inspector">
+      <div class="insp-col insp-summary">
+        <div class="insp-head">
+          <h2>武器站实时仲裁链（人控 0+ &gt; 高优 AI &gt; 低优 AI）</h2>
+          <label class="guide-toggle">
+            <input type="checkbox" id="toggle-keepout">
+            <span>显示中央避让区虚框</span>
+          </label>
+        </div>
+        <p id="scene-desc" class="scene-desc"></p>
+        <div id="arbitration-table" class="arb-table"></div>
+      </div>
+
+      <div class="insp-col insp-wire">
+        <div class="insp-head">
+          <h2>ControlGroup.ai_targets 信号握手发现与 AI 控制集</h2>
+          <button type="button" id="btn-reset-scene" class="mini-btn">重置本场景</button>
+        </div>
+        <div id="handshake-bar" class="handshake-bar"></div>
+        <div id="ai-wire-list" class="wire-list"></div>
+        <div class="legend-strip">
+          <span><i class="lg-pip lg-manual"></i> 玩家手控</span>
+          <span><i class="lg-pip lg-override"></i> 手控压制 · AI待命</span>
+          <span><i class="lg-pip lg-ai"></i> 高优AI生效</span>
+          <span><i class="lg-pip lg-fallback"></i> 低优AI热备回落</span>
+          <span><i class="lg-pip lg-off"></i> 静默停用</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script defer src="presets.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>

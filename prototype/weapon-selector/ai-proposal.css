@@ -1,0 +1,286 @@
+/* ================================================================
+   Machine-Max — 武器快切叠层 · 控制组握手 + 按 AI 展开增量样式提案
+   ================================================================
+   单主题色设计：100% 沿用 HUD 既有 --mm-accent-rgb 与耐久告警色，
+   靠块标形态（实心槽号 vs 描边 AI 标）、点标几何（方块手控 vs 菱形 AI）、
+   实/虚边线与反色权重区分手控、高优 AI 与回落 AI。
+   约束：严格遵守 ApricityUI CSS 能力子集（无 calc / :not / 伪元素 /
+   backdrop-filter / clip-path），可直接合入 weapon_selector.css。
+   ================================================================ */
+
+/* 发现到 AI 分区时微调左栏垂直留白与宽度（仍严格留在 35% 避让区左侧，
+   并与右侧 24px 窄缝外的 #ws-rates 贴行调档菜单兼容） */
+.ws-left.has-ai-panel {
+    top: 7%;
+    bottom: 7%;
+    width: 28%;
+    max-width: 368px;
+    gap: 10px;
+}
+
+.ws-left.has-ai-panel .ws-slots {
+    gap: 10px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.ws-left.has-ai-panel .ws-item {
+    padding: 6px 9px 6px 10px;
+    gap: 5px;
+}
+
+.ws-left.has-ai-panel .ws-item:hover,
+.ws-left.has-ai-panel .ws-item.is-hovered {
+    padding-left: 13px;
+}
+
+/* 跨块同名武器联动框（悬停手控槽或任一 AI 区块中的某门炮时，同步框出其余块里的同一门炮） */
+.ws-item.is-linked-hover {
+    border-top-color: rgba(var(--mm-accent-rgb), 0.72);
+    border-bottom-color: rgba(var(--mm-accent-rgb), 0.72);
+    background-color: rgba(24, 29, 26, 0.78);
+}
+
+/* ── 手控槽武器行：未手选、但正由发现到的 AI 活跃托管时的态 ── */
+.ws-item.is-ai-live {
+    background-color: rgba(14, 18, 16, 0.66);
+    border-left: 3px dashed rgba(var(--mm-accent-rgb), 0.76);
+    border-top-color: rgba(var(--mm-accent-rgb), 0.26);
+    border-bottom-color: rgba(var(--mm-accent-rgb), 0.26);
+}
+
+.ws-item.is-ai-live .ws-pip {
+    border-color: rgb(var(--mm-accent-rgb));
+    background-color: rgba(var(--mm-accent-rgb), 0.24);
+    transform: rotate(45deg);
+}
+
+.ws-item.is-ai-live .ws-name {
+    color: rgba(var(--mm-accent-rgb), 0.90);
+}
+
+.ws-item.is-ai-live:hover,
+.ws-item.is-ai-live.is-hovered {
+    border-top-color: rgb(var(--mm-accent-rgb));
+    border-bottom-color: rgb(var(--mm-accent-rgb));
+    border-right-color: rgb(var(--mm-accent-rgb));
+}
+
+/* 耐久告警色始终优先于 AI 托管态（兼容 ApricityUI，不使用 :not()） */
+.ws-item.is-ai-live.is-light-damage { border-left-color: rgb(var(--ws-yellow-rgb)); }
+.ws-item.is-ai-live.is-damaged      { border-left-color: rgb(var(--ws-orange-rgb)); }
+.ws-item.is-ai-live.is-critical     { border-left-color: rgb(var(--ws-red-rgb)); }
+.ws-item.is-ai-live.is-destroyed    { border-left-color: rgb(var(--ws-crimson-rgb)); }
+
+/* 手控行上的极简只读 AI 微标（仅在未手选、无 .ws-rate 占宽时出现） */
+.ws-ai-micro-badge {
+    padding: 1px 5px;
+    font-size: 10px;
+    line-height: 15px;
+    border: 1px dashed rgba(var(--mm-accent-rgb), 0.68);
+    background-color: rgba(var(--mm-accent-rgb), 0.12);
+    color: rgb(var(--mm-accent-rgb));
+    font-weight: 700;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.ws-ai-micro-badge.is-hold {
+    border: 1px dashed rgba(var(--ws-yellow-rgb), 0.85);
+    background-color: rgba(24, 20, 10, 0.70);
+    color: rgb(var(--ws-yellow-rgb));
+}
+
+/* ── 按控制组握手发现的每台 AI 展开区块（描边块标区分于手控实心槽号） ── */
+.ws-slot.is-ai-group .ws-slot-num {
+    background-color: rgba(14, 18, 16, 0.78);
+    border: 1px solid rgb(var(--mm-accent-rgb));
+    color: rgb(var(--mm-accent-rgb));
+    padding: 0 5px;
+    line-height: 14px;
+}
+
+.ws-slot.is-ai-group .ws-slot-line {
+    background-color: rgba(var(--mm-accent-rgb), 0.34);
+}
+
+.ws-slot.is-ai-group.is-ai-hold .ws-slot-num {
+    border: 1px dashed rgb(var(--ws-yellow-rgb));
+    color: rgb(var(--ws-yellow-rgb));
+}
+
+.ws-slot.is-ai-group.is-ai-off .ws-slot-num {
+    border-color: rgba(var(--mm-accent-rgb), 0.38);
+    color: rgba(var(--mm-accent-rgb), 0.56);
+}
+
+.ws-slot.is-ai-group.is-ai-destroyed .ws-slot-num {
+    background-color: rgb(var(--ws-crimson-rgb));
+    border-color: rgb(var(--ws-crimson-rgb));
+    color: rgb(var(--mm-accent-rgb));
+}
+
+.ws-ai-head-title {
+    cursor: pointer;
+}
+
+.ws-ai-head-title:hover {
+    color: rgb(var(--mm-accent-rgb));
+}
+
+/* AI 区块标题栏操作按钮（交战/停火/停机、独立驾驶开关、全开/全关） */
+.ws-ai-ctrl {
+    padding: 1px 6px;
+    font-size: 10px;
+    line-height: 15px;
+    background-color: rgba(14, 18, 16, 0.66);
+    border: 1px solid rgba(var(--mm-accent-rgb), 0.44);
+    color: rgba(var(--mm-accent-rgb), 0.90);
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.ws-ai-ctrl:hover {
+    border-color: rgb(var(--mm-accent-rgb));
+    background-color: rgb(var(--mm-accent-rgb));
+    color: var(--ws-ink-dark);
+    font-weight: 700;
+}
+
+.ws-ai-ctrl.is-on {
+    background-color: rgb(var(--mm-accent-rgb));
+    border-color: rgb(var(--mm-accent-rgb));
+    color: var(--ws-ink-dark);
+    font-weight: 700;
+}
+
+.ws-ai-ctrl.is-hold {
+    border: 1px dashed rgba(var(--ws-yellow-rgb), 0.86);
+    color: rgb(var(--ws-yellow-rgb));
+}
+
+.ws-ai-ctrl.is-hold:hover {
+    background-color: rgb(var(--ws-yellow-rgb));
+    color: var(--ws-ink-dark);
+}
+
+.ws-ai-ctrl.is-off {
+    border-color: rgba(var(--mm-accent-rgb), 0.28);
+    color: rgba(var(--mm-accent-rgb), 0.52);
+}
+
+.ws-ai-ctrl.is-destroyed {
+    background-color: rgb(var(--ws-crimson-rgb));
+    border-color: rgb(var(--ws-crimson-rgb));
+    color: rgb(var(--mm-accent-rgb));
+    cursor: default;
+}
+
+/* ── AI 区块内部的武器成员行 ── */
+.ws-item.is-ai-member {
+    padding: 5px 9px 5px 10px;
+}
+
+.ws-item.is-ai-member:hover,
+.ws-item.is-ai-member.is-hovered {
+    padding-left: 13px;
+}
+
+.ws-item.is-ai-member.is-member-primary {
+    background-color: rgba(14, 18, 16, 0.74);
+    border-left: 3px solid rgb(var(--mm-accent-rgb));
+    border-top-color: rgba(var(--mm-accent-rgb), 0.34);
+    border-bottom-color: rgba(var(--mm-accent-rgb), 0.34);
+}
+
+.ws-item.is-ai-member.is-member-fallback {
+    background-color: rgba(14, 18, 16, 0.60);
+    border-left: 3px dashed rgba(var(--mm-accent-rgb), 0.72);
+    border-top-color: rgba(var(--mm-accent-rgb), 0.22);
+    border-bottom-color: rgba(var(--mm-accent-rgb), 0.22);
+}
+
+.ws-item.is-ai-member.is-member-standby {
+    background-color: rgba(14, 18, 16, 0.58);
+    border-left: 3px solid rgba(var(--mm-accent-rgb), 0.42);
+}
+
+.ws-item.is-ai-member.is-member-primary .ws-pip {
+    border-color: rgb(var(--mm-accent-rgb));
+    background-color: rgb(var(--mm-accent-rgb));
+    transform: rotate(45deg);
+}
+
+.ws-item.is-ai-member.is-member-fallback .ws-pip,
+.ws-item.is-ai-member.is-member-standby .ws-pip {
+    border-color: rgba(var(--mm-accent-rgb), 0.85);
+    background-color: rgba(var(--mm-accent-rgb), 0.22);
+    transform: rotate(45deg);
+}
+
+.ws-item.is-ai-member.is-member-primary .ws-name,
+.ws-item.is-ai-member.is-member-fallback .ws-name,
+.ws-item.is-ai-member.is-member-standby .ws-name {
+    color: rgb(var(--mm-accent-rgb));
+}
+
+.ws-item.is-ai-member.is-member-primary .ws-name {
+    font-weight: 700;
+}
+
+.ws-item.is-ai-member.is-light-damage { border-left-color: rgb(var(--ws-yellow-rgb)); }
+.ws-item.is-ai-member.is-damaged      { border-left-color: rgb(var(--ws-orange-rgb)); }
+.ws-item.is-ai-member.is-critical     { border-left-color: rgb(var(--ws-red-rgb)); }
+.ws-item.is-ai-member.is-destroyed    { border-left-color: rgb(var(--ws-crimson-rgb)); }
+
+/* AI 行内状态标（与 .ws-ammo 节奏一致，实心反色=当前生效 / 虚框=热备回落 / 浅框=手控压制） */
+.ws-member-status {
+    padding: 1px 6px;
+    font-size: 10px;
+    line-height: 15px;
+    border: 1px solid rgba(var(--mm-accent-rgb), 0.24);
+    color: rgba(var(--mm-accent-rgb), 0.50);
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.ws-member-status.st-primary {
+    background-color: rgb(var(--mm-accent-rgb));
+    border-color: rgb(var(--mm-accent-rgb));
+    color: var(--ws-ink-dark);
+    font-weight: 700;
+}
+
+.ws-member-status.st-fallback {
+    background-color: rgba(var(--mm-accent-rgb), 0.14);
+    border: 1px dashed rgba(var(--mm-accent-rgb), 0.82);
+    color: rgb(var(--mm-accent-rgb));
+    font-weight: 700;
+}
+
+.ws-member-status.st-standby {
+    background-color: rgba(var(--mm-accent-rgb), 0.08);
+    border-color: rgba(var(--mm-accent-rgb), 0.45);
+    color: rgba(var(--mm-accent-rgb), 0.84);
+}
+
+.ws-member-status.st-hold {
+    background-color: rgba(24, 20, 10, 0.72);
+    border: 1px dashed rgba(var(--ws-yellow-rgb), 0.88);
+    color: rgb(var(--ws-yellow-rgb));
+}
+
+.ws-member-status.st-destroyed {
+    background-color: rgb(var(--ws-crimson-rgb));
+    border-color: rgb(var(--ws-crimson-rgb));
+    color: rgb(var(--mm-accent-rgb));
+    font-weight: 700;
+}
+
+/* AI 行上的 .ws-rate 调档入口（与运行时 .ws-rate 共用主题色，微缩字号适配行宽） */
+.ws-item.is-ai-member .ws-rate {
+    padding: 1px 5px;
+    font-size: 10px;
+    line-height: 15px;
+}
