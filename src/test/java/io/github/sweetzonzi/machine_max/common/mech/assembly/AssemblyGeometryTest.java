@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 纯逻辑测试在单线程中用八角点与已知的刚体盒交叉核验两路聚合结果。 */
+/** 单线程用独立八角点核验局部盒，用给定的刚体快照核验世界盒。 */
 class AssemblyGeometryTest {
     private static final double EPSILON = 1e-5;
     private final AssemblyGeometry.Accumulator batch = new AssemblyGeometry.Accumulator();
@@ -23,18 +23,18 @@ class AssemblyGeometryTest {
         var child = origin.add(4.125, 0.25, -1.375);
         var box = new AABB(-.4, -1, -.5, 3, 2, 1.75);
         batch.start(origin, new Quaternionf(root));
-        batch.add(box, child, new Quaternionf(orientation), null, 0);
+        var world = new BoundingBox(new com.jme3.math.Vector3f(29_000_004, 41, -28_000_002), 3, 4, 5);
+        batch.add(box, child, new Quaternionf(orientation), world, 0);
         var result = assertResult(7);
-        AABB world = null, local = null;
+        AABB local = null;
         for (int i = 0; i < 8; i++) {
             var corner = orientation.transform(new Vector3f((float) ((i & 1) == 0 ? box.minX : box.maxX),
                     (float) ((i & 2) == 0 ? box.minY : box.maxY), (float) ((i & 4) == 0 ? box.minZ : box.maxZ)));
             var p = child.add(new Vec3(corner));
             var q = new Vec3(root.transformInverse(p.subtract(origin).toVector3f()));
-            world = world == null ? new AABB(p, p) : world.minmax(new AABB(p, p));
             local = local == null ? new AABB(q, q) : local.minmax(new AABB(q, q));
         }
-        assertBox(world, result.worldBounds());
+        assertBox(new AABB(29_000_001, 37, -28_000_007, 29_000_007, 45, -27_999_997), result.worldBounds());
         assertBox(local, result.localBounds());
         assertSame(result.worldBounds(), result.terrainBounds());
         result.referenceRotation().identity();
@@ -47,8 +47,9 @@ class AssemblyGeometryTest {
         var turret = new AABB(-2, -.5, -.5, 2, .5, .5);
         for (int distance : new int[]{4, 1}) {
             batch.start(Vec3.ZERO, new Quaternionf());
-            batch.add(turret, new Vec3(distance, 0, 0), new Quaternionf().rotationY((float) Math.PI / 2), null, 0);
-            batch.add(hull, Vec3.ZERO, new Quaternionf(), null, 0);
+            batch.add(turret, new Vec3(distance, 0, 0), new Quaternionf().rotationY((float) Math.PI / 2),
+                    new BoundingBox(new com.jme3.math.Vector3f(distance, 0, 0), .5f, .5f, 2), 0);
+            batch.add(hull, Vec3.ZERO, new Quaternionf(), new BoundingBox(com.jme3.math.Vector3f.ZERO, 1, 1, 1), 0);
             var sample = assertResult(12);
             assertBox(new AABB(-1, -1, -2, distance + .5, 1, 2), sample.localBounds());
             assertBox(sample.localBounds(), sample.worldBounds());
@@ -74,7 +75,9 @@ class AssemblyGeometryTest {
                 var rotation = new Quaternionf().rotationY(yaw);
                 var box = AABB.ofSize(Vec3.ZERO, 12 * scale, 2 * scale, 2 * scale);
                 batch.start(Vec3.ZERO, new Quaternionf(rotation));
-                batch.add(box, Vec3.ZERO, rotation, null, 0);
+                float ex = (float) ((6 * Math.cos(yaw) + Math.sin(yaw)) * scale);
+                float ez = (float) ((6 * Math.sin(yaw) + Math.cos(yaw)) * scale);
+                batch.add(box, Vec3.ZERO, rotation, new BoundingBox(com.jme3.math.Vector3f.ZERO, ex, scale, ez), 0);
                 var sample = assertResult(48 * scale * scale * scale);
                 var local = sample.localBounds();
                 assertBox(box, local);
@@ -88,7 +91,12 @@ class AssemblyGeometryTest {
     void emptyAndNonFiniteBatchesDoNotPublish() {
         batch.start(Vec3.ZERO, new Quaternionf());
         assertNull(batch.finish(1));
-        batch.add(new AABB(0, 0, 0, 1, 1, 1), new Vec3(Double.NaN, 0, 0), new Quaternionf(), null, 0);
+        batch.add(new AABB(0, 0, 0, 1, 1, 1), new Vec3(Double.NaN, 0, 0), new Quaternionf(),
+                new BoundingBox(com.jme3.math.Vector3f.ZERO, 1, 1, 1), 0);
+        assertNull(batch.finish(1));
+        batch.start(Vec3.ZERO, new Quaternionf());
+        batch.add(new AABB(0, 0, 0, 1, 1, 1), Vec3.ZERO, new Quaternionf(),
+                new BoundingBox(com.jme3.math.Vector3f.ZERO, Float.NaN, 1, 1), 0);
         assertNull(batch.finish(1));
     }
 

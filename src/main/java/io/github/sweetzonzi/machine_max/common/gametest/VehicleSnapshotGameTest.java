@@ -5,6 +5,7 @@ import cn.solarmoon.spark_core.event.PhysicsInputEvent;
 import cn.solarmoon.spark_core.event.PhysicsSnapshotReadyEvent;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
 import com.simsilica.mathd.Vec3d;
+import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import io.github.sweetzonzi.machine_max.MachineMax;
@@ -362,6 +363,37 @@ public final class VehicleSnapshotGameTest {
         } finally {
             vehicle.releaseVehicleHeldChunks();
             part.destroy();
+        }
+        helper.succeed();
+    }
+
+    /**
+     * 主线程用同向、横向错开的两个部件验证整车局部盒在不同观察方向下的投影。
+     * @param helper 离线布放测试场地
+     */
+    @GameTest(template = "part_foundation", batch = BATCH)
+    public static void visualExtentProjectsSharedGeometry(GameTestHelper helper) {
+        var first = wheel(helper, BlockPos.ZERO);
+        var second = wheel(helper, new BlockPos(4, 0, 0));
+        var yaw = new Quaternion().fromAngleNormalAxis((float) Math.PI / 2, Vector3f.UNIT_Y);
+        first.setTransform(new Transform(Vector3f.ZERO, yaw));
+        second.setTransform(new Transform(new Vector3f(4, 0, 0), yaw));
+        var vehicle = new VehicleCore(helper.getLevel(), first);
+        try {
+            vehicle.addPart(second);
+            var sample = vehicle.getPhysicsGeometry();
+            helper.assertTrue(sample != null, "离线装配体应有完整的几何快照");
+            var box = sample.localBounds();
+            double fromX = vehicle.visualExtent(new Vec3(1, 0, 0));
+            double fromZ = vehicle.visualExtent(new Vec3(0, 0, 1));
+            helper.assertTrue(Math.abs(fromX - Math.sqrt(box.getXsize() * box.getYsize())) < 1e-5
+                            && Math.abs(fromZ - Math.sqrt(box.getZsize() * box.getYsize())) < 1e-5,
+                    "参考根偏航九十度时，沿世界 X 与 Z 观察应分别投影局部 XY 与 ZY 面");
+            helper.assertTrue(vehicle.visualExtent(Vec3.ZERO) == 0 && vehicle.getPhysicsGeometry() == sample,
+                    "方向无效时轮廓为零，切换观察方向应复用同一份几何");
+        } finally {
+            second.destroy();
+            first.destroy();
         }
         helper.succeed();
     }

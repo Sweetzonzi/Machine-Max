@@ -7,7 +7,6 @@ import cn.solarmoon.spark_core.physics.body.ManifoldPoint;
 import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.physics.body.CollisionGroups;
 import cn.solarmoon.spark_core.physics.body.PhysicsBodyExtensionKt;
-import cn.solarmoon.spark_core.physics.body.PhysicsBodyState;
 import cn.solarmoon.spark_core.physics.terrain.SectionSnapshot;
 import cn.solarmoon.spark_core.util.PPhase;
 import cn.solarmoon.spark_core.util.SparkMathKt;
@@ -211,11 +210,11 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
 
     /**
      * 客户端主线程为剔除计算整个呈现区间的保守包络，保留半格装饰余量。
-     * @param state 与装配体几何共享的单件快照
      * @return 世界范围（格），未挂入或无快照时为空
      */
     @Nullable
-    private AABB buildRenderBoundingBox(@Nullable PhysicsBodyState state) {
+    private AABB buildRenderBoundingBox() {
+        var state = body.getBodyStateOrNull();
         if (state == null || !body.isInWorld()) return null;
         BoundingBox bounds = state.getCachedBoundingBox();
         if (bounds == null) return null;
@@ -883,20 +882,13 @@ public class SubPart extends DestroyableRigidObject implements ISubsystemHost {
         if (interactBoxes != null) interactBoxes.updatePose();
     }
 
-    /** 主线程结算状态。客户端在同一次对象遍历中更新载具剔除盒，并按需贡献本件呈现几何。 */
+    /** 主线程结算状态。客户端更新载具子件的渲染剔除盒。 */
     @Override
     public void postTick() {
         // 父类在本次主线程 tick 发送脏字段，先将已完成的物理步结果写入同步表。
         if (!isRemoved) {
             if (level.isClientSide()) {
-                var host = part.assembly;
-                var geometry = host == null ? null : host.getAssemblyGeometry();
-                boolean collect = geometry != null && geometry.collecting();
-                if (collect || host instanceof VehicleCore) {
-                    var state = body.getBodyStateOrNull();
-                    if (host instanceof VehicleCore) renderBoundingBox = buildRenderBoundingBox(state);
-                    if (collect) geometry.contribute(this, state);
-                }
+                if (part.assembly instanceof VehicleCore) renderBoundingBox = buildRenderBoundingBox();
             } else {
                 getSyncedData().set(WHEEL_SUPPORTED_ID, isWheelSupported());
             }

@@ -2,7 +2,6 @@ package io.github.sweetzonzi.machine_max.client.render;
 
 import cn.solarmoon.spark_core.api.SpreadingSoundHelper;
 import cn.solarmoon.spark_core.sound.ISoundSpreader;
-import io.github.sweetzonzi.machine_max.MachineMax;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.AssemblyGeometry;
 import io.github.sweetzonzi.machine_max.common.mech.assembly.IPartAssembly;
 import io.github.sweetzonzi.machine_max.common.mech.target.TargetAcquisition;
@@ -13,25 +12,19 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.IdentityHashMap;
 import java.util.UUID;
 
 /** 客户端主线程按装配体实例维护一条掠地航迹和一个随动风声源。 */
-@EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
 public final class AssemblyEffects implements ISoundSpreader {
     private static final IdentityHashMap<IPartAssembly, AssemblyEffects> ACTIVE = new IdentityHashMap<>();
     private static final Vec3 UP = new Vec3(0, 1, 0);
     private final IPartAssembly owner;
     private final AssemblyGeometry geometry;
     private long generation;
-    private boolean submitted, complete, wash, audio;
+    private boolean submitted, wash, audio;
     private Vec3 velocity, center, previousOffset;
     private boolean passed;
     private SurfaceWash trail;
@@ -45,10 +38,10 @@ public final class AssemblyEffects implements ISoundSpreader {
     }
 
     /**
-     * 客户端主线程在对象结算前提交一次宿主运动。客户端机体镜像无需权威物理挂入。
+     * 客户端主线程提交宿主运动供距离和速度筛选。几何查询留到刻末。
      * @param owner 当前世界的装配体实例
      * @param position 用于距离粗筛的呈现位置（格）
-     * @param velocity 与位置配对的世界速度（格每秒）
+     * @param velocity 宿主提供的世界线速度（格每秒）
      */
     public static void submit(IPartAssembly owner, Vec3 position, Vec3 velocity) {
         var mc = Minecraft.getInstance();
@@ -63,7 +56,7 @@ public final class AssemblyEffects implements ISoundSpreader {
         if (!wash && !audio) return;
         var state = ACTIVE.computeIfAbsent(owner, AssemblyEffects::new);
         if (state.generation != state.geometry.generation()) {
-            state.stop();
+            state.resetHistory();
             state.generation = state.geometry.generation();
         }
         state.submitted = true;
@@ -73,56 +66,29 @@ public final class AssemblyEffects implements ISoundSpreader {
     }
 
     /**
-     * 客户端主线程在对象管理器遍历前开启本世界有需求的批次。
-     * @param event 当前维度刻末事件
-     */
-    @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void begin(LevelTickEvent.Post event) {
-        if (!event.getLevel().isClientSide()) return;
-        for (var state : ACTIVE.values()) {
-            if (state.submitted && state.getLevel() == event.getLevel()
-                    && state.generation == state.geometry.generation()) state.geometry.beginPresentation();
-        }
-    }
-
-    /**
-     * 客户端主线程在全部子件贡献完毕后发布几何。后续换装仍可使本次发布失效。
-     * @param event 当前维度刻末事件
-     */
-    @SubscribeEvent(priority = EventPriority.LOW)
-    public static void finish(LevelTickEvent.Post event) {
-        if (!event.getLevel().isClientSide()) return;
-        for (var state : ACTIVE.values()) {
-            if (state.getLevel() == event.getLevel() && state.geometry.collecting()) {
-                state.geometry.finishPresentation();
-                state.complete = true;
-            }
-        }
-    }
-
-    /**
-     * 客户端主线程在船体水线判定后、地表粒子预算分配前消费本刻的完整结果。
+     * 客户端主线程在船体水线判定后、地表预算分配前读取需求有效的宿主物理几何。
      * @param mc 客户端，调用方跳过暂停刻
      */
     static void tick(Minecraft mc) {
         for (var it = ACTIVE.values().iterator(); it.hasNext();) {
             var state = it.next();
-            var sample = state.owner.getPresentationGeometry();
-            if (!state.submitted || !state.complete || sample == null || state.getLevel() != mc.level
-                    || state.generation != state.geometry.generation()
-                    || state.owner instanceof VehicleCore v && (v.isRemoved || !v.inLoadedChunk)) {
-                state.stop();
+            boolean active = state.submitted && state.getLevel() == mc.level
+                    && state.generation == state.geometry.generation()
+                    && (!(state.owner instanceof VehicleCore v) || !v.isRemoved && v.inLoadedChunk);
+            var sample = active ? state.owner.getPhysicsGeometry() : null;
+            if (sample == null) {
+                state.resetHistory();
                 it.remove();
                 continue;
             }
-            state.submitted = state.complete = false;
+            state.submitted = false;
             state.update(sample, mc.gameRenderer.getMainCamera().getPosition());
         }
     }
 
     /**
      * 客户端主线程以几何中心定位声音、以世界盒底面中心探测地表。
-     * @param sample 当前宿主完整的呈现结果
+     * @param sample 当前宿主最近一次完整的物理几何
      * @param listener 听者世界位置（格）
      */
     private void update(AssemblyGeometry.Sample sample, Vec3 listener) {
@@ -199,16 +165,9 @@ public final class AssemblyEffects implements ISoundSpreader {
         center = null;
     }
 
-    /** 客户端主线程释放该实例的当批采集与效果历史。 */
-    private void stop() {
-        resetHistory();
-        submitted = complete = false;
-        geometry.cancelPresentation();
-    }
-
     /** 客户端主线程在世界卸载或资源重载时释放全部实例。 */
     static void clear() {
-        ACTIVE.values().forEach(AssemblyEffects::stop);
+        ACTIVE.values().forEach(AssemblyEffects::resetHistory);
         ACTIVE.clear();
     }
 

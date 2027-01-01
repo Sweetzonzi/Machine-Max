@@ -42,7 +42,7 @@ public interface IPartAssembly {
     }
 
     /**
-     * 主线程读取宿主显式建立的采集入口。临时关节拓扑仅供物理线程使用。
+     * 主线程读取宿主拓扑持有的几何缓存。临时关节拓扑仅供物理线程使用。
      * @return 随结构失效的缓存，未参与几何采集的宿主返回空
      */
     default @Nullable AssemblyGeometry getAssemblyGeometry() {
@@ -57,15 +57,6 @@ public interface IPartAssembly {
     default @Nullable AssemblyGeometry.Sample getPhysicsGeometry() {
         var geometry = getAssemblyGeometry();
         return geometry == null ? null : geometry.physics();
-    }
-
-    /**
-     * 客户端主线程读取本刻已完成的几何采集，不触发成员遍历。
-     * @return 当前呈现右端的几何快照，未采集或批次失效时为空
-     */
-    default @Nullable AssemblyGeometry.Sample getPresentationGeometry() {
-        var geometry = getAssemblyGeometry();
-        return geometry == null ? null : geometry.presentation();
     }
 
     /** 每个宿主实例独享的位姿基线，随装配体一起释放。 */

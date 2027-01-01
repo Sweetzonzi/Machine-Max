@@ -1,6 +1,5 @@
 package io.github.sweetzonzi.machine_max.common.mech.assembly;
 
-import cn.solarmoon.spark_core.physics.body.PhysicsBodyState;
 import cn.solarmoon.spark_core.util.SparkMathKt;
 import com.jme3.bounding.BoundingBox;
 import io.github.sweetzonzi.machine_max.common.mech.part.SubPart;
@@ -14,8 +13,8 @@ import org.joml.Vector3d;
 import java.util.function.Supplier;
 
 /**
- * 单个装配体的主线程几何。结构绑定共享，物理和呈现分别维护采样进度。
- * 拓扑修改直接丢弃绑定，因此同数量换件与分合车也会中断正在进行的采集。
+ * 装配体主线程按需合并刚体快照。结构绑定保留参考根与形状体积，同一批次的查询共享完整几何。
+ * 结构变化使绑定失效，物理快照就绪只清空聚合结果。
  */
 public final class AssemblyGeometry {
     /**
@@ -43,10 +42,8 @@ public final class AssemblyGeometry {
     private double volume;
     private long generation;
 
-    private Sample physical, presented;
-    private Accumulator physicsWork, presentationWork;
-    private boolean collecting;
-    private int received;
+    private Sample physical;
+    private Accumulator physicsWork;
 
     AssemblyGeometry(IPartAssembly owner, AssemblyTopology<?> topology, Supplier<SubPart> selectRoot) {
         this.owner = owner;
@@ -54,11 +51,10 @@ public final class AssemblyGeometry {
         this.selectRoot = selectRoot;
     }
 
-    /** 主线程在拓扑、形状或挂入状态变化时断开两个批次和客户端连续运动历史。 */
+    /** 主线程在拓扑、形状或挂入状态变化时清空结构与几何，并断开客户端连续运动历史。 */
     public void invalidate() {
         root = null;
         physical = null;
-        cancelPresentation();
         generation++;
     }
 
@@ -86,7 +82,7 @@ public final class AssemblyGeometry {
         return root != null;
     }
 
-    /** 主线程在离线布放位置变化或所属维度完成快照同步后清空物理结果，保留结构和呈现数据。 */
+    /** 主线程在所属维度完成快照同步后清空物理结果，保留参考根、结构体积与效果连续性。 */
     public void invalidatePhysics() {
         physical = null;
     }
@@ -119,61 +115,7 @@ public final class AssemblyGeometry {
         return physical;
     }
 
-    /** 客户端主线程在本刻对象结算前开启一次按需采集。 */
-    public void beginPresentation() {
-        cancelPresentation();
-        collecting = bind();
-    }
-
-    /** 客户端主线程判断本批是否需要子件贡献，未订阅时跳过位姿读取。 */
-    public boolean collecting() {
-        return collecting;
-    }
-
-    /**
-     * 客户端主线程随对象管理器的单次遍历贡献一个子件。首次贡献冻结根位姿，根可最后到达。
-     * @param sub 属于本宿主的存活子件
-     * @param state 剔除盒使用的单件快照，缺失或与呈现右端不符时按当前位姿求世界盒
-     */
-    public void contribute(SubPart sub, @Nullable PhysicsBodyState state) {
-        if (!collecting || sub.part.assembly != owner) return;
-        if (received++ == 0) {
-            if (presentationWork == null) presentationWork = new Accumulator();
-            presentationWork.start(root.getPresentationPosition(), root.getPresentationRotation());
-        }
-        var position = sub.getPresentationPosition();
-        var rotation = sub.getPresentationRotation();
-        BoundingBox bounds = null;
-        if (state != null) {
-            var pose = state.getTransform();
-            var p = pose.getTranslation();
-            if (position.x == p.x && position.y == p.y && position.z == p.z
-                    && rotation.equals(SparkMathKt.toQuaternionf(pose.getRotation()))) {
-                bounds = state.getCachedBoundingBox();
-            }
-        }
-        presentationWork.add(sub.attr.getLocalBounds(), position, rotation, bounds, 0);
-    }
-
-    /** 客户端主线程在全部对象结算完毕后发布完整批次。零贡献、缺件或结构中断时无结果。 */
-    public void finishPresentation() {
-        presented = collecting && received == expected ? presentationWork.finish(volume) : null;
-        collecting = false;
-    }
-
-    /** 客户端主线程在无需求、离场或结构变化时释放当批结果。 */
-    public void cancelPresentation() {
-        collecting = false;
-        received = 0;
-        presented = null;
-    }
-
-    /** 客户端主线程只读本批已发布结果，未完成时为空。 */
-    @Nullable Sample presentation() {
-        return presented;
-    }
-
-    /** 主线程逐件合并参考根局部盒、世界盒和浮力外延。每个采样通道复用自己的工作区。 */
+    /** 主线程逐件合并参考根局部盒、刚体世界盒和浮力外延，复用各次查询的工作区。 */
     static final class Accumulator {
         private final Extrema local = new Extrema(), world = new Extrema(), buoyancy = new Extrema();
         private final Matrix3d inverse = new Matrix3d(), axes = new Matrix3d(), relative = new Matrix3d();
@@ -201,19 +143,15 @@ public final class AssemblyGeometry {
          * @param box 刚体质心系下的局部盒（格）
          * @param p 世界质心（格）
          * @param q 刚体到世界的旋转副本
-         * @param bounds 同姿态的世界快照盒，呈现与快照错开时为空
+         * @param bounds 同一刚体状态中的世界碰撞盒（格）
          * @param reach 独立浮力几何半径（格），零表示无外延
          */
-        void add(AABB box, Vec3 p, Quaternionf q, @Nullable BoundingBox bounds, double reach) {
+        void add(AABB box, Vec3 p, Quaternionf q, BoundingBox bounds, double reach) {
             axes.set(q.normalize());
             inverse.transform(delta.set(p.x - origin.x, p.y - origin.y, p.z - origin.z));
             local.addBox(box, inverse.mul(axes, relative), delta.x, delta.y, delta.z);
-            if (bounds == null) {
-                world.addBox(box, axes, p.x, p.y, p.z);
-            } else {
-                var center = bounds.getCenter(cachedCenter);
-                world.add(center.x, center.y, center.z, bounds.getXExtent(), bounds.getYExtent(), bounds.getZExtent());
-            }
+            var center = bounds.getCenter(cachedCenter);
+            world.add(center.x, center.y, center.z, bounds.getXExtent(), bounds.getYExtent(), bounds.getZExtent());
             if (reach > 0) buoyancy.add(p.x, p.y, p.z, reach, reach, reach);
         }
 

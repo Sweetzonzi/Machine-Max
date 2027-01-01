@@ -32,7 +32,7 @@ import java.util.Comparator;
 import java.util.IdentityHashMap;
 
 /**
- * 客户端主线程的地表冲刷效果。每个持续气流源或航迹各持有一个实例，每刻提交当前呈现位姿。
+ * 客户端主线程的地表冲刷效果。每个持续气流源或航迹各持有一个实例，每刻提交采样位置和方向。
  * 定向喷发与环形冲击分别由 {@link #burst} 和 {@link #blast} 管理。所有来源共用镜头距离、粒子档位与采样预算。
  */
 @EventBusSubscriber(modid = MachineMax.MOD_ID, value = Dist.CLIENT)
@@ -102,7 +102,7 @@ public final class SurfaceWash {
     }
 
     /**
-     * 客户端主线程用呈现世界盒确定净空，独立传入局部盒的水平投影尺度。
+     * 客户端主线程用装配体物理世界盒确定净空，独立传入局部盒的水平投影尺度。
      * @param level 当前客户端世界
      * @param origin 世界盒底面中心（格）
      * @param velocity 世界速度（格每秒），只取水平分量

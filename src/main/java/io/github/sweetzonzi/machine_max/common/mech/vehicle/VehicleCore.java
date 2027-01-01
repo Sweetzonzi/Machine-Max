@@ -9,11 +9,7 @@ import cn.solarmoon.spark_core.physics.PhysicsHelperKt;
 import cn.solarmoon.spark_core.physics.terrain.PhysicsChunkManager;
 import cn.solarmoon.spark_core.util.PPhase;
 import cn.solarmoon.spark_core.util.SparkMathKt;
-import com.jme3.bounding.BoundingBox;
-import com.jme3.bullet.collision.shapes.infos.ChildCollisionShape;
 import com.jme3.bullet.objects.PhysicsRigidBody;
-import com.jme3.math.Matrix3f;
-import com.jme3.math.Quaternion;
 import com.jme3.math.Transform;
 import com.jme3.math.Vector3f;
 import com.mojang.datafixers.util.Pair;
@@ -81,7 +77,6 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Quaternionf;
 
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -2037,67 +2032,17 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
     }
 
     /**
-     * 按全车碰撞几何投影到参考根子零件的局部轴，再计算有向包围盒的特征尺寸。
-     *
-     * <p>参考根取部件设计质量最大的普通部件的根子零件，质量相同时取最早安装的部件。
-     * 选择不读取位姿，因此整车整体旋转时局部尺寸与观察方向分量保持同值。各子零件
-     * 当前朝向参与求包络，炮塔转动会改变整车轮廓。只读取主线程当前物理同步位姿与已构建的
-     * 物理碰撞形状，不读取客户端渲染剔除盒。</p>
-     *
+     * 双端主线程按观察方向投影装配体物理快照的局部包围盒。同一快照中的不同观察者共享盒与参考根朝向。
      * @param toViewer 从目标指向观察视点的世界方向，允许未归一化
-     * @return 投影轮廓面积的平方根，单位为格；无有效几何或方向时为 {@code 0}
+     * @return 投影面积的平方根（格），几何不完整或方向无效时为零
      */
     @Override
     public double visualExtent(Vec3 toViewer) {
-        if (toViewer == null) return 0.0;
-        SubPart reference = findVisualReferenceSubPart();
-        if (reference == null) return 0.0;
-        Quaternionf referenceRotation = reference.getPresentationRotation();
-        Quaternion inverseReference = SparkMathKt.toBQuaternion(referenceRotation).inverse();
-        Vec3 referencePosition = reference.getPresentationPosition();
-        double minX = Double.POSITIVE_INFINITY;
-        double minY = Double.POSITIVE_INFINITY;
-        double minZ = Double.POSITIVE_INFINITY;
-        double maxX = Double.NEGATIVE_INFINITY;
-        double maxY = Double.NEGATIVE_INFINITY;
-        double maxZ = Double.NEGATIVE_INFINITY;
-        boolean found = false;
-        for (RegularPart part : topology.installedParts()) {
-            for (SubPart subPart : part.subParts.values()) {
-                if (subPart.isRemoved || subPart.collisionShape == null) continue;
-                Quaternion relativeBody = inverseReference.mult(
-                        SparkMathKt.toBQuaternion(subPart.getPresentationRotation()));
-                Matrix3f relativeAxes = relativeBody.toRotationMatrix();
-                Vec3 subPartPosition = subPart.getPresentationPosition();
-                Vector3f relativePosition = relativeAxes.mult(new Vector3f(
-                        (float) (subPartPosition.x - referencePosition.x),
-                        (float) (subPartPosition.y - referencePosition.y),
-                        (float) (subPartPosition.z - referencePosition.z)), new Vector3f());
-                for (ChildCollisionShape child : subPart.collisionShape.listChildren()) {
-                    Vector3f relativeOffset = relativeAxes.mult(
-                            child.copyOffset(new Vector3f()), new Vector3f());
-                    relativeOffset.addLocal(relativePosition);
-                    Quaternion childRotation = child.copyRotation(new Quaternion());
-                    Quaternion relativeRotation = relativeBody.mult(childRotation);
-                    BoundingBox box = new BoundingBox();
-                    child.getShape().boundingBoxWithoutRecalculate(
-                            relativeOffset, relativeRotation.toRotationMatrix(), box);
-                    Vector3f min = box.getMin(new Vector3f());
-                    Vector3f max = box.getMax(new Vector3f());
-                    if (!finiteBounds(min) || !finiteBounds(max)) continue;
-                    minX = Math.min(minX, min.x);
-                    minY = Math.min(minY, min.y);
-                    minZ = Math.min(minZ, min.z);
-                    maxX = Math.max(maxX, max.x);
-                    maxY = Math.max(maxY, max.y);
-                    maxZ = Math.max(maxZ, max.z);
-                    found = true;
-                }
-            }
-        }
-        if (!found) return 0.0;
-        return TargetAcquisition.orientedBoxExtent(
-                maxX - minX, maxY - minY, maxZ - minZ, toViewer, referenceRotation);
+        var sample = getPhysicsGeometry();
+        if (sample == null) return 0.0;
+        var box = sample.localBounds();
+        return TargetAcquisition.orientedBoxExtent(box.getXsize(), box.getYsize(), box.getZsize(),
+                toViewer, sample.referenceRotation());
     }
 
     /**
@@ -2116,10 +2061,6 @@ public class VehicleCore implements SyncedDataHolder, IPartAssembly, Target {
             }
         }
         return selected == null ? null : selected.rootSubPart;
-    }
-
-    private static boolean finiteBounds(Vector3f vector) {
-        return Float.isFinite(vector.x) && Float.isFinite(vector.y) && Float.isFinite(vector.z);
     }
 
     // ==================== 座位查找 API ====================
